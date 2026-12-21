@@ -315,6 +315,7 @@ export const featureCodesAPI = {
     list: (params) => api.get('/feature-codes', { params }),
     listSystem: () => api.get('/feature-codes/system'),
     listModules: () => api.get('/feature-codes/modules'),
+    listFunctions: () => api.get('/feature-codes/functions'),
     provision: (modules) => api.post('/feature-codes/provision', { modules }),
     deprovision: (modules) => api.delete('/feature-codes/deprovision', { data: { modules } }),
     get: (id) => api.get(`/feature-codes/${id}`),
@@ -380,7 +381,13 @@ export const callFlowsAPI = {
 // Voicemail API
 // =====================
 export const voicemailAPI = {
-    listBoxes: (params) => api.get('/voicemail/boxes', { params }),
+    // With voicemail turned off for the tenant there are no mailboxes to pick:
+    // answer with an empty list so forms that load it alongside other data
+    // still open. Any other error still fails.
+    listBoxes: (params) => api.get('/voicemail/boxes', { params }).catch((err) => {
+        if (err?.data?.code === 'module_disabled') return { data: [] }
+        throw err
+    }),
     getBox: (ext) => api.get(`/voicemail/boxes/${ext}`),
     createBox: (data) => api.post('/voicemail/boxes', data),
     updateBox: (ext, data) => api.put(`/voicemail/boxes/${ext}`, data),
@@ -631,6 +638,11 @@ export const tenantSettingsAPI = {
     getMessaging: () => api.get('/tenant/messaging'),
     updateMessaging: (data) => api.put('/tenant/messaging', data),
 
+    // Capability modules (voicemail, ...). enabled: true/false overrides,
+    // null returns to the plan/default.
+    listModules: () => api.get('/tenant/modules'),
+    setModule: (key, enabled) => api.put(`/tenant/modules/${key}`, { enabled }),
+
     // Hospitality
     getHospitality: () => api.get('/tenant/hospitality'),
     updateHospitality: (data) => api.put('/tenant/hospitality', data),
@@ -684,6 +696,8 @@ export const systemAPI = {
     createProfile: (data) => api.post('/system/tenant-profiles', data),
     updateProfile: (id, data) => api.put(`/system/tenant-profiles/${id}`, data),
     deleteProfile: (id) => api.delete(`/system/tenant-profiles/${id}`),
+    getProfileModules: (id) => api.get(`/system/tenant-profiles/${id}/modules`),
+    setProfileModule: (id, key, enabled) => api.put(`/system/tenant-profiles/${id}/modules/${key}`, { enabled }),
 
     // Gateways
     listGateways: () => api.get('/system/gateways'),

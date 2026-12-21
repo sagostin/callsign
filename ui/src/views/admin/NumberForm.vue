@@ -40,7 +40,7 @@
           <option value="extension">Extension</option>
           <option value="ivr">IVR Menu</option>
           <option value="queue">Queue</option>
-          <option value="voicemail">Voicemail Box</option>
+          <option v-if="moduleOptionVisible('voicemail', form.destinationType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail Box') }}</option>
         </select>
       </div>
 
@@ -77,6 +77,7 @@
 </template>
 
 <script setup>
+import { moduleOptionVisible, moduleOptionLabel } from '@/services/modules'
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { numbersAPI, extensionsAPI, queuesAPI, ivrAPI, voicemailAPI } from '@/services/api'

@@ -445,7 +445,7 @@
             <option value="ivr">IVR / Auto Attendant</option>
             <option value="ring_group">Ring Group</option>
             <option value="queue">Call Queue</option>
-            <option value="voicemail">Voicemail</option>
+            <option v-if="moduleOptionVisible('voicemail', newNumber.routeType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
             <option value="custom">Custom Dialplan</option>
           </select>
         </div>
@@ -465,6 +465,7 @@
 </template>
 
 <script setup>
+import { moduleOptionVisible, moduleOptionLabel } from '@/services/modules'
 import { ref, computed, onMounted } from 'vue'
 import { 
   Search as SearchIcon, Info as InfoIcon, GripVertical as GripVerticalIcon,

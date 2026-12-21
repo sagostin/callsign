@@ -133,7 +133,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 	// --- DND ---
 	if ext.DoNotDisturb {
 		ctx.logger.Info("DND active, routing to voicemail")
-		if ext.VoicemailEnabled {
+		if ext.VoicemailEnabled && vmModuleOn(ctx, ext.TenantID) {
 			ctx.conn.Execute("answer", "", true)
 			s.toVoicemail(ctx, ctx.dest)
 		} else {
@@ -178,7 +178,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 			s.resolveAndBridge(ctx, ext.ForwardBusyDestination, 1)
 			return
 		}
-		if ext.VoicemailEnabled {
+		if ext.VoicemailEnabled && vmModuleOn(ctx, ext.TenantID) {
 			ctx.conn.Execute("answer", "", true)
 			s.toVoicemail(ctx, ctx.dest)
 		}
@@ -189,7 +189,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 			s.resolveAndBridge(ctx, ext.ForwardNoAnswerDestination, 1)
 			return
 		}
-		if ext.VoicemailEnabled {
+		if ext.VoicemailEnabled && vmModuleOn(ctx, ext.TenantID) {
 			ctx.conn.Execute("answer", "", true)
 			s.toVoicemail(ctx, ctx.dest)
 		}
@@ -200,7 +200,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 			s.resolveAndBridge(ctx, ext.ForwardUserNotRegisteredDestination, 1)
 			return
 		}
-		if ext.VoicemailEnabled {
+		if ext.VoicemailEnabled && vmModuleOn(ctx, ext.TenantID) {
 			ctx.conn.Execute("answer", "", true)
 			s.toVoicemail(ctx, ctx.dest)
 		}
@@ -787,7 +787,7 @@ func (s *Service) handleFollowMe(ctx *callContext, ext *models.Extension) {
 	// Fallback to voicemail if both failed
 	cause := s.getBridgeResult(ctx)
 	if cause != "" && cause != "SUCCESS" {
-		if ext.VoicemailEnabled {
+		if ext.VoicemailEnabled && vmModuleOn(ctx, ext.TenantID) {
 			ctx.conn.Execute("answer", "", true)
 			s.toVoicemail(ctx, ext.Extension)
 		}
@@ -802,4 +802,11 @@ func containsString(slice []string, val string) bool {
 		}
 	}
 	return false
+}
+
+// vmModuleOn reports whether voicemail is turned on for the tenant. When it
+// is off, the no-answer/busy/DND fallbacks behave as if the extension had
+// no mailbox.
+func vmModuleOn(ctx *callContext, tenantID uint) bool {
+	return models.ModuleEnabled(ctx.db, tenantID, models.ModuleVoicemail)
 }

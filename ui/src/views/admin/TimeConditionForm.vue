@@ -108,7 +108,7 @@
             <label>Holiday Destination</label>
             <div class="dest-form">
               <select v-model="form.holidayDestType" class="input-field">
-                <option value="voicemail">Voicemail</option>
+                <option v-if="moduleOptionVisible('voicemail', form.holidayDestType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
                 <option value="extension">Extension</option>
                 <option value="ivr">IVR Menu</option>
               </select>
@@ -135,7 +135,7 @@
                 <option value="extension">Extension</option>
                 <option value="ring_group">Ring Group</option>
                 <option value="queue">Queue</option>
-                <option value="voicemail">Voicemail</option>
+                <option v-if="moduleOptionVisible('voicemail', form.matchType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
                 <option value="external">External Number</option>
                 <option value="continue">Continue to Next Condition</option>
               </select>
@@ -160,7 +160,7 @@
                 <option value="extension">Extension</option>
                 <option value="ring_group">Ring Group</option>
                 <option value="queue">Queue</option>
-                <option value="voicemail">Voicemail</option>
+                <option v-if="moduleOptionVisible('voicemail', form.noMatchType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
                 <option value="external">External Number</option>
                 <option value="continue">Continue to Next Condition</option>
               </select>
@@ -215,6 +215,7 @@
 </template>
 
 <script setup>
+import { moduleOptionVisible, moduleOptionLabel, defaultDestType } from '@/services/modules'
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { 
@@ -240,11 +241,11 @@ const form = ref({
     { days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], startTime: '09:00', endTime: '17:00' }
   ],
   holiday_list_id: '',
-  holidayDestType: 'voicemail',
+  holidayDestType: defaultDestType('voicemail', 'extension'),
   holidayDestValue: '',
   matchType: 'ivr',
   matchTarget: '',
-  noMatchType: 'voicemail',
+  noMatchType: defaultDestType('voicemail', 'extension'),
   noMatchTarget: '',
   timezone: 'America/New_York',
   extension: '',

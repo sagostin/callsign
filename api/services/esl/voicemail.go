@@ -15,6 +15,13 @@ type VoicemailCall struct {
 	Mailbox    string // extension; empty for "check any" (the caller is asked)
 	CallerID   string
 	CallerName string
+
+	// Options set by the feature code that started the call (typed params
+	// of voicemail.check / voicemail.deposit). Zero values keep the
+	// mailbox's own behaviour.
+	SkipPINForOwn    bool // check: no PIN when calling from the mailbox's extension
+	SkipGreeting     bool // deposit: go straight to the beep
+	SkipInstructions bool // deposit: no "record your message" prompt
 }
 
 // Voicemail is implemented by the voicemail module. Other modules that are

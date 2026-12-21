@@ -84,6 +84,10 @@ func main() {
 		logManager.Warn("STARTUP", "Failed to migrate legacy ESL socket dialplans: "+err.Error(), nil)
 		log.Warnf("Failed to migrate legacy ESL socket dialplans: %v", err)
 	}
+	if err := models.MigrateVoicemailFeatureCodes(db); err != nil {
+		logManager.Warn("STARTUP", "Failed to migrate voicemail feature codes: "+err.Error(), nil)
+		log.Warnf("Failed to migrate voicemail feature codes: %v", err)
+	}
 
 	// Run database seeds (creates default admin if no users exist)
 	if err := models.RunSeeds(db); err != nil {

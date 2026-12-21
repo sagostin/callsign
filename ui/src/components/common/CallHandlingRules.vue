@@ -163,11 +163,11 @@
                   <span class="action-desc">Forward to another number</span>
                 </div>
               </label>
-              <label class="action-option" :class="{ selected: form.action_type === 'voicemail' }">
+              <label v-if="moduleOptionVisible('voicemail', form.action_type)" class="action-option" :class="{ selected: form.action_type === 'voicemail' }">
                 <input type="radio" v-model="form.action_type" value="voicemail">
                 <VoicemailIcon class="action-icon" />
                 <div class="action-text">
-                  <span class="action-name">Voicemail</span>
+                  <span class="action-name">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</span>
                   <span class="action-desc">Send to voicemail</span>
                 </div>
               </label>
@@ -258,6 +258,7 @@
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
+import { moduleOptionVisible, moduleOptionLabel } from '@/services/modules'
 import {
   GripVertical as GripVerticalIcon,
   Phone as PhoneIcon,

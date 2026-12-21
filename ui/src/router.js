@@ -7,6 +7,7 @@ import UserHistory from './views/user/History.vue'
 import Login from './views/auth/Login.vue'
 import AdminLogin from './views/auth/AdminLogin.vue'
 import { getTenantId, setTenant, tenantFromPath, isTenantAdminPath, scopedAdminPath } from './services/tenantContext'
+import { loadModules } from './services/modules'
 
 const routes = [
   // Auth Routes
@@ -226,6 +227,16 @@ for (const method of ['resolve', 'push', 'replace']) {
 }
 
 // Auth guard - check authentication for protected routes
+// Pages read the tenant's capability modules (e.g. whether voicemail is on)
+// while they set up, for defaults and pickers, so load them before a tenant
+// page opens. It's cached per tenant; a failure leaves every module on.
+router.beforeResolve(async (to) => {
+  if (!localStorage.getItem('token') || to.path === '/system' || to.path.startsWith('/system/')) return
+  if (['Login', 'AdminLogin'].includes(to.name)) return
+  if (!getTenantId()) return
+  await loadModules()
+})
+
 router.beforeEach((to, from, next) => {
   const token = localStorage.getItem('token')
   const userStr = localStorage.getItem('user')

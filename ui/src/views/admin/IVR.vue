@@ -119,7 +119,7 @@
                 <option value="extension">Extension</option>
                 <option value="ring_group">Ring Group</option>
                 <option value="queue">Queue</option>
-                <option value="voicemail">Voicemail</option>
+                <option v-if="moduleOptionVisible('voicemail', menuForm.options[key].type)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
                 <option value="ivr">Sub-Menu (IVR)</option>
                 <option value="external">External Number</option>
                 <option value="hangup">Hangup</option>
@@ -272,6 +272,7 @@
 </template>
 
 <script setup>
+import { moduleOptionVisible, moduleOptionLabel } from '@/services/modules'
 import { ref, onMounted, inject } from 'vue'
 import { 
   Menu as MenuIcon, Clock as ClockIcon, ToggleLeft as ToggleLeftIcon,

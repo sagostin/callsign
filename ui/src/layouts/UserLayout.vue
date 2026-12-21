@@ -10,7 +10,7 @@
           <MessageSquare class="icon" />
         </router-link>
         
-        <router-link to="/voicemail" class="nav-icon" title="Voicemail">
+        <router-link v-if="isModuleEnabled('voicemail')" to="/voicemail" class="nav-icon" title="Voicemail">
           <Voicemail class="icon" />
         </router-link>
 
@@ -208,6 +208,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from '../services/auth'
 import { queuesAPI } from '../services/api'
+import { useModules } from '../services/modules'
 import { 
   Phone, MessageSquare, Users, UsersRound, Clock, Search, Headphones, 
   ChevronDown, Voicemail, User, Settings as SettingsIcon, LogOut, Printer, 
@@ -369,7 +370,10 @@ const logoutAllQueues = async () => {
 // Keep loggedInQueues as a computed alias for template compatibility
 const loggedInQueues = computed(() => loggedInQueueIds.value)
 
+const { isModuleEnabled, loadModules } = useModules()
+
 onMounted(() => {
+  loadModules()
     loadQueues()
 })
 

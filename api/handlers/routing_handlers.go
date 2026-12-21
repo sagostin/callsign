@@ -568,7 +568,12 @@ func (h *Handler) UpdateFeatureCode(c *fiber.Ctx) error {
 	}
 
 	code.TenantID = &tenantID
-	h.DB.Save(&code)
+	if err := code.Validate(); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err := h.DB.Save(&code).Error; err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
 	h.reloadXML()
 	return c.JSON(code)
 }

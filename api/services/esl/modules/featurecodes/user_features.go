@@ -17,17 +17,54 @@ func handleVoicemail(ctx *ExecutionContext) {
 		log.Error("Voicemail module not registered")
 		return
 	}
-	mailbox := ctx.FeatureCode.ActionData
-	switch mailbox {
-	case "check_own", "":
-		mailbox = ctx.CallerID
-	case "check_any":
-		mailbox = ""
-	}
-	vm.Check(ctx.Conn, esl.VoicemailCall{
-		UUID: ctx.UUID, Domain: ctx.Domain, Mailbox: mailbox,
+	fc := ctx.FeatureCode
+	vc := esl.VoicemailCall{
+		UUID: ctx.UUID, Domain: ctx.Domain,
 		CallerID: ctx.CallerID, CallerName: ctx.CallerName,
-	})
+	}
+
+	switch fc.Function {
+	case models.FnVoicemailDeposit:
+		switch fc.Params["mailbox"] {
+		case "fixed":
+			vc.Mailbox = fc.Params["fixed_mailbox"]
+		default: // from_digits
+			vc.Mailbox = fc.MailboxFromCapture(ctx.DestNumber)
+		}
+		if vc.Mailbox == "" {
+			ctx.Conn.Execute("playback", "voicemail/vm-not_available.wav", true)
+			return
+		}
+		vc.SkipGreeting = fc.Params["greeting"] == "skip"
+		vc.SkipInstructions = fc.Params["instructions"] == "skip"
+		vm.Deposit(ctx.Conn, vc)
+		return
+
+	case models.FnVoicemailCheck:
+		switch fc.Params["mailbox"] {
+		case "ask":
+			vc.Mailbox = ""
+		case "fixed":
+			vc.Mailbox = fc.Params["fixed_mailbox"]
+		default: // own
+			vc.Mailbox = ctx.CallerID
+		}
+		vc.SkipPINForOwn = fc.Params["pin"] == "skip_own"
+		vm.Check(ctx.Conn, vc)
+		return
+	}
+
+	// Legacy code not yet migrated (MigrateVoicemailFeatureCodes runs at
+	// startup, so this only covers rows written since by old clients).
+	switch fc.ActionData {
+	case "check_any":
+		vc.Mailbox = ""
+	case "check_own", "":
+		vc.Mailbox = ctx.CallerID
+	default:
+		vc.Mailbox = fc.ActionData
+	}
+	vm.Check(ctx.Conn, vc)
 }
 
 // handleCallForward handles call forward enable/disable

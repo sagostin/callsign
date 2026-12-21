@@ -65,3 +65,15 @@ func TestRewriteLegacy(t *testing.T) {
 		t.Fatal("unrelated XML changed")
 	}
 }
+
+func TestVoicemailDepositExtension(t *testing.T) {
+	ext := VoicemailDepositExtension("101")
+	if ext != "vmdeposit-101" {
+		t.Fatalf("ext = %q", ext)
+	}
+	for in, want := range map[string]string{ext: "101", "*99102": "102", "103": "103"} {
+		if got := VoicemailDepositMailbox(in); got != want {
+			t.Errorf("VoicemailDepositMailbox(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -43,7 +43,7 @@
             <span class="nav-label">Messages</span>
             <span class="nav-badge" v-if="!isCollapsed">3</span>
           </router-link>
-          <router-link to="/voicemail" class="nav-item" :title="isCollapsed ? 'Voicemail' : ''">
+          <router-link v-if="isModuleEnabled('voicemail')" to="/voicemail" class="nav-item" :title="isCollapsed ? 'Voicemail' : ''">
             <Voicemail class="nav-icon" />
             <span class="nav-label">Voicemail</span>
             <span class="nav-badge" v-if="!isCollapsed">5</span>
@@ -224,7 +224,7 @@
             <SmartphoneIcon class="nav-icon" />
             <span class="nav-label">Messaging Numbers</span>
           </router-link>
-          <router-link to="/admin/voicemail-manager" class="nav-item" :title="isCollapsed ? 'Voicemail' : ''">
+          <router-link v-if="isModuleEnabled('voicemail')" to="/admin/voicemail-manager" class="nav-item" :title="isCollapsed ? 'Voicemail' : ''">
             <Voicemail class="nav-icon" />
             <span class="nav-label">Voicemail</span>
           </router-link>
@@ -418,7 +418,8 @@
 
 <script setup>
 import { computed, watch, nextTick, onMounted } from 'vue'
-import { isTenantAdminPath } from '../../services/tenantContext'
+import { isTenantAdminPath, isSystemPath, tenantFromPath } from '../../services/tenantContext'
+import { useModules } from '../../services/modules'
 import { useRoute } from 'vue-router'
 import { useAuth } from '../../services/auth'
 import { 
@@ -451,6 +452,13 @@ const route = useRoute()
 const auth = useAuth()
 
 const isCollapsed = computed(() => props.collapsed)
+
+// Hide pages for capability modules the tenant doesn't have (e.g. voicemail
+// turned off). Reload when the page moves to another tenant.
+const { isModuleEnabled, loadModules } = useModules()
+watch(() => tenantFromPath(route.path), () => {
+  if (!isSystemPath(route.path)) loadModules()
+}, { immediate: true })
 
 // The routes are flat children of /admin and /system, so the router never marks
 // the Extensions link active on /admin/extensions/12. When no link matches the

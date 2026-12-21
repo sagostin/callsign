@@ -3,6 +3,7 @@ package models
 import (
 	"fmt"
 
+	log "github.com/sirupsen/logrus"
 	"gorm.io/gorm"
 )
 
@@ -36,6 +37,8 @@ type featureCodeTemplate struct {
 	Description string
 	Action      FeatureCodeAction
 	ActionData  string
+	Function    string        // typed feature function (feature_functions.go)
+	Params      FeatureParams // its options
 	Order       int
 }
 
@@ -55,8 +58,12 @@ var allModules = []moduleDefinition{
 		Label:       "Voicemail",
 		Description: "Check voicemail, direct-to-voicemail deposit",
 		Templates: []featureCodeTemplate{
-			{Code: "*97", Name: "Check Own Voicemail", Action: FCActionVoicemail, ActionData: "check_own", Order: 10},
-			{Code: "*98", Name: "Check Any Voicemail", Action: FCActionVoicemail, ActionData: "check_any", Order: 11},
+			{Code: "*97", Name: "Check Own Voicemail", Action: FCActionVoicemail, Function: FnVoicemailCheck,
+				Params: FeatureParams{"mailbox": "own", "pin": "always"}, Order: 10},
+			{Code: "*98", Name: "Check Any Voicemail", Action: FCActionVoicemail, Function: FnVoicemailCheck,
+				Params: FeatureParams{"mailbox": "ask", "pin": "always"}, Order: 11},
+			{Code: "*99", CodeRegex: `^\*99(\d+)$`, Name: "Leave Voicemail", Action: FCActionVoicemail, Function: FnVoicemailDeposit,
+				Params: FeatureParams{"mailbox": "from_digits", "greeting": "play", "instructions": "mailbox"}, Order: 12},
 		},
 	},
 	{
@@ -250,6 +257,8 @@ func ProvisionFeatureCodes(db *gorm.DB, tenantID uint, modules []FeatureCodeModu
 					Description: tmpl.Description,
 					Action:      tmpl.Action,
 					ActionData:  tmpl.ActionData,
+					Function:    tmpl.Function,
+					Params:      copyParams(tmpl.Params),
 					Order:       tmpl.Order,
 					Enabled:     true,
 				}
@@ -301,4 +310,71 @@ func GetModuleForAction(action FeatureCodeAction) FeatureCodeModule {
 		}
 	}
 	return ""
+}
+
+func copyParams(p FeatureParams) FeatureParams {
+	out := FeatureParams{}
+	for k, v := range p {
+		out[k] = v
+	}
+	return out
+}
+
+// MigrateVoicemailFeatureCodes moves voicemail codes onto typed functions.
+// Safe to run on every startup.
+//   - Codes with action "voicemail" and no function become "voicemail.check",
+//     with ActionData ("check_own", "check_any", a mailbox) turned into params.
+//   - Tenants with voicemail codes but no deposit code get *99<mailbox>,
+//     which used to be hard-coded in the dialplan for every tenant.
+func MigrateVoicemailFeatureCodes(db *gorm.DB) error {
+	var legacy []FeatureCode
+	if err := db.Where("action = ? AND (function IS NULL OR function = '')", FCActionVoicemail).
+		Find(&legacy).Error; err != nil {
+		return err
+	}
+	for _, fc := range legacy {
+		params := legacyVoicemailParams(fc.ActionData)
+		if err := db.Model(&FeatureCode{}).Where("id = ?", fc.ID).
+			UpdateColumns(map[string]interface{}{
+				"function":    FnVoicemailCheck,
+				"params":      params,
+				"action_data": "",
+			}).Error; err != nil {
+			return err
+		}
+	}
+
+	var tenantIDs []uint
+	if err := db.Model(&FeatureCode{}).
+		Where("action = ? AND tenant_id IS NOT NULL", FCActionVoicemail).
+		Distinct().Pluck("tenant_id", &tenantIDs).Error; err != nil {
+		return err
+	}
+	for _, tid := range tenantIDs {
+		var n int64
+		db.Model(&FeatureCode{}).
+			Where("tenant_id = ? AND (function = ? OR code = ?)", tid, FnVoicemailDeposit, "*99").
+			Count(&n)
+		if n > 0 {
+			continue
+		}
+		tenantID := tid
+		fc := FeatureCode{
+			TenantID:  &tenantID,
+			Code:      "*99",
+			CodeRegex: `^\*99(\d+)$`,
+			Name:      "Leave Voicemail",
+			Function:  FnVoicemailDeposit,
+			Params:    FeatureParams{"mailbox": "from_digits"},
+			Order:     12,
+			Enabled:   true,
+		}
+		if err := db.Create(&fc).Error; err != nil {
+			return fmt.Errorf("deposit code for tenant %d: %w", tid, err)
+		}
+	}
+	if len(legacy) > 0 || len(tenantIDs) > 0 {
+		log.Infof("Voicemail feature codes: %d moved to typed functions", len(legacy))
+	}
+	return nil
 }

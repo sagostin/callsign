@@ -57,6 +57,13 @@ type FeatureCode struct {
 	Description string            `json:"description,omitempty"`
 	Action      FeatureCodeAction `json:"action" gorm:"not null"`
 
+	// Function is the typed feature this code runs (feature_functions.go),
+	// with its options in Params. When set, it decides Action, and the
+	// handler reads Params, never the digits or ActionData. Empty for codes
+	// that still use the legacy Action/ActionData handling.
+	Function string        `json:"function,omitempty" gorm:"size:64;index"`
+	Params   FeatureParams `json:"params" gorm:"type:jsonb;default:'{}'"`
+
 	// Optional extension alias (e.g., ext 700 for park)
 	Extension string `json:"extension,omitempty" gorm:"index"`
 
@@ -130,7 +137,47 @@ func (fc *FeatureCode) Validate() error {
 		}
 	}
 
+	return fc.normalizeFunction()
+}
+
+// normalizeFunction checks a typed code's params against its function and
+// fills in defaults. The function decides the action, so the two can't
+// disagree.
+func (fc *FeatureCode) normalizeFunction() error {
+	if fc.Function == "" {
+		return nil
+	}
+	fn, ok := LookupFeatureFunction(fc.Function)
+	if !ok {
+		return fmt.Errorf("unknown feature function %q", fc.Function)
+	}
+	params, err := fn.NormalizeParams(fc.Params)
+	if err != nil {
+		return err
+	}
+	fc.Params = params
+	fc.Action = fn.Action
+	fc.ActionData = ""
+	if fn.Key == FnVoicemailDeposit && params["mailbox"] == "from_digits" && !hasCaptureGroup(fc.CodeRegex) {
+		return errors.New(`"Leave a voicemail" with the mailbox dialled after the code needs a pattern with a capture group, e.g. ^\*99(\d+)$`)
+	}
 	return nil
+}
+
+// MailboxFromCapture returns the first regex capture of dialed, or "".
+func (fc *FeatureCode) MailboxFromCapture(dialed string) string {
+	if fc.CodeRegex == "" {
+		return ""
+	}
+	re, err := regexp.Compile(fc.CodeRegex)
+	if err != nil {
+		return ""
+	}
+	m := re.FindStringSubmatch(dialed)
+	if len(m) < 2 {
+		return ""
+	}
+	return m[1]
 }
 
 // MatchesDialedNumber checks if a dialed number matches this feature code

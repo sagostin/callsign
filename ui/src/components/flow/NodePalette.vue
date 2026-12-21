@@ -57,7 +57,7 @@
     <div class="section-label">Destinations</div>
     <div class="modules-grid">
       <div 
-        v-for="module in destModules" 
+        v-for="module in visibleDestModules" 
         :key="module.type"
         class="module-item"
         :class="module.color"
@@ -153,7 +153,8 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
+import { isModuleEnabled } from '@/services/modules'
 import { 
   Keyboard, Mic, Volume2, MessageSquare, Globe, Database,
   Phone, Users, PhoneCall, PhoneForwarded, Voicemail, PhoneOff, User,
@@ -190,6 +191,10 @@ const destModules = [
   { type: 'voicemail', label: 'Voicemail', icon: Voicemail, color: 'slate' },
   { type: 'hangup', label: 'Hangup', icon: PhoneOff, color: 'red' },
 ]
+
+// Destination nodes whose module is off for the tenant can't be added.
+const visibleDestModules = computed(() =>
+  destModules.filter(m => m.type !== 'voicemail' || isModuleEnabled('voicemail')))
 
 const onDragStart = (event, module) => {
   event.dataTransfer.effectAllowed = 'copy'

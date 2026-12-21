@@ -59,7 +59,7 @@
          <label>On No Answer - Destination Type</label>
          <select v-model="ringGroupSettings.timeoutDestType" class="input-field">
             <option value="">Select action...</option>
-            <option value="voicemail">Voicemail</option>
+            <option v-if="moduleOptionVisible('voicemail', ringGroupSettings.timeoutDestType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
             <option value="extension">Extension</option>
             <option value="queue">Queue</option>
             <option value="ring_group">Ring Group</option>
@@ -105,6 +105,7 @@
 </template>
 
 <script setup>
+import { moduleOptionVisible, moduleOptionLabel } from '@/services/modules'
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ringGroupsAPI } from '../../services/api'

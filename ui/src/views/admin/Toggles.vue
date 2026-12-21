@@ -149,7 +149,7 @@
                     <option value="extension">Extension</option>
                     <option value="ring_group">Ring Group</option>
                     <option value="queue">Queue</option>
-                    <option value="voicemail">Voicemail</option>
+                    <option v-if="moduleOptionVisible('voicemail', dest.dest_type)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
                     <option value="external">External Number</option>
                   </select>
                   <input v-model="dest.dest_value" class="input-field flex-1" :placeholder="i === 0 ? 'Main Menu' : 'After Hours VM'">
@@ -170,6 +170,7 @@
 </template>
 
 <script setup>
+import { moduleOptionVisible, moduleOptionLabel, defaultDestType } from '@/services/modules'
 import { ref, onMounted, computed } from 'vue'
 import { 
   ToggleLeft as ToggleLeftIcon, ToggleRight as ToggleRightIcon, X as XIcon,
@@ -187,7 +188,7 @@ const toggles = ref([])
 // Default destinations (minimum 2)
 const defaultDestinations = () => [
   { label: 'Day Mode', dest_type: 'ivr', dest_value: '', sound: '' },
-  { label: 'Night Mode', dest_type: 'voicemail', dest_value: '', sound: '' }
+  { label: 'Night Mode', dest_type: defaultDestType('voicemail', 'extension'), dest_value: '', sound: '' }
 ]
 
 const form = ref({

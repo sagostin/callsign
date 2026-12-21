@@ -22,7 +22,7 @@
           <select v-model="form.action" class="input-field">
              <option value="reject">Reject (Busy)</option>
              <option value="hangup">Hangup</option>
-             <option value="voicemail">Send to Voicemail</option>
+             <option v-if="moduleOptionVisible('voicemail', form.action)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Send to Voicemail') }}</option>
           </select>
         </div>
       </div>
@@ -43,6 +43,7 @@
 </template>
 
 <script setup>
+import { moduleOptionVisible, moduleOptionLabel } from '@/services/modules'
 import { ref, computed, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { routingAPI } from '@/services/api'
