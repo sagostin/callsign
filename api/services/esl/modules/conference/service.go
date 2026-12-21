@@ -15,8 +15,7 @@ import (
 )
 
 const (
-	ServiceName    = "conference"
-	ServiceAddress = "127.0.0.4:9001"
+	ServiceName = "conference"
 )
 
 // Service implements the conference room ESL module with control capabilities
@@ -29,7 +28,7 @@ type Service struct {
 // New creates a new conference service
 func New(db *gorm.DB) *Service {
 	return &Service{
-		BaseService: esl.NewBaseService(ServiceName, ServiceAddress),
+		BaseService: esl.NewBaseService(ServiceName),
 		db:          db,
 	}
 }
@@ -44,7 +43,7 @@ func (s *Service) Init(manager *esl.Manager) error {
 }
 
 // Handle processes incoming conference connections
-func (s *Service) Handle(conn *eventsocket.Connection) {
+func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	defer conn.Close()
 
 	manager := s.Manager()
@@ -53,19 +52,13 @@ func (s *Service) Handle(conn *eventsocket.Connection) {
 		return
 	}
 
-	// Connect and get channel info
-	ev, err := conn.Send("connect")
-	if err != nil {
-		log.Errorf("Conference: connect failed: %v", err)
-		return
-	}
-
-	uuid := ev.Get("Unique-ID")
-	callerID := ev.Get("Caller-Caller-ID-Number")
-	callerName := ev.Get("Caller-Caller-ID-Name")
+	// The dispatcher has already sent "connect"; ev is its reply.
+	uuid := ev.Get("Unique-Id")
+	callerID := ev.Get("Caller-Caller-Id-Number")
+	callerName := ev.Get("Caller-Caller-Id-Name")
 	conferenceNum := ev.Get("Caller-Destination-Number")
-	domain := ev.Get("variable_domain_name")
-	tenantIDStr := ev.Get("variable_tenant_id")
+	domain := ev.Get("Variable_domain_name")
+	tenantIDStr := ev.Get("Variable_tenant_id")
 
 	logger := log.WithFields(log.Fields{
 		"uuid":       uuid,
@@ -75,8 +68,7 @@ func (s *Service) Handle(conn *eventsocket.Connection) {
 	})
 	logger.Info("Conference: incoming participant")
 
-	conn.Send("linger")
-	conn.Send("myevents")
+	// myevents and linger are set up by esl.NewCall.
 
 	// Answer the call
 	conn.Execute("answer", "", true)
@@ -84,7 +76,11 @@ func (s *Service) Handle(conn *eventsocket.Connection) {
 	// Look up conference config from DB
 	var conf models.Conference
 	db := manager.DB
-	if err := db.Where("extension = ? AND enabled = ?", conferenceNum, true).First(&conf).Error; err != nil {
+	// Scoped to the caller's tenant: conference numbers repeat across
+	// tenants, and the row carries the PINs.
+	if err := db.Joins("JOIN tenants ON tenants.id = conferences.tenant_id").
+		Where("tenants.domain = ? AND conferences.extension = ? AND conferences.enabled = ?", domain, conferenceNum, true).
+		First(&conf).Error; err != nil {
 		logger.Warnf("Conference not found for extension %s", conferenceNum)
 		conn.Execute("playback", "ivr/ivr-call_cannot_be_completed_as_dialed.wav", true)
 		conn.Execute("hangup", "", false)
@@ -109,15 +105,15 @@ func (s *Service) Handle(conn *eventsocket.Connection) {
 		authenticated := false
 		for attempt := 0; attempt < 3; attempt++ {
 			// Collect PIN
-			conn.Execute("play_and_get_digits",
+			// Execute returns when the caller has finished entering digits;
+			// the completion event carries the collected value.
+			ev, err := conn.Execute("play_and_get_digits",
 				"4 10 1 5000 # conference/conf-pin.wav ivr/ivr-that_was_an_invalid_entry.wav pin \\d+ 5000",
 				true)
-
-			ev, err := conn.Send("api uuid_getvar " + uuid + " pin")
 			if err != nil {
 				break
 			}
-			enteredPIN := strings.TrimSpace(ev.Body)
+			enteredPIN := strings.TrimSpace(ev.Get("Variable_pin"))
 			if enteredPIN == "" || enteredPIN == "_undef_" {
 				continue
 			}
@@ -192,7 +188,9 @@ func (s *Service) Handle(conn *eventsocket.Connection) {
 	if conf.ProfileName != "" && conf.ProfileName != "default" {
 		confArg = fmt.Sprintf("%s@%s", confName, conf.ProfileName)
 	}
-	conn.Execute("conference", confArg, true)
+	// The conference application runs until the member leaves, so run it in
+	// the background and track conference events live meanwhile.
+	go conn.Execute("conference", confArg, true)
 
 	// Wait for hangup and track events
 	for {
@@ -315,14 +313,14 @@ func (s *Service) handleMemberAdd(session *models.ConferenceSession, ev *eventso
 		return
 	}
 
-	memberID, _ := strconv.Atoi(ev.Get("Member-ID"))
+	memberID, _ := strconv.Atoi(ev.Get("Member-Id"))
 	participant := &models.ConferenceParticipant{
 		SessionID:      session.ID,
 		TenantID:       session.TenantID,
 		MemberID:       memberID,
-		UUID:           ev.Get("Unique-ID"),
-		CallerIDName:   ev.Get("Caller-Caller-ID-Name"),
-		CallerIDNumber: ev.Get("Caller-Caller-ID-Number"),
+		UUID:           ev.Get("Unique-Id"),
+		CallerIDName:   ev.Get("Caller-Caller-Id-Name"),
+		CallerIDNumber: ev.Get("Caller-Caller-Id-Number"),
 		JoinTime:       time.Now(),
 	}
 
@@ -345,7 +343,7 @@ func (s *Service) handleMemberAdd(session *models.ConferenceSession, ev *eventso
 }
 
 func (s *Service) handleMemberDel(session *models.ConferenceSession, ev *eventsocket.Event) {
-	uuid := ev.Get("Unique-ID")
+	uuid := ev.Get("Unique-Id")
 	s.handleParticipantLeave(session, uuid)
 }
 
@@ -353,7 +351,7 @@ func (s *Service) updateMemberState(session *models.ConferenceSession, ev *event
 	if s.db == nil {
 		return
 	}
-	uuid := ev.Get("Unique-ID")
+	uuid := ev.Get("Unique-Id")
 	s.db.Model(&models.ConferenceParticipant{}).
 		Where("session_id = ? AND uuid = ? AND leave_time IS NULL", session.ID, uuid).
 		Update(field, value)

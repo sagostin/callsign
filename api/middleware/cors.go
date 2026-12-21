@@ -17,12 +17,14 @@ func CORS(cfg *config.Config) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		origin := c.Get("Origin")
 
-		// Check if origin is allowed
-		if allowedOrigins["*"] || allowedOrigins[origin] {
+		// Only listed origins get CORS headers. Same-origin requests (the UI
+		// served through the proxy) don't need them.
+		if origin != "" && allowedOrigins[origin] {
 			c.Set("Access-Control-Allow-Origin", origin)
+			c.Set("Access-Control-Allow-Credentials", "true")
+			c.Set("Vary", "Origin")
 		}
 
-		c.Set("Access-Control-Allow-Credentials", "true")
 		c.Set("Access-Control-Allow-Headers", "Accept, Content-Type, Content-Length, Accept-Encoding, Authorization, X-Tenant-ID")
 		c.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		c.Set("Access-Control-Max-Age", "86400") // 24 hours

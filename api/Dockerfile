@@ -19,10 +19,13 @@ RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o callsign-api .
 # -----------------------------------
 # Runtime image
 # -----------------------------------
-FROM alpine:latest
+# 3.19 reached end of life in Nov 2025; 3.22 is supported until May 2027
+FROM alpine:3.22
 
 # Install runtime dependencies
-RUN apk add --no-cache ca-certificates tzdata wget
+# nftables/ipset/iptables: the IP sentry programs the host firewall
+# (needs cap_add: NET_ADMIN and SENTRY_BACKEND=nft or ipset)
+RUN apk add --no-cache ca-certificates tzdata wget nftables ipset iptables ip6tables
 
 WORKDIR /app
 

@@ -616,24 +616,24 @@ async function loadSettings() {
       tenantSettingsAPI.getHospitality()
     ])
 
-    if (settingsRes.status === 'fulfilled' && settingsRes.value.data?.data) {
-      const s = settingsRes.value.data.data.settings || {}
+    if (settingsRes.status === 'fulfilled' && settingsRes.value.data) {
+      const s = settingsRes.value.data.settings || {}
       settings.value = {
-        name: settingsRes.value.data.data.name || '',
-        sipDomain: s.sip_domain || settingsRes.value.data.data.domain || '',
-        domain: settingsRes.value.data.data.domain || '', // Store main domain
+        name: settingsRes.value.data.name || '',
+        sipDomain: s.sip_domain || settingsRes.value.data.domain || '',
+        domain: settingsRes.value.data.domain || '', // Store main domain
         portalDomain: s.portal_domain || '',
         timezone: s.timezone || 'America/Los_Angeles',
         operatorExt: s.operator_ext || '0',
         fallbackCallerId: s.fallback_caller_id || '',
         panicEnabled: s.panic_enabled || false
       }
-      security.value.sslEnabled = settingsRes.value.data.data.ssl_enabled || false
-      security.value.sslDomain = settingsRes.value.data.data.ssl_domain || ''
+      security.value.sslEnabled = settingsRes.value.data.ssl_enabled || false
+      security.value.sslDomain = settingsRes.value.data.ssl_domain || ''
     }
 
-    if (brandingRes.status === 'fulfilled' && brandingRes.value.data?.data) {
-      const b = brandingRes.value.data.data
+    if (brandingRes.status === 'fulfilled' && brandingRes.value.data) {
+      const b = brandingRes.value.data
       branding.value = {
         whitelabelEnabled: b.whitelabel_enabled || false,
         name: b.name || '',
@@ -642,8 +642,8 @@ async function loadSettings() {
       }
     }
 
-    if (smtpRes.status === 'fulfilled' && smtpRes.value.data?.data) {
-      const sm = smtpRes.value.data.data
+    if (smtpRes.status === 'fulfilled' && smtpRes.value.data) {
+      const sm = smtpRes.value.data
       smtpSettings.value = {
         override: sm.override || false,
         host: sm.host || '',
@@ -655,8 +655,8 @@ async function loadSettings() {
       }
     }
 
-    if (messagingRes.status === 'fulfilled' && messagingRes.value.data?.data) {
-      const m = messagingRes.value.data.data
+    if (messagingRes.status === 'fulfilled' && messagingRes.value.data) {
+      const m = messagingRes.value.data
       messaging.value = {
         provider: m.provider || 'twilio',
         accountSid: m.account_sid || '',
@@ -664,8 +664,8 @@ async function loadSettings() {
       }
     }
 
-    if (hospitalityRes.status === 'fulfilled' && hospitalityRes.value.data?.data) {
-      hospitality.value.enabled = hospitalityRes.value.data.data.enabled || false
+    if (hospitalityRes.status === 'fulfilled' && hospitalityRes.value.data) {
+      hospitality.value.enabled = hospitalityRes.value.data.enabled || false
     }
   } catch (error) {
     console.error('Failed to load tenant settings:', error)

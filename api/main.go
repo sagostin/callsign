@@ -16,9 +16,12 @@ import (
 	"callsign/services/esl/modules/ivr"
 	"callsign/services/esl/modules/queue"
 	"callsign/services/esl/modules/voicemail"
+	"callsign/services/esl/route"
 	"callsign/services/fax"
 	"callsign/services/logging"
+	"callsign/services/security"
 	"callsign/services/tts"
+	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
@@ -38,6 +41,10 @@ func main() {
 
 	// Load configuration
 	cfg := config.Load()
+	if err := cfg.Validate(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 
 	// Initialize logging with Loki support
 	logConfig := logging.Config{
@@ -71,6 +78,13 @@ func main() {
 		log.Fatalf("Failed to run database migrations: %v", err)
 	}
 
+	// All ESL modules share one outbound socket; generated dialplan points at it
+	route.SetAddress(cfg.ESLOutboundAddr)
+	if err := models.MigrateLegacyESLSockets(db); err != nil {
+		logManager.Warn("STARTUP", "Failed to migrate legacy ESL socket dialplans: "+err.Error(), nil)
+		log.Warnf("Failed to migrate legacy ESL socket dialplans: %v", err)
+	}
+
 	// Run database seeds (creates default admin if no users exist)
 	if err := models.RunSeeds(db); err != nil {
 		logManager.Error("STARTUP", "Failed to run database seeds: "+err.Error(), nil)
@@ -95,7 +109,8 @@ func main() {
 	eslManager := esl.NewManager(cfg, db)
 
 	// Register ESL modules — these handle incoming calls from FreeSWITCH
-	// via outbound ESL sockets. Each module listens on its own loopback address.
+	// via one shared outbound ESL socket (ESL_OUTBOUND_ADDR). The dialplan sets
+	// callsign_app=<module name> to pick the module.
 	eslManager.RegisterModule(callcontrol.New())
 	eslManager.RegisterModule(voicemail.New())
 	eslManager.RegisterModule(queue.New())
@@ -109,6 +124,17 @@ func main() {
 	// Initialize BLF/Presence service — handles PRESENCE_PROBE events from FreeSWITCH
 	// to update BLF lamp states (DND, forward, voicemail, call flow, agent, extension presence)
 	blfService := blf.New(db)
+
+	// IP sentry: bans source IPs after repeated SIP auth failures / scanner
+	// calls, fed by FreeSWITCH events below
+	sentry, err := security.New(db, security.ConfigFrom(cfg))
+	if err != nil {
+		logManager.Error("SECURITY", "IP sentry disabled: "+err.Error(), nil)
+		log.Errorf("IP sentry disabled: %v", err)
+	} else if sentry != nil {
+		sentry.Start()
+		defer sentry.Stop()
+	}
 
 	// Start ESL manager (connects to FreeSWITCH, inits + starts all modules)
 	go func() {
@@ -130,16 +156,34 @@ func main() {
 
 			// Update BLF presence when extensions answer/hang up calls
 			eslManager.Processor.On("CHANNEL_ANSWER", func(event *eventsocket.Event, session *esl.CallSession) {
-				ext := event.Get("Caller-Caller-ID-Number")
-				domain := event.Get("variable_domain_name")
+				ext := event.Get("Caller-Caller-Id-Number")
+				domain := event.Get("Variable_domain_name")
 				if ext != "" && domain != "" {
 					eslManager.SendExtensionPresence(ext, domain, true)
 				}
 			})
 
+			// Feed the IP sentry
+			if sentry != nil {
+				if err := eslManager.SubscribeEvents(security.ESLEvents...); err != nil {
+					log.Debugf("Sentry ESL subscribe deferred until connected: %v", err)
+				}
+				eslManager.Processor.On("CUSTOM", func(event *eventsocket.Event, _ *esl.CallSession) {
+					switch event.Get("Event-Subclass") {
+					case "sofia::register_failure":
+						sentry.HandleRegisterFailure(event.Get)
+					case "sofia::register":
+						sentry.HandleRegister(event.Get)
+					}
+				})
+				eslManager.Processor.On("CHANNEL_HANGUP_COMPLETE", func(event *eventsocket.Event, _ *esl.CallSession) {
+					sentry.HandleHangup(event.Get)
+				})
+			}
+
 			eslManager.Processor.On("CHANNEL_HANGUP_COMPLETE", func(event *eventsocket.Event, session *esl.CallSession) {
-				ext := event.Get("Caller-Caller-ID-Number")
-				domain := event.Get("variable_domain_name")
+				ext := event.Get("Caller-Caller-Id-Number")
+				domain := event.Get("Variable_domain_name")
 				if ext != "" && domain != "" {
 					eslManager.SendExtensionPresence(ext, domain, false)
 				}
@@ -162,13 +206,14 @@ func main() {
 
 	// Initialize email service for voicemail notifications
 	emailCfg := emailsvc.LoadFromEnv()
-	var emailService *emailsvc.Service
+	// Always created: tenant mail (voicemail, missed calls) uses the global
+	// server when it is configured, else the tenant's own SMTP if enabled.
+	emailService := emailsvc.New(emailCfg)
+	eslManager.SetEmailService(emailService)
 	if emailCfg.Enabled {
-		emailService = emailsvc.New(emailCfg)
-		eslManager.SetEmailService(emailService)
 		logManager.Info("STARTUP", "Email service initialized (SMTP: "+emailCfg.SMTPHost+")", nil)
 	} else {
-		logManager.Info("STARTUP", "Email service not configured (set SMTP_HOST + SMTP_FROM_ADDRESS)", nil)
+		logManager.Info("STARTUP", "Global SMTP not configured (SMTP_HOST + SMTP_FROM_ADDRESS); tenants with their own SMTP enabled can still send", nil)
 	}
 
 	// Initialize fax manager (routing, queue processing, retry strategy)
@@ -214,6 +259,7 @@ func main() {
 	r.Handler.SetLogManager(logManager)
 	r.Handler.SetClickHouse(chClient)
 	r.Handler.SetEmailService(emailService)
+	r.Handler.SetSentry(sentry)
 
 	// Initialize broadcast campaign worker
 	broadcastWorker := broadcast.NewBroadcastWorker(db, eslManager)

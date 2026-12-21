@@ -267,7 +267,7 @@ const loadGatewayStatus = async () => {
   try {
     const response = await systemAPI.getGatewayStatus()
     eslConnected.value = true
-    const statusData = response.data?.data || {}
+    const statusData = response.data || {}
     
     // Update gateway statuses
     gateways.value.forEach(gw => {

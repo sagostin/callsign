@@ -264,7 +264,7 @@ onMounted(async () => {
 const loadHolidayLists = async () => {
   try {
     const response = await holidaysAPI.list()
-    holidayLists.value = (response.data?.data || []).map(h => ({
+    holidayLists.value = (response.data || []).map(h => ({
       id: h.id,
       name: h.name,
       count: (h.dates || []).length

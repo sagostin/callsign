@@ -639,8 +639,7 @@ const save = async () => {
 
 const impersonateTenant = () => {
   if (tenantId.value) {
-    auth.impersonate(tenantId.value)
-    router.push('/admin')
+    router.push(`/t/${tenantId.value}/admin`)
   }
 }
 

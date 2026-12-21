@@ -238,7 +238,7 @@ const FLOW_ENUMS = {
 const route = useRoute()
 const router = useRouter()
 
-const isNew = computed(() => route.params.id === 'new')
+const isNew = computed(() => !route.params.id || route.params.id === 'new')
 const loading = ref(false)
 const saving = ref(false)
 
@@ -372,7 +372,7 @@ const loadMenu = async () => {
   loading.value = true
   try {
     const { data } = await ivrAPI.getMenu(route.params.id)
-    const menu = data.data
+    const menu = data
     form.value.name = menu.name || ''
     form.value.extension = menu.extension || ''
     form.value.enabled = menu.enabled !== false
@@ -412,24 +412,24 @@ const loadDropdownData = async () => {
       voicemailAPI.listBoxes()
     ])
     if (recRes.status === 'fulfilled') {
-      recordings.value = (recRes.value.data.data || []).map(r => ({
+      recordings.value = (recRes.value.data || []).map(r => ({
         id: r.id, name: r.name || r.file_name, file: r.file_path || r.file_name
       }))
     }
     if (queueRes.status === 'fulfilled') {
-      queuesList.value = queueRes.value.data.data || []
+      queuesList.value = queueRes.value.data || []
     }
     if (extRes.status === 'fulfilled') {
-      extensionsList.value = extRes.value.data.data || []
+      extensionsList.value = extRes.value.data || []
     }
     if (ivrRes.status === 'fulfilled') {
-      ivrMenusList.value = (ivrRes.value.data.data || []).filter(m => String(m.id) !== route.params.id)
+      ivrMenusList.value = (ivrRes.value.data || []).filter(m => String(m.id) !== route.params.id)
     }
     if (rgRes.status === 'fulfilled') {
-      ringGroupsList.value = rgRes.value.data.data || []
+      ringGroupsList.value = rgRes.value.data || []
     }
     if (vmRes.status === 'fulfilled') {
-      voicemailBoxesList.value = vmRes.value.data.data || []
+      voicemailBoxesList.value = vmRes.value.data || []
     }
   } catch (err) {
     console.error('Failed to load dropdown data:', err)

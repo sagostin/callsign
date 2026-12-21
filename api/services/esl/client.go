@@ -2,6 +2,7 @@ package esl
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -59,35 +60,82 @@ func (c *Client) Connect() error {
 	return nil
 }
 
-// Subscribe subscribes to FreeSWITCH events
+// Subscribe adds FreeSWITCH event subscriptions. Event names (CHANNEL_CREATE)
+// and CUSTOM subclasses (sofia::register_failure) may be mixed; subscriptions
+// accumulate and are all restored after a reconnect. When not connected, the
+// events are remembered and subscribed on the next (re)connect.
 func (c *Client) Subscribe(eventTypes ...string) error {
-	c.mu.RLock()
+	c.mu.Lock()
+	c.subscribedEvents = mergeEvents(c.subscribedEvents, eventTypes)
+	all := append([]string(nil), c.subscribedEvents...)
 	conn := c.conn
-	c.mu.RUnlock()
+	c.mu.Unlock()
 
 	if conn == nil {
 		return fmt.Errorf("not connected")
 	}
+	return sendSubscription(conn, all)
+}
 
-	// Build event subscription string
-	events := "plain"
-	for _, et := range eventTypes {
-		events += " " + et
+// SetSubscriptions remembers events to subscribe on every (re)connect without
+// needing a live connection.
+func (c *Client) SetSubscriptions(eventTypes ...string) {
+	c.mu.Lock()
+	c.subscribedEvents = mergeEvents(c.subscribedEvents, eventTypes)
+	c.mu.Unlock()
+}
+
+func sendSubscription(conn *eventsocket.Connection, events []string) error {
+	cmd := subscriptionCommand(events)
+	if cmd == "" {
+		return nil
 	}
-
-	_, err := conn.Send(fmt.Sprintf("event %s", events))
-	if err != nil {
+	if _, err := conn.Send(cmd); err != nil {
 		return fmt.Errorf("failed to subscribe to events: %w", err)
 	}
-
-	// Remember subscribed events so reconnect can re-subscribe
-	c.mu.Lock()
-	c.subscribedEvents = eventTypes
-	c.mu.Unlock()
-
-	log.Infof("Subscribed to events: %v", eventTypes)
-
+	log.Infof("Subscribed to events: %v", events)
 	return nil
+}
+
+// mergeEvents appends new event names, skipping duplicates.
+func mergeEvents(have, add []string) []string {
+	seen := make(map[string]bool, len(have))
+	for _, e := range have {
+		seen[e] = true
+	}
+	for _, e := range add {
+		e = strings.TrimSpace(e)
+		if e != "" && !seen[e] {
+			seen[e] = true
+			have = append(have, e)
+		}
+	}
+	return have
+}
+
+// subscriptionCommand builds the "event plain ..." command. FreeSWITCH treats
+// every word after CUSTOM as a subclass name, so plain event names must come
+// first and subclasses (names containing "::") after CUSTOM. A bare CUSTOM
+// with no subclasses subscribes to nothing and is dropped.
+func subscriptionCommand(events []string) string {
+	var names, subclasses []string
+	for _, e := range events {
+		switch {
+		case e == "CUSTOM":
+		case strings.Contains(e, "::"):
+			subclasses = append(subclasses, e)
+		default:
+			names = append(names, e)
+		}
+	}
+	if len(subclasses) > 0 {
+		names = append(names, "CUSTOM")
+		names = append(names, subclasses...)
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return "event plain " + strings.Join(names, " ")
 }
 
 // StartEventLoop starts reading events from FreeSWITCH
@@ -109,13 +157,15 @@ func (c *Client) eventLoop() {
 		c.mu.RUnlock()
 
 		if !running || conn == nil {
-			// If not running but done isn't closed, wait for reconnect or shutdown
+			// No connection (initial connect failed, or it dropped): keep
+			// trying until connected or shut down
 			select {
 			case <-c.done:
 				return
-			case <-time.After(500 * time.Millisecond):
-				continue
+			default:
 			}
+			c.reconnect()
+			continue
 		}
 
 		ev, err := conn.ReadEvent()
@@ -145,6 +195,8 @@ func (c *Client) eventLoop() {
 	}
 }
 
+// reconnect retries until connected or Close is called, backing off from 1s
+// to 10s between attempts, and restores event subscriptions.
 func (c *Client) reconnect() {
 	c.mu.Lock()
 	c.running = false
@@ -152,53 +204,58 @@ func (c *Client) reconnect() {
 		c.conn.Close()
 		c.conn = nil
 	}
-	// Grab subscribed events so we can re-subscribe after reconnect
-	events := make([]string, len(c.subscribedEvents))
-	copy(events, c.subscribedEvents)
 	c.mu.Unlock()
 
-	for i := 0; i < 30; i++ {
-		// Check if shutdown was requested
-		select {
-		case <-c.done:
-			return
-		default:
-		}
-
-		delay := time.Duration(i+1) * time.Second
+	for attempt := 1; ; attempt++ {
+		delay := time.Duration(attempt) * time.Second
 		if delay > 10*time.Second {
 			delay = 10 * time.Second
 		}
-		time.Sleep(delay)
+		select {
+		case <-c.done:
+			return
+		case <-time.After(delay):
+		}
 
-		log.Infof("Attempting to reconnect to FreeSWITCH (attempt %d/30)", i+1)
-
+		if attempt == 1 || attempt%30 == 0 {
+			log.Infof("Connecting to FreeSWITCH ESL (attempt %d)", attempt)
+		}
 		if err := c.Connect(); err != nil {
-			log.Warnf("Reconnect failed: %v", err)
+			log.Debugf("ESL connect failed: %v", err)
 			continue
 		}
 
-		// Re-subscribe to events after reconnecting
-		if len(events) > 0 {
-			if err := c.Subscribe(events...); err != nil {
-				log.Warnf("Re-subscribe failed after reconnect: %v", err)
-				// Close and retry
-				c.mu.Lock()
-				c.running = false
-				if c.conn != nil {
-					c.conn.Close()
-					c.conn = nil
-				}
-				c.mu.Unlock()
-				continue
+		c.mu.RLock()
+		events := append([]string(nil), c.subscribedEvents...)
+		conn := c.conn
+		c.mu.RUnlock()
+
+		if err := sendSubscription(conn, events); err != nil {
+			log.Warnf("Re-subscribe failed after reconnect: %v", err)
+			c.mu.Lock()
+			c.running = false
+			if c.conn != nil {
+				c.conn.Close()
+				c.conn = nil
 			}
+			c.mu.Unlock()
+			continue
 		}
 
-		log.Info("Reconnected to FreeSWITCH and re-subscribed to events")
+		log.Info("Connected to FreeSWITCH ESL and subscribed to events")
 		return
 	}
+}
 
-	log.Error("Failed to reconnect to FreeSWITCH after 30 attempts")
+// dropConn closes the current connection so the event loop reconnects.
+func (c *Client) dropConn() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.running = false
+	if c.conn != nil {
+		c.conn.Close()
+		c.conn = nil
+	}
 }
 
 // Events returns the event channel
@@ -239,7 +296,7 @@ func (c *Client) BgAPI(command string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return ev.Get("Job-UUID"), nil
+	return ev.Get("Job-Uuid"), nil
 }
 
 // Originate starts a new call

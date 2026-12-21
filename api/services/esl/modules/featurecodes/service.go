@@ -11,8 +11,7 @@ import (
 )
 
 const (
-	ServiceName    = "featurecodes"
-	ServiceAddress = "127.0.0.6:9001"
+	ServiceName = "featurecodes"
 )
 
 // Service implements the feature code ESL module
@@ -24,7 +23,7 @@ type Service struct {
 // New creates a new feature code service
 func New(db *gorm.DB) *Service {
 	return &Service{
-		BaseService: esl.NewBaseService(ServiceName, ServiceAddress),
+		BaseService: esl.NewBaseService(ServiceName),
 		db:          db,
 	}
 }
@@ -39,22 +38,15 @@ func (s *Service) Init(manager *esl.Manager) error {
 }
 
 // Handle processes incoming feature code calls
-func (s *Service) Handle(conn *eventsocket.Connection) {
+func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	defer conn.Close()
 
-	// Connect and get channel info
-	ev, err := conn.Send("connect")
-	if err != nil {
-		log.Errorf("FeatureCodes: connect failed: %v", err)
-		return
-	}
-
-	uuid := ev.Get("Unique-ID")
-	callerID := ev.Get("Caller-Caller-ID-Number")
+	// The dispatcher has already sent "connect"; ev is its reply.
+	uuid := ev.Get("Unique-Id")
+	callerID := ev.Get("Caller-Caller-Id-Number")
 	destNumber := ev.Get("Caller-Destination-Number")
-	domain := ev.Get("variable_domain_name")
-	tenantIDStr := ev.Get("variable_tenant_id")
-	callerName := ev.Get("Caller-Caller-ID-Name")
+	domain := ev.Get("Variable_domain_name")
+	callerName := ev.Get("Caller-Caller-Id-Name")
 
 	logger := log.WithFields(log.Fields{
 		"uuid":   uuid,
@@ -64,17 +56,22 @@ func (s *Service) Handle(conn *eventsocket.Connection) {
 	})
 	logger.Info("FeatureCodes: processing feature code")
 
-	conn.Send("linger")
-	conn.Send("myevents")
+	// myevents and linger are set up by esl.NewCall.
 
 	// Answer the call
 	conn.Execute("answer", "", true)
 
-	// Parse tenant ID
-	var tenantID uint = 1
-	if tenantIDStr != "" {
-		fmt.Sscanf(tenantIDStr, "%d", &tenantID)
+	// The tenant is the one that owns the call's domain. (This used to
+	// default to tenant 1, and the dialplan never sets tenant_id, so every
+	// tenant's codes were looked up as tenant 1's.)
+	var tenant models.Tenant
+	if err := s.db.Where("domain = ?", domain).First(&tenant).Error; err != nil {
+		logger.Warnf("Feature code from unknown domain %q", domain)
+		conn.Execute("playback", "ivr/ivr-invalid_selection.wav", true)
+		conn.Execute("hangup", "NORMAL_CLEARING", false)
+		return
 	}
+	tenantID := tenant.ID
 
 	// Look up feature code (supports regex matching)
 	fc, err := models.GetFeatureCode(s.db, tenantID, destNumber)
@@ -108,7 +105,7 @@ func (s *Service) Handle(conn *eventsocket.Connection) {
 
 // ExecutionContext holds all context for feature code execution
 type ExecutionContext struct {
-	Conn        *eventsocket.Connection
+	Conn        *esl.Call
 	FeatureCode *models.FeatureCode
 	CallerID    string
 	CallerName  string

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"callsign/middleware"
 	"callsign/models"
 	"net/http"
 	"strconv"
@@ -21,7 +22,7 @@ func NewSMSNumberHandler(db *gorm.DB) *SMSNumberHandler {
 
 // ListSMSNumbers returns SMS-enabled DIDs for the tenant
 func (h *SMSNumberHandler) ListSMSNumbers(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 
 	var numbers []models.Destination
 	h.DB.Where("tenant_id = ? AND sms_enabled = true", tenantID).
@@ -32,7 +33,7 @@ func (h *SMSNumberHandler) ListSMSNumbers(c *fiber.Ctx) error {
 
 // ConfigureSMSNumber enables/disables SMS and sets the mode for a DID
 func (h *SMSNumberHandler) ConfigureSMSNumber(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
 
 	var dest models.Destination
@@ -80,7 +81,7 @@ func (h *SMSNumberHandler) ConfigureSMSNumber(c *fiber.Ctx) error {
 
 // ListNumberAssignments returns extension assignments for an SMS number
 func (h *SMSNumberHandler) ListNumberAssignments(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
 
 	// Verify the destination exists and belongs to tenant
@@ -97,7 +98,7 @@ func (h *SMSNumberHandler) ListNumberAssignments(c *fiber.Ctx) error {
 
 // AssignNumber assigns a dedicated SMS number to an extension
 func (h *SMSNumberHandler) AssignNumber(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
 
 	// Verify the destination exists and is SMS-enabled
@@ -149,7 +150,7 @@ func (h *SMSNumberHandler) AssignNumber(c *fiber.Ctx) error {
 
 // UnassignNumber removes an SMS number assignment
 func (h *SMSNumberHandler) UnassignNumber(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	assignID, _ := strconv.ParseUint(c.Params("assignId"), 10, 64)
 
 	result := h.DB.Where("id = ? AND tenant_id = ?", assignID, tenantID).

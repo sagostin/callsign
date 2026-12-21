@@ -224,7 +224,7 @@ const loadBlocks = async () => {
   isLoading.value = true
   try {
     const response = await routingAPI.listBlocks()
-    blockedNumbers.value = response.data.data || []
+    blockedNumbers.value = response.data || []
   } catch (e) {
     console.error('Failed to load call blocks', e)
   } finally {
@@ -243,7 +243,7 @@ const loadBlockStats = async () => {
       end_date: endDate,
       disposition: 'BUSY',
     })
-    const records = response.data.data || []
+    const records = response.data || []
     statsTotalHits.value = records.length
   } catch (e) {
     console.error('Failed to load block stats from CDR', e)

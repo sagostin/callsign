@@ -2,8 +2,11 @@ package freeswitch
 
 import (
 	"callsign/models"
+
+	"callsign/services/esl/route"
 	"callsign/services/xmlcache"
 	"fmt"
+	"gorm.io/gorm"
 	"regexp"
 	"strings"
 
@@ -174,9 +177,11 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 	b.WriteString("\n")
 
 	// 1. First, add global dialplans (lowest order, highest priority)
+	// Only system-owned rows (tenant_id IS NULL) may be global: these are
+	// loaded into every tenant's calls.
 	var globalDialplans []models.Dialplan
 	h.DB.Where(
-		"dialplan_context = ? AND enabled = ?",
+		"dialplan_context = ? AND enabled = ? AND tenant_id IS NULL",
 		"global",
 		true,
 	).Order("dialplan_order ASC").Find(&globalDialplans)
@@ -197,6 +202,12 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 		featureXML := h.buildFeatureCodeDialplans(req)
 		if featureXML != "" {
 			b.WriteString(featureXML)
+			hasContent = true
+		}
+
+		// 2a. Voicemail deposit: *99<mailbox>
+		if vmXML := h.buildVoicemailDialplans(req); vmXML != "" {
+			b.WriteString(vmXML)
 			hasContent = true
 		}
 
@@ -245,11 +256,8 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 
 	// 3. Add context-specific and domain dialplans
 	var dialplans []models.Dialplan
-	h.DB.Where(
-		"dialplan_context IN ? AND enabled = ?",
-		[]string{req.Context, "${domain_name}"},
-		true,
-	).Order("dialplan_order ASC").Find(&dialplans)
+	h.scopeDialplans(h.DB.Where("enabled = ?", true), req.Context).
+		Order("dialplan_order ASC").Find(&dialplans)
 
 	for _, dp := range dialplans {
 		if dp.DialplanXML != "" {
@@ -345,11 +353,31 @@ func (h *FSHandler) buildDestinationXML(dest *models.Destination, req *XMLCurlRe
 	return b.String()
 }
 
+// sharedContexts hold rows from every tenant by design: inbound routes all
+// live in "public".
+var sharedContexts = map[string]bool{"public": true, "default": true}
+
+// scopeDialplans limits stored dialplans to the ones that belong in ctx:
+// rows saved in ctx itself, plus "${domain_name}" rows that are system-owned
+// or owned by the tenant whose domain ctx is. A tenant's rows never reach
+// another tenant's context.
+func (h *FSHandler) scopeDialplans(q *gorm.DB, ctx string) *gorm.DB {
+	var tenantID uint
+	h.DB.Model(&models.Tenant{}).Select("id").Where("domain = ?", ctx).Limit(1).Scan(&tenantID)
+	if sharedContexts[ctx] {
+		return q.Where("(dialplan_context = ? OR (dialplan_context = ? AND (tenant_id IS NULL OR tenant_id = ?)))",
+			ctx, "${domain_name}", tenantID)
+	}
+	return q.Where("dialplan_context IN ? AND (tenant_id IS NULL OR tenant_id = ?)",
+		[]string{ctx, "${domain_name}"}, tenantID)
+}
+
 // findDialplanByPattern searches for dialplans matching the destination number
 func (h *FSHandler) findDialplanByPattern(req *XMLCurlRequest) string {
 	// Search existing dialplans for matching conditions
 	var dialplans []models.Dialplan
-	h.DB.Where("enabled = ?", true).Preload("Details", "enabled = ? AND detail_type = 'condition'", true).Find(&dialplans)
+	h.scopeDialplans(h.DB.Where("enabled = ?", true), req.Context).
+		Preload("Details", "enabled = ? AND detail_type = 'condition'", true).Find(&dialplans)
 
 	for _, dp := range dialplans {
 		for _, detail := range dp.Details {
@@ -501,11 +529,7 @@ func (h *FSHandler) buildFeatureCodeDialplans(req *XMLCurlRequest) string {
 	b.WriteString("\n")
 
 	for _, fc := range featureCodes {
-		// Use the model's ToDialplanXML method or build custom
-		condition := fc.Code
-		if fc.CodeRegex != "" {
-			condition = fc.CodeRegex
-		}
+		condition := fc.DialplanExpression()
 
 		b.WriteString(fmt.Sprintf(`      <extension name="fc_%s" continue="false">`, xmlEscape(fc.Name)))
 		b.WriteString("\n")
@@ -519,8 +543,7 @@ func (h *FSHandler) buildFeatureCodeDialplans(req *XMLCurlRequest) string {
 		b.WriteString("\n")
 
 		// Route to featurecodes ESL socket for processing
-		b.WriteString(`          <action application="socket" data="127.0.0.6:9001 async full"/>`)
-		b.WriteString("\n")
+		b.WriteString(route.SocketActions(route.FeatureCodes, "          "))
 
 		b.WriteString(`        </condition>`)
 		b.WriteString("\n")
@@ -528,6 +551,33 @@ func (h *FSHandler) buildFeatureCodeDialplans(req *XMLCurlRequest) string {
 		b.WriteString("\n")
 	}
 
+	return b.String()
+}
+
+// buildVoicemailDialplans adds *99<mailbox> to a tenant's context: it sends
+// the caller to CallSign's voicemail module to leave a message (FusionPBX
+// uses the same code). Inbound routes, IVRs and time conditions with a
+// "voicemail" destination transfer here. Call control's own no-answer/busy
+// fallback hands calls to the module directly.
+func (h *FSHandler) buildVoicemailDialplans(req *XMLCurlRequest) string {
+	domain := req.Context
+	if domain == "default" || domain == "" {
+		domain = req.Domain
+	}
+	var tenant models.Tenant
+	if err := h.DB.Where("domain = ?", domain).First(&tenant).Error; err != nil {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("      <!-- Voicemail deposit -->\n")
+	b.WriteString(`      <extension name="voicemail_deposit" continue="false">` + "\n")
+	b.WriteString(`        <condition field="destination_number" expression="^\*99(\d+)$">` + "\n")
+	b.WriteString(`          <action application="set" data="voicemail_action=deposit"/>` + "\n")
+	b.WriteString(`          <action application="set" data="voicemail_id=$1"/>` + "\n")
+	b.WriteString(fmt.Sprintf(`          <action application="set" data="domain_name=%s"/>`, xmlEscape(tenant.Domain)) + "\n")
+	b.WriteString(route.SocketActions(route.Voicemail, "          "))
+	b.WriteString("        </condition>\n")
+	b.WriteString("      </extension>\n")
 	return b.String()
 }
 
@@ -691,7 +741,9 @@ func (h *FSHandler) buildDestinationAction(destType, destValue, domain string) d
 	case "ivr":
 		return destinationAction{App: "ivr", Data: destValue}
 	case "voicemail":
-		return destinationAction{App: "voicemail", Data: "default " + domain + " " + destValue}
+		// *99<mailbox> hands the call to CallSign's voicemail module (see
+		// buildVoicemailDialplans), not mod_voicemail.
+		return destinationAction{App: "transfer", Data: "*99" + destValue + " XML " + domain}
 	case "ring_group":
 		return destinationAction{App: "transfer", Data: destValue + " XML " + domain}
 	case "queue":
@@ -761,8 +813,7 @@ func (h *FSHandler) buildRingGroupDialplans(req *XMLCurlRequest) string {
 		b.WriteString("\n")
 
 		// Route to callcontrol ESL socket for ring group handling
-		b.WriteString(`          <action application="socket" data="127.0.0.1:9001 async full"/>`)
-		b.WriteString("\n")
+		b.WriteString(route.SocketActions(route.CallControl, "          "))
 
 		b.WriteString(`        </condition>`)
 		b.WriteString("\n")
@@ -808,8 +859,7 @@ func (h *FSHandler) buildConferenceDialplans(req *XMLCurlRequest) string {
 		b.WriteString("\n")
 
 		// Route to conference ESL socket
-		b.WriteString(`          <action application="socket" data="127.0.0.1:9001 async full"/>`)
-		b.WriteString("\n")
+		b.WriteString(route.SocketActions(route.Conference, "          "))
 
 		b.WriteString(`        </condition>`)
 		b.WriteString("\n")
@@ -855,8 +905,7 @@ func (h *FSHandler) buildQueueDialplans(req *XMLCurlRequest) string {
 		b.WriteString("\n")
 
 		// Route to queue ESL socket
-		b.WriteString(`          <action application="socket" data="127.0.0.3:9001 async full"/>`)
-		b.WriteString("\n")
+		b.WriteString(route.SocketActions(route.Queue, "          "))
 
 		b.WriteString(`        </condition>`)
 		b.WriteString("\n")
@@ -1018,8 +1067,7 @@ func (h *FSHandler) buildExtensionDialplans(req *XMLCurlRequest) string {
 		// Route to ESL socket for smart multi-device ringing
 		// The ESL handler queries all ClientRegistrations for this extension
 		// and builds the appropriate dial string based on ring_strategy
-		b.WriteString(`          <action application="socket" data="127.0.0.1:9001 async full"/>`)
-		b.WriteString("\n")
+		b.WriteString(route.SocketActions(route.CallControl, "          "))
 
 		b.WriteString(`        </condition>`)
 		b.WriteString("\n")

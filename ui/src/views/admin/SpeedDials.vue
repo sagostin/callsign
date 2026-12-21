@@ -143,7 +143,7 @@ async function loadGroups() {
   loading.value = true
   try {
     const response = await speedDialsAPI.list()
-    groups.value = response.data?.data || []
+    groups.value = response.data || []
   } catch (error) {
     console.error('Failed to load speed dial groups:', error)
   } finally {

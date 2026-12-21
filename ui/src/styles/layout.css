@@ -5,7 +5,7 @@
 /* Main App Layout */
 .app-layout {
   display: grid;
-  grid-template-columns: var(--sidebar-width) 1fr;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   grid-template-rows: var(--header-height) 1fr;
   grid-template-areas:
     "sidebar topbar"
@@ -43,8 +43,9 @@
 /* Content Area */
 .layout-content {
   grid-area: content;
+  min-width: 0;
   overflow-y: auto;
-  overflow-x: hidden;
+  overflow-x: auto;
   padding: var(--spacing-6);
   -webkit-overflow-scrolling: touch;
 }
@@ -95,7 +96,7 @@
 /* Large tablets and small laptops (1024px and below) */
 @media (max-width: 1024px) {
   .app-layout {
-    grid-template-columns: 220px 1fr;
+    grid-template-columns: 220px minmax(0, 1fr);
   }
   
   .layout-content {
@@ -125,6 +126,9 @@
     transform: translateX(-100%);
     transition: transform var(--transition-slow);
     box-shadow: var(--shadow-2xl);
+    /* above the top bar, and clear of the menu button that stays on top */
+    z-index: calc(var(--z-sticky) + 5);
+    padding-top: 56px;
   }
 
   .mobile-nav-open .layout-sidebar {
@@ -182,7 +186,7 @@
    ========================================= */
 
 .app-layout.sidebar-collapsed {
-  grid-template-columns: var(--sidebar-collapsed) 1fr;
+  grid-template-columns: var(--sidebar-collapsed) minmax(0, 1fr);
 }
 
 .app-layout.sidebar-collapsed .layout-sidebar {

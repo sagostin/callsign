@@ -1,9 +1,12 @@
 package models
 
 import (
+	"callsign/services/esl/route"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -169,18 +172,23 @@ func (fc *FeatureCode) MatchesDialedNumber(dialed string) (bool, map[string]stri
 	return false, nil
 }
 
+// DialplanExpression is the destination_number regex for this code: CodeRegex
+// when set, else the code matched literally. A bare code like "*82" is not a
+// valid regex (FreeSWITCH logs a compile error and the condition never
+// matches), so it is quoted and anchored.
+func (fc *FeatureCode) DialplanExpression() string {
+	if fc.CodeRegex != "" {
+		return fc.CodeRegex
+	}
+	return "^" + regexp.QuoteMeta(fc.Code) + "$"
+}
+
 // ToDialplanXML generates FreeSWITCH dialplan XML for this feature code
 func (fc *FeatureCode) ToDialplanXML(domain string) string {
-	condition := fc.Code
-	if fc.CodeRegex != "" {
-		condition = fc.CodeRegex
-	}
-
-	return `<extension name="` + fc.Name + `" continue="false">
-  <condition field="destination_number" expression="` + condition + `">
+	return `<extension name="` + xmlAttr(fc.Name) + `" continue="false">
+  <condition field="destination_number" expression="` + xmlAttr(fc.DialplanExpression()) + `">
     <action application="set" data="feature_code_uuid=` + fc.UUID.String() + `"/>
-    <action application="socket" data="127.0.0.6:9001 async full"/>
-  </condition>
+` + route.SocketActions(route.FeatureCodes, "    ") + `  </condition>
 </extension>`
 }
 
@@ -403,4 +411,11 @@ func NotifyPresenceChange(db *gorm.DB, tenantID uint, extension string, state Pr
 	// This is handled by the ESL manager
 
 	return nil
+}
+
+// xmlAttr escapes s for use inside a double-quoted XML attribute.
+func xmlAttr(s string) string {
+	var b strings.Builder
+	_ = xml.EscapeText(&b, []byte(s))
+	return b.String()
 }

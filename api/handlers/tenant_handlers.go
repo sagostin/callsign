@@ -308,6 +308,7 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		h.logError("API", "UpdateExtension: Failed to update extension", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update extension"})
 	}
+	h.syncExtensionMailbox(&ext)
 
 	return c.JSON(fiber.Map{"data": ext, "message": "Extension updated"})
 }
@@ -454,7 +455,7 @@ func (h *Handler) UpdateVoicemailBox(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Voicemail box not found"})
 	}
 
-	if err := c.BodyParser(&box); err != nil {
+	if err := bindRecord(c, &box); err != nil {
 		h.logWarn("API", "UpdateVoicemailBox: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
@@ -549,31 +550,13 @@ func (h *Handler) DeleteVoicemailMessage(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Message not found"})
 	}
 
-	// Delete the audio file from storage
-	if message.FilePath != "" {
-		os.Remove(message.FilePath)
-	}
-
-	// Update box message counts
-	if message.IsNew {
-		h.DB.Model(&models.VoicemailBox{}).Where("id = ?", message.BoxID).Update("new_messages", models.VoicemailBox{}.NewMessages-1)
-	} else {
-		h.DB.Model(&models.VoicemailBox{}).Where("id = ?", message.BoxID).Update("saved_messages", models.VoicemailBox{}.SavedMessages-1)
-	}
-
 	if err := h.DB.Delete(&message).Error; err != nil {
 		h.logError("API", "DeleteVoicemailMessage: Failed to delete message", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete message"})
 	}
-
-	// Send MWI event so phone voicemail lamp updates
-	var box models.VoicemailBox
-	if err := h.DB.First(&box, message.BoxID).Error; err == nil {
-		var tenant models.Tenant
-		if err := h.DB.First(&tenant, box.TenantID).Error; err == nil && h.ESLManager != nil {
-			h.ESLManager.SendMWI(box.Extension, tenant.Domain, box.NewMessages, box.SavedMessages)
-		}
-	}
+	// Forwarded copies share the file; keep it while any still uses it.
+	models.RemoveVoicemailFileIfUnused(h.DB, message.FilePath)
+	h.syncVoicemailBox(message.BoxID)
 
 	return c.JSON(fiber.Map{"message": "Voicemail message deleted"})
 }
@@ -601,24 +584,52 @@ func (h *Handler) MarkVoicemailRead(c *fiber.Ctx) error {
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to mark as read"})
 		}
 
-		// Update box counts
-		h.DB.Model(&models.VoicemailBox{}).Where("id = ?", message.BoxID).Updates(map[string]interface{}{
-			"new_messages":   models.VoicemailBox{}.NewMessages - 1,
-			"saved_messages": models.VoicemailBox{}.SavedMessages + 1,
-		})
-
-		// Send MWI event so phone voicemail lamp updates
-		var box models.VoicemailBox
-		if err := h.DB.First(&box, message.BoxID).Error; err == nil {
-			var tenant models.Tenant
-			if err := h.DB.First(&tenant, box.TenantID).Error; err == nil && h.ESLManager != nil {
-				newCount := max(0, box.NewMessages-1)
-				h.ESLManager.SendMWI(box.Extension, tenant.Domain, newCount, box.SavedMessages+1)
-			}
-		}
+		h.syncVoicemailBox(message.BoxID)
 	}
 
 	return c.JSON(fiber.Map{"data": message, "message": "Marked as read"})
+}
+
+// syncExtensionMailbox keeps the extension's mailbox in step with its
+// voicemail settings (PIN, email, on/off), creating it when voicemail is
+// first turned on. The PIN is what callers enter on the phone.
+func (h *Handler) syncExtensionMailbox(ext *models.Extension) {
+	var box models.VoicemailBox
+	err := h.DB.Where("tenant_id = ? AND extension = ?", ext.TenantID, ext.Extension).First(&box).Error
+	if err != nil {
+		if !ext.VoicemailEnabled {
+			return
+		}
+		box = models.VoicemailBox{
+			TenantID: ext.TenantID, ExtensionID: ext.ID, Extension: ext.Extension,
+			MaxMessages: 50, MaxMessageSecs: 300,
+		}
+	}
+	box.Password = ext.VoicemailPassword
+	box.Email = ext.VoicemailMailTo
+	box.Enabled = ext.VoicemailEnabled
+	if box.ID == 0 {
+		h.DB.Create(&box)
+		if !box.Enabled { // default:true on Create ignores false
+			h.DB.Model(&box).Update("enabled", false)
+		}
+		return
+	}
+	h.DB.Model(&box).Select("password", "email", "enabled").Updates(&box)
+}
+
+// syncVoicemailBox recounts a box from its messages and updates the phone's
+// message-waiting lamp.
+func (h *Handler) syncVoicemailBox(boxID uint) {
+	var box models.VoicemailBox
+	if err := h.DB.First(&box, boxID).Error; err != nil {
+		return
+	}
+	n, sv := box.Recount(h.DB)
+	var tenant models.Tenant
+	if err := h.DB.First(&tenant, box.TenantID).Error; err == nil && h.ESLManager != nil {
+		h.ESLManager.SendMWI(box.Extension, tenant.Domain, n, sv)
+	}
 }
 
 // StreamVoicemailMessage streams the voicemail audio file
@@ -938,7 +949,7 @@ func (h *Handler) UpdateIVRMenu(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "IVR menu not found"})
 	}
 
-	if err := c.BodyParser(&menu); err != nil {
+	if err := bindRecord(c, &menu); err != nil {
 		h.logWarn("API", "UpdateIVRMenu: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
@@ -1105,7 +1116,7 @@ func (h *Handler) UpdateQueue(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Queue not found"})
 	}
 
-	if err := c.BodyParser(&queue); err != nil {
+	if err := bindRecord(c, &queue); err != nil {
 		h.logWarn("API", "UpdateQueue: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
@@ -1540,7 +1551,7 @@ func (h *Handler) UpdateConference(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conference not found"})
 	}
 
-	if err := c.BodyParser(&conf); err != nil {
+	if err := bindRecord(c, &conf); err != nil {
 		h.logWarn("API", "UpdateConference: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}

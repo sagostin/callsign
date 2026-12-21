@@ -54,6 +54,16 @@ func (w *ProfileWriter) WriteProfile(profile *models.SIPProfile, settings []mode
 	return nil
 }
 
+// RemoveProfileFile removes a profile's XML file (for disabled or renamed
+// profiles). A missing file is not an error.
+func (w *ProfileWriter) RemoveProfileFile(profileName string) error {
+	fullPath := filepath.Join(w.ProfilesPath, profileName+".xml")
+	if err := os.Remove(fullPath); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("failed to remove profile file: %w", err)
+	}
+	return nil
+}
+
 // DeleteProfile removes a SIP profile XML file (protected profiles cannot be deleted)
 func (w *ProfileWriter) DeleteProfile(profileName string) error {
 	if IsSystemProfile(profileName) {
@@ -111,8 +121,13 @@ func (w *ProfileWriter) GenerateProfileXML(profile *models.SIPProfile, settings 
 				xmlEscape(domain.DomainName), aliasStr, parseStr))
 		}
 	} else {
-		// Default domain configuration with parse=true for dynamic gateway loading
-		b.WriteString("\t\t<domain name=\"all\" alias=\"true\" parse=\"true\"/>\n")
+		// Default: parse=true loads gateways from the directory; only the
+		// internal profile aliases all domains (one profile can own an alias)
+		alias := "false"
+		if profile.ProfileName == "internal" {
+			alias = "true"
+		}
+		b.WriteString(fmt.Sprintf("\t\t<domain name=\"all\" alias=\"%s\" parse=\"true\"/>\n", alias))
 	}
 	b.WriteString("\t</domains>\n\n")
 
@@ -121,10 +136,11 @@ func (w *ProfileWriter) GenerateProfileXML(profile *models.SIPProfile, settings 
 
 	for _, s := range settings {
 		if !s.Enabled {
-			// Write as disabled param
-			b.WriteString(fmt.Sprintf("\t\t<param name=\"%s\" value=\"%s\" enabled=\"false\"/>\n",
-				xmlEscape(s.SettingName),
-				xmlEscape(s.SettingValue)))
+			// FreeSWITCH has no enabled attribute on <param>: anything
+			// written as a param is applied. Keep disabled ones as comments.
+			b.WriteString(fmt.Sprintf("\t\t<!-- disabled: param name=\"%s\" value=\"%s\" -->\n",
+				xmlCommentSafe(xmlEscape(s.SettingName)),
+				xmlCommentSafe(xmlEscape(s.SettingValue))))
 		} else {
 			b.WriteString(fmt.Sprintf("\t\t<param name=\"%s\" value=\"%s\"/>\n",
 				xmlEscape(s.SettingName),
@@ -153,4 +169,13 @@ func (w *ProfileWriter) WriteAllProfiles(profiles []models.SIPProfile) error {
 	}
 
 	return nil
+}
+
+// xmlCommentSafe keeps text from ending an XML comment early ("--" is not
+// allowed inside one).
+func xmlCommentSafe(s string) string {
+	for strings.Contains(s, "--") {
+		s = strings.ReplaceAll(s, "--", "- -")
+	}
+	return s
 }

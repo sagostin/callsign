@@ -1,0 +1,49 @@
+<!-- Module list for the CallSign FreeSWITCH image: exactly the modules
+     docker/freeswitch/Dockerfile installs, so none fail to load. The host
+     install keeps install/freeswitch/etc/freeswitch/autoload_configs/modules.conf.xml. -->
+<configuration name="modules.conf" description="Modules">
+  <modules>
+    <!-- Loggers -->
+    <load module="mod_console"/>
+    <load module="mod_logfile"/>
+    <!-- XML interfaces: config, directory and dialplan come from the API -->
+    <load module="mod_xml_curl"/>
+    <load module="mod_xml_cdr"/>
+    <!-- Event handlers -->
+    <load module="mod_event_socket"/>
+    <!-- Endpoints -->
+    <load module="mod_sofia"/>
+    <load module="mod_loopback"/>
+    <!-- Applications -->
+    <load module="mod_commands"/>
+    <load module="mod_conference"/>
+    <load module="mod_db"/>
+    <load module="mod_dptools"/>
+    <load module="mod_expr"/>
+    <load module="mod_fifo"/>
+    <load module="mod_hash"/>
+    <load module="mod_esf"/>
+    <load module="mod_enum"/>
+    <load module="mod_callcenter"/>
+    <load module="mod_valet_parking"/>
+    <load module="mod_sms"/>
+    <load module="mod_spandsp"/>
+    <!-- Dialplan interfaces -->
+    <load module="mod_dialplan_xml"/>
+    <!-- Codecs -->
+    <load module="mod_g723_1"/>
+    <load module="mod_g729"/>
+    <load module="mod_opus"/>
+    <!-- File formats and streams -->
+    <load module="mod_sndfile"/>
+    <load module="mod_native_file"/>
+    <load module="mod_shout"/>
+    <load module="mod_local_stream"/>
+    <load module="mod_tone_stream"/>
+    <!-- Speech -->
+    <load module="mod_flite"/>
+    <load module="mod_tts_commandline"/>
+    <!-- Say -->
+    <load module="mod_say_en"/>
+  </modules>
+</configuration>

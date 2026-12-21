@@ -2,28 +2,32 @@ package featurecodes
 
 import (
 	"callsign/models"
+	"callsign/services/esl"
 	"fmt"
+	log "github.com/sirupsen/logrus"
 	"time"
 )
 
-// handleVoicemail handles voicemail check feature codes
+// handleVoicemail opens a mailbox in CallSign's voicemail module:
+// check_own (*97) the caller's own, check_any (*98) asks which, any other
+// action_data names the mailbox.
 func handleVoicemail(ctx *ExecutionContext) {
-	fc := ctx.FeatureCode
-
-	if fc.Code == "*97" {
-		// Check own voicemail
-		ctx.Conn.Execute("voicemail", fmt.Sprintf("check default %s %s", ctx.Domain, ctx.CallerID), true)
-	} else if fc.Code == "*98" {
-		// Check voicemail with mailbox prompt
-		ctx.Conn.Execute("voicemail", fmt.Sprintf("check default %s", ctx.Domain), true)
-	} else {
-		// Direct to specific mailbox from action_data
-		if fc.ActionData != "" {
-			ctx.Conn.Execute("voicemail", fmt.Sprintf("check default %s %s", ctx.Domain, fc.ActionData), true)
-		} else {
-			ctx.Conn.Execute("voicemail", fmt.Sprintf("check default %s", ctx.Domain), true)
-		}
+	vm := ctx.Service.Manager().Voicemail()
+	if vm == nil {
+		log.Error("Voicemail module not registered")
+		return
 	}
+	mailbox := ctx.FeatureCode.ActionData
+	switch mailbox {
+	case "check_own", "":
+		mailbox = ctx.CallerID
+	case "check_any":
+		mailbox = ""
+	}
+	vm.Check(ctx.Conn, esl.VoicemailCall{
+		UUID: ctx.UUID, Domain: ctx.Domain, Mailbox: mailbox,
+		CallerID: ctx.CallerID, CallerName: ctx.CallerName,
+	})
 }
 
 // handleCallForward handles call forward enable/disable
@@ -40,7 +44,7 @@ func handleCallForward(ctx *ExecutionContext) {
 		if err != nil {
 			return
 		}
-		dest := ev.Get("variable_forward_dest")
+		dest := ev.Get("Variable_forward_dest")
 		if dest != "" {
 			// Update extension in database
 			ctx.DB.Model(&models.Extension{}).
@@ -288,6 +292,6 @@ func handleConference(ctx *ExecutionContext) {
 	}
 
 	// Transfer to the conference extension, which is routed via the dialplan
-	// to the conference ESL module (127.0.0.4:9001) for full handling
+	// to the conference ESL module (callsign_app=conference) for full handling
 	ctx.Conn.Execute("transfer", fmt.Sprintf("%s XML %s", roomNum, ctx.Domain), true)
 }

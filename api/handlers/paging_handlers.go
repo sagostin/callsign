@@ -5,6 +5,7 @@ import (
 	"callsign/models"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"text/template"
@@ -66,7 +67,7 @@ func (h *Handler) UpdatePageGroup(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Page group not found"})
 	}
 
-	if err := c.BodyParser(&group); err != nil {
+	if err := bindRecord(c, &group); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -142,14 +143,16 @@ func (h *Handler) UpdateProvisioningTemplate(c *fiber.Ctx) error {
 	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
 	tenantID := middleware.GetTenantID(c)
 
+	// System templates (tenant_id IS NULL) are shared by every tenant's
+	// phones, so only the tenant's own templates can be edited here.
 	var tmpl models.ProvisioningTemplate
-	if err := h.DB.Where("id = ? AND (tenant_id IS NULL OR tenant_id = ?)", id, tenantID).
+	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).
 		First(&tmpl).Error; err != nil {
 		h.logWarn("PAGING", "UpdateProvisioningTemplate: Template not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Template not found"})
 	}
 
-	if err := c.BodyParser(&tmpl); err != nil {
+	if err := bindRecord(c, &tmpl); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -267,6 +270,34 @@ func (h *Handler) ServeProvisioningConfig(c *fiber.Ctx) error {
 // Device Call Control
 // =====================
 
+var transferDestRe = regexp.MustCompile(`^[0-9A-Za-z*#+_.\-]{1,32}$`)
+
+type callerDevice struct {
+	Extension string
+	Domain    string
+}
+
+// deviceForCaller loads a device in the tenant by MAC address. A plain user
+// may only use a device on their own extension.
+func (h *Handler) deviceForCaller(c *fiber.Ctx, tenantID uint, mac string) (*callerDevice, error) {
+	var device callerDevice
+	normalizedMAC := strings.ToUpper(strings.ReplaceAll(strings.ReplaceAll(mac, ":", ""), "-", ""))
+	err := h.DB.Table("devices").
+		Select("extensions.extension, tenants.domain").
+		Joins("LEFT JOIN extensions ON devices.extension_id = extensions.id").
+		Joins("JOIN tenants ON devices.tenant_id = tenants.id").
+		Where("devices.tenant_id = ? AND UPPER(REPLACE(REPLACE(devices.mac_address, ':', ''), '-', '')) = ?",
+			tenantID, normalizedMAC).
+		First(&device).Error
+	if err != nil {
+		return nil, err
+	}
+	if middleware.GetRole(c) == models.RoleUser && device.Extension != h.callerExtension(c, tenantID) {
+		return nil, fmt.Errorf("device not found")
+	}
+	return &device, nil
+}
+
 func (h *Handler) DeviceHangup(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 	mac := c.Params("mac")
@@ -301,6 +332,17 @@ func (h *Handler) DeviceTransfer(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	// The destination is one token in the tenant's own context: it used to
+	// go into "uuid_transfer ... XML default" unchecked, so extra words could
+	// pick another tenant's context.
+	if !transferDestRe.MatchString(req.Destination) {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid destination"})
+	}
+	device, err := h.deviceForCaller(c, tenantID, mac)
+	if err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
+	}
+
 	deviceCallUUID, err := h.getDeviceActiveCallUUID(tenantID, mac)
 	if err != nil {
 		h.logWarn("PAGING", "DeviceTransfer: No active call found", h.reqFields(c, nil))
@@ -310,9 +352,9 @@ func (h *Handler) DeviceTransfer(c *fiber.Ctx) error {
 	// Use ESL to transfer the call
 	if h.ESLManager != nil && h.ESLManager.IsConnected() {
 		if req.Type == "attended" {
-			h.ESLManager.API(fmt.Sprintf("uuid_transfer %s -both %s XML default", deviceCallUUID, req.Destination))
+			h.ESLManager.API(fmt.Sprintf("uuid_transfer %s -both %s XML %s", deviceCallUUID, req.Destination, device.Domain))
 		} else {
-			h.ESLManager.API(fmt.Sprintf("uuid_transfer %s %s XML default", deviceCallUUID, req.Destination))
+			h.ESLManager.API(fmt.Sprintf("uuid_transfer %s %s XML %s", deviceCallUUID, req.Destination, device.Domain))
 		}
 	}
 
@@ -365,30 +407,20 @@ func (h *Handler) DeviceDial(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	// Get device extension
-	var device struct {
-		Extension string
-		Domain    string
+	if !dialNumberRe.MatchString(req.Number) {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid number"})
 	}
-	normalizedMAC := strings.ToUpper(strings.ReplaceAll(strings.ReplaceAll(mac, ":", ""), "-", ""))
-	err := h.DB.Table("devices").
-		Select("extensions.extension, tenants.domain").
-		Joins("LEFT JOIN extensions ON devices.extension_id = extensions.id").
-		Joins("JOIN tenants ON devices.tenant_id = tenants.id").
-		Where("devices.tenant_id = ? AND UPPER(REPLACE(REPLACE(devices.mac_address, ':', ''), '-', '')) = ?",
-			tenantID, normalizedMAC).
-		First(&device).Error
-
-	if err != nil {
+	device, err := h.deviceForCaller(c, tenantID, mac)
+	if err != nil || device.Extension == "" {
 		h.logWarn("PAGING", "DeviceDial: Device not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
 	}
 
-	// Use ESL to originate the call
+	// The call runs through the tenant's dialplan, so outbound routes and
+	// toll restrictions apply (it used to bridge straight to sofia/external).
 	if h.ESLManager != nil && h.ESLManager.IsConnected() {
-		dialString := fmt.Sprintf("user/%s@%s", device.Extension, device.Domain)
-		bridge := fmt.Sprintf("bridge(sofia/external/%s)", req.Number)
-		h.ESLManager.Client.Originate(dialString, bridge, "")
+		h.ESLManager.Client.BgAPI(fmt.Sprintf("originate {origination_caller_id_number=%s}user/%s@%s %s XML %s",
+			device.Extension, device.Extension, device.Domain, req.Number, device.Domain))
 	}
 
 	return c.JSON(fiber.Map{

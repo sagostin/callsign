@@ -19,8 +19,7 @@ import (
 )
 
 const (
-	ServiceName    = "ivr"
-	ServiceAddress = "127.0.0.7:9001"
+	ServiceName = "ivr"
 )
 
 // Service implements a custom IVR/Auto-Attendant engine using ESL
@@ -34,7 +33,7 @@ type Service struct {
 // New creates a new IVR service
 func New() *Service {
 	return &Service{
-		BaseService: esl.NewBaseService(ServiceName, ServiceAddress),
+		BaseService: esl.NewBaseService(ServiceName),
 	}
 }
 
@@ -53,7 +52,7 @@ func (s *Service) SetMessagingManager(mgr *messaging.Manager) {
 }
 
 // Handle processes incoming IVR call connections
-func (s *Service) Handle(conn *eventsocket.Connection) {
+func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	defer conn.Close()
 
 	manager := s.Manager()
@@ -62,19 +61,13 @@ func (s *Service) Handle(conn *eventsocket.Connection) {
 		return
 	}
 
-	// Connect and get channel info
-	ev, err := conn.Send("connect")
-	if err != nil {
-		log.Errorf("IVR: connect failed: %v", err)
-		return
-	}
-
-	uuid := ev.Get("Unique-ID")
-	callerID := ev.Get("Caller-Caller-ID-Number")
-	callerName := ev.Get("Caller-Caller-ID-Name")
+	// The dispatcher has already sent "connect"; ev is its reply.
+	uuid := ev.Get("Unique-Id")
+	callerID := ev.Get("Caller-Caller-Id-Number")
+	callerName := ev.Get("Caller-Caller-Id-Name")
 	dest := ev.Get("Caller-Destination-Number")
-	domain := ev.Get("variable_domain_name")
-	tenantIDStr := ev.Get("variable_tenant_id")
+	domain := ev.Get("Variable_domain_name")
+	tenantIDStr := ev.Get("Variable_tenant_id")
 
 	logger := log.WithFields(log.Fields{
 		"uuid":     uuid,
@@ -85,25 +78,30 @@ func (s *Service) Handle(conn *eventsocket.Connection) {
 	})
 	logger.Info("IVR: handling call")
 
-	conn.Send("linger")
-	conn.Send("myevents")
+	// myevents and linger are set up by esl.NewCall.
 
 	// Answer the call
 	conn.Execute("answer", "", true)
 
-	// Look up the IVR menu by extension
+	// Look up the IVR menu by extension within the caller's tenant. Extensions
+	// are only unique per tenant, so never look up without a tenant scope.
 	var menu models.IVRMenu
-	if err := manager.DB.Where("extension = ? AND enabled = ?", dest, true).
-		Preload("Options").First(&menu).Error; err != nil {
-		logger.Warnf("IVR menu not found for extension %s, trying by tenant + ext", dest)
-		// Try with tenant filter if variable is set
-		if err2 := manager.DB.Where("extension = ? AND enabled = ?", dest, true).
-			First(&menu).Error; err2 != nil {
-			logger.Errorf("IVR: no menu found for %s", dest)
-			conn.Execute("playback", "ivr/ivr-invalid_entry.wav", true)
-			conn.Execute("hangup", "", false)
-			return
-		}
+	query := manager.DB.Where("ivr_menus.extension = ? AND ivr_menus.enabled = ?", dest, true)
+	if tenantID, err := strconv.ParseUint(tenantIDStr, 10, 64); err == nil && tenantID > 0 {
+		query = query.Where("ivr_menus.tenant_id = ?", tenantID)
+	} else if domain != "" {
+		query = query.Joins("JOIN tenants ON tenants.id = ivr_menus.tenant_id").
+			Where("tenants.domain = ?", domain)
+	} else {
+		logger.Error("IVR: call has neither tenant_id nor domain_name; refusing unscoped menu lookup")
+		conn.Execute("hangup", "", false)
+		return
+	}
+	if err := query.Preload("Options").First(&menu).Error; err != nil {
+		logger.Errorf("IVR: no menu found for %s", dest)
+		conn.Execute("playback", "ivr/ivr-invalid_entry.wav", true)
+		conn.Execute("hangup", "", false)
+		return
 	}
 
 	logger = logger.WithField("ivr_menu", menu.Name)
@@ -141,17 +139,17 @@ func (s *Service) Handle(conn *eventsocket.Connection) {
 
 // flowContext holds the execution state for a flow graph
 type flowContext struct {
-	conn        *eventsocket.Connection
-	manager     *esl.Manager
-	menu        *models.IVRMenu
-	nodeConfig  map[string]interface{}
-	uuid        string
-	callerID    string
-	callerName  string
-	dest        string
-	domain      string
-	logger      *log.Entry
-	variables   map[string]string
+	conn       *esl.Call
+	manager    *esl.Manager
+	menu       *models.IVRMenu
+	nodeConfig map[string]interface{}
+	uuid       string
+	callerID   string
+	callerName string
+	dest       string
+	domain     string
+	logger     *log.Entry
+	variables  map[string]string
 }
 
 // executeFlowGraph walks the visual flow graph, executing each node
@@ -332,16 +330,14 @@ func (s *Service) nodeGather(ctx *flowContext, config map[string]interface{}) st
 		// Use play_and_get_digits for prompt + capture
 		cmd := fmt.Sprintf("%d %d 1 %d %s %s %s digits \\d+ %d",
 			minDigits, maxDigits, timeout*1000, terminator, promptFile, invalidSound, timeout*1000)
-		ctx.conn.Execute("play_and_get_digits", cmd, true)
-
-		// Get the captured digits from channel variable
-		ev, err := ctx.conn.Send("api uuid_getvar " + ctx.uuid + " digits")
+		// Returns once input is collected; the completion event carries it.
+		ev, err := ctx.conn.Execute("play_and_get_digits", cmd, true)
 		if err != nil {
-			ctx.logger.Errorf("IVR gather: failed to get digits: %v", err)
+			ctx.logger.Errorf("IVR gather: call ended: %v", err)
 			return "timeout"
 		}
 
-		digits := strings.TrimSpace(ev.Body)
+		digits := strings.TrimSpace(ev.Get("Variable_digits"))
 		if digits == "" || digits == "_undef_" {
 			if attempt < maxRetries-1 {
 				continue
@@ -1039,31 +1035,24 @@ func (s *Service) nodeSpeech(ctx *flowContext, config map[string]interface{}) st
 		}
 	}
 
-	// Build the detect_speech command
+	// detect_speech is a dialplan application (it starts recognition in the
+	// background and returns); it used to be sent as a raw socket command,
+	// which FreeSWITCH rejects. Needs an ASR module (e.g. mod_unimrcp).
 	// Format: detect_speech <grammar_name> <language> [timeout [params]]
-	detectCmd := fmt.Sprintf("detect_speech speech %s %d", language, timeout)
+	detectArgs := fmt.Sprintf("speech %s %d", language, timeout)
 	if hints != "" {
-		detectCmd += " " + hints
+		detectArgs += " " + hints
 	}
-
-	// Send detect_speech command
-	resp, err := ctx.conn.Send(detectCmd)
-	if err != nil {
+	if _, err := ctx.conn.Execute("detect_speech", detectArgs, true); err != nil {
 		ctx.logger.Errorf("IVR speech: failed to start speech recognition: %v", err)
 		return "error"
-	}
-
-	// Check if detect_speech was accepted
-	respBody := strings.TrimSpace(resp.Body)
-	if respBody != "+OK" && respBody != "" && !strings.Contains(respBody, "OK") {
-		ctx.logger.Warnf("IVR speech: detect_speech returned: %s", respBody)
 	}
 
 	// Wait for speech event or timeout
 	result := s.waitForSpeechEvent(ctx, timeout)
 
 	// Stop speech recognition
-	ctx.conn.Send("detect_speech off")
+	ctx.conn.Execute("detect_speech", "stop", true)
 
 	if result != nil {
 		// Store recognized text
@@ -1090,21 +1079,12 @@ func (s *Service) waitForSpeechEvent(ctx *flowContext, timeout int) *SpeechResul
 			return nil
 		}
 
-		// Set a shorter sleep to check timeout more precisely
-		sleepDur := remaining
-		if sleepDur > 500*time.Millisecond {
-			sleepDur = 500 * time.Millisecond
-		}
-		time.Sleep(sleepDur)
-
-		// Try to read an event (non-blocking check)
-		ev, err := ctx.conn.ReadEvent()
+		ev, err := ctx.conn.ReadEventTimeout(remaining)
 		if err != nil {
-			// If we're past the deadline, return nil (timeout)
-			if time.Now().After(deadline) {
-				return nil
-			}
-			continue // Try again
+			return nil // call ended
+		}
+		if ev == nil {
+			continue // deadline reached; the loop returns
 		}
 
 		// Check for speech detected event
@@ -1126,7 +1106,7 @@ func (s *Service) waitForSpeechEvent(ctx *flowContext, timeout int) *SpeechResul
 		}
 
 		// Check for ASR result alternative header
-		if resultText := ev.Get("variable_speech_text"); resultText != "" {
+		if resultText := ev.Get("Variable_speech_text"); resultText != "" {
 			return &SpeechResult{
 				Text:       resultText,
 				Confidence: 0.85,
@@ -1171,15 +1151,13 @@ func (s *Service) executeLegacyIVR(ctx *flowContext) {
 		cmd := fmt.Sprintf("1 %d 1 %d # %s %s digits \\d+ %d",
 			maxDigits, timeout*1000, "silence_stream://250",
 			menu.InvalidSound, timeout*1000)
-		ctx.conn.Execute("play_and_get_digits", cmd, true)
-
-		ev, err := ctx.conn.Send("api uuid_getvar " + ctx.uuid + " digits")
+		ev, err := ctx.conn.Execute("play_and_get_digits", cmd, true)
 		if err != nil {
-			logger.Errorf("IVR legacy: failed to get digits: %v", err)
+			logger.Errorf("IVR legacy: call ended: %v", err)
 			break
 		}
 
-		digits := strings.TrimSpace(ev.Body)
+		digits := strings.TrimSpace(ev.Get("Variable_digits"))
 		if digits == "" || digits == "_undef_" {
 			// Timeout
 			logger.Debug("IVR legacy: timeout, retrying")

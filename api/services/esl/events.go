@@ -3,6 +3,7 @@ package esl
 import (
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fiorix/go-eventsocket/eventsocket"
@@ -17,6 +18,7 @@ type EventProcessor struct {
 	client   *Client
 	sessions *SessionManager
 	handlers map[string][]EventHandler
+	mu       sync.RWMutex
 }
 
 // NewEventProcessor creates a new event processor
@@ -28,8 +30,12 @@ func NewEventProcessor(client *Client, sessions *SessionManager) *EventProcessor
 	}
 }
 
-// On registers a handler for an event type
+// On registers a handler for an event type ("*" for every event). Safe to
+// call while events are being processed. This is the way to consume inbound
+// events: the client's event channel has a single reader (the processor).
 func (p *EventProcessor) On(eventName string, handler EventHandler) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.handlers[eventName] = append(p.handlers[eventName], handler)
 }
 
@@ -67,9 +73,9 @@ func (p *EventProcessor) handleEvent(event *eventsocket.Event) {
 	}
 
 	// Get the channel UUID
-	channelUUID := event.Get("Unique-ID")
+	channelUUID := event.Get("Unique-Id")
 	if channelUUID == "" {
-		channelUUID = event.Get("Channel-UUID")
+		channelUUID = event.Get("Channel-Uuid")
 	}
 
 	// Find associated session
@@ -85,18 +91,17 @@ func (p *EventProcessor) handleEvent(event *eventsocket.Event) {
 		"has_session": session != nil,
 	}).Debug("Processing event")
 
-	// Call registered handlers
-	if handlers, ok := p.handlers[eventName]; ok {
-		for _, h := range handlers {
-			h(event, session)
-		}
-	}
+	// Call registered handlers, then wildcard handlers
+	p.mu.RLock()
+	named := p.handlers[eventName]
+	wildcard := p.handlers["*"]
+	p.mu.RUnlock()
 
-	// Call wildcard handlers
-	if handlers, ok := p.handlers["*"]; ok {
-		for _, h := range handlers {
-			h(event, session)
-		}
+	for _, h := range named {
+		h(event, session)
+	}
+	for _, h := range wildcard {
+		h(event, session)
 	}
 }
 
@@ -104,18 +109,18 @@ func (p *EventProcessor) handleEvent(event *eventsocket.Event) {
 func DefaultEventHandlers(sessions *SessionManager) map[string]EventHandler {
 	return map[string]EventHandler{
 		"CHANNEL_CREATE": func(ev *eventsocket.Event, session *CallSession) {
-			uuid := ev.Get("Unique-ID")
+			uuid := ev.Get("Unique-Id")
 			direction := ev.Get("Call-Direction")
 			profile := extractProfileFromChannelName(ev.Get("Channel-Name"))
-			domain := ev.Get("variable_domain_name")
+			domain := ev.Get("Variable_domain_name")
 
 			if session == nil && direction == "inbound" {
 				// Create new session for inbound calls
 				session = sessions.Create(0, domain, uuid)
 
 				ch := NewChannelState(uuid, profile, DirectionInbound)
-				ch.CallerIDName = ev.Get("Caller-Caller-ID-Name")
-				ch.CallerIDNumber = ev.Get("Caller-Caller-ID-Number")
+				ch.CallerIDName = ev.Get("Caller-Caller-Id-Name")
+				ch.CallerIDNumber = ev.Get("Caller-Caller-Id-Number")
 				ch.Destination = ev.Get("Caller-Destination-Number")
 				ch.Context = ev.Get("Caller-Context")
 
@@ -136,7 +141,7 @@ func DefaultEventHandlers(sessions *SessionManager) map[string]EventHandler {
 				return
 			}
 
-			uuid := ev.Get("Unique-ID")
+			uuid := ev.Get("Unique-Id")
 			now := parseEventTimestamp(ev)
 
 			if session.ALeg != nil && session.ALeg.UUID == uuid {
@@ -155,7 +160,7 @@ func DefaultEventHandlers(sessions *SessionManager) map[string]EventHandler {
 				return
 			}
 
-			otherLegUUID := ev.Get("Other-Leg-Unique-ID")
+			otherLegUUID := ev.Get("Other-Leg-Unique-Id")
 			if otherLegUUID != "" && session.BLeg == nil {
 				// Register B-leg
 				direction := DirectionOutbound
@@ -168,8 +173,8 @@ func DefaultEventHandlers(sessions *SessionManager) map[string]EventHandler {
 					extractProfileFromChannelName(ev.Get("Other-Leg-Channel-Name")),
 					direction,
 				)
-				bleg.CallerIDName = ev.Get("Other-Leg-Caller-ID-Name")
-				bleg.CallerIDNumber = ev.Get("Other-Leg-Caller-ID-Number")
+				bleg.CallerIDName = ev.Get("Other-Leg-Caller-Id-Name")
+				bleg.CallerIDNumber = ev.Get("Other-Leg-Caller-Id-Number")
 				bleg.Destination = ev.Get("Other-Leg-Destination-Number")
 
 				session.SetBLeg(bleg)
@@ -188,7 +193,7 @@ func DefaultEventHandlers(sessions *SessionManager) map[string]EventHandler {
 				return
 			}
 
-			uuid := ev.Get("Unique-ID")
+			uuid := ev.Get("Unique-Id")
 			cause := ev.Get("Hangup-Cause")
 			now := parseEventTimestamp(ev)
 

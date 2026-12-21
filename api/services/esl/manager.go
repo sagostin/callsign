@@ -21,7 +21,6 @@ type Manager struct {
 	Client    *Client
 	Sessions  *SessionManager
 	Processor *EventProcessor
-	Registry  *ServiceRegistry
 	Modules   *ModuleRegistry
 	WSHub     *websocket.Hub
 	TTS       *tts.Service
@@ -29,6 +28,8 @@ type Manager struct {
 
 	running bool
 	mu      sync.RWMutex
+	// stop is closed by Stop to end background retries
+	stop chan struct{}
 }
 
 // NewManager creates a new ESL manager
@@ -37,7 +38,6 @@ func NewManager(cfg *config.Config, db *gorm.DB) *Manager {
 		Config:   cfg,
 		DB:       db,
 		Sessions: NewSessionManager(),
-		Registry: NewServiceRegistry(),
 		Modules:  NewModuleRegistry(),
 	}
 }
@@ -61,18 +61,16 @@ func (m *Manager) Start() error {
 		return fmt.Errorf("ESL manager already running")
 	}
 
-	// Create and connect inbound client
+	// Inbound client. If FreeSWITCH is not reachable yet, the client keeps
+	// retrying in the background; call handling (the outbound listener below)
+	// starts regardless, so calls work as soon as FreeSWITCH comes up.
 	m.Client = NewClient(
 		m.Config.FreeSwitchHost,
 		m.Config.FreeSwitchPort,
 		m.Config.FreeSwitchPassword,
 	)
 
-	if err := m.Client.Connect(); err != nil {
-		return fmt.Errorf("failed to connect to FreeSWITCH: %w", err)
-	}
-
-	// Subscribe to events
+	// Subscribe to events (plain names; CUSTOM subclasses use "name::sub")
 	events := []string{
 		"CHANNEL_CREATE",
 		"CHANNEL_ANSWER",
@@ -85,15 +83,18 @@ func (m *Manager) Start() error {
 		"RECORD_STOP",
 		"PLAYBACK_START",
 		"PLAYBACK_STOP",
-		"CUSTOM",
 		"PRESENCE_PROBE",
 		"PRESENCE_IN",
 		"MESSAGE_WAITING",
+		"MESSAGE_QUERY",
 	}
+	m.Client.SetSubscriptions(events...)
 
-	if err := m.Client.Subscribe(events...); err != nil {
-		m.Client.Close()
-		return fmt.Errorf("failed to subscribe to events: %w", err)
+	if err := m.Client.Connect(); err != nil {
+		log.Warnf("FreeSWITCH ESL not reachable yet, will keep retrying: %v", err)
+	} else if err := m.Client.Subscribe(); err != nil {
+		log.Warnf("ESL subscribe failed, will reconnect: %v", err)
+		m.Client.dropConn()
 	}
 
 	// Create event processor with default handlers
@@ -103,6 +104,11 @@ func (m *Manager) Start() error {
 	for eventName, handler := range handlers {
 		m.Processor.On(eventName, handler)
 	}
+	// Phones ask for their mailbox state when they register or subscribe;
+	// mod_voicemail would answer, CallSign's voicemail module isn't asked.
+	m.Processor.On("MESSAGE_QUERY", func(ev *eventsocket.Event, _ *CallSession) {
+		m.answerMessageQuery(ev.Get("Message-Account"))
+	})
 
 	// Start processing events
 	m.Client.StartEventLoop()
@@ -110,12 +116,15 @@ func (m *Manager) Start() error {
 
 	// Initialize and start all registered modules
 	if err := m.Modules.InitAll(m); err != nil {
-		m.Stop()
+		m.Client.Close()
 		return fmt.Errorf("failed to init ESL modules: %w", err)
 	}
-	if err := m.Modules.StartAll(); err != nil {
-		m.Stop()
-		return fmt.Errorf("failed to start ESL modules: %w", err)
+	m.stop = make(chan struct{})
+	if err := m.Modules.StartAll(m.Config.ESLOutboundAddr); err != nil {
+		// Keep the inbound client: reloads, status and the IP sentry still
+		// work. Calls cannot be routed until the listener binds, so retry.
+		log.Errorf("Outbound ESL listener failed (%v); calls cannot reach CallSign modules until it binds. Retrying in the background", err)
+		go m.retryModules(m.stop)
 	}
 
 	m.running = true
@@ -138,11 +147,12 @@ func (m *Manager) Stop() {
 		return
 	}
 
+	if m.stop != nil {
+		close(m.stop)
+	}
+
 	// Stop modules
 	m.Modules.StopAll()
-
-	// Stop legacy service registry
-	m.Registry.StopAll()
 
 	// Close client
 	if m.Client != nil {
@@ -286,7 +296,9 @@ func (m *Manager) SubscribeEvents(events ...string) error {
 	return client.Subscribe(events...)
 }
 
-// Events returns the event channel from the client
+// Events returns the client's event channel. It has a single reader, the
+// event processor: to consume events, register with Processor.On instead,
+// or the processor and your reader will each miss events.
 func (m *Manager) Events() <-chan *eventsocket.Event {
 	m.mu.RLock()
 	client := m.Client
@@ -402,4 +414,27 @@ func (m *Manager) SendMWI(extension, domain string, newMsgs, savedMsgs int) {
 		"new":       newMsgs,
 		"saved":     savedMsgs,
 	}).Debug("MWI sent via ESL Manager")
+}
+
+// retryModules keeps trying to start the outbound listener (for example
+// while a previous process still holds the port) until it binds or the
+// manager stops.
+func (m *Manager) retryModules(stop <-chan struct{}) {
+	delay := time.Second
+	for {
+		select {
+		case <-stop:
+			return
+		case <-time.After(delay):
+		}
+		err := m.Modules.StartAll(m.Config.ESLOutboundAddr)
+		if err == nil {
+			log.Info("Outbound ESL listener recovered")
+			return
+		}
+		log.WithError(err).Warn("Outbound ESL listener still failing")
+		if delay < 30*time.Second {
+			delay *= 2
+		}
+	}
 }

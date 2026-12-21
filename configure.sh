@@ -99,6 +99,39 @@ generate_random_string() {
 }
 
 # ============================================================================
+# Prerequisites Check
+# ============================================================================
+
+check_prerequisites() {
+    log_info "Checking prerequisites..."
+    
+    # Check Docker is installed
+    if ! command -v docker &> /dev/null; then
+        log_error "Docker is not installed. Please install Docker first."
+        echo "Visit: https://docs.docker.com/get-docker/"
+        exit 1
+    fi
+    
+    # Docker daemon running
+    if ! docker info &> /dev/null; then
+        log_error "Docker daemon is not running. Please start Docker."
+        exit 1
+    fi
+    
+    # Detect docker compose command (v2 plugin vs v1 standalone)
+    if docker compose version &> /dev/null; then
+        DOCKER_COMPOSE="docker compose"
+    elif docker-compose version &> /dev/null; then
+        DOCKER_COMPOSE="docker-compose"
+    else
+        log_error "Docker Compose not found. Please install Docker Compose."
+        exit 1
+    fi
+
+    log_success "Docker and Docker Compose are available ($DOCKER_COMPOSE)"
+}
+
+# ============================================================================
 # Configuration Collection
 # ============================================================================
 
@@ -150,6 +183,9 @@ collect_security_config() {
     
     log_info "Generating internal API key..."
     INTERNAL_API_KEY=$(generate_random_string 32)
+
+    log_info "Generating initial admin password..."
+    DEFAULT_ADMIN_PASSWORD=$(generate_random_string 12)
     log_success "Internal API key generated"
     
     log_info "Generating FreeSWITCH API key..."
@@ -275,6 +311,12 @@ collect_tts_config() {
 # ============================================================================
 
 generate_env_file() {
+    # Safety guard: bail if file exists and overwrite was not confirmed
+    if [ -f "$ENV_FILE" ] && [ "${OVERWRITE_CONFIG:-false}" = "false" ]; then
+        log_warning ".env file already exists. Skipping generation to preserve existing configuration."
+        return 0
+    fi
+    
     log_info "Generating .env file..."
     
     cat > "$ENV_FILE" << EOF
@@ -325,6 +367,11 @@ API_HOST=0.0.0.0
 API_ENV=production
 API_DEBUG=false
 
+# Initial system admin (only used when the database has no users yet)
+DEFAULT_ADMIN_USERNAME=admin
+DEFAULT_ADMIN_EMAIL=admin@$DOMAIN
+DEFAULT_ADMIN_PASSWORD=$DEFAULT_ADMIN_PASSWORD
+
 # Logging
 LOG_METHOD=standard
 LOG_LEVEL=info
@@ -342,6 +389,9 @@ FREESWITCH_ESL_PORT=$FREESWITCH_ESL_PORT
 FREESWITCH_ESL_PASSWORD=$FREESWITCH_ESL_PASSWORD
 FREESWITCH_XML_CURL_URL=http://127.0.0.1:8080/api/freeswitch
 FREESWITCH_API_KEY=$FREESWITCH_API_KEY
+ESL_OUTBOUND_ADDR=127.0.0.1:9001
+# Containerised FreeSWITCH only (docker compose --profile freeswitch)
+FREESWITCH_ESL_LISTEN_IP=127.0.0.1
 
 # ===================================
 # Encryption
@@ -353,6 +403,15 @@ ENCRYPTION_SALT=$ENCRYPTION_SALT
 # Internal API Security
 # ===================================
 INTERNAL_API_KEY=$INTERNAL_API_KEY
+
+# IP sentry: bans IPs after repeated SIP auth failures / scanner calls.
+# log-only records bans without blocking; set nft (or ipset) to enforce.
+SENTRY_ENABLED=true
+SENTRY_BACKEND=log-only
+SENTRY_FAIL_THRESHOLD=5
+SENTRY_FAIL_WINDOW=60s
+SENTRY_BAN_DURATIONS=10m,1h,24h
+SENTRY_WHITELIST=
 
 # ===================================
 # Monitoring
@@ -535,207 +594,6 @@ EOF
     fi
     
     log_success "Caddyfile generated"
-}
-
-# ============================================================================
-# Docker Compose Update
-# ============================================================================
-
-update_docker_compose() {
-    log_info "Updating docker-compose.yml..."
-    
-    cat > "$SCRIPT_DIR/docker-compose.yml" << 'EOF'
-# CallSign Docker Compose - Full Stack (Host Network Mode)
-# Run with: docker compose up -d
-#
-# All services run in host network mode for loopback connectivity
-# Required: Copy .env.example to .env and configure
-
-services:
-  # ========================
-  # Reverse Proxy (Caddy)
-  # ========================
-  caddy:
-    image: caddy:2-alpine
-    container_name: callsign-caddy
-    restart: unless-stopped
-    network_mode: "host"
-    volumes:
-      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-
-  # ========================
-  # UI Server (Vue/Vite)
-  # ========================
-  ui:
-    build:
-      context: ./ui
-      dockerfile: Dockerfile
-    container_name: callsign-ui
-    restart: unless-stopped
-    network_mode: "host"
-    environment:
-      - VITE_API_URL=/api
-
-  # ========================
-  # API Server
-  # ========================
-  api:
-    build:
-      context: ./api
-      dockerfile: Dockerfile
-    container_name: callsign-api
-    restart: unless-stopped
-    network_mode: "host"
-    environment:
-      - POSTGRES_HOST=${POSTGRES_HOST:-127.0.0.1}
-      - POSTGRES_PORT=${POSTGRES_PORT:-5432}
-      - POSTGRES_USER=${POSTGRES_USER:-callsign}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-      - POSTGRES_DB=${POSTGRES_DB:-callsign}
-      - REDIS_HOST=${REDIS_HOST:-127.0.0.1}
-      - REDIS_PORT=${REDIS_PORT:-6379}
-      - CLICKHOUSE_HOST=${CLICKHOUSE_HOST:-127.0.0.1}
-      - CLICKHOUSE_PORT=${CLICKHOUSE_PORT:-9000}
-      - CLICKHOUSE_ENABLED=${CLICKHOUSE_ENABLED:-false}
-      - JWT_SECRET=${JWT_SECRET}
-      - ENCRYPTION_KEY=${ENCRYPTION_KEY}
-      - ENCRYPTION_SALT=${ENCRYPTION_SALT}
-      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
-      - FREESWITCH_HOST=${FREESWITCH_HOST:-127.0.0.1}
-      - FREESWITCH_ESL_PORT=${FREESWITCH_ESL_PORT:-8021}
-      - FREESWITCH_ESL_PASSWORD=${FREESWITCH_ESL_PASSWORD:-ClueCon}
-      - FREESWITCH_API_KEY=${FREESWITCH_API_KEY}
-      - LOKI_URL=${LOKI_URL:-http://127.0.0.1:3100}
-      - LOKI_ENABLED=${LOKI_ENABLED:-false}
-      - LOG_METHOD=${LOG_METHOD:-standard}
-      - LOG_LEVEL=${LOG_LEVEL:-info}
-      - API_PORT=${API_PORT:-8080}
-      - API_HOST=${API_HOST:-127.0.0.1}
-      - API_ENV=${API_ENV:-production}
-      - ENABLE_TRANSCRIPTION=${ENABLE_TRANSCRIPTION:-false}
-      - TRANSCRIPTION_PROVIDER=${TRANSCRIPTION_PROVIDER:-whisper}
-      - ENABLE_TTS=${ENABLE_TTS:-false}
-      - TTS_PROVIDER=${TTS_PROVIDER:-edge}
-    volumes:
-      - storage_data:/var/lib/callsign
-      # FreeSWITCH shared paths - bind mount from host system
-      - /usr/share/freeswitch:/usr/share/freeswitch
-      - /var/lib/freeswitch:/var/lib/freeswitch
-      - /var/log/freeswitch:/var/log/freeswitch:ro
-      - /etc/freeswitch:/etc/freeswitch
-    healthcheck:
-      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:${API_PORT:-8080}/api/health" ]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-
-  # ========================
-  # PostgreSQL Database
-  # ========================
-  postgres:
-    image: postgres:15-alpine
-    container_name: callsign-postgres
-    restart: unless-stopped
-    network_mode: "host"
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-callsign}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB:-callsign}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-callsign}" ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # ========================
-  # Redis
-  # ========================
-  redis:
-    image: redis:7-alpine
-    container_name: callsign-redis
-    restart: unless-stopped
-    network_mode: "host"
-    command: redis-server --appendonly yes
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: [ "CMD", "redis-cli", "ping" ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # ========================
-  # ClickHouse (Analytics)
-  # ========================
-  clickhouse:
-    image: clickhouse/clickhouse-server:23.8-alpine
-    container_name: callsign-clickhouse
-    restart: unless-stopped
-    network_mode: "host"
-    environment:
-      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-callsign}
-      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
-    volumes:
-      - clickhouse_data:/var/lib/clickhouse
-      - clickhouse_logs:/var/log/clickhouse-server
-    ulimits:
-      nofile:
-        soft: 262144
-        hard: 262144
-    healthcheck:
-      test: [ "CMD", "wget", "--spider", "-q", "localhost:8123/ping" ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # ========================
-  # Loki (Log Aggregation)
-  # ========================
-  loki:
-    image: grafana/loki:2.9.0
-    container_name: callsign-loki
-    restart: unless-stopped
-    network_mode: "host"
-    volumes:
-      - loki_data:/loki
-      - ./docker/loki-config.yaml:/etc/loki/local-config.yaml:ro
-    command: -config.file=/etc/loki/local-config.yaml
-
-  # ========================
-  # Grafana (Monitoring)
-  # ========================
-  grafana:
-    image: grafana/grafana:latest
-    container_name: callsign-grafana
-    restart: unless-stopped
-    network_mode: "host"
-    environment:
-      - GF_SERVER_HTTP_PORT=3000
-      - GF_SECURITY_ADMIN_USER=${GRAFANA_USER:-admin}
-      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
-      - GF_USERS_ALLOW_SIGN_UP=false
-    volumes:
-      - grafana_data:/var/lib/grafana
-      - ./docker/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
-
-volumes:
-  postgres_data:
-  redis_data:
-  clickhouse_data:
-  clickhouse_logs:
-  loki_data:
-  grafana_data:
-  storage_data:
-  caddy_data:
-  caddy_config:
-EOF
-
-    log_success "docker-compose.yml updated"
 }
 
 # ============================================================================
@@ -1101,12 +959,29 @@ main() {
     
     echo "This script will configure CallSign PBX for deployment."
     echo ""
+    
+    # Check prerequisites before any interactive prompts
+    check_prerequisites
+    
+    echo ""
     echo -e "${YELLOW}Prerequisites:${NC}"
     echo "  • Docker and Docker Compose installed"
     echo "  • FreeSWITCH installed (or will be installed separately)"
     echo ""
     
     read -p "Press Enter to continue or Ctrl+C to cancel..."
+    
+    # Check if configuration already exists (idempotency guard)
+    if [ -f "$ENV_FILE" ]; then
+        log_warning "Configuration file already exists at $ENV_FILE"
+        prompt_yes_no "Configuration already exists. Overwrite?" "n" OVERWRITE_CONFIG
+        
+        if [ "$OVERWRITE_CONFIG" = "false" ]; then
+            log_info "Exiting without changes. To reconfigure, run this script again and choose yes."
+            exit 0
+        fi
+        log_info "Proceeding with overwrite..."
+    fi
     
     # Collect configuration
     collect_domain_config
@@ -1124,7 +999,6 @@ main() {
     
     generate_env_file
     generate_caddyfile
-    update_docker_compose
     generate_freeswitch_install_script
     
     # Summary
@@ -1136,7 +1010,6 @@ main() {
     echo "Generated files:"
     echo "  • .env                           - Environment configuration"
     echo "  • docker/caddy/Caddyfile        - Caddy reverse proxy config"
-    echo "  • docker-compose.yml            - Docker services"
     echo "  • install/freeswitch/install.sh - FreeSWITCH installer"
     echo ""
     echo "Next steps:"
@@ -1145,7 +1018,7 @@ main() {
     echo "     sudo ./install/freeswitch/install.sh"
     echo ""
     echo "  2. Start CallSign services:"
-    echo "     docker compose up -d"
+    echo "     $DOCKER_COMPOSE up -d"
     echo ""
     echo "  3. Access the admin panel:"
     if [ "$SSL_ENABLED" = "true" ]; then
@@ -1155,8 +1028,9 @@ main() {
     fi
     echo ""
     echo "  4. Default admin credentials:"
-    echo "     Email: admin@$DOMAIN"
-    echo "     Password: admin (change immediately!)"
+    echo "     Username: admin  (email: admin@$DOMAIN)"
+    echo "     Password: $DEFAULT_ADMIN_PASSWORD"
+    echo "     (also saved in .env as DEFAULT_ADMIN_PASSWORD; change it after first login)"
     echo ""
     
     # Ask to install FreeSWITCH
@@ -1187,12 +1061,12 @@ main() {
     
     if [ "$START_NOW" = "true" ]; then
         log_info "Building and starting services..."
-        docker compose up -d --build
+        $DOCKER_COMPOSE up -d --build
         
         echo ""
         log_success "CallSign is starting!"
         echo ""
-        echo "View logs: docker compose logs -f"
+        echo "View logs: $DOCKER_COMPOSE logs -f"
         echo ""
     fi
 }

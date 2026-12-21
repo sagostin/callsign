@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"callsign/middleware"
 	"callsign/models"
 	"callsign/services/encryption"
 	"callsign/services/messaging"
@@ -25,7 +26,7 @@ func NewSMSHandler(db *gorm.DB, msgManager *messaging.Manager, encMgr *encryptio
 
 // ListConversations returns message conversations for a tenant
 func (h *SMSHandler) ListConversations(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 
 	var conversations []models.Conversation
 	h.DB.Where("tenant_id = ?", tenantID).
@@ -38,7 +39,7 @@ func (h *SMSHandler) ListConversations(c *fiber.Ctx) error {
 
 // GetConversation returns a specific conversation with messages
 func (h *SMSHandler) GetConversation(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
 
 	var conv models.Conversation
@@ -52,7 +53,7 @@ func (h *SMSHandler) GetConversation(c *fiber.Ctx) error {
 
 // SendMessage sends a new SMS/MMS message
 func (h *SMSHandler) SendMessage(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 
 	var msg models.Message
 	if err := c.BodyParser(&msg); err != nil {
@@ -101,7 +102,7 @@ func NewSoundHandler(db *gorm.DB) *SoundHandler {
 
 // ListSounds returns all sounds for a tenant (+ system sounds)
 func (h *SoundHandler) ListSounds(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 
 	var sounds []models.Sound
 	h.DB.Where("tenant_id = ? OR tenant_id = 0 OR tenant_id IS NULL", tenantID).
@@ -112,7 +113,7 @@ func (h *SoundHandler) ListSounds(c *fiber.Ctx) error {
 
 // GetSound returns a specific sound
 func (h *SoundHandler) GetSound(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
 
 	var sound models.Sound
@@ -126,7 +127,7 @@ func (h *SoundHandler) GetSound(c *fiber.Ctx) error {
 
 // CreateSound creates a new sound
 func (h *SoundHandler) CreateSound(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 
 	var sound models.Sound
 	if err := c.BodyParser(&sound); err != nil {
@@ -143,7 +144,7 @@ func (h *SoundHandler) CreateSound(c *fiber.Ctx) error {
 
 // DeleteSound deletes a sound
 func (h *SoundHandler) DeleteSound(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
 
 	// Cannot delete system sounds
@@ -168,7 +169,7 @@ func NewPhraseHandler(db *gorm.DB) *PhraseHandler {
 
 // ListPhrases returns all phrases
 func (h *PhraseHandler) ListPhrases(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 
 	var phrases []models.Phrase
 	h.DB.Where("tenant_id = ? OR tenant_id = 0 OR tenant_id IS NULL", tenantID).
@@ -179,7 +180,7 @@ func (h *PhraseHandler) ListPhrases(c *fiber.Ctx) error {
 
 // CreatePhrase creates a new phrase
 func (h *PhraseHandler) CreatePhrase(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 
 	var phrase models.Phrase
 	if err := c.BodyParser(&phrase); err != nil {
@@ -206,7 +207,7 @@ func NewChatplanHandler(db *gorm.DB) *ChatplanHandler {
 
 // ListChatplans returns all chatplans for a tenant
 func (h *ChatplanHandler) ListChatplans(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 
 	var chatplans []models.Chatplan
 	h.DB.Where("tenant_id = ? OR tenant_id = 0", tenantID).
@@ -217,7 +218,7 @@ func (h *ChatplanHandler) ListChatplans(c *fiber.Ctx) error {
 
 // CreateChatplan creates a new chatplan
 func (h *ChatplanHandler) CreateChatplan(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 
 	var chatplan models.Chatplan
 	if err := c.BodyParser(&chatplan); err != nil {
@@ -234,7 +235,7 @@ func (h *ChatplanHandler) CreateChatplan(c *fiber.Ctx) error {
 
 // UpdateChatplan updates a chatplan
 func (h *ChatplanHandler) UpdateChatplan(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
 
 	var existing models.Chatplan
@@ -242,7 +243,7 @@ func (h *ChatplanHandler) UpdateChatplan(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Chatplan not found"})
 	}
 
-	if err := c.BodyParser(&existing); err != nil {
+	if err := bindRecord(c, &existing); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -253,7 +254,7 @@ func (h *ChatplanHandler) UpdateChatplan(c *fiber.Ctx) error {
 
 // DeleteChatplan deletes a chatplan
 func (h *ChatplanHandler) DeleteChatplan(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
 
 	result := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).Delete(&models.Chatplan{})
@@ -305,7 +306,7 @@ func (h *DefaultOutboundRouteHandler) UpdateRoute(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Route not found"})
 	}
 
-	if err := c.BodyParser(&route); err != nil {
+	if err := bindRecord(c, &route); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 

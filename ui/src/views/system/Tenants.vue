@@ -62,7 +62,7 @@
           <button class="btn-icon" @click="$router.push(`/system/tenants/${row.id}`)" title="Manage tenant">
             <SettingsIcon class="icon-sm" />
           </button>
-          <button class="btn-icon" @click="impersonate(row)" title="Impersonate tenant">
+          <button class="btn-icon" @click="impersonate(row)" title="Manage this tenant" :aria-label="`Manage ${row.name}`">
             <EyeIcon class="icon-sm" />
           </button>
         </div>
@@ -82,6 +82,8 @@ import {
   Settings as SettingsIcon,
   Eye as EyeIcon
 } from 'lucide-vue-next'
+import { useRouter } from 'vue-router'
+import { setTenant } from '../../services/tenantContext'
 
 const columns = [
   { key: 'name', label: 'Tenant Name', sortable: true },
@@ -130,10 +132,11 @@ const loadTenants = async () => {
   }
 }
 
+const router = useRouter()
+
 const impersonate = (tenant) => {
-  localStorage.setItem('tenantId', tenant.id)
-  localStorage.setItem('tenantName', tenant.name)
-  window.location.href = '/admin'
+  setTenant(tenant.id, tenant.name)
+  router.push(`/t/${tenant.id}/admin`)
 }
 
 onMounted(loadTenants)

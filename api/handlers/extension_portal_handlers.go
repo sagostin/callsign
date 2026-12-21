@@ -279,6 +279,7 @@ func (h *Handler) UpdateExtensionSettings(c *fiber.Ctx) error {
 		h.logError("EXT_PORTAL", "UpdateExtensionSettings: Failed to update settings", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update settings"})
 	}
+	h.syncExtensionMailbox(ext)
 
 	return c.JSON(fiber.Map{"message": "Settings updated"})
 }

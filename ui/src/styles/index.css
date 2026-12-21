@@ -379,6 +379,20 @@ input, textarea, select {
   font-size: var(--text-base);
 }
 
+/* An icon inside a labelled button. Many views put class="btn-icon" on the
+   <svg> inside a button; without this they inherited the 36px grey icon-button
+   box below. The icon-only button itself is always a <button>, never an <svg>. */
+svg.btn-icon,
+svg.btn-icon:hover {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: currentColor;
+  flex-shrink: 0;
+}
+
 /* Icon Button */
 .btn-icon {
   display: inline-flex;

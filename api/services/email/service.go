@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"mime"
 	"mime/multipart"
-	"net"
-	"net/smtp"
 	"net/textproto"
 	"os"
 	"path/filepath"
@@ -24,6 +22,7 @@ type Config struct {
 	SMTPPass    string
 	FromAddress string
 	FromName    string
+	Encryption  string // "tls", "ssl", "none" or "" (see deliver)
 	Enabled     bool
 }
 
@@ -59,7 +58,7 @@ func New(cfg *Config) *Service {
 
 // IsEnabled returns whether the email service is configured
 func (s *Service) IsEnabled() bool {
-	return s.config != nil && s.config.Enabled
+	return s != nil && s.config != nil && s.config.Enabled
 }
 
 // SendVoicemailNotification sends a voicemail notification email with .wav attachment
@@ -123,15 +122,9 @@ func (s *Service) send(to, subject, body string) error {
 	from := fmt.Sprintf("%s <%s>", cfg.FromName, cfg.FromAddress)
 
 	msg := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s",
-		from, to, subject, body)
+		from, headerSafe(to), headerSafe(subject), body)
 
-	addr := net.JoinHostPort(cfg.SMTPHost, cfg.SMTPPort)
-	var auth smtp.Auth
-	if cfg.SMTPUser != "" {
-		auth = smtp.PlainAuth("", cfg.SMTPUser, cfg.SMTPPass, cfg.SMTPHost)
-	}
-
-	err := smtp.SendMail(addr, auth, cfg.FromAddress, []string{to}, []byte(msg))
+	err := deliver(cfg, cfg.FromAddress, []string{to}, []byte(msg))
 	if err != nil {
 		log.WithError(err).Errorf("Failed to send email to %s", to)
 		return err
@@ -151,8 +144,8 @@ func (s *Service) sendWithAttachment(to, subject, body, attachmentPath string) e
 
 	headers := make(textproto.MIMEHeader)
 	headers.Set("From", from)
-	headers.Set("To", to)
-	headers.Set("Subject", subject)
+	headers.Set("To", headerSafe(to))
+	headers.Set("Subject", headerSafe(subject))
 	headers.Set("MIME-Version", "1.0")
 	headers.Set("Content-Type", fmt.Sprintf("multipart/mixed; boundary=%s", writer.Boundary()))
 
@@ -178,7 +171,7 @@ func (s *Service) sendWithAttachment(to, subject, body, attachmentPath string) e
 			attachPart, err := writer.CreatePart(textproto.MIMEHeader{
 				"Content-Type":              {mime.TypeByExtension(filepath.Ext(filename))},
 				"Content-Transfer-Encoding": {"base64"},
-				"Content-Disposition":      {fmt.Sprintf("attachment; filename=%q", filename)},
+				"Content-Disposition":       {fmt.Sprintf("attachment; filename=%q", filename)},
 			})
 			if err == nil {
 				encoded := base64.StdEncoding.EncodeToString(fileData)
@@ -195,13 +188,7 @@ func (s *Service) sendWithAttachment(to, subject, body, attachmentPath string) e
 
 	writer.Close()
 
-	addr := net.JoinHostPort(cfg.SMTPHost, cfg.SMTPPort)
-	var auth smtp.Auth
-	if cfg.SMTPUser != "" {
-		auth = smtp.PlainAuth("", cfg.SMTPUser, cfg.SMTPPass, cfg.SMTPHost)
-	}
-
-	err = smtp.SendMail(addr, auth, cfg.FromAddress, []string{to}, buf.Bytes())
+	err = deliver(cfg, cfg.FromAddress, []string{to}, buf.Bytes())
 	if err != nil {
 		log.WithError(err).Errorf("Failed to send voicemail email to %s", to)
 		return err
@@ -209,4 +196,17 @@ func (s *Service) sendWithAttachment(to, subject, body, attachmentPath string) e
 
 	log.WithFields(log.Fields{"to": to, "subject": subject}).Info("Voicemail email sent")
 	return nil
+}
+
+// headerSafe makes text safe for a mail header. Subjects carry the caller's
+// name from caller ID, which an outside caller controls: control characters
+// (CR/LF would start new headers) are dropped and non-ASCII is MIME-encoded.
+func headerSafe(v string) string {
+	v = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, v)
+	return mime.QEncoding.Encode("utf-8", v)
 }

@@ -219,7 +219,7 @@ async function loadToggles() {
   error.value = null
   try {
     const response = await togglesAPI.list()
-    toggles.value = response.data?.data || []
+    toggles.value = response.data || []
   } catch (e) {
     error.value = 'Failed to load toggles'
     console.error(e)

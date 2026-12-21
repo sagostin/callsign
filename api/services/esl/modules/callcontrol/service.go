@@ -13,8 +13,7 @@ import (
 )
 
 const (
-	ServiceName    = "callcontrol"
-	ServiceAddress = "127.0.0.1:9001"
+	ServiceName = "callcontrol"
 )
 
 // Service implements the general call control ESL module.
@@ -26,7 +25,7 @@ type Service struct {
 // New creates a new call control service
 func New() *Service {
 	return &Service{
-		BaseService: esl.NewBaseService(ServiceName, ServiceAddress),
+		BaseService: esl.NewBaseService(ServiceName),
 	}
 }
 
@@ -41,7 +40,8 @@ func (s *Service) Init(manager *esl.Manager) error {
 
 // callContext holds all context for a call being handled
 type callContext struct {
-	conn       *eventsocket.Connection
+	conn       *esl.Call
+	lastBridge string // result of the last bridge (see bridge)
 	manager    *esl.Manager
 	db         *gorm.DB
 	uuid       string
@@ -54,7 +54,7 @@ type callContext struct {
 }
 
 // Handle processes incoming call control connections
-func (s *Service) Handle(conn *eventsocket.Connection) {
+func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	defer conn.Close()
 
 	manager := s.Manager()
@@ -63,20 +63,14 @@ func (s *Service) Handle(conn *eventsocket.Connection) {
 		return
 	}
 
-	// Connect and get channel info
-	ev, err := conn.Send("connect")
-	if err != nil {
-		log.Errorf("Callcontrol: connect failed: %v", err)
-		return
-	}
-
-	uuid := ev.Get("Unique-ID")
-	callerID := ev.Get("Caller-Caller-ID-Number")
-	callerName := ev.Get("Caller-Caller-ID-Name")
+	// The dispatcher has already sent "connect"; ev is its reply.
+	uuid := ev.Get("Unique-Id")
+	callerID := ev.Get("Caller-Caller-Id-Number")
+	callerName := ev.Get("Caller-Caller-Id-Name")
 	dest := ev.Get("Caller-Destination-Number")
-	domain := ev.Get("variable_domain_name")
-	tenantIDStr := ev.Get("variable_tenant_id")
-	ringGroupUUID := ev.Get("variable_ring_group_uuid")
+	domain := ev.Get("Variable_domain_name")
+	tenantIDStr := ev.Get("Variable_tenant_id")
+	ringGroupUUID := ev.Get("Variable_ring_group_uuid")
 
 	logger := log.WithFields(log.Fields{
 		"uuid":        uuid,
@@ -86,8 +80,7 @@ func (s *Service) Handle(conn *eventsocket.Connection) {
 	})
 	logger.Info("Callcontrol: handling call")
 
-	conn.Send("linger")
-	conn.Send("myevents")
+	// myevents and linger are set up by esl.NewCall.
 
 	ctx := &callContext{
 		conn:       conn,
@@ -142,7 +135,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 		ctx.logger.Info("DND active, routing to voicemail")
 		if ext.VoicemailEnabled {
 			ctx.conn.Execute("answer", "", true)
-			ctx.conn.Execute("voicemail", fmt.Sprintf("default %s %s", ctx.domain, ctx.dest), true)
+			s.toVoicemail(ctx, ctx.dest)
 		} else {
 			ctx.conn.Execute("respond", "486 Busy Here", false)
 		}
@@ -173,7 +166,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 	ctx.conn.Execute("set", fmt.Sprintf("sip_h_Diversion=<sip:%s@%s>", ctx.dest, ctx.domain), true)
 
 	dialString := fmt.Sprintf("user/%s@%s", ctx.dest, ctx.domain)
-	ctx.conn.Execute("bridge", dialString, true)
+	s.bridge(ctx, dialString)
 
 	// Check bridge result
 	cause := s.getBridgeResult(ctx)
@@ -187,7 +180,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 		}
 		if ext.VoicemailEnabled {
 			ctx.conn.Execute("answer", "", true)
-			ctx.conn.Execute("voicemail", fmt.Sprintf("default %s %s", ctx.domain, ctx.dest), true)
+			s.toVoicemail(ctx, ctx.dest)
 		}
 
 	case "NO_ANSWER", "ALLOTTED_TIMEOUT", "NO_USER_RESPONSE":
@@ -198,7 +191,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 		}
 		if ext.VoicemailEnabled {
 			ctx.conn.Execute("answer", "", true)
-			ctx.conn.Execute("voicemail", fmt.Sprintf("default %s %s", ctx.domain, ctx.dest), true)
+			s.toVoicemail(ctx, ctx.dest)
 		}
 
 	case "USER_NOT_REGISTERED":
@@ -209,7 +202,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 		}
 		if ext.VoicemailEnabled {
 			ctx.conn.Execute("answer", "", true)
-			ctx.conn.Execute("voicemail", fmt.Sprintf("default %s %s", ctx.domain, ctx.dest), true)
+			s.toVoicemail(ctx, ctx.dest)
 		}
 	}
 }
@@ -236,7 +229,7 @@ func (s *Service) resolveAndBridge(ctx *callContext, dest string, depth int) {
 	}
 
 	ctx.conn.Execute("set", "call_timeout=30", true)
-	ctx.conn.Execute("bridge", fmt.Sprintf("user/%s@%s", dest, ctx.domain), true)
+	s.bridge(ctx, fmt.Sprintf("user/%s@%s", dest, ctx.domain))
 }
 
 // ========== Ring Group Routing ==========
@@ -260,7 +253,7 @@ func (s *Service) handleRingGroupCall(ctx *callContext, ringGroupUUID string) {
 	if rg.ForwardEnabled && rg.ForwardDestination != "" {
 		ctx.logger.Infof("Ring group forwarded to %s", rg.ForwardDestination)
 		ctx.conn.Execute("set", "call_timeout=30", true)
-		ctx.conn.Execute("bridge", fmt.Sprintf("user/%s@%s", rg.ForwardDestination, ctx.domain), true)
+		s.bridge(ctx, fmt.Sprintf("user/%s@%s", rg.ForwardDestination, ctx.domain))
 		return
 	}
 
@@ -344,7 +337,7 @@ func (s *Service) handleRingGroupCall(ctx *callContext, ringGroupUUID string) {
 			record := models.MissedCallRecord{
 				RingGroupID:    rg.ID,
 				RingGroupUUID:  rg.UUID,
-				TenantID:        rg.TenantID,
+				TenantID:       rg.TenantID,
 				CallerIDName:   ctx.callerName,
 				CallerIDNumber: ctx.callerID,
 				Destination:    rg.Extension,
@@ -354,8 +347,10 @@ func (s *Service) handleRingGroupCall(ctx *callContext, ringGroupUUID string) {
 				ctx.logger.WithError(err).Error("Failed to persist missed call record")
 			}
 
-			if rg.MissedCallEmail != "" && ctx.manager.Email != nil {
-				if err := ctx.manager.Email.SendMissedCallNotification(
+			var tenant models.Tenant
+			ctx.db.Select("settings").First(&tenant, rg.TenantID)
+			if mailer := ctx.manager.Email.ForTenant(tenant.Settings); rg.MissedCallEmail != "" && mailer != nil {
+				if err := mailer.SendMissedCallNotification(
 					rg.MissedCallEmail,
 					rg.Name,
 					rg.Extension,
@@ -452,8 +447,8 @@ func (s *Service) ringSimultaneous(ctx *callContext, dests []models.RingGroupDes
 	}
 
 	ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", timeout), true)
-	ctx.conn.Execute("bridge", strings.Join(dialStrings, ","), true)
-	return s.getBridgeResult(ctx) == "" || s.getBridgeResult(ctx) == "SUCCESS"
+	s.bridge(ctx, strings.Join(dialStrings, ","))
+	return s.getBridgeResult(ctx) == "SUCCESS"
 }
 
 // ringSequence rings destinations one after another
@@ -477,7 +472,7 @@ func (s *Service) ringSequence(ctx *callContext, dests []models.RingGroupDestina
 		}
 
 		ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", timeout), true)
-		ctx.conn.Execute("bridge", ds, true)
+		s.bridge(ctx, ds)
 
 		cause := s.getBridgeResult(ctx)
 		if cause == "" || cause == "SUCCESS" {
@@ -530,7 +525,7 @@ func (s *Service) ringEnterprise(ctx *callContext, dests []models.RingGroupDesti
 
 	// Enterprise: each leg gets its own originate thread
 	ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", timeout), true)
-	ctx.conn.Execute("bridge", strings.Join(legs, ":_:"), true)
+	s.bridge(ctx, strings.Join(legs, ":_:"))
 
 	cause := s.getBridgeResult(ctx)
 	return cause == "" || cause == "SUCCESS"
@@ -555,7 +550,7 @@ func (s *Service) ringRollover(ctx *callContext, dests []models.RingGroupDestina
 
 	// Rollover: pipe-separated = try next leg when previous fails
 	ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", timeout), true)
-	ctx.conn.Execute("bridge", strings.Join(dialStrings, "|"), true)
+	s.bridge(ctx, strings.Join(dialStrings, "|"))
 
 	cause := s.getBridgeResult(ctx)
 	return cause == "" || cause == "SUCCESS"
@@ -660,7 +655,7 @@ func (s *Service) handleOutboundCall(ctx *callContext) {
 
 		ctx.conn.Execute("set", "hangup_after_bridge=true", true)
 		bridgeStr := fmt.Sprintf("sofia/gateway/%s/%s", gw.GatewayName, dialDest)
-		ctx.conn.Execute("bridge", bridgeStr, true)
+		s.bridge(ctx, bridgeStr)
 
 		// Failover gateway
 		if route.Gateway2ID != nil {
@@ -668,7 +663,7 @@ func (s *Service) handleOutboundCall(ctx *callContext) {
 			if cause != "" && cause != "SUCCESS" {
 				var gw2 models.Gateway
 				if err := ctx.db.Where("id = ? AND enabled = ?", *route.Gateway2ID, true).First(&gw2).Error; err == nil {
-					ctx.conn.Execute("bridge", fmt.Sprintf("sofia/gateway/%s/%s", gw2.GatewayName, dialDest), true)
+					s.bridge(ctx, fmt.Sprintf("sofia/gateway/%s/%s", gw2.GatewayName, dialDest))
 				}
 			}
 		}
@@ -693,10 +688,10 @@ func (s *Service) handleRingGroupTimeout(ctx *callContext, rg *models.RingGroup)
 	switch rg.TimeoutDestinationType {
 	case "voicemail":
 		ctx.conn.Execute("answer", "", true)
-		ctx.conn.Execute("voicemail", fmt.Sprintf("default %s %s", ctx.domain, rg.TimeoutDestination), true)
+		s.toVoicemail(ctx, rg.TimeoutDestination)
 	case "extension":
 		ctx.conn.Execute("set", "call_timeout=30", true)
-		ctx.conn.Execute("bridge", fmt.Sprintf("user/%s@%s", rg.TimeoutDestination, ctx.domain), true)
+		s.bridge(ctx, fmt.Sprintf("user/%s@%s", rg.TimeoutDestination, ctx.domain))
 	case "ivr":
 		ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", rg.TimeoutDestination, ctx.domain), true)
 	default:
@@ -704,21 +699,37 @@ func (s *Service) handleRingGroupTimeout(ctx *callContext, rg *models.RingGroup)
 	}
 }
 
-// getBridgeResult reads events until bridge result is known
-func (s *Service) getBridgeResult(ctx *callContext) string {
-	ev, err := ctx.conn.ReadEvent()
-	if err != nil {
-		return "NETWORK_ERROR"
+// toVoicemail hands the call to CallSign's voicemail module for mailbox.
+// The module runs in this process, so the call stays on this socket.
+func (s *Service) toVoicemail(ctx *callContext, mailbox string) {
+	vm := ctx.manager.Voicemail()
+	if vm == nil {
+		ctx.logger.Error("Voicemail module not registered")
+		return
 	}
+	vm.Deposit(ctx.conn, esl.VoicemailCall{
+		UUID: ctx.uuid, Domain: ctx.domain, Mailbox: mailbox,
+		CallerID: ctx.callerID, CallerName: ctx.callerName,
+	})
+}
 
-	cause := ev.Get("variable_originate_disposition")
-	if cause == "" {
-		cause = ev.Get("variable_hangup_cause")
+// bridge runs a bridge and remembers its result for getBridgeResult.
+func (s *Service) bridge(ctx *callContext, dial string) string {
+	if ctx.conn.HungUp() {
+		// The caller is gone; don't ring the next destination.
+		ctx.lastBridge = "ORIGINATOR_CANCEL"
+		return ctx.lastBridge
 	}
-	if cause == "" {
-		cause = ev.Get("variable_bridge_hangup_cause")
-	}
-	return cause
+	ev, err := ctx.conn.Execute("bridge", dial, true)
+	ctx.lastBridge = esl.BridgeResult(ev, err)
+	ctx.logger.Debugf("bridge %s -> %s", dial, ctx.lastBridge)
+	return ctx.lastBridge
+}
+
+// getBridgeResult returns the result of the last bridge. It used to read
+// the next event off the socket, which was usually unrelated to the bridge.
+func (s *Service) getBridgeResult(ctx *callContext) string {
+	return ctx.lastBridge
 }
 
 // fireRingGroupEvent fires a custom FreeSWITCH event for ring group state changes
@@ -771,14 +782,14 @@ func (s *Service) handleFollowMe(ctx *callContext, ext *models.Extension) {
 
 	// Ring both simultaneously — first to answer wins
 	dialString := localLeg + "," + followMeLeg
-	ctx.conn.Execute("bridge", dialString, true)
+	s.bridge(ctx, dialString)
 
 	// Fallback to voicemail if both failed
 	cause := s.getBridgeResult(ctx)
 	if cause != "" && cause != "SUCCESS" {
 		if ext.VoicemailEnabled {
 			ctx.conn.Execute("answer", "", true)
-			ctx.conn.Execute("voicemail", fmt.Sprintf("default %s %s", ctx.domain, ext.Extension), true)
+			s.toVoicemail(ctx, ext.Extension)
 		}
 	}
 }

@@ -130,7 +130,7 @@ func (h *Handler) UpdateContact(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Contact not found"})
 	}
 
-	if err := c.BodyParser(&contact); err != nil {
+	if err := bindRecord(c, &contact); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 

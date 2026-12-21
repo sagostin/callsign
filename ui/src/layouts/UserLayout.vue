@@ -296,7 +296,7 @@ const availableQueues = ref([])
 const loadQueues = async () => {
     try {
         const response = await queuesAPI.list()
-        availableQueues.value = response.data.data || []
+        availableQueues.value = response.data || []
     } catch (err) {
         console.error('Failed to load queues:', err)
     }
@@ -319,7 +319,7 @@ const toggleQueueLogin = async (queue) => {
         if (isLoggedIn) {
             // Need to find the agent ID first, then remove
             const agentsResponse = await queuesAPI.listAgents(queue.id)
-            const myAgent = agentsResponse.data.data?.find(a => a.extension === auth.state.user?.extension)
+            const myAgent = agentsResponse.data?.find(a => a.extension === auth.state.user?.extension)
             if (myAgent) {
                 await queuesAPI.removeAgent(queue.id, myAgent.id)
             }
@@ -355,7 +355,7 @@ const logoutAllQueues = async () => {
     for (const queueId of loggedInQueueIds.value) {
         try {
             const agentsResponse = await queuesAPI.listAgents(queueId)
-            const myAgent = agentsResponse.data.data?.find(a => a.extension === auth.state.user?.extension)
+            const myAgent = agentsResponse.data?.find(a => a.extension === auth.state.user?.extension)
             if (myAgent) {
                 await queuesAPI.removeAgent(queueId, myAgent.id)
             }

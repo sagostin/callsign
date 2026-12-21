@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"callsign/middleware"
 	"callsign/models"
 	"callsign/services/encryption"
 	"callsign/services/messaging"
@@ -33,7 +34,7 @@ func NewChatHandler(db *gorm.DB, wsHub *websocket.Hub, msgManager *messaging.Man
 
 // ListThreads returns chat threads for a tenant
 func (h *ChatHandler) ListThreads(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	channel := c.Query("channel", "")
 	status := c.Query("status", "open")
 
@@ -52,7 +53,7 @@ func (h *ChatHandler) ListThreads(c *fiber.Ctx) error {
 
 // GetThread returns a thread with messages
 func (h *ChatHandler) GetThread(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
 	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid ID"})
@@ -73,7 +74,7 @@ func (h *ChatHandler) GetThread(c *fiber.Ctx) error {
 
 // CreateThread creates a new chat thread
 func (h *ChatHandler) CreateThread(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 
 	var thread models.ChatThread
 	if err := c.BodyParser(&thread); err != nil {
@@ -90,7 +91,7 @@ func (h *ChatHandler) CreateThread(c *fiber.Ctx) error {
 
 // SendMessage sends a message to a thread
 func (h *ChatHandler) SendMessage(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	threadIDu64, err := strconv.ParseUint(c.Params("id"), 10, 64)
 	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid thread ID"})
@@ -152,7 +153,7 @@ func (h *ChatHandler) SendMessage(c *fiber.Ctx) error {
 
 // ListRooms returns chat rooms for a tenant
 func (h *ChatHandler) ListRooms(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	extensionID := getLocalsUint(c, "extension_id", 0)
 
 	var rooms []models.ChatRoom
@@ -167,7 +168,7 @@ func (h *ChatHandler) ListRooms(c *fiber.Ctx) error {
 
 // CreateRoom creates a new chat room
 func (h *ChatHandler) CreateRoom(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	extensionID := getLocalsUint(c, "extension_id", 0)
 
 	var room models.ChatRoom
@@ -195,7 +196,7 @@ func (h *ChatHandler) CreateRoom(c *fiber.Ctx) error {
 
 // JoinRoom adds an extension to a room
 func (h *ChatHandler) JoinRoom(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	roomIDu64, err := strconv.ParseUint(c.Params("id"), 10, 64)
 	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid room ID"})
@@ -228,7 +229,7 @@ func (h *ChatHandler) JoinRoom(c *fiber.Ctx) error {
 
 // ListQueues returns chat queues for a tenant
 func (h *ChatHandler) ListQueues(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 
 	var queues []models.ChatQueue
 	h.DB.Where("tenant_id = ?", tenantID).Preload("Agents").Find(&queues)
@@ -238,7 +239,7 @@ func (h *ChatHandler) ListQueues(c *fiber.Ctx) error {
 
 // CreateQueue creates a new chat queue
 func (h *ChatHandler) CreateQueue(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 
 	var queue models.ChatQueue
 	if err := c.BodyParser(&queue); err != nil {
@@ -267,7 +268,7 @@ func NewContactHandler(db *gorm.DB) *ContactHandler {
 
 // ListContacts returns contacts for a tenant
 func (h *ContactHandler) ListContacts(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	search := c.Query("search")
 
 	query := h.DB.Where("tenant_id = ?", tenantID)
@@ -283,7 +284,7 @@ func (h *ContactHandler) ListContacts(c *fiber.Ctx) error {
 
 // GetContact returns a specific contact
 func (h *ContactHandler) GetContact(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
 	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid ID"})
@@ -299,7 +300,7 @@ func (h *ContactHandler) GetContact(c *fiber.Ctx) error {
 
 // GetContactByPhone finds a contact by phone number
 func (h *ContactHandler) GetContactByPhone(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	phone := c.Query("phone")
 
 	var contact models.Contact
@@ -313,7 +314,7 @@ func (h *ContactHandler) GetContactByPhone(c *fiber.Ctx) error {
 
 // CreateContact creates a new contact
 func (h *ContactHandler) CreateContact(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 
 	var contact models.Contact
 	if err := c.BodyParser(&contact); err != nil {
@@ -330,7 +331,7 @@ func (h *ContactHandler) CreateContact(c *fiber.Ctx) error {
 
 // UpdateContact updates a contact
 func (h *ContactHandler) UpdateContact(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
 	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid ID"})
@@ -341,7 +342,7 @@ func (h *ContactHandler) UpdateContact(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Contact not found"})
 	}
 
-	if err := c.BodyParser(&contact); err != nil {
+	if err := bindRecord(c, &contact); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -352,7 +353,7 @@ func (h *ContactHandler) UpdateContact(c *fiber.Ctx) error {
 
 // SyncContact triggers a webhook sync for a contact
 func (h *ContactHandler) SyncContact(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
 	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid ID"})
@@ -444,7 +445,7 @@ func (h *ContactHandler) SyncContact(c *fiber.Ctx) error {
 
 // WebhookIngestContact handles inbound webhook data for contacts
 func (h *ContactHandler) WebhookIngestContact(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	source := c.Params("source")
 
 	// Parse incoming data

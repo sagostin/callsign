@@ -6,6 +6,7 @@ import UserContacts from './views/user/Contacts.vue'
 import UserHistory from './views/user/History.vue'
 import Login from './views/auth/Login.vue'
 import AdminLogin from './views/auth/AdminLogin.vue'
+import { getTenantId, setTenant, tenantFromPath, isTenantAdminPath, scopedAdminPath } from './services/tenantContext'
 
 const routes = [
   // Auth Routes
@@ -33,9 +34,10 @@ const routes = [
     ]
   },
 
-  // Tenant Admin Layout (Prefix /admin)
+  // Tenant Admin Layout: /t/<tenantId>/admin/...
+  // The tenant is part of the URL so a link says which tenant it is for.
   {
-    path: '/admin',
+    path: '/t/:tenantId(\\d+)/admin',
     component: () => import('./components/layout/LayoutShell.vue'),
     children: [
       { path: '', component: Overview, name: 'Overview' },
@@ -150,6 +152,16 @@ const routes = [
     ]
   },
 
+  // Old-style /admin/... links (bookmarks, typed URLs, links from elsewhere) go to
+  // the same page for the tenant this browser used last.
+  {
+    path: '/admin/:rest(.*)*',
+    redirect: (to) => {
+      const id = getTenantId()
+      return id ? scopedAdminPath(to.fullPath, id) : '/system'
+    },
+  },
+
   // System Admin Layout (Prefix /system)
   {
     path: '/system',
@@ -196,12 +208,28 @@ const router = createRouter({
   routes,
 })
 
+// Views link and navigate to "/admin/..." paths (some 130 places). Scope those
+// to the tenant of the page they are on, so links render with the right href
+// (copy link, open in new tab) and navigation stays inside the same tenant.
+function scopeLocation(to) {
+  const id = tenantFromPath(router.currentRoute.value.path) || getTenantId()
+  if (!id) return to
+  if (typeof to === 'string') return scopedAdminPath(to, id)
+  if (to && typeof to === 'object' && typeof to.path === 'string') {
+    return { ...to, path: scopedAdminPath(to.path, id) }
+  }
+  return to
+}
+for (const method of ['resolve', 'push', 'replace']) {
+  const original = router[method].bind(router)
+  router[method] = (to, ...rest) => original(scopeLocation(to), ...rest)
+}
+
 // Auth guard - check authentication for protected routes
 router.beforeEach((to, from, next) => {
   const token = localStorage.getItem('token')
   const userStr = localStorage.getItem('user')
   const user = userStr ? JSON.parse(userStr) : null
-  const tenantId = localStorage.getItem('tenantId')
 
   // Public routes that don't need auth
   const publicRoutes = ['Login', 'AdminLogin']
@@ -222,7 +250,7 @@ router.beforeEach((to, from, next) => {
   // Check if authenticated
   if (!token) {
     // Redirect to appropriate login
-    if (to.path.startsWith('/system') || to.path.startsWith('/admin')) {
+    if (to.path.startsWith('/system') || isTenantAdminPath(to.path)) {
       return next('/admin/login')
     }
     return next('/login')
@@ -232,15 +260,15 @@ router.beforeEach((to, from, next) => {
   if (user?.role === 'system_admin') {
     // Block system admin from user portal routes
     const userPortalRoutes = ['', '/', '/dialer', '/messages', '/voicemail', '/conferences', '/fax', '/contacts', '/recordings', '/history', '/settings']
-    if (userPortalRoutes.includes(to.path) || to.path.match(/^\/(?!admin|system)/)) {
+    if (userPortalRoutes.includes(to.path) || to.path.match(/^\/(?!admin|system|t\/)/)) {
       return next('/system')
     }
+  }
 
-    // System admin accessing /admin routes needs a tenant selected
-    if (to.path.startsWith('/admin') && !tenantId) {
-      console.warn('System admin accessing admin panel without tenant selected, redirecting to /system')
-      return next('/system')
-    }
+  // A tenant admin only manages their own tenant: keep the page, fix the tenant
+  if (user?.role === 'tenant_admin' && to.params.tenantId && user.tenant_id &&
+      String(to.params.tenantId) !== String(user.tenant_id)) {
+    return next(to.fullPath.replace(/^\/t\/\d+/, `/t/${user.tenant_id}`))
   }
 
   // Check role permissions for admin/system routes
@@ -248,11 +276,17 @@ router.beforeEach((to, from, next) => {
     return next('/admin')
   }
 
-  if (to.path.startsWith('/admin') && !['system_admin', 'tenant_admin'].includes(user?.role)) {
+  if (isTenantAdminPath(to.path) && !['system_admin', 'tenant_admin'].includes(user?.role)) {
     return next('/dialer')
   }
 
   next()
+})
+
+// Remember the tenant of the page just opened, so an old-style /admin link and a
+// new tab without a tenant in its URL land on the tenant used last.
+router.afterEach((to) => {
+  if (to.params.tenantId) setTenant(to.params.tenantId)
 })
 
 export default router

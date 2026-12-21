@@ -196,6 +196,7 @@ import {
   AlertTriangle as AlertTriangleIcon
 } from 'lucide-vue-next'
 import { audioLibraryAPI } from '../../services/api'
+import { activeTenantId } from '../../services/tenantContext'
 
 const toast = inject('toast')
 
@@ -239,7 +240,7 @@ const loadRecordings = async () => {
   isLoading.value = true
   try {
     const response = await audioLibraryAPI.list()
-    recordings.value = response.data.data || []
+    recordings.value = response.data || []
   } catch (e) {
     console.error('Failed to load recordings', e)
   } finally {
@@ -344,7 +345,7 @@ const playAudio = async (row) => {
     try {
       // Fetch with auth credentials and tenant header
       const token = localStorage.getItem('token')
-      const tenantId = localStorage.getItem('tenantId')
+      const tenantId = activeTenantId()
       const headers = { 'Authorization': `Bearer ${token}` }
       if (tenantId) headers['X-Tenant-ID'] = tenantId
       
@@ -410,7 +411,7 @@ const formatTime = (seconds) => {
 const downloadAudio = async (row) => {
   try {
     const token = localStorage.getItem('token')
-    const tenantId = localStorage.getItem('tenantId')
+    const tenantId = activeTenantId()
     const headers = { 'Authorization': `Bearer ${token}` }
     if (tenantId) headers['X-Tenant-ID'] = tenantId
     

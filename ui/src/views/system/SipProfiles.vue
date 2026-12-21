@@ -61,8 +61,8 @@
         <div class="profile-info">
           <h4>{{ profile.profile_name }}</h4>
           <div class="profile-meta">
-            <span class="ip-badge">{{ getProfileSetting(profile, 'sip-ip') || '0.0.0.0' }}</span>
-            <span class="port-badge">:{{ getProfileSetting(profile, 'sip-port') || '5060' }}</span>
+            <span class="ip-badge" :title="`Configured as ${getProfileSetting(profile, 'sip-ip') || 'default'}`">{{ profile.boundIp || getProfileSetting(profile, 'sip-ip') || '0.0.0.0' }}</span>
+            <span class="port-badge">:{{ profile.boundPort || getProfileSetting(profile, 'sip-port') || '5060' }}</span>
           </div>
         </div>
         <div class="profile-status">
@@ -455,7 +455,7 @@ async function refreshAll() {
     try {
       const statusResp = await systemAPI.getSofiaStatus()
       eslConnected.value = true
-      parseSofiaStatus(statusResp.data?.data || '')
+      parseSofiaStatus(statusResp.data || '')
     } catch {
       eslConnected.value = false
     }
@@ -466,14 +466,24 @@ async function refreshAll() {
   }
 }
 
+// "sofia status" prints one row per profile, alias and gateway:
+//   Name <tab> Type <tab> Data <tab> State
+// Match on the Name and Type columns: a substring match picks up alias rows
+// ("all  alias  internal  ALIASED") and gateway rows ("internal::gw1").
 function parseSofiaStatus(statusText) {
-  // Parse FreeSWITCH sofia status output
-  const lines = statusText.split('\n')
+  const rows = new Map()
+  for (const line of String(statusText).split('\n')) {
+    const cols = line.split('\t').map(c => c.trim())
+    if (cols.length >= 4 && cols[1] === 'profile') rows.set(cols[0], cols)
+  }
   profiles.value.forEach(p => {
-    const line = lines.find(l => l.includes(p.profile_name))
-    if (line) {
-      p.liveStatus = line.includes('RUNNING') ? 'RUNNING' : 'STOPPED'
-    }
+    const row = rows.get(p.profile_name)
+    // not listed = not loaded in FreeSWITCH
+    p.liveStatus = row ? (row[3].startsWith('RUNNING') ? 'RUNNING' : row[3].split(' ')[0]) : 'STOPPED'
+    // the address FreeSWITCH actually bound, e.g. sip:mod_sofia@10.0.0.5:5060
+    const bound = row?.[2].match(/@([^:]+):(\d+)/)
+    p.boundIp = bound?.[1] || ''
+    p.boundPort = bound?.[2] || ''
   })
 }
 
@@ -491,7 +501,7 @@ async function loadRegistrations(profile) {
   loadingRegistrations.value = true
   try {
     const resp = await systemAPI.getSofiaProfileRegistrations(profile.profile_name)
-    registrations.value = resp.data?.data || 'No registrations found'
+    registrations.value = resp.data || 'No registrations found'
   } catch (error) {
     registrations.value = 'Failed to load registrations: ' + error.message
   } finally {
@@ -500,9 +510,10 @@ async function loadRegistrations(profile) {
 }
 
 async function restartProfile(profile) {
+  if (!confirm(`Restart profile ${profile.profile_name}? Its active calls and registrations will be dropped.`)) return
   try {
     const response = await systemAPI.restartSofiaProfile(profile.profile_name)
-    showCommandOutput(response.data.data)
+    showCommandOutput(response.data)
     toast?.success(`Profile ${profile.profile_name} restart command sent — refreshing in 3s...`)
     // Delay refresh to let FreeSWITCH finish the profile restart before we query status
     await new Promise(r => setTimeout(r, 3000))
@@ -515,7 +526,7 @@ async function restartProfile(profile) {
 async function startProfile(profile) {
   try {
     const response = await systemAPI.startSofiaProfile(profile.profile_name)
-    showCommandOutput(response.data.data)
+    showCommandOutput(response.data)
     toast?.success(`Profile ${profile.profile_name} start command sent — refreshing in 3s...`)
     // Delay refresh to let FreeSWITCH finish starting the profile
     await new Promise(r => setTimeout(r, 3000))
@@ -529,7 +540,7 @@ async function stopProfile(profile) {
   if (!confirm(`Stop profile ${profile.profile_name}? Active calls may be dropped.`)) return
   try {
     const response = await systemAPI.stopSofiaProfile(profile.profile_name)
-    showCommandOutput(response.data.data)
+    showCommandOutput(response.data)
     toast?.success(`Profile ${profile.profile_name} stop command sent — refreshing in 3s...`)
     // Delay refresh to let FreeSWITCH finish stopping the profile
     await new Promise(r => setTimeout(r, 3000))
@@ -544,8 +555,8 @@ async function reloadXML() {
   try {
     const response = await systemAPI.reloadSofiaXML()
     // reloadSofiaXML returns just a message usually, but let's check if it returns data
-    if (response.data?.data) {
-        showCommandOutput(response.data.data)
+    if (response.data) {
+        showCommandOutput(response.data)
     } else {
         toast?.success('XML configuration reloaded')
     }
@@ -666,8 +677,12 @@ async function saveProfile() {
     }
 
     if (isEditing.value && activeProfile.value.id) {
-      await systemAPI.updateSIPProfile(activeProfile.value.id, payload)
-      toast?.success('Profile updated')
+      const res = await systemAPI.updateSIPProfile(activeProfile.value.id, payload)
+      if (res.data?.restart_required) {
+        toast?.warning('Restarting the profile drops its calls and registrations.', 'Saved — restart the profile to apply settings')
+      } else {
+        toast?.success('Profile updated')
+      }
     } else {
       await systemAPI.createSIPProfile(payload)
       toast?.success('Profile created')
@@ -752,7 +767,7 @@ async function deleteProfile(profile) {
 .profile-info { flex: 1; }
 .profile-info h4 { font-size: 14px; font-weight: 600; margin: 0; }
 .profile-meta { display: flex; gap: 4px; margin-top: 4px; }
-.ip-badge, .port-badge { font-size: 10px; font-family: monospace; background: var(--bg-secondary); padding: 2px 6px; border-radius: 4px; }
+.ip-badge, .port-badge { font-size: var(--text-xs); font-family: monospace; background: var(--bg-secondary); padding: 2px 6px; border-radius: 4px; }
 
 .profile-status { display: flex; align-items: center; gap: 6px; }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; }
@@ -763,7 +778,7 @@ async function deleteProfile(profile) {
 .profile-stats { display: flex; gap: 16px; padding: 12px 0; border-top: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color); margin-bottom: 12px; }
 .stat { display: flex; flex-direction: column; flex: 1; }
 .stat-value { font-size: 18px; font-weight: 700; color: var(--text-primary); }
-.stat-label { font-size: 10px; color: var(--text-muted); text-transform: uppercase; }
+.stat-label { font-size: var(--text-xs); color: var(--text-muted); text-transform: uppercase; }
 
 .profile-actions { display: flex; gap: 8px; }
 .btn-sm { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; font-size: 11px; font-weight: 500; border-radius: 6px; border: 1px solid var(--border-color); background: white; cursor: pointer; }

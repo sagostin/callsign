@@ -306,6 +306,7 @@ import {
 } from 'lucide-vue-next'
 import { systemAPI, tenantMediaAPI } from '../../services/api'
 import AudioRecorder from '../../components/common/AudioRecorder.vue'
+import { activeTenantId } from '../../services/tenantContext'
 
 // Recursive FolderNode component
 const FolderNode = defineComponent({
@@ -386,7 +387,7 @@ const audioVolume = ref(80)
 const isMuted = ref(false)
 const scrubbing = ref(false)
 
-const isTenant = computed(() => !!localStorage.getItem('tenantId'))
+const isTenant = computed(() => !!activeTenantId())
 
 // Get current folder contents
 const currentFolderContents = computed(() => {

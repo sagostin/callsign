@@ -1,10 +1,13 @@
 package handlers
 
 import (
+	"callsign/middleware"
 	"callsign/models"
 	"callsign/services/esl/modules/conference"
 	"net/http"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -27,7 +30,7 @@ func NewConferenceHandler(db *gorm.DB, svc *conference.Service) *ConferenceHandl
 
 // ListConferences returns all conference rooms for a tenant
 func (h *ConferenceHandler) ListConferences(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 
 	var conferences []models.Conference
 	h.DB.Where("tenant_id = ? AND enabled = ?", tenantID, true).Find(&conferences)
@@ -37,7 +40,7 @@ func (h *ConferenceHandler) ListConferences(c *fiber.Ctx) error {
 
 // GetConference returns a specific conference
 func (h *ConferenceHandler) GetConference(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
 
 	var conf models.Conference
@@ -51,7 +54,7 @@ func (h *ConferenceHandler) GetConference(c *fiber.Ctx) error {
 
 // CreateConference creates a new conference room
 func (h *ConferenceHandler) CreateConference(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 
 	var conf models.Conference
 	if err := c.BodyParser(&conf); err != nil {
@@ -68,7 +71,7 @@ func (h *ConferenceHandler) CreateConference(c *fiber.Ctx) error {
 
 // UpdateConference updates a conference room
 func (h *ConferenceHandler) UpdateConference(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
 
 	var conf models.Conference
@@ -76,7 +79,7 @@ func (h *ConferenceHandler) UpdateConference(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conference not found"})
 	}
 
-	if err := c.BodyParser(&conf); err != nil {
+	if err := bindRecord(c, &conf); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -87,7 +90,7 @@ func (h *ConferenceHandler) UpdateConference(c *fiber.Ctx) error {
 
 // DeleteConference deletes a conference room
 func (h *ConferenceHandler) DeleteConference(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
 
 	result := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).Delete(&models.Conference{})
@@ -101,6 +104,42 @@ func (h *ConferenceHandler) DeleteConference(c *fiber.Ctx) error {
 
 // ========== Live Conference Control ==========
 
+var liveConfNameRe = regexp.MustCompile(`^[A-Za-z0-9._\-]+(@[A-Za-z0-9._\-]+)?$`)
+
+// liveConferencePrefix is the conference-name prefix the caller's tenant
+// owns: conferences are named "<tenant domain>-<number>". all is true for a
+// system admin who has not picked a tenant.
+func (h *ConferenceHandler) liveConferencePrefix(c *fiber.Ctx) (prefix string, all bool) {
+	tenantID := middleware.GetTenantID(c)
+	if middleware.GetRole(c) == models.RoleSystemAdmin && tenantID == 0 {
+		return "", true
+	}
+	var t models.Tenant
+	if tenantID == 0 || h.DB.Select("domain").First(&t, tenantID).Error != nil || t.Domain == "" {
+		return "\x00no-tenant", false
+	}
+	return t.Domain + "-", false
+}
+
+// LiveGuard checks the :name of a live-conference route before it reaches
+// an ESL "conference <name> ..." command: the name must be one token (so it
+// can't add arguments) and belong to the caller's tenant.
+func (h *ConferenceHandler) LiveGuard() fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		name := c.Params("name")
+		if name == "" {
+			return c.Next()
+		}
+		if !liveConfNameRe.MatchString(name) {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid conference name"})
+		}
+		if prefix, all := h.liveConferencePrefix(c); !all && !strings.HasPrefix(name, prefix) {
+			return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conference not found"})
+		}
+		return c.Next()
+	}
+}
+
 // ListLiveConferences returns active conferences from FreeSWITCH
 func (h *ConferenceHandler) ListLiveConferences(c *fiber.Ctx) error {
 	if h.Service == nil {
@@ -112,6 +151,15 @@ func (h *ConferenceHandler) ListLiveConferences(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	if prefix, all := h.liveConferencePrefix(c); !all {
+		mine := conferences[:0]
+		for _, conf := range conferences {
+			if strings.HasPrefix(conf.Name, prefix) {
+				mine = append(mine, conf)
+			}
+		}
+		conferences = mine
+	}
 	return c.JSON(conferences)
 }
 
@@ -134,7 +182,7 @@ func (h *ConferenceHandler) GetLiveConference(c *fiber.Ctx) error {
 // MuteMember mutes a conference member
 func (h *ConferenceHandler) MuteMember(c *fiber.Ctx) error {
 	confName := c.Params("name")
-	memberID, _ := strconv.Atoi(c.Params("member"))
+	memberID, _ := strconv.Atoi(c.Params("memberId"))
 
 	if err := h.Service.MuteMember(confName, memberID); err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -146,7 +194,7 @@ func (h *ConferenceHandler) MuteMember(c *fiber.Ctx) error {
 // UnmuteMember unmutes a conference member
 func (h *ConferenceHandler) UnmuteMember(c *fiber.Ctx) error {
 	confName := c.Params("name")
-	memberID, _ := strconv.Atoi(c.Params("member"))
+	memberID, _ := strconv.Atoi(c.Params("memberId"))
 
 	if err := h.Service.UnmuteMember(confName, memberID); err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -158,7 +206,7 @@ func (h *ConferenceHandler) UnmuteMember(c *fiber.Ctx) error {
 // DeafMember makes a member deaf
 func (h *ConferenceHandler) DeafMember(c *fiber.Ctx) error {
 	confName := c.Params("name")
-	memberID, _ := strconv.Atoi(c.Params("member"))
+	memberID, _ := strconv.Atoi(c.Params("memberId"))
 
 	if err := h.Service.DeafMember(confName, memberID); err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -170,7 +218,7 @@ func (h *ConferenceHandler) DeafMember(c *fiber.Ctx) error {
 // UndeafMember removes deaf from member
 func (h *ConferenceHandler) UndeafMember(c *fiber.Ctx) error {
 	confName := c.Params("name")
-	memberID, _ := strconv.Atoi(c.Params("member"))
+	memberID, _ := strconv.Atoi(c.Params("memberId"))
 
 	if err := h.Service.UndeafMember(confName, memberID); err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -182,7 +230,7 @@ func (h *ConferenceHandler) UndeafMember(c *fiber.Ctx) error {
 // KickMember kicks a member from conference
 func (h *ConferenceHandler) KickMember(c *fiber.Ctx) error {
 	confName := c.Params("name")
-	memberID, _ := strconv.Atoi(c.Params("member"))
+	memberID, _ := strconv.Atoi(c.Params("memberId"))
 
 	if err := h.Service.KickMember(confName, memberID); err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -269,7 +317,7 @@ func (h *ConferenceHandler) UnmuteAll(c *fiber.Ctx) error {
 // SetFloor gives floor to a member
 func (h *ConferenceHandler) SetFloor(c *fiber.Ctx) error {
 	confName := c.Params("name")
-	memberID, _ := strconv.Atoi(c.Params("member"))
+	memberID, _ := strconv.Atoi(c.Params("memberId"))
 
 	if err := h.Service.SetFloor(confName, memberID); err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -282,7 +330,7 @@ func (h *ConferenceHandler) SetFloor(c *fiber.Ctx) error {
 
 // GetConferenceStats returns conference statistics
 func (h *ConferenceHandler) GetConferenceStats(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 
 	// Parse date range
 	startStr := c.Query("start")
@@ -319,7 +367,7 @@ func (h *ConferenceHandler) GetConferenceStats(c *fiber.Ctx) error {
 
 // GetConferenceSessions returns conference session history
 func (h *ConferenceHandler) GetConferenceSessions(c *fiber.Ctx) error {
-	tenantID := getLocalsUint(c, "tenant_id", 0)
+	tenantID := middleware.GetTenantID(c)
 	confID, _ := strconv.ParseUint(c.Params("id"), 10, 64)
 
 	var sessions []models.ConferenceSession

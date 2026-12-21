@@ -33,7 +33,7 @@ func handlePickup(ctx *ExecutionContext) {
 		// Directed pickup - prompt for extension
 		ctx.Conn.Execute("playback", "ivr/ivr-enter_ext.wav", true)
 		ev, _ := ctx.Conn.Execute("read", "2 6 tone_stream://%(250,50,440) ext 5000 #", true)
-		targetExt := ev.Get("variable_ext")
+		targetExt := ev.Get("Variable_ext")
 		if targetExt != "" {
 			ctx.Conn.Execute("intercept", fmt.Sprintf("-bleg %s@%s", targetExt, ctx.Domain), true)
 			log.WithField("target", targetExt).Info("Directed pickup")
@@ -57,7 +57,7 @@ func handleIntercom(ctx *ExecutionContext) {
 	if ext == "" {
 		ctx.Conn.Execute("playback", "ivr/ivr-enter_ext.wav", true)
 		ev, _ := ctx.Conn.Execute("read", "2 6 tone_stream://%(250,50,440) ext 5000 #", true)
-		ext = ev.Get("variable_ext")
+		ext = ev.Get("Variable_ext")
 	}
 
 	if ext != "" {

@@ -1,6 +1,7 @@
 package models
 
 import (
+	"callsign/services/esl/route"
 	"fmt"
 
 	log "github.com/sirupsen/logrus"
@@ -278,8 +279,7 @@ func createDefaultVoicemailDialplan(tx *gorm.DB, tenant *Tenant) error {
   <condition field="destination_number" expression="^vmain$">
     <action application="answer"/>
     <action application="sleep" data="1000"/>
-    <action application="socket" data="127.0.0.2:9001 async full"/>
-  </condition>
+` + route.SocketActions(route.Voicemail, "    ") + `  </condition>
 </extension>`,
 	}
 

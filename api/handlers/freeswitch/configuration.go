@@ -229,29 +229,47 @@ type ivrActionResult struct {
 	Param string
 }
 
-// ivrOptionToAction converts an IVRMenuOption to FreeSWITCH action
+// ivrParam reduces a tenant-supplied IVR option parameter to one token
+// (an extension, queue or menu name), so it can't add arguments such as a
+// different transfer context, and drops anything with variable expansion,
+// which can run API commands.
+func ivrParam(p string) string {
+	f := strings.Fields(p)
+	if len(f) == 0 || strings.ContainsAny(f[0], "${}`") {
+		return ""
+	}
+	return f[0]
+}
+
+// ivrOptionToAction converts an IVRMenuOption to FreeSWITCH action. Options
+// are written by tenant admins, so only the known actions are generated;
+// anything else becomes a plain exit rather than an arbitrary application.
 func (h *FSHandler) ivrOptionToAction(opt *models.IVRMenuOption) ivrActionResult {
+	param := ivrParam(opt.ActionParam)
+	needsParam := map[string]bool{"transfer": true, "ivr": true, "voicemail": true, "ring_group": true, "queue": true, "playback": true}
+	if needsParam[opt.Action] && param == "" {
+		log.WithFields(log.Fields{"menu_id": opt.IVRMenuID, "digits": opt.Digits}).Warn("IVR option has an empty or unsafe parameter; using menu-exit")
+		return ivrActionResult{App: "menu-exit"}
+	}
 	switch opt.Action {
-	case "transfer":
-		return ivrActionResult{App: "menu-exec-app", Param: "transfer " + opt.ActionParam + " XML ${domain_name}"}
+	case "transfer", "ring_group":
+		return ivrActionResult{App: "menu-exec-app", Param: "transfer " + param + " XML ${domain_name}"}
 	case "ivr":
-		return ivrActionResult{App: "menu-sub", Param: opt.ActionParam}
+		return ivrActionResult{App: "menu-sub", Param: param}
 	case "voicemail":
-		return ivrActionResult{App: "menu-exec-app", Param: "voicemail default ${domain_name} " + opt.ActionParam}
-	case "ring_group":
-		return ivrActionResult{App: "menu-exec-app", Param: "transfer " + opt.ActionParam + " XML ${domain_name}"}
+		// CallSign's voicemail module via *99<mailbox>, not mod_voicemail.
+		return ivrActionResult{App: "menu-exec-app", Param: "transfer *99" + param + " XML ${domain_name}"}
 	case "queue":
-		return ivrActionResult{App: "menu-exec-app", Param: "callcenter " + opt.ActionParam + "@${domain_name}"}
+		return ivrActionResult{App: "menu-exec-app", Param: "callcenter " + param + "@${domain_name}"}
 	case "playback":
-		return ivrActionResult{App: "menu-exec-app", Param: "playback " + opt.ActionParam}
-	case "hangup":
+		return ivrActionResult{App: "menu-exec-app", Param: "playback " + param}
+	case "hangup", "exit":
 		return ivrActionResult{App: "menu-exit", Param: ""}
 	case "repeat":
 		return ivrActionResult{App: "menu-top", Param: ""}
-	case "exit":
-		return ivrActionResult{App: "menu-exit", Param: ""}
 	default:
-		return ivrActionResult{App: "menu-exec-app", Param: opt.Action + " " + opt.ActionParam}
+		log.WithFields(log.Fields{"menu_id": opt.IVRMenuID, "action": opt.Action}).Warn("Unknown IVR option action; using menu-exit")
+		return ivrActionResult{App: "menu-exit"}
 	}
 }
 
@@ -722,7 +740,9 @@ func (h *FSHandler) buildCallcenterConfig() string {
 	return b.String()
 }
 
-// buildVoicemailConfig generates voicemail.conf XML
+// buildVoicemailConfig generates voicemail.conf XML. It only matters if
+// mod_voicemail is loaded, which the CallSign image doesn't do: voicemail
+// is handled by the voicemail ESL module (see esl.VoicemailRoot).
 func (h *FSHandler) buildVoicemailConfig() string {
 	var b strings.Builder
 

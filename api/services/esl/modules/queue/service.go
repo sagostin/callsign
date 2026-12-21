@@ -12,8 +12,7 @@ import (
 )
 
 const (
-	ServiceName    = "queue"
-	ServiceAddress = "127.0.0.5:9001"
+	ServiceName = "queue"
 )
 
 // Service implements the call queue ESL module
@@ -24,7 +23,7 @@ type Service struct {
 // New creates a new queue service
 func New() *Service {
 	return &Service{
-		BaseService: esl.NewBaseService(ServiceName, ServiceAddress),
+		BaseService: esl.NewBaseService(ServiceName),
 	}
 }
 
@@ -72,7 +71,7 @@ func (s *Service) syncAgentsToFreeSWITCH() {
 }
 
 // Handle processes incoming queue connections
-func (s *Service) Handle(conn *eventsocket.Connection) {
+func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	defer conn.Close()
 
 	manager := s.Manager()
@@ -81,19 +80,13 @@ func (s *Service) Handle(conn *eventsocket.Connection) {
 		return
 	}
 
-	// Connect and get channel info
-	ev, err := conn.Send("connect")
-	if err != nil {
-		log.Errorf("Queue: connect failed: %v", err)
-		return
-	}
-
-	uuid := ev.Get("Unique-ID")
-	callerID := ev.Get("Caller-Caller-ID-Number")
-	callerName := ev.Get("Caller-Caller-ID-Name")
+	// The dispatcher has already sent "connect"; ev is its reply.
+	uuid := ev.Get("Unique-Id")
+	callerID := ev.Get("Caller-Caller-Id-Number")
+	callerName := ev.Get("Caller-Caller-Id-Name")
 	dest := ev.Get("Caller-Destination-Number")
-	domain := ev.Get("variable_domain_name")
-	queueName := ev.Get("variable_queue_name") // May be set in dialplan
+	domain := ev.Get("Variable_domain_name")
+	queueName := ev.Get("Variable_queue_name") // May be set in dialplan
 
 	// If no queue name, use destination
 	if queueName == "" {
@@ -108,8 +101,7 @@ func (s *Service) Handle(conn *eventsocket.Connection) {
 	})
 	logger.Info("Queue: incoming call")
 
-	conn.Send("linger")
-	conn.Send("myevents")
+	// myevents and linger are set up by esl.NewCall.
 
 	// Find queue in database
 	db := manager.DB
@@ -188,46 +180,37 @@ func (s *Service) Handle(conn *eventsocket.Connection) {
 			"cc_queue_announce_position=%d", queue.AnnounceFrequency), true)
 	}
 
-	// Join the queue (blocks until answered or times out)
-	conn.Execute("callcenter", ccQueue, true)
-
-	// After callcenter app returns, log the result
-	hangupCause := ""
-	for {
-		ev, err := conn.ReadEvent()
-		if err != nil {
-			break
-		}
-
-		eventName := ev.Get("Event-Name")
-		if eventName == "CHANNEL_HANGUP_COMPLETE" {
-			hangupCause = ev.Get("Hangup-Cause")
-			break
+	// Join the queue; returns when the caller leaves it (answered by an
+	// agent and the call ended, timed out, or hung up).
+	ev, err := conn.Execute("callcenter", ccQueue, true)
+	result := ""
+	if ev != nil {
+		// cc_cause: Answered, Cancel or Timeout; cc_cancel_reason says why.
+		result = ev.Get("Variable_cc_cause")
+		if r := ev.Get("Variable_cc_cancel_reason"); r != "" {
+			result += "/" + r
 		}
 	}
-
-	logger.WithField("hangup_cause", hangupCause).Info("Queue: call ended")
+	logger.WithFields(log.Fields{"result": result, "err": err}).Info("Queue: caller left queue")
 }
 
 // offerCallback offers the caller a callback and schedules it if accepted.
 // Returns true if callback was accepted (caller should hang up).
 func (s *Service) offerCallback(
-	conn *eventsocket.Connection,
+	conn *esl.Call,
 	uuid, callerID, callerName string,
 	queue *models.Queue,
 	domain string,
 	logger *log.Entry,
 ) bool {
 	// Play: "Press 1 to receive a callback when an agent is available. Press 2 to continue waiting."
-	conn.Execute("play_and_get_digits",
+	ev, err := conn.Execute("play_and_get_digits",
 		"1 1 1 5000 # ivr/ivr-press_one_to_accept.wav silence_stream://250 callback_choice \\d 5000", true)
-
-	ev, err := conn.Send("api uuid_getvar " + uuid + " callback_choice")
 	if err != nil {
 		return false
 	}
 
-	choice := strings.TrimSpace(ev.Body)
+	choice := strings.TrimSpace(ev.Get("Variable_callback_choice"))
 	if choice != "1" {
 		return false
 	}

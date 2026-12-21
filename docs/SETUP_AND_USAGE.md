@@ -29,7 +29,11 @@ The following must be installed on the host server:
 1. **Start services**: `docker compose up -d`
 2. The API container automatically:
    - Connects to PostgreSQL and runs all database migrations
-   - Seeds a **default system admin** (`admin` / `changeme123` unless overridden via `DEFAULT_ADMIN_USERNAME`, `DEFAULT_ADMIN_PASSWORD`, `DEFAULT_ADMIN_EMAIL`)
+   - Seeds a **default system admin** with the following fallback defaults (if environment variables are not set):
+     - Username: `admin`
+     - Email: `admin@localhost`
+     - Password: `changeme123` (non-production only; **production requires `DEFAULT_ADMIN_PASSWORD` to be set**)
+   - Override defaults via `DEFAULT_ADMIN_USERNAME`, `DEFAULT_ADMIN_PASSWORD`, `DEFAULT_ADMIN_EMAIL` environment variables
    - Seeds **3 default tenant profiles** (Starter, Professional, Enterprise)
    - Seeds **default outbound routes** (Local/Toll-Free, Long Distance, International, Emergency)
    - Seeds **default system sounds** (silence, ring, beep, IVR greeting, voicemail greeting)

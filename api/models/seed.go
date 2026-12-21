@@ -36,10 +36,15 @@ func SeedDefaultAdmin(db *gorm.DB) error {
 	}
 
 	password := os.Getenv("DEFAULT_ADMIN_PASSWORD")
-	runEnv := os.Getenv("RUN_ENV")
-
-	// In production (RUN_ENV=production), require the env var
-	if runEnv == "production" || runEnv == "prod" {
+	// In production, require the env var. API_ENV is what docker-compose and
+	// configure.sh set; RUN_ENV is kept for older deployments.
+	isProd := false
+	for _, v := range []string{os.Getenv("API_ENV"), os.Getenv("RUN_ENV")} {
+		if v == "production" || v == "prod" {
+			isProd = true
+		}
+	}
+	if isProd {
 		if password == "" {
 			return fmt.Errorf("FATAL: DEFAULT_ADMIN_PASSWORD environment variable must be set in production. Refusing to start with default credentials.")
 		}
