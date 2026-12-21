@@ -2,6 +2,7 @@ package freeswitch
 
 import (
 	"callsign/models"
+	"callsign/services/esl/route"
 	"callsign/services/xmlcache"
 	"fmt"
 	"strings"
@@ -257,8 +258,9 @@ func (h *FSHandler) ivrOptionToAction(opt *models.IVRMenuOption) ivrActionResult
 	case "ivr":
 		return ivrActionResult{App: "menu-sub", Param: param}
 	case "voicemail":
-		// CallSign's voicemail module via *99<mailbox>, not mod_voicemail.
-		return ivrActionResult{App: "menu-exec-app", Param: "transfer *99" + param + " XML ${domain_name}"}
+		// CallSign's voicemail module via its internal deposit extension,
+		// not mod_voicemail.
+		return ivrActionResult{App: "menu-exec-app", Param: "transfer " + route.VoicemailDepositExtension(param) + " XML ${domain_name}"}
 	case "queue":
 		return ivrActionResult{App: "menu-exec-app", Param: "callcenter " + param + "@${domain_name}"}
 	case "playback":

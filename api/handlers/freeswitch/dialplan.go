@@ -205,7 +205,7 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 			hasContent = true
 		}
 
-		// 2a. Voicemail deposit: *99<mailbox>
+		// 2a. Voicemail deposit: vmdeposit-<mailbox> (internal)
 		if vmXML := h.buildVoicemailDialplans(req); vmXML != "" {
 			b.WriteString(vmXML)
 			hasContent = true
@@ -518,6 +518,24 @@ func (h *FSHandler) buildFeatureCodeDialplans(req *XMLCurlRequest) string {
 		tenant.ID, true,
 	).Order(`"order" ASC`).Find(&featureCodes)
 
+	// Leave out codes whose capability module is off for this tenant.
+	kept := featureCodes[:0]
+	moduleOn := map[models.ModuleKey]bool{}
+	for _, fc := range featureCodes {
+		if mod, ok := models.ModuleForFeatureCodeAction(fc.Action); ok {
+			on, seen := moduleOn[mod]
+			if !seen {
+				on = models.ModuleEnabled(h.DB, tenant.ID, mod)
+				moduleOn[mod] = on
+			}
+			if !on {
+				continue
+			}
+		}
+		kept = append(kept, fc)
+	}
+	featureCodes = kept
+
 	if len(featureCodes) == 0 {
 		return ""
 	}
@@ -554,11 +572,17 @@ func (h *FSHandler) buildFeatureCodeDialplans(req *XMLCurlRequest) string {
 	return b.String()
 }
 
-// buildVoicemailDialplans adds *99<mailbox> to a tenant's context: it sends
-// the caller to CallSign's voicemail module to leave a message (FusionPBX
-// uses the same code). Inbound routes, IVRs and time conditions with a
-// "voicemail" destination transfer here. Call control's own no-answer/busy
-// fallback hands calls to the module directly.
+// buildVoicemailDialplans adds the internal deposit extension
+// vmdeposit-<mailbox> to a tenant's context. Inbound routes, IVRs and time
+// conditions with a "voicemail" destination transfer here, and it sends the
+// caller to CallSign's voicemail module to leave a message. The dialable
+// code (*99<mailbox> by default) is a normal feature code, so tenants can
+// renumber or remove it. Call control's own no-answer/busy fallback hands
+// calls to the module directly.
+//
+// When voicemail is turned off for the tenant, the extension still exists
+// but only says "not available", so a destination that still points at
+// voicemail ends cleanly instead of failing to route.
 func (h *FSHandler) buildVoicemailDialplans(req *XMLCurlRequest) string {
 	domain := req.Context
 	if domain == "default" || domain == "" {
@@ -568,14 +592,21 @@ func (h *FSHandler) buildVoicemailDialplans(req *XMLCurlRequest) string {
 	if err := h.DB.Where("domain = ?", domain).First(&tenant).Error; err != nil {
 		return ""
 	}
+	expr := "^" + regexp.QuoteMeta(route.VoicemailDepositPrefix) + `(\d+)$`
 	var b strings.Builder
-	b.WriteString("      <!-- Voicemail deposit -->\n")
+	b.WriteString("      <!-- Voicemail deposit (internal) -->\n")
 	b.WriteString(`      <extension name="voicemail_deposit" continue="false">` + "\n")
-	b.WriteString(`        <condition field="destination_number" expression="^\*99(\d+)$">` + "\n")
-	b.WriteString(`          <action application="set" data="voicemail_action=deposit"/>` + "\n")
-	b.WriteString(`          <action application="set" data="voicemail_id=$1"/>` + "\n")
-	b.WriteString(fmt.Sprintf(`          <action application="set" data="domain_name=%s"/>`, xmlEscape(tenant.Domain)) + "\n")
-	b.WriteString(route.SocketActions(route.Voicemail, "          "))
+	b.WriteString(`        <condition field="destination_number" expression="` + xmlEscape(expr) + `">` + "\n")
+	if !models.ModuleEnabled(h.DB, tenant.ID, models.ModuleVoicemail) {
+		b.WriteString(`          <action application="answer"/>` + "\n")
+		b.WriteString(`          <action application="playback" data="voicemail/vm-not_available.wav"/>` + "\n")
+		b.WriteString(`          <action application="hangup"/>` + "\n")
+	} else {
+		b.WriteString(`          <action application="set" data="voicemail_action=deposit"/>` + "\n")
+		b.WriteString(`          <action application="set" data="voicemail_id=$1"/>` + "\n")
+		b.WriteString(fmt.Sprintf(`          <action application="set" data="domain_name=%s"/>`, xmlEscape(tenant.Domain)) + "\n")
+		b.WriteString(route.SocketActions(route.Voicemail, "          "))
+	}
 	b.WriteString("        </condition>\n")
 	b.WriteString("      </extension>\n")
 	return b.String()
@@ -741,9 +772,9 @@ func (h *FSHandler) buildDestinationAction(destType, destValue, domain string) d
 	case "ivr":
 		return destinationAction{App: "ivr", Data: destValue}
 	case "voicemail":
-		// *99<mailbox> hands the call to CallSign's voicemail module (see
-		// buildVoicemailDialplans), not mod_voicemail.
-		return destinationAction{App: "transfer", Data: "*99" + destValue + " XML " + domain}
+		// vmdeposit-<mailbox> hands the call to CallSign's voicemail module
+		// (see buildVoicemailDialplans), not mod_voicemail.
+		return destinationAction{App: "transfer", Data: route.VoicemailDepositExtension(destValue) + " XML " + domain}
 	case "ring_group":
 		return destinationAction{App: "transfer", Data: destValue + " XML " + domain}
 	case "queue":

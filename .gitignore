@@ -39,3 +39,6 @@ api/callsign-api
 
 # Temporary files
 tmp/
+
+# Local reference spreadsheets (not for the repo)
+docs/reference/*.xlsx

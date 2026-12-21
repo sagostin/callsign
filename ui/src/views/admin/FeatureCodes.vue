@@ -93,7 +93,11 @@
             <td>
               <span class="action-badge" :class="getActionClass(code.action)">
                 <component :is="getActionIcon(code.action)" class="action-icon" />
-                {{ formatAction(code.action) }}
+                {{ codeLabel(code) }}
+              </span>
+              <span v-if="paramSummary(code)" class="param-summary">{{ paramSummary(code) }}</span>
+              <span v-if="codeModuleOff(code)" class="module-off" :title="`${codeModuleOff(code)} is turned off for this tenant, so this code doesn't run`">
+                {{ codeModuleOff(code) }} off
               </span>
             </td>
             <td>
@@ -157,16 +161,49 @@
 
           <div class="form-row">
             <div class="form-group">
-              <label>Action *</label>
-              <select v-model="form.action" class="input-field">
-                <option v-for="action in actionTypes" :key="action.value" :value="action.value">
-                  {{ action.label }}
-                </option>
+              <label>What it does *</label>
+              <select :value="selectedKind" @change="selectKind($event.target.value)" class="input-field">
+                <optgroup v-if="functions.length" label="Features">
+                  <option v-for="fn in functions" :key="fn.key" :value="'fn:' + fn.key">{{ fn.label }}</option>
+                </optgroup>
+                <optgroup label="Other actions">
+                  <option v-for="action in legacyActionTypes" :key="action.value" :value="'action:' + action.value">
+                    {{ action.label }}
+                  </option>
+                </optgroup>
               </select>
+              <span v-if="selectedFunction" class="help-text">{{ selectedFunction.description }}</span>
             </div>
             <div class="form-group">
               <label>Order</label>
               <input v-model.number="form.order" type="number" class="input-field" placeholder="100" />
+            </div>
+          </div>
+
+          <!-- Typed options of the selected feature -->
+          <div v-if="selectedFunction" class="fn-options">
+            <div v-if="selectedModuleOff" class="fn-warning">
+              {{ selectedModuleOff }} is turned off for this tenant (Tenant Settings → Modules), so this code won't run until it's turned back on.
+            </div>
+            <div v-for="param in visibleParams" :key="param.key" class="form-group">
+              <label>{{ param.label }}</label>
+              <template v-if="param.type === 'enum'">
+                <div class="choice-list">
+                  <label v-for="opt in param.options" :key="opt.value" class="choice" :class="{ selected: form.params[param.key] === opt.value }">
+                    <input type="radio" :name="'p-' + param.key" :value="opt.value" v-model="form.params[param.key]" />
+                    <span class="choice-text">
+                      <span class="choice-label">{{ opt.label }}</span>
+                      <span v-if="opt.help" class="choice-help">{{ opt.help }}</span>
+                    </span>
+                  </label>
+                </div>
+              </template>
+              <input v-else v-model="form.params[param.key]" class="input-field mono" inputmode="numeric" placeholder="101" />
+              <span v-if="param.help" class="help-text">{{ param.help }}</span>
+            </div>
+            <div v-if="needsCapture" class="fn-warning">
+              The mailbox is read from the digits dialled after the code, so set a regex pattern with a capture group,
+              e.g. <code>^\*99(\d+)$</code>.
             </div>
           </div>
 
@@ -260,11 +297,14 @@ import {
   LogIn, LogOut, Video, Hash
 } from 'lucide-vue-next'
 import { featureCodesAPI } from '../../services/api'
+import { useModules } from '../../services/modules'
 
 const toast = inject('toast')
+const { isModuleEnabled, loadModules, moduleState } = useModules()
 
 const featureCodes = ref([])
 const modules = ref([])
+const functions = ref([]) // typed feature functions with option schemas (GET /feature-codes/functions)
 const loading = ref(false)
 const searchQuery = ref('')
 const filterAction = ref('')
@@ -283,6 +323,8 @@ const defaultForm = {
   name: '',
   description: '',
   action: 'voicemail',
+  function: 'voicemail.check',
+  params: {},
   action_data: '',
   order: 100,
   enabled: true,
@@ -318,6 +360,73 @@ const actionTypes = [
   { value: 'custom', label: 'Custom', icon: 'Settings' }
 ]
 
+// Actions that a typed function now covers aren't offered as raw actions.
+const legacyActionTypes = computed(() => {
+  const covered = new Set(functions.value.map(f => f.action))
+  return actionTypes.filter(a => !covered.has(a.value))
+})
+
+const functionByKey = (key) => functions.value.find(f => f.key === key)
+const selectedFunction = computed(() => form.value.function ? functionByKey(form.value.function) : null)
+const selectedKind = computed(() => form.value.function ? 'fn:' + form.value.function : 'action:' + form.value.action)
+
+const moduleLabel = (key) => moduleState.modules.find(m => m.key === key)?.label || key
+const selectedModuleOff = computed(() => {
+  const fn = selectedFunction.value
+  return fn && !isModuleEnabled(fn.module) ? moduleLabel(fn.module) : ''
+})
+
+const paramVisible = (param, params) =>
+  !param.show_when || Object.entries(param.show_when).every(([dep, vals]) => vals.includes(params[dep]))
+
+const visibleParams = computed(() => {
+  const fn = selectedFunction.value
+  return fn ? fn.params.filter(p => paramVisible(p, form.value.params)) : []
+})
+
+const needsCapture = computed(() =>
+  selectedFunction.value?.capture && form.value.params.mailbox === 'from_digits' &&
+  !/\((?!\?)/.test(form.value.code_regex || ''))
+
+const defaultParams = (fn) => {
+  const out = {}
+  for (const p of fn.params) if (p.default) out[p.key] = p.default
+  return out
+}
+
+const selectKind = (value) => {
+  const [kind, key] = value.split(/:(.*)/)
+  if (kind === 'fn') {
+    const fn = functionByKey(key)
+    form.value.function = key
+    form.value.action = fn.action
+    form.value.params = defaultParams(fn)
+  } else {
+    form.value.function = ''
+    form.value.action = key
+    form.value.params = {}
+  }
+}
+
+const codeLabel = (code) => functionByKey(code.function)?.label || formatAction(code.action)
+
+// "Ask which mailbox · PIN: Always" from the code's typed params.
+const paramSummary = (code) => {
+  const fn = functionByKey(code.function)
+  if (!fn || !code.params) return ''
+  return fn.params
+    .filter(p => paramVisible(p, code.params) && code.params[p.key])
+    .map(p => p.type === 'enum'
+      ? (p.options.find(o => o.value === code.params[p.key])?.label || code.params[p.key])
+      : `${p.label} ${code.params[p.key]}`)
+    .join(' · ')
+}
+
+const codeModuleOff = (code) => {
+  const fn = functionByKey(code.function)
+  return fn && !isModuleEnabled(fn.module) ? moduleLabel(fn.module) : ''
+}
+
 const customCodes = computed(() => featureCodes.value.filter(c => c.action === 'custom' || c.action === 'webhook'))
 const enabledCodes = computed(() => featureCodes.value.filter(c => c.enabled))
 
@@ -328,7 +437,8 @@ const filteredCodes = computed(() => {
     codes = codes.filter(c => 
       c.code.toLowerCase().includes(q) ||
       c.name.toLowerCase().includes(q) ||
-      c.action.toLowerCase().includes(q)
+      c.action.toLowerCase().includes(q) ||
+      codeLabel(c).toLowerCase().includes(q)
     )
   }
   if (filterAction.value) {
@@ -338,18 +448,21 @@ const filteredCodes = computed(() => {
 })
 
 const showActionData = computed(() => {
-  return ['call_forward', 'transfer', 'lua', 'custom', 'pickup'].includes(form.value.action)
+  return !form.value.function && ['call_forward', 'transfer', 'lua', 'custom', 'pickup'].includes(form.value.action)
 })
 
 const loadData = async () => {
   loading.value = true
   try {
-    const [codesRes, modulesRes] = await Promise.all([
+    const [codesRes, modulesRes, fnRes] = await Promise.all([
       featureCodesAPI.list(),
-      featureCodesAPI.listModules()
+      featureCodesAPI.listModules(),
+      featureCodesAPI.listFunctions().catch(() => ({ data: [] })),
+      loadModules(true)
     ])
     featureCodes.value = codesRes.data || []
     modules.value = modulesRes.data || []
+    functions.value = Array.isArray(fnRes.data) ? fnRes.data : []
   } catch (error) {
     toast.error('Failed to load feature codes')
     console.error(error)
@@ -360,6 +473,12 @@ const loadData = async () => {
 
 const toggleModule = async (mod) => {
   togglingModule.value = mod.module
+  if (mod.enabled && !window.confirm(
+    `Remove the ${mod.label} codes? Any digits or options you changed on them are lost; turning the group back on restores the defaults.`
+  )) {
+    togglingModule.value = null
+    return
+  }
   try {
     if (mod.enabled) {
       await featureCodesAPI.deprovision([mod.module])
@@ -449,14 +568,17 @@ const getActionDataHelp = () => {
 }
 
 const openCreateModal = () => {
-  form.value = { ...defaultForm }
+  form.value = { ...defaultForm, params: {} }
+  const fn = functionByKey(defaultForm.function)
+  if (fn) form.value.params = defaultParams(fn)
+  else form.value.function = ''
   isEditing.value = false
   editingId.value = null
   showModal.value = true
 }
 
 const openEditModal = (code) => {
-  form.value = { ...code }
+  form.value = { ...code, function: code.function || '', params: { ...(code.params || {}) } }
   isEditing.value = true
   editingId.value = code.id
   showModal.value = true
@@ -464,7 +586,7 @@ const openEditModal = (code) => {
 
 const closeModal = () => {
   showModal.value = false
-  form.value = { ...defaultForm }
+  form.value = { ...defaultForm, params: {} }
 }
 
 const saveCode = async () => {
@@ -527,6 +649,17 @@ onMounted(() => {
 
 <style scoped>
 .feature-codes-page { padding: 0; }
+.param-summary { display: block; margin-top: 4px; font-size: 12px; color: var(--text-muted); }
+.module-off { display: inline-block; margin-top: 4px; padding: 1px 6px; border-radius: 4px; font-size: 11px; background: #fef3c7; color: #92400e; }
+.fn-options { border: 1px solid var(--border-color); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; background: #f8fafc; }
+.fn-warning { font-size: 12px; color: #92400e; background: #fef3c7; border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; }
+.choice-list { display: flex; flex-direction: column; gap: 6px; }
+.fn-options .form-group label.choice { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; margin: 0; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; background: white; cursor: pointer; text-transform: none; letter-spacing: normal; font-weight: 400; color: var(--text-primary); }
+.fn-options .form-group label.choice.selected { border-color: var(--primary-color); background: #f0f9ff; }
+.fn-options .choice input { width: auto; margin-top: 2px; flex: none; }
+.choice-text { display: flex; flex-direction: column; }
+.choice-label { font-size: 13px; font-weight: 500; }
+.choice-help { font-size: 12px; color: var(--text-muted); }
 .view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
 .header-content h2 { margin: 0 0 4px; }
 .header-actions { display: flex; gap: 8px; }

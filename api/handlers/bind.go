@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 
@@ -38,6 +39,21 @@ func bindRecord(c *fiber.Ctx, record interface{}) error {
 		saved[i] = reflect.New(f.Type()).Elem()
 		saved[i].Set(f)
 	}
+	// JSON decoding into a map that already holds values merges the keys,
+	// so a body that drops a key (e.g. a feature code's params) would keep
+	// the old value. A map named in the body replaces the stored one.
+	var present map[string]json.RawMessage
+	if json.Unmarshal(c.Body(), &present) == nil {
+		for _, sf := range reflect.VisibleFields(v.Type()) {
+			if !sf.IsExported() || sf.Anonymous || sf.Type.Kind() != reflect.Map {
+				continue
+			}
+			if _, ok := present[jsonName(sf)]; ok {
+				f := v.FieldByIndex(sf.Index)
+				f.Set(reflect.Zero(f.Type()))
+			}
+		}
+	}
 	err := c.BodyParser(record)
 	for i, idx := range keep {
 		v.FieldByIndex(idx).Set(saved[i])
@@ -57,4 +73,13 @@ func isIdentityField(name string) bool {
 func isAssociation(sf reflect.StructField) bool {
 	tag := sf.Tag.Get("gorm")
 	return strings.Contains(tag, "foreignKey") || strings.Contains(tag, "many2many")
+}
+
+// jsonName is the JSON key encoding/json uses for a struct field.
+func jsonName(sf reflect.StructField) string {
+	name, _, _ := strings.Cut(sf.Tag.Get("json"), ",")
+	if name == "" {
+		return sf.Name
+	}
+	return name
 }

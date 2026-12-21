@@ -91,7 +91,7 @@
                   <option value="extension">Extension</option>
                   <option value="ring_group">Ring Group</option>
                   <option value="queue">Queue</option>
-                  <option value="voicemail">Voicemail</option>
+                  <option v-if="moduleOptionVisible('voicemail', dest.dest_type)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
                   <option value="external">External Number</option>
                 </select>
                 <input v-model="dest.dest_value" class="input-field flex-1" placeholder="Destination value" />
@@ -111,6 +111,7 @@
 </template>
 
 <script setup>
+import { moduleOptionVisible, moduleOptionLabel, defaultDestType } from '@/services/modules'
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Plus as PlusIcon, Trash2 as TrashIcon } from 'lucide-vue-next'
@@ -126,7 +127,7 @@ const loading = ref(false)
 
 const defaultDestinations = () => [
   { label: 'Day Mode', dest_type: 'ivr', dest_value: '', sound: '' },
-  { label: 'Night Mode', dest_type: 'voicemail', dest_value: '', sound: '' }
+  { label: 'Night Mode', dest_type: defaultDestType('voicemail', 'extension'), dest_value: '', sound: '' }
 ]
 
 const form = ref({

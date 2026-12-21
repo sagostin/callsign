@@ -139,7 +139,7 @@
         <span class="help-text">Where to send calls if max wait time reached or no agents available.</span>
         <div class="input-group">
            <select v-model="form.failoverType" class="input-field" style="width: 140px">
-              <option value="voicemail">Voicemail</option>
+              <option v-if="moduleOptionVisible('voicemail', form.failoverType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
               <option value="extension">Extension</option>
               <option value="queue">Queue</option>
               <option value="ivr">IVR</option>
@@ -162,6 +162,7 @@
 </template>
 
 <script setup>
+import { moduleOptionVisible, moduleOptionLabel, defaultDestType } from '@/services/modules'
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { queuesAPI, extensionsAPI } from '../../services/api'
@@ -181,7 +182,7 @@ const form = ref({
   moh: 'default',
   cidPrefix: '',
   escalationTime: '',
-  failoverType: 'voicemail',
+  failoverType: defaultDestType('voicemail', 'extension'),
   failoverTarget: 'vm_sales'
 })
 

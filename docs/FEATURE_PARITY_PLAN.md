@@ -1,0 +1,398 @@
+# FusionPBX parity: features, gaps and configuration design — 2026-12-21
+
+Builds on `docs/REVIEW_2026-12-21.md` (security, ESL and voicemail fixes made today). That review covers *whether calls work*. This document covers *what the product should be*: the full feature list, which parts exist, and how a tenant gets configured and used. Paths are relative to the repo root.
+
+**Contents**
+1. The core problem: features are not modelled as features
+2. Target design: tenant capabilities, settings inheritance and typed feature codes
+3. Feature catalogue: FusionPBX parity matrix
+4. Configuration flow (admin, zero → working tenant)
+5. Usage flow (end user, phone and portal)
+6. UI/UX improvements
+7. Suggested order of work
+
+---
+
+## 1. The core problem
+
+Today a "feature" exists in four disconnected places, and none of them is the source of truth:
+
+| Place | What it does | Problem |
+|---|---|---|
+| `FeatureCode.Action` + `ActionData` (`api/models/feature_code.go`) | Decides what a dialled code does | `ActionData` is an untyped string. Its meaning is hidden in handler code: `check_own` / `check_any` for voicemail (`featurecodes/user_features.go:20`), `enable`/`disable` for forward and DND, `directed` / `group` for pickup, a slot number for park, a `|`-separated command list for custom. Nothing lists the allowed values, so the UI can't offer them. |
+| Hard-coded code literals in handlers | Fallback behaviour | `fc.Code == "*72"` means "enable forward" (`user_features.go:38`), `"*78"` means DND on (`:89`), `"*8"` means group pickup (`call_control.go:28`). Renumbering a code changes what it does. |
+| Feature-code "modules" (`api/models/tenant_provisioning.go`) | Seeds groups of codes into a tenant | A module is "enabled" if any code with a matching *action* exists. Turning a module off deletes its codes and nothing else. |
+| `TenantProfile` flags and limits (`api/models/tenant.go:63`) | Plan: `FaxEnabled`, `RecordingEnabled`, `ConferencingEnabled`, `MaxExtensions`, … | Never enforced. `CheckLimit` has no callers, and `FaxEnabled` / `RecordingEnabled` / `ConferencingEnabled` are never read. |
+
+Consequences you can hit today:
+
+- **Two "voicemail" codes, no way to tell them apart in the UI.** `*97` and `*98` are both `action=voicemail`; the difference is the hidden `action_data` string. An admin creating a new voicemail code gets `check_own` by default (empty string falls through to it) without knowing it.
+- **Voicemail can't really be turned off for a tenant.** Removing the voicemail module deletes `*97`/`*98`, but:
+  - `*99<mailbox>` deposit is generated unconditionally for every tenant (`handlers/freeswitch/dialplan.go:557`), and is hard-coded in 4 places (`dialplan.go:208, 746`, `configuration.go:261`, `esl/modules/ivr/service.go:753`).
+  - Call control still falls back to voicemail on no-answer/busy (6 sites in `callcontrol/service.go`).
+  - "Voicemail" is still offered as a destination in IVRs, time conditions, inbound routes and ring groups.
+- **Codes that make no sense when dialled.** `*1`/`*2` (blind/attended transfer) and `*82`/`*83` (record on/off) are *in-call* actions, but they are seeded as dialable codes. `*1`/`*2` have no `TransferDest`, so dialling them answers and hangs up (`featurecodes/custom.go:13`). There is no `bind_meta_app` / `bind_digit_action` anywhere, so no in-call DTMF features exist at all.
+- **`*67` is "Toggle Call Flow".** In North America `*67` is the caller-ID privacy code users expect. FusionPBX uses `*67` for privacy and `*30x`-style codes for call flows.
+- **Settings have no inheritance.** `Tenant.Settings` is an untyped JSONB blob. There is no FusionPBX-style *Default → Domain → User* settings layer, so "what does this tenant get by default" is answered by seed code, not data.
+
+## 2. Target design
+
+Three layers, each typed and each visible in the UI.
+
+### 2.1 Capability modules (what a tenant *has*)
+
+A Go-side registry, one entry per module. Everything else hangs off it.
+
+```go
+type Module struct {
+    Key          string        // "voicemail", "recording", "fax", "conference", "queue", "paging", "parking", ...
+    Label, Help  string
+    DependsOn    []string      // "queue" -> nothing; "voicemail_to_email" -> "voicemail"
+    Settings     SettingsSchema// typed: bool/int/enum/duration/destination/media, with defaults + min/max
+    Functions    []Function    // dialable features this module provides (see 2.3)
+    Destinations []DestType    // destination types it contributes to pickers ("voicemail", "queue", ...)
+    Resources    []string      // tables/pages it owns ("voicemail_boxes") -> UI nav + API gating
+}
+```
+
+A module's effective state for a tenant is resolved, in order:
+
+1. **System default** (registry default, editable by the system admin).
+2. **Tenant profile / plan** (`TenantProfile`): can *force off*, *allow*, or *force on*, plus limits.
+3. **Tenant override** (tenant admin, only within what the plan allows).
+4. **Extension / user override**, for modules that make sense per user (voicemail, recording, call forward, DND, follow-me).
+
+When a module is **off** for a tenant, one function answers "is X enabled?" (`capabilities.Enabled(tenantID, "voicemail")`) and every layer uses it:
+
+| Layer | Effect of "voicemail off" |
+|---|---|
+| Dialplan generation | No `*99` deposit extension, no `vmain`, voicemail codes skipped |
+| Call control | No-answer / busy fallback goes to the extension's *next* fallback (or hangup), not voicemail |
+| ESL modules | Voicemail module refuses with a clear log line, plays "feature not available" |
+| API | `/voicemail*` routes return 403 `module_disabled` |
+| UI | Nav item hidden; "Voicemail" removed from every destination picker; extension form hides the voicemail tab; anything that *already points at* voicemail is flagged (see 6, "where used") |
+| Limits | `max_voicemail_boxes` enforced on create |
+
+This replaces the current "module = set of feature codes" idea, which only covers the first row.
+
+### 2.2 Settings inheritance (FusionPBX Default / Domain / User settings, typed)
+
+FusionPBX's settings table is free-form (`category / subcategory / type / value`). Keep the inheritance, drop the stringly typing: each module declares its settings schema, and values live in one table keyed by scope.
+
+```
+setting_values(scope ENUM('system','profile','tenant','extension'), scope_id, module, key, value JSONB, locked BOOL)
+```
+
+- Resolution: extension → tenant → profile → system → schema default.
+- `locked` at a higher scope stops lower scopes overriding it (plan-enforced values).
+- The API returns the *effective* value **and where it came from**, so the UI can show "Inherited from plan *Basic* — Override".
+- Examples of voicemail settings that belong here rather than as columns or hard-coded values: max message length, max messages per box, PIN min length, allow `*98` access without PIN from own extension, attach audio to email, delete after email, greeting max length, default greeting, keep-local-after-email, transcription on/off, email template.
+
+### 2.3 Typed feature codes
+
+A feature code becomes **digits → (module, function, typed params)**:
+
+```go
+type Function struct {
+    Key         string        // "voicemail.check", "voicemail.deposit", "call_forward.set", ...
+    Label, Help string
+    Kind        string        // "dialable" | "in_call" (DTMF during a call, via bind_meta_app)
+    Params      SettingsSchema// typed options, rendered by the UI as a form
+    Captures    []Capture     // what a regex capture means: "mailbox", "extension", "slot", "number"
+    DefaultCode string        // "*97"
+}
+```
+
+Voicemail, as the motivating example:
+
+| Function | Default code | Params (shown in the UI as a form, not a string) |
+|---|---|---|
+| `voicemail.check` | `*97` | **Mailbox:** caller's own / ask the caller / fixed mailbox · **PIN:** always / only when not own extension / never · **Skip to messages** (no main-menu) |
+| `voicemail.check` | `*98` | Same function, Mailbox = *ask the caller*, PIN = *always* |
+| `voicemail.deposit` | `*99` + mailbox | **Mailbox:** from digits / fixed · **Greeting:** unavailable / busy / none · **Skip instructions** |
+| `voicemail.main` | `*4000` (FusionPBX "vmain") | none |
+
+The `*97`/`*98` question becomes a visible choice: both are "Check voicemail", with different params. The same pattern removes every other magic string:
+
+| Today | Becomes |
+|---|---|
+| `call_forward` + `ActionData: enable/disable`, `Code=="*72"` | `call_forward.set` — **Mode:** enable / disable / toggle · **Type:** all / busy / no answer · **Destination:** ask caller / fixed |
+| `dnd` + `enable/disable`, `Code=="*78"` | `dnd.set` — Mode: enable / disable / toggle |
+| `pickup` + `directed`/`group`, `Code=="*8"` | `pickup.group`, `pickup.directed` (capture = extension) |
+| `park_slot` + slot in `ActionData` or capture | `park.to_slot` (capture = slot) / `park.retrieve` |
+| `transfer` (`*1`/`*2`) | `transfer.blind`, `transfer.attended` — **Kind: in_call** (bound with `bind_meta_app`, not dialable) |
+| `record` (`*82`/`*83`) | `recording.toggle` — **Kind: in_call** |
+| `custom` + `a|b|c` | `custom.dialplan` — list of (app, arg) rows validated by `dialplan_guard.go`'s allowlist |
+
+Data model changes:
+
+- `feature_codes`: add `function_key` (replaces `action`), `params JSONB` (replaces `action_data` and the per-action columns `ParkLotName`, `WebhookURL`, `TransferDest`, …), `template_key` (which default it came from) and `customized bool`.
+- Server-side validation of `params` against the function's schema on save; the handler reads typed params, never the code digits.
+- Expose `GET /api/feature-functions` (registry with schemas) so the UI renders forms generically.
+- **Defaults stay updatable.** Because each tenant code remembers `template_key`, the system can show "3 codes differ from defaults", offer "reset to default", and push new default codes to tenants that haven't customised them.
+- **Conflict checking** on save: a code must not collide with another code, an extension number, a ring group / queue / IVR / conference extension, or a speed-dial pattern in the same tenant. (`*0X` speed dial and `*0` regex currently overlap any `*0…` code.)
+- `*99` deposit becomes a normal `voicemail.deposit` code; the four hard-coded `*99` sites call one helper that looks up the tenant's deposit code (or route to the module in-process when one is not dialable).
+
+### 2.4 Destinations: one registry
+
+Every "send the call to…" field (inbound route, IVR option, IVR flow node, time condition, call flow, ring group timeout, queue timeout, extension no-answer, after-hours) should use the same destination type list, provided by the enabled modules. Today each form builds its own list (see section 6), and the server turns some of them into actions FreeSWITCH can't run (review: `NumberForm.vue:119`, `Routing.vue:636`). One backend `destinations.Resolve(tenant, type, id) → dialplan action` and one UI `<DestinationPicker>`.
+
+## 3. Feature catalogue: FusionPBX parity
+
+Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) · 🔲 UI or model only · ❌ missing.
+
+### Call handling
+
+| FusionPBX app | CallSign | Status | Gap |
+|---|---|---|---|
+| Extensions | Extensions, ExtensionDetail | 🟡 | Number-alias registration fails; device/app/web registrations don't ring; per-extension settings not inherited |
+| Follow Me | extension fields + callcontrol | 🟡 | Not exercised live; needs its own clear UI section and `follow_me.toggle` code |
+| Call Forward (all/busy/no-answer/not-registered) | extension fields, `*72/*73` | 🟡 | Only "all" via code; no toggle; busy/no-answer only via UI |
+| Do Not Disturb | `*78/*79` | 🟡 | No toggle code; BLF for DND |
+| Ring Groups | RingGroups | 🟡 | Saving wipes members (review); timeout destination; internal only |
+| Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | mod_callcenter reload; agent status toggle code (FusionPBX `*22`); tier editor; agent wallboard |
+| IVR Menus | IVR (XML options) + visual flow editor | 🟡 | Two engines; flow engine unreachable (`route.IVR` is never emitted); no dialplan entry for the IVR's own extension; SMS/speech/database nodes are stubs |
+| Time Conditions | TimeConditions + Holidays | 🟡 | `break="never"` bug, time zones, only first rule saved |
+| Call Flows (day/night toggle) | CallFlows, `*67` | 🟡 | Toggle writes missing columns; move off `*67`; BLF lamp per flow |
+| Destinations (inbound DIDs) | Routing / NumberForm | 🟡 | Broken today (review); move to server-generated actions |
+| Outbound routes / dialplan manager | Routing, GlobalDialPlans | 🟡 | toll_allow, outbound caller ID, E911, internal numbers leaking to trunks |
+| Conference Center / Conferences | Conferences, ConferenceConsole | 🟡 | Conference profiles routes missing; portal "create meeting" now 403 |
+| Call Block | CallBlock | 🔲 | Table not migrated |
+| Call Broadcast | CallBroadcast | 🔲 | Verify scheduler |
+| Paging / Page groups | Paging, `*81` | 🟡 | Rings one phone (first answer wins); needs multicast/auto-answer headers per device vendor |
+| Intercom | `*80<ext>` | 🟡 | Needs auto-answer headers per vendor |
+| Call Pickup / Intercept | `*8`, `**<ext>` | 🟡 | Pickup groups model |
+| Parking (valet) | `*56`, `*57XX`, `*58XX` | ✅ | Tested live today; parking lot settings per tenant |
+| Speed Dial | SpeedDials, `*0X` | 🔲 | Table the UI edits is never read |
+| Bridges | Bridges | 🔲 | Not in dialplan |
+| Wake-up calls | WakeUpCalls | 🔲 | Routes missing, no scheduler |
+| Hot desking | — | ❌ | Log in to any phone as your extension |
+| Eavesdrop / whisper / barge | — | ❌ | `*33<ext>` with permission check |
+| Dial-by-name directory | — | ❌ | `*411` / IVR option |
+| Last-call return / CLIR | — | ❌ | `*69`, `*67` privacy |
+| DISA | — | ❌ | Low priority, permission-gated |
+| Echo / MOH / tone tests | — | ❌ | Trivial, useful for support |
+| Emergency (E911) notification | Locations | 🔲 | Not in routing; email/SMS on 911 dial |
+| Number translations | — | ❌ | Normalize inbound/outbound numbers (E.164) |
+
+### Media, messaging and fax
+
+| FusionPBX app | CallSign | Status | Gap |
+|---|---|---|---|
+| Voicemail (+ to email, greetings, forward) | Go module, today's work | ✅ | Settings inheritance, transcription, `voicemail.*` typed codes, per-tenant off switch |
+| Call Recordings | CallRecordings | 🟡 | `record_session` never records; path mismatch; retention not enforced |
+| Recordings (prompts) / Phrases | Recordings, Phrases | 🟡 | Upload route missing; phrase usage |
+| Music on Hold | MusicOnHold | 🟡 | Per-tenant classes; verify streams |
+| Fax Server | FaxServer | 🟡 | No receive (`rxfax`), email-to-fax, fax-to-email |
+| SMS / Messaging | Messaging, Telnyx only | 🟡 | Provider abstraction |
+| Text-to-speech | AI Greetings / TTS | 🔲 | TTS tables not migrated |
+| Email templates | — | ❌ | Per-tenant, per-language templates for voicemail, missed call, fax |
+| Languages / sound packs | — | ❌ | Per-tenant/extension language |
+
+### Devices and endpoints
+
+| FusionPBX app | CallSign | Status | Gap |
+|---|---|---|---|
+| Devices + provisioning templates | Devices, DeviceProfiles, DeviceTemplates | 🟡 | `provisioning_secret` never generated; template edit routes missing |
+| Device line keys / BLF keys | — / partial | ❌ | Key editor per device and per profile, with BLF types (extension, park slot, call flow, speed dial) |
+| Contacts / phonebook | Contacts | 🟡 | `contacts/lookup` route shadowed |
+| WebRTC softphone | Softphone | 🟡 | Live recording control exists |
+| Firmware | FirmwareUpdates | 🔲 | No push |
+
+### System and administration
+
+| FusionPBX app | CallSign | Status | Gap |
+|---|---|---|---|
+| Domains (tenants) | Tenants, TenantProfiles | 🟡 | Profile limits and flags unenforced |
+| Default / Domain / User settings | `Tenant.Settings` JSONB | ❌ | Section 2.2 |
+| Users, groups, permissions | Users, roles | 🟡 | FusionPBX has group-based permissions per app; CallSign has 3 roles + `portalRoutes` |
+| Gateways / SIP profiles / ACLs | Gateways, SipProfiles, ACLProfiles | 🟡 | Gateway restart route missing |
+| Registrations / SIP status | Infrastructure | 🟡 | Tenant-scoped now |
+| CDR + statistics | CDR, Reports | 🟡 | CDR posting fixed partly; UI fields mismatch |
+| Operator panel | OperatorPanel | 🟡 | Overhauled recently |
+| Audit log | AuditLog | 🟡 | Export route missing |
+| Log viewer | SystemLogs | 🔲 | Always empty |
+| Event guard (fail2ban) | security / banned IPs | 🟡 | Real client IPs behind proxy |
+| Backup / restore | — | ❌ | |
+| Hospitality | Hospitality | 🔲 | Tables not migrated; PMS not built |
+| Multi-server | Infrastructure UI | 🔲 | UI only |
+
+### Commercial UC requirements (`docs/reference/UC Platform Comparison.xlsx`)
+
+The spreadsheet scores Zultys, RingCentral, 3CX, Wildix, NetSapiens, 2600Hz, Bicom, Thirdlane and Enreach. Bicom scores highest (25), then NetSapiens and Wildix. FusionPBX isn't in it, but these are the requirements a hosted-PBX buyer compares on, so they are the bar beyond FusionPBX parity. (The file is local reference only and is gitignored.)
+
+Status here is from a quick code search, so treat "?" as *verify*:
+
+| Requirement | CallSign | Note |
+|---|---|---|
+| Self-hosting, multi-tenant per server | ✅ | Core design |
+| Geographic redundancy | 🔲 | Multi-server UI only; also needs the API-down static fallback from the review |
+| Mobile app (+ PSTN transfer/callback) | ❌ | WebRTC softphone only; a PWA with push would be the cheap first step |
+| Desktop app | 🟡 | Browser softphone; could ship as a desktop wrapper |
+| Third-party phone provisioning | 🟡 | `provisioning_secret` not generated; no line-key editor |
+| SMS/MMS, SMS group messaging | 🟡 | Telnyx only; no group threads |
+| Fax to desktop (T.38) | 🟡 | T.38 referenced in config; receive path missing |
+| CDR, CDR for billing, account codes | 🟡 | CDR broken today; account codes referenced in code (?) but no UI or prompt-for-code flow |
+| Call recording | 🟡 | See review |
+| Call QoS reports (MOS/jitter) | ❌? | A few `mos` hits; no reports. FreeSWITCH exposes RTCP/MOS in CDR variables, so this is cheap once CDR works |
+| API for integrations, webhooks | 🟡 | REST API + webhook feature code; needs public API keys, scopes and docs |
+| Partner white-labelling | 🟡 | Tenant whitelabel fields exist; needs a reseller tier (system → reseller → tenant) |
+| Hospitality / PMS | 🔲 | Tables not migrated; no PMS |
+| Video conferencing | ❌ | Audio conferences only (mod_conference can do video; needs a WebRTC UI) |
+| SAML/OIDC SSO, 2FA | ❌ | Not built |
+| Call transcription, AI call summaries | ❌ | README claims it, nothing exists; natural fit as a post-call job on recordings and voicemail |
+| Screen pops to CRM | ❌ | Notification WS exists but never connects; pop = caller lookup + event to the portal/softphone |
+| Microsoft Teams integration, Outlook presence | ❌ | Later |
+| Per-user caller ID, caller ID by code/prefix | 🟡 | Outbound caller ID per extension exists; no prefix/code-based selection (a natural typed feature code: `outbound_cid.select`) |
+| CID-based routing | 🟡 | Inbound route conditions; needs a friendly "caller ID matches" rule in the Numbers screen |
+| Distinctive ringing | 🟡 | `alert_info` referenced; needs per ring group / DID / caller rules in the UI |
+| Day/night toggle | 🟡 | Call flows / toggles (see above) |
+| On-call voicemail notification | ❌ | Voicemail setting: notify a rotation/number by call or SMS on new message |
+| PC-to-desk-phone call control | 🟡 | Originate via device dial (now tenant-scoped); needs click-to-call UI from contacts/history |
+| Scriptable call flow | 🟡 | IVR flow engine, once reachable |
+| Pre-built chatbot | ❌ | Out of scope for now |
+| Session/user-based licensing | 🔲 | `TenantProfile` limits are the hook; must be enforced first |
+| Headset integration | ❌ | Softphone-side (WebHID) |
+
+Taken together, the spreadsheet adds four themes the FusionPBX matrix doesn't cover: **mobile/desktop clients**, **AI (transcription and summaries)**, **identity (SSO/2FA)** and **reseller/white-label tiering**. None of them blocks parity, but the reseller tier and enforced plan limits shape the capability design in section 2, so they are worth deciding now.
+
+## 4. Configuration flow (admin)
+
+### Today
+
+A new tenant gets every feature-code module (`ProvisionFeatureCodes(tx, tenant.ID, nil)` in `models/provisioning.go:23`) and nothing else. The admin then has to know, unprompted, to: create extensions (which create mailboxes), buy/assign a DID (system admin only), build an IVR, create a time condition, point the DID at it, and check feature codes. Each form builds its own destination list, and nothing tells them when a step is missing.
+
+### Target
+
+**System admin: create tenant (wizard)**
+
+1. **Basics:** name, domain, time zone, language, country (drives number normalisation and feature-code defaults, e.g. `*67`).
+2. **Plan:** pick a `TenantProfile`. Shows the modules and limits it grants, with per-tenant overrides inline.
+3. **Modules:** checklist of capability modules (voicemail, recording, fax, conference, queues, paging, parking, SMS, …) with their key settings, pre-filled from the plan. Turning one off shows what it removes.
+4. **Numbering plan:** extension range, feature-code prefix, park slot range, conference range; validated for collisions.
+5. **Numbers:** assign DIDs and default inbound destination.
+6. **Starter content (optional templates):** "Small office" (5 extensions, main IVR, business-hours time condition, general mailbox), "Call centre", "Hotel", or blank.
+7. **Review:** summary, then create. All of it is idempotent server-side (one `ProvisionTenant(spec)` call), so the same spec can re-run to add modules later.
+
+**Tenant admin: setup checklist** on the Overview page, computed from data, each item linking to the fix:
+
+- ☐ At least one extension registered
+- ☐ Each DID has a destination (and the destination still exists)
+- ☐ Business hours / time condition set
+- ☐ Voicemail: email delivery tested (uses the existing Send Test Email path)
+- ☐ Outbound route and caller ID set; E911 address set
+- ☐ Feature codes reviewed (N differ from defaults)
+
+**Per-object flow improvements** — see section 6.
+
+## 5. Usage flow (end user)
+
+| Task | Phone | Portal | Gap |
+|---|---|---|---|
+| Check voicemail | `*97`, MWI lamp | Voicemail page, play/delete | ✅ after today; add visual "new" badge via notifications WS (never connects today) |
+| Change greeting / PIN | `*97` → 5 | UserGreetings, UserSettings | Upload route for greeting missing |
+| Forward / DND / follow-me | `*72`, `*78` | UserSettings | Toggle codes; BLF lamps for forward/DND; one "Call handling" page that shows the effective chain (ring → follow-me → no answer → voicemail) as a picture |
+| Queue agent | `*90/*91` | UserLayout queue toggle | Status-toggle code, break reasons, wallboard |
+| Park / pickup | `*56`, `*58XX`, `*8` | Operator panel | Line-key/BLF provisioning so users don't need to memorise codes |
+| See what codes exist | — | — | **Portal page "My feature codes"** generated from the tenant's enabled codes, printable as a quick-reference card |
+| Fax | — | UserFax | Receive path missing |
+| Call history | — | History | CDR fields |
+
+## 6. UI/UX improvements
+
+Paths below are under `ui/src`.
+
+### 6.1 What's wrong today
+
+**Data is lost on save.** These are bugs, not polish:
+- ExtensionDetail never sends the permission checkboxes (`ExtensionDetail.vue:117-133`, `saveExtension` at :707) or the voicemail "Email Notification" field (:286, `saveVoicemail` at :748).
+- The tenant voicemail settings modal only shows a toast (`VoicemailBoxes.vue:514`).
+- `VoicemailBoxForm.vue` never loads the record, and after save it redirects to a route that doesn't exist.
+- The IVR `buildPayload` drops PIN, confirm key, TTS engine/voice, language and description (`IVRMenuForm.vue:325-343`).
+- The QueueForm MOH list is fake (:85-93), and its failover target lists extensions whatever type is chosen.
+- The Hospitality star-code inputs are unbound and hardcode `*78`, which clashes with DND (`Hospitality.vue:110-122`).
+- The TenantProfiles "Hospitality" box is never saved, and "Concurrent Channels" is bound to `max_devices`.
+
+**No shared destination picker.** At least 8 forms hand-roll their own destination type list, and most take free text:
+- RingGroupForm :62
+- QueueForm :142
+- TimeConditionForm :111-164
+- NumberForm :40
+- NumberDetail :22
+- Routing :444
+- CallFlowForm :89
+- ExtensionDetail :242
+
+Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`voicemail`), which also bypass the CallSign voicemail module.
+
+**The same thing is managed in several places:**
+- Inbound DIDs: 4 screens.
+- Day/night: Toggles, Call Flows and Time Conditions.
+- Holidays: 3 lists.
+- Voicemail settings: 4 places, and the PIN appears twice on ExtensionDetail.
+- Tenant core settings: `TenantForm` (system) and `TenantSettings` (tenant).
+- Star codes: defined in Feature Codes, Hospitality, Toggles and Call Flows, with no conflict check.
+
+**Feature codes UI** (`FeatureCodes.vue`):
+- `action_data` is only shown for 5 actions, so `*97` and `*98` both read "Voicemail", and the difference can't be seen or edited.
+- `*99` is invisible.
+- Switching a module off deletes its codes, including customised digits, with no confirmation.
+- `FeatureCodeForm.vue` is an older, unrouted duplicate.
+
+**Per-tenant switches are cosmetic.** The TenantForm "Enabled Features" (Recording, Fax, Hospitality, Messaging) aren't read by any page or the nav. There are no switches at all for voicemail, conferencing, queues or IVR. TenantProfiles is a quota form, not a provisioning template.
+
+**No onboarding.** There is no wizard or checklist. Tenant create returns to the list. ExtensionDetail hides its Call Handling/Voicemail/Forwarding tabs until the first save. There is no bulk or CSV extension import.
+
+**Nav hygiene:**
+- Orphaned views: FeatureCodeForm, SpeedDialForm, admin `Users` (so tenant admins have no Users page), 8 System* views, ConferenceProfiles and Phrases.
+- Sidebar.vue:34-101 holds a dead user menu with fake badges "3"/"5".
+- Confusing names: Toggles / Call Flows / Time Conditions / Schedules; Messaging / Messaging Numbers / Chat; Bridges / Trunks; "DIDs & Routing" also holds outbound routes.
+
+### 6.2 Improvements, ranked
+
+1. **Fix the data-loss bugs above** before any redesign.
+2. **`<DestinationPicker>`** backed by the destination registry (2.4): type, then entity search, plus "external number", "voicemail of…", "hangup". Use it in every form.
+3. **Real module switches** (2.1): they hide nav items, remove picker types and hide form tabs. Each shows "inherited from plan / overridden here".
+4. **Feature-code form rendered from the function schema** (2.3): pick a function ("Check voicemail"), and its options appear as controls. Also show conflicts live, keep a "differs from default" badge with reset, and confirm before removing.
+5. **Tenant wizard + Overview setup checklist** (section 4), with "create and continue" between steps.
+6. **One "Numbers" screen** for DIDs: a friendly destination mode, with "advanced dialplan" behind a toggle (system admin only, validated by `dialplan_guard.go`).
+7. **One "Business hours & overrides" area** that merges Time Conditions, Schedules, Holidays, Toggles and Call Flows, with a single holiday list and a "what happens right now / at time X" preview.
+8. **"Used by" panels and delete protection** on extensions, ring groups, queues, IVRs, recordings, MOH and time conditions.
+9. **IVR table mode** (digit → destination, timeout, invalid, max failures) beside the canvas; remove the duplicate property panel.
+10. **ExtensionDetail:**
+    - One save with an unsaved-changes guard.
+    - All tabs available on create.
+    - Merge "No answer action" with the Forwarding tab.
+    - A call-handling diagram (ring → follow-me → no answer → voicemail).
+11. **Telephony defaults in TenantSettings:** default MOH, language/voice, voicemail defaults, recording policy, outbound caller-ID policy. These live in the settings layer (2.2).
+12. **Split tenant config by role:** system admins edit plan, quotas and switches; tenant admins edit everything else. Remove the duplicated fields.
+13. **Tenant Users page and bulk extension create/import.**
+14. **Nav cleanup:** remove orphans and the dead menu, rename ambiguous items, and split inbound from outbound routing.
+15. **Field validation and inline help:**
+    - Number ranges and uniqueness.
+    - PIN length from tenant settings.
+    - E.164 format for DIDs and caller ID.
+    - Errors shown on the field instead of toasts.
+16. **User portal "My feature codes"** card, generated from the tenant's enabled codes.
+
+## 7. Suggested order of work
+
+> **Status (2026-12-21):** the voicemail slice of steps 2 and 3 is built, uncommitted.
+> - **Modules:** `models/modules.go` resolves plan → tenant override → default, with `module_states` storage.
+> - **Feature functions:** `models/feature_functions.go` defines `voicemail.check` and `voicemail.deposit` with typed params; codes gain `function`/`params`, and a startup migration converts existing codes.
+> - **`*99`:** now a normal, renumberable code. Internal voicemail destinations use `vmdeposit-<box>`.
+> - **Turning voicemail off** is enforced in the dialplan, call control, feature codes, the voicemail module and the API (`module_disabled`).
+> - **UI:** Tenant Settings → Modules, plan modules in Tenant Profiles, typed options in the Feature Codes editor, and nav hiding.
+> - **Destination pickers:** ~14 forms, the IVR flow palette, the call-handling rules and the voicemail tabs hide Voicemail while it's off. A record that already points at voicemail keeps showing it, marked "(turned off)". New-record defaults fall back to another destination. `ui/src/services/modules.js` has the helpers, and the router loads module state before tenant pages.
+> - **Not done yet:** a shared `<DestinationPicker>` (each form still has its own list), limits, settings inheritance, and every other module. The raw dialplan app lists (`DialPlanForm`, `Routing` inbound actions, `GlobalDialPlans`) still offer FreeSWITCH's `voicemail` app, which isn't installed.
+
+1. **Finish the review's blockers** that every feature depends on: inbound DIDs with tenant context, CDR, IVR dialplan entry, contract mismatches (ring groups, queues, time conditions save payloads), missing migrations.
+2. **Capability registry + enforcement** (2.1): one `Enabled(tenant, module)` used by dialplan, call control, API middleware and UI nav. Enforce `TenantProfile` limits and flags. Smallest useful slice: voicemail and recording.
+3. **Typed feature codes** (2.3): function registry, `params` JSONB with migration from `action`/`action_data`, remove `fc.Code == "*72"`-style fallbacks, make `*99` a real code, move `*1/*2/*82/*83` to in-call bindings, conflict checker, feature-code form rendered from schema.
+4. **Destination registry + shared picker** (2.4), with "where used" lookups.
+5. **Settings inheritance** (2.2), starting with voicemail and call-handling settings.
+6. **Tenant wizard + setup checklist** (section 4).
+7. **One IVR engine.** Either route menus with a flow graph to the ESL engine (emit `route.IVR`) and keep XML only for flat menus, or convert flat menus to flow graphs on save. Finish or remove stub nodes (SMS, speech, database).
+8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop, hot desking, directory, `*69`/`*67`, email templates, number translations, fax receive, backups.
+9. **Beyond parity** (from the UC comparison): a reseller tier and enforced licensing (design these alongside step 2), SSO/2FA, transcription with AI summaries, QoS reports, CRM screen pops, then mobile and desktop clients.
+10. **Docs:** replace `GAP_STATUS.md`/`ROADMAP.md` status claims with this matrix.

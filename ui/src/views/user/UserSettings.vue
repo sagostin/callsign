@@ -11,7 +11,7 @@
       <!-- Sidebar Navigation -->
       <nav class="settings-nav">
         <button 
-          v-for="section in sections" 
+          v-for="section in visibleSections" 
           :key="section.id" 
           class="nav-btn"
           :class="{ active: activeSection === section.id }"
@@ -185,7 +185,7 @@
             <div class="setting-body">
               <div class="form-group">
                 <select v-model="callHandling.noAnswerAction" class="input-field">
-                  <option value="voicemail">Send to Voicemail</option>
+                  <option v-if="moduleOptionVisible('voicemail', callHandling.noAnswerAction)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Send to Voicemail') }}</option>
                   <option value="forward">Forward to Number</option>
                   <option value="hangup">Hang Up</option>
                 </select>
@@ -445,6 +445,7 @@
 </template>
 
 <script setup>
+import { moduleOptionVisible, moduleOptionLabel, defaultDestType } from '@/services/modules'
 import { ref, computed, onMounted, inject } from 'vue'
 import { 
   User as UserIcon, Phone as PhoneIcon, Voicemail as VoicemailIcon,
@@ -471,6 +472,8 @@ const sections = [
   { id: 'notifications', label: 'Notifications', icon: BellIcon },
   { id: 'security', label: 'Security', icon: ShieldIcon },
 ]
+const visibleSections = computed(() =>
+  sections.filter(s => s.id !== 'voicemail' || moduleOptionVisible('voicemail')))
 
 const profile = ref({
   firstName: '',
@@ -498,7 +501,7 @@ const phoneSettings = ref({
 const dragIndex = ref(null)
 const callHandling = ref({
   strategy: 'simultaneous',
-  noAnswerAction: 'voicemail',
+  noAnswerAction: defaultDestType('voicemail', 'hangup'),
   forwardNumber: '',
   devices: []
 })

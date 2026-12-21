@@ -5,6 +5,7 @@ import (
 	"callsign/handlers"
 	"callsign/handlers/freeswitch"
 	"callsign/middleware"
+	"callsign/models"
 	"callsign/services/esl/modules/conference"
 	"callsign/services/fax"
 	"callsign/services/messaging"
@@ -141,6 +142,7 @@ var portalRoutes = []string{
 	"GET /api/fax/active",
 	"GET /api/fax/stats",
 	"GET /api/fax/endpoints",
+	"GET /api/tenant/modules",
 }
 
 // Init sets up all routes and middleware
@@ -236,6 +238,10 @@ func (r *Router) Init() {
 	tenant.Get("/hospitality", r.Handler.GetTenantHospitality)
 	tenant.Put("/hospitality", r.Handler.UpdateTenantHospitality)
 
+	// Capability modules (voicemail, ...): resolved state and tenant overrides
+	tenant.Get("/modules", r.Handler.ListTenantModules)
+	tenant.Put("/modules/:key", r.Handler.SetTenantModule)
+
 	// E911 Locations
 	tenant.Get("/locations", r.Handler.ListLocations)
 	tenant.Post("/locations", r.Handler.CreateLocation)
@@ -310,7 +316,7 @@ func (r *Router) Init() {
 	deviceTemplates.Post("/", r.Handler.CreateDeviceTemplate)
 
 	// Voicemail
-	voicemail := tenantScoped.Group("/voicemail")
+	voicemail := tenantScoped.Group("/voicemail", r.Handler.RequireModule(models.ModuleVoicemail))
 	voicemail.Get("/boxes", r.Handler.ListVoicemailBoxes)
 	voicemail.Post("/boxes", r.Handler.CreateVoicemailBox)
 	voicemail.Get("/boxes/:ext", r.Handler.GetVoicemailBox)
@@ -466,6 +472,7 @@ func (r *Router) Init() {
 	featureCodes.Get("/", r.Handler.ListFeatureCodes)
 	featureCodes.Get("/system", r.Handler.ListSystemFeatureCodes)
 	featureCodes.Get("/modules", r.Handler.ListFeatureCodeModules)
+	featureCodes.Get("/functions", r.Handler.ListFeatureFunctions)
 	featureCodes.Post("/provision", r.Handler.ProvisionFeatureCodeModules)
 	featureCodes.Delete("/deprovision", r.Handler.DeprovisionFeatureCodeModules)
 	featureCodes.Post("/", r.Handler.CreateFeatureCode)
@@ -724,6 +731,8 @@ func (r *Router) Init() {
 	profiles.Post("/", r.Handler.CreateTenantProfile)
 	profiles.Get("/:id", r.Handler.GetTenantProfile)
 	profiles.Put("/:id", r.Handler.UpdateTenantProfile)
+	profiles.Get("/:id/modules", r.Handler.GetProfileModules)
+	profiles.Put("/:id/modules/:key", r.Handler.SetProfileModule)
 	profiles.Delete("/:id", r.Handler.DeleteTenantProfile)
 
 	// Gateways
@@ -862,7 +871,7 @@ func (r *Router) Init() {
 	user := protected.Group("/user")
 	user.Get("/devices", r.Handler.GetUserDevices)
 	user.Get("/call-history", r.Handler.GetUserCallHistory)
-	user.Get("/voicemail", r.Handler.GetUserVoicemail)
+	user.Get("/voicemail", r.Handler.RequireModule(models.ModuleVoicemail), r.Handler.GetUserVoicemail)
 	user.Get("/settings", r.Handler.GetUserSettings)
 	user.Put("/settings", r.Handler.UpdateUserSettings)
 	user.Get("/contacts", r.Handler.GetUserContacts)
@@ -881,7 +890,7 @@ func (r *Router) Init() {
 	extPortal.Use(r.Tenant.RequireTenant())
 	extPortal.Get("/devices", r.Handler.GetExtensionDevices)
 	extPortal.Get("/call-history", r.Handler.GetExtensionCallHistory)
-	extPortal.Get("/voicemail", r.Handler.GetExtensionVoicemail)
+	extPortal.Get("/voicemail", r.Handler.RequireModule(models.ModuleVoicemail), r.Handler.GetExtensionVoicemail)
 	extPortal.Get("/settings", r.Handler.GetExtensionSettings)
 	extPortal.Put("/settings", r.Handler.UpdateExtensionSettings)
 	extPortal.Put("/password", r.Handler.ChangeExtensionPassword)

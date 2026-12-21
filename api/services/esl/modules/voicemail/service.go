@@ -3,6 +3,7 @@ package voicemail
 import (
 	"callsign/models"
 	"callsign/services/esl"
+	"callsign/services/esl/route"
 	"crypto/subtle"
 	"fmt"
 	"os"
@@ -54,14 +55,14 @@ func (s *Service) Init(manager *esl.Manager) error {
 	return nil
 }
 
-// Handle serves calls the dialplan sends here: *99<mailbox> (deposit, used
+// Handle serves calls the dialplan sends here: vmdeposit-<mailbox> (deposit, used
 // by inbound routes, IVRs and time conditions) and vmain.
 func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	defer conn.Close()
 
 	mailbox := ev.Get("Variable_voicemail_id")
 	if mailbox == "" {
-		mailbox = strings.TrimPrefix(ev.Get("Caller-Destination-Number"), "*99")
+		mailbox = route.VoicemailDepositMailbox(ev.Get("Caller-Destination-Number"))
 	}
 	vc := esl.VoicemailCall{
 		UUID:       ev.Get("Unique-Id"),
@@ -117,6 +118,20 @@ func (s *Service) syncBox(manager *esl.Manager, box *models.VoicemailBox, domain
 	manager.SendMWI(box.Extension, domain, n, sv)
 }
 
+// moduleOff answers and plays "not available" when voicemail is turned off
+// for the call's tenant. Every way in (call control, feature codes, the
+// dialplan) already checks; this is the last line.
+func moduleOff(conn *esl.Call, db *gorm.DB, domain string, logger *log.Entry) bool {
+	if models.ModuleEnabledForDomain(db, domain, models.ModuleVoicemail) {
+		return false
+	}
+	logger.Info("Voicemail is disabled for this tenant")
+	conn.Execute("answer", "", true)
+	conn.Execute("playback", "voicemail/vm-not_available.wav", true)
+	conn.Execute("hangup", "", false)
+	return true
+}
+
 // ========== Voicemail Deposit ==========
 
 // Deposit lets the caller leave a message in vc.Mailbox.
@@ -130,6 +145,9 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 	logger := vmLogger(vc, "deposit")
 	uuid, callerID, callerName, extension, domain := vc.UUID, vc.CallerID, vc.CallerName, vc.Mailbox, vc.Domain
 	logger.Info("Voicemail: deposit")
+	if moduleOff(conn, db, domain, logger) {
+		return
+	}
 	conn.Execute("answer", "", true)
 
 	box, err := findBox(db, domain, extension)
@@ -149,7 +167,9 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 	}
 
 	// Play greeting
-	if box.GreetingPath != "" && fileExists(box.GreetingPath) {
+	if vc.SkipGreeting {
+		// The feature code asked to go straight to the beep.
+	} else if box.GreetingPath != "" && fileExists(box.GreetingPath) {
 		conn.Execute("playback", box.GreetingPath, true)
 	} else {
 		conn.Execute("playback", "voicemail/vm-person.wav", true)
@@ -158,7 +178,7 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 	}
 
 	// Prompt to leave message
-	if !box.SkipInstructions {
+	if !box.SkipInstructions && !vc.SkipInstructions {
 		conn.Execute("playback", "voicemail/vm-record_message.wav", true)
 	}
 
@@ -282,6 +302,9 @@ func (s *Service) Check(conn *esl.Call, vc esl.VoicemailCall) {
 	logger := vmLogger(vc, "check")
 	uuid, domain := vc.UUID, vc.Domain
 	logger.Info("Voicemail: check")
+	if moduleOff(conn, db, domain, logger) {
+		return
+	}
 	conn.Execute("answer", "", true)
 
 	mailbox := vc.Mailbox
@@ -307,7 +330,7 @@ func (s *Service) Check(conn *esl.Call, vc esl.VoicemailCall) {
 		conn.Execute("hangup", "", false)
 		return
 	}
-	if box.Password != "" {
+	if box.Password != "" && !(own && vc.SkipPINForOwn) {
 		authenticated := false
 		for attempt := 0; attempt < maxPINAttempts && !gone(conn); attempt++ {
 			pin := s.collectDigits(conn, uuid, "voicemail/vm-enter_pass.wav", 1, 10, 5000)

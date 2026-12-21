@@ -116,3 +116,24 @@ func RewriteLegacy(xml string) (string, bool) {
 	})
 	return out, out != xml
 }
+
+// VoicemailDepositPrefix starts the internal extension that leaves a message
+// in a mailbox: "vmdeposit-<mailbox>". Inbound routes, IVRs, time conditions
+// and the IVR flow engine transfer there. It is not a feature code, so a
+// tenant can renumber or remove its dialable deposit code (*99 by default)
+// without breaking those destinations.
+const VoicemailDepositPrefix = "vmdeposit-"
+
+// VoicemailDepositExtension is the internal extension for mailbox.
+func VoicemailDepositExtension(mailbox string) string {
+	return VoicemailDepositPrefix + mailbox
+}
+
+// VoicemailDepositMailbox returns the mailbox in a dialled deposit
+// extension. It also accepts the old *99<mailbox> form.
+func VoicemailDepositMailbox(dest string) string {
+	if m, ok := strings.CutPrefix(dest, VoicemailDepositPrefix); ok {
+		return m
+	}
+	return strings.TrimPrefix(dest, "*99")
+}

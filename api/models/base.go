@@ -48,6 +48,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&User{},
 		&Tenant{},
 		&TenantProfile{},
+		&ModuleState{},
 
 		// Extension/Directory models
 		&Extension{},

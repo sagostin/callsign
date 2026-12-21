@@ -3,6 +3,7 @@ package ivr
 import (
 	"callsign/models"
 	"callsign/services/esl"
+	"callsign/services/esl/route"
 	"callsign/services/messaging"
 	"encoding/json"
 	"fmt"
@@ -750,7 +751,7 @@ func (s *Service) nodeTransferVoicemail(ctx *flowContext, config map[string]inte
 		mailboxID = ctx.dest // Default to called extension
 	}
 	ctx.logger.WithField("voicemail", mailboxID).Info("IVR: transferring to voicemail")
-	ctx.conn.Execute("transfer", fmt.Sprintf("*99%s XML %s", mailboxID, ctx.domain), false)
+	ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", route.VoicemailDepositExtension(mailboxID), ctx.domain), false)
 	return "__hangup__"
 }
 
@@ -1181,7 +1182,7 @@ func (s *Service) executeLegacyIVR(ctx *flowContext) {
 				case models.IVRActionIVR:
 					ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", opt.ActionParam, ctx.domain), false)
 				case models.IVRActionVoicemail:
-					ctx.conn.Execute("transfer", fmt.Sprintf("*99%s XML %s", opt.ActionParam, ctx.domain), false)
+					ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", route.VoicemailDepositExtension(opt.ActionParam), ctx.domain), false)
 				case models.IVRActionQueue:
 					ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", opt.ActionParam, ctx.domain), false)
 				case models.IVRActionRingGroup:

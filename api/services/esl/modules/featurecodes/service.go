@@ -82,6 +82,15 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		return
 	}
 
+	// A code whose module is off for this tenant doesn't run. (The dialplan
+	// also leaves it out; this covers a cached dialplan.)
+	if mod, ok := models.ModuleForFeatureCodeAction(fc.Action); ok && !models.ModuleEnabled(s.db, tenantID, mod) {
+		logger.Infof("Feature code %s: module %s is disabled for this tenant", fc.Code, mod)
+		conn.Execute("playback", "voicemail/vm-not_available.wav", true)
+		conn.Execute("hangup", "NORMAL_CLEARING", true)
+		return
+	}
+
 	// Get regex captures if any
 	_, captures := fc.MatchesDialedNumber(destNumber)
 
@@ -91,6 +100,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		FeatureCode: fc,
 		CallerID:    callerID,
 		CallerName:  callerName,
+		DestNumber:  destNumber,
 		Domain:      domain,
 		TenantID:    tenantID,
 		Captures:    captures,
@@ -109,6 +119,7 @@ type ExecutionContext struct {
 	FeatureCode *models.FeatureCode
 	CallerID    string
 	CallerName  string
+	DestNumber  string // the digits dialled, for codes that read a capture
 	Domain      string
 	TenantID    uint
 	Captures    map[string]string // Regex captures from code match

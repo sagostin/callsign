@@ -409,6 +409,7 @@
 
 <script setup>
 import { ref, computed, onMounted, inject } from 'vue'
+import { isModuleEnabled } from '@/services/modules'
 import { 
   Keyboard, Mic, Volume2, MessageSquare, Globe, Database,
   Phone, Users, PhoneCall, PhoneForwarded, Voicemail, PhoneOff, User,
@@ -586,7 +587,9 @@ const previewText = computed(() => {
     case 'queue': return c.queueId || 'Select queue'
     case 'ring_group': return c.groupId || 'Select group'
     case 'external': return c.number || 'Enter number'
-    case 'voicemail': return c.mailboxId || 'Select mailbox'
+    case 'voicemail':
+      if (!isModuleEnabled('voicemail')) return 'Voicemail is turned off: callers hear "not available"'
+      return c.mailboxId || 'Select mailbox'
     case 'hangup': return 'End Call'
     default: return 'Configure...'
   }

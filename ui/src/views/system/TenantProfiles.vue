@@ -91,6 +91,30 @@
         </div>
       </div>
 
+      <div class="divider"></div>
+
+      <div class="form-section">
+        <h4>Modules</h4>
+        <p v-if="!isEditing" class="text-muted text-sm">Create the profile first, then edit it to set modules.</p>
+        <template v-else>
+          <p class="text-muted text-sm module-help">
+            "Excluded" turns the module off for every tenant on this plan, and tenants can't turn it back on.
+            "Included" turns it on; tenants can still turn it off for themselves.
+          </p>
+          <div v-for="mod in profileModules" :key="mod.key" class="form-row module-row">
+            <div class="form-group">
+              <label :for="'pm-' + mod.key">{{ mod.label }}</label>
+              <span class="text-muted text-sm">{{ mod.description }}</span>
+            </div>
+            <select :id="'pm-' + mod.key" v-model="moduleValues[mod.key]" class="input-field module-select">
+              <option value="unset">Not set (system default: {{ mod.default ? 'on' : 'off' }})</option>
+              <option value="on">Included</option>
+              <option value="off">Excluded</option>
+            </select>
+          </div>
+        </template>
+      </div>
+
       <div class="modal-actions">
         <button class="btn-secondary" @click="showModal = false">Cancel</button>
         <button class="btn-primary" @click="saveProfile">{{ isEditing ? 'Save Changes' : 'Create Profile' }}</button>
@@ -132,6 +156,37 @@ const defaultProfile = () => ({
 })
 
 const activeProfile = ref(defaultProfile())
+
+// Capability modules for the plan (voicemail, ...): "unset" | "on" | "off".
+const profileModules = ref([])
+const moduleValues = ref({})
+const loadedModuleValues = ref({})
+
+async function loadProfileModules(id) {
+  profileModules.value = []
+  moduleValues.value = {}
+  try {
+    const res = await systemAPI.getProfileModules(id)
+    const { modules = [], values = {} } = res.data || {}
+    const vals = {}
+    for (const m of modules) {
+      const v = values[m.key]
+      vals[m.key] = v === null || v === undefined ? 'unset' : (v ? 'on' : 'off')
+    }
+    profileModules.value = modules
+    moduleValues.value = { ...vals }
+    loadedModuleValues.value = vals
+  } catch (e) {
+    console.error('Failed to load profile modules:', e)
+  }
+}
+
+async function saveProfileModules(id) {
+  for (const [key, v] of Object.entries(moduleValues.value)) {
+    if (loadedModuleValues.value[key] === v) continue
+    await systemAPI.setProfileModule(id, key, v === 'unset' ? null : v === 'on')
+  }
+}
 
 // Transform API response to UI format
 const transformProfile = (p) => ({
@@ -197,6 +252,7 @@ const editProfile = (profile) => {
   }
   isEditing.value = true
   showModal.value = true
+  loadProfileModules(profile.id)
 }
 
 const duplicateProfile = (profile) => {
@@ -225,6 +281,7 @@ const saveProfile = async () => {
     const data = transformForAPI(activeProfile.value)
     if (isEditing.value && activeProfile.value.id) {
       await systemAPI.updateProfile(activeProfile.value.id, data)
+      await saveProfileModules(activeProfile.value.id)
     } else {
       await systemAPI.createProfile(data)
     }
@@ -241,6 +298,9 @@ const saveProfile = async () => {
 </script>
 
 <style scoped>
+.module-help { margin-bottom: 10px; }
+.module-row { align-items: center; }
+.module-select { max-width: 260px; }
 .view-header {
   display: flex;
   justify-content: space-between;

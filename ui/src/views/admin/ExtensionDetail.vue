@@ -13,7 +13,7 @@
   <div class="tabs">
     <button class="tab" :class="{ active: activeTab === 'general' }" @click="activeTab = 'general'">General</button>
     <button class="tab" :class="{ active: activeTab === 'call-handling' }" @click="activeTab = 'call-handling'" v-if="!isNew">Call Handling</button>
-    <button class="tab" :class="{ active: activeTab === 'voicemail' }" @click="activeTab = 'voicemail'" v-if="!isNew">Voicemail</button>
+    <button class="tab" :class="{ active: activeTab === 'voicemail' }" @click="activeTab = 'voicemail'" v-if="!isNew && moduleOptionVisible('voicemail')">Voicemail</button>
     <button class="tab" :class="{ active: activeTab === 'forwarding' }" @click="activeTab = 'forwarding'" v-if="!isNew">Forwarding</button>
     <button class="tab" :class="{ active: activeTab === 'devices' }" @click="activeTab = 'devices'; loadDevices()" v-if="!isNew">Devices</button>
     <button class="tab" :class="{ active: activeTab === 'dids' }" @click="activeTab = 'dids'; loadDIDs()" v-if="!isNew">Phone Numbers</button>
@@ -239,7 +239,7 @@
         
         <div class="form-group">
           <select v-model="callHandling.noAnswerAction" class="input-field">
-            <option value="voicemail">Send to Voicemail</option>
+            <option v-if="moduleOptionVisible('voicemail', callHandling.noAnswerAction)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Send to Voicemail') }}</option>
             <option value="forward">Forward to Number</option>
             <option value="hangup">Hang Up</option>
             <option value="queue">Send to Queue</option>
@@ -472,6 +472,7 @@
 </template>
 
 <script setup>
+import { moduleOptionVisible, moduleOptionLabel, defaultDestType } from '@/services/modules'
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Check as CheckIcon, X as XIcon, Phone as PhoneIcon, PhoneCall as PhoneCallIcon, ListOrdered as ListOrderedIcon, GripVertical as GripVerticalIcon, Monitor as MonitorIcon, Smartphone as SmartphoneIcon, Headphones as HeadphonesIcon } from 'lucide-vue-next'
@@ -551,7 +552,7 @@ const selectedDIDId = ref('')
 const dragIndex = ref(null)
 const callHandling = ref({
   strategy: 'simultaneous',
-  noAnswerAction: 'voicemail',
+  noAnswerAction: defaultDestType('voicemail', 'hangup'),
   forwardNumber: '',
   devices: []
 })
