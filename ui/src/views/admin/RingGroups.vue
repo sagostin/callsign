@@ -129,7 +129,7 @@ async function loadData() {
       name: g.name,
       extension: g.extension,
       strategy: g.strategy || 'simultaneous',
-      members: g.destination_count || (g.members?.length || 0),
+      members: g.destinations?.length || 0,
       status: g.enabled !== false,
       protected: g.is_system
     }))
@@ -159,6 +159,7 @@ function formatStrategy(strategy) {
     sequence: 'Sequential',
     enterprise: 'Enterprise',
     rollover: 'Rollover',
+    'round-robin': 'Round Robin',
     random: 'Random'
   }
   return labels[strategy] || strategy

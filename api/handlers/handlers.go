@@ -551,6 +551,23 @@ func (h *Handler) ExtensionLogin(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to generate token"})
 	}
 
+	// Softphone off for this extension or tenant: the portal still works, but
+	// no SIP credentials are issued.
+	if !models.SoftphoneAllowed(h.DB, &ext) {
+		return c.JSON(fiber.Map{
+			"token": token,
+			"extension": fiber.Map{
+				"id":        ext.ID,
+				"uuid":      ext.UUID,
+				"extension": ext.Extension,
+				"tenant_id": ext.TenantID,
+				"caller_id": ext.EffectiveCallerIDName,
+			},
+			"sip_domain":        tenant.Domain,
+			"softphone_enabled": false,
+		})
+	}
+
 	// Determine endpoint type, default to web_client
 	endpointType := models.EndpointTypeWebClient
 	switch models.EndpointType(req.EndpointType) {
@@ -609,10 +626,11 @@ func (h *Handler) ExtensionLogin(c *fiber.Ctx) error {
 			"tenant_id": ext.TenantID,
 			"caller_id": ext.EffectiveCallerIDName,
 		},
-		"sip_user":     reg.RegistrationUser,
-		"sip_password": reg.RegistrationPass,
-		"sip_domain":   tenant.Domain,
-		"reused":       reused,
+		"sip_user":          reg.RegistrationUser,
+		"sip_password":      reg.RegistrationPass,
+		"sip_domain":        tenant.Domain,
+		"reused":            reused,
+		"softphone_enabled": true,
 	})
 }
 

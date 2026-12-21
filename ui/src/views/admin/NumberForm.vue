@@ -117,22 +117,6 @@ const destinationOptions = computed(() => {
   }
 })
 
-const buildDestinationAction = () => {
-  const target = form.value.destinationTarget
-  switch (form.value.destinationType) {
-    case 'extension':
-      return `transfer ${target} XML default`
-    case 'ivr':
-      return `menu ${target} default`
-    case 'queue':
-      return `queue ${target} default`
-    case 'voicemail':
-      return `voicemail ${target}@default`
-    default:
-      return ''
-  }
-}
-
 const loadDestinationOptions = async () => {
   try {
     const [extRes, ivrRes, queueRes, vmRes] = await Promise.all([
@@ -182,12 +166,12 @@ const saveNumber = async () => {
       destination_number: form.value.destinationNumber.trim(),
       description: form.value.description.trim(),
       destination_type: form.value.destinationType,
-      destination_action: buildDestinationAction(),
+      destination_target: form.value.destinationTarget,
       enabled: true
     }
 
     await numbersAPI.create(payload)
-    router.push('/numbers')
+    router.push('/admin/routing')
   } catch (err) {
     errorMessage.value = err.message || 'Failed to create number. Please try again.'
   } finally {

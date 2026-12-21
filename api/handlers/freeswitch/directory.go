@@ -184,40 +184,31 @@ func (h *FSHandler) buildDeviceDirectoryXML(device *models.Device, req *XMLCurlR
 	b.WriteString(`                <variable name="is_device" value="true"/>`)
 	b.WriteString("\n")
 
-	// If the device is assigned to a user/extension, set linked_extension
-	// and inherit outbound permissions
-	if device.UserID != nil {
-		var ext models.Extension
-		if err := h.DB.Where("user_id = ? AND enabled = ?", *device.UserID, true).First(&ext).Error; err == nil {
-			b.WriteString(fmt.Sprintf(`                <variable name="linked_extension" value="%s"/>`, xmlEscape(ext.Extension)))
+	// A device that registers with its own credentials calls out as the
+	// extension on its first line (or, with no lines, its owner's extension).
+	if ext, err := models.DevicePrimaryExtension(h.DB, device); err == nil {
+		b.WriteString(fmt.Sprintf(`                <variable name="linked_extension" value="%s"/>`, xmlEscape(ext.Extension)))
+		b.WriteString("\n")
+		b.WriteString(fmt.Sprintf(`                <variable name="linked_extension_uuid" value="%s"/>`, ext.UUID.String()))
+		b.WriteString("\n")
+		if ext.TollAllow != "" {
+			b.WriteString(fmt.Sprintf(`                <variable name="toll_allow" value="%s"/>`, xmlEscape(ext.TollAllow)))
 			b.WriteString("\n")
-			b.WriteString(fmt.Sprintf(`                <variable name="linked_extension_uuid" value="%s"/>`, ext.UUID.String()))
+		}
+		if ext.EffectiveCallerIDName != "" {
+			b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_name" value="%s"/>`, xmlEscape(ext.EffectiveCallerIDName)))
 			b.WriteString("\n")
-			if ext.TollAllow != "" {
-				b.WriteString(fmt.Sprintf(`                <variable name="toll_allow" value="%s"/>`, xmlEscape(ext.TollAllow)))
-				b.WriteString("\n")
-			}
-			if ext.EffectiveCallerIDName != "" {
-				b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_name" value="%s"/>`, xmlEscape(ext.EffectiveCallerIDName)))
-				b.WriteString("\n")
-			}
-			if ext.EffectiveCallerIDNumber != "" {
-				b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_number" value="%s"/>`, xmlEscape(ext.EffectiveCallerIDNumber)))
-				b.WriteString("\n")
-			}
-			if ext.OutboundCallerIDName != "" {
-				b.WriteString(fmt.Sprintf(`                <variable name="outbound_caller_id_name" value="%s"/>`, xmlEscape(ext.OutboundCallerIDName)))
-				b.WriteString("\n")
-			}
-			if ext.OutboundCallerIDNumber != "" {
-				b.WriteString(fmt.Sprintf(`                <variable name="outbound_caller_id_number" value="%s"/>`, xmlEscape(ext.OutboundCallerIDNumber)))
-				b.WriteString("\n")
-			}
-		} else {
-			// User exists but no extension found
-			b.WriteString(`                <variable name="toll_allow" value=""/>`)
+		}
+		if ext.EffectiveCallerIDNumber != "" {
+			b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_number" value="%s"/>`, xmlEscape(ext.EffectiveCallerIDNumber)))
 			b.WriteString("\n")
-			b.WriteString(`                <variable name="unassigned_extension" value="true"/>`)
+		}
+		if ext.OutboundCallerIDName != "" {
+			b.WriteString(fmt.Sprintf(`                <variable name="outbound_caller_id_name" value="%s"/>`, xmlEscape(ext.OutboundCallerIDName)))
+			b.WriteString("\n")
+		}
+		if ext.OutboundCallerIDNumber != "" {
+			b.WriteString(fmt.Sprintf(`                <variable name="outbound_caller_id_number" value="%s"/>`, xmlEscape(ext.OutboundCallerIDNumber)))
 			b.WriteString("\n")
 		}
 	} else {
@@ -264,6 +255,21 @@ func (h *FSHandler) handleClientRegistration(req *XMLCurlRequest) string {
 	if tenant.Domain != req.Domain {
 		log.Warnf("Client registration domain mismatch: %s vs %s", req.Domain, tenant.Domain)
 		return ""
+	}
+
+	// Softphones and apps need the tenant's softphone module, and the
+	// extension they sign in as must allow them.
+	if !models.ModuleEnabled(h.DB, reg.TenantID, models.ModuleSoftphone) {
+		log.Debugf("Client registration refused, softphone module off: %s@%s", req.User, req.Domain)
+		return ""
+	}
+	if reg.ExtensionID != nil {
+		var ext models.Extension
+		if err := h.DB.Where("id = ? AND tenant_id = ? AND enabled = ?", *reg.ExtensionID, reg.TenantID, true).
+			First(&ext).Error; err != nil || !models.SoftphoneAllowed(h.DB, &ext) {
+			log.Debugf("Client registration refused for extension: %s@%s", req.User, req.Domain)
+			return ""
+		}
 	}
 
 	// Build the directory XML for this client
@@ -439,6 +445,16 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 	a1Hash := generateA1Hash(ext.Extension, req.Domain, ext.Password)
 	b.WriteString(fmt.Sprintf(`                <param name="a1-hash" value="%s"/>`, a1Hash))
 	b.WriteString("\n")
+
+	// Ring every endpoint the extension has (devices with a line for it,
+	// softphones, apps), not only phones registered as the extension itself.
+	if endpoints, err := models.ExtensionEndpoints(h.DB, ext); err != nil {
+		log.Warnf("Endpoints for %s@%s: %v", ext.Extension, req.Domain, err)
+	} else if len(endpoints) > 0 {
+		b.WriteString(fmt.Sprintf(`                <param name="dial-string" value="%s"/>`,
+			xmlEscape(models.ExtensionDialString(ext.Extension, req.Domain, endpoints))))
+		b.WriteString("\n")
+	}
 
 	// Voicemail settings
 	if ext.VoicemailEnabled {

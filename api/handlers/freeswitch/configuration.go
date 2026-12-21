@@ -5,6 +5,7 @@ import (
 	"callsign/services/esl/route"
 	"callsign/services/xmlcache"
 	"fmt"
+	"os"
 	"strings"
 
 	log "github.com/sirupsen/logrus"
@@ -46,6 +47,8 @@ func (h *FSHandler) handleConfiguration(req *XMLCurlRequest, hostname string) st
 		xml = h.buildCallcenterConfig()
 	case "voicemail.conf":
 		xml = h.buildVoicemailConfig()
+	case "xml_cdr.conf":
+		xml = h.buildXMLCDRConfig()
 	default:
 		// Unknown config, let FreeSWITCH fall back to static file
 		log.WithField("config", configName).Debug("Configuration not handled, falling back to static file")
@@ -58,6 +61,66 @@ func (h *FSHandler) handleConfiguration(req *XMLCurlRequest, hostname string) st
 	}
 
 	return xml
+}
+
+// xmlCDRErrLogDir is where mod_xml_cdr writes CDRs it could not post after
+// all retries (FreeSWITCH's log dir is shared with the host in docker-compose).
+const xmlCDRErrLogDir = "/var/log/freeswitch/xml_cdr"
+
+// freeswitchAPIBaseURL is the base URL FreeSWITCH uses to reach this API's
+// /api/freeswitch endpoints: FREESWITCH_XML_CURL_URL when set (the same value
+// the FreeSWITCH container renders xml_curl.conf from), else the local API
+// port, matching the entrypoint default.
+func (h *FSHandler) freeswitchAPIBaseURL() string {
+	if u := strings.TrimSpace(os.Getenv("FREESWITCH_XML_CURL_URL")); u != "" {
+		return strings.TrimRight(u, "/")
+	}
+	port := "8080"
+	if h.Config != nil && h.Config.ServerPort != "" {
+		port = h.Config.ServerPort
+	}
+	return "http://127.0.0.1:" + port + "/api/freeswitch"
+}
+
+// buildXMLCDRConfig generates xml_cdr.conf so mod_xml_cdr posts every call
+// record to POST /api/freeswitch/cdr with the same Basic Auth credentials as
+// the xml_curl bindings (user "freeswitch", password FREESWITCH_API_KEY).
+// encode=true sends "cdr=<url-encoded xml>" as a form body, which
+// HandleXMLCDR reads via FormValue("cdr").
+func (h *FSHandler) buildXMLCDRConfig() string {
+	apiKey := ""
+	if h.Config != nil {
+		apiKey = h.Config.FreeSwitchAPIKey
+	}
+	param := func(b *strings.Builder, name, value string) {
+		fmt.Fprintf(b, "        <param name=\"%s\" value=\"%s\"/>\n", xmlEscape(name), xmlEscape(value))
+	}
+
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="no"?>` + "\n")
+	b.WriteString(`<document type="freeswitch/xml">` + "\n")
+	b.WriteString(`  <section name="configuration">` + "\n")
+	b.WriteString(`    <configuration name="xml_cdr.conf" description="XML CDR CURL logger">` + "\n")
+	b.WriteString(`      <settings>` + "\n")
+	param(&b, "url", h.freeswitchAPIBaseURL()+"/cdr")
+	if apiKey != "" {
+		param(&b, "cred", "freeswitch:"+apiKey)
+		param(&b, "auth-scheme", "basic")
+	}
+	param(&b, "encode", "true")
+	param(&b, "retries", "3")
+	param(&b, "delay", "5")
+	param(&b, "timeout", "10")
+	param(&b, "disable-100-continue", "true")
+	param(&b, "log-b-leg", "false")
+	param(&b, "prefix-a-leg", "true")
+	param(&b, "log-http-and-disk", "false")
+	param(&b, "err-log-dir", xmlCDRErrLogDir)
+	b.WriteString(`      </settings>` + "\n")
+	b.WriteString(`    </configuration>` + "\n")
+	b.WriteString(`  </section>` + "\n")
+	b.WriteString(`</document>` + "\n")
+	return b.String()
 }
 
 // buildSofiaConfig - sofia.conf is handled via static files

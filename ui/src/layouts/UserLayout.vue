@@ -3,7 +3,7 @@
     <aside class="mini-sidebar">
       <div class="brand-mark">C</div>
       <nav class="user-nav">
-        <router-link to="/dialer" class="nav-icon" title="Dialer">
+        <router-link v-if="isModuleEnabled('softphone')" to="/dialer" class="nav-icon" title="Dialer">
           <Phone class="icon" />
         </router-link>
         <router-link to="/messages" class="nav-icon" title="Messages">

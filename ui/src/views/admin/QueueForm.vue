@@ -13,12 +13,7 @@
         <label>Queue Name</label>
         <input type="text" v-model="form.name" class="input-field" placeholder="Sales Main">
       </div>
-      
-      <div class="form-group">
-        <label>Display Name (Caller ID)</label>
-        <input type="text" v-model="form.cidPrefix" class="input-field" placeholder="Sales: ">
-      </div>
-      
+
       <div class="form-group">
         <label>Extension Number</label>
         <input type="text" v-model="form.extension" class="input-field" placeholder="8000">
@@ -27,10 +22,16 @@
       <div class="form-group">
         <label>Strategy</label>
         <select v-model="form.strategy" class="input-field">
-          <option value="simultaneous">Ring All</option>
-          <option value="round-robin">Round Robin</option>
-          <option value="longest-idle">Longest Idle Agent</option>
+          <option v-for="s in strategies" :key="s.value" :value="s.value">{{ s.label }}</option>
         </select>
+        <span class="help-text">{{ strategies.find(s => s.value === form.strategy)?.hint }}</span>
+      </div>
+
+      <div class="form-group">
+        <label class="checkbox-label">
+          <input type="checkbox" v-model="form.enabled" />
+          Enabled
+        </label>
       </div>
     </div>
 
@@ -41,26 +42,37 @@
           <label>Add Agents</label>
           <div class="input-group">
             <select v-model="selectedAgent" class="input-field">
-              <option value="" disabled selected>Select Agent...</option>
-              <option v-for="agent in availableAgents" :key="agent.id" :value="agent.extension">
-                {{ agent.extension }} - {{ agent.name || 'Extension' }}
+              <option value="" disabled>Select extension...</option>
+              <option v-for="ext in unassignedExtensions" :key="ext.id" :value="ext.id">
+                {{ ext.extension }} - {{ ext.name || 'Extension' }}
               </option>
             </select>
             <button class="btn-secondary" @click="addAgent">Add</button>
           </div>
         </div>
 
-        <div class="agent-list" v-if="form.agents.length > 0">
+        <div class="agent-list" v-if="form.agents.length > 0 || otherAgents.length > 0">
           <div class="list-header">
              <span class="col-agent">Agent</span>
+             <span class="col-tier">Tier</span>
              <span class="col-actions">Order</span>
           </div>
-          <div v-for="(agent, index) in form.agents" :key="index" class="agent-row">
-            <span class="agent-name">{{ agent }}</span>
+          <div v-for="(agent, index) in form.agents" :key="agent.extension_id" class="agent-row">
+            <span class="agent-name">{{ agentLabel(agent) }}</span>
+            <select v-model.number="agent.tier_level" class="input-field tier-select" title="Tier level (1 rings first)">
+              <option v-for="n in 5" :key="n" :value="n">{{ n }}</option>
+            </select>
             <div class="row-actions">
               <button class="btn-icon small" @click="moveAgent(index, -1)" :disabled="index === 0">↑</button>
               <button class="btn-icon small" @click="moveAgent(index, 1)" :disabled="index === form.agents.length - 1">↓</button>
               <button class="remove-btn" @click="removeAgent(index)">×</button>
+            </div>
+          </div>
+          <div v-for="agent in otherAgents" :key="'a' + agent.id" class="agent-row">
+            <span class="agent-name">{{ agent.agent_name }} <span class="help-text">(not linked to an extension)</span></span>
+            <span class="col-tier">{{ agent.tier_level }}</span>
+            <div class="row-actions">
+              <button class="remove-btn" @click="removeOtherAgent(agent)">×</button>
             </div>
           </div>
         </div>
@@ -73,62 +85,59 @@
       <div class="form-grid">
         <div class="form-group">
           <label>Max Wait Time (sec)</label>
-          <input type="number" v-model="form.maxWait" class="input-field" placeholder="300">
+          <input type="number" v-model.number="form.max_wait_time" class="input-field" min="0" placeholder="0 (Unlimited)">
         </div>
         <div class="form-group">
-          <label>Max Queue Size</label>
-           <input type="number" v-model="form.maxSize" class="input-field" placeholder="0 (Unlimited)">
+          <label>Max Wait With No Agents (sec)</label>
+          <input type="number" v-model.number="form.max_wait_time_no_agent" class="input-field" min="0" placeholder="0 (Unlimited)">
         </div>
       </div>
-      
+
       <div class="form-group" style="margin-top: 12px">
         <label>Music on Hold</label>
-        <select v-model="form.moh" class="input-field">
-          <option value="default">System Default</option>
-          <optgroup label="Tenant Playlists">
-             <option value="jazz">Lobby Jazz</option>
-             <option value="promo">Promotional Mix</option>
-          </optgroup>
+        <select v-model="form.moh_sound" class="input-field">
+          <option value="">System Default</option>
+          <option v-if="form.moh_sound" :value="form.moh_sound">{{ form.moh_sound }}</option>
         </select>
       </div>
     </div>
 
     <div class="form-section">
       <h3>4. Announcements</h3>
-      
+
       <div class="form-group">
         <label class="checkbox-label">
-          <input type="checkbox" v-model="announcementSettings.announcePosition" />
+          <input type="checkbox" v-model="form.announce_position" />
           Announce caller's position in queue
         </label>
       </div>
-      
+
       <div class="form-group">
         <label class="checkbox-label">
-          <input type="checkbox" v-model="announcementSettings.announceWaitTime" />
+          <input type="checkbox" v-model="form.announce_wait_time" />
           Announce estimated wait time
         </label>
       </div>
-      
-      <div class="form-group" v-if="announcementSettings.announcePosition || announcementSettings.announceWaitTime">
-        <label>Announcement Frequency (seconds)</label>
-        <input type="number" v-model="announcementSettings.announceFrequency" class="input-field" min="15" max="120" />
+
+      <div class="form-group" v-if="form.announce_position">
+        <label>Position Announcement Frequency (seconds)</label>
+        <input type="number" v-model.number="form.announce_frequency" class="input-field" min="0" max="600" />
       </div>
     </div>
 
     <!-- ESCALATION & FAILOVER -->
     <div class="form-section">
       <h3>5. Escalation & Failover</h3>
-      
+
       <div class="escalation-rules">
-        <div class="rule-row">
-           <span class="rule-label">If caller waits</span>
-           <input type="number" class="input-field small-input" v-model="form.escalationTime" placeholder="60">
-           <span class="rule-label">seconds, then add</span>
-           <select class="input-field auto-width">
-              <option>Overflow Agents</option>
-              <option>Tier 2 Support</option>
-           </select>
+        <label class="checkbox-label">
+          <input type="checkbox" v-model="form.tier_rules_apply" />
+          Escalate through agent tiers
+        </label>
+        <div class="rule-row" v-if="form.tier_rules_apply" style="margin-top: 8px">
+           <span class="rule-label">Ring the next tier after a caller waits</span>
+           <input type="number" class="input-field small-input" v-model.number="form.tier_rule_wait_sec" min="0" placeholder="30">
+           <span class="rule-label">seconds per tier level</span>
         </div>
       </div>
 
@@ -138,24 +147,29 @@
         <label>Failover Destination</label>
         <span class="help-text">Where to send calls if max wait time reached or no agents available.</span>
         <div class="input-group">
-           <select v-model="form.failoverType" class="input-field" style="width: 140px">
-              <option v-if="moduleOptionVisible('voicemail', form.failoverType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
+           <select v-model="form.exit_action" class="input-field" style="width: 140px">
+              <option value="hangup">Hang up</option>
+              <option v-if="moduleOptionVisible('voicemail', form.exit_action)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
               <option value="extension">Extension</option>
               <option value="queue">Queue</option>
+              <option value="ring_group">Ring Group</option>
               <option value="ivr">IVR</option>
            </select>
-           <select v-model="form.failoverTarget" class="input-field">
-              <option v-for="agent in availableAgents" :key="agent.id" :value="agent.extension">
-                {{ agent.extension }} - {{ agent.name || 'Extension' }}
+           <select v-if="form.exit_action === 'extension' || form.exit_action === 'voicemail'" v-model="form.exit_destination" class="input-field">
+              <option value="" disabled>Select extension...</option>
+              <option v-if="form.exit_destination && !availableAgents.some(e => e.extension === form.exit_destination)" :value="form.exit_destination">{{ form.exit_destination }}</option>
+              <option v-for="ext in availableAgents" :key="ext.id" :value="ext.extension">
+                {{ ext.extension }} - {{ ext.name || 'Extension' }}
               </option>
            </select>
+           <input v-else-if="form.exit_action !== 'hangup'" v-model="form.exit_destination" class="input-field" placeholder="Number">
         </div>
       </div>
     </div>
 
     <div class="form-actions">
-      <button class="btn-primary large" :disabled="!isValid" @click="saveQueue">
-        Create Queue
+      <button class="btn-primary large" :disabled="!isValid || saving" @click="saveQueue">
+        {{ isNew ? 'Create Queue' : 'Save Queue' }}
       </button>
     </div>
   </div>
@@ -171,48 +185,74 @@ const toast = inject('toast')
 const router = useRouter()
 const route = useRoute()
 const isNew = computed(() => route.params.id === 'new' || !route.params.id)
+const saving = ref(false)
+
+// mod_callcenter strategies.
+const strategies = [
+  { value: 'ring-all', label: 'Ring All', hint: 'Ring every available agent at once.' },
+  { value: 'longest-idle-agent', label: 'Longest Idle Agent', hint: 'Ring the agent who has been idle longest.' },
+  { value: 'round-robin', label: 'Round Robin', hint: 'Ring agents in turn, continuing after the last one that answered.' },
+  { value: 'top-down', label: 'Top Down', hint: 'Always start from the first agent in the list.' },
+  { value: 'agent-with-least-talk-time', label: 'Least Talk Time', hint: 'Ring the agent with the least talk time.' },
+  { value: 'agent-with-fewest-calls', label: 'Fewest Calls', hint: 'Ring the agent who has taken the fewest calls.' },
+  { value: 'sequentially-by-agent-order', label: 'Sequential by Agent Order', hint: 'Ring agents one at a time in tier and list order.' },
+  { value: 'ring-progressively', label: 'Ring Progressively', hint: 'Ring agents in order, adding one more at each step while the previous keep ringing.' },
+  { value: 'random', label: 'Random', hint: 'Ring agents in random order.' },
+]
+// Values older versions of this form stored.
+const legacyStrategy = { simultaneous: 'ring-all', 'longest-idle': 'longest-idle-agent' }
 
 const form = ref({
   name: '',
   extension: '',
-  strategy: 'simultaneous',
-  agents: [],
-  maxWait: 60,
-  maxSize: 0,
-  moh: 'default',
-  cidPrefix: '',
-  escalationTime: '',
-  failoverType: defaultDestType('voicemail', 'extension'),
-  failoverTarget: 'vm_sales'
+  strategy: 'longest-idle-agent',
+  enabled: true,
+  agents: [], // { extension_id, tier_level }
+  max_wait_time: 0,
+  max_wait_time_no_agent: 90,
+  moh_sound: '',
+  announce_position: true,
+  announce_wait_time: false,
+  announce_frequency: 30,
+  tier_rules_apply: false,
+  tier_rule_wait_sec: 30,
+  exit_action: defaultDestType('voicemail', 'hangup'),
+  exit_destination: '',
 })
+
+// Agents added through the agent API with a custom contact, not tied to an
+// extension; the queue API leaves them alone.
+const otherAgents = ref([])
 
 const selectedAgent = ref('')
 const availableAgents = ref([])
 
-const announcementSettings = ref({
-  announcePosition: true,
-  announceWaitTime: true,
-  announceFrequency: 30,
-  ringbackWhenEmpty: 'default',
-})
+const unassignedExtensions = computed(() =>
+  availableAgents.value.filter(e => !form.value.agents.some(a => a.extension_id === e.id))
+)
 
 const isValid = computed(() => {
   return form.value.name && form.value.extension
 })
 
+const agentLabel = (agent) => {
+  const ext = availableAgents.value.find(e => e.id === agent.extension_id)
+  if (ext) return `${ext.extension} - ${ext.name || 'Extension'}`
+  return agent.agent_name || `Extension #${agent.extension_id}`
+}
+
 const addAgent = () => {
-  if (selectedAgent.value && !form.value.agents.includes(selectedAgent.value)) {
-    form.value.agents.push(selectedAgent.value)
+  if (selectedAgent.value && !form.value.agents.some(a => a.extension_id === selectedAgent.value)) {
+    form.value.agents.push({ extension_id: selectedAgent.value, tier_level: 1 })
   }
   selectedAgent.value = ''
 }
 
 const moveAgent = (index, direction) => {
+  const list = form.value.agents
   const newIndex = index + direction
-  if (newIndex >= 0 && newIndex < form.value.agents.length) {
-    const temp = form.value.agents[index]
-    form.value.agents[index] = form.value.agents[newIndex]
-    form.value.agents[newIndex] = temp
+  if (newIndex >= 0 && newIndex < list.length) {
+    ;[list[index], list[newIndex]] = [list[newIndex], list[index]]
   }
 }
 
@@ -220,44 +260,58 @@ const removeAgent = (index) => {
   form.value.agents.splice(index, 1)
 }
 
+const removeOtherAgent = async (agent) => {
+  try {
+    await queuesAPI.removeAgent(route.params.id, agent.id)
+    otherAgents.value = otherAgents.value.filter(a => a.id !== agent.id)
+  } catch (err) {
+    toast?.error(err.message, 'Failed to remove agent')
+  }
+}
+
 const loadAgents = async () => {
   try {
     const response = await extensionsAPI.list()
-    availableAgents.value = response.data?.data || response.data || []
+    availableAgents.value = Array.isArray(response.data) ? response.data : (response.data?.data || [])
   } catch (err) {
     console.error('Failed to load agents:', err)
   }
 }
 
 const saveQueue = async () => {
+  saving.value = true
   try {
+    const f = form.value
     const payload = {
-      name: form.value.name,
-      extension: form.value.extension,
-      strategy: form.value.strategy,
-      agents: form.value.agents,
-      max_wait: form.value.maxWait,
-      max_size: form.value.maxSize,
-      moh_sound: form.value.moh,
-      cid_prefix: form.value.cidPrefix,
-      escalation_time: form.value.escalationTime || null,
-      failover_type: form.value.failoverType,
-      failover_target: form.value.failoverTarget,
-      announce_position: announcementSettings.value.announcePosition,
-      announce_wait_time: announcementSettings.value.announceWaitTime,
-      announce_frequency: announcementSettings.value.announceFrequency,
-      ringback_when_empty: announcementSettings.value.ringbackWhenEmpty,
+      name: f.name,
+      extension: f.extension,
+      strategy: f.strategy,
+      enabled: f.enabled,
+      // Order within the list is the tier position.
+      agents: f.agents.map((a, i) => ({ extension_id: a.extension_id, tier_level: a.tier_level || 1, tier_position: i + 1 })),
+      max_wait_time: Number(f.max_wait_time) || 0,
+      max_wait_time_no_agent: Number(f.max_wait_time_no_agent) || 0,
+      moh_sound: f.moh_sound,
+      tier_rules_apply: f.tier_rules_apply,
+      tier_rule_wait_sec: Number(f.tier_rule_wait_sec) || 0,
+      exit_action: f.exit_action,
+      exit_destination: f.exit_action === 'hangup' ? '' : f.exit_destination,
+      announce_position: f.announce_position,
+      announce_wait_time: f.announce_wait_time,
+      announce_frequency: Number(f.announce_frequency) || 0,
     }
     if (isNew.value) {
       await queuesAPI.create(payload)
-      toast?.success(`Queue "${form.value.name}" created`)
+      toast?.success(`Queue "${f.name}" created`)
     } else {
       await queuesAPI.update(route.params.id, payload)
-      toast?.success(`Queue "${form.value.name}" updated`)
+      toast?.success(`Queue "${f.name}" updated`)
     }
     router.push('/admin/queues')
   } catch (err) {
     toast?.error(err.message, 'Failed to save queue')
+  } finally {
+    saving.value = false
   }
 }
 
@@ -267,25 +321,29 @@ onMounted(async () => {
     try {
       const res = await queuesAPI.get(route.params.id)
       const d = res.data
+      const agents = d.agents || []
       form.value = {
         name: d.name || '',
         extension: d.extension || '',
-        strategy: d.strategy || 'simultaneous',
-        agents: d.agents?.map(a => a.extension || a) || [],
-        maxWait: d.max_wait || 60,
-        maxSize: d.max_size || 0,
-        moh: d.moh_sound || 'default',
-        cidPrefix: d.cid_prefix || '',
-        escalationTime: d.escalation_time || '',
-        failoverType: d.failover_type || 'voicemail',
-        failoverTarget: d.failover_target || 'vm_gen'
+        strategy: legacyStrategy[d.strategy] || d.strategy || 'longest-idle-agent',
+        enabled: d.enabled ?? true,
+        agents: agents.filter(a => a.extension_id).map(a => ({
+          extension_id: a.extension_id,
+          tier_level: a.tier_level || 1,
+          agent_name: a.agent_name,
+        })),
+        max_wait_time: d.max_wait_time ?? 0,
+        max_wait_time_no_agent: d.max_wait_time_no_agent ?? 90,
+        moh_sound: d.moh_sound === 'default' ? '' : (d.moh_sound || ''),
+        announce_position: d.announce_position ?? true,
+        announce_wait_time: d.announce_wait_time ?? false,
+        announce_frequency: d.announce_frequency ?? 30,
+        tier_rules_apply: d.tier_rules_apply ?? false,
+        tier_rule_wait_sec: d.tier_rule_wait_sec ?? 30,
+        exit_action: d.exit_action || 'hangup',
+        exit_destination: d.exit_destination || '',
       }
-      announcementSettings.value = {
-        announcePosition: d.announce_position ?? true,
-        announceWaitTime: d.announce_wait_time ?? true,
-        announceFrequency: d.announce_frequency ?? 30,
-        ringbackWhenEmpty: d.ringback_when_empty || 'default',
-      }
+      otherAgents.value = agents.filter(a => !a.extension_id)
     } catch (err) {
       toast?.error(err.message, 'Failed to load queue')
     }
@@ -412,7 +470,10 @@ label {
   text-transform: uppercase;
 }
 .col-agent { flex: 1; }
+.col-tier { width: 64px; text-align: center; }
 .col-actions { width: 80px; text-align: right; }
+.tier-select { width: 64px; padding: 4px 6px; margin: 0 8px; }
+.agent-name { flex: 1; }
 
 .agent-row {
   display: flex;

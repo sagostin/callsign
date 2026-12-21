@@ -1,0 +1,343 @@
+package handlers
+
+import (
+	"encoding/xml"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"callsign/middleware"
+	"callsign/models"
+
+	"github.com/gofiber/fiber/v2"
+	log "github.com/sirupsen/logrus"
+	"gorm.io/gorm"
+)
+
+// liveRegistration is one registration in sofia's table, the one that
+// sofia_contact (and so ringing) reads. FreeSWITCH's core "show registrations"
+// table can keep rows that sofia has already flushed, so it isn't used here.
+type liveRegistration struct {
+	User      string `xml:"user"` // user@realm
+	Contact   string `xml:"contact"`
+	NetworkIP string `xml:"network-ip"`
+	Agent     string `xml:"agent"`
+}
+
+// liveRegistrations returns the domain's current registrations on the internal
+// profile, keyed by registration user. Empty (not an error) when FreeSWITCH
+// isn't reachable.
+func (h *Handler) liveRegistrations(domain string) map[string][]liveRegistration {
+	out := map[string][]liveRegistration{}
+	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
+		return out
+	}
+	raw, err := h.ESLManager.API("sofia xmlstatus profile internal reg")
+	if err != nil {
+		return out
+	}
+	// The status is declared ISO-8859-1; registration users and IPs are ASCII.
+	if i := strings.Index(raw, "?>"); i >= 0 && strings.HasPrefix(strings.TrimSpace(raw), "<?xml") {
+		raw = raw[i+2:]
+	}
+	var res struct {
+		Regs []liveRegistration `xml:"registrations>registration"`
+	}
+	if xml.Unmarshal([]byte(raw), &res) != nil {
+		return out
+	}
+	for _, r := range res.Regs {
+		user, realm, ok := strings.Cut(r.User, "@")
+		if ok && strings.EqualFold(realm, domain) {
+			out[user] = append(out[user], r)
+		}
+	}
+	return out
+}
+
+// flushDirectoryUsers drops cached directory entries so FreeSWITCH picks up a
+// changed endpoint set on the next call rather than after its cache expires.
+func (h *Handler) flushDirectoryUsers(domain string, users []string) {
+	h.flushXMLCache()
+	if h.ESLManager == nil || !h.ESLManager.IsConnected() || domain == "" {
+		return
+	}
+	for _, u := range users {
+		if u == "" {
+			continue
+		}
+		if _, err := h.ESLManager.API(fmt.Sprintf("xml_flush_cache id %s %s", u, domain)); err != nil {
+			log.Debugf("xml_flush_cache %s@%s: %v", u, domain, err)
+		}
+	}
+}
+
+func (h *Handler) loadTenantExtension(c *fiber.Ctx) (*models.Extension, error) {
+	tenantID := middleware.GetTenantID(c)
+	var ext models.Extension
+	if err := h.DB.Where("id = ? AND tenant_id = ?", c.Params("ext"), tenantID).First(&ext).Error; err != nil {
+		return nil, err
+	}
+	return &ext, nil
+}
+
+type endpointView struct {
+	models.Endpoint
+	DeviceName  string `json:"device_name,omitempty"`
+	MAC         string `json:"mac,omitempty"`
+	Model       string `json:"model,omitempty"`
+	OtherLines  int    `json:"other_lines"`
+	Registered  bool   `json:"registered"`
+	NetworkIP   string `json:"network_ip,omitempty"`
+	EndpointRaw string `json:"endpoint_type,omitempty"`
+}
+
+// GetExtensionEndpoints lists everything that rings for an extension: phones
+// registered as the extension itself, devices with a line for it, and its
+// softphones and apps, each with live registration state.
+// GET /api/extensions/:id/endpoints
+func (h *Handler) GetExtensionEndpoints(c *fiber.Ctx) error {
+	ext, err := h.loadTenantExtension(c)
+	if err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
+	}
+	domain := h.tenantDomain(ext.TenantID)
+	live := h.liveRegistrations(domain)
+
+	endpoints, err := models.ExtensionEndpoints(h.DB, ext)
+	if err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to list endpoints"})
+	}
+
+	// Devices with a line for this extension, including ones that register
+	// per line with the extension's own credentials (the usual provisioned
+	// case) and so aren't in the endpoint list.
+	var lines []models.DeviceLine
+	h.DB.Joins("JOIN devices ON devices.id = device_lines.device_id AND devices.deleted_at IS NULL").
+		Where("device_lines.extension_id = ? AND devices.tenant_id = ?", ext.ID, ext.TenantID).
+		Order("device_lines.device_id, device_lines.line_number").Find(&lines)
+	deviceIDs := []uint{}
+	for _, l := range lines {
+		deviceIDs = append(deviceIDs, l.DeviceID)
+	}
+	devices := map[uint]models.Device{}
+	lineCounts := map[uint]int64{}
+	if len(deviceIDs) > 0 {
+		var ds []models.Device
+		h.DB.Where("id IN ?", deviceIDs).Find(&ds)
+		for _, d := range ds {
+			devices[d.ID] = d
+		}
+		type cnt struct {
+			DeviceID uint
+			N        int64
+		}
+		var cs []cnt
+		h.DB.Model(&models.DeviceLine{}).Select("device_id, count(*) AS n").
+			Where("device_id IN ? AND extension_id IS NOT NULL AND extension_id <> ? AND line_type IN ?", deviceIDs, ext.ID, []string{"line", "shared", ""}).
+			Group("device_id").Scan(&cs)
+		for _, x := range cs {
+			lineCounts[x.DeviceID] = x.N
+		}
+	}
+
+	var deviceViews []endpointView
+	for _, l := range lines {
+		d := devices[l.DeviceID]
+		lid, did := l.ID, d.ID
+		v := endpointView{
+			Endpoint: models.Endpoint{
+				RegistrationUser: d.RegistrationUser,
+				Kind:             models.EndpointKindDesk,
+				Label:            l.Label,
+				DeviceID:         &did,
+				DeviceLineID:     &lid,
+				LineNumber:       l.LineNumber,
+			},
+			DeviceName: d.Name,
+			MAC:        d.MAC,
+			Model:      d.Model,
+			OtherLines: int(lineCounts[d.ID]),
+		}
+		if regs := live[d.RegistrationUser]; len(regs) > 0 {
+			v.Registered, v.NetworkIP = true, regs[0].NetworkIP
+		}
+		deviceViews = append(deviceViews, v)
+	}
+
+	var apps []endpointView
+	for _, e := range endpoints {
+		if e.ClientRegistrationID == nil {
+			continue
+		}
+		v := endpointView{Endpoint: e}
+		if regs := live[e.RegistrationUser]; len(regs) > 0 {
+			v.Registered, v.NetworkIP = true, regs[0].NetworkIP
+		}
+		apps = append(apps, v)
+	}
+
+	direct := []fiber.Map{}
+	for _, r := range live[ext.Extension] {
+		direct = append(direct, fiber.Map{"network_ip": r.NetworkIP, "contact": r.Contact, "agent": r.Agent})
+	}
+
+	moduleOn := models.ModuleEnabled(h.DB, ext.TenantID, models.ModuleSoftphone)
+	return c.JSON(fiber.Map{"data": fiber.Map{
+		"extension": ext.Extension,
+		"direct":    direct,
+		"devices":   nonNil(deviceViews),
+		"apps":      nonNil(apps),
+		"softphone": fiber.Map{
+			"allowed":           models.SoftphoneAllowed(h.DB, ext),
+			"module_enabled":    moduleOn,
+			"extension_enabled": ext.SoftphoneEnabled == nil || *ext.SoftphoneEnabled,
+		},
+		"live": h.ESLManager != nil && h.ESLManager.IsConnected(),
+	}})
+}
+
+func nonNil(v []endpointView) []endpointView {
+	if v == nil {
+		return []endpointView{}
+	}
+	return v
+}
+
+// AddExtensionToDevice puts the extension on a device as a new line, after the
+// device's existing lines. A device can carry lines for several extensions.
+// POST /api/extensions/:id/device-lines  {device_id, label?, line_type?}
+func (h *Handler) AddExtensionToDevice(c *fiber.Ctx) error {
+	ext, err := h.loadTenantExtension(c)
+	if err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
+	}
+	var in struct {
+		DeviceID uint   `json:"device_id"`
+		Label    string `json:"label"`
+		LineType string `json:"line_type"`
+	}
+	if err := c.BodyParser(&in); err != nil || in.DeviceID == 0 {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "device_id is required"})
+	}
+	if in.LineType == "" {
+		in.LineType = "line"
+	}
+	if in.LineType != "line" && in.LineType != "shared" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "line_type must be line or shared"})
+	}
+
+	var device models.Device
+	if err := h.DB.Where("id = ? AND tenant_id = ?", in.DeviceID, ext.TenantID).First(&device).Error; err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
+	}
+
+	var line models.DeviceLine
+	err = h.DB.Transaction(func(tx *gorm.DB) error {
+		var n int64
+		tx.Model(&models.DeviceLine{}).Where("device_id = ? AND extension_id = ? AND line_type IN ?",
+			device.ID, ext.ID, []string{"line", "shared", ""}).Count(&n)
+		if n > 0 {
+			return errDuplicateLine
+		}
+		var maxLine int
+		tx.Model(&models.DeviceLine{}).Where("device_id = ?", device.ID).
+			Select("COALESCE(MAX(line_number), 0)").Scan(&maxLine)
+		label := in.Label
+		if label == "" {
+			label = ext.Extension
+			if ext.EffectiveCallerIDName != "" {
+				label = ext.EffectiveCallerIDName
+			}
+		}
+		extID := ext.ID
+		line = models.DeviceLine{
+			DeviceID:    device.ID,
+			LineNumber:  maxLine + 1,
+			ExtensionID: &extID,
+			Label:       label,
+			LineType:    in.LineType,
+			Enabled:     true,
+		}
+		return tx.Create(&line).Error
+	})
+	if err == errDuplicateLine {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "This extension already has a line on that device"})
+	}
+	if err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to add line"})
+	}
+	h.flushDirectoryUsers(h.tenantDomain(ext.TenantID), []string{ext.Extension, device.RegistrationUser})
+	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": line, "message": "Extension added to device"})
+}
+
+var errDuplicateLine = fmt.Errorf("duplicate line")
+
+// RemoveExtensionFromDevice deletes one of the extension's device lines. The
+// device keeps its other lines; with none left it is unassigned.
+// DELETE /api/extensions/:id/device-lines/:lineId
+func (h *Handler) RemoveExtensionFromDevice(c *fiber.Ctx) error {
+	ext, err := h.loadTenantExtension(c)
+	if err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
+	}
+	var line models.DeviceLine
+	if err := h.DB.Joins("JOIN devices ON devices.id = device_lines.device_id").
+		Where("device_lines.id = ? AND device_lines.extension_id = ? AND devices.tenant_id = ?",
+			c.Params("lineId"), ext.ID, ext.TenantID).
+		First(&line).Error; err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Line not found"})
+	}
+	var device models.Device
+	h.DB.Select("id, registration_user").First(&device, line.DeviceID)
+
+	err = h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Delete(&models.DeviceLine{}, line.ID).Error; err != nil {
+			return err
+		}
+		// Close the gap so line keys stay contiguous on the phone.
+		return tx.Model(&models.DeviceLine{}).
+			Where("device_id = ? AND line_number > ?", line.DeviceID, line.LineNumber).
+			Update("line_number", gorm.Expr("line_number - 1")).Error
+	})
+	if err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to remove line"})
+	}
+	h.flushDirectoryUsers(h.tenantDomain(ext.TenantID), []string{ext.Extension, device.RegistrationUser})
+	return c.JSON(fiber.Map{"message": "Extension removed from device"})
+}
+
+// refreshExtensionEndpoints applies a softphone change to FreeSWITCH: it drops
+// cached directory entries (for one extension, or all of the tenant's when ext
+// is nil) and clears registrations of softphones and apps that are no longer
+// allowed, so they stop showing as registered and must sign in again.
+func (h *Handler) refreshExtensionEndpoints(tenantID uint, ext *models.Extension) {
+	domain := h.tenantDomain(tenantID)
+	var exts []models.Extension
+	if ext != nil {
+		exts = []models.Extension{*ext}
+	} else {
+		h.DB.Where("tenant_id = ?", tenantID).Find(&exts)
+	}
+	users := make([]string, 0, len(exts))
+	var blocked []uint
+	for i := range exts {
+		users = append(users, exts[i].Extension)
+		if !models.SoftphoneAllowed(h.DB, &exts[i]) {
+			blocked = append(blocked, exts[i].ID)
+		}
+	}
+	var regs []string
+	if len(blocked) > 0 {
+		h.DB.Model(&models.ClientRegistration{}).
+			Where("tenant_id = ? AND extension_id IN ?", tenantID, blocked).
+			Pluck("registration_user", &regs)
+	}
+	h.flushDirectoryUsers(domain, append(users, regs...))
+	if h.ESLManager == nil || !h.ESLManager.IsConnected() || domain == "" {
+		return
+	}
+	for _, u := range regs {
+		h.ESLManager.API(fmt.Sprintf("sofia profile internal flush_inbound_reg %s@%s", u, domain))
+	}
+}

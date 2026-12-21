@@ -1,0 +1,167 @@
+package freeswitch
+
+import (
+	"strings"
+	"testing"
+
+	"callsign/config"
+	"callsign/models"
+
+	"github.com/lib/pq"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+func newDialplanTestHandler(t *testing.T) (*FSHandler, models.Tenant) {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=private"), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&models.Tenant{}, &models.Destination{}, &models.CallBlock{}, &models.Extension{},
+		&models.RingGroup{}, &models.Queue{}, &models.IVRMenu{}, &models.TimeCondition{}, &models.Conference{},
+		&models.CallFlow{}, &models.HolidayList{}); err != nil {
+		t.Fatal(err)
+	}
+	tenant := models.Tenant{Name: "A", Domain: "a.test", Enabled: true}
+	if err := db.Create(&tenant).Error; err != nil {
+		t.Fatal("tenant:", err)
+	}
+	other := models.Tenant{Name: "B", Domain: "b.test", Enabled: true}
+	db.Create(&other)
+	db.Create(&models.Extension{TenantID: tenant.ID, Extension: "1001", Domain: "a.test", Password: "x", Enabled: true})
+	db.Create(&models.RingGroup{TenantID: tenant.ID, Name: "Sales", Extension: "6000", Enabled: true})
+	// Another tenant's ring group with an id the first tenant might guess.
+	db.Create(&models.RingGroup{TenantID: other.ID, Name: "Theirs", Extension: "6999", Enabled: true})
+	return &FSHandler{DB: db, Config: &config.Config{}}, tenant
+}
+
+func inbound(h *FSHandler, number string) string {
+	return h.buildSingleDialplan(&XMLCurlRequest{Context: "public", DestinationNumber: number})
+}
+
+func TestInboundNumberRoutesIntoTenant(t *testing.T) {
+	h, tenant := newDialplanTestHandler(t)
+	var rg models.RingGroup
+	h.DB.Where("extension = ?", "6000").First(&rg)
+	h.DB.Create(&models.Destination{TenantID: tenant.ID, DestinationNumber: "+15551234567", Enabled: true,
+		DestinationType: models.DestRingGroup, DestinationTarget: "1"})
+	h.DB.Create(&models.CallBlock{TenantID: tenant.ID, Number: "+15550000000", MatchType: "exact", Action: "busy", Enabled: true})
+
+	// The carrier sends the number without "+".
+	xml := inbound(h, "15551234567")
+	for _, want := range []string{
+		`data="domain_name=a.test"`,
+		`data="tenant_id=1"`,
+		`data="6000 XML a.test"`, // ring group id 1 → its extension, in the tenant's context
+		`<condition field="caller_id_number" expression="^\+?15550000000$">`,
+		`data="486 Busy Here"`,
+	} {
+		if !strings.Contains(xml, want) {
+			t.Errorf("missing %s in:\n%s", want, xml)
+		}
+	}
+	// The block is tried before the route.
+	if strings.Index(xml, "call_block_") > strings.Index(xml, "inbound_") {
+		t.Error("call block must come before the route")
+	}
+	// Ten-digit form also matches.
+	if !strings.Contains(inbound(h, "5551234567"), "6000 XML a.test") {
+		t.Error("10-digit form should match the stored E.164 number")
+	}
+	if inbound(h, "15559999999") != "" {
+		t.Error("unknown number should produce nothing")
+	}
+}
+
+func TestInboundTargetsStayInTenant(t *testing.T) {
+	h, tenant := newDialplanTestHandler(t)
+	// Ring group id 2 belongs to the other tenant.
+	h.DB.Create(&models.Destination{TenantID: tenant.ID, DestinationNumber: "+15551110000", Enabled: true,
+		DestinationType: models.DestRingGroup, DestinationTarget: "2"})
+	xml := inbound(h, "+15551110000")
+	if strings.Contains(xml, "6999") || !strings.Contains(xml, "UNALLOCATED_NUMBER") {
+		t.Fatalf("another tenant's ring group must not resolve:\n%s", xml)
+	}
+}
+
+func TestInboundLegacyActionRewritten(t *testing.T) {
+	h, tenant := newDialplanTestHandler(t)
+	h.DB.Create(&models.Destination{TenantID: tenant.ID, DestinationNumber: "+15552220000", Enabled: true,
+		DestinationType: "extension", DestinationAction: "transfer 1001 XML default"})
+	xml := inbound(h, "+15552220000")
+	if !strings.Contains(xml, `data="1001 XML a.test"`) {
+		t.Fatalf("legacy action should transfer into the tenant context:\n%s", xml)
+	}
+}
+
+func TestIVRDialplanEntry(t *testing.T) {
+	h, tenant := newDialplanTestHandler(t)
+	h.DB.Create(&models.IVRMenu{TenantID: tenant.ID, Name: "Main", Extension: "5000", Enabled: true})
+	xml := h.buildIVRDialplans(&XMLCurlRequest{Context: "a.test"})
+	for _, want := range []string{`expression="^5000$"`, `data="tenant_id=1"`, `callsign_app=ivr`, `application="socket"`} {
+		if !strings.Contains(xml, want) {
+			t.Errorf("missing %s in:\n%s", want, xml)
+		}
+	}
+	// An ivr destination goes to the menu's extension.
+	a := h.buildDestinationAction(models.DestIVR, "1", "a.test")
+	if a.App != "transfer" || a.Data != "5000 XML a.test" {
+		t.Fatalf("ivr destination = %+v", a)
+	}
+}
+
+func TestTimeConditionXML(t *testing.T) {
+	h, tenant := newDialplanTestHandler(t)
+	list := models.HolidayList{TenantID: tenant.ID, Name: "US", Enabled: true,
+		Dates: []byte(`[{"date":"2026-12-25","name":"Christmas"}]`)}
+	h.DB.Create(&list)
+	tc := models.TimeCondition{TenantID: tenant.ID, Name: "Hours", Extension: "7000", Timezone: "America/Denver",
+		Rules: models.TimeRules{
+			{Weekdays: []int{1, 2, 3, 4, 5}, StartTime: "09:00", EndTime: "17:00"},
+			{Weekdays: []int{6}, StartTime: "10:00", EndTime: "14:00"},
+		},
+		HolidayListID: &list.ID, HolidayDestType: "extension", HolidayDestValue: "1001",
+		MatchDestType: models.DestRingGroup, MatchDestValue: "6000",
+		NoMatchDestType: "hangup", Weekdays: pq.Int32Array{}, Enabled: true}
+	h.DB.Create(&tc)
+
+	xml := h.buildTimeConditionXML(&tc, &tenant, "a.test")
+	if strings.Contains(xml, `break="never"`) {
+		t.Fatal(`break="never" makes the time rule apply to every number`)
+	}
+	for _, want := range []string{
+		`data="timezone=America/Denver" inline="true"`,
+		`date-time="2026-12-25 00:00:00~2026-12-25 23:59:59"`,
+		`wday="2,3,4,5,6" time-of-day="09:00-17:00"`,
+		`wday="7" time-of-day="10:00-14:00"`,
+		`data="6000 XML a.test"`,
+		`_nomatch`,
+	} {
+		if !strings.Contains(xml, want) {
+			t.Errorf("missing %s in:\n%s", want, xml)
+		}
+	}
+	// Holiday first, windows next, no-match last.
+	if !(strings.Index(xml, "_h0") < strings.Index(xml, "_r0") && strings.Index(xml, "_r1") < strings.Index(xml, "_nomatch")) {
+		t.Errorf("wrong order:\n%s", xml)
+	}
+}
+
+func TestTimeRuleExpressions(t *testing.T) {
+	cases := []struct {
+		r    models.TimeRule
+		want []string
+	}{
+		{models.TimeRule{Weekdays: []int{0}, StartTime: "9:00", EndTime: "17:30"}, []string{`wday="1" time-of-day="09:00-17:30"`}},
+		{models.TimeRule{StartTime: "22:00", EndTime: "06:00"}, []string{`time-of-day="22:00-23:59:59"`, `time-of-day="00:00-06:00"`}},
+		{models.TimeRule{Weekdays: []int{0, 1, 2, 3, 4, 5, 6}, StartTime: "00:00", EndTime: "23:59"}, []string{""}},
+	}
+	for _, c := range cases {
+		got := timeRuleExpressions(c.r)
+		if strings.Join(got, "|") != strings.Join(c.want, "|") {
+			t.Errorf("%+v: got %q want %q", c.r, got, c.want)
+		}
+	}
+}

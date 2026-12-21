@@ -15,7 +15,7 @@
     <button class="tab" :class="{ active: activeTab === 'call-handling' }" @click="activeTab = 'call-handling'" v-if="!isNew">Call Handling</button>
     <button class="tab" :class="{ active: activeTab === 'voicemail' }" @click="activeTab = 'voicemail'" v-if="!isNew && moduleOptionVisible('voicemail')">Voicemail</button>
     <button class="tab" :class="{ active: activeTab === 'forwarding' }" @click="activeTab = 'forwarding'" v-if="!isNew">Forwarding</button>
-    <button class="tab" :class="{ active: activeTab === 'devices' }" @click="activeTab = 'devices'; loadDevices()" v-if="!isNew">Devices</button>
+    <button class="tab" :class="{ active: activeTab === 'devices' }" @click="activeTab = 'devices'" v-if="!isNew">Devices &amp; apps</button>
     <button class="tab" :class="{ active: activeTab === 'dids' }" @click="activeTab = 'dids'; loadDIDs()" v-if="!isNew">Phone Numbers</button>
   </div>
 
@@ -381,43 +381,9 @@
       </div>
     </div>
 
-    <!-- DEVICES TAB -->
+    <!-- DEVICES & APPS TAB -->
     <div v-else-if="activeTab === 'devices'" class="form-single">
-      <div class="panel-header">
-        <h3>Registered Devices</h3>
-        <button class="btn-secondary small" @click="openAssignDeviceModal">+ Assign Device</button>
-      </div>
-      
-      <DataTable :columns="deviceColumns" :data="devices" actions>
-        <template #status="{ value }">
-          <StatusBadge :status="value" />
-        </template>
-        <template #actions="{ row }">
-          <button class="btn-link text-bad" @click="unassignDevice(row)">Unassign</button>
-        </template>
-      </DataTable>
-    </div>
-
-    <!-- ASSIGN DEVICE MODAL -->
-    <div class="modal-overlay" v-if="showAssignDeviceModal">
-      <div class="modal">
-        <h3>Assign Device</h3>
-        <p class="help-text" style="margin-bottom: 16px;">Select a device to assign to this extension.</p>
-        
-        <div class="form-group">
-          <select v-model="selectedDeviceId" class="input-field">
-            <option value="">Select a device...</option>
-            <option v-for="d in availableDevices" :key="d.id" :value="d.id">
-              {{ d.mac }} - {{ d.model || 'Unknown Model' }}
-            </option>
-          </select>
-        </div>
-        
-        <div class="modal-actions">
-          <button class="btn-secondary" @click="showAssignDeviceModal = false">Cancel</button>
-          <button class="btn-primary" @click="assignDevice" :disabled="!selectedDeviceId">Assign</button>
-        </div>
-      </div>
+      <ExtensionEndpoints :extension-id="extension.id" />
     </div>
 
     <!-- DIDS TAB -->
@@ -476,10 +442,10 @@ import { moduleOptionVisible, moduleOptionLabel, defaultDestType } from '@/servi
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Check as CheckIcon, X as XIcon, Phone as PhoneIcon, PhoneCall as PhoneCallIcon, ListOrdered as ListOrderedIcon, GripVertical as GripVerticalIcon, Monitor as MonitorIcon, Smartphone as SmartphoneIcon, Headphones as HeadphonesIcon } from 'lucide-vue-next'
-import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
+import ExtensionEndpoints from '../../components/features/ExtensionEndpoints.vue'
 import CallHandlingRules from '../../components/common/CallHandlingRules.vue'
-import { extensionsAPI, extensionProfilesAPI, usersAPI, numbersAPI, voicemailAPI, devicesAPI } from '@/services/api'
+import { extensionsAPI, extensionProfilesAPI, usersAPI, numbersAPI, voicemailAPI } from '@/services/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -531,17 +497,13 @@ const forwarding = ref({
   noAnswerNumber: '',
 })
 
-const devices = ref([])
 
 // Greetings state
 const greetingState = ref({
   unavailable: { hasRecording: false, loading: false },
   busy: { hasRecording: false, loading: false }
 })
-const showAssignDeviceModal = ref(false)
-const availableDevices = ref([])
 const deviceToUnassign = ref(null)
-const selectedDeviceId = ref('')
 
 // DID (Phone Number) Assignment
 const availableDIDs = ref([])
@@ -565,12 +527,6 @@ const drop = (index) => {
   dragIndex.value = null
 }
 
-const deviceColumns = [
-  { key: 'mac', label: 'MAC Address' },
-  { key: 'model', label: 'Model' },
-  { key: 'ip', label: 'IP Address' },
-  { key: 'status', label: 'Status' }
-]
 
 // Fetch data on mount
 onMounted(async () => {
@@ -887,49 +843,6 @@ const resetGreeting = async (type) => {
   }
 }
 
-// Device assignment handlers
-const openAssignDeviceModal = async () => {
-  try {
-    const response = await devicesAPI.list({ unassigned: true })
-    availableDevices.value = response.data || []
-    showAssignDeviceModal.value = true
-    selectedDeviceId.value = ''
-  } catch (err) {
-    toast?.error('Failed to load available devices')
-  }
-}
-
-const assignDevice = async () => {
-  if (!selectedDeviceId.value) return
-  try {
-    await devicesAPI.assignUser(selectedDeviceId.value, extension.value.id)
-    toast?.success('Device assigned successfully')
-    showAssignDeviceModal.value = false
-    await loadDevices()
-  } catch (err) {
-    toast?.error('Failed to assign device')
-  }
-}
-
-const unassignDevice = async (row) => {
-  if (!row?.id) return
-  try {
-    await devicesAPI.assignUser(row.id, null)
-    toast?.success('Device unassigned successfully')
-    await loadDevices()
-  } catch (err) {
-    toast?.error('Failed to unassign device')
-  }
-}
-
-const loadDevices = async () => {
-  try {
-    const response = await devicesAPI.list({ extension_id: extensionId.value })
-    devices.value = response.data || []
-  } catch (err) {
-    console.error('Failed to load devices:', err)
-  }
-}
 </script>
 
 <style scoped>

@@ -11,7 +11,7 @@
         <label>Group Name</label>
         <input v-model="form.name" class="input-field" placeholder="Sales Team">
      </div>
-     
+
       <div class="form-row">
          <div class="form-group">
             <label>Extension</label>
@@ -20,11 +20,7 @@
          <div class="form-group">
             <label>Ring Strategy</label>
             <select v-model="form.strategy" class="input-field">
-               <option value="simultaneous">Ring All</option>
-               <option value="sequence">Sequential</option>
-               <option value="enterprise">Enterprise</option>
-               <option value="rollover">Rollover</option>
-               <option value="random">Random</option>
+               <option v-for="s in strategies" :key="s.value" :value="s.value">{{ s.label }}</option>
             </select>
          </div>
       </div>
@@ -32,74 +28,83 @@
       <div class="form-row">
          <div class="form-group">
             <label>Ring Timeout (seconds per member)</label>
-            <input type="number" v-model="form.timeout" class="input-field" min="5" max="120" />
+            <input type="number" v-model.number="form.ring_timeout" class="input-field" min="5" max="600" />
             <p class="hint">How long to ring each member before trying next</p>
          </div>
          <div class="form-group">
             <label>Ringback Tone</label>
-            <select v-model="ringGroupSettings.ringback" class="input-field">
-               <option value="default">Default</option>
-               <option value="music">Music</option>
-               <option value="silent">Silent</option>
+            <select v-model="form.ringback_tone" class="input-field">
+               <option v-for="r in ringbackOptions" :key="r.value" :value="r.value">{{ r.label }}</option>
             </select>
          </div>
       </div>
 
       <div class="form-group">
          <label class="checkbox-label">
-            <input type="checkbox" v-model="ringGroupSettings.skipBusyMembers" />
+            <input type="checkbox" v-model="form.skip_busy_members" />
             Skip members who are busy
          </label>
-         <p class="hint">When enabled, busy members are skipped in the ring order</p>
+         <p class="hint">When enabled, members on Do Not Disturb are skipped</p>
+      </div>
+
+      <div class="form-group">
+         <label class="checkbox-label">
+            <input type="checkbox" v-model="form.enabled" />
+            Enabled
+         </label>
       </div>
 
       <div class="divider"></div>
 
       <div class="form-group">
          <label>On No Answer - Destination Type</label>
-         <select v-model="ringGroupSettings.timeoutDestType" class="input-field">
-            <option value="">Select action...</option>
-            <option v-if="moduleOptionVisible('voicemail', ringGroupSettings.timeoutDestType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
+         <select v-model="form.timeout_destination_type" class="input-field">
+            <option value="">Hang up</option>
+            <option v-if="moduleOptionVisible('voicemail', form.timeout_destination_type)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
             <option value="extension">Extension</option>
             <option value="queue">Queue</option>
             <option value="ring_group">Ring Group</option>
             <option value="ivr">IVR Menu</option>
-            <option value="hangup">Hang Up</option>
          </select>
       </div>
 
-      <div class="form-group" v-if="ringGroupSettings.timeoutDestType && ringGroupSettings.timeoutDestType !== 'hangup'">
+      <div class="form-group" v-if="form.timeout_destination_type && form.timeout_destination_type !== 'hangup'">
          <label>Destination</label>
-         <input type="text" v-model="ringGroupSettings.timeoutDestValue" class="input-field" placeholder="Extension or number" />
+         <input type="text" v-model="form.timeout_destination" class="input-field" :placeholder="form.timeout_destination_type === 'voicemail' ? 'Mailbox (extension number)' : 'Extension or number'" />
       </div>
-     
+
      <div class="divider"></div>
-     
+
      <div class="form-group">
         <div class="flex justify-between items-center mb-2">
            <label>Group Members (Destinations)</label>
            <button class="btn-secondary small" @click="addMember">+ Add Member</button>
         </div>
-        
+
         <div class="members-list">
-           <div v-for="(mem, idx) in form.members" :key="idx" class="member-row">
-              <select v-model="mem.type" class="input-field small" style="width: 100px">
-                 <option value="user">User</option>
+           <div v-for="(mem, idx) in form.destinations" :key="idx" class="member-row">
+              <select v-model="mem.destination_type" class="input-field small" style="width: 110px">
+                 <option value="extension">Extension</option>
                  <option value="external">External</option>
-                 <option value="device">Device</option>
               </select>
-              <input v-model="mem.target" class="input-field small flex-1" placeholder="Extension or Number">
+              <select v-if="mem.destination_type === 'extension'" v-model="mem.destination" class="input-field small flex-1">
+                 <option value="" disabled>Select extension...</option>
+                 <option v-if="mem.destination && !extensions.some(e => e.extension === mem.destination)" :value="mem.destination">{{ mem.destination }}</option>
+                 <option v-for="e in extensions" :key="e.id" :value="e.extension">{{ e.extension }}{{ e.name ? ' - ' + e.name : '' }}</option>
+              </select>
+              <input v-else v-model="mem.destination" class="input-field small flex-1" placeholder="Phone number">
+              <button class="btn-secondary small" :disabled="idx === 0" @click="moveMember(idx, -1)" title="Move up">↑</button>
               <button class="text-red-500 hover:text-red-700 px-2" @click="removeMember(idx)">×</button>
            </div>
-           <div v-if="form.members.length === 0" class="text-xs text-slate-400 italic p-2 text-center bg-slate-50 rounded">
+           <div v-if="form.destinations.length === 0" class="text-xs text-slate-400 italic p-2 text-center bg-slate-50 rounded">
               No members added.
            </div>
         </div>
      </div>
 
      <div class="form-actions border-t border-slate-200 pt-4 mt-6">
-        <button class="btn-secondary" @click="$router.push('/admin/queues')">Cancel</button>
-        <button class="btn-primary" @click="save">Save Group</button>
+        <button class="btn-secondary" @click="$router.push('/admin/ring-groups')">Cancel</button>
+        <button class="btn-primary" :disabled="saving || !form.name" @click="save">Save Group</button>
      </div>
   </div>
 </template>
@@ -108,48 +113,77 @@
 import { moduleOptionVisible, moduleOptionLabel } from '@/services/modules'
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ringGroupsAPI } from '../../services/api'
+import { ringGroupsAPI, extensionsAPI } from '../../services/api'
 
 const toast = inject('toast')
 const route = useRoute()
 const router = useRouter()
-const isNew = computed(() => !route.params.id)
+const isNew = computed(() => !route.params.id || route.params.id === 'new')
+const saving = ref(false)
+const extensions = ref([])
+
+// Values are the strategies callcontrol's ring group handler implements.
+const strategies = [
+   { value: 'simultaneous', label: 'Ring All' },
+   { value: 'sequence', label: 'Sequential' },
+   { value: 'enterprise', label: 'Enterprise' },
+   { value: 'rollover', label: 'Rollover' },
+   { value: 'round-robin', label: 'Round Robin' },
+   { value: 'random', label: 'Random' },
+]
+
+// Values are FreeSWITCH ringback settings; empty uses the US ring tone.
+const ringbackOptions = ref([
+   { value: '', label: 'Default (US ring)' },
+   { value: '${uk-ring}', label: 'UK ring' },
+   { value: 'local_stream://default', label: 'Music on hold' },
+   { value: 'silence_stream://-1', label: 'Silence' },
+])
+// Values older versions of this form stored.
+const legacyRingback = { default: '', music: 'local_stream://default', silent: 'silence_stream://-1' }
 
 const form = ref({
    name: '',
    extension: '',
    strategy: 'simultaneous',
-   timeout: 30,
-   members: []
-})
-
-const ringGroupSettings = ref({
-   skipBusyMembers: true,
-   timeoutDestType: '',
-   timeoutDestValue: '',
-   ringback: 'default',
+   ring_timeout: 30,
+   ringback_tone: '',
+   skip_busy_members: true,
+   enabled: true,
+   timeout_destination_type: '',
+   timeout_destination: '',
+   destinations: []
 })
 
 onMounted(async () => {
+  extensionsAPI.list().then(res => {
+    extensions.value = Array.isArray(res.data) ? res.data : (res.data?.data || [])
+  }).catch(() => {})
   if (!isNew.value) {
     try {
       const res = await ringGroupsAPI.get(route.params.id)
       const d = res.data
+      const ringback = d.ringback_tone || ''
       form.value = {
         name: d.name || '',
         extension: d.extension || '',
         strategy: d.strategy || 'simultaneous',
-        timeout: d.timeout || 30,
-        members: (d.members || []).map(m => ({
-          type: m.type || 'user',
-          target: m.extension || m.target || ''
+        ring_timeout: d.ring_timeout || 30,
+        ringback_tone: ringback in legacyRingback ? legacyRingback[ringback] : ringback,
+        skip_busy_members: d.skip_busy_members ?? true,
+        enabled: d.enabled ?? true,
+        timeout_destination_type: d.timeout_destination_type === 'hangup' ? '' : (d.timeout_destination_type || ''),
+        timeout_destination: d.timeout_destination || '',
+        destinations: (d.destinations || []).map(m => ({
+          destination_type: m.destination_type === 'external' ? 'external' : 'extension',
+          destination: m.destination || '',
+          delay: m.delay || 0,
+          timeout: m.timeout || 0,
+          prompt_confirm: !!m.prompt_confirm,
         }))
       }
-      ringGroupSettings.value = {
-        skipBusyMembers: d.skipBusyMembers ?? true,
-        timeoutDestType: d.timeoutDestType || '',
-        timeoutDestValue: d.timeoutDestValue || '',
-        ringback: d.ringback || 'default',
+      if (!ringbackOptions.value.some(o => o.value === form.value.ringback_tone)) {
+        ringbackOptions.value.push({ value: form.value.ringback_tone, label: form.value.ringback_tone })
       }
     } catch (err) {
       toast?.error(err.message, 'Failed to load ring group')
@@ -157,21 +191,30 @@ onMounted(async () => {
   }
 })
 
-const addMember = () => form.value.members.push({ type: 'user', target: '' })
-const removeMember = (idx) => form.value.members.splice(idx, 1)
+const addMember = () => form.value.destinations.push({ destination_type: 'extension', destination: '', delay: 0, timeout: 0, prompt_confirm: false })
+const removeMember = (idx) => form.value.destinations.splice(idx, 1)
+const moveMember = (idx, dir) => {
+  const list = form.value.destinations
+  const j = idx + dir
+  if (j < 0 || j >= list.length) return
+  ;[list[idx], list[j]] = [list[j], list[idx]]
+}
 
 const save = async () => {
+  saving.value = true
   try {
+    const f = form.value
     const payload = {
-      name: form.value.name,
-      extension: form.value.extension,
-      strategy: form.value.strategy,
-      timeout: form.value.timeout,
-      members: form.value.members.filter(m => m.target),
-      skip_busy_members: ringGroupSettings.value.skipBusyMembers,
-      timeout_dest_type: ringGroupSettings.value.timeoutDestType,
-      timeout_dest_value: ringGroupSettings.value.timeoutDestValue,
-      ringback: ringGroupSettings.value.ringback,
+      name: f.name,
+      extension: f.extension,
+      strategy: f.strategy,
+      ring_timeout: Number(f.ring_timeout) || 30,
+      ringback_tone: f.ringback_tone,
+      skip_busy_members: f.skip_busy_members,
+      enabled: f.enabled,
+      timeout_destination_type: f.timeout_destination_type,
+      timeout_destination: f.timeout_destination_type ? f.timeout_destination : '',
+      destinations: f.destinations.filter(m => m.destination),
     }
     if (isNew.value) {
       await ringGroupsAPI.create(payload)
@@ -180,9 +223,11 @@ const save = async () => {
       await ringGroupsAPI.update(route.params.id, payload)
       toast?.success('Ring group updated')
     }
-    router.push('/admin/queues')
+    router.push('/admin/ring-groups')
   } catch (err) {
     toast?.error(err.message, 'Failed to save ring group')
+  } finally {
+    saving.value = false
   }
 }
 </script>
@@ -203,6 +248,7 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 .btn-primary { background: var(--primary-color); color: white; border: none; padding: 10px 24px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; }
 .btn-secondary { background: white; border: 1px solid var(--border-color); color: var(--text-main); padding: 10px 24px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; }
 .btn-secondary.small { padding: 4px 10px; font-size: 11px; }
+.btn-primary:disabled, .btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .form-actions { display: flex; justify-content: flex-end; gap: 12px; }
 .divider { height: 1px; background: var(--border-color); margin: 12px 0; }

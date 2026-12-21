@@ -67,7 +67,7 @@ func TestModuleResolution(t *testing.T) {
 		t.Fatalf("turning on an excluded module: err = %v", err)
 	}
 	st, _ := TenantModules(db, tenant.ID)
-	if len(st) != 1 || st[0].AllowedByPlan || st[0].Source != ModuleSourceProfile {
+	if len(st) != len(Modules()) || st[0].Key != vm || st[0].AllowedByPlan || st[0].Source != ModuleSourceProfile {
 		t.Fatalf("status = %+v", st)
 	}
 

@@ -257,6 +257,9 @@ func (r *Router) Init() {
 	extensions.Put("/:ext", r.Handler.UpdateExtension)
 	extensions.Delete("/:ext", r.Handler.DeleteExtension)
 	extensions.Get("/:ext/status", r.Handler.GetExtensionStatus)
+	extensions.Get("/:ext/endpoints", r.Handler.GetExtensionEndpoints)
+	extensions.Post("/:ext/device-lines", r.Handler.AddExtensionToDevice)
+	extensions.Delete("/:ext/device-lines/:lineId", r.Handler.RemoveExtensionFromDevice)
 
 	// Call Handling Rules for Extension
 	extensions.Get("/:ext/call-rules", r.Handler.ListCallHandlingRules)
@@ -509,8 +512,8 @@ func (r *Router) Init() {
 	// CDR / Call Records
 	cdr := tenantScoped.Group("/cdr")
 	cdr.Get("/", r.Handler.ListCDR)
+	cdr.Get("/export", r.Handler.ExportCDR) // before /:id so it is not taken as an id
 	cdr.Get("/:id", r.Handler.GetCDR)
-	cdr.Get("/export", r.Handler.ExportCDR)
 
 	// Audit Logs
 	auditLogs := tenantScoped.Group("/audit-logs")

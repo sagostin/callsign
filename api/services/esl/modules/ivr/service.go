@@ -706,7 +706,7 @@ func (s *Service) nodeTransferQueue(ctx *flowContext, config map[string]interfac
 		return "__hangup__"
 	}
 	ctx.logger.WithField("queue", queueID).Info("IVR: transferring to queue")
-	ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", queueID, ctx.domain), false)
+	ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", s.targetExtension(ctx, models.DestQueue, queueID), ctx.domain), false)
 	return "__hangup__"
 }
 
@@ -717,7 +717,7 @@ func (s *Service) nodeTransferRingGroup(ctx *flowContext, config map[string]inte
 		return "__hangup__"
 	}
 	ctx.logger.WithField("ring_group", groupID).Info("IVR: transferring to ring group")
-	ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", groupID, ctx.domain), false)
+	ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", s.targetExtension(ctx, models.DestRingGroup, groupID), ctx.domain), false)
 	return "__hangup__"
 }
 
@@ -728,8 +728,18 @@ func (s *Service) nodeTransferIVR(ctx *flowContext, config map[string]interface{
 		return "__hangup__"
 	}
 	ctx.logger.WithField("ivr_menu", menuID).Info("IVR: transferring to IVR menu")
-	ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", menuID, ctx.domain), false)
+	ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", s.targetExtension(ctx, models.DestIVR, menuID), ctx.domain), false)
 	return "__hangup__"
+}
+
+// targetExtension turns a node's queue / ring group / menu reference (its id
+// or its extension) into the extension the tenant's context routes. An
+// unknown reference is passed through unchanged.
+func (s *Service) targetExtension(ctx *flowContext, destType, ref string) string {
+	if ext, ok := models.ResolveDestinationExtension(ctx.manager.DB, ctx.menu.TenantID, destType, ref); ok {
+		return ext
+	}
+	return ref
 }
 
 // nodeTransferExternal bridges to an external phone number
@@ -738,9 +748,9 @@ func (s *Service) nodeTransferExternal(ctx *flowContext, config map[string]inter
 	if number == "" {
 		return "__hangup__"
 	}
-	ctx.logger.WithField("external", number).Info("IVR: bridging to external number")
-	// Bridge via default gateway
-	ctx.conn.Execute("bridge", fmt.Sprintf("sofia/gateway/default/%s", number), true)
+	ctx.logger.WithField("external", number).Info("IVR: sending to external number")
+	// The tenant's outbound routes pick the gateway and apply permissions.
+	ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", number, ctx.domain), false)
 	return "__hangup__"
 }
 

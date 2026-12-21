@@ -145,9 +145,6 @@ func AutoMigrate(db *gorm.DB) error {
 
 		// Call Recording & Transcription
 		&CallRecording{},
-
-		// Call Recording & Transcription
-		&CallRecording{},
 		&Transcription{},
 		&TranscriptionSegment{},
 		&TranscriptionConfig{},
@@ -172,6 +169,16 @@ func AutoMigrate(db *gorm.DB) error {
 
 		// E911 Locations
 		&Location{},
+
+		// Used by handlers and services but previously never migrated
+		&CallBlock{},
+		&HotelRoom{},
+		&MissedCallRecord{},
+		&QueueCallback{},
+		&TTSVoice{},
+		&TTSConfig{},
+		&TTSAudioFile{},
+		&SystemPhrase{},
 
 		// System Number Management
 		&NumberGroup{},

@@ -6,10 +6,10 @@
         <p class="text-muted text-sm">Manage call queues and ring groups for agent distribution.</p>
       </div>
       <div class="header-actions">
-        <button class="btn-secondary" @click="activeTab = 'queues'; $router.push('/admin/queues/new')">
+        <button class="btn-secondary" @click="$router.push('/admin/queues/new')">
           <PlusIcon class="btn-icon" /> New Queue
         </button>
-        <button class="btn-primary" @click="activeTab = 'groups'; showGroupModal = true">
+        <button class="btn-primary" @click="$router.push('/admin/ring-groups/new')">
           <UsersIcon class="btn-icon" /> New Ring Group
         </button>
       </div>
@@ -71,7 +71,7 @@
             </div>
           </div>
           <div class="queue-footer">
-            <span class="strategy-badge">{{ queue.strategy }}</span>
+            <span class="strategy-badge">{{ queueStrategyLabel(queue.strategy) }}</span>
             <div class="queue-actions">
               <button class="btn-icon-sm" @click="$router.push(`/admin/queues/${queue.id}`)" title="Edit">
                 <EditIcon />
@@ -105,7 +105,7 @@
               <span v-if="group.protected" class="protected-badge">System</span>
             </td>
             <td class="mono">{{ group.extension }}</td>
-            <td><span class="strategy-pill">{{ group.strategy }}</span></td>
+            <td><span class="strategy-pill">{{ ringStrategyLabel(group.strategy) }}</span></td>
             <td>
               <span class="member-count">{{ group.members }} members</span>
             </td>
@@ -114,7 +114,7 @@
               {{ group.enabled ? 'Active' : 'Inactive' }}
             </td>
             <td class="actions-cell">
-              <button class="btn-link" @click="editGroup(group)">Edit</button>
+              <button class="btn-link" @click="$router.push(`/admin/ring-groups/${group.id}`)">Edit</button>
               <button class="btn-link danger" @click="deleteGroup(group)" :disabled="group.protected">Delete</button>
             </td>
           </tr>
@@ -122,52 +122,6 @@
       </table>
     </div>
 
-    <!-- Ring Group Modal -->
-    <div class="modal-overlay" v-if="showGroupModal" @click.self="showGroupModal = false">
-      <div class="modal-card">
-        <div class="modal-header">
-          <h3>{{ editingGroup ? 'Edit Ring Group' : 'New Ring Group' }}</h3>
-          <button class="close-btn" @click="showGroupModal = false">×</button>
-        </div>
-        <div class="modal-body">
-          <div class="form-group">
-            <label>Name</label>
-            <input v-model="groupForm.name" class="input-field" placeholder="Sales Team">
-          </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label>Extension</label>
-              <input v-model="groupForm.extension" class="input-field" placeholder="500">
-            </div>
-            <div class="form-group">
-              <label>Strategy</label>
-              <select v-model="groupForm.strategy" class="input-field">
-                <option value="simultaneous">Simultaneous (Ring All)</option>
-                <option value="sequence">Sequential</option>
-                <option value="enterprise">Enterprise</option>
-                <option value="rollover">Rollover</option>
-                <option value="random">Random</option>
-              </select>
-            </div>
-          </div>
-          <div class="form-group">
-            <label>Members</label>
-            <textarea v-model="groupForm.membersList" class="input-field" rows="3" placeholder="Enter extensions, one per line..."></textarea>
-            <span class="help-text">One extension per line</span>
-          </div>
-          <div class="form-group">
-            <label class="checkbox-label">
-              <input type="checkbox" v-model="groupForm.enabled">
-              Enabled
-            </label>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button class="btn-secondary" @click="showGroupModal = false">Cancel</button>
-          <button class="btn-primary" @click="saveGroup">Save Ring Group</button>
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -186,19 +140,9 @@ const toast = inject('toast')
 
 const isLoading = ref(false)
 const activeTab = ref('queues')
-const showGroupModal = ref(false)
-const editingGroup = ref(null)
 
 const queues = ref([])
 const groups = ref([])
-
-const groupForm = ref({
-  name: '',
-  extension: '',
-  strategy: 'simultaneous',
-  membersList: '',
-  enabled: true
-})
 
 onMounted(async () => {
   await Promise.all([fetchQueues(), fetchRingGroups()])
@@ -208,15 +152,17 @@ async function fetchQueues() {
   isLoading.value = true
   try {
     const response = await queuesAPI.list()
+    // The list API returns queue records with their agents; live waiting
+    // counts and wait times are not part of it.
     queues.value = (response.data || []).map(q => ({
       id: q.id,
       name: q.name,
       extension: q.extension,
-      agents: q.agent_count || 0,
+      agents: q.agents?.length || 0,
       waiting: q.waiting_calls || 0,
       avgWait: formatWaitTime(q.avg_wait_time),
-      strategy: q.strategy || 'Ring All',
-      status: q.waiting_calls > 0 ? 'Active' : (q.agent_count > 0 ? 'Idle' : 'Inactive')
+      strategy: q.strategy || 'longest-idle-agent',
+      status: q.enabled === false ? 'Disabled' : (q.agents?.length ? 'Active' : 'Idle')
     }))
   } catch (error) {
     toast?.error(error.message, 'Failed to load queues')
@@ -234,7 +180,7 @@ async function fetchRingGroups() {
       name: g.name,
       extension: g.extension,
       strategy: g.strategy || 'simultaneous',
-      members: g.destination_count || 0,
+      members: g.destinations?.length || 0,
       enabled: g.enabled,
       protected: g.is_system
     }))
@@ -259,37 +205,17 @@ const waitingCalls = computed(() => {
   return queues.value.reduce((sum, q) => sum + q.waiting, 0)
 })
 
-const editGroup = (group) => {
-  editingGroup.value = group
-  groupForm.value = { ...group, membersList: '' }
-  showGroupModal.value = true
-}
+const queueStrategyLabel = (s) => ({
+  'ring-all': 'Ring All', 'longest-idle-agent': 'Longest Idle Agent', 'round-robin': 'Round Robin',
+  'top-down': 'Top Down', 'agent-with-least-talk-time': 'Least Talk Time',
+  'agent-with-fewest-calls': 'Fewest Calls', 'sequentially-by-agent-order': 'Sequential by Agent Order',
+  'ring-progressively': 'Ring Progressively', random: 'Random'
+}[s] || s)
 
-const saveGroup = async () => {
-  try {
-    const data = {
-      name: groupForm.value.name,
-      extension: groupForm.value.extension,
-      strategy: groupForm.value.strategy,
-      enabled: groupForm.value.enabled,
-    }
-    
-    if (editingGroup.value) {
-      await ringGroupsAPI.update(editingGroup.value.id, data)
-      toast?.success('Ring group updated')
-    } else {
-      await ringGroupsAPI.create(data)
-      toast?.success('Ring group created')
-    }
-    
-    await fetchRingGroups()
-    showGroupModal.value = false
-    editingGroup.value = null
-    groupForm.value = { name: '', extension: '', strategy: 'simultaneous', membersList: '', enabled: true }
-  } catch (error) {
-    toast?.error(error.message, 'Failed to save ring group')
-  }
-}
+const ringStrategyLabel = (s) => ({
+  simultaneous: 'Ring All', sequence: 'Sequential', enterprise: 'Enterprise',
+  rollover: 'Rollover', 'round-robin': 'Round Robin', random: 'Random'
+}[s] || s)
 
 const deleteGroup = async (group) => {
   if (group.protected) return

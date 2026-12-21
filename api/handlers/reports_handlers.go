@@ -14,6 +14,22 @@ import (
 // Reports & Analytics
 // =====================
 
+// reportRange turns the start/end query dates (YYYY-MM-DD, end inclusive)
+// into a half-open [from, to) range over start_time. Unparseable dates fall
+// back to the last 30 days.
+func reportRange(startDate, endDate string) (time.Time, time.Time) {
+	now := time.Now()
+	from, err := time.ParseInLocation("2006-01-02", startDate, time.Local)
+	if err != nil {
+		from = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local).AddDate(0, 0, -30)
+	}
+	to, err := time.ParseInLocation("2006-01-02", endDate, time.Local)
+	if err != nil {
+		to = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+	}
+	return from, to.AddDate(0, 0, 1)
+}
+
 // GetCallVolumeReport returns call volume statistics grouped by time interval
 func (h *Handler) GetCallVolumeReport(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
@@ -22,17 +38,18 @@ func (h *Handler) GetCallVolumeReport(c *fiber.Ctx) error {
 	interval := c.Query("interval", "hour") // hour, day, week
 	startDate := c.Query("start", time.Now().AddDate(0, 0, -7).Format("2006-01-02"))
 	endDate := c.Query("end", time.Now().Format("2006-01-02"))
+	from, to := reportRange(startDate, endDate)
 	direction := c.Query("direction") // inbound, outbound, or empty for both
 
 	// Build query using CDR data
 	var groupBy string
 	switch interval {
 	case "day":
-		groupBy = "DATE(start_stamp)"
+		groupBy = "DATE(start_time)"
 	case "week":
-		groupBy = "DATE_TRUNC('week', start_stamp)"
+		groupBy = "DATE_TRUNC('week', start_time)"
 	default:
-		groupBy = "DATE_TRUNC('hour', start_stamp)"
+		groupBy = "DATE_TRUNC('hour', start_time)"
 	}
 
 	type VolumeRow struct {
@@ -44,12 +61,12 @@ func (h *Handler) GetCallVolumeReport(c *fiber.Ctx) error {
 	}
 
 	var rows []VolumeRow
-	query := h.DB.Table("xml_cdrs").
+	query := h.DB.Table("call_records").
 		Select(fmt.Sprintf("%s as period, COUNT(*) as total_calls, "+
-			"SUM(CASE WHEN hangup_cause = 'NORMAL_CLEARING' THEN 1 ELSE 0 END) as answered, "+
-			"SUM(CASE WHEN hangup_cause != 'NORMAL_CLEARING' THEN 1 ELSE 0 END) as missed, "+
-			"AVG(duration) as avg_dur", groupBy)).
-		Where("tenant_id = ? AND start_stamp BETWEEN ? AND ?", tenantID, startDate, endDate)
+			"COALESCE(SUM(CASE WHEN answer_time IS NOT NULL THEN 1 ELSE 0 END), 0) as answered, "+
+			"COALESCE(SUM(CASE WHEN answer_time IS NULL THEN 1 ELSE 0 END), 0) as missed, "+
+			"COALESCE(AVG(duration), 0) as avg_dur", groupBy)).
+		Where("tenant_id = ? AND start_time >= ? AND start_time < ?", tenantID, from, to)
 
 	if direction != "" {
 		query = query.Where("direction = ?", direction)
@@ -65,6 +82,7 @@ func (h *Handler) GetAgentPerformanceReport(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 	startDate := c.Query("start", time.Now().AddDate(0, 0, -30).Format("2006-01-02"))
 	endDate := c.Query("end", time.Now().Format("2006-01-02"))
+	from, to := reportRange(startDate, endDate)
 
 	type AgentMetrics struct {
 		AgentName     string  `json:"agent_name"`
@@ -77,17 +95,17 @@ func (h *Handler) GetAgentPerformanceReport(c *fiber.Ctx) error {
 	}
 
 	var metrics []AgentMetrics
-	h.DB.Table("xml_cdrs").
-		Select("extensions.extension as agent_name, xml_cdrs.extension_id, "+
+	h.DB.Table("call_records").
+		Select("call_records.extension as agent_name, COALESCE(MAX(extensions.id), 0) as extension_id, "+
 			"COUNT(*) as total_calls, "+
-			"SUM(CASE WHEN hangup_cause = 'NORMAL_CLEARING' THEN 1 ELSE 0 END) as answered, "+
-			"SUM(CASE WHEN hangup_cause != 'NORMAL_CLEARING' THEN 1 ELSE 0 END) as missed, "+
-			"AVG(CASE WHEN billsec > 0 THEN billsec ELSE NULL END) as avg_talk_time, "+
-			"SUM(billsec) as total_talk_time").
-		Joins("LEFT JOIN extensions ON xml_cdrs.extension_id = extensions.id").
-		Where("xml_cdrs.tenant_id = ? AND xml_cdrs.start_stamp BETWEEN ? AND ?",
-			tenantID, startDate, endDate).
-		Group("extensions.extension, xml_cdrs.extension_id").
+			"COALESCE(SUM(CASE WHEN answer_time IS NOT NULL THEN 1 ELSE 0 END), 0) as answered, "+
+			"COALESCE(SUM(CASE WHEN answer_time IS NULL THEN 1 ELSE 0 END), 0) as missed, "+
+			"COALESCE(AVG(CASE WHEN billable_sec > 0 THEN billable_sec ELSE NULL END), 0) as avg_talk_time, "+
+			"COALESCE(SUM(billable_sec), 0) as total_talk_time").
+		Joins("LEFT JOIN extensions ON extensions.tenant_id = call_records.tenant_id AND extensions.extension = call_records.extension AND extensions.deleted_at IS NULL").
+		Where("call_records.tenant_id = ? AND call_records.extension <> '' AND call_records.start_time >= ? AND call_records.start_time < ?",
+			tenantID, from, to).
+		Group("call_records.extension").
 		Order("total_calls DESC").
 		Find(&metrics)
 
@@ -111,8 +129,8 @@ func (h *Handler) GetQueueStatsReport(c *fiber.Ctx) error {
 	h.DB.Table("queues").
 		Select("queues.id as queue_id, queues.name as queue_name, "+
 			"COUNT(queue_agents.id) as total_agents, "+
-			"SUM(CASE WHEN queue_agents.status = 'active' THEN 1 ELSE 0 END) as active_agents, "+
-			"SUM(CASE WHEN queue_agents.status = 'paused' THEN 1 ELSE 0 END) as paused_agents").
+			"COALESCE(SUM(CASE WHEN queue_agents.status = 'active' THEN 1 ELSE 0 END), 0) as active_agents, "+
+			"COALESCE(SUM(CASE WHEN queue_agents.status = 'paused' THEN 1 ELSE 0 END), 0) as paused_agents").
 		Joins("LEFT JOIN queue_agents ON queues.id = queue_agents.queue_id").
 		Where("queues.tenant_id = ?", tenantID).
 		Group("queues.id, queues.name").
@@ -127,14 +145,11 @@ func (h *Handler) GetExtensionUsageReport(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 	startDate := c.Query("start", time.Now().AddDate(0, 0, -30).Format("2006-01-02"))
 	endDate := c.Query("end", time.Now().Format("2006-01-02"))
+	from, to := reportRange(startDate, endDate)
 
 	// Try ClickHouse first for better performance on large datasets
 	if h.CHClient != nil && h.CHClient.IsEnabled() {
-		from, _ := time.Parse("2006-01-02", startDate)
-		to, _ := time.Parse("2006-01-02", endDate)
-		to = to.Add(24*time.Hour - time.Second) // End of day
-
-		stats, err := h.CHClient.QueryExtensionStats(tenantID, from, to)
+		stats, err := h.CHClient.QueryExtensionStats(tenantID, from, to.Add(-time.Second))
 		if err == nil {
 			return c.JSON(fiber.Map{"data": stats, "source": "clickhouse", "start": startDate, "end": endDate})
 		}
@@ -149,15 +164,14 @@ func (h *Handler) GetExtensionUsageReport(c *fiber.Ctx) error {
 	}
 
 	var usage []ExtUsage
-	h.DB.Table("xml_cdrs").
-		Select("extensions.extension, "+
-			"SUM(CASE WHEN xml_cdrs.direction = 'inbound' THEN 1 ELSE 0 END) as inbound_calls, "+
-			"SUM(CASE WHEN xml_cdrs.direction = 'outbound' THEN 1 ELSE 0 END) as outbound_calls, "+
-			"SUM(xml_cdrs.billsec) / 60.0 as total_minutes").
-		Joins("LEFT JOIN extensions ON xml_cdrs.extension_id = extensions.id").
-		Where("xml_cdrs.tenant_id = ? AND xml_cdrs.start_stamp BETWEEN ? AND ?",
-			tenantID, startDate, endDate).
-		Group("extensions.extension").
+	h.DB.Table("call_records").
+		Select("call_records.extension as extension, "+
+			"COALESCE(SUM(CASE WHEN call_records.direction = 'inbound' THEN 1 ELSE 0 END), 0) as inbound_calls, "+
+			"COALESCE(SUM(CASE WHEN call_records.direction = 'outbound' THEN 1 ELSE 0 END), 0) as outbound_calls, "+
+			"COALESCE(SUM(call_records.billable_sec) / 60.0, 0) as total_minutes").
+		Where("call_records.tenant_id = ? AND call_records.extension <> '' AND call_records.start_time >= ? AND call_records.start_time < ?",
+			tenantID, from, to).
+		Group("call_records.extension").
 		Order("total_minutes DESC").
 		Find(&usage)
 
@@ -169,14 +183,11 @@ func (h *Handler) GetKPIReport(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 	startDate := c.Query("start", time.Now().AddDate(0, 0, -30).Format("2006-01-02"))
 	endDate := c.Query("end", time.Now().Format("2006-01-02"))
+	from, to := reportRange(startDate, endDate)
 
 	// Try ClickHouse first for better performance on large datasets
 	if h.CHClient != nil && h.CHClient.IsEnabled() {
-		from, _ := time.Parse("2006-01-02", startDate)
-		to, _ := time.Parse("2006-01-02", endDate)
-		to = to.Add(24*time.Hour - time.Second)
-
-		kpi, err := h.CHClient.QueryKPI(tenantID, from, to)
+		kpi, err := h.CHClient.QueryKPI(tenantID, from, to.Add(-time.Second))
 		if err == nil {
 			return c.JSON(fiber.Map{"data": kpi, "source": "clickhouse", "start": startDate, "end": endDate})
 		}
@@ -194,20 +205,18 @@ func (h *Handler) GetKPIReport(c *fiber.Ctx) error {
 	}
 
 	var kpis KPIs
-	h.DB.Table("xml_cdrs").
+	h.DB.Table("call_records").
 		Select("COUNT(*) as total_calls, "+
-			"SUM(CASE WHEN hangup_cause = 'NORMAL_CLEARING' THEN 1 ELSE 0 END) as answered_calls, "+
-			"SUM(CASE WHEN hangup_cause != 'NORMAL_CLEARING' THEN 1 ELSE 0 END) as missed_calls, "+
-			"CASE WHEN COUNT(*) > 0 THEN (SUM(CASE WHEN hangup_cause = 'NORMAL_CLEARING' THEN 1 ELSE 0 END)::float / COUNT(*)::float) * 100 ELSE 0 END as asr, "+
-			"AVG(CASE WHEN billsec > 0 THEN billsec ELSE NULL END) as acd, "+
-			"SUM(billsec) / 60.0 as total_minutes").
-		Where("tenant_id = ? AND start_stamp BETWEEN ? AND ?", tenantID, startDate, endDate).
-		First(&kpis)
+			"COALESCE(SUM(CASE WHEN answer_time IS NOT NULL THEN 1 ELSE 0 END), 0) as answered_calls, "+
+			"COALESCE(SUM(CASE WHEN answer_time IS NULL THEN 1 ELSE 0 END), 0) as missed_calls, "+
+			"CASE WHEN COUNT(*) > 0 THEN (SUM(CASE WHEN answer_time IS NOT NULL THEN 1 ELSE 0 END)::float / COUNT(*)::float) * 100 ELSE 0 END as asr, "+
+			"COALESCE(AVG(CASE WHEN billable_sec > 0 THEN billable_sec ELSE NULL END), 0) as acd, "+
+			"COALESCE(SUM(billable_sec) / 60.0, 0) as total_minutes").
+		Where("tenant_id = ? AND start_time >= ? AND start_time < ?", tenantID, from, to).
+		Scan(&kpis)
 
-	// Calculate avg calls per day
-	start, _ := time.Parse("2006-01-02", startDate)
-	end, _ := time.Parse("2006-01-02", endDate)
-	days := end.Sub(start).Hours() / 24
+	// Calculate avg calls per day (end date inclusive)
+	days := to.Sub(from).Hours() / 24
 	if days > 0 {
 		kpis.AvgCallsPerDay = float64(kpis.TotalCalls) / days
 	}
@@ -220,6 +229,7 @@ func (h *Handler) GetNumberUsageReport(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 	startDate := c.Query("start", time.Now().AddDate(0, 0, -30).Format("2006-01-02"))
 	endDate := c.Query("end", time.Now().Format("2006-01-02"))
+	from, to := reportRange(startDate, endDate)
 
 	type NumberUsage struct {
 		Number       string  `json:"number"`
@@ -228,12 +238,12 @@ func (h *Handler) GetNumberUsageReport(c *fiber.Ctx) error {
 	}
 
 	var usage []NumberUsage
-	h.DB.Table("xml_cdrs").
+	h.DB.Table("call_records").
 		Select("destination_number as number, "+
 			"COUNT(*) as inbound_calls, "+
-			"SUM(billsec) / 60.0 as total_minutes").
-		Where("tenant_id = ? AND direction = 'inbound' AND start_stamp BETWEEN ? AND ?",
-			tenantID, startDate, endDate).
+			"COALESCE(SUM(billable_sec) / 60.0, 0) as total_minutes").
+		Where("tenant_id = ? AND direction = 'inbound' AND start_time >= ? AND start_time < ?",
+			tenantID, from, to).
 		Group("destination_number").
 		Order("inbound_calls DESC").
 		Limit(100).
@@ -248,6 +258,7 @@ func (h *Handler) ExportReport(c *fiber.Ctx) error {
 	reportType := c.Query("type", "call-volume")
 	startDate := c.Query("start", time.Now().AddDate(0, 0, -30).Format("2006-01-02"))
 	endDate := c.Query("end", time.Now().Format("2006-01-02"))
+	from, to := reportRange(startDate, endDate)
 
 	c.Set("Content-Type", "text/csv")
 	c.Set("Content-Disposition", fmt.Sprintf("attachment; filename=%s-report-%s.csv", reportType, startDate))
@@ -264,13 +275,13 @@ func (h *Handler) ExportReport(c *fiber.Ctx) error {
 			AvgDur     float64
 		}
 		var rows []Row
-		h.DB.Table("xml_cdrs").
-			Select("DATE(start_stamp) as period, COUNT(*) as total_calls, "+
-				"SUM(CASE WHEN hangup_cause = 'NORMAL_CLEARING' THEN 1 ELSE 0 END) as answered, "+
-				"SUM(CASE WHEN hangup_cause != 'NORMAL_CLEARING' THEN 1 ELSE 0 END) as missed, "+
-				"AVG(duration) as avg_dur").
-			Where("tenant_id = ? AND start_stamp BETWEEN ? AND ?", tenantID, startDate, endDate).
-			Group("DATE(start_stamp)").Order("period ASC").
+		h.DB.Table("call_records").
+			Select("DATE(start_time) as period, COUNT(*) as total_calls, "+
+				"COALESCE(SUM(CASE WHEN answer_time IS NOT NULL THEN 1 ELSE 0 END), 0) as answered, "+
+				"COALESCE(SUM(CASE WHEN answer_time IS NULL THEN 1 ELSE 0 END), 0) as missed, "+
+				"COALESCE(AVG(duration), 0) as avg_dur").
+			Where("tenant_id = ? AND start_time >= ? AND start_time < ?", tenantID, from, to).
+			Group("DATE(start_time)").Order("period ASC").
 			Find(&rows)
 		for _, r := range rows {
 			c.WriteString(fmt.Sprintf("%s,%d,%d,%d,%.1f\n", r.Period, r.TotalCalls, r.Answered, r.Missed, r.AvgDur))

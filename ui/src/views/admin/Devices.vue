@@ -89,9 +89,9 @@
       </template>
 
       <template #ext="{ value, row }">
-        <div class="ext-cell" v-if="row.userName">
-          <span class="ext-number">{{ value || '—' }}</span>
-          <span class="ext-name">{{ row.userName }}</span>
+        <div class="ext-cell" v-if="value || row.userName">
+          <span class="ext-number">{{ value || 'No lines' }}</span>
+          <span class="ext-name" v-if="row.userName">Issued to {{ row.userName }}</span>
         </div>
         <span class="unassigned" v-else>Unassigned</span>
       </template>
@@ -332,7 +332,9 @@ async function fetchDevices() {
       model: d.model || 'Unknown',
       manufacturer: d.manufacturer || null,
       template: d.template_name || null,
-      ext: d.lines?.[0]?.extension?.extension || null,
+      // Every extension with a line on the device (a shared phone has several)
+      ext: [...new Set((d.lines || []).filter(l => l.line_type === 'line' || l.line_type === 'shared' || !l.line_type)
+        .map(l => l.extension?.extension).filter(Boolean))].join(', ') || null,
       userName: d.user?.first_name ? `${d.user.first_name} ${d.user.last_name || ''}`.trim() : null,
       userId: d.user_id || null,
       profileId: d.profile_id || null,

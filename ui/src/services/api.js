@@ -143,6 +143,10 @@ export const extensionsAPI = {
     update: (id, data) => api.put(`/extensions/${id}`, data),
     delete: (id) => api.delete(`/extensions/${id}`),
     getStatus: (id) => api.get(`/extensions/${id}/status`),
+    // Everything that rings for the extension: desk phones, softphones, apps
+    endpoints: (id) => api.get(`/extensions/${id}/endpoints`),
+    addToDevice: (id, data) => api.post(`/extensions/${id}/device-lines`, data),
+    removeFromDevice: (id, lineId) => api.delete(`/extensions/${id}/device-lines/${lineId}`),
     // Call Handling Rules
     listCallRules: (extId) => api.get(`/extensions/${extId}/call-rules`),
     createCallRule: (extId, data) => api.post(`/extensions/${extId}/call-rules`, data),

@@ -72,13 +72,14 @@
         </div>
 
         <div class="form-group">
-           <label>Assigned User (Owner)</label>
+           <label>Issued to (optional)</label>
            <select v-model="device.user_id" class="input-field">
-              <option :value="null">Unassigned</option>
+              <option :value="null">Nobody (shared or spare)</option>
               <option v-for="user in users" :key="user.id" :value="user.id">
                 {{ user.first_name }} {{ user.last_name }} ({{ user.extension }})
               </option>
            </select>
+           <span class="help-text">For your records only. What rings on this device is set by its lines.</span>
         </div>
 
         <!-- Generic SIP Device Section -->
@@ -150,11 +151,17 @@
 
     <!-- Lines Tab -->
     <div class="tab-content" v-if="activeTab === 'lines'">
+      <p class="help-text lines-help">
+        Each line puts an extension on this phone, and calls to that extension ring here. Add lines for
+        several extensions to share one phone (reception, a shared desk); leave it with no lines to keep it
+        spare. The same extension can be on several phones.
+      </p>
       <div class="lines-list">
+        <div v-if="!device.lines.length" class="help-text">No lines: this device is unassigned and nothing rings on it.</div>
         <div v-for="(line, index) in device.lines" :key="index" class="line-item">
           <div class="line-header">
             <span class="line-number">Key {{ line.line_number }}</span>
-            <button class="btn-icon text-bad" @click="removeLine(index)" v-if="device.lines.length > 1">
+            <button class="btn-icon text-bad" @click="removeLine(index)" title="Remove">
               <TrashIcon class="icon-sm" />
             </button>
           </div>
@@ -163,7 +170,8 @@
             <div class="form-group flex-1">
               <label>Type</label>
               <select v-model="line.line_type" class="input-field">
-                <option value="line">Line (SIP Account)</option>
+                <option value="line">Line (extension rings here)</option>
+                <option value="shared">Shared line (shared appearance)</option>
                 <option value="blf">BLF (Busy Lamp Field)</option>
                 <option value="speed_dial">Speed Dial</option>
               </select>
@@ -175,11 +183,11 @@
             </div>
           </div>
 
-          <div class="form-row" v-if="line.line_type === 'line'">
+          <div class="form-row" v-if="line.line_type === 'line' || line.line_type === 'shared'">
             <div class="form-group flex-1">
-              <label>Assign to User/Extension</label>
+              <label>Extension</label>
                <select v-model="line.extension_id" class="input-field">
-                  <option :value="null">Unassigned</option>
+                  <option :value="null">Choose an extension…</option>
                   <option v-for="ext in extensions" :key="ext.id" :value="ext.id">
                     {{ ext.extension }} - {{ ext.name }}
                   </option>
@@ -362,7 +370,7 @@ async function loadDevice(id) {
     const d = res.data.data || res.data
     device.value = {
       ...d,
-      lines: d.lines && d.lines.length ? d.lines.sort((a,b) => a.line_number - b.line_number) : [{ line_number: 1, line_type: 'line' }],
+      lines: (d.lines || []).slice().sort((a,b) => a.line_number - b.line_number),
       codecs_array: d.supported_codecs ? d.supported_codecs.split(',').map(c => c.trim()) : ['PCMU', 'PCMA']
     }
   } catch (e) {
@@ -390,6 +398,15 @@ function addLine() {
     extension_id: null
   })
 }
+
+// Drop keys that aren't filled in, and renumber so line keys stay contiguous.
+const savableLines = () => device.value.lines
+  .filter(l => {
+    if (l.line_type === 'blf') return !!l.blf_extension
+    if (l.line_type === 'speed_dial') return !!l.speed_dial
+    return !!l.extension_id
+  })
+  .map((l, i) => ({ ...l, line_number: i + 1, enabled: l.enabled !== false }))
 
 function removeLine(index) {
   device.value.lines.splice(index, 1)
@@ -441,7 +458,7 @@ async function saveDevice() {
       // but to be safe and consistent with update, we might want to let the backend handle defaults 
       // or send them if the create endpoint expects them.
       // The backend CreateDevice does check lines.
-      payload.lines = device.value.lines
+      payload.lines = savableLines()
       
       await devicesAPI.create(payload)
       toast.success('Device created')
@@ -451,7 +468,7 @@ async function saveDevice() {
        // Handle lines update separately
        if (device.value.lines) {
           // Send lines to the dedicated endpoint
-          await devicesAPI.updateLines(device.value.id, device.value.lines)
+          await devicesAPI.updateLines(device.value.id, savableLines())
        }
       toast.success('Device updated')
     }
@@ -529,6 +546,7 @@ label { font-size: 12px; font-weight: 600; color: var(--text-muted); text-transf
 
 /* Lines List */
 .lines-list { display: flex; flex-direction: column; gap: 16px; }
+.lines-help { margin: 0 0 16px; font-size: 12px; }
 .line-item { background: var(--bg-app); padding: 16px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 12px; }
 .line-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
 .line-number { font-weight: 600; font-size: 13px; color: var(--text-main); }

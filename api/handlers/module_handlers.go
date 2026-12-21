@@ -65,6 +65,9 @@ func (h *Handler) SetTenantModule(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 	h.reloadXML()
+	if key == models.ModuleSoftphone {
+		h.refreshExtensionEndpoints(tenantID, nil)
+	}
 	modules, _ := models.TenantModules(h.DB, tenantID)
 	return c.JSON(fiber.Map{"data": modules})
 }
