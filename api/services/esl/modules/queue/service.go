@@ -3,12 +3,15 @@ package queue
 import (
 	"callsign/models"
 	"callsign/services/esl"
+	"callsign/services/esl/route"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/fiorix/go-eventsocket/eventsocket"
 	log "github.com/sirupsen/logrus"
+	"gorm.io/gorm"
 )
 
 const (
@@ -105,8 +108,15 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 
 	// Find queue in database
 	db := manager.DB
+	var tenant models.Tenant
+	if err := db.Select("id").Where("domain = ?", domain).First(&tenant).Error; err != nil {
+		logger.Warnf("Queue: unknown domain %q", domain)
+		conn.Execute("hangup", "UNALLOCATED_NUMBER", false)
+		return
+	}
 	var queue models.Queue
-	if err := db.Where("(extension = ? OR name = ?) AND enabled = ?", queueName, queueName, true).First(&queue).Error; err != nil {
+	if err := db.Where("tenant_id = ? AND (extension = ? OR name = ?) AND enabled = ?",
+		tenant.ID, queueName, queueName, true).First(&queue).Error; err != nil {
 		logger.Warnf("Queue not found: %s", queueName)
 		conn.Execute("playback", "ivr/ivr-call_cannot_be_completed_as_dialed.wav", true)
 		conn.Execute("hangup", "", false)
@@ -192,6 +202,51 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		}
 	}
 	logger.WithFields(log.Fields{"result": result, "err": err}).Info("Queue: caller left queue")
+
+	// The caller waited too long (max_wait_time) or there were no agents
+	// (max_wait_time_with_no_agent): send them to the queue's exit
+	// destination. Answered calls, hangups and break-outs end here.
+	if err != nil || ev == nil {
+		return
+	}
+	reason := ev.Get("Variable_cc_cancel_reason")
+	if reason != "TIMEOUT" && reason != "NO_AGENT_TIMEOUT" {
+		return
+	}
+	app, data := exitAction(db, tenant.ID, domain, queue.ExitAction, queue.ExitDestination)
+	logger.Infof("Queue: %s, exit to %s %s", reason, app, data)
+	conn.Execute(app, data, false)
+}
+
+var dialable = regexp.MustCompile(`^[0-9*#+]+$`)
+
+// exitAction turns a queue's exit destination into a dialplan application,
+// the same way the dialplan routes destinations: entities by id or
+// extension within the tenant, voicemail through the deposit extension.
+func exitAction(db *gorm.DB, tenantID uint, domain, destType, value string) (string, string) {
+	value = strings.TrimSpace(value)
+	transfer := func(ext string) (string, string) { return "transfer", ext + " XML " + domain }
+	switch destType {
+	case "", models.DestHangup:
+		return "hangup", "NORMAL_CLEARING"
+	case models.DestVoicemail:
+		if value != "" {
+			return transfer(route.VoicemailDepositExtension(value))
+		}
+	case models.DestExternal:
+		if dialable.MatchString(value) {
+			return transfer(value)
+		}
+	default:
+		if ext, ok := models.ResolveDestinationExtension(db, tenantID, destType, value); ok {
+			return transfer(ext)
+		}
+		if destType == models.DestExtension && dialable.MatchString(value) {
+			return transfer(value)
+		}
+	}
+	log.Warnf("Queue exit destination %s %q not found in %s", destType, value, domain)
+	return "hangup", "NORMAL_CLEARING"
 }
 
 // offerCallback offers the caller a callback and schedules it if accepted.
@@ -388,9 +443,11 @@ func (s *Service) SetAgentStatus(agentID uint, status models.AgentStatus) error 
 		return fmt.Errorf("agent not found: %w", err)
 	}
 
-	// Update in DB
-	agent.Status = status
-	if err := db.Save(&agent).Error; err != nil {
+	// Every row for this agent (one per queue) shares mod_callcenter's
+	// single status.
+	if err := db.Model(&models.QueueAgent{}).
+		Where("tenant_id = ? AND agent_name = ?", agent.TenantID, agent.AgentName).
+		Update("status", status).Error; err != nil {
 		return err
 	}
 

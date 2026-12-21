@@ -230,7 +230,7 @@ import {
   Voicemail as VoicemailIcon, Search as SearchIcon, Download as DownloadIcon,
   Play as PlayIcon, Pause as PauseIcon, X as XIcon
 } from 'lucide-vue-next'
-import { cdrAPI } from '@/services/api'
+import { cdrAPI, extensionsAPI } from '@/services/api'
 
 const toast = inject('toast')
 const isLoading = ref(false)
@@ -249,23 +249,34 @@ const filters = ref({
   direction: ''
 })
 
-const extensions = ['101', '102', '103', '104', '105', '200', '201']
+const extensions = ref([])
 const records = ref([])
 
 onMounted(async () => {
-  await fetchCDR()
+  await Promise.all([fetchCDR(), loadExtensions()])
+})
+
+const loadExtensions = async () => {
+  try {
+    const res = await extensionsAPI.list()
+    extensions.value = (res.data || []).map(e => e.extension).filter(Boolean).sort()
+  } catch {
+    extensions.value = []
+  }
+}
+
+// Server-side filters, shared by the list and the export.
+const queryParams = () => ({
+  extension: filters.value.extension || undefined,
+  start_date: filters.value.startDate || undefined,
+  end_date: filters.value.endDate || undefined,
+  direction: filters.value.direction || undefined,
 })
 
 async function fetchCDR() {
   isLoading.value = true
   try {
-    const response = await cdrAPI.list({
-      page: currentPage.value,
-      extension: filters.value.extension,
-      start_date: filters.value.startDate,
-      end_date: filters.value.endDate,
-      direction: filters.value.direction,
-    })
+    const response = await cdrAPI.list({ page: currentPage.value, ...queryParams() })
     records.value = (response.data || []).map(r => ({
       id: r.id,
       direction: r.direction || 'inbound',
@@ -365,8 +376,17 @@ const downloadRecording = () => {
 
 const exportCSV = async () => {
   try {
-    await cdrAPI.export(filters.value)
-    toast?.success('CDR exported to CSV')
+    const res = await cdrAPI.export(queryParams())
+    const blob = res.data instanceof Blob ? res.data : new Blob([res.data], { type: 'text/csv' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `call-records-${new Date().toISOString().slice(0, 10)}.csv`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+    toast?.success('Call records exported')
   } catch (error) {
     toast?.error(error.message, 'Failed to export CDR')
   }

@@ -242,56 +242,30 @@ func handleRecord(ctx *ExecutionContext) {
 
 // handleQueueLogin handles agent login feature code (*90 by default)
 func handleQueueLogin(ctx *ExecutionContext) {
-	var agent models.QueueAgent
-	// Find agent by matching the caller's extension within this tenant
-	if err := ctx.DB.Where("tenant_id = ? AND contact LIKE ?", ctx.TenantID, "%"+ctx.CallerID+"%").
-		First(&agent).Error; err != nil {
-		// No agent found — try by agent_name matching extension@domain
-		agentName := fmt.Sprintf("%s@%s", ctx.CallerID, ctx.Domain)
-		if err2 := ctx.DB.Where("tenant_id = ? AND agent_name = ?", ctx.TenantID, agentName).
-			First(&agent).Error; err2 != nil {
-			ctx.Conn.Execute("playback", "ivr/ivr-not_authorized.wav", true)
-			return
-		}
-	}
-
-	// Update status in DB
-	agent.Status = models.AgentStatusAvailable
-	ctx.DB.Save(&agent)
-
-	// Sync to FreeSWITCH
-	manager := ctx.Service.Manager()
-	if manager != nil && manager.Client != nil {
-		manager.Client.API(fmt.Sprintf("callcenter_config agent set status %s 'Available'", agent.AgentName))
-	}
-
-	ctx.Conn.Execute("playback", "ivr/ivr-agent_logged_in.wav", true)
+	setQueueAgentStatus(ctx, models.AgentStatusAvailable, "ivr/ivr-agent_logged_in.wav")
 }
 
 // handleQueueLogout handles agent logout feature code (*91 by default)
 func handleQueueLogout(ctx *ExecutionContext) {
-	var agent models.QueueAgent
-	if err := ctx.DB.Where("tenant_id = ? AND contact LIKE ?", ctx.TenantID, "%"+ctx.CallerID+"%").
-		First(&agent).Error; err != nil {
-		agentName := fmt.Sprintf("%s@%s", ctx.CallerID, ctx.Domain)
-		if err2 := ctx.DB.Where("tenant_id = ? AND agent_name = ?", ctx.TenantID, agentName).
-			First(&agent).Error; err2 != nil {
-			ctx.Conn.Execute("playback", "ivr/ivr-not_authorized.wav", true)
-			return
-		}
+	setQueueAgentStatus(ctx, models.AgentStatusLoggedOut, "ivr/ivr-agent_logged_out.wav")
+}
+
+// setQueueAgentStatus sets the calling extension's agent status. The agent
+// is ext@domain; it has one row per queue it serves, and all of them change
+// together because mod_callcenter has a single status per agent.
+func setQueueAgentStatus(ctx *ExecutionContext, status models.AgentStatus, prompt string) {
+	agentName := fmt.Sprintf("%s@%s", ctx.CallerID, ctx.Domain)
+	res := ctx.DB.Model(&models.QueueAgent{}).
+		Where("tenant_id = ? AND agent_name = ?", ctx.TenantID, agentName).
+		Update("status", status)
+	if res.Error != nil || res.RowsAffected == 0 {
+		ctx.Conn.Execute("playback", "ivr/ivr-not_authorized.wav", true)
+		return
 	}
-
-	// Update status in DB
-	agent.Status = models.AgentStatusLoggedOut
-	ctx.DB.Save(&agent)
-
-	// Sync to FreeSWITCH
-	manager := ctx.Service.Manager()
-	if manager != nil && manager.Client != nil {
-		manager.Client.API(fmt.Sprintf("callcenter_config agent set status %s 'Logged Out'", agent.AgentName))
+	if manager := ctx.Service.Manager(); manager != nil && manager.Client != nil {
+		manager.Client.API(fmt.Sprintf("callcenter_config agent set status %s '%s'", agentName, status))
 	}
-
-	ctx.Conn.Execute("playback", "ivr/ivr-agent_logged_out.wav", true)
+	ctx.Conn.Execute("playback", prompt, true)
 }
 
 // handleSpeedDial handles speed dial feature code (*0X)
