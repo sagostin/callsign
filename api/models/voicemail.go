@@ -1,6 +1,7 @@
 package models
 
 import (
+	"os"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,7 +22,7 @@ type VoicemailBox struct {
 	Extension   string `json:"extension" gorm:"index;not null"` // Extension number
 
 	// Authentication
-	Password string `json:"-"` // PIN (stored hashed)
+	Password string `json:"-"` // PIN (plain digits, like FusionPBX; entered on the phone)
 
 	// Notifications
 	Email              string `json:"email"`
@@ -95,4 +96,31 @@ func (v *VoicemailMessage) MarkAsRead(db *gorm.DB) error {
 	v.IsNew = false
 	v.ReadAt = &now
 	return db.Save(v).Error
+}
+
+// Recount sets the box's new/saved counters from its messages and returns
+// them. Counters are derived rather than incremented so they can't drift
+// (deletes, forwards and the portal all change messages).
+func (b *VoicemailBox) Recount(db *gorm.DB) (newMsgs, savedMsgs int) {
+	var n, s int64
+	db.Model(&VoicemailMessage{}).Where("box_id = ? AND is_new = ?", b.ID, true).Count(&n)
+	db.Model(&VoicemailMessage{}).Where("box_id = ? AND is_new = ?", b.ID, false).Count(&s)
+	b.NewMessages, b.SavedMessages = int(n), int(s)
+	db.Model(&VoicemailBox{}).Where("id = ?", b.ID).
+		Updates(map[string]interface{}{"new_messages": b.NewMessages, "saved_messages": b.SavedMessages})
+	return b.NewMessages, b.SavedMessages
+}
+
+// RemoveVoicemailFileIfUnused deletes a message's audio file unless another
+// message still points at it (forwarded copies share the file). Call it
+// after deleting the message row.
+func RemoveVoicemailFileIfUnused(db *gorm.DB, path string) {
+	if path == "" {
+		return
+	}
+	var n int64
+	db.Model(&VoicemailMessage{}).Where("file_path = ?", path).Count(&n)
+	if n == 0 {
+		os.Remove(path)
+	}
 }

@@ -142,7 +142,7 @@ const loadMessages = async () => {
     }
     
     const response = await voicemailAPI.listMessages(extension)
-    messages.value = response.data?.data || []
+    messages.value = response.data || []
   } catch (error) {
     console.error('Failed to load voicemail messages:', error)
   } finally {

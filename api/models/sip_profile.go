@@ -20,7 +20,9 @@ type SIPProfile struct {
 	ProfileName string `json:"profile_name" gorm:"uniqueIndex;not null"` // e.g., "internal", "external"
 	Alias       string `json:"alias"`                                    // Friendly display name, e.g., "Primary Internal", "Trunk Gateway"
 	Description string `json:"description"`
-	Enabled     bool   `json:"enabled" gorm:"default:true"`
+	// No gorm default: GORM replaces a false with the column default on insert,
+	// so false could never be stored. Handlers default omitted values instead.
+	Enabled bool `json:"enabled"`
 
 	// Usage type determines context and auth behavior
 	// - "internal" = registrations from extensions, uses tenant context, auth required
@@ -50,7 +52,7 @@ type SIPProfileSetting struct {
 	SIPProfileUUID uuid.UUID `json:"sip_profile_uuid" gorm:"type:uuid;index"`
 	SettingName    string    `json:"setting_name" gorm:"not null"`
 	SettingValue   string    `json:"setting_value"`
-	Enabled        bool      `json:"enabled" gorm:"default:true"`
+	Enabled        bool      `json:"enabled"` // no gorm default: see SIPProfile.Enabled
 }
 
 // SIPProfileDomain represents domains associated with a SIP profile
@@ -58,8 +60,8 @@ type SIPProfileDomain struct {
 	ID             uint      `json:"id" gorm:"primaryKey"`
 	SIPProfileUUID uuid.UUID `json:"sip_profile_uuid" gorm:"type:uuid;index"`
 	DomainName     string    `json:"domain_name" gorm:"not null"` // e.g., "all" or specific domain
-	Alias          bool      `json:"alias" gorm:"default:true"`
-	Parse          bool      `json:"parse" gorm:"default:true"`
+	Alias          bool      `json:"alias"`                       // no gorm default: see SIPProfile.Enabled
+	Parse          bool      `json:"parse"`
 }
 
 // SofiaGlobalSetting represents global Sofia settings
@@ -67,7 +69,7 @@ type SofiaGlobalSetting struct {
 	ID           uint   `json:"id" gorm:"primaryKey"`
 	SettingName  string `json:"setting_name" gorm:"uniqueIndex;not null"`
 	SettingValue string `json:"setting_value"`
-	Enabled      bool   `json:"enabled" gorm:"default:true"`
+	Enabled      bool   `json:"enabled"` // no gorm default: see SIPProfile.Enabled
 	Description  string `json:"description"`
 }
 
@@ -287,11 +289,14 @@ func EnsureDefaultProfiles(db *gorm.DB) error {
 			return err
 		}
 
-		// Create default domain (all, with alias+parse for dynamic gateway loading)
+		// Default domain "all": parse=true loads the profile's gateways from
+		// the directory (purpose=gateways). alias=true maps every directory
+		// domain to this profile, which only one profile can own, so only
+		// "internal" (the one phones register to) gets it, as in FusionPBX.
 		domain := SIPProfileDomain{
 			SIPProfileUUID: profile.UUID,
 			DomainName:     "all",
-			Alias:          true,
+			Alias:          p.Name == "internal",
 			Parse:          true,
 		}
 		if err := db.Create(&domain).Error; err != nil {

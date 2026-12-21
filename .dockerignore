@@ -1,0 +1,5 @@
+# Only the freeswitch image builds from the repo root (api/ and ui/ use their
+# own folders as context). Send it just the files it copies.
+*
+!docker/freeswitch/
+!install/freeswitch/etc/

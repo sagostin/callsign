@@ -268,7 +268,7 @@ const loadStats = async () => {
 const loadExtensions = async () => {
   try {
     const response = await extensionsAPI.list()
-    extensionsList.value = response.data?.data || []
+    extensionsList.value = response.data || []
   } catch (err) {
     console.error('Failed to load extensions:', err)
   }

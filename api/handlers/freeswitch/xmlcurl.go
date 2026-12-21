@@ -3,6 +3,7 @@ package freeswitch
 import (
 	"callsign/config"
 	"callsign/services/xmlcache"
+	"crypto/subtle"
 	"encoding/base64"
 	"net/http"
 	"os"
@@ -42,6 +43,9 @@ type XMLCurlRequest struct {
 	Action     string `form:"action"`
 	Purpose    string `form:"purpose"`
 	SIPProfile string `form:"sip_profile"`
+	// Profile is sent by mod_sofia on its own lookups (purpose=gateways,
+	// nightmare_xfer); sip_profile is only present on call-related requests.
+	Profile string `form:"profile"`
 
 	// SIP Auth fields
 	SIPAuthUsername string `form:"sip_auth_username"`
@@ -103,6 +107,7 @@ func (h *FSHandler) HandleXMLCurl(c *fiber.Ctx) error {
 		Action:     c.FormValue("action"),
 		Purpose:    c.FormValue("purpose"),
 		SIPProfile: c.FormValue("sip_profile"),
+		Profile:    c.FormValue("profile"),
 
 		// SIP Auth fields
 		SIPAuthUsername: c.FormValue("sip_auth_username"),
@@ -113,16 +118,20 @@ func (h *FSHandler) HandleXMLCurl(c *fiber.Ctx) error {
 		IP:              c.FormValue("ip"),
 
 		// Dialplan fields
-		Context:           c.FormValue("context"),
-		DestinationNumber: c.FormValue("destination_number"),
-		CallerIDName:      c.FormValue("caller_id_name"),
-		CallerIDNumber:    c.FormValue("caller_id_number"),
-		ChannelUUID:       c.FormValue("uuid"),
-		ChannelName:       c.FormValue("chan_name"),
-		NetworkAddr:       c.FormValue("network_addr"),
-		ANI:               c.FormValue("ani"),
-		RDNIS:             c.FormValue("rdnis"),
-		Source:            c.FormValue("source"),
+		// mod_dialplan_xml posts the channel's event headers: the caller
+		// profile as Hunt-* (the one being routed) and Caller-*, plus
+		// Unique-ID and variable_*. The short names are kept for callers
+		// that post them directly.
+		Context:           formFirst(c, "context", "Hunt-Context", "Caller-Context"),
+		DestinationNumber: formFirst(c, "destination_number", "Hunt-Destination-Number", "Caller-Destination-Number"),
+		CallerIDName:      formFirst(c, "caller_id_name", "Hunt-Caller-ID-Name", "Caller-Caller-ID-Name"),
+		CallerIDNumber:    formFirst(c, "caller_id_number", "Hunt-Caller-ID-Number", "Caller-Caller-ID-Number"),
+		ChannelUUID:       formFirst(c, "uuid", "Unique-ID", "Hunt-Unique-ID", "Caller-Unique-ID"),
+		ChannelName:       formFirst(c, "chan_name", "Hunt-Channel-Name", "Channel-Name"),
+		NetworkAddr:       formFirst(c, "network_addr", "Hunt-Network-Addr", "Caller-Network-Addr"),
+		ANI:               formFirst(c, "ani", "Hunt-ANI", "Caller-ANI"),
+		RDNIS:             formFirst(c, "rdnis", "Hunt-RDNIS", "Caller-RDNIS"),
+		Source:            formFirst(c, "source", "Hunt-Source", "Caller-Source"),
 
 		// FreeSWITCH info
 		FreeSwitchHostname: c.FormValue("FreeSWITCH-Hostname"),
@@ -218,44 +227,19 @@ func (h *FSHandler) CacheStats(c *fiber.Ctx) error {
 	return c.JSON(h.Cache.Stats())
 }
 
-// isLocalhost checks whether an IP address is a loopback / localhost address.
-// Handles IPv4 (127.x.x.x), IPv6 (::1, [::1]), and IPv6-mapped IPv4
-// (::ffff:127.0.0.1) which Docker host-network mode commonly returns.
-func isLocalhost(ip string) bool {
-	return strings.HasPrefix(ip, "127.") ||
-		ip == "::1" || ip == "[::1]" ||
-		ip == "localhost" ||
-		strings.HasPrefix(ip, "::ffff:127.") ||
-		strings.HasPrefix(ip, "[::ffff:127.")
-}
-
 // AuthMiddleware provides Basic Auth for FreeSWITCH endpoints
 func FreeSwitchAuthMiddleware(cfg *config.Config) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		// Check for API key in config
+		// The key is required at startup (config.Validate). There are no
+		// shortcuts by source address or User-Agent: behind the reverse proxy
+		// every request appears to come from 127.0.0.1, and a User-Agent is
+		// whatever the caller sends. These endpoints return SIP credentials
+		// and gateway passwords.
 		expectedKey := cfg.FreeSwitchAPIKey
-		if expectedKey == "" {
-			// No API key configured, allow all requests
-			log.Debug("FreeSWITCH auth: No API key configured, allowing request")
-			return c.Next()
-		}
-
-		// Allow localhost connections without auth for internal FreeSWITCH
 		remoteAddr := c.IP()
-		if isLocalhost(remoteAddr) {
-			log.WithField("remote", remoteAddr).Debug("FreeSWITCH auth: Localhost connection, allowing request")
-			return c.Next()
-		}
-
-		// Also allow if the request comes from the known FreeSWITCH user-agent
-		// on the loopback interface (fallback for unusual IP representations)
-		ua := c.Get("User-Agent")
-		if strings.HasPrefix(ua, "freeswitch-xml") {
-			log.WithFields(log.Fields{
-				"remote":     remoteAddr,
-				"user_agent": ua,
-			}).Info("FreeSWITCH auth: Allowing request from FreeSWITCH user-agent")
-			return c.Next()
+		if expectedKey == "" {
+			log.Error("FreeSWITCH auth: FREESWITCH_API_KEY is not set; rejecting request")
+			return unauthorized(c)
 		}
 
 		// Get Authorization header
@@ -291,7 +275,7 @@ func FreeSwitchAuthMiddleware(cfg *config.Config) fiber.Handler {
 
 		// Password is the API key
 		password := credentials[colonIdx+1:]
-		if password != expectedKey {
+		if subtle.ConstantTimeCompare([]byte(password), []byte(expectedKey)) != 1 {
 			log.WithField("remote", remoteAddr).Warn("FreeSWITCH auth: Invalid API key")
 			return unauthorized(c)
 		}
@@ -442,4 +426,14 @@ func (h *FSHandler) ReadConfigFile(c *fiber.Ctx) error {
 		"size":    info.Size(),
 		"content": string(content),
 	})
+}
+
+// formFirst returns the first non-empty form value among keys.
+func formFirst(c *fiber.Ctx, keys ...string) string {
+	for _, k := range keys {
+		if v := c.FormValue(k); v != "" {
+			return v
+		}
+	}
+	return ""
 }

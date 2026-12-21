@@ -2,14 +2,55 @@
   <div class="view-header">
     <div class="header-content">
       <h2>Security</h2>
-      <p class="text-muted text-sm">Monitor and manage security threats, banned IPs, and fail2ban status.</p>
+      <p class="text-muted text-sm">IPs blocked after repeated SIP authentication failures or scanner calls.</p>
     </div>
     <div class="header-actions">
-      <button class="btn-secondary" @click="loadBannedIPs">
+      <button class="btn-secondary" @click="loadAll">
         <RefreshCwIcon class="btn-icon" /> Refresh
       </button>
     </div>
   </div>
+
+  <!-- Sentry status -->
+  <div class="sentry-status" :class="sentryClass">
+    <template v-if="!sentry">Loading IP sentry status…</template>
+    <template v-else-if="!sentry.enabled">
+      The IP sentry is off (<code>SENTRY_ENABLED=false</code>). Only fail2ban bans reported from the host are shown.
+    </template>
+    <template v-else-if="!sentry.enforcing">
+      Detection only: the sentry records bans but does not block traffic
+      (<code>SENTRY_BACKEND=log-only</code>). Set it to <code>nft</code> or <code>ipset</code> to enforce.
+    </template>
+    <template v-else>
+      Enforcing with <strong>{{ sentry.backend }}</strong>:
+      {{ sentry.fail_threshold }} failures within {{ sentry.fail_window }} bans an IP for
+      {{ (sentry.ban_durations || []).join(', then ') }}, then permanently.
+      <span v-if="sentry.enforce_errors > 0" class="text-bad"> {{ sentry.enforce_errors }} firewall error(s) — check the API logs.</span>
+    </template>
+  </div>
+
+  <!-- Manual ban -->
+  <form v-if="sentry && sentry.enabled" class="ban-form" @submit.prevent="banIP">
+    <h2 class="ban-form-title">Ban an address</h2>
+    <label class="field field-ip">
+      <span class="form-label">IP address</span>
+      <input v-model.trim="banForm.ip" placeholder="203.0.113.7" class="input font-mono" required autocomplete="off" spellcheck="false" />
+    </label>
+    <label class="field field-reason">
+      <span class="form-label">Reason <span class="optional">optional</span></span>
+      <input v-model.trim="banForm.reason" placeholder="Shown in the ban history" class="input" />
+    </label>
+    <label class="field field-duration">
+      <span class="form-label">Duration</span>
+      <select v-model="banForm.duration" class="input">
+        <option value="1h">1 hour</option>
+        <option value="24h">24 hours</option>
+        <option value="168h">7 days</option>
+        <option value="">Permanent</option>
+      </select>
+    </label>
+    <button type="submit" class="btn btn-danger ban-submit" :disabled="banning">{{ banning ? 'Banning…' : 'Ban IP' }}</button>
+  </form>
 
   <!-- Stats Row -->
   <div class="stats-row">
@@ -67,13 +108,16 @@
       <template #banned_at="{ value }">
         <span class="text-muted">{{ formatDate(value) }}</span>
       </template>
+      <template #expires_at="{ value, row }">
+        <span class="text-muted">{{ row.status !== 'banned' ? '—' : (value ? formatDate(value) : 'Never') }}</span>
+      </template>
       <template #status="{ value }">
         <StatusBadge :status="value === 'banned' ? 'Banned' : 'Unbanned'" />
       </template>
       <template #actions="{ row }">
-        <button 
-          v-if="row.status === 'banned'" 
-          class="btn-sm btn-danger" 
+        <button
+          v-if="row.status === 'banned'"
+          class="btn-sm btn-danger"
           @click="unbanIP(row)"
         >
           <UnlockIcon class="icon-xs" /> Unban
@@ -91,9 +135,9 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import { 
-  RefreshCw as RefreshCwIcon, 
+import { ref, reactive, computed, onMounted } from 'vue'
+import {
+  RefreshCw as RefreshCwIcon,
   ShieldAlert as ShieldAlertIcon,
   ShieldCheck as ShieldCheckIcon,
   Activity as ActivityIcon,
@@ -106,6 +150,14 @@ import { systemAPI } from '../../services/api'
 const loading = ref(false)
 const bannedIPs = ref([])
 const statusFilter = ref('banned')
+const sentry = ref(null)
+const banning = ref(false)
+const banForm = reactive({ ip: '', reason: '', duration: '24h' })
+
+const sentryClass = computed(() => {
+  if (!sentry.value || !sentry.value.enabled) return 'is-off'
+  return sentry.value.enforcing ? 'is-on' : 'is-warn'
+})
 
 const columns = [
   { key: 'ip', label: 'IP Address', width: '150px' },
@@ -113,6 +165,7 @@ const columns = [
   { key: 'reason', label: 'Reason', width: '200px' },
   { key: 'failures', label: 'Failures', width: '80px' },
   { key: 'banned_at', label: 'Banned At', width: '180px' },
+  { key: 'expires_at', label: 'Expires', width: '180px' },
   { key: 'status', label: 'Status', width: '100px' },
   { key: 'actions', label: '', width: '100px' }
 ]
@@ -122,13 +175,16 @@ const filteredIPs = computed(() => {
   return bannedIPs.value.filter(ip => ip.status === statusFilter.value)
 })
 
-const bannedCount = computed(() => 
+const bannedCount = computed(() =>
   bannedIPs.value.filter(ip => ip.status === 'banned').length
 )
 
-const unbannedCount = computed(() => 
-  bannedIPs.value.filter(ip => ip.status === 'unbanned').length
-)
+const unbannedCount = computed(() => {
+  const today = new Date().toDateString()
+  return bannedIPs.value.filter(ip =>
+    ip.status === 'unbanned' && ip.unbanned_at && new Date(ip.unbanned_at).toDateString() === today
+  ).length
+})
 
 const totalBans = computed(() => bannedIPs.value.length)
 
@@ -136,7 +192,7 @@ const loadBannedIPs = async () => {
   loading.value = true
   try {
     const response = await systemAPI.listBannedIPs({ status: 'all' })
-    bannedIPs.value = response.data.data || []
+    bannedIPs.value = response.data || []
   } catch (error) {
     console.error('Failed to load banned IPs:', error)
   } finally {
@@ -144,15 +200,44 @@ const loadBannedIPs = async () => {
   }
 }
 
+const loadStatus = async () => {
+  try {
+    const response = await systemAPI.getSecurityStatus()
+    sentry.value = response.data || { enabled: false }
+  } catch (error) {
+    console.error('Failed to load sentry status:', error)
+    sentry.value = { enabled: false }
+  }
+}
+
+const loadAll = () => Promise.all([loadStatus(), loadBannedIPs()])
+
+const apiError = (error) => error.response?.data?.error || error.message
+
+const banIP = async () => {
+  if (!banForm.ip) return
+  banning.value = true
+  try {
+    await systemAPI.banIP({ ip: banForm.ip, reason: banForm.reason, duration: banForm.duration })
+    banForm.ip = ''
+    banForm.reason = ''
+    await loadAll()
+  } catch (error) {
+    alert('Failed to ban IP: ' + apiError(error))
+  } finally {
+    banning.value = false
+  }
+}
+
 const unbanIP = async (ip) => {
   if (!confirm(`Unban IP ${ip.ip}? This will allow traffic from this IP again.`)) return
-  
+
   try {
     await systemAPI.unbanIP(ip.ip)
-    ip.status = 'unbanned'
+    await loadAll()
   } catch (error) {
     console.error('Failed to unban IP:', error)
-    alert('Failed to unban IP: ' + error.message)
+    alert('Failed to unban IP: ' + apiError(error))
   }
 }
 
@@ -163,7 +248,7 @@ const formatDate = (dateStr) => {
 }
 
 onMounted(() => {
-  loadBannedIPs()
+  loadAll()
 })
 </script>
 
@@ -176,6 +261,50 @@ onMounted(() => {
 }
 .header-content h2 { margin: 0 0 4px 0; font-size: 24px; font-weight: 600; }
 .header-content p { margin: 0; }
+
+.sentry-status {
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  font-size: 13px;
+  background: var(--bg-secondary);
+}
+.sentry-status.is-on { border-color: #86efac; background: #f0fdf4; }
+.sentry-status.is-warn { border-color: #fcd34d; background: #fffbeb; }
+.sentry-status code { font-size: 12px; }
+
+.ban-form {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(200px, 2fr) 150px auto;
+  align-items: end;
+  gap: var(--spacing-3);
+  margin-bottom: var(--spacing-6);
+  padding: var(--spacing-4);
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+}
+.ban-form-title {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--font-semibold);
+  color: var(--text-primary);
+}
+.ban-form .field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+.ban-form .form-label { margin: 0; }
+.ban-form .optional { font-weight: var(--font-normal); color: var(--text-muted); }
+.ban-submit { height: 38px; }
+
+@media (max-width: 768px) {
+  .ban-form { grid-template-columns: 1fr; }
+}
 
 .stats-row {
   display: flex;

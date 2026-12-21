@@ -323,7 +323,7 @@ const getOwnerId = () => props.extensionId || props.profileId
 const loadRules = async () => {
   try {
     const response = await props.api.listCallRules(getOwnerId())
-    rules.value = response.data?.data || []
+    rules.value = response.data || []
   } catch (e) {
     console.error('Failed to load call handling rules', e)
   }

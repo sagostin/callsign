@@ -3,8 +3,8 @@
     <!-- View Header -->
     <div class="view-header">
       <div class="view-header-content">
-        <h1 class="view-header-title">System Overview</h1>
-        <p class="view-header-subtitle">Real-time system status and metrics</p>
+        <h1 class="view-header-title">Dashboard</h1>
+        <p class="view-header-subtitle">Live calls, registrations and alerts for this tenant</p>
       </div>
       <div class="view-header-actions">
         <button class="btn btn-secondary" @click="refreshData">

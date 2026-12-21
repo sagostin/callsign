@@ -3,11 +3,9 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	emailsvc "callsign/services/email"
 	"encoding/json"
-	"fmt"
-	"log"
 	"net/http"
-	"net/smtp"
 
 	"github.com/gofiber/fiber/v2"
 )
@@ -67,17 +65,26 @@ func (h *Handler) GetTenantSettings(c *fiber.Ctx) error {
 		json.Unmarshal([]byte(tenant.Settings), &settings)
 	}
 
+	// Secrets are write-only: the UI gets whether one is set, never its
+	// value. An empty value on save keeps the stored one.
+	smtpSet := settings.SMTPPassword != ""
+	tokenSet := settings.MessagingAuthToken != ""
+	settings.SMTPPassword = ""
+	settings.MessagingAuthToken = ""
+
 	return c.JSON(fiber.Map{
 		"data": fiber.Map{
-			"id":                   tenant.ID,
-			"uuid":                 tenant.UUID.String(),
-			"name":                 tenant.Name,
-			"domain":               tenant.Domain,
-			"settings":             settings,
-			"ssl_enabled":          tenant.SSLEnabled,
-			"ssl_domain":           tenant.SSLDomain,
-			"provisioning_secret":  tenant.ProvisioningSecret,
-			"provisioning_enabled": tenant.ProvisioningEnabled,
+			"smtp_password_set":        smtpSet,
+			"messaging_auth_token_set": tokenSet,
+			"id":                       tenant.ID,
+			"uuid":                     tenant.UUID.String(),
+			"name":                     tenant.Name,
+			"domain":                   tenant.Domain,
+			"settings":                 settings,
+			"ssl_enabled":              tenant.SSLEnabled,
+			"ssl_domain":               tenant.SSLDomain,
+			"provisioning_secret":      tenant.ProvisioningSecret,
+			"provisioning_enabled":     tenant.ProvisioningEnabled,
 		},
 	})
 }
@@ -111,14 +118,29 @@ func (h *Handler) UpdateTenantSettings(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
 
-	log.Printf("UpdateTenantSettings: Payload received: %+v", req)
+	// Keep stored secrets when the form sends them back empty (GET never
+	// returns them).
+	var current TenantSettings
+	if tenant.Settings != "" && tenant.Settings != "{}" {
+		json.Unmarshal([]byte(tenant.Settings), &current)
+	}
+	if req.TenantSettings.SMTPPassword == "" {
+		req.TenantSettings.SMTPPassword = current.SMTPPassword
+	}
+	if req.TenantSettings.MessagingAuthToken == "" {
+		req.TenantSettings.MessagingAuthToken = current.MessagingAuthToken
+	}
 
 	// Update top-level tenant fields if provided
 	if req.TenantName != nil {
-		log.Printf("UpdateTenantSettings: Updating Name to %s", *req.TenantName)
 		tenant.Name = *req.TenantName
 	}
-	if req.Domain != nil {
+	// The domain is the tenant's SIP realm and dialplan context; changing it
+	// re-homes every phone and route, so only a system admin may.
+	if req.Domain != nil && *req.Domain != tenant.Domain {
+		if middleware.GetRole(c) != models.RoleSystemAdmin {
+			return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Only a system admin can change the tenant domain"})
+		}
 		tenant.Domain = *req.Domain
 	}
 	if req.SSLDomain != nil {
@@ -301,65 +323,34 @@ func (h *Handler) TestTenantSMTP(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Tenant not found"})
 	}
 
-	// Parse settings to get SMTP config
-	var settings TenantSettings
-	if tenant.Settings != "" && tenant.Settings != "{}" {
-		json.Unmarshal([]byte(tenant.Settings), &settings)
-	}
-
-	if settings.SMTPHost == "" {
+	// Test the tenant's own server, through the same code voicemail mail
+	// uses (including the chosen encryption).
+	cfg := emailsvc.TenantConfig(tenant.Settings)
+	if cfg.SMTPHost == "" || cfg.FromAddress == "" {
 		h.logWarn("SETTINGS", "TestTenantSMTP: SMTP not configured", h.reqFields(c, nil))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "SMTP not configured"})
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "SMTP host and from email are required"})
 	}
 
-	// Build SMTP address
-	smtpPort := settings.SMTPPort
-	if smtpPort == "" {
-		smtpPort = "587"
-	}
-	smtpAddr := settings.SMTPHost + ":" + smtpPort
-
-	// Determine recipient — use current user's email or a fallback
-	recipient := ""
+	// Recipient: the current user's email, else the sender address
+	recipient := cfg.FromAddress
 	if claims != nil && claims.Email != "" {
 		recipient = claims.Email
-	} else {
-		recipient = settings.SMTPFromEmail
 	}
 
-	if recipient == "" {
-		h.logWarn("SETTINGS", "TestTenantSMTP: No recipient email available", h.reqFields(c, nil))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "No recipient email available"})
-	}
-
-	// Compose test message
-	from := settings.SMTPFromEmail
-	if from == "" {
-		from = settings.SMTPUsername
-	}
-
-	msg := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: CallSign SMTP Test\r\n\r\n"+
-		"This is a test email from CallSign PBX.\r\nYour SMTP settings are working correctly.\r\n",
-		from, recipient)
-
-	// Try to send
-	var auth smtp.Auth
-	if settings.SMTPUsername != "" {
-		auth = smtp.PlainAuth("", settings.SMTPUsername, settings.SMTPPassword, settings.SMTPHost)
-	}
-
-	err := smtp.SendMail(smtpAddr, auth, from, []string{recipient}, []byte(msg))
-	if err != nil {
+	if err := emailsvc.New(cfg).SendTest(recipient); err != nil {
 		return c.Status(http.StatusBadGateway).JSON(fiber.Map{
 			"error":   "SMTP test failed",
 			"details": err.Error(),
 		})
 	}
 
-	return c.JSON(fiber.Map{
-		"message":   "Test email sent successfully",
-		"recipient": recipient,
-	})
+	resp := fiber.Map{"message": "Test email sent successfully", "recipient": recipient}
+	if h.EmailService.IsEnabled() {
+		resp["note"] = "The server's global SMTP is configured, so voicemail email uses it, not this one."
+	} else if !cfg.Enabled {
+		resp["note"] = "Turn on SMTP override to use this server for voicemail email."
+	}
+	return c.JSON(resp)
 }
 
 // GetTenantMessaging returns messaging/SMS settings

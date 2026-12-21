@@ -4,18 +4,23 @@ import (
 	"callsign/handlers/freeswitch"
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/security"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	log "github.com/sirupsen/logrus"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // =====================
@@ -102,7 +107,7 @@ func (h *Handler) UpdateTenant(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Tenant not found"})
 	}
 
-	if err := c.BodyParser(&tenant); err != nil {
+	if err := bindRecord(c, &tenant); err != nil {
 		h.logWarn("TENANT", "UpdateTenant: invalid request payload", h.reqFields(c, map[string]interface{}{"error": err.Error(), "tenant_id": id}))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
@@ -239,7 +244,7 @@ func (h *Handler) UpdateTenantProfile(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Profile not found"})
 	}
 
-	if err := c.BodyParser(&profile); err != nil {
+	if err := bindRecord(c, &profile); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
 
@@ -283,23 +288,138 @@ func (h *Handler) ListUsers(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": users})
 }
 
-func (h *Handler) CreateUser(c *fiber.Ctx) error {
+// userInput is what the users API accepts. Identity, tenant and role are
+// decided by userScope, never copied straight from the body.
+type userInput struct {
+	Username    *string          `json:"username"`
+	Email       *string          `json:"email"`
+	Password    *string          `json:"password"`
+	FirstName   *string          `json:"first_name"`
+	LastName    *string          `json:"last_name"`
+	PhoneNumber *string          `json:"phone_number"`
+	Extension   *string          `json:"extension"`
+	ExtensionID *uint            `json:"extension_id"`
+	Role        *models.UserRole `json:"role"`
+	TenantID    *uint            `json:"tenant_id"`
+	Permissions *string          `json:"permissions"`
+}
+
+// userScope returns the tenant the caller manages users in (nil for an
+// unscoped system admin, who can manage every user) and whether the caller
+// is a system admin.
+func userScope(c *fiber.Ctx) (tenant *uint, sysAdmin bool) {
+	sysAdmin = middleware.GetRole(c) == models.RoleSystemAdmin
+	if id := middleware.GetScopedTenantID(c); id > 0 {
+		return &id, sysAdmin
+	}
+	if sysAdmin {
+		return nil, true
+	}
+	zero := uint(0) // a tenant admin without a tenant manages nobody
+	return &zero, false
+}
+
+// findManagedUser loads a user the caller may manage: one in the caller's
+// tenant, and never a system admin unless the caller is one.
+func (h *Handler) findManagedUser(c *fiber.Ctx, id int) (*models.User, error) {
+	tenant, sysAdmin := userScope(c)
+	q := h.DB.Where("id = ?", id)
+	if tenant != nil {
+		q = q.Where("tenant_id = ?", *tenant)
+	}
+	if !sysAdmin {
+		q = q.Where("role <> ?", models.RoleSystemAdmin)
+	}
 	var user models.User
-	if err := c.BodyParser(&user); err != nil {
+	if err := q.First(&user).Error; err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+// applyUserInput copies the allowed fields onto user and enforces who may
+// grant which role and tenant.
+func applyUserInput(c *fiber.Ctx, user *models.User, in *userInput) error {
+	tenant, sysAdmin := userScope(c)
+	if in.Username != nil {
+		user.Username = strings.TrimSpace(*in.Username)
+	}
+	if in.Email != nil {
+		user.Email = strings.TrimSpace(*in.Email)
+	}
+	if in.FirstName != nil {
+		user.FirstName = *in.FirstName
+	}
+	if in.LastName != nil {
+		user.LastName = *in.LastName
+	}
+	if in.PhoneNumber != nil {
+		user.PhoneNumber = *in.PhoneNumber
+	}
+	if in.Extension != nil {
+		user.Extension = *in.Extension
+	}
+	if in.ExtensionID != nil {
+		user.ExtensionID = in.ExtensionID
+	}
+	if in.Role != nil {
+		switch *in.Role {
+		case models.RoleUser, models.RoleTenantAdmin:
+		case models.RoleSystemAdmin:
+			if !sysAdmin {
+				return fmt.Errorf("only a system admin can grant the system admin role")
+			}
+		default:
+			return fmt.Errorf("unknown role %q", *in.Role)
+		}
+		user.Role = *in.Role
+	}
+	if in.Permissions != nil {
+		if !sysAdmin {
+			return fmt.Errorf("only a system admin can set permissions")
+		}
+		user.Permissions = *in.Permissions
+	}
+	switch {
+	case tenant != nil:
+		user.TenantID = tenant
+	case in.TenantID != nil:
+		user.TenantID = in.TenantID
+	}
+	if user.Role == models.RoleSystemAdmin {
+		user.TenantID = nil
+	} else if user.TenantID == nil || *user.TenantID == 0 {
+		return fmt.Errorf("a tenant is required for this role")
+	}
+	if in.Password != nil && *in.Password != "" {
+		if len(*in.Password) < 8 {
+			return fmt.Errorf("password must be at least 8 characters")
+		}
+		if err := user.SetPassword(*in.Password); err != nil {
+			return fmt.Errorf("failed to set password")
+		}
+	}
+	return nil
+}
+
+func (h *Handler) CreateUser(c *fiber.Ctx) error {
+	var in userInput
+	if err := c.BodyParser(&in); err != nil {
 		h.logWarn("USER", "CreateUser: invalid request payload", h.reqFields(c, map[string]interface{}{"error": err.Error()}))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
+	if in.Username == nil || in.Email == nil || in.Password == nil || *in.Password == "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "username, email and password are required"})
+	}
 
-	// Hash password
-	if password := c.FormValue("password"); password != "" {
-		if err := user.SetPassword(password); err != nil {
-			h.logError("USER", "CreateUser: failed to hash password", h.reqFields(c, map[string]interface{}{"error": err.Error(), "username": user.Username}))
-			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to set password"})
-		}
+	user := models.User{Role: models.RoleUser}
+	if err := applyUserInput(c, &user, &in); err != nil {
+		h.logWarn("USER", "CreateUser: rejected", h.reqFields(c, map[string]interface{}{"error": err.Error()}))
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
 	if err := h.DB.Create(&user).Error; err != nil {
-		h.logError("USER", "CreateUser: failed to create user", h.reqFields(c, map[string]interface{}{"error": err.Error(), "username": user.Username, "email": user.Email}))
+		h.logError("USER", "CreateUser: failed to create user", h.reqFields(c, map[string]interface{}{"error": err.Error(), "username": user.Username}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create user"})
 	}
 
@@ -314,8 +434,8 @@ func (h *Handler) GetUser(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid user ID"})
 	}
 
-	var user models.User
-	if err := h.DB.First(&user, id).Error; err != nil {
+	user, err := h.findManagedUser(c, id)
+	if err != nil {
 		h.logWarn("USER", "GetUser: user not found", h.reqFields(c, map[string]interface{}{"user_id": id}))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "User not found"})
 	}
@@ -330,19 +450,23 @@ func (h *Handler) UpdateUser(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid user ID"})
 	}
 
-	var user models.User
-	if err := h.DB.First(&user, id).Error; err != nil {
+	user, err := h.findManagedUser(c, id)
+	if err != nil {
 		h.logWarn("USER", "UpdateUser: user not found", h.reqFields(c, map[string]interface{}{"user_id": id}))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "User not found"})
 	}
 
-	if err := c.BodyParser(&user); err != nil {
+	var in userInput
+	if err := c.BodyParser(&in); err != nil {
 		h.logWarn("USER", "UpdateUser: invalid request payload", h.reqFields(c, map[string]interface{}{"error": err.Error(), "user_id": id}))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
+	if err := applyUserInput(c, user, &in); err != nil {
+		h.logWarn("USER", "UpdateUser: rejected", h.reqFields(c, map[string]interface{}{"error": err.Error(), "user_id": id}))
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 
-	user.ID = uint(id)
-	if err := h.DB.Save(&user).Error; err != nil {
+	if err := h.DB.Omit(clause.Associations).Save(user).Error; err != nil {
 		h.logError("USER", "UpdateUser: failed to update user", h.reqFields(c, map[string]interface{}{"error": err.Error(), "user_id": id}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update user"})
 	}
@@ -358,7 +482,14 @@ func (h *Handler) DeleteUser(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid user ID"})
 	}
 
-	if err := h.DB.Delete(&models.User{}, id).Error; err != nil {
+	user, err := h.findManagedUser(c, id)
+	if err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "User not found"})
+	}
+	if user.ID == middleware.GetUserID(c) {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "You cannot delete your own account"})
+	}
+	if err := h.DB.Delete(user).Error; err != nil {
 		h.logError("USER", "DeleteUser: failed to delete user", h.reqFields(c, map[string]interface{}{"error": err.Error(), "user_id": id}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete user"})
 	}
@@ -403,6 +534,18 @@ func (h *Handler) CreateGateway(c *fiber.Ctx) error {
 			gateway.Password = pw
 		}
 	}
+	if !jsonHasKey(c.Body(), "enabled") {
+		gateway.Enabled = true
+	}
+
+	if err := validSofiaName("gateway", gateway.GatewayName); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if gateway.ProfileName != "" {
+		if err := validSofiaName("profile", gateway.ProfileName); err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
+	}
 
 	// If tenant admin, scope to their tenant
 	tenantID := middleware.GetScopedTenantID(c)
@@ -415,12 +558,13 @@ func (h *Handler) CreateGateway(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create gateway"})
 	}
 
-	// Trigger FreeSWITCH reload so new gateway is picked up
-	profileName := gateway.ProfileName
-	if profileName == "" {
-		profileName = "external"
+	// Load the new gateway: rescan adds gateways that are new in the config
+	profileName := profileOrDefault(gateway.ProfileName)
+	if gateway.Enabled {
+		h.applyGatewayChange(nil, &gatewayRef{Name: gateway.GatewayName, Profile: profileName})
+	} else {
+		h.flushXMLCache()
 	}
-	h.reloadSofia(profileName)
 	h.logInfo("GATEWAY", "CreateGateway: gateway created successfully", h.reqFields(c, map[string]interface{}{"gateway_id": gateway.ID, "gateway_name": gateway.GatewayName, "profile": profileName}))
 	return c.Status(http.StatusCreated).JSON(gateway)
 }
@@ -469,8 +613,13 @@ func (h *Handler) UpdateGateway(c *fiber.Ctx) error {
 
 	// Stash existing password before BodyParser overwrites (Password has json:"-")
 	existingPassword := gateway.Password
+	// Remember what FreeSWITCH has loaded now, to tear it down before reloading
+	var before *gatewayRef
+	if gateway.Enabled {
+		before = &gatewayRef{Name: gateway.GatewayName, Profile: profileOrDefault(gateway.ProfileName)}
+	}
 
-	if err := c.BodyParser(&gateway); err != nil {
+	if err := bindRecord(c, &gateway); err != nil {
 		h.logWarn("GATEWAY", "UpdateGateway: invalid request payload", h.reqFields(c, map[string]interface{}{"error": err.Error(), "gateway_id": id}))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
@@ -491,18 +640,27 @@ func (h *Handler) UpdateGateway(c *fiber.Ctx) error {
 	if tenantID > 0 {
 		gateway.TenantID = &tenantID // Preserve tenant ownership
 	}
+	if err := validSofiaName("gateway", gateway.GatewayName); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if gateway.ProfileName != "" {
+		if err := validSofiaName("profile", gateway.ProfileName); err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
+	}
 
 	if err := h.DB.Save(&gateway).Error; err != nil {
 		h.logError("GATEWAY", "UpdateGateway: failed to update gateway", h.reqFields(c, map[string]interface{}{"error": err.Error(), "gateway_id": id, "gateway_name": gateway.GatewayName}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update gateway"})
 	}
 
-	// Trigger FreeSWITCH reload so gateway changes are picked up
-	profileName := gateway.ProfileName
-	if profileName == "" {
-		profileName = "external"
+	// rescan alone does not change a loaded gateway: kill the old one
+	// (old name/profile), then rescan so it loads with the new settings
+	var after *gatewayRef
+	if gateway.Enabled {
+		after = &gatewayRef{Name: gateway.GatewayName, Profile: profileOrDefault(gateway.ProfileName)}
 	}
-	h.reloadSofia(profileName)
+	h.applyGatewayChange(before, after)
 	h.logInfo("GATEWAY", "UpdateGateway: gateway updated successfully", h.reqFields(c, map[string]interface{}{"gateway_id": id, "gateway_name": gateway.GatewayName}))
 	return c.JSON(gateway)
 }
@@ -533,12 +691,8 @@ func (h *Handler) DeleteGateway(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete gateway"})
 	}
 
-	// Trigger FreeSWITCH reload so gateway removal is picked up
-	profileName := gateway.ProfileName
-	if profileName == "" {
-		profileName = "external"
-	}
-	h.reloadSofia(profileName)
+	// rescan does not remove gateways: kill it
+	h.applyGatewayChange(&gatewayRef{Name: gateway.GatewayName, Profile: profileOrDefault(gateway.ProfileName)}, nil)
 	h.logInfo("GATEWAY", "DeleteGateway: gateway deleted successfully", h.reqFields(c, map[string]interface{}{"gateway_id": id, "gateway_name": gateway.GatewayName}))
 	return c.JSON(fiber.Map{"message": "Gateway deleted successfully"})
 }
@@ -710,7 +864,7 @@ func (h *Handler) UpdateBridge(c *fiber.Ctx) error {
 
 	existingPassword := bridge.Password
 
-	if err := c.BodyParser(&bridge); err != nil {
+	if err := bindRecord(c, &bridge); err != nil {
 		h.logWarn("BRIDGE", "UpdateBridge: invalid request payload", h.reqFields(c, map[string]interface{}{"error": err.Error(), "bridge_id": id}))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
@@ -779,9 +933,33 @@ func (h *Handler) DeleteBridge(c *fiber.Ctx) error {
 // - Gateways are served dynamically via directory (purpose=gateways)
 //   when profiles have parse=true on their domain definitions
 
-// writeSIPProfileToDisk writes a SIP profile XML file to the sip_profiles directory
+// purgeDeletedSIPProfile permanently removes a soft-deleted profile (and its
+// settings and domains) so its name can be reused: the unique index on
+// profile_name still counts soft-deleted rows.
+func (h *Handler) purgeDeletedSIPProfile(name string) {
+	var old models.SIPProfile
+	if err := h.DB.Unscoped().Where("profile_name = ? AND deleted_at IS NOT NULL", name).First(&old).Error; err != nil {
+		return
+	}
+	h.DB.Unscoped().Where("sip_profile_uuid = ?", old.UUID).Delete(&models.SIPProfileSetting{})
+	h.DB.Unscoped().Where("sip_profile_uuid = ?", old.UUID).Delete(&models.SIPProfileDomain{})
+	h.DB.Unscoped().Delete(&old)
+}
+
+func profileApplyMessage(restartRequired bool) string {
+	if restartRequired {
+		return "Saved. Restart the profile to apply its settings (this drops its calls and registrations)."
+	}
+	return "Saved and applied."
+}
+
+// writeSIPProfileToDisk writes a SIP profile XML file to the sip_profiles
+// directory. Disabled profiles have no file, so FreeSWITCH does not load them.
 func (h *Handler) writeSIPProfileToDisk(profile *models.SIPProfile) error {
 	writer := freeswitch.NewProfileWriter(h.Config.SIPProfilesPath)
+	if !profile.Enabled {
+		return writer.RemoveProfileFile(profile.ProfileName)
+	}
 
 	// If settings/domains are not loaded, fetch them
 	var settings []models.SIPProfileSetting
@@ -855,6 +1033,13 @@ func (h *Handler) CreateSIPProfile(c *fiber.Ctx) error {
 	if err := c.BodyParser(&input); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
+	if !jsonHasKey(c.Body(), "enabled") {
+		input.Enabled = true
+	}
+
+	if err := validSofiaName("profile", input.ProfileName); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 
 	// Stash settings/domains from payload before creating profile
 	incomingSettings := input.Settings
@@ -862,13 +1047,8 @@ func (h *Handler) CreateSIPProfile(c *fiber.Ctx) error {
 	input.Settings = nil
 	input.Domains = nil
 
-	// Check for soft-deleted profile with same name and permanently delete it
-	var existingSoftDeleted models.SIPProfile
-	if err := h.DB.Unscoped().Where("profile_name = ? AND deleted_at IS NOT NULL", input.ProfileName).First(&existingSoftDeleted).Error; err == nil {
-		h.DB.Unscoped().Where("sip_profile_uuid = ?", existingSoftDeleted.UUID).Delete(&models.SIPProfileSetting{})
-		h.DB.Unscoped().Where("sip_profile_uuid = ?", existingSoftDeleted.UUID).Delete(&models.SIPProfileDomain{})
-		h.DB.Unscoped().Delete(&existingSoftDeleted)
-	}
+	// A soft-deleted profile still holds the unique name
+	h.purgeDeletedSIPProfile(input.ProfileName)
 
 	// Create profile WITHOUT associations (prevents GORM auto-cascade duplication)
 	if err := h.DB.Omit("Settings", "Domains").Create(&input).Error; err != nil {
@@ -915,8 +1095,8 @@ func (h *Handler) CreateSIPProfile(c *fiber.Ctx) error {
 		log.Printf("Failed to write SIP profile to disk: %v", err)
 	}
 
-	// Tell FreeSWITCH to reload XML and rescan the profile
-	h.reloadSofia(input.ProfileName)
+	// A new profile has to be started; rescan only works on running ones
+	h.applyProfileChange(nil, &profileRef{Name: input.ProfileName, Enabled: input.Enabled})
 
 	return c.Status(http.StatusCreated).JSON(input)
 }
@@ -949,6 +1129,22 @@ func (h *Handler) UpdateSIPProfile(c *fiber.Ctx) error {
 	var input models.SIPProfile
 	if err := c.BodyParser(&input); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+	if err := validSofiaName("profile", input.ProfileName); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if input.ProfileName != profile.ProfileName && freeswitch.IsSystemProfile(profile.ProfileName) {
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Cannot rename system profile: " + profile.ProfileName})
+	}
+	before := &profileRef{Name: profile.ProfileName, Enabled: profile.Enabled}
+	if input.ProfileName != profile.ProfileName {
+		var taken int64
+		h.DB.Model(&models.SIPProfile{}).Where("profile_name = ?", input.ProfileName).Count(&taken)
+		if taken > 0 {
+			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "A SIP profile named " + input.ProfileName + " already exists"})
+		}
+		// A soft-deleted profile still holds the unique name
+		h.purgeDeletedSIPProfile(input.ProfileName)
 	}
 
 	// Use a transaction to ensure atomicity
@@ -1010,15 +1206,32 @@ func (h *Handler) UpdateSIPProfile(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update SIP profile: " + err.Error()})
 	}
 
+	// Re-read the saved profile: `profile` still holds the values from
+	// before the update (old name, old fields)
+	var updated models.SIPProfile
+	if err := h.DB.Preload("Settings").Preload("Domains").First(&updated, id).Error; err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to reload SIP profile"})
+	}
+
+	// A renamed profile leaves its old file behind
+	if updated.ProfileName != before.Name {
+		if err := freeswitch.NewProfileWriter(h.Config.SIPProfilesPath).RemoveProfileFile(before.Name); err != nil {
+			log.Printf("Failed to remove old SIP profile file: %v", err)
+		}
+	}
+
 	// Write updated profile XML to disk (required for Sofia X-PRE-PROCESS)
-	if err := h.writeSIPProfileToDisk(&profile); err != nil {
+	if err := h.writeSIPProfileToDisk(&updated); err != nil {
 		log.Printf("Failed to write SIP profile to disk: %v", err)
 	}
 
-	// Tell FreeSWITCH to reload XML and rescan the profile
-	h.reloadSofia(profile.ProfileName)
+	restartRequired := h.applyProfileChange(before, &profileRef{Name: updated.ProfileName, Enabled: updated.Enabled})
 
-	return c.JSON(profile)
+	return c.JSON(fiber.Map{
+		"data":             updated,
+		"restart_required": restartRequired,
+		"message":          profileApplyMessage(restartRequired),
+	})
 }
 
 func (h *Handler) DeleteSIPProfile(c *fiber.Ctx) error {
@@ -1039,7 +1252,7 @@ func (h *Handler) DeleteSIPProfile(c *fiber.Ctx) error {
 
 	// Check for associated gateways
 	var gatewayCount int64
-	h.DB.Model(&models.Gateway{}).Where("sip_profile_uuid = ?", profile.UUID).Count(&gatewayCount)
+	h.DB.Model(&models.Gateway{}).Where("profile_name = ?", profile.ProfileName).Count(&gatewayCount)
 	if gatewayCount > 0 {
 		return c.Status(http.StatusConflict).JSON(fiber.Map{
 			"error":   "Cannot delete profile",
@@ -1047,18 +1260,9 @@ func (h *Handler) DeleteSIPProfile(c *fiber.Ctx) error {
 		})
 	}
 
-	// Check for associated domains
-	var domainCount int64
-	h.DB.Model(&models.SIPProfileDomain{}).Where("sip_profile_uuid = ?", profile.UUID).Count(&domainCount)
-	if domainCount > 0 {
-		return c.Status(http.StatusConflict).JSON(fiber.Map{
-			"error":   "Cannot delete profile",
-			"message": fmt.Sprintf("Profile has %d associated domain(s). Remove them first.", domainCount),
-		})
-	}
-
-	// Delete related settings (safe to delete)
+	// Delete the profile's settings and domain entries
 	h.DB.Where("sip_profile_uuid = ?", profile.UUID).Delete(&models.SIPProfileSetting{})
+	h.DB.Where("sip_profile_uuid = ?", profile.UUID).Delete(&models.SIPProfileDomain{})
 
 	if err := h.DB.Delete(&profile).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete SIP profile"})
@@ -1069,6 +1273,9 @@ func (h *Handler) DeleteSIPProfile(c *fiber.Ctx) error {
 	if err := writer.DeleteProfile(profile.ProfileName); err != nil {
 		log.Printf("Failed to delete SIP profile from disk: %v", err)
 	}
+
+	// Removing the file does not stop a running profile
+	h.applyProfileChange(&profileRef{Name: profile.ProfileName, Enabled: profile.Enabled}, nil)
 
 	return c.JSON(fiber.Map{"message": "SIP profile deleted successfully"})
 }
@@ -1155,6 +1362,13 @@ func (h *Handler) RestartSofiaProfile(c *fiber.Ctx) error {
 	profileName := c.Params("name")
 	if profileName == "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Profile name required"})
+	}
+	if err := validSofiaName("profile", profileName); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	// A restart drops every call and registration on the profile
+	if c.Query("confirm") != "true" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Restarting a profile drops its calls and registrations; repeat with ?confirm=true"})
 	}
 
 	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
@@ -1465,7 +1679,7 @@ func (h *Handler) UpdateMessagingProvider(c *fiber.Ctx) error {
 	existingAuthToken := provider.AuthToken
 	existingWebhookSecret := provider.WebhookSecret
 
-	if err := c.BodyParser(&provider); err != nil {
+	if err := bindRecord(c, &provider); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
 
@@ -1563,7 +1777,7 @@ func (h *Handler) UpdateMessagingNumber(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Messaging number not found"})
 	}
 
-	if err := c.BodyParser(&number); err != nil {
+	if err := bindRecord(c, &number); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
 
@@ -1880,7 +2094,7 @@ func (h *Handler) UpdateACLNode(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "ACL node not found"})
 	}
 
-	if err := c.BodyParser(&node); err != nil {
+	if err := bindRecord(c, &node); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
 
@@ -1936,69 +2150,139 @@ type BannedIPRequest struct {
 	Action   string `json:"action"` // "ban" or "unban"
 }
 
-// ReportBannedIP receives reports from fail2ban when IPs are banned/unbanned
+// ReportBannedIP receives reports from fail2ban (internal API) when it bans
+// or unbans an IP on the host. fail2ban enforces these bans itself; CallSign
+// only records them so they show in the admin UI.
 func (h *Handler) ReportBannedIP(c *fiber.Ctx) error {
 	var req BannedIPRequest
 	if err := c.BodyParser(&req); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
+	if net.ParseIP(strings.TrimSpace(req.IP)) == nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "invalid ip"})
+	}
+	jail := req.Jail
+	if jail == "" || jail == security.SourceSentry || jail == security.SourceManual {
+		jail = "fail2ban"
+	}
 
 	if req.Action == "unban" {
-		// Mark IP as unbanned
+		now := time.Now()
 		h.DB.Model(&models.BannedIP{}).
-			Where("ip = ? AND status = ?", req.IP, "banned").
-			Update("status", "unbanned")
+			Where("ip = ? AND status = ? AND source = ?", req.IP, "banned", jail).
+			Updates(map[string]interface{}{"status": "unbanned", "unbanned_at": now, "unban_reason": "fail2ban"})
 		return c.JSON(fiber.Map{"message": "IP unbanned", "ip": req.IP})
 	}
 
-	// Create new ban record
 	bannedIP := models.BannedIP{
-		IP:       req.IP,
-		Source:   req.Jail,
-		Reason:   "SIP brute force attempt",
-		Failures: req.Failures,
-		Status:   "banned",
+		IP:         req.IP,
+		Source:     jail,
+		Reason:     "SIP brute force attempt (fail2ban)",
+		Failures:   req.Failures,
+		Status:     "banned",
+		TargetType: "sip",
 	}
-
 	if err := h.DB.Create(&bannedIP).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to record ban"})
 	}
-
 	return c.Status(http.StatusCreated).JSON(fiber.Map{"message": "IP banned", "data": bannedIP})
 }
 
-// ListBannedIPs returns all banned IPs
+// actorName returns the logged-in user's name for audit text
+func actorName(c *fiber.Ctx) string {
+	if claims := middleware.GetClaims(c); claims != nil {
+		return claims.Username
+	}
+	return ""
+}
+
+// GetSecurityStatus returns the IP sentry's settings and counters
+func (h *Handler) GetSecurityStatus(c *fiber.Ctx) error {
+	if h.Sentry == nil {
+		return c.JSON(fiber.Map{"data": fiber.Map{"enabled": false}})
+	}
+	return c.JSON(fiber.Map{"data": h.Sentry.Metrics()})
+}
+
+// ListBannedIPs returns banned IPs (?status=banned|unbanned|all)
 func (h *Handler) ListBannedIPs(c *fiber.Ctx) error {
 	var bannedIPs []models.BannedIP
 
 	query := h.DB.Order("banned_at DESC")
-
-	// Filter by status
 	status := c.Query("status", "banned")
 	if status != "all" {
 		query = query.Where("status = ?", status)
 	}
-
-	if err := query.Find(&bannedIPs).Error; err != nil {
+	if err := query.Limit(1000).Find(&bannedIPs).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve banned IPs"})
 	}
-
 	return c.JSON(fiber.Map{"data": bannedIPs})
 }
 
-// UnbanIP manually unbans an IP address
+type manualBanRequest struct {
+	IP       string `json:"ip"`
+	Reason   string `json:"reason"`
+	Duration string `json:"duration"` // Go duration such as "24h"; empty = permanent
+}
+
+// BanIP bans an IP manually through the IP sentry
+func (h *Handler) BanIP(c *fiber.Ctx) error {
+	if h.Sentry == nil {
+		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "IP sentry is disabled (SENTRY_ENABLED=false)"})
+	}
+	var req manualBanRequest
+	if err := c.BodyParser(&req); err != nil || strings.TrimSpace(req.IP) == "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "ip is required"})
+	}
+	var dur *time.Duration
+	if req.Duration != "" {
+		d, err := time.ParseDuration(req.Duration)
+		if err != nil || d <= 0 {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "invalid duration (e.g. \"24h\"; empty = permanent)"})
+		}
+		dur = &d
+	}
+	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		reason = "manual ban"
+	}
+	if user := actorName(c); user != "" {
+		reason += " (by " + user + ")"
+	}
+	if err := h.Sentry.BanManual(req.IP, reason, dur); err != nil {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.Status(http.StatusCreated).JSON(fiber.Map{"message": "IP banned", "ip": req.IP})
+}
+
+// UnbanIP lifts a ban. Sentry and manual bans are removed from the firewall;
+// fail2ban bans must be lifted with fail2ban on the host, which then reports
+// the unban back.
 func (h *Handler) UnbanIP(c *fiber.Ctx) error {
 	ip := c.Params("ip")
 
-	result := h.DB.Model(&models.BannedIP{}).
-		Where("ip = ? AND status = ?", ip, "banned").
-		Update("status", "unbanned")
-
-	if result.RowsAffected == 0 {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "IP not found or already unbanned"})
+	if h.Sentry != nil {
+		reason := "manual unban"
+		if user := actorName(c); user != "" {
+			reason += " by " + user
+		}
+		err := h.Sentry.Unban(ip, reason)
+		if err == nil {
+			return c.JSON(fiber.Map{"message": "IP unbanned", "ip": ip})
+		}
+		if !errors.Is(err, security.ErrNotBanned) {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
 	}
 
-	return c.JSON(fiber.Map{"message": "IP unbanned", "ip": ip})
+	var f2b models.BannedIP
+	if err := h.DB.Where("ip = ? AND status = ? AND source NOT IN ?", ip, "banned",
+		[]string{security.SourceSentry, security.SourceManual}).First(&f2b).Error; err == nil {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{
+			"error": "This IP is banned by fail2ban on the host. Run: fail2ban-client set " + f2b.Source + " unbanip " + ip,
+		})
+	}
+	return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "IP not found or already unbanned"})
 }
 
 // =====================
@@ -2401,7 +2685,7 @@ func (h *Handler) UpdateSystemNumber(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "System number not found"})
 	}
 
-	if err := c.BodyParser(&number); err != nil {
+	if err := bindRecord(c, &number); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
 
@@ -2595,7 +2879,7 @@ func (h *Handler) UpdateNumberGroup(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Number group not found"})
 	}
 
-	if err := c.BodyParser(&group); err != nil {
+	if err := bindRecord(c, &group); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
 
@@ -2736,7 +3020,7 @@ func (h *Handler) UpdateRoutingRule(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Routing rule not found"})
 	}
 
-	if err := c.BodyParser(&rule); err != nil {
+	if err := bindRecord(c, &rule); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
 

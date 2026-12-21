@@ -1,8 +1,10 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strconv"
+	"strings"
 )
 
 // Config holds all configuration for the application
@@ -32,11 +34,9 @@ type Config struct {
 	FreeSwitchPassword string
 	FreeSwitchAPIKey   string // API key for XML CURL authentication
 
-	// ESL Service Addresses (configurable)
-	ESLCallControlAddr string
-	ESLVoicemailAddr   string
-	ESLConferenceAddr  string
-	ESLQueueAddr       string
+	// ESLOutboundAddr is the single outbound ESL socket address that every
+	// call-handling module shares (FreeSWITCH connects here from the dialplan)
+	ESLOutboundAddr string
 
 	// ClickHouse settings (for CDR storage)
 	ClickHouseEnabled bool
@@ -60,6 +60,16 @@ type Config struct {
 
 	// Internal API settings
 	InternalAPIKey string // Key for internal service auth (fail2ban, etc.)
+
+	// IP sentry: bans source IPs after repeated SIP auth failures / scans
+	SentryEnabled         bool
+	SentryBackend         string // nft, ipset or log-only
+	SentryFailThreshold   int
+	SentryFailWindow      string // Go duration
+	SentryBanDurations    string // comma-separated Go durations; past the end = permanent
+	SentryWhitelist       string // comma-separated IPs/CIDRs that are never banned
+	SentryJanitorInterval string // Go duration
+	SentryCountUnrouted   bool   // count unauthenticated inbound calls with no route as failures
 
 	// Storage Paths
 	FirmwarePath       string // Path for firmware file storage
@@ -117,7 +127,7 @@ func Load() *Config {
 		JWTExpiration: getEnvAsInt("JWT_EXPIRATION_HOURS", 24),
 
 		// CORS
-		CORSOrigins: []string{getEnv("CORS_ORIGINS", "*")},
+		CORSOrigins: splitList(getEnv("CORS_ORIGINS", "")),
 
 		// FreeSWITCH - matches FREESWITCH_* from docker-compose
 		FreeSwitchHost:     getEnv("FREESWITCH_HOST", "127.0.0.1"),
@@ -125,11 +135,8 @@ func Load() *Config {
 		FreeSwitchPassword: getEnv("FREESWITCH_ESL_PASSWORD", "ClueCon"),
 		FreeSwitchAPIKey:   getEnv("FREESWITCH_API_KEY", ""),
 
-		// ESL Service Addresses
-		ESLCallControlAddr: getEnv("ESL_CALLCONTROL_ADDR", "127.0.0.1:9001"),
-		ESLVoicemailAddr:   getEnv("ESL_VOICEMAIL_ADDR", "127.0.0.2:9001"),
-		ESLConferenceAddr:  getEnv("ESL_CONFERENCE_ADDR", "127.0.0.4:9001"),
-		ESLQueueAddr:       getEnv("ESL_QUEUE_ADDR", "127.0.0.5:9001"),
+		// Outbound ESL socket shared by all modules
+		ESLOutboundAddr: getEnv("ESL_OUTBOUND_ADDR", "127.0.0.1:9001"),
 
 		// ClickHouse - matches CLICKHOUSE_* from docker-compose
 		ClickHouseEnabled: getEnvAsBool("CLICKHOUSE_ENABLED", false),
@@ -153,6 +160,15 @@ func Load() *Config {
 
 		// Internal API
 		InternalAPIKey: getEnv("INTERNAL_API_KEY", ""),
+
+		SentryEnabled:         getEnvAsBool("SENTRY_ENABLED", true),
+		SentryBackend:         getEnv("SENTRY_BACKEND", "log-only"),
+		SentryFailThreshold:   getEnvAsInt("SENTRY_FAIL_THRESHOLD", 5),
+		SentryFailWindow:      getEnv("SENTRY_FAIL_WINDOW", "60s"),
+		SentryBanDurations:    getEnv("SENTRY_BAN_DURATIONS", "10m,1h,24h"),
+		SentryWhitelist:       getEnv("SENTRY_WHITELIST", ""),
+		SentryJanitorInterval: getEnv("SENTRY_JANITOR_INTERVAL", "60s"),
+		SentryCountUnrouted:   getEnvAsBool("SENTRY_COUNT_UNROUTED", true),
 
 		// Storage Paths
 		FirmwarePath:       getEnv("FIRMWARE_PATH", "/usr/share/freeswitch/firmware"),
@@ -217,4 +233,44 @@ func getEnvAsBool(key string, defaultValue bool) bool {
 		}
 	}
 	return defaultValue
+}
+
+// splitList splits a comma-separated env value, dropping blanks.
+func splitList(v string) []string {
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// Validate refuses configurations that would leave the API open:
+//   - an empty or short JWT_SECRET lets anyone sign their own admin token;
+//   - an empty FREESWITCH_API_KEY leaves the FreeSWITCH config endpoints,
+//     which return SIP credentials and gateway passwords, open to anyone;
+//   - an empty INTERNAL_API_KEY used to fall back to a well-known default.
+//
+// configure.sh generates all three.
+func (c *Config) Validate() error {
+	var problems []string
+	if len(c.JWTSecret) < 32 {
+		problems = append(problems, "JWT_SECRET must be at least 32 characters")
+	}
+	if len(c.FreeSwitchAPIKey) < 16 {
+		problems = append(problems, "FREESWITCH_API_KEY must be at least 16 characters (FreeSWITCH sends it as the xml_curl Basic Auth password)")
+	}
+	if len(c.InternalAPIKey) < 16 {
+		problems = append(problems, "INTERNAL_API_KEY must be at least 16 characters")
+	}
+	for _, o := range c.CORSOrigins {
+		if o == "*" {
+			problems = append(problems, "CORS_ORIGINS must list origins, not \"*\" (credentials are allowed)")
+		}
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("unsafe configuration: %s; run ./configure.sh or set them in .env", strings.Join(problems, "; "))
+	}
+	return nil
 }

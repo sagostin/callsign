@@ -26,6 +26,26 @@ mkdir -p /opt/callsign/fail2ban
 cp "$SCRIPT_DIR/etc/fail2ban/action.d/callsign-report.sh" /opt/callsign/fail2ban/
 chmod +x /opt/callsign/fail2ban/callsign-report.sh
 
+# Settings for the report script: the API's INTERNAL_API_KEY, taken from the
+# CallSign .env (or CALLSIGN_ENV_FILE) when present
+ENV_SRC="${CALLSIGN_ENV_FILE:-$SCRIPT_DIR/../../.env}"
+if [ ! -f /opt/callsign/fail2ban/callsign-report.env ]; then
+    KEY=""
+    PORT=""
+    if [ -f "$ENV_SRC" ]; then
+        KEY="$(grep -E '^INTERNAL_API_KEY=' "$ENV_SRC" | head -1 | cut -d= -f2-)"
+        PORT="$(grep -E '^API_PORT=' "$ENV_SRC" | head -1 | cut -d= -f2-)"
+    fi
+    (
+        umask 077
+        printf 'CALLSIGN_API_URL=http://127.0.0.1:%s/api\nCALLSIGN_INTERNAL_KEY=%s\n' \
+            "${PORT:-8080}" "$KEY" > /opt/callsign/fail2ban/callsign-report.env
+    )
+    if [ -z "$KEY" ]; then
+        echo "WARNING: INTERNAL_API_KEY not found; set CALLSIGN_INTERNAL_KEY in /opt/callsign/fail2ban/callsign-report.env"
+    fi
+fi
+
 # Disable default sshd jail if no SSH log exists
 if [ ! -f /var/log/auth.log ] && [ ! -f /var/log/secure ]; then
     echo "Disabling default sshd jail (no SSH logs found)..."

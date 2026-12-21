@@ -7,8 +7,12 @@
     <!-- <param name="capture-server" value="udp:homer.domain.com:5060"/> -->
   </global_settings>
 
-  <!-- Profiles are loaded dynamically via xml_curl configuration binding -->
+  <!-- The CallSign API writes one file per enabled SIP profile into
+       sip_profiles/ (SIP_PROFILES_PATH) and serves gateways through the
+       directory (purpose=gateways). The xml_curl configuration binding
+       declines sofia.conf, so this file is what FreeSWITCH loads. -->
   <profiles>
+    <X-PRE-PROCESS cmd="include" data="../sip_profiles/*.xml"/>
   </profiles>
 
 </configuration>

@@ -1,27 +1,32 @@
 package esl
 
 import (
+	"callsign/services/esl/route"
 	"fmt"
+	"sort"
 	"sync"
+	"time"
 
 	"github.com/fiorix/go-eventsocket/eventsocket"
 	log "github.com/sirupsen/logrus"
 )
 
-// Service defines the interface for ESL service modules
-// Each module implements this interface to handle specific call types
+// Service defines the interface for ESL service modules.
+// All modules share one outbound socket listener; the dispatcher picks the
+// module from the callsign_app channel variable (see package route).
 type Service interface {
-	// Name returns the unique name of the service
+	// Name returns the unique name of the service. It is the value the
+	// dialplan puts in callsign_app to reach this module.
 	Name() string
-
-	// Address returns the listen address (e.g., "127.0.0.1:9001")
-	Address() string
 
 	// Init initializes the service with access to the manager
 	Init(manager *Manager) error
 
-	// Handle processes an incoming socket connection from FreeSWITCH
-	Handle(conn *eventsocket.Connection)
+	// Handle processes a call. The dispatcher has already sent "connect";
+	// info is the reply, carrying the channel's headers and variables.
+	// Handle serves one call. Execute on the Call waits for the application
+	// to finish (see Call); the module owns the call until it returns.
+	Handle(call *Call, info *eventsocket.Event)
 
 	// Shutdown gracefully shuts down the service
 	Shutdown()
@@ -30,21 +35,16 @@ type Service interface {
 // BaseService provides common functionality for services
 type BaseService struct {
 	name    string
-	address string
 	manager *Manager
 	mu      sync.RWMutex
 }
 
 // NewBaseService creates a new base service
-func NewBaseService(name, address string) *BaseService {
-	return &BaseService{
-		name:    name,
-		address: address,
-	}
+func NewBaseService(name string) *BaseService {
+	return &BaseService{name: name}
 }
 
-func (s *BaseService) Name() string    { return s.name }
-func (s *BaseService) Address() string { return s.address }
+func (s *BaseService) Name() string { return s.name }
 
 func (s *BaseService) Init(manager *Manager) error {
 	s.mu.Lock()
@@ -63,19 +63,16 @@ func (s *BaseService) Shutdown() {
 	// Override in subclasses if needed
 }
 
-// ModuleRegistry manages service modules
+// ModuleRegistry manages service modules and the shared outbound listener
 type ModuleRegistry struct {
 	services map[string]Service
-	servers  map[string]*Server
+	server   *Server
 	mu       sync.RWMutex
 }
 
 // NewModuleRegistry creates a new module registry
 func NewModuleRegistry() *ModuleRegistry {
-	return &ModuleRegistry{
-		services: make(map[string]Service),
-		servers:  make(map[string]*Server),
-	}
+	return &ModuleRegistry{services: make(map[string]Service)}
 }
 
 // Register adds a service module to the registry
@@ -89,7 +86,7 @@ func (r *ModuleRegistry) Register(service Service) error {
 	}
 
 	r.services[name] = service
-	log.Infof("Registered ESL module: %s at %s", name, service.Address())
+	log.Infof("Registered ESL module: %s", name)
 	return nil
 }
 
@@ -107,36 +104,78 @@ func (r *ModuleRegistry) InitAll(manager *Manager) error {
 	return nil
 }
 
-// StartAll starts socket servers for all registered services
-func (r *ModuleRegistry) StartAll() error {
+// StartAll starts the single outbound listener that serves every module
+func (r *ModuleRegistry) StartAll(address string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	for name, service := range r.services {
-		server := NewServer(service.Address(), service.Handle)
-		r.servers[name] = server
-
-		log.Infof("Starting ESL module server: %s at %s", name, service.Address())
-		if err := server.Start(); err != nil {
-			return fmt.Errorf("failed to start %s: %w", name, err)
-		}
+	if r.server != nil {
+		return fmt.Errorf("outbound ESL listener already started")
 	}
+	server := NewServer(address, r.dispatch)
+	if err := server.Start(); err != nil {
+		return err
+	}
+	r.server = server
+	log.Infof("Outbound ESL listener on %s serving modules: %v", address, r.namesLocked())
 	return nil
 }
 
-// StopAll stops all service servers
+// dispatch sends "connect", reads callsign_app and hands the call to that module
+func (r *ModuleRegistry) dispatch(conn *eventsocket.Connection) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			log.Errorf("ESL dispatch: module panic (recovered): %v", rec)
+			conn.Close()
+		}
+	}()
+
+	info, err := conn.Send("connect")
+	if err != nil {
+		log.Errorf("ESL dispatch: connect failed: %v", err)
+		conn.Close()
+		return
+	}
+
+	name := info.Get("Variable_" + route.VarName)
+	inferred := false
+	if name == "" {
+		name = route.Infer(info.Get)
+		inferred = true
+	}
+
+	svc := r.Get(name)
+	if svc == nil {
+		log.WithFields(log.Fields{
+			"uuid":   info.Get("Unique-Id"),
+			"module": name,
+		}).Error("ESL dispatch: no module registered for callsign_app; hanging up")
+		conn.Execute("hangup", "SERVICE_UNAVAILABLE", false)
+		conn.Close()
+		return
+	}
+
+	if inferred {
+		log.WithFields(log.Fields{
+			"uuid":   info.Get("Unique-Id"),
+			"module": name,
+		}).Debug("ESL dispatch: callsign_app not set, module inferred from channel variables")
+	}
+	svc.Handle(NewCall(conn), info)
+}
+
+// StopAll shuts down every module and the shared listener
 func (r *ModuleRegistry) StopAll() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if r.server != nil {
+		r.server.Stop(10 * time.Second)
+		r.server = nil
+	}
 	for name, service := range r.services {
 		log.Infof("Stopping ESL module: %s", name)
 		service.Shutdown()
-	}
-
-	for name, server := range r.servers {
-		log.Infof("Stopping ESL server: %s", name)
-		server.Stop()
 	}
 }
 
@@ -151,10 +190,14 @@ func (r *ModuleRegistry) Get(name string) Service {
 func (r *ModuleRegistry) List() []string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	return r.namesLocked()
+}
 
+func (r *ModuleRegistry) namesLocked() []string {
 	names := make([]string, 0, len(r.services))
 	for name := range r.services {
 		names = append(names, name)
 	}
+	sort.Strings(names)
 	return names
 }

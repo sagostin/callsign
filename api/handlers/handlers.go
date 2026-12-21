@@ -6,22 +6,26 @@ import (
 	"callsign/models"
 	"callsign/services/broadcast"
 	"callsign/services/cdr"
+	"callsign/services/email"
 	"callsign/services/esl"
 	"callsign/services/logging"
 	"callsign/services/messaging"
-	"callsign/services/email"
 	"callsign/services/websocket"
 	"callsign/services/xmlcache"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
+	"callsign/services/security"
 	"github.com/gofiber/fiber/v2"
 	fiberws "github.com/gofiber/websocket/v2"
 	log "github.com/sirupsen/logrus"
+
 	"gorm.io/gorm"
 )
 
@@ -40,6 +44,7 @@ type Handler struct {
 	XMLCache            *xmlcache.XMLCache
 	BroadcastWorker     *broadcast.BroadcastWorker
 	EmailService        *email.Service
+	Sentry              *security.Sentry // nil when the IP sentry is disabled
 }
 
 // NewHandler creates a new Handler instance
@@ -49,6 +54,11 @@ func NewHandler(db *gorm.DB, cfg *config.Config) *Handler {
 		Config: cfg,
 		Auth:   middleware.NewAuthMiddleware(cfg, db),
 	}
+}
+
+// SetSentry sets the IP sentry (nil when disabled)
+func (h *Handler) SetSentry(s *security.Sentry) {
+	h.Sentry = s
 }
 
 // SetESLManager sets the ESL manager reference
@@ -103,30 +113,6 @@ func (h *Handler) flushXMLCache() {
 // No reloadxml ESL command is sent — all config is served dynamically via mod_xml_curl.
 func (h *Handler) reloadXML() {
 	h.flushXMLCache()
-}
-
-// reloadSofia flushes the XML cache and tells FreeSWITCH to reload XML and
-// rescan the named Sofia profile so gateway/config changes take effect immediately.
-func (h *Handler) reloadSofia(profileName string) {
-	h.flushXMLCache()
-
-	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
-		log.Warn("reloadSofia: ESL not connected, skipping FreeSWITCH reload")
-		return
-	}
-
-	// Reload XML so FreeSWITCH re-reads disk config
-	if _, err := h.ESLManager.API("reloadxml"); err != nil {
-		log.WithError(err).Warn("reloadSofia: failed to send reloadxml")
-	}
-
-	// Rescan the profile to pick up gateway changes without a full restart
-	if profileName != "" {
-		cmd := fmt.Sprintf("sofia profile %s rescan", profileName)
-		if _, err := h.ESLManager.BgAPI(cmd); err != nil {
-			log.WithError(err).WithField("profile", profileName).Warn("reloadSofia: failed to rescan profile")
-		}
-	}
 }
 
 // reloadCallcenter flushes the XML cache. Callcenter config is fetched dynamically.
@@ -662,9 +648,12 @@ func (h *Handler) RequestPasswordReset(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to generate reset token"})
 	}
 
-	// Store token in database with expiration (1 hour)
+	// Store only a SHA-256 hash, so a database or log reader can't use it.
+	// The step that consumes the token must hash what the user presents and
+	// compare against this.
+	sum := sha256.Sum256([]byte(token))
 	resetToken := &models.PasswordResetToken{
-		Token:     token,
+		Token:     hex.EncodeToString(sum[:]),
 		UserID:    user.ID,
 		ExpiresAt: time.Now().Add(time.Hour),
 	}
@@ -672,12 +661,7 @@ func (h *Handler) RequestPasswordReset(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to store reset token"})
 	}
 
-	// Log token for testing purposes
-	h.logInfo("Auth", "PasswordReset", map[string]interface{}{
-		"user_id": user.ID,
-		"email":   email,
-		"token":   token,
-	})
+	h.logInfo("Auth", "PasswordReset", map[string]interface{}{"user_id": user.ID})
 
 	// Send reset email via email service
 	if h.EmailService != nil {
@@ -705,6 +689,22 @@ func generateSecureToken(length int) (string, error) {
 }
 
 // GetProfile returns the current user's profile
+// publicTenant is the part of a tenant any of its users may see: not the
+// provisioning secret (which unlocks phone configs with SIP passwords) or the
+// settings JSON (which holds SMTP and messaging credentials).
+func publicTenant(t *models.Tenant) fiber.Map {
+	if t == nil {
+		return nil
+	}
+	return fiber.Map{
+		"id":      t.ID,
+		"uuid":    t.UUID,
+		"name":    t.Name,
+		"domain":  t.Domain,
+		"enabled": t.Enabled,
+	}
+}
+
 func (h *Handler) GetProfile(c *fiber.Ctx) error {
 	claims := middleware.GetClaims(c)
 	if claims == nil {
@@ -727,7 +727,7 @@ func (h *Handler) GetProfile(c *fiber.Ctx) error {
 		"extension":    user.Extension,
 		"role":         user.Role,
 		"tenant_id":    user.TenantID,
-		"tenant":       user.Tenant,
+		"tenant":       publicTenant(user.Tenant),
 		"last_login":   user.LastLogin,
 		"created_at":   user.CreatedAt,
 	})

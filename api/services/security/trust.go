@@ -1,0 +1,205 @@
+package security
+
+import (
+	"context"
+	"net"
+	"strings"
+	"sync"
+	"time"
+
+	"callsign/models"
+
+	log "github.com/sirupsen/logrus"
+	"gorm.io/gorm"
+)
+
+// Trust decides which source IPs must never be banned: configured whitelist
+// entries, loopback, allow entries in the FreeSWITCH ACLs, SIP trunk
+// (gateway) hosts, and IPs with a current successful registration. The last
+// one keeps a single phone with a wrong password from locking out every
+// device behind the same office NAT.
+type Trust struct {
+	db       *gorm.DB
+	static   []*net.IPNet
+	regTTL   time.Duration
+	resolver func(ctx context.Context, host string) ([]string, error)
+
+	mu         sync.RWMutex
+	aclNets    []*net.IPNet
+	hostIPs    map[string]string    // ip -> reason (gateways, app clients)
+	registered map[string]time.Time // ip -> last successful REGISTER
+}
+
+// NewTrust builds the trust list. whitelist holds IPs or CIDRs; loopback is
+// always trusted. db may be nil (tests).
+func NewTrust(db *gorm.DB, whitelist []string) *Trust {
+	t := &Trust{
+		db:         db,
+		regTTL:     time.Hour,
+		resolver:   net.DefaultResolver.LookupHost,
+		hostIPs:    map[string]string{},
+		registered: map[string]time.Time{},
+	}
+	for _, w := range append([]string{"127.0.0.0/8", "::1/128"}, whitelist...) {
+		if n := parseNet(w); n != nil {
+			t.static = append(t.static, n)
+		} else if strings.TrimSpace(w) != "" {
+			log.Warnf("Sentry: ignoring invalid whitelist entry %q", w)
+		}
+	}
+	return t
+}
+
+// parseNet accepts "1.2.3.4" or "1.2.3.0/24".
+func parseNet(s string) *net.IPNet {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	if _, n, err := net.ParseCIDR(s); err == nil {
+		return n
+	}
+	if ip := net.ParseIP(s); ip != nil {
+		bits := 32
+		if ip.To4() == nil {
+			bits = 128
+		}
+		return &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)}
+	}
+	return nil
+}
+
+// Check reports whether ip is trusted, and why.
+func (t *Trust) Check(ipStr string) (bool, string) {
+	ip := net.ParseIP(ipStr)
+	if ip == nil {
+		return false, ""
+	}
+	for _, n := range t.static {
+		if n.Contains(ip) {
+			return true, "whitelist"
+		}
+	}
+	key := ip.String()
+
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	for _, n := range t.aclNets {
+		if n.Contains(ip) {
+			return true, "acl"
+		}
+	}
+	if reason, ok := t.hostIPs[key]; ok {
+		return true, reason
+	}
+	if seen, ok := t.registered[key]; ok && time.Since(seen) < t.regTTL {
+		return true, "registered"
+	}
+	return false, ""
+}
+
+// NoteRegistered records a successful SIP registration from ip.
+func (t *Trust) NoteRegistered(ipStr string) {
+	ip := net.ParseIP(ipStr)
+	if ip == nil {
+		return
+	}
+	t.mu.Lock()
+	t.registered[ip.String()] = time.Now()
+	t.mu.Unlock()
+}
+
+// Refresh reloads ACL entries, gateway hosts and app-client registrations
+// from the database, and forgets registrations older than the TTL.
+func (t *Trust) Refresh() {
+	var aclNets []*net.IPNet
+	hostIPs := map[string]string{}
+
+	if t.db != nil {
+		var nodes []models.ACLNode
+		// Filter CIDR in Go: GORM names the CIDR column "c_id_r"
+		if err := t.db.Where("enabled = ? AND type = ?", true, "allow").Find(&nodes).Error; err != nil {
+			log.Warnf("Sentry: loading ACL nodes: %v", err)
+		}
+		for _, n := range nodes {
+			ipn := parseNet(n.CIDR)
+			if ipn == nil {
+				continue
+			}
+			// Ignore very broad entries (e.g. 0.0.0.0/0 in an allow-all
+			// list): trusting them would disable the sentry.
+			ones, bits := ipn.Mask.Size()
+			if (bits == 32 && ones < 8) || (bits == 128 && ones < 32) {
+				continue
+			}
+			aclNets = append(aclNets, ipn)
+		}
+
+		var gateways []models.Gateway
+		if err := t.db.Where("enabled = ?", true).Find(&gateways).Error; err != nil {
+			log.Warnf("Sentry: loading gateways: %v", err)
+		}
+		for _, g := range gateways {
+			for _, h := range []string{g.Proxy, g.RegisterProxy, g.Realm} {
+				for _, ip := range t.resolve(h) {
+					hostIPs[ip] = "gateway"
+				}
+			}
+		}
+
+		var clients []models.ClientRegistration
+		if err := t.db.Where("status = ? AND contact_ip <> '' AND expires_at > ?", "registered", time.Now()).
+			Find(&clients).Error; err != nil {
+			log.Warnf("Sentry: loading client registrations: %v", err)
+		}
+		for _, c := range clients {
+			if ip := net.ParseIP(c.ContactIP); ip != nil {
+				hostIPs[ip.String()] = "registered"
+			}
+		}
+	}
+
+	t.mu.Lock()
+	t.aclNets = aclNets
+	t.hostIPs = hostIPs
+	for ip, seen := range t.registered {
+		if time.Since(seen) >= t.regTTL {
+			delete(t.registered, ip)
+		}
+	}
+	t.mu.Unlock()
+}
+
+// resolve turns a gateway proxy value ("sip:host:5060", "host;transport=tcp",
+// "1.2.3.4") into IP addresses.
+func (t *Trust) resolve(hostport string) []string {
+	h := strings.TrimSpace(hostport)
+	h = strings.TrimPrefix(strings.TrimPrefix(h, "sips:"), "sip:")
+	if i := strings.IndexAny(h, ";?"); i >= 0 {
+		h = h[:i]
+	}
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		h = host
+	}
+	h = strings.Trim(h, "[]")
+	if h == "" {
+		return nil
+	}
+	if ip := net.ParseIP(h); ip != nil {
+		return []string{ip.String()}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	addrs, err := t.resolver(ctx, h)
+	if err != nil {
+		log.Debugf("Sentry: resolving gateway host %q: %v", h, err)
+		return nil
+	}
+	out := make([]string, 0, len(addrs))
+	for _, a := range addrs {
+		if ip := net.ParseIP(a); ip != nil {
+			out = append(out, ip.String())
+		}
+	}
+	return out
+}

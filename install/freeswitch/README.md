@@ -47,16 +47,28 @@ If you prefer manual setup, configure these files:
   <bindings>
     <binding name="directory">
       <param name="gateway-url" value="http://YOUR_API:8080/api/freeswitch/directory" bindings="directory"/>
+      <param name="gateway-credentials" value="freeswitch:YOUR_FREESWITCH_API_KEY"/>
+      <param name="auth-scheme" value="basic"/>
     </binding>
     <binding name="dialplan">
       <param name="gateway-url" value="http://YOUR_API:8080/api/freeswitch/dialplan" bindings="dialplan"/>
+      <param name="gateway-credentials" value="freeswitch:YOUR_FREESWITCH_API_KEY"/>
+      <param name="auth-scheme" value="basic"/>
     </binding>
     <binding name="configuration">
       <param name="gateway-url" value="http://YOUR_API:8080/api/freeswitch/configuration" bindings="configuration"/>
+      <param name="gateway-credentials" value="freeswitch:YOUR_FREESWITCH_API_KEY"/>
+      <param name="auth-scheme" value="basic"/>
     </binding>
   </bindings>
 </configuration>
 ```
+
+The API rejects these requests unless the Basic Auth password is the API's
+`FREESWITCH_API_KEY` (at least 16 characters; `configure.sh` generates it). The
+API refuses to start without it, because these endpoints return SIP
+credentials and gateway passwords. The Docker image sets the credentials from
+the same variable.
 
 ### /etc/freeswitch/autoload_configs/event_socket.conf.xml
 ```xml
@@ -97,3 +109,40 @@ fs_cli -x "module_exists mod_event_socket"
 # Test API connectivity
 curl http://localhost:8080/api/freeswitch/configuration
 ```
+
+## Running FreeSWITCH in Docker instead
+
+`docker-compose.yml` has an optional `freeswitch` service (image built from
+`docker/freeswitch/Dockerfile`). It is off unless you enable its profile:
+
+```bash
+docker compose --profile freeswitch up -d --build
+```
+
+The image compiles FreeSWITCH, sofia-sip and spandsp from their public GitHub
+releases (versions are build args at the top of the Dockerfile), so no
+SignalWire token is needed. The first build takes roughly 15-40 minutes.
+
+- Host networking, like the rest of the stack: SIP and RTP use the host's own
+  addresses. Stop any FreeSWITCH installed on the host first.
+- It bind-mounts the same host paths as the API: `/etc/freeswitch` (the API
+  writes `sip_profiles/*.xml` there), `/var/lib/freeswitch`,
+  `/var/log/freeswitch` and `/usr/share/freeswitch/sounds`.
+- On first start an empty `/etc/freeswitch` is seeded from the vanilla tree plus
+  the CallSign files in this directory, and empty sound folders are seeded from
+  the image. `event_socket.conf.xml` and `xml_curl.conf.xml` are rewritten from
+  `.env` on every start (`FREESWITCH_ESL_*`, `FREESWITCH_XML_CURL_URL`,
+  `FREESWITCH_API_KEY`).
+
+## How CallSign applies changes
+
+| Change | What the API runs |
+|--------|-------------------|
+| Gateway created | `sofia profile <p> rescan` |
+| Gateway edited (incl. renamed or moved) | `killgw <old>` on the old profile, wait until it is gone, then `rescan` the new profile. `rescan` alone never updates a loaded gateway |
+| Gateway deleted or disabled | `sofia profile <p> killgw <name>` |
+| Profile created or enabled | `reloadxml`, `sofia profile <p> start` |
+| Profile disabled or deleted | `sofia profile <p> stop` (file removed). sofia refuses to stop a profile that has been up for under 10 s; the API waits the time it asks for and retries |
+| Profile renamed | stop old, `reloadxml`, start new |
+| Profile restart (button) | `reloadxml`, `sofia profile <p> restart reloadxml`; the API requires `?confirm=true` because a restart drops the profile's calls and registrations |
+| Profile settings edited | `reloadxml` + `rescan`; the API answers `restart_required: true` because ports, IPs, TLS and codecs only apply on `sofia profile <p> restart`, which drops that profile's calls, so the admin triggers it |

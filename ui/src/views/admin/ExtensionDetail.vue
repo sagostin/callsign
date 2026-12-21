@@ -484,7 +484,8 @@ const route = useRoute()
 const router = useRouter()
 const toast = inject('toast')
 const isLoading = ref(false)
-const isNew = computed(() => route.params.id === 'new')
+// /admin/extensions/new has its own route (no :id param), so check the route name too
+const isNew = computed(() => route.name === 'ExtensionDetailNew' || route.params.id === 'new')
 const activeTab = ref('general')
 const showDeleteModal = ref(false)
 

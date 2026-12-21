@@ -12,6 +12,7 @@ import (
 	"callsign/middleware"
 	"callsign/services/esl"
 
+	"github.com/fiorix/go-eventsocket/eventsocket"
 	"github.com/gofiber/fiber/v2"
 	fiberws "github.com/gofiber/websocket/v2"
 	"github.com/golang-jwt/jwt/v5"
@@ -188,53 +189,36 @@ func (h *Handler) startLogStreaming() {
 	// Always tail the log file for text logs
 	go h.tailLogFile("/var/log/freeswitch/freeswitch.log")
 
-	// If ESL connected, stream events (but not LOGs to avoid duplication)
-	if h.ESLManager != nil && h.ESLManager.IsConnected() {
-		// Subscribe to events (removed LOG to avoid duplicates)
-		err := h.ESLManager.SubscribeEvents("CUSTOM", "CHANNEL_CREATE", "CHANNEL_DESTROY")
-		if err != nil {
-			log.Errorf("Failed to subscribe to log events: %v", err)
-		} else {
-			log.Info("Started FreeSWITCH event streaming via ESL")
-			go h.streamESLEvents()
-		}
+	// Stream channel events through the ESL event processor (the client's
+	// event channel has a single reader, so reading it here would steal
+	// events from session tracking and BLF).
+	if h.ESLManager == nil || h.ESLManager.Processor == nil {
+		return
 	}
+	if err := h.ESLManager.SubscribeEvents("CHANNEL_CREATE", "CHANNEL_DESTROY"); err != nil {
+		// Not connected yet: the subscription is restored on connect
+		log.Debugf("Console ESL subscribe deferred: %v", err)
+	}
+	h.ESLManager.Processor.On("CHANNEL_CREATE", func(ev *eventsocket.Event, _ *esl.CallSession) {
+		h.broadcastChannelEvent("Channel created: " + ev.Get("Unique-Id") + " " + ev.Get("Caller-Caller-Id-Number"))
+	})
+	h.ESLManager.Processor.On("CHANNEL_DESTROY", func(ev *eventsocket.Event, _ *esl.CallSession) {
+		h.broadcastChannelEvent("Channel destroyed: " + ev.Get("Unique-Id"))
+	})
+	log.Info("Started FreeSWITCH event streaming via ESL")
 }
 
-// streamESLEvents processes ESL events and broadcasts them
-func (h *Handler) streamESLEvents() {
-	events := h.ESLManager.Events()
-	for ev := range events {
-		eventName := ev.Get("Event-Name")
-
-		var msg ConsoleMessage
-		msg.Timestamp = time.Now().Format(time.RFC3339)
-		msg.Type = "log"
-
-		switch eventName {
-		case "LOG":
-			msg.Level = ev.Get("Log-Level")
-			msg.Module = ev.Get("Log-File")
-			msg.Message = ev.Body
-			if msg.Level == "" {
-				msg.Level = "INFO"
-			}
-		case "CHANNEL_CREATE":
-			msg.Level = "INFO"
-			msg.Module = "channel"
-			msg.Message = "Channel created: " + ev.Get("Unique-ID") + " " + ev.Get("Caller-Caller-ID-Number")
-		case "CHANNEL_DESTROY":
-			msg.Level = "INFO"
-			msg.Module = "channel"
-			msg.Message = "Channel destroyed: " + ev.Get("Unique-ID")
-		default:
-			continue
-		}
-
-		if h.ConsoleManager != nil {
-			h.ConsoleManager.Broadcast(msg)
-		}
+func (h *Handler) broadcastChannelEvent(message string) {
+	if h.ConsoleManager == nil {
+		return
 	}
+	h.ConsoleManager.Broadcast(ConsoleMessage{
+		Timestamp: time.Now().Format(time.RFC3339),
+		Type:      "log",
+		Level:     "INFO",
+		Module:    "channel",
+		Message:   message,
+	})
 }
 
 // tailLogFile reads new lines from the FreeSWITCH log file and broadcasts them

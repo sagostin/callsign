@@ -1,7 +1,7 @@
 <template>
   <div class="notification-center">
     <!-- Trigger Button -->
-    <button class="notification-btn" @click="isOpen = !isOpen" :class="{ 'has-unread': unreadCount > 0 }">
+    <button class="notification-btn" type="button" @click="isOpen = !isOpen" :class="{ 'has-unread': unreadCount > 0 }" :aria-label="unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'" :aria-expanded="isOpen" title="Notifications">
       <BellIcon class="bell-icon" />
       <span v-if="unreadCount > 0" class="badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
     </button>
@@ -15,7 +15,7 @@
             <button v-if="unreadCount > 0" class="mark-all-btn" @click="markAllAsRead">
               Mark all read
             </button>
-            <button class="close-btn" @click="isOpen = false">
+            <button class="close-btn" type="button" @click="isOpen = false" aria-label="Close notifications">
               <XIcon class="icon-sm" />
             </button>
           </div>

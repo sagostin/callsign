@@ -1,0 +1,122 @@
+#!/bin/sh
+# Seeds /etc/freeswitch on first start and renders the two files that carry
+# deployment settings (event_socket, xml_curl) on every start, so changing
+# .env and restarting the container is enough.
+set -eu
+
+CONF=/etc/freeswitch
+VANILLA=/usr/share/freeswitch/conf/vanilla
+CALLSIGN=/usr/share/callsign/freeswitch-conf
+
+: "${FREESWITCH_ESL_PASSWORD:=ClueCon}"
+: "${FREESWITCH_ESL_LISTEN_IP:=127.0.0.1}"
+: "${FREESWITCH_ESL_PORT:=8021}"
+: "${FREESWITCH_XML_CURL_URL:=http://127.0.0.1:${API_PORT:-8080}/api/freeswitch}"
+: "${FREESWITCH_API_KEY:=}"
+# Seconds to wait for the CallSign API before starting FreeSWITCH (0 = don't)
+: "${FREESWITCH_WAIT_FOR_API:=180}"
+
+xml_escape() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g'; }
+
+if [ ! -f "$CONF/freeswitch.xml" ]; then
+    echo "callsign-freeswitch: seeding $CONF"
+    mkdir -p "$CONF"
+    # Vanilla gives lang/ phrases, tls/ and the stock autoload_configs;
+    # CallSign's files replace freeswitch.xml, vars.xml and the configs it owns.
+    if [ -d "$VANILLA" ]; then
+        cp -a "$VANILLA/." "$CONF/"
+        # Served by the API (xml_curl) or written by it: drop the demo copies
+        # (emptied, not removed: stock autoload configs still include them)
+        for d in dialplan directory sip_profiles chatplan jingle_profiles \
+                 skinny_profiles mrcp_profiles ivr_menus; do
+            rm -rf "${CONF:?}/$d"
+            mkdir -p "$CONF/$d"
+        done
+        # Vanilla module list loads modules this image does not ship
+        rm -f "$CONF/autoload_configs/modules.conf.xml"
+    fi
+    cp -a "$CALLSIGN/." "$CONF/"
+    # freeswitch.xml includes languages/<lang>/*.xml; vanilla ships lang/<lang>
+    if [ -d "$CONF/lang" ] && [ ! -e "$CONF/languages" ]; then
+        ln -s lang "$CONF/languages"
+    fi
+    # ...and only some languages: give the rest an empty folder so the
+    # include does not log an error
+    for l in $(sed -n 's|.*data="languages/\([a-z]*\)/\*\.xml".*|\1|p' "$CONF/freeswitch.xml"); do
+        mkdir -p "$CONF/lang/$l"
+    done
+fi
+# Seed stock prompts and music into a fresh (host-mounted) sounds dir
+SOUNDS=/usr/share/freeswitch/sounds
+if [ -d /usr/share/callsign/sounds ]; then
+    for d in /usr/share/callsign/sounds/*; do
+        name=$(basename "$d")
+        if [ ! -e "$SOUNDS/$name" ]; then
+            echo "callsign-freeswitch: seeding $SOUNDS/$name"
+            cp -a "$d" "$SOUNDS/"
+        fi
+    done
+fi
+mkdir -p "$CONF/sip_profiles" "$CONF/chatplan" /var/lib/freeswitch/storage /var/lib/freeswitch/recordings /var/log/freeswitch
+
+cat > "$CONF/autoload_configs/event_socket.conf.xml" <<XML
+<!-- Rendered by callsign-freeswitch at container start; edit .env instead -->
+<configuration name="event_socket.conf" description="Socket Client">
+  <settings>
+    <param name="nat-map" value="false"/>
+    <param name="listen-ip" value="$(xml_escape "$FREESWITCH_ESL_LISTEN_IP")"/>
+    <param name="listen-port" value="$(xml_escape "$FREESWITCH_ESL_PORT")"/>
+    <param name="password" value="$(xml_escape "$FREESWITCH_ESL_PASSWORD")"/>
+    <param name="apply-inbound-acl" value="loopback.auto"/>
+  </settings>
+</configuration>
+XML
+# A non-loopback listener needs its own ACL; let the admin decide which.
+if [ "$FREESWITCH_ESL_LISTEN_IP" != "127.0.0.1" ] && [ "$FREESWITCH_ESL_LISTEN_IP" != "::1" ]; then
+    sed -i '/apply-inbound-acl/d' "$CONF/autoload_configs/event_socket.conf.xml"
+    echo "callsign-freeswitch: WARNING ESL listens on $FREESWITCH_ESL_LISTEN_IP without an inbound ACL" >&2
+fi
+
+creds=""
+if [ -n "$FREESWITCH_API_KEY" ]; then
+    creds="
+      <param name=\"gateway-credentials\" value=\"freeswitch:$(xml_escape "$FREESWITCH_API_KEY")\"/>
+      <param name=\"auth-scheme\" value=\"basic\"/>"
+fi
+base=$(xml_escape "${FREESWITCH_XML_CURL_URL%/}")
+{
+    echo '<!-- Rendered by callsign-freeswitch at container start; edit .env instead -->'
+    echo '<configuration name="xml_curl.conf" description="cURL XML Gateway">'
+    echo '  <bindings>'
+    for section in directory dialplan configuration; do
+        cat <<XML
+    <binding name="$section">
+      <param name="gateway-url" value="$base/$section" bindings="$section"/>
+      <param name="method" value="POST"/>
+      <param name="timeout" value="10"/>$creds
+    </binding>
+XML
+    done
+    echo '  </bindings>'
+    echo '</configuration>'
+} > "$CONF/autoload_configs/xml_curl.conf.xml"
+
+# FreeSWITCH reads most module configs (callcenter, conference, ivr, acl...)
+# over xml_curl once, when each module loads, and the API writes the SIP
+# profile files at its own startup. Starting before the API is up leaves
+# those modules unconfigured and no SIP profiles, so wait for it.
+if [ "$FREESWITCH_WAIT_FOR_API" -gt 0 ] 2>/dev/null; then
+    health="${FREESWITCH_XML_CURL_URL%/}"
+    health="${health%/freeswitch}/health"
+    waited=0
+    until curl -fs -o /dev/null --max-time 3 "$health"; do
+        if [ "$waited" -ge "$FREESWITCH_WAIT_FOR_API" ]; then
+            echo "callsign-freeswitch: WARNING API not ready at $health after ${waited}s; starting anyway" >&2
+            break
+        fi
+        [ "$waited" -eq 0 ] && echo "callsign-freeswitch: waiting for CallSign API at $health"
+        sleep 2; waited=$((waited + 2))
+    done
+fi
+
+exec "$@"

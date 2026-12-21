@@ -133,7 +133,7 @@ const form = ref({
 const loadGreetings = async () => {
   try {
     const res = await userGreetingsAPI.list()
-    greetings.value = res.data.data || []
+    greetings.value = res.data || []
   } catch (e) {
     console.error('Failed to load greetings', e)
   }
@@ -142,7 +142,7 @@ const loadGreetings = async () => {
 const loadVoices = async () => {
   try {
     const res = await greetingsAPI.listVoices()
-    voices.value = res.data.data || []
+    voices.value = res.data || []
   } catch (e) {
     // Default voice if API fails
     voices.value = [{ voice_id: 'default', name: 'Default', provider: 'flite' }]

@@ -22,7 +22,9 @@ type Gateway struct {
 	// Gateway identification
 	GatewayName string `json:"gateway_name" gorm:"not null"`
 	Description string `json:"description"`
-	Enabled     bool   `json:"enabled" gorm:"default:true"`
+	// No gorm default: GORM replaces a false with the column default on insert,
+	// so false could never be stored. Handlers default omitted values instead.
+	Enabled bool `json:"enabled"`
 
 	// Profile association
 	ProfileName string `json:"profile_name" gorm:"default:'external'"` // Which SIP profile to use
@@ -44,7 +46,7 @@ type Gateway struct {
 	Transport string `json:"transport" gorm:"default:'udp'"` // udp, tcp, tls
 
 	// Registration
-	Register          bool   `json:"register" gorm:"default:true"`
+	Register          bool   `json:"register"` // no gorm default: see Enabled
 	RegisterTransport string `json:"register_transport"`
 	ExpireSeconds     int    `json:"expire_seconds" gorm:"default:3600"`
 	RetrySeconds      int    `json:"retry_seconds" gorm:"default:30"`

@@ -3,9 +3,11 @@
 # Reports banned IPs to the CallSign backend API
 # Put this in /etc/fail2ban/action.d/callsign-report.conf
 
-# Action configuration
+# Action configuration. fail2ban runs actions with a bare environment, so
+# settings are read from this file (written by install.sh).
+[ -f /opt/callsign/fail2ban/callsign-report.env ] && . /opt/callsign/fail2ban/callsign-report.env
 CALLSIGN_API_URL="${CALLSIGN_API_URL:-http://localhost:8080/api}"
-CALLSIGN_INTERNAL_KEY="${CALLSIGN_INTERNAL_KEY:-callsign-internal-key}"
+CALLSIGN_INTERNAL_KEY="${CALLSIGN_INTERNAL_KEY:-}"
 
 # Called when an IP is banned
 actionban() {
@@ -15,9 +17,6 @@ actionban() {
     TIMESTAMP=$(date -Iseconds)
     
     echo "[$(date)] Banning IP: $IP from jail: $JAIL after $FAILURES failures"
-    
-    # Add to iptables
-    iptables -I INPUT -s "$IP" -j DROP 2>/dev/null || true
     
     # Report to CallSign API
     curl -s -X POST "$CALLSIGN_API_URL/internal/fail2ban/report" \
@@ -38,9 +37,6 @@ actionunban() {
     JAIL="$2"
     
     echo "[$(date)] Unbanning IP: $IP from jail: $JAIL"
-    
-    # Remove from iptables
-    iptables -D INPUT -s "$IP" -j DROP 2>/dev/null || true
     
     # Report to CallSign API
     curl -s -X POST "$CALLSIGN_API_URL/internal/fail2ban/report" \

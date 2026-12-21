@@ -9,6 +9,7 @@ import (
 	"callsign/services/fax"
 	"callsign/services/messaging"
 	"callsign/services/websocket"
+	"crypto/subtle"
 
 	"github.com/gofiber/fiber/v2"
 	log "github.com/sirupsen/logrus"
@@ -76,14 +77,9 @@ func NewRouter(db *gorm.DB, cfg *config.Config) *Router {
 func (r *Router) internalKeyAuth() fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		key := c.Get("X-Internal-Key")
+		configuredKey := r.Config.InternalAPIKey // required at startup (config.Validate)
 
-		// Check against configured internal key
-		configuredKey := r.Config.InternalAPIKey
-		if configuredKey == "" {
-			configuredKey = "callsign-internal-key" // Default for development
-		}
-
-		if key == "" || key != configuredKey {
+		if key == "" || configuredKey == "" || subtle.ConstantTimeCompare([]byte(key), []byte(configuredKey)) != 1 {
 			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid or missing internal API key"})
 		}
 
@@ -99,6 +95,52 @@ func (r *Router) SetFaxManager(fm *fax.Manager) {
 // SetConferenceService wires the conference service into the ConferenceHandler after startup
 func (r *Router) SetConferenceService(svc *conference.Service) {
 	r.ConferenceHandler.Service = svc
+}
+
+// portalRoutes are the tenant routes a plain user (role "user", including an
+// extension login) may call: what the phone portal and web client use. Each
+// entry is "METHOD /api/path" as registered. Handlers on these routes that
+// return per-extension data must still check ownership themselves.
+var portalRoutes = []string{
+	"GET /api/extensions",
+	"GET /api/speed-dials",
+	"GET /api/ring-groups",
+	"GET /api/queues",
+	"GET /api/queues/:id/agents",
+	"POST /api/queues/:id/agents",
+	"DELETE /api/queues/:id/agents/:agentId",
+	"POST /api/queues/:id/agents/:agentId/pause",
+	"POST /api/queues/:id/agents/:agentId/unpause",
+	"GET /api/conferences",
+	"GET /api/conferences/live",
+	"GET /api/conferences/:id/sessions",
+	"GET /api/conferences/sessions/:sessionId/participants",
+	"GET /api/voicemail/boxes/:ext/messages",
+	"GET /api/voicemail/messages/:id",
+	"DELETE /api/voicemail/messages/:id",
+	"POST /api/voicemail/messages/:id/read",
+	"GET /api/voicemail/messages/:id/stream",
+	"GET /api/recordings",
+	"GET /api/recordings/:id",
+	"DELETE /api/recordings/:id",
+	"GET /api/recordings/:id/stream",
+	"GET /api/recordings/:id/download",
+	"GET /api/recordings/:id/transcription",
+	"POST /api/live/recording/start",
+	"POST /api/live/recording/stop",
+	"GET /api/greetings/voices",
+	"POST /api/contacts",
+	"POST /api/devices/:mac/dial",
+	"POST /api/devices/:mac/transfer",
+	"GET /api/fax/jobs",
+	"GET /api/fax/jobs/:jobId",
+	"DELETE /api/fax/jobs/:jobId",
+	"GET /api/fax/jobs/:jobId/download",
+	"POST /api/fax/jobs/:jobId/retry",
+	"POST /api/fax/send",
+	"GET /api/fax/active",
+	"GET /api/fax/stats",
+	"GET /api/fax/endpoints",
 }
 
 // Init sets up all routes and middleware
@@ -119,7 +161,8 @@ func (r *Router) Init() {
 	auth.Post("/login", r.Handler.Login)
 	auth.Post("/admin/login", r.Handler.AdminLogin)
 	auth.Post("/extension/login", r.Handler.ExtensionLogin)
-	auth.Post("/register", r.Handler.Register) // If self-registration is enabled
+	// No public /auth/register: it created tenantless accounts and nothing in
+	// the UI used it. Admins create users through /api/users.
 	auth.Post("/password/reset", r.Handler.RequestPasswordReset)
 
 	// Public WebSocket routes (auth handled inside handler via first message)
@@ -159,7 +202,7 @@ func (r *Router) Init() {
 	fs.Get("/cache/stats", r.FSHandler.CacheStats)
 
 	// Protected routes (require authentication)
-	protected := api.Group("")
+	protected := newGroup(api)
 	protected.Use(r.Auth.RequireAuth())
 	protected.Use(middleware.AuditMiddleware(r.DB))
 
@@ -171,8 +214,13 @@ func (r *Router) Init() {
 	protectedAuth.Post("/refresh", r.Handler.RefreshToken)
 
 	// Tenant-scoped routes
+	// Tenant admins (and system admins scoped to a tenant) can use every
+	// route here. Plain users, including extension logins, can use only the
+	// routes the phone portal needs (portalRoutes); anything added here is
+	// admin-only unless it is listed there.
 	tenantScoped := protected.Group("")
 	tenantScoped.Use(r.Tenant.RequireTenant())
+	tenantScoped.Use(r.Auth.RequireTenantAdminExcept(portalRoutes))
 
 	// Tenant Settings
 	tenant := tenantScoped.Group("/tenant")
@@ -337,7 +385,7 @@ func (r *Router) Init() {
 	conferences.Get("/:id/sessions", r.ConferenceHandler.GetConferenceSessions)
 	conferences.Get("/sessions/:sessionId/participants", r.ConferenceHandler.GetSessionParticipants)
 	// Live Conference Control
-	live := conferences.Group("/live")
+	live := conferences.Group("/live", r.ConferenceHandler.LiveGuard())
 	live.Get("/", r.ConferenceHandler.ListLiveConferences)
 	live.Get("/:name", r.ConferenceHandler.GetLiveConference)
 	live.Post("/:name/mute/:memberId", r.ConferenceHandler.MuteMember)
@@ -775,8 +823,9 @@ func (r *Router) Init() {
 
 	// Security - Banned IPs
 	security := system.Group("/security")
+	security.Get("/status", r.Handler.GetSecurityStatus)
 	security.Get("/banned-ips", r.Handler.ListBannedIPs)
-	security.Post("/banned-ips", r.Handler.ReportBannedIP)
+	security.Post("/banned-ips", r.Handler.BanIP)
 	security.Delete("/banned-ips/:ip", r.Handler.UnbanIP)
 
 	// Device Templates (system-level master templates)
@@ -848,9 +897,9 @@ func (r *Router) Init() {
 	webhooks.Post("/telnyx/inbound", r.WebhookHandler.TelnyxInbound)
 	webhooks.Post("/telnyx/status", r.WebhookHandler.TelnyxStatus)
 
-	// Device Provisioning endpoint (public - devices authenticate via MAC)
-	provisioningPub := r.App.Group("/provisioning")
-	provisioningPub.Get("/:mac/:filename", r.Handler.ServeProvisioningConfig)
+	// The old MAC-only /provisioning/:mac/:filename route is gone: a MAC
+	// address is guessable and the response carries SIP passwords. Phones use
+	// /api/provision/:tenant/:secret/:mac instead.
 
 	log.Info("All routes loaded successfully")
 }

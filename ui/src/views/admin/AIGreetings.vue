@@ -222,6 +222,7 @@ import {
   Copy as CopyIcon
 } from 'lucide-vue-next'
 import { greetingsAPI } from '../../services/api'
+import { activeTenantId } from '../../services/tenantContext'
 
 const toast = inject('toast')
 
@@ -286,7 +287,7 @@ const filteredVoices = computed(() => {
 const loadScripts = async () => {
   try {
     const res = await greetingsAPI.listScripts()
-    scripts.value = res.data.data || []
+    scripts.value = res.data || []
   } catch (e) {
     console.error('Failed to load scripts', e)
   }
@@ -295,7 +296,7 @@ const loadScripts = async () => {
 const loadVoices = async () => {
   try {
     const res = await greetingsAPI.listVoices()
-    voices.value = res.data.data || []
+    voices.value = res.data || []
     availableProviders.value = res.data.providers || []
   } catch (e) {
     console.error('Failed to load voices', e)
@@ -402,7 +403,7 @@ const playAudio = async (row) => {
   currentAudio.value = row
   try {
     const token = localStorage.getItem('token')
-    const tenantId = localStorage.getItem('tenantId')
+    const tenantId = activeTenantId()
     const headers = { 'Authorization': `Bearer ${token}` }
     if (tenantId) headers['X-Tenant-ID'] = tenantId
     const res = await fetch(`/api/greetings/scripts/${row.id}/stream`, { headers })

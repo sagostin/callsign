@@ -1,0 +1,118 @@
+// Package route is the single source of truth for how the FreeSWITCH dialplan
+// hands calls to CallSign's outbound ESL modules.
+//
+// Every module shares ONE outbound socket listener. The dialplan sets the
+// channel variable callsign_app=<module> and then runs
+// <action application="socket" data="<addr> async full"/>; the ESL dispatcher
+// reads the variable from the connect reply and hands the connection to the
+// matching module.
+//
+// This package has no dependencies beyond the standard library so that both
+// models (stored dialplan templates) and handlers (generated dialplan XML) can
+// import it without creating import cycles.
+package route
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"sync"
+)
+
+// VarName is the channel variable that selects the module.
+const VarName = "callsign_app"
+
+// Module names. These must match each module's Service.Name().
+const (
+	CallControl  = "callcontrol"
+	Voicemail    = "voicemail"
+	Queue        = "queue"
+	Conference   = "conference"
+	FeatureCodes = "featurecodes"
+	IVR          = "ivr"
+)
+
+// DefaultAddress is the listen address used when none is configured.
+const DefaultAddress = "127.0.0.1:9001"
+
+var (
+	mu      sync.RWMutex
+	address = DefaultAddress
+)
+
+// SetAddress sets the outbound socket address used in generated dialplan XML.
+// Call once at startup, before any dialplan is generated.
+func SetAddress(addr string) {
+	if strings.TrimSpace(addr) == "" {
+		addr = DefaultAddress
+	}
+	mu.Lock()
+	address = addr
+	mu.Unlock()
+}
+
+// Address returns the outbound socket address.
+func Address() string {
+	mu.RLock()
+	defer mu.RUnlock()
+	return address
+}
+
+// SocketActions returns the dialplan actions that hand the call to the given
+// module: a set of callsign_app followed by the socket application. Each line
+// is prefixed with indent and terminated with a newline.
+func SocketActions(app, indent string) string {
+	return fmt.Sprintf("%s<action application=\"set\" data=\"%s=%s\"/>\n%s<action application=\"socket\" data=\"%s async full\"/>\n",
+		indent, VarName, app, indent, Address())
+}
+
+// Infer picks a module for a connection that arrived without callsign_app set
+// (for example from dialplan XML stored before callsign_app existed). get
+// returns a header from the connect reply. go-eventsocket re-cases header
+// keys, so channel variables are looked up as "Variable_<name>".
+func Infer(get func(string) string) string {
+	switch {
+	case get("Variable_ring_group_uuid") != "":
+		return CallControl
+	case get("Variable_feature_code_uuid") != "":
+		return FeatureCodes
+	case get("Variable_conference_uuid") != "":
+		return Conference
+	case get("Variable_queue_name") != "":
+		return Queue
+	case get("Variable_voicemail_action") != "", get("Caller-Destination-Number") == "vmain":
+		return Voicemail
+	}
+	return CallControl
+}
+
+// legacySocket matches socket actions from the old one-listener-per-module
+// layout, where the module was selected by loopback IP (127.0.0.N:9001).
+var legacySocket = regexp.MustCompile(`([ \t]*)<action application="socket" data="127\.0\.0\.([1-7]):9001 async full"\s*/>`)
+
+// legacyApps maps the old loopback octet to the module that should handle it.
+// .3 was never bound by any module; the dialplan used it for queues.
+var legacyApps = map[string]string{
+	"1": CallControl,
+	"2": Voicemail,
+	"3": Queue,
+	"4": Conference,
+	"5": Queue,
+	"6": FeatureCodes,
+	"7": IVR,
+}
+
+// RewriteLegacy converts old per-module socket actions in stored dialplan XML
+// to the single-listener form. It returns the new XML and whether it changed.
+// XML that already sets callsign_app is left alone, so it is safe to run on
+// every startup.
+func RewriteLegacy(xml string) (string, bool) {
+	if strings.Contains(xml, VarName+"=") || !legacySocket.MatchString(xml) {
+		return xml, false
+	}
+	out := legacySocket.ReplaceAllStringFunc(xml, func(m string) string {
+		sub := legacySocket.FindStringSubmatch(m)
+		return strings.TrimSuffix(SocketActions(legacyApps[sub[2]], sub[1]), "\n")
+	})
+	return out, out != xml
+}

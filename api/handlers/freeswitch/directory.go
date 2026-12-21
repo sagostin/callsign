@@ -675,7 +675,10 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 // This is called when Sofia profiles have parse=true on their domain definitions
 // Request includes: purpose=gateways, profile={profile_name}
 func (h *FSHandler) handleDirectoryGateways(req *XMLCurlRequest) string {
-	profileName := req.SIPProfile
+	profileName := req.Profile
+	if profileName == "" {
+		profileName = req.SIPProfile
+	}
 	if profileName == "" {
 		log.Debug("Gateway request missing profile name")
 		return ""

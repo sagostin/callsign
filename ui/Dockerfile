@@ -1,8 +1,8 @@
 # UI Dockerfile for CallSign
-# Uses Vite dev server for development (host network mode)
-# For production, build a multi-stage image with nginx instead
+# Multi-stage build: dev stage for development, run stage for production
 
-FROM node:20-alpine
+# Development stage
+FROM node:20-alpine AS dev
 
 WORKDIR /app
 
@@ -20,16 +20,24 @@ EXPOSE 5173
 CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]
 
 # ============================================================================
-# Production Build (uncomment and use this instead for production deployments)
+# Production Build
 # ============================================================================
-# FROM node:20-alpine AS build
-# WORKDIR /app
-# COPY package*.json ./
-# RUN npm ci
-# COPY . .
-# RUN npm run build
-#
-# FROM nginx:alpine
-# COPY --from=build /app/dist /usr/share/nginx/html
-# EXPOSE 80
-# CMD ["nginx", "-g", "daemon off;"]
+
+# Stage 1: Build
+FROM node:20-alpine AS build
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+# Stage 2: Production serve
+# Port 4173: 3000 is taken by Grafana in host network mode.
+# Point Caddy at 127.0.0.1:4173 when using this stage.
+FROM node:20-alpine AS run
+WORKDIR /app
+# Install serve to host the built SPA with history mode fallback
+RUN npm install -g serve@14
+COPY --from=build /app/dist /app/dist
+EXPOSE 4173
+CMD ["serve", "-s", "/app/dist", "-l", "4173"]

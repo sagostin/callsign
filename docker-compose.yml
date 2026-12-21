@@ -25,11 +25,19 @@ services:
     build:
       context: ./ui
       dockerfile: Dockerfile
+      # Vite dev server on 5173 (what Caddy proxies to). The "run" stage serves
+      # a production build on 4173 instead.
+      target: dev
     container_name: callsign-ui
     restart: unless-stopped
     network_mode: "host"
     environment:
       - VITE_API_URL=/api
+    healthcheck:
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:5173" ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   # ========================
   # API Server
@@ -41,6 +49,10 @@ services:
     container_name: callsign-api
     restart: unless-stopped
     network_mode: "host"
+    # NET_ADMIN lets the IP sentry add bans to the host firewall
+    # (SENTRY_BACKEND=nft or ipset). Not needed with SENTRY_BACKEND=log-only.
+    cap_add:
+      - NET_ADMIN
     environment:
       - POSTGRES_HOST=${POSTGRES_HOST:-127.0.0.1}
       - POSTGRES_PORT=${POSTGRES_PORT:-5432}
@@ -59,6 +71,14 @@ services:
       - FREESWITCH_HOST=${FREESWITCH_HOST:-127.0.0.1}
       - FREESWITCH_ESL_PORT=${FREESWITCH_ESL_PORT:-8021}
       - FREESWITCH_ESL_PASSWORD=${FREESWITCH_ESL_PASSWORD:-ClueCon}
+      - ESL_OUTBOUND_ADDR=${ESL_OUTBOUND_ADDR:-127.0.0.1:9001}
+      - SENTRY_ENABLED=${SENTRY_ENABLED:-true}
+      - SENTRY_BACKEND=${SENTRY_BACKEND:-log-only}
+      - SENTRY_FAIL_THRESHOLD=${SENTRY_FAIL_THRESHOLD:-5}
+      - SENTRY_FAIL_WINDOW=${SENTRY_FAIL_WINDOW:-60s}
+      - SENTRY_BAN_DURATIONS=${SENTRY_BAN_DURATIONS:-10m,1h,24h}
+      - SENTRY_WHITELIST=${SENTRY_WHITELIST:-}
+      - SENTRY_COUNT_UNROUTED=${SENTRY_COUNT_UNROUTED:-true}
       - FREESWITCH_API_KEY=${FREESWITCH_API_KEY}
       - LOKI_URL=${LOKI_URL:-http://127.0.0.1:3100}
       - LOKI_ENABLED=${LOKI_ENABLED:-false}
@@ -67,6 +87,9 @@ services:
       - API_PORT=${API_PORT:-8080}
       - API_HOST=${API_HOST:-127.0.0.1}
       - API_ENV=${API_ENV:-production}
+      - DEFAULT_ADMIN_USERNAME=${DEFAULT_ADMIN_USERNAME:-admin}
+      - DEFAULT_ADMIN_EMAIL=${DEFAULT_ADMIN_EMAIL:-}
+      - DEFAULT_ADMIN_PASSWORD=${DEFAULT_ADMIN_PASSWORD:-}
       - ENABLE_TRANSCRIPTION=${ENABLE_TRANSCRIPTION:-false}
       - TRANSCRIPTION_PROVIDER=${TRANSCRIPTION_PROVIDER:-whisper}
       - ENABLE_TTS=${ENABLE_TTS:-false}
@@ -82,6 +105,58 @@ services:
       test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:${API_PORT:-8080}/api/health" ]
       interval: 30s
       timeout: 5s
+      retries: 3
+
+  # ========================
+  # FreeSWITCH (optional)
+  # ========================
+  # Off by default so hosts that already run FreeSWITCH natively
+  # (install/freeswitch/install.sh) are unaffected. To run it here:
+  #   docker compose --profile freeswitch up -d --build
+  # The image is built from source (first build ~15-40 min, no token needed).
+  # Stop any host FreeSWITCH first: both bind SIP/RTP/ESL ports on the host.
+  #
+  # It shares the same host paths as the api service: the API writes
+  # sip_profiles/*.xml into /etc/freeswitch, and media/recordings/voicemail
+  # under /usr/share/freeswitch/sounds and /var/lib/freeswitch.
+  freeswitch:
+    profiles: [ "freeswitch" ]
+    build:
+      context: .
+      dockerfile: docker/freeswitch/Dockerfile
+    image: callsign-freeswitch:latest
+    container_name: callsign-freeswitch
+    # The entrypoint also waits for the API (FREESWITCH_WAIT_FOR_API seconds)
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    # SIP and the RTP range (16384-32768) on the host's own addresses;
+    # publishing that many ports through Docker NAT is impractical.
+    network_mode: "host"
+    # Lets FreeSWITCH use real-time scheduling for media threads
+    cap_add:
+      - SYS_NICE
+    environment:
+      - FREESWITCH_ESL_PASSWORD=${FREESWITCH_ESL_PASSWORD:-ClueCon}
+      - FREESWITCH_ESL_PORT=${FREESWITCH_ESL_PORT:-8021}
+      - FREESWITCH_ESL_LISTEN_IP=${FREESWITCH_ESL_LISTEN_IP:-127.0.0.1}
+      - FREESWITCH_API_KEY=${FREESWITCH_API_KEY:-}
+      - FREESWITCH_WAIT_FOR_API=${FREESWITCH_WAIT_FOR_API:-180}
+      - FREESWITCH_XML_CURL_URL=${FREESWITCH_XML_CURL_URL:-http://127.0.0.1:${API_PORT:-8080}/api/freeswitch}
+    volumes:
+      - /etc/freeswitch:/etc/freeswitch
+      - /var/lib/freeswitch:/var/lib/freeswitch
+      - /var/log/freeswitch:/var/log/freeswitch
+      - /usr/share/freeswitch/sounds:/usr/share/freeswitch/sounds
+    ulimits:
+      nofile: { soft: 999999, hard: 999999 }
+      core: -1
+    healthcheck:
+      test: [ "CMD-SHELL", "fs_cli -P $${FREESWITCH_ESL_PORT:-8021} -p \"$${FREESWITCH_ESL_PASSWORD:-ClueCon}\" -x status >/dev/null" ]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
       retries: 3
 
   # ========================
@@ -150,6 +225,8 @@ services:
   # Loki (Log Aggregation)
   # ========================
   loki:
+    # Pinned to 2.9: docker/loki-config.yaml uses boltdb-shipper/schema v11 and
+    # shared_store, which Loki 3.x rejects. Migrate the config before upgrading.
     image: grafana/loki:2.9.0
     container_name: callsign-loki
     restart: unless-stopped
@@ -163,7 +240,7 @@ services:
   # Grafana (Monitoring)
   # ========================
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:11.4.0
     container_name: callsign-grafana
     restart: unless-stopped
     network_mode: "host"

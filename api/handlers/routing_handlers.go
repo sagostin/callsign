@@ -79,9 +79,16 @@ func (h *Handler) CreateInboundRoute(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	route.ID = 0
 	route.TenantID = &tenantID
 	if route.DialplanContext == "" {
 		route.DialplanContext = "public"
+	}
+	for i := range route.Details {
+		route.Details[i].ID = 0
+	}
+	if err := h.guardTenantDialplan(c, &route, route.Details, tenantID, "", "public"); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
 	if err := h.DB.Create(&route).Error; err != nil {
@@ -120,13 +127,21 @@ func (h *Handler) UpdateInboundRoute(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Inbound route not found"})
 	}
 
-	if err := c.BodyParser(&route); err != nil {
+	origXML := route.DialplanXML
+	if err := bindRecord(c, &route); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
 	route.ID = uint(id)
 	route.TenantID = &tenantID
 	route.DialplanContext = "public"
+	details, err := bodyDetails(c)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err := h.guardTenantDialplan(c, &route, details, tenantID, origXML, "public"); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 
 	if err := h.DB.Save(&route).Error; err != nil {
 		h.logError("ROUTING", "UpdateInboundRoute: Failed to update inbound route", h.reqFields(c, nil))
@@ -134,12 +149,12 @@ func (h *Handler) UpdateInboundRoute(c *fiber.Ctx) error {
 	}
 
 	// Replace details if present
-	if len(route.Details) > 0 {
+	if len(details) > 0 {
 		h.DB.Where("dialplan_uuid = ?", route.UUID).Delete(&models.DialplanDetail{})
-		for i := range route.Details {
-			route.Details[i].DialplanUUID = route.UUID
+		for i := range details {
+			details[i].DialplanUUID = route.UUID
 		}
-		h.DB.Create(&route.Details)
+		h.DB.Create(&details)
 	}
 
 	// Reload with details
@@ -221,9 +236,16 @@ func (h *Handler) CreateOutboundRoute(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	route.ID = 0
 	route.TenantID = &tenantID
 	if route.DialplanContext == "" {
 		route.DialplanContext = "default"
+	}
+	for i := range route.Details {
+		route.Details[i].ID = 0
+	}
+	if err := h.guardTenantDialplan(c, &route, route.Details, tenantID, "", "default", h.tenantDomain(tenantID)); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
 	if err := h.DB.Create(&route).Error; err != nil {
@@ -263,7 +285,8 @@ func (h *Handler) UpdateOutboundRoute(c *fiber.Ctx) error {
 
 	originalContext := route.DialplanContext
 
-	if err := c.BodyParser(&route); err != nil {
+	origXML := route.DialplanXML
+	if err := bindRecord(c, &route); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -273,6 +296,13 @@ func (h *Handler) UpdateOutboundRoute(c *fiber.Ctx) error {
 	if route.DialplanContext == "" || route.DialplanContext == "public" {
 		route.DialplanContext = originalContext
 	}
+	details, err := bodyDetails(c)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err := h.guardTenantDialplan(c, &route, details, tenantID, origXML, "default", h.tenantDomain(tenantID)); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 
 	if err := h.DB.Save(&route).Error; err != nil {
 		h.logError("ROUTING", "UpdateOutboundRoute: Failed to update outbound route", h.reqFields(c, nil))
@@ -280,12 +310,12 @@ func (h *Handler) UpdateOutboundRoute(c *fiber.Ctx) error {
 	}
 
 	// Replace details if present
-	if len(route.Details) > 0 {
+	if len(details) > 0 {
 		h.DB.Where("dialplan_uuid = ?", route.UUID).Delete(&models.DialplanDetail{})
-		for i := range route.Details {
-			route.Details[i].DialplanUUID = route.UUID
+		for i := range details {
+			details[i].DialplanUUID = route.UUID
 		}
-		h.DB.Create(&route.Details)
+		h.DB.Create(&details)
 	}
 
 	// Reload with details
@@ -366,7 +396,14 @@ func (h *Handler) CreateDialPlan(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	dialplan.ID = 0
 	dialplan.TenantID = &tenantID
+	for i := range dialplan.Details {
+		dialplan.Details[i].ID = 0
+	}
+	if err := h.guardTenantDialplan(c, &dialplan, dialplan.Details, tenantID, "", h.tenantDomain(tenantID), "default"); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 
 	if err := h.DB.Create(&dialplan).Error; err != nil {
 		h.logError("ROUTING", "CreateDialPlan: Failed to create dial plan", h.reqFields(c, nil))
@@ -404,12 +441,20 @@ func (h *Handler) UpdateDialPlan(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Dial plan not found"})
 	}
 
-	if err := c.BodyParser(&dialplan); err != nil {
+	origXML := dialplan.DialplanXML
+	if err := bindRecord(c, &dialplan); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
 	dialplan.ID = uint(id)
 	dialplan.TenantID = &tenantID
+	details, err := bodyDetails(c)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err := h.guardTenantDialplan(c, &dialplan, details, tenantID, origXML, h.tenantDomain(tenantID), "default"); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 
 	if err := h.DB.Save(&dialplan).Error; err != nil {
 		h.logError("ROUTING", "UpdateDialPlan: Failed to update dial plan", h.reqFields(c, nil))
@@ -417,13 +462,13 @@ func (h *Handler) UpdateDialPlan(c *fiber.Ctx) error {
 	}
 
 	// Update details if present
-	if len(dialplan.Details) > 0 {
+	if len(details) > 0 {
 		// Replace existing details
 		h.DB.Where("dialplan_uuid = ?", dialplan.UUID).Delete(&models.DialplanDetail{})
-		for i := range dialplan.Details {
-			dialplan.Details[i].DialplanUUID = dialplan.UUID
+		for i := range details {
+			details[i].DialplanUUID = dialplan.UUID
 		}
-		h.DB.Create(&dialplan.Details)
+		h.DB.Create(&details)
 	}
 
 	// Reload with details
@@ -518,7 +563,7 @@ func (h *Handler) UpdateFeatureCode(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Feature code not found"})
 	}
 
-	if err := c.BodyParser(&code); err != nil {
+	if err := bindRecord(c, &code); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -662,7 +707,7 @@ func (h *Handler) UpdateTimeCondition(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Time condition not found"})
 	}
 
-	if err := c.BodyParser(&condition); err != nil {
+	if err := bindRecord(c, &condition); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -739,7 +784,7 @@ func (h *Handler) UpdateHolidayList(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Holiday list not found"})
 	}
 
-	if err := c.BodyParser(&list); err != nil {
+	if err := bindRecord(c, &list); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -911,7 +956,7 @@ func (h *Handler) UpdateCallFlow(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Call flow not found"})
 	}
 
-	if err := c.BodyParser(&flow); err != nil {
+	if err := bindRecord(c, &flow); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -1015,6 +1060,13 @@ func (h *Handler) CreateNumber(c *fiber.Ctx) error {
 	}
 
 	number.DestinationNumber = normalized
+	number.ID = 0
+	if err := h.guardDestinationAction(c, number.DestinationAction, tenantID); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err := h.guardNumberOwnership(c, number.DestinationNumber, tenantID, 0); err != nil {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": err.Error()})
+	}
 
 	if err := h.DB.Create(&number).Error; err != nil {
 		h.logError("ROUTING", "CreateNumber: Failed to create number", h.reqFields(c, nil))
@@ -1048,7 +1100,7 @@ func (h *Handler) UpdateNumber(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Number not found"})
 	}
 
-	if err := c.BodyParser(&number); err != nil {
+	if err := bindRecord(c, &number); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -1069,6 +1121,12 @@ func (h *Handler) UpdateNumber(c *fiber.Ctx) error {
 	}
 
 	number.TenantID = tenantID
+	if err := h.guardDestinationAction(c, number.DestinationAction, tenantID); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err := h.guardNumberOwnership(c, number.DestinationNumber, tenantID, number.ID); err != nil {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": err.Error()})
+	}
 	h.DB.Save(&number)
 	h.reloadXML()
 	return c.JSON(number)

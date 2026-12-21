@@ -76,7 +76,7 @@ func (h *Handler) UpdateRoom(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Room not found"})
 	}
 
-	if err := c.BodyParser(&room); err != nil {
+	if err := bindRecord(c, &room); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 

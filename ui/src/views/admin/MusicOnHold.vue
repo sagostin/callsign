@@ -246,6 +246,7 @@ import {
   ChevronRight as ChevronRightIcon, X as XIcon, PlayCircle as PlayCircleIcon, StopCircle as StopCircleIcon,
   Square as SquareIcon, Mic as MicIcon, ListMusic as ListMusicIcon, Sparkles as SparklesIcon, Tag as TagIcon, Heart as HeartIcon
 } from 'lucide-vue-next'
+import { activeTenantId } from '../../services/tenantContext'
 
 const activeRate = ref('8000')
 const expandedFolder = ref(null)
@@ -298,7 +299,7 @@ const audioCurrentTime = ref(0)
 const audioDuration = ref(0)
 
 const rates = ['8000', '16000', '32000', '48000']
-const isTenant = computed(() => !!localStorage.getItem('tenantId'))
+const isTenant = computed(() => !!activeTenantId())
 
 // Get rate node from data
 const rateNode = computed(() => {
@@ -416,7 +417,7 @@ const loadMusic = async () => {
   try {
     const apiCall = isTenant.value ? tenantMediaAPI.listMusic : systemAPI.listMusic
     const response = await apiCall()
-    musicData.value = response.data.data || []
+    musicData.value = response.data || []
   } catch (e) {
     console.error('Failed to load music', e)
   } finally {

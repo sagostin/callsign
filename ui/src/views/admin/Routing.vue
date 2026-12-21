@@ -487,7 +487,7 @@ const blockForm = ref({ number: '', match_type: 'exact', action: 'reject', notes
 const loadCallBlocks = async () => {
   try {
     const response = await routingAPI.listBlocks()
-    callBlocks.value = response.data.data || []
+    callBlocks.value = response.data || []
   } catch (e) {
     console.error('Failed to load call blocks', e)
   }
@@ -584,7 +584,7 @@ const inboundRoutes = ref([])
 const loadInboundRoutes = async () => {
   try {
     const response = await routingAPI.listInbound()
-    inboundRoutes.value = response.data.data || []
+    inboundRoutes.value = response.data || []
   } catch (e) {
     console.error('Failed to load inbound routes', e)
   }
@@ -609,7 +609,7 @@ const numberColumns = [
 const loadNumbers = async () => {
     try {
         const response = await numbersAPI.list()
-        numbers.value = response.data.data || []
+        numbers.value = response.data || []
     } catch (e) {
         console.error('Failed to load numbers', e)
     }
@@ -656,7 +656,7 @@ const loadGateways = async () => {
   gatewaysLoading.value = true
   try {
     const response = await systemAPI.listGateways()
-    gateways.value = response.data.data || []
+    gateways.value = response.data || []
   } catch (e) {
     console.error('Failed to load gateways', e)
   } finally {
@@ -667,7 +667,7 @@ const loadGateways = async () => {
 const loadOutboundRoutes = async () => {
     try {
         const response = await routingAPI.listOutbound()
-        outboundRoutes.value = response.data.data || []
+        outboundRoutes.value = response.data || []
     } catch (e) {
         console.error(e)
     }

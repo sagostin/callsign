@@ -315,7 +315,7 @@ onMounted(async () => {
 async function fetchRecordings() {
   try {
     const response = await recordingsAPI.list()
-    recordings.value = response.data?.data || []
+    recordings.value = response.data || []
   } catch (error) {
     console.warn('Failed to load recordings:', error.message)
   }
@@ -325,7 +325,7 @@ async function fetchMenus() {
   isLoading.value = true
   try {
     const response = await ivrAPI.listMenus()
-    menus.value = (response.data?.data || []).map(m => ({
+    menus.value = (response.data || []).map(m => ({
       id: m.id,
       name: m.name,
       extension: m.extension,
@@ -416,7 +416,7 @@ const timeConditions = ref([])
 const loadTimeConditions = async () => {
   try {
     const response = await timeConditionsAPI.list()
-    timeConditions.value = response.data?.data || []
+    timeConditions.value = response.data || []
   } catch (error) {
     toast?.error(error.message, 'Failed to load time conditions')
     timeConditions.value = []

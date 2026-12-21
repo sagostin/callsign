@@ -88,7 +88,7 @@ func (a *AuthMiddleware) VerifyToken(tokenString string) (*Claims, error) {
 
 	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (interface{}, error) {
 		return []byte(a.Config.JWTSecret), nil
-	})
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithIssuer("callsign"))
 
 	if err != nil {
 		return nil, err
@@ -276,5 +276,29 @@ func (a *AuthMiddleware) RequireAllPermissions(perms ...models.Permission) fiber
 			"error":    "Insufficient permissions",
 			"required": perms,
 		})
+	}
+}
+
+// RequireTenantAdminExcept lets system and tenant admins through, and lets a
+// plain user through only on the routes listed in allowed ("METHOD /path" as
+// registered, e.g. "GET /api/recordings/:id"). Unlisted routes are admin-only,
+// so a new tenant route is closed to plain users until someone opens it.
+func (a *AuthMiddleware) RequireTenantAdminExcept(allowed []string) fiber.Handler {
+	set := make(map[string]bool, len(allowed))
+	for _, r := range allowed {
+		set[strings.TrimRight(r, "/")] = true
+	}
+	return func(c *fiber.Ctx) error {
+		claims := GetClaims(c)
+		if claims == nil {
+			return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Authentication required"})
+		}
+		if claims.Role == models.RoleSystemAdmin || claims.Role == models.RoleTenantAdmin {
+			return c.Next()
+		}
+		if set[c.Method()+" "+strings.TrimRight(c.Route().Path, "/")] {
+			return c.Next()
+		}
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Insufficient permissions"})
 	}
 }

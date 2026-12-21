@@ -32,6 +32,9 @@ func (h *Handler) StartCallRecording(c *fiber.Ctx) error {
 		h.logWarn("LIVE", "StartCallRecording: FreeSWITCH not connected", h.reqFields(c, nil))
 		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "FreeSWITCH not connected"})
 	}
+	if err := h.checkChannel(h.liveScopeFor(c), req.UUID); err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
+	}
 
 	// Generate recording path
 	timestamp := time.Now().Format("20060102-150405")
@@ -76,6 +79,9 @@ func (h *Handler) StopCallRecording(c *fiber.Ctx) error {
 		h.logWarn("LIVE", "StopCallRecording: FreeSWITCH not connected", h.reqFields(c, nil))
 		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "FreeSWITCH not connected"})
 	}
+	if err := h.checkChannel(h.liveScopeFor(c), req.UUID); err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
+	}
 
 	// Stop recording via ESL
 	cmd := fmt.Sprintf("uuid_record %s stop all", req.UUID)
@@ -87,7 +93,7 @@ func (h *Handler) StopCallRecording(c *fiber.Ctx) error {
 	// Update recording record in DB
 	now := time.Now()
 	h.DB.Model(&models.CallRecording{}).
-		Where("call_uuid = ? AND notes = ?", req.UUID, "live-recording-in-progress").
+		Where("call_uuid = ? AND notes = ? AND tenant_id = ?", req.UUID, "live-recording-in-progress", middleware.GetTenantID(c)).
 		Updates(map[string]interface{}{
 			"notes":    "completed",
 			"end_time": now,
@@ -108,7 +114,7 @@ func (h *Handler) GetActiveCallsData(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to get active calls"})
 	}
 
-	return c.JSON(fiber.Map{"raw": result})
+	return c.JSON(fiber.Map{"raw": filterChannelsJSON(result, h.liveScopeFor(c))})
 }
 
 // GetLiveQueueStats returns real-time queue statistics
@@ -238,6 +244,9 @@ func (h *Handler) HangupCallByUUID(c *fiber.Ctx) error {
 		h.logWarn("LIVE", "HangupCallByUUID: FreeSWITCH not connected", h.reqFields(c, nil))
 		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "FreeSWITCH not connected"})
 	}
+	if err := h.checkChannel(h.liveScopeFor(c), uuid); err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
+	}
 
 	_, err := h.ESLManager.Client.API(fmt.Sprintf("uuid_kill %s", uuid))
 	if err != nil {
@@ -270,20 +279,30 @@ func (h *Handler) OriginateCall(c *fiber.Ctx) error {
 		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "FreeSWITCH not connected"})
 	}
 
-	var tenantDomain string
-	if tenantID > 0 {
-		var tenant models.Tenant
-		if err := h.DB.First(&tenant, tenantID).Error; err == nil {
-			tenantDomain = tenant.Domain
-		}
+	// Both ends are checked and the call runs through the tenant's own
+	// dialplan, so outbound routes and toll restrictions apply. The old code
+	// bridged straight to sofia/external and put from_extension into the
+	// originate string unchecked, which allowed extra arguments.
+	scope := h.liveScopeFor(c)
+	if !extensionRe.MatchString(req.FromExtension) || !dialNumberRe.MatchString(req.ToNumber) {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid extension or number"})
 	}
-	if tenantDomain == "" {
-		tenantDomain = "default"
+	tenantDomain := h.tenantDomain(tenantID)
+	if tenantID == 0 || tenantDomain == "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Select a tenant first"})
+	}
+	if scope.extension != "" && scope.extension != req.FromExtension {
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "You can only place calls from your own extension"})
+	}
+	var n int64
+	h.DB.Model(&models.Extension{}).Where("tenant_id = ? AND extension = ?", tenantID, req.FromExtension).Count(&n)
+	if n == 0 {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
 	}
 
-	dialString := fmt.Sprintf("user/%s@%s", req.FromExtension, tenantDomain)
-	bridge := fmt.Sprintf("bridge(sofia/external/%s)", req.ToNumber)
-	jobUUID, err := h.ESLManager.Client.Originate(dialString, bridge, "")
+	cmd := fmt.Sprintf("originate {origination_caller_id_number=%s}user/%s@%s %s XML %s",
+		req.FromExtension, req.FromExtension, tenantDomain, req.ToNumber, tenantDomain)
+	jobUUID, err := h.ESLManager.Client.BgAPI(cmd)
 	if err != nil {
 		h.logError("LIVE", "OriginateCall: Failed to originate call", h.reqFields(c, map[string]interface{}{"error": err.Error()}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to originate call"})
@@ -312,7 +331,7 @@ func (h *Handler) GetDeviceRegistrations(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(fiber.Map{
-		"raw":       result,
+		"raw":       filterSofiaRegistrations(result, h.liveScopeFor(c)),
 		"connected": true,
 	})
 }

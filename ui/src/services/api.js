@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { activeTenantId, forgetTenant } from './tenantContext'
 
 // Create axios instance with base configuration
 const api = axios.create({
@@ -18,7 +19,8 @@ api.interceptors.request.use(
         }
 
         // Add tenant header if available
-        const tenantId = localStorage.getItem('tenantId')
+        // System pages never carry a tenant scope; tenant pages use this tab's tenant
+        const tenantId = activeTenantId()
         if (tenantId) {
             config.headers['X-Tenant-ID'] = tenantId
         }
@@ -79,7 +81,7 @@ api.interceptors.response.use(
                 localStorage.removeItem('token')
                 localStorage.removeItem('refreshToken')
                 localStorage.removeItem('user')
-                localStorage.removeItem('tenantId')
+                forgetTenant()
                 window.location.href = loginPath
                 return Promise.reject(refreshError)
             }
@@ -87,7 +89,7 @@ api.interceptors.response.use(
             // No refresh token available — clear auth and redirect
             localStorage.removeItem('token')
             localStorage.removeItem('user')
-            localStorage.removeItem('tenantId')
+            forgetTenant()
             window.location.href = loginPath
             return Promise.reject(error)
         }
@@ -711,7 +713,8 @@ export const systemAPI = {
     getSofiaProfileStatus: (name) => api.get(`/system/sofia/profiles/${name}/status`),
     getSofiaProfileRegistrations: (name) => api.get(`/system/sofia/profiles/${name}/registrations`),
     getSofiaProfileGateways: (name) => api.get(`/system/sofia/profiles/${name}/gateways`),
-    restartSofiaProfile: (name) => api.post(`/system/sofia/profiles/${name}/restart`),
+    // The API requires confirm=true: a restart drops the profile's calls
+    restartSofiaProfile: (name) => api.post(`/system/sofia/profiles/${encodeURIComponent(name)}/restart?confirm=true`),
     startSofiaProfile: (name) => api.post(`/system/sofia/profiles/${name}/start`),
     stopSofiaProfile: (name) => api.post(`/system/sofia/profiles/${name}/stop`),
     reloadSofiaXML: () => api.post('/system/sofia/reload-xml'),
@@ -769,8 +772,10 @@ export const systemAPI = {
     }),
 
     // Security - Banned IPs
+    getSecurityStatus: () => api.get('/system/security/status'),
     listBannedIPs: (params) => api.get('/system/security/banned-ips', { params }),
-    unbanIP: (ip) => api.delete(`/system/security/banned-ips/${ip}`),
+    banIP: (data) => api.post('/system/security/banned-ips', data),
+    unbanIP: (ip) => api.delete(`/system/security/banned-ips/${encodeURIComponent(ip)}`),
 
     // Device Templates (system-level master templates)
     listDeviceTemplates: (params) => api.get('/system/device-templates', { params }),

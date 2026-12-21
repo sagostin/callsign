@@ -1,13 +1,13 @@
 import { reactive, readonly } from 'vue'
 import { authAPI, systemAPI } from './api'
+import { getTenantId, setTenant, forgetTenant } from './tenantContext'
 
-// Auth state
 // Auth state
 const state = reactive({
     user: JSON.parse(localStorage.getItem('user') || 'null'),
     token: localStorage.getItem('token') || null,
     isAuthenticated: !!localStorage.getItem('token'),
-    currentTenantId: localStorage.getItem('tenantId') || null,
+    currentTenantId: getTenantId(),
     sipCredentials: JSON.parse(localStorage.getItem('sipCredentials') || 'null'),
     tenants: [],
     isLoading: false,
@@ -95,8 +95,8 @@ function setAuth(token, user) {
     localStorage.setItem('token', token)
     localStorage.setItem('user', JSON.stringify(user))
     if (user.tenant_id) {
-        localStorage.setItem('tenantId', user.tenant_id)
-        state.currentTenantId = user.tenant_id
+        setTenant(user.tenant_id)
+        state.currentTenantId = String(user.tenant_id)
     }
 }
 
@@ -119,7 +119,7 @@ function clearAuth() {
 
     localStorage.removeItem('token')
     localStorage.removeItem('user')
-    localStorage.removeItem('tenantId')
+    forgetTenant()
     localStorage.removeItem('refreshToken')
     localStorage.removeItem('sipCredentials')
 }
@@ -188,33 +188,19 @@ async function fetchAvailableTenants() {
     }
 }
 
-function switchTenant(tenantId) {
-    if (tenantId === 'system') {
-        localStorage.removeItem('tenantId')
-        state.currentTenantId = null
-        // Refresh page or trigger reload to clear headers
-        window.location.href = '/system'
-        return
-    }
-
-    const tenant = state.tenants.find(t => t.id === tenantId)
-    if (tenant) {
-        localStorage.setItem('tenantId', tenant.id)
-        state.currentTenantId = tenant.id
-        // Refresh page to apply new tenant header
-        window.location.href = '/admin'
-    }
+// The page to open when this tab changes scope. Moving between tenants keeps
+// the same section of the tenant admin (a record page goes back to its list,
+// since the record belongs to the old tenant); otherwise that scope's dashboard.
+function scopeSwitchPath(fromPath, tenantId) {
+    if (tenantId === 'system' || !tenantId) return '/system'
+    const m = fromPath.match(/^\/t\/\d+\/admin(\/[a-z-]+)?/)
+    return `/t/${tenantId}/admin${m?.[1] || ''}`
 }
 
-function impersonate(tenantId) {
-    if (!tenantId) return
-
-    // Set tenant ID directly
-    localStorage.setItem('tenantId', tenantId)
-    state.currentTenantId = tenantId
-
-    // Redirect to admin dashboard
-    window.location.href = '/admin'
+// Keep state.currentTenantId in step with the page's URL (set by the layout).
+// The tenant used last stays remembered for old-style /admin links.
+function setCurrentTenant(tenantId) {
+    state.currentTenantId = tenantId ? String(tenantId) : null
 }
 
 // Export store
@@ -230,8 +216,8 @@ export const useAuth = () => ({
     hasRole,
     clearAuth,
     fetchAvailableTenants,
-    switchTenant,
-    impersonate,
+    scopeSwitchPath,
+    setCurrentTenant,
 })
 
 export default useAuth

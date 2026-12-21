@@ -1,210 +1,219 @@
 <template>
-  <header class="topbar" :class="[mode, { impersonating: isImpersonating }]" role="banner">
-    <!-- Impersonation Banner -->
-    <div v-if="isImpersonating" class="impersonate-banner">
-      <EyeIcon class="banner-icon" />
-      <span>Viewing as <strong>{{ impersonatedTenantName }}</strong></span>
-      <button class="exit-btn" @click="exitImpersonation">Exit</button>
-    </div>
-    
-    <!-- Left Section: Search -->
+  <div class="topbar" :class="mode">
+    <!-- Left: jump-to search over this scope's pages (and tenants, for system admins) -->
     <div class="topbar-left">
-      <div class="search-bar" :class="{ expanded: searchExpanded }">
-        <SearchIcon class="search-icon" />
-        <input 
-          type="text" 
-          v-model="searchQuery" 
+      <div class="search-bar" :class="{ expanded: searchOpen }">
+        <SearchIcon class="search-icon" aria-hidden="true" />
+        <input
+          ref="searchInput"
+          type="text"
+          v-model="searchQuery"
           :placeholder="searchPlaceholder"
-          @focus="searchExpanded = true"
-          @blur="searchExpanded = false"
-          aria-label="Search"
+          role="combobox"
+          aria-autocomplete="list"
+          :aria-expanded="searchOpen && searchResults.length > 0"
+          aria-controls="topbar-search-results"
+          :aria-activedescendant="searchOpen && searchResults.length ? `search-opt-${activeResult}` : undefined"
+          aria-label="Go to a page"
+          @focus="openSearch"
+          @blur="closeSearch"
+          @keydown="onSearchKeydown"
         >
-        <span class="search-shortcut" v-if="!searchExpanded">⌘K</span>
+        <kbd class="search-shortcut" v-if="!searchOpen" aria-hidden="true">{{ shortcutLabel }}</kbd>
+
+        <ul
+          v-if="searchOpen && searchQuery.trim()"
+          id="topbar-search-results"
+          class="search-results"
+          role="listbox"
+          aria-label="Matching pages"
+        >
+          <li
+            v-for="(item, i) in searchResults"
+            :id="`search-opt-${i}`"
+            :key="item.key"
+            role="option"
+            :aria-selected="i === activeResult"
+            class="search-result"
+            :class="{ active: i === activeResult }"
+            @mousedown.prevent="runResult(item)"
+            @mousemove="activeResult = i"
+          >
+            <span class="result-label">{{ item.label }}</span>
+            <span class="result-group">{{ item.group }}</span>
+          </li>
+          <li v-if="!searchResults.length" class="search-empty" role="presentation">
+            No page matches “{{ searchQuery.trim() }}”
+          </li>
+        </ul>
       </div>
     </div>
 
-    <!-- Center Section: Tenant Selector -->
-    <div class="topbar-center" v-if="auth.permissions.isSystemAdmin() || auth.permissions.isTenantAdmin()">
-      <div class="tenant-selector">
-        <div class="tenant-badge" :class="{ system: selectedContext === 'system' }">
+    <!-- Centre: the scope this tab works on. System admins switch here. -->
+    <div class="topbar-center" v-if="auth.permissions.isSystemAdmin()">
+      <div class="tenant-selector" :class="{ system: selectedContext === 'system' }">
+        <span class="tenant-badge" aria-hidden="true">
           <GlobeIcon v-if="selectedContext === 'system'" class="tenant-icon" />
           <BuildingIcon v-else class="tenant-icon" />
-        </div>
-        <select v-model="selectedContext" @change="handleContextChange" class="tenant-select" aria-label="Select context">
-          <optgroup label="System" v-if="auth.permissions.isSystemAdmin()">
-            <option value="system">System Admin (Global)</option>
-          </optgroup>
+        </span>
+        <select
+          v-model="selectedContext"
+          @change="handleContextChange"
+          class="tenant-select"
+          aria-label="Working scope"
+          title="Choose whether to manage the whole system or one tenant"
+        >
+          <option value="system">System (all tenants)</option>
           <optgroup label="Tenants">
-            <option v-for="tenant in auth.state.tenants" :key="tenant.id" :value="tenant.id">
+            <option v-for="tenant in auth.state.tenants" :key="tenant.id" :value="String(tenant.id)">
               {{ tenant.name }}
             </option>
           </optgroup>
         </select>
-        <ChevronDownIcon class="select-chevron" />
+        <ChevronDownIcon class="select-chevron" aria-hidden="true" />
       </div>
+      <button
+        v-if="selectedContext !== 'system'"
+        type="button"
+        class="exit-scope"
+        @click="exitTenant"
+        :aria-label="`Leave ${currentTenantName} and return to system administration`"
+      >
+        <XIcon class="exit-icon" aria-hidden="true" />
+        <span>Exit tenant</span>
+      </button>
     </div>
 
-    <!-- Right Section: Actions & User -->
+    <!-- Right: actions and the signed-in user -->
     <div class="topbar-right">
-      <!-- Quick Actions -->
       <div class="quick-actions">
-        <button class="action-btn" @click="showHelp" title="Help & Docs" aria-label="Help and documentation">
-          <HelpCircleIcon class="action-icon" />
+        <button class="action-btn" type="button" @click="showHelpModal = true" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
+          <KeyboardIcon class="action-icon" />
         </button>
-        
+
         <NotificationCenter />
 
-        <button 
-          class="action-btn" 
-          v-if="auth.permissions.isSystemAdmin() || auth.permissions.isTenantAdmin()" 
-          @click="showQuickAdd" 
-          title="Quick Add"
-          aria-label="Quick add"
+        <button
+          v-if="quickAddItems.length"
+          class="action-btn"
+          type="button"
+          @click="showQuickAddPanel = true"
+          title="Create new…"
+          aria-label="Create new"
+          aria-haspopup="dialog"
         >
           <PlusCircleIcon class="action-icon" />
         </button>
       </div>
 
-      <!-- Portal Links -->
-      <div class="portal-links">
-        <button 
-          v-if="!auth.permissions.isSystemAdmin()"
-          class="portal-btn" 
+      <!-- Tenant admins move between their own phone portal and the admin portal -->
+      <div class="portal-links" v-if="auth.permissions.isTenantAdmin() && !auth.permissions.isSystemAdmin()">
+        <button
+          type="button"
+          class="portal-btn"
           :class="{ active: mode === 'user' }"
+          :aria-current="mode === 'user' ? 'page' : undefined"
           @click="$router.push('/')"
-          title="User Portal"
-          aria-label="User portal"
         >
-          <PhoneIcon class="portal-icon" />
-          <span class="portal-label">User</span>
+          <PhoneIcon class="portal-icon" aria-hidden="true" />
+          <span class="portal-label">Phone</span>
         </button>
-        <button 
-          class="portal-btn" 
-          :class="{ active: mode === 'admin', disabled: auth.permissions.isSystemAdmin() && !auth.state.currentTenantId }"
-          @click="navigateToTenantAdmin"
-          title="Tenant Admin"
-          aria-label="Tenant admin"
+        <button
+          type="button"
+          class="portal-btn"
+          :class="{ active: mode === 'admin' }"
+          :aria-current="mode === 'admin' ? 'page' : undefined"
+          @click="$router.push('/admin')"
         >
-          <LayoutDashboardIcon class="portal-icon" />
+          <LayoutDashboardIcon class="portal-icon" aria-hidden="true" />
           <span class="portal-label">Admin</span>
         </button>
-        <button 
-          v-if="auth.permissions.isSystemAdmin()"
-          class="portal-btn system" 
-          :class="{ active: mode === 'system' }"
-          @click="$router.push('/system')"
-          title="System Admin"
-          aria-label="System admin"
+      </div>
+
+      <div class="user-menu-wrap">
+        <button
+          type="button"
+          class="user-menu"
+          aria-haspopup="menu"
+          :aria-expanded="showUserDropdown"
+          @click.stop="showUserDropdown = !showUserDropdown"
         >
-          <ServerCogIcon class="portal-icon" />
-          <span class="portal-label">System</span>
+          <span class="user-avatar" aria-hidden="true">{{ userInitials }}</span>
+          <span class="user-info">
+            <span class="user-name">{{ userName }}</span>
+            <span class="user-role">{{ userRole }}</span>
+          </span>
+          <ChevronDownIcon class="menu-chevron" :class="{ open: showUserDropdown }" aria-hidden="true" />
         </button>
-      </div>
 
-      <!-- User Menu -->
-      <div class="user-menu" @click="showUserDropdown = !showUserDropdown" role="button" tabindex="0" aria-haspopup="true" :aria-expanded="showUserDropdown">
-        <div class="user-avatar">
-          <span>{{ userInitials }}</span>
-          <span class="status-indicator online"></span>
-        </div>
-        <div class="user-info">
-          <span class="user-name">{{ userName }}</span>
-          <span class="user-role">{{ userRole }}</span>
-        </div>
-        <ChevronDownIcon class="menu-chevron" :class="{ open: showUserDropdown }" />
-      </div>
-
-      <!-- User Dropdown -->
-      <Transition name="dropdown">
-        <div class="user-dropdown" v-if="showUserDropdown" @click.stop v-click-outside="() => showUserDropdown = false">
-          <div class="dropdown-header">
-            <div class="user-avatar large">
-              <span>{{ userInitials }}</span>
+        <Transition name="dropdown">
+          <div class="user-dropdown" v-if="showUserDropdown" role="menu" @click.stop v-click-outside="() => showUserDropdown = false">
+            <div class="dropdown-header">
+              <span class="user-avatar large" aria-hidden="true">{{ userInitials }}</span>
+              <div class="dropdown-user-info">
+                <span class="name">{{ userName }}</span>
+                <span class="email">{{ auth.state.user?.email || userRole }}</span>
+              </div>
             </div>
-            <div class="dropdown-user-info">
-              <span class="name">{{ userName }}</span>
-              <span class="email">{{ auth.state.user?.email }}</span>
-            </div>
+            <template v-if="!auth.permissions.isSystemAdmin()">
+              <div class="dropdown-divider"></div>
+              <router-link to="/settings" class="dropdown-item" role="menuitem" @click="showUserDropdown = false">
+                <UserIcon class="dropdown-icon" aria-hidden="true" />
+                <span>My settings</span>
+              </router-link>
+            </template>
+            <div class="dropdown-divider"></div>
+            <button type="button" class="dropdown-item logout" role="menuitem" @click="logout">
+              <LogOutIcon class="dropdown-icon" aria-hidden="true" />
+              <span>Sign out</span>
+            </button>
           </div>
-          <div class="dropdown-divider"></div>
-          <router-link to="/settings" class="dropdown-item" @click="showUserDropdown = false">
-            <UserIcon class="dropdown-icon" />
-            <span>My Account</span>
-          </router-link>
-          <router-link to="/settings" class="dropdown-item" @click="showUserDropdown = false">
-            <SettingsIcon class="dropdown-icon" />
-            <span>Preferences</span>
-          </router-link>
-          <div class="dropdown-divider"></div>
-          <button class="dropdown-item logout" @click="logout">
-            <LogOutIcon class="dropdown-icon" />
-            <span>Sign Out</span>
-          </button>
-        </div>
-      </Transition>
+        </Transition>
+      </div>
     </div>
 
-    <!-- Backdrop for dropdown -->
-    <div class="dropdown-backdrop" v-if="showUserDropdown" @click="showUserDropdown = false"></div>
-
-    <!-- Help Modal -->
+    <!-- Keyboard shortcuts -->
     <Teleport to="body">
       <Transition name="modal">
         <div v-if="showHelpModal" class="modal-overlay" @click.self="showHelpModal = false">
-          <div class="modal-card">
+          <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
             <div class="modal-header">
-              <h3>Help & Documentation</h3>
-              <button class="modal-close-btn" @click="showHelpModal = false" aria-label="Close">
+              <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+              <button class="modal-close-btn" type="button" @click="showHelpModal = false" aria-label="Close">
                 <XIcon class="icon-sm" />
               </button>
             </div>
-            <div class="modal-body">
-              <div class="help-links">
-                <a 
-                  v-for="link in helpLinks" 
-                  :key="link.href"
-                  class="help-link-item"
-                  :href="link.href"
-                  @click.prevent="openHelpLink(link)"
-                >
-                  <BookIcon v-if="link.icon === 'book'" class="link-icon" />
-                  <PlayIcon v-else-if="link.icon === 'play'" class="link-icon" />
-                  <CodeIcon v-else-if="link.icon === 'code'" class="link-icon" />
-                  <LifeBuoyIcon v-else-if="link.icon === 'life-buoy'" class="link-icon" />
-                  <span>{{ link.label }}</span>
-                  <ExternalLinkIcon class="link-arrow" />
-                </a>
-              </div>
-            </div>
+            <dl class="shortcut-list">
+              <div class="shortcut-row"><dt><kbd>{{ shortcutLabel }}</kbd> or <kbd>/</kbd></dt><dd>Go to a page{{ auth.permissions.isSystemAdmin() ? ' or tenant' : '' }}</dd></div>
+              <div class="shortcut-row"><dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd></dt><dd>Pick a search result</dd></div>
+              <div class="shortcut-row"><dt><kbd>Esc</kbd></dt><dd>Close a menu, panel or this dialog</dd></div>
+              <div class="shortcut-row"><dt><kbd>?</kbd></dt><dd>Show these shortcuts</dd></div>
+            </dl>
           </div>
         </div>
       </Transition>
     </Teleport>
 
-    <!-- Quick Add Panel -->
+    <!-- Create new… -->
     <Teleport to="body">
       <Transition name="panel">
         <div v-if="showQuickAddPanel" class="quickadd-overlay" @click="showQuickAddPanel = false">
-          <div class="quickadd-panel" @click.stop>
+          <div class="quickadd-panel" role="dialog" aria-modal="true" aria-labelledby="quickadd-title" @click.stop>
             <div class="quickadd-header">
-              <h4>Quick Add</h4>
-              <button class="modal-close-btn" @click="showQuickAddPanel = false" aria-label="Close">
+              <h2 id="quickadd-title">Create new</h2>
+              <button class="modal-close-btn" type="button" @click="showQuickAddPanel = false" aria-label="Close">
                 <XIcon class="icon-sm" />
               </button>
             </div>
             <div class="quickadd-list">
-              <button 
-                v-for="item in quickAddItems" 
+              <button
+                v-for="item in quickAddItems"
                 :key="item.route"
+                type="button"
                 class="quickadd-item"
                 @click="handleQuickAdd(item)"
               >
-                <PhoneIcon v-if="item.icon === 'phone'" class="item-icon" />
-                <SmartphoneIcon v-else-if="item.icon === 'smartphone'" class="item-icon" />
-                <UsersIcon v-else-if="item.icon === 'users'" class="item-icon" />
-                <MenuIcon v-else-if="item.icon === 'menu'" class="item-icon" />
-                <BellIcon v-else-if="item.icon === 'bell'" class="item-icon" />
-                <MicIcon v-else-if="item.icon === 'mic'" class="item-icon" />
+                <component :is="item.icon" class="item-icon" aria-hidden="true" />
                 <span>{{ item.label }}</span>
               </button>
             </div>
@@ -212,34 +221,29 @@
         </div>
       </Transition>
     </Teleport>
-  </header>
+  </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../../services/auth'
-import { 
+import {
   Search as SearchIcon, Globe as GlobeIcon, Building2 as BuildingIcon,
-  ChevronDown as ChevronDownIcon, HelpCircle as HelpCircleIcon,
+  ChevronDown as ChevronDownIcon, Keyboard as KeyboardIcon,
   PlusCircle as PlusCircleIcon, Phone as PhoneIcon,
-  LayoutDashboard as LayoutDashboardIcon, ServerCog as ServerCogIcon,
-  User as UserIcon, Settings as SettingsIcon, LogOut as LogOutIcon,
-  Eye as EyeIcon, X as XIcon,
-  Book as BookIcon, Play as PlayIcon, Code as CodeIcon,
-  LifeBuoy as LifeBuoyIcon, ExternalLink as ExternalLinkIcon,
+  LayoutDashboard as LayoutDashboardIcon,
+  User as UserIcon, LogOut as LogOutIcon, X as XIcon,
   Menu as MenuIcon, Mic as MicIcon, Smartphone as SmartphoneIcon,
   Users as UsersIcon, Bell as BellIcon
 } from 'lucide-vue-next'
 import NotificationCenter from '@/components/NotificationCenter.vue'
+import { isTenantAdminPath, tenantFromPath } from '../../services/tenantContext'
 
-// Click outside directive
 const vClickOutside = {
   mounted(el, binding) {
     el._clickOutside = (event) => {
-      if (!(el === event.target || el.contains(event.target))) {
-        binding.value()
-      }
+      if (!(el === event.target || el.contains(event.target))) binding.value()
     }
     document.addEventListener('click', el._clickOutside)
   },
@@ -252,142 +256,198 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
 
-const searchQuery = ref('')
-const searchExpanded = ref(false)
-const showUserDropdown = ref(false)
+const mode = computed(() => {
+  if (route.path.startsWith('/system')) return 'system'
+  if (isTenantAdminPath(route.path)) return 'admin'
+  return 'user'
+})
 
-// Keyboard shortcut for search
-const handleKeydown = (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-    e.preventDefault()
-    document.querySelector('.search-bar input')?.focus()
+// ---------------------------------------------------------------- scope
+// The selector always shows where this tab is working: system pages are
+// system scope even if a tenant was picked earlier.
+const selectedContext = ref('system')
+const syncContext = () => {
+  selectedContext.value = tenantFromPath(route.path) || 'system'
+}
+watch(() => route.path, syncContext, { immediate: true })
+
+const currentTenantName = computed(() => {
+  const t = auth.state.tenants.find(t => String(t.id) === tenantFromPath(route.path))
+  return t?.name || 'this tenant'
+})
+
+const goToScope = (tenantId) => router.push(auth.scopeSwitchPath(route.path, tenantId))
+const handleContextChange = () => goToScope(selectedContext.value)
+const exitTenant = () => goToScope('system')
+
+// ---------------------------------------------------------------- search
+const searchInput = ref(null)
+const searchQuery = ref('')
+const searchOpen = ref(false)
+const activeResult = ref(0)
+const pageIndex = ref([])
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+const shortcutLabel = isMac ? '⌘K' : 'Ctrl K'
+
+const searchPlaceholder = computed(() => {
+  if (mode.value === 'system') return 'Go to page or tenant'
+  return 'Go to page'
+})
+
+// The sidebar is the source of truth for what this user can reach in this
+// scope, so the index is read from it each time search opens.
+function buildPageIndex() {
+  const seen = new Set()
+  const pages = []
+  document.querySelectorAll('.sidebar a.nav-item').forEach(a => {
+    const path = a.getAttribute('href')
+    const label = a.querySelector('.nav-label')?.textContent?.trim()
+    if (!path || !label || seen.has(path)) return
+    seen.add(path)
+    const group = a.closest('.nav-section')?.querySelector('.nav-header')?.textContent?.trim() || ''
+    pages.push({ key: `page:${path}`, label, group, path })
+  })
+  return pages
+}
+
+const searchResults = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  if (!q) return []
+  const candidates = [...pageIndex.value]
+  if (auth.permissions.isSystemAdmin()) {
+    for (const t of auth.state.tenants) {
+      candidates.push({ key: `tenant:${t.id}`, label: t.name, group: 'Switch to tenant', tenantId: String(t.id) })
+    }
   }
-  if (e.key === 'Escape') {
-    showUserDropdown.value = false
+  const scored = []
+  for (const c of candidates) {
+    const label = c.label.toLowerCase()
+    const hay = `${label} ${c.group.toLowerCase()}`
+    let score = -1
+    if (label.startsWith(q)) score = 0
+    else if (label.split(/[\s&-]+/).some(w => w.startsWith(q))) score = 1
+    else if (hay.includes(q)) score = 2
+    if (score >= 0) scored.push({ c, score })
+  }
+  return scored.sort((a, b) => a.score - b.score).slice(0, 8).map(s => s.c)
+})
+
+watch(searchQuery, () => { activeResult.value = 0 })
+
+function openSearch() {
+  pageIndex.value = buildPageIndex()
+  searchOpen.value = true
+}
+
+function closeSearch() {
+  searchOpen.value = false
+}
+
+function runResult(item) {
+  if (!item) return
+  searchQuery.value = ''
+  searchInput.value?.blur()
+  if (item.tenantId) goToScope(item.tenantId)
+  else router.push(item.path)
+}
+
+function onSearchKeydown(e) {
+  const n = searchResults.value.length
+  if (e.key === 'ArrowDown' && n) {
+    e.preventDefault(); activeResult.value = (activeResult.value + 1) % n
+  } else if (e.key === 'ArrowUp' && n) {
+    e.preventDefault(); activeResult.value = (activeResult.value - 1 + n) % n
+  } else if (e.key === 'Enter') {
+    e.preventDefault(); runResult(searchResults.value[activeResult.value])
+  } else if (e.key === 'Escape') {
+    searchQuery.value = ''
+    searchInput.value?.blur()
   }
 }
 
-onMounted(() => {
+function isTypingTarget(el) {
+  return el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
+}
+
+const handleKeydown = (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault()
+    searchInput.value?.focus()
+    return
+  }
+  if (e.key === 'Escape') {
+    showUserDropdown.value = false
+    showHelpModal.value = false
+    showQuickAddPanel.value = false
+    return
+  }
+  if (isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
+  if (e.key === '/') {
+    e.preventDefault()
+    searchInput.value?.focus()
+  } else if (e.key === '?') {
+    showHelpModal.value = true
+  }
+}
+
+onMounted(async () => {
   document.addEventListener('keydown', handleKeydown)
+  await auth.fetchAvailableTenants()
+  syncContext()
 })
 
 onUnmounted(() => {
   document.removeEventListener('keydown', handleKeydown)
 })
 
-// Initialize selectedContext based on current tenant or system
-const selectedContext = ref('system')
-
-// Update selectedContext based on auth state
-onMounted(async () => {
-  await auth.fetchAvailableTenants()
-  
-  const tenantId = localStorage.getItem('tenantId')
-  if (tenantId) {
-    selectedContext.value = tenantId
-  } else {
-    selectedContext.value = 'system'
-  }
-})
-
-const mode = computed(() => {
-  if (route.path.startsWith('/system')) return 'system'
-  if (route.path.startsWith('/admin')) return 'admin'
-  return 'user'
-})
-
-const searchPlaceholder = computed(() => {
-  if (mode.value === 'system') return 'Search tenants, users, settings...'
-  if (mode.value === 'admin') return 'Search extensions, devices, routes...'
-  return 'Search contacts, messages...'
-})
-
+// ---------------------------------------------------------------- user
+const showUserDropdown = ref(false)
 const userName = computed(() => auth.state.user?.name || auth.state.user?.username || 'User')
 const userInitials = computed(() => {
-  const name = userName.value
-  return name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase()
+  return userName.value.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase()
 })
-
 const userRole = computed(() => {
   const role = auth.state.user?.role
-  if (role === 'system_admin') return 'System Admin'
-  if (role === 'tenant_admin') return 'Tenant Admin'
+  if (role === 'system_admin') return 'System admin'
+  if (role === 'tenant_admin') return 'Tenant admin'
   return 'User'
 })
 
-// Impersonation state (system admin viewing as specific tenant)
-const isImpersonating = computed(() => {
-  return auth.permissions.isSystemAdmin() && !!auth.state.currentTenantId
-})
-
-const impersonatedTenantName = computed(() => {
-  if (!isImpersonating.value) return ''
-  const tenant = auth.state.tenants.find(t => t.id == auth.state.currentTenantId)
-  return tenant?.name || localStorage.getItem('tenantName') || 'Tenant'
-})
-
-const exitImpersonation = () => {
-  auth.switchTenant('system')
-}
-
-const handleContextChange = () => {
-  auth.switchTenant(selectedContext.value)
-}
-
-const navigateToTenantAdmin = () => {
-  if (auth.permissions.isSystemAdmin() && !auth.state.currentTenantId) return
-  router.push('/admin')
-}
-
-// Help Modal
-const showHelpModal = ref(false)
-
-const helpLinks = [
-  { label: 'Documentation', href: '/docs', icon: 'book' },
-  { label: 'Video Tutorials', href: '/tutorials', icon: 'play' },
-  { label: 'API Reference', href: '/api-docs', icon: 'code' },
-  { label: 'Contact Support', href: '/support', icon: 'life-buoy' },
-]
-
-const openHelpLink = (link) => {
-  if (link.href.startsWith('/')) {
-    router.push(link.href)
-  } else {
-    window.open(link.href, '_blank')
-  }
-  showHelpModal.value = false
-}
-
-const showHelp = () => {
-  showHelpModal.value = true
-}
-
-// Quick Add Panel
-const showQuickAddPanel = ref(false)
-
-const quickAddItems = [
-  { label: 'New Extension', route: '/admin/extensions/new', icon: 'phone' },
-  { label: 'New Device', route: '/admin/devices/new', icon: 'smartphone' },
-  { label: 'New Queue', route: '/admin/queues/new', icon: 'users' },
-  { label: 'New IVR', route: '/admin/ivr/new', icon: 'menu' },
-  { label: 'New Ring Group', route: '/admin/ring-groups/new', icon: 'bell' },
-  { label: 'New Recording', route: '/admin/recordings/new', icon: 'mic' },
-]
-
-const handleQuickAdd = (item) => {
-  router.push(item.route)
-  showQuickAddPanel.value = false
-}
-
-const showQuickAdd = () => {
-  showQuickAddPanel.value = true
-}
 const logout = async () => {
   showUserDropdown.value = false
   const isAdmin = auth.hasRole(['system_admin', 'tenant_admin'])
   await auth.logout()
   router.push(isAdmin ? '/admin/login' : '/login')
 }
+
+// ---------------------------------------------------------------- panels
+const showHelpModal = ref(false)
+const showQuickAddPanel = ref(false)
+
+// Only things that can be created in the current scope, each pointing at a real form.
+const quickAddItems = computed(() => {
+  if (mode.value !== 'admin') return []
+  return [
+    { label: 'Extension', route: '/admin/extensions/new', icon: PhoneIcon },
+    { label: 'Device', route: '/admin/devices/new', icon: SmartphoneIcon },
+    { label: 'Ring group', route: '/admin/ring-groups/new', icon: BellIcon },
+    { label: 'Queue', route: '/admin/queues/new', icon: UsersIcon },
+    { label: 'IVR menu', route: '/admin/ivr/menus/new', icon: MenuIcon },
+    { label: 'Recording', route: '/admin/audio-library/new', icon: MicIcon },
+  ]
+})
+
+const handleQuickAdd = (item) => {
+  showQuickAddPanel.value = false
+  router.push(item.route)
+}
+
+watch(() => route.fullPath, () => {
+  showUserDropdown.value = false
+  showQuickAddPanel.value = false
+  nextTick(() => { if (searchOpen.value) pageIndex.value = buildPageIndex() })
+})
 </script>
 
 <style scoped>
@@ -412,49 +472,7 @@ const logout = async () => {
   background: linear-gradient(90deg, var(--tenant-admin-bg) 0%, var(--bg-header) 50%); 
 }
 
-.topbar.impersonating { 
-  padding-top: 32px; 
-}
-
 /* Impersonation Banner */
-.impersonate-banner {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-2);
-  background: linear-gradient(90deg, #7c3aed, #6366f1);
-  color: white;
-  font-size: var(--text-xs);
-  font-weight: var(--font-medium);
-}
-
-.banner-icon { 
-  width: 14px; 
-  height: 14px; 
-}
-
-.exit-btn {
-  padding: var(--spacing-0-5) var(--spacing-2);
-  background: rgba(255,255,255,0.2);
-  border: 1px solid rgba(255,255,255,0.3);
-  border-radius: var(--radius-sm);
-  color: white;
-  font-size: var(--text-xs);
-  font-weight: var(--font-semibold);
-  cursor: pointer;
-  margin-left: var(--spacing-2);
-  transition: all var(--transition-fast);
-}
-
-.exit-btn:hover { 
-  background: rgba(255,255,255,0.3); 
-}
-
 /* Left Section */
 .topbar-left { 
   display: flex; 
@@ -464,6 +482,7 @@ const logout = async () => {
 }
 
 .search-bar {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--spacing-2);
@@ -506,21 +525,54 @@ const logout = async () => {
 }
 
 .search-shortcut {
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   padding: var(--spacing-0-5) var(--spacing-1-5);
   background: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-family: var(--font-mono);
   flex-shrink: 0;
 }
 
 /* Center Section */
-.topbar-center { 
-  display: flex; 
-  align-items: center; 
+.topbar-center {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
   flex-shrink: 0;
+}
+
+/* Leave tenant scope: sits beside the selector so the way out is always visible */
+.exit-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  height: 32px;
+  padding: 0 var(--spacing-2-5);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--font-semibold);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.exit-scope:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.exit-scope:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+.exit-icon {
+  width: 14px;
+  height: 14px;
 }
 
 .tenant-selector {
@@ -536,8 +588,14 @@ const logout = async () => {
   transition: all var(--transition-fast);
 }
 
-.tenant-selector:hover { 
-  border-color: var(--border-hover); 
+.tenant-selector:hover {
+  border-color: var(--border-hover);
+}
+
+/* The native select has no outline of its own, so the whole control shows focus */
+.tenant-selector:focus-within {
+  border-color: var(--primary-color);
+  box-shadow: 0 0 0 3px var(--primary-light);
 }
 
 .tenant-badge {
@@ -552,7 +610,7 @@ const logout = async () => {
   flex-shrink: 0;
 }
 
-.tenant-badge.system { 
+.tenant-selector.system .tenant-badge { 
   background: var(--system-admin-bg); 
   color: var(--system-admin-color); 
 }
@@ -785,7 +843,7 @@ const logout = async () => {
 .user-dropdown {
   position: absolute;
   top: calc(100% + var(--spacing-2));
-  right: var(--spacing-4);
+  right: 0;
   width: 280px;
   background: var(--bg-card);
   border: 1px solid var(--border-color);
@@ -860,12 +918,6 @@ const logout = async () => {
   flex-shrink: 0;
 }
 
-.dropdown-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: calc(var(--z-dropdown) - 1);
-}
-
 /* Dropdown Animation */
 .dropdown-enter-active,
 .dropdown-leave-active {
@@ -878,11 +930,141 @@ const logout = async () => {
   transform: translateY(-8px);
 }
 
+/* Search results */
+.search-results {
+  position: absolute;
+  top: calc(100% + var(--spacing-1-5));
+  left: 0;
+  width: max(100%, 340px);
+  margin: 0;
+  padding: var(--spacing-1-5);
+  list-style: none;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  z-index: var(--z-dropdown);
+}
+
+.search-result {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+  padding: var(--spacing-2) var(--spacing-2-5);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+}
+
+.search-result.active {
+  background: var(--primary-subtle);
+  color: var(--primary-text);
+}
+
+.result-group {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.search-result.active .result-group {
+  color: var(--primary-text);
+}
+
+.search-empty {
+  padding: var(--spacing-2) var(--spacing-2-5);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+kbd {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  padding: 1px var(--spacing-1-5);
+  border: 1px solid var(--border-color);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+}
+
+/* User menu (a real button, so it opens from the keyboard) */
+.user-menu-wrap {
+  position: relative;
+}
+
+button.user-menu {
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+
+/* Keyboard shortcuts dialog */
+.shortcut-list {
+  margin: 0;
+  padding: var(--spacing-2) var(--spacing-4) var(--spacing-4);
+}
+
+.shortcut-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-4);
+  padding: var(--spacing-2-5) 0;
+  border-bottom: 1px solid var(--border-color);
+  font-size: var(--text-sm);
+}
+
+.shortcut-row:last-child {
+  border-bottom: none;
+}
+
+.shortcut-row dt {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.shortcut-row dd {
+  margin: 0;
+  color: var(--text-primary);
+  text-align: right;
+}
+
 /* Mobile Responsiveness */
+/* Below 1180px the avatar alone identifies the user, so search keeps its room */
+@media (max-width: 1180px) {
+  .user-info,
+  .menu-chevron {
+    display: none;
+  }
+}
+
 @media (max-width: 1024px) {
   .topbar {
     padding: 0 var(--spacing-4);
     gap: var(--spacing-3);
+  }
+
+  /* the scope controls shrink before anything is pushed off the edge */
+  .tenant-selector {
+    min-width: 0;
+    max-width: 180px;
+  }
+
+  .exit-scope span {
+    display: none;
+  }
+
+  .search-bar {
+    min-width: 44px;
+  }
+
+  .search-shortcut {
+    display: none;
   }
   
   .search-bar {
@@ -951,8 +1133,13 @@ const logout = async () => {
 }
 
 @media (max-width: 480px) {
-  .topbar-center { 
-    display: none; 
+  .tenant-selector {
+    min-width: 0;
+    max-width: 150px;
+  }
+
+  .exit-scope span {
+    display: none;
   }
   
   .search-bar { 
@@ -1011,7 +1198,7 @@ const logout = async () => {
   border-bottom: 1px solid var(--border-color);
 }
 
-.modal-header h3 {
+.modal-header h2 {
   margin: 0;
   font-size: var(--text-lg);
   font-weight: var(--font-bold);
@@ -1039,41 +1226,6 @@ const logout = async () => {
 
 .modal-body {
   padding: var(--spacing-4);
-}
-
-.help-links {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2);
-}
-
-.help-link-item {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  padding: var(--spacing-3);
-  border-radius: var(--radius-lg);
-  text-decoration: none;
-  color: var(--text-primary);
-  transition: all var(--transition-fast);
-}
-
-.help-link-item:hover {
-  background: var(--bg-hover);
-}
-
-.link-icon {
-  width: 18px;
-  height: 18px;
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
-.link-arrow {
-  width: 14px;
-  height: 14px;
-  color: var(--text-muted);
-  margin-left: auto;
 }
 
 /* Quick Add Panel */
@@ -1104,7 +1256,7 @@ const logout = async () => {
   border-bottom: 1px solid var(--border-color);
 }
 
-.quickadd-header h4 {
+.quickadd-header h2 {
   margin: 0;
   font-size: var(--text-sm);
   font-weight: var(--font-semibold);

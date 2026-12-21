@@ -361,26 +361,35 @@ The ESL service provides bidirectional communication with FreeSWITCH. It uses th
 ```go
 type Service interface {
     Name() string
-    Address() string
     Init(manager *Manager) error
-    Handle(conn *eventsocket.Connection)
+    Handle(conn *eventsocket.Connection, info *eventsocket.Event)
     Shutdown()
 }
 ```
 
-Each module runs an outbound ESL server on a unique loopback address. FreeSWITCH connects to these addresses when the dialplan routes calls via `<action application="socket" data="127.0.0.x:9001 async full"/>`.
+All modules share **one** outbound ESL listener (`ESL_OUTBOUND_ADDR`, default `127.0.0.1:9001`). The dialplan picks the module by setting the `callsign_app` channel variable before the socket application:
 
-**Registered Modules**:
+```xml
+<action application="set" data="callsign_app=queue"/>
+<action application="socket" data="127.0.0.1:9001 async full"/>
+```
 
-| Module | Address | Purpose |
-|---|---|---|
-| `callcontrol` | `127.0.0.1:9001` | General call control, B2BUA bridging |
-| `voicemail` | `127.0.0.2:9001` | Voicemail recording, playback, MWI |
-| `queue` | `127.0.0.5:9001` | ACD queue handling, agent dispatch |
-| `ivr` | (dynamic) | IVR menu traversal, DTMF collection |
-| `conference` | `127.0.0.4:9001` | Conference management with live control |
-| `featurecodes` | (dynamic) | Star-code handling (*67, *72, *98, etc.) |
-| `blf` | (dynamic) | Busy Lamp Field subscriptions |
+The dispatcher sends `connect`, reads `callsign_app` from the reply and calls that module's `Handle` with the reply. Generate these two actions with `route.SocketActions(...)` (`services/esl/route`) rather than writing the address by hand. If `callsign_app` is missing, the module is inferred from other channel variables (`ring_group_uuid`, `feature_code_uuid`, `conference_uuid`, `queue_name`, `vmain`), falling back to `callcontrol`. On startup, stored dialplans that still use the old per-module loopback addresses (`127.0.0.N:9001`) are rewritten automatically.
+
+go-eventsocket re-cases header keys, so read channel variables as `Variable_<name>` and headers as e.g. `Unique-Id`, `Caller-Caller-Id-Number` — `ev.Get("variable_x")` or `ev.Get("Unique-ID")` returns an empty string.
+
+**Registered Modules** (`callsign_app` value):
+
+| Module | Purpose |
+|---|---|
+| `callcontrol` | Extension calls, ring groups, outbound routing |
+| `voicemail` | Voicemail recording, playback, MWI |
+| `queue` | ACD queue handling, agent dispatch |
+| `ivr` | Go IVR flow engine (the dialplan currently uses FreeSWITCH's native `ivr` app instead) |
+| `conference` | Conference management with live control |
+| `featurecodes` | Star-code handling (*67, *72, *98, etc.) |
+
+BLF is not a socket module: it handles `PRESENCE_PROBE` events from the inbound ESL connection.
 
 **Manager Convenience Methods** (`manager.go`):
 - `API(command)` — Send synchronous ESL command
@@ -473,7 +482,7 @@ All configuration is via environment variables. See `.env.example` for the compl
 | Database | `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Required |
 | JWT | `JWT_SECRET`, `JWT_EXPIRATION_HOURS` | Secret must be set in production |
 | FreeSWITCH | `FREESWITCH_HOST`, `FREESWITCH_ESL_PORT`, `FREESWITCH_ESL_PASSWORD`, `FREESWITCH_API_KEY` | ESL defaults: `127.0.0.1:8021` |
-| ESL Addresses | `ESL_CALLCONTROL_ADDR`, `ESL_VOICEMAIL_ADDR`, `ESL_CONFERENCE_ADDR`, `ESL_QUEUE_ADDR` | Loopback addresses for outbound modules |
+| Outbound ESL | `ESL_OUTBOUND_ADDR` | Shared listener for all call-handling modules (default `127.0.0.1:9001`) |
 | ClickHouse | `CLICKHOUSE_ENABLED`, `CLICKHOUSE_HOST`, `CLICKHOUSE_PORT` | Optional analytics |
 | Logging | `LOG_LEVEL`, `LOG_FORMAT`, `LOKI_ENABLED`, `LOKI_URL` | Loki optional |
 | Storage | `MEDIA_PATH`, `FIRMWARE_PATH`, `PROVISIONING_PATH`, `SIP_PROFILES_PATH` | FreeSWITCH shared paths |

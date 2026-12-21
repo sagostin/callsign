@@ -1,0 +1,60 @@
+package handlers
+
+import (
+	"reflect"
+	"strings"
+
+	"github.com/gofiber/fiber/v2"
+)
+
+// identityFields are never taken from a request body when updating a record
+// that was loaded from the database.
+var identityFields = []string{"ID", "UUID", "TenantID", "CreatedAt", "DeletedAt"}
+
+// bindRecord parses the request body onto a record that was loaded from the
+// database (scoped to the caller's tenant), keeping its identity fields and
+// its associations.
+//
+// Without this, an "id" or "tenant_id" in the body replaces the loaded
+// values, and GORM's Save then updates whichever row the body named, in any
+// tenant, or moves the record to another tenant. Associations (has-many,
+// belongs-to) are kept for the same reason: Save upserts child rows by their
+// id and points them at this record, so a body naming another tenant's child
+// rows would take them over. Child rows have their own endpoints.
+func bindRecord(c *fiber.Ctx, record interface{}) error {
+	v := reflect.ValueOf(record).Elem()
+	var keep [][]int
+	for _, sf := range reflect.VisibleFields(v.Type()) {
+		if !sf.IsExported() || sf.Anonymous {
+			continue
+		}
+		if isIdentityField(sf.Name) || isAssociation(sf) {
+			keep = append(keep, sf.Index)
+		}
+	}
+	saved := make([]reflect.Value, len(keep))
+	for i, idx := range keep {
+		f := v.FieldByIndex(idx)
+		saved[i] = reflect.New(f.Type()).Elem()
+		saved[i].Set(f)
+	}
+	err := c.BodyParser(record)
+	for i, idx := range keep {
+		v.FieldByIndex(idx).Set(saved[i])
+	}
+	return err
+}
+
+func isIdentityField(name string) bool {
+	for _, n := range identityFields {
+		if n == name {
+			return true
+		}
+	}
+	return false
+}
+
+func isAssociation(sf reflect.StructField) bool {
+	tag := sf.Tag.Get("gorm")
+	return strings.Contains(tag, "foreignKey") || strings.Contains(tag, "many2many")
+}

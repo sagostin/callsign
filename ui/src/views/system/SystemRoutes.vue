@@ -1156,7 +1156,7 @@ const outboundRoutes = ref([])
 const loadRoutes = async () => {
   try {
     const response = await systemAPI.listDialplans()
-    const allRoutes = response.data.data || []
+    const allRoutes = response.data || []
     
     // Map API format to UI format if needed, but lets try to align them
     // UI expects: name, context, enabled, conditions[], actions[]

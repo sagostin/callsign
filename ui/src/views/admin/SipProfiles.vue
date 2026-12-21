@@ -110,6 +110,7 @@ const openEdit = (row) => {
 }
 
 const restartProfile = async (row) => {
+  if (!confirm(`Restart profile ${row.profile_name}? Its active calls and registrations will be dropped.`)) return
   try {
     await systemAPI.restartSofiaProfile(row.profile_name)
     toast?.success(`Profile ${row.profile_name} restart command sent`)
@@ -133,8 +134,10 @@ const stopProfile = async (row) => {
 const saveProfile = async () => {
   try {
     if (isEditing.value) {
-      await systemAPI.updateSIPProfile(activeProfile.value.id, activeProfile.value)
-      toast?.success(`Profile "${activeProfile.value.profile_name}" updated`)
+      const res = await systemAPI.updateSIPProfile(activeProfile.value.id, activeProfile.value)
+      toast?.success(res.data?.restart_required
+        ? `Profile "${activeProfile.value.profile_name}" saved — restart it to apply settings`
+        : `Profile "${activeProfile.value.profile_name}" updated`)
     } else {
       await systemAPI.createSIPProfile(activeProfile.value)
       toast?.success(`Profile "${activeProfile.value.profile_name}" created`)
