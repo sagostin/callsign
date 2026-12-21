@@ -28,8 +28,12 @@ import (
 type ModuleKey string
 
 const (
-	ModuleVoicemail ModuleKey = "voicemail"
-	ModuleSoftphone ModuleKey = "softphone"
+	ModuleVoicemail  ModuleKey = "voicemail"
+	ModuleSoftphone  ModuleKey = "softphone"
+	ModuleRecording  ModuleKey = "recording"
+	ModuleConference ModuleKey = "conference"
+	ModuleCallCenter ModuleKey = "call_center"
+	ModuleFax        ModuleKey = "fax"
 )
 
 // ModuleDef describes one capability module.
@@ -70,6 +74,70 @@ var moduleRegistry = []ModuleDef{
 		},
 		Default: true,
 	},
+	{
+		Key:         ModuleRecording,
+		Label:       "Call recording",
+		Description: "Automatic recording for extensions and numbers, on-demand recording and the recordings library.",
+		Effects: []string{
+			"Calls are no longer recorded, whatever the extension or number says",
+			"The record feature code and on-demand recording stop working",
+			"Recordings pages and API return \"module disabled\"",
+		},
+		Default:           true,
+		FeatureCodeModule: FCModuleRecording,
+	},
+	{
+		Key:         ModuleConference,
+		Label:       "Conferences",
+		Description: "Conference rooms, their extensions and conference as a call destination.",
+		Effects: []string{
+			"Conference extensions stop answering",
+			"Calls routed to a conference hear \"not available\"",
+			"Conference pages and API return \"module disabled\"",
+		},
+		Default:           true,
+		FeatureCodeModule: FCModuleConference,
+	},
+	{
+		Key:         ModuleCallCenter,
+		Label:       "Call center queues",
+		Description: "Queues with agents and tiers, agent login codes and queue as a call destination.",
+		Effects: []string{
+			"Queue extensions stop answering and queues are unloaded",
+			"Calls routed to a queue hear \"not available\"",
+			"Agent login and logout codes stop working",
+			"Queue pages and API return \"module disabled\"",
+		},
+		Default:           true,
+		FeatureCodeModule: FCModuleQueue,
+	},
+	{
+		Key:         ModuleFax,
+		Label:       "Fax",
+		Description: "Fax servers, sending and the fax inbox.",
+		Effects: []string{
+			"Fax pages and API return \"module disabled\"",
+		},
+		Default: true,
+	},
+}
+
+// legacyProfileFlags maps the plan's older on/off columns to modules. A
+// column set to false turns the module off for the plan unless the plan has
+// an explicit module setting.
+func legacyProfileFlags(p *TenantProfile) map[ModuleKey]bool {
+	out := map[ModuleKey]bool{}
+	for k, on := range map[ModuleKey]bool{
+		ModuleRecording:  p.RecordingEnabled,
+		ModuleFax:        p.FaxEnabled,
+		ModuleConference: p.ConferencingEnabled,
+		ModuleSoftphone:  p.WebRTCEnabled,
+	} {
+		if !on {
+			out[k] = false
+		}
+	}
+	return out
 }
 
 // Modules returns the registry.
@@ -180,6 +248,14 @@ func loadModuleStates(db *gorm.DB, tenantID uint) (plan, tenant map[ModuleKey]bo
 	if err := q.Find(&rows).Error; err != nil {
 		return nil, nil, err
 	}
+	if t.ProfileID != nil {
+		var p TenantProfile
+		if db.First(&p, *t.ProfileID).Error == nil {
+			for k, v := range legacyProfileFlags(&p) {
+				plan[k] = v
+			}
+		}
+	}
 	for _, r := range rows {
 		if r.Scope == ModuleScopeTenant {
 			tenant[r.Module] = r.Enabled
@@ -277,6 +353,13 @@ func ProfileModules(db *gorm.DB, profileID uint) (map[ModuleKey]*bool, error) {
 	for _, def := range moduleRegistry {
 		out[def.Key] = nil
 	}
+	var p TenantProfile
+	if db.First(&p, profileID).Error == nil {
+		for k, v := range legacyProfileFlags(&p) {
+			v := v
+			out[k] = &v
+		}
+	}
 	for _, r := range rows {
 		v := r.Enabled
 		out[r.Module] = &v
@@ -286,5 +369,17 @@ func ProfileModules(db *gorm.DB, profileID uint) (map[ModuleKey]*bool, error) {
 
 // SetProfileModule sets a plan's value for a module; nil clears it.
 func SetProfileModule(db *gorm.DB, profileID uint, key ModuleKey, enabled *bool) error {
-	return setModuleState(db, ModuleScopeProfile, profileID, key, enabled)
+	if err := setModuleState(db, ModuleScopeProfile, profileID, key, enabled); err != nil {
+		return err
+	}
+	// Keep the plan's older column in step, so it can't force the module off
+	// after the setting is cleared.
+	col := map[ModuleKey]string{
+		ModuleRecording: "recording_enabled", ModuleFax: "fax_enabled",
+		ModuleConference: "conferencing_enabled", ModuleSoftphone: "web_rtc_enabled",
+	}[key]
+	if col == "" {
+		return nil
+	}
+	return db.Model(&TenantProfile{}).Where("id = ?", profileID).Update(col, enabled == nil || *enabled).Error
 }

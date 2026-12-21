@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -9,6 +10,7 @@ import (
 	"callsign/models"
 
 	"github.com/gofiber/fiber/v2"
+	log "github.com/sirupsen/logrus"
 )
 
 // RequireModule rejects requests for a tenant that has the module turned
@@ -68,6 +70,9 @@ func (h *Handler) SetTenantModule(c *fiber.Ctx) error {
 	if key == models.ModuleSoftphone {
 		h.refreshExtensionEndpoints(tenantID, nil)
 	}
+	if key == models.ModuleCallCenter {
+		h.syncTenantQueues(tenantID)
+	}
 	modules, _ := models.TenantModules(h.DB, tenantID)
 	return c.JSON(fiber.Map{"data": modules})
 }
@@ -118,6 +123,47 @@ func (h *Handler) SetProfileModule(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 	h.reloadXML()
+	switch models.ModuleKey(c.Params("key")) {
+	case models.ModuleCallCenter:
+		for _, id := range h.profileTenantIDs(profile.ID) {
+			h.syncTenantQueues(id)
+		}
+	case models.ModuleSoftphone:
+		for _, id := range h.profileTenantIDs(profile.ID) {
+			h.refreshExtensionEndpoints(id, nil)
+		}
+	}
 	values, _ := models.ProfileModules(h.DB, profile.ID)
 	return c.JSON(fiber.Map{"data": fiber.Map{"modules": models.Modules(), "values": values}})
+}
+
+// syncTenantQueues loads (module on) or unloads (module off) every enabled
+// queue of a tenant in the running mod_callcenter, without reloading the
+// module, which would drop callers waiting in other tenants' queues. The XML
+// cache must already be flushed so a load reads the current config.
+func (h *Handler) syncTenantQueues(tenantID uint) {
+	if h.ESLManager == nil {
+		return
+	}
+	var tenant models.Tenant
+	if h.DB.Select("id", "domain").First(&tenant, tenantID).Error != nil {
+		return
+	}
+	var queues []models.Queue
+	h.DB.Where("tenant_id = ? AND enabled = ?", tenantID, true).Find(&queues)
+	verb := "unload"
+	if models.ModuleEnabled(h.DB, tenantID, models.ModuleCallCenter) {
+		verb = "load" // leaves an already loaded queue (and its callers) alone
+	}
+	for _, q := range queues {
+		if _, err := h.ESLManager.API(fmt.Sprintf("callcenter_config queue %s %s@%s", verb, q.Name, tenant.Domain)); err != nil {
+			log.Warnf("callcenter queue %s %s@%s: %v", verb, q.Name, tenant.Domain, err)
+		}
+	}
+}
+
+func (h *Handler) profileTenantIDs(profileID uint) []uint {
+	var ids []uint
+	h.DB.Model(&models.Tenant{}).Where("profile_id = ?", profileID).Pluck("id", &ids)
+	return ids
 }

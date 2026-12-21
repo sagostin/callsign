@@ -199,7 +199,7 @@ import {
   X as XIcon, ArrowRight as ArrowRightIcon, Volume2 as VolumeIcon,
   Mail as MailIcon
 } from 'lucide-vue-next'
-import { recordingsAPI, extensionsAPI } from '../../services/api'
+import { callRecordingsAPI, extensionsAPI } from '../../services/api'
 
 const toast = inject('toast')
 
@@ -224,7 +224,7 @@ const filters = ref({
 const recordings = ref([])
 
 const formatRecording = (r) => {
-  const dt = new Date(r.created_at || r.start_time || r.date)
+  const dt = new Date(r.start_time || r.created_at || r.date)
   const durationSec = r.duration || r.billsec || 0
   const mins = Math.floor(durationSec / 60)
   const secs = String(durationSec % 60).padStart(2, '0')
@@ -236,10 +236,10 @@ const formatRecording = (r) => {
     date: dt.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }),
     time: dt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
     direction: r.direction || 'inbound',
-    from: r.caller_id_number || r.src || 'Unknown',
-    fromName: r.caller_id_name || null,
-    to: r.destination_number || r.dst || 'Unknown',
-    toName: r.destination_name || null,
+    from: r.caller_number || r.caller_id_number || r.src || 'Unknown',
+    fromName: r.caller_name || r.caller_id_name || null,
+    to: r.callee_number || r.destination_number || r.dst || 'Unknown',
+    toName: r.callee_name || r.destination_name || null,
     duration: `${mins}:${secs}`,
     size: sizeKB > 0 ? `${sizeMB} MB` : '0 MB',
     rawDate: dt.toISOString(),
@@ -248,8 +248,8 @@ const formatRecording = (r) => {
 
 const loadStats = async () => {
   try {
-    const response = await recordingsAPI.list()
-    const allRecordings = response.data?.data || response.data?.recordings || []
+    const response = await callRecordingsAPI.list()
+    const allRecordings = (Array.isArray(response.data) ? response.data : [])
     totalRecordings.value = allRecordings.length
     
     const today = new Date().toISOString().split('T')[0]
@@ -258,7 +258,7 @@ const loadStats = async () => {
       return recDate === today
     }).length
     
-    const totalMB = allRecordings.length * 1
+    const totalMB = Math.round(allRecordings.reduce((sum, r) => sum + (r.file_size || 0), 0) / (1024 * 1024))
     storageUsed.value = totalMB > 1000 ? `${(totalMB / 1000).toFixed(1)} GB` : `${totalMB} MB`
   } catch (err) {
     console.error('Failed to load recording stats:', err)
@@ -276,8 +276,8 @@ const loadExtensions = async () => {
 
 const loadRecordings = async () => {
   try {
-    const response = await recordingsAPI.list()
-    const rawRecordings = response.data?.data || response.data?.recordings || []
+    const response = await callRecordingsAPI.list()
+    const rawRecordings = (Array.isArray(response.data) ? response.data : [])
     recordings.value = rawRecordings.map(formatRecording)
   } catch (err) {
     console.error('Failed to load recordings:', err)
@@ -342,12 +342,12 @@ const downloadRecording = async (rec) => {
   }
 
   try {
-    const response = await recordingsAPI.download(rec.id)
+    const response = await callRecordingsAPI.download(rec.id)
     const blob = response.data
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `recording-${rec.id}.bin`
+    link.download = `recording-${rec.id}.wav`
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)

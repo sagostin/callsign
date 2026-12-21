@@ -15,19 +15,11 @@
     </template>
     <template #limits="{ row }">
       <div class="limits-cell">
-        <span><strong>{{ row.limits.extensions }}</strong> ext</span>
+        <span><strong>{{ fmtLimit(row.max_extensions) }}</strong> ext</span>
         <span class="divider-dot">•</span>
-        <span><strong>{{ row.limits.disk }}</strong> GB</span>
+        <span><strong>{{ fmtLimit(row.max_devices) }}</strong> devices</span>
         <span class="divider-dot">•</span>
-        <span><strong>{{ row.limits.channels }}</strong> ch</span>
-      </div>
-    </template>
-    <template #features="{ row }">
-      <div class="feature-tags">
-        <span v-if="row.features.hospitality" class="tag tag-green">Hospitality</span>
-        <span v-if="row.features.recording" class="tag tag-blue">Recording</span>
-        <span v-if="row.features.fax" class="tag tag-purple">Fax</span>
-        <span v-if="!row.features.hospitality && !row.features.recording && !row.features.fax" class="tag tag-muted">Basic</span>
+        <span><strong>{{ fmtLimit(row.max_queues) }}</strong> queues</span>
       </div>
     </template>
     <template #actions="{ row }">
@@ -53,41 +45,24 @@
 
       <div class="divider"></div>
 
-      <div class="form-section" v-if="activeProfile.limits">
-        <h4>Resource Limits</h4>
+      <div class="form-section">
+        <h4>Limits</h4>
+        <p class="text-muted text-sm module-help">Leave a limit empty for unlimited. Creating more than the limit is refused.</p>
         <div class="form-row three">
-          <div class="form-group">
-            <label>Max Extensions</label>
-            <input v-model.number="activeProfile.limits.extensions" type="number" class="input-field" />
-          </div>
-          <div class="form-group">
-            <label>Disk Space (GB)</label>
-            <input v-model.number="activeProfile.limits.disk" type="number" class="input-field" />
-          </div>
-          <div class="form-group">
-            <label>Concurrent Channels</label>
-            <input v-model.number="activeProfile.limits.channels" type="number" class="input-field" />
+          <div v-for="l in LIMITS" :key="l.key" class="form-group">
+            <label :for="'lim-' + l.key">{{ l.label }}</label>
+            <input :id="'lim-' + l.key" v-model="activeProfile[l.key]" type="number" min="0" class="input-field" placeholder="Unlimited" />
           </div>
         </div>
-      </div>
-
-      <div class="divider"></div>
-
-      <div class="form-section" v-if="activeProfile.features">
-        <h4>Features Included</h4>
-        <div class="feature-checkboxes">
-          <label class="checkbox-label">
-            <input type="checkbox" v-model="activeProfile.features.hospitality" />
-            <span>Hospitality Mode</span>
-          </label>
-          <label class="checkbox-label">
-            <input type="checkbox" v-model="activeProfile.features.recording" />
-            <span>Call Recording</span>
-          </label>
-          <label class="checkbox-label">
-            <input type="checkbox" v-model="activeProfile.features.fax" />
-            <span>Fax Support</span>
-          </label>
+        <div class="form-row three">
+          <div class="form-group">
+            <label for="lim-storage">Recording storage (GB)</label>
+            <input id="lim-storage" v-model.number="activeProfile.recording_storage_gb" type="number" min="0" class="input-field" />
+          </div>
+          <div class="form-group">
+            <label for="lim-retention">Keep recordings (days)</label>
+            <input id="lim-retention" v-model.number="activeProfile.recording_retention_days" type="number" min="1" class="input-field" />
+          </div>
         </div>
       </div>
 
@@ -131,9 +106,22 @@ import { systemAPI } from '../../services/api'
 const columns = [
   { key: 'name', label: 'Profile Name' },
   { key: 'tenantCount', label: 'Usage' },
-  { key: 'limits', label: 'Limits' },
-  { key: 'features', label: 'Features' }
+  { key: 'limits', label: 'Limits' }
 ]
+
+// Plan limits; -1 (shown empty) is unlimited.
+const LIMITS = [
+  { key: 'max_extensions', label: 'Extensions' },
+  { key: 'max_devices', label: 'Devices' },
+  { key: 'max_users', label: 'Users' },
+  { key: 'max_ring_groups', label: 'Ring groups' },
+  { key: 'max_queues', label: 'Queues' },
+  { key: 'max_ivr_menus', label: 'IVR menus' },
+  { key: 'max_conferences', label: 'Conferences' },
+  { key: 'max_voicemail_boxes', label: 'Voicemail boxes' },
+  { key: 'max_fax_servers', label: 'Fax servers' },
+]
+const fmtLimit = (v) => (v === undefined || v === null || v < 0 ? '∞' : v)
 
 const profiles = ref([])
 const loading = ref(true)
@@ -141,19 +129,11 @@ const showModal = ref(false)
 const isEditing = ref(false)
 const saving = ref(false)
 
-const defaultProfile = () => ({
-  name: '',
-  limits: {
-    extensions: 10,
-    disk: 5,
-    channels: 5
-  },
-  features: {
-    hospitality: false,
-    recording: false,
-    fax: false
-  }
-})
+const defaultProfile = () => {
+  const p = { name: '', recording_storage_gb: 10, recording_retention_days: 90 }
+  for (const l of LIMITS) p[l.key] = ''
+  return p
+}
 
 const activeProfile = ref(defaultProfile())
 
@@ -188,41 +168,29 @@ async function saveProfileModules(id) {
   }
 }
 
-// Transform API response to UI format
-const transformProfile = (p) => ({
-  id: p.id,
-  name: p.name,
-  tenantCount: p.tenant_count || 0,
-  limits: {
-    extensions: p.max_extensions !== undefined ? p.max_extensions : 10,
-    disk: p.recording_storage_gb !== undefined ? p.recording_storage_gb : 5, // Map disk to recording_storage_gb
-    channels: p.max_devices !== undefined ? p.max_devices : 5 // Assuming channels maps to max_devices or similar, checking model...
-    // WAIT: Model has max_extensions, max_devices, max_queues...
-    // Model has `RecordingStorage int` (json: recording_storage_gb)
-    // Model does NOT have `max_disk_gb` or `max_channels`.
-    // Let's check what the user ACTUALLY wants for "Disk" and "Channels".
-    // Usually Disk = RecordingStorage. Channels = Concurrent Calls? (not in model) or Devices?
-    // Let's map Disk -> recording_storage_gb.
-    // Let's map Channels -> max_devices (for now, or maybe it's missing from model?)
-  },
-  features: {
-    hospitality: false, // Not in model explicitly?
-    recording: p.recording_enabled || false,
-    fax: p.fax_enabled || false
-  },
-  // Keep raw for editing
-  _raw: p
-})
+// API profile -> table row and form values (-1 shown as empty).
+const transformProfile = (p) => ({ ...p, tenantCount: p.tenant_count || 0 })
 
-// Transform UI format to API format
-const transformForAPI = (p) => ({
-  name: p.name,
-  max_extensions: p.limits?.extensions || 10,
-  recording_storage_gb: p.limits?.disk || 5,
-  max_devices: p.limits?.channels || 5, // Mapping channels UI to max_devices for now
-  recording_enabled: p.features?.recording || false,
-  fax_enabled: p.features?.fax || false
-})
+const toForm = (p) => {
+  const f = { id: p.id, name: p.name, recording_storage_gb: p.recording_storage_gb, recording_retention_days: p.recording_retention_days }
+  for (const l of LIMITS) f[l.key] = p[l.key] === undefined || p[l.key] < 0 ? '' : p[l.key]
+  return f
+}
+
+// Form values -> API payload. Empty means unlimited (-1). Module flags are
+// saved through the module settings, not sent here.
+const transformForAPI = (f) => {
+  const out = {
+    name: f.name,
+    recording_storage_gb: Number(f.recording_storage_gb) || 0,
+    recording_retention_days: Number(f.recording_retention_days) || 90,
+  }
+  for (const l of LIMITS) {
+    const v = f[l.key]
+    out[l.key] = v === '' || v === null || v === undefined || Number(v) < 0 ? -1 : Number(v)
+  }
+  return out
+}
 
 // Load profiles from API
 async function loadProfiles() {
@@ -241,26 +209,14 @@ async function loadProfiles() {
 onMounted(loadProfiles)
 
 const editProfile = (profile) => {
-  // Use raw data to ensure we have everything, but re-map for UI
-  // The 'profile' object here is the ALREADY TRANSFORMED one from the table
-  // So we can just use its values
-  activeProfile.value = {
-    id: profile.id,
-    name: profile.name,
-    limits: { ...profile.limits },
-    features: { ...profile.features }
-  }
+  activeProfile.value = toForm(profile)
   isEditing.value = true
   showModal.value = true
   loadProfileModules(profile.id)
 }
 
 const duplicateProfile = (profile) => {
-  activeProfile.value = {
-    name: `${profile.name} (Copy)`,
-    limits: { ...profile.limits },
-    features: { ...profile.features }
-  }
+  activeProfile.value = { ...toForm(profile), id: undefined, name: `${profile.name} (Copy)` }
   isEditing.value = false
   showModal.value = true
 }

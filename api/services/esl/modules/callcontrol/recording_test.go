@@ -1,0 +1,145 @@
+package callcontrol
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"callsign/models"
+
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+func TestShouldRecord(t *testing.T) {
+	in := &models.Extension{RecordInbound: true}
+	out := &models.Extension{RecordOutbound: true}
+	plain := &models.Extension{}
+	both := &models.Extension{RecordInbound: true, RecordOutbound: true}
+
+	cases := []struct {
+		name          string
+		moduleOn      bool
+		callee        *models.Extension
+		caller        *models.Extension
+		recordSession bool
+		want          bool
+	}{
+		{"nothing asks", true, plain, plain, false, false},
+		{"no extensions", true, nil, nil, false, false},
+		{"callee records inbound", true, in, nil, false, true},
+		{"callee records outbound only", true, out, nil, false, false},
+		{"caller records outbound", true, nil, out, false, true},
+		{"caller records inbound only", true, plain, in, false, false},
+		{"inbound number records", true, nil, nil, true, true},
+		{"inbound number to plain extension", true, plain, nil, true, true},
+		{"everything", true, both, both, true, true},
+		{"module off: callee", false, in, nil, false, false},
+		{"module off: caller", false, nil, out, false, false},
+		{"module off: number", false, nil, nil, true, false},
+		{"module off: everything", false, both, both, true, false},
+	}
+	for _, c := range cases {
+		if got := shouldRecord(c.moduleOn, c.callee, c.caller, c.recordSession); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func recordingDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open("file:"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=private"),
+		&gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&models.Tenant{}, &models.TenantProfile{}, &models.ModuleState{},
+		&models.Extension{}, &models.CallRecording{}); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func TestPlanRecording(t *testing.T) {
+	db := recordingDB(t)
+	profile := models.TenantProfile{Name: "Gold", RecordingRetention: 30}
+	db.Create(&profile)
+	tenant := models.Tenant{Name: "Acme", Domain: "acme.test", ProfileID: &profile.ID}
+	db.Create(&tenant)
+	callee := models.Extension{TenantID: tenant.ID, Extension: "1002", RecordInbound: true}
+	callee.ID = 42
+
+	now := time.Date(2026, 3, 7, 10, 0, 0, 0, time.UTC)
+	req := recordingRequest{
+		TenantID: tenant.ID, Domain: "acme.test", CallUUID: "uuid-1",
+		Direction: "local", CallerNumber: "1001", CallerName: "Alice", CalleeNumber: "1002",
+		Callee: &callee, Now: now,
+	}
+
+	rec, err := planRecording(db, req)
+	if err != nil || rec == nil {
+		t.Fatalf("expected a recording, got %v, %v", rec, err)
+	}
+	if want := "/var/lib/freeswitch/recordings/acme.test/2026/03/07/uuid-1.wav"; rec.FilePath != want {
+		t.Errorf("path = %q, want %q", rec.FilePath, want)
+	}
+	if rec.FileName != "uuid-1.wav" || rec.FileFormat != "wav" || rec.StorageType != "local" {
+		t.Errorf("file fields = %q %q %q", rec.FileName, rec.FileFormat, rec.StorageType)
+	}
+	if rec.RetentionDays != 30 || !rec.ExpiresAt.Equal(now.AddDate(0, 0, 30)) {
+		t.Errorf("retention = %d, expires %v", rec.RetentionDays, rec.ExpiresAt)
+	}
+	if rec.ExtensionID == nil || *rec.ExtensionID != 42 {
+		t.Errorf("extension id = %v, want 42", rec.ExtensionID)
+	}
+	if rec.Direction != "local" || rec.CallerNumber != "1001" || rec.CalleeNumber != "1002" || !rec.StartTime.Equal(now) {
+		t.Errorf("call fields = %+v", rec)
+	}
+
+	// Bridged again (transfer, forward): no second recording.
+	again, err := planRecording(db, req)
+	if err != nil || again != nil {
+		t.Fatalf("second plan should not record, got %v, %v", again, err)
+	}
+	var n int64
+	db.Model(&models.CallRecording{}).Count(&n)
+	if n != 1 {
+		t.Fatalf("rows = %d, want 1", n)
+	}
+
+	// Nothing asks for it: no row.
+	plain := models.Extension{TenantID: tenant.ID, Extension: "1003"}
+	if rec, _ := planRecording(db, recordingRequest{TenantID: tenant.ID, Domain: "acme.test", CallUUID: "uuid-2", Callee: &plain}); rec != nil {
+		t.Fatal("plain call should not be recorded")
+	}
+
+	// Caller's RecordOutbound, tenant without a profile: default retention,
+	// the caller's extension on the row.
+	bare := models.Tenant{Name: "Bare", Domain: "bare.test"}
+	db.Create(&bare)
+	caller := models.Extension{TenantID: bare.ID, Extension: "2001", RecordOutbound: true}
+	caller.ID = 7
+	rec, err = planRecording(db, recordingRequest{TenantID: bare.ID, Domain: "bare.test", CallUUID: "uuid-3",
+		Direction: "outbound", Caller: &caller, Now: now})
+	if err != nil || rec == nil {
+		t.Fatalf("expected a recording, got %v, %v", rec, err)
+	}
+	if rec.RetentionDays != models.DefaultRecordingRetentionDays {
+		t.Errorf("retention = %d, want default", rec.RetentionDays)
+	}
+	if rec.ExtensionID == nil || *rec.ExtensionID != 7 {
+		t.Errorf("extension id = %v, want 7", rec.ExtensionID)
+	}
+
+	// Module off: never records, even an inbound number with recording on.
+	if err := models.SetTenantModule(db, tenant.ID, models.ModuleRecording, boolp(false)); err != nil {
+		t.Fatal(err)
+	}
+	if rec, _ := planRecording(db, recordingRequest{TenantID: tenant.ID, Domain: "acme.test", CallUUID: "uuid-4",
+		Callee: &callee, RecordSession: true}); rec != nil {
+		t.Fatal("module off should never record")
+	}
+}
+
+func boolp(b bool) *bool { return &b }

@@ -62,6 +62,9 @@ func (h *ConferenceHandler) CreateConference(c *fiber.Ctx) error {
 	}
 
 	conf.TenantID = tenantID
+	if resp, blocked := enforceLimit(c, h.DB, tenantID, models.LimitConferences, 1); blocked {
+		return resp
+	}
 	if err := h.DB.Create(&conf).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}

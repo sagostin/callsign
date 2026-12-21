@@ -54,17 +54,17 @@
           </router-link>
         </div>
 
-        <div class="nav-section">
+        <div class="nav-section" v-if="isModuleEnabled('conference')">
           <div class="nav-header" v-if="!isCollapsed">Conferencing</div>
-          <router-link to="/conferences" class="nav-item" :title="isCollapsed ? 'My Conferences' : ''">
+          <router-link v-if="isModuleEnabled('conference')" to="/conferences" class="nav-item" :title="isCollapsed ? 'My Conferences' : ''">
             <UsersIcon class="nav-icon" />
             <span class="nav-label">My Conferences</span>
           </router-link>
-          <router-link to="/conferences/schedule" class="nav-item" :title="isCollapsed ? 'Schedule' : ''">
+          <router-link v-if="isModuleEnabled('conference')" to="/conferences/schedule" class="nav-item" :title="isCollapsed ? 'Schedule' : ''">
             <CalendarIcon class="nav-icon" />
             <span class="nav-label">Schedule Meeting</span>
           </router-link>
-          <router-link to="/conferences/recordings" class="nav-item" :title="isCollapsed ? 'Recordings' : ''">
+          <router-link v-if="isModuleEnabled('conference') && isModuleEnabled('recording')" to="/conferences/recordings" class="nav-item" :title="isCollapsed ? 'Recordings' : ''">
             <VideoIcon class="nav-icon" />
             <span class="nav-label">Meeting Recordings</span>
           </router-link>
@@ -76,11 +76,11 @@
             <ContactIcon class="nav-icon" />
             <span class="nav-label">Contacts</span>
           </router-link>
-          <router-link to="/recordings" class="nav-item" :title="isCollapsed ? 'My Recordings' : ''">
+          <router-link v-if="isModuleEnabled('recording')" to="/recordings" class="nav-item" :title="isCollapsed ? 'My Recordings' : ''">
             <Mic class="nav-icon" />
             <span class="nav-label">My Recordings</span>
           </router-link>
-          <router-link to="/fax" class="nav-item" :title="isCollapsed ? 'Fax' : ''">
+          <router-link v-if="isModuleEnabled('fax')" to="/fax" class="nav-item" :title="isCollapsed ? 'Fax' : ''">
             <PrinterIcon class="nav-icon" />
             <span class="nav-label">Fax</span>
           </router-link>
@@ -196,7 +196,7 @@
             <PhoneCallIcon class="nav-icon" />
             <span class="nav-label">Ring Groups</span>
           </router-link>
-          <router-link to="/admin/queues" class="nav-item" :title="isCollapsed ? 'Queues' : ''">
+          <router-link v-if="isModuleEnabled('call_center')" to="/admin/queues" class="nav-item" :title="isCollapsed ? 'Queues' : ''">
             <GalleryVerticalEnd class="nav-icon" />
             <span class="nav-label">Queues</span>
           </router-link>
@@ -212,7 +212,7 @@
 
         <div class="nav-section">
           <div class="nav-header" v-if="!isCollapsed">Communications</div>
-          <router-link to="/admin/conferences" class="nav-item" :title="isCollapsed ? 'Conferences' : ''">
+          <router-link v-if="isModuleEnabled('conference')" to="/admin/conferences" class="nav-item" :title="isCollapsed ? 'Conferences' : ''">
             <UsersIcon class="nav-icon" />
             <span class="nav-label">Conferences</span>
           </router-link>
@@ -228,7 +228,7 @@
             <Voicemail class="nav-icon" />
             <span class="nav-label">Voicemail</span>
           </router-link>
-          <router-link to="/admin/fax" class="nav-item" :title="isCollapsed ? 'Fax' : ''">
+          <router-link v-if="isModuleEnabled('fax')" to="/admin/fax" class="nav-item" :title="isCollapsed ? 'Fax' : ''">
             <PrinterIcon class="nav-icon" />
             <span class="nav-label">Fax Server</span>
           </router-link>
@@ -244,7 +244,7 @@
 
         <div class="nav-section">
           <div class="nav-header" v-if="!isCollapsed">Media & Recordings</div>
-          <router-link to="/admin/call-recordings" class="nav-item" :title="isCollapsed ? 'Call Recordings' : ''">
+          <router-link v-if="isModuleEnabled('recording')" to="/admin/call-recordings" class="nav-item" :title="isCollapsed ? 'Call Recordings' : ''">
             <PlayCircle class="nav-icon" />
             <span class="nav-label">Call Recordings</span>
           </router-link>

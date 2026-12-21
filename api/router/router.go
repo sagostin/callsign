@@ -250,6 +250,9 @@ func (r *Router) Init() {
 	tenant.Delete("/locations/:id", r.Handler.DeleteLocation)
 
 	// Extensions
+	// Plan usage: each limited resource with its count and the plan's limit
+	tenantScoped.Get("/usage", r.Handler.GetTenantUsage)
+
 	extensions := tenantScoped.Group("/extensions")
 	extensions.Get("/", r.Handler.ListExtensions)
 	extensions.Post("/", r.Handler.CreateExtension)
@@ -333,6 +336,8 @@ func (r *Router) Init() {
 	voicemail.Get("/messages/:id/stream", r.Handler.StreamVoicemailMessage)
 
 	// Recordings
+	// Recordings: the audio library and call recordings (?kind=call), which
+	// check the recording module themselves.
 	recordings := tenantScoped.Group("/recordings")
 	recordings.Get("/", r.Handler.ListRecordings)
 	recordings.Get("/config", r.Handler.GetRecordingConfig)
@@ -353,7 +358,7 @@ func (r *Router) Init() {
 	ivr.Post("/menus/:id/test", r.Handler.TestIVRMenu)
 
 	// Queues
-	queues := tenantScoped.Group("/queues")
+	queues := tenantScoped.Group("/queues", r.Handler.RequireModule(models.ModuleCallCenter))
 	queues.Get("/", r.Handler.ListQueues)
 	queues.Post("/", r.Handler.CreateQueue)
 	queues.Get("/:id", r.Handler.GetQueue)
@@ -383,7 +388,7 @@ func (r *Router) Init() {
 	speedDials.Delete("/:id", r.Handler.DeleteSpeedDialGroup)
 
 	// Conferences
-	conferences := tenantScoped.Group("/conferences")
+	conferences := tenantScoped.Group("/conferences", r.Handler.RequireModule(models.ModuleConference))
 	conferences.Get("/", r.Handler.ListConferences)
 	conferences.Post("/", r.Handler.CreateConference)
 	conferences.Get("/:id", r.Handler.GetConference)
@@ -605,7 +610,7 @@ func (r *Router) Init() {
 	greetings.Get("/voices", r.Handler.ListTTSVoices)
 
 	// Fax
-	faxRoutes := tenantScoped.Group("/fax")
+	faxRoutes := tenantScoped.Group("/fax", r.Handler.RequireModule(models.ModuleFax))
 	// Fax Boxes
 	faxRoutes.Get("/boxes", r.FaxHandler.ListFaxBoxes)
 	faxRoutes.Post("/boxes", r.FaxHandler.CreateFaxBox)

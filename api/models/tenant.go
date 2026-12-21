@@ -104,37 +104,14 @@ func (tp *TenantProfile) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
-// CheckLimit verifies if a tenant is within their profile limit
-// Returns true if within limit, false if exceeded
+// CheckLimit reports whether a tenant on this profile, already holding
+// currentCount of limitName, may create one more. Unknown names and
+// negative limits are unlimited. Handlers should use CheckTenantLimit.
 func (tp *TenantProfile) CheckLimit(limitName string, currentCount int) bool {
-	var limit int
-	switch limitName {
-	case "extensions":
-		limit = tp.MaxExtensions
-	case "devices":
-		limit = tp.MaxDevices
-	case "queues":
-		limit = tp.MaxQueues
-	case "conferences":
-		limit = tp.MaxConferences
-	case "ring_groups":
-		limit = tp.MaxRingGroups
-	case "ivr_menus":
-		limit = tp.MaxIVRMenus
-	case "voicemail_boxes":
-		limit = tp.MaxVoicemailBoxes
-	case "fax_servers":
-		limit = tp.MaxFaxServers
-	case "users":
-		limit = tp.MaxUsers
-	default:
-		return true // Unknown limits default to allowed
-	}
-
-	// -1 means unlimited
-	if limit < 0 {
+	d, ok := findLimitDef(LimitResource(limitName))
+	if !ok {
 		return true
 	}
-
-	return currentCount < limit
+	limit := d.max(tp)
+	return limit < 0 || currentCount < limit
 }

@@ -21,7 +21,7 @@ func newDialplanTestHandler(t *testing.T) (*FSHandler, models.Tenant) {
 	}
 	if err := db.AutoMigrate(&models.Tenant{}, &models.Destination{}, &models.CallBlock{}, &models.Extension{},
 		&models.RingGroup{}, &models.Queue{}, &models.IVRMenu{}, &models.TimeCondition{}, &models.Conference{},
-		&models.CallFlow{}, &models.HolidayList{}); err != nil {
+		&models.CallFlow{}, &models.HolidayList{}, &models.ModuleState{}, &models.TenantProfile{}); err != nil {
 		t.Fatal(err)
 	}
 	tenant := models.Tenant{Name: "A", Domain: "a.test", Enabled: true}
@@ -163,5 +163,48 @@ func TestTimeRuleExpressions(t *testing.T) {
 		if strings.Join(got, "|") != strings.Join(c.want, "|") {
 			t.Errorf("%+v: got %q want %q", c.r, got, c.want)
 		}
+	}
+}
+
+func TestModuleOffExtensionsUnavailable(t *testing.T) {
+	h, tenant := newDialplanTestHandler(t)
+	h.DB.Create(&models.Queue{TenantID: tenant.ID, Name: "support", Extension: "8000", Enabled: true})
+	h.DB.Create(&models.Conference{TenantID: tenant.ID, Name: "room", Extension: "3000", Enabled: true})
+	req := &XMLCurlRequest{Context: "a.test"}
+
+	if !strings.Contains(h.buildQueueDialplans(req), "callsign_app=queue") {
+		t.Fatal("queue should route to the queue engine while the module is on")
+	}
+	off := false
+	models.SetTenantModule(h.DB, tenant.ID, models.ModuleCallCenter, &off)
+	models.SetTenantModule(h.DB, tenant.ID, models.ModuleConference, &off)
+	for name, xml := range map[string]string{"queue": h.buildQueueDialplans(req), "conference": h.buildConferenceDialplans(req)} {
+		if strings.Contains(xml, `application="socket"`) || !strings.Contains(xml, "ivr-call_cannot_be_completed_as_dialed") {
+			t.Errorf("%s extension should answer as unavailable when its module is off:\n%s", name, xml)
+		}
+	}
+}
+
+func TestOutboundRouteRecording(t *testing.T) {
+	h, tenant := newDialplanTestHandler(t)
+	h.DB.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{})
+	gw := models.Gateway{GatewayName: "carrier", Enabled: true}
+	h.DB.Create(&gw)
+	h.DB.Create(&models.DefaultOutboundRoute{Name: "us", GatewayID: gw.ID, DigitMin: 10, DigitMax: 11, Enabled: true})
+	req := &XMLCurlRequest{Context: "a.test"}
+
+	xml := h.buildOutboundRouteDialplans(req)
+	if !strings.Contains(xml, `field="${record_outbound}"`) ||
+		!strings.Contains(xml, "execute_on_answer=record_session ${record_path}") ||
+		strings.Contains(xml, `application="record_session"`) {
+		t.Fatalf("outbound route should record on answer for record_outbound extensions:\n%s", xml)
+	}
+	if strings.Index(xml, "execute_on_answer") > strings.Index(xml, `application="bridge"`) {
+		t.Fatal("recording must be set up before the bridge")
+	}
+	off := false
+	models.SetTenantModule(h.DB, tenant.ID, models.ModuleRecording, &off)
+	if strings.Contains(h.buildOutboundRouteDialplans(req), "record") {
+		t.Fatal("no recording actions while the module is off")
 	}
 }

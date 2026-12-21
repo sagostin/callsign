@@ -61,6 +61,9 @@ func (fh *FaxHandler) CreateFaxBox(c *fiber.Ctx) error {
 
 	box.TenantID = tenantID
 	box.UUID = uuid.New()
+	if resp, blocked := enforceLimit(c, fh.Handler.DB, tenantID, models.LimitFaxServers, 1); blocked {
+		return resp
+	}
 
 	if err := fh.Handler.DB.Create(&box).Error; err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create fax box: " + err.Error()})

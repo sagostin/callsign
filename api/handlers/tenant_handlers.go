@@ -86,6 +86,10 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Extension already exists"})
 	}
 
+	if resp, blocked := enforceLimit(c, h.DB, tenantID, models.LimitExtensions, 1); blocked {
+		return resp
+	}
+
 	// Generate password if not provided
 	password := input.Password
 	if password == "" {
@@ -129,8 +133,10 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create extension: " + err.Error()})
 	}
 
-	// Auto-create voicemail box if voicemail is enabled
-	if ext.VoicemailEnabled {
+	// Auto-create voicemail box if voicemail is enabled. At the plan's
+	// voicemail box limit the extension is still created, without a box.
+	// voicemailBoxAllowed logs the skip.
+	if ext.VoicemailEnabled && h.voicemailBoxAllowed(tenantID, ext.Extension) {
 		vmBox := models.VoicemailBox{
 			TenantID:       tenantID,
 			ExtensionID:    ext.ID,
@@ -421,6 +427,9 @@ func (h *Handler) CreateVoicemailBox(c *fiber.Ctx) error {
 	}
 
 	box.TenantID = middleware.GetTenantID(c)
+	if resp, blocked := enforceLimit(c, h.DB, box.TenantID, models.LimitVoicemailBoxes, 1); blocked {
+		return resp
+	}
 
 	if err := h.DB.Create(&box).Error; err != nil {
 		h.logError("API", "CreateVoicemailBox: Failed to create voicemail box", h.reqFields(c, nil))
@@ -608,6 +617,9 @@ func (h *Handler) syncExtensionMailbox(ext *models.Extension) {
 		if !ext.VoicemailEnabled {
 			return
 		}
+		if !h.voicemailBoxAllowed(ext.TenantID, ext.Extension) {
+			return
+		}
 		box = models.VoicemailBox{
 			TenantID: ext.TenantID, ExtensionID: ext.ID, Extension: ext.Extension,
 			MaxMessages: 50, MaxMessageSecs: 300,
@@ -624,6 +636,23 @@ func (h *Handler) syncExtensionMailbox(ext *models.Extension) {
 		return
 	}
 	h.DB.Model(&box).Select("password", "email", "enabled").Updates(&box)
+}
+
+// voicemailBoxAllowed reports whether the tenant may get one more voicemail
+// box. Mailboxes created automatically for an extension are skipped (and
+// logged) at the plan limit rather than failing the extension save.
+func (h *Handler) voicemailBoxAllowed(tenantID uint, extension string) bool {
+	err := models.CheckTenantLimit(h.DB, tenantID, models.LimitVoicemailBoxes, 1)
+	if err == nil {
+		return true
+	}
+	fields := map[string]interface{}{"tenant_id": tenantID, "extension": extension, "error": err.Error()}
+	if _, ok := models.AsLimitError(err); ok {
+		h.logWarn("VOICEMAIL", "Voicemail box not created: plan limit reached", fields)
+	} else {
+		h.logError("VOICEMAIL", "Voicemail box not created: limit check failed", fields)
+	}
+	return false
 }
 
 // syncVoicemailBox recounts a box from its messages and updates the phone's
@@ -676,6 +705,9 @@ func (h *Handler) ListRecordings(c *fiber.Ctx) error {
 		h.logWarn("API", "ListRecordings: Not authenticated", h.reqFields(c, nil))
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
+	if recordingKind(c) == recordingKindCall {
+		return h.listCallRecordings(c)
+	}
 
 	var recordings []models.Recording
 	if err := h.DB.Where("tenant_id = ?", middleware.GetTenantID(c)).Order("created_at DESC").Find(&recordings).Error; err != nil {
@@ -691,6 +723,9 @@ func (h *Handler) GetRecording(c *fiber.Ctx) error {
 	if claims == nil {
 		h.logWarn("API", "GetRecording: Not authenticated", h.reqFields(c, nil))
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
+	}
+	if recordingKind(c) == recordingKindCall {
+		return h.getCallRecording(c)
 	}
 
 	id, _ := strconv.Atoi(c.Params("id"))
@@ -709,6 +744,9 @@ func (h *Handler) DeleteRecording(c *fiber.Ctx) error {
 	if claims == nil {
 		h.logWarn("API", "DeleteRecording: Not authenticated", h.reqFields(c, nil))
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
+	}
+	if recordingKind(c) == recordingKindCall {
+		return h.deleteCallRecording(c)
 	}
 
 	id, _ := strconv.Atoi(c.Params("id"))
@@ -733,13 +771,15 @@ func (h *Handler) StreamRecording(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
 	// Try CallRecording first (call recordings), then Recording (audio library)
-	var callRec models.CallRecording
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&callRec).Error; err == nil {
-		if callRec.FilePath == "" {
-			h.logWarn("API", "StreamRecording: Recording file not found", h.reqFields(c, nil))
-			return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Recording file not found"})
+	kind := recordingKind(c)
+	if kind != recordingKindLibrary {
+		var callRec models.CallRecording
+		if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&callRec).Error; err == nil {
+			return h.sendCallRecording(c, &callRec, false)
 		}
-		return c.SendFile(callRec.FilePath)
+		if kind == recordingKindCall {
+			return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Recording not found"})
+		}
 	}
 
 	var rec models.Recording
@@ -767,18 +807,15 @@ func (h *Handler) DownloadRecording(c *fiber.Ctx) error {
 	id, _ := strconv.Atoi(c.Params("id"))
 	tenantID := middleware.GetTenantID(c)
 
-	var callRec models.CallRecording
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&callRec).Error; err == nil {
-		if callRec.FilePath == "" {
-			h.logWarn("API", "DownloadRecording: Recording file not found", h.reqFields(c, nil))
-			return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Recording file not found"})
+	kind := recordingKind(c)
+	if kind != recordingKindLibrary {
+		var callRec models.CallRecording
+		if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&callRec).Error; err == nil {
+			return h.sendCallRecording(c, &callRec, true)
 		}
-		filename := callRec.FileName
-		if filename == "" {
-			filename = "recording.wav"
+		if kind == recordingKindCall {
+			return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Recording not found"})
 		}
-		c.Set("Content-Disposition", "attachment; filename="+filename)
-		return c.SendFile(callRec.FilePath)
 	}
 
 	var rec models.Recording
@@ -914,6 +951,9 @@ func (h *Handler) CreateIVRMenu(c *fiber.Ctx) error {
 	}
 
 	menu.TenantID = middleware.GetTenantID(c)
+	if resp, blocked := enforceLimit(c, h.DB, menu.TenantID, models.LimitIVRMenus, 1); blocked {
+		return resp
+	}
 
 	if err := h.DB.Create(&menu).Error; err != nil {
 		h.logError("API", "CreateIVRMenu: Failed to create IVR menu", h.reqFields(c, nil))
@@ -1352,6 +1392,10 @@ func (h *Handler) CreateQueue(c *fiber.Ctx) error {
 	}
 	if input.Name == nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "name is required"})
+	}
+
+	if resp, blocked := enforceLimit(c, h.DB, tenantID, models.LimitQueues, 1); blocked {
+		return resp
 	}
 
 	queue := models.Queue{TenantID: tenantID}
@@ -1862,6 +1906,10 @@ func (h *Handler) CreateRingGroup(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "name is required"})
 	}
 
+	if resp, blocked := enforceLimit(c, h.DB, tenantID, models.LimitRingGroups, 1); blocked {
+		return resp
+	}
+
 	rg := models.RingGroup{TenantID: tenantID, Strategy: models.RingStrategySimultaneous, RingTimeout: 30, Enabled: true, SkipBusyMembers: true}
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
 		cols, err := input.apply(&rg)
@@ -2018,6 +2066,9 @@ func (h *Handler) CreateConference(c *fiber.Ctx) error {
 	}
 
 	conf.TenantID = middleware.GetTenantID(c)
+	if resp, blocked := enforceLimit(c, h.DB, conf.TenantID, models.LimitConferences, 1); blocked {
+		return resp
+	}
 
 	if err := h.DB.Create(&conf).Error; err != nil {
 		h.logError("API", "CreateConference: Failed to create conference", h.reqFields(c, nil))

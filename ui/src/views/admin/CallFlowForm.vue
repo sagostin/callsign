@@ -90,7 +90,7 @@
                   <option value="time_condition">Time Condition</option>
                   <option value="extension">Extension</option>
                   <option value="ring_group">Ring Group</option>
-                  <option value="queue">Queue</option>
+                  <option v-if="moduleOptionVisible('queue', dest.dest_type)" value="queue">{{ moduleOptionLabel('queue', 'Queue') }}</option>
                   <option v-if="moduleOptionVisible('voicemail', dest.dest_type)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
                   <option value="external">External Number</option>
                 </select>

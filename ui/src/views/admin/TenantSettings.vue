@@ -324,6 +324,7 @@
 
         <div v-if="!moduleState.loaded" class="info-card"><p>Loading modules…</p></div>
 
+
         <div v-for="mod in moduleState.modules" :key="mod.key" class="setting-card module-card">
           <div class="setting-row">
             <div class="setting-info">
@@ -506,46 +507,17 @@
         <div class="panel-header">
           <h3>Usage & Quotas</h3>
         </div>
-        <p class="panel-desc">View current usage against tenant limits (read-only).</p>
+        <p class="panel-desc">What this tenant uses against its plan. Creating more than the plan allows is refused; the plan is set by the system administrator.</p>
 
-        <div class="usage-grid">
-          <div class="usage-card">
+        <div v-if="!usage.length" class="info-card"><p>Loading usage…</p></div>
+        <div v-else class="usage-grid">
+          <div v-for="u in usage" :key="u.resource" class="usage-card">
             <div class="usage-header">
-              <span class="usage-label">Extensions</span>
-              <span class="usage-value">12 / 50</span>
+              <span class="usage-label">{{ capitalize(u.label) }}</span>
+              <span class="usage-value">{{ u.used }} / {{ u.limit < 0 ? 'Unlimited' : u.limit }}</span>
             </div>
             <div class="usage-bar">
-              <div class="usage-fill" style="width: 24%; background: #22c55e"></div>
-            </div>
-          </div>
-
-          <div class="usage-card">
-            <div class="usage-header">
-              <span class="usage-label">Disk Storage</span>
-              <span class="usage-value">4.2 GB / 10 GB</span>
-            </div>
-            <div class="usage-bar">
-              <div class="usage-fill" style="width: 42%; background: #6366f1"></div>
-            </div>
-          </div>
-
-          <div class="usage-card">
-            <div class="usage-header">
-              <span class="usage-label">Recordings</span>
-              <span class="usage-value">1.2 GB / 5 GB</span>
-            </div>
-            <div class="usage-bar">
-              <div class="usage-fill" style="width: 24%; background: #f59e0b"></div>
-            </div>
-          </div>
-
-          <div class="usage-card">
-            <div class="usage-header">
-              <span class="usage-label">Fax Pages</span>
-              <span class="usage-value">450 / 1000</span>
-            </div>
-            <div class="usage-bar">
-              <div class="usage-fill" style="width: 45%; background: #6366f1"></div>
+              <div class="usage-fill" :style="usageFill(u)"></div>
             </div>
           </div>
         </div>
@@ -690,8 +662,27 @@ async function changeModule(mod, value) {
   }
 }
 
+const usage = ref([])
+const capitalize = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t)
+// Unlimited shows an empty bar; amber from 80%, red at the limit.
+const usageFill = (u) => {
+  if (u.limit < 0) return { width: '0%' }
+  const pct = u.limit === 0 ? 100 : Math.min(100, Math.round((u.used / u.limit) * 100))
+  const color = pct >= 100 ? '#ef4444' : pct >= 80 ? '#f59e0b' : '#22c55e'
+  return { width: pct + '%', background: color }
+}
+const loadUsage = async () => {
+  try {
+    const res = await tenantSettingsAPI.usage()
+    usage.value = Array.isArray(res.data) ? res.data : []
+  } catch {
+    usage.value = []
+  }
+}
+
 onMounted(async () => {
   loadModules(true)
+  loadUsage()
   await loadSettings()
 })
 

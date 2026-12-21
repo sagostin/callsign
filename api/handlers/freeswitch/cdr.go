@@ -5,6 +5,8 @@ import (
 	"encoding/xml"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 	log "github.com/sirupsen/logrus"
+	"gorm.io/gorm"
 )
 
 // XMLCDRData represents the FreeSWITCH XML CDR structure
@@ -137,6 +140,8 @@ func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
 		"duration": record.Duration,
 		"hangup":   record.HangupCause,
 	}).Info("CDR: received and stored")
+
+	completeCallRecordings(h.DB, record)
 
 	// Return 200 OK to indicate successful receipt
 	return c.SendStatus(http.StatusOK)
@@ -390,4 +395,129 @@ func parseMicroseconds(s string) time.Time {
 	seconds := microseconds / 1000000
 	nanos := (microseconds % 1000000) * 1000
 	return time.Unix(seconds, nanos)
+}
+
+// completeCallRecordings finishes the recordings of a call once its CDR is
+// stored: end time, duration (billable seconds) and the CDR they belong to.
+// A recording of a call that never connected has no audio, so its row (and
+// any empty file) goes: automatic recordings only write once the call is
+// answered and bridged, on-demand ones once it is answered.
+func completeCallRecordings(db *gorm.DB, cdr *models.CallRecord) {
+	if cdr.AlegUUID == "" {
+		return
+	}
+	var recs []models.CallRecording
+	if err := db.Where("call_uuid = ?", cdr.AlegUUID).Find(&recs).Error; err != nil {
+		log.WithError(err).WithField("uuid", cdr.AlegUUID).Warn("CDR: failed to load call recordings")
+		return
+	}
+	if len(recs) == 0 {
+		// Recorded by the dialplan (outbound routes), not by call control:
+		// there's no row yet, so make one from the CDR.
+		if rec := recordingFromCDR(db, cdr); rec != nil {
+			if err := db.Create(rec).Error; err != nil {
+				log.WithError(err).WithField("uuid", cdr.AlegUUID).Warn("CDR: failed to save dialplan recording")
+			}
+		}
+		return
+	}
+	for i := range recs {
+		rec := &recs[i]
+		noAudio := cdr.AnswerTime == nil || (rec.Notes == "auto" && cdr.BridgeTime == nil)
+		if noAudio {
+			if err := db.Unscoped().Delete(rec).Error; err != nil {
+				log.WithError(err).WithField("recording", rec.ID).Warn("CDR: failed to drop unanswered recording")
+				continue
+			}
+			removeRecordingFile(rec.FilePath)
+			continue
+		}
+
+		end := time.Now()
+		if cdr.EndTime != nil {
+			end = *cdr.EndTime
+		}
+		updates := map[string]interface{}{
+			"end_time":       end,
+			"duration":       cdr.BillableSec,
+			"call_record_id": cdr.ID,
+		}
+		if rec.Notes == "live-recording-in-progress" {
+			updates["notes"] = "completed"
+		}
+		if fi, err := os.Stat(rec.FilePath); err == nil {
+			updates["file_size"] = fi.Size()
+		}
+		if err := db.Model(rec).Updates(updates).Error; err != nil {
+			log.WithError(err).WithField("recording", rec.ID).Warn("CDR: failed to complete call recording")
+		}
+	}
+}
+
+// removeRecordingFile deletes a recording file, only under the recordings
+// root. Missing files are fine (FreeSWITCH may not have created one).
+func removeRecordingFile(path string) {
+	if path == "" {
+		return
+	}
+	clean := filepath.Clean(path)
+	if !strings.HasPrefix(clean, models.CallRecordingsRoot+string(filepath.Separator)) {
+		return
+	}
+	if err := os.Remove(clean); err != nil && !os.IsNotExist(err) {
+		log.WithError(err).WithField("path", clean).Debug("CDR: could not remove empty recording file")
+	}
+}
+
+// recordingFromCDR builds the row for a call the dialplan recorded (the CDR
+// has a record_path under the recordings root). Calls that were never
+// answered have no audio: their file is removed and nil is returned.
+func recordingFromCDR(db *gorm.DB, cdr *models.CallRecord) *models.CallRecording {
+	path := filepath.Clean(cdr.RecordingPath)
+	if cdr.RecordingPath == "" || cdr.TenantID == 0 ||
+		!strings.HasPrefix(path, models.CallRecordingsRoot+string(filepath.Separator)) {
+		return nil
+	}
+	if cdr.AnswerTime == nil {
+		removeRecordingFile(path)
+		return nil
+	}
+	start := time.Now()
+	if cdr.AnswerTime != nil {
+		start = *cdr.AnswerTime
+	}
+	end := time.Now()
+	if cdr.EndTime != nil {
+		end = *cdr.EndTime
+	}
+	days := models.RecordingRetentionDays(db, cdr.TenantID)
+	rec := &models.CallRecording{
+		TenantID:      cdr.TenantID,
+		CallRecordID:  cdr.ID,
+		CallUUID:      cdr.AlegUUID,
+		Direction:     string(cdr.Direction),
+		CallerNumber:  cdr.CallerIDNumber,
+		CallerName:    cdr.CallerIDName,
+		CalleeNumber:  cdr.DestinationNumber,
+		StartTime:     start,
+		EndTime:       end,
+		Duration:      cdr.BillableSec,
+		FileName:      filepath.Base(path),
+		FilePath:      path,
+		FileFormat:    strings.TrimPrefix(filepath.Ext(path), "."),
+		SampleRate:    8000,
+		Channels:      2,
+		StorageType:   "local",
+		RetentionDays: days,
+		ExpiresAt:     start.AddDate(0, 0, days),
+		Notes:         "auto",
+	}
+	var ext models.Extension
+	if db.Select("id").Where("tenant_id = ? AND extension = ?", cdr.TenantID, cdr.CallerIDNumber).First(&ext).Error == nil {
+		rec.ExtensionID = &ext.ID
+	}
+	if fi, err := os.Stat(path); err == nil {
+		rec.FileSize = fi.Size()
+	}
+	return rec
 }

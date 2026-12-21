@@ -182,7 +182,7 @@ import {
   SkipBack as SkipBackIcon, SkipForward as SkipForwardIcon,
   Download as DownloadIcon, FileText as FileTextIcon, Trash2 as TrashIcon, X as XIcon
 } from 'lucide-vue-next'
-import { recordingsAPI } from '../../services/api'
+import { callRecordingsAPI } from '../../services/api'
 
 const searchQuery = ref('')
 const filterType = ref('')
@@ -198,7 +198,7 @@ const audioEl = ref(null)
 const recordings = ref([])
 
 const formatRecording = (r) => {
-  const dt = new Date(r.created_at || r.start_time)
+  const dt = new Date(r.start_time || r.created_at)
   const durationSec = r.duration || r.billsec || 0
   const mins = Math.floor(durationSec / 60)
   const secs = String(durationSec % 60).padStart(2, '0')
@@ -209,8 +209,8 @@ const formatRecording = (r) => {
     id: r.id,
     date: dt.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }),
     time: dt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
-    from: r.caller_id_number || r.src || 'Unknown',
-    to: r.destination_number || r.dst || 'Unknown',
+    from: r.caller_number || r.caller_id_number || r.src || 'Unknown',
+    to: r.callee_number || r.destination_number || r.dst || 'Unknown',
     duration: `${mins}:${secs}`,
     direction: r.direction || 'inbound',
     group: r.queue_name || r.group || null,
@@ -223,8 +223,8 @@ const formatRecording = (r) => {
 const fetchRecordings = async () => {
   loading.value = true
   try {
-    const res = await recordingsAPI.list({ limit: 100 })
-    recordings.value = (res.data?.recordings || res.data || []).map(formatRecording)
+    const res = await callRecordingsAPI.list({ limit: 100 })
+    recordings.value = (Array.isArray(res.data) ? res.data : []).map(formatRecording)
   } catch (err) {
     console.error('Failed to load recordings:', err)
     recordings.value = []
@@ -287,7 +287,7 @@ const playRecording = (rec) => {
     playbackTime.value = '00:00'
     // Create audio element for real playback
     if (audioEl.value) audioEl.value.pause()
-    audioEl.value = new Audio(recordingsAPI.streamUrl(rec.id))
+    audioEl.value = new Audio(callRecordingsAPI.streamUrl(rec.id))
     audioEl.value.addEventListener('timeupdate', () => {
       const m = Math.floor(audioEl.value.currentTime / 60)
       const s = String(Math.floor(audioEl.value.currentTime % 60)).padStart(2, '0')
@@ -313,13 +313,13 @@ const seekBackward = () => { if (audioEl.value) audioEl.value.currentTime = Math
 const seekForward = () => { if (audioEl.value) audioEl.value.currentTime += 10 }
 
 const downloadRecording = (rec) => {
-  window.open(recordingsAPI.downloadUrl(rec.id), '_blank')
+  window.open(callRecordingsAPI.downloadUrl(rec.id), '_blank')
 }
 
 const deleteRecording = async (rec) => {
   if (!confirm('Delete this recording?')) return
   try {
-    await recordingsAPI.delete(rec.id)
+    await callRecordingsAPI.delete(rec.id)
     recordings.value = recordings.value.filter(r => r.id !== rec.id)
     if (currentlyPlaying.value?.id === rec.id) stopPlayback()
   } catch (err) {
@@ -330,7 +330,7 @@ const deleteRecording = async (rec) => {
 const showTranscript = async (rec) => {
   showingTranscript.value = rec
   try {
-    const res = await recordingsAPI.getTranscription(rec.id)
+    const res = await callRecordingsAPI.getTranscription(rec.id)
     transcriptLines.value = res.data?.lines || res.data || []
   } catch (err) {
     console.error('Failed to load transcript:', err)

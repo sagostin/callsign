@@ -242,7 +242,7 @@
             <option v-if="moduleOptionVisible('voicemail', callHandling.noAnswerAction)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Send to Voicemail') }}</option>
             <option value="forward">Forward to Number</option>
             <option value="hangup">Hang Up</option>
-            <option value="queue">Send to Queue</option>
+            <option v-if="moduleOptionVisible('queue', callHandling.noAnswerAction)" value="queue">{{ moduleOptionLabel('queue', 'Send to Queue') }}</option>
           </select>
         </div>
         

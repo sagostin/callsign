@@ -51,6 +51,13 @@ type callContext struct {
 	domain     string
 	tenantID   uint
 	logger     *log.Entry
+
+	// For automatic recording (see recording.go).
+	userName      string // authenticated caller (directory user), if any
+	callDirection string // "inbound" for calls from an inbound number
+	recordSession bool   // record_session=true set by the dialplan
+	callerExt     *models.Extension
+	callerLooked  bool
 }
 
 // Handle processes incoming call control connections
@@ -93,6 +100,10 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		domain:     domain,
 		tenantID:   parseTenantID(tenantIDStr),
 		logger:     logger,
+
+		userName:      ev.Get("Variable_user_name"),
+		callDirection: ev.Get("Variable_call_direction"),
+		recordSession: ev.Get("Variable_record_session") == "true",
 	}
 
 	// Broadcast ringing event via WebSocket
@@ -141,6 +152,11 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 		}
 		return
 	}
+
+	// Record a call to this extension wherever it rings (forwarded,
+	// follow-me or the extension itself). Forwarding targets may start a
+	// recording of their own in resolveAndBridge.
+	s.recordIfNeeded(ctx, &ext, ctx.dest)
 
 	// --- Unconditional forwarding ---
 	if ext.ForwardAllEnabled && ext.ForwardAllDestination != "" {
@@ -229,6 +245,11 @@ func (s *Service) resolveAndBridge(ctx *callContext, dest string, depth int) {
 	}
 
 	ctx.conn.Execute("set", "call_timeout=30", true)
+	var target *models.Extension
+	if err == nil {
+		target = &fwdExt
+	}
+	s.recordIfNeeded(ctx, target, dest)
 	s.bridge(ctx, fmt.Sprintf("user/%s@%s", dest, ctx.domain))
 }
 
@@ -253,6 +274,7 @@ func (s *Service) handleRingGroupCall(ctx *callContext, ringGroupUUID string) {
 	if rg.ForwardEnabled && rg.ForwardDestination != "" {
 		ctx.logger.Infof("Ring group forwarded to %s", rg.ForwardDestination)
 		ctx.conn.Execute("set", "call_timeout=30", true)
+		s.recordIfNeeded(ctx, s.lookupExtension(ctx, rg.ForwardDestination), rg.ForwardDestination)
 		s.bridge(ctx, fmt.Sprintf("user/%s@%s", rg.ForwardDestination, ctx.domain))
 		return
 	}
@@ -307,6 +329,10 @@ func (s *Service) handleRingGroupCall(ctx *callContext, ringGroupUUID string) {
 
 	// --- Fire custom RING_GROUPS event ---
 	s.fireRingGroupEvent(ctx, &rg, "ringing")
+
+	// Members' own RecordInbound isn't known until one answers, so a ring
+	// group records on the caller's setting or the inbound number's.
+	s.recordIfNeeded(ctx, nil, rg.Extension)
 
 	// --- Execute ring strategy ---
 	connected := false
@@ -654,6 +680,7 @@ func (s *Service) handleOutboundCall(ctx *callContext) {
 		}).Info("Outbound route matched")
 
 		ctx.conn.Execute("set", "hangup_after_bridge=true", true)
+		s.recordIfNeeded(ctx, nil, dialDest)
 		bridgeStr := fmt.Sprintf("sofia/gateway/%s/%s", gw.GatewayName, dialDest)
 		s.bridge(ctx, bridgeStr)
 
@@ -691,6 +718,7 @@ func (s *Service) handleRingGroupTimeout(ctx *callContext, rg *models.RingGroup)
 		s.toVoicemail(ctx, rg.TimeoutDestination)
 	case "extension":
 		ctx.conn.Execute("set", "call_timeout=30", true)
+		s.recordIfNeeded(ctx, s.lookupExtension(ctx, rg.TimeoutDestination), rg.TimeoutDestination)
 		s.bridge(ctx, fmt.Sprintf("user/%s@%s", rg.TimeoutDestination, ctx.domain))
 	case "ivr":
 		ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", rg.TimeoutDestination, ctx.domain), true)
@@ -782,6 +810,7 @@ func (s *Service) handleFollowMe(ctx *callContext, ext *models.Extension) {
 
 	// Ring both simultaneously — first to answer wins
 	dialString := localLeg + "," + followMeLeg
+	s.recordIfNeeded(ctx, ext, ext.Extension)
 	s.bridge(ctx, dialString)
 
 	// Fallback to voicemail if both failed

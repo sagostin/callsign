@@ -50,20 +50,25 @@ export function useModules() {
   return { moduleState: state, loadModules, isModuleEnabled, setModules }
 }
 
+// Destination types whose module key differs from the type.
+const DEST_MODULE = { queue: 'call_center' }
+const moduleFor = (key) => DEST_MODULE[key] || key
+
 // For destination pickers: show a module's option when the module is on, or
 // when the record already uses it (so existing settings stay visible and can
 // be changed, rather than silently showing something else).
+// key is a module key or a destination type (queue -> call_center).
 export function moduleOptionVisible(key, current) {
-  return isModuleEnabled(key) || current === key
+  return isModuleEnabled(moduleFor(key)) || current === key
 }
 
 // The option's label, marked when the module is off.
 export function moduleOptionLabel(key, label) {
-  return isModuleEnabled(key) ? label : `${label} (turned off)`
+  return isModuleEnabled(moduleFor(key)) ? label : `${label} (turned off)`
 }
 
 // A default destination type for new records: preferred when its module is
 // on, otherwise fallback.
 export function defaultDestType(preferred, fallback = 'hangup') {
-  return isModuleEnabled(preferred) ? preferred : fallback
+  return isModuleEnabled(moduleFor(preferred)) ? preferred : fallback
 }

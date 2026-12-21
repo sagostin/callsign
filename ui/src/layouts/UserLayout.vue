@@ -14,11 +14,11 @@
           <Voicemail class="icon" />
         </router-link>
 
-        <router-link to="/conferences" class="nav-icon" title="Conferences">
+        <router-link v-if="isModuleEnabled('conference')" to="/conferences" class="nav-icon" title="Conferences">
           <UsersRound class="icon" />
         </router-link>
 
-        <router-link to="/fax" class="nav-icon" title="My Faxes">
+        <router-link v-if="isModuleEnabled('fax')" to="/fax" class="nav-icon" title="My Faxes">
           <Printer class="icon" />
         </router-link>
 
@@ -26,7 +26,7 @@
           <Users class="icon" />
         </router-link>
 
-        <router-link to="/recordings" class="nav-icon" title="My Recordings">
+        <router-link v-if="isModuleEnabled('recording')" to="/recordings" class="nav-icon" title="My Recordings">
           <MicIcon class="icon" />
         </router-link>
 

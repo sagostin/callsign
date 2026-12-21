@@ -83,6 +83,9 @@ func (h *Handler) CreateDevice(c *fiber.Ctx) error {
 	}
 
 	device.TenantID = tenantID
+	if resp, blocked := enforceLimit(c, h.DB, tenantID, models.LimitDevices, 1); blocked {
+		return resp
+	}
 
 	// Set default device type
 	if device.DeviceType == "" {

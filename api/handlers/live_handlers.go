@@ -28,6 +28,13 @@ func (h *Handler) StartCallRecording(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Channel UUID required"})
 	}
 
+	if tenantID != 0 && !models.ModuleEnabled(h.DB, tenantID, models.ModuleRecording) {
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{
+			"error": "Call recording is turned off for this tenant",
+			"code":  "module_disabled",
+		})
+	}
+
 	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
 		h.logWarn("LIVE", "StartCallRecording: FreeSWITCH not connected", h.reqFields(c, nil))
 		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "FreeSWITCH not connected"})
@@ -36,10 +43,18 @@ func (h *Handler) StartCallRecording(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	// Generate recording path
-	timestamp := time.Now().Format("20060102-150405")
-	filename := fmt.Sprintf("call_%s_%s.wav", req.UUID[:8], timestamp)
-	recordPath := filepath.Join("/var/lib/callsign/recordings", fmt.Sprintf("%d", tenantID), filename)
+	// Same layout as automatic recordings, under /var/lib/freeswitch, which
+	// FreeSWITCH writes and the API can read. The time in the name keeps it
+	// apart from an automatic recording of the same call.
+	now := time.Now()
+	domain := fmt.Sprintf("tenant-%d", tenantID)
+	var tenant models.Tenant
+	if tenantID != 0 && h.DB.Select("id", "domain").First(&tenant, tenantID).Error == nil && tenant.Domain != "" {
+		domain = tenant.Domain
+	}
+	name := fmt.Sprintf("%s_%s", req.UUID, now.Format("150405"))
+	recordPath := models.CallRecordingPath(domain, name, now)
+	filename := filepath.Base(recordPath)
 
 	// Start recording via FreeSWITCH ESL
 	cmd := fmt.Sprintf("uuid_record %s start %s", req.UUID, recordPath)
@@ -50,11 +65,18 @@ func (h *Handler) StartCallRecording(c *fiber.Ctx) error {
 
 	// Save recording record to DB
 	recording := &models.CallRecording{
-		TenantID:  tenantID,
-		CallUUID:  req.UUID,
-		FilePath:  recordPath,
-		StartTime: time.Now(),
-		Notes:     "live-recording-in-progress",
+		TenantID:    tenantID,
+		CallUUID:    req.UUID,
+		FileName:    filename,
+		FilePath:    recordPath,
+		FileFormat:  "wav",
+		StorageType: "local",
+		StartTime:   now,
+		Notes:       "live-recording-in-progress",
+	}
+	if tenantID != 0 {
+		recording.RetentionDays = models.RecordingRetentionDays(h.DB, tenantID)
+		recording.ExpiresAt = now.AddDate(0, 0, recording.RetentionDays)
 	}
 	h.DB.Create(recording)
 

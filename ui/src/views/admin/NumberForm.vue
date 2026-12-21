@@ -39,7 +39,7 @@
         <select v-model="form.destinationType" class="input-field">
           <option value="extension">Extension</option>
           <option value="ivr">IVR Menu</option>
-          <option value="queue">Queue</option>
+          <option v-if="moduleOptionVisible('queue', form.destinationType)" value="queue">{{ moduleOptionLabel('queue', 'Queue') }}</option>
           <option v-if="moduleOptionVisible('voicemail', form.destinationType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail Box') }}</option>
         </select>
       </div>

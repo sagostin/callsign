@@ -444,7 +444,7 @@
             <option value="extension">Extension</option>
             <option value="ivr">IVR / Auto Attendant</option>
             <option value="ring_group">Ring Group</option>
-            <option value="queue">Call Queue</option>
+            <option v-if="moduleOptionVisible('queue', newNumber.routeType)" value="queue">{{ moduleOptionLabel('queue', 'Call Queue') }}</option>
             <option v-if="moduleOptionVisible('voicemail', newNumber.routeType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
             <option value="custom">Custom Dialplan</option>
           </select>

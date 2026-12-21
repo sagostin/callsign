@@ -134,7 +134,7 @@
                 <option value="ivr">IVR Menu</option>
                 <option value="extension">Extension</option>
                 <option value="ring_group">Ring Group</option>
-                <option value="queue">Queue</option>
+                <option v-if="moduleOptionVisible('queue', form.matchType)" value="queue">{{ moduleOptionLabel('queue', 'Queue') }}</option>
                 <option v-if="moduleOptionVisible('voicemail', form.matchType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
                 <option value="external">External Number</option>
                 <option value="continue">Continue to Next Condition</option>
@@ -159,7 +159,7 @@
                 <option value="ivr">IVR Menu</option>
                 <option value="extension">Extension</option>
                 <option value="ring_group">Ring Group</option>
-                <option value="queue">Queue</option>
+                <option v-if="moduleOptionVisible('queue', form.noMatchType)" value="queue">{{ moduleOptionLabel('queue', 'Queue') }}</option>
                 <option v-if="moduleOptionVisible('voicemail', form.noMatchType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
                 <option value="external">External Number</option>
                 <option value="continue">Continue to Next Condition</option>

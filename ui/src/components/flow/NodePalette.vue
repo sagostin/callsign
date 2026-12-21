@@ -193,8 +193,9 @@ const destModules = [
 ]
 
 // Destination nodes whose module is off for the tenant can't be added.
+const nodeModule = { voicemail: 'voicemail', queue: 'call_center' }
 const visibleDestModules = computed(() =>
-  destModules.filter(m => m.type !== 'voicemail' || isModuleEnabled('voicemail')))
+  destModules.filter(m => !nodeModule[m.type] || isModuleEnabled(nodeModule[m.type])))
 
 const onDragStart = (event, module) => {
   event.dataTransfer.effectAllowed = 'copy'

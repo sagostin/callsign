@@ -1002,6 +1002,9 @@ func (h *FSHandler) buildConferenceDialplans(req *XMLCurlRequest) string {
 
 	var conferences []models.Conference
 	h.DB.Where("tenant_id = ? AND enabled = ? AND extension != ''", tenant.ID, true).Find(&conferences)
+	// With the module off the extensions still answer, with "not available",
+	// so a transfer to one never falls through to outbound routing.
+	moduleOn := models.ModuleEnabled(h.DB, tenant.ID, models.ModuleConference)
 
 	if len(conferences) == 0 {
 		return ""
@@ -1025,7 +1028,11 @@ func (h *FSHandler) buildConferenceDialplans(req *XMLCurlRequest) string {
 		b.WriteString("\n")
 
 		// Route to conference ESL socket
-		b.WriteString(route.SocketActions(route.Conference, "          "))
+		if moduleOn {
+			b.WriteString(route.SocketActions(route.Conference, "          "))
+		} else {
+			b.WriteString(moduleUnavailableActions("          "))
+		}
 
 		b.WriteString(`        </condition>`)
 		b.WriteString("\n")
@@ -1034,6 +1041,14 @@ func (h *FSHandler) buildConferenceDialplans(req *XMLCurlRequest) string {
 	}
 
 	return b.String()
+}
+
+// moduleUnavailableActions answers, plays "cannot be completed as dialed" and
+// hangs up. Used for the extensions of a module the tenant has turned off.
+func moduleUnavailableActions(indent string) string {
+	return indent + `<action application="answer"/>` + "\n" +
+		indent + `<action application="playback" data="ivr/ivr-call_cannot_be_completed_as_dialed.wav"/>` + "\n" +
+		indent + `<action application="hangup" data="FACILITY_NOT_SUBSCRIBED"/>` + "\n"
 }
 
 // buildQueueDialplans generates dialplan entries for call center queues
@@ -1050,6 +1065,7 @@ func (h *FSHandler) buildQueueDialplans(req *XMLCurlRequest) string {
 
 	var queues []models.Queue
 	h.DB.Where("tenant_id = ? AND enabled = ? AND extension != ''", tenant.ID, true).Find(&queues)
+	moduleOn := models.ModuleEnabled(h.DB, tenant.ID, models.ModuleCallCenter)
 
 	if len(queues) == 0 {
 		return ""
@@ -1073,7 +1089,11 @@ func (h *FSHandler) buildQueueDialplans(req *XMLCurlRequest) string {
 		b.WriteString("\n")
 
 		// Route to queue ESL socket
-		b.WriteString(route.SocketActions(route.Queue, "          "))
+		if moduleOn {
+			b.WriteString(route.SocketActions(route.Queue, "          "))
+		} else {
+			b.WriteString(moduleUnavailableActions("          "))
+		}
 
 		b.WriteString(`        </condition>`)
 		b.WriteString("\n")
@@ -1133,6 +1153,19 @@ func (h *FSHandler) buildOutboundRouteDialplans(req *XMLCurlRequest) string {
 		gatewayMap[gateways[i].ID] = &gateways[i]
 	}
 
+	// Extensions with record_outbound are recorded here: these calls are
+	// bridged by this XML and never reach call control. The CDR adds the
+	// recording row afterwards (see completeCallRecordings).
+	domain := req.Context
+	if domain == "default" || domain == "" {
+		domain = req.Domain
+	}
+	recordOn := false
+	var tenant models.Tenant
+	if h.DB.Select("id", "domain").Where("domain = ?", domain).First(&tenant).Error == nil {
+		recordOn = models.ModuleEnabled(h.DB, tenant.ID, models.ModuleRecording)
+	}
+
 	var b strings.Builder
 	b.WriteString(`      <!-- Outbound Routes -->`)
 	b.WriteString("\n")
@@ -1190,6 +1223,21 @@ func (h *FSHandler) buildOutboundRouteDialplans(req *XMLCurlRequest) string {
 			}
 		}
 
+		if recordOn {
+			// Close the route condition, record when the caller's extension
+			// asks for it, then bridge under the same number match.
+			b.WriteString(`        </condition>` + "\n")
+			b.WriteString(`        <condition field="${record_outbound}" expression="^true$" break="never">` + "\n")
+			recPath := models.CallRecordingsRoot + "/" + tenant.Domain + "/${strftime(%Y/%m/%d)}/${uuid}.wav"
+			// Starts when the far end answers; record_session now would
+			// pre-answer the phone.
+			for _, a := range []string{"RECORD_STEREO=true", "record_path=" + recPath,
+				"execute_on_answer=record_session ${record_path}"} {
+				b.WriteString(fmt.Sprintf(`          <action application="set" data="%s"/>`, xmlEscape(a)) + "\n")
+			}
+			b.WriteString(`        </condition>` + "\n")
+			b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="%s">`, xmlEscape(pattern)) + "\n")
+		}
 		b.WriteString(fmt.Sprintf(`          <action application="bridge" data="%s"/>`, xmlEscape(bridgeStr)))
 		b.WriteString("\n")
 
