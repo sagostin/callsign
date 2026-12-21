@@ -88,6 +88,7 @@ func main() {
 		logManager.Warn("STARTUP", "Failed to migrate voicemail feature codes: "+err.Error(), nil)
 		log.Warnf("Failed to migrate voicemail feature codes: %v", err)
 	}
+	models.MigrateDestinationTargets(db)
 
 	// Run database seeds (creates default admin if no users exist)
 	if err := models.RunSeeds(db); err != nil {

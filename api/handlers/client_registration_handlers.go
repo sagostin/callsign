@@ -123,6 +123,18 @@ func (h *Handler) ProvisionClientRegistration(c *fiber.Ctx) error {
 			h.logWarn("CLIENT_REG", "ProvisionClientRegistration: Extension not found in tenant", h.reqFields(c, nil))
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Extension not found in tenant"})
 		}
+		if !models.SoftphoneAllowed(h.DB, &ext) {
+			return c.Status(http.StatusForbidden).JSON(fiber.Map{
+				"error": "Softphones and apps are turned off for this extension",
+				"code":  "softphone_disabled",
+			})
+		}
+	}
+	if !models.ModuleEnabled(h.DB, tenantID, models.ModuleSoftphone) {
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{
+			"error": "Softphones and apps are turned off for this tenant",
+			"code":  "module_disabled",
+		})
 	}
 
 	// Auto-resolve user/extension linkage: if user is given but not extension, find their extension

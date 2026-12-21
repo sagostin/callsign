@@ -4,6 +4,7 @@ import (
 	"callsign/middleware"
 	"callsign/models"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -1066,7 +1067,7 @@ func (h *Handler) CreateNumber(c *fiber.Ctx) error {
 
 	number.DestinationNumber = normalized
 	number.ID = 0
-	if err := h.guardDestinationAction(c, number.DestinationAction, tenantID); err != nil {
+	if err := h.checkNumberDestination(c, &number, tenantID); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 	if err := h.guardNumberOwnership(c, number.DestinationNumber, tenantID, 0); err != nil {
@@ -1126,7 +1127,11 @@ func (h *Handler) UpdateNumber(c *fiber.Ctx) error {
 	}
 
 	number.TenantID = tenantID
-	if err := h.guardDestinationAction(c, number.DestinationAction, tenantID); err != nil {
+	// An older screen that sends only an action string replaces the target.
+	if body := c.Body(); strings.Contains(string(body), `"destination_action"`) && !strings.Contains(string(body), `"destination_target"`) {
+		number.DestinationTarget = ""
+	}
+	if err := h.checkNumberDestination(c, &number, tenantID); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 	if err := h.guardNumberOwnership(c, number.DestinationNumber, tenantID, number.ID); err != nil {
@@ -1302,4 +1307,31 @@ func (h *Handler) DeleteCallBlock(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(fiber.Map{"message": "Call block deleted"})
+}
+
+// checkNumberDestination stores a number's route as type + target and checks
+// it: the target must exist in the tenant, and a custom action must pass the
+// dialplan guard.
+func (h *Handler) checkNumberDestination(c *fiber.Ctx, number *models.Destination, tenantID uint) error {
+	models.NormalizeDestination(number)
+	switch number.DestinationType {
+	case models.DestCustom:
+		return h.guardDestinationAction(c, number.DestinationAction, tenantID)
+	case models.DestRingGroup, models.DestQueue, models.DestIVR, models.DestTimeCondition,
+		models.DestConference, models.DestCallFlow:
+		if _, ok := models.ResolveDestinationExtension(h.DB, tenantID, number.DestinationType, number.DestinationTarget); !ok {
+			return fmt.Errorf("%s %q not found", strings.ReplaceAll(number.DestinationType, "_", " "), number.DestinationTarget)
+		}
+	case models.DestExtension:
+		if _, ok := models.ResolveDestinationExtension(h.DB, tenantID, models.DestExtension, number.DestinationTarget); !ok {
+			return fmt.Errorf("extension %q not found", number.DestinationTarget)
+		}
+	case models.DestVoicemail:
+		var n int64
+		h.DB.Model(&models.Extension{}).Where("tenant_id = ? AND extension = ?", tenantID, number.DestinationTarget).Count(&n)
+		if n == 0 {
+			return fmt.Errorf("mailbox %q not found", number.DestinationTarget)
+		}
+	}
+	return nil
 }

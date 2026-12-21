@@ -1,0 +1,264 @@
+package freeswitch
+
+import (
+	"encoding/xml"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"callsign/config"
+	"callsign/models"
+
+	"github.com/gofiber/fiber/v2"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+)
+
+func newCDRTestHandler(t *testing.T) *FSHandler {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&models.Tenant{}, &models.CallRecord{}); err != nil {
+		t.Fatal(err)
+	}
+	return &FSHandler{DB: db, Config: &config.Config{}}
+}
+
+// sampleCDR is trimmed from a real mod_xml_cdr post: variable values are
+// URL-encoded, there is no top-level <times>, and the timestamps live in the
+// variables and under <callflow><times>. The call was transferred, so there
+// are two callflow blocks (current profile first).
+const sampleCDR = `<?xml version="1.0"?>
+<cdr core-uuid="8f7a1c2e-0000-4000-8000-000000000001" switchname="pbx1">
+  <channel_data>
+    <state>CS_REPORTING</state>
+    <direction>inbound</direction>
+    <state_number>11</state_number>
+  </channel_data>
+  <variables>
+    <direction>inbound</direction>
+    <uuid>3b1f6a3e-5d0c-4b8e-9d1a-2f2e6c7d8e90</uuid>
+    <domain_name>Acme.Example.com</domain_name>
+    <user_name>1001</user_name>
+    <caller_id_name>Alice%20%26%20Bob</caller_id_name>
+    <caller_id_number>1001</caller_id_number>
+    <destination_number>1002</destination_number>
+    <hangup_cause>NORMAL_CLEARING</hangup_cause>
+    <sip_term_status>200</sip_term_status>
+    <sofia_profile_name>internal</sofia_profile_name>
+    <start_epoch>1766300000</start_epoch>
+    <start_uepoch>1766300000250000</start_uepoch>
+    <answer_epoch>1766300005</answer_epoch>
+    <answer_uepoch>1766300005500000</answer_uepoch>
+    <bridge_epoch>1766300005</bridge_epoch>
+    <bridge_uepoch>1766300005600000</bridge_uepoch>
+    <end_epoch>1766300065</end_epoch>
+    <end_uepoch>1766300065750000</end_uepoch>
+    <duration>65</duration>
+    <billsec>60</billsec>
+    <progresssec>2</progresssec>
+    <progress_mediasec>1</progress_mediasec>
+  </variables>
+  <callflow dialplan="XML" profile_index="2">
+    <caller_profile>
+      <caller_id_name>Alice</caller_id_name>
+      <caller_id_number>1001</caller_id_number>
+      <destination_number>1002</destination_number>
+      <context>acme.example.com</context>
+    </caller_profile>
+    <times>
+      <created_time>1766300003000000</created_time>
+      <profile_created_time>1766300003000000</profile_created_time>
+      <answered_time>1766300005500000</answered_time>
+      <bridged_time>1766300005600000</bridged_time>
+      <hangup_time>1766300065750000</hangup_time>
+    </times>
+  </callflow>
+  <callflow dialplan="XML" profile_index="1">
+    <caller_profile>
+      <destination_number>2000</destination_number>
+    </caller_profile>
+    <times>
+      <created_time>1766300000250000</created_time>
+      <answered_time>0</answered_time>
+      <hangup_time>0</hangup_time>
+    </times>
+  </callflow>
+</cdr>`
+
+func postCDR(t *testing.T, h *FSHandler, body, contentType string) int {
+	t.Helper()
+	app := fiber.New()
+	app.Post("/api/freeswitch/cdr", h.HandleXMLCDR)
+	req := httptest.NewRequest(http.MethodPost, "/api/freeswitch/cdr?uuid=a_3b1f6a3e", strings.NewReader(body))
+	req.Header.Set("Content-Type", contentType)
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode
+}
+
+func TestHandleXMLCDRResolvesTenantAndTimes(t *testing.T) {
+	h := newCDRTestHandler(t)
+	h.DB.Create(&models.Tenant{Name: "Default", Domain: "default.example.com"})
+	acme := models.Tenant{Name: "Acme", Domain: "acme.example.com"}
+	h.DB.Create(&acme)
+
+	// encode=true: application/x-www-form-urlencoded "cdr=<url-encoded xml>"
+	form := "cdr=" + url.QueryEscape(sampleCDR)
+	if code := postCDR(t, h, form, "application/x-www-form-urlencoded"); code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	// mod_xml_cdr retry of the same call: acknowledged, not duplicated
+	if code := postCDR(t, h, form, "application/x-www-form-urlencoded"); code != http.StatusOK {
+		t.Fatalf("duplicate status = %d", code)
+	}
+
+	var recs []models.CallRecord
+	h.DB.Find(&recs)
+	if len(recs) != 1 {
+		t.Fatalf("records = %d, want 1", len(recs))
+	}
+	r := recs[0]
+	if r.TenantID != acme.ID {
+		t.Errorf("tenant = %d, want %d (from domain_name)", r.TenantID, acme.ID)
+	}
+	if r.CallerIDName != "Alice & Bob" {
+		t.Errorf("caller name = %q", r.CallerIDName)
+	}
+	if r.Extension != "1001" || r.DestinationNumber != "1002" || r.SIPCode != 200 {
+		t.Errorf("ext/dest/sip = %q/%q/%d", r.Extension, r.DestinationNumber, r.SIPCode)
+	}
+	if r.Duration != 65 || r.BillableSec != 60 || r.ProgressSec != 2 || r.ProgressMedia != 1 {
+		t.Errorf("duration/billsec/progress = %d/%d/%d/%d", r.Duration, r.BillableSec, r.ProgressSec, r.ProgressMedia)
+	}
+	want := func(name string, got *time.Time, us int64) {
+		t.Helper()
+		if got == nil || !got.Equal(time.UnixMicro(us)) {
+			t.Errorf("%s = %v, want %v", name, got, time.UnixMicro(us))
+		}
+	}
+	start := r.StartTime
+	want("start", &start, 1766300000250000)
+	want("answer", r.AnswerTime, 1766300005500000)
+	want("bridge", r.BridgeTime, 1766300005600000)
+	want("end", r.EndTime, 1766300065750000)
+}
+
+func TestCDRTimesFallBackToCallflow(t *testing.T) {
+	x, err := parseXMLCDR(sampleCDR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.Variables.StartEpoch, x.Variables.StartUepoch = "", ""
+	x.Variables.AnswerEpoch, x.Variables.AnswerUepoch = "", ""
+	x.Variables.BridgeEpoch, x.Variables.BridgeUepoch = "", ""
+	x.Variables.EndEpoch, x.Variables.EndUepoch = "", ""
+
+	start, answer, bridge, end := cdrTimes(x)
+	// earliest created_time across callflows (the pre-transfer leg)
+	if !start.Equal(time.UnixMicro(1766300000250000)) {
+		t.Errorf("start = %v", start)
+	}
+	if !answer.Equal(time.UnixMicro(1766300005500000)) || !bridge.Equal(time.UnixMicro(1766300005600000)) {
+		t.Errorf("answer/bridge = %v/%v", answer, bridge)
+	}
+	if !end.Equal(time.UnixMicro(1766300065750000)) {
+		t.Errorf("end = %v", end)
+	}
+}
+
+func TestHandleXMLCDRUnknownDomainIsNotTenantOne(t *testing.T) {
+	h := newCDRTestHandler(t)
+	h.DB.Create(&models.Tenant{Name: "Default", Domain: "default.example.com"})
+
+	// encode=false: raw XML body
+	body := strings.Replace(sampleCDR, "Acme.Example.com", "nobody.example.org", 1)
+	if code := postCDR(t, h, body, "application/x-www-form-plaintext"); code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	var r models.CallRecord
+	if err := h.DB.First(&r).Error; err != nil {
+		t.Fatal(err)
+	}
+	if r.TenantID != 0 {
+		t.Errorf("tenant = %d, want 0 (unattributed)", r.TenantID)
+	}
+}
+
+func TestHandleXMLCDRTenantIDVariableWins(t *testing.T) {
+	h := newCDRTestHandler(t)
+	h.DB.Create(&models.Tenant{Name: "Default", Domain: "default.example.com"})
+	acme := models.Tenant{Name: "Acme", Domain: "acme.example.com"}
+	h.DB.Create(&acme)
+	other := models.Tenant{Name: "Other", Domain: "other.example.com"}
+	h.DB.Create(&other)
+
+	body := strings.Replace(sampleCDR, "<user_name>", "<tenant_id>"+strconv.FormatUint(uint64(other.ID), 10)+"</tenant_id>\n    <user_name>", 1)
+	if code := postCDR(t, h, "cdr="+url.QueryEscape(body), "application/x-www-form-urlencoded"); code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	var r models.CallRecord
+	h.DB.First(&r)
+	if r.TenantID != other.ID {
+		t.Errorf("tenant = %d, want %d", r.TenantID, other.ID)
+	}
+}
+
+func TestXMLCDRConfig(t *testing.T) {
+	t.Setenv("FREESWITCH_XML_CURL_URL", "http://10.0.0.5:9090/api/freeswitch/")
+	h := &FSHandler{Config: &config.Config{FreeSwitchAPIKey: "k3y&with<specials>", ServerPort: "8080"}}
+	out := h.buildXMLCDRConfig()
+
+	var doc struct {
+		Section struct {
+			Name   string `xml:"name,attr"`
+			Config struct {
+				Name   string `xml:"name,attr"`
+				Params []struct {
+					Name  string `xml:"name,attr"`
+					Value string `xml:"value,attr"`
+				} `xml:"settings>param"`
+			} `xml:"configuration"`
+		} `xml:"section"`
+	}
+	if err := xml.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("xml_cdr.conf does not parse: %v\n%s", err, out)
+	}
+	if doc.Section.Name != "configuration" || doc.Section.Config.Name != "xml_cdr.conf" {
+		t.Fatalf("wrong section/config: %+v", doc.Section)
+	}
+	params := map[string]string{}
+	for _, p := range doc.Section.Config.Params {
+		params[p.Name] = p.Value
+	}
+	for name, want := range map[string]string{
+		"url":         "http://10.0.0.5:9090/api/freeswitch/cdr",
+		"cred":        "freeswitch:k3y&with<specials>",
+		"auth-scheme": "basic",
+		"encode":      "true",
+		"err-log-dir": xmlCDRErrLogDir,
+		"log-b-leg":   "false",
+	} {
+		if params[name] != want {
+			t.Errorf("param %s = %q, want %q", name, params[name], want)
+		}
+	}
+	if params["retries"] == "" || params["retries"] == "0" {
+		t.Errorf("retries not set: %q", params["retries"])
+	}
+
+	// Without the env var it targets the local API port, like the entrypoint default
+	t.Setenv("FREESWITCH_XML_CURL_URL", "")
+	h.Config.ServerPort = "8181"
+	if got := h.freeswitchAPIBaseURL(); got != "http://127.0.0.1:8181/api/freeswitch" {
+		t.Errorf("default base URL = %q", got)
+	}
+}

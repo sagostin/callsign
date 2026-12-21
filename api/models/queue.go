@@ -7,16 +7,20 @@ import (
 	"gorm.io/gorm"
 )
 
-// QueueStrategy defines call distribution strategies
+// QueueStrategy defines call distribution strategies (mod_callcenter's
+// strategy param values)
 type QueueStrategy string
 
 const (
-	QueueStrategyRingAll        QueueStrategy = "ring-all"
-	QueueStrategyLongestIdle    QueueStrategy = "longest-idle-agent"
-	QueueStrategyRoundRobin     QueueStrategy = "round-robin"
-	QueueStrategyTopDown        QueueStrategy = "top-down"
-	QueueStrategyAgentWithLeast QueueStrategy = "agent-with-least-talk-time"
-	QueueStrategyRandom         QueueStrategy = "random"
+	QueueStrategyRingAll           QueueStrategy = "ring-all"
+	QueueStrategyLongestIdle       QueueStrategy = "longest-idle-agent"
+	QueueStrategyRoundRobin        QueueStrategy = "round-robin"
+	QueueStrategyTopDown           QueueStrategy = "top-down"
+	QueueStrategyAgentWithLeast    QueueStrategy = "agent-with-least-talk-time"
+	QueueStrategyFewestCalls       QueueStrategy = "agent-with-fewest-calls"
+	QueueStrategySequentially      QueueStrategy = "sequentially-by-agent-order"
+	QueueStrategyRingProgressively QueueStrategy = "ring-progressively"
+	QueueStrategyRandom            QueueStrategy = "random"
 )
 
 // AgentStatus defines agent availability states
@@ -81,8 +85,8 @@ type Queue struct {
 	CallbackThreshold int  `json:"callback_threshold" gorm:"default:5"` // Position threshold to offer callback
 
 	// Exit destinations
-	ExitAction      string `json:"exit_action"`      // hangup, transfer
-	ExitDestination string `json:"exit_destination"` // Transfer destination
+	ExitAction      string `json:"exit_action"`      // destination type: hangup, voicemail, extension, queue, ring_group, ivr
+	ExitDestination string `json:"exit_destination"` // number/mailbox/menu for ExitAction
 
 	// Status
 	Enabled bool `json:"enabled" gorm:"default:true"`

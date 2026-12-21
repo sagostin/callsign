@@ -265,6 +265,10 @@ export function useSipService() {
       } else {
         const err = await response.json()
         console.error('[SIP] Provision failed:', err.error)
+        // Softphone turned off for this extension or tenant: say so.
+        if (err.code === 'softphone_disabled' || err.code === 'module_disabled') {
+          state.error = err.error
+        }
         return null
       }
     } catch (error) {
@@ -318,7 +322,7 @@ export function useSipService() {
 
       if (!sipUser || !sipPassword) {
         state.connectionState = SipState.FAILED
-        state.error = 'No SIP credentials available'
+        state.error = state.error || 'No SIP credentials available'
         return false
       }
 

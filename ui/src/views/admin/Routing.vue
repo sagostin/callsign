@@ -450,9 +450,10 @@
           </select>
         </div>
 
-        <div class="form-group" v-if="newNumber.routeType !== 'custom'">
-          <label>Target</label>
-          <input v-model="newNumber.target" class="input-field" placeholder="101 or ivr:main_menu">
+        <div class="form-group">
+          <label>{{ newNumber.routeType === 'custom' ? 'Action (application and data)' : 'Target' }}</label>
+          <input v-model="newNumber.target" class="input-field code"
+            :placeholder="newNumber.routeType === 'custom' ? 'e.g. playback ivr/ivr-closed.wav' : 'Extension number, or the item\'s number (e.g. 6000)'">
         </div>
       </div>
 
@@ -634,7 +635,11 @@ const saveNewNumber = async () => {
       const payload = {
         destination_number: newNumber.value.number,
         destination_type: newNumber.value.routeType,
-        destination_action: newNumber.value.target,
+        // The server builds the dialplan action from type + target; only a
+        // custom route stores a raw "app data" action.
+        ...(newNumber.value.routeType === 'custom'
+          ? { destination_action: newNumber.value.target }
+          : { destination_target: newNumber.value.target }),
         context: newNumber.value.context,
         enabled: true, // Auto enable
         // Other fields like voice/sms flags would need to be in model if we want to store them separately

@@ -4,6 +4,7 @@ import (
 	"callsign/middleware"
 	"callsign/models"
 	"fmt"
+	"gorm.io/gorm"
 	"regexp"
 	"strings"
 	"text/template"
@@ -36,6 +37,13 @@ func (h *Handler) ListDevices(c *fiber.Ctx) error {
 	}
 	if manufacturer := c.Query("manufacturer"); manufacturer != "" {
 		query = query.Where("manufacturer = ?", manufacturer)
+	}
+	// Devices with a line for an extension, or with no extension lines at all.
+	if extID := c.Query("extension_id"); extID != "" {
+		query = query.Where("id IN (?)", h.DB.Model(&models.DeviceLine{}).Select("device_id").Where("extension_id = ?", extID))
+	}
+	if c.Query("unassigned") == "true" {
+		query = query.Where("id NOT IN (?)", h.DB.Model(&models.DeviceLine{}).Select("device_id").Where("extension_id IS NOT NULL"))
 	}
 	if userID := c.Query("user_id"); userID != "" {
 		if userID == "unassigned" {
@@ -285,17 +293,52 @@ func (h *Handler) UpdateDeviceLines(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
 
-	// Delete existing lines
-	h.DB.Where("device_id = ?", device.ID).Delete(&models.DeviceLine{})
-
-	// Create new lines
-	for i := range lines {
-		lines[i].DeviceID = device.ID
-		if lines[i].LineNumber == 0 {
-			lines[i].LineNumber = i + 1
+	// Every extension a line points at must belong to this tenant: provisioning
+	// hands the extension's SIP password to the device.
+	var extIDs []uint
+	for _, l := range lines {
+		if l.ExtensionID != nil {
+			extIDs = append(extIDs, *l.ExtensionID)
 		}
-		h.DB.Create(&lines[i])
 	}
+	if len(extIDs) > 0 {
+		var n int64
+		h.DB.Model(&models.Extension{}).Where("id IN ? AND tenant_id = ?", extIDs, tenantID).Distinct("id").Count(&n)
+		uniq := map[uint]bool{}
+		for _, id := range extIDs {
+			uniq[id] = true
+		}
+		if int(n) != len(uniq) {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "A line points at an extension that doesn't exist"})
+		}
+	}
+
+	// Extensions whose endpoint set changes: the old lines' and the new ones'.
+	var oldExtIDs []uint
+	h.DB.Model(&models.DeviceLine{}).Where("device_id = ? AND extension_id IS NOT NULL", device.ID).Pluck("extension_id", &oldExtIDs)
+
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("device_id = ?", device.ID).Delete(&models.DeviceLine{}).Error; err != nil {
+			return err
+		}
+		for i := range lines {
+			lines[i].ID = 0
+			lines[i].DeviceID = device.ID
+			if lines[i].LineNumber == 0 {
+				lines[i].LineNumber = i + 1
+			}
+			if err := tx.Create(&lines[i]).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		h.logError("DEVICE", "UpdateDeviceLines: save failed", h.reqFields(c, nil))
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save lines"})
+	}
+	users := models.DeviceExtensionNumbers(h.DB, append(oldExtIDs, extIDs...))
+	h.flushDirectoryUsers(h.tenantDomain(tenantID), append(users, device.RegistrationUser))
 
 	// Reload
 	h.DB.Where("device_id = ?", device.ID).Preload("Extension").Find(&lines)

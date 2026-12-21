@@ -137,6 +137,36 @@ Data model changes:
 
 Every "send the call to…" field (inbound route, IVR option, IVR flow node, time condition, call flow, ring group timeout, queue timeout, extension no-answer, after-hours) should use the same destination type list, provided by the enabled modules. Today each form builds its own list (see section 6), and the server turns some of them into actions FreeSWITCH can't run (review: `NumberForm.vue:119`, `Routing.vue:636`). One backend `destinations.Resolve(tenant, type, id) → dialplan action` and one UI `<DestinationPicker>`.
 
+### 2.5 Extensions, devices and apps (built)
+
+An extension, a device and an app are separate things, and calling an extension rings all of its endpoints at the same time. This matches FusionPBX's device lines, and extends them to softphones and apps.
+
+- **An extension** is a number and an identity: a person, a room, or a shared line. It has its own SIP login, so a phone set up by hand can sign in as the extension itself.
+- **A device** is hardware the tenant owns. It has zero or more lines, and each line points at an extension.
+  - A device with no lines is spare, or a common-area phone waiting for hot desking.
+  - A device with lines for several extensions serves several people (reception, a shared desk).
+  - The same extension can be on several devices.
+  - `Device.user_id` only records who the device is issued to. It never decides what rings.
+- **An app** (`ClientRegistration`) is one softphone, desktop app or mobile app signed in as an extension. Apps need the `softphone` module on for the tenant, and `softphone_enabled` on the extension (unset means yes).
+
+**How ringing works.** `models.ExtensionEndpoints` lists the endpoints. The directory then writes a per-user `dial-string` that joins `sofia_contact` for:
+- the extension itself,
+- each device that registers with its own credentials (`d_<mac>`) and has a line for the extension,
+- each allowed app.
+
+Every path that bridges `user/<ext>@<domain>` (call control, ring groups, queues, dialplan XML) therefore rings the same set. BLF and speed-dial keys don't ring.
+
+**Outbound identity.** A device that registers with its own credentials calls out as the extension on its first line. With no lines, it calls out as the extension of the person it's issued to.
+
+**Applying changes.** Changing a device's lines, an extension's softphone switch, or the module flushes FreeSWITCH's cached directory entries for the affected users. Turning softphones off also clears those apps' registrations.
+
+**API and UI.**
+- `GET /api/extensions/:id/endpoints` lists the endpoints with live registration state, read from sofia's table.
+- `POST /api/extensions/:id/device-lines` and `DELETE …/:lineId` put the extension on a device, or take it off.
+- In the UI: Extension → Devices & apps, and Device → Lines & Keys.
+
+**Still to do.** Per-endpoint ring order and delays (`ring_device_order` and the call-handling `ring_devices` override are stored but not used), hot desking, and live device status in the device list.
+
 ## 3. Feature catalogue: FusionPBX parity
 
 Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) · 🔲 UI or model only · ❌ missing.
@@ -194,7 +224,9 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | FusionPBX app | CallSign | Status | Gap |
 |---|---|---|---|
 | Devices + provisioning templates | Devices, DeviceProfiles, DeviceTemplates | 🟡 | `provisioning_secret` never generated; template edit routes missing |
-| Device line keys / BLF keys | — / partial | ❌ | Key editor per device and per profile, with BLF types (extension, park slot, call flow, speed dial) |
+| Device lines (one device, many extensions; one extension, many devices) | Device lines + extension endpoints | ✅ | Built (2.5): lines ring, shared phones, spare devices, Devices & apps tab |
+| Device line keys / BLF keys | Lines & Keys editor | 🟡 | BLF/speed-dial keys are stored; per-profile keys and BLF types (park slot, call flow) missing |
+| Softphone / apps per extension | `softphone` module + extension switch | ✅ | Built (2.5): apps ring with the extension, can be turned off per extension or tenant |
 | Contacts / phonebook | Contacts | 🟡 | `contacts/lookup` route shadowed |
 | WebRTC softphone | Softphone | 🟡 | Live recording control exists |
 | Firmware | FirmwareUpdates | 🔲 | No push |
@@ -386,7 +418,40 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
 > - **Destination pickers:** ~14 forms, the IVR flow palette, the call-handling rules and the voicemail tabs hide Voicemail while it's off. A record that already points at voicemail keeps showing it, marked "(turned off)". New-record defaults fall back to another destination. `ui/src/services/modules.js` has the helpers, and the router loads module state before tenant pages.
 > - **Not done yet:** a shared `<DestinationPicker>` (each form still has its own list), limits, settings inheritance, and every other module. The raw dialplan app lists (`DialPlanForm`, `Routing` inbound actions, `GlobalDialPlans`) still offer FreeSWITCH's `voicemail` app, which isn't installed.
 
-1. **Finish the review's blockers** that every feature depends on: inbound DIDs with tenant context, CDR, IVR dialplan entry, contract mismatches (ring groups, queues, time conditions save payloads), missing migrations.
+> **Status (2026-12-21, later):** extensions, devices and apps are separate (section 2.5). Calling an extension rings its devices and apps, and softphones are a module with a switch per extension. The step-1 blockers were audited again: all five are still open (details below).
+
+> **Step 1 status (2026-12-21): done.** Each fix below has tests and was checked live on the FreeSWITCH test stack.
+> - **Inbound DIDs:**
+>   - A number is looked up with or without `+` and the NANP `1`, and only for enabled tenants.
+>   - The route sets `domain_name`, `tenant_id` and `call_direction=inbound` before transferring into the tenant's context.
+>   - Numbers store `destination_type` + `destination_target`. The target must exist in the tenant, otherwise the API returns 400. The dialplan resolves it at call time (an id or an extension). A raw `destination_action` is only for the `custom` type.
+>   - On startup, older stored actions are rewritten as targets.
+>   - Call blocks are evaluated in the dialplan, before the route.
+> - **CDR:**
+>   - `xml_cdr.conf` is served with basic auth.
+>   - Tenant comes from `tenant_id`, then `domain_name`. An unknown tenant is stored as 0 and never given to tenant 1.
+>   - Times come from the epoch variables. Caller and destination come from the caller profile.
+>   - The list, export, reports and UI now use the real columns. `/cdr/export` is routed.
+> - **IVR:**
+>   - Every enabled menu gets a dialplan entry that hands the call to the ESL IVR engine.
+>   - `ivr` destinations resolve by id, extension or UUID within the tenant.
+>   - The IVR's own transfer nodes (queue, ring group, IVR, external) do the same.
+> - **Ring groups and queues:**
+>   - The forms send the model's field names. A partial update keeps the fields it doesn't name.
+>   - Queue agents are tied to extensions, so their live status survives a save.
+>   - mod_callcenter loads the queue and its tiers.
+> - **Time conditions:**
+>   - They save any number of windows (`rules`).
+>   - The dialplan emits one extension per holiday date, then one per window, then a no-match extension. The condition's timezone is set inline.
+>   - `break="never"` is gone. A window that crosses midnight is split in two.
+> - **Migrations:** the 8 missing models are in AutoMigrate. A duplicate `CallRecording` entry was removed.
+>
+> **Left open:**
+> - The queue's `exit_action`/`exit_destination` are stored, but the queue ESL service never acts on them when the caller times out.
+> - `CDR.vue` export sends `startDate`/`endDate`, which the API ignores, and it doesn't save the downloaded file.
+> - The same extension in two queues produces duplicate agent names in callcenter.conf.
+
+1. ✔ **Finish the review's blockers** that every feature depends on: inbound DIDs with tenant context, CDR, IVR dialplan entry, contract mismatches (ring groups, queues, time conditions save payloads), missing migrations.
 2. **Capability registry + enforcement** (2.1): one `Enabled(tenant, module)` used by dialplan, call control, API middleware and UI nav. Enforce `TenantProfile` limits and flags. Smallest useful slice: voicemail and recording.
 3. **Typed feature codes** (2.3): function registry, `params` JSONB with migration from `action`/`action_data`, remove `fc.Code == "*72"`-style fallbacks, make `*99` a real code, move `*1/*2/*82/*83` to in-call bindings, conflict checker, feature-code form rendered from schema.
 4. **Destination registry + shared picker** (2.4), with "where used" lookups.

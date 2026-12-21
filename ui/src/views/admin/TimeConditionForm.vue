@@ -288,11 +288,17 @@ const loadCondition = async (id) => {
     form.value = {
       name: tc.name || '',
       priority: 10,
-      rules: [{
-        days: weekdays,
-        startTime: tc.start_time || '09:00',
-        endTime: tc.end_time || '17:00'
-      }],
+      rules: (tc.rules && tc.rules.length)
+        ? tc.rules.map(r => ({
+            days: (r.weekdays || []).map(d => numberToDay[d]),
+            startTime: r.start_time || '09:00',
+            endTime: r.end_time || '17:00'
+          }))
+        : [{
+            days: weekdays,
+            startTime: tc.start_time || '09:00',
+            endTime: tc.end_time || '17:00'
+          }],
       holiday_list_id: tc.holiday_list_id || '',
       holidayDestType: tc.holiday_dest_type || 'voicemail',
       holidayDestValue: tc.holiday_dest_value || '',
@@ -386,13 +392,20 @@ const saveCondition = async () => {
       rule.days.forEach(d => allWeekdays.add(dayToNumber[d]))
     })
     
-    // Use first rule's times (simplified - full implementation would store multiple rules)
+    // Every rule is saved; any matching rule sends the call to the match destination.
     const firstRule = form.value.rules[0] || { startTime: '09:00', endTime: '17:00' }
+    const rules = form.value.rules.map(r => ({
+      weekdays: r.days.map(d => dayToNumber[d]),
+      start_time: r.startTime,
+      end_time: r.endTime
+    }))
     
     const payload = {
       name: form.value.name,
       extension: form.value.extension,
       timezone: form.value.timezone,
+      rules,
+      // Older single-window fields, kept in step for older readers
       weekdays: Array.from(allWeekdays),
       start_time: firstRule.startTime,
       end_time: firstRule.endTime,

@@ -92,8 +92,13 @@ type Destination struct {
 	Enabled                bool   `json:"enabled" gorm:"default:true"`
 
 	// Inbound routing - where calls TO this number go
-	DestinationType   string `json:"destination_type"`   // extension, ivr, ring_group, etc.
-	DestinationAction string `json:"destination_action"` // e.g., "transfer 1001 XML default"
+	DestinationType string `json:"destination_type"` // extension, ivr, ring_group, … (destinations.go)
+	// DestinationTarget is what the type points at: an extension number, or a
+	// ring group / queue / IVR / … id or extension. The server builds the
+	// FreeSWITCH action from type + target, in the tenant's own context.
+	DestinationTarget string `json:"destination_target"`
+	// DestinationAction is only used by the "custom" type ("app data").
+	DestinationAction string `json:"destination_action"`
 
 	// Outbound gateway associations - which trunks can use this number for outbound
 	// Empty = inbound only, numbers must be assigned to gateways for outbound use
@@ -149,7 +154,11 @@ func (g *GatewayAssociations) Scan(value interface{}) error {
 	}
 	b, ok := value.([]byte)
 	if !ok {
-		return errors.New("type assertion to []byte failed")
+		str, isStr := value.(string) // sqlite returns text
+		if !isStr {
+			return errors.New("type assertion to []byte failed")
+		}
+		b = []byte(str)
 	}
 	return json.Unmarshal(b, g)
 }

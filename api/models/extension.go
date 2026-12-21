@@ -123,8 +123,13 @@ type Extension struct {
 	UserID *uint `json:"user_id" gorm:"index"`
 	User   *User `json:"user,omitempty" gorm:"foreignKey:UserID"`
 
-	// Device association
+	// Device association (legacy, unused for routing: devices reach an
+	// extension through their lines; see endpoints.go)
 	DeviceUUID string `json:"device_uuid"`
+
+	// SoftphoneEnabled lets this extension sign in to softphones and apps when
+	// the tenant's softphone module is on. Nil means yes.
+	SoftphoneEnabled *bool `json:"softphone_enabled"`
 }
 
 // BeforeCreate generates UUID

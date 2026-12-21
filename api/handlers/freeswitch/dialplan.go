@@ -2,6 +2,9 @@ package freeswitch
 
 import (
 	"callsign/models"
+	"encoding/json"
+	"sort"
+	"time"
 
 	"callsign/services/esl/route"
 	"callsign/services/xmlcache"
@@ -55,111 +58,101 @@ func (h *FSHandler) handleDialplan(req *XMLCurlRequest) string {
 	return xml
 }
 
-// buildSingleDialplan looks up a specific destination number (inbound route)
-// Order of processing: 1) Call Blocks, 2) Feature Codes, 3) Destinations
+// buildSingleDialplan routes an inbound call to one of the tenants' numbers.
+// It finds the number's tenant, sets the tenant's variables and sends the
+// call into that tenant's own context, so a number can only reach things
+// inside its tenant. The XML depends only on the dialed number, so it is safe
+// to cache per number: call blocks are conditions inside it, not a lookup of
+// the current caller.
 func (h *FSHandler) buildSingleDialplan(req *XMLCurlRequest) string {
-	// First, check if caller is blocked
-	if blockXML := h.checkCallBlocks(req); blockXML != "" {
-		return blockXML
-	}
-
-	// Look up destination by number
-	var dest models.Destination
-	result := h.DB.Where(
-		"(destination_number = ? OR destination_number_regex ~ ?) AND enabled = ?",
-		req.DestinationNumber, "^"+req.DestinationNumber+"$", true,
-	).Order("destination_order ASC").First(&dest)
-
-	if result.Error != nil {
-		// No destination found, try to find a matching dialplan by regex
+	dest := h.lookupInboundNumber(req.DestinationNumber)
+	if dest == nil {
 		return h.findDialplanByPattern(req)
 	}
-
-	// Build XML for this destination
-	return h.buildDestinationXML(&dest, req)
-}
-
-// checkCallBlocks checks if the caller is on a block list and returns reject XML if so
-func (h *FSHandler) checkCallBlocks(req *XMLCurlRequest) string {
-	callerNumber := req.CallerIDNumber
-	if callerNumber == "" {
+	var tenant models.Tenant
+	if err := h.DB.First(&tenant, dest.TenantID).Error; err != nil || !tenant.Enabled {
+		log.Warnf("Inbound %s: tenant %d missing or disabled", req.DestinationNumber, dest.TenantID)
 		return ""
 	}
-
-	// Find destination to get tenant ID
-	var dest models.Destination
-	if err := h.DB.Where("destination_number = ? AND enabled = ?", req.DestinationNumber, true).First(&dest).Error; err != nil {
-		return "" // No destination, no block check
-	}
-
-	// Check for matching call blocks for this tenant
-	var blocks []models.CallBlock
-	h.DB.Where("tenant_id = ? AND enabled = ?", dest.TenantID, true).Find(&blocks)
-
-	for _, block := range blocks {
-		matched := false
-		switch block.MatchType {
-		case "exact":
-			matched = callerNumber == block.Number || "+"+callerNumber == block.Number || callerNumber == "+"+block.Number
-		case "prefix":
-			matched = strings.HasPrefix(callerNumber, block.Number) || strings.HasPrefix(callerNumber, "+"+block.Number)
-		case "regex":
-			// Real regex matching
-			if re, err := regexp.Compile(block.Number); err == nil {
-				matched = re.MatchString(callerNumber)
-			}
-		default:
-			matched = callerNumber == block.Number
-		}
-
-		if matched {
-			log.Infof("Call blocked: caller=%s matched block=%s (type=%s)", callerNumber, block.Number, block.MatchType)
-			return h.buildBlockedCallerXML(req, &block)
-		}
-	}
-
-	return ""
+	return h.buildDestinationXML(dest, &tenant, req)
 }
 
-// buildBlockedCallerXML generates XML to reject a blocked caller
-func (h *FSHandler) buildBlockedCallerXML(req *XMLCurlRequest, block *models.CallBlock) string {
-	var b strings.Builder
+// inboundNumberVariants lists the forms a carrier may send a number in:
+// with or without "+", and North American numbers with or without the 1.
+func inboundNumberVariants(n string) []string {
+	n = strings.TrimSpace(n)
+	bare := strings.TrimPrefix(n, "+")
+	out := []string{n, bare, "+" + bare}
+	if len(bare) == 11 && strings.HasPrefix(bare, "1") {
+		out = append(out, bare[1:])
+	}
+	if len(bare) == 10 {
+		out = append(out, "1"+bare, "+1"+bare)
+	}
+	return out
+}
 
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="no"?>`)
-	b.WriteString("\n")
-	b.WriteString(`<document type="freeswitch/xml">`)
-	b.WriteString("\n")
-	b.WriteString(`  <section name="dialplan" description="Dialplan">`)
-	b.WriteString("\n")
-	b.WriteString(fmt.Sprintf(`    <context name="%s">`, xmlEscape(req.Context)))
-	b.WriteString("\n")
-	b.WriteString(fmt.Sprintf(`      <extension name="blocked_caller_%s">`, xmlEscape(block.Number)))
-	b.WriteString("\n")
-	b.WriteString(fmt.Sprintf(`        <condition field="caller_id_number" expression="%s">`, xmlEscape(block.Number)))
-	b.WriteString("\n")
+// lookupInboundNumber finds the enabled number a call was sent to: an exact
+// match in any of the number's forms first, then numbers defined by regex.
+func (h *FSHandler) lookupInboundNumber(number string) *models.Destination {
+	if number == "" {
+		return nil
+	}
+	variants := inboundNumberVariants(number)
+	var dest models.Destination
+	if err := h.DB.Where("destination_number IN ? AND enabled = ?", variants, true).
+		Order("destination_order ASC, id ASC").First(&dest).Error; err == nil {
+		return &dest
+	}
+	var withRegex []models.Destination
+	h.DB.Where("destination_number_regex <> '' AND enabled = ?", true).
+		Order("destination_order ASC, id ASC").Find(&withRegex)
+	for i := range withRegex {
+		re, err := regexp.Compile(withRegex[i].DestinationNumberRegex)
+		if err != nil {
+			continue
+		}
+		for _, v := range variants {
+			if re.MatchString(v) {
+				return &withRegex[i]
+			}
+		}
+	}
+	return nil
+}
 
-	// Action based on block type
+// callBlockExpression turns a call block into a caller_id_number regex, or ""
+// if it can't be expressed.
+func callBlockExpression(block *models.CallBlock) string {
+	num := strings.TrimPrefix(strings.TrimSpace(block.Number), "+")
+	switch block.MatchType {
+	case "regex":
+		if _, err := regexp.Compile(block.Number); err != nil {
+			return ""
+		}
+		return block.Number
+	case "prefix":
+		if num == "" {
+			return ""
+		}
+		return `^\+?` + regexp.QuoteMeta(num)
+	default: // exact
+		if num == "" {
+			return ""
+		}
+		return `^\+?` + regexp.QuoteMeta(num) + `$`
+	}
+}
+
+func callBlockResponse(block *models.CallBlock) (string, string) {
 	switch block.Action {
 	case "busy":
-		b.WriteString(`          <action application="respond" data="486 Busy Here"/>`)
+		return "respond", "486 Busy Here"
 	case "hangup":
-		b.WriteString(`          <action application="hangup" data="CALL_REJECTED"/>`)
+		return "hangup", "CALL_REJECTED"
 	default: // reject
-		b.WriteString(`          <action application="respond" data="603 Decline"/>`)
+		return "respond", "603 Decline"
 	}
-	b.WriteString("\n")
-
-	b.WriteString(`        </condition>`)
-	b.WriteString("\n")
-	b.WriteString(`      </extension>`)
-	b.WriteString("\n")
-	b.WriteString(`    </context>`)
-	b.WriteString("\n")
-	b.WriteString(`  </section>`)
-	b.WriteString("\n")
-	b.WriteString(`</document>`)
-
-	return b.String()
 }
 
 // buildMultiDialplan gets all dialplans for a context including feature codes
@@ -239,6 +232,14 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 			hasContent = true
 		}
 
+		// 2e2. Add IVR menus (flow graphs and flat menus, both run by the
+		// ESL IVR module)
+		ivrXML := h.buildIVRDialplans(req)
+		if ivrXML != "" {
+			b.WriteString(ivrXML)
+			hasContent = true
+		}
+
 		// 2f. Add outbound routes (gateway routing for PSTN calls)
 		outboundXML := h.buildOutboundRouteDialplans(req)
 		if outboundXML != "" {
@@ -284,72 +285,87 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 	return b.String()
 }
 
-// buildDestinationXML generates dialplan XML for an inbound destination
-func (h *FSHandler) buildDestinationXML(dest *models.Destination, req *XMLCurlRequest) string {
+// buildDestinationXML generates the public-context entry for one inbound
+// number: the tenant's call blocks first, then the route into the tenant.
+func (h *FSHandler) buildDestinationXML(dest *models.Destination, tenant *models.Tenant, req *XMLCurlRequest) string {
 	var b strings.Builder
-
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="no"?>`)
-	b.WriteString("\n")
-	b.WriteString(`<document type="freeswitch/xml">`)
-	b.WriteString("\n")
-	b.WriteString(`  <section name="dialplan" description="Dialplan">`)
-	b.WriteString("\n")
-	b.WriteString(fmt.Sprintf(`    <context name="%s">`, xmlEscape(req.Context)))
-	b.WriteString("\n")
-
-	// Build extension for this destination
-	b.WriteString(fmt.Sprintf(`      <extension name="%s">`, xmlEscape(dest.DestinationNumber)))
-	b.WriteString("\n")
-
-	// Condition to match the destination number
-	b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="^%s$">`,
-		xmlEscape(dest.DestinationNumber)))
-	b.WriteString("\n")
-
-	// Caller ID manipulation
-	if dest.CallerIDNamePrefix != "" {
-		b.WriteString(fmt.Sprintf(`          <action application="set" data="effective_caller_id_name=%s${caller_id_name}"/>`,
-			xmlEscape(dest.CallerIDNamePrefix)))
+	w := func(format string, args ...interface{}) {
+		b.WriteString(fmt.Sprintf(format, args...))
 		b.WriteString("\n")
 	}
+	w(`<?xml version="1.0" encoding="UTF-8" standalone="no"?>`)
+	w(`<document type="freeswitch/xml">`)
+	w(`  <section name="dialplan" description="Dialplan">`)
+	w(`    <context name="%s">`, xmlEscape(req.Context))
 
-	// Set recording if enabled
-	if dest.RecordEnabled {
-		b.WriteString(`          <action application="set" data="record_session=true"/>`)
-		b.WriteString("\n")
-	}
+	dialed := regexp.QuoteMeta(req.DestinationNumber)
 
-	// Set account code
-	if dest.AccountCode != "" {
-		b.WriteString(fmt.Sprintf(`          <action application="set" data="accountcode=%s"/>`,
-			xmlEscape(dest.AccountCode)))
-		b.WriteString("\n")
-	}
-
-	// Execute the destination action
-	if dest.DestinationAction != "" {
-		// Parse action: "transfer 1001 XML default" or "bridge user/1001@domain"
-		action := dest.DestinationAction
-		parts := strings.SplitN(action, " ", 2)
-		if len(parts) == 2 {
-			b.WriteString(fmt.Sprintf(`          <action application="%s" data="%s"/>`,
-				xmlEscape(parts[0]), xmlEscape(parts[1])))
-		} else {
-			b.WriteString(fmt.Sprintf(`          <action application="%s"/>`, xmlEscape(action)))
+	// Call blocks: one extension each, matched on the caller. FreeSWITCH
+	// stops at the first extension whose conditions all match.
+	var blocks []models.CallBlock
+	h.DB.Where("tenant_id = ? AND enabled = ?", tenant.ID, true).Order("id").Find(&blocks)
+	for i := range blocks {
+		expr := callBlockExpression(&blocks[i])
+		if expr == "" {
+			continue
 		}
-		b.WriteString("\n")
+		app, data := callBlockResponse(&blocks[i])
+		w(`      <extension name="call_block_%d">`, blocks[i].ID)
+		w(`        <condition field="destination_number" expression="^%s$"/>`, xmlEscape(dialed))
+		w(`        <condition field="caller_id_number" expression="%s">`, xmlEscape(expr))
+		w(`          <action application="log" data="NOTICE Call block %d matched caller ${caller_id_number}"/>`, blocks[i].ID)
+		w(`          <action application="%s" data="%s"/>`, app, xmlEscape(data))
+		w(`        </condition>`)
+		w(`      </extension>`)
 	}
 
-	b.WriteString(`        </condition>`)
-	b.WriteString("\n")
-	b.WriteString(`      </extension>`)
-	b.WriteString("\n")
-	b.WriteString(`    </context>`)
-	b.WriteString("\n")
-	b.WriteString(`  </section>`)
-	b.WriteString("\n")
-	b.WriteString(`</document>`)
+	w(`      <extension name="inbound_%s">`, xmlEscape(dest.DestinationNumber))
+	w(`        <condition field="destination_number" expression="^%s$">`, xmlEscape(dialed))
+	// Tenant context for everything that runs after this: call control,
+	// the ESL modules, CDRs.
+	w(`          <action application="set" data="domain_name=%s"/>`, xmlEscape(tenant.Domain))
+	w(`          <action application="set" data="domain_uuid=%s"/>`, tenant.UUID.String())
+	w(`          <action application="set" data="tenant_id=%d"/>`, tenant.ID)
+	w(`          <action application="set" data="call_direction=inbound"/>`)
+	w(`          <action application="set" data="inbound_number=%s"/>`, xmlEscape(dest.DestinationNumber))
+	if dest.CallerIDNamePrefix != "" {
+		w(`          <action application="set" data="effective_caller_id_name=%s${caller_id_name}"/>`, xmlEscape(dest.CallerIDNamePrefix))
+	}
+	if dest.CallerIDNumberPrefix != "" {
+		w(`          <action application="set" data="effective_caller_id_number=%s${caller_id_number}"/>`, xmlEscape(dest.CallerIDNumberPrefix))
+	}
+	if dest.RecordEnabled {
+		w(`          <action application="set" data="record_session=true"/>`)
+	}
+	if dest.AccountCode != "" {
+		w(`          <action application="set" data="accountcode=%s"/>`, xmlEscape(dest.AccountCode))
+	}
 
+	var action destinationAction
+	if dest.DestinationType == models.DestCustom {
+		// Checked by the dialplan guard when it was saved.
+		app, data, _ := strings.Cut(strings.TrimSpace(dest.DestinationAction), " ")
+		action = destinationAction{App: app, Data: data}
+		if app == "" {
+			action = destinationAction{App: "hangup", Data: "UNALLOCATED_NUMBER"}
+		}
+	} else {
+		typ, target := dest.DestinationType, dest.DestinationTarget
+		if target == "" && dest.DestinationAction != "" { // not yet migrated
+			typ, target = models.ParseLegacyDestinationAction(typ, dest.DestinationAction)
+		}
+		action = h.buildDestinationAction(typ, target, tenant.Domain)
+	}
+	if action.Data != "" {
+		w(`          <action application="%s" data="%s"/>`, xmlEscape(action.App), xmlEscape(action.Data))
+	} else {
+		w(`          <action application="%s"/>`, xmlEscape(action.App))
+	}
+	w(`        </condition>`)
+	w(`      </extension>`)
+	w(`    </context>`)
+	w(`  </section>`)
+	b.WriteString(`</document>`)
 	return b.String()
 }
 
@@ -628,61 +644,13 @@ func (h *FSHandler) buildTimeConditionDialplans(req *XMLCurlRequest) string {
 
 	var b strings.Builder
 
-	// 1. Generate Time Conditions
+	// 1. Time conditions
 	var timeConditions []models.TimeCondition
-	h.DB.Where("tenant_id = ? AND enabled = ?", tenant.ID, true).Find(&timeConditions)
-
-	for _, tc := range timeConditions {
-		if tc.Extension == "" {
-			continue
+	h.DB.Where("tenant_id = ? AND enabled = ?", tenant.ID, true).Order("extension").Find(&timeConditions)
+	for i := range timeConditions {
+		if timeConditions[i].Extension != "" {
+			b.WriteString(h.buildTimeConditionXML(&timeConditions[i], &tenant, domain))
 		}
-
-		b.WriteString(fmt.Sprintf(`      <!-- Time Condition: %s -->`, xmlEscape(tc.Name)))
-		b.WriteString("\n")
-		b.WriteString(fmt.Sprintf(`      <extension name="tc_%s" continue="false">`, tc.UUID.String()))
-		b.WriteString("\n")
-
-		// Build time expression
-		// FreeSWITCH time format: wday, hour, minute, month, mday, year, yday
-		timeExpr := h.buildTimeExpression(&tc)
-		if timeExpr != "" {
-			// FreeSWITCH requires sibling conditions, not nested ones.
-			// First condition matches destination_number with break="never" so processing continues.
-			// Second condition tests the time expression with actions/anti-actions.
-			b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="^%s$" break="never"/>`, xmlEscape(tc.Extension)))
-			b.WriteString("\n")
-
-			b.WriteString(fmt.Sprintf(`        <condition %s>`, timeExpr))
-			b.WriteString("\n")
-
-			// Match action (within time)
-			matchAction := h.buildDestinationAction(tc.MatchDestType, tc.MatchDestValue, domain)
-			b.WriteString(fmt.Sprintf(`          <action application="%s" data="%s"/>`,
-				matchAction.App, xmlEscape(matchAction.Data)))
-			b.WriteString("\n")
-
-			// Anti-action (outside time)
-			noMatchAction := h.buildDestinationAction(tc.NoMatchDestType, tc.NoMatchDestValue, domain)
-			b.WriteString(fmt.Sprintf(`          <anti-action application="%s" data="%s"/>`,
-				noMatchAction.App, xmlEscape(noMatchAction.Data)))
-			b.WriteString("\n")
-
-			b.WriteString(`        </condition>`)
-			b.WriteString("\n")
-		} else {
-			// No time expression, just match by destination and route
-			b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="^%s$">`, xmlEscape(tc.Extension)))
-			b.WriteString("\n")
-			matchAction := h.buildDestinationAction(tc.MatchDestType, tc.MatchDestValue, domain)
-			b.WriteString(fmt.Sprintf(`          <action application="%s" data="%s"/>`,
-				matchAction.App, xmlEscape(matchAction.Data)))
-			b.WriteString("\n")
-			b.WriteString(`        </condition>`)
-			b.WriteString("\n")
-		}
-
-		b.WriteString(`      </extension>`)
-		b.WriteString("\n")
 	}
 
 	// 2. Generate Call Flows (Day/Night toggles)
@@ -728,34 +696,177 @@ func (h *FSHandler) buildTimeConditionDialplans(req *XMLCurlRequest) string {
 	return b.String()
 }
 
-// buildTimeExpression creates a FreeSWITCH time expression from TimeCondition
-func (h *FSHandler) buildTimeExpression(tc *models.TimeCondition) string {
-	var parts []string
-
-	// Weekdays (wday 1-7, Sunday=1)
-	if len(tc.Weekdays) > 0 {
-		// Convert to FreeSWITCH format (1-7)
-		wdays := ""
-		for i, d := range tc.Weekdays {
-			if i > 0 {
-				wdays += ","
-			}
-			wdays += fmt.Sprintf("%d", d+1) // 0-indexed to 1-indexed
+// buildTimeConditionXML generates a time condition as a run of extensions
+// that all match the condition's extension number, tried in order:
+//
+//  1. one per holiday date (from its holiday list), to the holiday destination
+//  2. one per time window, to the match destination (windows are OR'd)
+//  3. a last one, to the no-match destination
+//
+// Each extension's first condition matches the dialed number with the default
+// break="on-false", so a call to any other number skips the whole run. The
+// first condition also sets the condition's timezone inline, which FreeSWITCH
+// uses for the time checks that follow.
+func (h *FSHandler) buildTimeConditionXML(tc *models.TimeCondition, tenant *models.Tenant, domain string) string {
+	var b strings.Builder
+	w := func(format string, args ...interface{}) {
+		b.WriteString(fmt.Sprintf(format, args...))
+		b.WriteString("\n")
+	}
+	numExpr := "^" + regexp.QuoteMeta(tc.Extension) + "$"
+	tz := ""
+	if tc.Timezone != "" {
+		if _, err := time.LoadLocation(tc.Timezone); err == nil {
+			tz = tc.Timezone
 		}
-		parts = append(parts, fmt.Sprintf(`wday="%s"`, wdays))
+	}
+	action := func(tag string, a destinationAction) {
+		if a.Data != "" {
+			w(`          <%s application="%s" data="%s"/>`, tag, xmlEscape(a.App), xmlEscape(a.Data))
+		} else {
+			w(`          <%s application="%s"/>`, tag, xmlEscape(a.App))
+		}
+	}
+	open := func(name string, hasTimeCheck bool) {
+		w(`      <extension name="%s" continue="false">`, xmlEscape(name))
+		if !hasTimeCheck {
+			w(`        <condition field="destination_number" expression="%s">`, xmlEscape(numExpr))
+			return
+		}
+		if tz != "" {
+			w(`        <condition field="destination_number" expression="%s">`, xmlEscape(numExpr))
+			w(`          <action application="set" data="timezone=%s" inline="true"/>`, xmlEscape(tz))
+			w(`        </condition>`)
+		} else {
+			w(`        <condition field="destination_number" expression="%s"/>`, xmlEscape(numExpr))
+		}
+	}
+	closeExt := func() {
+		w(`        </condition>`)
+		w(`      </extension>`)
+	}
+	base := "tc_" + tc.UUID.String()
+	w(`      <!-- Time Condition: %s -->`, xmlEscape(tc.Name))
+
+	// 1. Holidays
+	holidayAction := h.buildDestinationAction(tc.NoMatchDestType, tc.NoMatchDestValue, domain)
+	if tc.HolidayDestType != "" {
+		holidayAction = h.buildDestinationAction(tc.HolidayDestType, tc.HolidayDestValue, domain)
+	}
+	for i, d := range h.timeConditionHolidays(tc) {
+		open(fmt.Sprintf("%s_h%d", base, i), true)
+		w(`        <condition date-time="%s 00:00:00~%s 23:59:59">`, d, d)
+		action("action", holidayAction)
+		closeExt()
 	}
 
-	// Time of day
-	if tc.StartTime != "" && tc.EndTime != "" {
-		// Format: hour="09:00-17:00"
-		parts = append(parts, fmt.Sprintf(`time-of-day="%s-%s"`, tc.StartTime, tc.EndTime))
+	// 2. Time windows
+	match := h.buildDestinationAction(tc.MatchDestType, tc.MatchDestValue, domain)
+	rules := tc.EffectiveRules()
+	if len(rules) == 0 {
+		open(base, false) // no schedule: always the match destination
+		action("action", match)
+		closeExt()
+		return b.String()
+	}
+	n := 0
+	for _, r := range rules {
+		for _, expr := range timeRuleExpressions(r) {
+			if expr == "" { // every day, all day
+				open(fmt.Sprintf("%s_r%d", base, n), false)
+			} else {
+				open(fmt.Sprintf("%s_r%d", base, n), true)
+				w(`        <condition %s>`, expr)
+			}
+			action("action", match)
+			closeExt()
+			n++
+		}
 	}
 
-	if len(parts) == 0 {
-		return ""
-	}
+	// 3. Outside every window
+	open(base+"_nomatch", false)
+	action("action", h.buildDestinationAction(tc.NoMatchDestType, tc.NoMatchDestValue, domain))
+	closeExt()
+	return b.String()
+}
 
-	return strings.Join(parts, " ")
+var hhmm = regexp.MustCompile(`^([01]?\d|2[0-3]):[0-5]\d$`)
+
+// timeRuleExpressions turns a window into FreeSWITCH condition attributes.
+// A window that crosses midnight (22:00-06:00) becomes two. "" means the
+// window always matches.
+func timeRuleExpressions(r models.TimeRule) []string {
+	var wday string
+	if len(r.Weekdays) > 0 && len(r.Weekdays) < 7 {
+		days := make([]string, 0, len(r.Weekdays))
+		for _, d := range r.Weekdays {
+			if d >= 0 && d <= 6 {
+				days = append(days, fmt.Sprintf("%d", d+1)) // FreeSWITCH: Sunday=1
+			}
+		}
+		wday = fmt.Sprintf(`wday="%s"`, strings.Join(days, ","))
+	}
+	with := func(tod string) string {
+		parts := []string{}
+		if wday != "" {
+			parts = append(parts, wday)
+		}
+		if tod != "" {
+			parts = append(parts, fmt.Sprintf(`time-of-day="%s"`, tod))
+		}
+		return strings.Join(parts, " ")
+	}
+	if !hhmm.MatchString(r.StartTime) || !hhmm.MatchString(r.EndTime) {
+		return []string{with("")}
+	}
+	start, end := clockMinutes(r.StartTime), clockMinutes(r.EndTime)
+	switch {
+	case start == end || (start == 0 && end >= 23*60+59):
+		return []string{with("")} // all day
+	case start < end:
+		return []string{with(clock(start) + "-" + clock(end))}
+	default: // crosses midnight
+		return []string{with(clock(start) + "-23:59:59"), with("00:00-" + clock(end))}
+	}
+}
+
+func clockMinutes(hm string) int {
+	var h, m int
+	fmt.Sscanf(hm, "%d:%d", &h, &m)
+	return h*60 + m
+}
+
+func clock(min int) string { return fmt.Sprintf("%02d:%02d", min/60, min%60) }
+
+// timeConditionHolidays returns YYYY-MM-DD dates from the condition's holiday
+// list (same tenant, enabled) and its older inline dates.
+func (h *FSHandler) timeConditionHolidays(tc *models.TimeCondition) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(d string) {
+		if _, err := time.Parse("2006-01-02", d); err == nil && !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	if tc.HolidayListID != nil {
+		var list models.HolidayList
+		if h.DB.Where("id = ? AND tenant_id = ? AND enabled = ?", *tc.HolidayListID, tc.TenantID, true).
+			First(&list).Error == nil {
+			var dates []models.HolidayDate
+			if json.Unmarshal(list.Dates, &dates) == nil {
+				for _, d := range dates {
+					add(d.Date)
+				}
+			}
+		}
+	}
+	for _, d := range tc.Holidays {
+		add(d)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // destinationAction holds parsed destination action
@@ -764,30 +875,50 @@ type destinationAction struct {
 	Data string
 }
 
-// buildDestinationAction converts destination type/value to FreeSWITCH action
+// dialable is what may be transferred to inside a tenant's context as-is.
+var dialable = regexp.MustCompile(`^[0-9*#+]+$`)
+
+// buildDestinationAction converts a destination type and target into an
+// action in the tenant's own context. Ring groups, queues, IVRs, time
+// conditions, conferences and call flows may be named by id or extension;
+// they resolve to their extension, which the tenant's context routes.
 func (h *FSHandler) buildDestinationAction(destType, destValue, domain string) destinationAction {
+	destValue = strings.TrimSpace(destValue)
+	var tenant models.Tenant
+	h.DB.Select("id").Where("domain = ?", domain).First(&tenant)
+
+	transfer := func(ext string) destinationAction {
+		return destinationAction{App: "transfer", Data: ext + " XML " + domain}
+	}
 	switch destType {
-	case "extension":
-		return destinationAction{App: "transfer", Data: destValue + " XML " + domain}
-	case "ivr":
-		return destinationAction{App: "ivr", Data: destValue}
-	case "voicemail":
+	case models.DestExtension, models.DestRingGroup, models.DestQueue, models.DestIVR,
+		models.DestTimeCondition, models.DestConference, models.DestCallFlow:
+		if ext, ok := models.ResolveDestinationExtension(h.DB, tenant.ID, destType, destValue); ok {
+			return transfer(ext)
+		}
+		if destType == models.DestExtension && dialable.MatchString(destValue) {
+			return transfer(destValue) // anything the tenant's context can route
+		}
+		log.Warnf("Destination %s %q not found in %s", destType, destValue, domain)
+		return destinationAction{App: "hangup", Data: "UNALLOCATED_NUMBER"}
+	case models.DestVoicemail:
 		// vmdeposit-<mailbox> hands the call to CallSign's voicemail module
 		// (see buildVoicemailDialplans), not mod_voicemail.
-		return destinationAction{App: "transfer", Data: route.VoicemailDepositExtension(destValue) + " XML " + domain}
-	case "ring_group":
-		return destinationAction{App: "transfer", Data: destValue + " XML " + domain}
-	case "queue":
-		return destinationAction{App: "callcenter", Data: destValue + "@" + domain}
-	case "external":
-		return destinationAction{App: "bridge", Data: "sofia/gateway/default/" + destValue}
-	case "hangup":
+		return transfer(route.VoicemailDepositExtension(destValue))
+	case models.DestExternal:
+		// The tenant's outbound routes pick the gateway and apply its
+		// calling permissions.
+		if dialable.MatchString(destValue) {
+			return transfer(destValue)
+		}
+		return destinationAction{App: "hangup", Data: "UNALLOCATED_NUMBER"}
+	case models.DestHangup:
 		return destinationAction{App: "hangup", Data: "NORMAL_CLEARING"}
 	case "playback":
 		return destinationAction{App: "playback", Data: destValue}
 	default:
-		if destValue != "" {
-			return destinationAction{App: "transfer", Data: destValue + " XML " + domain}
+		if dialable.MatchString(destValue) {
+			return transfer(destValue)
 		}
 		return destinationAction{App: "hangup", Data: "UNALLOCATED_NUMBER"}
 	}
@@ -944,6 +1075,38 @@ func (h *FSHandler) buildQueueDialplans(req *XMLCurlRequest) string {
 		b.WriteString("\n")
 	}
 
+	return b.String()
+}
+
+// buildIVRDialplans makes each enabled IVR menu's extension reachable in the
+// tenant's context. The ESL IVR module looks the menu up by extension within
+// the tenant, and runs its flow graph, or its options for a flat menu.
+func (h *FSHandler) buildIVRDialplans(req *XMLCurlRequest) string {
+	domain := req.Context
+	if domain == "default" || domain == "" {
+		domain = req.Domain
+	}
+	var tenant models.Tenant
+	if err := h.DB.Where("domain = ?", domain).First(&tenant).Error; err != nil {
+		return ""
+	}
+	var menus []models.IVRMenu
+	h.DB.Where("tenant_id = ? AND enabled = ? AND extension <> ''", tenant.ID, true).Order("extension").Find(&menus)
+	if len(menus) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("      <!-- IVR menus -->\n")
+	for _, m := range menus {
+		b.WriteString(fmt.Sprintf("      <extension name=\"ivr_%s\" continue=\"false\">\n", xmlEscape(m.Extension)))
+		b.WriteString(fmt.Sprintf("        <condition field=\"destination_number\" expression=\"^%s$\">\n", regexp.QuoteMeta(xmlEscape(m.Extension))))
+		b.WriteString(fmt.Sprintf("          <action application=\"set\" data=\"domain_name=%s\"/>\n", xmlEscape(tenant.Domain)))
+		b.WriteString(fmt.Sprintf("          <action application=\"set\" data=\"tenant_id=%d\"/>\n", tenant.ID))
+		b.WriteString(fmt.Sprintf("          <action application=\"set\" data=\"ivr_menu_uuid=%s\"/>\n", m.UUID.String()))
+		b.WriteString(route.SocketActions(route.IVR, "          "))
+		b.WriteString("        </condition>\n")
+		b.WriteString("      </extension>\n")
+	}
 	return b.String()
 }
 

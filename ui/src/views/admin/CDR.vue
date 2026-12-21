@@ -269,18 +269,18 @@ async function fetchCDR() {
     records.value = (response.data || []).map(r => ({
       id: r.id,
       direction: r.direction || 'inbound',
-      extension: r.caller_id_number || '',
+      extension: r.extension || r.caller_id_number || '',
       callerName: r.caller_id_name || 'Unknown',
       callerNumber: r.caller_id_number || '',
       destination: r.destination_number || '',
       hasRecording: !!r.recording_path,
-      dateTime: formatDateTime(r.start_stamp),
+      dateTime: formatDateTime(r.start_time),
       codec: r.codec || 'PCMU/8000',
-      tta: r.answer_seconds || 0,
+      tta: secondsBetween(r.start_time, r.answer_time),
       pdd: r.pdd_ms || 0,
       mos: r.mos || 0,
-      duration: r.billsec || 0,
-      status: mapHangupCause(r.hangup_cause)
+      duration: r.billable_sec || 0,
+      status: mapHangupCause(r.hangup_cause, !!r.answer_time)
     }))
   } catch (error) {
     toast?.error(error.message, 'Failed to load CDR')
@@ -296,7 +296,14 @@ function formatDateTime(dateStr) {
   return d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })
 }
 
-function mapHangupCause(cause) {
+// Whole seconds from start to answer; 0 if the call was never answered
+function secondsBetween(from, to) {
+  if (!from || !to) return 0
+  return Math.max(0, Math.round((new Date(to) - new Date(from)) / 1000))
+}
+
+function mapHangupCause(cause, answered) {
+  if (cause === 'NORMAL_CLEARING' && !answered) return 'Missed'
   const map = {
     'NORMAL_CLEARING': 'Answered',
     'NO_ANSWER': 'No Answer',
@@ -304,7 +311,7 @@ function mapHangupCause(cause) {
     'ORIGINATOR_CANCEL': 'Cancelled',
     'NO_USER_RESPONSE': 'Missed',
   }
-  return map[cause] || 'Answered'
+  return map[cause] || (answered ? 'Answered' : 'Missed')
 }
 
 const filteredRecords = computed(() => {

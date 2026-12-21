@@ -3,6 +3,7 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // =====================
@@ -214,6 +216,7 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		VoicemailMailTo         *string `json:"voicemail_mail_to"`
 		RingStrategy            *string `json:"ring_strategy"`
 		RingDeviceOrder         *string `json:"ring_device_order"`
+		SoftphoneEnabled        *bool   `json:"softphone_enabled"`
 		NoAnswerAction          *string `json:"no_answer_action"`
 		NoAnswerForwardTo       *string `json:"no_answer_forward_to"`
 	}
@@ -289,6 +292,10 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	if input.RingDeviceOrder != nil {
 		ext.RingDeviceOrder = *input.RingDeviceOrder
 	}
+	if input.SoftphoneEnabled != nil {
+		v := *input.SoftphoneEnabled
+		ext.SoftphoneEnabled = &v
+	}
 	if input.NoAnswerAction != nil {
 		ext.NoAnswerAction = *input.NoAnswerAction
 	}
@@ -309,6 +316,7 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update extension"})
 	}
 	h.syncExtensionMailbox(&ext)
+	h.refreshExtensionEndpoints(ext.TenantID, &ext)
 
 	return c.JSON(fiber.Map{"data": ext, "message": "Extension updated"})
 }
@@ -332,7 +340,7 @@ func (h *Handler) DeleteExtension(c *fiber.Ctx) error {
 
 func (h *Handler) GetExtensionStatus(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
-	id, _ := strconv.Atoi(c.Params("id"))
+	id, _ := strconv.Atoi(c.Params("ext"))
 
 	var ext models.Extension
 	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&ext).Error; err != nil {
@@ -1059,6 +1067,269 @@ func (h *Handler) ListQueues(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": queues})
 }
 
+// queueInput is the body of create/update queue requests. It uses the
+// model's field names; a field left out of the body keeps its stored value
+// on update (and the model default on create).
+type queueInput struct {
+	Name               *string `json:"name"`
+	Extension          *string `json:"extension"`
+	Strategy           *string `json:"strategy"`
+	MohSound           *string `json:"moh_sound"`
+	MaxWaitTime        *int    `json:"max_wait_time"`
+	MaxWaitTimeNoAgent *int    `json:"max_wait_time_no_agent"`
+	TierRulesApply     *bool   `json:"tier_rules_apply"`
+	TierRuleWaitSec    *int    `json:"tier_rule_wait_sec"`
+	AnnounceSound      *string `json:"announce_sound"`
+	AnnounceFrequency  *int    `json:"announce_frequency"`
+	AnnouncePosition   *bool   `json:"announce_position"`
+	AnnounceWaitTime   *bool   `json:"announce_wait_time"`
+	ExitAction         *string `json:"exit_action"`
+	ExitDestination    *string `json:"exit_destination"`
+	Enabled            *bool   `json:"enabled"`
+	// Agents, when present, is the queue's whole list of extension agents
+	// (tiers). Each entry names a tenant extension; entries already on the
+	// queue keep their row (and so their live status), others are added,
+	// and extension agents not listed are removed. Agents not tied to an
+	// extension (added via /queues/:id/agents) are left alone.
+	Agents *[]queueAgentInput `json:"agents"`
+}
+
+type queueAgentInput struct {
+	ExtensionID  uint `json:"extension_id"`
+	TierLevel    int  `json:"tier_level"`
+	TierPosition int  `json:"tier_position"`
+}
+
+// queueStrategies are mod_callcenter's strategies; older UI values are
+// mapped to them.
+var queueStrategies = map[string]models.QueueStrategy{
+	"ring-all":                    models.QueueStrategyRingAll,
+	"longest-idle-agent":          models.QueueStrategyLongestIdle,
+	"round-robin":                 models.QueueStrategyRoundRobin,
+	"top-down":                    models.QueueStrategyTopDown,
+	"agent-with-least-talk-time":  models.QueueStrategyAgentWithLeast,
+	"agent-with-fewest-calls":     models.QueueStrategyFewestCalls,
+	"sequentially-by-agent-order": models.QueueStrategySequentially,
+	"ring-progressively":          models.QueueStrategyRingProgressively,
+	"random":                      models.QueueStrategyRandom,
+	"simultaneous":                models.QueueStrategyRingAll,
+	"longest-idle":                models.QueueStrategyLongestIdle,
+}
+
+var queueExitActions = map[string]bool{
+	"": true, "hangup": true, "voicemail": true, "extension": true,
+	"queue": true, "ring_group": true, "ivr": true,
+}
+
+func nonNegative(name string, v *int) error {
+	if *v < 0 {
+		return inputError(name + " must not be negative")
+	}
+	return nil
+}
+
+// apply copies the fields present in the body onto q and returns the
+// columns it set.
+func (in *queueInput) apply(q *models.Queue) ([]string, error) {
+	var cols []string
+	if in.Name != nil {
+		name := strings.TrimSpace(*in.Name)
+		if name == "" {
+			return nil, inputError("name is required")
+		}
+		q.Name = name
+		cols = append(cols, "name")
+	}
+	if in.Extension != nil {
+		q.Extension = strings.TrimSpace(*in.Extension)
+		cols = append(cols, "extension")
+	}
+	if in.Strategy != nil {
+		s, ok := queueStrategies[*in.Strategy]
+		if *in.Strategy == "" {
+			s, ok = models.QueueStrategyLongestIdle, true
+		}
+		if !ok {
+			return nil, inputError("unknown strategy " + *in.Strategy)
+		}
+		q.Strategy = s
+		cols = append(cols, "strategy")
+	}
+	if in.MohSound != nil {
+		moh := strings.TrimSpace(*in.MohSound)
+		if moh == "default" {
+			moh = "" // callcenter.conf falls back to local_stream://default
+		}
+		q.MohSound = moh
+		cols = append(cols, "moh_sound")
+	}
+	ints := []struct {
+		name string
+		in   *int
+		dst  *int
+	}{
+		{"max_wait_time", in.MaxWaitTime, &q.MaxWaitTime},
+		{"max_wait_time_no_agent", in.MaxWaitTimeNoAgent, &q.MaxWaitTimeNoAgent},
+		{"tier_rule_wait_sec", in.TierRuleWaitSec, &q.TierRuleWaitSec},
+		{"announce_frequency", in.AnnounceFrequency, &q.AnnounceFrequency},
+	}
+	for _, f := range ints {
+		if f.in == nil {
+			continue
+		}
+		if err := nonNegative(f.name, f.in); err != nil {
+			return nil, err
+		}
+		*f.dst = *f.in
+		cols = append(cols, f.name)
+	}
+	bools := []struct {
+		name string
+		in   *bool
+		dst  *bool
+	}{
+		{"tier_rules_apply", in.TierRulesApply, &q.TierRulesApply},
+		{"announce_position", in.AnnouncePosition, &q.AnnouncePosition},
+		{"announce_wait_time", in.AnnounceWaitTime, &q.AnnounceWaitTime},
+		{"enabled", in.Enabled, &q.Enabled},
+	}
+	for _, f := range bools {
+		if f.in != nil {
+			*f.dst = *f.in
+			cols = append(cols, f.name)
+		}
+	}
+	if in.AnnounceSound != nil {
+		q.AnnounceSound = strings.TrimSpace(*in.AnnounceSound)
+		cols = append(cols, "announce_sound")
+	}
+	if in.ExitAction != nil {
+		if !queueExitActions[*in.ExitAction] {
+			return nil, inputError("unknown exit_action " + *in.ExitAction)
+		}
+		q.ExitAction = *in.ExitAction
+		cols = append(cols, "exit_action")
+	}
+	if in.ExitDestination != nil {
+		q.ExitDestination = strings.TrimSpace(*in.ExitDestination)
+		cols = append(cols, "exit_destination")
+	}
+	if (q.ExitAction == "" || q.ExitAction == "hangup") && q.ExitDestination != "" {
+		q.ExitDestination = ""
+		cols = append(cols, "exit_destination")
+	}
+	return cols, nil
+}
+
+// syncQueueAgents makes q's agent (tier) rows match in. Rows for extensions
+// already on the queue are updated in place so their status survives.
+func syncQueueAgents(tx *gorm.DB, q *models.Queue, in []queueAgentInput) error {
+	var tenant models.Tenant
+	if err := tx.Select("id", "domain").First(&tenant, q.TenantID).Error; err != nil {
+		return err
+	}
+	var existing []models.QueueAgent
+	if err := tx.Where("queue_id = ? AND tenant_id = ?", q.ID, q.TenantID).Find(&existing).Error; err != nil {
+		return err
+	}
+	byExt := make(map[uint]*models.QueueAgent, len(existing))
+	keep := make(map[uint]bool, len(in)) // QueueAgent IDs to keep
+	for i := range existing {
+		if existing[i].ExtensionID != 0 {
+			byExt[existing[i].ExtensionID] = &existing[i]
+		} else {
+			// Added through the agent endpoint with a custom name and
+			// contact, not tied to an extension: managed there.
+			keep[existing[i].ID] = true
+		}
+	}
+
+	seen := make(map[uint]bool, len(in)) // extension IDs already handled
+	for i, a := range in {
+		if a.ExtensionID == 0 {
+			return inputError("agent extension_id is required")
+		}
+		if seen[a.ExtensionID] {
+			continue // listed twice: first entry wins
+		}
+		seen[a.ExtensionID] = true
+		if a.TierLevel < 0 || a.TierPosition < 0 {
+			return inputError("agent tier_level and tier_position must not be negative")
+		}
+		level, pos := a.TierLevel, a.TierPosition
+		if level == 0 {
+			level = 1
+		}
+		if pos == 0 {
+			pos = i + 1
+		}
+
+		if row, ok := byExt[a.ExtensionID]; ok {
+			keep[row.ID] = true
+			if err := tx.Model(row).Updates(map[string]interface{}{"tier_level": level, "tier_position": pos}).Error; err != nil {
+				return err
+			}
+			continue
+		}
+
+		var ext models.Extension
+		if err := tx.Select("id", "extension").Where("id = ? AND tenant_id = ?", a.ExtensionID, q.TenantID).First(&ext).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return inputError(fmt.Sprintf("extension %d does not exist", a.ExtensionID))
+			}
+			return err
+		}
+		// Agent name and contact follow what callcenter.conf generation and
+		// the *90/*91 agent login codes expect: ext@domain, user/ext@domain.
+		name := fmt.Sprintf("%s@%s", ext.Extension, tenant.Domain)
+		row := models.QueueAgent{
+			QueueID:      q.ID,
+			ExtensionID:  ext.ID,
+			TenantID:     q.TenantID,
+			AgentName:    name,
+			Contact:      "user/" + name,
+			TierLevel:    level,
+			TierPosition: pos,
+			Status:       models.AgentStatusLoggedOut,
+			State:        models.AgentStateIdle,
+		}
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+		keep[row.ID] = true
+	}
+
+	var drop []uint
+	for _, row := range existing {
+		if !keep[row.ID] {
+			drop = append(drop, row.ID)
+		}
+	}
+	if len(drop) > 0 {
+		return tx.Where("id IN ? AND queue_id = ? AND tenant_id = ?", drop, q.ID, q.TenantID).
+			Delete(&models.QueueAgent{}).Error
+	}
+	return nil
+}
+
+func (h *Handler) loadQueue(tenantID uint, id int) (models.Queue, error) {
+	var q models.Queue
+	err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).
+		Preload("Agents", func(db *gorm.DB) *gorm.DB { return db.Order("tier_level ASC, tier_position ASC, id ASC") }).
+		First(&q).Error
+	return q, err
+}
+
+func (h *Handler) queueTxError(c *fiber.Ctx, op string, err error) error {
+	var ie inputError
+	if errors.As(err, &ie) {
+		h.logWarn("API", op+": "+ie.Error(), h.reqFields(c, nil))
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": ie.Error()})
+	}
+	h.logError("API", op+": Failed to save queue", h.reqFields(c, nil))
+	return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save queue"})
+}
+
 func (h *Handler) CreateQueue(c *fiber.Ctx) error {
 	claims := middleware.GetClaims(c)
 	if claims == nil {
@@ -1066,19 +1337,45 @@ func (h *Handler) CreateQueue(c *fiber.Ctx) error {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
 
-	var queue models.Queue
-	if err := c.BodyParser(&queue); err != nil {
+	tenantID := middleware.GetTenantID(c)
+
+	var input queueInput
+	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "CreateQueue: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
-
-	queue.TenantID = middleware.GetTenantID(c)
-
-	if err := h.DB.Create(&queue).Error; err != nil {
-		h.logError("API", "CreateQueue: Failed to create queue", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create queue"})
+	if input.Name == nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "name is required"})
 	}
 
+	queue := models.Queue{TenantID: tenantID}
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		cols, err := input.apply(&queue)
+		if err != nil {
+			return err
+		}
+		// GORM inserts the column default for a zero value (e.g. enabled,
+		// tier_rules_apply, max_wait_time_no_agent) and reads it back into
+		// queue, so write what was asked from a copy taken before the insert.
+		want := queue
+		if err := tx.Create(&queue).Error; err != nil {
+			return err
+		}
+		if len(cols) > 0 {
+			if err := tx.Model(&queue).Select(cols).Updates(&want).Error; err != nil {
+				return err
+			}
+		}
+		if input.Agents != nil {
+			return syncQueueAgents(tx, &queue, *input.Agents)
+		}
+		return nil
+	})
+	if err != nil {
+		return h.queueTxError(c, "CreateQueue", err)
+	}
+
+	queue, _ = h.loadQueue(tenantID, int(queue.ID))
 	h.reloadCallcenter()
 	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": queue, "message": "Queue created"})
 }
@@ -1091,9 +1388,8 @@ func (h *Handler) GetQueue(c *fiber.Ctx) error {
 	}
 
 	id, _ := strconv.Atoi(c.Params("id"))
-	var queue models.Queue
-
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).Preload("Agents").First(&queue).Error; err != nil {
+	queue, err := h.loadQueue(middleware.GetTenantID(c), id)
+	if err != nil {
 		h.logWarn("API", "GetQueue: Queue not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Queue not found"})
 	}
@@ -1108,24 +1404,42 @@ func (h *Handler) UpdateQueue(c *fiber.Ctx) error {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
 
+	tenantID := middleware.GetTenantID(c)
 	id, _ := strconv.Atoi(c.Params("id"))
 	var queue models.Queue
 
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).First(&queue).Error; err != nil {
+	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&queue).Error; err != nil {
 		h.logWarn("API", "UpdateQueue: Queue not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Queue not found"})
 	}
 
-	if err := bindRecord(c, &queue); err != nil {
+	var input queueInput
+	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "UpdateQueue: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
 
-	if err := h.DB.Save(&queue).Error; err != nil {
-		h.logError("API", "UpdateQueue: Failed to update queue", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update queue"})
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		cols, err := input.apply(&queue)
+		if err != nil {
+			return err
+		}
+		if len(cols) > 0 {
+			if err := tx.Model(&queue).Select(cols).Updates(&queue).Error; err != nil {
+				return err
+			}
+		}
+		// Agents left out of the body are kept.
+		if input.Agents != nil {
+			return syncQueueAgents(tx, &queue, *input.Agents)
+		}
+		return nil
+	})
+	if err != nil {
+		return h.queueTxError(c, "UpdateQueue", err)
 	}
 
+	queue, _ = h.loadQueue(tenantID, id)
 	h.reloadCallcenter()
 	return c.JSON(fiber.Map{"data": queue, "message": "Queue updated"})
 }
@@ -1323,22 +1637,205 @@ func (h *Handler) ListRingGroups(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": groups})
 }
 
-// RingGroupInput matches the frontend payload format
-type RingGroupInput struct {
-	Name         string                 `json:"name"`
-	Extension    string                 `json:"extension"`
-	Strategy     string                 `json:"strategy"`
-	Enabled      bool                   `json:"enabled"`
-	Timeout      int                    `json:"timeout,omitempty"`
-	CallerIDName string                 `json:"caller_id_name,omitempty"`
-	Members      []RingGroupMemberInput `json:"members"`
+// ringGroupInput is the body of create/update ring group requests. It uses
+// the model's field names; a field left out of the body keeps its stored
+// value on update (and the model default on create).
+type ringGroupInput struct {
+	Name                   *string `json:"name"`
+	Extension              *string `json:"extension"`
+	Strategy               *string `json:"strategy"`
+	RingTimeout            *int    `json:"ring_timeout"`
+	CallerIDNamePrefix     *string `json:"caller_id_name_prefix"`
+	CallerIDNumberPrefix   *string `json:"caller_id_number_prefix"`
+	TimeoutDestinationType *string `json:"timeout_destination_type"`
+	TimeoutDestination     *string `json:"timeout_destination"`
+	RingbackTone           *string `json:"ringback_tone"`
+	SkipBusyMembers        *bool   `json:"skip_busy_members"`
+	Enabled                *bool   `json:"enabled"`
+	// Destinations, when present, replaces the group's whole destination
+	// set in the order given (the first rings first in sequential modes).
+	Destinations *[]ringGroupDestinationInput `json:"destinations"`
 }
 
-// RingGroupMemberInput matches frontend's {type, target} format
-type RingGroupMemberInput struct {
-	Type   string `json:"type"`   // extension, external, device
-	Target string `json:"target"` // extension number, phone number, or device id
-	Delay  int    `json:"delay,omitempty"`
+type ringGroupDestinationInput struct {
+	DestinationType string `json:"destination_type"` // extension, external
+	Destination     string `json:"destination"`
+	Delay           int    `json:"delay"`
+	Timeout         int    `json:"timeout"`
+	PromptConfirm   bool   `json:"prompt_confirm"`
+}
+
+// inputError is a request validation failure, reported as 400.
+type inputError string
+
+func (e inputError) Error() string { return string(e) }
+
+var ringGroupStrategies = map[models.RingGroupStrategy]bool{
+	models.RingStrategySimultaneous: true,
+	models.RingStrategySequence:     true,
+	models.RingStrategyRandom:       true,
+	models.RingStrategyRoundRobin:   true,
+	models.RingStrategyEnterprise:   true,
+	models.RingStrategyRollover:     true,
+}
+
+// Timeout destination types handled by callcontrol's handleRingGroupTimeout
+// (anything other than voicemail/extension/ivr is transferred by number).
+var ringGroupTimeoutTypes = map[string]bool{
+	"": true, "hangup": true, "voicemail": true, "extension": true,
+	"queue": true, "ring_group": true, "ivr": true,
+}
+
+// apply copies the fields present in the body onto rg and returns the
+// columns it set.
+func (in *ringGroupInput) apply(rg *models.RingGroup) ([]string, error) {
+	var cols []string
+	if in.Name != nil {
+		name := strings.TrimSpace(*in.Name)
+		if name == "" {
+			return nil, inputError("name is required")
+		}
+		rg.Name = name
+		cols = append(cols, "name")
+	}
+	if in.Extension != nil {
+		rg.Extension = strings.TrimSpace(*in.Extension)
+		cols = append(cols, "extension")
+	}
+	if in.Strategy != nil {
+		s := models.RingGroupStrategy(*in.Strategy)
+		if s == "" {
+			s = models.RingStrategySimultaneous
+		}
+		if !ringGroupStrategies[s] {
+			return nil, inputError("unknown strategy " + *in.Strategy)
+		}
+		rg.Strategy = s
+		cols = append(cols, "strategy")
+	}
+	if in.RingTimeout != nil {
+		if *in.RingTimeout < 1 || *in.RingTimeout > 600 {
+			return nil, inputError("ring_timeout must be between 1 and 600 seconds")
+		}
+		rg.RingTimeout = *in.RingTimeout
+		cols = append(cols, "ring_timeout")
+	}
+	if in.CallerIDNamePrefix != nil {
+		rg.CallerIDNamePrefix = *in.CallerIDNamePrefix
+		cols = append(cols, "caller_id_name_prefix")
+	}
+	if in.CallerIDNumberPrefix != nil {
+		rg.CallerIDNumberPrefix = *in.CallerIDNumberPrefix
+		cols = append(cols, "caller_id_number_prefix")
+	}
+	if in.TimeoutDestinationType != nil {
+		if !ringGroupTimeoutTypes[*in.TimeoutDestinationType] {
+			return nil, inputError("unknown timeout_destination_type " + *in.TimeoutDestinationType)
+		}
+		rg.TimeoutDestinationType = *in.TimeoutDestinationType
+		cols = append(cols, "timeout_destination_type")
+	}
+	if in.TimeoutDestination != nil {
+		rg.TimeoutDestination = strings.TrimSpace(*in.TimeoutDestination)
+		cols = append(cols, "timeout_destination")
+	}
+	if rg.TimeoutDestinationType == "" || rg.TimeoutDestinationType == "hangup" {
+		// Nothing to route to: an empty destination makes the call end.
+		if rg.TimeoutDestination != "" {
+			rg.TimeoutDestination = ""
+			cols = append(cols, "timeout_destination")
+		}
+	}
+	if in.RingbackTone != nil {
+		rg.RingbackTone = *in.RingbackTone
+		cols = append(cols, "ringback_tone")
+	}
+	if in.SkipBusyMembers != nil {
+		rg.SkipBusyMembers = *in.SkipBusyMembers
+		cols = append(cols, "skip_busy_members")
+	}
+	if in.Enabled != nil {
+		rg.Enabled = *in.Enabled
+		cols = append(cols, "enabled")
+	}
+	return cols, nil
+}
+
+// ringGroupDestinations validates the requested destinations and builds the
+// rows for ring group rgID. Extension destinations must name an extension of
+// the tenant.
+func ringGroupDestinations(tx *gorm.DB, tenantID, rgID uint, in []ringGroupDestinationInput) ([]models.RingGroupDestination, error) {
+	out := make([]models.RingGroupDestination, 0, len(in))
+	for _, d := range in {
+		dest := strings.TrimSpace(d.Destination)
+		if dest == "" {
+			continue
+		}
+		typ := d.DestinationType
+		if typ == "" || typ == "user" {
+			typ = "extension"
+		}
+		if d.Delay < 0 || d.Timeout < 0 {
+			return nil, inputError("destination delay and timeout must not be negative")
+		}
+		row := models.RingGroupDestination{
+			RingGroupID:     rgID,
+			TenantID:        tenantID,
+			DestinationType: typ,
+			Destination:     dest,
+			Delay:           d.Delay,
+			Timeout:         d.Timeout,
+			Priority:        len(out) + 1,
+			PromptConfirm:   d.PromptConfirm,
+		}
+		switch typ {
+		case "extension":
+			var ext models.Extension
+			if err := tx.Select("id").Where("tenant_id = ? AND extension = ?", tenantID, dest).First(&ext).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return nil, inputError("extension " + dest + " does not exist")
+				}
+				return nil, err
+			}
+			row.ExtensionID = ext.ID
+		case "external":
+		default:
+			return nil, inputError("unknown destination_type " + d.DestinationType)
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+// replaceRingGroupDestinations swaps the destination set of rg for rows.
+func replaceRingGroupDestinations(tx *gorm.DB, rg *models.RingGroup, rows []models.RingGroupDestination) error {
+	if err := tx.Unscoped().Where("ring_group_id = ? AND tenant_id = ?", rg.ID, rg.TenantID).
+		Delete(&models.RingGroupDestination{}).Error; err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	return tx.Create(&rows).Error
+}
+
+func (h *Handler) loadRingGroup(tenantID uint, id int) (models.RingGroup, error) {
+	var rg models.RingGroup
+	err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).
+		Preload("Destinations", func(db *gorm.DB) *gorm.DB { return db.Order("priority ASC, id ASC") }).
+		First(&rg).Error
+	return rg, err
+}
+
+// ringGroupTxError maps a create/update transaction error to a response.
+func (h *Handler) ringGroupTxError(c *fiber.Ctx, op string, err error) error {
+	var ie inputError
+	if errors.As(err, &ie) {
+		h.logWarn("API", op+": "+ie.Error(), h.reqFields(c, nil))
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": ie.Error()})
+	}
+	h.logError("API", op+": Failed to save ring group", h.reqFields(c, nil))
+	return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save ring group"})
 }
 
 func (h *Handler) CreateRingGroup(c *fiber.Ctx) error {
@@ -1350,43 +1847,47 @@ func (h *Handler) CreateRingGroup(c *fiber.Ctx) error {
 
 	tenantID := middleware.GetTenantID(c)
 
-	var input RingGroupInput
+	var input ringGroupInput
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "CreateRingGroup: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
-
-	rg := models.RingGroup{
-		TenantID:    tenantID,
-		Name:        input.Name,
-		Extension:   input.Extension,
-		Strategy:    models.RingGroupStrategy(input.Strategy),
-		Enabled:     input.Enabled,
-		RingTimeout: input.Timeout,
+	if input.Name == nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "name is required"})
 	}
 
-	if err := h.DB.Create(&rg).Error; err != nil {
-		h.logError("API", "CreateRingGroup: Failed to create ring group", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create ring group"})
-	}
-
-	// Save destinations if members provided
-	if len(input.Members) > 0 {
-		destinations := make([]models.RingGroupDestination, 0, len(input.Members))
-		for _, m := range input.Members {
-			destinations = append(destinations, models.RingGroupDestination{
-				RingGroupID:     rg.ID,
-				TenantID:        tenantID,
-				DestinationType: m.Type,
-				Destination:     m.Target,
-				Delay:           m.Delay,
-			})
+	rg := models.RingGroup{TenantID: tenantID, Strategy: models.RingStrategySimultaneous, RingTimeout: 30, Enabled: true, SkipBusyMembers: true}
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		cols, err := input.apply(&rg)
+		if err != nil {
+			return err
 		}
-		if err := h.DB.Create(&destinations).Error; err != nil {
-			h.logError("API", "CreateRingGroup: Failed to save destinations", h.reqFields(c, nil))
+		// GORM inserts the column default for a zero value (enabled and
+		// skip_busy_members default to true) and reads it back into rg,
+		// so write what was asked from a copy taken before the insert.
+		want := rg
+		if err := tx.Create(&rg).Error; err != nil {
+			return err
 		}
+		if len(cols) > 0 {
+			if err := tx.Model(&rg).Select(cols).Updates(&want).Error; err != nil {
+				return err
+			}
+		}
+		if input.Destinations != nil {
+			rows, err := ringGroupDestinations(tx, tenantID, rg.ID, *input.Destinations)
+			if err != nil {
+				return err
+			}
+			return replaceRingGroupDestinations(tx, &rg, rows)
+		}
+		return nil
+	})
+	if err != nil {
+		return h.ringGroupTxError(c, "CreateRingGroup", err)
 	}
 
+	rg, _ = h.loadRingGroup(tenantID, int(rg.ID))
 	h.reloadXML()
 	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": rg, "message": "Ring group created"})
 }
@@ -1399,9 +1900,8 @@ func (h *Handler) GetRingGroup(c *fiber.Ctx) error {
 	}
 
 	id, _ := strconv.Atoi(c.Params("id"))
-	var group models.RingGroup
-
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).Preload("Destinations").First(&group).Error; err != nil {
+	group, err := h.loadRingGroup(middleware.GetTenantID(c), id)
+	if err != nil {
 		h.logWarn("API", "GetRingGroup: Ring group not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Ring group not found"})
 	}
@@ -1425,33 +1925,37 @@ func (h *Handler) UpdateRingGroup(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Ring group not found"})
 	}
 
-	var input RingGroupInput
+	var input ringGroupInput
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "UpdateRingGroup: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
 
-	// Update ring group fields
-	h.DB.Model(&rg).Updates(map[string]interface{}{
-		"name":      input.Name,
-		"extension": input.Extension,
-		"strategy":  input.Strategy,
-		"enabled":   input.Enabled,
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		cols, err := input.apply(&rg)
+		if err != nil {
+			return err
+		}
+		if len(cols) > 0 {
+			if err := tx.Model(&rg).Select(cols).Updates(&rg).Error; err != nil {
+				return err
+			}
+		}
+		// Destinations left out of the body are kept.
+		if input.Destinations != nil {
+			rows, err := ringGroupDestinations(tx, tenantID, rg.ID, *input.Destinations)
+			if err != nil {
+				return err
+			}
+			return replaceRingGroupDestinations(tx, &rg, rows)
+		}
+		return nil
 	})
-
-	// Replace destinations
-	var destinations []models.RingGroupDestination
-	for _, m := range input.Members {
-		destinations = append(destinations, models.RingGroupDestination{
-			RingGroupID:     rg.ID,
-			TenantID:        tenantID,
-			DestinationType: m.Type,
-			Destination:     m.Target,
-			Delay:           m.Delay,
-		})
+	if err != nil {
+		return h.ringGroupTxError(c, "UpdateRingGroup", err)
 	}
-	h.DB.Model(&rg).Association("Destinations").Replace(&destinations)
 
+	rg, _ = h.loadRingGroup(tenantID, id)
 	h.reloadXML()
 	return c.JSON(fiber.Map{"data": rg, "message": "Ring group updated"})
 }

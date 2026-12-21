@@ -29,6 +29,7 @@ type ModuleKey string
 
 const (
 	ModuleVoicemail ModuleKey = "voicemail"
+	ModuleSoftphone ModuleKey = "softphone"
 )
 
 // ModuleDef describes one capability module.
@@ -57,6 +58,17 @@ var moduleRegistry = []ModuleDef{
 		},
 		Default:           true,
 		FeatureCodeModule: FCModuleVoicemail,
+	},
+	{
+		Key:         ModuleSoftphone,
+		Label:       "Softphones and apps",
+		Description: "The web softphone and the desktop and mobile apps, signed in as an extension. Desk phones are not affected.",
+		Effects: []string{
+			"Softphones and apps can't sign in or register",
+			"Calls to extensions no longer ring softphones and apps",
+			"The Softphone page is hidden",
+		},
+		Default: true,
 	},
 }
 

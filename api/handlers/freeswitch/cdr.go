@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -15,14 +16,12 @@ import (
 
 // XMLCDRData represents the FreeSWITCH XML CDR structure
 type XMLCDRData struct {
-	XMLName       xml.Name         `xml:"cdr"`
-	CoreUUID      string           `xml:"core-uuid,attr"`
-	Switchname    string           `xml:"switchname,attr"`
-	ChannelData   XMLChannelData   `xml:"channel_data"`
-	Variables     XMLVariables     `xml:"variables"`
-	Callflow      []XMLCallflow    `xml:"callflow"`
-	CallerProfile XMLCallerProfile `xml:"caller_profile,omitempty"`
-	Times         XMLTimes         `xml:"times,omitempty"`
+	XMLName     xml.Name       `xml:"cdr"`
+	CoreUUID    string         `xml:"core-uuid,attr"`
+	Switchname  string         `xml:"switchname,attr"`
+	ChannelData XMLChannelData `xml:"channel_data"`
+	Variables   XMLVariables   `xml:"variables"`
+	Callflow    []XMLCallflow  `xml:"callflow"`
 }
 
 type XMLChannelData struct {
@@ -39,6 +38,7 @@ type XMLVariables struct {
 	DestinationNumber string `xml:"destination_number"`
 	DialedNumber      string `xml:"dialed_number"`
 	DomainName        string `xml:"domain_name"`
+	DialedDomain      string `xml:"dialed_domain"`
 	TenantID          string `xml:"tenant_id"`
 	Extension         string `xml:"user_name"`
 	HangupCause       string `xml:"hangup_cause"`
@@ -55,6 +55,16 @@ type XMLVariables struct {
 	GatewayName       string `xml:"sip_gateway_name"`
 	CallcenterQueue   string `xml:"cc_queue"`
 	SIPResponseCode   string `xml:"sip_term_status"`
+
+	// Timestamps (seconds and microseconds since the epoch)
+	StartEpoch   string `xml:"start_epoch"`
+	StartUepoch  string `xml:"start_uepoch"`
+	AnswerEpoch  string `xml:"answer_epoch"`
+	AnswerUepoch string `xml:"answer_uepoch"`
+	BridgeEpoch  string `xml:"bridge_epoch"`
+	BridgeUepoch string `xml:"bridge_uepoch"`
+	EndEpoch     string `xml:"end_epoch"`
+	EndUepoch    string `xml:"end_uepoch"`
 }
 
 type XMLCallflow struct {
@@ -80,36 +90,38 @@ type XMLTimes struct {
 
 // HandleXMLCDR processes incoming CDR posts from FreeSWITCH mod_xml_cdr
 // POST /freeswitch/cdr
+//
+// xml_cdr.conf (served by buildXMLCDRConfig) uses encode=true, so the body is
+// application/x-www-form-urlencoded "cdr=<url-encoded xml>". A raw XML body
+// (encode=false) is accepted too.
 func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
-	// Get the CDR data - can be form param or raw body
-	var cdrXML string
-
-	// Check if it's form-encoded (cdr variable)
-	cdrXML = c.FormValue("cdr")
+	cdrXML := c.FormValue("cdr")
 	if cdrXML == "" {
-		// Try raw body
-		body := c.Body()
-		if len(body) == 0 {
-			log.Warn("CDR: empty request body")
-			return c.SendStatus(http.StatusBadRequest)
-		}
-		cdrXML = string(body)
+		cdrXML = extractCDRBody(string(c.Body()))
+	}
+	if cdrXML == "" {
+		log.Warn("CDR: empty request body")
+		return c.SendStatus(http.StatusBadRequest)
 	}
 
-	// URL decode if needed (mod_xml_cdr can URL-encode the XML)
-	if decoded, err := url.QueryUnescape(cdrXML); err == nil {
-		cdrXML = decoded
-	}
-
-	// Parse XML
-	var xmlCDR XMLCDRData
-	if err := xml.Unmarshal([]byte(cdrXML), &xmlCDR); err != nil {
+	xmlCDR, err := parseXMLCDR(cdrXML)
+	if err != nil {
 		log.Warnf("CDR: failed to parse XML: %v", err)
 		return c.SendStatus(http.StatusBadRequest)
 	}
 
 	// Convert to CallRecord
-	record := h.xmlToCallRecord(&xmlCDR)
+	record := h.xmlToCallRecord(xmlCDR)
+
+	// mod_xml_cdr retries when a post fails or times out, so the same call
+	// can arrive twice: acknowledge a duplicate instead of failing on the
+	// unique uuid index (which would only make it retry again).
+	var existing int64
+	h.DB.Model(&models.CallRecord{}).Where("uuid = ?", record.UUID).Count(&existing)
+	if existing > 0 {
+		log.WithField("uuid", record.UUID).Debug("CDR: duplicate post ignored")
+		return c.SendStatus(http.StatusOK)
+	}
 
 	// Save to PostgreSQL
 	if err := h.DB.Create(record).Error; err != nil {
@@ -119,6 +131,7 @@ func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
 
 	log.WithFields(log.Fields{
 		"uuid":     record.UUID,
+		"tenant":   record.TenantID,
 		"caller":   record.CallerIDNumber,
 		"dest":     record.DestinationNumber,
 		"duration": record.Duration,
@@ -127,6 +140,114 @@ func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
 
 	// Return 200 OK to indicate successful receipt
 	return c.SendStatus(http.StatusOK)
+}
+
+// extractCDRBody returns the CDR XML from a raw request body: plain XML, or a
+// form body ("cdr=...") / URL-encoded XML that was not parsed as a form.
+func extractCDRBody(body string) string {
+	body = strings.TrimSpace(body)
+	if body == "" || strings.HasPrefix(body, "<") {
+		return body
+	}
+	if vals, err := url.ParseQuery(body); err == nil && vals.Get("cdr") != "" {
+		return vals.Get("cdr")
+	}
+	if decoded, err := url.QueryUnescape(body); err == nil {
+		return decoded
+	}
+	return body
+}
+
+// parseXMLCDR parses the XML CDR document. Variable values inside it are still
+// URL-encoded by FreeSWITCH; they are decoded field by field, never as a whole
+// document (a decoded "&" or "<" in a caller name would break the XML).
+func parseXMLCDR(cdrXML string) (*XMLCDRData, error) {
+	var xmlCDR XMLCDRData
+	if err := xml.Unmarshal([]byte(cdrXML), &xmlCDR); err != nil {
+		return nil, err
+	}
+	return &xmlCDR, nil
+}
+
+// resolveTenantID returns the tenant for a CDR: the tenant_id channel variable
+// when it names a tenant, else the tenant whose domain matches domain_name
+// (or dialed_domain). Returns 0 when nothing matches; the record is then
+// stored unattributed rather than guessed.
+func (h *FSHandler) resolveTenantID(vars XMLVariables) uint {
+	if id := parseUint(vars.TenantID); id != 0 {
+		if h.DB == nil {
+			return id
+		}
+		var count int64
+		h.DB.Model(&models.Tenant{}).Where("id = ?", id).Count(&count)
+		if count > 0 {
+			return id
+		}
+	}
+	if h.DB != nil {
+		for _, d := range []string{vars.DomainName, vars.DialedDomain} {
+			domain := strings.ToLower(strings.TrimSpace(urlDecode(d)))
+			if domain == "" {
+				continue
+			}
+			var tenant models.Tenant
+			if h.DB.Select("id").Where("LOWER(domain) = ?", domain).Limit(1).Find(&tenant).RowsAffected > 0 {
+				return tenant.ID
+			}
+		}
+	}
+	return 0
+}
+
+// cdrTimes picks the call timestamps: the *_uepoch / *_epoch channel
+// variables first, then the <callflow><times> blocks. FreeSWITCH lists the
+// current caller profile first and earlier ones (before transfers) after, so
+// start/answer/bridge take the earliest value and hangup the latest.
+func cdrTimes(x *XMLCDRData) (start, answer, bridge, end time.Time) {
+	v := x.Variables
+	pick := func(uepoch, epoch string) time.Time {
+		if t := parseMicroseconds(uepoch); !t.IsZero() {
+			return t
+		}
+		if s := parseInt(epoch); s > 0 {
+			return time.Unix(int64(s), 0)
+		}
+		return time.Time{}
+	}
+	start = pick(v.StartUepoch, v.StartEpoch)
+	answer = pick(v.AnswerUepoch, v.AnswerEpoch)
+	bridge = pick(v.BridgeUepoch, v.BridgeEpoch)
+	end = pick(v.EndUepoch, v.EndEpoch)
+
+	earliest := func(cur time.Time, s string) time.Time {
+		t := parseMicroseconds(s)
+		if t.IsZero() || (!cur.IsZero() && !t.Before(cur)) {
+			return cur
+		}
+		return t
+	}
+	var cfStart, cfAnswer, cfBridge, cfEnd time.Time
+	for _, cf := range x.Callflow {
+		cfStart = earliest(cfStart, cf.Times.CreatedTime)
+		cfAnswer = earliest(cfAnswer, cf.Times.AnsweredTime)
+		cfBridge = earliest(cfBridge, cf.Times.BridgeTime)
+		if t := parseMicroseconds(cf.Times.HangupTime); t.After(cfEnd) {
+			cfEnd = t
+		}
+	}
+	if start.IsZero() {
+		start = cfStart
+	}
+	if answer.IsZero() {
+		answer = cfAnswer
+	}
+	if bridge.IsZero() {
+		bridge = cfBridge
+	}
+	if end.IsZero() {
+		end = cfEnd
+	}
+	return
 }
 
 // xmlToCallRecord converts XML CDR to CallRecord model
@@ -139,41 +260,40 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 		callUUID = uuid.New()
 	}
 
-	// Parse tenant ID
-	tenantID := parseUint(vars.TenantID)
+	tenantID := h.resolveTenantID(vars)
 	if tenantID == 0 {
-		domain := vars.DomainName
 		log.WithFields(log.Fields{
-			"uuid":   vars.UUID,
-			"domain": domain,
-		}).Warn("CDR missing tenant_id, defaulting to 1 - investigate")
-		tenantID = 1 // Default tenant
+			"uuid":   urlDecode(vars.UUID),
+			"domain": urlDecode(vars.DomainName),
+		}).Warn("CDR: no tenant_id and domain_name matches no tenant; storing unattributed (tenant_id=0)")
 	}
 
-	// Parse times
-	startTime := parseMicroseconds(xmlCDR.Times.CreatedTime)
-	if startTime.IsZero() && len(xmlCDR.Callflow) > 0 {
-		startTime = parseMicroseconds(xmlCDR.Callflow[0].Times.CreatedTime)
-	}
+	startTime, answerT, bridgeT, endT := cdrTimes(xmlCDR)
 	if startTime.IsZero() {
 		startTime = time.Now()
 	}
-
 	var answerTime, bridgeTime, endTime *time.Time
-	if t := parseMicroseconds(xmlCDR.Times.AnsweredTime); !t.IsZero() {
-		answerTime = &t
+	if !answerT.IsZero() {
+		answerTime = &answerT
 	}
-	if t := parseMicroseconds(xmlCDR.Times.BridgeTime); !t.IsZero() {
-		bridgeTime = &t
+	if !bridgeT.IsZero() {
+		bridgeTime = &bridgeT
 	}
-	if t := parseMicroseconds(xmlCDR.Times.HangupTime); !t.IsZero() {
-		endTime = &t
+	if !endT.IsZero() {
+		endTime = &endT
 	}
 
-	// Parse durations
+	// Durations: FreeSWITCH's own values, computed from the times if absent
 	duration := parseInt(vars.Duration)
+	if vars.Duration == "" && endTime != nil {
+		duration = int(endTime.Sub(startTime).Seconds())
+	}
 	billableSec := parseInt(vars.Billsec)
+	if vars.Billsec == "" && endTime != nil && answerTime != nil {
+		billableSec = int(endTime.Sub(*answerTime).Seconds())
+	}
 	progressSec := parseInt(vars.ProgressSec)
+	progressMedia := parseInt(vars.ProgressMediaSec)
 
 	// Determine direction
 	direction := models.CallDirectionInbound
@@ -190,12 +310,29 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 	// Parse SIP code
 	sipCode := parseInt(vars.SIPResponseCode)
 
+	// Caller and destination are rarely channel variables; they live in the
+	// caller profiles. FreeSWITCH lists callflows newest first, so the last one
+	// is what the call started as (the dialed number before any transfer).
+	callerName, callerNum, destNum := urlDecode(vars.CallerIDName), urlDecode(vars.CallerIDNumber), urlDecode(vars.DestinationNumber)
+	if n := len(xmlCDR.Callflow); n > 0 {
+		first := xmlCDR.Callflow[n-1].CallerProfile
+		if callerName == "" {
+			callerName = urlDecode(first.CallerIDName)
+		}
+		if callerNum == "" {
+			callerNum = urlDecode(first.CallerIDNumber)
+		}
+		if destNum == "" {
+			destNum = urlDecode(first.DestinationNumber)
+		}
+	}
+
 	return &models.CallRecord{
 		UUID:              callUUID,
 		TenantID:          tenantID,
-		CallerIDName:      urlDecode(vars.CallerIDName),
-		CallerIDNumber:    urlDecode(vars.CallerIDNumber),
-		DestinationNumber: urlDecode(vars.DestinationNumber),
+		CallerIDName:      callerName,
+		CallerIDNumber:    callerNum,
+		DestinationNumber: destNum,
 		DialedNumber:      urlDecode(vars.DialedNumber),
 		AlegUUID:          urlDecode(vars.UUID),
 		BlegUUID:          urlDecode(vars.SignalBond),
@@ -207,6 +344,7 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 		Duration:          duration,
 		BillableSec:       billableSec,
 		ProgressSec:       progressSec,
+		ProgressMedia:     progressMedia,
 		Direction:         direction,
 		Context:           urlDecode(vars.Context),
 		HangupCause:       urlDecode(vars.HangupCause),

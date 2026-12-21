@@ -5,13 +5,41 @@ import (
 	"callsign/models"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm"
 )
 
 // =====================
 // CDR / Call Records
 // =====================
+
+// cdrFilters applies the list/export query filters. A date-only end_date
+// (YYYY-MM-DD) includes that whole day.
+func cdrFilters(query *gorm.DB, c *fiber.Ctx) *gorm.DB {
+	if ext := c.Query("extension"); ext != "" {
+		query = query.Where("(caller_id_number = ? OR destination_number = ? OR extension = ?)", ext, ext, ext)
+	}
+	if startDate := c.Query("start_date"); startDate != "" {
+		if t, err := time.ParseInLocation("2006-01-02", startDate, time.Local); err == nil {
+			query = query.Where("start_time >= ?", t)
+		} else {
+			query = query.Where("start_time >= ?", startDate)
+		}
+	}
+	if endDate := c.Query("end_date"); endDate != "" {
+		if t, err := time.ParseInLocation("2006-01-02", endDate, time.Local); err == nil {
+			query = query.Where("start_time < ?", t.AddDate(0, 0, 1))
+		} else {
+			query = query.Where("start_time <= ?", endDate)
+		}
+	}
+	if direction := c.Query("direction"); direction != "" {
+		query = query.Where("direction = ?", direction)
+	}
+	return query
+}
 
 func (h *Handler) ListCDR(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
@@ -21,28 +49,13 @@ func (h *Handler) ListCDR(c *fiber.Ctx) error {
 	limit, _ := strconv.Atoi(c.Query("limit", "50"))
 	offset := (page - 1) * limit
 
-	// Build query
-	query := h.DB.Where("tenant_id = ?", tenantID)
-
-	// Filters
-	if ext := c.Query("extension"); ext != "" {
-		query = query.Where("caller_id_number = ? OR destination_number = ?", ext, ext)
-	}
-	if startDate := c.Query("start_date"); startDate != "" {
-		query = query.Where("start_stamp >= ?", startDate)
-	}
-	if endDate := c.Query("end_date"); endDate != "" {
-		query = query.Where("start_stamp <= ?", endDate)
-	}
-	if direction := c.Query("direction"); direction != "" {
-		query = query.Where("direction = ?", direction)
-	}
+	query := cdrFilters(h.DB.Where("tenant_id = ?", tenantID), c)
 
 	var total int64
-	query.Model(&models.CallRecord{}).Count(&total)
+	query.Session(&gorm.Session{}).Model(&models.CallRecord{}).Count(&total)
 
 	var records []models.CallRecord
-	query.Order("start_stamp DESC").Offset(offset).Limit(limit).Find(&records)
+	query.Order("start_time DESC").Offset(offset).Limit(limit).Find(&records)
 
 	return c.JSON(fiber.Map{
 		"data":  records,
@@ -72,24 +85,10 @@ func (h *Handler) GetCDR(c *fiber.Ctx) error {
 func (h *Handler) ExportCDR(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
-	query := h.DB.Where("tenant_id = ?", tenantID)
-
-	// Apply same filters as ListCDR
-	if ext := c.Query("extension"); ext != "" {
-		query = query.Where("caller_id_number = ? OR destination_number = ?", ext, ext)
-	}
-	if startDate := c.Query("start_date"); startDate != "" {
-		query = query.Where("start_stamp >= ?", startDate)
-	}
-	if endDate := c.Query("end_date"); endDate != "" {
-		query = query.Where("start_stamp <= ?", endDate)
-	}
-	if direction := c.Query("direction"); direction != "" {
-		query = query.Where("direction = ?", direction)
-	}
+	query := cdrFilters(h.DB.Where("tenant_id = ?", tenantID), c)
 
 	var records []models.CallRecord
-	query.Order("start_stamp DESC").Limit(10000).Find(&records)
+	query.Order("start_time DESC").Limit(10000).Find(&records)
 
 	c.Set("Content-Type", "text/csv")
 	c.Set("Content-Disposition", "attachment; filename=call-records.csv")

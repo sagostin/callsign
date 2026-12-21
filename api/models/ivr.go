@@ -4,6 +4,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -93,7 +94,11 @@ func (f *IVRFlowData) Scan(value interface{}) error {
 	}
 	b, ok := value.([]byte)
 	if !ok {
-		return errors.New("type assertion to []byte failed for IVRFlowData")
+		str, isStr := value.(string) // sqlite returns text
+		if !isStr {
+			return errors.New("type assertion to []byte failed for IVRFlowData")
+		}
+		b = []byte(str)
 	}
 	return json.Unmarshal(b, f)
 }
@@ -157,7 +162,10 @@ type TimeCondition struct {
 	// Extension to reach
 	Extension string `json:"extension" gorm:"index"`
 
-	// Schedule
+	// Schedule. Rules are OR'd time windows; the call goes to the match
+	// destination when any rule matches. Weekdays/StartTime/EndTime are the
+	// older single-window form, used only when Rules is empty.
+	Rules     TimeRules     `json:"rules" gorm:"type:jsonb;default:'[]'"`
 	Timezone  string        `json:"timezone" gorm:"default:'America/New_York'"`
 	Weekdays  pq.Int32Array `json:"weekdays" gorm:"type:integer[]"` // 0=Sun, 1=Mon, etc.
 	StartTime string        `json:"start_time"`                     // HH:MM
@@ -185,6 +193,57 @@ type TimeCondition struct {
 func (t *TimeCondition) BeforeCreate(tx *gorm.DB) error {
 	t.UUID = uuid.New()
 	return nil
+}
+
+// TimeRule is one time window: days of the week (0=Sun … 6=Sat; empty means
+// every day) and an HH:MM range (empty means all day).
+type TimeRule struct {
+	Weekdays  []int  `json:"weekdays"`
+	StartTime string `json:"start_time"`
+	EndTime   string `json:"end_time"`
+}
+
+// TimeRules is a JSONB list of time windows.
+type TimeRules []TimeRule
+
+func (r TimeRules) Value() (driver.Value, error) {
+	if r == nil {
+		return "[]", nil
+	}
+	b, err := json.Marshal(r)
+	return string(b), err
+}
+
+func (r *TimeRules) Scan(value interface{}) error {
+	var b []byte
+	switch v := value.(type) {
+	case nil:
+		*r = nil
+		return nil
+	case []byte:
+		b = v
+	case string:
+		b = []byte(v)
+	default:
+		return fmt.Errorf("TimeRules: unsupported type %T", value)
+	}
+	return json.Unmarshal(b, r)
+}
+
+// EffectiveRules returns the windows to evaluate: Rules, or the single older
+// window when Rules is empty.
+func (t *TimeCondition) EffectiveRules() []TimeRule {
+	if len(t.Rules) > 0 {
+		return t.Rules
+	}
+	if len(t.Weekdays) == 0 && t.StartTime == "" && t.EndTime == "" {
+		return nil
+	}
+	days := make([]int, len(t.Weekdays))
+	for i, d := range t.Weekdays {
+		days[i] = int(d)
+	}
+	return []TimeRule{{Weekdays: days, StartTime: t.StartTime, EndTime: t.EndTime}}
 }
 
 // CallFlow represents a multi-state toggle switch (day/night, or N custom states)
