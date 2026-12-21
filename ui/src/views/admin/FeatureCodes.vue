@@ -148,6 +148,7 @@
               <span class="help-text">For codes with variable parts</span>
             </div>
           </div>
+          <div v-if="numberClash" class="fn-warning">{{ numberClash }}</div>
 
           <div class="form-group">
             <label>Name *</label>
@@ -198,12 +199,17 @@
                   </label>
                 </div>
               </template>
-              <input v-else v-model="form.params[param.key]" class="input-field mono" inputmode="numeric" placeholder="101" />
+              <textarea v-else-if="param.key === 'commands'" v-model="form.params[param.key]" class="input-field mono" rows="4"
+                placeholder="answer&#10;playback ivr/ivr-welcome.wav&#10;transfer 1001 XML ${domain_name}"></textarea>
+              <input v-else-if="param.type === 'text'" v-model="form.params[param.key]" class="input-field"
+                :placeholder="param.key === 'url' ? 'https://example.com/hook?from=${caller_id}' : param.default || ''" />
+              <input v-else v-model="form.params[param.key]" class="input-field mono"
+                :inputmode="param.type === 'digits' ? 'numeric' : 'tel'" placeholder="1001" />
               <span v-if="param.help" class="help-text">{{ param.help }}</span>
             </div>
             <div v-if="needsCapture" class="fn-warning">
-              The mailbox is read from the digits dialled after the code, so set a regex pattern with a capture group,
-              e.g. <code>^\*99(\d+)$</code>.
+              {{ needsCapture }} is read from the digits dialled after the code, so set a regex pattern with a capture group,
+              e.g. <code>{{ capturePatternExample }}</code>.
             </div>
           </div>
 
@@ -215,8 +221,8 @@
           </div>
 
           <!-- Park-specific fields -->
-          <div v-if="form.action === 'park' || form.action === 'park_slot'" class="form-row">
-            <div class="form-group">
+          <div v-if="parkTimeoutShown" class="form-row">
+            <div v-if="!form.function" class="form-group">
               <label>Park Lot Name</label>
               <input v-model="form.park_lot_name" class="input-field" placeholder="default" />
             </div>
@@ -227,7 +233,7 @@
           </div>
 
           <!-- Webhook fields -->
-          <div v-if="form.action === 'webhook'" class="form-row">
+          <div v-if="!form.function && form.action === 'webhook'" class="form-row">
             <div class="form-group flex-2">
               <label>Webhook URL</label>
               <input v-model="form.webhook_url" class="input-field" placeholder="https://example.com/hook" />
@@ -248,7 +254,7 @@
                 <span>Enabled</span>
               </label>
             </div>
-            <div class="form-group checkbox-group" v-if="form.action === 'park'">
+            <div class="form-group checkbox-group" v-if="!form.function && form.action === 'park'">
               <label class="checkbox-label">
                 <input type="checkbox" v-model="form.park_announce" />
                 <span>Announce Slot Number</span>
@@ -287,7 +293,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, onMounted, inject, watch } from 'vue'
 import {
   Plus as PlusIcon, RefreshCw as RefreshCwIcon, Search as SearchIcon,
   Edit as EditIcon, Trash as TrashIcon, ToggleLeft as ToggleLeftIcon,
@@ -296,7 +302,7 @@ import {
   Mic, Users, Webhook, Code, Settings, Package as PackageIcon,
   LogIn, LogOut, Video, Hash
 } from 'lucide-vue-next'
-import { featureCodesAPI } from '../../services/api'
+import { featureCodesAPI, dialCodesAPI } from '../../services/api'
 import { useModules } from '../../services/modules'
 
 const toast = inject('toast')
@@ -338,6 +344,26 @@ const defaultForm = {
 const form = ref({ ...defaultForm })
 const editingId = ref(null)
 
+// Warn while typing when the code (or its pattern) would take a number
+// something else in the tenant already answers. Saving is refused too.
+const numberClash = ref('')
+let clashTimer = null
+watch(() => [showModal.value, form.value.code, form.value.code_regex], ([open, code, regex]) => {
+  clearTimeout(clashTimer)
+  numberClash.value = ''
+  if (!open || !code) return
+  clashTimer = setTimeout(async () => {
+    try {
+      const params = { number: code, exclude_kind: 'feature_code' }
+      if (regex) params.regex = regex
+      if (editingId.value) params.exclude_id = editingId.value
+      const res = await dialCodesAPI.check(params)
+      const c = res.data?.conflicts?.[0]
+      numberClash.value = c ? c.reason : ''
+    } catch { /* a bad pattern is reported on save */ }
+  }, 400)
+})
+
 const actionTypes = [
   { value: 'voicemail', label: 'Voicemail', icon: 'Voicemail' },
   { value: 'call_forward', label: 'Call Forward', icon: 'ArrowRightLeft' },
@@ -360,11 +386,16 @@ const actionTypes = [
   { value: 'custom', label: 'Custom', icon: 'Settings' }
 ]
 
-// Actions that a typed function now covers aren't offered as raw actions.
+// Actions that a typed function now covers aren't offered as raw actions,
+// except the one an untyped code being edited still has (in-call transfer).
 const legacyActionTypes = computed(() => {
   const covered = new Set(functions.value.map(f => f.action))
-  return actionTypes.filter(a => !covered.has(a.value))
+  return actionTypes.filter(a => !covered.has(a.value) || (!form.value.function && a.value === form.value.action))
 })
+
+const parkTimeoutShown = computed(() => form.value.function
+  ? ['park.auto', 'park.slot'].includes(form.value.function)
+  : ['park', 'park_slot'].includes(form.value.action))
 
 const functionByKey = (key) => functions.value.find(f => f.key === key)
 const selectedFunction = computed(() => form.value.function ? functionByKey(form.value.function) : null)
@@ -384,9 +415,21 @@ const visibleParams = computed(() => {
   return fn ? fn.params.filter(p => paramVisible(p, form.value.params)) : []
 })
 
-const needsCapture = computed(() =>
-  selectedFunction.value?.capture && form.value.params.mailbox === 'from_digits' &&
-  !/\((?!\?)/.test(form.value.code_regex || ''))
+// The function's capture ("mailbox number", "extension"...) when a visible
+// option reads the digits after the code but the pattern has no group.
+const needsCapture = computed(() => {
+  const fn = selectedFunction.value
+  if (!fn || /\((?!\?:)/.test(form.value.code_regex || '')) return ''
+  const reads = visibleParams.value.some(p =>
+    p.type === 'enum' && ['from_digits', 'slot'].includes(form.value.params[p.key]))
+  if (!reads) return ''
+  const what = fn.capture || 'The number'
+  return what.charAt(0).toUpperCase() + what.slice(1)
+})
+const capturePatternExample = computed(() => {
+  const code = (form.value.code || '*80').replace(/[*#+]/g, c => '\\' + c)
+  return `^${code}(\\d+)$`
+})
 
 const defaultParams = (fn) => {
   const out = {}
@@ -460,9 +503,12 @@ const loadData = async () => {
       featureCodesAPI.listFunctions().catch(() => ({ data: [] })),
       loadModules(true)
     ])
-    featureCodes.value = codesRes.data || []
-    modules.value = modulesRes.data || []
-    functions.value = Array.isArray(fnRes.data) ? fnRes.data : []
+    // The API interceptor may already have unwrapped {data: [...]}.
+    const list = (res) => Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : []
+    featureCodes.value = list(codesRes)
+    modules.value = list(modulesRes)
+    // Functions without settings come back with params: null.
+    functions.value = list(fnRes).map(fn => ({ ...fn, params: fn.params || [] }))
   } catch (error) {
     toast.error('Failed to load feature codes')
     console.error(error)

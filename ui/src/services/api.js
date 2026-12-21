@@ -328,6 +328,12 @@ export const featureCodesAPI = {
     delete: (id) => api.delete(`/feature-codes/${id}`),
 }
 
+// Is a number (or a code's pattern) free in this tenant? exclude_kind and
+// exclude_id skip the record being edited.
+export const dialCodesAPI = {
+    check: (params) => api.get('/dial-codes/check', { params }),
+}
+
 // =====================
 // Time Conditions API
 // =====================

@@ -46,6 +46,9 @@ func newLimitsFixture(t *testing.T) *limitsFixture {
 		&models.Conference{}, &models.IVRMenu{}, &models.FaxBox{}); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.AutoMigrate(models.NumberModels()...); err != nil {
+		t.Fatal(err)
+	}
 
 	capped := models.TenantProfile{Name: "Capped", MaxExtensions: 1, MaxDevices: 1, MaxQueues: 1,
 		MaxConferences: 1, MaxRingGroups: 1, MaxIVRMenus: 1, MaxVoicemailBoxes: 1, MaxFaxServers: 1, MaxUsers: 1}

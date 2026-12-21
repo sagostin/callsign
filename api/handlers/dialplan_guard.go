@@ -170,3 +170,6 @@ func bodyDetails(c *fiber.Ctx) ([]models.DialplanDetail, error) {
 	}
 	return body.Details, nil
 }
+
+// Custom dialplan feature codes run the same allowlist as tenant dialplans.
+func init() { models.CustomDialplanValidator = checkDialplanAction }

@@ -483,7 +483,20 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - Calls bridged by the IVR, queue and conference engines aren't recorded.
    > - Limit checks aren't atomic, so two simultaneous creates can go one over.
    > - The fax module only gates the API and nav; fax receive isn't built yet.
-3. **Typed feature codes** (2.3): function registry, `params` JSONB with migration from `action`/`action_data`, remove `fc.Code == "*72"`-style fallbacks, make `*99` a real code, move `*1/*2/*82/*83` to in-call bindings, conflict checker, feature-code form rendered from schema.
+3. ✔ **Typed feature codes** (2.3): function registry, `params` JSONB with migration from `action`/`action_data`, remove `fc.Code == "*72"`-style fallbacks, make `*99` a real code, move `*1/*2/*82/*83` to in-call bindings, conflict checker, feature-code form rendered from schema.
+   > **Status (2026-12-21): done, except in-call codes and default tracking (below).** Each item has tests and was checked live on the test stack.
+   > - **Functions:** every dialable action is a typed function with its own settings: voicemail, call forward (on / off / toggle; all, busy, no answer or offline; number asked, dialled after the code or fixed), DND, day/night switch, parking, pickup, intercom, paging, recording, queue agent log in/out, speed dial, conference, go to a number, custom dialplan and webhook. `GET /feature-codes/functions` serves the schemas and the editor renders them.
+   > - **Saving:** settings are checked against the schema. A setting that reads the digits after the code needs a pattern with a capture group. Custom dialplan rows go through the tenant dialplan allowlist on save and again when dialled. Webhooks must be http(s), and caller digits are URL-escaped.
+   > - **Old codes:** codes still on `action` / `action_data` are converted at startup (`MigrateFeatureCodeFunctions`), and the API converts any sent the old way. Handlers no longer test `fc.Code == "*72"`.
+   > - **Fixes found on the way:** most feature code prompts named sound files that don't exist, so callers heard silence. The day/night code changed a value nothing reads. `*82` recorded the feature code call itself. Speed dial ignored the speed dial lists. The feature code page crashed when a function had no settings and never showed the codes.
+   > - **Clash check:** a number or pattern can't be saved when something else in the tenant answers it: extensions (and aliases), ring groups, queues, IVRs, conferences, time conditions, call flows, paging groups, speed dial lists and feature codes, on create and update (409 `number_conflict`). `GET /dial-codes/check` lets forms warn while typing; the feature code editor does. Two patterns are compared by sampling up to 3 digits after their prefixes. A speed dial list is served by the speed dial code with its prefix, so those two don't clash.
+   >
+   > **Left open:**
+   > - In-call codes: `*1`/`*2` (transfer) are still stored as dialable codes and do nothing when dialled. They need `bind_meta_app` bindings.
+   > - Default tracking: `template_key`, a "differs from default" badge, reset to default, and pushing new defaults to tenants.
+   > - Provisioning a module's default codes doesn't run the clash check.
+   > - A call flow's own `feature_code` field is matched by the day/night code, but isn't routed as a code by itself.
+   > - Paging bridges all members at once; the first to answer ends the page for the others (unchanged; FusionPBX pages through a conference).
 4. **Destination registry + shared picker** (2.4), with "where used" lookups.
 5. **Settings inheritance** (2.2), starting with voicemail and call-handling settings.
 6. **Tenant wizard + setup checklist** (section 4).

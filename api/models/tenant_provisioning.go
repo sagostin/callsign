@@ -97,7 +97,8 @@ var allModules = []moduleDefinition{
 		Label:       "Call Parking",
 		Description: "Valet park, directed park, and park retrieval",
 		Templates: []featureCodeTemplate{
-			{Code: "*56", Name: "Valet Park", Action: FCActionPark, Order: 50},
+			{Code: "*56", Name: "Valet Park", Action: FCActionPark, Function: FnParkAuto,
+				Params: FeatureParams{"lot": "default", "announce": "yes"}, Order: 50},
 			{Code: "*57", CodeRegex: `^\*57(\d{2})$`, Name: "Park to Slot", Action: FCActionParkSlot, Order: 51},
 			{Code: "*58", CodeRegex: `^\*58(\d{2})$`, Name: "Retrieve from Slot", Action: FCActionParkRetrieve, Order: 52},
 		},
@@ -262,6 +263,11 @@ func ProvisionFeatureCodes(db *gorm.DB, tenantID uint, modules []FeatureCodeModu
 					Order:       tmpl.Order,
 					Enabled:     true,
 				}
+				if fc.Function == "" {
+					if fnKey, params := fc.TypedFunction(); fnKey != "" {
+						fc.Function, fc.Params, fc.ActionData = fnKey, params, ""
+					}
+				}
 				if err := tx.Create(&fc).Error; err != nil {
 					return fmt.Errorf("failed to create feature code %s for tenant %d: %w",
 						tmpl.Code, tenantID, err)
@@ -375,6 +381,42 @@ func MigrateVoicemailFeatureCodes(db *gorm.DB) error {
 	}
 	if len(legacy) > 0 || len(tenantIDs) > 0 {
 		log.Infof("Voicemail feature codes: %d moved to typed functions", len(legacy))
+	}
+	return nil
+}
+
+// MigrateFeatureCodeFunctions stores every code that still uses the old
+// action + action_data form as a typed function (see TypedFunction). Safe
+// to run on every startup; codes with no typed form (in-call transfer,
+// Lua) are left alone. Params aren't re-validated: a legacy code that was
+// incomplete before (a webhook without a URL) stays incomplete, and shows
+// as such in the editor.
+func MigrateFeatureCodeFunctions(db *gorm.DB) error {
+	var legacy []FeatureCode
+	if err := db.Where("function IS NULL OR function = ''").Find(&legacy).Error; err != nil {
+		return err
+	}
+	moved := 0
+	for i := range legacy {
+		fc := &legacy[i]
+		fnKey, params := fc.TypedFunction()
+		if fnKey == "" {
+			continue
+		}
+		fn, _ := LookupFeatureFunction(fnKey)
+		if err := db.Model(&FeatureCode{}).Where("id = ?", fc.ID).
+			UpdateColumns(map[string]interface{}{
+				"function":    fnKey,
+				"params":      params,
+				"action":      fn.Action,
+				"action_data": "",
+			}).Error; err != nil {
+			return err
+		}
+		moved++
+	}
+	if moved > 0 {
+		log.Infof("Feature codes: %d moved to typed functions", moved)
 	}
 	return nil
 }

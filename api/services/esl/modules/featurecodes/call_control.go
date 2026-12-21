@@ -3,122 +3,76 @@ package featurecodes
 import (
 	"callsign/models"
 	"fmt"
+	"strings"
 
 	log "github.com/sirupsen/logrus"
 )
 
-// handlePickup handles call pickup (group and directed)
+// handlePickup answers a ringing call: in the caller's pickup group, or at
+// one extension.
 func handlePickup(ctx *ExecutionContext) {
-	fc := ctx.FeatureCode
-
-	// Check for directed pickup with extension in code (e.g., **1001)
-	ext := ctx.GetCapture("ext")
-	if ext == "" {
-		ext = ctx.GetCapture("1")
-	}
-
-	if ext != "" {
-		// Directed pickup of specific extension
-		ctx.Conn.Execute("intercept", fmt.Sprintf("-bleg %s@%s", ext, ctx.Domain), true)
-		log.WithField("target", ext).Info("Directed pickup")
-		return
-	}
-
-	// Check if this is group pickup (*8) or directed (**)
-	if fc.Code == "*8" || fc.ActionData == "group" {
-		// Group pickup - pickup any ringing call in the same pickup group
+	if ctx.Function == models.FnPickupGroup {
 		ctx.Conn.Execute("pickup", fmt.Sprintf("%s@%s", ctx.CallerID, ctx.Domain), true)
 		log.Info("Group pickup")
-	} else {
-		// Directed pickup - prompt for extension
-		ctx.Conn.Execute("playback", "ivr/ivr-enter_ext.wav", true)
-		ev, _ := ctx.Conn.Execute("read", "2 6 tone_stream://%(250,50,440) ext 5000 #", true)
-		targetExt := ev.Get("Variable_ext")
-		if targetExt != "" {
-			ctx.Conn.Execute("intercept", fmt.Sprintf("-bleg %s@%s", targetExt, ctx.Domain), true)
-			log.WithField("target", targetExt).Info("Directed pickup")
-		}
+		return
 	}
+	ext := ctx.target("extension", promptEnterExt, 10)
+	if ext == "" {
+		ctx.Conn.Execute("playback", promptInvalid, true)
+		return
+	}
+	ctx.Conn.Execute("intercept", fmt.Sprintf("-bleg %s@%s", ext, ctx.Domain), true)
+	log.WithField("target", ext).Info("Directed pickup")
 }
 
-// handleIntercom handles intercom calls (auto-answer)
+// autoAnswer asks the called phone to answer on speaker.
+func autoAnswer(ctx *ExecutionContext) {
+	ctx.Conn.Execute("set", "sip_auto_answer=true", true)
+	ctx.Conn.Execute("set", "sip_h_Alert-Info=<http://0.0.0.0>;info=alert-autoanswer;delay=0", true)
+	ctx.Conn.Execute("set", "sip_h_Call-Info=<sip:0.0.0.0>;answer-after=0", true)
+}
+
+// handleIntercom calls an extension that answers automatically.
 func handleIntercom(ctx *ExecutionContext) {
-	fc := ctx.FeatureCode
-
-	// Get target extension from capture or prompt
-	ext := ctx.GetCapture("ext")
+	ext := ctx.target("extension", promptEnterExt, 10)
 	if ext == "" {
-		ext = ctx.GetCapture("1")
+		ctx.Conn.Execute("playback", promptInvalid, true)
+		return
 	}
-	if ext == "" {
-		ext = fc.ActionData
-	}
-
-	if ext == "" {
-		ctx.Conn.Execute("playback", "ivr/ivr-enter_ext.wav", true)
-		ev, _ := ctx.Conn.Execute("read", "2 6 tone_stream://%(250,50,440) ext 5000 #", true)
-		ext = ev.Get("Variable_ext")
-	}
-
-	if ext != "" {
-		// Set auto-answer headers
-		ctx.Conn.Execute("set", "sip_auto_answer=true", true)
-		ctx.Conn.Execute("set", "sip_h_Alert-Info=<http://0.0.0.0>;info=alert-autoanswer;delay=0", true)
-		ctx.Conn.Execute("set", "sip_h_Call-Info=<sip:0.0.0.0>;answer-after=0", true)
-
-		// Bridge to target
-		ctx.Conn.Execute("bridge", fmt.Sprintf("user/%s@%s", ext, ctx.Domain), true)
-
-		log.WithField("target", ext).Info("Intercom call")
-	}
+	autoAnswer(ctx)
+	ctx.Conn.Execute("bridge", fmt.Sprintf("user/%s@%s", ext, ctx.Domain), true)
+	log.WithField("target", ext).Info("Intercom call")
 }
 
-// handlePageGroup handles paging to a group
+// handlePageGroup pages every phone of a paging group. The group is found
+// by its extension; legacy codes name it by GroupID.
 func handlePageGroup(ctx *ExecutionContext) {
-	fc := ctx.FeatureCode
-
-	// Get group ID from feature code or capture
-	var groupID uint
-	if fc.GroupID != nil {
-		groupID = *fc.GroupID
-	}
-
-	// Get paging group from database
 	var group models.PageGroup
-	if err := ctx.DB.Where("id = ? AND tenant_id = ?", groupID, ctx.TenantID).First(&group).Error; err != nil {
-		ctx.Conn.Execute("playback", "ivr/ivr-invalid_selection.wav", true)
+	found := false
+	if number := ctx.target("group", promptEnterExt, 10); number != "" {
+		found = ctx.DB.Where("tenant_id = ? AND extension = ?", ctx.TenantID, number).
+			First(&group).Error == nil
+	} else if gid := ctx.FeatureCode.GroupID; gid != nil {
+		found = ctx.DB.Where("tenant_id = ? AND id = ?", ctx.TenantID, *gid).
+			First(&group).Error == nil
+	}
+	if !found {
+		ctx.Conn.Execute("playback", promptInvalid, true)
 		return
 	}
 
-	// Set paging headers
-	ctx.Conn.Execute("set", "sip_auto_answer=true", true)
-	ctx.Conn.Execute("set", "sip_h_Alert-Info=<http://0.0.0.0>;info=alert-autoanswer;delay=0", true)
-
-	// Get members
 	var members []models.PageGroupDestination
-	ctx.DB.Where("page_group_id = ?", groupID).Find(&members)
-
-	// Build dial string for all members
-	dialStrings := []string{}
-	for _, member := range members {
-		dialStrings = append(dialStrings, fmt.Sprintf("user/%s@%s", member.Destination, ctx.Domain))
-	}
-
-	if len(dialStrings) > 0 {
-		// Page all members simultaneously
-		ctx.Conn.Execute("bridge", fmt.Sprintf("{ignore_early_media=true}%s",
-			joinDialStrings(dialStrings, ",")), true)
-	}
-}
-
-// joinDialStrings joins dial strings with separator
-func joinDialStrings(strings []string, sep string) string {
-	result := ""
-	for i, s := range strings {
-		if i > 0 {
-			result += sep
+	ctx.DB.Where("page_group_id = ?", group.ID).Find(&members)
+	var legs []string
+	for _, m := range members {
+		if m.Destination != "" && m.Destination != ctx.CallerID {
+			legs = append(legs, fmt.Sprintf("user/%s@%s", m.Destination, ctx.Domain))
 		}
-		result += s
 	}
-	return result
+	if len(legs) == 0 {
+		ctx.Conn.Execute("playback", promptCannotComplete, true)
+		return
+	}
+	autoAnswer(ctx)
+	ctx.Conn.Execute("bridge", "{ignore_early_media=true}"+strings.Join(legs, ","), true)
 }

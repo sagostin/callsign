@@ -89,6 +89,9 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 	if resp, blocked := enforceLimit(c, h.DB, tenantID, models.LimitExtensions, 1); blocked {
 		return resp
 	}
+	if resp, blocked := rejectNumberConflict(c, h.DB, tenantID, models.LiteralCandidate(models.NumberKindExtension, 0, input.Extension)); blocked {
+		return resp
+	}
 
 	// Generate password if not provided
 	password := input.Password
@@ -229,6 +232,22 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "UpdateExtension: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+
+	// A changed number (or re-enabling) must not collide with another
+	// number of the tenant.
+	if input.Extension != nil || input.Enabled != nil {
+		newExt, newEnabled := ext.Extension, ext.Enabled
+		if input.Extension != nil {
+			newExt = *input.Extension
+		}
+		if input.Enabled != nil {
+			newEnabled = *input.Enabled
+		}
+		if resp, blocked := h.rejectChangedNumbers(c, ext.TenantID, models.NumberKindExtension, ext.ID,
+			[]string{ext.Extension, ext.NumberAlias}, []string{newExt, ext.NumberAlias}, ext.Enabled, newEnabled); blocked {
+			return resp
+		}
 	}
 
 	// Update fields from input if they are present (not nil)
@@ -954,6 +973,9 @@ func (h *Handler) CreateIVRMenu(c *fiber.Ctx) error {
 	if resp, blocked := enforceLimit(c, h.DB, menu.TenantID, models.LimitIVRMenus, 1); blocked {
 		return resp
 	}
+	if resp, blocked := rejectNumberConflict(c, h.DB, menu.TenantID, models.LiteralCandidate(models.NumberKindIVR, 0, menu.Extension)); blocked {
+		return resp
+	}
 
 	if err := h.DB.Create(&menu).Error; err != nil {
 		h.logError("API", "CreateIVRMenu: Failed to create IVR menu", h.reqFields(c, nil))
@@ -997,9 +1019,14 @@ func (h *Handler) UpdateIVRMenu(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "IVR menu not found"})
 	}
 
+	beforeExt, wasEnabled := menu.Extension, menu.Enabled
 	if err := bindRecord(c, &menu); err != nil {
 		h.logWarn("API", "UpdateIVRMenu: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+	if resp, blocked := h.rejectChangedNumbers(c, menu.TenantID, models.NumberKindIVR, menu.ID,
+		[]string{beforeExt}, []string{menu.Extension}, wasEnabled, menu.Enabled); blocked {
+		return resp
 	}
 
 	if err := h.DB.Save(&menu).Error; err != nil {
@@ -1397,6 +1424,11 @@ func (h *Handler) CreateQueue(c *fiber.Ctx) error {
 	if resp, blocked := enforceLimit(c, h.DB, tenantID, models.LimitQueues, 1); blocked {
 		return resp
 	}
+	if input.Extension != nil {
+		if resp, blocked := rejectNumberConflict(c, h.DB, tenantID, models.LiteralCandidate(models.NumberKindQueue, 0, *input.Extension)); blocked {
+			return resp
+		}
+	}
 
 	queue := models.Queue{TenantID: tenantID}
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
@@ -1467,6 +1499,11 @@ func (h *Handler) UpdateQueue(c *fiber.Ctx) error {
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "UpdateQueue: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+	if resp, blocked := h.rejectChangedNumbers(c, tenantID, models.NumberKindQueue, queue.ID,
+		[]string{queue.Extension}, []string{derefOr(input.Extension, queue.Extension)},
+		queue.Enabled, derefOr(input.Enabled, queue.Enabled)); blocked {
+		return resp
 	}
 
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
@@ -1909,6 +1946,11 @@ func (h *Handler) CreateRingGroup(c *fiber.Ctx) error {
 	if resp, blocked := enforceLimit(c, h.DB, tenantID, models.LimitRingGroups, 1); blocked {
 		return resp
 	}
+	if input.Extension != nil {
+		if resp, blocked := rejectNumberConflict(c, h.DB, tenantID, models.LiteralCandidate(models.NumberKindRingGroup, 0, *input.Extension)); blocked {
+			return resp
+		}
+	}
 
 	rg := models.RingGroup{TenantID: tenantID, Strategy: models.RingStrategySimultaneous, RingTimeout: 30, Enabled: true, SkipBusyMembers: true}
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
@@ -1983,6 +2025,11 @@ func (h *Handler) UpdateRingGroup(c *fiber.Ctx) error {
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "UpdateRingGroup: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+	if resp, blocked := h.rejectChangedNumbers(c, tenantID, models.NumberKindRingGroup, rg.ID,
+		[]string{rg.Extension}, []string{derefOr(input.Extension, rg.Extension)},
+		rg.Enabled, derefOr(input.Enabled, rg.Enabled)); blocked {
+		return resp
 	}
 
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
@@ -2069,6 +2116,9 @@ func (h *Handler) CreateConference(c *fiber.Ctx) error {
 	if resp, blocked := enforceLimit(c, h.DB, conf.TenantID, models.LimitConferences, 1); blocked {
 		return resp
 	}
+	if resp, blocked := rejectNumberConflict(c, h.DB, conf.TenantID, models.LiteralCandidate(models.NumberKindConference, 0, conf.Extension)); blocked {
+		return resp
+	}
 
 	if err := h.DB.Create(&conf).Error; err != nil {
 		h.logError("API", "CreateConference: Failed to create conference", h.reqFields(c, nil))
@@ -2112,9 +2162,14 @@ func (h *Handler) UpdateConference(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conference not found"})
 	}
 
+	beforeExt, wasEnabled := conf.Extension, conf.Enabled
 	if err := bindRecord(c, &conf); err != nil {
 		h.logWarn("API", "UpdateConference: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+	if resp, blocked := h.rejectChangedNumbers(c, conf.TenantID, models.NumberKindConference, conf.ID,
+		[]string{beforeExt}, []string{conf.Extension}, wasEnabled, conf.Enabled); blocked {
+		return resp
 	}
 
 	if err := h.DB.Save(&conf).Error; err != nil {
@@ -2452,6 +2507,9 @@ func (h *Handler) CreateSpeedDialGroup(c *fiber.Ctx) error {
 	if group.Entries == nil {
 		group.Entries = models.SpeedDialEntries{}
 	}
+	if resp, blocked := rejectNumberConflict(c, h.DB, tenantID, models.SpeedDialCandidate(0, group.Prefix, group.Entries)); blocked {
+		return resp
+	}
 
 	if err := h.DB.Create(&group).Error; err != nil {
 		h.logError("API", "CreateSpeedDialGroup: Failed to create speed dial group", h.reqFields(c, nil))
@@ -2487,6 +2545,12 @@ func (h *Handler) UpdateSpeedDialGroup(c *fiber.Ctx) error {
 	var input models.SpeedDialGroup
 	if err := c.BodyParser(&input); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	if resp, blocked := h.rejectChangedCandidate(c, tenantID,
+		models.SpeedDialCandidate(group.ID, group.Prefix, group.Entries), models.SpeedDialCandidate(group.ID, input.Prefix, input.Entries),
+		group.Enabled, input.Enabled); blocked {
+		return resp
 	}
 
 	group.Name = input.Name
@@ -2525,89 +2589,15 @@ func (h *Handler) DeleteSpeedDialGroup(c *fiber.Ctx) error {
 // Dial Code Collision Check
 // =====================
 
-// checkDialCodeConflict checks if a dial code is in use by any entity for the given tenant
+// checkDialCodeConflict reports the first tenant number that code collides
+// with, as {"type", "name"}, or nil. It uses models.FindNumberConflicts, so
+// it also catches feature code patterns (e.g. *0N against ^\*0(\d)$).
 func (h *Handler) checkDialCodeConflict(tenantID uint, code string, currentType string, currentID uint) map[string]string {
-	// Check extensions
-	var ext models.Extension
-	query := h.DB.Where("tenant_id = ? AND (extension = ? OR number_alias = ?)", tenantID, code, code)
-	if currentType == "extension" && currentID > 0 {
-		query = query.Where("id != ?", currentID)
+	conflicts, err := models.FindNumberConflicts(h.DB, tenantID, models.LiteralCandidate(currentType, currentID, code))
+	if err != nil || len(conflicts) == 0 {
+		return nil
 	}
-	if query.First(&ext).Error == nil {
-		return map[string]string{"type": "extension", "name": ext.EffectiveCallerIDName}
-	}
-
-	// Check IVR menus
-	var ivr models.IVRMenu
-	query = h.DB.Where("tenant_id = ? AND extension = ?", tenantID, code)
-	if currentType == "ivr" && currentID > 0 {
-		query = query.Where("id != ?", currentID)
-	}
-	if query.First(&ivr).Error == nil {
-		return map[string]string{"type": "ivr", "name": ivr.Name}
-	}
-
-	// Check queues
-	var queue models.Queue
-	query = h.DB.Where("tenant_id = ? AND extension = ?", tenantID, code)
-	if currentType == "queue" && currentID > 0 {
-		query = query.Where("id != ?", currentID)
-	}
-	if query.First(&queue).Error == nil {
-		return map[string]string{"type": "queue", "name": queue.Name}
-	}
-
-	// Check conferences
-	var conf models.Conference
-	query = h.DB.Where("tenant_id = ? AND extension = ?", tenantID, code)
-	if currentType == "conference" && currentID > 0 {
-		query = query.Where("id != ?", currentID)
-	}
-	if query.First(&conf).Error == nil {
-		return map[string]string{"type": "conference", "name": conf.Name}
-	}
-
-	// Check ring groups
-	var rg models.RingGroup
-	query = h.DB.Where("tenant_id = ? AND extension = ?", tenantID, code)
-	if currentType == "ring_group" && currentID > 0 {
-		query = query.Where("id != ?", currentID)
-	}
-	if query.First(&rg).Error == nil {
-		return map[string]string{"type": "ring_group", "name": rg.Name}
-	}
-
-	// Check time conditions
-	var tc models.TimeCondition
-	query = h.DB.Where("tenant_id = ? AND extension = ?", tenantID, code)
-	if currentType == "time_condition" && currentID > 0 {
-		query = query.Where("id != ?", currentID)
-	}
-	if query.First(&tc).Error == nil {
-		return map[string]string{"type": "time_condition", "name": tc.Name}
-	}
-
-	// Check call flows (toggles)
-	var cf models.CallFlow
-	query = h.DB.Where("tenant_id = ? AND (extension = ? OR feature_code = ?)", tenantID, code, code)
-	if currentType == "call_flow" && currentID > 0 {
-		query = query.Where("id != ?", currentID)
-	}
-	if query.First(&cf).Error == nil {
-		return map[string]string{"type": "call_flow", "name": cf.Name}
-	}
-
-	// Check feature codes
-	var fc models.FeatureCode
-	query = h.DB.Where("(tenant_id = ? OR tenant_id IS NULL) AND (code = ? OR extension = ?)", tenantID, code, code)
-	if currentType == "feature_code" && currentID > 0 {
-		query = query.Where("id != ?", currentID)
-	}
-	if query.First(&fc).Error == nil {
-		return map[string]string{"type": "feature_code", "name": fc.Name}
-	}
-
-	return nil
+	return map[string]string{"type": conflicts[0].Kind, "name": conflicts[0].Name, "reason": conflicts[0].Reason}
 }
 
 // CheckDialCode is a public endpoint for UI to validate dial codes

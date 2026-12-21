@@ -35,6 +35,9 @@ func (h *Handler) CreatePageGroup(c *fiber.Ctx) error {
 	}
 
 	group.TenantID = tenantID
+	if resp, blocked := rejectNumberConflict(c, h.DB, tenantID, models.LiteralCandidate(models.NumberKindPageGroup, 0, group.Extension)); blocked {
+		return resp
+	}
 
 	if err := h.DB.Create(&group).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -67,11 +70,16 @@ func (h *Handler) UpdatePageGroup(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Page group not found"})
 	}
 
+	beforeExt, wasEnabled := group.Extension, group.Enabled
 	if err := bindRecord(c, &group); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
 	group.TenantID = tenantID
+	if resp, blocked := h.rejectChangedNumbers(c, tenantID, models.NumberKindPageGroup, group.ID,
+		[]string{beforeExt}, []string{group.Extension}, wasEnabled, group.Enabled); blocked {
+		return resp
+	}
 	h.DB.Save(&group)
 	return c.JSON(group)
 }

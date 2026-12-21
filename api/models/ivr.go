@@ -299,8 +299,13 @@ func (d *CallFlowDestinations) Scan(value interface{}) error {
 		*d = CallFlowDestinations{}
 		return nil
 	}
-	b, ok := value.([]byte)
-	if !ok {
+	var b []byte
+	switch v := value.(type) {
+	case []byte:
+		b = v
+	case string: // sqlite returns JSON columns as text
+		b = []byte(v)
+	default:
 		return errors.New("type assertion to []byte failed")
 	}
 	return json.Unmarshal(b, d)
