@@ -3,8 +3,10 @@ package models
 import (
 	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 )
 
 // A feature function is what a feature code does, with typed options. The
@@ -56,6 +58,24 @@ func (p *FeatureParams) Scan(value interface{}) error {
 const (
 	FnVoicemailCheck   = "voicemail.check"
 	FnVoicemailDeposit = "voicemail.deposit"
+	FnCallForwardSet   = "call_forward.set"
+	FnDNDSet           = "dnd.set"
+	FnCallFlowToggle   = "call_flow.toggle"
+	FnParkAuto         = "park.auto"
+	FnParkSlot         = "park.slot"
+	FnParkRetrieve     = "park.retrieve"
+	FnPickupGroup      = "pickup.group"
+	FnPickupDirected   = "pickup.directed"
+	FnIntercom         = "intercom.call"
+	FnPageGroup        = "page.group"
+	FnRecordingSet     = "recording.set"
+	FnQueueLogin       = "queue.login"
+	FnQueueLogout      = "queue.logout"
+	FnSpeedDial        = "speed_dial.dial"
+	FnConferenceJoin   = "conference.join"
+	FnGoTo             = "goto.destination"
+	FnCustomDialplan   = "custom.dialplan"
+	FnWebhook          = "webhook.call"
 )
 
 // ParamType is the kind of value a param holds.
@@ -64,6 +84,12 @@ type ParamType string
 const (
 	ParamEnum   ParamType = "enum"
 	ParamDigits ParamType = "digits"
+	// ParamDialable is a number the tenant's dialplan can route: digits,
+	// *, # and a leading +.
+	ParamDialable ParamType = "dialable"
+	// ParamText is free text (a lot name, a URL, dialplan rows); each
+	// function's handler validates what it means.
+	ParamText ParamType = "text"
 )
 
 // ParamOption is one choice of an enum param.
@@ -99,7 +125,50 @@ type FeatureFunction struct {
 	Capture string `json:"capture,omitempty"`
 }
 
-var mailboxDigits = regexp.MustCompile(`^\d{1,15}$`)
+var (
+	mailboxDigits  = regexp.MustCompile(`^\d{1,15}$`)
+	dialableDigits = regexp.MustCompile(`^\+?[0-9*#]{1,32}$`)
+)
+
+// CustomDialplanValidator checks one custom.dialplan application against the
+// tenant dialplan allowlist. The handlers package (dialplan_guard) sets it
+// at startup; while nil, custom codes are refused.
+var CustomDialplanValidator func(app, data, domain string) error
+
+func modeParam(label string) FunctionParam {
+	return FunctionParam{
+		Key: "mode", Label: label, Type: ParamEnum, Default: "toggle",
+		Options: []ParamOption{
+			{Value: "enable", Label: "Turn on"},
+			{Value: "disable", Label: "Turn off"},
+			{Value: "toggle", Label: "Toggle", Help: "Turns it on if it's off, off if it's on."},
+		},
+	}
+}
+
+// targetParams is a "which number" choice: dialled after the code, asked
+// for, or fixed. Captures need a pattern with a group, e.g. ^\*80(\d+)$.
+func targetParams(key, label string, withFixed bool, def string) []FunctionParam {
+	opts := []ParamOption{
+		{Value: "from_digits", Label: "Dialled after the code", Help: "The code needs a pattern with a capture group."},
+		{Value: "ask", Label: "Ask the caller"},
+	}
+	params := []FunctionParam{{Key: key, Label: label, Type: ParamEnum, Default: def}}
+	if withFixed {
+		opts = append(opts, ParamOption{Value: "fixed", Label: "A specific number"})
+		params = append(params, FunctionParam{
+			Key: "fixed_" + key, Label: label + " number", Type: ParamDialable,
+			ShowWhen: map[string][]string{key: {"fixed"}},
+		})
+	}
+	params[0].Options = opts
+	return params
+}
+
+func lotParam() FunctionParam {
+	return FunctionParam{Key: "lot", Label: "Parking lot", Type: ParamText, Default: "default",
+		Help: "Lots keep separate slot numbers. Most tenants need only \"default\"."}
+}
 
 var featureFunctions = []FeatureFunction{
 	{
@@ -166,10 +235,171 @@ var featureFunctions = []FeatureFunction{
 			},
 		},
 	},
+	{
+		Key: FnCallForwardSet, Action: FCActionCallForward,
+		Label: "Call forward", Description: "Forward the caller's extension, or stop forwarding.",
+		Params: []FunctionParam{
+			modeParam("Forwarding"),
+			{
+				Key: "type", Label: "Which calls", Type: ParamEnum, Default: "all",
+				Options: []ParamOption{
+					{Value: "all", Label: "All calls"},
+					{Value: "busy", Label: "When busy"},
+					{Value: "no_answer", Label: "When not answered"},
+					{Value: "not_registered", Label: "When the phone is offline"},
+				},
+			},
+			{
+				Key: "destination", Label: "Forward to", Type: ParamEnum, Default: "ask",
+				Help: "Used when forwarding is turned on.",
+				Options: []ParamOption{
+					{Value: "ask", Label: "Ask the caller", Help: "Toggle asks only when the extension has no saved number."},
+					{Value: "from_digits", Label: "Dialled after the code", Help: "e.g. *721005. The code needs a capture group."},
+					{Value: "fixed", Label: "A specific number"},
+				},
+			},
+			{Key: "fixed_destination", Label: "Forward-to number", Type: ParamDialable,
+				ShowWhen: map[string][]string{"destination": {"fixed"}}},
+		},
+	},
+	{
+		Key: FnDNDSet, Action: FCActionDND,
+		Label: "Do not disturb", Description: "Stop the caller's extension ringing; callers follow its busy handling.",
+		Params: []FunctionParam{modeParam("Do not disturb")},
+	},
+	{
+		Key: FnCallFlowToggle, Action: FCActionCallFlowToggle,
+		Label: "Switch a call flow", Description: "Move a call flow (day/night switch) to its next mode.",
+		Params: []FunctionParam{
+			{Key: "call_flow", Label: "Call flow", Type: ParamEnum, Default: "ask",
+				Options: []ParamOption{
+					{Value: "from_digits", Label: "Dialled after the code", Help: "The call flow's extension, e.g. *67300 switches the flow on 300."},
+					{Value: "ask", Label: "Ask the caller", Help: "Skipped when the tenant has only one call flow."},
+					{Value: "fixed", Label: "A specific call flow"},
+					{Value: "all", Label: "Every call flow of the tenant"},
+				}},
+			{Key: "fixed_call_flow", Label: "Call flow extension", Type: ParamDialable,
+				ShowWhen: map[string][]string{"call_flow": {"fixed"}}},
+		},
+		Capture: "call flow extension",
+	},
+	{
+		Key: FnParkAuto, Action: FCActionPark,
+		Label: "Park (next free slot)", Description: "Park the call in the first free slot and announce it.",
+		Params: []FunctionParam{lotParam(),
+			{Key: "announce", Label: "Announce the slot", Type: ParamEnum, Default: "yes",
+				Options: []ParamOption{{Value: "yes", Label: "Yes"}, {Value: "no", Label: "No"}}}},
+	},
+	{
+		Key: FnParkSlot, Action: FCActionParkSlot,
+		Label: "Park in a slot", Description: "Park the call in a chosen slot.",
+		Params:  append(targetParams("slot", "Slot", true, "from_digits"), lotParam()),
+		Capture: "slot number",
+	},
+	{
+		Key: FnParkRetrieve, Action: FCActionParkRetrieve,
+		Label: "Pick up a parked call", Description: "Connect to the call parked in a slot.",
+		Params:  append(targetParams("slot", "Slot", true, "from_digits"), lotParam()),
+		Capture: "slot number",
+	},
+	{
+		Key: FnPickupGroup, Action: FCActionPickup,
+		Label: "Group pickup", Description: "Answer a call ringing in the caller's pickup group.",
+	},
+	{
+		Key: FnPickupDirected, Action: FCActionPickup,
+		Label: "Directed pickup", Description: "Answer a call ringing at a given extension.",
+		Params:  targetParams("extension", "Extension", false, "from_digits"),
+		Capture: "extension",
+	},
+	{
+		Key: FnIntercom, Action: FCActionIntercom,
+		Label: "Intercom", Description: "Call an extension that answers automatically on speaker.",
+		Params:  targetParams("extension", "Extension", true, "from_digits"),
+		Capture: "extension",
+	},
+	{
+		Key: FnPageGroup, Action: FCActionPageGroup,
+		Label: "Page a group", Description: "One-way announcement to every phone in a paging group.",
+		Params:  targetParams("group", "Paging group", true, "ask"),
+		Capture: "paging group extension",
+	},
+	{
+		Key: FnRecordingSet, Module: ModuleRecording, Action: FCActionRecord,
+		Label: "Call recording", Description: "Turn automatic recording of the caller's calls on or off.",
+		Params: []FunctionParam{modeParam("Recording")},
+	},
+	{
+		Key: FnQueueLogin, Module: ModuleCallCenter, Action: FCActionQueueLogin,
+		Label: "Agent log in", Description: "Make the caller available in every queue they're an agent of.",
+	},
+	{
+		Key: FnQueueLogout, Module: ModuleCallCenter, Action: FCActionQueueLogout,
+		Label: "Agent log out", Description: "Stop queue calls to the caller.",
+	},
+	{
+		Key: FnSpeedDial, Action: FCActionSpeedDial,
+		Label: "Speed dial", Description: "Dial a saved number by its slot.",
+		Params: []FunctionParam{
+			{Key: "target", Label: "Number", Type: ParamEnum, Default: "slot",
+				Options: []ParamOption{
+					{Value: "slot", Label: "From the speed dial list", Help: "The digits after the code pick the slot in the tenant's speed dial list with this code as its prefix."},
+					{Value: "fixed", Label: "A specific number"},
+				}},
+			{Key: "fixed_target", Label: "Number to dial", Type: ParamDialable,
+				ShowWhen: map[string][]string{"target": {"fixed"}}},
+		},
+		Capture: "slot",
+	},
+	{
+		Key: FnConferenceJoin, Module: ModuleConference, Action: FCActionConference,
+		Label: "Join a conference", Description: "Go to a conference room.",
+		Params: []FunctionParam{
+			{Key: "room", Label: "Room", Type: ParamEnum, Default: "own",
+				Options: []ParamOption{
+					{Value: "own", Label: "The room numbered like the caller's extension"},
+					{Value: "from_digits", Label: "Dialled after the code"},
+					{Value: "ask", Label: "Ask the caller"},
+					{Value: "fixed", Label: "A specific room"},
+				}},
+			{Key: "fixed_room", Label: "Room extension", Type: ParamDialable,
+				ShowWhen: map[string][]string{"room": {"fixed"}}},
+		},
+		Capture: "room",
+	},
+	{
+		Key: FnGoTo, Action: FCActionTransfer,
+		Label: "Go to a number", Description: "Send the caller to any number the tenant can dial: an extension, a queue, an IVR, an outside number.",
+		Params: []FunctionParam{{Key: "destination", Label: "Destination", Type: ParamDialable}},
+	},
+	{
+		Key: FnCustomDialplan, Action: FCActionCustom,
+		Label: "Custom dialplan", Description: "Run FreeSWITCH applications, one \"application data\" per line. Only allowed applications run.",
+		Params: []FunctionParam{{Key: "commands", Label: "Applications", Type: ParamText,
+			Help: "One per line, e.g. \"playback ivr/ivr-welcome.wav\". ${caller_id}, ${domain} and captures like ${1} are filled in."}},
+	},
+	{
+		Key: FnWebhook, Action: FCActionWebhook,
+		Label: "Call a webhook", Description: "Request a URL, then play a confirmation tone.",
+		Params: []FunctionParam{
+			{Key: "url", Label: "URL", Type: ParamText, Help: "http(s) only. ${caller_id}, ${domain}, ${code}, ${uuid} and captures are filled in."},
+			{Key: "method", Label: "Method", Type: ParamEnum, Default: "GET",
+				Options: []ParamOption{{Value: "GET", Label: "GET"}, {Value: "POST", Label: "POST"}}},
+		},
+	},
 }
 
 // FeatureFunctions returns the function registry.
-func FeatureFunctions() []FeatureFunction { return featureFunctions }
+func FeatureFunctions() []FeatureFunction {
+	out := make([]FeatureFunction, len(featureFunctions))
+	for i, f := range featureFunctions {
+		if f.Params == nil {
+			f.Params = []FunctionParam{} // JSON [] rather than null
+		}
+		out[i] = f
+	}
+	return out
+}
 
 // LookupFeatureFunction returns a function by key.
 func LookupFeatureFunction(key string) (FeatureFunction, bool) {
@@ -237,10 +467,24 @@ func (f FeatureFunction) NormalizeParams(in FeatureParams) (FeatureParams, error
 			continue
 		}
 		v := in[p.Key]
+		if v == "" {
+			v = p.Default
+		}
 		switch p.Type {
 		case ParamDigits:
 			if !mailboxDigits.MatchString(v) {
 				return nil, fmt.Errorf("%s must be digits", p.Label)
+			}
+		case ParamDialable:
+			if !dialableDigits.MatchString(v) {
+				return nil, fmt.Errorf("%s must be a number (digits, * and #)", p.Label)
+			}
+		case ParamText:
+			if strings.TrimSpace(v) == "" {
+				return nil, fmt.Errorf("%s is required", p.Label)
+			}
+			if len(v) > 2000 {
+				return nil, fmt.Errorf("%s is too long", p.Label)
 			}
 		}
 		out[p.Key] = v
@@ -267,4 +511,150 @@ func legacyVoicemailParams(actionData string) FeatureParams {
 func hasCaptureGroup(expr string) bool {
 	re, err := regexp.Compile(expr)
 	return err == nil && re.NumSubexp() > 0
+}
+
+// capturingValues are param values that read the code's first capture group.
+var capturingValues = map[string]bool{"from_digits": true, "slot": true}
+
+// CustomCommand is one row of a custom.dialplan code.
+type CustomCommand struct{ App, Data string }
+
+// ParseCustomCommands splits custom.dialplan rows: one "application data"
+// per line. The legacy "a|b|c" form is accepted too.
+func ParseCustomCommands(rows string) []CustomCommand {
+	var out []CustomCommand
+	for _, line := range strings.FieldsFunc(rows, func(r rune) bool { return r == '\n' || r == '|' }) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, " ", 2)
+		c := CustomCommand{App: strings.ToLower(parts[0])}
+		if len(parts) > 1 {
+			c.Data = strings.TrimSpace(parts[1])
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// CheckCustomCommands validates custom.dialplan rows for a tenant domain
+// ("" = not known yet: a transfer must then use ${domain_name}). With no
+// validator registered nothing may run.
+func CheckCustomCommands(rows, domain string) error {
+	cmds := ParseCustomCommands(rows)
+	if len(cmds) == 0 {
+		return errors.New("Applications: add at least one line")
+	}
+	if CustomDialplanValidator == nil {
+		return errors.New("custom dialplan codes are not available")
+	}
+	for _, c := range cmds {
+		if err := CustomDialplanValidator(c.App, c.Data, domain); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// TypedFunction returns the code's function and params. Codes saved before
+// typed functions existed are mapped from their action, ActionData, code
+// and per-action columns; ("", nil) means the code has no typed form
+// (in-call transfer codes, Lua).
+func (fc *FeatureCode) TypedFunction() (string, FeatureParams) {
+	if fc.Function != "" {
+		p := FeatureParams{}
+		for k, v := range fc.Params {
+			p[k] = v
+		}
+		return fc.Function, p
+	}
+	capture := hasCaptureGroup(fc.CodeRegex)
+	mode := func(on, off string) string {
+		switch {
+		case fc.ActionData == "enable" || (on != "" && fc.Code == on):
+			return "enable"
+		case fc.ActionData == "disable" || (off != "" && fc.Code == off):
+			return "disable"
+		}
+		return "toggle"
+	}
+	target := func(key string, fixedOK bool) FeatureParams {
+		switch {
+		case capture:
+			return FeatureParams{key: "from_digits"}
+		case fixedOK && fc.ActionData != "" && dialableDigits.MatchString(fc.ActionData):
+			return FeatureParams{key: "fixed", "fixed_" + key: fc.ActionData}
+		}
+		return FeatureParams{key: "ask"}
+	}
+	lot := fc.ParkLotName
+	if lot == "" {
+		lot = "default"
+	}
+	switch fc.Action {
+	case FCActionVoicemail:
+		return FnVoicemailCheck, legacyVoicemailParams(fc.ActionData)
+	case FCActionCallForward:
+		return FnCallForwardSet, FeatureParams{"mode": mode("*72", "*73"), "type": "all", "destination": "ask"}
+	case FCActionDND:
+		return FnDNDSet, FeatureParams{"mode": mode("*78", "*79")}
+	case FCActionCallFlowToggle:
+		if capture {
+			return FnCallFlowToggle, FeatureParams{"call_flow": "from_digits"}
+		}
+		return FnCallFlowToggle, FeatureParams{"call_flow": "ask"}
+	case FCActionPark:
+		announce := "yes"
+		if !fc.ParkAnnounce {
+			announce = "no"
+		}
+		return FnParkAuto, FeatureParams{"lot": lot, "announce": announce}
+	case FCActionParkSlot, FCActionParkRetrieve:
+		p := target("slot", true)
+		p["lot"] = lot
+		if fc.Action == FCActionParkSlot {
+			return FnParkSlot, p
+		}
+		return FnParkRetrieve, p
+	case FCActionPickup:
+		if capture || fc.ActionData == "directed" {
+			return FnPickupDirected, target("extension", false)
+		}
+		return FnPickupGroup, FeatureParams{}
+	case FCActionIntercom:
+		return FnIntercom, target("extension", true)
+	case FCActionPageGroup:
+		// A legacy code's GroupID is still honoured by the handler.
+		return FnPageGroup, target("group", true)
+	case FCActionRecord:
+		return FnRecordingSet, FeatureParams{"mode": mode("", "")}
+	case FCActionQueueLogin:
+		return FnQueueLogin, FeatureParams{}
+	case FCActionQueueLogout:
+		return FnQueueLogout, FeatureParams{}
+	case FCActionSpeedDial:
+		if fc.ActionData != "" && dialableDigits.MatchString(fc.ActionData) {
+			return FnSpeedDial, FeatureParams{"target": "fixed", "fixed_target": fc.ActionData}
+		}
+		return FnSpeedDial, FeatureParams{"target": "slot"}
+	case FCActionConference:
+		if capture {
+			return FnConferenceJoin, FeatureParams{"room": "from_digits"}
+		}
+		return FnConferenceJoin, FeatureParams{"room": "own"}
+	case FCActionTransfer:
+		if fc.TransferDest != "" {
+			return FnGoTo, FeatureParams{"destination": fc.TransferDest}
+		}
+	case FCActionCustom:
+		return FnCustomDialplan, FeatureParams{"commands": strings.Join(strings.Split(fc.ActionData, "|"), "\n")}
+	case FCActionWebhook:
+		method := fc.WebhookMethod
+		if method == "" {
+			method = "GET"
+		}
+		return FnWebhook, FeatureParams{"url": fc.WebhookURL, "method": method}
+	}
+	return "", nil
 }

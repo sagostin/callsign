@@ -4,6 +4,7 @@ import (
 	"callsign/models"
 	"fmt"
 	"strconv"
+	"strings"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -11,20 +12,36 @@ import (
 // handlePark handles valet parking (auto slot assignment)
 func handlePark(ctx *ExecutionContext) {
 	fc := ctx.FeatureCode
-	lotName := fc.ParkLotName
-	if lotName == "" {
-		lotName = "default"
-	}
+	lotName := parkLot(ctx)
 
 	// Find available slot
 	slot, err := models.GetAvailableSlot(ctx.DB, ctx.TenantID, lotName)
 	if err != nil {
 		log.Warnf("No parking slots available")
-		ctx.Conn.Execute("playback", "ivr/ivr-no_parking_slots_available.wav", true)
+		ctx.Conn.Execute("playback", promptCannotComplete, true)
 		return
 	}
 
-	parkInSlot(ctx, slot, lotName, fc.ParkAnnounce, fc.ParkTimeout)
+	parkInSlot(ctx, slot, lotName, ctx.Params["announce"] != "no", fc.ParkTimeout)
+}
+
+// parkLot is the code's parking lot ("default" when unset).
+func parkLot(ctx *ExecutionContext) string {
+	if lot := strings.TrimSpace(ctx.Params["lot"]); lot != "" {
+		return lot
+	}
+	return "default"
+}
+
+// parkSlotNumber reads the slot from the code's setting (dialled after
+// the code, asked for, or fixed).
+func parkSlotNumber(ctx *ExecutionContext) (int, bool) {
+	n, err := strconv.Atoi(ctx.target("slot", promptBeep, 4))
+	if err != nil || n < 0 {
+		ctx.Conn.Execute("playback", promptInvalid, true)
+		return 0, false
+	}
+	return n, true
 }
 
 // valetLot is the mod_valet_parking lot for a tenant's parking lot. Lots
@@ -42,7 +59,7 @@ func valetLot(domain, lotName string) string {
 // the BLF lamp, comes first; the slot is freed when the park ends.
 func parkInSlot(ctx *ExecutionContext, slot *models.ParkSlot, lotName string, announce bool, timeout int) {
 	if announce {
-		ctx.Conn.Execute("playback", "ivr/ivr-call_parked_at.wav", true)
+		ctx.Conn.Execute("playback", promptConfirm, true)
 		ctx.Conn.Execute("say", fmt.Sprintf("en number iterated %d", slot.SlotNumber), true)
 	}
 
@@ -71,34 +88,11 @@ func parkInSlot(ctx *ExecutionContext, slot *models.ParkSlot, lotName string, an
 // handleParkSlot parks to a specific slot (e.g., *7001 for slot 01)
 func handleParkSlot(ctx *ExecutionContext) {
 	fc := ctx.FeatureCode
-
-	// Get slot number from regex capture or action_data
-	slotStr := ctx.GetCapture("slot")
-	if slotStr == "" {
-		slotStr = ctx.GetCapture("1") // Numbered capture
-	}
-	if slotStr == "" {
-		slotStr = fc.ActionData
-	}
-
-	if slotStr == "" {
-		// Prompt for slot
-		ctx.Conn.Execute("playback", "ivr/ivr-enter_slot_number.wav", true)
-		if ev, err := ctx.Conn.Execute("read", "1 4 tone_stream://%(250,50,440) slot 5000 #", true); err == nil {
-			slotStr = ev.Get("Variable_slot")
-		}
-	}
-
-	slotNum, err := strconv.Atoi(slotStr)
-	if err != nil {
-		ctx.Conn.Execute("playback", "ivr/ivr-invalid_slot.wav", true)
+	slotNum, ok := parkSlotNumber(ctx)
+	if !ok {
 		return
 	}
-
-	lotName := fc.ParkLotName
-	if lotName == "" {
-		lotName = "default"
-	}
+	lotName := parkLot(ctx)
 
 	// Get or create slot
 	slot, err := models.GetSlotByNumber(ctx.DB, ctx.TenantID, slotNum, lotName)
@@ -114,7 +108,7 @@ func handleParkSlot(ctx *ExecutionContext) {
 	}
 
 	if slot.IsOccupied {
-		ctx.Conn.Execute("playback", "ivr/ivr-slot_occupied.wav", true)
+		ctx.Conn.Execute("playback", promptCannotComplete, true)
 		return
 	}
 
@@ -123,40 +117,16 @@ func handleParkSlot(ctx *ExecutionContext) {
 
 // handleParkRetrieve retrieves from a parking slot
 func handleParkRetrieve(ctx *ExecutionContext) {
-	fc := ctx.FeatureCode
-
-	// Get slot number from regex capture
-	slotStr := ctx.GetCapture("slot")
-	if slotStr == "" {
-		slotStr = ctx.GetCapture("1")
-	}
-	if slotStr == "" {
-		slotStr = fc.ActionData
-	}
-
-	if slotStr == "" {
-		// Prompt for slot
-		ctx.Conn.Execute("playback", "ivr/ivr-enter_slot_number.wav", true)
-		if ev, err := ctx.Conn.Execute("read", "1 4 tone_stream://%(250,50,440) slot 5000 #", true); err == nil {
-			slotStr = ev.Get("Variable_slot")
-		}
-	}
-
-	slotNum, err := strconv.Atoi(slotStr)
-	if err != nil {
-		ctx.Conn.Execute("playback", "ivr/ivr-invalid_slot.wav", true)
+	slotNum, ok := parkSlotNumber(ctx)
+	if !ok {
 		return
 	}
-
-	lotName := fc.ParkLotName
-	if lotName == "" {
-		lotName = "default"
-	}
+	lotName := parkLot(ctx)
 
 	// Get slot
 	slot, err := models.GetSlotByNumber(ctx.DB, ctx.TenantID, slotNum, lotName)
 	if err != nil || !slot.IsOccupied {
-		ctx.Conn.Execute("playback", "ivr/ivr-slot_not_found.wav", true)
+		ctx.Conn.Execute("playback", promptCannotComplete, true)
 		return
 	}
 

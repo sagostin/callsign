@@ -36,6 +36,9 @@ func newRGQFixture(t *testing.T) *rgqFixture {
 		&models.RingGroupDestination{}, &models.Queue{}, &models.QueueAgent{}); err != nil {
 		t.Fatal(err)
 	}
+	if err := db.AutoMigrate(models.NumberModels()...); err != nil {
+		t.Fatal(err)
+	}
 	f := &rgqFixture{db: db, ext: map[string]uint{}}
 	for _, tn := range []models.Tenant{{ID: 1, Name: "One", Domain: "one.test"}, {ID: 2, Name: "Two", Domain: "two.test"}} {
 		if err := db.Create(&tn).Error; err != nil {

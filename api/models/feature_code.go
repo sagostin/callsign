@@ -145,7 +145,12 @@ func (fc *FeatureCode) Validate() error {
 // disagree.
 func (fc *FeatureCode) normalizeFunction() error {
 	if fc.Function == "" {
-		return nil
+		// A code sent the old way (action + action_data) is stored typed.
+		fnKey, params := fc.TypedFunction()
+		if fnKey == "" {
+			return nil
+		}
+		fc.Function, fc.Params = fnKey, params
 	}
 	fn, ok := LookupFeatureFunction(fc.Function)
 	if !ok {
@@ -158,8 +163,31 @@ func (fc *FeatureCode) normalizeFunction() error {
 	fc.Params = params
 	fc.Action = fn.Action
 	fc.ActionData = ""
-	if fn.Key == FnVoicemailDeposit && params["mailbox"] == "from_digits" && !hasCaptureGroup(fc.CodeRegex) {
-		return errors.New(`"Leave a voicemail" with the mailbox dialled after the code needs a pattern with a capture group, e.g. ^\*99(\d+)$`)
+	if !hasCaptureGroup(fc.CodeRegex) {
+		for _, p := range fn.Params {
+			if p.Type != ParamEnum || !capturingValues[params[p.Key]] || !p.visible(params) {
+				continue
+			}
+			opt := params[p.Key]
+			for _, o := range p.Options {
+				if o.Value == opt {
+					opt = o.Label
+				}
+			}
+			return fmt.Errorf(`"%s: %s" needs a pattern with a capture group for the digits after the code, e.g. ^\%s(\d+)$`,
+				p.Label, opt, fc.Code)
+		}
+	}
+	switch fn.Key {
+	case FnCustomDialplan:
+		if err := CheckCustomCommands(params["commands"], ""); err != nil {
+			return err
+		}
+	case FnWebhook:
+		u := strings.ToLower(params["url"])
+		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+			return errors.New("URL must start with http:// or https://")
+		}
 	}
 	return nil
 }

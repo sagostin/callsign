@@ -4,250 +4,245 @@ import (
 	"callsign/models"
 	"callsign/services/esl"
 	"fmt"
+
 	log "github.com/sirupsen/logrus"
-	"time"
 )
 
-// handleVoicemail opens a mailbox in CallSign's voicemail module:
-// check_own (*97) the caller's own, check_any (*98) asks which, any other
-// action_data names the mailbox.
+// handleVoicemail opens a mailbox in CallSign's voicemail module.
 func handleVoicemail(ctx *ExecutionContext) {
 	vm := ctx.Service.Manager().Voicemail()
 	if vm == nil {
 		log.Error("Voicemail module not registered")
 		return
 	}
-	fc := ctx.FeatureCode
 	vc := esl.VoicemailCall{
 		UUID: ctx.UUID, Domain: ctx.Domain,
 		CallerID: ctx.CallerID, CallerName: ctx.CallerName,
 	}
 
-	switch fc.Function {
-	case models.FnVoicemailDeposit:
-		switch fc.Params["mailbox"] {
+	if ctx.Function == models.FnVoicemailDeposit {
+		switch ctx.Params["mailbox"] {
 		case "fixed":
-			vc.Mailbox = fc.Params["fixed_mailbox"]
+			vc.Mailbox = ctx.Params["fixed_mailbox"]
 		default: // from_digits
-			vc.Mailbox = fc.MailboxFromCapture(ctx.DestNumber)
+			vc.Mailbox = ctx.FeatureCode.MailboxFromCapture(ctx.DestNumber)
 		}
 		if vc.Mailbox == "" {
 			ctx.Conn.Execute("playback", "voicemail/vm-not_available.wav", true)
 			return
 		}
-		vc.SkipGreeting = fc.Params["greeting"] == "skip"
-		vc.SkipInstructions = fc.Params["instructions"] == "skip"
+		vc.SkipGreeting = ctx.Params["greeting"] == "skip"
+		vc.SkipInstructions = ctx.Params["instructions"] == "skip"
 		vm.Deposit(ctx.Conn, vc)
 		return
-
-	case models.FnVoicemailCheck:
-		switch fc.Params["mailbox"] {
-		case "ask":
-			vc.Mailbox = ""
-		case "fixed":
-			vc.Mailbox = fc.Params["fixed_mailbox"]
-		default: // own
-			vc.Mailbox = ctx.CallerID
-		}
-		vc.SkipPINForOwn = fc.Params["pin"] == "skip_own"
-		vm.Check(ctx.Conn, vc)
-		return
 	}
 
-	// Legacy code not yet migrated (MigrateVoicemailFeatureCodes runs at
-	// startup, so this only covers rows written since by old clients).
-	switch fc.ActionData {
-	case "check_any":
+	switch ctx.Params["mailbox"] {
+	case "ask":
 		vc.Mailbox = ""
-	case "check_own", "":
+	case "fixed":
+		vc.Mailbox = ctx.Params["fixed_mailbox"]
+	default: // own
 		vc.Mailbox = ctx.CallerID
-	default:
-		vc.Mailbox = fc.ActionData
 	}
+	vc.SkipPINForOwn = ctx.Params["pin"] == "skip_own"
 	vm.Check(ctx.Conn, vc)
 }
 
-// handleCallForward handles call forward enable/disable
+// callerExtension loads the calling extension, or plays "not authorised".
+func callerExtension(ctx *ExecutionContext) (*models.Extension, bool) {
+	var ext models.Extension
+	if err := ctx.DB.Where("extension = ? AND tenant_id = ?", ctx.CallerID, ctx.TenantID).
+		First(&ext).Error; err != nil {
+		ctx.Conn.Execute("playback", promptNotAuthorized, true)
+		return nil, false
+	}
+	return &ext, true
+}
+
+// forwardColumns are the extension's enabled/destination columns for each
+// call forward type.
+var forwardColumns = map[string][2]string{
+	"all":            {"forward_all_enabled", "forward_all_destination"},
+	"busy":           {"forward_busy_enabled", "forward_busy_destination"},
+	"no_answer":      {"forward_no_answer_enabled", "forward_no_answer_destination"},
+	"not_registered": {"forward_user_not_registered_enabled", "forward_user_not_registered_destination"},
+}
+
+// handleCallForward turns one of the caller's forwards on or off.
 func handleCallForward(ctx *ExecutionContext) {
-	fc := ctx.FeatureCode
+	ext, ok := callerExtension(ctx)
+	if !ok {
+		return
+	}
+	kind := ctx.Params["type"]
+	cols, ok := forwardColumns[kind]
+	if !ok {
+		kind, cols = "all", forwardColumns["all"]
+	}
+	var current bool
+	var saved string
+	switch kind {
+	case "busy":
+		current, saved = ext.ForwardBusyEnabled, ext.ForwardBusyDestination
+	case "no_answer":
+		current, saved = ext.ForwardNoAnswerEnabled, ext.ForwardNoAnswerDestination
+	case "not_registered":
+		current, saved = ext.ForwardUserNotRegisteredEnabled, ext.ForwardUserNotRegisteredDestination
+	default:
+		current, saved = ext.ForwardAllEnabled, ext.ForwardAllDestination
+	}
 
-	// Determine if enabling or disabling
-	isEnable := fc.Code == "*72" || fc.ActionData == "enable"
-
-	if isEnable {
-		// Prompt for destination
-		ctx.Conn.Execute("playback", "ivr/ivr-enter_dest_number.wav", true)
-		ev, err := ctx.Conn.Execute("read", "2 20 tone_stream://%(250,50,440);%(250,50,440) forward_dest 10000 #", true)
-		if err != nil {
+	enable := setMode(ctx.Params["mode"], current)
+	updates := map[string]interface{}{cols[0]: enable}
+	if enable {
+		var dest string
+		switch ctx.Params["destination"] {
+		case "fixed":
+			dest = ctx.Params["fixed_destination"]
+		case "from_digits":
+			dest = ctx.capture()
+		default: // ask; a toggle reuses the saved number
+			if ctx.Params["mode"] == "toggle" && saved != "" {
+				dest = saved
+			} else {
+				dest = ctx.ask(promptEnterNumber, 20)
+			}
+		}
+		if dest == "" {
+			ctx.Conn.Execute("playback", promptInvalid, true)
 			return
 		}
-		dest := ev.Get("Variable_forward_dest")
-		if dest != "" {
-			// Update extension in database
-			ctx.DB.Model(&models.Extension{}).
-				Where("extension = ? AND tenant_id = ?", ctx.CallerID, ctx.TenantID).
-				Updates(map[string]interface{}{
-					"forward_all_enabled":     true,
-					"forward_all_destination": dest,
-				})
-			ctx.Service.clearDirectoryCache(ctx.Domain)
-			models.UpdatePresence(ctx.DB, ctx.TenantID, ctx.CallerID, models.PresenceState("forwarded"))
+		updates[cols[1]] = dest
+	}
+	ctx.DB.Model(&models.Extension{}).Where("id = ?", ext.ID).Updates(updates)
+	ctx.Service.clearDirectoryCache(ctx.Domain)
 
-			// Send BLF forward lamp update to phones
-			manager := ctx.Service.Manager()
-			if manager != nil {
-				manager.SendForwardPresence(ctx.CallerID, ctx.Domain, true)
-			}
-
-			ctx.Conn.Execute("playback", "ivr/ivr-call_forwarding_is_now_enabled.wav", true)
+	if kind == "all" {
+		state := models.PresenceAvailable
+		if enable {
+			state = models.PresenceState("forwarded")
 		}
+		models.UpdatePresence(ctx.DB, ctx.TenantID, ctx.CallerID, state)
+		if manager := ctx.Service.Manager(); manager != nil {
+			manager.SendForwardPresence(ctx.CallerID, ctx.Domain, enable)
+		}
+	}
+	log.WithFields(log.Fields{"ext": ctx.CallerID, "type": kind, "enabled": enable}).Info("Call forward set")
+	if enable {
+		ctx.Conn.Execute("playback", promptForwardOn, true)
 	} else {
-		// Disable
-		ctx.DB.Model(&models.Extension{}).
-			Where("extension = ? AND tenant_id = ?", ctx.CallerID, ctx.TenantID).
-			Update("forward_all_enabled", false)
-		ctx.Service.clearDirectoryCache(ctx.Domain)
-
-		// Send BLF forward lamp update to phones
-		manager := ctx.Service.Manager()
-		if manager != nil {
-			manager.SendForwardPresence(ctx.CallerID, ctx.Domain, false)
-		}
-
-		ctx.Conn.Execute("playback", "ivr/ivr-call_forwarding_is_now_disabled.wav", true)
+		ctx.Conn.Execute("playback", promptForwardOff, true)
 	}
 }
 
-// handleDND handles Do Not Disturb toggle
+// handleDND turns the caller's do not disturb on or off.
 func handleDND(ctx *ExecutionContext) {
-	fc := ctx.FeatureCode
+	ext, ok := callerExtension(ctx)
+	if !ok {
+		return
+	}
+	enable := setMode(ctx.Params["mode"], ext.DoNotDisturb)
+	ctx.DB.Model(&models.Extension{}).Where("id = ?", ext.ID).Update("do_not_disturb", enable)
 
-	// Determine enable/disable
-	enable := fc.Code == "*78" || fc.ActionData == "enable"
-
-	ctx.DB.Model(&models.Extension{}).
-		Where("extension = ? AND tenant_id = ?", ctx.CallerID, ctx.TenantID).
-		Update("do_not_disturb", enable)
-
-	// Update BLF presence
 	if enable {
 		models.UpdatePresence(ctx.DB, ctx.TenantID, ctx.CallerID, models.PresenceDND)
 	} else {
 		models.UpdatePresence(ctx.DB, ctx.TenantID, ctx.CallerID, models.PresenceAvailable)
 	}
-
 	ctx.Service.clearDirectoryCache(ctx.Domain)
-
-	// Send BLF DND lamp update to phones
-	manager := ctx.Service.Manager()
-	if manager != nil {
+	if manager := ctx.Service.Manager(); manager != nil {
 		manager.SendDNDPresence(ctx.CallerID, ctx.Domain, enable)
 	}
-
 	if enable {
-		ctx.Conn.Execute("playback", "ivr/ivr-dnd_activated.wav", true)
+		ctx.Conn.Execute("playback", promptDNDOn, true)
 	} else {
-		ctx.Conn.Execute("playback", "ivr/ivr-dnd_deactivated.wav", true)
+		ctx.Conn.Execute("playback", promptDNDOff, true)
 	}
 }
 
-// handleCallFlowToggle toggles day/night mode
+// handleCallFlowToggle moves call flows to their next mode. (It used to
+// flip a "status" on a dialplan row that nothing reads, so it never
+// switched anything.)
 func handleCallFlowToggle(ctx *ExecutionContext) {
-	// Toggle call flow status
-	var callFlow struct{ Status string }
-	ctx.DB.Model(&models.Dialplan{}).
-		Select("status").
-		Where("tenant_id = ? AND app_uuid = ?", ctx.TenantID, "call_flow").
-		First(&callFlow)
-
-	newStatus := "day"
-	if callFlow.Status == "day" {
-		newStatus = "night"
+	q := ctx.DB.Where("tenant_id = ? AND enabled = ?", ctx.TenantID, true)
+	var flows []models.CallFlow
+	switch ctx.Params["call_flow"] {
+	case "all":
+		q.Find(&flows)
+	default:
+		number := ""
+		switch ctx.Params["call_flow"] {
+		case "fixed":
+			number = ctx.Params["fixed_call_flow"]
+		case "from_digits":
+			number = ctx.capture()
+		default: // ask, unless there's only one
+			var all []models.CallFlow
+			ctx.DB.Where("tenant_id = ? AND enabled = ?", ctx.TenantID, true).Find(&all)
+			if len(all) == 1 {
+				flows = all
+				break
+			}
+			number = ctx.ask(promptEnterExt, 10)
+		}
+		if number != "" {
+			q.Where("extension = ? OR feature_code = ?", number, number).Find(&flows)
+		}
 	}
-
-	ctx.DB.Model(&models.Dialplan{}).
-		Where("tenant_id = ? AND app_uuid = ?", ctx.TenantID, "call_flow").
-		Update("status", newStatus)
-
-	ctx.Service.clearDialplanCache(ctx.Domain)
-
-	if newStatus == "night" {
-		ctx.Conn.Execute("playback", "ivr/ivr-night_mode.wav", true)
-	} else {
-		ctx.Conn.Execute("playback", "ivr/ivr-day_mode.wav", true)
-	}
-}
-
-// handleRecord handles call recording toggle (*82 enable, *83 disable)
-func handleRecord(ctx *ExecutionContext) {
-	action := ctx.FeatureCode.ActionData // "disable" = turn off, else toggle/enable
-
-	var ext models.Extension
-	if err := ctx.DB.Where("extension = ? AND tenant_id = ?", ctx.CallerID, ctx.TenantID).
-		First(&ext).Error; err != nil {
-		ctx.Conn.Execute("playback", "ivr/ivr-invalid_selection.wav", true)
+	if len(flows) == 0 {
+		ctx.Conn.Execute("playback", promptInvalid, true)
 		return
 	}
 
-	if action == "disable" {
-		// Disable recording
-		ctx.DB.Model(&ext).Updates(map[string]interface{}{
-			"record_inbound":  false,
-			"record_outbound": false,
-		})
-		ctx.Conn.Execute("playback", "ivr/ivr-recording_disabled.wav", true)
-
-		// Stop active recording if this extension has a bridged call
-		s := ctx.Service
-		manager := s.Manager()
-		if manager != nil && manager.Client != nil {
-			// Find any active channel for this extension and stop recording
-			manager.Client.API(fmt.Sprintf(
-				"uuid_record %s stop all", ctx.UUID,
-			))
+	state := 0
+	for i := range flows {
+		f := &flows[i]
+		if n := len(f.Destinations); n > 0 {
+			f.CurrentState = (f.CurrentState + 1) % n
 		}
-	} else {
-		// Enable recording (toggle: if already on, turn off)
-		newInbound := !ext.RecordInbound
-		newOutbound := !ext.RecordOutbound
-		ctx.DB.Model(&ext).Updates(map[string]interface{}{
-			"record_inbound":  newInbound,
-			"record_outbound": newOutbound,
-		})
-
-		if newInbound {
-			ctx.Conn.Execute("playback", "ivr/ivr-recording_enabled.wav", true)
-
-			// Start recording on active call if currently bridged
-			s := ctx.Service
-			manager := s.Manager()
-			if manager != nil && manager.Client != nil {
-				recordPath := fmt.Sprintf(
-					"/var/lib/freeswitch/recordings/%s/%s_%s.wav",
-					ctx.Domain, ctx.CallerID,
-					time.Now().Format("20060102_150405"),
-				)
-				manager.Client.API(fmt.Sprintf(
-					"uuid_record %s start %s", ctx.UUID, recordPath,
-				))
-			}
-		} else {
-			ctx.Conn.Execute("playback", "ivr/ivr-recording_disabled.wav", true)
-		}
+		state = f.CurrentState
+		ctx.DB.Model(&models.CallFlow{}).Where("id = ?", f.ID).Update("current_state", f.CurrentState)
+		log.WithFields(log.Fields{"flow": f.Name, "state": f.CurrentState}).Info("Call flow switched")
 	}
+	ctx.Service.clearDialplanCache(ctx.Domain)
 
-	// Flush directory cache so FS picks up changes on next call
+	// The first mode is "day"; any other is announced as night mode.
+	if state == 0 {
+		ctx.Conn.Execute("playback", promptDayMode, true)
+	} else {
+		ctx.Conn.Execute("playback", promptNightMode, true)
+	}
+}
+
+// handleRecord turns automatic recording of the caller's calls on or off.
+// It changes the extension's setting; calls already up aren't affected.
+func handleRecord(ctx *ExecutionContext) {
+	ext, ok := callerExtension(ctx)
+	if !ok {
+		return
+	}
+	enable := setMode(ctx.Params["mode"], ext.RecordInbound || ext.RecordOutbound)
+	ctx.DB.Model(&models.Extension{}).Where("id = ?", ext.ID).Updates(map[string]interface{}{
+		"record_inbound":  enable,
+		"record_outbound": enable,
+	})
 	ctx.Service.clearDirectoryCache(ctx.Domain)
+	if enable {
+		ctx.Conn.Execute("playback", promptRecordOn, true)
+	} else {
+		ctx.Conn.Execute("playback", promptRecordOff, true)
+	}
 }
 
 // handleQueueLogin handles agent login feature code (*90 by default)
 func handleQueueLogin(ctx *ExecutionContext) {
-	setQueueAgentStatus(ctx, models.AgentStatusAvailable, "ivr/ivr-agent_logged_in.wav")
+	setQueueAgentStatus(ctx, models.AgentStatusAvailable, promptLoggedIn)
 }
 
 // handleQueueLogout handles agent logout feature code (*91 by default)
 func handleQueueLogout(ctx *ExecutionContext) {
-	setQueueAgentStatus(ctx, models.AgentStatusLoggedOut, "ivr/ivr-agent_logged_out.wav")
+	setQueueAgentStatus(ctx, models.AgentStatusLoggedOut, promptLoggedOut)
 }
 
 // setQueueAgentStatus sets the calling extension's agent status. The agent
@@ -259,7 +254,7 @@ func setQueueAgentStatus(ctx *ExecutionContext, status models.AgentStatus, promp
 		Where("tenant_id = ? AND agent_name = ?", ctx.TenantID, agentName).
 		Update("status", status)
 	if res.Error != nil || res.RowsAffected == 0 {
-		ctx.Conn.Execute("playback", "ivr/ivr-not_authorized.wav", true)
+		ctx.Conn.Execute("playback", promptNotAuthorized, true)
 		return
 	}
 	if manager := ctx.Service.Manager(); manager != nil && manager.Client != nil {
@@ -268,41 +263,45 @@ func setQueueAgentStatus(ctx *ExecutionContext, status models.AgentStatus, promp
 	ctx.Conn.Execute("playback", prompt, true)
 }
 
-// handleSpeedDial handles speed dial feature code (*0X)
+// handleSpeedDial dials a fixed number, or the slot of the tenant's speed
+// dial list whose prefix is this code (*0 + 1 → slot 1 of the "*0" list).
 func handleSpeedDial(ctx *ExecutionContext) {
-	// The speed dial digit is captured from the regex (e.g., *01 → capture "1")
-	digit := ctx.GetCapture("1")
-	if digit == "" {
-		ctx.Conn.Execute("playback", "ivr/ivr-invalid_selection.wav", true)
-		return
+	dest := ""
+	if ctx.Params["target"] == "fixed" {
+		dest = ctx.Params["fixed_target"]
+	} else if slot := atoiOr(ctx.capture(), -1); slot >= 0 {
+		var groups []models.SpeedDialGroup
+		ctx.DB.Where("tenant_id = ? AND prefix = ? AND enabled = ?", ctx.TenantID, ctx.FeatureCode.Code, true).
+			Find(&groups)
+		for _, g := range groups {
+			for _, e := range g.Entries {
+				if e.Slot == slot && dest == "" {
+					dest = e.Destination
+				}
+			}
+		}
 	}
-
-	// Speed dial destinations are stored in FeatureCode.ActionData for the
-	// matching *0X code — the tenant admin sets the destination when customizing
-	// the feature code after provisioning.
-	dest := ctx.FeatureCode.ActionData
 	if dest == "" {
-		ctx.Conn.Execute("playback", "ivr/ivr-that_was_an_invalid_entry.wav", true)
+		ctx.Conn.Execute("playback", promptInvalid, true)
 		return
 	}
-
-	// Confirm and transfer
-	ctx.Conn.Execute("playback", "tone_stream://%(100,0,600);%(100,0,800)", true)
+	ctx.Conn.Execute("playback", promptConfirm, true)
 	ctx.Conn.Execute("transfer", fmt.Sprintf("%s XML %s", dest, ctx.Domain), true)
 }
 
-// handleConference handles conference access via feature code (*85)
-// Transfers the call to the conference module's ESL handler which handles
-// PIN auth, max participants, moderator detection, etc.
+// handleConference sends the caller to a conference room's extension,
+// where the conference module handles PINs and moderators.
 func handleConference(ctx *ExecutionContext) {
-	// The conference feature code might have a capture for a specific room
-	roomNum := ctx.GetCapture("1")
-	if roomNum == "" {
-		// Default: use a conference name derived from the caller's extension
-		roomNum = ctx.CallerID
+	room := ""
+	switch ctx.Params["room"] {
+	case "from_digits", "ask", "fixed":
+		room = ctx.target("room", promptEnterExt, 10)
+	default: // own
+		room = ctx.CallerID
 	}
-
-	// Transfer to the conference extension, which is routed via the dialplan
-	// to the conference ESL module (callsign_app=conference) for full handling
-	ctx.Conn.Execute("transfer", fmt.Sprintf("%s XML %s", roomNum, ctx.Domain), true)
+	if room == "" {
+		ctx.Conn.Execute("playback", promptInvalid, true)
+		return
+	}
+	ctx.Conn.Execute("transfer", fmt.Sprintf("%s XML %s", room, ctx.Domain), true)
 }

@@ -532,6 +532,9 @@ func (h *Handler) CreateFeatureCode(c *fiber.Ctx) error {
 	if err := code.Validate(); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
+	if resp, blocked := rejectNumberConflict(c, h.DB, tenantID, models.FeatureCodeCandidate(&code)); blocked {
+		return resp
+	}
 
 	if err := h.DB.Create(&code).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -564,6 +567,7 @@ func (h *Handler) UpdateFeatureCode(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Feature code not found"})
 	}
 
+	before, wasEnabled := models.FeatureCodeCandidate(&code), code.Enabled
 	if err := bindRecord(c, &code); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -571,6 +575,11 @@ func (h *Handler) UpdateFeatureCode(c *fiber.Ctx) error {
 	code.TenantID = &tenantID
 	if err := code.Validate(); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if after := models.FeatureCodeCandidate(&code); numbersChanged(before, after, wasEnabled, code.Enabled) {
+		if resp, blocked := rejectNumberConflict(c, h.DB, tenantID, after); blocked {
+			return resp
+		}
 	}
 	if err := h.DB.Save(&code).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -681,6 +690,9 @@ func (h *Handler) CreateTimeCondition(c *fiber.Ctx) error {
 	}
 
 	condition.TenantID = tenantID
+	if resp, blocked := rejectNumberConflict(c, h.DB, tenantID, models.LiteralCandidate(models.NumberKindTimeCondition, 0, condition.Extension)); blocked {
+		return resp
+	}
 
 	if err := h.DB.Create(&condition).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -713,11 +725,16 @@ func (h *Handler) UpdateTimeCondition(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Time condition not found"})
 	}
 
+	before, wasEnabled := condition.Extension, condition.Enabled
 	if err := bindRecord(c, &condition); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
 	condition.TenantID = tenantID
+	if resp, blocked := h.rejectChangedNumbers(c, tenantID, models.NumberKindTimeCondition, condition.ID,
+		[]string{before}, []string{condition.Extension}, wasEnabled, condition.Enabled); blocked {
+		return resp
+	}
 	h.DB.Save(&condition)
 	h.reloadXML()
 	return c.JSON(condition)
@@ -930,6 +947,9 @@ func (h *Handler) CreateCallFlow(c *fiber.Ctx) error {
 	}
 
 	flow.TenantID = tenantID
+	if resp, blocked := rejectNumberConflict(c, h.DB, tenantID, models.LiteralCandidate(models.NumberKindCallFlow, 0, flow.Extension, flow.FeatureCode)); blocked {
+		return resp
+	}
 
 	if err := h.DB.Create(&flow).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -962,11 +982,16 @@ func (h *Handler) UpdateCallFlow(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Call flow not found"})
 	}
 
+	before, wasEnabled := []string{flow.Extension, flow.FeatureCode}, flow.Enabled
 	if err := bindRecord(c, &flow); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
 	flow.TenantID = tenantID
+	if resp, blocked := h.rejectChangedNumbers(c, tenantID, models.NumberKindCallFlow, flow.ID,
+		before, []string{flow.Extension, flow.FeatureCode}, wasEnabled, flow.Enabled); blocked {
+		return resp
+	}
 	h.DB.Save(&flow)
 	h.reloadXML()
 	return c.JSON(flow)

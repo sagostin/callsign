@@ -67,7 +67,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	var tenant models.Tenant
 	if err := s.db.Where("domain = ?", domain).First(&tenant).Error; err != nil {
 		logger.Warnf("Feature code from unknown domain %q", domain)
-		conn.Execute("playback", "ivr/ivr-invalid_selection.wav", true)
+		conn.Execute("playback", promptCannotComplete, true)
 		conn.Execute("hangup", "NORMAL_CLEARING", false)
 		return
 	}
@@ -77,16 +77,22 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	fc, err := models.GetFeatureCode(s.db, tenantID, destNumber)
 	if err != nil {
 		logger.Warnf("Feature code not found: %s", destNumber)
-		conn.Execute("playback", "ivr/ivr-invalid_selection.wav", true)
+		conn.Execute("playback", promptCannotComplete, true)
 		conn.Execute("hangup", "NORMAL_CLEARING", true)
 		return
 	}
 
+	// Codes saved before typed functions are read as their typed form.
+	fnKey, params := fc.TypedFunction()
+	if fn, ok := models.LookupFeatureFunction(fnKey); ok {
+		fc.Action = fn.Action
+	}
+
 	// A code whose module is off for this tenant doesn't run. (The dialplan
 	// also leaves it out; this covers a cached dialplan.)
-	if mod, ok := models.ModuleForFeatureCodeAction(fc.Action); ok && !models.ModuleEnabled(s.db, tenantID, mod) {
+	if mod, ok := featureModule(fc, fnKey); ok && !models.ModuleEnabled(s.db, tenantID, mod) {
 		logger.Infof("Feature code %s: module %s is disabled for this tenant", fc.Code, mod)
-		conn.Execute("playback", "voicemail/vm-not_available.wav", true)
+		conn.Execute("playback", promptCannotComplete, true)
 		conn.Execute("hangup", "NORMAL_CLEARING", true)
 		return
 	}
@@ -98,6 +104,8 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	ctx := &ExecutionContext{
 		Conn:        conn,
 		FeatureCode: fc,
+		Function:    fnKey,
+		Params:      params,
 		CallerID:    callerID,
 		CallerName:  callerName,
 		DestNumber:  destNumber,
@@ -117,6 +125,8 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 type ExecutionContext struct {
 	Conn        *esl.Call
 	FeatureCode *models.FeatureCode
+	Function    string               // typed function key ("" = legacy)
+	Params      models.FeatureParams // its settings, never nil
 	CallerID    string
 	CallerName  string
 	DestNumber  string // the digits dialled, for codes that read a capture
@@ -139,71 +149,25 @@ func (ctx *ExecutionContext) GetCapture(name string) string {
 // executeFeatureCode routes to the appropriate handler
 func (s *Service) executeFeatureCode(ctx *ExecutionContext) {
 	logger := log.WithFields(log.Fields{
-		"code":   ctx.FeatureCode.Code,
-		"action": ctx.FeatureCode.Action,
+		"code":     ctx.FeatureCode.Code,
+		"action":   ctx.FeatureCode.Action,
+		"function": ctx.Function,
 	})
 	logger.Info("Executing feature code")
 
-	switch ctx.FeatureCode.Action {
-	case models.FCActionVoicemail:
-		handleVoicemail(ctx)
-
-	case models.FCActionCallForward:
-		handleCallForward(ctx)
-
-	case models.FCActionDND:
-		handleDND(ctx)
-
-	case models.FCActionCallFlowToggle:
-		handleCallFlowToggle(ctx)
-
-	case models.FCActionPark:
-		handlePark(ctx)
-
-	case models.FCActionParkSlot:
-		handleParkSlot(ctx)
-
-	case models.FCActionParkRetrieve:
-		handleParkRetrieve(ctx)
-
-	case models.FCActionPickup:
-		handlePickup(ctx)
-
-	case models.FCActionIntercom:
-		handleIntercom(ctx)
-
-	case models.FCActionPageGroup:
-		handlePageGroup(ctx)
-
-	case models.FCActionTransfer:
-		handleTransfer(ctx)
-
-	case models.FCActionWebhook:
-		handleWebhook(ctx)
-
-	case models.FCActionLua:
-		handleLua(ctx)
-
-	case models.FCActionRecord:
-		handleRecord(ctx)
-
-	case models.FCActionQueueLogin:
-		handleQueueLogin(ctx)
-
-	case models.FCActionQueueLogout:
-		handleQueueLogout(ctx)
-
-	case models.FCActionSpeedDial:
-		handleSpeedDial(ctx)
-
-	case models.FCActionConference:
-		handleConference(ctx)
-
-	case models.FCActionCustom:
-		handleCustom(ctx)
-
-	default:
-		ctx.Conn.Execute("playback", "ivr/ivr-invalid_selection.wav", true)
+	if ctx.Params == nil {
+		ctx.Params = models.FeatureParams{}
+	}
+	if h, ok := functionHandlers[ctx.Function]; ok {
+		h(ctx)
+	} else {
+		switch ctx.FeatureCode.Action {
+		case models.FCActionLua:
+			handleLua(ctx)
+		default:
+			// Includes in-call transfer codes (*1, *2), which can't be dialled.
+			ctx.Conn.Execute("playback", promptCannotComplete, true)
+		}
 	}
 
 	ctx.Conn.Execute("hangup", "NORMAL_CLEARING", true)
@@ -235,4 +199,37 @@ func (s *Service) sendPresenceNotify(domain, user, state string) {
 			user, domain, state,
 		))
 	}
+}
+
+// functionHandlers runs each typed feature function.
+var functionHandlers = map[string]func(*ExecutionContext){
+	models.FnVoicemailCheck:   handleVoicemail,
+	models.FnVoicemailDeposit: handleVoicemail,
+	models.FnCallForwardSet:   handleCallForward,
+	models.FnDNDSet:           handleDND,
+	models.FnCallFlowToggle:   handleCallFlowToggle,
+	models.FnParkAuto:         handlePark,
+	models.FnParkSlot:         handleParkSlot,
+	models.FnParkRetrieve:     handleParkRetrieve,
+	models.FnPickupGroup:      handlePickup,
+	models.FnPickupDirected:   handlePickup,
+	models.FnIntercom:         handleIntercom,
+	models.FnPageGroup:        handlePageGroup,
+	models.FnRecordingSet:     handleRecord,
+	models.FnQueueLogin:       handleQueueLogin,
+	models.FnQueueLogout:      handleQueueLogout,
+	models.FnSpeedDial:        handleSpeedDial,
+	models.FnConferenceJoin:   handleConference,
+	models.FnGoTo:             handleGoTo,
+	models.FnCustomDialplan:   handleCustom,
+	models.FnWebhook:          handleWebhook,
+}
+
+// featureModule is the capability module a code belongs to: its
+// function's module, else its action's.
+func featureModule(fc *models.FeatureCode, fnKey string) (models.ModuleKey, bool) {
+	if fn, ok := models.LookupFeatureFunction(fnKey); ok && fn.Module != "" {
+		return fn.Module, true
+	}
+	return models.ModuleForFeatureCodeAction(fc.Action)
 }

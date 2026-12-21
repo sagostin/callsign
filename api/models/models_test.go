@@ -77,8 +77,11 @@ func TestFeatureCodeValidation(t *testing.T) {
 		Code:     "*55",
 		Name:     "Custom Code",
 		Action:   models.FCActionWebhook,
+		// A webhook code needs its URL now that params are checked.
+		WebhookURL: "https://example.com/hook",
 	}
 	assert.NoError(t, fc.Validate())
+	assert.Equal(t, models.FnWebhook, fc.Function)
 
 	// Valid voicemail feature code
 	fcVM := &models.FeatureCode{
