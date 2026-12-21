@@ -603,6 +603,19 @@ export const recordingsAPI = {
     getConfig: () => api.get('/recordings/config'),
 }
 
+// Call recordings (recorded calls), as opposed to the audio library above.
+// Same routes with ?kind=call, since the two tables' ids can collide.
+export const callRecordingsAPI = {
+    list: (params) => api.get('/recordings', { params: { ...params, kind: 'call' } }),
+    get: (id) => api.get(`/recordings/${id}`, { params: { kind: 'call' } }),
+    delete: (id) => api.delete(`/recordings/${id}`, { params: { kind: 'call' } }),
+    streamUrl: (id) => `/api/recordings/${id}/stream?kind=call`,
+    downloadUrl: (id) => `/api/recordings/${id}/download?kind=call`,
+    stream: (id) => api.get(`/recordings/${id}/stream`, { params: { kind: 'call' }, responseType: 'blob' }),
+    download: (id) => api.get(`/recordings/${id}/download`, { params: { kind: 'call' }, responseType: 'blob' }),
+    getTranscription: (id) => api.get(`/recordings/${id}/transcription`),
+}
+
 // =====================
 // Audit Logs API
 // =====================
@@ -646,6 +659,8 @@ export const tenantSettingsAPI = {
     // null returns to the plan/default.
     listModules: () => api.get('/tenant/modules'),
     setModule: (key, enabled) => api.put(`/tenant/modules/${key}`, { enabled }),
+    // Plan limits with current counts: [{ resource, label, used, limit }], limit -1 = unlimited
+    usage: () => api.get('/usage'),
 
     // Hospitality
     getHospitality: () => api.get('/tenant/hospitality'),

@@ -151,7 +151,7 @@
               <option value="hangup">Hang up</option>
               <option v-if="moduleOptionVisible('voicemail', form.exit_action)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
               <option value="extension">Extension</option>
-              <option value="queue">Queue</option>
+              <option v-if="moduleOptionVisible('queue', form.exit_action)" value="queue">{{ moduleOptionLabel('queue', 'Queue') }}</option>
               <option value="ring_group">Ring Group</option>
               <option value="ivr">IVR</option>
            </select>

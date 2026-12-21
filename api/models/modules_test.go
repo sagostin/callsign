@@ -165,3 +165,37 @@ func TestMigrateVoicemailFeatureCodes(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyProfileFlags(t *testing.T) {
+	db := modulesDB(t, "modlegacy")
+	profile := TenantProfile{Name: "Basic"}
+	db.Create(&profile)
+	// The columns default to true; a plan that turns recording off.
+	db.Model(&profile).Update("recording_enabled", false)
+	tenant := Tenant{Name: "A", Domain: "a.test", ProfileID: &profile.ID}
+	db.Create(&tenant)
+
+	if ModuleEnabled(db, tenant.ID, ModuleRecording) {
+		t.Fatal("a plan with recording_enabled=false turns the module off")
+	}
+	if !ModuleEnabled(db, tenant.ID, ModuleConference) {
+		t.Fatal("other modules are unaffected")
+	}
+	// The plan's module setting wins over the column and keeps it in step.
+	if err := SetProfileModule(db, profile.ID, ModuleRecording, boolp(true)); err != nil {
+		t.Fatal(err)
+	}
+	if !ModuleEnabled(db, tenant.ID, ModuleRecording) {
+		t.Fatal("explicit plan setting should turn it on")
+	}
+	if err := SetProfileModule(db, profile.ID, ModuleRecording, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !ModuleEnabled(db, tenant.ID, ModuleRecording) {
+		t.Fatal("clearing the setting must not fall back to the old false column")
+	}
+	vals, _ := ProfileModules(db, profile.ID)
+	if vals[ModuleRecording] != nil {
+		t.Fatalf("cleared setting should read as inherit, got %v", *vals[ModuleRecording])
+	}
+}

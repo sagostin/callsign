@@ -118,7 +118,7 @@
                 <option value="">Not Used</option>
                 <option value="extension">Extension</option>
                 <option value="ring_group">Ring Group</option>
-                <option value="queue">Queue</option>
+                <option v-if="moduleOptionVisible('queue', menuForm.options[key].type)" value="queue">{{ moduleOptionLabel('queue', 'Queue') }}</option>
                 <option v-if="moduleOptionVisible('voicemail', menuForm.options[key].type)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
                 <option value="ivr">Sub-Menu (IVR)</option>
                 <option value="external">External Number</option>

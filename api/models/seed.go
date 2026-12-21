@@ -145,7 +145,17 @@ func SeedDefaultTenantProfile(db *gorm.DB) error {
 	}
 
 	for _, profile := range profiles {
+		want := profile
 		if err := db.Create(&profile).Error; err != nil {
+			return err
+		}
+		// Create swaps false for the columns' default (true); write the
+		// plan's flags as given.
+		if err := db.Model(&profile).Updates(map[string]interface{}{
+			"recording_enabled": want.RecordingEnabled,
+			"fax_enabled":       want.FaxEnabled,
+			"sms_enabled":       want.SMSEnabled,
+		}).Error; err != nil {
 			return err
 		}
 		log.Infof("Created tenant profile: %s", profile.Name)

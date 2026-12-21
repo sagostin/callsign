@@ -584,7 +584,9 @@ const previewText = computed(() => {
     case 'set_variable': return c.name || 'Set variable'
     case 'ivr_menu': return c.menuId || 'Select IVR'
     case 'extension': return c.extension || 'Enter ext'
-    case 'queue': return c.queueId || 'Select queue'
+    case 'queue':
+      if (!isModuleEnabled('call_center')) return 'Queues are turned off: callers hear "cannot be completed"'
+      return c.queueId || 'Select queue'
     case 'ring_group': return c.groupId || 'Select group'
     case 'external': return c.number || 'Enter number'
     case 'voicemail':

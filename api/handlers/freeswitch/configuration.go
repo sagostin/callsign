@@ -646,8 +646,24 @@ func (h *FSHandler) buildCallcenterConfig() string {
 	b.WriteString(`      <queues>`)
 	b.WriteString("\n")
 
-	var queues []models.Queue
-	h.DB.Where("enabled = ?", true).Preload("Agents").Find(&queues)
+	// Tenants with the call center module off have their queues and agents
+	// left out, which unloads them.
+	callCenterOff := map[uint]bool{}
+	var tenantIDs []uint
+	h.DB.Model(&models.Queue{}).Distinct("tenant_id").Pluck("tenant_id", &tenantIDs)
+	for _, id := range tenantIDs {
+		if !models.ModuleEnabled(h.DB, id, models.ModuleCallCenter) {
+			callCenterOff[id] = true
+		}
+	}
+
+	var allQueues, queues []models.Queue
+	h.DB.Where("enabled = ?", true).Preload("Agents").Find(&allQueues)
+	for _, q := range allQueues {
+		if !callCenterOff[q.TenantID] {
+			queues = append(queues, q)
+		}
+	}
 
 	// Also get tenant domains for building queue names
 	tenantDomains := make(map[uint]string)
@@ -756,7 +772,7 @@ func (h *FSHandler) buildCallcenterConfig() string {
 	seenAgent := map[string]bool{}
 
 	for _, agent := range allAgents {
-		if seenAgent[agent.AgentName] {
+		if seenAgent[agent.AgentName] || callCenterOff[agent.TenantID] {
 			continue
 		}
 		seenAgent[agent.AgentName] = true

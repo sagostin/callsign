@@ -212,11 +212,42 @@ func (h *Handler) CreateTenantProfile(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
 
+	want := profile
 	if err := h.DB.Create(&profile).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create tenant profile"})
 	}
+	// Create swaps a zero value for the column default (-1 = unlimited, or
+	// true for the flags), so a limit of 0 or a false flag sent in the body
+	// would be lost. Write the fields the body named as given.
+	var sent map[string]json.RawMessage
+	_ = json.Unmarshal(c.Body(), &sent)
+	var cols []string
+	for _, key := range []string{"max_extensions", "max_devices", "max_queues", "max_conferences",
+		"max_ring_groups", "max_ivr_menus", "max_voicemail_boxes", "max_fax_servers", "max_users",
+		"recording_enabled", "fax_enabled", "sms_enabled", "conferencing_enabled", "call_broadcast_enabled",
+		"recording_storage_gb", "recording_retention_days"} {
+		if _, ok := sent[key]; ok {
+			cols = append(cols, profileColumn(key))
+		}
+	}
+	if len(cols) > 0 {
+		want.ID = profile.ID
+		h.DB.Model(&want).Select(cols).Updates(&want)
+		h.DB.First(&profile, profile.ID)
+	}
 
 	return c.Status(http.StatusCreated).JSON(profile)
+}
+
+// profileColumn maps a TenantProfile JSON key to its column where they differ.
+func profileColumn(key string) string {
+	switch key {
+	case "recording_storage_gb":
+		return "recording_storage"
+	case "recording_retention_days":
+		return "recording_retention"
+	}
+	return key
 }
 
 func (h *Handler) GetTenantProfile(c *fiber.Ctx) error {
@@ -417,6 +448,11 @@ func (h *Handler) CreateUser(c *fiber.Ctx) error {
 		h.logWarn("USER", "CreateUser: rejected", h.reqFields(c, map[string]interface{}{"error": err.Error()}))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
+	if user.TenantID != nil {
+		if resp, blocked := enforceLimit(c, h.DB, *user.TenantID, models.LimitUsers, 1); blocked {
+			return resp
+		}
+	}
 
 	if err := h.DB.Create(&user).Error; err != nil {
 		h.logError("USER", "CreateUser: failed to create user", h.reqFields(c, map[string]interface{}{"error": err.Error(), "username": user.Username}))
@@ -456,6 +492,11 @@ func (h *Handler) UpdateUser(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "User not found"})
 	}
 
+	var prevTenant uint
+	if user.TenantID != nil {
+		prevTenant = *user.TenantID
+	}
+
 	var in userInput
 	if err := c.BodyParser(&in); err != nil {
 		h.logWarn("USER", "UpdateUser: invalid request payload", h.reqFields(c, map[string]interface{}{"error": err.Error(), "user_id": id}))
@@ -464,6 +505,12 @@ func (h *Handler) UpdateUser(c *fiber.Ctx) error {
 	if err := applyUserInput(c, user, &in); err != nil {
 		h.logWarn("USER", "UpdateUser: rejected", h.reqFields(c, map[string]interface{}{"error": err.Error(), "user_id": id}))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	// Moving a user into another tenant counts against that tenant's plan.
+	if user.TenantID != nil && *user.TenantID != prevTenant {
+		if resp, blocked := enforceLimit(c, h.DB, *user.TenantID, models.LimitUsers, 1); blocked {
+			return resp
+		}
 	}
 
 	if err := h.DB.Omit(clause.Associations).Save(user).Error; err != nil {

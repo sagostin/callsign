@@ -262,3 +262,94 @@ func TestXMLCDRConfig(t *testing.T) {
 		t.Errorf("default base URL = %q", got)
 	}
 }
+
+// withoutLines drops the CDR lines that contain any of the words.
+func withoutLines(cdr string, words ...string) string {
+	var out []string
+	for _, line := range strings.Split(cdr, "\n") {
+		drop := false
+		for _, w := range words {
+			if strings.Contains(line, w) {
+				drop = true
+			}
+		}
+		if !drop {
+			out = append(out, line)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+func TestCDRCompletesCallRecordings(t *testing.T) {
+	const callUUID = "3b1f6a3e-5d0c-4b8e-9d1a-2f2e6c7d8e90"
+
+	cases := []struct {
+		name     string
+		cdr      string
+		notes    string
+		wantKept bool
+	}{
+		{"answered and bridged", sampleCDR, "auto", true},
+		{"never answered", withoutLines(sampleCDR, "answer", "bridge", "billsec"), "auto", false},
+		// Answered (voicemail, IVR) but never bridged: an automatic
+		// recording waits for the bridge, so it has no audio.
+		{"answered, not bridged (auto)", withoutLines(sampleCDR, "bridge"), "auto", false},
+		// On-demand recordings only need the call answered.
+		{"answered, not bridged (on demand)", withoutLines(sampleCDR, "bridge"), "live-recording-in-progress", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newCDRTestHandler(t)
+			if err := h.DB.AutoMigrate(&models.CallRecording{}); err != nil {
+				t.Fatal(err)
+			}
+			acme := models.Tenant{Name: "Acme", Domain: "acme.example.com"}
+			h.DB.Create(&acme)
+			rec := models.CallRecording{
+				TenantID: acme.ID, CallUUID: callUUID, Notes: c.notes,
+				FilePath:  "/var/lib/freeswitch/recordings/acme.example.com/2025/12/21/" + callUUID + ".wav",
+				StartTime: time.Unix(1766300000, 0),
+			}
+			h.DB.Create(&rec)
+			// A recording of another call is left alone.
+			other := models.CallRecording{TenantID: acme.ID, CallUUID: "other-call", Notes: "auto"}
+			h.DB.Create(&other)
+
+			if code := postCDR(t, h, "cdr="+url.QueryEscape(c.cdr), "application/x-www-form-urlencoded"); code != http.StatusOK {
+				t.Fatalf("status = %d", code)
+			}
+
+			var got models.CallRecording
+			err := h.DB.Unscoped().Where("call_uuid = ?", callUUID).First(&got).Error
+			if !c.wantKept {
+				if err == nil {
+					t.Fatalf("recording should be deleted, still there: %+v", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("recording gone: %v", err)
+			}
+			var cdr models.CallRecord
+			h.DB.First(&cdr)
+			if got.CallRecordID != cdr.ID || cdr.ID == 0 {
+				t.Errorf("call_record_id = %d, want %d", got.CallRecordID, cdr.ID)
+			}
+			if got.Duration != 60 {
+				t.Errorf("duration = %d, want billsec 60", got.Duration)
+			}
+			if want := time.UnixMicro(1766300065750000); !got.EndTime.Equal(want) {
+				t.Errorf("end = %v, want %v", got.EndTime, want)
+			}
+			if c.notes == "live-recording-in-progress" && got.Notes != "completed" {
+				t.Errorf("notes = %q, want completed", got.Notes)
+			}
+
+			var untouched models.CallRecording
+			h.DB.First(&untouched, other.ID)
+			if untouched.CallRecordID != 0 || !untouched.EndTime.IsZero() {
+				t.Errorf("other call's recording changed: %+v", untouched)
+			}
+		})
+	}
+}

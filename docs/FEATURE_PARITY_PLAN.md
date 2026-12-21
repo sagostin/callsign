@@ -454,7 +454,35 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
 > - Each queue agent appears once in callcenter.conf. `*90`/`*91` and status changes update the agent in every queue, matched by exact name (it was `LIKE`). An agent added to another queue keeps their current status.
 
 1. ✔ **Finish the review's blockers** that every feature depends on: inbound DIDs with tenant context, CDR, IVR dialplan entry, contract mismatches (ring groups, queues, time conditions save payloads), missing migrations.
-2. **Capability registry + enforcement** (2.1): one `Enabled(tenant, module)` used by dialplan, call control, API middleware and UI nav. Enforce `TenantProfile` limits and flags. Smallest useful slice: voicemail and recording.
+2. ✔ **Capability registry + enforcement** (2.1): one `Enabled(tenant, module)` used by dialplan, call control, API middleware and UI nav. Enforce `TenantProfile` limits and flags. Smallest useful slice: voicemail and recording.
+   > **Status (2026-12-21): done.** Each item has tests and was checked live on the test stack.
+   > - **Modules:** voicemail, softphone, call recording, conferences, call center queues and fax.
+   >   - The plan's older flags (`recording_enabled`, `fax_enabled`, `conferencing_enabled`, `web_rtc_enabled`) now act as plan values for their modules. Setting the module on the plan also updates the flag.
+   >   - The seed's Starter plan now really starts without recording and fax. GORM had been turning those `false` values into `true`.
+   > - **When a module is off:**
+   >   - Its API routes return 403 `module_disabled`.
+   >   - Its pages and nav items are hidden, and its destination types leave the pickers and the IVR flow palette.
+   >   - Its feature codes stop.
+   >   - Queue and conference extensions answer with "cannot be completed" rather than falling through to outbound routing.
+   >   - Queues are unloaded from or loaded into mod_callcenter without a module reload.
+   >   - Call recordings stop.
+   > - **Call recording actually works now.** Before this, nothing ever recorded a call.
+   >   - Call control records calls to `record_inbound` extensions, from `record_outbound` extensions, and to numbers marked "record".
+   >   - Outbound routes record calls from `record_outbound` extensions.
+   >   - Recording starts on answer (`execute_on_answer`), so callers aren't pre-answered.
+   >   - The CDR fills in the duration, file size and CDR link. An unanswered call's row and file are removed.
+   >   - Retention comes from the plan.
+   >   - Call recordings are listed with `/recordings?kind=call`, separately from the audio library, because the two tables' ids collide.
+   > - **Limits:** the plan's nine limits are enforced on every create path, returning 403 `limit_reached` with "Your plan allows N …".
+   >   - At the voicemail box limit, an extension is still created, just without a box.
+   >   - `GET /usage` reports each resource's count against its limit. Tenant Settings → Usage & Limits shows it; that panel had mock numbers before.
+   >   - The plan editor edits all nine limits (empty means unlimited), and a limit of 0 now survives creation.
+   >
+   > **Left open:**
+   > - Ring group members' own `record_inbound` setting is ignored. A simultaneous ring can't know who answers; the ring group's caller and number settings do apply.
+   > - Calls bridged by the IVR, queue and conference engines aren't recorded.
+   > - Limit checks aren't atomic, so two simultaneous creates can go one over.
+   > - The fax module only gates the API and nav; fax receive isn't built yet.
 3. **Typed feature codes** (2.3): function registry, `params` JSONB with migration from `action`/`action_data`, remove `fc.Code == "*72"`-style fallbacks, make `*99` a real code, move `*1/*2/*82/*83` to in-call bindings, conflict checker, feature-code form rendered from schema.
 4. **Destination registry + shared picker** (2.4), with "where used" lookups.
 5. **Settings inheritance** (2.2), starting with voicemail and call-handling settings.
