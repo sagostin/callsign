@@ -1293,6 +1293,12 @@ func syncQueueAgents(tx *gorm.DB, q *models.Queue, in []queueAgentInput) error {
 			Status:       models.AgentStatusLoggedOut,
 			State:        models.AgentStateIdle,
 		}
+		// Already an agent in another queue: same person, same status.
+		var existing models.QueueAgent
+		if tx.Where("tenant_id = ? AND agent_name = ?", q.TenantID, name).
+			Order("updated_at DESC").First(&existing).Error == nil {
+			row.Status = existing.Status
+		}
 		if err := tx.Create(&row).Error; err != nil {
 			return err
 		}

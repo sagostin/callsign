@@ -748,10 +748,18 @@ func (h *FSHandler) buildCallcenterConfig() string {
 	b.WriteString(`      <agents>`)
 	b.WriteString("\n")
 
+	// One <agent> per agent name: an extension in several queues has a row
+	// per queue, but mod_callcenter has one agent (one status) linked to each
+	// queue by a tier. The most recently updated row describes the agent.
 	var allAgents []models.QueueAgent
-	h.DB.Find(&allAgents)
+	h.DB.Order("updated_at DESC, id DESC").Find(&allAgents)
+	seenAgent := map[string]bool{}
 
 	for _, agent := range allAgents {
+		if seenAgent[agent.AgentName] {
+			continue
+		}
+		seenAgent[agent.AgentName] = true
 		contact := agent.Contact
 		if contact == "" {
 			// Default contact: build from agent name

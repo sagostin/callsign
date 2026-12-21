@@ -960,6 +960,8 @@ func (h *FSHandler) buildRingGroupDialplans(req *XMLCurlRequest) string {
 		b.WriteString("\n")
 		b.WriteString(fmt.Sprintf(`          <action application="set" data="ring_group_strategy=%s"/>`, xmlEscape(string(rg.Strategy))))
 		b.WriteString("\n")
+		b.WriteString(fmt.Sprintf(`          <action application="set" data="domain_name=%s"/>`, xmlEscape(tenant.Domain)))
+		b.WriteString("\n")
 		b.WriteString(fmt.Sprintf(`          <action application="set" data="tenant_id=%d"/>`, tenant.ID))
 		b.WriteString("\n")
 
@@ -1017,6 +1019,8 @@ func (h *FSHandler) buildConferenceDialplans(req *XMLCurlRequest) string {
 
 		b.WriteString(fmt.Sprintf(`          <action application="set" data="conference_uuid=%s"/>`, conf.UUID.String()))
 		b.WriteString("\n")
+		b.WriteString(fmt.Sprintf(`          <action application="set" data="domain_name=%s"/>`, xmlEscape(tenant.Domain)))
+		b.WriteString("\n")
 		b.WriteString(fmt.Sprintf(`          <action application="set" data="tenant_id=%d"/>`, tenant.ID))
 		b.WriteString("\n")
 
@@ -1062,6 +1066,8 @@ func (h *FSHandler) buildQueueDialplans(req *XMLCurlRequest) string {
 		b.WriteString("\n")
 
 		b.WriteString(fmt.Sprintf(`          <action application="set" data="queue_name=%s"/>`, xmlEscape(q.Name)))
+		b.WriteString("\n")
+		b.WriteString(fmt.Sprintf(`          <action application="set" data="domain_name=%s"/>`, xmlEscape(tenant.Domain)))
 		b.WriteString("\n")
 		b.WriteString(fmt.Sprintf(`          <action application="set" data="tenant_id=%d"/>`, tenant.ID))
 		b.WriteString("\n")
@@ -1237,6 +1243,8 @@ func (h *FSHandler) buildExtensionDialplans(req *XMLCurlRequest) string {
 		b.WriteString(fmt.Sprintf(`          <action application="set" data="dialed_extension=%s"/>`, xmlEscape(ext.Extension)))
 		b.WriteString("\n")
 		b.WriteString(fmt.Sprintf(`          <action application="set" data="ring_strategy=%s"/>`, xmlEscape(ext.RingStrategy)))
+		b.WriteString("\n")
+		b.WriteString(fmt.Sprintf(`          <action application="set" data="domain_name=%s"/>`, xmlEscape(tenant.Domain)))
 		b.WriteString("\n")
 		b.WriteString(fmt.Sprintf(`          <action application="set" data="tenant_id=%d"/>`, tenant.ID))
 		b.WriteString("\n")

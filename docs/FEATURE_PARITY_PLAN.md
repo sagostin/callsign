@@ -446,10 +446,12 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
 >   - `break="never"` is gone. A window that crosses midnight is split in two.
 > - **Migrations:** the 8 missing models are in AutoMigrate. A duplicate `CallRecording` entry was removed.
 >
-> **Left open:**
-> - The queue's `exit_action`/`exit_destination` are stored, but the queue ESL service never acts on them when the caller times out.
-> - `CDR.vue` export sends `startDate`/`endDate`, which the API ignores, and it doesn't save the downloaded file.
-> - The same extension in two queues produces duplicate agent names in callcenter.conf.
+> **Follow-ups (also done):**
+> - A queue caller who times out (`max_wait_time` or no agents) goes to the queue's exit destination.
+> - Queue calls look up the queue within the tenant.
+> - Queue, ring group, conference and extension dialplan entries set `domain_name`.
+> - The CDR export uses the page's filters and downloads the file. The extension filter lists the tenant's real extensions.
+> - Each queue agent appears once in callcenter.conf. `*90`/`*91` and status changes update the agent in every queue, matched by exact name (it was `LIKE`). An agent added to another queue keeps their current status.
 
 1. ✔ **Finish the review's blockers** that every feature depends on: inbound DIDs with tenant context, CDR, IVR dialplan entry, contract mismatches (ring groups, queues, time conditions save payloads), missing migrations.
 2. **Capability registry + enforcement** (2.1): one `Enabled(tenant, module)` used by dialplan, call control, API middleware and UI nav. Enforce `TenantProfile` limits and flags. Smallest useful slice: voicemail and recording.
