@@ -299,6 +299,9 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		ForwardBusyDestination     *string `json:"forward_busy_destination"`
 		ForwardNoAnswerEnabled     *bool   `json:"forward_no_answer_enabled"`
 		ForwardNoAnswerDestination *string `json:"forward_no_answer_destination"`
+		// Forward when no phone is signed in.
+		ForwardUserNotRegisteredEnabled     *bool   `json:"forward_user_not_registered_enabled"`
+		ForwardUserNotRegisteredDestination *string `json:"forward_user_not_registered_destination"`
 
 		EmergencyCallerIDName   *string `json:"emergency_caller_id_name"`
 		EmergencyCallerIDNumber *string `json:"emergency_caller_id_number"`
@@ -309,6 +312,10 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		RecordOutbound *bool   `json:"record_outbound"`
 		PortalDisabled *bool   `json:"portal_disabled"`
 		MonitorCalls   *bool   `json:"monitor_calls"`
+
+		// Follow me: on/off and the numbers it rings.
+		FollowMeEnabled      *bool                   `json:"follow_me_enabled"`
+		FollowMeDestinations *models.FollowMeTargets `json:"follow_me_destinations"`
 	}
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "UpdateExtension: Invalid request payload", h.reqFields(c, nil))
@@ -366,7 +373,8 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		in  *bool
 		out *bool
 	}{{input.DoNotDisturb, &ext.DoNotDisturb}, {input.ForwardAllEnabled, &ext.ForwardAllEnabled},
-		{input.ForwardBusyEnabled, &ext.ForwardBusyEnabled}, {input.ForwardNoAnswerEnabled, &ext.ForwardNoAnswerEnabled}} {
+		{input.ForwardBusyEnabled, &ext.ForwardBusyEnabled}, {input.ForwardNoAnswerEnabled, &ext.ForwardNoAnswerEnabled},
+		{input.ForwardUserNotRegisteredEnabled, &ext.ForwardUserNotRegisteredEnabled}} {
 		if b.in != nil {
 			*b.out = *b.in
 		}
@@ -375,7 +383,8 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		in  *string
 		out *string
 	}{{input.ForwardAllDestination, &ext.ForwardAllDestination}, {input.ForwardBusyDestination, &ext.ForwardBusyDestination},
-		{input.ForwardNoAnswerDestination, &ext.ForwardNoAnswerDestination}} {
+		{input.ForwardNoAnswerDestination, &ext.ForwardNoAnswerDestination},
+		{input.ForwardUserNotRegisteredDestination, &ext.ForwardUserNotRegisteredDestination}} {
 		if d.in != nil {
 			*d.out = strings.TrimSpace(*d.in)
 		}
@@ -386,7 +395,8 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		name string
 	}{{ext.ForwardAllEnabled, ext.ForwardAllDestination, "Forward all calls"},
 		{ext.ForwardBusyEnabled, ext.ForwardBusyDestination, "Forward when busy"},
-		{ext.ForwardNoAnswerEnabled, ext.ForwardNoAnswerDestination, "Forward on no answer"}} {
+		{ext.ForwardNoAnswerEnabled, ext.ForwardNoAnswerDestination, "Forward on no answer"},
+		{ext.ForwardUserNotRegisteredEnabled, ext.ForwardUserNotRegisteredDestination, "Forward when no phone is signed in"}} {
 		if f.on && f.dest == "" {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": f.name + " is on but has no number"})
 		}
@@ -494,6 +504,19 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	}
 	if input.NoAnswerForwardTo != nil {
 		ext.NoAnswerForwardTo = *input.NoAnswerForwardTo
+	}
+	if input.FollowMeDestinations != nil {
+		list, err := input.FollowMeDestinations.Clean()
+		if err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Follow me: " + err.Error()})
+		}
+		ext.SetFollowMe(list)
+	}
+	if input.FollowMeEnabled != nil {
+		ext.FollowMeEnabled = *input.FollowMeEnabled
+	}
+	if (input.FollowMeEnabled != nil || input.FollowMeDestinations != nil) && ext.FollowMeEnabled && len(ext.FollowMeList()) == 0 {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Follow me needs at least one number"})
 	}
 
 	// Hash web password if provided

@@ -31,6 +31,7 @@ const (
 	FCModuleCallerID    FeatureCodeModule = "caller_id"
 	FCModuleMonitor     FeatureCodeModule = "monitor"
 	FCModuleHotDesk     FeatureCodeModule = "hot_desk"
+	FCModuleFollowMe    FeatureCodeModule = "follow_me"
 )
 
 // featureCodeTemplate defines a single code within a module
@@ -110,6 +111,15 @@ var allModules = []moduleDefinition{
 		Templates: []featureCodeTemplate{
 			{Code: "*72", Name: "Enable Call Forward", Action: FCActionCallForward, ActionData: "enable", Order: 20},
 			{Code: "*73", Name: "Disable Call Forward", Action: FCActionCallForward, ActionData: "disable", Order: 21},
+		},
+	},
+	{
+		Module:      FCModuleFollowMe,
+		Label:       "Follow Me",
+		Description: "Turn follow me on and off from the phone",
+		Templates: []featureCodeTemplate{
+			{Code: "*21", Name: "Toggle Follow Me", Action: FCActionFollowMe, Function: FnFollowMeSet,
+				Params: FeatureParams{"mode": "toggle"}, Order: 22},
 		},
 	},
 	{
@@ -471,6 +481,23 @@ func MigrateMonitorFeatureCodes(db *gorm.DB) error {
 		}
 		for _, t := range tenants {
 			if err := ProvisionFeatureCodes(tx, t.ID, []FeatureCodeModule{FCModuleMonitor}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// MigrateFollowMeFeatureCodes gives every tenant *21 (toggle follow me),
+// once, leaving a code a tenant already uses.
+func MigrateFollowMeFeatureCodes(db *gorm.DB) error {
+	return RunOnce(db, "feature_codes_follow_me_v1", func(tx *gorm.DB) error {
+		var tenants []Tenant
+		if err := tx.Select("id").Find(&tenants).Error; err != nil {
+			return err
+		}
+		for _, t := range tenants {
+			if err := ProvisionFeatureCodes(tx, t.ID, []FeatureCodeModule{FCModuleFollowMe}); err != nil {
 				return err
 			}
 		}

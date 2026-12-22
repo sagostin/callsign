@@ -64,7 +64,10 @@ type Extension struct {
 
 	// Follow Me
 	FollowMeEnabled     bool   `json:"follow_me_enabled" gorm:"default:false"`
-	FollowMeDestination string `json:"follow_me_destination"`
+	FollowMeDestination string `json:"follow_me_destination"` // first number of the list, for older readers
+	// FollowMeDestinations is the numbers follow me rings, each with a delay
+	// and ring time (models/follow_me.go).
+	FollowMeDestinations FollowMeTargets `json:"follow_me_destinations" gorm:"type:jsonb;default:'[]'"`
 
 	// Ring Strategy (for registered devices)
 	RingStrategy      string `json:"ring_strategy" gorm:"default:simultaneous"` // "simultaneous" or "sequential"
