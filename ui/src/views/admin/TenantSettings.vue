@@ -42,6 +42,10 @@
           <MailIcon class="nav-icon" />
           <span>SMTP / Email</span>
         </div>
+        <div class="nav-item" :class="{ active: activeSection === 'email-templates' }" @click="activeSection = 'email-templates'">
+          <FileTextIcon class="nav-icon" />
+          <span>Email templates</span>
+        </div>
 
         <div class="nav-item" :class="{ active: activeSection === 'hospitality' }" @click="activeSection = 'hospitality'">
           <HotelIcon class="nav-icon" />
@@ -329,6 +333,15 @@
 
 
 
+      <!-- EMAIL TEMPLATES -->
+      <div v-if="activeSection === 'email-templates'" class="settings-panel">
+        <div class="panel-header">
+          <h3>Email templates</h3>
+        </div>
+        <p class="panel-desc">The wording of the emails this tenant sends. Each one uses the system wording until you override it here. Each saves on its own, not with "Save All Changes".</p>
+        <EmailTemplates />
+      </div>
+
       <!-- MODULES -->
       <div v-if="activeSection === 'modules'" class="settings-panel">
         <div class="panel-header">
@@ -603,10 +616,11 @@ import {
   MessageSquare as MessageSquareIcon, Building as HotelIcon,
   Palette as PaletteIcon, Shield as ShieldIcon, Gauge as GaugeIcon,
   ExternalLink as ExternalLinkIcon, Mail as MailIcon, Blocks as BlocksIcon,
-  SlidersHorizontal as SlidersIcon
+  SlidersHorizontal as SlidersIcon, FileText as FileTextIcon
 } from 'lucide-vue-next'
 import LocationManager from './LocationManager.vue'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
+import EmailTemplates from '@/components/settings/EmailTemplates.vue'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'
 import { tenantSettingsAPI } from '@/services/api'
 import { useModules } from '@/services/modules'

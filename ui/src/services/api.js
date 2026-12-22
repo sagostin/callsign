@@ -675,6 +675,12 @@ export const tenantSettingsAPI = {
     updateSmtp: (data) => api.put('/tenant/smtp', data),
     testSmtp: () => api.post('/tenant/smtp/test'),
 
+    // Email templates (voicemail, missed call, fax)
+    listEmailTemplates: () => api.get('/tenant/email-templates'),
+    updateEmailTemplate: (kind, data) => api.put(`/tenant/email-templates/${kind}`, data),
+    resetEmailTemplate: (kind) => api.delete(`/tenant/email-templates/${kind}`),
+    testEmailTemplate: (kind, data) => api.post(`/tenant/email-templates/${kind}/test`, data),
+
     // Messaging (SMS/MMS)
     getMessaging: () => api.get('/tenant/messaging'),
     updateMessaging: (data) => api.put('/tenant/messaging', data),
@@ -829,6 +835,11 @@ export const systemAPI = {
     updateSettings: (data) => api.put('/system/settings', data),
     // Inherited settings: system-wide values (null = built-in default)
     getSettingValues: () => api.get('/system/settings/values'),
+    // System-wide email templates (tenants inherit them)
+    listEmailTemplates: () => api.get('/system/email-templates'),
+    updateEmailTemplate: (kind, data) => api.put(`/system/email-templates/${kind}`, data),
+    resetEmailTemplate: (kind) => api.delete(`/system/email-templates/${kind}`),
+    testEmailTemplate: (kind, data) => api.post(`/system/email-templates/${kind}/test`, data),
     setSettingValue: (module, key, value, locked = false) =>
       api.put(`/system/settings/values/${module}/${key}`, { value, locked }),
     testSmtp: (data) => api.post('/tenant/smtp/test', data),

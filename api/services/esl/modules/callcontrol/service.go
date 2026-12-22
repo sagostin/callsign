@@ -426,13 +426,13 @@ func (s *Service) handleRingGroupCall(ctx *callContext, ringGroupUUID string) {
 			var tenant models.Tenant
 			ctx.db.Select("settings").First(&tenant, rg.TenantID)
 			if mailer := ctx.manager.Email.ForTenant(tenant.Settings); rg.MissedCallEmail != "" && mailer != nil {
-				if err := mailer.SendMissedCallNotification(
-					rg.MissedCallEmail,
-					rg.Name,
-					rg.Extension,
-					ctx.callerID,
-					ctx.callerName,
-				); err != nil {
+				subject, body := models.RenderEmail(ctx.db, rg.TenantID, models.EmailMissedCall, map[string]string{
+					"group_name":      rg.Name,
+					"group_extension": rg.Extension,
+					"caller_name":     ctx.callerName,
+					"caller_number":   ctx.callerID,
+				})
+				if err := mailer.Send(rg.MissedCallEmail, subject, body, ""); err != nil {
 					ctx.logger.WithError(err).Error("Failed to send missed call notification email")
 				} else {
 					record.EmailSent = true
