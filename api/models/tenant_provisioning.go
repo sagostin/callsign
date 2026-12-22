@@ -218,6 +218,8 @@ var allModules = []moduleDefinition{
 		Templates: []featureCodeTemplate{
 			{Code: "*90", Name: "Agent Login", Action: FCActionQueueLogin, Order: 130},
 			{Code: "*91", Name: "Agent Logout", Action: FCActionQueueLogout, Order: 131},
+			{Code: "*22", Name: "Agent Log In / Out", Action: FCActionQueueToggle, Function: FnQueueToggle,
+				Params: FeatureParams{"mode": "toggle"}, Order: 132},
 		},
 	},
 }
@@ -498,6 +500,23 @@ func MigrateFollowMeFeatureCodes(db *gorm.DB) error {
 		}
 		for _, t := range tenants {
 			if err := ProvisionFeatureCodes(tx, t.ID, []FeatureCodeModule{FCModuleFollowMe}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// MigrateQueueToggleFeatureCode gives every tenant *22 (agent log in /
+// out), once, leaving a code a tenant already uses.
+func MigrateQueueToggleFeatureCode(db *gorm.DB) error {
+	return RunOnce(db, "feature_codes_queue_toggle_v1", func(tx *gorm.DB) error {
+		var tenants []Tenant
+		if err := tx.Select("id").Find(&tenants).Error; err != nil {
+			return err
+		}
+		for _, t := range tenants {
+			if err := ProvisionFeatureCodes(tx, t.ID, []FeatureCodeModule{FCModuleQueue}); err != nil {
 				return err
 			}
 		}

@@ -183,7 +183,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Call handling rules, extension profiles | Extension profiles, call rules | ✅ | Rules run: extension's own, then its forwarding, then its profile's (2026-12-22). Profiles set ring time, feature code access and forwarding outside |
 | Do Not Disturb | `*78/*79` | ✅ | Codes can be on, off or toggle (`dnd.set`); BLF keys watch DND (step 8) |
 | Ring Groups | RingGroups | 🟡 | Saving wipes members (review); timeout destination; internal only |
-| Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | Queue saves now apply live and tier 1 is offered calls at once (2026-12-22). Still missing: an agent status toggle code (FusionPBX `*22`) and an agent wallboard |
+| Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | Queue saves now apply live and tier 1 is offered calls at once (2026-12-22). `*22` toggles the agent in or out (2026-12-22). Still missing: an agent wallboard |
 | IVR Menus | IVR (XML options) + visual flow editor | ✅ | One engine (step 7): every menu is a flow graph run by the ESL IVR module. Speech input needs an ASR module and is hidden from the editor |
 | Time Conditions | TimeConditions + Holidays | 🟡 | `break="never"` bug, time zones, only first rule saved |
 | Call Flows (day/night toggle) | CallFlows, `*28` | 🟡 | Toggle writes missing columns; moved off `*67` (2026-12-22); BLF lamp per flow |
@@ -627,6 +627,17 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - Number groups' default gateway, gateway priorities and routing rules are hidden (`groupCallRouting` in SystemRoutes.vue): nothing routes calls by them. Wiring them in, for per-number carrier choice, is a follow-up; until then carrier routes decide.
    >   - Signed-in portal sessions stay valid until they expire.
    >
+   > **Queue agent toggle (2026-12-22): done.**
+   > - `*22` (`queue.toggle`, mode on / off / toggle) logs the caller in to every queue they're an agent of, or out if they're in. "On break" counts as in.
+   > - It is added to every tenant once, unless the tenant already uses `*22`.
+   > - The journey shows "Logged in to queues" / "Logged out of queues", or "Not an agent of any queue".
+   > - Deleting a queue now deletes its agent rows. Left behind, they kept the extension an agent for `*90` / `*22`.
+   > - An agent left in no queue is now removed from mod_callcenter.
+   > - **Tested live:**
+   >   - `*22` twice from 1002 logged it in, then out, in the database and in FreeSWITCH.
+   >   - Deleting a test queue removed its agent from both.
+   >   - `*22` from that extension was then refused.
+   >
    > **Queues (2026-12-22): calls reach agents.** A live call into a queue was never offered to an available agent; after the queue's maximum wait it went to the exit destination. Three faults:
    >   - **Tier levels were off by one.** mod_callcenter holds a tier back until the caller has waited level × the tier wait. CallSign wrote tier 1 as level 1, so with escalation on (the default) nobody was offered a call for the first 30 s. Tier N is now written as level N−1 (`QueueAgent.SwitchLevel`, tested).
    >   - **Saves didn't reach FreeSWITCH.** A queue save only flushed the XML cache, which mod_callcenter doesn't reread. `syncQueueLive` (`handlers/callcenter_sync.go`) now reloads the queue's settings and adds, moves or removes its tiers. It also loads new queues and unloads renamed, disabled or deleted ones. New agents start with their saved status (normally Logged Out). Callers already waiting stay in the queue.
@@ -639,7 +650,6 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - Creating, renaming and deleting a queue loaded and unloaded it.
    > - **Not covered:**
    >   - Callers waiting when a queue is renamed or deleted are dropped from it.
-   >   - An agent removed from every queue stays in mod_callcenter until restart (with no tiers, so it gets no calls).
    >
    > **Paging (2026-12-22): done.** Paging didn't work at all:
    >   - The page groups screen sent `members`, but the API reads `destinations`, so no member was ever saved. Updates couldn't remove a member.

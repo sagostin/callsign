@@ -96,6 +96,9 @@ func main() {
 	if err := models.MigrateHotDeskFeatureCodes(db); err != nil {
 		log.Errorf("Hot desk feature code migration failed: %v", err)
 	}
+	if err := models.MigrateQueueToggleFeatureCode(db); err != nil {
+		log.Errorf("Queue agent toggle feature code migration failed: %v", err)
+	}
 	if err := models.MigrateFollowMeFeatureCodes(db); err != nil {
 		log.Errorf("Follow me feature code migration failed: %v", err)
 	}

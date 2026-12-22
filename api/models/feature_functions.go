@@ -73,6 +73,7 @@ const (
 	FnRecordingSet     = "recording.set"
 	FnQueueLogin       = "queue.login"
 	FnQueueLogout      = "queue.logout"
+	FnQueueToggle      = "queue.toggle"
 	FnSpeedDial        = "speed_dial.dial"
 	FnCallerIDBlock    = "caller_id.block"
 	FnCallReturn       = "call_return.dial"
@@ -352,6 +353,11 @@ var featureFunctions = []FeatureFunction{
 	{
 		Key: FnQueueLogout, Module: ModuleCallCenter, Action: FCActionQueueLogout,
 		Label: "Agent log out", Description: "Stop queue calls to the caller.",
+	},
+	{
+		Key: FnQueueToggle, Module: ModuleCallCenter, Action: FCActionQueueToggle,
+		Label: "Agent log in / out", Description: "Log the caller in to their queues, or out if they're already in (on a break counts as in).",
+		Params: []FunctionParam{modeParam("Agent status")},
 	},
 	{
 		Key: FnCallerIDBlock, Action: FCActionCallerIDBlock,
@@ -699,6 +705,8 @@ func (fc *FeatureCode) TypedFunction() (string, FeatureParams) {
 		return FnQueueLogin, FeatureParams{}
 	case FCActionQueueLogout:
 		return FnQueueLogout, FeatureParams{}
+	case FCActionQueueToggle:
+		return FnQueueToggle, FeatureParams{"mode": mode("", "")}
 	case FCActionSpeedDial:
 		if fc.ActionData != "" && dialableDigits.MatchString(fc.ActionData) {
 			return FnSpeedDial, FeatureParams{"target": "fixed", "fixed_target": fc.ActionData}

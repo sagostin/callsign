@@ -1928,7 +1928,15 @@ func (h *Handler) DeleteQueue(c *fiber.Ctx) error {
 
 	var gone models.Queue
 	h.DB.Select("id", "name").Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).First(&gone)
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).Delete(&models.Queue{}).Error; err != nil {
+	// The queue's agent rows go with it: left behind, they kept the
+	// extension an agent for *90 / *22 and in mod_callcenter's agent list.
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("queue_id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).Delete(&models.QueueAgent{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).Delete(&models.Queue{}).Error
+	})
+	if err != nil {
 		h.logError("API", "DeleteQueue: Failed to delete queue", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete queue"})
 	}
