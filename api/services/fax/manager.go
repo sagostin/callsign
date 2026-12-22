@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
+	"mime"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -752,16 +753,12 @@ func (m *Manager) processEmailGroup(job *FaxJobInternal, group []*models.FaxEndp
 		faxFilePath = dbJob.PDFFileName
 	}
 
-	// Build email subject and body
-	subject := fmt.Sprintf("Fax from %s to %s", job.CallerIdNumber, job.CalleeNumber)
-	body := fmt.Sprintf(
-		"You have received a fax.\n\n"+
-			"From: %s\n"+
-			"To: %s\n"+
-			"Date: %s\n"+
-			"The fax document is attached to this email.\n",
-		job.CallerIdNumber, job.CalleeNumber, time.Now().Format("2006-01-02 15:04:05"),
-	)
+	// Subject and body from the tenant's "fax received" template
+	subject, body := models.RenderEmail(m.DB, job.DstTenantID, models.EmailFax, map[string]string{
+		"from_number": job.CallerIdNumber,
+		"from_name":   job.CallerIdName,
+		"to_number":   job.CalleeNumber,
+	})
 
 	// Send to each recipient
 	var lastErr error
@@ -872,7 +869,7 @@ func (m *Manager) sendFaxEmail(cfg *tenantSMTPConfig, to, subject, body, attachm
 	headers := make(textproto.MIMEHeader)
 	headers.Set("From", fmt.Sprintf("%s <%s>", cfg.FromName, cfg.FromAddr))
 	headers.Set("To", to)
-	headers.Set("Subject", subject)
+	headers.Set("Subject", mime.QEncoding.Encode("utf-8", subject))
 	headers.Set("MIME-Version", "1.0")
 	headers.Set("Content-Type", fmt.Sprintf("multipart/mixed; boundary=%s", writer.Boundary()))
 

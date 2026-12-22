@@ -240,6 +240,10 @@ func (r *Router) Init() {
 	tenant.Get("/smtp", r.Handler.GetTenantSMTP)
 	tenant.Put("/smtp", r.Handler.UpdateTenantSMTP)
 	tenant.Post("/smtp/test", r.Handler.TestTenantSMTP)
+	tenant.Get("/email-templates", r.Handler.ListEmailTemplates)
+	tenant.Put("/email-templates/:kind", r.Handler.UpdateEmailTemplate)
+	tenant.Delete("/email-templates/:kind", r.Handler.ResetEmailTemplate)
+	tenant.Post("/email-templates/:kind/test", r.Handler.TestEmailTemplate)
 	tenant.Get("/messaging", r.Handler.GetTenantMessaging)
 	tenant.Put("/messaging", r.Handler.UpdateTenantMessaging)
 	tenant.Get("/hospitality", r.Handler.GetTenantHospitality)
@@ -723,6 +727,13 @@ func (r *Router) Init() {
 	// System admin routes
 	system := protected.Group("/system")
 	system.Use(r.Auth.RequireSystemAdmin())
+
+	// System-wide email templates, which tenants inherit
+	sysEmail := system.Group("/email-templates", r.Handler.SystemEmailScope)
+	sysEmail.Get("/", r.Handler.ListEmailTemplates)
+	sysEmail.Put("/:kind", r.Handler.UpdateEmailTemplate)
+	sysEmail.Delete("/:kind", r.Handler.ResetEmailTemplate)
+	sysEmail.Post("/:kind/test", r.Handler.TestEmailTemplate)
 
 	// Tenants management
 	tenants := system.Group("/tenants")

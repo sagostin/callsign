@@ -61,45 +61,17 @@ func (s *Service) IsEnabled() bool {
 	return s != nil && s.config != nil && s.config.Enabled
 }
 
-// SendVoicemailNotification sends a voicemail notification email with .wav attachment
-func (s *Service) SendVoicemailNotification(to, extension, callerID, callerName string, duration int, wavFilePath string) error {
+// Send sends a notification. With an attachment path the file goes with
+// it (a voicemail recording); without one it is plain text. The subject
+// and body come from the tenant's email templates (models.RenderEmail).
+func (s *Service) Send(to, subject, body, attachmentPath string) error {
 	if !s.IsEnabled() {
 		return nil
 	}
-
-	subject := fmt.Sprintf("New Voicemail from %s (%s) - %d seconds", callerName, callerID, duration)
-
-	body := fmt.Sprintf(
-		"You have a new voicemail on extension %s.\n\n"+
-			"From: %s (%s)\n"+
-			"Duration: %d seconds\n\n",
-		extension, callerName, callerID, duration,
-	)
-	if wavFilePath != "" {
-		body += "The voicemail recording is attached to this email.\n"
-	} else {
-		body += "Listen to it from your phone or the portal.\n"
+	if attachmentPath == "" {
+		return s.send(to, subject, body)
 	}
-
-	return s.sendWithAttachment(to, subject, body, wavFilePath)
-}
-
-// SendMissedCallNotification sends a missed call notification email for a ring group
-func (s *Service) SendMissedCallNotification(to, ringGroupName, ringGroupExt, callerID, callerName string) error {
-	if !s.IsEnabled() {
-		return nil
-	}
-
-	subject := fmt.Sprintf("Missed Call on %s (%s)", ringGroupName, ringGroupExt)
-
-	body := fmt.Sprintf(
-		"A call to %s (%s) was not answered.\n\n"+
-			"From: %s (%s)\n\n"+
-			"Please follow up with the caller as needed.\n",
-		ringGroupName, ringGroupExt, callerName, callerID,
-	)
-
-	return s.send(to, subject, body)
+	return s.sendWithAttachment(to, subject, body, attachmentPath)
 }
 
 // SendPasswordResetEmail sends a password reset email
@@ -169,7 +141,7 @@ func (s *Service) sendWithAttachment(to, subject, body, attachmentPath string) e
 	if attachmentPath != "" {
 		fileData, err := os.ReadFile(attachmentPath)
 		if err != nil {
-			log.WithError(err).Warnf("Could not read voicemail attachment: %s", attachmentPath)
+			log.WithError(err).Warnf("Could not read email attachment: %s", attachmentPath)
 		} else {
 			filename := filepath.Base(attachmentPath)
 			attachPart, err := writer.CreatePart(textproto.MIMEHeader{
@@ -194,11 +166,11 @@ func (s *Service) sendWithAttachment(to, subject, body, attachmentPath string) e
 
 	err = deliver(cfg, cfg.FromAddress, []string{to}, buf.Bytes())
 	if err != nil {
-		log.WithError(err).Errorf("Failed to send voicemail email to %s", to)
+		log.WithError(err).Errorf("Failed to send email to %s", to)
 		return err
 	}
 
-	log.WithFields(log.Fields{"to": to, "subject": subject}).Info("Voicemail email sent")
+	log.WithFields(log.Fields{"to": to, "subject": subject}).Info("Email sent with attachment")
 	return nil
 }
 

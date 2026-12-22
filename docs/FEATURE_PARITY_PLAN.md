@@ -220,7 +220,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | SMS / Messaging | Messaging, Telnyx only | 🟡 | Env-key Telnyx only; DB credentials ignored; one global webhook. Connectors at system/tenant level + CallSign HTTP format (`MESSAGING_CONNECTORS_DESIGN.md`) |
 | Text-to-speech | AI Greetings / TTS | 🔲 | TTS tables not migrated; keys env-only. Move to speech provider profiles (`SPEECH_PROVIDERS_DESIGN.md` §8) |
 | Voicemail / recording transcription | `Transcription` tables, `TranscriptionEmail` flag | 🔲 | Tables migrated, nothing writes them; recordings show "pending" for ever. System/tenant (BYOK) STT profiles, OpenAI/Deepgram/ElevenLabs formats (`SPEECH_PROVIDERS_DESIGN.md`) |
-| Email templates | — | ❌ | Per-tenant, per-language templates for voicemail, missed call, fax |
+| Email templates | System Settings / Tenant Settings → Email templates | ✅ | System-wide wording for voicemail, missed call and fax emails, which each tenant can override, with placeholders, preview and a test send (2026-12-22). One language; HTML mail not offered |
 | Languages / sound packs | — | ❌ | Per-tenant/extension language |
 
 ### Devices and endpoints
@@ -577,7 +577,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > **Left open:**
    > - Test data has two "Main menu" IVRs on 8000 in tenant 1 from before the clash check.
    > - IVR table mode (6.2 item 9) isn't built.
-8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop (done), hot desking (done), directory (done), `*69`/`*67` (done), email templates, number translations (done), fax receive, backups.
+8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop (done), hot desking (done), directory (done), `*69`/`*67` (done), email templates (done), number translations (done), fax receive, backups.
    > **Pickup groups (2026-12-21): done.** Checked with tests and live calls.
    > - **Before:** neither pickup code could work. `*8` ran `pickup <own ext>@domain`, but no call was ever offered under that key. `**<ext>` passed `ext@domain` to `intercept`, which takes a channel UUID. Nothing in the UI set an extension's groups.
    > - **Now:** both codes find the longest-ringing call to the target extensions in the caller's domain (by `presence_id`), then run `intercept -bleg` on it. The ringing phones stop with PICKED_OFF, and the caller is bridged to whoever dialled the code. Both ESL sockets stay open until the call ends; closing either one would hang the call up.
@@ -626,6 +626,15 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - The raw "Global Outbound" dialplan editor is folded under "Advanced" on that tab.
    >   - Number groups' default gateway, gateway priorities and routing rules are hidden (`groupCallRouting` in SystemRoutes.vue): nothing routes calls by them. Wiring them in, for per-number carrier choice, is a follow-up; until then carrier routes decide.
    >   - Signed-in portal sessions stay valid until they expire.
+   >
+   > **Email templates (2026-12-22): done.** Checked with tests and live mail to a local SMTP sink.
+   > - **Before:** the voicemail, ring group missed-call and fax emails were fixed English text in Go. The fax subject wasn't MIME-encoded.
+   > - **Now:** each email's wording comes from the tenant's own template, else the system's, else the built-in text. System Settings → Email templates sets the system wording (stored with tenant 0); Tenant Settings → Email templates overrides it for one tenant, and each page says which wording is in use. Both pages edit each one's subject and body. Placeholders are written `{caller_name}`; each email lists its own and they insert at the cursor. `{tenant_name}`, `{domain}`, `{date}` and `{time}` (tenant time zone) work in all three.
+   >   - Saving checks for unknown placeholders, and saving the inherited wording unchanged removes the override. "Use the system wording" (or "the built-in wording") drops it.
+   >   - A live preview fills sample values; "Send me a test" sends the draft to the signed-in admin through the server the tenant's notifications use (the global server on the system page).
+   >   - Values go in once, as plain text, so a caller name containing `{x}` is not expanded. The subject is kept on one line.
+   > - **Live checks:** a test send; a voicemail deposit with a custom template (recording attached); a ring group missed call with the default wording, then with a system wording, then with the tenant's override of it. The page saved, flagged a bad placeholder and sent a test.
+   > - **Not covered:** per-language templates, HTML mail, and the password-reset email (system-wide, not per tenant). Fax-to-email was only built and unit-checked; there is no fax receive path to send one live yet.
    >
    > **Dial-by-name directory (2026-12-22): done.** There was none.
    > - **How it works** (`featurecodes/directory.go`, `directory.dial`, `*411` by default):
@@ -878,7 +887,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >
    > **Left open in this step:**
    > - Per-profile keys.
-   > - Directory, email templates, fax receive, backups.
+   > - ~~Directory~~, ~~email templates~~ (both done 2026-12-22), fax receive, backups.
    > - Restarting a SIP profile from FreeSWITCH (`sofia profile internal restart`) left it stopped on the test stack, because the port was still held. This needs a look before the UI's profile-restart button is trusted.
 9. **Integrations, messaging and speech** — designs: `INTEGRATIONS_DESIGN.md` §10, `MESSAGING_CONNECTORS_DESIGN.md` §6, `SPEECH_PROVIDERS_DESIGN.md` §9. ✔ The two security fixes are done (2026-12-21; details in `INTEGRATIONS_DESIGN.md` §10 step 1). What they were:
    - Add an egress/SSRF guard to `webhook.call`.

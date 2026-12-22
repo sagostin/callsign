@@ -304,10 +304,20 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 		if set.EmailAttach {
 			attach = recordPath
 		}
-		err := mailer.SendVoicemailNotification(
-			emailAddr, box.Extension, callerID, callerName,
-			duration, attach,
-		)
+		note := "Listen to it from your phone or the portal."
+		if attach != "" {
+			note = "The recording is attached to this email."
+		}
+		subject, body := models.RenderEmail(db, box.TenantID, models.EmailVoicemail, map[string]string{
+			"mailbox":          box.Extension,
+			"mailbox_name":     boxName,
+			"caller_name":      callerName,
+			"caller_number":    callerID,
+			"duration":         models.FormatDuration(duration),
+			"duration_seconds": strconv.Itoa(duration),
+			"attachment_note":  note,
+		})
+		err := mailer.Send(emailAddr, subject, body, attach)
 		// "Delete after emailing" only when the recording went with the
 		// email, so a message is never lost.
 		if err == nil && set.DeleteAfterEmail && set.EmailAttach && message.ID != 0 {

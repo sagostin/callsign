@@ -215,6 +215,18 @@
           />
         </div>
 
+        <!-- EMAIL TEMPLATES (system-wide; tenants can override) -->
+        <div v-else-if="activeSection === 'email-templates'" class="panel">
+          <div class="panel-header">
+            <h3>Email templates</h3>
+          </div>
+          <p class="panel-desc">
+            The wording every tenant's emails use. A tenant can override any of them in its own settings.
+            Each one saves on its own; "Save All Changes" isn't needed here.
+          </p>
+          <EmailTemplates scope="system" />
+        </div>
+
         <!-- CLUSTER -->
         <div v-else-if="activeSection === 'cluster'" class="panel">
           <div class="panel-header">
@@ -240,23 +252,27 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   Mail as MailIcon, Server as ServerIcon,
   Database as DatabaseIcon, Layers as ClusterIcon, Save as SaveIcon,
-  Send as SendIcon, GripVertical as GripVerticalIcon, SlidersHorizontal as SlidersIcon
+  Send as SendIcon, GripVertical as GripVerticalIcon, SlidersHorizontal as SlidersIcon, FileText as FileTextIcon
 } from 'lucide-vue-next'
 import { inject } from 'vue'
 import { systemAPI } from '../../services/api'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
+import EmailTemplates from '@/components/settings/EmailTemplates.vue'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'
 
-const activeSection = ref('smtp')
+// ?section=email-templates opens that section
+const activeSection = ref(useRoute().query.section || 'smtp')
 const loading = ref(true)
 const saving = ref(false)
 
 const sections = [
   { id: 'smtp', label: 'SMTP Settings', icon: MailIcon },
   { id: 'defaults', label: 'Call & voicemail defaults', icon: SlidersIcon },
+  { id: 'email-templates', label: 'Email templates', icon: FileTextIcon },
   { id: 'freeswitch', label: 'FreeSWITCH', icon: ServerIcon },
   { id: 'database', label: 'Database', icon: DatabaseIcon },
   { id: 'cluster', label: 'Cluster', icon: ClusterIcon },
