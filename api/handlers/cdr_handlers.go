@@ -5,6 +5,7 @@ import (
 	"callsign/models"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -115,6 +116,38 @@ func (h *Handler) ExportCDR(c *fiber.Ctx) error {
 // Audit Logs
 // =====================
 
+// auditSeverityFilter turns a severity filter ("critical", "warning",
+// "info", or a comma-separated list such as "warning,critical") into one
+// WHERE clause matching any of them. Audit rows carry no severity column:
+// a failed action is critical, a successful delete or config change is a
+// warning, anything else that succeeded is info. Unknown names are ignored.
+func auditSeverityFilter(severity string) (string, []interface{}) {
+	var conds []string
+	var args []interface{}
+	seen := map[string]bool{}
+	for _, s := range strings.Split(severity, ",") {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if seen[s] {
+			continue
+		}
+		seen[s] = true
+		switch s {
+		case "critical":
+			conds = append(conds, "success = false")
+		case "warning":
+			conds = append(conds, "(success = true AND action IN ?)")
+			args = append(args, []string{"delete", "config"})
+		case "info":
+			conds = append(conds, "(success = true AND action NOT IN ?)")
+			args = append(args, []string{"delete", "config"})
+		}
+	}
+	if len(conds) == 0 {
+		return "", nil
+	}
+	return "(" + strings.Join(conds, " OR ") + ")", args
+}
+
 func (h *Handler) ListAuditLogs(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
@@ -151,14 +184,8 @@ func (h *Handler) ListAuditLogs(c *fiber.Ctx) error {
 		}
 	}
 	if severity := c.Query("severity"); severity != "" {
-		// Map severity to success/action
-		switch severity {
-		case "critical":
-			query = query.Where("success = false")
-		case "warning":
-			query = query.Where("action IN ?", []string{"delete", "config"})
-		case "info":
-			query = query.Where("success = true")
+		if cond, args := auditSeverityFilter(severity); cond != "" {
+			query = query.Where(cond, args...)
 		}
 	}
 

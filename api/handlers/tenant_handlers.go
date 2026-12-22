@@ -3,6 +3,7 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -423,13 +424,73 @@ func (h *Handler) ListVoicemailBoxes(c *fiber.Ctx) error {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
 
+	tenantID := middleware.GetTenantID(c)
 	var boxes []models.VoicemailBox
-	if err := h.DB.Where("tenant_id = ?", middleware.GetTenantID(c)).Find(&boxes).Error; err != nil {
+	if err := h.DB.Where("tenant_id = ?", tenantID).Order("extension").Find(&boxes).Error; err != nil {
 		h.logError("API", "ListVoicemailBoxes: Failed to fetch voicemail boxes", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch voicemail boxes"})
 	}
 
-	return c.JSON(fiber.Map{"data": boxes})
+	// Name each box after the extension that owns it, so the list shows who
+	// a mailbox belongs to rather than just its number.
+	numbers := make([]string, 0, len(boxes))
+	for _, b := range boxes {
+		numbers = append(numbers, b.Extension)
+	}
+	owners := map[string]string{}
+	if len(numbers) > 0 {
+		var exts []models.Extension
+		h.DB.Select("extension", "effective_caller_id_name", "directory_first_name", "directory_last_name").
+			Where("tenant_id = ? AND extension IN ?", tenantID, numbers).Find(&exts)
+		for _, e := range exts {
+			owners[e.Extension] = extensionOwnerName(e)
+		}
+	}
+	out := make([]voicemailBoxView, 0, len(boxes))
+	for _, b := range boxes {
+		out = append(out, voicemailBoxView{VoicemailBox: b, OwnerName: owners[b.Extension], HasPin: b.Password != ""})
+	}
+
+	return c.JSON(fiber.Map{"data": out})
+}
+
+// voicemailBoxView is a mailbox as the admin list shows it: the stored box
+// plus who owns it and whether a PIN is set (the PIN itself never leaves).
+type voicemailBoxView struct {
+	models.VoicemailBox
+	OwnerName string `json:"owner_name"`
+	HasPin    bool   `json:"has_pin"`
+}
+
+func extensionOwnerName(e models.Extension) string {
+	if n := strings.TrimSpace(e.DirectoryFirstName + " " + e.DirectoryLastName); n != "" {
+		return n
+	}
+	return e.EffectiveCallerIDName
+}
+
+// voicemailPinFromBody reads the optional "pin" field. The box's Password
+// is hidden from JSON, so a plain BodyParser into the model never sets it.
+// Returns ok=false when no pin was sent.
+func voicemailPinFromBody(c *fiber.Ctx) (pin string, ok bool, err error) {
+	var body struct {
+		Pin *string `json:"pin"`
+	}
+	if json.Unmarshal(c.Body(), &body) != nil || body.Pin == nil {
+		return "", false, nil
+	}
+	pin = strings.TrimSpace(*body.Pin)
+	for _, r := range pin {
+		if r < '0' || r > '9' {
+			return "", false, fmt.Errorf("PIN must be digits only")
+		}
+	}
+	return pin, true, nil
+}
+
+// findVoicemailBox loads the tenant's box named by the :ext route param.
+func (h *Handler) findVoicemailBox(c *fiber.Ctx, box *models.VoicemailBox) error {
+	return h.DB.Where("extension = ? AND tenant_id = ?", c.Params("ext"), middleware.GetTenantID(c)).First(box).Error
 }
 
 func (h *Handler) CreateVoicemailBox(c *fiber.Ctx) error {
@@ -446,6 +507,27 @@ func (h *Handler) CreateVoicemailBox(c *fiber.Ctx) error {
 	}
 
 	box.TenantID = middleware.GetTenantID(c)
+	box.ID = 0
+	box.Extension = strings.TrimSpace(box.Extension)
+	if box.Extension == "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Extension is required"})
+	}
+	pin, hasPin, err := voicemailPinFromBody(c)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if hasPin {
+		box.Password = pin
+	}
+	var existing int64
+	h.DB.Model(&models.VoicemailBox{}).Where("tenant_id = ? AND extension = ?", box.TenantID, box.Extension).Count(&existing)
+	if existing > 0 {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "A voicemail box for extension " + box.Extension + " already exists"})
+	}
+	var owner models.Extension
+	if h.DB.Select("id").Where("tenant_id = ? AND extension = ?", box.TenantID, box.Extension).First(&owner).Error == nil {
+		box.ExtensionID = owner.ID
+	}
 	if resp, blocked := enforceLimit(c, h.DB, box.TenantID, models.LimitVoicemailBoxes, 1); blocked {
 		return resp
 	}
@@ -453,6 +535,17 @@ func (h *Handler) CreateVoicemailBox(c *fiber.Ctx) error {
 	if err := h.DB.Create(&box).Error; err != nil {
 		h.logError("API", "CreateVoicemailBox: Failed to create voicemail box", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create voicemail box"})
+	}
+
+	// GORM's default:true swaps a false bool for the column default on
+	// Create, so apply switches the body turned off explicitly.
+	var sent map[string]interface{}
+	if json.Unmarshal(c.Body(), &sent) == nil {
+		for _, col := range []string{"enabled", "attach_file"} {
+			if v, ok := sent[col].(bool); ok && !v {
+				h.DB.Model(&box).Update(col, false)
+			}
+		}
 	}
 
 	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": box, "message": "Voicemail box created"})
@@ -465,10 +558,8 @@ func (h *Handler) GetVoicemailBox(c *fiber.Ctx) error {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
 
-	id, _ := strconv.Atoi(c.Params("id"))
 	var box models.VoicemailBox
-
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).Preload("Messages").First(&box).Error; err != nil {
+	if err := h.DB.Where("extension = ? AND tenant_id = ?", c.Params("ext"), middleware.GetTenantID(c)).Preload("Messages").First(&box).Error; err != nil {
 		h.logWarn("API", "GetVoicemailBox: Voicemail box not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Voicemail box not found"})
 	}
@@ -483,17 +574,25 @@ func (h *Handler) UpdateVoicemailBox(c *fiber.Ctx) error {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
 
-	id, _ := strconv.Atoi(c.Params("id"))
 	var box models.VoicemailBox
-
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).First(&box).Error; err != nil {
+	if err := h.findVoicemailBox(c, &box); err != nil {
 		h.logWarn("API", "UpdateVoicemailBox: Voicemail box not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Voicemail box not found"})
 	}
 
+	number := box.Extension
 	if err := bindRecord(c, &box); err != nil {
 		h.logWarn("API", "UpdateVoicemailBox: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+	// The mailbox number is its key (and the route): it is not renamed here.
+	box.Extension = number
+	pin, hasPin, err := voicemailPinFromBody(c)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if hasPin && pin != "" { // a blank PIN field means "keep the current one"
+		box.Password = pin
 	}
 
 	if err := h.DB.Save(&box).Error; err != nil {
@@ -511,9 +610,11 @@ func (h *Handler) DeleteVoicemailBox(c *fiber.Ctx) error {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
 
-	id, _ := strconv.Atoi(c.Params("id"))
-
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).Delete(&models.VoicemailBox{}).Error; err != nil {
+	var box models.VoicemailBox
+	if err := h.findVoicemailBox(c, &box); err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Voicemail box not found"})
+	}
+	if err := h.DB.Delete(&box).Error; err != nil {
 		h.logError("API", "DeleteVoicemailBox: Failed to delete voicemail box", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete voicemail box"})
 	}
