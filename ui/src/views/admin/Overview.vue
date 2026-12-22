@@ -225,7 +225,8 @@ const ACTION_LABELS = {
 
 const auditTitle = (a) => {
   const action = ACTION_LABELS[a.action] || a.action || 'Event'
-  const resource = a.resource ? a.resource.replace(/_/g, ' ') : ''
+  // "voicemail/boxes" → "voicemail boxes", "ring-groups" → "ring groups"
+  const resource = a.resource ? a.resource.replace(/[_/-]/g, ' ') : ''
   const failed = a.success === false ? 'Failed: ' : ''
   if (a.action === 'login' || a.action === 'logout') return `${failed}${action}`
   return `${failed}${action}${resource ? ' ' + resource : ''}${a.resource_id ? ' #' + a.resource_id : ''}`
