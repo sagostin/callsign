@@ -65,3 +65,51 @@ func TestListAndExportCDRUseStartTime(t *testing.T) {
 		t.Errorf("export not newest first: %q", lines[1])
 	}
 }
+
+// The dashboard asks for severity=warning,critical; a comma list used to
+// match no case and so filtered nothing. Each name maps to the same rule
+// the audit log page uses to label rows.
+func TestListAuditLogsSeverityList(t *testing.T) {
+	db := newTestDB(t, &models.AuditLog{})
+	for _, l := range []models.AuditLog{
+		{TenantID: 1, Action: models.AuditActionUpdate, Resource: "extension", Success: true},
+		{TenantID: 1, Action: models.AuditActionDelete, Resource: "extension", Success: true},
+		{TenantID: 1, Action: models.AuditActionLogin, Resource: "user", Success: false},
+		{TenantID: 2, Action: models.AuditActionDelete, Resource: "extension", Success: true},
+	} {
+		l := l
+		failed := !l.Success
+		if err := db.Create(&l).Error; err != nil {
+			t.Fatal(err)
+		}
+		if failed {
+			if err := db.Exec("UPDATE audit_logs SET success = ? WHERE id = ?", false, l.ID).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	h := &Handler{DB: db}
+	app := tenantApp(1)
+	app.Get("/audit", h.ListAuditLogs)
+
+	for q, want := range map[string]int64{
+		"":                          3,
+		"severity=critical":         1,
+		"severity=warning":          1,
+		"severity=info":             1,
+		"severity=warning,critical": 2,
+		"severity=bogus":            3,
+	} {
+		st, raw := doJSON(t, app, "GET", "/audit?"+q, "")
+		if st != 200 {
+			t.Fatalf("%s: %d %s", q, st, raw)
+		}
+		var out struct {
+			Total int64 `json:"total"`
+		}
+		json.Unmarshal(raw, &out)
+		if out.Total != want {
+			t.Errorf("%q: total %d, want %d", q, out.Total, want)
+		}
+	}
+}

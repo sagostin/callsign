@@ -32,15 +32,30 @@
         <button 
           class="btn-secondary" 
           @click="regenerateSecret" 
-          :disabled="regenerating || hasExistingSecret"
-          :title="hasExistingSecret ? 'Secret already exists. Delete existing secret first.' : 'Generate provisioning secret'"
+          :disabled="regenerating || loading"
+          :title="hasExistingSecret ? 'Issue a new secret (phones using the old URL stop provisioning)' : 'Generate provisioning secret'"
         >
           <RefreshCwIcon class="btn-icon" />
-          {{ regenerating ? 'Generating...' : (hasExistingSecret ? 'Secret Exists' : 'Generate Secret') }}
+          {{ regenerating ? 'Generating...' : (hasExistingSecret ? 'Regenerate Secret' : 'Generate Secret') }}
         </button>
       </div>
-      
+
+      <div v-if="!loading && !hasExistingSecret" class="secret-warning">
+        No provisioning secret is set, so phones can't fetch their configuration yet. Generate one to get a working URL.
+      </div>
+
       <div class="url-display">
+        <div v-if="hasExistingSecret" class="secret-row">
+          <span class="secret-label">Secret</span>
+          <code class="secret-value">{{ showSecret ? tenantInfo.secret : maskedSecret }}</code>
+          <button class="copy-btn" @click="showSecret = !showSecret" :aria-label="showSecret ? 'Hide secret' : 'Show secret'">
+            <EyeOffIcon v-if="showSecret" class="icon-sm" />
+            <EyeIcon v-else class="icon-sm" />
+          </button>
+          <button class="copy-btn" @click="copySecret" aria-label="Copy secret">
+            <CopyIcon class="icon-sm" />
+          </button>
+        </div>
         <div class="url-box">
           <code>{{ provisioningUrl }}</code>
           <button class="copy-btn" @click="copyUrl" v-tooltip="'Copy URL'">
@@ -121,7 +136,7 @@
 import { ref, computed, onMounted, inject } from 'vue'
 import { 
   Link as LinkIcon, Copy as CopyIcon, RefreshCw as RefreshCwIcon,
-  FileText as FileTextIcon
+  FileText as FileTextIcon, Eye as EyeIcon, EyeOff as EyeOffIcon
 } from 'lucide-vue-next'
 import { devicesAPI, tenantSettingsAPI } from '@/services/api'
 
@@ -161,8 +176,23 @@ const syslogSettings = ref({
 
 // Check if provisioning secret already exists
 const hasExistingSecret = computed(() => {
-  return tenantInfo.value.secret && tenantInfo.value.secret !== '' && tenantInfo.value.secret !== 'secret'
+  return !!tenantInfo.value.secret && tenantInfo.value.secret !== 'secret'
 })
+
+const showSecret = ref(false)
+const maskedSecret = computed(() => {
+  const s = tenantInfo.value.secret || ''
+  return s.length > 4 ? '•'.repeat(Math.min(s.length - 4, 12)) + s.slice(-4) : '••••'
+})
+
+const copySecret = async () => {
+  try {
+    await navigator.clipboard.writeText(tenantInfo.value.secret)
+    toast?.success('Secret copied')
+  } catch (e) {
+    toast?.error('Failed to copy secret')
+  }
+}
 
 // Load data
 const loadData = async () => {
@@ -214,24 +244,24 @@ const copyUrl = async () => {
   }
 }
 
-// Generate secret (only if no existing secret)
+// Generate (or rotate) the provisioning secret. Rotating breaks the URL
+// every phone is using, so ask first.
 const regenerateSecret = async () => {
-  if (hasExistingSecret.value) {
-    toast?.warning('Provisioning secret already exists')
-    return
-  }
+  if (hasExistingSecret.value && !confirm(
+    'Issue a new provisioning secret?\n\nPhones configured with the current URL will no longer be able to fetch their configuration until they are given the new URL.'
+  )) return
   regenerating.value = true
   try {
-    const res = await tenantSettingsAPI.update({
-      generate_provisioning_secret: true
-    })
-    const newSecret = res.data?.provisioning_secret || res.data?.secret || ''
-    if (newSecret) {
-      tenantInfo.value.secret = newSecret
-    }
+    const res = await tenantSettingsAPI.regenerateProvisioningSecret()
+    // The response interceptor unwraps { data }; accept either shape.
+    const body = res.data?.data || res.data || {}
+    const newSecret = body.provisioning_secret || ''
+    if (!newSecret) throw new Error('No secret in response')
+    tenantInfo.value.secret = newSecret
+    showSecret.value = true
     toast?.success('Secret generated. Configure your devices with the new URL.')
   } catch (e) {
-    toast?.error('Failed to generate secret')
+    toast?.error(e?.message || 'Failed to generate secret', 'Failed to generate secret')
   } finally {
     regenerating.value = false
   }
@@ -284,6 +314,10 @@ const saveSyslogSettings = async () => {
 .url-display { margin-bottom: 20px; }
 .url-box { display: flex; align-items: center; gap: 8px; background: #f8fafc; border: 1px solid var(--border-color); border-radius: 8px; padding: 12px 16px; }
 .url-box code { flex: 1; font-size: 13px; word-break: break-all; color: var(--text-primary); }
+.secret-warning { margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; background: var(--status-warn-subtle, #fef3c7); color: var(--text-primary); font-size: 13px; }
+.secret-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.secret-label { font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; }
+.secret-value { font-family: monospace; font-size: 13px; word-break: break-all; }
 .copy-btn { background: white; border: 1px solid var(--border-color); border-radius: 4px; padding: 6px; cursor: pointer; }
 .copy-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
 .url-hint { font-size: 12px; color: var(--text-muted); margin-top: 8px; }

@@ -198,14 +198,22 @@ const totalPages = computed(() => Math.ceil(props.data.length / props.pageSize))
 <style scoped>
 .data-table-wrapper {
   width: 100%;
+  /* Let the table shrink inside flex/grid parents instead of pushing the
+     page wider than the viewport. */
+  min-width: 0;
+  max-width: 100%;
 }
 
+/* Wide tables scroll sideways inside their card rather than being
+   clipped (overflow: hidden cut off the right-hand columns and actions). */
 .data-table-container {
   background: var(--bg-card);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
   border: 1px solid var(--border-color);
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
 }
 
 .data-table {
@@ -306,6 +314,7 @@ td {
 }
 
 .actions-cell {
+  white-space: nowrap;
   text-align: right;
 }
 
@@ -406,6 +415,7 @@ td {
 @media (max-width: 768px) {
   .data-table-container {
     border-radius: var(--radius-md);
+    overflow-x: hidden;
   }
   
   th {

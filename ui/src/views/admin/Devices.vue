@@ -115,10 +115,11 @@
         <button class="btn-link" @click="$router.push(`/admin/devices/${row.mac.replace(/:/g, '')}`)">Edit</button>
         <button class="btn-link" @click="reprovision(row)">Reprovision</button>
         <div class="dropdown-container">
-          <button class="btn-icon" @click.stop="toggleDropdown(row.mac)">
+          <button class="btn-icon" @click.stop="toggleDropdown(row.mac, $event)" aria-label="More actions">
             <MoreVerticalIcon class="icon-sm" />
           </button>
-          <div v-if="activeDropdown === row.mac" class="dropdown-menu">
+          <!-- Fixed to the viewport so the table's horizontal scroll area doesn't clip it -->
+          <div v-if="activeDropdown === row.mac" class="dropdown-menu" :style="dropdownStyle" @click.stop>
             <button @click="rebootDevice(row)"><RefreshCwIcon class="menu-icon" /> Reboot</button>
             <button @click="viewLogs(row)"><FileTextIcon class="menu-icon" /> View Logs</button>
             <button class="text-bad" @click="deleteDevice(row)"><TrashIcon class="menu-icon" /> Delete</button>
@@ -308,13 +309,21 @@ const filterModel = ref('')
 const filterProfile = ref('')
 const activeDropdown = ref(null)
 
+const dropdownStyle = ref({})
+
 onMounted(async () => {
-  await Promise.all([fetchDevices(), fetchDeviceProfiles(), fetchAddModalData(), loadDeviceModels()])
   document.addEventListener('click', closeDropdown)
+  // The menu is placed with fixed coordinates: close it when the page or
+  // the table scrolls rather than leave it floating in the wrong place.
+  window.addEventListener('scroll', closeDropdown, true)
+  window.addEventListener('resize', closeDropdown)
+  await Promise.all([fetchDevices(), fetchDeviceProfiles(), fetchAddModalData(), loadDeviceModels()])
 })
 
 onUnmounted(() => {
   document.removeEventListener('click', closeDropdown)
+  window.removeEventListener('scroll', closeDropdown, true)
+  window.removeEventListener('resize', closeDropdown)
 })
 
 const closeDropdown = () => {
@@ -462,8 +471,23 @@ const filteredDevices = computed(() => {
   })
 })
 
-const toggleDropdown = (id) => {
-  activeDropdown.value = activeDropdown.value === id ? null : id
+const toggleDropdown = (id, event) => {
+  if (activeDropdown.value === id) {
+    activeDropdown.value = null
+    return
+  }
+  const rect = event?.currentTarget?.getBoundingClientRect?.()
+  if (rect) {
+    const menuHeight = 120
+    const openUp = rect.bottom + menuHeight > window.innerHeight
+    dropdownStyle.value = {
+      right: `${Math.max(8, window.innerWidth - rect.right)}px`,
+      ...(openUp
+        ? { bottom: `${window.innerHeight - rect.top + 4}px` }
+        : { top: `${rect.bottom + 4}px` })
+    }
+  }
+  activeDropdown.value = id
 }
 
 const rebootDevice = async (row) => {
@@ -648,6 +672,7 @@ const addDevice = async () => {
 /* Filter Bar */
 .filter-bar {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin-bottom: var(--spacing-md);
 }
@@ -684,12 +709,11 @@ const addDevice = async () => {
   background: white;
 }
 
-/* Table Container */
+/* Table Container: DataTable draws its own card and scrolls sideways
+   inside it, so this wrapper only has to let it shrink. */
 .table-container {
-  background: white;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Cell Styles */
@@ -811,16 +835,13 @@ const addDevice = async () => {
 }
 
 .dropdown-menu {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  margin-top: 4px;
+  position: fixed;
   background: white;
   border: 1px solid var(--border-color);
   box-shadow: var(--shadow-md);
   border-radius: var(--radius-sm);
   min-width: 140px;
-  z-index: 20;
+  z-index: 50;
   overflow: hidden;
 }
 
@@ -1059,5 +1080,20 @@ label {
   color: var(--text-main);
   cursor: pointer;
   padding: 4px 0;
+}
+
+/* Narrow widths: wrap the header and filters, fold the stat cards */
+@media (max-width: 1024px) {
+  .stats-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 640px) {
+  .view-header { flex-wrap: wrap; gap: 12px; }
+  .search-box { flex-basis: 100%; max-width: none; }
+  .filter-select { flex: 1 1 140px; }
+}
+
+@media (max-width: 420px) {
+  .stats-row { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

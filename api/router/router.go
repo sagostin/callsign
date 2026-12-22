@@ -228,6 +228,7 @@ func (r *Router) Init() {
 	tenant := tenantScoped.Group("/tenant")
 	tenant.Get("/settings", r.Handler.GetTenantSettings)
 	tenant.Put("/settings", r.Handler.UpdateTenantSettings)
+	tenant.Post("/provisioning-secret", r.Handler.RegenerateProvisioningSecret)
 	tenant.Get("/branding", r.Handler.GetTenantBranding)
 	tenant.Put("/branding", r.Handler.UpdateTenantBranding)
 	tenant.Get("/smtp", r.Handler.GetTenantSMTP)

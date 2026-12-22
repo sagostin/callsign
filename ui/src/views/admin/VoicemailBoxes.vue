@@ -69,10 +69,10 @@
           <input v-model="searchQuery" class="search-input" placeholder="Search by extension or owner...">
         </div>
         <select v-model="typeFilter" class="filter-select">
-          <option value="">All Types</option>
-          <option value="Standard">Standard</option>
-          <option value="Shared">Shared</option>
-          <option value="Room">Room</option>
+          <option value="">All Statuses</option>
+          <option value="active">Active</option>
+          <option value="full">Full</option>
+          <option value="disabled">Disabled</option>
         </select>
       </div>
 
@@ -81,8 +81,7 @@
           <thead>
             <tr>
               <th>Extension</th>
-              <th>Type</th>
-              <th>Owner / Group</th>
+              <th>Owner</th>
               <th>Notification Email</th>
               <th>Storage Usage</th>
               <th>Status</th>
@@ -92,14 +91,13 @@
           <tbody>
             <tr v-for="box in filteredBoxes" :key="box.ext" :class="{ 'high-usage': box.usage > 80 }">
               <td class="mono">{{ box.ext }}</td>
-              <td><span class="type-badge" :class="box.type.toLowerCase()">{{ box.type }}</span></td>
-              <td>{{ box.owner }}</td>
-              <td class="email-cell">{{ box.email }}</td>
+              <td>{{ box.owner || '—' }}</td>
+              <td class="email-cell">{{ box.email || '—' }}</td>
               <td>
                 <div class="usage-bar">
                   <div class="bar-fill" :style="{ width: box.usage + '%' }" :class="{ high: box.usage > 80 }"></div>
                 </div>
-                <span class="usage-text">{{ box.count }} msgs / {{ box.usage }}%</span>
+                <span class="usage-text">{{ box.newCount }} new · {{ box.count }} / {{ box.maxMessages }} msgs</span>
               </td>
               <td>
                 <span class="status-badge" :class="box.status">{{ box.status }}</span>
@@ -109,6 +107,9 @@
                 <button class="action-btn" @click="viewMessages(box)" title="View Messages"><MailIcon class="icon-sm" /></button>
                 <button class="action-btn danger" @click="deleteBox(box)" title="Delete"><TrashIcon class="icon-sm" /></button>
               </td>
+            </tr>
+            <tr v-if="!isLoading && filteredBoxes.length === 0">
+              <td colspan="6" class="empty-cell">No voicemail boxes{{ searchQuery || typeFilter ? ' match the filter' : ' yet' }}.</td>
             </tr>
           </tbody>
         </table>
@@ -333,20 +334,12 @@
           <div class="form-row">
             <div class="form-group">
               <label>Extension *</label>
-              <input v-model="boxForm.ext" class="input-field mono" placeholder="101">
+              <input v-model="boxForm.ext" class="input-field mono" placeholder="101" :disabled="!!editingBox">
             </div>
             <div class="form-group">
-              <label>Type</label>
-              <select v-model="boxForm.type" class="input-field">
-                <option value="Standard">Standard</option>
-                <option value="Shared">Shared</option>
-                <option value="Room">Room</option>
-              </select>
+              <label>Max Messages</label>
+              <input v-model.number="boxForm.maxMessages" type="number" min="1" class="input-field">
             </div>
-          </div>
-          <div class="form-group">
-            <label>Owner / Group Name *</label>
-            <input v-model="boxForm.owner" class="input-field" placeholder="John Smith">
           </div>
           <div class="form-group">
             <label>Notification Email</label>
@@ -354,12 +347,15 @@
           </div>
           <div class="form-group">
             <label>PIN</label>
-            <input v-model="boxForm.pin" type="password" class="input-field" placeholder="••••">
+            <input v-model="boxForm.pin" type="password" inputmode="numeric" autocomplete="new-password" class="input-field"
+              :placeholder="editingBox ? (editingBox.hasPin ? 'Leave blank to keep the current PIN' : 'No PIN set') : 'Digits only'">
           </div>
-          <div class="form-group">
-            <label>Storage Quota (MB)</label>
-            <input v-model="boxForm.quota" type="number" class="input-field">
-          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" v-model="boxForm.attachFile"> Attach the recording to notification emails
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" v-model="boxForm.enabled"> Enabled
+          </label>
         </div>
         <div class="modal-actions">
           <button class="btn-secondary" @click="closeModal">Cancel</button>
@@ -404,14 +400,8 @@ const settings = ref({
   requirePin: false
 })
 
-const boxForm = ref({
-  ext: '',
-  type: 'Standard',
-  owner: '',
-  email: '',
-  pin: '',
-  quota: 50
-})
+const emptyBoxForm = () => ({ ext: '', email: '', pin: '', maxMessages: 50, attachFile: true, enabled: true })
+const boxForm = ref(emptyBoxForm())
 
 const boxes = ref([])
 const deliveryAttempts = ref([])
@@ -423,16 +413,28 @@ onMounted(async () => {
 async function fetchVoicemailBoxes() {
   isLoading.value = true
   try {
-    const response = await voicemailAPI.list()
-    boxes.value = (response.data || []).map(b => ({
-      ext: b.extension,
-      type: b.type || 'Standard',
-      owner: b.owner_name || 'Unknown',
-      email: b.notification_email || '',
-      count: b.message_count || 0,
-      usage: b.storage_percent || 0,
-      status: b.storage_percent > 90 ? 'full' : 'active'
-    }))
+    const response = await voicemailAPI.listBoxes()
+    // The response interceptor unwraps { data: [...] }; accept either shape.
+    const body = response?.data
+    const list = Array.isArray(body) ? body : (Array.isArray(body?.data) ? body.data : [])
+    boxes.value = list.map(b => {
+      const count = (b.new_messages || 0) + (b.saved_messages || 0)
+      const maxMessages = b.max_messages || 50
+      const usage = Math.min(100, Math.round((count / maxMessages) * 100))
+      return {
+        ext: b.extension,
+        owner: b.owner_name || '',
+        email: b.email || '',
+        newCount: b.new_messages || 0,
+        count,
+        maxMessages,
+        usage,
+        attachFile: b.attach_file !== false,
+        enabled: b.enabled !== false,
+        hasPin: !!b.has_pin,
+        status: b.enabled === false ? 'disabled' : (usage >= 90 ? 'full' : 'active')
+      }
+    })
   } catch (error) {
     toast?.error(error.message, 'Failed to load voicemail boxes')
     boxes.value = []
@@ -450,7 +452,7 @@ const filteredBoxes = computed(() => {
     const matchesSearch = !searchQuery.value || 
       box.ext.includes(searchQuery.value) ||
       box.owner.toLowerCase().includes(searchQuery.value.toLowerCase())
-    const matchesType = !typeFilter.value || box.type === typeFilter.value
+    const matchesType = !typeFilter.value || box.status === typeFilter.value
     return matchesSearch && matchesType
   })
 })
@@ -461,7 +463,7 @@ const filteredAttempts = computed(() => {
 
 const editBox = (box) => {
   editingBox.value = box
-  boxForm.value = { ...box }
+  boxForm.value = { ext: box.ext, email: box.email, pin: '', maxMessages: box.maxMessages, attachFile: box.attachFile, enabled: box.enabled }
   showAddModal.value = true
 }
 
@@ -470,7 +472,7 @@ const viewMessages = (box) => toast?.info(`Viewing messages for ${box.ext}`)
 const deleteBox = async (box) => {
   if (confirm(`Delete voicemail box ${box.ext}?`)) {
     try {
-      await voicemailAPI.delete(box.ext)
+      await voicemailAPI.deleteBox(box.ext)
       toast?.success(`Voicemail box ${box.ext} deleted`)
       await fetchVoicemailBoxes()
     } catch (error) {
@@ -481,20 +483,29 @@ const deleteBox = async (box) => {
 
 const saveBox = async () => {
   try {
-    const data = {
-      extension: boxForm.value.ext,
-      type: boxForm.value.type,
-      owner_name: boxForm.value.owner,
-      notification_email: boxForm.value.email,
-      pin: boxForm.value.pin,
-      quota_mb: boxForm.value.quota,
+    const ext = String(boxForm.value.ext || '').trim()
+    if (!ext) {
+      toast?.warning('Extension is required')
+      return
     }
-    
+    if (boxForm.value.pin && !/^\d+$/.test(boxForm.value.pin)) {
+      toast?.warning('PIN must be digits only')
+      return
+    }
+    const data = {
+      extension: ext,
+      email: boxForm.value.email,
+      max_messages: Number(boxForm.value.maxMessages) || 50,
+      attach_file: !!boxForm.value.attachFile,
+      enabled: !!boxForm.value.enabled,
+    }
+    if (boxForm.value.pin) data.pin = boxForm.value.pin
+
     if (editingBox.value) {
-      await voicemailAPI.update(boxForm.value.ext, data)
+      await voicemailAPI.updateBox(editingBox.value.ext, data)
       toast?.success('Voicemail box updated')
     } else {
-      await voicemailAPI.create(data)
+      await voicemailAPI.createBox(data)
       toast?.success('Voicemail box created')
     }
     
@@ -508,7 +519,7 @@ const saveBox = async () => {
 const closeModal = () => {
   showAddModal.value = false
   editingBox.value = null
-  boxForm.value = { ext: '', type: 'Standard', owner: '', email: '', pin: '', quota: 50 }
+  boxForm.value = emptyBoxForm()
 }
 
 const saveSettings = () => {
@@ -565,6 +576,7 @@ const viewAttemptDetails = (attempt) => toast?.info(`Attempt ID: ${attempt.id}, 
 .boxes-table td { padding: 12px; border-bottom: 1px solid var(--border-color); font-size: 13px; }
 .boxes-table tr:hover { background: var(--bg-app); }
 .boxes-table tr.high-usage { background: #fef2f2; }
+.boxes-table td.empty-cell { text-align: center; color: var(--text-muted); padding: 24px; }
 .mono { font-family: monospace; font-weight: 600; }
 
 .type-badge { font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 4px; text-transform: uppercase; }
@@ -582,6 +594,7 @@ const viewAttemptDetails = (attempt) => toast?.info(`Attempt ID: ${attempt.id}, 
 .status-badge { font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 4px; text-transform: uppercase; }
 .status-badge.active { background: #dcfce7; color: #16a34a; }
 .status-badge.full { background: #fee2e2; color: #dc2626; }
+.status-badge.disabled { background: var(--bg-app); color: var(--text-muted); }
 
 .actions-cell { display: flex; gap: 4px; }
 .action-btn { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border-color); background: white; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--text-muted); transition: all 0.15s; }

@@ -74,7 +74,12 @@
               </div>
               <div class="alert-content">
                 <div class="alert-message">{{ alert.message }}</div>
-                <div class="alert-time">{{ alert.time }}</div>
+                <div v-if="alert.detail" class="alert-detail">{{ alert.detail }}</div>
+                <div class="alert-meta">
+                  <span v-if="alert.who">{{ alert.who }}</span>
+                  <span v-if="alert.ip" class="alert-ip">{{ alert.ip }}</span>
+                  <time :datetime="alert.iso" :title="alert.absolute">{{ alert.time }}</time>
+                </div>
               </div>
             </div>
             <div v-if="recentAlerts.length === 0" class="empty-state-compact">
@@ -187,20 +192,68 @@ const fetchOverview = async () => {
 const fetchAlerts = async () => {
   try {
     const res = await auditLogAPI.list({ limit: 5, severity: 'warning,critical' })
-    const items = res.data?.data || res.data || []
+    // The response interceptor unwraps { data: [...] }; accept either shape.
+    const body = res.data
+    const items = Array.isArray(body) ? body : (Array.isArray(body?.data) ? body.data : [])
     recentAlerts.value = items.slice(0, 4).map(a => {
       const dt = new Date(a.created_at)
-      const diffMin = Math.round((Date.now() - dt) / 60000)
+      const valid = !isNaN(dt)
       return {
         id: a.id,
-        severity: a.severity === 'critical' ? 'bad' : 'warn',
-        message: a.action || a.description || 'Alert',
-        time: diffMin < 60 ? `${diffMin} mins ago` : `${Math.round(diffMin / 60)}h ago`
+        // Audit rows carry no severity: a failure is critical, a successful
+        // delete/config change a warning (matches the audit log page).
+        severity: a.success === false ? 'bad' : 'warn',
+        message: auditTitle(a),
+        detail: auditDetail(a),
+        who: a.username ? (a.user_role ? `${a.username} (${a.user_role})` : a.username) : (a.user_id ? `User #${a.user_id}` : 'System'),
+        ip: a.ip_address || '',
+        iso: valid ? dt.toISOString() : '',
+        absolute: valid ? dt.toLocaleString() : '',
+        time: valid ? relativeTime(dt) : ''
       }
     })
   } catch (err) {
     console.error('Failed to load alerts:', err)
   }
+}
+
+const ACTION_LABELS = {
+  create: 'Created', update: 'Updated', delete: 'Deleted',
+  login: 'Sign-in', logout: 'Sign-out', export: 'Exported', import: 'Imported',
+  config: 'Changed configuration', call: 'Call event', read: 'Viewed'
+}
+
+const auditTitle = (a) => {
+  const action = ACTION_LABELS[a.action] || a.action || 'Event'
+  const resource = a.resource ? a.resource.replace(/_/g, ' ') : ''
+  const failed = a.success === false ? 'Failed: ' : ''
+  if (a.action === 'login' || a.action === 'logout') return `${failed}${action}`
+  return `${failed}${action}${resource ? ' ' + resource : ''}${a.resource_id ? ' #' + a.resource_id : ''}`
+}
+
+// One line of context: the error for a failure, else a name from the
+// stored values (what was deleted or changed), if any.
+const auditDetail = (a) => {
+  if (a.error) return a.error
+  for (const raw of [a.old_value, a.new_value, a.metadata]) {
+    if (!raw) continue
+    let v = raw
+    if (typeof v === 'string') { try { v = JSON.parse(v) } catch { continue } }
+    if (!v || typeof v !== 'object') continue
+    const name = v.name || v.display_name || v.extension || v.username || v.description
+    if (name) return String(name)
+  }
+  return ''
+}
+
+const relativeTime = (dt) => {
+  const diffMin = Math.max(0, Math.round((Date.now() - dt) / 60000))
+  if (diffMin < 1) return 'just now'
+  if (diffMin < 60) return `${diffMin} min${diffMin === 1 ? '' : 's'} ago`
+  const h = Math.round(diffMin / 60)
+  if (h < 24) return `${h}h ago`
+  const d = Math.round(h / 24)
+  return `${d}d ago`
 }
 
 const fetchLiveCalls = async () => {
@@ -385,10 +438,26 @@ onUnmounted(() => {
   line-height: var(--leading-snug);
 }
 
-.alert-time {
+.alert-detail {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  margin-top: var(--spacing-0-5);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.alert-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-1) var(--spacing-3);
   font-size: var(--text-xs);
   color: var(--text-muted);
   margin-top: var(--spacing-0-5);
+}
+
+.alert-ip {
+  font-family: var(--font-mono, monospace);
 }
 
 /* Live Calls List */
