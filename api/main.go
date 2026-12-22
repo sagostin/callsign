@@ -117,6 +117,11 @@ func main() {
 	if err := models.ClassifyOutboundRoutes(db); err != nil {
 		log.Errorf("Outbound route class migration failed: %v", err)
 	}
+	// Dialled numbers are translated to E.164 (models.Country), so routes
+	// written for 1+ and 011 dialling move to +1 and +.
+	if err := models.RoutesToE164(db); err != nil {
+		log.Errorf("Outbound route E.164 migration failed: %v", err)
+	}
 
 	// Seed default SIP profiles (internal, external) from built-in FusionPBX-style defaults
 	// if they don't already exist in the database. No disk import — DB is source of truth.

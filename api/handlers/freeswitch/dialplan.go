@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"gorm.io/gorm"
 	"regexp"
+	"slices"
 	"strings"
 
 	log "github.com/sirupsen/logrus"
@@ -78,8 +79,9 @@ func (h *FSHandler) buildSingleDialplan(req *XMLCurlRequest) string {
 }
 
 // inboundNumberVariants lists the forms a carrier may send a number in:
-// with or without "+", and North American numbers with or without the 1.
-func inboundNumberVariants(n string) []string {
+// with or without "+", North American numbers with or without the 1, and
+// national format in any country a tenant is in (020… for +4420…).
+func inboundNumberVariants(n string, countries []models.Country) []string {
 	n = strings.TrimSpace(n)
 	bare := strings.TrimPrefix(n, "+")
 	out := []string{n, bare, "+" + bare}
@@ -88,6 +90,13 @@ func inboundNumberVariants(n string) []string {
 	}
 	if len(bare) == 10 {
 		out = append(out, "1"+bare, "+1"+bare)
+	}
+	if !strings.HasPrefix(n, "+") {
+		for _, c := range countries {
+			if e := c.ToE164(n); e != n && !slices.Contains(out, e) {
+				out = append(out, e)
+			}
+		}
 	}
 	return out
 }
@@ -98,7 +107,7 @@ func (h *FSHandler) lookupInboundNumber(number string) *models.Destination {
 	if number == "" {
 		return nil
 	}
-	variants := inboundNumberVariants(number)
+	variants := inboundNumberVariants(number, models.CountriesInUse(h.DB))
 	var dest models.Destination
 	if err := h.DB.Where("destination_number IN ? AND enabled = ?", variants, true).
 		Order("destination_order ASC, id ASC").First(&dest).Error; err == nil {
@@ -172,7 +181,13 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 	// 0. Callers barred from outbound or international calls are stopped
 	// here, before any route (system, tenant or raw dialplan) can bridge.
 	if req.Context != "public" {
-		b.WriteString(callClassGuard)
+		domain := req.Context
+		if domain == "default" || domain == "" {
+			domain = req.Domain
+		}
+		country := models.TenantCountryByDomain(h.DB, domain)
+		b.WriteString(numberTranslation(country, req.Context))
+		b.WriteString(callClassGuard(country))
 		b.WriteString(callerIDStep())
 	}
 
@@ -1154,14 +1169,8 @@ func (h *FSHandler) buildOutboundRouteDialplans(req *XMLCurlRequest) string {
 			continue // No gateway assigned, skip
 		}
 
-		// Build regex pattern from route config
-		var pattern string
-		if route.DialString != "" {
-			// Custom dial string pattern
-			pattern = route.DialString
-		} else {
-			pattern = outboundRoutePattern(route.DigitPrefix, route.DigitMin, route.DigitMax, route.StripDigits)
-		}
+		// The same pattern call control matches with (route.Send).
+		pattern := route.Pattern()
 
 		b.WriteString(fmt.Sprintf(`      <extension name="outbound_%s" continue="true">`, xmlEscape(route.Name)))
 		b.WriteString("\n")
@@ -1217,6 +1226,12 @@ func (h *FSHandler) buildOutboundRouteDialplans(req *XMLCurlRequest) string {
 		}
 		b.WriteString(fmt.Sprintf(`          <action application="bridge" data="%s"/>`, xmlEscape(bridgeStr)))
 		b.WriteString("\n")
+		// The first route that takes a call is the only one tried (its
+		// failover gateway is in the bridge above), as in call control: a
+		// carrier refusing a +1 number must not send it on to the next
+		// matching route (an international one, say). A bridge that
+		// connected has already hung up (hangup_after_bridge).
+		b.WriteString(`          <action application="hangup" data="${originate_disposition}"/>` + "\n")
 
 		b.WriteString(`        </condition>`)
 		b.WriteString("\n")
@@ -1393,14 +1408,35 @@ func (h *FSHandler) buildPhraseXML(phrase *models.Phrase) string {
 	return b.String()
 }
 
+// numberTranslation rewrites outside numbers dialled in the tenant's
+// country to E.164 and starts the dialplan again with that number, so
+// everything after it (the call class guard, caller ID, routes) sees one
+// form: 4155550100, 14155550100 and 0114… become +1415… and +4…; a UK
+// tenant's 020… becomes +4420…. The rules are models.Country.DialRules,
+// which call control applies too. E.164 numbers match no rule, so the
+// transfer happens once.
+func numberTranslation(c models.Country, context string) string {
+	var b strings.Builder
+	for i, r := range c.DialRules() {
+		b.WriteString(fmt.Sprintf(`      <extension name="number_translation_%d">`+"\n", i+1))
+		b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="%s">`+"\n", xmlEscape(r.Match)))
+		b.WriteString(fmt.Sprintf(`          <action application="transfer" data="%s XML %s"/>`+"\n", xmlEscape(r.Replace), xmlEscape(context)))
+		b.WriteString(`        </condition>` + "\n")
+		b.WriteString(`      </extension>` + "\n")
+	}
+	return b.String()
+}
+
 // callClassGuard refuses numbers an extension's permissions rule out,
 // whatever route would carry them. toll_allow comes from the directory
 // (models.EffectivePermissionsOf); calls without it are not restricted.
+// Numbers are E.164 by now (numberTranslation).
 //   - "none" (outbound calls off): any number of 7 or more digits. Emergency
 //     numbers are shorter, so they still go through.
-//   - a list without "international" or "all": 011, 00 and + numbers other
-//     than +1 (North American dialing, like the seeded routes).
-const callClassGuard = `      <extension name="call_class_guard_outbound" continue="true">
+//   - a list without "international" or "all": numbers outside the
+//     tenant's country (models.Country.IsInternational).
+func callClassGuard(c models.Country) string {
+	return `      <extension name="call_class_guard_outbound" continue="true">
         <condition field="${toll_allow}" expression="^none$"/>
         <condition field="destination_number" expression="^\+?\d{7,}$">
           <action application="hangup" data="OUTGOING_CALL_BARRED"/>
@@ -1408,11 +1444,12 @@ const callClassGuard = `      <extension name="call_class_guard_outbound" contin
       </extension>
       <extension name="call_class_guard_international" continue="true">
         <condition field="${toll_allow}" expression="^(?!.*\b(all|international)\b).+$"/>
-        <condition field="destination_number" expression="^(011|00|\+(?!1))">
+        <condition field="destination_number" expression="` + xmlEscape(c.InternationalExpression()) + `">
           <action application="hangup" data="OUTGOING_CALL_BARRED"/>
         </condition>
       </extension>
 `
+}
 
 // callerIDStep presents the caller's outbound caller ID on calls to outside
 // numbers (7+ digits, or +), and the emergency callback number on
@@ -1437,24 +1474,4 @@ func callerIDStep() string {
 	step("emergency_caller_id_number", "emergency_caller_id_number", emergency, "effective_caller_id_number")
 	step("emergency_caller_id_name", "emergency_caller_id_name", emergency, "effective_caller_id_name")
 	return b.String()
-}
-
-// outboundRoutePattern matches numbers of minLen..maxLen digits (prefix
-// included) that start with prefix, capturing the number without its
-// first strip digits, as call control's routing sends it. The prefix is
-// kept unless strip removes it: a 911 route sends 911, a 1+ route the 1.
-func outboundRoutePattern(prefix string, minLen, maxLen, strip int) string {
-	clamp := func(n int) int {
-		if n < 0 {
-			return 0
-		}
-		return n
-	}
-	p := regexp.QuoteMeta(prefix)
-	lo, hi := clamp(minLen-len(prefix)), clamp(maxLen-len(prefix))
-	if strip <= len(prefix) {
-		return fmt.Sprintf(`^%s(%s\d{%d,%d})$`, regexp.QuoteMeta(prefix[:strip]), regexp.QuoteMeta(prefix[strip:]), lo, hi)
-	}
-	k := strip - len(prefix)
-	return fmt.Sprintf(`^%s\d{%d}(\d{%d,%d})$`, p, k, clamp(lo-k), clamp(hi-k))
 }

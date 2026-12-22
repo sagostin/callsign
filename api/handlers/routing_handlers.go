@@ -23,14 +23,26 @@ type ReorderItem struct {
 	Order int  `json:"order"`
 }
 
-// normalizeToE164 attempts to convert a phone number to E.164 format
+// normalizeToE164 attempts to convert a phone number to E.164 format,
+// reading national formats as North American.
 func normalizeToE164(number string) string {
+	return normalizeToE164In(number, models.CountryByCode(models.DefaultCountry))
+}
+
+// normalizeToE164In converts a phone number to E.164, reading national
+// formats as the country dials them (020… in the UK is +4420…).
+func normalizeToE164In(number string, country models.Country) string {
 	// Remove all non-digit characters except leading +
 	hasPlus := strings.HasPrefix(number, "+")
 	digits := regexp.MustCompile(`\D`).ReplaceAllString(number, "")
 
 	if digits == "" {
 		return number // Return original if no digits
+	}
+	if !hasPlus {
+		if e := country.ToE164(digits); e != digits {
+			return e
+		}
 	}
 
 	// If already has country code prefix
@@ -1283,7 +1295,7 @@ func (h *Handler) CreateCallBlock(c *fiber.Ctx) error {
 	block.TenantID = tenantID
 
 	// Normalize number to E.164 if possible
-	block.Number = normalizeToE164(block.Number)
+	block.Number = normalizeToE164In(block.Number, models.TenantCountry(h.DB, tenantID))
 
 	// Set defaults
 	if block.MatchType == "" {
@@ -1316,7 +1328,7 @@ func (h *Handler) UpdateCallBlock(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	block.Number = normalizeToE164(input.Number)
+	block.Number = normalizeToE164In(input.Number, models.TenantCountry(h.DB, tenantID))
 	block.MatchType = input.MatchType
 	block.Action = input.Action
 	block.Enabled = input.Enabled

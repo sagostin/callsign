@@ -203,7 +203,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | DISA | — | ❌ | Low priority, permission-gated |
 | Echo / MOH / tone tests | — | ❌ | Trivial, useful for support |
 | Emergency (E911) notification | Locations | 🔲 | Not in routing; email/SMS on 911 dial |
-| Number translations | — | ❌ | Normalize inbound/outbound numbers (E.164) |
+| Number translations | — | ✅ | Tenant country; dialled numbers to E.164; inbound national formats (2026-12-21) |
 
 ### Media, messaging and fax
 
@@ -574,7 +574,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > **Left open:**
    > - Test data has two "Main menu" IVRs on 8000 in tenant 1 from before the clash check.
    > - IVR table mode (6.2 item 9) isn't built.
-8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop, hot desking, directory, `*69`/`*67`, email templates, number translations, fax receive, backups.
+8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop, hot desking, directory, `*69`/`*67`, email templates, number translations (done), fax receive, backups.
    > **Pickup groups (2026-12-21): done.** Checked with tests and live calls.
    > - **Before:** neither pickup code could work. `*8` ran `pickup <own ext>@domain`, but no call was ever offered under that key. `**<ext>` passed `ext@domain` to `intercept`, which takes a channel UUID. Nothing in the UI set an extension's groups.
    > - **Now:** both codes find the longest-ringing call to the target extensions in the caller's domain (by `presence_id`), then run `intercept -bleg` on it. The ringing phones stop with PICKED_OFF, and the caller is bridged to whoever dialled the code. Both ESL sockets stay open until the call ends; closing either one would hang the call up.
@@ -618,11 +618,36 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - a permission or profile change flushes the tenant's directory entries in FreeSWITCH, so the next call uses it.
    > - **Behaviour change on upgrade:** extensions on a profile with International off (the profile form's default) can no longer dial international numbers.
    > - **Not covered:**
-   >   - The international rule assumes North American dialing, like the seeded routes, so for tenants elsewhere `+` numbers other than `+1` count as international. Number translations and a tenant country will fix this.
+   >   - ✔ Fixed by number translation (below): international now means a country code other than the tenant's.
    >   - ✔ Carrier routes now have a page (System → Routing → Outbound, `components/system/CarrierRoutes.vue`, API `/system/outbound-routes`): prefix and length or a pattern, digits to remove and add (with a live "Dialling … sends …" example), gateway plus failover, call class, order, on/off. The API validates all of it and works the class out from the prefix when left empty. Tested live: a route given the loop-back gateway from the page sent `INVITE sip:+14155550199`; marked international, the same call from an extension without International was barred with `OUTGOING_CALL_BARRED`.
    >   - The raw "Global Outbound" dialplan editor is folded under "Advanced" on that tab.
    >   - Number groups' default gateway, gateway priorities and routing rules are hidden (`groupCallRouting` in SystemRoutes.vue): nothing routes calls by them. Wiring them in, for per-number carrier choice, is a follow-up; until then carrier routes decide.
    >   - Signed-in portal sessions stay valid until they expire.
+   >
+   > **Number translation and tenant country (2026-12-21): done.** Routes, the international rule and incoming number matching all assumed North American dialling, and carrier routes couldn't match a number dialled with `+`.
+   > - **Country** is a tenant setting (Tenant Settings → General; `models.Countries`: 19 countries, the US by default). Each country has its calling code, international prefix (011, 00, 0011) and national number format.
+   > - **Translation:** every outside number an extension dials becomes E.164 before anything else sees it. For a US tenant 4155550100, 14155550100 and +14155550100 are all +14155550100, and 011 44… is +44…. For a UK tenant 020… is +4420… and 00 1… is +1…. Extensions, feature codes, emergency and other short numbers stay as dialled.
+   >   - The dialplan does it with a `transfer` per rule at the top of each tenant context (`numberTranslation`). Call control does the same in Go (`Country.ToE164`). Both use one rule list (`Country.DialRules`).
+   > - **International** means outside the tenant's country (`Country.IsInternational`), in both the dialplan guard and call control. A route's own class now only restricts for classes the number can't decide (premium and custom ones): one system route carries national calls for one tenant and international calls for another.
+   > - **Carrier routes** match E.164.
+   >   - A `+` prefix is allowed. Lengths count digits, and Strip Digits counts the `+` as one.
+   >   - The dialplan and call control share one matcher (`DefaultOutboundRoute.Pattern`/`Send`). Call control used to ignore patterns.
+   >   - Seeded routes were migrated once (`RoutesToE164`) so carriers receive the same digits: `1`+11 became `+1` (strip one more), and `011` became `+` (strip the +, add the 011 back).
+   >   - Only the first matching route is tried (with its failover gateway), as in call control. The dialplan used to fall through to every later match, so a carrier refusing a +1 number got it again via the international route.
+   > - **Incoming:** numbers carriers send in the national format of any tenant's country (020…, 44…) match the stored E.164 number. Call blocks are saved in E.164 using the tenant's country.
+   > - **Also fixed:** the tenant settings page saves its sections in parallel, and each section's handler wrote back the whole settings object it had read, so the last to finish undid the others. A new time zone or country was lost. Each save now merges only the keys it changed, under a row lock (`saveTenantSettingsChanges`).
+   > - **Behaviour changes on upgrade:**
+   >   - North American 10- and 11-digit numbers now go out by the long-distance (`+1`) route, sending 11 digits, where 10-digit numbers used to take the local route.
+   >   - A failed bridge ends the call with its cause instead of trying later routes.
+   > - **Tested live** through the loop-back gateway:
+   >   - US tenant: four forms of a number all sent `14155550199`, and +44/011 44 sent `011442071234567`. With International off, +44 and 011 were barred and domestic calls went out.
+   >   - After switching the tenant to the UK from the settings page: 020… went out as national, +1 and 00 1… were barred, and 4155550199 found no route.
+   >   - Incoming 02071234567, 442071234567 and +442071234567 reached the extension that number rings.
+   > - **Not covered:**
+   >   - Emergency numbers are one list for every country (911, 112, 999, 000…), not per country.
+   >   - The new-tenant wizard doesn't ask for a country (it's in Tenant Settings).
+   >   - System numbers are read as North American.
+   >   - Incoming caller IDs aren't rewritten to E.164 yet.
    >
    > **Outbound caller ID (2026-12-21): done.** Calls to outside numbers went out with the extension number (`1005`) as caller ID. The directory set `outbound_caller_id_number`, but no route used it; emergency caller ID and the tenant's "Fallback caller ID" were unused too. Checked live by looping calls out through a test gateway and reading the INVITE.
    > - **Resolution** (`models/caller_id.go`):
@@ -639,7 +664,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >
    > **Left open in this step:**
    > - Per-profile keys.
-   > - Eavesdrop, hot desking, directory, `*69`/`*67`, email templates, number translations, fax receive, backups.
+   > - Eavesdrop, hot desking, directory, `*69`/`*67`, email templates, fax receive, backups.
    > - Restarting a SIP profile from FreeSWITCH (`sofia profile internal restart`) left it stopped on the test stack, because the port was still held. This needs a look before the UI's profile-restart button is trusted.
 9. **Integrations, messaging and speech** — designs: `INTEGRATIONS_DESIGN.md` §10, `MESSAGING_CONNECTORS_DESIGN.md` §6, `SPEECH_PROVIDERS_DESIGN.md` §9. ✔ The two security fixes are done (2026-12-21; details in `INTEGRATIONS_DESIGN.md` §10 step 1). What they were:
    - Add an egress/SSRF guard to `webhook.call`.

@@ -13,27 +13,46 @@ func TestOutboundRoutesCheckCallClass(t *testing.T) {
 	h.DB.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.ExtensionProfile{})
 	gw := models.Gateway{GatewayName: "carrier", Enabled: true}
 	h.DB.Create(&gw)
-	h.DB.Create(&models.DefaultOutboundRoute{Name: "intl", GatewayID: gw.ID, DigitPrefix: "011", DigitMin: 10, DigitMax: 20, TollAllow: "international", Enabled: true})
+	h.DB.Create(&models.DefaultOutboundRoute{Name: "premium", GatewayID: gw.ID, DigitPrefix: "+1900", DigitMin: 11, DigitMax: 11, TollAllow: "premium", Enabled: true})
+	h.DB.Create(&models.DefaultOutboundRoute{Name: "intl", GatewayID: gw.ID, DigitPrefix: "+", DigitMin: 8, DigitMax: 15, TollAllow: "international", Enabled: true})
 	h.DB.Create(&models.DefaultOutboundRoute{Name: "e911", GatewayID: gw.ID, DigitPrefix: "911", DigitMin: 3, DigitMax: 3, TollAllow: "emergency", Enabled: true})
 	req := &XMLCurlRequest{Context: "a.test"}
 
 	xml := h.buildOutboundRouteDialplans(req)
-	intl := xml[strings.Index(xml, `name="outbound_intl"`):strings.Index(xml, `name="outbound_e911"`)]
-	if !strings.Contains(intl, `field="${toll_allow}"`) || !strings.Contains(intl, `data="OUTGOING_CALL_BARRED"`) {
-		t.Fatalf("international route must check toll_allow:\n%s", intl)
+	prem := xml[strings.Index(xml, `name="outbound_premium"`):strings.Index(xml, `name="outbound_intl"`)]
+	if !strings.Contains(prem, `field="${toll_allow}"`) || !strings.Contains(prem, `data="OUTGOING_CALL_BARRED"`) {
+		t.Fatalf("premium route must check toll_allow:\n%s", prem)
 	}
-	if strings.Index(intl, "toll_allow") > strings.Index(intl, `application="bridge"`) {
+	if strings.Index(prem, "toll_allow") > strings.Index(prem, `application="bridge"`) {
 		t.Fatal("the check must come before the bridge")
+	}
+	// International is decided by the number and the tenant's country (the
+	// guard), not by the route, which serves tenants in every country.
+	if intl := xml[strings.Index(xml, `name="outbound_intl"`):strings.Index(xml, `name="outbound_e911"`)]; strings.Contains(intl, "international") || !strings.Contains(intl, `expression="^(?!none$)"`) {
+		t.Fatalf("international route must only bar outbound-off callers (the guard decides the rest):\n%s", intl)
+	}
+	// Only the first matching route is tried.
+	if strings.Count(xml, `application="hangup" data="${originate_disposition}"`) != strings.Count(xml, `application="bridge"`) {
+		t.Fatal("every route must end the call after its bridge")
 	}
 	if e := xml[strings.Index(xml, `name="outbound_e911"`):]; strings.Contains(e, "toll_allow") {
 		t.Fatalf("emergency route must not be restricted:\n%s", e)
 	}
 
-	// Every tenant context starts with the number guard; public doesn't.
-	if !strings.Contains(h.buildMultiDialplan(req), "call_class_guard_outbound") {
+	// Every tenant context starts with translation, then the number guard;
+	// public has neither.
+	multi := h.buildMultiDialplan(req)
+	if !strings.Contains(multi, "call_class_guard_outbound") {
 		t.Fatal("tenant context needs the call class guard")
 	}
-	if strings.Contains(h.buildMultiDialplan(&XMLCurlRequest{Context: "public"}), "call_class_guard") {
+	tr := strings.Index(multi, `data="+1$1 XML a.test"`)
+	if tr < 0 || tr > strings.Index(multi, "call_class_guard_outbound") {
+		t.Fatalf("tenant context must translate to E.164 before the guard:\n%s", multi[:min(len(multi), 1500)])
+	}
+	if !strings.Contains(multi, `expression="^(011|\+(?!1))"`) {
+		t.Fatal("US tenant: international is 011 or a country code other than 1")
+	}
+	if p := h.buildMultiDialplan(&XMLCurlRequest{Context: "public"}); strings.Contains(p, "call_class_guard") || strings.Contains(p, "number_translation") {
 		t.Fatal("public context must not carry the guard")
 	}
 }
@@ -107,14 +126,27 @@ func TestOutboundRoutePatternKeepsPrefix(t *testing.T) {
 		{"", 7, 11, 0, "5551234", "5551234"},
 		{"9", 8, 12, 1, "95551234", "5551234"},
 		{"", 10, 10, 2, "4155550100", "55550100"},
+		// + routes: lengths count digits; strip counts the + as one.
+		{"+1", 11, 11, 0, "+14155550100", "+14155550100"},
+		{"+1", 11, 11, 1, "+14155550100", "14155550100"},
+		{"+1", 11, 11, 2, "+14155550100", "4155550100"},
+		{"+", 8, 15, 0, "+442071234567", "+442071234567"},
+		{"+", 8, 15, 1, "+442071234567", "442071234567"},
+		{"+44", 11, 13, 3, "+442071234567", "2071234567"},
 	} {
-		re := regexp.MustCompile(outboundRoutePattern(c.prefix, c.min, c.max, c.strip))
+		re := regexp.MustCompile(models.RoutePattern(c.prefix, c.min, c.max, c.strip))
 		m := re.FindStringSubmatch(c.dial)
 		if m == nil || m[1] != c.want {
 			t.Errorf("%+v: pattern %s gave %v, want %s", c, re, m, c.want)
 		}
 	}
-	if regexp.MustCompile(outboundRoutePattern("911", 3, 3, 0)).MatchString("9110") {
+	if regexp.MustCompile(models.RoutePattern("911", 3, 3, 0)).MatchString("9110") {
 		t.Error("911 route must not match longer numbers")
+	}
+	if regexp.MustCompile(models.RoutePattern("", 7, 11, 0)).MatchString("+14155550100") {
+		t.Error("a route without + must not match E.164 numbers")
+	}
+	if regexp.MustCompile(models.RoutePattern("+1", 11, 11, 0)).MatchString("+1415555010") {
+		t.Error("+1 route must check the length")
 	}
 }
