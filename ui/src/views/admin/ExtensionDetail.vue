@@ -264,6 +264,24 @@
         </div>
       </div>
 
+      <div class="card">
+        <h3>Call Pickup</h3>
+        <p class="help-text" style="margin-bottom: 16px;">
+          Colleagues in the same group can answer this extension's ringing calls by dialling <strong>*8</strong>.
+          Anyone can answer a call ringing here by dialling <strong>**{{ extension.ext }}</strong>.
+        </p>
+        <div class="form-group">
+          <label>Pickup groups this extension is in</label>
+          <input v-model="callHandling.callGroup" class="input-field" placeholder="e.g. sales, support">
+          <span class="help-text">Separate groups with commas. Leave empty to keep its calls out of group pickup.</span>
+        </div>
+        <div class="form-group">
+          <label>Groups it picks up from</label>
+          <input v-model="callHandling.pickupGroup" class="input-field" :placeholder="callHandling.callGroup ? 'Same as its own groups' : 'e.g. sales'">
+          <span class="help-text">Only needed when it should answer for groups it isn't in, such as a receptionist.</span>
+        </div>
+      </div>
+
       <!-- Advanced Call Handling Rules -->
       <CallHandlingRules 
         v-if="extension.id"
@@ -565,7 +583,9 @@ const callHandling = ref({
   strategy: 'simultaneous',
   noAnswerAction: defaultDestType('voicemail', 'hangup'),
   forwardNumber: '',
-  devices: []
+  devices: [],
+  callGroup: '',
+  pickupGroup: ''
 })
 
 const dragStart = (index) => { dragIndex.value = index }
@@ -651,6 +671,8 @@ async function fetchExtension() {
     callHandling.value.strategy = ext.ring_strategy || 'simultaneous'
     callHandling.value.noAnswerAction = ext.no_answer_action || 'voicemail'
     callHandling.value.forwardNumber = ext.no_answer_forward_to || ''
+    callHandling.value.callGroup = ext.call_group || ''
+    callHandling.value.pickupGroup = ext.pickup_group || ''
     
     // Load forwarding settings
     forwarding.value = {
@@ -794,12 +816,17 @@ const saveCallHandling = async () => {
       ring_strategy: callHandling.value.strategy,
       ring_device_order: JSON.stringify(callHandling.value.devices),
       no_answer_action: callHandling.value.noAnswerAction,
-      no_answer_forward_to: callHandling.value.noAnswerAction === 'forward' ? callHandling.value.forwardNumber : ''
+      no_answer_forward_to: callHandling.value.noAnswerAction === 'forward' ? callHandling.value.forwardNumber : '',
+      call_group: callHandling.value.callGroup,
+      pickup_group: callHandling.value.pickupGroup
     }
-    await extensionsAPI.update(extension.value.id, payload)
+    const res = await extensionsAPI.update(extension.value.id, payload)
+    const saved = res?.data || {}
+    if (saved.call_group !== undefined) callHandling.value.callGroup = saved.call_group
+    if (saved.pickup_group !== undefined) callHandling.value.pickupGroup = saved.pickup_group
     toast?.success('Call handling settings saved')
   } catch (error) {
-    toast?.error(error.message || 'Failed to save call handling settings')
+    toast?.error(error.data?.error || error.message || 'Failed to save call handling settings')
   }
 }
 
