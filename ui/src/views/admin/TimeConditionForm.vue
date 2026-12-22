@@ -1,169 +1,160 @@
 <template>
-  <div class="view-header">
-    <div class="header-left">
-      <button class="back-link" @click="$router.push('/admin/time-conditions')">← Back to Time Conditions</button>
-      <h2>{{ isNew ? 'New Time Condition' : `Editing: ${form.name}` }}</h2>
-    </div>
-    <div class="header-actions">
-      <button class="btn-secondary" @click="testCondition">
-        <PlayIcon class="btn-icon-left" />
-        Test Now
-      </button>
-      <button class="btn-primary" @click="saveCondition">Save Condition</button>
-    </div>
-  </div>
+  <FormPage
+    wide
+    :title="isNew ? 'New Time Condition' : `Edit ${loadedName || 'Time Condition'}`"
+    subtitle="Sends calls one way during the scheduled hours and another way outside them."
+    back-to="/admin/time-conditions"
+    back-label="Back to Time Conditions"
+    :loading="loading"
+    :saving="saving"
+    :dirty="dirty"
+    :error="error"
+    :error-count="errorCount"
+    :save-label="isNew ? 'Create Time Condition' : 'Save Changes'"
+    @save="saveCondition"
+  >
+    <!-- Basic Info -->
+    <FormSection title="Details">
+      <FormField label="Name" for="tc-name" name="name" required :error="errors.name">
+        <input id="tc-name" v-model="form.name" class="input-field" placeholder="e.g. Business Hours">
+      </FormField>
+      <FormField label="Extension" for="tc-ext" name="extension" required :error="errors.extension"
+        hint="Route calls here (from a number, IVR…) to apply the schedule.">
+        <input id="tc-ext" v-model="form.extension" class="input-field mono" inputmode="numeric" placeholder="e.g. 7000">
+      </FormField>
+      <FormField label="Time zone" for="tc-tz" hint="The schedule's times are in this zone.">
+        <select id="tc-tz" v-model="form.timezone" class="input-field">
+          <option v-if="!timezones.includes(form.timezone)" :value="form.timezone">{{ form.timezone }}</option>
+          <option v-for="tz in timezones" :key="tz" :value="tz">{{ tz }}</option>
+        </select>
+      </FormField>
+      <label class="form-check tc-enabled">
+        <input type="checkbox" v-model="form.enabled" />
+        <span class="form-check-text">
+          <span class="form-check-title">Enabled</span>
+          <span class="form-check-desc">When off, calls to the extension aren't answered by this condition.</span>
+        </span>
+      </label>
+    </FormSection>
 
-  <div class="form-layout">
-    <div class="form-main">
-      <!-- Basic Info -->
-      <div class="form-section">
-        <h3>Basic Information</h3>
-        <div class="form-row">
-          <div class="form-group flex-2">
-            <label>Condition Name</label>
-            <input v-model="form.name" class="input-field" placeholder="e.g. Business Hours">
-          </div>
-          <div class="form-group">
-            <label>Priority</label>
-            <input type="number" v-model="form.priority" class="input-field" min="1" max="100">
-            <span class="help-text">Lower numbers evaluated first</span>
-          </div>
-        </div>
+    <!-- Schedule Editor -->
+    <FormSection title="Schedule" columns="1" description="When this condition matches. A call matches if any rule covers the current day and time.">
+      <template #actions>
+        <button type="button" class="btn btn-secondary btn-sm" @click="addRule">+ Add Rule</button>
+      </template>
+
+      <div class="quick-templates">
+        <span class="template-label">Start from:</span>
+        <button type="button" class="template-btn" @click="applyTemplate('business')">9-5 Weekdays</button>
+        <button type="button" class="template-btn" @click="applyTemplate('extended')">8-8 Weekdays</button>
+        <button type="button" class="template-btn" @click="applyTemplate('24x7')">24/7</button>
+        <button type="button" class="template-btn" @click="applyTemplate('weekend')">Weekend Only</button>
       </div>
 
-      <!-- Schedule Editor -->
-      <div class="form-section">
-        <div class="section-header">
-          <h3>Schedule Rules</h3>
-          <button class="btn-secondary small" @click="addRule">+ Add Rule</button>
-        </div>
-        <p class="text-muted text-sm mb-md">Define when this condition should match.</p>
+      <div class="schedule-editor">
+        <div class="rule-card" v-for="(rule, i) in form.rules" :key="i" :data-field="`rule${i}`" :class="{ invalid: errors[`rule${i}`] }">
+          <div class="rule-header">
+            <span class="rule-number">Rule {{ i + 1 }}</span>
+            <button type="button" class="rule-remove" :aria-label="`Remove rule ${i + 1}`" @click="removeRule(i)" v-if="form.rules.length > 1">
+              <TrashIcon class="icon-sm" />
+            </button>
+          </div>
 
-        <div class="schedule-editor">
-          <div class="rule-card" v-for="(rule, i) in form.rules" :key="i">
-            <div class="rule-header">
-              <span class="rule-number">Rule {{ i + 1 }}</span>
-              <button class="btn-icon text-bad" @click="removeRule(i)" v-if="form.rules.length > 1">
-                <TrashIcon class="icon-sm" />
-              </button>
+          <div class="days-picker" role="group" :aria-label="`Rule ${i + 1} days`">
+            <label class="day-btn" v-for="d in allDays" :key="d">
+              <input type="checkbox" :value="d" v-model="rule.days">
+              <span>{{ d }}</span>
+            </label>
+          </div>
+
+          <div class="time-range">
+            <FormField label="Start time" :for="`tc-start-${i}`">
+              <input :id="`tc-start-${i}`" type="time" v-model="rule.startTime" class="input-field">
+            </FormField>
+            <span class="time-arrow" aria-hidden="true">→</span>
+            <FormField label="End time" :for="`tc-end-${i}`">
+              <input :id="`tc-end-${i}`" type="time" v-model="rule.endTime" class="input-field">
+            </FormField>
+          </div>
+
+          <!-- Visual preview -->
+          <div class="rule-preview" aria-hidden="true">
+            <div class="hour-labels">
+              <span v-for="h in [0,6,12,18,24]" :key="h">{{ h }}:00</span>
             </div>
-
-            <div class="days-picker">
-              <label class="day-btn" v-for="d in allDays" :key="d">
-                <input type="checkbox" :value="d" v-model="rule.days">
-                <span>{{ d }}</span>
-              </label>
-            </div>
-
-            <div class="time-range">
-              <div class="time-field">
-                <label>Start Time</label>
-                <input type="time" v-model="rule.startTime" class="input-field">
-              </div>
-              <span class="time-arrow">→</span>
-              <div class="time-field">
-                <label>End Time</label>
-                <input type="time" v-model="rule.endTime" class="input-field">
-              </div>
-            </div>
-
-            <!-- Visual preview -->
-            <div class="rule-preview">
-              <div class="hour-labels">
-                <span v-for="h in [0,6,12,18,24]" :key="h">{{ h }}:00</span>
-              </div>
-              <div class="hour-bar">
-                <div class="hour-fill" :style="getTimeBlockStyle(rule)"></div>
-              </div>
+            <div class="hour-bar">
+              <div class="hour-fill" :style="getTimeBlockStyle(rule)"></div>
             </div>
           </div>
-        </div>
-
-        <!-- Quick Templates -->
-        <div class="quick-templates">
-          <span class="template-label">Quick:</span>
-          <button class="template-btn" @click="applyTemplate('business')">9-5 Weekdays</button>
-          <button class="template-btn" @click="applyTemplate('extended')">8-8 Weekdays</button>
-          <button class="template-btn" @click="applyTemplate('24x7')">24/7</button>
-          <button class="template-btn" @click="applyTemplate('weekend')">Weekend Only</button>
+          <p v-if="errors[`rule${i}`]" class="ff-error rule-error" role="alert">{{ errors[`rule${i}`] }}</p>
         </div>
       </div>
+    </FormSection>
 
-      <!-- Holiday Override -->
-      <div class="form-section">
-        <h3>Holiday Override</h3>
-        <p class="text-muted text-sm mb-md">Select a holiday list that should override this condition.</p>
-        
-        <div class="form-row">
-          <div class="form-group flex-1">
-            <label>Holiday List</label>
-            <select v-model="form.holiday_list_id" class="input-field">
-              <option value="">-- None --</option>
-              <option v-for="list in holidayLists" :key="list.id" :value="list.id">
-                {{ list.name }}
-              </option>
-            </select>
-          </div>
-          <div class="form-group flex-1" v-if="form.holiday_list_id">
-            <label>Holiday Destination</label>
+    <!-- Destinations -->
+    <FormSection title="Routing" columns="1">
+      <div class="dest-config match">
+        <FormField label="During scheduled hours" name="match" required :error="errors.match">
+          <template #default>
             <DestinationPicker
-              v-model:type="form.holidayDestType"
-              v-model:target="form.holidayDestValue"
-              label="Holiday destination"
+              v-model:type="form.matchType"
+              v-model:target="form.matchTarget"
+              label="When matched"
               :exclude="selfRef"
             />
-          </div>
-        </div>
+          </template>
+        </FormField>
       </div>
 
-      <!-- Destinations -->
-      <div class="form-section">
-        <h3>Routing Destinations</h3>
-        
-        <div class="dest-config match">
-          <div class="dest-indicator match">
-            <CheckCircleIcon class="icon-sm" />
-            When Matched
-          </div>
-          <DestinationPicker
-            v-model:type="form.matchType"
-            v-model:target="form.matchTarget"
-            label="When matched"
-            :exclude="selfRef"
-          />
-        </div>
-
-        <div class="dest-config nomatch">
-          <div class="dest-indicator nomatch">
-            <XCircleIcon class="icon-sm" />
-            When NOT Matched
-          </div>
+      <div class="dest-config nomatch">
+        <FormField label="Outside scheduled hours" name="nomatch" required :error="errors.nomatch">
           <DestinationPicker
             v-model:type="form.noMatchType"
             v-model:target="form.noMatchTarget"
             label="When not matched"
             :exclude="selfRef"
           />
-        </div>
+        </FormField>
       </div>
-    </div>
+    </FormSection>
+
+    <!-- Holiday Override -->
+    <FormSection title="Holiday override" description="On a date in the holiday list, calls go to the holiday destination instead.">
+      <FormField label="Holiday list" for="tc-holiday" optional>
+        <select id="tc-holiday" v-model="form.holiday_list_id" class="input-field">
+          <option value="">None</option>
+          <option v-for="list in holidayLists" :key="list.id" :value="list.id">
+            {{ list.name }}{{ list.count ? ` (${list.count} dates)` : '' }}
+          </option>
+        </select>
+      </FormField>
+      <FormField v-if="form.holiday_list_id" label="On holidays, send calls to" name="holiday" required full :error="errors.holiday">
+        <DestinationPicker
+          v-model:type="form.holidayDestType"
+          v-model:target="form.holidayDestValue"
+          label="Holiday destination"
+          :exclude="selfRef"
+        />
+      </FormField>
+    </FormSection>
 
     <!-- Sidebar Preview -->
-    <div class="form-sidebar">
+    <template #aside>
       <div class="preview-card">
         <h4>Preview</h4>
-        <div class="preview-status" :class="{ active: testResult }">
+        <div class="preview-status" :class="{ active: matchesNow }">
           <ClockIcon class="preview-icon" />
-          <span>{{ testResult ? 'Would Match Now' : 'Not Matching Now' }}</span>
+          <span>{{ matchesNow ? 'Matching now' : 'Not matching now' }}</span>
         </div>
+        <p class="preview-now">{{ nowLabel }}</p>
 
         <div class="weekly-preview">
           <div class="preview-day" v-for="day in allDays" :key="day">
             <span class="preview-day-label">{{ day.slice(0,1) }}</span>
             <div class="preview-day-bar">
-              <div 
-                v-for="(block, bi) in getDayBlocks(day)" 
-                :key="bi" 
+              <div
+                v-for="(block, bi) in getDayBlocks(day)"
+                :key="bi"
                 class="preview-block"
                 :style="block"
               ></div>
@@ -172,32 +163,34 @@
         </div>
 
         <div class="preview-legend">
-          <div class="legend-item"><span class="legend-color match"></span> Active Period</div>
+          <div class="legend-item"><span class="legend-color match"></span> Scheduled hours</div>
         </div>
       </div>
 
       <div class="help-card">
         <h4>Tips</h4>
         <ul>
-          <li>Multiple rules are combined with OR logic</li>
-          <li>Lower priority conditions are checked first</li>
-          <li>Holiday lists override normal schedules</li>
+          <li>Rules are combined: any matching rule counts.</li>
+          <li>A holiday list overrides the schedule on its dates.</li>
+          <li>To use it, route a phone number or IVR option to this condition's extension.</li>
         </ul>
       </div>
-    </div>
-  </div>
+    </template>
+  </FormPage>
 </template>
 
 <script setup>
 import { defaultDestType } from '@/services/modules'
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { 
-  Clock as ClockIcon, CheckCircle as CheckCircleIcon, XCircle as XCircleIcon,
-  Play as PlayIcon, Trash2 as TrashIcon
-} from 'lucide-vue-next'
+import { Clock as ClockIcon, Trash2 as TrashIcon } from 'lucide-vue-next'
 import { timeConditionsAPI, holidaysAPI } from '../../services/api'
 import DestinationPicker from '../../components/common/DestinationPicker.vue'
+import FormPage from '../../components/forms/FormPage.vue'
+import FormSection from '../../components/forms/FormSection.vue'
+import FormField from '../../components/forms/FormField.vue'
+import { useDestinations } from '../../services/destinations'
+import { useUnsavedChanges, useFormErrors } from '../../composables/useForm'
 
 // "Continue" isn't a place to send the call, so the server list doesn't have it.
 
@@ -208,7 +201,14 @@ const isNew = computed(() => !route.params.id || route.params.id === 'new')
 const savedExtension = ref('')
 const selfRef = computed(() => (isNew.value ? null : { type: 'time_condition', value: savedExtension.value, id: route.params.id }))
 const loading = ref(false)
-const error = ref(null)
+const saving = ref(false)
+const error = ref('')
+const loadedName = ref('')
+const { findType } = useDestinations()
+
+const timezones = (() => {
+  try { return Intl.supportedValuesOf('timeZone') } catch { return ['UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London'] }
+})()
 
 const allDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const dayToNumber = { 'Sun': 0, 'Mon': 1, 'Tue': 2, 'Wed': 3, 'Thu': 4, 'Fri': 5, 'Sat': 6 }
@@ -216,7 +216,6 @@ const numberToDay = { 0: 'Sun', 1: 'Mon', 2: 'Tue', 3: 'Wed', 4: 'Thu', 5: 'Fri'
 
 const form = ref({
   name: '',
-  priority: 10,
   rules: [
     { days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], startTime: '09:00', endTime: '17:00' }
   ],
@@ -233,7 +232,49 @@ const form = ref({
 })
 
 const holidayLists = ref([])
-const testResult = ref(true)
+
+const { dirty, markClean } = useUnsavedChanges(form)
+const DIALABLE = /^[0-9*#+]+$/
+// A destination needs an item unless its type takes none (hang up…).
+const destMissing = (type, value) => !type || (findType(type)?.target !== 'none' && !String(value ?? '').trim())
+const { errors, count: errorCount, validate } = useFormErrors(() => {
+  const f = form.value
+  const e = {
+    name: f.name?.trim() ? '' : 'Enter a name.',
+    extension: !f.extension?.trim() ? 'Enter an extension number.'
+      : DIALABLE.test(f.extension.trim()) ? '' : 'Use digits, * or # only.',
+  }
+  f.rules.forEach((r, i) => {
+    if (!r.days.length) e[`rule${i}`] = 'Pick at least one day.'
+    else if (!r.startTime || !r.endTime) e[`rule${i}`] = 'Set a start and end time.'
+  })
+  e.match = destMissing(f.matchType, f.matchTarget) ? 'Choose where calls go during scheduled hours.' : ''
+  e.nomatch = destMissing(f.noMatchType, f.noMatchTarget) ? 'Choose where calls go outside scheduled hours.' : ''
+  e.holiday = f.holiday_list_id && destMissing(f.holidayDestType, f.holidayDestValue) ? 'Choose where calls go on holidays.' : ''
+  return e
+})
+
+// Live "matching now" in the condition's own time zone.
+const now = ref(new Date())
+const clock = setInterval(() => { now.value = new Date() }, 30000)
+onBeforeUnmount(() => clearInterval(clock))
+const nowInZone = computed(() => {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: form.value.timezone || undefined, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).formatToParts(now.value)
+    const get = (t) => parts.find(p => p.type === t)?.value
+    return { day: get('weekday'), time: `${get('hour')}:${get('minute')}` }
+  } catch {
+    return null
+  }
+})
+const matchesNow = computed(() => {
+  const n = nowInZone.value
+  if (!n) return false
+  return form.value.rules.some(r => r.days.includes(n.day) && n.time >= r.startTime && n.time <= r.endTime)
+})
+const nowLabel = computed(() => nowInZone.value ? `${nowInZone.value.day} ${nowInZone.value.time} in ${form.value.timezone}` : '')
 
 onMounted(async () => {
   await loadHolidayLists()
@@ -266,9 +307,9 @@ const loadCondition = async (id) => {
     // Backend: weekdays (int array), start_time, end_time strings
     const weekdays = (tc.weekdays || []).map(d => numberToDay[d])
     
+    loadedName.value = tc.name || ''
     form.value = {
       name: tc.name || '',
-      priority: 10,
       rules: (tc.rules && tc.rules.length)
         ? tc.rules.map(r => ({
             days: (r.weekdays || []).map(d => numberToDay[d]),
@@ -291,6 +332,7 @@ const loadCondition = async (id) => {
       extension: tc.extension || '',
       enabled: tc.enabled !== false
     }
+    markClean()
   } catch (e) {
     error.value = 'Failed to load time condition'
     console.error(e)
@@ -339,22 +381,11 @@ const applyTemplate = (type) => {
 }
 
 
-const testCondition = () => {
-  const now = new Date()
-  const dayName = allDays[now.getDay() === 0 ? 6 : now.getDay() - 1]
-  const currentTime = `${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}`
-  
-  testResult.value = form.value.rules.some(rule => {
-    return rule.days.includes(dayName) && 
-           currentTime >= rule.startTime && 
-           currentTime <= rule.endTime
-  })
-}
-
 const saveCondition = async () => {
-  error.value = null
-  loading.value = true
-  
+  error.value = ''
+  if (!validate()) return
+  saving.value = true
+
   try {
     // Collect all weekdays from all rules (flatten)
     const allWeekdays = new Set()
@@ -395,58 +426,39 @@ const saveCondition = async () => {
       await timeConditionsAPI.update(route.params.id, payload)
     }
     
+    markClean()
     router.push('/admin/time-conditions')
   } catch (e) {
-    error.value = e.response?.data?.error || 'Failed to save time condition'
+    error.value = e.message || e.response?.data?.error || 'Failed to save time condition'
     console.error('Save error:', e)
   } finally {
-    loading.value = false
+    saving.value = false
   }
 }
 </script>
 
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: var(--spacing-lg); }
-.header-left { display: flex; flex-direction: column; gap: 8px; }
-.header-actions { display: flex; gap: 8px; }
-.back-link { background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 0; font-size: 12px; text-align: left; }
-.back-link:hover { text-decoration: underline; color: var(--primary-color); }
-
-.form-layout { display: grid; grid-template-columns: 1fr 300px; gap: 24px; }
-.form-main { display: flex; flex-direction: column; gap: 20px; }
-.form-sidebar { display: flex; flex-direction: column; gap: 16px; }
-
-.form-section { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 20px; }
-.form-section h3 { font-size: 14px; font-weight: 600; margin: 0 0 12px 0; }
-.section-header { display: flex; justify-content: space-between; align-items: center; }
-
-.form-row { display: flex; gap: 16px; }
-.form-group { display: flex; flex-direction: column; gap: 6px; }
-.flex-1 { flex: 1; }
-.flex-2 { flex: 2; }
-label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
-.input-field { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; }
-.input-field:focus { outline: none; border-color: var(--primary-color); }
-.help-text { font-size: 11px; color: var(--text-muted); }
-.text-muted { color: var(--text-muted); }
-.text-sm { font-size: 12px; }
-.mb-md { margin-bottom: 12px; }
-
 /* Schedule Editor */
 .schedule-editor { display: flex; flex-direction: column; gap: 16px; }
-.rule-card { background: var(--bg-app); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 16px; }
+.rule-card { background: var(--bg-hover); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; }
+.rule-card.invalid { border-color: var(--status-bad); }
+.rule-error { margin-top: 8px; }
+.rule-remove { display: inline-flex; padding: 4px; border: none; background: none; color: var(--text-muted); border-radius: 4px; cursor: pointer; }
+.rule-remove:hover { color: var(--status-bad); background: var(--status-bad-subtle); }
 .rule-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .rule-number { font-size: 12px; font-weight: 600; color: var(--text-muted); }
 
-.days-picker { display: flex; gap: 6px; margin-bottom: 12px; }
+.days-picker { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .day-btn { display: flex; }
-.day-btn input { display: none; }
+.day-btn { position: relative; }
+.day-btn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.day-btn input:focus-visible + span { outline: 2px solid var(--primary-color); outline-offset: 2px; }
 .day-btn span { padding: 8px 12px; background: white; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 12px; font-weight: 500; cursor: pointer; transition: all 0.2s; }
 .day-btn input:checked + span { background: var(--primary-color); color: white; border-color: var(--primary-color); }
 
 .time-range { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 12px; }
-.time-field { display: flex; flex-direction: column; gap: 6px; }
+.time-range .ff { width: 140px; }
 .time-arrow { color: var(--text-muted); font-weight: bold; margin-bottom: 10px; }
 
 .rule-preview { background: #e2e8f0; border-radius: 4px; overflow: hidden; }
@@ -454,31 +466,24 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 .hour-bar { height: 12px; background: #cbd5e1; position: relative; }
 .hour-fill { position: absolute; top: 2px; bottom: 2px; background: linear-gradient(90deg, #6366f1, #8b5cf6); border-radius: 2px; }
 
-.quick-templates { display: flex; align-items: center; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px dashed var(--border-color); }
+.quick-templates { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .template-label { font-size: 12px; color: var(--text-muted); font-weight: 500; }
 .template-btn { padding: 4px 10px; background: white; border: 1px solid var(--border-color); border-radius: 99px; font-size: 11px; cursor: pointer; transition: all 0.2s; }
 .template-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
 
-/* Holiday Checkboxes */
-.holiday-checkboxes { display: flex; flex-direction: column; gap: 8px; }
-.checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
-.checkbox-row input { width: 16px; height: 16px; }
-.holiday-count { margin-left: auto; font-size: 11px; color: var(--text-muted); }
 
 /* Destinations */
-.dest-config { background: var(--bg-app); border-radius: var(--radius-sm); padding: 16px; margin-bottom: 12px; }
-.dest-config.match { border-left: 3px solid #16a34a; }
-.dest-config.nomatch { border-left: 3px solid #dc2626; }
-.dest-indicator { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; margin-bottom: 12px; }
-.dest-indicator.match { color: #16a34a; }
-.dest-indicator.nomatch { color: #dc2626; }
+.dest-config { background: var(--bg-hover); border-radius: var(--radius-sm); padding: 14px 16px; }
+.dest-config.match { border-left: 3px solid var(--status-good); }
+.dest-config.nomatch { border-left: 3px solid var(--status-neutral); }
 
 /* Preview Card */
 .preview-card, .help-card { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; }
 .preview-card h4, .help-card h4 { font-size: 12px; font-weight: 600; margin: 0 0 12px 0; text-transform: uppercase; color: var(--text-muted); }
 
-.preview-status { display: flex; align-items: center; gap: 8px; padding: 10px; background: #fee2e2; color: #dc2626; border-radius: var(--radius-sm); font-size: 13px; font-weight: 500; margin-bottom: 16px; }
-.preview-status.active { background: #dcfce7; color: #16a34a; }
+.preview-status { display: flex; align-items: center; gap: 8px; padding: 10px; background: var(--status-neutral-bg); color: var(--text-secondary); border-radius: var(--radius-sm); font-size: 13px; font-weight: 500; margin-bottom: 6px; }
+.preview-status.active { background: var(--status-good-bg); color: var(--status-good); }
+.preview-now { margin: 0 0 14px; font-size: 11px; color: var(--text-muted); }
 .preview-icon { width: 16px; height: 16px; }
 
 .weekly-preview { display: flex; flex-direction: column; gap: 4px; }
@@ -495,13 +500,5 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 .help-card ul { margin: 0; padding-left: 16px; font-size: 12px; color: var(--text-muted); }
 .help-card li { margin-bottom: 6px; }
 
-/* Buttons */
-.btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 500; font-size: var(--text-sm); cursor: pointer; display: flex; align-items: center; gap: 6px; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); padding: 8px 16px; border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 500; color: var(--text-main); cursor: pointer; display: flex; align-items: center; gap: 6px; }
-.btn-secondary.small { padding: 6px 10px; font-size: 12px; }
-.btn-icon { background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 4px; display: flex; }
-.btn-icon:hover { color: var(--text-primary); }
-.btn-icon-left { width: 14px; height: 14px; }
 .icon-sm { width: 16px; height: 16px; }
-.text-bad { color: var(--status-bad); }
 </style>
