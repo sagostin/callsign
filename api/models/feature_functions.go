@@ -1,6 +1,7 @@
 package models
 
 import (
+	"callsign/utils/egress"
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
@@ -110,6 +111,8 @@ type FunctionParam struct {
 	// ShowWhen limits the param to when another param has one of the given
 	// values; hidden params are dropped on save.
 	ShowWhen map[string][]string `json:"show_when,omitempty"`
+	// Check, when set, validates a text value on save.
+	Check func(string) error `json:"-"`
 }
 
 // FeatureFunction is one thing a feature code can do.
@@ -376,13 +379,14 @@ var featureFunctions = []FeatureFunction{
 		Key: FnCustomDialplan, Action: FCActionCustom,
 		Label: "Custom dialplan", Description: "Run FreeSWITCH applications, one \"application data\" per line. Only allowed applications run.",
 		Params: []FunctionParam{{Key: "commands", Label: "Applications", Type: ParamText,
-			Help: "One per line, e.g. \"playback ivr/ivr-welcome.wav\". ${caller_id}, ${domain} and captures like ${1} are filled in."}},
+			Help: "One per line, e.g. \"playback ivr/ivr-welcome.wav\". ${caller_id}, ${extension} (the extension the phone signed in as), ${domain} and captures like ${1} are filled in."}},
 	},
 	{
 		Key: FnWebhook, Action: FCActionWebhook,
 		Label: "Call a webhook", Description: "Request a URL, then play a confirmation tone.",
 		Params: []FunctionParam{
-			{Key: "url", Label: "URL", Type: ParamText, Help: "http(s) only. ${caller_id}, ${domain}, ${code}, ${uuid} and captures are filled in."},
+			{Key: "url", Label: "URL", Type: ParamText, Check: checkWebhookURL,
+				Help: "http(s) only, and not a private or local address. ${caller_id}, ${extension} (the extension the phone signed in as; trust this, not caller_id), ${domain}, ${code}, ${uuid} and captures are filled in."},
 			{Key: "method", Label: "Method", Type: ParamEnum, Default: "GET",
 				Options: []ParamOption{{Value: "GET", Label: "GET"}, {Value: "POST", Label: "POST"}}},
 		},
@@ -485,6 +489,11 @@ func (f FeatureFunction) NormalizeParams(in FeatureParams) (FeatureParams, error
 			}
 			if len(v) > 2000 {
 				return nil, fmt.Errorf("%s is too long", p.Label)
+			}
+			if p.Check != nil {
+				if err := p.Check(v); err != nil {
+					return nil, fmt.Errorf("%s: %v", p.Label, err)
+				}
 			}
 		}
 		out[p.Key] = v
@@ -657,4 +666,14 @@ func (fc *FeatureCode) TypedFunction() (string, FeatureParams) {
 		return FnWebhook, FeatureParams{"url": fc.WebhookURL, "method": method}
 	}
 	return "", nil
+}
+
+// templateVar matches a ${name} placeholder in a webhook URL.
+var templateVar = regexp.MustCompile(`\$\{[^}]*\}`)
+
+// checkWebhookURL refuses a webhook URL that could only reach the server's
+// own network. Placeholders are filled with a harmless value first; the
+// request itself is checked again after substitution and DNS resolution.
+func checkWebhookURL(v string) error {
+	return egress.CheckURL(templateVar.ReplaceAllString(v, "x"))
 }

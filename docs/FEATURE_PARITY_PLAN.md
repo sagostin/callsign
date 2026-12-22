@@ -195,7 +195,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Parking (valet) | `*56`, `*57XX`, `*58XX` | ✅ | Tested live today; parking lot settings per tenant |
 | Speed Dial | SpeedDials, `*0X` | 🔲 | Table the UI edits is never read |
 | Bridges | Bridges | 🔲 | Not in dialplan |
-| Wake-up calls | WakeUpCalls | 🔲 | Routes missing, no scheduler |
+| Wake-up calls | WakeUpCalls, `sched_api` | 🔲 | `sched_api` wake-ups are lost on FreeSWITCH restart, with no retry, confirm or outcome. Becomes generic scheduled calls (`INTEGRATIONS_DESIGN.md` §7) |
 | Hot desking | — | ❌ | Log in to any phone as your extension |
 | Eavesdrop / whisper / barge | — | ❌ | `*33<ext>` with permission check |
 | Dial-by-name directory | — | ❌ | `*411` / IVR option |
@@ -214,8 +214,9 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Recordings (prompts) / Phrases | Recordings, Phrases | 🟡 | Upload route missing; phrase usage |
 | Music on Hold | MusicOnHold | 🟡 | Per-tenant classes; verify streams |
 | Fax Server | FaxServer | 🟡 | No receive (`rxfax`), email-to-fax, fax-to-email |
-| SMS / Messaging | Messaging, Telnyx only | 🟡 | Provider abstraction |
-| Text-to-speech | AI Greetings / TTS | 🔲 | TTS tables not migrated |
+| SMS / Messaging | Messaging, Telnyx only | 🟡 | Env-key Telnyx only; DB credentials ignored; one global webhook. Connectors at system/tenant level + CallSign HTTP format (`MESSAGING_CONNECTORS_DESIGN.md`) |
+| Text-to-speech | AI Greetings / TTS | 🔲 | TTS tables not migrated; keys env-only. Move to speech provider profiles (`SPEECH_PROVIDERS_DESIGN.md` §8) |
+| Voicemail / recording transcription | `Transcription` tables, `TranscriptionEmail` flag | 🔲 | Tables migrated, nothing writes them; recordings show "pending" for ever. System/tenant (BYOK) STT profiles, OpenAI/Deepgram/ElevenLabs formats (`SPEECH_PROVIDERS_DESIGN.md`) |
 | Email templates | — | ❌ | Per-tenant, per-language templates for voicemail, missed call, fax |
 | Languages / sound packs | — | ❌ | Per-tenant/extension language |
 
@@ -246,7 +247,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Log viewer | SystemLogs | 🔲 | Always empty |
 | Event guard (fail2ban) | security / banned IPs | 🟡 | Real client IPs behind proxy |
 | Backup / restore | — | ❌ | |
-| Hospitality | Hospitality | 🔲 | Tables not migrated; PMS not built |
+| Hospitality | Hospitality, `HotelRoom` | 🔲 | No hotel mode: replaced by generic capabilities each tenant configures separately (scoped API keys, event webhooks, request feature codes, scheduled calls, rename/reset endpoints; `INTEGRATIONS_DESIGN.md` §9). Example setup in `guides/HOSPITALITY.md`. `HotelRoom` to be migrated and removed |
 | Multi-server | Infrastructure UI | 🔲 | UI only |
 
 ### Commercial UC requirements (`docs/reference/UC Platform Comparison.xlsx`)
@@ -264,16 +265,16 @@ Status here is from a quick code search, so treat "?" as *verify*:
 | Third-party phone provisioning | 🟡 | `provisioning_secret` not generated; no line-key editor |
 | SMS/MMS, SMS group messaging | 🟡 | Telnyx only; no group threads |
 | Fax to desktop (T.38) | 🟡 | T.38 referenced in config; receive path missing |
-| CDR, CDR for billing, account codes | 🟡 | CDR broken today; account codes referenced in code (?) but no UI or prompt-for-code flow |
+| CDR, CDR for billing, account codes | 🟡 | CDR works (step 1). Missing for billing: `billsec`, hold time, account code, call classification; `cdr.created` webhook (`INTEGRATIONS_DESIGN.md` §4.4) |
 | Call recording | 🟡 | See review |
 | Call QoS reports (MOS/jitter) | ❌? | A few `mos` hits; no reports. FreeSWITCH exposes RTCP/MOS in CDR variables, so this is cheap once CDR works |
-| API for integrations, webhooks | 🟡 | REST API + webhook feature code; needs public API keys, scopes and docs |
+| API for integrations, webhooks | 🟡 | JWT only; `User.APIKey` unused; `webhook.call` code has no auth and no SSRF guard. Design: scoped keys, `/api/v1` + OpenAPI, connectors, event webhooks (`INTEGRATIONS_DESIGN.md`) |
 | Partner white-labelling | 🟡 | Tenant whitelabel fields exist; needs a reseller tier (system → reseller → tenant) |
-| Hospitality / PMS | 🔲 | Tables not migrated; no PMS |
+| Hospitality / PMS | 🔲 | Generic API + webhooks; FIAS etc. as separate bridges (`INTEGRATIONS_DESIGN.md` §9) |
 | Video conferencing | ❌ | Audio conferences only (mod_conference can do video; needs a WebRTC UI) |
 | SAML/OIDC SSO, 2FA | ❌ | Not built |
-| Call transcription, AI call summaries | ❌ | README claims it, nothing exists; natural fit as a post-call job on recordings and voicemail |
-| Screen pops to CRM | ❌ | Notification WS exists but never connects; pop = caller lookup + event to the portal/softphone |
+| Call transcription, AI call summaries | ❌ | README claims it, nothing exists. Batch STT jobs on voicemail and recordings, then summaries, then live (`SPEECH_PROVIDERS_DESIGN.md`) |
+| Screen pops to CRM | ❌ | Notification WS exists but never connects; pop = caller lookup + event to the portal/softphone; external CRMs via `call.*` events |
 | Microsoft Teams integration, Outlook presence | ❌ | Later |
 | Per-user caller ID, caller ID by code/prefix | 🟡 | Outbound caller ID per extension exists; no prefix/code-based selection (a natural typed feature code: `outbound_cid.select`) |
 | CID-based routing | 🟡 | Inbound route conditions; needs a friendly "caller ID matches" rule in the Numbers screen |
@@ -303,7 +304,7 @@ A new tenant gets every feature-code module (`ProvisionFeatureCodes(tx, tenant.I
 3. **Modules:** checklist of capability modules (voicemail, recording, fax, conference, queues, paging, parking, SMS, …) with their key settings, pre-filled from the plan. Turning one off shows what it removes.
 4. **Numbering plan:** extension range, feature-code prefix, park slot range, conference range; validated for collisions.
 5. **Numbers:** assign DIDs and default inbound destination.
-6. **Starter content (optional templates):** "Small office" (5 extensions, main IVR, business-hours time condition, general mailbox), "Call centre", "Hotel", or blank.
+6. **Starter content (optional templates):** "Small office" (5 extensions, main IVR, business-hours time condition, general mailbox), "Call centre", or blank. No vertical templates: industry setups (hotels etc.) are guides in `docs/guides/`, built from capabilities the tenant switches on separately.
 7. **Review:** summary, then create. All of it is idempotent server-side (one `ProvisionTenant(spec)` call), so the same spec can re-run to add modules later.
 
 **Tenant admin: setup checklist** on the Overview page, computed from data, each item linking to the fix:
@@ -502,5 +503,10 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
 6. **Tenant wizard + setup checklist** (section 4).
 7. **One IVR engine.** Either route menus with a flow graph to the ESL engine (emit `route.IVR`) and keep XML only for flat menus, or convert flat menus to flow graphs on save. Finish or remove stub nodes (SMS, speech, database).
 8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop, hot desking, directory, `*69`/`*67`, email templates, number translations, fax receive, backups.
-9. **Beyond parity** (from the UC comparison): a reseller tier and enforced licensing (design these alongside step 2), SSO/2FA, transcription with AI summaries, QoS reports, CRM screen pops, then mobile and desktop clients.
-10. **Docs:** replace `GAP_STATUS.md`/`ROADMAP.md` status claims with this matrix.
+9. **Integrations, messaging and speech** — designs: `INTEGRATIONS_DESIGN.md` §10, `MESSAGING_CONNECTORS_DESIGN.md` §6, `SPEECH_PROVIDERS_DESIGN.md` §9. ✔ The two security fixes are done (2026-12-21; details in `INTEGRATIONS_DESIGN.md` §10 step 1). What they were:
+   - Add an egress/SSRF guard to `webhook.call`.
+   - Decide whether voicemail is the extension's own phone from the SIP auth identity, not from `Caller-Caller-Id-Number`.
+
+   After that: API keys + `/api/v1` → connectors + event outbox → CDR billing fields → messaging connector registry → voicemail transcription → request feature codes → scheduled calls → remove the old hospitality code.
+10. **Beyond parity** (from the UC comparison): a reseller tier and enforced licensing (design these alongside step 2), SSO/2FA, transcription with AI summaries, QoS reports, CRM screen pops, then mobile and desktop clients.
+11. **Docs:** replace `GAP_STATUS.md`/`ROADMAP.md` status claims with this matrix.

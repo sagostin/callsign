@@ -6,6 +6,7 @@ package fax
 
 import (
 	"bytes"
+	"callsign/utils/egress"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
@@ -688,8 +689,7 @@ func (m *Manager) sendFaxToWebhook(webhookURL, faxFilePath string, job *FaxJobIn
 	req.Header.Set("User-Agent", "CallSign-Fax/1.0")
 
 	// Send request with timeout
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, respErr := client.Do(req)
+	resp, respErr := egress.Do(req, 30*time.Second)
 	if respErr != nil {
 		return fmt.Errorf("webhook request failed: %w", respErr)
 	}

@@ -1,0 +1,481 @@
+# Integrations: API keys, event webhooks, request feature codes and scheduled calls — 2026-12-21
+
+**Status:** design, nothing in this document is built yet.
+**Companion docs:** `docs/MESSAGING_CONNECTORS_DESIGN.md` (SMS/MMS), `docs/FEATURE_PARITY_PLAN.md` (sections 2.1–2.3 define modules, settings and typed feature codes, which this design builds on).
+
+## 0. Summary
+
+"Hospitality" stops being a product area with its own tables and screens. Instead CallSign gets five generic integration capabilities. Each is configured on its own per tenant, and none is tied to one industry; a hotel, a clinic, a call centre or a billing system picks the ones it needs (section 9). Hospitality appears in this document only as an example use:
+
+| # | Generic capability | Example: a hotel | Example: other tenants |
+|---|---|---|---|
+| 1 | **Scoped API keys** | The PMS gets a key that can only rename room extensions, reset voicemail and read CDRs | CRM, billing, provisioning scripts, Zapier-style tools |
+| 2 | **Event webhooks** (`call.*`, `cdr.created`, `voicemail.*`, …) | Room call billing, "guest called front desk" | Screen pops, analytics, missed-call follow-up, compliance logging |
+| 3 | **Request feature codes** (a code that sends a request to a connector and can act on the answer) | Maid status `*21`, minibar `*22<item><qty>` | "Open the door" `*55`, "page the on-call tech", "log a site visit" |
+| 4 | **Scheduled calls** (one-off or recurring, with outcome events) | Wake-up calls | Reminders, lone-worker check-ins, appointment confirmations |
+| 5 | **Call requests API** (originate) | Front desk "connect room 204 to housekeeping" | Click-to-call, callback requests, automated notifications |
+
+Plus three focused capabilities that came up from the hotel case and are useful to anyone:
+
+- rename an extension (caller ID name and directory name),
+- clear a mailbox and set its PIN, combined into a **reset** action,
+- voicemail **without a PIN from the extension's own phone**, decided by the phone's SIP authentication, not by caller ID.
+
+All outbound HTTP goes through one **connector** object (URL + auth + signing + retry policy), so a feature code, a webhook subscription, a scheduled-call outcome and an SMS custom connector configure their destination the same way.
+
+---
+
+## 1. What exists today (code survey)
+
+| Area | Today | Problem |
+|---|---|---|
+| API auth | JWT only (`middleware/auth.go:105`). `User.APIKey` is generated (`models/user.go:59`) but nothing reads it. | No machine-to-machine auth, no scopes, no way to give a PMS limited access. |
+| Webhook feature code | `webhook.call` (`models/feature_functions.go:382`, `featurecodes/custom.go:45`): GET/POST a templated URL, play a tone. | No auth, no body, no signature, no retries; blocks the call up to 5 s. ~~No SSRF guard~~ fixed: private and local addresses are now refused (`utils/egress`, see section 10). |
+| Call events | ESL subscribes to `CHANNEL_CREATE/ANSWER/BRIDGE/UNBRIDGE/HANGUP_COMPLETE/…` (`services/esl/manager.go:74`) and feeds the live operator panel. | Not published anywhere outside. `CHANNEL_HOLD` / `CHANNEL_UNHOLD` aren't subscribed. |
+| CDR | `models/cdr.go` `CallRecord`, filled from `xml_cdr` posts. | No `billsec`, hold time, account code or call classification (local / long distance / international), so it can't drive billing. |
+| Wake-up calls | `POST /live/wakeup/schedule` runs `sched_api … originate … &playback()` (`handlers/live_handlers.go:200`). `HotelRoom.WakeupTime` is a column. | Lost when FreeSWITCH restarts; no retry, snooze, confirmation or outcome; no feature code; nothing tells the PMS what happened. |
+| Hospitality | `HotelRoom` (`models/hospitality.go`) duplicates extension data (number, guest name, DND, caller ID); check-in/out handlers; `Hospitality.vue` with unbound star-code inputs. | Two sources of truth for the same phone. |
+| Voicemail PIN skip | Feature-code param `pin = skip_own`. "Own" was `mailbox == Caller-Caller-Id-Number`; now it's the SIP-authenticated extension (`models/auth_identity.go`). | Fixed for voicemail. Still only configurable per feature code, not per mailbox. |
+| Extension / mailbox edits | Full CRUD under the admin JWT API. | Fine for the UI; too broad to hand to a third party. |
+
+---
+
+## 2. Scoped API keys
+
+### 2.1 Model
+
+```go
+type APIKey struct {
+    ID          uint
+    UUID        uuid.UUID
+    TenantID    *uint          // nil = system key (system admins only)
+    Name        string         // "Opera PMS", "Billing export"
+    Prefix      string         // first 8 chars, shown in the UI: "csk_3f9a2b1c"
+    SecretHash  []byte         // sha256(secret); the secret is shown once at creation
+    Scopes      pq.StringArray // see 2.2
+    Constraints datatypes.JSON // see 2.3
+    AllowedIPs  pq.StringArray // CIDRs; empty = any
+    ExpiresAt   *time.Time
+    LastUsedAt  *time.Time
+    LastUsedIP  string
+    CreatedBy   uint
+    RevokedAt   *time.Time
+}
+```
+
+- Token format: `csk_<prefix>_<32 random bytes, base62>`. Looked up by prefix, compared by constant-time hash. Never stored in plain text; the existing `User.APIKey` column is dropped.
+- Sent as `Authorization: Bearer csk_…`. `RequireAuth` tries JWT first, then API key, and puts the same `tenant_id` local in the context, plus `auth_kind=api_key` and the scope set.
+- **System keys** (`TenantID = nil`) must name the tenant on each request (`/v1/tenants/{tenant}/…`) and can be limited to a tenant list in constraints. This is the reseller/MSP case.
+- Every call made with a key is written to the audit log with the key name, not a user.
+- Rate limit per key (token bucket, default 10 req/s, burst 50), returned as `RateLimit-*` headers.
+
+### 2.2 Scopes
+
+`resource:action`. A key gets only what it lists; there is no implied "admin" scope.
+
+| Scope | Allows |
+|---|---|
+| `extensions:read` | List/get extensions (number, name, status, tags, registration state) |
+| `extensions:rename` | `PATCH /v1/extensions/{ext}` with `display_name` / `caller_id_name` only |
+| `extensions:write` | Full extension edit (admin integrations) |
+| `extensions:state` | DND, call forward, class of service (outbound restriction) |
+| `voicemail:read` | Mailbox status, message list, message audio |
+| `voicemail:manage` | Clear mailbox, set PIN, reset greeting, `reset` action |
+| `calls:read` | Live calls |
+| `calls:originate` | `POST /v1/calls` (section 6) |
+| `calls:control` | Hang up / transfer / hold a live call |
+| `cdr:read` | `GET /v1/cdr`, `GET /v1/cdr/{id}` |
+| `schedules:write` | Scheduled calls (section 5) |
+| `webhooks:manage` | Create/edit event subscriptions and connectors for this tenant |
+| `messages:send`, `messages:read` | See the messaging doc |
+| `directory:read` | Contacts / dial-by-name directory |
+
+A key is always just a list of scopes plus constraints, chosen by the admin. The UI may offer a few generic starting points (*Read-only CDR*, *Click-to-call*, *Full admin*) that pre-tick boxes the admin then edits; they aren't stored on the key and have no special behaviour.
+
+### 2.3 Constraints (resource limits)
+
+Scopes say *what kind* of thing; constraints say *which* things:
+
+```json
+{
+  "extensions": { "tags": ["room"] },         // or "numbers": ["2000-2999"], or "ids": [...]
+  "originate":  { "max_concurrent": 4, "allow_external": false },
+  "tenants":    [12, 14]                        // system keys only
+}
+```
+
+A PMS key with `extensions:rename` + `{"extensions":{"tags":["room"]}}` can rename room phones and nothing else; renaming the CEO's extension returns 403 `out_of_scope`.
+
+This needs **extension tags** (`extensions.tags text[]`): free-form labels the tenant chooses (`room`, `lobby`, `ward-3`, `sales`). API key constraints, webhook filters and settings can target a tag. CallSign gives no tag any built-in meaning.
+
+### 2.4 Public API surface
+
+Versioned and separate from the UI's API, so the UI can change freely:
+
+- Base: `/api/v1/…`, JSON, cursor pagination (`?cursor=&limit=`), RFC 7807 errors (`{"type","title","status","code","detail"}`), `Idempotency-Key` header honoured on every POST.
+- Mounted handlers reuse the internal ones where the shape is right; the v1 layer is a thin adapter with its own request/response structs so internal renames don't break integrators.
+- OpenAPI 3.1 spec generated from the v1 structs, served at `/api/v1/openapi.json`, rendered in the portal ("API" page under tenant settings, next to key management).
+- Module gating applies: `/v1/voicemail/*` returns 403 `module_disabled` when voicemail is off, exactly as the UI API does.
+
+---
+
+## 3. Connectors (one outbound HTTP destination)
+
+Everything that calls *out* references a connector instead of carrying its own URL.
+
+```go
+type Connector struct {
+    ID, TenantID (*uint, nil = system-wide, usable by tenants it's shared with)
+    Name        string
+    Kind        string     // "http" (now); later "email", "slack", "teams"
+    URL         string     // base URL; feature codes and subscriptions may append a path
+    Method      string     // POST default
+    Auth        ConnectorAuth   // below, secrets encrypted with services/encryption
+    Headers     map[string]string // static extra headers (values may be secret)
+    Signing     bool       // HMAC signature header, default on
+    TimeoutMS   int        // default 5000, max 15000
+    Retry       RetryPolicy// max attempts, backoff, give-up-after
+    BodyFormat  string     // "callsign" (default envelope) | "template"
+    BodyTemplate string    // text/template, only when BodyFormat=template (legacy PMS)
+    Enabled     bool
+}
+
+type ConnectorAuth struct {
+    Type string // none | bearer | basic | header | oauth2_client_credentials | mtls (later)
+    // bearer: Token; basic: Username, Password; header: Name, Value;
+    // oauth2: TokenURL, ClientID, ClientSecret, Scopes, Audience (token cached until expiry)
+}
+```
+
+**Signature** (always available, independent of auth): `CallSign-Signature: t=<unix>,v1=<hex hmac_sha256(secret, t + "." + body)>`, with a per-connector signing secret shown once and rotatable (two secrets valid during rotation). Receivers reject stale `t` (> 5 min).
+
+**Egress safety** (fixes the current `webhook.call` SSRF):
+- Only `https://` for tenant connectors by default; `http://` needs a system setting.
+- Resolve DNS once, reject loopback, link-local, RFC 1918, CGNAT, ULA and metadata addresses (`169.254.169.254`, `fd00:ec2::254`), and dial the vetted IP (no re-resolution between check and connect).
+- System admins can allow specific private CIDRs (on-prem PMS on the hotel LAN) per tenant.
+- No redirects followed across hosts; response bodies capped at 64 KB.
+
+**UI:** Tenant Settings → Integrations → Connectors: form with an auth-type switch, "Send test event" button that shows the request, the response and the timing.
+
+---
+
+## 4. Event webhooks
+
+### 4.1 Subscriptions
+
+```go
+type EventSubscription struct {
+    ID, TenantID (*uint; nil = system subscription across tenants)
+    ConnectorID uint
+    Path        string          // appended to the connector URL, optional
+    Events      pq.StringArray  // ["call.ended","cdr.created"] or ["call.*"]
+    Filter      datatypes.JSON  // {"extension_tags":["room"],"direction":["outbound"],"external_only":true}
+    Enabled     bool
+    // health
+    ConsecutiveFailures int
+    DisabledReason      string   // auto-disabled after N failures over 24h, admin notified
+}
+```
+
+### 4.2 Envelope
+
+```json
+{
+  "id": "evt_01JG8Z6Q…",             // unique, use for de-duplication
+  "type": "call.ended",
+  "version": 1,
+  "occurred_at": "2026-12-21T14:03:11.482Z",
+  "tenant": { "id": 12, "domain": "grand-hotel.example.com" },
+  "sequence": 7,                      // per call_id, lets receivers order events
+  "data": { … }                       // type-specific, below
+}
+```
+
+### 4.3 Event catalogue
+
+| Event | Source | Key `data` fields |
+|---|---|---|
+| `call.started` | `CHANNEL_CREATE` of the first leg | `call_id`, `direction` (inbound/outbound/internal), `from`, `to`, `extension`, `did` |
+| `call.ringing` | `CHANNEL_PROGRESS[_MEDIA]` / bridge attempt | `call_id`, `ringing_extension` |
+| `call.answered` | `CHANNEL_ANSWER` / `CHANNEL_BRIDGE` | `call_id`, `answered_by` (extension / queue agent / IVR / voicemail) |
+| `call.held` / `call.resumed` | `CHANNEL_HOLD` / `CHANNEL_UNHOLD` (add to subscriptions) | `call_id`, `held_by` |
+| `call.transferred` | bridge/transfer events | `call_id`, `from_extension`, `to` |
+| `call.ended` | `CHANNEL_HANGUP_COMPLETE` of the last leg | `call_id`, `hangup_cause`, `duration`, `billsec`, `disposition` |
+| `cdr.created` | after the xml_cdr post is stored | The billing record, 4.4 |
+| `voicemail.received` | voicemail module | `mailbox`, `message_id`, `from`, `duration`, `audio_url` (signed, expiring), `transcript` (when built) |
+| `voicemail.deleted`, `voicemail.mwi_changed` | voicemail module | `mailbox`, `new`, `saved` |
+| `extension.updated` | API layer | `extension`, `changed` fields |
+| `extension.dnd_changed`, `extension.forward_changed` | feature codes + API | `extension`, `enabled`, `destination` |
+| `registration.changed` | sofia register/unregister | `extension`, `endpoint` (device/app), `state` |
+| `feature_code.request` | request feature codes, section 5 | see 5 |
+| `schedule.call_completed` / `schedule.call_failed` | scheduled-call worker | `schedule_id`, `extension`, `outcome` (confirmed / answered / snoozed / no_answer / busy) |
+| `message.received`, `message.sent`, `message.status` | messaging | see messaging doc |
+
+**Call identity:** `call_id` is CallSign's own id for the whole call (the A-leg `uuid`, carried to B-legs as `callsign_call_id`). Receivers never need to reason about FreeSWITCH legs.
+
+### 4.4 `cdr.created` (call billing)
+
+```json
+{
+  "cdr_id": 88412,
+  "call_id": "8c3e…",
+  "direction": "outbound",
+  "classification": "long_distance",      // internal | local | long_distance | international | toll_free | emergency | premium
+  "extension": "2104",
+  "extension_tags": ["room"],
+  "from": "+15125550104", "to": "+12125550199",
+  "account_code": "2104",                  // or a code the caller entered
+  "started_at": "…", "answered_at": "…", "ended_at": "…",
+  "duration": 412, "billsec": 398, "hold_seconds": 12,
+  "disposition": "answered", "hangup_cause": "NORMAL_CLEARING",
+  "gateway": "carrier-a", "outbound_route": "US long distance",
+  "recording_url": null
+}
+```
+
+CallSign reports and classifies; it does **not** rate. The PMS or billing system owns tariffs. The `external_only` filter keeps internal calls off the wire.
+
+CDR changes this needs: add `billsec`, `hold_accum_seconds`, `account_code`, `classification`, `outbound_route_id`, `gateway` to `CallRecord`, filled from the FreeSWITCH variables of the same names (`billsec`, `hold_accum_seconds`, `accountcode`) and from the outbound route that matched (routes gain a `classification` field).
+
+### 4.5 Delivery
+
+- **Outbox:** the code that raises an event writes a row to `event_outbox` (same DB transaction when there is one). A worker fans it out to matching subscriptions as `event_deliveries` rows. Nothing is sent from inside a call-handling goroutine.
+- **At-least-once**, retries with exponential backoff and jitter (10 s, 1 m, 5 m, 30 m, 2 h, 6 h; give up at 24 h). 2xx = done; 410 = disable the subscription; 4xx other than 408/429 = no retry.
+- **Ordering:** best-effort per `call_id`; `sequence` lets receivers re-order.
+- **Retention:** deliveries kept 14 days; UI shows the log per subscription with request, response, status and a **Redeliver** button.
+- **Polling fallback:** `GET /v1/events?after=<id>` returns the same envelopes for receivers behind firewalls (hotel LAN PMS) — same scope check as the subscription would need.
+- **Live stream (later):** a WebSocket/SSE `GET /v1/events/stream` for screen pops, using the existing `services/websocket` hub.
+
+---
+
+## 5. Request feature codes
+
+Replace `webhook.call` with a typed function, `integration.request`, that fits the function registry from `FEATURE_PARITY_PLAN.md` 2.3.
+
+| Param | Type | Meaning |
+|---|---|---|
+| `connector` | connector picker | Where to send it |
+| `path` | text | Appended to the connector URL, templated |
+| `request_key` | text | Free label the receiver switches on: `room_status`, `minibar`, `door_open` |
+| `collect` | list of `{name, prompt, min, max, terminator}` | Optional digits to collect before sending (e.g. item code, then quantity) |
+| `mode` | enum | `fire_and_forget` (queue it, play confirmation now, retry in background) · `wait` (wait for the answer, up to `timeout_ms`, max 8 s) |
+| `on_success` / `on_failure` | prompt or TTS text | What the caller hears when the receiver doesn't say otherwise |
+
+**Request body** (CallSign envelope, type `feature_code.request`):
+
+```json
+{
+  "request_key": "minibar",
+  "code": "*22",
+  "dialed": "*2214502",
+  "captures": { "1": "145", "2": "02" },
+  "collected": { "item": "145", "quantity": "2" },
+  "caller": { "extension": "2104", "name": "Room 2104", "tags": ["room"], "endpoint": "device:00:15:65:aa:bb:cc" },
+  "call_id": "8c3e…"
+}
+```
+
+**Response** (only read in `wait` mode; anything non-JSON or non-2xx uses `on_failure`):
+
+```json
+{ "action": "play", "prompt": "ivr/ivr-thank_you.wav" }
+{ "action": "say", "text": "Two items added to room 2104." }   // TTS module
+{ "action": "transfer", "destination": { "type": "extension", "target": "100" } }
+{ "action": "hangup" }
+```
+
+`transfer` destinations go through the destination registry (`FEATURE_PARITY_PLAN.md` 2.4), so a receiver can only send the caller where the tenant could.
+
+`fire_and_forget` codes go through the event outbox (section 4.5), so a PMS that is briefly down still gets the maid-status change. The old `webhook.call` codes migrate to `integration.request` with a connector created from their URL (auth none, signing on), flagged for review if the URL fails the egress check.
+
+**Examples (all just codes a tenant configures; none are seeded):**
+
+| Code | `request_key` | Collect | Mode |
+|---|---|---|---|
+| `*21` + status digit | `room_status` | — (capture) | fire_and_forget |
+| `*22` | `minibar` | item (3), quantity (2) | wait → "say" total |
+| `*23` | `housekeeping_request` | — | fire_and_forget |
+
+---
+
+## 6. Call requests (originate)
+
+`POST /v1/calls` (scope `calls:originate`):
+
+```json
+{
+  "from": { "type": "extension", "target": "100" },          // rings first
+  "to":   { "type": "extension", "target": "2104" },         // connected after "from" answers
+  "caller_id": { "name": "Front Desk" },
+  "auto_answer": false,
+  "timeout_s": 30,
+  "on_answer": null                                           // or {"play": "…"} / {"say": "…"} for notification calls with no "to"
+}
+```
+
+- Returns `202` with `call_id`; progress arrives as normal `call.*` events.
+- `to` may be external only if the key's constraints allow it (`allow_external`), and outbound routing / toll restrictions of the `from` extension still apply.
+- Implemented with ESL `originate` + `bridge`, via the existing tenant-scoped device-dial code, with the `callsign_call_id` variable set so events correlate.
+- Also powers the portal's click-to-call (parity gap in the UC table).
+
+---
+
+## 7. Scheduled calls (wake-up as one use)
+
+### 7.1 Model and worker
+
+```go
+type ScheduledCall struct {
+    ID, TenantID
+    ExtensionID  uint
+    Purpose      string     // "wakeup", "reminder", "check_in"
+    At           time.Time  // stored UTC; created from local time + tenant/extension TZ
+    Recurrence   string     // "" | RRULE ("FREQ=DAILY;COUNT=3")
+    Prompt       PromptRef  // recording id | TTS text | default
+    Confirm      bool       // "press 1 to confirm, 2 to snooze"
+    SnoozeMin    int        // default 9
+    Retries      int        // default 2
+    RetryMin     int        // default 5
+    EscalateTo   *Destination // after final failure (front desk); optional
+    Source       string     // api | feature_code | portal
+    State        string     // pending | in_progress | done | failed | cancelled
+    Attempts     int
+    Outcome      string     // confirmed | answered | snoozed | no_answer | busy | cancelled
+    ExternalRef  string     // the PMS's own id, echoed in events
+}
+```
+
+- A worker in the API (not FreeSWITCH `sched_api`) claims due rows with `SELECT … FOR UPDATE SKIP LOCKED`, so schedules survive FreeSWITCH and API restarts and run once with several API nodes.
+- The call is an `originate` to the extension that parks the answered leg into a small ESL routine: play prompt, collect 1 / 2, record the outcome.
+- Every terminal outcome raises `schedule.call_completed` or `schedule.call_failed`; creation and cancellation raise `schedule.created` / `schedule.cancelled`, so the PMS sees wake-ups the guest set from the phone.
+- Respects DND? Configurable per purpose (wake-ups ignore DND by default).
+
+### 7.2 Entry points
+
+- **API:** `POST/GET/DELETE /v1/extensions/{ext}/scheduled-calls` (scope `schedules:write`).
+- **Portal:** user page "Wake-up / reminder calls"; admin page replaces `WakeUpCalls.vue`.
+- **Feature code (optional):** typed function `schedule.wakeup` (FusionPBX uses `*925`): prompts for HHMM, reads it back, 1 = confirm, 2 = re-enter, 3 = cancel existing. Gated by a new `scheduled_calls` module.
+
+---
+
+## 8. Extension, voicemail and "occupancy" endpoints
+
+### 8.1 Rename
+
+`PATCH /v1/extensions/{ext}` with scope `extensions:rename` accepts only:
+
+```json
+{ "display_name": "Smith, John", "caller_id_name": "Room 2104" }
+```
+
+Applies to directory name, internal caller ID name and (optionally) device display labels; flushes the FreeSWITCH directory cache for that user (the same flush used by device-line changes) and re-provisions affected devices on their next check-in. Raises `extension.updated`.
+
+### 8.2 Voicemail
+
+| Endpoint | Scope | Effect |
+|---|---|---|
+| `GET /v1/voicemail/{mailbox}` | `voicemail:read` | Counts, greeting set, PIN set (bool), last message time |
+| `DELETE /v1/voicemail/{mailbox}/messages` | `voicemail:manage` | Delete all messages (files + rows), MWI off |
+| `PUT /v1/voicemail/{mailbox}/pin` | `voicemail:manage` | `{"pin":"4821"}` or `{"generate":true}` → returns the generated PIN once. Validated against the tenant's PIN policy (length, no repeats/sequences) |
+| `DELETE /v1/voicemail/{mailbox}/greeting` | `voicemail:manage` | Back to default greeting |
+
+### 8.3 Reset action (e.g. a hotel check-out, a hot-desk handover)
+
+`POST /v1/extensions/{ext}/reset` (needs every scope the selected options touch):
+
+```json
+{
+  "clear_voicemail": true,
+  "reset_greeting": true,
+  "pin": { "generate": false, "value": null, "clear": true },
+  "clear_forward": true,
+  "clear_dnd": true,
+  "cancel_scheduled_calls": true,
+  "display_name": "Room 2104",
+  "class_of_service": "internal_only"
+}
+```
+
+One call, one transaction where possible, one `extension.reset` event listing what changed. Check-in is the same call with different options (guest name, `class_of_service: "local"`). Class of service needs named outbound restriction profiles (toll_allow sets), which is also a parity gap.
+
+### 8.4 Voicemail without a PIN from the extension's own phone
+
+**Setting** (mailbox level, inherited through the settings layer: system → plan → tenant → extension):
+
+`voicemail.pin_from_own_endpoint`: `required` (default) · `skip`
+
+The feature-code param `pin = skip_own` stays and means "allow skipping"; skip happens only if both the code and the mailbox allow it. A tenant can set `skip` on any extension, or on every extension with a given tag through the settings layer. A hotel might set it for its room phones so guests press `*97` and hear their messages.
+
+**What "own phone" means** — decided by SIP authentication, never by caller ID number:
+
+1. The call was authenticated as the extension itself (`variable_user_name` / `sip_auth_username` == extension, in the extension's domain), **or**
+2. it was authenticated as a device (`d_<mac>`) and that device's **first line** is this extension (a shared reception phone with many lines doesn't unlock all of them; a per-line `voicemail_trusted` flag can widen this), **or**
+3. it came from an app registration (`ClientRegistration`) of this extension.
+
+Calls from trunks, IVR transfers, `*98`-style "ask which mailbox" or anything without one of these identities always need the PIN. Built (2026-12-21): the feature-code and voicemail modules resolve the identity from the channel's `sip_auth_username` / `sip_auth_realm` with `models.AuthenticatedExtension`. This replaced the old `mailbox == Caller-Caller-Id-Number` check. The mailbox-level setting above is still to do.
+
+---
+
+## 9. No vertical presets: capabilities are configured one by one
+
+CallSign ships **no hotel (or other vertical) mode, template or preset**. Every capability in sections 2–8 is switched on and configured on its own, per tenant, because two hotels — let alone a hotel, a clinic and a hostel chain — won't want the same mix:
+
+- each is a module or setting that resolves through the normal inheritance (system → plan → tenant → extension), so a plan can allow it and a tenant can turn it on, off or tune it;
+- none depends on another unless it technically has to (request feature codes need a connector; `cdr.created` needs CDR);
+- nothing is named after a vertical in code, data or the UI. Words like "room" exist only as tags or labels a tenant chooses.
+
+How a hotel *could* combine them is written up as a guide, not built in: `docs/guides/HOSPITALITY.md`. Other uses (clinics, senior living, campuses, CRM integration) get their own guides the same way.
+
+**Removing the old hospitality code:** `HotelRoom`, its handlers and routes, `Hospitality.vue`, `WakeUpCalls.vue`'s `sched_api` path and the hospitality flags on `TenantForm` / `TenantProfile` are deleted once the generic pieces they overlap exist. A one-time migration copies any existing `HotelRoom.GuestName` to the linked extension's display name and adds the tag `room` to linked extensions, so existing data isn't lost; no hospitality behaviour depends on that tag.
+
+**PMS protocols:** many property-management systems speak FIAS (Oracle Opera) or older serial/TCP PBX protocols rather than REST. Those don't go in the core. A separate **bridge** process (own repo/container) translates such a protocol to the v1 API and the event webhooks. The generic API is the contract; bridges are adapters, optional per customer.
+
+## 10. Order of work
+
+Each step is useful on its own and has its own tests.
+
+1. ✔ **Security fixes in what exists (small, do first):**
+   - Egress guard for `webhook.call` (section 3 rules), shared by everything later.
+   - Voicemail "own" by SIP auth identity, not caller ID (8.4).
+
+   > **Status (2026-12-21): done, unit-tested, not yet checked live.**
+   > - **Egress guard:** `api/utils/egress` is used by every request to a tenant-set URL:
+   >   - the webhook feature code;
+   >   - both contact-sync handlers;
+   >   - holiday ICS import;
+   >   - the IVR flow's web-request and REST nodes;
+   >   - fax webhooks.
+   >
+   >   What it blocks:
+   >   - Loopback, private, link-local, CGNAT, multicast and reserved addresses, including IPv4-mapped, NAT64 and 6to4 forms.
+   >   - It checks the address actually dialled (after DNS) and every redirect (at most 3), and ignores proxy environment variables.
+   >   - `EGRESS_ALLOWED_CIDRS` allows specific private ranges.
+   >   - Webhook codes are also checked on save. Existing codes with a blocked URL now play the error tone.
+   > - **Voicemail owner:** `models.AuthenticatedExtension` resolves the SIP digest user (`sip_auth_username`, realm must match the domain) to the extension it signed in as:
+   >   - the extension itself, or its number alias;
+   >   - a device whose *first* line is that extension;
+   >   - an app of that extension, while softphones are allowed.
+   >
+   >   What changed:
+   >   - `*97` "own mailbox" and the PIN skip use it, not caller ID.
+   >   - A call with no signed-in identity is asked for a mailbox and PIN.
+   >   - Not done yet: the mailbox-level `pin_from_own_endpoint` setting, which needs settings inheritance.
+   > - **The same fix for the other feature codes (done):** call forward, DND, recording on/off, queue agent login/logout, group pickup and "own conference room" now act on the signed-in extension (`lookupCallerExtension` in `featurecodes/user_features.go`). A call with no signed-in identity hears "not authorised".
+   >   - Caller ID is kept only as a label, in park records and logs.
+   >   - Webhook and custom dialplan templates gain `${extension}`, the signed-in extension, which receivers can trust; Lua gets `fc_extension`. `${caller_id}` is unchanged.
+2. **API keys + v1 skeleton:** model, hashing, `RequireAuth` fallback, scopes, constraints, audit, rate limit, key management UI, OpenAPI. First endpoints: `extensions` read/rename, voicemail clear/PIN/reset, `cdr` read.
+3. **Connectors + outbox + event subscriptions** with `call.ended`, `cdr.created`, `voicemail.received`; delivery log UI; test-send. Add `CHANNEL_HOLD/UNHOLD`, `call_id` propagation, then the rest of `call.*`.
+4. **CDR billing fields** (`billsec`, hold, account code, classification on outbound routes).
+5. **`integration.request` feature codes** (replaces `webhook.call`), fire-and-forget first, `wait` mode + response actions second.
+6. **Scheduled calls** worker + API + portal, then the `schedule.wakeup` feature code; remove `sched_api` wake-ups.
+7. **`POST /v1/calls`** originate + portal click-to-call.
+8. **Extension tags, reset action, class-of-service profiles, mailbox-level PIN setting** (the last needs settings inheritance, parity step 5).
+9. **Remove the old hospitality code** (section 9): migrate `HotelRoom` data, delete the model, handlers and views. Write `docs/guides/HOSPITALITY.md` against the shipped API.
+10. **Polling and streaming event endpoints**, then a reference FIAS bridge if a customer needs one.
+
+## 11. Open questions
+
+- Should system-level subscriptions (an MSP billing all tenants' calls) be allowed, and do tenants see them? Proposed: yes, visible read-only to the tenant admin as "Your provider receives: cdr.created".
+- Recording and voicemail audio in events: signed URLs (proposed, 24 h expiry) or pushed files? Pushing large files through webhooks is a poor fit.
+- Do API keys belong to a user (and die with them) or to the tenant? Proposed: tenant, with `created_by` for audit.
+- Scheduled calls during DND, and escalation after the final failed attempt: should these be settings per schedule `purpose`, or per scheduled call only? (Proposed: per call, with tenant-level defaults per purpose.)

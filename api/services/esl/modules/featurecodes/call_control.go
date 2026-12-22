@@ -12,7 +12,13 @@ import (
 // one extension.
 func handlePickup(ctx *ExecutionContext) {
 	if ctx.Function == models.FnPickupGroup {
-		ctx.Conn.Execute("pickup", fmt.Sprintf("%s@%s", ctx.CallerID, ctx.Domain), true)
+		// The group is keyed by the caller's own extension, so it must be
+		// the one they signed in as.
+		if ctx.AuthExt == "" {
+			ctx.Conn.Execute("playback", promptNotAuthorized, true)
+			return
+		}
+		ctx.Conn.Execute("pickup", fmt.Sprintf("%s@%s", ctx.AuthExt, ctx.Domain), true)
 		log.Info("Group pickup")
 		return
 	}
@@ -65,7 +71,7 @@ func handlePageGroup(ctx *ExecutionContext) {
 	ctx.DB.Where("page_group_id = ?", group.ID).Find(&members)
 	var legs []string
 	for _, m := range members {
-		if m.Destination != "" && m.Destination != ctx.CallerID {
+		if m.Destination != "" && m.Destination != ctx.AuthExt && m.Destination != ctx.CallerID {
 			legs = append(legs, fmt.Sprintf("user/%s@%s", m.Destination, ctx.Domain))
 		}
 	}
