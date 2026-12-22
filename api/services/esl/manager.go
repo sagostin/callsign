@@ -2,6 +2,7 @@ package esl
 
 import (
 	"callsign/config"
+	"callsign/models"
 	"callsign/services/email"
 	"callsign/services/tts"
 	"callsign/services/websocket"
@@ -367,22 +368,30 @@ func (m *Manager) SendPresenceEvent(user, proto string, on bool) {
 	client.Send(event)
 }
 
+// Lamp lights or clears a feature BLF lamp (see models.LampDND and the
+// others) on every phone key watching it.
+func (m *Manager) Lamp(kind, target, domain string, on bool) {
+	if m == nil || target == "" || domain == "" {
+		return
+	}
+	m.SendPresenceEvent(models.LampUser(kind, target, domain), kind, on)
+}
+
 // SendDNDPresence updates the BLF lamp for DND status on an extension.
 func (m *Manager) SendDNDPresence(extension, domain string, enabled bool) {
-	user := fmt.Sprintf("dnd+%s@%s", extension, domain)
-	m.SendPresenceEvent(user, "dnd", enabled)
+	m.Lamp(models.LampDND, extension, domain, enabled)
 }
 
 // SendForwardPresence updates the BLF lamp for call forward status.
 func (m *Manager) SendForwardPresence(extension, domain string, enabled bool) {
-	user := fmt.Sprintf("forward+%s@%s", extension, domain)
-	m.SendPresenceEvent(user, "forward", enabled)
+	m.Lamp(models.LampForward, extension, domain, enabled)
 }
 
-// SendExtensionPresence updates the BLF lamp for an extension's call state.
-func (m *Manager) SendExtensionPresence(extension, domain string, busy bool) {
-	user := fmt.Sprintf("%s@%s", extension, domain)
-	m.SendPresenceEvent(user, "sip", busy)
+// CallFlowLamps updates a call flow's lamps: lit in any mode but the first.
+func (m *Manager) CallFlowLamps(f *models.CallFlow, domain string) {
+	for _, t := range models.CallFlowLampTargets(f) {
+		m.Lamp(models.LampFlow, t, domain, f.CurrentState > 0)
+	}
 }
 
 // SendMWI sends a Message Waiting Indicator event to FreeSWITCH.

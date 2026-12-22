@@ -144,6 +144,22 @@ func DefaultExternalProfileSettings() []SIPProfileSetting {
 	}
 }
 
+// singleDomainSettings force every registration or subscription into one
+// domain ($${domain}). They are off on a multi-tenant system: forcing the
+// subscription domain stored every BLF subscription without its tenant's
+// host, so no lamp ever changed.
+var singleDomainSettings = []string{"force-subscription-domain", "force-register-db-domain", "force-register-domain", "presence-hosts"}
+
+// DisableSingleDomainSettings turns those settings off on profiles that
+// still have the shipped value, once.
+func DisableSingleDomainSettings(db *gorm.DB) error {
+	return RunOnce(db, "sip_profile_multi_domain_v1", func(tx *gorm.DB) error {
+		return tx.Model(&SIPProfileSetting{}).
+			Where("setting_name IN ? AND setting_value = ? AND enabled = ?", singleDomainSettings, "$${domain}", true).
+			Update("enabled", false).Error
+	})
+}
+
 // DefaultInternalProfileSettings returns the FusionPBX-style default settings for the internal profile.
 // Uses $${variable} notation for FreeSWITCH global variables.
 func DefaultInternalProfileSettings() []SIPProfileSetting {
@@ -158,9 +174,12 @@ func DefaultInternalProfileSettings() []SIPProfileSetting {
 		{SettingName: "enable-100rel", SettingValue: "true", Enabled: false},
 		{SettingName: "enable-3pcc", SettingValue: "true", Enabled: false},
 		{SettingName: "enable-rfc-5626", SettingValue: "true", Enabled: false},
-		{SettingName: "force-subscription-domain", SettingValue: "$${domain}", Enabled: true},
+		{SettingName: "force-register-db-domain", SettingValue: "$${domain}", Enabled: false},
+		{SettingName: "force-register-domain", SettingValue: "$${domain}", Enabled: false},
+		{SettingName: "force-subscription-domain", SettingValue: "$${domain}", Enabled: false},
 		{SettingName: "inbound-late-negotiation", SettingValue: "true", Enabled: false},
 		{SettingName: "minimum-session-expires", SettingValue: "0", Enabled: false},
+		{SettingName: "presence-hosts", SettingValue: "$${domain}", Enabled: false},
 		{SettingName: "odbc-dsn", SettingValue: "$${dsn}", Enabled: false},
 		{SettingName: "rtp-hold-timeout-sec", SettingValue: "1800", Enabled: false},
 		{SettingName: "rtp-timeout-sec", SettingValue: "300", Enabled: false},
@@ -179,8 +198,6 @@ func DefaultInternalProfileSettings() []SIPProfileSetting {
 		{SettingName: "enable-timer", SettingValue: "false", Enabled: true},
 		{SettingName: "ext-rtp-ip", SettingValue: "$${external_rtp_ip}", Enabled: true},
 		{SettingName: "ext-sip-ip", SettingValue: "$${external_sip_ip}", Enabled: true},
-		{SettingName: "force-register-db-domain", SettingValue: "$${domain}", Enabled: true},
-		{SettingName: "force-register-domain", SettingValue: "$${domain}", Enabled: true},
 		{SettingName: "hold-music", SettingValue: "$${hold_music}", Enabled: true},
 		{SettingName: "inbound-codec-negotiation", SettingValue: "generous", Enabled: true},
 		{SettingName: "inbound-codec-prefs", SettingValue: "$${global_codec_prefs}", Enabled: true},
@@ -191,7 +208,6 @@ func DefaultInternalProfileSettings() []SIPProfileSetting {
 		{SettingName: "media_timeout", SettingValue: "300", Enabled: true},
 		{SettingName: "nonce-ttl", SettingValue: "60", Enabled: true},
 		{SettingName: "outbound-codec-prefs", SettingValue: "$${outbound_codec_prefs}", Enabled: true},
-		{SettingName: "presence-hosts", SettingValue: "$${domain}", Enabled: true},
 		{SettingName: "rfc2833-pt", SettingValue: "101", Enabled: true},
 		{SettingName: "rtp-ip", SettingValue: "$${local_ip_v4}", Enabled: true},
 		{SettingName: "rtp-timer-name", SettingValue: "soft", Enabled: true},

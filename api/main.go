@@ -100,6 +100,9 @@ func main() {
 		log.Warnf("Failed to migrate inherited settings: %v", err)
 	}
 	// One IVR engine: stored key-list menus become flows.
+	if err := models.DisableSingleDomainSettings(db); err != nil {
+		log.Errorf("SIP profile migration failed: %v", err)
+	}
 	if err := models.MigrateIVRMenusToFlows(db); err != nil {
 		log.Errorf("IVR menu migration failed: %v", err)
 	}
@@ -174,15 +177,6 @@ func main() {
 				}
 			})
 
-			// Update BLF presence when extensions answer/hang up calls
-			eslManager.Processor.On("CHANNEL_ANSWER", func(event *eventsocket.Event, session *esl.CallSession) {
-				ext := event.Get("Caller-Caller-Id-Number")
-				domain := event.Get("Variable_domain_name")
-				if ext != "" && domain != "" {
-					eslManager.SendExtensionPresence(ext, domain, true)
-				}
-			})
-
 			// Feed the IP sentry
 			if sentry != nil {
 				if err := eslManager.SubscribeEvents(security.ESLEvents...); err != nil {
@@ -200,14 +194,6 @@ func main() {
 					sentry.HandleHangup(event.Get)
 				})
 			}
-
-			eslManager.Processor.On("CHANNEL_HANGUP_COMPLETE", func(event *eventsocket.Event, session *esl.CallSession) {
-				ext := event.Get("Caller-Caller-Id-Number")
-				domain := event.Get("Variable_domain_name")
-				if ext != "" && domain != "" {
-					eslManager.SendExtensionPresence(ext, domain, false)
-				}
-			})
 		}
 	}()
 	defer eslManager.Stop()

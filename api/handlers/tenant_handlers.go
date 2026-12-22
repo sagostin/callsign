@@ -227,6 +227,15 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		NoAnswerForwardTo       *string `json:"no_answer_forward_to"`
 		CallGroup               *string `json:"call_group"`
 		PickupGroup             *string `json:"pickup_group"`
+		// Forwarding (the admin Forwarding tab) and DND. These were
+		// missing, so that tab's saves were dropped.
+		DoNotDisturb               *bool   `json:"do_not_disturb"`
+		ForwardAllEnabled          *bool   `json:"forward_all_enabled"`
+		ForwardAllDestination      *string `json:"forward_all_destination"`
+		ForwardBusyEnabled         *bool   `json:"forward_busy_enabled"`
+		ForwardBusyDestination     *string `json:"forward_busy_destination"`
+		ForwardNoAnswerEnabled     *bool   `json:"forward_no_answer_enabled"`
+		ForwardNoAnswerDestination *string `json:"forward_no_answer_destination"`
 	}
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "UpdateExtension: Invalid request payload", h.reqFields(c, nil))
@@ -250,6 +259,36 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	}
 
 	// Update fields from input if they are present (not nil)
+	before := ext
+	for _, b := range []struct {
+		in  *bool
+		out *bool
+	}{{input.DoNotDisturb, &ext.DoNotDisturb}, {input.ForwardAllEnabled, &ext.ForwardAllEnabled},
+		{input.ForwardBusyEnabled, &ext.ForwardBusyEnabled}, {input.ForwardNoAnswerEnabled, &ext.ForwardNoAnswerEnabled}} {
+		if b.in != nil {
+			*b.out = *b.in
+		}
+	}
+	for _, d := range []struct {
+		in  *string
+		out *string
+	}{{input.ForwardAllDestination, &ext.ForwardAllDestination}, {input.ForwardBusyDestination, &ext.ForwardBusyDestination},
+		{input.ForwardNoAnswerDestination, &ext.ForwardNoAnswerDestination}} {
+		if d.in != nil {
+			*d.out = strings.TrimSpace(*d.in)
+		}
+	}
+	for _, f := range []struct {
+		on   bool
+		dest string
+		name string
+	}{{ext.ForwardAllEnabled, ext.ForwardAllDestination, "Forward all calls"},
+		{ext.ForwardBusyEnabled, ext.ForwardBusyDestination, "Forward when busy"},
+		{ext.ForwardNoAnswerEnabled, ext.ForwardNoAnswerDestination, "Forward on no answer"}} {
+		if f.on && f.dest == "" {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": f.name + " is on but has no number"})
+		}
+	}
 	for _, g := range []struct {
 		in  *string
 		out *string
@@ -364,6 +403,7 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	}
 	h.syncExtensionMailbox(&ext)
 	h.refreshExtensionEndpoints(ext.TenantID, &ext)
+	h.extensionLamps(&before, &ext)
 
 	return c.JSON(fiber.Map{"data": ext, "message": "Extension updated"})
 }

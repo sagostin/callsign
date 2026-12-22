@@ -197,10 +197,20 @@
           
           <div class="form-row" v-if="line.line_type === 'blf'">
              <div class="form-group flex-1">
-               <label>Monitored Extension</label>
-               <input v-model="line.blf_extension" class="input-field" placeholder="e.g. 102">
+               <label>Lamp shows</label>
+               <select :value="blfKind(line)" @change="setBlf(line, $event.target.value, '')" class="input-field">
+                 <option v-for="k in BLF_KINDS" :key="k.value" :value="k.value">{{ k.label }}</option>
+               </select>
+             </div>
+             <div class="form-group flex-1">
+               <label>{{ blfKindInfo(line).target }}</label>
+               <input :value="blfTarget(line)" @input="setBlf(line, blfKind(line), $event.target.value)"
+                 class="input-field" :placeholder="blfKindInfo(line).placeholder">
              </div>
           </div>
+          <p v-if="line.line_type === 'blf' && blfTarget(line)" class="help-text blf-hint">
+            {{ blfKindInfo(line).hint }} The phone watches <code>{{ line.blf_extension }}</code>.
+          </p>
 
            <div class="form-row" v-if="line.line_type === 'speed_dial'">
              <div class="form-group flex-1">
@@ -399,10 +409,44 @@ function addLine() {
   })
 }
 
+// BLF keys watch an extension (the phone's own call presence) or a PBX
+// feature lamp, stored as "<kind>+<target>" the way FusionPBX writes them.
+const BLF_KINDS = [
+  { value: 'ext', label: 'An extension (busy / ringing)', target: 'Extension', placeholder: 'e.g. 102', hint: 'Lit while the extension is on a call or ringing.' },
+  { value: 'park', label: 'A parking slot', target: 'Slot number', placeholder: 'e.g. 1', hint: 'Lit while a call is parked there; press to pick it up.' },
+  { value: 'dnd', label: 'Do not disturb', target: 'Extension', placeholder: 'e.g. 102', hint: "Lit while the extension's do-not-disturb is on." },
+  { value: 'forward', label: 'Forward all calls', target: 'Extension', placeholder: 'e.g. 102', hint: "Lit while the extension forwards all its calls." },
+  { value: 'flow', label: 'A call flow (day / night)', target: 'Call flow code or number', placeholder: 'e.g. *30', hint: 'Lit while the call flow is in any mode but its first.' },
+]
+const blfKind = (line) => {
+  const v = line.blf_extension || ''
+  const i = v.indexOf('+')
+  return i > 0 ? v.slice(0, i) : 'ext'
+}
+const blfKindInfo = (line) => BLF_KINDS.find(k => k.value === blfKind(line)) || BLF_KINDS[0]
+const blfTarget = (line) => {
+  const v = line.blf_extension || ''
+  const kind = blfKind(line)
+  if (kind === 'ext') return v
+  const t = v.slice(kind.length + 1)
+  if (kind === 'park') return t.startsWith('*57') && t.length > 3 ? String(Number(t.slice(3))) : ''
+  return t
+}
+const setBlf = (line, kind, target) => {
+  target = (target || '').trim()
+  if (kind === 'ext') { line.blf_extension = target; return }
+  if (kind === 'park') {
+    const n = target.replace(/\D/g, '')
+    line.blf_extension = 'park+' + (n ? '*57' + n.padStart(2, '0') : '')
+    return
+  }
+  line.blf_extension = kind + '+' + target
+}
+
 // Drop keys that aren't filled in, and renumber so line keys stay contiguous.
 const savableLines = () => device.value.lines
   .filter(l => {
-    if (l.line_type === 'blf') return !!l.blf_extension
+    if (l.line_type === 'blf') return !!blfTarget(l)
     if (l.line_type === 'speed_dial') return !!l.speed_dial
     return !!l.extension_id
   })
@@ -614,4 +658,6 @@ label { font-size: 12px; font-weight: 600; color: var(--text-muted); text-transf
   cursor: pointer;
   padding: 4px 0;
 }
+.blf-hint { margin: -4px 0 8px; font-size: 12px; color: var(--text-muted, #64748b); }
+.blf-hint code { font-size: 11px; }
 </style>

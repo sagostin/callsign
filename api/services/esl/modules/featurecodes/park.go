@@ -64,8 +64,8 @@ func parkInSlot(ctx *ExecutionContext, slot *models.ParkSlot, lotName string, an
 	}
 
 	slot.ParkCall(ctx.DB, ctx.UUID, ctx.CallerID, ctx.CallerName, ctx.CallerID)
-	blf := fmt.Sprintf("park+*57%02d", slot.SlotNumber)
-	ctx.Service.sendPresenceNotify(ctx.Domain, blf, "confirmed")
+	lamp := models.ParkLampTarget(slot.SlotNumber)
+	ctx.Service.Manager().Lamp(models.LampPark, lamp, ctx.Domain, true)
 	log.WithFields(log.Fields{"slot": slot.SlotNumber, "caller": ctx.CallerID}).Info("Call parked")
 
 	if timeout > 0 {
@@ -81,7 +81,7 @@ func parkInSlot(ctx *ExecutionContext, slot *models.ParkSlot, lotName string, an
 			"is_occupied": false, "call_uuid": "", "parked_by": "",
 			"caller_id_name": "", "caller_id_number": "", "blf_state": "idle",
 		})
-	ctx.Service.sendPresenceNotify(ctx.Domain, blf, "terminated")
+	ctx.Service.Manager().Lamp(models.LampPark, lamp, ctx.Domain, false)
 	log.WithField("slot", slot.SlotNumber).Info("Park ended")
 }
 
@@ -133,7 +133,7 @@ func handleParkRetrieve(ctx *ExecutionContext) {
 	// Free the slot before bridging: valet_park on an occupied slot connects
 	// to the parked call and only returns when that conversation ends.
 	slot.RetrieveCall(ctx.DB)
-	ctx.Service.sendPresenceNotify(ctx.Domain, fmt.Sprintf("park+*57%02d", slotNum), "terminated")
+	ctx.Service.Manager().Lamp(models.LampPark, models.ParkLampTarget(slotNum), ctx.Domain, false)
 	log.WithFields(log.Fields{
 		"slot":   slotNum,
 		"caller": ctx.CallerID,

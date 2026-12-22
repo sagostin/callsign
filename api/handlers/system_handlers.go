@@ -73,6 +73,7 @@ func (h *Handler) CreateTenant(c *fiber.Ctx) error {
 
 	// Reload FreeSWITCH so new dialplan context is available
 	h.reloadXML()
+	h.refreshDomainAliases()
 
 	h.logInfo("TENANT", "CreateTenant: tenant created successfully", h.reqFields(c, map[string]interface{}{"tenant_id": tenant.ID, "name": tenant.Name, "domain": tenant.Domain}))
 	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": tenant})
@@ -113,11 +114,19 @@ func (h *Handler) UpdateTenant(c *fiber.Ctx) error {
 	}
 
 	tenant.ID = uint(id)
+	oldDomain, oldEnabled := "", false
+	var prev models.Tenant
+	if h.DB.Select("domain", "enabled").First(&prev, id).Error == nil {
+		oldDomain, oldEnabled = prev.Domain, prev.Enabled
+	}
 	if err := h.DB.Save(&tenant).Error; err != nil {
 		h.logError("TENANT", "UpdateTenant: failed to save tenant", h.reqFields(c, map[string]interface{}{"error": err.Error(), "tenant_id": id}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update tenant"})
 	}
 
+	if tenant.Domain != oldDomain || tenant.Enabled != oldEnabled {
+		h.refreshDomainAliases()
+	}
 	h.logInfo("TENANT", "UpdateTenant: tenant updated successfully", h.reqFields(c, map[string]interface{}{"tenant_id": id, "name": tenant.Name}))
 	return c.JSON(tenant)
 }

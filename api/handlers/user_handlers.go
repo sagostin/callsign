@@ -204,6 +204,7 @@ func (h *Handler) UpdateUserSettings(c *fiber.Ctx) error {
 	// Update extension settings if user has one
 	var ext models.Extension
 	if err := h.DB.Where("user_id = ? AND tenant_id = ?", claims.UserID, middleware.GetTenantID(c)).First(&ext).Error; err == nil {
+		before := ext
 		if req.DoNotDisturb != nil {
 			ext.DoNotDisturb = *req.DoNotDisturb
 		}
@@ -223,6 +224,7 @@ func (h *Handler) UpdateUserSettings(c *fiber.Ctx) error {
 			ext.VoicemailEnabled = *req.VoicemailEnabled
 		}
 		h.DB.Save(&ext)
+		h.extensionLamps(&before, &ext)
 	}
 
 	return c.JSON(fiber.Map{"message": "Settings updated"})
