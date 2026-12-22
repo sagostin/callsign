@@ -3,15 +3,15 @@
     <div class="view-header">
       <div class="header-content">
         <h2>Call Recordings</h2>
-        <p class="text-muted text-sm">Browse and manage recorded calls.</p>
+        <p class="text-muted text-sm">Browse, play and download recorded calls.</p>
       </div>
       <div class="header-actions">
-        <input type="text" v-model="search" class="search-input" placeholder="Search by name, number, or ext...">
-        <button class="btn-secondary" @click="showFilters = !showFilters">
+        <input type="text" v-model="search" class="search-input" placeholder="Search by name or number...">
+        <button class="btn-secondary" :class="{ active: showFilters }" @click="showFilters = !showFilters">
           <FilterIcon class="btn-icon" /> Filters
         </button>
-        <button class="btn-secondary" @click="exportRecordings">
-          <DownloadIcon class="btn-icon" /> Export
+        <button class="btn-secondary" @click="exportRecordings" :disabled="!filteredRecordings.length">
+          <DownloadIcon class="btn-icon" /> Export CSV
         </button>
       </div>
     </div>
@@ -19,11 +19,11 @@
     <!-- Stats Row -->
     <div class="stats-row">
       <div class="stat-card">
-        <span class="stat-value">{{ totalRecordings.toLocaleString() }}</span>
+        <span class="stat-value">{{ recordings.length.toLocaleString() }}</span>
         <span class="stat-label">Total Recordings</span>
       </div>
       <div class="stat-card">
-        <span class="stat-value">{{ todayRecordings }}</span>
+        <span class="stat-value">{{ todayCount }}</span>
         <span class="stat-label">Today</span>
       </div>
       <div class="stat-card">
@@ -31,7 +31,7 @@
         <span class="stat-label">Storage Used</span>
       </div>
       <div class="stat-card">
-        <span class="stat-value">00:02:34</span>
+        <span class="stat-value">{{ avgDuration }}</span>
         <span class="stat-label">Avg Duration</span>
       </div>
     </div>
@@ -39,49 +39,51 @@
     <!-- Filters Panel -->
     <div class="filters-panel" v-if="showFilters">
       <div class="filter-group">
-        <label>Date Range</label>
-        <select v-model="filters.dateRange" class="input-field">
+        <label for="rec-date">Date</label>
+        <select id="rec-date" v-model="filters.dateRange" class="input-field">
+          <option value="">Any time</option>
           <option value="today">Today</option>
-          <option value="week">This Week</option>
-          <option value="month">This Month</option>
-          <option value="custom">Custom Range</option>
+          <option value="week">Last 7 days</option>
+          <option value="month">Last 30 days</option>
         </select>
       </div>
       <div class="filter-group">
-        <label>Direction</label>
-        <select v-model="filters.direction" class="input-field">
+        <label for="rec-direction">Direction</label>
+        <select id="rec-direction" v-model="filters.direction" class="input-field">
           <option value="">All</option>
           <option value="inbound">Inbound</option>
           <option value="outbound">Outbound</option>
-          <option value="internal">Internal</option>
+          <option value="local">Internal</option>
         </select>
       </div>
       <div class="filter-group">
-        <label>Extension</label>
-        <select v-model="filters.extension" class="input-field">
-          <option value="">All Extensions</option>
-          <option v-for="ext in extensionsList" :key="ext.extension" :value="ext.extension">
-            {{ ext.extension }} - {{ ext.name || ext.first_name || 'Extension' }}
+        <label for="rec-ext">Extension</label>
+        <select id="rec-ext" v-model="filters.extension" class="input-field">
+          <option value="">All extensions</option>
+          <option v-for="ext in extensionsList" :key="ext.id" :value="ext.extension">
+            {{ ext.extension }}{{ extName(ext) ? ' - ' + extName(ext) : '' }}
           </option>
         </select>
       </div>
       <div class="filter-group">
-        <label>Min Duration</label>
-        <select v-model="filters.minDuration" class="input-field">
-          <option value="0">Any</option>
-          <option value="30">30s+</option>
-          <option value="60">1 min+</option>
-          <option value="300">5 min+</option>
+        <label for="rec-min">Min Duration</label>
+        <select id="rec-min" v-model.number="filters.minDuration" class="input-field">
+          <option :value="0">Any</option>
+          <option :value="30">30s+</option>
+          <option :value="60">1 min+</option>
+          <option :value="300">5 min+</option>
         </select>
       </div>
+      <button class="btn-link" v-if="filtersActive" @click="clearFilters">Clear filters</button>
     </div>
+
+    <div v-if="loadError" class="notice" :class="{ warn: moduleOff }">{{ loadError }}</div>
 
     <!-- Recordings Table -->
     <div class="recordings-table">
       <table>
         <thead>
           <tr>
-            <th style="width: 40px;"><input type="checkbox" @change="selectAll"></th>
             <th>Date / Time</th>
             <th>Direction</th>
             <th>From</th>
@@ -92,8 +94,14 @@
           </tr>
         </thead>
         <tbody>
-          <tr v-for="rec in filteredRecordings" :key="rec.id" @click="selectRecording(rec)" :class="{ selected: selectedIds.includes(rec.id) }">
-            <td @click.stop><input type="checkbox" :checked="selectedIds.includes(rec.id)" @change="toggleSelect(rec.id)"></td>
+          <tr v-if="loading"><td colspan="7" class="empty-cell">Loading recordings...</td></tr>
+          <tr v-else-if="!pagedRecordings.length">
+            <td colspan="7" class="empty-cell">
+              {{ recordings.length ? 'No recordings match your search or filters.' : (loadError ? '' : 'No calls have been recorded yet.') }}
+            </td>
+          </tr>
+          <tr v-for="rec in pagedRecordings" :key="rec.id" @click="playRecording(rec)"
+              :class="{ selected: currentRecording?.id === rec.id && showPlayer }">
             <td>
               <div class="datetime-cell">
                 <span class="date">{{ rec.date }}</span>
@@ -105,7 +113,7 @@
                 <PhoneIncomingIcon v-if="rec.direction === 'inbound'" class="icon-xs" />
                 <PhoneOutgoingIcon v-else-if="rec.direction === 'outbound'" class="icon-xs" />
                 <ArrowRightLeft v-else class="icon-xs" />
-                {{ rec.direction }}
+                {{ directionLabel(rec.direction) }}
               </span>
             </td>
             <td>
@@ -123,9 +131,9 @@
             <td class="mono">{{ rec.duration }}</td>
             <td class="mono">{{ rec.size }}</td>
             <td class="actions-cell" @click.stop>
-              <button class="action-btn" @click="playRecording(rec)" title="Play"><PlayIcon class="icon-sm" /></button>
-              <button class="action-btn" @click="downloadRecording(rec)" title="Download"><DownloadIcon class="icon-sm" /></button>
-              <button class="action-btn danger" @click="deleteRecording(rec)" title="Delete"><TrashIcon class="icon-sm" /></button>
+              <button class="action-btn" @click="playRecording(rec)" title="Play" aria-label="Play recording"><PlayIcon class="icon-sm" /></button>
+              <button class="action-btn" @click="downloadRecording(rec)" title="Download" aria-label="Download recording"><DownloadIcon class="icon-sm" /></button>
+              <button class="action-btn danger" @click="deleteRecording(rec)" title="Delete" aria-label="Delete recording"><TrashIcon class="icon-sm" /></button>
             </td>
           </tr>
         </tbody>
@@ -133,25 +141,21 @@
     </div>
 
     <!-- Pagination -->
-    <div class="pagination">
-      <span class="page-info">Showing 1-20 of 1,247 recordings</span>
+    <div class="pagination" v-if="filteredRecordings.length > pageSize">
+      <span class="page-info">Showing {{ pageStart + 1 }}-{{ pageEnd }} of {{ filteredRecordings.length.toLocaleString() }} recordings</span>
       <div class="page-controls">
-        <button class="page-btn" disabled><ChevronLeftIcon class="icon-sm" /></button>
-        <button class="page-btn active">1</button>
-        <button class="page-btn">2</button>
-        <button class="page-btn">3</button>
-        <span class="dots">...</span>
-        <button class="page-btn">63</button>
-        <button class="page-btn"><ChevronRightIcon class="icon-sm" /></button>
+        <button class="page-btn" :disabled="page === 1" @click="page--" aria-label="Previous page"><ChevronLeftIcon class="icon-sm" /></button>
+        <span class="page-info">Page {{ page }} of {{ pageCount }}</span>
+        <button class="page-btn" :disabled="page === pageCount" @click="page++" aria-label="Next page"><ChevronRightIcon class="icon-sm" /></button>
       </div>
     </div>
 
     <!-- Player Modal -->
-    <div v-if="showPlayer" class="modal-overlay" @click.self="showPlayer = false">
-      <div class="player-modal">
+    <div v-if="showPlayer" class="modal-overlay" @click.self="closePlayer">
+      <div class="player-modal" role="dialog" aria-label="Call recording player">
         <div class="player-header">
           <h3>Call Recording</h3>
-          <button class="btn-icon" @click="showPlayer = false"><XIcon class="icon-sm" /></button>
+          <button class="btn-icon-plain" @click="closePlayer" aria-label="Close"><XIcon class="icon-sm" /></button>
         </div>
         <div class="player-info">
           <div class="call-parties">
@@ -164,24 +168,17 @@
           </div>
         </div>
         <div class="audio-player">
-          <div class="waveform"></div>
-          <div class="player-controls">
-            <button class="play-btn"><PlayIcon class="icon-lg" /></button>
-            <div class="time-display">
-              <span>00:00</span> / <span>{{ currentRecording?.duration }}</span>
-            </div>
-            <div class="volume-control">
-              <VolumeIcon class="icon-sm" />
-              <input type="range" min="0" max="100" value="80">
-            </div>
-          </div>
+          <p v-if="playerLoading" class="player-status">Loading audio...</p>
+          <p v-else-if="playerError" class="player-status error">{{ playerError }}</p>
+          <audio v-else-if="playerUrl" ref="audioEl" class="audio-el" :src="playerUrl" controls autoplay
+                 @error="playerError = 'This browser could not play the recording. Try downloading it.'"></audio>
         </div>
         <div class="player-actions">
           <button class="btn-secondary" @click="downloadRecording(currentRecording)">
             <DownloadIcon class="btn-icon" /> Download
           </button>
-          <button class="btn-secondary">
-            <MailIcon class="btn-icon" /> Email
+          <button class="btn-secondary danger" @click="deleteRecording(currentRecording)">
+            <TrashIcon class="btn-icon" /> Delete
           </button>
         </div>
       </div>
@@ -190,204 +187,226 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, inject, watch } from 'vue'
 import {
   Filter as FilterIcon, Download as DownloadIcon, Play as PlayIcon,
   Trash2 as TrashIcon, PhoneIncoming as PhoneIncomingIcon,
   PhoneOutgoing as PhoneOutgoingIcon, ArrowRightLeft,
   ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon,
-  X as XIcon, ArrowRight as ArrowRightIcon, Volume2 as VolumeIcon,
-  Mail as MailIcon
+  X as XIcon, ArrowRight as ArrowRightIcon
 } from 'lucide-vue-next'
 import { callRecordingsAPI, extensionsAPI } from '../../services/api'
+import { mediaObjectUrl, revokeMediaUrl, downloadMedia } from '../../services/media'
 
 const toast = inject('toast')
 
 const search = ref('')
 const showFilters = ref(false)
-const showPlayer = ref(false)
-const currentRecording = ref(null)
-const selectedIds = ref([])
-
-const totalRecordings = ref(0)
-const todayRecordings = ref(0)
-const storageUsed = ref('0 MB')
+const loading = ref(false)
+const loadError = ref('')
+const moduleOff = ref(false)
 const extensionsList = ref([])
-
-const filters = ref({
-  dateRange: 'week',
-  direction: '',
-  extension: '',
-  minDuration: '0'
-})
-
 const recordings = ref([])
 
-const formatRecording = (r) => {
-  const dt = new Date(r.start_time || r.created_at || r.date)
-  const durationSec = r.duration || r.billsec || 0
-  const mins = Math.floor(durationSec / 60)
-  const secs = String(durationSec % 60).padStart(2, '0')
-  const sizeKB = r.file_size || 0
-  const sizeMB = (sizeKB / (1024 * 1024)).toFixed(1)
+const blankFilters = () => ({ dateRange: '', direction: '', extension: '', minDuration: 0 })
+const filters = ref(blankFilters())
+const filtersActive = computed(() => JSON.stringify(filters.value) !== JSON.stringify(blankFilters()))
+const clearFilters = () => { filters.value = blankFilters() }
 
+const fmtDuration = (sec) => {
+  sec = Math.max(0, Math.round(sec || 0))
+  const h = Math.floor(sec / 3600)
+  const m = Math.floor((sec % 3600) / 60)
+  const s = String(sec % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`
+}
+
+const fmtSize = (bytes) => {
+  if (!bytes) return '—'
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`
+}
+
+const directionLabel = (d) => ({ inbound: 'Inbound', outbound: 'Outbound', local: 'Internal' }[d] || d || 'Unknown')
+const extName = (ext) => ext.effective_caller_id_name || ext.name || [ext.first_name, ext.last_name].filter(Boolean).join(' ')
+
+const formatRecording = (r) => {
+  const dt = new Date(r.start_time || r.created_at)
+  const seconds = r.duration || 0
   return {
     id: r.id,
     date: dt.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }),
     time: dt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
-    direction: r.direction || 'inbound',
-    from: r.caller_number || r.caller_id_number || r.src || 'Unknown',
-    fromName: r.caller_name || r.caller_id_name || null,
-    to: r.callee_number || r.destination_number || r.dst || 'Unknown',
-    toName: r.callee_name || r.destination_name || null,
-    duration: `${mins}:${secs}`,
-    size: sizeKB > 0 ? `${sizeMB} MB` : '0 MB',
-    rawDate: dt.toISOString(),
+    startedAt: dt,
+    direction: r.direction || '',
+    from: r.caller_number || 'Unknown',
+    fromName: r.caller_name || null,
+    to: r.callee_number || 'Unknown',
+    toName: r.callee_name || null,
+    seconds,
+    duration: fmtDuration(seconds),
+    bytes: r.file_size || 0,
+    size: fmtSize(r.file_size),
+    fileName: r.file_name || `recording-${r.id}.wav`,
   }
 }
 
-const loadStats = async () => {
+const loadRecordings = async () => {
+  loading.value = true
+  loadError.value = ''
+  moduleOff.value = false
   try {
     const response = await callRecordingsAPI.list()
-    const allRecordings = (Array.isArray(response.data) ? response.data : [])
-    totalRecordings.value = allRecordings.length
-    
-    const today = new Date().toISOString().split('T')[0]
-    todayRecordings.value = allRecordings.filter(r => {
-      const recDate = new Date(r.created_at || r.start_time || r.date).toISOString().split('T')[0]
-      return recDate === today
-    }).length
-    
-    const totalMB = Math.round(allRecordings.reduce((sum, r) => sum + (r.file_size || 0), 0) / (1024 * 1024))
-    storageUsed.value = totalMB > 1000 ? `${(totalMB / 1000).toFixed(1)} GB` : `${totalMB} MB`
+    recordings.value = (Array.isArray(response.data) ? response.data : []).map(formatRecording)
   } catch (err) {
-    console.error('Failed to load recording stats:', err)
+    recordings.value = []
+    moduleOff.value = err?.data?.code === 'module_disabled'
+    loadError.value = moduleOff.value
+      ? 'Call recording is turned off for this tenant, so there are no recordings to show.'
+      : `Failed to load recordings: ${err?.message || 'unknown error'}`
+  } finally {
+    loading.value = false
   }
 }
 
 const loadExtensions = async () => {
   try {
     const response = await extensionsAPI.list()
-    extensionsList.value = response.data || []
+    extensionsList.value = Array.isArray(response.data) ? response.data : []
   } catch (err) {
     console.error('Failed to load extensions:', err)
   }
 }
 
-const loadRecordings = async () => {
-  try {
-    const response = await callRecordingsAPI.list()
-    const rawRecordings = (Array.isArray(response.data) ? response.data : [])
-    recordings.value = rawRecordings.map(formatRecording)
-  } catch (err) {
-    console.error('Failed to load recordings:', err)
-  }
-}
-
 onMounted(() => {
-  loadStats()
-  loadExtensions()
   loadRecordings()
+  loadExtensions()
+})
+
+// Stats
+const isToday = (d) => d.toDateString() === new Date().toDateString()
+const todayCount = computed(() => recordings.value.filter(r => isToday(r.startedAt)).length)
+const storageUsed = computed(() => fmtSize(recordings.value.reduce((sum, r) => sum + r.bytes, 0)))
+const avgDuration = computed(() => {
+  const n = recordings.value.length
+  return n ? fmtDuration(recordings.value.reduce((sum, r) => sum + r.seconds, 0) / n) : '—'
 })
 
 const filteredRecordings = computed(() => {
-  let result = recordings.value
-  
-  if (search.value) {
-    const q = search.value.toLowerCase()
-    result = result.filter(r =>
-      r.from.toLowerCase().includes(q) || r.to.toLowerCase().includes(q) ||
-      (r.fromName && r.fromName.toLowerCase().includes(q)) || (r.toName && r.toName.toLowerCase().includes(q))
-    )
-  }
-  
-  if (filters.value.extension) {
-    result = result.filter(r => r.from?.includes(`Ext ${filters.value.extension}`) || r.to?.includes(`Ext ${filters.value.extension}`))
-  }
-  
-  return result
+  const q = search.value.trim().toLowerCase()
+  const f = filters.value
+  const now = Date.now()
+  const since = { today: null, week: 7, month: 30 }
+  return recordings.value.filter(r => {
+    if (q && ![r.from, r.to, r.fromName, r.toName].some(v => v && v.toLowerCase().includes(q))) return false
+    if (f.direction && r.direction !== f.direction) return false
+    if (f.extension && r.from !== f.extension && r.to !== f.extension) return false
+    if (f.minDuration && r.seconds < f.minDuration) return false
+    if (f.dateRange === 'today' && !isToday(r.startedAt)) return false
+    if (since[f.dateRange] && now - r.startedAt.getTime() > since[f.dateRange] * 86400000) return false
+    return true
+  })
 })
 
-const selectAll = (e) => {
-  if (e.target.checked) {
-    selectedIds.value = recordings.value.map(r => r.id)
-  } else {
-    selectedIds.value = []
+// Pagination
+const pageSize = 20
+const page = ref(1)
+const pageCount = computed(() => Math.max(1, Math.ceil(filteredRecordings.value.length / pageSize)))
+const pageStart = computed(() => (page.value - 1) * pageSize)
+const pageEnd = computed(() => Math.min(pageStart.value + pageSize, filteredRecordings.value.length))
+const pagedRecordings = computed(() => filteredRecordings.value.slice(pageStart.value, pageEnd.value))
+watch([search, filters], () => { page.value = 1 }, { deep: true })
+watch(pageCount, (n) => { if (page.value > n) page.value = n })
+
+// Player: the stream needs the session's auth header, which <audio src>
+// can't send, so the file is fetched and played from a blob URL.
+const showPlayer = ref(false)
+const currentRecording = ref(null)
+const playerUrl = ref('')
+const playerLoading = ref(false)
+const playerError = ref('')
+let playToken = 0
+
+const streamPath = (id) => `/recordings/${id}/stream`
+
+const releasePlayer = () => {
+  playToken++
+  revokeMediaUrl(playerUrl.value)
+  playerUrl.value = ''
+  playerError.value = ''
+  playerLoading.value = false
+}
+
+const playRecording = async (rec) => {
+  releasePlayer()
+  currentRecording.value = rec
+  showPlayer.value = true
+  playerLoading.value = true
+  const token = playToken
+  try {
+    const url = await mediaObjectUrl(streamPath(rec.id), { kind: 'call' })
+    if (token !== playToken) { revokeMediaUrl(url); return }
+    playerUrl.value = url
+  } catch (err) {
+    if (token === playToken) playerError.value = err.message
+  } finally {
+    if (token === playToken) playerLoading.value = false
   }
 }
 
-const toggleSelect = (id) => {
-  const idx = selectedIds.value.indexOf(id)
-  if (idx > -1) {
-    selectedIds.value.splice(idx, 1)
-  } else {
-    selectedIds.value.push(id)
-  }
+const closePlayer = () => {
+  releasePlayer()
+  showPlayer.value = false
+  currentRecording.value = null
 }
 
-const selectRecording = (rec) => {
-  currentRecording.value = rec
-  showPlayer.value = true
-}
-
-const playRecording = (rec) => {
-  currentRecording.value = rec
-  showPlayer.value = true
-}
+const onKey = (e) => { if (e.key === 'Escape' && showPlayer.value) closePlayer() }
+onMounted(() => window.addEventListener('keydown', onKey))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  releasePlayer()
+})
 
 const downloadRecording = async (rec) => {
-  if (!rec?.id) {
-    console.error('Invalid recording: missing id')
-    return
-  }
-
+  if (!rec?.id) return
   try {
-    const response = await callRecordingsAPI.download(rec.id)
-    const blob = response.data
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `recording-${rec.id}.wav`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
+    await downloadMedia(`/recordings/${rec.id}/download`, { kind: 'call' }, rec.fileName)
   } catch (err) {
-    console.error('Download failed:', err)
-    toast.error('Failed to download recording. Please try again.')
+    toast?.error(err.message, 'Download failed')
   }
+}
+
+const deleteRecording = async (rec) => {
+  if (!rec?.id) return
+  if (!confirm(`Delete the recording of ${rec.from} → ${rec.to} on ${rec.date} ${rec.time}? This removes the audio file and cannot be undone.`)) return
+  try {
+    await callRecordingsAPI.delete(rec.id)
+    recordings.value = recordings.value.filter(r => r.id !== rec.id)
+    if (currentRecording.value?.id === rec.id) closePlayer()
+    toast?.success('Recording deleted')
+  } catch (err) {
+    toast?.error(err?.message || 'Failed to delete recording')
+  }
+}
+
+const csvCell = (v) => {
+  let s = String(v ?? '')
+  // Keep spreadsheets from running a cell as a formula (a +number is fine).
+  if (/^[=@\t\r]|^[+-](?!\d+$)/.test(s)) s = `'${s}`
+  return `"${s.replace(/"/g, '""')}"`
 }
 
 const exportRecordings = () => {
-  const dataToExport = selectedIds.value.length > 0
-    ? recordings.value.filter(r => selectedIds.value.includes(r.id))
-    : recordings.value
-
-  if (dataToExport.length === 0) {
-    toast.error('No recordings to export.')
+  const rows = filteredRecordings.value
+  if (!rows.length) {
+    toast?.error('No recordings to export.')
     return
   }
-
-  const headers = ['Date', 'Time', 'Direction', 'From', 'From Name', 'To', 'To Name', 'Duration', 'Size']
-  const rows = dataToExport.map(rec => [
-    rec.date,
-    rec.time,
-    rec.direction,
-    rec.from,
-    rec.fromName || '',
-    rec.to,
-    rec.toName || '',
-    rec.duration,
-    rec.size,
-  ])
-
-  const csvContent = [
-    headers.join(','),
-    ...rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-  ].join('\n')
-
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
-  const url = URL.createObjectURL(blob)
+  const headers = ['Date', 'Time', 'Direction', 'From', 'From Name', 'To', 'To Name', 'Duration', 'Size', 'File']
+  const lines = rows.map(r => [r.date, r.time, directionLabel(r.direction), r.from, r.fromName || '', r.to, r.toName || '', r.duration, r.size, r.fileName])
+  const csv = [headers, ...lines].map(row => row.map(csvCell).join(',')).join('\n')
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
   const link = document.createElement('a')
   link.href = url
   link.download = `call-recordings-${new Date().toISOString().split('T')[0]}.csv`
@@ -420,7 +439,7 @@ const exportRecordings = () => {
 .input-field { padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 13px; min-width: 140px; }
 
 /* Table */
-.recordings-table { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow: hidden; }
+.recordings-table { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); }
 .recordings-table table { width: 100%; border-collapse: collapse; }
 .recordings-table th { text-align: left; padding: 12px 16px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); background: var(--bg-app); border-bottom: 1px solid var(--border-color); }
 .recordings-table td { padding: 12px 16px; border-bottom: 1px solid var(--border-color); font-size: 13px; }
@@ -455,7 +474,6 @@ const exportRecordings = () => {
 .page-btn:hover { border-color: var(--primary-color); }
 .page-btn.active { background: var(--primary-color); color: white; border-color: var(--primary-color); }
 .page-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.dots { color: var(--text-muted); }
 
 /* Player Modal */
 .modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); }
@@ -469,12 +487,6 @@ const exportRecordings = () => {
 .call-meta { font-size: 12px; color: var(--text-muted); }
 
 .audio-player { padding: 20px; }
-.waveform { height: 60px; background: linear-gradient(90deg, var(--primary-light), var(--primary-color), var(--primary-light)); border-radius: 4px; margin-bottom: 16px; }
-.player-controls { display: flex; align-items: center; gap: 16px; }
-.play-btn { width: 48px; height: 48px; border-radius: 50%; background: var(--primary-color); color: white; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; }
-.time-display { font-family: monospace; font-size: 13px; flex: 1; }
-.volume-control { display: flex; align-items: center; gap: 8px; }
-.volume-control input { width: 80px; }
 
 .player-actions { display: flex; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
 
@@ -488,8 +500,26 @@ const exportRecordings = () => {
 .icon-sm { width: 16px; height: 16px; }
 .icon-lg { width: 24px; height: 24px; }
 
+/* Player and states */
+.audio-el { width: 100%; }
+.player-status { margin: 0; font-size: 13px; color: var(--text-muted); }
+.player-status.error { color: #b91c1c; }
+.btn-icon-plain { background: none; border: none; cursor: pointer; padding: 4px; color: var(--text-muted); display: flex; }
+.btn-icon-plain:hover { color: var(--text-primary); }
+.btn-secondary.danger:hover { border-color: #ef4444; color: #ef4444; }
+.btn-secondary.active { border-color: var(--primary-color); color: var(--primary-color); }
+.btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-link { align-self: flex-end; background: none; border: none; color: var(--primary-color); cursor: pointer; font-size: 13px; padding: 8px 0; }
+.empty-cell { text-align: center; color: var(--text-muted); padding: 32px 16px !important; cursor: default; }
+.notice { padding: 12px 16px; margin-bottom: 16px; border-radius: var(--radius-md); background: #fef2f2; color: #b91c1c; font-size: 13px; border: 1px solid #fecaca; }
+.notice.warn { background: #fffbeb; color: #92400e; border-color: #fde68a; }
+.direction-badge.local { background: #f3e8ff; color: #7c3aed; }
+.recordings-table { overflow-x: auto; }
+
 @media (max-width: 768px) {
   .stats-row { grid-template-columns: repeat(2, 1fr); }
   .filters-panel { flex-wrap: wrap; }
+  .header-actions { flex-wrap: wrap; }
+  .search-input { min-width: 0; flex: 1; }
 }
 </style>

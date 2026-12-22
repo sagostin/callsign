@@ -61,7 +61,7 @@ func (h *Handler) ListMediaFiles(c *fiber.Ctx) error {
 // syncTenantMediaFiles scans the tenant's media directory and adds missing files to DB
 func (h *Handler) syncTenantMediaFiles(tenantID uint) ([]models.MediaFile, error) {
 	var synced []models.MediaFile
-	storageRoot := "/usr/share/freeswitch/sounds"
+	storageRoot := mediaStorageRoot
 
 	// Define paths to scan based on our convention
 	// We scan both the new convention 'tenants/{id}/media/{type}'
@@ -115,7 +115,7 @@ func (h *Handler) syncTenantMediaFiles(tenantID uint) ([]models.MediaFile, error
 					Category:    "Imported",
 					Filename:    filename,
 					Path:        filepath.Join(relDir, filename),
-					MimeType:    "audio/" + strings.TrimPrefix(ext, "."),
+					MimeType:    audioContentType(filename),
 					Size:        info.Size(),
 				}
 
@@ -168,36 +168,45 @@ func (h *Handler) UploadMediaFile(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid file type. Only .wav, .mp3, .ogg allowed"})
 	}
 
-	// Storage path: tenants/{id}/media/{type}/
-	// Default type if empty
+	// Storage path: tenants/{id}/media/{type}/. The type is a folder name,
+	// so only the known types are accepted.
 	if mediaType == "" {
-		mediaType = "custom"
+		mediaType = string(models.MediaTypeCustom)
+	}
+	if !validMediaType(mediaType) {
+		h.logWarn("MEDIA_DB", "UploadMediaFile: Invalid type", h.reqFields(c, nil))
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid type"})
 	}
 
 	relPath := fmt.Sprintf("tenants/%d/media/%s", tenantID, mediaType)
-	storageRoot := "/usr/share/freeswitch/sounds" // Or a separate storage dir
-	fullDir := filepath.Join(storageRoot, relPath)
+	fullDir := filepath.Join(mediaStorageRoot, relPath)
 
 	if err := os.MkdirAll(fullDir, 0755); err != nil {
 		h.logError("MEDIA_DB", "UploadMediaFile: Failed to create directory", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create directory"})
 	}
 
-	// Unique filename to prevent collisions? Or allow overwrite?
-	// Let's prepend timestamp or use UUID
-	// safeFilename := fmt.Sprintf("%d_%s", time.Now().Unix(), header.Filename)
-	safeFilename := header.Filename // simplistic for now
+	// FreeSWITCH takes the path as an application argument, so the name is
+	// kept to safe characters (no spaces), and never overwrites another
+	// file: two rows sharing a file would delete it from under each other.
+	safeFilename := safeFileName(header.Filename)
+	if safeFilename == "" || strings.TrimSuffix(safeFilename, ext) == "" {
+		safeFilename = "audio" + ext
+	}
+	safeFilename = generateUniqueFilename(fullDir, safeFilename)
 	dstPath := filepath.Join(fullDir, safeFilename)
 
-	out, err := os.Create(dstPath)
+	out, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	if err != nil {
 		h.logError("MEDIA_DB", "UploadMediaFile: Failed to create destination file", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create destination file"})
 	}
-	defer out.Close()
-
 	written, err := io.Copy(out, file)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
 	if err != nil {
+		os.Remove(dstPath)
 		h.logError("MEDIA_DB", "UploadMediaFile: Failed to save file", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save file"})
 	}
@@ -211,11 +220,12 @@ func (h *Handler) UploadMediaFile(c *fiber.Ctx) error {
 		Category:    category,
 		Filename:    safeFilename,
 		Path:        filepath.Join(relPath, safeFilename),
-		MimeType:    header.Header.Get("Content-Type"),
+		MimeType:    audioContentType(safeFilename),
 		Size:        written,
 	}
 
 	if err := h.DB.Create(&mediaFile).Error; err != nil {
+		os.Remove(dstPath)
 		h.logError("MEDIA_DB", "UploadMediaFile: Failed to create database record", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create database record"})
 	}
@@ -255,7 +265,14 @@ func (h *Handler) UpdateMediaFile(c *fiber.Ctx) error {
 	mediaFile.Name = input.Name
 	mediaFile.Description = input.Description
 	mediaFile.Category = input.Category
+	if input.Name == "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Name is required"})
+	}
+	// The type only labels the file; it stays in the folder it was uploaded to.
 	if input.Type != "" {
+		if !validMediaType(input.Type) {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid type"})
+		}
 		mediaFile.Type = models.MediaType(input.Type)
 	}
 
@@ -283,27 +300,20 @@ func (h *Handler) DeleteMediaFile(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "File not found"})
 	}
 
-	// Delete from disk
-	storageRoot := "/usr/share/freeswitch/sounds"
-	fullPath := filepath.Join(storageRoot, mediaFile.Path)
-
-	// Prepare for deletion
-	// Use transaction
-	tx := h.DB.Begin()
-
-	if err := tx.Delete(&mediaFile).Error; err != nil {
-		tx.Rollback()
+	if err := h.DB.Delete(&mediaFile).Error; err != nil {
 		h.logError("MEDIA_DB", "DeleteMediaFile: Failed to delete database record", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete database record"})
 	}
 
-	// Try removing file, but don't fail hard if missing (could be manually deleted)
-	if err := os.Remove(fullPath); err != nil && !os.IsNotExist(err) {
-		// Log warning?
-		fmt.Printf("Warning: Failed to delete file %s: %v\n", fullPath, err)
+	// Remove the file unless another row still uses it (older uploads could
+	// share a name). A file already gone is fine.
+	var others int64
+	h.DB.Model(&models.MediaFile{}).Where("tenant_id = ? AND path = ?", tenantID, mediaFile.Path).Count(&others)
+	if fullPath, ok := tenantMediaPath(tenantID, mediaFile.Path); ok && others == 0 {
+		if err := os.Remove(fullPath); err != nil && !os.IsNotExist(err) {
+			h.logWarn("MEDIA_DB", "DeleteMediaFile: Failed to delete file", h.reqFields(c, map[string]interface{}{"path": fullPath, "error": err.Error()}))
+		}
 	}
-
-	tx.Commit()
 
 	return c.JSON(fiber.Map{"message": "File deleted successfully"})
 }
@@ -329,33 +339,65 @@ func (h *Handler) StreamMediaFile(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "File not found"})
 	}
 
-	storageRoot := "/usr/share/freeswitch/sounds"
-	fullPath := filepath.Join(storageRoot, mediaFile.Path)
-
-	// Check file exists
-	if _, err := os.Stat(fullPath); os.IsNotExist(err) {
+	fullPath, ok := tenantMediaPath(tenantID, mediaFile.Path)
+	if !ok {
+		h.logWarn("MEDIA_DB", "StreamMediaFile: Path outside tenant media", h.reqFields(c, nil))
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "File not found on disk"})
+	}
+	if st, err := os.Stat(fullPath); err != nil || st.IsDir() {
 		h.logWarn("MEDIA_DB", "StreamMediaFile: File not found on disk", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "File not found on disk"})
 	}
 
-	// Determine content type
-	contentType := mediaFile.MimeType
-	if contentType == "" {
-		ext := strings.ToLower(filepath.Ext(fullPath))
-		switch ext {
-		case ".wav":
-			contentType = "audio/wav"
-		case ".mp3":
-			contentType = "audio/mpeg"
-		case ".ogg":
-			contentType = "audio/ogg"
-		default:
-			contentType = "application/octet-stream"
-		}
+	disposition := "inline"
+	if c.QueryBool("download") {
+		disposition = "attachment"
 	}
+	c.Set(fiber.HeaderContentDisposition, contentDisposition(disposition, mediaFile.Filename))
+	c.Set(fiber.HeaderCacheControl, "private, no-store")
+	if err := c.SendFile(fullPath); err != nil {
+		return err
+	}
+	// The browser decides from this whether it can play the file, so it
+	// comes from the extension, not from what the uploader's browser sent.
+	c.Set(fiber.HeaderContentType, audioContentType(fullPath))
+	return nil
+}
 
-	c.Set("Content-Type", contentType)
-	c.Set("Content-Disposition", fmt.Sprintf("inline; filename=\"%s\"", mediaFile.Filename))
+// mediaStorageRoot is FreeSWITCH's sounds directory; library files live
+// under tenants/<id>/media/<type>/ inside it, so FreeSWITCH can play them.
+const mediaStorageRoot = models.MediaStorageRoot
 
-	return c.SendFile(fullPath)
+// validMediaType reports whether t is one of the library types, which are
+// also the folder names files are stored under.
+func validMediaType(t string) bool {
+	switch models.MediaType(t) {
+	case models.MediaTypeGreeting, models.MediaTypeRecording, models.MediaTypeMusic,
+		models.MediaTypeQueue, models.MediaTypeCustom:
+		return true
+	}
+	return false
+}
+
+// tenantMediaPath resolves a library file's stored relative path to an
+// absolute one, only when it stays inside the tenant's own media folder.
+func tenantMediaPath(tenantID uint, rel string) (string, bool) {
+	if rel == "" || filepath.IsAbs(rel) {
+		return "", false
+	}
+	root := filepath.Join(mediaStorageRoot, fmt.Sprintf("tenants/%d/media", tenantID))
+	return fileUnder(root, filepath.Join(mediaStorageRoot, rel))
+}
+
+// audioContentType is the Content-Type for an audio file, by extension.
+func audioContentType(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".wav":
+		return "audio/wav"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".ogg":
+		return "audio/ogg"
+	}
+	return "application/octet-stream"
 }

@@ -868,6 +868,11 @@ func (h *Handler) DeleteRecording(c *fiber.Ctx) error {
 	if recordingKind(c) == recordingKindCall {
 		return h.deleteCallRecording(c)
 	}
+	// The library belongs to the tenant: a portal user may only delete their
+	// own call recordings.
+	if middleware.GetRole(c) == models.RoleUser {
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Insufficient permissions"})
+	}
 
 	id, _ := strconv.Atoi(c.Params("id"))
 
@@ -893,9 +898,8 @@ func (h *Handler) StreamRecording(c *fiber.Ctx) error {
 	// Try CallRecording first (call recordings), then Recording (audio library)
 	kind := recordingKind(c)
 	if kind != recordingKindLibrary {
-		var callRec models.CallRecording
-		if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&callRec).Error; err == nil {
-			return h.sendCallRecording(c, &callRec, false)
+		if callRec, err := h.findCallRecording(c); err == nil {
+			return h.sendCallRecording(c, callRec, false)
 		}
 		if kind == recordingKindCall {
 			return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Recording not found"})
@@ -929,9 +933,8 @@ func (h *Handler) DownloadRecording(c *fiber.Ctx) error {
 
 	kind := recordingKind(c)
 	if kind != recordingKindLibrary {
-		var callRec models.CallRecording
-		if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&callRec).Error; err == nil {
-			return h.sendCallRecording(c, &callRec, true)
+		if callRec, err := h.findCallRecording(c); err == nil {
+			return h.sendCallRecording(c, callRec, true)
 		}
 		if kind == recordingKindCall {
 			return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Recording not found"})
@@ -1001,11 +1004,8 @@ func (h *Handler) GetRecordingTranscription(c *fiber.Ctx) error {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
 
-	id, _ := strconv.Atoi(c.Params("id"))
-	tenantID := middleware.GetTenantID(c)
-
-	var rec models.CallRecording
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&rec).Error; err != nil {
+	rec, err := h.findCallRecording(c)
+	if err != nil {
 		h.logWarn("API", "GetRecordingTranscription: Recording not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Recording not found"})
 	}

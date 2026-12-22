@@ -8,9 +8,20 @@
     <div class="form-card">
        <div class="form-group">
         <label>Recording Name</label>
-        <input v-model="form.name" type="text" class="input-field" placeholder="e.g. holiday_greeting.wav">
+        <input v-model="form.name" type="text" class="input-field" placeholder="e.g. Holiday greeting">
       </div>
       
+      <div class="form-group">
+        <label for="rf-type">Type</label>
+        <select id="rf-type" v-model="form.type" class="input-field">
+          <option value="custom">Custom</option>
+          <option value="greeting">Greeting</option>
+          <option value="recording">Recording</option>
+          <option value="music">Music</option>
+          <option value="queue">Queue</option>
+        </select>
+      </div>
+
        <div class="form-group">
         <label>Description</label>
         <textarea v-model="form.description" class="input-field" rows="2"></textarea>
@@ -21,15 +32,16 @@
         <div class="upload-zone">
            <div class="upload-icon">⬆️</div>
            <div class="upload-text">
-              <strong>Click to upload</strong> or drag and drop<br>
-              <span class="sub-text">WAV, MP3, or OGG (Max 10MB)</span>
+              <strong v-if="form.file">{{ form.file.name }}</strong>
+              <template v-else><strong>Click to upload</strong> or drag and drop</template><br>
+              <span class="sub-text">WAV, MP3, or OGG</span>
            </div>
-           <input type="file" class="file-input" accept="audio/*" @change="onFileSelect">
+           <input type="file" class="file-input" accept=".wav,.mp3,.ogg" @change="onFileSelect">
         </div>
       </div>
 
       <div class="form-actions">
-        <button class="btn-primary" @click="save">Upload File</button>
+        <button class="btn-primary" @click="save" :disabled="isUploading">{{ isUploading ? 'Uploading...' : 'Upload File' }}</button>
       </div>
     </div>
   </div>
@@ -38,7 +50,7 @@
 <script setup>
 import { ref, inject } from 'vue'
 import { useRouter } from 'vue-router'
-import { recordingsAPI } from '../../services/api'
+import { audioLibraryAPI } from '../../services/api'
 
 const toast = inject('toast')
 const router = useRouter()
@@ -47,6 +59,7 @@ const isUploading = ref(false)
 const form = ref({
   name: '',
   description: '',
+  type: 'custom',
   file: null
 })
 
@@ -62,17 +75,22 @@ const save = async () => {
     toast?.error('Please select a file to upload')
     return
   }
+  if (!form.value.name.trim()) {
+    toast?.error('Give the recording a name')
+    return
+  }
   isUploading.value = true
   try {
     const formData = new FormData()
     formData.append('file', form.value.file)
     formData.append('name', form.value.name)
+    formData.append('type', form.value.type)
     if (form.value.description) formData.append('description', form.value.description)
-    await recordingsAPI.upload(formData)
+    await audioLibraryAPI.upload(formData)
     toast?.success('Recording uploaded')
-    router.back()
+    router.push('/admin/audio-library')
   } catch (err) {
-    toast?.error(err.message, 'Failed to upload recording')
+    toast?.error(err?.message || 'Upload failed', 'Failed to upload recording')
   } finally {
     isUploading.value = false
   }
@@ -106,6 +124,7 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 .upload-icon { font-size: 24px; }
 .file-input { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 
+.btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
 .btn-primary { background: var(--primary-color); color: white; border: none; padding: 10px 24px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; }
 .btn-secondary { background: white; border: 1px solid var(--border-color); color: var(--text-main); padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; }
 .form-actions { margin-top: 24px; display: flex; justify-content: flex-end; }
