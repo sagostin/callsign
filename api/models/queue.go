@@ -132,6 +132,18 @@ type QueueAgent struct {
 	NoAnswerDelayTime int `json:"no_answer_delay_time"`
 }
 
+// SwitchLevel is the agent's tier level as mod_callcenter numbers it.
+// mod_callcenter holds a tier back until the caller has waited level ×
+// the queue's tier wait, so tier 1 (offered first) is its level 0, tier 2
+// its level 1, and so on. Writing tier 1 as level 1 meant no agent was
+// offered a call for the first 30 s.
+func (a QueueAgent) SwitchLevel() int {
+	if a.TierLevel <= 1 {
+		return 0
+	}
+	return a.TierLevel - 1
+}
+
 // QueueMember represents a caller waiting in queue (runtime, not persisted)
 type QueueMember struct {
 	UUID           string    `json:"uuid"`

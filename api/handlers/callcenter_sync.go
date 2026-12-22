@@ -1,0 +1,108 @@
+package handlers
+
+import (
+	"callsign/models"
+	"fmt"
+	"strconv"
+	"strings"
+
+	log "github.com/sirupsen/logrus"
+)
+
+// liveTier is one row of mod_callcenter's "tier list".
+type liveTier struct {
+	Level, Position int
+}
+
+// parseTierList reads "callcenter_config tier list" output
+// (queue|agent|state|level|position) into the tiers of queue, by agent.
+func parseTierList(out, queue string) map[string]liveTier {
+	tiers := map[string]liveTier{}
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Split(strings.TrimSpace(line), "|")
+		if len(f) < 5 || f[0] != queue {
+			continue
+		}
+		lvl, err1 := strconv.Atoi(f[3])
+		pos, err2 := strconv.Atoi(f[4])
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		tiers[f[1]] = liveTier{lvl, pos}
+	}
+	return tiers
+}
+
+// syncQueueLive makes the running mod_callcenter match a saved queue: it
+// reloads the queue's settings and adds, moves or removes its tiers. A
+// queue save used to flush the XML cache only, so changes (tier rules,
+// agents) didn't apply until FreeSWITCH restarted. Callers already
+// waiting stay in the queue. oldName is the queue's previous name, if it
+// was renamed; deleted queues pass enabled=false.
+func (h *Handler) syncQueueLive(tenantID, queueID uint, oldName string) {
+	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
+		return
+	}
+	var tenant models.Tenant
+	if h.DB.Select("id", "domain").First(&tenant, tenantID).Error != nil {
+		return
+	}
+	api := func(cmd string) string {
+		out, err := h.ESLManager.API(cmd)
+		if err != nil {
+			log.Warnf("callcenter: %s: %v", cmd, err)
+		}
+		return out
+	}
+
+	var q models.Queue
+	found := h.DB.Preload("Agents").Where("id = ? AND tenant_id = ?", queueID, tenantID).First(&q).Error == nil
+	if oldName != "" && (!found || oldName != q.Name) {
+		old := oldName + "@" + tenant.Domain
+		api("callcenter_config queue unload " + old)
+		for agent := range parseTierList(api("callcenter_config tier list"), old) {
+			api(fmt.Sprintf("callcenter_config tier del %s %s", old, agent))
+		}
+	}
+	if !found {
+		return
+	}
+	full := q.Name + "@" + tenant.Domain
+	if !q.Enabled || !models.ModuleEnabled(h.DB, tenantID, models.ModuleCallCenter) {
+		api("callcenter_config queue unload " + full)
+		return
+	}
+	if out := api("callcenter_config queue reload " + full); !strings.HasPrefix(strings.TrimSpace(out), "+OK") {
+		api("callcenter_config queue load " + full)
+	}
+
+	live := parseTierList(api("callcenter_config tier list"), full)
+	want := map[string]bool{}
+	agents := api("callcenter_config agent list")
+	for _, a := range q.Agents {
+		want[a.AgentName] = true
+		if !strings.Contains(agents, "\n"+a.AgentName+"|") {
+			// A new agent starts with its saved status (normally Logged Out).
+			api(fmt.Sprintf("callcenter_config agent add %s callback", a.AgentName))
+			if status := string(a.Status); status != "" {
+				api(fmt.Sprintf("callcenter_config agent set status %s '%s'", a.AgentName, status))
+			}
+		}
+		if a.Contact != "" {
+			api(fmt.Sprintf("callcenter_config agent set contact %s %s", a.AgentName, a.Contact))
+		}
+		t, ok := live[a.AgentName]
+		switch {
+		case !ok:
+			api(fmt.Sprintf("callcenter_config tier add %s %s %d %d", full, a.AgentName, a.SwitchLevel(), a.TierPosition))
+		case t.Level != a.SwitchLevel() || t.Position != a.TierPosition:
+			api(fmt.Sprintf("callcenter_config tier set level %s %s %d", full, a.AgentName, a.SwitchLevel()))
+			api(fmt.Sprintf("callcenter_config tier set position %s %s %d", full, a.AgentName, a.TierPosition))
+		}
+	}
+	for agent := range live {
+		if !want[agent] {
+			api(fmt.Sprintf("callcenter_config tier del %s %s", full, agent))
+		}
+	}
+}

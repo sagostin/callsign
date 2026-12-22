@@ -183,7 +183,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Call handling rules, extension profiles | Extension profiles, call rules | ✅ | Rules run: extension's own, then its forwarding, then its profile's (2026-12-22). Profiles set ring time, feature code access and forwarding outside |
 | Do Not Disturb | `*78/*79` | ✅ | Codes can be on, off or toggle (`dnd.set`); BLF keys watch DND (step 8) |
 | Ring Groups | RingGroups | 🟡 | Saving wipes members (review); timeout destination; internal only |
-| Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | mod_callcenter reload; agent status toggle code (FusionPBX `*22`); tier editor; agent wallboard |
+| Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | Queue saves now apply live and tier 1 is offered calls at once (2026-12-22). Still missing: an agent status toggle code (FusionPBX `*22`) and an agent wallboard |
 | IVR Menus | IVR (XML options) + visual flow editor | ✅ | One engine (step 7): every menu is a flow graph run by the ESL IVR module. Speech input needs an ASR module and is hidden from the editor |
 | Time Conditions | TimeConditions + Holidays | 🟡 | `break="never"` bug, time zones, only first rule saved |
 | Call Flows (day/night toggle) | CallFlows, `*28` | 🟡 | Toggle writes missing columns; moved off `*67` (2026-12-22); BLF lamp per flow |
@@ -626,6 +626,20 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - The raw "Global Outbound" dialplan editor is folded under "Advanced" on that tab.
    >   - Number groups' default gateway, gateway priorities and routing rules are hidden (`groupCallRouting` in SystemRoutes.vue): nothing routes calls by them. Wiring them in, for per-number carrier choice, is a follow-up; until then carrier routes decide.
    >   - Signed-in portal sessions stay valid until they expire.
+   >
+   > **Queues (2026-12-22): calls reach agents.** A live call into a queue was never offered to an available agent; after the queue's maximum wait it went to the exit destination. Three faults:
+   >   - **Tier levels were off by one.** mod_callcenter holds a tier back until the caller has waited level × the tier wait. CallSign wrote tier 1 as level 1, so with escalation on (the default) nobody was offered a call for the first 30 s. Tier N is now written as level N−1 (`QueueAgent.SwitchLevel`, tested).
+   >   - **Saves didn't reach FreeSWITCH.** A queue save only flushed the XML cache, which mod_callcenter doesn't reread. `syncQueueLive` (`handlers/callcenter_sync.go`) now reloads the queue's settings and adds, moves or removes its tiers. It also loads new queues and unloads renamed, disabled or deleted ones. New agents start with their saved status (normally Logged Out). Callers already waiting stay in the queue.
+   >   - **Outcomes weren't recorded.** mod_callcenter reports `answered` / `cancel` in lower case, but the queue module checked for `Answered` / `Cancel`. Journeys now show "Answered by agent 1001" (read from the channel, because it is set just after the answer) and "Waited the queue's maximum time".
+   > - The live queue stats asked about `support` instead of `support@<domain>`, so the waiting and agent counts were always empty. Fixed.
+   > - **Tested live:**
+   >   - A call into 8000 was answered by agent 1001, with escalation on.
+   >   - With 1001 on break, the caller timed out to the exit destination, and both steps show.
+   >   - Agent edits in the admin screen changed FreeSWITCH's tiers immediately.
+   >   - Creating, renaming and deleting a queue loaded and unloaded it.
+   > - **Not covered:**
+   >   - Callers waiting when a queue is renamed or deleted are dropped from it.
+   >   - An agent removed from every queue stays in mod_callcenter until restart (with no tiers, so it gets no calls).
    >
    > **Paging (2026-12-22): done.** Paging didn't work at all:
    >   - The page groups screen sent `members`, but the API reads `destinations`, so no member was ever saved. Updates couldn't remove a member.

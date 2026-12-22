@@ -5,6 +5,7 @@ import (
 	"callsign/services/esl"
 	"callsign/services/esl/route"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -205,11 +206,27 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	}
 	logger.WithFields(log.Fields{"result": result, "err": err}).Info("Queue: caller left queue")
 	if ev != nil {
-		switch ev.Get("Variable_cc_cause") {
-		case "Answered":
-			agent := strings.SplitN(ev.Get("Variable_cc_agent"), "@", 2)[0]
-			qstep(models.StepAnswered, "Answered by agent "+agent, "")
-		case "Cancel":
+		// mod_callcenter writes cc_cause in lower case ("answered",
+		// "cancel"); compare without case.
+		switch strings.ToLower(ev.Get("Variable_cc_cause")) {
+		case "answered":
+			// cc_agent is often set just after the app reports the answer.
+			agent := ev.Get("Variable_cc_agent")
+			for i := 0; agent == "" && i < 10; i++ {
+				out, err := manager.API("uuid_getvar " + uuid + " cc_agent")
+				if out = strings.TrimSpace(out); err == nil && out != "" && out != "_undef_" && !strings.HasPrefix(out, "-ERR") {
+					agent = out
+					break
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			if a, err := url.QueryUnescape(agent); err == nil {
+				agent = a
+			}
+			if agent = strings.SplitN(agent, "@", 2)[0]; agent != "" {
+				qstep(models.StepAnswered, "Answered by agent "+agent, "")
+			}
+		case "cancel":
 			switch r := ev.Get("Variable_cc_cancel_reason"); r {
 			case "TIMEOUT":
 				qstep(models.StepNoAnswer, "Waited the queue's maximum time", "")
@@ -408,7 +425,7 @@ func (s *Service) AddAgent(queueID uint, extensionID uint, agentName, contact st
 
 		// Add tier (link agent to queue)
 		cmd = fmt.Sprintf("callcenter_config tier add %s %s %d %d",
-			queue.Name, agentName, agent.TierLevel, agent.TierPosition)
+			queue.Name, agentName, agent.SwitchLevel(), agent.TierPosition)
 		manager.Client.API(cmd)
 	}
 

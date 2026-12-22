@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm"
 )
 
 // =====================
@@ -168,14 +169,14 @@ func (h *Handler) GetLiveQueueStats(c *fiber.Ctx) error {
 		// Get live stats from FreeSWITCH if available
 		if h.ESLManager != nil && h.ESLManager.IsConnected() {
 			// Get agent count
-			result, err := h.ESLManager.Client.API(fmt.Sprintf("callcenter_config tier list agents %s", q.Name))
+			result, err := h.ESLManager.Client.API(fmt.Sprintf("callcenter_config tier list agents %s", queueFullName(h.DB, q)))
 			if err == nil && result != "" {
 				lines := countOutputLines(result)
 				qs.TotalAgents = lines
 			}
 
 			// Get waiting calls
-			result, err = h.ESLManager.Client.API(fmt.Sprintf("callcenter_config queue list members %s", q.Name))
+			result, err = h.ESLManager.Client.API(fmt.Sprintf("callcenter_config queue list members %s", queueFullName(h.DB, q)))
 			if err == nil && result != "" {
 				lines := countOutputLines(result)
 				qs.WaitingCalls = lines
@@ -376,4 +377,13 @@ func countOutputLines(result string) int {
 func strToUint(s string) uint {
 	v, _ := strconv.ParseUint(s, 10, 64)
 	return uint(v)
+}
+
+// queueFullName is the queue's name in mod_callcenter: name@domain.
+func queueFullName(db *gorm.DB, q models.Queue) string {
+	var t models.Tenant
+	if db.Select("domain").First(&t, q.TenantID).Error == nil && t.Domain != "" {
+		return q.Name + "@" + t.Domain
+	}
+	return q.Name
 }
