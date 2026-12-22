@@ -192,14 +192,11 @@ func (h *FSHandler) buildDeviceDirectoryXML(device *models.Device, req *XMLCurlR
 		b.WriteString(fmt.Sprintf(`                <variable name="linked_extension_uuid" value="%s"/>`, ext.UUID.String()))
 		b.WriteString("\n")
 		h.writeTollAllow(&b, ext)
-		if ext.EffectiveCallerIDName != "" {
-			b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_name" value="%s"/>`, xmlEscape(ext.EffectiveCallerIDName)))
-			b.WriteString("\n")
-		}
-		if ext.EffectiveCallerIDNumber != "" {
-			b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_number" value="%s"/>`, xmlEscape(ext.EffectiveCallerIDNumber)))
-			b.WriteString("\n")
-		}
+		b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_name" value="%s"/>`, xmlEscape(internalCallerName(ext))))
+		b.WriteString("\n")
+		// It signs in as d_<mac>, so without this it would call out as that.
+		b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_number" value="%s"/>`, xmlEscape(internalCallerNumber(ext))))
+		b.WriteString("\n")
 		h.writeCallerIDs(&b, ext)
 	} else {
 		// Unassigned device — no outbound calling
@@ -346,14 +343,11 @@ func (h *FSHandler) buildClientDirectoryXML(reg *models.ClientRegistration, req 
 			b.WriteString(fmt.Sprintf(`                <variable name="linked_extension_uuid" value="%s"/>`, ext.UUID.String()))
 			b.WriteString("\n")
 			h.writeTollAllow(&b, &ext)
-			if ext.EffectiveCallerIDName != "" {
-				b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_name" value="%s"/>`, xmlEscape(ext.EffectiveCallerIDName)))
-				b.WriteString("\n")
-			}
-			if ext.EffectiveCallerIDNumber != "" {
-				b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_number" value="%s"/>`, xmlEscape(ext.EffectiveCallerIDNumber)))
-				b.WriteString("\n")
-			}
+			b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_name" value="%s"/>`, xmlEscape(internalCallerName(&ext))))
+			b.WriteString("\n")
+			// It signs in under its own name, so without this it would call out as that.
+			b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_number" value="%s"/>`, xmlEscape(internalCallerNumber(&ext))))
+			b.WriteString("\n")
 			h.writeCallerIDs(&b, &ext)
 		}
 	} else {
@@ -895,4 +889,23 @@ func (h *FSHandler) writeCallerIDs(b *strings.Builder, ext *models.Extension) {
 			b.WriteString("\n")
 		}
 	}
+}
+
+// internalCallerNumber is the number an endpoint signed in under its own
+// name (a device's d_<mac>, an app) shows on internal calls: the
+// extension's caller ID number, else the extension itself.
+func internalCallerNumber(ext *models.Extension) string {
+	if ext.EffectiveCallerIDNumber != "" {
+		return ext.EffectiveCallerIDNumber
+	}
+	return ext.Extension
+}
+
+// internalCallerName is the name such an endpoint shows: the extension's
+// caller ID name, else its number.
+func internalCallerName(ext *models.Extension) string {
+	if ext.EffectiveCallerIDName != "" {
+		return ext.EffectiveCallerIDName
+	}
+	return ext.Extension
 }

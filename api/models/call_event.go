@@ -57,6 +57,7 @@ const (
 	StepQueue       = "queue"        // call centre queue
 	StepFeatureCode = "feature_code" // ran a feature code
 	StepMonitor     = "monitor"      // listened to / whispered on / barged into
+	StepHotDesk     = "hot_desk"     // logged in or out of a shared phone
 	StepRoute       = "route"        // outbound route and gateway
 	StepBlocked     = "blocked"      // barred, no route, not found
 	StepHangup      = "hangup"       // the call ended
@@ -254,6 +255,36 @@ func ExtensionDisplayName(db *gorm.DB, tenantID uint, number string) string {
 		return row.Extension
 	}
 	return row.Name + " (" + row.Extension + ")"
+}
+
+// EndpointDisplayName names a phone or app that signs in under its own
+// name (d_<mac>, app_…): the device's name ("Hot desk A"), or the app's
+// kind and extension ("1003's mobile app"). "" if user is neither.
+func EndpointDisplayName(db *gorm.DB, tenantID uint, user string) string {
+	if user == "" {
+		return ""
+	}
+	var d Device
+	if db.Select("name, mac").Where("tenant_id = ? AND registration_user = ?", tenantID, user).
+		Limit(1).Find(&d).RowsAffected > 0 {
+		if d.Name != "" {
+			return d.Name
+		}
+		return "Phone " + d.MAC
+	}
+	var r ClientRegistration
+	if db.Select("extension_id, endpoint_type").Where("tenant_id = ? AND registration_user = ?", tenantID, user).
+		Limit(1).Find(&r).RowsAffected > 0 {
+		kind := strings.ReplaceAll(string(r.EndpointType), "_", " ")
+		if r.ExtensionID != nil {
+			var e Extension
+			if db.Select("extension").First(&e, *r.ExtensionID).Error == nil {
+				return e.Extension + "'s " + kind
+			}
+		}
+		return "A " + kind
+	}
+	return ""
 }
 
 func parseUintStrict(s string) (uint64, bool) {

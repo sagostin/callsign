@@ -76,9 +76,10 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 
 	// Who the caller really is: the extension their phone or app signed in
 	// as. Caller ID number is chosen by the phone and can't be trusted.
-	authExt := ""
+	authExt, authUser := "", ""
 	if realm := ev.Get("Variable_sip_auth_realm"); realm == "" || strings.EqualFold(realm, domain) {
-		authExt = models.AuthenticatedExtension(s.db, tenantID, ev.Get("Variable_sip_auth_username"))
+		authUser = ev.Get("Variable_sip_auth_username")
+		authExt = models.AuthenticatedExtension(s.db, tenantID, authUser)
 	}
 
 	// Look up feature code (supports regex matching)
@@ -117,6 +118,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		CallerID:    callerID,
 		CallerName:  callerName,
 		AuthExt:     authExt,
+		AuthUser:    authUser,
 		DestNumber:  destNumber,
 		Domain:      domain,
 		TenantID:    tenantID,
@@ -139,6 +141,7 @@ type ExecutionContext struct {
 	CallerID    string
 	CallerName  string
 	AuthExt     string // extension the caller's endpoint signed in as; "" if none
+	AuthUser    string // the SIP username it signed in with (d_<mac> for a device)
 	DestNumber  string // the digits dialled, for codes that read a capture
 	Domain      string
 	TenantID    uint
@@ -242,6 +245,8 @@ var functionHandlers = map[string]func(*ExecutionContext){
 	models.FnMonitorListen:    handleMonitor,
 	models.FnMonitorWhisper:   handleMonitor,
 	models.FnMonitorBarge:     handleMonitor,
+	models.FnHotDeskLogin:     handleHotDeskLogin,
+	models.FnHotDeskLogout:    handleHotDeskLogout,
 	models.FnConferenceJoin:   handleConference,
 	models.FnGoTo:             handleGoTo,
 	models.FnCustomDialplan:   handleCustom,

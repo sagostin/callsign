@@ -10,6 +10,7 @@ import (
 	"callsign/services/fax"
 	"callsign/services/messaging"
 	"callsign/services/websocket"
+	"callsign/services/xmlcache"
 	"crypto/subtle"
 
 	"github.com/gofiber/fiber/v2"
@@ -56,6 +57,11 @@ func NewRouter(db *gorm.DB, cfg *config.Config) *Router {
 	// request from FreeSWITCH then gets fresh data from the database.
 	fsHandler := freeswitch.NewFSHandler(db, cfg)
 	h.SetXMLCache(fsHandler.Cache)
+	models.FlushDirectory = func(domain string, users []string) {
+		for _, u := range users {
+			fsHandler.Cache.Delete(xmlcache.DirectoryKey(domain, u))
+		}
+	}
 
 	return &Router{
 		App:               fiber.New(),

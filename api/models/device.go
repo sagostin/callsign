@@ -122,6 +122,10 @@ type Device struct {
 	// Location (for E911)
 	LocationID *uint `json:"location_id"`
 
+	// HotDesking lets anyone log in on this phone as their extension
+	// (hot desking, *50 / *51). Meant for shared and common-area phones.
+	HotDesking bool `json:"hot_desking" gorm:"default:false"`
+
 	// Settings
 	Enabled bool `json:"enabled" gorm:"default:true"`
 }
@@ -199,6 +203,10 @@ type DeviceLine struct {
 	// For BLF/speed dial
 	BLFExtension string `json:"blf_extension"` // Extension to monitor
 	SpeedDial    string `json:"speed_dial"`    // Number to dial
+
+	// HotDesk marks the line someone logged in with (*50). It is line 1
+	// while they're logged in and is removed when they log out.
+	HotDesk bool `json:"hot_desk" gorm:"default:false"`
 
 	Enabled bool `json:"enabled" gorm:"default:true"`
 }

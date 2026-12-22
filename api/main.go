@@ -93,6 +93,9 @@ func main() {
 	}
 	// *67 hides caller ID and *69 calls back, as on any North American
 	// phone; call flows move to *28.
+	if err := models.MigrateHotDeskFeatureCodes(db); err != nil {
+		log.Errorf("Hot desk feature code migration failed: %v", err)
+	}
 	if err := models.MigrateMonitorFeatureCodes(db); err != nil {
 		log.Errorf("Monitor feature code migration failed: %v", err)
 	}

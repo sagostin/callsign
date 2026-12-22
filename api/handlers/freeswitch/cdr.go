@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -57,6 +58,11 @@ type XMLVariables struct {
 	Context           string `xml:"context"`
 	SIPProfileName    string `xml:"sofia_profile_name"`
 	GatewayName       string `xml:"sip_gateway_name"`
+	// A phone or app signed in under its own name (d_<mac>): the extension
+	// it calls as, from the directory.
+	LinkedExtension         string `xml:"linked_extension"`
+	EffectiveCallerIDNumber string `xml:"effective_caller_id_number"`
+	EffectiveCallerIDName   string `xml:"effective_caller_id_name"`
 	// Set by the dialplan's outbound routes before they bridge.
 	RouteName       string `xml:"callsign_route"`
 	RouteGateway    string `xml:"callsign_gateway"`
@@ -341,6 +347,16 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 		}
 	}
 
+	// A phone or app that signs in under its own name sends that as its
+	// number; record the extension it calls as, as the callee saw it.
+	if eff := urlDecode(vars.EffectiveCallerIDNumber); urlDecode(vars.LinkedExtension) != "" && eff != "" &&
+		!phoneNumberish.MatchString(callerNum) {
+		if n := urlDecode(vars.EffectiveCallerIDName); n != "" && (callerName == "" || callerName == callerNum) {
+			callerName = n
+		}
+		callerNum = eff
+	}
+
 	gateway := urlDecode(vars.GatewayName)
 	if gateway == "" {
 		gateway = urlDecode(vars.RouteGateway) // the carrier refused: no sip_gateway_name
@@ -384,6 +400,9 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 // urlDecode decodes a CDR variable. FreeSWITCH encodes them with %XX
 // (%2B for +, %20 for space), so a literal + stays a + (QueryUnescape
 // turned +44… into " 44…").
+// phoneNumberish: a caller number that is a real number, not a SIP login.
+var phoneNumberish = regexp.MustCompile(`^\+?[0-9*#]+$`)
+
 func urlDecode(s string) string {
 	if decoded, err := url.PathUnescape(s); err == nil {
 		return decoded
