@@ -52,9 +52,9 @@
       </div>
 
       <div class="ivr-options">
-        <div class="option-row" v-for="(opt, key) in menu.options" :key="key">
-          <span class="option-key">{{ key }}</span>
-          <span class="option-action">{{ opt }}</span>
+        <div class="option-row" v-for="opt in menu.options" :key="opt.digits">
+          <span class="option-key">{{ opt.digits }}</span>
+          <span class="option-action">{{ describeIvrAction(opt.action, opt.action_param) }}</span>
         </div>
       </div>
 
@@ -114,20 +114,18 @@
           <div class="options-editor">
             <div class="option-edit-row" v-for="key in ['1','2','3','4','5','6','7','8','9','0','*','#']" :key="key">
               <span class="option-key-badge">{{ key }}</span>
-              <select v-model="menuForm.options[key].type" class="input-field small">
-                <option value="">Not Used</option>
-                <option value="extension">Extension</option>
-                <option value="ring_group">Ring Group</option>
-                <option v-if="moduleOptionVisible('queue', menuForm.options[key].type)" value="queue">{{ moduleOptionLabel('queue', 'Queue') }}</option>
-                <option v-if="moduleOptionVisible('voicemail', menuForm.options[key].type)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
-                <option value="ivr">Sub-Menu (IVR)</option>
-                <option value="external">External Number</option>
-                <option value="hangup">Hangup</option>
-              </select>
-              <input v-if="menuForm.options[key].type && menuForm.options[key].type !== 'hangup'" 
-                v-model="menuForm.options[key].target" 
-                class="input-field flex-1" 
-                :placeholder="getPlaceholder(menuForm.options[key].type)">
+              <DestinationPicker
+                class="flex-1"
+                size="sm"
+                :type="optionDestType(menuForm.options[key].type)"
+                :target="menuForm.options[key].target"
+                :label="`Key ${key}`"
+                :allowed-types="IVR_OPTION_TYPES"
+                :extra-types="IVR_EXTRA_ACTIONS"
+                :exclude="menuForm.id ? { type: 'ivr', value: menuForm.extension, id: menuForm.id } : null"
+                @update:type="v => (menuForm.options[key].type = optionAction(v))"
+                @update:target="v => (menuForm.options[key].target = v)"
+              />
             </div>
           </div>
         </div>
@@ -215,12 +213,12 @@
 
         <div class="form-group">
           <label>When Matched → Route To</label>
-          <input v-model="timeForm.matchDestination" class="input-field" placeholder="e.g. IVR: Main Menu">
+          <DestinationPicker v-model:type="timeForm.matchDestType" v-model:target="timeForm.matchDestValue" label="When matched" />
         </div>
 
         <div class="form-group">
           <label>When NOT Matched → Route To</label>
-          <input v-model="timeForm.noMatchDestination" class="input-field" placeholder="e.g. Voicemail: General">
+          <DestinationPicker v-model:type="timeForm.noMatchDestType" v-model:target="timeForm.noMatchDestValue" label="When not matched" />
         </div>
       </div>
 
@@ -272,7 +270,6 @@
 </template>
 
 <script setup>
-import { moduleOptionVisible, moduleOptionLabel } from '@/services/modules'
 import { ref, onMounted, inject } from 'vue'
 import { 
   Menu as MenuIcon, Clock as ClockIcon, ToggleLeft as ToggleLeftIcon,
@@ -284,6 +281,29 @@ import {
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import AudioRecorder from '../../components/common/AudioRecorder.vue'
 import { ivrAPI, timeConditionsAPI, recordingsAPI } from '@/services/api'
+import DestinationPicker from '../../components/common/DestinationPicker.vue'
+import { useDestinations } from '@/services/destinations'
+
+const { describeDestination, usedByText, refresh: refreshDestinations } = useDestinations()
+
+// IVR key actions (models.IVRAction*) and the destination types they match.
+// "transfer" is the extension type; the rest share names. An empty action
+// is an unused key.
+const IVR_OPTION_TYPES = ['extension', 'ring_group', 'queue', 'ivr', 'voicemail', 'hangup']
+const IVR_EXTRA_ACTIONS = [
+  { type: 'unused', label: 'Not used', target: 'none' },
+  { type: 'repeat', label: 'Repeat menu', target: 'none' },
+  { type: 'playback', label: 'Play sound', target: 'text', placeholder: 'Sound file, e.g. ivr/closed.wav' },
+]
+const optionDestType = (action) => (!action ? 'unused' : action === 'transfer' ? 'extension' : action)
+const optionAction = (type) => (type === 'unused' ? '' : type === 'extension' ? 'transfer' : type)
+
+function describeIvrAction(action, param) {
+  if (action === 'repeat') return 'Repeat menu'
+  if (action === 'exit') return 'Exit menu'
+  if (action === 'playback') return `Play ${param || 'sound'}`
+  return describeDestination(optionDestType(action), param)
+}
 
 const toast = inject('toast')
 const isLoading = ref(false)
@@ -332,7 +352,7 @@ async function fetchMenus() {
       extension: m.extension,
       status: m.enabled ? 'Active' : 'Idle',
       greeting: m.greet_long || 'default.wav',
-      options: m.options || {},
+      options: Array.isArray(m.options) ? m.options : [],
       timeout: m.timeout || 10,
       timeoutAction: 'Replay'
     }))
@@ -344,27 +364,17 @@ async function fetchMenus() {
   }
 }
 
-const getPlaceholder = (type) => {
-  const placeholders = {
-    extension: '101',
-    ring_group: 'sales',
-    queue: 'support',
-    voicemail: 'general',
-    ivr: '8001',
-    external: '+14155551234'
-  }
-  return placeholders[type] || ''
-}
-
 const editMenu = (menu) => {
   editingMenu.value = true
   showMenuModal.value = true
 }
 
 const deleteMenu = async (menu) => {
-  if (confirm(`Delete IVR "${menu.name}"?`)) {
+  const usage = await usedByText('ivr', menu.extension || menu.id)
+  if (confirm(`Delete IVR "${menu.name}"?${usage ? `\n\n${usage}` : ''}`)) {
     try {
-      await ivrAPI.delete(menu.id)
+      await ivrAPI.deleteMenu(menu.id)
+      refreshDestinations()
       toast?.success(`IVR "${menu.name}" deleted`)
       await fetchMenus()
     } catch (error) {

@@ -497,7 +497,22 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - Provisioning a module's default codes doesn't run the clash check.
    > - A call flow's own `feature_code` field is matched by the day/night code, but isn't routed as a code by itself.
    > - Paging bridges all members at once; the first to answer ends the page for the others (unchanged; FusionPBX pages through a conference).
-4. **Destination registry + shared picker** (2.4), with "where used" lookups.
+4. ✔ **Destination registry + shared picker** (2.4), with "where used" lookups.
+   > **Status (2026-12-21): done, except the IVR flow editor (below).** Checked with tests and live on the test stack.
+   > - **One registry** (`models/destination_registry.go`): extension, ring group, queue, IVR, time condition, call flow, conference, voicemail, outside number, hang up. Each type has its module and target kind.
+   > - **One resolver:** `ResolveDestination` is used by inbound numbers, time conditions, call flows, ring group timeouts, and IVR options in both engines. A reference that isn't found becomes `UNALLOCATED_NUMBER`, never another tenant's item.
+   >   - Ring group timeouts used to send an id (queue, ring group, IVR) to `transfer` as if it were a number.
+   >   - IVR queue keys ran `callcenter <number>`, which isn't the queue's mod_callcenter name.
+   >   - IVR sub-menu keys ran `menu-sub <number>`, which isn't a menu name.
+   > - **Checked on save:** ring group timeouts, queue exits, time conditions, call flows and IVR options are refused (400) when they point at nothing in the tenant. A custom inbound action can't be empty.
+   > - **`GET /destinations`** lists the types the tenant's modules allow, with its items, for every picker. **`GET /destinations/usage`** lists what routes to an item.
+   > - **UI:** a shared `<DestinationPicker>` replaces the 11 hand-built lists. Items saved by id still show and are rewritten to the extension number on the next save. Delete confirmations list "Used by …". The time condition "continue" choice was removed: the server never supported it, and it hung up.
+   >
+   > **Left open:**
+   > - The IVR flow editor (`IVRMenuForm.vue`, node canvas) still has its own lists.
+   > - `ExtensionDetail`, `CallBlockForm` and `UserSettings` weren't converted.
+   > - Renumbering an item doesn't update references to it (they store the extension number).
+   > - Deleting a referenced item is warned about, not prevented.
 5. **Settings inheritance** (2.2), starting with voicemail and call-handling settings.
 6. **Tenant wizard + setup checklist** (section 4).
 7. **One IVR engine.** Either route menus with a flow graph to the ESL engine (emit `route.IVR`) and keep XML only for flat menus, or convert flat menus to flow graphs on save. Finish or remove stub nodes (SMS, speech, database).

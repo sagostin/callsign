@@ -1187,16 +1187,6 @@ func (s *Service) executeLegacyIVR(ctx *flowContext) {
 					Info("IVR legacy: matched option")
 
 				switch opt.Action {
-				case models.IVRActionTransfer:
-					ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", opt.ActionParam, ctx.domain), false)
-				case models.IVRActionIVR:
-					ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", opt.ActionParam, ctx.domain), false)
-				case models.IVRActionVoicemail:
-					ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", route.VoicemailDepositExtension(opt.ActionParam), ctx.domain), false)
-				case models.IVRActionQueue:
-					ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", opt.ActionParam, ctx.domain), false)
-				case models.IVRActionRingGroup:
-					ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", opt.ActionParam, ctx.domain), false)
 				case models.IVRActionPlayback:
 					ctx.conn.Execute("playback", opt.ActionParam, true)
 					continue // Stay in IVR after playback
@@ -1205,7 +1195,12 @@ func (s *Service) executeLegacyIVR(ctx *flowContext) {
 				case models.IVRActionRepeat:
 					continue // Re-enter loop
 				default:
-					ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", opt.ActionParam, ctx.domain), false)
+					a, ok := models.ResolveDestination(ctx.manager.DB, ctx.menu.TenantID, ctx.domain,
+						models.IVROptionDestType(string(opt.Action)), opt.ActionParam)
+					if !ok {
+						logger.Warnf("IVR legacy: option %s destination %q not found", opt.Digits, opt.ActionParam)
+					}
+					ctx.conn.Execute(a.App, a.Data, false)
 				}
 				return
 			}

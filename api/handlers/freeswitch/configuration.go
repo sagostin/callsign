@@ -2,7 +2,6 @@ package freeswitch
 
 import (
 	"callsign/models"
-	"callsign/services/esl/route"
 	"callsign/services/xmlcache"
 	"fmt"
 	"os"
@@ -310,22 +309,29 @@ func ivrParam(p string) string {
 // anything else becomes a plain exit rather than an arbitrary application.
 func (h *FSHandler) ivrOptionToAction(opt *models.IVRMenuOption) ivrActionResult {
 	param := ivrParam(opt.ActionParam)
-	needsParam := map[string]bool{"transfer": true, "ivr": true, "voicemail": true, "ring_group": true, "queue": true, "playback": true}
+	needsParam := map[string]bool{"transfer": true, "extension": true, "ivr": true, "voicemail": true, "ring_group": true,
+		"queue": true, "time_condition": true, "call_flow": true, "conference": true, "external": true, "playback": true}
 	if needsParam[opt.Action] && param == "" {
 		log.WithFields(log.Fields{"menu_id": opt.IVRMenuID, "digits": opt.Digits}).Warn("IVR option has an empty or unsafe parameter; using menu-exit")
 		return ivrActionResult{App: "menu-exit"}
 	}
 	switch opt.Action {
-	case "transfer", "ring_group":
-		return ivrActionResult{App: "menu-exec-app", Param: "transfer " + param + " XML ${domain_name}"}
-	case "ivr":
-		return ivrActionResult{App: "menu-sub", Param: param}
-	case "voicemail":
-		// CallSign's voicemail module via its internal deposit extension,
-		// not mod_voicemail.
-		return ivrActionResult{App: "menu-exec-app", Param: "transfer " + route.VoicemailDepositExtension(param) + " XML ${domain_name}"}
-	case "queue":
-		return ivrActionResult{App: "menu-exec-app", Param: "callcenter " + param + "@${domain_name}"}
+	case "transfer", "extension", "ring_group", "ivr", "voicemail", "queue",
+		"time_condition", "call_flow", "conference", "external":
+		// Through the destination registry, like every other "send the
+		// call to" field: items resolve to their extension in the tenant's
+		// context. (Queues used to run callcenter with the queue's number,
+		// which isn't its mod_callcenter name, and IVRs ran menu-sub with
+		// a number that isn't a menu name.)
+		a, ok := models.ResolveDestination(h.DB, opt.TenantID, "${domain_name}", models.IVROptionDestType(opt.Action), param)
+		if !ok {
+			log.WithFields(log.Fields{"menu_id": opt.IVRMenuID, "digits": opt.Digits, "action": opt.Action, "param": param}).
+				Warn("IVR option destination not found")
+		}
+		if a.App == "hangup" {
+			return ivrActionResult{App: "menu-exit"}
+		}
+		return ivrActionResult{App: "menu-exec-app", Param: a.App + " " + a.Data}
 	case "playback":
 		return ivrActionResult{App: "menu-exec-app", Param: "playback " + param}
 	case "hangup", "exit":

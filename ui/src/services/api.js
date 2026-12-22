@@ -334,6 +334,15 @@ export const dialCodesAPI = {
     check: (params) => api.get('/dial-codes/check', { params }),
 }
 
+// Where a call can be sent: the destination types this tenant can use, each
+// with its pickable items. usage lists what routes to one item.
+// Use services/destinations.js (useDestinations) rather than calling list
+// directly, so a page with many pickers fetches it once.
+export const destinationsAPI = {
+    list: () => api.get('/destinations'),
+    usage: (type, target) => api.get('/destinations/usage', { params: { type, target } }),
+}
+
 // =====================
 // Time Conditions API
 // =====================

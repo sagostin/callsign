@@ -344,6 +344,7 @@ import {
   UserMinus as UserMinusIcon
 } from 'lucide-vue-next'
 import { conferencesAPI } from '@/services/api'
+import { usedByText } from '@/services/destinations'
 
 const toast = inject('toast')
 const isLoading = ref(false)
@@ -500,7 +501,8 @@ const kickParticipant = (p) => {
 }
 
 const deleteConference = async (row) => {
-  if (confirm(`Delete conference "${row.name}"?`)) {
+  const usage = await usedByText('conference', row.ext || row.id)
+  if (confirm(`Delete conference "${row.name}"?${usage ? `\n\n${usage}` : ''}`)) {
     try {
       await conferencesAPI.delete(row.id)
       toast?.success(`Conference "${row.name}" deleted`)

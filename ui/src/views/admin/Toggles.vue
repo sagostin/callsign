@@ -45,7 +45,7 @@
           <div class="mode-indicator">{{ String.fromCharCode(65 + i) }}</div>
           <div class="mode-content">
             <span class="mode-label">{{ dest.label || `State ${i + 1}` }}</span>
-            <span class="mode-dest">→ {{ dest.dest_type }}: {{ dest.dest_value || '-' }}</span>
+            <span class="mode-dest">→ {{ describeDestination(dest.dest_type, dest.dest_value) || '-' }}</span>
           </div>
           <VolumeIcon v-if="dest.sound" class="icon-sm sound-icon" />
         </div>
@@ -142,18 +142,12 @@
               
               <div class="form-group">
                 <label>Destination</label>
-                <div class="dest-selector">
-                  <select v-model="dest.dest_type" class="input-field">
-                    <option value="ivr">IVR Menu</option>
-                    <option value="time_condition">Time Condition</option>
-                    <option value="extension">Extension</option>
-                    <option value="ring_group">Ring Group</option>
-                    <option v-if="moduleOptionVisible('queue', dest.dest_type)" value="queue">{{ moduleOptionLabel('queue', 'Queue') }}</option>
-                    <option v-if="moduleOptionVisible('voicemail', dest.dest_type)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
-                    <option value="external">External Number</option>
-                  </select>
-                  <input v-model="dest.dest_value" class="input-field flex-1" :placeholder="i === 0 ? 'Main Menu' : 'After Hours VM'">
-                </div>
+                <DestinationPicker
+                  v-model:type="dest.dest_type"
+                  v-model:target="dest.dest_value"
+                  :label="`State ${i + 1} destination`"
+                  :exclude="editingToggle ? { type: 'call_flow', value: editingToggle.extension, id: editingToggle.id } : null"
+                />
               </div>
             </div>
           </div>
@@ -162,6 +156,7 @@
 
 
       <div class="modal-actions">
+        <span v-if="error" class="text-bad modal-error">{{ error }}</span>
         <button class="btn-secondary" @click="closeModal">Cancel</button>
         <button class="btn-primary" @click="saveToggle" :disabled="!form.name || !form.extension">Save Toggle</button>
       </div>
@@ -170,7 +165,7 @@
 </template>
 
 <script setup>
-import { moduleOptionVisible, moduleOptionLabel, defaultDestType } from '@/services/modules'
+import { defaultDestType } from '@/services/modules'
 import { ref, onMounted, computed } from 'vue'
 import { 
   ToggleLeft as ToggleLeftIcon, ToggleRight as ToggleRightIcon, X as XIcon,
@@ -178,6 +173,10 @@ import {
   RefreshCw, Plus as PlusIcon, Trash2 as TrashIcon
 } from 'lucide-vue-next'
 import { togglesAPI } from '../../services/api'
+import DestinationPicker from '../../components/common/DestinationPicker.vue'
+import { useDestinations } from '../../services/destinations'
+
+const { describeDestination, usedByText, refresh: refreshDestinations } = useDestinations()
 
 const showModal = ref(false)
 const editingToggle = ref(null)
@@ -241,6 +240,7 @@ async function flipToggle(toggle) {
 
 const closeModal = () => {
   showModal.value = false
+  error.value = null
   editingToggle.value = null
   resetForm()
 }
@@ -302,19 +302,22 @@ async function saveToggle() {
       await togglesAPI.create(payload)
     }
     await loadToggles()
+    refreshDestinations()
     closeModal()
   } catch (e) {
-    error.value = e.response?.data?.error || 'Failed to save toggle'
+    error.value = e.message || e.response?.data?.error || 'Failed to save toggle'
     console.error(e)
   }
 }
 
 async function deleteToggle(toggle) {
-  if (!confirm(`Delete "${toggle.name}"?`)) return
+  const usage = await usedByText('call_flow', toggle.extension || toggle.id)
+  if (!confirm(`Delete "${toggle.name}"?${usage ? `\n\n${usage}` : ''}`)) return
   error.value = null
   try {
     await togglesAPI.delete(toggle.id)
     await loadToggles()
+    refreshDestinations()
   } catch (e) {
     error.value = 'Failed to delete toggle'
     console.error(e)
@@ -401,9 +404,6 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 .feature-code-input .prefix { background: #f1f5f9; border: 1px solid var(--border-color); border-right: none; padding: 8px 12px; border-radius: var(--radius-sm) 0 0 var(--radius-sm); font-weight: 600; color: var(--text-muted); }
 .feature-code-input .input-field { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; width: 80px; }
 
-.dest-selector { display: flex; gap: 8px; }
-.dest-selector select { width: 140px; }
-.dest-selector input { flex: 1; }
 
 .divider { border: none; border-top: 1px dashed var(--border-color); margin: 16px 0; }
 .section-title { font-size: 12px; font-weight: 700; color: var(--text-primary); margin: 0 0 12px 0; }
@@ -414,4 +414,5 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 .btn-link { background: none; border: none; color: var(--primary-color); font-size: 11px; cursor: pointer; font-weight: 500; }
 .btn-icon { background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 4px; display: flex; }
 .text-bad { color: var(--status-bad); }
+.modal-error { margin-right: auto; align-self: center; font-size: 13px; }
 </style>

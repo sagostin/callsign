@@ -84,18 +84,12 @@
 
             <div class="form-group">
               <label>Destination</label>
-              <div class="dest-selector">
-                <select v-model="dest.dest_type" class="input-field">
-                  <option value="ivr">IVR Menu</option>
-                  <option value="time_condition">Time Condition</option>
-                  <option value="extension">Extension</option>
-                  <option value="ring_group">Ring Group</option>
-                  <option v-if="moduleOptionVisible('queue', dest.dest_type)" value="queue">{{ moduleOptionLabel('queue', 'Queue') }}</option>
-                  <option v-if="moduleOptionVisible('voicemail', dest.dest_type)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
-                  <option value="external">External Number</option>
-                </select>
-                <input v-model="dest.dest_value" class="input-field flex-1" placeholder="Destination value" />
-              </div>
+              <DestinationPicker
+                v-model:type="dest.dest_type"
+                v-model:target="dest.dest_value"
+                :label="`State ${i + 1} destination`"
+                :exclude="{ type: 'call_flow', value: savedExtension, id: isNew ? '' : route.params.id }"
+              />
             </div>
           </div>
         </div>
@@ -111,11 +105,12 @@
 </template>
 
 <script setup>
-import { moduleOptionVisible, moduleOptionLabel, defaultDestType } from '@/services/modules'
+import { defaultDestType } from '@/services/modules'
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Plus as PlusIcon, Trash2 as TrashIcon } from 'lucide-vue-next'
 import { callFlowsAPI } from '../../services/api'
+import DestinationPicker from '../../components/common/DestinationPicker.vue'
 
 const toast = inject('toast')
 const route = useRoute()
@@ -124,6 +119,8 @@ const isNew = computed(() => !route.params.id)
 
 const saving = ref(false)
 const loading = ref(false)
+// The flow's own number as loaded, so a state can't point back at it.
+const savedExtension = ref('')
 
 const defaultDestinations = () => [
   { label: 'Day Mode', dest_type: 'ivr', dest_value: '', sound: '' },
@@ -207,6 +204,7 @@ onMounted(async () => {
     try {
       const res = await callFlowsAPI.get(route.params.id)
       const d = res.data
+      savedExtension.value = d.extension || ''
       form.value = {
         name: d.name || '',
         extension: d.extension || '',
@@ -299,12 +297,6 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
   color: var(--text-primary);
 }
 
-.dest-selector {
-  display: flex;
-  gap: 8px;
-}
-.dest-selector select { width: 140px; }
-.dest-selector input { flex: 1; }
 
 .btn-primary { background: var(--primary-color); color: white; border: none; padding: 10px 24px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }

@@ -17,47 +17,14 @@
       <div class="form-section">
         <h3>Routing Configuration</h3>
         <div class="form-group">
-          <label>Destination Type</label>
-          <select v-model="form.destinationType" class="input-field">
-            <option value="extension">Extension</option>
-            <option value="ivr">IVR Menu</option>
-            <option v-if="moduleOptionVisible('queue', form.destinationType)" value="queue">{{ moduleOptionLabel('queue', 'Queue') }}</option>
-            <option v-if="moduleOptionVisible('voicemail', form.destinationType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail Box') }}</option>
-            <option value="ring_group">Ring Group</option>
-          </select>
+          <label>Send Calls To</label>
+          <DestinationPicker
+            v-model:type="form.destinationType"
+            v-model:target="form.destinationTarget"
+            label="Routing destination"
+          />
         </div>
 
-        <div class="form-group">
-          <label>Destination Target</label>
-          <select v-model="form.destinationTarget" class="input-field">
-            <optgroup v-if="extensions.length" label="Extensions">
-              <option v-for="ext in extensions" :key="ext.id" :value="String(ext.id)">
-                {{ ext.extension }} - {{ ext.name || 'Unnamed' }}
-              </option>
-            </optgroup>
-            <optgroup v-if="queues.length" label="Queues">
-              <option v-for="q in queues" :key="q.id" :value="String(q.id)">
-                {{ q.name }}
-              </option>
-            </optgroup>
-            <optgroup v-if="ringGroups.length" label="Ring Groups">
-              <option v-for="rg in ringGroups" :key="rg.id" :value="String(rg.id)">
-                {{ rg.name }}
-              </option>
-            </optgroup>
-            <optgroup v-if="ivrMenus.length" label="IVR Menus">
-              <option v-for="menu in ivrMenus" :key="menu.id" :value="String(menu.id)">
-                {{ menu.name }}
-              </option>
-            </optgroup>
-            <optgroup v-if="voicemailBoxes.length" label="Voicemail Boxes">
-              <option v-for="vm in voicemailBoxes" :key="vm.id" :value="String(vm.id)">
-                {{ vm.name || vm.extension }}
-              </option>
-            </optgroup>
-          </select>
-        </div>
-        
         <div class="form-group">
           <label>Caller ID Prefix (Optional)</label>
           <input v-model="form.callerIdPrefix" type="text" class="input-field" placeholder="e.g. Sales: ">
@@ -85,10 +52,11 @@
 </template>
 
 <script setup>
-import { moduleOptionVisible, moduleOptionLabel } from '@/services/modules'
 import { ref, onMounted, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { numbersAPI, extensionsAPI, queuesAPI, ringGroupsAPI, ivrAPI, voicemailAPI } from '../../services/api.js'
+import { numbersAPI } from '../../services/api.js'
+import DestinationPicker from '../../components/common/DestinationPicker.vue'
+import { useDestinations } from '../../services/destinations'
 
 const router = useRouter()
 const route = useRoute()
@@ -107,37 +75,7 @@ const form = ref({
   supportsMms: false,
 })
 
-// Destination options
-const extensions = ref([])
-const queues = ref([])
-const ringGroups = ref([])
-const ivrMenus = ref([])
-const voicemailBoxes = ref([])
-
-/**
- * Fetches all destination options in parallel for atomic predictability.
- * Early exit on critical failure.
- */
-const fetchDestinationOptions = async () => {
-  try {
-    const [extensionsRes, queuesRes, ringGroupsRes, ivrRes, voicemailRes] = await Promise.all([
-      extensionsAPI.list(),
-      queuesAPI.list(),
-      ringGroupsAPI.list(),
-      ivrAPI.listMenus(),
-      voicemailAPI.listBoxes(),
-    ])
-
-    extensions.value = extensionsRes.data || []
-    queues.value = queuesRes.data || []
-    ringGroups.value = ringGroupsRes.data || []
-    ivrMenus.value = ivrRes.data || []
-    voicemailBoxes.value = voicemailRes.data || []
-  } catch (err) {
-    // Fail loud - log but don't halt since these are supplementary
-    console.error('Failed to load destination options:', err)
-  }
-}
+const { findType } = useDestinations()
 
 /**
  * Fetches the number being edited using route param ID.
@@ -204,8 +142,8 @@ const saveChanges = async () => {
     return
   }
 
-  // Fail loud if no destination selected
-  if (!form.value.destinationTarget) {
+  // Fail loud if no destination selected (hang up needs no target)
+  if (!form.value.destinationTarget && findType(form.value.destinationType)?.target !== 'none') {
     toast.error('Please select a destination target')
     return
   }
@@ -232,11 +170,7 @@ const saveChanges = async () => {
 }
 
 onMounted(async () => {
-  // Fetch number details and destination options concurrently
-  await Promise.all([
-    fetchNumberDetails(),
-    fetchDestinationOptions(),
-  ])
+  await fetchNumberDetails()
 })
 </script>
 

@@ -146,24 +146,12 @@
       <div class="form-group">
         <label>Failover Destination</label>
         <span class="help-text">Where to send calls if max wait time reached or no agents available.</span>
-        <div class="input-group">
-           <select v-model="form.exit_action" class="input-field" style="width: 140px">
-              <option value="hangup">Hang up</option>
-              <option v-if="moduleOptionVisible('voicemail', form.exit_action)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
-              <option value="extension">Extension</option>
-              <option v-if="moduleOptionVisible('queue', form.exit_action)" value="queue">{{ moduleOptionLabel('queue', 'Queue') }}</option>
-              <option value="ring_group">Ring Group</option>
-              <option value="ivr">IVR</option>
-           </select>
-           <select v-if="form.exit_action === 'extension' || form.exit_action === 'voicemail'" v-model="form.exit_destination" class="input-field">
-              <option value="" disabled>Select extension...</option>
-              <option v-if="form.exit_destination && !availableAgents.some(e => e.extension === form.exit_destination)" :value="form.exit_destination">{{ form.exit_destination }}</option>
-              <option v-for="ext in availableAgents" :key="ext.id" :value="ext.extension">
-                {{ ext.extension }} - {{ ext.name || 'Extension' }}
-              </option>
-           </select>
-           <input v-else-if="form.exit_action !== 'hangup'" v-model="form.exit_destination" class="input-field" placeholder="Number">
-        </div>
+        <DestinationPicker
+          v-model:type="form.exit_action"
+          v-model:target="form.exit_destination"
+          label="Failover destination"
+          :exclude="{ type: 'queue', value: savedExtension, id: isNew ? '' : route.params.id }"
+        />
       </div>
     </div>
 
@@ -176,10 +164,11 @@
 </template>
 
 <script setup>
-import { moduleOptionVisible, moduleOptionLabel, defaultDestType } from '@/services/modules'
+import { defaultDestType } from '@/services/modules'
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { queuesAPI, extensionsAPI } from '../../services/api'
+import DestinationPicker from '../../components/common/DestinationPicker.vue'
 
 const toast = inject('toast')
 const router = useRouter()
@@ -226,6 +215,8 @@ const otherAgents = ref([])
 
 const selectedAgent = ref('')
 const availableAgents = ref([])
+// The queue's own number as loaded, so it can't fail over to itself.
+const savedExtension = ref('')
 
 const unassignedExtensions = computed(() =>
   availableAgents.value.filter(e => !form.value.agents.some(a => a.extension_id === e.id))
@@ -322,6 +313,7 @@ onMounted(async () => {
       const res = await queuesAPI.get(route.params.id)
       const d = res.data
       const agents = d.agents || []
+      savedExtension.value = d.extension || ''
       form.value = {
         name: d.name || '',
         extension: d.extension || '',

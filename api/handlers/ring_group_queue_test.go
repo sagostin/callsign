@@ -33,7 +33,7 @@ func newRGQFixture(t *testing.T) *rgqFixture {
 		t.Fatal(err)
 	}
 	if err := db.AutoMigrate(&models.Tenant{}, &models.Extension{}, &models.RingGroup{},
-		&models.RingGroupDestination{}, &models.Queue{}, &models.QueueAgent{}); err != nil {
+		&models.RingGroupDestination{}, &models.Queue{}, &models.QueueAgent{}, &models.VoicemailBox{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.AutoMigrate(models.NumberModels()...); err != nil {
@@ -51,6 +51,10 @@ func newRGQFixture(t *testing.T) *rgqFixture {
 	}{{1, "1001"}, {1, "1002"}, {1, "1003"}, {2, "2001"}} {
 		ext := models.Extension{TenantID: e.tenant, Extension: e.num}
 		if err := db.Create(&ext).Error; err != nil {
+			t.Fatal(err)
+		}
+		// Each extension has a mailbox, so voicemail destinations validate.
+		if err := db.Create(&models.VoicemailBox{TenantID: e.tenant, ExtensionID: ext.ID, Extension: e.num, Enabled: true}).Error; err != nil {
 			t.Fatal(err)
 		}
 		if e.tenant == 1 {
@@ -270,4 +274,14 @@ func TestQueueRoundTrip(t *testing.T) {
 	if len(got.Agents) != 2 {
 		t.Fatalf("rejected update changed agents: %+v", got.Agents)
 	}
+}
+
+// A timeout or exit destination must exist in the tenant.
+func TestRingGroupQueueDestinationsValidated(t *testing.T) {
+	f := newRGQFixture(t)
+	f.do(t, "POST", "/ring-groups", `{"name":"A","extension":"501","timeout_destination_type":"queue","timeout_destination":"8999"}`, 400, nil)
+	f.do(t, "POST", "/ring-groups", `{"name":"A","extension":"501","timeout_destination_type":"voicemail","timeout_destination":"2001"}`, 400, nil) // other tenant's box
+	f.do(t, "POST", "/ring-groups", `{"name":"A","extension":"501","timeout_destination_type":"extension","timeout_destination":"1002"}`, 201, nil)
+	f.do(t, "POST", "/queues", `{"name":"Q","extension":"8100","exit_action":"ring_group","exit_destination":"999"}`, 400, nil)
+	f.do(t, "POST", "/queues", `{"name":"Q","extension":"8100","exit_action":"ring_group","exit_destination":"501"}`, 201, nil)
 }

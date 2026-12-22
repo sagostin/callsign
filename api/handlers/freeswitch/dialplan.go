@@ -883,45 +883,16 @@ var dialable = regexp.MustCompile(`^[0-9*#+]+$`)
 // conditions, conferences and call flows may be named by id or extension;
 // they resolve to their extension, which the tenant's context routes.
 func (h *FSHandler) buildDestinationAction(destType, destValue, domain string) destinationAction {
-	destValue = strings.TrimSpace(destValue)
+	if destType == "playback" {
+		return destinationAction{App: "playback", Data: strings.TrimSpace(destValue)}
+	}
 	var tenant models.Tenant
 	h.DB.Select("id").Where("domain = ?", domain).First(&tenant)
-
-	transfer := func(ext string) destinationAction {
-		return destinationAction{App: "transfer", Data: ext + " XML " + domain}
-	}
-	switch destType {
-	case models.DestExtension, models.DestRingGroup, models.DestQueue, models.DestIVR,
-		models.DestTimeCondition, models.DestConference, models.DestCallFlow:
-		if ext, ok := models.ResolveDestinationExtension(h.DB, tenant.ID, destType, destValue); ok {
-			return transfer(ext)
-		}
-		if destType == models.DestExtension && dialable.MatchString(destValue) {
-			return transfer(destValue) // anything the tenant's context can route
-		}
+	a, ok := models.ResolveDestination(h.DB, tenant.ID, domain, destType, destValue)
+	if !ok {
 		log.Warnf("Destination %s %q not found in %s", destType, destValue, domain)
-		return destinationAction{App: "hangup", Data: "UNALLOCATED_NUMBER"}
-	case models.DestVoicemail:
-		// vmdeposit-<mailbox> hands the call to CallSign's voicemail module
-		// (see buildVoicemailDialplans), not mod_voicemail.
-		return transfer(route.VoicemailDepositExtension(destValue))
-	case models.DestExternal:
-		// The tenant's outbound routes pick the gateway and apply its
-		// calling permissions.
-		if dialable.MatchString(destValue) {
-			return transfer(destValue)
-		}
-		return destinationAction{App: "hangup", Data: "UNALLOCATED_NUMBER"}
-	case models.DestHangup:
-		return destinationAction{App: "hangup", Data: "NORMAL_CLEARING"}
-	case "playback":
-		return destinationAction{App: "playback", Data: destValue}
-	default:
-		if dialable.MatchString(destValue) {
-			return transfer(destValue)
-		}
-		return destinationAction{App: "hangup", Data: "UNALLOCATED_NUMBER"}
 	}
+	return destinationAction{App: a.App, Data: a.Data}
 }
 
 // buildRingGroupDialplans generates dialplan entries for ring groups

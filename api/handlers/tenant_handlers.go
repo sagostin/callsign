@@ -977,6 +977,9 @@ func (h *Handler) CreateIVRMenu(c *fiber.Ctx) error {
 		return resp
 	}
 
+	if err := checkDestinations(h.DB, menu.TenantID, ivrOptionDestinations(&menu)...); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "IVR option: " + err.Error()})
+	}
 	if err := h.DB.Create(&menu).Error; err != nil {
 		h.logError("API", "CreateIVRMenu: Failed to create IVR menu", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create IVR menu"})
@@ -1029,6 +1032,9 @@ func (h *Handler) UpdateIVRMenu(c *fiber.Ctx) error {
 		return resp
 	}
 
+	if err := checkDestinations(h.DB, menu.TenantID, ivrOptionDestinations(&menu)...); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "IVR option: " + err.Error()})
+	}
 	if err := h.DB.Save(&menu).Error; err != nil {
 		h.logError("API", "UpdateIVRMenu: Failed to update IVR menu", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update IVR menu"})
@@ -1436,6 +1442,9 @@ func (h *Handler) CreateQueue(c *fiber.Ctx) error {
 		if err != nil {
 			return err
 		}
+		if err := checkDestinations(tx, tenantID, [2]string{queue.ExitAction, queue.ExitDestination}); err != nil {
+			return inputError("Exit destination: " + err.Error())
+		}
 		// GORM inserts the column default for a zero value (e.g. enabled,
 		// tier_rules_apply, max_wait_time_no_agent) and reads it back into
 		// queue, so write what was asked from a copy taken before the insert.
@@ -1510,6 +1519,9 @@ func (h *Handler) UpdateQueue(c *fiber.Ctx) error {
 		cols, err := input.apply(&queue)
 		if err != nil {
 			return err
+		}
+		if err := checkDestinations(tx, tenantID, [2]string{queue.ExitAction, queue.ExitDestination}); err != nil {
+			return inputError("Exit destination: " + err.Error())
 		}
 		if len(cols) > 0 {
 			if err := tx.Model(&queue).Select(cols).Updates(&queue).Error; err != nil {
@@ -1958,6 +1970,9 @@ func (h *Handler) CreateRingGroup(c *fiber.Ctx) error {
 		if err != nil {
 			return err
 		}
+		if err := checkDestinations(tx, tenantID, [2]string{rg.TimeoutDestinationType, rg.TimeoutDestination}); err != nil {
+			return inputError("Timeout destination: " + err.Error())
+		}
 		// GORM inserts the column default for a zero value (enabled and
 		// skip_busy_members default to true) and reads it back into rg,
 		// so write what was asked from a copy taken before the insert.
@@ -2036,6 +2051,9 @@ func (h *Handler) UpdateRingGroup(c *fiber.Ctx) error {
 		cols, err := input.apply(&rg)
 		if err != nil {
 			return err
+		}
+		if err := checkDestinations(tx, tenantID, [2]string{rg.TimeoutDestinationType, rg.TimeoutDestination}); err != nil {
+			return inputError("Timeout destination: " + err.Error())
 		}
 		if len(cols) > 0 {
 			if err := tx.Model(&rg).Select(cols).Updates(&rg).Error; err != nil {
