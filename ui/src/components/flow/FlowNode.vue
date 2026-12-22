@@ -379,19 +379,6 @@
             </div>
           </template>
 
-          <!-- ===== REST lookup (older Database node) ===== -->
-          <template v-else-if="data.type === 'database'">
-            <p class="help-note warn">Database queries were removed for security. This step can only fetch a URL; prefer Web Request.</p>
-            <div class="field-group">
-              <label>URL</label>
-              <input v-model.trim="d.query" type="url" placeholder="https://…">
-            </div>
-            <div class="field-group">
-              <label>Store result in</label>
-              <input v-model.trim="d.resultVar" type="text">
-            </div>
-          </template>
-
           <!-- ===== Go to any destination ===== -->
           <template v-else-if="data.type === 'transfer'">
             <div class="field-group">
@@ -598,7 +585,6 @@ const previewText = computed(() => {
     case 'set_variable': return c.name ? `${c.name} = ${c.value}` : 'Set a variable'
     case 'web_request': return c.url ? `${c.method} ${c.url.replace(/^https?:\/\//, '')}` : 'Enter a URL'
     case 'send_sms': return c.to ? `Text ${c.to}` : 'Configure SMS'
-    case 'database': return c.query || 'Enter a URL'
     case 'transfer': return c.destType ? describeDestination(c.destType, c.destTarget) : 'Choose a destination'
     case 'hangup': return 'End the call'
     default:

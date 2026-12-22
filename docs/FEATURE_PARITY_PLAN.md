@@ -181,7 +181,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Do Not Disturb | `*78/*79` | 🟡 | No toggle code; BLF for DND |
 | Ring Groups | RingGroups | 🟡 | Saving wipes members (review); timeout destination; internal only |
 | Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | mod_callcenter reload; agent status toggle code (FusionPBX `*22`); tier editor; agent wallboard |
-| IVR Menus | IVR (XML options) + visual flow editor | 🟡 | Two engines; flow engine unreachable (`route.IVR` is never emitted); no dialplan entry for the IVR's own extension; SMS/speech/database nodes are stubs |
+| IVR Menus | IVR (XML options) + visual flow editor | ✅ | One engine (step 7): every menu is a flow graph run by the ESL IVR module. Speech input needs an ASR module and is hidden from the editor |
 | Time Conditions | TimeConditions + Holidays | 🟡 | `break="never"` bug, time zones, only first rule saved |
 | Call Flows (day/night toggle) | CallFlows, `*67` | 🟡 | Toggle writes missing columns; move off `*67`; BLF lamp per flow |
 | Destinations (inbound DIDs) | Routing / NumberForm | 🟡 | Broken today (review); move to server-generated actions |
@@ -282,7 +282,7 @@ Status here is from a quick code search, so treat "?" as *verify*:
 | Day/night toggle | 🟡 | Call flows / toggles (see above) |
 | On-call voicemail notification | ❌ | Voicemail setting: notify a rotation/number by call or SMS on new message |
 | PC-to-desk-phone call control | 🟡 | Originate via device dial (now tenant-scoped); needs click-to-call UI from contacts/history |
-| Scriptable call flow | 🟡 | IVR flow engine, once reachable |
+| Scriptable call flow | ✅ | IVR flow engine (conditions, variables, web requests, SMS) |
 | Pre-built chatbot | ❌ | Out of scope for now |
 | Session/user-based licensing | 🔲 | `TenantProfile` limits are the hook; must be enforced first |
 | Headset integration | ❌ | Softphone-side (WebHID) |
@@ -551,7 +551,29 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - No country or language, feature-code prefix, or park and conference ranges in the wizard. Park slots stay at the standard 10.
    > - No IVR in the template, since there's no greeting to play yet. There's also no "Call centre" template and no CSV import.
    > - The checklist has no "feature codes differ from defaults" item, which needs default tracking (step 3). Voicemail email checks the settings but doesn't send a test message.
-7. **One IVR engine.** Either route menus with a flow graph to the ESL engine (emit `route.IVR`) and keep XML only for flat menus, or convert flat menus to flow graphs on save. Finish or remove stub nodes (SMS, speech, database).
+7. ✔ **One IVR engine.** Either route menus with a flow graph to the ESL engine (emit `route.IVR`) and keep XML only for flat menus, or convert flat menus to flow graphs on save. Finish or remove stub nodes (SMS, speech, database).
+   > **Status (2026-12-21): done.** Checked with tests and live on the test stack.
+   > - **Before:** step 1 already sent every menu to the ESL engine. Inside it, flat key-list menus ran on a separate, older loop with their own retry rules. `ivr.conf` was still generated for FreeSWITCH's own IVR app, which nothing called any more.
+   > - **Now every menu is a flow graph** (`models/ivr_legacy.go`). A key list becomes Start → Menu with the same greetings, limits and keys:
+   >   - Keys that send the call somewhere become menu options.
+   >   - "Play sound" plays the sound and returns to the menu; "repeat" returns to the menu.
+   >   - "Exit" and "hang up" hang up.
+   >   - Running out of tries plays the exit sound.
+   > - **Where the conversion runs:**
+   >   - A one-time startup migration (`ivr_one_engine_v1`) converts stored menus and deletes their option rows.
+   >   - The API converts a key list sent on create or update, then checks it like any flow.
+   >   - The engine converts a menu it meets unconverted.
+   >   - The editor's own browser-side converter is gone.
+   > - **Removed:** the older key-list loop in the engine, the `ivr.conf` generator, and the IVR list page's modal, which couldn't be opened and dropped the keys and greeting on save. The list cards now show each menu's greeting and keys from its flow.
+   > - **Stub nodes:**
+   >   - **Send SMS** never worked: the IVR module was never given the messaging manager. It now sends through the tenant's providers. Not tested live, since the stack has no SMS provider.
+   >   - **REST lookup** ("database") was a weaker copy of Web Request. It is retired, and saved ones become Web Request steps (their "empty" output follows "success").
+   >   - **Speech input** stays hidden from the editor until an ASR provider exists (`SPEECH_PROVIDERS_DESIGN.md`). Saved flows that have one still run it.
+   > - **Live check:** a key-list menu inserted the old way was converted on restart. A real call pressed 2 (heard the sound, back to the menu), then 1 (sent to voicemail 1001). The converted menu opens and saves in the editor.
+   >
+   > **Left open:**
+   > - Test data has two "Main menu" IVRs on 8000 in tenant 1 from before the clash check.
+   > - IVR table mode (6.2 item 9) isn't built.
 8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop, hot desking, directory, `*69`/`*67`, email templates, number translations, fax receive, backups.
 9. **Integrations, messaging and speech** — designs: `INTEGRATIONS_DESIGN.md` §10, `MESSAGING_CONNECTORS_DESIGN.md` §6, `SPEECH_PROVIDERS_DESIGN.md` §9. ✔ The two security fixes are done (2026-12-21; details in `INTEGRATIONS_DESIGN.md` §10 step 1). What they were:
    - Add an egress/SSRF guard to `webhook.call`.

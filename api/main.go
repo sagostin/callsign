@@ -99,6 +99,10 @@ func main() {
 	if err := models.MigrateInheritedSettings(db); err != nil {
 		log.Warnf("Failed to migrate inherited settings: %v", err)
 	}
+	// One IVR engine: stored key-list menus become flows.
+	if err := models.MigrateIVRMenusToFlows(db); err != nil {
+		log.Errorf("IVR menu migration failed: %v", err)
+	}
 
 	// Run database seeds (creates default admin if no users exist)
 	if err := models.RunSeeds(db); err != nil {
@@ -129,7 +133,8 @@ func main() {
 	eslManager.RegisterModule(callcontrol.New())
 	eslManager.RegisterModule(voicemail.New())
 	eslManager.RegisterModule(queue.New())
-	eslManager.RegisterModule(ivr.New())
+	ivrService := ivr.New()
+	eslManager.RegisterModule(ivrService)
 
 	// Conference & feature codes modules need DB access for live-control APIs
 	confService := conferencemod.New(db)
@@ -269,6 +274,8 @@ func main() {
 
 	// Initialize router with ESL manager reference
 	r := router.NewRouter(db, cfg)
+	// IVR "Send SMS" steps send through the tenant's messaging providers.
+	ivrService.SetMessagingManager(r.MsgManager)
 	r.Init()
 	r.Handler.SetESLManager(eslManager)
 	r.Handler.SetLogManager(logManager)

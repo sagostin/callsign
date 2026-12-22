@@ -33,7 +33,6 @@ const (
 	IVRNodeSayDigits     = "say_digits"
 	IVRNodeWebRequest    = "web_request"
 	IVRNodeSendSMS       = "send_sms"
-	IVRNodeDatabase      = "database"
 	IVRNodeCondition     = "condition"
 	IVRNodeSetVariable   = "set_variable"
 	IVRNodeTimeCondition = "time_condition" // branch on a time condition's schedule
@@ -62,7 +61,6 @@ var ivrFixedOutputs = map[string][]string{
 	IVRNodeSayDigits:     {"next"},
 	IVRNodeWebRequest:    {"success", "error"},
 	IVRNodeSendSMS:       {"sent", "error"},
-	IVRNodeDatabase:      {"success", "empty", "error"},
 	IVRNodeCondition:     {"true", "false"},
 	IVRNodeSetVariable:   {"next"},
 	IVRNodeTimeCondition: {"match", "nomatch", "holiday"},
@@ -736,16 +734,6 @@ func validateIVRNode(db *gorm.DB, tenantID uint, n *IVRFlowNode) error {
 			if v := IVRConfigString(c, k); v != "" && !ivrVarNameRe.MatchString(v) {
 				return fmt.Errorf("%q is not a variable name", v)
 			}
-		}
-	case IVRNodeDatabase:
-		// Queries against the PBX's own database (any tenant's data) and
-		// direct MySQL connections (which bypass the outbound address
-		// rules) are not allowed; only REST lookups are.
-		if IVRConfigString(c, "connection") != "rest" {
-			return errors.New("only REST lookups are allowed; use a Web Request node")
-		}
-		if err := checkIVRURL(IVRConfigString(c, "query")); err != nil {
-			return err
 		}
 	case IVRNodeSendSMS:
 		if strings.TrimSpace(IVRConfigString(c, "to")) == "" || strings.TrimSpace(IVRConfigString(c, "body")) == "" {

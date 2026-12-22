@@ -208,32 +208,3 @@ func TestOutboundRouteRecording(t *testing.T) {
 		t.Fatal("no recording actions while the module is off")
 	}
 }
-
-// IVR options go through the destination registry: a queue option reaches
-// the queue's extension (it used to run callcenter with the queue's number,
-// which isn't its mod_callcenter name) and an IVR option the menu's
-// extension (menu-sub needs a menu name, not a number).
-func TestIVROptionDestinations(t *testing.T) {
-	h, tenant := newDialplanTestHandler(t)
-	h.DB.Create(&models.Queue{TenantID: tenant.ID, Name: "Support", Extension: "8000", Enabled: true})
-	h.DB.Create(&models.IVRMenu{TenantID: tenant.ID, Name: "Sub", Extension: "5001", Enabled: true})
-	cases := []struct {
-		action, param, app, data string
-	}{
-		{"queue", "8000", "menu-exec-app", "transfer 8000 XML ${domain_name}"},
-		{"queue", "1", "menu-exec-app", "transfer 8000 XML ${domain_name}"}, // by id
-		{"ivr", "5001", "menu-exec-app", "transfer 5001 XML ${domain_name}"},
-		{"ring_group", "6000", "menu-exec-app", "transfer 6000 XML ${domain_name}"},
-		{"ring_group", "2", "menu-exit", ""}, // the other tenant's ring group
-		{"transfer", "1001", "menu-exec-app", "transfer 1001 XML ${domain_name}"},
-		{"voicemail", "1001", "menu-exec-app", "transfer vmdeposit-1001 XML ${domain_name}"},
-		{"queue", "8000 XML public", "menu-exec-app", "transfer 8000 XML ${domain_name}"}, // extra words dropped
-		{"repeat", "", "menu-top", ""},
-	}
-	for _, c := range cases {
-		got := h.ivrOptionToAction(&models.IVRMenuOption{TenantID: tenant.ID, Action: c.action, ActionParam: c.param})
-		if got.App != c.app || got.Param != c.data {
-			t.Errorf("%s %q: got %s %q, want %s %q", c.action, c.param, got.App, got.Param, c.app, c.data)
-		}
-	}
-}

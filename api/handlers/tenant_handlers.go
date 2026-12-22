@@ -1103,6 +1103,9 @@ func (h *Handler) ListIVRMenus(c *fiber.Ctx) error {
 		h.logError("API", "ListIVRMenus: Failed to fetch IVR menus", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch IVR menus"})
 	}
+	for i := range menus {
+		menus[i].FlowData = models.EffectiveIVRFlow(&menus[i])
+	}
 
 	return c.JSON(fiber.Map{"data": menus})
 }
@@ -1128,8 +1131,8 @@ func (h *Handler) CreateIVRMenu(c *fiber.Ctx) error {
 		return resp
 	}
 
-	if err := checkDestinations(h.DB, menu.TenantID, ivrOptionDestinations(&menu)...); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "IVR option: " + err.Error()})
+	if err := models.PrepareIVRMenuForSave(&menu); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 	if err := models.ValidateIVRMenu(h.DB, menu.TenantID, &menu); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
@@ -1157,6 +1160,8 @@ func (h *Handler) GetIVRMenu(c *fiber.Ctx) error {
 		h.logWarn("API", "GetIVRMenu: IVR menu not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "IVR menu not found"})
 	}
+	// What a call runs: an unconverted key list is shown as its flow.
+	menu.FlowData = models.EffectiveIVRFlow(&menu)
 
 	return c.JSON(fiber.Map{"data": menu})
 }
@@ -1186,8 +1191,8 @@ func (h *Handler) UpdateIVRMenu(c *fiber.Ctx) error {
 		return resp
 	}
 
-	if err := checkDestinations(h.DB, menu.TenantID, ivrOptionDestinations(&menu)...); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "IVR option: " + err.Error()})
+	if err := models.PrepareIVRMenuForSave(&menu); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 	if err := models.ValidateIVRMenu(h.DB, menu.TenantID, &menu); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
@@ -1196,6 +1201,8 @@ func (h *Handler) UpdateIVRMenu(c *fiber.Ctx) error {
 		h.logError("API", "UpdateIVRMenu: Failed to update IVR menu", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update IVR menu"})
 	}
+	// The flow replaces any older key list.
+	h.DB.Where("ivr_menu_id = ?", menu.ID).Delete(&models.IVRMenuOption{})
 
 	h.reloadXML()
 	return c.JSON(fiber.Map{"data": menu, "message": "IVR menu updated"})

@@ -273,9 +273,6 @@ async function loadMenu() {
       }
       flowData.value = flow
       if (dropped) toast?.warning(`${dropped} connection${dropped === 1 ? '' : 's'} pointed at outputs that no longer exist and were removed. Check the flow and save.`)
-    } else if (asList(menu.options).length) {
-      flowData.value = flowFromOptions(menu)
-      toast?.info('This menu used the older key list; it has been converted to a flow. Save to keep it.')
     } else {
       flowData.value = starterFlow()
     }
@@ -285,28 +282,6 @@ async function loadMenu() {
     loading.value = false
     setTimeout(() => { tracking = true; dirty.value = false })
   }
-}
-
-// A menu saved with the older key list (IVRMenuOption rows) becomes a Menu
-// step with the same keys, greeting and limits.
-function flowFromOptions(menu) {
-  const flow = starterFlow()
-  const g = flow.nodes[1].config
-  g.promptType = 'audio'
-  g.audioFile = menu.greet_long || ''
-  g.retryAudioFile = menu.greet_short || ''
-  g.invalidSound = menu.invalid_sound || ''
-  g.timeout = menu.timeout || 10
-  g.maxRetries = menu.max_failures || 3
-  g.maxTimeouts = menu.max_timeouts || 3
-  g.maxDigits = Math.max(1, ...asList(menu.options).map((o) => String(o.digits || '').length))
-  g.directDial = !!menu.direct_dial
-  if (g.directDial) g.maxDigits = Math.max(g.maxDigits, menu.digit_len || 4)
-  const typeOf = (a) => (a === 'transfer' ? 'extension' : a)
-  g.options = asList(menu.options)
-    .filter((o) => o.enabled !== false && o.digits && ['transfer', 'extension', 'ivr', 'queue', 'ring_group', 'voicemail', 'hangup', 'external'].includes(o.action))
-    .map((o) => ({ digits: o.digits, label: o.description || '', destType: typeOf(o.action), destTarget: o.action === 'hangup' ? '' : o.action_param }))
-  return flow
 }
 
 const problemList = computed(() => {

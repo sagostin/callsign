@@ -120,9 +120,9 @@ func TestValidateIVRFlow(t *testing.T) {
 		{"localhost url", func(f *IVRFlowData) { f.Nodes[7].Config["url"] = "http://localhost:8080/api" }, "local"},
 		{"other tenant sms number", func(f *IVRFlowData) { f.Nodes[8].Config["from"] = "+15550002222" }, "SMS numbers"},
 		{"bad regex", func(f *IVRFlowData) { f.Nodes[9].Config["value"] = "([" }, "pattern"},
-		{"platform db query", func(f *IVRFlowData) {
-			f.Nodes = append(f.Nodes, node("db", IVRNodeDatabase, map[string]interface{}{"connection": "default", "query": "SELECT * FROM users"}))
-		}, "only REST"},
+		{"retired database node", func(f *IVRFlowData) {
+			f.Nodes = append(f.Nodes, node("db", "database", map[string]interface{}{"connection": "default", "query": "SELECT * FROM users"}))
+		}, "unknown node type"},
 		{"variable outside number", func(f *IVRFlowData) {
 			f.Nodes = append(f.Nodes, node("ext", IVRNodeExternal, map[string]interface{}{"number": "${caller_input}"}))
 		}, "not a phone number"},
