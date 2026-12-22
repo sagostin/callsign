@@ -1,0 +1,264 @@
+{
+ "models": [
+  {
+   "key": "fusionpbx/yealink/t31g",
+   "name": "Yealink T31G",
+   "manufacturer": "Yealink",
+   "model": "T31G",
+   "family": "T3x",
+   "vendor": "yealink",
+   "dir": "t31g",
+   "files": [
+    "y000000000123.cfg",
+    "{$mac}.cfg"
+   ],
+   "config_type": "cfg",
+   "comment": "#",
+   "header": "#!version:1.0.0.1",
+   "description": "Yealink T31G, from FusionPBX (common y000000000123.cfg + per-device {$mac}.cfg)."
+  },
+  {
+   "key": "fusionpbx/yealink/t43u",
+   "name": "Yealink T43U",
+   "manufacturer": "Yealink",
+   "model": "T43U",
+   "family": "T4x",
+   "vendor": "yealink",
+   "dir": "t43u",
+   "files": [
+    "y000000000107.cfg",
+    "{$mac}.cfg"
+   ],
+   "config_type": "cfg",
+   "comment": "#",
+   "header": "#!version:1.0.0.1",
+   "description": "Yealink T43U, from FusionPBX (common y000000000107.cfg + per-device {$mac}.cfg)."
+  },
+  {
+   "key": "fusionpbx/yealink/t46u",
+   "name": "Yealink T46U",
+   "manufacturer": "Yealink",
+   "model": "T46U",
+   "family": "T4x",
+   "vendor": "yealink",
+   "dir": "t46u",
+   "files": [
+    "y000000000108.cfg",
+    "{$mac}.cfg"
+   ],
+   "config_type": "cfg",
+   "comment": "#",
+   "header": "#!version:1.0.0.1",
+   "description": "Yealink T46U, from FusionPBX (common y000000000108.cfg + per-device {$mac}.cfg)."
+  },
+  {
+   "key": "fusionpbx/yealink/t54w",
+   "name": "Yealink T54W",
+   "manufacturer": "Yealink",
+   "model": "T54W",
+   "family": "T5x",
+   "vendor": "yealink",
+   "dir": "t54w",
+   "files": [
+    "y000000000096.cfg",
+    "{$mac}.cfg"
+   ],
+   "config_type": "cfg",
+   "comment": "#",
+   "header": "#!version:1.0.0.1",
+   "description": "Yealink T54W, from FusionPBX (common y000000000096.cfg + per-device {$mac}.cfg)."
+  },
+  {
+   "key": "fusionpbx/yealink/t57w",
+   "name": "Yealink T57W",
+   "manufacturer": "Yealink",
+   "model": "T57W",
+   "family": "T5x",
+   "vendor": "yealink",
+   "dir": "t57w",
+   "files": [
+    "y000000000097.cfg",
+    "{$mac}.cfg"
+   ],
+   "config_type": "cfg",
+   "comment": "#",
+   "header": "#!version:1.0.0.1",
+   "description": "Yealink T57W, from FusionPBX (common y000000000097.cfg + per-device {$mac}.cfg).",
+   "fixups": [
+    {
+     "file": "{$mac}.cfg",
+     "find": "\\{\\$row\\.line_number\\}",
+     "replace": "1",
+     "why": "upstream uses $row outside a foreach in the account 1 block; replaced with line 1"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "\\$row\\.server\\.",
+     "replace": "$account.1.server.",
+     "why": "upstream uses $row.server outside a foreach; replaced with $account.1.server"
+    }
+   ]
+  },
+  {
+   "key": "fusionpbx/polycom/vvx450",
+   "name": "Poly VVX450",
+   "manufacturer": "Poly",
+   "model": "VVX450",
+   "family": "VVX4xx",
+   "vendor": "polycom",
+   "dir": "vvx450",
+   "files": [
+    "{$mac}.cfg"
+   ],
+   "config_type": "xml",
+   "description": "Poly VVX450, from FusionPBX polycom/vvx450."
+  },
+  {
+   "key": "fusionpbx/polycom/ccx500",
+   "name": "Poly CCX500",
+   "manufacturer": "Poly",
+   "model": "CCX500",
+   "family": "CCX",
+   "vendor": "polycom",
+   "dir": "ccx500",
+   "files": [
+    "{$mac}.cfg"
+   ],
+   "config_type": "xml",
+   "description": "Poly CCX500, from FusionPBX polycom/ccx500."
+  },
+  {
+   "key": "fusionpbx/grandstream/gxp21xx",
+   "name": "Grandstream GXP21xx",
+   "manufacturer": "Grandstream",
+   "model": "GXP21xx",
+   "family": "GXP21xx",
+   "vendor": "grandstream",
+   "dir": "gxp21xx",
+   "files": [
+    "{$mac}.xml"
+   ],
+   "config_type": "xml",
+   "description": "Grandstream GXP21xx, from FusionPBX grandstream/gxp21xx."
+  },
+  {
+   "key": "fusionpbx/grandstream/gxp2100",
+   "name": "Grandstream GXP2100",
+   "manufacturer": "Grandstream",
+   "model": "GXP2100",
+   "family": "GXP21xx",
+   "vendor": "grandstream",
+   "dir": "gxp2100",
+   "files": [
+    "{$mac}.xml"
+   ],
+   "config_type": "xml",
+   "description": "Grandstream GXP2100, from FusionPBX grandstream/gxp2100."
+  },
+  {
+   "key": "fusionpbx/grandstream/ht802",
+   "name": "Grandstream HT802",
+   "manufacturer": "Grandstream",
+   "model": "HT802",
+   "family": "HT80x",
+   "vendor": "grandstream",
+   "dir": "ht802",
+   "files": [
+    "{$mac}.xml"
+   ],
+   "config_type": "xml",
+   "description": "Grandstream HT802, from FusionPBX grandstream/ht802."
+  },
+  {
+   "key": "fusionpbx/cisco/spa504g",
+   "name": "Cisco SPA504G",
+   "manufacturer": "Cisco",
+   "model": "SPA504G",
+   "family": "SPA5xx",
+   "vendor": "cisco",
+   "dir": "spa504g",
+   "files": [
+    "{$mac}.xml"
+   ],
+   "config_type": "xml",
+   "description": "Cisco SPA504G, from FusionPBX cisco/spa504g.",
+   "fixups": [
+    {
+     "find": "\\$account\\.2\\.\\$display_name",
+     "replace": "$account.2.display_name",
+     "why": "upstream typo $account.2.$display_name; replaced with $account.2.display_name"
+    }
+   ]
+  },
+  {
+   "key": "fusionpbx/cisco/8841",
+   "name": "Cisco 8841",
+   "manufacturer": "Cisco",
+   "model": "8841",
+   "family": "MPP 88xx",
+   "vendor": "cisco",
+   "dir": "8841",
+   "files": [
+    "{$mac}.xml"
+   ],
+   "config_type": "xml",
+   "description": "Cisco 8841, from FusionPBX cisco/8841."
+  },
+  {
+   "key": "fusionpbx/snom/D785",
+   "name": "Snom D785",
+   "manufacturer": "Snom",
+   "model": "D785",
+   "family": "D7xx",
+   "vendor": "snom",
+   "dir": "D785",
+   "files": [
+    "{$mac}.xml"
+   ],
+   "config_type": "xml",
+   "description": "Snom D785, from FusionPBX snom/D785."
+  },
+  {
+   "key": "fusionpbx/snom/7xx",
+   "name": "Snom 7xx",
+   "manufacturer": "Snom",
+   "model": "7xx",
+   "family": "7xx",
+   "vendor": "snom",
+   "dir": "7xx",
+   "files": [
+    "{$mac}.xml"
+   ],
+   "config_type": "xml",
+   "description": "Snom 7xx, from FusionPBX snom/7xx."
+  },
+  {
+   "key": "fusionpbx/fanvil/x4u",
+   "name": "Fanvil X4U",
+   "manufacturer": "Fanvil",
+   "model": "X4U",
+   "family": "X4",
+   "vendor": "fanvil",
+   "dir": "x4u",
+   "files": [
+    "{$mac}.cfg"
+   ],
+   "config_type": "xml",
+   "description": "Fanvil X4U, from FusionPBX fanvil/x4u."
+  },
+  {
+   "key": "fusionpbx/fanvil/x3u",
+   "name": "Fanvil X3U",
+   "manufacturer": "Fanvil",
+   "model": "X3U",
+   "family": "X3",
+   "vendor": "fanvil",
+   "dir": "x3u",
+   "files": [
+    "{$mac}.cfg"
+   ],
+   "config_type": "xml",
+   "description": "Fanvil X3U, from FusionPBX fanvil/x3u."
+  }
+ ]
+}

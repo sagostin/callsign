@@ -1,0 +1,355 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<PHONE>
+	<REGISTRATION
+	{{range $i1, $row := $.LineList}}reg.{{$row.LineNumber}}.displayName="{{$row.DisplayName}}"
+		reg.{{$row.LineNumber}}.address="{{$row.UserID}}@{{$row.Server}}"
+		reg.{{$row.LineNumber}}.label="{{$row.Label}}"
+		reg.{{$row.LineNumber}}.serverFeatureControl.cf="{{$.Settings.polycom_feature_key_sync}}"
+		reg.{{$row.LineNumber}}.serverFeatureControl.dnd="{{$.Settings.polycom_feature_key_sync}}"
+		{{if isset $row.SharedLine}}reg.{{$row.LineNumber}}.type="{{$row.SharedLine}}"{{else}}reg.{{$row.LineNumber}}.type="private"{{end}}
+
+		reg.{{$row.LineNumber}}.thirdPartyName=""
+		reg.{{$row.LineNumber}}.auth.userId="{{$row.UserID}}"
+		reg.{{$row.LineNumber}}.auth.password="{{$row.Password}}"
+		{{if isset $row.LineKeys}}reg.{{$row.LineNumber}}.lineKeys="{{$row.LineKeys}}"{{else}}reg.{{$row.LineNumber}}.lineKeys="1"{{end}}
+
+		{{if isset $row.OutboundProxy}}reg.{{$row.LineNumber}}.outboundProxy.address = "{{$row.OutboundProxy}}"{{end}}
+
+		{{if isset $row.Port}}reg.{{$row.LineNumber}}.outboundProxy.port="{{$row.Port}}"{{else}}reg.{{$row.LineNumber}}.outboundProxy.port="5060"{{end}}
+
+		{{if eqs $row.Transport ""}}reg.{{$row.LineNumber}}.outboundProxy.transport="TCPOnly"{{end}}
+		{{if eqs $row.Transport "tcp"}}reg.{{$row.LineNumber}}.outboundProxy.transport="TCPOnly"{{end}}
+		{{if eqs $row.Transport "udp"}}reg.{{$row.LineNumber}}.outboundProxy.transport="UDPOnly"{{end}}
+		{{if eqs $row.Transport "tls"}}reg.{{$row.LineNumber}}.outboundProxy.transport="TLS" {{end}}
+		{{if eqs $row.Transport "dns srv"}}reg.{{$row.LineNumber}}.outboundProxy.transport="DNSnaptr"{{end}}
+
+		{{if isset $row.Server}}reg.{{$row.LineNumber}}.server.1.address="{{$row.Server}}"{{else}}reg.{{$row.LineNumber}}.server.1.address="{{$row.Server}}"{{end}}
+
+		{{if isset $row.Port}}reg.{{$row.LineNumber}}.server.1.port="{{$row.Port}}"{{else}}reg.{{$row.LineNumber}}.server.1.port="5060"{{end}}
+
+		{{if eqs $row.Transport ""}}reg.{{$row.LineNumber}}.server.1.transport="TCPOnly"{{end}}
+		{{if eqs $row.Transport "tcp"}}reg.{{$row.LineNumber}}.server.1.transport="TCPOnly"{{end}}
+		{{if eqs $row.Transport "udp"}}reg.{{$row.LineNumber}}.server.1.transport="UDPOnly"{{end}}
+		{{if eqs $row.Transport "tls"}}reg.{{$row.LineNumber}}.server.1.transport="TLS" {{end}}
+		{{if eqs $row.Transport "dns srv"}}reg.{{$row.LineNumber}}.server.1.transport="DNSnaptr"{{end}}
+
+		{{if isset $row.RegisterExpires}}reg.{{$row.LineNumber}}.server.1.expires="{{$row.RegisterExpires}}"{{else}}reg.{{$row.LineNumber}}.server.1.expires="{{$row.RegisterExpires}}"{{end}}
+
+		reg.{{$row.LineNumber}}.server.2.address="{{$row.SecondaryServer}}"
+		{{if isset $row.Port}}reg.{{$row.LineNumber}}.server.2.port="{{$row.Port}}"{{else}}reg.{{$row.LineNumber}}.server.1.port="5060"{{end}}
+
+		{{if eqs $row.Transport ""}}reg.{{$row.LineNumber}}.server.2.transport="TCPOnly"{{end}}
+		{{if eqs $row.Transport "tcp"}}reg.{{$row.LineNumber}}.server.2.transport="TCPOnly"{{end}}
+		{{if eqs $row.Transport "udp"}}reg.{{$row.LineNumber}}.server.2.transport="UDPOnly"{{end}}
+		{{if eqs $row.Transport "tls"}}reg.{{$row.LineNumber}}.server.2.transport="TLS" {{end}}
+		{{if eqs $row.Transport "dns srv"}}reg.{{$row.LineNumber}}.server.2.transport="DNSnaptr"{{end}}
+
+		{{if isset $row.RegisterExpires}}reg.{{$row.LineNumber}}.server.2.expires="{{$row.RegisterExpires}}"{{else}}reg.{{$row.LineNumber}}.server.2.expires="{{$row.RegisterExpires}}"{{end}}
+
+		{{if isset $.Settings.polycom_ring_type}}reg.{{$row.LineNumber}}.ringType="{{$.Settings.polycom_ring_type}}"{{end}}
+
+		{{if isset $.Settings.polycom_ring_type_private}}reg.{{$row.LineNumber}}.ringType.privateLine="{{$.Settings.polycom_ring_type_private}}"{{end}}
+
+{{end -}}	/>
+	<SECURITY
+		sec.srtp.enable="{{$.Settings.polycom_srtp_enable}}"
+		sec.srtp.offer="{{$.Settings.polycom_srtp_offer}}"
+		sec.srtp.require="{{$.Settings.polycom_srtp_require}}"
+		{{if isset $.Settings.polycom_root_cert}}sec.TLS.customCaCert.5="{{$.Settings.polycom_root_cert}}"{{end}}
+		{{if isset $.Settings.polycom_cert_validation}}sec.TLS.SIP.strictCertCommonNameValidation="{{$.Settings.polycom_cert_validation}}"{{end}}
+{{if isset $.Settings.polycom_provision_cert_validate -}}		device.sec.TLS.prov.strictCertCommonNameValidation.set ="1"
+		device.sec.TLS.prov.strictCertCommonNameValidation="{{$.Settings.polycom_provision_cert_validate}}"
+{{end -}}{{if isset $.Settings.polycom_platform_profile_cipher_suite -}}		device.sec.TLS.profile.cipherSuiteDefault1.set="1"
+		device.sec.TLS.profile.cipherSuiteDefault1="0"
+		device.sec.TLS.profile.cipherSuite1.set="1"
+		device.sec.TLS.profile.cipherSuite1="{{$.Settings.polycom_platform_profile_cipher_suite}}"
+{{end -}}	/>
+	<DEVICE_SETTINGS
+		device.set="1"
+		device.baseProfile.set="1"
+		device.baseProfile="Generic"
+		device.sntp.serverName="{{$.Settings.ntp_server_primary}}"
+		device.sntp.gmtOffset="{{$.Settings.polycom_gmt_offset}}"
+		device.prov.upgradeServer.set="1"
+		device.prov.upgradeServer="{{$.Settings.polycom_firmware_url_vvx450}}"
+{{if isset $.Settings.admin_password -}}		device.auth.localUserPassword.set="1"
+		device.auth.localUserPassword="{{$.Settings.admin_password}}"
+{{end -}}{{if isset $.Settings.admin_password -}}		device.auth.localAdminPassword.set="1"
+		device.auth.localAdminPassword="{{$.Settings.admin_password}}"
+{{end -}}		{{if isset $.Settings.dns_server_primary}}device.dns.serverAddress="{{$.Settings.dns_server_primary}}"{{end}}
+		{{if isset $.Settings.dns_server_secondary}}device.dns.altSrvAddress="{{$.Settings.dns_server_secondary}}"{{end}}
+{{if isset $.Settings.polycom_provision_url -}}		device.prov.serverName.set="1"
+		device.prov.serverName="{{$.Settings.polycom_provision_url}}"
+{{else -}}		device.prov.serverName.set="1"
+		device.prov.serverName="{{$.Domain}}/app/provision/"
+{{end -}}		device.prov.serverType.set="1"
+		device.prov.serverType="{{$.Settings.polycom_server_type}}"
+		device.prov.user.set="1"
+		device.prov.user="{{$.Settings.http_auth_username}}"
+		device.prov.password.set="1"
+		device.prov.password="{{$.Settings.http_auth_password}}"
+		device.prov.tagSerialNo.set="1"
+		device.prov.tagSerialNo="1"
+		device.prov.redunAttemptLimit.set="1"
+		device.prov.redunAttemptLimit="10"
+		device.prov.redunInterAttemptDelay.set="1"
+		device.prov.redunInterAttemptDelay="150"
+		device.prov.abortSWUpgradeAfterFailures.set="1"
+		device.prov.abortSWUpgradeAfterFailures="3"
+{{if isset $.Settings.polycom_syslog_server -}}		device.syslog.serverName.set="1"
+		device.syslog.serverName="{{$.Settings.polycom_syslog_server}}"
+		device.syslog.transport.set="1"
+		device.syslog.transport="{{$.Settings.polycom_syslog_transport}}"
+		device.syslog.facility.set="1"
+		device.syslog.facility="{{$.Settings.polycom_syslog_facility}}"
+		device.syslog.renderLevel.set="1"
+		device.syslog.renderLevel="{{$.Settings.polycom_syslog_renderlevel}}"
+		device.syslog.prependMac.set="1"
+		device.syslog.prependMac="{{$.Settings.polycom_syslog_prependmac}}"
+{{end -}}	/>
+	<SNTP
+		tcpIpApp.sntp.resyncPeriod="86400"
+		tcpIpApp.sntp.address="{{$.Settings.ntp_server_primary}}"
+		tcpIpApp.sntp.gmtOffset.overrideDHCP="1"
+		tcpIpApp.sntp.gmtOffset="{{$.Settings.polycom_gmt_offset}}"
+{{if truthy $.Settings.daylight_savings_enabled -}}		tcpIpApp.sntp.daylightSavings.enable="1"
+{{else -}}		tcpIpApp.sntp.daylightSavings.enable="0"
+{{end -}}		tcpIpApp.sntp.daylightSavings.fixedDayEnable="0"
+		tcpIpApp.sntp.daylightSavings.start.month="{{$.Settings.daylight_savings_start_month}}"
+		tcpIpApp.sntp.daylightSavings.start.date="{{$.Settings.daylight_savings_start_day}}"
+		tcpIpApp.sntp.daylightSavings.start.time="{{$.Settings.daylight_savings_start_time}}"
+		tcpIpApp.sntp.daylightSavings.start.dayOfWeek="1"
+		tcpIpApp.sntp.daylightSavings.start.dayOfWeek.lastInMonth="0"
+		tcpIpApp.sntp.daylightSavings.stop.month="{{$.Settings.daylight_savings_stop_month}}"
+		tcpIpApp.sntp.daylightSavings.stop.date="{{$.Settings.daylight_savings_stop_day}}"
+		tcpIpApp.sntp.daylightSavings.stop.time="{{$.Settings.daylight_savings_stop_time}}"
+		tcpIpApp.sntp.daylightSavings.stop.dayOfWeek="1"
+		tcpIpApp.sntp.daylightSavings.stop.dayOfWeek.lastInMonth="0"
+	/>
+	<DIALPLAN
+{{if truthy $.Settings.polycom_emergency_customized -}}			dialplan.routing.server.1.address="{{$.Settings.polycom_emergency_server}}"
+			dialplan.routing.server.1.port="{{$.Settings.polycom_emergency_port}}"
+{{range $i2, $number := (split $.Settings.polycom_emergency_number) -}}					dialplan.routing.emergency.{{add $i2 1}}.value="{{$number}}"
+					dialplan.routing.emergency.{{add $i2 1}}.server.1="1"
+{{end -}}{{end -}}		{{if isset $.Settings.polycom_digitmap}}dialplan.digitmap="{{$.Settings.polycom_digitmap}}"{{else}}dialplan.digitmap=""{{end}}
+		{{if isset $.Settings.polycom_digitmap_timeout}}dialplan.digitmap.timeOut="{{$.Settings.polycom_digitmap_timeout}}"{{else}}dialplan.digitmap.timeOut=""{{end}}
+	/>
+	<DEVICE_KEYS
+		attendant.uri=""
+{{if isset $.Settings.polycom_remotecallerid_automata -}}			attendant.behaviors.display.remoteCallerID.automata="{{$.Settings.polycom_remotecallerid_automata}}"
+{{else -}}			attendant.behaviors.display.remoteCallerID.automata="0"
+{{end -}}{{if isset $.Settings.polycom_remotecallerid_normal -}}			attendant.behaviors.display.remoteCallerID.normal="{{$.Settings.polycom_remotecallerid_normal}}"
+{{else -}}			attendant.behaviors.display.remoteCallerID.normal="0"
+{{end -}}{{if isset $.Settings.polycom_spontaneouscallappearances_automata -}}			attendant.behaviors.display.spontaneousCallAppearances.automata="{{$.Settings.polycom_spontaneouscallappearances_automata}}"
+{{else -}}			attendant.behaviors.display.spontaneousCallAppearances.automata="0"
+{{end -}}{{if isset $.Settings.polycom_spontaneouscallappearances_normal -}}			attendant.behaviors.display.spontaneousCallAppearances.normal="{{$.Settings.polycom_spontaneouscallappearances_normal}}"
+{{else -}}			attendant.behaviors.display.spontaneousCallAppearances.normal="0"
+{{end -}}		feature.enhancedFeatureKeys.enabled="1"
+{{range $i3, $row := (index $.Keys "line") -}}{{if or (eqs $row.Type "automata") (eqs $row.Type "normal") -}}				attendant.resourceList.{{$row.ID}}.address="{{$row.Value}}"
+				attendant.resourceList.{{$row.ID}}.callAddress=""
+				attendant.resourceList.{{$row.ID}}.label="{{$row.Label}}"
+				attendant.resourceList.{{$row.ID}}.proceedingIsRecipient="0"
+				attendant.resourceList.{{$row.ID}}.type="{{$row.Type}}"
+{{if isset $.Settings.polycom_restrict_pickup -}}					attendant.restrictPickup="{{$.Settings.polycom_restrict_pickup}}"
+{{end -}}{{else -}}{{if not (eqs $row.Type "line") -}}{{if eqs $row.Type "URL" -}}						key.{{$row.ID}}.function.prim="{{$row.Value}}"
+{{else -}}						key.{{$row.ID}}.function.prim="{{$row.Type}}"
+						key.{{$row.ID}}.subPoint.prim="{{$row.Value}}"
+{{end -}}{{end -}}{{end -}}{{end -}}	/>
+	<MULTICAST_PAGING
+		ptt.pageMode.enable="{{$.Settings.polycom_page_enable}}"
+		ptt.pageMode.group.1.label="Page All"
+	/>
+	<REMOTE_PACKET_CAPTURE
+		diags.pcap.enabled="0"
+		diags.pcap.remote.enabled="0"
+	/>
+	<GENERAL
+{{if isset $.Settings.polycom_nat_ip -}}		nat.ip="{{$.Settings.polycom_nat_ip}}"
+{{end -}}		{{if isset $.Settings.polycom_keep_alive}}nat.keepalive.interval="{{$.Settings.polycom_keep_alive}}"
+		{{else}}nat.keepalive.interval="30"{{end}}
+		voIpProt.SIP.specialEvent.checkSync.alwaysReboot="1"
+		voIpProt.SIP.requestValidation.1.method="{{$.Settings.polycom_request_validation_method}}"
+		voIpProt.SIP.requestValidation.1.request="{{$.Settings.polycom_request_validation_request}}"
+		voIpProt.SIP.alertInfo.2.class="autoAnswer"
+		voIpProt.SIP.alertInfo.2.value="answer"
+		voIpProt.server.1.failOver.reRegisterOn="1"
+		voIpProt.server.1.failOver.failRegistrationOn="1"
+		voIpProt.server.1.failOver.onlySignalWithRegistered="1"
+		voIpProt.server.1.failOver.failBack.mode="duration"
+		voIpProt.server.1.failOver.failBack.timeout="120"
+		voIpProt.server.2.failOver.reRegisterOn="1"
+		voIpProt.server.2.failOver.failRegistrationOn="1"
+		voIpProt.server.2.failOver.onlySignalWithRegistered="1"
+		voIpProt.server.2.failOver.failBack.mode="duration"
+		voIpProt.server.2.failOver.failBack.timeout="120"
+		{{if isset $.Settings.polycom_bluetooth_radio_on}}feature.bluetooth.radioOn="{{$.Settings.polycom_bluetooth_radio_on}}"{{end}}
+		feature.broadsoftUcOne.enabled="0"
+		voice.volume.persist.handset="1"
+		voice.volume.persist.handsfree="1"
+		voice.volume.persist.headset="1"
+		voice.volume.persist.usbHeadset="1"
+		voice.volume.persist.bluetooth.headset="1"
+		voice.volume.persist.usb.handsfree="1"
+		feature.nonVolatileRingerVolume.enabled="1"
+		up.headsetMode="{{$.Settings.polycom_headset_mode}}"
+		{{if isset $.Settings.polycom_analog_headset_option}}up.analogHeadsetOption="{{$.Settings.polycom_analog_headset_option}}"{{end}}
+		up.oneTouchVoiceMail="{{$.Settings.polycom_one_touch_voicemail}}"
+		exchange.server.url="0.0.0.0"
+		up.warningLevel="2"
+		call.defaultTransferType="{{$.Settings.polycom_default_transfer_method}}"
+		call.callWaiting.enable="{{$.Settings.polycom_call_waiting}}"
+		call.callWaiting.ring="beep"
+		call.callsPerLineKey="{{$.Settings.polycom_calls_per_line_key}}"
+		up.OffHookLineView.enabled="{{$.Settings.polycom_offhook_line_view_enabled}}"
+		prov.polling.enabled="{{$.Settings.polycom_provision_polling_enabled}}"
+		prov.polling.mode="{{$.Settings.polycom_provision_polling_mode}}"
+		prov.polling.period="{{$.Settings.polycom_provision_polling_period}}"
+		prov.polling.time="{{$.Settings.polycom_provision_polling_time}}"
+		prov.polling.timeRandomEnd="{{$.Settings.polycom_provision_polling_timerandomend}}"
+		feature.urlDialing.enabled="0"
+		feature.logUpload.enabled="{{$.Settings.polycom_log_upload_enabled}}"
+		powerSaving.enable="{{$.Settings.polycom_power_saving_enable}}"
+		voice.aec.hf.enable="1"
+		voice.aec.hs.enable="1"
+		dir.local.readonly="{{$.Settings.polycom_contact_list_readonly}}"
+		{{if isset $.Settings.polycom_video_enable}}video.enable="{{$.Settings.polycom_video_enable}}"{{end}}
+		{{if isset $.Settings.polycom_video_audio_call_mode}}video.callMode.default="{{$.Settings.polycom_video_audio_call_mode}}"	{{end}}
+		{{if isset $.Settings.polycom_video_audio_toggle}}feature.audioVideoToggle.enabled="{{$.Settings.polycom_video_audio_toggle}}"	{{end}}
+{{range $i4, $row := $.LineList -}}			msg.mwi.{{$row.LineNumber}}.callBackMode="contact"
+			msg.mwi.{{$row.LineNumber}}.callBack="{{$.Settings.voicemail_number}}"
+{{end -}}		{{if isset $.Settings.polycom_diversion_header}}voIpProt.SIP.header.diversion.enable="{{$.Settings.polycom_diversion_header}}"{{end}}
+		reg.1.server.1.subscribe.expires="{{$.Settings.polycom_subscribe_expires}}"
+		{{if isset $.Settings.polycom_contacts_directory}}contacts_directory="{{$.Settings.polycom_contacts_directory}}/{{$.Domain}}/"{{end}}
+		{{if isset $.Settings.polycom_pagination_enabled}}up.Pagination.enabled="{{$.Settings.polycom_pagination_enabled}}"{{end}}
+	/>
+	<ALERT_INFO
+		voIpProt.SIP.alertInfo.1.value="paging" voIpProt.SIP.alertInfo.3.class="paging"
+		voIpProt.SIP.alertInfo.2.value="autoanswer" voIpProt.SIP.alertInfo.4.class="autoanswer"
+		voIpProt.SIP.alertInfo.3.value="external" voIpProt.SIP.alertInfo.1.class="custom17"
+		voIpProt.SIP.alertInfo.4.value="internal" voIpProt.SIP.alertInfo.2.class="custom18"
+		voIpProt.SIP.alertInfo.5.value="1" voIpProt.SIP.alertInfo.3.class="custom1"
+		voIpProt.SIP.alertInfo.6.value="2" voIpProt.SIP.alertInfo.4.class="custom2"
+		voIpProt.SIP.alertInfo.7.value="3" voIpProt.SIP.alertInfo.5.class="custom3"
+		voIpProt.SIP.alertInfo.8.value="4" voIpProt.SIP.alertInfo.6.class="custom4"
+		voIpProt.SIP.alertInfo.9.value="5" voIpProt.SIP.alertInfo.7.class="custom5"
+		voIpProt.SIP.alertInfo.10.value="6" voIpProt.SIP.alertInfo.8.class="custom6"
+		voIpProt.SIP.alertInfo.11.value="7" voIpProt.SIP.alertInfo.9.class="custom7"
+		voIpProt.SIP.alertInfo.12.value="8" voIpProt.SIP.alertInfo.10.class="custom8"
+		voIpProt.SIP.alertInfo.13.value="9" voIpProt.SIP.alertInfo.11.class="custom9"
+		voIpProt.SIP.alertInfo.14.value="10" voIpProt.SIP.alertInfo.12.class="custom10"
+		voIpProt.SIP.alertInfo.15.value="11" voIpProt.SIP.alertInfo.13.class="custom11"
+		voIpProt.SIP.alertInfo.16.value="12" voIpProt.SIP.alertInfo.14.class="custom12"
+		voIpProt.SIP.alertInfo.17.value="13" voIpProt.SIP.alertInfo.17.class="custom13"
+		voIpProt.SIP.alertInfo.18.value="14" voIpProt.SIP.alertInfo.18.class="custom14"
+		voIpProt.SIP.alertInfo.20.value="15" voIpProt.SIP.alertInfo.16.class="custom15"
+		voIpProt.SIP.alertInfo.21.value="16" voIpProt.SIP.alertInfo.16.class="custom16"
+		voIpProt.SIP.alertInfo.22.value="17" voIpProt.SIP.alertInfo.16.class="custom17"
+		voIpProt.SIP.alertInfo.23.value="18" voIpProt.SIP.alertInfo.16.class="custom18"
+		/>
+	<RING_TONES
+		se.rt.custom1.ringer="ringer1"
+		se.rt.custom1.type="ring"
+		se.rt.custom2.ringer="ringer2"
+		se.rt.custom2.type="ring"
+		se.rt.custom3.ringer="ringer3"
+		se.rt.custom3.type="ring"
+		se.rt.custom4.ringer="ringer4"
+		se.rt.custom4.type="ring"
+		se.rt.custom5.ringer="ringer5"
+		se.rt.custom5.type="ring"
+		se.rt.custom6.ringer="ringer6"
+		se.rt.custom6.type="ring"
+		se.rt.custom7.ringer="ringer7"
+		se.rt.custom7.type="ring"
+		se.rt.ringer8.ringer="ringer8"
+		se.rt.custom8.type="ring"
+		se.rt.custom9.ringer="ringer9"
+		se.rt.custom9.type="ring"
+		se.rt.custom10.ringer="ringer10"
+		se.rt.custom10.type="ring"
+		se.rt.custom11.ringer="ringer11"
+		se.rt.custom11.type="ring"
+		se.rt.custom12.ringer="ringer12"
+		se.rt.custom12.type="ring"
+		se.rt.custom13.ringer="ringer13"
+		se.rt.custom13.type="ring"
+		se.rt.custom14.ringer="ringer14"
+		se.rt.custom14.type="ring"
+		se.rt.custom15.ringer="ringer15"
+		se.rt.custom15.type="ring"
+		se.rt.custom16.ringer="ringer16"
+		se.rt.custom16.type="ring"
+		se.rt.custom17.ringer="ringer1"
+		se.rt.custom17.type="ring"
+		se.rt.custom18.ringer="ringer5"
+		se.rt.custom18.type="ring"
+	/>
+	<SOFT_KEYS
+		softkey.1.label="VMTransfer"
+		softkey.1.action="^*99$P1N4$$Trefer$"
+		softkey.1.enable="1"
+		softkey.1.use.active="1"
+{{if isset $.Settings.polycom_softkey_1_precede -}}		softkey.1.precede="{{$.Settings.polycom_softkey_1_precede}}"
+		{{else}}softkey.1.precede="0"
+{{end -}}		efk.efkprompt.1.label="Voice Mail ID to transfer to:"
+		efk.efkprompt.1.status="1"
+		efk.efkprompt.1.type="numeric"
+{{if isset $.Settings.polycom_intercom_enable -}}		softkey.2.label="Intercom"
+		softkey.2.action="^*8$P2N4$$Tinvite$"
+		softkey.2.enable="1"
+		softkey.2.use.idle="1"
+		efk.efkprompt.2.label="Enter destination"
+		efk.efkprompt.2.status="1"
+		efk.efkprompt.2.type="numeric"
+		efk.efkprompt.2.userfeedback="visible"
+		efk.efkprompt.2.digitmatching="none"
+{{end -}}{{if isset $.Settings.polycom_pickup_enable -}}		softkey.3.label="Pick up"
+		softkey.3.action="^**$P3N4$$Tinvite$"
+		softkey.3.enable="1"
+		softkey.3.use.idle="1"
+		efk.efkprompt.3.label="Enter ext to intercept"
+		efk.efkprompt.3.status="1"
+		efk.efkprompt.3.type="numeric"
+		efk.efkprompt.3.userfeedback="visible"
+		efk.efkprompt.3.digitmatching="none"
+{{end -}}		{{if isset $.Settings.polycom_softkey_do_not_disturb}}softkey.feature.doNotDisturb="{{$.Settings.polycom_softkey_do_not_disturb}}"{{end}}
+		{{if isset $.Settings.polycom_softkey_forward}}softkey.feature.forward="{{$.Settings.polycom_softkey_forward}}"{{end}}
+		{{if isset $.Settings.polycom_softkey_newcall}}softkey.feature.newcall="{{$.Settings.polycom_softkey_newcall}}"{{end}}
+		{{if isset $.Settings.polycom_softkey_directories}}softkey.feature.directories="{{$.Settings.polycom_softkey_directories}}"{{end}}
+{{if isset $.Settings.polycom_basic_call_management_redundant -}}		softkey.feature.basicCallManagement.redundant="{{$.Settings.polycom_basic_call_management_redundant}}"
+		efk.softkey.alignleft="1"
+{{end -}}	/>
+	<HOME_SCREEN
+		{{if isset $.Settings.polycom_homescreen_do_not_disturb}}homeScreen.doNotDisturb.enable="{{$.Settings.polycom_homescreen_do_not_disturb}}"{{end}}
+		{{if isset $.Settings.polycom_homescreen_forward}}homeScreen.forward.enable="{{$.Settings.polycom_homescreen_forward}}"{{end}}
+		{{if isset $.Settings.polycom_homescreen_directories}}homeScreen.directories.enable="{{$.Settings.polycom_homescreen_directories}}"{{end}}
+		homeScreen.intercom.enable="0"
+	/>
+	<USB
+		feature.callRecording.enabled="0"
+	/>
+	<LANGUAGE
+		lcl.ml.lang="{{$.Settings.polycom_display_language}}"
+	/>
+
+	<NETWORK_SETTINGS
+{{if isset $.Settings.polycom_dns_server -}}		device.dns.serverAddress.set="1"
+		device.dns.serverAddress="{{$.Settings.polycom_dns_server}}"
+{{end -}}{{if isset $.Settings.polycom_dns_alt_server -}}		device.dns.altSrvAddress.set="1"
+		device.dns.altSrvAddress="{{$.Settings.polycom_dns_alt_server}}"
+{{end -}}{{if isset $.Settings.polycom_boot_server_option -}}		device.dhcp.bootSrvUseOpt.set="1"
+		device.dhcp.bootSrvUseOpt="{{$.Settings.polycom_boot_server_option}}"
+{{end -}}{{if isset $.Settings.polycom_lldp_enabled -}}		device.net.lldpEnabled.set="1"
+		device.net.lldpEnabled="{{$.Settings.polycom_lldp_enabled}}"
+{{end -}}{{if isset $.Settings.polycom_cdp_enabled -}}		device.net.cdpEnabled.set="1"
+		device.net.cdpEnabled="{{$.Settings.polycom_cdp_enabled}}"
+{{end -}}{{if isset $.Settings.polycom_dhcp_vlan_discovery -}}		device.dhcp.dhcpVlanDiscUseOpt.set="1"
+		device.dhcp.dhcpVlanDiscUseOpt="{{$.Settings.polycom_dhcp_vlan_discovery}}"
+{{end -}}	/>
+
+	<BG
+{{if isset $.Settings.polycom_background_url -}}		bg.background.enabled="1"
+		bg.color.selection="2,1"
+		bg.color.bm.1.name="{{$.Settings.polycom_background_url}}"
+{{end -}}	/>
+</PHONE>

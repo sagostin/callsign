@@ -2,467 +2,320 @@
   <div class="view-header">
     <div class="header-left">
       <button class="back-link" @click="$router.push('/admin/devices/templates')">← Back to Templates</button>
-      <h2>{{ isNew ? 'New Master Template' : 'Edit Template: Yealink T54W' }}</h2>
+      <h2>{{ isNew ? 'New Template' : (form.name || 'Template') }}</h2>
+      <div v-if="!isNew && loaded" class="badges">
+        <span v-if="readOnly" class="badge badge-neutral">System template (read-only)</span>
+        <span v-else class="badge badge-info">Your template</span>
+        <span v-if="template.source_key" class="badge badge-info" :title="template.source_key">Imported from FusionPBX</span>
+        <span v-if="template.modified" class="badge badge-warn">Changed from original</span>
+        <span v-if="template.update_available" class="badge badge-warn">Newer original available</span>
+        <span v-if="template.device_count" class="badge badge-neutral">{{ template.device_count }} device{{ template.device_count === 1 ? '' : 's' }}</span>
+      </div>
     </div>
     <div class="header-actions">
-      <button class="btn-primary" @click="saveTemplate" :disabled="saving">Save Changes</button>
+      <button v-if="!isNew && loaded" class="btn-secondary" :disabled="copying" @click="makeCopy">
+        {{ copying ? 'Copying…' : 'Make a copy' }}
+      </button>
+      <button v-if="!readOnly" class="btn-primary" :disabled="saving || !dirty || !form.name.trim()" @click="saveTemplate">
+        {{ saving ? 'Saving…' : (isNew ? 'Create template' : 'Save changes') }}
+      </button>
     </div>
   </div>
 
-  <div class="template-editor">
-    <div class="editor-sidebar">
-      <div class="section-title">Configuration</div>
-      
+  <div v-if="loadError" class="load-error">{{ loadError }}</div>
+
+  <div v-else class="template-editor">
+    <aside class="editor-sidebar">
       <div class="form-group">
-        <label>Template Name</label>
-        <input type="text" class="input-field" v-model="form.name">
+        <label for="tpl-name">Name</label>
+        <input id="tpl-name" v-model="form.name" type="text" class="input-field" :disabled="readOnly">
       </div>
-
       <div class="form-group">
-         <label>Scope</label>
-          <div class="radio-group">
-            <label class="radio-label">
-              <input type="radio" name="scope" value="global" v-model="form.scope"> Global (Master)
-            </label>
-            <label class="radio-label">
-              <input type="radio" name="scope" value="tenant" v-model="form.scope"> Tenant Specific
-            </label>
-          </div>
+        <label for="tpl-desc">Description</label>
+        <textarea id="tpl-desc" v-model="form.description" rows="2" class="input-field" :disabled="readOnly"></textarea>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label for="tpl-mfr">Manufacturer</label>
+          <input id="tpl-mfr" v-model="form.manufacturer" type="text" class="input-field" :disabled="readOnly" placeholder="Yealink">
+        </div>
+        <div class="form-group">
+          <label for="tpl-model">Model</label>
+          <input id="tpl-model" v-model="form.model" type="text" class="input-field" :disabled="readOnly" placeholder="T54W">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label for="tpl-family">Family</label>
+          <input id="tpl-family" v-model="form.family" type="text" class="input-field" :disabled="readOnly" placeholder="T5x">
+        </div>
+        <div class="form-group">
+          <label for="tpl-type">File type</label>
+          <select id="tpl-type" v-model="form.config_type" class="input-field" :disabled="readOnly">
+            <option value="cfg">cfg (text)</option>
+            <option value="xml">xml</option>
+            <option value="json">json</option>
+          </select>
+        </div>
+      </div>
+      <label class="check-row">
+        <input v-model="form.enabled" type="checkbox" :disabled="readOnly">
+        <span>Enabled</span>
+      </label>
+
+      <p v-if="readOnly" class="hint">
+        System templates are shared by every tenant. Make a copy to change one; the copy stays linked to the
+        original so you can compare them.
+      </p>
+      <p v-else-if="template.source_key" class="hint">
+        Copied from <code>{{ template.source_key }}</code>. Use <strong>Compare</strong> to see what you changed.
+      </p>
+    </aside>
+
+    <section class="editor-main">
+      <div class="tabs" role="tablist">
+        <button role="tab" :aria-selected="tab === 'edit'" :class="{ active: tab === 'edit' }" @click="tab = 'edit'">
+          {{ readOnly ? 'Template' : 'Edit' }}
+        </button>
+        <button
+          v-if="canCompare" role="tab" :aria-selected="tab === 'compare'"
+          :class="{ active: tab === 'compare' }" @click="tab = 'compare'"
+        >Compare</button>
+        <button role="tab" :aria-selected="tab === 'help'" :class="{ active: tab === 'help' }" @click="tab = 'help'">Variables</button>
       </div>
 
-       <div class="form-group">
-        <label>Firmware Version</label>
-         <input type="text" class="input-field" v-model="form.firmwareVersion">
-      </div>
-      
-      <div class="divider"></div>
-      
-      <div class="toggle-row">
-        <span>Raw Config Mode</span>
-        <label class="switch">
-          <input type="checkbox" v-model="rawMode">
-          <span class="slider round"></span>
-        </label>
-      </div>
-
-    </div>
-
-    <div class="editor-main">
-      <div class="code-editor" v-if="rawMode">
-        <div class="editor-header">yealink_common.cfg</div>
-        <textarea class="code-area" spellcheck="false" v-model="form.configContent"></textarea>
+      <div v-show="tab === 'edit'" class="code-editor">
+        <div class="editor-header">
+          <span>{{ lineCount }} lines · Go template</span>
+          <span v-if="dirty && !readOnly" class="unsaved">Unsaved changes</span>
+        </div>
+        <textarea
+          v-model="form.config_template"
+          class="code-area"
+          spellcheck="false"
+          :readonly="readOnly"
+          aria-label="Template content"
+          @keydown.tab.prevent="insertTab"
+        ></textarea>
       </div>
 
-      <div class="visual-editor" v-else>
-         <div class="visual-section">
-            <h3>Programmable Keys (BLF / Line)</h3>
-            <p class="text-muted mb-md">Click a key to configure its function.</p>
-            
-            <div class="phone-faceplate">
-               <div class="screen-area">
-                  <div class="screen-content">
-                     <div class="status-bar">12:30 PM</div>
-                     <div class="idle-text">CallSign</div>
-                  </div>
-               </div>
-               
-               <div class="keys-grid left">
-                  <button 
-                    v-for="i in 6" :key="'l'+i" 
-                    class="line-key" 
-                    :class="{ configured: keys['l'+i] }"
-                    @click="editKey('l'+i)"
-                  >
-                    <div class="key-led" :class="{ 'on': keys['l'+i] }"></div>
-                    <span class="key-label">{{ getKeyLabel('l'+i) }}</span>
-                  </button>
-               </div>
-               
-               <div class="keys-grid right">
-                  <button 
-                    v-for="i in 6" :key="'r'+i" 
-                    class="line-key" 
-                    :class="{ configured: keys['r'+i] }"
-                    @click="editKey('r'+i)"
-                  >
-                    <span class="key-label">{{ getKeyLabel('r'+i) }}</span>
-                    <div class="key-led" :class="{ 'on': keys['r'+i] }"></div>
-                  </button>
-               </div>
-            </div>
-         </div>
-
-         <div class="config-panel" v-if="selectedKey">
-            <h4>Configure Key: {{ selectedKey }}</h4>
-            <div class="form-group">
-               <label>Type</label>
-               <select v-model="keys[selectedKey].type" class="input-field">
-                  <option value="line">Line</option>
-                  <option value="blf">BLF (Busy Lamp Field)</option>
-                  <option value="speed_dial">Speed Dial</option>
-                  <option value="park">Call Park</option>
-               </select>
-            </div>
-            <div class="form-group">
-               <label>Label</label>
-               <input type="text" v-model="keys[selectedKey].label" class="input-field">
-            </div>
-            <div class="form-group" v-if="keys[selectedKey].type !== 'line'">
-               <label>Value / Extension</label>
-               <input type="text" v-model="keys[selectedKey].value" class="input-field">
-            </div>
-            <button class="btn-secondary small" @click="selectedKey = null">Done</button>
-         </div>
-
-         <div class="visual-section mt-lg">
-            <h3>Common Settings</h3>
-            <div class="form-grid">
-               <div class="form-group">
-                 <label>Screen Saver Wait Time (min)</label>
-                  <input type="number" class="input-field" v-model.number="form.screenSaverWait">
-               </div>
-               <div class="form-group">
-                 <label>Backlight Active Level</label>
-                  <input type="range" class="range-input" min="1" max="10" v-model.number="form.backlightLevel">
-               </div>
-               <div class="form-group">
-                 <label>Time Format</label>
-                  <select class="input-field" v-model="form.timeFormat">
-                     <option value="12">12 Hour</option>
-                     <option value="24">24 Hour</option>
-                  </select>
-               </div>
-            </div>
-         </div>
-         <div class="visual-section mt-lg">
-            <h3>Advanced Parameters</h3>
-            <p class="text-muted mb-md">Add custom provisioning parameters not covered above.</p>
-            <div class="custom-params">
-               <div class="param-row header">
-                  <span class="col-key">Parameter</span>
-                  <span class="col-val">Value</span>
-                  <span class="col-act"></span>
-               </div>
-               <div class="param-row" v-for="(val, key) in customParams" :key="key">
-                  <input class="input-field small" :value="key" readonly>
-                  <input class="input-field small" :value="val" @input="updateParam(key, $event.target.value)">
-                  <button class="btn-icon text-bad" @click="removeParam(key)">×</button>
-               </div>
-               <div class="param-row new">
-                  <input class="input-field small" placeholder="e.g. features.bluetooth_enable" v-model="newParamKey">
-                  <input class="input-field small" placeholder="1" v-model="newParamVal">
-                  <button class="btn-secondary small" @click="addParam">Add</button>
-               </div>
-            </div>
-         </div>
+      <div v-if="tab === 'compare' && canCompare" class="pane">
+        <TemplateDiff
+          :template-id="template.id"
+          :has-source="!!template.source_key"
+          :has-parent="!!template.parent_id"
+          :is-original="readOnly"
+          :version="diffVersion"
+        />
       </div>
-    </div>
+
+      <div v-if="tab === 'help'" class="pane help">
+        <p>Templates use Go <code>text/template</code> syntax. The data is the device being provisioned:</p>
+        <table class="vars">
+          <tbody>
+            <tr><td><code v-pre>{{$.MAC}}</code></td><td>Device MAC (lower case, no separators)</td></tr>
+            <tr><td><code v-pre>{{$.Domain}}</code>, <code v-pre>{{$.Server}}</code></td><td>Tenant domain / SIP server</td></tr>
+            <tr><td><code v-pre>{{range $i, $row := $.LineList}}…{{end}}</code></td><td>Each SIP line, in order</td></tr>
+            <tr><td><code>$row.UserID</code>, <code>$row.AuthUser</code>, <code>$row.Password</code></td><td>Line credentials</td></tr>
+            <tr><td><code>$row.DisplayName</code>, <code>$row.Label</code>, <code>$row.Server</code>, <code>$row.Port</code>, <code>$row.Transport</code></td><td>Line display and server</td></tr>
+            <tr><td><code>(index $.Lines 1).Password</code></td><td>A specific line</td></tr>
+            <tr><td><code v-pre>{{range $i, $k := index $.Keys "line"}}</code></td><td>BLF / speed-dial keys: <code>$k.ID</code>, <code>$k.Type</code>, <code>$k.Value</code>, <code>$k.Label</code></td></tr>
+            <tr><td><code>$.Settings.yealink_time_format</code></td><td>Vendor settings: FusionPBX defaults, overridden by the device profile's config overrides</td></tr>
+          </tbody>
+        </table>
+        <p>Helpers: <code>isset</code>, <code>truthy</code>, <code>eqs</code>, <code>numlt/numle/numgt/numge</code>,
+          <code>add/sub/mul</code>, <code>upper/lower/replace</code>, <code>substr</code>, <code>seq</code>.</p>
+      </div>
+    </section>
   </div>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
-import { useRoute } from 'vue-router'
+import { ref, computed, watch, inject, onMounted, onBeforeUnmount } from 'vue'
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { deviceTemplatesAPI } from '@/services/api'
+import TemplateDiff from '@/components/devices/TemplateDiff.vue'
 
+const toast = inject('toast')
 const route = useRoute()
+const router = useRouter()
+
 const isNew = computed(() => route.params.id === 'new')
-
+const template = ref({})
+const loaded = ref(false)
+const loadError = ref('')
 const saving = ref(false)
+const copying = ref(false)
+const tab = ref('edit')
+const diffVersion = ref(0)
 
-const rawMode = ref(false) // Default to Visual
-
-const selectedKey = ref(null)
-
-const form = ref({
-    name: 'Standard Yealink T54W',
-    scope: 'global',
-    firmwareVersion: '96.85.0.5',
-    configContent: `#!version:1.0.0.1
-#Enable or disable the phone to save the local call log; 0-Disabled, 1-Enabled (default);
-features.save_call_log = 1
-
-#Configure the return code when the refuse a call; 404, 480, 486 (default);
-features.call_refuse_code = 486
-
-auto_provision.pnp_enable = 1
-auto_provision.custom.protect = 1
-
-account.1.enable = 1
-account.1.label = %NULL%
-account.1.display_name = %NULL%
-account.1.auth_name = %NULL%
-account.1.password = %NULL%`,
-    timeFormat: '12',
-    screenSaverWait: 5,
-    backlightLevel: 8,
+const emptyForm = () => ({
+  name: '', description: '', manufacturer: '', model: '', family: '',
+  config_type: 'cfg', enabled: true, config_template: '',
 })
-const keys = ref({
-   'l1': { type: 'line', label: 'Line 1', value: '1' },
-   'l2': { type: 'line', label: 'Line 2', value: '2' },
-   'r1': { type: 'blf', label: 'Bob J.', value: '1002' },
-})
+const form = ref(emptyForm())
+const saved = ref(JSON.stringify(form.value))
 
-const editKey = (keyId) => {
-   if (!keys.value[keyId]) {
-      keys.value[keyId] = { type: 'speed_dial', label: 'New Key', value: '' }
-   }
-   selectedKey.value = keyId
+const readOnly = computed(() => !isNew.value && loaded.value && template.value.tenant_id == null)
+const canCompare = computed(() => !isNew.value && (template.value.source_key || template.value.parent_id))
+const dirty = computed(() => JSON.stringify(form.value) !== saved.value)
+const lineCount = computed(() => form.value.config_template ? form.value.config_template.split('\n').length : 0)
+
+function fill(t) {
+  template.value = t
+  form.value = {
+    name: t.name || '', description: t.description || '', manufacturer: t.manufacturer || '',
+    model: t.model || '', family: t.family || '', config_type: t.config_type || 'cfg',
+    enabled: t.enabled !== false, config_template: t.config_template || '',
+  }
+  saved.value = JSON.stringify(form.value)
 }
 
-const getKeyLabel = (keyId) => {
-   return keys.value[keyId]?.label || 'Empty'
+async function load() {
+  loadError.value = ''
+  loaded.value = false
+  tab.value = 'edit'
+  if (isNew.value) {
+    template.value = {}
+    form.value = emptyForm()
+    saved.value = JSON.stringify(form.value)
+    loaded.value = true
+    return
+  }
+  try {
+    const res = await deviceTemplatesAPI.get(route.params.id)
+    fill(res.data)
+    loaded.value = true
+    if (route.query.tab === 'compare' && canCompare.value) tab.value = 'compare'
+  } catch (e) {
+    loadError.value = e.message || 'Template not found'
+  }
 }
 
-const customParams = ref({
-   'features.bluetooth_enable': '1',
-   'network.pc_port.enable': '0'
-})
-const newParamKey = ref('')
-const newParamVal = ref('')
-
-const addParam = () => {
-   if (newParamKey.value) {
-      customParams.value[newParamKey.value] = newParamVal.value
-      newParamKey.value = ''
-      newParamVal.value = ''
-   }
-}
-const removeParam = (key) => delete customParams.value[key]
-const updateParam = (key, val) => customParams.value[key] = val
-
-const saveTemplate = async () => {
-    saving.value = true
-    try {
-        const payload = {
-            name: form.value.name,
-            scope: form.value.scope,
-            firmware_version: form.value.firmwareVersion,
-            config_content: form.value.configContent,
-            time_format: form.value.timeFormat,
-            screen_saver_wait: form.value.screenSaverWait,
-            backlight_level: form.value.backlightLevel,
-            keys: keys.value,
-            custom_params: customParams.value,
-        }
-        if (isNew.value) {
-            await deviceTemplatesAPI.create(payload)
-        } else {
-            await deviceTemplatesAPI.update(route.params.id, payload)
-        }
-    } catch (err) {
-        console.error('Failed to save template:', err)
-    } finally {
-        saving.value = false
+async function saveTemplate() {
+  saving.value = true
+  try {
+    if (isNew.value) {
+      const res = await deviceTemplatesAPI.create({ ...form.value })
+      saved.value = JSON.stringify(form.value)
+      toast?.success('Template created')
+      router.replace(`/admin/devices/templates/${res.data.id}`)
+    } else {
+      const res = await deviceTemplatesAPI.update(template.value.id, { ...form.value })
+      fill({ ...template.value, ...res.data })
+      diffVersion.value++
+      toast?.success('Template saved')
     }
+  } catch (e) {
+    toast?.error(e.message, 'Could not save template')
+  } finally {
+    saving.value = false
+  }
 }
+
+async function makeCopy() {
+  if (dirty.value && !readOnly.value && !confirm('Copy the saved version? Your unsaved changes are not included.')) return
+  copying.value = true
+  try {
+    const res = await deviceTemplatesAPI.create({ clone_from_id: template.value.id, name: `${template.value.name} (copy)` })
+    toast?.success('Copy created — you can edit it now')
+    router.push(`/admin/devices/templates/${res.data.id}`)
+  } catch (e) {
+    toast?.error(e.message, 'Could not copy template')
+  } finally {
+    copying.value = false
+  }
+}
+
+function insertTab(e) {
+  if (readOnly.value) return
+  const el = e.target
+  const { selectionStart: s, selectionEnd: end } = el
+  const v = form.value.config_template
+  form.value.config_template = v.slice(0, s) + '\t' + v.slice(end)
+  requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = s + 1 })
+}
+
+const beforeUnload = (e) => {
+  if (dirty.value && !readOnly.value) { e.preventDefault(); e.returnValue = '' }
+}
+onMounted(() => window.addEventListener('beforeunload', beforeUnload))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
+onBeforeRouteLeave(() => {
+  if (dirty.value && !readOnly.value && !saving.value) {
+    return confirm('Leave without saving your changes?')
+  }
+})
+
+watch(() => route.params.id, (id) => { if (id) load() }, { immediate: true })
 </script>
 
 <style scoped>
-.header-left {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
+.view-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: var(--spacing-lg); }
+.header-left { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.header-left h2 { margin: 0; }
+.header-actions { display: flex; gap: 8px; flex-shrink: 0; }
 .back-link {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 0;
-  font-size: var(--text-xs);
-  text-align: left;
+  background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 0;
+  font-size: var(--text-xs); text-align: left;
 }
 .back-link:hover { text-decoration: underline; color: var(--primary-color); }
+.badges { display: flex; flex-wrap: wrap; gap: 6px; }
 
-.view-header {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: var(--spacing-lg);
+.load-error {
+  padding: 24px; border: 1px solid var(--border-color); border-radius: var(--radius-md);
+  background: var(--status-bad-subtle); color: var(--status-bad);
 }
 
-.template-editor {
-  display: grid;
-  grid-template-columns: 300px 1fr;
-  gap: var(--spacing-lg);
-  height: calc(100vh - 200px);
-}
+.template-editor { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--spacing-lg); min-height: calc(100vh - 220px); }
+@media (max-width: 960px) { .template-editor { grid-template-columns: 1fr; } }
 
 .editor-sidebar {
-  background: white;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: var(--spacing-lg);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-lg);
+  background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md);
+  padding: var(--spacing-lg); display: flex; flex-direction: column; gap: 14px; align-self: start;
 }
+.form-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.form-group label { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.input-field {
+  padding: 8px; border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+  font-size: var(--text-sm); background: var(--bg-card); color: var(--text-main); width: 100%; box-sizing: border-box;
+}
+.input-field:disabled { background: var(--bg-app); color: var(--text-muted); }
+.check-row { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text-main); }
+.hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+.hint code { font-size: 11px; }
 
 .editor-main {
-  background: white;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
+  background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md);
+  display: flex; flex-direction: column; min-width: 0; overflow: hidden;
 }
-
-.section-title { font-weight: 700; color: var(--text-primary); font-size: var(--text-sm); }
-
-.form-group { display: flex; flex-direction: column; gap: 6px; }
-
-label {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--text-muted);
+.tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--border-color); background: var(--bg-app); }
+.tabs button {
+  background: none; border: none; border-bottom: 2px solid transparent; padding: 10px 14px;
+  font-size: 13px; font-weight: 500; color: var(--text-muted); cursor: pointer; margin-bottom: -1px;
 }
+.tabs button.active { color: var(--primary-color); border-bottom-color: var(--primary-color); }
+.tabs button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
 
-.input-field {
-  padding: 8px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-}
-
-.divider { height: 1px; background: var(--border-color); }
-
-.toggle-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-/* Switch */
-.switch { position: relative; display: inline-block; width: 40px; height: 24px; }
-.switch input { opacity: 0; width: 0; height: 0; }
-.slider {
-  position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
-  background-color: var(--border-color); transition: .4s;
-}
-.slider:before {
-  position: absolute; content: ""; height: 16px; width: 16px; left: 4px; bottom: 4px;
-  background-color: white; transition: .4s;
-}
-input:checked + .slider { background-color: var(--primary-color); }
-input:checked + .slider:before { transform: translateX(16px); }
-.slider.round { border-radius: 34px; }
-.slider.round:before { border-radius: 50%; }
-
-/* Code Editor */
-.code-editor { flex: 1; display: flex; flex-direction: column; }
+.code-editor { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .editor-header {
-  background: var(--bg-app);
-  padding: 8px 16px;
-  font-family: monospace;
-  font-size: 12px;
-  border-bottom: 1px solid var(--border-color);
-  color: var(--text-muted);
+  display: flex; justify-content: space-between; padding: 6px 16px; font-size: 12px;
+  color: var(--text-muted); border-bottom: 1px solid var(--border-color);
 }
+.unsaved { color: var(--status-warn); font-weight: 600; }
 .code-area {
-  flex: 1;
-  background: #1e1e1e;
-  color: #d4d4d4;
-  font-family: 'Fira Code', monospace;
-  font-size: 13px;
-  line-height: 1.5;
-  padding: 16px;
-  border: none;
-  resize: none;
-  outline: none;
-  overflow-y: auto;
+  flex: 1; min-height: 60vh; background: #1e1e1e; color: #d4d4d4;
+  font-family: 'Fira Code', ui-monospace, monospace; font-size: 13px; line-height: 1.5;
+  padding: 16px; border: none; resize: none; outline: none; tab-size: 4; white-space: pre; overflow: auto;
 }
+.code-area[readonly] { color: #bdbdbd; }
 
-.visual-editor { padding: 24px; overflow-y: auto; height: 100%; }
-.visual-group { margin-top: 24px; border: 1px solid var(--border-color); padding: 16px; border-radius: var(--radius-sm); }
-.radio-group { display: flex; gap: 12px; }
-.radio-label { display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 500; text-transform: none; color: var(--text-main); }
-
-.btn-primary {
-  background-color: var(--primary-color);
-  color: white;
-  border: none;
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.inheritance-info {
-  background: #EFF6FF; border: 1px solid #BFDBFE; color: #1E40AF;
-  padding: 8px; border-radius: 4px; display: flex; gap: 8px; align-items: start;
-}
-.text-xs { font-size: 11px; margin: 0; }
-
-/* Visual Editor Styles */
-.visual-section { margin-bottom: 32px; }
-.mb-md { margin-bottom: 16px; }
-.mt-lg { margin-top: 32px; }
-
-.phone-faceplate {
-  background: #262626;
-  border-radius: 12px;
-  padding: 20px;
-  width: 320px;
-  position: relative;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.2);
-  display: flex;
-  justify-content: space-between;
-}
-
-.screen-area {
-  position: absolute; left: 60px; right: 60px; top: 20px; bottom: 20px;
-  background: #1a1a1a;
-  border: 2px solid #444;
-  border-radius: 4px;
-  display: flex; align-items: center; justify-content: center;
-}
-.screen-content { color: #555; text-align: center; }
-.status-bar { font-size: 10px; margin-bottom: 4px; }
-.idle-text { font-weight: 700; color: #777; }
-
-.keys-grid {
-   display: flex; flex-direction: column; gap: 12px; z-index: 10;
-}
-
-.line-key {
-   display: flex; align-items: center; gap: 6px;
-   background: #333; border: 1px solid #444;
-   padding: 4px 8px; border-radius: 4px;
-   cursor: pointer;
-   color: #aaa;
-   font-size: 10px;
-   width: 50px;
-   height: 32px;
-   transition: all 0.2s;
-}
-.line-key:hover { background: #444; color: white; }
-.line-key.configured { border-color: var(--primary-color); color: white; }
-
-.key-led { width: 6px; height: 6px; border-radius: 50%; background: #111; border: 1px solid #555; }
-.key-led.on { background: #10b981; border-color: #059669; box-shadow: 0 0 4px #10b981; }
-
-.key-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 38px; }
-
-.config-panel {
-   background: #f8fafc;
-   border: 1px solid var(--border-color);
-   padding: 16px;
-   border-radius: var(--radius-sm);
-   margin-top: 16px;
-   max-width: 400px;
-}
-.config-panel h4 { font-size: 14px; font-weight: 600; margin-bottom: 12px; }
-
-.btn-secondary.small { padding: 4px 12px; font-size: 12px; }
-.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-
-.custom-params { display: flex; flex-direction: column; gap: 8px; max-width: 600px; }
-.param-row { display: grid; grid-template-columns: 1fr 1fr 40px; gap: 8px; align-items: center; }
-.param-row.header { font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; margin-bottom: 4px; }
-.input-field.small { padding: 6px 8px; font-size: 12px; }
-.btn-icon { background: none; border: none; cursor: pointer; font-size: 16px; display: flex; align-items: center; justify-content: center; }
-.text-bad { color: var(--status-bad); }
+.pane { padding: 16px; overflow: auto; }
+.help { font-size: 13px; color: var(--text-main); line-height: 1.6; }
+.help p { margin: 0 0 12px; }
+.vars { border-collapse: collapse; width: 100%; margin-bottom: 12px; }
+.vars td { padding: 6px 8px; border-bottom: 1px solid var(--border-color); vertical-align: top; }
+.vars td:first-child { width: 45%; }
+.help code { font-size: 12px; background: var(--bg-app); padding: 1px 4px; border-radius: 3px; }
 </style>

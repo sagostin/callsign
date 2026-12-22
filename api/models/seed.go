@@ -175,6 +175,7 @@ func RunSeeds(db *gorm.DB) error {
 		SeedDefaultOutboundRoutes,
 		SeedDefaultSounds,
 		SeedDefaultChatplans,
+		SeedSystemDeviceTemplates,
 	}
 
 	for _, seedFunc := range seedFuncs {

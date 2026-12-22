@@ -3,52 +3,72 @@
     <div class="header-content">
       <button class="back-link" @click="$router.push('/admin/devices')">← Back to Devices</button>
       <h2>Device Templates</h2>
-      <p class="text-muted text-sm">Manage provisioning templates for different device models.</p>
+      <p class="text-muted text-sm">Provisioning templates for phone models. System templates are imported from FusionPBX; copy one to customise it.</p>
     </div>
     <div class="header-actions">
-      <button class="btn-primary" @click="showCreateModal = true">+ New Template</button>
+      <button class="btn-primary" @click="openCreate()">+ New Template</button>
     </div>
   </div>
 
-  <div class="templates-grid">
-    <div class="template-card" v-for="template in templates" :key="template.id">
+  <div class="filters">
+    <input v-model="search" type="search" class="input-field search" placeholder="Search name, model…" aria-label="Search templates">
+    <select v-model="manufacturerFilter" class="input-field" aria-label="Manufacturer">
+      <option value="">All manufacturers</option>
+      <option v-for="m in manufacturers" :key="m" :value="m">{{ m }}</option>
+    </select>
+    <select v-model="scopeFilter" class="input-field" aria-label="Scope">
+      <option value="">System and yours</option>
+      <option value="system">System only</option>
+      <option value="mine">Yours only</option>
+    </select>
+  </div>
+
+  <div v-if="isLoading" class="empty-state">Loading templates…</div>
+  <div v-else-if="!filtered.length" class="empty-state">
+    {{ templates.length ? 'No templates match the filters.' : 'No templates yet.' }}
+  </div>
+
+  <div v-else class="templates-grid">
+    <div class="template-card" v-for="template in filtered" :key="template.id">
       <div class="card-header">
         <div class="icon-box">
           <FileCode class="icon" />
         </div>
         <div class="card-actions">
-          <button class="btn-icon" @click.stop="toggleDropdown(template.id)">
+          <button class="btn-icon" :aria-label="`Actions for ${template.name}`" @click.stop="toggleDropdown(template.id)">
             <MoreVertical class="icon-sm" />
           </button>
           <div v-if="activeDropdown === template.id" class="dropdown-menu">
-            <button @click="cloneTemplate(template)">Clone</button>
-            <button @click="exportTemplate(template)">Export CFG</button>
-            <button class="text-bad" @click="deleteTemplate(template)">Delete</button>
+            <button @click="cloneTemplate(template)">Make a copy</button>
+            <button v-if="template.source_key || template.parent_id" @click="openCompare(template)">Compare</button>
+            <button @click="exportTemplate(template)">Export JSON</button>
+            <button v-if="!template.is_system_scope" class="text-bad" @click="deleteTemplate(template)">Delete</button>
           </div>
         </div>
       </div>
       <div class="card-body">
         <h3>{{ template.name }}</h3>
-        <p class="model">{{ template.model }}</p>
+        <p class="model">{{ [template.manufacturer, template.model].filter(Boolean).join(' ') || 'Any model' }}<template v-if="template.family"> · {{ template.family }}</template></p>
         <div class="tags">
-          <span class="tag">
-            <span class="tag-label">Firmware</span>
-            <span class="tag-value">{{ template.firmware }}</span>
-          </span>
+          <span class="tag" :class="template.is_system_scope ? 'system' : 'mine'">{{ template.is_system_scope ? 'System' : 'Yours' }}</span>
+          <span v-if="template.source_key" class="tag" :title="template.source_key">FusionPBX</span>
+          <span v-if="template.modified" class="tag warn">Changed from original</span>
+          <span v-if="template.update_available" class="tag warn">Newer original</span>
+          <span v-if="!template.enabled" class="tag">Disabled</span>
           <span class="tag devices">
             <PhoneIcon class="tag-icon" />
-            {{ template.provisions }}
+            {{ template.device_count || 0 }}
           </span>
         </div>
-        <div class="master-ref" v-if="template.masterTemplate">
-          <span class="ref-label">Based on:</span>
-          <span class="ref-value">{{ template.masterTemplate }}</span>
+        <div class="master-ref" v-if="parentName(template)">
+          <span class="ref-label">Copied from:</span>
+          <span class="ref-value">{{ parentName(template) }}</span>
         </div>
       </div>
       <div class="card-footer">
         <button class="btn-secondary full-width" @click="$router.push(`/admin/devices/templates/${template.id}`)">
           <SettingsIcon class="btn-icon-left" />
-          Edit Config
+          {{ template.is_system_scope ? 'View' : 'Edit' }}
         </button>
       </div>
     </div>
@@ -56,60 +76,56 @@
 
   <!-- Create Template Modal -->
   <div class="modal-overlay" v-if="showCreateModal" @click.self="showCreateModal = false">
-    <div class="modal-card">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="create-tpl-title">
       <div class="modal-header">
-        <h3>Create New Template</h3>
-        <button class="btn-icon" @click="showCreateModal = false"><XIcon class="icon-sm" /></button>
+        <h3 id="create-tpl-title">New Template</h3>
+        <button class="btn-icon" aria-label="Close" @click="showCreateModal = false"><XIcon class="icon-sm" /></button>
       </div>
-      
+
       <div class="modal-body">
         <div class="form-group">
-          <label>Base Master Template</label>
-          <select class="input-field" v-model="newTemplateBase">
-            <option value="" disabled>Select Manufacturer / Model...</option>
-            <optgroup label="Yealink">
-              <option value="yealink_t54">Yealink T54W (Master)</option>
-              <option value="yealink_t57">Yealink T57W (Master)</option>
-              <option value="yealink_w60">Yealink W60B DECT (Master)</option>
-            </optgroup>
-            <optgroup label="Poly">
-              <option value="poly_ccx">Poly CCX 500 (Master)</option>
-              <option value="poly_vvx">Poly VVX 400/500 (Master)</option>
-            </optgroup>
-            <optgroup label="Grandstream">
-              <option value="grandstream_gxp">Grandstream GXP2100 (Master)</option>
+          <label for="new-tpl-base">Start from</label>
+          <select id="new-tpl-base" class="input-field" v-model="newTemplateBase">
+            <option value="">Blank template</option>
+            <optgroup v-for="group in baseGroups" :key="group.name" :label="group.name">
+              <option v-for="t in group.items" :key="t.id" :value="t.id">{{ t.name }}{{ t.is_system_scope ? '' : ' (yours)' }}</option>
             </optgroup>
           </select>
-          <span class="help-text">Master templates are managed in the System Admin panel.</span>
+          <span class="help-text">The copy keeps a link to the template it came from, so you can compare them later.</span>
         </div>
-        
+
         <div class="form-group">
-          <label>Template Name</label>
-          <input type="text" class="input-field" placeholder="e.g. Sales Department Yealink" v-model="newTemplateName">
+          <label for="new-tpl-name">Template name</label>
+          <input id="new-tpl-name" type="text" class="input-field" placeholder="e.g. Sales Department Yealink" v-model="newTemplateName">
         </div>
-        
+
         <div class="form-group">
-          <label>Description (Optional)</label>
-          <textarea class="input-field" rows="2" placeholder="Brief description of this template's purpose..." v-model="newTemplateDesc"></textarea>
+          <label for="new-tpl-desc">Description (optional)</label>
+          <textarea id="new-tpl-desc" class="input-field" rows="2" placeholder="What is this template for?" v-model="newTemplateDesc"></textarea>
         </div>
       </div>
-      
+
       <div class="modal-actions">
         <button class="btn-secondary" @click="showCreateModal = false">Cancel</button>
-        <button class="btn-primary" @click="confirmCreate" :disabled="!newTemplateBase || !newTemplateName">Create Template</button>
+        <button class="btn-primary" @click="confirmCreate" :disabled="creating || !newTemplateName.trim()">{{ creating ? 'Creating…' : 'Create template' }}</button>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, inject } from 'vue'
+import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
+import { useRouter } from 'vue-router'
 import { FileCode, MoreVertical, Phone as PhoneIcon, Settings as SettingsIcon, X as XIcon } from 'lucide-vue-next'
 import { deviceTemplatesAPI } from '@/services/api'
 
 const toast = inject('toast')
+const router = useRouter()
 const templates = ref([])
 const isLoading = ref(false)
+const search = ref('')
+const manufacturerFilter = ref('')
+const scopeFilter = ref('')
 
 onMounted(async () => {
   await fetchTemplates()
@@ -127,16 +143,8 @@ const closeDropdown = () => {
 async function fetchTemplates() {
   isLoading.value = true
   try {
-    const response = await deviceTemplatesAPI.list()
-    templates.value = (response.data || []).map(t => ({
-      id: t.id,
-      name: t.name,
-      model: t.model || t.device_model || 'Unknown',
-      firmware: t.firmware_version || 'Latest',
-      provisions: t.device_count || 0,
-      masterTemplate: t.parent_template_name || t.master_template_name || null,
-      description: t.description
-    }))
+    const response = await deviceTemplatesAPI.list({ all: true })
+    templates.value = (response.data || []).map(t => ({ ...t, is_system_scope: t.tenant_id == null }))
   } catch (error) {
     toast?.error(error.message, 'Failed to load templates')
     templates.value = []
@@ -145,39 +153,59 @@ async function fetchTemplates() {
   }
 }
 
+const byId = computed(() => Object.fromEntries(templates.value.map(t => [t.id, t])))
+const parentName = (t) => (t.parent_id && byId.value[t.parent_id]?.name) || null
+
+const manufacturers = computed(() =>
+  [...new Set(templates.value.map(t => t.manufacturer).filter(Boolean))].sort())
+
+const filtered = computed(() => {
+  const q = search.value.trim().toLowerCase()
+  return templates.value.filter(t => {
+    if (manufacturerFilter.value && t.manufacturer !== manufacturerFilter.value) return false
+    if (scopeFilter.value === 'system' && !t.is_system_scope) return false
+    if (scopeFilter.value === 'mine' && t.is_system_scope) return false
+    if (!q) return true
+    return [t.name, t.manufacturer, t.model, t.family, t.description].some(v => v && v.toLowerCase().includes(q))
+  })
+})
+
+const baseGroups = computed(() => {
+  const groups = {}
+  for (const t of templates.value) {
+    const key = t.manufacturer || 'Other'
+    ;(groups[key] ||= []).push(t)
+  }
+  return Object.keys(groups).sort().map(name => ({ name, items: groups[name] }))
+})
+
 const showCreateModal = ref(false)
+const creating = ref(false)
 const newTemplateBase = ref('')
 const newTemplateName = ref('')
 const newTemplateDesc = ref('')
 
-const modelMap = {
-  'yealink_t54': { model: 'Yealink T54W', master: 'Yealink T5 Series Master' },
-  'yealink_t57': { model: 'Yealink T57W', master: 'Yealink T5 Series Master' },
-  'yealink_w60': { model: 'Yealink W60B', master: null },
-  'poly_ccx': { model: 'Poly CCX 500', master: 'Polycom VVX Generic' },
-  'poly_vvx': { model: 'Poly VVX 450', master: 'Polycom VVX Generic' },
-  'grandstream_gxp': { model: 'Grandstream GXP2100', master: 'Grandstream GXP' }
+function openCreate(base = null) {
+  newTemplateBase.value = base ? base.id : ''
+  newTemplateName.value = base ? `${base.name} (copy)` : ''
+  newTemplateDesc.value = ''
+  showCreateModal.value = true
 }
 
 const confirmCreate = async () => {
-  if (!newTemplateBase.value || !newTemplateName.value) return
-  
-  const selected = modelMap[newTemplateBase.value]
+  if (!newTemplateName.value.trim()) return
+  creating.value = true
   try {
-    await deviceTemplatesAPI.create({
-      name: newTemplateName.value,
-      device_model: selected.model,
-      description: newTemplateDesc.value,
-      master_template_key: newTemplateBase.value
-    })
-    toast?.success('Template created successfully')
-    await fetchTemplates()
+    const payload = { name: newTemplateName.value.trim(), description: newTemplateDesc.value }
+    if (newTemplateBase.value) payload.clone_from_id = newTemplateBase.value
+    const res = await deviceTemplatesAPI.create(payload)
+    toast?.success('Template created')
     showCreateModal.value = false
-    newTemplateBase.value = ''
-    newTemplateName.value = ''
-    newTemplateDesc.value = ''
+    router.push(`/admin/devices/templates/${res.data.id}`)
   } catch (error) {
     toast?.error(error.message, 'Failed to create template')
+  } finally {
+    creating.value = false
   }
 }
 
@@ -185,6 +213,11 @@ const activeDropdown = ref(null)
 
 const toggleDropdown = (id) => {
   activeDropdown.value = activeDropdown.value === id ? null : id
+}
+
+const openCompare = (t) => {
+  activeDropdown.value = null
+  router.push({ path: `/admin/devices/templates/${t.id}`, query: { tab: 'compare' } })
 }
 
 const deleteTemplate = async (t) => {
@@ -200,46 +233,29 @@ const deleteTemplate = async (t) => {
   }
 }
 
-const cloneTemplate = async (t) => {
+const cloneTemplate = (t) => {
   activeDropdown.value = null
-  try {
-    await deviceTemplatesAPI.create({
-      name: `${t.name} (Copy)`,
-      device_model: t.model,
-      description: t.description,
-      clone_from_id: t.id
-    })
-    toast?.success('Template cloned successfully')
-    await fetchTemplates()
-  } catch (error) {
-    toast?.error(error.message, 'Failed to clone template')
-  }
+  openCreate(t)
 }
 
 const exportTemplate = async (t) => {
   if (!t?.id) return
-
   activeDropdown.value = null
-  toast?.info(`Exporting ${t.name} configuration...`)
 
   try {
     const response = await deviceTemplatesAPI.export(t.id, 'json')
     const blob = response.data
-
     if (!blob) {
       throw new Error('Empty response from server')
     }
-
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `${t.name.replace(/\s+/g, '_')}_config.json`
+    link.download = `${t.name.replace(/\s+/g, '_')}_template.json`
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
     URL.revokeObjectURL(url)
-
-    toast?.success(`Template "${t.name}" exported successfully`)
   } catch (error) {
     toast?.error(error.message || 'Failed to export template', 'Export Failed')
   }
@@ -557,4 +573,12 @@ textarea.input-field {
   font-size: 11px;
   color: var(--text-muted);
 }
+
+.filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: var(--spacing-lg); }
+.filters .input-field { padding: 8px 10px; font-size: 13px; background: var(--bg-card); }
+.filters .search { flex: 1 1 240px; max-width: 360px; }
+.empty-state { padding: 40px; text-align: center; color: var(--text-muted); border: 1px dashed var(--border-color); border-radius: var(--radius-md); }
+.tag.system { background: var(--status-neutral-bg); }
+.tag.mine { background: var(--tenant-admin-bg); border-color: transparent; color: var(--tenant-admin-color); }
+.tag.warn { background: var(--status-warn-bg); border-color: transparent; color: var(--status-warn); }
 </style>
