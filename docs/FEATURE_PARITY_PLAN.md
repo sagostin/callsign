@@ -633,7 +633,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - **Found on the way: 911 dialled nothing.** System routes always cut their prefix off and ignored Strip Digits, so the Emergency route (`911`) sent an empty number, long distance dropped its 1 and international dropped `011`. Routes now send the dialled number less exactly the route's Strip Digits, as call control already did. **Behaviour change:** routes with a prefix and Strip Digits 0 now send the prefix to the carrier.
    > - **Not covered:**
    >   - The `From` user is still the gateway's username unless the gateway sets `caller-id-in-from`; the caller ID goes in Remote-Party-ID.
-   >   - The extension page's Phone Numbers tab reads fields the numbers API doesn't have (`number`, `extension_id`).
+   >   - ✔ Fixed the same day: the extension page's Phone Numbers tab read fields the numbers API doesn't have (`number`, `extension_id`), so it showed nothing assigned and its Assign did nothing. It now lists the numbers whose destination is this extension, links each to its routing, and sends a number here after showing where its calls go now.
    >
    > **Left open in this step:**
    > - Per-profile keys.
