@@ -30,11 +30,10 @@
          />
          <!-- Connection Label -->
          <text 
-           v-if="conn.label"
            :x="getConnectionMidpoint(conn).x" 
            :y="getConnectionMidpoint(conn).y - 8"
            class="connection-label"
-         >{{ conn.label }}</text>
+         >{{ connectionLabel(conn) }}</text>
        </g>
     </svg>
 
@@ -48,7 +47,8 @@
         'show-always': dragLine !== null,
         'cannot-connect': dragLine && dragLine.sourceNodeId === node.id
       }"
-      :style="{ left: (node.x + 90) + 'px', top: (node.y - 12) + 'px' }"
+      v-show="node.type !== 'ivr_start'"
+      :style="{ left: nodeTopCenter(node).x + 'px', top: (node.y - 12) + 'px' }"
       @mouseenter="onPortEnter(node.id)"
       @mouseleave="onPortLeave"
       @mouseup.stop="finishConnection(node.id)"
@@ -64,10 +64,13 @@
        :x="node.x"
        :y="node.y"
        :isSelected="selectedNodeId === node.id"
+       :linked-ports="linkedPorts(node.id)"
+       :all-nodes="nodes"
        @select="selectNode(node.id)"
        @drag-start="startNodeDrag(node, $event)"
        @delete="deleteNode(node.id)"
        @connector-drag="startConnectorDrag"
+       @changed="onNodeChanged(node)"
     />
 
     <!-- Connection Delete Button (when selected) -->
@@ -86,8 +89,9 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import FlowNode from './FlowNode.vue'
+import { NODE_TYPES, nodeOutputs, newNodeConfig, portLabel } from './ivrNodes'
 
 const props = defineProps({
   modelValue: Object, // { nodes: [], connections: [] }
@@ -110,6 +114,42 @@ watch(() => props.modelValue, (newVal) => {
     connections.value = newVal.connections || []
   }
 }, { deep: true })
+
+// Lines are drawn from each output port's real position, read from the
+// DOM; layoutTick re-reads it after nodes change size.
+const layoutTick = ref(0)
+watch(nodes, () => nextTick(() => { layoutTick.value++ }), { deep: true, immediate: true })
+
+const nodeEl = (id) => canvasRef.value?.querySelector(`[data-node-id="${CSS.escape(id)}"]`)
+const portAnchor = (node, output) => {
+  void layoutTick.value
+  const el = nodeEl(node.id)
+  if (!el) return { x: node.x + 100, y: node.y + 90 }
+  const port = output !== undefined ? el.querySelector(`[data-port="${CSS.escape(output)}"]`) : null
+  const x = port ? port.offsetLeft + port.offsetWidth / 2 : el.offsetWidth / 2
+  return { x: node.x + x, y: node.y + el.offsetHeight }
+}
+const nodeTopCenter = (node) => {
+  void layoutTick.value
+  const el = nodeEl(node.id)
+  return { x: node.x + (el ? el.offsetWidth / 2 : 100), y: node.y }
+}
+
+const linkedPorts = (id) => connections.value.filter(c => c.sourceId === id).map(c => c.sourceOutput)
+const connectionLabel = (conn) => {
+  const src = nodes.value.find(n => n.id === conn.sourceId)
+  if (!src || src.type === 'ivr_start') return ''
+  const outs = nodeOutputs(src)
+  return outs.length > 1 ? portLabel(src, conn.sourceOutput) : ''
+}
+
+// After a node's settings change, drop connections from ports it no
+// longer has (a removed menu key).
+const onNodeChanged = (node) => {
+  const ports = nodeOutputs(node).map(p => p.id)
+  connections.value = connections.value.filter(c => c.sourceId !== node.id || ports.includes(c.sourceOutput))
+  emitUpdate()
+}
 
 // Dragging State
 const isDraggingNode = ref(false)
@@ -199,13 +239,12 @@ const startConnectorDrag = ({ id, output }, event) => {
   
   event.preventDefault()
   
-  // Start from the output port position (bottom center of node)
-  const startX = node.x + 90
-  const startY = node.y + getNodeHeight(node)
+  // Start from the output port
+  const start = portAnchor(node, output)
   
   dragLine.value = {
-    start: { x: startX, y: startY },
-    end: { x: startX, y: startY + 20 },
+    start,
+    end: { x: start.x, y: start.y + 20 },
     sourceNodeId: id,
     sourceOutput: output
   }
@@ -213,11 +252,6 @@ const startConnectorDrag = ({ id, output }, event) => {
   // Clear any selection
   selectedNodeId.value = null
   selectedConnectionId.value = null
-}
-
-const getNodeHeight = (node) => {
-  // Estimate height based on node type (nodes with outputs are taller)
-  return 90
 }
 
 const finishConnection = (targetNodeId) => {
@@ -228,23 +262,18 @@ const finishConnection = (targetNodeId) => {
     return // Can't connect to self
   }
 
-  // Check if connection already exists
-  const exists = connections.value.some(c => 
-    c.sourceId === dragLine.value.sourceNodeId && 
-    c.targetId === targetNodeId &&
-    c.sourceOutput === dragLine.value.sourceOutput
-  )
-
-  if (!exists) {
-    connections.value.push({
-      id: 'conn_' + Date.now(),
-      sourceId: dragLine.value.sourceNodeId,
-      targetId: targetNodeId,
-      sourceOutput: dragLine.value.sourceOutput,
-      label: dragLine.value.sourceOutput || ''
-    })
-    emitUpdate()
-  }
+  // An output leads to one step: connecting it again moves it.
+  const { sourceNodeId, sourceOutput } = dragLine.value
+  const source = nodes.value.find(n => n.id === sourceNodeId)
+  connections.value = connections.value.filter(c => !(c.sourceId === sourceNodeId && c.sourceOutput === sourceOutput))
+  connections.value.push({
+    id: 'conn_' + Date.now(),
+    sourceId: sourceNodeId,
+    targetId: targetNodeId,
+    sourceOutput,
+    label: source ? portLabel(source, sourceOutput) : sourceOutput
+  })
+  emitUpdate()
 
   dragLine.value = null
   hoveredNodeId.value = null
@@ -264,13 +293,14 @@ const onDrop = (event) => {
   const module = JSON.parse(data)
   const rect = canvasRef.value.getBoundingClientRect()
   
+  if (!NODE_TYPES[module.type]) return
   const newNode = {
     id: 'node_' + Date.now(),
     type: module.type,
-    label: module.label,
-    x: (event.clientX - rect.left) / props.zoom - 90,
-    y: (event.clientY - rect.top) / props.zoom - 30,
-    config: {}
+    label: NODE_TYPES[module.type].label,
+    x: Math.max(0, (event.clientX - rect.left) / props.zoom - 100),
+    y: Math.max(0, (event.clientY - rect.top) / props.zoom - 30),
+    config: newNodeConfig(module.type)
   }
 
   nodes.value.push(newNode)
@@ -293,12 +323,8 @@ const getConnectionPath = (conn) => {
   const target = nodes.value.find(n => n.id === conn.targetId)
   if (!source || !target) return ''
 
-  // Source: bottom center
-  const start = { x: source.x + 90, y: source.y + getNodeHeight(source) }
-  // Target: top center
-  const end = { x: target.x + 90, y: target.y }
-  
-  return getCurvedPath(start, end)
+  // From the output port to the top of the target
+  return getCurvedPath(portAnchor(source, conn.sourceOutput), nodeTopCenter(target))
 }
 
 const getConnectionMidpoint = (conn) => {
@@ -306,16 +332,13 @@ const getConnectionMidpoint = (conn) => {
   const target = nodes.value.find(n => n.id === conn.targetId)
   if (!source || !target) return { x: 0, y: 0 }
 
-  const startY = source.y + getNodeHeight(source)
-  const endY = target.y
-
-  return {
-    x: (source.x + target.x) / 2 + 90,
-    y: (startY + endY) / 2
-  }
+  const start = portAnchor(source, conn.sourceOutput)
+  const end = nodeTopCenter(target)
+  return { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }
 }
 
 const deleteNode = (id) => {
+  if (nodes.value.find(n => n.id === id)?.type === 'ivr_start') return
   nodes.value = nodes.value.filter(n => n.id !== id)
   connections.value = connections.value.filter(c => c.sourceId !== id && c.targetId !== id)
   emitUpdate()
@@ -343,12 +366,11 @@ defineExpose({
 
 <style scoped>
 .flow-canvas {
-  width: 100%;
-  height: 100%;
+  width: 3000px;
+  height: 2000px;
   position: relative;
   overflow: hidden;
   background-color: #f8fafc;
-  min-height: 500px;
 }
 
 .grid-bg {

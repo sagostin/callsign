@@ -3,21 +3,19 @@ package ivr
 import (
 	"callsign/models"
 	"callsign/services/esl"
-	"callsign/services/esl/route"
 	"callsign/services/messaging"
 	"callsign/utils/egress"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/fiorix/go-eventsocket/eventsocket"
 	log "github.com/sirupsen/logrus"
-	"gorm.io/driver/mysql"
-	"gorm.io/gorm"
 )
 
 const (
@@ -204,19 +202,7 @@ func (s *Service) executeFlowGraph(ctx *flowContext) {
 		}
 
 		// Find next node via connection
-		key := currentNode.ID + ":" + output
-		nextID, ok := connMap[key]
-		if !ok {
-			// Try generic "next" connection
-			key = currentNode.ID + ":next"
-			nextID, ok = connMap[key]
-			if !ok {
-				// Try connection with empty output
-				key = currentNode.ID + ":"
-				nextID, ok = connMap[key]
-			}
-		}
-
+		nextID, ok := nextNodeID(connMap, currentNode.ID, output)
 		if ok {
 			currentNode = nodeMap[nextID]
 		} else {
@@ -229,9 +215,36 @@ func (s *Service) executeFlowGraph(ctx *flowContext) {
 	ctx.conn.Execute("hangup", "", false)
 }
 
+// outputFallbacks is where an output goes when its own port isn't
+// connected: a menu key without a connection follows "match", a holiday
+// follows "nomatch".
+func outputFallbacks(output string) []string {
+	out := []string{output}
+	switch {
+	case strings.HasPrefix(output, models.IVROptionPortPrefix):
+		out = append(out, "match")
+	case output == models.TimeStateHoliday:
+		out = append(out, models.TimeStateNoMatch)
+	}
+	return append(out, "next", "")
+}
+
+// nextNodeID finds the node an output leads to.
+func nextNodeID(connMap map[string]string, nodeID, output string) (string, bool) {
+	for _, o := range outputFallbacks(output) {
+		if id, ok := connMap[nodeID+":"+o]; ok {
+			return id, true
+		}
+	}
+	return "", false
+}
+
 // executeNode executes a single flow node and returns the output port name
 func (s *Service) executeNode(ctx *flowContext, node *models.IVRFlowNode) string {
 	config := node.Config
+	if config == nil {
+		config = map[string]interface{}{}
+	}
 
 	switch node.Type {
 	case "ivr_start":
@@ -261,23 +274,16 @@ func (s *Service) executeNode(ctx *flowContext, node *models.IVRFlowNode) string
 	case "set_variable":
 		return s.nodeSetVariable(ctx, config)
 
-	case "extension":
-		return s.nodeTransferExtension(ctx, config)
+	case models.IVRNodeTimeCondition:
+		return s.nodeTimeCondition(ctx, config)
 
-	case "queue":
-		return s.nodeTransferQueue(ctx, config)
-
-	case "ring_group":
-		return s.nodeTransferRingGroup(ctx, config)
-
-	case "ivr_menu":
-		return s.nodeTransferIVR(ctx, config)
-
-	case "external":
-		return s.nodeTransferExternal(ctx, config)
-
-	case "voicemail":
-		return s.nodeTransferVoicemail(ctx, config)
+	case models.IVRNodeTransfer, "extension", "queue", "ring_group", "ivr_menu", "external", "voicemail":
+		destType, target, _ := models.IVRNodeDestination(node)
+		if destType == models.DestVoicemail && target == "" {
+			target = ctx.dest // older nodes: the called number's mailbox
+		}
+		s.sendTo(ctx, destType, target)
+		return "__hangup__"
 
 	case "speech":
 		return s.nodeSpeech(ctx, config)
@@ -299,116 +305,229 @@ func (s *Service) executeNode(ctx *flowContext, node *models.IVRFlowNode) string
 // Node Implementations
 // =====================
 
-// nodeGather collects DTMF digits from the caller
+// nodeGather is a menu: it plays a prompt, collects digits and routes them.
+//
+// With options configured, a key with a destination sends the call there,
+// a key without one follows its own port (opt_<digits>, or "match"), and
+// any other entry is invalid — unless direct dial is on and the digits are
+// one of the tenant's extensions. Without options any entry accepted by the
+// valid pattern follows "match". Invalid entries and timeouts are retried
+// up to their own limits (maxRetries, maxTimeouts) before the invalid or
+// timeout port is taken.
 func (s *Service) nodeGather(ctx *flowContext, config map[string]interface{}) string {
-	minDigits := getConfigInt(config, "minDigits", 1)
-	maxDigits := getConfigInt(config, "maxDigits", 1)
-	timeout := getConfigInt(config, "timeout", 10)
+	minDigits := clamp(models.IVRConfigInt(config, "minDigits", 1), 1, 20)
+	maxDigits := clamp(models.IVRConfigInt(config, "maxDigits", 1), minDigits, 20)
+	timeout := clamp(models.IVRConfigInt(config, "timeout", 10), 1, 60)
+	interDigit := clamp(models.IVRConfigInt(config, "interDigitTimeout", 2000), 500, 10000)
+	maxRetries := clamp(models.IVRConfigInt(config, "maxRetries", 3), 1, 10)
+	maxTimeouts := clamp(models.IVRConfigInt(config, "maxTimeouts", 3), 1, 10)
 	terminator := getConfigStr(config, "terminator", "#")
-	invalidSound := getConfigStr(config, "invalidSound", "")
-	maxRetries := getConfigInt(config, "maxRetries", 3)
+	if terminator == "" {
+		terminator = "none"
+	}
 	validPattern := getConfigStr(config, "validPattern", "")
+	directDial := getConfigBool(config, "directDial", false)
+	options := models.IVRGatherOptions(config)
+	invalidSound := s.audio(ctx, getConfigStr(config, "invalidSound", ""))
+	if invalidSound == "" {
+		invalidSound = "ivr/ivr-that_was_an_invalid_entry.wav"
+	}
+	timeoutSound := s.audio(ctx, getConfigStr(config, "timeoutSound", ""))
 
-	// Determine prompt
-	promptType := getConfigStr(config, "promptType", "tts")
-	var promptFile string
-	if promptType == "audio" {
-		promptFile = getConfigStr(config, "audioFile", "silence_stream://250")
-	} else {
-		ttsText := getConfigStr(config, "ttsText", "Please make your selection")
-		// Try cached TTS playback first
-		if ctx.manager.TTS != nil {
-			if cached := ctx.manager.TTS.PlaybackCommand(ttsText, "flite", "kal"); cached != "" {
-				promptFile = cached
-			} else {
-				promptFile = fmt.Sprintf("say:%s", ttsText)
-			}
-		} else {
-			promptFile = fmt.Sprintf("say:%s", ttsText)
+	// Options longer than maxDigits could never be entered.
+	for _, o := range options {
+		if len(o.Digits) > maxDigits {
+			maxDigits = len(o.Digits)
 		}
 	}
 
-	for attempt := 0; attempt < maxRetries; attempt++ {
-		// Use play_and_get_digits for prompt + capture
-		cmd := fmt.Sprintf("%d %d 1 %d %s %s %s digits \\d+ %d",
-			minDigits, maxDigits, timeout*1000, terminator, promptFile, invalidSound, timeout*1000)
-		// Returns once input is collected; the completion event carries it.
-		ev, err := ctx.conn.Execute("play_and_get_digits", cmd, true)
+	prompt := s.gatherPrompt(ctx, config, false)
+	invalids, timeouts := 0, 0
+	for attempt := 0; attempt < maxRetries+maxTimeouts; attempt++ {
+		file := prompt
+		if attempt > 0 && getConfigBool(config, "loopPrompt", true) {
+			file = s.gatherPrompt(ctx, config, true)
+		} else if attempt > 0 {
+			file = "silence_stream://250"
+		}
+
+		digits, err := s.collectDigits(ctx, file, minDigits, maxDigits, timeout, interDigit, terminator)
 		if err != nil {
 			ctx.logger.Errorf("IVR gather: call ended: %v", err)
-			return "timeout"
+			return "__hangup__"
 		}
 
-		digits := strings.TrimSpace(ev.Get("Variable_digits"))
-		if digits == "" || digits == "_undef_" {
-			if attempt < maxRetries-1 {
-				continue
+		if digits == "" {
+			timeouts++
+			if timeouts >= maxTimeouts {
+				return "timeout"
 			}
-			return "timeout"
-		}
-
-		// Validate against pattern if specified
-		if validPattern != "" {
-			// Simple digit matching (for regex, would need regexp package)
-			if !isValidInput(digits, validPattern) {
-				if attempt < maxRetries-1 {
-					if invalidSound != "" {
-						ctx.conn.Execute("playback", invalidSound, true)
-					}
-					continue
-				}
-				return "invalid"
+			if timeoutSound != "" {
+				ctx.conn.Execute("playback", timeoutSound, true)
 			}
+			continue
 		}
 
-		// Store the captured digits
 		ctx.variables["caller_input"] = digits
 		ctx.variables["gathered_digits"] = digits
-		ctx.logger.WithField("digits", digits).Info("IVR: gathered digits")
-		return "match"
-	}
 
+		if port, handled := s.routeGatherInput(ctx, options, directDial, validPattern, digits); handled {
+			ctx.logger.WithFields(log.Fields{"digits": digits, "port": port}).Info("IVR: menu input")
+			return port
+		}
+
+		invalids++
+		ctx.logger.WithField("digits", digits).Info("IVR: invalid menu input")
+		if invalids >= maxRetries {
+			return "invalid"
+		}
+		ctx.conn.Execute("playback", invalidSound, true)
+	}
 	return "timeout"
+}
+
+// routeGatherInput decides what an entry does. handled is false for an
+// invalid entry; port "__hangup__" means the call was sent elsewhere.
+func (s *Service) routeGatherInput(ctx *flowContext, options []models.IVRGatherOption, directDial bool, validPattern, digits string) (port string, handled bool) {
+	for _, o := range options {
+		if o.Digits != digits {
+			continue
+		}
+		if o.DestType == "" {
+			return models.IVROptionPortPrefix + digits, true
+		}
+		s.sendTo(ctx, o.DestType, o.DestTarget)
+		return "__hangup__", true
+	}
+	if directDial {
+		if _, ok := models.ResolveDestinationExtension(ctx.manager.DB, ctx.menu.TenantID, models.DestExtension, digits); ok {
+			s.sendTo(ctx, models.DestExtension, digits)
+			return "__hangup__", true
+		}
+	}
+	if len(options) > 0 {
+		return "", false
+	}
+	if validPattern != "" && !isValidInput(digits, validPattern) {
+		return "", false
+	}
+	return "match", true
+}
+
+// gatherPrompt is the file a gather node plays: its recording, or its text
+// spoken by Flite. retry picks the retry prompt when there is one.
+func (s *Service) gatherPrompt(ctx *flowContext, config map[string]interface{}, retry bool) string {
+	if retry {
+		if f := s.audio(ctx, getConfigStr(config, "retryAudioFile", "")); f != "" {
+			return f
+		}
+	}
+	if getConfigStr(config, "promptType", "tts") == "audio" {
+		if f := s.audio(ctx, getConfigStr(config, "audioFile", "")); f != "" {
+			return f
+		}
+		return "silence_stream://250"
+	}
+	text := s.resolveVars(ctx, getConfigStr(config, "ttsText", "Please make your selection"))
+	return s.ttsFile(ctx, text, getConfigStr(config, "ttsVoice", "kal"))
+}
+
+// collectDigits plays file and reads digits. An empty result is a timeout.
+func (s *Service) collectDigits(ctx *flowContext, file string, minDigits, maxDigits, timeout, interDigit int, terminator string) (string, error) {
+	// play_and_get_digits splits its arguments on spaces, so a prompt that
+	// can't be passed as one argument is played first.
+	if file == "" || strings.ContainsAny(file, " \t") {
+		if file != "" {
+			if strings.HasPrefix(file, "say:") {
+				ctx.conn.Execute("speak", "flite|kal|"+strings.TrimPrefix(file, "say:"), true)
+			} else {
+				ctx.conn.Execute("playback", file, true)
+			}
+		}
+		file = "silence_stream://250"
+	}
+	cmd := fmt.Sprintf("%d %d 1 %d %s %s silence_stream://250 ivr_digits [0-9*#]+ %d",
+		minDigits, maxDigits, timeout*1000, terminator, file, interDigit)
+	ev, err := ctx.conn.Execute("play_and_get_digits", cmd, true)
+	if err != nil {
+		return "", err
+	}
+	digits := strings.TrimSpace(ev.Get("Variable_ivr_digits"))
+	if digits == "_undef_" {
+		digits = ""
+	}
+	return digits, nil
+}
+
+// ttsFile is a playable file for text: Flite's cached rendering, or a
+// say: prompt when it can't be rendered.
+func (s *Service) ttsFile(ctx *flowContext, text, voice string) string {
+	if voice == "" || voice == "default" {
+		voice = "kal"
+	}
+	if ctx.manager.TTS != nil {
+		if cached := ctx.manager.TTS.PlaybackCommand(text, "flite", voice); cached != "" {
+			return cached
+		}
+	}
+	return "say:" + text
+}
+
+// audio resolves an audio reference (recording:<id>, custom:<path>, a
+// sound path or a tone) to what FreeSWITCH plays; "" if it can't be.
+func (s *Service) audio(ctx *flowContext, ref string) string {
+	if ref == "" {
+		return ""
+	}
+	f := models.ResolveIVRAudio(ctx.manager.DB, ctx.menu.TenantID, ref)
+	if f == "" {
+		ctx.logger.WithField("audio", ref).Warn("IVR: sound not found or not allowed")
+	}
+	return f
 }
 
 // nodePlayAudio plays a sound file
 func (s *Service) nodePlayAudio(ctx *flowContext, config map[string]interface{}) string {
-	audioFile := getConfigStr(config, "audioFile", "")
+	audioFile := s.audio(ctx, getConfigStr(config, "audioFile", ""))
 	if audioFile == "" {
 		return "next"
 	}
 
-	loop := getConfigBool(config, "loop", false)
-	if loop {
+	if getConfigBool(config, "loop", false) {
+		// Plays until the caller hangs up: nothing after this node runs.
 		ctx.conn.Execute("endless_playback", audioFile, true)
-	} else {
-		ctx.conn.Execute("playback", audioFile, true)
+		return "__hangup__"
 	}
+	ctx.conn.Execute("playback", audioFile, true)
 	return "next"
 }
 
-// nodePlayTTS speaks text using TTS engine
+// nodePlayTTS speaks text with the local Flite engine
 func (s *Service) nodePlayTTS(ctx *flowContext, config map[string]interface{}) string {
 	text := s.resolveVars(ctx, getConfigStr(config, "text", ""))
 	if text == "" {
 		return "next"
 	}
-
-	engine := getConfigStr(config, "engine", "flite")
-	voice := getConfigStr(config, "voice", "default")
-
-	// Use cached file if available, else fall back to inline speak
-	if ctx.manager.TTS != nil {
-		if cached := ctx.manager.TTS.PlaybackCommand(text, engine, voice); cached != "" {
-			ctx.conn.Execute("playback", cached, true)
-			return "next"
-		}
+	voice := getConfigStr(config, "voice", "kal")
+	if voice == "" || voice == "default" {
+		voice = "kal"
 	}
-
-	// Fallback: FreeSWITCH TTS inline speak <engine>|<voice>|<text>
-	cmd := fmt.Sprintf("%s|%s|%s", engine, voice, text)
-	ctx.conn.Execute("speak", cmd, true)
+	if f := s.ttsFile(ctx, text, voice); !strings.HasPrefix(f, "say:") {
+		ctx.conn.Execute("playback", f, true)
+		return "next"
+	}
+	ctx.conn.Execute("speak", fmt.Sprintf("flite|%s|%s", voice, text), true)
 	return "next"
+}
+
+func clamp(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
 }
 
 // nodeSayDigits reads digits/numbers aloud
@@ -538,6 +657,20 @@ func (s *Service) nodeSendSMS(ctx *flowContext, config map[string]interface{}) s
 		return "error"
 	}
 
+	// Send only from one of the tenant's own SMS numbers; with none set, the
+	// first of them.
+	if from == "" {
+		var dest models.Destination
+		if ctx.manager.DB.Where("tenant_id = ? AND sms_enabled = ?", tenantID, true).
+			Order("destination_number").First(&dest).Error == nil {
+			from = dest.DestinationNumber
+		}
+	}
+	if from == "" || strings.Contains(from, "${") || !models.IVRSMSNumberAllowed(ctx.manager.DB, tenantID, from) {
+		ctx.logger.WithField("from", from).Warn("IVR send_sms: not one of the tenant's SMS numbers")
+		return "error"
+	}
+
 	ctx.logger.WithFields(log.Fields{
 		"to":   to,
 		"from": from,
@@ -564,8 +697,9 @@ func (s *Service) nodeCondition(ctx *flowContext, config map[string]interface{})
 	variable2 := getConfigStr(config, "variable2", "")
 	jsonPath2 := getConfigStr(config, "jsonPath2", "")
 
-	// Extract left-hand value from variable (with optional JSON path)
-	leftRaw := s.resolveVars(ctx, variable)
+	// Extract left-hand value from variable (with optional JSON path).
+	// A bare name ("caller_input") means that variable.
+	leftRaw := s.resolveVars(ctx, varRef(variable))
 	var leftValue string
 	if jsonPath != "" {
 		extracted, err := extractJSONPath(leftRaw, jsonPath)
@@ -586,7 +720,7 @@ func (s *Service) nodeCondition(ctx *flowContext, config map[string]interface{})
 	// Determine right-hand value: either static value or second variable
 	var rightValue string
 	if variable2 != "" {
-		rightRaw := s.resolveVars(ctx, variable2)
+		rightRaw := s.resolveVars(ctx, varRef(variable2))
 		if jsonPath2 != "" {
 			extracted, err := extractJSONPath(rightRaw, jsonPath2)
 			if err != nil {
@@ -621,9 +755,24 @@ func (s *Service) nodeCondition(ctx *flowContext, config map[string]interface{})
 	return "false"
 }
 
+// varRef turns a bare variable name into a ${reference}; anything else
+// (a reference, or text mixing references) is used as written.
+func varRef(v string) string {
+	v = strings.TrimSpace(v)
+	if v != "" && !strings.Contains(v, "${") && bareVarName.MatchString(v) {
+		return "${" + v + "}"
+	}
+	return v
+}
+
+var bareVarName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 // evaluateCondition compares two values using the specified operator
 func evaluateCondition(left, operator, right string) bool {
 	switch operator {
+	case "regex":
+		re, err := regexp.Compile(right)
+		return err == nil && re.MatchString(left)
 	case "==":
 		return left == right
 	case "!=":
@@ -687,122 +836,90 @@ func (s *Service) nodeSetVariable(ctx *flowContext, config map[string]interface{
 	return "next"
 }
 
-// nodeTransferExtension transfers the call to an internal extension
-func (s *Service) nodeTransferExtension(ctx *flowContext, config map[string]interface{}) string {
-	ext := s.resolveVars(ctx, getConfigStr(config, "extension", ""))
-	if ext == "" {
-		return "__hangup__"
+// sendTo sends the call to a destination (registry type and target) in the
+// tenant's own context, with the menu's caller ID prefix and ringback.
+// A ${variable} target is resolved first; an extension reached that way
+// must be one of the tenant's extensions, so callers can't dial out.
+func (s *Service) sendTo(ctx *flowContext, destType, target string) {
+	raw := target
+	target = strings.TrimSpace(s.resolveVars(ctx, target))
+	if raw != target && strings.Contains(raw, "${") {
+		if destType != models.DestExtension {
+			ctx.logger.WithField("type", destType).Warn("IVR: variable destinations are only allowed for extensions")
+			ctx.conn.Execute("hangup", "UNALLOCATED_NUMBER", false)
+			return
+		}
+		if _, ok := models.ResolveDestinationExtension(ctx.manager.DB, ctx.menu.TenantID, models.DestExtension, target); !ok {
+			ctx.logger.WithField("extension", target).Info("IVR: dialled extension doesn't exist")
+			ctx.conn.Execute("playback", "ivr/ivr-that_was_an_invalid_entry.wav", true)
+			ctx.conn.Execute("hangup", "UNALLOCATED_NUMBER", false)
+			return
+		}
 	}
-	ctx.logger.WithField("extension", ext).Info("IVR: transferring to extension")
-	ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", ext, ctx.domain), false)
-	return "__hangup__"
+
+	a, ok := models.ResolveDestination(ctx.manager.DB, ctx.menu.TenantID, ctx.domain, destType, target)
+	if !ok {
+		ctx.logger.WithFields(log.Fields{"type": destType, "target": target}).Warn("IVR: destination not found")
+	}
+	if a.App == "transfer" {
+		if p := ctx.menu.CallerIDPrefix; p != "" {
+			ctx.conn.Execute("set", "effective_caller_id_name="+p+ctx.callerName, true)
+		}
+		if rb := models.IVRRingbacks[ctx.menu.Ringback]; rb != "" {
+			ctx.conn.Execute("set", "ringback="+rb, true)
+			ctx.conn.Execute("set", "transfer_ringback="+rb, true)
+		}
+		if f := s.audio(ctx, ctx.menu.TransferSound); f != "" {
+			ctx.conn.Execute("playback", f, true)
+		}
+	}
+	ctx.logger.WithFields(log.Fields{"type": destType, "target": target, "app": a.App}).Info("IVR: sending call")
+	ctx.conn.Execute(a.App, a.Data, false)
 }
 
-// nodeTransferQueue transfers the call to a call queue
-func (s *Service) nodeTransferQueue(ctx *flowContext, config map[string]interface{}) string {
-	queueID := s.resolveVars(ctx, getConfigStr(config, "queueId", ""))
-	if queueID == "" {
-		return "__hangup__"
+// nodeTimeCondition branches on a time condition's schedule: match,
+// nomatch or holiday (which follows nomatch when not connected).
+func (s *Service) nodeTimeCondition(ctx *flowContext, config map[string]interface{}) string {
+	id := models.IVRConfigInt(config, "timeConditionId", 0)
+	var tc models.TimeCondition
+	if id <= 0 || ctx.manager.DB.Where("id = ? AND tenant_id = ?", id, ctx.menu.TenantID).First(&tc).Error != nil {
+		ctx.logger.WithField("time_condition", id).Warn("IVR: time condition not found")
+		return models.TimeStateNoMatch
 	}
-	ctx.logger.WithField("queue", queueID).Info("IVR: transferring to queue")
-	ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", s.targetExtension(ctx, models.DestQueue, queueID), ctx.domain), false)
-	return "__hangup__"
+	state := tc.StateAt(models.TimeConditionHolidayDates(ctx.manager.DB, &tc), time.Now())
+	ctx.variables["time_condition"] = state
+	ctx.logger.WithFields(log.Fields{"time_condition": tc.Name, "state": state}).Info("IVR: time condition")
+	return state
 }
 
-// nodeTransferRingGroup transfers to a ring group
-func (s *Service) nodeTransferRingGroup(ctx *flowContext, config map[string]interface{}) string {
-	groupID := s.resolveVars(ctx, getConfigStr(config, "groupId", ""))
-	if groupID == "" {
-		return "__hangup__"
-	}
-	ctx.logger.WithField("ring_group", groupID).Info("IVR: transferring to ring group")
-	ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", s.targetExtension(ctx, models.DestRingGroup, groupID), ctx.domain), false)
-	return "__hangup__"
-}
-
-// nodeTransferIVR transfers to another IVR menu
-func (s *Service) nodeTransferIVR(ctx *flowContext, config map[string]interface{}) string {
-	menuID := s.resolveVars(ctx, getConfigStr(config, "menuId", ""))
-	if menuID == "" {
-		return "__hangup__"
-	}
-	ctx.logger.WithField("ivr_menu", menuID).Info("IVR: transferring to IVR menu")
-	ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", s.targetExtension(ctx, models.DestIVR, menuID), ctx.domain), false)
-	return "__hangup__"
-}
-
-// targetExtension turns a node's queue / ring group / menu reference (its id
-// or its extension) into the extension the tenant's context routes. An
-// unknown reference is passed through unchanged.
-func (s *Service) targetExtension(ctx *flowContext, destType, ref string) string {
-	if ext, ok := models.ResolveDestinationExtension(ctx.manager.DB, ctx.menu.TenantID, destType, ref); ok {
-		return ext
-	}
-	return ref
-}
-
-// nodeTransferExternal bridges to an external phone number
-func (s *Service) nodeTransferExternal(ctx *flowContext, config map[string]interface{}) string {
-	number := s.resolveVars(ctx, getConfigStr(config, "number", ""))
-	if number == "" {
-		return "__hangup__"
-	}
-	ctx.logger.WithField("external", number).Info("IVR: sending to external number")
-	// The tenant's outbound routes pick the gateway and apply permissions.
-	ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", number, ctx.domain), false)
-	return "__hangup__"
-}
-
-// nodeTransferVoicemail sends caller to voicemail
-func (s *Service) nodeTransferVoicemail(ctx *flowContext, config map[string]interface{}) string {
-	mailboxID := s.resolveVars(ctx, getConfigStr(config, "mailboxId", ""))
-	if mailboxID == "" {
-		mailboxID = ctx.dest // Default to called extension
-	}
-	ctx.logger.WithField("voicemail", mailboxID).Info("IVR: transferring to voicemail")
-	ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", route.VoicemailDepositExtension(mailboxID), ctx.domain), false)
-	return "__hangup__"
-}
-
-// nodeDatabase executes a database query (REST, MySQL, or default)
+// nodeDatabase looks a value up over REST. Queries against the PBX's own
+// database and direct MySQL connections are refused: the first would read
+// every tenant's data and the second bypasses the outbound address rules.
 func (s *Service) nodeDatabase(ctx *flowContext, node *models.IVRFlowNode) string {
 	connection := getConfigStr(node.Config, "connection", "default")
 	operation := getConfigStr(node.Config, "operation", "query")
 	query := s.resolveVars(ctx, getConfigStr(node.Config, "query", ""))
-	resultVar := getConfigStr(node.Config, "result_variable", "db_result")
+	resultVar := getConfigStr(node.Config, "result_variable", getConfigStr(node.Config, "resultVar", "db_result"))
 
+	if connection != "rest" {
+		ctx.logger.WithField("connection", connection).Warn("IVR database: only REST lookups are allowed")
+		return "error"
+	}
 	if query == "" {
 		ctx.logger.Warn("IVR database: no query specified")
 		return "error"
 	}
 
-	ctx.nodeConfig = node.Config
-
-	var result string
-	var err error
-
-	switch connection {
-	case "rest":
-		result, err = s.executeRestQuery(ctx, query, operation)
-	case "mysql":
-		result, err = s.executeMySQLQuery(ctx, query, operation)
-	default:
-		result, err = s.executeDefaultQuery(ctx, query, operation)
-	}
-
+	result, err := s.executeRestQuery(ctx, query, operation)
 	if err != nil {
 		ctx.logger.WithFields(log.Fields{
-			"connection": connection,
-			"operation":  operation,
-			"error":      err,
+			"operation": operation,
+			"error":     err,
 		}).Warn("IVR database: query failed")
 		return "error"
 	}
 
-	// Store result in flow variable
 	ctx.variables[resultVar] = result
-
-	// Determine next node based on result
 	if result != "" {
 		return "success"
 	}
@@ -841,163 +958,6 @@ func (s *Service) executeRestQuery(ctx *flowContext, query, operation string) (s
 	return string(body), nil
 }
 
-// executeMySQLQuery executes a MySQL query using connection config from node
-func (s *Service) executeMySQLQuery(ctx *flowContext, query, operation string) (string, error) {
-	host := getConfigStr(ctx.nodeConfig, "mysql_host", "")
-	port := getConfigStr(ctx.nodeConfig, "mysql_port", "3306")
-	user := getConfigStr(ctx.nodeConfig, "mysql_user", "")
-	password := getConfigStr(ctx.nodeConfig, "mysql_password", "")
-	database := getConfigStr(ctx.nodeConfig, "mysql_database", "")
-
-	if host == "" || user == "" || database == "" {
-		return "", fmt.Errorf("MySQL connection config incomplete (host/user/database required)")
-	}
-
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=True&loc=Local",
-		user, password, host, port, database)
-
-	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{})
-	if err != nil {
-		return "", fmt.Errorf("failed to connect to MySQL: %w", err)
-	}
-
-	sqlDB, err := db.DB()
-	if err != nil {
-		return "", fmt.Errorf("failed to get underlying DB: %w", err)
-	}
-	defer sqlDB.Close()
-
-	switch operation {
-	case "query":
-		rows, err := db.Raw(query).Rows()
-		if err != nil {
-			return "", fmt.Errorf("MySQL query failed: %w", err)
-		}
-		defer rows.Close()
-
-		columns, err := rows.Columns()
-		if err != nil {
-			return "", fmt.Errorf("failed to get columns: %w", err)
-		}
-
-		var results []map[string]interface{}
-		for rows.Next() {
-			values := make([]interface{}, len(columns))
-			valuePtrs := make([]interface{}, len(columns))
-			for i := range values {
-				valuePtrs[i] = &values[i]
-			}
-			if err := rows.Scan(valuePtrs...); err != nil {
-				return "", fmt.Errorf("failed to scan row: %w", err)
-			}
-			row := make(map[string]interface{})
-			for i, col := range columns {
-				row[col] = values[i]
-			}
-			results = append(results, row)
-		}
-
-		if len(results) == 0 {
-			return "", nil
-		}
-		jsonData, err := json.Marshal(results)
-		if err != nil {
-			return "", fmt.Errorf("failed to marshal results: %w", err)
-		}
-		return string(jsonData), nil
-
-	case "exec":
-		result := db.Exec(query)
-		if result.Error != nil {
-			return "", fmt.Errorf("MySQL exec failed: %w", result.Error)
-		}
-		return fmt.Sprintf("rows_affected:%d", result.RowsAffected), nil
-
-	case "single":
-		var data interface{}
-		if err := db.Raw(query).Scan(&data).Error; err != nil {
-			return "", fmt.Errorf("MySQL single query failed: %w", err)
-		}
-		jsonData, err := json.Marshal(data)
-		if err != nil {
-			return "", fmt.Errorf("failed to marshal single result: %w", err)
-		}
-		return string(jsonData), nil
-
-	default:
-		return "", fmt.Errorf("unknown operation: %s", operation)
-	}
-}
-
-// executeDefaultQuery executes a query using the default PostgreSQL database
-func (s *Service) executeDefaultQuery(ctx *flowContext, query, operation string) (string, error) {
-	manager := ctx.manager
-	if manager == nil || manager.DB == nil {
-		return "", fmt.Errorf("database not initialized")
-	}
-
-	switch operation {
-	case "query":
-		rows, err := manager.DB.Raw(query).Rows()
-		if err != nil {
-			return "", fmt.Errorf("PostgreSQL query failed: %w", err)
-		}
-		defer rows.Close()
-
-		columns, err := rows.Columns()
-		if err != nil {
-			return "", fmt.Errorf("failed to get columns: %w", err)
-		}
-
-		var results []map[string]interface{}
-		for rows.Next() {
-			values := make([]interface{}, len(columns))
-			valuePtrs := make([]interface{}, len(columns))
-			for i := range values {
-				valuePtrs[i] = &values[i]
-			}
-			if err := rows.Scan(valuePtrs...); err != nil {
-				return "", fmt.Errorf("failed to scan row: %w", err)
-			}
-			row := make(map[string]interface{})
-			for i, col := range columns {
-				row[col] = values[i]
-			}
-			results = append(results, row)
-		}
-
-		if len(results) == 0 {
-			return "", nil
-		}
-		jsonData, err := json.Marshal(results)
-		if err != nil {
-			return "", fmt.Errorf("failed to marshal results: %w", err)
-		}
-		return string(jsonData), nil
-
-	case "exec":
-		result := manager.DB.Exec(query)
-		if result.Error != nil {
-			return "", fmt.Errorf("PostgreSQL exec failed: %w", result.Error)
-		}
-		return fmt.Sprintf("rows_affected:%d", result.RowsAffected), nil
-
-	case "single":
-		var data interface{}
-		if err := manager.DB.Raw(query).Scan(&data).Error; err != nil {
-			return "", fmt.Errorf("PostgreSQL single query failed: %w", err)
-		}
-		jsonData, err := json.Marshal(data)
-		if err != nil {
-			return "", fmt.Errorf("failed to marshal single result: %w", err)
-		}
-		return string(jsonData), nil
-
-	default:
-		return "", fmt.Errorf("unknown operation: %s", operation)
-	}
-}
-
 // =====================
 // Speech Recognition
 // =====================
@@ -1024,22 +984,16 @@ func (s *Service) nodeSpeech(ctx *flowContext, config map[string]interface{}) st
 		"variable": variable,
 	}).Info("IVR: speech recognition started")
 
-	// Play prompt if specified
-	if nodePrompt := getConfigStr(config, "prompt", ""); nodePrompt != "" {
-		promptType := getConfigStr(config, "promptType", "tts")
-		if promptType == "audio" {
-			ctx.conn.Execute("playback", getConfigStr(config, "audioFile", nodePrompt), true)
+	// Play the prompt: a recording, or text spoken by Flite.
+	if getConfigStr(config, "promptType", "tts") == "audio" {
+		if f := s.audio(ctx, getConfigStr(config, "audioFile", "")); f != "" {
+			ctx.conn.Execute("playback", f, true)
+		}
+	} else if text := s.resolveVars(ctx, getConfigStr(config, "ttsText", getConfigStr(config, "prompt", ""))); text != "" {
+		if f := s.ttsFile(ctx, text, getConfigStr(config, "ttsVoice", "kal")); !strings.HasPrefix(f, "say:") {
+			ctx.conn.Execute("playback", f, true)
 		} else {
-			ttsText := getConfigStr(config, "ttsText", nodePrompt)
-			if ctx.manager.TTS != nil {
-				if cached := ctx.manager.TTS.PlaybackCommand(ttsText, "flite", "kal"); cached != "" {
-					ctx.conn.Execute("playback", cached, true)
-				} else {
-					ctx.conn.Execute("speak", fmt.Sprintf("flite|kal|%s", ttsText), true)
-				}
-			} else {
-				ctx.conn.Execute("speak", fmt.Sprintf("flite|kal|%s", ttsText), true)
-			}
+			ctx.conn.Execute("speak", "flite|kal|"+text, true)
 		}
 	}
 
@@ -1142,8 +1096,9 @@ func (s *Service) executeLegacyIVR(ctx *flowContext) {
 			}
 		}
 
-		if greeting != "" {
-			ctx.conn.Execute("playback", greeting, true)
+		prompt := s.audio(ctx, greeting)
+		if prompt == "" {
+			prompt = "silence_stream://250"
 		}
 
 		// Collect digits
@@ -1156,17 +1111,13 @@ func (s *Service) executeLegacyIVR(ctx *flowContext) {
 			maxDigits = 1
 		}
 
-		cmd := fmt.Sprintf("1 %d 1 %d # %s %s digits \\d+ %d",
-			maxDigits, timeout*1000, "silence_stream://250",
-			menu.InvalidSound, timeout*1000)
-		ev, err := ctx.conn.Execute("play_and_get_digits", cmd, true)
+		digits, err := s.collectDigits(ctx, prompt, 1, maxDigits, timeout,
+			clamp(menu.InterDigitTime, 500, 10000), "#")
 		if err != nil {
 			logger.Errorf("IVR legacy: call ended: %v", err)
 			break
 		}
-
-		digits := strings.TrimSpace(ev.Get("Variable_digits"))
-		if digits == "" || digits == "_undef_" {
+		if digits == "" {
 			// Timeout
 			logger.Debug("IVR legacy: timeout, retrying")
 			continue
@@ -1185,7 +1136,9 @@ func (s *Service) executeLegacyIVR(ctx *flowContext) {
 
 				switch opt.Action {
 				case models.IVRActionPlayback:
-					ctx.conn.Execute("playback", opt.ActionParam, true)
+					if f := s.audio(ctx, opt.ActionParam); f != "" {
+						ctx.conn.Execute("playback", f, true)
+					}
 					continue // Stay in IVR after playback
 				case models.IVRActionHangup:
 					ctx.conn.Execute("hangup", "", false)
@@ -1204,15 +1157,15 @@ func (s *Service) executeLegacyIVR(ctx *flowContext) {
 		}
 
 		if !matched {
-			if menu.InvalidSound != "" {
-				ctx.conn.Execute("playback", menu.InvalidSound, true)
+			if f := s.audio(ctx, menu.InvalidSound); f != "" {
+				ctx.conn.Execute("playback", f, true)
 			}
 		}
 	}
 
 	// Exhausted retries
-	if menu.ExitSound != "" {
-		ctx.conn.Execute("playback", menu.ExitSound, true)
+	if f := s.audio(ctx, menu.ExitSound); f != "" {
+		ctx.conn.Execute("playback", f, true)
 	}
 	ctx.conn.Execute("hangup", "", false)
 }
@@ -1230,21 +1183,17 @@ func (s *Service) resolveVars(ctx *flowContext, input string) string {
 	return result
 }
 
-// isValidInput checks if digits match a simple pattern
+// isValidInput reports whether digits match a gather node's valid pattern
+// (a regular expression). An unusable pattern accepts any entry.
 func isValidInput(digits, pattern string) bool {
-	// Simple check: if pattern is like "^[1-5]$", just extract the charset
-	// For full regex support, use regexp package
-	if strings.HasPrefix(pattern, "^[") && strings.HasSuffix(pattern, "]$") {
-		chars := pattern[2 : len(pattern)-2]
-		for _, d := range digits {
-			if !strings.ContainsRune(chars, d) {
-				return false
-			}
-		}
-		return len(digits) > 0
+	if digits == "" {
+		return false
 	}
-	// Fallback: any non-empty input is valid
-	return digits != ""
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return true
+	}
+	return re.MatchString(digits)
 }
 
 func getConfigStr(config map[string]interface{}, key, defaultVal string) string {
@@ -1257,26 +1206,11 @@ func getConfigStr(config map[string]interface{}, key, defaultVal string) string 
 }
 
 func getConfigInt(config map[string]interface{}, key string, defaultVal int) int {
-	if v, ok := config[key]; ok {
-		switch n := v.(type) {
-		case float64:
-			return int(n)
-		case int:
-			return n
-		case int64:
-			return int(n)
-		}
-	}
-	return defaultVal
+	return models.IVRConfigInt(config, key, defaultVal)
 }
 
 func getConfigBool(config map[string]interface{}, key string, defaultVal bool) bool {
-	if v, ok := config[key]; ok {
-		if b, ok := v.(bool); ok {
-			return b
-		}
-	}
-	return defaultVal
+	return models.IVRConfigBool(config, key, defaultVal)
 }
 
 func min(a, b int) int {

@@ -1,406 +1,447 @@
 <template>
-  <div 
+  <div
     class="flow-node"
-    :class="[nodeColorClass, { 'selected': isSelected }]"
+    :class="[colorClass, { selected: isSelected, 'has-problems': problems.length }]"
     :style="{ transform: `translate(${x}px, ${y}px)` }"
+    :data-node-id="data.id"
     @mousedown.stop="$emit('select')"
     @dblclick.stop="openEditor"
   >
-    <!-- Header / Drag Handle -->
-    <div class="node-header" :class="nodeTypeClass" @mousedown.stop="$emit('drag-start', $event)">
-       <component :is="iconComponent" class="node-icon" />
-       <span class="node-title">{{ data.label }}</span>
-       <button class="edit-btn" @click.stop="openEditor" title="Edit">⚙</button>
-       <button class="delete-btn" @click.stop="$emit('delete')" title="Delete">&times;</button>
+    <div class="node-header" :class="headerClass" @mousedown.stop="$emit('drag-start', $event)">
+      <component :is="meta.icon" class="node-icon" />
+      <span class="node-title">{{ data.label || meta.label }}</span>
+      <span v-if="problems.length" class="problem-badge" :title="problems.join('\n')">!</span>
+      <button v-if="editable" class="edit-btn" title="Edit" @mousedown.stop @click.stop="openEditor">⚙</button>
+      <button v-if="!isStart" class="delete-btn" title="Delete" @mousedown.stop @click.stop="$emit('delete')">&times;</button>
     </div>
 
-    <!-- Mini Preview -->
-    <div class="node-preview">
-      <span class="preview-text">{{ previewText }}</span>
+    <div class="node-preview" @dblclick.stop="openEditor">
+      <span class="preview-text" :title="previewText">{{ previewText }}</span>
+      <ul v-if="directKeys.length" class="key-list">
+        <li v-for="o in directKeys" :key="o.digits"><b>{{ o.digits }}</b> {{ o.label || describeDestination(o.destType, o.destTarget) }}</li>
+      </ul>
     </div>
 
-    <!-- Connectors (Outputs) -->
-    <div class="connectors" v-if="outputs.length">
-       <div 
-         v-for="(output, index) in outputs" 
-         :key="index"
-         class="output-point"
-         :class="output.color"
-         @mousedown.stop="$emit('connector-drag', { id: data.id, output: output.id }, $event)"
-         title="Drag to connect"
-       >
-         {{ output.label }}
-       </div>
+    <div v-if="outputs.length" class="connectors">
+      <div
+        v-for="output in outputs"
+        :key="output.id"
+        class="output-point"
+        :class="[output.color, { linked: linkedPorts.includes(output.id) }]"
+        :data-port="output.id"
+        title="Drag to the next step"
+        @mousedown.stop="$emit('connector-drag', { id: data.id, output: output.id }, $event)"
+      >{{ output.label }}</div>
     </div>
   </div>
 
-  <!-- Edit Modal -->
+  <!-- Settings -->
   <Teleport to="body">
-    <div class="node-editor-overlay" v-if="showEditor" @click.self="closeEditor">
-      <div class="node-editor-modal">
+    <div v-if="showEditor" class="node-editor-overlay" @mousedown.self="closeEditor">
+      <div class="node-editor-modal" role="dialog" :aria-label="`${meta.label} settings`">
         <div class="editor-header">
-          <component :is="iconComponent" class="editor-icon" />
-          <h3>{{ data.label }}</h3>
+          <component :is="meta.icon" class="editor-icon" />
+          <div class="editor-title">
+            <input v-model="draftLabel" class="title-input" :placeholder="meta.label" aria-label="Step name">
+            <span class="editor-kind">{{ meta.label }}</span>
+          </div>
           <button class="close-btn" @click="closeEditor">×</button>
         </div>
 
         <div class="editor-body">
-          <!-- Gather Digits -->
+          <p v-if="meta.help" class="help-note top">{{ meta.help }}</p>
+
+          <!-- ===== Menu ===== -->
           <template v-if="data.type === 'gather'">
-            <div class="field-group">
-              <label>Prompt Type</label>
-              <select v-model="data.config.promptType">
-                <option v-for="opt in NODE_ENUMS.audioPromptTypes" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-              </select>
+            <div class="field-divider">Prompt</div>
+            <div class="segmented">
+              <button type="button" :class="{ on: d.promptType === 'audio' }" @click="d.promptType = 'audio'">Recording</button>
+              <button type="button" :class="{ on: d.promptType !== 'audio' }" @click="d.promptType = 'tts'">Spoken text</button>
             </div>
-            <div class="field-group" v-if="data.config.promptType === 'audio'">
-              <label>Audio File</label>
-              <select v-model="data.config.audioFile">
-                <option value="">Select audio...</option>
-                <option v-for="r in flowRecordings" :key="r.id || r" :value="r.file || r">{{ r.name || r }}</option>
-              </select>
+            <div v-if="d.promptType === 'audio'" class="field-group">
+              <label>Greeting</label>
+              <AudioPicker v-model="d.audioFile" empty-label="Choose a recording…" label="Greeting" />
             </div>
-            <div class="field-group" v-else>
-              <label>TTS Text</label>
-              <textarea v-model="data.config.ttsText" rows="2" placeholder="Please enter your selection..."></textarea>
-            </div>
-            
-            <div class="field-divider">Input Settings</div>
-            
-            <div class="field-row">
+            <template v-else>
               <div class="field-group">
-                <label>Min Digits</label>
-                <input type="number" v-model.number="data.config.minDigits" min="1" max="20">
-              </div>
-              <div class="field-group">
-                <label>Max Digits</label>
-                <input type="number" v-model.number="data.config.maxDigits" min="1" max="20">
-              </div>
-            </div>
-            <div class="field-row">
-              <div class="field-group">
-                <label>Timeout (sec)</label>
-                <input type="number" v-model.number="data.config.timeout" min="1" max="60">
-              </div>
-              <div class="field-group">
-                <label>Inter-digit (ms)</label>
-                <input type="number" v-model.number="data.config.interDigitTimeout" min="500" max="10000" step="500">
-              </div>
-            </div>
-            <div class="field-row">
-              <div class="field-group">
-                <label>Terminator</label>
-                <select v-model="data.config.terminator">
-                  <option v-for="opt in NODE_ENUMS.terminators" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-                </select>
-              </div>
-              <div class="field-group">
-                <label>Valid Pattern</label>
-                <input type="text" v-model="data.config.validPattern" placeholder="^[1-5]$">
-              </div>
-            </div>
-            
-            <div class="field-divider">Retry Settings</div>
-            
-            <div class="field-row">
-              <div class="field-group">
-                <label>Max Retries</label>
-                <input type="number" v-model.number="data.config.maxRetries" min="1" max="10">
-              </div>
-              <div class="field-group">
-                <label>Max Timeouts</label>
-                <input type="number" v-model.number="data.config.maxTimeouts" min="1" max="10">
-              </div>
-            </div>
-            <div class="field-group">
-              <label>Invalid Sound</label>
-              <select v-model="data.config.invalidSound">
-                <option value="">Default</option>
-                <option v-for="r in flowRecordings" :key="r.id || r" :value="r.file || r">{{ r.name || r }}</option>
-              </select>
-            </div>
-            <div class="field-group">
-              <label>Timeout Sound</label>
-              <select v-model="data.config.timeoutSound">
-                <option value="">Default</option>
-                <option v-for="r in flowRecordings" :key="r.id || r" :value="r.file || r">{{ r.name || r }}</option>
-              </select>
-            </div>
-            
-            <div class="field-group">
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="data.config.loopPrompt">
-                Repeat prompt after invalid/timeout
-              </label>
-            </div>
-          </template>
-
-          <!-- Speech Input -->
-          <template v-else-if="data.type === 'speech'">
-            <div class="field-group">
-              <label>Speech Provider</label>
-              <select v-model="data.config.provider">
-                <option v-for="opt in NODE_ENUMS.speechProviders" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-              </select>
-            </div>
-            <div class="field-group">
-              <label>Grammar / Expected Phrases</label>
-              <textarea v-model="data.config.grammar" rows="3" placeholder="yes, no, sales, support"></textarea>
-            </div>
-            <div class="field-row">
-              <div class="field-group">
-                <label>Timeout (sec)</label>
-                <input type="number" v-model.number="data.config.timeout" min="1" max="30">
-              </div>
-              <div class="field-group">
-                <label>Confidence Threshold</label>
-                <input type="number" v-model.number="data.config.confidence" min="0" max="1" step="0.1">
-              </div>
-            </div>
-          </template>
-
-          <!-- Play Audio -->
-          <template v-else-if="data.type === 'play_audio'">
-            <div class="field-group">
-              <label>Audio File</label>
-              <select v-model="data.config.audioFile">
-                <option value="">Select audio...</option>
-                <option v-for="r in flowRecordings" :key="r.id || r" :value="r.file || r">{{ r.name || r }}</option>
-              </select>
-            </div>
-            <div class="field-group">
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="data.config.loop">
-                Loop audio
-              </label>
-            </div>
-          </template>
-
-          <!-- Text-to-Speech -->
-          <template v-else-if="data.type === 'play_tts'">
-            <div class="field-group">
-              <label>Text to Speak</label>
-              <textarea v-model="data.config.text" rows="3" placeholder="Welcome to our company..."></textarea>
-            </div>
-            <div class="field-row">
-              <div class="field-group">
-                <label>Engine</label>
-                <select v-model="data.config.engine">
-                  <option v-for="opt in NODE_ENUMS.ttsEngines" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-                </select>
+                <label>Text</label>
+                <textarea v-model="d.ttsText" rows="2" placeholder="For sales press 1, for support press 2."></textarea>
               </div>
               <div class="field-group">
                 <label>Voice</label>
-                <select v-model="data.config.voice">
-                  <option v-for="opt in NODE_ENUMS.ttsVoices" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+                <select v-model="d.ttsVoice">
+                  <option v-for="v in voices" :key="v.value" :value="v.value">{{ v.label }}</option>
                 </select>
+              </div>
+            </template>
+            <div class="field-group">
+              <label>Prompt on retry</label>
+              <AudioPicker v-model="d.retryAudioFile" empty-label="Same as the first prompt" label="Retry prompt" />
+              <label class="checkbox-label">
+                <input v-model="d.loopPrompt" type="checkbox"> Play the prompt again after a timeout or invalid key
+              </label>
+            </div>
+
+            <div class="field-divider">Keys</div>
+            <div class="options-table">
+              <div v-for="(o, i) in d.options" :key="i" class="option-row">
+                <input
+                  v-model.trim="o.digits"
+                  class="opt-digits"
+                  maxlength="20"
+                  aria-label="Key"
+                  @input="o.digits = o.digits.replace(/[^0-9*#]/g, '')"
+                >
+                <input v-model="o.label" class="opt-label" placeholder="Label, e.g. Sales" aria-label="Label">
+                <DestinationPicker
+                  class="opt-dest"
+                  size="sm"
+                  :type="o.destType || PORT"
+                  :target="o.destTarget"
+                  :extra-types="[{ type: PORT, label: 'Next step in the flow', target: 'none' }]"
+                  :exclude="selfExclude"
+                  label="Then"
+                  @update:type="(t) => { o.destType = t === PORT ? '' : t }"
+                  @update:target="(v) => { o.destTarget = v }"
+                />
+                <button type="button" class="row-remove" title="Remove key" @click="d.options.splice(i, 1)">×</button>
+              </div>
+              <button type="button" class="btn-link" @click="addOption">+ Add key</button>
+              <p class="help-note">
+                A key set to <em>Next step in the flow</em> gets its own output on the node; connect it to the next step
+                (unconnected keys follow <em>Other key</em>).
+              </p>
+            </div>
+            <label class="checkbox-label">
+              <input v-model="d.directDial" type="checkbox"> Callers can dial an extension number directly
+            </label>
+
+            <div class="field-divider">Input</div>
+            <div class="field-row">
+              <div class="field-group">
+                <label>Min digits</label>
+                <input v-model.number="d.minDigits" type="number" min="1" max="20">
+              </div>
+              <div class="field-group">
+                <label>Max digits</label>
+                <input v-model.number="d.maxDigits" type="number" min="1" max="20">
+              </div>
+              <div class="field-group">
+                <label>End key</label>
+                <select v-model="d.terminator">
+                  <option value="#"># ends input</option>
+                  <option value="*">* ends input</option>
+                  <option value="none">None</option>
+                </select>
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field-group">
+                <label>Wait for first key (s)</label>
+                <input v-model.number="d.timeout" type="number" min="1" max="60">
+              </div>
+              <div class="field-group">
+                <label>Between keys (ms)</label>
+                <input v-model.number="d.interDigitTimeout" type="number" min="500" max="10000" step="250">
+              </div>
+            </div>
+            <p v-if="d.directDial && d.maxDigits < 2" class="help-note warn">
+              Direct dial needs max digits at least as long as your extensions.
+            </p>
+
+            <div class="field-divider">When nothing or something wrong is pressed</div>
+            <div class="field-row">
+              <div class="field-group">
+                <label>Tries on no input</label>
+                <input v-model.number="d.maxTimeouts" type="number" min="1" max="10">
+              </div>
+              <div class="field-group">
+                <label>Tries on invalid key</label>
+                <input v-model.number="d.maxRetries" type="number" min="1" max="10">
+              </div>
+            </div>
+            <div class="field-group">
+              <label>No-input sound</label>
+              <AudioPicker v-model="d.timeoutSound" empty-label="None" label="No-input sound" />
+            </div>
+            <div class="field-group">
+              <label>Invalid-key sound</label>
+              <AudioPicker v-model="d.invalidSound" empty-label="Default (“That was an invalid entry”)" label="Invalid sound" />
+            </div>
+            <p class="help-note">After the last try the call follows <em>No input</em> or <em>Invalid</em>; if those aren't connected it hangs up.</p>
+            <div v-if="!d.options.length" class="field-group">
+              <label>Accept only (regular expression)</label>
+              <input v-model="d.validPattern" type="text" placeholder="^[1-5]$">
+            </div>
+          </template>
+
+          <!-- ===== Speech ===== -->
+          <template v-else-if="data.type === 'speech'">
+            <p class="help-note warn">Speech recognition needs an ASR module in FreeSWITCH; without one this step always times out.</p>
+            <div class="segmented">
+              <button type="button" :class="{ on: d.promptType === 'audio' }" @click="d.promptType = 'audio'">Recording</button>
+              <button type="button" :class="{ on: d.promptType !== 'audio' }" @click="d.promptType = 'tts'">Spoken text</button>
+            </div>
+            <div v-if="d.promptType === 'audio'" class="field-group">
+              <label>Prompt</label>
+              <AudioPicker v-model="d.audioFile" />
+            </div>
+            <div v-else class="field-group">
+              <label>Prompt text</label>
+              <textarea v-model="d.ttsText" rows="2"></textarea>
+            </div>
+            <div class="field-row">
+              <div class="field-group">
+                <label>Language</label>
+                <input v-model="d.language" type="text" placeholder="en-US">
+              </div>
+              <div class="field-group">
+                <label>Timeout (s)</label>
+                <input v-model.number="d.timeout" type="number" min="1" max="60">
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field-group">
+                <label>Hints</label>
+                <input v-model="d.hints" type="text" placeholder="sales, support">
+              </div>
+              <div class="field-group">
+                <label>Store text in</label>
+                <input v-model="d.variable" type="text" placeholder="speech_text">
               </div>
             </div>
           </template>
 
-          <!-- Say Digits -->
+          <!-- ===== Play sound ===== -->
+          <template v-else-if="data.type === 'play_audio'">
+            <div class="field-group">
+              <label>Sound</label>
+              <AudioPicker v-model="d.audioFile" empty-label="Choose a sound…" />
+            </div>
+            <label class="checkbox-label">
+              <input v-model="d.loop" type="checkbox"> Repeat until the caller hangs up
+            </label>
+            <p v-if="d.loop" class="help-note warn">Nothing after this step runs.</p>
+          </template>
+
+          <!-- ===== Speak text ===== -->
+          <template v-else-if="data.type === 'play_tts'">
+            <div class="field-group">
+              <label>Text</label>
+              <textarea v-model="d.text" rows="3" placeholder="Thanks for calling. Our office is closed."></textarea>
+              <div class="var-chips">
+                <span>Insert:</span>
+                <button v-for="v in variables" :key="v.name" type="button" :title="v.label" @click="d.text = (d.text || '') + '${' + v.name + '}'">{{ v.name }}</button>
+              </div>
+            </div>
+            <div class="field-group">
+              <label>Voice</label>
+              <select v-model="d.voice">
+                <option v-for="v in voices" :key="v.value" :value="v.value">{{ v.label }}</option>
+              </select>
+            </div>
+          </template>
+
+          <!-- ===== Say value ===== -->
           <template v-else-if="data.type === 'say_digits'">
             <div class="field-group">
-              <label>Value (variable or literal)</label>
-              <input type="text" v-model="data.config.value" placeholder="${account_number} or 12345">
+              <label>Value</label>
+              <input v-model="d.value" type="text" :list="`vars-${data.id}`" placeholder="${caller_input}">
+              <datalist :id="`vars-${data.id}`">
+                <option v-for="v in variables" :key="v.name" :value="'${' + v.name + '}'">{{ v.label }}</option>
+              </datalist>
             </div>
             <div class="field-group">
-              <label>Format</label>
-              <select v-model="data.config.format">
-                <option v-for="opt in NODE_ENUMS.sayDigitFormats" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              <label>Read it</label>
+              <select v-model="d.format">
+                <option value="digits">Digit by digit (1-2-3)</option>
+                <option value="number">As a number (one hundred twenty-three)</option>
+                <option value="currency">As money</option>
               </select>
             </div>
           </template>
 
-          <!-- Web Request -->
-          <template v-else-if="data.type === 'web_request'">
-            <div class="field-row">
-              <div class="field-group" style="width: 100px;">
-                <label>Method</label>
-                <select v-model="data.config.method">
-                  <option v-for="opt in NODE_ENUMS.httpMethods" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-                </select>
-              </div>
-              <div class="field-group" style="flex: 1;">
-                <label>URL</label>
-                <input type="text" v-model="data.config.url" placeholder="https://api.example.com/lookup">
-              </div>
-            </div>
+          <!-- ===== Time condition ===== -->
+          <template v-else-if="data.type === 'time_condition'">
             <div class="field-group">
-              <label>Headers (JSON)</label>
-              <textarea v-model="data.config.headers" rows="2" placeholder='{"Authorization": "Bearer xxx"}'></textarea>
-            </div>
-            <div class="field-group" v-if="data.config.method !== 'GET'">
-              <label>Body (JSON)</label>
-              <textarea v-model="data.config.body" rows="3" placeholder='{"phone": "${caller_id}"}'></textarea>
-            </div>
-            <div class="field-row">
-              <div class="field-group">
-                <label>Timeout (sec)</label>
-                <input type="number" v-model.number="data.config.timeout" min="1" max="30">
-              </div>
-              <div class="field-group">
-                <label>Store Response In</label>
-                <input type="text" v-model="data.config.responseVar" placeholder="api_response">
-              </div>
-            </div>
-            <div class="help-note">Response will be available as ${api_response} in subsequent nodes</div>
-          </template>
-
-          <!-- Send SMS -->
-          <template v-else-if="data.type === 'send_sms'">
-            <div class="field-group">
-              <label>Provider</label>
-              <select v-model="data.config.provider">
-                <option v-for="opt in NODE_ENUMS.smsProviders" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              <label>Time condition</label>
+              <select v-model="d.timeConditionId">
+                <option value="">Choose…</option>
+                <option v-if="d.timeConditionId && !selectedTimeCondition" :value="d.timeConditionId">#{{ d.timeConditionId }} (not found)</option>
+                <option v-for="tc in timeConditions" :key="tc.id" :value="tc.id">{{ tc.name }}{{ tc.extension ? ` (${tc.extension})` : '' }}</option>
               </select>
+              <span v-if="!timeConditions.length" class="hint">No time conditions yet — create one on the IVR page's Time Conditions tab.</span>
             </div>
-            <div class="field-row">
-              <div class="field-group">
-                <label>From Number</label>
-                <input type="text" v-model="data.config.from" placeholder="${sms_number}">
-              </div>
-              <div class="field-group">
-                <label>To Number</label>
-                <input type="text" v-model="data.config.to" placeholder="${caller_id}">
-              </div>
-            </div>
-            <div class="field-group">
-              <label>Message Body</label>
-              <textarea v-model="data.config.body" rows="3" placeholder="Thank you for calling. Your reference: ${ticket_id}"></textarea>
-            </div>
+            <p v-if="selectedTimeCondition" class="help-note">{{ scheduleText(selectedTimeCondition) }}</p>
+            <p class="help-note">Outputs: <em>Open</em> inside the schedule, <em>Closed</em> outside it, <em>Holiday</em> on its holidays (follows Closed if not connected).</p>
           </template>
 
-          <!-- Database -->
-          <template v-else-if="data.type === 'database'">
-            <div class="field-group">
-              <label>Connection</label>
-              <select v-model="data.config.connection">
-                <option v-for="opt in NODE_ENUMS.databaseConnections" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-              </select>
-            </div>
-            <div class="field-group">
-              <label>Query / Endpoint</label>
-              <textarea v-model="data.config.query" rows="3" placeholder="SELECT name FROM customers WHERE phone = '${caller_id}'"></textarea>
-            </div>
-            <div class="field-row">
-              <div class="field-group">
-                <label>Timeout (sec)</label>
-                <input type="number" v-model.number="data.config.timeout" min="1" max="30">
-              </div>
-              <div class="field-group">
-                <label>Store Result In</label>
-                <input type="text" v-model="data.config.resultVar" placeholder="db_result">
-              </div>
-            </div>
-          </template>
-
-          <!-- Condition -->
+          <!-- ===== Condition ===== -->
           <template v-else-if="data.type === 'condition'">
             <div class="field-group">
               <label>Variable</label>
-              <input type="text" v-model="data.config.variable" placeholder="${caller_input}">
+              <input v-model="d.variable" type="text" :list="`vars-${data.id}`" placeholder="caller_input">
+              <datalist :id="`vars-${data.id}`">
+                <option v-for="v in variables" :key="v.name" :value="v.name">{{ v.label }}</option>
+              </datalist>
             </div>
             <div class="field-row">
               <div class="field-group">
-                <label>Operator</label>
-                <select v-model="data.config.operator">
-                  <option v-for="opt in NODE_ENUMS.conditionOperators" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+                <label>Is</label>
+                <select v-model="d.operator">
+                  <option v-for="op in OPERATORS" :key="op.value" :value="op.value">{{ op.label }}</option>
                 </select>
               </div>
-              <div class="field-group">
-                <label>Value</label>
-                <input type="text" v-model="data.config.value" placeholder="1">
+              <div v-if="!['is_empty', 'is_not_empty'].includes(d.operator)" class="field-group">
+                <label>{{ d.operator === 'regex' ? 'Pattern' : 'Value' }}</label>
+                <input v-model="d.value" type="text" :placeholder="d.operator === 'regex' ? '^9\\d+$' : '1'">
               </div>
             </div>
           </template>
 
-          <!-- Set Variable -->
+          <!-- ===== Set variable ===== -->
           <template v-else-if="data.type === 'set_variable'">
             <div class="field-row">
               <div class="field-group">
-                <label>Variable Name</label>
-                <input type="text" v-model="data.config.name" placeholder="customer_name">
+                <label>Name</label>
+                <input v-model.trim="d.name" type="text" placeholder="customer_name">
               </div>
               <div class="field-group">
                 <label>Value</label>
-                <input type="text" v-model="data.config.value" placeholder="${api_response.name}">
+                <input v-model="d.value" type="text" placeholder="${api_response}">
               </div>
             </div>
           </template>
 
-          <!-- IVR Menu (destination) -->
-          <template v-else-if="data.type === 'ivr_menu'">
+          <!-- ===== Web request ===== -->
+          <template v-else-if="data.type === 'web_request'">
+            <div class="field-row">
+              <div class="field-group narrow">
+                <label>Method</label>
+                <select v-model="d.method">
+                  <option v-for="m in ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']" :key="m" :value="m">{{ m }}</option>
+                </select>
+              </div>
+              <div class="field-group grow">
+                <label>URL</label>
+                <input v-model.trim="d.url" type="url" placeholder="https://crm.example.com/lookup?phone=${caller_id}">
+              </div>
+            </div>
+            <p class="help-note">Private, local and cloud-metadata addresses are blocked.</p>
             <div class="field-group">
-              <label>IVR Menu</label>
-              <select v-model="data.config.menuId">
-                <option value="">Select menu...</option>
-                <option v-for="m in flowIVRMenus" :key="m.id" :value="String(m.id)">{{ m.name }} ({{ m.extension }})</option>
+              <label>Headers (JSON)</label>
+              <textarea v-model="d.headers" rows="2" placeholder='{"Authorization": "Bearer …"}'></textarea>
+            </div>
+            <div v-if="d.method !== 'GET'" class="field-group">
+              <label>Body (JSON)</label>
+              <textarea v-model="d.body" rows="3" placeholder='{"phone": "${caller_id}"}'></textarea>
+            </div>
+            <div class="field-row">
+              <div class="field-group">
+                <label>Timeout (s)</label>
+                <input v-model.number="d.timeout" type="number" min="1" max="30">
+              </div>
+              <div class="field-group">
+                <label>Store response in</label>
+                <input v-model.trim="d.responseVar" type="text" placeholder="api_response">
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field-group">
+                <label>Pick a JSON field</label>
+                <input v-model.trim="d.jsonPath" type="text" placeholder="customer.name">
+              </div>
+              <div class="field-group">
+                <label>Store it in</label>
+                <input v-model.trim="d.extractedVar" type="text" placeholder="customer_name">
+              </div>
+            </div>
+            <p class="help-note">2xx responses follow <em>Success</em>; anything else, including timeouts, follows <em>Error</em>.</p>
+          </template>
+
+          <!-- ===== Send SMS ===== -->
+          <template v-else-if="data.type === 'send_sms'">
+            <div class="field-group">
+              <label>From</label>
+              <select v-model="d.from">
+                <option value="">{{ smsNumbers.length ? 'First SMS number' : 'No SMS numbers on this tenant' }}</option>
+                <option v-if="d.from && !smsNumbers.includes(d.from)" :value="d.from">{{ d.from }} (not an SMS number)</option>
+                <option v-for="n in smsNumbers" :key="n" :value="n">{{ n }}</option>
               </select>
             </div>
-            <div class="help-note">Call will be transferred to this IVR menu.</div>
-          </template>
-
-          <!-- Extension -->
-          <template v-else-if="data.type === 'extension'">
             <div class="field-group">
-              <label>Extension Number</label>
-              <input type="text" v-model="data.config.extension" placeholder="101" class="input-field">
+              <label>To</label>
+              <input v-model.trim="d.to" type="text" placeholder="${caller_id}">
+            </div>
+            <div class="field-group">
+              <label>Message</label>
+              <textarea v-model="d.body" rows="3" placeholder="Thanks for calling! Book online at …"></textarea>
             </div>
           </template>
 
-          <!-- Queue -->
-          <template v-else-if="data.type === 'queue'">
+          <!-- ===== REST lookup (older Database node) ===== -->
+          <template v-else-if="data.type === 'database'">
+            <p class="help-note warn">Database queries were removed for security. This step can only fetch a URL; prefer Web Request.</p>
             <div class="field-group">
-              <label>Queue</label>
-              <select v-model="data.config.queueId">
-                <option value="">Select queue...</option>
-                <option v-for="q in flowQueues" :key="q.id" :value="String(q.id)">{{ q.name }} ({{ q.extension }})</option>
-              </select>
+              <label>URL</label>
+              <input v-model.trim="d.query" type="url" placeholder="https://…">
+            </div>
+            <div class="field-group">
+              <label>Store result in</label>
+              <input v-model.trim="d.resultVar" type="text">
             </div>
           </template>
 
-          <!-- Ring Group -->
-          <template v-else-if="data.type === 'ring_group'">
+          <!-- ===== Go to any destination ===== -->
+          <template v-else-if="data.type === 'transfer'">
             <div class="field-group">
-              <label>Ring Group</label>
-              <select v-model="data.config.groupId">
-                <option value="">Select group...</option>
-                <option v-for="rg in flowRingGroups" :key="rg.id" :value="String(rg.id)">{{ rg.name }} ({{ rg.extension }})</option>
-              </select>
+              <label>Send the call to</label>
+              <DestinationPicker v-model:type="d.destType" v-model:target="d.destTarget" :exclude="selfExclude" />
             </div>
           </template>
 
-          <!-- External -->
-          <template v-else-if="data.type === 'external'">
+          <!-- ===== Fixed-type destinations ===== -->
+          <template v-else-if="meta.destType">
             <div class="field-group">
-              <label>Phone Number</label>
-              <input type="tel" v-model="data.config.number" placeholder="+1 555-123-4567">
+              <label>{{ meta.label }}</label>
+              <template v-if="data.type === 'extension'">
+                <label class="checkbox-label">
+                  <input type="checkbox" :checked="dialByExtension" @change="d.extension = $event.target.checked ? '${caller_input}' : ''">
+                  The extension the caller dialled (after a Menu step)
+                </label>
+                <DestinationPicker
+                  v-if="!dialByExtension"
+                  type="extension"
+                  :target="d.extension"
+                  :allowed-types="['extension']"
+                  @update:target="(v) => { d.extension = v }"
+                />
+                <p v-else class="help-note">Only real extensions are dialled; anything else hears “invalid entry”.</p>
+              </template>
+              <DestinationPicker
+                v-else
+                :type="meta.destType"
+                :target="d[meta.key]"
+                :allowed-types="[meta.destType]"
+                :exclude="selfExclude"
+                @update:target="(v) => { d[meta.key] = v }"
+              />
             </div>
+            <p v-if="destDisabled" class="help-note warn">{{ destDisabled }}</p>
           </template>
 
-          <!-- Voicemail -->
-          <template v-else-if="data.type === 'voicemail'">
-            <div class="field-group">
-              <label>Mailbox</label>
-              <select v-model="data.config.mailboxId">
-                <option value="">Select mailbox...</option>
-                <option v-for="vm in flowVoicemailBoxes" :key="vm.id || vm.extension" :value="vm.extension || vm.id">
-                  {{ vm.name || vm.extension }} ({{ vm.extension || vm.id }})
-                </option>
-              </select>
-            </div>
-          </template>
-
-          <!-- Hangup -->
           <template v-else-if="data.type === 'hangup'">
-            <div class="help-note">This node ends the call. No configuration needed.</div>
+            <p class="help-note">Ends the call.</p>
           </template>
+
+          <ul v-if="draftProblems.length" class="problem-list">
+            <li v-for="p in draftProblems" :key="p">{{ p }}</li>
+          </ul>
         </div>
 
         <div class="editor-footer">
           <button class="btn-secondary" @click="closeEditor">Cancel</button>
-          <button class="btn-primary" @click="closeEditor">Apply</button>
+          <button class="btn-primary" @click="applyEditor">Apply</button>
         </div>
       </div>
     </div>
@@ -408,265 +449,166 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, inject } from 'vue'
+import { computed, inject, reactive, ref } from 'vue'
 import { isModuleEnabled } from '@/services/modules'
-import { 
-  Keyboard, Mic, Volume2, MessageSquare, Globe, Database,
-  Phone, Users, PhoneCall, PhoneForwarded, Voicemail, PhoneOff, User,
-  GitBranch, Variable, Layers, Hash, AlertCircle
-} from 'lucide-vue-next'
-
-// Flow node configuration enums
-const NODE_ENUMS = {
-  audioPromptTypes: [
-    { value: 'audio', label: 'Audio File' },
-    { value: 'tts', label: 'Text-to-Speech' },
-  ],
-  terminators: [
-    { value: '#', label: '# key' },
-    { value: '*', label: '* key' },
-    { value: '', label: 'None (timeout only)' },
-  ],
-  speechProviders: [
-    { value: 'google', label: 'Google Cloud Speech' },
-    { value: 'aws', label: 'AWS Transcribe' },
-    { value: 'azure', label: 'Azure Speech' },
-  ],
-  ttsEngines: [
-    { value: 'flite', label: 'Flite (Local)' },
-    { value: 'google', label: 'Google TTS' },
-    { value: 'aws', label: 'AWS Polly' },
-    { value: 'azure', label: 'Azure Speech' },
-  ],
-  ttsVoices: [
-    { value: 'default', label: 'Default' },
-    { value: 'male', label: 'Male' },
-    { value: 'female', label: 'Female' },
-  ],
-  sayDigitFormats: [
-    { value: 'digits', label: 'Digits' },
-    { value: 'number', label: 'Number' },
-    { value: 'currency', label: 'Currency' },
-    { value: 'time', label: 'Time' },
-    { value: 'date', label: 'Date' },
-  ],
-  httpMethods: [
-    { value: 'GET', label: 'GET' },
-    { value: 'POST', label: 'POST' },
-    { value: 'PUT', label: 'PUT' },
-    { value: 'DELETE', label: 'DELETE' },
-  ],
-  smsProviders: [
-    { value: 'signalwire', label: 'SignalWire' },
-    { value: 'twilio', label: 'Twilio' },
-    { value: 'nexmo', label: 'Nexmo' },
-  ],
-  databaseConnections: [
-    { value: 'default', label: 'Default' },
-    { value: 'mysql', label: 'MySQL' },
-    { value: 'rest', label: 'REST API' },
-  ],
-  conditionOperators: [
-    { value: '==', label: 'equals' },
-    { value: '!=', label: 'not equals' },
-    { value: '>', label: 'greater than' },
-    { value: '<', label: 'less than' },
-    { value: '>=', label: 'greater or equal' },
-    { value: '<=', label: 'less or equal' },
-    { value: 'contains', label: 'contains' },
-    { value: 'starts_with', label: 'starts with' },
-    { value: 'regex', label: 'matches regex' },
-  ],
-}
+import { useDestinations } from '@/services/destinations'
+import DestinationPicker from '../common/DestinationPicker.vue'
+import AudioPicker from './AudioPicker.vue'
+import { NODE_TYPES, nodeOutputs, nodeProblems, flowVariables } from './ivrNodes'
 
 const props = defineProps({
   data: Object,
   x: Number,
   y: Number,
-  isSelected: Boolean
+  isSelected: Boolean,
+  linkedPorts: { type: Array, default: () => [] },
+  allNodes: { type: Array, default: () => [] },
 })
+const emit = defineEmits(['drag-start', 'select', 'delete', 'connector-drag', 'changed'])
 
-defineEmits(['drag-start', 'select', 'delete', 'connector-drag'])
+const PORT = '__port__'
+const OPERATORS = [
+  { value: '==', label: 'equal to' },
+  { value: '!=', label: 'not equal to' },
+  { value: '>', label: 'greater than' },
+  { value: '<', label: 'less than' },
+  { value: '>=', label: 'at least' },
+  { value: '<=', label: 'at most' },
+  { value: 'contains', label: 'containing' },
+  { value: 'starts_with', label: 'starting with' },
+  { value: 'ends_with', label: 'ending with' },
+  { value: 'regex', label: 'matching pattern' },
+  { value: 'is_empty', label: 'empty' },
+  { value: 'is_not_empty', label: 'not empty' },
+]
 
-const flowExtensions = inject('flowExtensions', ref([]))
-const flowQueues = inject('flowQueues', ref([]))
-const flowIVRMenus = inject('flowIVRMenus', ref([]))
-const flowRingGroups = inject('flowRingGroups', ref([]))
-const flowRecordings = inject('flowRecordings', ref([]))
-const flowVoicemailBoxes = inject('flowVoicemailBoxes', ref([]))
+const { describeDestination, findOption, findType } = useDestinations()
+const audio = inject('flowAudio', reactive({ recordings: [], customSounds: [], systemSounds: [] }))
+const timeConditionsRef = inject('flowTimeConditions', ref([]))
+const smsNumbersRef = inject('flowSmsNumbers', ref([]))
+const voicesRef = inject('flowVoices', ref([]))
+const selfMenu = inject('flowSelfMenu', ref(null))
 
+const timeConditions = computed(() => timeConditionsRef.value || [])
+const smsNumbers = computed(() => smsNumbersRef.value || [])
+const voices = computed(() => (voicesRef.value?.length ? voicesRef.value : [{ value: 'kal', label: 'Kal (male)' }]))
+const selfExclude = computed(() => (selfMenu.value ? { type: 'ivr', value: selfMenu.value.extension, id: selfMenu.value.id } : null))
+
+const meta = computed(() => NODE_TYPES[props.data.type] || { label: props.data.type, color: 'slate' })
+const isStart = computed(() => props.data.type === 'ivr_start')
+const editable = computed(() => !isStart.value)
+const colorClass = computed(() => `node-${meta.value.color || 'slate'}`)
+const headerClass = computed(() => `hdr-${meta.value.color || 'slate'}`)
+const outputs = computed(() => nodeOutputs(props.data))
+const variables = computed(() => flowVariables(props.allNodes))
+const problems = computed(() => nodeProblems(props.data, { findOption, findType }))
+const directKeys = computed(() => (props.data.type === 'gather' ? (props.data.config?.options || []).filter((o) => o.destType) : []))
+
+// ----- Editor: changes go to a draft until Apply -----
 const showEditor = ref(false)
+const d = ref({})
+const draftLabel = ref('')
+const clone = (v) => JSON.parse(JSON.stringify(v ?? {}))
 
-const openEditor = () => { showEditor.value = true }
-const closeEditor = () => { showEditor.value = false }
+function openEditor() {
+  if (!editable.value) return
+  d.value = clone(props.data.config)
+  if (props.data.type === 'gather' && !Array.isArray(d.value.options)) d.value.options = []
+  if (props.data.type === 'gather' && !d.value.terminator) d.value.terminator = 'none'
+  draftLabel.value = props.data.label || ''
+  showEditor.value = true
+}
+function closeEditor() { showEditor.value = false }
+function applyEditor() {
+  const cfg = clone(d.value)
+  if (props.data.type === 'gather') {
+    cfg.options = (cfg.options || []).filter((o) => o.digits)
+    if (cfg.terminator === 'none') cfg.terminator = ''
+  }
+  props.data.config = cfg
+  props.data.label = draftLabel.value.trim() || meta.value.label
+  showEditor.value = false
+  emit('changed')
+}
 
-// Initialize default config based on node type
-onMounted(() => {
-  if (!props.data.config) props.data.config = {}
-  
-  const defaults = {
-    gather: { 
-      minDigits: 1, 
-      maxDigits: 1, 
-      timeout: 10, 
-      interDigitTimeout: 2000,
-      promptType: 'tts', 
-      terminator: '#',
-      validPattern: '',
-      maxRetries: 3,
-      maxTimeouts: 3,
-      invalidSound: '',
-      timeoutSound: '',
-      loopPrompt: true
-    },
-    speech: { provider: 'google', timeout: 5, confidence: 0.7 },
-    play_audio: { audioFile: '', loop: false },
-    play_tts: { text: '', engine: 'flite', voice: 'default' },
-    say_digits: { value: '', format: 'digits' },
-    web_request: { method: 'GET', url: '', headers: '', body: '', timeout: 5, responseVar: 'api_response' },
-    send_sms: { provider: 'signalwire', from: '', to: '${caller_id}', body: '' },
-    database: { connection: 'default', query: '', timeout: 5, resultVar: 'db_result' },
-    condition: { variable: '', operator: '==', value: '' },
-    set_variable: { name: '', value: '' },
-    ivr_menu: { menuId: '' },
-    extension: { extension: '' },
-    queue: { queueId: '' },
-    ring_group: { groupId: '' },
-    external: { number: '' },
-    voicemail: { mailboxId: '' },
-    hangup: {}
-  }
-  
-  if (defaults[props.data.type]) {
-    props.data.config = { ...defaults[props.data.type], ...props.data.config }
-  }
+const draftProblems = computed(() => (showEditor.value ? nodeProblems({ type: props.data.type, config: d.value }, { findOption, findType }) : []))
+const dialByExtension = computed(() => /^\$\{/.test(String(d.value.extension || '')))
+
+function addOption() {
+  const used = new Set((d.value.options || []).map((o) => o.digits))
+  const next = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '*', '#'].find((k) => !used.has(k)) || ''
+  d.value.options.push({ digits: next, label: '', destType: '', destTarget: '' })
+}
+
+const selectedTimeCondition = computed(() => timeConditions.value.find((t) => String(t.id) === String(d.value.timeConditionId)))
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+function scheduleText(tc) {
+  const rules = Array.isArray(tc.rules) && tc.rules.length ? tc.rules
+    : (tc.start_time || (tc.weekdays || []).length ? [{ weekdays: tc.weekdays || [], start_time: tc.start_time, end_time: tc.end_time }] : [])
+  if (!rules.length) return 'No schedule: always Open.'
+  const parts = rules.map((r) => {
+    const days = (r.weekdays || []).length && r.weekdays.length < 7 ? r.weekdays.map((n) => DAYS[n]).join(', ') : 'Every day'
+    const time = r.start_time && r.end_time ? `${r.start_time}–${r.end_time}` : 'all day'
+    return `${days} ${time}`
+  })
+  return `Open: ${parts.join('; ')}${tc.timezone ? ` (${tc.timezone})` : ''}.`
+}
+
+const destDisabled = computed(() => {
+  if (props.data.type === 'queue' && !isModuleEnabled('call_center')) return 'Queues are turned off for this tenant: callers hear “cannot be completed”.'
+  if (props.data.type === 'voicemail' && !isModuleEnabled('voicemail')) return 'Voicemail is turned off for this tenant: callers hear “not available”.'
+  return ''
 })
 
-// Compute color based on node type
-const nodeTypeClass = computed(() => props.data.type)
-
-const nodeColorClass = computed(() => {
-  const colors = {
-    gather: 'node-purple',
-    speech: 'node-purple',
-    play_audio: 'node-pink',
-    play_tts: 'node-pink',
-    say_digits: 'node-pink',
-    web_request: 'node-blue',
-    send_sms: 'node-teal',
-    database: 'node-indigo',
-    condition: 'node-amber',
-    set_variable: 'node-slate',
-    ivr_menu: 'node-blue',
-    extension: 'node-green',
-    queue: 'node-cyan',
-    ring_group: 'node-cyan',
-    external: 'node-orange',
-    voicemail: 'node-slate',
-    hangup: 'node-red'
+// ----- Card summary -----
+function audioName(ref) {
+  if (!ref) return ''
+  const lib = (audio.library || []).find((f) => f.path === ref)
+  if (lib) return lib.name
+  if (ref.startsWith('recording:')) {
+    const r = audio.recordings.find((x) => `recording:${x.id}` === ref)
+    return r ? r.name : 'Missing recording'
   }
-  return colors[props.data.type] || 'node-default'
-})
+  if (ref.startsWith('custom:')) return ref.slice(7).split('/').pop()
+  if (ref.startsWith('tone_stream://')) return 'Tone'
+  if (ref.startsWith('silence_stream://')) return 'Silence'
+  return ref.split('/').pop()
+}
 
-// Preview text for node body
 const previewText = computed(() => {
   const c = props.data.config || {}
+  const t = meta.value
   switch (props.data.type) {
-    case 'gather': return c.maxDigits ? `Max ${c.maxDigits} digits` : 'Click to configure'
-    case 'speech': return c.provider || 'Click to configure'
-    case 'play_audio': return c.audioFile || 'Select audio file'
-    case 'play_tts': return c.text ? c.text.slice(0, 30) + '...' : 'Enter text'
-    case 'say_digits': return c.value || 'Enter value'
-    case 'web_request': return c.url ? `${c.method} ${c.url.slice(0, 20)}...` : 'Configure request'
-    case 'send_sms': return c.to || 'Configure SMS'
-    case 'database': return c.connection || 'Select connection'
-    case 'condition': return c.variable ? `${c.variable} ${c.operator} ${c.value}` : 'Add condition'
-    case 'set_variable': return c.name || 'Set variable'
-    case 'ivr_menu': return c.menuId || 'Select IVR'
-    case 'extension': return c.extension || 'Enter ext'
-    case 'queue':
-      if (!isModuleEnabled('call_center')) return 'Queues are turned off: callers hear "cannot be completed"'
-      return c.queueId || 'Select queue'
-    case 'ring_group': return c.groupId || 'Select group'
-    case 'external': return c.number || 'Enter number'
-    case 'voicemail':
-      if (!isModuleEnabled('voicemail')) return 'Voicemail is turned off: callers hear "not available"'
-      return c.mailboxId || 'Select mailbox'
-    case 'hangup': return 'End Call'
-    default: return 'Configure...'
-  }
-})
-
-// Compute Icon
-const iconComponent = computed(() => {
-  const icons = {
-    gather: Keyboard,
-    speech: Mic,
-    play_audio: Volume2,
-    play_tts: MessageSquare,
-    say_digits: Hash,
-    web_request: Globe,
-    send_sms: MessageSquare,
-    database: Database,
-    condition: GitBranch,
-    set_variable: Variable,
-    ivr_menu: Layers,
-    extension: User,
-    queue: Users,
-    ring_group: PhoneCall,
-    external: PhoneForwarded,
-    voicemail: Voicemail,
-    hangup: PhoneOff
-  }
-  return icons[props.data.type] || AlertCircle
-})
-
-// Compute Outputs based on type
-const outputs = computed(() => {
-  switch (props.data.type) {
-    case 'gather':
-      return [
-        { id: 'match', label: 'Match', color: 'out-green' },
-        { id: 'timeout', label: 'Timeout', color: 'out-amber' },
-        { id: 'invalid', label: 'Invalid', color: 'out-red' }
-      ]
-    case 'speech':
-      return [
-        { id: 'match', label: 'Match', color: 'out-green' },
-        { id: 'nomatch', label: 'No Match', color: 'out-red' }
-      ]
-    case 'web_request':
-      return [
-        { id: 'success', label: 'Success', color: 'out-green' },
-        { id: 'error', label: 'Error', color: 'out-red' },
-        { id: 'timeout', label: 'Timeout', color: 'out-amber' }
-      ]
-    case 'send_sms':
-      return [
-        { id: 'sent', label: 'Sent', color: 'out-green' },
-        { id: 'failed', label: 'Failed', color: 'out-red' }
-      ]
-    case 'database':
-      return [
-        { id: 'success', label: 'Success', color: 'out-green' },
-        { id: 'noresults', label: 'No Results', color: 'out-amber' },
-        { id: 'error', label: 'Error', color: 'out-red' }
-      ]
-    case 'condition':
-      return [
-        { id: 'true', label: 'True', color: 'out-green' },
-        { id: 'false', label: 'False', color: 'out-red' }
-      ]
-    case 'ivr_menu':
-    case 'hangup':
-    case 'extension':
-    case 'queue':
-    case 'ring_group':
-    case 'external':
-    case 'voicemail':
-      return []
+    case 'ivr_start': return 'Call enters the menu'
+    case 'gather': {
+      const prompt = c.promptType === 'audio' ? audioName(c.audioFile) || 'No greeting' : `“${(c.ttsText || '').slice(0, 40)}”`
+      const keys = (c.options || []).length
+      return `${prompt} · ${keys} key${keys === 1 ? '' : 's'}${c.directDial ? ' · direct dial' : ''}`
+    }
+    case 'speech': return 'Listens for speech'
+    case 'play_audio': return audioName(c.audioFile) || 'Choose a sound'
+    case 'play_tts': return c.text ? `“${c.text.slice(0, 40)}”` : 'Enter text'
+    case 'say_digits': return c.value || 'Enter a value'
+    case 'time_condition': {
+      const tc = timeConditions.value.find((x) => String(x.id) === String(c.timeConditionId))
+      return tc ? tc.name : c.timeConditionId ? `#${c.timeConditionId} (not found)` : 'Choose a time condition'
+    }
+    case 'condition': return c.variable ? `${c.variable} ${OPERATORS.find((o) => o.value === c.operator)?.label || c.operator} ${c.value ?? ''}` : 'Add a condition'
+    case 'set_variable': return c.name ? `${c.name} = ${c.value}` : 'Set a variable'
+    case 'web_request': return c.url ? `${c.method} ${c.url.replace(/^https?:\/\//, '')}` : 'Enter a URL'
+    case 'send_sms': return c.to ? `Text ${c.to}` : 'Configure SMS'
+    case 'database': return c.query || 'Enter a URL'
+    case 'transfer': return c.destType ? describeDestination(c.destType, c.destTarget) : 'Choose a destination'
+    case 'hangup': return 'End the call'
     default:
-      return [{ id: 'next', label: 'Next' }]
+      if (t.destType) {
+        if (destDisabled.value) return destDisabled.value
+        const target = c[t.key]
+        if (props.data.type === 'extension' && /^\$\{/.test(String(target || ''))) return 'Extension the caller dialled'
+        return target ? describeDestination(t.destType, target) : `Choose a ${t.label.toLowerCase()}`
+      }
+      return 'Configure…'
   }
 })
 </script>
@@ -674,23 +616,19 @@ const outputs = computed(() => {
 <style scoped>
 .flow-node {
   position: absolute;
-  width: 180px;
+  width: 200px;
   background: white;
   border: 2px solid #cbd5e1;
   border-radius: 8px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
   display: flex;
   flex-direction: column;
   z-index: 10;
   user-select: none;
 }
+.flow-node.selected { border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2); }
+.flow-node.has-problems { box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.35); }
 
-.flow-node.selected {
-  border-color: #6366f1;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
-}
-
-/* Node Colors */
 .node-amber { border-color: #f59e0b; }
 .node-blue { border-color: #3b82f6; }
 .node-indigo { border-color: #6366f1; }
@@ -705,7 +643,7 @@ const outputs = computed(() => {
 
 .node-header {
   padding: 8px 10px;
-  border-bottom: 1px solid rgba(0,0,0,0.05);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -713,179 +651,136 @@ const outputs = computed(() => {
   border-radius: 6px 6px 0 0;
 }
 .node-header:active { cursor: grabbing; }
+.hdr-purple { background: #f5f3ff; }
+.hdr-pink { background: #fdf2f8; }
+.hdr-blue { background: #eff6ff; }
+.hdr-teal { background: #f0fdfa; }
+.hdr-indigo { background: #eef2ff; }
+.hdr-amber { background: #fffbeb; }
+.hdr-slate { background: #f8fafc; }
+.hdr-green { background: #f0fdf4; }
+.hdr-cyan { background: #ecfeff; }
+.hdr-orange { background: #fff7ed; }
+.hdr-red { background: #fef2f2; }
 
-/* Header colors by type */
-.node-header.gather, .node-header.speech { background: #f5f3ff; }
-.node-header.play_audio, .node-header.play_tts, .node-header.say_digits { background: #fdf2f8; }
-.node-header.web_request, .node-header.ivr_menu { background: #eff6ff; }
-.node-header.send_sms { background: #f0fdfa; }
-.node-header.database { background: #eef2ff; }
-.node-header.condition { background: #fffbeb; }
-.node-header.set_variable { background: #f8fafc; }
-.node-header.extension { background: #f0fdf4; }
-.node-header.queue, .node-header.ring_group { background: #ecfeff; }
-.node-header.external { background: #fff7ed; }
-.node-header.voicemail { background: #f8fafc; }
-.node-header.hangup { background: #fef2f2; }
-
-.node-icon { width: 14px; height: 14px; opacity: 0.8; }
+.node-icon { width: 14px; height: 14px; opacity: 0.8; flex: 0 0 auto; }
 .node-title { font-size: 11px; font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-.edit-btn, .delete-btn {
-  background: none; border: none; font-size: 12px; line-height: 1; color: #94a3b8; cursor: pointer; padding: 2px;
+.problem-badge {
+  width: 14px; height: 14px; border-radius: 50%; background: #ef4444; color: white;
+  font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; cursor: help;
 }
+.edit-btn, .delete-btn { background: none; border: none; font-size: 12px; line-height: 1; color: #94a3b8; cursor: pointer; padding: 2px; }
 .edit-btn:hover { color: #3b82f6; }
 .delete-btn:hover { color: #ef4444; }
 
 .node-preview { padding: 8px 10px; min-height: 24px; }
 .preview-text { font-size: 10px; color: #64748b; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.key-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.key-list li { font-size: 10px; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.key-list b { display: inline-block; min-width: 14px; padding: 0 3px; margin-right: 4px; border-radius: 3px; background: #ede9fe; color: #6d28d9; text-align: center; }
 
-/* Connectors */
 .connectors {
   display: flex;
   justify-content: center;
   padding: 6px;
   gap: 4px;
   flex-wrap: wrap;
-  border-top: 1px solid rgba(0,0,0,0.05);
+  border-top: 1px solid rgba(0, 0, 0, 0.05);
 }
-
 .output-point {
-  font-size: 8px;
+  font-size: 9px;
   background: #e2e8f0;
   padding: 2px 6px;
   border-radius: 3px;
   cursor: crosshair;
   border: 1px solid #cbd5e1;
   transition: all 0.15s;
+  max-width: 180px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .output-point:hover { background: #6366f1; color: white; border-color: #6366f1; }
-
+.output-point.linked { font-weight: 700; }
 .output-point.out-green { background: #dcfce7; border-color: #22c55e; color: #16a34a; }
 .output-point.out-green:hover { background: #22c55e; color: white; }
 .output-point.out-amber { background: #fef3c7; border-color: #f59e0b; color: #b45309; }
 .output-point.out-amber:hover { background: #f59e0b; color: white; }
 .output-point.out-red { background: #fee2e2; border-color: #ef4444; color: #dc2626; }
 .output-point.out-red:hover { background: #ef4444; color: white; }
-.output-point.out-slate { background: #f1f5f9; border-color: #64748b; color: #475569; }
+.output-point.out-key { background: #ede9fe; border-color: #8b5cf6; color: #6d28d9; }
+.output-point.out-key:hover { background: #8b5cf6; color: white; }
 
-/* Editor Modal */
+/* Settings modal */
 .node-editor-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.5);
-  z-index: 500;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); z-index: 500;
+  display: flex; align-items: center; justify-content: center;
 }
-
 .node-editor-modal {
-  background: white;
-  border-radius: 12px;
-  width: 90%;
-  max-width: 480px;
-  max-height: 80vh;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25);
+  background: white; border-radius: 12px; width: 92%; max-width: 640px; max-height: 86vh;
+  overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
 }
-
 .editor-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border-color);
-  background: #f8fafc;
+  display: flex; align-items: center; gap: 10px; padding: 14px 20px;
+  border-bottom: 1px solid var(--border-color); background: #f8fafc;
 }
-.editor-header h3 { margin: 0; font-size: 16px; flex: 1; }
-.editor-icon { width: 20px; height: 20px; color: var(--primary-color); }
-.close-btn { width: 28px; height: 28px; border: none; background: white; border-radius: 6px; font-size: 18px; cursor: pointer; border: 1px solid var(--border-color); }
+.editor-icon { width: 20px; height: 20px; color: var(--primary-color); flex: 0 0 auto; }
+.editor-title { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.title-input { font-size: 15px; font-weight: 600; border: 1px solid transparent; border-radius: 4px; padding: 2px 6px; background: transparent; }
+.title-input:hover { background: white; border-color: #e2e8f0; }
+.title-input:focus { background: white; outline: none; border-color: #6366f1; }
+.editor-kind { font-size: 11px; color: #64748b; padding-left: 7px; }
+.close-btn { width: 28px; height: 28px; background: white; border-radius: 6px; font-size: 18px; cursor: pointer; border: 1px solid var(--border-color); }
 
-.editor-body {
-  padding: 20px;
-  overflow-y: auto;
-  flex: 1;
-}
+.editor-body { padding: 16px 20px; overflow-y: auto; flex: 1; }
 
-.field-group { margin-bottom: 12px; }
-.field-group label { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; color: #64748b; margin-bottom: 4px; }
-.field-group input, .field-group select, .field-group textarea {
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  font-size: 13px;
-  box-sizing: border-box;
+.field-group { margin-bottom: 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field-group > label { font-size: 11px; font-weight: 600; text-transform: uppercase; color: #64748b; }
+.field-group input:not([type="checkbox"]), .field-group select, .field-group textarea {
+  width: 100%; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 13px; box-sizing: border-box;
 }
-.field-group input:focus, .field-group select:focus, .field-group textarea:focus {
-  outline: none;
-  border-color: #6366f1;
-}
+.field-group input:focus, .field-group select:focus, .field-group textarea:focus { outline: none; border-color: #6366f1; }
 .field-group textarea { resize: vertical; font-family: inherit; }
-
 .field-row { display: flex; gap: 12px; }
 .field-row .field-group { flex: 1; }
+.field-group.narrow { flex: 0 0 110px; }
+.field-group.grow { flex: 1; }
+.hint { font-size: 11px; color: #64748b; }
 
-.checkbox-label {
-  display: flex !important;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px !important;
-  text-transform: none !important;
-  cursor: pointer;
-}
-.checkbox-label input { width: auto; }
+.checkbox-label { display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer; margin: 4px 0 10px; color: #334155; }
+.checkbox-label input { width: auto; margin: 0; }
 
-.help-note {
-  font-size: 11px;
-  color: #64748b;
-  background: #f8fafc;
-  padding: 8px 10px;
-  border-radius: 4px;
-  margin-top: 8px;
-}
+.segmented { display: inline-flex; border: 1px solid #e2e8f0; border-radius: 6px; overflow: hidden; margin-bottom: 10px; }
+.segmented button { border: none; background: white; padding: 6px 12px; font-size: 12px; cursor: pointer; color: #475569; }
+.segmented button + button { border-left: 1px solid #e2e8f0; }
+.segmented button.on { background: #eef2ff; color: #4338ca; font-weight: 600; }
+
+.options-table { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.option-row { display: grid; grid-template-columns: 48px 1fr 2fr 24px; gap: 6px; align-items: center; }
+.option-row input { padding: 6px 8px; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 13px; min-width: 0; box-sizing: border-box; }
+.opt-digits { text-align: center; font-family: monospace; font-weight: 700; }
+.opt-dest { min-width: 0; }
+.row-remove { border: none; background: none; color: #94a3b8; font-size: 16px; cursor: pointer; }
+.row-remove:hover { color: #ef4444; }
+.btn-link { align-self: flex-start; background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 600; cursor: pointer; padding: 2px 0; }
+
+.var-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 11px; color: #64748b; }
+.var-chips button { border: 1px solid #e2e8f0; background: #f8fafc; border-radius: 10px; padding: 1px 8px; font-size: 11px; cursor: pointer; font-family: monospace; }
+.var-chips button:hover { border-color: #6366f1; color: #4338ca; }
+
+.help-note { font-size: 11px; color: #64748b; background: #f8fafc; padding: 8px 10px; border-radius: 4px; margin: 4px 0 10px; }
+.help-note.top { margin-top: 0; }
+.help-note.warn { background: #fffbeb; color: #92400e; }
+
+.problem-list { margin: 8px 0 0; padding: 8px 10px 8px 24px; background: #fef2f2; color: #b91c1c; border-radius: 6px; font-size: 12px; }
 
 .field-divider {
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: #94a3b8;
-  border-top: 1px solid #e2e8f0;
-  margin: 16px 0 12px;
-  padding-top: 12px;
+  font-size: 10px; font-weight: 700; text-transform: uppercase; color: #94a3b8;
+  border-top: 1px solid #e2e8f0; margin: 14px 0 10px; padding-top: 10px;
 }
 
-.editor-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 16px 20px;
-  border-top: 1px solid var(--border-color);
-  background: #f8fafc;
-}
-
-.btn-primary {
-  background: #6366f1;
-  color: white;
-  border: none;
-  padding: 8px 16px;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
+.editor-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--border-color); background: #f8fafc; }
+.btn-primary { background: #6366f1; color: white; border: none; padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; }
 .btn-primary:hover { background: #4f46e5; }
-
-.btn-secondary {
-  background: white;
-  border: 1px solid #e2e8f0;
-  padding: 8px 16px;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
+.btn-secondary { background: white; border: 1px solid #e2e8f0; padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; }
 </style>
