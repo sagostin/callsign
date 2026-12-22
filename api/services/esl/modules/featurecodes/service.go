@@ -156,7 +156,7 @@ type ExecutionContext struct {
 // the caller had dialled it, and keeps it up after the handler returns.
 func (ctx *ExecutionContext) transferTo(dest string) {
 	ctx.handedOff = true
-	ctx.Conn.Execute("transfer", fmt.Sprintf("%s XML %s", dest, ctx.Domain), true)
+	ctx.Conn.HandOff("transfer", fmt.Sprintf("%s XML %s", dest, ctx.Domain))
 }
 
 // GetCapture returns a captured value from regex match
@@ -175,6 +175,11 @@ func (s *Service) executeFeatureCode(ctx *ExecutionContext) {
 		"function": ctx.Function,
 	})
 	logger.Info("Executing feature code")
+	what := ""
+	if f, ok := models.LookupFeatureFunction(ctx.Function); ok {
+		what = f.Label
+	}
+	models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepFeatureCode, "Feature code "+ctx.FeatureCode.Code, what)
 
 	if ctx.Params == nil {
 		ctx.Params = models.FeatureParams{}

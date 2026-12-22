@@ -24,7 +24,12 @@ func newCDRTestHandler(t *testing.T) *FSHandler {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&models.Tenant{}, &models.CallRecord{}); err != nil {
+	// One connection: each sqlite :memory: connection is its own empty
+	// database, and journey steps are saved from another goroutine.
+	if sqlDB, err := db.DB(); err == nil {
+		sqlDB.SetMaxOpenConns(1)
+	}
+	if err := db.AutoMigrate(&models.Tenant{}, &models.CallRecord{}, &models.CallEvent{}); err != nil {
 		t.Fatal(err)
 	}
 	return &FSHandler{DB: db, Config: &config.Config{}}
@@ -351,5 +356,45 @@ func TestCDRCompletesCallRecordings(t *testing.T) {
 				t.Errorf("other call's recording changed: %+v", untouched)
 			}
 		})
+	}
+}
+
+// A + survives both the form decoding and the variable decoding, and the
+// direction is the PBX's (FreeSWITCH says "inbound" for every call a
+// phone places).
+func TestCDRKeepsPlusAndPBXDirection(t *testing.T) {
+	h := newCDRTestHandler(t)
+	h.DB.Create(&models.Tenant{Name: "Acme", Domain: "acme.example.com"})
+	outside := strings.Replace(sampleCDR, "<destination_number>1002</destination_number>\n    <hangup_cause>",
+		"<sip_gateway_name>carrier</sip_gateway_name>\n    <hangup_cause>", 1)
+	outside = strings.Replace(outside, "<uuid>3b1f6a3e-5d0c-4b8e-9d1a-2f2e6c7d8e90</uuid>", "<uuid>3b1f6a3e-5d0c-4b8e-9d1a-2f2e6c7d8e91</uuid>", 1)
+	// The dialled number is in the first callflow's caller profile, which
+	// FreeSWITCH doesn't URL-encode.
+	outside = strings.Replace(outside, "<destination_number>2000</destination_number>", "<destination_number>+442071234567</destination_number>", 1)
+	inbound := strings.Replace(sampleCDR, "<direction>inbound</direction>\n    <uuid>", "<direction>inbound</direction>\n    <call_direction>inbound</call_direction>\n    <uuid>", 1)
+	for _, body := range []string{sampleCDR, outside, inbound} {
+		if body == inbound {
+			h.DB.Exec("DELETE FROM call_records")
+		}
+		if code := postCDR(t, h, "cdr="+url.QueryEscape(body), "application/x-www-form-urlencoded"); code != http.StatusOK {
+			t.Fatalf("status = %d", code)
+		}
+		var r models.CallRecord
+		h.DB.Order("id desc").First(&r)
+		switch body {
+		case sampleCDR:
+			if r.Direction != models.CallDirectionLocal || r.CallerIDName != "Alice & Bob" {
+				t.Errorf("1001 to 1002: %s %q", r.Direction, r.CallerIDName)
+			}
+			h.DB.Exec("DELETE FROM call_records")
+		case outside:
+			if r.Direction != models.CallDirectionOutbound || r.DestinationNumber != "+442071234567" {
+				t.Errorf("to a gateway: %s %q", r.Direction, r.DestinationNumber)
+			}
+		case inbound:
+			if r.Direction != models.CallDirectionInbound {
+				t.Errorf("call_direction=inbound: %s", r.Direction)
+			}
+		}
 	}
 }

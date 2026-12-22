@@ -536,6 +536,7 @@ func (r *Router) Init() {
 	cdr.Get("/", r.Handler.ListCDR)
 	cdr.Get("/export", r.Handler.ExportCDR) // before /:id so it is not taken as an id
 	cdr.Get("/:id", r.Handler.GetCDR)
+	cdr.Get("/:id/journey", r.Handler.GetCDRJourney)
 
 	// Audit Logs
 	auditLogs := tenantScoped.Group("/audit-logs")

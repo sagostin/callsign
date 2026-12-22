@@ -83,6 +83,24 @@ func (h *Handler) GetCDR(c *fiber.Ctx) error {
 	return c.JSON(record)
 }
 
+// GetCDRJourney lists a call's steps: where it went and what happened
+// there (models.CallEvent), for the call records page's journey view.
+func (h *Handler) GetCDRJourney(c *fiber.Ctx) error {
+	tenantID := middleware.GetTenantID(c)
+	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid ID"})
+	}
+	var record models.CallRecord
+	if err := h.DB.Select("id", "uuid", "start_time").Where("id = ? AND tenant_id = ?", id, tenantID).First(&record).Error; err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Call record not found"})
+	}
+	return c.JSON(fiber.Map{
+		"start": record.StartTime,
+		"steps": models.CallJourney(h.DB, tenantID, record.UUID.String()),
+	})
+}
+
 func (h *Handler) ExportCDR(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 

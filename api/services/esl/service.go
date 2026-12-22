@@ -1,6 +1,7 @@
 package esl
 
 import (
+	"callsign/models"
 	"callsign/services/esl/route"
 	"fmt"
 	"sort"
@@ -161,6 +162,8 @@ func (r *ModuleRegistry) dispatch(conn *eventsocket.Connection) {
 			"module": name,
 		}).Debug("ESL dispatch: callsign_app not set, module inferred from channel variables")
 	}
+	// Journey steps are stamped in FreeSWITCH's time, like call records.
+	models.SyncSwitchClock(info.Get("Event-Date-Timestamp"))
 	svc.Handle(NewCall(conn), info)
 }
 

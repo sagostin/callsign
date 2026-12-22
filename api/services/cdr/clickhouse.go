@@ -310,6 +310,10 @@ func (s *SyncJob) CleanupOldRecords(retentionDays int) error {
 	if result.RowsAffected > 0 {
 		log.Infof("Cleaned up %d old CDR records from PostgreSQL", result.RowsAffected)
 	}
+	// Call journeys live only here; they go with their records.
+	if err := s.db.Where("at < ?", cutoff).Delete(&models.CallEvent{}).Error; err != nil {
+		return err
+	}
 	return nil
 }
 

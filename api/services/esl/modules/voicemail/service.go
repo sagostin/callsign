@@ -157,6 +157,10 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 	box, err := findBox(db, domain, extension)
 	if err != nil {
 		logger.Warnf("Voicemail box not found for extension %s", extension)
+		var t models.Tenant
+		if db.Select("id").Where("domain = ?", domain).First(&t).Error == nil {
+			models.LogCallStep(db, t.ID, uuid, models.StepBlocked, "No voicemail box "+extension, "")
+		}
 		conn.Execute("playback", "voicemail/vm-not_available.wav", true)
 		conn.Execute("hangup", "", false)
 		return
@@ -164,10 +168,19 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 
 	// The mailbox's own settings, else the tenant's, plan's or system's.
 	set := models.VoicemailSettingsFor(db, box)
+	step := func(label, detail string) {
+		models.LogCallStep(db, box.TenantID, uuid, models.StepVoicemail, label, detail)
+	}
+	boxName := models.ExtensionDisplayName(db, box.TenantID, box.Extension)
+	if boxName == "" {
+		boxName = box.Extension
+	}
+	step("Voicemail "+boxName, "")
 
 	// Check if box is full
 	if set.MaxMessages > 0 && (box.NewMessages+box.SavedMessages) >= set.MaxMessages {
 		logger.Info("Voicemail box is full")
+		step("Mailbox full", "no message left")
 		conn.Execute("playback", "voicemail/vm-mailbox_full.wav", true)
 		conn.Execute("hangup", "", false)
 		return
@@ -220,6 +233,7 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 	// Minimum duration check (ignore short recordings)
 	if duration < set.MinMessageSecs {
 		logger.Info("Recording too short, discarding")
+		step("No message left", fmt.Sprintf("%ds recorded, under the %ds minimum", duration, set.MinMessageSecs))
 		os.Remove(recordPath)
 		conn.Execute("hangup", "", false)
 		return
@@ -243,6 +257,7 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 		logger.Errorf("Failed to save voicemail message: %v", err)
 	} else {
 		logger.Infof("Voicemail saved: %d seconds", duration)
+		step(fmt.Sprintf("Left a %ds message", duration), "")
 	}
 
 	// Recount and light the MWI lamp
@@ -520,8 +535,7 @@ func (s *Service) listenMessages(conn *esl.Call, manager *esl.Manager,
 			case "9": // Return call
 				conn.Execute("playback", "voicemail/vm-return_call.wav", true)
 				if msg.CallerIDNumber != "" {
-					conn.Execute("transfer",
-						fmt.Sprintf("%s XML %s", msg.CallerIDNumber, domain), false)
+					conn.HandOff("transfer", fmt.Sprintf("%s XML %s", msg.CallerIDNumber, domain))
 					return
 				}
 				break msgMenu
