@@ -6,7 +6,7 @@
 // flow on a call. Only nodes the engine executes are offered.
 
 import {
-  Keyboard, Mic, Volume2, MessageSquare, Globe, Database, Users, PhoneCall,
+  Keyboard, Mic, Volume2, MessageSquare, Globe, Users, PhoneCall,
   PhoneForwarded, Voicemail, PhoneOff, User, GitBranch, Variable, Layers, Hash,
   Clock, CornerDownRight, Play, Send,
 } from 'lucide-vue-next'
@@ -74,11 +74,6 @@ export const NODE_TYPES = {
     help: "Texts the caller (or anyone) from one of this tenant's SMS numbers.",
     defaults: () => ({ from: '', to: '${caller_id}', body: '' }),
   },
-  database: {
-    label: 'REST Lookup', icon: Database, color: 'indigo', group: null, // superseded by web_request
-    help: 'Fetches a URL and stores the body. Use Web Request for new flows.',
-    defaults: () => ({ connection: 'rest', query: '', resultVar: 'db_result' }),
-  },
 
   transfer: {
     label: 'Go To…', icon: CornerDownRight, color: 'green', group: 'dest',
@@ -110,7 +105,6 @@ const FIXED_OUTPUTS = {
   say_digits: [['next', 'Next']],
   web_request: [['success', 'Success', 'green'], ['error', 'Error', 'red']],
   send_sms: [['sent', 'Sent', 'green'], ['error', 'Error', 'red']],
-  database: [['success', 'Found', 'green'], ['empty', 'Empty', 'amber'], ['error', 'Error', 'red']],
   condition: [['true', 'True', 'green'], ['false', 'False', 'red']],
   set_variable: [['next', 'Next']],
   time_condition: [['match', 'Open', 'green'], ['nomatch', 'Closed', 'red'], ['holiday', 'Holiday', 'amber']],
@@ -135,7 +129,6 @@ export function newNodeConfig(type) {
 const LEGACY_PORTS = {
   speech: { match: 'recognized', nomatch: 'timeout' },
   send_sms: { failed: 'error' },
-  database: { noresults: 'empty' },
   web_request: { timeout: 'error' },
 }
 
@@ -148,7 +141,6 @@ export function normalizeFlow(flow) {
   for (const n of nodes) {
     n.config = { ...newNodeConfig(n.type), ...(n.config || {}) }
     if (n.type === 'gather' && !Array.isArray(n.config.options)) n.config.options = []
-    if (n.type === 'database' && n.config.result_variable && !n.config.resultVar) n.config.resultVar = n.config.result_variable
   }
   const byId = Object.fromEntries(nodes.map((n) => [n.id, n]))
   const seen = new Set()
@@ -217,7 +209,6 @@ export function nodeProblems(node, { findOption, findType } = {}) {
       if (!/^https?:\/\//i.test(String(c.url || '').trim())) out.push('enter an http(s) URL')
       if (String(c.headers || '').trim()) { try { const h = JSON.parse(c.headers); if (typeof h !== 'object' || Array.isArray(h)) throw 0 } catch { out.push('headers must be a JSON object') } }
       break
-    case 'database': if (c.connection !== 'rest') out.push('only REST lookups are allowed; use a Web Request node'); break
     case 'send_sms': if (!c.to || !c.body) out.push('enter who to text and the message'); break
     case 'condition':
       if (!c.variable) out.push('choose a variable')
@@ -255,7 +246,6 @@ export function flowVariables(nodes) {
       if (c.responseVar) names.set(c.responseVar, `Response of ${n.label}`)
       if (c.extractedVar) names.set(c.extractedVar, `From ${n.label}`)
     }
-    if (n.type === 'database' && c.resultVar) names.set(c.resultVar, `Result of ${n.label}`)
     if (n.type === 'speech' && c.variable) names.set(c.variable, `Heard by ${n.label}`)
   }
   return [...names].map(([name, label]) => ({ name, label }))

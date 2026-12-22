@@ -128,13 +128,10 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	ctx.variables["domain"] = domain
 	ctx.variables["ivr_name"] = menu.Name
 
-	// Execute the flow graph if we have flow data
-	if len(menu.FlowData.Nodes) > 0 {
-		s.executeFlowGraph(ctx)
-	} else {
-		// Fallback: execute traditional IVR from menu options
-		s.executeLegacyIVR(ctx)
-	}
+	// Every menu runs as a flow graph. A menu still saved as a key list
+	// (not yet migrated) is converted to the same graph the editor shows.
+	menu.FlowData = models.EffectiveIVRFlow(&menu)
+	s.executeFlowGraph(ctx)
 }
 
 // flowContext holds the execution state for a flow graph
@@ -287,9 +284,6 @@ func (s *Service) executeNode(ctx *flowContext, node *models.IVRFlowNode) string
 
 	case "speech":
 		return s.nodeSpeech(ctx, config)
-
-	case "database":
-		return s.nodeDatabase(ctx, node)
 
 	case "hangup":
 		ctx.conn.Execute("hangup", "", false)
@@ -892,72 +886,6 @@ func (s *Service) nodeTimeCondition(ctx *flowContext, config map[string]interfac
 	return state
 }
 
-// nodeDatabase looks a value up over REST. Queries against the PBX's own
-// database and direct MySQL connections are refused: the first would read
-// every tenant's data and the second bypasses the outbound address rules.
-func (s *Service) nodeDatabase(ctx *flowContext, node *models.IVRFlowNode) string {
-	connection := getConfigStr(node.Config, "connection", "default")
-	operation := getConfigStr(node.Config, "operation", "query")
-	query := s.resolveVars(ctx, getConfigStr(node.Config, "query", ""))
-	resultVar := getConfigStr(node.Config, "result_variable", getConfigStr(node.Config, "resultVar", "db_result"))
-
-	if connection != "rest" {
-		ctx.logger.WithField("connection", connection).Warn("IVR database: only REST lookups are allowed")
-		return "error"
-	}
-	if query == "" {
-		ctx.logger.Warn("IVR database: no query specified")
-		return "error"
-	}
-
-	result, err := s.executeRestQuery(ctx, query, operation)
-	if err != nil {
-		ctx.logger.WithFields(log.Fields{
-			"operation": operation,
-			"error":     err,
-		}).Warn("IVR database: query failed")
-		return "error"
-	}
-
-	ctx.variables[resultVar] = result
-	if result != "" {
-		return "success"
-	}
-	return "empty"
-}
-
-// executeRestQuery performs a REST API query
-func (s *Service) executeRestQuery(ctx *flowContext, query, operation string) (string, error) {
-	var req *http.Request
-	var err error
-
-	switch operation {
-	case "query":
-		req, err = http.NewRequest("GET", query, nil)
-	case "insert", "update", "delete":
-		req, err = http.NewRequest("POST", query, strings.NewReader("{}"))
-	default:
-		req, err = http.NewRequest("GET", query, nil)
-	}
-
-	if err != nil {
-		return "", fmt.Errorf("failed to create request: %w", err)
-	}
-
-	resp, err := egress.Do(req, 10*time.Second)
-	if err != nil {
-		return "", fmt.Errorf("request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", fmt.Errorf("failed to read response: %w", err)
-	}
-
-	return string(body), nil
-}
-
 // =====================
 // Speech Recognition
 // =====================
@@ -1075,99 +1003,6 @@ func (s *Service) waitForSpeechEvent(ctx *flowContext, timeout int) *SpeechResul
 			}
 		}
 	}
-}
-
-// =====================
-// Legacy IVR (fallback for menus without flow data)
-// =====================
-
-// executeLegacyIVR runs a traditional IVR using the IVRMenuOption rows
-func (s *Service) executeLegacyIVR(ctx *flowContext) {
-	menu := ctx.menu
-	logger := ctx.logger
-
-	for attempt := 0; attempt < menu.MaxFailures+menu.MaxTimeouts; attempt++ {
-		// Play greeting
-		greeting := menu.GreetLong
-		if attempt > 0 {
-			greeting = menu.GreetShort
-			if greeting == "" {
-				greeting = menu.GreetLong
-			}
-		}
-
-		prompt := s.audio(ctx, greeting)
-		if prompt == "" {
-			prompt = "silence_stream://250"
-		}
-
-		// Collect digits
-		timeout := menu.Timeout
-		if timeout == 0 {
-			timeout = 10
-		}
-		maxDigits := menu.DigitLen
-		if maxDigits == 0 {
-			maxDigits = 1
-		}
-
-		digits, err := s.collectDigits(ctx, prompt, 1, maxDigits, timeout,
-			clamp(menu.InterDigitTime, 500, 10000), "#")
-		if err != nil {
-			logger.Errorf("IVR legacy: call ended: %v", err)
-			break
-		}
-		if digits == "" {
-			// Timeout
-			logger.Debug("IVR legacy: timeout, retrying")
-			continue
-		}
-
-		// Find matching option
-		matched := false
-		for _, opt := range menu.Options {
-			if !opt.Enabled {
-				continue
-			}
-			if opt.Digits == digits {
-				matched = true
-				logger.WithFields(log.Fields{"digits": digits, "action": opt.Action, "param": opt.ActionParam}).
-					Info("IVR legacy: matched option")
-
-				switch opt.Action {
-				case models.IVRActionPlayback:
-					if f := s.audio(ctx, opt.ActionParam); f != "" {
-						ctx.conn.Execute("playback", f, true)
-					}
-					continue // Stay in IVR after playback
-				case models.IVRActionHangup:
-					ctx.conn.Execute("hangup", "", false)
-				case models.IVRActionRepeat:
-					continue // Re-enter loop
-				default:
-					a, ok := models.ResolveDestination(ctx.manager.DB, ctx.menu.TenantID, ctx.domain,
-						models.IVROptionDestType(string(opt.Action)), opt.ActionParam)
-					if !ok {
-						logger.Warnf("IVR legacy: option %s destination %q not found", opt.Digits, opt.ActionParam)
-					}
-					ctx.conn.Execute(a.App, a.Data, false)
-				}
-				return
-			}
-		}
-
-		if !matched {
-			if f := s.audio(ctx, menu.InvalidSound); f != "" {
-				ctx.conn.Execute("playback", f, true)
-			}
-		}
-	}
-
-	// Exhausted retries
-	if f := s.audio(ctx, menu.ExitSound); f != "" {
-		ctx.conn.Execute("playback", f, true)
-	}
-	ctx.conn.Execute("hangup", "", false)
 }
 
 // =====================

@@ -102,7 +102,7 @@ func TestIVRMenuSaveValidatesFlow(t *testing.T) {
 	}{
 		{"other tenant's queue", []map[string]interface{}{start, menu(map[string]interface{}{"digits": "1", "destType": "queue", "destTarget": "8001"})}, "key 1"},
 		{"platform database", []map[string]interface{}{start, {"id": "db", "type": "database", "label": "DB",
-			"config": map[string]interface{}{"connection": "default", "query": "SELECT * FROM users"}}}, "only REST"},
+			"config": map[string]interface{}{"connection": "default", "query": "SELECT * FROM users"}}}, "only http and https"}, // becomes a web request, so SQL is refused as a URL
 		{"metadata url", []map[string]interface{}{start, {"id": "w", "type": "web_request", "label": "API",
 			"config": map[string]interface{}{"url": "http://169.254.169.254/"}}}, "private"},
 		{"file outside sounds", []map[string]interface{}{start, {"id": "p", "type": "play_audio", "label": "Play",
@@ -138,5 +138,40 @@ func TestIVRMenuTestNeedsAnExtension(t *testing.T) {
 	// call system is reported unavailable.
 	if code, body := ivrRequest(t, app, "POST", "/ivr/menus/1/test", map[string]string{"extension": "1001"}); code != 503 {
 		t.Errorf("real extension: %d %s", code, body)
+	}
+}
+
+// A menu sent as a key list (older API clients) is stored as the
+// equivalent flow; the key list isn't kept beside it.
+func TestIVRMenuKeyListBecomesFlow(t *testing.T) {
+	db, app := newIVRFixture(t)
+	st, body := ivrRequest(t, app, "POST", "/ivr/menus", map[string]interface{}{
+		"name": "Old style", "extension": "5300", "enabled": true, "greet_long": "recording:1",
+		"options": []map[string]interface{}{
+			{"digits": "1", "action": "transfer", "action_param": "1001", "enabled": true},
+			{"digits": "2", "action": "queue", "action_param": "8000", "enabled": true},
+		},
+	})
+	if st != 201 {
+		t.Fatalf("create: %d %s", st, body)
+	}
+	var m models.IVRMenu
+	db.Where("extension = ?", "5300").First(&m)
+	var opts int64
+	db.Model(&models.IVRMenuOption{}).Count(&opts)
+	if opts != 0 || len(m.FlowData.Nodes) != 2 {
+		t.Fatalf("stored %d option rows and %d nodes", opts, len(m.FlowData.Nodes))
+	}
+	keys := models.IVRGatherOptions(m.FlowData.Nodes[1].Config)
+	if len(keys) != 2 || keys[1].DestType != "queue" || keys[1].DestTarget != "8000" {
+		t.Fatalf("keys: %+v", keys)
+	}
+	// A key list pointing at another tenant's queue is refused like a flow.
+	st, body = ivrRequest(t, app, "POST", "/ivr/menus", map[string]interface{}{
+		"name": "Bad", "extension": "5301", "enabled": true,
+		"options": []map[string]interface{}{{"digits": "1", "action": "queue", "action_param": "8001", "enabled": true}},
+	})
+	if st != 400 || !strings.Contains(body, "key 1") {
+		t.Fatalf("other tenant's queue: %d %s", st, body)
 	}
 }

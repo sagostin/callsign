@@ -65,16 +65,3 @@ func callFlowDestinations(f *models.CallFlow) [][2]string {
 	}
 	return out
 }
-
-// ivrOptionDestinations are the options that send the call somewhere
-// (playback, repeat and hangup don't).
-func ivrOptionDestinations(menu *models.IVRMenu) [][2]string {
-	var out [][2]string
-	for _, o := range menu.Options {
-		t := models.IVROptionDestType(string(o.Action))
-		if _, ok := models.LookupDestinationType(t); ok && t != models.DestHangup {
-			out = append(out, [2]string{t, o.ActionParam})
-		}
-	}
-	return out
-}
