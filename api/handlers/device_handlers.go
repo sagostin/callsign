@@ -172,6 +172,12 @@ func (h *Handler) GetDevice(c *fiber.Ctx) error {
 			"last_seen":           device.LastSeen,
 			"location_id":         device.LocationID,
 			"enabled":             device.Enabled,
+			// The edit form saves these back; leaving them out reset them.
+			"early_media":        device.EarlyMedia,
+			"supported_codecs":   device.SupportedCodecs,
+			"t38_enabled":        device.T38Enabled,
+			"encryption_enabled": device.EncryptionEnabled,
+			"hot_desking":        device.HotDesking,
 		},
 	})
 }
@@ -214,6 +220,7 @@ func (h *Handler) UpdateDevice(c *fiber.Ctx) error {
 		"t38_enabled":        input.T38Enabled,
 		"encryption_enabled": input.EncryptionEnabled,
 		"location_id":        input.LocationID,
+		"hot_desking":        input.HotDesking,
 		"enabled":            input.Enabled,
 	}
 

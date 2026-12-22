@@ -165,7 +165,9 @@ Every path that bridges `user/<ext>@<domain>` (call control, ring groups, queues
 - `POST /api/extensions/:id/device-lines` and `DELETE …/:lineId` put the extension on a device, or take it off.
 - In the UI: Extension → Devices & apps, and Device → Lines & Keys.
 
-**Still to do.** Per-endpoint ring order and delays (`ring_device_order` and the call-handling `ring_devices` override are stored but not used), hot desking, and live device status in the device list.
+**Hot desking (built).** A device with "Allow hot desking" on is a shared phone. Anyone dials `*50` (or `*50<ext>`) on it, then their voicemail PIN. The phone gets a line for their extension, marked as a hot-desk login, as line 1, so it rings for them and calls out as them. `*51`, or the next person logging in, removes it. A person is logged in at one desk at a time.
+
+**Still to do.** Per-endpoint ring order and delays (`ring_device_order` and the call-handling `ring_devices` override are stored but not used), and live device status in the device list.
 
 ## 3. Feature catalogue: FusionPBX parity
 
@@ -196,7 +198,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Speed Dial | SpeedDials, `*0X` | 🔲 | Table the UI edits is never read |
 | Bridges | Bridges | 🔲 | Not in dialplan |
 | Wake-up calls | WakeUpCalls, `sched_api` | 🔲 | `sched_api` wake-ups are lost on FreeSWITCH restart, with no retry, confirm or outcome. Becomes generic scheduled calls (`INTEGRATIONS_DESIGN.md` §7) |
-| Hot desking | — | ❌ | Log in to any phone as your extension |
+| Hot desking | — | ✅ | `*50` log in with the voicemail PIN, `*51` log out, on phones with hot desking on (2026-12-22) |
 | Eavesdrop / whisper / barge | — | ✅ | `*33` listen, `*34` whisper, `*35` barge, behind the Monitor calls permission (2026-12-22) |
 | Dial-by-name directory | — | ❌ | `*411` / IVR option |
 | Last-call return / CLIR | Feature codes | ✅ | `*69` call return, `*67` hide caller ID (2026-12-22) |
@@ -574,7 +576,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > **Left open:**
    > - Test data has two "Main menu" IVRs on 8000 in tenant 1 from before the clash check.
    > - IVR table mode (6.2 item 9) isn't built.
-8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop (done), hot desking, directory, `*69`/`*67` (done), email templates, number translations (done), fax receive, backups.
+8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop (done), hot desking (done), directory, `*69`/`*67` (done), email templates, number translations (done), fax receive, backups.
    > **Pickup groups (2026-12-21): done.** Checked with tests and live calls.
    > - **Before:** neither pickup code could work. `*8` ran `pickup <own ext>@domain`, but no call was ever offered under that key. `**<ext>` passed `ext@domain` to `intercept`, which takes a channel UUID. Nothing in the UI set an extension's groups.
    > - **Now:** both codes find the longest-ringing call to the target extensions in the caller's domain (by `presence_id`), then run `intercept -bleg` on it. The ringing phones stop with PICKED_OFF, and the caller is bridged to whoever dialled the code. Both ESL sockets stay open until the call ends; closing either one would hang the call up.
@@ -623,6 +625,29 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - The raw "Global Outbound" dialplan editor is folded under "Advanced" on that tab.
    >   - Number groups' default gateway, gateway priorities and routing rules are hidden (`groupCallRouting` in SystemRoutes.vue): nothing routes calls by them. Wiring them in, for per-number carrier choice, is a follow-up; until then carrier routes decide.
    >   - Signed-in portal sessions stay valid until they expire.
+   >
+   > **Hot desking (2026-12-22): done.** Anyone can log in on a shared phone as their extension.
+   > - **Setting:** "Allow hot desking" on a device's Lines & Keys tab. The device list shows who is logged in.
+   > - **Codes:** a new "Hot Desking" feature code module, given to every tenant once:
+   >   - `*50`: log in. The extension follows the code (`*501003`) or is asked for, then the extension's voicemail PIN. An extension without a PIN can't be logged into.
+   >   - `*51`: log out.
+   > - **How it works:**
+   >   - The login is a device line marked `hot_desk`, put first so the phone calls out as that person.
+   >   - Logging in replaces whoever was logged in there, and logs the person out of any other desk.
+   >   - FreeSWITCH's and the API's cached directory entries are flushed at once, so the phone starts ringing straight away.
+   >   - Journeys record "Logged 1003 in at Hot desk A", and refusals.
+   > - **Fixed along the way:**
+   >   - Phones and apps that sign in under their own name (`d_<mac>`) called out showing that name when their extension had no caller ID set. They now show the extension. Call records list the extension, and journeys say "Answered by Hot desk A" instead of the raw login.
+   >   - Opening a device and saving it reset early media, codecs, T.38 and encryption: the API didn't return them to the form.
+   > - **Tested live:** a test shared phone (`d_00156500d001`).
+   >   - Refused with hot desking off, and for an extension with no PIN.
+   >   - `*501003` + PIN logged in. 1005 calling 1003 rang the shared phone ("Answered by Hot desk A"). The phone calling 1005 showed as 1003.
+   >   - `*51` logged out; 1003 then went to voicemail.
+   >   - Saving the device in the UI kept the setting and the login.
+   > - **Not covered:**
+   >   - Automatic log-out (at a set time, or after idle).
+   >   - Updating the phone's screen label: it shows the new line after its next provisioning check, not at once.
+   >   - Only that extension's calls follow the person; their own desk phone (if any) keeps ringing too.
    >
    > **Call monitoring (2026-12-22): done.** Supervisors can listen to, whisper on or barge into an extension's call.
    > - **Codes:** a new "Call Monitoring" feature code module, given to every tenant once:
@@ -727,7 +752,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >
    > **Left open in this step:**
    > - Per-profile keys.
-   > - Hot desking, directory, email templates, fax receive, backups.
+   > - Directory, email templates, fax receive, backups.
    > - Restarting a SIP profile from FreeSWITCH (`sofia profile internal restart`) left it stopped on the test stack, because the port was still held. This needs a look before the UI's profile-restart button is trusted.
 9. **Integrations, messaging and speech** — designs: `INTEGRATIONS_DESIGN.md` §10, `MESSAGING_CONNECTORS_DESIGN.md` §6, `SPEECH_PROVIDERS_DESIGN.md` §9. ✔ The two security fixes are done (2026-12-21; details in `INTEGRATIONS_DESIGN.md` §10 step 1). What they were:
    - Add an egress/SSRF guard to `webhook.call`.

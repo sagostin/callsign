@@ -78,6 +78,8 @@ const (
 	FnMonitorListen    = "monitor.listen"
 	FnMonitorWhisper   = "monitor.whisper"
 	FnMonitorBarge     = "monitor.barge"
+	FnHotDeskLogin     = "hot_desk.login"
+	FnHotDeskLogout    = "hot_desk.logout"
 	FnConferenceJoin   = "conference.join"
 	FnGoTo             = "goto.destination"
 	FnCustomDialplan   = "custom.dialplan"
@@ -374,6 +376,16 @@ var featureFunctions = []FeatureFunction{
 		Label: "Barge into a call", Description: "Join an extension's call so all three can talk. Needs the Monitor calls permission.",
 		Params:  targetParams("extension", "Extension", false, "from_digits"),
 		Capture: "extension",
+	},
+	{
+		Key: FnHotDeskLogin, Action: FCActionHotDesk,
+		Label: "Hot desk log in", Description: "Log in on a shared phone as an extension, with its voicemail PIN (*501001, or *50 alone to be asked). The phone then rings for that extension and calls out as it. Works only on phones with hot desking on.",
+		Params:  targetParams("extension", "Extension", false, "from_digits"),
+		Capture: "extension",
+	},
+	{
+		Key: FnHotDeskLogout, Action: FCActionHotDesk,
+		Label: "Hot desk log out", Description: "Log out of the shared phone dialled from.",
 	},
 	{
 		Key: FnCallReturn, Action: FCActionCallReturn,

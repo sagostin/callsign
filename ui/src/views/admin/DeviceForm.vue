@@ -156,11 +156,21 @@
         several extensions to share one phone (reception, a shared desk); leave it with no lines to keep it
         spare. The same extension can be on several phones.
       </p>
+      <label class="toggle-row hot-desk-toggle">
+        <input type="checkbox" v-model="device.hot_desking">
+        <span>Allow hot desking</span>
+      </label>
+      <p class="help-text lines-help">
+        Anyone can log in on this phone as their extension by dialling <code>*50</code> and then their voicemail
+        PIN; the phone then rings for them and calls out as them until they dial <code>*51</code> or someone
+        else logs in. For shared and common-area phones.
+      </p>
       <div class="lines-list">
         <div v-if="!device.lines.length" class="help-text">No lines: this device is unassigned and nothing rings on it.</div>
         <div v-for="(line, index) in device.lines" :key="index" class="line-item">
           <div class="line-header">
             <span class="line-number">Key {{ line.line_number }}</span>
+            <span v-if="line.hot_desk" class="hot-desk-badge" title="Logged in with *50; removed when they log out">Hot desk login</span>
             <button class="btn-icon text-bad" @click="removeLine(index)" title="Remove">
               <TrashIcon class="icon-sm" />
             </button>
@@ -315,6 +325,7 @@ const device = ref({
   early_media: false,
   encryption_enabled: false,
   t38_enabled: false,
+  hot_desking: false,
   supported_codecs: '',
   codecs_array: ['PCMU', 'PCMA']
 })
@@ -493,6 +504,7 @@ async function saveDevice() {
       supported_codecs: (device.value.codecs_array || []).join(','),
       t38_enabled: device.value.t38_enabled,
       encryption_enabled: device.value.encryption_enabled,
+      hot_desking: !!device.value.hot_desking,
       provision_token: device.value.provision_token,
       enabled: device.value.enabled !== false
     }
@@ -660,4 +672,10 @@ label { font-size: 12px; font-weight: 600; color: var(--text-muted); text-transf
 }
 .blf-hint { margin: -4px 0 8px; font-size: 12px; color: var(--text-muted, #64748b); }
 .blf-hint code { font-size: 11px; }
+.hot-desk-toggle { margin: 4px 0 2px; }
+.hot-desk-badge {
+  margin-left: 8px; margin-right: auto;
+  font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  background: var(--primary-light, #eef2ff); color: var(--primary-color, #4f46e5);
+}
 </style>

@@ -26,6 +26,9 @@ func (ctx *callContext) who(number string) string {
 	if ext := models.ExtensionDisplayName(ctx.db, ctx.tenantID, number); ext != "" {
 		return ext
 	}
+	if ep := models.EndpointDisplayName(ctx.db, ctx.tenantID, number); ep != "" {
+		return ep // a phone or app signed in under its own name
+	}
 	return number
 }
 

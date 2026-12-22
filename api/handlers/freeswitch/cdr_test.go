@@ -398,3 +398,24 @@ func TestCDRKeepsPlusAndPBXDirection(t *testing.T) {
 		}
 	}
 }
+
+// A phone signed in as d_<mac> is recorded as the extension it calls as.
+func TestCDRDeviceCallsAsItsExtension(t *testing.T) {
+	h := newCDRTestHandler(t)
+	h.DB.Create(&models.Tenant{Name: "Acme", Domain: "acme.example.com"})
+	body := strings.NewReplacer(
+		"<caller_id_name>Alice%20%26%20Bob</caller_id_name>", "<caller_id_name>d_00156500d001</caller_id_name>",
+		"<caller_id_number>1001</caller_id_number>\n", "<caller_id_number>d_00156500d001</caller_id_number>\n    <linked_extension>1003</linked_extension>\n    <effective_caller_id_number>1003</effective_caller_id_number>\n    <effective_caller_id_name>Carol</effective_caller_id_name>\n",
+	).Replace(sampleCDR)
+	if !strings.Contains(body, "linked_extension") {
+		t.Fatal("sample changed; fix the test")
+	}
+	if code := postCDR(t, h, "cdr="+url.QueryEscape(body), "application/x-www-form-urlencoded"); code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	var r models.CallRecord
+	h.DB.Order("id desc").First(&r)
+	if r.CallerIDNumber != "1003" || r.CallerIDName != "Carol" {
+		t.Errorf("recorded as %q %q, want 1003 Carol", r.CallerIDNumber, r.CallerIDName)
+	}
+}

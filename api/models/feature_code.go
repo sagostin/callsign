@@ -35,6 +35,7 @@ const (
 	FCActionCallerIDBlock  FeatureCodeAction = "caller_id_block"
 	FCActionCallReturn     FeatureCodeAction = "call_return"
 	FCActionMonitor        FeatureCodeAction = "monitor" // eavesdrop, whisper, barge
+	FCActionHotDesk        FeatureCodeAction = "hot_desk"
 	FCActionConference     FeatureCodeAction = "conference"
 	FCActionCustom         FeatureCodeAction = "custom"
 	FCActionWebhook        FeatureCodeAction = "webhook"

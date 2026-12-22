@@ -30,6 +30,7 @@ const (
 	FCModuleQueue       FeatureCodeModule = "queue"
 	FCModuleCallerID    FeatureCodeModule = "caller_id"
 	FCModuleMonitor     FeatureCodeModule = "monitor"
+	FCModuleHotDesk     FeatureCodeModule = "hot_desk"
 )
 
 // featureCodeTemplate defines a single code within a module
@@ -90,6 +91,16 @@ var allModules = []moduleDefinition{
 				Params: FeatureParams{"extension": "from_digits"}, Order: 18},
 			{Code: "*35", CodeRegex: `^\*35(\d+)$`, Name: "Barge into Call", Action: FCActionMonitor, Function: FnMonitorBarge,
 				Params: FeatureParams{"extension": "from_digits"}, Order: 19},
+		},
+	},
+	{
+		Module:      FCModuleHotDesk,
+		Label:       "Hot Desking",
+		Description: "Log in and out of shared phones as your extension",
+		Templates: []featureCodeTemplate{
+			{Code: "*50", CodeRegex: `^\*50(\d+)$`, Name: "Hot Desk Log In", Action: FCActionHotDesk, Function: FnHotDeskLogin,
+				Params: FeatureParams{"extension": "from_digits"}, Order: 13},
+			{Code: "*51", Name: "Hot Desk Log Out", Action: FCActionHotDesk, Function: FnHotDeskLogout, Order: 14},
 		},
 	},
 	{
@@ -460,6 +471,23 @@ func MigrateMonitorFeatureCodes(db *gorm.DB) error {
 		}
 		for _, t := range tenants {
 			if err := ProvisionFeatureCodes(tx, t.ID, []FeatureCodeModule{FCModuleMonitor}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// MigrateHotDeskFeatureCodes gives every tenant *50 / *51 (hot desk log
+// in, log out), once, leaving codes a tenant already uses.
+func MigrateHotDeskFeatureCodes(db *gorm.DB) error {
+	return RunOnce(db, "feature_codes_hot_desk_v1", func(tx *gorm.DB) error {
+		var tenants []Tenant
+		if err := tx.Select("id").Find(&tenants).Error; err != nil {
+			return err
+		}
+		for _, t := range tenants {
+			if err := ProvisionFeatureCodes(tx, t.ID, []FeatureCodeModule{FCModuleHotDesk}); err != nil {
 				return err
 			}
 		}
