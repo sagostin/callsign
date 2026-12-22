@@ -239,6 +239,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { systemAPI, tenantMediaAPI } from '../../services/api'
+import { mediaObjectUrl, revokeMediaUrl } from '../../services/media'
 
 const toast = inject('toast')
 import { 
@@ -350,12 +351,18 @@ const formatSize = (bytes) => {
 }
 
 // Audio player functions
+let soundUrl = ''
+let playToken = 0
+
 const stopSound = () => {
+  playToken++
   if (audioPlayer.value) {
     audioPlayer.value.pause()
     audioPlayer.value.src = ''
     audioPlayer.value = null
   }
+  revokeMediaUrl(soundUrl)
+  soundUrl = ''
   currentlyPlaying.value = null
   currentSound.value = null
   audioProgress.value = 0
@@ -363,17 +370,29 @@ const stopSound = () => {
   audioDuration.value = 0
 }
 
-const togglePlay = (file) => {
+const togglePlay = async (file) => {
   if (currentlyPlaying.value === file.path) {
     stopSound()
     return
   }
-  
+
   stopSound()
-  
-  const token = localStorage.getItem('token')
-  const url = `/api/system/media/music/stream?path=${encodeURIComponent(file.path)}&token=${encodeURIComponent(token)}`
-  
+  const token = playToken
+
+  // The stream needs the session's auth header, which an Audio element
+  // can't send: fetch it and play from a blob URL. A tenant plays its own
+  // upload, or the system file it falls back to.
+  const streamPath = isTenant.value ? '/media/music/stream' : '/system/media/music/stream'
+  let url
+  try {
+    url = await mediaObjectUrl(streamPath, { path: file.path })
+  } catch (err) {
+    if (token === playToken) toast?.error(err.message, 'Playback failed')
+    return
+  }
+  if (token !== playToken) { revokeMediaUrl(url); return }
+  soundUrl = url
+
   audioPlayer.value = new Audio(url)
   currentSound.value = file
   
@@ -390,7 +409,12 @@ const togglePlay = (file) => {
   }
   
   audioPlayer.value.onended = () => stopSound()
-  audioPlayer.value.onerror = () => stopSound()
+  const el = audioPlayer.value
+  audioPlayer.value.onerror = () => {
+    if (audioPlayer.value !== el) return // stopped on purpose
+    toast?.error('This browser could not play the file.', 'Playback failed')
+    stopSound()
+  }
   
   audioPlayer.value.play()
     .then(() => { currentlyPlaying.value = file.path })

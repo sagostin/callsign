@@ -172,7 +172,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, inject } from 'vue'
 import { 
   Mic as MicIcon, MicOff as MicOffIcon, User as UserIcon, Users as UsersIcon,
   HardDrive as HardDriveIcon, Search as SearchIcon, 
@@ -183,6 +183,7 @@ import {
   Download as DownloadIcon, FileText as FileTextIcon, Trash2 as TrashIcon, X as XIcon
 } from 'lucide-vue-next'
 import { callRecordingsAPI } from '../../services/api'
+import { mediaObjectUrl, revokeMediaUrl, downloadMedia } from '../../services/media'
 
 const searchQuery = ref('')
 const filterType = ref('')
@@ -196,6 +197,8 @@ const loading = ref(false)
 const audioEl = ref(null)
 
 const recordings = ref([])
+const toast = inject('toast', null)
+const showError = (msg) => (toast ? toast.error(msg) : alert(msg))
 
 const formatRecording = (r) => {
   const dt = new Date(r.start_time || r.created_at)
@@ -217,6 +220,7 @@ const formatRecording = (r) => {
     hasTranscript: !!r.has_transcription,
     size: `${sizeMB} MB`,
     rawDate: dt.toISOString(),
+    file_name: r.file_name || null,
   }
 }
 
@@ -275,45 +279,65 @@ const filteredRecordings = computed(() => {
 
 const isPlayingThis = (rec) => currentlyPlaying.value?.id === rec.id && isPlaying.value
 
-const playRecording = (rec) => {
+// The stream needs the session's auth header, which an Audio element can't
+// send, so the file is fetched and played from a blob URL.
+let audioUrl = ''
+let playToken = 0
+
+const playRecording = async (rec) => {
   if (currentlyPlaying.value?.id === rec.id) {
-    isPlaying.value = !isPlaying.value
-    if (audioEl.value) {
-      isPlaying.value ? audioEl.value.play() : audioEl.value.pause()
-    }
-  } else {
-    currentlyPlaying.value = rec
-    isPlaying.value = true
-    playbackTime.value = '00:00'
-    // Create audio element for real playback
-    if (audioEl.value) audioEl.value.pause()
-    audioEl.value = new Audio(callRecordingsAPI.streamUrl(rec.id))
-    audioEl.value.addEventListener('timeupdate', () => {
-      const m = Math.floor(audioEl.value.currentTime / 60)
-      const s = String(Math.floor(audioEl.value.currentTime % 60)).padStart(2, '0')
+    togglePlayback()
+    return
+  }
+  stopPlayback()
+  currentlyPlaying.value = rec
+  isPlaying.value = true
+  playbackTime.value = '00:00'
+  const token = ++playToken
+  try {
+    const url = await mediaObjectUrl(`/recordings/${rec.id}/stream`, { kind: 'call' })
+    if (token !== playToken) { revokeMediaUrl(url); return }
+    audioUrl = url
+    const el = new Audio(url)
+    audioEl.value = el
+    el.addEventListener('timeupdate', () => {
+      const m = Math.floor(el.currentTime / 60)
+      const s = String(Math.floor(el.currentTime % 60)).padStart(2, '0')
       playbackTime.value = `${m}:${s}`
     })
-    audioEl.value.addEventListener('ended', () => { isPlaying.value = false })
-    audioEl.value.play().catch(() => {})
+    el.addEventListener('ended', () => { isPlaying.value = false })
+    await el.play()
+  } catch (err) {
+    if (token !== playToken) return
+    console.error('Failed to play recording:', err)
+    showError(err?.message || 'Could not play the recording.')
+    stopPlayback()
   }
 }
 
 const togglePlayback = () => {
+  if (!audioEl.value) return
   isPlaying.value = !isPlaying.value
-  if (audioEl.value) {
-    isPlaying.value ? audioEl.value.play() : audioEl.value.pause()
-  }
+  isPlaying.value ? audioEl.value.play() : audioEl.value.pause()
 }
 const stopPlayback = () => {
+  playToken++
   if (audioEl.value) { audioEl.value.pause(); audioEl.value = null }
+  revokeMediaUrl(audioUrl)
+  audioUrl = ''
   currentlyPlaying.value = null
   isPlaying.value = false
 }
+onBeforeUnmount(stopPlayback)
 const seekBackward = () => { if (audioEl.value) audioEl.value.currentTime = Math.max(0, audioEl.value.currentTime - 10) }
 const seekForward = () => { if (audioEl.value) audioEl.value.currentTime += 10 }
 
-const downloadRecording = (rec) => {
-  window.open(callRecordingsAPI.downloadUrl(rec.id), '_blank')
+const downloadRecording = async (rec) => {
+  try {
+    await downloadMedia(`/recordings/${rec.id}/download`, { kind: 'call' }, rec.file_name || `recording-${rec.id}.wav`)
+  } catch (err) {
+    showError(err?.message || 'Could not download the recording.')
+  }
 }
 
 const deleteRecording = async (rec) => {

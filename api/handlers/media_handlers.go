@@ -627,3 +627,46 @@ func (h *Handler) DeleteTenantMusic(c *fiber.Ctx) error {
 
 	return c.JSON(fiber.Map{"message": "File deleted"})
 }
+
+// StreamTenantMusic plays a file from the tenant's music on hold list: the
+// tenant's own upload when it has one at that path, else the system file.
+// Paths are relative to the music root (e.g. "8000/song.wav"), as
+// ListTenantMusic returns them.
+func (h *Handler) StreamTenantMusic(c *fiber.Ctx) error {
+	tenantID := middleware.GetScopedTenantID(c)
+	if tenantID == 0 {
+		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Tenant context required"})
+	}
+	full, ok := tenantMusicFile(tenantID, c.Query("path"))
+	if !ok {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "File not found"})
+	}
+	c.Set(fiber.HeaderContentDisposition, contentDisposition("inline", filepath.Base(full)))
+	if err := c.SendFile(full); err != nil {
+		return err
+	}
+	c.Set(fiber.HeaderContentType, audioContentType(full))
+	return nil
+}
+
+const musicRoot = "/usr/share/freeswitch/sounds/music"
+
+// tenantMusicFile resolves a music path for a tenant: its override under
+// music/tenants/<id>/ first, then the system file. Another tenant's folder
+// (music/tenants/...) is never reachable through the system root.
+func tenantMusicFile(tenantID uint, rel string) (string, bool) {
+	rel = filepath.ToSlash(filepath.Clean("/" + rel))[1:]
+	if rel == "" || rel == "tenants" || strings.HasPrefix(rel, "tenants/") {
+		return "", false
+	}
+	for _, root := range []string{filepath.Join(musicRoot, "tenants", fmt.Sprint(tenantID)), musicRoot} {
+		p, ok := fileUnder(root, filepath.Join(root, rel))
+		if !ok {
+			continue
+		}
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p, true
+		}
+	}
+	return "", false
+}

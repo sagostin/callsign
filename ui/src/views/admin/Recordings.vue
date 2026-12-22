@@ -17,18 +17,13 @@
       <SearchIcon class="search-icon" />
       <input type="text" v-model="searchQuery" placeholder="Search by filename..." class="search-input">
     </div>
-    <select v-model="filterType" class="filter-select">
+    <select v-model="filterType" class="filter-select" aria-label="Type">
       <option value="">All Types</option>
-      <option value="audio/wav">WAV</option>
-      <option value="audio/mp3">MP3</option>
-      <option value="audio/ogg">OGG</option>
+      <option v-for="t in mediaTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
     </select>
-    <select v-model="filterCategory" class="filter-select">
+    <select v-model="filterCategory" class="filter-select" aria-label="Category">
       <option value="">All Categories</option>
-      <option value="greeting">IVR Greeting</option>
-      <option value="hold">Hold Music</option>
-      <option value="voicemail">Voicemail</option>
-      <option value="announcement">Announcement</option>
+      <option v-for="c in categoryOptions" :key="c" :value="c">{{ c }}</option>
     </select>
   </div>
 
@@ -49,7 +44,10 @@
         <span class="type-badge" :class="getTypeClass(value)">{{ formatType(value) }}</span>
       </template>
       <template #size="{ value }">
-        <span class="mono-text">{{ value }}</span>
+        <span class="mono-text">{{ formatSize(value) }}</span>
+      </template>
+      <template #created_at="{ value }">
+        <span>{{ formatDate(value) }}</span>
       </template>
       <template #actions="{ row }">
         <div class="action-buttons">
@@ -108,9 +106,7 @@
           <label>Type / Category</label>
           <div style="display:flex; gap:10px;">
             <select v-model="uploadForm.type" class="input-field">
-              <option value="custom">Custom</option>
-              <option value="greeting">Greeting</option>
-              <option value="music">Music</option>
+              <option v-for="t in mediaTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
             </select>
             <select v-model="uploadForm.category" class="input-field">
               <option value="">Select Category...</option>
@@ -170,6 +166,14 @@
           <label>Description</label>
           <input v-model="editForm.description" class="input-field">
         </div>
+        <div class="form-group" v-if="editForm.playback_path">
+          <label>Playback path</label>
+          <div class="path-row">
+            <input :value="editForm.playback_path" class="input-field mono-text" readonly @focus="$event.target.select()">
+            <button class="btn-secondary" type="button" @click="copyPath(editForm.playback_path)">Copy</button>
+          </div>
+          <span class="text-xs text-muted">Use this path wherever FreeSWITCH plays a file, such as an IVR greeting.</span>
+        </div>
       </div>
       <div class="modal-footer">
         <button class="btn-secondary" @click="showEditModal = false">Cancel</button>
@@ -181,7 +185,7 @@
 
 
 <script setup>
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, inject } from 'vue'
 import DataTable from '../../components/common/DataTable.vue'
 import { 
   Search as SearchIcon, 
@@ -196,7 +200,7 @@ import {
   AlertTriangle as AlertTriangleIcon
 } from 'lucide-vue-next'
 import { audioLibraryAPI } from '../../services/api'
-import { activeTenantId } from '../../services/tenantContext'
+import { mediaObjectUrl, revokeMediaUrl, downloadMedia } from '../../services/media'
 
 const toast = inject('toast')
 
@@ -236,6 +240,29 @@ const editForm = ref({
   category: ''
 })
 
+const mediaTypes = [
+  { value: 'custom', label: 'Custom' },
+  { value: 'greeting', label: 'Greeting' },
+  { value: 'recording', label: 'Recording' },
+  { value: 'music', label: 'Music' },
+  { value: 'queue', label: 'Queue' },
+]
+const baseCategories = ['IVR', 'Voicemail', 'Hold Music', 'Announcement']
+const categoryOptions = computed(() => {
+  const set = new Set(baseCategories)
+  recordings.value.forEach(r => { if (r.category) set.add(r.category) })
+  return [...set]
+})
+
+const copyPath = async (path) => {
+  try {
+    await navigator.clipboard.writeText(path)
+    toast.success('Path copied')
+  } catch {
+    toast.error('Could not copy; select the path and copy it instead.')
+  }
+}
+
 const loadRecordings = async () => {
   isLoading.value = true
   try {
@@ -251,23 +278,27 @@ const loadRecordings = async () => {
 onMounted(() => {
   loadRecordings()
 })
+onBeforeUnmount(() => stopAudio())
 
 const filteredRecordings = computed(() => {
   return recordings.value.filter(r => {
-    const matchesSearch = r.name.toLowerCase().includes(searchQuery.value.toLowerCase()) || 
-                          r.filename.toLowerCase().includes(searchQuery.value.toLowerCase())
+    const q = searchQuery.value.toLowerCase()
+    const matchesSearch = (r.name || '').toLowerCase().includes(q) || (r.filename || '').toLowerCase().includes(q)
     const matchesType = !filterType.value || r.type === filterType.value
-    const matchesCategory = !filterCategory.value || r.category?.toLowerCase().includes(filterCategory.value.toLowerCase())
+    const matchesCategory = !filterCategory.value || r.category === filterCategory.value
     return matchesSearch && matchesType && matchesCategory
   })
 })
 
 const handleFileUpload = (event) => {
-  uploadForm.value.file = event.target.files[0]
+  const file = event.target.files[0] || null
+  uploadForm.value.file = file
+  if (file && !uploadForm.value.name) uploadForm.value.name = file.name.replace(/\.[^.]+$/, '')
 }
 
 const submitUpload = async () => {
-  if (!uploadForm.value.file || !uploadForm.value.name) return
+  if (!uploadForm.value.file) { toast.error('Choose an audio file to upload.'); return }
+  if (!uploadForm.value.name.trim()) { toast.error('Give the recording a name.'); return }
   
   isUploading.value = true
   const formData = new FormData()
@@ -282,10 +313,11 @@ const submitUpload = async () => {
     showUploadModal.value = false
     // Reset form
     uploadForm.value = { name: '', description: '', type: 'custom', category: '', file: null }
+    toast.success('Recording uploaded')
     loadRecordings()
   } catch (e) {
     console.error('Upload failed', e)
-    toast.error('Upload failed: ' + (e.response?.data?.error || e.message))
+    toast.error('Upload failed: ' + (e.data?.error || e.message))
   } finally {
     isUploading.value = false
   }
@@ -297,27 +329,31 @@ const editRecording = (row) => {
     name: row.name, 
     description: row.description, 
     type: row.type, 
-    category: row.category 
+    category: row.category,
+    playback_path: row.playback_path || ''
   }
   showEditModal.value = true
 }
 
 const submitEdit = async () => {
   try {
-    await audioLibraryAPI.update(editForm.value.id, editForm.value)
+    const { id, name, description, type, category } = editForm.value
+    await audioLibraryAPI.update(id, { name, description, type, category })
     showEditModal.value = false
     loadRecordings()
   } catch (e) {
     console.error('Update failed', e)
-    toast.error('Update failed')
+    toast.error('Update failed: ' + (e.data?.error || e.message))
   }
 }
 
 const deleteRecording = async (row) => {
-  if (!confirm(`Delete "${row.name}"? This cannot be undone.`)) return
-  
+  if (!confirm(`Delete "${row.name}"? The audio file is removed and anything still set to play it (an IVR greeting, say) will play silence. This cannot be undone.`)) return
+
   try {
     await audioLibraryAPI.delete(row.id)
+    if (currentAudio.value?.id === row.id) stopAudio()
+    toast.success('Recording deleted')
     loadRecordings()
   } catch (e) {
     console.error('Delete failed', e)
@@ -343,38 +379,29 @@ const playAudio = async (row) => {
     currentAudio.value = row
     
     try {
-      // Fetch with auth credentials and tenant header
-      const token = localStorage.getItem('token')
-      const tenantId = activeTenantId()
-      const headers = { 'Authorization': `Bearer ${token}` }
-      if (tenantId) headers['X-Tenant-ID'] = tenantId
-      
-      const response = await fetch(`/api/audio-library/${row.id}/stream`, { headers })
-      
-      if (!response.ok) {
-        throw new Error(`Failed to load audio: ${response.status}`)
-      }
-      
-      // Create blob URL from response
-      const blob = await response.blob()
-      const blobUrl = URL.createObjectURL(blob)
-      
-      audioObj.value = new Audio(blobUrl)
-      audioObj.value.addEventListener('timeupdate', () => {
-        currentTime.value = audioObj.value.currentTime
-        duration.value = audioObj.value.duration || 0
+      // The stream needs the session's auth header, which an Audio element
+      // can't send: fetch it and play from a blob URL.
+      const blobUrl = await mediaObjectUrl(`/audio-library/${row.id}/stream`)
+      if (currentAudio.value?.id !== row.id) { revokeMediaUrl(blobUrl); return }
+      audioUrl = blobUrl
+      const el = new Audio(blobUrl)
+      audioObj.value = el
+      el.addEventListener('loadedmetadata', () => { duration.value = el.duration || 0 })
+      el.addEventListener('timeupdate', () => {
+        currentTime.value = el.currentTime
+        duration.value = el.duration || 0
         progress.value = duration.value ? (currentTime.value / duration.value) * 100 : 0
       })
-      audioObj.value.addEventListener('ended', () => {
+      el.addEventListener('ended', () => {
         playing.value = false
         progress.value = 0
-        URL.revokeObjectURL(blobUrl) // Clean up
       })
-      audioObj.value.play()
+      await el.play()
       playing.value = true
     } catch (e) {
       console.error('Failed to play audio', e)
       toast.error('Failed to play audio: ' + e.message)
+      stopAudio()
     }
   }
 }
@@ -389,12 +416,15 @@ const togglePlay = () => {
   playing.value = !playing.value
 }
 
+let audioUrl = ''
+
 const stopAudio = () => {
   if (audioObj.value) {
     audioObj.value.pause()
-    audioObj.value.currentTime = 0
     audioObj.value = null
   }
+  revokeMediaUrl(audioUrl)
+  audioUrl = 
   currentAudio.value = null
   playing.value = false
   progress.value = 0
@@ -410,28 +440,7 @@ const formatTime = (seconds) => {
 
 const downloadAudio = async (row) => {
   try {
-    const token = localStorage.getItem('token')
-    const tenantId = activeTenantId()
-    const headers = { 'Authorization': `Bearer ${token}` }
-    if (tenantId) headers['X-Tenant-ID'] = tenantId
-    
-    const response = await fetch(`/api/audio-library/${row.id}/stream`, { headers })
-    
-    if (!response.ok) {
-      throw new Error(`Download failed: ${response.status}`)
-    }
-    
-    const blob = await response.blob()
-    const blobUrl = URL.createObjectURL(blob)
-    
-    const link = document.createElement('a')
-    link.href = blobUrl
-    link.download = row.filename || `${row.name}.wav`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    
-    URL.revokeObjectURL(blobUrl)
+    await downloadMedia(`/audio-library/${row.id}/stream`, { download: true }, row.filename || `${row.name}.wav`)
   } catch (e) {
     console.error('Download failed', e)
     toast.error('Download failed: ' + e.message)
@@ -467,6 +476,9 @@ const getAccessClass = () => 'group'
   align-items: center;
   margin-bottom: var(--spacing-lg);
 }
+
+.path-row { display: flex; gap: 8px; }
+.path-row .input-field { flex: 1; font-size: 12px; }
 
 .btn-primary {
   background-color: var(--primary-color);
