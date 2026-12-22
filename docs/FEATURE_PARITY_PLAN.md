@@ -619,7 +619,9 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - **Behaviour change on upgrade:** extensions on a profile with International off (the profile form's default) can no longer dial international numbers.
    > - **Not covered:**
    >   - The international rule assumes North American dialing, like the seeded routes, so for tenants elsewhere `+` numbers other than `+1` count as international. Number translations and a tenant country will fix this.
-   >   - The route form has no call-class field yet (classes are set by seed or migration).
+   >   - ✔ Carrier routes now have a page (System → Routing → Outbound, `components/system/CarrierRoutes.vue`, API `/system/outbound-routes`): prefix and length or a pattern, digits to remove and add (with a live "Dialling … sends …" example), gateway plus failover, call class, order, on/off. The API validates all of it and works the class out from the prefix when left empty. Tested live: a route given the loop-back gateway from the page sent `INVITE sip:+14155550199`; marked international, the same call from an extension without International was barred with `OUTGOING_CALL_BARRED`.
+   >   - The raw "Global Outbound" dialplan editor is folded under "Advanced" on that tab.
+   >   - Number groups' default gateway, gateway priorities and routing rules are hidden (`groupCallRouting` in SystemRoutes.vue): nothing routes calls by them. Wiring them in, for per-number carrier choice, is a follow-up; until then carrier routes decide.
    >   - Signed-in portal sessions stay valid until they expire.
    >
    > **Outbound caller ID (2026-12-21): done.** Calls to outside numbers went out with the extension number (`1005`) as caller ID. The directory set `outbound_caller_id_number`, but no route used it; emergency caller ID and the tenant's "Fallback caller ID" were unused too. Checked live by looping calls out through a test gateway and reading the INVITE.
