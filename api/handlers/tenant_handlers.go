@@ -1839,6 +1839,7 @@ func (h *Handler) CreateQueue(c *fiber.Ctx) error {
 
 	queue, _ = h.loadQueue(tenantID, int(queue.ID))
 	h.reloadCallcenter()
+	h.syncQueueLive(tenantID, queue.ID, "")
 	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": queue, "message": "Queue created"})
 }
 
@@ -1875,6 +1876,7 @@ func (h *Handler) UpdateQueue(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Queue not found"})
 	}
 
+	oldName := queue.Name
 	var input queueInput
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "UpdateQueue: Invalid request payload", h.reqFields(c, nil))
@@ -1911,6 +1913,7 @@ func (h *Handler) UpdateQueue(c *fiber.Ctx) error {
 
 	queue, _ = h.loadQueue(tenantID, id)
 	h.reloadCallcenter()
+	h.syncQueueLive(tenantID, uint(id), oldName)
 	return c.JSON(fiber.Map{"data": queue, "message": "Queue updated"})
 }
 
@@ -1923,12 +1926,17 @@ func (h *Handler) DeleteQueue(c *fiber.Ctx) error {
 
 	id, _ := strconv.Atoi(c.Params("id"))
 
+	var gone models.Queue
+	h.DB.Select("id", "name").Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).First(&gone)
 	if err := h.DB.Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).Delete(&models.Queue{}).Error; err != nil {
 		h.logError("API", "DeleteQueue: Failed to delete queue", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete queue"})
 	}
 
 	h.reloadCallcenter()
+	if gone.Name != "" {
+		h.syncQueueLive(middleware.GetTenantID(c), gone.ID, gone.Name)
+	}
 	return c.JSON(fiber.Map{"message": "Queue deleted"})
 }
 

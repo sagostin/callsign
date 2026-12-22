@@ -687,7 +687,7 @@ func (h *FSHandler) buildCallcenterConfig() string {
 			b.WriteString(fmt.Sprintf(`        <tier agent="%s" queue="%s" level="%d" position="%d"/>`,
 				xmlEscape(agent.AgentName),
 				xmlEscape(queueName),
-				agent.TierLevel,
+				agent.SwitchLevel(),
 				agent.TierPosition))
 			b.WriteString("\n")
 		}
