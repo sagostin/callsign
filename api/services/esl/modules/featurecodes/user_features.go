@@ -297,6 +297,30 @@ func handleQueueLogout(ctx *ExecutionContext) {
 	setQueueAgentStatus(ctx, models.AgentStatusLoggedOut, promptLoggedOut)
 }
 
+// handleQueueToggle logs the caller in to their queues, or out if they're
+// in (Available or On Break). Its mode can also force in or out.
+func handleQueueToggle(ctx *ExecutionContext) {
+	if ctx.AuthExt == "" {
+		ctx.Conn.Execute("playback", promptNotAuthorized, true)
+		return
+	}
+	var agent models.QueueAgent
+	if ctx.DB.Where("tenant_id = ? AND agent_name = ?", ctx.TenantID, ctx.AuthExt+"@"+ctx.Domain).
+		Order("updated_at DESC").First(&agent).Error != nil {
+		models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepBlocked, "Not an agent of any queue", "")
+		ctx.Conn.Execute("playback", promptNotAuthorized, true)
+		return
+	}
+	in := agent.Status != models.AgentStatusLoggedOut && agent.Status != ""
+	if setMode(ctx.Params["mode"], in) {
+		setQueueAgentStatus(ctx, models.AgentStatusAvailable, promptLoggedIn)
+		models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepQueue, "Logged in to queues", "")
+	} else {
+		setQueueAgentStatus(ctx, models.AgentStatusLoggedOut, promptLoggedOut)
+		models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepQueue, "Logged out of queues", "")
+	}
+}
+
 // setQueueAgentStatus sets the calling extension's agent status. The agent
 // is ext@domain; it has one row per queue it serves, and all of them change
 // together because mod_callcenter has a single status per agent.

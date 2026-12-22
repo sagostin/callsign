@@ -268,6 +268,7 @@ var functionHandlers = map[string]func(*ExecutionContext){
 	models.FnRecordingSet:     handleRecord,
 	models.FnQueueLogin:       handleQueueLogin,
 	models.FnQueueLogout:      handleQueueLogout,
+	models.FnQueueToggle:      handleQueueToggle,
 	models.FnSpeedDial:        handleSpeedDial,
 	models.FnCallerIDBlock:    handleCallerIDBlock,
 	models.FnCallReturn:       handleCallReturn,

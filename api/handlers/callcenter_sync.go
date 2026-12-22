@@ -55,6 +55,15 @@ func (h *Handler) syncQueueLive(tenantID, queueID uint, oldName string) {
 		return out
 	}
 
+	// An agent left in no queue is removed from mod_callcenter too.
+	dropIdleAgent := func(agent string) {
+		var n int64
+		h.DB.Model(&models.QueueAgent{}).Where("agent_name = ?", agent).Count(&n)
+		if n == 0 {
+			api("callcenter_config agent del " + agent)
+		}
+	}
+
 	var q models.Queue
 	found := h.DB.Preload("Agents").Where("id = ? AND tenant_id = ?", queueID, tenantID).First(&q).Error == nil
 	if oldName != "" && (!found || oldName != q.Name) {
@@ -62,6 +71,7 @@ func (h *Handler) syncQueueLive(tenantID, queueID uint, oldName string) {
 		api("callcenter_config queue unload " + old)
 		for agent := range parseTierList(api("callcenter_config tier list"), old) {
 			api(fmt.Sprintf("callcenter_config tier del %s %s", old, agent))
+			dropIdleAgent(agent)
 		}
 	}
 	if !found {
@@ -103,6 +113,7 @@ func (h *Handler) syncQueueLive(tenantID, queueID uint, oldName string) {
 	for agent := range live {
 		if !want[agent] {
 			api(fmt.Sprintf("callcenter_config tier del %s %s", full, agent))
+			dropIdleAgent(agent)
 		}
 	}
 }
