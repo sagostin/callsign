@@ -50,7 +50,7 @@
       </template>
       <template #routing="{ value, row }">
         <div class="route-display">
-          <span class="route-target">{{ value }}</span>
+          <span class="route-target">{{ numberRouteLabel(row) || '—' }}</span>
           <span class="route-context" v-if="row.context">ctx: {{ row.context }}</span>
         </div>
       </template>
@@ -440,20 +440,12 @@
 
         <div class="form-group">
           <label>Default Routing</label>
-          <select v-model="newNumber.routeType" class="input-field">
-            <option value="extension">Extension</option>
-            <option value="ivr">IVR / Auto Attendant</option>
-            <option value="ring_group">Ring Group</option>
-            <option v-if="moduleOptionVisible('queue', newNumber.routeType)" value="queue">{{ moduleOptionLabel('queue', 'Call Queue') }}</option>
-            <option v-if="moduleOptionVisible('voicemail', newNumber.routeType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
-            <option value="custom">Custom Dialplan</option>
-          </select>
-        </div>
-
-        <div class="form-group">
-          <label>{{ newNumber.routeType === 'custom' ? 'Action (application and data)' : 'Target' }}</label>
-          <input v-model="newNumber.target" class="input-field code"
-            :placeholder="newNumber.routeType === 'custom' ? 'e.g. playback ivr/ivr-closed.wav' : 'Extension number, or the item\'s number (e.g. 6000)'">
+          <DestinationPicker
+            v-model:type="newNumber.routeType"
+            v-model:target="newNumber.target"
+            label="Default routing"
+            :extra-types="customChoice"
+          />
         </div>
       </div>
 
@@ -466,7 +458,6 @@
 </template>
 
 <script setup>
-import { moduleOptionVisible, moduleOptionLabel } from '@/services/modules'
 import { ref, computed, onMounted } from 'vue'
 import { 
   Search as SearchIcon, Info as InfoIcon, GripVertical as GripVerticalIcon,
@@ -476,6 +467,19 @@ import {
 import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { routingAPI, numbersAPI, dialPlansAPI, tenantSettingsAPI, systemAPI } from '../../services/api'
+import DestinationPicker from '../../components/common/DestinationPicker.vue'
+import { useDestinations } from '../../services/destinations'
+
+const { describeDestination, refresh: refreshDestinations } = useDestinations()
+
+// A raw dialplan action ("app data") instead of a destination; saved as
+// destination_action.
+const customChoice = [{ type: 'custom', label: 'Custom dialplan', target: 'text', placeholder: 'e.g. playback ivr/ivr-closed.wav' }]
+
+// What a number's calls go to, e.g. "Queue 8000 · Support".
+const numberRouteLabel = (n) => (n.destination_type === 'custom'
+  ? `Custom: ${n.destination_action || ''}`
+  : describeDestination(n.destination_type, n.destination_target))
 import { formatPhoneNumber } from '../../utils/formatters'
 
 const activeTab = ref('numbers')
@@ -647,6 +651,7 @@ const saveNewNumber = async () => {
       }
       await numbersAPI.create(payload)
       await loadNumbers()
+      refreshDestinations()
       showAddNumberModal.value = false
       newNumber.value = { number: '', voice: true, sms: false, fax: false, context: 'public', routeType: 'extension', target: '' }
   } catch (e) {

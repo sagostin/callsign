@@ -713,17 +713,17 @@ func (s *Service) handleRingGroupTimeout(ctx *callContext, rg *models.RingGroup)
 	ctx.logger.Infof("Ring group timeout -> %s (%s)", rg.TimeoutDestination, rg.TimeoutDestinationType)
 
 	switch rg.TimeoutDestinationType {
-	case "voicemail":
+	case models.DestVoicemail:
 		ctx.conn.Execute("answer", "", true)
 		s.toVoicemail(ctx, rg.TimeoutDestination)
-	case "extension":
-		ctx.conn.Execute("set", "call_timeout=30", true)
-		s.recordIfNeeded(ctx, s.lookupExtension(ctx, rg.TimeoutDestination), rg.TimeoutDestination)
-		s.bridge(ctx, fmt.Sprintf("user/%s@%s", rg.TimeoutDestination, ctx.domain))
-	case "ivr":
-		ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", rg.TimeoutDestination, ctx.domain), true)
 	default:
-		ctx.conn.Execute("transfer", fmt.Sprintf("%s XML %s", rg.TimeoutDestination, ctx.domain), true)
+		// Items may be named by id or extension; an id used to be
+		// transferred to as if it were a number.
+		a, ok := models.ResolveDestination(ctx.db, ctx.tenantID, ctx.domain, rg.TimeoutDestinationType, rg.TimeoutDestination)
+		if !ok {
+			ctx.logger.Warnf("Ring group timeout destination %s %q not found", rg.TimeoutDestinationType, rg.TimeoutDestination)
+		}
+		ctx.conn.Execute(a.App, a.Data, true)
 	}
 }
 

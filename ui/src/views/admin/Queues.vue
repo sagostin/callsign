@@ -135,6 +135,7 @@ import {
   BarChart2 as BarChartIcon
 } from 'lucide-vue-next'
 import { queuesAPI, ringGroupsAPI } from '@/services/api'
+import { usedByText } from '@/services/destinations'
 
 const toast = inject('toast')
 
@@ -219,7 +220,8 @@ const ringStrategyLabel = (s) => ({
 
 const deleteGroup = async (group) => {
   if (group.protected) return
-  if (confirm(`Delete ring group "${group.name}"?`)) {
+  const usage = await usedByText('ring_group', group.extension || group.id)
+  if (confirm(`Delete ring group "${group.name}"?${usage ? `\n\n${usage}` : ''}`)) {
     try {
       await ringGroupsAPI.delete(group.id)
       toast?.success(`Ring group "${group.name}" deleted`)

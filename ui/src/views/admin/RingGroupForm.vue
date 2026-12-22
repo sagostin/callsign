@@ -57,20 +57,13 @@
       <div class="divider"></div>
 
       <div class="form-group">
-         <label>On No Answer - Destination Type</label>
-         <select v-model="form.timeout_destination_type" class="input-field">
-            <option value="">Hang up</option>
-            <option v-if="moduleOptionVisible('voicemail', form.timeout_destination_type)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
-            <option value="extension">Extension</option>
-            <option v-if="moduleOptionVisible('queue', form.timeout_destination_type)" value="queue">{{ moduleOptionLabel('queue', 'Queue') }}</option>
-            <option value="ring_group">Ring Group</option>
-            <option value="ivr">IVR Menu</option>
-         </select>
-      </div>
-
-      <div class="form-group" v-if="form.timeout_destination_type && form.timeout_destination_type !== 'hangup'">
-         <label>Destination</label>
-         <input type="text" v-model="form.timeout_destination" class="input-field" :placeholder="form.timeout_destination_type === 'voicemail' ? 'Mailbox (extension number)' : 'Extension or number'" />
+         <label>On No Answer</label>
+         <DestinationPicker
+            v-model:type="timeoutType"
+            v-model:target="form.timeout_destination"
+            label="On no answer"
+            :exclude="{ type: 'ring_group', value: savedExtension, id: isNew ? '' : route.params.id }"
+         />
       </div>
 
      <div class="divider"></div>
@@ -110,10 +103,10 @@
 </template>
 
 <script setup>
-import { moduleOptionVisible, moduleOptionLabel } from '@/services/modules'
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ringGroupsAPI, extensionsAPI } from '../../services/api'
+import DestinationPicker from '../../components/common/DestinationPicker.vue'
 
 const toast = inject('toast')
 const route = useRoute()
@@ -121,6 +114,8 @@ const router = useRouter()
 const isNew = computed(() => !route.params.id || route.params.id === 'new')
 const saving = ref(false)
 const extensions = ref([])
+// The group's own number as loaded, so it can't time out to itself.
+const savedExtension = ref('')
 
 // Values are the strategies callcontrol's ring group handler implements.
 const strategies = [
@@ -155,6 +150,12 @@ const form = ref({
    destinations: []
 })
 
+// The API stores "hang up" as an empty type.
+const timeoutType = computed({
+   get: () => form.value.timeout_destination_type || 'hangup',
+   set: (v) => { form.value.timeout_destination_type = v === 'hangup' ? '' : v },
+})
+
 onMounted(async () => {
   extensionsAPI.list().then(res => {
     extensions.value = Array.isArray(res.data) ? res.data : (res.data?.data || [])
@@ -164,6 +165,7 @@ onMounted(async () => {
       const res = await ringGroupsAPI.get(route.params.id)
       const d = res.data
       const ringback = d.ringback_tone || ''
+      savedExtension.value = d.extension || ''
       form.value = {
         name: d.name || '',
         extension: d.extension || '',

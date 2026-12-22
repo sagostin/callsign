@@ -37,20 +37,11 @@
              </div>
              <div class="form-group" v-if="form.holiday_list_id">
                 <label>Route Calls To (on Holiday)</label>
-                <select v-model="form.holiday_dest" class="input-field">
-                   <option value="">-- Select Destination --</option>
-                   <optgroup label="Extensions">
-                     <option v-for="ext in extensions" :key="ext.extension" :value="`extension:${ext.extension}`">
-                       {{ ext.extension }} {{ ext.name ? `- ${ext.name}` : '' }}
-                     </option>
-                   </optgroup>
-<optgroup label="Voicemail">
-                      <option value="">Select voicemail...</option>
-                      <option v-for="box in voicemailBoxes" :key="box.id || box.extension" :value="`voicemail:${box.extension}`">
-                        {{ box.name || box.extension }} ({{ box.extension }})
-                      </option>
-                    </optgroup>
-                </select>
+                <DestinationPicker
+                  v-model:type="form.holiday_dest_type"
+                  v-model:target="form.holiday_dest_value"
+                  label="Holiday destination"
+                />
              </div>
           </div>
           <p class="text-xs text-muted" style="margin-top: 8px">
@@ -109,24 +100,11 @@
             <div class="icon-indicator">✅</div>
             <div class="route-content">
                <label>Route To When MATCH (Open / In Schedule)</label>
-               <select v-model="form.match_dest" class="input-field">
-                  <option value="">-- Select Destination --</option>
-                  <optgroup label="Extensions">
-                    <option v-for="ext in extensions" :key="ext.extension" :value="`extension:${ext.extension}`">
-                      {{ ext.extension }} {{ ext.name ? `- ${ext.name}` : '' }}
-                    </option>
-                  </optgroup>
-                  <optgroup label="IVR Menus">
-                    <option v-for="ivr in ivrs" :key="ivr.id" :value="`ivr:${ivr.id}`">
-                      {{ ivr.name }}
-                    </option>
-                  </optgroup>
-                  <optgroup label="Ring Groups">
-                    <option v-for="rg in ringGroups" :key="rg.id" :value="`ring_group:${rg.id}`">
-                      {{ rg.name }}
-                    </option>
-                  </optgroup>
-               </select>
+               <DestinationPicker
+                  v-model:type="form.match_dest_type"
+                  v-model:target="form.match_dest_value"
+                  label="When matched"
+               />
             </div>
          </div>
          
@@ -134,25 +112,11 @@
             <div class="icon-indicator">❌</div>
             <div class="route-content">
                <label>Route To When NO MATCH (Closed / Outside Schedule)</label>
-               <select v-model="form.nomatch_dest" class="input-field">
-                  <option value="">-- Select Destination --</option>
-                  <optgroup label="Extensions">
-                    <option v-for="ext in extensions" :key="ext.extension" :value="`extension:${ext.extension}`">
-                      {{ ext.extension }} {{ ext.name ? `- ${ext.name}` : '' }}
-                    </option>
-                  </optgroup>
-<optgroup label="Voicemail">
-                     <option value="">Select voicemail...</option>
-                     <option v-for="box in voicemailBoxes" :key="box.id || box.extension" :value="`voicemail:${box.extension}`">
-                       {{ box.name || box.extension }} ({{ box.extension }})
-                     </option>
-                   </optgroup>
-                   <optgroup label="IVR Menus">
-                    <option v-for="ivr in ivrs" :key="ivr.id" :value="`ivr:${ivr.id}`">
-                      {{ ivr.name }}
-                    </option>
-                  </optgroup>
-               </select>
+               <DestinationPicker
+                  v-model:type="form.nomatch_dest_type"
+                  v-model:target="form.nomatch_dest_value"
+                  label="When not matched"
+               />
             </div>
          </div>
       </div>
@@ -167,7 +131,8 @@
 <script setup>
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { holidaysAPI, extensionsAPI, ivrAPI, ringGroupsAPI, voicemailAPI, timeConditionsAPI } from '@/services/api'
+import { holidaysAPI, timeConditionsAPI } from '@/services/api'
+import DestinationPicker from '@/components/common/DestinationPicker.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -176,22 +141,21 @@ const isNew = computed(() => !route.params.id || route.params.id === 'new')
 
 // Data for dropdowns
 const holidayLists = ref([])
-const extensions = ref([])
-const ivrs = ref([])
-const ringGroups = ref([])
-const voicemailBoxes = ref([])
 
 const form = ref({
   name: '',
   extension: '',
   description: '',
   holiday_list_id: '',
-  holiday_dest: '',
+  holiday_dest_type: '',
+  holiday_dest_value: '',
   time_blocks: [
      { dow: [1,2,3,4,5], start: '09:00', end: '17:00' }
   ],
-  match_dest: '',
-  nomatch_dest: ''
+  match_dest_type: '',
+  match_dest_value: '',
+  nomatch_dest_type: '',
+  nomatch_dest_value: ''
 })
 
 const daysOfWeek = [
@@ -207,21 +171,10 @@ const daysOfWeek = [
 // Load data on mount
 onMounted(async () => {
   try {
-    const [holidayRes, extRes, ivrRes, rgRes, voicemailRes] = await Promise.all([
-      holidaysAPI.list().catch(() => ({ data: [] })),
-      extensionsAPI.list().catch(() => ({ data: [] })),
-      ivrAPI.list().catch(() => ({ data: [] })),
-      ringGroupsAPI.list().catch(() => ({ data: [] })),
-      voicemailAPI.listBoxes().catch(() => ({ data: [] }))
-    ])
-    
+    const holidayRes = await holidaysAPI.list()
     holidayLists.value = holidayRes.data?.data || holidayRes.data || []
-    extensions.value = extRes.data?.data || extRes.data || []
-    ivrs.value = ivrRes.data?.data || ivrRes.data || []
-    ringGroups.value = rgRes.data?.data || rgRes.data || []
-    voicemailBoxes.value = voicemailRes.data?.data || voicemailRes.data || []
   } catch (e) {
-    console.error('Failed to load form data:', e)
+    console.error('Failed to load holiday lists:', e)
   }
 })
 
@@ -248,29 +201,18 @@ const save = async () => {
     return
   }
 
-  // Parse dest values (format: "type:value") for API
-  const parseDestination = (dest) => {
-    if (!dest) return { type: '', value: '' }
-    const [type, value] = dest.split(':')
-    return { type, value: value || '' }
-  }
-  
-  const matchDest = parseDestination(form.value.match_dest)
-  const nomatchDest = parseDestination(form.value.nomatch_dest)
-  const holidayDest = parseDestination(form.value.holiday_dest)
-  
   const payload = {
     name: form.value.name.trim(),
     extension: form.value.extension?.trim() || null,
     description: form.value.description?.trim() || null,
     time_blocks: form.value.time_blocks,
-    match_dest_type: matchDest.type,
-    match_dest_value: matchDest.value,
-    nomatch_dest_type: nomatchDest.type,
-    nomatch_dest_value: nomatchDest.value,
+    match_dest_type: form.value.match_dest_type,
+    match_dest_value: form.value.match_dest_value,
+    nomatch_dest_type: form.value.nomatch_dest_type,
+    nomatch_dest_value: form.value.nomatch_dest_value,
     holiday_list_id: form.value.holiday_list_id ? parseInt(form.value.holiday_list_id) : null,
-    holiday_dest_type: holidayDest.type,
-    holiday_dest_value: holidayDest.value,
+    holiday_dest_type: form.value.holiday_dest_type,
+    holiday_dest_value: form.value.holiday_dest_value,
   }
   
   try {

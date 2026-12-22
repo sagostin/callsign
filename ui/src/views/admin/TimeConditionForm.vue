@@ -106,14 +106,12 @@
           </div>
           <div class="form-group flex-1" v-if="form.holiday_list_id">
             <label>Holiday Destination</label>
-            <div class="dest-form">
-              <select v-model="form.holidayDestType" class="input-field">
-                <option v-if="moduleOptionVisible('voicemail', form.holidayDestType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
-                <option value="extension">Extension</option>
-                <option value="ivr">IVR Menu</option>
-              </select>
-              <input v-model="form.holidayDestValue" class="input-field" placeholder="e.g. 5900">
-            </div>
+            <DestinationPicker
+              v-model:type="form.holidayDestType"
+              v-model:target="form.holidayDestValue"
+              label="Holiday destination"
+              :exclude="selfRef"
+            />
           </div>
         </div>
       </div>
@@ -127,24 +125,12 @@
             <CheckCircleIcon class="icon-sm" />
             When Matched
           </div>
-          <div class="dest-form">
-            <div class="form-group">
-              <label>Destination Type</label>
-              <select v-model="form.matchType" class="input-field">
-                <option value="ivr">IVR Menu</option>
-                <option value="extension">Extension</option>
-                <option value="ring_group">Ring Group</option>
-                <option v-if="moduleOptionVisible('queue', form.matchType)" value="queue">{{ moduleOptionLabel('queue', 'Queue') }}</option>
-                <option v-if="moduleOptionVisible('voicemail', form.matchType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
-                <option value="external">External Number</option>
-                <option value="continue">Continue to Next Condition</option>
-              </select>
-            </div>
-            <div class="form-group flex-1" v-if="form.matchType !== 'continue'">
-              <label>Target</label>
-              <input v-model="form.matchTarget" class="input-field" :placeholder="getPlaceholder(form.matchType)">
-            </div>
-          </div>
+          <DestinationPicker
+            v-model:type="form.matchType"
+            v-model:target="form.matchTarget"
+            label="When matched"
+            :exclude="selfRef"
+          />
         </div>
 
         <div class="dest-config nomatch">
@@ -152,24 +138,12 @@
             <XCircleIcon class="icon-sm" />
             When NOT Matched
           </div>
-          <div class="dest-form">
-            <div class="form-group">
-              <label>Destination Type</label>
-              <select v-model="form.noMatchType" class="input-field">
-                <option value="ivr">IVR Menu</option>
-                <option value="extension">Extension</option>
-                <option value="ring_group">Ring Group</option>
-                <option v-if="moduleOptionVisible('queue', form.noMatchType)" value="queue">{{ moduleOptionLabel('queue', 'Queue') }}</option>
-                <option v-if="moduleOptionVisible('voicemail', form.noMatchType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail') }}</option>
-                <option value="external">External Number</option>
-                <option value="continue">Continue to Next Condition</option>
-              </select>
-            </div>
-            <div class="form-group flex-1" v-if="form.noMatchType !== 'continue'">
-              <label>Target</label>
-              <input v-model="form.noMatchTarget" class="input-field" :placeholder="getPlaceholder(form.noMatchType)">
-            </div>
-          </div>
+          <DestinationPicker
+            v-model:type="form.noMatchType"
+            v-model:target="form.noMatchTarget"
+            label="When not matched"
+            :exclude="selfRef"
+          />
         </div>
       </div>
     </div>
@@ -215,7 +189,7 @@
 </template>
 
 <script setup>
-import { moduleOptionVisible, moduleOptionLabel, defaultDestType } from '@/services/modules'
+import { defaultDestType } from '@/services/modules'
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { 
@@ -223,10 +197,16 @@ import {
   Play as PlayIcon, Trash2 as TrashIcon
 } from 'lucide-vue-next'
 import { timeConditionsAPI, holidaysAPI } from '../../services/api'
+import DestinationPicker from '../../components/common/DestinationPicker.vue'
+
+// "Continue" isn't a place to send the call, so the server list doesn't have it.
 
 const route = useRoute()
 const router = useRouter()
 const isNew = computed(() => !route.params.id || route.params.id === 'new')
+// This condition as loaded, so none of its destinations can point back at it.
+const savedExtension = ref('')
+const selfRef = computed(() => (isNew.value ? null : { type: 'time_condition', value: savedExtension.value, id: route.params.id }))
 const loading = ref(false)
 const error = ref(null)
 
@@ -280,6 +260,7 @@ const loadCondition = async (id) => {
   try {
     const response = await timeConditionsAPI.get(id)
     const tc = response.data?.data || response.data
+    savedExtension.value = tc.extension || ''
     
     // Map backend model to form structure
     // Backend: weekdays (int array), start_time, end_time strings
@@ -357,17 +338,6 @@ const applyTemplate = (type) => {
   }
 }
 
-const getPlaceholder = (type) => {
-  const placeholders = {
-    ivr: 'Select IVR menu...',
-    extension: 'e.g. 101',
-    ring_group: 'Select ring group...',
-    queue: 'Select queue...',
-    voicemail: 'Select voicemail box...',
-    external: '+1 555-123-4567'
-  }
-  return placeholders[type] || ''
-}
 
 const testCondition = () => {
   const now = new Date()
@@ -502,7 +472,6 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 .dest-indicator { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; margin-bottom: 12px; }
 .dest-indicator.match { color: #16a34a; }
 .dest-indicator.nomatch { color: #dc2626; }
-.dest-form { display: flex; gap: 12px; }
 
 /* Preview Card */
 .preview-card, .help-card { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; }

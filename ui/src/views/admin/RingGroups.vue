@@ -79,6 +79,7 @@
         </div>
         <div class="modal-body">
           <p>Are you sure you want to delete <strong>{{ deleteTarget?.name }}</strong>?</p>
+          <p v-if="deleteUsage" class="delete-usage">{{ deleteUsage }}</p>
           <p class="text-muted">This action cannot be undone.</p>
         </div>
         <div class="modal-footer">
@@ -100,6 +101,7 @@ import {
 } from 'lucide-vue-next'
 import DataTable from '../../components/common/DataTable.vue'
 import { ringGroupsAPI } from '../../services/api'
+import { usedByText } from '../../services/destinations'
 
 const toast = inject('toast')
 
@@ -109,6 +111,7 @@ const searchQuery = ref('')
 const showDeleteModal = ref(false)
 const deleting = ref(false)
 const deleteTarget = ref(null)
+const deleteUsage = ref('')
 
 const columns = [
   { key: 'name', label: 'Name' },
@@ -168,7 +171,11 @@ function formatStrategy(strategy) {
 function confirmDelete(row) {
   if (row.protected) return
   deleteTarget.value = row
+  deleteUsage.value = ''
   showDeleteModal.value = true
+  usedByText('ring_group', row.extension || row.id).then((text) => {
+    if (deleteTarget.value === row) deleteUsage.value = text
+  })
 }
 
 async function deleteGroup() {
@@ -259,4 +266,5 @@ async function deleteGroup() {
 .modal-body { padding: 20px; }
 .modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
 .text-muted { color: var(--text-muted); }
+.delete-usage { color: var(--status-bad); font-size: 13px; }
 </style>

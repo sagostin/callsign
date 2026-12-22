@@ -35,27 +35,12 @@
     <div class="form-section" v-if="form.destinationNumber">
       <h3>2. Initial Routing</h3>
       <div class="form-group">
-        <label>Destination Type</label>
-        <select v-model="form.destinationType" class="input-field">
-          <option value="extension">Extension</option>
-          <option value="ivr">IVR Menu</option>
-          <option v-if="moduleOptionVisible('queue', form.destinationType)" value="queue">{{ moduleOptionLabel('queue', 'Queue') }}</option>
-          <option v-if="moduleOptionVisible('voicemail', form.destinationType)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Voicemail Box') }}</option>
-        </select>
-      </div>
-
-      <div class="form-group" v-if="destinationOptions.length">
-        <label>Destination Target</label>
-        <select v-model="form.destinationTarget" class="input-field">
-          <option value="" disabled>Select Target</option>
-          <option 
-            v-for="opt in destinationOptions" 
-            :key="opt.value" 
-            :value="opt.value"
-          >
-            {{ opt.label }}
-          </option>
-        </select>
+        <label>Send Calls To</label>
+        <DestinationPicker
+          v-model:type="form.destinationType"
+          v-model:target="form.destinationTarget"
+          label="Initial routing"
+        />
       </div>
     </div>
 
@@ -77,12 +62,14 @@
 </template>
 
 <script setup>
-import { moduleOptionVisible, moduleOptionLabel } from '@/services/modules'
-import { ref, computed, watch } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { numbersAPI, extensionsAPI, queuesAPI, ivrAPI, voicemailAPI } from '@/services/api'
+import { numbersAPI } from '@/services/api'
+import DestinationPicker from '@/components/common/DestinationPicker.vue'
+import { useDestinations } from '@/services/destinations'
 
 const router = useRouter()
+const { findType } = useDestinations()
 
 const form = ref({
   destinationNumber: '',
@@ -93,66 +80,11 @@ const form = ref({
 
 const isSaving = ref(false)
 const errorMessage = ref('')
-const availableExtensions = ref([])
-const availableIVRs = ref([])
-const availableQueues = ref([])
-const availableVoicemails = ref([])
 
+// A target is needed unless the type takes none (hang up).
 const isValid = computed(() => {
-  return form.value.destinationNumber?.trim() && form.value.destinationTarget
-})
-
-const destinationOptions = computed(() => {
-  switch (form.value.destinationType) {
-    case 'extension':
-      return availableExtensions.value
-    case 'ivr':
-      return availableIVRs.value
-    case 'queue':
-      return availableQueues.value
-    case 'voicemail':
-      return availableVoicemails.value
-    default:
-      return []
-  }
-})
-
-const loadDestinationOptions = async () => {
-  try {
-    const [extRes, ivrRes, queueRes, vmRes] = await Promise.all([
-      extensionsAPI.list(),
-      ivrAPI.listMenus(),
-      queuesAPI.list(),
-      voicemailAPI.listBoxes()
-    ])
-
-    availableExtensions.value = (extRes.data || []).map(ext => ({
-      value: ext.extension,
-      label: `${ext.extension} - ${ext.effective_caller_id_name || ext.display_name || 'Extension'}`
-    }))
-
-    availableIVRs.value = (ivrRes.data || []).map(ivr => ({
-      value: String(ivr.id),
-      label: ivr.name || `IVR ${ivr.id}`
-    }))
-
-    availableQueues.value = (queueRes.data || []).map(q => ({
-      value: String(q.id),
-      label: q.name || `Queue ${q.id}`
-    }))
-
-    availableVoicemails.value = (vmRes.data || []).map(vm => ({
-      value: vm.extension,
-      label: `${vm.extension} - Voicemail`
-    }))
-  } catch (err) {
-    console.error('Failed to load destination options:', err)
-  }
-}
-
-// Reset target when type changes
-watch(() => form.value.destinationType, () => {
-  form.value.destinationTarget = ''
+  if (!form.value.destinationNumber?.trim() || !form.value.destinationType) return false
+  return findType(form.value.destinationType)?.target === 'none' || !!form.value.destinationTarget
 })
 
 const saveNumber = async () => {
@@ -178,9 +110,6 @@ const saveNumber = async () => {
     isSaving.value = false
   }
 }
-
-// Load options on mount
-loadDestinationOptions()
 </script>
 
 <style scoped>

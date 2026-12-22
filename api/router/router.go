@@ -253,6 +253,8 @@ func (r *Router) Init() {
 	// Plan usage: each limited resource with its count and the plan's limit
 	tenantScoped.Get("/usage", r.Handler.GetTenantUsage)
 	tenantScoped.Get("/dial-codes/check", r.Handler.CheckNumber)
+	tenantScoped.Get("/destinations", r.Handler.GetDestinations)
+	tenantScoped.Get("/destinations/usage", r.Handler.GetDestinationUsage)
 
 	extensions := tenantScoped.Group("/extensions")
 	extensions.Get("/", r.Handler.ListExtensions)

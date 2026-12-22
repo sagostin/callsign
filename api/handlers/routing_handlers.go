@@ -690,6 +690,9 @@ func (h *Handler) CreateTimeCondition(c *fiber.Ctx) error {
 	}
 
 	condition.TenantID = tenantID
+	if err := checkDestinations(h.DB, tenantID, timeConditionDestinations(&condition)...); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "" + err.Error()})
+	}
 	if resp, blocked := rejectNumberConflict(c, h.DB, tenantID, models.LiteralCandidate(models.NumberKindTimeCondition, 0, condition.Extension)); blocked {
 		return resp
 	}
@@ -731,6 +734,9 @@ func (h *Handler) UpdateTimeCondition(c *fiber.Ctx) error {
 	}
 
 	condition.TenantID = tenantID
+	if err := checkDestinations(h.DB, tenantID, timeConditionDestinations(&condition)...); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "" + err.Error()})
+	}
 	if resp, blocked := h.rejectChangedNumbers(c, tenantID, models.NumberKindTimeCondition, condition.ID,
 		[]string{before}, []string{condition.Extension}, wasEnabled, condition.Enabled); blocked {
 		return resp
@@ -947,6 +953,9 @@ func (h *Handler) CreateCallFlow(c *fiber.Ctx) error {
 	}
 
 	flow.TenantID = tenantID
+	if err := checkDestinations(h.DB, tenantID, callFlowDestinations(&flow)...); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "" + err.Error()})
+	}
 	if resp, blocked := rejectNumberConflict(c, h.DB, tenantID, models.LiteralCandidate(models.NumberKindCallFlow, 0, flow.Extension, flow.FeatureCode)); blocked {
 		return resp
 	}
@@ -991,6 +1000,9 @@ func (h *Handler) UpdateCallFlow(c *fiber.Ctx) error {
 	if resp, blocked := h.rejectChangedNumbers(c, tenantID, models.NumberKindCallFlow, flow.ID,
 		before, []string{flow.Extension, flow.FeatureCode}, wasEnabled, flow.Enabled); blocked {
 		return resp
+	}
+	if err := checkDestinations(h.DB, tenantID, callFlowDestinations(&flow)...); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "" + err.Error()})
 	}
 	h.DB.Save(&flow)
 	h.reloadXML()
@@ -1341,6 +1353,9 @@ func (h *Handler) checkNumberDestination(c *fiber.Ctx, number *models.Destinatio
 	models.NormalizeDestination(number)
 	switch number.DestinationType {
 	case models.DestCustom:
+		if strings.TrimSpace(number.DestinationAction) == "" {
+			return fmt.Errorf("custom destination needs a dialplan action")
+		}
 		return h.guardDestinationAction(c, number.DestinationAction, tenantID)
 	case models.DestRingGroup, models.DestQueue, models.DestIVR, models.DestTimeCondition,
 		models.DestConference, models.DestCallFlow:

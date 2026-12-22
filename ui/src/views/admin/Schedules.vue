@@ -61,6 +61,7 @@ import { ref, onMounted, inject } from 'vue'
 import DataTable from '../../components/common/DataTable.vue'
 import HolidayEditor from '../../components/ivr/HolidayEditor.vue'
 import { timeConditionsAPI, holidaysAPI } from '../../services/api'
+import { usedByText } from '../../services/destinations'
 
 const toast = inject('toast')
 const activeTab = ref('schedules')
@@ -110,7 +111,8 @@ function buildDescription(tc) {
 }
 
 async function deleteSchedule(schedule) {
-  if (!confirm(`Delete "${schedule.name}"?`)) return
+  const usage = await usedByText('time_condition', schedule.extension || schedule.id)
+  if (!confirm(`Delete "${schedule.name}"?${usage ? `\n\n${usage}` : ''}`)) return
   try {
     await timeConditionsAPI.delete(schedule.id)
     schedules.value = schedules.value.filter(s => s.id !== schedule.id)

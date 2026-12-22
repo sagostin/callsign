@@ -108,12 +108,12 @@
           <div class="dest-row match">
             <CheckCircleIcon class="dest-icon" />
             <span class="dest-label">Match →</span>
-            <span class="dest-target">{{ tc.matchDestination }}</span>
+            <span class="dest-target">{{ formatDestination(tc.matchDestType, tc.matchDestValue) }}</span>
           </div>
           <div class="dest-row nomatch">
             <XCircleIcon class="dest-icon" />
             <span class="dest-label">No Match →</span>
-            <span class="dest-target">{{ tc.noMatchDestination }}</span>
+            <span class="dest-target">{{ formatDestination(tc.noMatchDestType, tc.noMatchDestValue) }}</span>
           </div>
         </div>
 
@@ -216,6 +216,9 @@ import {
   RefreshCw as RefreshCwIcon, X as XIcon
 } from 'lucide-vue-next'
 import { timeConditionsAPI, holidaysAPI } from '@/services/api'
+import { useDestinations } from '@/services/destinations'
+
+const { describeDestination, usedByText, refresh: refreshDestinations } = useDestinations()
 
 const toast = inject('toast')
 const activeTab = ref('conditions')
@@ -246,8 +249,10 @@ async function fetchTimeConditions() {
         timezone: tc.timezone || 'America/New_York',
         currentMatch: isCurrentlyMatching(schedule, tc.timezone),
         rules: schedule,
-        matchDestination: formatDestination(tc.match_dest_type, tc.match_dest_value),
-        noMatchDestination: formatDestination(tc.nomatch_dest_type, tc.nomatch_dest_value)
+        matchDestType: tc.match_dest_type,
+        matchDestValue: tc.match_dest_value,
+        noMatchDestType: tc.nomatch_dest_type,
+        noMatchDestValue: tc.nomatch_dest_value
       }
     })
   } catch (error) {
@@ -274,17 +279,10 @@ function buildSchedule(tc) {
   }]
 }
 
+// "Queue 8000 · Support" from the server's destination list.
 function formatDestination(type, value) {
-  if (!type) return 'Continue'
-  const labels = {
-    extension: 'Ext',
-    ivr: 'IVR',
-    queue: 'Queue',
-    ring_group: 'Ring Group',
-    voicemail: 'Voicemail',
-    external: 'External'
-  }
-  return `${labels[type] || type}: ${value || ''}`
+  if (!type || type === 'continue') return 'Continue'
+  return describeDestination(type, value)
 }
 
 function isCurrentlyMatching(rules, timezone) {
@@ -359,10 +357,12 @@ const duplicateCondition = async (tc) => {
 }
 
 const deleteCondition = async (tc) => {
-  if (!confirm(`Delete "${tc.name}"?`)) return
+  const usage = await usedByText('time_condition', tc.extension || tc.id)
+  if (!confirm(`Delete "${tc.name}"?${usage ? `\n\n${usage}` : ''}`)) return
   try {
     await timeConditionsAPI.delete(tc.id)
     timeConditions.value = timeConditions.value.filter(t => t.id !== tc.id)
+    refreshDestinations()
     toast?.success('Time condition deleted')
   } catch (error) {
     toast?.error(error.message, 'Failed to delete time condition')
