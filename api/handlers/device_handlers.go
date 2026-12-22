@@ -7,7 +7,6 @@ import (
 	"gorm.io/gorm"
 	"regexp"
 	"strings"
-	"text/template"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -366,7 +365,7 @@ func (h *Handler) GetDeviceConfigSecure(c *fiber.Ctx) error {
 	if idx := strings.LastIndex(mac, "."); idx > 0 {
 		mac = mac[:idx]
 	}
-	normalizedMAC := strings.ToLower(models.NormalizeMAC(mac))
+	normalizedMAC := macFromFileName(mac)
 
 	// Verify tenant exists and secret matches
 	var tenant models.Tenant
@@ -436,18 +435,7 @@ func (h *Handler) GetDeviceConfigSecure(c *fiber.Ctx) error {
 	}
 
 	// Get template (from device, profile, or default for manufacturer)
-	var tmpl models.DeviceTemplate
-	if device.TemplateID != nil {
-		h.DB.First(&tmpl, *device.TemplateID)
-	} else if device.Profile != nil && device.Profile.TemplateID != nil {
-		h.DB.First(&tmpl, *device.Profile.TemplateID)
-	} else {
-		// Try to find default template for manufacturer/model
-		h.DB.Where("manufacturer = ? AND (model = ? OR model = '' OR model IS NULL) AND enabled = ?",
-			device.Manufacturer, device.Model, true).
-			Order("model DESC").
-			First(&tmpl)
-	}
+	tmpl := h.findDeviceTemplate(&device)
 
 	if tmpl.ID == 0 || tmpl.ConfigTemplate == "" {
 		c.Status(fiber.StatusNotFound)
@@ -476,6 +464,42 @@ func (h *Handler) GetDeviceConfigSecure(c *fiber.Ctx) error {
 	return h.renderDeviceConfig(c, &device, &tmpl, &tenant)
 }
 
+// macInFileName finds a MAC inside vendor file names such as
+// cfg001565aabbcc (Grandstream), SEP001565AABBCC (Cisco) or spa001565aabbcc.
+var macInFileName = regexp.MustCompile(`[0-9a-f]{12}`)
+
+// macFromFileName normalizes the MAC part of a requested config file name.
+func macFromFileName(name string) string {
+	mac := strings.ToLower(models.NormalizeMAC(name))
+	if len(mac) != 12 {
+		if m := macInFileName.FindString(mac); m != "" {
+			return m
+		}
+	}
+	return mac
+}
+
+// findDeviceTemplate picks the template for a device: its own, then its
+// profile's, then the best enabled match for its manufacturer/model
+// (the tenant's own before system templates, exact model before generic).
+// Only the device's tenant's templates and system templates qualify.
+func (h *Handler) findDeviceTemplate(device *models.Device) models.DeviceTemplate {
+	var tmpl models.DeviceTemplate
+	visible := h.DB.Where("tenant_id = ? OR tenant_id IS NULL", device.TenantID)
+	if device.TemplateID != nil {
+		h.DB.Where(visible).Where("id = ?", *device.TemplateID).First(&tmpl)
+	} else if device.Profile != nil && device.Profile.TemplateID != nil {
+		h.DB.Where(visible).Where("id = ?", *device.Profile.TemplateID).First(&tmpl)
+	} else if device.Manufacturer != "" {
+		h.DB.Where(visible).
+			Where("LOWER(manufacturer) = LOWER(?) AND (LOWER(model) = LOWER(?) OR model = '' OR model IS NULL) AND enabled = ?",
+				device.Manufacturer, device.Model, true).
+			Order("CASE WHEN tenant_id IS NULL THEN 1 ELSE 0 END, model DESC, id").
+			First(&tmpl)
+	}
+	return tmpl
+}
+
 // GetDeviceConfig returns the provisioning configuration for a device (legacy, no auth)
 func (h *Handler) GetDeviceConfig(c *fiber.Ctx) error {
 	mac := c.Params("mac")
@@ -498,16 +522,7 @@ func (h *Handler) GetDeviceConfig(c *fiber.Ctx) error {
 	}
 
 	// Get template
-	var tmpl models.DeviceTemplate
-	if device.TemplateID != nil {
-		h.DB.First(&tmpl, *device.TemplateID)
-	} else {
-		// Try to find default template for manufacturer/model
-		h.DB.Where("manufacturer = ? AND (model = ? OR model = '' OR model IS NULL) AND enabled = ?",
-			device.Manufacturer, device.Model, true).
-			Order("model DESC").
-			First(&tmpl)
-	}
+	tmpl := h.findDeviceTemplate(&device)
 
 	if tmpl.ID == 0 || tmpl.ConfigTemplate == "" {
 		c.Status(fiber.StatusNotFound)
@@ -523,71 +538,22 @@ func (h *Handler) GetDeviceConfig(c *fiber.Ctx) error {
 
 // renderDeviceConfig renders the provisioning template
 func (h *Handler) renderDeviceConfig(c *fiber.Ctx, device *models.Device, tmpl *models.DeviceTemplate, tenant *models.Tenant) error {
-	// Build provisioning variables
-	vars := models.ProvisioningVariables{
-		MAC:          device.MAC,
-		DeviceName:   device.Name,
-		Model:        device.Model,
-		Manufacturer: device.Manufacturer,
-		Server:       tenant.Domain,
-		Domain:       tenant.Domain,
-		TenantName:   tenant.Name,
-		TenantDomain: tenant.Domain,
-		Timestamp:    time.Now(),
-		Lines:        make(map[int]models.LineVariables),
-	}
-
-	// Add line variables
-	for _, line := range device.Lines {
-		if !line.Enabled {
-			continue
-		}
-
-		userID, authUser, password := line.GetEffectiveCredentials()
-
-		displayName := line.Label
-		if displayName == "" && line.Extension != nil {
-			displayName = line.Extension.EffectiveCallerIDName
-			if displayName == "" {
-				displayName = line.Extension.Extension
-			}
-		}
-
-		vars.Lines[line.LineNumber] = models.LineVariables{
-			LineNumber:  line.LineNumber,
-			Extension:   userID,
-			DisplayName: displayName,
-			Label:       line.Label,
-			UserID:      userID,
-			AuthUser:    authUser,
-			Password:    password,
-			Server:      tenant.Domain,
-			Enabled:     line.Enabled,
-		}
-	}
-
-	// Render template
-	t, err := template.New("config").Parse(tmpl.ConfigTemplate)
+	vars := models.BuildProvisioningVariables(device, tmpl, tenant, time.Now())
+	out, err := models.RenderDeviceTemplate(tmpl.ConfigTemplate, vars)
 	if err != nil {
+		h.logError("DEVICE", "renderDeviceConfig: "+err.Error(), map[string]interface{}{"template_id": tmpl.ID})
 		c.Status(fiber.StatusInternalServerError)
-		return c.SendString("Template parse error: " + err.Error())
+		return c.SendString("Template error")
 	}
 
 	// Set content type based on config type
 	switch tmpl.ConfigType {
 	case "xml":
 		c.Set("Content-Type", "application/xml")
-	case "cfg":
-		c.Set("Content-Type", "text/plain")
 	case "json":
 		c.Set("Content-Type", "application/json")
 	default:
 		c.Set("Content-Type", "text/plain")
-	}
-
-	if err := t.Execute(c.Response().BodyWriter(), vars); err != nil {
-		c.Status(fiber.StatusInternalServerError)
-		return c.SendString("Template execution error: " + err.Error())
 	}
 
 	// Update last provision time
@@ -596,7 +562,7 @@ func (h *Handler) renderDeviceConfig(c *fiber.Ctx, device *models.Device, tmpl *
 		"provision_count": device.ProvisionCount + 1,
 	})
 
-	return nil
+	return c.SendString(out)
 }
 
 // ReprovisionDevice triggers a re-provision (SIP NOTIFY)
@@ -658,50 +624,6 @@ func (h *Handler) RebootDevice(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(fiber.Map{"message": "Reboot triggered"})
-}
-
-// ==================
-// Device Template Handlers (Tenant)
-// ==================
-
-// ListDeviceTemplates returns templates available to tenant
-func (h *Handler) ListDeviceTemplates(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
-	var templates []models.DeviceTemplate
-
-	// Get tenant-specific + system templates
-	h.DB.Where("tenant_id = ? OR tenant_id IS NULL", tenantID).
-		Where("enabled = ?", true).
-		Find(&templates)
-
-	// Add device counts
-	for i := range templates {
-		h.DB.Model(&models.Device{}).Where("template_id = ?", templates[i].ID).Count(&templates[i].DeviceCount)
-	}
-
-	return c.JSON(fiber.Map{"data": templates})
-}
-
-// CreateDeviceTemplate creates a tenant-specific template
-func (h *Handler) CreateDeviceTemplate(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
-	var tmpl models.DeviceTemplate
-	if err := c.BodyParser(&tmpl); err != nil {
-		h.logWarn("DEVICE", "CreateDeviceTemplate: Invalid request body", h.reqFields(c, nil))
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
-	}
-
-	tmpl.TenantID = &tenantID
-	tmpl.IsSystem = false // Tenant can't create system templates
-
-	if err := h.DB.Create(&tmpl).Error; err != nil {
-		h.logError("DEVICE", "CreateDeviceTemplate: Failed to create template", h.reqFields(c, nil))
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create template"})
-	}
-
-	return c.JSON(fiber.Map{"data": tmpl, "message": "Template created"})
 }
 
 // ==================
