@@ -130,6 +130,11 @@ type Extension struct {
 	// SoftphoneEnabled lets this extension sign in to softphones and apps when
 	// the tenant's softphone module is on. Nil means yes.
 	SoftphoneEnabled *bool `json:"softphone_enabled"`
+
+	// PortalDisabled stops this extension signing in to the user portal.
+	// Its profile's "Portal access" permission decides instead when it
+	// has a profile (see EffectivePermissionsOf).
+	PortalDisabled bool `json:"portal_disabled" gorm:"default:false"`
 }
 
 // BeforeCreate generates UUID

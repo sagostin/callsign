@@ -66,6 +66,16 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		EffectiveCallerIDNumber string `json:"effective_caller_id_number"`
 		OutboundCallerIDName    string `json:"outbound_caller_id_name"`
 		OutboundCallerIDNumber  string `json:"outbound_caller_id_number"`
+		// The admin extension page sends these names.
+		DirectoryFirstName string `json:"directory_first_name"`
+		DirectoryLastName  string `json:"directory_last_name"`
+		VoicemailMailTo    string `json:"voicemail_mail_to"`
+		VoicemailEnabled   *bool  `json:"voicemail_enabled"`
+		// Call permissions, used when the extension has no profile.
+		TollAllow      string `json:"toll_allow"`
+		RecordInbound  bool   `json:"record_inbound"`
+		RecordOutbound bool   `json:"record_outbound"`
+		PortalDisabled bool   `json:"portal_disabled"`
 	}
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "CreateExtension: Invalid request payload", h.reqFields(c, nil))
@@ -79,6 +89,37 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 	}
 
 	tenantID := middleware.GetTenantID(c)
+
+	input.TollAllow = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(input.TollAllow), " ", ""))
+	if !models.ValidTollAllow(input.TollAllow) {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Call classes must be names separated by commas, such as local,domestic"})
+	}
+	if input.ProfileID != nil && *input.ProfileID == 0 {
+		input.ProfileID = nil
+	}
+	if input.ProfileID != nil {
+		var n int64
+		h.DB.Model(&models.ExtensionProfile{}).Where("id = ? AND tenant_id = ?", *input.ProfileID, tenantID).Count(&n)
+		if n == 0 {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "That extension profile doesn't exist"})
+		}
+	}
+	displayName := strings.TrimSpace(input.DisplayName)
+	if displayName == "" {
+		displayName = strings.TrimSpace(input.EffectiveCallerIDName)
+	}
+	if displayName == "" {
+		displayName = strings.TrimSpace(input.DirectoryFirstName + " " + input.DirectoryLastName)
+	}
+	firstName, lastName := input.DirectoryFirstName, input.DirectoryLastName
+	if firstName == "" && lastName == "" {
+		firstName = displayName
+	}
+	email := input.Email
+	if email == "" {
+		email = input.VoicemailMailTo
+	}
+	voicemailOn := input.VoicemailEnabled == nil || *input.VoicemailEnabled
 
 	// Check if extension already exists
 	var existing models.Extension
@@ -117,15 +158,21 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		Enabled:                 true,
 		Domain:                  tenant.Domain,
 		UserContext:             tenant.Domain,
-		EffectiveCallerIDName:   input.DisplayName,
+		EffectiveCallerIDName:   displayName,
 		EffectiveCallerIDNumber: input.Extension,
 		OutboundCallerIDName:    input.OutboundCallerIDName,
 		OutboundCallerIDNumber:  input.OutboundCallerIDNumber,
-		VoicemailEnabled:        true,
+		VoicemailEnabled:        voicemailOn,
 		VoicemailPassword:       input.VoicemailPin,
-		VoicemailMailTo:         input.Email,
-		DirectoryFirstName:      input.DisplayName,
+		VoicemailMailTo:         email,
+		DirectoryFirstName:      firstName,
+		DirectoryLastName:       lastName,
 		DirectoryVisible:        true,
+		ProfileID:               input.ProfileID,
+		TollAllow:               input.TollAllow,
+		RecordInbound:           input.RecordInbound,
+		RecordOutbound:          input.RecordOutbound,
+		PortalDisabled:          input.PortalDisabled,
 	}
 
 	// Hash web password if provided
@@ -138,6 +185,11 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 
 	if err := h.DB.Create(&ext).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create extension: " + err.Error()})
+	}
+	if !voicemailOn {
+		// default:true on the column swallows a false on insert.
+		h.DB.Model(&ext).Update("voicemail_enabled", false)
+		ext.VoicemailEnabled = false
 	}
 
 	// Auto-create voicemail box if voicemail is enabled. At the plan's
@@ -236,10 +288,36 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		ForwardBusyDestination     *string `json:"forward_busy_destination"`
 		ForwardNoAnswerEnabled     *bool   `json:"forward_no_answer_enabled"`
 		ForwardNoAnswerDestination *string `json:"forward_no_answer_destination"`
+
+		// Call permissions, used when the extension has no profile.
+		TollAllow      *string `json:"toll_allow"`
+		RecordInbound  *bool   `json:"record_inbound"`
+		RecordOutbound *bool   `json:"record_outbound"`
+		PortalDisabled *bool   `json:"portal_disabled"`
 	}
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "UpdateExtension: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+	// "profile_id": null removes the profile; a missing key keeps it.
+	var keys map[string]json.RawMessage
+	_ = json.Unmarshal(c.Body(), &keys)
+	if raw, ok := keys["profile_id"]; ok && string(raw) == "null" {
+		input.ProfileID = new(uint)
+	}
+	if input.ProfileID != nil && *input.ProfileID != 0 {
+		var n int64
+		h.DB.Model(&models.ExtensionProfile{}).Where("id = ? AND tenant_id = ?", *input.ProfileID, ext.TenantID).Count(&n)
+		if n == 0 {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "That extension profile doesn't exist"})
+		}
+	}
+	if input.TollAllow != nil {
+		t := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(*input.TollAllow), " ", ""))
+		if !models.ValidTollAllow(t) {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Call classes must be names separated by commas, such as local,domestic"})
+		}
+		input.TollAllow = &t
 	}
 
 	// A changed number (or re-enabling) must not collide with another
@@ -312,28 +390,24 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	if input.Enabled != nil {
 		ext.Enabled = *input.Enabled
 	}
-	// ProfileID is special: it's a pointer in the model too.
-	// If input.ProfileID is nil (omitted), do nothing.
-	// If input.ProfileID is NOT nil, update ext.ProfileID.
-	// NOTE: To set profile to NULL, the client sends null, unmarshals to nil pointer?
-	// Go's json.Unmarshal unmarshals null to nil pointer, and missing field to nil pointer.
-	// We cannot distinguish "set to null" vs "omitted" easily with standard lib for pointer-to-pointer.
-	// However, for ProfileID *uint:
-	// If the user wants to unassign, they usually send `profile_id: null`.
-	// But `input.ProfileID` (type *uint) will be nil in both cases.
-	// FIX: For now, we assume if `profile_id` key exists in map it's an update.
-	// But ReadJSON uses struct.
-	// To allow unassigning, we'd need a different approach (e.g. map[string]interface{} or external library).
-	// Given previous context, the user just wants "editing" to work. Unassigning might be edge case or handled by sending 0?
-	// The frontend sends `null` or valid ID.
-	// If we use simple *uint in input: `null` -> nil. Omitted -> nil.
-	// So we can only update if we send a value. We cannot "unset" it easily unless we use logic like 0 = unset.
-	// But let's check the frontend. It sends `profile_id: extension.value.profileId || null`.
-	// If we want to support unsetting, we might need to rely on `ProfileID` being updated if `ProfileID` is in the payload.
-	// For now, let's just apply if not nil, which matches current behavior for "setting" a profile.
-	// To fix "unsetting", we might need to revisit later or use 0.
 	if input.ProfileID != nil {
-		ext.ProfileID = input.ProfileID
+		if *input.ProfileID == 0 {
+			ext.ProfileID = nil
+		} else {
+			ext.ProfileID = input.ProfileID
+		}
+	}
+	if input.TollAllow != nil {
+		ext.TollAllow = *input.TollAllow
+	}
+	if input.RecordInbound != nil {
+		ext.RecordInbound = *input.RecordInbound
+	}
+	if input.RecordOutbound != nil {
+		ext.RecordOutbound = *input.RecordOutbound
+	}
+	if input.PortalDisabled != nil {
+		ext.PortalDisabled = *input.PortalDisabled
 	}
 
 	if input.EffectiveCallerIDName != nil {
@@ -404,6 +478,11 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	h.syncExtensionMailbox(&ext)
 	h.refreshExtensionEndpoints(ext.TenantID, &ext)
 	h.extensionLamps(&before, &ext)
+	if permissionsChanged(&before, &ext) {
+		// Devices registered with their own credentials carry the
+		// extension's call classes too.
+		h.flushTenantDirectory(ext.TenantID)
+	}
 
 	return c.JSON(fiber.Map{"data": ext, "message": "Extension updated"})
 }
@@ -2707,6 +2786,9 @@ func (h *Handler) UpdateExtensionProfile(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update extension profile"})
 	}
 
+	// Its extensions' call classes and recording are in cached directory
+	// entries.
+	h.flushTenantDirectory(profile.TenantID)
 	return c.JSON(fiber.Map{"data": profile, "message": "Extension profile updated"})
 }
 
@@ -2714,10 +2796,21 @@ func (h *Handler) DeleteExtensionProfile(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 	id := c.Params("id")
 
-	// Unassign extensions from this profile
-	h.DB.Model(&models.Extension{}).
-		Where("tenant_id = ? AND profile_id = ?", tenantID, id).
-		Update("profile_id", nil)
+	// Unassign its extensions, keeping what the profile allowed them as
+	// their own settings so deleting it lifts no restriction.
+	var profile models.ExtensionProfile
+	if h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&profile).Error == nil {
+		p := profile.Permissions
+		h.DB.Model(&models.Extension{}).
+			Where("tenant_id = ? AND profile_id = ?", tenantID, profile.ID).
+			Updates(map[string]interface{}{
+				"profile_id":      nil,
+				"toll_allow":      models.TollAllowFor(p.Outbound, p.International),
+				"record_inbound":  p.Recording,
+				"record_outbound": p.Recording,
+				"portal_disabled": !p.Portal,
+			})
+	}
 
 	result := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).Delete(&models.ExtensionProfile{})
 	if result.Error != nil {
@@ -2730,6 +2823,7 @@ func (h *Handler) DeleteExtensionProfile(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension profile not found"})
 	}
 
+	h.flushTenantDirectory(tenantID)
 	return c.JSON(fiber.Map{"message": "Extension profile deleted"})
 }
 

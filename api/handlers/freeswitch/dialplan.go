@@ -169,6 +169,12 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 	b.WriteString(fmt.Sprintf(`    <context name="%s">`, xmlEscape(req.Context)))
 	b.WriteString("\n")
 
+	// 0. Callers barred from outbound or international calls are stopped
+	// here, before any route (system, tenant or raw dialplan) can bridge.
+	if req.Context != "public" {
+		b.WriteString(callClassGuard)
+	}
+
 	// 1. First, add global dialplans (lowest order, highest priority)
 	// Only system-owned rows (tenant_id IS NULL) may be global: these are
 	// loaded into every tenant's calls.
@@ -1164,6 +1170,16 @@ func (h *FSHandler) buildOutboundRouteDialplans(req *XMLCurlRequest) string {
 
 		b.WriteString(fmt.Sprintf(`      <extension name="outbound_%s" continue="true">`, xmlEscape(route.Name)))
 		b.WriteString("\n")
+		// Call classes: a caller whose toll_allow lacks this route's class
+		// is refused. The directory sets toll_allow from the extension's
+		// permissions; routes that reach an emergency number are open.
+		emergency := models.RouteIsEmergency(pattern)
+		if re := models.TollAllowCondition(route.TollAllow, emergency); re != "" {
+			b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="%s"/>`, xmlEscape(pattern)) + "\n")
+			b.WriteString(fmt.Sprintf(`        <condition field="${toll_allow}" expression="%s">`, xmlEscape(re)) + "\n")
+			b.WriteString(`          <anti-action application="hangup" data="OUTGOING_CALL_BARRED"/>` + "\n")
+			b.WriteString(`        </condition>` + "\n")
+		}
 		b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="%s">`, xmlEscape(pattern)))
 		b.WriteString("\n")
 
@@ -1386,3 +1402,24 @@ func (h *FSHandler) buildPhraseXML(phrase *models.Phrase) string {
 
 	return b.String()
 }
+
+// callClassGuard refuses numbers an extension's permissions rule out,
+// whatever route would carry them. toll_allow comes from the directory
+// (models.EffectivePermissionsOf); calls without it are not restricted.
+//   - "none" (outbound calls off): any number of 7 or more digits. Emergency
+//     numbers are shorter, so they still go through.
+//   - a list without "international" or "all": 011, 00 and + numbers other
+//     than +1 (North American dialing, like the seeded routes).
+const callClassGuard = `      <extension name="call_class_guard_outbound" continue="true">
+        <condition field="${toll_allow}" expression="^none$"/>
+        <condition field="destination_number" expression="^\+?\d{7,}$">
+          <action application="hangup" data="OUTGOING_CALL_BARRED"/>
+        </condition>
+      </extension>
+      <extension name="call_class_guard_international" continue="true">
+        <condition field="${toll_allow}" expression="^(?!.*\b(all|international)\b).+$"/>
+        <condition field="destination_number" expression="^(011|00|\+(?!1))">
+          <action application="hangup" data="OUTGOING_CALL_BARRED"/>
+        </condition>
+      </extension>
+`

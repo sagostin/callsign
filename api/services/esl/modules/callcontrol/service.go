@@ -5,6 +5,7 @@ import (
 	"callsign/services/esl"
 	"fmt"
 	"math/rand"
+	"slices"
 	"strings"
 
 	"github.com/fiorix/go-eventsocket/eventsocket"
@@ -58,6 +59,10 @@ type callContext struct {
 	recordSession bool   // record_session=true set by the dialplan
 	callerExt     *models.Extension
 	callerLooked  bool
+
+	// tollAllow is the call classes the authenticated caller may dial,
+	// from the directory ("" = any; "none" = emergency only).
+	tollAllow string
 }
 
 // Handle processes incoming call control connections
@@ -104,6 +109,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		userName:      ev.Get("Variable_user_name"),
 		callDirection: ev.Get("Variable_call_direction"),
 		recordSession: ev.Get("Variable_record_session") == "true",
+		tollAllow:     ev.Get("Variable_toll_allow"),
 	}
 
 	// Broadcast ringing event via WebSocket
@@ -630,12 +636,15 @@ func (s *Service) buildDialString(d models.RingGroupDestination, domain string) 
 
 // handleOutboundCall routes calls to PSTN via outbound routes and gateways
 func (s *Service) handleOutboundCall(ctx *callContext) {
-	// --- Toll-allow enforcement ---
-	var callerExt models.Extension
-	callerFound := ctx.db.
-		Joins("JOIN tenants ON tenants.id = extensions.tenant_id").
-		Where("tenants.domain = ? AND extensions.extension = ?", ctx.domain, ctx.callerID).
-		First(&callerExt).Error == nil
+	// Call classes come from the authenticated channel (the directory sets
+	// toll_allow), never from the caller ID number, which a phone can set.
+	emergency := slices.Contains(models.EmergencyNumbers, ctx.dest)
+	barred := false
+	if models.NumberBarred(ctx.tollAllow, ctx.dest) {
+		ctx.logger.Infof("Call barred: caller %s (toll_allow=%s) may not call %s", ctx.callerID, ctx.tollAllow, ctx.dest)
+		ctx.conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)
+		return
+	}
 
 	var routes []models.DefaultOutboundRoute
 	ctx.db.Where("enabled = ?", true).Order("\"order\" ASC").Find(&routes)
@@ -648,16 +657,11 @@ func (s *Service) handleOutboundCall(ctx *callContext) {
 			continue
 		}
 
-		// Check toll-allow: if the caller has toll restrictions,
-		// verify their allowed classes include this route's class
-		if callerFound && callerExt.TollAllow != "" && route.TollAllow != "" {
-			allowed := strings.Split(callerExt.TollAllow, ",")
-			routeClass := route.TollAllow
-			if !containsString(allowed, routeClass) {
-				ctx.logger.Infof("Toll-allow denied: caller %s (allow=%s) route %s (class=%s)",
-					ctx.callerID, callerExt.TollAllow, route.Name, routeClass)
-				continue
-			}
+		if !models.TollAllowed(ctx.tollAllow, route.TollAllow, emergency) {
+			ctx.logger.Infof("Call barred: caller %s (toll_allow=%s) route %s (class=%s)",
+				ctx.callerID, ctx.tollAllow, route.Name, route.TollAllow)
+			barred = true
+			continue
 		}
 
 		var gw models.Gateway
@@ -698,6 +702,10 @@ func (s *Service) handleOutboundCall(ctx *callContext) {
 		return
 	}
 
+	if barred {
+		ctx.conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)
+		return
+	}
 	ctx.logger.Warn("No outbound route matched")
 	ctx.conn.Execute("respond", "404 Not Found", false)
 }

@@ -185,7 +185,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Time Conditions | TimeConditions + Holidays | 🟡 | `break="never"` bug, time zones, only first rule saved |
 | Call Flows (day/night toggle) | CallFlows, `*67` | 🟡 | Toggle writes missing columns; move off `*67`; BLF lamp per flow |
 | Destinations (inbound DIDs) | Routing / NumberForm | 🟡 | Broken today (review); move to server-generated actions |
-| Outbound routes / dialplan manager | Routing, GlobalDialPlans | 🟡 | toll_allow, outbound caller ID, E911, internal numbers leaking to trunks |
+| Outbound routes / dialplan manager | Routing, GlobalDialPlans | 🟡 | toll_allow is enforced (2026-12-21). Still open: outbound caller ID, E911, internal numbers leaking to trunks, a class field in the route form |
 | Conference Center / Conferences | Conferences, ConferenceConsole | 🟡 | Conference profiles routes missing; portal "create meeting" now 403 |
 | Call Block | CallBlock | 🔲 | Table not migrated |
 | Call Broadcast | CallBroadcast | 🔲 | Verify scheduler |
@@ -337,14 +337,14 @@ Paths below are under `ui/src`.
 
 ### 6.1 What's wrong today
 
-**Data is lost on save.** These are bugs, not polish:
-- ExtensionDetail never sends the permission checkboxes (`ExtensionDetail.vue:117-133`, `saveExtension` at :707) or the voicemail "Email Notification" field (:286, `saveVoicemail` at :748).
-- The tenant voicemail settings modal only shows a toast (`VoicemailBoxes.vue:514`).
-- `VoicemailBoxForm.vue` never loads the record, and after save it redirects to a route that doesn't exist.
-- The IVR `buildPayload` drops PIN, confirm key, TTS engine/voice, language and description (`IVRMenuForm.vue:325-343`).
-- The QueueForm MOH list is fake (:85-93), and its failover target lists extensions whatever type is chosen.
-- The Hospitality star-code inputs are unbound and hardcode `*78`, which clashes with DND (`Hospitality.vue:110-122`).
-- The TenantProfiles "Hospitality" box is never saved, and "Concurrent Channels" is bound to `max_devices`.
+**Data is lost on save.** ✔ All fixed by 2026-12-21. These were bugs, not polish:
+- ExtensionDetail never sent the permission checkboxes or the voicemail "Email Notification" field. Creating an extension also lost its name, email and profile, and a profile could never be removed (see the step 8 note).
+- The tenant voicemail settings modal only showed a toast.
+- `VoicemailBoxForm.vue` never loaded the record, and after save it redirected to a route that doesn't exist. Nothing linked to it; it is removed, and its routes open the list, whose dialog does the work.
+- The IVR `buildPayload` dropped PIN, confirm key, TTS engine/voice, language and description.
+- The QueueForm MOH list was fake, and its failover target listed extensions whatever type was chosen. It now lists silence and the tenant's hold-music recordings.
+- The Hospitality star-code inputs were unbound and hardcoded `*78`, which clashes with DND. The PMS and service-code tabs saved nothing and are removed.
+- The TenantProfiles "Hospitality" box was never saved, and "Concurrent Channels" was bound to `max_devices`.
 
 **No shared destination picker.** At least 8 forms hand-roll their own destination type list, and most take free text:
 - RingGroupForm :62
@@ -383,7 +383,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
 
 ### 6.2 Improvements, ranked
 
-1. **Fix the data-loss bugs above** before any redesign.
+1. ✔ **Fix the data-loss bugs above** before any redesign.
 2. **`<DestinationPicker>`** backed by the destination registry (2.4): type, then entity search, plus "external number", "voicemail of…", "hangup". Use it in every form.
 3. **Real module switches** (2.1): they hide nav items, remove picker types and hide form tabs. Each shows "inherited from plan / overridden here".
 4. **Feature-code form rendered from the function schema** (2.3): pick a function ("Check voicemail"), and its options appear as controls. Also show conflicts live, keep a "differs from default" badge with reset, and confirm before removing.
@@ -600,6 +600,27 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - `park+*57NN` lights while a call is parked in slot NN. Its old sender used an invalid `presence in` command and never lit, and a phone subscribing mid-park now gets the right state.
    > - **Device form:** a BLF key now picks what its lamp shows (extension, park slot, DND, forward, call flow) and builds the value phones expect, such as `park+*5701`.
    > - **Also fixed:** the admin Forwarding tab never saved. The extension update ignored its fields. It now stores them, and refuses a forward that is on with no number.
+   >
+   > **Call permissions (2026-12-21): done.** The extension page's Outbound, International, Recording and Portal boxes, and the same switches on extension profiles, saved nothing and did nothing. Checked with authenticated SIP calls on the test stack.
+   > - **Call classes:** each extension's directory entry carries `toll_allow`, from its profile when it has one, otherwise its own setting (`models/call_permissions.go`). "Outbound off" is `none`; "International off" is `local,domestic,emergency`; empty means no restriction.
+   > - **Enforcement, on every outbound path:**
+   >   - a guard at the top of each tenant context, before any route, so raw tenant dialplan routes are covered too. With outbound off, numbers of 7+ digits are refused; without international, `011`, `00` and `+` numbers other than `+1` are. Emergency numbers always go through;
+   >   - system outbound routes check their own class against `toll_allow` before bridging;
+   >   - call control's outbound routing reads `toll_allow` from the authenticated channel. It used to look the caller up by caller ID number, which a phone sets itself.
+   >   - Refused calls end with `OUTGOING_CALL_BARRED`; phones see 403.
+   > - **Routes get classes.** The seeded routes are local, domestic, international and emergency, and a run-once migration (`outbound_route_classes_v1`) classes existing routes from their prefix.
+   > - **Recording and portal:** a profile's Recording switch records its extensions' calls both ways. Portal access off refuses the extension's portal sign-in.
+   > - **Saving:**
+   >   - the admin extension update and create store the permissions;
+   >   - `profile_id: null` now removes a profile;
+   >   - create keeps the page's name, email, profile and voicemail switch;
+   >   - deleting a profile copies its permissions onto its extensions, so no restriction is lifted;
+   >   - a permission or profile change flushes the tenant's directory entries in FreeSWITCH, so the next call uses it.
+   > - **Behaviour change on upgrade:** extensions on a profile with International off (the profile form's default) can no longer dial international numbers.
+   > - **Not covered:**
+   >   - The international rule assumes North American dialing, like the seeded routes, so for tenants elsewhere `+` numbers other than `+1` count as international. Number translations and a tenant country will fix this.
+   >   - The route form has no call-class field yet (classes are set by seed or migration).
+   >   - Signed-in portal sessions stay valid until they expire.
    >
    > **Left open in this step:**
    > - Per-profile keys.

@@ -37,3 +37,23 @@ func (h *Handler) refreshDomainAliases() {
 	h.flushXMLCache()
 	h.ESLManager.SofiaRescan("internal")
 }
+
+// permissionsChanged reports whether a save changed what the extension may
+// call or record, which the cached directory entries carry.
+func permissionsChanged(before, after *models.Extension) bool {
+	samePtr := (before.ProfileID == nil) == (after.ProfileID == nil) &&
+		(before.ProfileID == nil || *before.ProfileID == *after.ProfileID)
+	return !samePtr || before.TollAllow != after.TollAllow ||
+		before.RecordInbound != after.RecordInbound || before.RecordOutbound != after.RecordOutbound
+}
+
+// flushTenantDirectory drops every cached directory entry of a tenant
+// (extensions, devices with their own credentials, app registrations), in
+// our cache and FreeSWITCH's. Call classes and recording live there.
+func (h *Handler) flushTenantDirectory(tenantID uint) {
+	var users, devices, apps []string
+	h.DB.Model(&models.Extension{}).Where("tenant_id = ?", tenantID).Pluck("extension", &users)
+	h.DB.Model(&models.Device{}).Where("tenant_id = ? AND registration_user <> ''", tenantID).Pluck("registration_user", &devices)
+	h.DB.Model(&models.ClientRegistration{}).Where("tenant_id = ?", tenantID).Pluck("registration_user", &apps)
+	h.flushDirectoryUsers(h.tenantDomain(tenantID), append(append(users, devices...), apps...))
+}

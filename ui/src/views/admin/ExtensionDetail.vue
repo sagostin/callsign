@@ -120,7 +120,7 @@
               <span>Outbound Calls</span>
             </label>
             <label class="perm-toggle highlight-intl">
-              <input type="checkbox" v-model="extension.permissions.international">
+              <input type="checkbox" v-model="extension.permissions.international" :disabled="!extension.permissions.outbound">
               <span>International Calls</span>
             </label>
             <label class="perm-toggle">
@@ -131,6 +131,7 @@
               <input type="checkbox" v-model="extension.permissions.portal">
               <span>Portal Access</span>
             </label>
+            <p class="help-text">Without outbound calls, only internal and emergency numbers can be dialled. International means 011, 00 and + numbers other than +1. Call recording records this extension's calls both ways.</p>
           </div>
         </div>
 
@@ -481,7 +482,7 @@
 
 <script setup>
 import { moduleOptionVisible, moduleOptionLabel, defaultDestType } from '@/services/modules'
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, onMounted, inject, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Check as CheckIcon, X as XIcon, Phone as PhoneIcon, PhoneCall as PhoneCallIcon, ListOrdered as ListOrderedIcon, GripVertical as GripVerticalIcon, Monitor as MonitorIcon, Smartphone as SmartphoneIcon, Headphones as HeadphonesIcon } from 'lucide-vue-next'
 import StatusBadge from '../../components/common/StatusBadge.vue'
@@ -536,7 +537,8 @@ const extension = ref({
   vmPin: '',
   sipPassword: '',
   profileId: null,
-  permissions: { outbound: true, international: false, recording: true, portal: true },
+  permissions: { outbound: true, international: false, recording: false, portal: true },
+  tollAllow: '',
   status: 'Offline',
   enabled: true,
   device: null,
@@ -545,6 +547,48 @@ const extension = ref({
 
 const currentProfile = computed(() => {
   return profiles.value.find(p => p.id === extension.value.profileId)
+})
+
+// Call permissions: toll_allow lists the call classes the extension may
+// dial ("" = any, "none" = emergency only).
+function permissionsFrom(ext) {
+  const t = (ext.toll_allow || '').toLowerCase()
+  return {
+    outbound: t !== 'none',
+    international: t === '' || /\b(international|all)\b/.test(t),
+    recording: !!(ext.record_inbound || ext.record_outbound),
+    portal: !ext.portal_disabled
+  }
+}
+function tollAllowFrom(p, original) {
+  if (!p.outbound) return 'none'
+  if (p.international) return ''
+  // Keep a hand-made list that already leaves international out.
+  if (original && original !== 'none' && !/\b(international|all)\b/.test(original)) return original
+  return 'local,domestic,emergency'
+}
+function permissionPayload() {
+  const p = extension.value.permissions
+  return {
+    toll_allow: tollAllowFrom(p, extension.value.tollAllow),
+    record_inbound: p.recording,
+    record_outbound: p.recording,
+    portal_disabled: !p.portal
+  }
+}
+// Leaving a profile for manual permissions starts from what the profile
+// allowed, so nothing changes until a box is changed.
+watch(() => extension.value.profileId, (now, before) => {
+  if (now || !before) return
+  const prev = profiles.value.find(p => p.id === before)
+  if (prev?.permissions) {
+    extension.value.permissions = {
+      outbound: !!prev.permissions.outbound,
+      international: !!prev.permissions.international,
+      recording: !!prev.permissions.recording,
+      portal: !!prev.permissions.portal
+    }
+  }
 })
 
 const extensionId = computed(() => extension.value.id)
@@ -650,12 +694,8 @@ async function fetchExtension() {
       vmPin: '',
       sipPassword: '', // Never sent from backend (security)
       profileId: ext.profile_id,
-      permissions: {
-        outbound: ext.outbound_caller_id_name !== '',
-        international: ext.toll_allow?.includes('international') || false,
-        recording: ext.record_inbound || ext.record_outbound || false,
-        portal: true
-      },
+      permissions: permissionsFrom(ext),
+      tollAllow: ext.toll_allow || '',
 
       status: ext.registered ? 'Online' : 'Offline',
       enabled: ext.enabled !== false,
@@ -744,7 +784,9 @@ async function saveExtension() {
       profile_id: extension.value.profileId || null,
       enabled: extension.value.enabled,
       voicemail_enabled: vm.value.enabled,
-      voicemail_pin: extension.value.vmPin || undefined
+      voicemail_pin: extension.value.vmPin || undefined,
+      // A profile decides permissions; the extension's own apply without one.
+      ...(extension.value.profileId ? {} : permissionPayload())
     }
     
     // Only include SIP password if it's set (for new extensions or regeneration)

@@ -11,8 +11,6 @@
 
   <div class="tabs">
     <button class="tab" :class="{ active: activeTab === 'dashboard' }" @click="activeTab = 'dashboard'">Room Status</button>
-    <button class="tab" :class="{ active: activeTab === 'pms' }" @click="activeTab = 'pms'">PMS Configuration</button>
-    <button class="tab" :class="{ active: activeTab === 'codes' }" @click="activeTab = 'codes'">Service Codes</button>
     <button class="tab" :class="{ active: activeTab === 'wakeup' }" @click="activeTab = 'wakeup'">Wake Up Calls</button>
   </div>
 
@@ -64,69 +62,8 @@
      </div>
   </div>
 
-  <!-- PMS CONFIGURATION -->
-  <div class="tab-content" v-else-if="activeTab === 'pms'">
-     <div class="max-w-2xl">
-         <div class="form-group mb-6">
-            <label>PMS Protocol</label>
-            <select class="input-field">
-               <option>Micros Fidelio (FIAS)</option>
-               <option>Mitel SX-2000</option>
-               <option>Generic XML</option>
-            </select>
-         </div>
-         
-         <div class="bg-slate-50 border border-slate-200 rounded p-4 mb-6">
-            <div class="grid grid-cols-2 gap-4">
-               <div class="form-group">
-                   <label>PMS Server IP / Host</label>
-                   <input type="text" class="input-field" placeholder="10.0.0.50">
-               </div>
-               <div class="form-group">
-                   <label>PMS Port</label>
-                   <input type="number" class="input-field" value="5010">
-               </div>
-            </div>
-         </div>
-
-         <div class="form-group mb-6">
-             <label>Room Extension Prefix</label>
-             <input type="text" class="input-field" value="1,2,3">
-             <span class="help-text">Comma separated prefixes to identify extensions as Guest Rooms (e.g. 101 starts with 1).</span>
-         </div>
-     </div>
-       <div class="flex justify-start border-t border-slate-200 pt-4">
-         <button class="btn-primary" @click="savePMSConfig">Save Configuration</button>
-       </div>
-  </div>
-
-  <!-- SERVICE CODES -->
-  <div class="tab-content" v-else-if="activeTab === 'codes'">
-      <div class="max-w-2xl">
-          <p class="text-xs text-muted mb-lg">Star codes used by housekeeping staff to update room status via phone.</p>
-          <div class="grid grid-cols-2 gap-6">
-             <div class="form-group">
-                <label>Room Clean (Maid)</label>
-                <input type="text" class="input-field" value="*77">
-             </div>
-             <div class="form-group">
-                <label>Room Inspection</label>
-                <input type="text" class="input-field" value="*78">
-             </div>
-             <div class="form-group">
-                <label>Minibar Charge</label>
-                <input type="text" class="input-field" value="*55">
-             </div>
-             <div class="form-group">
-                <label>Do Not Disturb</label>
-                <input type="text" class="input-field" value="*40">
-             </div>
-          </div>
-          <div class="flex justify-start border-t border-slate-200 pt-4 mt-6">
-            <button class="btn-primary" @click="saveCodes">Save Codes</button>
-          </div>
-      </div>
-  </div>
+  <!-- PMS integration and housekeeping codes were mock-ups that saved
+       nothing; housekeeping codes belong in Feature Codes. -->
 
   <!-- WAKE UP CALLS -->
   <div class="tab-content" v-else-if="activeTab === 'wakeup'">
@@ -235,16 +172,6 @@ const cancelWakeup = async (call) => {
   } catch (err) {
     toast?.error('Failed to cancel wake-up call', err.message)
   }
-}
-
-// --- PMS Config ---
-const savePMSConfig = async () => {
-  toast?.info('PMS configuration saved')
-}
-
-// --- Service Codes ---
-const saveCodes = async () => {
-  toast?.info('Service codes saved')
 }
 
 // --- Helpers ---

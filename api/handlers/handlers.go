@@ -544,6 +544,9 @@ func (h *Handler) ExtensionLogin(c *fiber.Ctx) error {
 	if !ext.CheckWebPassword(req.Password) {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid credentials"})
 	}
+	if !models.EffectivePermissionsOf(h.DB, &ext).Portal {
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Portal access is turned off for this extension"})
+	}
 
 	// Generate JWT with extension context
 	token, err := h.Auth.GenerateExtensionToken(&ext)
