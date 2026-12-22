@@ -46,6 +46,18 @@
               <label>Last Name</label>
               <input type="text" v-model="extension.lastName" class="input-field" placeholder="Doe">
             </div>
+
+            <div class="form-group full-span">
+              <label class="perm-toggle">
+                <input type="checkbox" v-model="extension.directoryVisible">
+                <span>Listed in the dial-by-name directory</span>
+              </label>
+              <label class="perm-toggle">
+                <input type="checkbox" v-model="extension.directoryExtenVisible" :disabled="!extension.directoryVisible">
+                <span>Directory says the extension number</span>
+              </label>
+              <span class="help-text">Callers dial *411 and spell part of the first or last name.</span>
+            </div>
           </div>
         </div>
 
@@ -633,6 +645,8 @@ const extension = ref({
   ext: '',
   firstName: '',
   lastName: '',
+  directoryVisible: true,
+  directoryExtenVisible: true,
   email: '',
   webPassword: '',
   vmPin: '',
@@ -816,6 +830,8 @@ async function fetchExtension() {
       ext: ext.extension,
       firstName: ext.directory_first_name || ext.effective_caller_id_name?.split(' ')[0] || '',
       lastName: ext.directory_last_name || ext.effective_caller_id_name?.split(' ').slice(1).join(' ') || '',
+      directoryVisible: ext.directory_visible !== false,
+      directoryExtenVisible: ext.directory_exten_visible !== false,
       email: ext.voicemail_mail_to || '',
       webPassword: '',
       vmPin: '',
@@ -912,6 +928,8 @@ async function saveExtension() {
       effective_caller_id_name: `${extension.value.firstName} ${extension.value.lastName}`.trim(),
       directory_first_name: extension.value.firstName,
       directory_last_name: extension.value.lastName,
+      directory_visible: extension.value.directoryVisible,
+      directory_exten_visible: extension.value.directoryExtenVisible,
       voicemail_mail_to: extension.value.email,
       // Ensure profile_id is null if not set
       profile_id: extension.value.profileId || null,

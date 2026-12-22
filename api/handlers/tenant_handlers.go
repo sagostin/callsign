@@ -69,10 +69,12 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		EmergencyCallerIDName   string `json:"emergency_caller_id_name"`
 		EmergencyCallerIDNumber string `json:"emergency_caller_id_number"`
 		// The admin extension page sends these names.
-		DirectoryFirstName string `json:"directory_first_name"`
-		DirectoryLastName  string `json:"directory_last_name"`
-		VoicemailMailTo    string `json:"voicemail_mail_to"`
-		VoicemailEnabled   *bool  `json:"voicemail_enabled"`
+		DirectoryFirstName    string `json:"directory_first_name"`
+		DirectoryLastName     string `json:"directory_last_name"`
+		DirectoryVisible      *bool  `json:"directory_visible"`
+		DirectoryExtenVisible *bool  `json:"directory_exten_visible"`
+		VoicemailMailTo       string `json:"voicemail_mail_to"`
+		VoicemailEnabled      *bool  `json:"voicemail_enabled"`
 		// Call permissions, used when the extension has no profile.
 		TollAllow      string `json:"toll_allow"`
 		RecordInbound  bool   `json:"record_inbound"`
@@ -202,6 +204,17 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		h.DB.Model(&ext).Update("voicemail_enabled", false)
 		ext.VoicemailEnabled = false
 	}
+	for col, v := range map[string]*bool{"directory_visible": input.DirectoryVisible, "directory_exten_visible": input.DirectoryExtenVisible} {
+		if v != nil && !*v {
+			h.DB.Model(&ext).Update(col, false) // same default:true problem
+		}
+	}
+	if input.DirectoryVisible != nil {
+		ext.DirectoryVisible = *input.DirectoryVisible
+	}
+	if input.DirectoryExtenVisible != nil {
+		ext.DirectoryExtenVisible = *input.DirectoryExtenVisible
+	}
 
 	// Auto-create voicemail box if voicemail is enabled. At the plan's
 	// voicemail box limit the extension is still created, without a box.
@@ -280,6 +293,8 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		OutboundCallerIDNumber  *string `json:"outbound_caller_id_number"`
 		DirectoryFirstName      *string `json:"directory_first_name"`
 		DirectoryLastName       *string `json:"directory_last_name"`
+		DirectoryVisible        *bool   `json:"directory_visible"`
+		DirectoryExtenVisible   *bool   `json:"directory_exten_visible"`
 		VoicemailEnabled        *bool   `json:"voicemail_enabled"`
 		VoicemailPin            *string `json:"voicemail_pin"`
 		VoicemailMailTo         *string `json:"voicemail_mail_to"`
@@ -470,6 +485,12 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	}
 	if input.DirectoryLastName != nil {
 		ext.DirectoryLastName = *input.DirectoryLastName
+	}
+	if input.DirectoryVisible != nil {
+		ext.DirectoryVisible = *input.DirectoryVisible
+	}
+	if input.DirectoryExtenVisible != nil {
+		ext.DirectoryExtenVisible = *input.DirectoryExtenVisible
 	}
 	if input.VoicemailEnabled != nil {
 		ext.VoicemailEnabled = *input.VoicemailEnabled

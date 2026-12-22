@@ -201,7 +201,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Wake-up calls | WakeUpCalls, `sched_api` | 🔲 | `sched_api` wake-ups are lost on FreeSWITCH restart, with no retry, confirm or outcome. Becomes generic scheduled calls (`INTEGRATIONS_DESIGN.md` §7) |
 | Hot desking | — | ✅ | `*50` log in with the voicemail PIN, `*51` log out, on phones with hot desking on (2026-12-22) |
 | Eavesdrop / whisper / barge | — | ✅ | `*33` listen, `*34` whisper, `*35` barge, behind the Monitor calls permission (2026-12-22) |
-| Dial-by-name directory | — | ❌ | `*411` / IVR option |
+| Dial-by-name directory | `*411`, extension page | ✅ | Spell part of a first or last name, hear the matches, press 1 (2026-12-22). Not yet an IVR option or recorded names |
 | Last-call return / CLIR | Feature codes | ✅ | `*69` call return, `*67` hide caller ID (2026-12-22) |
 | DISA | — | ❌ | Low priority, permission-gated |
 | Echo / MOH / tone tests | — | ❌ | Trivial, useful for support |
@@ -577,7 +577,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > **Left open:**
    > - Test data has two "Main menu" IVRs on 8000 in tenant 1 from before the clash check.
    > - IVR table mode (6.2 item 9) isn't built.
-8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop (done), hot desking (done), directory, `*69`/`*67` (done), email templates, number translations (done), fax receive, backups.
+8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop (done), hot desking (done), directory (done), `*69`/`*67` (done), email templates, number translations (done), fax receive, backups.
    > **Pickup groups (2026-12-21): done.** Checked with tests and live calls.
    > - **Before:** neither pickup code could work. `*8` ran `pickup <own ext>@domain`, but no call was ever offered under that key. `**<ext>` passed `ext@domain` to `intercept`, which takes a channel UUID. Nothing in the UI set an extension's groups.
    > - **Now:** both codes find the longest-ringing call to the target extensions in the caller's domain (by `presence_id`), then run `intercept -bleg` on it. The ringing phones stop with PICKED_OFF, and the caller is bridged to whoever dialled the code. Both ESL sockets stay open until the call ends; closing either one would hang the call up.
@@ -626,6 +626,26 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - The raw "Global Outbound" dialplan editor is folded under "Advanced" on that tab.
    >   - Number groups' default gateway, gateway priorities and routing rules are hidden (`groupCallRouting` in SystemRoutes.vue): nothing routes calls by them. Wiring them in, for per-number carrier choice, is a follow-up; until then carrier routes decide.
    >   - Signed-in portal sessions stay valid until they expire.
+   >
+   > **Dial-by-name directory (2026-12-22): done.** There was none.
+   > - **How it works** (`featurecodes/directory.go`, `directory.dial`, `*411` by default):
+   >   - FreeSWITCH's mod_directory isn't in this build, so the search runs in the feature code module, with the stock English directory prompts.
+   >   - The caller spells at least 3 letters of a first or last name on the keypad, ended with `#`. The code's "Search by" setting can limit it to first or last names.
+   >   - Each match is read out by number, then its name (Flite text-to-speech) and extension. 1 puts the caller through, 6 or no key goes to the next, 4 back, `*` a new search.
+   >   - Too few letters, no match, or more than 9 matches play the matching prompt and ask again, up to 3 times.
+   > - **Who is listed:** enabled extensions with "Listed in the dial-by-name directory" on. The name comes from the extension's first and last name, or else its caller ID name. Placeholder names ("Extension 1001") are left out. "Directory says the extension number" can be turned off per extension.
+   > - Both switches are on the extension page, and the API saves them on create and update. Before, nothing could change them.
+   > - Every tenant gets `*411` once, unless it already uses the code.
+   > - The journey shows "Searched the directory for 526: 2 found" and "Chose Jane Smith (1001)".
+   > - **Tested:**
+   >   - Unit tests cover keypad spelling, the name fallback and the search.
+   >   - Live, with keys sent through `uuid_recv_dtmf`: searching 526 found Janet Adams and Jane Smith, in last-name order. 6 skipped to Jane, and 1 rang 1001.
+   >   - Too few letters and no match played their prompts.
+   >   - Hiding an extension (API) removed it from the results, and the extension page showed and saved the switch.
+   > - **Not covered:**
+   >   - No IVR option for the directory yet.
+   >   - Names are spoken by text-to-speech, not a recording of the person's voice.
+   >   - English prompts only.
    >
    > **Queue agent toggle (2026-12-22): done.**
    > - `*22` (`queue.toggle`, mode on / off / toggle) logs the caller in to every queue they're an agent of, or out if they're in. "On break" counts as in.

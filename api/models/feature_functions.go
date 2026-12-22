@@ -74,6 +74,7 @@ const (
 	FnQueueLogin       = "queue.login"
 	FnQueueLogout      = "queue.logout"
 	FnQueueToggle      = "queue.toggle"
+	FnDirectory        = "directory.dial"
 	FnSpeedDial        = "speed_dial.dial"
 	FnCallerIDBlock    = "caller_id.block"
 	FnCallReturn       = "call_return.dial"
@@ -353,6 +354,18 @@ var featureFunctions = []FeatureFunction{
 	{
 		Key: FnQueueLogout, Module: ModuleCallCenter, Action: FCActionQueueLogout,
 		Label: "Agent log out", Description: "Stop queue calls to the caller.",
+	},
+	{
+		Key: FnDirectory, Action: FCActionDirectory,
+		Label: "Dial by name", Description: "The caller spells part of a name on the keypad, hears the matches and presses 1 to be put through. Lists enabled extensions with a name that are shown in the directory.",
+		Params: []FunctionParam{
+			{Key: "search_by", Label: "Search by", Type: ParamEnum, Default: "either",
+				Options: []ParamOption{
+					{Value: "either", Label: "First or last name"},
+					{Value: "last", Label: "Last name"},
+					{Value: "first", Label: "First name"},
+				}},
+		},
 	},
 	{
 		Key: FnQueueToggle, Module: ModuleCallCenter, Action: FCActionQueueToggle,
@@ -705,6 +718,8 @@ func (fc *FeatureCode) TypedFunction() (string, FeatureParams) {
 		return FnQueueLogin, FeatureParams{}
 	case FCActionQueueLogout:
 		return FnQueueLogout, FeatureParams{}
+	case FCActionDirectory:
+		return FnDirectory, FeatureParams{"search_by": "either"}
 	case FCActionQueueToggle:
 		return FnQueueToggle, FeatureParams{"mode": mode("", "")}
 	case FCActionSpeedDial:
