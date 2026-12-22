@@ -1,6 +1,7 @@
 package models
 
 import (
+	"path/filepath"
 	"time"
 
 	"github.com/google/uuid"
@@ -41,6 +42,32 @@ type MediaFile struct {
 	Path     string `json:"path" gorm:"not null"` // Relative to storage root
 	MimeType string `json:"mime_type"`
 	Size     int64  `json:"size"`
+
+	// PlaybackPath is the absolute path FreeSWITCH plays the file from
+	// (what an IVR greeting or playback action takes). Not stored.
+	PlaybackPath string `json:"playback_path" gorm:"-"`
+}
+
+// MediaStorageRoot is FreeSWITCH's sounds directory, which the API mounts
+// too. MediaFile.Path is relative to it.
+const MediaStorageRoot = "/usr/share/freeswitch/sounds"
+
+// AfterFind fills PlaybackPath.
+func (m *MediaFile) AfterFind(tx *gorm.DB) error {
+	m.fillPlaybackPath()
+	return nil
+}
+
+// AfterCreate fills PlaybackPath on a new row.
+func (m *MediaFile) AfterCreate(tx *gorm.DB) error {
+	m.fillPlaybackPath()
+	return nil
+}
+
+func (m *MediaFile) fillPlaybackPath() {
+	if m.Path != "" {
+		m.PlaybackPath = filepath.Join(MediaStorageRoot, m.Path)
+	}
 }
 
 // BeforeCreate generates UUID

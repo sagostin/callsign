@@ -11,6 +11,7 @@ import (
 	"callsign/models"
 
 	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm"
 )
 
 // /recordings serves two tables: the audio library (models.Recording, used
@@ -19,6 +20,9 @@ import (
 // the list, get and delete use the library and stream/download try a call
 // recording first (the older behaviour). Call recordings need the recording
 // module; the library does not.
+//
+// A plain user (the phone portal) sees only the call recordings of their own
+// extension; admins see the whole tenant's.
 
 const (
 	recordingKindCall    = "call"
@@ -41,10 +45,36 @@ func (h *Handler) callRecordingsBlocked(c *fiber.Ctx) (error, bool) {
 	}), true
 }
 
+// callRecordingQuery is the call recordings the request may see: the
+// tenant's, and for a plain user only their own extension's. A plain user
+// with no extension sees none.
+func (h *Handler) callRecordingQuery(c *fiber.Ctx) *gorm.DB {
+	tenantID := middleware.GetTenantID(c)
+	q := h.DB.Model(&models.CallRecording{}).Where("call_recordings.tenant_id = ?", tenantID)
+	if middleware.GetRole(c) != models.RoleUser {
+		return q
+	}
+	number := h.callerExtension(c, tenantID)
+	if number == "" {
+		return q.Where("1 = 0")
+	}
+	var ext models.Extension
+	extID := uint(0)
+	if h.DB.Select("id").Where("tenant_id = ? AND extension = ?", tenantID, number).First(&ext).Error == nil {
+		extID = ext.ID
+	}
+	// The callee number is set by the PBX; a caller number from outside is
+	// whatever the far end sent, so it only counts on calls that didn't come
+	// in from outside.
+	return q.Where(
+		"call_recordings.extension_id = ? OR call_recordings.callee_number = ? OR (call_recordings.caller_number = ? AND call_recordings.direction <> ?)",
+		extID, number, number, "inbound")
+}
+
 func (h *Handler) findCallRecording(c *fiber.Ctx) (*models.CallRecording, error) {
 	id, _ := strconv.Atoi(c.Params("id"))
 	var rec models.CallRecording
-	err := h.DB.Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).First(&rec).Error
+	err := h.callRecordingQuery(c).Where("call_recordings.id = ?", id).First(&rec).Error
 	return &rec, err
 }
 
@@ -52,7 +82,7 @@ func (h *Handler) listCallRecordings(c *fiber.Ctx) error {
 	if resp, blocked := h.callRecordingsBlocked(c); blocked {
 		return resp
 	}
-	q := h.DB.Where("tenant_id = ?", middleware.GetTenantID(c))
+	q := h.callRecordingQuery(c)
 	if ext := c.Query("extension"); ext != "" {
 		q = q.Where("caller_number = ? OR callee_number = ?", ext, ext)
 	}
@@ -88,26 +118,77 @@ func (h *Handler) deleteCallRecording(c *fiber.Ctx) error {
 	if err := h.DB.Delete(rec).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete recording"})
 	}
-	if p := filepath.Clean(rec.FilePath); strings.HasPrefix(p, models.CallRecordingsRoot+string(os.PathSeparator)) {
+	if p, ok := fileUnder(models.CallRecordingsRoot, rec.FilePath); ok {
 		_ = os.Remove(p)
 	}
 	return c.JSON(fiber.Map{"message": "Recording deleted"})
 }
 
 // sendCallRecording streams (or, with download, attaches) a call recording.
+// Only files under CallRecordingsRoot are served, whatever the row says.
 func (h *Handler) sendCallRecording(c *fiber.Ctx, rec *models.CallRecording, download bool) error {
 	if resp, blocked := h.callRecordingsBlocked(c); blocked {
 		return resp
 	}
-	if rec.FilePath == "" {
+	path, ok := fileUnder(models.CallRecordingsRoot, rec.FilePath)
+	if !ok {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Recording file not found"})
 	}
-	if download {
-		name := rec.FileName
-		if name == "" {
-			name = "recording.wav"
-		}
-		c.Set("Content-Disposition", "attachment; filename="+name)
+	if st, err := os.Stat(path); err != nil || st.IsDir() {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Recording file not found"})
 	}
-	return c.SendFile(rec.FilePath)
+	name := rec.FileName
+	if name == "" {
+		name = filepath.Base(path)
+	}
+	disposition := "inline"
+	if download {
+		disposition = "attachment"
+	}
+	c.Set(fiber.HeaderContentDisposition, contentDisposition(disposition, name))
+	c.Set(fiber.HeaderCacheControl, "private, no-store")
+	return c.SendFile(path)
+}
+
+// fileUnder returns p cleaned when it is an absolute path strictly inside
+// root, so a stored path can't be used to read or delete other files.
+func fileUnder(root, p string) (string, bool) {
+	if p == "" || !filepath.IsAbs(p) {
+		return "", false
+	}
+	clean := filepath.Clean(p)
+	rel, err := filepath.Rel(filepath.Clean(root), clean)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return clean, true
+}
+
+// contentDisposition builds a Content-Disposition header with a filename
+// reduced to safe characters, so a stored name can't break the header.
+func contentDisposition(kind, name string) string {
+	safe := safeFileName(name)
+	if safe == "" {
+		safe = "recording.wav"
+	}
+	return kind + `; filename="` + safe + `"`
+}
+
+// safeFileName keeps the base name's letters, digits, dot, dash and
+// underscore; anything else becomes an underscore.
+func safeFileName(name string) string {
+	name = filepath.Base(strings.ReplaceAll(name, `\`, "/"))
+	if name == "." || name == "/" || name == ".." {
+		return ""
+	}
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '-', r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteRune('_')
+		}
+	}
+	return strings.TrimLeft(b.String(), ".")
 }

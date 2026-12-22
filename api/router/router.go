@@ -601,6 +601,7 @@ func (r *Router) Init() {
 	media.Get("/music", r.Handler.ListTenantMusic)
 	media.Post("/music", r.Handler.UploadTenantMusic)
 	media.Delete("/music", r.Handler.DeleteTenantMusic)
+	media.Get("/music/stream", r.Handler.StreamTenantMusic)
 
 	// AI Greeting Scripts (tenant-scoped admin)
 	greetings := tenantScoped.Group("/greetings")
