@@ -243,6 +243,12 @@ func (r *Router) Init() {
 	tenant.Get("/modules", r.Handler.ListTenantModules)
 	tenant.Put("/modules/:key", r.Handler.SetTenantModule)
 
+	// Inherited settings: the tenant's values over its plan's and the
+	// system's, and an extension's view of them
+	tenant.Get("/settings/values", r.Handler.GetTenantSettingValues)
+	tenant.Put("/settings/values/:module/:key", r.Handler.SetTenantSettingValue)
+	tenant.Get("/settings/extension", r.Handler.GetExtensionInheritedSettings)
+
 	// E911 Locations
 	tenant.Get("/locations", r.Handler.ListLocations)
 	tenant.Post("/locations", r.Handler.CreateLocation)
@@ -751,6 +757,8 @@ func (r *Router) Init() {
 	profiles.Put("/:id", r.Handler.UpdateTenantProfile)
 	profiles.Get("/:id/modules", r.Handler.GetProfileModules)
 	profiles.Put("/:id/modules/:key", r.Handler.SetProfileModule)
+	profiles.Get("/:id/settings", r.Handler.GetProfileSettings)
+	profiles.Put("/:id/settings/:module/:key", r.Handler.SetProfileSetting)
 	profiles.Delete("/:id", r.Handler.DeleteTenantProfile)
 
 	// Gateways
@@ -795,6 +803,9 @@ func (r *Router) Init() {
 	settings := system.Group("/settings")
 	settings.Get("/", r.Handler.GetSystemSettings)
 	settings.Put("/", r.Handler.UpdateSystemSettings)
+	// Inherited settings: system-wide values, which plans and tenants override
+	settings.Get("/values", r.Handler.GetSystemSettingValues)
+	settings.Put("/values/:module/:key", r.Handler.SetSystemSettingValue)
 
 	// System logs
 	logs := system.Group("/logs")

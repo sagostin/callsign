@@ -162,8 +162,11 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 		return
 	}
 
+	// The mailbox's own settings, else the tenant's, plan's or system's.
+	set := models.VoicemailSettingsFor(db, box)
+
 	// Check if box is full
-	if box.MaxMessages > 0 && (box.NewMessages+box.SavedMessages) >= box.MaxMessages {
+	if set.MaxMessages > 0 && (box.NewMessages+box.SavedMessages) >= set.MaxMessages {
 		logger.Info("Voicemail box is full")
 		conn.Execute("playback", "voicemail/vm-mailbox_full.wav", true)
 		conn.Execute("hangup", "", false)
@@ -182,7 +185,7 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 	}
 
 	// Prompt to leave message
-	if !box.SkipInstructions && !vc.SkipInstructions {
+	if !set.SkipInstructions && !vc.SkipInstructions {
 		conn.Execute("playback", "voicemail/vm-record_message.wav", true)
 	}
 
@@ -194,10 +197,7 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 	os.MkdirAll(filepath.Dir(recordPath), 0755)
 
 	// Record with max length, silence detection
-	maxSecs := box.MaxMessageSecs
-	if maxSecs == 0 {
-		maxSecs = 180
-	}
+	maxSecs := set.MaxMessageSecs
 	// Execute returns when recording stops (silence, max length, # or the
 	// caller hanging up); FreeSWITCH reports the recorded length.
 	conn.Execute("set", "playback_terminators=#", true)
@@ -218,7 +218,7 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 	}
 
 	// Minimum duration check (ignore short recordings)
-	if duration < 3 {
+	if duration < set.MinMessageSecs {
 		logger.Info("Recording too short, discarding")
 		os.Remove(recordPath)
 		conn.Execute("hangup", "", false)
@@ -260,6 +260,9 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 	// Send email notification with .wav attachment (async), through the
 	// global SMTP server, else the tenant's own if it enabled one.
 	go func() {
+		if !set.EmailNotify {
+			return
+		}
 		var tenant models.Tenant
 		db.Select("settings").First(&tenant, box.TenantID)
 		mailer := manager.Email.ForTenant(tenant.Settings)
@@ -279,11 +282,25 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 				}
 			}
 		}
-		if emailAddr != "" {
-			mailer.SendVoicemailNotification(
-				emailAddr, box.Extension, callerID, callerName,
-				duration, recordPath,
-			)
+		if emailAddr == "" {
+			return
+		}
+		attach := ""
+		if set.EmailAttach {
+			attach = recordPath
+		}
+		err := mailer.SendVoicemailNotification(
+			emailAddr, box.Extension, callerID, callerName,
+			duration, attach,
+		)
+		// "Delete after emailing" only when the recording went with the
+		// email, so a message is never lost.
+		if err == nil && set.DeleteAfterEmail && set.EmailAttach && message.ID != 0 {
+			if db.Delete(&models.VoicemailMessage{}, message.ID).Error == nil {
+				models.RemoveVoicemailFileIfUnused(db, recordPath)
+				s.syncBox(manager, box, domain)
+				logger.Info("Voicemail emailed and deleted")
+			}
 		}
 	}()
 

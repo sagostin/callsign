@@ -40,8 +40,8 @@ type Extension struct {
 	EmergencyCallerIDNumber string `json:"emergency_caller_id_number"`
 
 	// Call settings
-	CallTimeout int    `json:"call_timeout" gorm:"default:30"`
-	TollAllow   string `json:"toll_allow"` // e.g., "domestic,local,emergency"
+	CallTimeout *int   `json:"call_timeout"` // nil inherits call_handling.ring_timeout
+	TollAllow   string `json:"toll_allow"`   // e.g., "domestic,local,emergency"
 
 	// Call forwarding
 	ForwardAllEnabled                   bool   `json:"forward_all_enabled" gorm:"default:false"`

@@ -173,7 +173,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 	}
 
 	// --- Ring extension with fallback ---
-	ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", ext.CallTimeout), true)
+	ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", models.RingTimeout(ctx.db, &ext)), true)
 	ctx.conn.Execute("set", "hangup_after_bridge=true", true)
 	ctx.conn.Execute("set", "continue_on_fail=true", true)
 	ctx.conn.Execute("set", "ringback=${us-ring}", true)
@@ -792,10 +792,7 @@ func parseTenantID(s string) uint {
 // handleFollowMe rings the extension and its follow-me destination simultaneously.
 // The follow-me leg gets a "Press 1 to accept" confirm prompt if PromptConfirm is set.
 func (s *Service) handleFollowMe(ctx *callContext, ext *models.Extension) {
-	timeout := ext.CallTimeout
-	if timeout <= 0 {
-		timeout = 30
-	}
+	timeout := models.RingTimeout(ctx.db, ext)
 
 	ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", timeout), true)
 	ctx.conn.Execute("set", "hangup_after_bridge=true", true)

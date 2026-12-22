@@ -94,6 +94,9 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 	if resp, blocked := rejectNumberConflict(c, h.DB, tenantID, models.LiteralCandidate(models.NumberKindExtension, 0, input.Extension)); blocked {
 		return resp
 	}
+	if err := models.CheckVoicemailPIN(h.DB, tenantID, input.VoicemailPin); err != nil {
+		return settingError(c, err)
+	}
 
 	// Generate password if not provided
 	password := input.Password
@@ -143,16 +146,14 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 	// voicemailBoxAllowed logs the skip.
 	if ext.VoicemailEnabled && h.voicemailBoxAllowed(tenantID, ext.Extension) {
 		vmBox := models.VoicemailBox{
-			TenantID:       tenantID,
-			ExtensionID:    ext.ID,
-			Extension:      ext.Extension,
-			Password:       ext.VoicemailPassword,
-			Email:          ext.VoicemailMailTo,
-			Enabled:        true,
-			MaxMessages:    50,
-			MaxMessageSecs: 300, // 5 minutes
-			NewMessages:    0,
-			SavedMessages:  0,
+			TenantID:      tenantID,
+			ExtensionID:   ext.ID,
+			Extension:     ext.Extension,
+			Password:      ext.VoicemailPassword,
+			Email:         ext.VoicemailMailTo,
+			Enabled:       true,
+			NewMessages:   0,
+			SavedMessages: 0,
 		}
 
 		if err := h.DB.Create(&vmBox).Error; err != nil {
@@ -308,7 +309,16 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		ext.VoicemailEnabled = *input.VoicemailEnabled
 	}
 	if input.VoicemailPin != nil {
+		if err := models.CheckVoicemailPIN(h.DB, ext.TenantID, *input.VoicemailPin); err != nil {
+			return settingError(c, err)
+		}
 		ext.VoicemailPassword = *input.VoicemailPin
+	}
+	// Ring time: a number is the extension's own; null inherits.
+	if vals, err := h.extensionSettingsFromBody(c, ext.TenantID, extensionSettingFields); err != nil {
+		return settingError(c, err)
+	} else if v, ok := vals["call_timeout"]; ok {
+		ext.CallTimeout = intOrNil(v)
 	}
 	if input.VoicemailMailTo != nil {
 		ext.VoicemailMailTo = *input.VoicemailMailTo
@@ -447,9 +457,14 @@ func (h *Handler) ListVoicemailBoxes(c *fiber.Ctx) error {
 			owners[e.Extension] = extensionOwnerName(e)
 		}
 	}
+	layers := models.TenantSettingLayers(h.DB, tenantID)
+	inherited := mailboxEffectiveView(layers.Voicemail(nil))
 	out := make([]voicemailBoxView, 0, len(boxes))
-	for _, b := range boxes {
-		out = append(out, voicemailBoxView{VoicemailBox: b, OwnerName: owners[b.Extension], HasPin: b.Password != ""})
+	for i, b := range boxes {
+		out = append(out, voicemailBoxView{
+			VoicemailBox: b, OwnerName: owners[b.Extension], HasPin: b.Password != "",
+			Effective: mailboxEffectiveView(layers.Voicemail(&boxes[i])), Inherited: inherited,
+		})
 	}
 
 	return c.JSON(fiber.Map{"data": out})
@@ -461,6 +476,24 @@ type voicemailBoxView struct {
 	models.VoicemailBox
 	OwnerName string `json:"owner_name"`
 	HasPin    bool   `json:"has_pin"`
+	// Effective is what applies to the mailbox; Inherited is what its null
+	// (unset) fields fall back to.
+	Effective mailboxEffective `json:"effective"`
+	Inherited mailboxEffective `json:"inherited"`
+}
+
+type mailboxEffective struct {
+	MaxMessages      int  `json:"max_messages"`
+	MaxMessageSecs   int  `json:"max_message_secs"`
+	AttachFile       bool `json:"attach_file"`
+	SkipInstructions bool `json:"skip_instructions"`
+}
+
+func mailboxEffectiveView(v models.VoicemailSettings) mailboxEffective {
+	return mailboxEffective{
+		MaxMessages: v.MaxMessages, MaxMessageSecs: v.MaxMessageSecs,
+		AttachFile: v.EmailAttach, SkipInstructions: v.SkipInstructions,
+	}
 }
 
 func extensionOwnerName(e models.Extension) string {
@@ -518,8 +551,19 @@ func (h *Handler) CreateVoicemailBox(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 	if hasPin {
+		if err := models.CheckVoicemailPIN(h.DB, box.TenantID, pin); err != nil {
+			return settingError(c, err)
+		}
 		box.Password = pin
 	}
+	// The mailbox's own settings are checked like any other value; unset
+	// ones inherit.
+	box.MaxMessages, box.MaxMessageSecs, box.SkipInstructions, box.AttachFile = nil, nil, nil, nil
+	vals, err := h.extensionSettingsFromBody(c, box.TenantID, mailboxSettingFields)
+	if err != nil {
+		return settingError(c, err)
+	}
+	applyMailboxSettings(&box, vals)
 	var existing int64
 	h.DB.Model(&models.VoicemailBox{}).Where("tenant_id = ? AND extension = ?", box.TenantID, box.Extension).Count(&existing)
 	if existing > 0 {
@@ -542,7 +586,7 @@ func (h *Handler) CreateVoicemailBox(c *fiber.Ctx) error {
 	// Create, so apply switches the body turned off explicitly.
 	var sent map[string]interface{}
 	if json.Unmarshal(c.Body(), &sent) == nil {
-		for _, col := range []string{"enabled", "attach_file"} {
+		for _, col := range []string{"enabled"} {
 			if v, ok := sent[col].(bool); ok && !v {
 				h.DB.Model(&box).Update(col, false)
 			}
@@ -582,6 +626,9 @@ func (h *Handler) UpdateVoicemailBox(c *fiber.Ctx) error {
 	}
 
 	number := box.Extension
+	// bindRecord decodes into the box's pointers in place, so keep copies
+	// of its own settings; only checked values replace them below.
+	own := models.BoxOverrides(&box)
 	if err := bindRecord(c, &box); err != nil {
 		h.logWarn("API", "UpdateVoicemailBox: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
@@ -593,8 +640,17 @@ func (h *Handler) UpdateVoicemailBox(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 	if hasPin && pin != "" { // a blank PIN field means "keep the current one"
+		if err := models.CheckVoicemailPIN(h.DB, box.TenantID, pin); err != nil {
+			return settingError(c, err)
+		}
 		box.Password = pin
 	}
+	restoreMailboxSettings(&box, own)
+	vals, err := h.extensionSettingsFromBody(c, box.TenantID, mailboxSettingFields)
+	if err != nil {
+		return settingError(c, err)
+	}
+	applyMailboxSettings(&box, vals)
 
 	if err := h.DB.Save(&box).Error; err != nil {
 		h.logError("API", "UpdateVoicemailBox: Failed to update voicemail box", h.reqFields(c, nil))
@@ -743,7 +799,6 @@ func (h *Handler) syncExtensionMailbox(ext *models.Extension) {
 		}
 		box = models.VoicemailBox{
 			TenantID: ext.TenantID, ExtensionID: ext.ID, Extension: ext.Extension,
-			MaxMessages: 50, MaxMessageSecs: 300,
 		}
 	}
 	box.Password = ext.VoicemailPassword

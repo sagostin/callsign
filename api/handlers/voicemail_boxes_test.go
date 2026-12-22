@@ -59,7 +59,7 @@ func doJSON(t *testing.T, app *fiber.App, method, path, body string) (int, []byt
 // box's owner, and a PIN sent as "pin" is stored (Password is hidden from
 // JSON, so plain body binding dropped it).
 func TestVoicemailBoxesByExtension(t *testing.T) {
-	db := newTestDB(t, &models.TenantProfile{}, &models.Tenant{}, &models.Extension{}, &models.VoicemailBox{}, &models.VoicemailMessage{})
+	db := newTestDB(t, &models.TenantProfile{}, &models.Tenant{}, &models.Extension{}, &models.VoicemailBox{}, &models.VoicemailMessage{}, &models.SettingValue{})
 	db.Create(&models.Tenant{ID: 1, Name: "T", Domain: "t.test"})
 	db.Create(&models.Tenant{ID: 2, Name: "U", Domain: "u.test"})
 	db.Create(&models.Extension{TenantID: 1, Extension: "101", DirectoryFirstName: "Ada", DirectoryLastName: "Lovelace"})
@@ -88,14 +88,14 @@ func TestVoicemailBoxesByExtension(t *testing.T) {
 	}
 	var off models.VoicemailBox
 	db.Where("tenant_id = 1 AND extension = ?", "103").First(&off)
-	if off.Enabled || off.AttachFile {
+	if off.Enabled || off.AttachFile == nil || *off.AttachFile {
 		t.Fatalf("explicit false switches ignored: %+v", off)
 	}
 	db.Unscoped().Delete(&off)
 
 	var box models.VoicemailBox
 	db.Where("tenant_id = 1 AND extension = ?", "101").First(&box)
-	if box.Password != "1234" || box.ExtensionID == 0 || box.MaxMessages != 20 {
+	if box.Password != "1234" || box.ExtensionID == 0 || box.MaxMessages == nil || *box.MaxMessages != 20 {
 		t.Fatalf("created box = %+v", box)
 	}
 

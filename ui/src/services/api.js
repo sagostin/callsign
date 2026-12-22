@@ -681,6 +681,13 @@ export const tenantSettingsAPI = {
     // null returns to the plan/default.
     listModules: () => api.get('/tenant/modules'),
     setModule: (key, enabled) => api.put(`/tenant/modules/${key}`, { enabled }),
+    // Inherited settings (voicemail, call handling): each with its value,
+    // source and lock. value null returns to inheriting.
+    listSettingValues: () => api.get('/tenant/settings/values'),
+    setSettingValue: (module, key, value, locked = false) =>
+      api.put(`/tenant/settings/values/${module}/${key}`, { value, locked }),
+    // One extension's view: its own values (extension and mailbox) over the tenant's.
+    extensionSettings: (extension) => api.get('/tenant/settings/extension', { params: { extension } }),
     // Plan limits with current counts: [{ resource, label, used, limit }], limit -1 = unlimited
     usage: () => api.get('/usage'),
 
@@ -739,6 +746,9 @@ export const systemAPI = {
     deleteProfile: (id) => api.delete(`/system/tenant-profiles/${id}`),
     getProfileModules: (id) => api.get(`/system/tenant-profiles/${id}/modules`),
     setProfileModule: (id, key, enabled) => api.put(`/system/tenant-profiles/${id}/modules/${key}`, { enabled }),
+    getProfileSettings: (id) => api.get(`/system/tenant-profiles/${id}/settings`),
+    setProfileSetting: (id, module, key, value, locked = false) =>
+      api.put(`/system/tenant-profiles/${id}/settings/${module}/${key}`, { value, locked }),
 
     // Gateways
     listGateways: () => api.get('/system/gateways'),
@@ -808,6 +818,10 @@ export const systemAPI = {
     // Settings
     getSettings: () => api.get('/system/settings'),
     updateSettings: (data) => api.put('/system/settings', data),
+    // Inherited settings: system-wide values (null = built-in default)
+    getSettingValues: () => api.get('/system/settings/values'),
+    setSettingValue: (module, key, value, locked = false) =>
+      api.put(`/system/settings/values/${module}/${key}`, { value, locked }),
     testSmtp: (data) => api.post('/tenant/smtp/test', data),
     testTts: (data) => api.post('/system/tts/test', data),
 

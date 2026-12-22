@@ -198,6 +198,23 @@
           <div v-else class="panel-desc" style="text-align:center; padding: 40px;">Loading database info...</div>
         </div>
 
+        <!-- CALL & VOICEMAIL DEFAULTS (inherited settings, saved per change) -->
+        <div v-else-if="activeSection === 'defaults'" class="panel">
+          <div class="panel-header">
+            <h3>Call &amp; voicemail defaults</h3>
+          </div>
+          <p class="panel-desc">
+            System-wide defaults. Plans, then tenants, then extensions can override each one unless you lock it.
+            Each change saves on its own; "Save All Changes" isn't needed here.
+          </p>
+          <InheritedSettings
+            scope="system"
+            :settings="inherited.settings.value"
+            :busy="inherited.busy.value"
+            @set="inherited.set"
+          />
+        </div>
+
         <!-- CLUSTER -->
         <div v-else-if="activeSection === 'cluster'" class="panel">
           <div class="panel-header">
@@ -226,9 +243,12 @@ import { ref, onMounted } from 'vue'
 import {
   Mail as MailIcon, Server as ServerIcon,
   Database as DatabaseIcon, Layers as ClusterIcon, Save as SaveIcon,
-  Send as SendIcon, GripVertical as GripVerticalIcon
+  Send as SendIcon, GripVertical as GripVerticalIcon, SlidersHorizontal as SlidersIcon
 } from 'lucide-vue-next'
+import { inject } from 'vue'
 import { systemAPI } from '../../services/api'
+import InheritedSettings from '@/components/settings/InheritedSettings.vue'
+import { useInheritedSettings } from '@/composables/useInheritedSettings'
 
 const activeSection = ref('smtp')
 const loading = ref(true)
@@ -236,6 +256,7 @@ const saving = ref(false)
 
 const sections = [
   { id: 'smtp', label: 'SMTP Settings', icon: MailIcon },
+  { id: 'defaults', label: 'Call & voicemail defaults', icon: SlidersIcon },
   { id: 'freeswitch', label: 'FreeSWITCH', icon: ServerIcon },
   { id: 'database', label: 'Database', icon: DatabaseIcon },
   { id: 'cluster', label: 'Cluster', icon: ClusterIcon },
@@ -347,7 +368,17 @@ const loadSettings = async () => {
   }
 }
 
-onMounted(loadSettings)
+// Inherited call and voicemail settings (system scope).
+const inherited = useInheritedSettings(
+  () => systemAPI.getSettingValues(),
+  (module, key, value, locked) => systemAPI.setSettingValue(module, key, value, locked),
+  inject('toast', null),
+)
+
+onMounted(() => {
+  loadSettings()
+  inherited.refresh()
+})
 
 const save = async () => {
   saving.value = true

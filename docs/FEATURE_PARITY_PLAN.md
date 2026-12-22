@@ -237,7 +237,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | FusionPBX app | CallSign | Status | Gap |
 |---|---|---|---|
 | Domains (tenants) | Tenants, TenantProfiles | 🟡 | Profile limits and flags unenforced |
-| Default / Domain / User settings | `Tenant.Settings` JSONB | ❌ | Section 2.2 |
+| Default / Domain / User settings | `setting_values` + extension/mailbox columns | 🟡 | Built for voicemail and ring time (step 5); other modules' settings still to move in |
 | Users, groups, permissions | Users, roles | 🟡 | FusionPBX has group-based permissions per app; CallSign has 3 roles + `portalRoutes` |
 | Gateways / SIP profiles / ACLs | Gateways, SipProfiles, ACLProfiles | 🟡 | Gateway restart route missing |
 | Registrations / SIP status | Infrastructure | 🟡 | Tenant-scoped now |
@@ -514,7 +514,22 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - `ExtensionDetail`, `CallBlockForm` and `UserSettings` weren't converted.
    > - Renumbering an item doesn't update references to it (they store the extension number).
    > - Deleting a referenced item is warned about, not prevented.
-5. **Settings inheritance** (2.2), starting with voicemail and call-handling settings.
+5. ✔ **Settings inheritance** (2.2), starting with voicemail and call-handling settings.
+   > **Status (2026-12-21): done for voicemail and ring time.** Checked with tests and live on the test stack.
+   > - **Registry** (`models/settings.go`): each setting has a type, limits, a default and the lowest level it can be set at. Values resolve extension → tenant → plan → system → default. A system or plan value can be locked; values below it are then ignored and refused (403 `setting_locked`).
+   > - **Storage:** system, plan and tenant values are in `setting_values`. Extension values stay in the extension's and mailbox's own columns (`call_timeout`, `max_messages`, `max_message_secs`, `attach_file`, `skip_instructions`), which are now nullable: null inherits. A one-time startup migration (`app_migrations`) cleared the columns that held the old hard-coded defaults; changed values were kept.
+   > - **Settings in this slice:**
+   >   - Voicemail: longest message (default 300 s; mailboxes were created with 300 but the engine fell back to 180), messages per mailbox, shortest message kept, skip the "record your message" prompt, shortest PIN, email new messages, attach the recording, delete after emailing (only when the recording was attached and the email was sent).
+   >   - Call handling: ring time, used by the dialplan, the directory and call control (including follow-me).
+   > - **API:** `GET/PUT /system/settings/values[/:module/:key]`, `/system/tenant-profiles/:id/settings[...]`, `/tenant/settings/values[...]`, and `GET /tenant/settings/extension?extension=N`. Each setting comes with its value, where it came from (with the plan's name), what clearing it gives, and who locked it. Extension and mailbox saves check values the same way; null clears.
+   > - **UI:** one `<InheritedSettings>` panel in System Settings, the plan editor, Tenant Settings → Call & voicemail defaults and the Voicemail Manager's Settings modal (which only showed a toast before). The extension page has ring time and the mailbox's settings, and the mailbox edit form shows tenant defaults as placeholders.
+   > - **Fixed on the way:** the extension's Voicemail tab wiped the mailbox PIN on every save and never saved the email address. The tenant "Voicemail message limit" field was stored but never read. Two modals slid under the sidebar.
+   >
+   > **Left open:**
+   > - Other modules' settings (recording retention, parking, call-forward defaults, language and MOH) are still columns or hard-coded. Each is a registry entry plus the code that reads it.
+   > - "Delete after emailing" and the email switches aren't tested live: the test stack has no mail server.
+   > - `ExtensionProfile.CallHandling` is another override layer that nothing reads at call time. It should become a scope or be removed.
+   > - Most other pages' modals still use `z-index: 100` and can sit under the sidebar.
 6. **Tenant wizard + setup checklist** (section 4).
 7. **One IVR engine.** Either route menus with a flow graph to the ESL engine (emit `route.IVR`) and keep XML only for flat menus, or convert flat menus to flow graphs on save. Finish or remove stub nodes (SMS, speech, database).
 8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop, hot desking, directory, `*69`/`*67`, email templates, number translations, fax receive, backups.

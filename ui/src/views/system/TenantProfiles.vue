@@ -90,6 +90,25 @@
         </template>
       </div>
 
+      <div class="divider"></div>
+
+      <div class="form-section">
+        <h4>Call &amp; voicemail defaults</h4>
+        <p v-if="!isEditing" class="text-muted text-sm">Create the profile first, then edit it to set defaults.</p>
+        <template v-else>
+          <p class="text-muted text-sm module-help">
+            Values for every tenant on this plan, over the system's. Tenants can change them unless you lock them.
+            Each change saves straight away.
+          </p>
+          <InheritedSettings
+            scope="profile"
+            :settings="planSettings.settings.value"
+            :busy="planSettings.busy.value"
+            @set="planSettings.set"
+          />
+        </template>
+      </div>
+
       <div class="modal-actions">
         <button class="btn-secondary" @click="showModal = false">Cancel</button>
         <button class="btn-primary" @click="saveProfile">{{ isEditing ? 'Save Changes' : 'Create Profile' }}</button>
@@ -99,9 +118,11 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, inject } from 'vue'
 import DataTable from '../../components/common/DataTable.vue'
 import { systemAPI } from '../../services/api'
+import InheritedSettings from '@/components/settings/InheritedSettings.vue'
+import { useInheritedSettings } from '@/composables/useInheritedSettings'
 
 const columns = [
   { key: 'name', label: 'Profile Name' },
@@ -208,11 +229,20 @@ async function loadProfiles() {
 
 onMounted(loadProfiles)
 
+// Inherited call and voicemail settings for the plan being edited.
+const planSettings = useInheritedSettings(
+  () => systemAPI.getProfileSettings(activeProfile.value.id),
+  (module, key, value, locked) => systemAPI.setProfileSetting(activeProfile.value.id, module, key, value, locked),
+  inject('toast', null),
+)
+
 const editProfile = (profile) => {
   activeProfile.value = toForm(profile)
   isEditing.value = true
   showModal.value = true
   loadProfileModules(profile.id)
+  planSettings.settings.value = []
+  planSettings.refresh()
 }
 
 const duplicateProfile = (profile) => {
@@ -348,7 +378,7 @@ const saveProfile = async () => {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: var(--z-modal, 1050);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -362,7 +392,9 @@ const saveProfile = async () => {
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
   width: 100%;
-  max-width: 520px;
+  max-width: 640px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
   padding: 24px;
 }
 
