@@ -73,6 +73,8 @@ const (
 	FnQueueLogin       = "queue.login"
 	FnQueueLogout      = "queue.logout"
 	FnSpeedDial        = "speed_dial.dial"
+	FnCallerIDBlock    = "caller_id.block"
+	FnCallReturn       = "call_return.dial"
 	FnConferenceJoin   = "conference.join"
 	FnGoTo             = "goto.destination"
 	FnCustomDialplan   = "custom.dialplan"
@@ -339,6 +341,22 @@ var featureFunctions = []FeatureFunction{
 	{
 		Key: FnQueueLogout, Module: ModuleCallCenter, Action: FCActionQueueLogout,
 		Label: "Agent log out", Description: "Stop queue calls to the caller.",
+	},
+	{
+		Key: FnCallerIDBlock, Action: FCActionCallerIDBlock,
+		Label: "Hide caller ID", Description: "Call a number without showing the caller's number (*67 then the number).",
+		Params: []FunctionParam{
+			{Key: "number", Label: "Number to call", Type: ParamEnum, Default: "from_digits",
+				Options: []ParamOption{
+					{Value: "from_digits", Label: "Dialled after the code", Help: "*674155550100 calls 4155550100 without caller ID; the code alone asks for the number."},
+					{Value: "ask", Label: "Ask the caller"},
+				}},
+		},
+		Capture: "number",
+	},
+	{
+		Key: FnCallReturn, Action: FCActionCallReturn,
+		Label: "Call back the last caller", Description: "Call whoever last called the caller's extension, unless they withheld their number.",
 	},
 	{
 		Key: FnSpeedDial, Action: FCActionSpeedDial,

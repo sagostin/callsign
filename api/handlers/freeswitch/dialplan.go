@@ -1473,5 +1473,13 @@ func callerIDStep() string {
 	// Emergency last, so it wins.
 	step("emergency_caller_id_number", "emergency_caller_id_number", emergency, "effective_caller_id_number")
 	step("emergency_caller_id_name", "emergency_caller_id_name", emergency, "effective_caller_id_name")
+	// *67 (featurecodes.handleCallerIDBlock) hides the name too, after the
+	// outbound name above would have set it. The number stays for the
+	// carrier, behind "Privacy: id".
+	b.WriteString(`      <extension name="caller_id_hidden" continue="true">` + "\n")
+	b.WriteString(`        <condition field="${callsign_cid_hidden}" expression="^true$">` + "\n")
+	b.WriteString(`          <action application="set" data="effective_caller_id_name=Anonymous"/>` + "\n")
+	b.WriteString(`        </condition>` + "\n")
+	b.WriteString(`      </extension>` + "\n")
 	return b.String()
 }

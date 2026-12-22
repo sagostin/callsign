@@ -146,6 +146,17 @@ type ExecutionContext struct {
 	UUID        string
 	DB          *gorm.DB
 	Service     *Service
+
+	// handedOff: the handler transferred the call to the dialplan (go to,
+	// speed dial, *67…), so it must not be hung up after.
+	handedOff bool
+}
+
+// transferTo sends the call on to dest in the tenant's dialplan, as if
+// the caller had dialled it, and keeps it up after the handler returns.
+func (ctx *ExecutionContext) transferTo(dest string) {
+	ctx.handedOff = true
+	ctx.Conn.Execute("transfer", fmt.Sprintf("%s XML %s", dest, ctx.Domain), true)
 }
 
 // GetCapture returns a captured value from regex match
@@ -180,7 +191,11 @@ func (s *Service) executeFeatureCode(ctx *ExecutionContext) {
 		}
 	}
 
-	ctx.Conn.Execute("hangup", "NORMAL_CLEARING", true)
+	// A call handed to the dialplan carries on there; hanging up here
+	// used to end it as soon as the transfer started.
+	if !ctx.handedOff {
+		ctx.Conn.Execute("hangup", "NORMAL_CLEARING", true)
+	}
 }
 
 // clearDirectoryCache clears the directory cache for a domain
@@ -217,6 +232,8 @@ var functionHandlers = map[string]func(*ExecutionContext){
 	models.FnQueueLogin:       handleQueueLogin,
 	models.FnQueueLogout:      handleQueueLogout,
 	models.FnSpeedDial:        handleSpeedDial,
+	models.FnCallerIDBlock:    handleCallerIDBlock,
+	models.FnCallReturn:       handleCallReturn,
 	models.FnConferenceJoin:   handleConference,
 	models.FnGoTo:             handleGoTo,
 	models.FnCustomDialplan:   handleCustom,

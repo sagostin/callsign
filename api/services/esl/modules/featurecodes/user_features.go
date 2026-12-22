@@ -5,6 +5,8 @@ import (
 	"callsign/services/esl"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 
 	log "github.com/sirupsen/logrus"
 	"gorm.io/gorm"
@@ -318,7 +320,7 @@ func handleSpeedDial(ctx *ExecutionContext) {
 		return
 	}
 	ctx.Conn.Execute("playback", promptConfirm, true)
-	ctx.Conn.Execute("transfer", fmt.Sprintf("%s XML %s", dest, ctx.Domain), true)
+	ctx.transferTo(dest)
 }
 
 // handleConference sends the caller to a conference room's extension,
@@ -335,5 +337,59 @@ func handleConference(ctx *ExecutionContext) {
 		ctx.Conn.Execute("playback", promptInvalid, true)
 		return
 	}
-	ctx.Conn.Execute("transfer", fmt.Sprintf("%s XML %s", room, ctx.Domain), true)
+	ctx.transferTo(room)
 }
+
+// handleCallerIDBlock calls a number without showing the caller's number:
+// *67 then the number, or the code alone and the number when asked. The
+// number goes through the dialplan as if dialled, so translation, call
+// permissions and routes all apply.
+func handleCallerIDBlock(ctx *ExecutionContext) {
+	number := ""
+	if ctx.Params["number"] != "ask" {
+		number = ctx.capture()
+	}
+	if number == "" {
+		number = ctx.ask(promptEnterNumber, 20)
+	}
+	if !dialableNumber.MatchString(number) {
+		ctx.Conn.Execute("playback", promptInvalid, true)
+		return
+	}
+	// Emergency calls always show who is calling.
+	if slices.Contains(models.EmergencyNumbers, number) {
+		ctx.transferTo(number)
+		return
+	}
+	// Carriers get the number in P-Asserted-Identity with "Privacy: id"
+	// (RFC 3325), as billing and E911 need; the display name becomes
+	// Anonymous (the dialplan's caller ID step, after the transfer).
+	ctx.Conn.Execute("privacy", "full", true)
+	ctx.Conn.Execute("set", "callsign_cid_hidden=true", true)
+	// Exported: the outgoing leg builds the headers, and the route's
+	// bridge runs after the transfer.
+	ctx.Conn.Execute("export", "sip_cid_type=pid", true)
+	ctx.transferTo(number)
+}
+
+// handleCallReturn calls whoever last called the caller's extension
+// (models.LastCaller, recorded by call control). Callers who withheld
+// their number can't be called back, and a caller ID that isn't a phone
+// number (a spoofed "*72…", say) is never dialled: it would run as a
+// feature code on this extension.
+func handleCallReturn(ctx *ExecutionContext) {
+	if ctx.AuthExt == "" {
+		ctx.Conn.Execute("playback", promptNotAuthorized, true)
+		return
+	}
+	lc, ok := models.LastCallerOf(ctx.DB, ctx.TenantID, ctx.AuthExt)
+	if !ok || lc.Hidden || !dialableNumber.MatchString(lc.Number) {
+		ctx.Conn.Execute("playback", promptCannotComplete, true)
+		return
+	}
+	ctx.transferTo(lc.Number)
+}
+
+// dialableNumber is a phone number or extension: digits, optionally
+// after +.
+var dialableNumber = regexp.MustCompile(`^\+?\d{2,15}$`)

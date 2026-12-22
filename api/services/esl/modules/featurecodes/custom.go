@@ -19,7 +19,7 @@ func handleGoTo(ctx *ExecutionContext) {
 		ctx.Conn.Execute("playback", promptInvalid, true)
 		return
 	}
-	ctx.Conn.Execute("transfer", fmt.Sprintf("%s XML %s", dest, ctx.Domain), true)
+	ctx.transferTo(dest)
 }
 
 // substitute fills ${caller_id}, ${domain}, ${code} and captures into a

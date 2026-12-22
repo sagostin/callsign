@@ -48,10 +48,13 @@ type callContext struct {
 	uuid       string
 	callerID   string
 	callerName string
-	dest       string
-	domain     string
-	tenantID   uint
-	logger     *log.Entry
+	// callerHidden: the caller withheld their number (*67, or a carrier's
+	// privacy flag).
+	callerHidden bool
+	dest         string
+	domain       string
+	tenantID     uint
+	logger       *log.Entry
 
 	// For automatic recording (see recording.go).
 	userName      string // authenticated caller (directory user), if any
@@ -99,16 +102,17 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	// myevents and linger are set up by esl.NewCall.
 
 	ctx := &callContext{
-		conn:       conn,
-		manager:    manager,
-		db:         manager.DB,
-		uuid:       uuid,
-		callerID:   callerID,
-		callerName: callerName,
-		dest:       dest,
-		domain:     domain,
-		tenantID:   parseTenantID(tenantIDStr),
-		logger:     logger,
+		conn:         conn,
+		manager:      manager,
+		db:           manager.DB,
+		uuid:         uuid,
+		callerID:     callerID,
+		callerName:   callerName,
+		callerHidden: ev.Get("Caller-Privacy-Hide-Number") == "true",
+		dest:         dest,
+		domain:       domain,
+		tenantID:     parseTenantID(tenantIDStr),
+		logger:       logger,
 
 		userName:      ev.Get("Variable_user_name"),
 		callDirection: ev.Get("Variable_call_direction"),
@@ -153,6 +157,12 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 		// Not an internal extension — try outbound routing
 		s.handleOutboundCall(ctx)
 		return
+	}
+
+	// Call return (*69) dials whoever called last, even if DND sent them
+	// elsewhere.
+	if err := models.RecordLastCaller(ctx.db, ext.TenantID, ext.Extension, ctx.callerID, ctx.callerName, ctx.callerHidden); err != nil {
+		ctx.logger.Warnf("Last caller not recorded: %v", err)
 	}
 
 	// --- DND ---

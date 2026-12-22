@@ -181,7 +181,7 @@ func CountriesInUse(db *gorm.DB) []Country {
 // receives the same:
 //   - "1" + 11 digits becomes "+1" + 11 digits, removing one more (the +);
 //   - "011" + n digits becomes "+" + n-3 digits (at most 15), removing the
-//     + and adding back the 011 the route used to keep.
+//   - and adding back the 011 the route used to keep.
 //
 // Other routes are left alone: national numbers no longer reach them, but
 // short codes and 7-digit local numbers still do.
