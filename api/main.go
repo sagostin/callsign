@@ -21,6 +21,7 @@ import (
 	"callsign/services/logging"
 	"callsign/services/security"
 	"callsign/services/tts"
+	"callsign/utils/egress"
 	"fmt"
 	"os"
 	"os/signal"
@@ -45,6 +46,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	// Private ranges tenant-configured URLs may still reach (validated above).
+	egress.SetAllowedCIDRs(cfg.EgressAllowedCIDRs)
 
 	// Initialize logging with Loki support
 	logConfig := logging.Config{

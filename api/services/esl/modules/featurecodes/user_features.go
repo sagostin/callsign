@@ -3,9 +3,11 @@ package featurecodes
 import (
 	"callsign/models"
 	"callsign/services/esl"
+	"errors"
 	"fmt"
 
 	log "github.com/sirupsen/logrus"
+	"gorm.io/gorm"
 )
 
 // handleVoicemail opens a mailbox in CallSign's voicemail module.
@@ -18,6 +20,7 @@ func handleVoicemail(ctx *ExecutionContext) {
 	vc := esl.VoicemailCall{
 		UUID: ctx.UUID, Domain: ctx.Domain,
 		CallerID: ctx.CallerID, CallerName: ctx.CallerName,
+		AuthExtension: ctx.AuthExt,
 	}
 
 	if ctx.Function == models.FnVoicemailDeposit {
@@ -42,22 +45,45 @@ func handleVoicemail(ctx *ExecutionContext) {
 		vc.Mailbox = ""
 	case "fixed":
 		vc.Mailbox = ctx.Params["fixed_mailbox"]
-	default: // own
-		vc.Mailbox = ctx.CallerID
+	default: // own: the mailbox of the extension the phone signed in as.
+		// A call that isn't from one of the tenant's phones (no signed-in
+		// extension) is asked for a mailbox and its PIN instead.
+		vc.Mailbox = ctx.AuthExt
 	}
 	vc.SkipPINForOwn = ctx.Params["pin"] == "skip_own"
 	vm.Check(ctx.Conn, vc)
 }
 
-// callerExtension loads the calling extension, or plays "not authorised".
+// callerExtension loads the extension the caller's phone or app signed in
+// as, or plays "not authorised".
 func callerExtension(ctx *ExecutionContext) (*models.Extension, bool) {
-	var ext models.Extension
-	if err := ctx.DB.Where("extension = ? AND tenant_id = ?", ctx.CallerID, ctx.TenantID).
-		First(&ext).Error; err != nil {
+	ext, err := lookupCallerExtension(ctx.DB, ctx.TenantID, ctx.AuthExt)
+	if err != nil {
+		log.WithFields(log.Fields{"caller": ctx.CallerID, "code": ctx.FeatureCode.Code}).
+			Warn("Feature code refused: call isn't from a signed-in phone or app of this tenant")
 		ctx.Conn.Execute("playback", promptNotAuthorized, true)
 		return nil, false
 	}
-	return &ext, true
+	return ext, true
+}
+
+// errNotSignedIn means the call didn't come from one of the tenant's phones
+// or apps, so it may not change any extension's settings.
+var errNotSignedIn = errors.New("caller isn't signed in as an extension")
+
+// lookupCallerExtension finds the extension a feature code may change:
+// the one the caller's endpoint signed in as (ExecutionContext.AuthExt).
+// Caller ID number is never used: a phone can send any number, and would
+// then change someone else's forwarding, DND or recording.
+func lookupCallerExtension(db *gorm.DB, tenantID uint, authExt string) (*models.Extension, error) {
+	if authExt == "" {
+		return nil, errNotSignedIn
+	}
+	var ext models.Extension
+	if err := db.Where("extension = ? AND tenant_id = ?", authExt, tenantID).First(&ext).Error; err != nil {
+		return nil, err
+	}
+	return &ext, nil
 }
 
 // forwardColumns are the extension's enabled/destination columns for each
@@ -123,12 +149,12 @@ func handleCallForward(ctx *ExecutionContext) {
 		if enable {
 			state = models.PresenceState("forwarded")
 		}
-		models.UpdatePresence(ctx.DB, ctx.TenantID, ctx.CallerID, state)
+		models.UpdatePresence(ctx.DB, ctx.TenantID, ext.Extension, state)
 		if manager := ctx.Service.Manager(); manager != nil {
-			manager.SendForwardPresence(ctx.CallerID, ctx.Domain, enable)
+			manager.SendForwardPresence(ext.Extension, ctx.Domain, enable)
 		}
 	}
-	log.WithFields(log.Fields{"ext": ctx.CallerID, "type": kind, "enabled": enable}).Info("Call forward set")
+	log.WithFields(log.Fields{"ext": ext.Extension, "type": kind, "enabled": enable}).Info("Call forward set")
 	if enable {
 		ctx.Conn.Execute("playback", promptForwardOn, true)
 	} else {
@@ -146,13 +172,13 @@ func handleDND(ctx *ExecutionContext) {
 	ctx.DB.Model(&models.Extension{}).Where("id = ?", ext.ID).Update("do_not_disturb", enable)
 
 	if enable {
-		models.UpdatePresence(ctx.DB, ctx.TenantID, ctx.CallerID, models.PresenceDND)
+		models.UpdatePresence(ctx.DB, ctx.TenantID, ext.Extension, models.PresenceDND)
 	} else {
-		models.UpdatePresence(ctx.DB, ctx.TenantID, ctx.CallerID, models.PresenceAvailable)
+		models.UpdatePresence(ctx.DB, ctx.TenantID, ext.Extension, models.PresenceAvailable)
 	}
 	ctx.Service.clearDirectoryCache(ctx.Domain)
 	if manager := ctx.Service.Manager(); manager != nil {
-		manager.SendDNDPresence(ctx.CallerID, ctx.Domain, enable)
+		manager.SendDNDPresence(ext.Extension, ctx.Domain, enable)
 	}
 	if enable {
 		ctx.Conn.Execute("playback", promptDNDOn, true)
@@ -249,7 +275,12 @@ func handleQueueLogout(ctx *ExecutionContext) {
 // is ext@domain; it has one row per queue it serves, and all of them change
 // together because mod_callcenter has a single status per agent.
 func setQueueAgentStatus(ctx *ExecutionContext, status models.AgentStatus, prompt string) {
-	agentName := fmt.Sprintf("%s@%s", ctx.CallerID, ctx.Domain)
+	// Only the agent's own phone or app may log them in or out.
+	if ctx.AuthExt == "" {
+		ctx.Conn.Execute("playback", promptNotAuthorized, true)
+		return
+	}
+	agentName := fmt.Sprintf("%s@%s", ctx.AuthExt, ctx.Domain)
 	res := ctx.DB.Model(&models.QueueAgent{}).
 		Where("tenant_id = ? AND agent_name = ?", ctx.TenantID, agentName).
 		Update("status", status)
@@ -296,8 +327,8 @@ func handleConference(ctx *ExecutionContext) {
 	switch ctx.Params["room"] {
 	case "from_digits", "ask", "fixed":
 		room = ctx.target("room", promptEnterExt, 10)
-	default: // own
-		room = ctx.CallerID
+	default: // own: the room numbered like the caller's extension
+		room = ctx.AuthExt
 	}
 	if room == "" {
 		ctx.Conn.Execute("playback", promptInvalid, true)

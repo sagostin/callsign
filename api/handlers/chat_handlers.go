@@ -6,6 +6,7 @@ import (
 	"callsign/services/encryption"
 	"callsign/services/messaging"
 	"callsign/services/websocket"
+	"callsign/utils/egress"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -401,8 +402,7 @@ func (h *ContactHandler) SyncContact(c *fiber.Ctx) error {
 	}
 
 	// Execute request with timeout
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := egress.Do(req, 10*time.Second)
 	if err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch webhook data"})
 	}

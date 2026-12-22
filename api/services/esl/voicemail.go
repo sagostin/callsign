@@ -15,11 +15,16 @@ type VoicemailCall struct {
 	Mailbox    string // extension; empty for "check any" (the caller is asked)
 	CallerID   string
 	CallerName string
+	// AuthExtension is the extension the calling endpoint signed in as
+	// (models.AuthenticatedExtension), or "" for calls that didn't come from
+	// one of the tenant's phones or apps. It, not CallerID, decides whether
+	// the caller is the mailbox's owner: caller ID can be set to anything.
+	AuthExtension string
 
 	// Options set by the feature code that started the call (typed params
 	// of voicemail.check / voicemail.deposit). Zero values keep the
 	// mailbox's own behaviour.
-	SkipPINForOwn    bool // check: no PIN when calling from the mailbox's extension
+	SkipPINForOwn    bool // check: no PIN when calling from the mailbox's own phone (AuthExtension)
 	SkipGreeting     bool // deposit: go straight to the beep
 	SkipInstructions bool // deposit: no "record your message" prompt
 }

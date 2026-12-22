@@ -5,6 +5,7 @@ import (
 	"callsign/services/esl"
 	"callsign/services/esl/route"
 	"callsign/services/messaging"
+	"callsign/utils/egress"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -443,8 +444,6 @@ func (s *Service) nodeWebRequest(ctx *flowContext, config map[string]interface{}
 	jsonPath := getConfigStr(config, "jsonPath", "")
 	extractedVar := getConfigStr(config, "extractedVar", "")
 
-	client := &http.Client{Timeout: time.Duration(timeout) * time.Second}
-
 	var body io.Reader
 	if bodyStr != "" && method != "GET" {
 		body = strings.NewReader(bodyStr)
@@ -471,7 +470,7 @@ func (s *Service) nodeWebRequest(ctx *flowContext, config map[string]interface{}
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	resp, err := client.Do(req)
+	resp, err := egress.Do(req, time.Duration(timeout)*time.Second)
 	if err != nil {
 		ctx.logger.Errorf("IVR web_request: request failed: %v", err)
 		ctx.variables[responseVar] = ""
@@ -812,8 +811,6 @@ func (s *Service) nodeDatabase(ctx *flowContext, node *models.IVRFlowNode) strin
 
 // executeRestQuery performs a REST API query
 func (s *Service) executeRestQuery(ctx *flowContext, query, operation string) (string, error) {
-	client := &http.Client{Timeout: 10 * time.Second}
-
 	var req *http.Request
 	var err error
 
@@ -830,7 +827,7 @@ func (s *Service) executeRestQuery(ctx *flowContext, query, operation string) (s
 		return "", fmt.Errorf("failed to create request: %w", err)
 	}
 
-	resp, err := client.Do(req)
+	resp, err := egress.Do(req, 10*time.Second)
 	if err != nil {
 		return "", fmt.Errorf("request failed: %w", err)
 	}

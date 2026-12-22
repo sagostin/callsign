@@ -3,6 +3,7 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/utils/egress"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -844,8 +845,7 @@ func fetchAndParseICS(url string) ([]models.HolidayDate, error) {
 		return nil, err
 	}
 
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := egress.Do(req, 30*time.Second)
 	if err != nil {
 		return nil, err
 	}

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -27,6 +28,12 @@ type Config struct {
 
 	// CORS settings
 	CORSOrigins []string
+
+	// EgressAllowedCIDRs are private ranges that tenant-configured URLs
+	// (webhooks, contact sync, IVR web requests…) may reach anyway, e.g. an
+	// on-premises server on a site's LAN. Everything private is blocked
+	// otherwise. EGRESS_ALLOWED_CIDRS, comma-separated.
+	EgressAllowedCIDRs []string
 
 	// FreeSWITCH settings
 	FreeSwitchHost     string
@@ -128,6 +135,8 @@ func Load() *Config {
 
 		// CORS
 		CORSOrigins: splitList(getEnv("CORS_ORIGINS", "")),
+
+		EgressAllowedCIDRs: splitList(getEnv("EGRESS_ALLOWED_CIDRS", "")),
 
 		// FreeSWITCH - matches FREESWITCH_* from docker-compose
 		FreeSwitchHost:     getEnv("FREESWITCH_HOST", "127.0.0.1"),
@@ -263,6 +272,13 @@ func (c *Config) Validate() error {
 	}
 	if len(c.InternalAPIKey) < 16 {
 		problems = append(problems, "INTERNAL_API_KEY must be at least 16 characters")
+	}
+	for _, cidr := range c.EgressAllowedCIDRs {
+		if _, err := netip.ParsePrefix(cidr); err != nil {
+			if _, err := netip.ParseAddr(cidr); err != nil {
+				problems = append(problems, fmt.Sprintf("EGRESS_ALLOWED_CIDRS: %q is not a CIDR or IP address", cidr))
+			}
+		}
 	}
 	for _, o := range c.CORSOrigins {
 		if o == "*" {

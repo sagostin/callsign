@@ -2,6 +2,7 @@ package featurecodes
 
 import (
 	"callsign/models"
+	"callsign/utils/egress"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -26,6 +27,7 @@ func handleGoTo(ctx *ExecutionContext) {
 func substitute(ctx *ExecutionContext, tmpl string, escape func(string) string) string {
 	vars := map[string]string{
 		"caller_id":   ctx.CallerID,
+		"extension":   ctx.AuthExt, // signed-in extension; "" if none. Unlike caller_id, it can be trusted.
 		"caller_name": ctx.CallerName,
 		"domain":      ctx.Domain,
 		"code":        ctx.FeatureCode.Code,
@@ -61,8 +63,8 @@ func handleWebhook(ctx *ExecutionContext) {
 		ctx.Conn.Execute("playback", promptError, true)
 		return
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Do(req)
+	// Tenant-configured: may not reach private or local addresses.
+	resp, err := egress.Do(req, 5*time.Second)
 	if err != nil {
 		log.Errorf("Webhook call failed: %v", err)
 		ctx.Conn.Execute("playback", promptError, true)
@@ -84,6 +86,7 @@ func handleLua(ctx *ExecutionContext) {
 		return
 	}
 	ctx.Conn.Execute("set", fmt.Sprintf("fc_caller_id=%s", ctx.CallerID), true)
+	ctx.Conn.Execute("set", fmt.Sprintf("fc_extension=%s", ctx.AuthExt), true)
 	ctx.Conn.Execute("set", fmt.Sprintf("fc_domain=%s", ctx.Domain), true)
 	ctx.Conn.Execute("set", fmt.Sprintf("fc_code=%s", fc.Code), true)
 	for k, v := range ctx.Captures {

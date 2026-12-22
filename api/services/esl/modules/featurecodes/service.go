@@ -4,6 +4,7 @@ import (
 	"callsign/models"
 	"callsign/services/esl"
 	"fmt"
+	"strings"
 
 	"github.com/fiorix/go-eventsocket/eventsocket"
 	log "github.com/sirupsen/logrus"
@@ -73,6 +74,13 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	}
 	tenantID := tenant.ID
 
+	// Who the caller really is: the extension their phone or app signed in
+	// as. Caller ID number is chosen by the phone and can't be trusted.
+	authExt := ""
+	if realm := ev.Get("Variable_sip_auth_realm"); realm == "" || strings.EqualFold(realm, domain) {
+		authExt = models.AuthenticatedExtension(s.db, tenantID, ev.Get("Variable_sip_auth_username"))
+	}
+
 	// Look up feature code (supports regex matching)
 	fc, err := models.GetFeatureCode(s.db, tenantID, destNumber)
 	if err != nil {
@@ -108,6 +116,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		Params:      params,
 		CallerID:    callerID,
 		CallerName:  callerName,
+		AuthExt:     authExt,
 		DestNumber:  destNumber,
 		Domain:      domain,
 		TenantID:    tenantID,
@@ -129,6 +138,7 @@ type ExecutionContext struct {
 	Params      models.FeatureParams // its settings, never nil
 	CallerID    string
 	CallerName  string
+	AuthExt     string // extension the caller's endpoint signed in as; "" if none
 	DestNumber  string // the digits dialled, for codes that read a capture
 	Domain      string
 	TenantID    uint

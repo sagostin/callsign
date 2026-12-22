@@ -3,6 +3,7 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/utils/egress"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -212,8 +213,7 @@ func (h *Handler) SyncContact(c *fiber.Ctx) error {
 	}
 
 	// Execute the webhook request
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := egress.Do(req, 30*time.Second)
 	if err != nil {
 		h.logError("MESSAGING", "SyncContact: Webhook request failed", h.reqFields(c, map[string]interface{}{
 			"contact_id": id,

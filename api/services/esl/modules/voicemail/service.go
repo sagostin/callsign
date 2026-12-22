@@ -71,6 +71,10 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		CallerID:   ev.Get("Caller-Caller-Id-Number"),
 		CallerName: ev.Get("Caller-Caller-Id-Name"),
 	}
+	if m := s.Manager(); m != nil {
+		vc.AuthExtension = models.AuthenticatedExtensionForCall(m.DB, vc.Domain,
+			ev.Get("Variable_sip_auth_username"), ev.Get("Variable_sip_auth_realm"))
+	}
 	if ev.Get("Variable_voicemail_action") == "check" {
 		s.Check(conn, vc)
 		return
@@ -311,7 +315,9 @@ func (s *Service) Check(conn *esl.Call, vc esl.VoicemailCall) {
 	if mailbox == "" {
 		mailbox = s.collectDigits(conn, uuid, "voicemail/vm-enter_id.wav", 1, 10, 5000)
 	}
-	own := mailbox != "" && mailbox == vc.CallerID
+	// The caller owns the mailbox only if their phone or app signed in as
+	// its extension; caller ID number is never enough.
+	own := mailbox != "" && vc.AuthExtension != "" && mailbox == vc.AuthExtension
 
 	box, err := findBox(db, domain, mailbox)
 	if err != nil {
