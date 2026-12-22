@@ -1224,6 +1224,11 @@ func (h *FSHandler) buildOutboundRouteDialplans(req *XMLCurlRequest) string {
 			b.WriteString(`        </condition>` + "\n")
 			b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="%s">`, xmlEscape(pattern)) + "\n")
 		}
+		// For the call record and its journey: the A leg doesn't learn the
+		// gateway when the carrier refuses the call.
+		for _, a := range []string{"callsign_route=" + route.Name, "callsign_gateway=" + gw.GatewayName, "callsign_route_dest=" + dialDest} {
+			b.WriteString(fmt.Sprintf(`          <action application="set" data="%s"/>`, xmlEscape(a)) + "\n")
+		}
 		b.WriteString(fmt.Sprintf(`          <action application="bridge" data="%s"/>`, xmlEscape(bridgeStr)))
 		b.WriteString("\n")
 		// The first route that takes a call is the only one tried (its

@@ -182,6 +182,8 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	}
 
 	logger.Infof("Joining caller to queue: %s", ccQueue)
+	qstep := func(kind, label, detail string) { models.LogCallStep(db, tenant.ID, uuid, kind, label, detail) }
+	qstep(models.StepQueue, models.DestinationLabel(db, tenant.ID, models.DestQueue, queue.Extension), "")
 
 	// ---------- Periodic Position Announcements ----------
 	// Set up periodic announcement if configured
@@ -202,6 +204,22 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		}
 	}
 	logger.WithFields(log.Fields{"result": result, "err": err}).Info("Queue: caller left queue")
+	if ev != nil {
+		switch ev.Get("Variable_cc_cause") {
+		case "Answered":
+			agent := strings.SplitN(ev.Get("Variable_cc_agent"), "@", 2)[0]
+			qstep(models.StepAnswered, "Answered by agent "+agent, "")
+		case "Cancel":
+			switch r := ev.Get("Variable_cc_cancel_reason"); r {
+			case "TIMEOUT":
+				qstep(models.StepNoAnswer, "Waited the queue's maximum time", "")
+			case "NO_AGENT_TIMEOUT":
+				qstep(models.StepNoAnswer, "No agents available", "")
+			case "BREAK_OUT":
+				qstep(models.StepKey, "Caller left the queue", "")
+			}
+		}
+	}
 
 	// The caller waited too long (max_wait_time) or there were no agents
 	// (max_wait_time_with_no_agent): send them to the queue's exit
@@ -215,6 +233,11 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	}
 	app, data := exitAction(db, tenant.ID, domain, queue.ExitAction, queue.ExitDestination)
 	logger.Infof("Queue: %s, exit to %s %s", reason, app, data)
+	if app == "transfer" {
+		qstep(models.StepTransfer, "Sent to "+models.DestinationLabel(db, tenant.ID, queue.ExitAction, queue.ExitDestination), "the queue's exit destination")
+		conn.HandOff(app, data)
+		return
+	}
 	conn.Execute(app, data, false)
 }
 

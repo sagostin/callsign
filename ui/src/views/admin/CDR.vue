@@ -104,8 +104,12 @@
         </tr>
       </thead>
       <tbody>
-        <tr v-for="record in filteredRecords" :key="record.id" @click="viewDetails(record)">
+        <template v-for="record in filteredRecords" :key="record.id">
+        <tr class="record-row" :class="{ open: expandedId === record.id }" tabindex="0"
+            :aria-expanded="expandedId === record.id" @click="toggle(record)"
+            @keydown.enter.prevent="toggle(record)" @keydown.space.prevent="toggle(record)">
           <td>
+            <component :is="expandedId === record.id ? ChevronDownIcon : ChevronRightIcon" class="row-chevron" aria-hidden="true" />
             <span class="direction-badge" :class="record.direction">
               <PhoneIncomingIcon v-if="record.direction === 'inbound'" class="icon-xs" />
               <PhoneOutgoingIcon v-else-if="record.direction === 'outbound'" class="icon-xs" />
@@ -136,6 +140,29 @@
             </span>
           </td>
         </tr>
+        <tr v-if="expandedId === record.id" class="journey-row">
+          <td colspan="12">
+            <div class="journey-panel">
+              <section class="journey-main">
+                <h4>Call journey</h4>
+                <CallJourney :record-id="record.id" />
+              </section>
+              <aside class="journey-facts">
+                <h4>Summary</h4>
+                <dl>
+                  <dt>Started</dt><dd>{{ record.dateTime }}</dd>
+                  <dt>Connected after</dt><dd>{{ record.connectedAfter === null ? 'Never connected' : record.connectedAfter + 's' }}</dd>
+                  <dt>Talk time</dt><dd>{{ formatDuration(record.talk) }}</dd>
+                  <dt>Total</dt><dd>{{ formatDuration(record.total) }}</dd>
+                  <dt>Ended</dt><dd>{{ record.cause || '—' }}</dd>
+                  <dt v-if="record.gateway">Gateway</dt><dd v-if="record.gateway">{{ record.gateway }}</dd>
+                  <dt>Call ID</dt><dd class="mono call-id">{{ record.uuid }}</dd>
+                </dl>
+              </aside>
+            </div>
+          </td>
+        </tr>
+        </template>
       </tbody>
     </table>
   </div>
@@ -150,76 +177,6 @@
     </div>
   </div>
 
-  <!-- Detail Modal -->
-  <div class="modal-overlay" v-if="showDetailModal" @click.self="showDetailModal = false">
-    <div class="modal-card detail-modal">
-      <div class="modal-header">
-        <h3>Call Details</h3>
-        <button class="btn-icon" @click="showDetailModal = false"><XIcon class="icon-sm" /></button>
-      </div>
-      <div class="modal-body" v-if="selectedRecord">
-        <div class="detail-grid">
-          <div class="detail-item">
-            <label>Direction</label>
-            <span>{{ selectedRecord.direction }}</span>
-          </div>
-          <div class="detail-item">
-            <label>Extension</label>
-            <span>{{ selectedRecord.extension }}</span>
-          </div>
-          <div class="detail-item">
-            <label>Caller Name</label>
-            <span>{{ selectedRecord.callerName }}</span>
-          </div>
-          <div class="detail-item">
-            <label>Caller Number</label>
-            <span>{{ selectedRecord.callerNumber }}</span>
-          </div>
-          <div class="detail-item">
-            <label>Destination</label>
-            <span>{{ selectedRecord.destination }}</span>
-          </div>
-          <div class="detail-item">
-            <label>Date & Time</label>
-            <span>{{ selectedRecord.dateTime }}</span>
-          </div>
-          <div class="detail-item">
-            <label>Duration</label>
-            <span>{{ formatDuration(selectedRecord.duration) }}</span>
-          </div>
-          <div class="detail-item">
-            <label>Status</label>
-            <span class="status-badge" :class="selectedRecord.status.toLowerCase()">{{ selectedRecord.status }}</span>
-          </div>
-          <div class="detail-item">
-            <label>Codec</label>
-            <span>{{ selectedRecord.codec }}</span>
-          </div>
-          <div class="detail-item">
-            <label>MOS Score</label>
-            <span class="mos-badge" :class="getMOSClass(selectedRecord.mos)">{{ selectedRecord.mos }}</span>
-          </div>
-        </div>
-        
-        <div class="recording-player" v-if="selectedRecord.hasRecording">
-          <label>Recording</label>
-          <div class="audio-player">
-            <button class="play-btn" @click="togglePlay">
-              <PlayIcon v-if="!isPlaying" />
-              <PauseIcon v-else />
-            </button>
-            <div class="progress-bar">
-              <div class="progress-fill" :style="{ width: '35%' }"></div>
-            </div>
-            <span class="time">0:35 / 1:42</span>
-            <button class="btn-icon small" @click="downloadRecording">
-              <DownloadIcon class="icon-xs" />
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
 </template>
 
 <script setup>
@@ -228,18 +185,18 @@ import {
   Phone as PhoneIcon, PhoneCall as PhoneCallIcon, PhoneMissed as PhoneMissedIcon,
   PhoneIncoming as PhoneIncomingIcon, PhoneOutgoing as PhoneOutgoingIcon,
   Voicemail as VoicemailIcon, Search as SearchIcon, Download as DownloadIcon,
-  Play as PlayIcon, Pause as PauseIcon, X as XIcon
+  Play as PlayIcon, ChevronRight as ChevronRightIcon, ChevronDown as ChevronDownIcon
 } from 'lucide-vue-next'
 import { cdrAPI, extensionsAPI } from '@/services/api'
+import CallJourney from '@/components/common/CallJourney.vue'
 
 const toast = inject('toast')
 const isLoading = ref(false)
 
 const searchQuery = ref('')
 const currentPage = ref(1)
-const showDetailModal = ref(false)
-const selectedRecord = ref(null)
-const isPlaying = ref(false)
+// The record whose journey is open (one at a time).
+const expandedId = ref(null)
 
 const filters = ref({
   startDate: '',
@@ -291,6 +248,14 @@ async function fetchCDR() {
       pdd: r.pdd_ms || 0,
       mos: r.mos || 0,
       duration: r.billable_sec || 0,
+      total: r.duration || 0,
+      // To a person, not the PBX: an IVR answers at once, the call is
+      // connected when someone picks up (bridge time).
+      connectedAfter: r.bridge_time ? secondsBetween(r.start_time, r.bridge_time) : null,
+      talk: r.bridge_time && r.end_time ? secondsBetween(r.bridge_time, r.end_time) : 0,
+      cause: causeText(r.hangup_cause),
+      gateway: r.gateway_name || '',
+      uuid: r.uuid || '',
       status: mapHangupCause(r.hangup_cause, !!r.answer_time)
     }))
   } catch (error) {
@@ -357,22 +322,27 @@ const resetFilters = () => {
   searchQuery.value = ''
 }
 
-const viewDetails = (record) => {
-  selectedRecord.value = record
-  showDetailModal.value = true
+const toggle = (record) => {
+  expandedId.value = expandedId.value === record.id ? null : record.id
+}
+
+// A hangup cause in plain words, as the journey says it.
+function causeText(cause) {
+  const words = {
+    NORMAL_CLEARING: 'Normally', ORIGINATOR_CANCEL: 'Caller hung up before an answer',
+    NO_ANSWER: 'No answer', USER_BUSY: 'Busy', CALL_REJECTED: 'Rejected',
+    OUTGOING_CALL_BARRED: 'Not allowed (call permissions)', NO_ROUTE_DESTINATION: 'No route',
+    UNALLOCATED_NUMBER: "Number doesn't exist", USER_NOT_REGISTERED: 'Phone not registered',
+    NORMAL_TEMPORARY_FAILURE: 'Carrier or network failure'
+  }
+  if (!cause) return ''
+  return words[cause] || cause.toLowerCase().replaceAll('_', ' ')
 }
 
 const playRecording = (record) => {
   toast?.info(`Playing recording for call ${record.id}`)
 }
 
-const togglePlay = () => {
-  isPlaying.value = !isPlaying.value
-}
-
-const downloadRecording = () => {
-  toast?.info('Downloading recording...')
-}
 
 const exportCSV = async () => {
   try {
@@ -423,7 +393,7 @@ const sortBy = (field) => {
 .filter-sep { font-size: 12px; color: var(--text-muted); }
 .filter-select { padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: var(--text-sm); background: white; }
 
-.table-container { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow: hidden; }
+.table-container { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow-x: auto; container-type: inline-size; }
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .data-table th { background: var(--bg-app); padding: 10px 12px; text-align: left; font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border-color); }
 .data-table th.sortable { cursor: pointer; }
@@ -462,25 +432,25 @@ const sortBy = (field) => {
 .page-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .page-num { font-size: 12px; color: var(--text-muted); }
 
-/* Modal */
-.modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); }
-.modal-card { background: white; border-radius: var(--radius-md); width: 100%; max-width: 600px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { font-size: 16px; font-weight: 700; margin: 0; }
-.modal-body { padding: 20px; }
-
-.detail-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 20px; }
-.detail-item { display: flex; flex-direction: column; gap: 4px; }
-.detail-item label { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
-.detail-item span { font-size: 13px; color: var(--text-primary); }
-
-.recording-player { padding-top: 16px; border-top: 1px solid var(--border-color); }
-.recording-player label { display: block; font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px; }
-.audio-player { display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--bg-app); border-radius: var(--radius-sm); }
-.play-btn { width: 36px; height: 36px; border-radius: 50%; background: var(--primary-color); color: white; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; }
-.progress-bar { flex: 1; height: 6px; background: #e2e8f0; border-radius: 3px; overflow: hidden; }
-.progress-fill { height: 100%; background: var(--primary-color); }
-.time { font-size: 11px; font-family: monospace; color: var(--text-muted); }
+/* Journey (expanded row) */
+.record-row:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+.record-row.open { background: #f8fafc; }
+.row-chevron { width: 14px; height: 14px; color: var(--text-muted); vertical-align: middle; margin-right: 4px; }
+.data-table tr.journey-row:hover { background: transparent; cursor: default; }
+.journey-row > td { background: #f8fafc; padding: 4px 16px 16px 40px; }
+/* As wide as the visible table, and kept in view when the table scrolls sideways. */
+.journey-panel { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 24px; position: sticky; left: 40px; width: calc(100cqw - 56px); }
+.journey-panel h4 { margin: 0 0 10px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+.journey-main { min-width: 0; }
+.journey-facts { border-left: 1px solid var(--border-color); padding-left: 20px; }
+.journey-facts dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: 12px; }
+.journey-facts dt { color: var(--text-muted); }
+.journey-facts dd { margin: 0; color: var(--text-primary); min-width: 0; }
+.call-id { font-size: 10px; word-break: break-all; }
+@container (max-width: 720px) {
+  .journey-panel { grid-template-columns: 1fr; }
+  .journey-facts { border-left: none; padding-left: 0; border-top: 1px solid var(--border-color); padding-top: 12px; }
+}
 
 .btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 500; font-size: var(--text-sm); cursor: pointer; display: flex; align-items: center; gap: 6px; }
 .btn-secondary { background: white; border: 1px solid var(--border-color); padding: 8px 16px; border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 6px; }

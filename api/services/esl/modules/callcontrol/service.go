@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/fiorix/go-eventsocket/eventsocket"
 	log "github.com/sirupsen/logrus"
@@ -159,6 +160,8 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 		return
 	}
 
+	ctx.step(models.StepExtension, "Extension "+ctx.who(ext.Extension), "")
+
 	// Call return (*69) dials whoever called last, even if DND sent them
 	// elsewhere.
 	if err := models.RecordLastCaller(ctx.db, ext.TenantID, ext.Extension, ctx.callerID, ctx.callerName, ctx.callerHidden); err != nil {
@@ -169,9 +172,11 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 	if ext.DoNotDisturb {
 		ctx.logger.Info("DND active, routing to voicemail")
 		if ext.VoicemailEnabled && vmModuleOn(ctx, ext.TenantID) {
+			ctx.step(models.StepDND, "Do not disturb is on", "sent to voicemail")
 			ctx.conn.Execute("answer", "", true)
 			s.toVoicemail(ctx, ctx.dest)
 		} else {
+			ctx.step(models.StepDND, "Do not disturb is on", "caller hears busy")
 			ctx.conn.Execute("respond", "486 Busy Here", false)
 		}
 		return
@@ -185,6 +190,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 	// --- Unconditional forwarding ---
 	if ext.ForwardAllEnabled && ext.ForwardAllDestination != "" {
 		ctx.logger.Infof("Forward all to %s", ext.ForwardAllDestination)
+		ctx.step(models.StepForward, "Forwarded to "+ctx.who(ext.ForwardAllDestination), "forward all calls")
 		s.resolveAndBridge(ctx, ext.ForwardAllDestination, 1)
 		return
 	}
@@ -192,6 +198,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 	// --- Follow-me: ring extension + external simultaneously ---
 	if ext.FollowMeEnabled && ext.FollowMeDestination != "" {
 		ctx.logger.Infof("Follow-me to %s", ext.FollowMeDestination)
+		ctx.step(models.StepForward, "Follow me is on", "also rings "+ext.FollowMeDestination)
 		s.handleFollowMe(ctx, &ext)
 		return
 	}
@@ -215,6 +222,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 	case "USER_BUSY":
 		if ext.ForwardBusyEnabled && ext.ForwardBusyDestination != "" {
 			ctx.logger.Infof("Busy forward to %s", ext.ForwardBusyDestination)
+			ctx.step(models.StepForward, "Forwarded to "+ctx.who(ext.ForwardBusyDestination), "when busy")
 			s.resolveAndBridge(ctx, ext.ForwardBusyDestination, 1)
 			return
 		}
@@ -226,6 +234,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 	case "NO_ANSWER", "ALLOTTED_TIMEOUT", "NO_USER_RESPONSE":
 		if ext.ForwardNoAnswerEnabled && ext.ForwardNoAnswerDestination != "" {
 			ctx.logger.Infof("No-answer forward to %s", ext.ForwardNoAnswerDestination)
+			ctx.step(models.StepForward, "Forwarded to "+ctx.who(ext.ForwardNoAnswerDestination), "on no answer")
 			s.resolveAndBridge(ctx, ext.ForwardNoAnswerDestination, 1)
 			return
 		}
@@ -237,6 +246,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 	case "USER_NOT_REGISTERED":
 		if ext.ForwardUserNotRegisteredEnabled && ext.ForwardUserNotRegisteredDestination != "" {
 			ctx.logger.Infof("Not registered forward to %s", ext.ForwardUserNotRegisteredDestination)
+			ctx.step(models.StepForward, "Forwarded to "+ctx.who(ext.ForwardUserNotRegisteredDestination), "when the phone is offline")
 			s.resolveAndBridge(ctx, ext.ForwardUserNotRegisteredDestination, 1)
 			return
 		}
@@ -264,6 +274,7 @@ func (s *Service) resolveAndBridge(ctx *callContext, dest string, depth int) {
 
 	if err == nil && fwdExt.ForwardAllEnabled && fwdExt.ForwardAllDestination != "" {
 		ctx.logger.Infof("Following forward chain: %s -> %s", dest, fwdExt.ForwardAllDestination)
+		ctx.step(models.StepForward, ctx.who(dest)+" forwards to "+ctx.who(fwdExt.ForwardAllDestination), "forward all calls")
 		s.resolveAndBridge(ctx, fwdExt.ForwardAllDestination, depth+1)
 		return
 	}
@@ -293,10 +304,13 @@ func (s *Service) handleRingGroupCall(ctx *callContext, ringGroupUUID string) {
 	}
 
 	ctx.logger = ctx.logger.WithField("ring_group", rg.Name)
+	ctx.step(models.StepRingGroup, models.DestinationLabel(ctx.db, rg.TenantID, models.DestRingGroup, rg.Extension),
+		strings.ReplaceAll(string(rg.Strategy), "_", " ")+" ring")
 
 	// --- Ring group-level forwarding ---
 	if rg.ForwardEnabled && rg.ForwardDestination != "" {
 		ctx.logger.Infof("Ring group forwarded to %s", rg.ForwardDestination)
+		ctx.step(models.StepForward, "Forwarded to "+ctx.who(rg.ForwardDestination), "ring group forwarding")
 		ctx.conn.Execute("set", "call_timeout=30", true)
 		s.recordIfNeeded(ctx, s.lookupExtension(ctx, rg.ForwardDestination), rg.ForwardDestination)
 		s.bridge(ctx, fmt.Sprintf("user/%s@%s", rg.ForwardDestination, ctx.domain))
@@ -305,6 +319,7 @@ func (s *Service) handleRingGroupCall(ctx *callContext, ringGroupUUID string) {
 
 	if len(rg.Destinations) == 0 {
 		ctx.logger.Warn("Ring group has no destinations")
+		ctx.step(models.StepBlocked, "Ring group has no members", "")
 		ctx.conn.Execute("hangup", "UNALLOCATED_NUMBER", false)
 		return
 	}
@@ -347,6 +362,7 @@ func (s *Service) handleRingGroupCall(ctx *callContext, ringGroupUUID string) {
 	destinations := s.filterDestinations(ctx, &rg)
 	if len(destinations) == 0 {
 		ctx.logger.Warn("All destinations skipped (DND/unavailable)")
+		ctx.step(models.StepNoAnswer, "Every member is on do not disturb", "")
 		s.handleRingGroupTimeout(ctx, &rg)
 		return
 	}
@@ -380,6 +396,9 @@ func (s *Service) handleRingGroupCall(ctx *callContext, ringGroupUUID string) {
 	if !connected {
 		// --- Missed call handling ---
 		s.fireRingGroupEvent(ctx, &rg, "missed")
+		if !ctx.conn.HungUp() {
+			ctx.step(models.StepNoAnswer, "Nobody in the group answered", "")
+		}
 
 		if rg.MissedCallTracking {
 			ctx.logger.Info("Ring group: missed call logged")
@@ -663,10 +682,12 @@ func (s *Service) handleOutboundCall(ctx *callContext) {
 	country := models.TenantCountry(ctx.db, ctx.tenantID)
 	if e := country.ToE164(ctx.dest); e != ctx.dest {
 		ctx.logger.Infof("Translated %s to %s (%s)", ctx.dest, e, country.Code)
+		ctx.step(models.StepRoute, "Number translated to "+e, "from "+ctx.dest+" ("+country.Name+")")
 		ctx.dest = e
 	}
 	if models.NumberBarred(ctx.tollAllow, ctx.dest, country) {
 		ctx.logger.Infof("Call barred: caller %s (toll_allow=%s) may not call %s", ctx.callerID, ctx.tollAllow, ctx.dest)
+		ctx.step(models.StepBlocked, "Not allowed to call "+ctx.dest, "the caller's call permissions")
 		ctx.conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)
 		return
 	}
@@ -698,6 +719,7 @@ func (s *Service) handleOutboundCall(ctx *callContext) {
 			"gateway": gw.GatewayName,
 			"dest":    dialDest,
 		}).Info("Outbound route matched")
+		ctx.step(models.StepRoute, "Route "+route.Name+" via "+gw.GatewayName, "sent as "+dialDest)
 
 		ctx.conn.Execute("set", "hangup_after_bridge=true", true)
 		presentCallerID(ctx, emergency)
@@ -711,6 +733,7 @@ func (s *Service) handleOutboundCall(ctx *callContext) {
 			if cause != "" && cause != "SUCCESS" {
 				var gw2 models.Gateway
 				if err := ctx.db.Where("id = ? AND enabled = ?", *route.Gateway2ID, true).First(&gw2).Error; err == nil {
+					ctx.step(models.StepRoute, "Failover to "+gw2.GatewayName, "")
 					s.bridge(ctx, fmt.Sprintf("sofia/gateway/%s/%s", gw2.GatewayName, dialDest))
 				}
 			}
@@ -720,10 +743,12 @@ func (s *Service) handleOutboundCall(ctx *callContext) {
 	}
 
 	if barred {
+		ctx.step(models.StepBlocked, "Not allowed to call "+ctx.dest, "the caller's call permissions")
 		ctx.conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)
 		return
 	}
 	ctx.logger.Warn("No outbound route matched")
+	ctx.step(models.StepBlocked, "No route for "+ctx.dest, "no outbound route matches")
 	ctx.conn.Execute("respond", "404 Not Found", false)
 }
 
@@ -731,11 +756,14 @@ func (s *Service) handleOutboundCall(ctx *callContext) {
 
 // handleRingGroupTimeout executes the timeout destination for a ring group
 func (s *Service) handleRingGroupTimeout(ctx *callContext, rg *models.RingGroup) {
-	if rg.TimeoutDestination == "" {
-		return
+	if rg.TimeoutDestination == "" || ctx.conn.HungUp() {
+		return // nothing to send on: no destination, or the caller is gone
 	}
 
 	ctx.logger.Infof("Ring group timeout -> %s (%s)", rg.TimeoutDestination, rg.TimeoutDestinationType)
+	if rg.TimeoutDestinationType != models.DestVoicemail { // the voicemail step names the box
+		ctx.step(models.StepTransfer, "Sent to "+models.DestinationLabel(ctx.db, rg.TenantID, rg.TimeoutDestinationType, rg.TimeoutDestination), "ring group's no-answer destination")
+	}
 
 	switch rg.TimeoutDestinationType {
 	case models.DestVoicemail:
@@ -747,6 +775,13 @@ func (s *Service) handleRingGroupTimeout(ctx *callContext, rg *models.RingGroup)
 		a, ok := models.ResolveDestination(ctx.db, ctx.tenantID, ctx.domain, rg.TimeoutDestinationType, rg.TimeoutDestination)
 		if !ok {
 			ctx.logger.Warnf("Ring group timeout destination %s %q not found", rg.TimeoutDestinationType, rg.TimeoutDestination)
+		}
+		// The call leaves the group: an extension's dialplan doesn't reset
+		// ring_group_uuid, so call control would ring the group again.
+		ctx.conn.Execute("unset", "ring_group_uuid", true)
+		if a.App == "transfer" {
+			ctx.conn.HandOff(a.App, a.Data)
+			return
 		}
 		ctx.conn.Execute(a.App, a.Data, true)
 	}
@@ -773,8 +808,11 @@ func (s *Service) bridge(ctx *callContext, dial string) string {
 		ctx.lastBridge = "ORIGINATOR_CANCEL"
 		return ctx.lastBridge
 	}
+	ctx.step(models.StepRing, "Ringing "+ctx.dialTargets(dial), "")
+	start := time.Now()
 	ev, err := ctx.conn.Execute("bridge", dial, true)
 	ctx.lastBridge = esl.BridgeResult(ev, err)
+	ctx.bridgeSteps(ev, ctx.lastBridge, time.Since(start))
 	ctx.logger.Debugf("bridge %s -> %s", dial, ctx.lastBridge)
 	if ctx.lastBridge == "PICKED_OFF" {
 		// Someone picked the call up (*8, **ext): FreeSWITCH has bridged the

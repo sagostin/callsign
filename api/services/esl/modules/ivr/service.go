@@ -99,12 +99,17 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	}
 	if err := query.Preload("Options").First(&menu).Error; err != nil {
 		logger.Errorf("IVR: no menu found for %s", dest)
+		if tid, err := strconv.ParseUint(tenantIDStr, 10, 64); err == nil {
+			models.LogCallStep(manager.DB, uint(tid), uuid, models.StepBlocked, "No IVR menu at "+dest, "")
+		}
 		conn.Execute("playback", "ivr/ivr-invalid_entry.wav", true)
 		conn.Execute("hangup", "", false)
 		return
 	}
 
 	logger = logger.WithField("ivr_menu", menu.Name)
+	models.LogCallStep(manager.DB, menu.TenantID, uuid, models.StepIVR,
+		models.DestinationLabel(manager.DB, menu.TenantID, models.DestIVR, menu.Extension), "")
 	logger.Info("IVR: found menu, executing flow")
 
 	// Build execution context
@@ -134,6 +139,22 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	s.executeFlowGraph(ctx)
 }
 
+// step logs a step of the call's journey (models.CallEvent).
+func (ctx *flowContext) step(kind, label, detail string) {
+	models.LogCallStep(ctx.manager.DB, ctx.menu.TenantID, ctx.uuid, kind, label, detail)
+}
+
+// timeStateText is a time condition state in plain words.
+func timeStateText(state string) string {
+	switch state {
+	case models.TimeStateHoliday:
+		return "holiday"
+	case models.TimeStateNoMatch:
+		return "outside hours"
+	}
+	return "within hours"
+}
+
 // flowContext holds the execution state for a flow graph
 type flowContext struct {
 	conn       *esl.Call
@@ -147,6 +168,9 @@ type flowContext struct {
 	domain     string
 	logger     *log.Entry
 	variables  map[string]string
+
+	// handedOff: the call was transferred to a destination (sendTo).
+	handedOff bool
 }
 
 // executeFlowGraph walks the visual flow graph, executing each node
@@ -208,8 +232,12 @@ func (s *Service) executeFlowGraph(ctx *flowContext) {
 		}
 	}
 
-	// If we fell through without hanging up, hang up
-	ctx.conn.Execute("hangup", "", false)
+	// If we fell through without hanging up, hang up. A call sent on to
+	// a destination carries on there: hanging up here used to end it the
+	// moment the transfer started.
+	if !ctx.handedOff {
+		ctx.conn.Execute("hangup", "", false)
+	}
 }
 
 // outputFallbacks is where an output goes when its own port isn't
@@ -353,6 +381,7 @@ func (s *Service) nodeGather(ctx *flowContext, config map[string]interface{}) st
 
 		if digits == "" {
 			timeouts++
+			ctx.step(models.StepKey, "No key pressed", fmt.Sprintf("%d of %d", timeouts, maxTimeouts))
 			if timeouts >= maxTimeouts {
 				return "timeout"
 			}
@@ -365,6 +394,7 @@ func (s *Service) nodeGather(ctx *flowContext, config map[string]interface{}) st
 		ctx.variables["caller_input"] = digits
 		ctx.variables["gathered_digits"] = digits
 
+		ctx.step(models.StepKey, "Pressed "+digits, "")
 		if port, handled := s.routeGatherInput(ctx, options, directDial, validPattern, digits); handled {
 			ctx.logger.WithFields(log.Fields{"digits": digits, "port": port}).Info("IVR: menu input")
 			return port
@@ -372,6 +402,7 @@ func (s *Service) nodeGather(ctx *flowContext, config map[string]interface{}) st
 
 		invalids++
 		ctx.logger.WithField("digits", digits).Info("IVR: invalid menu input")
+		ctx.step(models.StepKey, "Not a menu option", fmt.Sprintf("%d of %d", invalids, maxRetries))
 		if invalids >= maxRetries {
 			return "invalid"
 		}
@@ -868,6 +899,16 @@ func (s *Service) sendTo(ctx *flowContext, destType, target string) {
 		}
 	}
 	ctx.logger.WithFields(log.Fields{"type": destType, "target": target, "app": a.App}).Info("IVR: sending call")
+	if ok {
+		ctx.step(models.StepTransfer, "Sent to "+models.DestinationLabel(ctx.manager.DB, ctx.menu.TenantID, destType, target), "")
+	} else {
+		ctx.step(models.StepBlocked, "Menu destination not found", models.DestinationLabel(ctx.manager.DB, ctx.menu.TenantID, destType, target))
+	}
+	if a.App == "transfer" {
+		ctx.handedOff = true
+		ctx.conn.HandOff(a.App, a.Data)
+		return
+	}
 	ctx.conn.Execute(a.App, a.Data, false)
 }
 
@@ -883,6 +924,7 @@ func (s *Service) nodeTimeCondition(ctx *flowContext, config map[string]interfac
 	state := tc.StateAt(models.TimeConditionHolidayDates(ctx.manager.DB, &tc), time.Now())
 	ctx.variables["time_condition"] = state
 	ctx.logger.WithFields(log.Fields{"time_condition": tc.Name, "state": state}).Info("IVR: time condition")
+	ctx.step(models.StepTime, "Time condition "+tc.Name+": "+timeStateText(state), "")
 	return state
 }
 

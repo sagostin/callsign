@@ -241,7 +241,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Users, groups, permissions | Users, roles | 🟡 | FusionPBX has group-based permissions per app; CallSign has 3 roles + `portalRoutes` |
 | Gateways / SIP profiles / ACLs | Gateways, SipProfiles, ACLProfiles | 🟡 | Gateway restart route missing |
 | Registrations / SIP status | Infrastructure | 🟡 | Tenant-scoped now |
-| CDR + statistics | CDR, Reports | 🟡 | CDR posting fixed partly; UI fields mismatch |
+| CDR + statistics | CDR, Reports | 🟡 | CDR posting fixed; `+`, direction and call journeys done (2026-12-22); MOS/PDD columns still empty |
 | Operator panel | OperatorPanel | 🟡 | Overhauled recently |
 | Audit log | AuditLog | 🟡 | Export route missing |
 | Log viewer | SystemLogs | 🔲 | Always empty |
@@ -624,6 +624,36 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - Number groups' default gateway, gateway priorities and routing rules are hidden (`groupCallRouting` in SystemRoutes.vue): nothing routes calls by them. Wiring them in, for per-number carrier choice, is a follow-up; until then carrier routes decide.
    >   - Signed-in portal sessions stay valid until they expire.
    >
+   > **Call records and call journeys (2026-12-22): done.**
+   > - **Fixed:**
+   >   - A dialled `+` was stored as a space: variables were decoded as a query string. Caller profiles aren't encoded at all.
+   >   - Direction was FreeSWITCH's leg direction, so every call a phone placed was "inbound". It is now the PBX's: inbound on a number, outbound to a carrier or outside number, local otherwise (`models.CallDirectionOf`).
+   >   - A one-time repair (`RepairCallRecords`) fixes stored records.
+   > - **Call journey.** Each call record expands to its whole path, in order with times: the number it came in on, IVR menus and keys pressed, time conditions, ring groups and who rang, who answered (or no answer / busy), forwarding, DND, follow me, voicemail and whether a message was left, queues, feature codes, number translation, route and gateway, how it ended and who hung up.
+   >   - **Storage:** steps live in `call_events`, keyed by the call's UUID.
+   >   - **Who logs what:** the ESL modules log their own decisions. Call record intake adds what FreeSWITCH saw: the start, XML dialplan transfers (time conditions, call flows), the route and gateway, the end.
+   >   - **Merging:** FreeSWITCH steps a module already describes are dropped when the journey is read (`models.MergeJourney`), since the two arrive separately.
+   >   - **Timing:** module steps are stamped on FreeSWITCH's clock (`SyncSwitchClock`), so skew between machines can't reorder a journey.
+   >   - **Retention:** steps are pruned with their call records.
+   >   - **UI:** `GET /cdr/:id/journey`. The call history rows expand to the journey plus a summary (connected after, talk time, why it ended, call ID). This replaces the old details modal, which showed placeholder codec/MOS data and a fake player. The table scrolls sideways instead of clipping columns.
+   > - **Call-handling bugs the journeys exposed, fixed:**
+   >   - **IVR:** the IVR hung up every call after sending it to a destination (key 1 → ring group dropped the call).
+   >   - **Ring group no-answer:** the ring group's no-answer destination re-entered the ring group (`ring_group_uuid` stayed set) and then dropped.
+   >   - **Hand-offs:** a module handing a call to another module could drop it when its socket closed after the next one had started; FreeSWITCH clears the channel's "controlled" flag. All transfers between modules now go through `esl.Call.HandOff`, which lets go of the socket at once.
+   >   - **Ring group after hang-up:** a ring group no longer routes a caller who has already hung up.
+   > - **Tested live:**
+   >   - number → IVR → key 1 → ring group → 1002 answers;
+   >   - the same with nobody answering → the group's no-answer destination rings 1001;
+   >   - 1005 → 1002 over SIP (1002 hangs up first);
+   >   - busy → voicemail with no message;
+   >   - an international call with no route;
+   >   - `*67` → number translation → Long Distance route via the loop-back gateway.
+   > - **Not covered:**
+   >   - Calls transferred by a phone (blind or attended) don't link their two records.
+   >   - Ring group members on loopback/external legs show the number, not a name.
+   >   - Journeys for calls made before this change are empty.
+   >   - The leftover MOS/PDD columns still show zeros.
+   >
    > **`*67` and `*69` (2026-12-22): done.**
    > - **`*67` + number** (or `*67` alone, which asks for the number) calls without showing the caller's number. The number then goes through the dialplan as if dialled, so translation, permissions and routes apply.
    >   - Carriers get the real number in P-Asserted-Identity with `Privacy: id` (RFC 3325), which billing and E911 need. From and the display name say Anonymous.
@@ -641,7 +671,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - **Not covered:**
    >   - Calls to a ring group don't set its members' last caller.
    >   - `*69` doesn't announce the number before dialling.
-   > - **Found, not fixed:** call records store a dialled `+` as a space (" 442071234567"; the upload is decoded twice). Calls from extensions to outside numbers are recorded as "inbound".
+   > - **Found, then fixed (2026-12-22, below):** call records stored a dialled `+` as a space, and outside calls as "inbound".
    >
    > **Number translation and tenant country (2026-12-21): done.** Routes, the international rule and incoming number matching all assumed North American dialling, and carrier routes couldn't match a number dialled with `+`.
    > - **Country** is a tenant setting (Tenant Settings → General; `models.Countries`: 19 countries, the US by default). Each country has its calling code, international prefix (011, 00, 0011) and national number format.

@@ -434,6 +434,7 @@ export const voicemailAPI = {
 export const cdrAPI = {
     list: (params) => api.get('/cdr', { params }),
     get: (id) => api.get(`/cdr/${id}`),
+    journey: (id) => api.get(`/cdr/${id}/journey`),
     export: (params) => api.get('/cdr/export', { params, responseType: 'blob' }),
 }
 

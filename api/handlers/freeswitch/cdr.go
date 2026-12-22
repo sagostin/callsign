@@ -36,6 +36,7 @@ type XMLChannelData struct {
 type XMLVariables struct {
 	UUID              string `xml:"uuid"`
 	Direction         string `xml:"direction"`
+	CallDirection     string `xml:"call_direction"` // set by the public dialplan
 	CallerIDName      string `xml:"caller_id_name"`
 	CallerIDNumber    string `xml:"caller_id_number"`
 	DestinationNumber string `xml:"destination_number"`
@@ -56,8 +57,14 @@ type XMLVariables struct {
 	Context           string `xml:"context"`
 	SIPProfileName    string `xml:"sofia_profile_name"`
 	GatewayName       string `xml:"sip_gateway_name"`
-	CallcenterQueue   string `xml:"cc_queue"`
-	SIPResponseCode   string `xml:"sip_term_status"`
+	// Set by the dialplan's outbound routes before they bridge.
+	RouteName       string `xml:"callsign_route"`
+	RouteGateway    string `xml:"callsign_gateway"`
+	RouteSentAs     string `xml:"callsign_route_dest"`
+	CallcenterQueue string `xml:"cc_queue"`
+	SIPResponseCode string `xml:"sip_term_status"`
+	// Who ended the call: recv_bye (the caller), send_bye, recv_cancel...
+	HangupDisposition string `xml:"sip_hangup_disposition"`
 
 	// Timestamps (seconds and microseconds since the epoch)
 	StartEpoch   string `xml:"start_epoch"`
@@ -85,10 +92,11 @@ type XMLCallerProfile struct {
 }
 
 type XMLTimes struct {
-	CreatedTime  string `xml:"created_time"`
-	AnsweredTime string `xml:"answered_time"`
-	BridgeTime   string `xml:"bridged_time"`
-	HangupTime   string `xml:"hangup_time"`
+	CreatedTime        string `xml:"created_time"`
+	ProfileCreatedTime string `xml:"profile_created_time"`
+	AnsweredTime       string `xml:"answered_time"`
+	BridgeTime         string `xml:"bridged_time"`
+	HangupTime         string `xml:"hangup_time"`
 }
 
 // HandleXMLCDR processes incoming CDR posts from FreeSWITCH mod_xml_cdr
@@ -142,6 +150,7 @@ func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
 	}).Info("CDR: received and stored")
 
 	completeCallRecordings(h.DB, record)
+	h.recordCallJourney(record, xmlCDR)
 
 	// Return 200 OK to indicate successful receipt
 	return c.SendStatus(http.StatusOK)
@@ -300,12 +309,6 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 	progressSec := parseInt(vars.ProgressSec)
 	progressMedia := parseInt(vars.ProgressMediaSec)
 
-	// Determine direction
-	direction := models.CallDirectionInbound
-	if urlDecode(vars.Direction) == "outbound" || urlDecode(xmlCDR.ChannelData.Direction) == "outbound" {
-		direction = models.CallDirectionOutbound
-	}
-
 	// Check for recording
 	recorded := vars.RecordPath != ""
 
@@ -319,18 +322,32 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 	// caller profiles. FreeSWITCH lists callflows newest first, so the last one
 	// is what the call started as (the dialed number before any transfer).
 	callerName, callerNum, destNum := urlDecode(vars.CallerIDName), urlDecode(vars.CallerIDNumber), urlDecode(vars.DestinationNumber)
+	callContext := urlDecode(vars.Context)
 	if n := len(xmlCDR.Callflow); n > 0 {
 		first := xmlCDR.Callflow[n-1].CallerProfile
+		// Caller profiles are plain text, not URL-encoded.
 		if callerName == "" {
-			callerName = urlDecode(first.CallerIDName)
+			callerName = first.CallerIDName
 		}
 		if callerNum == "" {
-			callerNum = urlDecode(first.CallerIDNumber)
+			callerNum = first.CallerIDNumber
 		}
 		if destNum == "" {
-			destNum = urlDecode(first.DestinationNumber)
+			destNum = first.DestinationNumber
+		}
+		// Where the call entered: "public" for a call on a number.
+		if callContext == "" {
+			callContext = first.Context
 		}
 	}
+
+	gateway := urlDecode(vars.GatewayName)
+	if gateway == "" {
+		gateway = urlDecode(vars.RouteGateway) // the carrier refused: no sip_gateway_name
+	}
+	// The PBX's direction, not the FreeSWITCH leg's.
+	direction := models.CallDirectionOf(urlDecode(vars.CallDirection), callContext,
+		gateway, urlDecode(vars.LastBridgeTo), callerNum, destNum)
 
 	return &models.CallRecord{
 		UUID:              callUUID,
@@ -351,10 +368,10 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 		ProgressSec:       progressSec,
 		ProgressMedia:     progressMedia,
 		Direction:         direction,
-		Context:           urlDecode(vars.Context),
+		Context:           callContext,
 		HangupCause:       urlDecode(vars.HangupCause),
 		SIPCode:           sipCode,
-		GatewayName:       urlDecode(vars.GatewayName),
+		GatewayName:       gateway,
 		SIPProfileName:    urlDecode(vars.SIPProfileName),
 		Recorded:          recorded,
 		RecordingPath:     urlDecode(vars.RecordPath),
@@ -364,9 +381,11 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 	}
 }
 
-// Helper functions
+// urlDecode decodes a CDR variable. FreeSWITCH encodes them with %XX
+// (%2B for +, %20 for space), so a literal + stays a + (QueryUnescape
+// turned +44… into " 44…").
 func urlDecode(s string) string {
-	if decoded, err := url.QueryUnescape(s); err == nil {
+	if decoded, err := url.PathUnescape(s); err == nil {
 		return decoded
 	}
 	return s

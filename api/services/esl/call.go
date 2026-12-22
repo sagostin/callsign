@@ -267,6 +267,18 @@ func (c *Call) Close() {
 	})
 }
 
+// HandOff sends the call on with app (a transfer) and lets go of it at
+// once: the module is done with the call. The socket must close before the
+// destination's own socket app starts. FreeSWITCH clears the channel's
+// "controlled" flag when an outbound socket closes, which ends whatever
+// socket app is running then: closing after the next module had picked
+// the call up hung the call up (a ring group's no-answer destination,
+// *69, speed dial to an extension).
+func (c *Call) HandOff(app, arg string) {
+	c.Execute(app, arg, false)
+	c.Close()
+}
+
 // BridgeResult reduces a finished bridge to the cause modules switch on:
 // "SUCCESS" when the call was answered, otherwise the failure cause
 // (USER_BUSY, NO_ANSWER, USER_NOT_REGISTERED, ...). ev and err are what
