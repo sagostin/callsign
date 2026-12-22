@@ -1,0 +1,69 @@
+// Shared state for create/edit forms: unsaved-change tracking and inline
+// validation. Used with components/forms/FormPage, FormSection and FormField.
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
+
+const snapshot = (value) => JSON.stringify(value ?? null)
+
+// Tracks whether `source` (a ref or getter) has changed since the last
+// markClean(). Call markClean() once the record has loaded and again after a
+// successful save. With `guard` on (the default) leaving the page — by route
+// change or closing the tab — asks first while there are unsaved changes.
+export function useUnsavedChanges(source, { guard = true, message = 'You have unsaved changes. Leave without saving?' } = {}) {
+  const read = typeof source === 'function' ? source : () => source.value
+  const baseline = ref(snapshot(read()))
+  const dirty = computed(() => snapshot(read()) !== baseline.value)
+
+  const markClean = () => { baseline.value = snapshot(read()) }
+
+  if (guard) {
+    onBeforeRouteLeave(() => {
+      if (!dirty.value) return true
+      return window.confirm(message)
+    })
+    const onUnload = (e) => {
+      if (!dirty.value) return
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    onMounted(() => window.addEventListener('beforeunload', onUnload))
+    onBeforeUnmount(() => window.removeEventListener('beforeunload', onUnload))
+  }
+
+  // For modals: ask before throwing away edits. Returns true when it is OK to close.
+  const confirmDiscard = () => !dirty.value || window.confirm(message)
+
+  return { dirty, markClean, confirmDiscard }
+}
+
+// Inline validation. `rules` returns { field: 'message' | '' }. Errors stay
+// hidden until the first validate() (the first save attempt), so a fresh form
+// isn't covered in red; after that they update as the user types.
+export function useFormErrors(rules) {
+  const attempted = ref(false)
+  const all = computed(() => {
+    const out = {}
+    for (const [k, v] of Object.entries(rules() || {})) if (v) out[k] = v
+    return out
+  })
+  const errors = computed(() => (attempted.value ? all.value : {}))
+  const count = computed(() => Object.keys(all.value).length)
+  const isValid = computed(() => count.value === 0)
+
+  // Marks the form as submitted; returns whether it may be saved. Moves focus
+  // to the first field in error (by its [data-field] or #id).
+  function validate() {
+    attempted.value = true
+    if (count.value === 0) return true
+    const first = Object.keys(all.value)[0]
+    requestAnimationFrame(() => {
+      const el = document.querySelector(`[data-field="${first}"] :is(input, select, textarea)`) || document.getElementById(first)
+      el?.focus?.()
+    })
+    return false
+  }
+
+  const reset = () => { attempted.value = false }
+
+  return { errors, count, isValid, validate, reset }
+}
