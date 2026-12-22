@@ -66,6 +66,8 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		EffectiveCallerIDNumber string `json:"effective_caller_id_number"`
 		OutboundCallerIDName    string `json:"outbound_caller_id_name"`
 		OutboundCallerIDNumber  string `json:"outbound_caller_id_number"`
+		EmergencyCallerIDName   string `json:"emergency_caller_id_name"`
+		EmergencyCallerIDNumber string `json:"emergency_caller_id_number"`
 		// The admin extension page sends these names.
 		DirectoryFirstName string `json:"directory_first_name"`
 		DirectoryLastName  string `json:"directory_last_name"`
@@ -90,6 +92,11 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 
 	tenantID := middleware.GetTenantID(c)
 
+	input.OutboundCallerIDNumber = strings.TrimSpace(input.OutboundCallerIDNumber)
+	input.EmergencyCallerIDNumber = strings.TrimSpace(input.EmergencyCallerIDNumber)
+	if !models.ValidCallerIDNumber(input.OutboundCallerIDNumber) || !models.ValidCallerIDNumber(input.EmergencyCallerIDNumber) {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Caller ID numbers must be digits, optionally starting with +"})
+	}
 	input.TollAllow = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(input.TollAllow), " ", ""))
 	if !models.ValidTollAllow(input.TollAllow) {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Call classes must be names separated by commas, such as local,domestic"})
@@ -162,6 +169,8 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		EffectiveCallerIDNumber: input.Extension,
 		OutboundCallerIDName:    input.OutboundCallerIDName,
 		OutboundCallerIDNumber:  input.OutboundCallerIDNumber,
+		EmergencyCallerIDName:   strings.TrimSpace(input.EmergencyCallerIDName),
+		EmergencyCallerIDNumber: input.EmergencyCallerIDNumber,
 		VoicemailEnabled:        voicemailOn,
 		VoicemailPassword:       input.VoicemailPin,
 		VoicemailMailTo:         email,
@@ -289,6 +298,9 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		ForwardNoAnswerEnabled     *bool   `json:"forward_no_answer_enabled"`
 		ForwardNoAnswerDestination *string `json:"forward_no_answer_destination"`
 
+		EmergencyCallerIDName   *string `json:"emergency_caller_id_name"`
+		EmergencyCallerIDNumber *string `json:"emergency_caller_id_number"`
+
 		// Call permissions, used when the extension has no profile.
 		TollAllow      *string `json:"toll_allow"`
 		RecordInbound  *bool   `json:"record_inbound"`
@@ -310,6 +322,15 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		h.DB.Model(&models.ExtensionProfile{}).Where("id = ? AND tenant_id = ?", *input.ProfileID, ext.TenantID).Count(&n)
 		if n == 0 {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "That extension profile doesn't exist"})
+		}
+	}
+	for label, v := range map[string]*string{"Outbound caller ID number": input.OutboundCallerIDNumber,
+		"Emergency caller ID number": input.EmergencyCallerIDNumber} {
+		if v != nil {
+			*v = strings.TrimSpace(*v)
+			if !models.ValidCallerIDNumber(*v) {
+				return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": label + " must be digits, optionally starting with +"})
+			}
 		}
 	}
 	if input.TollAllow != nil {
@@ -399,6 +420,12 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	}
 	if input.TollAllow != nil {
 		ext.TollAllow = *input.TollAllow
+	}
+	if input.EmergencyCallerIDName != nil {
+		ext.EmergencyCallerIDName = strings.TrimSpace(*input.EmergencyCallerIDName)
+	}
+	if input.EmergencyCallerIDNumber != nil {
+		ext.EmergencyCallerIDNumber = *input.EmergencyCallerIDNumber
 	}
 	if input.RecordInbound != nil {
 		ext.RecordInbound = *input.RecordInbound

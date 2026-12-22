@@ -173,6 +173,7 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 	// here, before any route (system, tenant or raw dialplan) can bridge.
 	if req.Context != "public" {
 		b.WriteString(callClassGuard)
+		b.WriteString(callerIDStep())
 	}
 
 	// 1. First, add global dialplans (lowest order, highest priority)
@@ -1159,13 +1160,7 @@ func (h *FSHandler) buildOutboundRouteDialplans(req *XMLCurlRequest) string {
 			// Custom dial string pattern
 			pattern = route.DialString
 		} else {
-			// Build from digit prefix/min/max
-			if route.DigitPrefix != "" {
-				digitRange := fmt.Sprintf("{%d,%d}", route.DigitMin-len(route.DigitPrefix), route.DigitMax-len(route.DigitPrefix))
-				pattern = fmt.Sprintf("^%s(\\d%s)$", route.DigitPrefix, digitRange)
-			} else {
-				pattern = fmt.Sprintf("^(\\d{%d,%d})$", route.DigitMin, route.DigitMax)
-			}
+			pattern = outboundRoutePattern(route.DigitPrefix, route.DigitMin, route.DigitMax, route.StripDigits)
 		}
 
 		b.WriteString(fmt.Sprintf(`      <extension name="outbound_%s" continue="true">`, xmlEscape(route.Name)))
@@ -1189,13 +1184,8 @@ func (h *FSHandler) buildOutboundRouteDialplans(req *XMLCurlRequest) string {
 		b.WriteString(`          <action application="set" data="continue_on_fail=true"/>`)
 		b.WriteString("\n")
 
-		// Build the bridge destination
-		// $1 is the captured digits from the regex
+		// $1 is the dialled number less the route's Strip Digits.
 		dialDest := "$1"
-		if route.StripDigits > 0 {
-			// Stripping is handled by regex capture group
-			dialDest = "$1"
-		}
 		if route.PrependDigits != "" {
 			dialDest = route.PrependDigits + dialDest
 		}
@@ -1423,3 +1413,48 @@ const callClassGuard = `      <extension name="call_class_guard_outbound" contin
         </condition>
       </extension>
 `
+
+// callerIDStep presents the caller's outbound caller ID on calls to outside
+// numbers (7+ digits, or +), and the emergency callback number on
+// emergency calls, instead of the extension number. The directory resolves
+// both (models.OutboundCallerIDOf, models.EmergencyCallerIDOf); callers
+// without them (calls the PBX forwards) keep their caller ID.
+func callerIDStep() string {
+	emergency := "^(" + strings.Join(models.EmergencyNumbers, "|") + ")$"
+	var b strings.Builder
+	step := func(name, varName, dest, target string) {
+		b.WriteString(fmt.Sprintf(`      <extension name="%s" continue="true">`+"\n", name))
+		b.WriteString(fmt.Sprintf(`        <condition field="${%s}" expression="^.+$"/>`+"\n", varName))
+		b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="%s">`+"\n", xmlEscape(dest)))
+		b.WriteString(fmt.Sprintf(`          <action application="set" data="%s=${%s}"/>`+"\n", target, varName))
+		b.WriteString(`        </condition>` + "\n")
+		b.WriteString(`      </extension>` + "\n")
+	}
+	outside := `^\+?\d{7,}$`
+	step("outbound_caller_id_number", "outbound_caller_id_number", outside, "effective_caller_id_number")
+	step("outbound_caller_id_name", "outbound_caller_id_name", outside, "effective_caller_id_name")
+	// Emergency last, so it wins.
+	step("emergency_caller_id_number", "emergency_caller_id_number", emergency, "effective_caller_id_number")
+	step("emergency_caller_id_name", "emergency_caller_id_name", emergency, "effective_caller_id_name")
+	return b.String()
+}
+
+// outboundRoutePattern matches numbers of minLen..maxLen digits (prefix
+// included) that start with prefix, capturing the number without its
+// first strip digits, as call control's routing sends it. The prefix is
+// kept unless strip removes it: a 911 route sends 911, a 1+ route the 1.
+func outboundRoutePattern(prefix string, minLen, maxLen, strip int) string {
+	clamp := func(n int) int {
+		if n < 0 {
+			return 0
+		}
+		return n
+	}
+	p := regexp.QuoteMeta(prefix)
+	lo, hi := clamp(minLen-len(prefix)), clamp(maxLen-len(prefix))
+	if strip <= len(prefix) {
+		return fmt.Sprintf(`^%s(%s\d{%d,%d})$`, regexp.QuoteMeta(prefix[:strip]), regexp.QuoteMeta(prefix[strip:]), lo, hi)
+	}
+	k := strip - len(prefix)
+	return fmt.Sprintf(`^%s\d{%d}(\d{%d,%d})$`, p, k, clamp(lo-k), clamp(hi-k))
+}
