@@ -91,6 +91,11 @@ func main() {
 		logManager.Warn("STARTUP", "Failed to migrate voicemail feature codes: "+err.Error(), nil)
 		log.Warnf("Failed to migrate voicemail feature codes: %v", err)
 	}
+	// *67 hides caller ID and *69 calls back, as on any North American
+	// phone; call flows move to *28.
+	if err := models.MigrateCallerIDFeatureCodes(db); err != nil {
+		log.Errorf("Caller ID feature code migration failed: %v", err)
+	}
 	if err := models.MigrateFeatureCodeFunctions(db); err != nil {
 		logManager.Warn("STARTUP", "Failed to migrate feature codes: "+err.Error(), nil)
 		log.Warnf("Failed to migrate feature codes: %v", err)

@@ -2,6 +2,7 @@ package models
 
 import (
 	"fmt"
+	"strings"
 
 	log "github.com/sirupsen/logrus"
 	"gorm.io/gorm"
@@ -27,6 +28,7 @@ const (
 	FCModuleSpeedDial   FeatureCodeModule = "speed_dial"
 	FCModuleConference  FeatureCodeModule = "conference"
 	FCModuleQueue       FeatureCodeModule = "queue"
+	FCModuleCallerID    FeatureCodeModule = "caller_id"
 )
 
 // featureCodeTemplate defines a single code within a module
@@ -67,6 +69,16 @@ var allModules = []moduleDefinition{
 		},
 	},
 	{
+		Module:      FCModuleCallerID,
+		Label:       "Caller ID",
+		Description: "Hide caller ID on one call, call back the last caller",
+		Templates: []featureCodeTemplate{
+			{Code: "*67", CodeRegex: `^\*67(\d+)$`, Name: "Hide Caller ID", Action: FCActionCallerIDBlock, Function: FnCallerIDBlock,
+				Params: FeatureParams{"number": "from_digits"}, Order: 15},
+			{Code: "*69", Name: "Call Return", Action: FCActionCallReturn, Function: FnCallReturn, Order: 16},
+		},
+	},
+	{
 		Module:      FCModuleCallForward,
 		Label:       "Call Forwarding",
 		Description: "Enable/disable unconditional call forwarding",
@@ -89,7 +101,9 @@ var allModules = []moduleDefinition{
 		Label:       "Call Flow / Day-Night",
 		Description: "Toggle day/night mode for call routing",
 		Templates: []featureCodeTemplate{
-			{Code: "*67", Name: "Toggle Call Flow", Action: FCActionCallFlowToggle, Order: 40},
+			// *67 is "hide my number" on North American phones (see
+			// FCModuleCallerID), so call flows switch on *28.
+			{Code: "*28", Name: "Toggle Call Flow", Action: FCActionCallFlowToggle, Order: 40},
 		},
 	},
 	{
@@ -419,4 +433,38 @@ func MigrateFeatureCodeFunctions(db *gorm.DB) error {
 		log.Infof("Feature codes: %d moved to typed functions", moved)
 	}
 	return nil
+}
+
+// MigrateCallerIDFeatureCodes gives every tenant *67 (hide caller ID) and
+// *69 (call return), once. Call flows used to switch on *67; they move to
+// *28 unless the tenant already uses *28, in which case *67 stays theirs.
+func MigrateCallerIDFeatureCodes(db *gorm.DB) error {
+	return RunOnce(db, "feature_codes_caller_id_v1", func(tx *gorm.DB) error {
+		var tenants []Tenant
+		if err := tx.Select("id").Find(&tenants).Error; err != nil {
+			return err
+		}
+		for _, t := range tenants {
+			var flows []FeatureCode
+			tx.Where("tenant_id = ? AND code = ? AND action = ?", t.ID, "*67", FCActionCallFlowToggle).Find(&flows)
+			var taken int64
+			tx.Model(&FeatureCode{}).Where("tenant_id = ? AND code = ?", t.ID, "*28").Count(&taken)
+			for _, fc := range flows {
+				if taken > 0 {
+					break
+				}
+				up := map[string]interface{}{"code": "*28"}
+				if fc.CodeRegex != "" {
+					up["code_regex"] = strings.ReplaceAll(fc.CodeRegex, `\*67`, `\*28`)
+				}
+				if err := tx.Model(&FeatureCode{}).Where("id = ?", fc.ID).UpdateColumns(up).Error; err != nil {
+					return err
+				}
+			}
+			if err := ProvisionFeatureCodes(tx, t.ID, []FeatureCodeModule{FCModuleCallerID}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

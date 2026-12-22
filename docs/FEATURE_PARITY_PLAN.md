@@ -32,7 +32,7 @@ Consequences you can hit today:
   - Call control still falls back to voicemail on no-answer/busy (6 sites in `callcontrol/service.go`).
   - "Voicemail" is still offered as a destination in IVRs, time conditions, inbound routes and ring groups.
 - **Codes that make no sense when dialled.** `*1`/`*2` (blind/attended transfer) and `*82`/`*83` (record on/off) are *in-call* actions, but they are seeded as dialable codes. `*1`/`*2` have no `TransferDest`, so dialling them answers and hangs up (`featurecodes/custom.go:13`). There is no `bind_meta_app` / `bind_digit_action` anywhere, so no in-call DTMF features exist at all.
-- **`*67` is "Toggle Call Flow".** In North America `*67` is the caller-ID privacy code users expect. FusionPBX uses `*67` for privacy and `*30x`-style codes for call flows.
+- ✔ **`*67` was "Toggle Call Flow".** In North America `*67` is the caller-ID privacy code users expect. Fixed 2026-12-22: call flows switch on `*28`, and `*67` hides caller ID.
 - **Settings have no inheritance.** `Tenant.Settings` is an untyped JSONB blob. There is no FusionPBX-style *Default → Domain → User* settings layer, so "what does this tenant get by default" is answered by seed code, not data.
 
 ## 2. Target design
@@ -183,7 +183,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | mod_callcenter reload; agent status toggle code (FusionPBX `*22`); tier editor; agent wallboard |
 | IVR Menus | IVR (XML options) + visual flow editor | ✅ | One engine (step 7): every menu is a flow graph run by the ESL IVR module. Speech input needs an ASR module and is hidden from the editor |
 | Time Conditions | TimeConditions + Holidays | 🟡 | `break="never"` bug, time zones, only first rule saved |
-| Call Flows (day/night toggle) | CallFlows, `*67` | 🟡 | Toggle writes missing columns; move off `*67`; BLF lamp per flow |
+| Call Flows (day/night toggle) | CallFlows, `*28` | 🟡 | Toggle writes missing columns; moved off `*67` (2026-12-22); BLF lamp per flow |
 | Destinations (inbound DIDs) | Routing / NumberForm | 🟡 | Broken today (review); move to server-generated actions |
 | Outbound routes / dialplan manager | Routing, GlobalDialPlans | 🟡 | toll_allow, outbound and emergency caller ID are applied, and routes send the dialled number (2026-12-21). Still open: a class field in the route form, `caller-id-in-from` per gateway |
 | Conference Center / Conferences | Conferences, ConferenceConsole | 🟡 | Conference profiles routes missing; portal "create meeting" now 403 |
@@ -199,7 +199,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Hot desking | — | ❌ | Log in to any phone as your extension |
 | Eavesdrop / whisper / barge | — | ❌ | `*33<ext>` with permission check |
 | Dial-by-name directory | — | ❌ | `*411` / IVR option |
-| Last-call return / CLIR | — | ❌ | `*69`, `*67` privacy |
+| Last-call return / CLIR | Feature codes | ✅ | `*69` call return, `*67` hide caller ID (2026-12-22) |
 | DISA | — | ❌ | Low priority, permission-gated |
 | Echo / MOH / tone tests | — | ❌ | Trivial, useful for support |
 | Emergency (E911) notification | Locations | 🔲 | Not in routing; email/SMS on 911 dial |
@@ -574,7 +574,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > **Left open:**
    > - Test data has two "Main menu" IVRs on 8000 in tenant 1 from before the clash check.
    > - IVR table mode (6.2 item 9) isn't built.
-8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop, hot desking, directory, `*69`/`*67`, email templates, number translations (done), fax receive, backups.
+8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop, hot desking, directory, `*69`/`*67` (done), email templates, number translations (done), fax receive, backups.
    > **Pickup groups (2026-12-21): done.** Checked with tests and live calls.
    > - **Before:** neither pickup code could work. `*8` ran `pickup <own ext>@domain`, but no call was ever offered under that key. `**<ext>` passed `ext@domain` to `intercept`, which takes a channel UUID. Nothing in the UI set an extension's groups.
    > - **Now:** both codes find the longest-ringing call to the target extensions in the caller's domain (by `presence_id`), then run `intercept -bleg` on it. The ringing phones stop with PICKED_OFF, and the caller is bridged to whoever dialled the code. Both ESL sockets stay open until the call ends; closing either one would hang the call up.
@@ -624,6 +624,25 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - Number groups' default gateway, gateway priorities and routing rules are hidden (`groupCallRouting` in SystemRoutes.vue): nothing routes calls by them. Wiring them in, for per-number carrier choice, is a follow-up; until then carrier routes decide.
    >   - Signed-in portal sessions stay valid until they expire.
    >
+   > **`*67` and `*69` (2026-12-22): done.**
+   > - **`*67` + number** (or `*67` alone, which asks for the number) calls without showing the caller's number. The number then goes through the dialplan as if dialled, so translation, permissions and routes apply.
+   >   - Carriers get the real number in P-Asserted-Identity with `Privacy: id` (RFC 3325), which billing and E911 need. From and the display name say Anonymous.
+   >   - Emergency numbers are never hidden.
+   >   - `featurecodes.handleCallerIDBlock`; the dialplan's caller ID step hides the name.
+   > - **`*69`** calls whoever last called the caller's extension.
+   >   - Call control records the last caller as the extension starts to ring, even when DND sends the call elsewhere (`models.LastCaller`, one row per extension).
+   >   - Callers who withheld their number can't be called back.
+   >   - Only digits are ever dialled, so a caller ID spoofed as `*72…` can't run a feature code on the callee's line.
+   > - **Call flows** switch on `*28`. The migration (`MigrateCallerIDFeatureCodes`) moves each tenant's `*67` call-flow code to `*28` and adds `*67`/`*69`. A tenant already using `*28` keeps `*67` for its call flow. Each call flow's own code (`*30…`) and its BLF lamp are unchanged.
+   > - **Also fixed:** the feature code module hung up every call when a handler returned, which cut off codes that hand the call on. Go to, speed dial and conference join were affected, not only `*67`/`*69`. A handler that transfers now keeps the call up (`transferTo`).
+   > - **Tested live:**
+   >   - `*6714155550199` through the loop-back gateway sent `From: "Anonymous"`, `Privacy: id` and the number in P-Asserted-Identity. A plain call afterwards was unchanged.
+   >   - After 1001 called 1005, `*69` from 1005 rang 1001. With no caller recorded it played "cannot be completed".
+   > - **Not covered:**
+   >   - Calls to a ring group don't set its members' last caller.
+   >   - `*69` doesn't announce the number before dialling.
+   > - **Found, not fixed:** call records store a dialled `+` as a space (" 442071234567"; the upload is decoded twice). Calls from extensions to outside numbers are recorded as "inbound".
+   >
    > **Number translation and tenant country (2026-12-21): done.** Routes, the international rule and incoming number matching all assumed North American dialling, and carrier routes couldn't match a number dialled with `+`.
    > - **Country** is a tenant setting (Tenant Settings → General; `models.Countries`: 19 countries, the US by default). Each country has its calling code, international prefix (011, 00, 0011) and national number format.
    > - **Translation:** every outside number an extension dials becomes E.164 before anything else sees it. For a US tenant 4155550100, 14155550100 and +14155550100 are all +14155550100, and 011 44… is +44…. For a UK tenant 020… is +4420… and 00 1… is +1…. Extensions, feature codes, emergency and other short numbers stay as dialled.
@@ -664,7 +683,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >
    > **Left open in this step:**
    > - Per-profile keys.
-   > - Eavesdrop, hot desking, directory, `*69`/`*67`, email templates, fax receive, backups.
+   > - Eavesdrop, hot desking, directory, email templates, fax receive, backups.
    > - Restarting a SIP profile from FreeSWITCH (`sofia profile internal restart`) left it stopped on the test stack, because the port was still held. This needs a look before the UI's profile-restart button is trusted.
 9. **Integrations, messaging and speech** — designs: `INTEGRATIONS_DESIGN.md` §10, `MESSAGING_CONNECTORS_DESIGN.md` §6, `SPEECH_PROVIDERS_DESIGN.md` §9. ✔ The two security fixes are done (2026-12-21; details in `INTEGRATIONS_DESIGN.md` §10 step 1). What they were:
    - Add an egress/SSRF guard to `webhook.call`.

@@ -32,6 +32,8 @@ const (
 	FCActionRecord         FeatureCodeAction = "record"
 	FCActionQueueLogin     FeatureCodeAction = "queue_login"
 	FCActionQueueLogout    FeatureCodeAction = "queue_logout"
+	FCActionCallerIDBlock  FeatureCodeAction = "caller_id_block"
+	FCActionCallReturn     FeatureCodeAction = "call_return"
 	FCActionConference     FeatureCodeAction = "conference"
 	FCActionCustom         FeatureCodeAction = "custom"
 	FCActionWebhook        FeatureCodeAction = "webhook"
