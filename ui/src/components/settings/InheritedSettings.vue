@@ -115,6 +115,7 @@ function fmt(s, v) {
 function from(source, name) {
   if (source === 'default') return 'the built-in default'
   if (source === 'profile') return name ? `the plan “${name}”` : 'the plan'
+  if (source === 'extension_profile') return name ? `the extension profile “${name}”` : 'its extension profile'
   return SCOPE_NAMES[source] || source
 }
 

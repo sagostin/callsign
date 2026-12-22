@@ -41,21 +41,29 @@ type EffectivePermissions struct {
 	RecordInbound  bool
 	RecordOutbound bool
 	Monitor        bool   // may eavesdrop / whisper / barge
+	ForwardOutside bool   // may forward calls outside the PBX
 	Source         string // "profile" or "extension"
+	// Profile-only: feature codes it may not use, and its ring time.
+	DisabledFeatureCodes []uint
+	RingTimeout          *int
 }
 
 // EffectivePermissionsOf resolves an extension's permissions.
 func EffectivePermissionsOf(db *gorm.DB, ext *Extension) EffectivePermissions {
 	if ext.ProfileID != nil {
 		var p ExtensionProfile
-		if db.Select("id", "permissions").First(&p, *ext.ProfileID).Error == nil {
+		if db.Select("id", "permissions", "call_handling").First(&p, *ext.ProfileID).Error == nil {
 			return EffectivePermissions{
 				TollAllow:      TollAllowFor(p.Permissions.Outbound, p.Permissions.International),
 				Portal:         p.Permissions.Portal,
 				RecordInbound:  p.Permissions.Recording,
 				RecordOutbound: p.Permissions.Recording,
 				Monitor:        p.Permissions.Monitor,
+				ForwardOutside: p.Permissions.ForwardOutside == nil || *p.Permissions.ForwardOutside,
 				Source:         "profile",
+
+				DisabledFeatureCodes: p.Permissions.DisabledFeatureCodes,
+				RingTimeout:          p.CallHandling.RingTimeout,
 			}
 		}
 	}
@@ -65,6 +73,7 @@ func EffectivePermissionsOf(db *gorm.DB, ext *Extension) EffectivePermissions {
 		RecordInbound:  ext.RecordInbound,
 		RecordOutbound: ext.RecordOutbound,
 		Monitor:        ext.MonitorCalls,
+		ForwardOutside: true,
 		Source:         "extension",
 	}
 }

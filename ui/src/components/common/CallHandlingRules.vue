@@ -115,27 +115,26 @@
               <h4>Conditions (Additional Filters)</h4>
               <button class="btn-small" @click="addCondition">+ Add Condition</button>
             </div>
-            <p class="help-text">Optional: Only apply this rule when all conditions match.</p>
+            <p class="help-text">Optional: the rule applies only when all conditions match. Times and days are in the tenant's time zone. A condition that can't be read never matches.</p>
 
             <div class="conditions-list">
               <div class="condition-row" v-for="(cond, i) in form.conditions" :key="i">
-                <select v-model="cond.type" class="input-field">
-                  <option value="caller_id">Caller ID</option>
-                  <option value="caller_name">Caller Name</option>
-                  <option value="time_of_day">Time of Day</option>
-                  <option value="day_of_week">Day of Week</option>
-                  <option value="date_range">Date Range</option>
-                  <option value="holiday_list">Holiday List</option>
+                <select v-model="cond.type" class="input-field" @change="cond.op = OPS[cond.type][0].value; cond.value = ''">
+                  <option value="caller_id">Caller number</option>
+                  <option value="caller_name">Caller name</option>
+                  <option value="time_of_day">Time of day</option>
+                  <option value="day_of_week">Day of week</option>
+                  <option value="date_range">Date</option>
+                  <option value="holiday_list">Holiday list</option>
                 </select>
                 <select v-model="cond.op" class="input-field small">
-                  <option value="equals">equals</option>
-                  <option value="contains">contains</option>
-                  <option value="starts_with">starts with</option>
-                  <option value="regex">matches regex</option>
-                  <option value="in">is in list</option>
-                  <option value="between">between</option>
+                  <option v-for="o in OPS[cond.type] || []" :key="o.value" :value="o.value">{{ o.label }}</option>
                 </select>
-                <input v-model="cond.value" class="input-field flex-1" :placeholder="getConditionPlaceholder(cond.type)">
+                <select v-if="cond.type === 'holiday_list'" v-model="cond.value" class="input-field flex-1">
+                  <option value="">Choose a holiday list…</option>
+                  <option v-for="h in holidayLists" :key="h.id" :value="String(h.id)">{{ h.name }}</option>
+                </select>
+                <input v-else v-model="cond.value" class="input-field flex-1" :placeholder="getConditionPlaceholder(cond.type)">
                 <button class="btn-icon" @click="removeCondition(i)"><XIcon class="icon-sm" /></button>
               </div>
             </div>
@@ -197,17 +196,24 @@
               </div>
               <div class="form-group">
                 <label>Ring Timeout (seconds)</label>
-                <input type="number" v-model="form.action_params.ring_timeout" class="input-field small" placeholder="30">
+                <input type="number" v-model.number="form.action_params.ring_timeout" class="input-field small" placeholder="30">
               </div>
             </div>
 
             <div class="action-params" v-if="form.action_type === 'voicemail'">
               <div class="form-group">
-                <label>Voicemail Greeting</label>
-                <select v-model="form.action_params.greeting_id" class="input-field">
-                  <option value="">Default Greeting</option>
-                  <option value="busy">Busy Greeting</option>
-                  <option value="unavailable">Unavailable Greeting</option>
+                <label>Mailbox</label>
+                <input v-model="form.action_target" class="input-field" :placeholder="profileId ? 'Blank: the called extension\'s' : 'Blank: this extension\'s'">
+                <span class="help-text">Another mailbox number, such as a shared team mailbox.</span>
+              </div>
+            </div>
+            <div class="action-params" v-if="form.action_type === 'reject'">
+              <div class="form-group">
+                <label>Caller hears</label>
+                <select v-model="form.action_params.reject_reason" class="input-field">
+                  <option value="unavailable">Unavailable</option>
+                  <option value="busy">Busy</option>
+                  <option value="declined">Declined</option>
                 </select>
               </div>
             </div>
@@ -232,12 +238,12 @@
               </div>
               <div class="form-group" v-if="form.action_params.find_me_mode === 'sequential'">
                 <label>Delay Between Rings (seconds)</label>
-                <input type="number" v-model="form.action_params.find_me_delay" class="input-field small" placeholder="15">
+                <input type="number" v-model.number="form.action_params.find_me_delay" class="input-field small" placeholder="15">
               </div>
             </div>
 
             <div class="action-params" v-if="form.action_type === 'ring_devices'">
-              <p class="help-text">Override default device ringing:</p>
+              <p class="help-text">Ring only these kinds of device (only for "Any Incoming Call"). The extension's own login counts as a desk phone.</p>
               <div class="checkbox-row">
                 <label><input type="checkbox" v-model="form.action_params.ring_devices.softphone"> Softphone</label>
                 <label><input type="checkbox" v-model="form.action_params.ring_devices.desk_phone"> Desk Phone</label>
@@ -257,7 +263,8 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch, inject } from 'vue'
+import { holidaysAPI } from '@/services/api'
 import { moduleOptionVisible, moduleOptionLabel } from '@/services/modules'
 import {
   GripVertical as GripVerticalIcon,
@@ -281,6 +288,32 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['updated'])
+const toast = inject('toast', null)
+
+// Operators each condition understands (models/call_rules.go).
+const OPS = {
+  caller_id: [
+    { value: 'equals', label: 'is' }, { value: 'not_equals', label: 'is not' },
+    { value: 'starts_with', label: 'starts with' }, { value: 'ends_with', label: 'ends with' },
+    { value: 'contains', label: 'contains' }, { value: 'in', label: 'is one of' },
+    { value: 'not_in', label: 'is none of' }, { value: 'regex', label: 'matches regex' }
+  ],
+  time_of_day: [{ value: 'between', label: 'is between' }, { value: 'not_between', label: 'is outside' }],
+  day_of_week: [{ value: 'in', label: 'is one of' }, { value: 'not_in', label: 'is none of' }],
+  date_range: [{ value: 'between', label: 'is within' }, { value: 'not_between', label: 'is outside' }],
+  holiday_list: [{ value: 'in', label: 'is a holiday in' }, { value: 'not_in', label: 'is not a holiday in' }]
+}
+OPS.caller_name = OPS.caller_id
+const OP_LABELS = Object.fromEntries(Object.values(OPS).flat().map(o => [o.value, o.label]))
+const TYPE_LABELS = { caller_id: 'Caller number', caller_name: 'Caller name', time_of_day: 'Time', day_of_week: 'Day', date_range: 'Date', holiday_list: 'Date' }
+
+const holidayLists = ref([])
+async function loadHolidays() {
+  try {
+    const res = await holidaysAPI.list()
+    holidayLists.value = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : []
+  } catch { holidayLists.value = [] }
+}
 
 const rules = ref([])
 const showRuleModal = ref(false)
@@ -317,7 +350,7 @@ const hasAnyEvent = computed(() =>
 const dragIndex = ref(null)
 const dragOverIndex = ref(null)
 
-onMounted(() => loadRules())
+onMounted(() => { loadRules(); loadHolidays() })
 
 const getOwnerId = () => props.extensionId || props.profileId
 
@@ -344,6 +377,7 @@ const saveRule = async () => {
     emit('updated')
   } catch (e) {
     console.error('Failed to save rule', e)
+    toast?.error?.(e.response?.data?.error || e.message || 'Failed to save rule')
   }
 }
 
@@ -396,11 +430,11 @@ const addCondition = () => form.value.conditions.push({ type: 'caller_id', op: '
 const removeCondition = (i) => form.value.conditions.splice(i, 1)
 const getConditionPlaceholder = (type) => {
   const placeholders = {
-    caller_id: '+14155551234 or pattern',
+    caller_id: '+14155551234, or several separated by commas',
     caller_name: 'Name to match',
-    time_of_day: '09:00-17:00',
-    day_of_week: 'Mon,Tue,Wed,Thu,Fri',
-    date_range: '2025-01-01 to 2025-12-31',
+    time_of_day: '09:00-17:00 (22:00-06:00 runs past midnight)',
+    day_of_week: 'mon-fri, or sat,sun',
+    date_range: '2026-12-24 to 2027-01-02, or one date',
     holiday_list: 'Select holiday list'
   }
   return placeholders[type] || ''
@@ -426,7 +460,11 @@ const formatAction = (rule) => {
 }
 
 const formatCondition = (cond) => {
-  return `${cond.type} ${cond.op} ${cond.value}`
+  let value = cond.value
+  if (cond.type === 'holiday_list') {
+    value = holidayLists.value.find(h => String(h.id) === String(cond.value))?.name || cond.value
+  }
+  return `${TYPE_LABELS[cond.type] || cond.type} ${OP_LABELS[cond.op] || cond.op} ${value}`
 }
 
 watch(() => props.extensionId, loadRules)
@@ -501,7 +539,8 @@ watch(() => props.profileId, loadRules)
 
 /* Conditions */
 .conditions-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-.condition-row { display: flex; gap: 8px; align-items: center; }
+.condition-row { display: grid; grid-template-columns: 150px 140px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.condition-row .input-field { width: 100%; min-width: 0; }
 
 /* Action Selector */
 .action-selector { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }

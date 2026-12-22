@@ -46,6 +46,9 @@ func (ctx *callContext) dialTargets(dial string) string {
 		switch {
 		case leg == "":
 			continue
+		case strings.HasPrefix(leg, "${sofia_contact(") && strings.HasSuffix(leg, ")}"):
+			// One registration: an extension's own login, a device, an app.
+			names = append(names, ctx.who(strings.SplitN(strings.TrimSuffix(strings.TrimPrefix(leg, "${sofia_contact("), ")}"), "@", 2)[0]))
 		case parts[0] == "user" && len(parts) > 1:
 			names = append(names, ctx.who(strings.SplitN(parts[1], "@", 2)[0]))
 		case parts[0] == "loopback" && len(parts) > 1:

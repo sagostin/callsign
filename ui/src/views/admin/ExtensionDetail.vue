@@ -138,6 +138,11 @@
                 <XIcon v-else class="icon-xs" />
                 Portal Access
               </div>
+              <div class="perm-item" :class="{ enabled: currentProfile.permissions.forward_outside !== false }">
+                <CheckIcon v-if="currentProfile.permissions.forward_outside !== false" class="icon-xs" />
+                <XIcon v-else class="icon-xs" />
+                Forward Outside
+              </div>
               <div class="perm-item" :class="{ enabled: currentProfile.permissions.monitor }">
                 <CheckIcon v-if="currentProfile.permissions.monitor" class="icon-xs" />
                 <XIcon v-else class="icon-xs" />
@@ -285,7 +290,7 @@
 
       <div class="card">
         <h3>No Answer Action</h3>
-        <p class="help-text" style="margin-bottom: 16px;">What happens after all devices have been tried.</p>
+        <p class="help-text" style="margin-bottom: 16px;">What happens when nobody answers, if no rule and no "forward on no answer" (Forwarding tab) takes the call first.</p>
         
         <div class="form-group">
           <select v-model="callHandling.noAnswerAction" class="input-field">
@@ -296,8 +301,8 @@
           </select>
         </div>
         
-        <div class="form-group" v-if="callHandling.noAnswerAction === 'forward'">
-          <label>Forward To</label>
+        <div class="form-group" v-if="callHandling.noAnswerAction === 'forward' || callHandling.noAnswerAction === 'queue'">
+          <label>{{ callHandling.noAnswerAction === 'queue' ? 'Queue extension' : 'Forward To' }}</label>
           <input v-model="callHandling.forwardNumber" class="input-field" placeholder="(555) 555-1234">
         </div>
       </div>
@@ -321,6 +326,11 @@
       </div>
 
       <!-- Advanced Call Handling Rules -->
+      <p class="help-text rules-order">
+        How a call is handled, first match wins: this extension's rules below, then its own forwarding and follow me,
+        <template v-if="currentProfile">then the rules of its profile <strong>{{ currentProfile.name }}</strong>,</template>
+        then the no-answer action or voicemail.
+      </p>
       <CallHandlingRules 
         v-if="extension.id"
         :extensionId="extension.id" 
@@ -1502,4 +1512,5 @@ input:checked + .slider:before { transform: translateX(18px); }
 .mailbox-settings .help-text { margin-bottom: 12px; }
 .did-info { display: flex; gap: 10px; align-items: baseline; }
 .cid-warning { color: var(--warning, #b45309); margin: 0; }
+.rules-order { margin: 8px 0 4px; }
 </style>

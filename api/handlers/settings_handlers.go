@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"gorm.io/gorm"
 	"net/http"
 	"strconv"
 
@@ -128,9 +129,11 @@ func (h *Handler) GetExtensionInheritedSettings(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
 	}
 	own := map[string]interface{}{}
+	var ext models.Extension
+	found := false
 	if number != "" {
-		var ext models.Extension
 		if h.DB.Where("tenant_id = ? AND extension = ?", tenantID, number).First(&ext).Error == nil {
+			found = true
 			for k, v := range models.ExtensionOverrides(&ext) {
 				own[k] = v
 			}
@@ -142,7 +145,37 @@ func (h *Handler) GetExtensionInheritedSettings(c *fiber.Ctx) error {
 			}
 		}
 	}
-	return c.JSON(fiber.Map{"data": layers.WithExtension(own).All(models.SettingScopeExtension)})
+	all := layers.WithExtension(own).All(models.SettingScopeExtension)
+	if found {
+		applyProfileRingTime(h.DB, &ext, all)
+	}
+	return c.JSON(fiber.Map{"data": all})
+}
+
+// applyProfileRingTime shows the ring time an extension inherits from its
+// extension profile, which sits between the tenant and the extension.
+func applyProfileRingTime(db *gorm.DB, ext *models.Extension, all []models.EffectiveSetting) {
+	if ext.ProfileID == nil {
+		return
+	}
+	var p models.ExtensionProfile
+	if db.Select("id", "name", "call_handling").First(&p, *ext.ProfileID).Error != nil {
+		return
+	}
+	rt := p.CallHandling.RingTimeout
+	if rt == nil || *rt < 5 || *rt > 300 {
+		return
+	}
+	for i := range all {
+		s := &all[i]
+		if s.Module != models.SettingsCallHandling || s.Key != models.SetCHRingTimeout || s.LockedBy != "" {
+			continue
+		}
+		s.Inherited, s.InheritedSource = *rt, "extension_profile"
+		if s.Own == nil {
+			s.Value, s.Source, s.SourceName = *rt, "extension_profile", p.Name
+		}
+	}
 }
 
 // extensionSettingField maps a JSON field of an extension or mailbox to the

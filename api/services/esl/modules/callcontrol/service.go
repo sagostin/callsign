@@ -168,15 +168,27 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 		ctx.logger.Warnf("Last caller not recorded: %v", err)
 	}
 
+	// Call rules: the extension's own, then its settings, then its
+	// profile's, then the default (see models/call_rules.go).
+	er := s.loadRules(ctx, &ext)
+	own, prof := er.rules.Own, er.rules.Profile
+	const ownRule, profileRule = "this extension's rule", "its profile's rule"
+
 	// --- DND ---
 	if ext.DoNotDisturb {
-		ctx.logger.Info("DND active, routing to voicemail")
+		ctx.logger.Info("DND active")
+		ctx.step(models.StepDND, "Do not disturb is on", "")
+		if done, _ := s.applyRule(ctx, er, own, models.RuleUnavailable, ownRule); done {
+			return
+		}
+		if done, _ := s.applyRule(ctx, er, prof, models.RuleUnavailable, profileRule); done {
+			return
+		}
 		if ext.VoicemailEnabled && vmModuleOn(ctx, ext.TenantID) {
-			ctx.step(models.StepDND, "Do not disturb is on", "sent to voicemail")
 			ctx.conn.Execute("answer", "", true)
 			s.toVoicemail(ctx, ctx.dest)
 		} else {
-			ctx.step(models.StepDND, "Do not disturb is on", "caller hears busy")
+			ctx.step(models.StepBlocked, "Caller hears busy", "do not disturb")
 			ctx.conn.Execute("respond", "486 Busy Here", false)
 		}
 		return
@@ -184,26 +196,38 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 
 	// Record a call to this extension wherever it rings (forwarded,
 	// follow-me or the extension itself). Forwarding targets may start a
-	// recording of their own in resolveAndBridge.
+	// recording of their own in forwardTo.
 	s.recordIfNeeded(ctx, &ext, ctx.dest)
 
-	// --- Unconditional forwarding ---
-	if ext.ForwardAllEnabled && ext.ForwardAllDestination != "" {
-		ctx.logger.Infof("Forward all to %s", ext.ForwardAllDestination)
-		ctx.step(models.StepForward, "Forwarded to "+ctx.who(ext.ForwardAllDestination), "forward all calls")
-		s.resolveAndBridge(ctx, ext.ForwardAllDestination, 1)
+	// --- Any call: own rules, forward all, follow me, profile rules ---
+	dialString := fmt.Sprintf("user/%s@%s", ctx.dest, ctx.domain)
+	done, devices := s.applyRule(ctx, er, own, models.RuleAnyCall, ownRule)
+	if done {
 		return
 	}
-
-	// --- Follow-me: ring extension + external simultaneously ---
-	if ext.FollowMeEnabled && ext.FollowMeDestination != "" {
-		ctx.logger.Infof("Follow-me to %s", ext.FollowMeDestination)
-		ctx.step(models.StepForward, "Follow me is on", "also rings "+ext.FollowMeDestination)
-		s.handleFollowMe(ctx, &ext)
-		return
+	if devices == "" {
+		if ext.ForwardAllEnabled && ext.ForwardAllDestination != "" {
+			ctx.logger.Infof("Forward all to %s", ext.ForwardAllDestination)
+			ctx.step(models.StepForward, "Forwarded to "+ctx.who(ext.ForwardAllDestination), "forward all calls")
+			if s.forwardTo(ctx, &ext, ext.ForwardAllDestination, 0, 1) {
+				return
+			}
+		}
+		if ext.FollowMeEnabled && ext.FollowMeDestination != "" && s.followMeAllowed(ctx, &ext) {
+			ctx.logger.Infof("Follow-me to %s", ext.FollowMeDestination)
+			ctx.step(models.StepForward, "Follow me is on", "also rings "+ext.FollowMeDestination)
+			s.handleFollowMe(ctx, &ext)
+			return
+		}
+		if done, devices = s.applyRule(ctx, er, prof, models.RuleAnyCall, profileRule); done {
+			return
+		}
+	}
+	if devices != "" {
+		dialString = devices
 	}
 
-	// --- Ring extension with fallback ---
+	// --- Ring the extension ---
 	ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", models.RingTimeout(ctx.db, &ext)), true)
 	ctx.conn.Execute("set", "hangup_after_bridge=true", true)
 	ctx.conn.Execute("set", "continue_on_fail=true", true)
@@ -212,80 +236,69 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 	// Set diversion header for call routing visibility
 	ctx.conn.Execute("set", fmt.Sprintf("sip_h_Diversion=<sip:%s@%s>", ctx.dest, ctx.domain), true)
 
-	dialString := fmt.Sprintf("user/%s@%s", ctx.dest, ctx.domain)
 	s.bridge(ctx, dialString)
+	if ctx.conn.HungUp() {
+		return
+	}
 
-	// Check bridge result
-	cause := s.getBridgeResult(ctx)
-
-	switch cause {
+	// --- What happened: own rules, the extension's forward, profile
+	// rules, voicemail ---
+	var event models.RuleEvent
+	var fwdOn bool
+	var fwdTo, why string
+	switch s.getBridgeResult(ctx) {
 	case "USER_BUSY":
-		if ext.ForwardBusyEnabled && ext.ForwardBusyDestination != "" {
-			ctx.logger.Infof("Busy forward to %s", ext.ForwardBusyDestination)
-			ctx.step(models.StepForward, "Forwarded to "+ctx.who(ext.ForwardBusyDestination), "when busy")
-			s.resolveAndBridge(ctx, ext.ForwardBusyDestination, 1)
-			return
-		}
-		if ext.VoicemailEnabled && vmModuleOn(ctx, ext.TenantID) {
-			ctx.conn.Execute("answer", "", true)
-			s.toVoicemail(ctx, ctx.dest)
-		}
-
+		event, fwdOn, fwdTo, why = models.RuleOnPhone, ext.ForwardBusyEnabled, ext.ForwardBusyDestination, "when busy"
 	case "NO_ANSWER", "ALLOTTED_TIMEOUT", "NO_USER_RESPONSE":
-		if ext.ForwardNoAnswerEnabled && ext.ForwardNoAnswerDestination != "" {
-			ctx.logger.Infof("No-answer forward to %s", ext.ForwardNoAnswerDestination)
-			ctx.step(models.StepForward, "Forwarded to "+ctx.who(ext.ForwardNoAnswerDestination), "on no answer")
-			s.resolveAndBridge(ctx, ext.ForwardNoAnswerDestination, 1)
+		event, fwdOn, fwdTo, why = models.RuleNoAnswer, ext.ForwardNoAnswerEnabled, ext.ForwardNoAnswerDestination, "on no answer"
+	case "USER_NOT_REGISTERED", "SUBSCRIBER_ABSENT":
+		event, fwdOn, fwdTo, why = models.RuleUnavailable, ext.ForwardUserNotRegisteredEnabled, ext.ForwardUserNotRegisteredDestination, "when the phone is offline"
+	default:
+		return // answered, picked up, or refused by the callee
+	}
+	if done, _ := s.applyRule(ctx, er, own, event, ownRule); done {
+		return
+	}
+	if fwdOn && fwdTo != "" {
+		ctx.logger.Infof("Forward %s to %s", why, fwdTo)
+		ctx.step(models.StepForward, "Forwarded to "+ctx.who(fwdTo), why)
+		if s.forwardTo(ctx, &ext, fwdTo, 0, 1) {
 			return
 		}
-		if ext.VoicemailEnabled && vmModuleOn(ctx, ext.TenantID) {
-			ctx.conn.Execute("answer", "", true)
-			s.toVoicemail(ctx, ctx.dest)
-		}
-
-	case "USER_NOT_REGISTERED":
-		if ext.ForwardUserNotRegisteredEnabled && ext.ForwardUserNotRegisteredDestination != "" {
-			ctx.logger.Infof("Not registered forward to %s", ext.ForwardUserNotRegisteredDestination)
-			ctx.step(models.StepForward, "Forwarded to "+ctx.who(ext.ForwardUserNotRegisteredDestination), "when the phone is offline")
-			s.resolveAndBridge(ctx, ext.ForwardUserNotRegisteredDestination, 1)
+	}
+	if done, _ := s.applyRule(ctx, er, prof, event, profileRule); done {
+		return
+	}
+	// The extension's no-answer action: voicemail unless it says otherwise.
+	if event == models.RuleNoAnswer {
+		switch ext.NoAnswerAction {
+		case "hangup":
+			ctx.step(models.StepBlocked, "Call ended", "the extension's no-answer action")
+			ctx.conn.Execute("hangup", "NO_ANSWER", false)
 			return
+		case "forward", "queue":
+			if ext.NoAnswerForwardTo != "" {
+				ctx.step(models.StepForward, "Sent to "+ctx.who(ext.NoAnswerForwardTo), "the extension's no-answer action")
+				if s.forwardTo(ctx, &ext, ext.NoAnswerForwardTo, 0, 1) {
+					return
+				}
+			}
 		}
-		if ext.VoicemailEnabled && vmModuleOn(ctx, ext.TenantID) {
-			ctx.conn.Execute("answer", "", true)
-			s.toVoicemail(ctx, ctx.dest)
-		}
+	}
+	if ext.VoicemailEnabled && vmModuleOn(ctx, ext.TenantID) {
+		ctx.conn.Execute("answer", "", true)
+		s.toVoicemail(ctx, ctx.dest)
 	}
 }
 
-// resolveAndBridge follows up to 3 levels of forward-all chains
-func (s *Service) resolveAndBridge(ctx *callContext, dest string, depth int) {
-	if depth > 3 {
-		ctx.logger.Warn("Forward chain too deep, stopping")
-		return
+// followMeAllowed checks a follow-me number outside the PBX against the
+// extension's permissions.
+func (s *Service) followMeAllowed(ctx *callContext, ext *models.Extension) bool {
+	if !outsideNumber.MatchString(ext.FollowMeDestination) {
+		return true
 	}
-
-	// Check if the forward destination itself has forwarding set
-	var fwdExt models.Extension
-	err := ctx.db.
-		Joins("JOIN tenants ON tenants.id = extensions.tenant_id").
-		Where("tenants.domain = ? AND extensions.extension = ? AND extensions.enabled = ?",
-			ctx.domain, dest, true).
-		First(&fwdExt).Error
-
-	if err == nil && fwdExt.ForwardAllEnabled && fwdExt.ForwardAllDestination != "" {
-		ctx.logger.Infof("Following forward chain: %s -> %s", dest, fwdExt.ForwardAllDestination)
-		ctx.step(models.StepForward, ctx.who(dest)+" forwards to "+ctx.who(fwdExt.ForwardAllDestination), "forward all calls")
-		s.resolveAndBridge(ctx, fwdExt.ForwardAllDestination, depth+1)
-		return
-	}
-
-	ctx.conn.Execute("set", "call_timeout=30", true)
-	var target *models.Extension
-	if err == nil {
-		target = &fwdExt
-	}
-	s.recordIfNeeded(ctx, target, dest)
-	s.bridge(ctx, fmt.Sprintf("user/%s@%s", dest, ctx.domain))
+	_, ok := s.outsideAllowed(ctx, ext, ext.FollowMeDestination)
+	return ok
 }
 
 // ========== Ring Group Routing ==========
@@ -675,21 +688,41 @@ func (s *Service) buildDialString(d models.RingGroupDestination, domain string) 
 func (s *Service) handleOutboundCall(ctx *callContext) {
 	// Call classes come from the authenticated channel (the directory sets
 	// toll_allow), never from the caller ID number, which a phone can set.
-	emergency := slices.Contains(models.EmergencyNumbers, ctx.dest)
+	switch s.routeOutside(ctx, ctx.dest, ctx.tollAllow, "the caller's call permissions", 0) {
+	case outsideBarred:
+		ctx.conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)
+	case outsideNoRoute:
+		ctx.conn.Execute("respond", "404 Not Found", false)
+	}
+}
+
+type outsideResult int
+
+const (
+	outsideRouted  outsideResult = iota // sent to a carrier (whatever the outcome)
+	outsideBarred                       // the call classes don't allow it
+	outsideNoRoute                      // no route takes it
+)
+
+// routeOutside sends the call to number through the tenant's outbound
+// routes, if tollAllow (the call classes of whoever is responsible for
+// the call) allows it. whose names them for the journey. timeout, if set,
+// limits how long it rings.
+func (s *Service) routeOutside(ctx *callContext, number, tollAllow, whose string, timeout int) outsideResult {
+	emergency := slices.Contains(models.EmergencyNumbers, number)
 	barred := false
 	// Outside numbers in the tenant's national format become E.164, as the
 	// dialplan's numberTranslation does, before any check or route.
 	country := models.TenantCountry(ctx.db, ctx.tenantID)
-	if e := country.ToE164(ctx.dest); e != ctx.dest {
-		ctx.logger.Infof("Translated %s to %s (%s)", ctx.dest, e, country.Code)
-		ctx.step(models.StepRoute, "Number translated to "+e, "from "+ctx.dest+" ("+country.Name+")")
-		ctx.dest = e
+	if e := country.ToE164(number); e != number {
+		ctx.logger.Infof("Translated %s to %s (%s)", number, e, country.Code)
+		ctx.step(models.StepRoute, "Number translated to "+e, "from "+number+" ("+country.Name+")")
+		number = e
 	}
-	if models.NumberBarred(ctx.tollAllow, ctx.dest, country) {
-		ctx.logger.Infof("Call barred: caller %s (toll_allow=%s) may not call %s", ctx.callerID, ctx.tollAllow, ctx.dest)
-		ctx.step(models.StepBlocked, "Not allowed to call "+ctx.dest, "the caller's call permissions")
-		ctx.conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)
-		return
+	if models.NumberBarred(tollAllow, number, country) {
+		ctx.logger.Infof("Call barred: toll_allow=%s may not call %s", tollAllow, number)
+		ctx.step(models.StepBlocked, "Not allowed to call "+number, whose)
+		return outsideBarred
 	}
 
 	var routes []models.DefaultOutboundRoute
@@ -697,14 +730,13 @@ func (s *Service) handleOutboundCall(ctx *callContext) {
 
 	for _, route := range routes {
 		// The same match and number the dialplan's route uses.
-		dialDest, ok := route.Send(ctx.dest)
+		dialDest, ok := route.Send(number)
 		if !ok {
 			continue
 		}
 
-		if !models.TollAllowed(ctx.tollAllow, route.TollAllow, emergency) {
-			ctx.logger.Infof("Call barred: caller %s (toll_allow=%s) route %s (class=%s)",
-				ctx.callerID, ctx.tollAllow, route.Name, route.TollAllow)
+		if !models.TollAllowed(tollAllow, route.TollAllow, emergency) {
+			ctx.logger.Infof("Call barred: toll_allow=%s route %s (class=%s)", tollAllow, route.Name, route.TollAllow)
 			barred = true
 			continue
 		}
@@ -722,6 +754,9 @@ func (s *Service) handleOutboundCall(ctx *callContext) {
 		ctx.step(models.StepRoute, "Route "+route.Name+" via "+gw.GatewayName, "sent as "+dialDest)
 
 		ctx.conn.Execute("set", "hangup_after_bridge=true", true)
+		if timeout > 0 {
+			ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", timeout), true)
+		}
 		presentCallerID(ctx, emergency)
 		s.recordIfNeeded(ctx, nil, dialDest)
 		bridgeStr := fmt.Sprintf("sofia/gateway/%s/%s", gw.GatewayName, dialDest)
@@ -739,17 +774,16 @@ func (s *Service) handleOutboundCall(ctx *callContext) {
 			}
 		}
 
-		return
+		return outsideRouted
 	}
 
 	if barred {
-		ctx.step(models.StepBlocked, "Not allowed to call "+ctx.dest, "the caller's call permissions")
-		ctx.conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)
-		return
+		ctx.step(models.StepBlocked, "Not allowed to call "+number, whose)
+		return outsideBarred
 	}
 	ctx.logger.Warn("No outbound route matched")
-	ctx.step(models.StepBlocked, "No route for "+ctx.dest, "no outbound route matches")
-	ctx.conn.Execute("respond", "404 Not Found", false)
+	ctx.step(models.StepBlocked, "No route for "+number, "no outbound route matches")
+	return outsideNoRoute
 }
 
 // ========== Helpers ==========

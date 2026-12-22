@@ -549,7 +549,22 @@ func ExtensionOverrides(e *Extension) map[string]interface{} {
 // loading the tenant's settings once.
 func RingTimeoutResolver(db *gorm.DB, tenantID uint) func(*Extension) int {
 	l := tenantLayers(db, tenantID)
+	profiles := map[uint]*int{}
 	return func(e *Extension) int {
+		if e.CallTimeout == nil && e.ProfileID != nil {
+			// The extension's profile, before the tenant's setting.
+			rt, ok := profiles[*e.ProfileID]
+			if !ok {
+				var p ExtensionProfile
+				if db.Select("id", "call_handling").First(&p, *e.ProfileID).Error == nil {
+					rt = p.CallHandling.RingTimeout
+				}
+				profiles[*e.ProfileID] = rt
+			}
+			if rt != nil && *rt >= 5 && *rt <= 300 {
+				return *rt
+			}
+		}
 		return settingInt(l.WithExtension(ExtensionOverrides(e)), SettingsCallHandling, SetCHRingTimeout)
 	}
 }
