@@ -1,6 +1,7 @@
 package freeswitch
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -57,5 +58,63 @@ func TestDirectoryUsesProfileCallClasses(t *testing.T) {
 	h.writeTollAllow(&b, &ext)
 	if b.String() != "" {
 		t.Fatalf("no restriction should write nothing: %q", b.String())
+	}
+}
+
+func TestCallerIDStep(t *testing.T) {
+	h, _ := newDialplanTestHandler(t)
+	xml := h.buildMultiDialplan(&XMLCurlRequest{Context: "a.test"})
+	out := strings.Index(xml, `name="outbound_caller_id_number"`)
+	sos := strings.Index(xml, `name="emergency_caller_id_number"`)
+	if out < 0 || sos < out {
+		t.Fatalf("caller ID step missing or emergency not last:\n%s", xml)
+	}
+	if !strings.Contains(xml, `data="effective_caller_id_number=${outbound_caller_id_number}"`) ||
+		!strings.Contains(xml, `data="effective_caller_id_number=${emergency_caller_id_number}"`) {
+		t.Fatal("caller ID step must set effective_caller_id_number")
+	}
+	if strings.Contains(h.buildMultiDialplan(&XMLCurlRequest{Context: "public"}), "outbound_caller_id") {
+		t.Fatal("public context must not carry the caller ID step")
+	}
+}
+
+func TestDirectoryWritesResolvedCallerIDs(t *testing.T) {
+	h, tenant := newDialplanTestHandler(t)
+	h.DB.AutoMigrate(&models.Location{}, &models.SystemNumber{})
+	h.DB.Model(&tenant).Update("settings", `{"fallback_caller_id":"+14155550100"}`)
+	var ext models.Extension
+	h.DB.Where("extension = ?", "1001").First(&ext)
+	var b strings.Builder
+	h.writeCallerIDs(&b, &ext)
+	for _, want := range []string{`name="outbound_caller_id_number" value="+14155550100"`, `name="emergency_caller_id_number" value="+14155550100"`} {
+		if !strings.Contains(b.String(), want) {
+			t.Fatalf("missing %s in %s", want, b.String())
+		}
+	}
+}
+
+func TestOutboundRoutePatternKeepsPrefix(t *testing.T) {
+	for _, c := range []struct {
+		prefix          string
+		min, max, strip int
+		dial, want      string
+	}{
+		{"911", 3, 3, 0, "911", "911"},
+		{"1", 11, 11, 0, "14155550100", "14155550100"},
+		{"1", 11, 11, 1, "14155550100", "4155550100"},
+		{"011", 10, 20, 0, "011442071234567", "011442071234567"},
+		{"011", 10, 20, 3, "011442071234567", "442071234567"},
+		{"", 7, 11, 0, "5551234", "5551234"},
+		{"9", 8, 12, 1, "95551234", "5551234"},
+		{"", 10, 10, 2, "4155550100", "55550100"},
+	} {
+		re := regexp.MustCompile(outboundRoutePattern(c.prefix, c.min, c.max, c.strip))
+		m := re.FindStringSubmatch(c.dial)
+		if m == nil || m[1] != c.want {
+			t.Errorf("%+v: pattern %s gave %v, want %s", c, re, m, c.want)
+		}
+	}
+	if regexp.MustCompile(outboundRoutePattern("911", 3, 3, 0)).MatchString("9110") {
+		t.Error("911 route must not match longer numbers")
 	}
 }

@@ -75,6 +75,34 @@
             </div>
           </div>
         </div>
+
+        <div class="card">
+          <h3>Caller ID</h3>
+          <p class="help-text">What people outside see when this extension calls them.</p>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="cid-name">Outbound name</label>
+              <input id="cid-name" type="text" v-model="extension.outboundName" class="input-field" maxlength="40" placeholder="Company or person">
+            </div>
+            <div class="form-group">
+              <label for="cid-number">Outbound number</label>
+              <input id="cid-number" type="text" list="cid-numbers" v-model="extension.outboundNumber" class="input-field code" inputmode="tel"
+                :placeholder="fallbackCallerId ? `Tenant fallback: ${fallbackCallerId}` : 'e.g. +14155550100'">
+            </div>
+            <div class="form-group full-span">
+              <label for="cid-emergency">Emergency callback number</label>
+              <input id="cid-emergency" type="text" list="cid-numbers" v-model="extension.emergencyNumber" class="input-field code" inputmode="tel"
+                placeholder="Leave empty to use the location's E911 number, then the outbound number">
+              <span class="help-text">Sent on emergency calls so responders can call back.</span>
+            </div>
+            <p v-if="!extension.outboundNumber.trim() && !fallbackCallerId" class="help-text cid-warning full-span">
+              No outbound number here and no tenant fallback caller ID: outside calls show the extension number, and carriers may reject them.
+            </p>
+          </div>
+          <datalist id="cid-numbers">
+            <option v-for="n in cidNumbers" :key="n.id" :value="n.destination_number">{{ n.description || '' }}</option>
+          </datalist>
+        </div>
       </div>
 
       <div class="form-sidebar">
@@ -539,6 +567,9 @@ const extension = ref({
   profileId: null,
   permissions: { outbound: true, international: false, recording: false, portal: true },
   tollAllow: '',
+  outboundName: '',
+  outboundNumber: '',
+  emergencyNumber: '',
   status: 'Offline',
   enabled: true,
   device: null,
@@ -643,6 +674,7 @@ const drop = (index) => {
 
 // Fetch data on mount
 onMounted(async () => {
+  loadCallerIDChoices()
   await fetchProfiles()
   if (!isNew.value) {
     await fetchExtension()
@@ -664,6 +696,20 @@ async function fetchProfiles() {
     }))
   } catch (error) {
     console.error('Failed to load profiles', error)
+  }
+}
+
+// Caller ID: the tenant's numbers to pick from, and its fallback.
+const cidNumbers = ref([])
+const fallbackCallerId = ref('')
+const loadCallerIDChoices = async () => {
+  const [nums, settings] = await Promise.allSettled([numbersAPI.list(), tenantSettingsAPI.get()])
+  if (nums.status === 'fulfilled') {
+    const all = nums.value.data?.data || nums.value.data || []
+    cidNumbers.value = all.filter(n => n.destination_number)
+  }
+  if (settings.status === 'fulfilled') {
+    fallbackCallerId.value = settings.value.data?.settings?.fallback_caller_id || ''
   }
 }
 
@@ -696,6 +742,9 @@ async function fetchExtension() {
       profileId: ext.profile_id,
       permissions: permissionsFrom(ext),
       tollAllow: ext.toll_allow || '',
+      outboundName: ext.outbound_caller_id_name || '',
+      outboundNumber: ext.outbound_caller_id_number || '',
+      emergencyNumber: ext.emergency_caller_id_number || '',
 
       status: ext.registered ? 'Online' : 'Offline',
       enabled: ext.enabled !== false,
@@ -785,6 +834,9 @@ async function saveExtension() {
       enabled: extension.value.enabled,
       voicemail_enabled: vm.value.enabled,
       voicemail_pin: extension.value.vmPin || undefined,
+      outbound_caller_id_name: extension.value.outboundName.trim(),
+      outbound_caller_id_number: extension.value.outboundNumber.replace(/[\s().-]/g, ''),
+      emergency_caller_id_number: extension.value.emergencyNumber.replace(/[\s().-]/g, ''),
       // A profile decides permissions; the extension's own apply without one.
       ...(extension.value.profileId ? {} : permissionPayload())
     }
@@ -1442,4 +1494,5 @@ input:checked + .slider:before { transform: translateX(18px); }
 .mailbox-settings { margin-top: 24px; }
 .mailbox-settings h4 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
 .mailbox-settings .help-text { margin-bottom: 12px; }
+.cid-warning { color: var(--warning, #b45309); margin: 0; }
 </style>

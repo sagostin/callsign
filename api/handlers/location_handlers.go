@@ -48,6 +48,7 @@ func (h *Handler) CreateLocation(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create location"})
 	}
 
+	h.flushTenantDirectory(location.TenantID) // E911 callback numbers
 	return c.Status(http.StatusCreated).JSON(location)
 }
 
@@ -104,6 +105,7 @@ func (h *Handler) UpdateLocation(c *fiber.Ctx) error {
 	}
 
 	h.DB.First(&existing, id)
+	h.flushTenantDirectory(tenantID) // E911 callback numbers
 	return c.JSON(existing)
 }
 
@@ -122,5 +124,6 @@ func (h *Handler) DeleteLocation(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Location not found"})
 	}
 
+	h.flushTenantDirectory(middleware.GetTenantID(c)) // E911 callback numbers
 	return c.JSON(fiber.Map{"message": "Location deleted"})
 }

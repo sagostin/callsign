@@ -39,12 +39,15 @@ func (h *Handler) refreshDomainAliases() {
 }
 
 // permissionsChanged reports whether a save changed what the extension may
-// call or record, which the cached directory entries carry.
+// call or record, or the caller IDs it presents, which the cached
+// directory entries (its devices' included) carry.
 func permissionsChanged(before, after *models.Extension) bool {
 	samePtr := (before.ProfileID == nil) == (after.ProfileID == nil) &&
 		(before.ProfileID == nil || *before.ProfileID == *after.ProfileID)
 	return !samePtr || before.TollAllow != after.TollAllow ||
-		before.RecordInbound != after.RecordInbound || before.RecordOutbound != after.RecordOutbound
+		before.RecordInbound != after.RecordInbound || before.RecordOutbound != after.RecordOutbound ||
+		before.OutboundCallerIDName != after.OutboundCallerIDName || before.OutboundCallerIDNumber != after.OutboundCallerIDNumber ||
+		before.EmergencyCallerIDName != after.EmergencyCallerIDName || before.EmergencyCallerIDNumber != after.EmergencyCallerIDNumber
 }
 
 // flushTenantDirectory drops every cached directory entry of a tenant

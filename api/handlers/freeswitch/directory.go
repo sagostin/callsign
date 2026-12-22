@@ -200,14 +200,7 @@ func (h *FSHandler) buildDeviceDirectoryXML(device *models.Device, req *XMLCurlR
 			b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_number" value="%s"/>`, xmlEscape(ext.EffectiveCallerIDNumber)))
 			b.WriteString("\n")
 		}
-		if ext.OutboundCallerIDName != "" {
-			b.WriteString(fmt.Sprintf(`                <variable name="outbound_caller_id_name" value="%s"/>`, xmlEscape(ext.OutboundCallerIDName)))
-			b.WriteString("\n")
-		}
-		if ext.OutboundCallerIDNumber != "" {
-			b.WriteString(fmt.Sprintf(`                <variable name="outbound_caller_id_number" value="%s"/>`, xmlEscape(ext.OutboundCallerIDNumber)))
-			b.WriteString("\n")
-		}
+		h.writeCallerIDs(&b, ext)
 	} else {
 		// Unassigned device — no outbound calling
 		b.WriteString(`                <variable name="toll_allow" value="` + models.TollNone + `"/>`)
@@ -361,14 +354,7 @@ func (h *FSHandler) buildClientDirectoryXML(reg *models.ClientRegistration, req 
 				b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_number" value="%s"/>`, xmlEscape(ext.EffectiveCallerIDNumber)))
 				b.WriteString("\n")
 			}
-			if ext.OutboundCallerIDName != "" {
-				b.WriteString(fmt.Sprintf(`                <variable name="outbound_caller_id_name" value="%s"/>`, xmlEscape(ext.OutboundCallerIDName)))
-				b.WriteString("\n")
-			}
-			if ext.OutboundCallerIDNumber != "" {
-				b.WriteString(fmt.Sprintf(`                <variable name="outbound_caller_id_number" value="%s"/>`, xmlEscape(ext.OutboundCallerIDNumber)))
-				b.WriteString("\n")
-			}
+			h.writeCallerIDs(&b, &ext)
 		}
 	} else {
 		// Unassigned — no outbound calling
@@ -506,22 +492,7 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 		b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_number" value="%s"/>`, xmlEscape(ext.EffectiveCallerIDNumber)))
 		b.WriteString("\n")
 	}
-	if ext.OutboundCallerIDName != "" {
-		b.WriteString(fmt.Sprintf(`                <variable name="outbound_caller_id_name" value="%s"/>`, xmlEscape(ext.OutboundCallerIDName)))
-		b.WriteString("\n")
-	}
-	if ext.OutboundCallerIDNumber != "" {
-		b.WriteString(fmt.Sprintf(`                <variable name="outbound_caller_id_number" value="%s"/>`, xmlEscape(ext.OutboundCallerIDNumber)))
-		b.WriteString("\n")
-	}
-	if ext.EmergencyCallerIDName != "" {
-		b.WriteString(fmt.Sprintf(`                <variable name="emergency_caller_id_name" value="%s"/>`, xmlEscape(ext.EmergencyCallerIDName)))
-		b.WriteString("\n")
-	}
-	if ext.EmergencyCallerIDNumber != "" {
-		b.WriteString(fmt.Sprintf(`                <variable name="emergency_caller_id_number" value="%s"/>`, xmlEscape(ext.EmergencyCallerIDNumber)))
-		b.WriteString("\n")
-	}
+	h.writeCallerIDs(&b, ext)
 
 	// Call settings
 	b.WriteString(fmt.Sprintf(`                <variable name="call_timeout" value="%d"/>`, models.RingTimeout(h.DB, ext)))
@@ -906,5 +877,22 @@ func (h *FSHandler) writeTollAllow(b *strings.Builder, ext *models.Extension) {
 	if t := models.EffectivePermissionsOf(h.DB, ext).TollAllow; t != "" {
 		b.WriteString(fmt.Sprintf(`                <variable name="toll_allow" value="%s"/>`, xmlEscape(t)))
 		b.WriteString("\n")
+	}
+}
+
+// writeCallerIDs writes the caller IDs an extension presents outside: the
+// outbound one (its own or the tenant's fallback) and the emergency
+// callback number. The dialplan's caller ID step applies them.
+func (h *FSHandler) writeCallerIDs(b *strings.Builder, ext *models.Extension) {
+	out := models.OutboundCallerIDOf(h.DB, ext)
+	sos := models.EmergencyCallerIDOf(h.DB, ext)
+	for _, v := range [][2]string{
+		{"outbound_caller_id_name", out.Name}, {"outbound_caller_id_number", out.Number},
+		{"emergency_caller_id_name", sos.Name}, {"emergency_caller_id_number", sos.Number},
+	} {
+		if v[1] != "" {
+			b.WriteString(fmt.Sprintf(`                <variable name="%s" value="%s"/>`, v[0], xmlEscape(v[1])))
+			b.WriteString("\n")
+		}
 	}
 }

@@ -185,7 +185,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Time Conditions | TimeConditions + Holidays | 🟡 | `break="never"` bug, time zones, only first rule saved |
 | Call Flows (day/night toggle) | CallFlows, `*67` | 🟡 | Toggle writes missing columns; move off `*67`; BLF lamp per flow |
 | Destinations (inbound DIDs) | Routing / NumberForm | 🟡 | Broken today (review); move to server-generated actions |
-| Outbound routes / dialplan manager | Routing, GlobalDialPlans | 🟡 | toll_allow is enforced (2026-12-21). Still open: outbound caller ID, E911, internal numbers leaking to trunks, a class field in the route form |
+| Outbound routes / dialplan manager | Routing, GlobalDialPlans | 🟡 | toll_allow, outbound and emergency caller ID are applied, and routes send the dialled number (2026-12-21). Still open: a class field in the route form, `caller-id-in-from` per gateway |
 | Conference Center / Conferences | Conferences, ConferenceConsole | 🟡 | Conference profiles routes missing; portal "create meeting" now 403 |
 | Call Block | CallBlock | 🔲 | Table not migrated |
 | Call Broadcast | CallBroadcast | 🔲 | Verify scheduler |
@@ -621,6 +621,19 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - The international rule assumes North American dialing, like the seeded routes, so for tenants elsewhere `+` numbers other than `+1` count as international. Number translations and a tenant country will fix this.
    >   - The route form has no call-class field yet (classes are set by seed or migration).
    >   - Signed-in portal sessions stay valid until they expire.
+   >
+   > **Outbound caller ID (2026-12-21): done.** Calls to outside numbers went out with the extension number (`1005`) as caller ID. The directory set `outbound_caller_id_number`, but no route used it; emergency caller ID and the tenant's "Fallback caller ID" were unused too. Checked live by looping calls out through a test gateway and reading the INVITE.
+   > - **Resolution** (`models/caller_id.go`):
+   >   - outbound: the extension's own caller ID, then the tenant fallback; the name falls back to the tenant's name;
+   >   - emergency: the extension's emergency number, then its location's E911 number, then the default location's, then the outbound caller ID.
+   >   - Directory entries carry the resolved values, for devices with their own credentials too.
+   > - **Applied on every outbound path:** a step at the top of each tenant context sets the effective caller ID for 7+ digit or `+` numbers, and the emergency one for emergency numbers. Call control's outbound routing does the same from the channel.
+   > - **Extension page:** a Caller ID card for the outbound name and number and the emergency callback number, offering the tenant's numbers. It warns when outside calls would show the extension number. Numbers are checked (digits, optional `+`), including the tenant fallback.
+   > - Changing a caller ID, the tenant fallback or a location flushes the tenant's directory.
+   > - **Found on the way: 911 dialled nothing.** System routes always cut their prefix off and ignored Strip Digits, so the Emergency route (`911`) sent an empty number, long distance dropped its 1 and international dropped `011`. Routes now send the dialled number less exactly the route's Strip Digits, as call control already did. **Behaviour change:** routes with a prefix and Strip Digits 0 now send the prefix to the carrier.
+   > - **Not covered:**
+   >   - The `From` user is still the gateway's username unless the gateway sets `caller-id-in-from`; the caller ID goes in Remote-Party-ID.
+   >   - The extension page's Phone Numbers tab reads fields the numbers API doesn't have (`number`, `extension_id`).
    >
    > **Left open in this step:**
    > - Per-profile keys.

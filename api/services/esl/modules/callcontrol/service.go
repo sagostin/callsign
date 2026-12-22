@@ -63,6 +63,10 @@ type callContext struct {
 	// tollAllow is the call classes the authenticated caller may dial,
 	// from the directory ("" = any; "none" = emergency only).
 	tollAllow string
+
+	// Caller IDs to present outside (from the directory; see
+	// models.OutboundCallerIDOf and models.EmergencyCallerIDOf).
+	outboundCID, emergencyCID models.CallerID
 }
 
 // Handle processes incoming call control connections
@@ -110,6 +114,10 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		callDirection: ev.Get("Variable_call_direction"),
 		recordSession: ev.Get("Variable_record_session") == "true",
 		tollAllow:     ev.Get("Variable_toll_allow"),
+		outboundCID: models.CallerID{Name: ev.Get("Variable_outbound_caller_id_name"),
+			Number: ev.Get("Variable_outbound_caller_id_number")},
+		emergencyCID: models.CallerID{Name: ev.Get("Variable_emergency_caller_id_name"),
+			Number: ev.Get("Variable_emergency_caller_id_number")},
 	}
 
 	// Broadcast ringing event via WebSocket
@@ -684,6 +692,7 @@ func (s *Service) handleOutboundCall(ctx *callContext) {
 		}).Info("Outbound route matched")
 
 		ctx.conn.Execute("set", "hangup_after_bridge=true", true)
+		presentCallerID(ctx, emergency)
 		s.recordIfNeeded(ctx, nil, dialDest)
 		bridgeStr := fmt.Sprintf("sofia/gateway/%s/%s", gw.GatewayName, dialDest)
 		s.bridge(ctx, bridgeStr)
@@ -850,4 +859,20 @@ func containsString(slice []string, val string) bool {
 // no mailbox.
 func vmModuleOn(ctx *callContext, tenantID uint) bool {
 	return models.ModuleEnabled(ctx.db, tenantID, models.ModuleVoicemail)
+}
+
+// presentCallerID sets the caller ID an outside call shows: the emergency
+// callback number on emergency calls, otherwise the outbound caller ID,
+// instead of the extension number.
+func presentCallerID(ctx *callContext, emergency bool) {
+	id := ctx.outboundCID
+	if emergency && ctx.emergencyCID.Number != "" {
+		id = ctx.emergencyCID
+	}
+	if id.Number != "" {
+		ctx.conn.Execute("set", "effective_caller_id_number="+id.Number, true)
+	}
+	if id.Name != "" {
+		ctx.conn.Execute("set", "effective_caller_id_name="+id.Name, true)
+	}
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/gofiber/fiber/v2"
 )
@@ -128,6 +129,10 @@ func (h *Handler) UpdateTenantSettings(c *fiber.Ctx) error {
 		h.logWarn("SETTINGS", "UpdateTenantSettings: Invalid request body", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
+	req.TenantSettings.FallbackCallerID = strings.TrimSpace(req.TenantSettings.FallbackCallerID)
+	if !models.ValidCallerIDNumber(req.TenantSettings.FallbackCallerID) {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Fallback caller ID must be digits, optionally starting with +"})
+	}
 
 	// Keep stored secrets when the form sends them back empty (GET never
 	// returns them).
@@ -167,6 +172,9 @@ func (h *Handler) UpdateTenantSettings(c *fiber.Ctx) error {
 		h.logError("SETTINGS", "UpdateTenantSettings: Failed to save settings", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save settings"})
 	}
+
+	// The fallback caller ID is in every extension's directory entry.
+	h.flushTenantDirectory(tenant.ID)
 
 	// Never echo stored secrets back (GET doesn't either).
 	req.TenantSettings.SMTPPassword = ""

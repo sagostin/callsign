@@ -115,3 +115,25 @@ func TestCreateExtensionKeepsPageFields(t *testing.T) {
 		t.Fatalf("response: %s", body)
 	}
 }
+
+func TestUpdateExtensionCallerID(t *testing.T) {
+	db, app := newIVRFixture(t)
+	h := &Handler{DB: db}
+	app.Put("/extensions/:ext", h.UpdateExtension)
+	var ext models.Extension
+	db.Where("extension = ?", "1001").First(&ext)
+	path := fmt.Sprintf("/extensions/%d", ext.ID)
+	st, body := ivrRequest(t, app, "PUT", path, map[string]interface{}{
+		"outbound_caller_id_name": "Sales", "outbound_caller_id_number": " +14155550111 ", "emergency_caller_id_number": "+14155550123",
+	})
+	if st != 200 {
+		t.Fatalf("save: %d %s", st, body)
+	}
+	db.First(&ext, ext.ID)
+	if ext.OutboundCallerIDNumber != "+14155550111" || ext.EmergencyCallerIDNumber != "+14155550123" || ext.OutboundCallerIDName != "Sales" {
+		t.Fatalf("not stored: %+v", ext)
+	}
+	if st, body = ivrRequest(t, app, "PUT", path, map[string]interface{}{"outbound_caller_id_number": "415-555"}); st != 400 {
+		t.Fatalf("bad number accepted: %d %s", st, body)
+	}
+}
