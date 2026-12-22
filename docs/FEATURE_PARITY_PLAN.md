@@ -374,7 +374,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
 
 **Per-tenant switches are cosmetic.** The TenantForm "Enabled Features" (Recording, Fax, Hospitality, Messaging) aren't read by any page or the nav. There are no switches at all for voicemail, conferencing, queues or IVR. TenantProfiles is a quota form, not a provisioning template.
 
-**No onboarding.** There is no wizard or checklist. Tenant create returns to the list. ExtensionDetail hides its Call Handling/Voicemail/Forwarding tabs until the first save. There is no bulk or CSV extension import.
+**No onboarding.** ✔ Wizard and checklist added (step 6 in 6.3). Before that there were none, and creating a tenant just returned to the list. ExtensionDetail hides its Call Handling/Voicemail/Forwarding tabs until the first save. There is no bulk or CSV extension import.
 
 **Nav hygiene:**
 - Orphaned views: FeatureCodeForm, SpeedDialForm, admin `Users` (so tenant admins have no Users page), 8 System* views, ConferenceProfiles and Phrases.
@@ -530,7 +530,27 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - "Delete after emailing" and the email switches aren't tested live: the test stack has no mail server.
    > - `ExtensionProfile.CallHandling` is another override layer that nothing reads at call time. It should become a scope or be removed.
    > - Most other pages' modals still use `z-index: 100` and can sit under the sidebar.
-6. **Tenant wizard + setup checklist** (section 4).
+6. ✔ **Tenant wizard + setup checklist** (section 4).
+   > **Status (2026-12-21): done, with a smaller scope than section 4 (below).** Checked with tests and live on the test stack.
+   > - **Wizard** (`/system/tenants/new`, which replaces the old create form): basics (name, domain, time zone), plan and per-module overrides, a block of extensions with mailboxes, incoming calls, an optional tenant admin, then a review of exactly what will be created.
+   > - **Server:** `POST /system/tenants/setup` takes one spec. `?dry_run=true` returns the plan; every problem comes back as 422 with the field it belongs to. The wizard checks each step against the server before moving on, including plan limits, modules the plan excludes, taken domains, numbers and usernames, and extension ranges that would run past their digit count. Creating runs in one transaction (`models/tenant_setup.go`), so a failure leaves nothing behind.
+   > - **"Small office" template:** a Reception ring group of every extension, a Mon–Fri 9–5 business-hours rule in the tenant's time zone, and a general mailbox after hours. The numbers point at the business-hours rule. The blank template points them at the first extension. Checked with a real call: number → rule → after hours → mailbox.
+   > - **Checklist** (`GET /tenant/setup-checklist`, shown on the tenant dashboard until it's complete):
+   >   - extensions exist and a phone is signed in (asked live from FreeSWITCH);
+   >   - every number rings something that still exists;
+   >   - business hours are set;
+   >   - a mail server is set and every mailbox has an address;
+   >   - outbound routes exist and callers have a caller ID;
+   >   - an E911 address is on file.
+   >
+   >   Each item links to the page that fixes it (Tenant Settings now opens the section named in `?section=`). Items only a system admin can fix say "Ask your provider".
+   > - **Fixed on the way:** new extensions' SIP passwords were built from the clock. They now come from `crypto/rand`.
+   >
+   > **Left open, against section 4:**
+   > - Not re-runnable: a second run of the same spec is refused, not merged. Modules are changed afterwards on the tenant's Modules page.
+   > - No country or language, feature-code prefix, or park and conference ranges in the wizard. Park slots stay at the standard 10.
+   > - No IVR in the template, since there's no greeting to play yet. There's also no "Call centre" template and no CSV import.
+   > - The checklist has no "feature codes differ from defaults" item, which needs default tracking (step 3). Voicemail email checks the settings but doesn't send a test message.
 7. **One IVR engine.** Either route menus with a flow graph to the ESL engine (emit `route.IVR`) and keep XML only for flat menus, or convert flat menus to flow graphs on save. Finish or remove stub nodes (SMS, speech, database).
 8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop, hot desking, directory, `*69`/`*67`, email templates, number translations, fax receive, backups.
 9. **Integrations, messaging and speech** — designs: `INTEGRATIONS_DESIGN.md` §10, `MESSAGING_CONNECTORS_DESIGN.md` §6, `SPEECH_PROVIDERS_DESIGN.md` §9. ✔ The two security fixes are done (2026-12-21; details in `INTEGRATIONS_DESIGN.md` §10 step 1). What they were:

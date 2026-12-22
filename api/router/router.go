@@ -245,6 +245,8 @@ func (r *Router) Init() {
 
 	// Inherited settings: the tenant's values over its plan's and the
 	// system's, and an extension's view of them
+	// Setup checklist for the tenant admin's overview
+	tenant.Get("/setup-checklist", r.Handler.GetSetupChecklist)
 	tenant.Get("/settings/values", r.Handler.GetTenantSettingValues)
 	tenant.Put("/settings/values/:module/:key", r.Handler.SetTenantSettingValue)
 	tenant.Get("/settings/extension", r.Handler.GetExtensionInheritedSettings)
@@ -719,6 +721,8 @@ func (r *Router) Init() {
 	tenants := system.Group("/tenants")
 	tenants.Get("/", r.Handler.ListTenants)
 	tenants.Post("/", r.Handler.CreateTenant)
+	// New-tenant wizard: checks the spec (?dry_run=true) or creates it all
+	tenants.Post("/setup", r.Handler.SetupTenant)
 	tenants.Get("/:id", r.Handler.GetTenant)
 	tenants.Put("/:id", r.Handler.UpdateTenant)
 	tenants.Delete("/:id", r.Handler.DeleteTenant)
