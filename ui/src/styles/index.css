@@ -837,7 +837,10 @@ svg.btn-icon:hover {
   align-items: center;
   justify-content: center;
   padding: var(--spacing-4);
-  z-index: var(--z-modal);
+  /* !important: many views redeclare .modal-overlay in scoped styles with
+     z-index: 100, which outranks this rule and drops modals under the
+     sidebar (--z-sticky). Keep every modal on the modal layer, below toasts. */
+  z-index: var(--z-modal) !important;
 }
 
 .modal {
