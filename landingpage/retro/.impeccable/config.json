@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "landingpage/retro/index.html"
+        ],
+        "createdAt": "2026-12-22T02:40:49.971Z",
+        "reason": "intentional 90s chrome WordArt logo on the retro infomercial page the user asked for"
+      }
+    ]
+  }
+}

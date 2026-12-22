@@ -3,6 +3,7 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -11,6 +12,7 @@ import (
 	"text/template"
 
 	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm"
 )
 
 // =====================
@@ -26,6 +28,66 @@ func (h *Handler) ListPageGroups(c *fiber.Ctx) error {
 	return c.JSON(groups)
 }
 
+// pageMembersInput is the member list a page group save carries:
+// extensions or ranges ("1000-1099").
+type pageMembersInput struct {
+	Destinations *[]struct {
+		Destination string `json:"destination"`
+	} `json:"destinations"`
+}
+
+// pageGroupDestinations checks a member list and turns it into rows.
+func pageGroupDestinations(in pageMembersInput, tenantID uint) ([]models.PageGroupDestination, error) {
+	var rows []models.PageGroupDestination
+	seen := map[string]bool{}
+	for _, d := range *in.Destinations {
+		v := strings.TrimSpace(d.Destination)
+		if v == "" || seen[v] {
+			continue
+		}
+		if _, _, err := models.PageMemberSpec(v); err != nil {
+			return nil, err
+		}
+		seen[v] = true
+		rows = append(rows, models.PageGroupDestination{TenantID: tenantID, DestinationType: "extension", Destination: v, Enabled: true})
+	}
+	return rows, nil
+}
+
+// savePageGroup writes group and, if the body carried a member list,
+// replaces its members (saves used to drop or duplicate them).
+func (h *Handler) savePageGroup(group *models.PageGroup, in pageMembersInput, create bool) error {
+	var rows []models.PageGroupDestination
+	if in.Destinations != nil {
+		var err error
+		if rows, err = pageGroupDestinations(in, group.TenantID); err != nil {
+			return inputError(err.Error())
+		}
+	}
+	group.Destinations = nil
+	return h.DB.Transaction(func(tx *gorm.DB) error {
+		var err error
+		if create {
+			err = tx.Omit("Destinations").Create(group).Error
+		} else {
+			err = tx.Omit("Destinations").Save(group).Error
+		}
+		if err != nil || in.Destinations == nil {
+			return err
+		}
+		if err := tx.Unscoped().Where("page_group_id = ?", group.ID).Delete(&models.PageGroupDestination{}).Error; err != nil {
+			return err
+		}
+		for i := range rows {
+			rows[i].PageGroupID = group.ID
+		}
+		if len(rows) > 0 {
+			return tx.Create(&rows).Error
+		}
+		return nil
+	})
+}
+
 func (h *Handler) CreatePageGroup(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
@@ -33,17 +95,30 @@ func (h *Handler) CreatePageGroup(c *fiber.Ctx) error {
 	if err := c.BodyParser(&group); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
+	var members pageMembersInput
+	_ = c.BodyParser(&members)
 
+	group.ID = 0
 	group.TenantID = tenantID
 	if resp, blocked := rejectNumberConflict(c, h.DB, tenantID, models.LiteralCandidate(models.NumberKindPageGroup, 0, group.Extension)); blocked {
 		return resp
 	}
 
-	if err := h.DB.Create(&group).Error; err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	if err := h.savePageGroup(&group, members, true); err != nil {
+		return h.pageGroupError(c, err)
 	}
-
+	h.DB.Preload("Destinations").First(&group, group.ID)
+	h.reloadXML()
 	return c.Status(http.StatusCreated).JSON(group)
+}
+
+// pageGroupError answers a failed save: 400 for bad input, else 500.
+func (h *Handler) pageGroupError(c *fiber.Ctx, err error) error {
+	var ie inputError
+	if errors.As(err, &ie) {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Members: " + err.Error()})
+	}
+	return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 }
 
 func (h *Handler) GetPageGroup(c *fiber.Ctx) error {
@@ -80,7 +155,13 @@ func (h *Handler) UpdatePageGroup(c *fiber.Ctx) error {
 		[]string{beforeExt}, []string{group.Extension}, wasEnabled, group.Enabled); blocked {
 		return resp
 	}
-	h.DB.Save(&group)
+	var members pageMembersInput
+	_ = c.BodyParser(&members)
+	if err := h.savePageGroup(&group, members, false); err != nil {
+		return h.pageGroupError(c, err)
+	}
+	h.DB.Preload("Destinations").First(&group, group.ID)
+	h.reloadXML()
 	return c.JSON(group)
 }
 
@@ -94,7 +175,9 @@ func (h *Handler) DeletePageGroup(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Page group not found"})
 	}
 
+	h.DB.Where("page_group_id = ?", group.ID).Delete(&models.PageGroupDestination{})
 	h.DB.Delete(&group)
+	h.reloadXML()
 	c.Status(http.StatusNoContent)
 	return nil
 }
