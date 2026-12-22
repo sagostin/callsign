@@ -656,6 +656,8 @@ export const tenantSettingsAPI = {
     // Get current tenant settings
     get: () => api.get('/tenant/settings'),
     update: (data) => api.put('/tenant/settings', data),
+    // Issue a new provisioning secret; answers { provisioning_secret }
+    regenerateProvisioningSecret: () => api.post('/tenant/provisioning-secret'),
 
     // Branding
     getBranding: () => api.get('/tenant/branding'),

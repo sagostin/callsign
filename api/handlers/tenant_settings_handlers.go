@@ -4,6 +4,8 @@ import (
 	"callsign/middleware"
 	"callsign/models"
 	emailsvc "callsign/services/email"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 
@@ -113,6 +115,15 @@ func (h *Handler) UpdateTenantSettings(c *fiber.Ctx) error {
 		SSLEnabled     *bool   `json:"ssl_enabled"`
 	}
 
+	// Start from the stored settings so a partial save (one page sending
+	// only its own fields) changes those fields and keeps the rest, instead
+	// of blanking every setting it did not send.
+	var current TenantSettings
+	if tenant.Settings != "" && tenant.Settings != "{}" {
+		json.Unmarshal([]byte(tenant.Settings), &current)
+	}
+	req.TenantSettings = current
+
 	if err := c.BodyParser(&req); err != nil {
 		h.logWarn("SETTINGS", "UpdateTenantSettings: Invalid request body", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
@@ -120,10 +131,6 @@ func (h *Handler) UpdateTenantSettings(c *fiber.Ctx) error {
 
 	// Keep stored secrets when the form sends them back empty (GET never
 	// returns them).
-	var current TenantSettings
-	if tenant.Settings != "" && tenant.Settings != "{}" {
-		json.Unmarshal([]byte(tenant.Settings), &current)
-	}
 	if req.TenantSettings.SMTPPassword == "" {
 		req.TenantSettings.SMTPPassword = current.SMTPPassword
 	}
@@ -161,7 +168,51 @@ func (h *Handler) UpdateTenantSettings(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save settings"})
 	}
 
+	// Never echo stored secrets back (GET doesn't either).
+	req.TenantSettings.SMTPPassword = ""
+	req.TenantSettings.MessagingAuthToken = ""
 	return c.JSON(fiber.Map{"message": "Settings updated", "data": req})
+}
+
+// RegenerateProvisioningSecret issues a new random provisioning secret for
+// the tenant and returns it. The secret is part of every phone's
+// provisioning URL (/provision/{tenant_uuid}/{secret}/{mac}), so issuing a
+// new one stops phones still using the old URL from fetching config.
+func (h *Handler) RegenerateProvisioningSecret(c *fiber.Ctx) error {
+	tenantID := middleware.GetTenantID(c)
+	if tenantID == 0 {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Tenant ID required"})
+	}
+
+	secret, err := newProvisioningSecret()
+	if err != nil {
+		h.logError("SETTINGS", "RegenerateProvisioningSecret: random source failed", h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to generate secret"})
+	}
+
+	res := h.DB.Model(&models.Tenant{}).Where("id = ?", tenantID).Update("provisioning_secret", secret)
+	if res.Error != nil {
+		h.logError("SETTINGS", "RegenerateProvisioningSecret: Failed to save secret", h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save secret"})
+	}
+	if res.RowsAffected == 0 {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Tenant not found"})
+	}
+
+	return c.JSON(fiber.Map{
+		"message": "Provisioning secret generated",
+		"data":    fiber.Map{"provisioning_secret": secret},
+	})
+}
+
+// newProvisioningSecret returns 32 hex characters (128 bits): safe in a
+// URL path segment and in every phone's provisioning-server field.
+func newProvisioningSecret() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
 }
 
 // GetTenantBranding returns branding settings for the current tenant
