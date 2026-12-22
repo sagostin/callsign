@@ -44,6 +44,13 @@ func (h *Handler) applyOutboundRoute(in outboundRouteInput, r *models.DefaultOut
 	in.PrependDigits = strings.TrimSpace(in.PrependDigits)
 	in.DialString = strings.TrimSpace(in.DialString)
 	in.TollAllow = strings.ToLower(strings.TrimSpace(in.TollAllow))
+	// Lengths count digits; a leading + (routes for E.164 numbers, which
+	// dialled numbers are translated to) is one more character to strip.
+	prefixDigits, plus := len(strings.TrimPrefix(in.DigitPrefix, "+")), strings.HasPrefix(in.DigitPrefix, "+")
+	maxStrip := in.DigitMax
+	if plus {
+		maxStrip++
+	}
 	switch {
 	case in.Name == "":
 		return fmt.Errorf("Give the route a name")
@@ -53,9 +60,9 @@ func (h *Handler) applyOutboundRoute(in outboundRouteInput, r *models.DefaultOut
 		return fmt.Errorf("Digits to add must be digits, optionally starting with +")
 	case in.DialString == "" && (in.DigitMin < 1 || in.DigitMax > 20 || in.DigitMin > in.DigitMax):
 		return fmt.Errorf("Number length must be between 1 and 20 digits, shortest first")
-	case in.DialString == "" && len(in.DigitPrefix) > in.DigitMax:
+	case in.DialString == "" && prefixDigits > in.DigitMax:
 		return fmt.Errorf("The prefix is longer than the longest number")
-	case in.StripDigits < 0 || (in.DialString == "" && in.StripDigits > in.DigitMax):
+	case in.StripDigits < 0 || (in.DialString == "" && in.StripDigits > maxStrip):
 		return fmt.Errorf("Digits to remove can't be more than the number's length")
 	}
 	if in.DialString != "" {

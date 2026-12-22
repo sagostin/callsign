@@ -126,6 +126,18 @@
         <div class="setting-card">
           <div class="setting-row">
             <div class="setting-info">
+              <h4><label for="tenant-country">Country</label></h4>
+              <p>How people here dial outside numbers. {{ countryExample }}</p>
+            </div>
+            <select id="tenant-country" class="input-field" v-model="settings.country">
+              <option v-for="c in countries" :key="c.code" :value="c.code">{{ c.name }} (+{{ c.calling_code }})</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="setting-card">
+          <div class="setting-row">
+            <div class="setting-info">
               <h4>Operator Extension</h4>
               <p>Extension for operator/receptionist.</p>
             </div>
@@ -584,7 +596,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, inject, watch } from 'vue'
+import { ref, computed, onMounted, inject, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { 
   Settings as SettingsIcon, MapPin as MapPinIcon,
@@ -612,9 +624,20 @@ const settings = ref({
   domain: '',
   portalDomain: '',
   timezone: 'America/Los_Angeles',
+  country: 'US',
   operatorExt: '0',
   fallbackCallerId: '',
   panicEnabled: false
+})
+
+// Countries come from the API (models.Countries), with how each dials.
+const countries = ref([{ code: 'US', name: 'United States', calling_code: '1', exit_code: '011' }])
+const countryExample = computed(() => {
+  const c = countries.value.find((x) => x.code === settings.value.country)
+  if (!c) return ''
+  return c.calling_code === '1'
+    ? `Numbers become +1…; ${c.exit_code} dials abroad.`
+    : `National numbers become +${c.calling_code}…; ${c.exit_code} dials abroad.`
 })
 
 const smtpSettings = ref({
@@ -740,12 +763,14 @@ async function loadSettings() {
 
     if (settingsRes.status === 'fulfilled' && settingsRes.value.data) {
       const s = settingsRes.value.data.settings || {}
+      if (Array.isArray(settingsRes.value.data.countries)) countries.value = settingsRes.value.data.countries
       settings.value = {
         name: settingsRes.value.data.name || '',
         sipDomain: s.sip_domain || settingsRes.value.data.domain || '',
         domain: settingsRes.value.data.domain || '', // Store main domain
         portalDomain: s.portal_domain || '',
         timezone: s.timezone || 'America/Los_Angeles',
+        country: s.country || 'US',
         operatorExt: s.operator_ext || '0',
         fallbackCallerId: s.fallback_caller_id || '',
         panicEnabled: s.panic_enabled || false
@@ -808,6 +833,7 @@ const saveSettings = async () => {
         sip_domain: settings.value.sipDomain, // Keep jsonb sync
         portal_domain: settings.value.portalDomain,
         timezone: settings.value.timezone,
+        country: settings.value.country,
         operator_ext: settings.value.operatorExt,
         fallback_caller_id: settings.value.fallbackCallerId,
         panic_enabled: settings.value.panicEnabled,

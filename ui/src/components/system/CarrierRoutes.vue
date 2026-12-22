@@ -3,7 +3,7 @@
     <div class="cr-head">
       <div>
         <h3>Carrier routes</h3>
-        <p class="text-muted text-sm">Which outside numbers go to which gateway. Every tenant uses these, tried top to bottom. Extensions may only dial a route's call class if their permissions allow it; emergency routes are always open.</p>
+        <p class="text-muted text-sm">Which outside numbers go to which gateway. Every tenant uses these, tried top to bottom. Numbers arrive in E.164 (+1415…, +4420…): each tenant's country turns what people dial into that first. Emergency routes are always open.</p>
       </div>
       <button class="btn-primary" @click="openNew">+ Add route</button>
     </div>
@@ -59,10 +59,10 @@
             <label><input type="radio" value="pattern" v-model="mode"> Pattern</label>
           </div>
           <div v-if="mode === 'digits'" class="cr-row3">
-            <FormField label="Starts with" for="cr-prefix" hint="Empty matches any digits.">
-              <input id="cr-prefix" v-model="form.digit_prefix" class="input-field code" inputmode="numeric" placeholder="011">
+            <FormField label="Starts with" for="cr-prefix" hint="+1 for North America, + for anywhere. Empty: short numbers without +.">
+              <input id="cr-prefix" v-model="form.digit_prefix" class="input-field code" inputmode="tel" placeholder="+1">
             </FormField>
-            <FormField label="Shortest" for="cr-min" hint="Digits, prefix included.">
+            <FormField label="Shortest" for="cr-min" hint="Digits, prefix included; the + doesn't count.">
               <input id="cr-min" type="number" min="1" max="20" v-model.number="form.digit_min" class="input-field">
             </FormField>
             <FormField label="Longest" for="cr-max">
@@ -70,18 +70,18 @@
             </FormField>
           </div>
           <FormField v-else label="Pattern" for="cr-pattern" hint="A regular expression on the dialled number; the first (group) is what gets sent.">
-            <input id="cr-pattern" v-model="form.dial_string" class="input-field code" placeholder="^\+?(1[2-9]\d{9})$">
+            <input id="cr-pattern" v-model="form.dial_string" class="input-field code" placeholder="^\+(1[2-9]\d{9})$">
           </FormField>
 
           <div class="cr-row2">
-            <FormField label="Remove first digits" for="cr-strip" hint="From the number sent.">
+            <FormField label="Remove first digits" for="cr-strip" hint="From the number sent; the + counts as one.">
               <input id="cr-strip" type="number" min="0" v-model.number="form.strip_digits" class="input-field">
             </FormField>
             <FormField label="Add in front" for="cr-prepend">
               <input id="cr-prepend" v-model="form.prepend_digits" class="input-field code" placeholder="+">
             </FormField>
           </div>
-          <p v-if="mode === 'digits'" class="cr-example">Dialling <code>{{ example }}</code> sends <code>{{ exampleSent }}</code></p>
+          <p v-if="mode === 'digits'" class="cr-example">Calls to <code>{{ example }}</code> send <code>{{ exampleSent }}</code></p>
 
           <div class="cr-row2">
             <FormField label="Gateway" for="cr-gw" required>
@@ -99,7 +99,7 @@
           </div>
 
           <div class="cr-row2">
-            <FormField label="Call class" for="cr-class" hint="Extensions without International can't use an international route.">
+            <FormField label="Call class" for="cr-class" hint="International is worked out from the number and each tenant's country. Premium limits the route to unrestricted extensions.">
               <select id="cr-class" v-model="form.toll_allow" class="input-field">
                 <option value="">Work it out from the prefix</option>
                 <option v-for="c in classes" :key="c" :value="c">{{ c }}</option>
@@ -193,13 +193,16 @@ const sendsText = (r) => {
   return parts.length ? parts.join(', ') : 'as dialled'
 }
 
-// A sample number for the "Dialling … sends …" line.
+// A sample number for the "Calls to … send …" line. Lengths count digits,
+// not the +.
 const example = computed(() => {
   const f = form.value
   if (!f) return ''
   const prefix = f.digit_prefix || ''
-  const len = Math.max(Number(f.digit_max) || 0, prefix.length)
-  return (prefix + '4155550100123456789').slice(0, len) || prefix
+  const plus = prefix.startsWith('+') ? '+' : ''
+  const digits = prefix.slice(plus.length)
+  const len = Math.max(Number(f.digit_max) || 0, digits.length)
+  return plus + (digits + '4155550100123456789').slice(0, len)
 })
 const exampleSent = computed(() => {
   const f = form.value
@@ -211,7 +214,7 @@ function openNew() {
   formError.value = ''
   mode.value = 'digits'
   const next = routes.value.reduce((m, r) => Math.max(m, r.order || 0), 0) + 10
-  form.value = { name: '', description: '', digit_prefix: '', digit_min: 10, digit_max: 11, dial_string: '', strip_digits: 0,
+  form.value = { name: '', description: '', digit_prefix: '+1', digit_min: 11, digit_max: 11, dial_string: '', strip_digits: 0,
     prepend_digits: '', gateway_id: gateways.value[0]?.id || 0, gateway_2_id: 0, toll_allow: '', order: next, enabled: true }
 }
 function openEdit(r) {

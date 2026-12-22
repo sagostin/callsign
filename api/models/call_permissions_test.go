@@ -30,7 +30,11 @@ func TestTollAllowed(t *testing.T) {
 		{"none", "", false, false},
 		{"none", "emergency", false, true},
 		{"none", "local", true, true},
-		{TollNoInternational, "international", false, false},
+		// International is decided by the number (NumberBarred), not the
+		// route; premium and other classes are the route's.
+		{TollNoInternational, "international", false, true},
+		{TollNoInternational, "premium", false, false},
+		{"", "premium", false, true},
 		{TollNoInternational, "domestic", false, true},
 		{TollNoInternational, "", false, true},
 		{"local, all", "international", false, true},
@@ -44,8 +48,15 @@ func TestTollAllowed(t *testing.T) {
 // The dialplan's per-route regex must agree with TollAllowed. FreeSWITCH
 // uses PCRE; these patterns avoid lookahead except the "none" one.
 func TestTollAllowConditionMatchesTollAllowed(t *testing.T) {
-	for _, route := range []string{"local", "domestic", "international"} {
-		re := regexp.MustCompile(TollAllowCondition(route, false))
+	for _, route := range []string{"local", "domestic", "international", "premium"} {
+		cond := TollAllowCondition(route, false)
+		if cond == `^(?!none$)` { // lookahead: Go can't run it; FreeSWITCH can
+			if route == "premium" || !TollAllowed(TollNoInternational, route, false) || TollAllowed(TollNone, route, false) {
+				t.Errorf("route %s: classless condition disagrees with TollAllowed", route)
+			}
+			continue
+		}
+		re := regexp.MustCompile(cond)
 		for _, caller := range []string{"", "local", "local,domestic", TollNoInternational, "local,international", "all"} {
 			if re.MatchString(caller) != TollAllowed(caller, route, false) {
 				t.Errorf("route %s caller %q: regex %v, TollAllowed %v", route, caller, re.MatchString(caller), TollAllowed(caller, route, false))
@@ -58,11 +69,12 @@ func TestTollAllowConditionMatchesTollAllowed(t *testing.T) {
 }
 
 func TestNumberBarred(t *testing.T) {
+	us, gb := CountryByCode("US"), CountryByCode("GB")
 	for _, c := range []struct {
 		toll, dest string
 		want       bool
 	}{
-		{"", "011442071234567", false},
+		{"", "+442071234567", false},
 		{"none", "911", false},
 		{"none", "1002", false},
 		{"none", "5551234", true},
@@ -70,13 +82,19 @@ func TestNumberBarred(t *testing.T) {
 		{TollNoInternational, "15551234567", false},
 		{TollNoInternational, "+15551234567", false},
 		{TollNoInternational, "011442071234567", true},
-		{TollNoInternational, "00442071234567", true},
 		{TollNoInternational, "+442071234567", true},
-		{"local,international", "011442071234567", false},
+		{"local,international", "+442071234567", false},
 	} {
-		if got := NumberBarred(c.toll, c.dest); got != c.want {
-			t.Errorf("NumberBarred(%q,%q)=%v want %v", c.toll, c.dest, got, c.want)
+		if got := NumberBarred(c.toll, c.dest, us); got != c.want {
+			t.Errorf("US NumberBarred(%q,%q)=%v want %v", c.toll, c.dest, got, c.want)
 		}
+	}
+	// The same numbers from a UK tenant.
+	if NumberBarred(TollNoInternational, "+442071234567", gb) {
+		t.Error("UK tenant: +44 is national")
+	}
+	if !NumberBarred(TollNoInternational, "+14155550100", gb) || !NumberBarred(TollNoInternational, "0014155550100", gb) {
+		t.Error("UK tenant: +1 and 00… are international")
 	}
 }
 

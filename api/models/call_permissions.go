@@ -1,6 +1,7 @@
 package models
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -84,12 +85,29 @@ func ValidTollAllow(s string) bool {
 
 var tollAllowRE = regexp.MustCompile(`^$|^[a-z_]+(\s*,\s*[a-z_]+)*$`)
 
+// numberDecidedClasses are decided by the number dialled and the tenant's
+// country (the call class guard, NumberBarred), not by the route: one
+// system route carries national calls for one tenant and international
+// calls for another.
+var numberDecidedClasses = map[string]bool{"local": true, "domestic": true, TollInternational: true}
+
+// routeClassFor is the class a route itself restricts by, "" when the
+// number decides.
+func routeClassFor(routeClass string) string {
+	routeClass = strings.ToLower(strings.TrimSpace(routeClass))
+	if numberDecidedClasses[routeClass] {
+		return ""
+	}
+	return routeClass
+}
+
 // TollAllowed reports whether a caller with these classes may use a route
 // of this class. Emergency routes are always allowed; a route without a
-// class is open to anyone allowed outbound calls at all.
+// class, or with one the number decides (local, domestic, international),
+// is open to anyone allowed outbound calls at all.
 func TollAllowed(callerClasses, routeClass string, emergency bool) bool {
 	callerClasses = strings.ToLower(strings.TrimSpace(callerClasses))
-	routeClass = strings.ToLower(strings.TrimSpace(routeClass))
+	routeClass = routeClassFor(routeClass)
 	if emergency || routeClass == TollEmergency || callerClasses == "" {
 		return true
 	}
@@ -126,7 +144,7 @@ func RouteIsEmergency(pattern string) bool {
 // in the XML dialplan, or "" when the route needs none. It mirrors
 // TollAllowed; an empty toll_allow (calls the PBX itself places) passes.
 func TollAllowCondition(routeClass string, emergency bool) string {
-	routeClass = strings.ToLower(strings.TrimSpace(routeClass))
+	routeClass = routeClassFor(routeClass)
 	if emergency || routeClass == TollEmergency {
 		return ""
 	}
@@ -137,23 +155,22 @@ func TollAllowCondition(routeClass string, emergency bool) string {
 }
 
 var (
-	externalNumberRE      = regexp.MustCompile(`^\+?\d{7,}$`)
-	internationalNumberRE = regexp.MustCompile(`^(011|00|\+[02-9])`)
-	internationalClassRE  = regexp.MustCompile(`(^|,)\s*(all|international)\s*(,|$)`)
+	externalNumberRE     = regexp.MustCompile(`^\+?\d{7,}$`)
+	internationalClassRE = regexp.MustCompile(`(^|,)\s*(all|international)\s*(,|$)`)
 )
 
 // NumberBarred applies the same rules as the dialplan's call class guard
-// (freeswitch.callClassGuard) to a dialled number: outbound off bars any
-// number of 7+ digits; a list without "international" bars 011, 00 and
-// non-+1 numbers.
-func NumberBarred(tollAllow, dest string) bool {
+// (freeswitch.callClassGuard) to a dialled number, after translation to
+// E.164: outbound off bars any number of 7+ digits; a list without
+// "international" bars numbers outside the tenant's country.
+func NumberBarred(tollAllow, dest string, country Country) bool {
 	t := strings.ToLower(strings.TrimSpace(tollAllow))
 	switch {
 	case t == "":
 		return false
 	case t == TollNone && externalNumberRE.MatchString(dest):
 		return true
-	case !internationalClassRE.MatchString(t) && internationalNumberRE.MatchString(dest):
+	case !internationalClassRE.MatchString(t) && country.IsInternational(dest):
 		return true
 	}
 	return false
@@ -167,7 +184,11 @@ func OutboundRouteClass(r *DefaultOutboundRoute) string {
 		pattern = "^" + regexp.QuoteMeta(r.DigitPrefix) + `\d*$`
 	}
 	switch {
-	case strings.HasPrefix(r.DigitPrefix, "011") || strings.HasPrefix(r.DigitPrefix, "00"):
+	case r.DigitPrefix == "+" || strings.HasPrefix(r.DigitPrefix, "011") || strings.HasPrefix(r.DigitPrefix, "00"):
+		return TollInternational
+	case strings.HasPrefix(r.DigitPrefix, "+1"):
+		return "domestic"
+	case strings.HasPrefix(r.DigitPrefix, "+"):
 		return TollInternational
 	case r.DigitMax <= 3 && RouteIsEmergency(pattern):
 		return TollEmergency
@@ -191,4 +212,57 @@ func ClassifyOutboundRoutes(db *gorm.DB) error {
 		}
 		return nil
 	})
+}
+
+// RoutePattern matches numbers of minLen..maxLen digits (prefix included,
+// a leading + not counted) that start with prefix, capturing what the
+// route sends: the number less its first strip characters (a leading +
+// counts as one). The prefix is kept unless strip removes it: a 911 route
+// sends 911, a +1 route +1….
+func RoutePattern(prefix string, minLen, maxLen, strip int) string {
+	if !strings.HasPrefix(prefix, "+") {
+		return digitsRoutePattern(prefix, minLen, maxLen, strip)
+	}
+	inner := digitsRoutePattern(prefix[1:], minLen, maxLen, max(strip-1, 0))
+	if strip == 0 {
+		return `^(\+` + strings.TrimPrefix(inner, "^(")
+	}
+	return `^\+` + strings.TrimPrefix(inner, "^")
+}
+
+func digitsRoutePattern(prefix string, minLen, maxLen, strip int) string {
+	lo, hi := max(minLen-len(prefix), 0), max(maxLen-len(prefix), 0)
+	if strip <= len(prefix) {
+		return fmt.Sprintf(`^%s(%s\d{%d,%d})$`, regexp.QuoteMeta(prefix[:strip]), regexp.QuoteMeta(prefix[strip:]), lo, hi)
+	}
+	k := strip - len(prefix)
+	return fmt.Sprintf(`^%s\d{%d}(\d{%d,%d})$`, regexp.QuoteMeta(prefix), k, max(lo-k, 0), max(hi-k, 0))
+}
+
+// Pattern is the regex a route matches dialled (E.164-translated) numbers
+// with; its first group is what the route sends before PrependDigits.
+func (r *DefaultOutboundRoute) Pattern() string {
+	if r.DialString != "" {
+		return r.DialString
+	}
+	return RoutePattern(r.DigitPrefix, r.DigitMin, r.DigitMax, r.StripDigits)
+}
+
+// Send returns what the route sends to the carrier for a dialled number,
+// and whether the route matches it at all. The dialplan bridges the same
+// "PrependDigits$1".
+func (r *DefaultOutboundRoute) Send(dest string) (string, bool) {
+	re, err := regexp.Compile(r.Pattern())
+	if err != nil {
+		return "", false
+	}
+	m := re.FindStringSubmatch(dest)
+	if m == nil {
+		return "", false
+	}
+	sent := m[0]
+	if len(m) > 1 {
+		sent = m[1]
+	}
+	return r.PrependDigits + sent, true
 }

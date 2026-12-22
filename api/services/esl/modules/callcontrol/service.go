@@ -648,7 +648,14 @@ func (s *Service) handleOutboundCall(ctx *callContext) {
 	// toll_allow), never from the caller ID number, which a phone can set.
 	emergency := slices.Contains(models.EmergencyNumbers, ctx.dest)
 	barred := false
-	if models.NumberBarred(ctx.tollAllow, ctx.dest) {
+	// Outside numbers in the tenant's national format become E.164, as the
+	// dialplan's numberTranslation does, before any check or route.
+	country := models.TenantCountry(ctx.db, ctx.tenantID)
+	if e := country.ToE164(ctx.dest); e != ctx.dest {
+		ctx.logger.Infof("Translated %s to %s (%s)", ctx.dest, e, country.Code)
+		ctx.dest = e
+	}
+	if models.NumberBarred(ctx.tollAllow, ctx.dest, country) {
 		ctx.logger.Infof("Call barred: caller %s (toll_allow=%s) may not call %s", ctx.callerID, ctx.tollAllow, ctx.dest)
 		ctx.conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)
 		return
@@ -658,10 +665,9 @@ func (s *Service) handleOutboundCall(ctx *callContext) {
 	ctx.db.Where("enabled = ?", true).Order("\"order\" ASC").Find(&routes)
 
 	for _, route := range routes {
-		if route.DigitPrefix != "" && !strings.HasPrefix(ctx.dest, route.DigitPrefix) {
-			continue
-		}
-		if len(ctx.dest) < route.DigitMin || len(ctx.dest) > route.DigitMax {
+		// The same match and number the dialplan's route uses.
+		dialDest, ok := route.Send(ctx.dest)
+		if !ok {
 			continue
 		}
 
@@ -675,14 +681,6 @@ func (s *Service) handleOutboundCall(ctx *callContext) {
 		var gw models.Gateway
 		if err := ctx.db.Where("id = ? AND enabled = ?", route.GatewayID, true).First(&gw).Error; err != nil {
 			continue
-		}
-
-		dialDest := ctx.dest
-		if route.StripDigits > 0 && len(dialDest) > route.StripDigits {
-			dialDest = dialDest[route.StripDigits:]
-		}
-		if route.PrependDigits != "" {
-			dialDest = route.PrependDigits + dialDest
 		}
 
 		ctx.logger.WithFields(log.Fields{

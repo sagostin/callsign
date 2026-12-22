@@ -8,9 +8,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // TenantSettings represents the JSONB settings column structure
@@ -19,6 +22,7 @@ type TenantSettings struct {
 	SIPDomain        string `json:"sip_domain"`
 	PortalDomain     string `json:"portal_domain"`
 	Timezone         string `json:"timezone"`
+	Country          string `json:"country"` // ISO code; how numbers are dialled (models.Country)
 	OperatorExt      string `json:"operator_ext"`
 	FallbackCallerID string `json:"fallback_caller_id"`
 	PanicEnabled     bool   `json:"panic_enabled"`
@@ -75,8 +79,12 @@ func (h *Handler) GetTenantSettings(c *fiber.Ctx) error {
 	settings.SMTPPassword = ""
 	settings.MessagingAuthToken = ""
 
+	if settings.Country == "" {
+		settings.Country = models.DefaultCountry
+	}
 	return c.JSON(fiber.Map{
 		"data": fiber.Map{
+			"countries":                models.Countries,
 			"smtp_password_set":        smtpSet,
 			"messaging_auth_token_set": tokenSet,
 			"id":                       tenant.ID,
@@ -133,6 +141,10 @@ func (h *Handler) UpdateTenantSettings(c *fiber.Ctx) error {
 	if !models.ValidCallerIDNumber(req.TenantSettings.FallbackCallerID) {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Fallback caller ID must be digits, optionally starting with +"})
 	}
+	req.TenantSettings.Country = strings.ToUpper(strings.TrimSpace(req.TenantSettings.Country))
+	if req.TenantSettings.Country != "" && !models.KnownCountry(req.TenantSettings.Country) {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Unknown country"})
+	}
 
 	// Keep stored secrets when the form sends them back empty (GET never
 	// returns them).
@@ -164,17 +176,21 @@ func (h *Handler) UpdateTenantSettings(c *fiber.Ctx) error {
 		req.TenantSettings.ForceHTTPS = *req.SSLEnabled // Optional: link force https? No, keep separate.
 	}
 
-	// Update the JSONB settings
-	settingsJSON, _ := json.Marshal(req.TenantSettings)
-	tenant.Settings = string(settingsJSON)
-
-	if err := h.DB.Save(&tenant).Error; err != nil {
+	// The row's own columns, then only the settings this save changed (the
+	// page saves its other sections at the same time).
+	if err := h.DB.Omit("settings").Save(&tenant).Error; err != nil {
+		h.logError("SETTINGS", "UpdateTenantSettings: Failed to save settings", h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save settings"})
+	}
+	if err := h.saveTenantSettingsChanges(tenant.ID, current, req.TenantSettings); err != nil {
 		h.logError("SETTINGS", "UpdateTenantSettings: Failed to save settings", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save settings"})
 	}
 
-	// The fallback caller ID is in every extension's directory entry.
+	// The fallback caller ID is in every extension's directory entry; the
+	// country is in the tenant's dialplan (number translation).
 	h.flushTenantDirectory(tenant.ID)
+	h.flushXMLCache()
 
 	// Never echo stored secrets back (GET doesn't either).
 	req.TenantSettings.SMTPPassword = ""
@@ -334,6 +350,7 @@ func (h *Handler) UpdateTenantSMTP(c *fiber.Ctx) error {
 	if tenant.Settings != "" && tenant.Settings != "{}" {
 		json.Unmarshal([]byte(tenant.Settings), &settings)
 	}
+	before := settings
 
 	var req struct {
 		Override   bool   `json:"override"`
@@ -359,10 +376,7 @@ func (h *Handler) UpdateTenantSMTP(c *fiber.Ctx) error {
 	settings.SMTPFromEmail = req.FromEmail
 	settings.SMTPEncryption = req.Encryption
 
-	settingsJSON, _ := json.Marshal(settings)
-	tenant.Settings = string(settingsJSON)
-
-	if err := h.DB.Save(&tenant).Error; err != nil {
+	if err := h.saveTenantSettingsChanges(tenant.ID, before, settings); err != nil {
 		h.logError("SETTINGS", "UpdateTenantSMTP: Failed to save SMTP settings", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save SMTP settings"})
 	}
@@ -457,6 +471,7 @@ func (h *Handler) UpdateTenantMessaging(c *fiber.Ctx) error {
 	if tenant.Settings != "" && tenant.Settings != "{}" {
 		json.Unmarshal([]byte(tenant.Settings), &settings)
 	}
+	before := settings
 
 	var req struct {
 		Provider   string `json:"provider"`
@@ -474,10 +489,7 @@ func (h *Handler) UpdateTenantMessaging(c *fiber.Ctx) error {
 		settings.MessagingAuthToken = req.AuthToken
 	}
 
-	settingsJSON, _ := json.Marshal(settings)
-	tenant.Settings = string(settingsJSON)
-
-	if err := h.DB.Save(&tenant).Error; err != nil {
+	if err := h.saveTenantSettingsChanges(tenant.ID, before, settings); err != nil {
 		h.logError("SETTINGS", "UpdateTenantMessaging: Failed to save messaging settings", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save messaging settings"})
 	}
@@ -529,6 +541,7 @@ func (h *Handler) UpdateTenantHospitality(c *fiber.Ctx) error {
 	if tenant.Settings != "" && tenant.Settings != "{}" {
 		json.Unmarshal([]byte(tenant.Settings), &settings)
 	}
+	before := settings
 
 	var req struct {
 		Enabled bool `json:"enabled"`
@@ -540,13 +553,51 @@ func (h *Handler) UpdateTenantHospitality(c *fiber.Ctx) error {
 
 	settings.HospitalityEnabled = req.Enabled
 
-	settingsJSON, _ := json.Marshal(settings)
-	tenant.Settings = string(settingsJSON)
-
-	if err := h.DB.Save(&tenant).Error; err != nil {
+	if err := h.saveTenantSettingsChanges(tenant.ID, before, settings); err != nil {
 		h.logError("SETTINGS", "UpdateTenantHospitality: Failed to save hospitality settings", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save hospitality settings"})
 	}
 
 	return c.JSON(fiber.Map{"message": "Hospitality settings updated"})
+}
+
+// saveTenantSettingsChanges writes the settings keys that differ between
+// before (as read) and after into the tenant's stored settings, re-read
+// under a row lock. The settings page saves its sections in parallel; each
+// used to write back the whole object it had read, so whichever finished
+// last undid the others (a new country or time zone was lost).
+func (h *Handler) saveTenantSettingsChanges(tenantID uint, before, after TenantSettings) error {
+	asMap := func(v TenantSettings) map[string]interface{} {
+		m := map[string]interface{}{}
+		raw, _ := json.Marshal(v)
+		_ = json.Unmarshal(raw, &m)
+		return m
+	}
+	b, a := asMap(before), asMap(after)
+	changed := map[string]interface{}{}
+	for k, v := range a {
+		if !reflect.DeepEqual(b[k], v) {
+			changed[k] = v
+		}
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	return h.DB.Transaction(func(tx *gorm.DB) error {
+		q := tx.Select("id", "settings")
+		if tx.Dialector.Name() == "postgres" {
+			q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+		}
+		var t models.Tenant
+		if err := q.First(&t, tenantID).Error; err != nil {
+			return err
+		}
+		stored := map[string]interface{}{}
+		_ = json.Unmarshal([]byte(t.Settings), &stored)
+		for k, v := range changed {
+			stored[k] = v
+		}
+		out, _ := json.Marshal(stored)
+		return tx.Model(&models.Tenant{}).Where("id = ?", tenantID).Update("settings", string(out)).Error
+	})
 }

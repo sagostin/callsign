@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -61,10 +62,54 @@ func TestSystemOutboundRoutes(t *testing.T) {
 	if r.Gateway2ID != nil || r.StripDigits != 3 || r.PrependDigits != "+" || r.TollAllow != "premium" || !r.Enabled {
 		t.Fatalf("update not stored: %+v", r)
 	}
+	// E.164 routes: + then digits; lengths count digits, strip may take the +.
+	if st, body = ivrRequest(t, app, "POST", "/routes", map[string]interface{}{
+		"name": "NANP", "gateway_id": gw.ID, "digit_prefix": "+1", "digit_min": 11, "digit_max": 11, "strip_digits": 12,
+	}); st != 201 {
+		t.Fatalf("+1 route: %d %s", st, body)
+	}
+	var nanp models.DefaultOutboundRoute
+	db.Where("name = ?", "NANP").First(&nanp)
+	if nanp.TollAllow != "domestic" {
+		t.Errorf("+1 route class %q", nanp.TollAllow)
+	}
+	if st, _ = ivrRequest(t, app, "POST", "/routes", map[string]interface{}{
+		"name": "bad", "gateway_id": gw.ID, "digit_prefix": "+1", "digit_min": 11, "digit_max": 11, "strip_digits": 13,
+	}); st != 400 {
+		t.Errorf("strip past the number: %d", st)
+	}
 	if st, body = ivrRequest(t, app, "GET", "/routes", nil); st != 200 || !strings.Contains(body, `"classes"`) {
 		t.Fatalf("list: %d %s", st, body)
 	}
 	if st, _ = ivrRequest(t, app, "DELETE", fmt.Sprintf("/routes/%d", r.ID), nil); st != 200 {
 		t.Fatalf("delete: %d", st)
+	}
+}
+
+// Two sections saved from the same stale read both keep their change.
+func TestTenantSettingsSectionsDontUndoEachOther(t *testing.T) {
+	db, _ := newIVRFixture(t)
+	h := &Handler{DB: db}
+	tenant := models.Tenant{Name: "T", Domain: "settings.test", Settings: `{"timezone":"UTC","custom_key":"kept"}`}
+	db.Create(&tenant)
+	var read TenantSettings
+	_ = json.Unmarshal([]byte(tenant.Settings), &read)
+
+	general := read
+	general.Country = "GB"
+	hosp := read
+	hosp.HospitalityEnabled = true
+	if err := h.saveTenantSettingsChanges(tenant.ID, read, general); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.saveTenantSettingsChanges(tenant.ID, read, hosp); err != nil {
+		t.Fatal(err)
+	}
+	var got models.Tenant
+	db.First(&got, tenant.ID)
+	var stored map[string]interface{}
+	_ = json.Unmarshal([]byte(got.Settings), &stored)
+	if stored["country"] != "GB" || stored["hospitality_enabled"] != true || stored["timezone"] != "UTC" || stored["custom_key"] != "kept" {
+		t.Fatalf("settings lost a change: %s", got.Settings)
 	}
 }
