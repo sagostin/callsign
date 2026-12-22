@@ -71,9 +71,13 @@ func (s *Service) HandlePresenceProbe(conn *eventsocket.Connection, ev *eventsoc
 		return s.handleCallFlowProbe(conn, user, domain, to)
 	case "agent":
 		return s.handleAgentProbe(conn, user, domain, to)
+	case "park":
+		return s.handleParkProbe(conn, user, domain, to)
 	default:
-		// Standard extension presence - check registration/call state
-		return s.handleExtensionProbe(conn, user, domain, to)
+		// A plain extension's lamp is FreeSWITCH's own call presence, which
+		// answers the probe itself. Answering here too would turn a busy
+		// extension's lamp off.
+		return nil
 	}
 }
 
@@ -172,22 +176,18 @@ func (s *Service) handleAgentProbe(conn *eventsocket.Connection, user, domain, f
 	return s.turnLamp(conn, isAvailable, fullUser, "agent")
 }
 
-// handleExtensionProbe handles standard extension BLF
-func (s *Service) handleExtensionProbe(conn *eventsocket.Connection, user, domain, fullUser string) error {
-	// Get extension presence from database
-	var presence models.ExtensionPresence
-	if err := s.DB.Joins("JOIN tenants ON tenants.id = extension_presences.tenant_id").
-		Where("tenants.domain = ? AND extension_presences.extension = ?", domain, user).
-		First(&presence).Error; err != nil {
-		// Not found - set to offline
-		return s.turnLamp(conn, false, fullUser, "sip")
+// handleParkProbe lights a parking slot's lamp while a call is parked there.
+func (s *Service) handleParkProbe(conn *eventsocket.Connection, user, domain, fullUser string) error {
+	slot, ok := models.ParkLampSlot(strings.TrimPrefix(user, "park+"))
+	if !ok {
+		return nil
 	}
-
-	isBusy := presence.State == models.PresenceBusy ||
-		presence.State == models.PresenceRinging ||
-		presence.State == models.PresenceOnHold
-
-	return s.turnLamp(conn, isBusy, fullUser, "sip")
+	var count int64
+	s.DB.Model(&models.ParkSlot{}).
+		Joins("JOIN tenants ON tenants.id = park_slots.tenant_id").
+		Where("tenants.domain = ? AND park_slots.slot_number = ? AND park_slots.is_occupied = ?", domain, slot, true).
+		Count(&count)
+	return s.turnLamp(conn, count > 0, fullUser, "park")
 }
 
 // turnLamp sends a PRESENCE_IN event to control the BLF lamp

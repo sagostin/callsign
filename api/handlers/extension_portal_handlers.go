@@ -214,6 +214,7 @@ func (h *Handler) UpdateExtensionSettings(c *fiber.Ctx) error {
 		h.logWarn("EXT_PORTAL", "UpdateExtensionSettings: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
+	before := *ext
 
 	// Profile fields
 	if req.FirstName != nil {
@@ -280,6 +281,7 @@ func (h *Handler) UpdateExtensionSettings(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update settings"})
 	}
 	h.syncExtensionMailbox(ext)
+	h.extensionLamps(&before, ext)
 
 	return c.JSON(fiber.Map{"message": "Settings updated"})
 }

@@ -230,6 +230,7 @@ func handleCallFlowToggle(ctx *ExecutionContext) {
 		state = f.CurrentState
 		ctx.DB.Model(&models.CallFlow{}).Where("id = ?", f.ID).Update("current_state", f.CurrentState)
 		log.WithFields(log.Fields{"flow": f.Name, "state": f.CurrentState}).Info("Call flow switched")
+		ctx.Service.Manager().CallFlowLamps(f, ctx.Domain)
 	}
 	ctx.Service.clearDialplanCache(ctx.Domain)
 

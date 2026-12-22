@@ -226,7 +226,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 |---|---|---|---|
 | Devices + provisioning templates | Devices, DeviceProfiles, DeviceTemplates | 🟡 | `provisioning_secret` never generated; template edit routes missing |
 | Device lines (one device, many extensions; one extension, many devices) | Device lines + extension endpoints | ✅ | Built (2.5): lines ring, shared phones, spare devices, Devices & apps tab |
-| Device line keys / BLF keys | Lines & Keys editor | 🟡 | BLF/speed-dial keys are stored; per-profile keys and BLF types (park slot, call flow) missing |
+| Device line keys / BLF keys | Lines & Keys editor | ✅ | BLF keys watch an extension, a park slot, DND, forward or a call flow, and the lamps follow (step 8). Per-profile keys are still missing |
 | Softphone / apps per extension | `softphone` module + extension switch | ✅ | Built (2.5): apps ring with the extension, can be turned off per extension or tenant |
 | Contacts / phonebook | Contacts | 🟡 | `contacts/lookup` route shadowed |
 | WebRTC softphone | Softphone | 🟡 | Live recording control exists |
@@ -585,7 +585,26 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - `**1001` from an extension in no group answered it too.
    >   - `*8` with no group, and `**1002` with nothing ringing there, were refused, and the call kept ringing.
    >
-   > **Next in this step:** BLF/line keys.
+   >
+   > **BLF lamps (2026-12-21): done.** Checked with a test SIP client subscribing like a phone, and live calls.
+   > - **Before:** no lamp ever changed. The internal SIP profile shipped with four single-domain settings on: `force-subscription-domain`, `force-register-domain`, `force-register-db-domain` and `presence-hosts`. `force-subscription-domain` was set to an unset `$${domain}`, so every BLF subscription was stored without its tenant's host. Even with that fixed, no tenant domain was an alias of the internal profile: its `<domain name="all" alias="true">` got only "all" back from the directory. So presence for `1001@tenant` searched no profile's subscriptions.
+   > - **Fixes:**
+   >   - Those settings now default to off, as in FusionPBX, and a run-once migration (`sip_profile_multi_domain_v1`) turns them off where they still hold the shipped value.
+   >   - The `purpose=gateways` directory answer lists every enabled tenant domain, so each becomes an alias of the internal profile. Creating a tenant (system page or wizard), or changing a tenant's domain or enabled flag, rescans the internal profile.
+   > - **Extension lamps** are FreeSWITCH's own call presence: *early* while ringing, *confirmed* on a call. Two old overrides are removed:
+   >   - an answer/hangup hook that set the lamp of the caller ID number;
+   >   - a probe answer from a presence table nothing fills, which said "idle".
+   > - **Feature lamps** (`models/blf.go` names them):
+   >   - `dnd+<ext>` and `forward+<ext>` follow the codes, the admin page, the extension portal and the user settings page.
+   >   - `flow+<code or number>` follows `*30`-style toggles and the call-flow page.
+   >   - `park+*57NN` lights while a call is parked in slot NN. Its old sender used an invalid `presence in` command and never lit, and a phone subscribing mid-park now gets the right state.
+   > - **Device form:** a BLF key now picks what its lamp shows (extension, park slot, DND, forward, call flow) and builds the value phones expect, such as `park+*5701`.
+   > - **Also fixed:** the admin Forwarding tab never saved. The extension update ignored its fields. It now stores them, and refuses a forward that is on with no number.
+   >
+   > **Left open in this step:**
+   > - Per-profile keys.
+   > - Eavesdrop, hot desking, directory, `*69`/`*67`, email templates, number translations, fax receive, backups.
+   > - Restarting a SIP profile from FreeSWITCH (`sofia profile internal restart`) left it stopped on the test stack, because the port was still held. This needs a look before the UI's profile-restart button is trusted.
 9. **Integrations, messaging and speech** — designs: `INTEGRATIONS_DESIGN.md` §10, `MESSAGING_CONNECTORS_DESIGN.md` §6, `SPEECH_PROVIDERS_DESIGN.md` §9. ✔ The two security fixes are done (2026-12-21; details in `INTEGRATIONS_DESIGN.md` §10 step 1). What they were:
    - Add an egress/SSRF guard to `webhook.call`.
    - Decide whether voicemail is the extension's own phone from the SIP auth identity, not from `Caller-Caller-Id-Number`.

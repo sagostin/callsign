@@ -1006,6 +1006,7 @@ func (h *Handler) UpdateCallFlow(c *fiber.Ctx) error {
 	}
 	h.DB.Save(&flow)
 	h.reloadXML()
+	h.callFlowLamps(&flow)
 	return c.JSON(flow)
 }
 
@@ -1050,6 +1051,7 @@ func (h *Handler) ToggleCallFlow(c *fiber.Ctx) error {
 	}
 
 	h.reloadXML()
+	h.callFlowLamps(&flow)
 
 	return c.JSON(fiber.Map{
 		"data":        flow,

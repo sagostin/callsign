@@ -199,18 +199,6 @@ func (s *Service) clearDialplanCache(domain string) {
 	}
 }
 
-// sendPresenceNotify sends a BLF presence update
-func (s *Service) sendPresenceNotify(domain, user, state string) {
-	manager := s.Manager()
-	if manager != nil && manager.Client != nil {
-		// Send presence event
-		manager.Client.API(fmt.Sprintf(
-			"presence in %s@%s|%s",
-			user, domain, state,
-		))
-	}
-}
-
 // functionHandlers runs each typed feature function.
 var functionHandlers = map[string]func(*ExecutionContext){
 	models.FnVoicemailCheck:   handleVoicemail,

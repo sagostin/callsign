@@ -711,7 +711,7 @@ func (h *FSHandler) handleDirectoryGateways(req *XMLCurlRequest) string {
 	if result.Error != nil || len(gateways) == 0 {
 		log.WithField("profile", profileName).Debug("No gateways found for profile")
 		// Return empty but valid response
-		return h.buildEmptyDirectoryResponse(req.Domain)
+		return h.withTenantDomains(h.buildEmptyDirectoryResponse(req.Domain), req.Domain)
 	}
 
 	// Build gateway directory XML
@@ -836,7 +836,33 @@ func (h *FSHandler) handleDirectoryGateways(req *XMLCurlRequest) string {
 		"gateway_count": len(gateways),
 	}).Debug("Gateway directory response generated")
 
-	return b.String()
+	return h.withTenantDomains(b.String(), domain)
+}
+
+// withTenantDomains adds every enabled tenant's domain to a purpose=gateways
+// answer. Sofia reads this list for a profile's <domain name="all">: with
+// alias="true" (the internal profile) each domain becomes an alias of the
+// profile. Without them, presence for user@tenant.domain found no profile's
+// subscriptions, so BLF lamps never changed. The domains carry no gateways,
+// so none is loaded twice.
+func (h *FSHandler) withTenantDomains(doc, have string) string {
+	var tenants []models.Tenant
+	h.DB.Select("domain").Where("enabled = ? AND domain <> ''", true).Order("domain").Find(&tenants)
+	var b strings.Builder
+	for _, t := range tenants {
+		if strings.EqualFold(t.Domain, have) {
+			continue
+		}
+		b.WriteString(fmt.Sprintf("    <domain name=\"%s\">\n      <user id=\"default\"/>\n    </domain>\n", xmlEscape(t.Domain)))
+	}
+	if b.Len() == 0 {
+		return doc
+	}
+	i := strings.LastIndex(doc, "  </section>")
+	if i < 0 {
+		return doc
+	}
+	return doc[:i] + b.String() + doc[i:]
 }
 
 // buildEmptyDirectoryResponse returns a valid but empty directory response
