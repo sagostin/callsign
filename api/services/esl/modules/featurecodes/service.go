@@ -184,6 +184,18 @@ func (s *Service) executeFeatureCode(ctx *ExecutionContext) {
 	}
 	models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepFeatureCode, "Feature code "+ctx.FeatureCode.Code, what)
 
+	// The caller's extension profile can turn codes off.
+	if ctx.AuthExt != "" {
+		var me models.Extension
+		if ctx.DB.Where("tenant_id = ? AND extension = ?", ctx.TenantID, ctx.AuthExt).First(&me).Error == nil &&
+			!models.FeatureCodeAllowed(ctx.DB, &me, ctx.FeatureCode.ID) {
+			logger.WithField("ext", ctx.AuthExt).Info("Feature code turned off by the extension's profile")
+			models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepBlocked, "Not allowed to use "+ctx.FeatureCode.Code, "turned off in the extension's profile")
+			ctx.Conn.Execute("playback", promptNotAuthorized, true)
+			return
+		}
+	}
+
 	if ctx.Params == nil {
 		ctx.Params = models.FeatureParams{}
 	}

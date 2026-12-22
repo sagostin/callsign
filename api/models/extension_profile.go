@@ -48,10 +48,22 @@ type ExtensionPermissions struct {
 	// Monitor: may listen to, whisper on and barge into other extensions'
 	// calls (*33, *34, *35). Off unless given.
 	Monitor bool `json:"monitor"`
+	// ForwardOutside: forwarding, follow me and call rules may send calls
+	// to numbers outside the PBX (still within the extension's call
+	// classes). Unset means yes.
+	ForwardOutside *bool `json:"forward_outside,omitempty"`
+	// DisabledFeatureCodes: feature codes (by ID) the profile's extensions
+	// may not use. Every other code is allowed.
+	DisabledFeatureCodes []uint `json:"disabled_feature_codes,omitempty"`
 }
 
-// CallHandlingOverride defines ring strategy overrides
+// CallHandlingOverride holds call handling defaults for the profile's
+// extensions. Only RingTimeout is applied today.
 type CallHandlingOverride struct {
+	// RingTimeout: how long the profile's extensions ring before no-answer
+	// handling, unless the extension sets its own. Nil: the tenant's.
+	RingTimeout *int `json:"ring_timeout,omitempty"`
+
 	OverrideStrategy bool   `json:"override_strategy"`
 	Strategy         string `json:"strategy"` // simultaneous, sequential
 	OverrideDevices  bool   `json:"override_devices"`

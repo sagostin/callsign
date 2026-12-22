@@ -178,8 +178,9 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | FusionPBX app | CallSign | Status | Gap |
 |---|---|---|---|
 | Extensions | Extensions, ExtensionDetail | 🟡 | Number-alias registration fails; device/app/web registrations don't ring; per-extension settings not inherited |
-| Follow Me | extension fields + callcontrol | 🟡 | Not exercised live; needs its own clear UI section and `follow_me.toggle` code |
-| Call Forward (all/busy/no-answer/not-registered) | extension fields, `*72/*73` | 🟡 | Only "all" via code; no toggle; busy/no-answer only via UI |
+| Follow Me | extension fields + callcontrol | 🟡 | Follow me and "find me" rules ring outside numbers only within the extension's permissions (2026-12-22). Still needs its own UI section and a `follow_me.toggle` code |
+| Call Forward (all/busy/no-answer/not-registered) | extension fields, `*72/*73` | 🟡 | Forwards to outside numbers go through outbound routes and the extension's call permissions; profiles can block them (2026-12-22). Only "all" via code; no toggle |
+| Call handling rules, extension profiles | Extension profiles, call rules | ✅ | Rules run: extension's own, then its forwarding, then its profile's (2026-12-22). Profiles set ring time, feature code access and forwarding outside |
 | Do Not Disturb | `*78/*79` | 🟡 | No toggle code; BLF for DND |
 | Ring Groups | RingGroups | 🟡 | Saving wipes members (review); timeout destination; internal only |
 | Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | mod_callcenter reload; agent status toggle code (FusionPBX `*22`); tier editor; agent wallboard |
@@ -625,6 +626,40 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - The raw "Global Outbound" dialplan editor is folded under "Advanced" on that tab.
    >   - Number groups' default gateway, gateway priorities and routing rules are hidden (`groupCallRouting` in SystemRoutes.vue): nothing routes calls by them. Wiring them in, for per-number carrier choice, is a follow-up; until then carrier routes decide.
    >   - Signed-in portal sessions stay valid until they expire.
+   >
+   > **Extension profiles and call handling rules (2026-12-22): done.** Rules could be created on extensions and profiles, but call control never read them. Profiles held a ring strategy and a "Voicemail" permission nothing used.
+   > - **Rules run.** Call control checks them at four points:
+   >   - any call, before ringing;
+   >   - busy;
+   >   - no answer;
+   >   - unavailable (DND, or no phone signed in).
+   >
+   >   The first enabled rule, by priority, whose conditions all match decides.
+   >   - **Conditions:** caller number or name (is, starts with, one of, regex …), time of day (`09:00-17:00`, past midnight allowed), days (`mon-fri`), dates (`2026-12-24 to 2027-01-02`), holiday lists. They use the tenant's time zone. A condition that can't be read never matches.
+   >   - **Actions:** forward (with its own ring time), voicemail (any mailbox), reject (busy / unavailable / declined), find me (numbers together or one after another, then voicemail), ring only some kinds of device.
+   >   - **Precedence at each point:** the extension's own rules, then its own forwarding / follow me / DND, then its profile's rules, then the default. A profile sets defaults; an extension overrides them. The extension page says so and names the profile.
+   >   - **Engine:** `models/call_rules.go`, tested without FreeSWITCH. Journeys show `Rule "name": this extension's rule / its profile's rule`.
+   > - **Profiles now set:**
+   >   - **Ring time:** the extension's own, then the profile's, then the tenant's. The extension page shows "from the extension profile …".
+   >   - **Feature codes:** all allowed by default; untick any. A code that's off plays "not authorized" and shows in the journey.
+   >   - **Forwarding outside the PBX:** a permission, on by default.
+   > - **Forwarding outside the PBX, fixed:**
+   >   - Forwards, follow me and rules to outside numbers go through the outbound routes as the forwarding extension: its call classes must allow the number. Before, a forward bridged `user/<number>` and failed, and nothing checked permissions. An outside caller forwarded through a loopback could have reached any number.
+   >   - A refused or unroutable forward falls through to what comes next (ringing, rules, voicemail) instead of ending the call.
+   > - **No-answer action:** the extension's "No Answer Action" (voicemail / forward / hang up / queue) was stored and ignored. It is now the last step before voicemail.
+   > - **Tested live**, with 1002 on a test profile (12 s ring time, `*78` off, forwarding outside off):
+   >   - 1005 called: rang 12 s, then the extension's rule "Block 1005" rejected it as busy.
+   >   - An outside caller: rang 12 s, then the profile's rule forwarded to 1001 for 8 s.
+   >   - Forward-all to +44…: blocked by the profile; then, with it allowed, "no route"; then blocked by "no international". Each time the call carried on ringing 1002.
+   >   - `*78` refused, `*79` allowed.
+   >   - DND with an "unavailable" rule sent the call to mailbox 1005.
+   >   - In the UI: the profile editor saved ring time and codes; the rule editor shows typed conditions.
+   > - **Not covered:**
+   >   - Ringing only some devices was not tested live, and neither were find-me rules.
+   >   - Rules aren't applied to calls reaching an extension through a ring group or queue.
+   >   - Per-profile BLF keys.
+   >   - The `presence` condition.
+   >   - Modals on ~35 pages open behind the sidebar in windows narrower than about 1140 px (z-index 100 against the sidebar's 1020). This predates the change.
    >
    > **Hot desking (2026-12-22): done.** Anyone can log in on a shared phone as their extension.
    > - **Setting:** "Allow hot desking" on a device's Lines & Keys tab. The device list shows who is logged in.

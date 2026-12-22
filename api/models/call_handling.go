@@ -3,7 +3,6 @@ package models
 import (
 	"database/sql/driver"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -103,9 +102,9 @@ func (e *CallHandlingEvents) Scan(value interface{}) error {
 		*e = CallHandlingEvents{}
 		return nil
 	}
-	b, ok := value.([]byte)
-	if !ok {
-		return errors.New("type assertion to []byte failed")
+	b, err := jsonBytes(value)
+	if err != nil {
+		return err
 	}
 	return json.Unmarshal(b, e)
 }
@@ -120,9 +119,9 @@ func (c *CallHandlingConditions) Scan(value interface{}) error {
 		*c = CallHandlingConditions{}
 		return nil
 	}
-	b, ok := value.([]byte)
-	if !ok {
-		return errors.New("type assertion to []byte failed")
+	b, err := jsonBytes(value)
+	if err != nil {
+		return err
 	}
 	return json.Unmarshal(b, c)
 }
@@ -137,9 +136,9 @@ func (p *CallHandlingActionParams) Scan(value interface{}) error {
 		*p = CallHandlingActionParams{}
 		return nil
 	}
-	b, ok := value.([]byte)
-	if !ok {
-		return errors.New("type assertion to []byte failed")
+	b, err := jsonBytes(value)
+	if err != nil {
+		return err
 	}
 	return json.Unmarshal(b, p)
 }
