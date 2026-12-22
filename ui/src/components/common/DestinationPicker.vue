@@ -12,7 +12,7 @@
     </select>
 
     <select
-      v-if="kind === 'entity' || kind === 'mailbox'"
+      v-if="kind === 'entity' || kind === 'mailbox' || kind === 'fax_box'"
       class="dp-control dp-target"
       :value="selectedValue"
       :disabled="disabled"
@@ -141,7 +141,9 @@ const targetPlaceholder = computed(() => {
   if (props.placeholder) return props.placeholder
   if (ds.loading && !ds.loaded) return 'Loading…'
   if (!targetOptions.value.length) return `No ${typeLabel(props.type).toLowerCase()} items`
-  return kind.value === 'mailbox' ? 'Select mailbox…' : 'Select…'
+  if (kind.value === 'mailbox') return 'Select mailbox…'
+  if (kind.value === 'fax_box') return 'Select fax box…'
+  return 'Select…'
 })
 
 function onType(value) {

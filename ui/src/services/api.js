@@ -481,7 +481,8 @@ export const faxAPI = {
     cancel: (id) => api.post(`/fax/jobs/${id}/cancel`),
     resend: (id) => api.post(`/fax/jobs/${id}/retry`),
     delete: (id) => api.delete(`/fax/jobs/${id}`),
-    download: (id) => api.get(`/fax/jobs/${id}/download`, { responseType: 'blob' }),
+    download: (id, format = 'pdf') => api.get(`/fax/jobs/${id}/download`, { params: { format }, responseType: 'blob' }),
+    markRead: (id, read) => api.post(`/fax/jobs/${id}/read`, { read }),
     getStats: () => api.get('/fax/stats'),
     // Fax boxes
     listBoxes: () => api.get('/fax/boxes'),

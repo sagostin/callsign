@@ -588,3 +588,154 @@ Dependencies:
 - A T.38-capable carrier and a G.711-only carrier.
 - Pass criteria: 3-page and 20-page documents, ECM on and off, and the pages and bad rows recorded.
 - Messaging: Telnyx test numbers, inbound retry (same id twice → one message), status before ID, STOP and START, and an unreachable webhook (dead letter, then redeliver).
+
+---
+
+## 10. Addendum (2026-12-22): second gofaxserver review, for full parity
+
+A second, deeper read of gofaxserver (call handling, queue and delivery, and the portal) adds the details below. They refine sections 4 and 7; they don't replace them.
+
+**Status since 2026-12-21:** the fax email has a per-tenant and system-wide template (`email_templates`, kind `fax`). Nothing else in section 7 is built.
+
+### 10.1 Sending: the renderer (F0/F3 → move the renderer into F1)
+
+gofaxserver's portal prepares a document in two steps. The send page should copy that, because a preview of the actual fax pages is what stops bad sends.
+
+1. **Prepare** (`POST /api/fax/prepare`, multipart):
+   - Accepted inputs are PDF, TIFF, PNG and JPEG, plus DOCX and DOC when an Office converter is set. The extension and the sniffed MIME type must agree.
+   - Everything becomes one **US Letter PDF**:
+     - **PDF:** repaired with a re-save first. Some scanner PDFs otherwise render blank while gs still exits 0.
+     - **TIFF:** converted to PDF at 204×196 dpi.
+     - **Images:** decoded in Go. Anything over 4096 px is refused. The image is flattened onto white (alpha renders black otherwise), resampled to 1728×2156 and placed on a Letter page with fit mode `constrain` (default, letterbox), `fill` (crop) or `stretch`.
+     - **DOCX/DOC:** POSTed to a LibreOffice converter sidecar (gotenberg-style `/forms/libreoffice/convert`, 120 s timeout). It is off unless `FAX_OFFICE_CONVERTER_URL` is set.
+   - **Optional cover page:** "FAX", the date, To, From, Subject, "Pages: N (including this cover page)" and Comments. Each field is capped at 500 characters. It is skipped when every field is empty, and is prepended to the document.
+   - **Page cap:** 50 pages by default, counted after the cover; over the cap returns 413. Uploads are capped at 20 MB.
+   - **Previews:** one PNG per page, rendered with `gs -sDEVICE=pngmono -r204x196 -g1728x2156 -dPDFFitPage`, so they look exactly as sent. If gs exits 0 with no image, the request fails with 400 "can't be rendered to fax; re-export as a standard PDF". If gs is missing, the document is sent without previews.
+   - The prepared PDF and previews are stored for 60 minutes and belong to the user who prepared them.
+2. **Send** (`POST /api/fax/send {prepared_id, fax_box_id, to}`):
+   - The box must be one the user may send from (section 4.3 checks).
+   - The PDF is converted to the fax TIFF: `gs -q -r204x196 -g1728x2156 -dNOPAUSE -dBATCH -dSAFER -dPDFFitPage -sDEVICE=tiffg3`. The output is checked to be non-empty.
+   - A **raw one-step send** (PDF or TIFF only) stays available for the API.
+3. **Header and TSI** are stamped by SpanDSP (`fax_header` = the box header, else its caller ID name; `fax_ident` = the box DID), not drawn by the renderer.
+
+CallSign improvements over gofaxserver:
+- more than one recipient per send;
+- A4 as well as Letter, per tenant;
+- TIFF download of received faxes as well as PDF.
+
+### 10.2 Receiving: details to keep
+
+- **Event capture:** subscribe to `CHANNEL_CALLSTATE`, `CHANNEL_HANGUP` and `CUSTOM spandsp::rxfaxnegociateresult spandsp::rxfaxpageresult spandsp::rxfaxresult`.
+  - Success is `Fax-Success=1` or `variable_fax_success=1`, and it only ever flips to true.
+  - Keep the 26 `fax_*` result variables as JSON on the attempt: transfer rate, ECM, T.38 status, remote station ID, vendor, model and country, bad rows, encoding, resolution and so on. Keep one record per page from `pageresult`.
+- **Set before `rxfax`:** `fax_enable_t38` and `fax_enable_t38_request` (from policy), `fax_use_ecm` and `fax_disable_v17` (only when a rule sets them), then `answer`, 1 s of silence, `fax_ident`, and **also `fax_header`** (gofaxserver forgets it on receive).
+- **Media variables on every fax leg:** `jitterbuffer_msec=60:120` and `rtp_jitter_buffer_during_bridge=true`. Both can be overridden per rule.
+- **T.38 by source:** a call from a T.38-capable trunk gets T.38 per policy. A call from a G.711-only source (a device or another PBX) gets T.38 off.
+- **Outcomes:**
+  - A zero-page failure is recorded and nobody is notified.
+  - A partial reception (≥1 page) is delivered and marked failed, with a "partial" badge.
+  - Success is delivered normally.
+
+### 10.3 Negotiation policy: details the engine must keep
+
+Section 4.2 describes the rule shape. In addition:
+
+- **Effects** include `var_override` (any channel variable, e.g. jitter buffer or codec). Only `origination_uuid` may not be overridden.
+- **Precedence:**
+  - Scope: pair > dst > src.
+  - Origin: manual > auto.
+  - Restrictive before permissive.
+  - Each attribute (T.38, ECM, V.17, each variable) is decided by the first rule that matches it.
+- **Auto `dst` rules also match when the number is the caller**, so what was learned about a remote fax applies in both directions.
+- **Learning:**
+  - A *qualifying* softmodem failure is: not a success, and either more than one negotiation, any page with bad rows, or a T.38 status other than "negotiated".
+  - Rules are added in steps: `t38_off` at the first failure, `ecm_off` at the second, `v17_off` at the third.
+  - Auto rules expire after 30 days.
+  - **Healing:** three successes in a row delete the number's auto rules, so T.38 is tried again.
+  - **Fix:** gofaxserver never stores a failure count below the threshold. Store every count.
+- **Bridge learning:** a bridged call with T.38 on that fails with `INCOMPATIBLE_DESTINATION`, `NOT_ACCEPTABLE_HERE`, `MEDIA_NEGOTIATION_FAILED`, `BEARERCAPABILITY_NOTAVAIL`, `BEARERCAPABILITY_NOTIMPL` or `FACILITY_REJECTED` adds a bridge-only `t38_off` rule.
+- **Pair state (probing):** when no rule decides T.38 for a source/destination pair, alternate T.38 on and off per call for 15 minutes. **Fix:** record the T.38 status that was actually negotiated, not just the intent.
+- **Within one job:** from attempt 2, if the last attempt renegotiated or T.38 was refused, force T.38 off for the rest of the job. Optional count-based fallbacks: V.17 off after N tries, ECM off after N tries.
+- **Admin:**
+  - rules list, edit and expire;
+  - a dry run ("what would a call from A to B get?");
+  - pair states, list and clear.
+
+### 10.4 Leg tracing and live view
+
+- **One record per leg, linked by the job:** `submission`, `reception`, `bridge`, `transmission`, `delivery` (email, webhook, inbox, extension) and `notify`. Each leg has its own call UUID, attempt number, gateway, endpoint, and the full result variables and pages. This is section 4.2's `FaxAttempt`, with `notify` added.
+- **Each leg also records:** which policy rules applied, whether T.38 was used, whether it fell back to softmodem, and for bridges, the direction and whether T.38 was negotiated on each leg. Detect that from `m=image … udptl|t38` in `switch_r_sdp` and `switch_l_sdp`.
+- **The job's outcome is derived from its legs:**
+  1. the latest leg that isn't a delivery, submission or notify;
+  2. pages = the maximum across legs.
+- **Live view of faxes in progress:** phase (routed, attempting, receiving, bridging, waiting to retry, done), attempt n/m, endpoint, gateway and last error. CallSign gets this from the job and its latest leg (durable), not an in-memory map.
+
+### 10.5 Delivery and notifications
+
+- **Endpoint ladder:**
+  - Priorities run lowest first, across endpoint types.
+  - Everything at one level runs in parallel. The next level runs only if every endpoint at this level failed.
+  - Priority 666 means never deliver there. 999 is the "any carrier" fallback and always runs last.
+  - Number endpoints shadow tenant endpoints; the two are not merged.
+- **Email kinds**, per box or endpoint:
+
+  | Kind | Sends |
+  |---|---|
+  | `email_report` | Status report only |
+  | `email_full` | Report plus the fax PDF |
+  | `email_full_failure` | Report plus the fax PDF, only when every attempt failed |
+
+  - Someone in `email_full` isn't also sent `email_report`.
+  - The report is a small PDF table of the legs (call ID, time, status, pages, message).
+  - Email is one attempt per send, to avoid duplicates.
+  - Subjects and bodies come from CallSign's email templates (add `fax_sent` and `fax_failed` kinds next to `fax`).
+- **Webhook:**
+  - The body is JSON: the job, its legs, inbound result fields (`call_success`, `call_partial`, `call_total_pages`, `call_hangup_cause`, `call_result_text`) and the document.
+  - Headers: `X-Fax-UUID`, `X-Call-UUID`, `X-Attempt`, `X-File-Bytes` and `X-File-SHA256`.
+  - Timing: 10 s timeout, no redirects. Any 2xx is success; transport errors, 408, 429 and 5xx are retried; other 4xx is a permanent failure.
+  - The first 1 KB of the error body goes on the leg.
+  - CallSign adds a **signature** (`CallSign-Signature`, integrations doc), **retries for notifications too**, an egress check, and a signed download URL as an alternative to inline base64.
+- **Notifications are suppressed for bridged calls** (nothing was stored) and for zero-page failures.
+
+### 10.6 gofaxserver behaviour not to copy
+
+1. The queue is in memory with unlimited concurrency, so a restart loses jobs. CallSign uses a DB queue with leases and channel caps (section 4.3).
+2. A comma-separated "failover" dialstring makes FreeSWITCH ring every gateway **at once**. CallSign uses `|` for sequential failover, or one gateway per attempt.
+3. `origination_uuid` is the job UUID on every attempt, so parallel attempts collide and the attempt's call UUID doesn't match the channel. CallSign uses a new UUID per attempt.
+4. The retry delay is capped at 60 s, so longer backoffs are ignored. CallSign uses 1 m, 5 m, 15 m with jitter.
+5. `GET /fax/status` isn't scoped to the tenant, and the upload handler panics on a caller number that belongs to another tenant.
+6. The notify webhook sends the report PDF as `file_data` instead of the fax. Webhooks are unsigned, and notifications are never retried.
+7. There is no loop guard: a fax arriving from a carrier for an unknown number is sent back out to the carriers. CallSign drops it, with a reception leg recording why.
+8. It decides whether to bridge an API job by substring-matching the endpoint name.
+
+### 10.7 Revised order of work
+
+Each step is its own PR, tested live on the FreeSWITCH stack with a loopback `txfax` → box DID → `rxfax`.
+
+1. **F1a — receive and the mailbox:** ✅ done (2026-12-22). gs moves to F1b, since the received-fax PDF is pure Go. Tested live with a loopback `txfax` → `faxbox-<id>` → `rxfax`: a 2-page fax was received, turned into a PDF and emailed, with its reception and email legs and journey steps; a call with no fax was recorded as failed and nobody was emailed.
+   - Storage root and a startup visibility check; gs in the API image.
+   - The `FaxAttempt` legs table.
+   - The `fax_box` destination and the ESL `fax` module (`receive` mode) with full event capture.
+   - TIFF→PDF in pure Go (PDF supports fax compression natively).
+   - Inbox: list, view, download as PDF or TIFF, read/unread, delete.
+   - Email delivery with the template. The journey step.
+2. **F1b — send:**
+   - The renderer and two-step prepare/preview/send (10.1), with multiple recipients.
+   - The durable worker.
+   - `txfax` through the tenant's outbound routes, with real results and per-attempt legs.
+   - Retries and permanent causes. Cancel, retry and forward.
+3. **F2a — negotiation policy:** rules, pair state, learning, healing and in-job escalation (10.3). Admin UI and dry run. Replaces `RetryStrategy`.
+4. **F2b — delivery:** the endpoint ladder, email kinds, signed and retried webhooks, store-and-forward to an extension, and notify legs (10.5).
+5. **F2c — bridging:**
+   - carrier → fax machine on an ATA (`ring_extension`, `t38_gateway self nocng`);
+   - ATA → carrier (fax line on a device);
+   - bridge learning.
+6. **F3 — operations:**
+   - live view and leg trace UI;
+   - retention;
+   - fax detection on voice numbers;
+   - email-to-fax;
+   - drain;
+   - public API.
+
+The licence question (section 6) still applies to *copying* gofaxserver code. Writing it fresh from this spec avoids it.

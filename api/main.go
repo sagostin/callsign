@@ -12,6 +12,7 @@ import (
 	"callsign/services/esl/modules/blf"
 	"callsign/services/esl/modules/callcontrol"
 	conferencemod "callsign/services/esl/modules/conference"
+	faxmodule "callsign/services/esl/modules/fax"
 	"callsign/services/esl/modules/featurecodes"
 	"callsign/services/esl/modules/ivr"
 	"callsign/services/esl/modules/queue"
@@ -177,6 +178,7 @@ func main() {
 	confService := conferencemod.New(db)
 	eslManager.RegisterModule(confService)
 	eslManager.RegisterModule(featurecodes.New(db))
+	eslManager.RegisterModule(faxmodule.New())
 
 	// Initialize BLF/Presence service — handles PRESENCE_PROBE events from FreeSWITCH
 	// to update BLF lamp states (DND, forward, voicemail, call flow, agent, extension presence)

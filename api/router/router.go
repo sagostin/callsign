@@ -143,6 +143,7 @@ var portalRoutes = []string{
 	"GET /api/fax/jobs/:jobId",
 	"DELETE /api/fax/jobs/:jobId",
 	"GET /api/fax/jobs/:jobId/download",
+	"POST /api/fax/jobs/:jobId/read",
 	"POST /api/fax/jobs/:jobId/retry",
 	"POST /api/fax/send",
 	"GET /api/fax/active",
@@ -652,6 +653,7 @@ func (r *Router) Init() {
 	faxRoutes.Get("/jobs/:jobId", r.FaxHandler.GetFaxJob)
 	faxRoutes.Delete("/jobs/:jobId", r.FaxHandler.DeleteFaxJob)
 	faxRoutes.Get("/jobs/:jobId/download", r.FaxHandler.DownloadFax)
+	faxRoutes.Post("/jobs/:jobId/read", r.FaxHandler.MarkFaxRead)
 	faxRoutes.Post("/jobs/:jobId/retry", r.FaxHandler.RetryFax)
 
 	// Fax Actions

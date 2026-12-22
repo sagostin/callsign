@@ -24,6 +24,7 @@ const (
 	DestConference    = "conference"
 	DestCallFlow      = "call_flow"
 	DestVoicemail     = "voicemail"
+	DestFaxBox        = "fax_box"
 	DestExternal      = "external"
 	DestHangup        = "hangup"
 	DestCustom        = "custom" // raw "app data", checked by the dialplan guard

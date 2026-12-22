@@ -1,6 +1,7 @@
 package models
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -119,5 +120,34 @@ func TestDestinationUsage(t *testing.T) {
 	}
 	if len(uses) != 4 {
 		t.Errorf("want 4 uses (not the other tenant's), got %+v", uses)
+	}
+}
+
+// A fax box destination resolves to the internal faxbox-<id> extension;
+// another tenant's box, a disabled one or a missing one does not.
+func TestFaxBoxDestination(t *testing.T) {
+	db := destinationsDB(t)
+	if err := db.AutoMigrate(&FaxBox{}); err != nil {
+		t.Fatal(err)
+	}
+	mine := FaxBox{TenantID: 1, Name: "Main fax", DID: "5550100", Enabled: true}
+	theirs := FaxBox{TenantID: 2, Name: "Other", Enabled: true}
+	mustCreate(t, db, &mine)
+	mustCreate(t, db, &theirs)
+
+	ref := strconv.Itoa(int(mine.ID))
+	act, ok := ResolveDestination(db, 1, "a.test", DestFaxBox, ref)
+	if !ok || act.App != "transfer" || act.Data != "faxbox-"+ref+" XML a.test" {
+		t.Fatalf("resolve: %+v %v", act, ok)
+	}
+	if err := ValidateDestination(db, 1, DestFaxBox, ref); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateDestination(db, 1, DestFaxBox, strconv.Itoa(int(theirs.ID))); err == nil {
+		t.Fatal("another tenant's fax box validated")
+	}
+	db.Model(&mine).Update("enabled", false)
+	if _, ok := ResolveDestination(db, 1, "a.test", DestFaxBox, ref); ok {
+		t.Fatal("disabled box resolved")
 	}
 }

@@ -98,15 +98,20 @@ var EmailTemplateKinds = []EmailTemplateKind{
 		Label:   "Fax received",
 		Help:    "Sent with the document when a fax arrives at a number that delivers to email.",
 		Subject: "Fax from {from_number} to {to_number}",
-		Body: "You have received a fax.\n\n" +
+		Body: "You have received a fax in {box_name}.\n\n" +
 			"From: {from_name} {from_number}\n" +
 			"To: {to_number}\n" +
+			"Pages: {pages}\n" +
+			"Status: {status}\n" +
 			"Received: {date} {time}\n\n" +
 			"The fax document is attached to this email.\n",
 		Vars: append([]EmailVar{
 			{"from_number", "Sender's number", "+15551234567"},
 			{"from_name", "Sender's name", "Head office"},
 			{"to_number", "Fax number it was sent to", "+15557654321"},
+			{"box_name", "Fax box name", "Main fax"},
+			{"pages", "Number of pages", "3"},
+			{"status", "Received, or partly received", "Received"},
 		}, commonEmailVars...),
 	},
 }

@@ -216,7 +216,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Call Recordings | CallRecordings | 🟡 | `record_session` never records; path mismatch; retention not enforced |
 | Recordings (prompts) / Phrases | Recordings, Phrases | 🟡 | Upload route missing; phrase usage |
 | Music on Hold | MusicOnHold | 🟡 | Per-tenant classes; verify streams |
-| Fax Server | FaxServer | 🟡 | No receive (`rxfax`), email-to-fax, fax-to-email |
+| Fax Server | FaxServer | 🟡 | Receive into fax boxes, fax-to-email, inbox and per-leg tracing done (F1a). Still to do: sending (F1b), negotiation policy, webhooks and bridging (F2), email-to-fax |
 | SMS / Messaging | Messaging, Telnyx only | 🟡 | Env-key Telnyx only; DB credentials ignored; one global webhook. Connectors at system/tenant level + CallSign HTTP format (`MESSAGING_CONNECTORS_DESIGN.md`) |
 | Text-to-speech | AI Greetings / TTS | 🔲 | TTS tables not migrated; keys env-only. Move to speech provider profiles (`SPEECH_PROVIDERS_DESIGN.md` §8) |
 | Voicemail / recording transcription | `Transcription` tables, `TranscriptionEmail` flag | 🔲 | Tables migrated, nothing writes them; recordings show "pending" for ever. System/tenant (BYOK) STT profiles, OpenAI/Deepgram/ElevenLabs formats (`SPEECH_PROVIDERS_DESIGN.md`) |
@@ -267,7 +267,7 @@ Status here is from a quick code search, so treat "?" as *verify*:
 | Desktop app | 🟡 | Browser softphone; could ship as a desktop wrapper |
 | Third-party phone provisioning | 🟡 | `provisioning_secret` not generated; no line-key editor |
 | SMS/MMS, SMS group messaging | 🟡 | Telnyx only; no group threads |
-| Fax to desktop (T.38) | 🟡 | T.38 referenced in config; receive path missing |
+| Fax to desktop (T.38) | 🟡 | Receive accepts T.38, and asks for it on calls from outside; passing faxes through to a machine (bridging) is F2c |
 | CDR, CDR for billing, account codes | 🟡 | CDR works (step 1). Missing for billing: `billsec`, hold time, account code, call classification; `cdr.created` webhook (`INTEGRATIONS_DESIGN.md` §4.4) |
 | Call recording | 🟡 | See review |
 | Call QoS reports (MOS/jitter) | ❌? | A few `mos` hits; no reports. FreeSWITCH exposes RTCP/MOS in CDR variables, so this is cheap once CDR works |
@@ -331,7 +331,7 @@ A new tenant gets every feature-code module (`ProvisionFeatureCodes(tx, tenant.I
 | Queue agent | `*90/*91` | UserLayout queue toggle | Status-toggle code, break reasons, wallboard |
 | Park / pickup | `*56`, `*58XX`, `*8` | Operator panel | Line-key/BLF provisioning so users don't need to memorise codes |
 | See what codes exist | — | — | **Portal page "My feature codes"** generated from the tenant's enabled codes, printable as a quick-reference card |
-| Fax | — | UserFax | Receive path missing |
+| Fax | — | UserFax | Inbox of the user's own fax boxes (unread, view, PDF/TIFF); sending is F1b |
 | Call history | — | History | CDR fields |
 
 ## 6. UI/UX improvements

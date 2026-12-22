@@ -226,6 +226,12 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 			hasContent = true
 		}
 
+		// 2a'. Fax receive: faxbox-<box id> (internal)
+		if faxXML := h.buildFaxDialplans(req); faxXML != "" {
+			b.WriteString(faxXML)
+			hasContent = true
+		}
+
 		// 2b. Add time conditions and call flows
 		timeCondXML := h.buildTimeConditionDialplans(req)
 		if timeCondXML != "" {
@@ -650,6 +656,37 @@ func (h *FSHandler) buildVoicemailDialplans(req *XMLCurlRequest) string {
 		b.WriteString(`          <action application="set" data="voicemail_id=$1"/>` + "\n")
 		b.WriteString(fmt.Sprintf(`          <action application="set" data="domain_name=%s"/>`, xmlEscape(tenant.Domain)) + "\n")
 		b.WriteString(route.SocketActions(route.Voicemail, "          "))
+	}
+	b.WriteString("        </condition>\n")
+	b.WriteString("      </extension>\n")
+	return b.String()
+}
+
+// buildFaxDialplans adds the internal fax receive extension faxbox-<box id>
+// to a tenant's context. Inbound numbers and other destinations of type
+// fax_box transfer here, and it hands the call to CallSign's fax module,
+// which answers and receives the fax into the box. With fax turned off
+// for the tenant the call is refused instead.
+func (h *FSHandler) buildFaxDialplans(req *XMLCurlRequest) string {
+	domain := req.Context
+	if domain == "default" || domain == "" {
+		domain = req.Domain
+	}
+	var tenant models.Tenant
+	if err := h.DB.Where("domain = ?", domain).First(&tenant).Error; err != nil {
+		return ""
+	}
+	expr := "^" + regexp.QuoteMeta(route.FaxReceivePrefix) + `(\d+)$`
+	var b strings.Builder
+	b.WriteString("      <!-- Fax receive (internal) -->\n")
+	b.WriteString(`      <extension name="fax_receive" continue="false">` + "\n")
+	b.WriteString(`        <condition field="destination_number" expression="` + xmlEscape(expr) + `">` + "\n")
+	if !models.ModuleEnabled(h.DB, tenant.ID, models.ModuleFax) {
+		b.WriteString(`          <action application="hangup" data="FACILITY_NOT_SUBSCRIBED"/>` + "\n")
+	} else {
+		b.WriteString(`          <action application="set" data="fax_box_id=$1"/>` + "\n")
+		b.WriteString(fmt.Sprintf(`          <action application="set" data="domain_name=%s"/>`, xmlEscape(tenant.Domain)) + "\n")
+		b.WriteString(route.SocketActions(route.Fax, "          "))
 	}
 	b.WriteString("        </condition>\n")
 	b.WriteString("      </extension>\n")
