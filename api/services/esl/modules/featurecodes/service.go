@@ -258,6 +258,7 @@ var functionHandlers = map[string]func(*ExecutionContext){
 	models.FnMonitorWhisper:   handleMonitor,
 	models.FnMonitorBarge:     handleMonitor,
 	models.FnHotDeskLogin:     handleHotDeskLogin,
+	models.FnFollowMeSet:      handleFollowMe,
 	models.FnHotDeskLogout:    handleHotDeskLogout,
 	models.FnConferenceJoin:   handleConference,
 	models.FnGoTo:             handleGoTo,

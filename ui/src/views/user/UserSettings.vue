@@ -218,13 +218,25 @@
               <div class="divider"></div>
                <div class="pref-row">
                  <div class="pref-info">
-                    <div class="pref-label">Call Waiting</div>
-                    <div class="pref-desc">Receive incoming calls while busy</div>
+                    <div class="pref-label">Follow Me</div>
+                    <div class="pref-desc">Also ring other numbers, such as your mobile. Same delay rings together; rising delays ring one after another. Dial *21 to switch it on or off.</div>
                  </div>
                  <label class="toggle">
-                    <input type="checkbox" v-model="phoneSettings.callWaiting">
+                    <input type="checkbox" v-model="phoneSettings.followMe">
                     <span class="toggle-slider"></span>
                   </label>
+              </div>
+              <div class="fm-list">
+                <div class="fm-row fm-head" v-if="phoneSettings.followMeList.length">
+                  <span>Number</span><span>Start after (s)</span><span>Ring for (s)</span><span></span>
+                </div>
+                <div class="fm-row" v-for="(t, i) in phoneSettings.followMeList" :key="i">
+                  <input v-model="t.number" class="input-field" placeholder="Mobile or extension">
+                  <input type="number" min="0" max="300" v-model.number="t.delay" class="input-field">
+                  <input type="number" min="5" max="300" v-model.number="t.timeout" class="input-field">
+                  <button class="btn-link" @click="phoneSettings.followMeList.splice(i, 1)">Remove</button>
+                </div>
+                <button class="btn-link" v-if="phoneSettings.followMeList.length < 10" @click="phoneSettings.followMeList.push({ number: '', delay: 0, timeout: 30 })">+ Add number</button>
               </div>
               <div class="divider"></div>
               <div class="form-group" style="margin-top: 12px;">
@@ -493,7 +505,8 @@ const userInitials = computed(() => {
 
 const phoneSettings = ref({
   dndEnabled: false,
-  callWaiting: false,
+  followMe: false,
+  followMeList: [],
   callerIdName: ''
 })
 
@@ -565,7 +578,8 @@ const loadSettings = async () => {
     // Call settings
     const cs = data.call_settings || {}
     phoneSettings.value.dndEnabled = cs.do_not_disturb || false
-    phoneSettings.value.callWaiting = cs.follow_me_enabled || false
+    phoneSettings.value.followMe = cs.follow_me_enabled || false
+    phoneSettings.value.followMeList = (cs.follow_me_destinations || []).map(t => ({ ...t, delay: t.delay || 0, timeout: t.timeout || 30 }))
     phoneSettings.value.callerIdName = cs.outbound_caller_id_name || ''
     callHandling.value.strategy = cs.ring_strategy || 'simultaneous'
     callHandling.value.noAnswerAction = cs.no_answer_action || 'voicemail'
@@ -639,7 +653,10 @@ const saveCallHandling = async () => {
   try {
     await extensionPortalAPI.updateSettings({
       do_not_disturb: phoneSettings.value.dndEnabled,
-      follow_me_enabled: phoneSettings.value.callWaiting,
+      follow_me_enabled: phoneSettings.value.followMe,
+      follow_me_destinations: phoneSettings.value.followMeList
+        .filter(t => String(t.number || '').trim())
+        .map(t => ({ number: String(t.number).trim(), delay: t.delay || 0, timeout: t.timeout || 30, ...(t.confirm !== undefined ? { confirm: t.confirm } : {}) })),
       ring_strategy: callHandling.value.strategy,
       no_answer_action: callHandling.value.noAnswerAction,
       no_answer_forward_to: callHandling.value.forwardNumber,
@@ -647,7 +664,7 @@ const saveCallHandling = async () => {
     })
     toast?.success('Call handling settings saved')
   } catch (err) {
-    toast?.error(err.message || 'Failed to save call handling')
+    toast?.error(err.response?.data?.error || err.message || 'Failed to save call handling')
   } finally {
     saving.value = false
   }
@@ -1285,4 +1302,9 @@ const playCurrentGreeting = async () => {
     margin: 12px 0;
   }
 }
+.fm-list { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; }
+.fm-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px 110px auto; gap: 8px; align-items: center; }
+.fm-row .input-field { width: 100%; min-width: 0; }
+.fm-head { font-size: 11px; font-weight: 600; color: var(--text-muted); }
+.fm-row .btn-link, .fm-list > .btn-link { justify-self: start; padding: 4px 0; }
 </style>

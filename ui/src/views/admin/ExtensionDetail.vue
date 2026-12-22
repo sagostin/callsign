@@ -464,10 +464,59 @@
             <input type="text" v-model="forwarding.noAnswerNumber" class="input-field" placeholder="Destination">
           </div>
         </div>
+
+        <div class="forward-option">
+          <div class="forward-header">
+            <label class="switch">
+              <input type="checkbox" v-model="forwarding.notRegistered">
+              <span class="slider round"></span>
+            </label>
+            <div class="forward-info">
+              <strong>Forward When No Phone Is Signed In</strong>
+              <span class="help-text">When none of this extension's phones or apps is online</span>
+            </div>
+          </div>
+          <input v-if="forwarding.notRegistered" type="text" v-model="forwarding.notRegisteredNumber"
+            class="input-field" placeholder="Enter destination number">
+        </div>
       </div>
-      
+
+      <div class="card">
+        <div class="forward-header">
+          <label class="switch">
+            <input type="checkbox" v-model="followMe.enabled">
+            <span class="slider round"></span>
+          </label>
+          <div class="forward-info">
+            <strong>Follow Me</strong>
+            <span class="help-text">
+              Ring other numbers as well as this extension's phones, such as a mobile.
+              Give numbers the same delay to ring them together, or rising delays to ring them one after another.
+              Dial <strong>*21</strong> to turn it on or off.
+            </span>
+          </div>
+        </div>
+        <div class="fm-list">
+          <div class="fm-row fm-head" v-if="followMe.list.length">
+            <span>Number</span><span>Start after</span><span>Ring for</span><span title="Whoever answers presses 1 to take the call, so a mobile's voicemail can't answer it">Press 1</span><span></span>
+          </div>
+          <div class="fm-row fm-own">
+            <span>This extension's phones</span><span>0 s</span><span>{{ extension.call_timeout ? extension.call_timeout + ' s' : 'its ring time' }}</span><span></span><span></span>
+          </div>
+          <div class="fm-row" v-for="(t, i) in followMe.list" :key="i">
+            <input v-model="t.number" class="input-field" placeholder="Extension or +447700900123">
+            <div class="fm-num"><input type="number" min="0" max="300" v-model.number="t.delay" class="input-field"><span>s</span></div>
+            <div class="fm-num"><input type="number" min="5" max="300" v-model.number="t.timeout" class="input-field"><span>s</span></div>
+            <input type="checkbox" v-model="t.confirm" :title="'Press 1 to take the call'">
+            <button class="btn-icon" @click="followMe.list.splice(i, 1)" title="Remove"><XIcon class="icon-sm" /></button>
+          </div>
+          <button class="btn-secondary small" v-if="followMe.list.length < 10" @click="addFollowMe">+ Add number</button>
+          <p class="help-text">Numbers outside the PBX ring only if this extension's permissions allow calling them.</p>
+        </div>
+      </div>
+
       <div class="form-actions">
-        <button class="btn-primary" @click="saveForwarding">Save Forwarding Rules</button>
+        <button class="btn-primary" @click="saveForwarding">Save Forwarding &amp; Follow Me</button>
       </div>
     </div>
 
@@ -803,7 +852,10 @@ async function fetchExtension() {
       busyNumber: ext.forward_busy_destination || '',
       noAnswer: ext.forward_no_answer_enabled || false,
       noAnswerNumber: ext.forward_no_answer_destination || '',
+      notRegistered: ext.forward_user_not_registered_enabled || false,
+      notRegisteredNumber: ext.forward_user_not_registered_destination || '',
     }
+    followMe.value = followMeFrom(ext)
     
     // Parse device order if available
     if (ext.ring_device_order) {
@@ -917,6 +969,23 @@ const saveVoicemail = async () => {
   }
 }
 
+// Follow me: the extension's own phones ring first; each number joins after
+// its delay. Outside numbers default to "press 1" (models/follow_me.go).
+const followMe = ref({ enabled: false, list: [] })
+const isOutside = (n) => /^\+?\d{7,}$/.test(String(n || '').trim())
+function followMeFrom(ext) {
+  let list = Array.isArray(ext.follow_me_destinations) ? ext.follow_me_destinations : []
+  if (!list.length && ext.follow_me_destination) list = [{ number: ext.follow_me_destination, delay: 0, timeout: 30 }]
+  return {
+    enabled: !!ext.follow_me_enabled,
+    list: list.map(t => ({ number: t.number, delay: t.delay || 0, timeout: t.timeout || 30, confirm: t.confirm ?? isOutside(t.number) }))
+  }
+}
+function addFollowMe() {
+  const last = followMe.value.list[followMe.value.list.length - 1]
+  followMe.value.list.push({ number: '', delay: last ? last.delay : 0, timeout: 30, confirm: true })
+}
+
 const saveForwarding = async () => {
   try {
     const formData = {
@@ -926,13 +995,21 @@ const saveForwarding = async () => {
       forward_busy_destination: forwarding.value.busyNumber,
       forward_no_answer_enabled: forwarding.value.noAnswer,
       forward_no_answer_destination: forwarding.value.noAnswerNumber,
+      forward_user_not_registered_enabled: forwarding.value.notRegistered,
+      forward_user_not_registered_destination: forwarding.value.notRegisteredNumber,
+      follow_me_enabled: followMe.value.enabled,
+      follow_me_destinations: followMe.value.list
+        .filter(t => String(t.number || '').trim())
+        .map(t => ({ number: String(t.number).trim(), delay: t.delay || 0, timeout: t.timeout || 30, confirm: !!t.confirm })),
     }
-    
-    await extensionsAPI.update(extension.value.id, formData)
-    toast?.success('Forwarding rules saved')
+
+    const res = await extensionsAPI.update(extension.value.id, formData)
+    const saved = res?.data?.data || res?.data
+    if (saved && saved.follow_me_destinations) followMe.value = followMeFrom(saved)
+    toast?.success('Forwarding and follow me saved')
   } catch (err) {
     console.error('Failed to save forwarding:', err)
-    toast?.error('Failed to save forwarding rules')
+    toast?.error(err.response?.data?.error || 'Failed to save forwarding rules')
   }
 }
 
@@ -1513,4 +1590,14 @@ input:checked + .slider:before { transform: translateX(18px); }
 .did-info { display: flex; gap: 10px; align-items: baseline; }
 .cid-warning { color: var(--warning, #b45309); margin: 0; }
 .rules-order { margin: 8px 0 4px; }
+/* Follow me */
+.forward-header .switch { flex-shrink: 0; }
+.fm-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.fm-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 96px 56px 32px; gap: 8px; align-items: center; }
+.fm-head { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.fm-own { font-size: 13px; color: var(--text-muted); padding: 4px 0; }
+.fm-num { display: flex; align-items: center; gap: 4px; }
+.fm-num .input-field { width: 100%; min-width: 0; }
+.fm-num span { font-size: 12px; color: var(--text-muted); }
+.fm-row input[type=checkbox] { justify-self: center; }
 </style>

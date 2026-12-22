@@ -201,6 +201,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 
 	// --- Any call: own rules, forward all, follow me, profile rules ---
 	dialString := fmt.Sprintf("user/%s@%s", ctx.dest, ctx.domain)
+	ringTime := models.RingTimeout(ctx.db, &ext)
 	done, devices := s.applyRule(ctx, er, own, models.RuleAnyCall, ownRule)
 	if done {
 		return
@@ -213,14 +214,17 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 				return
 			}
 		}
-		if ext.FollowMeEnabled && ext.FollowMeDestination != "" && s.followMeAllowed(ctx, &ext) {
-			ctx.logger.Infof("Follow-me to %s", ext.FollowMeDestination)
-			ctx.step(models.StepForward, "Follow me is on", "also rings "+ext.FollowMeDestination)
-			s.handleFollowMe(ctx, &ext)
-			return
+		followMe := ""
+		if ext.FollowMeEnabled {
+			followMe, ringTime = s.followMeDial(ctx, &ext)
 		}
-		if done, devices = s.applyRule(ctx, er, prof, models.RuleAnyCall, profileRule); done {
-			return
+		if followMe != "" {
+			dialString = followMe
+		} else {
+			ringTime = models.RingTimeout(ctx.db, &ext)
+			if done, devices = s.applyRule(ctx, er, prof, models.RuleAnyCall, profileRule); done {
+				return
+			}
 		}
 	}
 	if devices != "" {
@@ -228,7 +232,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 	}
 
 	// --- Ring the extension ---
-	ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", models.RingTimeout(ctx.db, &ext)), true)
+	ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", ringTime), true)
 	ctx.conn.Execute("set", "hangup_after_bridge=true", true)
 	ctx.conn.Execute("set", "continue_on_fail=true", true)
 	ctx.conn.Execute("set", "ringback=${us-ring}", true)
@@ -289,16 +293,6 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 		ctx.conn.Execute("answer", "", true)
 		s.toVoicemail(ctx, ctx.dest)
 	}
-}
-
-// followMeAllowed checks a follow-me number outside the PBX against the
-// extension's permissions.
-func (s *Service) followMeAllowed(ctx *callContext, ext *models.Extension) bool {
-	if !outsideNumber.MatchString(ext.FollowMeDestination) {
-		return true
-	}
-	_, ok := s.outsideAllowed(ctx, ext, ext.FollowMeDestination)
-	return ok
 }
 
 // ========== Ring Group Routing ==========
@@ -468,15 +462,10 @@ func (s *Service) filterDestinations(ctx *callContext, rg *models.RingGroup) []m
 
 		// Check if extension has DND enabled
 		if rg.SkipBusyMembers {
-			var ext struct {
-				DoNotDisturb    bool
-				FollowMeEnabled bool
-				FollowMeDest    string
-			}
-			err := ctx.db.Table("extensions").
+			var ext models.Extension
+			err := ctx.db.
 				Joins("JOIN tenants ON tenants.id = extensions.tenant_id").
 				Where("tenants.domain = ? AND extensions.extension = ?", ctx.domain, d.Destination).
-				Select("do_not_disturb, follow_me_enabled, follow_me_destination").
 				First(&ext).Error
 
 			if err == nil {
@@ -485,19 +474,31 @@ func (s *Service) filterDestinations(ctx *callContext, rg *models.RingGroup) []m
 					continue
 				}
 
-				// Merge follow-me destinations if enabled
-				if rg.FollowMeEnabled && ext.FollowMeEnabled && ext.FollowMeDest != "" {
-					ctx.logger.Debugf("Merging follow-me for %s -> %s", d.Destination, ext.FollowMeDest)
-					fmDest := models.RingGroupDestination{
-						RingGroupID:     d.RingGroupID,
-						DestinationType: "external",
-						Destination:     ext.FollowMeDest,
-						Delay:           d.Delay + 5, // Delay follow-me by 5s
-						Timeout:         d.Timeout,
-						Priority:        d.Priority + 1,
-						PromptConfirm:   true, // Always confirm external
+				// Add the member's follow me numbers after its own phones.
+				if list := ext.FollowMeList(); rg.FollowMeEnabled && ext.FollowMeEnabled && len(list) > 0 {
+					filtered = append(filtered, d)
+					for i, t := range list {
+						if t.Number == ext.Extension {
+							continue
+						}
+						typ := "extension"
+						if outsideNumber.MatchString(t.Number) {
+							if _, ok := s.outsideAllowed(ctx, &ext, t.Number); !ok {
+								continue
+							}
+							typ = "external"
+						}
+						ctx.logger.Debugf("Merging follow-me for %s -> %s", d.Destination, t.Number)
+						filtered = append(filtered, models.RingGroupDestination{
+							RingGroupID:     d.RingGroupID,
+							DestinationType: typ,
+							Destination:     t.Number,
+							Delay:           d.Delay + t.Delay,
+							Timeout:         t.Timeout,
+							Priority:        d.Priority + 1 + i,
+							PromptConfirm:   t.Confirms(typ == "external"),
+						})
 					}
-					filtered = append(filtered, d, fmDest)
 					continue
 				}
 			}
@@ -709,6 +710,41 @@ const (
 // the call) allows it. whose names them for the journey. timeout, if set,
 // limits how long it rings.
 func (s *Service) routeOutside(ctx *callContext, number, tollAllow, whose string, timeout int) outsideResult {
+	pick, res := s.pickRoute(ctx, number, tollAllow, whose)
+	if res != outsideRouted {
+		return res
+	}
+	ctx.conn.Execute("set", "hangup_after_bridge=true", true)
+	if timeout > 0 {
+		ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", timeout), true)
+	}
+	presentCallerID(ctx, pick.emergency)
+	s.recordIfNeeded(ctx, nil, pick.sent)
+	s.bridge(ctx, pick.dial)
+
+	// Failover gateway
+	if pick.failover != "" {
+		cause := s.getBridgeResult(ctx)
+		if cause != "" && cause != "SUCCESS" {
+			ctx.step(models.StepRoute, "Failover to "+pick.failoverName, "")
+			s.bridge(ctx, pick.failover)
+		}
+	}
+	return outsideRouted
+}
+
+// routePick is the outbound route chosen for a number: what to bridge,
+// and a second gateway to try if the first fails.
+type routePick struct {
+	dial, failover, failoverName string
+	sent                         string // the number as the route sends it
+	emergency                    bool
+}
+
+// pickRoute translates number to E.164, checks it against tollAllow and
+// finds the first enabled route (and gateway) allowed to carry it. whose
+// names the permissions in the journey when the number is barred.
+func (s *Service) pickRoute(ctx *callContext, number, tollAllow, whose string) (routePick, outsideResult) {
 	emergency := slices.Contains(models.EmergencyNumbers, number)
 	barred := false
 	// Outside numbers in the tenant's national format become E.164, as the
@@ -722,7 +758,7 @@ func (s *Service) routeOutside(ctx *callContext, number, tollAllow, whose string
 	if models.NumberBarred(tollAllow, number, country) {
 		ctx.logger.Infof("Call barred: toll_allow=%s may not call %s", tollAllow, number)
 		ctx.step(models.StepBlocked, "Not allowed to call "+number, whose)
-		return outsideBarred
+		return routePick{}, outsideBarred
 	}
 
 	var routes []models.DefaultOutboundRoute
@@ -753,37 +789,24 @@ func (s *Service) routeOutside(ctx *callContext, number, tollAllow, whose string
 		}).Info("Outbound route matched")
 		ctx.step(models.StepRoute, "Route "+route.Name+" via "+gw.GatewayName, "sent as "+dialDest)
 
-		ctx.conn.Execute("set", "hangup_after_bridge=true", true)
-		if timeout > 0 {
-			ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", timeout), true)
-		}
-		presentCallerID(ctx, emergency)
-		s.recordIfNeeded(ctx, nil, dialDest)
-		bridgeStr := fmt.Sprintf("sofia/gateway/%s/%s", gw.GatewayName, dialDest)
-		s.bridge(ctx, bridgeStr)
-
-		// Failover gateway
+		pick := routePick{dial: fmt.Sprintf("sofia/gateway/%s/%s", gw.GatewayName, dialDest), sent: dialDest, emergency: emergency}
 		if route.Gateway2ID != nil {
-			cause := s.getBridgeResult(ctx)
-			if cause != "" && cause != "SUCCESS" {
-				var gw2 models.Gateway
-				if err := ctx.db.Where("id = ? AND enabled = ?", *route.Gateway2ID, true).First(&gw2).Error; err == nil {
-					ctx.step(models.StepRoute, "Failover to "+gw2.GatewayName, "")
-					s.bridge(ctx, fmt.Sprintf("sofia/gateway/%s/%s", gw2.GatewayName, dialDest))
-				}
+			var gw2 models.Gateway
+			if err := ctx.db.Where("id = ? AND enabled = ?", *route.Gateway2ID, true).First(&gw2).Error; err == nil {
+				pick.failover = fmt.Sprintf("sofia/gateway/%s/%s", gw2.GatewayName, dialDest)
+				pick.failoverName = gw2.GatewayName
 			}
 		}
-
-		return outsideRouted
+		return pick, outsideRouted
 	}
 
 	if barred {
 		ctx.step(models.StepBlocked, "Not allowed to call "+number, whose)
-		return outsideBarred
+		return routePick{}, outsideBarred
 	}
 	ctx.logger.Warn("No outbound route matched")
 	ctx.step(models.StepBlocked, "No route for "+number, "no outbound route matches")
-	return outsideNoRoute
+	return routePick{}, outsideNoRoute
 }
 
 // ========== Helpers ==========
@@ -893,35 +916,71 @@ func parseTenantID(s string) uint {
 
 // ========== Follow-Me ==========
 
-// handleFollowMe rings the extension and its follow-me destination simultaneously.
-// The follow-me leg gets a "Press 1 to accept" confirm prompt if PromptConfirm is set.
-func (s *Service) handleFollowMe(ctx *callContext, ext *models.Extension) {
-	timeout := models.RingTimeout(ctx.db, ext)
-
-	ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", timeout), true)
-	ctx.conn.Execute("set", "hangup_after_bridge=true", true)
-	ctx.conn.Execute("set", "continue_on_fail=true", true)
-	ctx.conn.Execute("set", "ringback=${us-ring}", true)
-
-	// Build dial string: local extension + follow-me with confirm
-	localLeg := fmt.Sprintf("user/%s@%s", ext.Extension, ctx.domain)
-	followMeLeg := fmt.Sprintf(
-		"[group_confirm_key=1,group_confirm_file=ivr/ivr-accept_press_one.wav,confirm_timeout=5]loopback/%s/%s",
-		ext.FollowMeDestination, ctx.domain)
-
-	// Ring both simultaneously — first to answer wins
-	dialString := localLeg + "," + followMeLeg
-	s.recordIfNeeded(ctx, ext, ext.Extension)
-	s.bridge(ctx, dialString)
-
-	// Fallback to voicemail if both failed
-	cause := s.getBridgeResult(ctx)
-	if cause != "" && cause != "SUCCESS" {
-		if ext.VoicemailEnabled && vmModuleOn(ctx, ext.TenantID) {
-			ctx.conn.Execute("answer", "", true)
-			s.toVoicemail(ctx, ext.Extension)
+// followMeDial builds one dial string for follow me: the extension's own
+// phones ring at once for its ring time, and each follow me number joins
+// after its delay for its own ring time. Numbers outside the PBX go out
+// through the outbound routes, only if the extension may call them, and ask
+// for a key press first unless that is turned off. It returns the dial
+// string and how long the whole attempt lasts, or "" if nothing can ring.
+func (s *Service) followMeDial(ctx *callContext, ext *models.Extension) (string, int) {
+	own := models.RingTimeout(ctx.db, ext)
+	legs := []string{fmt.Sprintf("[leg_timeout=%d]user/%s@%s", own, ext.Extension, ctx.domain)}
+	total := own
+	var rung []string
+	for _, t := range ext.FollowMeList() {
+		n := t.Number
+		if n == ext.Extension {
+			continue
+		}
+		timeout := t.Timeout
+		if timeout <= 0 {
+			timeout = 30
+		}
+		vars := []string{fmt.Sprintf("leg_timeout=%d", timeout)}
+		if t.Delay > 0 {
+			vars = append(vars, fmt.Sprintf("leg_delay_start=%d", t.Delay))
+		}
+		var leg string
+		outside := false
+		switch {
+		case models.ExtensionDisplayName(ctx.db, ctx.tenantID, n) != "":
+			leg = fmt.Sprintf("user/%s@%s", n, ctx.domain)
+		case outsideNumber.MatchString(n):
+			p, ok := s.outsideAllowed(ctx, ext, n)
+			if !ok {
+				continue
+			}
+			pick, res := s.pickRoute(ctx, n, p.TollAllow, ctx.who(ext.Extension)+"'s call permissions")
+			if res != outsideRouted {
+				continue
+			}
+			leg, outside = pick.dial, true
+		default:
+			leg = fmt.Sprintf("loopback/%s/%s", n, ctx.domain)
+		}
+		if t.Confirms(outside) {
+			vars = append(vars, "group_confirm_key=1", "group_confirm_file=ivr/ivr-accept_press_one.wav")
+		}
+		legs = append(legs, "["+strings.Join(vars, ",")+"]"+leg)
+		rung = append(rung, followMeLabel(ctx, t))
+		if t.Delay+timeout > total {
+			total = t.Delay + timeout
 		}
 	}
+	if len(rung) == 0 {
+		return "", 0
+	}
+	ctx.step(models.StepForward, "Follow me is on", "also rings "+strings.Join(rung, ", "))
+	return strings.Join(legs, ","), total
+}
+
+// followMeLabel describes a follow me number for the journey: "07700 900123
+// after 10s".
+func followMeLabel(ctx *callContext, t models.FollowMeTarget) string {
+	if t.Delay > 0 {
+		return fmt.Sprintf("%s after %ds", ctx.who(t.Number), t.Delay)
+	}
+	return ctx.who(t.Number)
 }
 
 // containsString checks if a string slice contains a value (trimming whitespace)

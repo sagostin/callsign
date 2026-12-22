@@ -169,6 +169,7 @@ func (h *Handler) GetExtensionSettings(c *fiber.Ctx) error {
 			"voicemail_enabled":         ext.VoicemailEnabled,
 			"voicemail_mail_to":         ext.VoicemailMailTo,
 			"follow_me_enabled":         ext.FollowMeEnabled,
+			"follow_me_destinations":    ext.FollowMeList(),
 			"record_inbound":            ext.RecordInbound,
 			"record_outbound":           ext.RecordOutbound,
 			"ring_strategy":             ext.RingStrategy,
@@ -193,21 +194,22 @@ func (h *Handler) UpdateExtensionSettings(c *fiber.Ctx) error {
 		Email                *string `json:"email"`
 		OutboundCallerIDName *string `json:"outbound_caller_id_name"`
 		// Call settings
-		DoNotDisturb           *bool   `json:"do_not_disturb"`
-		FollowMeEnabled        *bool   `json:"follow_me_enabled"`
-		ForwardAllEnabled      *bool   `json:"forward_all_enabled"`
-		ForwardAllDestination  *string `json:"forward_all_destination"`
-		ForwardBusyEnabled     *bool   `json:"forward_busy_enabled"`
-		ForwardBusyDestination *string `json:"forward_busy_destination"`
-		ForwardNoAnswerEnabled *bool   `json:"forward_no_answer_enabled"`
-		ForwardNoAnswerDest    *string `json:"forward_no_answer_dest"`
-		VoicemailEnabled       *bool   `json:"voicemail_enabled"`
-		VoicemailMailTo        *string `json:"voicemail_mail_to"`
-		RecordInbound          *bool   `json:"record_inbound"`
-		RecordOutbound         *bool   `json:"record_outbound"`
-		RingStrategy           *string `json:"ring_strategy"`
-		NoAnswerAction         *string `json:"no_answer_action"`
-		NoAnswerForwardTo      *string `json:"no_answer_forward_to"`
+		DoNotDisturb           *bool                   `json:"do_not_disturb"`
+		FollowMeEnabled        *bool                   `json:"follow_me_enabled"`
+		FollowMeDestinations   *models.FollowMeTargets `json:"follow_me_destinations"`
+		ForwardAllEnabled      *bool                   `json:"forward_all_enabled"`
+		ForwardAllDestination  *string                 `json:"forward_all_destination"`
+		ForwardBusyEnabled     *bool                   `json:"forward_busy_enabled"`
+		ForwardBusyDestination *string                 `json:"forward_busy_destination"`
+		ForwardNoAnswerEnabled *bool                   `json:"forward_no_answer_enabled"`
+		ForwardNoAnswerDest    *string                 `json:"forward_no_answer_dest"`
+		VoicemailEnabled       *bool                   `json:"voicemail_enabled"`
+		VoicemailMailTo        *string                 `json:"voicemail_mail_to"`
+		RecordInbound          *bool                   `json:"record_inbound"`
+		RecordOutbound         *bool                   `json:"record_outbound"`
+		RingStrategy           *string                 `json:"ring_strategy"`
+		NoAnswerAction         *string                 `json:"no_answer_action"`
+		NoAnswerForwardTo      *string                 `json:"no_answer_forward_to"`
 	}
 
 	if err := c.BodyParser(&req); err != nil {
@@ -233,8 +235,18 @@ func (h *Handler) UpdateExtensionSettings(c *fiber.Ctx) error {
 	if req.DoNotDisturb != nil {
 		ext.DoNotDisturb = *req.DoNotDisturb
 	}
+	if req.FollowMeDestinations != nil {
+		list, err := req.FollowMeDestinations.Clean()
+		if err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Follow me: " + err.Error()})
+		}
+		ext.SetFollowMe(list)
+	}
 	if req.FollowMeEnabled != nil {
 		ext.FollowMeEnabled = *req.FollowMeEnabled
+	}
+	if (req.FollowMeEnabled != nil || req.FollowMeDestinations != nil) && ext.FollowMeEnabled && len(ext.FollowMeList()) == 0 {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Follow me needs at least one number"})
 	}
 	if req.ForwardAllEnabled != nil {
 		ext.ForwardAllEnabled = *req.ForwardAllEnabled

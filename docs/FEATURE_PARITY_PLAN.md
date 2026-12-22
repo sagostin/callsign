@@ -178,10 +178,10 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | FusionPBX app | CallSign | Status | Gap |
 |---|---|---|---|
 | Extensions | Extensions, ExtensionDetail | 🟡 | Number-alias registration fails; device/app/web registrations don't ring; per-extension settings not inherited |
-| Follow Me | extension fields + callcontrol | 🟡 | Follow me and "find me" rules ring outside numbers only within the extension's permissions (2026-12-22). Still needs its own UI section and a `follow_me.toggle` code |
+| Follow Me | extension fields + callcontrol, `*21` | ✅ | Up to 10 numbers, each with a delay and ring time; outside numbers through routes and permissions, "press 1" by default; admin and portal UI; `*21` toggles (2026-12-22) |
 | Call Forward (all/busy/no-answer/not-registered) | extension fields, `*72/*73` | 🟡 | Forwards to outside numbers go through outbound routes and the extension's call permissions; profiles can block them (2026-12-22). Only "all" via code; no toggle |
 | Call handling rules, extension profiles | Extension profiles, call rules | ✅ | Rules run: extension's own, then its forwarding, then its profile's (2026-12-22). Profiles set ring time, feature code access and forwarding outside |
-| Do Not Disturb | `*78/*79` | 🟡 | No toggle code; BLF for DND |
+| Do Not Disturb | `*78/*79` | ✅ | Codes can be on, off or toggle (`dnd.set`); BLF keys watch DND (step 8) |
 | Ring Groups | RingGroups | 🟡 | Saving wipes members (review); timeout destination; internal only |
 | Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | mod_callcenter reload; agent status toggle code (FusionPBX `*22`); tier editor; agent wallboard |
 | IVR Menus | IVR (XML options) + visual flow editor | ✅ | One engine (step 7): every menu is a flow graph run by the ESL IVR module. Speech input needs an ASR module and is hidden from the editor |
@@ -626,6 +626,24 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - The raw "Global Outbound" dialplan editor is folded under "Advanced" on that tab.
    >   - Number groups' default gateway, gateway priorities and routing rules are hidden (`groupCallRouting` in SystemRoutes.vue): nothing routes calls by them. Wiring them in, for per-number carrier choice, is a follow-up; until then carrier routes decide.
    >   - Signed-in portal sessions stay valid until they expire.
+   >
+   > **Follow me (2026-12-22): done.** Follow me held one number. The admin extension page couldn't set it, nothing switched it from a phone, and the user portal saved its "Call waiting" switch into it. An outside follow-me number went through a loopback with no permission check.
+   > - **A list of numbers.** Each number has a start delay, a ring time and "press 1 to take the call". Press 1 is on by default for outside numbers, so a mobile's voicemail can't answer. The list holds up to 10 numbers (`models/follow_me.go`, tested). Equal delays ring together; rising delays ring one after another. The extension's own phones ring from the start for its ring time. Older single-number data still reads.
+   > - **One ring attempt.** Call control makes a single bridge with per-leg `leg_delay_start` / `leg_timeout`. It goes through the normal ringing path, so busy and no-answer rules, the no-answer action and voicemail still apply afterwards. Before, follow me went straight to voicemail.
+   > - **Outside numbers** use the outbound routes directly (`pickRoute`, split out of `routeOutside`), as the extension, checked against its profile's "forward outside" and its call classes. Ring groups that include members' follow me now use the whole list, with the same checks.
+   > - **`*21`** turns follow me on or off (`follow_me.set`: on, off or toggle) and is added to every tenant once. Turning it on with no numbers is refused, and the journey says why. It reuses the forwarding prompts, because the stock sounds have no follow me prompt.
+   > - **UI:**
+   >   - The admin Forwarding tab has a Follow me card with the list.
+   >   - It also gains "Forward when no phone is signed in". Call control already used that setting, but the API and UI couldn't set it.
+   >   - In the user portal, the fake "Call waiting" switch is replaced by real follow me.
+   >   - The API refuses undialable numbers, times out of range, and "on" with no numbers.
+   > - **Journeys** name the legs of dial strings with per-leg settings properly ("1001", not `[leg_timeout=…]user/1001`).
+   > - **Tested live:**
+   >   - 1002 rang with 1003 at once and 1001 after 6 s; 1001 answered at 8.3 s.
+   >   - With +44… after 3 s through a carrier route and nobody answering, all legs rang, then "No answer" at 29.5 s, then voicemail.
+   >   - `*21` turned follow me off, then on; from 1003, with no numbers, it was refused.
+   >   - The admin Forwarding tab saved the list.
+   > - **Not covered:** the portal page wasn't opened in a browser (it builds, and the API takes the list). Outside legs show the original caller's number, with no outbound caller ID option yet. Ring group "external" members still dial through a loopback.
    >
    > **Extension profiles and call handling rules (2026-12-22): done.** Rules could be created on extensions and profiles, but call control never read them. Profiles held a ring strategy and a "Voicemail" permission nothing used.
    > - **Rules run.** Call control checks them at four points:

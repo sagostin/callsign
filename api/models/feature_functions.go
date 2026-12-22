@@ -61,6 +61,7 @@ const (
 	FnVoicemailDeposit = "voicemail.deposit"
 	FnCallForwardSet   = "call_forward.set"
 	FnDNDSet           = "dnd.set"
+	FnFollowMeSet      = "follow_me.set"
 	FnCallFlowToggle   = "call_flow.toggle"
 	FnParkAuto         = "park.auto"
 	FnParkSlot         = "park.slot"
@@ -276,6 +277,11 @@ var featureFunctions = []FeatureFunction{
 		Key: FnDNDSet, Action: FCActionDND,
 		Label: "Do not disturb", Description: "Stop the caller's extension ringing; callers follow its busy handling.",
 		Params: []FunctionParam{modeParam("Do not disturb")},
+	},
+	{
+		Key: FnFollowMeSet, Action: FCActionFollowMe,
+		Label: "Follow me", Description: "Turn the caller's follow me on or off. Its numbers are set on the extension; turning it on with none set is refused.",
+		Params: []FunctionParam{modeParam("Follow me")},
 	},
 	{
 		Key: FnCallFlowToggle, Action: FCActionCallFlowToggle,

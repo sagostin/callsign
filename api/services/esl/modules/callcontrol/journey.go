@@ -40,7 +40,7 @@ var legVars = regexp.MustCompile(`^(\[[^\]]*\]|\{[^}]*\}|<[^>]*>)+`)
 func (ctx *callContext) dialTargets(dial string) string {
 	dial = strings.NewReplacer(":_:", ",", "|", ",").Replace(dial)
 	var names []string
-	for _, leg := range strings.Split(dial, ",") {
+	for _, leg := range splitLegs(dial) {
 		leg = legVars.ReplaceAllString(strings.TrimSpace(leg), "")
 		parts := strings.Split(leg, "/")
 		switch {
@@ -60,6 +60,29 @@ func (ctx *callContext) dialTargets(dial string) string {
 		}
 	}
 	return strings.Join(names, ", ")
+}
+
+// splitLegs splits a dial string on the commas between legs, leaving the
+// commas inside [..] and {..} leg settings alone.
+func splitLegs(dial string) []string {
+	var legs []string
+	depth, start := 0, 0
+	for i, r := range dial {
+		switch r {
+		case '[', '{', '(':
+			depth++
+		case ']', '}', ')':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				legs = append(legs, dial[start:i])
+				start = i + 1
+			}
+		}
+	}
+	return append(legs, dial[start:])
 }
 
 // bridgeSteps logs how a ring attempt (a bridge) ended: who answered and

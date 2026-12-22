@@ -189,6 +189,29 @@ func handleDND(ctx *ExecutionContext) {
 	}
 }
 
+// handleFollowMe turns the caller's follow me on or off. It won't turn on
+// with no numbers to ring.
+func handleFollowMe(ctx *ExecutionContext) {
+	ext, ok := callerExtension(ctx)
+	if !ok {
+		return
+	}
+	enable := setMode(ctx.Params["mode"], ext.FollowMeEnabled)
+	if enable && len(ext.FollowMeList()) == 0 {
+		models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepBlocked, "Follow me has no numbers", "set them on the extension first")
+		ctx.Conn.Execute("playback", promptCannotComplete, true)
+		return
+	}
+	ctx.DB.Model(&models.Extension{}).Where("id = ?", ext.ID).Update("follow_me_enabled", enable)
+	if enable {
+		models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepForward, "Follow me turned on", "")
+		ctx.Conn.Execute("playback", promptForwardOn, true)
+	} else {
+		models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepForward, "Follow me turned off", "")
+		ctx.Conn.Execute("playback", promptForwardOff, true)
+	}
+}
+
 // handleCallFlowToggle moves call flows to their next mode. (It used to
 // flip a "status" on a dialplan row that nothing reads, so it never
 // switched anything.)
