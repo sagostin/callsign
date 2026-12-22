@@ -197,7 +197,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Bridges | Bridges | 🔲 | Not in dialplan |
 | Wake-up calls | WakeUpCalls, `sched_api` | 🔲 | `sched_api` wake-ups are lost on FreeSWITCH restart, with no retry, confirm or outcome. Becomes generic scheduled calls (`INTEGRATIONS_DESIGN.md` §7) |
 | Hot desking | — | ❌ | Log in to any phone as your extension |
-| Eavesdrop / whisper / barge | — | ❌ | `*33<ext>` with permission check |
+| Eavesdrop / whisper / barge | — | ✅ | `*33` listen, `*34` whisper, `*35` barge, behind the Monitor calls permission (2026-12-22) |
 | Dial-by-name directory | — | ❌ | `*411` / IVR option |
 | Last-call return / CLIR | Feature codes | ✅ | `*69` call return, `*67` hide caller ID (2026-12-22) |
 | DISA | — | ❌ | Low priority, permission-gated |
@@ -574,7 +574,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > **Left open:**
    > - Test data has two "Main menu" IVRs on 8000 in tenant 1 from before the clash check.
    > - IVR table mode (6.2 item 9) isn't built.
-8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop, hot desking, directory, `*69`/`*67` (done), email templates, number translations (done), fax receive, backups.
+8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop (done), hot desking, directory, `*69`/`*67` (done), email templates, number translations (done), fax receive, backups.
    > **Pickup groups (2026-12-21): done.** Checked with tests and live calls.
    > - **Before:** neither pickup code could work. `*8` ran `pickup <own ext>@domain`, but no call was ever offered under that key. `**<ext>` passed `ext@domain` to `intercept`, which takes a channel UUID. Nothing in the UI set an extension's groups.
    > - **Now:** both codes find the longest-ringing call to the target extensions in the caller's domain (by `presence_id`), then run `intercept -bleg` on it. The ringing phones stop with PICKED_OFF, and the caller is bridged to whoever dialled the code. Both ESL sockets stay open until the call ends; closing either one would hang the call up.
@@ -623,6 +623,20 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - The raw "Global Outbound" dialplan editor is folded under "Advanced" on that tab.
    >   - Number groups' default gateway, gateway priorities and routing rules are hidden (`groupCallRouting` in SystemRoutes.vue): nothing routes calls by them. Wiring them in, for per-number carrier choice, is a follow-up; until then carrier routes decide.
    >   - Signed-in portal sessions stay valid until they expire.
+   >
+   > **Call monitoring (2026-12-22): done.** Supervisors can listen to, whisper on or barge into an extension's call.
+   > - **Codes:** a new "Call Monitoring" feature code module, given to every tenant once:
+   >   - `*33<ext>`: listen. While listening, 1 talks to the other party, 2 to the extension, 3 to both, 0 back to listening.
+   >   - `*34<ext>`: whisper. Only the extension hears.
+   >   - `*35<ext>`: barge. All three talk.
+   > - **Permission:** "Monitor calls" is a new permission, on profiles and on extensions without one. It is off by default. Codes work only for a signed-in extension that has it, only on its own tenant's extensions, and never on itself.
+   > - **Finding the call:** the monitor joins the extension's answered leg, the same channel lookup pickup uses.
+   > - **Call history:** both calls' journeys show it: "Monitoring 1002's call: listening" on the supervisor's, "Monitored by 1001" on the monitored call. A refusal shows as "Not allowed to monitor calls".
+   > - **Tested live:** 1005 called 1002; 1001 dialled each code.
+   >   - Without the permission, the code was refused.
+   >   - With it, FreeSWITCH ran eavesdrop (with DTMF), eavesdrop as whisper, and three-way. The monitor stayed until the call ended. Both journeys were right.
+   >   - Not checked: the audio itself, since the test phones don't analyse media.
+   > - **Not covered:** a phone-free "listen" button on the live calls page; a "beep" so the monitored people know.
    >
    > **Call records and call journeys (2026-12-22): done.**
    > - **Fixed:**
@@ -713,7 +727,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >
    > **Left open in this step:**
    > - Per-profile keys.
-   > - Eavesdrop, hot desking, directory, email templates, fax receive, backups.
+   > - Hot desking, directory, email templates, fax receive, backups.
    > - Restarting a SIP profile from FreeSWITCH (`sofia profile internal restart`) left it stopped on the test stack, because the port was still held. This needs a look before the UI's profile-restart button is trusted.
 9. **Integrations, messaging and speech** — designs: `INTEGRATIONS_DESIGN.md` §10, `MESSAGING_CONNECTORS_DESIGN.md` §6, `SPEECH_PROVIDERS_DESIGN.md` §9. ✔ The two security fixes are done (2026-12-21; details in `INTEGRATIONS_DESIGN.md` §10 step 1). What they were:
    - Add an egress/SSRF guard to `webhook.call`.

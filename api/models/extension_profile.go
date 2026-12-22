@@ -45,6 +45,9 @@ type ExtensionPermissions struct {
 	Recording     bool `json:"recording"`
 	Portal        bool `json:"portal"`
 	Voicemail     bool `json:"voicemail"`
+	// Monitor: may listen to, whisper on and barge into other extensions'
+	// calls (*33, *34, *35). Off unless given.
+	Monitor bool `json:"monitor"`
 }
 
 // CallHandlingOverride defines ring strategy overrides

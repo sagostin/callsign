@@ -78,6 +78,7 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		RecordInbound  bool   `json:"record_inbound"`
 		RecordOutbound bool   `json:"record_outbound"`
 		PortalDisabled bool   `json:"portal_disabled"`
+		MonitorCalls   bool   `json:"monitor_calls"`
 	}
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "CreateExtension: Invalid request payload", h.reqFields(c, nil))
@@ -182,6 +183,7 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		RecordInbound:           input.RecordInbound,
 		RecordOutbound:          input.RecordOutbound,
 		PortalDisabled:          input.PortalDisabled,
+		MonitorCalls:            input.MonitorCalls,
 	}
 
 	// Hash web password if provided
@@ -306,6 +308,7 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		RecordInbound  *bool   `json:"record_inbound"`
 		RecordOutbound *bool   `json:"record_outbound"`
 		PortalDisabled *bool   `json:"portal_disabled"`
+		MonitorCalls   *bool   `json:"monitor_calls"`
 	}
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "UpdateExtension: Invalid request payload", h.reqFields(c, nil))
@@ -435,6 +438,9 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	}
 	if input.PortalDisabled != nil {
 		ext.PortalDisabled = *input.PortalDisabled
+	}
+	if input.MonitorCalls != nil {
+		ext.MonitorCalls = *input.MonitorCalls
 	}
 
 	if input.EffectiveCallerIDName != nil {
@@ -2836,6 +2842,7 @@ func (h *Handler) DeleteExtensionProfile(c *fiber.Ctx) error {
 				"record_inbound":  p.Recording,
 				"record_outbound": p.Recording,
 				"portal_disabled": !p.Portal,
+				"monitor_calls":   p.Monitor,
 			})
 	}
 

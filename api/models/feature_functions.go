@@ -75,6 +75,9 @@ const (
 	FnSpeedDial        = "speed_dial.dial"
 	FnCallerIDBlock    = "caller_id.block"
 	FnCallReturn       = "call_return.dial"
+	FnMonitorListen    = "monitor.listen"
+	FnMonitorWhisper   = "monitor.whisper"
+	FnMonitorBarge     = "monitor.barge"
 	FnConferenceJoin   = "conference.join"
 	FnGoTo             = "goto.destination"
 	FnCustomDialplan   = "custom.dialplan"
@@ -353,6 +356,24 @@ var featureFunctions = []FeatureFunction{
 				}},
 		},
 		Capture: "number",
+	},
+	{
+		Key: FnMonitorListen, Action: FCActionMonitor,
+		Label: "Listen to a call", Description: "Listen silently to an extension's call. While listening: 1 talks to the other party, 2 to the extension, 3 to both, 0 back to listening. Needs the Monitor calls permission.",
+		Params:  targetParams("extension", "Extension", false, "from_digits"),
+		Capture: "extension",
+	},
+	{
+		Key: FnMonitorWhisper, Action: FCActionMonitor,
+		Label: "Whisper on a call", Description: "Talk to an extension during its call without the other party hearing (coaching). Needs the Monitor calls permission.",
+		Params:  targetParams("extension", "Extension", false, "from_digits"),
+		Capture: "extension",
+	},
+	{
+		Key: FnMonitorBarge, Action: FCActionMonitor,
+		Label: "Barge into a call", Description: "Join an extension's call so all three can talk. Needs the Monitor calls permission.",
+		Params:  targetParams("extension", "Extension", false, "from_digits"),
+		Capture: "extension",
 	},
 	{
 		Key: FnCallReturn, Action: FCActionCallReturn,

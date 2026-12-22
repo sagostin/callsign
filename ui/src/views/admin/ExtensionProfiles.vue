@@ -146,7 +146,8 @@ const permissionLabels = {
   international: { label: 'International Dialing', enabled: 'Allowed', disabled: 'Blocked' },
   recording: { label: 'Call Recording', enabled: 'Enabled', disabled: 'Disabled' },
   portal: { label: 'Portal Access', enabled: 'Allowed', disabled: 'Blocked' },
-  voicemail: { label: 'Voicemail Config', enabled: 'Allowed', disabled: 'Blocked' }
+  voicemail: { label: 'Voicemail Config', enabled: 'Allowed', disabled: 'Blocked' },
+  monitor: { label: 'Monitor Calls (listen, whisper, barge)', enabled: 'Allowed', disabled: 'Blocked' }
 }
 
 const colorOptions = ['#6366f1', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#64748b']
@@ -155,7 +156,7 @@ const defaultForm = () => ({
   id: null,
   name: '',
   color: '#6366f1',
-  permissions: { outbound: true, international: false, recording: true, portal: true, voicemail: true }
+  permissions: { outbound: true, international: false, recording: true, portal: true, voicemail: true, monitor: false }
 })
 
 const form = ref(defaultForm())

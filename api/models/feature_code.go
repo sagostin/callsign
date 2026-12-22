@@ -34,6 +34,7 @@ const (
 	FCActionQueueLogout    FeatureCodeAction = "queue_logout"
 	FCActionCallerIDBlock  FeatureCodeAction = "caller_id_block"
 	FCActionCallReturn     FeatureCodeAction = "call_return"
+	FCActionMonitor        FeatureCodeAction = "monitor" // eavesdrop, whisper, barge
 	FCActionConference     FeatureCodeAction = "conference"
 	FCActionCustom         FeatureCodeAction = "custom"
 	FCActionWebhook        FeatureCodeAction = "webhook"

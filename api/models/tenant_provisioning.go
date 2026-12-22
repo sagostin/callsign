@@ -29,6 +29,7 @@ const (
 	FCModuleConference  FeatureCodeModule = "conference"
 	FCModuleQueue       FeatureCodeModule = "queue"
 	FCModuleCallerID    FeatureCodeModule = "caller_id"
+	FCModuleMonitor     FeatureCodeModule = "monitor"
 )
 
 // featureCodeTemplate defines a single code within a module
@@ -76,6 +77,19 @@ var allModules = []moduleDefinition{
 			{Code: "*67", CodeRegex: `^\*67(\d+)$`, Name: "Hide Caller ID", Action: FCActionCallerIDBlock, Function: FnCallerIDBlock,
 				Params: FeatureParams{"number": "from_digits"}, Order: 15},
 			{Code: "*69", Name: "Call Return", Action: FCActionCallReturn, Function: FnCallReturn, Order: 16},
+		},
+	},
+	{
+		Module:      FCModuleMonitor,
+		Label:       "Call Monitoring",
+		Description: "Listen to, whisper on or barge into an extension's call (needs the Monitor calls permission)",
+		Templates: []featureCodeTemplate{
+			{Code: "*33", CodeRegex: `^\*33(\d+)$`, Name: "Listen to Call", Action: FCActionMonitor, Function: FnMonitorListen,
+				Params: FeatureParams{"extension": "from_digits"}, Order: 17},
+			{Code: "*34", CodeRegex: `^\*34(\d+)$`, Name: "Whisper on Call", Action: FCActionMonitor, Function: FnMonitorWhisper,
+				Params: FeatureParams{"extension": "from_digits"}, Order: 18},
+			{Code: "*35", CodeRegex: `^\*35(\d+)$`, Name: "Barge into Call", Action: FCActionMonitor, Function: FnMonitorBarge,
+				Params: FeatureParams{"extension": "from_digits"}, Order: 19},
 		},
 	},
 	{
@@ -433,6 +447,24 @@ func MigrateFeatureCodeFunctions(db *gorm.DB) error {
 		log.Infof("Feature codes: %d moved to typed functions", moved)
 	}
 	return nil
+}
+
+// MigrateMonitorFeatureCodes gives every tenant *33 / *34 / *35 (listen,
+// whisper, barge), once. Codes a tenant already uses are left alone; only
+// extensions with the Monitor calls permission can use them.
+func MigrateMonitorFeatureCodes(db *gorm.DB) error {
+	return RunOnce(db, "feature_codes_monitor_v1", func(tx *gorm.DB) error {
+		var tenants []Tenant
+		if err := tx.Select("id").Find(&tenants).Error; err != nil {
+			return err
+		}
+		for _, t := range tenants {
+			if err := ProvisionFeatureCodes(tx, t.ID, []FeatureCodeModule{FCModuleMonitor}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // MigrateCallerIDFeatureCodes gives every tenant *67 (hide caller ID) and
