@@ -754,10 +754,17 @@ func (m *Manager) processEmailGroup(job *FaxJobInternal, group []*models.FaxEndp
 	}
 
 	// Subject and body from the tenant's "fax received" template
+	boxName := ""
+	if box, _ := m.GetFaxBoxByDID(job.CalleeNumber); box != nil {
+		boxName = box.Name
+	}
 	subject, body := models.RenderEmail(m.DB, job.DstTenantID, models.EmailFax, map[string]string{
 		"from_number": job.CallerIdNumber,
 		"from_name":   job.CallerIdName,
 		"to_number":   job.CalleeNumber,
+		"box_name":    boxName,
+		"pages":       strconv.Itoa(dbJob.Pages),
+		"status":      "Received",
 	})
 
 	// Send to each recipient

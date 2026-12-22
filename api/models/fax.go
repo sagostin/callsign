@@ -133,8 +133,72 @@ type FaxJob struct {
 	EndpointType string `json:"endpoint_type"` // gateway, webhook, email
 	EndpointName string `json:"endpoint_name"` // What endpoint was used for delivery
 
+	// Inbox state for received faxes
+	ReadAt  *time.Time `json:"read_at,omitempty"`
+	Partial bool       `json:"partial"` // some pages arrived, then the call failed
+
 	// FaxBox relation
 	FaxBox *FaxBox `json:"fax_box,omitempty" gorm:"foreignKey:FaxBoxID"`
+
+	// Legs is every leg of the job, oldest first (GetFaxJob fills it).
+	Legs []FaxAttempt `json:"legs,omitempty" gorm:"-"`
+}
+
+// Fax attempt kinds: one row per leg of a job.
+const (
+	FaxLegReception    = "reception"    // a fax call received into a box
+	FaxLegTransmission = "transmission" // a txfax attempt
+	FaxLegBridge       = "bridge"       // a T.38/G.711 gateway call (no file)
+	FaxLegDelivery     = "delivery"     // email, webhook, inbox or extension delivery
+	FaxLegNotify       = "notify"       // a status notification
+)
+
+// Fax attempt outcomes.
+const (
+	FaxOutcomeSuccess = "success"
+	FaxOutcomeFailure = "failure"
+	FaxOutcomePartial = "partial"
+	FaxOutcomeSkipped = "skipped"
+)
+
+// FaxAttempt is one leg of a fax job: a call (reception, transmission,
+// bridge) or a delivery. A job's outcome is derived from its legs.
+type FaxAttempt struct {
+	ID        uint      `json:"id" gorm:"primaryKey"`
+	CreatedAt time.Time `json:"created_at"`
+	FaxJobID  uint      `json:"fax_job_id" gorm:"index;not null"`
+	TenantID  uint      `json:"tenant_id" gorm:"index;not null"`
+
+	Kind     string     `json:"kind" gorm:"size:16;not null"`
+	Channel  string     `json:"channel,omitempty" gorm:"size:16"` // delivery: email, webhook, inbox, extension
+	Target   string     `json:"target,omitempty"`                 // delivery: where it went
+	Attempt  int        `json:"attempt"`
+	CallUUID *uuid.UUID `json:"call_uuid,omitempty" gorm:"type:uuid;index"`
+	Gateway  string     `json:"gateway,omitempty"`
+
+	// Negotiation
+	UsedT38       bool   `json:"used_t38"`
+	T38Status     string `json:"t38_status,omitempty"`
+	ECM           bool   `json:"ecm"`
+	V17Disabled   bool   `json:"v17_disabled"`
+	TransferRate  int    `json:"transfer_rate"`
+	Negotiations  int    `json:"negotiations"`
+	RemoteID      string `json:"remote_id,omitempty"`
+	PolicyRuleIDs string `json:"policy_rule_ids,omitempty"` // comma-separated, for F2a
+
+	// Result
+	Outcome          string `json:"outcome" gorm:"size:16"`
+	Pages            int    `json:"pages"`
+	TransferredPages int    `json:"transferred_pages"`
+	BadRows          int    `json:"bad_rows"`
+	HangupCause      string `json:"hangup_cause,omitempty"`
+	ResultCode       int    `json:"result_code"`
+	ResultText       string `json:"result_text,omitempty"`
+	ResultVars       string `json:"result_vars,omitempty" gorm:"type:text"`  // the call's fax_* variables, JSON
+	PageResults      string `json:"page_results,omitempty" gorm:"type:text"` // one entry per page, JSON
+
+	StartedAt *time.Time `json:"started_at,omitempty"`
+	EndedAt   *time.Time `json:"ended_at,omitempty"`
 }
 
 func (f *FaxJob) BeforeCreate(tx *gorm.DB) error {

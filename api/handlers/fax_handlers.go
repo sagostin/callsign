@@ -3,13 +3,18 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/esl"
 	"callsign/services/fax"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // FaxHandler handles fax-related API requests
@@ -255,14 +260,40 @@ func (fh *FaxHandler) DeleteFaxEndpoint(c *fiber.Ctx) error {
 
 // --- Fax Jobs ---
 
-// ListFaxJobs returns fax jobs for the current tenant
-func (fh *FaxHandler) ListFaxJobs(c *fiber.Ctx) error {
+// faxJobQuery is the fax jobs the request may see: the tenant's, and for a
+// plain user only those of fax boxes on their own extension. A plain user
+// with no extension sees none.
+func (fh *FaxHandler) faxJobQuery(c *fiber.Ctx) *gorm.DB {
 	tenantID := middleware.GetTenantID(c)
+	q := fh.Handler.DB.Model(&models.FaxJob{}).Where("fax_jobs.tenant_id = ?", tenantID)
+	if middleware.GetRole(c) != models.RoleUser {
+		return q
+	}
+	ext := fh.Handler.callerExtension(c, tenantID)
+	if ext == "" {
+		return q.Where("1 = 0")
+	}
+	return q.Where("fax_jobs.fax_box_id IN (?)",
+		fh.Handler.DB.Model(&models.FaxBox{}).Select("id").Where("tenant_id = ? AND extension = ?", tenantID, ext))
+}
 
-	var jobs []models.FaxJob
-	query := fh.Handler.DB.Where("tenant_id = ?", tenantID).Order("created_at DESC")
+// findFaxJob loads one job the request may see.
+func (fh *FaxHandler) findFaxJob(c *fiber.Ctx) (*models.FaxJob, error) {
+	jobID, err := strconv.ParseUint(c.Params("jobId"), 10, 64)
+	if err != nil {
+		return nil, err
+	}
+	var job models.FaxJob
+	if err := fh.faxJobQuery(c).Where("fax_jobs.id = ?", jobID).First(&job).Error; err != nil {
+		return nil, err
+	}
+	return &job, nil
+}
 
-	// Filters
+// ListFaxJobs returns fax jobs, newest first. Filters: direction, status,
+// box_id, unread=true (received and not opened), q (a number).
+func (fh *FaxHandler) ListFaxJobs(c *fiber.Ctx) error {
+	query := fh.faxJobQuery(c).Preload("FaxBox").Order("fax_jobs.created_at DESC")
 	if direction := c.Query("direction"); direction != "" {
 		query = query.Where("direction = ?", direction)
 	}
@@ -272,45 +303,65 @@ func (fh *FaxHandler) ListFaxJobs(c *fiber.Ctx) error {
 	if boxID := c.Query("box_id"); boxID != "" {
 		query = query.Where("fax_box_id = ?", boxID)
 	}
-
-	// Pagination
+	if c.Query("unread") == "true" {
+		query = query.Where("direction = ? AND read_at IS NULL", "inbound")
+	}
+	if q := strings.TrimSpace(c.Query("q")); q != "" {
+		like := "%" + q + "%"
+		query = query.Where("caller_number LIKE ? OR callee_number LIKE ? OR caller_id_name LIKE ?", like, like, like)
+	}
 	limit, _ := strconv.Atoi(c.Query("limit", "50"))
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
 	offset, _ := strconv.Atoi(c.Query("offset", "0"))
-	query = query.Limit(limit).Offset(offset)
-
-	if err := query.Find(&jobs).Error; err != nil {
+	var jobs []models.FaxJob
+	if err := query.Limit(limit).Offset(offset).Find(&jobs).Error; err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to list fax jobs"})
 	}
-
 	return c.JSON(jobs)
 }
 
-// GetFaxJob returns a specific fax job with page results
+// GetFaxJob returns a fax job with its legs (calls and deliveries). Opening
+// a received fax marks it read.
 func (fh *FaxHandler) GetFaxJob(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	jobID, err := strconv.ParseUint(c.Params("jobId"), 10, 64)
+	job, err := fh.findFaxJob(c)
 	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid job ID"})
-	}
-
-	var job models.FaxJob
-	if err := fh.Handler.DB.Where("id = ? AND tenant_id = ?", jobID, tenantID).First(&job).Error; err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Fax job not found"})
 	}
+	fh.Handler.DB.Where("fax_job_id = ?", job.ID).Order("id").Find(&job.Legs)
+	if job.FaxBoxID != nil {
+		var box models.FaxBox
+		if fh.Handler.DB.First(&box, *job.FaxBoxID).Error == nil {
+			job.FaxBox = &box
+		}
+	}
+	if job.Direction == "inbound" && job.ReadAt == nil && c.Query("mark_read") != "false" {
+		now := time.Now()
+		fh.Handler.DB.Model(&models.FaxJob{}).Where("id = ?", job.ID).Update("read_at", now)
+		job.ReadAt = &now
+	}
+	return c.JSON(fiber.Map{"job": job})
+}
 
-	// Load page results
-	var pageResults []models.FaxPageResult
-	fh.Handler.DB.Where("fax_job_id = ?", job.ID).Find(&pageResults)
-
-	// Load notification logs
-	var notifications []models.FaxNotificationLog
-	fh.Handler.DB.Where("fax_job_id = ?", job.ID).Find(&notifications)
-
-	return c.JSON(fiber.Map{
-		"job":           job,
-		"page_results":  pageResults,
-		"notifications": notifications,
-	})
+// MarkFaxRead sets a received fax read or unread: {"read": true|false}.
+func (fh *FaxHandler) MarkFaxRead(c *fiber.Ctx) error {
+	job, err := fh.findFaxJob(c)
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Fax job not found"})
+	}
+	var in struct {
+		Read bool `json:"read"`
+	}
+	if err := c.BodyParser(&in); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+	var at interface{}
+	if in.Read {
+		at = time.Now()
+	}
+	fh.Handler.DB.Model(&models.FaxJob{}).Where("id = ?", job.ID).Update("read_at", at)
+	return c.JSON(fiber.Map{"message": "Updated", "read": in.Read})
 }
 
 // SendFax creates a new outbound fax job and enqueues it
@@ -381,14 +432,13 @@ func (fh *FaxHandler) SendFax(c *fiber.Ctx) error {
 
 // RetryFax requeues a failed fax job
 func (fh *FaxHandler) RetryFax(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
 	jobID, err := strconv.ParseUint(c.Params("jobId"), 10, 64)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid job ID"})
 	}
 
 	var job models.FaxJob
-	if err := fh.Handler.DB.Where("id = ? AND tenant_id = ? AND status = ?", jobID, tenantID, "failed").First(&job).Error; err != nil {
+	if err := fh.faxJobQuery(c).Where("fax_jobs.id = ? AND status = ? AND direction = ?", jobID, "failed", "outbound").First(&job).Error; err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Failed fax job not found"})
 	}
 
@@ -416,58 +466,59 @@ func (fh *FaxHandler) RetryFax(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"message": "Fax requeued", "job_id": job.ID})
 }
 
-// DeleteFaxJob deletes a fax job record
+// DeleteFaxJob deletes a fax job, its legs and its documents.
 func (fh *FaxHandler) DeleteFaxJob(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	jobID, err := strconv.ParseUint(c.Params("jobId"), 10, 64)
+	job, err := fh.findFaxJob(c)
 	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid job ID"})
-	}
-
-	result := fh.Handler.DB.Where("id = ? AND tenant_id = ?", jobID, tenantID).Delete(&models.FaxJob{})
-	if result.Error != nil || result.RowsAffected == 0 {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Fax job not found"})
 	}
-
+	if err := fh.Handler.DB.Unscoped().Delete(&models.FaxJob{}, job.ID).Error; err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Could not delete the fax"})
+	}
+	fh.Handler.DB.Where("fax_job_id = ?", job.ID).Delete(&models.FaxAttempt{})
+	for _, f := range []string{job.FileName, job.PDFFileName} {
+		if f != "" && strings.HasPrefix(filepath.Clean(f), esl.FaxRoot+"/") {
+			os.Remove(f)
+		}
+	}
 	return c.JSON(fiber.Map{"message": "Fax job deleted"})
 }
 
-// DownloadFax returns the fax file for download
+// DownloadFax returns a fax document: format=pdf (default, falling back to
+// the TIFF when there is no PDF) or tiff. inline=true opens it in the
+// browser instead of downloading. Opening a received fax marks it read.
 func (fh *FaxHandler) DownloadFax(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	jobID, err := strconv.ParseUint(c.Params("jobId"), 10, 64)
+	job, err := fh.findFaxJob(c)
 	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid job ID"})
-	}
-
-	var job models.FaxJob
-	if err := fh.Handler.DB.Where("id = ? AND tenant_id = ?", jobID, tenantID).First(&job).Error; err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Fax job not found"})
 	}
-
-	// Prefer PDF if available, otherwise TIFF
-	filePath := job.PDFFileName
-	contentType := "application/pdf"
-	if filePath == "" {
-		filePath = job.FileName
-		contentType = "image/tiff"
+	filePath, contentType, ext := job.PDFFileName, "application/pdf", "pdf"
+	if c.Query("format") == "tiff" || filePath == "" {
+		filePath, contentType, ext = job.FileName, "image/tiff", "tif"
 	}
-
 	if filePath == "" {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "No fax file available"})
 	}
-
+	if _, err := os.Stat(filePath); err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "The fax document is no longer stored"})
+	}
+	if job.Direction == "inbound" && job.ReadAt == nil {
+		fh.Handler.DB.Model(&models.FaxJob{}).Where("id = ?", job.ID).Update("read_at", time.Now())
+	}
+	disposition := "attachment"
+	if c.Query("inline") == "true" {
+		disposition = "inline"
+	}
 	c.Set("Content-Type", contentType)
-	c.Set("Content-Disposition", fmt.Sprintf("attachment; filename=fax-%s.%s", job.UUID.String()[:8], c.Query("format", "pdf")))
+	c.Set("X-Content-Type-Options", "nosniff")
+	c.Set("Content-Disposition", fmt.Sprintf("%s; filename=fax-%s.%s", disposition, job.UUID.String()[:8], ext))
 	return c.SendFile(filePath)
 }
 
 // GetActiveFaxes returns currently active/in-progress fax jobs
 func (fh *FaxHandler) GetActiveFaxes(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
 	var jobs []models.FaxJob
-	fh.Handler.DB.Where("tenant_id = ? AND status IN ?", tenantID,
+	fh.faxJobQuery(c).Where("status IN ?",
 		[]string{"queued", "routing", "sending", "receiving", "bridging", "waiting"}).
 		Order("created_at DESC").Find(&jobs)
 
@@ -476,17 +527,16 @@ func (fh *FaxHandler) GetActiveFaxes(c *fiber.Ctx) error {
 
 // GetFaxStats returns fax statistics for the current tenant
 func (fh *FaxHandler) GetFaxStats(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
 	var stats models.FaxStats
+	q := func() *gorm.DB { return fh.faxJobQuery(c) }
 
-	fh.Handler.DB.Model(&models.FaxJob{}).Where("tenant_id = ? AND direction = 'inbound'", tenantID).Count((*int64)(&stats.TotalInbound))
-	fh.Handler.DB.Model(&models.FaxJob{}).Where("tenant_id = ? AND direction = 'outbound'", tenantID).Count((*int64)(&stats.TotalOutbound))
-	fh.Handler.DB.Model(&models.FaxJob{}).Where("tenant_id = ? AND direction = 'inbound' AND success = true", tenantID).Count((*int64)(&stats.SuccessfulInbound))
-	fh.Handler.DB.Model(&models.FaxJob{}).Where("tenant_id = ? AND direction = 'outbound' AND success = true", tenantID).Count((*int64)(&stats.SuccessfulOutbound))
-	fh.Handler.DB.Model(&models.FaxJob{}).Where("tenant_id = ? AND direction = 'inbound' AND status = 'failed'", tenantID).Count((*int64)(&stats.FailedInbound))
-	fh.Handler.DB.Model(&models.FaxJob{}).Where("tenant_id = ? AND direction = 'outbound' AND status = 'failed'", tenantID).Count((*int64)(&stats.FailedOutbound))
-	fh.Handler.DB.Model(&models.FaxJob{}).Where("tenant_id = ? AND status IN ?", tenantID, []string{"queued", "routing", "sending", "receiving"}).Count((*int64)(&stats.PendingJobs))
+	q().Where("direction = 'inbound'").Count((*int64)(&stats.TotalInbound))
+	q().Where("direction = 'outbound'").Count((*int64)(&stats.TotalOutbound))
+	q().Where("direction = 'inbound' AND success = true").Count((*int64)(&stats.SuccessfulInbound))
+	q().Where("direction = 'outbound' AND success = true").Count((*int64)(&stats.SuccessfulOutbound))
+	q().Where("direction = 'inbound' AND status = 'failed'").Count((*int64)(&stats.FailedInbound))
+	q().Where("direction = 'outbound' AND status = 'failed'").Count((*int64)(&stats.FailedOutbound))
+	q().Where("status IN ?", []string{"queued", "routing", "sending", "receiving"}).Count((*int64)(&stats.PendingJobs))
 
 	return c.JSON(stats)
 }

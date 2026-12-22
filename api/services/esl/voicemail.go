@@ -1,6 +1,7 @@
 package esl
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -78,4 +79,14 @@ func (m *Manager) answerMessageQuery(account string) {
 	}
 	n, s := box.Recount(m.DB)
 	m.SendMWI(mailbox, domain, n, s)
+}
+
+// FaxRoot is where fax documents live, in the folder the FreeSWITCH and
+// API containers share: FreeSWITCH's rxfax writes received TIFFs here and
+// the API converts and serves them.
+const FaxRoot = "/var/lib/freeswitch/storage/fax"
+
+// FaxInboxPath is the TIFF path for a received fax.
+func FaxInboxPath(tenantID uint, boxUUID, jobUUID string) string {
+	return filepath.Join(FaxRoot, fmt.Sprint(tenantID), boxUUID, "inbox", jobUUID+".tif")
 }

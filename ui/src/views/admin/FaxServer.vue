@@ -44,7 +44,7 @@
           v-for="server in servers" 
           :key="server.id"
           class="server-item"
-          :class="{ active: activeServer.id === server.id }"
+          :class="{ active: activeServer?.id === server.id }"
           @click="activeServer = server"
         >
           <div class="server-icon">
@@ -54,18 +54,21 @@
             <div class="server-name">{{ server.name }}</div>
             <div class="server-did">{{ server.did }}</div>
           </div>
-          <div class="server-badge" v-if="server.unread > 0">{{ server.unread }}</div>
+          <div class="server-badge" v-if="unreadByBox[server.id]">{{ unreadByBox[server.id] }}</div>
         </div>
       </div>
 
       <!-- Main Area -->
-      <div class="fax-main">
+      <div class="fax-main" v-if="!activeServer">
+        <p class="fax-empty">Add a fax box to receive faxes. To receive on a number, point the number (or an IVR option) at the box.</p>
+      </div>
+      <div class="fax-main" v-else>
         <div class="server-header">
           <div class="server-details">
             <h3>{{ activeServer.name }}</h3>
             <div class="server-meta">
-              <span><PhoneIcon /> Ext. {{ activeServer.ext }}</span>
-              <span><MailIcon /> {{ activeServer.email }}</span>
+              <span><PhoneIcon /> {{ activeServer.did }}<template v-if="activeServer.extension"> · Ext. {{ activeServer.extension }}</template></span>
+              <span v-if="activeServer.notify_emails?.length"><MailIcon /> {{ activeServer.notify_emails.join(', ') }}</span>
             </div>
           </div>
           <button class="btn-icon-sm" @click="editServer(activeServer)" title="Edit">
@@ -99,14 +102,20 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="fax in inboxData" :key="fax.id" :class="{ unread: fax.unread }">
-                <td><input type="checkbox"></td>
-                <td><span class="caller-id">{{ fax.from }}</span></td>
-                <td>{{ fax.date }}</td>
-                <td>{{ fax.pages }} pages</td>
+              <tr v-if="!boxInbox.length"><td colspan="5" class="fax-empty">No faxes received in this box yet.</td></tr>
+              <tr v-for="fax in boxInbox" :key="fax.id" :class="{ unread: !fax.read_at }">
+                <td><span class="unread-dot" v-if="!fax.read_at" title="Unread"></span></td>
+                <td>
+                  <span class="caller-id">{{ [fax.caller_id_name, fax.caller_number].filter(Boolean).join(' · ') || 'Unknown' }}</span>
+                  <span v-if="fax.status === 'receiving'" class="fax-flag">Receiving…</span>
+                  <span v-else-if="fax.partial" class="fax-flag warn">Partly received</span>
+                  <span v-else-if="fax.status === 'failed'" class="fax-flag bad">Failed</span>
+                </td>
+                <td>{{ when(fax.started_at || fax.created_at) }}</td>
+                <td>{{ fax.pages || 0 }} {{ fax.pages === 1 ? 'page' : 'pages' }}</td>
                 <td class="actions-cell">
-                  <button class="btn-link" @click="handleViewFax(fax.id)"><EyeIcon /> View</button>
-                  <button class="btn-link" @click="handleDownloadPdf(fax.id)"><DownloadIcon /> PDF</button>
+                  <button class="btn-link" @click="handleViewFax(fax.id)" :disabled="fax.status === 'receiving'"><EyeIcon /> View</button>
+                  <button class="btn-link" @click="handleDownloadPdf(fax.id)" :disabled="!fax.pages"><DownloadIcon /> PDF</button>
                   <button class="btn-link danger" @click="handleTrashFax(fax.id, 'inbound')"><TrashIcon /></button>
                 </td>
               </tr>
@@ -128,10 +137,10 @@
             </thead>
             <tbody>
               <tr v-for="fax in sentData" :key="fax.id">
-                <td><span class="caller-id">{{ fax.to }}</span></td>
-                <td>{{ fax.date }}</td>
-                <td>{{ fax.pages }} pages</td>
-                <td><span class="status-pill" :class="fax.status.toLowerCase()">{{ fax.status }}</span></td>
+                <td><span class="caller-id">{{ fax.callee_number }}</span></td>
+                <td>{{ when(fax.created_at) }}</td>
+                <td>{{ fax.pages || 0 }} pages</td>
+                <td><span class="status-pill" :class="(fax.status || '').toLowerCase()">{{ fax.status }}</span></td>
                 <td class="actions-cell">
                   <button class="btn-link" @click="handleRetryFax(fax.id)"><RefreshIcon /> Retry</button>
                   <button class="btn-link danger" @click="handleTrashFax(fax.id, 'outbound')"><TrashIcon /></button>
@@ -214,6 +223,7 @@
         </div>
       </div>
     </div>
+    <FaxViewer v-if="viewingId" :job-id="viewingId" @close="viewingId = null" @changed="onViewerChanged" />
   </div>
 </template>
 
@@ -225,6 +235,7 @@ import {
   Download as DownloadIcon, Trash2 as TrashIcon, RefreshCw as RefreshIcon
 } from 'lucide-vue-next'
 import { faxAPI } from '@/services/api'
+import FaxViewer from '@/components/fax/FaxViewer.vue'
 
 const activeTab = ref('inbox')
 const showComposeModal = ref(false)
@@ -247,9 +258,24 @@ const composeForm = ref({
 })
 
 // Computed aggregates from server data
-const totalInbox = computed(() => servers.value.reduce((sum, s) => sum + (s.unread || 0), 0))
-const totalSent = computed(() => sentData.value.filter(f => f.status === 'Sent').length)
-const pendingCount = computed(() => sentData.value.filter(f => f.status === 'Pending').length)
+const unreadByBox = computed(() => {
+  const out = {}
+  for (const f of inboxData.value) if (!f.read_at && f.fax_box_id && f.status !== 'receiving') out[f.fax_box_id] = (out[f.fax_box_id] || 0) + 1
+  return out
+})
+const totalInbox = computed(() => Object.values(unreadByBox.value).reduce((a, b) => a + b, 0))
+const boxInbox = computed(() => inboxData.value.filter(f => f.fax_box_id === activeServer.value?.id))
+const totalSent = computed(() => {
+  const today = new Date().toDateString()
+  return sentData.value.filter(f => f.success && new Date(f.created_at).toDateString() === today).length
+})
+const pendingCount = computed(() => sentData.value.filter(f => ['queued', 'routing', 'sending', 'waiting'].includes(f.status)).length)
+const when = (t) => t ? new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''
+const viewingId = ref(null)
+const onViewerChanged = (job) => {
+  const row = inboxData.value.find(f => f.id === job?.id)
+  if (row) row.read_at = job.read_at
+}
 
 // Data loading - atomic, predictable, fail loud
 const loadServers = async () => {
@@ -261,7 +287,7 @@ const loadServers = async () => {
 }
 
 const loadInbox = async () => {
-  const { data } = await faxAPI.listInbox()
+  const { data } = await faxAPI.listInbox({ limit: 200 })
   inboxData.value = data
 }
 
@@ -293,9 +319,7 @@ const handleSendFax = async () => {
   await loadSent()
 }
 
-const handleViewFax = (faxId) => {
-  window.open(`/fax/jobs/${faxId}/view`, '_blank')
-}
+const handleViewFax = (faxId) => { viewingId.value = faxId }
 
 const handleDownloadPdf = async (faxId) => {
   const { data } = await faxAPI.download(faxId)
@@ -326,6 +350,11 @@ const editServer = (server) => { /* open edit modal */ }
 
 <style scoped>
 .fax-page { padding: 0; }
+.fax-empty { padding: 32px; text-align: center; color: var(--text-muted); font-size: 13px; }
+.unread-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--primary-color); }
+.fax-flag { margin-left: 8px; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: #e0e7ff; color: #3730a3; }
+.fax-flag.warn { background: #fef3c7; color: #92400e; }
+.fax-flag.bad { background: #fee2e2; color: #991b1b; }
 .view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
 .header-content h2 { margin: 0 0 4px; }
 .header-actions { display: flex; gap: 8px; }

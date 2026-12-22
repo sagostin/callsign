@@ -30,6 +30,7 @@ const (
 	Conference   = "conference"
 	FeatureCodes = "featurecodes"
 	IVR          = "ivr"
+	Fax          = "fax"
 )
 
 // DefaultAddress is the listen address used when none is configured.
@@ -136,4 +137,14 @@ func VoicemailDepositMailbox(dest string) string {
 		return m
 	}
 	return strings.TrimPrefix(dest, "*99")
+}
+
+// FaxReceivePrefix starts the internal extension that receives a fax into
+// a fax box: "faxbox-<box id>". Inbound numbers, IVR options and other
+// destinations of type fax_box transfer there.
+const FaxReceivePrefix = "faxbox-"
+
+// FaxReceiveExtension is the internal extension for a fax box.
+func FaxReceiveExtension(boxID uint) string {
+	return fmt.Sprintf("%s%d", FaxReceivePrefix, boxID)
 }

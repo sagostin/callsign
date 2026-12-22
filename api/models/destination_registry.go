@@ -22,6 +22,7 @@ const (
 	DestTargetMailbox = "mailbox" // a voicemail box number
 	DestTargetNumber  = "number"  // any dialable number
 	DestTargetNone    = "none"
+	DestTargetFaxBox  = "fax_box" // a fax box, by id
 )
 
 // DestinationType is one kind of destination.
@@ -41,6 +42,7 @@ var destinationTypes = []DestinationType{
 	{Type: DestCallFlow, Label: "Call flow", Target: DestTargetEntity},
 	{Type: DestConference, Label: "Conference", Module: ModuleConference, Target: DestTargetEntity},
 	{Type: DestVoicemail, Label: "Voicemail", Module: ModuleVoicemail, Target: DestTargetMailbox},
+	{Type: DestFaxBox, Label: "Fax box", Module: ModuleFax, Target: DestTargetFaxBox},
 	{Type: DestExternal, Label: "Outside number", Target: DestTargetNumber},
 	{Type: DestHangup, Label: "Hang up", Target: DestTargetNone},
 }
@@ -128,6 +130,17 @@ func DestinationChoices(db *gorm.DB, tenantID uint) []DestinationChoice {
 			continue
 		}
 		c := DestinationChoice{DestinationType: t, Options: []DestinationOption{}}
+		if t.Target == DestTargetFaxBox {
+			var boxes []FaxBox
+			db.Where("tenant_id = ? AND enabled = ?", tenantID, true).Order("name").Find(&boxes)
+			for _, b := range boxes {
+				label := b.Name
+				if b.DID != "" {
+					label += " · " + b.DID
+				}
+				c.Options = append(c.Options, DestinationOption{Value: strconv.Itoa(int(b.ID)), ID: b.ID, Label: label})
+			}
+		}
 		if t.Target == DestTargetEntity || t.Target == DestTargetMailbox {
 			names := map[string]string{}
 			uuids := map[uint]string{}
@@ -204,6 +217,12 @@ func ResolveDestination(db *gorm.DB, tenantID uint, domain, destType, target str
 		}
 		// vmdeposit-<mailbox> hands the call to CallSign's voicemail module.
 		return transfer(route.VoicemailDepositExtension(box)), true
+	case DestFaxBox:
+		// faxbox-<id> hands the call to CallSign's fax module.
+		if box, ok := faxBoxByRef(db, tenantID, target); ok {
+			return transfer(route.FaxReceiveExtension(box.ID)), true
+		}
+		return unallocated, false
 	case DestExternal:
 		// The tenant's outbound routes pick the gateway and apply its
 		// calling permissions.
@@ -240,6 +259,11 @@ func ValidateDestination(db *gorm.DB, tenantID uint, destType, target string) er
 	case DestTargetNumber:
 		if !dialableDest.MatchString(target) {
 			return fmt.Errorf("%s: %q is not a phone number", t.Label, target)
+		}
+		return nil
+	case DestTargetFaxBox:
+		if _, ok := faxBoxByRef(db, tenantID, target); !ok {
+			return fmt.Errorf("Fax box %s doesn't exist in this tenant", target)
 		}
 		return nil
 	case DestTargetMailbox:
@@ -381,4 +405,24 @@ func IVROptionDestType(action string) string {
 		return DestIVR
 	}
 	return action
+}
+
+// faxBoxByRef finds an enabled fax box of the tenant by id, or by its
+// extension.
+func faxBoxByRef(db *gorm.DB, tenantID uint, ref string) (FaxBox, bool) {
+	var box FaxBox
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return box, false
+	}
+	q := db.Where("tenant_id = ? AND enabled = ?", tenantID, true)
+	if id, err := strconv.ParseUint(ref, 10, 64); err == nil {
+		if q.Session(&gorm.Session{}).Where("id = ?", id).First(&box).Error == nil {
+			return box, true
+		}
+	}
+	if q.Where("extension = ?", ref).First(&box).Error == nil {
+		return box, true
+	}
+	return box, false
 }

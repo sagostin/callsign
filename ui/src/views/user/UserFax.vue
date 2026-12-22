@@ -60,8 +60,12 @@
 
     <!-- INBOX TAB -->
     <div class="tab-content" v-if="activeTab === 'inbox'">
+      <div class="inbox-filter">
+        <label><input type="checkbox" v-model="unreadOnly" /> Unread only</label>
+      </div>
+      <p v-if="!shownInbox.length" class="inbox-empty">{{ unreadOnly ? 'No unread faxes.' : 'No faxes received yet.' }}</p>
       <div class="fax-list">
-        <div class="fax-item" v-for="fax in inboxData" :key="fax.id" :class="{ unread: !fax.read }">
+        <div class="fax-item" v-for="fax in shownInbox" :key="fax.id" :class="{ unread: !fax.read }">
           <div class="fax-icon incoming">
             <FileDownIcon class="icon-sm" />
           </div>
@@ -71,12 +75,15 @@
               <span class="fax-date">{{ fax.date }}</span>
             </div>
             <div class="fax-meta">
-              <span class="meta-item"><FileIcon class="meta-icon" /> {{ fax.pages }} pages</span>
+              <span class="meta-item"><FileIcon class="meta-icon" /> {{ fax.pages }} {{ fax.pages === 1 ? 'page' : 'pages' }}</span>
               <span class="meta-item"><InboxIcon class="meta-icon" /> {{ fax.box }}</span>
+              <span v-if="fax.receiving" class="fax-flag">Receiving…</span>
+              <span v-else-if="fax.partial" class="fax-flag warn">Partly received</span>
+              <span v-else-if="fax.failed" class="fax-flag bad">Failed</span>
             </div>
           </div>
           <div class="fax-actions">
-            <button class="action-btn" @click="viewFax(fax)" title="View"><EyeIcon class="icon-sm" /></button>
+            <button class="action-btn" @click="viewFax(fax)" title="View" :disabled="fax.receiving"><EyeIcon class="icon-sm" /></button>
             <button class="action-btn" @click="downloadFax(fax)" title="Download"><DownloadIcon class="icon-sm" /></button>
             <button class="action-btn" @click="forwardFax(fax)" title="Forward"><ForwardIcon class="icon-sm" /></button>
             <button class="action-btn danger" @click="deleteFax(fax)" title="Delete"><TrashIcon class="icon-sm" /></button>
@@ -271,33 +278,8 @@
       </div>
     </div>
 
-    <!-- VIEW FAX MODAL -->
-    <div v-if="viewingFax" class="modal-overlay" @click.self="viewingFax = null">
-      <div class="modal-card large">
-        <div class="modal-header">
-          <h3>Fax from {{ viewingFax.from || viewingFax.to }}</h3>
-          <button class="btn-icon" @click="viewingFax = null"><XIcon class="icon-sm" /></button>
-        </div>
-        <div class="modal-body fax-viewer">
-          <div class="viewer-page">
-            <object
-              :data="`/api/fax/jobs/${viewingFax.id}/download`"
-              type="application/pdf"
-              class="viewer-pdf"
-            >
-              <p style="text-align: center; padding: 40px; color: var(--text-muted);">
-                Unable to display fax inline.
-                <a :href="`/api/fax/jobs/${viewingFax.id}/download`" target="_blank">Download PDF</a>
-              </p>
-            </object>
-          </div>
-        </div>
-        <div class="modal-actions">
-          <button class="btn-secondary" @click="downloadFax(viewingFax)"><DownloadIcon class="btn-icon" /> Download PDF</button>
-          <button class="btn-secondary" @click="forwardFax(viewingFax)"><ForwardIcon class="btn-icon" /> Forward</button>
-        </div>
-      </div>
-    </div>
+    <!-- VIEW FAX -->
+    <FaxViewer v-if="viewingFax" :job-id="viewingFax.id" @close="viewingFax = null" @changed="onViewerChanged" />
   </div>
 </template>
 
@@ -312,6 +294,7 @@ import {
 } from 'lucide-vue-next'
 import { faxAPI } from '../../services/api'
 
+import FaxViewer from '@/components/fax/FaxViewer.vue'
 const toast = inject('toast')
 const activeTab = ref('inbox')
 const showSendModal = ref(false)
@@ -346,6 +329,8 @@ const sentData = ref([])
 const pendingFaxes = ref([])
 
 const unreadCount = computed(() => inboxData.value.filter(f => !f.read).length)
+const unreadOnly = ref(false)
+const shownInbox = computed(() => unreadOnly.value ? inboxData.value.filter(f => !f.read) : inboxData.value)
 const canSend = computed(() => sendForm.value.to && uploadedFiles.value.length > 0 && previewState.value === 'ready')
 
 // Fetch data
@@ -355,11 +340,14 @@ const fetchInbox = async () => {
     const data = res.data?.data || res.data || []
     inboxData.value = data.map(f => ({
       id: f.id,
-      date: new Date(f.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
-      from: f.caller_id || f.from || 'Unknown',
+      date: new Date(f.started_at || f.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+      from: [f.caller_id_name, f.caller_number].filter(Boolean).join(' · ') || 'Unknown',
       pages: f.pages || 0,
-      box: f.mailbox || 'My Fax',
-      read: f.read || false
+      box: f.fax_box?.name || 'Fax',
+      read: !!f.read_at,
+      partial: !!f.partial,
+      failed: f.status === 'failed',
+      receiving: f.status === 'receiving'
     }))
   } catch (err) {
     console.error('Failed to load inbox:', err)
@@ -531,15 +519,11 @@ const closeSendModal = () => {
   previewState.value = 'empty'
 }
 
-const viewFax = async (fax) => { 
-  viewingFax.value = fax
-  if (!fax.read) {
-    fax.read = true
-    // Persist read status via API
-    try {
-      await faxAPI.get(fax.id) // Touching the fax marks it as seen on backend
-    } catch { /* non-critical */ }
-  }
+// The viewer loads the fax, which marks it read on the server.
+const viewFax = (fax) => { viewingFax.value = fax }
+const onViewerChanged = (job) => {
+  const row = inboxData.value.find(f => f.id === job?.id)
+  if (row) row.read = !!job.read_at
 }
 
 const downloadFax = async (fax) => {
@@ -640,6 +624,12 @@ const cancelFax = async (fax) => {
 .fax-item:hover { background: #f1f5f9; }
 .fax-item.unread { background: #eff6ff; border-left: 3px solid var(--primary-color); }
 .fax-item.pending { background: #fef3c7; }
+.fax-flag { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: #e0e7ff; color: #3730a3; }
+.fax-flag.warn { background: #fef3c7; color: #92400e; }
+.fax-flag.bad { background: #fee2e2; color: #991b1b; }
+.inbox-filter { display: flex; justify-content: flex-end; padding: 8px 0; font-size: 13px; color: var(--text-muted); }
+.inbox-filter label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.inbox-empty { padding: 32px; text-align: center; color: var(--text-muted); font-size: 13px; }
 
 .fax-icon { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
 .fax-icon.incoming { background: #dcfce7; color: #16a34a; }
