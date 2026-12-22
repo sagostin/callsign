@@ -5,13 +5,22 @@
       <p class="text-muted text-sm">Toggle between two routing modes by dialing an extension or feature code.</p>
     </div>
     <div class="header-actions">
-      <button class="btn-primary" @click="showModal = true">+ New Toggle</button>
+      <button class="btn-primary" @click="openCreate">+ New Toggle</button>
     </div>
   </div>
 
 
+  <div v-if="listError" class="list-error" role="alert">{{ listError }}</div>
+
+  <div v-if="loading && !toggles.length" class="list-empty">Loading toggles…</div>
+  <div v-else-if="!toggles.length && !listError" class="list-empty">
+    <p>No toggles yet.</p>
+    <p class="text-muted text-sm">A toggle sends calls to one destination or another, e.g. day and night routing, and is switched by dialing a code.</p>
+    <button class="btn-primary" @click="openCreate">+ New Toggle</button>
+  </div>
+
   <!-- Toggles List -->
-  <div class="toggles-grid">
+  <div v-else class="toggles-grid">
     <div class="toggle-card" v-for="toggle in mappedToggles" :key="toggle.id" :class="{ 'mode-a': toggle.status === 'A', 'mode-b': toggle.status === 'B' }">
       <div class="toggle-header">
         <div class="toggle-icon" :class="toggle.status === 'A' ? 'mode-a' : 'mode-b'">
@@ -64,137 +73,99 @@
 
   <!-- Add/Edit Modal -->
   <div class="modal-overlay" v-if="showModal" @click.self="closeModal">
-    <div class="modal-card">
+    <div class="modal modal-lg cs-form" role="dialog" aria-modal="true" aria-labelledby="toggle-modal-title" @keydown.esc="closeModal">
       <div class="modal-header">
-        <h3>{{ editingToggle ? 'Edit Toggle' : 'New Toggle' }}</h3>
-        <button class="btn-icon" @click="closeModal"><XIcon class="icon-sm" /></button>
-      </div>
-      
-      <div class="modal-body">
-        <div class="form-group">
-          <label>Toggle Name <span class="required">*</span></label>
-          <input v-model="form.name" class="input-field" placeholder="Day/Night Mode">
+        <div>
+          <h3 id="toggle-modal-title" class="modal-title">{{ editingToggle ? `Edit ${editingToggle.name}` : 'New Toggle' }}</h3>
+          <p class="modal-subtitle">A number whose calls go to one of two or more destinations, switched by dialing a code or from this page.</p>
         </div>
-
-        <div class="form-group">
-          <label>Dial Code <span class="required">*</span></label>
-          <input v-model="form.extension" class="input-field" placeholder="30 or *30">
-          <span class="help-text">Extension or feature code to dial to toggle (e.g., 30 or *30)</span>
-        </div>
-
-
-        <div class="form-group">
-          <label>PIN (Optional)</label>
-          <input v-model="form.pin" class="input-field" type="password" placeholder="Secure access">
-        </div>
-
-        <div class="form-group">
-          <label>Description</label>
-          <input v-model="form.description" class="input-field" placeholder="Toggle between day and night routing">
-        </div>
-
-        <hr class="divider">
-
-        <!-- Dynamic Destinations -->
-        <div class="destinations-section">
-          <div class="section-header">
-            <h4 class="section-title">Toggle States (Minimum 2)</h4>
-            <button type="button" class="btn-sm" @click="addDestination">
-              <PlusIcon class="btn-icon-sm" /> Add State
-            </button>
-          </div>
-
-          <div class="destinations-list">
-            <div 
-              class="destination-card" 
-              v-for="(dest, i) in form.destinations" 
-              :key="i"
-              :class="{ 'first': i === 0 }"
-            >
-              <div class="dest-header">
-                <span class="dest-index">State {{ i + 1 }}</span>
-                <button 
-                  v-if="form.destinations.length > 2" 
-                  type="button" 
-                  class="btn-icon remove-btn" 
-                  @click="removeDestination(i)"
-                  title="Remove state"
-                >
-                  <TrashIcon class="icon-sm text-bad" />
-                </button>
-              </div>
-              
-              <div class="form-row">
-                <div class="form-group flex-1">
-                  <label>Label</label>
-                  <input v-model="dest.label" class="input-field" :placeholder="i === 0 ? 'Day Mode' : 'Night Mode'">
-                </div>
-                <div class="form-group flex-1">
-                  <label>Sound (optional)</label>
-                  <select v-model="dest.sound" class="input-field">
-                    <option value="">None</option>
-                    <option value="day_mode.wav">Day Mode Activated</option>
-                    <option value="night_mode.wav">Night Mode Activated</option>
-                    <option value="holiday_mode.wav">Holiday Mode Activated</option>
-                  </select>
-                </div>
-              </div>
-              
-              <div class="form-group">
-                <label>Destination</label>
-                <DestinationPicker
-                  v-model:type="dest.dest_type"
-                  v-model:target="dest.dest_value"
-                  :label="`State ${i + 1} destination`"
-                  :exclude="editingToggle ? { type: 'call_flow', value: editingToggle.extension, id: editingToggle.id } : null"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
+        <button type="button" class="btn-icon" aria-label="Close" @click="closeModal"><XIcon class="icon-sm" /></button>
       </div>
 
+      <div class="modal-body toggle-form">
+        <FormSection flush title="Details">
+          <FormField label="Name" for="tg-name" name="name" required :error="errors.name">
+            <input id="tg-name" v-model="form.name" class="input-field" placeholder="Day/Night Mode" autocomplete="off">
+          </FormField>
+          <FormField label="Extension" for="tg-ext" name="extension" required :error="errors.extension"
+            hint="Route calls here (e.g. from a number or IVR); they follow the active state.">
+            <input id="tg-ext" v-model="form.extension" class="input-field mono" inputmode="numeric" placeholder="30" autocomplete="off">
+          </FormField>
+          <FormField label="Toggle code" for="tg-fc" name="feature_code" optional :error="errors.feature_code"
+            hint="Another code that picks this toggle when switching it from a phone.">
+            <input id="tg-fc" v-model="form.feature_code" class="input-field mono" placeholder="*30" autocomplete="off">
+          </FormField>
+          <FormField label="Description" for="tg-desc" optional>
+            <input id="tg-desc" v-model="form.description" class="input-field" placeholder="Office hours routing">
+          </FormField>
+          <label class="form-check">
+            <input type="checkbox" v-model="form.enabled">
+            <span class="form-check-text">
+              <span class="form-check-title">Enabled</span>
+              <span class="form-check-desc">When off, calls to the extension aren't answered by this toggle.</span>
+            </span>
+          </label>
+        </FormSection>
 
-      <div class="modal-actions">
-        <span v-if="error" class="text-bad modal-error">{{ error }}</span>
-        <button class="btn-secondary" @click="closeModal">Cancel</button>
-        <button class="btn-primary" @click="saveToggle" :disabled="!form.name || !form.extension">Save Toggle</button>
+        <FormSection flush columns="1" title="States"
+          description="Calls go to the active state. Switching moves to the next state, wrapping round to the first; the first state is announced as day mode, the others as night mode.">
+          <CallFlowStates
+            :states="form.destinations"
+            :errors="errors"
+            :current-state="editingToggle ? editingToggle.currentState : null"
+            :exclude="editingToggle ? { type: 'call_flow', value: editingToggle.extension, id: editingToggle.id } : null"
+            id-prefix="tg"
+          />
+        </FormSection>
+      </div>
+
+      <div class="modal-footer">
+        <span class="modal-status" aria-live="polite">
+          <span v-if="saveError" class="text-bad" role="alert">{{ saveError }}</span>
+          <span v-else-if="errorCount" class="text-bad">{{ errorCount === 1 ? '1 field needs attention' : `${errorCount} fields need attention` }}</span>
+        </span>
+        <button type="button" class="btn btn-secondary" :disabled="saving" @click="closeModal">Cancel</button>
+        <button type="button" class="btn btn-primary" :disabled="saving" @click="saveToggle">
+          {{ saving ? 'Saving…' : (editingToggle ? 'Save Changes' : 'Create Toggle') }}
+        </button>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { defaultDestType } from '@/services/modules'
 import { ref, onMounted, computed } from 'vue'
-import { 
+import {
   ToggleLeft as ToggleLeftIcon, ToggleRight as ToggleRightIcon, X as XIcon,
-  PhoneCall as PhoneCallIcon, PhoneForwarded as PhoneForwardedIcon, Volume2 as VolumeIcon, 
-  RefreshCw, Plus as PlusIcon, Trash2 as TrashIcon
+  Volume2 as VolumeIcon
 } from 'lucide-vue-next'
 import { togglesAPI } from '../../services/api'
-import DestinationPicker from '../../components/common/DestinationPicker.vue'
+import FormSection from '../../components/forms/FormSection.vue'
+import FormField from '../../components/forms/FormField.vue'
+import CallFlowStates from '../../components/common/CallFlowStates.vue'
 import { useDestinations } from '../../services/destinations'
+import { useUnsavedChanges, useFormErrors } from '../../composables/useForm'
+import { defaultCallFlowStates, callFlowErrors } from '../../composables/callFlowForm'
 
-const { describeDestination, usedByText, refresh: refreshDestinations } = useDestinations()
+const { describeDestination, usedByText, findType, refresh: refreshDestinations } = useDestinations()
 
 const showModal = ref(false)
 const editingToggle = ref(null)
 const loading = ref(false)
-const error = ref(null)
+const saving = ref(false)
+const listError = ref(null)
+const saveError = ref(null)
 const toggles = ref([])
 
-// Default destinations (minimum 2)
-const defaultDestinations = () => [
-  { label: 'Day Mode', dest_type: 'ivr', dest_value: '', sound: '' },
-  { label: 'Night Mode', dest_type: defaultDestType('voicemail', 'extension'), dest_value: '', sound: '' }
-]
-
-const form = ref({
+const blankForm = () => ({
   name: '', extension: '', feature_code: '', description: '',
-  destinations: defaultDestinations(),
+  destinations: defaultCallFlowStates(),
   enabled: true
 })
+const form = ref(blankForm())
+
+const { markClean, confirmDiscard } = useUnsavedChanges(() => (showModal.value ? form.value : null))
+const { errors, count: errorCount, validate, reset: resetErrors } = useFormErrors(() => callFlowErrors(form.value, findType))
 
 // Map backend CallFlow model to UI format
 const mappedToggles = computed(() => toggles.value.map(t => {
@@ -216,12 +187,12 @@ onMounted(() => loadToggles())
 
 async function loadToggles() {
   loading.value = true
-  error.value = null
+  listError.value = null
   try {
     const response = await togglesAPI.list()
     toggles.value = response.data || []
   } catch (e) {
-    error.value = 'Failed to load toggles'
+    listError.value = 'Failed to load toggles'
     console.error(e)
   } finally {
     loading.value = false
@@ -229,63 +200,55 @@ async function loadToggles() {
 }
 
 async function flipToggle(toggle) {
+  listError.value = null
   try {
     await togglesAPI.toggle(toggle.id)
     await loadToggles()
   } catch (e) {
-    error.value = 'Failed to toggle status'
+    listError.value = `Failed to switch "${toggle.name}"`
     console.error(e)
   }
 }
 
-const closeModal = () => {
-  showModal.value = false
-  error.value = null
-  editingToggle.value = null
-  resetForm()
+function openModal(toggle, values) {
+  editingToggle.value = toggle
+  form.value = values
+  saveError.value = null
+  resetErrors()
+  showModal.value = true
+  markClean()
 }
 
-const resetForm = () => {
-  form.value = {
-    name: '', extension: '', feature_code: '', description: '',
-    destinations: defaultDestinations(),
-    enabled: true
-  }
-}
-
-const addDestination = () => {
-  const num = form.value.destinations.length + 1
-  form.value.destinations.push({
-    label: `State ${num}`,
-    dest_type: 'extension',
-    dest_value: '',
-    sound: ''
-  })
-}
-
-const removeDestination = (index) => {
-  if (form.value.destinations.length > 2) {
-    form.value.destinations.splice(index, 1)
-  }
-}
+const openCreate = () => openModal(null, blankForm())
 
 const editToggle = (toggle) => {
-  editingToggle.value = toggle
-  // Clone destinations to avoid reactivity issues
-  const dests = (toggle.destinations || []).map(d => ({ ...d }))
-  form.value = {
+  // Clone destinations so edits don't touch the list until saved
+  const dests = (toggle.destinations || []).map(d => ({
+    label: d.label || '', dest_type: d.dest_type || 'extension', dest_value: d.dest_value || '', sound: d.sound || ''
+  }))
+  openModal(toggle, {
     name: toggle.name,
     extension: toggle.extension,
     feature_code: toggle.feature_code || '',
     description: toggle.description || '',
-    destinations: dests.length >= 2 ? dests : defaultDestinations(),
+    destinations: dests.length >= 2 ? dests : defaultCallFlowStates(),
     enabled: toggle.enabled !== false
-  }
-  showModal.value = true
+  })
+}
+
+function closeModal(force = false) {
+  if (force !== true && !confirmDiscard()) return
+  showModal.value = false
+  editingToggle.value = null
+  saveError.value = null
+  form.value = blankForm()
+  markClean()
 }
 
 async function saveToggle() {
-  error.value = null
+  saveError.value = null
+  if (!validate()) return
+  saving.value = true
   try {
     const payload = {
       name: form.value.name,
@@ -303,23 +266,25 @@ async function saveToggle() {
     }
     await loadToggles()
     refreshDestinations()
-    closeModal()
+    closeModal(true)
   } catch (e) {
-    error.value = e.message || e.response?.data?.error || 'Failed to save toggle'
+    saveError.value = e.message || e.response?.data?.error || 'Failed to save toggle'
     console.error(e)
+  } finally {
+    saving.value = false
   }
 }
 
 async function deleteToggle(toggle) {
   const usage = await usedByText('call_flow', toggle.extension || toggle.id)
   if (!confirm(`Delete "${toggle.name}"?${usage ? `\n\n${usage}` : ''}`)) return
-  error.value = null
+  listError.value = null
   try {
     await togglesAPI.delete(toggle.id)
     await loadToggles()
     refreshDestinations()
   } catch (e) {
-    error.value = 'Failed to delete toggle'
+    listError.value = 'Failed to delete toggle'
     console.error(e)
   }
 }
@@ -383,36 +348,18 @@ async function deleteToggle(toggle) {
 .toggle-meta { font-size: 10px; color: var(--text-muted); }
 .toggle-actions { display: flex; gap: 8px; }
 
-/* Modal */
-.modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); }
-.modal-card { background: white; border-radius: var(--radius-md); width: 100%; max-width: 540px; max-height: 90vh; overflow-y: auto; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); position: sticky; top: 0; background: white; }
-.modal-header h3 { font-size: 16px; font-weight: 700; margin: 0; }
-.modal-body { padding: 20px; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--border-color); position: sticky; bottom: 0; background: white; }
+/* Modal (frame from the global .modal styles; fields from forms.css) */
+.modal-subtitle { margin: 4px 0 0; font-size: var(--text-sm); color: var(--text-muted); }
+.toggle-form { display: flex; flex-direction: column; gap: var(--spacing-6); }
+.modal-status { margin-right: auto; font-size: var(--text-sm); }
 
-.form-row { display: flex; gap: 16px; }
-.form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
-.flex-1 { flex: 1; }
-label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
-.required { color: #ef4444; }
-.input-field { padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 13px; }
-.input-field:focus { outline: none; border-color: var(--primary-color); }
-.help-text { font-size: 10px; color: var(--text-muted); }
-
-.feature-code-input { display: flex; }
-.feature-code-input .prefix { background: #f1f5f9; border: 1px solid var(--border-color); border-right: none; padding: 8px 12px; border-radius: var(--radius-sm) 0 0 var(--radius-sm); font-weight: 600; color: var(--text-muted); }
-.feature-code-input .input-field { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; width: 80px; }
-
-
-.divider { border: none; border-top: 1px dashed var(--border-color); margin: 16px 0; }
-.section-title { font-size: 12px; font-weight: 700; color: var(--text-primary); margin: 0 0 12px 0; }
+.list-error { margin-bottom: 16px; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--status-bad-subtle); color: var(--status-bad); font-size: var(--text-sm); }
+.list-empty { padding: 48px 16px; text-align: center; border: 1px dashed var(--border-color); border-radius: var(--radius-md); background: white; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.list-empty p { margin: 0; }
 
 .btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 500; font-size: var(--text-sm); cursor: pointer; }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-secondary { background: white; border: 1px solid var(--border-color); padding: 8px 16px; border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
 .btn-link { background: none; border: none; color: var(--primary-color); font-size: 11px; cursor: pointer; font-weight: 500; }
-.btn-icon { background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 4px; display: flex; }
 .text-bad { color: var(--status-bad); }
-.modal-error { margin-right: auto; align-self: center; font-size: 13px; }
 </style>

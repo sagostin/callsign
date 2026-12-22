@@ -1,166 +1,127 @@
 <template>
-  <div class="view-header">
-    <div class="header-left">
-      <button class="back-link" @click="$router.push('/admin/queues')">← Back to Queues</button>
-      <h2>{{ isNew ? 'Add New Queue' : 'Edit Queue' }}</h2>
-    </div>
-  </div>
-
-  <div class="form-container">
-    <div class="form-section">
-      <h3>1. Queue Details</h3>
-      <div class="form-group">
-        <label>Queue Name</label>
-        <input type="text" v-model="form.name" class="input-field" placeholder="Sales Main">
-      </div>
-
-      <div class="form-group">
-        <label>Extension Number</label>
-        <input type="text" v-model="form.extension" class="input-field" placeholder="8000">
-      </div>
-
-      <div class="form-group">
-        <label>Strategy</label>
-        <select v-model="form.strategy" class="input-field">
+  <FormPage
+    :title="isNew ? 'New Queue' : 'Edit Queue'"
+    back-to="/admin/queues"
+    back-label="Back to Queues"
+    :loading="loading"
+    :saving="saving"
+    :dirty="dirty"
+    :error="saveError"
+    :error-count="errorCount"
+    :save-label="isNew ? 'Create Queue' : 'Save Changes'"
+    @save="saveQueue"
+  >
+    <FormSection title="Details">
+      <FormField label="Queue name" for="q-name" name="name" required :error="errors.name">
+        <input id="q-name" type="text" v-model="form.name" class="input-field" placeholder="Sales Main">
+      </FormField>
+      <FormField label="Extension" for="q-ext" name="extension" required :error="errors.extension"
+        hint="Dial this number, or route calls to it, to join the queue.">
+        <input id="q-ext" type="text" v-model="form.extension" class="input-field mono" inputmode="numeric" placeholder="8000">
+      </FormField>
+      <FormField label="Strategy" for="q-strategy" full :hint="strategies.find(s => s.value === form.strategy)?.hint">
+        <select id="q-strategy" v-model="form.strategy" class="input-field">
           <option v-for="s in strategies" :key="s.value" :value="s.value">{{ s.label }}</option>
         </select>
-        <span class="help-text">{{ strategies.find(s => s.value === form.strategy)?.hint }}</span>
-      </div>
+      </FormField>
+      <label class="form-check">
+        <input type="checkbox" v-model="form.enabled" />
+        <span class="form-check-text"><span class="form-check-title">Enabled</span></span>
+      </label>
+    </FormSection>
 
-      <div class="form-group">
-        <label class="checkbox-label">
-          <input type="checkbox" v-model="form.enabled" />
-          Enabled
-        </label>
-      </div>
-    </div>
+    <FormSection title="Agents" columns="1" description="Agents in tier 1 are offered calls first. Order within a tier is the list order.">
+      <FormField label="Add agent" for="q-add-agent" full>
+        <div class="add-row">
+          <select id="q-add-agent" v-model="selectedAgent" class="input-field">
+            <option value="" disabled>Select extension...</option>
+            <option v-for="ext in unassignedExtensions" :key="ext.id" :value="ext.id">
+              {{ ext.extension }} - {{ ext.name || 'Extension' }}
+            </option>
+          </select>
+          <button type="button" class="btn btn-secondary" :disabled="!selectedAgent" @click="addAgent">Add</button>
+        </div>
+      </FormField>
 
-    <div class="form-section">
-      <h3>2. Agents</h3>
-      <div class="agent-selection">
-        <div class="form-group">
-          <label>Add Agents</label>
-          <div class="input-group">
-            <select v-model="selectedAgent" class="input-field">
-              <option value="" disabled>Select extension...</option>
-              <option v-for="ext in unassignedExtensions" :key="ext.id" :value="ext.id">
-                {{ ext.extension }} - {{ ext.name || 'Extension' }}
-              </option>
-            </select>
-            <button class="btn-secondary" @click="addAgent">Add</button>
+      <div class="agent-list" v-if="form.agents.length > 0 || otherAgents.length > 0">
+        <div class="list-header">
+          <span class="col-agent">Agent</span>
+          <span class="col-tier">Tier</span>
+          <span class="col-actions">Order</span>
+        </div>
+        <div v-for="(agent, index) in form.agents" :key="agent.extension_id" class="agent-row">
+          <span class="agent-name">{{ agentLabel(agent) }}</span>
+          <select v-model.number="agent.tier_level" class="input-field tier-select" :aria-label="`Tier for ${agentLabel(agent)}`" title="Tier level (1 rings first)">
+            <option v-for="n in 5" :key="n" :value="n">{{ n }}</option>
+          </select>
+          <div class="row-actions">
+            <button type="button" class="row-btn" @click="moveAgent(index, -1)" :disabled="index === 0" aria-label="Move up">↑</button>
+            <button type="button" class="row-btn" @click="moveAgent(index, 1)" :disabled="index === form.agents.length - 1" aria-label="Move down">↓</button>
+            <button type="button" class="row-btn row-btn--danger" @click="removeAgent(index)" aria-label="Remove agent">×</button>
           </div>
         </div>
-
-        <div class="agent-list" v-if="form.agents.length > 0 || otherAgents.length > 0">
-          <div class="list-header">
-             <span class="col-agent">Agent</span>
-             <span class="col-tier">Tier</span>
-             <span class="col-actions">Order</span>
+        <div v-for="agent in otherAgents" :key="'a' + agent.id" class="agent-row">
+          <span class="agent-name">{{ agent.agent_name }} <span class="ff-hint">(not linked to an extension)</span></span>
+          <span class="col-tier">{{ agent.tier_level }}</span>
+          <div class="row-actions">
+            <button type="button" class="row-btn row-btn--danger" @click="removeOtherAgent(agent)" aria-label="Remove agent">×</button>
           </div>
-          <div v-for="(agent, index) in form.agents" :key="agent.extension_id" class="agent-row">
-            <span class="agent-name">{{ agentLabel(agent) }}</span>
-            <select v-model.number="agent.tier_level" class="input-field tier-select" title="Tier level (1 rings first)">
-              <option v-for="n in 5" :key="n" :value="n">{{ n }}</option>
-            </select>
-            <div class="row-actions">
-              <button class="btn-icon small" @click="moveAgent(index, -1)" :disabled="index === 0">↑</button>
-              <button class="btn-icon small" @click="moveAgent(index, 1)" :disabled="index === form.agents.length - 1">↓</button>
-              <button class="remove-btn" @click="removeAgent(index)">×</button>
-            </div>
-          </div>
-          <div v-for="agent in otherAgents" :key="'a' + agent.id" class="agent-row">
-            <span class="agent-name">{{ agent.agent_name }} <span class="help-text">(not linked to an extension)</span></span>
-            <span class="col-tier">{{ agent.tier_level }}</span>
-            <div class="row-actions">
-              <button class="remove-btn" @click="removeOtherAgent(agent)">×</button>
-            </div>
-          </div>
-        </div>
-        <p v-else class="text-muted text-xs">No agents assigned yet.</p>
-      </div>
-    </div>
-
-    <div class="form-section">
-      <h3>3. Settings</h3>
-      <div class="form-grid">
-        <div class="form-group">
-          <label>Max Wait Time (sec)</label>
-          <input type="number" v-model.number="form.max_wait_time" class="input-field" min="0" placeholder="0 (Unlimited)">
-        </div>
-        <div class="form-group">
-          <label>Max Wait With No Agents (sec)</label>
-          <input type="number" v-model.number="form.max_wait_time_no_agent" class="input-field" min="0" placeholder="0 (Unlimited)">
         </div>
       </div>
+      <div v-else class="form-repeat-empty">No agents yet. Callers wait until "Max wait with no agents", then go to the failover destination.</div>
+    </FormSection>
 
-      <div class="form-group" style="margin-top: 12px">
-        <label>Music on Hold</label>
-        <select v-model="form.moh_sound" class="input-field">
+    <FormSection title="Waiting">
+      <FormField label="Max wait time (seconds)" for="q-maxwait" name="max_wait_time" :error="errors.max_wait_time" hint="0 waits indefinitely.">
+        <input id="q-maxwait" type="number" v-model.number="form.max_wait_time" class="input-field" min="0" placeholder="0">
+      </FormField>
+      <FormField label="Max wait with no agents (seconds)" for="q-maxwait-na" name="max_wait_time_no_agent" :error="errors.max_wait_time_no_agent" hint="How long to hold callers when no agent is logged in. 0 waits indefinitely.">
+        <input id="q-maxwait-na" type="number" v-model.number="form.max_wait_time_no_agent" class="input-field" min="0" placeholder="0">
+      </FormField>
+      <FormField label="Music on hold" for="q-moh">
+        <select id="q-moh" v-model="form.moh_sound" class="input-field">
           <option value="">System Default</option>
           <option v-if="form.moh_sound" :value="form.moh_sound">{{ form.moh_sound }}</option>
         </select>
-      </div>
-    </div>
+      </FormField>
+    </FormSection>
 
-    <div class="form-section">
-      <h3>4. Announcements</h3>
+    <FormSection title="Announcements">
+      <label class="form-check">
+        <input type="checkbox" v-model="form.announce_position" />
+        <span class="form-check-text"><span class="form-check-title">Announce caller's position in queue</span></span>
+      </label>
+      <label class="form-check">
+        <input type="checkbox" v-model="form.announce_wait_time" />
+        <span class="form-check-text"><span class="form-check-title">Announce estimated wait time</span></span>
+      </label>
+      <FormField v-if="form.announce_position" label="Repeat position every (seconds)" for="q-annfreq" name="announce_frequency" :error="errors.announce_frequency">
+        <input id="q-annfreq" type="number" v-model.number="form.announce_frequency" class="input-field" min="0" max="600" />
+      </FormField>
+    </FormSection>
 
-      <div class="form-group">
-        <label class="checkbox-label">
-          <input type="checkbox" v-model="form.announce_position" />
-          Announce caller's position in queue
-        </label>
-      </div>
-
-      <div class="form-group">
-        <label class="checkbox-label">
-          <input type="checkbox" v-model="form.announce_wait_time" />
-          Announce estimated wait time
-        </label>
-      </div>
-
-      <div class="form-group" v-if="form.announce_position">
-        <label>Position Announcement Frequency (seconds)</label>
-        <input type="number" v-model.number="form.announce_frequency" class="input-field" min="0" max="600" />
-      </div>
-    </div>
-
-    <!-- ESCALATION & FAILOVER -->
-    <div class="form-section">
-      <h3>5. Escalation & Failover</h3>
-
-      <div class="escalation-rules">
-        <label class="checkbox-label">
-          <input type="checkbox" v-model="form.tier_rules_apply" />
-          Escalate through agent tiers
-        </label>
-        <div class="rule-row" v-if="form.tier_rules_apply" style="margin-top: 8px">
-           <span class="rule-label">Ring the next tier after a caller waits</span>
-           <input type="number" class="input-field small-input" v-model.number="form.tier_rule_wait_sec" min="0" placeholder="30">
-           <span class="rule-label">seconds per tier level</span>
-        </div>
-      </div>
-
-      <div class="divider"></div>
-
-      <div class="form-group">
-        <label>Failover Destination</label>
-        <span class="help-text">Where to send calls if max wait time reached or no agents available.</span>
+    <FormSection title="Escalation & failover">
+      <label class="form-check">
+        <input type="checkbox" v-model="form.tier_rules_apply" />
+        <span class="form-check-text">
+          <span class="form-check-title">Escalate through agent tiers</span>
+          <span class="form-check-desc">Offer the call to the next tier when nobody in the current tier answers in time.</span>
+        </span>
+      </label>
+      <FormField v-if="form.tier_rules_apply" label="Wait per tier level (seconds)" for="q-tierwait" name="tier_rule_wait_sec" :error="errors.tier_rule_wait_sec"
+        hint="Lower tiers join once the caller has waited this many seconds per tier level.">
+        <input id="q-tierwait" type="number" class="input-field" v-model.number="form.tier_rule_wait_sec" min="0" placeholder="30">
+      </FormField>
+      <FormField label="Failover destination" full hint="Where calls go when the max wait time is reached or no agents are available.">
         <DestinationPicker
           v-model:type="form.exit_action"
           v-model:target="form.exit_destination"
           label="Failover destination"
           :exclude="{ type: 'queue', value: savedExtension, id: isNew ? '' : route.params.id }"
         />
-      </div>
-    </div>
-
-    <div class="form-actions">
-      <button class="btn-primary large" :disabled="!isValid || saving" @click="saveQueue">
-        {{ isNew ? 'Create Queue' : 'Save Queue' }}
-      </button>
-    </div>
-  </div>
+      </FormField>
+    </FormSection>
+  </FormPage>
 </template>
 
 <script setup>
@@ -169,12 +130,18 @@ import { ref, computed, onMounted, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { queuesAPI, extensionsAPI } from '../../services/api'
 import DestinationPicker from '../../components/common/DestinationPicker.vue'
+import FormPage from '../../components/forms/FormPage.vue'
+import FormSection from '../../components/forms/FormSection.vue'
+import FormField from '../../components/forms/FormField.vue'
+import { useUnsavedChanges, useFormErrors } from '../../composables/useForm'
 
 const toast = inject('toast')
 const router = useRouter()
 const route = useRoute()
 const isNew = computed(() => route.params.id === 'new' || !route.params.id)
 const saving = ref(false)
+const loading = ref(false)
+const saveError = ref('')
 
 // mod_callcenter strategies.
 const strategies = [
@@ -222,9 +189,18 @@ const unassignedExtensions = computed(() =>
   availableAgents.value.filter(e => !form.value.agents.some(a => a.extension_id === e.id))
 )
 
-const isValid = computed(() => {
-  return form.value.name && form.value.extension
-})
+const { dirty, markClean } = useUnsavedChanges(form)
+const DIALABLE = /^[0-9*#+]+$/
+const nonNegative = (v) => (v === '' || v === null || v === undefined || Number(v) >= 0 ? '' : 'Must be 0 or more.')
+const { errors, count: errorCount, validate } = useFormErrors(() => ({
+  name: form.value.name?.trim() ? '' : 'Enter a name.',
+  extension: !form.value.extension?.trim() ? 'Enter an extension number.'
+    : DIALABLE.test(form.value.extension.trim()) ? '' : 'Use digits, * or # only.',
+  max_wait_time: nonNegative(form.value.max_wait_time),
+  max_wait_time_no_agent: nonNegative(form.value.max_wait_time_no_agent),
+  announce_frequency: nonNegative(form.value.announce_frequency),
+  tier_rule_wait_sec: nonNegative(form.value.tier_rule_wait_sec),
+}))
 
 const agentLabel = (agent) => {
   const ext = availableAgents.value.find(e => e.id === agent.extension_id)
@@ -270,6 +246,8 @@ const loadAgents = async () => {
 }
 
 const saveQueue = async () => {
+  saveError.value = ''
+  if (!validate()) return
   saving.value = true
   try {
     const f = form.value
@@ -298,9 +276,10 @@ const saveQueue = async () => {
       await queuesAPI.update(route.params.id, payload)
       toast?.success(`Queue "${f.name}" updated`)
     }
+    markClean()
     router.push('/admin/queues')
   } catch (err) {
-    toast?.error(err.message, 'Failed to save queue')
+    saveError.value = err.message || 'Failed to save queue' 
   } finally {
     saving.value = false
   }
@@ -309,6 +288,7 @@ const saveQueue = async () => {
 onMounted(async () => {
   loadAgents()
   if (!isNew.value && route.params.id) {
+    loading.value = true
     try {
       const res = await queuesAPI.get(route.params.id)
       const d = res.data
@@ -336,188 +316,43 @@ onMounted(async () => {
         exit_destination: d.exit_destination || '',
       }
       otherAgents.value = agents.filter(a => !a.extension_id)
+      markClean()
     } catch (err) {
       toast?.error(err.message, 'Failed to load queue')
+    } finally {
+      loading.value = false
     }
   }
 })
 </script>
 
 <style scoped>
-.header-left {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: var(--spacing-xl);
-}
+.add-row { display: flex; gap: 8px; }
+.add-row .input-field { flex: 1; min-width: 0; }
 
-.back-link {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 0;
-  font-size: var(--text-xs);
-  text-align: left;
-}
-.back-link:hover { text-decoration: underline; color: var(--primary-color); }
-
-.form-container {
-  max-width: 600px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xl);
-}
-
-.form-section {
-  margin-bottom: var(--spacing-xl);
-}
-
-.form-section h3 {
-  font-size: var(--text-md);
-  color: var(--text-primary);
-  font-weight: 600;
-  margin-bottom: var(--spacing-md);
-  border-bottom: 1px solid var(--border-color);
-  padding-bottom: 8px;
-}
-
-.checkbox-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--text-sm);
-  color: var(--text-primary);
-  text-transform: none;
-  letter-spacing: normal;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.checkbox-label input[type="checkbox"] {
-  width: 18px;
-  height: 18px;
-  cursor: pointer;
-}
-
-.form-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--spacing-md);
-}
-
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: var(--spacing-md);
-}
-
-label {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  letter-spacing: 0.05em;
-}
-
-.input-field {
-  padding: 10px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  color: var(--text-primary);
-  outline: none;
-  background: white;
-  transition: border-color var(--transition-fast);
-}
-.input-field:focus { border-color: var(--primary-color); }
-
-.agent-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.agent-tag {
-  align-items: center;
-  gap: 6px;
-}
-
-.agent-list {
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-
+.agent-list { border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow: hidden; }
 .list-header {
-  display: flex;
-  background: var(--bg-app);
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border-color);
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-muted);
-  text-transform: uppercase;
+  display: flex; align-items: center;
+  background: var(--bg-hover); padding: 8px 12px; border-bottom: 1px solid var(--border-color);
+  font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;
 }
 .col-agent { flex: 1; }
-.col-tier { width: 64px; text-align: center; }
-.col-actions { width: 80px; text-align: right; }
-.tier-select { width: 64px; padding: 4px 6px; margin: 0 8px; }
-.agent-name { flex: 1; }
-
+.col-tier { width: 64px; text-align: center; margin: 0 8px; }
+.col-actions { width: 100px; text-align: right; }
 .agent-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border-color);
-  background: white;
+  display: flex; align-items: center; padding: 8px 12px;
+  border-bottom: 1px solid var(--border-color); background: var(--bg-card); font-size: var(--text-sm);
 }
 .agent-row:last-child { border-bottom: none; }
-
-.row-actions { display: flex; gap: 4px; }
-.btn-icon.small { 
-  background: var(--bg-app); border: 1px solid var(--border-color); 
-  width: 24px; height: 24px; padding: 0; display: flex; align-items: center; justify-content: center;
-  border-radius: 4px; cursor: pointer; color: var(--text-main);
+.agent-name { flex: 1; min-width: 0; }
+.cs-form .tier-select { width: 64px; padding: 4px 6px; margin: 0 8px; }
+.row-actions { width: 100px; display: flex; gap: 4px; justify-content: flex-end; }
+.row-btn {
+  width: 28px; height: 28px; flex-shrink: 0;
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+  background: var(--bg-card); color: var(--text-secondary); cursor: pointer;
 }
-.btn-icon.small:disabled { opacity: 0.3; cursor: default; }
-.btn-icon.small:hover:not(:disabled) { background: white; border-color: var(--primary-color); }
-
-.help-text { font-size: 10px; color: var(--text-muted); }
-.small-input { width: 60px; text-align: center; }
-.auto-width { width: auto; }
-.divider { height: 1px; background: var(--border-color); margin: 16px 0; }
-
-.escalation-rules {
-  background: var(--bg-app);
-  padding: 12px;
-  border-radius: var(--radius-sm);
-  border: 1px dashed var(--border-color);
-}
-.rule-row { display: flex; align-items: center; gap: 8px; font-size: var(--text-sm); }
-.rule-label { font-weight: 500; color: var(--text-main); }
-
-.remove-btn {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-weight: bold;
-}
-.remove-btn:hover { color: var(--status-bad); }
-
-.btn-primary {
-  background-color: var(--primary-color);
-  color: white;
-  border: none;
-  padding: 12px 24px;
-  border-radius: var(--radius-sm);
-  font-weight: 600;
-  cursor: pointer;
-  width: 100%;
-}
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+.row-btn:hover:not(:disabled) { border-color: var(--primary-color); color: var(--primary-color); }
+.row-btn:disabled { opacity: 0.35; cursor: default; }
+.row-btn--danger:hover:not(:disabled) { border-color: var(--status-bad); color: var(--status-bad); }
 </style>
