@@ -766,6 +766,12 @@ func (r *Router) Init() {
 	profiles.Delete("/:id", r.Handler.DeleteTenantProfile)
 
 	// Gateways
+	outboundRoutes := system.Group("/outbound-routes")
+	outboundRoutes.Get("/", r.Handler.ListSystemOutboundRoutes)
+	outboundRoutes.Post("/", r.Handler.CreateSystemOutboundRoute)
+	outboundRoutes.Put("/:id", r.Handler.UpdateSystemOutboundRoute)
+	outboundRoutes.Delete("/:id", r.Handler.DeleteSystemOutboundRoute)
+
 	gateways := system.Group("/gateways")
 	gateways.Get("/", r.Handler.ListGateways)
 	gateways.Post("/", r.Handler.CreateGateway)

@@ -5,13 +5,12 @@
       <p class="text-muted text-sm">Manage global inbound/outbound routing and dialplan logic.</p>
     </div>
     <div class="header-actions">
-      <button class="btn-secondary" @click="recalculateOrder" v-if="activeTab === 'inbound' || activeTab === 'outbound'">
+      <button class="btn-secondary" @click="recalculateOrder" v-if="activeTab === 'inbound'">
         <RefreshCwIcon class="btn-icon" /> Recalculate Order
       </button>
       <button class="btn-primary" v-if="activeTab === 'numbers' && numbersSubTab === 'numbers'" @click="openAddNumber">+ Add Number</button>
       <button class="btn-primary" v-if="activeTab === 'numbers' && numbersSubTab === 'groups'" @click="openAddGroup">+ New Group</button>
       <button class="btn-primary" v-if="activeTab === 'inbound'" @click="showInboundModal = true">+ Global Inbound</button>
-      <button class="btn-primary" v-if="activeTab === 'outbound'" @click="showOutboundModal = true">+ Global Outbound</button>
     </div>
   </div>
 
@@ -26,8 +25,8 @@
       <div class="stat-label">Inbound Routes</div>
     </div>
     <div class="stat-card">
-      <div class="stat-value">{{ outboundRoutes.length }}</div>
-      <div class="stat-label">Outbound Routes</div>
+      <div class="stat-value">{{ carrierCount ?? '–' }}</div>
+      <div class="stat-label">Carrier Routes</div>
     </div>
     <div class="stat-card accent">
       <div class="stat-value">{{ enabledRoutesCount }}</div>
@@ -38,7 +37,7 @@
   <div class="tabs">
     <button class="tab" :class="{ active: activeTab === 'numbers' }" @click="activeTab = 'numbers'">All Numbers</button>
     <button class="tab" :class="{ active: activeTab === 'inbound' }" @click="activeTab = 'inbound'">Global Inbound</button>
-    <button class="tab" :class="{ active: activeTab === 'outbound' }" @click="activeTab = 'outbound'">Global Outbound</button>
+    <button class="tab" :class="{ active: activeTab === 'outbound' }" @click="activeTab = 'outbound'">Outbound</button>
     <button class="tab" :class="{ active: activeTab === 'settings' }" @click="activeTab = 'settings'">Global Settings</button>
   </div>
 
@@ -125,7 +124,7 @@
     <div v-if="numbersSubTab === 'groups'">
       <div class="route-help">
         <InfoIcon class="help-icon" />
-        <span>Number groups define outbound carrier routing and SMS provider. Each group has routing rules, gateway priorities, and messaging config.</span>
+        <span>Number groups collect numbers and set their SMS provider. Outside calls go out by the carrier routes on the Outbound tab.</span>
       </div>
 
       <div class="routes-list" v-if="numberGroups.length">
@@ -135,17 +134,17 @@
               <h4>{{ group.name }}</h4>
               <div class="route-badges">
                 <span class="badge context">{{ group.number_count || 0 }} numbers</span>
-                <span class="badge gateway" v-if="group.default_gateway">{{ group.default_gateway.name || group.default_gateway.gateway_name }}</span>
+                <span class="badge gateway" v-if="groupCallRouting && group.default_gateway">{{ group.default_gateway.name || group.default_gateway.gateway_name }}</span>
               </div>
             </div>
             <p class="text-muted text-sm" v-if="group.description">{{ group.description }}</p>
-            <div class="gw-priority-list" v-if="group.gateway_priorities && group.gateway_priorities.length">
+            <div class="gw-priority-list" v-if="groupCallRouting && group.gateway_priorities && group.gateway_priorities.length">
               <span class="gw-priority-item" v-for="(gp, i) in group.gateway_priorities" :key="i">
                 {{ i + 1 }}. {{ gp.gateway_name }} (P{{ gp.priority }}, W{{ gp.weight }})
               </span>
             </div>
             <div class="route-badges" style="margin-top: 4px">
-              <span class="badge context" v-if="group.routing_rules && group.routing_rules.length">{{ group.routing_rules.length }} routing rules</span>
+              <span class="badge context" v-if="groupCallRouting && group.routing_rules && group.routing_rules.length">{{ group.routing_rules.length }} routing rules</span>
               <span class="badge gateway" v-if="group.messaging_provider">SMS: {{ group.messaging_provider.name }}</span>
             </div>
           </div>
@@ -227,11 +226,15 @@
 
   <!-- OUTBOUND ROUTES TAB -->
   <div class="tab-content" v-else-if="activeTab === 'outbound'">
-    <div class="route-help">
-      <InfoIcon class="help-icon" />
-      <span>Global outbound routes apply to all calls unless overridden by tenant specific routes.</span>
-    </div>
+    <CarrierRoutes @count="carrierCount = $event" />
 
+    <details class="raw-outbound" :open="rawOpen" @toggle="rawOpen = $event.target.open">
+      <summary>Advanced: raw dialplan entries ({{ outboundRoutes.length }})</summary>
+      <div class="route-help">
+        <InfoIcon class="help-icon" />
+        <span>Hand-written dialplan entries, run in every tenant's dialplan. Prefer carrier routes above: these skip the prefix checks and failover. Calls are still held to each extension's call permissions.</span>
+        <button class="btn-secondary btn-sm" style="margin-left:auto" @click="showOutboundModal = true">+ Raw entry</button>
+      </div>
     <div class="routes-list">
       <div class="route-card" v-for="(route, idx) in outboundRoutes" :key="route.id"
         :class="{ disabled: !route.enabled, dragging: dragIndex === idx && dragType === 'outbound', dragover: dragOverIndex === idx && dragType === 'outbound' }"
@@ -277,6 +280,7 @@
         </div>
       </div>
     </div>
+  </details>
   </div>
 
   <!-- SETTINGS TAB -->
@@ -548,19 +552,22 @@
       <!-- Group Modal Tabs -->
       <div class="sub-tabs" style="padding: 0 1.5rem">
         <button class="sub-tab" :class="{ active: groupModalTab === 'general' }" @click="groupModalTab = 'general'">General</button>
-        <button class="sub-tab" :class="{ active: groupModalTab === 'gateways' }" @click="groupModalTab = 'gateways'">Gateway Priorities</button>
-        <button class="sub-tab" :class="{ active: groupModalTab === 'rules' }" @click="groupModalTab = 'rules'">Routing Rules</button>
+        <template v-if="groupCallRouting">
+          <button class="sub-tab" :class="{ active: groupModalTab === 'gateways' }" @click="groupModalTab = 'gateways'">Gateway Priorities</button>
+          <button class="sub-tab" :class="{ active: groupModalTab === 'rules' }" @click="groupModalTab = 'rules'">Routing Rules</button>
+        </template>
       </div>
 
       <div class="modal-body">
         <!-- GENERAL TAB -->
         <div v-if="groupModalTab === 'general'">
+          <p v-if="!groupCallRouting" class="help-text" style="margin: 0 0 12px">Outside calls go out by the carrier routes on the Outbound tab, not by number group.</p>
           <div class="form-row">
             <div class="form-group flex-2">
               <label>Group Name</label>
               <input v-model="groupForm.name" class="input-field" placeholder="e.g. US Domestic">
             </div>
-            <div class="form-group">
+            <div class="form-group" v-if="groupCallRouting">
               <label>Default Gateway</label>
               <select v-model="groupForm.default_gateway_id" class="input-field">
                 <option :value="null">None</option>
@@ -748,6 +755,11 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+const rawOpen = ref(false)
+const carrierCount = ref(null)
+// Number groups don't pick the gateway for calls yet (carrier routes do), so
+// their gateway and routing-rule fields stay hidden until they're wired in.
+const groupCallRouting = false
 import { 
   Search as SearchIcon, Info as InfoIcon, GripVertical as GripVerticalIcon,
   ArrowRight as ArrowRightIcon, Edit as EditIcon,
@@ -758,6 +770,7 @@ import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { formatPhoneNumber } from '../../utils/formatters'
 import { systemAPI } from '../../services/api'
+import CarrierRoutes from '../../components/system/CarrierRoutes.vue'
 
 const activeTab = ref('numbers')
 
@@ -1436,6 +1449,9 @@ onMounted(() => {
   loadRoutes()
   loadGateways()
   loadMessagingProviders()
+  systemAPI.listOutboundRoutes()
+    .then((res) => { const d = res.data?.data ?? res.data; if (Array.isArray(d)) carrierCount.value = d.length })
+    .catch(() => {})
 })
 
 // Settings
@@ -1659,6 +1675,9 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 .empty-state p { font-size: 14px; }
 
 /* Modals */
+.raw-outbound { margin-top: 8px; }
+.raw-outbound summary { cursor: pointer; font-size: 13px; color: var(--text-muted); padding: 8px 0; }
+.raw-outbound .route-help { display: flex; align-items: center; }
 .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
 .modal-card { background: white; border-radius: var(--radius-md); width: 600px; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.15); }
 .modal-card.small { width: 420px; }

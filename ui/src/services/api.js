@@ -755,6 +755,11 @@ export const systemAPI = {
 
     // Gateways
     listGateways: () => api.get('/system/gateways'),
+    // Carrier (outbound) routes: numbers -> gateway, with a call class
+    listOutboundRoutes: () => api.get('/system/outbound-routes'),
+    createOutboundRoute: (data) => api.post('/system/outbound-routes', data),
+    updateOutboundRoute: (id, data) => api.put(`/system/outbound-routes/${id}`, data),
+    deleteOutboundRoute: (id) => api.delete(`/system/outbound-routes/${id}`),
     createGateway: (data) => api.post('/system/gateways', data),
     updateGateway: (id, data) => api.put(`/system/gateways/${id}`, data),
     deleteGateway: (id) => api.delete(`/system/gateways/${id}`),
