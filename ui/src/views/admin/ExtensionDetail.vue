@@ -460,35 +460,39 @@
     <!-- DIDS TAB -->
     <div v-else-if="activeTab === 'dids'" class="form-single">
       <div class="did-section">
-        <h3>Assigned Phone Numbers</h3>
-        
-        <div v-if="assignedDID" class="assigned-did-card">
+        <h3>Numbers that ring this extension</h3>
+        <p class="help-text">Calls to these numbers come straight to {{ extension.ext }}.</p>
+
+        <div v-for="did in assignedDIDs" :key="did.id" class="assigned-did-card">
           <div class="did-info">
-            <span class="did-number">{{ assignedDID.formatted_number || assignedDID.number }}</span>
-            <span class="did-name">{{ assignedDID.name || 'DID' }}</span>
+            <span class="did-number">{{ did.destination_number }}</span>
+            <span class="did-name">{{ did.description || 'Phone number' }}</span>
           </div>
-          <button class="btn-danger btn-sm" @click="unassignDID">Unassign</button>
+          <router-link class="btn-secondary btn-sm" :to="`/admin/numbers/${did.id}`">Route elsewhere</router-link>
         </div>
-        
-        <div v-else class="no-did">
-          <p>No phone number assigned to this extension.</p>
+
+        <div v-if="!assignedDIDs.length" class="no-did">
+          <p>No phone number rings this extension directly.</p>
         </div>
-        
+
         <div class="form-group" style="margin-top: 1rem;">
-          <label>Assign a Phone Number</label>
-          <select v-model="selectedDIDId" class="input-field">
+          <label for="did-assign">Send a number here</label>
+          <select id="did-assign" v-model="selectedDIDId" class="input-field">
             <option value="">Select a number...</option>
             <option v-for="did in availableDIDs" :key="did.id" :value="did.id">
-              {{ did.formatted_number || did.number }} - {{ did.name || 'Available' }}
+              {{ did.destination_number }}{{ did.description ? ` (${did.description})` : '' }} — now: {{ routeLabel(did) }}
             </option>
           </select>
-          <button 
-            class="btn-primary" 
-            :disabled="!selectedDIDId" 
+          <span class="help-text cid-warning" v-if="selectedDID && selectedDID.destination_type">
+            Calls to {{ selectedDID.destination_number }} stop going to {{ routeLabel(selectedDID) }}.
+          </span>
+          <button
+            class="btn-primary"
+            :disabled="!selectedDIDId"
             @click="assignDID"
             style="margin-top: 0.5rem;"
           >
-            Assign Number
+            Send to {{ extension.ext }}
           </button>
         </div>
       </div>
@@ -510,6 +514,7 @@
 
 <script setup>
 import { moduleOptionVisible, moduleOptionLabel, defaultDestType } from '@/services/modules'
+import { loadDestinations, describeDestination } from '@/services/destinations'
 import { ref, computed, onMounted, inject, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Check as CheckIcon, X as XIcon, Phone as PhoneIcon, PhoneCall as PhoneCallIcon, ListOrdered as ListOrderedIcon, GripVertical as GripVerticalIcon, Monitor as MonitorIcon, Smartphone as SmartphoneIcon, Headphones as HeadphonesIcon } from 'lucide-vue-next'
@@ -648,9 +653,14 @@ const greetingState = ref({
 const deviceToUnassign = ref(null)
 
 // DID (Phone Number) Assignment
+// Phone numbers: one rings this extension when its destination is
+// type "extension" with this extension's number as target.
 const availableDIDs = ref([])
-const assignedDID = ref(null)
+const assignedDIDs = ref([])
 const selectedDIDId = ref('')
+const selectedDID = computed(() => availableDIDs.value.find(d => d.id === selectedDIDId.value))
+const routeLabel = (d) => describeDestination(d.destination_type, d.destination_target) || 'not routed'
+const ringsHere = (d) => d.destination_type === 'extension' && String(d.destination_target) === String(extension.value.ext)
 
 // Call Handling
 const dragIndex = ref(null)
@@ -715,11 +725,11 @@ const loadCallerIDChoices = async () => {
 
 const loadDIDs = async () => {
   try {
-    const response = await numbersAPI.list()
+    const [response] = await Promise.all([numbersAPI.list(), loadDestinations().catch(() => {})])
     const allDIDs = response.data?.data || response.data || []
     
-    availableDIDs.value = allDIDs.filter(d => !d.extension_id || d.extension_id === extensionId.value)
-    assignedDID.value = allDIDs.find(d => d.extension_id === extensionId.value)
+    assignedDIDs.value = allDIDs.filter(ringsHere)
+    availableDIDs.value = allDIDs.filter(d => !ringsHere(d))
   } catch (err) {
     console.error('Failed to load DIDs:', err)
   }
@@ -925,31 +935,15 @@ const saveCallHandling = async () => {
 }
 
 const assignDID = async () => {
-  if (!selectedDIDId.value) return
+  const did = selectedDID.value
+  if (!did) return
   try {
-    await numbersAPI.update(selectedDIDId.value, {
-      extension_id: extensionId.value
-    })
-    toast?.success('Phone number assigned')
-    await loadDIDs()
+    await numbersAPI.update(did.id, { destination_type: 'extension', destination_target: String(extension.value.ext) })
+    toast?.success(`${did.destination_number} now rings ${extension.value.ext}`)
     selectedDIDId.value = ''
-  } catch (err) {
-    console.error('Failed to assign DID:', err)
-    toast?.error('Failed to assign phone number')
-  }
-}
-
-const unassignDID = async () => {
-  if (!assignedDID.value) return
-  try {
-    await numbersAPI.update(assignedDID.value.id, {
-      extension_id: null
-    })
-    toast?.success('Phone number unassigned')
     await loadDIDs()
   } catch (err) {
-    console.error('Failed to unassign DID:', err)
-    toast?.error('Failed to unassign phone number')
+    toast?.error(err.message || 'Failed to send the number here')
   }
 }
 
@@ -1494,5 +1488,6 @@ input:checked + .slider:before { transform: translateX(18px); }
 .mailbox-settings { margin-top: 24px; }
 .mailbox-settings h4 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
 .mailbox-settings .help-text { margin-bottom: 12px; }
+.did-info { display: flex; gap: 10px; align-items: baseline; }
 .cid-warning { color: var(--warning, #b45309); margin: 0; }
 </style>
