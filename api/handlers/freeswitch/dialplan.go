@@ -1250,6 +1250,7 @@ func (h *FSHandler) buildExtensionDialplans(req *XMLCurlRequest) string {
 	b.WriteString(`      <!-- Extension Routing (multi-device) -->`)
 	b.WriteString("\n")
 
+	ringTimeout := models.RingTimeoutResolver(h.DB, tenant.ID)
 	for _, ext := range extensions {
 		b.WriteString(fmt.Sprintf(`      <extension name="ext_%s" continue="false">`, xmlEscape(ext.Extension)))
 		b.WriteString("\n")
@@ -1267,7 +1268,7 @@ func (h *FSHandler) buildExtensionDialplans(req *XMLCurlRequest) string {
 		b.WriteString("\n")
 		b.WriteString(fmt.Sprintf(`          <action application="set" data="tenant_id=%d"/>`, tenant.ID))
 		b.WriteString("\n")
-		b.WriteString(fmt.Sprintf(`          <action application="set" data="call_timeout=%d"/>`, ext.CallTimeout))
+		b.WriteString(fmt.Sprintf(`          <action application="set" data="call_timeout=%d"/>`, ringTimeout(&ext)))
 		b.WriteString("\n")
 
 		// Caller ID for the extension

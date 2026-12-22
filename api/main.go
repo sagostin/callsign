@@ -96,6 +96,9 @@ func main() {
 		log.Warnf("Failed to migrate feature codes: %v", err)
 	}
 	models.MigrateDestinationTargets(db)
+	if err := models.MigrateInheritedSettings(db); err != nil {
+		log.Warnf("Failed to migrate inherited settings: %v", err)
+	}
 
 	// Run database seeds (creates default admin if no users exist)
 	if err := models.RunSeeds(db); err != nil {

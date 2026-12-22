@@ -1,0 +1,233 @@
+package handlers
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"callsign/middleware"
+	"callsign/models"
+
+	"github.com/gofiber/fiber/v2"
+)
+
+// Settings inheritance API (models/settings.go). Each scope reads the
+// settings it can set, with the value it gets, where that comes from and
+// whether a higher scope locked it.
+
+func settingError(c *fiber.Ctx, err error) error {
+	var inv *models.SettingInvalidError
+	switch {
+	case errors.As(err, &inv):
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": inv.Msg, "code": "setting_invalid"})
+	case errors.Is(err, models.ErrUnknownSetting):
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
+	case errors.Is(err, models.ErrSettingLocked):
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": err.Error(), "code": "setting_locked"})
+	case errors.Is(err, models.ErrSettingScope), errors.Is(err, models.ErrSettingLockScope):
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+}
+
+func (h *Handler) settingsResponse(c *fiber.Ctx, tenantID uint, profileID *uint, view models.SettingScope) error {
+	layers, err := models.LoadSettingLayers(h.DB, tenantID, profileID)
+	if err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(fiber.Map{"data": layers.All(view)})
+}
+
+// writeSetting applies the request; ok is false when it answered with an
+// error, which the caller returns as is.
+func (h *Handler) writeSetting(c *fiber.Ctx, scope models.SettingScope, id uint) (ok bool, resp error) {
+	var req models.SettingSet
+	if err := json.Unmarshal(c.Body(), &req); err != nil {
+		return false, c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+	if err := models.SetSettingValue(h.DB, scope, id, models.ModuleKey(c.Params("module")), c.Params("key"), req); err != nil {
+		return false, settingError(c, err)
+	}
+	// Ring time and other values are written into directory and dialplan
+	// XML, which FreeSWITCH caches.
+	h.reloadXML()
+	return true, nil
+}
+
+// GetSystemSettingValues lists the system-wide values (system admin).
+func (h *Handler) GetSystemSettingValues(c *fiber.Ctx) error {
+	return h.settingsResponse(c, 0, nil, models.SettingScopeSystem)
+}
+
+// SetSystemSettingValue sets, locks or clears ({"value": null}) a system value.
+func (h *Handler) SetSystemSettingValue(c *fiber.Ctx) error {
+	if ok, resp := h.writeSetting(c, models.SettingScopeSystem, 0); !ok {
+		return resp
+	}
+	return h.settingsResponse(c, 0, nil, models.SettingScopeSystem)
+}
+
+func (h *Handler) profileParam(c *fiber.Ctx) (*uint, error) {
+	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
+	if err != nil {
+		return nil, c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "invalid id"})
+	}
+	var p models.TenantProfile
+	if err := h.DB.Select("id").First(&p, id).Error; err != nil {
+		return nil, c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Profile not found"})
+	}
+	return &p.ID, nil
+}
+
+// GetProfileSettings lists a plan's values over the system's.
+func (h *Handler) GetProfileSettings(c *fiber.Ctx) error {
+	id, err := h.profileParam(c)
+	if id == nil {
+		return err
+	}
+	return h.settingsResponse(c, 0, id, models.SettingScopeProfile)
+}
+
+// SetProfileSetting sets, locks or clears a plan's value.
+func (h *Handler) SetProfileSetting(c *fiber.Ctx) error {
+	id, err := h.profileParam(c)
+	if id == nil {
+		return err
+	}
+	if ok, resp := h.writeSetting(c, models.SettingScopeProfile, *id); !ok {
+		return resp
+	}
+	return h.settingsResponse(c, 0, id, models.SettingScopeProfile)
+}
+
+// GetTenantSettingValues lists the current tenant's values over its plan's
+// and the system's.
+func (h *Handler) GetTenantSettingValues(c *fiber.Ctx) error {
+	return h.settingsResponse(c, middleware.GetTenantID(c), nil, models.SettingScopeTenant)
+}
+
+// SetTenantSettingValue sets or clears the tenant's value. A value locked by
+// the plan or system can't be changed (403 setting_locked).
+func (h *Handler) SetTenantSettingValue(c *fiber.Ctx) error {
+	tenantID := middleware.GetTenantID(c)
+	if ok, resp := h.writeSetting(c, models.SettingScopeTenant, tenantID); !ok {
+		return resp
+	}
+	return h.settingsResponse(c, tenantID, nil, models.SettingScopeTenant)
+}
+
+// GetExtensionInheritedSettings resolves the settings an extension (and its mailbox)
+// can set, from ?extension=<number>. Own values are those stored on the
+// extension and mailbox; null fields there inherit.
+func (h *Handler) GetExtensionInheritedSettings(c *fiber.Ctx) error {
+	tenantID := middleware.GetTenantID(c)
+	number := c.Query("extension")
+	layers, err := models.LoadSettingLayers(h.DB, tenantID, nil)
+	if err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
+	}
+	own := map[string]interface{}{}
+	if number != "" {
+		var ext models.Extension
+		if h.DB.Where("tenant_id = ? AND extension = ?", tenantID, number).First(&ext).Error == nil {
+			for k, v := range models.ExtensionOverrides(&ext) {
+				own[k] = v
+			}
+		}
+		var box models.VoicemailBox
+		if h.DB.Where("tenant_id = ? AND extension = ?", tenantID, number).First(&box).Error == nil {
+			for k, v := range models.BoxOverrides(&box) {
+				own[k] = v
+			}
+		}
+	}
+	return c.JSON(fiber.Map{"data": layers.WithExtension(own).All(models.SettingScopeExtension)})
+}
+
+// extensionSettingField maps a JSON field of an extension or mailbox to the
+// setting it holds.
+type extensionSettingField struct {
+	field  string
+	module models.ModuleKey
+	key    string
+}
+
+var (
+	extensionSettingFields = []extensionSettingField{
+		{"call_timeout", models.SettingsCallHandling, models.SetCHRingTimeout},
+	}
+	mailboxSettingFields = []extensionSettingField{
+		{"max_messages", models.ModuleVoicemail, models.SetVMMaxMessages},
+		{"max_message_secs", models.ModuleVoicemail, models.SetVMMaxMessageSecs},
+		{"skip_instructions", models.ModuleVoicemail, models.SetVMSkipInstruction},
+		{"attach_file", models.ModuleVoicemail, models.SetVMEmailAttach},
+	}
+)
+
+// extensionSettingsFromBody reads the extension-scope settings present in
+// the request body. Each present field maps to its value, or to nil when
+// sent as null (inherit). Values are checked against the setting and any
+// lock above.
+func (h *Handler) extensionSettingsFromBody(c *fiber.Ctx, tenantID uint, fields []extensionSettingField) (map[string]interface{}, error) {
+	var body map[string]json.RawMessage
+	if json.Unmarshal(c.Body(), &body) != nil {
+		return nil, nil
+	}
+	out := map[string]interface{}{}
+	for _, f := range fields {
+		raw, ok := body[f.field]
+		if !ok {
+			continue
+		}
+		_, v, err := models.CheckSettingWrite(h.DB, f.module, f.key, models.SettingScopeExtension, tenantID, nil, models.SettingSet{Value: raw})
+		if err != nil {
+			return nil, err
+		}
+		out[f.field] = v
+	}
+	return out, nil
+}
+
+func intOrNil(v interface{}) *int {
+	if i, ok := v.(int); ok {
+		return &i
+	}
+	return nil
+}
+
+func boolOrNil(v interface{}) *bool {
+	if b, ok := v.(bool); ok {
+		return &b
+	}
+	return nil
+}
+
+// applyMailboxSettings sets a mailbox's own settings from the body.
+func applyMailboxSettings(box *models.VoicemailBox, vals map[string]interface{}) {
+	for field, v := range vals {
+		switch field {
+		case "max_messages":
+			box.MaxMessages = intOrNil(v)
+		case "max_message_secs":
+			box.MaxMessageSecs = intOrNil(v)
+		case "skip_instructions":
+			box.SkipInstructions = boolOrNil(v)
+		case "attach_file":
+			box.AttachFile = boolOrNil(v)
+		}
+	}
+}
+
+// restoreMailboxSettings puts back a mailbox's own settings saved with
+// models.BoxOverrides.
+func restoreMailboxSettings(box *models.VoicemailBox, own map[string]interface{}) {
+	box.MaxMessages, box.MaxMessageSecs, box.SkipInstructions, box.AttachFile = nil, nil, nil, nil
+	vals := map[string]interface{}{}
+	for _, f := range mailboxSettingFields {
+		if v, ok := own[string(f.module)+"."+f.key]; ok {
+			vals[f.field] = v
+		}
+	}
+	applyMailboxSettings(box, vals)
+}

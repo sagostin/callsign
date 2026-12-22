@@ -25,17 +25,19 @@ type VoicemailBox struct {
 	Password string `json:"-"` // PIN (plain digits, like FusionPBX; entered on the phone)
 
 	// Notifications
-	Email              string `json:"email"`
-	AttachFile         bool   `json:"attach_file" gorm:"default:true"`
-	TranscriptionEmail bool   `json:"transcription_email" gorm:"default:false"`
+	Email string `json:"email"`
+	// Per-mailbox values below are this mailbox's own settings; nil inherits
+	// the tenant, plan or system value (settings.go).
+	AttachFile         *bool `json:"attach_file"`
+	TranscriptionEmail bool  `json:"transcription_email" gorm:"default:false"`
 
 	// Settings
 	Enabled          bool   `json:"enabled" gorm:"default:true"`
 	GreetingPath     string `json:"greeting_path"` // Custom greeting file
 	GreetingType     string `json:"greeting_type"` // name, unavailable, busy
-	MaxMessages      int    `json:"max_messages" gorm:"default:50"`
-	MaxMessageSecs   int    `json:"max_message_secs" gorm:"default:180"`
-	SkipInstructions bool   `json:"skip_instructions" gorm:"default:false"`
+	MaxMessages      *int   `json:"max_messages"`
+	MaxMessageSecs   *int   `json:"max_message_secs"`
+	SkipInstructions *bool  `json:"skip_instructions"`
 
 	// Stats
 	NewMessages   int `json:"new_messages" gorm:"default:0"`

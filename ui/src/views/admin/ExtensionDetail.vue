@@ -62,7 +62,7 @@
             
             <div class="form-group">
               <label>Voicemail PIN</label>
-              <input type="text" v-model="extension.vmPin" class="input-field code" maxlength="6" placeholder="1234">
+              <input type="text" v-model="extension.vmPin" class="input-field code" maxlength="12" inputmode="numeric" :placeholder="isNew ? '1234' : 'Leave empty to keep the current PIN'">
             </div>
             
             <div class="form-group full-span">
@@ -234,6 +234,18 @@
       </div>
 
       <div class="card">
+        <h3>Ringing</h3>
+        <p class="help-text" style="margin-bottom: 16px;">Leave empty to use the tenant's default.</p>
+        <InheritedSettings
+          hide-groups
+          scope="extension"
+          :settings="ringSettings"
+          :busy="extSettings.busy.value"
+          @set="extSettings.set"
+        />
+      </div>
+
+      <div class="card">
         <h3>No Answer Action</h3>
         <p class="help-text" style="margin-bottom: 16px;">What happens after all devices have been tried.</p>
         
@@ -279,7 +291,7 @@
         <div class="form-grid" v-if="vm.enabled">
           <div class="form-group">
             <label>Voicemail PIN</label>
-            <input type="text" v-model="vm.pin" class="input-field code" maxlength="6">
+            <input type="text" v-model="vm.pin" class="input-field code" maxlength="12" inputmode="numeric" placeholder="Leave empty to keep the current PIN">
           </div>
           
           <div class="form-group">
@@ -314,7 +326,19 @@
           </div>
         </div>
         
-        <div class="disabled-notice" v-else>
+        <div v-if="vm.enabled && mailboxSettings.length" class="mailbox-settings">
+          <h4>Mailbox settings</h4>
+          <p class="help-text">Each one follows the tenant's default unless set here. Changes save straight away.</p>
+          <InheritedSettings
+            hide-groups
+            scope="extension"
+            :settings="mailboxSettings"
+            :busy="extSettings.busy.value"
+            @set="extSettings.set"
+          />
+        </div>
+
+        <div class="disabled-notice" v-else-if="!vm.enabled">
           <p>Voicemail is disabled for this extension.</p>
         </div>
       </div>
@@ -443,13 +467,38 @@ import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Check as CheckIcon, X as XIcon, Phone as PhoneIcon, PhoneCall as PhoneCallIcon, ListOrdered as ListOrderedIcon, GripVertical as GripVerticalIcon, Monitor as MonitorIcon, Smartphone as SmartphoneIcon, Headphones as HeadphonesIcon } from 'lucide-vue-next'
 import StatusBadge from '../../components/common/StatusBadge.vue'
+import InheritedSettings from '@/components/settings/InheritedSettings.vue'
+import { useInheritedSettings } from '@/composables/useInheritedSettings'
 import ExtensionEndpoints from '../../components/features/ExtensionEndpoints.vue'
 import CallHandlingRules from '../../components/common/CallHandlingRules.vue'
-import { extensionsAPI, extensionProfilesAPI, usersAPI, numbersAPI, voicemailAPI } from '@/services/api'
+import { extensionsAPI, extensionProfilesAPI, usersAPI, numbersAPI, voicemailAPI, tenantSettingsAPI } from '@/services/api'
 
 const route = useRoute()
 const router = useRouter()
 const toast = inject('toast')
+
+// The extension's own values of inherited settings: ring time lives on the
+// extension, the voicemail ones on its mailbox. null returns to inheriting.
+const MAILBOX_FIELDS = {
+  max_messages: 'max_messages',
+  max_message_secs: 'max_message_secs',
+  skip_instructions: 'skip_instructions',
+  email_attach_audio: 'attach_file',
+}
+const extSettings = useInheritedSettings(
+  () => tenantSettingsAPI.extensionSettings(extension.value.ext),
+  async (module, key, value) => {
+    if (module === 'call_handling' && key === 'ring_timeout') {
+      await extensionsAPI.update(extension.value.id, { call_timeout: value })
+    } else if (module === 'voicemail' && MAILBOX_FIELDS[key]) {
+      await voicemailAPI.updateBox(extension.value.ext, { [MAILBOX_FIELDS[key]]: value })
+    }
+    return tenantSettingsAPI.extensionSettings(extension.value.ext)
+  },
+  toast,
+)
+const ringSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling'))
+const mailboxSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'voicemail' && MAILBOX_FIELDS[s.key]))
 const isLoading = ref(false)
 // /admin/extensions/new has its own route (no :id param), so check the route name too
 const isNew = computed(() => route.name === 'ExtensionDetailNew' || route.params.id === 'new')
@@ -596,6 +645,7 @@ async function fetchExtension() {
     vm.value.email = ext.voicemail_mail_to || ''
     vm.value.pin = ''
     vm.value.enabled = ext.voicemail_enabled !== false
+    extSettings.refresh()
     
     // Load call handling settings
     callHandling.value.strategy = ext.ring_strategy || 'simultaneous'
@@ -703,13 +753,19 @@ async function saveExtension() {
 
 const saveVoicemail = async () => {
   try {
-    await extensionsAPI.update(extension.value.id, {
+    // The PIN field starts empty: send it only when one was typed, so
+    // saving doesn't remove the mailbox's PIN.
+    const payload = {
       voicemail_enabled: vm.value.enabled,
-      voicemail_pin: vm.value.pin
-    })
+      voicemail_mail_to: vm.value.email,
+    }
+    if (vm.value.pin) payload.voicemail_pin = vm.value.pin
+    await extensionsAPI.update(extension.value.id, payload)
+    vm.value.pin = ''
     toast?.success('Voicemail settings saved')
+    extSettings.refresh()
   } catch (error) {
-    toast?.error(error.message, 'Failed to save voicemail settings')
+    toast?.error(error.response?.data?.error || error.message || 'Failed to save voicemail settings')
   }
 }
 
@@ -1314,4 +1370,7 @@ input:checked + .slider:before { transform: translateX(18px); }
   background: var(--bg-app);
   border-radius: var(--radius-md);
 }
+.mailbox-settings { margin-top: 24px; }
+.mailbox-settings h4 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
+.mailbox-settings .help-text { margin-bottom: 12px; }
 </style>

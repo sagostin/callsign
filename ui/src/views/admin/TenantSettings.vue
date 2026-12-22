@@ -25,6 +25,11 @@
           <BlocksIcon class="nav-icon" />
           <span>Modules</span>
         </div>
+
+        <div class="nav-item" :class="{ active: activeSection === 'defaults' }" @click="activeSection = 'defaults'">
+          <SlidersIcon class="nav-icon" />
+          <span>Call &amp; voicemail defaults</span>
+        </div>
       </div>
 
       <div class="nav-group">
@@ -356,6 +361,26 @@
         </div>
       </div>
 
+      <!-- CALL & VOICEMAIL DEFAULTS (inherited settings) -->
+      <div v-if="activeSection === 'defaults'" class="settings-panel">
+        <div class="panel-header">
+          <h3>Call &amp; voicemail defaults</h3>
+        </div>
+        <p class="panel-desc">
+          Defaults for every extension and mailbox in this tenant. Each one follows the tenant's plan or the
+          system unless you set it here; an extension or mailbox can still set its own where shown.
+          Values locked by the plan or system can't be changed here.
+        </p>
+        <div v-if="inherited.loading.value && !inherited.settings.value.length" class="info-card"><p>Loading…</p></div>
+        <InheritedSettings
+          v-else
+          scope="tenant"
+          :settings="inherited.settings.value"
+          :busy="inherited.busy.value"
+          @set="inherited.set"
+        />
+      </div>
+
       <!-- HOSPITALITY -->
       <div v-if="activeSection === 'hospitality'" class="settings-panel">
         <div class="panel-header">
@@ -531,10 +556,10 @@
         <div class="setting-card">
           <div class="setting-row">
             <div class="setting-info">
-              <h4>Voicemail Message Limit</h4>
-              <p>Maximum messages per mailbox.</p>
+              <h4>Voicemail message limit</h4>
+              <p>Messages per mailbox, message length and the other voicemail defaults are in
+                <button type="button" class="btn-link" @click="activeSection = 'defaults'">Call &amp; voicemail defaults</button>.</p>
             </div>
-            <input type="number" class="input-field" v-model="limits.vmLimit" style="width: 100px">
           </div>
         </div>
 
@@ -564,9 +589,12 @@ import {
   Settings as SettingsIcon, MapPin as MapPinIcon,
   MessageSquare as MessageSquareIcon, Building as HotelIcon,
   Palette as PaletteIcon, Shield as ShieldIcon, Gauge as GaugeIcon,
-  ExternalLink as ExternalLinkIcon, Mail as MailIcon, Blocks as BlocksIcon
+  ExternalLink as ExternalLinkIcon, Mail as MailIcon, Blocks as BlocksIcon,
+  SlidersHorizontal as SlidersIcon
 } from 'lucide-vue-next'
 import LocationManager from './LocationManager.vue'
+import InheritedSettings from '@/components/settings/InheritedSettings.vue'
+import { useInheritedSettings } from '@/composables/useInheritedSettings'
 import { tenantSettingsAPI } from '@/services/api'
 import { useModules } from '@/services/modules'
 
@@ -662,6 +690,13 @@ async function changeModule(mod, value) {
   }
 }
 
+// Inherited call and voicemail settings (tenant scope).
+const inherited = useInheritedSettings(
+  () => tenantSettingsAPI.listSettingValues(),
+  (module, key, value, locked) => tenantSettingsAPI.setSettingValue(module, key, value, locked),
+  toast,
+)
+
 const usage = ref([])
 const capitalize = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t)
 // Unlimited shows an empty bar; amber from 80%, red at the limit.
@@ -683,6 +718,7 @@ const loadUsage = async () => {
 onMounted(async () => {
   loadModules(true)
   loadUsage()
+  inherited.refresh()
   await loadSettings()
 })
 

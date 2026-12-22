@@ -530,7 +530,7 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 	}
 
 	// Call settings
-	b.WriteString(fmt.Sprintf(`                <variable name="call_timeout" value="%d"/>`, ext.CallTimeout))
+	b.WriteString(fmt.Sprintf(`                <variable name="call_timeout" value="%d"/>`, models.RingTimeout(h.DB, ext)))
 	b.WriteString("\n")
 
 	if ext.TollAllow != "" {

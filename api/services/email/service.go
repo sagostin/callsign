@@ -72,10 +72,14 @@ func (s *Service) SendVoicemailNotification(to, extension, callerID, callerName 
 	body := fmt.Sprintf(
 		"You have a new voicemail on extension %s.\n\n"+
 			"From: %s (%s)\n"+
-			"Duration: %d seconds\n\n"+
-			"The voicemail recording is attached to this email.\n",
+			"Duration: %d seconds\n\n",
 		extension, callerName, callerID, duration,
 	)
+	if wavFilePath != "" {
+		body += "The voicemail recording is attached to this email.\n"
+	} else {
+		body += "Listen to it from your phone or the portal.\n"
+	}
 
 	return s.sendWithAttachment(to, subject, body, wavFilePath)
 }

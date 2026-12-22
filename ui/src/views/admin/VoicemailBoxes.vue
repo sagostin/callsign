@@ -6,7 +6,7 @@
         <p class="text-muted text-sm">Manage voicemail boxes, quotas, delivery status, and authentication.</p>
       </div>
       <div class="header-actions">
-        <button class="btn-secondary" @click="showSettingsModal = true">
+        <button class="btn-secondary" @click="openSettings">
           <SettingsIcon class="btn-icon" /> Settings
         </button>
         <button class="btn-primary" @click="showAddModal = true">
@@ -258,67 +258,25 @@
 
     <!-- SETTINGS MODAL -->
     <div v-if="showSettingsModal" class="modal-overlay" @click.self="showSettingsModal = false">
-      <div class="modal-card">
+      <div class="modal-card modal-wide">
         <div class="modal-header">
           <h3>Voicemail Settings</h3>
           <button class="btn-icon" @click="showSettingsModal = false"><XIcon class="icon-sm" /></button>
         </div>
         <div class="modal-body">
-          <div class="settings-section">
-            <h4>Default Settings</h4>
-            <div class="form-group">
-              <label>Max Message Length (seconds)</label>
-              <input v-model="settings.maxLength" type="number" class="input-field">
-            </div>
-            <div class="form-group">
-              <label>Default Storage Quota (MB)</label>
-              <input v-model="settings.quota" type="number" class="input-field">
-            </div>
-            <div class="form-group">
-              <label>Message Retention (days)</label>
-              <input v-model="settings.retention" type="number" class="input-field">
-            </div>
-          </div>
-
-          <div class="settings-section">
-            <h4>Email Delivery</h4>
-            <div class="form-group">
-              <label class="checkbox-row">
-                <input type="checkbox" v-model="settings.emailEnabled">
-                <span>Enable email delivery</span>
-              </label>
-            </div>
-            <div class="form-group">
-              <label class="checkbox-row">
-                <input type="checkbox" v-model="settings.attachAudio">
-                <span>Attach audio file to email</span>
-              </label>
-            </div>
-            <div class="form-group">
-              <label class="checkbox-row">
-                <input type="checkbox" v-model="settings.transcription">
-                <span>Enable voicemail transcription</span>
-              </label>
-            </div>
-          </div>
-
-          <div class="settings-section">
-            <h4>Security</h4>
-            <div class="form-group">
-              <label>Minimum PIN Length</label>
-              <input v-model="settings.minPin" type="number" class="input-field" style="width: 100px;">
-            </div>
-            <div class="form-group">
-              <label class="checkbox-row">
-                <input type="checkbox" v-model="settings.requirePin">
-                <span>Require PIN for internal access</span>
-              </label>
-            </div>
-          </div>
+          <p class="settings-intro">
+            Defaults for every mailbox in this tenant. A mailbox can set its own where shown in its edit form.
+            Changes save straight away; values locked by the plan or system can't be changed here.
+          </p>
+          <InheritedSettings
+            scope="tenant"
+            :settings="vmDefaults"
+            :busy="inherited.busy.value"
+            @set="onDefaultSet"
+          />
         </div>
         <div class="modal-actions">
-          <button class="btn-secondary" @click="showSettingsModal = false">Cancel</button>
-          <button class="btn-primary" @click="saveSettings">Save Settings</button>
+          <button class="btn-primary" @click="showSettingsModal = false">Done</button>
         </div>
       </div>
     </div>
@@ -338,7 +296,8 @@
             </div>
             <div class="form-group">
               <label>Max Messages</label>
-              <input v-model.number="boxForm.maxMessages" type="number" min="1" class="input-field">
+              <input v-model="boxForm.maxMessages" type="number" min="1" class="input-field"
+                :placeholder="`Tenant default: ${inheritedFor(editingBox).max_messages ?? '…'}`">
             </div>
           </div>
           <div class="form-group">
@@ -350,9 +309,14 @@
             <input v-model="boxForm.pin" type="password" inputmode="numeric" autocomplete="new-password" class="input-field"
               :placeholder="editingBox ? (editingBox.hasPin ? 'Leave blank to keep the current PIN' : 'No PIN set') : 'Digits only'">
           </div>
-          <label class="checkbox-row">
-            <input type="checkbox" v-model="boxForm.attachFile"> Attach the recording to notification emails
-          </label>
+          <div class="form-group">
+            <label>Attach the recording to notification emails</label>
+            <select v-model="boxForm.attachFile" class="input-field">
+              <option value="inherit">Tenant default ({{ inheritedFor(editingBox).attach_file === false ? 'no' : 'yes' }})</option>
+              <option value="on">Yes</option>
+              <option value="off">No</option>
+            </select>
+          </div>
           <label class="checkbox-row">
             <input type="checkbox" v-model="boxForm.enabled"> Enabled
           </label>
@@ -375,7 +339,9 @@ import {
   Settings as SettingsIcon, Plus as PlusIcon, RefreshCw as RefreshCwIcon,
   Clock as ClockIcon, XCircle as XCircleIcon
 } from 'lucide-vue-next'
-import { voicemailAPI } from '@/services/api'
+import { voicemailAPI, tenantSettingsAPI } from '@/services/api'
+import InheritedSettings from '@/components/settings/InheritedSettings.vue'
+import { useInheritedSettings } from '@/composables/useInheritedSettings'
 
 const toast = inject('toast')
 const isLoading = ref(false)
@@ -389,18 +355,29 @@ const showSettingsModal = ref(false)
 const showAddModal = ref(false)
 const editingBox = ref(null)
 
-const settings = ref({
-  maxLength: 180,
-  quota: 50,
-  retention: 30,
-  emailEnabled: true,
-  attachAudio: true,
-  transcription: true,
-  minPin: 4,
-  requirePin: false
-})
+// Tenant voicemail defaults (inherited settings), edited in the Settings modal.
+const inherited = useInheritedSettings(
+  () => tenantSettingsAPI.listSettingValues(),
+  (module, key, value, locked) => tenantSettingsAPI.setSettingValue(module, key, value, locked),
+  toast,
+)
+const vmDefaults = computed(() => inherited.settings.value.filter(s => s.module === 'voicemail'))
+const openSettings = () => {
+  showSettingsModal.value = true
+  inherited.refresh()
+}
+// A changed default changes what mailboxes show as their limit.
+const onDefaultSet = async (...args) => {
+  await inherited.set(...args)
+  fetchVoicemailBoxes()
+}
 
-const emptyBoxForm = () => ({ ext: '', email: '', pin: '', maxMessages: 50, attachFile: true, enabled: true })
+// maxMessages '' and attachFile 'inherit' leave the mailbox on the tenant's
+// default (sent as null).
+const emptyBoxForm = () => ({ ext: '', email: '', pin: '', maxMessages: '', attachFile: 'inherit', enabled: true })
+// What a mailbox gets when a field is left unset: the list reports it per box.
+const tenantInherited = ref({})
+const inheritedFor = (box) => box?.inherited || tenantInherited.value
 const boxForm = ref(emptyBoxForm())
 
 const boxes = ref([])
@@ -419,7 +396,7 @@ async function fetchVoicemailBoxes() {
     const list = Array.isArray(body) ? body : (Array.isArray(body?.data) ? body.data : [])
     boxes.value = list.map(b => {
       const count = (b.new_messages || 0) + (b.saved_messages || 0)
-      const maxMessages = b.max_messages || 50
+      const maxMessages = b.effective?.max_messages ?? b.max_messages ?? 50
       const usage = Math.min(100, Math.round((count / maxMessages) * 100))
       return {
         ext: b.extension,
@@ -429,12 +406,16 @@ async function fetchVoicemailBoxes() {
         count,
         maxMessages,
         usage,
-        attachFile: b.attach_file !== false,
+        attachFile: b.effective ? b.effective.attach_file : b.attach_file !== false,
+        ownMaxMessages: b.max_messages ?? null,
+        ownAttachFile: b.attach_file ?? null,
+        inherited: b.inherited || null,
         enabled: b.enabled !== false,
         hasPin: !!b.has_pin,
         status: b.enabled === false ? 'disabled' : (usage >= 90 ? 'full' : 'active')
       }
     })
+    tenantInherited.value = list[0]?.inherited || {}
   } catch (error) {
     toast?.error(error.message, 'Failed to load voicemail boxes')
     boxes.value = []
@@ -463,7 +444,11 @@ const filteredAttempts = computed(() => {
 
 const editBox = (box) => {
   editingBox.value = box
-  boxForm.value = { ext: box.ext, email: box.email, pin: '', maxMessages: box.maxMessages, attachFile: box.attachFile, enabled: box.enabled }
+  boxForm.value = {
+    ext: box.ext, email: box.email, pin: '', enabled: box.enabled,
+    maxMessages: box.ownMaxMessages ?? '',
+    attachFile: box.ownAttachFile === null ? 'inherit' : (box.ownAttachFile ? 'on' : 'off'),
+  }
   showAddModal.value = true
 }
 
@@ -495,8 +480,8 @@ const saveBox = async () => {
     const data = {
       extension: ext,
       email: boxForm.value.email,
-      max_messages: Number(boxForm.value.maxMessages) || 50,
-      attach_file: !!boxForm.value.attachFile,
+      max_messages: boxForm.value.maxMessages === '' || boxForm.value.maxMessages === null ? null : Number(boxForm.value.maxMessages),
+      attach_file: boxForm.value.attachFile === 'inherit' ? null : boxForm.value.attachFile === 'on',
       enabled: !!boxForm.value.enabled,
     }
     if (boxForm.value.pin) data.pin = boxForm.value.pin
@@ -522,10 +507,6 @@ const closeModal = () => {
   boxForm.value = emptyBoxForm()
 }
 
-const saveSettings = () => {
-  showSettingsModal.value = false
-  toast?.success('Settings saved')
-}
 
 const retryFailed = () => toast?.info('Retrying failed deliveries...')
 const retryAttempt = (attempt) => toast?.info(`Retrying delivery to ${attempt.destination}`)
@@ -652,7 +633,7 @@ const viewAttemptDetails = (attempt) => toast?.info(`Attempt ID: ${attempt.id}, 
 .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
 
 /* Modal */
-.modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); }
+.modal-overlay { position: fixed; inset: 0; z-index: var(--z-modal, 1050); display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); }
 .modal-card { background: white; border-radius: var(--radius-md); width: 100%; max-width: 480px; max-height: 90vh; display: flex; flex-direction: column; }
 .modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
 .modal-header h3 { font-size: 16px; font-weight: 700; margin: 0; }
@@ -673,4 +654,6 @@ const viewAttemptDetails = (attempt) => toast?.info(`Attempt ID: ${attempt.id}, 
   .stats-row { grid-template-columns: repeat(2, 1fr); }
   .status-grid { grid-template-columns: 1fr; }
 }
+.modal-card.modal-wide { max-width: 680px; }
+.settings-intro { font-size: 13px; color: var(--text-muted); margin: 0 0 16px; }
 </style>
