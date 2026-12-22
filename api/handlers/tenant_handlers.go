@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -1081,6 +1082,9 @@ func (h *Handler) CreateIVRMenu(c *fiber.Ctx) error {
 	if err := checkDestinations(h.DB, menu.TenantID, ivrOptionDestinations(&menu)...); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "IVR option: " + err.Error()})
 	}
+	if err := models.ValidateIVRMenu(h.DB, menu.TenantID, &menu); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 	if err := h.DB.Create(&menu).Error; err != nil {
 		h.logError("API", "CreateIVRMenu: Failed to create IVR menu", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create IVR menu"})
@@ -1136,6 +1140,9 @@ func (h *Handler) UpdateIVRMenu(c *fiber.Ctx) error {
 	if err := checkDestinations(h.DB, menu.TenantID, ivrOptionDestinations(&menu)...); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "IVR option: " + err.Error()})
 	}
+	if err := models.ValidateIVRMenu(h.DB, menu.TenantID, &menu); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 	if err := h.DB.Save(&menu).Error; err != nil {
 		h.logError("API", "UpdateIVRMenu: Failed to update IVR menu", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update IVR menu"})
@@ -1184,27 +1191,38 @@ func (h *Handler) TestIVRMenu(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "IVR menu not found"})
 	}
 
+	// The test rings one of the tenant's extensions (the admin's phone) and,
+	// when answered, sends it into the menu.
+	var body struct {
+		Extension string `json:"extension"`
+	}
+	_ = c.BodyParser(&body)
+	ext, ok := models.ResolveDestinationExtension(h.DB, tenantID, models.DestExtension, strings.TrimSpace(body.Extension))
+	if !ok {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Choose the extension to ring for the test"})
+	}
+	if !ivrTestDialable.MatchString(menu.Extension) || !ivrTestDialable.MatchString(ext) {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "The menu needs a numeric extension to be tested"})
+	}
+	if !menu.Enabled {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Enable the menu before testing it"})
+	}
+
 	// Check ESL is connected before attempting test call
 	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
 		h.logError("API", "TestIVRMenu: ESL not connected", h.reqFields(c, nil))
 		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Call system not available"})
 	}
 
-	// Get tenant for domain info
 	var tenant models.Tenant
-	if err := h.DB.First(&tenant, tenantID).Error; err != nil {
+	if err := h.DB.First(&tenant, tenantID).Error; err != nil || !ivrTestDomain.MatchString(tenant.Domain) {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve tenant"})
 	}
 
-	// Originate a test call to the IVR menu
-	// Use *999 as test caller ID to identify test calls
-	testCallerID := "*999"
-	menuName := menu.Name
-
-	// Build originate command: call a local extension then transfer to IVR
-	// Using loopback to create a test channel that transfers to the IVR
-	cmd := fmt.Sprintf("originate {ignore_early_media=true,caller_id_name='IVR Test',caller_id_number='%s',originator=ivr_test_%d}loopback/999/XML/%s &transfer(%s XML %s)",
-		testCallerID, menuID, tenant.Domain, menuName, tenant.Domain)
+	// Every value in the command is a validated number or domain, so
+	// nothing a user typed (such as the menu name) reaches FreeSWITCH.
+	cmd := fmt.Sprintf("originate {origination_caller_id_name=IVR_Test,origination_caller_id_number=%s,domain_name=%s,originator=ivr_test_%d}user/%s@%s %s XML %s",
+		menu.Extension, tenant.Domain, menuID, ext, tenant.Domain, menu.Extension, tenant.Domain)
 
 	uuid, err := h.ESLManager.BgAPI(cmd)
 	if err != nil {
@@ -1212,14 +1230,19 @@ func (h *Handler) TestIVRMenu(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to initiate test call"})
 	}
 
-	h.logInfo("API", fmt.Sprintf("TestIVRMenu: Test call initiated for menu %s (uuid: %s)", menuName, uuid), h.reqFields(c, nil))
+	h.logInfo("API", fmt.Sprintf("TestIVRMenu: ringing %s for menu %d (uuid: %s)", ext, menuID, uuid), h.reqFields(c, nil))
 	return c.JSON(fiber.Map{
-		"message": "Test call initiated",
-		"menu_id": menuID,
-		"menu":    menuName,
-		"uuid":    uuid,
+		"message":   "Ringing extension " + ext,
+		"menu_id":   menuID,
+		"extension": ext,
+		"uuid":      uuid,
 	})
 }
+
+var (
+	ivrTestDialable = regexp.MustCompile(`^[0-9*#]{1,20}$`)
+	ivrTestDomain   = regexp.MustCompile(`^[A-Za-z0-9.-]+$`)
+)
 
 // =====================
 // Queues

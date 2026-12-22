@@ -308,8 +308,8 @@ export const ivrAPI = {
     createMenu: (data) => api.post('/ivr/menus', data),
     updateMenu: (id, data) => api.put(`/ivr/menus/${id}`, data),
     deleteMenu: (id) => api.delete(`/ivr/menus/${id}`),
-    testMenu: (id) => api.post(`/ivr/menus/${id}/test`),
-    callMenu: (data) => api.post('/ivr/test-call', data),
+    // Rings extension (one of the tenant's) and sends the answered call into the menu.
+    testMenu: (id, extension) => api.post(`/ivr/menus/${id}/test`, { extension }),
 }
 
 // =====================
@@ -587,6 +587,7 @@ export const audioLibraryAPI = {
     }),
     update: (id, data) => api.put(`/audio-library/${id}`, data),
     delete: (id) => api.delete(`/audio-library/${id}`),
+    stream: (id) => api.get(`/audio-library/${id}/stream`, { responseType: 'blob' }),
 }
 
 // =====================

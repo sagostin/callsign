@@ -1,150 +1,58 @@
 <template>
   <div class="palette">
     <div class="palette-header">
-      <h3 class="palette-title">IVR Nodes</h3>
-      <button class="help-btn" @click="showHelp = true">?</button>
+      <h3 class="palette-title">Steps</h3>
+      <button class="help-btn" title="What each step does" @click="showHelp = true">?</button>
     </div>
-    
-    <!-- Input Section -->
-    <div class="section-label">Input</div>
-    <div class="modules-grid">
-      <div 
-        v-for="module in inputModules" 
-        :key="module.type"
-        class="module-item"
-        :class="module.color"
-        draggable="true"
-        @dragstart="onDragStart($event, module)"
-      >
-         <component :is="module.icon" class="module-icon" />
-         <span>{{ module.label }}</span>
-      </div>
-    </div>
+    <p class="palette-hint">Drag a step onto the canvas, then drag from its outputs to the next step.</p>
 
-    <!-- Audio Section -->
-    <div class="section-label">Audio</div>
-    <div class="modules-grid">
-      <div 
-        v-for="module in audioModules" 
-        :key="module.type"
-        class="module-item"
-        :class="module.color"
-        draggable="true"
-        @dragstart="onDragStart($event, module)"
-      >
-         <component :is="module.icon" class="module-icon" />
-         <span>{{ module.label }}</span>
+    <template v-for="group in groups" :key="group.id">
+      <div class="section-label">{{ group.label }}</div>
+      <div class="modules-grid">
+        <div
+          v-for="module in group.items"
+          :key="module.type"
+          class="module-item"
+          :class="module.color"
+          draggable="true"
+          :title="module.help || module.label"
+          @dragstart="onDragStart($event, module)"
+        >
+          <component :is="module.icon" class="module-icon" />
+          <span>{{ module.label }}</span>
+        </div>
       </div>
-    </div>
+    </template>
 
-    <!-- Logic Section -->
-    <div class="section-label">Logic & API</div>
-    <div class="modules-grid">
-      <div 
-        v-for="module in logicModules" 
-        :key="module.type"
-        class="module-item"
-        :class="module.color"
-        draggable="true"
-        @dragstart="onDragStart($event, module)"
-      >
-         <component :is="module.icon" class="module-icon" />
-         <span>{{ module.label }}</span>
-      </div>
-    </div>
-
-    <!-- Destinations Section -->
-    <div class="section-label">Destinations</div>
-    <div class="modules-grid">
-      <div 
-        v-for="module in visibleDestModules" 
-        :key="module.type"
-        class="module-item"
-        :class="module.color"
-        draggable="true"
-        @dragstart="onDragStart($event, module)"
-      >
-         <component :is="module.icon" class="module-icon" />
-         <span>{{ module.label }}</span>
-      </div>
-    </div>
-
-    <!-- Help Modal -->
-    <div class="help-modal-overlay" v-if="showHelp" @click.self="showHelp = false">
+    <!-- Help -->
+    <div v-if="showHelp" class="help-modal-overlay" @click.self="showHelp = false">
       <div class="help-modal">
         <div class="help-header">
-          <h3>Node Reference</h3>
+          <h3>Steps</h3>
           <button class="close-btn" @click="showHelp = false">×</button>
         </div>
         <div class="help-content">
-          <div class="help-section">
-            <h4>Input Nodes</h4>
+          <p class="help-note">
+            CallSign's IVR engine runs this flow on every call to the menu's extension, starting at <b>Start</b>.
+            Each step ends by following one of its outputs; an output that isn't connected ends the call.
+            Steps that send the call somewhere (the last group) end the flow.
+          </p>
+          <div v-for="group in groups" :key="group.id" class="help-section">
+            <h4>{{ group.label }}</h4>
             <dl>
-              <dt>Gather Digits</dt>
-              <dd>Collect DTMF input (0-9, *, #). Configure max digits, timeout, terminator key.</dd>
-              <dt>Speech Input</dt>
-              <dd>Use ASR to capture spoken input. Requires Google/AWS/Azure speech API.</dd>
+              <template v-for="m in group.items" :key="m.type">
+                <dt>{{ m.label }}</dt>
+                <dd>{{ m.help || destHelp(m) }}</dd>
+              </template>
             </dl>
           </div>
-          
           <div class="help-section">
-            <h4>Audio Nodes</h4>
-            <dl>
-              <dt>Play Audio</dt>
-              <dd>Play a WAV/MP3 file from Audio Library. Supports loops.</dd>
-              <dt>Text-to-Speech</dt>
-              <dd>Convert text to speech. Engine: Flite, Google, AWS Polly, Azure.</dd>
-              <dt>Say Digits</dt>
-              <dd>Read digits/numbers aloud (e.g., account numbers, PINs).</dd>
-            </dl>
-          </div>
-
-          <div class="help-section">
-            <h4>Logic & API Nodes</h4>
-            <dl>
-              <dt>Web Request</dt>
-              <dd>HTTP GET/POST to external API. Returns JSON/XML. Set timeout, headers, body. Use response in routing.</dd>
-              <dt>Send SMS</dt>
-              <dd>Send SMS via Twilio/Nexmo/SignalWire. Configure To, Body, From.</dd>
-              <dt>Database</dt>
-              <dd>Query external database (MySQL, PostgreSQL, REST). Use results for routing.</dd>
-              <dt>Condition</dt>
-              <dd>Branch based on variable value. Compare caller input, time, API response.</dd>
-              <dt>Set Variable</dt>
-              <dd>Store a value for use in later nodes. Useful with API responses.</dd>
-            </dl>
-          </div>
-
-          <div class="help-section">
-            <h4>Destination Nodes</h4>
-            <dl>
-              <dt>Extension</dt>
-              <dd>Transfer to internal extension.</dd>
-              <dt>Queue</dt>
-              <dd>Place caller in ACD queue.</dd>
-              <dt>Ring Group</dt>
-              <dd>Ring multiple extensions simultaneously or sequentially.</dd>
-              <dt>IVR Menu</dt>
-              <dd>Transfer to another IVR menu (separate flow).</dd>
-              <dt>External</dt>
-              <dd>Transfer to external phone number.</dd>
-              <dt>Voicemail</dt>
-              <dd>Send caller to voicemail box.</dd>
-              <dt>Hangup</dt>
-              <dd>Disconnect the call.</dd>
-            </dl>
-          </div>
-
-          <div class="help-section">
-            <h4>Python Script Output</h4>
-            <p class="help-note">The visual flow generates a JSON template that is interpreted by a FreeSWITCH mod_python3 script. All nodes support:</p>
-            <ul>
-              <li>Channel variables access</li>
-              <li>Dynamic routing based on caller input</li>
-              <li>External API integration</li>
-              <li>Database queries</li>
-              <li>Custom logging</li>
-            </ul>
+            <h4>Variables</h4>
+            <p class="help-note">
+              Text fields can use <code>${caller_id}</code>, <code>${caller_name}</code>, <code>${destination}</code>,
+              <code>${caller_input}</code> (the keys pressed in the last Menu step), and anything a Set Variable or
+              Web Request step stored.
+            </p>
           </div>
         </div>
       </div>
@@ -155,51 +63,23 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { isModuleEnabled } from '@/services/modules'
-import { 
-  Keyboard, Mic, Volume2, MessageSquare, Globe, Database,
-  Phone, Users, PhoneCall, PhoneForwarded, Voicemail, PhoneOff, User,
-  GitBranch, Variable, Layers, Hash, SpeakerIcon
-} from 'lucide-vue-next'
+import { NODE_TYPES, PALETTE_GROUPS } from './ivrNodes'
 
 const showHelp = ref(false)
 
-const inputModules = [
-  { type: 'gather', label: 'Gather Digits', icon: Keyboard, color: 'purple', outputs: ['Match', 'Timeout', 'Invalid'] },
-  { type: 'speech', label: 'Speech Input', icon: Mic, color: 'purple', outputs: ['Match', 'No Match'] },
-]
+// Steps whose module is off for the tenant can't be added.
+const groups = computed(() => PALETTE_GROUPS.map((g) => ({
+  ...g,
+  items: Object.entries(NODE_TYPES)
+    .filter(([, t]) => t.group === g.id && (!t.module || isModuleEnabled(t.module)))
+    .map(([type, t]) => ({ type, ...t })),
+})))
 
-const audioModules = [
-  { type: 'play_audio', label: 'Play Audio', icon: Volume2, color: 'pink', outputs: ['Next'] },
-  { type: 'play_tts', label: 'Text-to-Speech', icon: MessageSquare, color: 'pink', outputs: ['Next'] },
-  { type: 'say_digits', label: 'Say Digits', icon: Hash, color: 'pink', outputs: ['Next'] },
-]
-
-const logicModules = [
-  { type: 'web_request', label: 'Web Request', icon: Globe, color: 'blue', outputs: ['Success', 'Error', 'Timeout'] },
-  { type: 'send_sms', label: 'Send SMS', icon: MessageSquare, color: 'teal', outputs: ['Sent', 'Failed'] },
-  { type: 'database', label: 'Database', icon: Database, color: 'indigo', outputs: ['Success', 'No Results', 'Error'] },
-  { type: 'condition', label: 'Condition', icon: GitBranch, color: 'amber', outputs: ['True', 'False'] },
-  { type: 'set_variable', label: 'Set Variable', icon: Variable, color: 'slate', outputs: ['Next'] },
-]
-
-const destModules = [
-  { type: 'extension', label: 'Extension', icon: User, color: 'green' },
-  { type: 'queue', label: 'Queue', icon: Users, color: 'cyan' },
-  { type: 'ring_group', label: 'Ring Group', icon: PhoneCall, color: 'cyan' },
-  { type: 'ivr_menu', label: 'IVR Menu', icon: Layers, color: 'blue' },
-  { type: 'external', label: 'External', icon: PhoneForwarded, color: 'orange' },
-  { type: 'voicemail', label: 'Voicemail', icon: Voicemail, color: 'slate' },
-  { type: 'hangup', label: 'Hangup', icon: PhoneOff, color: 'red' },
-]
-
-// Destination nodes whose module is off for the tenant can't be added.
-const nodeModule = { voicemail: 'voicemail', queue: 'call_center' }
-const visibleDestModules = computed(() =>
-  destModules.filter(m => !nodeModule[m.type] || isModuleEnabled(nodeModule[m.type])))
+const destHelp = (m) => (m.type === 'hangup' ? 'Ends the call.' : `Sends the call to a ${m.label.toLowerCase()}.`)
 
 const onDragStart = (event, module) => {
   event.dataTransfer.effectAllowed = 'copy'
-  event.dataTransfer.setData('application/json', JSON.stringify(module))
+  event.dataTransfer.setData('application/json', JSON.stringify({ type: module.type }))
 }
 </script>
 
@@ -241,6 +121,8 @@ const onDragStart = (event, module) => {
   color: var(--text-muted);
 }
 .help-btn:hover { background: var(--primary-color); color: white; border-color: var(--primary-color); }
+
+.palette-hint { font-size: 10px; color: var(--text-muted); margin: 0 0 4px; line-height: 1.4; }
 
 .section-label {
   font-size: 9px;

@@ -349,19 +349,23 @@ func DestinationUsage(db *gorm.DB, tenantID uint, destType, target string) []Des
 		}
 	}
 
+	var menus []IVRMenu
+	db.Where("tenant_id = ?", tenantID).Find(&menus)
+	menuNames := map[uint]string{}
+	for _, m := range menus {
+		menuNames[m.ID] = m.Name
+		// The visual flow: destination nodes, menu keys, time condition nodes.
+		for _, r := range IVRFlowDestinations(&m.FlowData) {
+			if matches(r.Type, r.Target) {
+				add("ivr", m.ID, m.Name, r.Field)
+			}
+		}
+	}
 	var opts []IVRMenuOption
 	db.Where("tenant_id = ?", tenantID).Find(&opts)
-	if len(opts) > 0 {
-		menuNames := map[uint]string{}
-		var menus []IVRMenu
-		db.Where("tenant_id = ?", tenantID).Find(&menus)
-		for _, m := range menus {
-			menuNames[m.ID] = m.Name
-		}
-		for _, o := range opts {
-			if matches(IVROptionDestType(o.Action), o.ActionParam) {
-				add("ivr", o.IVRMenuID, menuNames[o.IVRMenuID], "key "+o.Digits)
-			}
+	for _, o := range opts {
+		if matches(IVROptionDestType(o.Action), o.ActionParam) {
+			add("ivr", o.IVRMenuID, menuNames[o.IVRMenuID], "key "+o.Digits)
 		}
 	}
 	return out
