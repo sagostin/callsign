@@ -40,6 +40,7 @@ type EffectivePermissions struct {
 	Portal         bool
 	RecordInbound  bool
 	RecordOutbound bool
+	Monitor        bool   // may eavesdrop / whisper / barge
 	Source         string // "profile" or "extension"
 }
 
@@ -53,6 +54,7 @@ func EffectivePermissionsOf(db *gorm.DB, ext *Extension) EffectivePermissions {
 				Portal:         p.Permissions.Portal,
 				RecordInbound:  p.Permissions.Recording,
 				RecordOutbound: p.Permissions.Recording,
+				Monitor:        p.Permissions.Monitor,
 				Source:         "profile",
 			}
 		}
@@ -62,6 +64,7 @@ func EffectivePermissionsOf(db *gorm.DB, ext *Extension) EffectivePermissions {
 		Portal:         !ext.PortalDisabled,
 		RecordInbound:  ext.RecordInbound,
 		RecordOutbound: ext.RecordOutbound,
+		Monitor:        ext.MonitorCalls,
 		Source:         "extension",
 	}
 }

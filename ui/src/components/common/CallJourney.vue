@@ -28,7 +28,7 @@ import { ref, watch } from 'vue'
 import {
   PhoneCall, PhoneIncoming, CornerDownRight, ListTree, Hash, Clock, Users, User,
   BellRing, PhoneMissed, BellOff, Forward, Voicemail, ListOrdered, Asterisk, Route,
-  Ban, PhoneOff
+  Ban, PhoneOff, Headphones
 } from 'lucide-vue-next'
 import { cdrAPI } from '@/services/api'
 
@@ -62,7 +62,7 @@ const icons = {
   key: Hash, time: Clock, ring_group: Users, extension: User, ring: BellRing,
   answered: PhoneCall, no_answer: PhoneMissed, dnd: BellOff, forward: Forward,
   voicemail: Voicemail, queue: ListOrdered, feature_code: Asterisk, route: Route,
-  blocked: Ban, hangup: PhoneOff
+  blocked: Ban, hangup: PhoneOff, monitor: Headphones
 }
 const iconOf = (kind) => icons[kind] || CornerDownRight
 

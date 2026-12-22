@@ -138,6 +138,11 @@
                 <XIcon v-else class="icon-xs" />
                 Portal Access
               </div>
+              <div class="perm-item" :class="{ enabled: currentProfile.permissions.monitor }">
+                <CheckIcon v-if="currentProfile.permissions.monitor" class="icon-xs" />
+                <XIcon v-else class="icon-xs" />
+                Monitor Calls
+              </div>
             </div>
           </div>
           
@@ -159,7 +164,11 @@
               <input type="checkbox" v-model="extension.permissions.portal">
               <span>Portal Access</span>
             </label>
-            <p class="help-text">Without outbound calls, only internal and emergency numbers can be dialled. International means 011, 00 and + numbers other than +1. Call recording records this extension's calls both ways.</p>
+            <label class="perm-toggle">
+              <input type="checkbox" v-model="extension.permissions.monitor">
+              <span>Monitor Calls</span>
+            </label>
+            <p class="help-text">Without outbound calls, only internal and emergency numbers can be dialled. International means 011, 00 and + numbers other than +1. Call recording records this extension's calls both ways. Monitor calls lets this extension listen to, whisper on and barge into other extensions' calls (*33, *34, *35); each use shows in call history.</p>
           </div>
         </div>
 
@@ -570,7 +579,7 @@ const extension = ref({
   vmPin: '',
   sipPassword: '',
   profileId: null,
-  permissions: { outbound: true, international: false, recording: false, portal: true },
+  permissions: { outbound: true, international: false, recording: false, portal: true, monitor: false },
   tollAllow: '',
   outboundName: '',
   outboundNumber: '',
@@ -593,7 +602,8 @@ function permissionsFrom(ext) {
     outbound: t !== 'none',
     international: t === '' || /\b(international|all)\b/.test(t),
     recording: !!(ext.record_inbound || ext.record_outbound),
-    portal: !ext.portal_disabled
+    portal: !ext.portal_disabled,
+    monitor: !!ext.monitor_calls
   }
 }
 function tollAllowFrom(p, original) {
@@ -609,7 +619,8 @@ function permissionPayload() {
     toll_allow: tollAllowFrom(p, extension.value.tollAllow),
     record_inbound: p.recording,
     record_outbound: p.recording,
-    portal_disabled: !p.portal
+    portal_disabled: !p.portal,
+    monitor_calls: !!p.monitor
   }
 }
 // Leaving a profile for manual permissions starts from what the profile
@@ -622,7 +633,8 @@ watch(() => extension.value.profileId, (now, before) => {
       outbound: !!prev.permissions.outbound,
       international: !!prev.permissions.international,
       recording: !!prev.permissions.recording,
-      portal: !!prev.permissions.portal
+      portal: !!prev.permissions.portal,
+      monitor: !!prev.permissions.monitor
     }
   }
 })

@@ -139,4 +139,17 @@ func TestEffectivePermissionsOf(t *testing.T) {
 	if r := WithEffectiveRecording(db, &withProfile); !r.RecordInbound || !r.RecordOutbound || withProfile.RecordInbound {
 		t.Fatalf("recording override should copy: %+v", r)
 	}
+
+	// Monitoring is off unless given; the profile decides over the extension.
+	if e.Monitor {
+		t.Fatal("a profile without Monitor allowed monitoring")
+	}
+	if !EffectivePermissionsOf(db, &Extension{MonitorCalls: true}).Monitor {
+		t.Fatal("the extension's own Monitor calls was ignored")
+	}
+	sup := ExtensionProfile{TenantID: 1, Name: "Supervisor", Permissions: ExtensionPermissions{Monitor: true}}
+	db.Create(&sup)
+	if !EffectivePermissionsOf(db, &Extension{ProfileID: &sup.ID}).Monitor {
+		t.Fatal("the profile's Monitor was ignored")
+	}
 }

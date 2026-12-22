@@ -135,6 +135,11 @@ type Extension struct {
 	// Its profile's "Portal access" permission decides instead when it
 	// has a profile (see EffectivePermissionsOf).
 	PortalDisabled bool `json:"portal_disabled" gorm:"default:false"`
+
+	// MonitorCalls lets this extension listen to, whisper on and barge
+	// into other extensions' calls. Its profile decides instead when it
+	// has one.
+	MonitorCalls bool `json:"monitor_calls" gorm:"default:false"`
 }
 
 // BeforeCreate generates UUID

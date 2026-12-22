@@ -56,6 +56,7 @@ const (
 	StepVoicemail   = "voicemail"    // went to (or left) voicemail
 	StepQueue       = "queue"        // call centre queue
 	StepFeatureCode = "feature_code" // ran a feature code
+	StepMonitor     = "monitor"      // listened to / whispered on / barged into
 	StepRoute       = "route"        // outbound route and gateway
 	StepBlocked     = "blocked"      // barred, no route, not found
 	StepHangup      = "hangup"       // the call ended
