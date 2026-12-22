@@ -3,6 +3,7 @@ package middleware
 import (
 	"callsign/models"
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
@@ -60,7 +61,9 @@ func AuditMiddleware(db *gorm.DB) fiber.Handler {
 		if method == "POST" || method == "PUT" || method == "PATCH" {
 			body := c.Body()
 			if len(body) > 0 {
-				json.Unmarshal(body, &newValue)
+				if json.Unmarshal(body, &newValue) == nil {
+					newValue = redactSecrets(newValue)
+				}
 			}
 		}
 
@@ -73,6 +76,15 @@ func AuditMiddleware(db *gorm.DB) fiber.Handler {
 
 		// Process request
 		err := c.Next()
+
+		// Tenant scoping (a system admin working inside a tenant) is
+		// resolved by middleware that runs after this one, so read the
+		// tenant again now that the request has been handled.
+		if claims != nil {
+			if scoped := GetTenantID(c); scoped != 0 {
+				tenantID = scoped
+			}
+		}
 
 		// Capture everything we need from the context BEFORE launching the
 		// goroutine.  Fiber recycles *fiber.Ctx objects after the handler
@@ -163,6 +175,14 @@ func logAuditEvent(db *gorm.DB, s auditSnapshot) {
 
 	if s.OldValue != nil {
 		if data, err := json.Marshal(s.OldValue); err == nil {
+			// Round-trip through a generic value so struct fields are
+			// redacted the same way as request bodies.
+			var generic interface{}
+			if json.Unmarshal(data, &generic) == nil {
+				if clean, err := json.Marshal(redactSecrets(generic)); err == nil {
+					data = clean
+				}
+			}
 			entry.OldValue = data
 		}
 	}
@@ -181,17 +201,59 @@ func logAuditEvent(db *gorm.DB, s auditSnapshot) {
 }
 
 func parseResourceFromPath(path string) (resource, resourceID string) {
-	// Parse /api/v1/resource/id format
-	parts := strings.Split(strings.TrimPrefix(path, "/api/v1/"), "/")
-
-	if len(parts) > 0 {
-		resource = parts[0]
+	// Paths look like /api/<resource...>/<id>[/<action>], e.g.
+	// /api/holidays/3, /api/voicemail/boxes/1001, /api/devices/1/reprovision.
+	// The resource is everything before the first id-like segment.
+	var parts []string
+	for i, p := range strings.Split(strings.Trim(path, "/"), "/") {
+		if p == "" || (i == 0 && p == "api") || (i <= 1 && p == "v1") {
+			continue
+		}
+		parts = append(parts, p)
 	}
-	if len(parts) > 1 {
-		resourceID = parts[1]
+	for i, p := range parts {
+		if looksLikeID(p) {
+			return strings.Join(parts[:i], "/"), p
+		}
 	}
+	return strings.Join(parts, "/"), ""
+}
 
-	return
+var (
+	auditUUID   = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	auditNumber = regexp.MustCompile(`^\+?[0-9*#]+$`)
+)
+
+// looksLikeID reports whether a path segment is a record id: a number, an
+// extension or phone number, or a UUID.
+func looksLikeID(s string) bool {
+	return auditNumber.MatchString(s) || auditUUID.MatchString(s)
+}
+
+// secretKey matches field names whose values must never reach the audit
+// log: passwords, PINs, secrets, tokens and keys.
+var secretKey = regexp.MustCompile(`(?i)(password|passwd|secret|token|pin$|^pin|api_?key|private_?key|auth_?key|credential)`)
+
+// redactSecrets replaces the value of every secret-looking field, at any
+// depth, with "[redacted]".
+func redactSecrets(v interface{}) interface{} {
+	switch t := v.(type) {
+	case map[string]interface{}:
+		for k, val := range t {
+			if secretKey.MatchString(k) {
+				if val != nil && val != "" {
+					t[k] = "[redacted]"
+				}
+				continue
+			}
+			t[k] = redactSecrets(val)
+		}
+	case []interface{}:
+		for i := range t {
+			t[i] = redactSecrets(t[i])
+		}
+	}
+	return v
 }
 
 // SetOldValue is a helper to store old value for audit logging

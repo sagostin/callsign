@@ -47,14 +47,16 @@ export function useFormErrors(rules) {
     return out
   })
   const errors = computed(() => (attempted.value ? all.value : {}))
-  const count = computed(() => Object.keys(all.value).length)
-  const isValid = computed(() => count.value === 0)
+  // count is what the user sees (0 until the first save attempt); isValid
+  // and validate() always look at every rule.
+  const count = computed(() => Object.keys(errors.value).length)
+  const isValid = computed(() => Object.keys(all.value).length === 0)
 
   // Marks the form as submitted; returns whether it may be saved. Moves focus
   // to the first field in error (by its [data-field] or #id).
   function validate() {
     attempted.value = true
-    if (count.value === 0) return true
+    if (isValid.value) return true
     const first = Object.keys(all.value)[0]
     requestAnimationFrame(() => {
       const el = document.querySelector(`[data-field="${first}"] :is(input, select, textarea)`) || document.getElementById(first)
