@@ -323,6 +323,11 @@ func (r *Router) Init() {
 	deviceTemplates := tenantScoped.Group("/device-templates")
 	deviceTemplates.Get("/", r.Handler.ListDeviceTemplates)
 	deviceTemplates.Post("/", r.Handler.CreateDeviceTemplate)
+	deviceTemplates.Get("/:id", r.Handler.GetDeviceTemplate)
+	deviceTemplates.Put("/:id", r.Handler.UpdateDeviceTemplate)
+	deviceTemplates.Delete("/:id", r.Handler.DeleteDeviceTemplate)
+	deviceTemplates.Get("/:id/diff", r.Handler.DiffDeviceTemplate)
+	deviceTemplates.Get("/:id/export", r.Handler.ExportDeviceTemplate)
 
 	// Voicemail
 	voicemail := tenantScoped.Group("/voicemail", r.Handler.RequireModule(models.ModuleVoicemail))
@@ -855,6 +860,7 @@ func (r *Router) Init() {
 	sysDeviceTemplates.Get("/:id", r.Handler.GetSystemDeviceTemplate)
 	sysDeviceTemplates.Put("/:id", r.Handler.UpdateSystemDeviceTemplate)
 	sysDeviceTemplates.Delete("/:id", r.Handler.DeleteSystemDeviceTemplate)
+	sysDeviceTemplates.Get("/:id/diff", r.Handler.DiffSystemDeviceTemplate)
 
 	// Device Manufacturers (configurable groupings)
 	manufacturers := system.Group("/device-manufacturers")

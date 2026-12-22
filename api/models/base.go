@@ -138,6 +138,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&Device{},
 		&DeviceLine{},
 		&DeviceTemplate{},
+		&DeviceTemplateSource{},
 		&DeviceManufacturer{},
 		&DeviceProfile{},
 		&Firmware{},

@@ -271,6 +271,18 @@ type DeviceTemplate struct {
 	// Status
 	IsSystem bool `json:"is_system" gorm:"default:false"` // System template (read-only for tenants)
 	Enabled  bool `json:"enabled" gorm:"default:true"`
+
+	// Seeded origin. SourceKey names the DeviceTemplateSource this template
+	// came from (directly, or by cloning a seeded template). SourceHash is
+	// the SHA-256 of ConfigTemplate as it was seeded: when the content still
+	// hashes to it the template is untouched and a newer seed may replace it.
+	SourceKey     string `json:"source_key" gorm:"index"`
+	SourceVersion int    `json:"source_version" gorm:"default:0"`
+	SourceHash    string `json:"-"`
+
+	// Computed for the API
+	Modified        bool `json:"modified" gorm:"-"`         // content differs from the seeded original
+	UpdateAvailable bool `json:"update_available" gorm:"-"` // a newer seed exists but was not applied (edited copy)
 }
 
 // BeforeCreate generates UUID
@@ -314,50 +326,6 @@ type Firmware struct {
 func (f *Firmware) BeforeCreate(tx *gorm.DB) error {
 	f.UUID = uuid.New()
 	return nil
-}
-
-// ProvisioningVariables holds variables for template rendering
-type ProvisioningVariables struct {
-	// Device info
-	MAC          string
-	DeviceName   string
-	Model        string
-	Manufacturer string
-
-	// Server info
-	Server     string
-	Domain     string
-	ServerIP   string
-	ServerPort int
-	Transport  string
-
-	// Lines (indexed by line number)
-	Lines map[int]LineVariables
-
-	// Firmware
-	FirmwareURL     string
-	FirmwareVersion string
-
-	// Tenant info
-	TenantName   string
-	TenantDomain string
-
-	// Misc
-	ProvisionURL string
-	Timestamp    time.Time
-}
-
-// LineVariables holds variables for a single line
-type LineVariables struct {
-	LineNumber  int
-	Extension   string
-	DisplayName string
-	Label       string
-	UserID      string
-	AuthUser    string
-	Password    string
-	Server      string
-	Enabled     bool
 }
 
 // DeviceProfile represents a tenant-level device configuration profile

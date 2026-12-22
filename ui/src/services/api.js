@@ -233,6 +233,10 @@ export const deviceTemplatesAPI = {
     create: (data) => api.post('/device-templates', data),
     update: (id, data) => api.put(`/device-templates/${id}`, data),
     delete: (id) => api.delete(`/device-templates/${id}`),
+    // against: 'original' | 'upstream' | 'parent'; context: lines around changes (-1 = whole file)
+    diff: (id, against = 'original', context = 3) => api.get(`/device-templates/${id}/diff`, {
+        params: { against, context },
+    }),
     export: (id, format = 'json') => api.get(`/device-templates/${id}/export`, {
         params: { format },
         responseType: 'blob',
@@ -831,6 +835,9 @@ export const systemAPI = {
     createDeviceTemplate: (data) => api.post('/system/device-templates', data),
     updateDeviceTemplate: (id, data) => api.put(`/system/device-templates/${id}`, data),
     deleteDeviceTemplate: (id) => api.delete(`/system/device-templates/${id}`),
+    diffDeviceTemplate: (id, against = 'original', context = 3) => api.get(`/system/device-templates/${id}/diff`, {
+        params: { against, context },
+    }),
 
     // Device Manufacturers (configurable groupings)
     listDeviceManufacturers: () => api.get('/system/device-manufacturers'),

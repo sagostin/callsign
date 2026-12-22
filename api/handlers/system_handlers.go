@@ -2353,6 +2353,7 @@ func (h *Handler) ListSystemDeviceTemplates(c *fiber.Ctx) error {
 	for i := range templates {
 		h.DB.Model(&models.Device{}).Where("template_id = ?", templates[i].ID).Count(&templates[i].DeviceCount)
 	}
+	models.AnnotateDeviceTemplates(h.DB, templates)
 
 	return c.JSON(fiber.Map{"data": templates})
 }
@@ -2367,6 +2368,10 @@ func (h *Handler) CreateSystemDeviceTemplate(c *fiber.Ctx) error {
 	// System templates have no tenant
 	tmpl.TenantID = nil
 	tmpl.IsSystem = true
+	tmpl.SourceKey, tmpl.SourceVersion, tmpl.SourceHash = "", 0, ""
+	if err := validateDeviceTemplate(&tmpl); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 
 	if err := h.DB.Create(&tmpl).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create template"})
@@ -2385,8 +2390,10 @@ func (h *Handler) GetSystemDeviceTemplate(c *fiber.Ctx) error {
 		First(&tmpl).Error; err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Template not found"})
 	}
+	list := []models.DeviceTemplate{tmpl}
+	models.AnnotateDeviceTemplates(h.DB, list)
 
-	return c.JSON(fiber.Map{"data": tmpl})
+	return c.JSON(fiber.Map{"data": list[0]})
 }
 
 // UpdateSystemDeviceTemplate updates a system template
@@ -2401,6 +2408,11 @@ func (h *Handler) UpdateSystemDeviceTemplate(c *fiber.Ctx) error {
 	var input models.DeviceTemplate
 	if err := c.BodyParser(&input); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+
+	check := input
+	if err := validateDeviceTemplate(&check); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
 	updates := map[string]interface{}{
