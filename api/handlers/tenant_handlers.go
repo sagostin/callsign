@@ -225,6 +225,8 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		SoftphoneEnabled        *bool   `json:"softphone_enabled"`
 		NoAnswerAction          *string `json:"no_answer_action"`
 		NoAnswerForwardTo       *string `json:"no_answer_forward_to"`
+		CallGroup               *string `json:"call_group"`
+		PickupGroup             *string `json:"pickup_group"`
 	}
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "UpdateExtension: Invalid request payload", h.reqFields(c, nil))
@@ -248,6 +250,20 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	}
 
 	// Update fields from input if they are present (not nil)
+	for _, g := range []struct {
+		in  *string
+		out *string
+	}{{input.CallGroup, &ext.CallGroup}, {input.PickupGroup, &ext.PickupGroup}} {
+		if g.in == nil {
+			continue
+		}
+		v, err := models.NormalizeGroups(*g.in)
+		if err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
+		*g.out = v
+	}
+
 	if input.Extension != nil {
 		ext.Extension = *input.Extension
 	}

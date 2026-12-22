@@ -191,7 +191,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Call Broadcast | CallBroadcast | 🔲 | Verify scheduler |
 | Paging / Page groups | Paging, `*81` | 🟡 | Rings one phone (first answer wins); needs multicast/auto-answer headers per device vendor |
 | Intercom | `*80<ext>` | 🟡 | Needs auto-answer headers per vendor |
-| Call Pickup / Intercept | `*8`, `**<ext>` | 🟡 | Pickup groups model |
+| Call Pickup / Intercept | `*8`, `**<ext>` | ✅ | Group and directed pickup work (step 8). Groups are set per extension under Call Handling |
 | Parking (valet) | `*56`, `*57XX`, `*58XX` | ✅ | Tested live today; parking lot settings per tenant |
 | Speed Dial | SpeedDials, `*0X` | 🔲 | Table the UI edits is never read |
 | Bridges | Bridges | 🔲 | Not in dialplan |
@@ -575,6 +575,17 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - Test data has two "Main menu" IVRs on 8000 in tenant 1 from before the clash check.
    > - IVR table mode (6.2 item 9) isn't built.
 8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop, hot desking, directory, `*69`/`*67`, email templates, number translations, fax receive, backups.
+   > **Pickup groups (2026-12-21): done.** Checked with tests and live calls.
+   > - **Before:** neither pickup code could work. `*8` ran `pickup <own ext>@domain`, but no call was ever offered under that key. `**<ext>` passed `ext@domain` to `intercept`, which takes a channel UUID. Nothing in the UI set an extension's groups.
+   > - **Now:** both codes find the longest-ringing call to the target extensions in the caller's domain (by `presence_id`), then run `intercept -bleg` on it. The ringing phones stop with PICKED_OFF, and the caller is bridged to whoever dialled the code. Both ESL sockets stay open until the call ends; closing either one would hang the call up.
+   > - **Groups:** `*8` covers the other extensions whose call groups include one of the caller's pickup groups. An extension's pickup groups default to its own call groups; setting them separately lets a receptionist answer for groups they aren't in. Both lists are set on the extension's Call Handling tab, normalised to "sales, support", and limited to letters, digits, `-` and `_`.
+   > - If nothing is ringing, or the caller is in no group, the code plays "cannot be completed".
+   > - **Live checks:**
+   >   - `*8` from a group member answered a call ringing at 1001.
+   >   - `**1001` from an extension in no group answered it too.
+   >   - `*8` with no group, and `**1002` with nothing ringing there, were refused, and the call kept ringing.
+   >
+   > **Next in this step:** BLF/line keys.
 9. **Integrations, messaging and speech** — designs: `INTEGRATIONS_DESIGN.md` §10, `MESSAGING_CONNECTORS_DESIGN.md` §6, `SPEECH_PROVIDERS_DESIGN.md` §9. ✔ The two security fixes are done (2026-12-21; details in `INTEGRATIONS_DESIGN.md` §10 step 1). What they were:
    - Add an egress/SSRF guard to `webhook.call`.
    - Decide whether voicemail is the extension's own phone from the SIP auth identity, not from `Caller-Caller-Id-Number`.

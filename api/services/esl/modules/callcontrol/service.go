@@ -751,6 +751,13 @@ func (s *Service) bridge(ctx *callContext, dial string) string {
 	ev, err := ctx.conn.Execute("bridge", dial, true)
 	ctx.lastBridge = esl.BridgeResult(ev, err)
 	ctx.logger.Debugf("bridge %s -> %s", dial, ctx.lastBridge)
+	if ctx.lastBridge == "PICKED_OFF" {
+		// Someone picked the call up (*8, **ext): FreeSWITCH has bridged the
+		// caller to them. Closing this socket would hang the caller up, so
+		// hold it until the call ends, and try nothing else.
+		ctx.logger.Info("Call picked up by another extension")
+		<-ctx.conn.Done()
+	}
 	return ctx.lastBridge
 }
 

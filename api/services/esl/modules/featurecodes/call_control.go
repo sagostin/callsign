@@ -2,33 +2,102 @@ package featurecodes
 
 import (
 	"callsign/models"
+	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	log "github.com/sirupsen/logrus"
 )
 
-// handlePickup answers a ringing call: in the caller's pickup group, or at
-// one extension.
+// handlePickup answers a ringing call: one ringing at an extension in the
+// caller's pickup group, or at one extension. It finds the ringing leg in
+// FreeSWITCH and intercepts the caller on the other end, so the ringing
+// stops and the call is bridged to whoever dialled the code.
 func handlePickup(ctx *ExecutionContext) {
+	var targets []string
 	if ctx.Function == models.FnPickupGroup {
-		// The group is keyed by the caller's own extension, so it must be
+		// The group comes from the caller's own extension, so it must be
 		// the one they signed in as.
 		if ctx.AuthExt == "" {
 			ctx.Conn.Execute("playback", promptNotAuthorized, true)
 			return
 		}
-		ctx.Conn.Execute("pickup", fmt.Sprintf("%s@%s", ctx.AuthExt, ctx.Domain), true)
-		log.Info("Group pickup")
+		targets = models.PickupTargets(ctx.DB, ctx.TenantID, ctx.AuthExt)
+		if len(targets) == 0 {
+			log.WithField("ext", ctx.AuthExt).Info("Group pickup: caller is in no pickup group")
+			ctx.Conn.Execute("playback", promptCannotComplete, true)
+			return
+		}
+	} else {
+		ext := ctx.target("extension", promptEnterExt, 10)
+		if ext == "" {
+			ctx.Conn.Execute("playback", promptInvalid, true)
+			return
+		}
+		targets = []string{ext}
+	}
+
+	leg := ""
+	if m := ctx.Service.Manager(); m != nil {
+		if out, err := m.API("show channels as json"); err == nil {
+			leg = ringingLegFor(out, targets, ctx.Domain, ctx.UUID)
+		} else {
+			log.WithError(err).Warn("Pickup: can't list channels")
+		}
+	}
+	if leg == "" {
+		log.WithField("targets", targets).Info("Pickup: nothing ringing")
+		ctx.Conn.Execute("playback", promptCannotComplete, true)
 		return
 	}
-	ext := ctx.target("extension", promptEnterExt, 10)
-	if ext == "" {
-		ctx.Conn.Execute("playback", promptInvalid, true)
-		return
+	log.WithFields(log.Fields{"targets": targets, "leg": leg}).Info("Pickup")
+	// -bleg takes the ringing leg's partner, the caller, and hangs up the
+	// ringing phone(s) with PICKED_OFF.
+	ctx.Conn.Execute("intercept", "-bleg "+leg, true)
+	// The caller is now bridged to this channel; closing the socket would
+	// hang it up, so hold it until the call ends.
+	<-ctx.Conn.Done()
+}
+
+// ringingLegFor picks, from FreeSWITCH's "show channels as json", the
+// longest-ringing outbound leg to one of the extensions (matched by
+// presence_id ext@domain). Legs of the caller's own call are skipped.
+func ringingLegFor(channelsJSON string, exts []string, domain, ownUUID string) string {
+	var list struct {
+		Rows []struct {
+			UUID       string `json:"uuid"`
+			Direction  string `json:"direction"`
+			CallState  string `json:"callstate"`
+			PresenceID string `json:"presence_id"`
+			CallUUID   string `json:"call_uuid"`
+			Created    string `json:"created_epoch"`
+		} `json:"rows"`
 	}
-	ctx.Conn.Execute("intercept", fmt.Sprintf("-bleg %s@%s", ext, ctx.Domain), true)
-	log.WithField("target", ext).Info("Directed pickup")
+	if json.Unmarshal([]byte(channelsJSON), &list) != nil {
+		return ""
+	}
+	want := map[string]bool{}
+	for _, e := range exts {
+		want[strings.ToLower(e+"@"+domain)] = true
+	}
+	best, bestAt := "", int64(0)
+	for _, r := range list.Rows {
+		if r.Direction != "outbound" || r.UUID == ownUUID || r.CallUUID == ownUUID {
+			continue
+		}
+		if r.CallState != "RINGING" && r.CallState != "EARLY" {
+			continue
+		}
+		if !want[strings.ToLower(r.PresenceID)] {
+			continue
+		}
+		at, _ := strconv.ParseInt(r.Created, 10, 64)
+		if best == "" || at < bestAt {
+			best, bestAt = r.UUID, at
+		}
+	}
+	return best
 }
 
 // autoAnswer asks the called phone to answer on speaker.
