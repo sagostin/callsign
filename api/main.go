@@ -112,6 +112,11 @@ func main() {
 		logManager.Error("STARTUP", "Failed to run database seeds: "+err.Error(), nil)
 		log.Fatalf("Failed to run database seeds: %v", err)
 	}
+	// Outbound routes get call classes (local, domestic, international,
+	// emergency) that extension permissions are checked against.
+	if err := models.ClassifyOutboundRoutes(db); err != nil {
+		log.Errorf("Outbound route class migration failed: %v", err)
+	}
 
 	// Seed default SIP profiles (internal, external) from built-in FusionPBX-style defaults
 	// if they don't already exist in the database. No disk import — DB is source of truth.

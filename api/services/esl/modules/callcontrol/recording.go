@@ -49,6 +49,9 @@ func planRecording(db *gorm.DB, r recordingRequest) (*models.CallRecording, erro
 	if r.CallUUID == "" {
 		return nil, nil
 	}
+	// An extension profile's recording permission overrides the
+	// extension's own record flags.
+	r.Callee, r.Caller = models.WithEffectiveRecording(db, r.Callee), models.WithEffectiveRecording(db, r.Caller)
 	if !shouldRecord(models.ModuleEnabled(db, r.TenantID, models.ModuleRecording), r.Callee, r.Caller, r.RecordSession) {
 		return nil, nil
 	}

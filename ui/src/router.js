@@ -132,8 +132,8 @@ const routes = [
       { path: 'fax/:id', component: () => import('./views/admin/FaxBoxForm.vue'), name: 'FaxBoxFormEdit' },
 
       { path: 'voicemail-manager', component: () => import('./views/admin/VoicemailBoxes.vue'), name: 'VoicemailBoxes' },
-      { path: 'voicemail-manager/new', component: () => import('./views/admin/VoicemailBoxForm.vue'), name: 'VoicemailBoxFormNew' },
-      { path: 'voicemail-manager/:id', component: () => import('./views/admin/VoicemailBoxForm.vue'), name: 'VoicemailBoxFormEdit' },
+      // Boxes are created and edited in the list's dialog.
+      { path: 'voicemail-manager/:rest(.*)', redirect: (to) => to.path.replace(/\/voicemail-manager\/.*$/, '/voicemail-manager') },
 
       { path: 'messaging', component: () => import('./views/admin/Messaging.vue'), name: 'Messaging' },
       { path: 'messaging-numbers', component: () => import('./views/admin/MessagingNumbers.vue'), name: 'MessagingNumbers' },

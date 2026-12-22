@@ -191,10 +191,7 @@ func (h *FSHandler) buildDeviceDirectoryXML(device *models.Device, req *XMLCurlR
 		b.WriteString("\n")
 		b.WriteString(fmt.Sprintf(`                <variable name="linked_extension_uuid" value="%s"/>`, ext.UUID.String()))
 		b.WriteString("\n")
-		if ext.TollAllow != "" {
-			b.WriteString(fmt.Sprintf(`                <variable name="toll_allow" value="%s"/>`, xmlEscape(ext.TollAllow)))
-			b.WriteString("\n")
-		}
+		h.writeTollAllow(&b, ext)
 		if ext.EffectiveCallerIDName != "" {
 			b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_name" value="%s"/>`, xmlEscape(ext.EffectiveCallerIDName)))
 			b.WriteString("\n")
@@ -213,7 +210,7 @@ func (h *FSHandler) buildDeviceDirectoryXML(device *models.Device, req *XMLCurlR
 		}
 	} else {
 		// Unassigned device — no outbound calling
-		b.WriteString(`                <variable name="toll_allow" value=""/>`)
+		b.WriteString(`                <variable name="toll_allow" value="` + models.TollNone + `"/>`)
 		b.WriteString("\n")
 		b.WriteString(`                <variable name="unassigned_device" value="true"/>`)
 		b.WriteString("\n")
@@ -355,10 +352,7 @@ func (h *FSHandler) buildClientDirectoryXML(reg *models.ClientRegistration, req 
 			b.WriteString("\n")
 			b.WriteString(fmt.Sprintf(`                <variable name="linked_extension_uuid" value="%s"/>`, ext.UUID.String()))
 			b.WriteString("\n")
-			if ext.TollAllow != "" {
-				b.WriteString(fmt.Sprintf(`                <variable name="toll_allow" value="%s"/>`, xmlEscape(ext.TollAllow)))
-				b.WriteString("\n")
-			}
+			h.writeTollAllow(&b, &ext)
 			if ext.EffectiveCallerIDName != "" {
 				b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_name" value="%s"/>`, xmlEscape(ext.EffectiveCallerIDName)))
 				b.WriteString("\n")
@@ -378,7 +372,7 @@ func (h *FSHandler) buildClientDirectoryXML(reg *models.ClientRegistration, req 
 		}
 	} else {
 		// Unassigned — no outbound calling
-		b.WriteString(`                <variable name="toll_allow" value=""/>`)
+		b.WriteString(`                <variable name="toll_allow" value="` + models.TollNone + `"/>`)
 		b.WriteString("\n")
 		b.WriteString(`                <variable name="unassigned_device" value="true"/>`)
 		b.WriteString("\n")
@@ -533,10 +527,7 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 	b.WriteString(fmt.Sprintf(`                <variable name="call_timeout" value="%d"/>`, models.RingTimeout(h.DB, ext)))
 	b.WriteString("\n")
 
-	if ext.TollAllow != "" {
-		b.WriteString(fmt.Sprintf(`                <variable name="toll_allow" value="%s"/>`, xmlEscape(ext.TollAllow)))
-		b.WriteString("\n")
-	}
+	h.writeTollAllow(&b, ext)
 
 	// Hold music
 	if ext.HoldMusic != "" {
@@ -615,12 +606,13 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 		b.WriteString("\n")
 	}
 
-	// Recording
-	if ext.RecordInbound {
+	// Recording (an extension profile's permission wins)
+	rec := models.EffectivePermissionsOf(h.DB, ext)
+	if rec.RecordInbound {
 		b.WriteString(`                <variable name="record_inbound" value="true"/>`)
 		b.WriteString("\n")
 	}
-	if ext.RecordOutbound {
+	if rec.RecordOutbound {
 		b.WriteString(`                <variable name="record_outbound" value="true"/>`)
 		b.WriteString("\n")
 	}
@@ -906,4 +898,13 @@ func xmlEscape(s string) string {
 	var b strings.Builder
 	xml.EscapeText(&b, []byte(s))
 	return b.String()
+}
+
+// writeTollAllow writes the call classes an extension may dial, from its
+// profile or its own setting. Outbound routes check this variable.
+func (h *FSHandler) writeTollAllow(b *strings.Builder, ext *models.Extension) {
+	if t := models.EffectivePermissionsOf(h.DB, ext).TollAllow; t != "" {
+		b.WriteString(fmt.Sprintf(`                <variable name="toll_allow" value="%s"/>`, xmlEscape(t)))
+		b.WriteString("\n")
+	}
 }

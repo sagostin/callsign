@@ -69,9 +69,9 @@ func (p *ExtensionPermissions) Scan(value interface{}) error {
 		*p = ExtensionPermissions{}
 		return nil
 	}
-	b, ok := value.([]byte)
-	if !ok {
-		return errors.New("type assertion to []byte failed")
+	b, err := jsonBytes(value)
+	if err != nil {
+		return err
 	}
 	return json.Unmarshal(b, p)
 }
@@ -86,9 +86,9 @@ func (c *CallHandlingOverride) Scan(value interface{}) error {
 		*c = CallHandlingOverride{}
 		return nil
 	}
-	b, ok := value.([]byte)
-	if !ok {
-		return errors.New("type assertion to []byte failed")
+	b, err := jsonBytes(value)
+	if err != nil {
+		return err
 	}
 	return json.Unmarshal(b, c)
 }
@@ -97,4 +97,15 @@ func (c *CallHandlingOverride) Scan(value interface{}) error {
 func (ep *ExtensionProfile) BeforeCreate(tx *gorm.DB) error {
 	ep.UUID = uuid.New()
 	return nil
+}
+
+// jsonBytes reads a JSON column, which drivers return as bytes or text.
+func jsonBytes(value interface{}) ([]byte, error) {
+	switch v := value.(type) {
+	case []byte:
+		return v, nil
+	case string:
+		return []byte(v), nil
+	}
+	return nil, errors.New("type assertion to []byte failed")
 }

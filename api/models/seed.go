@@ -204,6 +204,7 @@ func SeedDefaultOutboundRoutes(db *gorm.DB) error {
 	routes := []DefaultOutboundRoute{
 		{
 			Name:        "Local/Toll-Free",
+			TollAllow:   "local",
 			Description: "7-11 digit local and toll-free calls",
 			DigitPrefix: "",
 			DigitMin:    7,
@@ -213,6 +214,7 @@ func SeedDefaultOutboundRoutes(db *gorm.DB) error {
 		},
 		{
 			Name:        "Long Distance",
+			TollAllow:   "domestic",
 			Description: "1+ domestic long distance",
 			DigitPrefix: "1",
 			DigitMin:    11,
@@ -223,6 +225,7 @@ func SeedDefaultOutboundRoutes(db *gorm.DB) error {
 		},
 		{
 			Name:        "International",
+			TollAllow:   TollInternational,
 			Description: "011+ international calls",
 			DigitPrefix: "011",
 			DigitMin:    10,
@@ -233,6 +236,7 @@ func SeedDefaultOutboundRoutes(db *gorm.DB) error {
 		},
 		{
 			Name:        "Emergency",
+			TollAllow:   TollEmergency,
 			Description: "911 emergency calls",
 			DigitPrefix: "911",
 			DigitMin:    3,
