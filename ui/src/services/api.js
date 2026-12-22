@@ -658,6 +658,7 @@ export const provisioningAPI = {
 // Tenant Settings API (current tenant)
 // =====================
 export const tenantSettingsAPI = {
+    setupChecklist: () => api.get('/tenant/setup-checklist'),
     // Get current tenant settings
     get: () => api.get('/tenant/settings'),
     update: (data) => api.put('/tenant/settings', data),
@@ -711,6 +712,8 @@ export const systemAPI = {
     listTenants: (params) => api.get('/system/tenants', { params }),
     getTenant: (id) => api.get(`/system/tenants/${id}`),
     createTenant: (data) => api.post('/system/tenants', data),
+    // New-tenant wizard: dryRun checks the spec and returns the plan
+    setupTenant: (spec, dryRun = false) => api.post(`/system/tenants/setup${dryRun ? '?dry_run=true' : ''}`, spec),
     updateTenant: (id, data) => api.put(`/system/tenants/${id}`, data),
     deleteTenant: (id) => api.delete(`/system/tenants/${id}`),
     previewTenantDeletion: (id) => api.get(`/system/tenants/${id}/deletion-preview`),

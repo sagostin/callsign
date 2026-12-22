@@ -46,6 +46,36 @@
       />
     </div>
 
+    <!-- Setup checklist: shown until everything is done -->
+    <section v-if="checklistOpen" class="panel setup-panel" aria-labelledby="setup-title">
+      <div class="panel-header">
+        <div class="panel-header-content">
+          <ListChecksIcon class="panel-icon" />
+          <h3 id="setup-title" class="panel-title">Finish setting up</h3>
+        </div>
+        <span class="setup-progress">{{ checklistDone }} of {{ checklist.length }} done</span>
+      </div>
+      <ul class="setup-list">
+        <li v-for="item in checklist" :key="item.id" class="setup-item" :class="item.status">
+          <span class="setup-status" :title="statusLabel[item.status]">
+            <CheckCircleIcon v-if="item.status === 'done'" />
+            <AlertTriangleIcon v-else-if="item.status === 'warning'" />
+            <HelpCircleIcon v-else-if="item.status === 'unknown'" />
+            <CircleIcon v-else />
+            <span class="sr-only">{{ statusLabel[item.status] }}</span>
+          </span>
+          <div class="setup-text">
+            <span class="setup-title">{{ item.title }}</span>
+            <span class="setup-detail">{{ item.detail }}</span>
+          </div>
+          <span v-if="item.system_only && !isSystemAdmin && item.status !== 'done'" class="setup-note">Ask your provider</span>
+          <router-link v-else-if="item.status !== 'done'" class="btn btn-sm btn-secondary" :to="tenantLink(item.link)">
+            {{ item.link_label }}
+          </router-link>
+        </li>
+      </ul>
+    </section>
+
     <!-- Dashboard Panels -->
     <div class="dashboard-panels">
       <!-- Recent Alerts Panel -->
@@ -135,8 +165,9 @@
 
 <script setup>
 import { ref, reactive, onMounted, onUnmounted, computed } from 'vue'
+import { useRoute } from 'vue-router'
 import StatCard from '../../components/features/StatCard.vue'
-import { systemAPI, auditLogAPI } from '../../services/api'
+import { systemAPI, auditLogAPI, tenantSettingsAPI } from '../../services/api'
 import { 
   RefreshCw as RefreshCwIcon,
   ArrowRight as ArrowRightIcon,
@@ -144,8 +175,33 @@ import {
   AlertCircle as AlertCircleIcon,
   CheckCircle as CheckCircleIcon,
   Phone as PhoneIcon,
-  PhoneOff as PhoneOffIcon
+  PhoneOff as PhoneOffIcon,
+  ListChecks as ListChecksIcon,
+  Circle as CircleIcon,
+  HelpCircle as HelpCircleIcon
 } from 'lucide-vue-next'
+
+// Setup checklist (GET /tenant/setup-checklist)
+const route = useRoute()
+const checklist = ref([])
+const statusLabel = { done: 'Done', todo: 'To do', warning: 'Needs attention', unknown: "Can't check right now" }
+const checklistDone = computed(() => checklist.value.filter(i => i.status === 'done').length)
+const checklistOpen = computed(() => checklist.value.some(i => i.status === 'todo' || i.status === 'warning'))
+const isSystemAdmin = (() => {
+  try { return JSON.parse(localStorage.getItem('user') || '{}').role === 'system_admin' } catch { return false }
+})()
+const tenantLink = (link) => {
+  const [path, query] = (link || '').split('?')
+  return { path: `/t/${route.params.tenantId}/admin/${path}`, query: Object.fromEntries(new URLSearchParams(query || '')) }
+}
+const fetchChecklist = async () => {
+  try {
+    const res = await tenantSettingsAPI.setupChecklist()
+    checklist.value = Array.isArray(res.data) ? res.data : (res.data?.data || [])
+  } catch (err) {
+    console.error('Failed to load setup checklist:', err)
+  }
+}
 
 const stats = reactive({
   activeCalls: '—',
@@ -280,13 +336,14 @@ const formatDuration = (sec) => {
 
 const refreshData = async () => {
   isRefreshing.value = true
-  await Promise.all([fetchOverview(), fetchAlerts(), fetchLiveCalls()])
+  await Promise.all([fetchOverview(), fetchAlerts(), fetchLiveCalls(), fetchChecklist()])
   setTimeout(() => { isRefreshing.value = false }, 500)
 }
 
 onMounted(() => {
   fetchOverview()
   fetchAlerts()
+  fetchChecklist()
   fetchLiveCalls()
   refreshTimer = setInterval(() => {
     fetchOverview()
@@ -313,6 +370,33 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: var(--spacing-6);
+}
+
+/* Setup checklist */
+.setup-panel { margin-bottom: var(--spacing-6); }
+.setup-progress { font-size: var(--text-sm); color: var(--text-muted); }
+.setup-list { list-style: none; margin: 0; padding: 0; }
+.setup-item {
+  display: flex; align-items: center; gap: var(--spacing-3);
+  padding: var(--spacing-3) var(--spacing-5); border-bottom: 1px solid var(--border-color);
+}
+.setup-item:last-child { border-bottom: none; }
+.setup-status { flex: none; display: flex; }
+.setup-status svg { width: 20px; height: 20px; color: var(--text-muted); }
+.setup-item.done .setup-status svg { color: var(--status-good); }
+.setup-item.warning .setup-status svg { color: var(--status-warn, #d97706); }
+.setup-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.setup-title { font-size: var(--text-sm); font-weight: var(--font-medium); color: var(--text-primary); }
+.setup-item.done .setup-title { color: var(--text-muted); }
+.setup-detail { font-size: var(--text-xs); color: var(--text-muted); }
+.setup-item.done .setup-detail { display: none; }
+.setup-note { font-size: var(--text-xs); color: var(--text-muted); white-space: nowrap; }
+.setup-item .btn { flex: none; white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 640px) {
+  .setup-item { flex-wrap: wrap; align-items: flex-start; padding: var(--spacing-3) var(--spacing-4); }
+  .setup-text { flex-basis: calc(100% - 20px - var(--spacing-3)); }
+  .setup-item .btn, .setup-note { margin-left: calc(20px + var(--spacing-3)); }
 }
 
 /* Panel Customization */

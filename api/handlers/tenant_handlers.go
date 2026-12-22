@@ -12,7 +12,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
@@ -165,15 +164,10 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": ext, "message": "Extension created"})
 }
 
-// generateRandomPassword creates a random alphanumeric password
+// generateRandomPassword returns a random SIP password. It used to be built
+// from the clock, which made new extensions' passwords guessable.
 func generateRandomPassword(length int) string {
-	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-	b := make([]byte, length)
-	for i := range b {
-		b[i] = charset[time.Now().UnixNano()%int64(len(charset))]
-		time.Sleep(time.Nanosecond)
-	}
-	return string(b)
+	return models.RandomPassword(length)
 }
 
 func (h *Handler) GetExtension(c *fiber.Ctx) error {

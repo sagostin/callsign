@@ -584,7 +584,8 @@
 </template>
 
 <script setup>
-import { ref, onMounted, inject } from 'vue'
+import { ref, onMounted, inject, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { 
   Settings as SettingsIcon, MapPin as MapPinIcon,
   MessageSquare as MessageSquareIcon, Building as HotelIcon,
@@ -600,7 +601,10 @@ import { useModules } from '@/services/modules'
 
 const toast = inject('toast')
 const isLoading = ref(false)
-const activeSection = ref('general')
+// ?section=smtp opens that section (the setup checklist links here).
+const route = useRoute()
+const activeSection = ref(route.query.section || 'general')
+watch(() => route.query.section, (s) => { if (s) activeSection.value = s })
 
 const settings = ref({
   name: '',
