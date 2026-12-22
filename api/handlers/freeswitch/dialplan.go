@@ -240,6 +240,12 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 			hasContent = true
 		}
 
+		// 2c'. Paging groups dialled by their own number
+		if pageXML := h.buildPageGroupDialplans(req); pageXML != "" {
+			b.WriteString(pageXML)
+			hasContent = true
+		}
+
 		// 2d. Add conference room routing
 		conferenceXML := h.buildConferenceDialplans(req)
 		if conferenceXML != "" {
@@ -915,6 +921,37 @@ func (h *FSHandler) buildDestinationAction(destType, destValue, domain string) d
 		log.Warnf("Destination %s %q not found in %s", destType, destValue, domain)
 	}
 	return destinationAction{App: a.App, Data: a.Data}
+}
+
+var pageNumberRe = regexp.MustCompile(`^[0-9*#]{1,16}$`)
+
+// buildPageGroupDialplans sends a call to a paging group's own number to
+// the feature code module, which runs the page (featurecodes/paging.go).
+// Before this, only the page feature code could reach a group.
+func (h *FSHandler) buildPageGroupDialplans(req *XMLCurlRequest) string {
+	domain := req.Context
+	if domain == "default" || domain == "" {
+		domain = req.Domain
+	}
+	var tenant models.Tenant
+	if err := h.DB.Where("domain = ?", domain).First(&tenant).Error; err != nil {
+		return ""
+	}
+	var groups []models.PageGroup
+	h.DB.Where("tenant_id = ? AND enabled = ? AND extension != ''", tenant.ID, true).Find(&groups)
+	var b strings.Builder
+	for _, g := range groups {
+		if !pageNumberRe.MatchString(g.Extension) {
+			continue
+		}
+		fmt.Fprintf(&b, "      <extension name=\"page_%d\" continue=\"false\">\n", g.ID)
+		fmt.Fprintf(&b, "        <condition field=\"destination_number\" expression=\"^%s$\">\n", regexp.QuoteMeta(g.Extension))
+		fmt.Fprintf(&b, "          <action application=\"set\" data=\"page_group_uuid=%s\"/>\n", g.UUID)
+		fmt.Fprintf(&b, "          <action application=\"set\" data=\"domain_name=%s\"/>\n", xmlEscape(tenant.Domain))
+		b.WriteString(route.SocketActions(route.FeatureCodes, "          "))
+		b.WriteString("        </condition>\n      </extension>\n")
+	}
+	return b.String()
 }
 
 // buildRingGroupDialplans generates dialplan entries for ring groups

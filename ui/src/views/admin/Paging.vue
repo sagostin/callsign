@@ -101,9 +101,23 @@
 
           <div class="form-group">
             <label>Members</label>
-            <textarea v-model="membersText" class="input-field" rows="4" placeholder="Enter extensions, one per line..."></textarea>
-            <span class="help-text">One extension per line</span>
+            <textarea v-model="membersText" class="input-field" rows="4" placeholder="1001&#10;1002&#10;1100-1199"></textarea>
+            <span class="help-text">One extension or range (1100-1199) per line. Dial the group's number, or the page code (*81) and then the number, to page. Phones answer by themselves on speaker.</span>
           </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Caller ID name on phones</label>
+              <input v-model="form.caller_id_name" class="input-field" :placeholder="'Page ' + (form.name || 'group name')">
+            </div>
+          </div>
+          <label class="check-row">
+            <input type="checkbox" v-model="form.mute">
+            <span>One-way: phones can't talk back</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" v-model="form.check_busy">
+            <span>Skip phones already on a call</span>
+          </label>
         </div>
         <div class="modal-footer">
           <button class="btn-secondary" @click="closeModal">Cancel</button>
@@ -168,7 +182,9 @@ const defaultForm = {
   extension: '',
   description: '',
   enabled: true,
-  members: []
+  caller_id_name: '',
+  mute: true,
+  check_busy: true
 }
 
 const form = ref({ ...defaultForm })
@@ -186,7 +202,7 @@ async function loadData() {
       name: g.name,
       extension: g.extension,
       description: g.description,
-      members: g.destination_count || (g.members?.length || 0),
+      members: (g.destinations || []).length,
       status: g.enabled !== false,
       raw: g
     }))
@@ -224,9 +240,11 @@ function openEditModal(row) {
     extension: row.raw.extension || '',
     description: row.raw.description || '',
     enabled: row.raw.enabled !== false,
-    members: row.raw.members || []
+    caller_id_name: row.raw.caller_id_name || '',
+    mute: !!row.raw.mute,
+    check_busy: row.raw.check_busy !== false
   }
-  membersText.value = (row.raw.members || []).map(m => m.extension || m.target || m).join('\n')
+  membersText.value = (row.raw.destinations || []).map(d => d.destination).join('\n')
   isEditing.value = true
   editingId.value = row.id
   showModal.value = true
@@ -248,14 +266,17 @@ async function saveGroup() {
     .split('\n')
     .map(l => l.trim())
     .filter(Boolean)
-    .map(ext => ({ type: 'user', target: ext }))
+    .map(destination => ({ destination }))
 
   const payload = {
     name: form.value.name,
     extension: form.value.extension,
     description: form.value.description,
     enabled: form.value.enabled,
-    members
+    caller_id_name: form.value.caller_id_name,
+    mute: form.value.mute,
+    check_busy: form.value.check_busy,
+    destinations: members
   }
 
   saving.value = true
@@ -270,7 +291,7 @@ async function saveGroup() {
     closeModal()
     await loadData()
   } catch (error) {
-    toast?.error(error.message || 'Failed to save page group')
+    toast?.error(error.response?.data?.error || error.message || 'Failed to save page group')
   } finally {
     saving.value = false
   }
@@ -374,6 +395,7 @@ async function deleteGroup() {
 .form-row .form-group { flex: 1; }
 .input-field { width: 100%; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px; box-sizing: border-box; }
 .input-field:focus { outline: none; border-color: var(--primary-color); }
+.check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 6px 0; cursor: pointer; }
 .help-text { font-size: 11px; color: var(--text-muted); margin-top: 4px; display: block; }
 .text-muted { color: var(--text-muted); }
 </style>

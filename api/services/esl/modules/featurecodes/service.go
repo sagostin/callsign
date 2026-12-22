@@ -82,6 +82,23 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		authExt = models.AuthenticatedExtension(s.db, tenantID, authUser)
 	}
 
+	// A paging group dialled by its own number (the dialplan sets
+	// page_group_uuid).
+	if pg := ev.Get("Variable_page_group_uuid"); pg != "" {
+		var group models.PageGroup
+		if s.db.Where("tenant_id = ? AND uuid = ? AND enabled = ?", tenantID, pg, true).First(&group).Error != nil {
+			conn.Execute("playback", promptCannotComplete, true)
+			conn.Execute("hangup", "NORMAL_CLEARING", true)
+			return
+		}
+		pageGroup(&ExecutionContext{Conn: conn, FeatureCode: &models.FeatureCode{Code: destNumber},
+			Params: models.FeatureParams{}, CallerID: callerID, CallerName: callerName, AuthExt: authExt,
+			AuthUser: authUser, DestNumber: destNumber, Domain: domain, TenantID: tenantID, UUID: uuid,
+			DB: s.db, Service: s}, &group)
+		conn.Execute("hangup", "NORMAL_CLEARING", true)
+		return
+	}
+
 	// Look up feature code (supports regex matching)
 	fc, err := models.GetFeatureCode(s.db, tenantID, destNumber)
 	if err != nil {

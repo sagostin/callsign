@@ -59,6 +59,7 @@ const (
 	StepRule        = "rule"         // a call handling rule decided
 	StepMonitor     = "monitor"      // listened to / whispered on / barged into
 	StepHotDesk     = "hot_desk"     // logged in or out of a shared phone
+	StepPage        = "page"         // paged a group of phones
 	StepRoute       = "route"        // outbound route and gateway
 	StepBlocked     = "blocked"      // barred, no route, not found
 	StepHangup      = "hangup"       // the call ended

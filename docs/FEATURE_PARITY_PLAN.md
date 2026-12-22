@@ -192,8 +192,8 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Conference Center / Conferences | Conferences, ConferenceConsole | 🟡 | Conference profiles routes missing; portal "create meeting" now 403 |
 | Call Block | CallBlock | 🔲 | Table not migrated |
 | Call Broadcast | CallBroadcast | 🔲 | Verify scheduler |
-| Paging / Page groups | Paging, `*81` | 🟡 | Rings one phone (first answer wins); needs multicast/auto-answer headers per device vendor |
-| Intercom | `*80<ext>` | 🟡 | Needs auto-answer headers per vendor |
+| Paging / Page groups | Paging, `*81`, group number | ✅ | Every member's phone is dialled into the caller's conference with auto-answer headers; one-way or two-way, skips phones on a call (2026-12-22). Multicast paging is not supported |
+| Intercom | `*80<ext>` | ✅ | Sends `Call-Info: answer-after=0` and `Alert-Info: info=alert-autoanswer`; checked live (2026-12-22) |
 | Call Pickup / Intercept | `*8`, `**<ext>` | ✅ | Group and directed pickup work (step 8). Groups are set per extension under Call Handling |
 | Parking (valet) | `*56`, `*57XX`, `*58XX` | ✅ | Tested live today; parking lot settings per tenant |
 | Speed Dial | SpeedDials, `*0X` | 🔲 | Table the UI edits is never read |
@@ -626,6 +626,35 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - The raw "Global Outbound" dialplan editor is folded under "Advanced" on that tab.
    >   - Number groups' default gateway, gateway priorities and routing rules are hidden (`groupCallRouting` in SystemRoutes.vue): nothing routes calls by them. Wiring them in, for per-number carrier choice, is a follow-up; until then carrier routes decide.
    >   - Signed-in portal sessions stay valid until they expire.
+   >
+   > **Paging (2026-12-22): done.** Paging didn't work at all:
+   >   - The page groups screen sent `members`, but the API reads `destinations`, so no member was ever saved. Updates couldn't remove a member.
+   >   - A group's own number (e.g. 800) wasn't in the dialplan.
+   >   - `*81` bridged to every member at once, so the first phone to auto-answer took the page and the others stopped ringing.
+   > - **How a page works now** (`featurecodes/paging.go`):
+   >   - The caller enters a private conference (`page-<call uuid>`) as moderator, with `endconf`.
+   >   - Each member is dialled in with `conference … bgdial`: auto-answer (`Call-Info: answer-after=0` and `Alert-Info: info=alert-autoanswer`), "Page <group>" as the caller name, and 10 s to answer.
+   >   - "One-way" joins members muted.
+   >   - "Skip phones already on a call" checks FreeSWITCH's live channels.
+   >   - The caller's own phone is left out.
+   >   - When the caller hangs up, every paged leg is hung up, including phones still ringing.
+   >   - The journey shows "Paging <group>: N phones …, skipped (on a call): …".
+   > - **Why `bgdial`:** FreeSWITCH's `conference_auto_outcall` variables did nothing in this build (checked by hand). FreeSWITCH also doesn't cancel pending `bgdial`s when the conference ends, so each leg gets its own `origination_uuid` and is hung up afterwards. Variable values with spaces are quoted, because the conference API splits its arguments on spaces.
+   > - **Group numbers** are in the dialplan (`buildPageGroupDialplans`) and go to the feature code module with `page_group_uuid`.
+   > - **Members:** extensions or ranges (`1100-1199`, up to 1000 numbers), matched against enabled extensions (`models/paging_members.go`, tested). Saves replace the member list and reject bad entries.
+   > - **UI:** members are one extension or range per line, plus the caller name, "One-way" and "Skip phones already on a call".
+   > - **Intercom** (`*80<ext>`) already sent both auto-answer headers. That was checked live and left as it was.
+   > - **Tested live** with test phones that answer only when asked to auto-answer:
+   >   - Dialling 8800 paged 1002 and 1003. Both answered by themselves and joined muted; the caller was moderator.
+   >   - A phone on a call was skipped.
+   >   - A phone that only rang was cancelled when the pager hung up, and no channels were left.
+   >   - An admin edit replaced the member list.
+   > - **Not covered:**
+   >   - `*81` (which asks for the group) wasn't dialled live; it uses the same code after the group is chosen.
+   >   - The call record doesn't say which phones answered.
+   >   - Each paged phone also gets its own call record.
+   >   - The members column counts entries, not phones.
+   >   - No multicast paging.
    >
    > **Follow me (2026-12-22): done.** Follow me held one number. The admin extension page couldn't set it, nothing switched it from a phone, and the user portal saved its "Call waiting" switch into it. An outside follow-me number went through a loopback with no permission check.
    > - **A list of numbers.** Each number has a start delay, a ring time and "press 1 to take the call". Press 1 is on by default for outside numbers, so a mobile's voicemail can't answer. The list holds up to 10 numbers (`models/follow_me.go`, tested). Equal delays ring together; rising delays ring one after another. The extension's own phones ring from the start for its ring time. Older single-number data still reads.

@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CallSign: hate licensing?</title>
+<meta name="claude:search" content="A 1990s hacker-style infomercial website pitching CallSign, a free and open source multi-tenant cloud PBX built on FreeSWITCH, to MSPs and telecom operators hosting phones for hundreds of small business customers. It has a chrome CALLSIGN header, a ransom-note collage of vendor gripes, a CRT terminal, Windows 95 style feature windows, a vendor versus CallSign spec sheet and git clone install steps. Retro web, GeoCities style, anti proprietary software parody.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Bungee&family=Permanent+Marker&family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--night:#14002e;--grey:#c0c0c0;--yel:#ffe600;--red:#d40000;--pink:#ff3ec8;--grn:#39ff14;--cyan:#00e5ff;--ink:#fff}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px}
+body{margin:0;color:var(--ink);font:17px/1.5 "Times New Roman",Times,serif;overflow-x:clip;
+  background-color:var(--night);
+  background-image:
+   radial-gradient(1px 1px at 12px 18px,#fff 50%,transparent 51%),
+   radial-gradient(1px 1px at 70px 90px,#fff 50%,transparent 51%),
+   radial-gradient(2px 2px at 110px 40px,#ffe600 50%,transparent 51%),
+   radial-gradient(1px 1px at 150px 130px,#9cf 50%,transparent 51%),
+   radial-gradient(1px 1px at 40px 150px,#fff 50%,transparent 51%);
+  background-size:170px 170px}
+a{color:var(--cyan)}
+a:visited{color:var(--pink)}
+:focus-visible{outline:3px dashed var(--yel);outline-offset:3px}
+pre,.scroll{overflow-x:auto}
+code{overflow-wrap:anywhere}
+.wrap{max-width:1240px;margin:0 auto;padding:0 18px}
+.blink{animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* top header */
+.top{background:#000;border-bottom:4px ridge var(--grey)}
+.top .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px;padding-block:12px}
+.mark{font:clamp(34px,6vw,52px)/1 "Bungee",sans-serif;text-decoration:none;
+  background:linear-gradient(180deg,#fff 0 30%,var(--cyan) 50%,#0055ff 51%,var(--pink) 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-stroke:1px #000;filter:drop-shadow(3px 3px 0 var(--red))}
+.mark small{display:block;font:11px/1.4 "Press Start 2P",monospace;color:var(--yel);-webkit-text-fill-color:var(--yel);-webkit-text-stroke:0;margin-top:6px}
+.new{display:inline-block;background:var(--red);color:#fff;font:12px/1 "Press Start 2P",monospace;padding:4px 6px;margin-right:8px;vertical-align:middle}
+.strip{background:var(--yel);color:#000;font:13px/1.5 "Press Start 2P",monospace;text-align:center;padding:9px 12px;border-bottom:3px solid #000}
+
+/* nav */
+nav{display:flex;flex-wrap:wrap;gap:8px}
+nav a,.btn{font:15px/1 "Bungee",sans-serif;color:#000;background:var(--grey);padding:12px 16px;text-decoration:none;
+  border:3px outset #fff;min-height:44px;display:inline-flex;align-items:center;cursor:pointer}
+nav a:visited{color:#000}
+nav a:active,.btn:active{border-style:inset}
+
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:28px;align-items:center;padding:20px 0 50px}
+.ransom{font-size:clamp(34px,7vw,74px);line-height:1.15;margin:0 0 6px;word-spacing:.15em}
+.ransom .w{display:inline-block;white-space:nowrap}
+.ransom .l{display:inline-block;padding:0 .08em;margin:0 .02em;box-shadow:3px 3px 0 #000}
+.sub{font:clamp(22px,3vw,34px)/1.1 "Anton",sans-serif;color:var(--yel);text-transform:uppercase;margin:16px 0;text-shadow:3px 3px 0 var(--red)}
+.hero p.lede{font-size:19px;max-width:34em}
+.cta{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:20px}
+.btn.big{font-size:22px;background:var(--red);color:#fff;border-color:#ff9a9a #700 #700 #ff9a9a;padding:16px 22px}
+.btn.big:visited{color:#fff}
+.stamp{font:14px/1.2 "Press Start 2P",monospace;color:var(--grn)}
+
+/* crt */
+.crtbox{position:relative;padding:60px 20px 50px}
+.crt{background:#d8d2b8;border-radius:18px 18px 10px 10px;padding:22px 22px 34px;box-shadow:inset -6px -6px 0 #a59f86,inset 6px 6px 0 #f2edd6,10px 12px 0 #000;transform:rotate(-1.5deg)}
+.screen{background:#021102;border-radius:14px;border:8px solid #3a3a33;height:372px;overflow:hidden;position:relative;padding:14px 16px;
+  font:21px/1.15 "VT323",monospace;color:var(--grn);text-shadow:0 0 6px #39ff1499}
+.screen::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,#0003 0 2px,transparent 2px 4px);pointer-events:none}
+.screen .dim{color:#5fd94a}
+.screen .bad{color:#ff5050;text-shadow:0 0 6px #f005}
+.screen .ok{color:var(--yel);text-shadow:0 0 6px #ff06}
+.crt .badge{font:13px "Bungee",sans-serif;color:#555;margin-top:10px;display:flex;justify-content:space-between;align-items:center}
+.crt .led{width:12px;height:12px;border-radius:50%;background:var(--grn);box-shadow:0 0 8px var(--grn)}
+.burst{position:absolute;right:-6px;bottom:-4px;width:190px;aspect-ratio:1;display:grid;place-items:center;text-align:center;
+  background:var(--yel);color:var(--red);font:30px/0.95 "Anton",sans-serif;transform:rotate(12deg);
+  clip-path:polygon(50% 0,59% 14%,75% 5%,77% 22%,95% 21%,88% 37%,100% 50%,88% 63%,95% 79%,77% 78%,75% 95%,59% 86%,50% 100%,41% 86%,25% 95%,23% 78%,5% 79%,12% 63%,0 50%,12% 37%,5% 21%,23% 22%,25% 5%,41% 14%);
+  animation:pulse 1.4s ease-in-out infinite}
+.burst small{display:block;font:13px/1.1 "Bungee",sans-serif;color:#000}
+@keyframes pulse{50%{transform:rotate(12deg) scale(1.07)}}
+.note{position:absolute;left:-14px;top:-4px;background:#fffb8a;color:#000;font:18px/1.15 "Permanent Marker",cursive;padding:12px 14px;transform:rotate(-7deg);box-shadow:4px 4px 0 #0008;max-width:180px;z-index:2}
+
+/* section heads */
+section{padding:56px 0}
+h2{font:clamp(32px,5.5vw,52px)/1.05 "Anton",sans-serif;text-transform:uppercase;margin:0 0 14px;letter-spacing:.01em}
+.h-yel{color:var(--yel);text-shadow:4px 4px 0 var(--red)}
+.h-pink{color:var(--pink);text-shadow:4px 4px 0 #000}
+
+/* problem band: grayscale infomercial */
+.problem{background:#e9e9e9;color:#111;filter:none;border-block:6px solid #000;
+  background-image:radial-gradient(#0002 1px,transparent 1.2px);background-size:6px 6px}
+.problem h2{color:#111;font-family:"Times New Roman",serif;font-style:italic;text-transform:none;font-size:clamp(32px,5vw,50px)}
+.problem .lead{font:24px/1.3 "Anton",sans-serif;margin:0 0 26px}
+.clips{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:26px}
+.clip{position:relative;background:#fff;padding:20px 18px 22px;border:1px solid #999;box-shadow:5px 6px 0 #0004}
+.clip:nth-child(odd){transform:rotate(-2deg)}.clip:nth-child(even){transform:rotate(1.6deg)}
+.clip::before{content:"";position:absolute;top:-12px;left:50%;width:90px;height:24px;margin-left:-45px;background:#ffffffb0;border:1px solid #0001;transform:rotate(-4deg)}
+.clip b{display:block;font:26px/1.05 "Anton",sans-serif;text-transform:uppercase;margin-bottom:8px}
+.clip p{margin:0;font-size:16px}
+.clip .x{position:absolute;right:8px;bottom:-14px;font:15px/1 "Bungee",sans-serif;color:var(--red);border:3px solid var(--red);padding:6px 8px;transform:rotate(-10deg);background:#fff}
+.problem .tag{margin:36px 0 0;font:clamp(24px,4vw,40px)/1.1 "Permanent Marker",cursive;color:var(--red);text-align:center}
+
+/* introducing */
+.intro{text-align:center;background:linear-gradient(180deg,#2a0066,var(--night))}
+.logo{font:clamp(54px,13vw,150px)/.9 "Bungee",sans-serif;margin:10px 0;
+  background:linear-gradient(180deg,#fff 0 30%,var(--cyan) 50%,#0055ff 51%,var(--pink) 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-stroke:2px #000;filter:drop-shadow(6px 6px 0 #000)}
+.intro .pre{font:16px "Press Start 2P",monospace;color:var(--yel)}
+.intro p{max-width:46em;margin:12px auto;font-size:19px}
+.stats{display:flex;flex-wrap:wrap;justify-content:center;gap:18px;margin-top:30px}
+.stat{background:#000;border:3px solid var(--grn);padding:14px 20px;min-width:180px}
+.stat b{display:block;font:48px/1 "VT323",monospace;color:var(--grn)}
+.stat span{font-size:15px}
+
+/* more pile */
+.more .head{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:baseline}
+.more .head p{margin:0;font:20px "Permanent Marker",cursive;color:var(--cyan)}
+.pile{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:18px;margin-top:24px}
+.item{background:var(--grey);color:#000;border:3px outset #fff;padding:0;box-shadow:6px 6px 0 #000}
+.item .bar{background:linear-gradient(90deg,#000080,#0b6cb0);color:#fff;font:bold 14px/1 Tahoma,Verdana,sans-serif;padding:7px 8px;display:flex;justify-content:space-between}
+.item .bar i{font-style:normal;background:var(--grey);color:#000;padding:1px 5px;border:2px outset #fff;font-size:11px}
+.item .body{padding:14px}
+.item h3{margin:0 0 4px;font:24px/1.05 "Anton",sans-serif;text-transform:uppercase}
+.item p{margin:0 0 10px;font-size:16px}
+.item .price{display:flex;gap:10px;align-items:baseline;font:16px Tahoma,Verdana,sans-serif}
+.item .price s{color:#7a0000}
+.item .price b{color:#007a00;font:22px "Bungee",sans-serif}
+.waitmore{margin:30px 0 0;text-align:center;font:clamp(26px,4.5vw,44px)/1.05 "Anton",sans-serif;color:var(--yel);text-shadow:3px 3px 0 var(--red)}
+.waitmore small{display:block;font:20px "Permanent Marker",cursive;color:#fff;text-shadow:none;margin-top:8px}
+
+/* no-brainer band */
+.calc{background:var(--yel);color:#000;border-block:6px solid #000}
+.calc h2{color:#000;text-shadow:4px 4px 0 var(--pink)}
+.calc .lead{font:20px/1.4 "Times New Roman",serif;max-width:46em;margin:0 0 22px}
+.spec{background:#fff;border:4px solid #000;box-shadow:8px 8px 0 #000}
+.spec table{width:100%;border-collapse:collapse;font-size:16px}
+.spec th,.spec td{border-bottom:2px solid #000;padding:12px 14px;text-align:left;vertical-align:top}
+.spec thead th{background:#000;color:#fff;font:16px/1.2 "Bungee",sans-serif}
+.spec thead th:last-child{color:var(--grn)}
+.spec tbody th{font:18px/1.15 "Anton",sans-serif;text-transform:uppercase;width:22%}
+.spec td.them{color:#7a0000;text-decoration:line-through;text-decoration-color:#0007}
+.spec td.us{font-weight:bold;background:#eaffe4}
+.spec tr:last-child th,.spec tr:last-child td{border-bottom:0}
+.why{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:18px;margin-top:30px}
+.why div{background:#000;color:#fff;border:3px solid #000;padding:16px 18px;box-shadow:6px 6px 0 var(--red)}
+.why b{display:block;font:22px/1.1 "Anton",sans-serif;text-transform:uppercase;color:var(--yel);margin-bottom:6px}
+.why p{margin:0;font-size:16px}
+
+/* manifesto window */
+.manifesto .win{max-width:860px;margin:0 auto;background:var(--grey);color:#000;border:3px outset #fff;box-shadow:10px 10px 0 #000}
+.win .bar{background:linear-gradient(90deg,#000080,#0b6cb0);color:#fff;font:bold 15px/1 Tahoma,Verdana,sans-serif;padding:8px 10px;display:flex;justify-content:space-between}
+.win .bar i{font-style:normal;background:var(--grey);color:#000;padding:1px 6px;border:2px outset #fff}
+.win .menu{font:14px Tahoma,Verdana,sans-serif;padding:5px 10px;border-bottom:1px solid #888}
+.win .menu span{margin-right:14px}
+.win .txt{margin:8px;background:#fff;border:2px inset #888;padding:18px 20px;font:17px/1.55 "Courier New",Courier,monospace;max-height:none}
+.win .txt p{margin:0 0 14px}
+.win .txt .sig{font-family:"Permanent Marker",cursive;font-size:20px;color:#000080}
+
+/* order */
+.order-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:30px;align-items:center}
+.phone{font:clamp(30px,5vw,48px)/1 "Anton",sans-serif;color:var(--yel);text-shadow:3px 3px 0 var(--red);text-transform:uppercase}
+.order .lede{font-size:19px}
+.no{list-style:none;padding:0;margin:16px 0;font:21px "Permanent Marker",cursive}
+.no li::before{content:"✗ ";color:var(--red)}
+.term{background:#000;border:3px solid var(--grn);box-shadow:8px 8px 0 var(--pink);font:21px/1.3 "VT323",monospace;color:var(--grn)}
+.term .tb{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 6px 6px 12px;border-bottom:2px solid var(--grn);font:12px "Press Start 2P",monospace}
+.term button{font:12px "Press Start 2P",monospace;background:var(--grn);color:#000;border:0;padding:10px 12px;min-height:44px;cursor:pointer}
+.term pre{margin:0;padding:14px 16px}
+.term .c{color:#5fd94a}
+
+/* fine print + footer */
+.fine{font:13px/1.5 Arial,sans-serif;color:#bbb;max-width:900px;margin:0 auto;text-align:center;padding:30px 18px}
+footer{background:#000;border-top:4px ridge var(--grey);padding:30px 0 40px;text-align:center}
+.uc{height:22px;margin:0 auto 20px;max-width:700px;background:repeating-linear-gradient(45deg,var(--yel) 0 18px,#000 18px 36px);border:2px solid var(--yel)}
+.counter{display:inline-flex;gap:2px;margin:6px 0 14px}
+.counter b{background:#000;color:var(--red);border:2px inset #555;font:30px/1 "VT323",monospace;padding:2px 6px;text-shadow:0 0 6px var(--red)}
+.badges{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:18px 0}
+.b88{width:88px;height:31px;display:grid;place-items:center;text-align:center;font:9px/1.1 "Press Start 2P",monospace;border:2px outset #fff}
+.ring{font:15px Tahoma,Verdana,sans-serif}
+.ring a{margin:0 8px}
+
+@media(max-width:860px){
+  .hero,.order-grid{grid-template-columns:minmax(0,1fr)}
+  .screen{height:330px;font-size:18px}
+  nav a{font-size:12px;padding:10px 12px}
+  .burst{width:150px;font-size:24px}
+}
+@media(prefers-reduced-motion:reduce){
+  .burst,.blink{animation:none}
+}
+@media(max-width:600px){.spec thead{display:none}.spec tr{display:grid;padding:10px 12px;border-bottom:2px solid #000}.spec th,.spec td{border:0;padding:3px 0;width:auto}.spec tbody th{width:auto;font-size:20px}.spec td.them{text-decoration:none}.spec td::before{content:attr(data-l) ": ";font-weight:bold;color:#000;text-decoration:none;display:inline}}
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="wrap">
+    <a class="mark" href="#order">CALLSIGN<small>hosted PBX for operators, no license key</small></a>
+    <nav aria-label="Sections">
+      <a href="#problem">The problem</a>
+      <a href="#more">What you get</a>
+      <a href="#calc">Spec sheet</a>
+      <a href="#manifesto">README.TXT</a>
+      <a href="#order">Try it!!</a>
+    </nav>
+  </div>
+</div>
+<div class="strip"><span class="new blink">NEW!</span>for MSPs &amp; operators with hundreds of customers and thousands of seats &middot; 0 seat fees &middot; 0 tenant fees</div>
+
+<div class="wrap">
+
+  <header class="hero">
+    <div>
+      <h1 class="ransom" id="ransom" aria-label="Hate licensing?">HATE LICENSING?</h1>
+      <div class="sub">Selling hosted voice on somebody else's PBX?</div>
+      <p class="lede">You run phones for hundreds of small businesses and thousands of seats. Your vendor takes a cut of every one, ships its code encrypted so you can't look inside, and fixes the weird bugs on its schedule, not yours. <b>CallSign</b> is a multi-tenant hosted PBX on FreeSWITCH that you run, rebrand and change yourself. Every line of source is in the box.</p>
+      <div class="cta">
+        <a class="btn big" href="#order">CALL NOW!</a>
+        <a class="btn" href="#calc">See the spec sheet</a>
+        <span class="stamp">&gt; 0 keys required<span class="blink">_</span></span>
+      </div>
+    </div>
+    <div class="crtbox">
+      <div class="note">no seat fees.<br>no tenant fees.<br>no kidding.</div>
+      <div class="crt">
+        <div class="screen" id="screen" aria-label="Terminal showing CallSign installing with no license check"></div>
+        <div class="badge"><span>CALLSIGN 2600</span><span class="led"></span></div>
+      </div>
+      <div class="burst" aria-hidden="true"><div>$0.00<small>per seat, per tenant<br>forever!</small></div></div>
+    </div>
+  </header>
+</div>
+
+<section class="problem" id="problem">
+  <div class="wrap">
+    <h2>Does this sound familiar?</h2>
+    <p class="lead">Operators everywhere are paying a vendor for the privilege of being stuck with them.</p>
+    <div class="clips" id="clips"></div>
+    <p class="tag">There's GOT to be a better way!</p>
+  </div>
+</section>
+
+<section class="intro">
+  <div class="wrap">
+    <div class="pre">Introducing&hellip;</div>
+    <div class="logo">CALLSIGN</div>
+    <p>A multi-tenant hosted PBX built for the people who run the platform: one install, many customers, each with their own extensions, numbers, plan limits and branding. Go on the back end, Vue 3 on the front, FreeSWITCH doing the switching.</p>
+    <p>Licensed under the <b>GNU GPL v2</b>. That's a license, sure, but it's the kind that gives you rights instead of taking them away.</p>
+    <div class="stats">
+      <div class="stat"><b>$0</b><span>per seat, per tenant, per feature</span></div>
+      <div class="stat"><b>1</b><span>install for all your customers</span></div>
+      <div class="stat"><b>100+</b><span>API endpoints to automate it</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="more" id="more">
+  <div class="wrap">
+    <div class="head">
+      <h2 class="h-yel">But wait, there's more!</h2>
+      <p>Built for the operator, not just the end user.</p>
+    </div>
+    <div class="pile" id="pile"></div>
+    <p class="waitmore">ALL OF IT. EVERY TENANT. ZERO DOLLARS.<small>Your margin stays your margin.</small></p>
+  </div>
+</section>
+
+<section class="calc" id="calc">
+  <div class="wrap">
+    <h2>Why it's a no-brainer</h2>
+    <p class="lead">You don't have to rip anything out to find out. Stand it up next to what you run today, put one friendly customer on it, and compare.</p>
+    <div class="spec">
+      <table>
+        <thead><tr><th></th><th>The usual vendor</th><th>CallSign</th></tr></thead>
+        <tbody id="spec"></tbody>
+      </table>
+    </div>
+    <div class="why" id="why"></div>
+  </div>
+</section>
+
+<section class="manifesto" id="manifesto">
+  <div class="wrap">
+    <div class="win">
+      <div class="bar"><span>README.TXT - Notepad</span><i aria-hidden="true">x</i></div>
+      <div class="menu" aria-hidden="true"><span><u>F</u>ile</span><span><u>E</u>dit</span><span><u>S</u>earch</span><span><u>H</u>elp</span></div>
+      <div class="txt">
+        <p>==== A MESSAGE TO WHOEVER IS ON CALL TONIGHT ====</p>
+        <p>This was written by someone who runs phones for small businesses for a living, and likes it. What we're sick of is the vendor software it runs on. Sick of paying per seat on handsets we already sold. Sick of a new instance and a new invoice for every customer. Sick of asking for a feature and hearing "next quarter". Sick of bugs we could see from the outside and couldn't touch, in code that ships encrypted. And sick of migrating hundreds of customers from one vendor's platform to another's, only to swap one set of quirks for a new one.</p>
+        <p>The next migration should be the last one: to a platform we can read, fix and own.</p>
+        <p>And security through an NDA is not security. If a vendor makes you sign paperwork before telling you how your passwords are hashed, it's because the answer is embarrassing (it's SHA-1. it's always SHA-1). Here you can just open the code and look, and so can everyone else who might spot the problem first.</p>
+        <p>And no more one sealed box per office that you can't log into, can't watch, and can't grow without another purchase order. CallSign is a stack of ordinary containers. Put them on one server or spread them across a Kubernetes cluster, point your own dashboards at them, and add capacity when you need it.</p>
+        <p>We think a dial tone is not a subscription. We think the person who runs the server should be able to read the server. We think "call home to validate" is something your phone system should do for your users, not to them.</p>
+        <p>So here it is. The whole thing. Fork it, break it, fix it, run it on a box under your desk or on a hundred tenants in the cloud. Send a patch if you feel like it.</p>
+        <p>No license keys were harmed in the making of this software, because none were made.</p>
+        <p class="sig">// the CallSign crew</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="order" id="order">
+  <div class="wrap order-grid">
+    <div>
+      <div class="phone">Operators are standing by!</div>
+      <p class="lede">Order in the next 15 minutes and you'll get exactly what you'd get any other time: the full source, free. Put it on a spare box this afternoon and onboard a test tenant before dinner.</p>
+      <ul class="no"><li>No sales call</li><li>No NDA</li><li>No trial key</li><li>No per-tenant invoice</li></ul>
+      <a class="btn big" href="https://github.com/sagostin/callsign">Get it on GitHub</a>
+    </div>
+    <div class="term">
+      <div class="tb"><span>C:\&gt; ORDER.BAT</span><button type="button" id="copy">Copy</button></div>
+<pre id="cmds"><span class="c"># 1. take delivery</span>
+git clone https://github.com/sagostin/callsign.git
+cd callsign
+
+<span class="c"># 2. fill in the order form</span>
+cp .env.example .env
+cp api/.env.example api/.env
+
+<span class="c"># 3. power on</span>
+docker-compose up -d postgres redis
+cd api &amp;&amp; go run main.go
+cd ui &amp;&amp; npm run dev   <span class="c"># new terminal</span></pre>
+    </div>
+  </div>
+</section>
+
+<p class="fine">*Offer valid forever. Not sold in stores. Source code included. Phones, servers, SIP trunks and coffee not included. CallSign is free software under the GNU General Public License v2; it comes with no warranty, which is also in the license, and which you can read, because you have it. Kubernetes manifests not in the box yet: it ships as Docker Compose, and the containers are yours to orchestrate. Feature list reflects the current code; check the roadmap for what's still in progress. Results may vary with how many tenants you put on a Raspberry Pi.</p>
+
+<footer>
+  <div class="wrap">
+    <div class="uc" role="img" aria-label="Under construction stripe"></div>
+    <div style="font:15px 'Press Start 2P',monospace;color:var(--yel)">This site is always under construction</div>
+    <div>You are visitor number</div>
+    <div class="counter" aria-label="Hit counter, not real" id="counter"></div>
+    <div style="font-size:13px;color:#999">(not really: we don't count you. that's kind of the point.)</div>
+    <div class="badges" id="badges"></div>
+    <div class="ring">&lt;&lt; <a href="https://github.com/sagostin/callsign/issues">Report a bug</a> | Free Software Phone Ring | <a href="https://github.com/sagostin/callsign">View source</a> &gt;&gt;</div>
+  </div>
+</footer>
+
+<script>
+{
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ransom-note headline
+  const looks = [
+    ['#ffe600','#000','Anton'],['#fff','#d00','Times New Roman'],['#ff3ec8','#fff','Bungee'],
+    ['#000','#39ff14','VT323'],['#00e5ff','#000','Permanent Marker'],['#d40000','#fff','Anton'],
+    ['#fff','#000','Courier New'],['#1a1aff','#ffe600','Bungee']
+  ];
+  const r = document.getElementById('ransom');
+  const words = r.textContent.trim().split(' ');
+  let k = 0;
+  r.innerHTML = words.map(w => '<span class="w" aria-hidden="true">' + [...w].map(ch => {
+    const [bg, fg, f] = looks[(k * 5 + 3) % looks.length];
+    const rot = ((k * 37) % 13) - 6; k++;
+    return `<span class="l" style="background:${bg};color:${fg};font-family:'${f}';transform:rotate(${rot}deg)">${ch}</span>`;
+  }).join('') + '</span>').join(' ');
+
+  // problem clippings
+  const clips = [
+    ['Per-seat fees eat your margin', 'Every handset you sell, the vendor takes a cut before you\'ve even paid for the trunk.'],
+    ['Per-tenant pricing', 'New customer? New instance, new license, new invoice. Growth is a cost centre.'],
+    ['"That\'s a module"', 'Call recording, queues, fax, hospitality: each one a line item you have to resell at a loss or eat.'],
+    ['Encrypted source', 'The app ships as encoded PHP. You can see the bug in the logs; you can\'t open the file it lives in.'],
+    ['Your roadmap, their calendar', 'Support is friendly. The fix is still in their queue, behind everyone else\'s, and your biggest customer is asking daily.'],
+    ['White label is "enterprise"', 'Your own logo on the customer portal? That\'s a higher tier.'],
+    ['One locked box per site', 'Every office gets its own sealed appliance. No shell, no logs, no metrics. When it\'s slow, you open a ticket and wait.'],
+    ['NDA-grade "security"', 'Ask which encryption they use and you get an NDA to sign. Then a zero-day lands and it turns out your passwords were hashed with SHA-1.']
+  ];
+  document.getElementById('clips').innerHTML = clips.map(([t, p]) =>
+    `<div class="clip"><b>${t}</b><p>${p}</p><span class="x">NEVER AGAIN</span></div>`).join('');
+
+  // but wait, there's more
+  const feats = [
+    ['Multi-tenant from day one', 'One install, many customers. Each tenant gets its own extensions, numbers, routing and admins.', 'TENANT.EXE'],
+    ['Plans & limits', 'Tenant profiles cap extensions, devices, queues, IVRs, voicemail boxes and more. Package it into tiers and sell it.', 'PLANS.EXE'],
+    ['Onboard in minutes', 'A new-tenant wizard and setup checklist, with settings that inherit from system to tenant to extension.', 'WIZARD.EXE'],
+    ['Your brand, per tenant', 'Branding is set per tenant, so the portal your customer logs into says your name, not ours.', 'BRAND.EXE'],
+    ['Auto-provisioning', 'Phones fetch their own config. Yealink and other templates from FusionPBX come seeded, so your existing phone templates have somewhere to go.', 'PROV.EXE'],
+    ['API for everything', '100+ REST endpoints plus WebSocket events. Wire onboarding to your billing or CRM instead of clicking.', 'API.EXE'],
+    ['Usage you can bill', 'CDRs sync to Postgres and ClickHouse, with number and extension usage reports.', 'CDR.EXE'],
+    ['Security you can read', 'Passwords hashed with bcrypt, stored secrets encrypted with AES-256-GCM, and an audit log of every change. No NDA required: it\'s in the code.', 'AUDIT.EXE'],
+    ['Containers all the way down', 'API, UI, FreeSWITCH, Postgres, Redis and Caddy each run in their own container. Scale them on Kubernetes instead of shipping another box.', 'DOCKER.EXE'],
+    ['See inside it', 'Grafana and Loki ship in the compose file, plus a /health endpoint. Watch your own platform.', 'GRAFANA.EXE'],
+    ['What your customers want', 'WebRTC softphone, IVR flows, queues, ring groups, conferences, voicemail, recording with transcription, fax, SMS/MMS and hotel PMS.', 'FEATURES.EXE'],
+    ['The source code', 'All of it. Fork it, fix it, send a patch upstream, or don\'t.', 'SRC.ZIP']
+  ];
+  document.getElementById('pile').innerHTML = feats.map(([t, p, f]) =>
+    `<div class="item"><div class="bar"><span>${f}</span><i aria-hidden="true">x</i></div><div class="body"><h3>${t}</h3><p>${p}</p>
+     <div class="price"><s>Add-on fee</s><b>FREE</b></div></div></div>`).join('');
+
+  // spec sheet
+  const $ = id => document.getElementById(id);
+  const spec = [
+    ['Cost to evaluate', 'Sales call, NDA, trial key', 'git clone'],
+    ['Per-seat fee', 'Every seat, every month', 'None'],
+    ['Per-tenant fee', 'Often, or one instance each', 'None: one install, many tenants'],
+    ['Feature add-ons', 'Recording, queues, fax extra', 'All included'],
+    ['White label', 'Higher tier', 'Branding per tenant'],
+    ['Source code', 'Closed or encoded', 'All of it, plain Go and Vue, GPL v2'],
+    ['Weird bug at 2am', 'Open a ticket, wait', 'Read the code, patch it, ship it'],
+    ['Crypto & hashing', 'Ask legal', 'bcrypt + AES-256-GCM, read it yourself'],
+    ['Roadmap', 'Theirs', 'Yours: fork it or send a patch'],
+    ['Your data', 'Export if they let you', 'Your own Postgres']
+  ];
+  $('spec').innerHTML = spec.map(([k, a, b]) =>
+    `<tr><th scope="row">${k}</th><td class="them" data-l="Usual vendor">${a}</td><td class="us" data-l="CallSign">${b}</td></tr>`).join('');
+  const why = [
+    ['Free to try', 'No trial key that runs out mid-evaluation. It\'s the same code you\'d run in production.'],
+    ['Runs beside what you have', 'Stand it up on a spare box or a few containers. Move one customer, not all of them.'],
+    ['Nothing to unwind', 'If it isn\'t for you, turn it off. There\'s no contract to cancel.']
+  ];
+  $('why').innerHTML = why.map(([t, p]) => `<div><b>${t}</b><p>${p}</p></div>`).join('');
+
+  // terminal
+  const lines = [
+    ['dim', 'C:\\CALLSIGN> ./install.sh'],
+    ['', 'Checking for FreeSWITCH......... OK'],
+    ['', 'docker compose up............... 9/9 up'],
+    ['', 'Checking for license key........'],
+    ['bad', '  ERR: no license key found'],
+    ['ok', '  ...that\'s fine. there isn\'t one.'],
+    ['', 'Seats allowed................... ∞'],
+    ['', 'Tenants allowed................. ∞'],
+    ['', 'NDA needed to read the crypto... NO'],
+    ['', 'Onboarding tenant acme-dental... OK'],
+    ['ok', '*** CALLSIGN IS ON THE AIR ***'],
+    ['dim', 'C:\\CALLSIGN> _']
+  ];
+  const scr = $('screen');
+  const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  if (reduce) {
+    scr.innerHTML = lines.map(([c, t]) => `<div class="${c}">${esc(t)}</div>`).join('');
+  } else {
+    let li = 0, ci = 0;
+    const tick = () => {
+      if (li >= lines.length) { setTimeout(() => { scr.innerHTML = ''; li = 0; ci = 0; tick(); }, 4500); return; }
+      const [c, t] = lines[li];
+      if (ci === 0) { const d = document.createElement('div'); d.className = c; scr.appendChild(d); }
+      scr.lastChild.textContent = t.slice(0, ++ci);
+      if (ci >= t.length) { li++; ci = 0; setTimeout(tick, li === 4 ? 700 : 260); }
+      else setTimeout(tick, li === 0 ? 55 : 18);
+    };
+    tick();
+  }
+
+  // copy
+  $('copy').addEventListener('click', async () => {
+    const b = $('copy');
+    try { await navigator.clipboard.writeText($('cmds').innerText); b.textContent = 'Copied!'; }
+    catch { b.textContent = 'Select it'; }
+    setTimeout(() => b.textContent = 'Copy', 1800);
+  });
+
+  // footer bits
+  $('counter').innerHTML = '000000001'.split('').map(d => `<b>${d}</b>`).join('');
+  const badges = [
+    ['GPL v2', '#000080', '#fff'], ['FREE SWITCH inside', '#ffe600', '#000'], ['GO powered', '#00add8', '#000'],
+    ['VUE 3', '#41b883', '#000'], ['NO DRM', '#d40000', '#fff'], ['ANY browser', '#c0c0c0', '#000'], ['made w/ vi', '#000', '#39ff14']
+  ];
+  $('badges').innerHTML = badges.map(([t, bg, fg]) => `<span class="b88" style="background:${bg};color:${fg}">${t}</span>`).join('');
+}
+</script>
+</body>
+</html>
