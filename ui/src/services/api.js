@@ -853,6 +853,14 @@ export const systemAPI = {
     stopSofiaProfile: (name) => api.post(`/system/sofia/profiles/${name}/stop`),
     reloadSofiaXML: () => api.post('/system/sofia/reload-xml'),
 
+    // Speech providers (transcription)
+    listSpeechProfiles: () => api.get('/system/speech-profiles'),
+    createSpeechProfile: (data) => api.post('/system/speech-profiles', data),
+    updateSpeechProfile: (id, data) => api.put(`/system/speech-profiles/${id}`, data),
+    deleteSpeechProfile: (id) => api.delete(`/system/speech-profiles/${id}`),
+    makeDefaultSpeechProfile: (id) => api.post(`/system/speech-profiles/${id}/default`),
+    testSpeechProfile: (id) => api.post(`/system/speech-profiles/${id}/test`),
+
     // Messaging Providers
     listMessagingProviders: () => api.get('/system/messaging-providers'),
     getMessagingProvider: (id) => api.get(`/system/messaging-providers/${id}`),

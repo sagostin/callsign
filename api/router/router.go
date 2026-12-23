@@ -927,6 +927,15 @@ func (r *Router) Init() {
 	msgProviders.Post("/:id/default", r.Handler.MakeDefaultMessagingProvider)
 	msgProviders.Get("/:id/requests", r.Handler.MessagingProviderRequests)
 
+	// Speech providers (transcription), system-level
+	speechProfiles := system.Group("/speech-profiles")
+	speechProfiles.Get("/", r.Handler.ListSpeechProfiles)
+	speechProfiles.Post("/", r.Handler.CreateSpeechProfile)
+	speechProfiles.Put("/:id", r.Handler.UpdateSpeechProfile)
+	speechProfiles.Delete("/:id", r.Handler.DeleteSpeechProfile)
+	speechProfiles.Post("/:id/default", r.Handler.MakeDefaultSpeechProfile)
+	speechProfiles.Post("/:id/test", r.Handler.TestSpeechProfile)
+
 	// Messaging numbers (per-provider phone numbers)
 	msgNumbers := system.Group("/messaging-numbers")
 	msgNumbers.Get("/", r.Handler.ListMessagingNumbers)

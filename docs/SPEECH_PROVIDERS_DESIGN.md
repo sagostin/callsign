@@ -1,6 +1,6 @@
 # Speech providers: transcription (STT) at system and tenant level — 2026-12-21
 
-**Status:** design, nothing in this document is built yet.
+**Status:** step 1 of section 9 is built (T1, 2026-12-23, notes there); the rest is design.
 **Related:** `docs/INTEGRATIONS_DESIGN.md` (events, connectors, encrypted secrets), `docs/FEATURE_PARITY_PLAN.md` (modules 2.1, settings inheritance 2.2).
 
 ## 0. Summary
@@ -196,6 +196,14 @@ Real-time transcripts for agent assist, live captions in the operator panel, and
 ## 9. Order of work
 
 1. Profiles model, encryption, the three adapters, the Test button, and the System Speech Providers page. Migrate the TTS env keys into profiles (only for storage; the TTS service reads them in step 6).
+   > **Built (T1, 2026-12-23):**
+   > - **Model:** `models.SpeechProfile`: name, format, base URL (empty = the vendor's), encrypted key (never returned; replace or remove), Azure's `api-key` header for the OpenAI format, model, language (empty = detect), timeout, size limit, default, on/off, and the last test's result. Only system profiles so far (`TenantID` nil); sharing, capabilities, options and fallback come with tenant profiles.
+   > - **Adapters** (`services/speech`): OpenAI format (`/audio/transcriptions`, multipart, `verbose_json` with segments), Deepgram (`/listen`, raw audio, `smart_format`, `utterances`, language detection) and ElevenLabs (`/speech-to-text`, words grouped into segments by speaker and sentence). The providers' error bodies become their messages; 4xx other than 408/429 are permanent. A file over the size limit is refused before sending (chunking comes with recordings).
+   > - **System API** `/system/speech-profiles` (list with the formats, create, edit, delete, make default, test). The first profile becomes the default; deleting the default passes it to the oldest other. System profiles may use private addresses (self-hosted servers), so they don't go through the egress guard; tenant profiles will.
+   > - **Test** sends a bundled 5-second spoken sample (made for this, no licence question) and shows the text heard, the time taken and the language, or the provider's reason.
+   > - **Page:** System → Speech Providers.
+   > - **Not done:** moving the TTS env keys into profiles (step 6 needs it, nothing reads them yet).
+   > - **Tested live** with a stand-in OpenAI-format server: the sample arrived as a 155 KB WAV on `/v1/audio/transcriptions` with `verbose_json` and the text came back with two segments; a wrong key showed "the provider answered 401: Invalid API key" and was kept as the last test result; an address that doesn't answer said "the provider didn't answer within 5 seconds". Not yet tried against a real model.
 2. The `transcription` module, its settings, and resolution, with the plan flags and quota.
 3. The job table and worker, then **voicemail first**: transcript in the email, in the portal and in the `voicemail.transcribed` event. This one already has a UI flag waiting for it.
 4. Call recording transcription: scope setting, stereo split, segments UI. Fix the `pending` default.

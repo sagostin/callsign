@@ -1,0 +1,278 @@
+<template>
+  <div class="sp">
+    <div class="view-header">
+      <div class="header-content">
+        <h2>Speech providers</h2>
+        <p class="text-muted text-sm">
+          Where CallSign sends audio to be turned into text, such as voicemail transcripts. The default serves every
+          tenant. A self-hosted server that speaks one of these APIs works too: give its address.
+        </p>
+      </div>
+      <div class="header-actions">
+        <button class="btn btn-primary" @click="openForm()">
+          <PlusIcon class="btn-icon" aria-hidden="true" /> Add provider
+        </button>
+      </div>
+    </div>
+
+    <div v-if="loadError" class="sp-error" role="alert">{{ loadError }}</div>
+    <p v-else-if="loaded && !profiles.length" class="sp-empty">
+      No speech providers yet. Add one with an API key, or the address of a self-hosted transcription server, then test it.
+    </p>
+
+    <article v-for="p in profiles" :key="p.id" class="sp-card" :class="{ off: !p.enabled }">
+      <header class="sp-card-head">
+        <div>
+          <h3>{{ p.name }}</h3>
+          <span class="sp-sub">{{ formatLabel(p.format) }} · {{ p.model || defaultModel(p.format) }} · {{ host(p) }}</span>
+        </div>
+        <div class="sp-badges">
+          <span v-if="p.is_default" class="badge badge-info">Default</span>
+          <span v-if="!p.enabled" class="badge badge-neutral">Off</span>
+          <span v-else-if="!p.last_tested_at" class="badge badge-neutral">Not tested</span>
+          <span v-else-if="p.last_test_ok" class="badge badge-good">Working</span>
+          <span v-else class="badge badge-bad">Test failed</span>
+        </div>
+      </header>
+
+      <div v-if="results[p.id]" class="sp-result" :class="results[p.id].ok ? 'good' : 'bad'" role="status">
+        <template v-if="results[p.id].ok">
+          <strong>Heard in {{ seconds(results[p.id].ms) }}</strong>
+          <q>{{ results[p.id].text }}</q>
+          <span class="text-sm text-muted">
+            The sample says: “{{ results[p.id].expected }}”<template v-if="results[p.id].language"> · language {{ results[p.id].language }}</template>
+          </span>
+        </template>
+        <template v-else>
+          <strong>The test failed after {{ seconds(results[p.id].ms) }}</strong>
+          <span>{{ sentence(results[p.id].error) }}</span>
+        </template>
+      </div>
+      <p v-else-if="p.last_tested_at && !p.last_test_ok && p.last_test_error" class="sp-problem">
+        Last test, {{ when(p.last_tested_at) }}: {{ sentence(p.last_test_error) }}
+      </p>
+
+      <footer class="sp-card-foot">
+        <span class="text-muted text-sm">
+          {{ p.language ? 'Language ' + p.language : 'Detects the language' }} · up to {{ p.max_file_mb }} MB · {{ p.timeout_sec }} s timeout
+        </span>
+        <div class="sp-actions">
+          <button class="btn btn-secondary btn-sm" :disabled="testing === p.id" @click="test(p)">
+            {{ testing === p.id ? 'Testing…' : 'Test' }}
+          </button>
+          <button v-if="!p.is_default && p.enabled" class="btn btn-secondary btn-sm" @click="makeDefault(p)">Make default</button>
+          <button class="btn btn-secondary btn-sm" @click="openForm(p)">Edit</button>
+          <button class="btn btn-secondary btn-sm" @click="toggle(p)">{{ p.enabled ? 'Turn off' : 'Turn on' }}</button>
+          <button class="btn btn-secondary btn-sm sp-danger" @click="remove(p)">Delete</button>
+        </div>
+      </footer>
+    </article>
+
+    <div v-if="form" class="modal-overlay" @click.self="form = null">
+      <div class="modal cs-form" role="dialog" aria-modal="true" aria-labelledby="sp-dlg">
+        <div class="modal-header">
+          <h3 id="sp-dlg" class="modal-title">{{ form.id ? 'Edit speech provider' : 'Add speech provider' }}</h3>
+          <button class="btn-icon" aria-label="Close" @click="form = null"><XIcon class="icon-sm" /></button>
+        </div>
+        <div class="modal-body">
+          <div class="ff">
+            <label class="ff-label" for="sp-name">Name</label>
+            <input id="sp-name" v-model.trim="form.name" class="input-field" placeholder="Whisper (on site)" />
+          </div>
+          <div class="ff">
+            <label class="ff-label" for="sp-format">API format</label>
+            <select id="sp-format" v-model="form.format" class="input-field" aria-describedby="sp-format-hint">
+              <option v-for="f in formats" :key="f.key" :value="f.key">{{ f.label }}</option>
+            </select>
+            <p id="sp-format-hint" class="ff-hint">{{ currentFormat?.covers }}</p>
+          </div>
+          <div class="ff">
+            <label class="ff-label" for="sp-url">API address <span class="ff-opt">optional</span></label>
+            <input id="sp-url" v-model.trim="form.base_url" class="input-field" :placeholder="currentFormat?.default_url"
+              spellcheck="false" aria-describedby="sp-url-hint" />
+            <p id="sp-url-hint" class="ff-hint">Empty uses {{ currentFormat?.default_url }}. For a self-hosted server, its address up to the API's paths (often ending in <code>/v1</code>).</p>
+          </div>
+          <div class="ff">
+            <label class="ff-label" for="sp-key">API key <span v-if="form.has_api_key || form.base_url" class="ff-opt">optional</span></label>
+            <input id="sp-key" v-model="form.api_key" type="password" class="input-field" autocomplete="new-password"
+              :placeholder="form.has_api_key ? 'Saved' : ''" aria-describedby="sp-key-hint" />
+            <p id="sp-key-hint" class="ff-hint">
+              {{ form.has_api_key ? 'Leave empty to keep the saved key.' : 'Stored encrypted. A self-hosted server may not need one.' }}
+            </p>
+            <label v-if="form.has_api_key" class="form-check">
+              <input v-model="form.clear_api_key" type="checkbox" />
+              <span class="form-check-text"><span class="form-check-title">Remove the saved key</span></span>
+            </label>
+          </div>
+          <div class="sp-cols">
+            <div class="ff">
+              <label class="ff-label" for="sp-model">Model <span class="ff-opt">optional</span></label>
+              <input id="sp-model" v-model.trim="form.model" class="input-field" :placeholder="currentFormat?.default_model" spellcheck="false" />
+            </div>
+            <div class="ff">
+              <label class="ff-label" for="sp-lang">Language <span class="ff-opt">optional</span></label>
+              <input id="sp-lang" v-model.trim="form.language" class="input-field" placeholder="Detect" spellcheck="false" aria-describedby="sp-lang-hint" />
+              <p id="sp-lang-hint" class="ff-hint">A code such as <code>en</code>. Empty detects it.</p>
+            </div>
+          </div>
+          <details class="sp-more">
+            <summary>Limits{{ form.format === 'openai' ? ' and Azure' : '' }}</summary>
+            <div class="sp-cols">
+              <div class="ff">
+                <label class="ff-label" for="sp-max">Largest file (MB)</label>
+                <input id="sp-max" v-model.number="form.max_file_mb" type="number" min="1" max="2000" class="input-field" />
+              </div>
+              <div class="ff">
+                <label class="ff-label" for="sp-timeout">Timeout (seconds)</label>
+                <input id="sp-timeout" v-model.number="form.timeout_sec" type="number" min="5" max="900" class="input-field" />
+              </div>
+            </div>
+            <label v-if="form.format === 'openai'" class="form-check">
+              <input v-model="form.azure" type="checkbox" />
+              <span class="form-check-text">
+                <span class="form-check-title">Azure OpenAI</span>
+                <span class="form-check-desc">Sends the key in an <code>api-key</code> header instead of <code>Authorization</code>.</span>
+              </span>
+            </label>
+          </details>
+          <p v-if="formError" class="ff-error" role="alert">{{ formError }}</p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" @click="form = null">Cancel</button>
+          <button class="btn btn-primary" :disabled="saving || !form.name" @click="save">
+            {{ saving ? 'Saving…' : form.id ? 'Save' : 'Add provider' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import { Plus as PlusIcon, X as XIcon } from 'lucide-vue-next'
+import { systemAPI } from '../../services/api'
+
+const loaded = ref(false)
+const loadError = ref('')
+const profiles = ref([])
+const formats = ref([])
+const form = ref(null)
+const formError = ref('')
+const saving = ref(false)
+const testing = ref(null)
+const results = ref({})
+
+const currentFormat = computed(() => formats.value.find(f => f.key === form.value?.format))
+const formatOf = (key) => formats.value.find(f => f.key === key)
+const formatLabel = (key) => formatOf(key)?.label || key
+const defaultModel = (key) => formatOf(key)?.default_model || ''
+const host = (p) => {
+  try { return new URL(p.base_url || formatOf(p.format)?.default_url).host } catch { return p.base_url }
+}
+const seconds = (ms) => (ms / 1000).toFixed(1) + ' s'
+const sentence = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? '' : '.') : ''
+const when = (t) => new Date(t).toLocaleString()
+const errText = (e) => e?.response?.data?.error || e?.message || 'Something went wrong'
+
+const load = async () => {
+  try {
+    const res = await systemAPI.listSpeechProfiles()
+    profiles.value = res.data || []
+    formats.value = res._meta?.formats || []
+    loadError.value = ''
+  } catch (e) {
+    loadError.value = errText(e)
+  } finally {
+    loaded.value = true
+  }
+}
+
+const openForm = (p) => {
+  formError.value = ''
+  form.value = p
+    ? { id: p.id, name: p.name, format: p.format, base_url: p.base_url, api_key: '', clear_api_key: false, has_api_key: p.has_api_key,
+        model: p.model, language: p.language, max_file_mb: p.max_file_mb, timeout_sec: p.timeout_sec, azure: p.auth_header === 'api-key' }
+    : { id: null, name: '', format: formats.value[0]?.key || 'openai', base_url: '', api_key: '', clear_api_key: false, has_api_key: false,
+        model: '', language: '', max_file_mb: 25, timeout_sec: 120, azure: false }
+}
+
+const save = async () => {
+  const f = form.value
+  saving.value = true
+  formError.value = ''
+  const body = { name: f.name, format: f.format, base_url: f.base_url, api_key: f.api_key, clear_api_key: f.clear_api_key,
+    model: f.model, language: f.language, max_file_mb: f.max_file_mb, timeout_sec: f.timeout_sec,
+    auth_header: f.format === 'openai' && f.azure ? 'api-key' : '' }
+  try {
+    if (f.id) await systemAPI.updateSpeechProfile(f.id, body)
+    else await systemAPI.createSpeechProfile(body)
+    delete results.value[f.id]
+    form.value = null
+    await load()
+  } catch (e) {
+    formError.value = errText(e)
+  } finally {
+    saving.value = false
+  }
+}
+
+const test = async (p) => {
+  testing.value = p.id
+  try {
+    const res = await systemAPI.testSpeechProfile(p.id)
+    results.value = { ...results.value, [p.id]: res.data }
+    await load()
+  } catch (e) {
+    results.value = { ...results.value, [p.id]: { ok: false, ms: 0, error: errText(e) } }
+  } finally {
+    testing.value = null
+  }
+}
+
+const makeDefault = async (p) => {
+  try { await systemAPI.makeDefaultSpeechProfile(p.id); await load() } catch (e) { loadError.value = errText(e) }
+}
+const toggle = async (p) => {
+  try { await systemAPI.updateSpeechProfile(p.id, { enabled: !p.enabled }); await load() } catch (e) { loadError.value = errText(e) }
+}
+const remove = async (p) => {
+  const note = p.is_default && profiles.value.length > 1 ? ' The oldest other provider becomes the default.' : ''
+  if (!confirm(`Delete the speech provider "${p.name}"?${note}`)) return
+  try { await systemAPI.deleteSpeechProfile(p.id); await load() } catch (e) { loadError.value = errText(e) }
+}
+
+onMounted(load)
+</script>
+
+<style scoped>
+.sp { display: flex; flex-direction: column; gap: var(--spacing-4); }
+.sp .view-header { margin-bottom: 0; }
+.modal-body { display: flex; flex-direction: column; gap: var(--spacing-4); }
+.sp-error { padding: var(--spacing-3) var(--spacing-4); border-radius: var(--radius-md); background: var(--status-bad-bg); color: var(--status-bad); }
+.sp-empty { padding: var(--spacing-8) var(--spacing-4); text-align: center; color: var(--text-secondary); max-width: 60ch; margin: 0 auto; }
+.sp-card {
+  border: 1px solid var(--border-light); border-radius: var(--radius-lg); background: var(--bg-card);
+  padding: var(--spacing-4) var(--spacing-5); display: flex; flex-direction: column; gap: var(--spacing-3);
+}
+.sp-card.off { opacity: 0.75; }
+.sp-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--spacing-3); }
+.sp-card-head h3 { margin: 0; font-size: var(--text-base); font-weight: var(--font-semibold); }
+.sp-sub { font-size: var(--text-sm); color: var(--text-secondary); }
+.sp-badges { display: flex; gap: var(--spacing-2); }
+.sp-result { display: flex; flex-direction: column; gap: var(--spacing-1); padding: var(--spacing-3); border-radius: var(--radius-md); font-size: var(--text-sm); }
+.sp-result.good { background: var(--status-good-bg); }
+.sp-result.bad { background: var(--status-bad-bg); color: var(--status-bad); }
+.sp-result q { font-size: var(--text-base); color: var(--text-primary); }
+.sp-problem { margin: 0; padding: var(--spacing-2) var(--spacing-3); border-radius: var(--radius-md); background: var(--status-warn-bg); color: var(--status-warn); font-size: var(--text-sm); }
+.sp-card-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--spacing-3); flex-wrap: wrap; }
+.sp-actions { display: flex; gap: var(--spacing-2); flex-wrap: wrap; justify-content: flex-end; }
+.sp-danger { color: var(--status-bad); }
+.sp-cols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--spacing-3); }
+.sp-more { display: flex; flex-direction: column; gap: var(--spacing-3); }
+.sp-more[open] > summary { margin-bottom: var(--spacing-3); }
+.sp-more summary { cursor: pointer; color: var(--text-secondary); font-size: var(--text-sm); }
+@media (max-width: 640px) {
+  .sp-cols { grid-template-columns: 1fr; }
+}
+</style>

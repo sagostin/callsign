@@ -1,0 +1,55 @@
+package models
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+)
+
+// Speech API formats. One adapter per format, not per vendor: most
+// self-hosted servers copy one of these APIs, so a base URL covers them.
+const (
+	SpeechFormatOpenAI     = "openai"     // OpenAI, Azure OpenAI, faster-whisper / Speaches, LocalAI, Groq…
+	SpeechFormatDeepgram   = "deepgram"   // Deepgram cloud or self-hosted
+	SpeechFormatElevenLabs = "elevenlabs" // ElevenLabs Scribe
+)
+
+// SpeechProfile is a speech-to-text provider: an API format, where it
+// is and its key. System profiles (TenantID nil) serve every tenant;
+// one is the default.
+type SpeechProfile struct {
+	ID        uint           `json:"id" gorm:"primaryKey"`
+	UUID      uuid.UUID      `json:"uuid" gorm:"type:uuid;uniqueIndex;not null"`
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
+	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
+
+	TenantID *uint  `json:"tenant_id,omitempty" gorm:"index"` // nil = system profile
+	Name     string `json:"name" gorm:"not null"`
+	Format   string `json:"format" gorm:"not null"`
+	// BaseURL is the API's address up to the format's paths; "" is the
+	// vendor's own (https://api.openai.com/v1 and so on).
+	BaseURL         string `json:"base_url"`
+	APIKeyEncrypted string `json:"-"`
+	// AuthHeader: for the OpenAI format, "api-key" for Azure OpenAI; ""
+	// sends the usual Authorization header.
+	AuthHeader string `json:"auth_header"`
+	Model      string `json:"model"`    // "" = the format's default
+	Language   string `json:"language"` // "" = detect
+	TimeoutSec int    `json:"timeout_sec" gorm:"default:120"`
+	MaxFileMB  int    `json:"max_file_mb" gorm:"default:25"`
+	IsDefault  bool   `json:"is_default"`
+	Enabled    bool   `json:"enabled" gorm:"default:true"`
+
+	LastTestedAt  *time.Time `json:"last_tested_at,omitempty"`
+	LastTestOK    bool       `json:"last_test_ok"`
+	LastTestError string     `json:"last_test_error,omitempty"`
+}
+
+func (p *SpeechProfile) BeforeCreate(tx *gorm.DB) error {
+	if p.UUID == uuid.Nil {
+		p.UUID = uuid.New()
+	}
+	return nil
+}

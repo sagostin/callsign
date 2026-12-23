@@ -108,6 +108,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&Message{},
 		&MessageMedia{},
 		&MessagingProvider{},
+		&SpeechProfile{},
 		&MessagingNumber{},
 		&Chatplan{},
 		&Phrase{},
