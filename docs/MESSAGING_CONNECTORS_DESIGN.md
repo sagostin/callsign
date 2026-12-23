@@ -1,6 +1,6 @@
 # Messaging connectors: provider-neutral SMS/MMS at system and tenant level — 2026-12-21
 
-**Status:** design, nothing in this document is built yet.
+**Status:** steps 1–2 of section 6 are built (2026-12-23; notes in `FAX_AND_MESSAGING_REVIEW.md` §7, M1). The webhook URLs are `/api/webhooks/messaging/{uuid}/inbound|status`, not `/api/v1/…`, which requires an API key. The rest is design.
 **Related:** `docs/INTEGRATIONS_DESIGN.md` (API keys, connectors, event delivery, egress rules).
 
 ## 0. Summary

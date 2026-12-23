@@ -30,7 +30,7 @@ func testDB(t *testing.T) *gorm.DB {
 	}
 	if err := db.AutoMigrate(&models.Tenant{}, &models.Destination{}, &models.Contact{}, &models.ChatThread{}, &models.ChatMessage{},
 		&models.ChatAttachment{}, &models.Message{}, &models.Conversation{}, &models.SMSNumberAssignment{}, &models.MessageQueueItem{},
-		&models.InboundReceipt{}, &models.MessageStatusPending{}, &models.MessagingNumber{}, &models.MessagingProvider{}); err != nil {
+		&models.InboundReceipt{}, &models.MessageStatusPending{}, &models.MessageEvent{}, &models.MessagingNumber{}, &models.MessagingProvider{}); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -131,9 +131,10 @@ func TestQueueLeasesAndStatuses(t *testing.T) {
 	db := testDB(t)
 	fp := &fakeProvider{}
 	w := NewQueueWorker(db, map[uint]SMSProvider{1: fp})
-	m := &Manager{DB: db, Config: &config.Config{}, Queue: w, providers: map[uint]SMSProvider{1: fp}}
+	m := &Manager{DB: db, Config: &config.Config{}, Queue: w}
 	db.Create(&models.Tenant{ID: 1, Name: "T", Domain: "t.test", Enabled: true})
 	db.Create(&models.Tenant{ID: 2, Name: "U", Domain: "u.test", Enabled: true})
+	db.Create(&models.MessagingProvider{ID: 1, Name: "C", Type: "fake", Enabled: true})
 	provID := uint(1)
 	db.Create(&models.Destination{TenantID: 1, DestinationNumber: "+15550001111", SMSEnabled: true, SMSProviderID: &provID})
 	db.Create(&models.Destination{TenantID: 2, DestinationNumber: "+15550002222", SMSEnabled: true, SMSProviderID: &provID})
@@ -161,7 +162,7 @@ func TestQueueLeasesAndStatuses(t *testing.T) {
 	}
 
 	// A delivery report that beats the send's ID is held, then applied.
-	if err := m.HandleStatusUpdate(&StatusUpdate{MessageID: "msg-1", Status: "delivered"}); err != nil {
+	if err := m.HandleStatusUpdate(1, &StatusUpdate{MessageID: "msg-1", Status: "delivered"}); err != nil {
 		t.Fatal(err)
 	}
 	w.processItem(context.Background(), a)
@@ -177,7 +178,7 @@ func TestQueueLeasesAndStatuses(t *testing.T) {
 		t.Fatal("held report kept after use")
 	}
 	// A late "sent" doesn't undo "delivered".
-	m.HandleStatusUpdate(&StatusUpdate{MessageID: "msg-1", Status: "sent"})
+	m.HandleStatusUpdate(1, &StatusUpdate{MessageID: "msg-1", Status: "sent"})
 	db.First(&got, msg.ID)
 	if got.Status != "delivered" {
 		t.Fatalf("went back to %s", got.Status)
@@ -221,6 +222,7 @@ func TestInboundOnce(t *testing.T) {
 	t.Setenv("ENCRYPTION_SALT", "salt-for-tests")
 	db := testDB(t)
 	m := &Manager{DB: db, Config: &config.Config{}}
+	conn := &models.MessagingProvider{ID: 1, Type: "telnyx"}
 	db.Create(&models.Tenant{ID: 1, Name: "T", Domain: "t.test", Enabled: true})
 	// Stored without +1: still found.
 	dest := models.Destination{TenantID: 1, DestinationNumber: "5550001111", SMSEnabled: true, SMSMode: "dedicated"}
@@ -228,10 +230,10 @@ func TestInboundOnce(t *testing.T) {
 	db.Create(&models.SMSNumberAssignment{TenantID: 1, DestinationID: dest.ID, ExtensionID: 7, Enabled: true})
 
 	in := &InboundMessage{MessageID: "in-1", From: "+15559990000", To: "+15550001111", Body: "Hi there"}
-	if dup, err := m.HandleInbound("telnyx", in); err != nil || dup {
+	if dup, err := m.HandleInbound(conn, in); err != nil || dup {
 		t.Fatalf("first: %v %v", dup, err)
 	}
-	if dup, err := m.HandleInbound("telnyx", in); err != nil || !dup {
+	if dup, err := m.HandleInbound(conn, in); err != nil || !dup {
 		t.Fatalf("retry: %v %v", dup, err)
 	}
 	var msgs []models.Message
@@ -246,7 +248,7 @@ func TestInboundOnce(t *testing.T) {
 	}
 
 	// A number that isn't ours: no receipt kept, so nothing is swallowed.
-	if _, err := m.HandleInbound("telnyx", &InboundMessage{MessageID: "in-2", From: "+15559990000", To: "+15558887777", Body: "x"}); !errors.Is(err, ErrNoDestination) {
+	if _, err := m.HandleInbound(conn, &InboundMessage{MessageID: "in-2", From: "+15559990000", To: "+15558887777", Body: "x"}); !errors.Is(err, ErrNoDestination) {
 		t.Fatalf("unknown number: %v", err)
 	}
 	var receipts int64

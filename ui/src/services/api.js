@@ -833,6 +833,7 @@ export const systemAPI = {
     createMessagingProvider: (data) => api.post('/system/messaging-providers', data),
     updateMessagingProvider: (id, data) => api.put(`/system/messaging-providers/${id}`, data),
     deleteMessagingProvider: (id) => api.delete(`/system/messaging-providers/${id}`),
+    makeDefaultMessagingProvider: (id) => api.post(`/system/messaging-providers/${id}/default`),
 
     // Messaging Numbers
     listMessagingNumbers: (params) => api.get('/system/messaging-numbers', { params }),

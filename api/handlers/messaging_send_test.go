@@ -21,11 +21,12 @@ func TestSendMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&models.Tenant{}, &models.Destination{}, &models.Conversation{}, &models.Message{}, &models.MessageQueueItem{}); err != nil {
+	if err := db.AutoMigrate(&models.Tenant{}, &models.Destination{}, &models.Conversation{}, &models.Message{}, &models.MessageQueueItem{}, &models.MessagingProvider{}, &models.MessageEvent{}); err != nil {
 		t.Fatal(err)
 	}
 	db.Create(&models.Tenant{ID: 1, Name: "T", Domain: "t.test", Enabled: true})
 	db.Create(&models.Tenant{ID: 2, Name: "U", Domain: "u.test", Enabled: true})
+	db.Create(&models.MessagingProvider{ID: 3, Name: "C", Type: "fake", Enabled: true})
 	prov := uint(3)
 	db.Create(&models.Destination{TenantID: 1, DestinationNumber: "+15550001111", SMSEnabled: true, SMSProviderID: &prov})
 	db.Create(&models.Destination{TenantID: 2, DestinationNumber: "+15550002222", SMSEnabled: true, SMSProviderID: &prov})
@@ -34,7 +35,7 @@ func TestSendMessage(t *testing.T) {
 	other := models.Conversation{TenantID: 2, LocalNumber: "+15550002222", RemoteNumber: "+15559990000"}
 	db.Create(&other)
 
-	h := &Handler{DB: db, MsgManager: &messaging.Manager{DB: db, Config: &config.Config{}, Queue: messaging.NewQueueWorker(db, nil)}}
+	h := &Handler{DB: db, MsgManager: &messaging.Manager{DB: db, Config: &config.Config{}, Queue: messaging.NewQueueWorker(db, map[uint]messaging.SMSProvider{3: nil})}}
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error { c.Locals("tenant_id", uint(1)); return c.Next() })
 	app.Post("/send", h.SendMessage)

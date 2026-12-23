@@ -104,3 +104,15 @@ func (m *ChatMessage) AfterFind(tx *gorm.DB) error {
 	}
 	return nil
 }
+
+// SealSecret encrypts a stored credential (a connector's API key) when
+// the server has a key; OpenSecret reads it back. They share the
+// message body's format.
+func SealSecret(s string) string {
+	stored, _ := SealBody(s)
+	return stored
+}
+
+// OpenSecret reverses SealSecret. A credential sealed with a key the
+// server no longer has reads as empty.
+func OpenSecret(s string) string { return OpenBody(s) }

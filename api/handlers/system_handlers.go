@@ -4,6 +4,7 @@ import (
 	"callsign/handlers/freeswitch"
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/messaging"
 	"callsign/services/security"
 	"encoding/json"
 	"errors"
@@ -1667,158 +1668,326 @@ func (h *Handler) GetSystemStats(c *fiber.Ctx) error {
 }
 
 // =====================
-// Messaging Providers
+// Messaging connectors (system)
 // =====================
+
+// connectorView is a connector as admins see it: no credentials, just
+// whether they're set, plus its webhook URLs and whether it can send.
+type connectorView struct {
+	models.MessagingProvider
+	HasAPIKey     bool   `json:"has_api_key"`
+	HasWebhookKey bool   `json:"has_webhook_key"`
+	InboundURL    string `json:"inbound_url"`
+	StatusURL     string `json:"status_url"`
+	IsDefault     bool   `json:"is_default"`
+	Ready         bool   `json:"ready"`
+	Problem       string `json:"problem,omitempty"`
+	Numbers       int64  `json:"numbers"`
+}
+
+func (h *Handler) connectorView(c *models.MessagingProvider, defaultID uint) connectorView {
+	base := ""
+	if h.Config != nil {
+		base = h.Config.PublicURL
+	}
+	path := "/api/webhooks/messaging/" + c.UUID.String()
+	v := connectorView{
+		MessagingProvider: *c,
+		HasAPIKey:         c.APIKeyEncrypted != "",
+		InboundURL:        base + path + "/inbound",
+		StatusURL:         base + path + "/status",
+		IsDefault:         c.ID == defaultID,
+	}
+	if h.MsgManager != nil {
+		v.HasWebhookKey = h.MsgManager.WebhookKey(c) != ""
+	} else {
+		v.HasWebhookKey = c.WebhookSecret != ""
+	}
+	if err := messaging.ConnectorReady(c, h.Config); err != nil {
+		v.Problem = err.Error()
+	} else if !v.HasWebhookKey {
+		v.Problem = "no webhook key: inbound messages and delivery reports are refused"
+	} else {
+		v.Ready = true
+	}
+	var n1, n2 int64
+	h.DB.Model(&models.MessagingNumber{}).Where("provider_id = ?", c.ID).Count(&n1)
+	h.DB.Model(&models.Destination{}).Where("sms_provider_id = ?", c.ID).Count(&n2)
+	v.Numbers = n1
+	if n2 > n1 {
+		v.Numbers = n2
+	}
+	return v
+}
+
+func (h *Handler) reloadMessaging() {
+	if h.MsgManager != nil {
+		h.MsgManager.Reload()
+	}
+}
+
+func defaultConnectorID(db *gorm.DB) uint {
+	if c := messaging.DefaultConnector(db); c != nil {
+		return c.ID
+	}
+	return 0
+}
 
 func (h *Handler) ListMessagingProviders(c *fiber.Ctx) error {
 	var providers []models.MessagingProvider
-	// Only get system-level providers (tenant_id is null)
-	if err := h.DB.Where("tenant_id IS NULL").Find(&providers).Error; err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve messaging providers"})
+	if err := h.DB.Where("tenant_id IS NULL").Order("priority, id").Find(&providers).Error; err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve messaging connectors"})
 	}
-	return c.JSON(fiber.Map{"data": providers})
+	def := defaultConnectorID(h.DB)
+	out := make([]connectorView, len(providers))
+	for i := range providers {
+		out[i] = h.connectorView(&providers[i], def)
+	}
+	return c.JSON(fiber.Map{"data": out, "types": messaging.AdapterTypes()})
+}
+
+// connectorInput is what an admin sends. Credentials left out (or
+// empty) keep what's saved; clear_* removes them.
+type connectorInput struct {
+	Name               *string `json:"name"`
+	Type               *string `json:"type"`
+	Priority           *int    `json:"priority"`
+	Enabled            *bool   `json:"enabled"`
+	SupportsMMS        *bool   `json:"supports_mms"`
+	BaseURL            *string `json:"base_url"`
+	MessagingProfileID *string `json:"messaging_profile_id"`
+	APIKey             string  `json:"api_key"`
+	WebhookKey         string  `json:"webhook_key"`
+	ClearAPIKey        bool    `json:"clear_api_key"`
+	ClearWebhookKey    bool    `json:"clear_webhook_key"`
+}
+
+func (in *connectorInput) apply(p *models.MessagingProvider, creating bool) error {
+	if in.Name != nil {
+		p.Name = strings.TrimSpace(*in.Name)
+	}
+	if p.Name == "" {
+		return errors.New("Give the connector a name")
+	}
+	if in.Type != nil && (creating || *in.Type != p.Type) {
+		ok := false
+		for _, t := range messaging.AdapterTypes() {
+			ok = ok || t == *in.Type
+		}
+		if !ok {
+			return fmt.Errorf("%q connectors aren't supported", *in.Type)
+		}
+		p.Type = *in.Type
+	}
+	if p.Type == "" {
+		return errors.New("Choose the connector type")
+	}
+	if in.Priority != nil {
+		p.Priority = *in.Priority
+	}
+	if in.Enabled != nil {
+		p.Enabled = *in.Enabled
+	}
+	if in.SupportsMMS != nil {
+		p.SupportsMMS = *in.SupportsMMS
+	}
+	if in.BaseURL != nil {
+		u := strings.TrimRight(strings.TrimSpace(*in.BaseURL), "/")
+		if u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+			return errors.New("The API address must start with https://")
+		}
+		p.BaseURL = u
+	}
+	if in.MessagingProfileID != nil {
+		p.MessagingProfileID = strings.TrimSpace(*in.MessagingProfileID)
+	}
+	if in.ClearAPIKey {
+		p.APIKeyEncrypted = ""
+	}
+	if k := strings.TrimSpace(in.APIKey); k != "" {
+		p.APIKeyEncrypted = models.SealSecret(k)
+	}
+	if in.ClearWebhookKey {
+		p.WebhookSecret = ""
+	}
+	if k := strings.TrimSpace(in.WebhookKey); k != "" {
+		if err := messaging.CheckWebhookKey(p.Type, k); err != nil {
+			return err
+		}
+		p.WebhookSecret = models.SealSecret(k)
+	}
+	return nil
 }
 
 func (h *Handler) CreateMessagingProvider(c *fiber.Ctx) error {
-	var provider models.MessagingProvider
-	if err := c.BodyParser(&provider); err != nil {
+	var in connectorInput
+	if err := json.Unmarshal(c.Body(), &in); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
-
-	// AuthToken and WebhookSecret have json:"-" so BodyParser skips them.
-	var raw map[string]interface{}
-	if err := json.Unmarshal(c.Body(), &raw); err == nil {
-		if token, ok := raw["auth_token"].(string); ok && token != "" {
-			provider.AuthToken = token
-		}
-		if secret, ok := raw["webhook_secret"].(string); ok && secret != "" {
-			provider.WebhookSecret = secret
-		}
+	p := models.MessagingProvider{Enabled: true, SupportsSMS: true, VerifySignature: true, Priority: 10}
+	if err := in.apply(&p, true); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
-
-	// Ensure it's a system-level provider
-	provider.TenantID = nil
-
-	if err := h.DB.Create(&provider).Error; err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create messaging provider"})
+	p.TenantID = nil
+	if err := h.DB.Create(&p).Error; err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create messaging connector"})
 	}
+	if !p.Enabled { // the column defaults to true
+		h.DB.Model(&p).Update("enabled", false)
+	}
+	h.reloadMessaging()
+	return c.Status(http.StatusCreated).JSON(h.connectorView(&p, defaultConnectorID(h.DB)))
+}
 
-	return c.Status(http.StatusCreated).JSON(provider)
+func (h *Handler) systemConnector(c *fiber.Ctx) (*models.MessagingProvider, error) {
+	id, err := strconv.Atoi(c.Params("id"))
+	if err != nil {
+		return nil, c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid connector ID"})
+	}
+	var p models.MessagingProvider
+	if err := h.DB.Where("tenant_id IS NULL").First(&p, id).Error; err != nil {
+		return nil, c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Messaging connector not found"})
+	}
+	return &p, nil
 }
 
 func (h *Handler) GetMessagingProvider(c *fiber.Ctx) error {
-	id, err := strconv.Atoi(c.Params("id"))
-	if err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid provider ID"})
+	p, err := h.systemConnector(c)
+	if p == nil {
+		return err
 	}
-
-	var provider models.MessagingProvider
-	if err := h.DB.Where("tenant_id IS NULL").First(&provider, id).Error; err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Messaging provider not found"})
-	}
-
-	return c.JSON(provider)
+	return c.JSON(h.connectorView(p, defaultConnectorID(h.DB)))
 }
 
 func (h *Handler) UpdateMessagingProvider(c *fiber.Ctx) error {
-	id, err := strconv.Atoi(c.Params("id"))
-	if err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid provider ID"})
+	p, err := h.systemConnector(c)
+	if p == nil {
+		return err
 	}
-
-	var provider models.MessagingProvider
-	if err := h.DB.Where("tenant_id IS NULL").First(&provider, id).Error; err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Messaging provider not found"})
-	}
-
-	// Stash existing secrets before BodyParser overwrites (these have json:"-")
-	existingAuthToken := provider.AuthToken
-	existingWebhookSecret := provider.WebhookSecret
-
-	if err := bindRecord(c, &provider); err != nil {
+	var in connectorInput
+	if err := json.Unmarshal(c.Body(), &in); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
-
-	// AuthToken and WebhookSecret have json:"-" so BodyParser skips them.
-	var raw map[string]interface{}
-	if err := json.Unmarshal(c.Body(), &raw); err == nil {
-		if token, ok := raw["auth_token"].(string); ok && token != "" {
-			provider.AuthToken = token
-		} else {
-			provider.AuthToken = existingAuthToken
-		}
-		if secret, ok := raw["webhook_secret"].(string); ok && secret != "" {
-			provider.WebhookSecret = secret
-		} else {
-			provider.WebhookSecret = existingWebhookSecret
-		}
-	} else {
-		provider.AuthToken = existingAuthToken
-		provider.WebhookSecret = existingWebhookSecret
+	if err := in.apply(p, false); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
-
-	provider.ID = uint(id)
-	if err := h.DB.Save(&provider).Error; err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update messaging provider"})
+	if err := h.DB.Select("*").Omit("id", "uuid", "created_at", "tenant_id").Save(p).Error; err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update messaging connector"})
 	}
+	h.reloadMessaging()
+	return c.JSON(h.connectorView(p, defaultConnectorID(h.DB)))
+}
 
-	return c.JSON(provider)
+// MakeDefaultMessagingProvider makes a connector the system default:
+// it sorts first, ahead of every other system connector.
+func (h *Handler) MakeDefaultMessagingProvider(c *fiber.Ctx) error {
+	p, err := h.systemConnector(c)
+	if p == nil {
+		return err
+	}
+	err = h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.MessagingProvider{}).Where("tenant_id IS NULL AND id <> ? AND priority <= 0", p.ID).
+			Update("priority", 1).Error; err != nil {
+			return err
+		}
+		return tx.Model(p).Update("priority", 0).Error
+	})
+	if err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to change the default connector"})
+	}
+	h.DB.First(p, p.ID)
+	return c.JSON(h.connectorView(p, defaultConnectorID(h.DB)))
 }
 
 func (h *Handler) DeleteMessagingProvider(c *fiber.Ctx) error {
-	id, err := strconv.Atoi(c.Params("id"))
-	if err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid provider ID"})
+	p, err := h.systemConnector(c)
+	if p == nil {
+		return err
 	}
-
-	var provider models.MessagingProvider
-	if err := h.DB.Where("tenant_id IS NULL").First(&provider, id).Error; err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Messaging provider not found"})
+	var n1, n2 int64
+	h.DB.Model(&models.MessagingNumber{}).Where("provider_id = ?", p.ID).Count(&n1)
+	h.DB.Model(&models.Destination{}).Where("sms_provider_id = ?", p.ID).Count(&n2)
+	if n1+n2 > 0 {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Numbers still use this connector: move them to another connector first"})
 	}
-
-	if err := h.DB.Delete(&provider).Error; err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete messaging provider"})
+	if err := h.DB.Delete(p).Error; err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete messaging connector"})
 	}
-
+	h.reloadMessaging()
 	c.Status(http.StatusNoContent)
 	return nil
 }
 
 // =====================
-// Messaging Numbers
+// Messaging numbers (system inventory)
 // =====================
 
 func (h *Handler) ListMessagingNumbers(c *fiber.Ctx) error {
 	var numbers []models.MessagingNumber
 	query := h.DB.Preload("Provider").Order("phone_number ASC")
-
-	// Optionally filter by provider
 	if providerID := c.Query("provider_id"); providerID != "" {
 		query = query.Where("provider_id = ?", providerID)
 	}
-
 	if err := query.Find(&numbers).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve messaging numbers"})
 	}
 	return c.JSON(fiber.Map{"data": numbers})
 }
 
+// checkMessagingNumber normalises and checks a number before saving.
+func (h *Handler) checkMessagingNumber(n *models.MessagingNumber) error {
+	e164, err := messaging.SystemE164(n.PhoneNumber)
+	if err != nil {
+		return err
+	}
+	n.PhoneNumber = e164
+	var p models.MessagingProvider
+	if err := h.DB.Where("tenant_id IS NULL").First(&p, n.ProviderID).Error; err != nil {
+		return errors.New("Choose a system connector")
+	}
+	if n.TenantID != nil {
+		if *n.TenantID == 0 {
+			n.TenantID = nil
+		} else {
+			var t models.Tenant
+			if err := h.DB.First(&t, *n.TenantID).Error; err != nil {
+				return errors.New("Tenant not found")
+			}
+		}
+	}
+	n.ExtensionID = nil // assignment to people is the tenant's (SMS number assignments)
+	if err := messaging.CheckNumber(h.DB, n); err != nil {
+		return errors.New("Another tenant already has this number as a DID")
+	}
+	var dup int64
+	h.DB.Model(&models.MessagingNumber{}).Where("phone_number = ? AND id <> ?", n.PhoneNumber, n.ID).Count(&dup)
+	if dup > 0 {
+		return errors.New("That number is already in the list")
+	}
+	return nil
+}
+
 func (h *Handler) CreateMessagingNumber(c *fiber.Ctx) error {
-	var number models.MessagingNumber
+	number := models.MessagingNumber{SMSEnabled: true, Enabled: true}
 	if err := c.BodyParser(&number); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
-
-	// Verify provider exists
-	var provider models.MessagingProvider
-	if err := h.DB.First(&provider, number.ProviderID).Error; err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid provider ID"})
+	if err := h.checkMessagingNumber(&number); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
-
-	if err := h.DB.Create(&number).Error; err != nil {
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&number).Error; err != nil {
+			return err
+		}
+		// Booleans that default to true in the column need writing when off.
+		if err := tx.Model(&number).Select("sms_enabled", "mms_enabled", "enabled").Updates(&number).Error; err != nil {
+			return err
+		}
+		return messaging.SyncNumber(tx, nil, &number)
+	})
+	if err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create messaging number"})
 	}
-
 	return c.Status(http.StatusCreated).JSON(number)
 }
 
@@ -1827,20 +1996,27 @@ func (h *Handler) UpdateMessagingNumber(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid number ID"})
 	}
-
 	var number models.MessagingNumber
 	if err := h.DB.First(&number, id).Error; err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Messaging number not found"})
 	}
-
+	before := number
 	if err := bindRecord(c, &number); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
-
-	if err := h.DB.Save(&number).Error; err != nil {
+	number.Provider = nil
+	if err := h.checkMessagingNumber(&number); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	err = h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Select("*").Omit("id", "uuid", "created_at").Save(&number).Error; err != nil {
+			return err
+		}
+		return messaging.SyncNumber(tx, &before, &number)
+	})
+	if err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update messaging number"})
 	}
-
 	return c.JSON(number)
 }
 
@@ -1849,16 +2025,19 @@ func (h *Handler) DeleteMessagingNumber(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid number ID"})
 	}
-
 	var number models.MessagingNumber
 	if err := h.DB.First(&number, id).Error; err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Messaging number not found"})
 	}
-
-	if err := h.DB.Delete(&number).Error; err != nil {
+	err = h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Delete(&number).Error; err != nil {
+			return err
+		}
+		return messaging.SyncNumber(tx, &number, nil)
+	})
+	if err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete messaging number"})
 	}
-
 	c.Status(http.StatusNoContent)
 	return nil
 }

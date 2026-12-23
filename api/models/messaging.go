@@ -130,6 +130,7 @@ type InboundReceipt struct {
 type MessageStatusPending struct {
 	ID                uint      `gorm:"primaryKey"`
 	CreatedAt         time.Time `gorm:"index"`
+	ConnectorID       uint      `gorm:"index"`
 	ProviderMessageID string    `gorm:"index;size:128;not null"`
 	Status            string
 	ErrorCode         string
@@ -186,4 +187,29 @@ type MediaTranscodeJob struct {
 func (j *MediaTranscodeJob) BeforeCreate(tx *gorm.DB) error {
 	j.UUID = uuid.New()
 	return nil
+}
+
+// Message event kinds.
+const (
+	MsgEventAccepted = "accepted" // queued for sending
+	MsgEventAttempt  = "attempt"  // one try at the carrier
+	MsgEventStatus   = "status"   // a delivery report (applied or not)
+	MsgEventReceived = "received" // an inbound message
+)
+
+// MessageEvent is one step in a message's history: queued, each send
+// attempt, every delivery report the carrier sent (whether it changed
+// the message or not), or its arrival.
+type MessageEvent struct {
+	ID            uint      `json:"id" gorm:"primaryKey"`
+	CreatedAt     time.Time `json:"at" gorm:"index"`
+	TenantID      uint      `json:"-" gorm:"index"`
+	QueueItemID   *uint     `json:"-" gorm:"index"`
+	MessageID     *uint     `json:"message_id,omitempty" gorm:"index"`
+	ChatMessageID *uint     `json:"chat_message_id,omitempty" gorm:"index"`
+	ConnectorID   uint      `json:"connector_id,omitempty"`
+	Kind          string    `json:"kind" gorm:"size:16"`
+	Status        string    `json:"status,omitempty" gorm:"size:32"`
+	Detail        string    `json:"detail,omitempty"`
+	Applied       bool      `json:"applied"` // a report that changed the message
 }

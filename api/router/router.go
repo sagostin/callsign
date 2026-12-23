@@ -584,6 +584,7 @@ func (r *Router) Init() {
 	msgRoutes.Get("/conversations", r.Handler.ListConversations)
 	msgRoutes.Get("/conversations/:id", r.Handler.GetConversation)
 	msgRoutes.Post("/send", r.Handler.SendMessage)
+	msgRoutes.Get("/messages/:id/events", r.Handler.MessageEvents)
 
 	// SMS Number Management
 	msgRoutes.Get("/numbers", r.SMSNumberHandler.ListSMSNumbers)
@@ -900,6 +901,7 @@ func (r *Router) Init() {
 	msgProviders.Get("/:id", r.Handler.GetMessagingProvider)
 	msgProviders.Put("/:id", r.Handler.UpdateMessagingProvider)
 	msgProviders.Delete("/:id", r.Handler.DeleteMessagingProvider)
+	msgProviders.Post("/:id/default", r.Handler.MakeDefaultMessagingProvider)
 
 	// Messaging numbers (per-provider phone numbers)
 	msgNumbers := system.Group("/messaging-numbers")
@@ -1017,6 +1019,8 @@ func (r *Router) Init() {
 	webhooks := r.App.Group("/api/webhooks")
 	webhooks.Post("/telnyx/inbound", r.WebhookHandler.TelnyxInbound)
 	webhooks.Post("/telnyx/status", r.WebhookHandler.TelnyxStatus)
+	webhooks.Post("/messaging/:uuid/inbound", r.WebhookHandler.ConnectorInbound)
+	webhooks.Post("/messaging/:uuid/status", r.WebhookHandler.ConnectorStatus)
 
 	// The old MAC-only /provisioning/:mac/:filename route is gone: a MAC
 	// address is guessable and the response carries SIP passwords. Phones use

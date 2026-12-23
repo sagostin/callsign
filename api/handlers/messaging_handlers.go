@@ -6,6 +6,7 @@ import (
 	"callsign/services/messaging"
 	"callsign/utils/egress"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -79,6 +80,9 @@ func (h *Handler) SendMessage(c *fiber.Ctx) error {
 	// The sender must be one of the tenant's SMS numbers; the provider
 	// comes from it, not from the request.
 	dest, providerID, err := h.MsgManager.SenderNumber(tenantID, req.From)
+	if errors.Is(err, messaging.ErrNoConnector) {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "No messaging connector can send from this number. Ask your provider to set one up."})
+	}
 	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Send from one of this tenant's SMS numbers"})
 	}
@@ -109,6 +113,21 @@ func (h *Handler) SendMessage(c *fiber.Ctx) error {
 // =====================
 // Contacts
 // =====================
+
+// MessageEvents lists a message's history: queued, each send attempt,
+// every delivery report (applied or not), or its arrival.
+// GET /api/messaging/messages/:id/events
+func (h *Handler) MessageEvents(c *fiber.Ctx) error {
+	tenantID := middleware.GetTenantID(c)
+	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
+	var msg models.Message
+	if err := h.DB.Select("id").Where("id = ? AND tenant_id = ?", id, tenantID).First(&msg).Error; err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Message not found"})
+	}
+	var events []models.MessageEvent
+	h.DB.Where("message_id = ? AND tenant_id = ?", msg.ID, tenantID).Order("id").Limit(200).Find(&events)
+	return c.JSON(fiber.Map{"data": events})
+}
 
 func (h *Handler) ListContacts(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
