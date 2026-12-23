@@ -8,15 +8,25 @@ import (
 	"gorm.io/gorm"
 )
 
-// Which provider a tenant's work goes to. A tenant with "Send calls to
-// outside AI providers" off may only use profiles marked as running on the
-// operator's own servers (SPEECH_PROVIDERS_DESIGN.md section 3, step 4).
+// Which provider a tenant's work goes to (SPEECH_PROVIDERS_DESIGN.md
+// section 3):
+//
+//  1. The tenant's own provider in use, when its plan allows its own
+//     (allow_byok) and its calls may go outside (allow_third_party).
+//  2. Otherwise the system default, or, when the tenant's calls must stay
+//     on our servers and the default isn't one of ours, the first of ours
+//     that is on.
+//
+// A tenant's own provider that fails finishes the job on the system's only
+// when the tenant turned that on for it (FallbackToSystem).
 
 var (
 	// ErrNoOnPremProvider: outside providers are off and none of ours is set up.
 	ErrNoOnPremProvider = errors.New("This tenant's calls stay on our own servers, and no speech provider running on them is set up")
 	// ErrNoOnPremModel: the same, for language models.
 	ErrNoOnPremModel = errors.New("This tenant's calls stay on our own servers, and no language model running on them is set up")
+	// ErrBYOKOff: the plan doesn't let the tenant add its own providers.
+	ErrBYOKOff = errors.New("This tenant's plan doesn't allow its own AI providers")
 )
 
 // thirdPartyOK is whether a tenant's calls may go to an outside provider.
@@ -24,10 +34,26 @@ func thirdPartyOK(db *gorm.DB, tenantID uint) bool {
 	return models.TranscriptionSettingsFor(db, tenantID).AllowThirdParty
 }
 
-// SpeechProfileFor is the speech provider for a tenant's audio: the system
-// default, or, when the tenant's calls must stay on our servers and the
-// default isn't one of ours, the first of ours that is on.
+// ownOK is whether a tenant's own providers may take its calls.
+func ownOK(db *gorm.DB, tenantID uint) bool {
+	s := models.TranscriptionSettingsFor(db, tenantID)
+	return s.AllowBYOK && s.AllowThirdParty
+}
+
+// SpeechProfileFor is the speech provider for a tenant's audio.
 func SpeechProfileFor(db *gorm.DB, tenantID uint) (*models.SpeechProfile, error) {
+	if ownOK(db, tenantID) {
+		var p models.SpeechProfile
+		if db.Where("tenant_id = ? AND is_default = ? AND enabled = ?", tenantID, true, true).First(&p).Error == nil {
+			return &p, nil
+		}
+	}
+	return SystemSpeechProfileFor(db, tenantID)
+}
+
+// SystemSpeechProfileFor is the system's speech provider for a tenant: what
+// it uses without its own, and what its own falls back to.
+func SystemSpeechProfileFor(db *gorm.DB, tenantID uint) (*models.SpeechProfile, error) {
 	def, err := DefaultProfile(db)
 	if thirdPartyOK(db, tenantID) || (err == nil && def.OnPrem) {
 		return def, err
@@ -40,9 +66,19 @@ func SpeechProfileFor(db *gorm.DB, tenantID uint) (*models.SpeechProfile, error)
 	return &p, nil
 }
 
-// LLMProfileFor is the language model for a tenant's transcripts, chosen
-// the same way.
+// LLMProfileFor is the language model for a tenant's transcripts.
 func LLMProfileFor(db *gorm.DB, tenantID uint) (*models.LLMProfile, error) {
+	if ownOK(db, tenantID) {
+		var p models.LLMProfile
+		if db.Where("tenant_id = ? AND is_default = ? AND enabled = ?", tenantID, true, true).First(&p).Error == nil {
+			return &p, nil
+		}
+	}
+	return SystemLLMProfileFor(db, tenantID)
+}
+
+// SystemLLMProfileFor is the system's language model for a tenant.
+func SystemLLMProfileFor(db *gorm.DB, tenantID uint) (*models.LLMProfile, error) {
 	def, err := DefaultLLMProfile(db)
 	if thirdPartyOK(db, tenantID) || (err == nil && def.OnPrem) {
 		return def, err
@@ -53,4 +89,26 @@ func LLMProfileFor(db *gorm.DB, tenantID uint) (*models.LLMProfile, error) {
 		return nil, ErrNoOnPremModel
 	}
 	return &p, nil
+}
+
+// profileStillOK is whether a queued job may keep the profile it was given:
+// a system profile while the tenant's rules allow it, or the tenant's own
+// while its plan does. Otherwise the job takes the tenant's current one.
+func profileStillOK(db *gorm.DB, job *models.AIJob, owner *uint, onPrem bool) bool {
+	if owner != nil {
+		return *owner == job.TenantID && ownOK(db, job.TenantID)
+	}
+	return onPrem || thirdPartyOK(db, job.TenantID)
+}
+
+// fallBack moves a job from the tenant's failed provider to the system's,
+// as a fresh job with its full retries. It doesn't when the system's would
+// be over the plan's quota.
+func (w *Worker) fallBack(job *models.AIJob, src statusSetter, systemID uint, why string) {
+	msg := "The tenant's own provider failed (" + why + "), so the system's is trying"
+	w.DB.Model(job).Updates(map[string]interface{}{"state": models.AIJobQueued, "claimed_until": nil,
+		"next_run_at": w.Now(), "attempts": 0, "error": msg, "profile_id": systemID, "byok": false, "fell_back": true})
+	if src != nil {
+		src.setStatus(w.DB, models.AIJobQueued, msg)
+	}
 }

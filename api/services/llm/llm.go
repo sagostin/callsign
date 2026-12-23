@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"callsign/models"
+	"callsign/utils/egress"
 )
 
 // Request asks for a JSON answer that matches Schema.
@@ -122,6 +123,15 @@ func Host(p *models.LLMProfile) string {
 	return base
 }
 
+// httpClient is a profile's HTTP client. A tenant's own model goes
+// through the egress guard, so it can't reach the operator's network.
+func httpClient(tenantOwned bool, timeout time.Duration) *http.Client {
+	if tenantOwned {
+		return egress.Client(timeout)
+	}
+	return &http.Client{Timeout: timeout}
+}
+
 // config is a profile ready to call.
 type config struct {
 	base, key, authHeader, model string
@@ -146,7 +156,7 @@ func New(p *models.LLMProfile) (Client, error) {
 		timeout = 120 * time.Second
 	}
 	c := config{base: strings.TrimRight(base, "/"), key: models.OpenSecret(p.APIKeyEncrypted), authHeader: p.AuthHeader,
-		model: p.Model, timeout: timeout, client: &http.Client{Timeout: timeout}}
+		model: p.Model, timeout: timeout, client: httpClient(p.TenantID != nil, timeout)}
 	switch p.Format {
 	case models.LLMFormatOpenAIChat:
 		return &openAIChat{c}, nil

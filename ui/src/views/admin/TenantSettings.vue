@@ -46,6 +46,11 @@
           <FileTextIcon class="nav-icon" />
           <span>Email templates</span>
         </div>
+        <div v-if="isModuleEnabled('transcription')" class="nav-item" :class="{ active: activeSection === 'ai-providers' }"
+          @click="activeSection = 'ai-providers'">
+          <BotIcon class="nav-icon" />
+          <span>AI providers</span>
+        </div>
         <div v-if="isModuleEnabled('transcription')" class="nav-item" :class="{ active: activeSection === 'ai-summaries' }"
           @click="activeSection = 'ai-summaries'">
           <SparklesIcon class="nav-icon" />
@@ -312,6 +317,35 @@
         </div>
         <p class="panel-desc">The wording of the emails this tenant sends. Each one uses the system wording until you override it here. Each saves on its own, not with "Save All Changes".</p>
         <EmailTemplates />
+      </div>
+
+      <!-- AI PROVIDERS (bring your own key) -->
+      <div v-if="activeSection === 'ai-providers'" class="settings-panel">
+        <div class="panel-header">
+          <h3>AI providers</h3>
+        </div>
+        <p class="panel-desc">
+          Where this tenant's voicemail and call audio is transcribed, and its transcripts summarized. It uses the
+          system's providers unless you add your own here. Each saves on its own, not with "Save All Changes".
+        </p>
+        <section class="byok-section" aria-labelledby="byok-speech">
+          <div class="byok-head">
+            <h4 id="byok-speech">Transcription</h4>
+            <button class="btn-secondary" :disabled="ownSpeech?.byok && !ownSpeech.byok.allowed" @click="ownSpeech?.openForm()">
+              Add speech provider
+            </button>
+          </div>
+          <SpeechProviders ref="ownSpeech" scope="tenant" />
+        </section>
+        <section class="byok-section" aria-labelledby="byok-models">
+          <div class="byok-head">
+            <h4 id="byok-models">Language models</h4>
+            <button class="btn-secondary" :disabled="ownModels?.byok && !ownModels.byok.allowed" @click="ownModels?.openForm()">
+              Add language model
+            </button>
+          </div>
+          <LanguageModels ref="ownModels" scope="tenant" />
+        </section>
       </div>
 
       <!-- AI SUMMARY TEMPLATES -->
@@ -620,12 +654,14 @@ import {
   Palette as PaletteIcon, Shield as ShieldIcon, Gauge as GaugeIcon,
   ExternalLink as ExternalLinkIcon, Mail as MailIcon, Blocks as BlocksIcon,
   SlidersHorizontal as SlidersIcon, FileText as FileTextIcon, KeyRound as KeyRoundIcon, Webhook as WebhookIcon,
-  Sparkles as SparklesIcon
+  Sparkles as SparklesIcon, Bot as BotIcon
 } from 'lucide-vue-next'
 import LocationManager from './LocationManager.vue'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
 import EmailTemplates from '@/components/settings/EmailTemplates.vue'
 import SummaryTemplates from '@/components/settings/SummaryTemplates.vue'
+import SpeechProviders from '@/views/system/SpeechProviders.vue'
+import LanguageModels from '@/views/system/LanguageModels.vue'
 import ApiKeys from '@/components/settings/ApiKeys.vue'
 import Integrations from '@/components/settings/Integrations.vue'
 import Texting from '@/components/settings/Texting.vue'
@@ -695,6 +731,9 @@ const limits = ref({
 
 // Capability modules (voicemail, ...). Each change saves on its own.
 const { moduleState, loadModules, setModules, isModuleEnabled } = useModules()
+// The tenant's own provider panels, for their Add buttons.
+const ownSpeech = ref(null)
+const ownModels = ref(null)
 const savingModule = ref(null)
 
 // What the module would be without the tenant's own override.
@@ -1262,4 +1301,7 @@ input:checked + .slider:before { transform: translateX(20px); }
     margin: 16px 0;
   }
 }
+.byok-section { display: flex; flex-direction: column; gap: 12px; margin-top: 20px; }
+.byok-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.byok-head h4 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text-primary); }
 </style>

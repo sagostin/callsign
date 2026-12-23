@@ -1,13 +1,16 @@
 <template>
   <div class="sp">
-    <p class="sp-intro">
+    <p v-if="!tenant" class="sp-intro">
       Where CallSign sends audio to be turned into text, such as voicemail and call transcripts. The default serves every
       tenant. A self-hosted server that speaks one of these APIs works too: give its address.
     </p>
+    <ByokNote v-else :byok="byok" kind="speech" />
 
     <div v-if="loadError" class="sp-error" role="alert">{{ loadError }}</div>
     <p v-else-if="loaded && !profiles.length" class="sp-empty">
-      No speech providers yet. Add one with an API key, or the address of a self-hosted transcription server, then test it.
+      {{ tenant
+        ? 'No speech provider of your own. Add your account\'s API key to send this tenant\'s audio there instead.'
+        : 'No speech providers yet. Add one with an API key, or the address of a self-hosted transcription server, then test it.' }}
     </p>
 
     <article v-for="p in profiles" :key="p.id" class="sp-card" :class="{ off: !p.enabled }">
@@ -17,7 +20,8 @@
           <span class="sp-sub">{{ formatLabel(p.format) }} · {{ p.model || defaultModel(p.format) }} · {{ host(p) }}</span>
         </div>
         <div class="sp-badges">
-          <span v-if="p.is_default" class="badge badge-info">Default</span>
+          <span v-if="p.is_default" class="badge badge-info">{{ tenant ? 'In use' : 'Default' }}</span>
+          <span v-if="tenant && p.fallback_to_system" class="badge badge-neutral">Falls back to the system's</span>
           <span v-if="p.on_prem" class="badge badge-neutral">On our servers</span>
           <span v-if="!p.enabled" class="badge badge-neutral">Off</span>
           <span v-else-if="!p.last_tested_at" class="badge badge-neutral">Not tested</span>
@@ -51,7 +55,8 @@
           <button class="btn btn-secondary btn-sm" :disabled="testing === p.id" @click="test(p)">
             {{ testing === p.id ? 'Testing…' : 'Test' }}
           </button>
-          <button v-if="!p.is_default && p.enabled" class="btn btn-secondary btn-sm" @click="makeDefault(p)">Make default</button>
+          <button v-if="!p.is_default && p.enabled" class="btn btn-secondary btn-sm" @click="makeDefault(p)">{{ tenant ? 'Use for this tenant' : 'Make default' }}</button>
+          <button v-if="tenant && p.is_default" class="btn btn-secondary btn-sm" @click="useSystem">Use the system's instead</button>
           <button class="btn btn-secondary btn-sm" @click="openForm(p)">Edit</button>
           <button class="btn btn-secondary btn-sm" @click="toggle(p)">{{ p.enabled ? 'Turn off' : 'Turn on' }}</button>
           <button class="btn btn-secondary btn-sm sp-danger" @click="remove(p)">Delete</button>
@@ -81,7 +86,7 @@
             <label class="ff-label" for="sp-url">API address <span class="ff-opt">optional</span></label>
             <input id="sp-url" v-model.trim="form.base_url" class="input-field" :placeholder="currentFormat?.default_url"
               spellcheck="false" aria-describedby="sp-url-hint" />
-            <p id="sp-url-hint" class="ff-hint">Empty uses {{ currentFormat?.default_url }}. For a self-hosted server, its address up to the API's paths (often ending in <code>/v1</code>).</p>
+            <p id="sp-url-hint" class="ff-hint">Empty uses {{ currentFormat?.default_url }}. For a self-hosted server, its address up to the API's paths (often ending in <code>/v1</code>).<template v-if="tenant"> It must be reachable on the internet.</template></p>
           </div>
           <div class="ff">
             <label class="ff-label" for="sp-key">API key <span v-if="form.has_api_key || form.base_url" class="ff-opt">optional</span></label>
@@ -106,7 +111,17 @@
               <p id="sp-lang-hint" class="ff-hint">A code such as <code>en</code>. Empty detects it.</p>
             </div>
           </div>
-          <label class="form-check">
+          <label v-if="tenant" class="form-check">
+            <input v-model="form.fallback_to_system" type="checkbox" />
+            <span class="form-check-text">
+              <span class="form-check-title">If it fails, use the system's</span>
+              <span class="form-check-desc">
+                When this account turns a call down or stops answering, the system's provider finishes the job, and it
+                counts against the plan. Off, this tenant's calls go only here.
+              </span>
+            </span>
+          </label>
+          <label v-else class="form-check">
             <input v-model="form.on_prem" type="checkbox" />
             <span class="form-check-text">
               <span class="form-check-title">Runs on our own servers</span>
@@ -148,8 +163,17 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+
+// scope "tenant" is a tenant's own providers (Tenant Settings → AI
+// providers); "system" the ones every tenant can use.
+const props = defineProps({ scope: { type: String, default: 'system' } })
+const tenant = computed(() => props.scope === 'tenant')
+const api = computed(() => (tenant.value ? tenantSettingsAPI : systemAPI))
+// For a tenant: whether its plan allows its own, and what it uses without.
+const byok = ref(null)
 import { X as XIcon } from 'lucide-vue-next'
-import { systemAPI } from '../../services/api'
+import ByokNote from '../../components/settings/ByokNote.vue'
+import { systemAPI, tenantSettingsAPI } from '../../services/api'
 
 const loaded = ref(false)
 const loadError = ref('')
@@ -175,9 +199,10 @@ const errText = (e) => e?.response?.data?.error || e?.message || 'Something went
 
 const load = async () => {
   try {
-    const res = await systemAPI.listSpeechProfiles()
+    const res = await api.value.listSpeechProfiles()
     profiles.value = res.data || []
     formats.value = res._meta?.formats || []
+    byok.value = res._meta?.byok || null
     loadError.value = ''
   } catch (e) {
     loadError.value = errText(e)
@@ -190,9 +215,9 @@ const openForm = (p) => {
   formError.value = ''
   form.value = p
     ? { id: p.id, name: p.name, format: p.format, base_url: p.base_url, api_key: '', clear_api_key: false, has_api_key: p.has_api_key,
-        model: p.model, language: p.language, max_file_mb: p.max_file_mb, timeout_sec: p.timeout_sec, on_prem: p.on_prem, azure: p.auth_header === 'api-key' }
+        model: p.model, language: p.language, max_file_mb: p.max_file_mb, timeout_sec: p.timeout_sec, on_prem: p.on_prem, fallback_to_system: p.fallback_to_system, azure: p.auth_header === 'api-key' }
     : { id: null, name: '', format: formats.value[0]?.key || 'openai', base_url: '', api_key: '', clear_api_key: false, has_api_key: false,
-        model: '', language: '', max_file_mb: 25, timeout_sec: 120, on_prem: false, azure: false }
+        model: '', language: '', max_file_mb: 25, timeout_sec: 120, on_prem: false, fallback_to_system: false, azure: false }
 }
 
 const save = async () => {
@@ -200,11 +225,11 @@ const save = async () => {
   saving.value = true
   formError.value = ''
   const body = { name: f.name, format: f.format, base_url: f.base_url, api_key: f.api_key, clear_api_key: f.clear_api_key,
-    model: f.model, language: f.language, max_file_mb: f.max_file_mb, timeout_sec: f.timeout_sec, on_prem: f.on_prem,
+    model: f.model, language: f.language, max_file_mb: f.max_file_mb, timeout_sec: f.timeout_sec, on_prem: f.on_prem, fallback_to_system: f.fallback_to_system,
     auth_header: f.format === 'openai' && f.azure ? 'api-key' : '' }
   try {
-    if (f.id) await systemAPI.updateSpeechProfile(f.id, body)
-    else await systemAPI.createSpeechProfile(body)
+    if (f.id) await api.value.updateSpeechProfile(f.id, body)
+    else await api.value.createSpeechProfile(body)
     delete results.value[f.id]
     form.value = null
     await load()
@@ -218,7 +243,7 @@ const save = async () => {
 const test = async (p) => {
   testing.value = p.id
   try {
-    const res = await systemAPI.testSpeechProfile(p.id)
+    const res = await api.value.testSpeechProfile(p.id)
     results.value = { ...results.value, [p.id]: res.data }
     await load()
   } catch (e) {
@@ -228,20 +253,23 @@ const test = async (p) => {
   }
 }
 
+const useSystem = async () => {
+  try { await api.value.useSystemSpeechProfile(); await load() } catch (e) { loadError.value = errText(e) }
+}
 const makeDefault = async (p) => {
-  try { await systemAPI.makeDefaultSpeechProfile(p.id); await load() } catch (e) { loadError.value = errText(e) }
+  try { await api.value.makeDefaultSpeechProfile(p.id); await load() } catch (e) { loadError.value = errText(e) }
 }
 const toggle = async (p) => {
-  try { await systemAPI.updateSpeechProfile(p.id, { enabled: !p.enabled }); await load() } catch (e) { loadError.value = errText(e) }
+  try { await api.value.updateSpeechProfile(p.id, { enabled: !p.enabled }); await load() } catch (e) { loadError.value = errText(e) }
 }
 const remove = async (p) => {
-  const note = p.is_default && profiles.value.length > 1 ? ' The oldest other provider becomes the default.' : ''
+  const note = tenant.value ? (p.is_default ? " This tenant's calls go back to the system's." : '') : p.is_default && profiles.value.length > 1 ? ' The oldest other provider becomes the default.' : ''
   if (!confirm(`Delete the speech provider "${p.name}"?${note}`)) return
-  try { await systemAPI.deleteSpeechProfile(p.id); await load() } catch (e) { loadError.value = errText(e) }
+  try { await api.value.deleteSpeechProfile(p.id); await load() } catch (e) { loadError.value = errText(e) }
 }
 
 onMounted(load)
-defineExpose({ openForm })
+defineExpose({ openForm, byok })
 </script>
 
 <style scoped>

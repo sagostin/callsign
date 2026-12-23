@@ -43,6 +43,10 @@ type LLMProfile struct {
 	// OnPrem marks a model that runs on the operator's own servers, for
 	// tenants that mustn't send calls to a third party.
 	OnPrem bool `json:"on_prem"`
+	// FallbackToSystem: a tenant's own provider whose call fails lets the
+	// job finish on the system's provider. Off, the tenant's calls go only
+	// where it chose.
+	FallbackToSystem bool `json:"fallback_to_system"`
 
 	LastTestedAt  *time.Time `json:"last_tested_at,omitempty"`
 	LastTestOK    bool       `json:"last_test_ok"`

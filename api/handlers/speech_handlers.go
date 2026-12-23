@@ -10,6 +10,7 @@ import (
 
 	"callsign/models"
 	"callsign/services/speech"
+	"callsign/utils/egress"
 
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
@@ -38,9 +39,11 @@ type speechProfileIn struct {
 	MaxFileMB  *int    `json:"max_file_mb"`
 	Enabled    *bool   `json:"enabled"`
 	OnPrem     *bool   `json:"on_prem"`
+	// FallbackToSystem: tenant providers only.
+	FallbackToSystem *bool `json:"fallback_to_system"`
 }
 
-func (in *speechProfileIn) apply(p *models.SpeechProfile) string {
+func (in *speechProfileIn) apply(p *models.SpeechProfile, owner *uint) string {
 	if in.Name != nil {
 		p.Name = strings.TrimSpace(*in.Name)
 	}
@@ -104,25 +107,39 @@ func (in *speechProfileIn) apply(p *models.SpeechProfile) string {
 	if in.Enabled != nil {
 		p.Enabled = *in.Enabled
 	}
-	if in.OnPrem != nil {
-		p.OnPrem = *in.OnPrem
+	if owner == nil {
+		if in.OnPrem != nil {
+			p.OnPrem = *in.OnPrem
+		}
+		return ""
+	}
+	// A tenant's own provider: never "ours", an address the egress rules
+	// allow, and whether its jobs may fall back to the system's.
+	p.OnPrem = false
+	if in.FallbackToSystem != nil {
+		p.FallbackToSystem = *in.FallbackToSystem
+	}
+	if p.BaseURL != "" {
+		if err := egress.CheckURL(p.BaseURL); err != nil {
+			return "That API address can't be used: " + err.Error()
+		}
 	}
 	return ""
 }
 
-func (h *Handler) systemSpeechProfile(c *fiber.Ctx) (*models.SpeechProfile, error) {
+func (h *Handler) speechProfileOf(c *fiber.Ctx, owner *uint) (*models.SpeechProfile, error) {
 	id, _ := strconv.Atoi(c.Params("id"))
 	var p models.SpeechProfile
-	if h.DB.Where("id = ? AND tenant_id IS NULL", id).First(&p).Error != nil {
+	if ownedBy(h.DB, owner).Where("id = ?", id).First(&p).Error != nil {
 		return nil, c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Speech provider not found"})
 	}
 	return &p, nil
 }
 
-// ListSpeechProfiles: GET /system/speech-profiles
-func (h *Handler) ListSpeechProfiles(c *fiber.Ctx) error {
+// listSpeechProfiles backs GET /system/speech-profiles and /api/tenant/speech-profiles
+func (h *Handler) listSpeechProfiles(c *fiber.Ctx, owner *uint) error {
 	var rows []models.SpeechProfile
-	h.DB.Where("tenant_id IS NULL").Order("is_default DESC, name").Find(&rows)
+	ownedBy(h.DB, owner).Order("is_default DESC, name").Find(&rows)
 	out := make([]speechProfileView, len(rows))
 	for i := range rows {
 		out[i] = speechView(&rows[i])
@@ -130,19 +147,19 @@ func (h *Handler) ListSpeechProfiles(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": out, "formats": speech.Formats})
 }
 
-// CreateSpeechProfile: POST /system/speech-profiles. The first one
+// createSpeechProfile backs POST /system/speech-profiles and /api/tenant/speech-profiles. The first one
 // becomes the default.
-func (h *Handler) CreateSpeechProfile(c *fiber.Ctx) error {
+func (h *Handler) createSpeechProfile(c *fiber.Ctx, owner *uint) error {
 	var in speechProfileIn
 	if err := c.BodyParser(&in); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
-	p := models.SpeechProfile{Enabled: true}
-	if msg := in.apply(&p); msg != "" {
+	p := models.SpeechProfile{Enabled: true, TenantID: owner}
+	if msg := in.apply(&p, owner); msg != "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 	var n int64
-	h.DB.Model(&models.SpeechProfile{}).Where("tenant_id IS NULL").Count(&n)
+	ownedBy(h.DB.Model(&models.SpeechProfile{}), owner).Count(&n)
 	p.IsDefault = n == 0
 	if err := h.DB.Create(&p).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save the speech provider"})
@@ -150,9 +167,9 @@ func (h *Handler) CreateSpeechProfile(c *fiber.Ctx) error {
 	return c.Status(http.StatusCreated).JSON(speechView(&p))
 }
 
-// UpdateSpeechProfile: PUT /system/speech-profiles/:id
-func (h *Handler) UpdateSpeechProfile(c *fiber.Ctx) error {
-	p, err := h.systemSpeechProfile(c)
+// updateSpeechProfile backs PUT /system/speech-profiles/:id and /api/tenant/speech-profiles/:id
+func (h *Handler) updateSpeechProfile(c *fiber.Ctx, owner *uint) error {
+	p, err := h.speechProfileOf(c, owner)
 	if p == nil {
 		return err
 	}
@@ -160,7 +177,7 @@ func (h *Handler) UpdateSpeechProfile(c *fiber.Ctx) error {
 	if err := c.BodyParser(&in); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
-	if msg := in.apply(p); msg != "" {
+	if msg := in.apply(p, owner); msg != "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 	if err := h.DB.Save(p).Error; err != nil {
@@ -169,14 +186,14 @@ func (h *Handler) UpdateSpeechProfile(c *fiber.Ctx) error {
 	return c.JSON(speechView(p))
 }
 
-// MakeDefaultSpeechProfile: POST /system/speech-profiles/:id/default
-func (h *Handler) MakeDefaultSpeechProfile(c *fiber.Ctx) error {
-	p, err := h.systemSpeechProfile(c)
+// makeDefaultSpeechProfile backs POST /system/speech-profiles/:id/default and /api/tenant/speech-profiles/:id/default
+func (h *Handler) makeDefaultSpeechProfile(c *fiber.Ctx, owner *uint) error {
+	p, err := h.speechProfileOf(c, owner)
 	if p == nil {
 		return err
 	}
 	err = h.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&models.SpeechProfile{}).Where("tenant_id IS NULL AND id <> ?", p.ID).Update("is_default", false).Error; err != nil {
+		if err := ownedBy(tx.Model(&models.SpeechProfile{}), owner).Where("id <> ?", p.ID).Update("is_default", false).Error; err != nil {
 			return err
 		}
 		return tx.Model(p).Update("is_default", true).Error
@@ -187,27 +204,29 @@ func (h *Handler) MakeDefaultSpeechProfile(c *fiber.Ctx) error {
 	return c.JSON(speechView(p))
 }
 
-// DeleteSpeechProfile: DELETE /system/speech-profiles/:id. Deleting the
+// deleteSpeechProfile backs DELETE /system/speech-profiles/:id and /api/tenant/speech-profiles/:id. Deleting the
 // default makes the oldest remaining profile the default.
-func (h *Handler) DeleteSpeechProfile(c *fiber.Ctx) error {
-	p, err := h.systemSpeechProfile(c)
+func (h *Handler) deleteSpeechProfile(c *fiber.Ctx, owner *uint) error {
+	p, err := h.speechProfileOf(c, owner)
 	if p == nil {
 		return err
 	}
 	h.DB.Delete(p)
-	if p.IsDefault {
+	// A tenant's in-use provider isn't replaced by another of its own:
+	// its calls go back to the system's, which it already knows about.
+	if p.IsDefault && owner == nil {
 		var next models.SpeechProfile
-		if h.DB.Where("tenant_id IS NULL").Order("id").First(&next).Error == nil {
+		if ownedBy(h.DB, nil).Order("id").First(&next).Error == nil {
 			h.DB.Model(&next).Update("is_default", true)
 		}
 	}
 	return c.SendStatus(http.StatusNoContent)
 }
 
-// TestSpeechProfile: POST /system/speech-profiles/:id/test. Sends a
+// testSpeechProfile backs POST /system/speech-profiles/:id/test and /api/tenant/speech-profiles/:id/test. Sends a
 // short spoken sample through the profile and shows what came back.
-func (h *Handler) TestSpeechProfile(c *fiber.Ctx) error {
-	p, err := h.systemSpeechProfile(c)
+func (h *Handler) testSpeechProfile(c *fiber.Ctx, owner *uint) error {
+	p, err := h.speechProfileOf(c, owner)
 	if p == nil {
 		return err
 	}

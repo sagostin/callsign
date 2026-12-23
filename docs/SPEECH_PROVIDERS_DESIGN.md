@@ -1,6 +1,6 @@
 # Speech providers: transcription (STT) and AI summaries at system and tenant level — 2026-12-21 (summaries and modes added 2026-12-23)
 
-**Status:** steps 1 to 6 of section 9 are built (T1 to T5b, 2026-12-23, notes there), except recording on demand during a call; the rest is design.
+**Status:** steps 1 to 7 of section 9 are built (T1 to T5b and step 7, 2026-12-23, notes there), except recording on demand during a call and system profile sharing; the rest is design.
 **Related:** `docs/INTEGRATIONS_DESIGN.md` (events, connectors, encrypted secrets), `docs/FEATURE_PARITY_PLAN.md` (modules 2.1, settings inheritance 2.2).
 
 ## 0. Summary
@@ -338,6 +338,31 @@ Real-time transcripts for agent assist, live captions in the operator panel, and
    >   - A system lock kept the tenant from turning outside providers back on.
    >   - Not checked in a browser (the pane is signed out).
 7. Tenant BYOK UI for both kinds of profile, and the fallback chain.
+   > **Built (step 7, 2026-12-23):**
+   > - **Tenant profiles:** a tenant adds its own speech providers and language models under Tenant Settings → AI providers (`TenantID` set on the same tables). The form, key handling and Test button are the system's.
+   >   - The tenant's first one is put in use. "Use for this tenant" picks another, and "Use the system's instead" keeps it unused.
+   >   - Deleting the one in use sends calls back to the system's, never to another of the tenant's.
+   >   - The page says what the tenant uses without its own ("System Llama (127.0.0.1)").
+   > - **Choosing (section 3):** the tenant's own one in use, when the plan's `allow_byok` and the tenant's `allow_third_party` are both on; otherwise the system's (steps 2 and 4). One choice per kind of profile, for voicemail and recordings both; per-use pickers aren't built.
+   >   - A queued job whose profile may no longer be used (the plan turned BYOK off, or outside providers off) takes the tenant's current one when it runs.
+   > - **Plan switch:** `transcription.allow_byok` ("Tenants can use their own AI providers", plan, default on).
+   >   - Off, tenants can't add or change their own (403), and their own aren't used.
+   >   - They can still list and delete them, and the page says why they're unused.
+   > - **Quotas:** jobs on a tenant's own provider are marked `byok`. They skip the plan's minutes and summaries quotas and aren't counted in them or in Usage & Limits, and their `billed_sec` is 0.
+   > - **Fallback chain:** a tenant profile's "If it fails, use the system's" (`fallback_to_system`, off by default).
+   >   - When the tenant's provider fails for good (an HTTP 4xx, a refusal, an over-long answer, a file too large) or its last retry fails, the job moves to the system's provider as a fresh job with its full retries.
+   >   - The job is marked `fell_back`, its source says "The tenant's own provider failed (…), so the system's is trying", and it counts against the plan.
+   >   - It doesn't fall back when the system's would be over the quota.
+   >   - Off, the tenant's calls go only where it chose.
+   > - **Egress (section 2):** a tenant profile's address must pass the egress rules (`utils/egress`) when saved. Its calls use the guarded client, which checks the address actually dialled, so a hostname that resolves to a private address is refused too. System admins can allow ranges with `EGRESS_ALLOWED_CIDRS`. A tenant can't mark its profile as running on our servers.
+   > - **API:** `/api/tenant/speech-profiles` and `/api/tenant/llm-profiles`: list (with a `byok` block: `allowed`, `third_party`, the system's provider), create, update, delete, `POST /:id/default` and `DELETE /default`, and `POST /:id/test`. Tenant admins only, with the transcription module on.
+   > - **Not built:** system profile sharing (`SharedWith`), per-use profile pickers, the plan editor's own fields (the settings show under the plan's Transcription settings), and per-profile usage.
+   > - **Tested live** on the test stack:
+   >   - A tenant model at `127.0.0.1` was refused when saved.
+   >   - One at `host.docker.internal` (192.168.65.254) saved, but its Test was refused at the connection.
+   >   - With "use the system's" on, a summary on a tenant model whose host didn't resolve moved to the system's model after its last retry (pushed forward in the database), finished there, and counted 1 summary.
+   >   - With `allow_byok` off at the system, the tenant couldn't add one, and summaries went to the system's.
+   >   - The key was never returned.
 8. The TTS service reads profiles.
 9. Live transcription (section 7).
 

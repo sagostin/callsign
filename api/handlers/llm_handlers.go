@@ -12,6 +12,7 @@ import (
 
 	"callsign/models"
 	"callsign/services/llm"
+	"callsign/utils/egress"
 
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
@@ -39,9 +40,11 @@ type llmProfileIn struct {
 	TimeoutSec     *int    `json:"timeout_sec"`
 	Enabled        *bool   `json:"enabled"`
 	OnPrem         *bool   `json:"on_prem"`
+	// FallbackToSystem: tenant models only.
+	FallbackToSystem *bool `json:"fallback_to_system"`
 }
 
-func (in *llmProfileIn) apply(p *models.LLMProfile) string {
+func (in *llmProfileIn) apply(p *models.LLMProfile, owner *uint) string {
 	if in.Name != nil {
 		p.Name = strings.TrimSpace(*in.Name)
 	}
@@ -99,25 +102,39 @@ func (in *llmProfileIn) apply(p *models.LLMProfile) string {
 	if in.Enabled != nil {
 		p.Enabled = *in.Enabled
 	}
-	if in.OnPrem != nil {
-		p.OnPrem = *in.OnPrem
+	if owner == nil {
+		if in.OnPrem != nil {
+			p.OnPrem = *in.OnPrem
+		}
+		return ""
+	}
+	// A tenant's own model: never "ours", an address the egress rules
+	// allow, and whether its jobs may fall back to the system's.
+	p.OnPrem = false
+	if in.FallbackToSystem != nil {
+		p.FallbackToSystem = *in.FallbackToSystem
+	}
+	if p.BaseURL != "" {
+		if err := egress.CheckURL(p.BaseURL); err != nil {
+			return "That API address can't be used: " + err.Error()
+		}
 	}
 	return ""
 }
 
-func (h *Handler) systemLLMProfile(c *fiber.Ctx) (*models.LLMProfile, error) {
+func (h *Handler) llmProfileOf(c *fiber.Ctx, owner *uint) (*models.LLMProfile, error) {
 	id, _ := strconv.Atoi(c.Params("id"))
 	var p models.LLMProfile
-	if h.DB.Where("id = ? AND tenant_id IS NULL", id).First(&p).Error != nil {
+	if ownedBy(h.DB, owner).Where("id = ?", id).First(&p).Error != nil {
 		return nil, c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Language model not found"})
 	}
 	return &p, nil
 }
 
-// ListLLMProfiles: GET /system/llm-profiles
-func (h *Handler) ListLLMProfiles(c *fiber.Ctx) error {
+// listLLMProfiles backs GET /system/llm-profiles and /api/tenant/llm-profiles
+func (h *Handler) listLLMProfiles(c *fiber.Ctx, owner *uint) error {
 	var rows []models.LLMProfile
-	h.DB.Where("tenant_id IS NULL").Order("is_default DESC, name").Find(&rows)
+	ownedBy(h.DB, owner).Order("is_default DESC, name").Find(&rows)
 	out := make([]llmProfileView, len(rows))
 	for i := range rows {
 		out[i] = llmView(&rows[i])
@@ -125,19 +142,19 @@ func (h *Handler) ListLLMProfiles(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": out, "formats": llm.Formats})
 }
 
-// CreateLLMProfile: POST /system/llm-profiles. The first one becomes the
+// createLLMProfile backs POST /system/llm-profiles and /api/tenant/llm-profiles. The first one becomes the
 // default.
-func (h *Handler) CreateLLMProfile(c *fiber.Ctx) error {
+func (h *Handler) createLLMProfile(c *fiber.Ctx, owner *uint) error {
 	var in llmProfileIn
 	if err := c.BodyParser(&in); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
-	p := models.LLMProfile{Enabled: true}
-	if msg := in.apply(&p); msg != "" {
+	p := models.LLMProfile{Enabled: true, TenantID: owner}
+	if msg := in.apply(&p, owner); msg != "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 	var n int64
-	h.DB.Model(&models.LLMProfile{}).Where("tenant_id IS NULL").Count(&n)
+	ownedBy(h.DB.Model(&models.LLMProfile{}), owner).Count(&n)
 	p.IsDefault = n == 0
 	if err := h.DB.Create(&p).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save the language model"})
@@ -145,9 +162,9 @@ func (h *Handler) CreateLLMProfile(c *fiber.Ctx) error {
 	return c.Status(http.StatusCreated).JSON(llmView(&p))
 }
 
-// UpdateLLMProfile: PUT /system/llm-profiles/:id
-func (h *Handler) UpdateLLMProfile(c *fiber.Ctx) error {
-	p, err := h.systemLLMProfile(c)
+// updateLLMProfile backs PUT /system/llm-profiles/:id and /api/tenant/llm-profiles/:id
+func (h *Handler) updateLLMProfile(c *fiber.Ctx, owner *uint) error {
+	p, err := h.llmProfileOf(c, owner)
 	if p == nil {
 		return err
 	}
@@ -155,7 +172,7 @@ func (h *Handler) UpdateLLMProfile(c *fiber.Ctx) error {
 	if err := c.BodyParser(&in); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
-	if msg := in.apply(p); msg != "" {
+	if msg := in.apply(p, owner); msg != "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 	if err := h.DB.Save(p).Error; err != nil {
@@ -164,14 +181,14 @@ func (h *Handler) UpdateLLMProfile(c *fiber.Ctx) error {
 	return c.JSON(llmView(p))
 }
 
-// MakeDefaultLLMProfile: POST /system/llm-profiles/:id/default
-func (h *Handler) MakeDefaultLLMProfile(c *fiber.Ctx) error {
-	p, err := h.systemLLMProfile(c)
+// makeDefaultLLMProfile backs POST /system/llm-profiles/:id/default and /api/tenant/llm-profiles/:id/default
+func (h *Handler) makeDefaultLLMProfile(c *fiber.Ctx, owner *uint) error {
+	p, err := h.llmProfileOf(c, owner)
 	if p == nil {
 		return err
 	}
 	err = h.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&models.LLMProfile{}).Where("tenant_id IS NULL AND id <> ?", p.ID).Update("is_default", false).Error; err != nil {
+		if err := ownedBy(tx.Model(&models.LLMProfile{}), owner).Where("id <> ?", p.ID).Update("is_default", false).Error; err != nil {
 			return err
 		}
 		return tx.Model(p).Update("is_default", true).Error
@@ -183,28 +200,30 @@ func (h *Handler) MakeDefaultLLMProfile(c *fiber.Ctx) error {
 	return c.JSON(llmView(p))
 }
 
-// DeleteLLMProfile: DELETE /system/llm-profiles/:id. Deleting the default
+// deleteLLMProfile backs DELETE /system/llm-profiles/:id and /api/tenant/llm-profiles/:id. Deleting the default
 // makes the oldest remaining profile the default.
-func (h *Handler) DeleteLLMProfile(c *fiber.Ctx) error {
-	p, err := h.systemLLMProfile(c)
+func (h *Handler) deleteLLMProfile(c *fiber.Ctx, owner *uint) error {
+	p, err := h.llmProfileOf(c, owner)
 	if p == nil {
 		return err
 	}
 	h.DB.Delete(p)
-	if p.IsDefault {
+	// A tenant's in-use model isn't replaced by another of its own: its
+	// calls go back to the system's.
+	if p.IsDefault && owner == nil {
 		var next models.LLMProfile
-		if h.DB.Where("tenant_id IS NULL").Order("id").First(&next).Error == nil {
+		if ownedBy(h.DB, nil).Order("id").First(&next).Error == nil {
 			h.DB.Model(&next).Update("is_default", true)
 		}
 	}
 	return c.SendStatus(http.StatusNoContent)
 }
 
-// TestLLMProfile: POST /system/llm-profiles/:id/test. Summarizes a short
+// testLLMProfile backs POST /system/llm-profiles/:id/test and /api/tenant/llm-profiles/:id/test. Summarizes a short
 // made-up call through the profile and shows the answer, the time taken
 // and the tokens.
-func (h *Handler) TestLLMProfile(c *fiber.Ctx) error {
-	p, err := h.systemLLMProfile(c)
+func (h *Handler) testLLMProfile(c *fiber.Ctx, owner *uint) error {
+	p, err := h.llmProfileOf(c, owner)
 	if p == nil {
 		return err
 	}

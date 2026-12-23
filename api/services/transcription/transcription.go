@@ -98,8 +98,8 @@ func RecordingAvailability(db *gorm.DB, tenantID uint) Availability {
 func MinutesUsed(db *gorm.DB, tenantID uint, now time.Time) float64 {
 	start := time.Date(now.UTC().Year(), now.UTC().Month(), 1, 0, 0, 0, 0, time.UTC)
 	var secs float64
-	db.Model(&models.AIJob{}).Where("tenant_id = ? AND kind = ? AND created_at >= ? AND state IN ?",
-		tenantID, models.AIJobTranscribe, start, []string{models.AIJobRunning, models.AIJobDone}).
+	db.Model(&models.AIJob{}).Where("tenant_id = ? AND kind = ? AND created_at >= ? AND state IN ? AND byok = ?",
+		tenantID, models.AIJobTranscribe, start, []string{models.AIJobRunning, models.AIJobDone}, false).
 		Select("COALESCE(SUM(billed_sec), 0)").Scan(&secs)
 	return secs / 60
 }
@@ -171,13 +171,13 @@ func Enqueue(db *gorm.DB, r Request) (*models.AIJob, error) {
 	now := time.Now()
 	job := &models.AIJob{TenantID: r.TenantID, Kind: models.AIJobTranscribe, SourceType: r.SourceType,
 		SourceID: r.SourceID, ProfileID: &profile.ID, Trigger: r.Trigger, RequestedBy: r.RequestedBy,
-		State: models.AIJobQueued, NextRunAt: &now}
+		State: models.AIJobQueued, NextRunAt: &now, BYOK: profile.TenantID != nil}
 
 	var refusal error
 	switch {
 	case src.audioSecs() < minAudioSecs:
 		refusal = ErrTooShort
-	case overQuota(db, r.TenantID, src.estimatedSecs(), now):
+	case !job.BYOK && overQuota(db, r.TenantID, src.estimatedSecs(), now):
 		refusal = ErrQuota
 	}
 	if refusal != nil {

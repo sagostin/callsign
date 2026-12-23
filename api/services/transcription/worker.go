@@ -132,13 +132,34 @@ func (w *Worker) Run(ctx context.Context, job *models.AIJob) {
 	for _, t := range tracks {
 		billed += t.secs
 	}
-	w.DB.Model(job).Updates(map[string]interface{}{"billed_sec": billed, "profile_id": profile.ID})
-	job.BilledSec, job.ProfileID = billed, &profile.ID
+	byok := profile.TenantID != nil
+	if byok {
+		billed = 0 // the tenant pays its provider
+	}
+	w.DB.Model(job).Updates(map[string]interface{}{"billed_sec": billed, "profile_id": profile.ID, "byok": byok})
+	job.BilledSec, job.ProfileID, job.BYOK = billed, &profile.ID, byok
+	// fail handles a failed call: on the tenant's own provider, when it
+	// won't be retried and the tenant allows it, the job moves to the
+	// system's.
+	fail := func(msg string, permanent bool) {
+		if byok && profile.FallbackToSystem && (permanent || job.Attempts > len(retryAfter)) {
+			sys, err := SystemSpeechProfileFor(w.DB, job.TenantID)
+			if err == nil && !overQuota(w.DB, job.TenantID, src.estimatedSecs(), w.Now()) {
+				w.fallBack(job, src, sys.ID, msg)
+				return
+			}
+		}
+		if permanent {
+			w.finish(job, src, models.AIJobFailed, msg)
+			return
+		}
+		w.retryOrFail(job, src, msg)
+	}
 	src.setStatus(w.DB, models.AIJobRunning, "")
 
 	t, err := speech.New(profile)
 	if err != nil {
-		w.finish(job, src, models.AIJobFailed, err.Error())
+		fail(err.Error(), true)
 		return
 	}
 	timeout := time.Duration(profile.TimeoutSec)*time.Second + 10*time.Second
@@ -152,14 +173,11 @@ func (w *Worker) Run(ctx context.Context, job *models.AIJob) {
 		cancel()
 		var perr *speech.Error
 		switch {
-		case errors.Is(err, speech.ErrTooLarge):
-			w.finish(job, src, models.AIJobFailed, err.Error())
-			return
-		case errors.As(err, &perr) && perr.Permanent():
-			w.finish(job, src, models.AIJobFailed, err.Error())
+		case errors.Is(err, speech.ErrTooLarge), errors.As(err, &perr) && perr.Permanent():
+			fail(err.Error(), true)
 			return
 		case err != nil:
-			w.retryOrFail(job, src, err.Error())
+			fail(err.Error(), false)
 			return
 		}
 		results[i] = res
@@ -238,9 +256,12 @@ func (w *Worker) profileFor(job *models.AIJob) (*models.SpeechProfile, error) {
 	if job.ProfileID != nil {
 		var p models.SpeechProfile
 		if w.DB.Where("id = ? AND enabled = ?", *job.ProfileID, true).First(&p).Error == nil &&
-			(p.OnPrem || thirdPartyOK(w.DB, job.TenantID)) {
+			profileStillOK(w.DB, job, p.TenantID, p.OnPrem) {
 			return &p, nil
 		}
+	}
+	if job.FellBack {
+		return SystemSpeechProfileFor(w.DB, job.TenantID)
 	}
 	return SpeechProfileFor(w.DB, job.TenantID)
 }
