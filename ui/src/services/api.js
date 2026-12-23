@@ -464,6 +464,10 @@ export const messagingNumbersAPI = {
     listAssignments: (id) => api.get(`/messaging/numbers/${id}/assignments`),
     assignNumber: (id, data) => api.post(`/messaging/numbers/${id}/assignments`, data),
     unassignNumber: (id, assignId) => api.delete(`/messaging/numbers/${id}/assignments/${assignId}`),
+    getSettings: () => api.get('/messaging/settings'),
+    updateSettings: (data) => api.put('/messaging/settings', data),
+    listOptOuts: (params) => api.get('/messaging/opt-outs', { params }),
+    deleteOptOut: (id) => api.delete(`/messaging/opt-outs/${id}`),
 }
 
 // =====================

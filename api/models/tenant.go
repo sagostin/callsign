@@ -82,6 +82,13 @@ type TenantProfile struct {
 	MaxFaxServers     int `json:"max_fax_servers" gorm:"default:-1"`
 	MaxUsers          int `json:"max_users" gorm:"default:-1"`
 
+	// Texts sent (each queued text counts once, whatever its length),
+	// per minute, per day and per calendar month in the tenant's time
+	// zone. -1 = unlimited.
+	MaxTextsMinute int `json:"max_texts_minute" gorm:"default:-1"`
+	MaxTextsDay    int `json:"max_texts_day" gorm:"default:-1"`
+	MaxTextsMonth  int `json:"max_texts_month" gorm:"default:-1"`
+
 	// Call recording settings
 	RecordingEnabled   bool `json:"recording_enabled" gorm:"default:true"`
 	RecordingStorage   int  `json:"recording_storage_gb" gorm:"default:10"` // GB

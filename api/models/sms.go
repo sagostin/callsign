@@ -160,8 +160,11 @@ type MessagingProvider struct {
 	PhoneNumbers pq.StringArray `json:"phone_numbers" gorm:"type:text[]"`
 
 	// Rate limiting
-	RateLimitPerSecond int `json:"rate_limit_per_second" gorm:"default:10"`
-	RateLimitPerMinute int `json:"rate_limit_per_minute" gorm:"default:100"`
+	// HandlesOptOut: the carrier answers STOP, START and HELP itself, so
+	// CallSign records opt-outs but sends no replies of its own.
+	HandlesOptOut      bool `json:"handles_opt_out" gorm:"default:false"`
+	RateLimitPerSecond int  `json:"rate_limit_per_second" gorm:"default:10"`
+	RateLimitPerMinute int  `json:"rate_limit_per_minute" gorm:"default:100"`
 
 	// Status
 	Enabled bool `json:"enabled" gorm:"default:true"`

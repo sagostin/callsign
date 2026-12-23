@@ -36,7 +36,7 @@
         <span class="nav-group-title">Integrations</span>
         <div class="nav-item" :class="{ active: activeSection === 'messaging' }" @click="activeSection = 'messaging'">
           <MessageSquareIcon class="nav-icon" />
-          <span>Messaging API</span>
+          <span>Texting</span>
         </div>
         <div class="nav-item" :class="{ active: activeSection === 'smtp' }" @click="activeSection = 'smtp'">
           <MailIcon class="nav-icon" />
@@ -198,52 +198,10 @@
       <!-- MESSAGING -->
       <div v-if="activeSection === 'messaging'" class="settings-panel">
         <div class="panel-header">
-          <h3>Messaging API Configuration</h3>
+          <h3>Texting</h3>
         </div>
-        <p class="panel-desc">Configure your upstream provider for SMS/MMS messaging.</p>
-
-        <div class="setting-card">
-          <div class="setting-row">
-            <div class="setting-info">
-              <h4>Provider</h4>
-              <p>Choose your messaging gateway.</p>
-            </div>
-            <select class="input-field" v-model="messaging.provider">
-              <option value="twilio">Twilio</option>
-              <option value="bandwidth">Bandwidth</option>
-              <option value="telnyx">Telnyx</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="setting-card">
-          <div class="setting-row">
-            <div class="setting-info">
-              <h4>Account SID / Username</h4>
-              <p>Your provider account identifier.</p>
-            </div>
-            <input type="text" class="input-field" v-model="messaging.accountSid" placeholder="ACxxx...">
-          </div>
-        </div>
-
-        <div class="setting-card">
-          <div class="setting-row">
-            <div class="setting-info">
-              <h4>Auth Token / Secret</h4>
-              <p>Your provider authentication secret.</p>
-            </div>
-            <input type="password" class="input-field" v-model="messaging.authToken" placeholder="••••••••">
-          </div>
-        </div>
-
-        <div class="info-card">
-          <div class="info-label">Webhook URL</div>
-          <div class="info-value">
-            <code>https://api.callsign.io/webhooks/sms/tenant_123</code>
-            <button class="btn-small" @click="copyWebhook">Copy</button>
-          </div>
-          <p class="info-desc">Configure this URL in your provider's webhook settings.</p>
-        </div>
+        <p class="panel-desc">Opt-outs, automatic replies and how many texts you've sent. Your provider sets up the carrier. Everything here saves on its own, not with "Save All Changes".</p>
+        <Texting />
       </div>
 
       <!-- SMTP -->
@@ -650,6 +608,7 @@ import InheritedSettings from '@/components/settings/InheritedSettings.vue'
 import EmailTemplates from '@/components/settings/EmailTemplates.vue'
 import ApiKeys from '@/components/settings/ApiKeys.vue'
 import Integrations from '@/components/settings/Integrations.vue'
+import Texting from '@/components/settings/Texting.vue'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'
 import { tenantSettingsAPI } from '@/services/api'
 import { useModules } from '@/services/modules'
@@ -693,11 +652,6 @@ const smtpSettings = ref({
   encryption: 'tls'
 })
 
-const messaging = ref({
-  provider: 'twilio',
-  accountSid: '',
-  authToken: ''
-})
 
 const hospitality = ref({ enabled: false })
 
@@ -796,11 +750,10 @@ async function loadSettings() {
   isLoading.value = true
   try {
     // Load all settings in parallel
-    const [settingsRes, brandingRes, smtpRes, messagingRes, hospitalityRes] = await Promise.allSettled([
+    const [settingsRes, brandingRes, smtpRes, hospitalityRes] = await Promise.allSettled([
       tenantSettingsAPI.get(),
       tenantSettingsAPI.getBranding(),
       tenantSettingsAPI.getSmtp(),
-      tenantSettingsAPI.getMessaging(),
       tenantSettingsAPI.getHospitality()
     ])
 
@@ -842,15 +795,6 @@ async function loadSettings() {
         password: '', // Never expose password
         fromEmail: sm.from_email || '',
         encryption: sm.encryption || 'tls'
-      }
-    }
-
-    if (messagingRes.status === 'fulfilled' && messagingRes.value.data) {
-      const m = messagingRes.value.data
-      messaging.value = {
-        provider: m.provider || 'twilio',
-        accountSid: m.account_sid || '',
-        authToken: ''
       }
     }
 
@@ -899,11 +843,6 @@ const saveSettings = async () => {
         from_email: smtpSettings.value.fromEmail,
         encryption: smtpSettings.value.encryption
       }),
-      tenantSettingsAPI.updateMessaging({
-        provider: messaging.value.provider,
-        account_sid: messaging.value.accountSid,
-        auth_token: messaging.value.authToken
-      }),
       tenantSettingsAPI.updateHospitality({
         enabled: hospitality.value.enabled
       })
@@ -923,10 +862,6 @@ const testSmtp = async () => {
   }
 }
 
-const copyWebhook = () => {
-  navigator.clipboard.writeText('https://api.callsign.io/webhooks/sms/tenant_123')
-  toast?.info('Webhook URL copied to clipboard')
-}
 
 const regenerateSecret = () => {
   // This would need an API endpoint

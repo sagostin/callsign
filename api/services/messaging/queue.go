@@ -338,7 +338,14 @@ func (w *QueueWorker) loadMediaURLs(item *models.MessageQueueItem) ([]string, er
 
 // Enqueue adds a new message to the outbound queue
 func (w *QueueWorker) Enqueue(tenantID, providerID uint, from, to, body string, hasMedia bool, messageID, chatMessageID *uint) error {
+	return w.enqueue(models.MessageQueueItem{TenantID: tenantID, ProviderID: providerID, FromNumber: from, ToNumber: to, Body: body,
+		HasMedia: hasMedia, MessageID: messageID, ChatMessageID: chatMessageID})
+}
+
+func (w *QueueWorker) enqueue(o models.MessageQueueItem) error {
+	tenantID, providerID, from, to, body, hasMedia, messageID, chatMessageID := o.TenantID, o.ProviderID, o.FromNumber, o.ToNumber, o.Body, o.HasMedia, o.MessageID, o.ChatMessageID
 	item := models.MessageQueueItem{
+		AutoReply:     o.AutoReply,
 		TenantID:      tenantID,
 		ProviderID:    providerID,
 		FromNumber:    from,

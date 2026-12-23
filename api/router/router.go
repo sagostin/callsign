@@ -604,6 +604,10 @@ func (r *Router) Init() {
 
 	// SMS Number Management
 	msgRoutes.Get("/numbers", r.SMSNumberHandler.ListSMSNumbers)
+	msgRoutes.Get("/opt-outs", r.Handler.ListOptOuts)
+	msgRoutes.Delete("/opt-outs/:id", r.Handler.DeleteOptOut)
+	msgRoutes.Get("/settings", r.Handler.GetMessagingSettings)
+	msgRoutes.Put("/settings", r.Handler.UpdateMessagingSettings)
 	msgRoutes.Put("/numbers/:id/sms", r.SMSNumberHandler.ConfigureSMSNumber)
 	msgRoutes.Get("/numbers/:id/assignments", r.SMSNumberHandler.ListNumberAssignments)
 	msgRoutes.Post("/numbers/:id/assignments", r.SMSNumberHandler.AssignNumber)

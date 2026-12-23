@@ -561,10 +561,19 @@ Each step ships on its own with tests.
   > - **Tested live** with a stand-in carrier, receiver, media host and mail server: with no integration, a picture text to an integrations-only number stayed in the inbox and was emailed to both addresses with the picture attached, recorded in its history; with a subscription, a text went to the integration only (nothing stored) and was still emailed; with the carrier busy for one guest, that guest's second text waited for the first one's retry while another guest's text went straight through.
   > - **Tested live (M2a)** against a stand-in receiver and carrier: a loopback URL was refused; the test send arrived signed with the bearer token; an inbound text, a reply and its delivery report raised `message.received`, `message.sent` and `message.status` in order at the subscription's path; a 400 was dead at once and went through when sent again with the same event ID; a 503 went through on its second try; a 410 turned the subscription off and nothing more was queued for it.
 - **M3 — compliance and adapters:**
-  - opt-out and HELP, with auto-reply cooldown;
-  - plan usage limits (burst, day, month);
-  - the `callsign_http` adapter, then `twilio_compat`;
-  - the connector request log UI.
+  - ✅ opt-out and HELP, with auto-reply cooldown (M3a, 2026-12-23);
+  - ✅ plan usage limits (minute, day, month) (M3a);
+  - the `callsign_http` adapter, then `twilio_compat` (M3b);
+  - the connector request log UI (M3b).
+
+  > **M3a notes**
+  > - **Keywords:** a text that is only a keyword (case, spaces and punctuation ignored, so "Stop." and "stop all" count but "please stop texting me" doesn't): STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, OPTOUT opt the person out of texts from that number; START, UNSTOP, OPTIN opt them back in; HELP, INFO get the help reply. The text still reaches the inbox or integrations as usual. Opt-outs are per (tenant, our number, their number), stored as E.164, and raise a `message.opt_out` event for integrations.
+  > - **Refusals:** sends to someone who opted out are refused before anything is stored: 422 `opted_out` from the send API and from replies in the shared inbox. CallSign's own replies to STOP, START and HELP always go.
+  > - **Replies:** on by default, with wording per tenant (Settings → Texting; `{name}` is the tenant's name; empty uses the default). The same reply goes from a number to a person at most once an hour, so two auto-responders can't loop. A connector marked "the carrier answers STOP, START and HELP itself" records opt-outs but sends no replies.
+  > - **Plan limits:** `max_texts_minute`, `max_texts_day`, `max_texts_month` on the tenant profile (-1 unlimited, 0 none). Every queued send counts once, whatever its length; replies to keywords don't count. Days and months are in the tenant's time zone. Over a limit the send API answers 429 `limit_exceeded` ("Your plan allows 500 texts a day; try again later"). Settings → Texting shows this minute, today and this month against the plan.
+  > - **Fixed on the way:** replies in the shared inbox were stored but never sent as texts; they're now queued like any other send (and refused with a reason when they can't go). Settings → Messaging API was a mock-up (a provider, account SID and token the API ignored, and a made-up webhook URL); it's replaced by Settings → Texting, since the carrier connector is set up by the provider.
+  > - **Not done:** SMS and MMS aren't limited separately, and inbound texts aren't limited. Connector rate limits (`rate_limit_per_second`) are still unused.
+  > - **Tested live** with a stand-in carrier: "Stop." opted the guest out and the confirmation went out; a send to them from the API and a reply from the shared inbox were refused with the reason; START opted them back in, and the inbox reply then went out; two HELP texts within a minute got one reply; with a plan of 8 texts a day the 9th send was refused while a HELP reply still went; a plan with 0 texts a month refused every send; the Texting page saved a custom HELP reply (sent with the tenant's name) and removed an opt-out.
 
 Dependencies:
 - F2 events and M2 need integrations step 3 (Connector, outbox). If it isn't built yet, build the Connector/outbox code in M2 and share it, as the connectors doc already allows.

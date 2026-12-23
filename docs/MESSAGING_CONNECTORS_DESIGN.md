@@ -170,6 +170,7 @@ A tenant can therefore run an external CRM or hotel guest-messaging app entirely
   - `START` / `UNSTOP` remove the entry. `HELP` gets an auto-reply from tenant settings.
   - Some carriers already do this, so it can be turned off per connector (`handles_opt_out: true`).
 - **Rate limits** per connector (fields already exist) and per tenant (a plan limit `max_messages_day`, counted like the other limits).
+- ✅ **Built (M3a, 2026-12-23):** keywords, opt-outs (`messaging_opt_outs`), replies with a one-hour cooldown per (number, person, reply), `handles_opt_out` on the connector, and plan limits per minute, day and month (`max_texts_*`). Connector rate limits are still unused. See `FAX_AND_MESSAGING_REVIEW.md`, M3a notes.
 - **10DLC / campaign IDs:** a free-form `campaign_id` on the number, passed through to connectors that need it.
 - **Content:** no URL shortening or rewriting. Message bodies aren't logged at info level.
 - **Secrets:** encrypted, never returned, rotatable with two valid secrets during the overlap.
