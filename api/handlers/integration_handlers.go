@@ -233,6 +233,10 @@ func (h *Handler) DeleteConnector(c *fiber.Ctx) error {
 	if n > 0 {
 		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "Subscriptions still use this connector: delete or move them first"})
 	}
+	if codes := models.FeatureCodesUsingConnector(h.DB, conn.TenantID, conn.ID); len(codes) > 0 {
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "Feature codes still send to this connector (" +
+			strings.Join(codes, ", ") + "): change or delete them first"})
+	}
 	h.DB.Delete(conn)
 	return c.SendStatus(fiber.StatusNoContent)
 }
@@ -399,6 +403,9 @@ func (h *Handler) ListDeliveries(c *fiber.Ctx) error {
 	q := h.DB.Where("tenant_id = ?", middleware.GetTenantID(c))
 	if id := c.QueryInt("subscription_id"); id > 0 {
 		q = q.Where("subscription_id = ?", id)
+	}
+	if id := c.QueryInt("connector_id"); id > 0 {
+		q = q.Where("connector_id = ? AND subscription_id = 0", id)
 	}
 	if st := c.Query("status"); st != "" {
 		if st == "failing" {

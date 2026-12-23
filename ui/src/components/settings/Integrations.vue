@@ -295,7 +295,7 @@
               <time class="ig-when" :datetime="d.created_at" :title="when(d.created_at)">{{ short(d.created_at) }}</time>
             </div>
             <div class="ig-meta">
-              <span v-if="!logSub">{{ subName(d.subscription_id) }}</span>
+              <span v-if="!logSub">{{ d.subscription_id ? subName(d.subscription_id) : `Feature code to ${connectorName(d.connector_id)}${d.path ? ' ' + d.path : ''}` }}</span>
               <span>{{ d.attempts === 1 ? '1 try' : `${d.attempts} tries` }}</span>
               <span :class="{ 'ig-reason': d.status === 'dead' }">{{ answer(d) }}</span>
               <span v-if="d.status === 'retry' && d.next_attempt_at">Next try {{ short(d.next_attempt_at) }}</span>

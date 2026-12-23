@@ -123,9 +123,13 @@ type EventDelivery struct {
 	TenantID       uint      `json:"-" gorm:"index;not null"`
 	OutboxID       uint      `json:"-" gorm:"index;not null"`
 	SubscriptionID uint      `json:"subscription_id" gorm:"index;not null"`
-	EventID        string    `json:"event_id" gorm:"size:40"`
-	EventType      string    `json:"event_type" gorm:"size:64"`
-	OrderKey       string    `json:"-" gorm:"index;size:80"`
+	// A request sent straight to a connector (a feature code's), not
+	// through a subscription: SubscriptionID is 0.
+	ConnectorID uint   `json:"connector_id,omitempty" gorm:"index"`
+	Path        string `json:"path,omitempty"`
+	EventID     string `json:"event_id" gorm:"size:40"`
+	EventType   string `json:"event_type" gorm:"size:64"`
+	OrderKey    string `json:"-" gorm:"index;size:80"`
 
 	Status        string     `json:"status" gorm:"size:16;index"`
 	Attempts      int        `json:"attempts"`

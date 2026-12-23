@@ -103,11 +103,7 @@ func Publish(db *gorm.DB, tenantID uint, typ string, data interface{}, opt Optio
 			seq = last.Sequence + 1
 		}
 	}
-	var t models.Tenant
-	db.Select("id", "domain").First(&t, tenantID)
-	env := Envelope{ID: NewEventID(), Type: typ, Version: 1, OccurredAt: time.Now().UTC(),
-		Tenant: TenantRef{ID: tenantID, Domain: t.Domain}, Sequence: seq, Data: data}
-	body, err := json.Marshal(env)
+	env, body, err := newEnvelope(db, tenantID, typ, seq, data)
 	if err != nil {
 		log.WithError(err).WithField("type", typ).Warn("Could not encode an event")
 		return
@@ -117,6 +113,15 @@ func Publish(db *gorm.DB, tenantID uint, typ string, data interface{}, opt Optio
 	if err := db.Create(&row).Error; err != nil {
 		log.WithError(err).WithField("type", typ).Warn("Could not queue an event")
 	}
+}
+
+func newEnvelope(db *gorm.DB, tenantID uint, typ string, seq int, data interface{}) (Envelope, []byte, error) {
+	var t models.Tenant
+	db.Select("id", "domain").First(&t, tenantID)
+	env := Envelope{ID: NewEventID(), Type: typ, Version: 1, OccurredAt: time.Now().UTC(),
+		Tenant: TenantRef{ID: tenantID, Domain: t.Domain}, Sequence: seq, Data: data}
+	body, err := json.Marshal(env)
+	return env, body, err
 }
 
 // Wants reports whether any enabled subscription of the tenant would
@@ -172,4 +177,48 @@ func numbersMatch(filter, numbers []string) bool {
 		}
 	}
 	return false
+}
+
+// Queue sends an event to one connector, not through subscriptions, with
+// the outbox's retries (a feature code's request). It returns the event
+// ID.
+func Queue(db *gorm.DB, tenantID, connectorID uint, path, typ string, data interface{}) (string, error) {
+	env, body, err := newEnvelope(db, tenantID, typ, 1, data)
+	if err != nil {
+		return "", err
+	}
+	now := time.Now()
+	err = db.Transaction(func(tx *gorm.DB) error {
+		row := models.EventOutbox{EventID: env.ID, TenantID: tenantID, Type: typ, Sequence: 1, Envelope: string(body), FannedOut: true}
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+		// No next attempt time: due at once, whatever the worker's clock.
+		return tx.Create(&models.EventDelivery{TenantID: tenantID, OutboxID: row.ID, ConnectorID: connectorID, Path: path,
+			EventID: env.ID, EventType: typ, Status: models.DeliveryPending, GiveUpAt: now.Add(giveUpAfter)}).Error
+	})
+	return env.ID, err
+}
+
+// Call sends an event to a connector now and waits for the answer, up to
+// timeout, for a caller who is waiting. The attempt is kept in the
+// delivery log; it isn't retried.
+func Call(db *gorm.DB, tenantID uint, c *models.Connector, path, typ string, data interface{}, timeout time.Duration) (Result, string) {
+	env, body, err := newEnvelope(db, tenantID, typ, 1, data)
+	if err != nil {
+		return Result{Error: err.Error()}, ""
+	}
+	now := time.Now()
+	r := Post(c, Request{Path: path, Body: body, EventID: env.ID, EventType: typ, Attempt: 1, Timeout: timeout}, now)
+	row := models.EventOutbox{EventID: env.ID, TenantID: tenantID, Type: typ, Sequence: 1, Envelope: string(body), FannedOut: true}
+	if db.Create(&row).Error == nil {
+		d := models.EventDelivery{TenantID: tenantID, OutboxID: row.ID, ConnectorID: c.ID, Path: path, EventID: env.ID,
+			EventType: typ, Status: models.DeliveryDead, Attempts: 1, GiveUpAt: now, LastAttemptAt: &now,
+			LastHTTP: r.Status, LastError: r.Error, LastResponse: r.Response, LastMS: r.MS}
+		if r.OK() {
+			d.Status, d.DeliveredAt = models.DeliveryDelivered, &now
+		}
+		db.Create(&d)
+	}
+	return r, env.ID
 }

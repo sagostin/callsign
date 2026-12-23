@@ -87,6 +87,10 @@ const (
 	FnGoTo             = "goto.destination"
 	FnCustomDialplan   = "custom.dialplan"
 	FnWebhook          = "webhook.call"
+	// FnIntegrationRequest sends a request through one of the tenant's
+	// connectors (INTEGRATIONS_DESIGN.md section 5). It replaces
+	// webhook.call, which old codes keep.
+	FnIntegrationRequest = "integration.request"
 )
 
 // ParamType is the kind of value a param holds.
@@ -101,6 +105,11 @@ const (
 	// ParamText is free text (a lot name, a URL, dialplan rows); each
 	// function's handler validates what it means.
 	ParamText ParamType = "text"
+	// ParamConnector is one of the tenant's connectors, by ID. The handler
+	// checks it belongs to the tenant.
+	ParamConnector ParamType = "connector"
+	// ParamCollect is a JSON list of digits to ask for (CollectField).
+	ParamCollect ParamType = "collect"
 )
 
 // ParamOption is one choice of an enum param.
@@ -123,6 +132,8 @@ type FunctionParam struct {
 	ShowWhen map[string][]string `json:"show_when,omitempty"`
 	// Check, when set, validates a text value on save.
 	Check func(string) error `json:"-"`
+	// Optional lets a text param be empty.
+	Optional bool `json:"optional,omitempty"`
 }
 
 // FeatureFunction is one thing a feature code can do.
@@ -458,8 +469,38 @@ var featureFunctions = []FeatureFunction{
 			Help: "One per line, e.g. \"playback ivr/ivr-welcome.wav\". ${caller_id}, ${extension} (the extension the phone signed in as), ${domain} and captures like ${1} are filled in."}},
 	},
 	{
+		Key: FnIntegrationRequest, Action: FCActionWebhook,
+		Label: "Send a request to a connector",
+		Description: "Tell another system something happened (a room's status, a minibar charge), signed and retried, " +
+			"or ask it what to do next and act on its answer.",
+		Params: []FunctionParam{
+			{Key: "connector", Label: "Connector", Type: ParamConnector,
+				Help: "Where the request goes: one of this tenant's connectors (Integrations), with its address, sign-in and signing secret."},
+			{Key: "request_key", Label: "Request name", Type: ParamText, Check: checkRequestKey,
+				Help: "A label the receiver switches on, such as room_status or minibar."},
+			{Key: "path", Label: "Path", Type: ParamText, Optional: true, Check: checkRequestPath,
+				Help: "Added to the connector's address. ${extension}, ${code} and captures like ${1} are filled in."},
+			{Key: "collect", Label: "Ask for digits first", Type: ParamCollect, Optional: true, Check: checkCollect,
+				Help: "Up to 3 entries, each spoken as a prompt, such as an item code and then a quantity."},
+			{Key: "mode", Label: "When the caller hangs up", Type: ParamEnum, Default: "fire_and_forget",
+				Options: []ParamOption{
+					{Value: "fire_and_forget", Label: "Queue it, retry until it gets through",
+						Help: "The caller hears the confirmation at once; a receiver that's down gets it later."},
+					{Value: "wait", Label: "Wait for the answer",
+						Help: "Up to the timeout. The answer can play or say something, transfer the caller, or hang up."},
+				}},
+			{Key: "timeout_ms", Label: "Wait up to (ms)", Type: ParamDigits, Default: "4000",
+				ShowWhen: map[string][]string{"mode": {"wait"}}},
+			{Key: "on_success", Label: "Say when it worked", Type: ParamText, Optional: true, Check: checkSpoken,
+				Help: "Empty plays a confirmation tone."},
+			{Key: "on_failure", Label: "Say when it didn't", Type: ParamText, Optional: true, Check: checkSpoken,
+				Help: "Empty plays an error tone."},
+		},
+		Capture: "sent to the receiver as captures.1",
+	},
+	{
 		Key: FnWebhook, Action: FCActionWebhook,
-		Label: "Call a webhook", Description: "Request a URL, then play a confirmation tone.",
+		Label: "Call a webhook (old)", Description: "Request a URL, then play a confirmation tone. New codes send a request to a connector instead.",
 		Params: []FunctionParam{
 			{Key: "url", Label: "URL", Type: ParamText, Check: checkWebhookURL,
 				Help: "http(s) only, and not a private or local address. ${caller_id}, ${extension} (the extension the phone signed in as; trust this, not caller_id), ${domain}, ${code}, ${uuid} and captures are filled in."},
@@ -559,8 +600,15 @@ func (f FeatureFunction) NormalizeParams(in FeatureParams) (FeatureParams, error
 			if !dialableDigits.MatchString(v) {
 				return nil, fmt.Errorf("%s must be a number (digits, * and #)", p.Label)
 			}
-		case ParamText:
+		case ParamConnector:
+			if !mailboxDigits.MatchString(v) || v == "0" {
+				return nil, fmt.Errorf("Choose a connector")
+			}
+		case ParamText, ParamCollect:
 			if strings.TrimSpace(v) == "" {
+				if p.Optional {
+					continue
+				}
 				return nil, fmt.Errorf("%s is required", p.Label)
 			}
 			if len(v) > 2000 {
@@ -756,4 +804,82 @@ var templateVar = regexp.MustCompile(`\$\{[^}]*\}`)
 // request itself is checked again after substitution and DNS resolution.
 func checkWebhookURL(v string) error {
 	return egress.CheckURL(templateVar.ReplaceAllString(v, "x"))
+}
+
+// CollectField is one entry a request code asks for before it sends.
+type CollectField struct {
+	Name       string `json:"name"`       // the key in "collected"
+	Prompt     string `json:"prompt"`     // spoken before reading
+	Min        int    `json:"min"`        // fewest digits
+	Max        int    `json:"max"`        // most digits
+	Terminator string `json:"terminator"` // "#" or "" (none)
+}
+
+// MaxCollectFields is how many entries a code may ask for.
+const MaxCollectFields = 3
+
+var (
+	requestKeyRe   = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,39}$`)
+	collectNameRe  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,23}$`)
+	requestPathBad = regexp.MustCompile(`[\s#?]|\.\.`)
+)
+
+// ParseCollect reads a collect param; an empty one is no entries.
+func ParseCollect(v string) ([]CollectField, error) {
+	if strings.TrimSpace(v) == "" {
+		return nil, nil
+	}
+	var out []CollectField
+	if err := json.Unmarshal([]byte(v), &out); err != nil {
+		return nil, errors.New("isn't a list of entries")
+	}
+	return out, nil
+}
+
+func checkCollect(v string) error {
+	fields, err := ParseCollect(v)
+	if err != nil {
+		return err
+	}
+	if len(fields) > MaxCollectFields {
+		return fmt.Errorf("at most %d entries", MaxCollectFields)
+	}
+	seen := map[string]bool{}
+	for _, f := range fields {
+		switch {
+		case !collectNameRe.MatchString(f.Name):
+			return fmt.Errorf("%q: names are lower-case letters, digits and _, such as item", f.Name)
+		case seen[f.Name]:
+			return fmt.Errorf("%q is used twice", f.Name)
+		case f.Min < 1 || f.Max < f.Min || f.Max > 20:
+			return fmt.Errorf("%s: 1 to 20 digits, the fewest no more than the most", f.Name)
+		case f.Terminator != "" && f.Terminator != "#":
+			return fmt.Errorf("%s: the end key is # or none", f.Name)
+		case strings.TrimSpace(f.Prompt) == "" || len(f.Prompt) > 300:
+			return fmt.Errorf("%s: a prompt of up to 300 characters is needed", f.Name)
+		}
+		seen[f.Name] = true
+	}
+	return nil
+}
+
+func checkRequestKey(v string) error {
+	if !requestKeyRe.MatchString(v) {
+		return errors.New("lower-case letters, digits, _, . and -, up to 40")
+	}
+	return nil
+}
+
+func checkRequestPath(v string) error {
+	if len(v) > 200 || requestPathBad.MatchString(templateVar.ReplaceAllString(v, "x")) {
+		return errors.New("a path such as /rooms/${extension}, without spaces, ? or ..")
+	}
+	return nil
+}
+
+func checkSpoken(v string) error {
+	if len(v) > 300 {
+		return errors.New("up to 300 characters")
+	}
+	return nil
 }
