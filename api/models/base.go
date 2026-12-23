@@ -170,6 +170,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&FaxEndpoint{},
 		&FaxJob{},
 		&FaxAttempt{},
+		&FaxPrepared{},
 		&FaxPageResult{},
 		&FaxNotificationLog{},
 

@@ -133,6 +133,11 @@ type FaxJob struct {
 	EndpointType string `json:"endpoint_type"` // gateway, webhook, email
 	EndpointName string `json:"endpoint_name"` // What endpoint was used for delivery
 
+	// Sending: who sent it, the worker's lease, and a cancel request.
+	SentBy       *uint      `json:"sent_by,omitempty" gorm:"index"`
+	ClaimedUntil *time.Time `json:"-" gorm:"index"`
+	Subject      string     `json:"subject,omitempty"`
+
 	// Inbox state for received faxes
 	ReadAt  *time.Time `json:"read_at,omitempty"`
 	Partial bool       `json:"partial"` // some pages arrived, then the call failed
@@ -249,4 +254,32 @@ type FaxStats struct {
 	FailedOutbound     int64 `json:"failed_outbound"`
 	PendingJobs        int64 `json:"pending_jobs"`
 	TotalPages         int64 `json:"total_pages"`
+}
+
+// Outbound fax job statuses.
+const (
+	FaxStatusQueued    = "queued"    // waiting for the worker
+	FaxStatusSending   = "sending"   // a call is in progress
+	FaxStatusRetry     = "retry"     // failed, will try again at next_retry_at
+	FaxStatusComplete  = "complete"  // sent (or received)
+	FaxStatusFailed    = "failed"    // gave up
+	FaxStatusCancelled = "cancelled" // stopped by a user
+)
+
+// FaxPrepared is a document turned into fax pages, waiting to be sent: the
+// first step of sending. It belongs to the user who prepared it and
+// expires after an hour.
+type FaxPrepared struct {
+	ID        uint      `json:"-" gorm:"primaryKey"`
+	UUID      uuid.UUID `json:"id" gorm:"type:uuid;uniqueIndex;not null"`
+	CreatedAt time.Time `json:"created_at"`
+	TenantID  uint      `json:"-" gorm:"index;not null"`
+	UserID    uint      `json:"-" gorm:"index"`
+	Dir       string    `json:"-"`                 // folder with doc.pdf, fax.tif and page previews
+	Pages     int       `json:"pages"`             // including the cover page
+	PageSize  string    `json:"page_size"`         // letter or a4
+	Names     string    `json:"names"`             // the uploaded file names, comma-separated
+	Subject   string    `json:"subject,omitempty"` // from the cover page
+	HasCover  bool      `json:"has_cover"`
+	ExpiresAt time.Time `json:"expires_at" gorm:"index"`
 }

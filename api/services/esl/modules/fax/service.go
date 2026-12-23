@@ -1,4 +1,4 @@
-// Package fax is the ESL module that receives faxes into fax boxes.
+// Package fax is the ESL module that receives and sends faxes.
 //
 // The dialplan sends faxbox-<box id> here (a destination of type fax_box).
 // The module answers, runs SpanDSP's rxfax into the box's inbox folder,
@@ -31,11 +31,12 @@ const ServiceName = route.Fax
 // Service implements the fax ESL module.
 type Service struct {
 	*esl.BaseService
+	send *sender
 }
 
 // New creates the fax module.
 func New() *Service {
-	return &Service{BaseService: esl.NewBaseService(ServiceName)}
+	return &Service{BaseService: esl.NewBaseService(ServiceName), send: newSender()}
 }
 
 // Init makes sure the fax folder exists.
@@ -46,7 +47,29 @@ func (s *Service) Init(manager *esl.Manager) error {
 	if err := os.MkdirAll(esl.FaxRoot, 0755); err != nil {
 		log.Warnf("Could not create fax directory: %v", err)
 	}
+	if manager != nil && manager.DB != nil {
+		go s.worker()
+	}
 	return nil
+}
+
+// maxReceiveSeconds caps a received fax call: an hour is far more than
+// any real fax takes.
+const maxReceiveSeconds = 3600
+
+// t38Vars are fax_enable_t38 and fax_enable_t38_request from FAX_T38:
+// "on" (default) accepts T.38 and asks for it on calls from outside,
+// "accept" accepts it but never asks, "off" keeps faxes on audio (G.711),
+// the usual fix for a carrier whose T.38 is unreliable. The negotiation
+// policy (F2a) will refine this per number.
+func t38Vars(outside bool) (enable, request string) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("FAX_T38"))) {
+	case "off":
+		return "false", "false"
+	case "accept":
+		return "true", "false"
+	}
+	return "true", strconv.FormatBool(outside)
 }
 
 // spandspEvents are SpanDSP's receive events: negotiation, each page, and
@@ -58,6 +81,10 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	defer conn.Close()
 	m := s.Manager()
 	if m == nil {
+		return
+	}
+	if ev.Get("Variable_fax_attempt_id") != "" {
+		s.handleSend(conn, ev)
 		return
 	}
 	db := m.DB
@@ -130,9 +157,10 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		header = box.CallerIDName
 	}
 	conn.Send("event plain " + spandspEvents)
+	t38, t38Request := t38Vars(outside)
 	for _, kv := range [][2]string{
-		{"fax_enable_t38", "true"},
-		{"fax_enable_t38_request", strconv.FormatBool(outside)},
+		{"fax_enable_t38", t38},
+		{"fax_enable_t38_request", t38Request},
 		{"fax_ident", faxSafe(box.DID)},
 		{"fax_header", faxSafe(header)},
 		{"jitterbuffer_msec", "60:120"},
@@ -140,6 +168,8 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		conn.Execute("set", kv[0]+"="+kv[1], true)
 	}
 	conn.Execute("answer", "", true)
+	// A fax call that stalls would otherwise hold the line for ever.
+	conn.Execute("sched_hangup", fmt.Sprintf("+%d ALLOTTED_TIMEOUT", maxReceiveSeconds), true)
 	conn.Execute("playback", "silence_stream://1000", true)
 
 	started := time.Now()
@@ -148,6 +178,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	if err == nil {
 		res.addVars(done.Get)
 	}
+	logger.WithError(err).WithField("took", time.Since(started).Round(time.Second)).Info("Fax: rxfax finished")
 	if !conn.HungUp() {
 		conn.Execute("hangup", "NORMAL_CLEARING", false)
 	}

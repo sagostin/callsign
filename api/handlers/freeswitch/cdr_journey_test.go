@@ -94,3 +94,20 @@ func TestMentions(t *testing.T) {
 		t.Error("translated")
 	}
 }
+
+// A call the PBX placed itself (a fax being sent): the caller profile has
+// the dialled number on both sides, so the step names the caller ID sent.
+func TestCDRJourneyStepsOriginated(t *testing.T) {
+	t0 := time.Unix(1766300000, 0)
+	rec := &models.CallRecord{UUID: uuid.New(), TenantID: 1, CallerIDNumber: "+15555550100", StartTime: t0,
+		GatewayName: "carrier", HangupCause: "NORMAL_CLEARING"}
+	x := &XMLCDRData{}
+	x.Variables.OriginationCallerIDNumber = "%2B15555550100"
+	f := flow("+15555550200", "default", t0)
+	f.CallerProfile.CallerIDNumber = "+15555550200"
+	x.Callflow = []XMLCallflow{f}
+	got := labels(cdrJourneySteps(rec, x, func(string) string { return "" }))
+	if !strings.HasPrefix(got, "call: Called +15555550200 as +15555550100") {
+		t.Errorf("got %s", got)
+	}
+}

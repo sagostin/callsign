@@ -5,11 +5,13 @@ import (
 	"callsign/models"
 	"callsign/services/esl"
 	"callsign/services/fax"
+	"callsign/services/fax/render"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -21,6 +23,9 @@ import (
 type FaxHandler struct {
 	Handler    *Handler
 	FaxManager *fax.Manager
+
+	renderOnce sync.Once
+	render     *render.Renderer
 }
 
 // NewFaxHandler creates a new FaxHandler
@@ -39,6 +44,11 @@ func (fh *FaxHandler) ListFaxBoxes(c *fiber.Ctx) error {
 
 	var boxes []models.FaxBox
 	query := fh.Handler.DB.Where("tenant_id = ?", tenantID)
+	// A plain user sees the boxes on their own extension.
+	if middleware.GetRole(c) == models.RoleUser {
+		ext := fh.Handler.callerExtension(c, tenantID)
+		query = query.Where("extension = ? AND extension <> ''", ext)
+	}
 
 	// Optional search
 	if search := c.Query("search"); search != "" {
@@ -362,108 +372,6 @@ func (fh *FaxHandler) MarkFaxRead(c *fiber.Ctx) error {
 	}
 	fh.Handler.DB.Model(&models.FaxJob{}).Where("id = ?", job.ID).Update("read_at", at)
 	return c.JSON(fiber.Map{"message": "Updated", "read": in.Read})
-}
-
-// SendFax creates a new outbound fax job and enqueues it
-func (fh *FaxHandler) SendFax(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
-	var req struct {
-		FaxBoxID     uint   `json:"fax_box_id"`
-		Destination  string `json:"destination"`
-		CallerIDName string `json:"caller_id_name,omitempty"`
-		// File will be uploaded as multipart form
-	}
-	if err := c.BodyParser(&req); err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
-	}
-
-	// Validate fax box belongs to tenant
-	var box models.FaxBox
-	if err := fh.Handler.DB.Where("id = ? AND tenant_id = ?", req.FaxBoxID, tenantID).First(&box).Error; err != nil {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Fax box not found"})
-	}
-
-	// Create fax job in DB
-	now := time.Now()
-	job := models.FaxJob{
-		UUID:         uuid.New(),
-		TenantID:     tenantID,
-		FaxBoxID:     &box.ID,
-		Direction:    "outbound",
-		CallerNumber: box.DID,
-		CalleeNumber: req.Destination,
-		CallerIDName: req.CallerIDName,
-		Header:       box.Header,
-		Status:       "queued",
-		MaxRetries:   3,
-		StartedAt:    &now,
-		SourceType:   "api",
-	}
-	if job.CallerIDName == "" {
-		job.CallerIDName = box.CallerIDName
-	}
-
-	if err := fh.Handler.DB.Create(&job).Error; err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create fax job"})
-	}
-
-	// Enqueue for routing/sending
-	internalJob := &fax.FaxJobInternal{
-		UUID:           job.UUID,
-		CallerIdNumber: job.CallerNumber,
-		CalleeNumber:   job.CalleeNumber,
-		CallerIdName:   job.CallerIDName,
-		Header:         job.Header,
-		Status:         "queued",
-		SourceType:     "api",
-		DBJobID:        job.ID,
-	}
-	go func() {
-		fh.FaxManager.JobRouting <- internalJob
-	}()
-
-	return c.Status(fiber.StatusAccepted).JSON(fiber.Map{
-		"message": "Fax queued for sending",
-		"job_id":  job.ID,
-		"uuid":    job.UUID.String(),
-	})
-}
-
-// RetryFax requeues a failed fax job
-func (fh *FaxHandler) RetryFax(c *fiber.Ctx) error {
-	jobID, err := strconv.ParseUint(c.Params("jobId"), 10, 64)
-	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid job ID"})
-	}
-
-	var job models.FaxJob
-	if err := fh.faxJobQuery(c).Where("fax_jobs.id = ? AND status = ? AND direction = ?", jobID, "failed", "outbound").First(&job).Error; err != nil {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Failed fax job not found"})
-	}
-
-	// Reset status
-	job.Status = "queued"
-	job.Attempts = 0
-	job.LastError = ""
-	fh.Handler.DB.Save(&job)
-
-	// Re-enqueue
-	internalJob := &fax.FaxJobInternal{
-		UUID:           job.UUID,
-		CallerIdNumber: job.CallerNumber,
-		CalleeNumber:   job.CalleeNumber,
-		CallerIdName:   job.CallerIDName,
-		Header:         job.Header,
-		Status:         "queued",
-		SourceType:     job.SourceType,
-		DBJobID:        job.ID,
-	}
-	go func() {
-		fh.FaxManager.JobRouting <- internalJob
-	}()
-
-	return c.JSON(fiber.Map{"message": "Fax requeued", "job_id": job.ID})
 }
 
 // DeleteFaxJob deletes a fax job, its legs and its documents.

@@ -719,11 +719,29 @@ Each step is its own PR, tested live on the FreeSWITCH stack with a loopback `tx
    - TIFF→PDF in pure Go (PDF supports fax compression natively).
    - Inbox: list, view, download as PDF or TIFF, read/unread, delete.
    - Email delivery with the template. The journey step.
-2. **F1b — send:**
+2. **F1b — send:** ✅ done (2026-12-22).
    - The renderer and two-step prepare/preview/send (10.1), with multiple recipients.
    - The durable worker.
    - `txfax` through the tenant's outbound routes, with real results and per-attempt legs.
    - Retries and permanent causes. Cancel, retry and forward.
+
+   > **Notes**
+   > - **Renderer:** Ghostscript is now in the API image. PDF, TIFF, PNG and JPEG are handled in-process; Word needs `FAX_OFFICE_CONVERTER_URL`. Pictures are dithered when they have midtones. Paper is Letter for US/CA/MX tenants and A4 otherwise, unless the sender picks one.
+   > - **Worker:** jobs are claimed with a lease, with global (`FAX_MAX_CHANNELS`, default 4) and per-tenant (`FAX_MAX_CHANNELS_PER_TENANT`, default 2) channel caps.
+   >   - Gateways rotate between attempts.
+   >   - Backoff is 1, 5 and 15 minutes (±20%), for at most 4 attempts. Causes such as `NO_ROUTE_DESTINATION` end the job at once.
+   >   - Fax calls are capped: received calls at one hour; sent calls at two minutes plus three per page.
+   >   - `FAX_T38=off|accept` keeps faxes on audio until F2a's per-number policy exists.
+   > - **Fixed along the way:**
+   >   - `originate` splits its arguments on spaces, so the socket app is quoted. Unquoted, it ran without `async full`, and any fax over a minute stalled.
+   >   - Calls the PBX places itself now show the caller ID they were sent with in call records and journeys.
+   > - **Tested live** through a loopback gateway into a second fax box:
+   >   - 1-, 2- and 3-page faxes sent over T.38 at 14400 bps and arrived intact. The 3-page one, with a dithered picture, took 5m40s.
+   >   - An unknown number failed at once with its reason.
+   >   - Cancel and resend worked from the UI.
+   > - **Deferred:**
+   >   - emails to the sender about the outcome (F2b);
+   >   - per-page policy and ECM choices (F2a).
 3. **F2a — negotiation policy:** rules, pair state, learning, healing and in-job escalation (10.3). Admin UI and dry run. Replaces `RetryStrategy`.
 4. **F2b — delivery:** the endpoint ladder, email kinds, signed and retried webhooks, store-and-forward to an extension, and notify legs (10.5).
 5. **F2c — bridging:**

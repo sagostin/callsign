@@ -5,7 +5,7 @@
         <h2>My Faxes</h2>
         <p class="text-muted text-sm">Send and receive faxes from your assigned fax number.</p>
       </div>
-      <button class="btn-primary" @click="showSendModal = true">
+      <button class="btn-primary" @click="openSend()">
         <SendIcon class="btn-icon" />
         Send New Fax
       </button>
@@ -23,7 +23,7 @@
       <div class="stat-card">
         <div class="stat-icon sent"><SendIcon class="icon" /></div>
         <div class="stat-info">
-          <span class="stat-value">{{ sentData.filter(f => f.status === 'Sent').length }}</span>
+          <span class="stat-value">{{ sentData.filter(f => f.status === 'complete').length }}</span>
           <span class="stat-label">Sent</span>
         </div>
       </div>
@@ -37,8 +37,8 @@
       <div class="stat-card">
         <div class="stat-icon fax-number"><PhoneIcon class="icon" /></div>
         <div class="stat-info">
-          <span class="stat-value mono">{{ myFaxNumber }}</span>
-          <span class="stat-label">Your Fax Number</span>
+          <span class="stat-value mono">{{ myFaxNumbers || '—' }}</span>
+          <span class="stat-label">{{ boxes.length > 1 ? 'Your fax numbers' : 'Your fax number' }}</span>
         </div>
       </div>
     </div>
@@ -94,6 +94,7 @@
 
     <!-- SENT TAB -->
     <div class="tab-content" v-else-if="activeTab === 'sent'">
+      <p v-if="!sentData.length" class="inbox-empty">No faxes sent yet.</p>
       <div class="fax-list">
         <div class="fax-item" v-for="fax in sentData" :key="fax.id">
           <div class="fax-icon outgoing">
@@ -105,13 +106,15 @@
               <span class="fax-date">{{ fax.date }}</span>
             </div>
             <div class="fax-meta">
-              <span class="meta-item"><FileIcon class="meta-icon" /> {{ fax.pages }} pages</span>
-              <span class="status-badge" :class="fax.status.toLowerCase()">{{ fax.status }}</span>
+              <span class="meta-item"><FileIcon class="meta-icon" /> {{ fax.pages }} {{ fax.pages === 1 ? 'page' : 'pages' }}</span>
+              <span class="status-badge" :class="fax.status">{{ statusLabel(fax.status) }}</span>
+              <span v-if="fax.error && fax.status !== 'complete'" class="meta-item">{{ fax.error }}</span>
             </div>
           </div>
           <div class="fax-actions">
             <button class="action-btn" @click="viewFax(fax)" title="View"><EyeIcon class="icon-sm" /></button>
-            <button class="action-btn" @click="resendFax(fax)" title="Resend" v-if="fax.status === 'Failed'"><RefreshCwIcon class="icon-sm" /></button>
+            <button class="action-btn" @click="resendFax(fax)" title="Send again" v-if="fax.status === 'failed' || fax.status === 'cancelled'"><RefreshCwIcon class="icon-sm" /></button>
+            <button class="action-btn" @click="forwardFax(fax)" title="Forward" v-if="fax.status === 'complete'"><ForwardIcon class="icon-sm" /></button>
             <button class="action-btn danger" @click="deleteFax(fax)" title="Delete"><TrashIcon class="icon-sm" /></button>
           </div>
         </div>
@@ -123,160 +126,32 @@
       <div class="fax-list" v-if="pendingFaxes.length">
         <div class="fax-item pending" v-for="fax in pendingFaxes" :key="fax.id">
           <div class="fax-icon processing">
-            <LoaderIcon class="icon-sm spinning" />
+            <LoaderIcon class="icon-sm" :class="{ spinning: fax.status === 'sending' }" />
           </div>
           <div class="fax-main">
             <div class="fax-header">
               <span class="fax-to">To: {{ fax.to }}</span>
               <span class="fax-status">{{ fax.statusText }}</span>
             </div>
-            <div class="progress-bar">
-              <div class="progress-fill" :style="{ width: fax.progress + '%' }"></div>
-            </div>
             <div class="fax-meta">
-              <span class="meta-item"><FileIcon class="meta-icon" /> {{ fax.pages }} pages</span>
-              <span class="meta-item">{{ fax.progress }}% complete</span>
+              <span class="meta-item"><FileIcon class="meta-icon" /> {{ fax.pages }} {{ fax.pages === 1 ? 'page' : 'pages' }}</span>
+              <span v-if="fax.error" class="meta-item">Last try: {{ fax.error }}</span>
             </div>
           </div>
           <div class="fax-actions">
+            <button class="action-btn" @click="viewFax(fax)" title="View"><EyeIcon class="icon-sm" /></button>
             <button class="action-btn danger" @click="cancelFax(fax)" title="Cancel"><XIcon class="icon-sm" /></button>
           </div>
         </div>
       </div>
       <div class="empty-state" v-else>
         <ClockIcon class="empty-icon" />
-        <p>No pending faxes</p>
+        <p>No faxes waiting to be sent</p>
       </div>
     </div>
 
-    <!-- SEND FAX MODAL -->
-    <div v-if="showSendModal" class="modal-overlay" @click.self="closeSendModal">
-      <div class="modal-card large">
-        <div class="modal-header">
-          <h3>Send New Fax</h3>
-          <button class="btn-icon" @click="closeSendModal"><XIcon class="icon-sm" /></button>
-        </div>
-        
-        <div class="modal-body send-fax-body">
-          <!-- Left: Form -->
-          <div class="send-form">
-            <div class="form-group">
-              <label>Recipient Fax Number *</label>
-              <input v-model="sendForm.to" class="input-field" placeholder="(555) 555-1234">
-            </div>
-
-            <div class="form-group">
-              <label>From (Caller ID)</label>
-              <select v-model="sendForm.from" class="input-field">
-                <option v-for="num in faxNumbers" :key="num.number" :value="num.number">{{ num.number }} - {{ num.label || 'Fax Line' }}</option>
-                <option v-if="faxNumbers.length === 0" value="">No fax numbers available</option>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label>Cover Page</label>
-              <select v-model="sendForm.coverPage" class="input-field">
-                <option value="none">No Cover Page</option>
-                <option value="standard">Standard Cover</option>
-                <option value="confidential">Confidential</option>
-                <option value="urgent">Urgent</option>
-              </select>
-            </div>
-
-            <div class="form-group" v-if="sendForm.coverPage !== 'none'">
-              <label>Cover Page Message</label>
-              <textarea v-model="sendForm.coverMessage" class="input-field textarea" placeholder="Optional message for cover page..." rows="3"></textarea>
-            </div>
-
-            <div class="form-group">
-              <label>Documents *</label>
-              <div 
-                class="file-drop-zone"
-                :class="{ dragover: isDragging, 'has-files': uploadedFiles.length > 0 }"
-                @dragover.prevent="isDragging = true"
-                @dragleave="isDragging = false"
-                @drop.prevent="handleFileDrop"
-                @click="triggerFileInput"
-              >
-                <input type="file" ref="fileInput" @change="handleFileSelect" multiple accept=".pdf,.doc,.docx,.tiff,.tif,.png,.jpg,.jpeg" hidden>
-                
-                <div v-if="uploadedFiles.length === 0" class="drop-placeholder">
-                  <UploadCloudIcon class="upload-icon" />
-                  <span>Drop files here or click to browse</span>
-                  <span class="text-muted text-xs">PDF, DOC, DOCX, TIFF, PNG, JPG</span>
-                </div>
-
-                <div v-else class="file-list">
-                  <div class="file-item" v-for="(file, i) in uploadedFiles" :key="i">
-                    <FileIcon class="file-icon" />
-                    <div class="file-info">
-                      <span class="file-name">{{ file.name }}</span>
-                      <span class="file-size">{{ formatFileSize(file.size) }}</span>
-                    </div>
-                    <button class="remove-file" @click.stop="removeFile(i)"><XIcon class="icon-xs" /></button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label class="checkbox-row">
-                <input type="checkbox" v-model="sendForm.notifyComplete">
-                <span>Email me when fax is delivered</span>
-              </label>
-            </div>
-          </div>
-
-          <!-- Right: Preview -->
-          <div class="preview-panel">
-            <div class="preview-header">
-              <span>Preview</span>
-              <span class="preview-pages" v-if="previewState === 'ready'">{{ previewPages }} pages</span>
-            </div>
-            
-            <div class="preview-content">
-              <!-- Processing State -->
-              <div class="preview-loading" v-if="previewState === 'processing'">
-                <LoaderIcon class="spinning preview-spinner" />
-                <span>Processing document...</span>
-                <div class="processing-progress">
-                  <div class="progress-bar small">
-                    <div class="progress-fill" :style="{ width: processingProgress + '%' }"></div>
-                  </div>
-                  <span class="text-xs">{{ processingProgress }}%</span>
-                </div>
-              </div>
-
-              <!-- Ready State -->
-              <div class="preview-ready" v-else-if="previewState === 'ready'">
-                <div class="preview-page">
-                  <img :src="previewImage" alt="Fax Preview" class="preview-image">
-                </div>
-                <div class="preview-nav" v-if="previewPages > 1">
-                  <button @click="prevPage" :disabled="currentPreviewPage === 1"><ChevronLeftIcon class="icon-sm" /></button>
-                  <span>Page {{ currentPreviewPage }} of {{ previewPages }}</span>
-                  <button @click="nextPage" :disabled="currentPreviewPage === previewPages"><ChevronRightIcon class="icon-sm" /></button>
-                </div>
-              </div>
-
-              <!-- Empty State -->
-              <div class="preview-empty" v-else>
-                <FileTextIcon class="preview-empty-icon" />
-                <span>Upload a document to see preview</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="modal-actions">
-          <button class="btn-secondary" @click="closeSendModal">Cancel</button>
-          <button class="btn-primary" @click="sendFax" :disabled="!canSend">
-            <SendIcon class="btn-icon" />
-            Send Fax
-          </button>
-        </div>
-      </div>
-    </div>
+    <!-- SEND / FORWARD -->
+    <SendFaxDialog v-if="sendOpen" :forward-job="forwarding" @close="sendOpen = false" @sent="onSent" />
 
     <!-- VIEW FAX -->
     <FaxViewer v-if="viewingFax" :job-id="viewingFax.id" @close="viewingFax = null" @changed="onViewerChanged" />
@@ -284,46 +159,26 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, inject } from 'vue'
-import { 
+import { ref, computed, onMounted, onBeforeUnmount, inject } from 'vue'
+import {
   Send as SendIcon, Inbox as InboxIcon, Clock as ClockIcon, Phone as PhoneIcon,
-  FileDown as FileDownIcon, FileUp as FileUpIcon, File as FileIcon, FileText as FileTextIcon,
+  FileDown as FileDownIcon, FileUp as FileUpIcon, File as FileIcon,
   Eye as EyeIcon, Download as DownloadIcon, Forward as ForwardIcon, Trash2 as TrashIcon,
-  RefreshCw as RefreshCwIcon, Loader as LoaderIcon, X as XIcon,
-  UploadCloud as UploadCloudIcon, ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon
+  RefreshCw as RefreshCwIcon, Loader as LoaderIcon, X as XIcon
 } from 'lucide-vue-next'
 import { faxAPI } from '../../services/api'
-
 import FaxViewer from '@/components/fax/FaxViewer.vue'
+import SendFaxDialog from '@/components/fax/SendFaxDialog.vue'
+
 const toast = inject('toast')
 const activeTab = ref('inbox')
-const showSendModal = ref(false)
 const viewingFax = ref(null)
-const fileInput = ref(null)
-const isDragging = ref(false)
-const faxNumbers = ref([])
-const forwardingFaxId = ref(null)
+const sendOpen = ref(false)
+const forwarding = ref(null)
 
-// Fax settings
-const myFaxNumber = ref('—')
+const boxes = ref([])
+const myFaxNumbers = computed(() => boxes.value.map(b => b.did).filter(Boolean).join(', '))
 
-// Send Form
-const sendForm = ref({
-  to: '',
-  from: '',
-  coverPage: 'none',
-  coverMessage: '',
-  notifyComplete: true
-})
-
-const uploadedFiles = ref([])
-const previewState = ref('empty') // empty, processing, ready
-const processingProgress = ref(0)
-const previewPages = ref(0)
-const currentPreviewPage = ref(1)
-const previewImage = ref('')
-
-// Data
 const inboxData = ref([])
 const sentData = ref([])
 const pendingFaxes = ref([])
@@ -331,16 +186,24 @@ const pendingFaxes = ref([])
 const unreadCount = computed(() => inboxData.value.filter(f => !f.read).length)
 const unreadOnly = ref(false)
 const shownInbox = computed(() => unreadOnly.value ? inboxData.value.filter(f => !f.read) : inboxData.value)
-const canSend = computed(() => sendForm.value.to && uploadedFiles.value.length > 0 && previewState.value === 'ready')
 
-// Fetch data
+const when = (t) => t ? new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''
+const errMsg = (err, fallback) => err?.response?.data?.error || err?.message || fallback
+const statusLabel = (s) => ({ complete: 'Sent', failed: 'Failed', cancelled: 'Cancelled' }[s] || s)
+
+const pendingText = (f) => {
+  if (f.status === 'sending') return f.attempts > 1 ? `Sending (attempt ${f.attempts})` : 'Sending…'
+  if (f.status === 'retry' && f.next_retry_at) return `Trying again at ${new Date(f.next_retry_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`
+  return 'Waiting to send'
+}
+
 const fetchInbox = async () => {
   try {
     const res = await faxAPI.listInbox()
-    const data = res.data?.data || res.data || []
+    const data = res.data || []
     inboxData.value = data.map(f => ({
       id: f.id,
-      date: new Date(f.started_at || f.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+      date: when(f.started_at || f.created_at),
       from: [f.caller_id_name, f.caller_number].filter(Boolean).join(' · ') || 'Unknown',
       pages: f.pages || 0,
       box: f.fax_box?.name || 'Fax',
@@ -350,173 +213,59 @@ const fetchInbox = async () => {
       receiving: f.status === 'receiving'
     }))
   } catch (err) {
-    console.error('Failed to load inbox:', err)
     inboxData.value = []
   }
 }
 
-const fetchSent = async () => {
+// Sent and pending both come from the outbound list.
+const fetchOutbound = async () => {
   try {
-    const res = await faxAPI.listSent()
-    const data = res.data?.data || res.data || []
-    sentData.value = data.map(f => ({
+    const res = await faxAPI.listSent({ limit: 200 })
+    const rows = (res.data || []).map(f => ({
       id: f.id,
-      date: new Date(f.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
-      to: f.destination || f.to || '',
+      date: when(f.completed_at || f.created_at),
+      to: f.callee_number || '',
       pages: f.pages || 0,
-      status: f.status || 'Sent'
+      status: f.status,
+      attempts: f.attempts || 0,
+      next_retry_at: f.next_retry_at,
+      error: f.last_error || '',
+      label: `the fax to ${f.callee_number}`,
     }))
+    const waiting = ['queued', 'sending', 'retry']
+    pendingFaxes.value = rows.filter(r => waiting.includes(r.status)).map(r => ({ ...r, statusText: pendingText(r) }))
+    sentData.value = rows.filter(r => !waiting.includes(r.status))
   } catch (err) {
-    console.error('Failed to load sent faxes:', err)
     sentData.value = []
-  }
-}
-
-const fetchPending = async () => {
-  try {
-    const res = await faxAPI.listPending()
-    const data = res.data?.data || res.data || []
-    pendingFaxes.value = data.map(f => ({
-      id: f.id,
-      to: f.destination || f.to || '',
-      pages: f.pages || 0,
-      progress: f.progress || 0,
-      statusText: f.status_text || 'Processing...'
-    }))
-  } catch (err) {
-    console.error('Failed to load pending faxes:', err)
     pendingFaxes.value = []
   }
 }
 
-const fetchSettings = async () => {
+const fetchBoxes = async () => {
   try {
-    const res = await faxAPI.getStats()
-    const s = res.data || {}
-    myFaxNumber.value = s.fax_number || s.caller_id || '—'
-    sendForm.value.from = myFaxNumber.value
-  } catch {
-    // Stats not critical for display
-  }
+    const res = await faxAPI.listBoxes()
+    boxes.value = res.data || []
+  } catch { boxes.value = [] }
 }
 
+const refresh = () => Promise.all([fetchInbox(), fetchOutbound()])
+
+// While faxes are on their way, check on them.
+let timer = null
 onMounted(async () => {
-  await Promise.all([fetchSettings(), fetchInbox(), fetchSent(), fetchPending()])
-  // Fetch fax numbers for the From dropdown
-  try {
-    const epRes = await faxAPI.listEndpoints()
-    const endpoints = epRes.data || []
-    faxNumbers.value = endpoints.map(ep => ({
-      number: ep.caller_id_number || ep.number || ep.extension || '',
-      label: ep.name || ep.description || 'Fax Line'
-    }))
-    if (faxNumbers.value.length > 0 && !sendForm.value.from) {
-      sendForm.value.from = faxNumbers.value[0].number
-    }
-  } catch { /* fax numbers optional */ }
+  await Promise.all([fetchBoxes(), refresh()])
+  timer = setInterval(() => { if (pendingFaxes.value.length) fetchOutbound() }, 5000)
 })
+onBeforeUnmount(() => clearInterval(timer))
 
-// File Handling
-const triggerFileInput = () => fileInput.value?.click()
-
-const handleFileSelect = (e) => {
-  const files = Array.from(e.target.files)
-  addFiles(files)
+const openSend = () => { forwarding.value = null; sendOpen.value = true }
+const forwardFax = (fax) => {
+  forwarding.value = { id: fax.id, label: fax.label || `the fax from ${fax.from}`, pages: fax.pages }
+  sendOpen.value = true
 }
-
-const handleFileDrop = (e) => {
-  isDragging.value = false
-  const files = Array.from(e.dataTransfer.files)
-  addFiles(files)
-}
-
-const addFiles = (files) => {
-  uploadedFiles.value.push(...files)
-  processDocuments()
-}
-
-const removeFile = (index) => {
-  uploadedFiles.value.splice(index, 1)
-  if (uploadedFiles.value.length === 0) {
-    previewState.value = 'empty'
-  }
-}
-
-const formatFileSize = (bytes) => {
-  if (bytes < 1024) return bytes + ' B'
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
-  return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
-}
-
-// Document Processing
-const processDocuments = async () => {
-  previewState.value = 'processing'
-  processingProgress.value = 0
-  
-  // Client-side progress simulation while rendering preview
-  for (let i = 0; i <= 100; i += 10) {
-    await new Promise(r => setTimeout(r, 100))
-    processingProgress.value = i
-  }
-  
-  previewPages.value = uploadedFiles.value.length + (sendForm.value.coverPage !== 'none' ? 1 : 0)
-  currentPreviewPage.value = 1
-  // Generate actual preview from first uploaded file  
-  if (uploadedFiles.value.length > 0) {
-    const file = uploadedFiles.value[0]
-    if (file.type?.startsWith('image/')) {
-      const reader = new FileReader()
-      reader.onload = (e) => { previewImage.value = e.target.result }
-      reader.readAsDataURL(file)
-    } else {
-      previewImage.value = ''
-    }
-  } else {
-    previewImage.value = ''
-  }
-  previewState.value = 'ready'
-}
-
-const prevPage = () => {
-  if (currentPreviewPage.value > 1) currentPreviewPage.value--
-}
-
-const nextPage = () => {
-  if (currentPreviewPage.value < previewPages.value) currentPreviewPage.value++
-}
-
-watch(() => sendForm.value.coverPage, () => {
-  if (uploadedFiles.value.length > 0) {
-    previewPages.value = uploadedFiles.value.length + (sendForm.value.coverPage !== 'none' ? 1 : 0)
-  }
-})
-
-// Actions
-const sendFax = async () => {
-  const formData = new FormData()
-  formData.append('to', sendForm.value.to)
-  formData.append('from', sendForm.value.from)
-  formData.append('cover_page', sendForm.value.coverPage)
-  if (sendForm.value.coverMessage) formData.append('cover_message', sendForm.value.coverMessage)
-  formData.append('notify_complete', sendForm.value.notifyComplete)
-  uploadedFiles.value.forEach(f => formData.append('files', f))
-
-  try {
-    await faxAPI.send(formData)
-    toast?.success('Fax queued for sending')
-    closeSendModal()
-    activeTab.value = 'pending'
-    fetchPending()
-  } catch (err) {
-    toast?.error(err.message, 'Failed to send fax')
-  }
-}
-
-const closeSendModal = () => {
-  showSendModal.value = false
-  sendForm.value = { to: '', from: myFaxNumber.value, coverPage: 'none', coverMessage: '', notifyComplete: true }
-  uploadedFiles.value = []
-  previewState.value = 'empty'
+const onSent = () => {
+  activeTab.value = 'pending'
+  fetchOutbound()
 }
 
 // The viewer loads the fax, which marks it read on the server.
@@ -529,23 +278,15 @@ const onViewerChanged = (job) => {
 const downloadFax = async (fax) => {
   try {
     const res = await faxAPI.download(fax.id)
-    const url = window.URL.createObjectURL(new Blob([res.data]))
+    const url = window.URL.createObjectURL(res.data)
     const a = document.createElement('a')
     a.href = url
     a.download = `fax-${fax.id}.pdf`
     a.click()
     window.URL.revokeObjectURL(url)
   } catch (err) {
-    toast?.error(err.message, 'Download failed')
+    toast?.error(errMsg(err, 'Download failed'))
   }
-}
-
-const forwardFax = (fax) => {
-  forwardingFaxId.value = fax.id
-  sendForm.value.to = ''
-  sendForm.value.coverMessage = `Fwd: Fax from ${fax.from || fax.to || 'Unknown'}`
-  showSendModal.value = true
-  toast?.info('Forward: set destination number and send')
 }
 
 const deleteFax = async (fax) => {
@@ -556,27 +297,29 @@ const deleteFax = async (fax) => {
     sentData.value = sentData.value.filter(f => f.id !== fax.id)
     toast?.success('Fax deleted')
   } catch (err) {
-    toast?.error(err.message, 'Failed to delete fax')
+    toast?.error(errMsg(err, 'Failed to delete fax'))
   }
 }
 
 const resendFax = async (fax) => {
   try {
     await faxAPI.resend(fax.id)
-    toast?.success(`Resending fax to ${fax.to}`)
-    fetchPending()
+    toast?.success(`Sending the fax to ${fax.to} again`)
+    activeTab.value = 'pending'
+    fetchOutbound()
   } catch (err) {
-    toast?.error(err.message, 'Failed to resend fax')
+    toast?.error(errMsg(err, 'Failed to send the fax again'))
   }
 }
 
 const cancelFax = async (fax) => {
+  if (!confirm(`Stop sending the fax to ${fax.to}?`)) return
   try {
     await faxAPI.cancel(fax.id)
-    pendingFaxes.value = pendingFaxes.value.filter(f => f.id !== fax.id)
     toast?.success('Fax cancelled')
+    fetchOutbound()
   } catch (err) {
-    toast?.error(err.message, 'Failed to cancel fax')
+    toast?.error(errMsg(err, 'Failed to cancel the fax'))
   }
 }
 </script>
@@ -647,7 +390,8 @@ const cancelFax = async (fax) => {
 .meta-icon { width: 12px; height: 12px; }
 
 .status-badge { font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 4px; text-transform: uppercase; }
-.status-badge.sent { background: #dcfce7; color: #16a34a; }
+.status-badge.complete, .status-badge.sent { background: #dcfce7; color: #16a34a; }
+.status-badge.cancelled { background: #f1f5f9; color: #475569; }
 .status-badge.failed { background: #fee2e2; color: #dc2626; }
 
 .progress-bar { height: 4px; background: rgba(0,0,0,0.1); border-radius: 2px; margin: 8px 0; overflow: hidden; }

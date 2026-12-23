@@ -2,11 +2,14 @@ package esl
 
 import (
 	"errors"
+	"io"
+	"net"
 	"sync"
 	"time"
 
 	"github.com/fiorix/go-eventsocket/eventsocket"
 	"github.com/google/uuid"
+	log "github.com/sirupsen/logrus"
 )
 
 // Call is one outbound-socket call handed to a module. It wraps the raw
@@ -71,6 +74,9 @@ func (c *Call) pump() {
 	for {
 		ev, err := c.conn.ReadEvent()
 		if err != nil {
+			if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
+				log.WithError(err).Warn("ESL: call socket read failed")
+			}
 			c.mu.Lock()
 			c.err = err
 			c.mu.Unlock()

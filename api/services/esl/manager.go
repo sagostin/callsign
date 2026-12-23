@@ -447,3 +447,41 @@ func (m *Manager) retryModules(stop <-chan struct{}) {
 		}
 	}
 }
+
+// DialAPI runs one API command on a connection of its own, for commands
+// that block for a long time (an originate waits for the far end to
+// answer) and would otherwise hold up every other API call. The
+// connection is closed when the command returns or timeout passes.
+func (m *Manager) DialAPI(command string, timeout time.Duration) (string, error) {
+	m.mu.RLock()
+	client := m.Client
+	m.mu.RUnlock()
+	if client == nil {
+		return "", fmt.Errorf("not connected")
+	}
+	conn, err := eventsocket.Dial(fmt.Sprintf("%s:%d", client.Host, client.Port), client.Password)
+	if err != nil {
+		return "", fmt.Errorf("connecting to FreeSWITCH: %w", err)
+	}
+	type result struct {
+		body string
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		ev, err := conn.Send("api " + command)
+		if err != nil {
+			done <- result{err: err}
+			return
+		}
+		done <- result{body: ev.Body}
+	}()
+	select {
+	case r := <-done:
+		conn.Close()
+		return r.body, r.err
+	case <-time.After(timeout):
+		conn.Close()
+		return "", fmt.Errorf("FreeSWITCH didn't answer within %s", timeout)
+	}
+}

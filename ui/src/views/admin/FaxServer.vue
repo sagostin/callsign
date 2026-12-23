@@ -111,8 +111,8 @@
                   <span v-else-if="fax.partial" class="fax-flag warn">Partly received</span>
                   <span v-else-if="fax.status === 'failed'" class="fax-flag bad">Failed</span>
                 </td>
-                <td>{{ when(fax.started_at || fax.created_at) }}</td>
-                <td>{{ fax.pages || 0 }} {{ fax.pages === 1 ? 'page' : 'pages' }}</td>
+                <td class="nowrap">{{ when(fax.started_at || fax.created_at) }}</td>
+                <td class="nowrap">{{ fax.pages || 0 }} {{ fax.pages === 1 ? 'page' : 'pages' }}</td>
                 <td class="actions-cell">
                   <button class="btn-link" @click="handleViewFax(fax.id)" :disabled="fax.status === 'receiving'"><EyeIcon /> View</button>
                   <button class="btn-link" @click="handleDownloadPdf(fax.id)" :disabled="!fax.pages"><DownloadIcon /> PDF</button>
@@ -129,20 +129,27 @@
             <thead>
               <tr>
                 <th>To</th>
-                <th>Date/Time</th>
                 <th>Pages</th>
                 <th>Status</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="fax in sentData" :key="fax.id">
-                <td><span class="caller-id">{{ fax.callee_number }}</span></td>
-                <td>{{ when(fax.created_at) }}</td>
-                <td>{{ fax.pages || 0 }} pages</td>
-                <td><span class="status-pill" :class="(fax.status || '').toLowerCase()">{{ fax.status }}</span></td>
+              <tr v-if="!boxSent.length"><td colspan="4" class="fax-empty">No faxes sent from this box yet.</td></tr>
+              <tr v-for="fax in boxSent" :key="fax.id">
+                <td>
+                  <span class="caller-id">{{ fax.callee_number }}</span>
+                  <div class="fax-when">{{ when(fax.created_at) }}</div>
+                </td>
+                <td class="nowrap">{{ fax.pages || 0 }} {{ fax.pages === 1 ? 'page' : 'pages' }}</td>
+                <td class="status-cell">
+                  <span class="status-pill" :class="fax.status">{{ sentStatus(fax) }}</span>
+                  <div v-if="fax.last_error && fax.status !== 'complete' && fax.last_error !== sentStatus(fax)" class="fax-err">{{ fax.last_error }}</div>
+                </td>
                 <td class="actions-cell">
-                  <button class="btn-link" @click="handleRetryFax(fax.id)"><RefreshIcon /> Retry</button>
+                  <button class="btn-link" @click="handleViewFax(fax.id)"><EyeIcon /> View</button>
+                  <button v-if="['queued', 'sending', 'retry'].includes(fax.status)" class="btn-link" @click="handleCancelFax(fax)"><XIcon /> Cancel</button>
+                  <button v-if="['failed', 'cancelled'].includes(fax.status)" class="btn-link" @click="handleRetryFax(fax.id)"><RefreshIcon /> Resend</button>
                   <button class="btn-link danger" @click="handleTrashFax(fax.id, 'outbound')"><TrashIcon /></button>
                 </td>
               </tr>
@@ -187,55 +194,21 @@
       </div>
     </div>
 
-    <!-- Compose Modal -->
-    <div class="modal-overlay" v-if="showComposeModal" @click.self="showComposeModal = false">
-      <div class="modal-card">
-        <div class="modal-header">
-          <h3>Send Fax</h3>
-          <button class="close-btn" @click="showComposeModal = false">×</button>
-        </div>
-        <div class="modal-body">
-          <div class="form-group">
-            <label>From Fax Box</label>
-            <select v-model="composeForm.fromBoxId" class="input-field">
-              <option v-for="s in servers" :key="s.id" :value="s.id">{{ s.name }} ({{ s.did }})</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label>To Number</label>
-            <input v-model="composeForm.toNumber" class="input-field" placeholder="+1 555-123-4567">
-          </div>
-          <div class="form-group">
-            <label>Subject (Cover Page)</label>
-            <input v-model="composeForm.subject" class="input-field" placeholder="Invoice #12345">
-          </div>
-          <div class="form-group">
-            <label>Attach PDF</label>
-            <div class="file-upload">
-              <input type="file" id="fax-file" accept=".pdf" @change="composeForm.file = $event.target.files[0]">
-              <label for="fax-file" class="file-label">Choose file or drag & drop</label>
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button class="btn-secondary" @click="showComposeModal = false">Cancel</button>
-          <button class="btn-primary" @click="handleSendFax">Send Fax</button>
-        </div>
-      </div>
-    </div>
+    <SendFaxDialog v-if="showComposeModal" :default-box-id="activeServer?.id" @close="showComposeModal = false" @sent="onSent" />
     <FaxViewer v-if="viewingId" :job-id="viewingId" @close="viewingId = null" @changed="onViewerChanged" />
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { 
   Plus as PlusIcon, Send as SendIcon, Printer as PrinterIcon, Phone as PhoneIcon,
   Mail as MailIcon, Settings as SettingsIcon, Inbox as InboxIcon, Eye as EyeIcon,
-  Download as DownloadIcon, Trash2 as TrashIcon, RefreshCw as RefreshIcon
+  Download as DownloadIcon, Trash2 as TrashIcon, RefreshCw as RefreshIcon, X as XIcon
 } from 'lucide-vue-next'
 import { faxAPI } from '@/services/api'
 import FaxViewer from '@/components/fax/FaxViewer.vue'
+import SendFaxDialog from '@/components/fax/SendFaxDialog.vue'
 
 const activeTab = ref('inbox')
 const showComposeModal = ref(false)
@@ -249,13 +222,6 @@ const activeServer = ref(null)
 const inboxData = ref([])
 const sentData = ref([])
 
-// Form state for compose modal
-const composeForm = ref({
-  fromBoxId: '',
-  toNumber: '',
-  subject: '',
-  file: null
-})
 
 // Computed aggregates from server data
 const unreadByBox = computed(() => {
@@ -269,7 +235,24 @@ const totalSent = computed(() => {
   const today = new Date().toDateString()
   return sentData.value.filter(f => f.success && new Date(f.created_at).toDateString() === today).length
 })
-const pendingCount = computed(() => sentData.value.filter(f => ['queued', 'routing', 'sending', 'waiting'].includes(f.status)).length)
+const pendingCount = computed(() => sentData.value.filter(f => ['queued', 'sending', 'retry'].includes(f.status)).length)
+const boxSent = computed(() => sentData.value.filter(f => f.fax_box_id === activeServer.value?.id))
+const sentStatus = (f) => {
+  if (f.status === 'retry' && f.next_retry_at) return `Retry at ${new Date(f.next_retry_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`
+  if (f.status === 'sending' && f.attempts > 1) return `Sending (attempt ${f.attempts})`
+  return { complete: 'Sent', queued: 'Queued', sending: 'Sending', failed: 'Failed', cancelled: 'Cancelled' }[f.status] || f.status
+}
+const onSent = () => { activeTab.value = 'sent'; loadSent() }
+const handleCancelFax = async (fax) => {
+  if (!confirm(`Stop sending the fax to ${fax.callee_number}?`)) return
+  await faxAPI.cancel(fax.id)
+  await loadSent()
+}
+let sentTimer = null
+onMounted(() => {
+  sentTimer = setInterval(() => { if (pendingCount.value) loadSent() }, 5000)
+})
+onBeforeUnmount(() => clearInterval(sentTimer))
 const when = (t) => t ? new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''
 const viewingId = ref(null)
 const onViewerChanged = (job) => {
@@ -292,7 +275,7 @@ const loadInbox = async () => {
 }
 
 const loadSent = async () => {
-  const { data } = await faxAPI.listSent()
+  const { data } = await faxAPI.listSent({ limit: 200 })
   sentData.value = data
 }
 
@@ -306,18 +289,6 @@ const handleSaveSettings = async () => {
   await faxAPI.updateBox(activeServer.value.id, activeServer.value)
 }
 
-const handleSendFax = async () => {
-  const formData = new FormData()
-  formData.set('boxId', composeForm.value.fromBoxId)
-  formData.set('to', composeForm.value.toNumber)
-  formData.set('subject', composeForm.value.subject)
-  if (composeForm.value.file) {
-    formData.set('file', composeForm.value.file)
-  }
-  await faxAPI.send(formData)
-  showComposeModal.value = false
-  await loadSent()
-}
 
 const handleViewFax = (faxId) => { viewingId.value = faxId }
 
@@ -350,6 +321,12 @@ const editServer = (server) => { /* open edit modal */ }
 
 <style scoped>
 .fax-page { padding: 0; }
+.fax-err { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.fax-when { font-size: 12px; color: var(--text-muted); margin-top: 2px; white-space: nowrap; }
+.status-pill.retry, .status-pill.queued, .status-pill.sending { background: #fef3c7; color: #92400e; }
+.status-pill.complete { background: #dcfce7; color: #166534; }
+.status-pill.failed { background: #fee2e2; color: #991b1b; }
+.status-pill.cancelled { background: #f1f5f9; color: #475569; }
 .fax-empty { padding: 32px; text-align: center; color: var(--text-muted); font-size: 13px; }
 .unread-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--primary-color); }
 .fax-flag { margin-left: 8px; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: #e0e7ff; color: #3730a3; }
@@ -370,7 +347,7 @@ const editServer = (server) => { /* open edit modal */ }
 .stat-value { font-size: 28px; font-weight: 700; color: var(--text-primary); }
 .stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
 
-.fax-layout { display: grid; grid-template-columns: 240px 1fr; gap: 20px; min-height: 400px; }
+.fax-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 20px; min-height: 400px; }
 
 .fax-sidebar { background: white; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; }
 .sidebar-header { background: #f8fafc; padding: 12px 16px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border-color); }
@@ -398,22 +375,22 @@ const editServer = (server) => { /* open edit modal */ }
 .tab { display: flex; align-items: center; gap: 6px; padding: 10px 16px; background: transparent; border: 1px solid transparent; border-bottom: none; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--text-muted); border-radius: 6px 6px 0 0; }
 .tab.active { background: white; border-color: var(--border-color); color: var(--primary-color); margin-bottom: -1px; }
 .tab-icon { width: 14px; height: 14px; }
-.tab-content { background: white; border: 1px solid var(--border-color); border-top: none; padding: 20px; border-radius: 0 0 8px 8px; flex: 1; }
+.tab-content { background: white; border: 1px solid var(--border-color); border-top: none; padding: 20px; border-radius: 0 0 8px 8px; flex: 1; overflow-x: auto; }
 
 .fax-table { width: 100%; border-collapse: collapse; }
 .fax-table th { text-align: left; padding: 10px 12px; font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border-color); }
-.fax-table td { padding: 12px; border-bottom: 1px solid var(--border-color); font-size: 13px; }
+.fax-table td { padding: 12px 10px; border-bottom: 1px solid var(--border-color); font-size: 13px; }
 .fax-table tr:hover { background: #f8fafc; }
 .fax-table tr.unread { font-weight: 600; background: #fefce8; }
 .caller-id { font-family: monospace; }
-.actions-cell { display: flex; gap: 8px; }
+.actions-cell { white-space: nowrap; }
+.actions-cell .btn-link { display: inline-flex; margin-right: 8px; padding: 0; vertical-align: middle; }
 .btn-link { display: flex; align-items: center; gap: 4px; background: none; border: none; color: var(--primary-color); font-size: 11px; font-weight: 500; cursor: pointer; }
 .btn-link svg { width: 12px; height: 12px; }
 .btn-link.danger { color: #ef4444; }
 .status-pill { font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 4px; }
-.status-pill.sent { background: #dcfce7; color: #16a34a; }
-.status-pill.failed { background: #fef2f2; color: #ef4444; }
-.status-pill.pending { background: #fef3c7; color: #d97706; }
+.fax-table .nowrap { white-space: nowrap; }
+.fax-table .status-cell { min-width: 120px; }
 
 .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 600px; }
 .form-group { margin-bottom: 0; }
