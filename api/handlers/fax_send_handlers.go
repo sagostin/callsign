@@ -299,18 +299,27 @@ func (fh *FaxHandler) CancelFax(c *fiber.Ctx) error {
 	if err != nil || job.Direction != "outbound" {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Fax job not found"})
 	}
+	if !fh.cancelJob(job) {
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "This fax has already finished"})
+	}
+	return c.JSON(fiber.Map{"message": "Fax cancelled"})
+}
+
+// cancelJob stops an outbound fax that hasn't finished, hanging up a call
+// in progress. It reports false when the fax had already finished.
+func (fh *FaxHandler) cancelJob(job *models.FaxJob) bool {
 	active := []string{models.FaxStatusQueued, models.FaxStatusRetry, models.FaxStatusSending}
 	res := fh.Handler.DB.Model(&models.FaxJob{}).Where("id = ? AND status IN ?", job.ID, active).
 		Updates(map[string]interface{}{"status": models.FaxStatusCancelled, "next_retry_at": nil, "last_error": "Cancelled"})
 	if res.RowsAffected == 0 {
-		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "This fax has already finished"})
+		return false
 	}
 	if job.Status == models.FaxStatusSending && job.CallUUID != nil && fh.Handler.ESLManager != nil {
 		fh.Handler.ESLManager.API("uuid_kill " + job.CallUUID.String() + " ORIGINATOR_CANCEL")
 	} else {
 		fh.Handler.DB.Model(&models.FaxJob{}).Where("id = ?", job.ID).Updates(map[string]interface{}{"phase": "DONE", "completed_at": time.Now()})
 	}
-	return c.JSON(fiber.Map{"message": "Fax cancelled"})
+	return true
 }
 
 // RetryFax sends a failed or cancelled fax again, with a fresh set of

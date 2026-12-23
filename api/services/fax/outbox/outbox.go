@@ -36,6 +36,7 @@ type Source struct {
 	Type        string // portal, api, forward, email
 	SentBy      *uint  // the user who sent it
 	SenderEmail string // or, for email-to-fax, the sender's address
+	ID          string // a label for the source, such as the API key
 }
 
 // ParseRecipients splits raw (lists or text separated by commas,
@@ -91,7 +92,7 @@ func Queue(db *gorm.DB, box *models.FaxBox, doc Doc, to []string, src Source) ([
 				UUID: id, TenantID: box.TenantID, FaxBoxID: &box.ID, Direction: "outbound",
 				CallerNumber: box.DID, CalleeNumber: n, CallerIDName: box.CallerIDName, Header: box.Header,
 				Status: models.FaxStatusQueued, Phase: "QUEUED", Pages: doc.Pages, MaxRetries: 3,
-				StartedAt: &now, SourceType: src.Type, Subject: doc.Subject,
+				StartedAt: &now, SourceType: src.Type, SourceID: src.ID, Subject: doc.Subject,
 				SentBy: src.SentBy, SenderEmail: src.SenderEmail,
 				FileName: filepath.Join(dir, id.String()+".tif"),
 			}

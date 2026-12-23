@@ -697,6 +697,12 @@ export const tenantSettingsAPI = {
     updateSmtp: (data) => api.put('/tenant/smtp', data),
     testSmtp: () => api.post('/tenant/smtp/test'),
 
+    // API keys for the public API (/api/v1); the token is only in the create answer
+    listApiKeys: () => api.get('/tenant/api-keys'),
+    createApiKey: (data) => api.post('/tenant/api-keys', data),
+    updateApiKey: (id, data) => api.put(`/tenant/api-keys/${id}`, data),
+    revokeApiKey: (id) => api.delete(`/tenant/api-keys/${id}`),
+
     // Email templates (voicemail, missed call, fax)
     listEmailTemplates: () => api.get('/tenant/email-templates'),
     updateEmailTemplate: (kind, data) => api.put(`/tenant/email-templates/${kind}`, data),

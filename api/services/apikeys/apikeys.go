@@ -1,0 +1,175 @@
+// Package apikeys makes and checks the tokens of API keys (models.APIKey).
+//
+// A token is "csk_<8 hex>_<43 base62>": the first part (the prefix) finds
+// the key, and the whole token's SHA-256 is compared with the stored hash.
+package apikeys
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"fmt"
+	"math/big"
+	"net"
+	"os"
+	"sort"
+	"strings"
+)
+
+// TokenPrefix starts every API key token.
+const TokenPrefix = "csk_"
+
+// Scope is one thing a key may do.
+type Scope struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Help  string `json:"help"`
+}
+
+// Scopes are the scopes keys can have today; more come with more of the
+// public API.
+var Scopes = []Scope{
+	{Key: "faxes:send", Label: "Send faxes", Help: "Send faxes from the tenant's fax boxes and cancel them."},
+	{Key: "faxes:read", Label: "Read faxes", Help: "List fax boxes, and read sent and received faxes and their documents."},
+}
+
+// KnownScope reports whether s is a scope keys can have.
+func KnownScope(s string) bool {
+	for _, sc := range Scopes {
+		if sc.Key == s {
+			return true
+		}
+	}
+	return false
+}
+
+// NormalizeScopes checks and sorts a scope list.
+func NormalizeScopes(in []string) ([]string, error) {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		s = strings.TrimSpace(s)
+		if s == "" || seen[s] {
+			continue
+		}
+		if !KnownScope(s) {
+			return nil, fmt.Errorf("%q isn't a scope", s)
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("Choose what the key may do")
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+const base62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+// New makes a token. It returns the token (shown once), its prefix and
+// its hash.
+func New() (token, prefix, hash string, err error) {
+	p := make([]byte, 4)
+	if _, err = rand.Read(p); err != nil {
+		return
+	}
+	var b strings.Builder
+	max := big.NewInt(int64(len(base62)))
+	for i := 0; i < 43; i++ { // 43 base62 digits: about 256 bits
+		n, e := rand.Int(rand.Reader, max)
+		if e != nil {
+			return "", "", "", e
+		}
+		b.WriteByte(base62[n.Int64()])
+	}
+	prefix = TokenPrefix + hex.EncodeToString(p)
+	token = prefix + "_" + b.String()
+	return token, prefix, Hash(token), nil
+}
+
+// Hash is a token's stored hash.
+func Hash(token string) string {
+	h := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(h[:])
+}
+
+// Parse returns a token's prefix, or "" when it isn't an API key token.
+func Parse(token string) string {
+	if !strings.HasPrefix(token, TokenPrefix) {
+		return ""
+	}
+	i := strings.Index(token[len(TokenPrefix):], "_")
+	if i != 8 || len(token) < len(TokenPrefix)+9+20 {
+		return ""
+	}
+	return token[:len(TokenPrefix)+8]
+}
+
+// Matches compares a token with a stored hash in constant time.
+func Matches(token, hash string) bool {
+	return subtle.ConstantTimeCompare([]byte(Hash(token)), []byte(hash)) == 1
+}
+
+// NormalizeIPs checks an allowed-address list: addresses or CIDRs.
+func NormalizeIPs(in []string) ([]string, error) {
+	var out []string
+	for _, raw := range in {
+		for _, s := range strings.FieldsFunc(raw, func(c rune) bool { return c == ',' || c == '\n' || c == ' ' }) {
+			if ip := net.ParseIP(s); ip != nil {
+				out = append(out, ip.String())
+				continue
+			}
+			if _, n, err := net.ParseCIDR(s); err == nil {
+				out = append(out, n.String())
+				continue
+			}
+			return nil, fmt.Errorf("%q isn't an IP address or range", s)
+		}
+	}
+	return out, nil
+}
+
+// IPAllowed reports whether ip is on the list (an empty list allows any).
+func IPAllowed(ip string, allowed []string) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	addr := net.ParseIP(ip)
+	if addr == nil {
+		return false
+	}
+	for _, a := range allowed {
+		if strings.Contains(a, "/") {
+			if _, n, err := net.ParseCIDR(a); err == nil && n.Contains(addr) {
+				return true
+			}
+		} else if other := net.ParseIP(a); other != nil && other.Equal(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// ClientIP is the caller's address: the connection's, or, when that is a
+// trusted proxy (TRUSTED_PROXIES, addresses or CIDRs), the nearest
+// untrusted address in X-Forwarded-For. An untrusted caller can't choose
+// its address by sending the header.
+func ClientIP(peer, forwardedFor string) string {
+	trusted, _ := NormalizeIPs([]string{os.Getenv("TRUSTED_PROXIES")})
+	if len(trusted) == 0 || !IPAllowed(peer, trusted) || forwardedFor == "" {
+		return peer
+	}
+	hops := strings.Split(forwardedFor, ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		h := strings.TrimSpace(hops[i])
+		if net.ParseIP(h) == nil {
+			return peer
+		}
+		if !IPAllowed(h, trusted) {
+			return h
+		}
+	}
+	return peer
+}
