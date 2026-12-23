@@ -916,7 +916,7 @@ func (h *Handler) ListVoicemailMessages(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch messages"})
 	}
 
-	return c.JSON(fiber.Map{"data": messages, "box": box})
+	return c.JSON(fiber.Map{"data": messages, "box": box, "transcription": h.mailboxTranscription(tenantID)})
 }
 
 // GetVoicemailMessage gets a single voicemail message

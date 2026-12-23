@@ -121,6 +121,7 @@ var portalRoutes = []string{
 	"GET /api/voicemail/messages/:id",
 	"DELETE /api/voicemail/messages/:id",
 	"POST /api/voicemail/messages/:id/read",
+	"POST /api/voicemail/messages/:id/transcribe",
 	"GET /api/voicemail/messages/:id/stream",
 	"GET /api/recordings",
 	"GET /api/recordings/:id",
@@ -201,6 +202,9 @@ func (r *Router) Init() {
 	faxV1.Post("/faxes/:id/cancel", middleware.RequireScope("faxes:send"), r.FaxHandler.V1CancelFax)
 	vmV1 := keyed.Group("", r.Handler.V1RequireModule(models.ModuleVoicemail))
 	vmV1.Get("/voicemails/:id/audio", middleware.RequireScope("voicemail:read"), r.Handler.V1VoicemailAudio)
+	vmV1.Get("/voicemails/:id/transcript", middleware.RequireScope("voicemail:read"), r.Handler.V1VoicemailTranscript)
+	vmV1.Post("/voicemails/:id/transcribe", r.Handler.V1RequireModule(models.ModuleTranscription),
+		middleware.RequireScope("transcripts:write"), r.Handler.V1TranscribeVoicemail)
 	api.All("/v1/*", r.Handler.V1NotFound)
 
 	// Internal routes (authenticated via X-Internal-Key header)
@@ -403,6 +407,7 @@ func (r *Router) Init() {
 	voicemail.Get("/messages/:id", r.Handler.GetVoicemailMessage)
 	voicemail.Delete("/messages/:id", r.Handler.DeleteVoicemailMessage)
 	voicemail.Post("/messages/:id/read", r.Handler.MarkVoicemailRead)
+	voicemail.Post("/messages/:id/transcribe", r.Handler.RequireModule(models.ModuleTranscription), r.Handler.TranscribeVoicemail)
 	voicemail.Get("/messages/:id/stream", r.Handler.StreamVoicemailMessage)
 
 	// Recordings

@@ -286,19 +286,6 @@
           <div class="setting-card">
             <div class="setting-header">
               <div class="setting-info">
-                <span class="setting-title">Voicemail Transcription</span>
-                <span class="setting-desc">Get text transcripts of voicemails</span>
-              </div>
-              <label class="toggle">
-                <input type="checkbox" v-model="voicemailSettings.transcription">
-                <span class="toggle-slider"></span>
-              </label>
-            </div>
-          </div>
-
-          <div class="setting-card">
-            <div class="setting-header">
-              <div class="setting-info">
                 <span class="setting-title">Greeting</span>
                 <span class="setting-desc">Your voicemail greeting message</span>
               </div>
@@ -532,7 +519,6 @@ const userGreetings = ref([])
 const voicemailSettings = ref({
   pin: '',
   emailEnabled: false,
-  transcription: false,
   greetingType: 'default',
   hasCustomGreeting: false
 })

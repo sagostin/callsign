@@ -69,6 +69,7 @@ var EmailTemplateKinds = []EmailTemplateKind{
 			"From: {caller_name} ({caller_number})\n" +
 			"Received: {date} {time}\n" +
 			"Length: {duration}\n\n" +
+			"{transcript}" +
 			"{attachment_note}\n",
 		Vars: append([]EmailVar{
 			{"mailbox", "Mailbox number", "1001"},
@@ -78,6 +79,8 @@ var EmailTemplateKinds = []EmailTemplateKind{
 			{"duration", "Length, as m:ss", "0:42"},
 			{"duration_seconds", "Length in seconds", "42"},
 			{"attachment_note", "Says whether the recording is attached", "The recording is attached to this email."},
+			{"transcript", "The message as text, under a \"Transcript\" heading; empty when there isn't one",
+				"Transcript (automatic):\nHi, it's John. Please call me back about room twelve.\n\n"},
 		}, commonEmailVars...),
 	},
 	{
@@ -323,4 +326,14 @@ func FormatDuration(sec int) string {
 		return fmt.Sprintf("%d:%02d:%02d", sec/3600, sec/60%60, sec%60)
 	}
 	return fmt.Sprintf("%d:%02d", sec/60, sec%60)
+}
+
+// TranscriptEmailBlock is a voicemail's transcript for the {transcript}
+// placeholder: a heading and the text, or nothing.
+func TranscriptEmailBlock(m *VoicemailMessage) string {
+	text := strings.TrimSpace(m.Transcription)
+	if m.TranscriptionStatus != AIJobDone || text == "" {
+		return ""
+	}
+	return "Transcript (automatic):\n" + text + "\n\n"
 }

@@ -55,5 +55,8 @@ func (h *Handler) GetTenantUsage(c *fiber.Ctx) error {
 		h.logError("API", "GetTenantUsage: failed to load usage", h.reqFields(c, map[string]interface{}{"error": err.Error()}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to load usage"})
 	}
+	if tr := h.transcriptionUsage(tenantID); tr != nil {
+		usage = append(usage, *tr)
+	}
 	return c.JSON(fiber.Map{"data": usage})
 }

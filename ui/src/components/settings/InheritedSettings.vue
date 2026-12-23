@@ -23,6 +23,18 @@
               <option value="off">Off</option>
             </select>
           </template>
+          <template v-else-if="s.type === 'choice'">
+            <select
+              :id="inputId(s)"
+              class="is-input"
+              :value="s.own === null || s.own === undefined ? '' : s.own"
+              :disabled="!!s.locked_by || busy === keyOf(s)"
+              @change="onChoice(s, $event.target.value)"
+            >
+              <option value="">{{ inheritLabel }} ({{ fmt(s, s.inherited) }})</option>
+              <option v-for="o in s.options" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
+          </template>
           <template v-else>
             <div class="is-number">
               <input
@@ -79,7 +91,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['set'])
 
-const MODULE_TITLES = { voicemail: 'Voicemail', call_handling: 'Call handling' }
+const MODULE_TITLES = { voicemail: 'Voicemail', call_handling: 'Call handling', transcription: 'Transcription' }
 const SCOPE_NAMES = { system: 'the system', profile: 'the plan', tenant: 'the tenant', extension: 'this extension' }
 
 const canLock = computed(() => props.scope === 'system' || props.scope === 'profile')
@@ -109,6 +121,7 @@ const inputId = (s) => `setting-${props.scope}-${s.module}-${s.key}`
 
 function fmt(s, v) {
   if (s.type === 'bool') return v ? 'on' : 'off'
+  if (s.type === 'choice') return (s.options || []).find(o => o.value === v)?.label?.toLowerCase() ?? String(v)
   return s.unit ? `${v} ${s.unit}` : String(v)
 }
 
@@ -143,6 +156,10 @@ function emitSet(s, value, locked) {
 
 function onBool(s, v) {
   emitSet(s, v === 'inherit' ? null : v === 'on', v === 'inherit' ? false : s.own_locked)
+}
+
+function onChoice(s, v) {
+  emitSet(s, v === '' ? null : v, v === '' ? false : s.own_locked)
 }
 
 function onNumber(s, el) {

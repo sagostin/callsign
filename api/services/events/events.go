@@ -19,13 +19,14 @@ import (
 
 // Event types.
 const (
-	MessageReceived   = "message.received"
-	MessageSent       = "message.sent"
-	MessageStatus     = "message.status"
-	MessageOptOut     = "message.opt_out"
-	CDRCreated        = "cdr.created"
-	VoicemailReceived = "voicemail.received"
-	TestPing          = "test.ping"
+	MessageReceived      = "message.received"
+	MessageSent          = "message.sent"
+	MessageStatus        = "message.status"
+	MessageOptOut        = "message.opt_out"
+	CDRCreated           = "cdr.created"
+	VoicemailReceived    = "voicemail.received"
+	VoicemailTranscribed = "voicemail.transcribed"
+	TestPing             = "test.ping"
 )
 
 // Catalogue lists the event types tenants can subscribe to, by family
@@ -41,6 +42,7 @@ var Catalogue = []struct {
 	{MessageOptOut, "message", "Someone texted STOP (or START) to one of your numbers."},
 	{CDRCreated, "cdr", "A call ended: its call record, for billing and reports."},
 	{VoicemailReceived, "voicemail", "A caller left a voicemail message."},
+	{VoicemailTranscribed, "voicemail", "A voicemail message was turned into text."},
 }
 
 // Envelope is what receivers get.

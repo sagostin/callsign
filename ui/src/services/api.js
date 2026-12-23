@@ -426,6 +426,7 @@ export const voicemailAPI = {
     getMessage: (id) => api.get(`/voicemail/messages/${id}`),
     deleteMessage: (id) => api.delete(`/voicemail/messages/${id}`),
     markRead: (id) => api.post(`/voicemail/messages/${id}/read`),
+    transcribe: (id) => api.post(`/voicemail/messages/${id}/transcribe`),
     streamUrl: (id) => `/api/voicemail/messages/${id}/stream`,
     // Greetings
     uploadGreeting: (ext, formData) => api.post(`/voicemail/boxes/${ext}/greetings`, formData, {

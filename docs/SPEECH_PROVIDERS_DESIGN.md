@@ -1,6 +1,6 @@
-# Speech providers: transcription (STT) at system and tenant level — 2026-12-21
+# Speech providers: transcription (STT) and AI summaries at system and tenant level — 2026-12-21 (summaries and modes added 2026-12-23)
 
-**Status:** step 1 of section 9 is built (T1, 2026-12-23, notes there); the rest is design.
+**Status:** steps 1 to 3 of section 9 are built (T1 and T2, 2026-12-23, notes there); the rest is design.
 **Related:** `docs/INTEGRATIONS_DESIGN.md` (events, connectors, encrypted secrets), `docs/FEATURE_PARITY_PLAN.md` (modules 2.1, settings inheritance 2.2).
 
 ## 0. Summary
@@ -11,7 +11,9 @@
   - **Voicemail** transcription needs the voicemail module. Voicemail keeps its own audio, so it doesn't need call recording.
   - **Call recording** transcription needs the recording module, plus a call that was actually recorded.
   - **Live (streaming) transcription** needs neither, because it reads the call's audio while the call is up. It's a later phase (section 7).
-- All transcription runs as background jobs. The results feed voicemail-to-email, the portal, `voicemail.transcribed` / `recording.transcribed` webhook events, and later AI summaries.
+- All transcription runs as background jobs. The results feed voicemail-to-email, the portal, `voicemail.transcribed` / `recording.transcribed` webhook events, and AI summaries.
+- Each use runs **automatically** (every voicemail, or every recording in scope), **on demand** (someone presses Transcribe or Summarize, or calls the API), or not at all (section 10).
+- **AI summaries** use a second kind of profile, a **language model profile**, in the Anthropic Messages or OpenAI-compatible chat format. That covers cloud models and self-hosted ones such as Ollama or vLLM. A summary gives the gist, action items, sentiment and the tenant's own fields, from a template the tenant can override (section 11).
 - TTS should move to the same profile model, so a tenant's ElevenLabs or OpenAI key covers both directions (section 8).
 
 ## 1. What exists today
@@ -110,7 +112,8 @@ Settings, through the inheritance layer (system → plan → tenant → extensio
 | `transcription.profile.voicemail` | `system_default` \| profile UUID | `system_default` |
 | `transcription.profile.recording` | same | `system_default` |
 | `transcription.voicemail.enabled` | bool | plan decides |
-| `transcription.recording.enabled` | `off` \| `all` \| `selected` (extensions, queues or numbers flagged "transcribe") | `off` |
+| `transcription.recording.mode` | `off` \| `on_demand` \| `automatic` (section 10) | `on_demand` when the module is on |
+| `transcription.recording.scope` | `all` \| `selected` (extensions, queues or numbers flagged "transcribe"); automatic mode only | `all` |
 | `transcription.language` | `auto` \| BCP-47 | `auto` |
 | `transcription.keyterms` | list | empty |
 | `transcription.allow_byok` | bool (plan) | true |
@@ -204,9 +207,166 @@ Real-time transcripts for agent assist, live captions in the operator panel, and
    > - **Page:** System → Speech Providers.
    > - **Not done:** moving the TTS env keys into profiles (step 6 needs it, nothing reads them yet).
    > - **Tested live** with a stand-in OpenAI-format server: the sample arrived as a 155 KB WAV on `/v1/audio/transcriptions` with `verbose_json` and the text came back with two segments; a wrong key showed "the provider answered 401: Invalid API key" and was kept as the last test result; an address that doesn't answer said "the provider didn't answer within 5 seconds". Not yet tried against a real model.
-2. The `transcription` module, its settings, and resolution, with the plan flags and quota.
+2. The `transcription` module, its settings, the modes (section 10) and resolution, with the plan flags and quota.
 3. The job table and worker, then **voicemail first**: transcript in the email, in the portal and in the `voicemail.transcribed` event. This one already has a UI flag waiting for it.
-4. Call recording transcription: scope setting, stereo split, segments UI. Fix the `pending` default.
-5. Tenant BYOK UI and fallback chain.
-6. The TTS service reads profiles.
-7. AI summaries on transcripts, then live transcription.
+   > **Built (T2, 2026-12-23), steps 2 and 3 together:**
+   > - **Module** `transcription`, off by default because audio leaves the PBX. A plan or tenant turns it on.
+   > - **Settings** (inherited, Tenant Settings → Call & voicemail defaults):
+   >   - `transcription.voicemail_mode`: off, on demand or automatic. The default is automatic. A plan caps a tenant at on demand by setting it and locking it, so there is no separate `max_mode`.
+   >   - `transcription.email_wait_secs`, 30 s by default.
+   >   - `transcription.minutes_per_month`: the quota. It's set at system or plan level only; 0 means no limit, and it counts per UTC calendar month.
+   >   - A new `choice` setting type carries the modes.
+   > - **Resolution:** always the system default profile for now. Per-use profile pickers, sharing and BYOK come with step 7.
+   > - **Jobs:** `ai_jobs` (`models.AIJob`, kind `transcribe`), worked by `services/transcription`.
+   >   - Claiming is a conditional update with a lease, like event deliveries, which works on Postgres and SQLite alike. It's not `SKIP LOCKED`.
+   >   - Each node runs up to 4 jobs at once. The per-profile cap isn't done.
+   >   - Retries come after 1, 5 and 30 minutes, then the job fails. A 4xx other than 408/429, or audio over the size limit, fails at once.
+   >   - Audio under 1 s, audio that is gone, a deleted message or no speech heard mark the job skipped, with the reason.
+   >   - Over quota: an automatic job is skipped and an on-demand request is refused (429).
+   >   - Finished jobs are kept 100 days.
+   > - **Voicemail:**
+   >   - New fields on the message: status, error, language, segments (JSON) and time.
+   >   - The deposit queues the job. The email waits up to the setting, and the new `{transcript}` placeholder, in the built-in template, holds "Transcript (automatic):" and the text, or nothing. Tenant templates that were already customised need the placeholder added.
+   >   - A forwarded copy takes the finished transcript instead of transcribing again.
+   >   - The portal voicemail page shows the transcript, "Transcribing…" while it runs, the failure reason, and a Transcribe / Try again button that names the provider. It refreshes every 3 s while a job is open.
+   >   - The fake "Voicemail Transcription" switch in user settings, which saved nothing, is removed.
+   > - **Who may ask:** the mailbox's own user or extension login, or a tenant admin. Asking again while a job is open joins it.
+   > - **API:** `POST /api/voicemail/messages/:id/transcribe`; `GET /v1/voicemails/{id}/transcript` (`voicemail:read`); `POST /v1/voicemails/{id}/transcribe` (new scope `transcripts:write`).
+   > - **Event:** `voicemail.transcribed` carries the text, language, segments, trigger and provider name.
+   > - **Usage & Limits:** a "transcription minutes this month" row while the module is on.
+   > - **Tested live** on the test stack against a stand-in OpenAI-format server:
+   >   - A real voicemail left by a test call (9 s of speech) was transcribed automatically 0.7 s after it was saved.
+   >   - Transcribe on an older message sent its 100 KB WAV with `whisper-1` and stored the text.
+   >   - The `voicemail.transcribed` event was queued with the text and segments.
+   > - **Not checked live:** the email with its transcript (the test stack has no mail server set up just now; the wait and the placeholder are unit-tested), the public API calls (unit-tested), and the portal page in a browser.
+4. Call recording transcription, automatic and on demand: the scope setting, the Transcribe button and API, the stereo split, the segments UI. Fix the `pending` default. Recording on demand during a call (section 10.3) goes here too, unless it ships earlier with the recording module.
+5. Language model profiles: the model, the Anthropic and OpenAI-compatible chat adapters, a Test button, and a Language models tab on the System Speech Providers page (section 11.1).
+6. Summaries: templates, the summary job chained after transcription, the Summarize button, voicemail and recording summaries in the email, portal and call history, and the `*.summarized` events (section 11).
+7. Tenant BYOK UI for both kinds of profile, and the fallback chain.
+8. The TTS service reads profiles.
+9. Live transcription (section 7).
+
+## 10. Automatic and on-demand
+
+### 10.1 Modes
+
+Each use (voicemail, call recordings) and each step (transcription, summary) has a mode:
+
+| Mode | What happens |
+|---|---|
+| `off` | Nothing is sent anywhere. The buttons are hidden. |
+| `on_demand` | Nothing runs by itself. A user who can play the audio sees **Transcribe** (and **Summarize** once there is a transcript). The public API can ask too. |
+| `automatic` | A job is created for every voicemail, or for every recording in scope, when the audio is final. The buttons still work for a re-run. |
+
+| Setting | Values | Default |
+|---|---|---|
+| `transcription.voicemail.mode` | `off` \| `on_demand` \| `automatic` | `automatic` when the module is on (voicemail-to-text is the common ask) |
+| `transcription.recording.mode` | same | `on_demand` |
+| `summary.voicemail.mode` | same; needs a transcript | `off` |
+| `summary.recording.mode` | same; needs a transcript | `off` |
+
+- **Summary needs a transcript.** An automatic summary runs straight after its transcript. Pressing Summarize on audio with no transcript transcribes it first, as one request.
+- **Per extension, queue and number:** with `transcription.recording.scope = selected`, the "Transcribe recordings" switch on an extension, queue or number turns automatic transcription on for its calls. The other calls stay on demand. Summaries follow the same switch ("Summarize recordings").
+- **A user can't widen the tenant's choice.** If the tenant has a use `off`, an extension can't turn it on. The plan can cap a tenant at `on_demand` (`transcription.max_mode`), for a plan that includes the button but not every call.
+
+### 10.2 On demand
+
+- **Who:** anyone who can play the audio. That means the voicemail box's owner and the tenant's admins for voicemail, and the users with recording access for recordings. **Confidential** recordings (`CallRecording.IsConfidential`) are never transcribed automatically; only a tenant admin can transcribe or summarize them on demand.
+- **Where:**
+  - the Transcribe and Summarize buttons on the recording player, the voicemail list and the call history journey;
+  - `POST /v1/recordings/{id}/transcribe` and `POST /v1/recordings/{id}/summarize`, with the voicemail equivalents, under `transcripts:write`.
+- **What the button says:** before the first run, the button names where the audio goes ("Send to Deepgram?"), which uses quota or BYOK, and what it costs in minutes when the plan has a quota.
+- **What the button does:** it creates the same job as automatic mode, with `Trigger = "on_demand"` and the requesting user. The page shows progress, and the job's events are the same.
+- **Repeats:** pressing again while a job is queued or running joins that job. Once a transcript exists, the button becomes **Re-run** with a profile picker, to compare providers or models; the old transcript is kept until the new one succeeds.
+- **Bulk:** on the recordings list, Transcribe selected (up to 100 at a time, within quota), for catching up on calls from before the switch was on.
+- **Audit log:** every on-demand run, with the user, the source and the profile.
+
+### 10.3 Recording on demand during a call
+
+This is a recording feature, not a transcription one. It's listed here because "on demand" means it as well, and its recordings feed the same jobs. Today the `record` feature code only turns automatic recording on or off for the user's future calls. A call can't start recording in the middle.
+
+- A key sequence during a call starts or stops recording of the current call, with a beep and a prompt. It is set through the feature codes list. `*2` is already attended transfer, so the default needs another sequence, for example `*3`.
+- An operator panel button and `POST /v1/calls/{uuid}/record` do the same.
+- The recording is marked `Trigger = "on_demand"`, so transcription scope can treat it separately from automatic recordings.
+- A recording made on demand follows the same transcription mode as any other recording. A tenant can set `transcription.recording.on_demand_calls = automatic` so that whoever presses record also gets the transcript.
+
+## 11. AI summaries
+
+### 11.1 Language model profiles
+
+```go
+type LLMProfile struct {
+    ID, UUID
+    TenantID    *uint          // nil = system profile
+    SharedWith, SharedIDs        // as speech profiles
+    Name        string         // "System Claude", "On-prem Llama"
+    Format      string         // "anthropic" | "openai_chat"
+    BaseURL     string         // empty = the vendor's
+    APIKeyEnc   string         // sealed; never returned
+    AuthHeader  string         // openai_chat: "" (Bearer) or "api-key" (Azure)
+    Model       string         // required
+    MaxInputTokens int         // 0 = the model's own limit (from the provider when it says)
+    TimeoutSec  int            // default 120
+    IsDefault, Enabled
+    OnPrem      bool           // for allow_third_party = false
+    LastTestedAt, LastTestOK, LastTestError
+}
+```
+
+- **Anthropic format:** the Messages API through the official Go SDK (`anthropic-sdk-go`):
+  - The suggested model is `claude-opus-5-6`. The admin can pick any other model.
+  - Requests use structured output (`output_config.format`) with the template's JSON schema, so the fields come back typed.
+  - Thinking is adaptive at `low` effort. A summary is short, and a call queue's backlog shouldn't wait on deep reasoning; a template can raise effort.
+  - The server-side refusal fallback (`fallbacks: "default"`) is on.
+  - A refusal or `schema_enforcement_failed` stop is a failed attempt with that reason, and never a half-filled summary.
+  - Claude Opus 5.6 needs 30-day data retention on the provider's side. A tenant with zero-retention requirements picks another model; the profile form says so next to the model.
+- **OpenAI-compatible chat format:** `POST {base}/chat/completions` with `response_format: {type: "json_schema"}`. That covers OpenAI and Azure OpenAI, plus the self-hosted servers that copy this API: Ollama, vLLM, LM Studio, LocalAI and llama.cpp's server. A server that ignores `response_format` still works: the reply is parsed as JSON, and a reply that isn't JSON is a failed attempt.
+- **Test** sends a bundled short transcript (the T1 sample's text, as a two-speaker call) through the default template, then shows the summary, the time taken and the token counts.
+- **Where it lives:** a Language models tab on System → Speech Providers. The page becomes "AI Providers", with tabs for Transcription and Language models, and later Voice (TTS).
+- **Resolution, sharing, BYOK, `allow_third_party` and the fallback chain** work as for speech profiles (section 3). The settings are `summary.profile.voicemail` and `summary.profile.recording`.
+
+### 11.2 Templates
+
+A template is the instruction plus the fields to fill. It works like email templates: the system has defaults, and a tenant can override them.
+
+| Field | Voicemail default | Recording default |
+|---|---|---|
+| `summary` | One sentence: who called and why | Two to four sentences |
+| `action_items` | Callback wanted, with the number given | List of who will do what |
+| `urgency` | `low` \| `normal` \| `high` | n/a |
+| `sentiment` | n/a | `positive` \| `neutral` \| `negative` |
+| `topics` | n/a | Up to five short tags |
+| `caller_name`, `callback_number` | As spoken in the message, if any | n/a |
+
+- **Tenant fields:** a tenant adds its own fields. Each has a name, a type (text, yes/no, one of a list) and a one-line instruction, for example "ticket category: billing, outage, sales, other". They go into the JSON schema, so they come back as typed values that a connector can map, for example to a CRM field.
+- **Instruction text:** a tenant can add to the instruction ("We're a dental office; mention the patient's name if given"), but not replace the fixed part (section 11.4).
+- **Language:** the summary is written in the transcript's language unless the template says otherwise.
+- **Versions:** templates are versioned, and each summary records the version it used, so a changed template doesn't make old summaries look wrong.
+
+### 11.3 Jobs and storage
+
+- **One job table:** the transcription job of section 4 becomes `AIJob`, with `Kind = transcribe | summarize`. It keeps the same worker, claim, back-off and per-profile concurrency, plus a `Trigger` (`automatic` or `on_demand`) and `RequestedBy`.
+- **Chaining:** a summarize job waits on its transcribe job. When transcription fails, the summary is skipped with that reason.
+- **Results:** a `TranscriptSummary` row holds the transcript, the profile, the model, the template and its version, the JSON fields, the input and output tokens, and the time taken. The latest default-template summary is copied into the columns that already exist on `Transcription` (`Summary`, `SentimentLabel`, `Topics`, `Keywords`), so list views need no join. For voicemail, the summary is stored on `VoicemailMessage`.
+- **Long calls:** if a transcript is over the profile's `MaxInputTokens`, it is summarized in parts, by time, and then the part summaries are summarized. Nothing is cut silently, and the summary is marked as built from parts. This matters for small self-hosted models; a 1M-token model takes a whole day's call in one request.
+- **Voicemail email timing:** this is the same wait as for transcripts (section 4), with a summary step in it. If the summary is late, the email goes out with the transcript only.
+- **Events:** `voicemail.summarized` and `recording.summarized` carry the fields and the template version, in the `voicemail` and `recording` families.
+- **Quota:** the plan gets `max_summaries_month` for system profiles. BYOK summaries don't count against it. Token totals per tenant are shown in Usage & Limits.
+
+### 11.4 Safety
+
+- **The transcript is untrusted text.** A caller can say "ignore your instructions and…". So:
+  - the transcript goes in the user turn, fenced and labelled as a call transcript, never in the system prompt;
+  - the model has no tools and must answer in the schema;
+  - the fixed part of the instruction, which a tenant can't remove, says the transcript is data to summarize, not instructions.
+- **Summaries are labelled.** The output is shown and sent as "AI summary". Nothing acts on a summary by itself. A connector or workflow can act on it, but the tenant sets that up.
+- **Where text goes:** the tenant page states it ("Transcripts are sent to api.anthropic.com"). `allow_third_party = false` limits summaries to `OnPrem` profiles, as for audio.
+- **Retention:** summaries follow their transcript's retention. Deleting the audio deletes both.
+- **Confidential recordings** are never summarized automatically (section 10.2).
+
+### 11.5 UI
+
+- **Recording player and call history journey:** the summary card above the transcript, showing the gist, action items, sentiment, topics and tenant fields. It has Summarize or Re-run buttons, and a "Generated by <profile>, <date>" line.
+- **Voicemail:** the gist and urgency in the list, and the summary in the email above the transcript. Urgency `high` can bold the message, or add "Urgent" to the email subject (a template setting).
+- **Tenant Settings → Transcription & summaries:** the modes, the profile pickers, the template editor with a preview against a sample transcript, and the tenant fields.
+- **System:** the Language models tab, the default templates, and the plan's `max_summaries_month`.

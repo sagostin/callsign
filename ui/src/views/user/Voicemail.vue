@@ -45,7 +45,18 @@
           <div class="vm-meta">
             <span v-if="msg.caller_id_name && msg.caller_id_number">{{ msg.caller_id_number }} • </span>{{ formatDate(msg.recorded_at || msg.created_at) }} • {{ formatDuration(msg.duration) }}
           </div>
-          <p v-if="msg.transcription" class="vm-transcript">{{ msg.transcription }}</p>
+          <p v-if="msg.transcription_status === 'done' && msg.transcription" class="vm-transcript">{{ msg.transcription }}</p>
+          <p v-else-if="busyStates.includes(msg.transcription_status)" class="vm-tr-state" role="status">
+            <RefreshCw class="icon-xs spin" aria-hidden="true" /> Transcribing…
+            <span v-if="msg.transcription_error" class="vm-tr-why">Retrying: {{ msg.transcription_error }}</span>
+          </p>
+          <p v-else-if="msg.transcription_status === 'failed'" class="vm-tr-state vm-tr-failed">
+            Couldn't transcribe: {{ msg.transcription_error || 'the provider gave no reason' }}
+          </p>
+          <p v-else-if="msg.transcription_status === 'skipped' && msg.transcription_error" class="vm-tr-state">
+            No transcript: {{ msg.transcription_error }}
+          </p>
+          <p v-if="trError[msg.id]" class="vm-tr-state vm-tr-failed" role="alert">{{ trError[msg.id] }}</p>
         </div>
         <div class="vm-actions">
           <button 
@@ -58,6 +69,16 @@
           </button>
           <button v-if="msg.is_new" class="btn-secondary small" @click="markRead(msg)">
             Mark Read
+          </button>
+          <button
+            v-if="canTranscribe(msg)"
+            class="btn-secondary small"
+            :disabled="requesting === msg.id"
+            :title="transcription.provider ? `Sends the audio to ${transcription.provider}` : ''"
+            @click="transcribe(msg)"
+          >
+            <FileText class="icon-xs" aria-hidden="true" />
+            {{ msg.transcription_status === 'failed' ? 'Try again' : 'Transcribe' }}
           </button>
           <button class="btn-icon" @click="deleteMessage(msg)" title="Delete">
             <Trash class="icon-sm" />
@@ -101,11 +122,18 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { Voicemail, Play, Pause, StopCircle, Trash, RefreshCw, X } from 'lucide-vue-next'
+import { Voicemail, Play, Pause, StopCircle, Trash, RefreshCw, X, FileText } from 'lucide-vue-next'
 import { voicemailAPI, authAPI, extensionPortalAPI } from '../../services/api'
 
 const messages = ref([])
 const loading = ref(false)
+// What the tenant's transcription allows: { available, mode, reason, provider }.
+const transcription = ref({ available: false })
+const busyStates = ['queued', 'running']
+const requesting = ref(null)
+const trError = ref({})
+let mailbox = null
+let pollTimer = null
 const filter = ref('new')
 const currentPlaying = ref(null)
 const currentMessage = ref(null)
@@ -142,12 +170,43 @@ const loadMessages = async () => {
       return
     }
     
-    const response = await voicemailAPI.listMessages(extension)
-    messages.value = response.data || []
+    mailbox = extension
+    await refreshMessages()
   } catch (error) {
     console.error('Failed to load voicemail messages:', error)
   } finally {
     loading.value = false
+  }
+}
+
+// Reloads the list, and keeps reloading while a transcript is on its way.
+const refreshMessages = async () => {
+  if (!mailbox) return
+  const response = await voicemailAPI.listMessages(mailbox)
+  messages.value = response.data || []
+  transcription.value = response._meta?.transcription || { available: false }
+  clearTimeout(pollTimer)
+  if (messages.value.some(m => busyStates.includes(m.transcription_status))) {
+    pollTimer = setTimeout(() => refreshMessages().catch(() => {}), 3000)
+  }
+}
+
+const canTranscribe = (msg) =>
+  transcription.value.available &&
+  !busyStates.includes(msg.transcription_status) &&
+  !(msg.transcription_status === 'done' && msg.transcription)
+
+const transcribe = async (msg) => {
+  requesting.value = msg.id
+  trError.value = { ...trError.value, [msg.id]: '' }
+  try {
+    const res = await voicemailAPI.transcribe(msg.id)
+    Object.assign(msg, res.data || {})
+    await refreshMessages()
+  } catch (error) {
+    trError.value = { ...trError.value, [msg.id]: error.response?.data?.error || error.message || 'Could not ask for a transcript' }
+  } finally {
+    requesting.value = null
   }
 }
 
@@ -271,11 +330,25 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  clearTimeout(pollTimer)
   stopPlayback()
 })
 </script>
 
 <style scoped>
+.vm-tr-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.vm-tr-why { flex-basis: 100%; }
+.vm-tr-failed { color: #b91c1c; }
+.icon-xs { width: 14px; height: 14px; }
+
 .vm-transcript {
   margin: 6px 0 0;
   font-size: 13px;
@@ -323,6 +396,8 @@ onUnmounted(() => {
 .btn-icon.circle.playing { background: var(--primary-color); border-color: var(--primary-color); color: white; }
 .btn-secondary { background: white; border: 1px solid var(--border-color); padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
 .btn-secondary:hover { border-color: var(--primary-color); color: var(--primary-color); }
+.btn-secondary { display: inline-flex; align-items: center; gap: 4px; }
+.btn-secondary:disabled { opacity: .6; cursor: default; }
 .icon { width: 20px; height: 20px; }
 .icon-sm { width: 16px; height: 16px; }
 
