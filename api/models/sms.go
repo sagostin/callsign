@@ -193,6 +193,9 @@ const (
 	// ProviderCallSignHTTP: CallSign's own JSON format over HTTPS, for
 	// any gateway or shim (docs/MESSAGING_CONNECTORS_DESIGN.md §3).
 	ProviderCallSignHTTP = "callsign_http"
+	// ProviderTwilioCompat: the 2010-04-01 Messages API that several
+	// carriers offer, at their own address.
+	ProviderTwilioCompat = "twilio_compat"
 )
 
 // Chatplan represents a chatplan routing rule (SMS dialplan)

@@ -1679,6 +1679,7 @@ type connectorView struct {
 	models.MessagingProvider
 	HasAPIKey     bool   `json:"has_api_key"`
 	HasWebhookKey bool   `json:"has_webhook_key"`
+	HasAuthToken  bool   `json:"has_auth_token"`
 	InboundURL    string `json:"inbound_url"`
 	StatusURL     string `json:"status_url"`
 	IsDefault     bool   `json:"is_default"`
@@ -1698,6 +1699,7 @@ func (h *Handler) connectorView(c *models.MessagingProvider, defaultID uint) con
 	v := connectorView{
 		MessagingProvider: *c,
 		HasAPIKey:         c.APIKeyEncrypted != "",
+		HasAuthToken:      c.APISecretEncrypted != "",
 		InboundURL:        base + path + "/inbound",
 		StatusURL:         base + path + "/status",
 		IsDefault:         c.ID == defaultID,
@@ -1761,6 +1763,8 @@ type connectorInput struct {
 	HandlesOptOut      *bool   `json:"handles_opt_out"`
 	BaseURL            *string `json:"base_url"`
 	MessagingProfileID *string `json:"messaging_profile_id"`
+	AccountSID         *string `json:"account_sid"`
+	AuthToken          string  `json:"auth_token"`
 	APIKey             string  `json:"api_key"`
 	WebhookKey         string  `json:"webhook_key"`
 	ClearAPIKey        bool    `json:"clear_api_key"`
@@ -1812,6 +1816,12 @@ func (in *connectorInput) apply(p *models.MessagingProvider, creating bool) erro
 	}
 	if in.MessagingProfileID != nil {
 		p.MessagingProfileID = strings.TrimSpace(*in.MessagingProfileID)
+	}
+	if in.AccountSID != nil {
+		p.AccountSID = strings.TrimSpace(*in.AccountSID)
+	}
+	if k := strings.TrimSpace(in.AuthToken); k != "" {
+		p.APISecretEncrypted = models.SealSecret(k)
 	}
 	if in.ClearAPIKey {
 		p.APIKeyEncrypted = ""
