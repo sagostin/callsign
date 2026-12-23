@@ -298,6 +298,9 @@ func main() {
 	r.Handler.SetLogManager(logManager)
 	r.Handler.SetClickHouse(chClient)
 	r.Handler.SetEmailService(emailService)
+	if r.Handler.MsgManager != nil {
+		r.Handler.MsgManager.Email = emailService // inbound texts to email
+	}
 	r.Handler.SetSentry(sentry)
 
 	// Initialize broadcast campaign worker

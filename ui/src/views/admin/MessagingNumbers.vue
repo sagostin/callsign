@@ -1,196 +1,107 @@
 <template>
-  <div class="messaging-numbers-page">
+  <div class="mn">
     <div class="view-header">
       <div class="header-content">
         <h2>Messaging Numbers</h2>
-        <p class="text-muted text-sm">Manage SMS-enabled numbers, configure settings, and assign to users.</p>
-      </div>
-      <div class="header-actions">
-        <button class="btn-primary" @click="refreshNumbers" :disabled="loading">
-          <RefreshCwIcon class="btn-icon" :class="{ spinning: loading }" /> Refresh
-        </button>
+        <p class="text-muted text-sm">Where texts to each of your numbers go: the CallSign inbox, your own systems, email.</p>
       </div>
     </div>
 
-    <!-- Error Banner -->
-    <div v-if="error" class="error-banner">
-      <AlertCircleIcon class="icon-sm" />
-      <span>{{ error }}</span>
-      <button @click="error = null" class="btn-icon"><XIcon class="icon-sm" /></button>
+    <div v-if="error" class="ff-error mn-error" role="alert">{{ error }}</div>
+
+    <div v-if="loaded && !numbers.length" class="mn-empty">
+      <MessageSquareIcon class="mn-empty-icon" aria-hidden="true" />
+      <h3>No texting numbers yet</h3>
+      <p>Your system administrator turns texting on for your numbers. They'll appear here.</p>
     </div>
 
-    <!-- Numbers Table -->
-    <div class="panel">
-      <div v-if="loading && numbers.length === 0" class="loading-state">
-        <RefreshCwIcon class="spinning icon-lg" />
-        <span>Loading numbers...</span>
-      </div>
+    <ul v-else-if="numbers.length" class="mn-list">
+      <li v-for="n in numbers" :key="n.id" class="mn-item">
+        <div class="mn-main">
+          <div class="mn-number">
+            <span class="mono">{{ n.destination_number }}</span>
+            <span v-if="n.description" class="mn-desc">{{ n.description }}</span>
+          </div>
+          <div class="mn-meta">
+            <span>{{ inboxLabel(n) }}</span>
+            <span :class="{ 'mn-warn': needsIntegration(n) }">{{ deliveryLabel(n) }}</span>
+            <span v-if="n.sms_email_to">Email to {{ n.sms_email_to }}</span>
+          </div>
+          <div v-if="n.sms_mode === 'dedicated'" class="mn-meta">
+            <span v-if="!assignments[n.id]?.length" class="mn-warn">No extension yet: texts to this number can't be delivered</span>
+            <span v-else>For {{ assignments[n.id].map(a => extName(a.extension_id)).join(', ') }}</span>
+          </div>
+        </div>
+        <button class="btn btn-secondary btn-sm" type="button" @click="open(n)">Settings</button>
+      </li>
+    </ul>
 
-      <div v-else-if="numbers.length === 0" class="empty-state">
-        <MessageSquareIcon class="icon-xl muted" />
-        <h3>No SMS Numbers</h3>
-        <p class="text-muted">No SMS-enabled numbers found. Configure numbers in the system admin.</p>
-      </div>
-
-      <table v-else class="data-table">
-        <thead>
-          <tr>
-            <th>Phone Number</th>
-            <th>Provider</th>
-            <th>SMS</th>
-            <th>MMS</th>
-            <th>Assigned To</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="num in numbers" :key="num.id">
-            <td>
-              <div class="number-cell">
-                <span class="phone-number mono">{{ num.phone_number }}</span>
-                <span v-if="num.friendly_name" class="friendly-name">{{ num.friendly_name }}</span>
-              </div>
-            </td>
-            <td>
-              <span class="provider-badge" :class="num.provider_type">{{ num.provider_name || 'Unknown' }}</span>
-            </td>
-            <td>
-              <span class="status-toggle" :class="num.sms_enabled ? 'enabled' : 'disabled'">
-                <CheckIcon v-if="num.sms_enabled" class="icon-xs" />
-                <XIcon v-else class="icon-xs" />
-                SMS
-              </span>
-            </td>
-            <td>
-              <span class="status-toggle" :class="num.mms_enabled ? 'enabled' : 'disabled'">
-                <CheckIcon v-if="num.mms_enabled" class="icon-xs" />
-                <XIcon v-else class="icon-xs" />
-                MMS
-              </span>
-            </td>
-            <td>
-              <div v-if="num.assignments && num.assignments.length > 0" class="assignments-cell">
-                <span 
-                  v-for="assign in num.assignments" 
-                  :key="assign.id" 
-                  class="assignment-tag"
-                >
-                  {{ assign.extension_number || assign.user_name || 'Assigned' }}
-                  <button 
-                    class="btn-unassign" 
-                    @click="unassignNumber(num.id, assign.id)"
-                    title="Unassign"
-                  >
-                    <XIcon class="icon-xs" />
-                  </button>
-                </span>
-              </div>
-              <span v-else class="text-muted">—</span>
-            </td>
-            <td>
-              <div class="action-buttons">
-                <button 
-                  class="action-btn" 
-                  @click="openSmsConfig(num)"
-                  title="Configure SMS"
-                >
-                  <SettingsIcon class="icon-sm" />
-                </button>
-                <button 
-                  class="action-btn" 
-                  @click="openAssignmentModal(num)"
-                  title="Assign Number"
-                >
-                  <UserPlusIcon class="icon-sm" />
-                </button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <!-- SMS Configuration Modal -->
-    <div v-if="showSmsModal" class="modal-overlay" @click.self="closeSmsModal">
-      <div class="modal-card">
+    <!-- Settings -->
+    <div v-if="form" class="modal-overlay" @click.self="form = null">
+      <div class="modal mn-modal cs-form" role="dialog" aria-modal="true" :aria-label="`Texting settings for ${form.number}`">
         <div class="modal-header">
-          <h3>Configure SMS: {{ selectedNumber?.phone_number }}</h3>
-          <button class="btn-icon" @click="closeSmsModal"><XIcon class="icon-sm" /></button>
+          <h3 class="modal-title">Texting on <span class="mono">{{ form.number }}</span></h3>
         </div>
         <div class="modal-body">
-          <div class="form-group">
-            <label>Voice Handler (IVR/Hunting)</label>
-            <select v-model="smsForm.voice_handler_id" class="input-field">
-              <option :value="null">None</option>
-              <option v-for="iv in ivrMenus" :key="iv.id" :value="iv.id">{{ iv.name }}</option>
-            </select>
-            <span class="help-text">Where to send inbound calls to this number (for voice, not SMS)</span>
-          </div>
-          <div class="form-group">
-            <label class="checkbox-row">
-              <input type="checkbox" v-model="smsForm.reply_to_sms_enabled" />
-              <span>Enable SMS Replies</span>
+          <fieldset class="ff mn-fieldset">
+            <legend class="ff-label">Inbox</legend>
+            <label class="form-check">
+              <input type="radio" value="shared" v-model="form.sms_mode" />
+              <span class="form-check-text">
+                <span class="form-check-title">Shared</span>
+                <span class="form-check-desc">One conversation per sender, seen by everyone in Chat.</span>
+              </span>
             </label>
-            <span class="help-text">Allow recipients to reply directly to incoming SMS</span>
-          </div>
-          <div class="form-group">
-            <label class="checkbox-row">
-              <input type="checkbox" v-model="smsForm.conversation_on_reply" />
-              <span>Start New Conversation on Reply</span>
+            <label class="form-check">
+              <input type="radio" value="dedicated" v-model="form.sms_mode" />
+              <span class="form-check-text">
+                <span class="form-check-title">One extension's</span>
+                <span class="form-check-desc">Texts go to the extension the number belongs to, in its Messages.</span>
+              </span>
             </label>
-            <span class="help-text">Create a new conversation thread when someone replies to a message</span>
-          </div>
-          <div class="form-group">
-            <label class="checkbox-row">
-              <input type="checkbox" v-model="smsForm.webhook_enabled" />
-              <span>Forward to Webhook</span>
-            </label>
-          </div>
-          <div v-if="smsForm.webhook_enabled" class="form-group">
-            <label>Webhook URL</label>
-            <input v-model="smsForm.webhook_url" class="input-field" placeholder="https://..." />
-          </div>
-        </div>
-        <div class="modal-actions">
-          <button class="btn-secondary" @click="closeSmsModal">Cancel</button>
-          <button class="btn-primary" @click="saveSmsConfig" :disabled="saving">
-            {{ saving ? 'Saving...' : 'Save Configuration' }}
-          </button>
-        </div>
-      </div>
-    </div>
+          </fieldset>
 
-    <!-- Assignment Modal -->
-    <div v-if="showAssignmentModal" class="modal-overlay" @click.self="closeAssignmentModal">
-      <div class="modal-card">
-        <div class="modal-header">
-          <h3>Assign: {{ selectedNumber?.phone_number }}</h3>
-          <button class="btn-icon" @click="closeAssignmentModal"><XIcon class="icon-sm" /></button>
-        </div>
-        <div class="modal-body">
-          <div class="form-group">
-            <label>Assignment Type</label>
-            <select v-model="assignmentForm.type" class="input-field">
-              <option value="extension">Extension</option>
-              <option value="user">User</option>
-              <option value="queue">Queue</option>
+          <label v-if="form.sms_mode === 'dedicated'" class="ff">
+            <span class="ff-label">Extension</span>
+            <select v-model="form.extension_id" class="input-field">
+              <option :value="null" disabled>Choose an extension</option>
+              <option v-for="e in extensions" :key="e.id" :value="e.id">{{ extLabel(e) }}</option>
             </select>
-          </div>
-          <div class="form-group">
-            <label>Target {{ assignmentForm.type === 'extension' ? 'Extension' : assignmentForm.type === 'user' ? 'User' : 'Queue' }} ID</label>
-            <input 
-              v-model="assignmentForm.target_id" 
-              type="number" 
-              class="input-field" 
-              :placeholder="assignmentForm.type === 'extension' ? 'Extension number' : assignmentForm.type === 'user' ? 'User ID' : 'Queue ID'" 
-            />
-          </div>
+          </label>
+
+          <fieldset class="ff mn-fieldset">
+            <legend class="ff-label">Texts that arrive</legend>
+            <label class="form-check">
+              <input type="radio" value="inbox" v-model="form.sms_delivery" />
+              <span class="form-check-text">
+                <span class="form-check-title">Keep them in CallSign</span>
+                <span class="form-check-desc">Your integrations still get them, if you've set any up.</span>
+              </span>
+            </label>
+            <label class="form-check">
+              <input type="radio" value="webhook" v-model="form.sms_delivery" />
+              <span class="form-check-text">
+                <span class="form-check-title">Only send them to your integrations</span>
+                <span class="form-check-desc">For an app that keeps the conversation itself. CallSign doesn't store them.</span>
+              </span>
+            </label>
+            <p v-if="form.sms_delivery === 'webhook' && !integrationFor(form.number)" class="mn-note" role="status">
+              No integration takes <code>message.received</code> for this number yet, so texts will stay in the CallSign inbox until one does.
+              <router-link to="/admin/settings?section=integrations">Set one up</router-link>
+            </p>
+          </fieldset>
+
+          <label class="ff">
+            <span class="ff-label">Also email them to <span class="ff-opt">optional</span></span>
+            <input v-model="form.sms_email_to" class="input-field" placeholder="frontdesk@example.com" autocomplete="off" />
+            <span class="ff-hint">Up to 5 addresses, separated by commas. Pictures are attached. The wording is in Tenant Settings, Email templates.</span>
+          </label>
+
+          <p v-if="formError" class="ff-error" role="alert">{{ formError }}</p>
         </div>
-        <div class="modal-actions">
-          <button class="btn-secondary" @click="closeAssignmentModal">Cancel</button>
-          <button class="btn-primary" @click="assignNumber" :disabled="!assignmentForm.target_id || saving">
-            {{ saving ? 'Assigning...' : 'Assign' }}
-          </button>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" type="button" @click="form = null">Cancel</button>
+          <button class="btn btn-primary" type="button" :disabled="saving" @click="save">{{ saving ? 'Saving…' : 'Save' }}</button>
         </div>
       </div>
     </div>
@@ -199,250 +110,128 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import {
-  RefreshCw as RefreshCwIcon,
-  MessageSquare as MessageSquareIcon,
-  AlertCircle as AlertCircleIcon,
-  X as XIcon,
-  Check as CheckIcon,
-  Settings as SettingsIcon,
-  UserPlus as UserPlusIcon
-} from 'lucide-vue-next'
-import { messagingNumbersAPI } from '../../services/api'
+import { MessageSquare as MessageSquareIcon } from 'lucide-vue-next'
+import { messagingNumbersAPI, extensionsAPI, tenantSettingsAPI } from '@/services/api'
 
-// State
-const loading = ref(false)
-const saving = ref(false)
-const error = ref(null)
 const numbers = ref([])
-const ivrMenus = ref([])
+const assignments = ref({})
+const extensions = ref([])
+const subscriptions = ref([])
+const loaded = ref(false)
+const error = ref('')
+const form = ref(null)
+const formError = ref('')
+const saving = ref(false)
 
-// Modal state
-const showSmsModal = ref(false)
-const showAssignmentModal = ref(false)
-const selectedNumber = ref(null)
+const errText = (e) => e.response?.data?.error || e.message || 'Unknown error'
+const extLabel = (e) => [e.extension, e.effective_caller_id_name || e.name || e.display_name].filter(Boolean).join(' · ')
+const extName = (id) => { const e = extensions.value.find(x => x.id === id); return e ? extLabel(e) : `extension ${id}` }
+const inboxLabel = (n) => n.sms_mode === 'dedicated' ? "One extension's inbox" : 'Shared inbox'
+const deliveryLabel = (n) => {
+  if (n.sms_delivery !== 'webhook') return 'Kept in CallSign'
+  return integrationFor(n.destination_number) ? 'Only to your integrations' : 'Only to your integrations (none set up: kept in CallSign)'
+}
+const needsIntegration = (n) => n.sms_delivery === 'webhook' && !integrationFor(n.destination_number)
 
-// Forms
-const smsForm = ref({
-  voice_handler_id: null,
-  reply_to_sms_enabled: false,
-  conversation_on_reply: false,
-  webhook_enabled: false,
-  webhook_url: ''
-})
+// integrationFor: an enabled subscription that takes message.received
+// for this number.
+const integrationFor = (number) => subscriptions.value.some(s => s.enabled &&
+  (s.events || []).some(e => e === '*' || e === 'message.*' || e === 'message.received') &&
+  (!s.numbers?.length || s.numbers.includes(number)))
 
-const assignmentForm = ref({
-  type: 'extension',
-  target_id: ''
-})
-
-// Load all SMS numbers with their assignments
-const loadNumbers = async () => {
-  loading.value = true
-  error.value = null
-  
+const load = async () => {
+  error.value = ''
   try {
-    const response = await messagingNumbersAPI.list()
-    const data = response.data || []
-    
-    // Load assignments for each number in parallel
-    const numbersWithAssignments = await Promise.all(
-      data.map(async (num) => {
-        try {
-          const assignResponse = await messagingNumbersAPI.listAssignments(num.id)
-          return {
-            ...num,
-            assignments: assignResponse.data || []
-          }
-        } catch {
-          return { ...num, assignments: [] }
-        }
-      })
-    )
-    
-    numbers.value = numbersWithAssignments
+    const { data } = await messagingNumbersAPI.list()
+    numbers.value = Array.isArray(data) ? data : []
+    const lists = await Promise.all(numbers.value.map(n => messagingNumbersAPI.listAssignments(n.id).then(r => r.data || []).catch(() => [])))
+    assignments.value = Object.fromEntries(numbers.value.map((n, i) => [n.id, lists[i]]))
   } catch (e) {
-    error.value = 'Failed to load messaging numbers: ' + (e.message || 'Unknown error')
-    numbers.value = []
+    error.value = `Couldn't load the numbers: ${errText(e)}`
   } finally {
-    loading.value = false
+    loaded.value = true
   }
 }
 
-// Refresh handler
-const refreshNumbers = () => loadNumbers()
-
-// SMS Configuration
-const openSmsConfig = async (num) => {
-  selectedNumber.value = num
-  
-  // Pre-fill form with existing config or defaults
-  smsForm.value = {
-    voice_handler_id: num.voice_handler_id || null,
-    reply_to_sms_enabled: num.reply_to_sms_enabled ?? true,
-    conversation_on_reply: num.conversation_on_reply ?? false,
-    webhook_enabled: num.webhook_enabled ?? false,
-    webhook_url: num.webhook_url || ''
-  }
-  
-  showSmsModal.value = true
-}
-
-const closeSmsModal = () => {
-  showSmsModal.value = false
-  selectedNumber.value = null
-}
-
-const saveSmsConfig = async () => {
-  if (!selectedNumber.value) return
-  
-  saving.value = true
-  error.value = null
-  
+onMounted(async () => {
+  await load()
   try {
-    await messagingNumbersAPI.configureSms(selectedNumber.value.id, {
-      voice_handler_id: smsForm.value.voice_handler_id,
-      reply_to_sms_enabled: smsForm.value.reply_to_sms_enabled,
-      conversation_on_reply: smsForm.value.conversation_on_reply,
-      webhook_enabled: smsForm.value.webhook_enabled,
-      webhook_url: smsForm.value.webhook_url
-    })
-    
-    closeSmsModal()
-    await loadNumbers()
+    const { data } = await extensionsAPI.list()
+    extensions.value = Array.isArray(data) ? data : (data?.extensions || [])
+  } catch { /* the picker stays empty */ }
+  try {
+    const { data } = await tenantSettingsAPI.listSubscriptions()
+    subscriptions.value = data || []
+  } catch { /* no integrations to check */ }
+})
+
+const open = (n) => {
+  formError.value = ''
+  form.value = {
+    id: n.id, number: n.destination_number,
+    sms_mode: n.sms_mode === 'dedicated' ? 'dedicated' : 'shared',
+    sms_delivery: n.sms_delivery === 'webhook' ? 'webhook' : 'inbox',
+    sms_email_to: n.sms_email_to || '',
+    extension_id: assignments.value[n.id]?.[0]?.extension_id ?? null,
+    assigned: assignments.value[n.id] || [],
+  }
+}
+
+const save = async () => {
+  const f = form.value
+  if (f.sms_mode === 'dedicated' && !f.extension_id) {
+    formError.value = 'Choose the extension the number belongs to'
+    return
+  }
+  saving.value = true
+  formError.value = ''
+  try {
+    await messagingNumbersAPI.configureSms(f.id, { sms_mode: f.sms_mode, sms_delivery: f.sms_delivery, sms_email_to: f.sms_email_to })
+    if (f.sms_mode === 'dedicated') {
+      // One extension per number: move the assignment if it changed.
+      for (const a of f.assigned.filter(a => a.extension_id !== f.extension_id)) {
+        await messagingNumbersAPI.unassignNumber(f.id, a.id)
+      }
+      if (!f.assigned.some(a => a.extension_id === f.extension_id)) {
+        await messagingNumbersAPI.assignNumber(f.id, { extension_id: f.extension_id, is_default: true })
+      }
+    }
+    form.value = null
+    await load()
   } catch (e) {
-    error.value = 'Failed to save SMS configuration: ' + (e.message || 'Unknown error')
+    formError.value = errText(e)
   } finally {
     saving.value = false
   }
 }
-
-// Assignment Management
-const openAssignmentModal = (num) => {
-  selectedNumber.value = num
-  assignmentForm.value = {
-    type: 'extension',
-    target_id: ''
-  }
-  showAssignmentModal.value = true
-}
-
-const closeAssignmentModal = () => {
-  showAssignmentModal.value = false
-  selectedNumber.value = null
-}
-
-const assignNumber = async () => {
-  if (!selectedNumber.value || !assignmentForm.value.target_id) return
-  
-  saving.value = true
-  error.value = null
-  
-  try {
-    await messagingNumbersAPI.assignNumber(selectedNumber.value.id, {
-      type: assignmentForm.value.type,
-      target_id: parseInt(assignmentForm.value.target_id, 10)
-    })
-    
-    closeAssignmentModal()
-    await loadNumbers()
-  } catch (e) {
-    error.value = 'Failed to assign number: ' + (e.message || 'Unknown error')
-  } finally {
-    saving.value = false
-  }
-}
-
-const unassignNumber = async (numberId, assignmentId) => {
-  if (!confirm('Unassign this number?')) return
-  
-  error.value = null
-  
-  try {
-    await messagingNumbersAPI.unassignNumber(numberId, assignmentId)
-    await loadNumbers()
-  } catch (e) {
-    error.value = 'Failed to unassign number: ' + (e.message || 'Unknown error')
-  }
-}
-
-// Initial load
-onMounted(loadNumbers)
 </script>
 
 <style scoped>
-.messaging-numbers-page { padding: 0; }
+.mn { display: flex; flex-direction: column; gap: 16px; }
+.mn .view-header { margin-bottom: 4px; }
+.mono { font-family: var(--font-mono); }
+.mn-error { margin: 0; }
+.mn-empty { text-align: center; padding: 56px 20px; border: 1px dashed var(--border-color); border-radius: var(--radius-md); background: var(--bg-card); color: var(--text-muted); }
+.mn-empty h3 { margin: 10px 0 4px; font-size: 15px; color: var(--text-primary); }
+.mn-empty p { margin: 0; font-size: 13px; }
+.mn-empty-icon { width: 32px; height: 32px; }
 
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-lg); }
-.header-content h2 { margin: 0 0 4px; }
-.header-actions { display: flex; gap: 12px; }
+.mn-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-card); }
+.mn-item { display: flex; gap: 16px; align-items: center; padding: 14px 16px; }
+.mn-item + .mn-item { border-top: 1px solid var(--border-color); }
+.mn-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.mn-number { display: flex; align-items: baseline; gap: 10px; font-weight: 600; font-size: 14px; }
+.mn-desc { font-weight: 400; font-size: 13px; color: var(--text-muted); }
+.mn-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--text-muted); }
+.mn-warn { color: var(--status-warn); }
 
-.error-banner { display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: #fef2f2; border: 1px solid #ef4444; border-radius: var(--radius-sm); margin-bottom: 16px; color: #dc2626; font-size: 13px; }
-.error-banner .btn-icon { margin-left: auto; }
-
-.panel { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow: hidden; }
-
-.loading-state, .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 60px 20px; text-align: center; gap: 12px; }
-.empty-state h3 { margin: 0; font-size: 16px; }
-.empty-state p { margin: 0; font-size: 13px; }
-.muted { color: var(--text-muted); }
-.icon-xl { width: 48px; height: 48px; }
-.icon-lg { width: 24px; height: 24px; }
-
-.spinning { animation: spin 1s linear infinite; }
-@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-
-/* Table */
-.data-table { width: 100%; border-collapse: collapse; }
-.data-table th { text-align: left; padding: 12px 16px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border-color); background: var(--bg-app); }
-.data-table td { padding: 12px 16px; font-size: 13px; border-bottom: 1px solid var(--border-color); vertical-align: middle; }
-.data-table tr:last-child td { border-bottom: none; }
-.data-table tr:hover td { background: #fafafa; }
-
-.number-cell { display: flex; flex-direction: column; gap: 2px; }
-.phone-number { font-weight: 600; font-family: monospace; }
-.friendly-name { font-size: 11px; color: var(--text-muted); }
-
-.provider-badge { font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 4px; }
-.provider-badge.twilio { background: #fee2e2; color: #dc2626; }
-.provider-badge.bandwidth { background: #dbeafe; color: #2563eb; }
-.provider-badge.telnyx { background: #dcfce7; color: #16a34a; }
-.provider-badge.plivo { background: #dcfce7; color: #16a34a; }
-
-.status-toggle { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 4px; }
-.status-toggle.enabled { background: #dcfce7; color: #16a34a; }
-.status-toggle.disabled { background: #f1f5f9; color: #94a3b8; }
-.icon-xs { width: 12px; height: 12px; }
-
-.assignments-cell { display: flex; flex-wrap: wrap; gap: 6px; }
-.assignment-tag { display: inline-flex; align-items: center; gap: 4px; background: var(--primary-light); color: var(--primary-color); font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 4px; }
-.btn-unassign { display: inline-flex; align-items: center; background: none; border: none; cursor: pointer; padding: 0; color: inherit; opacity: 0.6; }
-.btn-unassign:hover { opacity: 1; }
-
-.action-buttons { display: flex; gap: 6px; }
-.action-btn { width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--border-color); background: white; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--text-muted); transition: all 0.15s; }
-.action-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
-
-.icon-sm { width: 16px; height: 16px; }
-
-/* Modal */
-.modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); }
-.modal-card { background: white; border-radius: var(--radius-md); width: 100%; max-width: 480px; max-height: 90vh; display: flex; flex-direction: column; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { font-size: 16px; font-weight: 700; margin: 0; }
-.modal-body { padding: 20px; overflow-y: auto; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
-
-.form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
-.form-group:last-child { margin-bottom: 0; }
-.form-group label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
-.help-text { font-size: 11px; color: var(--text-muted); }
-.input-field { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; }
-.checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; text-transform: none; font-weight: 500; }
-
-/* Buttons */
-.btn-primary { display: flex; align-items: center; gap: 6px; background-color: var(--primary-color); color: white; border: none; padding: 10px 20px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-secondary { display: flex; align-items: center; gap: 6px; background: white; border: 1px solid var(--border-color); padding: 10px 16px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; }
-.btn-icon { width: 16px; height: 16px; }
+.mn-modal { max-width: 520px; width: 100%; }
+.mn-modal .modal-body { display: flex; flex-direction: column; gap: 18px; }
+.mn-fieldset { border: none; padding: 0; margin: 0; gap: 8px; }
+.mn-note { margin: 4px 0 0 26px; font-size: 12px; line-height: 1.5; color: var(--text-muted); padding: 8px 10px; border-radius: var(--radius-sm); background: var(--status-warn-bg); }
+.mn-note code { font-family: var(--font-mono); font-size: 11px; }
+.mn-note a { color: var(--primary-color); }
+@media (max-width: 640px) {
+  .mn-item { flex-direction: column; align-items: stretch; }
+}
 </style>

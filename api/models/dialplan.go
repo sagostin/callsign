@@ -133,6 +133,13 @@ type Destination struct {
 	SMSEnabled    bool   `json:"sms_enabled" gorm:"default:false"`
 	SMSMode       string `json:"sms_mode" gorm:"default:'disabled'"` // disabled, shared, dedicated
 	SMSProviderID *uint  `json:"sms_provider_id" gorm:"index"`       // FK to MessagingProvider
+	// SMSDelivery: "inbox" keeps conversations in CallSign (events still
+	// go to the tenant's integrations); "webhook" hands inbound texts only
+	// to the integrations. "both" is an older name for inbox.
+	SMSDelivery string `json:"sms_delivery" gorm:"size:16;default:'inbox'"`
+	// SMSEmailTo: addresses (comma-separated) each inbound text is
+	// emailed to, whatever SMSDelivery says. Empty is none.
+	SMSEmailTo string `json:"sms_email_to"`
 }
 
 // GatewayAssociation links a number to a gateway for outbound use

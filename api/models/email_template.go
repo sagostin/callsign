@@ -17,6 +17,7 @@ const (
 	EmailFax        = "fax"
 	EmailFaxSent    = "fax_sent"
 	EmailFaxFailed  = "fax_failed"
+	EmailSMS        = "sms"
 )
 
 // EmailTemplate is the wording of one notification, for a tenant or (with
@@ -155,6 +156,24 @@ var EmailTemplateKinds = []EmailTemplateKind{
 			{"attempts", "Calls it took", "4"},
 			{"reason", "Why the last attempt failed", "The number was busy"},
 			{"attachment_note", "Says what is attached", "The delivery report and your document are attached."},
+		}, commonEmailVars...),
+	},
+	{
+		Kind:    EmailSMS,
+		Label:   "Text message received",
+		Help:    "Sent when a text or picture message arrives at a number set to email its texts.",
+		Subject: "Text from {from_name} to {to_number}",
+		Body: "{text}\n\n" +
+			"From: {from_name} {from_number}\n" +
+			"To: {to_number}\n" +
+			"Received: {date} {time}\n" +
+			"{media_note}\n",
+		Vars: append([]EmailVar{
+			{"from_number", "Sender's number", "+15551234567"},
+			{"from_name", "Sender's name (or number)", "Jamie Rivera"},
+			{"to_number", "Your number it was sent to", "+15557654321"},
+			{"text", "The message", "Is the pool open late tonight?"},
+			{"media_note", "Says what pictures or files came with it", "1 picture is attached."},
 		}, commonEmailVars...),
 	},
 }

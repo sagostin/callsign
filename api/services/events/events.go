@@ -100,6 +100,12 @@ func Publish(db *gorm.DB, tenantID uint, typ string, data interface{}, opt Optio
 	}
 }
 
+// Wants reports whether any enabled subscription of the tenant would
+// take an event of this type about these numbers.
+func Wants(db *gorm.DB, tenantID uint, typ string, numbers []string) bool {
+	return hasSubscribers(db, tenantID, typ, numbers)
+}
+
 // hasSubscribers is a quick check so tenants without integrations (or
 // with none for this event) pay nothing for it.
 func hasSubscribers(db *gorm.DB, tenantID uint, typ string, numbers []string) bool {

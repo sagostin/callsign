@@ -3,6 +3,7 @@ package messaging
 import (
 	"callsign/config"
 	"callsign/models"
+	"callsign/services/email"
 	"callsign/services/events"
 	"callsign/services/websocket"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	log "github.com/sirupsen/logrus"
 	"gorm.io/gorm"
 )
@@ -21,6 +23,9 @@ type Manager struct {
 	Hub        *websocket.Hub
 	Transcoder *Transcoder
 	Queue      *QueueWorker
+	// Email sends inbound texts to numbers set to email them (tenant
+	// SMTP when the tenant has its own). Nil: no email.
+	Email *email.Service
 }
 
 // NewManager creates a new messaging manager
@@ -214,18 +219,28 @@ func (m *Manager) routeInbound(conn *models.MessagingProvider, toNumber, fromNum
 		contactID = &contact.ID
 	}
 
-	switch dest.SMSMode {
-	case "shared":
-		return m.routeSharedSMS(connID(conn), tenantID, toNumber, fromNumber, body, externalID, senderName, contactID, mediaURLs)
-	case "dedicated":
-		return m.routeDedicatedSMS(connID(conn), tenantID, &dest, fromNumber, body, externalID, senderName, contactID, mediaURLs)
+	ref := &models.MessageEvent{TenantID: tenantID, ConnectorID: connID(conn)}
+	var err error
+	switch {
+	case m.integrationsOnly(&dest, tenantID, toNumber):
+		// Handed to the tenant's integrations only: CallSign keeps no
+		// conversation.
+		publishInbound(m.DB, tenantID, uuid.New().String(), externalID, fromNumber, toNumber, body, len(mediaURLs), nil, time.Now())
+	case dest.SMSMode == "shared":
+		err = m.routeSharedSMS(ref, connID(conn), tenantID, toNumber, fromNumber, body, externalID, senderName, contactID, mediaURLs)
+	case dest.SMSMode == "dedicated":
+		err = m.routeDedicatedSMS(ref, connID(conn), tenantID, &dest, fromNumber, body, externalID, senderName, contactID, mediaURLs)
 	default:
 		return fmt.Errorf("SMS mode '%s' not supported for destination %s", dest.SMSMode, toNumber)
 	}
+	if err == nil && strings.TrimSpace(dest.SMSEmailTo) != "" {
+		m.emailInbound(ref, dest.SMSEmailTo, fromNumber, senderName, E164(m.DB, tenantID, toNumber), body, mediaURLs)
+	}
+	return err
 }
 
 // routeSharedSMS routes an inbound SMS to a group chat thread visible to all tenant users
-func (m *Manager) routeSharedSMS(connectorID, tenantID uint, toNumber, fromNumber, body, externalID, senderName string, contactID *uint, mediaURLs []string) error {
+func (m *Manager) routeSharedSMS(ref *models.MessageEvent, connectorID, tenantID uint, toNumber, fromNumber, body, externalID, senderName string, contactID *uint, mediaURLs []string) error {
 	// Find or create a group SMS thread for this conversation
 	var thread models.ChatThread
 	err := m.DB.Where(
@@ -271,6 +286,7 @@ func (m *Manager) routeSharedSMS(connectorID, tenantID uint, toNumber, fromNumbe
 	}
 	recordEvent(m.DB, models.MessageEvent{TenantID: tenantID, ChatMessageID: &msg.ID, ConnectorID: connectorID,
 		Kind: models.MsgEventReceived, Status: "received", Detail: receivedDetail(fromNumber, externalID)})
+	ref.ChatMessageID = &msg.ID
 	publishInbound(m.DB, tenantID, msg.UUID.String(), externalID, fromNumber, toNumber, body, len(mediaURLs),
 		map[string]interface{}{"thread_id": thread.ID}, msg.CreatedAt)
 
@@ -303,7 +319,7 @@ func (m *Manager) routeSharedSMS(connectorID, tenantID uint, toNumber, fromNumbe
 }
 
 // routeDedicatedSMS routes an inbound SMS to the specific extension that owns the number
-func (m *Manager) routeDedicatedSMS(connectorID, tenantID uint, dest *models.Destination, fromNumber, body, externalID, senderName string, contactID *uint, mediaURLs []string) error {
+func (m *Manager) routeDedicatedSMS(ref *models.MessageEvent, connectorID, tenantID uint, dest *models.Destination, fromNumber, body, externalID, senderName string, contactID *uint, mediaURLs []string) error {
 	// Find the extension assignment for this number
 	var assignment models.SMSNumberAssignment
 	if err := m.DB.Where("destination_id = ? AND tenant_id = ? AND enabled = true",
@@ -350,6 +366,7 @@ func (m *Manager) routeDedicatedSMS(connectorID, tenantID uint, dest *models.Des
 	}
 	recordEvent(m.DB, models.MessageEvent{TenantID: tenantID, MessageID: &smsMsg.ID, ConnectorID: connectorID,
 		Kind: models.MsgEventReceived, Status: "received", Detail: receivedDetail(fromNumber, externalID)})
+	ref.MessageID = &smsMsg.ID
 	publishInbound(m.DB, tenantID, smsMsg.UUID.String(), externalID, fromNumber, dest.DestinationNumber, body, len(mediaURLs),
 		map[string]interface{}{"conversation_id": conv.ID, "extension_id": assignment.ExtensionID}, smsMsg.CreatedAt)
 
