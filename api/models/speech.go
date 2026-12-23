@@ -49,6 +49,13 @@ type SpeechProfile struct {
 	// where it chose.
 	FallbackToSystem bool `json:"fallback_to_system"`
 
+	// Speaking: the profile also turns text into audio, for greetings.
+	Speaks bool `json:"speaks"`
+	// Voice is the voice it speaks with unless one is chosen ("" = the
+	// format's); SpeakModel the model ("" = the format's).
+	Voice      string `json:"voice"`
+	SpeakModel string `json:"speak_model"`
+
 	LastTestedAt  *time.Time `json:"last_tested_at,omitempty"`
 	LastTestOK    bool       `json:"last_test_ok"`
 	LastTestError string     `json:"last_test_error,omitempty"`

@@ -50,6 +50,12 @@ func (h *Handler) DeleteSpeechProfile(c *fiber.Ctx) error { return h.deleteSpeec
 // TestSpeechProfile: POST /system/speech-profiles/:id/test
 func (h *Handler) TestSpeechProfile(c *fiber.Ctx) error { return h.testSpeechProfile(c, nil) }
 
+// SpeechProfileVoices: GET /system/speech-profiles/:id/voices
+func (h *Handler) SpeechProfileVoices(c *fiber.Ctx) error { return h.speechProfileVoices(c, nil) }
+
+// SpeakSpeechProfile: POST /system/speech-profiles/:id/speak
+func (h *Handler) SpeakSpeechProfile(c *fiber.Ctx) error { return h.speakSpeechProfile(c, nil) }
+
 // ListLLMProfiles: GET /system/llm-profiles
 func (h *Handler) ListLLMProfiles(c *fiber.Ctx) error { return h.listLLMProfiles(c, nil) }
 
@@ -158,6 +164,24 @@ func (h *Handler) TestTenantSpeechProfile(c *fiber.Ctx) error {
 		return err
 	}
 	return h.testSpeechProfile(c, owner)
+}
+
+// TenantSpeechProfileVoices: GET /api/tenant/speech-profiles/:id/voices
+func (h *Handler) TenantSpeechProfileVoices(c *fiber.Ctx) error {
+	owner, err := h.byokOwner(c, false)
+	if owner == nil {
+		return err
+	}
+	return h.speechProfileVoices(c, owner)
+}
+
+// SpeakTenantSpeechProfile: POST /api/tenant/speech-profiles/:id/speak
+func (h *Handler) SpeakTenantSpeechProfile(c *fiber.Ctx) error {
+	owner, err := h.byokOwner(c, true)
+	if owner == nil {
+		return err
+	}
+	return h.speakSpeechProfile(c, owner)
 }
 
 // ListTenantLLMProfiles: GET /api/tenant/llm-profiles

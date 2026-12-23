@@ -39,9 +39,12 @@ type GreetingScript struct {
 	// Voice configuration (saved for regeneration)
 	Provider TTSProvider `json:"provider" gorm:"default:'flite'"`
 	VoiceID  string      `json:"voice_id" gorm:"default:'default'"`
-	Speed    float64     `json:"speed" gorm:"default:1.0"`
-	Pitch    float64     `json:"pitch" gorm:"default:1.0"`
-	Language string      `json:"language" gorm:"default:'en-US'"`
+	// ProfileID is the speech profile that speaks it (nil = Flite, on our
+	// servers). Provider is then the profile's format, for display.
+	ProfileID *uint   `json:"profile_id,omitempty"`
+	Speed     float64 `json:"speed" gorm:"default:1.0"`
+	Pitch     float64 `json:"pitch" gorm:"default:1.0"`
+	Language  string  `json:"language" gorm:"default:'en-US'"`
 
 	// Generated output
 	FilePath    string     `json:"file_path,omitempty"`

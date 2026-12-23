@@ -1,6 +1,6 @@
 # Speech providers: transcription (STT) and AI summaries at system and tenant level — 2026-12-21 (summaries and modes added 2026-12-23)
 
-**Status:** steps 1 to 7 of section 9 are built (T1 to T5b and step 7, 2026-12-23, notes there), except recording on demand during a call and system profile sharing; the rest is design.
+**Status:** steps 1 to 8 of section 9 are built (T1 to T5b and steps 7 and 8, 2026-12-23, notes there), except recording on demand during a call, system profile sharing, and IVR text spoken through profiles; live transcription is design.
 **Related:** `docs/INTEGRATIONS_DESIGN.md` (events, connectors, encrypted secrets), `docs/FEATURE_PARITY_PLAN.md` (modules 2.1, settings inheritance 2.2).
 
 ## 0. Summary
@@ -364,6 +364,35 @@ Real-time transcripts for agent assist, live captions in the operator panel, and
    >   - With `allow_byok` off at the system, the tenant couldn't add one, and summaries went to the system's.
    >   - The key was never returned.
 8. The TTS service reads profiles.
+   > **Built (step 8, 2026-12-23):**
+   > - **Speaking profiles:** a speech profile can also speak ("Also speaks greetings", `speaks`), with its own voice (`voice`) and speaking model (`speak_model`), "" being the format's.
+   >   - Instead of `Capabilities`, every profile transcribes and some also speak.
+   >   - The same keys, base URL, Azure header and egress guard apply.
+   > - **Adapters** (`services/speech/speak.go`), all answering WAV that FreeSWITCH plays as it is:
+   >   - OpenAI-compatible: `/audio/speech`, `gpt-4o-mini-tts`, `wav`, with speed. It works for self-hosted servers that speak the same API.
+   >   - Deepgram: `/speak`, where the voice is the model (`aura-2-thalia-en`), linear16 in a WAV container.
+   >   - ElevenLabs: `/text-to-speech/{voice}`, `eleven_multilingual_v2`, `pcm_16000`, wrapped in a WAV header, with speed from 0.7 to 1.2.
+   >   - WAV answers written as a stream have their sizes fixed.
+   >   - A refusal, or JSON or non-WAV audio sent as a success, is an error, never saved as audio.
+   >   - Text over the format's limit (2,000 to 5,000 characters) isn't sent.
+   > - **Voices:** fixed lists for OpenAI and Deepgram. ElevenLabs is asked for the account's voices, its own and cloned ones included, kept for 10 minutes. The profile's own voice is always in the list, and any voice ID can be typed.
+   > - **Which profiles a tenant can use:** its own that speak, when its plan allows its own (step 7), then the system's that speak, ours always and outside ones when its calls may go outside. This is checked again when the audio is made.
+   > - **Greetings** (AI Greetings and the portal's voicemail greetings) pick a provider (Built-in, or a profile, `profile_id`) and its voice.
+   >   - The old `curl` calls are gone. Before, a provider's error was saved as the "audio", and ElevenLabs MP3 was saved under a `.wav` name.
+   >   - Greetings saved before profiles (`elevenlabs`, `openai`) take the tenant's first profile in that format.
+   >   - Greeting text is limited to 5,000 characters.
+   >   - The admin page's provider list was always empty (it read `providers` from the wrong place), and the portal sent a picked outside voice as Flite. Both are fixed.
+   > - **Hear its voice:** `POST …/speech-profiles/:id/speak` returns a sample sentence as WAV, and `GET …/:id/voices` lists the voices, for system and tenant profiles.
+   > - **Environment keys:** `ELEVENLABS_API_KEY` and `OPENAI_API_KEY` seed a system profile that speaks, once per format. One isn't made when the format has, or has had, a system profile, so deleting it sticks.
+   > - **Not built:**
+   >   - IVR and dial-by-name text is still spoken by Flite through the cache (they're on the call path).
+   >   - No quota on characters spoken; the old `tts_configs` usage columns are unused.
+   >   - A tenant's own speaking profiles are managed under AI providers, which needs the transcription module.
+   > - **Tested live** on the test stack against a stand-in that answers like OpenAI with streaming WAV sizes:
+   >   - The greeting voices listed the profile with 11 voices.
+   >   - A greeting saved with `profile:5` and voice `nova` was made, with its sizes fixed (24,036 and 24,000 bytes).
+   >   - The sample came back as WAV.
+   >   - Deleting the greeting removed its file.
 9. Live transcription (section 7).
 
 ## 10. Automatic and on-demand

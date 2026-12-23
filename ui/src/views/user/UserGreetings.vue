@@ -64,8 +64,12 @@
         <div class="voice-row">
           <div class="form-group flex-1">
             <label>Voice</label>
-            <select v-model="form.voice_id" class="input-field">
-              <option v-for="v in voices" :key="v.voice_id" :value="v.voice_id">{{ v.name }}</option>
+            <select v-model="voiceKey" class="input-field">
+              <optgroup v-for="p in providers" :key="p.id" :label="p.name">
+                <option v-for="v in voices.filter(x => x.provider === p.id)" :key="p.id + v.voice_id" :value="p.id + '|' + v.voice_id">
+                  {{ v.name.replace(/ \(Flite\)$/, '') }}
+                </option>
+              </optgroup>
             </select>
           </div>
           <div class="form-group" style="width: 140px;">
@@ -107,7 +111,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { 
   Mic as MicIcon, Play as PlayIcon, Pause as PauseIcon,
   Edit as EditIcon, Trash2 as TrashIcon, X as XIcon,
@@ -117,6 +121,7 @@ import { userGreetingsAPI, greetingsAPI } from '../../services/api'
 
 const greetings = ref([])
 const voices = ref([])
+const providers = ref([{ id: 'flite', name: 'Built-in voice' }])
 const editing = ref(null)
 const isSaving = ref(false)
 const activeGreetingPath = ref('')
@@ -128,6 +133,16 @@ const form = ref({
   voice_id: 'default',
   speed: 1.0,
   language: 'en-US'
+})
+
+// The voice picker sets both the provider and its voice.
+const voiceKey = computed({
+  get: () => `${form.value.provider}|${form.value.voice_id}`,
+  set: (k) => {
+    const i = k.indexOf('|')
+    form.value.provider = k.slice(0, i)
+    form.value.voice_id = k.slice(i + 1)
+  },
 })
 
 const loadGreetings = async () => {
@@ -143,6 +158,7 @@ const loadVoices = async () => {
   try {
     const res = await greetingsAPI.listVoices()
     voices.value = res.data || []
+    providers.value = res._meta?.providers || providers.value
   } catch (e) {
     // Default voice if API fails
     voices.value = [{ voice_id: 'default', name: 'Default', provider: 'flite' }]
@@ -167,7 +183,7 @@ const saveGreeting = async () => {
     loadGreetings()
   } catch (e) {
     console.error('Save failed', e)
-    alert('Failed to generate greeting: ' + (e.message || 'Unknown error'))
+    alert('Failed to generate greeting: ' + (e.response?.data?.error || e.message || 'Unknown error'))
   } finally {
     isSaving.value = false
   }
@@ -177,7 +193,8 @@ const editGreeting = (g) => {
   editing.value = g
   form.value = {
     name: g.name, script_text: g.script_text,
-    provider: g.provider, voice_id: g.voice_id,
+    provider: g.profile_id ? `profile:${g.profile_id}` : (providers.value.find(p => p.format === g.provider)?.id || 'flite'),
+    voice_id: g.voice_id,
     speed: g.speed || 1.0, language: g.language || 'en-US'
   }
 }
