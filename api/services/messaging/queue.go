@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -60,49 +61,78 @@ func (w *QueueWorker) Stop() {
 	}
 }
 
-// processBatch fetches and processes pending queue items
+// lease is how long a worker holds an item it's sending.
+const lease = 2 * time.Minute
+
+// processBatch claims due items and sends them. Each item is claimed
+// with a conditional update (as the fax worker does), so with several
+// API replicas only one sends it. An item whose worker died mid-send is
+// claimed again once its lease runs out.
 func (w *QueueWorker) processBatch(ctx context.Context) {
-	var items []models.MessageQueueItem
-
-	// Fetch pending and retry-ready items
 	now := time.Now()
-	result := w.db.Where(
-		"(status = 'pending' OR (status = 'retry' AND next_retry_at <= ?)) AND attempts < max_attempts",
-		now,
-	).Order("created_at ASC").Limit(10).Find(&items)
-
+	w.failAbandoned(now)
+	var items []models.MessageQueueItem
+	result := w.db.Where(dueItems, models.MsgStatusPending, models.MsgStatusRetry, now, models.MsgStatusProcessing, now).
+		Order("created_at ASC").Limit(10).Find(&items)
 	if result.Error != nil {
 		log.Errorf("Queue worker: failed to fetch items: %v", result.Error)
 		return
 	}
-
 	for _, item := range items {
 		select {
 		case <-ctx.Done():
 			return
 		default:
+		}
+		if w.claim(&item, now) {
 			w.processItem(ctx, item)
 		}
 	}
 }
 
-// processItem sends a single message via the appropriate provider
+// dueItems: waiting, due for a retry, or abandoned mid-send (lease run
+// out with no carrier ID recorded), with attempts left.
+const dueItems = `attempts < max_attempts AND (status = ? OR (status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?)) OR
+	(status = ? AND claimed_until < ? AND (provider_message_id IS NULL OR provider_message_id = '')))`
+
+// failAbandoned fails items whose worker died mid-send on their last
+// attempt: nothing would claim them again.
+func (w *QueueWorker) failAbandoned(now time.Time) {
+	var items []models.MessageQueueItem
+	w.db.Where("status = ? AND claimed_until < ? AND attempts >= max_attempts AND (provider_message_id IS NULL OR provider_message_id = '')",
+		models.MsgStatusProcessing, now).Limit(50).Find(&items)
+	for i := range items {
+		res := w.db.Model(&models.MessageQueueItem{}).Where("id = ? AND status = ? AND claimed_until < ?", items[i].ID, models.MsgStatusProcessing, now).
+			Updates(map[string]interface{}{"status": models.MsgStatusFailed, "last_error": "The send was interrupted", "processed_at": now, "claimed_until": nil})
+		if res.RowsAffected == 1 {
+			w.updateSourceMessageStatus(&items[i], models.MsgStatusFailed, "", "The send was interrupted")
+		}
+	}
+}
+
+// claim takes an item for this worker; false when another took it first.
+func (w *QueueWorker) claim(item *models.MessageQueueItem, now time.Time) bool {
+	until := now.Add(lease)
+	res := w.db.Model(&models.MessageQueueItem{}).
+		Where("id = ? AND status = ? AND attempts = ? AND (claimed_until IS NULL OR claimed_until < ?)", item.ID, item.Status, item.Attempts, now).
+		Updates(map[string]interface{}{"status": models.MsgStatusProcessing, "attempts": item.Attempts + 1, "claimed_until": until})
+	if res.RowsAffected != 1 {
+		return false
+	}
+	item.Status, item.Attempts, item.ClaimedUntil = models.MsgStatusProcessing, item.Attempts+1, &until
+	return true
+}
+
+// processItem sends a single claimed message via its provider.
 func (w *QueueWorker) processItem(ctx context.Context, item models.MessageQueueItem) {
 	logger := log.WithFields(log.Fields{
 		"queue_item_id": item.ID,
 		"from":          item.FromNumber,
 		"to":            item.ToNumber,
 		"provider_id":   item.ProviderID,
-		"attempt":       item.Attempts + 1,
+		"attempt":       item.Attempts,
 	})
 
-	// Mark as processing
-	w.db.Model(&item).Updates(map[string]interface{}{
-		"status":   "processing",
-		"attempts": item.Attempts + 1,
-	})
-
-	// Find provider
 	provider, ok := w.providers[item.ProviderID]
 	if !ok {
 		logger.Error("Provider not found for queue item")
@@ -110,14 +140,7 @@ func (w *QueueWorker) processItem(ctx context.Context, item models.MessageQueueI
 		return
 	}
 
-	// Build send request
-	req := SendRequest{
-		From: item.FromNumber,
-		To:   item.ToNumber,
-		Body: item.Body,
-	}
-
-	// If there are media attachments, load them
+	req := SendRequest{From: item.FromNumber, To: item.ToNumber, Body: item.Body}
 	if item.HasMedia {
 		mediaURLs, err := w.loadMediaURLs(&item)
 		if err != nil {
@@ -128,31 +151,45 @@ func (w *QueueWorker) processItem(ctx context.Context, item models.MessageQueueI
 		req.MediaURLs = mediaURLs
 	}
 
-	// Send via provider
+	sendCtx, cancel := context.WithTimeout(ctx, lease/2)
+	defer cancel()
 	var resp *SendResponse
 	var err error
 	if item.HasMedia && len(req.MediaURLs) > 0 {
-		resp, err = provider.SendMMS(ctx, req)
+		resp, err = provider.SendMMS(sendCtx, req)
 	} else {
-		resp, err = provider.SendSMS(ctx, req)
+		resp, err = provider.SendSMS(sendCtx, req)
 	}
-
 	if err != nil {
-		logger.WithError(err).Error("Failed to send message")
-		w.retryOrFail(&item, err.Error())
+		if IsPermanent(err) {
+			logger.WithError(err).Warn("Carrier refused the message")
+			w.failItem(&item, err.Error())
+		} else {
+			logger.WithError(err).Error("Failed to send message")
+			w.retryOrFail(&item, err.Error())
+		}
 		return
 	}
 
-	// Success
 	now := time.Now()
 	w.db.Model(&item).Updates(map[string]interface{}{
-		"status":              "sent",
+		"status":              models.MsgStatusSent,
 		"provider_message_id": resp.MessageID,
 		"processed_at":        &now,
+		"claimed_until":       nil,
 	})
+	item.Status, item.ProviderMessageID = models.MsgStatusSent, resp.MessageID
+	w.updateSourceMessageStatus(&item, models.MsgStatusSent, resp.MessageID)
 
-	// Update the source message status
-	w.updateSourceMessageStatus(&item, "sent", resp.MessageID)
+	// Delivery reports that arrived before this point.
+	var early []models.MessageStatusPending
+	w.db.Where("provider_message_id = ?", resp.MessageID).Order("id").Find(&early)
+	for _, e := range early {
+		ApplyStatus(w.db, nil, &item, e.Status, e.ErrorCode, e.ErrorMessage)
+	}
+	if len(early) > 0 {
+		w.db.Where("provider_message_id = ?", resp.MessageID).Delete(&models.MessageStatusPending{})
+	}
 
 	logger.WithField("provider_message_id", resp.MessageID).Info("Message sent successfully")
 }
@@ -166,20 +203,19 @@ func (w *QueueWorker) retryOrFail(item *models.MessageQueueItem, errMsg string) 
 
 	// Exponential backoff: 30s, 2m, 10m
 	delays := []time.Duration{30 * time.Second, 2 * time.Minute, 10 * time.Minute}
-	delay := delays[0]
-	if item.Attempts-1 < len(delays) {
+	delay := delays[len(delays)-1]
+	if item.Attempts >= 1 && item.Attempts-1 < len(delays) {
 		delay = delays[item.Attempts-1]
-	} else {
-		delay = delays[len(delays)-1]
 	}
 	// Apply jitter
 	jitter := time.Duration(float64(delay) * 0.1 * math.Abs(float64(time.Now().UnixNano()%100)/100.0))
 	nextRetry := time.Now().Add(delay + jitter)
 
 	w.db.Model(item).Updates(map[string]interface{}{
-		"status":        "retry",
+		"status":        models.MsgStatusRetry,
 		"last_error":    errMsg,
 		"next_retry_at": &nextRetry,
+		"claimed_until": nil,
 	})
 }
 
@@ -187,16 +223,18 @@ func (w *QueueWorker) retryOrFail(item *models.MessageQueueItem, errMsg string) 
 func (w *QueueWorker) failItem(item *models.MessageQueueItem, errMsg string) {
 	now := time.Now()
 	w.db.Model(item).Updates(map[string]interface{}{
-		"status":       "failed",
-		"last_error":   errMsg,
-		"processed_at": &now,
+		"status":        models.MsgStatusFailed,
+		"last_error":    errMsg,
+		"processed_at":  &now,
+		"claimed_until": nil,
 	})
 
-	w.updateSourceMessageStatus(item, "failed", "")
+	w.updateSourceMessageStatus(item, models.MsgStatusFailed, "", errMsg)
 }
 
 // updateSourceMessageStatus updates the original Message or ChatMessage status
-func (w *QueueWorker) updateSourceMessageStatus(item *models.MessageQueueItem, status, providerMsgID string) {
+func (w *QueueWorker) updateSourceMessageStatus(item *models.MessageQueueItem, status, providerMsgID string, why ...string) {
+	errMsg := strings.Join(why, "")
 	if item.MessageID != nil {
 		updates := map[string]interface{}{"status": status}
 		if providerMsgID != "" {
@@ -206,6 +244,9 @@ func (w *QueueWorker) updateSourceMessageStatus(item *models.MessageQueueItem, s
 			now := time.Now()
 			updates["sent_at"] = &now
 		}
+		if status == models.MsgStatusFailed {
+			updates["error_message"] = errMsg
+		}
 		w.db.Model(&models.Message{}).Where("id = ?", *item.MessageID).Updates(updates)
 	}
 
@@ -213,6 +254,9 @@ func (w *QueueWorker) updateSourceMessageStatus(item *models.MessageQueueItem, s
 		updates := map[string]interface{}{"status": status}
 		if providerMsgID != "" {
 			updates["external_id"] = providerMsgID
+		}
+		if status == models.MsgStatusFailed {
+			updates["failed_reason"] = errMsg
 		}
 		w.db.Model(&models.ChatMessage{}).Where("id = ?", *item.ChatMessageID).Updates(updates)
 	}

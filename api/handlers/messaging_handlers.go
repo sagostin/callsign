@@ -3,6 +3,7 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/messaging"
 	"callsign/utils/egress"
 	"encoding/json"
 	"fmt"
@@ -51,22 +52,55 @@ func (h *Handler) GetConversation(c *fiber.Ctx) error {
 func (h *Handler) SendMessage(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
-	var msg models.Message
-	if err := c.BodyParser(&msg); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	var req struct {
+		ConversationID uint   `json:"conversation_id"` // reply in a conversation, or
+		From           string `json:"from"`            // give the numbers
+		To             string `json:"to"`
+		Body           string `json:"body"`
+	}
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+	var conv *models.Conversation
+	if req.ConversationID != 0 {
+		var cv models.Conversation
+		if err := h.DB.Where("id = ? AND tenant_id = ?", req.ConversationID, tenantID).First(&cv).Error; err != nil {
+			return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conversation not found"})
+		}
+		conv, req.From, req.To = &cv, cv.LocalNumber, cv.RemoteNumber
+	}
+	req.Body = strings.TrimSpace(req.Body)
+	if req.Body == "" || strings.TrimSpace(req.To) == "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Enter the number to text and the message"})
+	}
+	if h.MsgManager == nil {
+		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Messaging isn't set up"})
+	}
+	// The sender must be one of the tenant's SMS numbers; the provider
+	// comes from it, not from the request.
+	dest, providerID, err := h.MsgManager.SenderNumber(tenantID, req.From)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Send from one of this tenant's SMS numbers"})
 	}
 
-	msg.TenantID = tenantID
-	msg.Direction = "outbound"
-	msg.Status = "pending"
-
+	msg := models.Message{
+		TenantID: tenantID, Direction: "outbound", Status: models.MsgStatusPending, Type: "sms",
+		From: dest.DestinationNumber, To: messaging.E164(h.DB, tenantID, req.To),
+		Body: req.Body, ProviderID: providerID,
+	}
+	if conv != nil {
+		msg.ConversationID = &conv.ID
+		msg.ExtensionID = conv.ExtensionID
+	}
 	if err := h.DB.Create(&msg).Error; err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Could not save the message"})
 	}
-
-	// Queue for delivery via messaging provider
-	if h.MsgManager != nil {
-		go h.MsgManager.SendMessage(tenantID, msg.From, msg.To, msg.Body, nil, msg.ProviderID)
+	if conv != nil {
+		h.DB.Model(conv).Update("last_message", msg.CreatedAt)
+	}
+	if err := h.MsgManager.Send(messaging.Outbound{TenantID: tenantID, From: msg.From, To: msg.To, Body: req.Body, MessageID: &msg.ID}); err != nil {
+		h.DB.Model(&msg).Updates(map[string]interface{}{"status": models.MsgStatusFailed, "error_message": err.Error()})
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Could not queue the message"})
 	}
 
 	return c.Status(http.StatusCreated).JSON(msg)

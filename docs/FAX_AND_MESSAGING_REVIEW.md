@@ -506,7 +506,7 @@ Each step ships on its own with tests.
 
 **Messaging**
 
-- **M0 — hardening (S):**
+- **M0 — hardening (S):** ✅ done (2026-12-23).
   - fail-closed and verified status webhooks;
   - inbound idempotency;
   - queue lease plus `SKIP LOCKED`;
@@ -514,6 +514,17 @@ Each step ships on its own with tests.
   - monotonic status;
   - `message_status_pending`;
   - E.164 normalisation.
+
+  > **Notes**
+  > - **Webhooks:** Telnyx webhooks (inbound and status) are checked with Ed25519 over `timestamp|body`, using the account's public key in `TELNYX_PUBLIC_KEY` (the old `TELNYX_WEBHOOK_SECRET` name still works). Timestamps more than 5 minutes off are refused, so captured webhooks can't be replayed. The old check was HMAC, which Telnyx doesn't use, so it could never have passed. With no key every webhook is refused; `MESSAGING_INSECURE_WEBHOOKS=true` skips the check, for development only. A finalized message now takes its outcome from the recipient's status (delivered, failed, or sent when the carrier never confirmed) instead of always counting as delivered.
+  > - **Inbound:** each carrier message is stored once (`inbound_receipts`, unique on provider and message ID); a retried webhook gets 200 and changes nothing. If storing fails the receipt is dropped, so the carrier's retry still works. A message for a number that isn't ours is answered 200 and logged, so it isn't retried forever. The sender is stored as E.164 in the tenant's country, and the number messaged matches however the DID was stored (`+1…`, `1…` or 10 digits).
+  > - **Queue:** items are claimed with a lease (`claimed_until`) by a conditional update, as the fax worker does, rather than `SKIP LOCKED`, so it also works on sqlite. A send whose worker died is taken again once its lease runs out, or failed if it was on its last attempt. Carrier 4xx answers (except 408 and 429) fail at once; 5xx, 408, 429 and network errors are retried at 30 s, 2 m and 10 m.
+  > - **Status:** statuses only move forward (pending → processing → sent → delivered/failed); a late or repeated report never moves a message back. A report that arrives before the send has recorded the carrier's ID is held in `message_status_pendings` for an hour and applied when it is.
+  > - **Fixed on the way:**
+  >   - Message text was never readable. The body is stored encrypted, but inbound SMS to a dedicated number never set it, and nothing decrypted it on read. The `Message` and `ChatMessage` models now encrypt on save and decrypt on load (`enc:` marked; older unmarked rows still decrypt), so every path gets the same treatment.
+  >   - The portal's send took the provider from the request and queued without linking the message, so its status never changed. The Messaging page's replies sent only a conversation and the text, so they were queued with no numbers at all. A reply in a conversation now uses the conversation's numbers; other sends must come from one of the tenant's SMS numbers. Either way the provider comes from the number and the recipient is converted to E.164.
+  >   - A provider's Base URL is now used, which makes carrier mocks and test accounts possible.
+  > - **Tested live** against a carrier stub: unsigned, badly signed and 10-minute-old webhooks were refused (401). A signed inbound was stored once, encrypted, with a formatted sender normalised; the repeat was answered "duplicate". Sends from the portal reached the stub with their text. A 400 failed the message at once with the carrier's reason; a 503 was scheduled for retry; a send from another tenant's number was refused. A "delivered" report marked the message delivered, a later "sent" didn't undo it, and a report for an unknown message ID was held.
 - **M1 — connectors doc steps 1–2:**
   - adapter registry built from DB credentials;
   - per-connector URLs (keep the old Telnyx alias);

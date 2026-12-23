@@ -3,13 +3,14 @@ package messaging
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -21,6 +22,7 @@ const (
 
 // TelnyxProvider implements SMSProvider for the Telnyx Messaging v2 API
 type TelnyxProvider struct {
+	baseURL          string // the API address (the provider's Base URL, else Telnyx's)
 	apiKey           string
 	messagingProfile string
 	httpClient       *http.Client
@@ -29,6 +31,7 @@ type TelnyxProvider struct {
 // NewTelnyxProvider creates a new Telnyx provider
 func NewTelnyxProvider(apiKey, messagingProfile string) *TelnyxProvider {
 	return &TelnyxProvider{
+		baseURL:          telnyxAPIBase,
 		apiKey:           apiKey,
 		messagingProfile: messagingProfile,
 		httpClient: &http.Client{
@@ -139,7 +142,7 @@ func (t *TelnyxProvider) send(ctx context.Context, body telnyxSendRequest) (*Sen
 		return nil, fmt.Errorf("failed to marshal request: %w", err)
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, "POST", telnyxAPIBase+"/messages", bytes.NewReader(jsonBody))
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", t.baseURL+"/messages", bytes.NewReader(jsonBody))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
@@ -159,16 +162,20 @@ func (t *TelnyxProvider) send(ctx context.Context, body telnyxSendRequest) (*Sen
 	}
 
 	var telResp telnyxResponse
-	if err := json.Unmarshal(respBody, &telResp); err != nil {
-		return nil, fmt.Errorf("failed to parse response: %w", err)
-	}
-
+	jsonErr := json.Unmarshal(respBody, &telResp)
 	if resp.StatusCode >= 400 || len(telResp.Errors) > 0 {
-		errMsg := fmt.Sprintf("telnyx API error (status %d)", resp.StatusCode)
+		msg := http.StatusText(resp.StatusCode)
 		if len(telResp.Errors) > 0 {
-			errMsg = fmt.Sprintf("%s: %s - %s", errMsg, telResp.Errors[0].Title, telResp.Errors[0].Detail)
+			msg = telResp.Errors[0].Title + " - " + telResp.Errors[0].Detail
 		}
-		return nil, fmt.Errorf("telnyx API error: %s", errMsg)
+		status := resp.StatusCode
+		if status < 400 {
+			status = 422 // errors in a success answer: refused
+		}
+		return nil, &SendError{Status: status, Msg: msg}
+	}
+	if jsonErr != nil {
+		return nil, fmt.Errorf("failed to parse response: %w", jsonErr)
 	}
 
 	log.WithFields(log.Fields{
@@ -249,8 +256,12 @@ func (t *TelnyxProvider) ParseStatusWebhook(r *http.Request) (*StatusUpdate, err
 
 	payload := webhook.Data.Payload
 
-	// Map Telnyx event types to normalized statuses
+	// Map Telnyx event types to normalized statuses. A finalized message
+	// carries its outcome in the recipient's status.
 	status := mapTelnyxEventToStatus(webhook.Data.EventType)
+	if webhook.Data.EventType == "message.finalized" && len(payload.To) > 0 {
+		status = mapTelnyxRecipientStatus(payload.To[0].Status)
+	}
 
 	var errorCode, errorMsg string
 	if len(payload.Errors) > 0 {
@@ -267,37 +278,63 @@ func (t *TelnyxProvider) ParseStatusWebhook(r *http.Request) (*StatusUpdate, err
 	}, nil
 }
 
-// VerifyWebhook verifies the Telnyx webhook signature
-func (t *TelnyxProvider) VerifyWebhook(r *http.Request, secret string) error {
-	if secret == "" {
-		return nil // Skip verification if no secret configured
-	}
+// telnyxTolerance is how old (or how far ahead) a webhook's timestamp may
+// be, so a captured webhook can't be replayed later.
+const telnyxTolerance = 5 * time.Minute
 
-	signature := r.Header.Get("telnyx-signature-ed25519")
-	timestamp := r.Header.Get("telnyx-timestamp")
-
-	if signature == "" || timestamp == "" {
-		return fmt.Errorf("missing telnyx signature headers")
-	}
-
-	// Read body for verification
+// VerifyWebhook checks a Telnyx webhook's signature: Ed25519 over
+// "<telnyx-timestamp>|<body>", checked with the account's public key
+// (base64, from the Telnyx portal). With no key it fails: the caller
+// decides whether unsigned webhooks are allowed.
+func (t *TelnyxProvider) VerifyWebhook(r *http.Request, publicKey string) error {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		return fmt.Errorf("failed to read body: %w", err)
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
+	return verifyTelnyx(body, r.Header.Get("telnyx-timestamp"), r.Header.Get("telnyx-signature-ed25519"), publicKey, time.Now())
+}
 
-	// HMAC-SHA256 verification
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte(timestamp))
-	mac.Write(body)
-	expected := hex.EncodeToString(mac.Sum(nil))
-
-	if !hmac.Equal([]byte(signature), []byte(expected)) {
+func verifyTelnyx(body []byte, timestamp, signature, publicKey string, now time.Time) error {
+	if publicKey == "" {
+		return fmt.Errorf("no Telnyx public key is set")
+	}
+	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(publicKey))
+	if err != nil || len(key) != ed25519.PublicKeySize {
+		return fmt.Errorf("the Telnyx public key isn't a base64 Ed25519 key")
+	}
+	if signature == "" || timestamp == "" {
+		return fmt.Errorf("missing telnyx signature headers")
+	}
+	ts, err := strconv.ParseInt(timestamp, 10, 64)
+	if err != nil {
+		return fmt.Errorf("bad telnyx-timestamp")
+	}
+	if d := now.Sub(time.Unix(ts, 0)); d > telnyxTolerance || d < -telnyxTolerance {
+		return fmt.Errorf("webhook timestamp outside the allowed window")
+	}
+	sig, err := base64.StdEncoding.DecodeString(signature)
+	if err != nil {
+		return fmt.Errorf("bad signature encoding")
+	}
+	msg := append([]byte(timestamp+"|"), body...)
+	if !ed25519.Verify(ed25519.PublicKey(key), msg, sig) {
 		return fmt.Errorf("invalid webhook signature")
 	}
-
 	return nil
+}
+
+// mapTelnyxRecipientStatus maps a finalized message's recipient status.
+func mapTelnyxRecipientStatus(s string) string {
+	switch s {
+	case "delivered":
+		return "delivered"
+	case "sending_failed", "delivery_failed":
+		return "failed"
+	case "delivery_unconfirmed", "sent":
+		return "sent" // the carrier never confirmed delivery
+	}
+	return "unknown"
 }
 
 // mapTelnyxEventToStatus maps Telnyx webhook event types to normalized statuses

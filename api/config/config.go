@@ -88,7 +88,10 @@ type Config struct {
 	// Telnyx messaging settings
 	TelnyxAPIKey           string
 	TelnyxMessagingProfile string
-	TelnyxWebhookSecret    string
+	TelnyxWebhookSecret    string // the Telnyx public key (TELNYX_PUBLIC_KEY)
+	// MessagingInsecureWebhooks accepts unsigned carrier webhooks (for
+	// development only).
+	MessagingInsecureWebhooks bool
 
 	// Media transcoding settings
 	MaxMMSSizeKB    int
@@ -192,9 +195,10 @@ func Load() *Config {
 		FreeSwitchConfPath: getEnv("FREESWITCH_CONF_PATH", "/etc/freeswitch"),
 
 		// Telnyx
-		TelnyxAPIKey:           getEnv("TELNYX_API_KEY", ""),
-		TelnyxMessagingProfile: getEnv("TELNYX_MESSAGING_PROFILE_ID", ""),
-		TelnyxWebhookSecret:    getEnv("TELNYX_WEBHOOK_SECRET", ""),
+		TelnyxAPIKey:              getEnv("TELNYX_API_KEY", ""),
+		TelnyxMessagingProfile:    getEnv("TELNYX_MESSAGING_PROFILE_ID", ""),
+		TelnyxWebhookSecret:       getEnv("TELNYX_PUBLIC_KEY", getEnv("TELNYX_WEBHOOK_SECRET", "")),
+		MessagingInsecureWebhooks: getEnv("MESSAGING_INSECURE_WEBHOOKS", "") == "true",
 
 		// Media transcoding
 		MaxMMSSizeKB:    getEnvAsInt("MAX_MMS_SIZE_KB", 600),

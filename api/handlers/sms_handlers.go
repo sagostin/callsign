@@ -67,16 +67,7 @@ func (h *SMSHandler) SendMessage(c *fiber.Ctx) error {
 		msg.Type = "sms"
 	}
 
-	// Encrypt body before saving (fail loud if encryption fails)
-	if msg.Body != "" && h.EncMgr != nil {
-		encrypted, err := h.EncMgr.Encrypt(msg.Body)
-		if err != nil {
-			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to encrypt message"})
-		}
-		msg.BodyEncrypted = encrypted
-		msg.BodyHash = h.EncMgr.HashForLookup(msg.Body)
-		msg.Body = "" // Clear plaintext after encryption
-	}
+	// The model stores the body encrypted (models/message_body.go).
 
 	if err := h.DB.Create(&msg).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
