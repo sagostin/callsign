@@ -74,6 +74,9 @@ func (fh *FaxHandler) CreateFaxBox(c *fiber.Ctx) error {
 
 	box.TenantID = tenantID
 	box.UUID = uuid.New()
+	if msg := validFaxBoxMode(fh.Handler.DB, tenantID, &box); msg != "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
+	}
 	if resp, blocked := enforceLimit(c, fh.Handler.DB, tenantID, models.LimitFaxServers, 1); blocked {
 		return resp
 	}
@@ -125,6 +128,17 @@ func (fh *FaxHandler) UpdateFaxBox(c *fiber.Ctx) error {
 	updates.ID = existing.ID
 	updates.TenantID = tenantID
 	updates.UUID = existing.UUID
+	check := existing
+	if updates.InboundMode != "" {
+		check.InboundMode = updates.InboundMode
+	}
+	if updates.Extension != "" {
+		check.Extension = updates.Extension
+	}
+	if msg := validFaxBoxMode(fh.Handler.DB, tenantID, &check); msg != "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
+	}
+	updates.Extension = check.Extension
 
 	if err := fh.Handler.DB.Model(&existing).Updates(updates).Error; err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update fax box"})
@@ -331,4 +345,25 @@ func (fh *FaxHandler) GetFaxStats(c *fiber.Ctx) error {
 	q().Where("status IN ?", []string{"queued", "routing", "sending", "receiving"}).Count((*int64)(&stats.PendingJobs))
 
 	return c.JSON(stats)
+}
+
+// validFaxBoxMode checks a box's inbound mode: ringing a fax machine
+// needs an extension of the tenant. It returns a message, or "".
+func validFaxBoxMode(db *gorm.DB, tenantID uint, box *models.FaxBox) string {
+	box.Extension = strings.TrimSpace(box.Extension)
+	switch box.InboundMode {
+	case "", models.FaxInboundReceive:
+		return ""
+	case models.FaxInboundRingExtension:
+		if box.Extension == "" {
+			return "Choose the extension the fax machine is on"
+		}
+		var n int64
+		db.Model(&models.Extension{}).Where("tenant_id = ? AND extension = ?", tenantID, box.Extension).Count(&n)
+		if n == 0 {
+			return "Extension " + box.Extension + " doesn't exist"
+		}
+		return ""
+	}
+	return "Inbound mode must be receive or ring_extension"
 }

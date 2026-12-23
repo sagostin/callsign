@@ -148,3 +148,12 @@ const FaxReceivePrefix = "faxbox-"
 func FaxReceiveExtension(boxID uint) string {
 	return fmt.Sprintf("%s%d", FaxReceivePrefix, boxID)
 }
+
+// FaxLineVar is set by the directory on the calls of a fax line (its
+// extension number). Outbound routes hand those calls to the fax module
+// with FaxModeVar=FaxModeBridgeOut, which bridges them to the carrier.
+const (
+	FaxLineVar       = "callsign_fax_line"
+	FaxModeVar       = "fax_mode"
+	FaxModeBridgeOut = "bridge_out"
+)

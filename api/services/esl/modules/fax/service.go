@@ -73,6 +73,10 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		s.handleSend(conn, ev)
 		return
 	}
+	if ev.Get("Variable_"+route.FaxModeVar) == route.FaxModeBridgeOut {
+		s.bridgeOut(conn, ev)
+		return
+	}
 	db := m.DB
 	callUUID := ev.Get("Unique-Id")
 	domain := ev.Get("Variable_domain_name")
@@ -96,6 +100,11 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	if !models.ModuleEnabled(db, tenant.ID, models.ModuleFax) {
 		models.LogCallStep(db, tenant.ID, callUUID, models.StepBlocked, "Fax is turned off", "")
 		conn.Execute("hangup", "FACILITY_NOT_SUBSCRIBED", false)
+		return
+	}
+
+	if box.InboundMode == models.FaxInboundRingExtension {
+		s.bridgeIn(conn, ev, m, logger, &tenant, &box)
 		return
 	}
 

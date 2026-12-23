@@ -60,6 +60,9 @@ func MaxTries(channel string) int {
 // fax, sent or failed for an outbound one. "" means nobody is told:
 // nothing arrived, or the send was cancelled or is still going.
 func EventFor(job *models.FaxJob) string {
+	if job.Phase == models.FaxPhaseBridged {
+		return "" // passed through: nothing was stored
+	}
 	if job.Direction == "inbound" {
 		if job.Status == models.FaxStatusComplete || (job.Partial && job.Pages > 0) {
 			return models.FaxEventReceived

@@ -308,6 +308,7 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		// Forwarding (the admin Forwarding tab) and DND. These were
 		// missing, so that tab's saves were dropped.
 		DoNotDisturb               *bool   `json:"do_not_disturb"`
+		FaxLine                    *bool   `json:"fax_line"`
 		ForwardAllEnabled          *bool   `json:"forward_all_enabled"`
 		ForwardAllDestination      *string `json:"forward_all_destination"`
 		ForwardBusyEnabled         *bool   `json:"forward_busy_enabled"`
@@ -389,7 +390,7 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		out *bool
 	}{{input.DoNotDisturb, &ext.DoNotDisturb}, {input.ForwardAllEnabled, &ext.ForwardAllEnabled},
 		{input.ForwardBusyEnabled, &ext.ForwardBusyEnabled}, {input.ForwardNoAnswerEnabled, &ext.ForwardNoAnswerEnabled},
-		{input.ForwardUserNotRegisteredEnabled, &ext.ForwardUserNotRegisteredEnabled}} {
+		{input.ForwardUserNotRegisteredEnabled, &ext.ForwardUserNotRegisteredEnabled}, {input.FaxLine, &ext.FaxLine}} {
 		if b.in != nil {
 			*b.out = *b.in
 		}

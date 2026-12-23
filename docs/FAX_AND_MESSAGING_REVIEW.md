@@ -781,10 +781,26 @@ Each step is its own PR, tested live on the FreeSWITCH stack with a loopback `tx
    > - **Extension:** sends a received fax on to the fax machine on an extension (`user/<ext>@<domain>`) over audio with ECM, tried after 1, 5 and 15 minutes when it fails.
    > - **Admin:** a Delivery tab on the fax page (every box) and in each box (its endpoints and the sender setting): add, edit, test, new secret, delete. The fax viewer shows each delivery's state and has "Deliver again".
    > - **Tested live** through the loopback: a 404 webhook failed, the next rung got a 500 then delivered on its retry with a valid signature and a working document link, the email rung after it was skipped; sender and tenant notices arrived with the report PDF; a fax was sent on to a device registered as extension 1001, and an unanswered try was retried and delivered.
-5. **F2c — bridging:**
-   - carrier → fax machine on an ATA (`ring_extension`, `t38_gateway self nocng`);
-   - ATA → carrier (fax line on a device);
-   - bridge learning.
+5. **F2c — bridging:** ✅ done (2026-12-23). A box can pass calls to a fax machine on an extension, an extension can be marked as a fax machine that sends out through the carrier, and failed bridges teach the policy.
+
+   > **Built:**
+   > - **Carrier → fax machine:** a box's *inbound mode* is `receive` (store it, as before) or `ring_extension` (bridge the call to the fax machine on the box's extension). The policy (`policy.Bridge`, caller → the box's number) picks one of three modes:
+   >   - *gateway*: T.38 with the carrier, audio with the fax machine. `sip_execute_on_image=t38_gateway self nocng` on the carrier's leg starts the gateway when the carrier switches to T.38;
+   >   - *passthrough*: the fax machine's device takes T.38 (`t38_enabled`), so `t38_passthru` on both legs;
+   >   - *audio*: T.38 off by policy; jitter buffer on both legs.
+   > - **Fax machine → carrier:** an extension with *This extension is a fax machine* gets `callsign_fax_line` in the directory. Every outbound route then hands its calls to the fax module (`fax_mode=bridge_out`), which picks the route itself (toll allow honoured, gateway failover) and bridges.
+   > - **Records:** a bridged call is a fax job in phase `BRIDGED`, with a `bridge` leg naming the mode, target, gateway and whether T.38 was used (FreeSWITCH's `has_t38`). The PBX keeps no copy, so bridged jobs never deliver or notify. The call's journey gets "Fax passed through" / "Fax not passed through".
+   > - **Learning:** the first failed bridge out calls `LearnBridgeFailure`; when that learns something, the call is tried once more with the new decision.
+   > - **Restarts:** jobs left "bridging" are marked failed.
+   >
+   > **Found in testing (FreeSWITCH):**
+   > - `t38_gateway` only works on the leg that owns the bridge. Run on the leg the bridge dialled, it can't take that leg out of the bridge and hangs up within 100 ms. Started with `execute_on_answer`, it resets the channel while the bridge is still connecting, and the bridge fails.
+   > - A fax line's call is held by the fax module's socket, which can't run an app until the bridge ends. A gateway started from outside (`uuid_broadcast`, `bridge_pre_execute_aleg_app`) never sees the carrier's T.38 re-invite and the far end times out. So a fax line calling out stays on audio end to end. The carrier's T.38 re-invite is refused at once and the fax carries on over G.711. The leg's mode reads `line_audio`. A fax machine whose device takes T.38 gets passthrough instead.
+   > - `answer_epoch` is only set at hangup; `answered_time` and `has_t38` are set while the call is up.
+   >
+   > **Tested live (loopback carrier, a registered fake fax machine):** carrier → fax machine with T.38 from the carrier: 1 page at 14 400 over audio to the machine, leg "T.38 from the carrier, audio to the fax machine", no deliveries planned. Fax line → carrier with a receiver asking for T.38: 1 page at 14 400 over audio, route and gateway recorded in the journey.
+   >
+   > **Still open:** global (system) endpoints; T.38 gateway for fax lines calling out (needs the call to arrive outside the fax socket, for example a dialplan bridge with the module watching from a second socket).
 6. **F3 — operations:**
    - live view and leg trace UI;
    - retention;

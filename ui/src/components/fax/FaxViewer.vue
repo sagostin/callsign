@@ -8,7 +8,8 @@
           <p class="fv-sub" v-if="job">
             {{ when(job.started_at || job.created_at) }}
             <template v-if="job.fax_box"> · {{ job.fax_box.name }}</template>
-            · {{ job.pages || 0 }} {{ job.pages === 1 ? 'page' : 'pages' }}
+            <template v-if="bridged"> · passed through</template>
+            <template v-else> · {{ job.pages || 0 }} {{ job.pages === 1 ? 'page' : 'pages' }}</template>
           </p>
         </div>
         <div class="fv-head-actions">
@@ -23,6 +24,7 @@
           <p v-if="loading" class="fv-note">Loading…</p>
           <p v-else-if="docError" class="fv-note">{{ docError }}</p>
           <iframe v-else-if="pdfUrl" :src="pdfUrl" class="fv-pdf" title="Fax document"></iframe>
+          <p v-else-if="bridged" class="fv-note">This fax was passed straight through between the carrier and a fax machine, so the PBX kept no copy.</p>
           <p v-else class="fv-note">No pages were received, so there is no document.</p>
         </div>
 
@@ -46,6 +48,12 @@
                 <template v-if="leg.kind === 'delivery' || leg.kind === 'notify'">
                   <span>{{ leg.target }}</span>
                   <span v-if="leg.result_text && leg.outcome !== 'success'">{{ leg.result_text }}</span>
+                </template>
+                <template v-else-if="leg.kind === 'bridge'">
+                  <span>{{ leg.target }}</span>
+                  <span v-if="leg.gateway">via {{ leg.gateway }}</span>
+                  <span>{{ leg.result_text }}</span>
+                  <span v-if="leg.hangup_cause && leg.outcome !== 'success'">{{ leg.hangup_cause }}</span>
                 </template>
                 <template v-else>
                   <span>{{ leg.transferred_pages }}/{{ leg.pages || leg.transferred_pages }} pages</span>
@@ -111,7 +119,8 @@ const pdfUrl = ref('')
 const legs = computed(() => (job.value?.legs || []).filter(l => l.kind !== 'delivery' && l.kind !== 'notify'))
 const deliveries = ref([])
 const redelivering = ref(false)
-const canRedeliver = computed(() => job.value && (
+const bridged = computed(() => job.value?.phase === 'BRIDGED')
+const canRedeliver = computed(() => job.value && !bridged.value && (
   job.value.direction === 'inbound' ? (job.value.status === 'complete' || job.value.partial) : ['complete', 'failed'].includes(job.value.status)))
 const title = computed(() => {
   if (!job.value) return 'Fax'

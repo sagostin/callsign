@@ -1233,6 +1233,7 @@ func (h *FSHandler) buildOutboundRouteDialplans(req *XMLCurlRequest) string {
 		recordOn = models.ModuleEnabled(h.DB, tenant.ID, models.ModuleRecording)
 	}
 
+	faxLineStep := faxLineCondition(domain)
 	var b strings.Builder
 	b.WriteString(`      <!-- Outbound Routes -->`)
 	b.WriteString("\n")
@@ -1298,6 +1299,11 @@ func (h *FSHandler) buildOutboundRouteDialplans(req *XMLCurlRequest) string {
 			b.WriteString(`        </condition>` + "\n")
 			b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="%s">`, xmlEscape(pattern)) + "\n")
 		}
+		// A fax line's call goes to the fax module, which picks the same
+		// route and bridges with T.38 gatewaying toward the carrier.
+		b.WriteString(`        </condition>` + "\n")
+		b.WriteString(faxLineStep)
+		b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="%s">`, xmlEscape(pattern)) + "\n")
 		// For the call record and its journey: the A leg doesn't learn the
 		// gateway when the carrier refuses the call.
 		for _, a := range []string{"callsign_route=" + route.Name, "callsign_gateway=" + gw.GatewayName, "callsign_route_dest=" + dialDest} {
@@ -1318,6 +1324,19 @@ func (h *FSHandler) buildOutboundRouteDialplans(req *XMLCurlRequest) string {
 		b.WriteString("\n")
 	}
 
+	return b.String()
+}
+
+// faxLineCondition is the part of an outbound route that hands a fax
+// line's call (FaxLineVar set by the directory) to the fax module.
+func faxLineCondition(domain string) string {
+	var b strings.Builder
+	b.WriteString(fmt.Sprintf(`        <condition field="${%s}" expression="^.+$" break="on-true">`, route.FaxLineVar) + "\n")
+	b.WriteString(fmt.Sprintf(`          <action application="set" data="%s=%s"/>`, route.FaxModeVar, route.FaxModeBridgeOut) + "\n")
+	b.WriteString(fmt.Sprintf(`          <action application="set" data="domain_name=%s"/>`, xmlEscape(domain)) + "\n")
+	b.WriteString(route.SocketActions(route.Fax, "          "))
+	b.WriteString(`          <action application="hangup" data="NORMAL_CLEARING"/>` + "\n")
+	b.WriteString(`        </condition>` + "\n")
 	return b.String()
 }
 
