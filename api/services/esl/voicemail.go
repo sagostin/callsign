@@ -84,7 +84,7 @@ func (m *Manager) answerMessageQuery(account string) {
 // FaxRoot is where fax documents live, in the folder the FreeSWITCH and
 // API containers share: FreeSWITCH's rxfax writes received TIFFs here and
 // the API converts and serves them.
-const FaxRoot = "/var/lib/freeswitch/storage/fax"
+var FaxRoot = "/var/lib/freeswitch/storage/fax"
 
 // FaxInboxPath is the TIFF path for a received fax.
 func FaxInboxPath(tenantID uint, boxUUID, jobUUID string) string {

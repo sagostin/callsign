@@ -216,7 +216,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Call Recordings | CallRecordings | 🟡 | `record_session` never records; path mismatch; retention not enforced |
 | Recordings (prompts) / Phrases | Recordings, Phrases | 🟡 | Upload route missing; phrase usage |
 | Music on Hold | MusicOnHold | 🟡 | Per-tenant classes; verify streams |
-| Fax Server | FaxServer | 🟡 | Receive into fax boxes, fax-to-email, inbox and per-leg tracing done (F1a). Still to do: sending (F1b), negotiation policy, webhooks and bridging (F2), email-to-fax |
+| Fax Server | FaxServer | 🟡 | Receive into fax boxes, fax-to-email, inbox and per-leg tracing (F1a). Sending with preview, cover page, several recipients, retries, cancel, resend and forward (F1b). Still to do: negotiation policy, webhooks and bridging (F2), email-to-fax |
 | SMS / Messaging | Messaging, Telnyx only | 🟡 | Env-key Telnyx only; DB credentials ignored; one global webhook. Connectors at system/tenant level + CallSign HTTP format (`MESSAGING_CONNECTORS_DESIGN.md`) |
 | Text-to-speech | AI Greetings / TTS | 🔲 | TTS tables not migrated; keys env-only. Move to speech provider profiles (`SPEECH_PROVIDERS_DESIGN.md` §8) |
 | Voicemail / recording transcription | `Transcription` tables, `TranscriptionEmail` flag | 🔲 | Tables migrated, nothing writes them; recordings show "pending" for ever. System/tenant (BYOK) STT profiles, OpenAI/Deepgram/ElevenLabs formats (`SPEECH_PROVIDERS_DESIGN.md`) |
@@ -331,7 +331,7 @@ A new tenant gets every feature-code module (`ProvisionFeatureCodes(tx, tenant.I
 | Queue agent | `*90/*91` | UserLayout queue toggle | Status-toggle code, break reasons, wallboard |
 | Park / pickup | `*56`, `*58XX`, `*8` | Operator panel | Line-key/BLF provisioning so users don't need to memorise codes |
 | See what codes exist | — | — | **Portal page "My feature codes"** generated from the tenant's enabled codes, printable as a quick-reference card |
-| Fax | — | UserFax | Inbox of the user's own fax boxes (unread, view, PDF/TIFF); sending is F1b |
+| Fax | — | UserFax | Inbox of the user's own fax boxes (unread, view, PDF/TIFF), and sending from them with preview, pending and sent lists |
 | Call history | — | History | CDR fields |
 
 ## 6. UI/UX improvements

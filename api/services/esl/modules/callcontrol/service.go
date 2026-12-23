@@ -3,9 +3,9 @@ package callcontrol
 import (
 	"callsign/models"
 	"callsign/services/esl"
+	"errors"
 	"fmt"
 	"math/rand"
-	"slices"
 	"strings"
 	"time"
 
@@ -745,68 +745,39 @@ type routePick struct {
 // finds the first enabled route (and gateway) allowed to carry it. whose
 // names the permissions in the journey when the number is barred.
 func (s *Service) pickRoute(ctx *callContext, number, tollAllow, whose string) (routePick, outsideResult) {
-	emergency := slices.Contains(models.EmergencyNumbers, number)
-	barred := false
-	// Outside numbers in the tenant's national format become E.164, as the
-	// dialplan's numberTranslation does, before any check or route.
-	country := models.TenantCountry(ctx.db, ctx.tenantID)
-	if e := country.ToE164(number); e != number {
-		ctx.logger.Infof("Translated %s to %s (%s)", number, e, country.Code)
-		ctx.step(models.StepRoute, "Number translated to "+e, "from "+number+" ("+country.Name+")")
-		number = e
+	p, err := models.PickOutboundRoute(ctx.db, ctx.tenantID, number, tollAllow)
+	if p.Translated {
+		ctx.logger.Infof("Translated %s to %s (%s)", number, p.Number, p.Country.Code)
+		ctx.step(models.StepRoute, "Number translated to "+p.Number, "from "+number+" ("+p.Country.Name+")")
 	}
-	if models.NumberBarred(tollAllow, number, country) {
-		ctx.logger.Infof("Call barred: toll_allow=%s may not call %s", tollAllow, number)
-		ctx.step(models.StepBlocked, "Not allowed to call "+number, whose)
+	for _, r := range p.SkippedRoutes {
+		ctx.logger.Infof("Call barred: toll_allow=%s route %s (class=%s)", tollAllow, r.Name, r.TollAllow)
+	}
+	switch {
+	case errors.Is(err, models.ErrNumberBarred):
+		ctx.logger.Infof("Call barred: toll_allow=%s may not call %s", tollAllow, p.Number)
+		ctx.step(models.StepBlocked, "Not allowed to call "+p.Number, whose)
 		return routePick{}, outsideBarred
+	case err != nil:
+		ctx.logger.Warn("No outbound route matched")
+		ctx.step(models.StepBlocked, "No route for "+p.Number, "no outbound route matches")
+		return routePick{}, outsideNoRoute
 	}
 
-	var routes []models.DefaultOutboundRoute
-	ctx.db.Where("enabled = ?", true).Order("\"order\" ASC").Find(&routes)
+	gw := p.Gateways[0]
+	ctx.logger.WithFields(log.Fields{
+		"route":   p.Route.Name,
+		"gateway": gw.GatewayName,
+		"dest":    p.Sent,
+	}).Info("Outbound route matched")
+	ctx.step(models.StepRoute, "Route "+p.Route.Name+" via "+gw.GatewayName, "sent as "+p.Sent)
 
-	for _, route := range routes {
-		// The same match and number the dialplan's route uses.
-		dialDest, ok := route.Send(number)
-		if !ok {
-			continue
-		}
-
-		if !models.TollAllowed(tollAllow, route.TollAllow, emergency) {
-			ctx.logger.Infof("Call barred: toll_allow=%s route %s (class=%s)", tollAllow, route.Name, route.TollAllow)
-			barred = true
-			continue
-		}
-
-		var gw models.Gateway
-		if err := ctx.db.Where("id = ? AND enabled = ?", route.GatewayID, true).First(&gw).Error; err != nil {
-			continue
-		}
-
-		ctx.logger.WithFields(log.Fields{
-			"route":   route.Name,
-			"gateway": gw.GatewayName,
-			"dest":    dialDest,
-		}).Info("Outbound route matched")
-		ctx.step(models.StepRoute, "Route "+route.Name+" via "+gw.GatewayName, "sent as "+dialDest)
-
-		pick := routePick{dial: fmt.Sprintf("sofia/gateway/%s/%s", gw.GatewayName, dialDest), sent: dialDest, emergency: emergency}
-		if route.Gateway2ID != nil {
-			var gw2 models.Gateway
-			if err := ctx.db.Where("id = ? AND enabled = ?", *route.Gateway2ID, true).First(&gw2).Error; err == nil {
-				pick.failover = fmt.Sprintf("sofia/gateway/%s/%s", gw2.GatewayName, dialDest)
-				pick.failoverName = gw2.GatewayName
-			}
-		}
-		return pick, outsideRouted
+	pick := routePick{dial: fmt.Sprintf("sofia/gateway/%s/%s", gw.GatewayName, p.Sent), sent: p.Sent, emergency: p.Emergency}
+	if len(p.Gateways) > 1 {
+		pick.failover = fmt.Sprintf("sofia/gateway/%s/%s", p.Gateways[1].GatewayName, p.Sent)
+		pick.failoverName = p.Gateways[1].GatewayName
 	}
-
-	if barred {
-		ctx.step(models.StepBlocked, "Not allowed to call "+number, whose)
-		return routePick{}, outsideBarred
-	}
-	ctx.logger.Warn("No outbound route matched")
-	ctx.step(models.StepBlocked, "No route for "+number, "no outbound route matches")
-	return routePick{}, outsideNoRoute
+	return pick, outsideRouted
 }
 
 // ========== Helpers ==========

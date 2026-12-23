@@ -224,8 +224,8 @@ func pageSize(p Page) (w, h float64) {
 func imageDict(p Page) string {
 	d := fmt.Sprintf("/Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 1",
 		p.Width, p.Height)
-	if p.Compression == 1 {
-		// Raw bits: 1 = black when white is zero.
+	if p.Compression <= 1 {
+		// Raw bits (unset counts as raw): 1 = black when white is zero.
 		if p.WhiteIsZero {
 			d += " /Decode [1 0]"
 		}

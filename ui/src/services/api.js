@@ -475,9 +475,13 @@ export const faxAPI = {
     listSent: (params) => api.get('/fax/jobs', { params: { direction: 'outbound', ...params } }),
     listPending: () => api.get('/fax/active'),
     get: (id) => api.get(`/fax/jobs/${id}`),
-    send: (formData) => api.post('/fax/send', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
+    // Sending is two steps: prepare (render + previews), then send.
+    prepare: (formData) => api.post('/fax/prepare', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }, timeout: 180000
     }),
+    previewPage: (url) => api.get(url.replace(/^\/api/, ''), { responseType: 'blob' }),
+    send: (data) => api.post('/fax/send', data),
+    forward: (id, data) => api.post(`/fax/jobs/${id}/forward`, data),
     cancel: (id) => api.post(`/fax/jobs/${id}/cancel`),
     resend: (id) => api.post(`/fax/jobs/${id}/retry`),
     delete: (id) => api.delete(`/fax/jobs/${id}`),

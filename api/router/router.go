@@ -64,7 +64,8 @@ func NewRouter(db *gorm.DB, cfg *config.Config) *Router {
 	}
 
 	return &Router{
-		App:               fiber.New(),
+		// 25 MB: fax documents can be 20 MB (render.MaxUploadBytes).
+		App:               fiber.New(fiber.Config{BodyLimit: 25 << 20}),
 		DB:                db,
 		Config:            cfg,
 		Auth:              middleware.NewAuthMiddleware(cfg, db),
@@ -146,6 +147,11 @@ var portalRoutes = []string{
 	"POST /api/fax/jobs/:jobId/read",
 	"POST /api/fax/jobs/:jobId/retry",
 	"POST /api/fax/send",
+	"POST /api/fax/prepare",
+	"GET /api/fax/prepared/:id/pages/:n",
+	"POST /api/fax/jobs/:jobId/cancel",
+	"POST /api/fax/jobs/:jobId/forward",
+	"GET /api/fax/boxes",
 	"GET /api/fax/active",
 	"GET /api/fax/stats",
 	"GET /api/fax/endpoints",
@@ -655,8 +661,12 @@ func (r *Router) Init() {
 	faxRoutes.Get("/jobs/:jobId/download", r.FaxHandler.DownloadFax)
 	faxRoutes.Post("/jobs/:jobId/read", r.FaxHandler.MarkFaxRead)
 	faxRoutes.Post("/jobs/:jobId/retry", r.FaxHandler.RetryFax)
+	faxRoutes.Post("/jobs/:jobId/cancel", r.FaxHandler.CancelFax)
+	faxRoutes.Post("/jobs/:jobId/forward", r.FaxHandler.ForwardFax)
 
 	// Fax Actions
+	faxRoutes.Post("/prepare", r.FaxHandler.PrepareFax)
+	faxRoutes.Get("/prepared/:id/pages/:n", r.FaxHandler.PreparedPage)
 	faxRoutes.Post("/send", r.FaxHandler.SendFax)
 	faxRoutes.Get("/active", r.FaxHandler.GetActiveFaxes)
 	faxRoutes.Get("/stats", r.FaxHandler.GetFaxStats)

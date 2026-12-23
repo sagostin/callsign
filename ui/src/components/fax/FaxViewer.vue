@@ -30,7 +30,7 @@
           <dl class="fv-facts">
             <dt>From</dt><dd>{{ [job.caller_id_name, job.caller_number].filter(Boolean).join(' · ') || 'Unknown' }}</dd>
             <dt>To</dt><dd>{{ job.callee_number || '—' }}</dd>
-            <template v-if="job.remote_id"><dt>Sender ID</dt><dd>{{ job.remote_id }}</dd></template>
+            <template v-if="job.remote_id"><dt>{{ job.direction === 'inbound' ? 'Sender ID' : 'Receiver ID' }}</dt><dd>{{ job.remote_id }}</dd></template>
             <template v-if="job.result_text"><dt>Result</dt><dd>{{ job.result_text }}</dd></template>
           </dl>
 

@@ -63,6 +63,11 @@ type XMLVariables struct {
 	LinkedExtension         string `xml:"linked_extension"`
 	EffectiveCallerIDNumber string `xml:"effective_caller_id_number"`
 	EffectiveCallerIDName   string `xml:"effective_caller_id_name"`
+	// A call the PBX placed itself (originate, e.g. a fax being sent): its
+	// caller profile holds the number dialled on both sides, and the
+	// caller ID it was sent with is here.
+	OriginationCallerIDNumber string `xml:"origination_caller_id_number"`
+	OriginationCallerIDName   string `xml:"origination_caller_id_name"`
 	// Set by the dialplan's outbound routes before they bridge.
 	RouteName       string `xml:"callsign_route"`
 	RouteGateway    string `xml:"callsign_gateway"`
@@ -355,6 +360,11 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 			callerName = n
 		}
 		callerNum = eff
+	}
+
+	if orig := urlDecode(vars.OriginationCallerIDNumber); orig != "" && callerNum == destNum {
+		callerNum = orig
+		callerName = urlDecode(vars.OriginationCallerIDName)
 	}
 
 	gateway := urlDecode(vars.GatewayName)

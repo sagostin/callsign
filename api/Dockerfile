@@ -25,7 +25,9 @@ FROM alpine:3.22
 # Install runtime dependencies
 # nftables/ipset/iptables: the IP sentry programs the host firewall
 # (needs cap_add: NET_ADMIN and SENTRY_BACKEND=nft or ipset)
-RUN apk add --no-cache ca-certificates tzdata wget nftables ipset iptables ip6tables
+# ghostscript (+ fonts): renders documents into faxes and their previews
+RUN apk add --no-cache ca-certificates tzdata wget nftables ipset iptables ip6tables \
+    ghostscript ghostscript-fonts
 
 WORKDIR /app
 
