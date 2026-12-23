@@ -4,6 +4,7 @@ import (
 	"callsign/models"
 	"encoding/json"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
@@ -54,6 +55,11 @@ func AuditMiddleware(db *gorm.DB) fiber.Handler {
 			userID = claims.UserID
 			username = claims.Username
 			role = string(claims.Role)
+		} else if key := GetAPIKey(c); key != nil {
+			// A call with an API key is logged under the key's name.
+			tenantID = key.TenantID
+			username = "API key: " + key.Name + " (" + key.Prefix + ")"
+			role = "api_key"
 		}
 
 		// Get request body for new value
@@ -234,6 +240,10 @@ func looksLikeID(s string) bool {
 // log: passwords, PINs, secrets, tokens and keys.
 var secretKey = regexp.MustCompile(`(?i)(password|passwd|secret|token|pin$|^pin|api_?key|private_?key|auth_?key|credential)`)
 
+// maxAuditString: longer strings (a document sent as base64) are cut in
+// the audit log.
+const maxAuditString = 2048
+
 // redactSecrets replaces the value of every secret-looking field, at any
 // depth, with "[redacted]".
 func redactSecrets(v interface{}) interface{} {
@@ -244,6 +254,10 @@ func redactSecrets(v interface{}) interface{} {
 				if val != nil && val != "" {
 					t[k] = "[redacted]"
 				}
+				continue
+			}
+			if s, ok := val.(string); ok && len(s) > maxAuditString {
+				t[k] = s[:64] + "… [" + strconv.Itoa(len(s)) + " characters]" // documents sent as base64
 				continue
 			}
 			t[k] = redactSecrets(val)

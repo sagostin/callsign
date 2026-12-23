@@ -186,6 +186,21 @@ func (r *Router) Init() {
 	provision := api.Group("/provision")
 	provision.Get("/:tenant/:secret/:mac", r.Handler.GetDeviceConfigSecure)
 
+	// Public API (/api/v1), for other systems: API keys only, never a
+	// portal login, so keys can't reach the portal's routes.
+	v1 := newGroup(api).Group("/v1")
+	v1.Get("/openapi.json", r.Handler.V1OpenAPI)
+	keyed := v1.Group("", middleware.RequireAPIKey(r.DB, middleware.NewRateLimiter(10, 50)),
+		middleware.AuditMiddleware(r.DB), middleware.Idempotent(r.DB))
+	faxV1 := keyed.Group("", r.Handler.V1RequireModule(models.ModuleFax))
+	faxV1.Get("/fax-boxes", middleware.RequireScope("faxes:read", "faxes:send"), r.FaxHandler.V1ListFaxBoxes)
+	faxV1.Get("/faxes", middleware.RequireScope("faxes:read"), r.FaxHandler.V1ListFaxes)
+	faxV1.Post("/faxes", middleware.RequireScope("faxes:send"), r.FaxHandler.V1SendFax)
+	faxV1.Get("/faxes/:id", middleware.RequireScope("faxes:read"), r.FaxHandler.V1GetFax)
+	faxV1.Get("/faxes/:id/document", middleware.RequireScope("faxes:read"), r.FaxHandler.V1FaxDocument)
+	faxV1.Post("/faxes/:id/cancel", middleware.RequireScope("faxes:send"), r.FaxHandler.V1CancelFax)
+	api.All("/v1/*", r.Handler.V1NotFound)
+
 	// Internal routes (authenticated via X-Internal-Key header)
 	// These are for internal services like fail2ban
 	internal := api.Group("/internal")
@@ -254,6 +269,11 @@ func (r *Router) Init() {
 	tenant.Put("/hospitality", r.Handler.UpdateTenantHospitality)
 
 	// Capability modules (voicemail, ...): resolved state and tenant overrides
+	tenant.Get("/api-keys", r.Handler.ListAPIKeys)
+	tenant.Post("/api-keys", r.Handler.CreateAPIKey)
+	tenant.Put("/api-keys/:id", r.Handler.UpdateAPIKey)
+	tenant.Delete("/api-keys/:id", r.Handler.RevokeAPIKey)
+
 	tenant.Get("/modules", r.Handler.ListTenantModules)
 	tenant.Put("/modules/:key", r.Handler.SetTenantModule)
 

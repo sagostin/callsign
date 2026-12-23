@@ -464,6 +464,7 @@ Each step is useful on its own and has its own tests.
    >   - Caller ID is kept only as a label, in park records and logs.
    >   - Webhook and custom dialplan templates gain `${extension}`, the signed-in extension, which receivers can trust; Lua gets `fc_extension`. `${caller_id}` is unchanged.
 2. **API keys + v1 skeleton:** model, hashing, `RequireAuth` fallback, scopes, constraints, audit, rate limit, key management UI, OpenAPI. First endpoints: `extensions` read/rename, voicemail clear/PIN/reset, `cdr` read.
+   - **Partly done (2026-12-23, with fax F3d):** tenant keys, hashing, scopes, the fax box constraint, allowed addresses, expiry, revoke, audit, rate limit, `Idempotency-Key`, RFC 7807 errors, the key management page and an OpenAPI description. Keys authenticate only `/api/v1` (a separate `RequireAPIKey`), not the portal's routes, since those check user roles. The first endpoints are `/v1/faxes` and `/v1/fax-boxes`. Still to do: system keys, the endpoints above, and more constraint types.
 3. **Connectors + outbox + event subscriptions** with `call.ended`, `cdr.created`, `voicemail.received`; delivery log UI; test-send. Add `CHANNEL_HOLD/UNHOLD`, `call_id` propagation, then the rest of `call.*`.
 4. **CDR billing fields** (`billsec`, hold, account code, classification on outbound routes).
 5. **`integration.request` feature codes** (replaces `webhook.call`), fire-and-forget first, `wait` mode + response actions second.

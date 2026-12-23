@@ -47,6 +47,11 @@
           <span>Email templates</span>
         </div>
 
+        <div class="nav-item" :class="{ active: activeSection === 'api-keys' }" @click="activeSection = 'api-keys'">
+          <KeyRoundIcon class="nav-icon" />
+          <span>API keys</span>
+        </div>
+
         <div class="nav-item" :class="{ active: activeSection === 'hospitality' }" @click="activeSection = 'hospitality'">
           <HotelIcon class="nav-icon" />
           <span>Hospitality</span>
@@ -342,6 +347,15 @@
         <EmailTemplates />
       </div>
 
+      <!-- API KEYS -->
+      <div v-if="activeSection === 'api-keys'" class="settings-panel">
+        <div class="panel-header">
+          <h3>API keys</h3>
+        </div>
+        <p class="panel-desc">Keys save on their own, not with "Save All Changes".</p>
+        <ApiKeys />
+      </div>
+
       <!-- MODULES -->
       <div v-if="activeSection === 'modules'" class="settings-panel">
         <div class="panel-header">
@@ -616,11 +630,12 @@ import {
   MessageSquare as MessageSquareIcon, Building as HotelIcon,
   Palette as PaletteIcon, Shield as ShieldIcon, Gauge as GaugeIcon,
   ExternalLink as ExternalLinkIcon, Mail as MailIcon, Blocks as BlocksIcon,
-  SlidersHorizontal as SlidersIcon, FileText as FileTextIcon
+  SlidersHorizontal as SlidersIcon, FileText as FileTextIcon, KeyRound as KeyRoundIcon
 } from 'lucide-vue-next'
 import LocationManager from './LocationManager.vue'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
 import EmailTemplates from '@/components/settings/EmailTemplates.vue'
+import ApiKeys from '@/components/settings/ApiKeys.vue'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'
 import { tenantSettingsAPI } from '@/services/api'
 import { useModules } from '@/services/modules'

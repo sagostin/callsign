@@ -1,0 +1,239 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "CallSign public API",
+    "version": "1.0.0",
+    "description": "The API other systems use to work with a tenant. Call it with an API key made under Settings → API keys, sent as `Authorization: Bearer csk_…`. Each key has scopes and may be limited to some fax boxes and IP addresses. Errors are RFC 7807 problems with a stable `code`. POST requests honour an `Idempotency-Key` header: a retry with the same key and request gets the first answer for 24 hours. Each key may make 10 requests a second, with bursts of 50; the `RateLimit-*` headers show what is left."
+  },
+  "servers": [{ "url": "/api/v1" }],
+  "security": [{ "apiKey": [] }],
+  "tags": [{ "name": "Faxes" }],
+  "paths": {
+    "/fax-boxes": {
+      "get": {
+        "tags": ["Faxes"],
+        "summary": "List fax boxes",
+        "description": "The enabled fax boxes the key may use. Needs `faxes:read` or `faxes:send`.",
+        "operationId": "listFaxBoxes",
+        "responses": {
+          "200": {
+            "description": "The fax boxes",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/FaxBox" } } } } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/faxes": {
+      "get": {
+        "tags": ["Faxes"],
+        "summary": "List faxes",
+        "description": "Sent and received faxes, newest first. Needs `faxes:read`.",
+        "operationId": "listFaxes",
+        "parameters": [
+          { "name": "direction", "in": "query", "schema": { "type": "string", "enum": ["inbound", "outbound"] } },
+          { "name": "status", "in": "query", "description": "One or more statuses, separated by commas", "schema": { "type": "string" } },
+          { "name": "fax_box_id", "in": "query", "schema": { "type": "integer" } },
+          { "name": "since", "in": "query", "description": "Only faxes created at or after this time", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 } },
+          { "name": "cursor", "in": "query", "description": "`next_cursor` from the previous page", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of faxes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/Fax" } },
+                    "next_cursor": { "type": "string", "description": "Empty on the last page" }
+                  }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Faxes"],
+        "summary": "Send a fax",
+        "description": "Renders the documents (PDF, Word, PNG, JPEG or TIFF; at most 20 MB in all and 50 pages) with an optional cover page, and queues one fax per number. Needs `faxes:send`. Faxes are sent and retried in the background: read them back to follow their status.",
+        "operationId": "sendFax",
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/SendFax" } },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["fax_box_id", "to", "files"],
+                "properties": {
+                  "fax_box_id": { "type": "integer" },
+                  "to": { "type": "string", "description": "Numbers separated by commas" },
+                  "files": { "type": "array", "items": { "type": "string", "format": "binary" } },
+                  "cover_to": { "type": "string" },
+                  "cover_from": { "type": "string" },
+                  "cover_subject": { "type": "string" },
+                  "cover_comments": { "type": "string" },
+                  "page_size": { "type": "string", "enum": ["letter", "a4"] },
+                  "fit": { "type": "string", "enum": ["constrain", "fill", "stretch"], "description": "How images fill the page (default constrain)" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Queued: one fax per number",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/Fax" } } } } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/faxes/{id}": {
+      "get": {
+        "tags": ["Faxes"],
+        "summary": "Get a fax",
+        "description": "Needs `faxes:read`.",
+        "operationId": "getFax",
+        "parameters": [{ "$ref": "#/components/parameters/FaxID" }],
+        "responses": {
+          "200": { "description": "The fax", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Fax" } } } },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/faxes/{id}/document": {
+      "get": {
+        "tags": ["Faxes"],
+        "summary": "Download a fax's document",
+        "description": "The PDF, or with `format=tiff` the TIFF that was sent or received. Needs `faxes:read`. 410 when it isn't stored, or no longer is.",
+        "operationId": "getFaxDocument",
+        "parameters": [
+          { "$ref": "#/components/parameters/FaxID" },
+          { "name": "format", "in": "query", "schema": { "type": "string", "enum": ["pdf", "tiff"], "default": "pdf" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "The document",
+            "content": { "application/pdf": { "schema": { "type": "string", "format": "binary" } }, "image/tiff": { "schema": { "type": "string", "format": "binary" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/faxes/{id}/cancel": {
+      "post": {
+        "tags": ["Faxes"],
+        "summary": "Cancel a fax",
+        "description": "Stops an outbound fax that hasn't finished; a call in progress is hung up. Needs `faxes:send`. 409 when it already finished.",
+        "operationId": "cancelFax",
+        "parameters": [{ "$ref": "#/components/parameters/FaxID" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "responses": {
+          "200": { "description": "The cancelled fax", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Fax" } } } },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKey": { "type": "http", "scheme": "bearer", "description": "An API key: `csk_…`" }
+    },
+    "parameters": {
+      "FaxID": { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+      "IdempotencyKey": { "name": "Idempotency-Key", "in": "header", "description": "Any unique string (such as a UUID) to make retries safe", "schema": { "type": "string", "maxLength": 255 } }
+    },
+    "responses": {
+      "Problem": {
+        "description": "An error",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string" },
+          "title": { "type": "string" },
+          "status": { "type": "integer" },
+          "code": {
+            "type": "string",
+            "description": "unauthorized, invalid_key, key_revoked, key_expired, ip_not_allowed, tenant_disabled, module_disabled, insufficient_scope, out_of_scope, rate_limited, not_found, invalid_parameter, invalid_cursor, invalid_request, invalid_document, no_document, invalid_recipient, fax_box_not_found, too_large, already_finished, document_gone, invalid_idempotency_key, idempotency_key_reused, request_in_progress, rendering_unavailable, server_error"
+          },
+          "detail": { "type": "string" }
+        }
+      },
+      "FaxBox": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "name": { "type": "string" },
+          "number": { "type": "string" },
+          "caller_id_name": { "type": "string" }
+        }
+      },
+      "Fax": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "direction": { "type": "string", "enum": ["inbound", "outbound"] },
+          "status": { "type": "string", "description": "queued, sending, retry (waiting to try again), complete, failed or cancelled; received faxes also pass through receiving" },
+          "fax_box_id": { "type": ["integer", "null"] },
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "subject": { "type": "string" },
+          "pages": { "type": "integer" },
+          "transferred_pages": { "type": "integer" },
+          "attempts": { "type": "integer" },
+          "max_attempts": { "type": "integer" },
+          "error": { "type": "string" },
+          "result": { "type": "string" },
+          "remote_id": { "type": "string", "description": "The other fax machine's station ID" },
+          "rate": { "type": "integer", "description": "bits a second" },
+          "ecm": { "type": "boolean" },
+          "source": { "type": "string", "description": "portal, api, email, forward, or empty for received faxes" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "next_attempt_at": { "type": "string", "format": "date-time" },
+          "completed_at": { "type": "string", "format": "date-time" },
+          "document_url": { "type": "string" }
+        }
+      },
+      "SendFax": {
+        "type": "object",
+        "required": ["fax_box_id", "to", "documents"],
+        "properties": {
+          "fax_box_id": { "type": "integer", "description": "The box to send from; see GET /fax-boxes" },
+          "to": {
+            "oneOf": [{ "type": "array", "items": { "type": "string" }, "maxItems": 20 }, { "type": "string" }],
+            "description": "Up to 20 fax numbers"
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["filename", "content_base64"],
+              "properties": { "filename": { "type": "string" }, "content_base64": { "type": "string" } }
+            }
+          },
+          "cover": {
+            "type": "object",
+            "description": "Leave out for no cover page",
+            "properties": {
+              "to": { "type": "string" },
+              "from": { "type": "string" },
+              "subject": { "type": "string" },
+              "comments": { "type": "string" }
+            }
+          },
+          "page_size": { "type": "string", "enum": ["letter", "a4"], "description": "Default: the tenant's country's paper" },
+          "fit": { "type": "string", "enum": ["constrain", "fill", "stretch"], "description": "How images fill the page (default constrain)" }
+        }
+      }
+    }
+  }
+}
