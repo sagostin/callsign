@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	log "github.com/sirupsen/logrus"
@@ -374,6 +375,7 @@ func (h *FSHandler) buildDestinationXML(dest *models.Destination, tenant *models
 	if dest.AccountCode != "" {
 		w(`          <action application="set" data="accountcode=%s"/>`, xmlEscape(dest.AccountCode))
 	}
+	b.WriteString(h.faxDetectActions(dest, tenant))
 
 	var action destinationAction
 	if dest.DestinationType == models.DestCustom {
@@ -400,6 +402,37 @@ func (h *FSHandler) buildDestinationXML(dest *models.Destination, tenant *models
 	w(`    </context>`)
 	w(`  </section>`)
 	b.WriteString(`</document>`)
+	return b.String()
+}
+
+// faxDetectActions answers the call and listens for fax tones for a few
+// seconds: a fax goes to the number's fax detection box, any other call
+// carries on to the destination.
+func (h *FSHandler) faxDetectActions(dest *models.Destination, tenant *models.Tenant) string {
+	if dest.FaxDetectBoxID == nil || dest.DestinationType == models.DestFaxBox ||
+		!models.ModuleEnabled(h.DB, tenant.ID, models.ModuleFax) {
+		return ""
+	}
+	box, ok := models.FaxBoxByID(h.DB, tenant.ID, *dest.FaxDetectBoxID)
+	if !ok {
+		return ""
+	}
+	target := route.FaxReceiveExtension(box.ID) + " XML " + tenant.Domain
+	var b strings.Builder
+	a := func(app, data string) {
+		if data == "" {
+			b.WriteString(`          <action application="` + app + `"/>` + "\n")
+			return
+		}
+		b.WriteString(`          <action application="` + app + `" data="` + xmlEscape(data) + `"/>` + "\n")
+	}
+	a("set", "fax_detect_box_id="+strconv.Itoa(int(box.ID)))
+	a("answer", "")
+	// Detection stops on its own a second after the window, should the
+	// stop below be skipped.
+	a("spandsp_start_fax_detect", fmt.Sprintf("transfer '%s' %d", target, route.FaxDetectSeconds+1))
+	a("sleep", strconv.Itoa(route.FaxDetectSeconds*1000))
+	a("spandsp_stop_fax_detect", "")
 	return b.String()
 }
 

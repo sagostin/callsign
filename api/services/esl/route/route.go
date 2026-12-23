@@ -157,3 +157,7 @@ const (
 	FaxModeVar       = "fax_mode"
 	FaxModeBridgeOut = "bridge_out"
 )
+
+// FaxDetectSeconds is how long a number with fax detection listens for
+// fax tones (CNG, a beep every 3.5 s) after answering.
+const FaxDetectSeconds = 5
