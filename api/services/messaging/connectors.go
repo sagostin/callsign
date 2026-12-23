@@ -221,6 +221,9 @@ func (m *Manager) SenderNumber(tenantID uint, from string) (*models.Destination,
 // CheckWebhookKey checks a webhook key's form for a connector type: a
 // Telnyx public key is a base64 Ed25519 key.
 func CheckWebhookKey(kind, key string) error {
+	if kind == models.ProviderCallSignHTTP && len(strings.TrimSpace(key)) < 24 {
+		return errors.New("Use a signing secret of at least 24 characters, or leave it empty to have one made")
+	}
 	if kind == models.ProviderTelnyx {
 		b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(key))
 		if err != nil || len(b) != ed25519.PublicKeySize {

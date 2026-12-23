@@ -1,6 +1,6 @@
 # Messaging connectors: provider-neutral SMS/MMS at system and tenant level — 2026-12-21
 
-**Status:** steps 1–2 of section 6 are built (2026-12-23; notes in `FAX_AND_MESSAGING_REVIEW.md` §7, M1). The webhook URLs are `/api/webhooks/messaging/{uuid}/inbound|status`, not `/api/v1/…`, which requires an API key. The rest is design.
+**Status:** steps 1–3 and 6 of section 6 are built (2026-12-23; notes in `FAX_AND_MESSAGING_REVIEW.md` §7, M1, M2b and M3b). The webhook URLs are `/api/webhooks/messaging/{uuid}/inbound|status`, not `/api/v1/…`, which requires an API key. Section 3.6 lists where the built HTTP connector differs from section 3. The rest is design.
 **Related:** `docs/INTEGRATIONS_DESIGN.md` (API keys, connectors, event delivery, egress rules).
 
 ## 0. Summary
@@ -163,6 +163,16 @@ The response is `200 {"id": "msg_…"}`. Delivery is **idempotent on `(connector
 
 A tenant can therefore run an external CRM or hotel guest-messaging app entirely on CallSign numbers, whichever carrier is behind them.
 
+### 3.6 As built (M3b)
+
+The `callsign_http` connector follows 3.1–3.4, with these differences:
+- **One secret both ways.** The connector has one signing secret, made by CallSign when the connector is added and shown once (System → Messaging; "Make a new signing secret" replaces it, and the old one stops working at once). CallSign signs each send with it (`CallSign-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "<t>.<body>">`). The gateway signs its inbound and status POSTs the same way (up to 5 minutes' clock difference; several `v1` values are accepted), or sends the secret as `Authorization: Bearer <secret>` if it can't sign. The connector's optional bearer token is a separate value, sent on CallSign's sends only.
+- **Sends** add `Idempotency-Key: <id>`, where `id` is the same on every retry. `tenant` has only `id`; `context` isn't sent. `status_callback` is sent only when `PUBLIC_URL` is set. A 2xx without `external_id` is treated as a failure to retry, since delivery reports couldn't be matched.
+- **Media** goes out as URLs only (the carrier-facing URLs CallSign already has); signed CallSign media URLs and `media_mode: inline` aren't built. Inbound media must be URLs; base64 `data` is refused with a 400 that says so.
+- **Inbound** `to` may be a number or a list with one number; group texts are refused. `external_id` is required. The answer is `{"status":"ok"}`, `{"status":"duplicate"}` for a retry, or `{"status":"ignored"}` for a number CallSign doesn't text from, not `{"id": …}`.
+- **Status** `read` is stored as `delivered`. An unknown status is a 400 that lists the valid ones.
+- **Request log:** every connector, of any type, keeps its last 100 sends and webhooks (time, kind, numbers, external ID, HTTP status, outcome, duration; never message text), shown under *Requests* on the connector.
+
 ## 4. Compliance and safety
 
 - **Opt-out keywords:**
@@ -201,9 +211,9 @@ A tenant can therefore run an external CRM or hotel guest-messaging app entirely
    - Delete `getProviders`' loop over ids 1–100.
    - Normalise E.164 with the voice inbound helper.
 2. **Outbound resolution** from the `from` number (2.1), and `Destination.sms_connector_id`.
-3. **`callsign_http` adapter:**
+3. ✅ **`callsign_http` adapter** (M3b, 2026-12-23; see 3.6):
    - Builds on the `Connector` from the integrations doc (that doc's step 3 comes first, or build the connector/egress code here and share it).
-   - Signed media URLs and `media_mode`.
+   - Signed media URLs and `media_mode` (not built yet).
    - Idempotent inbound.
 4. **Tenant connectors**, plan flag and tenant UI.
 5. **Public API** `POST/GET /v1/messages` and `message.*` events. This needs API keys (integrations doc step 2).

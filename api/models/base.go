@@ -216,6 +216,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&MessagingOptOut{},
 		&MessagingAutoReply{},
 		&MessagingSettings{},
+		&MessagingConnectorLog{},
 		&Connector{},
 		&EventSubscription{},
 		&EventOutbox{},

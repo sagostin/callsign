@@ -4,6 +4,7 @@ import (
 	"callsign/handlers/freeswitch"
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/events"
 	"callsign/services/messaging"
 	"callsign/services/security"
 	"encoding/json"
@@ -1684,6 +1685,8 @@ type connectorView struct {
 	Ready         bool   `json:"ready"`
 	Problem       string `json:"problem,omitempty"`
 	Numbers       int64  `json:"numbers"`
+	// SigningSecret is shown once: when CallSign made a new one.
+	SigningSecret string `json:"signing_secret,omitempty"`
 }
 
 func (h *Handler) connectorView(c *models.MessagingProvider, defaultID uint) connectorView {
@@ -1762,6 +1765,10 @@ type connectorInput struct {
 	WebhookKey         string  `json:"webhook_key"`
 	ClearAPIKey        bool    `json:"clear_api_key"`
 	ClearWebhookKey    bool    `json:"clear_webhook_key"`
+	// NewSigningSecret makes a new signing secret (HTTP connectors).
+	NewSigningSecret bool `json:"new_signing_secret"`
+
+	madeSecret string // the secret made by apply, to show once
 }
 
 func (in *connectorInput) apply(p *models.MessagingProvider, creating bool) error {
@@ -1821,6 +1828,12 @@ func (in *connectorInput) apply(p *models.MessagingProvider, creating bool) erro
 		}
 		p.WebhookSecret = models.SealSecret(k)
 	}
+	// An HTTP connector signs both ways with its secret: make one when it
+	// has none, or when asked to.
+	if p.Type == models.ProviderCallSignHTTP && (in.NewSigningSecret || p.WebhookSecret == "") {
+		in.madeSecret = events.NewSigningSecret()
+		p.WebhookSecret = models.SealSecret(in.madeSecret)
+	}
 	return nil
 }
 
@@ -1841,7 +1854,9 @@ func (h *Handler) CreateMessagingProvider(c *fiber.Ctx) error {
 		h.DB.Model(&p).Update("enabled", false)
 	}
 	h.reloadMessaging()
-	return c.Status(http.StatusCreated).JSON(h.connectorView(&p, defaultConnectorID(h.DB)))
+	v := h.connectorView(&p, defaultConnectorID(h.DB))
+	v.SigningSecret = in.madeSecret
+	return c.Status(http.StatusCreated).JSON(v)
 }
 
 func (h *Handler) systemConnector(c *fiber.Ctx) (*models.MessagingProvider, error) {
@@ -1880,7 +1895,26 @@ func (h *Handler) UpdateMessagingProvider(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update messaging connector"})
 	}
 	h.reloadMessaging()
-	return c.JSON(h.connectorView(p, defaultConnectorID(h.DB)))
+	v := h.connectorView(p, defaultConnectorID(h.DB))
+	v.SigningSecret = in.madeSecret
+	return c.JSON(v)
+}
+
+// MessagingProviderRequests lists a connector's last 100 requests:
+// sends, and inbound and status webhooks.
+// GET /system/messaging-providers/:id/requests
+func (h *Handler) MessagingProviderRequests(c *fiber.Ctx) error {
+	p, err := h.systemConnector(c)
+	if p == nil {
+		return err
+	}
+	var rows []models.MessagingConnectorLog
+	q := h.DB.Where("connector_id = ?", p.ID)
+	if k := c.Query("kind"); k != "" {
+		q = q.Where("kind = ?", k)
+	}
+	q.Order("id DESC").Limit(100).Find(&rows)
+	return c.JSON(fiber.Map{"data": rows})
 }
 
 // MakeDefaultMessagingProvider makes a connector the system default:

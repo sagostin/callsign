@@ -6,6 +6,8 @@ import (
 	"callsign/services/messaging"
 	"errors"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	log "github.com/sirupsen/logrus"
@@ -112,48 +114,90 @@ func (h *WebhookHandler) TelnyxStatus(c *fiber.Ctx) error {
 	return h.status(c, conn, provider)
 }
 
+// logWebhook records a webhook in its connector's log once answered.
+func (h *WebhookHandler) logWebhook(c *fiber.Ctx, conn *models.MessagingProvider, e *models.MessagingConnectorLog, started time.Time) {
+	if conn == nil {
+		return
+	}
+	e.ConnectorID = conn.ID
+	e.HTTPStatus = c.Response().StatusCode()
+	e.OK = e.HTTPStatus >= 200 && e.HTTPStatus < 300
+	messaging.LogConnectorRequest(h.MsgManager.DB, *e, started)
+}
+
+// parseFailed answers a webhook that isn't in the connector's format:
+// the reason, when the adapter gives one, helps whoever wrote the sender.
+func parseFailed(c *fiber.Ctx, e *models.MessagingConnectorLog, err error) error {
+	msg := "Failed to parse webhook"
+	var bad *messaging.ErrBadPayload
+	if errors.As(err, &bad) {
+		msg = bad.Msg
+	}
+	e.Detail = msg
+	return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
+}
+
 func (h *WebhookHandler) inbound(c *fiber.Ctx, conn *models.MessagingProvider, provider messaging.SMSProvider) error {
+	started := time.Now()
+	entry := &models.MessagingConnectorLog{Kind: messaging.LogInbound}
+	defer h.logWebhook(c, conn, entry, started)
 	httpReq, err := h.connectorRequest(c, conn, provider)
 	if httpReq == nil {
+		entry.Detail = "refused: " + string(c.Response().Body())
 		return err
 	}
 	inbound, err := provider.ParseInboundWebhook(httpReq)
 	if err != nil {
 		log.WithError(err).Error("Failed to parse inbound messaging webhook")
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Failed to parse webhook"})
+		return parseFailed(c, entry, err)
 	}
+	entry.From, entry.To, entry.ExternalID = inbound.From, inbound.To, inbound.MessageID
 	fields := log.Fields{"connector_id": conn.ID, "from": inbound.From, "to": inbound.To, "message_id": inbound.MessageID}
 	dup, err := h.MsgManager.HandleInbound(conn, inbound)
 	switch {
 	case errors.Is(err, messaging.ErrNoDestination):
 		// Not a number of ours: say so once rather than have it retried.
 		log.WithFields(fields).Warn("Inbound SMS for an unknown number ignored")
+		entry.Detail = "ignored: no texting number matches the to number"
 		return c.JSON(fiber.Map{"status": "ignored"})
 	case errors.Is(err, messaging.ErrWrongTenant):
 		log.WithFields(fields).Warn("Inbound SMS refused: the number belongs to another tenant")
+		entry.Detail = "refused: the number belongs to another tenant"
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "number_not_found"})
 	case err != nil:
 		log.WithError(err).WithFields(fields).Error("Failed to route inbound SMS")
+		entry.Detail = "failed: " + err.Error()
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to process inbound message"})
 	case dup:
+		entry.Detail = "duplicate: already stored"
 		return c.JSON(fiber.Map{"status": "duplicate"})
 	}
 	log.WithFields(fields).Info("Inbound SMS processed")
+	entry.Detail = "received"
 	return c.JSON(fiber.Map{"status": "ok"})
 }
 
 func (h *WebhookHandler) status(c *fiber.Ctx, conn *models.MessagingProvider, provider messaging.SMSProvider) error {
+	started := time.Now()
+	entry := &models.MessagingConnectorLog{Kind: messaging.LogStatus}
+	defer h.logWebhook(c, conn, entry, started)
 	httpReq, err := h.connectorRequest(c, conn, provider)
 	if httpReq == nil {
+		entry.Detail = "refused: " + string(c.Response().Body())
 		return err
 	}
 	status, err := provider.ParseStatusWebhook(httpReq)
 	if err != nil {
 		log.WithError(err).Error("Failed to parse messaging status webhook")
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Failed to parse webhook"})
+		return parseFailed(c, entry, err)
+	}
+	entry.ExternalID, entry.Detail = status.MessageID, status.Status
+	if status.ErrorCode != "" || status.ErrorMsg != "" {
+		entry.Detail += ": " + strings.TrimSpace(status.ErrorCode+" "+status.ErrorMsg)
 	}
 	if err := h.MsgManager.HandleStatusUpdate(conn.ID, status); err != nil {
 		log.WithError(err).Error("Failed to handle status update")
+		entry.Detail = "failed: " + err.Error()
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to process status"})
 	}
 	return c.JSON(fiber.Map{"status": "ok"})
