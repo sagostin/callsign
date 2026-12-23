@@ -409,6 +409,13 @@ func IVROptionDestType(action string) string {
 
 // faxBoxByRef finds an enabled fax box of the tenant by id, or by its
 // extension.
+// FaxBoxByID finds an enabled fax box of the tenant.
+func FaxBoxByID(db *gorm.DB, tenantID, id uint) (FaxBox, bool) {
+	var box FaxBox
+	err := db.Where("id = ? AND tenant_id = ? AND enabled = ?", id, tenantID, true).First(&box).Error
+	return box, err == nil
+}
+
 func faxBoxByRef(db *gorm.DB, tenantID uint, ref string) (FaxBox, bool) {
 	var box FaxBox
 	ref = strings.TrimSpace(ref)

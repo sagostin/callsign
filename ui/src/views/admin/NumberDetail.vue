@@ -2,22 +2,22 @@
   <div class="view-header">
     <div class="header-left">
       <button class="back-link" @click="$router.push('/admin/routing')">← Back to Routing</button>
-      <h2>Edit Number: {{ $route.params.id }}</h2>
+      <h2>{{ number ? formatPhoneNumber(number.destination_number) : 'Edit number' }}</h2>
     </div>
-      <div class="header-actions">
-      <button class="btn-danger" @click="releaseNumber">Release Number</button>
+    <div class="header-actions" v-if="number">
+      <button class="btn-danger" @click="releaseNumber">Release number</button>
     </div>
   </div>
 
   <div class="form-container">
-    <div v-if="loading" class="loading-state">Loading number details...</div>
+    <div v-if="loading" class="loading-state">Loading number…</div>
     <div v-else-if="error" class="error-state">{{ error }}</div>
 
     <template v-else>
       <div class="form-section">
-        <h3>Routing Configuration</h3>
+        <h3>Calls to this number</h3>
         <div class="form-group">
-          <label>Send Calls To</label>
+          <label>Send calls to</label>
           <DestinationPicker
             v-model:type="form.destinationType"
             v-model:target="form.destinationTarget"
@@ -26,25 +26,44 @@
         </div>
 
         <div class="form-group">
-          <label>Caller ID Prefix (Optional)</label>
-          <input v-model="form.callerIdPrefix" type="text" class="input-field" placeholder="e.g. Sales: ">
+          <label for="num-desc">Description</label>
+          <input id="num-desc" v-model="form.description" type="text" class="input-field" placeholder="e.g. Main line">
+        </div>
+
+        <div class="form-group">
+          <label for="num-cid">Caller name prefix</label>
+          <input id="num-cid" v-model="form.callerIdNamePrefix" type="text" class="input-field" placeholder="e.g. Sales: ">
+          <span class="field-help">Added in front of the caller's name, so whoever answers knows which number was called.</span>
         </div>
 
         <div class="form-group checkbox-row">
-          <div class="check-item">
-            <input v-model="form.supportsSms" type="checkbox" id="sms"> 
-            <label for="sms" class="inline">Supports SMS</label>
-          </div>
-          <div class="check-item">
-            <input v-model="form.supportsMms" type="checkbox" id="mms"> 
-            <label for="mms" class="inline">Supports MMS</label>
-          </div>
+          <label class="inline check-item">
+            <input v-model="form.recordEnabled" type="checkbox"> Record calls to this number
+          </label>
+          <label class="inline check-item">
+            <input v-model="form.enabled" type="checkbox"> Enabled
+          </label>
+        </div>
+      </div>
+
+      <div class="form-section" v-if="faxAvailable && form.destinationType !== 'fax_box'">
+        <h3>Fax detection</h3>
+        <div class="form-group">
+          <label for="num-fax">When a fax calls</label>
+          <select id="num-fax" v-model="form.faxDetectBoxId" class="input-field">
+            <option :value="null">Don't listen for faxes</option>
+            <option v-for="b in faxBoxes" :key="b.id" :value="b.id">Send it to {{ b.name }}</option>
+          </select>
+          <span class="field-help">
+            The number answers every call and listens for fax tones for {{ detectSeconds }} seconds.
+            Faxes go to the fax box; everyone else is then put through as usual, after a short silence.
+          </span>
         </div>
       </div>
 
       <div class="form-actions">
         <button class="btn-primary" :disabled="saving" @click="saveChanges">
-          {{ saving ? 'Saving...' : 'Save Changes' }}
+          {{ saving ? 'Saving…' : 'Save changes' }}
         </button>
       </div>
     </template>
@@ -54,229 +73,123 @@
 <script setup>
 import { ref, onMounted, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { numbersAPI } from '../../services/api.js'
+import { numbersAPI, faxAPI } from '../../services/api.js'
 import DestinationPicker from '../../components/common/DestinationPicker.vue'
 import { useDestinations } from '../../services/destinations'
+import { formatPhoneNumber } from '../../utils/formatters'
 
 const router = useRouter()
 const route = useRoute()
 const toast = inject('toast')
+const { findType } = useDestinations()
 
-// State with atomic predictability - explicit initial state
+// Matches the server's listening window (route.FaxDetectSeconds).
+const detectSeconds = 5
+
 const loading = ref(true)
 const saving = ref(false)
 const error = ref(null)
+const number = ref(null)
+const faxBoxes = ref([])
+const faxAvailable = ref(false)
 
 const form = ref({
   destinationType: 'extension',
   destinationTarget: '',
-  callerIdPrefix: '',
-  supportsSms: false,
-  supportsMms: false,
+  description: '',
+  callerIdNamePrefix: '',
+  recordEnabled: false,
+  enabled: true,
+  faxDetectBoxId: null,
 })
 
-const { findType } = useDestinations()
+const errText = (err) => err.response?.data?.error || err.message || 'Unknown error'
 
-/**
- * Fetches the number being edited using route param ID.
- * Sets error state on failure for Fail Loud compliance.
- */
-const fetchNumberDetails = async () => {
-  const numberId = route.params.id
-  
-  if (!numberId) {
-    error.value = 'No number ID provided'
-    loading.value = false
-    return
-  }
-
+const load = async () => {
   try {
-    const response = await numbersAPI.get(numberId)
-    const number = response.data
-
-    // Parse number data into form - parse at boundary, trust internally
-    form.value.destinationType = number.destination_type || 'extension'
-    form.value.destinationTarget = String(number.destination_target || '')
-    form.value.callerIdPrefix = number.caller_id_prefix || ''
-    form.value.supportsSms = Boolean(number.supports_sms)
-    form.value.supportsMms = Boolean(number.supports_mms)
+    const { data: n } = await numbersAPI.get(route.params.id)
+    number.value = n
+    form.value = {
+      destinationType: n.destination_type || 'extension',
+      destinationTarget: String(n.destination_target || ''),
+      description: n.description || '',
+      callerIdNamePrefix: n.caller_id_name_prefix || '',
+      recordEnabled: !!n.record_enabled,
+      enabled: n.enabled !== false,
+      faxDetectBoxId: n.fax_detect_box_id || null,
+    }
   } catch (err) {
-    error.value = `Failed to load number details: ${err.message || 'Unknown error'}`
+    error.value = `Couldn't load the number: ${errText(err)}`
   } finally {
     loading.value = false
   }
+  // Fax boxes for fax detection; none (or fax turned off) hides it.
+  try {
+    const { data } = await faxAPI.listBoxes()
+    faxBoxes.value = (data || []).filter(b => b.enabled !== false)
+    faxAvailable.value = faxBoxes.value.length > 0 || !!form.value.faxDetectBoxId
+  } catch {
+    faxAvailable.value = false
+  }
 }
 
-/**
- * Releases the number by deleting it via numbersAPI.delete.
- * Early exit on confirmation denied - fail loud on API error.
- */
 const releaseNumber = async () => {
-  const numberId = route.params.id
-
-  if (!numberId) {
-    toast.error('No number ID provided')
-    return
-  }
-
-  const confirmed = confirm(`Are you sure you want to release number ${numberId}? This action cannot be undone.`)
-  if (!confirmed) return
-
+  if (!confirm(`Release ${formatPhoneNumber(number.value.destination_number)}? Calls to it will no longer reach you.`)) return
   try {
-    await numbersAPI.delete(numberId)
-    router.push('/numbers')
+    await numbersAPI.delete(route.params.id)
+    router.push('/admin/routing')
   } catch (err) {
-    toast.error(`Failed to release number: ${err.message || 'Unknown error'}`)
+    toast?.error(`Couldn't release the number: ${errText(err)}`)
   }
 }
 
-/**
- * Saves changes using numbersAPI.update with proper error handling.
- * Returns boolean for caller feedback - atomic predictability.
- */
 const saveChanges = async () => {
-  const numberId = route.params.id
-  
-  if (!numberId) {
-    toast.error('No number ID provided')
-    return
-  }
-
-  // Fail loud if no destination selected (hang up needs no target)
   if (!form.value.destinationTarget && findType(form.value.destinationType)?.target !== 'none') {
-    toast.error('Please select a destination target')
+    toast?.error('Choose where calls go')
     return
   }
-
   saving.value = true
-
   try {
-    const payload = {
-      destination_type: form.value.destinationType,
-      destination_target: form.value.destinationTarget,
-      caller_id_prefix: form.value.callerIdPrefix,
-      supports_sms: form.value.supportsSms,
-      supports_mms: form.value.supportsMms,
-    }
-
-    await numbersAPI.update(numberId, payload)
-    
-    router.push('/numbers')
+    const f = form.value
+    await numbersAPI.update(route.params.id, {
+      destination_type: f.destinationType,
+      destination_target: f.destinationTarget,
+      description: f.description.trim(),
+      caller_id_name_prefix: f.callerIdNamePrefix,
+      record_enabled: f.recordEnabled,
+      enabled: f.enabled,
+      fax_detect_box_id: f.destinationType === 'fax_box' ? null : f.faxDetectBoxId,
+    })
+    toast?.success('Number saved')
+    router.push('/admin/routing')
   } catch (err) {
-    toast.error(`Failed to save changes: ${err.message || 'Unknown error'}`)
+    toast?.error(`Couldn't save: ${errText(err)}`)
   } finally {
     saving.value = false
   }
 }
 
-onMounted(async () => {
-  await fetchNumberDetails()
-})
+onMounted(load)
 </script>
 
 <style scoped>
-/* Reusing Form Styles */
-.header-left {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: var(--spacing-xl);
-}
-.view-header {
-  display: flex;
-  justify-content: space-between;
-}
-.back-link {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 0;
-  font-size: var(--text-xs);
-  text-align: left;
-}
+.header-left { display: flex; flex-direction: column; gap: 8px; margin-bottom: var(--spacing-xl); }
+.view-header { display: flex; justify-content: space-between; }
+.back-link { background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 0; font-size: var(--text-xs); text-align: left; }
 .back-link:hover { text-decoration: underline; color: var(--primary-color); }
-
-.form-container {
-  max-width: 600px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xl);
-}
-
-.form-section h3 {
-  font-size: var(--text-md);
-  color: var(--text-primary);
-  font-weight: 600;
-  margin-bottom: var(--spacing-md);
-  border-bottom: 1px solid var(--border-color);
-  padding-bottom: 8px;
-}
-
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: var(--spacing-md);
-}
-
-label {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-
-.input-field {
-  padding: 10px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  color: var(--text-primary);
-  outline: none;
-  background: white;
-  transition: border-color var(--transition-fast);
-}
+.form-container { max-width: 600px; display: flex; flex-direction: column; gap: var(--spacing-xl); }
+.form-section h3 { font-size: var(--text-md); color: var(--text-primary); font-weight: 600; margin-bottom: var(--spacing-md); border-bottom: 1px solid var(--border-color); padding-bottom: 8px; }
+.form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: var(--spacing-md); }
+label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
+.field-help { font-size: 12px; color: var(--text-muted); line-height: 1.45; max-width: 65ch; }
+.input-field { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--text-primary); outline: none; background: white; transition: border-color var(--transition-fast); }
 .input-field:focus { border-color: var(--primary-color); }
-
-.btn-primary {
-  background-color: var(--primary-color);
-  color: white;
-  border: none;
-  padding: 12px 24px;
-  border-radius: var(--radius-sm);
-  font-weight: 600;
-  cursor: pointer;
-  width: 100%;
-}
-.btn-primary:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.btn-danger {
-  background: white;
-  color: var(--status-bad);
-  border: 1px solid var(--border-color);
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-
-.checkbox-row {
-  flex-direction: row; gap: 24px; margin-top: 8px;
-}
+.btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 12px 24px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; width: 100%; }
+.btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+.btn-danger { background: white; color: var(--status-bad); border: 1px solid var(--border-color); padding: 8px 16px; border-radius: var(--radius-sm); font-size: var(--text-sm); cursor: pointer; }
+.checkbox-row { flex-direction: row; gap: 24px; margin-top: 8px; }
 .check-item { display: flex; align-items: center; gap: 8px; }
 label.inline { text-transform: none; font-size: var(--text-sm); font-weight: 500; cursor: pointer; color: var(--text-primary); }
-
-.loading-state,
-.error-state {
-  padding: var(--spacing-lg);
-  text-align: center;
-  color: var(--text-muted);
-}
-.error-state {
-  color: var(--status-bad);
-}
+.loading-state, .error-state { padding: var(--spacing-lg); text-align: center; color: var(--text-muted); }
+.error-state { color: var(--status-bad); }
 </style>

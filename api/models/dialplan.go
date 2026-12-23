@@ -119,6 +119,10 @@ type Destination struct {
 	// Recording
 	RecordEnabled bool `json:"record_enabled" gorm:"default:false"`
 
+	// FaxDetectBoxID: answer calls, listen for fax tones for a few seconds
+	// and send faxes to this fax box; other calls go on to the destination.
+	FaxDetectBoxID *uint `json:"fax_detect_box_id"`
+
 	// Account code
 	AccountCode string `json:"account_code"`
 

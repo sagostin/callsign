@@ -45,12 +45,13 @@
         <div class="cap-badges">
           <span class="cap-badge voice" v-if="row.voice">Voice</span>
           <span class="cap-badge sms" v-if="row.sms">SMS</span>
-          <span class="cap-badge fax" v-if="row.fax">Fax</span>
+          <span class="cap-badge fax" v-if="row.fax || row.fax_detect_box_id || row.destination_type === 'fax_box'">Fax</span>
         </div>
       </template>
       <template #routing="{ value, row }">
         <div class="route-display">
           <span class="route-target">{{ numberRouteLabel(row) || '—' }}</span>
+          <span class="route-context" v-if="row.fax_detect_box_id">faxes go to a fax box</span>
           <span class="route-context" v-if="row.context">ctx: {{ row.context }}</span>
         </div>
       </template>
@@ -459,6 +460,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { 
   Search as SearchIcon, Info as InfoIcon, GripVertical as GripVerticalIcon,
   Clock as ClockIcon, ArrowRight as ArrowRightIcon, Edit as EditIcon,
@@ -482,6 +484,7 @@ const numberRouteLabel = (n) => (n.destination_type === 'custom'
   : describeDestination(n.destination_type, n.destination_target))
 import { formatPhoneNumber } from '../../utils/formatters'
 
+const router = useRouter()
 const activeTab = ref('numbers')
 
 // Call Blocks State
@@ -631,7 +634,7 @@ const filteredNumbers = computed(() => {
   })
 })
 
-const editNumber = (row) => console.warn(`Edit not yet implemented for ${row.destination_number}`)
+const editNumber = (row) => router.push(`/admin/numbers/${row.id}`)
 const viewNumberStats = (row) => console.warn(`Stats view not yet implemented for ${row.destination_number}`)
 
 const saveNewNumber = async () => {

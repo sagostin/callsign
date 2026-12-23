@@ -1365,6 +1365,17 @@ func (h *Handler) DeleteCallBlock(c *fiber.Ctx) error {
 // dialplan guard.
 func (h *Handler) checkNumberDestination(c *fiber.Ctx, number *models.Destination, tenantID uint) error {
 	models.NormalizeDestination(number)
+	// Fax detection: off for a number that already goes to a fax box.
+	if id := number.FaxDetectBoxID; id != nil {
+		switch {
+		case *id == 0 || number.DestinationType == models.DestFaxBox:
+			number.FaxDetectBoxID = nil
+		default:
+			if _, ok := models.FaxBoxByID(h.DB, tenantID, *id); !ok {
+				return fmt.Errorf("fax box for fax detection not found")
+			}
+		}
+	}
 	switch number.DestinationType {
 	case models.DestCustom:
 		if strings.TrimSpace(number.DestinationAction) == "" {
