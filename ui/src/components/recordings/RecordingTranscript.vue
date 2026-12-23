@@ -1,50 +1,55 @@
 <template>
-  <section class="rt" aria-label="Transcript">
-    <div class="rt-head">
-      <h4>Transcript</h4>
-      <div class="rt-actions">
-        <template v-if="hasText">
-          <button class="rt-btn" @click="copyText" title="Copy the transcript"><CopyIcon class="rt-icon" aria-hidden="true" /> Copy</button>
-          <button class="rt-btn" @click="downloadText" title="Download as a text file"><DownloadIcon class="rt-icon" aria-hidden="true" /> .txt</button>
-        </template>
-        <button v-if="canAsk" class="rt-btn" :disabled="asking || busy" @click="ask" :title="askTitle">
-          <FileTextIcon class="rt-icon" aria-hidden="true" /> {{ askLabel }}
-        </button>
+  <div class="rt-wrap">
+    <AISummary :summary="tr.summary" :availability="sumAvail" :transcript-status="tr.status" :asking="summarizing"
+      :error="sumError" @ask="summarize" />
+    <section class="rt" aria-label="Transcript">
+      <div class="rt-head">
+        <h4>Transcript</h4>
+        <div class="rt-actions">
+          <template v-if="hasText">
+            <button class="rt-btn" @click="copyText" title="Copy the transcript"><CopyIcon class="rt-icon" aria-hidden="true" /> Copy</button>
+            <button class="rt-btn" @click="downloadText" title="Download as a text file"><DownloadIcon class="rt-icon" aria-hidden="true" /> .txt</button>
+          </template>
+          <button v-if="canAsk" class="rt-btn" :disabled="asking || busy" @click="ask" :title="askTitle">
+            <FileTextIcon class="rt-icon" aria-hidden="true" /> {{ askLabel }}
+          </button>
+        </div>
       </div>
-    </div>
 
-    <p v-if="loading" class="rt-state">Loading…</p>
-    <template v-else>
-      <p v-if="busy" class="rt-state" role="status">
-        <RefreshIcon class="rt-icon rt-spin" aria-hidden="true" /> Transcribing…
-        <span v-if="tr.error" class="rt-why">Retrying: {{ tr.error }}</span>
-      </p>
-      <p v-else-if="tr.status === 'failed'" class="rt-state rt-failed">
-        Couldn't transcribe: {{ tr.error || 'the provider gave no reason' }}{{ hasText ? '. The transcript below is from the last run.' : '' }}
-      </p>
-      <p v-else-if="tr.status === 'skipped' && tr.error" class="rt-state">No transcript: {{ tr.error }}</p>
-      <p v-if="askError" class="rt-state rt-failed" role="alert">{{ askError }}</p>
+      <p v-if="loading" class="rt-state">Loading…</p>
+      <template v-else>
+        <p v-if="busy" class="rt-state" role="status">
+          <RefreshIcon class="rt-icon rt-spin" aria-hidden="true" /> Transcribing…
+          <span v-if="tr.error" class="rt-why">Retrying: {{ tr.error }}</span>
+        </p>
+        <p v-else-if="tr.status === 'failed'" class="rt-state rt-failed">
+          Couldn't transcribe: {{ tr.error || 'the provider gave no reason' }}{{ hasText ? '. The transcript below is from the last run.' : '' }}
+        </p>
+        <p v-else-if="tr.status === 'skipped' && tr.error" class="rt-state">No transcript: {{ tr.error }}</p>
+        <p v-if="askError" class="rt-state rt-failed" role="alert">{{ askError }}</p>
 
-      <ol v-if="hasText" class="rt-lines">
-        <li v-for="(line, i) in tr.lines" :key="i" class="rt-line" :class="sideClass(line.speaker)">
-          <button class="rt-time" type="button" @click="$emit('seek', line.start)" :title="`Play from ${line.time}`">{{ line.time }}</button>
-          <div class="rt-body">
-            <span v-if="line.speaker" class="rt-speaker">{{ line.speaker }}</span>
-            <p class="rt-text">{{ line.text }}</p>
-          </div>
-        </li>
-      </ol>
-      <p v-else-if="!busy && !tr.status" class="rt-state">
-        {{ avail.available ? 'Not transcribed yet.' : (avail.reason || 'Transcription isn\'t available.') }}
-      </p>
-    </template>
-  </section>
+        <ol v-if="hasText" class="rt-lines">
+          <li v-for="(line, i) in tr.lines" :key="i" class="rt-line" :class="sideClass(line.speaker)">
+            <button class="rt-time" type="button" @click="$emit('seek', line.start)" :title="`Play from ${line.time}`">{{ line.time }}</button>
+            <div class="rt-body">
+              <span v-if="line.speaker" class="rt-speaker">{{ line.speaker }}</span>
+              <p class="rt-text">{{ line.text }}</p>
+            </div>
+          </li>
+        </ol>
+        <p v-else-if="!busy && !tr.status" class="rt-state">
+          {{ avail.available ? 'Not transcribed yet.' : (avail.reason || 'Transcription isn\'t available.') }}
+        </p>
+      </template>
+    </section>
+  </div>
 </template>
 
 <script setup>
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { FileText as FileTextIcon, RefreshCw as RefreshIcon, Copy as CopyIcon, Download as DownloadIcon } from 'lucide-vue-next'
 import { callRecordingsAPI } from '../../services/api'
+import AISummary from '../ai/AISummary.vue'
 
 const props = defineProps({
   recordingId: { type: [Number, String], required: true },
@@ -53,12 +58,16 @@ const emit = defineEmits(['seek', 'status'])
 
 const tr = ref({ status: '', lines: [] })
 const avail = ref({ available: false })
+const sumAvail = ref({ available: false })
+const summarizing = ref(false)
+const sumError = ref('')
 const loading = ref(true)
 const asking = ref(false)
 const askError = ref('')
 let timer = null
 
-const busy = computed(() => ['queued', 'running'].includes(tr.value.status))
+const open = (s) => ['queued', 'running'].includes(s)
+const busy = computed(() => open(tr.value.status))
 const hasText = computed(() => (tr.value.lines || []).length > 0)
 const canAsk = computed(() => avail.value.available)
 const askLabel = computed(() => {
@@ -81,6 +90,7 @@ const load = async () => {
     const res = await callRecordingsAPI.getTranscription(props.recordingId)
     tr.value = { lines: [], ...(Array.isArray(res.data) ? {} : res.data) }
     avail.value = res._meta?.transcription || { available: false }
+    sumAvail.value = res._meta?.summary || { available: false }
     emit('status', tr.value.status)
   } catch (err) {
     askError.value = err.response?.data?.error || 'Couldn\'t load the transcript.'
@@ -92,7 +102,7 @@ const load = async () => {
 
 const schedule = () => {
   clearTimeout(timer)
-  if (busy.value) timer = setTimeout(load, 3000)
+  if (busy.value || open(tr.value.summary?.status)) timer = setTimeout(load, 3000)
 }
 
 const ask = async () => {
@@ -110,6 +120,21 @@ const ask = async () => {
   }
 }
 
+const summarize = async () => {
+  summarizing.value = true
+  sumError.value = ''
+  try {
+    const res = await callRecordingsAPI.summarize(props.recordingId)
+    tr.value = { lines: [], ...res.data }
+    emit('status', tr.value.status)
+    schedule()
+  } catch (err) {
+    sumError.value = err.response?.data?.error || 'Couldn\'t ask for a summary.'
+  } finally {
+    summarizing.value = false
+  }
+}
+
 const plain = () => (tr.value.lines || [])
   .map(l => `[${l.time}] ${l.speaker ? l.speaker + ': ' : ''}${l.text}`).join('\n')
 const copyText = () => navigator.clipboard?.writeText(plain()).catch(() => {})
@@ -122,7 +147,7 @@ const downloadText = () => {
   URL.revokeObjectURL(url)
 }
 
-watch(() => props.recordingId, () => { loading.value = true; askError.value = ''; load() }, { immediate: true })
+watch(() => props.recordingId, () => { loading.value = true; askError.value = ''; sumError.value = ''; load() }, { immediate: true })
 onBeforeUnmount(() => clearTimeout(timer))
 </script>
 

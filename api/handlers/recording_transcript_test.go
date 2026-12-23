@@ -19,7 +19,8 @@ import (
 func TestRecordingTranscriptEndpoints(t *testing.T) {
 	db := newTestDB(t, &models.Tenant{}, &models.TenantProfile{}, &models.ModuleState{}, &models.SettingValue{},
 		&models.SpeechProfile{}, &models.AIJob{}, &models.CallRecording{}, &models.Transcription{}, &models.TranscriptionSegment{},
-		&models.Extension{}, &models.User{}, &models.APIKey{}, &models.APIIdempotency{}, &models.EventSubscription{}, &models.Connector{})
+		&models.Extension{}, &models.User{}, &models.APIKey{}, &models.APIIdempotency{}, &models.EventSubscription{}, &models.Connector{},
+		&models.TranscriptSummary{}, &models.LLMProfile{})
 	db.Create(&models.Tenant{ID: 1, Name: "T", Domain: "t.test", Enabled: true})
 	db.Create(&models.User{ID: 7, TenantID: ptrUint(1), Username: "u7", Email: "u7@t.test", Extension: "1001", Role: models.RoleUser})
 	ext := models.Extension{ID: 11, TenantID: 1, Extension: "1001"}

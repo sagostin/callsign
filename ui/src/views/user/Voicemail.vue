@@ -32,7 +32,7 @@
         v-for="msg in filteredMessages" 
         :key="msg.id" 
         class="vm-item" 
-        :class="{ unread: msg.is_new }"
+        :class="{ unread: msg.is_new, urgent: msg.summary_status === 'done' && msg.summary_urgency === 'high' }"
       >
         <div class="vm-icon" :class="{ read: !msg.is_new }">
           <Voicemail class="icon" />
@@ -57,6 +57,9 @@
             No transcript: {{ msg.transcription_error }}
           </p>
           <p v-if="trError[msg.id]" class="vm-tr-state vm-tr-failed" role="alert">{{ trError[msg.id] }}</p>
+          <AISummary v-if="summaries[msg.id] || smError[msg.id]" :summary="summaries[msg.id]" :availability="summaryAvail"
+            :transcript-status="msg.transcription_status" :asking="summarizing === msg.id" :error="smError[msg.id] || ''"
+            @ask="summarize(msg)" />
         </div>
         <div class="vm-actions">
           <button 
@@ -79,6 +82,15 @@
           >
             <FileText class="icon-xs" aria-hidden="true" />
             {{ msg.transcription_status === 'failed' ? 'Try again' : 'Transcribe' }}
+          </button>
+          <button
+            v-if="summaryAvail.available && !summaries[msg.id]"
+            class="btn-secondary small"
+            :disabled="summarizing === msg.id"
+            :title="summaryAvail.provider ? `Sends the transcript to ${summaryAvail.provider}${msg.transcription ? '' : ', after transcribing it'}` : ''"
+            @click="summarize(msg)"
+          >
+            <Sparkles class="icon-xs" aria-hidden="true" /> Summarize
           </button>
           <button class="btn-icon" @click="deleteMessage(msg)" title="Delete">
             <Trash class="icon-sm" />
@@ -122,8 +134,9 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { Voicemail, Play, Pause, StopCircle, Trash, RefreshCw, X, FileText } from 'lucide-vue-next'
+import { Voicemail, Play, Pause, StopCircle, Trash, RefreshCw, X, FileText, Sparkles } from 'lucide-vue-next'
 import { voicemailAPI, authAPI, extensionPortalAPI } from '../../services/api'
+import AISummary from '../../components/ai/AISummary.vue'
 
 const messages = ref([])
 const loading = ref(false)
@@ -132,6 +145,11 @@ const transcription = ref({ available: false })
 const busyStates = ['queued', 'running']
 const requesting = ref(null)
 const trError = ref({})
+// AI summaries: what the tenant allows, each message's summary by id.
+const summaryAvail = ref({ available: false })
+const summaries = ref({})
+const summarizing = ref(null)
+const smError = ref({})
 let mailbox = null
 let pollTimer = null
 const filter = ref('new')
@@ -185,8 +203,10 @@ const refreshMessages = async () => {
   const response = await voicemailAPI.listMessages(mailbox)
   messages.value = response.data || []
   transcription.value = response._meta?.transcription || { available: false }
+  summaryAvail.value = response._meta?.summary || { available: false }
+  summaries.value = response._meta?.summaries || {}
   clearTimeout(pollTimer)
-  if (messages.value.some(m => busyStates.includes(m.transcription_status))) {
+  if (messages.value.some(m => busyStates.includes(m.transcription_status) || busyStates.includes(m.summary_status))) {
     pollTimer = setTimeout(() => refreshMessages().catch(() => {}), 3000)
   }
 }
@@ -207,6 +227,19 @@ const transcribe = async (msg) => {
     trError.value = { ...trError.value, [msg.id]: error.response?.data?.error || error.message || 'Could not ask for a transcript' }
   } finally {
     requesting.value = null
+  }
+}
+
+const summarize = async (msg) => {
+  summarizing.value = msg.id
+  smError.value = { ...smError.value, [msg.id]: '' }
+  try {
+    await voicemailAPI.summarize(msg.id)
+    await refreshMessages()
+  } catch (error) {
+    smError.value = { ...smError.value, [msg.id]: error.response?.data?.error || error.message || 'Could not ask for a summary' }
+  } finally {
+    summarizing.value = null
   }
 }
 
@@ -378,6 +411,8 @@ onUnmounted(() => {
   transition: all 0.2s;
 }
 .vm-item.unread { border-left: 3px solid var(--primary-color); background: #F8FAFC; }
+.vm-item.urgent { border-left: 3px solid #dc2626; }
+.vm-item.urgent .caller { font-weight: 700; }
 .vm-icon {
   width: 40px; height: 40px; background: #e2e8f0; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #64748b;
 }

@@ -27,6 +27,8 @@ const (
 	VoicemailReceived    = "voicemail.received"
 	VoicemailTranscribed = "voicemail.transcribed"
 	RecordingTranscribed = "recording.transcribed"
+	VoicemailSummarized  = "voicemail.summarized"
+	RecordingSummarized  = "recording.summarized"
 	TestPing             = "test.ping"
 )
 
@@ -45,6 +47,8 @@ var Catalogue = []struct {
 	{VoicemailReceived, "voicemail", "A caller left a voicemail message."},
 	{VoicemailTranscribed, "voicemail", "A voicemail message was turned into text."},
 	{RecordingTranscribed, "recording", "A call recording was turned into text, each side of the call named."},
+	{VoicemailSummarized, "voicemail", "A voicemail message got an AI summary: who called, why, and how urgent."},
+	{RecordingSummarized, "recording", "A call recording got an AI summary: what was said and agreed, with action items."},
 }
 
 // Envelope is what receivers get.

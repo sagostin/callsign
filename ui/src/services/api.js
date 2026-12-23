@@ -427,6 +427,7 @@ export const voicemailAPI = {
     deleteMessage: (id) => api.delete(`/voicemail/messages/${id}`),
     markRead: (id) => api.post(`/voicemail/messages/${id}/read`),
     transcribe: (id) => api.post(`/voicemail/messages/${id}/transcribe`),
+    summarize: (id) => api.post(`/voicemail/messages/${id}/summarize`),
     streamUrl: (id) => `/api/voicemail/messages/${id}/stream`,
     // Greetings
     uploadGreeting: (ext, formData) => api.post(`/voicemail/boxes/${ext}/greetings`, formData, {
@@ -669,6 +670,7 @@ export const callRecordingsAPI = {
     download: (id) => api.get(`/recordings/${id}/download`, { params: { kind: 'call' }, responseType: 'blob' }),
     getTranscription: (id) => api.get(`/recordings/${id}/transcription`),
     transcribe: (id) => api.post(`/recordings/${id}/transcribe`),
+    summarize: (id) => api.post(`/recordings/${id}/summarize`),
 }
 
 // =====================

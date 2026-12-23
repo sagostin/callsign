@@ -80,6 +80,9 @@ type CallRecording struct {
 	// the AI job's state. The text is in Transcription (CallRecordingID).
 	TranscriptionStatus TranscriptionStatus `json:"transcription_status" gorm:"size:16;default:''"`
 	TranscriptionError  string              `json:"transcription_error,omitempty"`
+	// SummaryStatus is the AI summary's state, as for the transcript.
+	SummaryStatus string `json:"summary_status" gorm:"size:16;default:''"`
+	SummaryError  string `json:"summary_error,omitempty"`
 
 	// Tags/Notes
 	Tags  string `json:"tags,omitempty"` // Comma-separated tags

@@ -114,6 +114,9 @@ const (
 	SetTRMinutesPerMonth = "minutes_per_month"
 	SetTRRecordingMode   = "recording_mode"
 	SetTRRecordingAuto   = "recording_auto"
+	SetSMVoicemailMode   = "summary_voicemail_mode"
+	SetSMRecordingMode   = "summary_recording_mode"
+	SetSMPerMonth        = "summaries_per_month"
 )
 
 // Transcription modes (SPEECH_PROVIDERS_DESIGN.md section 10.1).
@@ -127,6 +130,12 @@ var transcribeModes = []SettingOption{
 	{TranscribeOff, "Off"},
 	{TranscribeOnDemand, "When someone asks"},
 	{TranscribeAutomatic, "Every message"},
+}
+
+var summaryModes = []SettingOption{
+	{TranscribeOff, "Off"},
+	{TranscribeOnDemand, "When someone asks"},
+	{TranscribeAutomatic, "Every transcript"},
 }
 
 var transcribeRecordingModes = []SettingOption{
@@ -171,6 +180,15 @@ var settingRegistry = []SettingDef{
 	{Module: ModuleTranscription, Key: SetTRMinutesPerMonth, Group: "Limits", Label: "Transcription minutes a month",
 		Help: "Audio the system's speech provider transcribes for a tenant each calendar month (UTC). 0 means no limit.",
 		Type: SettingInt, Default: 0, Min: intp(0), Max: intp(1000000), Unit: "minutes", Lowest: SettingScopeProfile},
+	{Module: ModuleTranscription, Key: SetSMVoicemailMode, Group: "AI summaries", Label: "Summarize voicemail",
+		Help: "An AI summary of each message once it's transcribed (who called, why, how urgent), only when someone presses Summarize, or never. Needs a language model under AI Providers.",
+		Type: SettingChoice, Default: TranscribeOnDemand, Options: summaryModes, Lowest: SettingScopeTenant},
+	{Module: ModuleTranscription, Key: SetSMRecordingMode, Group: "AI summaries", Label: "Summarize call recordings",
+		Help: "An AI summary of each recording once it's transcribed (what was said and agreed, action items), only when someone presses Summarize, or never. Automatic summaries follow the recordings that are transcribed automatically.",
+		Type: SettingChoice, Default: TranscribeOnDemand, Options: summaryModes, Lowest: SettingScopeTenant},
+	{Module: ModuleTranscription, Key: SetSMPerMonth, Group: "Limits", Label: "AI summaries a month",
+		Help: "Summaries the system's language model writes for a tenant each calendar month (UTC). 0 means no limit.",
+		Type: SettingInt, Default: 0, Min: intp(0), Max: intp(1000000), Lowest: SettingScopeProfile},
 	{Module: SettingsCallHandling, Key: SetCHRingTimeout, Group: "Ringing", Label: "Ring time",
 		Help: "How long an extension rings before no-answer handling (forward or voicemail).", Type: SettingInt, Default: 30,
 		Min: intp(5), Max: intp(300), Unit: "seconds", Lowest: SettingScopeExtension},
@@ -522,6 +540,10 @@ type TranscriptionSettings struct {
 	EmailWaitSecs   int
 	MinutesPerMonth int // 0 = no limit
 	RecordingMode   string
+	// Summary modes, and the plan's monthly summaries (0 = no limit).
+	SummaryVoicemailMode string
+	SummaryRecordingMode string
+	SummariesPerMonth    int
 }
 
 // TranscriptionSettingsFor resolves a tenant's transcription settings.
@@ -533,6 +555,10 @@ func TranscriptionSettingsFor(db *gorm.DB, tenantID uint) TranscriptionSettings 
 		EmailWaitSecs:   settingInt(l, tr, SetTREmailWaitSecs),
 		MinutesPerMonth: settingInt(l, tr, SetTRMinutesPerMonth),
 		RecordingMode:   settingString(l, tr, SetTRRecordingMode),
+
+		SummaryVoicemailMode: settingString(l, tr, SetSMVoicemailMode),
+		SummaryRecordingMode: settingString(l, tr, SetSMRecordingMode),
+		SummariesPerMonth:    settingInt(l, tr, SetSMPerMonth),
 	}
 }
 

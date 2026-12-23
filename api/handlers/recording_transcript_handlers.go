@@ -34,6 +34,8 @@ type recordingTranscriptOut struct {
 	Lines         []transcriptLine `json:"lines,omitempty"`
 	Provider      string           `json:"provider,omitempty"`
 	TranscribedAt *time.Time       `json:"transcribed_at,omitempty"`
+	// Summary is the AI summary, once one was asked for.
+	Summary *summaryOut `json:"summary,omitempty"`
 }
 
 func clock(sec float64) string {
@@ -43,7 +45,7 @@ func clock(sec float64) string {
 
 func (h *Handler) recordingTranscript(rec *models.CallRecording) recordingTranscriptOut {
 	out := recordingTranscriptOut{RecordingID: rec.UUID.String(), Status: string(rec.TranscriptionStatus),
-		Error: rec.TranscriptionError}
+		Error: rec.TranscriptionError, Summary: h.summaryFor(models.AISourceRecording, rec.ID, rec.SummaryStatus, rec.SummaryError)}
 	var t models.Transcription
 	if h.DB.Where("call_recording_id = ?", rec.ID).Preload("Segments").Order("id DESC").First(&t).Error != nil {
 		return out
@@ -86,7 +88,11 @@ func (h *Handler) GetRecordingTranscription(c *fiber.Ctx) error {
 	if avail.Available && !canTranscribeRecording(c, rec) {
 		avail.Available, avail.Reason = false, "Only a tenant admin can transcribe a confidential recording"
 	}
-	return c.JSON(fiber.Map{"data": h.recordingTranscript(rec), "transcription": avail})
+	sum := transcription.SummaryAvailability(h.DB, rec.TenantID, models.AISourceRecording)
+	if sum.Available && !canTranscribeRecording(c, rec) {
+		sum.Available, sum.Reason = false, "Only a tenant admin can summarize a confidential recording"
+	}
+	return c.JSON(fiber.Map{"data": h.recordingTranscript(rec), "transcription": avail, "summary": sum})
 }
 
 // TranscribeRecording asks for a call recording's transcript (the

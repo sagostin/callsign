@@ -322,11 +322,12 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 			note = "The recording is attached to this email."
 		}
 		// Wait a little for the transcript, so the email can carry it.
-		transcript := ""
+		transcript, summary, urgent := "", "", ""
 		if trJob != nil && trJob.State == models.AIJobQueued {
 			wait := time.Duration(models.TranscriptionSettingsFor(db, box.TenantID).EmailWaitSecs) * time.Second
 			if m := transcription.WaitVoicemail(db, message.ID, wait); m != nil {
 				transcript = models.TranscriptEmailBlock(m)
+				summary, urgent = models.SummaryEmailBlock(db, m), models.UrgentEmailPrefix(m)
 			}
 		}
 		subject, body := models.RenderEmail(db, box.TenantID, models.EmailVoicemail, map[string]string{
@@ -338,12 +339,15 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 			"duration_seconds": strconv.Itoa(duration),
 			"attachment_note":  note,
 			"transcript":       transcript,
+			"summary":          summary,
+			"urgent":           urgent,
 		})
 		err := mailer.Send(emailAddr, subject, body, attach)
 		// "Delete after emailing" only when the recording went with the
 		// email, so a message is never lost.
 		if err == nil && set.DeleteAfterEmail && set.EmailAttach && message.ID != 0 {
 			if db.Delete(&models.VoicemailMessage{}, message.ID).Error == nil {
+				models.DeleteSummaries(db, models.AISourceVoicemail, message.ID)
 				models.RemoveVoicemailFileIfUnused(db, recordPath)
 				s.syncBox(manager, box, domain)
 				logger.Info("Voicemail emailed and deleted")
@@ -550,6 +554,7 @@ func (s *Service) listenMessages(conn *esl.Call, manager *esl.Manager,
 
 			case "7": // Delete
 				db.Delete(&msg)
+				models.DeleteSummaries(db, models.AISourceVoicemail, msg.ID)
 				models.RemoveVoicemailFileIfUnused(db, msg.FilePath)
 				s.syncBox(manager, box, domain)
 				conn.Execute("playback", "voicemail/vm-deleted.wav", true)

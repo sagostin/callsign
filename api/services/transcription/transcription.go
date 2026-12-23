@@ -189,8 +189,9 @@ func Enqueue(db *gorm.DB, r Request) (*models.AIJob, error) {
 	return job, nil
 }
 
-// WaitVoicemail waits up to d for a message's transcript to finish, and
-// returns the message as it then is. It polls, so it works whichever API
+// WaitVoicemail waits up to d for a message's transcript, and its AI
+// summary when one is coming, to finish, and returns the message as it
+// then is. It polls, so it works whichever API
 // node's worker runs the job.
 func WaitVoicemail(db *gorm.DB, messageID uint, d time.Duration) *models.VoicemailMessage {
 	deadline := time.Now().Add(d)
@@ -199,8 +200,8 @@ func WaitVoicemail(db *gorm.DB, messageID uint, d time.Duration) *models.Voicema
 		if db.First(&m, messageID).Error != nil {
 			return nil
 		}
-		if !(m.TranscriptionStatus == models.AIJobQueued || m.TranscriptionStatus == models.AIJobRunning) ||
-			!time.Now().Before(deadline) {
+		open := func(s string) bool { return s == models.AIJobQueued || s == models.AIJobRunning }
+		if !(open(m.TranscriptionStatus) || open(m.SummaryStatus)) || !time.Now().Before(deadline) {
 			return &m
 		}
 		time.Sleep(500 * time.Millisecond)

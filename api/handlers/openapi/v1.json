@@ -165,6 +165,19 @@
         }
       }
     },
+    "/voicemails/{id}/summarize": {
+      "post": {
+        "tags": ["Voicemail"],
+        "summary": "Summarize a voicemail message",
+        "description": "Asks for an AI summary of the message: one sentence on who called and why, the caller's name and callback number if they said them, action items and urgency. It arrives in a `voicemail.summarized` event, or in `summary` from `GET /voicemails/{id}/transcript`. Uses the system's default language model, which reads only the transcript. When there is no transcript yet, it is transcribed first. Asking again while a summary is queued or running joins it; asking once it's done writes a new one, keeping the old one until the new one is stored. Needs `transcripts:write` and the transcription module. 403 `summaries_off`, 503 `no_model`, 429 `quota_used`, and the transcribe refusals when a transcript is needed first.",
+        "operationId": "summarizeVoicemail",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "202": { "description": "Queued", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transcript" } } } },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/recordings/{id}/audio": {
       "get": {
         "tags": ["Call recordings"],
@@ -197,6 +210,19 @@
         "summary": "Transcribe a call recording",
         "description": "Sends the recording to the system's speech provider, each side of the call separately, so each counts against the month's minutes. The transcript arrives in a `recording.transcribed` event, or from `GET /recordings/{id}/transcript`. Asking again while it's queued or running joins that job; asking once it's done transcribes it again, keeping the old transcript until the new one is stored. Needs `transcripts:write` and the transcription module. 403 `transcription_off`, 503 `no_provider`, 429 `quota_used`, 422 when the recording is too short.",
         "operationId": "transcribeRecording",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "202": { "description": "Queued", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RecordingTranscript" } } } },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/recordings/{id}/summarize": {
+      "post": {
+        "tags": ["Call recordings"],
+        "summary": "Summarize a call recording",
+        "description": "Asks for an AI summary of the call: a short summary, action items, sentiment and topics. It arrives in a `recording.summarized` event, or in `summary` from `GET /recordings/{id}/transcript`. Uses the system's default language model, which reads only the transcript. When there is no transcript yet, it is transcribed first. Asking again while a summary is queued or running joins it; asking once it's done writes a new one, keeping the old one until the new one is stored. Needs `transcripts:write` and the transcription module. 403 `summaries_off`, 503 `no_model`, 429 `quota_used`, and the transcribe refusals when a transcript is needed first.",
+        "operationId": "summarizeRecording",
         "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
         "responses": {
           "202": { "description": "Queued", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RecordingTranscript" } } } },
@@ -242,7 +268,8 @@
           "text": { "type": "string" },
           "language": { "type": "string" },
           "segments": { "type": "array", "items": { "type": "object", "properties": { "start": { "type": "number" }, "end": { "type": "number" }, "speaker": { "type": "string" }, "text": { "type": "string" } } } },
-          "transcribed_at": { "type": "string", "format": "date-time" }
+          "transcribed_at": { "type": "string", "format": "date-time" },
+          "summary": { "$ref": "#/components/schemas/Summary" }
         }
       },
       "RecordingTranscript": {
@@ -255,7 +282,23 @@
           "language": { "type": "string" },
           "lines": { "type": "array", "items": { "type": "object", "properties": { "speaker": { "type": "string" }, "time": { "type": "string", "description": "From the start, as m:ss" }, "start": { "type": "number" }, "end": { "type": "number" }, "text": { "type": "string" } } } },
           "provider": { "type": "string" },
-          "transcribed_at": { "type": "string", "format": "date-time" }
+          "transcribed_at": { "type": "string", "format": "date-time" },
+          "summary": { "$ref": "#/components/schemas/Summary" }
+        }
+      },
+      "Summary": {
+        "type": "object",
+        "description": "An AI summary. Shown and sent labelled as an AI summary; nothing acts on it by itself.",
+        "properties": {
+          "status": { "type": "string", "enum": ["", "queued", "running", "done", "failed", "skipped"] },
+          "error": { "type": "string", "description": "Why it failed or was skipped. A failed re-run keeps the summary it had." },
+          "fields": { "type": "object", "additionalProperties": true, "description": "The template's fields. Voicemail: summary, caller_name, callback_number, action_items, urgency (low, normal or high). Call recording: summary, action_items, sentiment (positive, neutral or negative), topics." },
+          "template": { "type": "string", "enum": ["voicemail", "recording"] },
+          "template_version": { "type": "integer" },
+          "provider": { "type": "string", "description": "The language model profile's name." },
+          "model": { "type": "string" },
+          "from_parts": { "type": "boolean", "description": "The transcript was too long for the model, so it was summarized in parts first." },
+          "summarized_at": { "type": "string", "format": "date-time" }
         }
       },
       "Problem": {

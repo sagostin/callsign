@@ -1,6 +1,7 @@
 package models
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
@@ -64,11 +65,12 @@ var EmailTemplateKinds = []EmailTemplateKind{
 		Kind:    EmailVoicemail,
 		Label:   "New voicemail",
 		Help:    "Sent to the mailbox's email address when a caller leaves a message.",
-		Subject: "New voicemail from {caller_name} ({caller_number}) - {duration}",
+		Subject: "{urgent}New voicemail from {caller_name} ({caller_number}) - {duration}",
 		Body: "You have a new voicemail in mailbox {mailbox}.\n\n" +
 			"From: {caller_name} ({caller_number})\n" +
 			"Received: {date} {time}\n" +
 			"Length: {duration}\n\n" +
+			"{summary}" +
 			"{transcript}" +
 			"{attachment_note}\n",
 		Vars: append([]EmailVar{
@@ -81,6 +83,9 @@ var EmailTemplateKinds = []EmailTemplateKind{
 			{"attachment_note", "Says whether the recording is attached", "The recording is attached to this email."},
 			{"transcript", "The message as text, under a \"Transcript\" heading; empty when there isn't one",
 				"Transcript (automatic):\nHi, it's John. Please call me back about room twelve.\n\n"},
+			{"summary", "The message's AI summary and what to do, under an \"AI summary\" heading; empty when there isn't one",
+				"AI summary:\nJohn Doe wants a call back about the booking for room twelve.\nTo do: Call John back on 555 123 4567\n\n"},
+			{"urgent", "\"Urgent: \" when the AI summary rates the message urgent, else empty; for the subject", "Urgent: "},
 		}, commonEmailVars...),
 	},
 	{
@@ -326,6 +331,36 @@ func FormatDuration(sec int) string {
 		return fmt.Sprintf("%d:%02d:%02d", sec/3600, sec/60%60, sec%60)
 	}
 	return fmt.Sprintf("%d:%02d", sec/60, sec%60)
+}
+
+// SummaryEmailBlock is a voicemail's AI summary for the {summary}
+// placeholder: a heading, the gist and the action items, or nothing.
+func SummaryEmailBlock(db *gorm.DB, m *VoicemailMessage) string {
+	gist := strings.TrimSpace(m.Summary)
+	if m.SummaryStatus != AIJobDone || gist == "" {
+		return ""
+	}
+	b := "AI summary:\n" + gist + "\n"
+	if s := LatestSummary(db, AISourceVoicemail, m.ID); s != nil {
+		var f struct {
+			ActionItems []string `json:"action_items"`
+		}
+		_ = json.Unmarshal([]byte(s.Fields), &f)
+		for _, a := range f.ActionItems {
+			if a = strings.TrimSpace(a); a != "" {
+				b += "To do: " + a + "\n"
+			}
+		}
+	}
+	return b + "\n"
+}
+
+// UrgentEmailPrefix is the {urgent} placeholder.
+func UrgentEmailPrefix(m *VoicemailMessage) string {
+	if m.SummaryStatus == AIJobDone && m.SummaryUrgency == "high" {
+		return "Urgent: "
+	}
+	return ""
 }
 
 // TranscriptEmailBlock is a voicemail's transcript for the {transcript}
