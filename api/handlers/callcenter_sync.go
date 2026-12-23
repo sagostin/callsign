@@ -66,7 +66,7 @@ func (h *Handler) syncQueueLive(tenantID, queueID uint, oldName string) {
 
 	var q models.Queue
 	found := h.DB.Preload("Agents").Where("id = ? AND tenant_id = ?", queueID, tenantID).First(&q).Error == nil
-	if oldName != "" && (!found || oldName != q.Name) {
+	if models.ValidQueueName(oldName) && (!found || oldName != q.Name) {
 		old := oldName + "@" + tenant.Domain
 		api("callcenter_config queue unload " + old)
 		for agent := range parseTierList(api("callcenter_config tier list"), old) {
@@ -75,6 +75,10 @@ func (h *Handler) syncQueueLive(tenantID, queueID uint, oldName string) {
 		}
 	}
 	if !found {
+		return
+	}
+	if !models.ValidQueueName(q.Name) {
+		log.Warnf("callcenter: queue %d has an unusable name %q: rename it", q.ID, q.Name)
 		return
 	}
 	full := q.Name + "@" + tenant.Domain
@@ -90,17 +94,18 @@ func (h *Handler) syncQueueLive(tenantID, queueID uint, oldName string) {
 	want := map[string]bool{}
 	agents := api("callcenter_config agent list")
 	for _, a := range q.Agents {
+		contact, ok := a.LiveContact(tenant.Domain)
+		if !ok {
+			log.Warnf("callcenter: agent row %d is named %q, not an extension of %s: left out", a.ID, a.AgentName, tenant.Domain)
+			continue
+		}
 		want[a.AgentName] = true
 		if !strings.Contains(agents, "\n"+a.AgentName+"|") {
 			// A new agent starts with its saved status (normally Logged Out).
 			api(fmt.Sprintf("callcenter_config agent add %s callback", a.AgentName))
-			if status := string(a.Status); status != "" {
-				api(fmt.Sprintf("callcenter_config agent set status %s '%s'", a.AgentName, status))
-			}
+			api(fmt.Sprintf("callcenter_config agent set status %s '%s'", a.AgentName, a.LiveStatus()))
 		}
-		if a.Contact != "" {
-			api(fmt.Sprintf("callcenter_config agent set contact %s %s", a.AgentName, a.Contact))
-		}
+		api(fmt.Sprintf("callcenter_config agent set contact %s %s", a.AgentName, contact))
 		t, ok := live[a.AgentName]
 		switch {
 		case !ok:

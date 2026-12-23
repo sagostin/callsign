@@ -47,6 +47,7 @@
                 <span class="room-ext">Ext: {{ conf.extension }}</span>
                 <span class="meta-dot"></span>
                 <span class="room-pin" v-if="conf.pin">PIN: {{ conf.pin }}</span>
+                <span class="room-pin" v-else-if="conf.hasPin">PIN required</span>
                 <span class="room-pin" v-else>No PIN</span>
               </div>
             </div>
@@ -295,6 +296,7 @@ const loadConferences = async () => {
       name: c.name || `Conference ${c.extension}`,
       extension: c.extension || c.dial_code || '',
       pin: c.pin || '',
+      hasPin: !!(c.pin || c.has_pin),
       status: 'idle',
       participants: 0,
       duration: '',

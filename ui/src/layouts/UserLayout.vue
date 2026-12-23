@@ -114,84 +114,34 @@
         
         <!-- QUEUE LOGIN DROPDOWN -->
         <div class="queue-login-container" @click.stop="toggleQueueMenu">
-           <button class="queue-trigger" :class="{ 'has-active': loggedInQueues.length > 0 }">
+           <button class="queue-trigger" :class="{ 'has-active': queuesLoggedIn }">
              <Headphones class="queue-icon" />
              <span class="queue-label">
-               <template v-if="loggedInQueues.length === 0">Queue Login</template>
-               <template v-else>{{ loggedInQueues.length }} Queue{{ loggedInQueues.length > 1 ? 's' : '' }}</template>
+               <template v-if="myQueues.length === 0">Queues</template>
+               <template v-else>{{ myQueues.length }} Queue{{ myQueues.length > 1 ? 's' : '' }}</template>
              </span>
-             <span class="queue-status-dot" v-if="loggedInQueues.length > 0" :class="agentStatus"></span>
+             <span class="queue-status-dot available" v-if="queuesLoggedIn"></span>
              <ChevronDown class="icon-xs" />
            </button>
 
            <div v-if="showQueueMenu" class="dropdown-menu queue-menu">
-             <!-- Agent Status -->
-             <div class="agent-status-section">
-               <div class="section-header">Agent Status</div>
-               <div class="agent-status-buttons">
-                 <button 
-                   class="status-btn" 
-                   :class="{ active: agentStatus === 'available' }"
-                   @click="setAgentStatus('available')"
-                 >
-                   <div class="dot available"></div> Available
-                 </button>
-                 <button 
-                   class="status-btn" 
-                   :class="{ active: agentStatus === 'on-break' }"
-                   @click="setAgentStatus('on-break')"
-                 >
-                   <div class="dot on-break"></div> On Break
-                 </button>
-                 <button 
-                   class="status-btn" 
-                   :class="{ active: agentStatus === 'wrap-up' }"
-                   @click="setAgentStatus('wrap-up')"
-                 >
-                   <div class="dot wrap-up"></div> Wrap-Up
-                 </button>
-               </div>
-             </div>
-
-             <div class="menu-divider"></div>
-
-             <!-- Queue List -->
              <div class="queue-list-section">
-               <div class="section-header">Available Queues</div>
-               <div class="queue-list">
-                 <div 
-                   class="queue-item" 
-                   v-for="queue in availableQueues" 
+               <div class="section-header">Your Queues</div>
+               <div class="queue-list" v-if="myQueues.length">
+                 <div
+                   class="queue-item"
+                   v-for="queue in myQueues"
                    :key="queue.id"
-                   :class="{ active: isLoggedInto(queue.id) }"
-                   @click="toggleQueueLogin(queue)"
+                   :class="{ active: queue.status !== 'Logged Out' }"
                  >
                    <div class="queue-info">
                      <span class="queue-name">{{ queue.name }}</span>
-                     <span class="queue-stats">
-                       <span class="waiting" v-if="queue.waiting > 0">{{ queue.waiting }} waiting</span>
-                       <span class="agents">{{ queue.agents }} agents</span>
-                     </span>
-                   </div>
-                   <div class="queue-toggle">
-                     <div class="toggle-switch" :class="{ on: isLoggedInto(queue.id) }">
-                       <div class="toggle-handle"></div>
-                     </div>
+                     <span class="queue-stats">{{ queue.status }}</span>
                    </div>
                  </div>
                </div>
-             </div>
-
-             <div class="menu-divider"></div>
-
-             <!-- Quick Actions -->
-             <div class="queue-actions">
-               <button class="action-btn" @click="loginAllQueues" :disabled="loggedInQueues.length === availableQueues.length">
-                 <LoginIcon class="icon-xs" /> Login All
-               </button>
-               <button class="action-btn" @click="logoutAllQueues" :disabled="loggedInQueues.length === 0">
-                 <LogOut class="icon-xs" /> Logout All
-               </button>
+               <p class="queue-hint" v-if="myQueues.length">Dial *22 from your phone to log in or out.</p>
+               <p class="queue-hint" v-else>You aren't in any queue. An administrator can add you.</p>
              </div>
            </div>
         </div>
@@ -212,7 +162,7 @@ import { useModules } from '../services/modules'
 import { 
   Phone, MessageSquare, Users, UsersRound, Clock, Search, Headphones, 
   ChevronDown, Voicemail, User, Settings as SettingsIcon, LogOut, Printer, 
-  Mic as MicIcon, Check as CheckIcon, LogIn as LoginIcon
+  Mic as MicIcon, Check as CheckIcon
 } from 'lucide-vue-next'
 
 const router = useRouter()
@@ -289,19 +239,28 @@ const logout = async () => {
 
 // --- QUEUE LOGIN LOGIC ---
 const showQueueMenu = ref(false)
-const agentStatus = ref('available') // available, on-break, wrap-up
-const loggedInQueueIds = ref([]) // array of queue IDs this agent is logged into
-
-const availableQueues = ref([])
+const queues = ref([])
 
 const loadQueues = async () => {
     try {
         const response = await queuesAPI.list()
-        availableQueues.value = response.data || []
+        queues.value = response.data || []
     } catch (err) {
         console.error('Failed to load queues:', err)
     }
 }
+
+// The queues this extension is an agent of. Admins choose who is in a
+// queue; the agent logs in and out from their phone.
+const myQueues = computed(() => {
+    const ext = auth.state.user?.extension
+    if (!ext) return []
+    return queues.value.flatMap(q => {
+        const mine = (q.agents || []).find(a => a.agent_name?.split('@')[0] === ext)
+        return mine ? [{ id: q.id, name: q.name, status: mine.status || 'Logged Out' }] : []
+    })
+})
+const queuesLoggedIn = computed(() => myQueues.value.some(q => q.status !== 'Logged Out'))
 
 const toggleQueueMenu = () => {
     showQueueMenu.value = !showQueueMenu.value
@@ -311,64 +270,6 @@ const toggleQueueMenu = () => {
         loadQueues()
     }
 }
-
-const isLoggedInto = (queueId) => loggedInQueueIds.value.includes(queueId)
-
-const toggleQueueLogin = async (queue) => {
-    const isLoggedIn = loggedInQueueIds.value.includes(queue.id)
-    try {
-        if (isLoggedIn) {
-            // Need to find the agent ID first, then remove
-            const agentsResponse = await queuesAPI.listAgents(queue.id)
-            const myAgent = agentsResponse.data?.find(a => a.extension === auth.state.user?.extension)
-            if (myAgent) {
-                await queuesAPI.removeAgent(queue.id, myAgent.id)
-            }
-            loggedInQueueIds.value = loggedInQueueIds.value.filter(id => id !== queue.id)
-        } else {
-            // Add agent to queue
-            await queuesAPI.addAgent(queue.id, { extension_id: auth.state.user?.id })
-            loggedInQueueIds.value.push(queue.id)
-        }
-    } catch (err) {
-        console.error('Failed to toggle queue login:', err)
-    }
-}
-
-const setAgentStatus = (status) => {
-    agentStatus.value = status
-}
-
-const loginAllQueues = async () => {
-    for (const queue of availableQueues.value) {
-        if (!loggedInQueueIds.value.includes(queue.id)) {
-            try {
-                await queuesAPI.addAgent(queue.id, { extension_id: auth.state.user?.id })
-                loggedInQueueIds.value.push(queue.id)
-            } catch (err) {
-                console.error(`Failed to login to queue ${queue.id}:`, err)
-            }
-        }
-    }
-}
-
-const logoutAllQueues = async () => {
-    for (const queueId of loggedInQueueIds.value) {
-        try {
-            const agentsResponse = await queuesAPI.listAgents(queueId)
-            const myAgent = agentsResponse.data?.find(a => a.extension === auth.state.user?.extension)
-            if (myAgent) {
-                await queuesAPI.removeAgent(queueId, myAgent.id)
-            }
-        } catch (err) {
-            console.error(`Failed to logout from queue ${queueId}:`, err)
-        }
-    }
-    loggedInQueueIds.value = []
-}
-
-// Keep loggedInQueues as a computed alias for template compatibility
-const loggedInQueues = computed(() => loggedInQueueIds.value)
 
 const { isModuleEnabled, loadModules } = useModules()
 
@@ -497,29 +398,16 @@ const closeDropdowns = () => {
 
 .queue-status-dot { width: 8px; height: 8px; border-radius: 50%; }
 .queue-status-dot.available { background: #22c55e; }
-.queue-status-dot.on-break { background: #f59e0b; }
-.queue-status-dot.wrap-up { background: #8b5cf6; }
 
-.queue-menu { width: 320px; right: 0; left: auto; }
+.dropdown-menu.queue-menu { width: 320px; right: 0; left: auto; }
 
-.agent-status-section, .queue-list-section { padding: 12px; }
+.queue-list-section { padding: 12px; }
 .section-header { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); margin-bottom: 10px; }
-
-.agent-status-buttons { display: flex; gap: 6px; }
-.status-btn { 
-  flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px;
-  padding: 8px; border: 1px solid var(--border-color); border-radius: 6px;
-  background: white; font-size: 11px; font-weight: 500; cursor: pointer;
-}
-.status-btn:hover { border-color: var(--primary-color); }
-.status-btn.active { background: var(--primary-light); border-color: var(--primary-color); }
 
 .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 .dot.available { background: #22c55e; }
 .dot.away { background: #f59e0b; }
 .dot.dnd { background: #ef4444; }
-.dot.on-break { background: #f59e0b; }
-.dot.wrap-up { background: #8b5cf6; }
 .dot.custom { background: #8b5cf6; }
 
 .queue-list { display: flex; flex-direction: column; gap: 6px; }
@@ -527,36 +415,13 @@ const closeDropdowns = () => {
 .queue-item {
   display: flex; align-items: center; justify-content: space-between;
   padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 8px;
-  cursor: pointer; transition: all 0.15s;
 }
-.queue-item:hover { background: var(--bg-app); }
 .queue-item.active { background: #f0fdf4; border-color: #22c55e; }
 
 .queue-info { display: flex; flex-direction: column; }
 .queue-name { font-size: 13px; font-weight: 600; }
 .queue-stats { display: flex; gap: 10px; font-size: 11px; color: var(--text-muted); }
-.queue-stats .waiting { color: #f59e0b; font-weight: 600; }
-
-.toggle-switch {
-  width: 36px; height: 20px; background: #e2e8f0; border-radius: 20px;
-  position: relative; transition: background 0.2s;
-}
-.toggle-switch.on { background: #22c55e; }
-.toggle-handle {
-  width: 16px; height: 16px; background: white; border-radius: 50%;
-  position: absolute; top: 2px; left: 2px; transition: transform 0.2s;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.2);
-}
-.toggle-switch.on .toggle-handle { transform: translateX(16px); }
-
-.queue-actions { display: flex; gap: 8px; padding: 12px; }
-.action-btn {
-  flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px;
-  padding: 8px; background: var(--bg-app); border: 1px solid var(--border-color);
-  border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;
-}
-.action-btn:hover:not(:disabled) { border-color: var(--primary-color); color: var(--primary-color); }
-.action-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.queue-hint { margin: 10px 0 0; font-size: 12px; color: var(--text-muted); }
 
 /* SEARCH BAR */
 .search-bar {

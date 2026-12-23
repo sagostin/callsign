@@ -53,6 +53,11 @@ func (s *Service) HandlePresenceProbe(conn *eventsocket.Connection, ev *eventsoc
 		"expires": expiresStr,
 	}).Debug("BLF PRESENCE_PROBE received")
 
+	// Whoever subscribed chose this address, and it goes into commands.
+	if strings.ContainsAny(to, " \t\r\n") {
+		return nil
+	}
+
 	// Parse user@domain from to field
 	user, domain := parseUserDomain(to)
 	if domain == "" {

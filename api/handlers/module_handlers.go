@@ -156,6 +156,10 @@ func (h *Handler) syncTenantQueues(tenantID uint) {
 		verb = "load" // leaves an already loaded queue (and its callers) alone
 	}
 	for _, q := range queues {
+		if !models.ValidQueueName(q.Name) {
+			log.Warnf("callcenter: queue %d has an unusable name %q: rename it", q.ID, q.Name)
+			continue
+		}
 		if _, err := h.ESLManager.API(fmt.Sprintf("callcenter_config queue %s %s@%s", verb, q.Name, tenant.Domain)); err != nil {
 			log.Warnf("callcenter queue %s %s@%s: %v", verb, q.Name, tenant.Domain, err)
 		}

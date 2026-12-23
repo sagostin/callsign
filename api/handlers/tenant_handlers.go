@@ -1586,6 +1586,11 @@ func (in *queueInput) apply(q *models.Queue) ([]string, error) {
 		if name == "" {
 			return nil, inputError("name is required")
 		}
+		// A name already saved is accepted unchanged, so an old queue can
+		// still be edited.
+		if name != q.Name && !models.ValidQueueName(name) {
+			return nil, inputError("a queue name can't contain @, quotes, \\ or |")
+		}
 		q.Name = name
 		cols = append(cols, "name")
 	}
@@ -1715,7 +1720,15 @@ func syncQueueAgents(tx *gorm.DB, q *models.Queue, in []queueAgentInput) error {
 
 		if row, ok := byExt[a.ExtensionID]; ok {
 			keep[row.ID] = true
-			if err := tx.Model(row).Updates(map[string]interface{}{"tier_level": level, "tier_position": pos}).Error; err != nil {
+			set := map[string]interface{}{"tier_level": level, "tier_position": pos}
+			// Rewrite the name and dial string too: older rows could be
+			// saved with any value, and a tenant's domain can change.
+			var ext models.Extension
+			if tx.Select("id", "extension").Where("id = ? AND tenant_id = ?", a.ExtensionID, q.TenantID).First(&ext).Error == nil {
+				name := fmt.Sprintf("%s@%s", ext.Extension, tenant.Domain)
+				set["agent_name"], set["contact"] = name, "user/"+name
+			}
+			if err := tx.Model(row).Updates(set).Error; err != nil {
 				return err
 			}
 			continue
@@ -2002,27 +2015,44 @@ func (h *Handler) AddQueueAgent(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Queue not found"})
 	}
 
-	var agent models.QueueAgent
-	if err := c.BodyParser(&agent); err != nil {
+	// Only the extension and its place in the queue come from the request:
+	// the name, dial string and status go to FreeSWITCH, so the server sets
+	// them, the same way a queue save does.
+	var in queueAgentInput
+	if err := c.BodyParser(&in); err != nil {
 		h.logWarn("API", "AddQueueAgent: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
 
-	agent.QueueID = uint(id)
-	agent.TenantID = tenantID
-	if agent.Status == "" {
-		agent.Status = models.AgentStatusLoggedOut
-	}
-	if agent.State == "" {
-		agent.State = models.AgentStateIdle
-	}
-
-	if err := h.DB.Create(&agent).Error; err != nil {
-		h.logError("API", "AddQueueAgent: Failed to add agent", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to add agent"})
+	var agent models.QueueAgent
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		var rows []models.QueueAgent
+		if err := tx.Where("queue_id = ? AND tenant_id = ? AND extension_id <> 0", id, tenantID).
+			Order("tier_level ASC, tier_position ASC, id ASC").Find(&rows).Error; err != nil {
+			return err
+		}
+		if in.TierPosition == 0 {
+			in.TierPosition = len(rows) + 1
+		}
+		// The agents already there keep their places; adding one of them
+		// again moves it.
+		agents := make([]queueAgentInput, 0, len(rows)+1)
+		for _, r := range rows {
+			if r.ExtensionID != in.ExtensionID {
+				agents = append(agents, queueAgentInput{ExtensionID: r.ExtensionID, TierLevel: r.TierLevel, TierPosition: r.TierPosition})
+			}
+		}
+		if err := syncQueueAgents(tx, &queue, append(agents, in)); err != nil {
+			return err
+		}
+		return tx.Where("queue_id = ? AND tenant_id = ? AND extension_id = ?", id, tenantID, in.ExtensionID).First(&agent).Error
+	})
+	if err != nil {
+		return h.queueTxError(c, "AddQueueAgent", err)
 	}
 
 	h.reloadCallcenter()
+	h.syncQueueLive(tenantID, uint(id), "")
 	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": agent, "message": "Agent added to queue"})
 }
 
@@ -2051,7 +2081,19 @@ func (h *Handler) RemoveQueueAgent(c *fiber.Ctx) error {
 	}
 
 	h.reloadCallcenter()
+	h.syncQueueLive(tenantID, uint(id), "")
 	return c.JSON(fiber.Map{"message": "Agent removed from queue"})
+}
+
+// ownQueueAgent reports whether the caller may change an agent's status:
+// admins may change anyone's, others only their own extension's.
+func (h *Handler) ownQueueAgent(c *fiber.Ctx, agent *models.QueueAgent) bool {
+	if isTenantAdmin(c) {
+		return true
+	}
+	ext := h.callerExtension(c, agent.TenantID)
+	domain := h.tenantDomain(agent.TenantID)
+	return ext != "" && domain != "" && agent.AgentName == ext+"@"+domain
 }
 
 // PauseQueueAgent sets agent status to On Break
@@ -2069,6 +2111,10 @@ func (h *Handler) PauseQueueAgent(c *fiber.Ctx) error {
 	var agent models.QueueAgent
 	if err := h.DB.Where("id = ? AND queue_id = ? AND tenant_id = ?", agentID, id, tenantID).First(&agent).Error; err != nil {
 		h.logWarn("API", "PauseQueueAgent: Agent not found", h.reqFields(c, nil))
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Agent not found"})
+	}
+
+	if !h.ownQueueAgent(c, &agent) {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Agent not found"})
 	}
 
@@ -2096,6 +2142,10 @@ func (h *Handler) UnpauseQueueAgent(c *fiber.Ctx) error {
 	var agent models.QueueAgent
 	if err := h.DB.Where("id = ? AND queue_id = ? AND tenant_id = ?", agentID, id, tenantID).First(&agent).Error; err != nil {
 		h.logWarn("API", "UnpauseQueueAgent: Agent not found", h.reqFields(c, nil))
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Agent not found"})
+	}
+
+	if !h.ownQueueAgent(c, &agent) {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Agent not found"})
 	}
 
@@ -2506,7 +2556,23 @@ func (h *Handler) ListConferences(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch conferences"})
 	}
 
-	return c.JSON(fiber.Map{"data": conferences})
+	if isTenantAdmin(c) {
+		return c.JSON(fiber.Map{"data": conferences})
+	}
+	// The PINs let anyone into the room, and the moderator's lets them run
+	// it: other users only learn that there is one.
+	rooms := make([]portalConference, len(conferences))
+	for i, conf := range conferences {
+		rooms[i] = portalConference{Conference: conf, HasPIN: conf.PIN != ""}
+		rooms[i].PIN, rooms[i].ModeratorPIN = "", ""
+	}
+	return c.JSON(fiber.Map{"data": rooms})
+}
+
+// portalConference is a conference as a plain user sees it: no PINs.
+type portalConference struct {
+	models.Conference
+	HasPIN bool `json:"has_pin"`
 }
 
 func (h *Handler) CreateConference(c *fiber.Ctx) error {

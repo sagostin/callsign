@@ -270,6 +270,9 @@ func (c *Client) Errors() <-chan error {
 
 // Send sends a command to FreeSWITCH
 func (c *Client) Send(command string) (*eventsocket.Event, error) {
+	if err := CheckCommand(command); err != nil {
+		return nil, err
+	}
 	c.mu.RLock()
 	conn := c.conn
 	c.mu.RUnlock()
