@@ -206,5 +206,5 @@ A tenant can therefore run an external CRM or hotel guest-messaging app entirely
    - Idempotent inbound.
 4. **Tenant connectors**, plan flag and tenant UI.
 5. **Public API** `POST/GET /v1/messages` and `message.*` events. This needs API keys (integrations doc step 2).
-6. **`sms_delivery`** per number (inbox, webhook or both).
+6. **`sms_delivery`** per number (inbox, webhook or both). **Done (2026-12-23, messaging M2b):** `inbox` or `webhook` (`both` reads as inbox, since inbox raises events too), falling back to the inbox when no integration would take the text, plus `sms_email_to` for email delivery.
 7. **Opt-out handling**, then the `twilio_compat` adapter, then group MMS threads in the inbox UI.

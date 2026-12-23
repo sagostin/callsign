@@ -49,11 +49,12 @@ type MessageQueueItem struct {
 	ChatMessageID *uint `json:"chat_message_id" gorm:"index"` // FK to ChatMessage
 
 	// Provider to use
-	ProviderID uint `json:"provider_id" gorm:"index;not null"`
+	ProviderID uint `json:"provider_id" gorm:"index;not null;index:idx_mqi_conversation,priority:1"`
 
-	// Destination info
-	FromNumber string `json:"from_number" gorm:"not null"`
-	ToNumber   string `json:"to_number" gorm:"not null"`
+	// Destination info. One conversation (connector, from, to) sends in
+	// order: see the queue's claim rule.
+	FromNumber string `json:"from_number" gorm:"not null;index:idx_mqi_conversation,priority:2"`
+	ToNumber   string `json:"to_number" gorm:"not null;index:idx_mqi_conversation,priority:3"`
 	Body       string `json:"body" gorm:"type:text"`
 	HasMedia   bool   `json:"has_media" gorm:"default:false"`
 
@@ -195,6 +196,7 @@ const (
 	MsgEventAttempt  = "attempt"  // one try at the carrier
 	MsgEventStatus   = "status"   // a delivery report (applied or not)
 	MsgEventReceived = "received" // an inbound message
+	MsgEventEmail    = "email"    // an inbound message emailed on
 )
 
 // MessageEvent is one step in a message's history: queued, each send

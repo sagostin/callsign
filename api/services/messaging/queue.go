@@ -96,7 +96,7 @@ func (w *QueueWorker) processBatch(ctx context.Context) {
 	w.purgeEvents(now)
 	var items []models.MessageQueueItem
 	result := w.db.Where(dueItems, models.MsgStatusPending, models.MsgStatusRetry, now, models.MsgStatusProcessing, now).
-		Order("created_at ASC").Limit(10).Find(&items)
+		Order("id ASC").Limit(10).Find(&items)
 	if result.Error != nil {
 		log.Errorf("Queue worker: failed to fetch items: %v", result.Error)
 		return
@@ -114,9 +114,15 @@ func (w *QueueWorker) processBatch(ctx context.Context) {
 }
 
 // dueItems: waiting, due for a retry, or abandoned mid-send (lease run
-// out with no carrier ID recorded), with attempts left.
+// out with no carrier ID recorded), with attempts left, and first in
+// its conversation: no earlier item from the same number to the same
+// number through the same connector is still waiting, retrying or being
+// sent. A head that fails for good lets the next one go.
 const dueItems = `attempts < max_attempts AND (status = ? OR (status = ? AND (next_retry_at IS NULL OR next_retry_at <= ?)) OR
-	(status = ? AND claimed_until < ? AND (provider_message_id IS NULL OR provider_message_id = '')))`
+	(status = ? AND claimed_until < ? AND (provider_message_id IS NULL OR provider_message_id = '')))
+	AND NOT EXISTS (SELECT 1 FROM message_queue_items e WHERE e.provider_id = message_queue_items.provider_id
+		AND e.from_number = message_queue_items.from_number AND e.to_number = message_queue_items.to_number
+		AND e.id < message_queue_items.id AND e.deleted_at IS NULL AND e.status IN ('pending', 'retry', 'processing'))`
 
 // failAbandoned fails items whose worker died mid-send on their last
 // attempt: nothing would claim them again.

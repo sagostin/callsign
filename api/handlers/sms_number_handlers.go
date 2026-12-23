@@ -3,6 +3,7 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/messaging"
 	"net/http"
 	"strconv"
 
@@ -42,9 +43,11 @@ func (h *SMSNumberHandler) ConfigureSMSNumber(c *fiber.Ctx) error {
 	}
 
 	var input struct {
-		SMSEnabled    *bool  `json:"sms_enabled"`
-		SMSMode       string `json:"sms_mode"` // disabled, shared, dedicated
-		SMSProviderID *uint  `json:"sms_provider_id"`
+		SMSEnabled    *bool   `json:"sms_enabled"`
+		SMSMode       string  `json:"sms_mode"` // disabled, shared, dedicated
+		SMSProviderID *uint   `json:"sms_provider_id"`
+		SMSDelivery   string  `json:"sms_delivery"` // inbox, webhook ("both" is inbox)
+		SMSEmailTo    *string `json:"sms_email_to"`
 	}
 	if err := c.BodyParser(&input); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
@@ -77,7 +80,26 @@ func (h *SMSNumberHandler) ConfigureSMSNumber(c *fiber.Ctx) error {
 		}
 	}
 
-	h.DB.Model(&dest).Updates(updates)
+	switch input.SMSDelivery {
+	case "":
+	case "inbox", "both":
+		updates["sms_delivery"] = messaging.DeliveryInbox
+	case "webhook":
+		updates["sms_delivery"] = messaging.DeliveryWebhook
+	default:
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Delivery must be inbox or webhook"})
+	}
+	if input.SMSEmailTo != nil {
+		list, err := messaging.ParseEmailList(*input.SMSEmailTo)
+		if err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Email: " + err.Error()})
+		}
+		updates["sms_email_to"] = list
+	}
+
+	if len(updates) > 0 {
+		h.DB.Model(&dest).Updates(updates)
+	}
 
 	// Reload
 	h.DB.First(&dest, id)
