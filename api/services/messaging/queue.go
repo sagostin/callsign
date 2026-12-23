@@ -2,6 +2,7 @@ package messaging
 
 import (
 	"callsign/models"
+	"callsign/services/events"
 	"context"
 	"fmt"
 	"math"
@@ -129,6 +130,7 @@ func (w *QueueWorker) failAbandoned(now time.Time) {
 		if res.RowsAffected == 1 {
 			w.updateSourceMessageStatus(&items[i], models.MsgStatusFailed, "", "The send was interrupted")
 			recordEvent(w.db, itemEvent(&items[i], models.MsgEventAttempt, models.MsgStatusFailed, "The send was interrupted", true))
+			publishOutbound(w.db, &items[i], events.MessageStatus, models.MsgStatusFailed, "The send was interrupted")
 		}
 	}
 }
@@ -211,6 +213,7 @@ func (w *QueueWorker) processItem(ctx context.Context, item models.MessageQueueI
 	item.Status, item.ProviderMessageID = models.MsgStatusSent, resp.MessageID
 	w.updateSourceMessageStatus(&item, models.MsgStatusSent, resp.MessageID)
 	recordEvent(w.db, itemEvent(&item, models.MsgEventAttempt, models.MsgStatusSent, "carrier ID "+resp.MessageID, true))
+	publishOutbound(w.db, &item, events.MessageSent, models.MsgStatusSent, "")
 
 	// Delivery reports that arrived before this point.
 	var early []models.MessageStatusPending
@@ -261,6 +264,7 @@ func (w *QueueWorker) failItem(item *models.MessageQueueItem, errMsg string) {
 	})
 
 	w.updateSourceMessageStatus(item, models.MsgStatusFailed, "", errMsg)
+	publishOutbound(w.db, item, events.MessageStatus, models.MsgStatusFailed, errMsg)
 }
 
 // updateSourceMessageStatus updates the original Message or ChatMessage status

@@ -213,6 +213,10 @@ func AutoMigrate(db *gorm.DB) error {
 		&InboundReceipt{},
 		&MessageStatusPending{},
 		&MessageEvent{},
+		&Connector{},
+		&EventSubscription{},
+		&EventOutbox{},
+		&EventDelivery{},
 		&MediaTranscodeJob{},
 
 		// Password Reset

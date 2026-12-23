@@ -18,6 +18,7 @@ import (
 	"callsign/services/esl/modules/queue"
 	"callsign/services/esl/modules/voicemail"
 	"callsign/services/esl/route"
+	"callsign/services/events"
 	"callsign/services/fax/emailfax"
 	"callsign/services/fax/render"
 	"callsign/services/logging"
@@ -25,6 +26,7 @@ import (
 	"callsign/services/tts"
 	"callsign/services/wakeup"
 	"callsign/utils/egress"
+	"context"
 	"fmt"
 	"os"
 	"os/signal"
@@ -315,6 +317,11 @@ func main() {
 
 	// Wake-up calls: due calls are rung every few seconds.
 	go (&wakeup.Scheduler{DB: db, Dialer: eslManager}).Run(stopMail)
+
+	// Event webhooks: the outbox is fanned out and delivered every few seconds.
+	eventsCtx, stopEvents := context.WithCancel(context.Background())
+	defer stopEvents()
+	events.NewWorker(db).Start(eventsCtx)
 
 	// Graceful shutdown handling
 	quit := make(chan os.Signal, 1)

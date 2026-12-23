@@ -51,6 +51,10 @@
           <KeyRoundIcon class="nav-icon" />
           <span>API keys</span>
         </div>
+        <div class="nav-item" :class="{ active: activeSection === 'integrations' }" @click="activeSection = 'integrations'">
+          <WebhookIcon class="nav-icon" />
+          <span>Integrations</span>
+        </div>
 
         <div class="nav-item" :class="{ active: activeSection === 'hospitality' }" @click="activeSection = 'hospitality'">
           <HotelIcon class="nav-icon" />
@@ -356,6 +360,15 @@
         <ApiKeys />
       </div>
 
+      <!-- INTEGRATIONS -->
+      <div v-if="activeSection === 'integrations'" class="settings-panel">
+        <div class="panel-header">
+          <h3>Integrations</h3>
+        </div>
+        <p class="panel-desc">Send events, such as texts arriving, to your own systems. Everything here saves on its own, not with "Save All Changes".</p>
+        <Integrations />
+      </div>
+
       <!-- MODULES -->
       <div v-if="activeSection === 'modules'" class="settings-panel">
         <div class="panel-header">
@@ -630,12 +643,13 @@ import {
   MessageSquare as MessageSquareIcon, Building as HotelIcon,
   Palette as PaletteIcon, Shield as ShieldIcon, Gauge as GaugeIcon,
   ExternalLink as ExternalLinkIcon, Mail as MailIcon, Blocks as BlocksIcon,
-  SlidersHorizontal as SlidersIcon, FileText as FileTextIcon, KeyRound as KeyRoundIcon
+  SlidersHorizontal as SlidersIcon, FileText as FileTextIcon, KeyRound as KeyRoundIcon, Webhook as WebhookIcon
 } from 'lucide-vue-next'
 import LocationManager from './LocationManager.vue'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
 import EmailTemplates from '@/components/settings/EmailTemplates.vue'
 import ApiKeys from '@/components/settings/ApiKeys.vue'
+import Integrations from '@/components/settings/Integrations.vue'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'
 import { tenantSettingsAPI } from '@/services/api'
 import { useModules } from '@/services/modules'
@@ -992,7 +1006,7 @@ const replaceCertificate = () => {
 .nav-item.active .nav-icon { opacity: 1; }
 
 /* Content */
-.settings-content { flex: 1; max-width: 700px; }
+.settings-content { flex: 1; min-width: 0; max-width: 700px; }
 .settings-panel { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 24px; }
 
 .panel-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }

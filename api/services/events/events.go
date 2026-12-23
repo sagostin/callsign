@@ -1,0 +1,144 @@
+// Package events delivers a tenant's events to its systems: code that
+// raises an event writes it to the outbox (Publish), and a worker fans
+// it out to matching subscriptions and posts it through each one's
+// connector, signed, with retries, dead letters and redelivery.
+package events
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"callsign/models"
+
+	log "github.com/sirupsen/logrus"
+	"gorm.io/gorm"
+)
+
+// Event types.
+const (
+	MessageReceived = "message.received"
+	MessageSent     = "message.sent"
+	MessageStatus   = "message.status"
+	TestPing        = "test.ping"
+)
+
+// Catalogue lists the event types tenants can subscribe to.
+var Catalogue = []struct {
+	Type        string `json:"type"`
+	Description string `json:"description"`
+}{
+	{MessageReceived, "A text or picture message arrived on one of your numbers."},
+	{MessageSent, "The carrier accepted a message you sent."},
+	{MessageStatus, "A sent message was delivered, or failed."},
+}
+
+// Envelope is what receivers get.
+type Envelope struct {
+	ID         string      `json:"id"`
+	Type       string      `json:"type"`
+	Version    int         `json:"version"`
+	OccurredAt time.Time   `json:"occurred_at"`
+	Tenant     TenantRef   `json:"tenant"`
+	Sequence   int         `json:"sequence"`
+	Data       interface{} `json:"data"`
+}
+
+// TenantRef names the tenant in an envelope.
+type TenantRef struct {
+	ID     uint   `json:"id"`
+	Domain string `json:"domain"`
+}
+
+// Options are an event's routing details.
+type Options struct {
+	// OrderKey keeps events with the same key in order per subscription
+	// ("message:<uuid>"), and numbers them.
+	OrderKey string
+	// Numbers are the tenant's numbers the event concerns, for
+	// subscriptions limited to some numbers.
+	Numbers []string
+}
+
+// NewEventID makes an event ID.
+func NewEventID() string {
+	b := make([]byte, 12)
+	rand.Read(b)
+	return "evt_" + hex.EncodeToString(b)
+}
+
+// Publish writes an event to the outbox. It's cheap and never sends
+// anything itself; a failure is logged, never passed on, since an
+// event mustn't stop what raised it. Nothing is written when the tenant
+// has no enabled subscription for the type.
+func Publish(db *gorm.DB, tenantID uint, typ string, data interface{}, opt Options) {
+	if !hasSubscribers(db, tenantID, typ, opt.Numbers) {
+		return
+	}
+	seq := 1
+	if opt.OrderKey != "" {
+		var last models.EventOutbox
+		if db.Select("sequence").Where("order_key = ?", opt.OrderKey).Order("sequence DESC").First(&last).Error == nil {
+			seq = last.Sequence + 1
+		}
+	}
+	var t models.Tenant
+	db.Select("id", "domain").First(&t, tenantID)
+	env := Envelope{ID: NewEventID(), Type: typ, Version: 1, OccurredAt: time.Now().UTC(),
+		Tenant: TenantRef{ID: tenantID, Domain: t.Domain}, Sequence: seq, Data: data}
+	body, err := json.Marshal(env)
+	if err != nil {
+		log.WithError(err).WithField("type", typ).Warn("Could not encode an event")
+		return
+	}
+	row := models.EventOutbox{EventID: env.ID, TenantID: tenantID, Type: typ, OrderKey: opt.OrderKey,
+		Sequence: seq, Numbers: opt.Numbers, Envelope: string(body)}
+	if err := db.Create(&row).Error; err != nil {
+		log.WithError(err).WithField("type", typ).Warn("Could not queue an event")
+	}
+}
+
+// hasSubscribers is a quick check so tenants without integrations (or
+// with none for this event) pay nothing for it.
+func hasSubscribers(db *gorm.DB, tenantID uint, typ string, numbers []string) bool {
+	var subs []models.EventSubscription
+	db.Select("id", "events", "numbers").Where("tenant_id = ? AND enabled = ?", tenantID, true).Find(&subs)
+	for _, s := range subs {
+		if Matches(s.Events, typ) && numbersMatch(s.Numbers, numbers) {
+			return true
+		}
+	}
+	return false
+}
+
+// Matches reports whether a subscription's event list takes typ: the
+// type itself, its family ("message.*") or "*".
+func Matches(events []string, typ string) bool {
+	for _, e := range events {
+		if e == typ || e == "*" {
+			return true
+		}
+		if strings.HasSuffix(e, ".*") && strings.HasPrefix(typ, strings.TrimSuffix(e, "*")) {
+			return true
+		}
+	}
+	return false
+}
+
+// numbersMatch reports whether an event concerns one of a
+// subscription's numbers (or the subscription takes all).
+func numbersMatch(filter, numbers []string) bool {
+	if len(filter) == 0 || len(numbers) == 0 {
+		return true
+	}
+	for _, f := range filter {
+		for _, n := range numbers {
+			if f == n {
+				return true
+			}
+		}
+	}
+	return false
+}
