@@ -76,6 +76,8 @@ The admin portal provides management for a single tenant's telephony configurati
 
 **Routing & Dialplan**: Routing (inbound + outbound), Dial Plans, Feature Codes, Routing Debugger
 
+The Call Flows page (`/admin/call-flows`) draws `GET /api/call-map`: every number at once, or one number or item with `?from=number:3`. The graph is built by `models/call_map.go`, which has to follow the same rules as the dialplan, call control and the IVR engine; change it when they change. The browser only lays it out (`utils/flowLayout.js`).
+
 **Conferencing**: Conference Rooms, Live Conference Console
 
 **IVR & Scheduling**: IVR Menu Builder, Time Conditions, Holiday Lists

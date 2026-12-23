@@ -39,6 +39,22 @@ func (h *Handler) GetDestinationUsage(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": uses})
 }
 
+// GetCallMap returns the tenant's routing as a graph: its numbers, what
+// their calls can reach and why. The Call Flows page draws it.
+// GET /api/call-map
+func (h *Handler) GetCallMap(c *fiber.Ctx) error {
+	tenantID := middleware.GetTenantID(c)
+	if tenantID == 0 {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "No tenant selected"})
+	}
+	m, err := models.BuildCallMap(h.DB, tenantID, models.SwitchNow())
+	if err != nil {
+		h.logError("ROUTING", "GetCallMap: "+err.Error(), h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to work out the call map"})
+	}
+	return c.JSON(fiber.Map{"data": m})
+}
+
 // checkDestinations validates (type, target) pairs before a save.
 func checkDestinations(db *gorm.DB, tenantID uint, pairs ...[2]string) error {
 	for _, p := range pairs {
