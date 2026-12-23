@@ -2,6 +2,7 @@ package freeswitch
 
 import (
 	"callsign/models"
+	"callsign/services/transcription"
 	"encoding/xml"
 	"net/http"
 	"net/url"
@@ -479,6 +480,8 @@ func completeCallRecordings(db *gorm.DB, cdr *models.CallRecord) {
 		if rec := recordingFromCDR(db, cdr); rec != nil {
 			if err := db.Create(rec).Error; err != nil {
 				log.WithError(err).WithField("uuid", cdr.AlegUUID).Warn("CDR: failed to save dialplan recording")
+			} else {
+				transcribeRecording(db, rec)
 			}
 		}
 		return
@@ -512,7 +515,18 @@ func completeCallRecordings(db *gorm.DB, cdr *models.CallRecord) {
 		}
 		if err := db.Model(rec).Updates(updates).Error; err != nil {
 			log.WithError(err).WithField("recording", rec.ID).Warn("CDR: failed to complete call recording")
+			continue
 		}
+		transcribeRecording(db, rec)
+	}
+}
+
+// transcribeRecording queues a finished recording for automatic
+// transcription, when the tenant has it on for this call.
+func transcribeRecording(db *gorm.DB, rec *models.CallRecording) {
+	if _, err := transcription.Enqueue(db, transcription.Request{TenantID: rec.TenantID,
+		SourceType: models.AISourceRecording, SourceID: rec.ID, Trigger: models.AITriggerAutomatic}); err != nil {
+		log.WithError(err).WithField("recording", rec.ID).Warn("CDR: couldn't queue the recording's transcript")
 	}
 }
 

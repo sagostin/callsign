@@ -510,8 +510,13 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	// Ring time: a number is the extension's own; null inherits.
 	if vals, err := h.extensionSettingsFromBody(c, ext.TenantID, extensionSettingFields); err != nil {
 		return settingError(c, err)
-	} else if v, ok := vals["call_timeout"]; ok {
-		ext.CallTimeout = intOrNil(v)
+	} else {
+		if v, ok := vals["call_timeout"]; ok {
+			ext.CallTimeout = intOrNil(v)
+		}
+		if v, ok := vals["transcribe_recordings"]; ok {
+			ext.TranscribeRecordings = boolOrNil(v)
+		}
 	}
 	if input.VoicemailMailTo != nil {
 		ext.VoicemailMailTo = *input.VoicemailMailTo
@@ -1254,28 +1259,6 @@ func (h *Handler) UpdateRecordingNotes(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(fiber.Map{"data": rec, "message": "Recording updated"})
-}
-
-// GetRecordingTranscription returns transcription for a call recording
-func (h *Handler) GetRecordingTranscription(c *fiber.Ctx) error {
-	claims := middleware.GetClaims(c)
-	if claims == nil {
-		h.logWarn("API", "GetRecordingTranscription: Not authenticated", h.reqFields(c, nil))
-		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
-	}
-
-	rec, err := h.findCallRecording(c)
-	if err != nil {
-		h.logWarn("API", "GetRecordingTranscription: Recording not found", h.reqFields(c, nil))
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Recording not found"})
-	}
-
-	var transcription models.Transcription
-	if err := h.DB.Where("recording_id = ?", rec.ID).Preload("Segments").First(&transcription).Error; err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Transcription not found", "status": rec.TranscriptionStatus})
-	}
-
-	return c.JSON(fiber.Map{"data": transcription})
 }
 
 // GetRecordingConfig returns tenant-level recording configuration

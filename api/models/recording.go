@@ -76,8 +76,10 @@ type CallRecording struct {
 	// Access Control
 	IsConfidential bool `json:"is_confidential" gorm:"default:false"`
 
-	// Transcription status (transcription is linked via CallRecordingID in Transcription model)
-	TranscriptionStatus TranscriptionStatus `json:"transcription_status" gorm:"default:'pending'"`
+	// Transcription: "" (none), queued, running, done, failed or skipped, as
+	// the AI job's state. The text is in Transcription (CallRecordingID).
+	TranscriptionStatus TranscriptionStatus `json:"transcription_status" gorm:"size:16;default:''"`
+	TranscriptionError  string              `json:"transcription_error,omitempty"`
 
 	// Tags/Notes
 	Tags  string `json:"tags,omitempty"` // Comma-separated tags
@@ -88,6 +90,22 @@ type CallRecording struct {
 func (c *CallRecording) BeforeCreate(tx *gorm.DB) error {
 	c.UUID = uuid.New()
 	return nil
+}
+
+// DeleteRecordingTranscripts removes a call recording's transcripts and
+// their segments for good: what was said goes with the audio.
+func DeleteRecordingTranscripts(db *gorm.DB, recordingID uint) error {
+	var ids []uint
+	if err := db.Unscoped().Model(&Transcription{}).Where("call_recording_id = ?", recordingID).Pluck("id", &ids).Error; err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	if err := db.Unscoped().Where("transcription_id IN ?", ids).Delete(&TranscriptionSegment{}).Error; err != nil {
+		return err
+	}
+	return db.Unscoped().Where("id IN ?", ids).Delete(&Transcription{}).Error
 }
 
 // Transcription represents a transcription of a call recording

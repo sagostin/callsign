@@ -146,6 +146,16 @@ func (h *Handler) GetExtensionInheritedSettings(c *fiber.Ctx) error {
 		}
 	}
 	all := layers.WithExtension(own).All(models.SettingScopeExtension)
+	if !models.ModuleEnabled(h.DB, tenantID, models.ModuleTranscription) {
+		// Nothing to choose while the tenant can't transcribe.
+		kept := all[:0]
+		for _, s := range all {
+			if s.Module != models.ModuleTranscription {
+				kept = append(kept, s)
+			}
+		}
+		all = kept
+	}
 	if found {
 		applyProfileRingTime(h.DB, &ext, all)
 	}
@@ -189,6 +199,7 @@ type extensionSettingField struct {
 var (
 	extensionSettingFields = []extensionSettingField{
 		{"call_timeout", models.SettingsCallHandling, models.SetCHRingTimeout},
+		{"transcribe_recordings", models.ModuleTranscription, models.SetTRRecordingAuto},
 	}
 	mailboxSettingFields = []extensionSettingField{
 		{"max_messages", models.ModuleVoicemail, models.SetVMMaxMessages},

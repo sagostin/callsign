@@ -7,7 +7,7 @@
   },
   "servers": [{ "url": "/api/v1" }],
   "security": [{ "apiKey": [] }],
-  "tags": [{ "name": "Faxes" }, { "name": "Voicemail" }],
+  "tags": [{ "name": "Faxes" }, { "name": "Voicemail" }, { "name": "Call recordings" }],
   "paths": {
     "/fax-boxes": {
       "get": {
@@ -165,6 +165,45 @@
         }
       }
     },
+    "/recordings/{id}/audio": {
+      "get": {
+        "tags": ["Call recordings"],
+        "summary": "Download a call recording",
+        "description": "The recording's audio, a stereo WAV with the caller on the left. Needs `recordings:read` and the recording module. Confidential recordings aren't served to API keys (404).",
+        "operationId": "getRecordingAudio",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "The audio", "content": { "audio/wav": { "schema": { "type": "string", "format": "binary" } } } },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/recordings/{id}/transcript": {
+      "get": {
+        "tags": ["Call recordings"],
+        "summary": "Read a call recording's transcript",
+        "description": "The transcript, one line per turn with the side that spoke, and where it stands. Needs `recordings:read`.",
+        "operationId": "getRecordingTranscript",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "The transcript", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RecordingTranscript" } } } },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/recordings/{id}/transcribe": {
+      "post": {
+        "tags": ["Call recordings"],
+        "summary": "Transcribe a call recording",
+        "description": "Sends the recording to the system's speech provider, each side of the call separately, so each counts against the month's minutes. The transcript arrives in a `recording.transcribed` event, or from `GET /recordings/{id}/transcript`. Asking again while it's queued or running joins that job; asking once it's done transcribes it again, keeping the old transcript until the new one is stored. Needs `transcripts:write` and the transcription module. 403 `transcription_off`, 503 `no_provider`, 429 `quota_used`, 422 when the recording is too short.",
+        "operationId": "transcribeRecording",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "202": { "description": "Queued", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RecordingTranscript" } } } },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/faxes/{id}/cancel": {
       "post": {
         "tags": ["Faxes"],
@@ -203,6 +242,19 @@
           "text": { "type": "string" },
           "language": { "type": "string" },
           "segments": { "type": "array", "items": { "type": "object", "properties": { "start": { "type": "number" }, "end": { "type": "number" }, "speaker": { "type": "string" }, "text": { "type": "string" } } } },
+          "transcribed_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "RecordingTranscript": {
+        "type": "object",
+        "properties": {
+          "recording_id": { "type": "string", "format": "uuid" },
+          "status": { "type": "string", "enum": ["", "queued", "running", "done", "failed", "skipped"], "description": "Empty when the recording was never transcribed. A failed re-run keeps the transcript it had." },
+          "error": { "type": "string" },
+          "text": { "type": "string", "description": "One line per turn: \"Name: what they said\"." },
+          "language": { "type": "string" },
+          "lines": { "type": "array", "items": { "type": "object", "properties": { "speaker": { "type": "string" }, "time": { "type": "string", "description": "From the start, as m:ss" }, "start": { "type": "number" }, "end": { "type": "number" }, "text": { "type": "string" } } } },
+          "provider": { "type": "string" },
           "transcribed_at": { "type": "string", "format": "date-time" }
         }
       },

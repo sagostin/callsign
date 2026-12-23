@@ -26,6 +26,7 @@ const (
 	CDRCreated           = "cdr.created"
 	VoicemailReceived    = "voicemail.received"
 	VoicemailTranscribed = "voicemail.transcribed"
+	RecordingTranscribed = "recording.transcribed"
 	TestPing             = "test.ping"
 )
 
@@ -43,6 +44,7 @@ var Catalogue = []struct {
 	{CDRCreated, "cdr", "A call ended: its call record, for billing and reports."},
 	{VoicemailReceived, "voicemail", "A caller left a voicemail message."},
 	{VoicemailTranscribed, "voicemail", "A voicemail message was turned into text."},
+	{RecordingTranscribed, "recording", "A call recording was turned into text, each side of the call named."},
 }
 
 // Envelope is what receivers get.

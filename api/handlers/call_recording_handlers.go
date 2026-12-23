@@ -9,6 +9,7 @@ import (
 
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/transcription"
 
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
@@ -94,7 +95,7 @@ func (h *Handler) listCallRecordings(c *fiber.Ctx) error {
 	if err := q.Order("start_time DESC").Limit(limit).Find(&recs).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch recordings"})
 	}
-	return c.JSON(fiber.Map{"data": recs})
+	return c.JSON(fiber.Map{"data": recs, "transcription": transcription.RecordingAvailability(h.DB, middleware.GetTenantID(c))})
 }
 
 func (h *Handler) getCallRecording(c *fiber.Ctx) error {
@@ -115,7 +116,12 @@ func (h *Handler) deleteCallRecording(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Recording not found"})
 	}
-	if err := h.DB.Delete(rec).Error; err != nil {
+	if err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := models.DeleteRecordingTranscripts(tx, rec.ID); err != nil {
+			return err
+		}
+		return tx.Delete(rec).Error
+	}); err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete recording"})
 	}
 	if p, ok := fileUnder(models.CallRecordingsRoot, rec.FilePath); ok {

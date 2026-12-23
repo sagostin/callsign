@@ -323,6 +323,18 @@
         />
       </div>
 
+      <div class="card" v-if="transcriptSettings.length">
+        <h3>Recording transcripts</h3>
+        <p class="help-text" style="margin-bottom: 16px;">Whether this extension's recorded calls are transcribed when the tenant transcribes every recording. Leave empty to follow the tenant.</p>
+        <InheritedSettings
+          hide-groups
+          scope="extension"
+          :settings="transcriptSettings"
+          :busy="extSettings.busy.value"
+          @set="extSettings.set"
+        />
+      </div>
+
       <div class="card">
         <h3>No Answer Action</h3>
         <p class="help-text" style="margin-bottom: 16px;">What happens when nobody answers, if no rule and no "forward on no answer" (Forwarding tab) takes the call first.</p>
@@ -645,6 +657,8 @@ const extSettings = useInheritedSettings(
   async (module, key, value) => {
     if (module === 'call_handling' && key === 'ring_timeout') {
       await extensionsAPI.update(extension.value.id, { call_timeout: value })
+    } else if (module === 'transcription' && key === 'recording_auto') {
+      await extensionsAPI.update(extension.value.id, { transcribe_recordings: value })
     } else if (module === 'voicemail' && MAILBOX_FIELDS[key]) {
       await voicemailAPI.updateBox(extension.value.ext, { [MAILBOX_FIELDS[key]]: value })
     }
@@ -653,6 +667,7 @@ const extSettings = useInheritedSettings(
   toast,
 )
 const ringSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling'))
+const transcriptSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'transcription' && s.key === 'recording_auto'))
 const mailboxSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'voicemail' && MAILBOX_FIELDS[s.key]))
 const isLoading = ref(false)
 const faxLine = ref(false)
