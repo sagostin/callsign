@@ -801,12 +801,14 @@ Each step is its own PR, tested live on the FreeSWITCH stack with a loopback `tx
    > **Tested live (loopback carrier, a registered fake fax machine):** carrier → fax machine with T.38 from the carrier: 1 page at 14 400 over audio to the machine, leg "T.38 from the carrier, audio to the fax machine", no deliveries planned. Fax line → carrier with a receiver asking for T.38: 1 page at 14 400 over audio, route and gateway recorded in the journey.
    >
    > **Still open:** global (system) endpoints; T.38 gateway for fax lines calling out (needs the call to arrive outside the fax socket, for example a dialplan bridge with the module watching from a second socket).
-6. **F3 — operations:**
-   - live view and leg trace UI;
-   - retention;
-   - fax detection on voice numbers;
-   - email-to-fax;
-   - drain;
-   - public API.
+6. **F3 — operations**, in four parts:
+   - **F3a — live view, retention, drain:** ✅ done (2026-12-23).
+     > - **Live view:** a *Live* tab on the Fax Server page (the Pending card opens it) lists the faxes in progress: queued, sending, waiting to retry, being received or passed to a fax machine. Each row shows the box, attempt n of m, the gateway of the latest call leg, when it started and the last error, and outgoing ones can be stopped. It refreshes every 3 s from `GET /api/fax/active` (`{draining, faxes}`), which reads jobs and legs, not memory. The leg trace is the viewer's list of legs (F1a).
+     > - **Retention:** each box's *Keep faxes for (days)* (default 90; 0 keeps them for good) is applied hourly by the fax worker. Finished faxes past it are deleted with their legs, deliveries, page results and documents. Faxes with no box, or whose box was deleted, keep 90 days. Deleting one fax by hand uses the same code.
+     > - **Drain:** on SIGTERM the API stops claiming queued faxes and turns new fax calls away with `NORMAL_TEMPORARY_FAILURE`, so the carrier tries again. The call history says "Fax server restarting". It then waits up to `FAX_DRAIN_SECONDS` (default 120) for faxes in progress before stopping. The compose file gives the api container a 150 s stop grace period. Queued faxes stay queued for the next process.
+     > - **Tested live:** a 6-page fax being received while the API restarted finished, with all pages; shutdown waited 40 s. A second fax call during the drain was refused with a temporary failure. A 200-day-old fax was deleted on the first purge, and newer ones were kept.
+   - **F3b — fax detection on voice numbers:** per inbound number, send fax tones to a box (4.4).
+   - **F3c — email-to-fax:** per box, with a sender allowlist.
+   - **F3d — public API:** `/v1/faxes`, after API keys.
 
 The licence question (section 6) still applies to *copying* gofaxserver code. Writing it fresh from this spec avoids it.

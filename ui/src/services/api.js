@@ -473,7 +473,8 @@ export const faxAPI = {
     listJobs: (params) => api.get('/fax/jobs', { params }),
     listInbox: (params) => api.get('/fax/jobs', { params: { direction: 'inbound', ...params } }),
     listSent: (params) => api.get('/fax/jobs', { params: { direction: 'outbound', ...params } }),
-    listPending: () => api.get('/fax/active'),
+    // Faxes in progress: { draining, faxes: [...] }
+    live: () => api.get('/fax/active'),
     get: (id, params) => api.get(`/fax/jobs/${id}`, { params }),
     // Sending is two steps: prepare (render + previews), then send.
     prepare: (formData) => api.post('/fax/prepare', formData, {

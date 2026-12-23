@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -177,7 +178,8 @@ func main() {
 	confService := conferencemod.New(db)
 	eslManager.RegisterModule(confService)
 	eslManager.RegisterModule(featurecodes.New(db))
-	eslManager.RegisterModule(faxmodule.New())
+	faxService := faxmodule.New()
+	eslManager.RegisterModule(faxService)
 
 	// Initialize BLF/Presence service — handles PRESENCE_PROBE events from FreeSWITCH
 	// to update BLF lamp states (DND, forward, voicemail, call flow, agent, extension presence)
@@ -311,6 +313,15 @@ func main() {
 	go func() {
 		<-quit
 		logManager.Info("SHUTDOWN", "Server shutting down...", nil)
+		// Faxes in progress can't resume after a restart: let them end
+		// first (FAX_DRAIN_SECONDS; the container's stop grace period has
+		// to be longer).
+		if n := faxService.InFlight(); n > 0 {
+			logManager.Info("SHUTDOWN", "Waiting for "+faxCount(n)+" to finish", nil)
+		}
+		if left := faxService.Drain(time.Duration(faxDrainSeconds()) * time.Second); left > 0 {
+			logManager.Warn("SHUTDOWN", "Stopping with "+faxCount(left)+" still in progress", nil)
+		}
 		eslManager.Stop()
 		chClient.Close()
 		logManager.Close() // Ensure logs are flushed to Loki
@@ -324,4 +335,20 @@ func main() {
 		"port": cfg.ServerPort,
 	})
 	r.Listen(addr)
+}
+
+// faxDrainSeconds is how long shutdown waits for faxes in progress
+// (FAX_DRAIN_SECONDS, default 120; 0 doesn't wait).
+func faxDrainSeconds() int {
+	if n, err := strconv.Atoi(os.Getenv("FAX_DRAIN_SECONDS")); err == nil && n >= 0 {
+		return n
+	}
+	return 120
+}
+
+func faxCount(n int) string {
+	if n == 1 {
+		return "1 fax"
+	}
+	return strconv.Itoa(n) + " faxes"
 }

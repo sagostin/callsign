@@ -48,6 +48,8 @@ services:
       dockerfile: Dockerfile
     container_name: callsign-api
     restart: unless-stopped
+    # Shutdown waits up to FAX_DRAIN_SECONDS for faxes in progress.
+    stop_grace_period: 150s
     network_mode: "host"
     # NET_ADMIN lets the IP sentry add bans to the host firewall
     # (SENTRY_BACKEND=nft or ipset). Not needed with SENTRY_BACKEND=log-only.
@@ -72,6 +74,7 @@ services:
       - FREESWITCH_ESL_PORT=${FREESWITCH_ESL_PORT:-8021}
       - FREESWITCH_ESL_PASSWORD=${FREESWITCH_ESL_PASSWORD:-ClueCon}
       - ESL_OUTBOUND_ADDR=${ESL_OUTBOUND_ADDR:-127.0.0.1:9001}
+      - FAX_DRAIN_SECONDS=${FAX_DRAIN_SECONDS:-120}
       - SENTRY_ENABLED=${SENTRY_ENABLED:-true}
       - SENTRY_BACKEND=${SENTRY_BACKEND:-log-only}
       - SENTRY_FAIL_THRESHOLD=${SENTRY_FAIL_THRESHOLD:-5}

@@ -16,6 +16,7 @@ import (
 	"callsign/services/esl"
 	"callsign/services/esl/route"
 	"callsign/services/fax/policy"
+	"callsign/services/fax/retention"
 
 	"github.com/fiorix/go-eventsocket/eventsocket"
 	"github.com/google/uuid"
@@ -36,6 +37,7 @@ const (
 	originateWait   = 90 * time.Second // originate_timeout is 60 s
 	attemptWait     = 30 * time.Minute // a 50-page fax at a slow rate
 	preparedCleanup = 5 * time.Minute
+	purgeEvery      = time.Hour // faxes past their box's retention
 )
 
 // retryBackoff is the wait before attempt 2, 3 and 4+.
@@ -142,11 +144,15 @@ func (s *Service) worker() {
 	}
 	tick := time.NewTicker(pollEvery)
 	clean := time.NewTicker(preparedCleanup)
+	var lastPurge time.Time // the first cleanup purges
 	defer tick.Stop()
 	defer clean.Stop()
 	for {
 		select {
 		case <-tick.C:
+			if draining.Load() {
+				continue // left queued for the next process
+			}
 			s.claimAndRun()
 			if m := s.Manager(); m != nil {
 				s.runDeliveries(m)
@@ -155,6 +161,12 @@ func (s *Service) worker() {
 			if m := s.Manager(); m != nil {
 				CleanupPrepared(m.DB)
 				policy.Cleanup(m.DB, time.Now())
+				if time.Since(lastPurge) >= purgeEvery {
+					lastPurge = time.Now()
+					if n := retention.Purge(m.DB, lastPurge); n > 0 {
+						log.Infof("Fax: retention deleted %d old fax(es)", n)
+					}
+				}
 			}
 		}
 	}
