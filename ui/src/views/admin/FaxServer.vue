@@ -15,6 +15,14 @@
       </div>
     </div>
 
+    <div class="page-tabs" role="tablist">
+      <button role="tab" :aria-selected="pageView === 'boxes'" :class="{ active: pageView === 'boxes' }" @click="pageView = 'boxes'">Fax boxes</button>
+      <button role="tab" :aria-selected="pageView === 'policy'" :class="{ active: pageView === 'policy' }" @click="pageView = 'policy'">Negotiation</button>
+    </div>
+
+    <FaxPolicy v-if="pageView === 'policy'" />
+
+    <template v-else>
     <!-- Stats -->
     <div class="stats-row">
       <div class="stat-card">
@@ -193,6 +201,7 @@
         </div>
       </div>
     </div>
+    </template>
 
     <SendFaxDialog v-if="showComposeModal" :default-box-id="activeServer?.id" @close="showComposeModal = false" @sent="onSent" />
     <FaxViewer v-if="viewingId" :job-id="viewingId" @close="viewingId = null" @changed="onViewerChanged" />
@@ -209,8 +218,10 @@ import {
 import { faxAPI } from '@/services/api'
 import FaxViewer from '@/components/fax/FaxViewer.vue'
 import SendFaxDialog from '@/components/fax/SendFaxDialog.vue'
+import FaxPolicy from '@/components/fax/FaxPolicy.vue'
 
 const activeTab = ref('inbox')
+const pageView = ref('boxes')
 const showComposeModal = ref(false)
 const showNewServerModal = ref(false)
 
@@ -347,6 +358,9 @@ const editServer = (server) => { /* open edit modal */ }
 .stat-value { font-size: 28px; font-weight: 700; color: var(--text-primary); }
 .stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
 
+.page-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border-color); margin-bottom: 16px; }
+.page-tabs button { background: none; border: none; border-bottom: 2px solid transparent; padding: 8px 14px; font-size: 13px; font-weight: 500; color: var(--text-muted); cursor: pointer; margin-bottom: -1px; }
+.page-tabs button.active { color: var(--primary-color); border-bottom-color: var(--primary-color); }
 .fax-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 20px; min-height: 400px; }
 
 .fax-sidebar { background: white; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; }

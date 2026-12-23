@@ -742,7 +742,31 @@ Each step is its own PR, tested live on the FreeSWITCH stack with a loopback `tx
    > - **Deferred:**
    >   - emails to the sender about the outcome (F2b);
    >   - per-page policy and ECM choices (F2a).
-3. **F2a — negotiation policy:** rules, pair state, learning, healing and in-job escalation (10.3). Admin UI and dry run. Replaces `RetryStrategy`.
+3. **F2a — negotiation policy:** ✅ done (2026-12-23). Rules, pair state, learning, healing and in-job escalation (10.3). Admin UI and dry run. Replaces `RetryStrategy`.
+
+   > **Notes**
+   > - **Engine:** `services/fax/policy`, written fresh from 10.3.
+   >   - Tables: `fax_policy_rules` (tenant or system-wide), `fax_pair_states` and `fax_number_healths`.
+   >   - Numbers are compared in E.164 form.
+   >   - Effects: T.38, ECM and V.17 on or off, and `set_var` for any channel variable except the PBX's own wiring (`origination_uuid`, `callsign_app`, `fax_attempt_id`, `domain_name`).
+   >   - Precedence: scope (pair, then dst, then src); then manual over learned; then tenant over system; then off over on.
+   > - **Learning:** per tenant, about the remote number.
+   >   - Every qualifying failure is counted, and successes count only for numbers with a history.
+   >   - Failures 1 to 3 add T.38 off, then ECM off, then V.17 off. Learned rules last 30 days.
+   >   - Three successes in a row heal the number.
+   >   - Bridge learning (`LearnBridgeFailure`) is written and tested; F2c will call it.
+   > - **Probing:** only after a failed call, within 15 minutes, between the same two numbers, and only when no rule decides T.38. The T.38 setting actually negotiated is what's recorded.
+   > - **Within a job:** once an attempt renegotiates or has T.38 refused, T.38 stays off for the rest of the job. V.17 goes off after `FAX_RETRY_V17_OFF_AFTER` failed attempts (default 2), and ECM after `FAX_RETRY_ECM_OFF_AFTER` (default 0, never).
+   > - **Each leg records:** what was asked for (`policy`, e.g. "t38 off (rule 4), ecm on, v17 off (retry)"), the rule IDs, and whether T.38 was requested.
+   > - **Admin:** a Negotiation tab on the fax page.
+   >   - Try a call (dry run, including retries); rules (add, edit, delete; editing a learned rule makes it manual); learned numbers (forget); recent calls between numbers (clear).
+   >   - System-wide rules can be created through the API by system admins (`"system": true`). The UI shows them read-only.
+   > - **Retired:** the old in-memory fax manager and its `gofaxlib` helpers. Nothing fed them jobs.
+   > - **Fixed along the way:** a restart now marks faxes that were being received as failed ("Interrupted by a restart"). Before, they stayed "receiving" for ever.
+   > - **Tested live** through the loopback:
+   >   - a manual T.38-off rule put both sides on audio;
+   >   - a fax cut off mid-transfer taught T.38 off on both sides;
+   >   - its third attempt ran with V.17 off and delivered all 5 pages.
 4. **F2b — delivery:** the endpoint ladder, email kinds, signed and retried webhooks, store-and-forward to an extension, and notify legs (10.5).
 5. **F2c — bridging:**
    - carrier → fax machine on an ATA (`ring_extension`, `t38_gateway self nocng`);

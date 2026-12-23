@@ -4,7 +4,6 @@ import (
 	"callsign/middleware"
 	"callsign/models"
 	"callsign/services/esl"
-	"callsign/services/fax"
 	"callsign/services/fax/render"
 	"fmt"
 	"os"
@@ -21,16 +20,15 @@ import (
 
 // FaxHandler handles fax-related API requests
 type FaxHandler struct {
-	Handler    *Handler
-	FaxManager *fax.Manager
+	Handler *Handler
 
 	renderOnce sync.Once
 	render     *render.Renderer
 }
 
 // NewFaxHandler creates a new FaxHandler
-func NewFaxHandler(h *Handler, fm *fax.Manager) *FaxHandler {
-	return &FaxHandler{Handler: h, FaxManager: fm}
+func NewFaxHandler(h *Handler) *FaxHandler {
+	return &FaxHandler{Handler: h}
 }
 
 // --- Fax Box CRUD ---
@@ -85,7 +83,6 @@ func (fh *FaxHandler) CreateFaxBox(c *fiber.Ctx) error {
 	}
 
 	// Reload fax data in memory
-	fh.FaxManager.ReloadData()
 
 	return c.Status(fiber.StatusCreated).JSON(box)
 }
@@ -133,7 +130,6 @@ func (fh *FaxHandler) UpdateFaxBox(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update fax box"})
 	}
 
-	fh.FaxManager.ReloadData()
 	return c.JSON(existing)
 }
 
@@ -150,7 +146,6 @@ func (fh *FaxHandler) DeleteFaxBox(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Fax box not found"})
 	}
 
-	fh.FaxManager.ReloadData()
 	return c.JSON(fiber.Map{"message": "Fax box deleted"})
 }
 
@@ -211,7 +206,6 @@ func (fh *FaxHandler) CreateFaxEndpoint(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create endpoint: " + err.Error()})
 	}
 
-	fh.FaxManager.ReloadData()
 	return c.Status(fiber.StatusCreated).JSON(ep)
 }
 
@@ -248,7 +242,6 @@ func (fh *FaxHandler) UpdateFaxEndpoint(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update endpoint"})
 	}
 
-	fh.FaxManager.ReloadData()
 	return c.JSON(existing)
 }
 
@@ -264,7 +257,6 @@ func (fh *FaxHandler) DeleteFaxEndpoint(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Endpoint not found"})
 	}
 
-	fh.FaxManager.ReloadData()
 	return c.JSON(fiber.Map{"message": "Endpoint deleted"})
 }
 
