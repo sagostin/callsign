@@ -30,7 +30,7 @@ func TestEmailTemplatesSaveValidateReset(t *testing.T) {
 		}
 		return m
 	}
-	if l := list(); len(l) != 3 || l[models.EmailFax].Customised || l[models.EmailFax].Subject == "theirs" {
+	if l := list(); len(l) != len(models.EmailTemplateKinds) || l[models.EmailFax].Customised || l[models.EmailFax].Subject == "theirs" {
 		t.Fatalf("initial list wrong: %+v", l[models.EmailFax])
 	}
 

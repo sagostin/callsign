@@ -121,7 +121,7 @@ func TestVarValue(t *testing.T) {
 }
 
 func TestOriginateCommand(t *testing.T) {
-	got := originateCommand([]string{"a=1", "b='x y'"}, "gw1", "+15555550200", "127.0.0.1:9001")
+	got := originateCommand([]string{"a=1", "b='x y'"}, "sofia/gateway/gw1/+15555550200", "127.0.0.1:9001")
 	want := "originate {a=1,b='x y'}sofia/gateway/gw1/+15555550200 '&socket(127.0.0.1:9001 async full)'"
 	if got != want {
 		t.Fatalf("originateCommand = %q, want %q", got, want)

@@ -110,8 +110,38 @@ func (s *Service) send(to, subject, body string) error {
 	return nil
 }
 
-// sendWithAttachment sends an email with a file attachment
+// File is an email attachment.
+type File struct {
+	Name string
+	Data []byte
+}
+
+// SendFiles sends a notification with attachments. Unlike Send, it fails
+// when no server is set up, so the caller can record that.
+func (s *Service) SendFiles(to, subject, body string, files []File) error {
+	if !s.IsEnabled() {
+		return fmt.Errorf("no email server is set up")
+	}
+	if len(files) == 0 {
+		return s.send(to, subject, body)
+	}
+	return s.sendMultipart(to, subject, body, files)
+}
+
+// sendWithAttachment sends an email with a file attachment. A file that
+// can't be read is left off.
 func (s *Service) sendWithAttachment(to, subject, body, attachmentPath string) error {
+	var files []File
+	if data, err := os.ReadFile(attachmentPath); err != nil {
+		log.WithError(err).Warnf("Could not read email attachment: %s", attachmentPath)
+	} else {
+		files = append(files, File{Name: filepath.Base(attachmentPath), Data: data})
+	}
+	return s.sendMultipart(to, subject, body, files)
+}
+
+// sendMultipart sends a text body with attachments.
+func (s *Service) sendMultipart(to, subject, body string, files []File) error {
 	cfg := s.config
 	from := fmt.Sprintf("%s <%s>", cfg.FromName, cfg.FromAddress)
 
@@ -138,27 +168,22 @@ func (s *Service) sendWithAttachment(to, subject, body, attachmentPath string) e
 	}
 	textPart.Write([]byte(body))
 
-	if attachmentPath != "" {
-		fileData, err := os.ReadFile(attachmentPath)
+	for _, f := range files {
+		ctype := mime.TypeByExtension(filepath.Ext(f.Name))
+		if ctype == "" {
+			ctype = "application/octet-stream"
+		}
+		attachPart, err := writer.CreatePart(textproto.MIMEHeader{
+			"Content-Type":              {ctype},
+			"Content-Transfer-Encoding": {"base64"},
+			"Content-Disposition":       {fmt.Sprintf("attachment; filename=%q", f.Name)},
+		})
 		if err != nil {
-			log.WithError(err).Warnf("Could not read email attachment: %s", attachmentPath)
-		} else {
-			filename := filepath.Base(attachmentPath)
-			attachPart, err := writer.CreatePart(textproto.MIMEHeader{
-				"Content-Type":              {mime.TypeByExtension(filepath.Ext(filename))},
-				"Content-Transfer-Encoding": {"base64"},
-				"Content-Disposition":       {fmt.Sprintf("attachment; filename=%q", filename)},
-			})
-			if err == nil {
-				encoded := base64.StdEncoding.EncodeToString(fileData)
-				for i := 0; i < len(encoded); i += 76 {
-					end := i + 76
-					if end > len(encoded) {
-						end = len(encoded)
-					}
-					attachPart.Write([]byte(encoded[i:end] + "\r\n"))
-				}
-			}
+			continue
+		}
+		encoded := base64.StdEncoding.EncodeToString(f.Data)
+		for i := 0; i < len(encoded); i += 76 {
+			attachPart.Write([]byte(encoded[i:min(i+76, len(encoded))] + "\r\n"))
 		}
 	}
 
@@ -170,7 +195,7 @@ func (s *Service) sendWithAttachment(to, subject, body, attachmentPath string) e
 		return err
 	}
 
-	log.WithFields(log.Fields{"to": to, "subject": subject}).Info("Email sent with attachment")
+	log.WithFields(log.Fields{"to": to, "subject": subject, "files": len(files)}).Info("Email sent with attachments")
 	return nil
 }
 

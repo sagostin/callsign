@@ -29,6 +29,9 @@ type FaxBox struct {
 	NotifyEmails   pq.StringArray `json:"notify_emails" gorm:"type:text[]"` // Emails to notify on receive
 	NotifyWebhook  string         `json:"notify_webhook"`                   // Webhook URL for notifications
 	EmailOnReceive bool           `json:"email_on_receive" gorm:"default:true"`
+	// NotifySender is when the person who sent a fax is emailed about it:
+	// "failure" (default), "always" or "off".
+	NotifySender string `json:"notify_sender" gorm:"size:16;default:'failure'"`
 
 	// Retention
 	RetentionDays int  `json:"retention_days" gorm:"default:90"`
@@ -46,27 +49,40 @@ func (f *FaxBox) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
-// FaxEndpoint represents a delivery target for fax routing
-// Ported from gofaxserver's Endpoint model with same priority/bridge semantics
+// FaxEndpoint is a place a fax box's faxes are delivered or reported
+// to: an email address list, a webhook, or an extension (a fax machine
+// the PBX sends received faxes on to). Endpoints of a box replace the
+// tenant's; see services/fax/delivery for the ladder.
 type FaxEndpoint struct {
 	ID        uint           `json:"id" gorm:"primaryKey"`
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
 
-	// Scope: "box" (specific fax box), "tenant" (all boxes in tenant), "global" (system-wide)
-	Type   string `json:"type" gorm:"not null;default:'tenant'"` // box, tenant, global
-	TypeID uint   `json:"type_id" gorm:"index"`                  // FaxBox ID or Tenant ID (0 for global)
+	// Scope: "box" (one fax box) or "tenant" (every box of the tenant).
+	// "global" is kept for bridging (F2c) and isn't used for delivery.
+	Type     string `json:"type" gorm:"not null;default:'tenant'"`
+	TypeID   uint   `json:"type_id" gorm:"index"` // FaxBox ID or Tenant ID
+	FaxBoxID *uint  `json:"fax_box_id,omitempty" gorm:"index"`
+	TenantID *uint  `json:"tenant_id,omitempty" gorm:"index"`
 
-	// For convenience when Type == "box"
-	FaxBoxID *uint `json:"fax_box_id,omitempty" gorm:"index"`
-	TenantID *uint `json:"tenant_id,omitempty" gorm:"index"`
-
-	// Endpoint config (from gofaxserver)
-	EndpointType string `json:"endpoint_type" gorm:"not null"` // gateway, webhook, email
-	Endpoint     string `json:"endpoint" gorm:"not null"`      // gateway name, webhook URL, or email address(es)
-	Priority     uint   `json:"priority" gorm:"default:0"`     // 0 = highest, 666 = disabled for delivery, 999 = fallback
-	Bridge       bool   `json:"bridge" gorm:"default:false"`   // Enable fax bridging/transcoding mode
+	Name         string `json:"name"`
+	EndpointType string `json:"endpoint_type" gorm:"not null"` // email, webhook, extension (gateway: F2c)
+	Endpoint     string `json:"endpoint" gorm:"not null"`      // addresses (comma-separated), URL, or extension number
+	// Priority orders the ladder, lowest first; 666 never delivers and
+	// 999 is the last resort.
+	Priority uint `json:"priority" gorm:"default:0"`
+	// Events is which faxes it hears about: "received", "sent" (a sent
+	// fax's outcome) or "all".
+	Events string `json:"events" gorm:"size:16;default:'received'"`
+	// EmailKind: "full" (report and document), "report" (report only) or
+	// "full_failure" (report and document, only when sending failed).
+	EmailKind string `json:"email_kind,omitempty" gorm:"size:16"`
+	// Webhooks: the signing secret, and whether the document goes inline
+	// (base64) rather than as a download link.
+	Secret string `json:"-"`
+	Inline bool   `json:"inline"`
+	Bridge bool   `json:"bridge" gorm:"default:false"` // F2c
 
 	Enabled bool `json:"enabled" gorm:"default:true"`
 }

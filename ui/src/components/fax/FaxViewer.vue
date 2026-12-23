@@ -60,6 +60,23 @@
               </div>
             </li>
           </ol>
+
+          <h4>Delivery</h4>
+          <p v-if="!deliveries.length" class="fv-note small">{{ job.status === 'complete' || job.partial || job.status === 'failed' ? 'Nowhere to deliver to.' : 'Delivered once the fax is finished.' }}</p>
+          <ul class="fv-legs">
+            <li v-for="d in deliveries" :key="d.id" :class="'d-' + d.status">
+              <div class="fv-leg-top">
+                <strong>{{ channelLabel(d) }}</strong>
+                <span class="fv-outcome">{{ deliveryState(d) }}</span>
+              </div>
+              <div class="fv-leg-meta">
+                <span class="fv-target">{{ d.target }}</span>
+                <span v-if="d.event !== 'received'">{{ d.event === 'sent' ? 'Sent notice' : 'Failure notice' }}</span>
+                <span v-if="d.attempts > 1">{{ d.attempts }} tries</span>
+                <span v-if="d.last_error && d.status !== 'done'">{{ d.last_error }}</span>
+              </div>
+            </li>
+          </ul>
         </aside>
       </div>
 
@@ -67,6 +84,7 @@
         <button class="fv-btn" v-if="job && job.direction === 'inbound'" @click="toggleRead">
           {{ job.read_at ? 'Mark unread' : 'Mark read' }}
         </button>
+        <button class="fv-btn" v-if="canRedeliver" :disabled="redelivering" @click="redeliver">Deliver again</button>
         <span class="fv-spacer"></span>
         <button class="fv-btn" :disabled="!job || !job.pages" @click="download('tiff')">Download TIFF</button>
         <button class="fv-btn primary" :disabled="!job || !job.pages" @click="download('pdf')">Download PDF</button>
@@ -90,7 +108,11 @@ const loading = ref(true)
 const docError = ref('')
 const pdfUrl = ref('')
 
-const legs = computed(() => job.value?.legs || [])
+const legs = computed(() => (job.value?.legs || []).filter(l => l.kind !== 'delivery' && l.kind !== 'notify'))
+const deliveries = ref([])
+const redelivering = ref(false)
+const canRedeliver = computed(() => job.value && (
+  job.value.direction === 'inbound' ? (job.value.status === 'complete' || job.value.partial) : ['complete', 'failed'].includes(job.value.status)))
 const title = computed(() => {
   if (!job.value) return 'Fax'
   return job.value.direction === 'inbound'
@@ -103,6 +125,13 @@ const legLabel = (l) => ({
   reception: 'Received call', transmission: `Send attempt ${l.attempt || ''}`.trim(), bridge: 'Passed through',
   delivery: l.channel === 'email' ? 'Email' : `Delivery (${l.channel})`, notify: 'Notification',
 }[l.kind] || l.kind)
+const channelLabel = (d) => ({ email: d.email_kind === 'report' ? 'Email (report)' : 'Email', webhook: 'Webhook', extension: 'Fax machine on extension' }[d.channel] || d.channel)
+const clock = (t) => t ? new Date(t).toLocaleTimeString(undefined, { timeStyle: 'short' }) : ''
+const deliveryState = (d) => ({
+  done: 'Delivered', failed: 'Failed', skipped: 'Not needed',
+  waiting: 'If the above fail',
+  pending: d.attempts ? `Retry at ${clock(d.next_at)}` : 'Sending…',
+}[d.status] || d.status)
 const outcomeLabel = (o) => ({ success: 'OK', failure: 'Failed', partial: 'Partial', skipped: 'Skipped' }[o] || o || '')
 const duration = (l) => {
   if (!l.started_at || !l.ended_at) return ''
@@ -114,6 +143,7 @@ onMounted(async () => {
   try {
     const res = await faxAPI.get(props.jobId)
     job.value = res.data?.job || null
+    deliveries.value = res.data?.deliveries || []
     emit('changed', job.value)
     if (job.value?.pages) {
       const doc = await faxAPI.download(props.jobId, 'pdf')
@@ -126,6 +156,20 @@ onMounted(async () => {
   }
 })
 onBeforeUnmount(() => { if (pdfUrl.value) URL.revokeObjectURL(pdfUrl.value) })
+
+async function redeliver() {
+  redelivering.value = true
+  try {
+    await faxAPI.redeliver(job.value.id)
+    const res = await faxAPI.get(props.jobId, { mark_read: false })
+    deliveries.value = res.data?.deliveries || []
+    toast?.success?.('Delivering again')
+  } catch (err) {
+    toast?.error?.(err.response?.data?.error || 'Could not deliver the fax again')
+  } finally {
+    redelivering.value = false
+  }
+}
 
 async function toggleRead() {
   const read = !job.value.read_at
@@ -179,6 +223,10 @@ async function download(format) {
 .fv-legs li.o-success .fv-outcome { color: #15803d; }
 .fv-legs li.o-partial .fv-outcome { color: #b45309; }
 .fv-legs li.o-failure .fv-outcome { color: #b91c1c; }
+.fv-legs li.d-done .fv-outcome { color: #15803d; }
+.fv-legs li.d-failed .fv-outcome { color: #b91c1c; }
+.fv-legs li.d-waiting, .fv-legs li.d-skipped { opacity: 0.7; }
+.fv-target { overflow-wrap: anywhere; }
 .fv-leg-top { display: flex; justify-content: space-between; gap: 8px; }
 .fv-outcome { font-size: 12px; font-weight: 600; color: var(--text-muted); }
 .fv-leg-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; font-size: 12px; color: var(--text-muted); }

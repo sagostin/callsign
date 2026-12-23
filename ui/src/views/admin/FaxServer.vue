@@ -17,10 +17,12 @@
 
     <div class="page-tabs" role="tablist">
       <button role="tab" :aria-selected="pageView === 'boxes'" :class="{ active: pageView === 'boxes' }" @click="pageView = 'boxes'">Fax boxes</button>
+      <button role="tab" :aria-selected="pageView === 'delivery'" :class="{ active: pageView === 'delivery' }" @click="pageView = 'delivery'">Delivery</button>
       <button role="tab" :aria-selected="pageView === 'policy'" :class="{ active: pageView === 'policy' }" @click="pageView = 'policy'">Negotiation</button>
     </div>
 
     <FaxPolicy v-if="pageView === 'policy'" />
+    <FaxDelivery v-else-if="pageView === 'delivery'" />
 
     <template v-else>
     <!-- Stats -->
@@ -91,6 +93,9 @@
           </button>
           <button class="tab" :class="{ active: activeTab === 'sent' }" @click="activeTab = 'sent'">
             <SendIcon class="tab-icon" /> Sent
+          </button>
+          <button class="tab" :class="{ active: activeTab === 'delivery' }" @click="activeTab = 'delivery'">
+            <ForwardIcon class="tab-icon" /> Delivery
           </button>
           <button class="tab" :class="{ active: activeTab === 'settings' }" @click="activeTab = 'settings'">
             <SettingsIcon class="tab-icon" /> Settings
@@ -165,6 +170,11 @@
           </table>
         </div>
 
+        <!-- Delivery Tab -->
+        <div class="tab-content" v-if="activeTab === 'delivery'">
+          <FaxDelivery :box-id="activeServer.id" :key="activeServer.id" />
+        </div>
+
         <!-- Settings Tab -->
         <div class="tab-content" v-if="activeTab === 'settings'">
           <div class="settings-grid">
@@ -213,12 +223,14 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { 
   Plus as PlusIcon, Send as SendIcon, Printer as PrinterIcon, Phone as PhoneIcon,
   Mail as MailIcon, Settings as SettingsIcon, Inbox as InboxIcon, Eye as EyeIcon,
-  Download as DownloadIcon, Trash2 as TrashIcon, RefreshCw as RefreshIcon, X as XIcon
+  Download as DownloadIcon, Trash2 as TrashIcon, RefreshCw as RefreshIcon, X as XIcon,
+  Forward as ForwardIcon,
 } from 'lucide-vue-next'
 import { faxAPI } from '@/services/api'
 import FaxViewer from '@/components/fax/FaxViewer.vue'
 import SendFaxDialog from '@/components/fax/SendFaxDialog.vue'
 import FaxPolicy from '@/components/fax/FaxPolicy.vue'
+import FaxDelivery from '@/components/fax/FaxDelivery.vue'
 
 const activeTab = ref('inbox')
 const pageView = ref('boxes')

@@ -180,6 +180,9 @@ func (r *Router) Init() {
 
 	// Device provisioning (public, authenticated via tenant secret in URL)
 	// URL format: /provision/{tenant_uuid}/{secret}/{mac}.cfg
+	// Fax documents by a webhook's signed, expiring link (no login)
+	api.Get("/fax/documents/:token", r.FaxHandler.FaxDocument)
+
 	provision := api.Group("/provision")
 	provision.Get("/:tenant/:secret/:mac", r.Handler.GetDeviceConfigSecure)
 
@@ -679,6 +682,10 @@ func (r *Router) Init() {
 	faxRoutes.Post("/endpoints", r.FaxHandler.CreateFaxEndpoint)
 	faxRoutes.Put("/endpoints/:epId", r.FaxHandler.UpdateFaxEndpoint)
 	faxRoutes.Delete("/endpoints/:epId", r.FaxHandler.DeleteFaxEndpoint)
+	faxRoutes.Post("/endpoints/:epId/rotate", r.FaxHandler.RotateFaxEndpointSecret)
+	faxRoutes.Post("/endpoints/:epId/test", r.FaxHandler.TestFaxEndpoint)
+	faxRoutes.Put("/boxes/:boxId/notify-sender", r.FaxHandler.SetFaxNotifySender)
+	faxRoutes.Post("/jobs/:jobId/deliver", r.FaxHandler.RedeliverFax)
 
 	// Reports & Analytics
 	reports := tenantScoped.Group("/reports")

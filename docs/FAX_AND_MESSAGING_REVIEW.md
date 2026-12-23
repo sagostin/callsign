@@ -740,7 +740,7 @@ Each step is its own PR, tested live on the FreeSWITCH stack with a loopback `tx
    >   - An unknown number failed at once with its reason.
    >   - Cancel and resend worked from the UI.
    > - **Deferred:**
-   >   - emails to the sender about the outcome (F2b);
+   >   - emails to the sender about the outcome (done in F2b);
    >   - per-page policy and ECM choices (F2a).
 3. **F2a — negotiation policy:** ✅ done (2026-12-23). Rules, pair state, learning, healing and in-job escalation (10.3). Admin UI and dry run. Replaces `RetryStrategy`.
 
@@ -767,7 +767,20 @@ Each step is its own PR, tested live on the FreeSWITCH stack with a loopback `tx
    >   - a manual T.38-off rule put both sides on audio;
    >   - a fax cut off mid-transfer taught T.38 off on both sides;
    >   - its third attempt ran with V.17 off and delivered all 5 pages.
-4. **F2b — delivery:** the endpoint ladder, email kinds, signed and retried webhooks, store-and-forward to an extension, and notify legs (10.5).
+4. **F2b — delivery:** ✅ done (2026-12-23). The endpoint ladder, email kinds, signed and retried webhooks, store-and-forward to an extension, and notify legs (10.5).
+
+   > **Notes**
+   > - **Engine:** `services/fax/delivery` plans each finished fax's deliveries as `fax_deliveries` rows; the fax worker runs them every few seconds. Every try is also a leg on the job: `delivery` for received faxes, `notify` for a sent fax's outcome.
+   > - **Events:** `received` (a fax arrived, including part of one), `sent` and `failed` (a sent fax's final outcome). Nothing is sent for a reception with no pages or a cancelled send.
+   > - **Off the ladder:** a box's notify addresses get every received fax (as before), and the person who sent a fax gets an email per the box's `notify_sender`: `failure` (default), `always` or `off`. A failure email carries their document.
+   > - **Ladder:** endpoints of a box replace the tenant's, per kind of fax (a box with only "received" endpoints still uses the tenant's "sent" ones). Lowest priority first; every endpoint at a priority runs at once; the next priority runs only when all of them failed, and the rest are marked "not needed" once one delivers. 666 never delivers. Global endpoints are left for F2c.
+   > - **Email kinds:** `full` (the fax, or for a sent fax the report and the document), `report` (a one-page PDF table of the calls) and `full_failure` (only when sending failed). An address in a full email isn't also sent the report. Email is tried once. New templates `fax_sent` and `fax_failed`; the `fax` template gains `{attachment_note}`.
+   > - **Webhooks:** JSON (`fax.received`, `fax.sent`, `fax.failed`) with the job, its call legs and the flat `call_*` result fields. Headers `X-Fax-UUID`, `X-Call-UUID`, `X-Attempt`, `X-File-Bytes`, `X-File-SHA256` and `CallSign-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.body">`. 10 s timeout, egress-checked, no redirects. 2xx delivers; transport errors, 408, 429 and 5xx retry after 10 s, 1 m, 5 m, 15 m, 30 m and 1 h (7 tries); other answers fail at once. The first 1 KB of the reply goes on the leg.
+   > - **Document:** a link valid for 7 days (`/api/fax/documents/<token>`, no login) when `PUBLIC_URL` is set, otherwise inline base64; an endpoint can ask for inline.
+   > - **Secrets:** one per webhook, shown once on create and on "New secret"; the list shows only a hint. Webhooks about sent faxes retry the same way.
+   > - **Extension:** sends a received fax on to the fax machine on an extension (`user/<ext>@<domain>`) over audio with ECM, tried after 1, 5 and 15 minutes when it fails.
+   > - **Admin:** a Delivery tab on the fax page (every box) and in each box (its endpoints and the sender setting): add, edit, test, new secret, delete. The fax viewer shows each delivery's state and has "Deliver again".
+   > - **Tested live** through the loopback: a 404 webhook failed, the next rung got a 500 then delivered on its retry with a valid signature and a working document link, the email rung after it was skipped; sender and tenant notices arrived with the report PDF; a fax was sent on to a device registered as extension 1001, and an unanswered try was retried and delivered.
 5. **F2c — bridging:**
    - carrier → fax machine on an ATA (`ring_extension`, `t38_gateway self nocng`);
    - ATA → carrier (fax line on a device);
