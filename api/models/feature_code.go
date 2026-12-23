@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -147,6 +148,9 @@ func (fc *FeatureCode) Validate() error {
 	return fc.normalizeFunction()
 }
 
+// MaxRequestWaitMS is the longest a caller waits for a request's answer.
+const MaxRequestWaitMS = 8000
+
 // normalizeFunction checks a typed code's params against its function and
 // fills in defaults. The function decides the action, so the two can't
 // disagree.
@@ -189,6 +193,12 @@ func (fc *FeatureCode) normalizeFunction() error {
 	case FnCustomDialplan:
 		if err := CheckCustomCommands(params["commands"], ""); err != nil {
 			return err
+		}
+	case FnIntegrationRequest:
+		if params["mode"] == "wait" {
+			if ms, _ := strconv.Atoi(params["timeout_ms"]); ms < 500 || ms > MaxRequestWaitMS {
+				return fmt.Errorf("The wait is 500 to %d ms", MaxRequestWaitMS)
+			}
 		}
 	case FnWebhook:
 		u := strings.ToLower(params["url"])
@@ -500,4 +510,33 @@ func xmlAttr(s string) string {
 	var b strings.Builder
 	_ = xml.EscapeText(&b, []byte(s))
 	return b.String()
+}
+
+// CheckFeatureCodeConnector checks that a request code's connector is one
+// of the tenant's own; it returns why not, or "".
+func CheckFeatureCodeConnector(db *gorm.DB, tenantID uint, fc *FeatureCode) string {
+	if fc.Function != FnIntegrationRequest {
+		return ""
+	}
+	var n int64
+	db.Model(&Connector{}).Where("id = ? AND tenant_id = ?", fc.Params["connector"], tenantID).Count(&n)
+	if n == 0 {
+		return "Choose one of this tenant's connectors"
+	}
+	return ""
+}
+
+// FeatureCodesUsingConnector lists the codes of a tenant that send to a
+// connector.
+func FeatureCodesUsingConnector(db *gorm.DB, tenantID, connectorID uint) []string {
+	var codes []FeatureCode
+	db.Where("tenant_id = ? AND function = ?", tenantID, FnIntegrationRequest).Find(&codes)
+	var out []string
+	want := strconv.FormatUint(uint64(connectorID), 10)
+	for _, fc := range codes {
+		if fc.Params["connector"] == want {
+			out = append(out, fc.Code)
+		}
+	}
+	return out
 }

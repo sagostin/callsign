@@ -53,6 +53,8 @@ type Request struct {
 	EventID   string
 	EventType string
 	Attempt   int
+	// Timeout, when set, replaces the connector's (a caller waiting).
+	Timeout time.Duration
 }
 
 // Result is what a post came to.
@@ -128,6 +130,9 @@ func Post(c *models.Connector, r Request, now time.Time) Result {
 	timeout := time.Duration(c.TimeoutMS) * time.Millisecond
 	if timeout <= 0 || timeout > 15*time.Second {
 		timeout = 5 * time.Second
+	}
+	if r.Timeout > 0 {
+		timeout = r.Timeout
 	}
 	client := egress.Client(timeout)
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

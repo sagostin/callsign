@@ -1,6 +1,6 @@
 # Speech providers: transcription (STT) and AI summaries at system and tenant level — 2026-12-21 (summaries and modes added 2026-12-23)
 
-**Status:** steps 1 to 8 of section 9 are built (T1 to T5b and steps 7 and 8, 2026-12-23, notes there), except recording on demand during a call, system profile sharing, and IVR text spoken through profiles; live transcription is design.
+**Status:** steps 1 to 8 of section 9 are built (T1 to T5b and steps 7 and 8, 2026-12-23, notes there), except recording on demand during a call, system profile sharing, and IVR text spoken through profiles; live transcription waits on the streaming module (step 9).
 **Related:** `docs/INTEGRATIONS_DESIGN.md` (events, connectors, encrypted secrets), `docs/FEATURE_PARITY_PLAN.md` (modules 2.1, settings inheritance 2.2).
 
 ## 0. Summary
@@ -394,6 +394,7 @@ Real-time transcripts for agent assist, live captions in the operator panel, and
    >   - The sample came back as WAV.
    >   - Deleting the greeting removed its file.
 9. Live transcription (section 7).
+   > **Blocked (2026-12-23):** waiting on the FreeSWITCH audio streaming module, which is being built separately. CallSign's side (the media service that streams each call's audio to the provider, the `live_transcription` module and its limit on concurrent streams, and the captions in the operator panel) is designed against it once its interface is settled.
 
 ## 10. Automatic and on-demand
 

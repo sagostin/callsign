@@ -143,6 +143,9 @@ func (w *Worker) attempt(d *models.EventDelivery, now time.Time) bool {
 	var sub models.EventSubscription
 	var conn models.Connector
 	var row models.EventOutbox
+	if d.SubscriptionID == 0 {
+		return w.attemptDirect(d, now)
+	}
 	switch {
 	case w.DB.First(&sub, d.SubscriptionID).Error != nil:
 		w.finish(d, nil, Result{Error: "The subscription was deleted"}, now, true)
@@ -168,6 +171,33 @@ func (w *Worker) attempt(d *models.EventDelivery, now time.Time) bool {
 	}
 	r := Post(&conn, Request{Path: sub.Path, Body: []byte(row.Envelope), EventID: d.EventID, EventType: d.EventType, Attempt: d.Attempts}, now)
 	w.finish(d, &sub, r, now, false)
+	return r.OK()
+}
+
+// attemptDirect posts a request sent straight to a connector.
+func (w *Worker) attemptDirect(d *models.EventDelivery, now time.Time) bool {
+	var conn models.Connector
+	var row models.EventOutbox
+	switch {
+	case w.DB.Where("id = ? AND tenant_id = ?", d.ConnectorID, d.TenantID).First(&conn).Error != nil:
+		w.finish(d, nil, Result{Error: "The connector was deleted"}, now, true)
+		return false
+	case w.DB.First(&row, d.OutboxID).Error != nil:
+		w.finish(d, nil, Result{Error: "The event is no longer kept"}, now, true)
+		return false
+	}
+	if !conn.Enabled {
+		next := now.Add(5 * time.Minute)
+		if !next.Before(d.GiveUpAt) {
+			w.finish(d, nil, Result{Error: "The connector was off until the request expired"}, now, true)
+			return false
+		}
+		w.DB.Model(d).Updates(map[string]interface{}{"status": models.DeliveryRetry, "claimed_until": nil,
+			"next_attempt_at": next, "attempts": d.Attempts - 1, "last_error": "Waiting: the connector is off"})
+		return false
+	}
+	r := Post(&conn, Request{Path: d.Path, Body: []byte(row.Envelope), EventID: d.EventID, EventType: d.EventType, Attempt: d.Attempts}, now)
+	w.finish(d, nil, r, now, false)
 	return r.OK()
 }
 

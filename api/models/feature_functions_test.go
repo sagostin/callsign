@@ -159,3 +159,46 @@ func TestMigrateFeatureCodeFunctions(t *testing.T) {
 		t.Errorf("typed code changed: %v", dnd.Params)
 	}
 }
+
+func TestIntegrationRequestParams(t *testing.T) {
+	fn, ok := LookupFeatureFunction(FnIntegrationRequest)
+	if !ok {
+		t.Fatal("not registered")
+	}
+	p, err := fn.NormalizeParams(FeatureParams{"connector": "3", "request_key": "room_status"})
+	if err != nil || p["mode"] != "fire_and_forget" || p["path"] != "" || p["collect"] != "" {
+		t.Fatalf("defaults: %v %v", p, err)
+	}
+	if _, has := p["timeout_ms"]; has {
+		t.Error("the wait is kept when not waiting")
+	}
+	collect := `[{"name":"item","prompt":"Enter the item","min":1,"max":4,"terminator":"#"},{"name":"quantity","prompt":"How many","min":1,"max":2,"terminator":""}]`
+	if _, err := fn.NormalizeParams(FeatureParams{"connector": "3", "request_key": "minibar", "collect": collect,
+		"mode": "wait", "path": "/rooms/${extension}", "on_success": "Thanks"}); err != nil {
+		t.Errorf("full: %v", err)
+	}
+	for name, in := range map[string]FeatureParams{
+		"no connector":    {"request_key": "x"},
+		"bad key":         {"connector": "3", "request_key": "Room Status"},
+		"bad path":        {"connector": "3", "request_key": "x", "path": "/a/../b"},
+		"query in path":   {"connector": "3", "request_key": "x", "path": "/a?b=1"},
+		"bad collect":     {"connector": "3", "request_key": "x", "collect": "nope"},
+		"twice":           {"connector": "3", "request_key": "x", "collect": `[{"name":"a","prompt":"p","min":1,"max":2},{"name":"a","prompt":"p","min":1,"max":2}]`},
+		"too many digits": {"connector": "3", "request_key": "x", "collect": `[{"name":"a","prompt":"p","min":1,"max":30}]`},
+		"no prompt":       {"connector": "3", "request_key": "x", "collect": `[{"name":"a","prompt":"","min":1,"max":2}]`},
+	} {
+		if _, err := fn.NormalizeParams(in); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// The wait is limited when saved.
+	fc := FeatureCode{Code: "*22", Name: "Minibar", Function: FnIntegrationRequest,
+		Params: FeatureParams{"connector": "3", "request_key": "minibar", "mode": "wait", "timeout_ms": "20000"}}
+	if err := fc.Validate(); err == nil || !strings.Contains(err.Error(), "500 to 8000") {
+		t.Errorf("long wait: %v", err)
+	}
+	fc.Params["timeout_ms"] = "3000"
+	if err := fc.Validate(); err != nil || fc.Action != FCActionWebhook {
+		t.Errorf("wait: %v %s", err, fc.Action)
+	}
+}

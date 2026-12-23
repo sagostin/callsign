@@ -198,6 +198,10 @@ func (ctx *ExecutionContext) readDigits(prompt string, min, max, timeoutMS int) 
 
 // sayText speaks text with Flite, from the TTS cache when it can.
 func (ctx *ExecutionContext) sayText(text string) {
+	text = spokenText(text)
+	if text == "" {
+		return
+	}
 	if m := ctx.Service.Manager(); m != nil && m.TTS != nil {
 		if file := m.TTS.PlaybackCommand(text, "flite", "kal"); file != "" {
 			ctx.Conn.Execute("playback", file, true)
@@ -205,6 +209,19 @@ func (ctx *ExecutionContext) sayText(text string) {
 		}
 	}
 	ctx.Conn.Execute("speak", "flite|kal|"+text, true)
+}
+
+// spokenText makes text safe to pass to speak: one line, no control
+// characters (a receiver's answer can be spoken), and no "|", which
+// separates speak's arguments.
+func spokenText(text string) string {
+	text = strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 || r == '|' {
+			return ' '
+		}
+		return r
+	}, text)
+	return strings.Join(strings.Fields(text), " ")
 }
 
 // hungUp reports whether the caller has gone.

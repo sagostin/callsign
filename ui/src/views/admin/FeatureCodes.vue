@@ -165,7 +165,7 @@
               <label>What it does *</label>
               <select :value="selectedKind" @change="selectKind($event.target.value)" class="input-field">
                 <optgroup v-if="functions.length" label="Features">
-                  <option v-for="fn in functions" :key="fn.key" :value="'fn:' + fn.key">{{ fn.label }}</option>
+                  <option v-for="fn in offeredFunctions" :key="fn.key" :value="'fn:' + fn.key">{{ fn.label }}</option>
                 </optgroup>
                 <optgroup label="Other actions">
                   <option v-for="action in legacyActionTypes" :key="action.value" :value="'action:' + action.value">
@@ -199,10 +199,21 @@
                   </label>
                 </div>
               </template>
+              <template v-else-if="param.type === 'connector'">
+                <select v-model="form.params[param.key]" class="input-field">
+                  <option value="" disabled>Choose a connector</option>
+                  <option v-for="c in connectors" :key="c.id" :value="String(c.id)">{{ c.name }}{{ c.enabled ? '' : ' (off)' }} · {{ connectorHost(c) }}</option>
+                </select>
+                <span v-if="connectorsLoaded && !connectors.length" class="help-text">
+                  This tenant has no connectors yet: add one under Integrations, then come back.
+                </span>
+              </template>
+              <CollectFields v-else-if="param.type === 'collect'" v-model="form.params[param.key]" />
               <textarea v-else-if="param.key === 'commands'" v-model="form.params[param.key]" class="input-field mono" rows="4"
                 placeholder="answer&#10;playback ivr/ivr-welcome.wav&#10;transfer 1001 XML ${domain_name}"></textarea>
               <input v-else-if="param.type === 'text'" v-model="form.params[param.key]" class="input-field"
-                :placeholder="param.key === 'url' ? 'https://example.com/hook?from=${caller_id}' : param.default || ''" />
+                :class="{ mono: ['path', 'request_key'].includes(param.key) }"
+                :placeholder="textPlaceholders[param.key] || param.default || ''" />
               <input v-else v-model="form.params[param.key]" class="input-field mono"
                 :inputmode="param.type === 'digits' ? 'numeric' : 'tel'" placeholder="1001" />
               <span v-if="param.help" class="help-text">{{ param.help }}</span>
@@ -302,7 +313,8 @@ import {
   Mic, Users, Webhook, Code, Settings, Package as PackageIcon,
   LogIn, LogOut, Video, Hash
 } from 'lucide-vue-next'
-import { featureCodesAPI, dialCodesAPI } from '../../services/api'
+import { featureCodesAPI, dialCodesAPI, tenantSettingsAPI } from '../../services/api'
+import CollectFields from '../../components/featurecodes/CollectFields.vue'
 import { useModules } from '../../services/modules'
 
 const toast = inject('toast')
@@ -401,6 +413,10 @@ const parkTimeoutShown = computed(() => form.value.function
   : ['park', 'park_slot'].includes(form.value.action))
 
 const functionByKey = (key) => functions.value.find(f => f.key === key)
+// The old webhook function is kept for codes that use it, not offered for
+// new ones: they send a request to a connector.
+const offeredFunctions = computed(() =>
+  functions.value.filter(f => f.key !== 'webhook.call' || form.value?.function === 'webhook.call'))
 const selectedFunction = computed(() => form.value.function ? functionByKey(form.value.function) : null)
 const selectedKind = computed(() => form.value.function ? 'fn:' + form.value.function : 'action:' + form.value.action)
 
@@ -462,9 +478,17 @@ const paramSummary = (code) => {
   if (!fn || !code.params) return ''
   return fn.params
     .filter(p => paramVisible(p, code.params) && code.params[p.key])
-    .map(p => p.type === 'enum'
-      ? (p.options.find(o => o.value === code.params[p.key])?.label || code.params[p.key])
-      : `${p.label} ${code.params[p.key]}`)
+    .filter(p => !['on_success', 'on_failure', 'timeout_ms'].includes(p.key))
+    .map(p => {
+      const v = code.params[p.key]
+      if (p.type === 'enum') return p.options.find(o => o.value === v)?.label || v
+      if (p.type === 'connector') return `To ${connectors.value.find(c => String(c.id) === v)?.name || 'connector ' + v}`
+      if (p.type === 'collect') {
+        try { return 'Asks for ' + JSON.parse(v).map(f => f.name).join(', ') } catch { return '' }
+      }
+      return `${p.label} ${v}`
+    })
+    .filter(Boolean)
     .join(' · ')
 }
 
@@ -497,7 +521,26 @@ const showActionData = computed(() => {
   return !form.value.function && ['call_forward', 'transfer', 'lua', 'custom', 'pickup'].includes(form.value.action)
 })
 
+// The tenant's connectors, for request codes.
+const connectors = ref([])
+const connectorsLoaded = ref(false)
+const connectorHost = (c) => { try { return new URL(c.url).host } catch { return c.url } }
+const loadConnectors = async () => {
+  try {
+    const res = await tenantSettingsAPI.listConnectors()
+    connectors.value = Array.isArray(res.data) ? res.data : []
+  } catch { connectors.value = [] } finally { connectorsLoaded.value = true }
+}
+const textPlaceholders = {
+  url: 'https://example.com/hook?from=${caller_id}',
+  request_key: 'room_status',
+  path: '/rooms/${extension}',
+  on_success: 'Thank you. Your request was sent.',
+  on_failure: 'Sorry, that request could not be completed.',
+}
+
 const loadData = async () => {
+  loadConnectors()
   loading.value = true
   try {
     const [codesRes, modulesRes, fnRes] = await Promise.all([
