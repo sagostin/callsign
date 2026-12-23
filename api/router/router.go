@@ -922,6 +922,7 @@ func (r *Router) Init() {
 	msgProviders.Put("/:id", r.Handler.UpdateMessagingProvider)
 	msgProviders.Delete("/:id", r.Handler.DeleteMessagingProvider)
 	msgProviders.Post("/:id/default", r.Handler.MakeDefaultMessagingProvider)
+	msgProviders.Get("/:id/requests", r.Handler.MessagingProviderRequests)
 
 	// Messaging numbers (per-provider phone numbers)
 	msgNumbers := system.Group("/messaging-numbers")

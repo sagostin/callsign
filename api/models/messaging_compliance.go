@@ -47,3 +47,20 @@ func DefaultMessagingSettings() MessagingSettings {
 		HelpReply:   "{name}: reply to this number to reach us. Reply STOP to stop texts. Message and data rates may apply.",
 	}
 }
+
+// MessagingConnectorLog is one request between CallSign and a messaging
+// connector: a send, or an inbound or status webhook. Only the last 100
+// per connector are kept, and message text never is.
+type MessagingConnectorLog struct {
+	ID          uint      `json:"id" gorm:"primaryKey"`
+	CreatedAt   time.Time `json:"created_at"`
+	ConnectorID uint      `json:"connector_id" gorm:"index;not null"`
+	Kind        string    `json:"kind" gorm:"size:8;not null"` // send, inbound, status
+	HTTPStatus  int       `json:"http_status"`                 // the gateway's answer (send) or ours (webhooks); 0: no answer
+	OK          bool      `json:"ok"`
+	MS          int       `json:"ms"`
+	From        string    `json:"from" gorm:"size:32"`
+	To          string    `json:"to" gorm:"size:32"`
+	ExternalID  string    `json:"external_id" gorm:"size:128"`
+	Detail      string    `json:"detail" gorm:"size:500"` // the outcome or error
+}

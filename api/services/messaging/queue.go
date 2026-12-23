@@ -172,7 +172,7 @@ func (w *QueueWorker) processItem(ctx context.Context, item models.MessageQueueI
 		return
 	}
 
-	req := SendRequest{From: item.FromNumber, To: item.ToNumber, Body: item.Body}
+	req := SendRequest{From: item.FromNumber, To: item.ToNumber, Body: item.Body, Ref: item.UUID.String(), TenantID: item.TenantID}
 	if item.HasMedia {
 		mediaURLs, err := w.loadMediaURLs(&item)
 		if err != nil {
@@ -187,11 +187,13 @@ func (w *QueueWorker) processItem(ctx context.Context, item models.MessageQueueI
 	defer cancel()
 	var resp *SendResponse
 	var err error
+	started := time.Now()
 	if item.HasMedia && len(req.MediaURLs) > 0 {
 		resp, err = provider.SendMMS(sendCtx, req)
 	} else {
 		resp, err = provider.SendSMS(sendCtx, req)
 	}
+	LogConnectorRequest(w.db, sendLog(&item, resp, err), started)
 	if err != nil {
 		if IsPermanent(err) {
 			logger.WithError(err).Warn("Carrier refused the message")

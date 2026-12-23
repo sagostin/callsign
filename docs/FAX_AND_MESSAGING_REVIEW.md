@@ -563,8 +563,14 @@ Each step ships on its own with tests.
 - **M3 — compliance and adapters:**
   - ✅ opt-out and HELP, with auto-reply cooldown (M3a, 2026-12-23);
   - ✅ plan usage limits (minute, day, month) (M3a);
-  - the `callsign_http` adapter, then `twilio_compat` (M3b);
-  - the connector request log UI (M3b).
+  - ✅ the `callsign_http` adapter (M3b, 2026-12-23); `twilio_compat` next (M3c);
+  - ✅ the connector request log UI (M3b).
+
+  > **M3b notes**
+  > - **HTTP connector:** a system connector of type "CallSign HTTP (any gateway)" sends each text as JSON in the CallSign format (connectors doc §3) to the URL set on it, signed with `CallSign-Signature` and with an optional bearer token. A 2xx with `external_id` accepts it; 4xx fails it for good with the gateway's `error.code: message`; 408, 429, 5xx, timeouts and a 2xx without `external_id` are retried. Sends go through the egress guard, so private addresses need `EGRESS_ALLOWED_CIDRS`. The gateway posts inbound texts and delivery reports to the connector's two URLs, signed with the same secret or with it as a bearer token. A gateway that sends the wrong shape gets a 400 that says what's wrong. The connectors doc §3.6 lists what differs from the design (no inline or signed media yet, one number in `to`).
+  > - **Signing secret:** made when the connector is added and shown once; it can be replaced from the edit form.
+  > - **Request log:** every connector, Telnyx too, keeps its last 100 sends, inbound texts and delivery reports: time, numbers, external ID, HTTP status, outcome and duration, never the text. System → Messaging → *Requests*, filtered by kind.
+  > - **Tested live** with a stand-in gateway that checks CallSign's signature: an unsigned inbound text was refused (401) and a signed one stored once (its retry answered "duplicate"); one without `external_id` got a 400 naming it; a reply from the shared inbox reached the gateway signed, with the bearer token and tenant, and was sent; a send the gateway refused (400 `invalid_number`) failed at once with that reason; a signed `read` report marked the reply delivered in the queue and the inbox; an unknown status got a 400; all ten requests showed in the connector's log. The connector page itself wasn't checked in a browser (the test browser was signed out).
 
   > **M3a notes**
   > - **Keywords:** a text that is only a keyword (case, spaces and punctuation ignored, so "Stop." and "stop all" count but "please stop texting me" doesn't): STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, OPTOUT opt the person out of texts from that number; START, UNSTOP, OPTIN opt them back in; HELP, INFO get the help reply. The text still reaches the inbox or integrations as usual. Opt-outs are per (tenant, our number, their number), stored as E.164, and raise a `message.opt_out` event for integrations.

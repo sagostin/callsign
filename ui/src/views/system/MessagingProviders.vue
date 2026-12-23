@@ -31,6 +31,16 @@
 
     <!-- CONNECTORS -->
     <section v-else-if="tab === 'connectors'">
+      <div v-if="secret" class="mc-secret" role="status">
+        <strong>Copy the signing secret for {{ secret.name }} now</strong>
+        <p>Your gateway checks the <code>CallSign-Signature</code> header on texts CallSign sends with it, and signs what it sends back
+          with it (or sends it as a bearer token). It won't be shown again.</p>
+        <div class="mc-secret-row">
+          <code class="mc-secret-value">{{ secret.value }}</code>
+          <button class="btn btn-secondary btn-sm" @click="copy(secret.value)">{{ copied === secret.value ? 'Copied' : 'Copy' }}</button>
+        </div>
+        <button class="mc-link" @click="secret = null">I've saved it</button>
+      </div>
       <p v-if="loaded && !connectors.length" class="mc-empty">
         No connectors yet. Add one with your carrier account's API key, then point the carrier's webhooks at the URLs it shows.
       </p>
@@ -50,6 +60,10 @@
         <p v-if="c.enabled && c.problem" class="mc-problem">{{ sentence(c.problem) }}</p>
 
         <dl class="mc-urls">
+          <div v-if="c.type === 'callsign_http' && c.base_url">
+            <dt>Texts go to</dt>
+            <dd><code :title="c.base_url">{{ c.base_url }}</code></dd>
+          </div>
           <div>
             <dt>Inbound messages</dt>
             <dd><code :title="url(c.inbound_url)">{{ url(c.inbound_url) }}</code>
@@ -66,6 +80,7 @@
           <span class="text-muted text-sm">{{ c.numbers }} {{ c.numbers === 1 ? 'number' : 'numbers' }}</span>
           <div class="mc-actions">
             <button v-if="!c.is_default && c.enabled" class="btn btn-secondary btn-sm" @click="makeDefault(c)">Make default</button>
+            <button class="btn btn-secondary btn-sm" @click="openRequests(c)">Requests</button>
             <button class="btn btn-secondary btn-sm" @click="openConnector(c)">Edit</button>
             <button class="btn btn-secondary btn-sm" @click="toggle(c)">{{ c.enabled ? 'Turn off' : 'Turn on' }}</button>
             <button class="btn btn-secondary btn-sm mc-danger" :disabled="c.numbers > 0" :title="c.numbers > 0 ? 'Move its numbers first' : ''" @click="removeConnector(c)">Delete</button>
@@ -124,6 +139,24 @@
               <option v-for="t in types" :key="t" :value="t">{{ typeLabel(t) }}</option>
             </select>
           </div>
+          <template v-if="isHTTP">
+            <div class="ff">
+              <label class="ff-label" for="mc-url">URL texts are sent to</label>
+              <input id="mc-url" v-model.trim="connectorForm.base_url" class="input-field" placeholder="https://gateway.example.com/callsign/messages" aria-describedby="mc-url-hint" />
+              <p id="mc-url-hint" class="ff-hint">CallSign POSTs each text here as JSON in the CallSign format. Your gateway answers with its <code>external_id</code>, then sends inbound texts and delivery reports to the URLs shown on the connector.</p>
+            </div>
+            <div class="ff">
+              <label class="ff-label" for="mc-tok">Bearer token <span class="ff-opt">optional</span></label>
+              <input id="mc-tok" v-model="connectorForm.api_key" type="password" class="input-field" autocomplete="new-password"
+                :placeholder="connectorForm.has_api_key ? 'Saved' : ''" aria-describedby="mc-tok-hint" />
+              <p id="mc-tok-hint" class="ff-hint">Sent as <code>Authorization: Bearer …</code> if your gateway wants one. Every request is signed either way.</p>
+            </div>
+            <label v-if="connectorForm.id" class="form-check">
+              <input type="checkbox" v-model="connectorForm.new_signing_secret" /> Make a new signing secret (the old one stops working)
+            </label>
+            <p v-else class="ff-hint">A signing secret is made when you add the connector and shown once.</p>
+          </template>
+          <template v-else>
           <div class="ff">
             <label class="ff-label" for="mc-key">API key</label>
             <input id="mc-key" v-model="connectorForm.api_key" type="password" class="input-field" autocomplete="new-password"
@@ -145,9 +178,10 @@
               delivery reports are refused.
             </p>
           </div>
+          </template>
           <details class="mc-more">
             <summary>More</summary>
-            <div class="ff">
+            <div v-if="!isHTTP" class="ff">
               <label class="ff-label" for="mc-base">API address <span class="ff-opt">optional</span></label>
               <input id="mc-base" v-model.trim="connectorForm.base_url" class="input-field" placeholder="The carrier's own" />
             </div>
@@ -162,6 +196,43 @@
           <button class="btn btn-primary" :disabled="saving || !connectorForm.name" @click="saveConnector">
             {{ saving ? 'Saving…' : connectorForm.id ? 'Save' : 'Add connector' }}
           </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- REQUESTS -->
+    <div v-if="requests" class="modal-overlay" @click.self="requests = null">
+      <div class="modal mc-req-modal" role="dialog" aria-modal="true" aria-labelledby="mc-rdlg">
+        <div class="modal-header">
+          <h3 id="mc-rdlg" class="modal-title">Requests: {{ requests.connector.name }}</h3>
+          <button class="btn-icon" aria-label="Close" @click="requests = null"><XIcon class="icon-sm" /></button>
+        </div>
+        <div class="modal-body">
+          <div class="mc-req-bar">
+            <div class="mc-seg" role="group" aria-label="Show">
+              <button v-for="k in REQ_KINDS" :key="k.value" class="mc-seg-btn" :aria-pressed="requests.kind === k.value" @click="loadRequests(k.value)">{{ k.label }}</button>
+            </div>
+            <button class="btn btn-secondary btn-sm" @click="loadRequests(requests.kind)">Refresh</button>
+          </div>
+          <p class="text-sm text-muted mc-req-note">The last 100 sends and webhooks, newest first. Message text isn't kept.</p>
+          <p v-if="requests.error" class="ff-error" role="alert">{{ requests.error }}</p>
+          <p v-else-if="!requests.rows.length" class="mc-empty">{{ requests.loading ? 'Loading…' : 'No requests yet.' }}</p>
+          <table v-else class="mc-table mc-req-table">
+            <thead><tr><th>When</th><th>What</th><th>Numbers</th><th>Result</th></tr></thead>
+            <tbody>
+              <tr v-for="r in requests.rows" :key="r.id">
+                <td class="mc-nowrap">{{ fmtTime(r.created_at) }}</td>
+                <td>{{ kindLabel(r.kind) }}</td>
+                <td class="mc-nums"><template v-if="r.from || r.to"><code>{{ r.from || '—' }}</code> → <code>{{ r.to || '—' }}</code></template><span v-else class="text-muted">—</span></td>
+                <td>
+                  <span class="badge" :class="r.ok ? 'badge-good' : 'badge-bad'">{{ r.http_status || 'No answer' }}</span>
+                  <span class="mc-req-detail">{{ r.detail }}</span>
+                  <span class="text-muted text-sm"> · {{ r.ms }} ms</span>
+                  <div v-if="r.external_id" class="text-sm text-muted">ID <code>{{ r.external_id }}</code></div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -213,7 +284,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { Plus as PlusIcon, Server as ServerIcon, Hash as HashIcon, X as XIcon } from 'lucide-vue-next'
 import { systemAPI } from '../../services/api'
 
@@ -229,8 +300,19 @@ const numberForm = ref(null)
 const formError = ref('')
 const saving = ref(false)
 const copied = ref('')
+const secret = ref(null)
+const requests = ref(null)
+const isHTTP = computed(() => connectorForm.value?.type === 'callsign_http')
+const REQ_KINDS = [
+  { value: '', label: 'All' },
+  { value: 'send', label: 'Sends' },
+  { value: 'inbound', label: 'Inbound' },
+  { value: 'status', label: 'Reports' },
+]
+const kindLabel = (k) => ({ send: 'Send', inbound: 'Inbound text', status: 'Delivery report' }[k] || k)
+const fmtTime = (v) => new Date(v).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
-const typeNames = { telnyx: 'Telnyx' }
+const typeNames = { telnyx: 'Telnyx', callsign_http: 'CallSign HTTP (any gateway)' }
 const typeLabel = (t) => typeNames[t] || t
 const errText = (e) => e.response?.data?.error || e.message || 'Unknown error'
 const sentence = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) + (s.endsWith('.') ? '' : '.') : '')
@@ -270,7 +352,7 @@ const openConnector = (c) => {
   formError.value = ''
   connectorForm.value = c
     ? { id: c.id, name: c.name, type: c.type, messaging_profile_id: c.messaging_profile_id, base_url: c.base_url,
-        supports_mms: c.supports_mms, handles_opt_out: !!c.handles_opt_out, has_api_key: c.has_api_key, has_webhook_key: c.has_webhook_key, api_key: '', webhook_key: '' }
+        supports_mms: c.supports_mms, handles_opt_out: !!c.handles_opt_out, has_api_key: c.has_api_key, has_webhook_key: c.has_webhook_key, api_key: '', webhook_key: '', new_signing_secret: false }
     : { name: '', type: types.value[0] || 'telnyx', messaging_profile_id: '', base_url: '', supports_mms: true, handles_opt_out: false, api_key: '', webhook_key: '' }
 }
 
@@ -280,9 +362,10 @@ const saveConnector = async () => {
   formError.value = ''
   try {
     const data = { name: f.name, type: f.type, messaging_profile_id: f.messaging_profile_id, base_url: f.base_url,
-      supports_mms: f.supports_mms, handles_opt_out: f.handles_opt_out, api_key: f.api_key, webhook_key: f.webhook_key }
-    if (f.id) await systemAPI.updateMessagingProvider(f.id, data)
-    else await systemAPI.createMessagingProvider(data)
+      supports_mms: f.supports_mms, handles_opt_out: f.handles_opt_out, api_key: f.api_key, webhook_key: f.webhook_key,
+      new_signing_secret: !!f.new_signing_secret }
+    const res = f.id ? await systemAPI.updateMessagingProvider(f.id, data) : await systemAPI.createMessagingProvider(data)
+    if (res.data?.signing_secret) secret.value = { name: res.data.name, value: res.data.signing_secret }
     connectorForm.value = null
     await load()
   } catch (e) {
@@ -317,6 +400,27 @@ const removeConnector = async (c) => {
     await load()
   } catch (e) {
     loadError.value = errText(e)
+  }
+}
+
+const openRequests = (c) => {
+  requests.value = { connector: c, kind: '', rows: [], loading: true, error: '' }
+  loadRequests('')
+}
+
+const loadRequests = async (kind) => {
+  const r = requests.value
+  if (!r) return
+  r.kind = kind
+  r.loading = true
+  r.error = ''
+  try {
+    const res = await systemAPI.messagingProviderRequests(r.connector.id, kind ? { kind } : {})
+    r.rows = Array.isArray(res.data) ? res.data : []
+  } catch (e) {
+    r.error = 'Could not load the requests: ' + errText(e)
+  } finally {
+    r.loading = false
   }
 }
 
@@ -400,6 +504,22 @@ const removeNumber = async (n) => {
 .mc-more { display: flex; flex-direction: column; gap: var(--spacing-3); }
 .mc-more[open] { gap: var(--spacing-4); }
 .mc-more summary { cursor: pointer; color: var(--text-secondary); font-size: var(--text-sm); }
+.mc-secret { border: 1px solid var(--status-good-subtle); background: var(--status-good-bg); border-radius: var(--radius-md); padding: var(--spacing-3) var(--spacing-4); display: flex; flex-direction: column; gap: var(--spacing-2); margin-bottom: var(--spacing-3); }
+.mc-secret p { margin: 0; font-size: var(--text-sm); color: var(--text-secondary); max-width: 75ch; }
+.mc-secret-row { display: flex; gap: var(--spacing-2); align-items: center; }
+.mc-secret-value { flex: 1; min-width: 0; overflow-wrap: anywhere; background: var(--bg-card); border: 1px solid var(--border-light); border-radius: var(--radius-sm); padding: var(--spacing-2) var(--spacing-3); }
+.mc-link { align-self: flex-start; border: 0; background: none; padding: 0; color: var(--primary); cursor: pointer; font-size: var(--text-sm); }
+.mc-req-modal { width: min(880px, 96vw); max-width: none; }
+.mc-req-bar { display: flex; justify-content: space-between; align-items: center; gap: var(--spacing-3); flex-wrap: wrap; }
+.mc-req-note { margin: calc(-1 * var(--spacing-2)) 0 0; }
+.mc-seg { display: inline-flex; border: 1px solid var(--border-light); border-radius: var(--radius-md); overflow: hidden; }
+.mc-seg-btn { border: 0; background: var(--bg-card); padding: var(--spacing-1) var(--spacing-3); font-size: var(--text-sm); color: var(--text-secondary); cursor: pointer; }
+.mc-seg-btn + .mc-seg-btn { border-left: 1px solid var(--border-light); }
+.mc-seg-btn[aria-pressed="true"] { background: var(--primary); color: var(--text-on-primary, #fff); }
+.mc-req-table td { font-size: var(--text-sm); vertical-align: top; }
+.mc-nowrap { white-space: nowrap; }
+.mc-nums code { font-size: var(--text-sm); }
+.mc-req-detail { margin-left: var(--spacing-2); overflow-wrap: anywhere; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 @media (max-width: 640px) {
   .mc-urls div { grid-template-columns: 1fr; gap: var(--spacing-1); }

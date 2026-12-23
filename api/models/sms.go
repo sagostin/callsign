@@ -159,12 +159,13 @@ type MessagingProvider struct {
 	// Phone numbers associated with this provider
 	PhoneNumbers pq.StringArray `json:"phone_numbers" gorm:"type:text[]"`
 
-	// Rate limiting
 	// HandlesOptOut: the carrier answers STOP, START and HELP itself, so
 	// CallSign records opt-outs but sends no replies of its own.
-	HandlesOptOut      bool `json:"handles_opt_out" gorm:"default:false"`
-	RateLimitPerSecond int  `json:"rate_limit_per_second" gorm:"default:10"`
-	RateLimitPerMinute int  `json:"rate_limit_per_minute" gorm:"default:100"`
+	HandlesOptOut bool `json:"handles_opt_out" gorm:"default:false"`
+
+	// Rate limiting
+	RateLimitPerSecond int `json:"rate_limit_per_second" gorm:"default:10"`
+	RateLimitPerMinute int `json:"rate_limit_per_minute" gorm:"default:100"`
 
 	// Status
 	Enabled bool `json:"enabled" gorm:"default:true"`
@@ -189,6 +190,9 @@ const (
 	ProviderNexmo      = "nexmo"
 	ProviderVonage     = "vonage"
 	ProviderCustom     = "custom"
+	// ProviderCallSignHTTP: CallSign's own JSON format over HTTPS, for
+	// any gateway or shim (docs/MESSAGING_CONNECTORS_DESIGN.md §3).
+	ProviderCallSignHTTP = "callsign_http"
 )
 
 // Chatplan represents a chatplan routing rule (SMS dialplan)

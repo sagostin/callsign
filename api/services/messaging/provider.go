@@ -41,6 +41,11 @@ type SendRequest struct {
 	Body      string      `json:"body"`       // Message text
 	MediaURLs []string    `json:"media_urls"` // MMS media URLs
 	Media     []MediaItem `json:"media"`      // MMS media items (if uploading)
+	// Ref is CallSign's ID for the send (the queue item's UUID), the same
+	// on every retry; TenantID is whose text it is. Adapters may pass them
+	// on (the HTTP connector does).
+	Ref      string `json:"ref,omitempty"`
+	TenantID uint   `json:"tenant_id,omitempty"`
 }
 
 // MediaItem represents a single media attachment
