@@ -152,6 +152,8 @@
               <input id="mc-base" v-model.trim="connectorForm.base_url" class="input-field" placeholder="The carrier's own" />
             </div>
             <label class="form-check"><input type="checkbox" v-model="connectorForm.supports_mms" /> Sends MMS</label>
+            <label class="form-check"><input type="checkbox" v-model="connectorForm.handles_opt_out" /> The carrier answers STOP, START and HELP itself</label>
+            <div class="ff-hint">CallSign still records who opted out and blocks texts to them; it just doesn't send its own replies.</div>
           </details>
           <p v-if="formError" class="ff-error" role="alert">{{ formError }}</p>
         </div>
@@ -268,8 +270,8 @@ const openConnector = (c) => {
   formError.value = ''
   connectorForm.value = c
     ? { id: c.id, name: c.name, type: c.type, messaging_profile_id: c.messaging_profile_id, base_url: c.base_url,
-        supports_mms: c.supports_mms, has_api_key: c.has_api_key, has_webhook_key: c.has_webhook_key, api_key: '', webhook_key: '' }
-    : { name: '', type: types.value[0] || 'telnyx', messaging_profile_id: '', base_url: '', supports_mms: true, api_key: '', webhook_key: '' }
+        supports_mms: c.supports_mms, handles_opt_out: !!c.handles_opt_out, has_api_key: c.has_api_key, has_webhook_key: c.has_webhook_key, api_key: '', webhook_key: '' }
+    : { name: '', type: types.value[0] || 'telnyx', messaging_profile_id: '', base_url: '', supports_mms: true, handles_opt_out: false, api_key: '', webhook_key: '' }
 }
 
 const saveConnector = async () => {
@@ -278,7 +280,7 @@ const saveConnector = async () => {
   formError.value = ''
   try {
     const data = { name: f.name, type: f.type, messaging_profile_id: f.messaging_profile_id, base_url: f.base_url,
-      supports_mms: f.supports_mms, api_key: f.api_key, webhook_key: f.webhook_key }
+      supports_mms: f.supports_mms, handles_opt_out: f.handles_opt_out, api_key: f.api_key, webhook_key: f.webhook_key }
     if (f.id) await systemAPI.updateMessagingProvider(f.id, data)
     else await systemAPI.createMessagingProvider(data)
     connectorForm.value = null

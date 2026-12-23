@@ -86,6 +86,9 @@ func (h *Handler) SendMessage(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Send from one of this tenant's SMS numbers"})
 	}
+	if err := h.MsgManager.CheckSend(tenantID, dest.DestinationNumber, req.To); err != nil {
+		return sendRefused(c, err)
+	}
 
 	msg := models.Message{
 		TenantID: tenantID, Direction: "outbound", Status: models.MsgStatusPending, Type: "sms",
@@ -104,10 +107,25 @@ func (h *Handler) SendMessage(c *fiber.Ctx) error {
 	}
 	if err := h.MsgManager.Send(messaging.Outbound{TenantID: tenantID, From: msg.From, To: msg.To, Body: req.Body, MessageID: &msg.ID}); err != nil {
 		h.DB.Model(&msg).Updates(map[string]interface{}{"status": models.MsgStatusFailed, "error_message": err.Error()})
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Could not queue the message"})
+		return sendRefused(c, err)
 	}
 
 	return c.Status(http.StatusCreated).JSON(msg)
+}
+
+// sendRefused answers a send that messaging refused: an opt-out (422),
+// the plan's limit (429), or anything else (500).
+func sendRefused(c *fiber.Ctx, err error) error {
+	var le *messaging.LimitError
+	switch {
+	case errors.Is(err, messaging.ErrOptedOut):
+		return c.Status(http.StatusUnprocessableEntity).JSON(fiber.Map{"error": "This person texted STOP to this number, so texts to them are blocked. They can text START to get texts again.", "code": "opted_out"})
+	case errors.As(err, &le):
+		return c.Status(http.StatusTooManyRequests).JSON(fiber.Map{"error": le.Error(), "code": "limit_exceeded"})
+	case errors.Is(err, messaging.ErrNoConnector):
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "No messaging connector can send from this number. Ask your provider to set one up."})
+	}
+	return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Could not queue the message"})
 }
 
 // =====================
@@ -550,6 +568,24 @@ func (h *Handler) SendChatMessage(c *fiber.Ctx) error {
 	msg.TenantID = tenantID
 	msg.ThreadID = threadID
 
+	// A reply in a texting thread (the shared inbox) goes out as a text.
+	texting := (thread.Channel == models.ChannelSMS || thread.Channel == models.ChannelMMS) && thread.RemoteNumber != ""
+	if texting {
+		if msg.SenderType == "" || msg.SenderType == "contact" {
+			msg.SenderType = "extension"
+		}
+		if strings.TrimSpace(msg.Body) == "" {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Enter a message"})
+		}
+		if h.MsgManager == nil {
+			return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Messaging isn't set up"})
+		}
+		if err := h.MsgManager.CheckSend(tenantID, thread.LocalNumber, thread.RemoteNumber); err != nil {
+			return sendRefused(c, err)
+		}
+		msg.Status = models.MsgStatusPending
+	}
+
 	if err := h.DB.Create(&msg).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -557,7 +593,70 @@ func (h *Handler) SendChatMessage(c *fiber.Ctx) error {
 	// Update thread's last message time
 	h.DB.Model(&thread).Update("last_message_at", msg.CreatedAt)
 
+	if texting {
+		if err := h.MsgManager.Send(messaging.Outbound{TenantID: tenantID, From: thread.LocalNumber, To: thread.RemoteNumber, Body: msg.Body, ChatMessageID: &msg.ID}); err != nil {
+			h.DB.Model(&msg).Update("status", models.MsgStatusFailed)
+			return sendRefused(c, err)
+		}
+	}
+
 	return c.Status(http.StatusCreated).JSON(msg)
+}
+
+// ListOptOuts lists the people who texted STOP to the tenant's numbers.
+// GET /api/messaging/opt-outs?number=
+func (h *Handler) ListOptOuts(c *fiber.Ctx) error {
+	q := h.DB.Where("tenant_id = ?", middleware.GetTenantID(c))
+	if n := strings.TrimSpace(c.Query("number")); n != "" {
+		q = q.Where("number IN ?", messaging.NumberCandidates(n))
+	}
+	var rows []models.MessagingOptOut
+	q.Order("created_at DESC").Limit(500).Find(&rows)
+	return c.JSON(fiber.Map{"data": rows})
+}
+
+// DeleteOptOut lets texts to a person through again; only for when they
+// asked by some other means. DELETE /api/messaging/opt-outs/:id
+func (h *Handler) DeleteOptOut(c *fiber.Ctx) error {
+	res := h.DB.Where("id = ? AND tenant_id = ?", c.Params("id"), middleware.GetTenantID(c)).Delete(&models.MessagingOptOut{})
+	if res.RowsAffected == 0 {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Opt-out not found"})
+	}
+	return c.SendStatus(http.StatusNoContent)
+}
+
+// GetMessagingSettings: GET /api/messaging/settings
+func (h *Handler) GetMessagingSettings(c *fiber.Ctx) error {
+	tenantID := middleware.GetTenantID(c)
+	var stored models.MessagingSettings
+	s := models.DefaultMessagingSettings()
+	if h.DB.Where("tenant_id = ?", tenantID).First(&stored).Error == nil {
+		s = stored
+	}
+	return c.JSON(fiber.Map{"data": s, "defaults": models.DefaultMessagingSettings(), "usage": messaging.UsageOf(h.DB, tenantID, time.Now())})
+}
+
+// UpdateMessagingSettings: PUT /api/messaging/settings. An empty reply
+// uses the default wording.
+func (h *Handler) UpdateMessagingSettings(c *fiber.Ctx) error {
+	tenantID := middleware.GetTenantID(c)
+	var in models.MessagingSettings
+	if err := c.BodyParser(&in); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+	for _, r := range []*string{&in.StopReply, &in.StartReply, &in.HelpReply} {
+		*r = strings.TrimSpace(*r)
+		if len([]rune(*r)) > 320 {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Keep each reply to 320 characters (two texts)"})
+		}
+	}
+	var s models.MessagingSettings
+	h.DB.Where("tenant_id = ?", tenantID).First(&s)
+	s.TenantID, s.AutoReplies, s.StopReply, s.StartReply, s.HelpReply = tenantID, in.AutoReplies, in.StopReply, in.StartReply, in.HelpReply
+	if err := h.DB.Save(&s).Error; err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Could not save the settings"})
+	}
+	return c.JSON(fiber.Map{"data": s})
 }
 
 func (h *Handler) ListChatRooms(c *fiber.Ctx) error {

@@ -49,7 +49,7 @@
         <h4>Limits</h4>
         <p class="text-muted text-sm module-help">Leave a limit empty for unlimited. Creating more than the limit is refused.</p>
         <div class="form-row three">
-          <div v-for="l in LIMITS" :key="l.key" class="form-group">
+          <div v-for="l in ALL_LIMITS" :key="l.key" class="form-group">
             <label :for="'lim-' + l.key">{{ l.label }}</label>
             <input :id="'lim-' + l.key" v-model="activeProfile[l.key]" type="number" min="0" class="input-field" placeholder="Unlimited" />
           </div>
@@ -142,6 +142,13 @@ const LIMITS = [
   { key: 'max_voicemail_boxes', label: 'Voicemail boxes' },
   { key: 'max_fax_servers', label: 'Fax servers' },
 ]
+// Texts the tenant may send, each counted once whatever its length.
+const TEXT_LIMITS = [
+  { key: 'max_texts_minute', label: 'Texts a minute' },
+  { key: 'max_texts_day', label: 'Texts a day' },
+  { key: 'max_texts_month', label: 'Texts a month' },
+]
+const ALL_LIMITS = [...LIMITS, ...TEXT_LIMITS]
 const fmtLimit = (v) => (v === undefined || v === null || v < 0 ? '∞' : v)
 
 const profiles = ref([])
@@ -152,7 +159,7 @@ const saving = ref(false)
 
 const defaultProfile = () => {
   const p = { name: '', recording_storage_gb: 10, recording_retention_days: 90 }
-  for (const l of LIMITS) p[l.key] = ''
+  for (const l of ALL_LIMITS) p[l.key] = ''
   return p
 }
 
@@ -194,7 +201,7 @@ const transformProfile = (p) => ({ ...p, tenantCount: p.tenant_count || 0 })
 
 const toForm = (p) => {
   const f = { id: p.id, name: p.name, recording_storage_gb: p.recording_storage_gb, recording_retention_days: p.recording_retention_days }
-  for (const l of LIMITS) f[l.key] = p[l.key] === undefined || p[l.key] < 0 ? '' : p[l.key]
+  for (const l of ALL_LIMITS) f[l.key] = p[l.key] === undefined || p[l.key] < 0 ? '' : p[l.key]
   return f
 }
 
@@ -206,7 +213,7 @@ const transformForAPI = (f) => {
     recording_storage_gb: Number(f.recording_storage_gb) || 0,
     recording_retention_days: Number(f.recording_retention_days) || 90,
   }
-  for (const l of LIMITS) {
+  for (const l of ALL_LIMITS) {
     const v = f[l.key]
     out[l.key] = v === '' || v === null || v === undefined || Number(v) < 0 ? -1 : Number(v)
   }

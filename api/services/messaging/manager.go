@@ -73,6 +73,9 @@ type Outbound struct {
 	Media         []MediaItem
 	MessageID     *uint // the Message (SMS) it sends, if any
 	ChatMessageID *uint // or the ChatMessage
+	// AutoReply: an automatic answer to a keyword (STOP, HELP), sent
+	// despite an opt-out or the plan's limits.
+	AutoReply bool
 }
 
 // Send queues a message from one of the tenant's SMS numbers. The
@@ -83,6 +86,16 @@ func (m *Manager) Send(o Outbound) error {
 		return err
 	}
 	to := E164(m.DB, o.TenantID, o.To)
+	// Automatic replies (STOP confirmations, HELP) go whatever the
+	// opt-out and the plan say: they answer the person's own text.
+	if !o.AutoReply {
+		if OptedOut(m.DB, o.TenantID, dest.DestinationNumber, to) {
+			return ErrOptedOut
+		}
+		if err := checkLimits(m.DB, o.TenantID, time.Now()); err != nil {
+			return err
+		}
+	}
 	for i, item := range o.Media {
 		if len(item.Data) > 0 && m.Transcoder.NeedsTranscoding(item.Data, item.ContentType) {
 			result, err := m.Transcoder.Transcode(item.Data, item.ContentType)
@@ -94,7 +107,19 @@ func (m *Manager) Send(o Outbound) error {
 			o.Media[i].ContentType = result.ContentType
 		}
 	}
-	return m.Queue.Enqueue(o.TenantID, providerID, dest.DestinationNumber, to, o.Body, len(o.Media) > 0, o.MessageID, o.ChatMessageID)
+	return m.Queue.enqueue(models.MessageQueueItem{TenantID: o.TenantID, ProviderID: providerID, FromNumber: dest.DestinationNumber, ToNumber: to,
+		Body: o.Body, HasMedia: len(o.Media) > 0, MessageID: o.MessageID, ChatMessageID: o.ChatMessageID, AutoReply: o.AutoReply})
+}
+
+// CheckSend reports why a send from one of the tenant's numbers to a
+// person would be refused: they opted out, or the plan's limit is
+// reached. Send checks again; this lets callers refuse before storing
+// anything.
+func (m *Manager) CheckSend(tenantID uint, from, to string) error {
+	if OptedOut(m.DB, tenantID, E164(m.DB, tenantID, from), E164(m.DB, tenantID, to)) {
+		return ErrOptedOut
+	}
+	return checkLimits(m.DB, tenantID, time.Now())
 }
 
 // SendMessage queues a message (for callers without a stored message,
@@ -205,6 +230,7 @@ func (m *Manager) routeInbound(conn *models.MessagingProvider, toNumber, fromNum
 	// The sender as E.164 in the tenant's country, so one person is one
 	// conversation however the carrier wrote the number.
 	fromNumber = E164(m.DB, tenantID, fromNumber)
+	m.handleKeyword(conn, tenantID, toNumber, fromNumber, body)
 
 	// Resolve contact from phone number
 	var contact models.Contact

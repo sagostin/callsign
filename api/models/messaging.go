@@ -57,6 +57,9 @@ type MessageQueueItem struct {
 	ToNumber   string `json:"to_number" gorm:"not null;index:idx_mqi_conversation,priority:3"`
 	Body       string `json:"body" gorm:"type:text"`
 	HasMedia   bool   `json:"has_media" gorm:"default:false"`
+	// AutoReply: CallSign's answer to STOP, START or HELP. It doesn't
+	// count toward the tenant's plan.
+	AutoReply bool `json:"auto_reply" gorm:"default:false"`
 
 	// Delivery status
 	Status      string `json:"status" gorm:"default:'pending'"` // pending, processing, sent, delivered, failed, retry

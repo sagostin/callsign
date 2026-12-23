@@ -22,6 +22,7 @@ const (
 	MessageReceived = "message.received"
 	MessageSent     = "message.sent"
 	MessageStatus   = "message.status"
+	MessageOptOut   = "message.opt_out"
 	TestPing        = "test.ping"
 )
 
@@ -33,6 +34,7 @@ var Catalogue = []struct {
 	{MessageReceived, "A text or picture message arrived on one of your numbers."},
 	{MessageSent, "The carrier accepted a message you sent."},
 	{MessageStatus, "A sent message was delivered, or failed."},
+	{MessageOptOut, "Someone texted STOP (or START) to one of your numbers."},
 }
 
 // Envelope is what receivers get.
