@@ -1,335 +1,209 @@
 <template>
-  <div class="messaging-providers-page">
+  <div class="mc">
     <div class="view-header">
       <div class="header-content">
-        <h2>Messaging Providers</h2>
-        <p class="text-muted text-sm">Configure SMS/MMS providers, number matching rules, and transformations.</p>
+        <h2>Messaging</h2>
+        <p class="text-muted text-sm">
+          Connectors link CallSign to carrier accounts for SMS and MMS. Numbers given to a tenant turn on texting for that
+          tenant's DID.
+        </p>
       </div>
       <div class="header-actions">
-        <button class="btn-primary" @click="showAddModal = true">
-          <PlusIcon class="btn-icon" /> Add Provider
+        <button v-if="tab === 'connectors'" class="btn btn-primary" @click="openConnector()">
+          <PlusIcon class="btn-icon" /> Add connector
+        </button>
+        <button v-else class="btn btn-primary" :disabled="!connectors.length" @click="openNumber()">
+          <PlusIcon class="btn-icon" /> Add number
         </button>
       </div>
     </div>
 
-    <!-- Tabs -->
-    <div class="tabs">
-      <button class="tab" :class="{ active: activeTab === 'providers' }" @click="activeTab = 'providers'">
-        <ServerIcon class="tab-icon" /> Providers
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" :aria-selected="tab === 'connectors'" :class="{ active: tab === 'connectors' }" @click="tab = 'connectors'">
+        <ServerIcon class="tab-icon" /> Connectors
       </button>
-      <button class="tab" :class="{ active: activeTab === 'routing' }" @click="activeTab = 'routing'">
-        <GitMergeIcon class="tab-icon" /> Number Routing
-      </button>
-      <button class="tab" :class="{ active: activeTab === 'transformations' }" @click="activeTab = 'transformations'">
-        <WrenchIcon class="tab-icon" /> Transformations
+      <button class="tab" role="tab" :aria-selected="tab === 'numbers'" :class="{ active: tab === 'numbers' }" @click="tab = 'numbers'">
+        <HashIcon class="tab-icon" /> Numbers
       </button>
     </div>
 
-    <!-- PROVIDERS TAB -->
-    <div class="tab-content" v-if="activeTab === 'providers'">
-      <div class="providers-grid">
-        <div class="provider-card" v-for="provider in providers" :key="provider.id" :class="{ default: provider.isDefault, disabled: !provider.enabled }">
-          <div class="provider-header">
-            <div class="provider-logo" :class="provider.type">
-              {{ provider.name.charAt(0) }}
-            </div>
-            <div class="provider-info">
-              <h4>{{ provider.name }}</h4>
-              <span class="provider-type">{{ provider.type }}</span>
-            </div>
-            <div class="provider-status">
-              <span class="status-dot" :class="{ online: provider.enabled && provider.status === 'connected', offline: !provider.enabled }"></span>
-              <span class="status-text">{{ provider.enabled ? provider.status : 'Disabled' }}</span>
-            </div>
-          </div>
+    <div v-if="loadError" class="mc-error" role="alert">{{ loadError }}</div>
 
-          <div class="provider-details">
-            <div class="detail-row">
-              <span class="label">Account SID</span>
-              <span class="value mono">{{ provider.accountSid }}</span>
-            </div>
-            <div class="detail-row">
-              <span class="label">Numbers</span>
-              <span class="value">{{ provider.numbers.length }} assigned</span>
-            </div>
-            <div class="detail-row">
-              <span class="label">Messages Today</span>
-              <span class="value">{{ provider.messagesToday }}</span>
-            </div>
+    <!-- CONNECTORS -->
+    <section v-else-if="tab === 'connectors'">
+      <p v-if="loaded && !connectors.length" class="mc-empty">
+        No connectors yet. Add one with your carrier account's API key, then point the carrier's webhooks at the URLs it shows.
+      </p>
+      <article v-for="c in connectors" :key="c.id" class="mc-card" :class="{ off: !c.enabled }">
+        <header class="mc-card-head">
+          <div>
+            <h3>{{ c.name }}</h3>
+            <span class="mc-type">{{ typeLabel(c.type) }}</span>
           </div>
-
-          <div class="provider-badges">
-            <span class="badge default" v-if="provider.isDefault">Default</span>
-            <span class="badge failover" v-if="provider.isFailover">Failover</span>
+          <div class="mc-badges">
+            <span v-if="c.is_default" class="badge badge-info">Default</span>
+            <span v-if="!c.enabled" class="badge badge-neutral">Off</span>
+            <span v-else-if="c.ready" class="badge badge-good">Ready</span>
+            <span v-else class="badge badge-warn">Needs setup</span>
           </div>
+        </header>
+        <p v-if="c.enabled && c.problem" class="mc-problem">{{ sentence(c.problem) }}</p>
 
-          <div class="provider-actions">
-            <button class="action-btn" @click="editProvider(provider)" title="Edit">
-              <EditIcon class="icon-sm" />
-            </button>
-            <button class="action-btn" @click="testProvider(provider)" title="Test">
-              <SendIcon class="icon-sm" />
-            </button>
-            <button class="action-btn" @click="toggleProvider(provider)" :title="provider.enabled ? 'Disable' : 'Enable'">
-              <PowerIcon class="icon-sm" :class="{ enabled: provider.enabled }" />
-            </button>
-            <button class="action-btn danger" @click="deleteProvider(provider)" title="Delete" v-if="!provider.isDefault">
-              <TrashIcon class="icon-sm" />
-            </button>
+        <dl class="mc-urls">
+          <div>
+            <dt>Inbound messages</dt>
+            <dd><code :title="url(c.inbound_url)">{{ url(c.inbound_url) }}</code>
+              <button class="btn btn-secondary btn-sm" @click="copy(url(c.inbound_url))">{{ copied === url(c.inbound_url) ? 'Copied' : 'Copy' }}</button></dd>
           </div>
-        </div>
-
-        <!-- Add New Card -->
-        <div class="provider-card add-new" @click="showAddModal = true">
-          <PlusCircleIcon class="add-icon" />
-          <span>Add Provider</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- NUMBER MANAGEMENT TAB -->
-    <div class="tab-content" v-else-if="activeTab === 'routing'">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-        <p class="panel-desc" style="margin-bottom: 0;">Phone numbers assigned to providers. Inbound routing is carrier-agnostic — outbound uses provider association.</p>
-        <button class="btn-secondary" @click="showNumberModal = true"><PlusIcon class="btn-icon" /> Add Number</button>
-      </div>
-
-      <div class="routing-rules" v-if="messagingNumbers.length">
-        <div class="rule-item" v-for="num in messagingNumbers" :key="num.id">
-          <div class="rule-pattern">
-            <code>{{ num.phone_number }}</code>
+          <div>
+            <dt>Delivery reports</dt>
+            <dd><code :title="url(c.status_url)">{{ url(c.status_url) }}</code>
+              <button class="btn btn-secondary btn-sm" @click="copy(url(c.status_url))">{{ copied === url(c.status_url) ? 'Copied' : 'Copy' }}</button></dd>
           </div>
-          <div class="rule-arrow">→</div>
-          <div class="rule-provider">
-            <span class="provider-badge" :class="num.provider?.type">{{ num.provider?.name || 'Unknown' }}</span>
-          </div>
-          <div class="rule-description">
-            {{ num.friendly_name || '' }}
-            <span v-if="num.sms_enabled" style="margin-left: 6px; font-size: 10px; background: #dcfce7; color: #16a34a; padding: 2px 6px; border-radius: 3px;">SMS</span>
-            <span v-if="num.mms_enabled" style="margin-left: 4px; font-size: 10px; background: #dbeafe; color: #2563eb; padding: 2px 6px; border-radius: 3px;">MMS</span>
-          </div>
-          <div class="rule-actions">
-            <button class="action-btn" @click="editNumber(num)"><EditIcon class="icon-sm" /></button>
-            <button class="action-btn danger" @click="deleteNumber(num)"><TrashIcon class="icon-sm" /></button>
-          </div>
-        </div>
-      </div>
-      <div v-else class="panel-desc" style="text-align:center; padding: 40px;">No messaging numbers configured. Click "Add Number" to assign a number to a provider.</div>
-    </div>
+        </dl>
 
-    <!-- TRANSFORMATIONS TAB -->
-    <div class="tab-content" v-else-if="activeTab === 'transformations'">
-      <p class="panel-desc">Transform numbers before sending to providers (e.g., add country codes, strip prefixes).</p>
-
-      <div class="transform-groups">
-        <div class="transform-group">
-          <h4>Outbound Transformations</h4>
-          <p class="help-text">Applied to destination numbers before sending.</p>
-          
-          <div class="transform-list">
-            <div class="transform-item" v-for="t in outboundTransforms" :key="t.id">
-              <div class="transform-pattern">
-                <code>{{ t.match }}</code>
-              </div>
-              <div class="transform-arrow">→</div>
-              <div class="transform-result">
-                <code>{{ t.replace }}</code>
-              </div>
-              <div class="transform-desc">{{ t.description }}</div>
-              <div class="transform-actions">
-                <button class="action-btn" @click="editTransform(t)"><EditIcon class="icon-sm" /></button>
-                <button class="action-btn danger" @click="deleteTransform(t)"><TrashIcon class="icon-sm" /></button>
-              </div>
-            </div>
+        <footer class="mc-card-foot">
+          <span class="text-muted text-sm">{{ c.numbers }} {{ c.numbers === 1 ? 'number' : 'numbers' }}</span>
+          <div class="mc-actions">
+            <button v-if="!c.is_default && c.enabled" class="btn btn-secondary btn-sm" @click="makeDefault(c)">Make default</button>
+            <button class="btn btn-secondary btn-sm" @click="openConnector(c)">Edit</button>
+            <button class="btn btn-secondary btn-sm" @click="toggle(c)">{{ c.enabled ? 'Turn off' : 'Turn on' }}</button>
+            <button class="btn btn-secondary btn-sm mc-danger" :disabled="c.numbers > 0" :title="c.numbers > 0 ? 'Move its numbers first' : ''" @click="removeConnector(c)">Delete</button>
           </div>
-          
-          <button class="btn-link add-transform" @click="addTransform('outbound')">
-            <PlusIcon class="icon-sm" /> Add Outbound Transform
-          </button>
-        </div>
+        </footer>
+      </article>
+      <p v-if="connectors.length" class="mc-note text-sm text-muted">
+        A number sends through its own connector when it has one, otherwise through the default. Old installs can keep the
+        carrier pointed at <code>/api/webhooks/telnyx/inbound</code> and <code>/status</code>, which go to the first Telnyx connector.
+      </p>
+    </section>
 
-        <div class="transform-group">
-          <h4>Inbound Transformations</h4>
-          <p class="help-text">Applied to incoming sender numbers.</p>
-          
-          <div class="transform-list">
-            <div class="transform-item" v-for="t in inboundTransforms" :key="t.id">
-              <div class="transform-pattern">
-                <code>{{ t.match }}</code>
-              </div>
-              <div class="transform-arrow">→</div>
-              <div class="transform-result">
-                <code>{{ t.replace }}</code>
-              </div>
-              <div class="transform-desc">{{ t.description }}</div>
-              <div class="transform-actions">
-                <button class="action-btn" @click="editTransform(t)"><EditIcon class="icon-sm" /></button>
-                <button class="action-btn danger" @click="deleteTransform(t)"><TrashIcon class="icon-sm" /></button>
-              </div>
-            </div>
-          </div>
-          
-          <button class="btn-link add-transform" @click="addTransform('inbound')">
-            <PlusIcon class="icon-sm" /> Add Inbound Transform
-          </button>
-        </div>
-      </div>
-    </div>
+    <!-- NUMBERS -->
+    <section v-else>
+      <p v-if="loaded && !numbers.length" class="mc-empty">
+        No numbers yet. Add the numbers your carrier account holds and give each to a tenant. The tenant's DID is created
+        or updated to text through the number's connector.
+      </p>
+      <table v-else-if="numbers.length" class="mc-table">
+        <thead>
+          <tr><th>Number</th><th>Connector</th><th>Tenant</th><th>Texting</th><th><span class="sr-only">Actions</span></th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="n in numbers" :key="n.id">
+            <td><code>{{ n.phone_number }}</code><div v-if="n.friendly_name" class="text-sm text-muted">{{ n.friendly_name }}</div></td>
+            <td>{{ n.provider?.name || '—' }}</td>
+            <td>{{ tenantName(n.tenant_id) }}</td>
+            <td>
+              <span v-if="!n.enabled || !n.sms_enabled" class="badge badge-neutral">Off</span>
+              <template v-else><span class="badge badge-good">SMS</span> <span v-if="n.mms_enabled" class="badge badge-good">MMS</span></template>
+            </td>
+            <td class="mc-row-actions">
+              <button class="btn btn-secondary btn-sm" @click="openNumber(n)">Edit</button>
+              <button class="btn btn-secondary btn-sm mc-danger" @click="removeNumber(n)">Delete</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
 
-    <!-- ADD/EDIT PROVIDER MODAL -->
-    <div v-if="showAddModal" class="modal-overlay" @click.self="closeModal">
-      <div class="modal-card wide">
+    <!-- CONNECTOR DIALOG -->
+    <div v-if="connectorForm" class="modal-overlay" @click.self="connectorForm = null">
+      <div class="modal cs-form" role="dialog" aria-modal="true" aria-labelledby="mc-cdlg">
         <div class="modal-header">
-          <h3>{{ editingProvider ? 'Edit Provider' : 'Add Messaging Provider' }}</h3>
-          <button class="btn-icon" @click="closeModal"><XIcon class="icon-sm" /></button>
-        </div>
-        
-        <div class="modal-body">
-          <div class="form-row">
-            <div class="form-group">
-              <label>Provider Name *</label>
-              <input v-model="providerForm.name" class="input-field" placeholder="Primary Twilio">
-            </div>
-            <div class="form-group">
-              <label>Provider Type *</label>
-              <select v-model="providerForm.type" class="input-field">
-                <option value="twilio">Twilio</option>
-                <option value="bandwidth">Bandwidth</option>
-                <option value="telnyx">Telnyx</option>
-                <option value="plivo">Plivo</option>
-                <option value="vonage">Vonage</option>
-                <option value="signalwire">SignalWire</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="form-row">
-            <div class="form-group">
-              <label>Account SID / API Key *</label>
-              <input v-model="providerForm.accountSid" class="input-field" placeholder="ACxxxxxxxx">
-            </div>
-            <div class="form-group">
-              <label>Auth Token / Secret *</label>
-              <input v-model="providerForm.authToken" type="password" class="input-field">
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label>Webhook URL</label>
-            <div class="readonly-field">
-              <code>https://api.callsign.io/webhooks/sms/{{ providerForm.name?.toLowerCase().replace(' ', '_') || 'provider' }}</code>
-              <button class="btn-small" @click="copyWebhook">Copy</button>
-            </div>
-          </div>
-
-          <div class="form-divider"></div>
-
-          <div class="form-row">
-            <div class="form-group">
-              <label class="checkbox-row">
-                <input type="checkbox" v-model="providerForm.isDefault">
-                <span>Set as Default Provider</span>
-              </label>
-            </div>
-            <div class="form-group">
-              <label class="checkbox-row">
-                <input type="checkbox" v-model="providerForm.isFailover">
-                <span>Use as Failover</span>
-              </label>
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label>Assigned Numbers</label>
-            <p class="help-text">Select which numbers use this provider for outbound messaging.</p>
-            <div class="number-checkboxes">
-              <label class="checkbox-item" v-for="num in availableNumbers" :key="num.id">
-                <input type="checkbox" :value="num.id" v-model="providerForm.numbers">
-                <span>{{ num.number }} <small>{{ num.label }}</small></span>
-              </label>
-            </div>
-          </div>
-        </div>
-
-        <div class="modal-actions">
-          <button class="btn-secondary" @click="closeModal">Cancel</button>
-          <button class="btn-primary" @click="saveProvider" :disabled="!canSave || saving">
-            {{ saving ? 'Saving...' : (editingProvider ? 'Save Changes' : 'Add Provider') }}
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- ADD/EDIT NUMBER MODAL -->
-    <div v-if="showNumberModal" class="modal-overlay" @click.self="showNumberModal = false">
-      <div class="modal-card">
-        <div class="modal-header">
-          <h3>{{ editingNumber ? 'Edit Number' : 'Add Messaging Number' }}</h3>
-          <button class="btn-icon" @click="showNumberModal = false; editingNumber = null"><XIcon class="icon-sm" /></button>
+          <h3 id="mc-cdlg" class="modal-title">{{ connectorForm.id ? 'Edit connector' : 'Add connector' }}</h3>
+          <button class="btn-icon" aria-label="Close" @click="connectorForm = null"><XIcon class="icon-sm" /></button>
         </div>
         <div class="modal-body">
-          <div class="form-group">
-            <label>Phone Number *</label>
-            <input v-model="numberForm.phone_number" class="input-field" placeholder="+15551234567" />
+          <div class="ff">
+            <label class="ff-label" for="mc-name">Name</label>
+            <input id="mc-name" v-model.trim="connectorForm.name" class="input-field" placeholder="Main carrier account" />
           </div>
-          <div class="form-group">
-            <label>Provider *</label>
-            <select v-model="numberForm.provider_id" class="input-field">
-              <option :value="null" disabled>Select a provider</option>
-              <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name }}</option>
+          <div class="ff">
+            <label class="ff-label" for="mc-type">Carrier</label>
+            <select id="mc-type" v-model="connectorForm.type" class="input-field" :disabled="!!connectorForm.id">
+              <option v-for="t in types" :key="t" :value="t">{{ typeLabel(t) }}</option>
             </select>
           </div>
-          <div class="form-group">
-            <label>Friendly Name</label>
-            <input v-model="numberForm.friendly_name" class="input-field" placeholder="Main Office Line" />
+          <div class="ff">
+            <label class="ff-label" for="mc-key">API key</label>
+            <input id="mc-key" v-model="connectorForm.api_key" type="password" class="input-field" autocomplete="new-password"
+              :placeholder="connectorForm.has_api_key ? 'Saved' : ''" aria-describedby="mc-key-hint" />
+            <p id="mc-key-hint" class="ff-hint">
+              {{ connectorForm.has_api_key ? 'Leave empty to keep the saved key.' : 'From the carrier portal. Stored encrypted.' }}
+            </p>
           </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label class="checkbox-row">
-                <input type="checkbox" v-model="numberForm.sms_enabled" />
-                <span>SMS Enabled</span>
-              </label>
-            </div>
-            <div class="form-group">
-              <label class="checkbox-row">
-                <input type="checkbox" v-model="numberForm.mms_enabled" />
-                <span>MMS Enabled</span>
-              </label>
-            </div>
+          <div class="ff">
+            <label class="ff-label" for="mc-prof">Messaging profile ID <span class="ff-opt">optional</span></label>
+            <input id="mc-prof" v-model.trim="connectorForm.messaging_profile_id" class="input-field" autocomplete="off" />
           </div>
+          <div class="ff">
+            <label class="ff-label" for="mc-pub">Public key</label>
+            <input id="mc-pub" v-model.trim="connectorForm.webhook_key" class="input-field" autocomplete="off"
+              :placeholder="connectorForm.has_webhook_key ? 'Saved' : ''" aria-describedby="mc-pub-hint" />
+            <p id="mc-pub-hint" class="ff-hint">
+              The account's public key, used to check that webhooks come from the carrier. Without it, inbound messages and
+              delivery reports are refused.
+            </p>
+          </div>
+          <details class="mc-more">
+            <summary>More</summary>
+            <div class="ff">
+              <label class="ff-label" for="mc-base">API address <span class="ff-opt">optional</span></label>
+              <input id="mc-base" v-model.trim="connectorForm.base_url" class="input-field" placeholder="The carrier's own" />
+            </div>
+            <label class="form-check"><input type="checkbox" v-model="connectorForm.supports_mms" /> Sends MMS</label>
+          </details>
+          <p v-if="formError" class="ff-error" role="alert">{{ formError }}</p>
         </div>
-        <div class="modal-actions">
-          <button class="btn-secondary" @click="showNumberModal = false; editingNumber = null">Cancel</button>
-          <button class="btn-primary" @click="saveNumber" :disabled="!numberForm.phone_number || !numberForm.provider_id">{{ editingNumber ? 'Save' : 'Add Number' }}</button>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" @click="connectorForm = null">Cancel</button>
+          <button class="btn btn-primary" :disabled="saving || !connectorForm.name" @click="saveConnector">
+            {{ saving ? 'Saving…' : connectorForm.id ? 'Save' : 'Add connector' }}
+          </button>
         </div>
       </div>
     </div>
 
-    <!-- ADD/EDIT TRANSFORM MODAL -->
-    <div v-if="showTransformModal" class="modal-overlay" @click.self="showTransformModal = false">
-      <div class="modal-card">
+    <!-- NUMBER DIALOG -->
+    <div v-if="numberForm" class="modal-overlay" @click.self="numberForm = null">
+      <div class="modal cs-form" role="dialog" aria-modal="true" aria-labelledby="mc-ndlg">
         <div class="modal-header">
-          <h3>{{ editingTransform ? 'Edit Transformation' : 'Add Transformation' }}</h3>
-          <button class="btn-icon" @click="showTransformModal = false"><XIcon class="icon-sm" /></button>
+          <h3 id="mc-ndlg" class="modal-title">{{ numberForm.id ? 'Edit number' : 'Add number' }}</h3>
+          <button class="btn-icon" aria-label="Close" @click="numberForm = null"><XIcon class="icon-sm" /></button>
         </div>
         <div class="modal-body">
-          <p class="help-text" style="margin-bottom: 16px;">Transformations use E.164 format by default. Define regex match and replace patterns per carrier.</p>
-          <div class="form-group">
-            <label>Match Pattern (Regex)</label>
-            <input v-model="transformForm.match" class="input-field" placeholder="^\+?1?(\d{10})$" />
+          <div class="ff">
+            <label class="ff-label" for="mc-num">Number</label>
+            <input id="mc-num" v-model.trim="numberForm.phone_number" class="input-field" placeholder="+1 555 123 4567" aria-describedby="mc-num-hint" />
+            <p id="mc-num-hint" class="ff-hint">With + and the country code. North American numbers may leave them out.</p>
           </div>
-          <div class="form-group">
-            <label>Replace With</label>
-            <input v-model="transformForm.replace" class="input-field" placeholder="+1$1" />
+          <div class="ff">
+            <label class="ff-label" for="mc-nconn">Connector</label>
+            <select id="mc-nconn" v-model="numberForm.provider_id" class="input-field">
+              <option v-for="c in connectors" :key="c.id" :value="c.id">{{ c.name }}</option>
+            </select>
           </div>
-          <div class="form-group">
-            <label>Description</label>
-            <input v-model="transformForm.description" class="input-field" placeholder="Normalize to E.164" />
+          <div class="ff">
+            <label class="ff-label" for="mc-nten">Tenant</label>
+            <select id="mc-nten" v-model="numberForm.tenant_id" class="input-field" aria-describedby="mc-nten-hint">
+              <option :value="null">Not given to a tenant</option>
+              <option v-for="t in tenants" :key="t.id" :value="t.id">{{ t.name }}</option>
+            </select>
+            <p id="mc-nten-hint" class="ff-hint">The tenant's DID texts through this connector. If the tenant has no DID for the number, an SMS-only one is made.</p>
           </div>
+          <div class="ff">
+            <label class="ff-label" for="mc-nname">Label <span class="ff-opt">optional</span></label>
+            <input id="mc-nname" v-model.trim="numberForm.friendly_name" class="input-field" />
+          </div>
+          <label class="form-check"><input type="checkbox" v-model="numberForm.sms_enabled" /> Texting on</label>
+          <label class="form-check"><input type="checkbox" v-model="numberForm.mms_enabled" :disabled="!numberForm.sms_enabled" /> Pictures (MMS)</label>
+          <p v-if="formError" class="ff-error" role="alert">{{ formError }}</p>
         </div>
-        <div class="modal-actions">
-          <button class="btn-secondary" @click="showTransformModal = false">Cancel</button>
-          <button class="btn-primary" @click="saveTransform">{{ editingTransform ? 'Save' : 'Add Transform' }}</button>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" @click="numberForm = null">Cancel</button>
+          <button class="btn btn-primary" :disabled="saving || !numberForm.phone_number || !numberForm.provider_id" @click="saveNumber">
+            {{ saving ? 'Saving…' : numberForm.id ? 'Save' : 'Add number' }}
+          </button>
         </div>
       </div>
     </div>
@@ -337,372 +211,195 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import {
-  Plus as PlusIcon, PlusCircle as PlusCircleIcon, Server as ServerIcon,
-  GitMerge as GitMergeIcon, Wrench as WrenchIcon, Edit as EditIcon,
-  Trash2 as TrashIcon, Send as SendIcon, Power as PowerIcon,
-  X as XIcon, GripVertical as GripVerticalIcon
-} from 'lucide-vue-next'
+import { ref, onMounted } from 'vue'
+import { Plus as PlusIcon, Server as ServerIcon, Hash as HashIcon, X as XIcon } from 'lucide-vue-next'
 import { systemAPI } from '../../services/api'
 
-const activeTab = ref('providers')
-const showAddModal = ref(false)
-const showRuleModal = ref(false)
-const editingProvider = ref(null)
-const loading = ref(true)
+const tab = ref('connectors')
+const loaded = ref(false)
+const loadError = ref('')
+const connectors = ref([])
+const types = ref([])
+const numbers = ref([])
+const tenants = ref([])
+const connectorForm = ref(null)
+const numberForm = ref(null)
+const formError = ref('')
 const saving = ref(false)
+const copied = ref('')
 
-const providerForm = ref({
-  name: '',
-  type: 'twilio',
-  accountSid: '',
-  authToken: '',
-  isDefault: false,
-  isFailover: false,
-  numbers: []
-})
+const typeNames = { telnyx: 'Telnyx' }
+const typeLabel = (t) => typeNames[t] || t
+const errText = (e) => e.response?.data?.error || e.message || 'Unknown error'
+const sentence = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) + (s.endsWith('.') ? '' : '.') : '')
+const url = (u) => (u.startsWith('http') ? u : window.location.origin + u)
+const tenantName = (id) => (id ? tenants.value.find((t) => t.id === id)?.name || `Tenant ${id}` : '—')
 
-const providers = ref([])
-const routingRules = ref([])
-const outboundTransforms = ref([])
-const inboundTransforms = ref([])
-const availableNumbers = ref([])
-
-const canSave = computed(() => providerForm.value.name && providerForm.value.accountSid)
-
-const loadProviders = async () => {
-  loading.value = true
+const load = async () => {
+  loadError.value = ''
   try {
-    const response = await systemAPI.listMessagingProviders()
-    const data = response.data || []
-    providers.value = data.map(p => ({
-      id: p.id,
-      name: p.name,
-      type: p.type,
-      accountSid: p.account_sid || '',
-      status: p.enabled ? 'connected' : 'disabled',
-      enabled: p.enabled,
-      isDefault: p.priority === 0,
-      isFailover: p.priority > 0,
-      numbers: p.phone_numbers || [],
-      messagesToday: 0
-    }))
+    const [c, n, t] = await Promise.all([
+      systemAPI.listMessagingProviders(),
+      systemAPI.listMessagingNumbers(),
+      systemAPI.listTenants({ limit: 1000 }),
+    ])
+    connectors.value = c.data || []
+    types.value = c._meta?.types || ['telnyx']
+    numbers.value = n.data || []
+    tenants.value = Array.isArray(t.data) ? t.data : t.data?.tenants || []
+    loaded.value = true
   } catch (e) {
-    console.error('Failed to load messaging providers:', e)
-  } finally {
-    loading.value = false
+    loadError.value = 'Could not load messaging: ' + errText(e)
+  }
+}
+onMounted(load)
+
+const copy = async (text) => {
+  try {
+    await navigator.clipboard.writeText(text)
+    copied.value = text
+    setTimeout(() => { if (copied.value === text) copied.value = '' }, 2000)
+  } catch {
+    window.prompt('Copy this URL', text)
   }
 }
 
-onMounted(loadProviders)
-
-const editProvider = (provider) => {
-  editingProvider.value = provider
-  providerForm.value = { ...provider, authToken: '' }
-  showAddModal.value = true
+const openConnector = (c) => {
+  formError.value = ''
+  connectorForm.value = c
+    ? { id: c.id, name: c.name, type: c.type, messaging_profile_id: c.messaging_profile_id, base_url: c.base_url,
+        supports_mms: c.supports_mms, has_api_key: c.has_api_key, has_webhook_key: c.has_webhook_key, api_key: '', webhook_key: '' }
+    : { name: '', type: types.value[0] || 'telnyx', messaging_profile_id: '', base_url: '', supports_mms: true, api_key: '', webhook_key: '' }
 }
 
-const testProvider = (provider) => alert(`Testing connection to ${provider.name}...`)
-
-const toggleProvider = async (provider) => {
-  try {
-    await systemAPI.updateMessagingProvider(provider.id, { enabled: !provider.enabled })
-    await loadProviders()
-  } catch (e) {
-    alert('Failed to toggle provider: ' + e.message)
-  }
-}
-
-const deleteProvider = async (provider) => {
-  if (!confirm(`Delete provider ${provider.name}?`)) return
-  try {
-    await systemAPI.deleteMessagingProvider(provider.id)
-    await loadProviders()
-  } catch (e) {
-    alert('Failed to delete provider: ' + e.message)
-  }
-}
-
-const saveProvider = async () => {
+const saveConnector = async () => {
+  const f = connectorForm.value
   saving.value = true
+  formError.value = ''
   try {
-    const data = {
-      name: providerForm.value.name,
-      type: providerForm.value.type,
-      account_sid: providerForm.value.accountSid,
-      priority: providerForm.value.isDefault ? 0 : 1,
-      enabled: true,
-      phone_numbers: providerForm.value.numbers
-    }
-    if (editingProvider.value) {
-      await systemAPI.updateMessagingProvider(editingProvider.value.id, data)
-    } else {
-      await systemAPI.createMessagingProvider(data)
-    }
-    await loadProviders()
-    closeModal()
+    const data = { name: f.name, type: f.type, messaging_profile_id: f.messaging_profile_id, base_url: f.base_url,
+      supports_mms: f.supports_mms, api_key: f.api_key, webhook_key: f.webhook_key }
+    if (f.id) await systemAPI.updateMessagingProvider(f.id, data)
+    else await systemAPI.createMessagingProvider(data)
+    connectorForm.value = null
+    await load()
   } catch (e) {
-    alert('Failed to save provider: ' + e.message)
+    formError.value = errText(e)
   } finally {
     saving.value = false
   }
 }
 
-const closeModal = () => {
-  showAddModal.value = false
-  editingProvider.value = null
-  providerForm.value = { name: '', type: 'twilio', accountSid: '', authToken: '', isDefault: false, isFailover: false, numbers: [] }
-}
-
-const copyWebhook = () => {
-  const url = `${window.location.origin}/api/webhooks/sms/${providerForm.value.name?.toLowerCase().replace(/\s+/g, '_') || 'provider'}`
-  navigator.clipboard?.writeText(url) || alert(`Webhook URL: ${url}`)
-}
-
-const editRule = (rule) => alert(`Edit rule: ${rule.pattern}`)
-const deleteRule = (rule) => { routingRules.value = routingRules.value.filter(r => r.id !== rule.id) }
-
-// Transform modal state
-const showTransformModal = ref(false)
-const editingTransform = ref(null)
-const transformDirection = ref('outbound')
-const transformForm = ref({ match: '', replace: '', description: '' })
-
-const editTransform = (t) => {
-  editingTransform.value = t
-  transformForm.value = { match: t.match, replace: t.replace, description: t.description }
-  showTransformModal.value = true
-}
-
-const deleteTransform = (t) => {
-  outboundTransforms.value = outboundTransforms.value.filter(x => x.id !== t.id)
-  inboundTransforms.value = inboundTransforms.value.filter(x => x.id !== t.id)
-}
-
-const addTransform = (type) => {
-  editingTransform.value = null
-  transformDirection.value = type
-  transformForm.value = { match: '', replace: '', description: '' }
-  showTransformModal.value = true
-}
-
-const saveTransform = () => {
-  const entry = {
-    id: editingTransform.value?.id || Date.now(),
-    ...transformForm.value
-  }
-  const list = transformDirection.value === 'outbound' ? outboundTransforms : inboundTransforms
-  if (editingTransform.value) {
-    const idx = list.value.findIndex(x => x.id === editingTransform.value.id)
-    if (idx >= 0) list.value.splice(idx, 1, entry)
-  } else {
-    list.value.push(entry)
-  }
-  showTransformModal.value = false
-  editingTransform.value = null
-}
-
-// =====================
-// Messaging Numbers
-// =====================
-const messagingNumbers = ref([])
-const showNumberModal = ref(false)
-const editingNumber = ref(null)
-const numberForm = ref({
-  phone_number: '',
-  provider_id: null,
-  friendly_name: '',
-  sms_enabled: true,
-  mms_enabled: false,
-  enabled: true
-})
-
-const loadNumbers = async () => {
+const toggle = async (c) => {
   try {
-    const response = await systemAPI.listMessagingNumbers()
-    messagingNumbers.value = response.data || []
+    await systemAPI.updateMessagingProvider(c.id, { enabled: !c.enabled })
+    await load()
   } catch (e) {
-    console.error('Failed to load messaging numbers', e)
+    loadError.value = errText(e)
   }
 }
 
-const editNumber = (num) => {
-  editingNumber.value = num
-  numberForm.value = {
-    phone_number: num.phone_number,
-    provider_id: num.provider_id,
-    friendly_name: num.friendly_name || '',
-    sms_enabled: num.sms_enabled,
-    mms_enabled: num.mms_enabled,
-    enabled: num.enabled
+const makeDefault = async (c) => {
+  try {
+    await systemAPI.makeDefaultMessagingProvider(c.id)
+    await load()
+  } catch (e) {
+    loadError.value = errText(e)
   }
-  showNumberModal.value = true
+}
+
+const removeConnector = async (c) => {
+  if (!confirm(`Delete the connector "${c.name}"? Its webhook URLs stop working.`)) return
+  try {
+    await systemAPI.deleteMessagingProvider(c.id)
+    await load()
+  } catch (e) {
+    loadError.value = errText(e)
+  }
+}
+
+const openNumber = (n) => {
+  formError.value = ''
+  numberForm.value = n
+    ? { id: n.id, phone_number: n.phone_number, provider_id: n.provider_id, tenant_id: n.tenant_id ?? null,
+        friendly_name: n.friendly_name, sms_enabled: n.sms_enabled, mms_enabled: n.mms_enabled, enabled: n.enabled }
+    : { phone_number: '', provider_id: connectors.value.find((c) => c.is_default)?.id || connectors.value[0]?.id,
+        tenant_id: null, friendly_name: '', sms_enabled: true, mms_enabled: false, enabled: true }
 }
 
 const saveNumber = async () => {
+  const f = numberForm.value
+  saving.value = true
+  formError.value = ''
   try {
-    if (editingNumber.value) {
-      await systemAPI.updateMessagingNumber(editingNumber.value.id, numberForm.value)
-    } else {
-      await systemAPI.createMessagingNumber(numberForm.value)
-    }
-    await loadNumbers()
-    showNumberModal.value = false
-    editingNumber.value = null
-    numberForm.value = { phone_number: '', provider_id: null, friendly_name: '', sms_enabled: true, mms_enabled: false, enabled: true }
+    const data = { phone_number: f.phone_number, provider_id: f.provider_id, tenant_id: f.tenant_id, friendly_name: f.friendly_name,
+      sms_enabled: f.sms_enabled, mms_enabled: f.sms_enabled && f.mms_enabled, enabled: f.enabled ?? true }
+    if (f.id) await systemAPI.updateMessagingNumber(f.id, data)
+    else await systemAPI.createMessagingNumber(data)
+    numberForm.value = null
+    await load()
   } catch (e) {
-    alert('Failed to save number: ' + (e.message || 'Unknown error'))
+    formError.value = errText(e)
+  } finally {
+    saving.value = false
   }
 }
 
-const deleteNumber = async (num) => {
-  if (confirm(`Delete number ${num.phone_number}?`)) {
-    try {
-      await systemAPI.deleteMessagingNumber(num.id)
-      await loadNumbers()
-    } catch (e) {
-      alert('Failed to delete number: ' + (e.message || 'Unknown error'))
-    }
+const removeNumber = async (n) => {
+  if (!confirm(`Delete ${n.phone_number}? Texting stops on the tenant's DID.`)) return
+  try {
+    await systemAPI.deleteMessagingNumber(n.id)
+    await load()
+  } catch (e) {
+    loadError.value = errText(e)
   }
 }
-
-onMounted(async () => {
-  await Promise.all([loadProviders(), loadNumbers()])
-})
 </script>
 
 <style scoped>
-.messaging-providers-page { padding: 0; }
-
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-lg); }
-.header-content h2 { margin: 0 0 4px; }
-.header-actions { display: flex; gap: 12px; }
-
-/* Tabs */
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-color); }
-.tab { display: flex; align-items: center; gap: 6px; padding: 10px 16px; background: transparent; border: 1px solid transparent; border-bottom: none; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--text-muted); border-radius: 4px 4px 0 0; }
-.tab.active { background: white; border-color: var(--border-color); color: var(--primary-color); margin-bottom: -1px; }
+.mc { display: flex; flex-direction: column; gap: var(--spacing-4); }
+.mc .view-header { margin-bottom: 0; }
+.modal-body { display: flex; flex-direction: column; gap: var(--spacing-4); }
+.modal-body .form-check + .form-check { margin-top: calc(-1 * var(--spacing-2)); }
+.tabs { display: flex; gap: var(--spacing-1); border-bottom: 1px solid var(--border-light); }
+.tab {
+  display: inline-flex; align-items: center; gap: var(--spacing-2);
+  padding: var(--spacing-2) var(--spacing-4); border: 0; background: none; cursor: pointer;
+  color: var(--text-secondary); font-weight: var(--font-medium); border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.tab.active { color: var(--text-primary); border-bottom-color: var(--primary); }
 .tab-icon { width: 16px; height: 16px; }
-.tab-content { background: white; border: 1px solid var(--border-color); border-top: none; padding: 24px; border-radius: 0 0 var(--radius-md) var(--radius-md); min-height: 300px; }
-
-.panel-desc { color: var(--text-muted); font-size: 13px; margin-bottom: 20px; }
-
-/* Providers Grid */
-.providers-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
-
-.provider-card { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; transition: all 0.15s; }
-.provider-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
-.provider-card.default { border-color: var(--primary-color); }
-.provider-card.disabled { opacity: 0.6; }
-
-.provider-header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-.provider-logo { width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; color: white; }
-.provider-logo.twilio { background: #f22f46; }
-.provider-logo.bandwidth { background: #0066cc; }
-.provider-logo.telnyx { background: #00b386; }
-.provider-logo.plivo { background: #73cd1f; }
-.provider-logo.vonage { background: #ffffff; color: #000; border: 1px solid #ddd; }
-.provider-logo.signalwire { background: #044cf6; }
-
-.provider-info { flex: 1; }
-.provider-info h4 { margin: 0 0 2px; font-size: 14px; }
-.provider-type { font-size: 11px; color: var(--text-muted); text-transform: capitalize; }
-
-.provider-status { display: flex; align-items: center; gap: 6px; font-size: 11px; }
-.status-dot { width: 8px; height: 8px; border-radius: 50%; }
-.status-dot.online { background: #22c55e; }
-.status-dot.offline { background: #94a3b8; }
-.status-text { color: var(--text-muted); text-transform: capitalize; }
-
-.provider-details { margin-bottom: 12px; }
-.detail-row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 12px; border-bottom: 1px solid var(--border-color); }
-.detail-row:last-child { border-bottom: none; }
-.detail-row .label { color: var(--text-muted); }
-.detail-row .value { font-weight: 600; }
-.mono { font-family: monospace; }
-
-.provider-badges { display: flex; gap: 6px; margin-bottom: 12px; }
-.badge { font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 4px; text-transform: uppercase; }
-.badge.default { background: var(--primary-light); color: var(--primary-color); }
-.badge.failover { background: #fef3c7; color: #b45309; }
-
-.provider-actions { display: flex; gap: 6px; }
-.action-btn { width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--border-color); background: white; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--text-muted); transition: all 0.15s; }
-.action-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
-.action-btn.danger:hover { border-color: #ef4444; color: #ef4444; }
-.action-btn .enabled { color: #22c55e; }
-
-.provider-card.add-new { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 200px; border: 2px dashed var(--border-color); cursor: pointer; color: var(--text-muted); gap: 12px; }
-.provider-card.add-new:hover { border-color: var(--primary-color); color: var(--primary-color); }
-.add-icon { width: 40px; height: 40px; }
-
-/* Routing Rules */
-.routing-rules { display: flex; flex-direction: column; gap: 8px; }
-.rule-item { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--bg-app); border-radius: var(--radius-sm); border: 1px solid var(--border-color); }
-.rule-handle { display: flex; align-items: center; gap: 8px; }
-.grip { width: 16px; height: 16px; color: var(--text-muted); cursor: grab; }
-.rule-priority { width: 24px; height: 24px; background: var(--primary-color); color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
-.rule-pattern { display: flex; align-items: center; gap: 6px; }
-.pattern-label { font-size: 11px; color: var(--text-muted); }
-.rule-pattern code { background: white; padding: 4px 8px; border-radius: 4px; font-size: 12px; }
-.rule-arrow { color: var(--text-muted); font-size: 18px; }
-.rule-provider { flex-shrink: 0; }
-.provider-badge { font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 4px; }
-.provider-badge.twilio { background: #fee2e2; color: #dc2626; }
-.provider-badge.bandwidth { background: #dbeafe; color: #2563eb; }
-.provider-badge.telnyx { background: #dcfce7; color: #16a34a; }
-.rule-description { flex: 1; font-size: 12px; color: var(--text-muted); }
-.rule-actions { display: flex; gap: 4px; }
-
-/* Transformations */
-.transform-groups { display: flex; flex-direction: column; gap: 24px; }
-.transform-group h4 { margin: 0 0 4px; font-size: 14px; }
-.help-text { font-size: 12px; color: var(--text-muted); margin-bottom: 12px; }
-.transform-list { display: flex; flex-direction: column; gap: 8px; }
-.transform-item { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--bg-app); border-radius: var(--radius-sm); }
-.transform-pattern code, .transform-result code { background: white; padding: 4px 8px; border-radius: 4px; font-size: 12px; }
-.transform-arrow { color: var(--text-muted); }
-.transform-desc { flex: 1; font-size: 12px; color: var(--text-muted); }
-.transform-actions { display: flex; gap: 4px; }
-.add-transform { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
-
-/* Modal */
-.modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); }
-.modal-card { background: white; border-radius: var(--radius-md); width: 100%; max-width: 480px; max-height: 90vh; display: flex; flex-direction: column; }
-.modal-card.wide { max-width: 600px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { font-size: 16px; font-weight: 700; margin: 0; }
-.modal-body { padding: 20px; overflow-y: auto; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
-
-.form-row { display: flex; gap: 16px; }
-.form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; flex: 1; }
-.form-group label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
-.input-field { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; }
-.form-divider { height: 1px; background: var(--border-color); margin: 8px 0 16px; }
-.checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
-
-.readonly-field { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--bg-app); border-radius: var(--radius-sm); }
-.readonly-field code { flex: 1; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
-.btn-small { padding: 4px 10px; font-size: 11px; background: white; border: 1px solid var(--border-color); border-radius: 4px; cursor: pointer; }
-
-.number-checkboxes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px; }
-.checkbox-item { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--bg-app); border-radius: 6px; font-size: 13px; cursor: pointer; }
-.checkbox-item small { color: var(--text-muted); margin-left: 4px; }
-
-/* Buttons */
-.btn-primary { display: flex; align-items: center; gap: 6px; background-color: var(--primary-color); color: white; border: none; padding: 10px 20px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-secondary { display: flex; align-items: center; gap: 6px; background: white; border: 1px solid var(--border-color); padding: 10px 16px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-weight: 600; cursor: pointer; font-size: 12px; }
-.btn-icon { width: 16px; height: 16px; }
-
-.icon-sm { width: 16px; height: 16px; }
-
-@media (max-width: 768px) {
-  .providers-grid { grid-template-columns: 1fr; }
-  .form-row { flex-direction: column; gap: 0; }
-  .number-checkboxes { grid-template-columns: 1fr; }
+.mc-error { padding: var(--spacing-3) var(--spacing-4); border-radius: var(--radius-md); background: var(--status-bad-bg); color: var(--status-bad); }
+.mc-empty { padding: var(--spacing-8) var(--spacing-4); text-align: center; color: var(--text-secondary); max-width: 60ch; margin: 0 auto; }
+.mc-card {
+  border: 1px solid var(--border-light); border-radius: var(--radius-lg); background: var(--bg-card);
+  padding: var(--spacing-4) var(--spacing-5); display: flex; flex-direction: column; gap: var(--spacing-3);
+}
+.mc-card + .mc-card { margin-top: var(--spacing-3); }
+.mc-card.off { opacity: 0.75; }
+.mc-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--spacing-3); }
+.mc-card-head h3 { margin: 0; font-size: var(--text-base); font-weight: var(--font-semibold); }
+.mc-type { font-size: var(--text-sm); color: var(--text-secondary); }
+.mc-badges { display: flex; gap: var(--spacing-2); }
+.mc-problem { margin: 0; padding: var(--spacing-2) var(--spacing-3); border-radius: var(--radius-md); background: var(--status-warn-bg); color: var(--status-warn); font-size: var(--text-sm); }
+.mc-urls { margin: 0; display: grid; gap: var(--spacing-2); }
+.mc-urls div { display: grid; grid-template-columns: 9rem 1fr; align-items: center; gap: var(--spacing-3); }
+.mc-urls dt { font-size: var(--text-sm); color: var(--text-secondary); }
+.mc-urls dd { margin: 0; display: flex; align-items: center; gap: var(--spacing-2); min-width: 0; }
+.mc-urls code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); min-width: 0; }
+.mc-card-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--spacing-3); flex-wrap: wrap; }
+.mc-actions, .mc-row-actions { display: flex; gap: var(--spacing-2); justify-content: flex-end; }
+.mc-danger { color: var(--status-bad); }
+.mc-note { margin: var(--spacing-3) 0 0; max-width: 75ch; }
+.mc-table { width: 100%; border-collapse: collapse; background: var(--bg-card); border: 1px solid var(--border-light); border-radius: var(--radius-lg); overflow: hidden; }
+.mc-table th { text-align: left; font-size: var(--text-sm); font-weight: var(--font-medium); color: var(--text-secondary); padding: var(--spacing-3) var(--spacing-4); border-bottom: 1px solid var(--border-light); }
+.mc-table td { padding: var(--spacing-3) var(--spacing-4); border-bottom: 1px solid var(--border-light); vertical-align: middle; }
+.mc-table tr:last-child td { border-bottom: 0; }
+.mc-more { display: flex; flex-direction: column; gap: var(--spacing-3); }
+.mc-more[open] { gap: var(--spacing-4); }
+.mc-more summary { cursor: pointer; color: var(--text-secondary); font-size: var(--text-sm); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+@media (max-width: 640px) {
+  .mc-urls div { grid-template-columns: 1fr; gap: var(--spacing-1); }
 }
 </style>

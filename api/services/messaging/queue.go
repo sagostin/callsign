@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -15,13 +16,18 @@ import (
 // QueueWorker processes outbound messages from the message queue
 type QueueWorker struct {
 	db        *gorm.DB
-	providers map[uint]SMSProvider // providerID -> provider instance
+	mu        sync.RWMutex
+	providers map[uint]SMSProvider // connector ID -> adapter
+	lastPurge time.Time
 	cancel    context.CancelFunc
 	stopped   chan struct{}
 }
 
 // NewQueueWorker creates a new queue worker
 func NewQueueWorker(db *gorm.DB, providers map[uint]SMSProvider) *QueueWorker {
+	if providers == nil {
+		providers = map[uint]SMSProvider{}
+	}
 	return &QueueWorker{
 		db:        db,
 		providers: providers,
@@ -61,6 +67,21 @@ func (w *QueueWorker) Stop() {
 	}
 }
 
+// SetProviders replaces the adapters (after a connector changes).
+func (w *QueueWorker) SetProviders(p map[uint]SMSProvider) {
+	w.mu.Lock()
+	w.providers = p
+	w.mu.Unlock()
+}
+
+// Provider is the adapter for a connector.
+func (w *QueueWorker) Provider(id uint) (SMSProvider, bool) {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	p, ok := w.providers[id]
+	return p, ok
+}
+
 // lease is how long a worker holds an item it's sending.
 const lease = 2 * time.Minute
 
@@ -71,6 +92,7 @@ const lease = 2 * time.Minute
 func (w *QueueWorker) processBatch(ctx context.Context) {
 	now := time.Now()
 	w.failAbandoned(now)
+	w.purgeEvents(now)
 	var items []models.MessageQueueItem
 	result := w.db.Where(dueItems, models.MsgStatusPending, models.MsgStatusRetry, now, models.MsgStatusProcessing, now).
 		Order("created_at ASC").Limit(10).Find(&items)
@@ -106,6 +128,7 @@ func (w *QueueWorker) failAbandoned(now time.Time) {
 			Updates(map[string]interface{}{"status": models.MsgStatusFailed, "last_error": "The send was interrupted", "processed_at": now, "claimed_until": nil})
 		if res.RowsAffected == 1 {
 			w.updateSourceMessageStatus(&items[i], models.MsgStatusFailed, "", "The send was interrupted")
+			recordEvent(w.db, itemEvent(&items[i], models.MsgEventAttempt, models.MsgStatusFailed, "The send was interrupted", true))
 		}
 	}
 }
@@ -133,10 +156,11 @@ func (w *QueueWorker) processItem(ctx context.Context, item models.MessageQueueI
 		"attempt":       item.Attempts,
 	})
 
-	provider, ok := w.providers[item.ProviderID]
+	provider, ok := w.Provider(item.ProviderID)
 	if !ok {
 		logger.Error("Provider not found for queue item")
-		w.failItem(&item, "provider not configured")
+		recordEvent(w.db, itemEvent(&item, models.MsgEventAttempt, models.MsgStatusFailed, "The connector is disabled or not set up", true))
+		w.failItem(&item, "The connector is disabled or not set up")
 		return
 	}
 
@@ -163,9 +187,15 @@ func (w *QueueWorker) processItem(ctx context.Context, item models.MessageQueueI
 	if err != nil {
 		if IsPermanent(err) {
 			logger.WithError(err).Warn("Carrier refused the message")
+			recordEvent(w.db, itemEvent(&item, models.MsgEventAttempt, models.MsgStatusFailed, err.Error(), true))
 			w.failItem(&item, err.Error())
 		} else {
 			logger.WithError(err).Error("Failed to send message")
+			next := models.MsgStatusRetry
+			if item.Attempts >= item.MaxAttempts {
+				next = models.MsgStatusFailed
+			}
+			recordEvent(w.db, itemEvent(&item, models.MsgEventAttempt, next, err.Error(), true))
 			w.retryOrFail(&item, err.Error())
 		}
 		return
@@ -180,15 +210,16 @@ func (w *QueueWorker) processItem(ctx context.Context, item models.MessageQueueI
 	})
 	item.Status, item.ProviderMessageID = models.MsgStatusSent, resp.MessageID
 	w.updateSourceMessageStatus(&item, models.MsgStatusSent, resp.MessageID)
+	recordEvent(w.db, itemEvent(&item, models.MsgEventAttempt, models.MsgStatusSent, "carrier ID "+resp.MessageID, true))
 
 	// Delivery reports that arrived before this point.
 	var early []models.MessageStatusPending
-	w.db.Where("provider_message_id = ?", resp.MessageID).Order("id").Find(&early)
+	w.db.Where("provider_message_id = ? AND connector_id = ?", resp.MessageID, item.ProviderID).Order("id").Find(&early)
 	for _, e := range early {
 		ApplyStatus(w.db, nil, &item, e.Status, e.ErrorCode, e.ErrorMessage)
 	}
 	if len(early) > 0 {
-		w.db.Where("provider_message_id = ?", resp.MessageID).Delete(&models.MessageStatusPending{})
+		w.db.Where("provider_message_id = ? AND connector_id = ?", resp.MessageID, item.ProviderID).Delete(&models.MessageStatusPending{})
 	}
 
 	logger.WithField("provider_message_id", resp.MessageID).Info("Message sent successfully")
@@ -313,6 +344,7 @@ func (w *QueueWorker) Enqueue(tenantID, providerID uint, from, to, body string, 
 	if err := w.db.Create(&item).Error; err != nil {
 		return fmt.Errorf("failed to enqueue message: %w", err)
 	}
+	recordEvent(w.db, itemEvent(&item, models.MsgEventAccepted, models.MsgStatusPending, "from "+from+" to "+to, true))
 
 	log.WithFields(log.Fields{
 		"queue_item_id": item.ID,

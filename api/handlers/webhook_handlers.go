@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"callsign/models"
 	"callsign/services/messaging"
 	"errors"
 	"net/http"
@@ -35,76 +36,123 @@ func fiberToHTTPRequest(c *fiber.Ctx) (*http.Request, error) {
 	return req, nil
 }
 
-// telnyxRequest finds the Telnyx provider and checks the webhook's
-// signature. Unsigned or badly signed webhooks are refused; only
-// MESSAGING_INSECURE_WEBHOOKS=true (development) skips the check, and
-// with no public key set every webhook is refused.
-func (h *WebhookHandler) telnyxRequest(c *fiber.Ctx) (messaging.SMSProvider, *http.Request, error) {
-	if h.MsgManager == nil {
-		return nil, nil, c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Messaging not configured"})
+// connectorRequest checks a webhook for a connector: the connector
+// exists and is set up, and the request carries its valid signature.
+// With no webhook key the connector refuses every webhook, unless
+// MESSAGING_INSECURE_WEBHOOKS=true (development). conn nil means the
+// answer has been sent.
+func (h *WebhookHandler) connectorRequest(c *fiber.Ctx, conn *models.MessagingProvider, provider messaging.SMSProvider) (*http.Request, error) {
+	if conn == nil {
+		return nil, c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "connector_not_found"})
 	}
-	provider := h.MsgManager.ProviderByName("telnyx")
 	if provider == nil {
-		return nil, nil, c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Telnyx provider not configured"})
+		return nil, c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "connector_not_configured"})
 	}
 	httpReq, err := fiberToHTTPRequest(c)
 	if err != nil {
-		return nil, nil, c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to convert request"})
+		return nil, c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to convert request"})
 	}
-	cfg := h.MsgManager.Config
-	if cfg.MessagingInsecureWebhooks {
-		return provider, httpReq, nil
+	if h.MsgManager.Config.MessagingInsecureWebhooks {
+		return httpReq, nil
 	}
-	if cfg.TelnyxWebhookSecret == "" {
-		log.Error("Telnyx webhook refused: set TELNYX_PUBLIC_KEY (the account's public key) to accept them")
-		return nil, nil, c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Webhook verification isn't set up"})
+	key := h.MsgManager.WebhookKey(conn)
+	if key == "" {
+		log.WithField("connector_id", conn.ID).Error("Messaging webhook refused: the connector has no webhook key")
+		return nil, c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "connector_not_configured"})
 	}
-	if err := provider.VerifyWebhook(httpReq, cfg.TelnyxWebhookSecret); err != nil {
-		log.WithError(err).Warn("Telnyx webhook verification failed")
-		return nil, nil, c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid webhook signature"})
+	if err := provider.VerifyWebhook(httpReq, key); err != nil {
+		log.WithError(err).WithField("connector_id", conn.ID).Warn("Messaging webhook verification failed")
+		return nil, c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid webhook signature"})
 	}
-	return provider, httpReq, nil
+	return httpReq, nil
 }
 
-// TelnyxInbound handles inbound SMS/MMS webhooks from Telnyx
+func (h *WebhookHandler) byUUID(c *fiber.Ctx) (*models.MessagingProvider, messaging.SMSProvider) {
+	conn, provider, err := h.MsgManager.ConnectorByUUID(c.Params("uuid"))
+	if err != nil {
+		return nil, nil
+	}
+	return conn, provider
+}
+
+// ConnectorInbound: POST /api/webhooks/messaging/:uuid/inbound
+func (h *WebhookHandler) ConnectorInbound(c *fiber.Ctx) error {
+	if h.MsgManager == nil {
+		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Messaging not configured"})
+	}
+	conn, provider := h.byUUID(c)
+	return h.inbound(c, conn, provider)
+}
+
+// ConnectorStatus: POST /api/webhooks/messaging/:uuid/status
+func (h *WebhookHandler) ConnectorStatus(c *fiber.Ctx) error {
+	if h.MsgManager == nil {
+		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Messaging not configured"})
+	}
+	conn, provider := h.byUUID(c)
+	return h.status(c, conn, provider)
+}
+
+// TelnyxInbound is the old inbound URL, kept for the system Telnyx
+// connector until carriers point at the connector's own URL.
 func (h *WebhookHandler) TelnyxInbound(c *fiber.Ctx) error {
-	provider, httpReq, err := h.telnyxRequest(c)
-	if provider == nil {
+	if h.MsgManager == nil {
+		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Messaging not configured"})
+	}
+	conn, provider := h.MsgManager.LegacyTelnyxConnector()
+	return h.inbound(c, conn, provider)
+}
+
+// TelnyxStatus is the old status URL (see TelnyxInbound).
+func (h *WebhookHandler) TelnyxStatus(c *fiber.Ctx) error {
+	if h.MsgManager == nil {
+		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Messaging not configured"})
+	}
+	conn, provider := h.MsgManager.LegacyTelnyxConnector()
+	return h.status(c, conn, provider)
+}
+
+func (h *WebhookHandler) inbound(c *fiber.Ctx, conn *models.MessagingProvider, provider messaging.SMSProvider) error {
+	httpReq, err := h.connectorRequest(c, conn, provider)
+	if httpReq == nil {
 		return err
 	}
 	inbound, err := provider.ParseInboundWebhook(httpReq)
 	if err != nil {
-		log.WithError(err).Error("Failed to parse Telnyx inbound webhook")
+		log.WithError(err).Error("Failed to parse inbound messaging webhook")
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Failed to parse webhook"})
 	}
-	dup, err := h.MsgManager.HandleInbound("telnyx", inbound)
+	fields := log.Fields{"connector_id": conn.ID, "from": inbound.From, "to": inbound.To, "message_id": inbound.MessageID}
+	dup, err := h.MsgManager.HandleInbound(conn, inbound)
 	switch {
 	case errors.Is(err, messaging.ErrNoDestination):
 		// Not a number of ours: say so once rather than have it retried.
-		log.WithFields(log.Fields{"to": inbound.To, "message_id": inbound.MessageID}).Warn("Inbound SMS for an unknown number ignored")
+		log.WithFields(fields).Warn("Inbound SMS for an unknown number ignored")
 		return c.JSON(fiber.Map{"status": "ignored"})
+	case errors.Is(err, messaging.ErrWrongTenant):
+		log.WithFields(fields).Warn("Inbound SMS refused: the number belongs to another tenant")
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "number_not_found"})
 	case err != nil:
-		log.WithError(err).Error("Failed to route inbound SMS")
+		log.WithError(err).WithFields(fields).Error("Failed to route inbound SMS")
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to process inbound message"})
 	case dup:
 		return c.JSON(fiber.Map{"status": "duplicate"})
 	}
-	log.WithFields(log.Fields{"from": inbound.From, "to": inbound.To, "message_id": inbound.MessageID}).Info("Inbound SMS processed")
+	log.WithFields(fields).Info("Inbound SMS processed")
 	return c.JSON(fiber.Map{"status": "ok"})
 }
 
-// TelnyxStatus handles delivery status webhooks from Telnyx
-func (h *WebhookHandler) TelnyxStatus(c *fiber.Ctx) error {
-	provider, httpReq, err := h.telnyxRequest(c)
-	if provider == nil {
+func (h *WebhookHandler) status(c *fiber.Ctx, conn *models.MessagingProvider, provider messaging.SMSProvider) error {
+	httpReq, err := h.connectorRequest(c, conn, provider)
+	if httpReq == nil {
 		return err
 	}
 	status, err := provider.ParseStatusWebhook(httpReq)
 	if err != nil {
-		log.WithError(err).Error("Failed to parse Telnyx status webhook")
+		log.WithError(err).Error("Failed to parse messaging status webhook")
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Failed to parse webhook"})
 	}
-	if err := h.MsgManager.HandleStatusUpdate(status); err != nil {
+	if err := h.MsgManager.HandleStatusUpdate(conn.ID, status); err != nil {
 		log.WithError(err).Error("Failed to handle status update")
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to process status"})
 	}

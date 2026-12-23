@@ -385,7 +385,7 @@
           </router-link>
           <router-link to="/system/messaging" class="nav-item" :title="isCollapsed ? 'Messaging' : ''">
             <MessageSquare class="nav-icon" />
-            <span class="nav-label">Messaging Providers</span>
+            <span class="nav-label">Messaging</span>
           </router-link>
           <router-link to="/system/config-inspector" class="nav-item" :title="isCollapsed ? 'Config Inspector' : ''">
             <ContainerIcon class="nav-icon" />

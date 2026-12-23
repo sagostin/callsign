@@ -140,7 +140,7 @@ type MessagingProvider struct {
 	APIKeyEncrypted    string `json:"-" gorm:"column:api_key_encrypted"`
 	APISecretEncrypted string `json:"-" gorm:"column:api_secret_encrypted"`
 	AccountSID         string `json:"account_sid,omitempty"`
-	AuthToken          string `json:"-"` // Not persisted, decrypted from APISecretEncrypted
+	AuthToken          string `json:"-" gorm:"-"` // Not persisted, decrypted from APISecretEncrypted
 
 	// Endpoints
 	BaseURL        string `json:"base_url,omitempty"`        // API base URL
@@ -165,6 +165,9 @@ type MessagingProvider struct {
 
 	// Status
 	Enabled bool `json:"enabled" gorm:"default:true"`
+
+	// MessagingProfileID is the carrier's messaging profile (Telnyx).
+	MessagingProfileID string `json:"messaging_profile_id"`
 }
 
 // BeforeCreate generates UUID

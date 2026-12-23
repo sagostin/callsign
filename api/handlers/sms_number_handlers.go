@@ -66,10 +66,15 @@ func (h *SMSNumberHandler) ConfigureSMSNumber(c *fiber.Ctx) error {
 	if input.SMSProviderID != nil {
 		// Verify provider exists
 		var provider models.MessagingProvider
-		if err := h.DB.First(&provider, *input.SMSProviderID).Error; err != nil {
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Messaging provider not found"})
+		// A system connector or the tenant's own, never another tenant's.
+		if *input.SMSProviderID == 0 {
+			updates["sms_provider_id"] = nil // use the default
+		} else if err := h.DB.Where("id = ? AND (tenant_id IS NULL OR tenant_id = ?)", *input.SMSProviderID, tenantID).
+			First(&provider).Error; err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Messaging connector not found"})
+		} else {
+			updates["sms_provider_id"] = input.SMSProviderID
 		}
-		updates["sms_provider_id"] = input.SMSProviderID
 	}
 
 	h.DB.Model(&dest).Updates(updates)
