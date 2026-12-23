@@ -499,6 +499,14 @@ export const faxAPI = {
     createEndpoint: (data) => api.post('/fax/endpoints', data),
     updateEndpoint: (id, data) => api.put(`/fax/endpoints/${id}`, data),
     deleteEndpoint: (id) => api.delete(`/fax/endpoints/${id}`),
+    // Negotiation policy
+    getPolicy: () => api.get('/fax/policy'),
+    createPolicyRule: (data) => api.post('/fax/policy/rules', data),
+    updatePolicyRule: (id, data) => api.put(`/fax/policy/rules/${id}`, data),
+    deletePolicyRule: (id) => api.delete(`/fax/policy/rules/${id}`),
+    forgetPolicyNumber: (id) => api.delete(`/fax/policy/learning/${id}`),
+    clearPolicyPairs: () => api.delete('/fax/policy/pairs'),
+    policyDryRun: (data) => api.post('/fax/policy/dry-run', data),
 }
 
 // =====================

@@ -189,7 +189,9 @@ type FaxAttempt struct {
 	TransferRate  int    `json:"transfer_rate"`
 	Negotiations  int    `json:"negotiations"`
 	RemoteID      string `json:"remote_id,omitempty"`
-	PolicyRuleIDs string `json:"policy_rule_ids,omitempty"` // comma-separated, for F2a
+	PolicyRuleIDs string `json:"policy_rule_ids,omitempty"` // comma-separated: the rules that decided this leg
+	Policy        string `json:"policy,omitempty"`          // what was asked for, e.g. "t38 off (rule 4), ecm on, v17 on"
+	T38Requested  bool   `json:"t38_requested"`
 
 	// Result
 	Outcome          string `json:"outcome" gorm:"size:16"`

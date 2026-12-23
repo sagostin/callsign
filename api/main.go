@@ -18,7 +18,6 @@ import (
 	"callsign/services/esl/modules/queue"
 	"callsign/services/esl/modules/voicemail"
 	"callsign/services/esl/route"
-	"callsign/services/fax"
 	"callsign/services/logging"
 	"callsign/services/security"
 	"callsign/services/tts"
@@ -258,17 +257,6 @@ func main() {
 		logManager.Info("STARTUP", "Global SMTP not configured (SMTP_HOST + SMTP_FROM_ADDRESS); tenants with their own SMTP enabled can still send", nil)
 	}
 
-	// Initialize fax manager (routing, queue processing, retry strategy)
-	faxManager := fax.NewManager(db, cfg, logManager)
-	go func() {
-		if err := faxManager.Start(); err != nil {
-			logManager.Error("FAX", "Failed to start fax manager: "+err.Error(), nil)
-			log.Errorf("Failed to start fax manager: %v", err)
-		} else {
-			logManager.Info("FAX", "Fax manager started successfully", nil)
-		}
-	}()
-
 	// Initialize ClickHouse CDR storage
 	chClient := cdr.NewClickHouseClient(cfg)
 	if err := chClient.Connect(); err != nil {
@@ -309,8 +297,7 @@ func main() {
 	broadcastWorker := broadcast.NewBroadcastWorker(db, eslManager)
 	r.Handler.SetBroadcastWorker(broadcastWorker)
 
-	// Wire fax manager and conference service into their handlers
-	r.SetFaxManager(faxManager)
+	// Wire the conference service into its handler
 	r.SetConferenceService(confService)
 
 	// Wire WebSocket hub to ESL manager for real-time event broadcasting

@@ -15,6 +15,7 @@ import (
 	"callsign/models"
 	"callsign/services/esl"
 	"callsign/services/esl/route"
+	"callsign/services/fax/policy"
 
 	"github.com/fiorix/go-eventsocket/eventsocket"
 	"github.com/google/uuid"
@@ -137,7 +138,7 @@ func (s *sender) deliver(legID uint, res faxResult) {
 // worker claims and sends queued faxes until the process ends.
 func (s *Service) worker() {
 	if m := s.Manager(); m != nil {
-		recoverInterrupted(m.DB)
+		recoverInterrupted(m.DB, processStart)
 	}
 	tick := time.NewTicker(pollEvery)
 	clean := time.NewTicker(preparedCleanup)
@@ -150,6 +151,7 @@ func (s *Service) worker() {
 		case <-clean.C:
 			if m := s.Manager(); m != nil {
 				CleanupPrepared(m.DB)
+				policy.Cleanup(m.DB, time.Now())
 			}
 		}
 	}
@@ -252,8 +254,16 @@ func (s *Service) runJob(m *esl.Manager, job models.FaxJob) {
 		s.finishJob(db, m, &job, &leg, faxResult{ResultText: "The carrier gateway's name can't be dialled"}, true)
 		return
 	}
+	// How this attempt negotiates: the policy for the two numbers, made
+	// safer by what earlier attempts of this job went through.
+	dec := policy.Resolve(db, job.TenantID, box.DID, job.CalleeNumber, policy.Softmodem, time.Now())
+	var prior []models.FaxAttempt
+	db.Where("fax_job_id = ? AND kind = ?", job.ID, models.FaxLegTransmission).Order("attempt").Find(&prior)
+	policy.Escalate(&dec, prior)
+
 	callUUID := uuid.New()
 	leg.CallUUID, leg.Gateway, leg.Target = &callUUID, gw.GatewayName, pick.Sent
+	leg.Policy, leg.PolicyRuleIDs, leg.T38Requested = dec.Summary(), dec.RuleIDList(), dec.T38 && dec.T38Request
 	db.Create(&leg)
 	db.Model(&models.FaxJob{}).Where("id = ?", job.ID).Updates(map[string]interface{}{
 		"attempts": gorm.Expr("attempts + 1"), "call_uuid": callUUID,
@@ -265,23 +275,31 @@ func (s *Service) runJob(m *esl.Manager, job models.FaxJob) {
 	if header == "" {
 		header = box.CallerIDName
 	}
-	t38, t38Request := t38Vars(true)
+	// The PBX's own wiring (policy.ValidateVar refuses these names)…
 	vars := []string{
 		"origination_uuid=" + callUUID.String(),
-		"origination_caller_id_number=" + varValue(box.DID),
-		"origination_caller_id_name=" + varValue(box.CallerIDName),
 		route.VarName + "=" + route.Fax,
 		"fax_attempt_id=" + strconv.Itoa(int(leg.ID)),
 		"domain_name=" + varValue(tenant.Domain),
-		"fax_ident=" + varValue(box.DID),
-		"fax_header=" + varValue(header),
-		"fax_enable_t38=" + t38,
-		"fax_enable_t38_request=" + t38Request,
-		"fax_verbose=true",
-		"ignore_early_media=true",
-		"originate_timeout=60",
-		"jitterbuffer_msec=60:120",
-		"hangup_after_bridge=true",
+	}
+	// …defaults a rule may override, then the policy's settings.
+	for _, kv := range [][2]string{
+		{"origination_caller_id_number", box.DID},
+		{"origination_caller_id_name", box.CallerIDName},
+		{"fax_ident", box.DID},
+		{"fax_header", header},
+		{"fax_verbose", "true"},
+		{"ignore_early_media", "true"},
+		{"originate_timeout", "60"},
+		{"jitterbuffer_msec", "60:120"},
+		{"hangup_after_bridge", "true"},
+	} {
+		if _, set := dec.Vars[kv[0]]; !set {
+			vars = append(vars, kv[0]+"="+varValue(kv[1]))
+		}
+	}
+	for _, kv := range dec.ChannelVars(true) {
+		vars = append(vars, kv[0]+"="+varValue(kv[1]))
 	}
 	cmd := originateCommand(vars, gw.GatewayName, pick.Sent, route.Address())
 	logger.WithFields(log.Fields{"gateway": gw.GatewayName, "attempt": leg.Attempt}).Info("Fax: sending")
@@ -308,6 +326,7 @@ func (s *Service) runJob(m *esl.Manager, job models.FaxJob) {
 			s.endLeg(db, &leg, res)
 		}
 	}
+	s.learn(db, logger, job.TenantID, box.DID, job.CalleeNumber, job.CalleeNumber, res)
 	permanent := !res.Success && permanentCauses[res.HangupCause]
 	s.finishJob(db, m, &job, &leg, res, permanent)
 }
@@ -476,11 +495,23 @@ func CleanupPrepared(db *gorm.DB) {
 	}
 }
 
-// recoverInterrupted requeues faxes that were being sent when the process
-// stopped: their calls ended with it. This process is the only sender, so
-// nothing else holds their lease.
-func recoverInterrupted(db *gorm.DB) {
+// processStart is when this process started: faxes it finds mid-call
+// from before then were cut off by the restart.
+var processStart = time.Now()
+
+// recoverInterrupted cleans up after a restart, which drops every fax
+// call's socket: faxes being sent are requeued (their open legs closed),
+// and faxes being received before the restart are marked failed.
+func recoverInterrupted(db *gorm.DB, before time.Time) {
 	now := time.Now()
+	res := db.Model(&models.FaxJob{}).
+		Where("direction = ? AND status = ? AND created_at < ?", "inbound", "receiving", before).
+		Updates(map[string]interface{}{"status": models.FaxStatusFailed, "phase": "DONE", "completed_at": now,
+			"last_error": "Interrupted by a restart", "result_text": "Interrupted by a restart"})
+	if res.RowsAffected > 0 {
+		log.Infof("Fax: marked %d interrupted receptions as failed", res.RowsAffected)
+	}
+
 	var ids []uint
 	db.Model(&models.FaxJob{}).Where("direction = ? AND status = ?", "outbound", models.FaxStatusSending).Pluck("id", &ids)
 	if len(ids) == 0 {

@@ -87,7 +87,17 @@ func TestRecoverInterrupted(t *testing.T) {
 	j := models.FaxJob{TenantID: 1, Direction: "outbound", Status: models.FaxStatusSending, ClaimedUntil: &until}
 	db.Create(&j)
 	db.Create(&models.FaxAttempt{FaxJobID: j.ID, TenantID: 1, Kind: models.FaxLegTransmission})
-	recoverInterrupted(db)
+	old := models.FaxJob{TenantID: 1, Direction: "inbound", Status: "receiving"}
+	db.Create(&old)
+	start := time.Now()
+	fresh := models.FaxJob{TenantID: 1, Direction: "inbound", Status: "receiving"}
+	db.Create(&fresh)
+	recoverInterrupted(db, start)
+	var rx []models.FaxJob
+	db.Where("direction = ?", "inbound").Order("id").Find(&rx)
+	if rx[0].Status != models.FaxStatusFailed || rx[0].LastError == "" || rx[1].Status != "receiving" {
+		t.Errorf("receiving after restart: %s / %s", rx[0].Status, rx[1].Status)
+	}
 	var g models.FaxJob
 	db.First(&g, j.ID)
 	var leg models.FaxAttempt

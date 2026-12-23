@@ -7,7 +7,6 @@ import (
 	"callsign/middleware"
 	"callsign/models"
 	"callsign/services/esl/modules/conference"
-	"callsign/services/fax"
 	"callsign/services/messaging"
 	"callsign/services/websocket"
 	"callsign/services/xmlcache"
@@ -73,7 +72,7 @@ func NewRouter(db *gorm.DB, cfg *config.Config) *Router {
 		Handler:           h,
 		FSHandler:         fsHandler,
 		ConferenceHandler: handlers.NewConferenceHandler(db, nil),
-		FaxHandler:        handlers.NewFaxHandler(h, nil),
+		FaxHandler:        handlers.NewFaxHandler(h),
 		SMSNumberHandler:  handlers.NewSMSNumberHandler(db),
 		WebhookHandler:    handlers.NewWebhookHandler(msgManager),
 		MsgManager:        msgManager,
@@ -93,11 +92,6 @@ func (r *Router) internalKeyAuth() fiber.Handler {
 
 		return c.Next()
 	}
-}
-
-// SetFaxManager wires the fax manager into the FaxHandler after startup
-func (r *Router) SetFaxManager(fm *fax.Manager) {
-	r.FaxHandler.FaxManager = fm
 }
 
 // SetConferenceService wires the conference service into the ConferenceHandler after startup
@@ -672,6 +666,15 @@ func (r *Router) Init() {
 	faxRoutes.Get("/stats", r.FaxHandler.GetFaxStats)
 
 	// Fax Endpoints
+	// Negotiation policy (tenant admins)
+	faxRoutes.Get("/policy", r.FaxHandler.GetFaxPolicy)
+	faxRoutes.Post("/policy/rules", r.FaxHandler.CreateFaxPolicyRule)
+	faxRoutes.Put("/policy/rules/:id", r.FaxHandler.UpdateFaxPolicyRule)
+	faxRoutes.Delete("/policy/rules/:id", r.FaxHandler.DeleteFaxPolicyRule)
+	faxRoutes.Delete("/policy/learning/:id", r.FaxHandler.ForgetFaxNumber)
+	faxRoutes.Delete("/policy/pairs", r.FaxHandler.ClearFaxPairs)
+	faxRoutes.Post("/policy/dry-run", r.FaxHandler.DryRunFaxPolicy)
+
 	faxRoutes.Get("/endpoints", r.FaxHandler.ListFaxEndpoints)
 	faxRoutes.Post("/endpoints", r.FaxHandler.CreateFaxEndpoint)
 	faxRoutes.Put("/endpoints/:epId", r.FaxHandler.UpdateFaxEndpoint)

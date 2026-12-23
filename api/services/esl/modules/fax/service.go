@@ -18,6 +18,7 @@ import (
 	"callsign/services/esl"
 	"callsign/services/esl/route"
 	"callsign/services/fax/faxdoc"
+	"callsign/services/fax/policy"
 
 	"github.com/fiorix/go-eventsocket/eventsocket"
 	"github.com/google/uuid"
@@ -56,21 +57,6 @@ func (s *Service) Init(manager *esl.Manager) error {
 // maxReceiveSeconds caps a received fax call: an hour is far more than
 // any real fax takes.
 const maxReceiveSeconds = 3600
-
-// t38Vars are fax_enable_t38 and fax_enable_t38_request from FAX_T38:
-// "on" (default) accepts T.38 and asks for it on calls from outside,
-// "accept" accepts it but never asks, "off" keeps faxes on audio (G.711),
-// the usual fix for a carrier whose T.38 is unreliable. The negotiation
-// policy (F2a) will refine this per number.
-func t38Vars(outside bool) (enable, request string) {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("FAX_T38"))) {
-	case "off":
-		return "false", "false"
-	case "accept":
-		return "true", "false"
-	}
-	return "true", strconv.FormatBool(outside)
-}
 
 // spandspEvents are SpanDSP's receive events: negotiation, each page, and
 // the final result.
@@ -157,14 +143,21 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		header = box.CallerIDName
 	}
 	conn.Send("event plain " + spandspEvents)
-	t38, t38Request := t38Vars(outside)
+	// How this call negotiates: the policy's rules for the caller and
+	// the box's number, probing and defaults.
+	dec := policy.Resolve(db, tenant.ID, callerNum, box.DID, policy.Softmodem, now)
+	var settings [][2]string
 	for _, kv := range [][2]string{
-		{"fax_enable_t38", t38},
-		{"fax_enable_t38_request", t38Request},
 		{"fax_ident", faxSafe(box.DID)},
 		{"fax_header", faxSafe(header)},
 		{"jitterbuffer_msec", "60:120"},
 	} {
+		if _, set := dec.Vars[kv[0]]; !set {
+			settings = append(settings, kv)
+		}
+	}
+	settings = append(settings, dec.ChannelVars(outside)...)
+	for _, kv := range settings {
 		conn.Execute("set", kv[0]+"="+kv[1], true)
 	}
 	conn.Execute("answer", "", true)
@@ -185,7 +178,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	collect(conn, callUUID, &res)
 	ended := time.Now()
 
-	s.finish(db, m, logger, &tenant, &box, &job, &res, started, ended, callUUID)
+	s.finish(db, m, logger, &tenant, &box, &job, &res, started, ended, callUUID, dec, outside)
 }
 
 // collect reads the call's remaining events: SpanDSP's reports and the
@@ -214,7 +207,7 @@ func collect(conn *esl.Call, callUUID string, res *faxResult) {
 
 // finish records the result, makes the PDF and delivers the fax.
 func (s *Service) finish(db *gorm.DB, m *esl.Manager, logger *log.Entry, tenant *models.Tenant, box *models.FaxBox,
-	job *models.FaxJob, res *faxResult, started, ended time.Time, callUUID string) {
+	job *models.FaxJob, res *faxResult, started, ended time.Time, callUUID string, dec policy.Decision, outside bool) {
 	outcome := res.outcome()
 	pages := res.TransferredPages
 	if res.TotalPages < pages {
@@ -273,7 +266,8 @@ func (s *Service) finish(db *gorm.DB, m *esl.Manager, logger *log.Entry, tenant 
 	db.Create(&models.FaxAttempt{
 		FaxJobID: job.ID, TenantID: tenant.ID, Kind: models.FaxLegReception, Attempt: 1,
 		CallUUID: callID, Gateway: job.SourceID,
-		UsedT38:   strings.EqualFold(res.T38Status, "negotiated") || strings.EqualFold(res.T38Status, "on"),
+		Policy: dec.Summary(), PolicyRuleIDs: dec.RuleIDList(), T38Requested: dec.T38 && dec.T38Request && outside,
+		UsedT38:   usedT38(res.T38Status),
 		T38Status: res.T38Status, ECM: res.ECM, V17Disabled: res.V17Disabled,
 		TransferRate: res.TransferRate, Negotiations: res.Negotiations, RemoteID: res.RemoteID,
 		Outcome: outcome, Pages: res.TotalPages, TransferredPages: res.TransferredPages, BadRows: res.BadRows,
@@ -290,6 +284,7 @@ func (s *Service) finish(db *gorm.DB, m *esl.Manager, logger *log.Entry, tenant 
 		label = "Fax not received"
 	}
 	models.LogCallStep(db, tenant.ID, callUUID, models.StepFax, label, firstNonEmpty(res.ResultText, res.HangupCause))
+	s.learn(db, logger, tenant.ID, job.CallerNumber, box.DID, job.CallerNumber, *res)
 	m.NotifyCallEvent(tenant.ID, "fax_received", map[string]interface{}{
 		"job_id": job.ID, "box_id": box.ID, "from": job.CallerNumber, "pages": pages, "outcome": outcome,
 	})
