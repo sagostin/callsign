@@ -23,6 +23,7 @@
           <span v-if="p.is_default" class="badge badge-info">{{ tenant ? 'In use' : 'Default' }}</span>
           <span v-if="tenant && p.fallback_to_system" class="badge badge-neutral">Falls back to the system's</span>
           <span v-if="p.on_prem" class="badge badge-neutral">On our servers</span>
+          <span v-if="p.speaks" class="badge badge-neutral">Speaks greetings</span>
           <span v-if="!p.enabled" class="badge badge-neutral">Off</span>
           <span v-else-if="!p.last_tested_at" class="badge badge-neutral">Not tested</span>
           <span v-else-if="p.last_test_ok" class="badge badge-good">Working</span>
@@ -52,6 +53,9 @@
           {{ p.language ? 'Language ' + p.language : 'Detects the language' }} · up to {{ p.max_file_mb }} MB · {{ p.timeout_sec }} s timeout
         </span>
         <div class="sp-actions">
+          <button v-if="p.speaks && p.enabled" class="btn btn-secondary btn-sm" :disabled="hearing === p.id" @click="hear(p)">
+            {{ hearing === p.id ? 'Speaking…' : 'Hear its voice' }}
+          </button>
           <button class="btn btn-secondary btn-sm" :disabled="testing === p.id" @click="test(p)">
             {{ testing === p.id ? 'Testing…' : 'Test' }}
           </button>
@@ -128,6 +132,30 @@
               <span class="form-check-desc">For tenants that mustn't send calls to an outside AI provider.</span>
             </span>
           </label>
+          <label class="form-check">
+            <input v-model="form.speaks" type="checkbox" />
+            <span class="form-check-text">
+              <span class="form-check-title">Also speaks greetings</span>
+              <span class="form-check-desc">
+                Greetings typed in CallSign are turned into audio with this account, in the voice each greeting picks.
+              </span>
+            </span>
+          </label>
+          <div v-if="form.speaks" class="sp-cols">
+            <div class="ff">
+              <label class="ff-label" for="sp-voice">Voice <span class="ff-opt">optional</span></label>
+              <input id="sp-voice" v-model.trim="form.voice" class="input-field" list="sp-voices" spellcheck="false"
+                :placeholder="currentSpeak?.voice" aria-describedby="sp-voice-hint" />
+              <datalist id="sp-voices">
+                <option v-for="v in formVoices" :key="v.voice_id" :value="v.voice_id">{{ v.name }}</option>
+              </datalist>
+              <p id="sp-voice-hint" class="ff-hint">The voice used unless a greeting picks another. Any voice ID the account has works.</p>
+            </div>
+            <div v-if="form.format !== 'deepgram'" class="ff">
+              <label class="ff-label" for="sp-speak-model">Speaking model <span class="ff-opt">optional</span></label>
+              <input id="sp-speak-model" v-model.trim="form.speak_model" class="input-field" spellcheck="false" :placeholder="currentSpeak?.model" />
+            </div>
+          </div>
           <details class="sp-more">
             <summary>Limits{{ form.format === 'openai' ? ' and Azure' : '' }}</summary>
             <div class="sp-cols">
@@ -197,11 +225,41 @@ const sentence = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?]$/.t
 const when = (t) => new Date(t).toLocaleString()
 const errText = (e) => e?.response?.data?.error || e?.message || 'Something went wrong'
 
+// Speaking: each format's default voice and model, and the voices to offer.
+const speakFormats = ref({})
+const currentSpeak = computed(() => speakFormats.value[form.value?.format])
+const accountVoices = ref([]) // an ElevenLabs profile's own voices, when editing one
+const formVoices = computed(() => (accountVoices.value.length && form.value?.format === 'elevenlabs')
+  ? accountVoices.value : currentSpeak.value?.voices || [])
+
+// hear plays a sample sentence in the profile's voice.
+const hearing = ref(null)
+const hear = async (p) => {
+  hearing.value = p.id
+  try {
+    const res = await api.value.speakSpeechProfile(p.id)
+    const url = URL.createObjectURL(res.data)
+    const a = new Audio(url)
+    a.onended = () => URL.revokeObjectURL(url)
+    await a.play()
+  } catch (e) {
+    let msg = e?.message
+    const blob = e?.response?.data
+    if (blob instanceof Blob) {
+      try { msg = JSON.parse(await blob.text()).error || msg } catch { /* not JSON */ }
+    }
+    loadError.value = `${p.name} couldn't speak: ${sentence(msg || 'Something went wrong')}`
+  } finally {
+    hearing.value = null
+  }
+}
+
 const load = async () => {
   try {
     const res = await api.value.listSpeechProfiles()
     profiles.value = res.data || []
     formats.value = res._meta?.formats || []
+    speakFormats.value = res._meta?.speak || {}
     byok.value = res._meta?.byok || null
     loadError.value = ''
   } catch (e) {
@@ -213,11 +271,17 @@ const load = async () => {
 
 const openForm = (p) => {
   formError.value = ''
+  accountVoices.value = []
+  if (p?.id && p.format === 'elevenlabs') {
+    api.value.speechProfileVoices(p.id).then((r) => { accountVoices.value = r.data || [] }).catch(() => {})
+  }
   form.value = p
     ? { id: p.id, name: p.name, format: p.format, base_url: p.base_url, api_key: '', clear_api_key: false, has_api_key: p.has_api_key,
-        model: p.model, language: p.language, max_file_mb: p.max_file_mb, timeout_sec: p.timeout_sec, on_prem: p.on_prem, fallback_to_system: p.fallback_to_system, azure: p.auth_header === 'api-key' }
+        model: p.model, language: p.language, max_file_mb: p.max_file_mb, timeout_sec: p.timeout_sec, on_prem: p.on_prem, fallback_to_system: p.fallback_to_system,
+        speaks: p.speaks, voice: p.voice, speak_model: p.speak_model, azure: p.auth_header === 'api-key' }
     : { id: null, name: '', format: formats.value[0]?.key || 'openai', base_url: '', api_key: '', clear_api_key: false, has_api_key: false,
-        model: '', language: '', max_file_mb: 25, timeout_sec: 120, on_prem: false, fallback_to_system: false, azure: false }
+        model: '', language: '', max_file_mb: 25, timeout_sec: 120, on_prem: false, fallback_to_system: false,
+        speaks: false, voice: '', speak_model: '', azure: false }
 }
 
 const save = async () => {
@@ -226,6 +290,7 @@ const save = async () => {
   formError.value = ''
   const body = { name: f.name, format: f.format, base_url: f.base_url, api_key: f.api_key, clear_api_key: f.clear_api_key,
     model: f.model, language: f.language, max_file_mb: f.max_file_mb, timeout_sec: f.timeout_sec, on_prem: f.on_prem, fallback_to_system: f.fallback_to_system,
+    speaks: f.speaks, voice: f.voice, speak_model: f.format === 'deepgram' ? '' : f.speak_model,
     auth_header: f.format === 'openai' && f.azure ? 'api-key' : '' }
   try {
     if (f.id) await api.value.updateSpeechProfile(f.id, body)

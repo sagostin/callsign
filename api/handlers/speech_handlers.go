@@ -41,6 +41,10 @@ type speechProfileIn struct {
 	OnPrem     *bool   `json:"on_prem"`
 	// FallbackToSystem: tenant providers only.
 	FallbackToSystem *bool `json:"fallback_to_system"`
+	// Speaking, for greetings.
+	Speaks     *bool   `json:"speaks"`
+	Voice      *string `json:"voice"`
+	SpeakModel *string `json:"speak_model"`
 }
 
 func (in *speechProfileIn) apply(p *models.SpeechProfile, owner *uint) string {
@@ -107,6 +111,18 @@ func (in *speechProfileIn) apply(p *models.SpeechProfile, owner *uint) string {
 	if in.Enabled != nil {
 		p.Enabled = *in.Enabled
 	}
+	if in.Speaks != nil {
+		p.Speaks = *in.Speaks
+	}
+	if in.Voice != nil {
+		p.Voice = strings.TrimSpace(*in.Voice)
+	}
+	if in.SpeakModel != nil {
+		p.SpeakModel = strings.TrimSpace(*in.SpeakModel)
+	}
+	if len(p.Voice) > 100 || len(p.SpeakModel) > 100 || strings.ContainsAny(p.Voice+p.SpeakModel, " /?#") {
+		return "The voice and speaking model are IDs, such as alloy or aura-2-thalia-en"
+	}
 	if owner == nil {
 		if in.OnPrem != nil {
 			p.OnPrem = *in.OnPrem
@@ -144,7 +160,7 @@ func (h *Handler) listSpeechProfiles(c *fiber.Ctx, owner *uint) error {
 	for i := range rows {
 		out[i] = speechView(&rows[i])
 	}
-	return c.JSON(fiber.Map{"data": out, "formats": speech.Formats})
+	return c.JSON(fiber.Map{"data": out, "formats": speech.Formats, "speak": speech.SpeakFormats})
 }
 
 // createSpeechProfile backs POST /system/speech-profiles and /api/tenant/speech-profiles. The first one
@@ -225,6 +241,39 @@ func (h *Handler) deleteSpeechProfile(c *fiber.Ctx, owner *uint) error {
 
 // testSpeechProfile backs POST /system/speech-profiles/:id/test and /api/tenant/speech-profiles/:id/test. Sends a
 // short spoken sample through the profile and shows what came back.
+// speechProfileVoices backs GET /system/speech-profiles/:id/voices and
+// /api/tenant/speech-profiles/:id/voices: the voices it can speak with.
+func (h *Handler) speechProfileVoices(c *fiber.Ctx, owner *uint) error {
+	p, err := h.speechProfileOf(c, owner)
+	if p == nil {
+		return err
+	}
+	return c.JSON(fiber.Map{"data": speech.Voices(c.Context(), p)})
+}
+
+// speakSpeechProfile backs POST /system/speech-profiles/:id/speak and
+// /api/tenant/speech-profiles/:id/speak: a sample in one of its voices,
+// as WAV audio, to hear before using it.
+func (h *Handler) speakSpeechProfile(c *fiber.Ctx, owner *uint) error {
+	p, err := h.speechProfileOf(c, owner)
+	if p == nil {
+		return err
+	}
+	var in struct {
+		Voice string  `json:"voice"`
+		Speed float64 `json:"speed"`
+	}
+	c.BodyParser(&in)
+	ctx, cancel := context.WithTimeout(c.Context(), time.Duration(p.TimeoutSec+5)*time.Second)
+	defer cancel()
+	audio, err := speech.Speak(ctx, p, speech.SpeakSampleText, in.Voice, in.Speed)
+	if err != nil {
+		return c.Status(http.StatusBadGateway).JSON(fiber.Map{"error": err.Error()})
+	}
+	c.Set("Content-Type", "audio/wav")
+	return c.Send(audio)
+}
+
 func (h *Handler) testSpeechProfile(c *fiber.Ctx, owner *uint) error {
 	p, err := h.speechProfileOf(c, owner)
 	if p == nil {

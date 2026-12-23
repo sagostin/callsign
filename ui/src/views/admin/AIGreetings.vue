@@ -158,7 +158,7 @@
             <label>Provider</label>
             <select v-model="form.provider" class="input-field" @change="onProviderChange">
               <option v-for="p in availableProviders" :key="p.id" :value="p.id" :disabled="!p.available">
-                {{ p.name }} {{ !p.available ? '(not configured)' : '' }}
+                {{ p.name }} · {{ p.own ? 'your account, ' : '' }}{{ p.destination }}
               </option>
             </select>
           </div>
@@ -297,7 +297,7 @@ const loadVoices = async () => {
   try {
     const res = await greetingsAPI.listVoices()
     voices.value = res.data || []
-    availableProviders.value = res.data.providers || []
+    availableProviders.value = res._meta?.providers || [{ id: 'flite', name: 'Built-in voice', destination: 'our servers', available: true }]
   } catch (e) {
     console.error('Failed to load voices', e)
   }
@@ -307,6 +307,14 @@ onMounted(() => {
   loadScripts()
   loadVoices()
 })
+
+// The provider a saved greeting uses, as the picker names it: its speech
+// profile, or for one saved before profiles, the first in its format.
+const providerKeyOf = (row) => {
+  if (row.profile_id) return `profile:${row.profile_id}`
+  if (!row.provider || row.provider === 'flite') return 'flite'
+  return availableProviders.value.find(p => p.format === row.provider)?.id || 'flite'
+}
 
 const onProviderChange = () => {
   const available = filteredVoices.value
@@ -334,7 +342,7 @@ const saveScript = async (generate = false) => {
     loadScripts()
   } catch (e) {
     console.error('Save failed', e)
-    toast.error('Failed to save: ' + (e.message || 'Unknown error'))
+    toast.error('Failed to save: ' + (e.response?.data?.error || e.message || 'Unknown error'))
   } finally {
     isSaving.value = false
   }
@@ -344,7 +352,7 @@ const editScript = (row) => {
   editForm.value = row
   form.value = {
     name: row.name, description: row.description || '', script_text: row.script_text,
-    category: row.category, provider: row.provider, voice_id: row.voice_id,
+    category: row.category, provider: providerKeyOf(row), voice_id: row.voice_id,
     speed: row.speed || 1.0, pitch: row.pitch || 1.0, language: row.language || 'en-US'
   }
   showEditModal.value = true

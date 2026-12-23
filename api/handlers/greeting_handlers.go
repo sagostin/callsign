@@ -3,6 +3,9 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/speech"
+	"callsign/services/transcription"
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -122,12 +125,17 @@ func (h *Handler) CreateGreetingScript(c *fiber.Ctx) error {
 		Description: input.Description,
 		ScriptText:  input.ScriptText,
 		Category:    input.Category,
-		Provider:    models.TTSProvider(input.Provider),
 		VoiceID:     input.VoiceID,
 		Speed:       input.Speed,
 		Pitch:       input.Pitch,
 		Language:    input.Language,
 		Status:      models.GreetingStatusDraft,
+	}
+	if msg := greetingTextOK(input.ScriptText); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
+	}
+	if err := h.greetingVoice(&script, tenantID, input.Provider); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
 	if err := h.DB.Create(&script).Error; err != nil {
@@ -185,7 +193,12 @@ func (h *Handler) UpdateGreetingScript(c *fiber.Ctx) error {
 		script.Category = input.Category
 	}
 	if input.Provider != "" {
-		script.Provider = models.TTSProvider(input.Provider)
+		if err := h.greetingVoice(&script, greetingTenant(&script), input.Provider); err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
+	}
+	if msg := greetingTextOK(script.ScriptText); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 	if input.VoiceID != "" {
 		script.VoiceID = input.VoiceID
@@ -288,67 +301,79 @@ func (h *Handler) StreamGreeting(c *fiber.Ctx) error {
 	return c.SendFile(script.FilePath)
 }
 
-// ListTTSVoices returns available TTS voices
-func (h *Handler) ListTTSVoices(c *fiber.Ctx) error {
-	// Return a curated list of available voices per provider
-	voices := []fiber.Map{
-		// Flite voices (local, always available)
-		{"provider": "flite", "voice_id": "default", "name": "Default (Flite)", "language": "en-US", "gender": "male"},
-		{"provider": "flite", "voice_id": "kal", "name": "Kal (Flite)", "language": "en-US", "gender": "male"},
-		{"provider": "flite", "voice_id": "slt", "name": "SLT (Flite)", "language": "en-US", "gender": "female"},
-		{"provider": "flite", "voice_id": "rms", "name": "RMS (Flite)", "language": "en-US", "gender": "male"},
-		{"provider": "flite", "voice_id": "awb", "name": "AWB (Flite)", "language": "en-US", "gender": "male"},
-	}
-
-	// Add ElevenLabs voices if API key is configured
-	if h.Config.ElevenLabsAPIKey != "" {
-		voices = append(voices,
-			fiber.Map{"provider": "elevenlabs", "voice_id": "21m00Tcm4TlvDq8ikWAM", "name": "Rachel (ElevenLabs)", "language": "en-US", "gender": "female"},
-			fiber.Map{"provider": "elevenlabs", "voice_id": "AZnzlk1XvdvUeBnXmlld", "name": "Domi (ElevenLabs)", "language": "en-US", "gender": "female"},
-			fiber.Map{"provider": "elevenlabs", "voice_id": "EXAVITQu4vr4xnSDxMaL", "name": "Bella (ElevenLabs)", "language": "en-US", "gender": "female"},
-			fiber.Map{"provider": "elevenlabs", "voice_id": "ErXwobaYiN019PkySvjV", "name": "Antoni (ElevenLabs)", "language": "en-US", "gender": "male"},
-			fiber.Map{"provider": "elevenlabs", "voice_id": "MF3mGyEYCl7XYWbV9V6O", "name": "Elli (ElevenLabs)", "language": "en-US", "gender": "female"},
-			fiber.Map{"provider": "elevenlabs", "voice_id": "TxGEqnHWrfWFTfGW9XjX", "name": "Josh (ElevenLabs)", "language": "en-US", "gender": "male"},
-			fiber.Map{"provider": "elevenlabs", "voice_id": "VR6AewLTigWG4xSOukaG", "name": "Arnold (ElevenLabs)", "language": "en-US", "gender": "male"},
-			fiber.Map{"provider": "elevenlabs", "voice_id": "pNInz6obpgDQGcFmaJgB", "name": "Adam (ElevenLabs)", "language": "en-US", "gender": "male"},
-		)
-	}
-
-	// Add OpenAI voices if API key is configured
-	if h.Config.OpenAIAPIKey != "" {
-		voices = append(voices,
-			fiber.Map{"provider": "openai", "voice_id": "alloy", "name": "Alloy (OpenAI)", "language": "en-US", "gender": "neutral"},
-			fiber.Map{"provider": "openai", "voice_id": "echo", "name": "Echo (OpenAI)", "language": "en-US", "gender": "male"},
-			fiber.Map{"provider": "openai", "voice_id": "fable", "name": "Fable (OpenAI)", "language": "en-US", "gender": "neutral"},
-			fiber.Map{"provider": "openai", "voice_id": "onyx", "name": "Onyx (OpenAI)", "language": "en-US", "gender": "male"},
-			fiber.Map{"provider": "openai", "voice_id": "nova", "name": "Nova (OpenAI)", "language": "en-US", "gender": "female"},
-			fiber.Map{"provider": "openai", "voice_id": "shimmer", "name": "Shimmer (OpenAI)", "language": "en-US", "gender": "female"},
-		)
-	}
-
-	// Also return DB-stored voices
-	var dbVoices []models.TTSVoice
-	h.DB.Where("enabled = true").Find(&dbVoices)
-
-	return c.JSON(fiber.Map{
-		"data":      voices,
-		"db_voices": dbVoices,
-		"providers": h.getAvailableProviders(),
-	})
+// fliteVoices are the built-in voices, on our servers.
+var fliteVoices = []fiber.Map{
+	{"provider": "flite", "voice_id": "default", "name": "Default (Flite)", "language": "en-US", "gender": "male"},
+	{"provider": "flite", "voice_id": "kal", "name": "Kal (Flite)", "language": "en-US", "gender": "male"},
+	{"provider": "flite", "voice_id": "slt", "name": "SLT (Flite)", "language": "en-US", "gender": "female"},
+	{"provider": "flite", "voice_id": "rms", "name": "RMS (Flite)", "language": "en-US", "gender": "male"},
+	{"provider": "flite", "voice_id": "awb", "name": "AWB (Flite)", "language": "en-US", "gender": "male"},
 }
 
-// getAvailableProviders returns which TTS providers are configured
-func (h *Handler) getAvailableProviders() []fiber.Map {
-	providers := []fiber.Map{
-		{"id": "flite", "name": "Flite (Local)", "available": true},
+// providerKey is how the greeting pages name a voice provider: "flite",
+// or "profile:<id>" for a speech profile that speaks.
+func providerKey(id uint) string { return "profile:" + strconv.FormatUint(uint64(id), 10) }
+
+// ListTTSVoices: GET /api/greetings/voices: the voices this tenant can
+// use, built-in and from its speech profiles that speak.
+func (h *Handler) ListTTSVoices(c *fiber.Ctx) error {
+	tenantID := middleware.GetScopedTenantID(c)
+	if tenantID == 0 {
+		tenantID = middleware.GetTenantID(c)
 	}
-	providers = append(providers, fiber.Map{
-		"id": "elevenlabs", "name": "ElevenLabs", "available": h.Config.ElevenLabsAPIKey != "",
-	})
-	providers = append(providers, fiber.Map{
-		"id": "openai", "name": "OpenAI TTS", "available": h.Config.OpenAIAPIKey != "",
-	})
-	return providers
+	voices := append([]fiber.Map{}, fliteVoices...)
+	providers := []fiber.Map{{"id": "flite", "name": "Built-in voice", "destination": "our servers", "available": true}}
+	ctx, cancel := context.WithTimeout(c.Context(), 15*time.Second)
+	defer cancel()
+	for _, p := range transcription.SpeakingProfiles(h.DB, tenantID) {
+		key := providerKey(p.ID)
+		providers = append(providers, fiber.Map{"id": key, "name": p.Name, "format": p.Format,
+			"destination": speech.Host(&p), "own": p.TenantID != nil, "available": true,
+			"max_chars": speech.SpeakFormats[p.Format].MaxChars})
+		for _, v := range speech.Voices(ctx, &p) {
+			voices = append(voices, fiber.Map{"provider": key, "voice_id": v.ID, "name": v.Name, "gender": v.Gender})
+		}
+	}
+	return c.JSON(fiber.Map{"data": voices, "providers": providers})
+}
+
+// greetingVoice checks a greeting's voice provider: "flite" (or empty),
+// "profile:<id>", or an old format name, which takes the tenant's first
+// profile in that format. It sets the script's provider and profile.
+func (h *Handler) greetingVoice(script *models.GreetingScript, tenantID uint, provider string) error {
+	provider = strings.TrimSpace(provider)
+	switch {
+	case provider == "" || provider == "flite":
+		script.Provider, script.ProfileID = "flite", nil
+		return nil
+	case strings.HasPrefix(provider, "profile:"):
+		id, err := strconv.ParseUint(strings.TrimPrefix(provider, "profile:"), 10, 32)
+		if err != nil {
+			return transcription.ErrNoSpeaker
+		}
+		p, err := transcription.SpeakingProfile(h.DB, tenantID, uint(id))
+		if err != nil {
+			return err
+		}
+		script.Provider, script.ProfileID = models.TTSProvider(p.Format), &p.ID
+		return nil
+	}
+	p, err := transcription.SpeakingProfileOfFormat(h.DB, tenantID, provider)
+	if err != nil {
+		return err
+	}
+	script.Provider, script.ProfileID = models.TTSProvider(p.Format), &p.ID
+	return nil
+}
+
+// maxGreetingChars is the longest greeting text saved.
+const maxGreetingChars = 5000
+
+func greetingTextOK(text string) string {
+	if len([]rune(text)) > maxGreetingChars {
+		return fmt.Sprintf("The text is limited to %d characters", maxGreetingChars)
+	}
+	return ""
 }
 
 // =====================
@@ -422,12 +447,17 @@ func (h *Handler) CreateUserGreeting(c *fiber.Ctx) error {
 		Name:       input.Name,
 		ScriptText: input.ScriptText,
 		Category:   "voicemail",
-		Provider:   models.TTSProvider(input.Provider),
 		VoiceID:    input.VoiceID,
 		Speed:      input.Speed,
 		Pitch:      1.0,
 		Language:   input.Language,
 		Status:     models.GreetingStatusDraft,
+	}
+	if msg := greetingTextOK(input.ScriptText); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
+	}
+	if err := h.greetingVoice(&script, greetingTenant(&script), input.Provider); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
 	if err := h.DB.Create(&script).Error; err != nil {
@@ -479,7 +509,12 @@ func (h *Handler) UpdateUserGreeting(c *fiber.Ctx) error {
 		script.ScriptText = input.ScriptText
 	}
 	if input.Provider != "" {
-		script.Provider = models.TTSProvider(input.Provider)
+		if err := h.greetingVoice(&script, greetingTenant(&script), input.Provider); err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
+	}
+	if msg := greetingTextOK(script.ScriptText); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 	if input.VoiceID != "" {
 		script.VoiceID = input.VoiceID
@@ -628,23 +663,10 @@ func (h *Handler) generateGreetingAudio(script *models.GreetingScript, tenantID 
 	fileName := fmt.Sprintf("%s.wav", uuid.New().String()[:12])
 	outPath := filepath.Join(greetingsDir, fileName)
 
-	// Synthesize based on provider
-	var err error
-	switch string(script.Provider) {
-	case "flite":
-		err = synthesizeFlite(script.ScriptText, script.VoiceID, outPath)
-	case "elevenlabs":
-		err = synthesizeElevenLabs(script.ScriptText, script.VoiceID, outPath, h.Config.ElevenLabsAPIKey)
-	case "openai":
-		err = synthesizeOpenAI(script.ScriptText, script.VoiceID, outPath, h.Config.OpenAIAPIKey)
-	default:
-		// Default to flite
-		err = synthesizeFlite(script.ScriptText, script.VoiceID, outPath)
-	}
-
-	if err != nil {
+	if err := h.synthesizeGreeting(script, tenantID, outPath); err != nil {
 		script.Status = models.GreetingStatusError
 		script.Error = err.Error()
+		os.Remove(outPath)
 		return
 	}
 
@@ -682,65 +704,36 @@ func synthesizeFlite(text, voice, outPath string) error {
 	return nil
 }
 
-// synthesizeElevenLabs generates audio using the ElevenLabs API
-func synthesizeElevenLabs(text, voiceID, outPath, apiKey string) error {
-	if apiKey == "" {
-		return fmt.Errorf("ElevenLabs API key not configured")
+// greetingTenant is the tenant a greeting belongs to (0 if none).
+func greetingTenant(g *models.GreetingScript) uint {
+	if g.TenantID != nil {
+		return *g.TenantID
 	}
-
-	// Use curl to call ElevenLabs API (simple approach, no extra Go HTTP deps needed)
-	url := fmt.Sprintf("https://api.elevenlabs.io/v1/text-to-speech/%s", voiceID)
-	payload := fmt.Sprintf(`{"text":"%s","model_id":"eleven_monolingual_v1","voice_settings":{"stability":0.5,"similarity_boost":0.5}}`,
-		strings.ReplaceAll(text, `"`, `\"`))
-
-	cmd := exec.Command("curl", "-s",
-		"-X", "POST", url,
-		"-H", fmt.Sprintf("xi-api-key: %s", apiKey),
-		"-H", "Content-Type: application/json",
-		"-H", "Accept: audio/mpeg",
-		"-d", payload,
-		"-o", outPath,
-	)
-
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("ElevenLabs API call failed: %s: %w", string(out), err)
-	}
-
-	// Verify output file exists and has non-zero size
-	info, err := os.Stat(outPath)
-	if err != nil || info.Size() == 0 {
-		return fmt.Errorf("ElevenLabs returned empty response")
-	}
-
-	return nil
+	return 0
 }
 
-// synthesizeOpenAI generates audio using the OpenAI TTS API
-func synthesizeOpenAI(text, voice, outPath, apiKey string) error {
-	if apiKey == "" {
-		return fmt.Errorf("OpenAI API key not configured")
+// synthesizeGreeting speaks a greeting into outPath: through its speech
+// profile, checked again now since the tenant's rules may have changed,
+// or with Flite.
+func (h *Handler) synthesizeGreeting(script *models.GreetingScript, tenantID uint, outPath string) error {
+	if script.ProfileID == nil && script.Provider != "" && script.Provider != "flite" {
+		// Saved before profiles: the tenant's first profile in that format.
+		if err := h.greetingVoice(script, tenantID, string(script.Provider)); err != nil {
+			return err
+		}
 	}
-
-	payload := fmt.Sprintf(`{"model":"tts-1","input":"%s","voice":"%s","response_format":"wav"}`,
-		strings.ReplaceAll(text, `"`, `\"`), voice)
-
-	cmd := exec.Command("curl", "-s",
-		"-X", "POST", "https://api.openai.com/v1/audio/speech",
-		"-H", fmt.Sprintf("Authorization: Bearer %s", apiKey),
-		"-H", "Content-Type: application/json",
-		"-d", payload,
-		"-o", outPath,
-	)
-
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("OpenAI TTS API call failed: %s: %w", string(out), err)
+	if script.ProfileID == nil {
+		return synthesizeFlite(script.ScriptText, script.VoiceID, outPath)
 	}
-
-	// Verify output file exists and has content
-	info, err := os.Stat(outPath)
-	if err != nil || info.Size() == 0 {
-		return fmt.Errorf("OpenAI TTS returned empty response")
+	p, err := transcription.SpeakingProfile(h.DB, tenantID, *script.ProfileID)
+	if err != nil {
+		return err
 	}
-
-	return nil
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(p.TimeoutSec+5)*time.Second)
+	defer cancel()
+	audio, err := speech.Speak(ctx, p, script.ScriptText, script.VoiceID, script.Speed)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(outPath, audio, 0o644)
 }

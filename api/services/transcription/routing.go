@@ -112,3 +112,46 @@ func (w *Worker) fallBack(job *models.AIJob, src statusSetter, systemID uint, wh
 		src.setStatus(w.DB, models.AIJobQueued, msg)
 	}
 }
+
+// ErrNoSpeaker: the voice chosen isn't one this tenant may use.
+var ErrNoSpeaker = errors.New("That voice provider isn't available to this tenant")
+
+// SpeakingProfiles are the profiles that may speak for a tenant, such as
+// its greetings: its own when its plan allows them, then the system's its
+// rules allow (ours always, outside ones when its calls may go outside).
+func SpeakingProfiles(db *gorm.DB, tenantID uint) []models.SpeechProfile {
+	var out []models.SpeechProfile
+	if ownOK(db, tenantID) {
+		db.Where("tenant_id = ? AND enabled = ? AND speaks = ?", tenantID, true, true).Order("name, id").Find(&out)
+	}
+	var sys []models.SpeechProfile
+	db.Where("tenant_id IS NULL AND enabled = ? AND speaks = ?", true, true).Order("name, id").Find(&sys)
+	third := thirdPartyOK(db, tenantID)
+	for _, p := range sys {
+		if p.OnPrem || third {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// SpeakingProfile is one of a tenant's SpeakingProfiles.
+func SpeakingProfile(db *gorm.DB, tenantID, id uint) (*models.SpeechProfile, error) {
+	for _, p := range SpeakingProfiles(db, tenantID) {
+		if p.ID == id {
+			return &p, nil
+		}
+	}
+	return nil, ErrNoSpeaker
+}
+
+// SpeakingProfileOfFormat is the first of a tenant's SpeakingProfiles in a
+// format, for greetings saved before profiles ("elevenlabs", "openai").
+func SpeakingProfileOfFormat(db *gorm.DB, tenantID uint, format string) (*models.SpeechProfile, error) {
+	for _, p := range SpeakingProfiles(db, tenantID) {
+		if p.Format == format {
+			return &p, nil
+		}
+	}
+	return nil, ErrNoSpeaker
+}

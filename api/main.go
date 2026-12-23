@@ -23,6 +23,7 @@ import (
 	"callsign/services/fax/render"
 	"callsign/services/logging"
 	"callsign/services/security"
+	"callsign/services/speech"
 	"callsign/services/transcription"
 	"callsign/services/tts"
 	"callsign/services/wakeup"
@@ -32,6 +33,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -240,6 +242,13 @@ func main() {
 		}
 	}()
 	defer eslManager.Stop()
+
+	// The old provider keys become system profiles that speak, once.
+	if made := speech.SeedFromEnv(db, map[string]string{
+		models.SpeechFormatElevenLabs: cfg.ElevenLabsAPIKey, models.SpeechFormatOpenAI: cfg.OpenAIAPIKey,
+	}); len(made) > 0 {
+		logManager.Info("STARTUP", "Speech provider profiles made from the environment's keys: "+strings.Join(made, ", "), nil)
+	}
 
 	// Initialize TTS caching service
 	ttsService, err := tts.NewService(cfg, db)
