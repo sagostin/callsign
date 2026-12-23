@@ -15,6 +15,8 @@ const (
 	EmailVoicemail  = "voicemail"
 	EmailMissedCall = "missed_call"
 	EmailFax        = "fax"
+	EmailFaxSent    = "fax_sent"
+	EmailFaxFailed  = "fax_failed"
 )
 
 // EmailTemplate is the wording of one notification, for a tenant or (with
@@ -104,7 +106,7 @@ var EmailTemplateKinds = []EmailTemplateKind{
 			"Pages: {pages}\n" +
 			"Status: {status}\n" +
 			"Received: {date} {time}\n\n" +
-			"The fax document is attached to this email.\n",
+			"{attachment_note}\n",
 		Vars: append([]EmailVar{
 			{"from_number", "Sender's number", "+15551234567"},
 			{"from_name", "Sender's name", "Head office"},
@@ -112,6 +114,47 @@ var EmailTemplateKinds = []EmailTemplateKind{
 			{"box_name", "Fax box name", "Main fax"},
 			{"pages", "Number of pages", "3"},
 			{"status", "Received, or partly received", "Received"},
+			{"attachment_note", "Says what is attached", "The fax document is attached to this email."},
+		}, commonEmailVars...),
+	},
+	{
+		Kind:    EmailFaxSent,
+		Label:   "Fax sent",
+		Help:    "Sent to whoever sent a fax, or to a fax box's report addresses, when the fax has gone through.",
+		Subject: "Fax to {to_number} sent",
+		Body: "Your fax to {to_number} from {box_name} was sent.\n\n" +
+			"Pages: {pages}\n" +
+			"Attempts: {attempts}\n" +
+			"Finished: {date} {time}\n\n" +
+			"{attachment_note}\n",
+		Vars: append([]EmailVar{
+			{"to_number", "Number it was sent to", "+15557654321"},
+			{"box_name", "Fax box name", "Main fax"},
+			{"subject", "The fax's subject", "Signed contract"},
+			{"pages", "Number of pages", "3"},
+			{"attempts", "Calls it took", "1"},
+			{"attachment_note", "Says what is attached", "The delivery report is attached."},
+		}, commonEmailVars...),
+	},
+	{
+		Kind:    EmailFaxFailed,
+		Label:   "Fax not sent",
+		Help:    "Sent to whoever sent a fax, or to a fax box's report addresses, when every attempt to send it failed.",
+		Subject: "Fax to {to_number} not sent",
+		Body: "Your fax to {to_number} from {box_name} could not be sent.\n\n" +
+			"Reason: {reason}\n" +
+			"Pages: {pages}\n" +
+			"Attempts: {attempts}\n" +
+			"Gave up: {date} {time}\n\n" +
+			"{attachment_note}\n",
+		Vars: append([]EmailVar{
+			{"to_number", "Number it was sent to", "+15557654321"},
+			{"box_name", "Fax box name", "Main fax"},
+			{"subject", "The fax's subject", "Signed contract"},
+			{"pages", "Number of pages", "3"},
+			{"attempts", "Calls it took", "4"},
+			{"reason", "Why the last attempt failed", "The number was busy"},
+			{"attachment_note", "Says what is attached", "The delivery report and your document are attached."},
 		}, commonEmailVars...),
 	},
 }

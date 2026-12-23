@@ -149,117 +149,6 @@ func (fh *FaxHandler) DeleteFaxBox(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"message": "Fax box deleted"})
 }
 
-// --- Fax Endpoint CRUD ---
-
-// scopeFaxEndpoint keeps an endpoint inside the caller's tenant: only a
-// system admin may create a global endpoint (one that receives every
-// tenant's faxes), and a box endpoint must name one of the tenant's boxes.
-func (fh *FaxHandler) scopeFaxEndpoint(c *fiber.Ctx, ep *models.FaxEndpoint, tenantID uint) error {
-	switch ep.Type {
-	case "global":
-		if middleware.GetRole(c) != models.RoleSystemAdmin {
-			return fmt.Errorf("only a system admin can create a global fax endpoint")
-		}
-	case "box":
-		if ep.FaxBoxID == nil {
-			return fmt.Errorf("fax_box_id is required for a box endpoint")
-		}
-		var n int64
-		fh.Handler.DB.Model(&models.FaxBox{}).Where("id = ? AND tenant_id = ?", *ep.FaxBoxID, tenantID).Count(&n)
-		if n == 0 {
-			return fmt.Errorf("fax box not found")
-		}
-		ep.TypeID = *ep.FaxBoxID
-	default:
-		ep.Type = "tenant"
-		ep.TypeID = tenantID
-	}
-	return nil
-}
-
-// ListFaxEndpoints returns fax endpoints for the current tenant
-func (fh *FaxHandler) ListFaxEndpoints(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
-	var endpoints []models.FaxEndpoint
-	if err := fh.Handler.DB.Where("tenant_id = ? OR type = 'global'", tenantID).Find(&endpoints).Error; err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to list fax endpoints"})
-	}
-	return c.JSON(endpoints)
-}
-
-// CreateFaxEndpoint creates a new fax endpoint
-func (fh *FaxHandler) CreateFaxEndpoint(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
-	var ep models.FaxEndpoint
-	if err := c.BodyParser(&ep); err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
-	}
-	ep.ID = 0
-	ep.TenantID = &tenantID
-	if err := fh.scopeFaxEndpoint(c, &ep, tenantID); err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	if err := fh.Handler.DB.Create(&ep).Error; err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create endpoint: " + err.Error()})
-	}
-
-	return c.Status(fiber.StatusCreated).JSON(ep)
-}
-
-// UpdateFaxEndpoint updates an existing fax endpoint
-func (fh *FaxHandler) UpdateFaxEndpoint(c *fiber.Ctx) error {
-	epID, err := strconv.ParseUint(c.Params("epId"), 10, 64)
-	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid endpoint ID"})
-	}
-
-	tenantID := middleware.GetTenantID(c)
-	var existing models.FaxEndpoint
-	if err := fh.Handler.DB.Where("id = ? AND tenant_id = ?", epID, tenantID).First(&existing).Error; err != nil {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Endpoint not found"})
-	}
-
-	var updates models.FaxEndpoint
-	if err := c.BodyParser(&updates); err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
-	}
-	updates.ID = 0
-	updates.TenantID = nil
-	if updates.Type == "" {
-		updates.Type = existing.Type
-	}
-	if updates.FaxBoxID == nil {
-		updates.FaxBoxID = existing.FaxBoxID
-	}
-	if err := fh.scopeFaxEndpoint(c, &updates, tenantID); err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	if err := fh.Handler.DB.Model(&existing).Updates(updates).Error; err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update endpoint"})
-	}
-
-	return c.JSON(existing)
-}
-
-// DeleteFaxEndpoint deletes a fax endpoint
-func (fh *FaxHandler) DeleteFaxEndpoint(c *fiber.Ctx) error {
-	epID, err := strconv.ParseUint(c.Params("epId"), 10, 64)
-	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid endpoint ID"})
-	}
-
-	result := fh.Handler.DB.Where("id = ? AND tenant_id = ?", epID, middleware.GetTenantID(c)).Delete(&models.FaxEndpoint{})
-	if result.Error != nil || result.RowsAffected == 0 {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Endpoint not found"})
-	}
-
-	return c.JSON(fiber.Map{"message": "Endpoint deleted"})
-}
-
 // --- Fax Jobs ---
 
 // faxJobQuery is the fax jobs the request may see: the tenant's, and for a
@@ -343,7 +232,9 @@ func (fh *FaxHandler) GetFaxJob(c *fiber.Ctx) error {
 		fh.Handler.DB.Model(&models.FaxJob{}).Where("id = ?", job.ID).Update("read_at", now)
 		job.ReadAt = &now
 	}
-	return c.JSON(fiber.Map{"job": job})
+	var deliveries []models.FaxDelivery
+	fh.Handler.DB.Where("fax_job_id = ?", job.ID).Order("id").Find(&deliveries)
+	return c.JSON(fiber.Map{"job": job, "deliveries": deliveries})
 }
 
 // MarkFaxRead sets a received fax read or unread: {"read": true|false}.
@@ -376,6 +267,7 @@ func (fh *FaxHandler) DeleteFaxJob(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Could not delete the fax"})
 	}
 	fh.Handler.DB.Where("fax_job_id = ?", job.ID).Delete(&models.FaxAttempt{})
+	fh.Handler.DB.Where("fax_job_id = ?", job.ID).Delete(&models.FaxDelivery{})
 	for _, f := range []string{job.FileName, job.PDFFileName} {
 		if f != "" && strings.HasPrefix(filepath.Clean(f), esl.FaxRoot+"/") {
 			os.Remove(f)

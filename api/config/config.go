@@ -112,6 +112,11 @@ type Config struct {
 	SIPDomain   string // SIP domain for registration (e.g., sip.example.com)
 	STUNServers string // Comma-separated STUN server URLs
 	TURNServers string // Comma-separated TURN server URLs (format: url,username,credential)
+
+	// PublicURL is where people and other systems reach this PBX's web
+	// address, e.g. https://pbx.example.com. Links in fax webhooks use it;
+	// without it the document is sent inline.
+	PublicURL string
 }
 
 // Load reads configuration from environment variables
@@ -213,6 +218,7 @@ func Load() *Config {
 		SIPDomain:   getEnv("SIP_DOMAIN", ""),
 		STUNServers: getEnv("STUN_SERVERS", "stun:stun.l.google.com:19302"),
 		TURNServers: getEnv("TURN_SERVERS", ""),
+		PublicURL:   strings.TrimRight(getEnv("PUBLIC_URL", ""), "/"),
 	}
 }
 

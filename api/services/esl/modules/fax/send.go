@@ -148,6 +148,9 @@ func (s *Service) worker() {
 		select {
 		case <-tick.C:
 			s.claimAndRun()
+			if m := s.Manager(); m != nil {
+				s.runDeliveries(m)
+			}
 		case <-clean.C:
 			if m := s.Manager(); m != nil {
 				CleanupPrepared(m.DB)
@@ -301,7 +304,7 @@ func (s *Service) runJob(m *esl.Manager, job models.FaxJob) {
 	for _, kv := range dec.ChannelVars(true) {
 		vars = append(vars, kv[0]+"="+varValue(kv[1]))
 	}
-	cmd := originateCommand(vars, gw.GatewayName, pick.Sent, route.Address())
+	cmd := originateCommand(vars, "sofia/gateway/"+gw.GatewayName+"/"+pick.Sent, route.Address())
 	logger.WithFields(log.Fields{"gateway": gw.GatewayName, "attempt": leg.Attempt}).Info("Fax: sending")
 	models.LogCallStep(db, job.TenantID, callUUID.String(), models.StepFax,
 		fmt.Sprintf("Sending a %d-page fax from %s", job.Pages, box.Name), "attempt "+strconv.Itoa(leg.Attempt))
@@ -309,26 +312,32 @@ func (s *Service) runJob(m *esl.Manager, job models.FaxJob) {
 		"Route "+pick.Route.Name+" via "+gw.GatewayName, "sent as "+pick.Sent)
 	m.NotifyCallEvent(job.TenantID, "fax_sending", map[string]interface{}{"job_id": job.ID, "to": job.CalleeNumber, "attempt": leg.Attempt})
 
-	ch := s.send.wait(leg.ID)
-	defer s.send.done(leg.ID)
-	body, err := m.DialAPI(cmd, originateWait)
-	var res faxResult
-	if failed, ok := originateFailure(body, err); ok {
-		// The call never connected: busy, no answer, no such number…
-		res = failed
-		s.endLeg(db, &leg, res)
-	} else {
-		// Answered: the module's handler runs txfax and reports here.
-		select {
-		case res = <-ch:
-		case <-time.After(attemptWait):
-			res = faxResult{ResultText: "No result from the fax call"}
-			s.endLeg(db, &leg, res)
-		}
-	}
+	res := s.call(m, &leg, cmd)
 	s.learn(db, logger, job.TenantID, box.DID, job.CalleeNumber, job.CalleeNumber, res)
 	permanent := !res.Success && permanentCauses[res.HangupCause]
 	s.finishJob(db, m, &job, &leg, res, permanent)
+}
+
+// call dials an originate whose answered call handleSend runs, and waits
+// for its result. The leg must already exist.
+func (s *Service) call(m *esl.Manager, leg *models.FaxAttempt, cmd string) faxResult {
+	ch := s.send.wait(leg.ID)
+	defer s.send.done(leg.ID)
+	body, err := m.DialAPI(cmd, originateWait)
+	if failed, ok := originateFailure(body, err); ok {
+		// The call never connected: busy, no answer, no such number…
+		s.endLeg(m.DB, leg, failed)
+		return failed
+	}
+	// Answered: the module's handler runs txfax and reports here.
+	select {
+	case res := <-ch:
+		return res
+	case <-time.After(attemptWait):
+		res := faxResult{ResultText: "No result from the fax call"}
+		s.endLeg(m.DB, leg, res)
+		return res
+	}
 }
 
 // endLeg records an attempt's result.
@@ -404,6 +413,9 @@ func (s *Service) finishJob(db *gorm.DB, m *esl.Manager, job *models.FaxJob, leg
 	}
 	if event != "" {
 		m.NotifyCallEvent(job.TenantID, event, map[string]interface{}{"job_id": job.ID, "to": job.CalleeNumber, "attempt": cur.Attempts})
+	}
+	if event == "fax_sent" || event == "fax_failed" {
+		planDelivery(db, job.ID)
 	}
 	log.WithFields(log.Fields{"fax_job": job.ID, "event": event, "result": res.ResultText, "cause": res.HangupCause}).Info("Fax: attempt finished")
 }
@@ -529,9 +541,8 @@ func recoverInterrupted(db *gorm.DB, before time.Time) {
 // so the socket application is quoted: unquoted, FreeSWITCH runs
 // socket(<addr>) without "async full" and answers each command only when
 // its application ends, which stalls any fax that takes over a minute.
-func originateCommand(vars []string, gateway, number, addr string) string {
-	return fmt.Sprintf("originate {%s}sofia/gateway/%s/%s '&socket(%s async full)'",
-		strings.Join(vars, ","), gateway, number, addr)
+func originateCommand(vars []string, dial, addr string) string {
+	return fmt.Sprintf("originate {%s}%s '&socket(%s async full)'", strings.Join(vars, ","), dial, addr)
 }
 
 var causeRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]+$`)

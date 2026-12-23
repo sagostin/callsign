@@ -474,7 +474,7 @@ export const faxAPI = {
     listInbox: (params) => api.get('/fax/jobs', { params: { direction: 'inbound', ...params } }),
     listSent: (params) => api.get('/fax/jobs', { params: { direction: 'outbound', ...params } }),
     listPending: () => api.get('/fax/active'),
-    get: (id) => api.get(`/fax/jobs/${id}`),
+    get: (id, params) => api.get(`/fax/jobs/${id}`, { params }),
     // Sending is two steps: prepare (render + previews), then send.
     prepare: (formData) => api.post('/fax/prepare', formData, {
         headers: { 'Content-Type': 'multipart/form-data' }, timeout: 180000
@@ -495,10 +495,14 @@ export const faxAPI = {
     updateBox: (id, data) => api.put(`/fax/boxes/${id}`, data),
     deleteBox: (id) => api.delete(`/fax/boxes/${id}`),
     // Endpoints
-    listEndpoints: () => api.get('/fax/endpoints'),
+    listEndpoints: (boxId) => api.get('/fax/endpoints', { params: boxId ? { box_id: boxId } : {} }),
     createEndpoint: (data) => api.post('/fax/endpoints', data),
     updateEndpoint: (id, data) => api.put(`/fax/endpoints/${id}`, data),
     deleteEndpoint: (id) => api.delete(`/fax/endpoints/${id}`),
+    rotateEndpointSecret: (id) => api.post(`/fax/endpoints/${id}/rotate`),
+    testEndpoint: (id) => api.post(`/fax/endpoints/${id}/test`),
+    setNotifySender: (boxId, value) => api.put(`/fax/boxes/${boxId}/notify-sender`, { notify_sender: value }),
+    redeliver: (jobId) => api.post(`/fax/jobs/${jobId}/deliver`),
     // Negotiation policy
     getPolicy: () => api.get('/fax/policy'),
     createPolicyRule: (data) => api.post('/fax/policy/rules', data),

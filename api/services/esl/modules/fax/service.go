@@ -294,60 +294,7 @@ func (s *Service) finish(db *gorm.DB, m *esl.Manager, logger *log.Entry, tenant 
 	if outcome == models.FaxOutcomeFailure {
 		return
 	}
-	go deliverEmail(db, m, logger, tenant, box, job, pages, outcome)
-}
-
-// deliverEmail sends the fax to the box's addresses, one attempt each,
-// recording a delivery leg per address.
-func deliverEmail(db *gorm.DB, m *esl.Manager, logger *log.Entry, tenant *models.Tenant, box *models.FaxBox,
-	job *models.FaxJob, pages int, outcome string) {
-	if !box.EmailOnReceive || len(box.NotifyEmails) == 0 {
-		return
-	}
-	attach := job.PDFFileName
-	if attach == "" {
-		attach = job.FileName
-	}
-	status := "Received"
-	if outcome == models.FaxOutcomePartial {
-		status = fmt.Sprintf("Partly received: the call ended after %d pages", pages)
-	}
-	subject, body := models.RenderEmail(db, tenant.ID, models.EmailFax, map[string]string{
-		"from_number": job.CallerNumber,
-		"from_name":   job.CallerIDName,
-		"to_number":   job.CalleeNumber,
-		"box_name":    box.Name,
-		"pages":       strconv.Itoa(pages),
-		"status":      status,
-	})
-	var settings models.Tenant
-	db.Select("settings").First(&settings, tenant.ID)
-	mailer := m.Email.ForTenant(settings.Settings)
-	for _, to := range box.NotifyEmails {
-		to = strings.TrimSpace(to)
-		if to == "" {
-			continue
-		}
-		start := time.Now()
-		leg := models.FaxAttempt{
-			FaxJobID: job.ID, TenantID: tenant.ID, Kind: models.FaxLegDelivery, Channel: "email",
-			Target: to, Attempt: 1, Pages: pages, StartedAt: &start,
-		}
-		switch {
-		case mailer == nil:
-			leg.Outcome, leg.ResultText = models.FaxOutcomeSkipped, "No email server is set up"
-		default:
-			if err := mailer.Send(to, subject, body, attach); err != nil {
-				leg.Outcome, leg.ResultText = models.FaxOutcomeFailure, err.Error()
-				logger.WithError(err).Warnf("Fax: email to %s failed", to)
-			} else {
-				leg.Outcome, leg.ResultText = models.FaxOutcomeSuccess, "Sent"
-			}
-		}
-		end := time.Now()
-		leg.EndedAt = &end
-		db.Create(&leg)
-	}
+	planDelivery(db, job.ID)
 }
 
 // faxSafe keeps a value usable as a channel variable: SpanDSP prints the
