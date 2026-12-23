@@ -14,7 +14,7 @@ CallSign stops being "Telnyx plus stubs". A message moves between three parties:
 ```
 
 1. **Messaging connectors** talk to the carrier side. There are two kinds:
-   - **Built-in adapters** for carriers whose API we implement: Telnyx now, then a Twilio-compatible adapter, Bandwidth and others when needed.
+   - **Built-in adapters** for carriers whose API we implement: Telnyx and a Twilio-compatible adapter (built, M3c), then Bandwidth and others when needed.
    - **CallSign Generic HTTP**, the "custom connector". CallSign POSTs outbound messages in *its own* JSON format to an endpoint you configure. Inbound messages and delivery receipts are POSTed back to a per-connector CallSign URL in the same format. Anything can sit on the other side: an aggregator, a small shim in front of a carrier CallSign doesn't support, or a tenant's own messaging gateway.
 2. Connectors exist at **system level**, for a common upstream provider shared by many tenants, or at **tenant level**, for a tenant that brings its own carrier account or gateway. Each number resolves to exactly one connector.
 3. Tenants' own systems integrate through the **public API**: `POST /v1/messages` to send, plus `message.*` events through the event webhooks in the integrations doc, in the same envelope. Per number, a tenant chooses where inbound goes: the CallSign inbox, their webhook, or both.

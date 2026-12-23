@@ -159,7 +159,7 @@ func (h *WebhookHandler) inbound(c *fiber.Ctx, conn *models.MessagingProvider, p
 		// Not a number of ours: say so once rather than have it retried.
 		log.WithFields(fields).Warn("Inbound SMS for an unknown number ignored")
 		entry.Detail = "ignored: no texting number matches the to number"
-		return c.JSON(fiber.Map{"status": "ignored"})
+		return ack(c, provider, "ignored")
 	case errors.Is(err, messaging.ErrWrongTenant):
 		log.WithFields(fields).Warn("Inbound SMS refused: the number belongs to another tenant")
 		entry.Detail = "refused: the number belongs to another tenant"
@@ -170,11 +170,22 @@ func (h *WebhookHandler) inbound(c *fiber.Ctx, conn *models.MessagingProvider, p
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to process inbound message"})
 	case dup:
 		entry.Detail = "duplicate: already stored"
-		return c.JSON(fiber.Map{"status": "duplicate"})
+		return ack(c, provider, "duplicate")
 	}
 	log.WithFields(fields).Info("Inbound SMS processed")
 	entry.Detail = "received"
-	return c.JSON(fiber.Map{"status": "ok"})
+	return ack(c, provider, "ok")
+}
+
+// ack answers an inbound webhook CallSign took: in the carrier's own
+// form if its adapter has one, else {"status": ...}.
+func ack(c *fiber.Ctx, provider messaging.SMSProvider, status string) error {
+	if a, ok := provider.(messaging.InboundAcker); ok {
+		ct, body := a.InboundAck()
+		c.Set(fiber.HeaderContentType, ct)
+		return c.Send(body)
+	}
+	return c.JSON(fiber.Map{"status": status})
 }
 
 func (h *WebhookHandler) status(c *fiber.Ctx, conn *models.MessagingProvider, provider messaging.SMSProvider) error {

@@ -563,7 +563,7 @@ Each step ships on its own with tests.
 - **M3 — compliance and adapters:**
   - ✅ opt-out and HELP, with auto-reply cooldown (M3a, 2026-12-23);
   - ✅ plan usage limits (minute, day, month) (M3a);
-  - ✅ the `callsign_http` adapter (M3b, 2026-12-23); `twilio_compat` next (M3c);
+  - ✅ the `callsign_http` adapter (M3b, 2026-12-23), then ✅ `twilio_compat` (M3c, 2026-12-23);
   - ✅ the connector request log UI (M3b).
 
   > **M3b notes**
@@ -571,6 +571,12 @@ Each step ships on its own with tests.
   > - **Signing secret:** made when the connector is added and shown once; it can be replaced from the edit form.
   > - **Request log:** every connector, Telnyx too, keeps its last 100 sends, inbound texts and delivery reports: time, numbers, external ID, HTTP status, outcome and duration, never the text. System → Messaging → *Requests*, filtered by kind.
   > - **Tested live** with a stand-in gateway that checks CallSign's signature: an unsigned inbound text was refused (401) and a signed one stored once (its retry answered "duplicate"); one without `external_id` got a 400 naming it; a reply from the shared inbox reached the gateway signed, with the bearer token and tenant, and was sent; a send the gateway refused (400 `invalid_number`) failed at once with that reason; a signed `read` report marked the reply delivered in the queue and the inbox; an unknown status got a 400; all ten requests showed in the connector's log. The connector page itself wasn't checked in a browser (the test browser was signed out).
+
+  > **M3c notes**
+  > - **Twilio-compatible connector** ("Twilio-compatible" in the carrier picker): account SID and auth token, and an optional API address for other carriers with a compatible API (the address up to `/2010-04-01`). Sends are a form POST to `…/2010-04-01/Accounts/{SID}/Messages.json` with basic auth, the text, each picture as `MediaUrl`, and `StatusCallback` when `PUBLIC_URL` is set. The carrier's `code: message` is kept on a refusal; 4xx fails for good (401 too: wrong credentials), 429 and 5xx are retried. The carrier's own address goes out directly; a custom address goes through the egress guard.
+  > - **Webhooks** are checked with `X-Twilio-Signature` (HMAC-SHA1 of the URL the carrier called plus the sorted form fields, keyed with the auth token; the code matches the carrier's documented example). The URL is `PUBLIC_URL` plus the path, or, without it, the forwarded scheme and host; set `PUBLIC_URL` to the address the carrier calls. Inbound texts are answered with an empty TwiML `<Response/>` (adapters can now give their own answer). Status `sending`/`sent` → sent, `delivered`/`read` → delivered, `undelivered` → undeliverable, `failed`/`canceled` → failed; others (such as `receiving`) are logged and ignored.
+  > - **Not built:** sending through a messaging service SID instead of a number, and API-key (SK…) credentials instead of the auth token.
+  > - **Tested live** with a stand-in carrier: a webhook signed with the wrong token was refused; a signed inbound text was stored once (its retry answered with the same empty TwiML); an inbox reply went out form-encoded with basic auth and was sent; a send the carrier refused (21614, not a mobile number) failed at once with that reason; `sent` then `delivered` reports marked the reply delivered in the queue and the inbox, and `receiving` was ignored; all of it was in the connector's request log.
 
   > **M3a notes**
   > - **Keywords:** a text that is only a keyword (case, spaces and punctuation ignored, so "Stop." and "stop all" count but "please stop texting me" doesn't): STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, OPTOUT opt the person out of texts from that number; START, UNSTOP, OPTIN opt them back in; HELP, INFO get the help reply. The text still reaches the inbox or integrations as usual. Opt-outs are per (tenant, our number, their number), stored as E.164, and raise a `message.opt_out` event for integrations.

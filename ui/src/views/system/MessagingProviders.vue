@@ -156,6 +156,26 @@
             </label>
             <p v-else class="ff-hint">A signing secret is made when you add the connector and shown once.</p>
           </template>
+          <template v-else-if="isTwilio">
+            <div class="ff">
+              <label class="ff-label" for="mc-sid">Account SID</label>
+              <input id="mc-sid" v-model.trim="connectorForm.account_sid" class="input-field" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="ff">
+              <label class="ff-label" for="mc-tok2">Auth token</label>
+              <input id="mc-tok2" v-model="connectorForm.auth_token" type="password" class="input-field" autocomplete="new-password"
+                :placeholder="connectorForm.has_auth_token ? 'Saved' : ''" aria-describedby="mc-tok2-hint" />
+              <p id="mc-tok2-hint" class="ff-hint">
+                {{ connectorForm.has_auth_token ? 'Leave empty to keep the saved token.' : 'From the carrier portal. Stored encrypted.' }}
+                It also checks that webhooks come from the carrier, so set this server's public URL (PUBLIC_URL) to the address the carrier calls.
+              </p>
+            </div>
+            <div class="ff">
+              <label class="ff-label" for="mc-base2">API address <span class="ff-opt">optional</span></label>
+              <input id="mc-base2" v-model.trim="connectorForm.base_url" class="input-field" placeholder="https://api.twilio.com" aria-describedby="mc-base2-hint" />
+              <p id="mc-base2-hint" class="ff-hint">For another carrier with a compatible API, its address up to (not including) <code>/2010-04-01</code>.</p>
+            </div>
+          </template>
           <template v-else>
           <div class="ff">
             <label class="ff-label" for="mc-key">API key</label>
@@ -181,7 +201,7 @@
           </template>
           <details class="mc-more">
             <summary>More</summary>
-            <div v-if="!isHTTP" class="ff">
+            <div v-if="!isHTTP && !isTwilio" class="ff">
               <label class="ff-label" for="mc-base">API address <span class="ff-opt">optional</span></label>
               <input id="mc-base" v-model.trim="connectorForm.base_url" class="input-field" placeholder="The carrier's own" />
             </div>
@@ -303,6 +323,7 @@ const copied = ref('')
 const secret = ref(null)
 const requests = ref(null)
 const isHTTP = computed(() => connectorForm.value?.type === 'callsign_http')
+const isTwilio = computed(() => connectorForm.value?.type === 'twilio_compat')
 const REQ_KINDS = [
   { value: '', label: 'All' },
   { value: 'send', label: 'Sends' },
@@ -312,7 +333,7 @@ const REQ_KINDS = [
 const kindLabel = (k) => ({ send: 'Send', inbound: 'Inbound text', status: 'Delivery report' }[k] || k)
 const fmtTime = (v) => new Date(v).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
-const typeNames = { telnyx: 'Telnyx', callsign_http: 'CallSign HTTP (any gateway)' }
+const typeNames = { telnyx: 'Telnyx', twilio_compat: 'Twilio-compatible', callsign_http: 'CallSign HTTP (any gateway)' }
 const typeLabel = (t) => typeNames[t] || t
 const errText = (e) => e.response?.data?.error || e.message || 'Unknown error'
 const sentence = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) + (s.endsWith('.') ? '' : '.') : '')
@@ -352,8 +373,9 @@ const openConnector = (c) => {
   formError.value = ''
   connectorForm.value = c
     ? { id: c.id, name: c.name, type: c.type, messaging_profile_id: c.messaging_profile_id, base_url: c.base_url,
-        supports_mms: c.supports_mms, handles_opt_out: !!c.handles_opt_out, has_api_key: c.has_api_key, has_webhook_key: c.has_webhook_key, api_key: '', webhook_key: '', new_signing_secret: false }
-    : { name: '', type: types.value[0] || 'telnyx', messaging_profile_id: '', base_url: '', supports_mms: true, handles_opt_out: false, api_key: '', webhook_key: '' }
+        supports_mms: c.supports_mms, handles_opt_out: !!c.handles_opt_out, has_api_key: c.has_api_key, has_webhook_key: c.has_webhook_key, api_key: '', webhook_key: '', new_signing_secret: false,
+        account_sid: c.account_sid || '', auth_token: '', has_auth_token: c.has_auth_token }
+    : { name: '', type: types.value[0] || 'telnyx', messaging_profile_id: '', base_url: '', supports_mms: true, handles_opt_out: false, api_key: '', webhook_key: '', account_sid: '', auth_token: '' }
 }
 
 const saveConnector = async () => {
@@ -363,7 +385,7 @@ const saveConnector = async () => {
   try {
     const data = { name: f.name, type: f.type, messaging_profile_id: f.messaging_profile_id, base_url: f.base_url,
       supports_mms: f.supports_mms, handles_opt_out: f.handles_opt_out, api_key: f.api_key, webhook_key: f.webhook_key,
-      new_signing_secret: !!f.new_signing_secret }
+      new_signing_secret: !!f.new_signing_secret, account_sid: f.account_sid, auth_token: f.auth_token }
     const res = f.id ? await systemAPI.updateMessagingProvider(f.id, data) : await systemAPI.createMessagingProvider(data)
     if (res.data?.signing_secret) secret.value = { name: res.data.name, value: res.data.signing_secret }
     connectorForm.value = null

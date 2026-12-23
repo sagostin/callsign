@@ -133,6 +133,10 @@ func (m *Manager) WebhookKey(c *models.MessagingProvider) string {
 	if c.TenantID == nil && c.Type == models.ProviderTelnyx && m.Config != nil {
 		return m.Config.TelnyxWebhookSecret
 	}
+	// Twilio-compatible carriers sign webhooks with the auth token.
+	if c.Type == models.ProviderTwilioCompat {
+		return models.OpenSecret(c.APISecretEncrypted)
+	}
 	return ""
 }
 

@@ -87,6 +87,12 @@ type StatusUpdate struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// InboundAcker is an adapter whose carrier wants a particular answer to
+// an inbound webhook (content type and body), instead of CallSign's JSON.
+type InboundAcker interface {
+	InboundAck() (contentType string, body []byte)
+}
+
 // SMSProvider defines the interface for SMS/MMS carrier integrations
 type SMSProvider interface {
 	// Name returns the provider name (e.g., "telnyx", "twilio")
