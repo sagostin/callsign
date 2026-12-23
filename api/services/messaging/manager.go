@@ -4,7 +4,9 @@ import (
 	"callsign/config"
 	"callsign/models"
 	"callsign/services/websocket"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -78,6 +80,9 @@ func (m *Manager) loadProviders() {
 			apiKey := m.Config.TelnyxAPIKey
 			msgProfile := m.Config.TelnyxMessagingProfile
 			provider := NewTelnyxProvider(apiKey, msgProfile)
+			if p.BaseURL != "" {
+				provider.baseURL = strings.TrimRight(p.BaseURL, "/")
+			}
 			m.providers[p.ID] = provider
 			log.WithField("provider_id", p.ID).Info("Loaded Telnyx messaging provider")
 
@@ -92,50 +97,186 @@ func (m *Manager) loadProviders() {
 	log.WithField("count", len(m.providers)).Info("Messaging providers loaded")
 }
 
+// ProviderByName returns a loaded provider of that kind ("telnyx"), or nil.
+func (m *Manager) ProviderByName(name string) SMSProvider {
+	for _, p := range m.providers {
+		if p.Name() == name {
+			return p
+		}
+	}
+	return nil
+}
+
 // GetProvider returns a provider by ID
 func (m *Manager) GetProvider(providerID uint) (SMSProvider, bool) {
 	p, ok := m.providers[providerID]
 	return p, ok
 }
 
-// SendMessage is the primary API for sending outbound SMS/MMS
-// It creates queue items and lets the queue worker handle delivery
-func (m *Manager) SendMessage(tenantID uint, from, to, body string, media []MediaItem, providerID uint) error {
-	hasMedia := len(media) > 0
+// ErrNotTenantNumber: a send from a number that isn't one of the
+// tenant's SMS-enabled numbers.
+var ErrNotTenantNumber = errors.New("not one of the tenant's SMS numbers")
 
-	// If there's media, transcode if needed before queuing
-	if hasMedia {
-		for i, item := range media {
-			if len(item.Data) > 0 && m.Transcoder.NeedsTranscoding(item.Data, item.ContentType) {
-				result, err := m.Transcoder.Transcode(item.Data, item.ContentType)
-				if err != nil {
-					log.WithError(err).Warn("Media transcoding failed, sending original")
-					continue
-				}
-				media[i].Data = result.Data
-				media[i].ContentType = result.ContentType
+// Outbound is a message to send.
+type Outbound struct {
+	TenantID      uint
+	From, To      string
+	Body          string
+	Media         []MediaItem
+	MessageID     *uint // the Message (SMS) it sends, if any
+	ChatMessageID *uint // or the ChatMessage
+}
+
+// SenderNumber finds the tenant's SMS-enabled number for from (in any
+// stored form) and the provider that sends for it.
+func (m *Manager) SenderNumber(tenantID uint, from string) (*models.Destination, uint, error) {
+	var dest models.Destination
+	if err := m.DB.Where("tenant_id = ? AND destination_number IN ? AND sms_enabled = true", tenantID, NumberCandidates(from)).
+		First(&dest).Error; err != nil {
+		return nil, 0, fmt.Errorf("%w: %s", ErrNotTenantNumber, from)
+	}
+	if dest.SMSProviderID != nil {
+		return &dest, *dest.SMSProviderID, nil
+	}
+	var mn models.MessagingNumber
+	if m.DB.Where("phone_number IN ? AND enabled = true", NumberCandidates(from)).First(&mn).Error == nil {
+		return &dest, mn.ProviderID, nil
+	}
+	var p models.MessagingProvider
+	if m.DB.Where("enabled = true").Order("priority, id").First(&p).Error == nil {
+		return &dest, p.ID, nil
+	}
+	return &dest, 0, nil
+}
+
+// Send queues a message from one of the tenant's SMS numbers. The
+// provider comes from the number, never from the caller.
+func (m *Manager) Send(o Outbound) error {
+	dest, providerID, err := m.SenderNumber(o.TenantID, o.From)
+	if err != nil {
+		return err
+	}
+	to := E164(m.DB, o.TenantID, o.To)
+	for i, item := range o.Media {
+		if len(item.Data) > 0 && m.Transcoder.NeedsTranscoding(item.Data, item.ContentType) {
+			result, err := m.Transcoder.Transcode(item.Data, item.ContentType)
+			if err != nil {
+				log.WithError(err).Warn("Media transcoding failed, sending original")
+				continue
 			}
+			o.Media[i].Data = result.Data
+			o.Media[i].ContentType = result.ContentType
 		}
 	}
+	return m.Queue.Enqueue(o.TenantID, providerID, dest.DestinationNumber, to, o.Body, len(o.Media) > 0, o.MessageID, o.ChatMessageID)
+}
 
-	// Enqueue for delivery
-	return m.Queue.Enqueue(tenantID, providerID, from, to, body, hasMedia, nil, nil)
+// SendMessage queues a message (for callers without a stored message,
+// such as the IVR). providerID is ignored: the number decides.
+func (m *Manager) SendMessage(tenantID uint, from, to, body string, media []MediaItem, providerID uint) error {
+	return m.Send(Outbound{TenantID: tenantID, From: from, To: to, Body: body, Media: media})
+}
+
+// ErrNoDestination: no SMS-enabled number matches an inbound message.
+var ErrNoDestination = errors.New("no SMS-enabled number matches")
+
+// HandleInbound stores a carrier's inbound message once: a retried
+// webhook for a message already stored reports duplicate and changes
+// nothing. If storing fails the receipt is dropped, so the carrier's
+// retry can try again.
+func (m *Manager) HandleInbound(provider string, in *InboundMessage) (duplicate bool, err error) {
+	if in.MessageID != "" {
+		receipt := models.InboundReceipt{Provider: provider, ExternalID: in.MessageID}
+		if err := m.DB.Create(&receipt).Error; err != nil {
+			var n int64
+			m.DB.Model(&models.InboundReceipt{}).Where("provider = ? AND external_id = ?", provider, in.MessageID).Count(&n)
+			if n > 0 {
+				return true, nil
+			}
+			return false, err
+		}
+		defer func() {
+			if err != nil {
+				m.DB.Delete(&receipt)
+			}
+		}()
+	}
+	return false, m.routeInbound(in.To, in.From, in.Body, in.MessageID, in.MediaURLs)
+}
+
+// E164 writes a number as E.164 in the tenant's country: formatting
+// (spaces, dashes, brackets, dots) dropped, then the country's rules.
+func E164(db *gorm.DB, tenantID uint, n string) string {
+	n = strings.TrimSpace(n)
+	clean := strings.Map(func(r rune) rune {
+		if (r >= '0' && r <= '9') || r == '+' {
+			return r
+		}
+		if r == ' ' || r == '-' || r == '(' || r == ')' || r == '.' {
+			return -1
+		}
+		return r
+	}, n)
+	return models.TenantCountry(db, tenantID).ToE164(clean)
+}
+
+// NumberCandidates are the forms a stored number may have for an
+// inbound number: as sent, E.164, digits only, and for North American
+// numbers the 10 digits.
+func NumberCandidates(n string) []string {
+	n = strings.TrimSpace(n)
+	digits := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, n)
+	out := []string{n}
+	add := func(s string) {
+		for _, x := range out {
+			if x == s {
+				return
+			}
+		}
+		out = append(out, s)
+	}
+	if digits != "" {
+		add("+" + digits)
+		add(digits)
+		if len(digits) == 11 && digits[0] == '1' {
+			add(digits[1:])
+			add("+" + digits)
+		}
+		if len(digits) == 10 && !strings.HasPrefix(n, "+") {
+			add("+1" + digits)
+			add("1" + digits)
+		}
+	}
+	return out
 }
 
 // RouteInboundSMS processes an inbound SMS and routes it to the correct thread
 func (m *Manager) RouteInboundSMS(toNumber, fromNumber, body string, mediaURLs []string) error {
-	// Find the Destination (DID) being messaged
+	return m.routeInbound(toNumber, fromNumber, body, "", mediaURLs)
+}
+
+func (m *Manager) routeInbound(toNumber, fromNumber, body, externalID string, mediaURLs []string) error {
+	// Find the Destination (DID) being messaged, however it was stored
 	var dest models.Destination
-	if err := m.DB.Where("destination_number = ? AND sms_enabled = true", toNumber).First(&dest).Error; err != nil {
-		return fmt.Errorf("no SMS-enabled destination found for %s: %w", toNumber, err)
+	if err := m.DB.Where("destination_number IN ? AND sms_enabled = true", NumberCandidates(toNumber)).First(&dest).Error; err != nil {
+		return fmt.Errorf("%w: %s", ErrNoDestination, toNumber)
 	}
 
 	tenantID := dest.TenantID
+	// The sender as E.164 in the tenant's country, so one person is one
+	// conversation however the carrier wrote the number.
+	fromNumber = E164(m.DB, tenantID, fromNumber)
 
 	// Resolve contact from phone number
 	var contact models.Contact
-	contactFound := m.DB.Where("tenant_id = ? AND (phone = ? OR mobile_phone = ? OR phone_alt = ?)",
-		tenantID, fromNumber, fromNumber, fromNumber).First(&contact).Error == nil
+	cands := NumberCandidates(fromNumber)
+	contactFound := m.DB.Where("tenant_id = ? AND (phone IN ? OR mobile_phone IN ? OR phone_alt IN ?)",
+		tenantID, cands, cands, cands).First(&contact).Error == nil
 
 	senderName := fromNumber
 	var contactID *uint
@@ -146,16 +287,16 @@ func (m *Manager) RouteInboundSMS(toNumber, fromNumber, body string, mediaURLs [
 
 	switch dest.SMSMode {
 	case "shared":
-		return m.routeSharedSMS(tenantID, toNumber, fromNumber, body, senderName, contactID, mediaURLs)
+		return m.routeSharedSMS(tenantID, toNumber, fromNumber, body, externalID, senderName, contactID, mediaURLs)
 	case "dedicated":
-		return m.routeDedicatedSMS(tenantID, &dest, fromNumber, body, senderName, contactID, mediaURLs)
+		return m.routeDedicatedSMS(tenantID, &dest, fromNumber, body, externalID, senderName, contactID, mediaURLs)
 	default:
 		return fmt.Errorf("SMS mode '%s' not supported for destination %s", dest.SMSMode, toNumber)
 	}
 }
 
 // routeSharedSMS routes an inbound SMS to a group chat thread visible to all tenant users
-func (m *Manager) routeSharedSMS(tenantID uint, toNumber, fromNumber, body, senderName string, contactID *uint, mediaURLs []string) error {
+func (m *Manager) routeSharedSMS(tenantID uint, toNumber, fromNumber, body, externalID, senderName string, contactID *uint, mediaURLs []string) error {
 	// Find or create a group SMS thread for this conversation
 	var thread models.ChatThread
 	err := m.DB.Where(
@@ -183,6 +324,7 @@ func (m *Manager) routeSharedSMS(tenantID uint, toNumber, fromNumber, body, send
 
 	// Create the chat message
 	msg := models.ChatMessage{
+		ExternalID:  externalID,
 		TenantID:    tenantID,
 		ThreadID:    thread.ID,
 		SenderType:  "contact",
@@ -228,7 +370,7 @@ func (m *Manager) routeSharedSMS(tenantID uint, toNumber, fromNumber, body, send
 }
 
 // routeDedicatedSMS routes an inbound SMS to the specific extension that owns the number
-func (m *Manager) routeDedicatedSMS(tenantID uint, dest *models.Destination, fromNumber, body, senderName string, contactID *uint, mediaURLs []string) error {
+func (m *Manager) routeDedicatedSMS(tenantID uint, dest *models.Destination, fromNumber, body, externalID, senderName string, contactID *uint, mediaURLs []string) error {
 	// Find the extension assignment for this number
 	var assignment models.SMSNumberAssignment
 	if err := m.DB.Where("destination_id = ? AND tenant_id = ? AND enabled = true",
@@ -259,6 +401,7 @@ func (m *Manager) routeDedicatedSMS(tenantID uint, dest *models.Destination, fro
 
 	// Create the SMS message
 	smsMsg := models.Message{
+		ExternalID:     externalID,
 		TenantID:       tenantID,
 		ExtensionID:    assignment.ExtensionID,
 		ConversationID: &conv.ID,
@@ -312,55 +455,69 @@ func (m *Manager) storeMediaAttachments(tenantID, messageID uint, mediaURLs []st
 	}
 }
 
-// HandleStatusUpdate processes a delivery status webhook and updates message status
+// pendingStatusTTL is how long an early delivery report waits for its
+// send to record the carrier's message ID.
+const pendingStatusTTL = time.Hour
+
+// HandleStatusUpdate applies a delivery report. Statuses only move
+// forward (a late "sent" never undoes "delivered"); a report for a
+// message whose send hasn't recorded the carrier's ID yet is held and
+// applied when it does.
 func (m *Manager) HandleStatusUpdate(status *StatusUpdate) error {
-	// Find the queue item by provider message ID
-	var item models.MessageQueueItem
-	if err := m.DB.Where("provider_message_id = ?", status.MessageID).First(&item).Error; err != nil {
-		log.WithField("provider_message_id", status.MessageID).Debug("Status update for unknown message, ignoring")
+	if status.MessageID == "" || models.MsgStatusRank(status.Status) < 0 {
 		return nil
 	}
+	var item models.MessageQueueItem
+	if err := m.DB.Where("provider_message_id = ?", status.MessageID).First(&item).Error; err != nil {
+		m.DB.Where("created_at < ?", time.Now().Add(-pendingStatusTTL)).Delete(&models.MessageStatusPending{})
+		return m.DB.Create(&models.MessageStatusPending{
+			ProviderMessageID: status.MessageID, Status: status.Status,
+			ErrorCode: status.ErrorCode, ErrorMessage: status.ErrorMsg,
+		}).Error
+	}
+	ApplyStatus(m.DB, m.Hub, &item, status.Status, status.ErrorCode, status.ErrorMsg)
+	return nil
+}
 
-	// Update queue item status
-	m.DB.Model(&item).Updates(map[string]interface{}{
-		"status": status.Status,
-	})
-
-	// Update source message
+// ApplyStatus moves a sent message (its queue item and source message)
+// to status, if that's forward.
+func ApplyStatus(db *gorm.DB, hub *websocket.Hub, item *models.MessageQueueItem, status, errCode, errMsg string) {
+	if !models.MsgStatusAdvances(item.Status, status) {
+		return
+	}
+	res := db.Model(&models.MessageQueueItem{}).Where("id = ? AND status = ?", item.ID, item.Status).Update("status", status)
+	if res.RowsAffected == 0 {
+		return // changed meanwhile: the other change wins
+	}
+	item.Status = status
+	now := time.Now()
 	if item.MessageID != nil {
-		updates := map[string]interface{}{"status": status.Status}
-		if status.Status == "delivered" {
-			now := time.Now()
+		updates := map[string]interface{}{"status": status}
+		switch status {
+		case models.MsgStatusDelivered:
 			updates["delivered_at"] = &now
+		case models.MsgStatusFailed, models.MsgStatusUndeliverable:
+			updates["error_code"] = errCode
+			updates["error_message"] = errMsg
 		}
-		if status.Status == "failed" {
-			updates["error_code"] = status.ErrorCode
-			updates["error_message"] = status.ErrorMsg
-		}
-		m.DB.Model(&models.Message{}).Where("id = ?", *item.MessageID).Updates(updates)
+		db.Model(&models.Message{}).Where("id = ?", *item.MessageID).Updates(updates)
 	}
-
 	if item.ChatMessageID != nil {
-		updates := map[string]interface{}{"status": status.Status}
-		if status.Status == "delivered" {
-			now := time.Now()
+		updates := map[string]interface{}{"status": status}
+		switch status {
+		case models.MsgStatusDelivered:
 			updates["delivered_at"] = &now
+		case models.MsgStatusFailed, models.MsgStatusUndeliverable:
+			updates["failed_reason"] = errMsg
 		}
-		if status.Status == "failed" {
-			updates["failed_reason"] = status.ErrorMsg
-		}
-		m.DB.Model(&models.ChatMessage{}).Where("id = ?", *item.ChatMessageID).Updates(updates)
+		db.Model(&models.ChatMessage{}).Where("id = ?", *item.ChatMessageID).Updates(updates)
 	}
-
-	// Broadcast status update via WebSocket
-	if m.Hub != nil {
-		m.Hub.BroadcastToTenant(item.TenantID, websocket.EventSMS, "status_update", map[string]interface{}{
+	if hub != nil {
+		hub.BroadcastToTenant(item.TenantID, websocket.EventSMS, "status_update", map[string]interface{}{
 			"queue_item_id":       item.ID,
-			"provider_message_id": status.MessageID,
-			"status":              status.Status,
-			"error_code":          status.ErrorCode,
+			"provider_message_id": item.ProviderMessageID,
+			"status":              status,
+			"error_code":          errCode,
 		})
 	}
-
-	return nil
 }

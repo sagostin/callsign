@@ -113,16 +113,7 @@ func (h *ChatHandler) SendMessage(c *fiber.Ctx) error {
 	msg.TenantID = tenantID
 	msg.ThreadID = threadID
 
-	// Encrypt body for external channels (fail loud if encryption fails)
-	if msg.Body != "" && h.EncMgr != nil && (thread.Channel == models.ChannelSMS || thread.Channel == models.ChannelMMS) {
-		encrypted, err := h.EncMgr.Encrypt(msg.Body)
-		if err != nil {
-			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to encrypt message"})
-		}
-		msg.BodyEncrypted = encrypted
-		msg.BodyHash = h.EncMgr.HashForLookup(msg.Body)
-		msg.Body = "" // Clear plaintext after encryption
-	}
+	// The model stores the body encrypted (models/message_body.go).
 
 	if err := h.DB.Create(&msg).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})

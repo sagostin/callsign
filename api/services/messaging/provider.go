@@ -2,9 +2,37 @@ package messaging
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"time"
 )
+
+// SendError is a carrier's refusal of a send, with its HTTP status.
+type SendError struct {
+	Status int
+	Msg    string
+}
+
+func (e *SendError) Error() string {
+	if e.Permanent() {
+		return fmt.Sprintf("carrier refused the message (%d): %s", e.Status, e.Msg)
+	}
+	return fmt.Sprintf("carrier error (%d): %s", e.Status, e.Msg)
+}
+
+// Permanent reports whether retrying can't help: the carrier refused
+// the request itself (4xx), except for timeouts and rate limits.
+func (e *SendError) Permanent() bool {
+	return e.Status >= 400 && e.Status < 500 && e.Status != 408 && e.Status != 429
+}
+
+// IsPermanent reports whether a send error is final. Network errors and
+// carrier server errors (5xx) are worth retrying.
+func IsPermanent(err error) bool {
+	var se *SendError
+	return errors.As(err, &se) && se.Permanent()
+}
 
 // SendRequest represents a request to send an SMS/MMS message
 type SendRequest struct {

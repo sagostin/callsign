@@ -209,6 +209,8 @@ func AutoMigrate(db *gorm.DB) error {
 		// SMS Number Assignments & Message Queue
 		&SMSNumberAssignment{},
 		&MessageQueueItem{},
+		&InboundReceipt{},
+		&MessageStatusPending{},
 		&MediaTranscodeJob{},
 
 		// Password Reset

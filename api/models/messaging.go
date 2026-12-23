@@ -72,6 +72,68 @@ type MessageQueueItem struct {
 
 	// Processing metadata
 	ProcessedAt *time.Time `json:"processed_at"`
+
+	// ClaimedUntil is the worker's lease: while it is in the future no other
+	// worker (or API replica) takes the item.
+	ClaimedUntil *time.Time `json:"-" gorm:"index"`
+}
+
+// Message statuses, in the order they can move. Delivered, failed and
+// undeliverable are final: a late or repeated report never moves a
+// message back.
+const (
+	MsgStatusPending       = "pending"
+	MsgStatusProcessing    = "processing"
+	MsgStatusRetry         = "retry"
+	MsgStatusSent          = "sent"
+	MsgStatusDelivered     = "delivered"
+	MsgStatusFailed        = "failed"
+	MsgStatusUndeliverable = "undeliverable"
+)
+
+// MsgStatusRank orders statuses for MsgStatusAdvances.
+func MsgStatusRank(s string) int {
+	switch s {
+	case MsgStatusPending, "queued":
+		return 0
+	case MsgStatusProcessing, MsgStatusRetry:
+		return 1
+	case MsgStatusSent:
+		return 2
+	case MsgStatusDelivered, MsgStatusFailed, MsgStatusUndeliverable:
+		return 3
+	}
+	return -1
+}
+
+// MsgStatusAdvances reports whether a message may move from one status
+// to another: forward only, and never out of a final status.
+func MsgStatusAdvances(from, to string) bool {
+	rf, rt := MsgStatusRank(from), MsgStatusRank(to)
+	if rt < 0 || rf == 3 {
+		return false
+	}
+	return rt > rf || (rf < 2 && rt == rf)
+}
+
+// InboundReceipt records a carrier's inbound message once, so a webhook
+// the carrier retries isn't stored twice.
+type InboundReceipt struct {
+	ID         uint      `gorm:"primaryKey"`
+	CreatedAt  time.Time `gorm:"index"`
+	Provider   string    `gorm:"uniqueIndex:idx_inbound_receipt;size:32;not null"`
+	ExternalID string    `gorm:"uniqueIndex:idx_inbound_receipt;size:128;not null"`
+}
+
+// MessageStatusPending holds a delivery report that arrived before the
+// send recorded the carrier's message ID; it's applied once it has.
+type MessageStatusPending struct {
+	ID                uint      `gorm:"primaryKey"`
+	CreatedAt         time.Time `gorm:"index"`
+	ProviderMessageID string    `gorm:"index;size:128;not null"`
+	Status            string
+	ErrorCode         string
+	ErrorMessage      string
 }
 
 func (q *MessageQueueItem) BeforeCreate(tx *gorm.DB) error {
