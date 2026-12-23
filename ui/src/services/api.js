@@ -750,6 +750,21 @@ export const tenantSettingsAPI = {
     // Inherited settings (voicemail, call handling): each with its value,
     // source and lock. value null returns to inheriting.
     listSettingValues: () => api.get('/tenant/settings/values'),
+    // The tenant's own AI providers (bring your own key).
+    listSpeechProfiles: () => api.get('/tenant/speech-profiles'),
+    createSpeechProfile: (data) => api.post('/tenant/speech-profiles', data),
+    updateSpeechProfile: (id, data) => api.put(`/tenant/speech-profiles/${id}`, data),
+    deleteSpeechProfile: (id) => api.delete(`/tenant/speech-profiles/${id}`),
+    makeDefaultSpeechProfile: (id) => api.post(`/tenant/speech-profiles/${id}/default`),
+    useSystemSpeechProfile: () => api.delete('/tenant/speech-profiles/default'),
+    testSpeechProfile: (id) => api.post(`/tenant/speech-profiles/${id}/test`),
+    listLLMProfiles: () => api.get('/tenant/llm-profiles'),
+    createLLMProfile: (data) => api.post('/tenant/llm-profiles', data),
+    updateLLMProfile: (id, data) => api.put(`/tenant/llm-profiles/${id}`, data),
+    deleteLLMProfile: (id) => api.delete(`/tenant/llm-profiles/${id}`),
+    makeDefaultLLMProfile: (id) => api.post(`/tenant/llm-profiles/${id}/default`),
+    useSystemLLMProfile: () => api.delete('/tenant/llm-profiles/default'),
+    testLLMProfile: (id) => api.post(`/tenant/llm-profiles/${id}/test`),
     // AI summary templates: what this tenant adds to the built-in ones.
     listSummaryTemplates: () => api.get('/tenant/summary-templates'),
     saveSummaryTemplate: (kind, body) => api.put(`/tenant/summary-templates/${kind}`, body),

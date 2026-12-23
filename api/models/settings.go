@@ -118,6 +118,7 @@ const (
 	SetSMRecordingMode   = "summary_recording_mode"
 	SetSMPerMonth        = "summaries_per_month"
 	SetTRThirdParty      = "allow_third_party"
+	SetTRBYOK            = "allow_byok"
 )
 
 // Transcription modes (SPEECH_PROVIDERS_DESIGN.md section 10.1).
@@ -190,6 +191,9 @@ var settingRegistry = []SettingDef{
 	{Module: ModuleTranscription, Key: SetTRThirdParty, Group: "Privacy", Label: "Send calls to outside AI providers",
 		Help: "Off keeps voicemail audio, call audio and transcripts on providers marked as running on our own servers. A plan or the system can lock it off for data-residency customers.",
 		Type: SettingBool, Default: true, Lowest: SettingScopeTenant},
+	{Module: ModuleTranscription, Key: SetTRBYOK, Group: "Limits", Label: "Tenants can use their own AI providers",
+		Help: "Lets a tenant add its own speech and language model accounts under Tenant Settings → AI providers. Their use doesn't count against the plan's minutes or summaries.",
+		Type: SettingBool, Default: true, Lowest: SettingScopeProfile},
 	{Module: ModuleTranscription, Key: SetSMPerMonth, Group: "Limits", Label: "AI summaries a month",
 		Help: "Summaries the system's language model writes for a tenant each calendar month (UTC). 0 means no limit.",
 		Type: SettingInt, Default: 0, Min: intp(0), Max: intp(1000000), Lowest: SettingScopeProfile},
@@ -549,6 +553,7 @@ type TranscriptionSettings struct {
 	SummaryRecordingMode string
 	SummariesPerMonth    int
 	AllowThirdParty      bool
+	AllowBYOK            bool
 }
 
 // TranscriptionSettingsFor resolves a tenant's transcription settings.
@@ -565,6 +570,7 @@ func TranscriptionSettingsFor(db *gorm.DB, tenantID uint) TranscriptionSettings 
 		SummaryRecordingMode: settingString(l, tr, SetSMRecordingMode),
 		SummariesPerMonth:    settingInt(l, tr, SetSMPerMonth),
 		AllowThirdParty:      settingBool(l, tr, SetTRThirdParty),
+		AllowBYOK:            settingBool(l, tr, SetTRBYOK),
 	}
 }
 

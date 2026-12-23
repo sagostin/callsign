@@ -273,8 +273,8 @@ func summarySourceFor(db *gorm.DB, typ string, id, tenantID uint) (summarySource
 func SummariesUsed(db *gorm.DB, tenantID uint, now time.Time) int {
 	start := time.Date(now.UTC().Year(), now.UTC().Month(), 1, 0, 0, 0, 0, time.UTC)
 	var n int64
-	db.Model(&models.AIJob{}).Where("tenant_id = ? AND kind = ? AND created_at >= ? AND state IN ?",
-		tenantID, models.AIJobSummarize, start, []string{models.AIJobRunning, models.AIJobDone}).Count(&n)
+	db.Model(&models.AIJob{}).Where("tenant_id = ? AND kind = ? AND created_at >= ? AND state IN ? AND byok = ?",
+		tenantID, models.AIJobSummarize, start, []string{models.AIJobRunning, models.AIJobDone}, false).Count(&n)
 	return int(n)
 }
 
@@ -356,8 +356,9 @@ func EnqueueSummary(db *gorm.DB, r Request) (*models.AIJob, error) {
 
 	now := time.Now()
 	job := &models.AIJob{TenantID: r.TenantID, Kind: models.AIJobSummarize, SourceType: r.SourceType, SourceID: r.SourceID,
-		ProfileID: &profile.ID, Trigger: r.Trigger, RequestedBy: r.RequestedBy, State: models.AIJobQueued, NextRunAt: &now}
-	if limit := models.TranscriptionSettingsFor(db, r.TenantID).SummariesPerMonth; limit > 0 && SummariesUsed(db, r.TenantID, now) >= limit {
+		ProfileID: &profile.ID, Trigger: r.Trigger, RequestedBy: r.RequestedBy, State: models.AIJobQueued, NextRunAt: &now,
+		BYOK: profile.TenantID != nil}
+	if limit := models.TranscriptionSettingsFor(db, r.TenantID).SummariesPerMonth; !job.BYOK && limit > 0 && SummariesUsed(db, r.TenantID, now) >= limit {
 		if !auto {
 			return nil, ErrSummaryQuota
 		}
@@ -409,13 +410,32 @@ func (w *Worker) runSummary(ctx context.Context, job *models.AIJob) {
 		w.retryOrFail(job, st, err.Error())
 		return
 	}
-	w.DB.Model(job).Update("profile_id", profile.ID)
-	job.ProfileID = &profile.ID
+	byok := profile.TenantID != nil
+	w.DB.Model(job).Updates(map[string]interface{}{"profile_id": profile.ID, "byok": byok})
+	job.ProfileID, job.BYOK = &profile.ID, byok
+	// fail handles a failed call, as for transcripts: the tenant's own
+	// model hands over to the system's when it won't be retried and the
+	// tenant allows it.
+	fail := func(msg string, permanent bool) {
+		if byok && profile.FallbackToSystem && (permanent || job.Attempts > len(retryAfter)) {
+			sys, err := SystemLLMProfileFor(w.DB, job.TenantID)
+			limit := models.TranscriptionSettingsFor(w.DB, job.TenantID).SummariesPerMonth
+			if err == nil && (limit <= 0 || SummariesUsed(w.DB, job.TenantID, w.Now()) < limit) {
+				w.fallBack(job, st, sys.ID, msg)
+				return
+			}
+		}
+		if permanent {
+			w.finish(job, st, models.AIJobFailed, msg)
+			return
+		}
+		w.retryOrFail(job, st, msg)
+	}
 	src.setSummaryStatus(w.DB, models.AIJobRunning, "")
 
 	client, err := llm.New(profile)
 	if err != nil {
-		w.finish(job, st, models.AIJobFailed, err.Error())
+		fail(err.Error(), true)
 		return
 	}
 	timeout := time.Duration(profile.TimeoutSec)*time.Second + 10*time.Second
@@ -431,19 +451,19 @@ func (w *Worker) runSummary(ctx context.Context, job *models.AIJob) {
 	var lerr *llm.Error
 	switch {
 	case errors.Is(err, llm.ErrRefused):
-		w.finish(job, st, models.AIJobFailed, "The language model declined to summarize this")
+		fail("The language model declined to summarize this", true)
 		return
 	case errors.Is(err, llm.ErrTruncated):
-		w.finish(job, st, models.AIJobFailed, "The summary was cut off at the model's answer limit")
+		fail("The summary was cut off at the model's answer limit", true)
 		return
 	case errors.Is(err, llm.ErrNotJSON):
-		w.retryOrFail(job, st, "The language model didn't answer in the form asked for")
+		fail("The language model didn't answer in the form asked for", false)
 		return
 	case errors.As(err, &lerr) && lerr.Permanent():
-		w.finish(job, st, models.AIJobFailed, err.Error())
+		fail(err.Error(), true)
 		return
 	case err != nil:
-		w.retryOrFail(job, st, err.Error())
+		fail(err.Error(), false)
 		return
 	}
 	fieldsJSON, _ := json.Marshal(out.fields)
@@ -487,9 +507,12 @@ func (w *Worker) llmProfileFor(job *models.AIJob) (*models.LLMProfile, error) {
 	if job.ProfileID != nil {
 		var p models.LLMProfile
 		if w.DB.Where("id = ? AND enabled = ?", *job.ProfileID, true).First(&p).Error == nil &&
-			(p.OnPrem || thirdPartyOK(w.DB, job.TenantID)) {
+			profileStillOK(w.DB, job, p.TenantID, p.OnPrem) {
 			return &p, nil
 		}
+	}
+	if job.FellBack {
+		return SystemLLMProfileFor(w.DB, job.TenantID)
 	}
 	return LLMProfileFor(w.DB, job.TenantID)
 }

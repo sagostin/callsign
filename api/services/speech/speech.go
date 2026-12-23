@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"callsign/models"
+	"callsign/utils/egress"
 )
 
 // Sample is a short spoken sentence for the Test button.
@@ -145,6 +146,15 @@ func Host(p *models.SpeechProfile) string {
 	return base
 }
 
+// httpClient is a profile's HTTP client. A tenant's own provider goes
+// through the egress guard, so it can't reach the operator's network.
+func httpClient(tenantOwned bool, timeout time.Duration) *http.Client {
+	if tenantOwned {
+		return egress.Client(timeout)
+	}
+	return &http.Client{Timeout: timeout}
+}
+
 // config is a profile ready to call.
 type config struct {
 	base, key, authHeader, model, language string
@@ -169,7 +179,7 @@ func New(p *models.SpeechProfile) (Transcriber, error) {
 		timeout = 120 * time.Second
 	}
 	c := config{base: strings.TrimRight(base, "/"), key: models.OpenSecret(p.APIKeyEncrypted), authHeader: p.AuthHeader,
-		model: model, language: p.Language, maxBytes: p.MaxFileMB << 20, client: &http.Client{Timeout: timeout}}
+		model: model, language: p.Language, maxBytes: p.MaxFileMB << 20, client: httpClient(p.TenantID != nil, timeout)}
 	switch p.Format {
 	case models.SpeechFormatOpenAI:
 		return &openAI{c}, nil

@@ -62,8 +62,13 @@ type AIJob struct {
 	ClaimedUntil *time.Time `json:"-"`
 	Error        string     `json:"error,omitempty"`
 	// BilledSec is the audio length counted against the plan's minutes
-	// (0 for a tenant's own provider, later).
-	BilledSec  float64    `json:"billed_sec"`
+	// (0 for a tenant's own provider).
+	BilledSec float64 `json:"billed_sec"`
+	// BYOK: the job uses the tenant's own provider, so the plan's quotas
+	// don't count it. FellBack: the tenant's provider failed and the job
+	// moved to the system's.
+	BYOK       bool       `json:"byok" gorm:"column:byok"`
+	FellBack   bool       `json:"fell_back"`
 	StartedAt  *time.Time `json:"started_at,omitempty"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }

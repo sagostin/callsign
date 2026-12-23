@@ -1,13 +1,16 @@
 <template>
   <div class="lm">
-    <p class="lm-intro">
+    <p v-if="!tenant" class="lm-intro">
       The models CallSign asks to summarize calls and voicemail. The default serves every tenant. A self-hosted model works
       too, through any server that speaks the OpenAI chat API: give its address.
     </p>
+    <ByokNote v-else :byok="byok" kind="model" />
 
     <div v-if="loadError" class="lm-error" role="alert">{{ loadError }}</div>
     <p v-else-if="loaded && !profiles.length" class="lm-empty">
-      No language models yet. Add one with an API key, or the address of a self-hosted model server, then test it.
+      {{ tenant
+        ? 'No language model of your own. Add your account\'s API key to send this tenant\'s transcripts there instead.'
+        : 'No language models yet. Add one with an API key, or the address of a self-hosted model server, then test it.' }}
     </p>
 
     <article v-for="p in profiles" :key="p.id" class="lm-card" :class="{ off: !p.enabled }">
@@ -17,7 +20,8 @@
           <span class="lm-sub">{{ formatLabel(p.format) }} · {{ p.model }} · {{ host(p) }}</span>
         </div>
         <div class="lm-badges">
-          <span v-if="p.is_default" class="badge badge-info">Default</span>
+          <span v-if="p.is_default" class="badge badge-info">{{ tenant ? 'In use' : 'Default' }}</span>
+          <span v-if="tenant && p.fallback_to_system" class="badge badge-neutral">Falls back to the system's</span>
           <span v-if="p.on_prem" class="badge badge-neutral">On our servers</span>
           <span v-if="!p.enabled" class="badge badge-neutral">Off</span>
           <span v-else-if="!p.last_tested_at" class="badge badge-neutral">Not tested</span>
@@ -60,7 +64,8 @@
           <button class="btn btn-secondary btn-sm" :disabled="testing === p.id" @click="test(p)">
             {{ testing === p.id ? 'Testing…' : 'Test' }}
           </button>
-          <button v-if="!p.is_default && p.enabled" class="btn btn-secondary btn-sm" @click="makeDefault(p)">Make default</button>
+          <button v-if="!p.is_default && p.enabled" class="btn btn-secondary btn-sm" @click="makeDefault(p)">{{ tenant ? 'Use for this tenant' : 'Make default' }}</button>
+          <button v-if="tenant && p.is_default" class="btn btn-secondary btn-sm" @click="useSystem">Use the system's instead</button>
           <button class="btn btn-secondary btn-sm" @click="openForm(p)">Edit</button>
           <button class="btn btn-secondary btn-sm" @click="toggle(p)">{{ p.enabled ? 'Turn off' : 'Turn on' }}</button>
           <button class="btn btn-secondary btn-sm lm-danger" @click="remove(p)">Delete</button>
@@ -92,7 +97,8 @@
               spellcheck="false" aria-describedby="lm-url-hint" />
             <p id="lm-url-hint" class="ff-hint">
               Empty uses {{ currentFormat?.default_url }}.<template v-if="form.format === 'openai_chat'"> For a self-hosted server,
-                its address up to <code>/chat/completions</code>, such as <code>http://ollama:11434/v1</code>.</template>
+                its address up to <code>/chat/completions</code>, such as <code>http://ollama:11434/v1</code>.</template><template
+                v-if="tenant"> It must be reachable on the internet.</template>
             </p>
           </div>
           <div class="ff">
@@ -115,7 +121,17 @@
               {{ currentFormat?.note || 'The model needs to support JSON answers (structured output).' }}
             </p>
           </div>
-          <label class="form-check">
+          <label v-if="tenant" class="form-check">
+            <input v-model="form.fallback_to_system" type="checkbox" />
+            <span class="form-check-text">
+              <span class="form-check-title">If it fails, use the system's</span>
+              <span class="form-check-desc">
+                When this account turns a call down or stops answering, the system's provider finishes the job, and it
+                counts against the plan. Off, this tenant's calls go only here.
+              </span>
+            </span>
+          </label>
+          <label v-else class="form-check">
             <input v-model="form.on_prem" type="checkbox" />
             <span class="form-check-text">
               <span class="form-check-title">Runs on our own servers</span>
@@ -159,8 +175,17 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+
+// scope "tenant" is a tenant's own providers (Tenant Settings → AI
+// providers); "system" the ones every tenant can use.
+const props = defineProps({ scope: { type: String, default: 'system' } })
+const tenant = computed(() => props.scope === 'tenant')
+const api = computed(() => (tenant.value ? tenantSettingsAPI : systemAPI))
+// For a tenant: whether its plan allows its own, and what it uses without.
+const byok = ref(null)
 import { X as XIcon } from 'lucide-vue-next'
-import { systemAPI } from '../../services/api'
+import ByokNote from '../../components/settings/ByokNote.vue'
+import { systemAPI, tenantSettingsAPI } from '../../services/api'
 
 const loaded = ref(false)
 const loadError = ref('')
@@ -185,9 +210,10 @@ const errText = (e) => e?.response?.data?.error || e?.message || 'Something went
 
 const load = async () => {
   try {
-    const res = await systemAPI.listLLMProfiles()
+    const res = await api.value.listLLMProfiles()
     profiles.value = res.data || []
     formats.value = res._meta?.formats || []
+    byok.value = res._meta?.byok || null
     loadError.value = ''
   } catch (e) {
     loadError.value = errText(e)
@@ -201,9 +227,9 @@ const openForm = (p) => {
   const first = formats.value[0]
   form.value = p
     ? { id: p.id, name: p.name, format: p.format, base_url: p.base_url, api_key: '', clear_api_key: false, has_api_key: p.has_api_key,
-        model: p.model, max_input_tokens: p.max_input_tokens, timeout_sec: p.timeout_sec, on_prem: p.on_prem, azure: p.auth_header === 'api-key' }
+        model: p.model, max_input_tokens: p.max_input_tokens, timeout_sec: p.timeout_sec, on_prem: p.on_prem, fallback_to_system: p.fallback_to_system, azure: p.auth_header === 'api-key' }
     : { id: null, name: '', format: first?.key || 'anthropic', base_url: '', api_key: '', clear_api_key: false, has_api_key: false,
-        model: first?.default_model || '', max_input_tokens: 0, timeout_sec: 120, on_prem: false, azure: false }
+        model: first?.default_model || '', max_input_tokens: 0, timeout_sec: 120, on_prem: false, fallback_to_system: false, azure: false }
 }
 
 // A new profile takes the format's suggested model, unless one was typed.
@@ -219,11 +245,11 @@ const save = async () => {
   saving.value = true
   formError.value = ''
   const body = { name: f.name, format: f.format, base_url: f.base_url, api_key: f.api_key, clear_api_key: f.clear_api_key,
-    model: f.model, max_input_tokens: f.max_input_tokens || 0, timeout_sec: f.timeout_sec, on_prem: f.on_prem,
+    model: f.model, max_input_tokens: f.max_input_tokens || 0, timeout_sec: f.timeout_sec, on_prem: f.on_prem, fallback_to_system: f.fallback_to_system,
     auth_header: f.format === 'openai_chat' && f.azure ? 'api-key' : '' }
   try {
-    if (f.id) await systemAPI.updateLLMProfile(f.id, body)
-    else await systemAPI.createLLMProfile(body)
+    if (f.id) await api.value.updateLLMProfile(f.id, body)
+    else await api.value.createLLMProfile(body)
     delete results.value[f.id]
     form.value = null
     await load()
@@ -237,7 +263,7 @@ const save = async () => {
 const test = async (p) => {
   testing.value = p.id
   try {
-    const res = await systemAPI.testLLMProfile(p.id)
+    const res = await api.value.testLLMProfile(p.id)
     results.value = { ...results.value, [p.id]: res.data }
     await load()
   } catch (e) {
@@ -247,20 +273,23 @@ const test = async (p) => {
   }
 }
 
+const useSystem = async () => {
+  try { await api.value.useSystemLLMProfile(); await load() } catch (e) { loadError.value = errText(e) }
+}
 const makeDefault = async (p) => {
-  try { await systemAPI.makeDefaultLLMProfile(p.id); await load() } catch (e) { loadError.value = errText(e) }
+  try { await api.value.makeDefaultLLMProfile(p.id); await load() } catch (e) { loadError.value = errText(e) }
 }
 const toggle = async (p) => {
-  try { await systemAPI.updateLLMProfile(p.id, { enabled: !p.enabled }); await load() } catch (e) { loadError.value = errText(e) }
+  try { await api.value.updateLLMProfile(p.id, { enabled: !p.enabled }); await load() } catch (e) { loadError.value = errText(e) }
 }
 const remove = async (p) => {
-  const note = p.is_default && profiles.value.length > 1 ? ' The oldest other model becomes the default.' : ''
+  const note = tenant.value ? (p.is_default ? " This tenant's calls go back to the system's." : '') : p.is_default && profiles.value.length > 1 ? ' The oldest other model becomes the default.' : ''
   if (!confirm(`Delete the language model "${p.name}"?${note}`)) return
-  try { await systemAPI.deleteLLMProfile(p.id); await load() } catch (e) { loadError.value = errText(e) }
+  try { await api.value.deleteLLMProfile(p.id); await load() } catch (e) { loadError.value = errText(e) }
 }
 
 onMounted(load)
-defineExpose({ openForm })
+defineExpose({ openForm, byok })
 </script>
 
 <style scoped>
