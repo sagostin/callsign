@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"callsign/models"
+	"callsign/services/speech"
 
 	"gorm.io/gorm"
 )
@@ -55,6 +56,9 @@ type Availability struct {
 	Reason string `json:"reason,omitempty"`
 	// Provider names where the audio goes ("Deepgram"), for the button.
 	Provider string `json:"provider,omitempty"`
+	// Destination is the provider's host ("api.deepgram.com"), for the
+	// pages that say where calls go.
+	Destination string `json:"destination,omitempty"`
 }
 
 // VoicemailAvailability reports what the tenant's voicemail can do.
@@ -66,11 +70,11 @@ func VoicemailAvailability(db *gorm.DB, tenantID uint) Availability {
 	if set.VoicemailMode == models.TranscribeOff {
 		return Availability{Mode: set.VoicemailMode, Reason: ErrModeOff.Error()}
 	}
-	p, err := DefaultProfile(db)
+	p, err := SpeechProfileFor(db, tenantID)
 	if err != nil {
 		return Availability{Mode: set.VoicemailMode, Reason: err.Error()}
 	}
-	return Availability{Available: true, Mode: set.VoicemailMode, Provider: p.Name}
+	return Availability{Available: true, Mode: set.VoicemailMode, Provider: p.Name, Destination: speech.Host(p)}
 }
 
 // RecordingAvailability reports what the tenant's call recordings can do.
@@ -82,11 +86,11 @@ func RecordingAvailability(db *gorm.DB, tenantID uint) Availability {
 	if set.RecordingMode == models.TranscribeOff {
 		return Availability{Mode: set.RecordingMode, Reason: ErrRecordingModeOff.Error()}
 	}
-	p, err := DefaultProfile(db)
+	p, err := SpeechProfileFor(db, tenantID)
 	if err != nil {
 		return Availability{Mode: set.RecordingMode, Reason: err.Error()}
 	}
-	return Availability{Available: true, Mode: set.RecordingMode, Provider: p.Name}
+	return Availability{Available: true, Mode: set.RecordingMode, Provider: p.Name, Destination: speech.Host(p)}
 }
 
 // MinutesUsed is the audio the tenant had transcribed this calendar month
@@ -154,7 +158,7 @@ func Enqueue(db *gorm.DB, r Request) (*models.AIJob, error) {
 		return &running, nil
 	}
 
-	profile, err := DefaultProfile(db)
+	profile, err := SpeechProfileFor(db, r.TenantID)
 	if err != nil {
 		if r.Trigger == models.AITriggerAutomatic {
 			// Nothing to send it to: say so on the message, quietly.

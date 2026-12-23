@@ -87,6 +87,12 @@ const facts = computed(() => {
   if (f.caller_name) out.push({ label: 'Caller', value: f.caller_name })
   if (f.callback_number) out.push({ label: 'Call back on', value: f.callback_number })
   if (f.sentiment) out.push({ label: 'Caller seemed', value: f.sentiment })
+  // The tenant's own fields, labelled as in the template version used.
+  for (const cf of props.summary?.custom_fields || []) {
+    const v = f[cf.key]
+    if (typeof v === 'boolean') out.push({ label: cf.label, value: v ? 'Yes' : 'No' })
+    else if (v && !(cf.type === 'choice' && String(v).toLowerCase() === 'unknown')) out.push({ label: cf.label, value: String(v) })
+  }
   return out
 })
 const when = (t) => new Date(t).toLocaleString()

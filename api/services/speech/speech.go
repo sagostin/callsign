@@ -132,6 +132,19 @@ func defaults(format string) (url, model string) {
 	return "", ""
 }
 
+// Host is where a profile sends audio ("api.deepgram.com"), for the pages
+// that say so.
+func Host(p *models.SpeechProfile) string {
+	base, _ := defaults(p.Format)
+	if p.BaseURL != "" {
+		base = p.BaseURL
+	}
+	if u, err := url.Parse(base); err == nil && u.Host != "" {
+		return u.Hostname()
+	}
+	return base
+}
+
 // config is a profile ready to call.
 type config struct {
 	base, key, authHeader, model, language string

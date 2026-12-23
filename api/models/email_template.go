@@ -351,16 +351,30 @@ func SummaryEmailBlock(db *gorm.DB, m *VoicemailMessage) string {
 				b += "To do: " + a + "\n"
 			}
 		}
+		// The tenant's own fields, with the labels of the version used.
+		if t := SummaryTemplateByID(db, s.CustomTemplateID); t != nil && len(t.Fields) > 0 {
+			var all map[string]interface{}
+			_ = json.Unmarshal([]byte(s.Fields), &all)
+			for _, cf := range t.Fields {
+				if v := SummaryFieldValue(cf, all[cf.Key]); v != "" {
+					b += cf.Label + ": " + v + "\n"
+				}
+			}
+		}
 	}
 	return b + "\n"
 }
 
-// UrgentEmailPrefix is the {urgent} placeholder.
-func UrgentEmailPrefix(m *VoicemailMessage) string {
-	if m.SummaryStatus == AIJobDone && m.SummaryUrgency == "high" {
-		return "Urgent: "
+// UrgentEmailPrefix is the {urgent} placeholder: "Urgent: " for a message
+// the summary calls urgent, unless the tenant's template turned it off.
+func UrgentEmailPrefix(db *gorm.DB, m *VoicemailMessage) string {
+	if m.SummaryStatus != AIJobDone || m.SummaryUrgency != "high" {
+		return ""
 	}
-	return ""
+	if t := ActiveSummaryTemplate(db, m.TenantID, AISourceVoicemail); t != nil && !t.UrgentSubject {
+		return ""
+	}
+	return "Urgent: "
 }
 
 // TranscriptEmailBlock is a voicemail's transcript for the {transcript}

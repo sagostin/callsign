@@ -1,6 +1,6 @@
 # Speech providers: transcription (STT) and AI summaries at system and tenant level — 2026-12-21 (summaries and modes added 2026-12-23)
 
-**Status:** steps 1 to 6 of section 9 are built (T1 to T5, 2026-12-23, notes there), except recording on demand during a call, and the tenant template editor and fields of step 6; the rest is design.
+**Status:** steps 1 to 6 of section 9 are built (T1 to T5b, 2026-12-23, notes there), except recording on demand during a call; the rest is design.
 **Related:** `docs/INTEGRATIONS_DESIGN.md` (events, connectors, encrypted secrets), `docs/FEATURE_PARITY_PLAN.md` (modules 2.1, settings inheritance 2.2).
 
 ## 0. Summary
@@ -309,8 +309,34 @@ Real-time transcripts for agent assist, live captions in the operator panel, and
    > - **API:** `POST /api/voicemail/messages/:id/summarize` and `POST /api/recordings/:id/summarize` (confidential recordings for tenant admins only). Transcript responses carry `summary`, the voicemail list `summaries` by message id, and both the `summary` availability. Public: `POST /v1/voicemails/{id}/summarize` and `/v1/recordings/{id}/summarize` (`transcripts:write`; 403 `summaries_off`, 503 `no_model`, 429 `quota_used`), and `summary` in both transcript responses.
    > - **Events:** `voicemail.summarized` and `recording.summarized`, with the fields, template and version, model, provider, `from_parts` and trigger; recordings matched on the call's numbers.
    > - **UI:** an "AI summary" card above the transcript in the call recordings player and the portal's recordings, and on each portal voicemail. It shows the gist, an Urgent tag, caller and callback number, to-do items, sentiment, topics, and "Written by <profile> (<model>), <date>", with a note that AI summaries can be wrong. Summarize, Try again and Re-run name where the transcript goes. Urgent messages get a red edge and a bold caller.
-   > - **Not built:** tenant fields and instruction text, the template editor with a preview, versioned tenant templates (11.2); `allow_third_party` and on-prem-only routing; the summary in call history's journey view; the system default templates page.
+   > - **Not built in T5:** tenant fields and instruction text, the template editor with a preview, versioned tenant templates (11.2); `allow_third_party` and on-prem-only routing; the summary in call history's journey view; the system default templates page. All but the journey view came in T5b, below.
    > - **Tested live** on the test stack against a stand-in speech and chat server. Summarize on a voicemail with no transcript transcribed it, then summarized it, with the transcript fenced in the request and the injected "ignore your instructions" left as text. In automatic mode, a transcript was followed straight away by its summary, and Usage & Limits counted 2 summaries. A recording's summary was copied onto its transcript. Not checked in a browser (the pane is signed out), and the voicemail email wasn't sent live (unit tests cover its blocks).
+   > **Built (T5b, 2026-12-23): templates and keeping calls on our own servers.**
+   > - **Templates** (`summary_templates`): a tenant's or the system's additions to a built-in template.
+   >   - Each has instruction text (up to 1,000 characters), up to 10 fields, the language to write in ("" is the transcript's) and, for voicemail, whether urgent messages say so in the email subject.
+   >   - A field has a name, a type (text, yes or no, one of a list of 2 to 12 options) and an instruction. Its key comes from the name and can't be a built-in field's. A choice also accepts "unknown" for calls that don't say.
+   >   - A tenant's template replaces the system's, which replaces nothing but adds to the built-in one.
+   >   - Each save is a new version. A summary records the version it used (`custom_version`) and shows the fields as that version had them. Going back to the system's deletes the tenant's versions, but old summaries can still read them.
+   > - **Safety:** the business's text goes after the fixed rules, fenced in `<business_notes>`, with a line saying it can't change them. The fields go into the JSON schema, so they come back typed.
+   > - **Editor:** Tenant Settings → AI summaries, and System → AI providers → Summary templates (the defaults).
+   >   - It shows the built-in fields, the instructions, the language, the urgent subject switch and the fields.
+   >   - "Summarize with this draft" runs the unsaved draft on a sample voicemail or call, or on a pasted transcript.
+   >   - A preview isn't stored and doesn't count as a summary. It is refused once the month's quota is used, and is limited to 6 a minute for each tenant (and for the system).
+   >   - The tenant page says where transcripts go ("Transcripts are sent to Rack Llama (localhost)").
+   > - **Where custom fields show:** in the summary card, the voicemail email ("<name>: <value>" after the to-do lines), the API's `summary.custom_fields` and `custom_version`, and the `*.summarized` events.
+   > - **Calls on our own servers:** `transcription.allow_third_party` ("Send calls to outside AI providers", tenant, lockable by a plan or the system), as in section 3 step 4.
+   >   - Off, a tenant's audio and transcripts go only to profiles marked "Runs on our own servers". That's now on speech profiles too, not only language models.
+   >   - The default is used when it is one of ours; otherwise the first of ours that is on.
+   >   - A queued job whose profile isn't ours moves to ours when it runs.
+   >   - With none of ours set up, the buttons say so and automatic jobs do nothing.
+   > - **API:** `GET/PUT/DELETE /api/tenant/summary-templates[/:kind]` and `POST /api/tenant/summary-templates/:kind/preview` (tenant admins, transcription module), and the same under `/api/system/summary-templates`. Availability now carries the provider's `destination` host.
+   > - **Not built:** the summary in call history's journey view; choosing a profile per tenant (`summary.profile.*`), which comes with BYOK in step 7.
+   > - **Tested live** on the test stack against a stand-in chat server:
+   >   - A system template, then a tenant template with three fields. The preview ran the unsaved draft.
+   >   - A voicemail summary was sent the tenant's fields and notes (after the fixed rules, in English, without the system's note), and came back with typed values and version 1. The list labelled them.
+   >   - With outside providers off, the summary went to the on-prem profile (host `localhost`). With that profile turned off, the button said why.
+   >   - A system lock kept the tenant from turning outside providers back on.
+   >   - Not checked in a browser (the pane is signed out).
 7. Tenant BYOK UI for both kinds of profile, and the fallback chain.
 8. The TTS service reads profiles.
 9. Live transcription (section 7).

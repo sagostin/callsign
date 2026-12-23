@@ -232,16 +232,17 @@ func mergeTracks(tracks []track, results []*speech.Result) *speech.Result {
 	return out
 }
 
-// profileFor is the job's profile, or the current default when that one
-// was deleted or turned off.
+// profileFor is the job's profile, or the tenant's current one when that
+// was deleted, turned off, or may no longer take the tenant's calls.
 func (w *Worker) profileFor(job *models.AIJob) (*models.SpeechProfile, error) {
 	if job.ProfileID != nil {
 		var p models.SpeechProfile
-		if w.DB.Where("id = ? AND enabled = ?", *job.ProfileID, true).First(&p).Error == nil {
+		if w.DB.Where("id = ? AND enabled = ?", *job.ProfileID, true).First(&p).Error == nil &&
+			(p.OnPrem || thirdPartyOK(w.DB, job.TenantID)) {
 			return &p, nil
 		}
 	}
-	return DefaultProfile(w.DB)
+	return SpeechProfileFor(w.DB, job.TenantID)
 }
 
 // retryOrFail queues the job again after a wait, or fails it after the

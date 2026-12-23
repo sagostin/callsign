@@ -37,6 +37,7 @@ type speechProfileIn struct {
 	TimeoutSec *int    `json:"timeout_sec"`
 	MaxFileMB  *int    `json:"max_file_mb"`
 	Enabled    *bool   `json:"enabled"`
+	OnPrem     *bool   `json:"on_prem"`
 }
 
 func (in *speechProfileIn) apply(p *models.SpeechProfile) string {
@@ -102,6 +103,9 @@ func (in *speechProfileIn) apply(p *models.SpeechProfile) string {
 	}
 	if in.Enabled != nil {
 		p.Enabled = *in.Enabled
+	}
+	if in.OnPrem != nil {
+		p.OnPrem = *in.OnPrem
 	}
 	return ""
 }

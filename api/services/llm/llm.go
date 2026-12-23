@@ -109,6 +109,19 @@ func defaultURL(format string) string {
 	return ""
 }
 
+// Host is where a profile sends text ("api.anthropic.com"), for the pages
+// that say so.
+func Host(p *models.LLMProfile) string {
+	base := defaultURL(p.Format)
+	if p.BaseURL != "" {
+		base = p.BaseURL
+	}
+	if u, err := url.Parse(base); err == nil && u.Host != "" {
+		return u.Hostname()
+	}
+	return base
+}
+
 // config is a profile ready to call.
 type config struct {
 	base, key, authHeader, model string

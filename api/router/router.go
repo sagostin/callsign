@@ -314,6 +314,11 @@ func (r *Router) Init() {
 	// Setup checklist for the tenant admin's overview
 	tenant.Get("/setup-checklist", r.Handler.GetSetupChecklist)
 	tenant.Get("/settings/values", r.Handler.GetTenantSettingValues)
+	summaryTemplates := tenant.Group("/summary-templates", r.Handler.RequireModule(models.ModuleTranscription))
+	summaryTemplates.Get("/", r.Handler.ListTenantSummaryTemplates)
+	summaryTemplates.Put("/:kind", r.Handler.SaveTenantSummaryTemplate)
+	summaryTemplates.Delete("/:kind", r.Handler.ResetTenantSummaryTemplate)
+	summaryTemplates.Post("/:kind/preview", r.Handler.PreviewTenantSummaryTemplate)
 	tenant.Put("/settings/values/:module/:key", r.Handler.SetTenantSettingValue)
 	tenant.Get("/settings/extension", r.Handler.GetExtensionInheritedSettings)
 
@@ -960,6 +965,11 @@ func (r *Router) Init() {
 	llmProfiles.Delete("/:id", r.Handler.DeleteLLMProfile)
 	llmProfiles.Post("/:id/default", r.Handler.MakeDefaultLLMProfile)
 	llmProfiles.Post("/:id/test", r.Handler.TestLLMProfile)
+	systemSummaryTemplates := system.Group("/summary-templates")
+	systemSummaryTemplates.Get("/", r.Handler.ListSystemSummaryTemplates)
+	systemSummaryTemplates.Put("/:kind", r.Handler.SaveSystemSummaryTemplate)
+	systemSummaryTemplates.Delete("/:kind", r.Handler.ResetSystemSummaryTemplate)
+	systemSummaryTemplates.Post("/:kind/preview", r.Handler.PreviewSystemSummaryTemplate)
 
 	// Messaging numbers (per-provider phone numbers)
 	msgNumbers := system.Group("/messaging-numbers")

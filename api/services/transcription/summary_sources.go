@@ -61,15 +61,23 @@ type summarized struct {
 	// Template and TemplateVersion say what shape Summary has.
 	Template        string `json:"template"`
 	TemplateVersion int    `json:"template_version"`
-	Model           string `json:"model"`
-	Provider        string `json:"provider"`
-	FromParts       bool   `json:"from_parts,omitempty"`
-	Trigger         string `json:"trigger"`
+	// CustomVersion is the tenant's or system's template version, and
+	// CustomFields its fields, when one added to the built-in template.
+	CustomVersion int                   `json:"custom_version,omitempty"`
+	CustomFields  []models.SummaryField `json:"custom_fields,omitempty"`
+	Model         string                `json:"model"`
+	Provider      string                `json:"provider"`
+	FromParts     bool                  `json:"from_parts,omitempty"`
+	Trigger       string                `json:"trigger"`
 }
 
-func summarizedData(job *models.AIJob, s *models.TranscriptSummary, f map[string]interface{}) summarized {
-	return summarized{Summary: f, Template: s.Template, TemplateVersion: s.TemplateVersion, Model: s.Model,
-		Provider: s.ProfileName, FromParts: s.FromParts, Trigger: job.Trigger}
+func summarizedData(db *gorm.DB, job *models.AIJob, s *models.TranscriptSummary, f map[string]interface{}) summarized {
+	out := summarized{Summary: f, Template: s.Template, TemplateVersion: s.TemplateVersion, Model: s.Model,
+		Provider: s.ProfileName, FromParts: s.FromParts, Trigger: job.Trigger, CustomVersion: s.CustomVersion}
+	if t := models.SummaryTemplateByID(db, s.CustomTemplateID); t != nil && len(t.Fields) > 0 {
+		out.CustomFields = t.Fields
+	}
+	return out
 }
 
 func (v *voicemailSource) summaryPublished(db *gorm.DB, job *models.AIJob, s *models.TranscriptSummary, f map[string]interface{}) {
@@ -88,7 +96,7 @@ func (v *voicemailSource) summaryPublished(db *gorm.DB, job *models.AIJob, s *mo
 		RecordedAt  time.Time `json:"recorded_at"`
 		summarized
 	}{v.m.UUID.String(), v.m.ChannelUUID, box.Extension, models.ExtensionDisplayName(db, box.TenantID, box.Extension),
-		v.m.CallerIDNumber, v.m.CallerIDName, v.m.Duration, v.m.RecordedAt.UTC(), summarizedData(job, s, f)}, events.Options{})
+		v.m.CallerIDNumber, v.m.CallerIDName, v.m.Duration, v.m.RecordedAt.UTC(), summarizedData(db, job, s, f)}, events.Options{})
 }
 
 // ---- Call recordings ----
@@ -181,6 +189,6 @@ func (s *recordingSource) summaryPublished(db *gorm.DB, job *models.AIJob, sum *
 		StartedAt   time.Time `json:"started_at"`
 		summarized
 	}{s.r.UUID.String(), s.r.CallUUID, s.r.Direction, s.r.CallerNumber, s.r.CallerName, s.r.CalleeNumber, s.r.CalleeName,
-		ext, s.r.Duration, s.r.StartTime.UTC(), summarizedData(job, sum, f)},
+		ext, s.r.Duration, s.r.StartTime.UTC(), summarizedData(db, job, sum, f)},
 		events.Options{Numbers: []string{s.r.CallerNumber, s.r.CalleeNumber}, Internal: s.r.Direction == "local"})
 }

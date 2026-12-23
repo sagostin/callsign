@@ -18,7 +18,7 @@ import (
 // get back, and that deleting the audio deletes the summary.
 func TestSummaryEndpoints(t *testing.T) {
 	db := newTestDB(t, &models.Tenant{}, &models.TenantProfile{}, &models.ModuleState{}, &models.SettingValue{},
-		&models.SpeechProfile{}, &models.LLMProfile{}, &models.AIJob{}, &models.TranscriptSummary{}, &models.VoicemailBox{},
+		&models.SpeechProfile{}, &models.LLMProfile{}, &models.AIJob{}, &models.TranscriptSummary{}, &models.SummaryTemplate{}, &models.VoicemailBox{},
 		&models.VoicemailMessage{}, &models.CallRecording{}, &models.Transcription{}, &models.TranscriptionSegment{},
 		&models.Extension{}, &models.User{}, &models.APIKey{}, &models.APIIdempotency{}, &models.EventSubscription{}, &models.Connector{})
 	db.Create(&models.Tenant{ID: 1, Name: "T", Domain: "t.test", Enabled: true})
@@ -71,7 +71,7 @@ func TestSummaryEndpoints(t *testing.T) {
 		t.Fatalf("no model: %d", st)
 	}
 	db.Create(&models.LLMProfile{Name: "Claude", Format: models.LLMFormatAnthropic, Model: "claude-opus-5-6", IsDefault: true, Enabled: true})
-	if _, raw := doJSON(t, user, "GET", "/boxes/1001/messages", ""); !strings.Contains(string(raw), `"summary":{"available":true,"mode":"on_demand","provider":"Claude"}`) {
+	if _, raw := doJSON(t, user, "GET", "/boxes/1001/messages", ""); !strings.Contains(string(raw), `"summary":{"available":true,"mode":"on_demand","provider":"Claude","destination":"api.anthropic.com"}`) {
 		t.Fatalf("list: %s", raw)
 	}
 	if st, raw := doJSON(t, user, "POST", vmPath, ""); st != 202 || !strings.Contains(string(raw), `"summary_status":"queued"`) ||

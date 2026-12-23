@@ -29,6 +29,10 @@ type TranscriptSummary struct {
 	FellBack        bool   `json:"fell_back,omitempty"`
 	Template        string `json:"template" gorm:"size:32"`
 	TemplateVersion int    `json:"template_version"`
+	// CustomTemplateID is the tenant's or system's template version it
+	// used, if any; CustomVersion is that version's number.
+	CustomTemplateID *uint `json:"-"`
+	CustomVersion    int   `json:"custom_version,omitempty"`
 	// Fields is the template's fields as a JSON object.
 	Fields string `json:"-" gorm:"type:text"`
 	// Summary is the gist, copied from Fields for lists.

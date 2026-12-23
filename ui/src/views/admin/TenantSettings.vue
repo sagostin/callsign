@@ -46,6 +46,11 @@
           <FileTextIcon class="nav-icon" />
           <span>Email templates</span>
         </div>
+        <div v-if="isModuleEnabled('transcription')" class="nav-item" :class="{ active: activeSection === 'ai-summaries' }"
+          @click="activeSection = 'ai-summaries'">
+          <SparklesIcon class="nav-icon" />
+          <span>AI summaries</span>
+        </div>
 
         <div class="nav-item" :class="{ active: activeSection === 'api-keys' }" @click="activeSection = 'api-keys'">
           <KeyRoundIcon class="nav-icon" />
@@ -307,6 +312,19 @@
         </div>
         <p class="panel-desc">The wording of the emails this tenant sends. Each one uses the system wording until you override it here. Each saves on its own, not with "Save All Changes".</p>
         <EmailTemplates />
+      </div>
+
+      <!-- AI SUMMARY TEMPLATES -->
+      <div v-if="activeSection === 'ai-summaries'" class="settings-panel">
+        <div class="panel-header">
+          <h3>AI summaries</h3>
+        </div>
+        <p class="panel-desc">
+          What summaries of this tenant's voicemail and calls include. Add your own instructions and fields, and try
+          them on a sample before saving. When summaries run is under Call &amp; voicemail defaults. Each template
+          saves on its own, not with "Save All Changes".
+        </p>
+        <SummaryTemplates scope="tenant" />
       </div>
 
       <!-- API KEYS -->
@@ -601,11 +619,13 @@ import {
   MessageSquare as MessageSquareIcon, Building as HotelIcon,
   Palette as PaletteIcon, Shield as ShieldIcon, Gauge as GaugeIcon,
   ExternalLink as ExternalLinkIcon, Mail as MailIcon, Blocks as BlocksIcon,
-  SlidersHorizontal as SlidersIcon, FileText as FileTextIcon, KeyRound as KeyRoundIcon, Webhook as WebhookIcon
+  SlidersHorizontal as SlidersIcon, FileText as FileTextIcon, KeyRound as KeyRoundIcon, Webhook as WebhookIcon,
+  Sparkles as SparklesIcon
 } from 'lucide-vue-next'
 import LocationManager from './LocationManager.vue'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
 import EmailTemplates from '@/components/settings/EmailTemplates.vue'
+import SummaryTemplates from '@/components/settings/SummaryTemplates.vue'
 import ApiKeys from '@/components/settings/ApiKeys.vue'
 import Integrations from '@/components/settings/Integrations.vue'
 import Texting from '@/components/settings/Texting.vue'
@@ -674,7 +694,7 @@ const limits = ref({
 })
 
 // Capability modules (voicemail, ...). Each change saves on its own.
-const { moduleState, loadModules, setModules } = useModules()
+const { moduleState, loadModules, setModules, isModuleEnabled } = useModules()
 const savingModule = ref(null)
 
 // What the module would be without the tenant's own override.

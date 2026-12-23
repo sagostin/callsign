@@ -21,7 +21,7 @@ func transcribeStatus(err error) int {
 	case errors.Is(err, transcription.ErrModuleOff), errors.Is(err, transcription.ErrModeOff),
 		errors.Is(err, transcription.ErrRecordingModeOff):
 		return fiber.StatusForbidden
-	case errors.Is(err, transcription.ErrNoProvider):
+	case errors.Is(err, transcription.ErrNoProvider), errors.Is(err, transcription.ErrNoOnPremProvider):
 		return fiber.StatusServiceUnavailable
 	case errors.Is(err, transcription.ErrQuota):
 		return fiber.StatusTooManyRequests

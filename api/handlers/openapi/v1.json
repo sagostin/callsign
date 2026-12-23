@@ -292,13 +292,28 @@
         "properties": {
           "status": { "type": "string", "enum": ["", "queued", "running", "done", "failed", "skipped"] },
           "error": { "type": "string", "description": "Why it failed or was skipped. A failed re-run keeps the summary it had." },
-          "fields": { "type": "object", "additionalProperties": true, "description": "The template's fields. Voicemail: summary, caller_name, callback_number, action_items, urgency (low, normal or high). Call recording: summary, action_items, sentiment (positive, neutral or negative), topics." },
+          "fields": { "type": "object", "additionalProperties": true, "description": "The template's fields. Voicemail: summary, caller_name, callback_number, action_items, urgency (low, normal or high). Call recording: summary, action_items, sentiment (positive, neutral or negative), topics. Plus the tenant's own fields from custom_fields, by key: a string for text, a boolean for yes or no, one of the options or \"unknown\" for a choice." },
           "template": { "type": "string", "enum": ["voicemail", "recording"] },
           "template_version": { "type": "integer" },
           "provider": { "type": "string", "description": "The language model profile's name." },
           "model": { "type": "string" },
           "from_parts": { "type": "boolean", "description": "The transcript was too long for the model, so it was summarized in parts first." },
-          "summarized_at": { "type": "string", "format": "date-time" }
+          "summarized_at": { "type": "string", "format": "date-time" },
+          "custom_version": { "type": "integer", "description": "The version of the tenant's or system's template that added to the built-in one, if any." },
+          "custom_fields": {
+            "type": "array",
+            "description": "The fields that template added, as they were when this summary was made.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": { "type": "string" },
+                "label": { "type": "string" },
+                "type": { "type": "string", "enum": ["text", "yes_no", "choice"] },
+                "options": { "type": "array", "items": { "type": "string" } },
+                "instruction": { "type": "string" }
+              }
+            }
+          }
         }
       },
       "Problem": {
