@@ -15,30 +15,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// canUseMailbox reports whether the caller may act on a mailbox's
-// messages: tenant and system admins may; a user or extension login only
-// on its own extension's mailbox.
-func (h *Handler) canUseMailbox(c *fiber.Ctx, box *models.VoicemailBox) bool {
-	claims := middleware.GetClaims(c)
-	if claims == nil {
-		return false
-	}
-	if claims.Role == models.RoleSystemAdmin || claims.Role == models.RoleTenantAdmin {
-		return true
-	}
-	if claims.ExtensionID != nil {
-		return *claims.ExtensionID == box.ExtensionID
-	}
-	var ext models.Extension
-	if h.DB.Where("tenant_id = ? AND extension = ?", box.TenantID, box.Extension).First(&ext).Error == nil &&
-		ext.UserID != nil && *ext.UserID == claims.UserID {
-		return true
-	}
-	var user models.User
-	return h.DB.Select("id", "extension").First(&user, claims.UserID).Error == nil && user.Extension != "" &&
-		user.Extension == box.Extension
-}
-
 // transcribeStatus maps a refusal to its HTTP status.
 func transcribeStatus(err error) int {
 	switch {
@@ -57,12 +33,8 @@ func transcribeStatus(err error) int {
 // POST /api/voicemail/messages/:id/transcribe
 func (h *Handler) TranscribeVoicemail(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
-	var m models.VoicemailMessage
-	if h.DB.Where("id = ? AND tenant_id = ?", c.Params("id"), tenantID).First(&m).Error != nil {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Message not found"})
-	}
-	var box models.VoicemailBox
-	if h.DB.First(&box, m.BoxID).Error != nil || !h.canUseMailbox(c, &box) {
+	m, ok := h.portalMessage(c)
+	if !ok {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Message not found"})
 	}
 	var by *uint
@@ -77,7 +49,7 @@ func (h *Handler) TranscribeVoicemail(c *fiber.Ctx) error {
 	}
 	h.logInfo("API", "Voicemail transcript requested", h.reqFields(c, map[string]interface{}{
 		"message_id": m.ID, "job_id": job.ID}))
-	h.DB.First(&m, m.ID)
+	h.DB.First(m, m.ID)
 	return c.Status(fiber.StatusAccepted).JSON(fiber.Map{"data": m, "job": job.UUID})
 }
 
