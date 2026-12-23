@@ -166,25 +166,35 @@
           </label>
           <fieldset class="ff ff--full ig-fieldset">
             <legend class="ff-label">Events</legend>
-            <label class="form-check">
-              <input type="checkbox" v-model="subForm.allMessages" />
-              <span class="form-check-text">
-                <span class="form-check-title">All message events <code class="ig-type">message.*</code></span>
-                <span class="form-check-desc">Including any added later.</span>
-              </span>
-            </label>
-            <template v-if="!subForm.allMessages">
-              <label v-for="e in catalogue" :key="e.type" class="form-check ig-indent">
-                <input type="checkbox" :value="e.type" v-model="subForm.events" />
+            <template v-for="fam in families" :key="fam.key">
+              <label class="form-check">
+                <input type="checkbox" v-model="subForm.families" :value="fam.key" />
                 <span class="form-check-text">
-                  <span class="form-check-title"><code class="ig-type">{{ e.type }}</code></span>
-                  <span class="form-check-desc">{{ e.description }}</span>
+                  <span class="form-check-title">{{ fam.label }} <code class="ig-type">{{ fam.key }}.*</code></span>
+                  <span class="form-check-desc">{{ fam.types.length > 1 ? 'All of them, including any added later.' : fam.types[0].description }}</span>
                 </span>
               </label>
+              <template v-if="fam.types.length > 1 && !subForm.families.includes(fam.key)">
+                <label v-for="e in fam.types" :key="e.type" class="form-check ig-indent">
+                  <input type="checkbox" :value="e.type" v-model="subForm.events" />
+                  <span class="form-check-text">
+                    <span class="form-check-title"><code class="ig-type">{{ e.type }}</code></span>
+                    <span class="form-check-desc">{{ e.description }}</span>
+                  </span>
+                </label>
+              </template>
             </template>
+            <label v-if="takesCalls(subForm)" class="form-check ig-callopt">
+              <input type="checkbox" v-model="subForm.external_calls_only" />
+              <span class="form-check-text">
+                <span class="form-check-title">Outside calls only</span>
+                <span class="form-check-desc">Leave out calls between your own extensions.</span>
+              </span>
+            </label>
           </fieldset>
           <fieldset class="ff ff--full ig-fieldset">
             <legend class="ff-label">Numbers</legend>
+            <p class="ff-hint ig-numhint">For text events; call and voicemail events are always sent.</p>
             <label class="form-check">
               <input type="radio" :value="false" v-model="subForm.limitNumbers" />
               <span class="form-check-text"><span class="form-check-title">All numbers</span></span>
@@ -236,6 +246,7 @@
               <span v-if="s.name">{{ s.events.join(', ') }}</span>
               <span>To {{ connectorName(s.connector_id) }}{{ s.path ? ' ' + s.path : '' }}</span>
               <span>{{ s.numbers?.length ? s.numbers.join(', ') : 'All numbers' }}</span>
+              <span v-if="s.external_calls_only">Outside calls only</span>
             </div>
             <div v-if="s.disabled_reason" class="ig-meta ig-reason">
               {{ s.disabled_reason }} ({{ when(s.disabled_at) }}). Fix the receiver, then turn it back on.
@@ -314,13 +325,26 @@
 </template>
 
 <script setup>
-import { ref, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import { KeyRound as KeyRoundIcon, Plus as PlusIcon } from 'lucide-vue-next'
 import { tenantSettingsAPI, messagingNumbersAPI } from '@/services/api'
 
 const connectors = ref([])
 const subscriptions = ref([])
 const catalogue = ref([])
+const familyLabels = { message: 'Texts', cdr: 'Call records', voicemail: 'Voicemail' }
+// The catalogue by family, in its order.
+const families = computed(() => {
+  const out = []
+  for (const e of catalogue.value) {
+    const key = e.family || e.type.split('.')[0]
+    let fam = out.find(f => f.key === key)
+    if (!fam) out.push(fam = { key, label: familyLabels[key] || key, types: [] })
+    fam.types.push(e)
+  }
+  return out
+})
+const takesCalls = (f) => f.families.includes('cdr') || f.events.some(e => e.startsWith('cdr.'))
 const numbers = ref([])
 const loaded = ref(false)
 const loadError = ref('')
@@ -483,23 +507,30 @@ const startSubscription = (s) => {
   subError.value = ''
   connForm.value = null
   if (s) {
-    const all = s.events.includes('message.*')
-    subForm.value = { id: s.id, name: s.name, connector_id: s.connector_id, path: s.path, allMessages: all,
-      events: all ? [] : [...s.events], limitNumbers: !!s.numbers?.length, numbers: [...(s.numbers || [])], enabled: s.enabled }
+    const fams = s.events.filter(e => e.endsWith('.*')).map(e => e.slice(0, -2))
+    // A family with one event is shown as that event's box.
+    const events = s.events.filter(e => !e.endsWith('.*'))
+    for (const fam of families.value) {
+      if (fam.types.length === 1 && events.includes(fam.types[0].type) && !fams.includes(fam.key)) fams.push(fam.key)
+    }
+    subForm.value = { id: s.id, name: s.name, connector_id: s.connector_id, path: s.path, families: fams,
+      events: events.filter(e => !fams.includes(e.split('.')[0])), limitNumbers: !!s.numbers?.length,
+      numbers: [...(s.numbers || [])], enabled: s.enabled, external_calls_only: !!s.external_calls_only }
   } else {
-    subForm.value = { id: null, name: '', connector_id: connectors.value[0]?.id, path: '', allMessages: true, events: [],
-      limitNumbers: false, numbers: [], enabled: true }
+    subForm.value = { id: null, name: '', connector_id: connectors.value[0]?.id, path: '', families: [], events: [],
+      limitNumbers: false, numbers: [], enabled: true, external_calls_only: false }
   }
 }
 
 const saveSubscription = async () => {
   const f = subForm.value
-  const events = f.allMessages ? ['message.*'] : f.events
+  const events = [...f.families.map(k => k + '.*'), ...f.events.filter(e => !f.families.includes(e.split('.')[0]))]
   if (!events.length) { subError.value = 'Choose at least one event'; return }
   if (f.limitNumbers && !f.numbers.length) { subError.value = 'Choose at least one number, or take all of them'; return }
   saving.value = true
   subError.value = ''
-  const body = { name: f.name, connector_id: f.connector_id, path: f.path, events, numbers: f.limitNumbers ? f.numbers : [], enabled: f.enabled }
+  const body = { name: f.name, connector_id: f.connector_id, path: f.path, events, numbers: f.limitNumbers ? f.numbers : [],
+    enabled: f.enabled, external_calls_only: takesCalls(f) && f.external_calls_only }
   try {
     if (f.id) await tenantSettingsAPI.updateSubscription(f.id, body)
     else await tenantSettingsAPI.createSubscription(body)
@@ -583,6 +614,8 @@ const redeliverAll = async () => {
 
 .ig-fieldset { border: none; padding: 0; margin: 0; gap: 8px; }
 .ig-indent { padding-left: 26px; }
+.ig-callopt { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--border-color); }
+.ig-numhint { margin: 0; }
 .ig-numbers { display: flex; flex-direction: column; gap: 6px; padding-left: 26px; }
 .ig-type { color: var(--text-muted); font-weight: 400; margin-left: 4px; }
 .ig-indent .ig-type { margin-left: 0; color: var(--text-primary); }

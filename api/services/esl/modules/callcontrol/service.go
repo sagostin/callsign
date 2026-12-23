@@ -771,6 +771,11 @@ func (s *Service) pickRoute(ctx *callContext, number, tollAllow, whose string) (
 		"dest":    p.Sent,
 	}).Info("Outbound route matched")
 	ctx.step(models.StepRoute, "Route "+p.Route.Name+" via "+gw.GatewayName, "sent as "+p.Sent)
+	// For the call record, as the XML dialplan's routes set them.
+	for _, v := range []string{"callsign_route=" + p.Route.Name, "callsign_gateway=" + gw.GatewayName,
+		"callsign_route_dest=" + p.Sent, "callsign_route_class=" + models.RouteOwnClass(p.Route.TollAllow)} {
+		ctx.conn.Execute("set", v, true)
+	}
 
 	pick := routePick{dial: fmt.Sprintf("sofia/gateway/%s/%s", gw.GatewayName, p.Sent), sent: p.Sent, emergency: p.Emergency}
 	if len(p.Gateways) > 1 {

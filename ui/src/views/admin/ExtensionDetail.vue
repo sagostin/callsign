@@ -115,6 +115,18 @@
             <option v-for="n in cidNumbers" :key="n.id" :value="n.destination_number">{{ n.description || '' }}</option>
           </datalist>
         </div>
+
+        <div class="card">
+          <h3>Billing</h3>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="ext-account">Account code</label>
+              <input id="ext-account" type="text" v-model.trim="extension.accountCode" class="input-field code" maxlength="40"
+                spellcheck="false" aria-describedby="ext-account-hint">
+              <span id="ext-account-hint" class="help-text">Put on this extension's call records and in call record events, so a billing system can charge the right account (a room or department, say).</span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="form-sidebar">
@@ -682,6 +694,7 @@ const extension = ref({
   outboundName: '',
   outboundNumber: '',
   emergencyNumber: '',
+  accountCode: '',
   status: 'Offline',
   enabled: true,
   device: null,
@@ -867,6 +880,7 @@ async function fetchExtension() {
       outboundName: ext.outbound_caller_id_name || '',
       outboundNumber: ext.outbound_caller_id_number || '',
       emergencyNumber: ext.emergency_caller_id_number || '',
+      accountCode: ext.account_code || '',
 
       status: ext.registered ? 'Online' : 'Offline',
       enabled: ext.enabled !== false,
@@ -965,6 +979,7 @@ async function saveExtension() {
       outbound_caller_id_name: extension.value.outboundName.trim(),
       outbound_caller_id_number: extension.value.outboundNumber.replace(/[\s().-]/g, ''),
       emergency_caller_id_number: extension.value.emergencyNumber.replace(/[\s().-]/g, ''),
+      account_code: extension.value.accountCode,
       // A profile decides permissions; the extension's own apply without one.
       ...(extension.value.profileId ? {} : permissionPayload())
     }

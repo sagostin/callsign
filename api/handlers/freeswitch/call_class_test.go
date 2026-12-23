@@ -26,6 +26,9 @@ func TestOutboundRoutesCheckCallClass(t *testing.T) {
 	if strings.Index(prem, "toll_allow") > strings.Index(prem, `application="bridge"`) {
 		t.Fatal("the check must come before the bridge")
 	}
+	if !strings.Contains(prem, `data="callsign_route_class=premium"`) {
+		t.Fatal("the route's class must be set for the call record")
+	}
 	// International is decided by the number and the tenant's country (the
 	// guard), not by the route, which serves tenants in every country.
 	if intl := xml[strings.Index(xml, `name="outbound_intl"`):strings.Index(xml, `name="outbound_e911"`)]; strings.Contains(intl, "international") || !strings.Contains(intl, `expression="^(?!none$)"`) {

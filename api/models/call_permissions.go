@@ -103,6 +103,10 @@ var tollAllowRE = regexp.MustCompile(`^$|^[a-z_]+(\s*,\s*[a-z_]+)*$`)
 // calls for another.
 var numberDecidedClasses = map[string]bool{"local": true, "domestic": true, TollInternational: true}
 
+// RouteOwnClass is the class a route itself carries (premium, say), ""
+// when the number decides it (local, domestic, international).
+func RouteOwnClass(routeClass string) string { return routeClassFor(routeClass) }
+
 // routeClassFor is the class a route itself restricts by, "" when the
 // number decides.
 func routeClassFor(routeClass string) string {

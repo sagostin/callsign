@@ -321,6 +321,8 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 
 		EmergencyCallerIDName   *string `json:"emergency_caller_id_name"`
 		EmergencyCallerIDNumber *string `json:"emergency_caller_id_number"`
+		// For billing: on the extension's call records (accountcode).
+		AccountCode *string `json:"account_code"`
 
 		// Call permissions, used when the extension has no profile.
 		TollAllow      *string `json:"toll_allow"`
@@ -449,6 +451,9 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	}
 	if input.TollAllow != nil {
 		ext.TollAllow = *input.TollAllow
+	}
+	if input.AccountCode != nil {
+		ext.AccountCode = strings.TrimSpace(*input.AccountCode)
 	}
 	if input.EmergencyCallerIDName != nil {
 		ext.EmergencyCallerIDName = strings.TrimSpace(*input.EmergencyCallerIDName)

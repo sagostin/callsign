@@ -80,7 +80,7 @@ func (w *Worker) fanOut(now time.Time) {
 			var subs []models.EventSubscription
 			tx.Where("tenant_id = ? AND enabled = ?", row.TenantID, true).Find(&subs)
 			for _, s := range subs {
-				if !Matches(s.Events, row.Type) || !numbersMatch(s.Numbers, row.Numbers) {
+				if !Takes(s, row.Type, row.Numbers, row.Internal) {
 					continue
 				}
 				d := models.EventDelivery{TenantID: row.TenantID, OutboxID: row.ID, SubscriptionID: s.ID, EventID: row.EventID,

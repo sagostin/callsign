@@ -246,6 +246,8 @@ type subscriptionIn struct {
 	Events      []string `json:"events"`
 	Numbers     []string `json:"numbers"`
 	Enabled     *bool    `json:"enabled"`
+	// ExternalCallsOnly leaves out calls between extensions.
+	ExternalCallsOnly *bool `json:"external_calls_only"`
 }
 
 func (h *Handler) applySubscription(tenantID uint, in *subscriptionIn, s *models.EventSubscription) string {
@@ -289,6 +291,9 @@ func (h *Handler) applySubscription(tenantID uint, in *subscriptionIn, s *models
 	}
 	if len(s.Events) == 0 {
 		return "Choose at least one event"
+	}
+	if in.ExternalCallsOnly != nil {
+		s.ExternalCallsOnly = *in.ExternalCallsOnly
 	}
 	if in.Numbers != nil {
 		var nums []string

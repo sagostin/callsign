@@ -69,11 +69,16 @@ type XMLVariables struct {
 	OriginationCallerIDNumber string `xml:"origination_caller_id_number"`
 	OriginationCallerIDName   string `xml:"origination_caller_id_name"`
 	// Set by the dialplan's outbound routes before they bridge.
-	RouteName       string `xml:"callsign_route"`
-	RouteGateway    string `xml:"callsign_gateway"`
-	RouteSentAs     string `xml:"callsign_route_dest"`
-	CallcenterQueue string `xml:"cc_queue"`
-	SIPResponseCode string `xml:"sip_term_status"`
+	RouteName    string `xml:"callsign_route"`
+	RouteGateway string `xml:"callsign_gateway"`
+	RouteSentAs  string `xml:"callsign_route_dest"`
+	RouteClass   string `xml:"callsign_route_class"`
+	// Billing: the extension's or number's account code, and the time
+	// this side had the call on hold.
+	AccountCode      string `xml:"accountcode"`
+	HoldAccumSeconds string `xml:"hold_accum_seconds"`
+	CallcenterQueue  string `xml:"cc_queue"`
+	SIPResponseCode  string `xml:"sip_term_status"`
 	// Who ended the call: recv_bye (the caller), send_bye, recv_cancel...
 	HangupDisposition string `xml:"sip_hangup_disposition"`
 
@@ -162,6 +167,7 @@ func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
 
 	completeCallRecordings(h.DB, record)
 	h.recordCallJourney(record, xmlCDR)
+	publishCDR(h.DB, record)
 
 	// Return 200 OK to indicate successful receipt
 	return c.SendStatus(http.StatusOK)
@@ -374,6 +380,10 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 	// The PBX's direction, not the FreeSWITCH leg's.
 	direction := models.CallDirectionOf(urlDecode(vars.CallDirection), callContext,
 		gateway, urlDecode(vars.LastBridgeTo), callerNum, destNum)
+	outboundRoute := ""
+	if direction == models.CallDirectionOutbound {
+		outboundRoute = urlDecode(vars.RouteName)
+	}
 
 	return &models.CallRecord{
 		UUID:              callUUID,
@@ -399,6 +409,10 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 		SIPCode:           sipCode,
 		GatewayName:       gateway,
 		SIPProfileName:    urlDecode(vars.SIPProfileName),
+		OutboundRoute:     outboundRoute,
+		CallClass:         models.CallClassOf(models.TenantCountry(h.DB, tenantID), direction, urlDecode(vars.RouteClass), destNum),
+		AccountCode:       urlDecode(vars.AccountCode),
+		HoldSeconds:       parseInt(vars.HoldAccumSeconds),
 		Recorded:          recorded,
 		RecordingPath:     urlDecode(vars.RecordPath),
 		Queue:             queue,

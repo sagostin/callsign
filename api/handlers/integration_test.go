@@ -122,6 +122,16 @@ func TestIntegrationHandlers(t *testing.T) {
 	if len(sub.Numbers) != 1 || sub.Numbers[0] != "+15125550100" {
 		t.Fatalf("numbers %v", sub.Numbers)
 	}
+	// Call and voicemail events, outside calls only.
+	st, raw = doJSON(t, admin, "POST", "/subscriptions", `{"connector_id":`+cid+`,"events":["cdr.*","voicemail.received"],"external_calls_only":true}`)
+	var calls models.EventSubscription
+	json.Unmarshal(raw, &calls)
+	if st != 201 || !calls.ExternalCallsOnly || len(calls.Events) != 2 {
+		t.Fatalf("call subscription: %d %s", st, raw)
+	}
+	if st, raw := doJSON(t, admin, "PUT", "/subscriptions/"+idText(calls.ID), `{"external_calls_only":false}`); st != 200 || !strings.Contains(string(raw), `"external_calls_only":false`) {
+		t.Fatalf("all calls: %d %s", st, raw)
+	}
 	if st, _ := doJSON(t, admin, "DELETE", "/connectors/"+cid, ``); st != 409 {
 		t.Fatal("deleted a connector in use")
 	}

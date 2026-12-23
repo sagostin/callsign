@@ -155,6 +155,10 @@
                   <dt>Talk time</dt><dd>{{ formatDuration(record.talk) }}</dd>
                   <dt>Total</dt><dd>{{ formatDuration(record.total) }}</dd>
                   <dt>Ended</dt><dd>{{ record.cause || '—' }}</dd>
+                  <dt v-if="record.hold">On hold</dt><dd v-if="record.hold">{{ formatDuration(record.hold) }}</dd>
+                  <dt v-if="record.callClass">Call class</dt><dd v-if="record.callClass">{{ record.callClass }}</dd>
+                  <dt v-if="record.accountCode">Account code</dt><dd v-if="record.accountCode" class="mono">{{ record.accountCode }}</dd>
+                  <dt v-if="record.route">Route</dt><dd v-if="record.route">{{ record.route }}</dd>
                   <dt v-if="record.gateway">Gateway</dt><dd v-if="record.gateway">{{ record.gateway }}</dd>
                   <dt>Call ID</dt><dd class="mono call-id">{{ record.uuid }}</dd>
                 </dl>
@@ -255,6 +259,10 @@ async function fetchCDR() {
       talk: r.bridge_time && r.end_time ? secondsBetween(r.bridge_time, r.end_time) : 0,
       cause: causeText(r.hangup_cause),
       gateway: r.gateway_name || '',
+      route: r.outbound_route || '',
+      callClass: classText(r.call_class),
+      accountCode: r.account_code || '',
+      hold: r.hold_seconds || 0,
       uuid: r.uuid || '',
       status: mapHangupCause(r.hangup_cause, !!r.answer_time)
     }))
@@ -324,6 +332,14 @@ const resetFilters = () => {
 
 const toggle = (record) => {
   expandedId.value = expandedId.value === record.id ? null : record.id
+}
+
+// A call class in plain words.
+function classText(c) {
+  const words = { internal: 'Internal', inbound: 'Inbound', emergency: 'Emergency', toll_free: 'Toll-free',
+    local: 'Local', domestic: 'Domestic', international: 'International', premium: 'Premium' }
+  if (!c) return ''
+  return words[c] || c.replaceAll('_', ' ')
 }
 
 // A hangup cause in plain words, as the journey says it.
