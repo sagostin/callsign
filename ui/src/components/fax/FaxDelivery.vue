@@ -1,5 +1,35 @@
 <template>
   <div class="fd">
+    <!-- What a call to the box's number does (a box only) -->
+    <section v-if="boxId" class="fd-card">
+      <header class="fd-head">
+        <div>
+          <h3>Calls to this box's number</h3>
+          <p class="fd-sub">The PBX can take the fax into this box, or pass the call through to a fax machine on an extension (on an ATA). Passed-through faxes aren't stored, so nothing below applies to them.</p>
+        </div>
+      </header>
+      <div class="fd-choice" role="radiogroup" aria-label="Calls to this box's number">
+        <label class="fd-radio">
+          <input type="radio" name="inbound-mode" value="receive" v-model="inbound.mode" />
+          Receive into this box
+        </label>
+        <label class="fd-radio">
+          <input type="radio" name="inbound-mode" value="ring_extension" v-model="inbound.mode" />
+          Pass through to a fax machine
+        </label>
+      </div>
+      <div v-if="inbound.mode === 'ring_extension'" class="fd-inline">
+        <label class="fd-field">
+          <span>Extension</span>
+          <input v-model.trim="inbound.extension" class="input-field" placeholder="1009" inputmode="numeric" />
+        </label>
+      </div>
+      <p class="fd-note">Faxes the machine sends out go through the carrier the same way when its extension is set as a fax line.</p>
+      <div class="fd-save" v-if="inboundChanged">
+        <button class="btn-primary" @click="saveInbound" :disabled="savingInbound">Save</button>
+      </div>
+    </section>
+
     <!-- Sender emails (a box only) -->
     <section v-if="boxId" class="fd-card">
       <header class="fd-head">
@@ -213,6 +243,8 @@ async function load() {
     links.value = !!data.links
     if (data.retries) retries.value = data.retries
     if (props.boxId) {
+      inbound.value = { mode: data.inbound_mode || 'receive', extension: data.extension || '' }
+      inboundSaved.value = { ...inbound.value }
       notifySender.value = data.notify_sender || 'failure'
       notifyEmails.value = data.notify_emails || []
       emailOnReceive.value = data.email_on_receive !== false
@@ -223,6 +255,25 @@ async function load() {
 }
 onMounted(load)
 watch(() => props.boxId, load)
+
+const inbound = ref({ mode: 'receive', extension: '' })
+const inboundSaved = ref({ mode: 'receive', extension: '' })
+const savingInbound = ref(false)
+const inboundChanged = computed(() => inbound.value.mode !== inboundSaved.value.mode ||
+  (inbound.value.mode === 'ring_extension' && inbound.value.extension !== inboundSaved.value.extension))
+
+async function saveInbound() {
+  savingInbound.value = true
+  try {
+    await faxAPI.updateBox(props.boxId, { inbound_mode: inbound.value.mode, extension: inbound.value.extension })
+    inboundSaved.value = { ...inbound.value }
+    toast?.success?.('Saved')
+  } catch (err) {
+    toast?.error?.(err.response?.data?.error || 'Could not save')
+  } finally {
+    savingInbound.value = false
+  }
+}
 
 async function setSender(value) {
   const before = notifySender.value
@@ -315,6 +366,8 @@ async function copySecret() {
 .fd-head h3 { margin: 0; font-size: 15px; }
 .fd-sub { margin: 4px 0 0; font-size: 12px; color: var(--text-muted); max-width: 72ch; }
 .fd-choice { display: flex; flex-wrap: wrap; gap: 16px; }
+.fd-inline { margin-top: 10px; max-width: 200px; }
+.fd-save { margin-top: 10px; display: flex; justify-content: flex-end; }
 .fd-radio, .fd-check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .fd-note { font-size: 12px; color: var(--text-muted); margin: 2px 0 0; }
 .fd-note code, .fd-secret code { font-size: 12px; }

@@ -56,6 +56,11 @@ type Extension struct {
 	// Do Not Disturb
 	DoNotDisturb bool `json:"do_not_disturb" gorm:"default:false"`
 
+	// FaxLine marks an extension that is a fax machine (on an ATA port):
+	// its calls to outside numbers go through the fax module, which
+	// bridges them to the carrier with T.38 gatewaying.
+	FaxLine bool `json:"fax_line" gorm:"default:false"`
+
 	// Voicemail
 	VoicemailEnabled  bool   `json:"voicemail_enabled" gorm:"default:true"`
 	VoicemailPassword string `json:"-"` // Voicemail PIN

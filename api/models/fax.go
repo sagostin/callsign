@@ -20,6 +20,10 @@ type FaxBox struct {
 	Name      string `json:"name" gorm:"not null"` // e.g. "Sales Fax", "HR Confidential"
 	DID       string `json:"did" gorm:"not null"`  // Phone number (10-digit after transforms)
 	Extension string `json:"extension"`            // Internal extension number
+	// InboundMode is what a call to the box's number does: "receive"
+	// (the PBX takes the fax into the inbox) or "ring_extension" (the
+	// call is passed through to the fax machine on Extension).
+	InboundMode string `json:"inbound_mode" gorm:"size:16;default:'receive'"`
 
 	// Caller ID & Fax Header (from gofaxserver TenantNumber)
 	CallerIDName string `json:"caller_id_name"` // CID name displayed on the fax
@@ -48,6 +52,16 @@ func (f *FaxBox) BeforeCreate(tx *gorm.DB) error {
 	}
 	return nil
 }
+
+// Inbound modes of a fax box.
+const (
+	FaxInboundReceive       = "receive"
+	FaxInboundRingExtension = "ring_extension"
+)
+
+// FaxPhaseBridged marks a job that passed a fax through between a
+// carrier and a fax machine: there is no document.
+const FaxPhaseBridged = "BRIDGED"
 
 // FaxEndpoint is a place a fax box's faxes are delivered or reported
 // to: an email address list, a webhook, or an extension (a fax machine

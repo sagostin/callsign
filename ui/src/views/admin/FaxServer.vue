@@ -120,14 +120,15 @@
                 <td><span class="unread-dot" v-if="!fax.read_at" title="Unread"></span></td>
                 <td>
                   <span class="caller-id">{{ [fax.caller_id_name, fax.caller_number].filter(Boolean).join(' · ') || 'Unknown' }}</span>
-                  <span v-if="fax.status === 'receiving'" class="fax-flag">Receiving…</span>
+                  <span v-if="fax.phase === 'BRIDGED'" class="fax-flag">{{ fax.status === 'bridging' ? 'Passing to fax machine…' : fax.status === 'failed' ? 'Fax machine didn\'t answer' : 'Passed to fax machine' }}</span>
+                  <span v-else-if="fax.status === 'receiving'" class="fax-flag">Receiving…</span>
                   <span v-else-if="fax.partial" class="fax-flag warn">Partly received</span>
                   <span v-else-if="fax.status === 'failed'" class="fax-flag bad">Failed</span>
                 </td>
                 <td class="nowrap">{{ when(fax.started_at || fax.created_at) }}</td>
-                <td class="nowrap">{{ fax.pages || 0 }} {{ fax.pages === 1 ? 'page' : 'pages' }}</td>
+                <td class="nowrap">{{ fax.phase === 'BRIDGED' ? '—' : `${fax.pages || 0} ${fax.pages === 1 ? 'page' : 'pages'}` }}</td>
                 <td class="actions-cell">
-                  <button class="btn-link" @click="handleViewFax(fax.id)" :disabled="fax.status === 'receiving'"><EyeIcon /> View</button>
+                  <button class="btn-link" @click="handleViewFax(fax.id)" :disabled="['receiving', 'bridging'].includes(fax.status)"><EyeIcon /> View</button>
                   <button class="btn-link" @click="handleDownloadPdf(fax.id)" :disabled="!fax.pages"><DownloadIcon /> PDF</button>
                   <button class="btn-link danger" @click="handleTrashFax(fax.id, 'inbound')"><TrashIcon /></button>
                 </td>
@@ -162,7 +163,7 @@
                 <td class="actions-cell">
                   <button class="btn-link" @click="handleViewFax(fax.id)"><EyeIcon /> View</button>
                   <button v-if="['queued', 'sending', 'retry'].includes(fax.status)" class="btn-link" @click="handleCancelFax(fax)"><XIcon /> Cancel</button>
-                  <button v-if="['failed', 'cancelled'].includes(fax.status)" class="btn-link" @click="handleRetryFax(fax.id)"><RefreshIcon /> Resend</button>
+                  <button v-if="['failed', 'cancelled'].includes(fax.status) && fax.phase !== 'BRIDGED'" class="btn-link" @click="handleRetryFax(fax.id)"><RefreshIcon /> Resend</button>
                   <button class="btn-link danger" @click="handleTrashFax(fax.id, 'outbound')"><TrashIcon /></button>
                 </td>
               </tr>
@@ -261,6 +262,7 @@ const totalSent = computed(() => {
 const pendingCount = computed(() => sentData.value.filter(f => ['queued', 'sending', 'retry'].includes(f.status)).length)
 const boxSent = computed(() => sentData.value.filter(f => f.fax_box_id === activeServer.value?.id))
 const sentStatus = (f) => {
+  if (f.phase === 'BRIDGED') return { bridging: 'Fax machine sending…', complete: 'Sent by fax machine', failed: 'Fax machine call failed' }[f.status] || f.status
   if (f.status === 'retry' && f.next_retry_at) return `Retry at ${new Date(f.next_retry_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`
   if (f.status === 'sending' && f.attempts > 1) return `Sending (attempt ${f.attempts})`
   return { complete: 'Sent', queued: 'Queued', sending: 'Sending', failed: 'Failed', cancelled: 'Cancelled' }[f.status] || f.status

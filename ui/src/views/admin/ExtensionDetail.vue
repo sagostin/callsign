@@ -215,6 +215,17 @@
     <!-- CALL HANDLING TAB -->
     <div v-else-if="activeTab === 'call-handling'" class="form-single">
       <div class="card">
+        <h3>Fax machine</h3>
+        <label class="fax-line-toggle">
+          <input type="checkbox" :checked="faxLine" :disabled="savingFaxLine" @change="saveFaxLine($event.target.checked)">
+          <span>
+            <strong>This extension is a fax machine</strong>
+            <span class="help-text">For a fax machine on an ATA port. Its calls to outside numbers are passed through to the carrier with T.38, so faxes go through reliably. To have faxes to a number ring it, set a fax box to pass calls through to this extension.</span>
+          </span>
+        </label>
+      </div>
+
+      <div class="card">
         <h3>Ring Strategy</h3>
         <p class="help-text" style="margin-bottom: 16px;">Choose how incoming calls ring your devices.</p>
         
@@ -632,6 +643,20 @@ const extSettings = useInheritedSettings(
 const ringSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling'))
 const mailboxSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'voicemail' && MAILBOX_FIELDS[s.key]))
 const isLoading = ref(false)
+const faxLine = ref(false)
+const savingFaxLine = ref(false)
+async function saveFaxLine(on) {
+  savingFaxLine.value = true
+  try {
+    await extensionsAPI.update(extension.value.id, { fax_line: on })
+    faxLine.value = on
+    toast?.success?.(on ? 'Marked as a fax machine' : 'No longer a fax machine')
+  } catch (err) {
+    toast?.error?.(err.response?.data?.error || 'Could not save')
+  } finally {
+    savingFaxLine.value = false
+  }
+}
 // /admin/extensions/new has its own route (no :id param), so check the route name too
 const isNew = computed(() => route.name === 'ExtensionDetailNew' || route.params.id === 'new')
 const activeTab = ref('general')
@@ -848,6 +873,7 @@ async function fetchExtension() {
       device: ext.user_agent || null,
       lastCall: formatLastCall(ext.last_call_at)
     }
+    faxLine.value = !!ext.fax_line
     vm.value.email = ext.voicemail_mail_to || ''
     vm.value.pin = ''
     vm.value.enabled = ext.voicemail_enabled !== false
@@ -1618,4 +1644,8 @@ input:checked + .slider:before { transform: translateX(18px); }
 .fm-num .input-field { width: 100%; min-width: 0; }
 .fm-num span { font-size: 12px; color: var(--text-muted); }
 .fm-row input[type=checkbox] { justify-self: center; }
+.fax-line-toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.fax-line-toggle input { margin-top: 3px; }
+.fax-line-toggle strong { display: block; font-size: 14px; }
+.fax-line-toggle .help-text { display: block; margin-top: 2px; }
 </style>

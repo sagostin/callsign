@@ -173,6 +173,8 @@ func (fh *FaxHandler) ListFaxEndpoints(c *fiber.Ctx) error {
 		}
 		out["box"] = fh.endpointsFor(tenantID, box.ID)
 		out["notify_sender"] = firstNonEmptyStr(box.NotifySender, "failure")
+		out["inbound_mode"] = firstNonEmptyStr(box.InboundMode, models.FaxInboundReceive)
+		out["extension"] = box.Extension
 		out["notify_emails"] = box.NotifyEmails
 		out["email_on_receive"] = box.EmailOnReceive
 	}

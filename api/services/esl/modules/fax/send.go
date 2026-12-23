@@ -523,6 +523,13 @@ func recoverInterrupted(db *gorm.DB, before time.Time) {
 	if res.RowsAffected > 0 {
 		log.Infof("Fax: marked %d interrupted receptions as failed", res.RowsAffected)
 	}
+	// A bridge can't be resumed either; its call ended with the process.
+	res = db.Model(&models.FaxJob{}).Where("status = ? AND created_at < ?", "bridging", before).
+		Updates(map[string]interface{}{"status": models.FaxStatusFailed, "completed_at": now,
+			"last_error": "Interrupted by a restart", "result_text": "Interrupted by a restart"})
+	if res.RowsAffected > 0 {
+		log.Infof("Fax: marked %d interrupted bridges as failed", res.RowsAffected)
+	}
 
 	var ids []uint
 	db.Model(&models.FaxJob{}).Where("direction = ? AND status = ?", "outbound", models.FaxStatusSending).Pluck("id", &ids)

@@ -2,6 +2,7 @@ package freeswitch
 
 import (
 	"callsign/models"
+	"callsign/services/esl/route"
 	"callsign/services/xmlcache"
 	"crypto/md5"
 	"encoding/xml"
@@ -192,6 +193,7 @@ func (h *FSHandler) buildDeviceDirectoryXML(device *models.Device, req *XMLCurlR
 		b.WriteString(fmt.Sprintf(`                <variable name="linked_extension_uuid" value="%s"/>`, ext.UUID.String()))
 		b.WriteString("\n")
 		h.writeTollAllow(&b, ext)
+		writeFaxLine(&b, ext)
 		b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_name" value="%s"/>`, xmlEscape(internalCallerName(ext))))
 		b.WriteString("\n")
 		// It signs in as d_<mac>, so without this it would call out as that.
@@ -493,6 +495,7 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 	b.WriteString("\n")
 
 	h.writeTollAllow(&b, ext)
+	writeFaxLine(&b, ext)
 
 	// Hold music
 	if ext.HoldMusic != "" {
@@ -870,6 +873,15 @@ func xmlEscape(s string) string {
 func (h *FSHandler) writeTollAllow(b *strings.Builder, ext *models.Extension) {
 	if t := models.EffectivePermissionsOf(h.DB, ext).TollAllow; t != "" {
 		b.WriteString(fmt.Sprintf(`                <variable name="toll_allow" value="%s"/>`, xmlEscape(t)))
+		b.WriteString("\n")
+	}
+}
+
+// writeFaxLine marks the calls of a fax line (a fax machine on an ATA) with
+// its extension, so the outbound routes hand them to the fax module.
+func writeFaxLine(b *strings.Builder, ext *models.Extension) {
+	if ext.FaxLine {
+		b.WriteString(fmt.Sprintf(`                <variable name="%s" value="%s"/>`, route.FaxLineVar, xmlEscape(ext.Extension)))
 		b.WriteString("\n")
 	}
 }
