@@ -177,6 +177,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&FaxNumberHealth{},
 		&FaxPageResult{},
 		&FaxNotificationLog{},
+		&FaxMailbox{},
 
 		// E911 Locations
 		&Location{},

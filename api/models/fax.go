@@ -164,7 +164,10 @@ type FaxJob struct {
 	EndpointName string `json:"endpoint_name"` // What endpoint was used for delivery
 
 	// Sending: who sent it, the worker's lease, and a cancel request.
-	SentBy       *uint      `json:"sent_by,omitempty" gorm:"index"`
+	SentBy *uint `json:"sent_by,omitempty" gorm:"index"`
+	// SenderEmail is where notices about the fax go when it came in by
+	// email (email-to-fax) rather than from a user.
+	SenderEmail  string     `json:"sender_email,omitempty"`
 	ClaimedUntil *time.Time `json:"-" gorm:"index"`
 	Subject      string     `json:"subject,omitempty"`
 

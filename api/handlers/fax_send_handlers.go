@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +13,8 @@ import (
 	"callsign/middleware"
 	"callsign/models"
 	"callsign/services/esl"
+	"callsign/services/fax/emailfax"
+	"callsign/services/fax/outbox"
 	"callsign/services/fax/render"
 
 	"github.com/gofiber/fiber/v2"
@@ -24,12 +25,7 @@ import (
 // Sending a fax is two steps: prepare (upload, render, preview) and send
 // (to one or more numbers). The worker in the ESL fax module dials.
 
-const (
-	preparedTTL     = time.Hour
-	maxFaxRecipient = 20
-)
-
-var faxNumberRE = regexp.MustCompile(`^\+?[0-9]{3,20}$`)
+const preparedTTL = time.Hour
 
 // renderer is shared by every request.
 func (fh *FaxHandler) renderer() *render.Renderer {
@@ -62,11 +58,7 @@ func faxPageSize(db *gorm.DB, tenantID uint, asked string) render.Size {
 	if asked != "" {
 		return render.SizeFor(asked)
 	}
-	switch models.TenantCountry(db, tenantID).Code {
-	case "US", "CA", "MX":
-		return render.Letter
-	}
-	return render.A4
+	return emailfax.PageSize(db, tenantID)
 }
 
 // renderError answers a render failure: the sender's own problem with its
@@ -213,112 +205,16 @@ func (fh *FaxHandler) PreparedPage(c *fiber.Ctx) error {
 	return c.SendFile(filepath.Join(p.Dir, fmt.Sprintf("page-%03d.png", n)))
 }
 
-// parseRecipients splits "to" (a list or text separated by commas,
-// semicolons, spaces or new lines) into distinct fax numbers, ignoring
-// punctuation people type in numbers.
-func parseRecipients(raw []string) ([]string, error) {
-	seen := map[string]bool{}
-	var out []string
-	for _, r := range raw {
-		for _, part := range strings.FieldsFunc(r, func(c rune) bool { return c == ',' || c == ';' || c == '\n' }) {
-			n := strings.Map(func(c rune) rune {
-				if c == '+' || (c >= '0' && c <= '9') {
-					return c
-				}
-				if strings.ContainsRune(" -().\t", c) {
-					return -1
-				}
-				return 'x'
-			}, part)
-			if n == "" {
-				continue
-			}
-			if !faxNumberRE.MatchString(n) {
-				return nil, fmt.Errorf("%q isn't a fax number", strings.TrimSpace(part))
-			}
-			if !seen[n] {
-				seen[n] = true
-				out = append(out, n)
-			}
-		}
-	}
-	if len(out) == 0 {
-		return nil, errors.New("Add a number to send the fax to")
-	}
-	if len(out) > maxFaxRecipient {
-		return nil, fmt.Errorf("A fax can go to at most %d numbers at once", maxFaxRecipient)
-	}
-	return out, nil
-}
+// parseRecipients splits "to" into fax numbers (see outbox.ParseRecipients).
+func parseRecipients(raw []string) ([]string, error) { return outbox.ParseRecipients(raw) }
 
-// queueFax creates one queued job per recipient, each with its own copy
-// of the fax.
+// queueFax creates one queued job per recipient, sent by the request's user.
 func (fh *FaxHandler) queueFax(c *fiber.Ctx, box *models.FaxBox, tiff, pdf string, pages int, subject string, to []string, source string) ([]models.FaxJob, error) {
-	tenantID := middleware.GetTenantID(c)
-	userID := middleware.GetUserID(c)
-	dir := filepath.Join(esl.FaxRoot, fmt.Sprint(tenantID), box.UUID.String(), "outbox")
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return nil, err
+	src := outbox.Source{Type: source}
+	if userID := middleware.GetUserID(c); userID > 0 {
+		src.SentBy = &userID
 	}
-	now := time.Now()
-	var jobs []models.FaxJob
-	err := fh.Handler.DB.Transaction(func(tx *gorm.DB) error {
-		for _, n := range to {
-			id := uuid.New()
-			job := models.FaxJob{
-				UUID: id, TenantID: tenantID, FaxBoxID: &box.ID, Direction: "outbound",
-				CallerNumber: box.DID, CalleeNumber: n, CallerIDName: box.CallerIDName, Header: box.Header,
-				Status: models.FaxStatusQueued, Phase: "QUEUED", Pages: pages, MaxRetries: 3,
-				StartedAt: &now, SourceType: source, Subject: subject,
-				FileName: filepath.Join(dir, id.String()+".tif"),
-			}
-			if userID > 0 {
-				job.SentBy = &userID
-			}
-			if err := copyFile(tiff, job.FileName); err != nil {
-				return err
-			}
-			if pdf != "" {
-				job.PDFFileName = filepath.Join(dir, id.String()+".pdf")
-				if err := copyFile(pdf, job.PDFFileName); err != nil {
-					return err
-				}
-			}
-			if st, err := os.Stat(job.FileName); err == nil {
-				job.FileSize = st.Size()
-			}
-			if err := tx.Create(&job).Error; err != nil {
-				return err
-			}
-			jobs = append(jobs, job)
-		}
-		return nil
-	})
-	if err != nil {
-		for _, j := range jobs {
-			os.Remove(j.FileName)
-			os.Remove(j.PDFFileName)
-		}
-		return nil, err
-	}
-	return jobs, nil
-}
-
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
+	return outbox.Queue(fh.Handler.DB, box, outbox.Doc{TIFF: tiff, PDF: pdf, Pages: pages, Subject: subject}, to, src)
 }
 
 // sendView is the answer to a send: the queued jobs.

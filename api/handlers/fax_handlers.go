@@ -178,6 +178,8 @@ func (fh *FaxHandler) DeleteFaxBox(c *fiber.Ctx) error {
 	if result.Error != nil || result.RowsAffected == 0 {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Fax box not found"})
 	}
+	// Its email-to-fax mailbox (and the login it holds) goes with it.
+	fh.Handler.DB.Unscoped().Where("fax_box_id = ? AND tenant_id = ?", boxID, tenantID).Delete(&models.FaxMailbox{})
 
 	return c.JSON(fiber.Map{"message": "Fax box deleted"})
 }

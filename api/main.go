@@ -18,6 +18,8 @@ import (
 	"callsign/services/esl/modules/queue"
 	"callsign/services/esl/modules/voicemail"
 	"callsign/services/esl/route"
+	"callsign/services/fax/emailfax"
+	"callsign/services/fax/render"
 	"callsign/services/logging"
 	"callsign/services/security"
 	"callsign/services/tts"
@@ -306,6 +308,10 @@ func main() {
 	// (call events, voicemail MWI, conference join/leave, queue events)
 	eslManager.SetWSHub(r.WSHub)
 
+	// Email to fax: fax boxes' mailboxes are checked every minute.
+	stopMail := make(chan struct{})
+	go (&emailfax.Poller{DB: db, Mailer: emailService, Render: render.New()}).Run(stopMail)
+
 	// Graceful shutdown handling
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
@@ -313,6 +319,7 @@ func main() {
 	go func() {
 		<-quit
 		logManager.Info("SHUTDOWN", "Server shutting down...", nil)
+		close(stopMail) // no new faxes from email
 		// Faxes in progress can't resume after a restart: let them end
 		// first (FAX_DRAIN_SECONDS; the container's stop grace period has
 		// to be longer).
