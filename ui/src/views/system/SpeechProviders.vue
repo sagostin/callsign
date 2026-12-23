@@ -1,19 +1,9 @@
 <template>
   <div class="sp">
-    <div class="view-header">
-      <div class="header-content">
-        <h2>Speech providers</h2>
-        <p class="text-muted text-sm">
-          Where CallSign sends audio to be turned into text, such as voicemail transcripts. The default serves every
-          tenant. A self-hosted server that speaks one of these APIs works too: give its address.
-        </p>
-      </div>
-      <div class="header-actions">
-        <button class="btn btn-primary" @click="openForm()">
-          <PlusIcon class="btn-icon" aria-hidden="true" /> Add provider
-        </button>
-      </div>
-    </div>
+    <p class="sp-intro">
+      Where CallSign sends audio to be turned into text, such as voicemail and call transcripts. The default serves every
+      tenant. A self-hosted server that speaks one of these APIs works too: give its address.
+    </p>
 
     <div v-if="loadError" class="sp-error" role="alert">{{ loadError }}</div>
     <p v-else-if="loaded && !profiles.length" class="sp-empty">
@@ -150,7 +140,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { Plus as PlusIcon, X as XIcon } from 'lucide-vue-next'
+import { X as XIcon } from 'lucide-vue-next'
 import { systemAPI } from '../../services/api'
 
 const loaded = ref(false)
@@ -243,11 +233,12 @@ const remove = async (p) => {
 }
 
 onMounted(load)
+defineExpose({ openForm })
 </script>
 
 <style scoped>
 .sp { display: flex; flex-direction: column; gap: var(--spacing-4); }
-.sp .view-header { margin-bottom: 0; }
+.sp-intro { margin: 0; max-width: 72ch; font-size: var(--text-sm); color: var(--text-secondary); }
 .modal-body { display: flex; flex-direction: column; gap: var(--spacing-4); }
 .sp-error { padding: var(--spacing-3) var(--spacing-4); border-radius: var(--radius-md); background: var(--status-bad-bg); color: var(--status-bad); }
 .sp-empty { padding: var(--spacing-8) var(--spacing-4); text-align: center; color: var(--text-secondary); max-width: 60ch; margin: 0 auto; }

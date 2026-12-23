@@ -110,6 +110,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&MessagingProvider{},
 		&SpeechProfile{},
 		&AIJob{},
+		&LLMProfile{},
 		&MessagingNumber{},
 		&Chatplan{},
 		&Phrase{},

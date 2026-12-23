@@ -387,9 +387,9 @@
             <MessageSquare class="nav-icon" />
             <span class="nav-label">Messaging</span>
           </router-link>
-          <router-link to="/system/speech" class="nav-item" :title="isCollapsed ? 'Speech Providers' : ''">
+          <router-link to="/system/ai" class="nav-item" :title="isCollapsed ? 'AI Providers' : ''">
             <AudioLinesIcon class="nav-icon" />
-            <span class="nav-label">Speech Providers</span>
+            <span class="nav-label">AI Providers</span>
           </router-link>
           <router-link to="/system/config-inspector" class="nav-item" :title="isCollapsed ? 'Config Inspector' : ''">
             <ContainerIcon class="nav-icon" />

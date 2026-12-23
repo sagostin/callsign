@@ -1,6 +1,6 @@
 # Speech providers: transcription (STT) and AI summaries at system and tenant level — 2026-12-21 (summaries and modes added 2026-12-23)
 
-**Status:** steps 1 to 4 of section 9 are built (T1 to T3, 2026-12-23, notes there), except recording on demand during a call; the rest is design.
+**Status:** steps 1 to 5 of section 9 are built (T1 to T4, 2026-12-23, notes there), except recording on demand during a call; the rest is design.
 **Related:** `docs/INTEGRATIONS_DESIGN.md` (events, connectors, encrypted secrets), `docs/FEATURE_PARITY_PLAN.md` (modules 2.1, settings inheritance 2.2).
 
 ## 0. Summary
@@ -278,6 +278,20 @@ Real-time transcripts for agent assist, live captions in the operator panel, and
    >   - The test stack's far phone sends no audio back, so the two-sided file was made from a real recording with sound added on the right.
    >   - Not checked in a browser (the pane is signed out).
 5. Language model profiles: the model, the Anthropic and OpenAI-compatible chat adapters, a Test button, and a Language models tab on the System Speech Providers page (section 11.1).
+   > **Built (T4, 2026-12-23), system profiles only:**
+   > - **Model:** `llm_profiles` as in section 11.1. Sharing, tenant profiles and the fallback chain wait for step 7; the `summary.profile.*` settings come with summaries (step 6).
+   > - **Package `services/llm`:** a `Client` takes a system prompt, a prompt and a JSON Schema, and returns a JSON object with the model and token counts.
+   >   - A refusal, a cut-off answer, a schema the model couldn't meet, or an answer that isn't a JSON object is an error (`ErrRefused`, `ErrTruncated`, `ErrNotJSON`), never a half-filled answer.
+   >   - A Markdown code fence around the JSON is accepted.
+   > - **Anthropic:** the official Go SDK (`anthropic-sdk-go` v1.84.0), on the beta Messages endpoint.
+   >   - Structured output through `output_config.format`, adaptive thinking at `low` effort, and `fallbacks: "default"` with the `server-side-fallback-2026-07-01` beta. An answer from a fallback model is marked as such.
+   >   - The profile's own address and key only: the SDK's environment and profile-file credentials are turned off, so a server's `ANTHROPIC_API_KEY` is never sent to a profile's address.
+   >   - The suggested model is `claude-opus-5-6`. The form says it needs 30-day retention and to choose `claude-opus-5-5` under zero data retention.
+   > - **OpenAI-compatible chat:** `POST {base}/chat/completions` with a strict `json_schema` response format, plus the schema in the system prompt for servers that ignore it. The `api-key` header for Azure.
+   > - **API:** `/api/system/llm-profiles` with list, create, update, delete, make default and test, as for speech profiles. Keys are sealed and never returned.
+   > - **Test:** summarizes a short made-up two-person call (`llm.SampleTranscript`) with a small schema (summary, action items, sentiment). It shows the answer, the model, tokens and time.
+   > - **UI:** System → AI Providers (was Speech Providers, `/system/speech` redirects), with Transcription and Language models tabs. The profile form has a "Runs on our own servers" switch (`on_prem`).
+   > - **Tested:** both adapters against stand-in servers that check the request the SDK and the chat adapter send, including every failure. Live on the test stack through the API against a stand-in chat server. Not tested against the real Anthropic API (no key on the test stack) or in a browser (the pane is signed out).
 6. Summaries: templates, the summary job chained after transcription, the Summarize button, voicemail and recording summaries in the email, portal and call history, and the `*.summarized` events (section 11).
 7. Tenant BYOK UI for both kinds of profile, and the fallback chain.
 8. The TTS service reads profiles.

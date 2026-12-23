@@ -947,6 +947,13 @@ func (r *Router) Init() {
 	speechProfiles.Delete("/:id", r.Handler.DeleteSpeechProfile)
 	speechProfiles.Post("/:id/default", r.Handler.MakeDefaultSpeechProfile)
 	speechProfiles.Post("/:id/test", r.Handler.TestSpeechProfile)
+	llmProfiles := system.Group("/llm-profiles")
+	llmProfiles.Get("/", r.Handler.ListLLMProfiles)
+	llmProfiles.Post("/", r.Handler.CreateLLMProfile)
+	llmProfiles.Put("/:id", r.Handler.UpdateLLMProfile)
+	llmProfiles.Delete("/:id", r.Handler.DeleteLLMProfile)
+	llmProfiles.Post("/:id/default", r.Handler.MakeDefaultLLMProfile)
+	llmProfiles.Post("/:id/test", r.Handler.TestLLMProfile)
 
 	// Messaging numbers (per-provider phone numbers)
 	msgNumbers := system.Group("/messaging-numbers")
