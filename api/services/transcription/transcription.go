@@ -1,8 +1,8 @@
-// Package transcription turns a tenant's voicemail (and, later, call
-// recordings) into text with the system's speech provider.
+// Package transcription turns a tenant's voicemail and call recordings
+// into text with the system's speech provider.
 //
-// A job is made automatically when a message arrives (the tenant's mode is
-// "automatic") or when someone asks (Transcribe in the portal, or the public
+// A job is made automatically when a message arrives or a recorded call
+// ends (the tenant's mode is "automatic"), or when someone asks (Transcribe in the portal, or the public
 // API). The worker runs queued jobs, retries what a provider couldn't do yet,
 // and writes the transcript back to its source. SPEECH_PROVIDERS_DESIGN.md
 // sections 4 and 10 describe the design.
@@ -19,12 +19,16 @@ import (
 
 // Why a job couldn't be made. The messages are shown to people as they are.
 var (
-	ErrModuleOff  = errors.New("Transcription isn't turned on for this tenant")
-	ErrModeOff    = errors.New("Voicemail transcription is turned off in this tenant's settings")
-	ErrNoProvider = errors.New("No speech provider is set up. A system administrator adds one under Speech Providers")
-	ErrQuota      = errors.New("This month's transcription minutes are used up")
-	ErrNoAudio    = errors.New("The recording isn't stored any more")
-	ErrTooShort   = errors.New("The message is too short to transcribe")
+	ErrModuleOff = errors.New("Transcription isn't turned on for this tenant")
+	ErrModeOff   = errors.New("Voicemail transcription is turned off in this tenant's settings")
+	// ErrRecordingModeOff is ErrModeOff for call recordings.
+	ErrRecordingModeOff = errors.New("Call recording transcription is turned off in this tenant's settings")
+	ErrNoProvider       = errors.New("No speech provider is set up. A system administrator adds one under Speech Providers")
+	ErrQuota            = errors.New("This month's transcription minutes are used up")
+	ErrNoAudio          = errors.New("The recording isn't stored any more")
+	ErrTooShort         = errors.New("The audio is too short to transcribe")
+	// ErrNoSpeech is a transcript that came back empty.
+	ErrNoSpeech = errors.New("No speech was heard")
 )
 
 // minAudioSecs is the shortest audio worth sending: a hang-up after the
@@ -69,6 +73,22 @@ func VoicemailAvailability(db *gorm.DB, tenantID uint) Availability {
 	return Availability{Available: true, Mode: set.VoicemailMode, Provider: p.Name}
 }
 
+// RecordingAvailability reports what the tenant's call recordings can do.
+func RecordingAvailability(db *gorm.DB, tenantID uint) Availability {
+	if !models.ModuleEnabled(db, tenantID, models.ModuleTranscription) {
+		return Availability{Mode: models.TranscribeOff, Reason: ErrModuleOff.Error()}
+	}
+	set := models.TranscriptionSettingsFor(db, tenantID)
+	if set.RecordingMode == models.TranscribeOff {
+		return Availability{Mode: set.RecordingMode, Reason: ErrRecordingModeOff.Error()}
+	}
+	p, err := DefaultProfile(db)
+	if err != nil {
+		return Availability{Mode: set.RecordingMode, Reason: err.Error()}
+	}
+	return Availability{Available: true, Mode: set.RecordingMode, Provider: p.Name}
+}
+
 // MinutesUsed is the audio the tenant had transcribed this calendar month
 // (UTC), in minutes, counting jobs that are running or done.
 func MinutesUsed(db *gorm.DB, tenantID uint, now time.Time) float64 {
@@ -102,8 +122,10 @@ type Request struct {
 
 // Enqueue makes a job for a source, or returns the one already waiting or
 // running for it. An automatic request does nothing (nil, nil) when the
-// tenant's mode isn't "automatic"; an on-demand one works in either mode
-// that isn't "off".
+// tenant's mode isn't "automatic" or the source is left out of automatic
+// transcription (an extension's switch, a confidential recording); an
+// on-demand one works in either mode that isn't "off". Who may ask is the
+// caller's to check.
 func Enqueue(db *gorm.DB, r Request) (*models.AIJob, error) {
 	src, err := sourceFor(db, r.SourceType, r.SourceID, r.TenantID)
 	if err != nil {
@@ -121,8 +143,8 @@ func Enqueue(db *gorm.DB, r Request) (*models.AIJob, error) {
 		if r.Trigger == models.AITriggerAutomatic {
 			return nil, nil
 		}
-		return nil, ErrModeOff
-	case r.Trigger == models.AITriggerAutomatic && mode != models.TranscribeAutomatic:
+		return nil, src.offErr()
+	case r.Trigger == models.AITriggerAutomatic && (mode != models.TranscribeAutomatic || !src.autoOK(db)):
 		return nil, nil
 	}
 
@@ -136,7 +158,7 @@ func Enqueue(db *gorm.DB, r Request) (*models.AIJob, error) {
 	if err != nil {
 		if r.Trigger == models.AITriggerAutomatic {
 			// Nothing to send it to: say so on the message, quietly.
-			src.setStatus(db, models.AIJobSkipped, err.Error(), nil)
+			src.setStatus(db, models.AIJobSkipped, err.Error())
 			return nil, nil
 		}
 		return nil, err
@@ -147,23 +169,23 @@ func Enqueue(db *gorm.DB, r Request) (*models.AIJob, error) {
 		SourceID: r.SourceID, ProfileID: &profile.ID, Trigger: r.Trigger, RequestedBy: r.RequestedBy,
 		State: models.AIJobQueued, NextRunAt: &now}
 
-	reason := ""
+	var refusal error
 	switch {
 	case src.audioSecs() < minAudioSecs:
-		reason = ErrTooShort.Error()
-	case overQuota(db, r.TenantID, float64(src.audioSecs()), now):
-		reason = ErrQuota.Error()
+		refusal = ErrTooShort
+	case overQuota(db, r.TenantID, src.estimatedSecs(), now):
+		refusal = ErrQuota
 	}
-	if reason != "" {
+	if refusal != nil {
 		if r.Trigger == models.AITriggerOnDemand {
-			return nil, errors.New(reason)
+			return nil, refusal
 		}
-		job.State, job.Error, job.NextRunAt, job.FinishedAt = models.AIJobSkipped, reason, nil, &now
+		job.State, job.Error, job.NextRunAt, job.FinishedAt = models.AIJobSkipped, refusal.Error(), nil, &now
 	}
 	if err := db.Create(job).Error; err != nil {
 		return nil, err
 	}
-	src.setStatus(db, job.State, job.Error, nil)
+	src.setStatus(db, job.State, job.Error)
 	return job, nil
 }
 

@@ -112,6 +112,8 @@ const (
 	SetTRVoicemailMode   = "voicemail_mode"
 	SetTREmailWaitSecs   = "email_wait_secs"
 	SetTRMinutesPerMonth = "minutes_per_month"
+	SetTRRecordingMode   = "recording_mode"
+	SetTRRecordingAuto   = "recording_auto"
 )
 
 // Transcription modes (SPEECH_PROVIDERS_DESIGN.md section 10.1).
@@ -125,6 +127,12 @@ var transcribeModes = []SettingOption{
 	{TranscribeOff, "Off"},
 	{TranscribeOnDemand, "When someone asks"},
 	{TranscribeAutomatic, "Every message"},
+}
+
+var transcribeRecordingModes = []SettingOption{
+	{TranscribeOff, "Off"},
+	{TranscribeOnDemand, "When someone asks"},
+	{TranscribeAutomatic, "Every recording"},
 }
 
 var settingRegistry = []SettingDef{
@@ -154,6 +162,12 @@ var settingRegistry = []SettingDef{
 	{Module: ModuleTranscription, Key: SetTREmailWaitSecs, Group: "Voicemail", Label: "Hold the email for the transcript",
 		Help: "How long a new-voicemail email waits for its transcript. After that it goes without one. 0 sends it straight away.",
 		Type: SettingInt, Default: 30, Min: intp(0), Max: intp(120), Unit: "seconds", Lowest: SettingScopeTenant},
+	{Module: ModuleTranscription, Key: SetTRRecordingMode, Group: "Call recordings", Label: "Transcribe call recordings",
+		Help: "Every recording once the call ends, only when someone presses Transcribe (or asks through the API), or never. Confidential recordings are only transcribed when a tenant admin asks.",
+		Type: SettingChoice, Default: TranscribeOnDemand, Options: transcribeRecordingModes, Lowest: SettingScopeTenant},
+	{Module: ModuleTranscription, Key: SetTRRecordingAuto, Group: "Call recordings", Label: "Include in automatic transcription",
+		Help: "With \"Every recording\", whose calls are transcribed. Turn it off here and on for chosen extensions to transcribe only theirs.",
+		Type: SettingBool, Default: true, Lowest: SettingScopeExtension},
 	{Module: ModuleTranscription, Key: SetTRMinutesPerMonth, Group: "Limits", Label: "Transcription minutes a month",
 		Help: "Audio the system's speech provider transcribes for a tenant each calendar month (UTC). 0 means no limit.",
 		Type: SettingInt, Default: 0, Min: intp(0), Max: intp(1000000), Unit: "minutes", Lowest: SettingScopeProfile},
@@ -507,6 +521,7 @@ type TranscriptionSettings struct {
 	VoicemailMode   string
 	EmailWaitSecs   int
 	MinutesPerMonth int // 0 = no limit
+	RecordingMode   string
 }
 
 // TranscriptionSettingsFor resolves a tenant's transcription settings.
@@ -517,7 +532,21 @@ func TranscriptionSettingsFor(db *gorm.DB, tenantID uint) TranscriptionSettings 
 		VoicemailMode:   settingString(l, tr, SetTRVoicemailMode),
 		EmailWaitSecs:   settingInt(l, tr, SetTREmailWaitSecs),
 		MinutesPerMonth: settingInt(l, tr, SetTRMinutesPerMonth),
+		RecordingMode:   settingString(l, tr, SetTRRecordingMode),
 	}
+}
+
+// RecordingAutoTranscribe reports whether a recording of the extension's
+// calls is part of automatic transcription: the extension's own switch,
+// else the tenant's. ext may be nil (a call with no extension of ours).
+func RecordingAutoTranscribe(db *gorm.DB, tenantID uint, ext *Extension) bool {
+	l := tenantLayers(db, tenantID)
+	if ext != nil {
+		l = l.WithExtension(ExtensionOverrides(ext))
+	}
+	d, _ := LookupSetting(ModuleTranscription, SetTRRecordingAuto)
+	v, _ := l.Resolve(d, SettingScopeExtension).Value.(bool)
+	return v
 }
 
 func settingBool(l *SettingLayers, m ModuleKey, key string) bool {
@@ -616,6 +645,9 @@ func ExtensionOverrides(e *Extension) map[string]interface{} {
 	m := map[string]interface{}{}
 	if e.CallTimeout != nil {
 		m[string(SettingsCallHandling)+"."+SetCHRingTimeout] = *e.CallTimeout
+	}
+	if e.TranscribeRecordings != nil {
+		m[string(ModuleTranscription)+"."+SetTRRecordingAuto] = *e.TranscribeRecordings
 	}
 	return m
 }

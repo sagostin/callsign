@@ -204,6 +204,7 @@ type EventSubscription struct {
 | `cdr.created` | after the xml_cdr post is stored | The billing record, 4.4 |
 | `voicemail.received` | voicemail module | `mailbox`, `message_id`, `from`, `duration`, `audio_url` (signed, expiring), `transcript` (when built) |
 | `voicemail.transcribed` | transcription module (built 2026-12-23) | `message_id`, `mailbox`, `from`, `text`, `language`, `segments`, `trigger` (automatic or on_demand), `provider`, `audio_url` |
+| `recording.transcribed` | transcription module (built 2026-12-23) | `recording_id`, `call_id`, `direction`, `from`, `to`, `extension`, `duration`, `text` (one line per turn), `segments` (with `speaker`), `trigger`, `provider`; matched on the call's numbers |
 | `voicemail.deleted`, `voicemail.mwi_changed` | voicemail module | `mailbox`, `new`, `saved` |
 | `extension.updated` | API layer | `extension`, `changed` fields |
 | `extension.dnd_changed`, `extension.forward_changed` | feature codes + API | `extension`, `enabled`, `destination` |

@@ -419,3 +419,43 @@ func TestCDRDeviceCallsAsItsExtension(t *testing.T) {
 		t.Errorf("recorded as %q %q, want 1003 Carol", r.CallerIDNumber, r.CallerIDName)
 	}
 }
+
+// A recording completed by its CDR is queued for automatic transcription
+// when the tenant transcribes every recording, and not otherwise.
+func TestCDRQueuesRecordingTranscript(t *testing.T) {
+	const callUUID = "3b1f6a3e-5d0c-4b8e-9d1a-2f2e6c7d8e90"
+	for _, automatic := range []bool{false, true} {
+		t.Run(map[bool]string{false: "on demand", true: "automatic"}[automatic], func(t *testing.T) {
+			h := newCDRTestHandler(t)
+			if err := h.DB.AutoMigrate(&models.CallRecording{}, &models.ModuleState{}, &models.SettingValue{},
+				&models.TenantProfile{}, &models.SpeechProfile{}, &models.AIJob{}, &models.Extension{}); err != nil {
+				t.Fatal(err)
+			}
+			acme := models.Tenant{Name: "Acme", Domain: "acme.example.com"}
+			h.DB.Create(&acme)
+			on := true
+			models.SetTenantModule(h.DB, acme.ID, models.ModuleTranscription, &on)
+			h.DB.Create(&models.SpeechProfile{Name: "S", Format: models.SpeechFormatOpenAI, APIKeyEncrypted: models.SealSecret("k"),
+				IsDefault: true, Enabled: true})
+			if automatic {
+				models.SetSettingValue(h.DB, models.SettingScopeTenant, acme.ID, models.ModuleTranscription,
+					models.SetTRRecordingMode, models.SettingSet{Value: []byte(`"automatic"`)})
+			}
+			rec := models.CallRecording{TenantID: acme.ID, CallUUID: callUUID, Notes: "auto", Channels: 2,
+				FilePath: "/var/lib/freeswitch/recordings/acme.example.com/" + callUUID + ".wav", StartTime: time.Unix(1766300000, 0)}
+			h.DB.Create(&rec)
+			if code := postCDR(t, h, "cdr="+url.QueryEscape(sampleCDR), "application/x-www-form-urlencoded"); code != http.StatusOK {
+				t.Fatalf("status = %d", code)
+			}
+			var jobs []models.AIJob
+			h.DB.Find(&jobs)
+			if automatic != (len(jobs) == 1) {
+				t.Fatalf("jobs %+v", jobs)
+			}
+			if automatic && (jobs[0].SourceType != models.AISourceRecording || jobs[0].SourceID != rec.ID ||
+				jobs[0].Trigger != models.AITriggerAutomatic || jobs[0].State != models.AIJobQueued) {
+				t.Errorf("job %+v", jobs[0])
+			}
+		})
+	}
+}

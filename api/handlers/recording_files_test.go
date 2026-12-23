@@ -122,7 +122,7 @@ func TestCallRecordingsScopedForPortalUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&models.Extension{}, &models.CallRecording{}); err != nil {
+	if err := db.AutoMigrate(&models.Extension{}, &models.CallRecording{}, &models.Transcription{}, &models.TranscriptionSegment{}); err != nil {
 		t.Fatal(err)
 	}
 	db.Create(&models.Extension{TenantID: 7, Extension: "1001"}) // id 1

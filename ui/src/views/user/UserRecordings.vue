@@ -126,7 +126,9 @@
           <button class="action-btn" @click="downloadRecording(rec)" title="Download">
             <DownloadIcon class="icon-sm" />
           </button>
-          <button class="action-btn" @click="showTranscript(rec)" title="Transcript" v-if="rec.hasTranscript">
+          <button class="action-btn" @click="showTranscript(rec)" :title="rec.hasTranscript ? 'Transcript' : 'Transcribe'"
+                  :aria-label="rec.hasTranscript ? 'Show transcript' : 'Transcribe'" v-if="rec.hasTranscript || canTranscribe"
+                  :class="{ 'has-transcript': rec.hasTranscript }">
             <FileTextIcon class="icon-sm" />
           </button>
           <button class="action-btn danger" @click="deleteRecording(rec)" title="Delete">
@@ -144,27 +146,18 @@
 
     <!-- Transcript Modal -->
     <div v-if="showingTranscript" class="modal-overlay" @click.self="showingTranscript = null">
-      <div class="modal-card">
+      <div class="modal-card" role="dialog" aria-label="Call transcript">
         <div class="modal-header">
           <h3>Call Transcript</h3>
-          <button class="btn-icon" @click="showingTranscript = null"><XIcon class="icon-sm" /></button>
+          <button class="btn-icon" @click="showingTranscript = null" aria-label="Close"><XIcon class="icon-sm" /></button>
         </div>
         <div class="modal-body">
           <div class="transcript-meta">
             <span>{{ showingTranscript.from }} → {{ showingTranscript.to }}</span>
             <span>{{ showingTranscript.date }} at {{ showingTranscript.time }}</span>
           </div>
-          <div class="transcript-content">
-            <div class="transcript-line" v-for="(line, i) in transcriptLines" :key="i">
-              <span class="speaker" :class="line.speaker">{{ line.speaker === 'caller' ? 'Caller' : 'Agent' }}</span>
-              <span class="timestamp">{{ line.time }}</span>
-              <p class="text">{{ line.text }}</p>
-            </div>
-          </div>
-        </div>
-        <div class="modal-actions">
-          <button class="btn-secondary" @click="copyTranscript">Copy Text</button>
-          <button class="btn-primary" @click="downloadTranscript">Download</button>
+          <RecordingTranscript :recording-id="showingTranscript.id" @seek="sec => seekIn(showingTranscript, sec)"
+                               @status="s => { showingTranscript.hasTranscript = s === 'done' || showingTranscript.hasTranscript }" />
         </div>
       </div>
     </div>
@@ -183,6 +176,7 @@ import {
   Download as DownloadIcon, FileText as FileTextIcon, Trash2 as TrashIcon, X as XIcon
 } from 'lucide-vue-next'
 import { callRecordingsAPI } from '../../services/api'
+import RecordingTranscript from '../../components/recordings/RecordingTranscript.vue'
 import { mediaObjectUrl, revokeMediaUrl, downloadMedia } from '../../services/media'
 
 const searchQuery = ref('')
@@ -192,7 +186,7 @@ const currentlyPlaying = ref(null)
 const isPlaying = ref(false)
 const playbackTime = ref('00:00')
 const showingTranscript = ref(null)
-const transcriptLines = ref([])
+const canTranscribe = ref(false)
 const loading = ref(false)
 const audioEl = ref(null)
 
@@ -217,7 +211,7 @@ const formatRecording = (r) => {
     duration: `${mins}:${secs}`,
     direction: r.direction || 'inbound',
     group: r.queue_name || r.group || null,
-    hasTranscript: !!r.has_transcription,
+    hasTranscript: r.transcription_status === 'done',
     size: `${sizeMB} MB`,
     rawDate: dt.toISOString(),
     file_name: r.file_name || null,
@@ -229,6 +223,7 @@ const fetchRecordings = async () => {
   try {
     const res = await callRecordingsAPI.list({ limit: 100 })
     recordings.value = (Array.isArray(res.data) ? res.data : []).map(formatRecording)
+    canTranscribe.value = !!res._meta?.transcription?.available
   } catch (err) {
     console.error('Failed to load recordings:', err)
     recordings.value = []
@@ -351,28 +346,14 @@ const deleteRecording = async (rec) => {
   }
 }
 
-const showTranscript = async (rec) => {
-  showingTranscript.value = rec
-  try {
-    const res = await callRecordingsAPI.getTranscription(rec.id)
-    transcriptLines.value = res.data?.lines || res.data || []
-  } catch (err) {
-    console.error('Failed to load transcript:', err)
-    transcriptLines.value = [{ speaker: 'system', time: '', text: 'Transcript not available.' }]
-  }
-}
+const showTranscript = (rec) => { showingTranscript.value = rec }
 
-const copyTranscript = () => {
-  const text = transcriptLines.value.map(l => `${l.speaker}: ${l.text}`).join('\n')
-  navigator.clipboard.writeText(text).catch(() => {})
-}
-const downloadTranscript = () => {
-  const text = transcriptLines.value.map(l => `[${l.time}] ${l.speaker}: ${l.text}`).join('\n')
-  const blob = new Blob([text], { type: 'text/plain' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url; a.download = `transcript_${showingTranscript.value?.id}.txt`; a.click()
-  URL.revokeObjectURL(url)
+// A transcript line's time plays the recording from there.
+const seekIn = async (rec, sec) => {
+  if (currentlyPlaying.value?.id !== rec.id) await playRecording(rec)
+  if (!audioEl.value) return
+  audioEl.value.currentTime = sec || 0
+  if (!isPlaying.value) togglePlayback()
 }
 </script>
 
@@ -498,17 +479,11 @@ const downloadTranscript = () => {
 .modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
 .modal-header h3 { font-size: 16px; font-weight: 700; margin: 0; }
 .modal-body { padding: 20px; overflow-y: auto; }
+.action-btn.has-transcript { color: var(--primary-color); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
 
 .transcript-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-muted); margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border-color); }
 
-.transcript-content { display: flex; flex-direction: column; gap: 12px; }
-.transcript-line { padding: 12px; background: var(--bg-app); border-radius: 8px; }
-.transcript-line .speaker { font-size: 11px; font-weight: 700; text-transform: uppercase; }
-.transcript-line .speaker.caller { color: #2563eb; }
-.transcript-line .speaker.agent { color: #16a34a; }
-.transcript-line .timestamp { font-size: 10px; color: var(--text-muted); margin-left: 8px; }
-.transcript-line .text { margin: 6px 0 0; font-size: 13px; }
 
 /* Buttons */
 .btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 10px 20px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; }

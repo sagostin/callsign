@@ -668,6 +668,7 @@ export const callRecordingsAPI = {
     stream: (id) => api.get(`/recordings/${id}/stream`, { params: { kind: 'call' }, responseType: 'blob' }),
     download: (id) => api.get(`/recordings/${id}/download`, { params: { kind: 'call' }, responseType: 'blob' }),
     getTranscription: (id) => api.get(`/recordings/${id}/transcription`),
+    transcribe: (id) => api.post(`/recordings/${id}/transcribe`),
 }
 
 // =====================

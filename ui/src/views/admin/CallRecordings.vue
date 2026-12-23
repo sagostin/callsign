@@ -128,7 +128,10 @@
                 <span class="name" v-if="rec.toName">{{ rec.toName }}</span>
               </div>
             </td>
-            <td class="mono">{{ rec.duration }}</td>
+            <td class="mono">
+              {{ rec.duration }}
+              <FileTextIcon v-if="rec.transcript === 'done'" class="icon-xs tr-mark" aria-label="Transcribed" title="Transcribed" />
+            </td>
             <td class="mono">{{ rec.size }}</td>
             <td class="actions-cell" @click.stop>
               <button class="action-btn" @click="playRecording(rec)" title="Play" aria-label="Play recording"><PlayIcon class="icon-sm" /></button>
@@ -173,6 +176,8 @@
           <audio v-else-if="playerUrl" ref="audioEl" class="audio-el" :src="playerUrl" controls autoplay
                  @error="playerError = 'This browser could not play the recording. Try downloading it.'"></audio>
         </div>
+        <RecordingTranscript v-if="currentRecording" class="player-transcript" :recording-id="currentRecording.id"
+                             @seek="seekTo" @status="s => { currentRecording.transcript = s }" />
         <div class="player-actions">
           <button class="btn-secondary" @click="downloadRecording(currentRecording)">
             <DownloadIcon class="btn-icon" /> Download
@@ -193,8 +198,9 @@ import {
   Trash2 as TrashIcon, PhoneIncoming as PhoneIncomingIcon,
   PhoneOutgoing as PhoneOutgoingIcon, ArrowRightLeft,
   ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon,
-  X as XIcon, ArrowRight as ArrowRightIcon
+  X as XIcon, ArrowRight as ArrowRightIcon, FileText as FileTextIcon
 } from 'lucide-vue-next'
+import RecordingTranscript from '../../components/recordings/RecordingTranscript.vue'
 import { callRecordingsAPI, extensionsAPI } from '../../services/api'
 import { mediaObjectUrl, revokeMediaUrl, downloadMedia } from '../../services/media'
 
@@ -249,7 +255,15 @@ const formatRecording = (r) => {
     bytes: r.file_size || 0,
     size: fmtSize(r.file_size),
     fileName: r.file_name || `recording-${r.id}.wav`,
+    transcript: r.transcription_status || '',
   }
+}
+
+// A transcript line's time button plays from there.
+const seekTo = (sec) => {
+  if (!audioEl.value) return
+  audioEl.value.currentTime = sec || 0
+  audioEl.value.play().catch(() => {})
 }
 
 const loadRecordings = async () => {
@@ -477,7 +491,9 @@ const exportRecordings = () => {
 
 /* Player Modal */
 .modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); }
-.player-modal { background: white; border-radius: var(--radius-md); width: 100%; max-width: 500px; }
+.player-modal { background: white; border-radius: var(--radius-md); width: 100%; max-width: 640px; max-height: calc(100vh - 48px); overflow-y: auto; }
+.player-transcript { margin: 0 20px; }
+.tr-mark { vertical-align: -2px; margin-left: 4px; color: var(--text-muted); }
 .player-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
 .player-header h3 { margin: 0; font-size: 16px; }
 

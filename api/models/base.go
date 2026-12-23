@@ -231,6 +231,9 @@ func AutoMigrate(db *gorm.DB) error {
 	if err != nil {
 		return fmt.Errorf("failed to run migrations: %w", err)
 	}
+	// Call recordings used to start "pending" for a transcript that never
+	// came. Nothing writes "pending" now, so this runs once in effect.
+	db.Exec("UPDATE call_recordings SET transcription_status = '' WHERE transcription_status = 'pending'")
 
 	log.Info("Database migrations completed")
 	return nil

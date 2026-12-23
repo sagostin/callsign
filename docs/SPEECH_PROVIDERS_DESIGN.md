@@ -1,6 +1,6 @@
 # Speech providers: transcription (STT) and AI summaries at system and tenant level — 2026-12-21 (summaries and modes added 2026-12-23)
 
-**Status:** steps 1 to 3 of section 9 are built (T1 and T2, 2026-12-23, notes there); the rest is design.
+**Status:** steps 1 to 4 of section 9 are built (T1 to T3, 2026-12-23, notes there), except recording on demand during a call; the rest is design.
 **Related:** `docs/INTEGRATIONS_DESIGN.md` (events, connectors, encrypted secrets), `docs/FEATURE_PARITY_PLAN.md` (modules 2.1, settings inheritance 2.2).
 
 ## 0. Summary
@@ -112,8 +112,8 @@ Settings, through the inheritance layer (system → plan → tenant → extensio
 | `transcription.profile.voicemail` | `system_default` \| profile UUID | `system_default` |
 | `transcription.profile.recording` | same | `system_default` |
 | `transcription.voicemail.enabled` | bool | plan decides |
-| `transcription.recording.mode` | `off` \| `on_demand` \| `automatic` (section 10) | `on_demand` when the module is on |
-| `transcription.recording.scope` | `all` \| `selected` (extensions, queues or numbers flagged "transcribe"); automatic mode only | `all` |
+| `transcription.recording_mode` | `off` \| `on_demand` \| `automatic` (section 10) | `on_demand` when the module is on |
+| `transcription.recording_auto` | on \| off, down to the extension: whose recordings automatic mode takes. Off for the tenant and on for chosen extensions is "selected" (built in T3 in place of a separate `scope` setting) | on |
 | `transcription.language` | `auto` \| BCP-47 | `auto` |
 | `transcription.keyterms` | list | empty |
 | `transcription.allow_byok` | bool (plan) | true |
@@ -172,7 +172,7 @@ type TranscriptionJob struct {
 - Language and key terms.
 - Recording scope: all calls, or only flagged extensions, queues and numbers.
 
-**Extension and queue forms:** a "Transcribe recordings" switch, shown only when recording scope is `selected`.
+**Extension and queue forms:** a "Transcribe recordings" switch. Built for extensions (T3) as the inherited `recording_auto` setting on the extension page; queues and numbers aren't done.
 
 **Portal:** voicemail and recording players show the transcript, with segments you can click to jump to that point in the audio.
 
@@ -240,6 +240,43 @@ Real-time transcripts for agent assist, live captions in the operator panel, and
    >   - The `voicemail.transcribed` event was queued with the text and segments.
    > - **Not checked live:** the email with its transcript (the test stack has no mail server set up just now; the wait and the placeholder are unit-tested), the public API calls (unit-tested), and the portal page in a browser.
 4. Call recording transcription, automatic and on demand: the scope setting, the Transcribe button and API, the stereo split, the segments UI. Fix the `pending` default. Recording on demand during a call (section 10.3) goes here too, unless it ships earlier with the recording module.
+   > **Built (T3, 2026-12-23), except recording during a call:**
+   > - **Settings:**
+   >   - `transcription.recording_mode`: off, on demand (the default) or every recording.
+   >   - `transcription.recording_auto`: inherited down to the extension, and shown on the extension page while the module is on. It decides whose recordings automatic mode takes. Turning it off for the tenant and on for chosen extensions gives "selected", so no separate scope setting. A call with no extension of ours follows the tenant.
+   >   - Queues and numbers have no switch yet.
+   > - **Automatic:** the job is queued when the call's CDR completes the recording, and only for recordings that kept their audio. Confidential recordings are never automatic.
+   > - **Stereo split:** recordings are 16-bit stereo WAV with the recorded channel's party on the left.
+   >   - Each side is sent alone as mono and named after its party (the name, else the number; "Caller" and "Called party" when they match).
+   >   - The sides are merged in time order into segments with a speaker. The text reads one line per turn ("Sam: …").
+   >   - A side that never rises above a whisper isn't sent or billed. A silent call is skipped as "No speech was heard".
+   >   - Billing and the quota count each side sent, so a 6 s two-sided call is 12 s.
+   >   - A file that isn't PCM WAV goes as it is, as one track.
+   > - **Storage:** the existing `transcriptions` and `transcription_segments` tables.
+   >   - A re-run replaces the transcript only once the new one is stored. A failed re-run keeps the old one and says so.
+   >   - Deleting a recording deletes its transcript.
+   >   - `call_recordings.transcription_status` no longer starts "pending" for ever: existing "pending" rows are cleared once on start, and the status is now the job's state.
+   > - **Who may ask:** anyone who can play the recording. A plain user only sees their own calls. Confidential recordings can only be transcribed by a tenant admin.
+   > - **UI:** a transcript panel in the call recordings player and in the portal's recordings page.
+   >   - It shows status, the reason for a failure or skip, and Transcribe / Try again / Re-run naming the provider.
+   >   - Lines show speaker and time, and the time plays the audio from there.
+   >   - Copy and .txt download. It refreshes every 3 s while a job is open.
+   > - **API:**
+   >   - `POST /api/recordings/:id/transcribe` (on demand).
+   >   - `GET /api/recordings/:id/transcription`, which was querying a column that doesn't exist and now returns the transcript.
+   >   - Public: `GET /v1/recordings/{id}/transcript` and `/audio` under the new `recordings:read` scope, and `POST /v1/recordings/{id}/transcribe` under `transcripts:write`. API keys never see confidential recordings.
+   > - **Event:** `recording.transcribed` with the text, segments with speakers, trigger and provider, matched on the call's numbers.
+   > - **Not built:** recording during a call (section 10.3, below), bulk Transcribe selected, the Re-run profile picker, the audit log entry (on-demand runs are in the API log).
+   > - **Recording during a call** needs in-call key bindings (`bind_meta_app`), which don't exist at all yet: `*1`/`*2` transfer are still only dialable codes. It moves to its own step with the other in-call feature codes. The operator panel's record button and `POST /api/live/recording/start` already record a call in progress, and those recordings follow the transcription mode like any other.
+   > - **Tested live** on the test stack against a stand-in server that answers per side:
+   >   - A test call to 1001 with inbound recording on was transcribed automatically 0.4 s after its CDR arrived.
+   >   - Only the side with sound was sent, as a 170 KB mono WAV.
+   >   - Transcribe on demand on a two-sided recording sent both sides and merged them in order (billed 21 s for 10.6 s).
+   >   - `recording.transcribed` was queued with the speakers.
+   >   - An older silent recording was skipped without sending anything.
+   >   - Deleting the recordings removed their transcripts.
+   >   - The test stack's far phone sends no audio back, so the two-sided file was made from a real recording with sound added on the right.
+   >   - Not checked in a browser (the pane is signed out).
 5. Language model profiles: the model, the Anthropic and OpenAI-compatible chat adapters, a Test button, and a Language models tab on the System Speech Providers page (section 11.1).
 6. Summaries: templates, the summary job chained after transcription, the Summarize button, voicemail and recording summaries in the email, portal and call history, and the `*.summarized` events (section 11).
 7. Tenant BYOK UI for both kinds of profile, and the fallback chain.
@@ -261,12 +298,12 @@ Each use (voicemail, call recordings) and each step (transcription, summary) has
 | Setting | Values | Default |
 |---|---|---|
 | `transcription.voicemail.mode` | `off` \| `on_demand` \| `automatic` | `automatic` when the module is on (voicemail-to-text is the common ask) |
-| `transcription.recording.mode` | same | `on_demand` |
+| `transcription.recording_mode` | same | `on_demand` |
 | `summary.voicemail.mode` | same; needs a transcript | `off` |
 | `summary.recording.mode` | same; needs a transcript | `off` |
 
 - **Summary needs a transcript.** An automatic summary runs straight after its transcript. Pressing Summarize on audio with no transcript transcribes it first, as one request.
-- **Per extension, queue and number:** with `transcription.recording.scope = selected`, the "Transcribe recordings" switch on an extension, queue or number turns automatic transcription on for its calls. The other calls stay on demand. Summaries follow the same switch ("Summarize recordings").
+- **Per extension, queue and number:** with `transcription.recording_auto` off for the tenant, the "Transcribe recordings" switch on an extension, queue or number turns automatic transcription on for its calls. The other calls stay on demand. Summaries follow the same switch ("Summarize recordings").
 - **A user can't widen the tenant's choice.** If the tenant has a use `off`, an extension can't turn it on. The plan can cap a tenant at `on_demand` (`transcription.max_mode`), for a plan that includes the button but not every call.
 
 ### 10.2 On demand

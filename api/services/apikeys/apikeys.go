@@ -33,7 +33,8 @@ var Scopes = []Scope{
 	{Key: "faxes:send", Label: "Send faxes", Help: "Send faxes from the tenant's fax boxes and cancel them."},
 	{Key: "faxes:read", Label: "Read faxes", Help: "List fax boxes, and read sent and received faxes and their documents."},
 	{Key: "voicemail:read", Label: "Read voicemail", Help: "Download voicemail recordings (the audio link in voicemail.received events) and read their transcripts."},
-	{Key: "transcripts:write", Label: "Ask for transcripts", Help: "Ask for a voicemail message to be transcribed by the system's speech provider."},
+	{Key: "recordings:read", Label: "Read call recordings", Help: "Download call recordings and read their transcripts (the recording_id in recording.transcribed events)."},
+	{Key: "transcripts:write", Label: "Ask for transcripts", Help: "Ask for a voicemail message or call recording to be transcribed by the system's speech provider."},
 }
 
 // KnownScope reports whether s is a scope keys can have.

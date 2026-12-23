@@ -3,6 +3,8 @@ package transcription
 import (
 	"context"
 	"errors"
+	"sort"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -113,14 +115,22 @@ func (w *Worker) Run(ctx context.Context, job *models.AIJob) {
 		w.retryOrFail(job, src, err.Error())
 		return
 	}
-	audio, err := speech.FileAudio(src.audioPath())
-	if src.audioPath() == "" || err != nil {
+	tracks, err := src.tracks()
+	if err != nil {
 		w.finish(job, src, models.AIJobSkipped, ErrNoAudio.Error())
 		return
 	}
-	w.DB.Model(job).Updates(map[string]interface{}{"billed_sec": float64(src.audioSecs()), "profile_id": profile.ID})
-	job.BilledSec, job.ProfileID = float64(src.audioSecs()), &profile.ID
-	src.setStatus(w.DB, models.AIJobRunning, "", nil)
+	if len(tracks) == 0 {
+		w.finish(job, src, models.AIJobSkipped, ErrNoSpeech.Error())
+		return
+	}
+	billed := 0.0
+	for _, t := range tracks {
+		billed += t.secs
+	}
+	w.DB.Model(job).Updates(map[string]interface{}{"billed_sec": billed, "profile_id": profile.ID})
+	job.BilledSec, job.ProfileID = billed, &profile.ID
+	src.setStatus(w.DB, models.AIJobRunning, "")
 
 	t, err := speech.New(profile)
 	if err != nil {
@@ -131,25 +141,88 @@ func (w *Worker) Run(ctx context.Context, job *models.AIJob) {
 	if profile.TimeoutSec <= 0 {
 		timeout = 130 * time.Second
 	}
-	cctx, cancel := context.WithTimeout(ctx, timeout)
-	res, err := t.Transcribe(cctx, audio)
-	cancel()
-
-	var perr *speech.Error
-	switch {
-	case errors.Is(err, speech.ErrTooLarge):
-		w.finish(job, src, models.AIJobFailed, err.Error())
-	case errors.As(err, &perr) && perr.Permanent():
-		w.finish(job, src, models.AIJobFailed, err.Error())
-	case err != nil:
-		w.retryOrFail(job, src, err.Error())
-	case res == nil || res.Text == "":
-		w.finish(job, src, models.AIJobSkipped, "No speech was heard in the message")
-	default:
-		src.setStatus(w.DB, models.AIJobDone, "", res)
-		w.finish(job, nil, models.AIJobDone, "")
-		src.published(w.DB, w.PublicURL, job, res)
+	results := make([]*speech.Result, len(tracks))
+	for i, tr := range tracks {
+		cctx, cancel := context.WithTimeout(ctx, timeout)
+		res, err := t.Transcribe(cctx, tr.audio)
+		cancel()
+		var perr *speech.Error
+		switch {
+		case errors.Is(err, speech.ErrTooLarge):
+			w.finish(job, src, models.AIJobFailed, err.Error())
+			return
+		case errors.As(err, &perr) && perr.Permanent():
+			w.finish(job, src, models.AIJobFailed, err.Error())
+			return
+		case err != nil:
+			w.retryOrFail(job, src, err.Error())
+			return
+		}
+		results[i] = res
 	}
+	res := mergeTracks(tracks, results)
+	if res == nil || res.Text == "" {
+		w.finish(job, src, models.AIJobSkipped, ErrNoSpeech.Error())
+		return
+	}
+	if err := src.saveResult(w.DB, job, profile, res); err != nil {
+		w.retryOrFail(job, src, "Couldn't save the transcript: "+err.Error())
+		return
+	}
+	w.finish(job, nil, models.AIJobDone, "")
+	src.published(w.DB, w.PublicURL, job, res)
+}
+
+// mergeTracks puts the transcripts of a call's sides together, in time
+// order, each segment named by its side. A single mixed track (no speaker)
+// is returned as it is.
+func mergeTracks(tracks []track, results []*speech.Result) *speech.Result {
+	if len(results) == 1 && tracks[0].speaker == "" {
+		if results[0] != nil {
+			results[0].Text = strings.TrimSpace(results[0].Text)
+		}
+		return results[0]
+	}
+	out := &speech.Result{}
+	for i, r := range results {
+		if r == nil || strings.TrimSpace(r.Text) == "" {
+			continue
+		}
+		if out.Language == "" {
+			out.Language = r.Language
+		}
+		if r.DurationSec > out.DurationSec {
+			out.DurationSec = r.DurationSec
+		}
+		segs := r.Segments
+		if len(segs) == 0 {
+			// No timings from the provider: the side's text as one piece.
+			segs = []speech.Segment{{Start: 0, End: tracks[i].secs, Text: r.Text}}
+		}
+		for _, sg := range segs {
+			if strings.TrimSpace(sg.Text) == "" {
+				continue
+			}
+			sg.Text = strings.TrimSpace(sg.Text)
+			sg.Speaker = tracks[i].speaker
+			out.Segments = append(out.Segments, sg)
+		}
+	}
+	sort.SliceStable(out.Segments, func(a, b int) bool { return out.Segments[a].Start < out.Segments[b].Start })
+	// The text reads like a script: one line per turn, consecutive
+	// segments of the same side joined.
+	var lines []string
+	last := ""
+	for _, sg := range out.Segments {
+		if sg.Speaker == last && len(lines) > 0 {
+			lines[len(lines)-1] += " " + sg.Text
+			continue
+		}
+		lines = append(lines, sg.Speaker+": "+sg.Text)
+		last = sg.Speaker
+	}
+	out.Text = strings.Join(lines, "\n")
+	return out
 }
 
 // profileFor is the job's profile, or the current default when that one
@@ -176,7 +249,7 @@ func (w *Worker) retryOrFail(job *models.AIJob, src source, msg string) {
 		"next_run_at": next, "error": msg})
 	if src != nil {
 		// Still on its way: the portal says "queued" with the reason.
-		src.setStatus(w.DB, models.AIJobQueued, msg, nil)
+		src.setStatus(w.DB, models.AIJobQueued, msg)
 	}
 }
 
@@ -192,7 +265,7 @@ func (w *Worker) finish(job *models.AIJob, src source, state, msg string) {
 	w.DB.Model(job).Updates(u)
 	job.State, job.Error = state, msg
 	if src != nil {
-		src.setStatus(w.DB, state, msg, nil)
+		src.setStatus(w.DB, state, msg)
 	}
 	if state == models.AIJobFailed {
 		log.WithFields(log.Fields{"job": job.ID, "tenant_id": job.TenantID, "source": job.SourceType}).

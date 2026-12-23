@@ -83,6 +83,9 @@ type Extension struct {
 	// Recording
 	RecordInbound  bool `json:"record_inbound" gorm:"default:false"`
 	RecordOutbound bool `json:"record_outbound" gorm:"default:false"`
+	// TranscribeRecordings is the extension's own transcription.recording_auto;
+	// nil inherits the tenant's.
+	TranscribeRecordings *bool `json:"transcribe_recordings"`
 
 	// Limit/Concurrent calls
 	LimitMax         int    `json:"limit_max" gorm:"default:5"`

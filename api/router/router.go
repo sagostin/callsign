@@ -129,6 +129,7 @@ var portalRoutes = []string{
 	"GET /api/recordings/:id/stream",
 	"GET /api/recordings/:id/download",
 	"GET /api/recordings/:id/transcription",
+	"POST /api/recordings/:id/transcribe",
 	"POST /api/live/recording/start",
 	"POST /api/live/recording/stop",
 	"GET /api/greetings/voices",
@@ -205,6 +206,11 @@ func (r *Router) Init() {
 	vmV1.Get("/voicemails/:id/transcript", middleware.RequireScope("voicemail:read"), r.Handler.V1VoicemailTranscript)
 	vmV1.Post("/voicemails/:id/transcribe", r.Handler.V1RequireModule(models.ModuleTranscription),
 		middleware.RequireScope("transcripts:write"), r.Handler.V1TranscribeVoicemail)
+	recV1 := keyed.Group("", r.Handler.V1RequireModule(models.ModuleRecording))
+	recV1.Get("/recordings/:id/audio", middleware.RequireScope("recordings:read"), r.Handler.V1RecordingAudio)
+	recV1.Get("/recordings/:id/transcript", middleware.RequireScope("recordings:read"), r.Handler.V1RecordingTranscript)
+	recV1.Post("/recordings/:id/transcribe", r.Handler.V1RequireModule(models.ModuleTranscription),
+		middleware.RequireScope("transcripts:write"), r.Handler.V1TranscribeRecording)
 	api.All("/v1/*", r.Handler.V1NotFound)
 
 	// Internal routes (authenticated via X-Internal-Key header)
@@ -422,6 +428,7 @@ func (r *Router) Init() {
 	recordings.Get("/:id/download", r.Handler.DownloadRecording)
 	recordings.Put("/:id/notes", r.Handler.UpdateRecordingNotes)
 	recordings.Get("/:id/transcription", r.Handler.GetRecordingTranscription)
+	recordings.Post("/:id/transcribe", r.Handler.RequireModule(models.ModuleTranscription), r.Handler.TranscribeRecording)
 
 	// IVR Menus
 	ivr := tenantScoped.Group("/ivr")

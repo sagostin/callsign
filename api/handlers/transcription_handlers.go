@@ -18,11 +18,12 @@ import (
 // transcribeStatus maps a refusal to its HTTP status.
 func transcribeStatus(err error) int {
 	switch {
-	case errors.Is(err, transcription.ErrModuleOff), errors.Is(err, transcription.ErrModeOff):
+	case errors.Is(err, transcription.ErrModuleOff), errors.Is(err, transcription.ErrModeOff),
+		errors.Is(err, transcription.ErrRecordingModeOff):
 		return fiber.StatusForbidden
 	case errors.Is(err, transcription.ErrNoProvider):
 		return fiber.StatusServiceUnavailable
-	case err.Error() == transcription.ErrQuota.Error():
+	case errors.Is(err, transcription.ErrQuota):
 		return fiber.StatusTooManyRequests
 	}
 	return fiber.StatusUnprocessableEntity
@@ -112,12 +113,7 @@ func (h *Handler) V1TranscribeVoicemail(c *fiber.Ctx) error {
 	_, err := transcription.Enqueue(h.DB, transcription.Request{TenantID: m.TenantID, SourceType: models.AISourceVoicemail,
 		SourceID: m.ID, Trigger: models.AITriggerOnDemand})
 	if err != nil {
-		st := transcribeStatus(err)
-		code := map[int]string{403: "transcription_off", 503: "no_provider", 429: "quota_used"}[st]
-		if code == "" {
-			code = "cannot_transcribe"
-		}
-		return middleware.Problem(c, st, code, err.Error())
+		return v1TranscribeProblem(c, err)
 	}
 	h.DB.First(m, m.ID)
 	return c.Status(fiber.StatusAccepted).JSON(voicemailTranscript(m))
