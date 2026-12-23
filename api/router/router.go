@@ -685,6 +685,9 @@ func (r *Router) Init() {
 	faxRoutes.Post("/endpoints/:epId/rotate", r.FaxHandler.RotateFaxEndpointSecret)
 	faxRoutes.Post("/endpoints/:epId/test", r.FaxHandler.TestFaxEndpoint)
 	faxRoutes.Put("/boxes/:boxId/notify-sender", r.FaxHandler.SetFaxNotifySender)
+	faxRoutes.Get("/boxes/:boxId/mailbox", r.FaxHandler.GetFaxMailbox)
+	faxRoutes.Put("/boxes/:boxId/mailbox", r.FaxHandler.SaveFaxMailbox)
+	faxRoutes.Post("/boxes/:boxId/mailbox/test", r.FaxHandler.TestFaxMailbox)
 	faxRoutes.Post("/jobs/:jobId/deliver", r.FaxHandler.RedeliverFax)
 
 	// Reports & Analytics

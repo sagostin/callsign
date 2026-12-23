@@ -98,19 +98,25 @@ func Plan(db *gorm.DB, job *models.FaxJob, box *models.FaxBox, event string, now
 		}
 	}
 	// …and the sender hears how their fax went.
-	if event != models.FaxEventReceived && job.SentBy != nil {
+	if event != models.FaxEventReceived && (job.SentBy != nil || job.SenderEmail != "") {
 		when := box.NotifySender
 		if when == "" {
 			when = "failure"
 		}
 		if when == "always" || (when == "failure" && event == models.FaxEventFailed) {
-			var u models.User
-			if db.Select("email").First(&u, *job.SentBy).Error == nil && u.Email != "" {
+			to := job.SenderEmail // a fax that came in by email
+			if job.SentBy != nil {
+				var u models.User
+				if db.Select("email").First(&u, *job.SentBy).Error == nil {
+					to = u.Email
+				}
+			}
+			if to != "" {
 				kind := models.FaxEmailReport
 				if event == models.FaxEventFailed {
 					kind = models.FaxEmailFull
 				}
-				add(models.FaxDelivery{Channel: models.FaxEndpointEmail, Target: u.Email, EmailKind: kind})
+				add(models.FaxDelivery{Channel: models.FaxEndpointEmail, Target: to, EmailKind: kind})
 			}
 		}
 	}

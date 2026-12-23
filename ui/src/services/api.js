@@ -503,6 +503,10 @@ export const faxAPI = {
     rotateEndpointSecret: (id) => api.post(`/fax/endpoints/${id}/rotate`),
     testEndpoint: (id) => api.post(`/fax/endpoints/${id}/test`),
     setNotifySender: (boxId, value) => api.put(`/fax/boxes/${boxId}/notify-sender`, { notify_sender: value }),
+    // Email to fax: the box's mailbox
+    getMailbox: (boxId) => api.get(`/fax/boxes/${boxId}/mailbox`),
+    saveMailbox: (boxId, data) => api.put(`/fax/boxes/${boxId}/mailbox`, data),
+    testMailbox: (boxId, data) => api.post(`/fax/boxes/${boxId}/mailbox/test`, data, { timeout: 90000 }),
     redeliver: (jobId) => api.post(`/fax/jobs/${jobId}/deliver`),
     // Negotiation policy
     getPolicy: () => api.get('/fax/policy'),

@@ -99,6 +99,9 @@
           <button class="tab" :class="{ active: activeTab === 'delivery' }" @click="activeTab = 'delivery'">
             <ForwardIcon class="tab-icon" /> Delivery
           </button>
+          <button class="tab" :class="{ active: activeTab === 'email' }" @click="activeTab = 'email'">
+            <MailIcon class="tab-icon" /> Email to fax
+          </button>
           <button class="tab" :class="{ active: activeTab === 'settings' }" @click="activeTab = 'settings'">
             <SettingsIcon class="tab-icon" /> Settings
           </button>
@@ -178,6 +181,10 @@
           <FaxDelivery :box-id="activeServer.id" :key="activeServer.id" />
         </div>
 
+        <div class="tab-content" v-if="activeTab === 'email'">
+          <FaxMailbox :box-id="activeServer.id" :key="activeServer.id" />
+        </div>
+
         <!-- Settings Tab -->
         <div class="tab-content" v-if="activeTab === 'settings'">
           <div class="settings-grid">
@@ -235,6 +242,7 @@ import FaxViewer from '@/components/fax/FaxViewer.vue'
 import SendFaxDialog from '@/components/fax/SendFaxDialog.vue'
 import FaxPolicy from '@/components/fax/FaxPolicy.vue'
 import FaxDelivery from '@/components/fax/FaxDelivery.vue'
+import FaxMailbox from '@/components/fax/FaxMailbox.vue'
 import FaxLive from '@/components/fax/FaxLive.vue'
 
 const activeTab = ref('inbox')
