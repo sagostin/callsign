@@ -199,6 +199,8 @@ func (r *Router) Init() {
 	faxV1.Get("/faxes/:id", middleware.RequireScope("faxes:read"), r.FaxHandler.V1GetFax)
 	faxV1.Get("/faxes/:id/document", middleware.RequireScope("faxes:read"), r.FaxHandler.V1FaxDocument)
 	faxV1.Post("/faxes/:id/cancel", middleware.RequireScope("faxes:send"), r.FaxHandler.V1CancelFax)
+	vmV1 := keyed.Group("", r.Handler.V1RequireModule(models.ModuleVoicemail))
+	vmV1.Get("/voicemails/:id/audio", middleware.RequireScope("voicemail:read"), r.Handler.V1VoicemailAudio)
 	api.All("/v1/*", r.Handler.V1NotFound)
 
 	// Internal routes (authenticated via X-Internal-Key header)

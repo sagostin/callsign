@@ -61,6 +61,15 @@ type CallRecord struct {
 	// Routing
 	GatewayName    string `json:"gateway_name"`
 	SIPProfileName string `json:"sip_profile_name"`
+	OutboundRoute  string `json:"outbound_route,omitempty"` // the route that carried an outside call
+
+	// Billing
+	// CallClass: internal, inbound, or for outside calls emergency,
+	// toll_free or the class of the route that carried it (local,
+	// domestic, international, premium...); "" when the route has none.
+	CallClass   string `json:"call_class" gorm:"index"`
+	AccountCode string `json:"account_code" gorm:"index"` // the extension's or number's account code
+	HoldSeconds int    `json:"hold_seconds"`              // time the caller's side had the call on hold
 
 	// Features Used
 	Recorded      bool   `json:"recorded" gorm:"default:false"`

@@ -19,22 +19,28 @@ import (
 
 // Event types.
 const (
-	MessageReceived = "message.received"
-	MessageSent     = "message.sent"
-	MessageStatus   = "message.status"
-	MessageOptOut   = "message.opt_out"
-	TestPing        = "test.ping"
+	MessageReceived   = "message.received"
+	MessageSent       = "message.sent"
+	MessageStatus     = "message.status"
+	MessageOptOut     = "message.opt_out"
+	CDRCreated        = "cdr.created"
+	VoicemailReceived = "voicemail.received"
+	TestPing          = "test.ping"
 )
 
-// Catalogue lists the event types tenants can subscribe to.
+// Catalogue lists the event types tenants can subscribe to, by family
+// (the part before the dot; "message.*" takes them all).
 var Catalogue = []struct {
 	Type        string `json:"type"`
+	Family      string `json:"family"`
 	Description string `json:"description"`
 }{
-	{MessageReceived, "A text or picture message arrived on one of your numbers."},
-	{MessageSent, "The carrier accepted a message you sent."},
-	{MessageStatus, "A sent message was delivered, or failed."},
-	{MessageOptOut, "Someone texted STOP (or START) to one of your numbers."},
+	{MessageReceived, "message", "A text or picture message arrived on one of your numbers."},
+	{MessageSent, "message", "The carrier accepted a message you sent."},
+	{MessageStatus, "message", "A sent message was delivered, or failed."},
+	{MessageOptOut, "message", "Someone texted STOP (or START) to one of your numbers."},
+	{CDRCreated, "cdr", "A call ended: its call record, for billing and reports."},
+	{VoicemailReceived, "voicemail", "A caller left a voicemail message."},
 }
 
 // Envelope is what receivers get.
@@ -62,6 +68,9 @@ type Options struct {
 	// Numbers are the tenant's numbers the event concerns, for
 	// subscriptions limited to some numbers.
 	Numbers []string
+	// Internal marks a call between the tenant's own extensions, which
+	// subscriptions for external calls only leave out.
+	Internal bool
 }
 
 // NewEventID makes an event ID.
@@ -76,7 +85,7 @@ func NewEventID() string {
 // event mustn't stop what raised it. Nothing is written when the tenant
 // has no enabled subscription for the type.
 func Publish(db *gorm.DB, tenantID uint, typ string, data interface{}, opt Options) {
-	if !hasSubscribers(db, tenantID, typ, opt.Numbers) {
+	if !hasSubscribers(db, tenantID, typ, opt.Numbers, opt.Internal) {
 		return
 	}
 	seq := 1
@@ -96,7 +105,7 @@ func Publish(db *gorm.DB, tenantID uint, typ string, data interface{}, opt Optio
 		return
 	}
 	row := models.EventOutbox{EventID: env.ID, TenantID: tenantID, Type: typ, OrderKey: opt.OrderKey,
-		Sequence: seq, Numbers: opt.Numbers, Envelope: string(body)}
+		Sequence: seq, Numbers: opt.Numbers, Internal: opt.Internal, Envelope: string(body)}
 	if err := db.Create(&row).Error; err != nil {
 		log.WithError(err).WithField("type", typ).Warn("Could not queue an event")
 	}
@@ -105,20 +114,26 @@ func Publish(db *gorm.DB, tenantID uint, typ string, data interface{}, opt Optio
 // Wants reports whether any enabled subscription of the tenant would
 // take an event of this type about these numbers.
 func Wants(db *gorm.DB, tenantID uint, typ string, numbers []string) bool {
-	return hasSubscribers(db, tenantID, typ, numbers)
+	return hasSubscribers(db, tenantID, typ, numbers, false)
 }
 
 // hasSubscribers is a quick check so tenants without integrations (or
 // with none for this event) pay nothing for it.
-func hasSubscribers(db *gorm.DB, tenantID uint, typ string, numbers []string) bool {
+func hasSubscribers(db *gorm.DB, tenantID uint, typ string, numbers []string, internal bool) bool {
 	var subs []models.EventSubscription
-	db.Select("id", "events", "numbers").Where("tenant_id = ? AND enabled = ?", tenantID, true).Find(&subs)
+	db.Select("id", "events", "numbers", "external_calls_only").Where("tenant_id = ? AND enabled = ?", tenantID, true).Find(&subs)
 	for _, s := range subs {
-		if Matches(s.Events, typ) && numbersMatch(s.Numbers, numbers) {
+		if Takes(s, typ, numbers, internal) {
 			return true
 		}
 	}
 	return false
+}
+
+// Takes reports whether a subscription takes an event: its type, the
+// numbers it concerns, and whether it's an internal call.
+func Takes(s models.EventSubscription, typ string, numbers []string, internal bool) bool {
+	return Matches(s.Events, typ) && numbersMatch(s.Numbers, numbers) && !(internal && s.ExternalCallsOnly)
 }
 
 // Matches reports whether a subscription's event list takes typ: the

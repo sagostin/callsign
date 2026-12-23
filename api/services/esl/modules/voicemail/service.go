@@ -258,6 +258,7 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 	} else {
 		logger.Infof("Voicemail saved: %d seconds", duration)
 		step(fmt.Sprintf("Left a %ds message", duration), "")
+		publishMessage(db, publicURL(manager), box, boxName, message, "")
 	}
 
 	// Recount and light the MWI lamp
@@ -707,7 +708,12 @@ func (s *Service) forwardMessage(manager *esl.Manager, msg *models.VoicemailMess
 		ForwardedTo:    targetExt,
 		ChannelUUID:    msg.ChannelUUID,
 	}
-	gdb.Create(fwd)
+	if gdb.Create(fwd).Error == nil {
+		name := models.ExtensionDisplayName(gdb, tenantID, targetBox.Extension)
+		var from models.VoicemailBox
+		gdb.Select("extension").First(&from, msg.BoxID)
+		publishMessage(gdb, publicURL(manager), &targetBox, name, fwd, from.Extension)
+	}
 
 	// Recount the target box and light its lamp
 	s.syncBox(manager, &targetBox, domain)

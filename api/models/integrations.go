@@ -68,6 +68,9 @@ type EventSubscription struct {
 	// Numbers limits events to some of the tenant's numbers (E.164);
 	// empty is all. Events with no number (none yet) always match.
 	Numbers []string `json:"numbers" gorm:"serializer:json;type:text"`
+	// ExternalCallsOnly leaves out call events about calls between the
+	// tenant's own extensions.
+	ExternalCallsOnly bool `json:"external_calls_only"`
 
 	Enabled bool `json:"enabled" gorm:"default:true"`
 
@@ -98,7 +101,8 @@ type EventOutbox struct {
 	OrderKey  string   `gorm:"index;size:80"`
 	Sequence  int      `gorm:"not null"`
 	Numbers   []string `gorm:"serializer:json;type:text"` // for subscription filters
-	Envelope  string   `gorm:"type:text;not null"`        // the JSON sent
+	Internal  bool     // a call between the tenant's own extensions
+	Envelope  string   `gorm:"type:text;not null"` // the JSON sent
 	FannedOut bool     `gorm:"index"`
 }
 

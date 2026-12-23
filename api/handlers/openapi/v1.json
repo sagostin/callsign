@@ -7,7 +7,7 @@
   },
   "servers": [{ "url": "/api/v1" }],
   "security": [{ "apiKey": [] }],
-  "tags": [{ "name": "Faxes" }],
+  "tags": [{ "name": "Faxes" }, { "name": "Voicemail" }],
   "paths": {
     "/fax-boxes": {
       "get": {
@@ -122,6 +122,19 @@
             "description": "The document",
             "content": { "application/pdf": { "schema": { "type": "string", "format": "binary" } }, "image/tiff": { "schema": { "type": "string", "format": "binary" } } }
           },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/voicemails/{id}/audio": {
+      "get": {
+        "tags": ["Voicemail"],
+        "summary": "Download a voicemail recording",
+        "description": "The recording of a voicemail message: the `audio_url` of a `voicemail.received` event. Needs `voicemail:read`. 410 when it isn't stored any more (deleted, or emailed and deleted).",
+        "operationId": "getVoicemailAudio",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "The recording", "content": { "audio/wav": { "schema": { "type": "string", "format": "binary" } }, "audio/mpeg": { "schema": { "type": "string", "format": "binary" } } } },
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
