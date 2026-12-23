@@ -40,6 +40,13 @@ func (h *Handler) liveScopeFor(c *fiber.Ctx) liveScope {
 	return s
 }
 
+// isTenantAdmin reports whether the caller is a system or tenant admin.
+// Anyone else, including a caller with no role, is a plain user.
+func isTenantAdmin(c *fiber.Ctx) bool {
+	claims := middleware.GetClaims(c)
+	return claims != nil && (claims.Role == models.RoleSystemAdmin || claims.Role == models.RoleTenantAdmin)
+}
+
 // callerExtension is the extension number of a plain user: the one an
 // extension login was issued for, or the one linked to the user account.
 func (h *Handler) callerExtension(c *fiber.Ctx, tenantID uint) string {

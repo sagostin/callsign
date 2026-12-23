@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -150,6 +151,9 @@ func (c *Call) Execute(app, arg string, wait bool) (*eventsocket.Event, error) {
 }
 
 func (c *Call) execute(app, arg string, wait bool) (*eventsocket.Event, error) {
+	if strings.ContainsAny(app+arg, "\r\n") {
+		return nil, ErrUnsafeCommand
+	}
 	msg := eventsocket.MSG{
 		"call-command":     "execute",
 		"execute-app-name": app,
@@ -204,6 +208,9 @@ func (c *Call) forget(id string) {
 // Send sends a raw command (e.g. "api uuid_getvar <uuid> x") and returns its
 // reply.
 func (c *Call) Send(cmd string) (*eventsocket.Event, error) {
+	if err := CheckCommand(cmd); err != nil {
+		return nil, err
+	}
 	return c.conn.Send(cmd)
 }
 

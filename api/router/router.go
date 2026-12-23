@@ -102,15 +102,14 @@ func (r *Router) SetConferenceService(svc *conference.Service) {
 // portalRoutes are the tenant routes a plain user (role "user", including an
 // extension login) may call: what the phone portal and web client use. Each
 // entry is "METHOD /api/path" as registered. Handlers on these routes that
-// return per-extension data must still check ownership themselves.
+// return per-extension data must still check ownership themselves, and
+// each entry needs a case in portal_access_test.go.
 var portalRoutes = []string{
 	"GET /api/extensions",
 	"GET /api/speed-dials",
 	"GET /api/ring-groups",
 	"GET /api/queues",
 	"GET /api/queues/:id/agents",
-	"POST /api/queues/:id/agents",
-	"DELETE /api/queues/:id/agents/:agentId",
 	"POST /api/queues/:id/agents/:agentId/pause",
 	"POST /api/queues/:id/agents/:agentId/unpause",
 	"GET /api/conferences",
@@ -152,7 +151,6 @@ var portalRoutes = []string{
 	"GET /api/fax/boxes",
 	"GET /api/fax/active",
 	"GET /api/fax/stats",
-	"GET /api/fax/endpoints",
 	"GET /api/tenant/modules",
 }
 

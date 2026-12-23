@@ -383,8 +383,11 @@ func (h *Handler) deviceForCaller(c *fiber.Ctx, tenantID uint, mac string) (*cal
 	if err != nil {
 		return nil, err
 	}
-	if middleware.GetRole(c) == models.RoleUser && device.Extension != h.callerExtension(c, tenantID) {
-		return nil, fmt.Errorf("device not found")
+	if middleware.GetRole(c) == models.RoleUser {
+		// A device with no extension isn't a user with no extension's.
+		if own := h.callerExtension(c, tenantID); own == "" || device.Extension != own {
+			return nil, fmt.Errorf("device not found")
+		}
 	}
 	return &device, nil
 }

@@ -163,6 +163,12 @@ func (h *ConferenceHandler) ListLiveConferences(c *fiber.Ctx) error {
 		}
 		conferences = mine
 	}
+	if !isTenantAdmin(c) {
+		// How many are in a room, not who.
+		for i := range conferences {
+			conferences[i].Members = nil
+		}
+	}
 	return c.JSON(conferences)
 }
 
@@ -368,6 +374,21 @@ func (h *ConferenceHandler) GetConferenceStats(c *fiber.Ctx) error {
 	return c.JSON(stats)
 }
 
+// visibleSessions limits a session query to those the caller may see: a
+// plain user sees only sessions their own extension was in.
+func (h *ConferenceHandler) visibleSessions(c *fiber.Ctx, q *gorm.DB) *gorm.DB {
+	if isTenantAdmin(c) {
+		return q
+	}
+	tenantID := middleware.GetTenantID(c)
+	ext := (&Handler{DB: h.DB}).callerExtension(c, tenantID)
+	if ext == "" {
+		return q.Where("1 = 0")
+	}
+	return q.Where("id IN (?)", h.DB.Model(&models.ConferenceParticipant{}).Select("session_id").
+		Where("tenant_id = ? AND caller_id_number = ?", tenantID, ext))
+}
+
 // GetConferenceSessions returns conference session history
 func (h *ConferenceHandler) GetConferenceSessions(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
@@ -380,13 +401,21 @@ func (h *ConferenceHandler) GetConferenceSessions(c *fiber.Ctx) error {
 		query = query.Where("conference_id = ?", confID)
 	}
 
+	query = h.visibleSessions(c, query)
+
 	query.Order("start_time DESC").Limit(50).Find(&sessions)
 	return c.JSON(sessions)
 }
 
 // GetSessionParticipants returns participants for a session
 func (h *ConferenceHandler) GetSessionParticipants(c *fiber.Ctx) error {
-	sessionID, _ := strconv.ParseUint(c.Params("session_id"), 10, 64)
+	sessionID, _ := strconv.ParseUint(c.Params("sessionId"), 10, 64)
+
+	var session models.ConferenceSession
+	query := h.DB.Select("id").Where("id = ? AND tenant_id = ?", sessionID, middleware.GetTenantID(c))
+	if err := h.visibleSessions(c, query).First(&session).Error; err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Session not found"})
+	}
 
 	var participants []models.ConferenceParticipant
 	h.DB.Where("session_id = ?", sessionID).Order("join_time ASC").Find(&participants)

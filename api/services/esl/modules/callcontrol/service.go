@@ -878,7 +878,8 @@ Caller-Caller-ID-Number: %s
 Caller-Caller-ID-Name: %s
 Unique-ID: %s
 
-`, rg.UUID, rg.Name, rg.Extension, status, ctx.callerID, ctx.callerName, ctx.uuid)
+`, rg.UUID, esl.HeaderValue(rg.Name), esl.HeaderValue(rg.Extension), status,
+		esl.HeaderValue(ctx.callerID), esl.HeaderValue(ctx.callerName), ctx.uuid)
 	ctx.manager.Client.Send(event)
 }
 

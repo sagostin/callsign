@@ -453,6 +453,9 @@ func (m *Manager) retryModules(stop <-chan struct{}) {
 // answer) and would otherwise hold up every other API call. The
 // connection is closed when the command returns or timeout passes.
 func (m *Manager) DialAPI(command string, timeout time.Duration) (string, error) {
+	if err := CheckCommand("api " + command); err != nil {
+		return "", err
+	}
 	m.mu.RLock()
 	client := m.Client
 	m.mu.RUnlock()

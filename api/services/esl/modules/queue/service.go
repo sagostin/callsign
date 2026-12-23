@@ -54,20 +54,34 @@ func (s *Service) syncAgentsToFreeSWITCH() {
 	db := manager.DB
 	var agents []models.QueueAgent
 	db.Find(&agents)
+	domains := map[uint]string{}
+	var tenants []models.Tenant
+	db.Select("id", "domain").Find(&tenants)
+	for _, t := range tenants {
+		domains[t.ID] = t.Domain
+	}
 
 	for _, agent := range agents {
+		contact, ok := agent.LiveContact(domains[agent.TenantID])
+		if !ok {
+			log.Warnf("Queue: agent row %d (tenant %d) is named %q, not an extension of its tenant: left out of FreeSWITCH",
+				agent.ID, agent.TenantID, agent.AgentName)
+			continue
+		}
+		if agent.Contact != "" && agent.Contact != contact {
+			log.Warnf("Queue: agent row %d (tenant %d) has contact %q: using %s instead",
+				agent.ID, agent.TenantID, agent.Contact, contact)
+		}
 		// Add agent to FreeSWITCH
 		cmd := fmt.Sprintf("callcenter_config agent add %s callback", agent.AgentName)
 		manager.Client.API(cmd)
 
 		// Set contact
-		if agent.Contact != "" {
-			cmd = fmt.Sprintf("callcenter_config agent set contact %s %s", agent.AgentName, agent.Contact)
-			manager.Client.API(cmd)
-		}
+		cmd = fmt.Sprintf("callcenter_config agent set contact %s %s", agent.AgentName, contact)
+		manager.Client.API(cmd)
 
 		// Set status
-		cmd = fmt.Sprintf("callcenter_config agent set status %s '%s'", agent.AgentName, agent.Status)
+		cmd = fmt.Sprintf("callcenter_config agent set status %s '%s'", agent.AgentName, agent.LiveStatus())
 		manager.Client.API(cmd)
 	}
 
@@ -381,55 +395,6 @@ func (s *Service) getAverageWaitTime(queueName, domain string) time.Duration {
 	`, queueName).Scan(&avgSeconds)
 
 	return time.Duration(avgSeconds) * time.Second
-}
-
-// AddAgent adds an agent to a queue in both DB and FreeSWITCH
-func (s *Service) AddAgent(queueID uint, extensionID uint, agentName, contact string) error {
-	manager := s.Manager()
-	if manager == nil {
-		return fmt.Errorf("manager not initialized")
-	}
-
-	db := manager.DB
-
-	// Get queue
-	var queue models.Queue
-	if err := db.First(&queue, queueID).Error; err != nil {
-		return fmt.Errorf("queue not found: %w", err)
-	}
-
-	// Create agent record
-	agent := &models.QueueAgent{
-		QueueID:     queueID,
-		ExtensionID: extensionID,
-		TenantID:    queue.TenantID,
-		AgentName:   agentName,
-		Contact:     contact,
-		Status:      models.AgentStatusLoggedOut,
-		State:       models.AgentStateIdle,
-	}
-
-	if err := db.Create(agent).Error; err != nil {
-		return fmt.Errorf("failed to create agent: %w", err)
-	}
-
-	// Sync to FreeSWITCH
-	if manager.Client != nil && manager.Client.IsConnected() {
-		cmd := fmt.Sprintf("callcenter_config agent add %s callback", agentName)
-		manager.Client.API(cmd)
-
-		if contact != "" {
-			cmd = fmt.Sprintf("callcenter_config agent set contact %s %s", agentName, contact)
-			manager.Client.API(cmd)
-		}
-
-		// Add tier (link agent to queue)
-		cmd = fmt.Sprintf("callcenter_config tier add %s %s %d %d",
-			queue.Name, agentName, agent.SwitchLevel(), agent.TierPosition)
-		manager.Client.API(cmd)
-	}
-
-	return nil
 }
 
 // LoginAgent logs an agent in via ESL (used by feature code *90)

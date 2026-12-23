@@ -653,17 +653,18 @@ func (h *FSHandler) buildCallcenterConfig() string {
 		if seenAgent[agent.AgentName] || callCenterOff[agent.TenantID] {
 			continue
 		}
-		seenAgent[agent.AgentName] = true
-		contact := agent.Contact
-		if contact == "" {
-			// Default contact: build from agent name
-			contact = fmt.Sprintf("user/%s", agent.AgentName)
+		// An agent is always one of its own tenant's extensions; anything
+		// else in the row could redirect another tenant's calls.
+		contact, ok := agent.LiveContact(tenantDomains[agent.TenantID])
+		if !ok {
+			continue
 		}
+		seenAgent[agent.AgentName] = true
 
 		b.WriteString(fmt.Sprintf(`        <agent name="%s" type="callback" contact="%s" status="%s" max-no-answer="%d" wrap-up-time="%d" reject-delay-time="0" busy-delay-time="0" no-answer-delay-time="%d"/>`,
 			xmlEscape(agent.AgentName),
 			xmlEscape(contact),
-			xmlEscape(string(agent.Status)),
+			xmlEscape(string(agent.LiveStatus())),
 			agent.MaxNoAnswer,
 			agent.WrapUpTime,
 			agent.NoAnswerDelayTime))
@@ -684,6 +685,9 @@ func (h *FSHandler) buildCallcenterConfig() string {
 		}
 
 		for _, agent := range q.Agents {
+			if _, ok := agent.LiveContact(tenantDomains[q.TenantID]); !ok {
+				continue
+			}
 			b.WriteString(fmt.Sprintf(`        <tier agent="%s" queue="%s" level="%d" position="%d"/>`,
 				xmlEscape(agent.AgentName),
 				xmlEscape(queueName),
