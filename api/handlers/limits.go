@@ -58,5 +58,8 @@ func (h *Handler) GetTenantUsage(c *fiber.Ctx) error {
 	if tr := h.transcriptionUsage(tenantID); tr != nil {
 		usage = append(usage, *tr)
 	}
+	if sm := h.summaryUsage(tenantID); sm != nil {
+		usage = append(usage, *sm)
+	}
 	return c.JSON(fiber.Map{"data": usage})
 }

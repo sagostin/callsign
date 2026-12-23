@@ -69,8 +69,8 @@ func (w *Worker) Tick(ctx context.Context) {
 	free := maxRunning - int(w.running.Load())
 	if free > 0 {
 		var due []models.AIJob
-		w.DB.Where("kind = ? AND state = ? AND (next_run_at IS NULL OR next_run_at <= ?)",
-			models.AIJobTranscribe, models.AIJobQueued, now).Order("id").Limit(free).Find(&due)
+		w.DB.Where("kind IN ? AND state = ? AND (next_run_at IS NULL OR next_run_at <= ?)",
+			[]string{models.AIJobTranscribe, models.AIJobSummarize}, models.AIJobQueued, now).Order("id").Limit(free).Find(&due)
 		for i := range due {
 			job := due[i]
 			if !w.claim(&job, now) {
@@ -105,6 +105,10 @@ func (w *Worker) claim(job *models.AIJob, now time.Time) bool {
 
 // Run does one claimed job and records how it went.
 func (w *Worker) Run(ctx context.Context, job *models.AIJob) {
+	if job.Kind == models.AIJobSummarize {
+		w.runSummary(ctx, job)
+		return
+	}
 	src, err := sourceFor(w.DB, job.SourceType, job.SourceID, job.TenantID)
 	if err != nil {
 		w.finish(job, nil, models.AIJobSkipped, err.Error())
@@ -165,6 +169,9 @@ func (w *Worker) Run(ctx context.Context, job *models.AIJob) {
 		w.finish(job, src, models.AIJobSkipped, ErrNoSpeech.Error())
 		return
 	}
+	// Queue the summary first, so the voicemail email sees it coming.
+	_, _ = EnqueueSummary(w.DB, Request{TenantID: job.TenantID, SourceType: job.SourceType, SourceID: job.SourceID,
+		Trigger: models.AITriggerAutomatic})
 	if err := src.saveResult(w.DB, job, profile, res); err != nil {
 		w.retryOrFail(job, src, "Couldn't save the transcript: "+err.Error())
 		return
@@ -239,7 +246,7 @@ func (w *Worker) profileFor(job *models.AIJob) (*models.SpeechProfile, error) {
 
 // retryOrFail queues the job again after a wait, or fails it after the
 // last retry.
-func (w *Worker) retryOrFail(job *models.AIJob, src source, msg string) {
+func (w *Worker) retryOrFail(job *models.AIJob, src statusSetter, msg string) {
 	if job.Attempts > len(retryAfter) {
 		w.finish(job, src, models.AIJobFailed, msg)
 		return
@@ -253,9 +260,15 @@ func (w *Worker) retryOrFail(job *models.AIJob, src source, msg string) {
 	}
 }
 
+// statusSetter records a job's progress on its source: the transcript's
+// status, or the summary's.
+type statusSetter interface {
+	setStatus(db *gorm.DB, state, msg string)
+}
+
 // finish records a final state on the job and, when src is given, on the
 // source.
-func (w *Worker) finish(job *models.AIJob, src source, state, msg string) {
+func (w *Worker) finish(job *models.AIJob, src statusSetter, state, msg string) {
 	now := w.Now()
 	u := map[string]interface{}{"state": state, "error": msg, "claimed_until": nil, "finished_at": now}
 	if state != models.AIJobDone {
@@ -269,6 +282,6 @@ func (w *Worker) finish(job *models.AIJob, src source, state, msg string) {
 	}
 	if state == models.AIJobFailed {
 		log.WithFields(log.Fields{"job": job.ID, "tenant_id": job.TenantID, "source": job.SourceType}).
-			Warn("Transcription failed: " + msg)
+			Warn("AI job (" + job.Kind + ") failed: " + msg)
 	}
 }

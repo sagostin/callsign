@@ -121,6 +121,7 @@ var portalRoutes = []string{
 	"GET /api/voicemail/messages/:id",
 	"DELETE /api/voicemail/messages/:id",
 	"POST /api/voicemail/messages/:id/read",
+	"POST /api/voicemail/messages/:id/summarize",
 	"POST /api/voicemail/messages/:id/transcribe",
 	"GET /api/voicemail/messages/:id/stream",
 	"GET /api/recordings",
@@ -129,6 +130,7 @@ var portalRoutes = []string{
 	"GET /api/recordings/:id/stream",
 	"GET /api/recordings/:id/download",
 	"GET /api/recordings/:id/transcription",
+	"POST /api/recordings/:id/summarize",
 	"POST /api/recordings/:id/transcribe",
 	"POST /api/live/recording/start",
 	"POST /api/live/recording/stop",
@@ -204,11 +206,15 @@ func (r *Router) Init() {
 	vmV1 := keyed.Group("", r.Handler.V1RequireModule(models.ModuleVoicemail))
 	vmV1.Get("/voicemails/:id/audio", middleware.RequireScope("voicemail:read"), r.Handler.V1VoicemailAudio)
 	vmV1.Get("/voicemails/:id/transcript", middleware.RequireScope("voicemail:read"), r.Handler.V1VoicemailTranscript)
+	vmV1.Post("/voicemails/:id/summarize", r.Handler.V1RequireModule(models.ModuleTranscription),
+		middleware.RequireScope("transcripts:write"), r.Handler.V1SummarizeVoicemail)
 	vmV1.Post("/voicemails/:id/transcribe", r.Handler.V1RequireModule(models.ModuleTranscription),
 		middleware.RequireScope("transcripts:write"), r.Handler.V1TranscribeVoicemail)
 	recV1 := keyed.Group("", r.Handler.V1RequireModule(models.ModuleRecording))
 	recV1.Get("/recordings/:id/audio", middleware.RequireScope("recordings:read"), r.Handler.V1RecordingAudio)
 	recV1.Get("/recordings/:id/transcript", middleware.RequireScope("recordings:read"), r.Handler.V1RecordingTranscript)
+	recV1.Post("/recordings/:id/summarize", r.Handler.V1RequireModule(models.ModuleTranscription),
+		middleware.RequireScope("transcripts:write"), r.Handler.V1SummarizeRecording)
 	recV1.Post("/recordings/:id/transcribe", r.Handler.V1RequireModule(models.ModuleTranscription),
 		middleware.RequireScope("transcripts:write"), r.Handler.V1TranscribeRecording)
 	api.All("/v1/*", r.Handler.V1NotFound)
@@ -412,6 +418,7 @@ func (r *Router) Init() {
 	voicemail.Get("/boxes/:ext/messages", r.Handler.ListVoicemailMessages)
 	voicemail.Get("/messages/:id", r.Handler.GetVoicemailMessage)
 	voicemail.Delete("/messages/:id", r.Handler.DeleteVoicemailMessage)
+	voicemail.Post("/messages/:id/summarize", r.Handler.RequireModule(models.ModuleTranscription), r.Handler.SummarizeVoicemail)
 	voicemail.Post("/messages/:id/read", r.Handler.MarkVoicemailRead)
 	voicemail.Post("/messages/:id/transcribe", r.Handler.RequireModule(models.ModuleTranscription), r.Handler.TranscribeVoicemail)
 	voicemail.Get("/messages/:id/stream", r.Handler.StreamVoicemailMessage)
@@ -427,6 +434,7 @@ func (r *Router) Init() {
 	recordings.Get("/:id/stream", r.Handler.StreamRecording)
 	recordings.Get("/:id/download", r.Handler.DownloadRecording)
 	recordings.Put("/:id/notes", r.Handler.UpdateRecordingNotes)
+	recordings.Post("/:id/summarize", r.Handler.RequireModule(models.ModuleTranscription), r.Handler.SummarizeRecording)
 	recordings.Get("/:id/transcription", r.Handler.GetRecordingTranscription)
 	recordings.Post("/:id/transcribe", r.Handler.RequireModule(models.ModuleTranscription), r.Handler.TranscribeRecording)
 

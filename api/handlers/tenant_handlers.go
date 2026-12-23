@@ -3,6 +3,7 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/transcription"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -921,7 +922,8 @@ func (h *Handler) ListVoicemailMessages(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch messages"})
 	}
 
-	return c.JSON(fiber.Map{"data": messages, "box": box, "transcription": h.mailboxTranscription(tenantID)})
+	return c.JSON(fiber.Map{"data": messages, "box": box, "transcription": h.mailboxTranscription(tenantID),
+		"summary": transcription.SummaryAvailability(h.DB, tenantID, models.AISourceVoicemail), "summaries": h.voicemailSummaries(messages)})
 }
 
 // GetVoicemailMessage gets a single voicemail message
@@ -961,6 +963,7 @@ func (h *Handler) DeleteVoicemailMessage(c *fiber.Ctx) error {
 		h.logError("API", "DeleteVoicemailMessage: Failed to delete message", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete message"})
 	}
+	models.DeleteSummaries(h.DB, models.AISourceVoicemail, message.ID)
 	// Forwarded copies share the file; keep it while any still uses it.
 	models.RemoveVoicemailFileIfUnused(h.DB, message.FilePath)
 	h.syncVoicemailBox(message.BoxID)

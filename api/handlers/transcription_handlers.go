@@ -65,11 +65,13 @@ type transcriptOut struct {
 	Language      string           `json:"language,omitempty"`
 	Segments      []speech.Segment `json:"segments,omitempty"`
 	TranscribedAt *time.Time       `json:"transcribed_at,omitempty"`
+	// Summary is the AI summary, once one was asked for.
+	Summary *summaryOut `json:"summary,omitempty"`
 }
 
-func voicemailTranscript(m *models.VoicemailMessage) transcriptOut {
+func (h *Handler) voicemailTranscript(m *models.VoicemailMessage) transcriptOut {
 	out := transcriptOut{MessageID: m.UUID.String(), Status: m.TranscriptionStatus, Error: m.TranscriptionError,
-		TranscribedAt: m.TranscribedAt}
+		TranscribedAt: m.TranscribedAt, Summary: h.summaryFor(models.AISourceVoicemail, m.ID, m.SummaryStatus, m.SummaryError)}
 	if m.TranscriptionStatus == models.AIJobDone {
 		out.Text, out.Language = m.Transcription, m.TranscriptionLanguage
 		if m.TranscriptionSegments != "" {
@@ -98,7 +100,7 @@ func (h *Handler) V1VoicemailTranscript(c *fiber.Ctx) error {
 	if m == nil {
 		return resp
 	}
-	return c.JSON(voicemailTranscript(m))
+	return c.JSON(h.voicemailTranscript(m))
 }
 
 // V1TranscribeVoicemail asks for a message's transcript; the result comes
@@ -116,7 +118,7 @@ func (h *Handler) V1TranscribeVoicemail(c *fiber.Ctx) error {
 		return v1TranscribeProblem(c, err)
 	}
 	h.DB.First(m, m.ID)
-	return c.Status(fiber.StatusAccepted).JSON(voicemailTranscript(m))
+	return c.Status(fiber.StatusAccepted).JSON(h.voicemailTranscript(m))
 }
 
 // transcriptionUsage is the tenant's transcription minutes this month, for
@@ -132,6 +134,20 @@ func (h *Handler) transcriptionUsage(tenantID uint) *models.LimitUsage {
 	used := int(math.Ceil(transcription.MinutesUsed(h.DB, tenantID, time.Now())))
 	return &models.LimitUsage{Resource: "transcription_minutes", Label: "transcription minutes this month",
 		Used: used, Limit: limit}
+}
+
+// summaryUsage is the tenant's AI summaries this month, for Usage &
+// Limits; nil when the module is off.
+func (h *Handler) summaryUsage(tenantID uint) *models.LimitUsage {
+	if !models.ModuleEnabled(h.DB, tenantID, models.ModuleTranscription) {
+		return nil
+	}
+	limit := models.TranscriptionSettingsFor(h.DB, tenantID).SummariesPerMonth
+	if limit <= 0 {
+		limit = -1
+	}
+	return &models.LimitUsage{Resource: "ai_summaries", Label: "AI summaries this month",
+		Used: transcription.SummariesUsed(h.DB, tenantID, time.Now()), Limit: limit}
 }
 
 // mailboxTranscription is what a mailbox's message list says about

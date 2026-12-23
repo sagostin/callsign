@@ -85,6 +85,15 @@ type VoicemailMessage struct {
 	// TranscriptionSegments is the transcript's timed segments as JSON.
 	TranscriptionSegments string `json:"-" gorm:"type:text"`
 
+	// AI summary state, as for the transcript. Summary is the gist and
+	// SummaryUrgency low, normal or high; the whole summary is a
+	// TranscriptSummary row.
+	SummaryStatus  string     `json:"summary_status" gorm:"size:16;default:''"`
+	SummaryError   string     `json:"summary_error,omitempty"`
+	Summary        string     `json:"summary,omitempty" gorm:"type:text"`
+	SummaryUrgency string     `json:"summary_urgency,omitempty" gorm:"size:8"`
+	SummarizedAt   *time.Time `json:"summarized_at,omitempty"`
+
 	// Status
 	IsNew       bool       `json:"is_new" gorm:"default:true;index"`
 	IsUrgent    bool       `json:"is_urgent" gorm:"default:false"`

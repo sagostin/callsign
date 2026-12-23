@@ -117,6 +117,9 @@ func (h *Handler) deleteCallRecording(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Recording not found"})
 	}
 	if err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := models.DeleteSummaries(tx, models.AISourceRecording, rec.ID); err != nil {
+			return err
+		}
 		if err := models.DeleteRecordingTranscripts(tx, rec.ID); err != nil {
 			return err
 		}
