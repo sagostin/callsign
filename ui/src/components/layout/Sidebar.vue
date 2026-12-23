@@ -387,6 +387,10 @@
             <MessageSquare class="nav-icon" />
             <span class="nav-label">Messaging</span>
           </router-link>
+          <router-link to="/system/speech" class="nav-item" :title="isCollapsed ? 'Speech Providers' : ''">
+            <AudioLinesIcon class="nav-icon" />
+            <span class="nav-label">Speech Providers</span>
+          </router-link>
           <router-link to="/system/config-inspector" class="nav-item" :title="isCollapsed ? 'Config Inspector' : ''">
             <ContainerIcon class="nav-icon" />
             <span class="nav-label">Config Inspector</span>
@@ -425,7 +429,7 @@ import { useAuth } from '../../services/auth'
 import { 
   LayoutDashboard, Phone, GitMerge, Hash, MonitorSmartphone, 
   Users, 
-  Users as UsersIcon, MessageSquare, BarChart3, Settings, Server, Shield, Voicemail, Printer as PrinterIcon,
+  Users as UsersIcon, MessageSquare, AudioLines as AudioLinesIcon, BarChart3, Settings, Server, Shield, Voicemail, Printer as PrinterIcon,
   Clock as ClockIcon, Music, Mic, GalleryVerticalEnd, Hotel, Building, PlayCircle,
   ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon,
   ArrowRight as ArrowRightIcon, ArrowLeft as ArrowLeftIcon,

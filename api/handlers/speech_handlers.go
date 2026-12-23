@@ -1,0 +1,235 @@
+package handlers
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"callsign/models"
+	"callsign/services/speech"
+
+	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm"
+)
+
+// speechProfileView is a profile as the API shows it: never the key.
+type speechProfileView struct {
+	models.SpeechProfile
+	HasAPIKey bool `json:"has_api_key"`
+}
+
+func speechView(p *models.SpeechProfile) speechProfileView {
+	return speechProfileView{SpeechProfile: *p, HasAPIKey: p.APIKeyEncrypted != ""}
+}
+
+type speechProfileIn struct {
+	Name       *string `json:"name"`
+	Format     *string `json:"format"`
+	BaseURL    *string `json:"base_url"`
+	APIKey     string  `json:"api_key"` // empty keeps the saved one
+	ClearKey   bool    `json:"clear_api_key"`
+	AuthHeader *string `json:"auth_header"`
+	Model      *string `json:"model"`
+	Language   *string `json:"language"`
+	TimeoutSec *int    `json:"timeout_sec"`
+	MaxFileMB  *int    `json:"max_file_mb"`
+	Enabled    *bool   `json:"enabled"`
+}
+
+func (in *speechProfileIn) apply(p *models.SpeechProfile) string {
+	if in.Name != nil {
+		p.Name = strings.TrimSpace(*in.Name)
+	}
+	if p.Name == "" {
+		return "Give the provider a name"
+	}
+	if in.Format != nil {
+		p.Format = *in.Format
+	}
+	if !speech.KnownFormat(p.Format) {
+		return "Choose an API format"
+	}
+	if in.BaseURL != nil {
+		p.BaseURL = strings.TrimRight(strings.TrimSpace(*in.BaseURL), "/")
+		if p.BaseURL != "" {
+			u, err := url.Parse(p.BaseURL)
+			if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+				return "The API address must be an http:// or https:// URL"
+			}
+		}
+	}
+	if in.ClearKey {
+		p.APIKeyEncrypted = ""
+	}
+	if k := strings.TrimSpace(in.APIKey); k != "" {
+		p.APIKeyEncrypted = models.SealSecret(k)
+	}
+	if in.AuthHeader != nil {
+		p.AuthHeader = strings.TrimSpace(*in.AuthHeader)
+		if p.AuthHeader != "" && p.AuthHeader != "api-key" {
+			return "The key header is the usual Authorization header, or api-key for Azure OpenAI"
+		}
+	}
+	if in.Model != nil {
+		p.Model = strings.TrimSpace(*in.Model)
+	}
+	if in.Language != nil {
+		p.Language = strings.TrimSpace(*in.Language)
+		if len(p.Language) > 12 || strings.ContainsAny(p.Language, " /") {
+			return "The language is a code such as en or en-US, or empty to detect it"
+		}
+	}
+	if in.TimeoutSec != nil {
+		if *in.TimeoutSec < 5 || *in.TimeoutSec > 900 {
+			return "The timeout is 5 to 900 seconds"
+		}
+		p.TimeoutSec = *in.TimeoutSec
+	}
+	if in.MaxFileMB != nil {
+		if *in.MaxFileMB < 1 || *in.MaxFileMB > 2000 {
+			return "The size limit is 1 to 2000 MB"
+		}
+		p.MaxFileMB = *in.MaxFileMB
+	}
+	if p.TimeoutSec == 0 {
+		p.TimeoutSec = 120
+	}
+	if p.MaxFileMB == 0 {
+		p.MaxFileMB = 25
+	}
+	if in.Enabled != nil {
+		p.Enabled = *in.Enabled
+	}
+	return ""
+}
+
+func (h *Handler) systemSpeechProfile(c *fiber.Ctx) (*models.SpeechProfile, error) {
+	id, _ := strconv.Atoi(c.Params("id"))
+	var p models.SpeechProfile
+	if h.DB.Where("id = ? AND tenant_id IS NULL", id).First(&p).Error != nil {
+		return nil, c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Speech provider not found"})
+	}
+	return &p, nil
+}
+
+// ListSpeechProfiles: GET /system/speech-profiles
+func (h *Handler) ListSpeechProfiles(c *fiber.Ctx) error {
+	var rows []models.SpeechProfile
+	h.DB.Where("tenant_id IS NULL").Order("is_default DESC, name").Find(&rows)
+	out := make([]speechProfileView, len(rows))
+	for i := range rows {
+		out[i] = speechView(&rows[i])
+	}
+	return c.JSON(fiber.Map{"data": out, "formats": speech.Formats})
+}
+
+// CreateSpeechProfile: POST /system/speech-profiles. The first one
+// becomes the default.
+func (h *Handler) CreateSpeechProfile(c *fiber.Ctx) error {
+	var in speechProfileIn
+	if err := c.BodyParser(&in); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+	p := models.SpeechProfile{Enabled: true}
+	if msg := in.apply(&p); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
+	}
+	var n int64
+	h.DB.Model(&models.SpeechProfile{}).Where("tenant_id IS NULL").Count(&n)
+	p.IsDefault = n == 0
+	if err := h.DB.Create(&p).Error; err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save the speech provider"})
+	}
+	return c.Status(http.StatusCreated).JSON(speechView(&p))
+}
+
+// UpdateSpeechProfile: PUT /system/speech-profiles/:id
+func (h *Handler) UpdateSpeechProfile(c *fiber.Ctx) error {
+	p, err := h.systemSpeechProfile(c)
+	if p == nil {
+		return err
+	}
+	var in speechProfileIn
+	if err := c.BodyParser(&in); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+	if msg := in.apply(p); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
+	}
+	if err := h.DB.Save(p).Error; err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save the speech provider"})
+	}
+	return c.JSON(speechView(p))
+}
+
+// MakeDefaultSpeechProfile: POST /system/speech-profiles/:id/default
+func (h *Handler) MakeDefaultSpeechProfile(c *fiber.Ctx) error {
+	p, err := h.systemSpeechProfile(c)
+	if p == nil {
+		return err
+	}
+	err = h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.SpeechProfile{}).Where("tenant_id IS NULL AND id <> ?", p.ID).Update("is_default", false).Error; err != nil {
+			return err
+		}
+		return tx.Model(p).Update("is_default", true).Error
+	})
+	if err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to change the default"})
+	}
+	return c.JSON(speechView(p))
+}
+
+// DeleteSpeechProfile: DELETE /system/speech-profiles/:id. Deleting the
+// default makes the oldest remaining profile the default.
+func (h *Handler) DeleteSpeechProfile(c *fiber.Ctx) error {
+	p, err := h.systemSpeechProfile(c)
+	if p == nil {
+		return err
+	}
+	h.DB.Delete(p)
+	if p.IsDefault {
+		var next models.SpeechProfile
+		if h.DB.Where("tenant_id IS NULL").Order("id").First(&next).Error == nil {
+			h.DB.Model(&next).Update("is_default", true)
+		}
+	}
+	return c.SendStatus(http.StatusNoContent)
+}
+
+// TestSpeechProfile: POST /system/speech-profiles/:id/test. Sends a
+// short spoken sample through the profile and shows what came back.
+func (h *Handler) TestSpeechProfile(c *fiber.Ctx) error {
+	p, err := h.systemSpeechProfile(c)
+	if p == nil {
+		return err
+	}
+	t, err := speech.New(p)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	ctx, cancel := context.WithTimeout(c.Context(), time.Duration(p.TimeoutSec+5)*time.Second)
+	defer cancel()
+	start := time.Now()
+	res, terr := t.Transcribe(ctx, speech.Audio{Name: "callsign-test.wav", ContentType: "audio/wav", Data: speech.Sample})
+	took := time.Since(start).Milliseconds()
+	now := time.Now()
+	p.LastTestedAt, p.LastTestOK, p.LastTestError = &now, terr == nil, ""
+	out := fiber.Map{"ok": terr == nil, "ms": took, "expected": speech.SampleText}
+	if terr != nil {
+		p.LastTestError = terr.Error()
+		out["error"] = terr.Error()
+	} else {
+		out["text"], out["language"], out["segments"] = res.Text, res.Language, len(res.Segments)
+		if res.Text == "" {
+			p.LastTestOK, p.LastTestError = false, "the provider answered, but with no text"
+			out["ok"], out["error"] = false, p.LastTestError
+		}
+	}
+	h.DB.Model(p).Select("last_tested_at", "last_test_ok", "last_test_error").Updates(p)
+	out["profile"] = speechView(p)
+	return c.JSON(out)
+}

@@ -196,6 +196,7 @@ const routes = [
       // { path: 'phrases/:id', component: () => import('./views/admin/PhraseForm.vue'), name: 'SystemPhraseFormEdit' },
       { path: 'logs', component: () => import('./views/system/SystemLogs.vue'), name: 'SystemLogs' },
       { path: 'messaging', component: () => import('./views/system/MessagingProviders.vue'), name: 'MessagingProviders' },
+      { path: 'speech', component: () => import('./views/system/SpeechProviders.vue'), name: 'SpeechProviders' },
       { path: 'audit-log', component: () => import('./views/admin/AuditLog.vue'), name: 'SystemAuditLog' },
       { path: 'settings', component: () => import('./views/system/SystemSettings.vue'), name: 'SystemSettings' },
       { path: 'security', component: () => import('./views/system/SystemSecurity.vue'), name: 'SystemSecurity' },
