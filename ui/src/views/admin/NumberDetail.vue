@@ -5,6 +5,7 @@
       <h2>{{ number ? formatPhoneNumber(number.destination_number) : 'Edit number' }}</h2>
     </div>
     <div class="header-actions" v-if="number">
+      <router-link class="flow-link" :to="{ path: '/admin/call-flows', query: { from: `number:${number.id}` } }">See its call flow</router-link>
       <button class="btn-danger" @click="releaseNumber">Release number</button>
     </div>
   </div>
@@ -176,6 +177,8 @@ onMounted(load)
 .header-left { display: flex; flex-direction: column; gap: 8px; margin-bottom: var(--spacing-xl); }
 .view-header { display: flex; justify-content: space-between; }
 .back-link { background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 0; font-size: var(--text-xs); text-align: left; }
+.header-actions { display: flex; align-items: flex-start; gap: 16px; }
+.flow-link { font-size: var(--text-sm); color: var(--primary-color); padding: 8px 0; }
 .back-link:hover { text-decoration: underline; color: var(--primary-color); }
 .form-container { max-width: 600px; display: flex; flex-direction: column; gap: var(--spacing-xl); }
 .form-section h3 { font-size: var(--text-md); color: var(--text-primary); font-weight: 600; margin-bottom: var(--spacing-md); border-bottom: 1px solid var(--border-color); padding-bottom: 8px; }

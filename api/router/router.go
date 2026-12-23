@@ -314,6 +314,7 @@ func (r *Router) Init() {
 	tenantScoped.Get("/dial-codes/check", r.Handler.CheckNumber)
 	tenantScoped.Get("/destinations", r.Handler.GetDestinations)
 	tenantScoped.Get("/destinations/usage", r.Handler.GetDestinationUsage)
+	tenantScoped.Get("/call-map", r.Handler.GetCallMap)
 
 	extensions := tenantScoped.Group("/extensions")
 	extensions.Get("/", r.Handler.ListExtensions)

@@ -240,23 +240,9 @@ func (s *Service) executeFlowGraph(ctx *flowContext) {
 	}
 }
 
-// outputFallbacks is where an output goes when its own port isn't
-// connected: a menu key without a connection follows "match", a holiday
-// follows "nomatch".
-func outputFallbacks(output string) []string {
-	out := []string{output}
-	switch {
-	case strings.HasPrefix(output, models.IVROptionPortPrefix):
-		out = append(out, "match")
-	case output == models.TimeStateHoliday:
-		out = append(out, models.TimeStateNoMatch)
-	}
-	return append(out, "next", "")
-}
-
 // nextNodeID finds the node an output leads to.
 func nextNodeID(connMap map[string]string, nodeID, output string) (string, bool) {
-	for _, o := range outputFallbacks(output) {
+	for _, o := range models.IVROutputFallbacks(output) {
 		if id, ok := connMap[nodeID+":"+o]; ok {
 			return id, true
 		}

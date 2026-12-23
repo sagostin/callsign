@@ -97,6 +97,13 @@ The operator panel shows every extension's live state for receptionists.
 |---|---|
 | ![Call routing](screenshots/tenant-routing.png) | ![Number detail](screenshots/tenant-number-detail.png) |
 
+The Call Flows page draws where calls go from what is configured, for every
+number at once or for one number or item.
+
+| Call flows, all numbers | Call flow of one number |
+|---|---|
+| ![Call flows for all numbers](screenshots/tenant-call-flows.png) | ![Call flow of one number](screenshots/tenant-call-flows-number.png) |
+
 | Routing debugger | Call block |
 |---|---|
 | ![Routing debugger](screenshots/tenant-routing-debug.png) | ![Call block](screenshots/tenant-call-block.png) |

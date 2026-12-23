@@ -347,6 +347,12 @@ export const destinationsAPI = {
     usage: (type, target) => api.get('/destinations/usage', { params: { type, target } }),
 }
 
+// Call map: the tenant's routing as a graph, worked out from its numbers,
+// menus, hours, groups, queues and extensions
+export const callMapAPI = {
+    get: () => api.get('/call-map'),
+}
+
 // =====================
 // Time Conditions API
 // =====================
