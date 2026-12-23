@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -53,7 +54,15 @@ type SettingType string
 const (
 	SettingInt  SettingType = "int"
 	SettingBool SettingType = "bool"
+	// SettingChoice is one of Options' values (a string).
+	SettingChoice SettingType = "choice"
 )
+
+// SettingOption is one value of a choice setting.
+type SettingOption struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
 
 // SettingDef declares one setting.
 type SettingDef struct {
@@ -68,6 +77,8 @@ type SettingDef struct {
 	Min     *int        `json:"min,omitempty"`
 	Max     *int        `json:"max,omitempty"`
 	Unit    string      `json:"unit,omitempty"`
+	// Options are a choice setting's values.
+	Options []SettingOption `json:"options,omitempty"`
 	// Lowest is the most specific scope the setting can be set at.
 	Lowest SettingScope `json:"lowest_scope"`
 }
@@ -97,7 +108,24 @@ const (
 	SetVMDeleteAfterMail = "email_delete_after"
 	SetVMSkipInstruction = "skip_instructions"
 	SetCHRingTimeout     = "ring_timeout"
+
+	SetTRVoicemailMode   = "voicemail_mode"
+	SetTREmailWaitSecs   = "email_wait_secs"
+	SetTRMinutesPerMonth = "minutes_per_month"
 )
+
+// Transcription modes (SPEECH_PROVIDERS_DESIGN.md section 10.1).
+const (
+	TranscribeOff       = "off"
+	TranscribeOnDemand  = "on_demand"
+	TranscribeAutomatic = "automatic"
+)
+
+var transcribeModes = []SettingOption{
+	{TranscribeOff, "Off"},
+	{TranscribeOnDemand, "When someone asks"},
+	{TranscribeAutomatic, "Every message"},
+}
 
 var settingRegistry = []SettingDef{
 	{Module: ModuleVoicemail, Key: SetVMMaxMessageSecs, Group: "Messages", Label: "Longest message",
@@ -120,6 +148,15 @@ var settingRegistry = []SettingDef{
 		Help: "Attach the audio file to the email.", Type: SettingBool, Default: true, Lowest: SettingScopeExtension},
 	{Module: ModuleVoicemail, Key: SetVMDeleteAfterMail, Group: "Email", Label: "Delete after emailing",
 		Help: "Remove the message from the mailbox once the email with the recording is sent.", Type: SettingBool, Default: false, Lowest: SettingScopeTenant},
+	{Module: ModuleTranscription, Key: SetTRVoicemailMode, Group: "Voicemail", Label: "Transcribe voicemail",
+		Help: "Every message as it arrives, only when someone presses Transcribe (or asks through the API), or never.",
+		Type: SettingChoice, Default: TranscribeAutomatic, Options: transcribeModes, Lowest: SettingScopeTenant},
+	{Module: ModuleTranscription, Key: SetTREmailWaitSecs, Group: "Voicemail", Label: "Hold the email for the transcript",
+		Help: "How long a new-voicemail email waits for its transcript. After that it goes without one. 0 sends it straight away.",
+		Type: SettingInt, Default: 30, Min: intp(0), Max: intp(120), Unit: "seconds", Lowest: SettingScopeTenant},
+	{Module: ModuleTranscription, Key: SetTRMinutesPerMonth, Group: "Limits", Label: "Transcription minutes a month",
+		Help: "Audio the system's speech provider transcribes for a tenant each calendar month (UTC). 0 means no limit.",
+		Type: SettingInt, Default: 0, Min: intp(0), Max: intp(1000000), Unit: "minutes", Lowest: SettingScopeProfile},
 	{Module: SettingsCallHandling, Key: SetCHRingTimeout, Group: "Ringing", Label: "Ring time",
 		Help: "How long an extension rings before no-answer handling (forward or voicemail).", Type: SettingInt, Default: 30,
 		Min: intp(5), Max: intp(300), Unit: "seconds", Lowest: SettingScopeExtension},
@@ -190,6 +227,20 @@ func (d SettingDef) Normalize(raw json.RawMessage) (interface{}, error) {
 			return nil, &SettingInvalidError{d.Label + " must be true or false"}
 		}
 		return b, nil
+	case SettingChoice:
+		var v string
+		if err := json.Unmarshal(raw, &v); err == nil {
+			for _, o := range d.Options {
+				if o.Value == v {
+					return v, nil
+				}
+			}
+		}
+		labels := make([]string, len(d.Options))
+		for i, o := range d.Options {
+			labels[i] = o.Label
+		}
+		return nil, &SettingInvalidError{d.Label + " must be one of: " + strings.Join(labels, ", ")}
 	}
 	return nil, &SettingInvalidError{"unsupported setting type"}
 }
@@ -443,6 +494,30 @@ func settingInt(l *SettingLayers, m ModuleKey, key string) int {
 	d, _ := LookupSetting(m, key)
 	v, _ := l.Resolve(d, d.Lowest).Value.(int)
 	return v
+}
+
+func settingString(l *SettingLayers, m ModuleKey, key string) string {
+	d, _ := LookupSetting(m, key)
+	v, _ := l.Resolve(d, d.Lowest).Value.(string)
+	return v
+}
+
+// TranscriptionSettings are a tenant's effective transcription settings.
+type TranscriptionSettings struct {
+	VoicemailMode   string
+	EmailWaitSecs   int
+	MinutesPerMonth int // 0 = no limit
+}
+
+// TranscriptionSettingsFor resolves a tenant's transcription settings.
+func TranscriptionSettingsFor(db *gorm.DB, tenantID uint) TranscriptionSettings {
+	l := tenantLayers(db, tenantID)
+	tr := ModuleTranscription
+	return TranscriptionSettings{
+		VoicemailMode:   settingString(l, tr, SetTRVoicemailMode),
+		EmailWaitSecs:   settingInt(l, tr, SetTREmailWaitSecs),
+		MinutesPerMonth: settingInt(l, tr, SetTRMinutesPerMonth),
+	}
 }
 
 func settingBool(l *SettingLayers, m ModuleKey, key string) bool {

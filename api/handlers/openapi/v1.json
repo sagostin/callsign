@@ -139,6 +139,32 @@
         }
       }
     },
+    "/voicemails/{id}/transcript": {
+      "get": {
+        "tags": ["Voicemail"],
+        "summary": "Read a voicemail transcript",
+        "description": "The message's transcript, and where it stands. Needs `voicemail:read`.",
+        "operationId": "getVoicemailTranscript",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "The transcript", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transcript" } } } },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/voicemails/{id}/transcribe": {
+      "post": {
+        "tags": ["Voicemail"],
+        "summary": "Transcribe a voicemail message",
+        "description": "Sends the message to the system's speech provider. The transcript arrives in a `voicemail.transcribed` event, or from `GET /voicemails/{id}/transcript`. Asking again while it's queued or running joins that job; asking once it's done transcribes it again. Needs `transcripts:write` and the transcription module. 403 `transcription_off` when the tenant has it off, 503 `no_provider` when no speech provider is set up, 429 `quota_used` when the month's minutes are used up, 422 when the message is too short.",
+        "operationId": "transcribeVoicemail",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "202": { "description": "Queued", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transcript" } } } },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
     "/faxes/{id}/cancel": {
       "post": {
         "tags": ["Faxes"],
@@ -168,6 +194,18 @@
       }
     },
     "schemas": {
+      "Transcript": {
+        "type": "object",
+        "properties": {
+          "message_id": { "type": "string", "format": "uuid" },
+          "status": { "type": "string", "enum": ["", "queued", "running", "done", "failed", "skipped"], "description": "Empty when the message was never transcribed." },
+          "error": { "type": "string", "description": "Why it failed or was skipped; while queued, the last retry's reason." },
+          "text": { "type": "string" },
+          "language": { "type": "string" },
+          "segments": { "type": "array", "items": { "type": "object", "properties": { "start": { "type": "number" }, "end": { "type": "number" }, "speaker": { "type": "string" }, "text": { "type": "string" } } } },
+          "transcribed_at": { "type": "string", "format": "date-time" }
+        }
+      },
       "Problem": {
         "type": "object",
         "properties": {

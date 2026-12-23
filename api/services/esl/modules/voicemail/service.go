@@ -4,6 +4,7 @@ import (
 	"callsign/models"
 	"callsign/services/esl"
 	"callsign/services/esl/route"
+	"callsign/services/transcription"
 	"crypto/subtle"
 	"fmt"
 	"os"
@@ -261,6 +262,17 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 		publishMessage(db, publicURL(manager), box, boxName, message, "")
 	}
 
+	// Transcribe it, when the tenant transcribes every message.
+	var trJob *models.AIJob
+	if message.ID != 0 {
+		var err error
+		trJob, err = transcription.Enqueue(db, transcription.Request{TenantID: box.TenantID,
+			SourceType: models.AISourceVoicemail, SourceID: message.ID, Trigger: models.AITriggerAutomatic})
+		if err != nil {
+			logger.WithError(err).Warn("Voicemail: could not queue the transcript")
+		}
+	}
+
 	// Recount and light the MWI lamp
 	s.syncBox(manager, box, domain)
 
@@ -309,6 +321,14 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 		if attach != "" {
 			note = "The recording is attached to this email."
 		}
+		// Wait a little for the transcript, so the email can carry it.
+		transcript := ""
+		if trJob != nil && trJob.State == models.AIJobQueued {
+			wait := time.Duration(models.TranscriptionSettingsFor(db, box.TenantID).EmailWaitSecs) * time.Second
+			if m := transcription.WaitVoicemail(db, message.ID, wait); m != nil {
+				transcript = models.TranscriptEmailBlock(m)
+			}
+		}
 		subject, body := models.RenderEmail(db, box.TenantID, models.EmailVoicemail, map[string]string{
 			"mailbox":          box.Extension,
 			"mailbox_name":     boxName,
@@ -317,6 +337,7 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 			"duration":         models.FormatDuration(duration),
 			"duration_seconds": strconv.Itoa(duration),
 			"attachment_note":  note,
+			"transcript":       transcript,
 		})
 		err := mailer.Send(emailAddr, subject, body, attach)
 		// "Delete after emailing" only when the recording went with the
@@ -707,6 +728,12 @@ func (s *Service) forwardMessage(manager *esl.Manager, msg *models.VoicemailMess
 		IsNew:          true,
 		ForwardedTo:    targetExt,
 		ChannelUUID:    msg.ChannelUUID,
+	}
+	// A finished transcript goes with the copy: the audio is the same.
+	if msg.TranscriptionStatus == models.AIJobDone {
+		fwd.Transcription, fwd.TranscriptionStatus = msg.Transcription, msg.TranscriptionStatus
+		fwd.TranscriptionLanguage, fwd.TranscriptionSegments = msg.TranscriptionLanguage, msg.TranscriptionSegments
+		fwd.TranscribedAt = msg.TranscribedAt
 	}
 	if gdb.Create(fwd).Error == nil {
 		name := models.ExtensionDisplayName(gdb, tenantID, targetBox.Extension)

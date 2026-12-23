@@ -76,6 +76,15 @@ type VoicemailMessage struct {
 	Transcription string    `json:"transcription,omitempty"`
 	RecordedAt    time.Time `json:"recorded_at"`
 
+	// Transcript state: "" (never transcribed), or an AI job state
+	// (queued, running, done, failed, skipped). See services/transcription.
+	TranscriptionStatus   string     `json:"transcription_status" gorm:"size:16;default:''"`
+	TranscriptionError    string     `json:"transcription_error,omitempty"`
+	TranscriptionLanguage string     `json:"transcription_language,omitempty" gorm:"size:16"`
+	TranscribedAt         *time.Time `json:"transcribed_at,omitempty"`
+	// TranscriptionSegments is the transcript's timed segments as JSON.
+	TranscriptionSegments string `json:"-" gorm:"type:text"`
+
 	// Status
 	IsNew       bool       `json:"is_new" gorm:"default:true;index"`
 	IsUrgent    bool       `json:"is_urgent" gorm:"default:false"`

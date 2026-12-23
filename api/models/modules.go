@@ -34,6 +34,10 @@ const (
 	ModuleConference ModuleKey = "conference"
 	ModuleCallCenter ModuleKey = "call_center"
 	ModuleFax        ModuleKey = "fax"
+	// ModuleTranscription sends voicemail (and, later, recordings) to the
+	// system's speech provider. Off unless a plan or tenant turns it on,
+	// because audio leaves the PBX.
+	ModuleTranscription ModuleKey = "transcription"
 )
 
 // ModuleDef describes one capability module.
@@ -119,6 +123,17 @@ var moduleRegistry = []ModuleDef{
 			"Fax pages and API return \"module disabled\"",
 		},
 		Default: true,
+	},
+	{
+		Key:         ModuleTranscription,
+		Label:       "Transcription",
+		Description: "Voicemail turned into text by the system's speech provider, automatically or on request, for the email, the portal and webhooks.",
+		Effects: []string{
+			"No audio is sent to the speech provider",
+			"Voicemail emails and the portal show no transcript for new messages",
+			"The Transcribe buttons and API return \"module disabled\"",
+		},
+		Default: false,
 	},
 }
 

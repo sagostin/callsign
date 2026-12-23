@@ -23,6 +23,7 @@ import (
 	"callsign/services/fax/render"
 	"callsign/services/logging"
 	"callsign/services/security"
+	"callsign/services/transcription"
 	"callsign/services/tts"
 	"callsign/services/wakeup"
 	"callsign/utils/egress"
@@ -325,6 +326,9 @@ func main() {
 	eventsCtx, stopEvents := context.WithCancel(context.Background())
 	defer stopEvents()
 	events.NewWorker(db).Start(eventsCtx)
+
+	// Transcription: voicemail (and later recordings) sent to the speech provider.
+	transcription.NewWorker(db, cfg.PublicURL).Start(eventsCtx)
 
 	// Graceful shutdown handling
 	quit := make(chan os.Signal, 1)
