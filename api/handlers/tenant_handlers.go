@@ -902,9 +902,9 @@ func (h *Handler) ListVoicemailMessages(c *fiber.Ctx) error {
 	ext := c.Params("ext")
 	tenantID := middleware.GetTenantID(c)
 
-	// Find the voicemail box
+	// Find the voicemail box: the caller's own, unless they're an admin.
 	var box models.VoicemailBox
-	if err := h.DB.Where("extension = ? AND tenant_id = ?", ext, tenantID).First(&box).Error; err != nil {
+	if err := h.DB.Where("extension = ? AND tenant_id = ?", ext, tenantID).First(&box).Error; err != nil || !h.canUseMailbox(c, &box) {
 		h.logWarn("API", "ListVoicemailMessages: Voicemail box not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Voicemail box not found"})
 	}
@@ -927,14 +927,12 @@ func (h *Handler) GetVoicemailMessage(c *fiber.Ctx) error {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
 
-	id, _ := strconv.Atoi(c.Params("id"))
-	tenantID := middleware.GetTenantID(c)
-
-	var message models.VoicemailMessage
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&message).Error; err != nil {
+	msg, ok := h.portalMessage(c)
+	if !ok {
 		h.logWarn("API", "GetVoicemailMessage: Message not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Message not found"})
 	}
+	message := *msg
 
 	return c.JSON(fiber.Map{"data": message})
 }
@@ -947,14 +945,12 @@ func (h *Handler) DeleteVoicemailMessage(c *fiber.Ctx) error {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
 
-	id, _ := strconv.Atoi(c.Params("id"))
-	tenantID := middleware.GetTenantID(c)
-
-	var message models.VoicemailMessage
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&message).Error; err != nil {
+	msg, ok := h.portalMessage(c)
+	if !ok {
 		h.logWarn("API", "DeleteVoicemailMessage: Message not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Message not found"})
 	}
+	message := *msg
 
 	if err := h.DB.Delete(&message).Error; err != nil {
 		h.logError("API", "DeleteVoicemailMessage: Failed to delete message", h.reqFields(c, nil))
@@ -975,14 +971,12 @@ func (h *Handler) MarkVoicemailRead(c *fiber.Ctx) error {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
 
-	id, _ := strconv.Atoi(c.Params("id"))
-	tenantID := middleware.GetTenantID(c)
-
-	var message models.VoicemailMessage
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&message).Error; err != nil {
+	msg, ok := h.portalMessage(c)
+	if !ok {
 		h.logWarn("API", "MarkVoicemailRead: Message not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Message not found"})
 	}
+	message := *msg
 
 	if message.IsNew {
 		if err := message.MarkAsRead(h.DB); err != nil {
@@ -1065,14 +1059,12 @@ func (h *Handler) StreamVoicemailMessage(c *fiber.Ctx) error {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
 
-	id, _ := strconv.Atoi(c.Params("id"))
-	tenantID := middleware.GetTenantID(c)
-
-	var message models.VoicemailMessage
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&message).Error; err != nil {
+	msg, ok := h.portalMessage(c)
+	if !ok {
 		h.logWarn("API", "StreamVoicemailMessage: Message not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Message not found"})
 	}
+	message := *msg
 
 	if message.FilePath == "" {
 		h.logWarn("API", "StreamVoicemailMessage: Audio file not found", h.reqFields(c, nil))
