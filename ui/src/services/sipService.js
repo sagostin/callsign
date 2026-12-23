@@ -96,7 +96,7 @@ export function useSipService() {
    * Initialize the SIP service with user credentials
    */
   async function initialize(options) {
-    console.log('[SIP] Initializing SIP service...', options)
+    console.log('[SIP] Initializing SIP service...', { extension: options.extension, displayName: options.displayName })
 
     config.server = options.server || config.server
     config.domain = options.domain || config.domain
@@ -311,7 +311,7 @@ export function useSipService() {
       let sipUser = config.extension
       let sipPassword = config.password
 
-      if (state.audioMode === AudioMode.SOFTPHONE && config.authToken) {
+      if (state.audioMode === AudioMode.SOFTPHONE && config.authToken && !(sipUser && sipPassword)) {
         const provisioned = await provisionWebClient()
         if (provisioned) {
           sipUser = provisioned.sipUser

@@ -48,6 +48,8 @@ ui/
 
 ### User Portal (`/`)
 
+![User portal softphone](screenshots/portal-softphone.png)
+
 Layout: `UserLayout.vue` — A softphone-centric layout with a sidebar navigation and integrated WebRTC dialer.
 
 | Route | View | Description |
@@ -63,6 +65,8 @@ Layout: `UserLayout.vue` — A softphone-centric layout with a sidebar navigatio
 | `/settings` | `UserSettings.vue` | Extension and user settings |
 
 ### Tenant Admin Portal (`/admin`)
+
+![Tenant admin dashboard](screenshots/tenant-overview.png)
 
 Layout: `LayoutShell.vue` — Full admin layout with sidebar navigation, topbar with tenant context, and notification center.
 
@@ -91,6 +95,8 @@ The admin portal provides management for a single tenant's telephony configurati
 **Settings**: Tenant Settings (general, branding, SMTP, messaging, hospitality), E911 Locations
 
 ### System Admin Portal (`/system`)
+
+![System admin dashboard](screenshots/system-dashboard.png)
 
 Layout: `LayoutShell.vue` — Same shell as admin but with system-level navigation.
 

@@ -228,7 +228,9 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | POST | `/api/broadcast/:id/start\|stop` | Start/stop broadcast |
 | CRUD | `/api/hospitality/rooms[/:id]` | Hotel room management |
 | POST | `/api/hospitality/rooms/:id/checkin\|checkout` | Guest check-in/check-out |
-| POST | `/api/hospitality/rooms/:id/wakeup` | Schedule wake-up call |
+| POST | `/api/hospitality/rooms/:id/wakeup` | Set a room's wake-up time field |
+| CRUD | `/api/wakeup-calls[/:id]` | Wake-up calls (`extension`, `time` HH:MM, optional `date`, `recurrence` once/daily/weekdays, `status`); `?status=pending,active` filters |
+| POST | `/api/wakeup-calls/:id/cancel` | Cancel a wake-up call |
 | CRUD | `/api/provisioning-templates[/:id]` | Provisioning templates |
 | Various | `/api/live/*` | Live recording, calls, queue stats |
 | GET | `/api/operator-panel` | Operator panel data |

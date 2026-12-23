@@ -732,6 +732,25 @@ func (h *Handler) GetProfile(c *fiber.Ctx) error {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
 
+	// Extension logins carry no user: answer from the extension instead.
+	if claims.UserID == 0 && claims.ExtensionID != nil {
+		var ext models.Extension
+		if err := h.DB.Preload("Tenant").Where("id = ? AND enabled = ?", *claims.ExtensionID, true).First(&ext).Error; err != nil {
+			return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
+		}
+		return c.JSON(fiber.Map{
+			"id":           ext.ID,
+			"uuid":         ext.UUID,
+			"username":     ext.Extension,
+			"extension":    ext.Extension,
+			"extension_id": ext.ID,
+			"display_name": ext.EffectiveCallerIDName,
+			"role":         models.RoleUser,
+			"tenant_id":    ext.TenantID,
+			"tenant":       publicTenant(&ext.Tenant),
+		})
+	}
+
 	var user models.User
 	if err := h.DB.Preload("Tenant").First(&user, claims.UserID).Error; err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "User not found"})

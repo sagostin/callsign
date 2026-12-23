@@ -48,7 +48,7 @@
 </template>
 
 <script setup>
-import { ref, computed, inject } from 'vue'
+import { ref, computed, inject, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { wakeupCallsAPI } from '../../services/api'
 
@@ -66,6 +66,23 @@ const form = ref({
 })
 
 const isSaving = ref(false)
+
+onMounted(async () => {
+  if (isNew.value) return
+  try {
+    const res = await wakeupCallsAPI.get(route.params.id)
+    const c = res.data || {}
+    form.value = {
+      extension: c.extension || '',
+      time: c.time || '07:00',
+      date: c.date || '',
+      recurrence: c.recurrence || 'once',
+      status: c.status || 'pending'
+    }
+  } catch (err) {
+    toast?.error(err.message || 'Failed to load wake up call')
+  }
+})
 
 const save = async () => {
   // Guard clause: extension is required
@@ -92,7 +109,7 @@ const save = async () => {
       toast?.success('Wake up call updated')
     }
 
-    router.push('/admin/wakeup-calls')
+    router.push('/admin/wake-up-calls')
   } catch (err) {
     toast?.error(err.message || 'Failed to save wake up call')
   } finally {

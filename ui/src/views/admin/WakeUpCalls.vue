@@ -31,7 +31,8 @@ const columns = [
   { key: 'extension', label: 'Room / Extension' },
   { key: 'time', label: 'Scheduled Time' },
   { key: 'recurrence', label: 'Recurrence' },
-  { key: 'status', label: 'Status' }
+  { key: 'status', label: 'Status' },
+  { key: 'last_result', label: 'Last Result' }
 ]
 
 const calls = ref([])
@@ -84,7 +85,9 @@ const cancelCall = async (row) => {
 .text-bad { color: var(--status-bad); }
 
 .status-badge { padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; }
-.status-badge.pending { background: #fee2e2; color: #991b1b; } /* Bad example color, fixing... Pending usually yellow/orange */
+.status-badge.pending { background: #fef3c7; color: #92400e; }
 .status-badge.active { background: #dcfce7; color: #166534; }
 .status-badge.completed { background: #f3f4f6; color: #4b5563; }
+.status-badge.failed { background: #fee2e2; color: #991b1b; }
+.status-badge.cancelled { background: #f3f4f6; color: #9ca3af; }
 </style>

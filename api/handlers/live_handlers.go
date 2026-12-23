@@ -3,6 +3,7 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/wakeup"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -227,7 +228,7 @@ func (h *Handler) ScheduleWakeupESL(c *fiber.Ctx) error {
 	}
 
 	// Get a recording path for the wakeup message
-	audioPath := "voicemail/vm-wakeup_call.wav" // Default
+	audioPath := wakeup.Prompt // Default
 	if req.RecordingID != nil {
 		var rec models.Recording
 		if err := h.DB.Where("id = ? AND tenant_id = ?", *req.RecordingID, tenantID).First(&rec).Error; err == nil {

@@ -23,6 +23,32 @@ A modern, multi-tenant cloud PBX platform built on FreeSWITCH with Vue 3 fronten
 - Device auto-provisioning
 - Hotel/PMS integration (hospitality features)
 
+## Screenshots
+
+![Tenant dashboard](docs/screenshots/tenant-overview.png)
+
+| Browser softphone | Operator panel |
+|---|---|
+| ![Softphone](docs/screenshots/portal-softphone.png) | ![Operator panel](docs/screenshots/tenant-operator-panel.png) |
+
+| Extensions | Visual IVR editor |
+|---|---|
+| ![Extensions](docs/screenshots/tenant-extensions.png) | ![IVR editor](docs/screenshots/tenant-ivr-form.png) |
+
+| Queues and ring groups | Fax server |
+|---|---|
+| ![Queues](docs/screenshots/tenant-queues.png) | ![Fax server](docs/screenshots/tenant-fax.png) |
+
+| Call detail records | Reports |
+|---|---|
+| ![Call detail records](docs/screenshots/tenant-cdr.png) | ![Reports](docs/screenshots/tenant-reports.png) |
+
+| System dashboard | Tenants |
+|---|---|
+| ![System dashboard](docs/screenshots/system-dashboard.png) | ![Tenants](docs/screenshots/system-tenants.png) |
+
+**[See the full screenshot tour →](docs/SCREENSHOTS.md)** (50+ screens across the user, tenant admin and system admin portals)
+
 ## Quick Start
 
 ```bash
@@ -52,6 +78,7 @@ Access:
 
 ## Documentation
 
+- **[Screenshot Tour](docs/SCREENSHOTS.md)** - Every portal and feature, screen by screen
 - **[ROADMAP](ROADMAP.md)** - Development roadmap and priorities
 - **[Architecture](docs/ARCHITECTURE.md)** - System design and technical details
 - **[Frontend Guide](docs/FRONTEND.md)** - UI development patterns

@@ -505,9 +505,14 @@ onMounted(async () => {
   // Get auth token from localStorage for SIP provisioning
   const token = localStorage.getItem('token') || ''
   const profile = JSON.parse(localStorage.getItem('user_profile') || '{}')
+  // Extension login already provisioned a web client for this extension and
+  // returned its SIP credentials; admins have none and provision on connect.
+  const sipCreds = JSON.parse(localStorage.getItem('sipCredentials') || 'null')
 
   // Initialize SIP service
   await sip.initialize({
+    extension: sipCreds?.sip_user,
+    password: sipCreds?.sip_password,
     authToken: token,
     userId: profile.user_id || profile.id,
     extensionId: profile.extension_id,
