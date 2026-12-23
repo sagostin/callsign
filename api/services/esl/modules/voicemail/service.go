@@ -327,7 +327,7 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 			wait := time.Duration(models.TranscriptionSettingsFor(db, box.TenantID).EmailWaitSecs) * time.Second
 			if m := transcription.WaitVoicemail(db, message.ID, wait); m != nil {
 				transcript = models.TranscriptEmailBlock(m)
-				summary, urgent = models.SummaryEmailBlock(db, m), models.UrgentEmailPrefix(m)
+				summary, urgent = models.SummaryEmailBlock(db, m), models.UrgentEmailPrefix(db, m)
 			}
 		}
 		subject, body := models.RenderEmail(db, box.TenantID, models.EmailVoicemail, map[string]string{

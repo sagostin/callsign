@@ -117,6 +117,7 @@ const (
 	SetSMVoicemailMode   = "summary_voicemail_mode"
 	SetSMRecordingMode   = "summary_recording_mode"
 	SetSMPerMonth        = "summaries_per_month"
+	SetTRThirdParty      = "allow_third_party"
 )
 
 // Transcription modes (SPEECH_PROVIDERS_DESIGN.md section 10.1).
@@ -186,6 +187,9 @@ var settingRegistry = []SettingDef{
 	{Module: ModuleTranscription, Key: SetSMRecordingMode, Group: "AI summaries", Label: "Summarize call recordings",
 		Help: "An AI summary of each recording once it's transcribed (what was said and agreed, action items), only when someone presses Summarize, or never. Automatic summaries follow the recordings that are transcribed automatically.",
 		Type: SettingChoice, Default: TranscribeOnDemand, Options: summaryModes, Lowest: SettingScopeTenant},
+	{Module: ModuleTranscription, Key: SetTRThirdParty, Group: "Privacy", Label: "Send calls to outside AI providers",
+		Help: "Off keeps voicemail audio, call audio and transcripts on providers marked as running on our own servers. A plan or the system can lock it off for data-residency customers.",
+		Type: SettingBool, Default: true, Lowest: SettingScopeTenant},
 	{Module: ModuleTranscription, Key: SetSMPerMonth, Group: "Limits", Label: "AI summaries a month",
 		Help: "Summaries the system's language model writes for a tenant each calendar month (UTC). 0 means no limit.",
 		Type: SettingInt, Default: 0, Min: intp(0), Max: intp(1000000), Lowest: SettingScopeProfile},
@@ -544,6 +548,7 @@ type TranscriptionSettings struct {
 	SummaryVoicemailMode string
 	SummaryRecordingMode string
 	SummariesPerMonth    int
+	AllowThirdParty      bool
 }
 
 // TranscriptionSettingsFor resolves a tenant's transcription settings.
@@ -559,6 +564,7 @@ func TranscriptionSettingsFor(db *gorm.DB, tenantID uint) TranscriptionSettings 
 		SummaryVoicemailMode: settingString(l, tr, SetSMVoicemailMode),
 		SummaryRecordingMode: settingString(l, tr, SetSMRecordingMode),
 		SummariesPerMonth:    settingInt(l, tr, SetSMPerMonth),
+		AllowThirdParty:      settingBool(l, tr, SetTRThirdParty),
 	}
 }
 

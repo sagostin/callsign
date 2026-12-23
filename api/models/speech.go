@@ -41,6 +41,9 @@ type SpeechProfile struct {
 	MaxFileMB  int    `json:"max_file_mb" gorm:"default:25"`
 	IsDefault  bool   `json:"is_default"`
 	Enabled    bool   `json:"enabled" gorm:"default:true"`
+	// OnPrem marks a provider that runs on the operator's own servers, for
+	// tenants that mustn't send calls to a third party.
+	OnPrem bool `json:"on_prem"`
 
 	LastTestedAt  *time.Time `json:"last_tested_at,omitempty"`
 	LastTestOK    bool       `json:"last_test_ok"`

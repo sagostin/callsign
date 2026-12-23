@@ -18,6 +18,7 @@
         </div>
         <div class="sp-badges">
           <span v-if="p.is_default" class="badge badge-info">Default</span>
+          <span v-if="p.on_prem" class="badge badge-neutral">On our servers</span>
           <span v-if="!p.enabled" class="badge badge-neutral">Off</span>
           <span v-else-if="!p.last_tested_at" class="badge badge-neutral">Not tested</span>
           <span v-else-if="p.last_test_ok" class="badge badge-good">Working</span>
@@ -105,6 +106,13 @@
               <p id="sp-lang-hint" class="ff-hint">A code such as <code>en</code>. Empty detects it.</p>
             </div>
           </div>
+          <label class="form-check">
+            <input v-model="form.on_prem" type="checkbox" />
+            <span class="form-check-text">
+              <span class="form-check-title">Runs on our own servers</span>
+              <span class="form-check-desc">For tenants that mustn't send calls to an outside AI provider.</span>
+            </span>
+          </label>
           <details class="sp-more">
             <summary>Limits{{ form.format === 'openai' ? ' and Azure' : '' }}</summary>
             <div class="sp-cols">
@@ -182,9 +190,9 @@ const openForm = (p) => {
   formError.value = ''
   form.value = p
     ? { id: p.id, name: p.name, format: p.format, base_url: p.base_url, api_key: '', clear_api_key: false, has_api_key: p.has_api_key,
-        model: p.model, language: p.language, max_file_mb: p.max_file_mb, timeout_sec: p.timeout_sec, azure: p.auth_header === 'api-key' }
+        model: p.model, language: p.language, max_file_mb: p.max_file_mb, timeout_sec: p.timeout_sec, on_prem: p.on_prem, azure: p.auth_header === 'api-key' }
     : { id: null, name: '', format: formats.value[0]?.key || 'openai', base_url: '', api_key: '', clear_api_key: false, has_api_key: false,
-        model: '', language: '', max_file_mb: 25, timeout_sec: 120, azure: false }
+        model: '', language: '', max_file_mb: 25, timeout_sec: 120, on_prem: false, azure: false }
 }
 
 const save = async () => {
@@ -192,7 +200,7 @@ const save = async () => {
   saving.value = true
   formError.value = ''
   const body = { name: f.name, format: f.format, base_url: f.base_url, api_key: f.api_key, clear_api_key: f.clear_api_key,
-    model: f.model, language: f.language, max_file_mb: f.max_file_mb, timeout_sec: f.timeout_sec,
+    model: f.model, language: f.language, max_file_mb: f.max_file_mb, timeout_sec: f.timeout_sec, on_prem: f.on_prem,
     auth_header: f.format === 'openai' && f.azure ? 'api-key' : '' }
   try {
     if (f.id) await systemAPI.updateSpeechProfile(f.id, body)

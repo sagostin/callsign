@@ -27,6 +27,31 @@ type summaryOut struct {
 	Model           string                 `json:"model,omitempty"`
 	FromParts       bool                   `json:"from_parts,omitempty"`
 	SummarizedAt    *time.Time             `json:"summarized_at,omitempty"`
+	// CustomVersion is the tenant's or system's template version used, and
+	// CustomFields its fields, so their values can be labelled.
+	CustomVersion int                   `json:"custom_version,omitempty"`
+	CustomFields  []models.SummaryField `json:"custom_fields,omitempty"`
+}
+
+// fill copies a stored summary into the response.
+func (o *summaryOut) fill(h *Handler, s *models.TranscriptSummary, labels map[uint][]models.SummaryField) {
+	at := s.CreatedAt
+	o.Fields, o.Template, o.TemplateVersion = transcription.SummaryFields(s), s.Template, s.TemplateVersion
+	o.Provider, o.Model, o.FromParts, o.SummarizedAt = s.ProfileName, s.Model, s.FromParts, &at
+	o.CustomVersion = s.CustomVersion
+	if s.CustomTemplateID == nil {
+		return
+	}
+	f, ok := labels[*s.CustomTemplateID]
+	if !ok {
+		if t := models.SummaryTemplateByID(h.DB, s.CustomTemplateID); t != nil {
+			f = t.Fields
+		}
+		labels[*s.CustomTemplateID] = f
+	}
+	if len(f) > 0 {
+		o.CustomFields = f
+	}
 }
 
 // summaryFor is a source's summary: the latest one stored, with the
@@ -34,9 +59,7 @@ type summaryOut struct {
 func (h *Handler) summaryFor(sourceType string, sourceID uint, status, errMsg string) *summaryOut {
 	out := &summaryOut{Status: status, Error: errMsg}
 	if s := models.LatestSummary(h.DB, sourceType, sourceID); s != nil {
-		at := s.CreatedAt
-		out.Fields, out.Template, out.TemplateVersion = transcription.SummaryFields(s), s.Template, s.TemplateVersion
-		out.Provider, out.Model, out.FromParts, out.SummarizedAt = s.ProfileName, s.Model, s.FromParts, &at
+		out.fill(h, s, map[uint][]models.SummaryField{})
 	}
 	if out.Status == "" && out.Fields == nil {
 		return nil
@@ -61,12 +84,12 @@ func (h *Handler) voicemailSummaries(messages []models.VoicemailMessage) map[uin
 	}
 	var rows []models.TranscriptSummary
 	h.DB.Where("source_type = ? AND source_id IN ?", models.AISourceVoicemail, ids).Order("id").Find(&rows)
+	labels := map[uint][]models.SummaryField{}
 	for i := range rows {
 		s, m := &rows[i], status[rows[i].SourceID]
-		at := s.CreatedAt
-		out[s.SourceID] = &summaryOut{Status: m.SummaryStatus, Error: m.SummaryError, Fields: transcription.SummaryFields(s),
-			Template: s.Template, TemplateVersion: s.TemplateVersion, Provider: s.ProfileName, Model: s.Model,
-			FromParts: s.FromParts, SummarizedAt: &at}
+		o := &summaryOut{Status: m.SummaryStatus, Error: m.SummaryError}
+		o.fill(h, s, labels)
+		out[s.SourceID] = o
 	}
 	for id, m := range status {
 		if out[id] == nil {
@@ -81,7 +104,7 @@ func summarizeStatus(err error) int {
 	switch {
 	case errors.Is(err, transcription.ErrSummaryModeOff):
 		return fiber.StatusForbidden
-	case errors.Is(err, transcription.ErrNoModel):
+	case errors.Is(err, transcription.ErrNoModel), errors.Is(err, transcription.ErrNoOnPremModel):
 		return fiber.StatusServiceUnavailable
 	case errors.Is(err, transcription.ErrSummaryQuota):
 		return fiber.StatusTooManyRequests
@@ -95,7 +118,7 @@ func v1SummarizeProblem(c *fiber.Ctx, err error) error {
 	switch {
 	case errors.Is(err, transcription.ErrSummaryModeOff):
 		return middleware.Problem(c, 403, "summaries_off", err.Error())
-	case errors.Is(err, transcription.ErrNoModel):
+	case errors.Is(err, transcription.ErrNoModel), errors.Is(err, transcription.ErrNoOnPremModel):
 		return middleware.Problem(c, 503, "no_model", err.Error())
 	case errors.Is(err, transcription.ErrSummaryQuota):
 		return middleware.Problem(c, 429, "quota_used", err.Error())

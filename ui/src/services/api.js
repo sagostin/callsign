@@ -750,6 +750,11 @@ export const tenantSettingsAPI = {
     // Inherited settings (voicemail, call handling): each with its value,
     // source and lock. value null returns to inheriting.
     listSettingValues: () => api.get('/tenant/settings/values'),
+    // AI summary templates: what this tenant adds to the built-in ones.
+    listSummaryTemplates: () => api.get('/tenant/summary-templates'),
+    saveSummaryTemplate: (kind, body) => api.put(`/tenant/summary-templates/${kind}`, body),
+    resetSummaryTemplate: (kind) => api.delete(`/tenant/summary-templates/${kind}`),
+    previewSummaryTemplate: (kind, body) => api.post(`/tenant/summary-templates/${kind}/preview`, body),
     setSettingValue: (module, key, value, locked = false) =>
       api.put(`/tenant/settings/values/${module}/${key}`, { value, locked }),
     // One extension's view: its own values (extension and mailbox) over the tenant's.
@@ -865,6 +870,10 @@ export const systemAPI = {
     makeDefaultSpeechProfile: (id) => api.post(`/system/speech-profiles/${id}/default`),
     testSpeechProfile: (id) => api.post(`/system/speech-profiles/${id}/test`),
     listLLMProfiles: () => api.get('/system/llm-profiles'),
+    listSummaryTemplates: () => api.get('/system/summary-templates'),
+    saveSummaryTemplate: (kind, body) => api.put(`/system/summary-templates/${kind}`, body),
+    resetSummaryTemplate: (kind) => api.delete(`/system/summary-templates/${kind}`),
+    previewSummaryTemplate: (kind, body) => api.post(`/system/summary-templates/${kind}/preview`, body),
     createLLMProfile: (data) => api.post('/system/llm-profiles', data),
     updateLLMProfile: (id, data) => api.put(`/system/llm-profiles/${id}`, data),
     deleteLLMProfile: (id) => api.delete(`/system/llm-profiles/${id}`),

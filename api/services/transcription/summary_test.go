@@ -63,7 +63,7 @@ func newLLMStandIn(t *testing.T, f *fixture, maxInput int) *llmStandIn {
 		fmt.Fprintf(w, `{"model":"llama3.1:8b","choices":[{"finish_reason":"stop","message":{"content":%s}}],"usage":{"prompt_tokens":300,"completion_tokens":40}}`, content)
 	}))
 	t.Cleanup(srv.Close)
-	if err := f.db.AutoMigrate(&models.LLMProfile{}, &models.TranscriptSummary{}, &models.CallRecording{},
+	if err := f.db.AutoMigrate(&models.LLMProfile{}, &models.TranscriptSummary{}, &models.SummaryTemplate{}, &models.CallRecording{},
 		&models.Transcription{}, &models.TranscriptionSegment{}); err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestVoicemailSummary(t *testing.T) {
 	if b := models.SummaryEmailBlock(f.db, r); !strings.Contains(b, "AI summary:\nJohn wants") || !strings.Contains(b, "To do: Call John back") {
 		t.Errorf("email: %q", b)
 	}
-	if models.UrgentEmailPrefix(r) != "Urgent: " {
+	if models.UrgentEmailPrefix(f.db, r) != "Urgent: " {
 		t.Error("urgent prefix")
 	}
 
@@ -237,7 +237,7 @@ func TestVoicemailSummary(t *testing.T) {
 	f.runDue(w)
 	var count int64
 	f.db.Model(&models.TranscriptSummary{}).Where("source_id = ?", m.ID).Count(&count)
-	if r = f.reload(m); r.Summary != "John again." || r.SummaryUrgency != "normal" || count != 1 || models.UrgentEmailPrefix(r) != "" {
+	if r = f.reload(m); r.Summary != "John again." || r.SummaryUrgency != "normal" || count != 1 || models.UrgentEmailPrefix(f.db, r) != "" {
 		t.Fatalf("re-run: %+v (%d rows)", r, count)
 	}
 }
