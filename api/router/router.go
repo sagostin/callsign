@@ -274,6 +274,22 @@ func (r *Router) Init() {
 	tenant.Put("/api-keys/:id", r.Handler.UpdateAPIKey)
 	tenant.Delete("/api-keys/:id", r.Handler.RevokeAPIKey)
 
+	// Integrations: connectors, event subscriptions, delivery log
+	tenant.Get("/integrations/connectors", r.Handler.ListConnectors)
+	tenant.Post("/integrations/connectors", r.Handler.CreateConnector)
+	tenant.Put("/integrations/connectors/:id", r.Handler.UpdateConnector)
+	tenant.Delete("/integrations/connectors/:id", r.Handler.DeleteConnector)
+	tenant.Post("/integrations/connectors/:id/test", r.Handler.TestConnector)
+	tenant.Post("/integrations/connectors/:id/rotate-secret", r.Handler.RotateConnectorSecret)
+	tenant.Get("/integrations/subscriptions", r.Handler.ListSubscriptions)
+	tenant.Post("/integrations/subscriptions", r.Handler.CreateSubscription)
+	tenant.Put("/integrations/subscriptions/:id", r.Handler.UpdateSubscription)
+	tenant.Delete("/integrations/subscriptions/:id", r.Handler.DeleteSubscription)
+	tenant.Post("/integrations/subscriptions/:id/redeliver-dead", r.Handler.RedeliverDead)
+	tenant.Get("/integrations/deliveries", r.Handler.ListDeliveries)
+	tenant.Get("/integrations/deliveries/:id", r.Handler.GetDelivery)
+	tenant.Post("/integrations/deliveries/:id/redeliver", r.Handler.RedeliverDelivery)
+
 	tenant.Get("/modules", r.Handler.ListTenantModules)
 	tenant.Put("/modules/:key", r.Handler.SetTenantModule)
 

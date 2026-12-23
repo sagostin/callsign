@@ -3,6 +3,7 @@ package messaging
 import (
 	"callsign/config"
 	"callsign/models"
+	"callsign/services/events"
 	"callsign/services/websocket"
 	"errors"
 	"fmt"
@@ -270,6 +271,8 @@ func (m *Manager) routeSharedSMS(connectorID, tenantID uint, toNumber, fromNumbe
 	}
 	recordEvent(m.DB, models.MessageEvent{TenantID: tenantID, ChatMessageID: &msg.ID, ConnectorID: connectorID,
 		Kind: models.MsgEventReceived, Status: "received", Detail: receivedDetail(fromNumber, externalID)})
+	publishInbound(m.DB, tenantID, msg.UUID.String(), externalID, fromNumber, toNumber, body, len(mediaURLs),
+		map[string]interface{}{"thread_id": thread.ID}, msg.CreatedAt)
 
 	// Store media attachments
 	m.storeMediaAttachments(tenantID, msg.ID, mediaURLs)
@@ -347,6 +350,8 @@ func (m *Manager) routeDedicatedSMS(connectorID, tenantID uint, dest *models.Des
 	}
 	recordEvent(m.DB, models.MessageEvent{TenantID: tenantID, MessageID: &smsMsg.ID, ConnectorID: connectorID,
 		Kind: models.MsgEventReceived, Status: "received", Detail: receivedDetail(fromNumber, externalID)})
+	publishInbound(m.DB, tenantID, smsMsg.UUID.String(), externalID, fromNumber, dest.DestinationNumber, body, len(mediaURLs),
+		map[string]interface{}{"conversation_id": conv.ID, "extension_id": assignment.ExtensionID}, smsMsg.CreatedAt)
 
 	// Update conversation
 	m.DB.Model(&conv).Updates(map[string]interface{}{
@@ -430,6 +435,9 @@ func ApplyStatus(db *gorm.DB, hub *websocket.Hub, item *models.MessageQueueItem,
 	recordEvent(db, itemEvent(item, models.MsgEventStatus, status, detail, applied))
 	if !applied {
 		return false
+	}
+	if models.MsgStatusRank(status) == 3 {
+		publishOutbound(db, item, events.MessageStatus, status, strings.TrimSpace(errMsg))
 	}
 	item.Status = status
 	now := time.Now()

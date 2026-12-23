@@ -703,6 +703,22 @@ export const tenantSettingsAPI = {
     updateApiKey: (id, data) => api.put(`/tenant/api-keys/${id}`, data),
     revokeApiKey: (id) => api.delete(`/tenant/api-keys/${id}`),
 
+    // Integrations: connectors, event subscriptions, delivery log
+    listConnectors: () => api.get('/tenant/integrations/connectors'),
+    createConnector: (data) => api.post('/tenant/integrations/connectors', data),
+    updateConnector: (id, data) => api.put(`/tenant/integrations/connectors/${id}`, data),
+    deleteConnector: (id) => api.delete(`/tenant/integrations/connectors/${id}`),
+    testConnector: (id, data) => api.post(`/tenant/integrations/connectors/${id}/test`, data),
+    rotateConnectorSecret: (id) => api.post(`/tenant/integrations/connectors/${id}/rotate-secret`),
+    listSubscriptions: () => api.get('/tenant/integrations/subscriptions'),
+    createSubscription: (data) => api.post('/tenant/integrations/subscriptions', data),
+    updateSubscription: (id, data) => api.put(`/tenant/integrations/subscriptions/${id}`, data),
+    deleteSubscription: (id) => api.delete(`/tenant/integrations/subscriptions/${id}`),
+    redeliverDead: (id) => api.post(`/tenant/integrations/subscriptions/${id}/redeliver-dead`),
+    listDeliveries: (params) => api.get('/tenant/integrations/deliveries', { params }),
+    getDelivery: (id) => api.get(`/tenant/integrations/deliveries/${id}`),
+    redeliver: (id) => api.post(`/tenant/integrations/deliveries/${id}/redeliver`),
+
     // Email templates (voicemail, missed call, fax)
     listEmailTemplates: () => api.get('/tenant/email-templates'),
     updateEmailTemplate: (kind, data) => api.put(`/tenant/email-templates/${kind}`, data),
