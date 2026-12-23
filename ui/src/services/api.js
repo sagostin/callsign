@@ -862,6 +862,12 @@ export const systemAPI = {
     deleteSpeechProfile: (id) => api.delete(`/system/speech-profiles/${id}`),
     makeDefaultSpeechProfile: (id) => api.post(`/system/speech-profiles/${id}/default`),
     testSpeechProfile: (id) => api.post(`/system/speech-profiles/${id}/test`),
+    listLLMProfiles: () => api.get('/system/llm-profiles'),
+    createLLMProfile: (data) => api.post('/system/llm-profiles', data),
+    updateLLMProfile: (id, data) => api.put(`/system/llm-profiles/${id}`, data),
+    deleteLLMProfile: (id) => api.delete(`/system/llm-profiles/${id}`),
+    makeDefaultLLMProfile: (id) => api.post(`/system/llm-profiles/${id}/default`),
+    testLLMProfile: (id) => api.post(`/system/llm-profiles/${id}/test`),
 
     // Messaging Providers
     listMessagingProviders: () => api.get('/system/messaging-providers'),
