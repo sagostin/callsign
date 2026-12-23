@@ -3,11 +3,11 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
-	"callsign/services/esl"
+	faxmodule "callsign/services/esl/modules/fax"
 	"callsign/services/fax/render"
+	"callsign/services/fax/retention"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -140,7 +140,26 @@ func (fh *FaxHandler) UpdateFaxBox(c *fiber.Ctx) error {
 	}
 	updates.Extension = check.Extension
 
-	if err := fh.Handler.DB.Model(&existing).Updates(updates).Error; err != nil {
+	// Updates skips zero values, and 0 days (keep for good) is a real
+	// choice, so retention is set on its own.
+	var raw struct {
+		RetentionDays *int `json:"retention_days"`
+	}
+	c.BodyParser(&raw)
+	if raw.RetentionDays != nil && (*raw.RetentionDays < 0 || *raw.RetentionDays > 3650) {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Keep faxes for 0 to 3650 days (0 keeps them for good)"})
+	}
+
+	err = fh.Handler.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&existing).Updates(updates).Error; err != nil {
+			return err
+		}
+		if raw.RetentionDays != nil {
+			return tx.Model(&existing).Update("retention_days", *raw.RetentionDays).Error
+		}
+		return nil
+	})
+	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update fax box"})
 	}
 
@@ -277,15 +296,8 @@ func (fh *FaxHandler) DeleteFaxJob(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Fax job not found"})
 	}
-	if err := fh.Handler.DB.Unscoped().Delete(&models.FaxJob{}, job.ID).Error; err != nil {
+	if err := retention.DeleteJob(fh.Handler.DB, job); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Could not delete the fax"})
-	}
-	fh.Handler.DB.Where("fax_job_id = ?", job.ID).Delete(&models.FaxAttempt{})
-	fh.Handler.DB.Where("fax_job_id = ?", job.ID).Delete(&models.FaxDelivery{})
-	for _, f := range []string{job.FileName, job.PDFFileName} {
-		if f != "" && strings.HasPrefix(filepath.Clean(f), esl.FaxRoot+"/") {
-			os.Remove(f)
-		}
 	}
 	return c.JSON(fiber.Map{"message": "Fax job deleted"})
 }
@@ -321,14 +333,67 @@ func (fh *FaxHandler) DownloadFax(c *fiber.Ctx) error {
 	return c.SendFile(filePath)
 }
 
-// GetActiveFaxes returns currently active/in-progress fax jobs
+// liveStatuses are the statuses of faxes in progress.
+var liveStatuses = []string{models.FaxStatusQueued, models.FaxStatusSending, models.FaxStatusRetry, "receiving", "bridging"}
+
+// liveFax is one fax in progress, with its box and current call leg.
+type liveFax struct {
+	ID           uint       `json:"id"`
+	Direction    string     `json:"direction"`
+	Status       string     `json:"status"`
+	Phase        string     `json:"phase"`
+	BoxID        *uint      `json:"fax_box_id,omitempty"`
+	BoxName      string     `json:"box_name,omitempty"`
+	CallerNumber string     `json:"caller_number"`
+	CallerIDName string     `json:"caller_id_name,omitempty"`
+	CalleeNumber string     `json:"callee_number"`
+	SourceType   string     `json:"source_type,omitempty"`
+	Attempts     int        `json:"attempts"`
+	MaxRetries   int        `json:"max_retries"`
+	Pages        int        `json:"pages"`
+	LastError    string     `json:"last_error,omitempty"`
+	NextRetryAt  *time.Time `json:"next_retry_at,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	StartedAt    *time.Time `json:"started_at,omitempty"`
+
+	Leg *models.FaxAttempt `json:"leg,omitempty"` // the latest call (reception, transmission or bridge)
+}
+
+// GetActiveFaxes lists the faxes in progress: queued, sending, waiting to
+// retry, being received or passed through. draining is set while the fax
+// server waits for them before a restart.
 func (fh *FaxHandler) GetActiveFaxes(c *fiber.Ctx) error {
 	var jobs []models.FaxJob
-	fh.faxJobQuery(c).Where("status IN ?",
-		[]string{"queued", "routing", "sending", "receiving", "bridging", "waiting"}).
-		Order("created_at DESC").Find(&jobs)
+	fh.faxJobQuery(c).Preload("FaxBox").Where("status IN ?", liveStatuses).
+		Order("created_at DESC").Limit(500).Find(&jobs)
 
-	return c.JSON(jobs)
+	out := make([]liveFax, 0, len(jobs))
+	ids := make([]uint, 0, len(jobs))
+	for _, j := range jobs {
+		ids = append(ids, j.ID)
+	}
+	legs := map[uint]*models.FaxAttempt{}
+	if len(ids) > 0 {
+		var all []models.FaxAttempt
+		fh.Handler.DB.Where("fax_job_id IN ? AND kind IN ?", ids,
+			[]string{models.FaxLegReception, models.FaxLegTransmission, models.FaxLegBridge}).
+			Order("id").Find(&all)
+		for i := range all {
+			legs[all[i].FaxJobID] = &all[i] // the last one wins
+		}
+	}
+	for _, j := range jobs {
+		f := liveFax{ID: j.ID, Direction: j.Direction, Status: j.Status, Phase: j.Phase, BoxID: j.FaxBoxID,
+			CallerNumber: j.CallerNumber, CallerIDName: j.CallerIDName, CalleeNumber: j.CalleeNumber,
+			SourceType: j.SourceType, Attempts: j.Attempts, MaxRetries: j.MaxRetries, Pages: j.Pages,
+			LastError: j.LastError, NextRetryAt: j.NextRetryAt, CreatedAt: j.CreatedAt, StartedAt: j.StartedAt,
+			Leg: legs[j.ID]}
+		if j.FaxBox != nil {
+			f.BoxName = j.FaxBox.Name
+		}
+		out = append(out, f)
+	}
+	return c.JSON(fiber.Map{"draining": faxmodule.Draining(), "faxes": out})
 }
 
 // GetFaxStats returns fax statistics for the current tenant

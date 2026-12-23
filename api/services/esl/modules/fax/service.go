@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"callsign/models"
@@ -32,7 +33,39 @@ const ServiceName = route.Fax
 // Service implements the fax ESL module.
 type Service struct {
 	*esl.BaseService
-	send *sender
+	send  *sender
+	calls atomic.Int32 // fax calls in progress, other than sends (counted by the sender)
+}
+
+// draining is set once the process is shutting down: no new fax starts.
+var draining atomic.Bool
+
+// Draining reports whether the fax server is waiting for its faxes to
+// finish before a restart.
+func Draining() bool { return draining.Load() }
+
+// Drain stops new faxes (queued ones wait; new calls are turned away
+// with a temporary failure, so the carrier tries again) and waits up to
+// limit for the faxes in progress to end. It returns how many were still
+// going when it gave up.
+func (s *Service) Drain(limit time.Duration) int {
+	draining.Store(true)
+	deadline := time.Now().Add(limit)
+	for {
+		n := s.InFlight()
+		if n == 0 || !time.Now().Before(deadline) {
+			return n
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// InFlight is how many faxes are being sent, received or passed through.
+func (s *Service) InFlight() int {
+	s.send.mu.Lock()
+	n := s.send.running
+	s.send.mu.Unlock()
+	return n + int(s.calls.Load())
 }
 
 // New creates the fax module.
@@ -70,7 +103,13 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		return
 	}
 	if ev.Get("Variable_fax_attempt_id") != "" {
-		s.handleSend(conn, ev)
+		s.handleSend(conn, ev) // part of a send, already counted
+		return
+	}
+	s.calls.Add(1)
+	defer s.calls.Add(-1)
+	if draining.Load() {
+		s.refuseDraining(conn, ev, m.DB)
 		return
 	}
 	if ev.Get("Variable_"+route.FaxModeVar) == route.FaxModeBridgeOut {
@@ -328,4 +367,16 @@ func firstNonEmpty(v ...string) string {
 		}
 	}
 	return ""
+}
+
+// refuseDraining turns a fax call away while the server drains. The
+// temporary cause tells the carrier (or the fax machine) to try again.
+func (s *Service) refuseDraining(conn *esl.Call, ev *eventsocket.Event, db *gorm.DB) {
+	callUUID := ev.Get("Unique-Id")
+	log.WithField("uuid", callUUID).Info("Fax: turned a call away, the fax server is restarting")
+	var tenant models.Tenant
+	if db.Where("domain = ?", ev.Get("Variable_domain_name")).First(&tenant).Error == nil {
+		models.LogCallStep(db, tenant.ID, callUUID, models.StepBlocked, "Fax server restarting", "asked to try again")
+	}
+	conn.Execute("hangup", "NORMAL_TEMPORARY_FAILURE", false)
 }

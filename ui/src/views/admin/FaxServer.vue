@@ -17,11 +17,13 @@
 
     <div class="page-tabs" role="tablist">
       <button role="tab" :aria-selected="pageView === 'boxes'" :class="{ active: pageView === 'boxes' }" @click="pageView = 'boxes'">Fax boxes</button>
+      <button role="tab" :aria-selected="pageView === 'live'" :class="{ active: pageView === 'live' }" @click="pageView = 'live'">Live</button>
       <button role="tab" :aria-selected="pageView === 'delivery'" :class="{ active: pageView === 'delivery' }" @click="pageView = 'delivery'">Delivery</button>
       <button role="tab" :aria-selected="pageView === 'policy'" :class="{ active: pageView === 'policy' }" @click="pageView = 'policy'">Negotiation</button>
     </div>
 
-    <FaxPolicy v-if="pageView === 'policy'" />
+    <FaxLive v-if="pageView === 'live'" @view="handleViewFax" />
+    <FaxPolicy v-else-if="pageView === 'policy'" />
     <FaxDelivery v-else-if="pageView === 'delivery'" />
 
     <template v-else>
@@ -39,10 +41,10 @@
         <div class="stat-value">{{ totalSent }}</div>
         <div class="stat-label">Sent Today</div>
       </div>
-      <div class="stat-card" :class="{ alert: pendingCount > 0 }">
+      <button type="button" class="stat-card stat-link" :class="{ alert: pendingCount > 0 }" @click="pageView = 'live'">
         <div class="stat-value">{{ pendingCount }}</div>
         <div class="stat-label">Pending</div>
-      </div>
+      </button>
     </div>
 
     <!-- Layout -->
@@ -196,8 +198,9 @@
               <input v-model="activeServer.email" class="input-field">
             </div>
             <div class="form-group">
-              <label>Retention Days</label>
-              <input type="number" v-model.number="activeServer.retentionDays" class="input-field">
+              <label>Keep faxes for (days)</label>
+              <input type="number" min="0" max="3650" v-model.number="activeServer.retention_days" class="input-field">
+              <span class="field-help">Older faxes are deleted, with their documents. 0 keeps them for good.</span>
             </div>
             <div class="form-group">
               <label class="checkbox-label">
@@ -232,6 +235,7 @@ import FaxViewer from '@/components/fax/FaxViewer.vue'
 import SendFaxDialog from '@/components/fax/SendFaxDialog.vue'
 import FaxPolicy from '@/components/fax/FaxPolicy.vue'
 import FaxDelivery from '@/components/fax/FaxDelivery.vue'
+import FaxLive from '@/components/fax/FaxLive.vue'
 
 const activeTab = ref('inbox')
 const pageView = ref('boxes')
@@ -311,7 +315,11 @@ onMounted(async () => {
 // Button handlers - each is a pure async operation with early exit
 const handleSaveSettings = async () => {
   if (!activeServer.value) return
-  await faxAPI.updateBox(activeServer.value.id, activeServer.value)
+  try {
+    await faxAPI.updateBox(activeServer.value.id, activeServer.value)
+  } catch (e) {
+    alert(e.response?.data?.error || "Couldn't save the fax box.")
+  }
 }
 
 
@@ -369,6 +377,9 @@ const editServer = (server) => { /* open edit modal */ }
 .stat-card { flex: 1; background: white; border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; text-align: center; }
 .stat-card.highlight { border-color: var(--primary-color); background: #f0f9ff; }
 .stat-card.alert { border-color: #f59e0b; background: #fffbeb; }
+.stat-link { font: inherit; cursor: pointer; }
+.stat-link:hover { border-color: var(--primary-color); }
+.field-help { display: block; font-size: 12px; color: var(--text-muted); margin-top: 4px; }
 .stat-value { font-size: 28px; font-weight: 700; color: var(--text-primary); }
 .stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
 
