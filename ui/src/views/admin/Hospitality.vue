@@ -79,7 +79,7 @@
                   <span class="room-number">{{ call.extension || call.room }}</span>
                   <span class="room-icon">⏰</span>
                </div>
-               <div class="room-guest">{{ call.guest_name || call.guest || 'Guest' }}</div>
+               <div class="room-guest">{{ { once: 'One time', daily: 'Daily', weekdays: 'Weekdays' }[call.recurrence] || 'One time' }}</div>
                <div class="room-status-badge">{{ formatTime(call.time || call.wakeup_time) }}</div>
                <div class="room-actions">
                    <button class="btn-xs text-red-600" @click="cancelWakeup(call)">Cancel</button>
@@ -141,7 +141,7 @@ const toggleStatus = async (room) => {
 // --- Wake-up Calls ---
 const fetchWakeupCalls = async () => {
   try {
-    const res = await wakeupCallsAPI.list()
+    const res = await wakeupCallsAPI.list({ status: 'pending,active' })
     wakeupCalls.value = res.data || []
   } catch (err) {
     toast?.error('Failed to load wake-up calls', err.message)

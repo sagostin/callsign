@@ -69,6 +69,8 @@ System administrators have global access. After first login, the recommended set
 
 ### 1. SIP Profiles
 
+![SIP profiles](screenshots/system-sip-profiles.png)
+
 SIP profiles define how FreeSWITCH listens for SIP traffic. Two are typically needed:
 
 | Profile | Port | Purpose | Auth |
@@ -79,6 +81,8 @@ SIP profiles define how FreeSWITCH listens for SIP traffic. Two are typically ne
 Profiles are imported from disk on first boot and then managed via the UI at **System → SIP Profiles**. Settings include codec preferences, NAT handling, TLS, RTP ranges, and more. Changes require a profile rescan or restart to take effect.
 
 ### 2. SIP Trunks (Gateways)
+
+![System trunks](screenshots/system-trunks.png)
 
 Trunks connect CallSign to PSTN carriers. Configure at **System → Trunks**.
 
@@ -93,6 +97,8 @@ After creating a trunk, run **Sofia Rescan** to activate it without restarting t
 
 ### 3. System Numbers (DID Pool)
 
+![System routing and number pool](screenshots/system-routing.png)
+
 System numbers are the central pool of phone numbers (DIDs). Managed at **System → Routing → Numbers**.
 
 - System admin adds numbers in E.164 format (e.g., `+14155551234`)
@@ -103,6 +109,8 @@ System numbers are the central pool of phone numbers (DIDs). Managed at **System
 **Number Groups** define which trunk(s) to use for outbound calls on numbers in that group, with priority/weight for failover and load balancing.
 
 ### 4. Tenant Profiles
+
+![Tenant profiles](screenshots/system-profiles.png)
 
 Tenant profiles define resource limits and feature access. Three are seeded by default:
 
@@ -140,6 +148,8 @@ ACLs restrict SIP traffic by IP address. Managed at **System → ACLs**. Each AC
 
 ### Creating a Tenant
 
+![New tenant wizard](screenshots/system-tenant-wizard.png)
+
 From **System → Tenants → Add Tenant**, provide:
 
 | Field | Required | Description |
@@ -157,6 +167,8 @@ Tenant admins are `User` records with role `tenant_admin` and a `tenant_id`. Cre
 
 ### Tenant Settings
 
+![Tenant settings](screenshots/tenant-settings.png)
+
 Within the admin portal, tenant-level settings include:
 
 - **General Settings**: Timezone, country code, area code, caller ID defaults
@@ -167,6 +179,8 @@ Within the admin portal, tenant-level settings include:
 - **E911 Locations**: Physical locations linked to system numbers for emergency caller ID
 
 ### Provisioning
+
+![Provisioning](screenshots/tenant-provisioning.png)
 
 Each tenant has a **provisioning secret** for secure phone auto-provisioning. Phones fetch their configuration via:
 ```
@@ -180,6 +194,8 @@ Provisioning templates define the XML/config format for different phone models (
 ## Extensions & Users
 
 ### Extension Model
+
+![Extension detail](screenshots/tenant-extension-detail.png)
 
 An extension represents a phone line (SIP endpoint). Each extension lives within a single tenant.
 
@@ -268,6 +284,8 @@ Rules are evaluated in priority order (lower number = higher priority). First ma
 
 ### Inbound Routes
 
+![Phone numbers and routing](screenshots/tenant-routing.png)
+
 Inbound routes map incoming DID numbers to destinations. Managed at **Admin → Routing → Inbound**.
 
 | Field | Description |
@@ -303,6 +321,8 @@ Default outbound routes are seeded on first boot:
 
 ### Call Blocks
 
+![Call block](screenshots/tenant-call-block.png)
+
 Block specific caller IDs or patterns from reaching the system.
 
 ---
@@ -310,6 +330,8 @@ Block specific caller IDs or patterns from reaching the system.
 ## Feature Modules
 
 ### IVR / Auto-Attendant
+
+![IVR editor](screenshots/tenant-ivr-form.png)
 
 Interactive Voice Response menus allow callers to navigate options via DTMF. Managed at **Admin → IVR**.
 
@@ -322,6 +344,8 @@ Features:
 - 9 option actions: transfer to extension, send to IVR, voicemail, queue, ring group, playback, hangup, repeat, exit
 
 ### Queues (Call Center)
+
+![Queues](screenshots/tenant-queues.png)
 
 ACD (Automatic Call Distribution) queues route calls to agents. Managed at **Admin → Queues**.
 
@@ -341,6 +365,8 @@ ACD (Automatic Call Distribution) queues route calls to agents. Managed at **Adm
 
 ### Conferences
 
+![Conferences](screenshots/tenant-conferences.png)
+
 Conference bridges for multi-party calling. Managed at **Admin → Conferences**.
 
 Features:
@@ -356,6 +382,8 @@ Features:
 
 ### Ring Groups
 
+![Ring groups](screenshots/tenant-ring-groups.png)
+
 Ring groups ring multiple extensions for incoming calls. Managed at **Admin → Ring Groups**.
 
 - **Ring strategy**: Simultaneous, sequential, random
@@ -363,6 +391,8 @@ Ring groups ring multiple extensions for incoming calls. Managed at **Admin → 
 - **Timeout action**: What to do if no one answers
 
 ### Feature Codes (Star Codes)
+
+![Feature codes](screenshots/tenant-feature-codes.png)
 
 Feature codes are dialed star codes that trigger PBX actions. Managed at **Admin → Feature Codes**.
 
@@ -406,6 +436,8 @@ Call flows are multi-state routing switches (e.g., Day/Night mode). Managed at *
 
 ### Time Conditions & Schedules
 
+![Time conditions](screenshots/tenant-time-conditions.png)
+
 Time-based routing that changes destinations based on schedule. Managed at **Admin → Time Conditions**.
 
 - **Schedule**: Days of week, start/end time, timezone
@@ -423,6 +455,8 @@ Can be synced from external sources. Linked to time conditions for automatic hol
 Speed dial groups with assigned extensions/numbers. Dialed via feature code (e.g., `*801`, `*802`).
 
 ### Paging Groups
+
+![Paging groups](screenshots/tenant-paging.png)
 
 Broadcast audio to multiple extensions simultaneously (intercom). Managed at **Admin → Paging Groups**.
 
@@ -462,6 +496,8 @@ Templates for device settings applied to multiple devices. Include early media, 
 
 ### Device Templates
 
+![Device templates](screenshots/tenant-device-templates.png)
+
 Model-specific provisioning templates (Yealink T54W, Polycom VVX, etc.). System-level templates can be copied to tenant level for customization.
 
 ### Auto-Provisioning
@@ -488,6 +524,8 @@ WebRTC and softphone clients register through client registration records. These
 
 ### Voicemail
 
+![Voicemail manager](screenshots/tenant-voicemail.png)
+
 Per-extension voicemail boxes. Managed at **Admin → Voicemail**.
 
 - Custom greeting files
@@ -510,6 +548,8 @@ Two-way SMS/MMS messaging. Managed at **Admin → Messaging**.
 - Per-tenant messaging number assignment
 
 ### Fax
+
+![Fax server](screenshots/tenant-fax.png)
 
 Send and receive faxes via T.38. Managed at **Admin → Fax Server**.
 
@@ -536,6 +576,8 @@ Internal chat rooms and queues. Managed at **Admin → Chat**.
 
 ### CDR (Call Detail Records)
 
+![Call detail records](screenshots/tenant-cdr.png)
+
 Call history with searchable/filterable views. Managed at **Admin → CDR**.
 
 - Filter by date range, caller, destination, duration, direction
@@ -544,6 +586,8 @@ Call history with searchable/filterable views. Managed at **Admin → CDR**.
 - CDRs ingested from FreeSWITCH via `mod_xml_cdr`
 
 ### Reports & Analytics
+
+![Reports](screenshots/tenant-reports.png)
 
 Pre-built reports at **Admin → Reports**:
 
@@ -560,6 +604,8 @@ All reports support date range filtering and CSV export.
 
 ### Operator Panel
 
+![Operator panel](screenshots/tenant-operator-panel.png)
+
 Real-time view of all extensions and their states (idle, ringing, busy, on hold, DND, offline). Available at **Admin → Live Ops → Operator Panel**.
 
 ### Live Operations
@@ -573,6 +619,8 @@ Real-time call monitoring and control:
 
 ### Audit Log
 
+![Audit log](screenshots/tenant-audit-log.png)
+
 Full audit trail of administrative actions. Every create, update, and delete operation is logged with:
 - Timestamp
 - User who performed the action
@@ -582,6 +630,8 @@ Full audit trail of administrative actions. Every create, update, and delete ope
 
 ### System Monitoring
 
+![Infrastructure](screenshots/system-infrastructure.png)
+
 - **System Status**: FreeSWITCH status, ESL connection, database health
 - **System Stats**: Active calls, registrations, uptime
 - **System Logs**: FreeSWITCH console output (live via WebSocket)
@@ -590,6 +640,8 @@ Full audit trail of administrative actions. Every create, update, and delete ope
 ---
 
 ## User Portal
+
+![Softphone](screenshots/portal-softphone.png)
 
 End users access the user portal at `/` after logging in with extension credentials.
 

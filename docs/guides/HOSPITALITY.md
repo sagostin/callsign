@@ -40,6 +40,14 @@ Set `voicemail.pin_from_own_endpoint = skip` on the tagged extensions. The room'
 
 ## Wake-up calls (optional)
 
+**Available today:** the front desk schedules one-time, daily or weekday wake-up calls under *Wake Up Calls* (or the *Hospitality* page), backed by `/api/wakeup-calls`. They are stored in the database and rung by the API's scheduler at the right time in the tenant's time zone, so they survive restarts; a call more than 30 minutes late (FreeSWITCH or the API down) is marked missed instead of ringing at the wrong hour. The guest hears the stock "this is your wake-up call" prompt. Confirmation, retries and escalation below are still design.
+
+| Room status | Wake-up calls |
+|---|---|
+| ![Hospitality room status](../screenshots/tenant-hospitality.png) | ![Wake-up calls](../screenshots/tenant-wake-up-calls.png) |
+
+**Planned:**
+
 - **Module:** turn on `scheduled_calls`.
 - **Set by the front desk or the PMS:** `POST /v1/extensions/{ext}/scheduled-calls` with `purpose: "wakeup"` and `confirm: true`. Set the retries as you like, and an escalation destination such as the front desk.
 - **Set by guests:** add a `schedule.wakeup` feature code, for example `*925`.

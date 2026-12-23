@@ -39,12 +39,13 @@
         </div>
         <div class="vm-details">
           <div class="vm-row">
-            <span class="caller">{{ msg.caller_name || msg.caller_id || 'Unknown' }}</span>
+            <span class="caller">{{ msg.caller_id_name || msg.caller_id_number || 'Unknown' }}</span>
             <span v-if="msg.is_new" class="new-tag">Unread</span>
           </div>
           <div class="vm-meta">
-            {{ formatDate(msg.created_at) }} • {{ formatDuration(msg.duration) }}
+            <span v-if="msg.caller_id_name && msg.caller_id_number">{{ msg.caller_id_number }} • </span>{{ formatDate(msg.recorded_at || msg.created_at) }} • {{ formatDuration(msg.duration) }}
           </div>
+          <p v-if="msg.transcription" class="vm-transcript">{{ msg.transcription }}</p>
         </div>
         <div class="vm-actions">
           <button 
@@ -275,6 +276,14 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.vm-transcript {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  max-width: 72ch;
+}
+
 .view-container { padding: 8px 0; }
 .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
 .page-header h2 { font-size: 20px; font-weight: 700; color: var(--text-primary); }

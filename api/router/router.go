@@ -731,6 +731,15 @@ func (r *Router) Init() {
 	hospitality.Post("/rooms/:id/checkout", r.Handler.CheckOutGuest)
 	hospitality.Post("/rooms/:id/wakeup", r.Handler.ScheduleWakeupCall)
 
+	// Wake-up calls (stored and rung by services/wakeup)
+	wakeups := tenantScoped.Group("/wakeup-calls")
+	wakeups.Get("/", r.Handler.ListWakeupCalls)
+	wakeups.Post("/", r.Handler.CreateWakeupCall)
+	wakeups.Get("/:id", r.Handler.GetWakeupCall)
+	wakeups.Put("/:id", r.Handler.UpdateWakeupCall)
+	wakeups.Delete("/:id", r.Handler.DeleteWakeupCall)
+	wakeups.Post("/:id/cancel", r.Handler.CancelWakeupCall)
+
 	// Call Broadcast Campaigns
 	broadcast := tenantScoped.Group("/broadcast")
 	broadcast.Get("/", r.Handler.ListBroadcasts)

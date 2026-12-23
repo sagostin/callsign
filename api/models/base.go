@@ -187,6 +187,7 @@ func AutoMigrate(db *gorm.DB) error {
 		// Used by handlers and services but previously never migrated
 		&CallBlock{},
 		&HotelRoom{},
+		&WakeupCall{},
 		&MissedCallRecord{},
 		&EmailTemplate{},
 		&QueueCallback{},

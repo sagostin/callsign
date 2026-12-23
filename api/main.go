@@ -23,6 +23,7 @@ import (
 	"callsign/services/logging"
 	"callsign/services/security"
 	"callsign/services/tts"
+	"callsign/services/wakeup"
 	"callsign/utils/egress"
 	"fmt"
 	"os"
@@ -311,6 +312,9 @@ func main() {
 	// Email to fax: fax boxes' mailboxes are checked every minute.
 	stopMail := make(chan struct{})
 	go (&emailfax.Poller{DB: db, Mailer: emailService, Render: render.New()}).Run(stopMail)
+
+	// Wake-up calls: due calls are rung every few seconds.
+	go (&wakeup.Scheduler{DB: db, Dialer: eslManager}).Run(stopMail)
 
 	// Graceful shutdown handling
 	quit := make(chan os.Signal, 1)
