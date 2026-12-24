@@ -7,6 +7,7 @@ import (
 
 	"callsign/config"
 	"callsign/middleware"
+	"callsign/models"
 
 	"github.com/gofiber/fiber/v2"
 	fiberws "github.com/gofiber/websocket/v2"
@@ -34,6 +35,7 @@ type NotificationClient struct {
 	userID        uint
 	tenantID      uint
 	role          string
+	extensionID   uint // the extension the user is, if any
 	mu            sync.Mutex
 }
 
@@ -140,6 +142,37 @@ func (m *NotificationManager) BroadcastToUser(userID uint, msg NotificationMessa
 	}
 }
 
+// NotifyInbox sends a texting inbox update to the tenant's admins and to
+// the given extensions (a number's members), and to no one else.
+func (m *NotificationManager) NotifyInbox(tenantID uint, members []uint, kind string, data map[string]interface{}) {
+	msg := NotificationMessage{Type: "inbox_" + kind, Data: data, Timestamp: time.Now().Format(time.RFC3339)}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for client := range m.clients {
+		if inboxAudience(client, tenantID, members) {
+			select {
+			case client.send <- msg:
+			default: // skip slow clients
+			}
+		}
+	}
+}
+
+func inboxAudience(c *NotificationClient, tenantID uint, members []uint) bool {
+	if !c.authenticated || c.tenantID != tenantID {
+		return false
+	}
+	if c.role == string(models.RoleTenantAdmin) || c.role == string(models.RoleSystemAdmin) {
+		return true
+	}
+	for _, id := range members {
+		if c.extensionID != 0 && id == c.extensionID {
+			return true
+		}
+	}
+	return false
+}
+
 // ValidateToken validates a JWT token and returns claims
 func (m *NotificationManager) ValidateToken(tokenString string) (*middleware.Claims, error) {
 	token, err := jwt.ParseWithClaims(tokenString, &middleware.Claims{}, func(token *jwt.Token) (interface{}, error) {
@@ -196,6 +229,9 @@ func (h *Handler) NotificationWebSocket(c *fiber.Ctx) error {
 					client.tenantID = *claims.TenantID
 				}
 				client.role = string(claims.Role)
+				if claims.ExtensionID != nil {
+					client.extensionID = *claims.ExtensionID
+				}
 				client.mu.Unlock()
 
 				client.send <- NotificationMessage{
@@ -312,6 +348,9 @@ func (c *NotificationClient) notificationReadPump() {
 				c.tenantID = *claims.TenantID
 			}
 			c.role = string(claims.Role)
+			if claims.ExtensionID != nil {
+				c.extensionID = *claims.ExtensionID
+			}
 			c.mu.Unlock()
 
 			c.send <- NotificationMessage{

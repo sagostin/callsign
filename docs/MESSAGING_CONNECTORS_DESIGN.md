@@ -200,7 +200,7 @@ The `callsign_http` connector follows 3.1–3.4, with these differences:
 
 **Numbers screen, per DID:**
 - SMS on or off, and the connector it uses (inherited, shown as "System default: Telnyx").
-- Mode (shared or dedicated), and delivery (inbox, webhook or both).
+- Mode (a shared inbox with its members, or a personal number with its owner: see [SHARED_INBOX_DESIGN.md](SHARED_INBOX_DESIGN.md)), and delivery (inbox, webhook or both).
 - Campaign ID.
 
 ## 6. Order of work

@@ -26,6 +26,9 @@ type Manager struct {
 	// Email sends inbound texts to numbers set to email them (tenant
 	// SMTP when the tenant has its own). Nil: no email.
 	Email *email.Service
+	// Inbox sends live inbox updates to those who may see them. Nil:
+	// none.
+	Inbox InboxNotifier
 }
 
 // NewManager creates a new messaging manager
@@ -326,20 +329,18 @@ func (m *Manager) routeSharedSMS(ref *models.MessageEvent, connectorID, tenantID
 		"status":          "open",
 	})
 
-	// Broadcast via WebSocket — visible to ALL users in tenant
-	if m.Hub != nil {
-		m.Hub.BroadcastToTenant(tenantID, websocket.EventChat, "new_message", map[string]interface{}{
-			"thread_id":    thread.ID,
-			"message_id":   msg.ID,
-			"sender_name":  senderName,
-			"sender_type":  "contact",
-			"body":         body,
-			"channel":      "sms",
-			"is_group_sms": true,
-			"from":         fromNumber,
-			"to":           toNumber,
-		})
-	}
+	// Live update, to the tenant's admins and the number's members.
+	m.notifyInbox(tenantID, toNumber, "new_message", map[string]interface{}{
+		"thread_id":    thread.ID,
+		"message_id":   msg.ID,
+		"sender_name":  senderName,
+		"sender_type":  "contact",
+		"body":         body,
+		"channel":      "sms",
+		"is_group_sms": true,
+		"from":         fromNumber,
+		"to":           toNumber,
+	})
 
 	return nil
 }
@@ -402,19 +403,17 @@ func (m *Manager) routeDedicatedSMS(ref *models.MessageEvent, connectorID, tenan
 		"unread_count": gorm.Expr("unread_count + 1"),
 	})
 
-	// Broadcast via WebSocket — only to the specific user's tenant (they filter by extension)
-	if m.Hub != nil {
-		m.Hub.NotifySMS(tenantID, map[string]interface{}{
-			"conversation_id": conv.ID,
-			"message_id":      smsMsg.ID,
-			"extension_id":    assignment.ExtensionID,
-			"from":            fromNumber,
-			"to":              dest.DestinationNumber,
-			"body":            body,
-			"sender_name":     senderName,
-			"direction":       "inbound",
-		})
-	}
+	// Live update, to the tenant's admins and the number's owner.
+	m.notifyInbox(tenantID, dest.DestinationNumber, "new_message", map[string]interface{}{
+		"conversation_id": conv.ID,
+		"message_id":      smsMsg.ID,
+		"extension_id":    assignment.ExtensionID,
+		"from":            fromNumber,
+		"to":              dest.DestinationNumber,
+		"body":            body,
+		"sender_name":     senderName,
+		"direction":       "inbound",
+	})
 
 	return nil
 }

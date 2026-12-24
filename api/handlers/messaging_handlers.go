@@ -23,12 +23,41 @@ import (
 // Messaging (SMS/MMS)
 // =====================
 
+// inboxViewer is who's asking: the tenant's admins see every texting
+// number; anyone else only the numbers they're a member of.
+func (h *Handler) inboxViewer(c *fiber.Ctx) messaging.Viewer {
+	if r := middleware.GetRole(c); r == models.RoleTenantAdmin || r == models.RoleSystemAdmin {
+		return messaging.Viewer{Admin: true}
+	}
+	if ext := middleware.GetExtensionID(c); ext != 0 {
+		return messaging.Viewer{ExtensionID: ext}
+	}
+	var u models.User
+	if id := middleware.GetUserID(c); id != 0 && h.DB.Select("extension_id").First(&u, id).Error == nil && u.ExtensionID != nil {
+		return messaging.Viewer{ExtensionID: *u.ExtensionID}
+	}
+	return messaging.Viewer{}
+}
+
+// visibleTo limits a query on threads or conversations (with a
+// local_number column) to the numbers the viewer may see.
+func (h *Handler) visibleTo(q *gorm.DB, c *fiber.Ctx, tenantID uint) *gorm.DB {
+	all, numbers := messaging.VisibleNumbers(h.DB, h.inboxViewer(c), tenantID)
+	if all {
+		return q
+	}
+	if len(numbers) == 0 {
+		return q.Where("1 = 0")
+	}
+	return q.Where("local_number IN ?", numbers)
+}
+
 func (h *Handler) ListConversations(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
 	var conversations []models.Conversation
-	h.DB.Where("tenant_id = ?", tenantID).
-		Order("last_message_at DESC").
+	h.visibleTo(h.DB.Where("tenant_id = ?", tenantID), c, tenantID).
+		Order("last_message DESC").
 		Limit(50).
 		Find(&conversations)
 
@@ -44,6 +73,9 @@ func (h *Handler) GetConversation(c *fiber.Ctx) error {
 		Preload("Messages").
 		First(&conversation).Error; err != nil {
 		h.logWarn("MESSAGING", "GetConversation: Conversation not found", h.reqFields(c, nil))
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conversation not found"})
+	}
+	if !messaging.CanSee(h.DB, h.inboxViewer(c), tenantID, conversation.LocalNumber) {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conversation not found"})
 	}
 
@@ -65,7 +97,8 @@ func (h *Handler) SendMessage(c *fiber.Ctx) error {
 	var conv *models.Conversation
 	if req.ConversationID != 0 {
 		var cv models.Conversation
-		if err := h.DB.Where("id = ? AND tenant_id = ?", req.ConversationID, tenantID).First(&cv).Error; err != nil {
+		if err := h.DB.Where("id = ? AND tenant_id = ?", req.ConversationID, tenantID).First(&cv).Error; err != nil ||
+			!messaging.CanSee(h.DB, h.inboxViewer(c), tenantID, cv.LocalNumber) {
 			return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conversation not found"})
 		}
 		conv, req.From, req.To = &cv, cv.LocalNumber, cv.RemoteNumber
@@ -83,7 +116,7 @@ func (h *Handler) SendMessage(c *fiber.Ctx) error {
 	if errors.Is(err, messaging.ErrNoConnector) {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "No messaging connector can send from this number. Ask your provider to set one up."})
 	}
-	if err != nil {
+	if err != nil || !messaging.CanSee(h.DB, h.inboxViewer(c), tenantID, dest.DestinationNumber) {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Send from one of this tenant's SMS numbers"})
 	}
 	if err := h.MsgManager.CheckSend(tenantID, dest.DestinationNumber, req.To); err != nil {
@@ -501,6 +534,14 @@ func (h *Handler) ListChatThreads(c *fiber.Ctx) error {
 	status := c.Query("status", "open")
 
 	query := h.DB.Where("tenant_id = ?", tenantID)
+	// Texting threads only on numbers the viewer may see.
+	if v := h.inboxViewer(c); !v.Admin {
+		_, numbers := messaging.VisibleNumbers(h.DB, v, tenantID)
+		if len(numbers) == 0 {
+			numbers = []string{""}
+		}
+		query = query.Where("channel NOT IN ? OR local_number IN ?", []string{models.ChannelSMS, models.ChannelMMS}, numbers)
+	}
 	if channel != "" {
 		query = query.Where("channel = ?", channel)
 	}
@@ -513,15 +554,25 @@ func (h *Handler) ListChatThreads(c *fiber.Ctx) error {
 	return c.JSON(threads)
 }
 
+// CreateChatThread starts an internal thread. Texting threads start with
+// a text (or an inbound one), so they can't be made here, and nothing
+// else in the body is taken on trust.
 func (h *Handler) CreateChatThread(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
-	var thread models.ChatThread
-	if err := c.BodyParser(&thread); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	var in struct {
+		Subject string `json:"subject"`
+		Channel string `json:"channel"`
 	}
-
-	thread.TenantID = tenantID
+	if err := c.BodyParser(&in); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+	switch in.Channel {
+	case "", models.ChannelInternal:
+	default:
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Only internal threads can be started here"})
+	}
+	thread := models.ChatThread{TenantID: tenantID, Channel: models.ChannelInternal, Subject: strings.TrimSpace(in.Subject), Status: "open"}
 
 	if err := h.DB.Create(&thread).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
@@ -544,8 +595,20 @@ func (h *Handler) GetChatThread(c *fiber.Ctx) error {
 		h.logWarn("MESSAGING", "GetChatThread: Thread not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Thread not found"})
 	}
+	if !h.canSeeThread(c, &thread) {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Thread not found"})
+	}
 
 	return c.JSON(thread)
+}
+
+// canSeeThread: texting threads by their number's members; other
+// threads as before.
+func (h *Handler) canSeeThread(c *fiber.Ctx, t *models.ChatThread) bool {
+	if t.Channel != models.ChannelSMS && t.Channel != models.ChannelMMS {
+		return true
+	}
+	return messaging.CanSee(h.DB, h.inboxViewer(c), t.TenantID, t.LocalNumber)
 }
 
 func (h *Handler) SendChatMessage(c *fiber.Ctx) error {
@@ -557,6 +620,9 @@ func (h *Handler) SendChatMessage(c *fiber.Ctx) error {
 	var thread models.ChatThread
 	if err := h.DB.Where("id = ? AND tenant_id = ?", threadID, tenantID).First(&thread).Error; err != nil {
 		h.logWarn("MESSAGING", "SendChatMessage: Thread not found", h.reqFields(c, nil))
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Thread not found"})
+	}
+	if !h.canSeeThread(c, &thread) {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Thread not found"})
 	}
 
