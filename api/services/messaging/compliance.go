@@ -173,7 +173,8 @@ func UsageOf(db *gorm.DB, tenantID uint, now time.Time) TextUsage {
 	month := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, local.Location())
 	count := func(since time.Time) int {
 		var n int64
-		db.Model(&models.MessageQueueItem{}).Where("tenant_id = ? AND created_at >= ? AND auto_reply = ?", tenantID, since, false).Count(&n)
+		// UTC bounds: the tenant's zone only picks where the day starts.
+		db.Model(&models.MessageQueueItem{}).Where("tenant_id = ? AND created_at >= ? AND auto_reply = ?", tenantID, since.UTC(), false).Count(&n)
 		return int(n)
 	}
 	u.Minute, u.Day, u.Month = count(now.Add(-time.Minute)), count(day), count(month)

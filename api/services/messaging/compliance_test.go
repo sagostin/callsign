@@ -180,7 +180,7 @@ func TestTextLimits(t *testing.T) {
 		t.Fatalf("the HELP reply counted toward the plan: %d today", u.Day)
 	}
 	// Yesterday's texts count for the month, not for today.
-	m.DB.Model(&models.MessageQueueItem{}).Where("1 = 1").Update("created_at", time.Now().Add(-26*time.Hour))
+	m.DB.Model(&models.MessageQueueItem{}).Where("1 = 1").Update("created_at", time.Now().UTC().Add(-26*time.Hour))
 	if time.Now().In(models.TenantLocation(m.DB, 1)).Day() > 2 {
 		for i := 0; i < 2; i++ { // 3 so far this month (the HELP reply doesn't count)
 			if err := send("+15125559001"); err != nil {
