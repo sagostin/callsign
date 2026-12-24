@@ -212,6 +212,8 @@ func (r *Router) Init() {
 	keyed.Get("/extensions/:ext", middleware.RequireScope("extensions:read"), r.Handler.V1GetExtension)
 	keyed.Patch("/extensions/:ext", middleware.RequireScope("extensions:rename"), r.Handler.V1RenameExtension)
 	keyed.Post("/extensions/:ext/reset", r.Handler.V1ResetExtension) // checks the scopes its options need
+	keyed.Get("/events", middleware.RequireScope("events:read"), r.Handler.V1ListEvents)
+	keyed.Get("/events/stream", middleware.RequireScope("events:read"), r.Handler.V1StreamEvents)
 	keyed.Get("/voicemail/:mailbox", middleware.RequireScope("voicemail:manage"), r.Handler.V1GetMailbox)
 	keyed.Delete("/voicemail/:mailbox/messages", middleware.RequireScope("voicemail:manage"), r.Handler.V1ClearMailbox)
 	keyed.Put("/voicemail/:mailbox/pin", middleware.RequireScope("voicemail:manage"), r.Handler.V1SetMailboxPIN)

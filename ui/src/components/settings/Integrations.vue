@@ -140,9 +140,9 @@
       <div class="ig-bar">
         <div>
           <h4 id="ig-sub-title" class="ig-title">Subscriptions</h4>
-          <p class="ig-intro">Which events go to which connector. Each event is retried for 24 hours until your system answers 2xx.</p>
+          <p class="ig-intro">Which events go to which connector, retried for 24 hours until your system answers 2xx. Or keep them in a feed that an API key reads, for a system that can't take webhooks.</p>
         </div>
-        <button v-if="!subForm && connectors.length" class="btn btn-secondary btn-sm" type="button" @click="startSubscription()">
+        <button v-if="!subForm" class="btn btn-secondary btn-sm" type="button" @click="startSubscription()">
           <PlusIcon class="ig-btn-icon" aria-hidden="true" /> New subscription
         </button>
       </div>
@@ -153,17 +153,36 @@
             <span class="ff-label">Name <span class="ff-opt">optional</span></span>
             <input v-model="subForm.name" class="input-field" maxlength="100" placeholder="Texts to the guest app" />
           </label>
-          <label class="ff">
-            <span class="ff-label">Connector</span>
-            <select v-model.number="subForm.connector_id" class="input-field">
-              <option v-for="c in connectors" :key="c.id" :value="c.id">{{ c.name }}</option>
-            </select>
-          </label>
-          <label class="ff ff--full">
-            <span class="ff-label">Path <span class="ff-opt">optional</span></span>
-            <input v-model="subForm.path" class="input-field mono" placeholder="/events/sms" />
-            <span class="ff-hint">Added to the connector's URL: {{ joined(subForm) }}</span>
-          </label>
+          <fieldset class="ff ff--full ig-fieldset">
+            <legend class="ff-label">Delivery</legend>
+            <label class="form-check">
+              <input type="radio" :value="false" v-model="subForm.pull" :disabled="!connectors.length" />
+              <span class="form-check-text">
+                <span class="form-check-title">Send to a connector</span>
+                <span class="form-check-desc">{{ connectors.length ? 'CallSign posts each event to your system.' : 'Make a connector first.' }}</span>
+              </span>
+            </label>
+            <label class="form-check">
+              <input type="radio" :value="true" v-model="subForm.pull" />
+              <span class="form-check-text">
+                <span class="form-check-title">Keep for an API key to read</span>
+                <span class="form-check-desc">Your system fetches the events from <code class="ig-type">GET /v1/events</code> or a live stream, with a key that has "Read event feeds". Events are kept for 14 days.</span>
+              </span>
+            </label>
+          </fieldset>
+          <template v-if="!subForm.pull">
+            <label class="ff">
+              <span class="ff-label">Connector</span>
+              <select v-model.number="subForm.connector_id" class="input-field">
+                <option v-for="c in connectors" :key="c.id" :value="c.id">{{ c.name }}</option>
+              </select>
+            </label>
+            <label class="ff">
+              <span class="ff-label">Path <span class="ff-opt">optional</span></span>
+              <input v-model="subForm.path" class="input-field mono" placeholder="/events/sms" />
+              <span class="ff-hint">Added to the connector's URL: {{ joined(subForm) }}</span>
+            </label>
+          </template>
           <fieldset class="ff ff--full ig-fieldset">
             <legend class="ff-label">Events</legend>
             <template v-for="fam in families" :key="fam.key">
@@ -231,7 +250,7 @@
       </section>
 
       <p v-if="loaded && !subscriptions.length && !subForm" class="ig-empty">
-        {{ connectors.length ? 'No subscriptions yet.' : 'Make a connector first.' }}
+        No subscriptions yet.
       </p>
       <ul v-if="subscriptions.length" class="ig-list">
         <li v-for="s in subscriptions" :key="s.id" class="ig-item">
@@ -244,16 +263,21 @@
             </div>
             <div class="ig-meta">
               <span v-if="s.name">{{ s.events.join(', ') }}</span>
-              <span>To {{ connectorName(s.connector_id) }}{{ s.path ? ' ' + s.path : '' }}</span>
+              <span v-if="s.pull">Read with an API key · {{ s.last_read_at ? 'last read ' + when(s.last_read_at) : 'not read yet' }}</span>
+              <span v-else>To {{ connectorName(s.connector_id) }}{{ s.path ? ' ' + s.path : '' }}</span>
               <span>{{ s.numbers?.length ? s.numbers.join(', ') : 'All numbers' }}</span>
               <span v-if="s.external_calls_only">Outside calls only</span>
+            </div>
+            <div v-if="s.pull" class="ig-meta">
+              <span>Feed id <code class="ig-type">{{ s.uuid }}</code></span>
             </div>
             <div v-if="s.disabled_reason" class="ig-meta ig-reason">
               {{ s.disabled_reason }} ({{ when(s.disabled_at) }}). Fix the receiver, then turn it back on.
             </div>
           </div>
           <div class="ig-actions">
-            <button class="ig-link" type="button" @click="showLog(s)">Deliveries</button>
+            <button v-if="s.pull" class="ig-link" type="button" @click="copyId(s)">{{ copiedSub === s.id ? 'Copied' : 'Copy id' }}</button>
+            <button v-else class="ig-link" type="button" @click="showLog(s)">Deliveries</button>
             <button class="ig-link" type="button" @click="startSubscription(s)">Edit</button>
             <button class="ig-link danger" type="button" @click="removeSubscription(s)">Delete</button>
           </div>
@@ -271,7 +295,7 @@
         <div class="ig-filters">
           <select v-model="logSub" class="input-field" aria-label="Subscription" @change="loadLog">
             <option :value="0">All subscriptions</option>
-            <option v-for="s in subscriptions" :key="s.id" :value="s.id">{{ s.name || s.events.join(', ') }}</option>
+            <option v-for="s in subscriptions.filter(x => !x.pull)" :key="s.id" :value="s.id">{{ s.name || s.events.join(', ') }}</option>
           </select>
           <select v-model="logStatus" class="input-field" aria-label="Status" @change="loadLog">
             <option value="">Any status</option>
@@ -503,6 +527,14 @@ const removeConnector = async (c) => {
 }
 
 // ---- subscriptions ----
+const copiedSub = ref(0)
+const copyId = async (s) => {
+  try {
+    await navigator.clipboard.writeText(s.uuid)
+    copiedSub.value = s.id
+    setTimeout(() => { if (copiedSub.value === s.id) copiedSub.value = 0 }, 2000)
+  } catch { /* the id is on screen to copy by hand */ }
+}
 const startSubscription = (s) => {
   subError.value = ''
   connForm.value = null
@@ -513,11 +545,11 @@ const startSubscription = (s) => {
     for (const fam of families.value) {
       if (fam.types.length === 1 && events.includes(fam.types[0].type) && !fams.includes(fam.key)) fams.push(fam.key)
     }
-    subForm.value = { id: s.id, name: s.name, connector_id: s.connector_id, path: s.path, families: fams,
+    subForm.value = { id: s.id, name: s.name, pull: !!s.pull, connector_id: s.connector_id || connectors.value[0]?.id, path: s.path, families: fams,
       events: events.filter(e => !fams.includes(e.split('.')[0])), limitNumbers: !!s.numbers?.length,
       numbers: [...(s.numbers || [])], enabled: s.enabled, external_calls_only: !!s.external_calls_only }
   } else {
-    subForm.value = { id: null, name: '', connector_id: connectors.value[0]?.id, path: '', families: [], events: [],
+    subForm.value = { id: null, name: '', pull: !connectors.value.length, connector_id: connectors.value[0]?.id, path: '', families: [], events: [],
       limitNumbers: false, numbers: [], enabled: true, external_calls_only: false }
   }
 }
@@ -529,7 +561,7 @@ const saveSubscription = async () => {
   if (f.limitNumbers && !f.numbers.length) { subError.value = 'Choose at least one number, or take all of them'; return }
   saving.value = true
   subError.value = ''
-  const body = { name: f.name, connector_id: f.connector_id, path: f.path, events, numbers: f.limitNumbers ? f.numbers : [],
+  const body = { name: f.name, pull: f.pull, ...(f.pull ? {} : { connector_id: f.connector_id, path: f.path }), events, numbers: f.limitNumbers ? f.numbers : [],
     enabled: f.enabled, external_calls_only: takesCalls(f) && f.external_calls_only }
   try {
     if (f.id) await tenantSettingsAPI.updateSubscription(f.id, body)

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -172,5 +173,26 @@ func TestIntegrationHandlers(t *testing.T) {
 	if st != 200 || !strings.Contains(string(raw), `"ok":true`) || strings.Contains(string(raw), "tok-1") || got == nil ||
 		got.URL.Path != "/ping" || got.Header.Get("Authorization") != "Bearer tok-1" || got.Header.Get("CallSign-Signature") == "" {
 		t.Fatalf("test send: %d %s", st, raw)
+	}
+}
+
+// A pull subscription needs no connector; switching one to push needs one.
+func TestPullSubscriptions(t *testing.T) {
+	db := newTestDB(t, &models.Connector{}, &models.EventSubscription{}, &models.EventOutbox{}, &models.EventDelivery{})
+	h := &Handler{DB: db, Config: &config.Config{}}
+	a := tenantApp(1)
+	a.Post("/subscriptions", h.CreateSubscription)
+	a.Put("/subscriptions/:id", h.UpdateSubscription)
+	if st, raw := doJSON(t, a, "POST", "/subscriptions", `{"events":["cdr.created"]}`); st != 400 {
+		t.Fatalf("push with no connector: %d %s", st, raw)
+	}
+	st, raw := doJSON(t, a, "POST", "/subscriptions", `{"events":["cdr.created"],"pull":true,"connector_id":99,"path":"/x"}`)
+	var s models.EventSubscription
+	json.Unmarshal(raw, &s)
+	if st != 201 || !s.Pull || s.ConnectorID != 0 || s.Path != "" {
+		t.Fatalf("pull: %d %s", st, raw)
+	}
+	if st, raw = doJSON(t, a, "PUT", "/subscriptions/"+strconv.Itoa(int(s.ID)), `{"pull":false}`); st != 400 {
+		t.Fatalf("to push with no connector: %d %s", st, raw)
 	}
 }

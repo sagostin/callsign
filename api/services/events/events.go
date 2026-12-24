@@ -201,7 +201,7 @@ func Queue(db *gorm.DB, tenantID, connectorID uint, path, typ string, data inter
 	}
 	now := time.Now()
 	err = db.Transaction(func(tx *gorm.DB) error {
-		row := models.EventOutbox{EventID: env.ID, TenantID: tenantID, Type: typ, Sequence: 1, Envelope: string(body), FannedOut: true}
+		row := models.EventOutbox{EventID: env.ID, TenantID: tenantID, Type: typ, Sequence: 1, Envelope: string(body), FannedOut: true, Direct: true}
 		if err := tx.Create(&row).Error; err != nil {
 			return err
 		}
@@ -222,7 +222,7 @@ func Call(db *gorm.DB, tenantID uint, c *models.Connector, path, typ string, dat
 	}
 	now := time.Now()
 	r := Post(c, Request{Path: path, Body: body, EventID: env.ID, EventType: typ, Attempt: 1, Timeout: timeout}, now)
-	row := models.EventOutbox{EventID: env.ID, TenantID: tenantID, Type: typ, Sequence: 1, Envelope: string(body), FannedOut: true}
+	row := models.EventOutbox{EventID: env.ID, TenantID: tenantID, Type: typ, Sequence: 1, Envelope: string(body), FannedOut: true, Direct: true}
 	if db.Create(&row).Error == nil {
 		d := models.EventDelivery{TenantID: tenantID, OutboxID: row.ID, ConnectorID: c.ID, Path: path, EventID: env.ID,
 			EventType: typ, Status: models.DeliveryDead, Attempts: 1, GiveUpAt: now, LastAttemptAt: &now,

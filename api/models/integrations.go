@@ -72,6 +72,12 @@ type EventSubscription struct {
 	// tenant's own extensions.
 	ExternalCallsOnly bool `json:"external_calls_only"`
 
+	// Pull: nothing is sent; an API key with events:read reads the events
+	// from GET /v1/events or its stream. ConnectorID is 0.
+	Pull bool `json:"pull"`
+	// LastReadAt is when the pull feed was last read (roughly).
+	LastReadAt *time.Time `json:"last_read_at,omitempty"`
+
 	Enabled bool `json:"enabled" gorm:"default:true"`
 
 	// Health: after MaxConsecutiveDead dead deliveries in a row, or a 410
@@ -104,6 +110,9 @@ type EventOutbox struct {
 	Internal  bool     // a call between the tenant's own extensions
 	Envelope  string   `gorm:"type:text;not null"` // the JSON sent
 	FannedOut bool     `gorm:"index"`
+	// Direct: sent to one connector (a feature code's request), not
+	// published, so no feed reads it.
+	Direct bool
 }
 
 // Delivery statuses.
@@ -143,4 +152,15 @@ type EventDelivery struct {
 	LastResponse  string     `json:"last_response,omitempty"` // first 1 KB
 	LastMS        int        `json:"last_ms,omitempty"`
 	DeliveredAt   *time.Time `json:"delivered_at,omitempty"`
+}
+
+// migrateOutboxDirect marks the feature-code requests queued before
+// Direct existed, so pull feeds don't show them.
+func migrateOutboxDirect(db *gorm.DB) error {
+	return RunOnce(db, "event_outbox_direct_v1", func(tx *gorm.DB) error {
+		if !tx.Migrator().HasTable(&EventOutbox{}) {
+			return nil
+		}
+		return tx.Model(&EventOutbox{}).Where("type = ?", "feature_code.request").Update("direct", true).Error
+	})
 }

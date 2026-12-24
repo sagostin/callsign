@@ -60,6 +60,8 @@ The room's own phone then reaches its messages without a PIN, and any other phon
 - The voicemail calls are also available on their own: `GET /v1/voicemail/{mailbox}`, `DELETE …/messages`, `PUT …/pin` and `DELETE …/greeting`.
 - The full reference is the *API reference (OpenAPI)* link on the API keys page.
 
+**A PMS that can't take webhooks** (behind the hotel's firewall, say): create a subscription with *Keep for an API key to read* instead of a connector, and give the PMS a key with `events:read` (one without the extension tag limit). It then fetches the events with `GET /v1/events?subscription=<id>&after=<cursor>&wait=30`, or keeps `GET /v1/events/stream` open. Events wait there for 14 days.
+
 **PMS systems that don't speak REST:** many use an older interface protocol. Run a small bridge between that protocol and the API; it isn't part of CallSign.
 
 ## Call billing (optional)
