@@ -21,6 +21,8 @@ import (
 	"callsign/config"
 	"callsign/services/encryption"
 
+	"filippo.io/age"
+
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -38,6 +40,8 @@ type Restorer struct {
 	OtherUsers  func(ctx context.Context) (int, error)                                      // other connections to the database
 
 	Cipher *encryption.Manager // the server's key; nil without one
+
+	Identities []age.Identity // age private keys, for an encrypted off-site copy
 }
 
 // NewRestorer is the restorer with the API's settings.
@@ -255,14 +259,34 @@ func safeName(name string) bool {
 	return clean == name && clean != ".." && !strings.HasPrefix(clean, "../")
 }
 
-// eachEntry reads an archive's entries in order.
-func eachEntry(archive string, fn func(h *tar.Header, r io.Reader) error) error {
+// ErrNeedIdentity: the archive is age-encrypted and no private key was
+// given.
+var ErrNeedIdentity = errors.New("the archive is encrypted (age): pass the private key file with --identity")
+
+// ageHeader starts every age-encrypted file.
+const ageHeader = "age-encryption.org/v1\n"
+
+// eachEntry reads an archive's entries in order, decrypting it first if
+// it's an age-encrypted off-site copy.
+func eachEntry(archive string, ids []age.Identity, fn func(h *tar.Header, r io.Reader) error) error {
 	f, err := os.Open(archive)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	zr, err := zstd.NewReader(f)
+	br := bufio.NewReader(f)
+	var src io.Reader = br
+	if head, _ := br.Peek(len(ageHeader)); string(head) == ageHeader {
+		if len(ids) == 0 {
+			return ErrNeedIdentity
+		}
+		dr, err := age.Decrypt(br, ids...)
+		if err != nil {
+			return fmt.Errorf("can't decrypt the archive: %w", err)
+		}
+		src = dr
+	}
+	zr, err := zstd.NewReader(src)
 	if err != nil {
 		return fmt.Errorf("not a CallSign backup (zstd): %w", err)
 	}
@@ -301,7 +325,7 @@ func (rs *Restorer) Check(ctx context.Context, archive string) (*Report, error) 
 	dump.Chmod(0o600)
 	rep.dump = dump.Name()
 
-	err = eachEntry(archive, func(h *tar.Header, r io.Reader) error {
+	err = eachEntry(archive, rs.Identities, func(h *tar.Header, r io.Reader) error {
 		if h.Typeflag != tar.TypeReg {
 			rep.problem("%s isn't a plain file", h.Name)
 			return nil
@@ -459,7 +483,7 @@ func (rs *Restorer) Restore(ctx context.Context, rep *Report, force bool, progre
 	for _, f := range rep.man.Files {
 		sums[f.Path] = f
 	}
-	err = eachEntry(rep.Archive, func(h *tar.Header, r io.Reader) error {
+	err = eachEntry(rep.Archive, rs.Identities, func(h *tar.Header, r io.Reader) error {
 		parts := strings.SplitN(h.Name, "/", 3)
 		if len(parts) != 3 || parts[0] != "files" || !safeName(h.Name) {
 			return nil

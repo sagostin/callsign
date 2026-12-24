@@ -983,6 +983,8 @@ export const systemAPI = {
     updateBackupSettings: (data) => api.put('/system/backups/settings', data),
     backupDownloadLink: (id) => api.post(`/system/backups/${id}/link`),
     deleteBackup: (id) => api.delete(`/system/backups/${id}`),
+    testBackupOffsite: (data) => api.post('/system/backups/offsite/test', data),
+    uploadBackup: (id) => api.post(`/system/backups/${id}/upload`),
     banIP: (data) => api.post('/system/security/banned-ips', data),
     unbanIP: (ip) => api.delete(`/system/security/banned-ips/${encodeURIComponent(ip)}`),
 

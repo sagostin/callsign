@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"callsign/models"
@@ -44,17 +46,55 @@ func (h *Handler) ListBackups(c *fiber.Ctx) error {
 		free = backup.FreeBytes(filepath.Dir(h.Backups.Dir))
 	}
 	zone, _ := backupNow().Zone() // the schedule's hour is server time
-	return c.JSON(fiber.Map{"data": list, "settings": backup.Settings(h.DB), "running": h.Backups.Running(),
+	set := backup.Settings(h.DB)
+	return c.JSON(fiber.Map{"data": list, "settings": set, "s3_secret_set": set.S3SecretKey != "", "running": h.Backups.Running(),
 		"folder": h.Backups.Dir, "free_bytes": free, "server_time_zone": zone})
+}
+
+// backupSettingsRequest is the schedule as sent: the secret key only
+// when it changes (it's never sent back).
+type backupSettingsRequest struct {
+	models.BackupSettings
+	S3SecretKey *string `json:"s3_secret_key"`
+}
+
+// backupSettingsFrom reads the request onto the stored settings: an empty
+// or absent secret key keeps the stored one.
+func (h *Handler) backupSettingsFrom(c *fiber.Ctx) (models.BackupSettings, error) {
+	var req backupSettingsRequest
+	if err := c.BodyParser(&req); err != nil {
+		return models.BackupSettings{}, err
+	}
+	set := req.BackupSettings
+	set.ID = 1
+	set.S3Endpoint, set.S3Bucket = strings.TrimSpace(set.S3Endpoint), strings.TrimSpace(set.S3Bucket)
+	set.S3AccessKey, set.S3Region = strings.TrimSpace(set.S3AccessKey), strings.TrimSpace(set.S3Region)
+	set.S3SecretKey = backup.Settings(h.DB).S3SecretKey
+	if req.S3SecretKey != nil && strings.TrimSpace(*req.S3SecretKey) != "" {
+		set.S3SecretKey = models.SealSecret(strings.TrimSpace(*req.S3SecretKey))
+	}
+	return set, nil
 }
 
 // UpdateBackupSettings: PUT /api/system/backups/settings
 func (h *Handler) UpdateBackupSettings(c *fiber.Ctx) error {
-	var req models.BackupSettings
-	if err := c.BodyParser(&req); err != nil {
+	req, err := h.backupSettingsFrom(c)
+	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
+	if req.OffsiteKeep == 0 {
+		req.OffsiteKeep = models.DefaultBackupSettings().OffsiteKeep
+	}
+	if req.OffsiteEnabled {
+		if err := backup.CheckOffsite(req); err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
+	} else if _, err := backup.Recipients(req.AgeRecipient); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 	switch {
+	case req.OffsiteKeep < 1 || req.OffsiteKeep > 3650:
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Keep between 1 and 3650 off-site copies"})
 	case req.Hour < 0 || req.Hour > 23:
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "The hour must be 0 to 23"})
 	case req.Keep < 1 || req.Keep > 365:
@@ -67,7 +107,42 @@ func (h *Handler) UpdateBackupSettings(c *fiber.Ctx) error {
 	if h.Backups != nil {
 		go h.Backups.Prune() // a lower Keep applies now
 	}
-	return c.JSON(fiber.Map{"data": backup.Settings(h.DB)})
+	set := backup.Settings(h.DB)
+	return c.JSON(fiber.Map{"data": set, "s3_secret_set": set.S3SecretKey != ""})
+}
+
+// TestBackupOffsite: POST /api/system/backups/offsite/test — writes and
+// removes a small file with the settings sent (the stored secret key
+// when none is sent), without saving them.
+func (h *Handler) TestBackupOffsite(c *fiber.Ctx) error {
+	set, err := h.backupSettingsFrom(c)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+	ctx, cancel := context.WithTimeout(c.Context(), 30*time.Second)
+	defer cancel()
+	if err := backup.TestOffsite(ctx, set); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(fiber.Map{"ok": true})
+}
+
+// UploadBackup: POST /api/system/backups/:id/upload — sends a finished
+// backup's off-site copy (again).
+func (h *Handler) UploadBackup(c *fiber.Ctx) error {
+	b, _, ok := h.finishedBackup(c.Params("id"))
+	if !ok {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Backup not found"})
+	}
+	if !backup.Settings(h.DB).OffsiteEnabled {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Off-site copies aren't switched on"})
+	}
+	if err := h.Backups.Reupload(b); errors.Is(err, backup.ErrBusy) {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "A backup or upload is already running", "code": "backup_running"})
+	} else if err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't start the upload"})
+	}
+	return c.Status(http.StatusAccepted).JSON(fiber.Map{"data": b})
 }
 
 // RunBackup: POST /api/system/backups — starts one now; 202 with its row.

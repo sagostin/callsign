@@ -901,6 +901,8 @@ func (r *Router) Init() {
 	system.Get("/backups", r.Handler.ListBackups)
 	system.Post("/backups", r.Handler.RunBackup)
 	system.Put("/backups/settings", r.Handler.UpdateBackupSettings)
+	system.Post("/backups/offsite/test", r.Handler.TestBackupOffsite)
+	system.Post("/backups/:id/upload", r.Handler.UploadBackup)
 	system.Post("/backups/:id/link", r.Handler.BackupDownloadLink)
 	system.Delete("/backups/:id", r.Handler.DeleteBackup)
 

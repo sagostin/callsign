@@ -146,7 +146,7 @@ func rewrite(t *testing.T, src string, edit func(name string, body []byte) []byt
 		tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(body)), ModTime: time.Now()})
 		tw.Write(body)
 	}
-	eachEntry(src, func(h *tar.Header, r io.Reader) error {
+	eachEntry(src, nil, func(h *tar.Header, r io.Reader) error {
 		b, _ := io.ReadAll(r)
 		if b = edit(h.Name, b); b != nil {
 			put(h.Name, b)

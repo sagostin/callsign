@@ -145,7 +145,15 @@ ACLs restrict SIP traffic by IP address. Managed at **System → ACLs**. Each AC
 
 ### 7. Backups and restore
 
-**Backups** (System → Backups) run nightly at 02:00 server time and keep the last 7, in `BACKUP_PATH` (default `/var/lib/callsign/backups`, in the API's storage volume). Each is one archive: the database, voicemail, faxes, call recordings (a switch on the page) and each tenant's audio. Download them from the page and keep copies off the server: a backup on the server is lost with it.
+**Backups** (System → Backups) run nightly at 02:00 server time and keep the last 7, in `BACKUP_PATH` (default `/var/lib/callsign/backups`, in the API's storage volume). Each is one archive: the database, voicemail, faxes, call recordings (a switch on the page) and each tenant's audio. A backup on the server is lost with it, so set up off-site copies, or download backups from the page now and then.
+
+**Off-site copies** (System → Backups → Off-site copies) upload each finished backup to S3-compatible storage (AWS S3, Backblaze B2, Wasabi, Cloudflare R2, MinIO…). Use a bucket, or a folder in one, for CallSign alone, with keys that can write, list and delete there; **Test** checks all three. Encrypt them:
+
+1. Make a key pair where you'll keep it, not on the server: `age-keygen -o backup-key.txt` (the [age](https://age-encryption.org) tool). It prints the public key (`age1…`).
+2. Paste the public key into "Encrypt to this age public key" and save. Each copy is then encrypted before it leaves the server.
+3. Keep `backup-key.txt` safe and off the server, with your `.env` secrets: without it the copies can't be opened.
+
+To restore from a copy, download it from the bucket (`aws s3 cp`, `mc cp`, or the provider's console), copy it and the key file onto the new server, and pass the key file to the restore command with `--identity` (below). `age -d -i backup-key.txt copy.tar.zst.age > copy.tar.zst` opens one without CallSign.
 
 **Backups don't contain `.env`.** Keep `ENCRYPTION_KEY`, `ENCRYPTION_SALT`, `JWT_SECRET` and the database password somewhere safe: a restore needs the same `ENCRYPTION_KEY` and `ENCRYPTION_SALT`, or stored secrets (connector keys, fax mailbox passwords, texting message text) can't be read.
 
@@ -164,6 +172,8 @@ ACLs restrict SIP traffic by IP address. Managed at **System → ACLs**. Each AC
    ```bash
    docker compose run --rm api ./callsign-api restore --dry-run /var/lib/callsign/backups/callsign-20261224-020000.tar.zst
    ```
+
+   For an encrypted off-site copy, add the key file (copied into the container's backup folder too): `--identity /var/lib/callsign/backups/backup-key.txt`, then delete it from the server once restored.
 
 4. Restore. It asks you to type `RESTORE` (or pass `--yes`). The database is replaced in one transaction, so on an error nothing changes; then the files are written back over the folders they came from:
 
