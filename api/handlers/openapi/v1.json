@@ -7,7 +7,7 @@
   },
   "servers": [{ "url": "/api/v1" }],
   "security": [{ "apiKey": [] }],
-  "tags": [{ "name": "Faxes" }, { "name": "Voicemail" }, { "name": "Call recordings" }, { "name": "Scheduled calls" }, { "name": "Calls" }, { "name": "Extensions" }, { "name": "Events" }],
+  "tags": [{ "name": "Faxes" }, { "name": "Voicemail" }, { "name": "Call recordings" }, { "name": "Scheduled calls" }, { "name": "Calls" }, { "name": "Extensions" }, { "name": "Events" }, { "name": "Texting" }],
   "paths": {
     "/fax-boxes": {
       "get": {
@@ -665,6 +665,129 @@
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
+    },
+    "/threads": {
+      "get": {
+        "tags": ["Texting"],
+        "summary": "List threads",
+        "description": "Texting threads, newest first. Needs `messages:read`.",
+        "operationId": "listThreads",
+        "parameters": [
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["open", "resolved"] } },
+          { "name": "number", "in": "query", "description": "One of the tenant's texting numbers", "schema": { "type": "string" } },
+          { "name": "remote", "in": "query", "description": "The outside person's number", "schema": { "type": "string" } },
+          {
+            "name": "since",
+            "in": "query",
+            "description": "Only threads with a text at or after this time",
+            "schema": { "type": "string", "format": "date-time" }
+          },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 } },
+          { "name": "cursor", "in": "query", "description": "`next_cursor` from the previous page", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of threads",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/Thread" } },
+                    "next_cursor": { "type": "string", "description": "Empty on the last page" }
+                  }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/threads/{id}": {
+      "get": {
+        "tags": ["Texting"],
+        "summary": "Get a thread",
+        "description": "Needs `messages:read`.",
+        "operationId": "getThread",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "description": "Thread id (`thr_…`)", "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "The thread", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Thread" } } } },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "patch": {
+        "tags": ["Texting"],
+        "summary": "Resolve, reopen or assign a thread",
+        "description": "Needs `messages:send`. The people working the number see the change at once. A new text from the person reopens a resolved thread.",
+        "operationId": "updateThread",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "description": "Thread id (`thr_…`)", "schema": { "type": "string" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadChange" } } } },
+        "responses": {
+          "200": { "description": "The thread", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Thread" } } } },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/threads/{id}/messages": {
+      "get": {
+        "tags": ["Texting"],
+        "summary": "List a thread's texts",
+        "description": "Newest first. Needs `messages:read`.",
+        "operationId": "listThreadMessages",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Thread id (`thr_…`)", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 } },
+          { "name": "cursor", "in": "query", "description": "`next_cursor` from the previous page", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of texts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/TextMessage" } },
+                    "next_cursor": { "type": "string", "description": "Empty on the last page" }
+                  }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/threads/{id}/attachments/{attachmentId}": {
+      "get": {
+        "tags": ["Texting"],
+        "summary": "Download an attachment",
+        "description": "A picture or file sent with a text in this thread. Needs `messages:read`.",
+        "operationId": "getThreadAttachment",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Thread id (`thr_…`)", "schema": { "type": "string" } },
+          { "name": "attachmentId", "in": "path", "required": true, "description": "Attachment id (`att_…`)", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "The file", "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } } },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/messages": {
+      "post": {
+        "tags": ["Texting"],
+        "summary": "Send a text",
+        "description": "Into a thread (`thread_id`), or from one of the tenant's texting numbers to a person (`from`, `to`), which starts or continues their thread. Text only for now. Needs `messages:send`. Texts are sent in the background: follow them with `message.sent` and `message.status` events, or by reading the thread. Refused with `opted_out` (422) if the person texted STOP, and `limit_exceeded` (429) past the tenant's sending limits.",
+        "operationId": "sendText",
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SendText" } } } },
+        "responses": {
+          "202": { "description": "The text, queued", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TextMessage" } } } },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
     }
   },
   "components": {
@@ -1025,6 +1148,71 @@
           "tenant": { "type": "object", "properties": { "id": { "type": "integer" }, "domain": { "type": "string" } } },
           "sequence": { "type": "integer" },
           "data": { "type": "object" }
+        }
+      },
+      "Thread": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "`thr_…`; the `thread` in `message.*` event context" },
+          "number": { "type": "string", "description": "The tenant's number" },
+          "shared": { "type": "boolean", "description": "A shared inbox, not a personal number" },
+          "remote": { "type": "string", "description": "The outside person's number" },
+          "status": { "type": "string", "enum": ["open", "resolved"] },
+          "assigned_to": { "type": ["string", "null"], "description": "The extension that has the thread" },
+          "last_message_at": { "type": ["string", "null"], "format": "date-time" },
+          "resolved_at": { "type": ["string", "null"], "format": "date-time" },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ThreadChange": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "enum": ["open", "resolved"] },
+          "assigned_to": { "type": "string", "description": "An extension number that works this number; empty for nobody" }
+        }
+      },
+      "TextMessage": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "`msg_…`, as in `message.*` events" },
+          "thread_id": { "type": "string" },
+          "direction": { "type": "string", "enum": ["inbound", "outbound"] },
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "text": { "type": "string" },
+          "status": { "type": "string", "description": "pending, sent, delivered, failed or received" },
+          "error": { "type": "string" },
+          "sender": {
+            "type": "object",
+            "properties": {
+              "type": { "type": "string", "description": "contact (the outside person), extension (a member), user (an admin), api_key, system or bot" },
+              "name": { "type": "string" },
+              "extension": { "type": "string", "description": "For a member: their extension number" }
+            }
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string", "description": "`att_…`" },
+                "content_type": { "type": "string" },
+                "file_name": { "type": "string" },
+                "size": { "type": "integer" }
+              }
+            }
+          },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "SendText": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "thread_id": { "type": "string" },
+          "from": { "type": "string", "description": "One of the tenant's texting numbers" },
+          "to": { "type": "string" },
+          "text": { "type": "string" }
         }
       }
     }

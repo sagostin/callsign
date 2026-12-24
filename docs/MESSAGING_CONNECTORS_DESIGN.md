@@ -116,7 +116,7 @@ One JSON shape is used in four places:
   "segments": 1,
   "encoding": "GSM-7",                  // GSM-7 | UCS-2 (informational)
   "tenant": { "id": 12, "domain": "grand-hotel.example.com" },   // outbound/events only
-  "context": { "extension": "2104", "thread_id": 551, "user_id": 33 },  // outbound/events only
+  "context": { "thread": "thr_…", "thread_id": 551, "sender_type": "extension", "extension_id": 33, "extension": "2104" },  // events only; see SHARED_INBOX_DESIGN.md §3 step 6
   "status_callback": "https://pbx.example.com/api/v1/messaging/status/2f6c…",  // outbound to connectors
   "created_at": "2026-12-21T14:03:11Z"
 }

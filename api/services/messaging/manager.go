@@ -305,7 +305,7 @@ func (m *Manager) routeToThread(ref *models.MessageEvent, connectorID, tenantID 
 	recordEvent(m.DB, models.MessageEvent{TenantID: tenantID, ChatMessageID: &msg.ID, ConnectorID: connectorID,
 		Kind: models.MsgEventReceived, Status: "received", Detail: receivedDetail(fromNumber, externalID)})
 	ref.ChatMessageID = &msg.ID
-	ctx := map[string]interface{}{"thread_id": thread.ID}
+	ctx := map[string]interface{}{"thread_id": thread.ID, "thread": ThreadRef(thread.UUID.String()), "sender_type": "contact"}
 	if personal {
 		ctx["extension_id"] = members[0]
 	}

@@ -97,7 +97,7 @@ func publishInbound(db *gorm.DB, tenantID uint, id, externalID, from, to, text s
 // publishOutbound raises message.sent or message.status for a queued
 // message.
 func publishOutbound(db *gorm.DB, item *models.MessageQueueItem, typ, status, errMsg string) {
-	id, ctx, at := "", map[string]interface{}{}, item.CreatedAt
+	id, ctx, at, media := "", map[string]interface{}{}, item.CreatedAt, 0
 	switch {
 	case item.MessageID != nil:
 		var m models.Message
@@ -112,9 +112,19 @@ func publishOutbound(db *gorm.DB, item *models.MessageQueueItem, typ, status, er
 		}
 	case item.ChatMessageID != nil:
 		var m models.ChatMessage
-		if db.Select("id", "uuid", "thread_id", "created_at").First(&m, *item.ChatMessageID).Error == nil {
+		if db.Select("id", "uuid", "thread_id", "sender_type", "sender_id", "created_at").First(&m, *item.ChatMessageID).Error == nil {
 			id, at = m.UUID.String(), m.CreatedAt
 			ctx["thread_id"] = m.ThreadID
+			var t models.ChatThread
+			if db.Select("id", "uuid").First(&t, m.ThreadID).Error == nil {
+				ctx["thread"] = ThreadRef(t.UUID.String())
+			}
+			for k, v := range senderContext(db, item.TenantID, m.SenderType, m.SenderID) {
+				ctx[k] = v
+			}
+			var n int64
+			db.Model(&models.ChatAttachment{}).Where("message_id = ?", m.ID).Count(&n)
+			media = int(n)
 		}
 	}
 	if id == "" {
@@ -124,6 +134,31 @@ func publishOutbound(db *gorm.DB, item *models.MessageQueueItem, typ, status, er
 		ctx = nil
 	}
 	d := newMessageData(id, item.ProviderMessageID, "outbound", item.FromNumber, item.ToNumber, item.Body, at)
-	d.Status, d.Error, d.Context = status, errMsg, ctx
+	d.Status, d.Error, d.Context, d.MediaCount = status, errMsg, ctx, media
 	events.Publish(db, item.TenantID, typ, d, events.Options{OrderKey: "message:" + id, Numbers: []string{E164(db, item.TenantID, item.FromNumber)}})
 }
+
+// senderContext says who sent an outbound text, for event context:
+// sender_type (extension, user, api_key, system, bot) and, for a member,
+// extension_id and extension (its number).
+func senderContext(db *gorm.DB, tenantID uint, typ string, id uint) map[string]interface{} {
+	if typ == "" {
+		return nil
+	}
+	ctx := map[string]interface{}{"sender_type": typ}
+	switch typ {
+	case "extension":
+		var ext models.Extension
+		if id != 0 && db.Select("id", "extension").Where("id = ? AND tenant_id = ?", id, tenantID).First(&ext).Error == nil {
+			ctx["extension_id"], ctx["extension"] = ext.ID, ext.Extension
+		}
+	case "user", "api_key":
+		if id != 0 {
+			ctx["sender_id"] = id
+		}
+	}
+	return ctx
+}
+
+// ThreadRef is a thread's id in the public API and events ("thr_…").
+func ThreadRef(uuid string) string { return "thr_" + uuid }

@@ -195,7 +195,7 @@ type ChatMessage struct {
 	ThreadID uint `json:"thread_id" gorm:"index;not null"`
 
 	// Sender
-	SenderType string `json:"sender_type" gorm:"not null"` // extension, user (an admin with no extension), contact, system, bot
+	SenderType string `json:"sender_type" gorm:"not null"` // extension, user (an admin with no extension), api_key, contact, system, bot
 	SenderID   uint   `json:"sender_id"`                   // Extension, user or contact ID
 	SenderName string `json:"sender_name" gorm:"-"`        // Populated at read time, not persisted
 

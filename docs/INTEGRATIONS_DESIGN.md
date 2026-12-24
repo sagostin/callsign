@@ -87,7 +87,7 @@ type APIKey struct {
 | `cdr:read` | `GET /v1/cdr`, `GET /v1/cdr/{id}` |
 | `schedules:write` | Scheduled calls (section 5) |
 | `webhooks:manage` | Create/edit event subscriptions and connectors for this tenant |
-| `messages:send`, `messages:read` | See the messaging doc |
+| `messages:send`, `messages:read` | Texting threads, their texts and attachments, sending, resolve/assign (`/v1/threads`, `/v1/messages`; `SHARED_INBOX_DESIGN.md` §3 step 6). Not for keys with extension or fax box limits |
 | `directory:read` | Contacts / dial-by-name directory |
 
 A key is always just a list of scopes plus constraints, chosen by the admin. The UI may offer a few generic starting points (*Read-only CDR*, *Click-to-call*, *Full admin*) that pre-tick boxes the admin then edits; they aren't stored on the key and have no special behaviour.
