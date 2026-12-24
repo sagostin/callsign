@@ -37,7 +37,11 @@ func TestSendMessage(t *testing.T) {
 
 	h := &Handler{DB: db, MsgManager: &messaging.Manager{DB: db, Config: &config.Config{}, Queue: messaging.NewQueueWorker(db, map[uint]messaging.SMSProvider{3: nil})}}
 	app := fiber.New()
-	app.Use(func(c *fiber.Ctx) error { c.Locals("tenant_id", uint(1)); return c.Next() })
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals("tenant_id", uint(1))
+		c.Locals("role", models.RoleTenantAdmin)
+		return c.Next()
+	})
 	app.Post("/send", h.SendMessage)
 	post := func(body string) (int, map[string]interface{}) {
 		req := httptest.NewRequest("POST", "/send", strings.NewReader(body))

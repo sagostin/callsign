@@ -1,0 +1,88 @@
+# Shared and personal texting inboxes — design
+
+**Status:** design, 2026-12-24. Step 1 is built (§3).
+
+**Goal:** a texting number (SMS and MMS, both ways) is either:
+- **shared**, worked by a chosen set of members; or
+- **personal**, owned by one person and private to them.
+
+Either way, each outside person who texts the number is their own one-to-one thread. Members work the threads from the admin inbox or the phone portal.
+
+Not in scope: group MMS (one thread with several outside people), and internal chat between staff.
+
+## 1. Where it starts
+
+- **Each texting number has a mode** (`Destination.sms_mode`):
+  - `shared`: every sender gets a `ChatThread`, visible to **every** admin of the tenant, with live updates to the whole tenant.
+  - `dedicated`: every sender gets a `Conversation` owned by the one extension in `sms_number_assignments`.
+- **Replies are text only** in both modes. Inbound media is stored; nothing sends media.
+- **Texting is admin-only:** the phone portal has no inbox.
+- **Two models and two send paths:** `ChatThread`/`ChatMessage` and `Conversation`/`Message`.
+- **Bugs to fix on the way:**
+  - Assigning a number to an extension doesn't check that the extension is the tenant's own.
+  - `CreateChatThread` binds the request body straight onto the model.
+
+## 2. Target
+
+### 2.1 Numbers and members
+
+| Mode | Shown as | Members | Who sees its threads |
+|---|---|---|---|
+| `shared` | Shared inbox | any number of extensions (`sms_number_assignments`), or none | its members, and the tenant's admins |
+| `dedicated` | Personal number | exactly one extension, its owner | the owner, and the tenant's admins |
+
+- **Admins:** see every number's threads, for oversight. Each member's own inbox lists only the numbers they're on.
+- **A shared number with no members** is worked by admins only, as today.
+- **A personal number must have its owner** before it takes texts. Today texts to a personal number with no owner fail.
+- **Live updates** (new message, status, claim) go only to clients who may see the thread: admins and the number's members. Today they go to the whole tenant.
+- **Sending:** a member's composer offers the numbers they may send from. Those are their shared numbers and their personal number, with `is_default` chosen first.
+
+### 2.2 One thread model (step 2)
+
+Shared and personal threads both become `ChatThread` (channel `sms`), keyed by (tenant, local number, remote number):
+- `Conversation`/`Message` are migrated into it, one thread per conversation and each message as a `ChatMessage` with its status and provider ids.
+- Then the old tables stop being written.
+
+Every later feature is then built once: read state, claims, media, events and the API.
+
+### 2.3 Shared inbox features (step 4)
+
+- **Each outgoing message records the member who sent it** (`sender_id` = extension) and shows their name.
+- **Read state per member:** `chat_thread_reads` (thread, extension, last read message). A member's unread count is theirs alone.
+- **Claim:**
+  - A member can claim a thread (`assigned_to`), or an admin can assign it.
+  - Claimed threads stay visible to every member, marked with who has them. Hiding a claimed thread from the others can be a per-number setting later, if wanted.
+  - Resolve and reopen use the thread's `status`; a new inbound text reopens it.
+- **New conversation:** a member can start a thread from a shared number.
+
+### 2.4 MMS both ways (step 3)
+
+- **Composer:** attach images (and the carrier-allowed types). They're resized to the carrier's size limit with the existing transcode jobs.
+- **Signed media links:** carriers fetch outgoing media from a URL. `GET /media/m/<token>` serves one attachment for a limited time, unauthenticated but unguessable (HMAC of the attachment id and expiry).
+- **Adapters:** Telnyx (`media_urls`), CallSign HTTP and the Twilio-compatible adapter (`MediaUrl`) pass the links on.
+- **Plan limits:** an MMS counts as one message.
+
+### 2.5 Phone portal (step 5)
+
+- **A Messages page** lists the member's numbers and their threads, with live updates, the composer, claim, resolve and media.
+- **Routes:** the inbox routes are opened to portal users. Every read and write checks §2.1's visibility.
+
+### 2.6 API and events (step 6)
+
+- **Events:** `message.*` events carry `thread_id` and, for outbound, the sending extension.
+- **Public API:** `GET /v1/threads` and messages in a thread. API keys are already tenant-wide, so no member check applies to them.
+
+## 3. Order of work
+
+1. ✔ **Members and visibility:**
+   - membership rules per mode, checked on save (a personal number takes one owner, 409 for a second);
+   - the extension check;
+   - the visibility rules (`services/messaging/audience.go`), used by the conversation and thread lists, detail and send;
+   - live updates only to the audience, over the notifications socket (`inbox_new_message`), which now starts with the API. Before, the inbox's updates went to a socket no page connected to. No page listens to them yet: that comes with steps 4 and 5;
+   - a member picker on the numbers page;
+   - also fixed: the conversation list sorted by a column that doesn't exist, and `CreateChatThread` only starts internal threads now, taking just a subject.
+2. **One thread model** and the migration.
+3. **MMS both ways.**
+4. **Shared inbox features:** sender, read state, claim, resolve, new conversation.
+5. **Phone portal inbox.**
+6. **API and events.**

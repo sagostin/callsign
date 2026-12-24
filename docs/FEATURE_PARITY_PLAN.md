@@ -266,7 +266,7 @@ Status here is from a quick code search, so treat "?" as *verify*:
 | Mobile app (+ PSTN transfer/callback) | ❌ | WebRTC softphone only; a PWA with push would be the cheap first step |
 | Desktop app | 🟡 | Browser softphone; could ship as a desktop wrapper |
 | Third-party phone provisioning | 🟡 | `provisioning_secret` not generated; no line-key editor |
-| SMS/MMS, SMS group messaging | 🟡 | Telnyx only; no group threads |
+| SMS/MMS, SMS group messaging | 🟡 | Telnyx only; no group threads. Shared inboxes with members and personal numbers: in progress, [SHARED_INBOX_DESIGN.md](SHARED_INBOX_DESIGN.md) (step 1 done: members and who sees what) |
 | Fax to desktop (T.38) | 🟡 | T.38 per number or pair of numbers by rule, learned from failures, with fallback to audio (F2a); passing faxes through to a machine (bridging) is F2c |
 | CDR, CDR for billing, account codes | ✅ | Call records carry billed seconds, hold time, the extension's account code (set on the extension), the outbound route and gateway, and a call class (internal, inbound, emergency, toll-free, a route's own class such as premium, else domestic or international by the tenant's country). The `cdr.created` webhook sends them, optionally outside calls only (2026-12-23, `INTEGRATIONS_DESIGN.md` §4.4). Not yet: account codes entered by the caller, hold time on the answering side of inbound calls |
 | Call recording | 🟡 | See review |

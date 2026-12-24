@@ -61,6 +61,10 @@ func (h *SMSNumberHandler) ConfigureSMSNumber(c *fiber.Ctx) error {
 		// Validate mode
 		switch input.SMSMode {
 		case "disabled", "shared", "dedicated":
+			// A personal number has one owner.
+			if input.SMSMode == "dedicated" && dest.SMSMode != "dedicated" && len(messaging.NumberMembers(h.DB, tenantID, dest.ID)) > 1 {
+				return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "A personal number has one owner: remove the other members first"})
+			}
 			updates["sms_mode"] = input.SMSMode
 		default:
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid SMS mode. Must be: disabled, shared, or dedicated"})
@@ -123,7 +127,8 @@ func (h *SMSNumberHandler) ListNumberAssignments(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": assignments})
 }
 
-// AssignNumber assigns a dedicated SMS number to an extension
+// AssignNumber adds an extension to a texting number: a member of a shared
+// number, or a personal number's owner (one only).
 func (h *SMSNumberHandler) AssignNumber(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
@@ -144,6 +149,14 @@ func (h *SMSNumberHandler) AssignNumber(c *fiber.Ctx) error {
 
 	if input.ExtensionID == 0 {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "extension_id is required"})
+	}
+	var n int64
+	h.DB.Model(&models.Extension{}).Where("id = ? AND tenant_id = ?", input.ExtensionID, tenantID).Count(&n)
+	if n == 0 {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Choose one of your extensions"})
+	}
+	if dest.SMSMode == "dedicated" && len(messaging.NumberMembers(h.DB, tenantID, dest.ID)) > 0 {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "A personal number has one owner: remove the current one first"})
 	}
 
 	// Check for existing assignment

@@ -49,6 +49,13 @@ func NewRouter(db *gorm.DB, cfg *config.Config) *Router {
 	// Wire dependencies into handler
 	h.SetWSHub(wsHub)
 	h.SetMsgManager(msgManager)
+	// Notifications start now, not on the first connection, so texting
+	// inbox updates have somewhere to go.
+	if h.NotificationManager == nil {
+		h.NotificationManager = handlers.NewNotificationManager(cfg)
+		go h.NotificationManager.Run()
+	}
+	msgManager.Inbox = h.NotificationManager
 
 	// Create FreeSWITCH XML handler and share its cache with the main handler.
 	// When handlers modify config (extensions, routes, ACLs, etc.), they call

@@ -28,8 +28,12 @@
             <span v-if="n.sms_email_to">Email to {{ n.sms_email_to }}</span>
           </div>
           <div v-if="n.sms_mode === 'dedicated'" class="mn-meta">
-            <span v-if="!assignments[n.id]?.length" class="mn-warn">No extension yet: texts to this number can't be delivered</span>
+            <span v-if="!assignments[n.id]?.length" class="mn-warn">No owner yet: texts to this number can't be delivered</span>
             <span v-else>For {{ assignments[n.id].map(a => extName(a.extension_id)).join(', ') }}</span>
+          </div>
+          <div v-else class="mn-meta">
+            <span v-if="!assignments[n.id]?.length">Worked by admins only</span>
+            <span v-else>Members: {{ assignments[n.id].map(a => extName(a.extension_id)).join(', ') }}</span>
           </div>
         </div>
         <button class="btn btn-secondary btn-sm" type="button" @click="open(n)">Settings</button>
@@ -48,21 +52,34 @@
             <label class="form-check">
               <input type="radio" value="shared" v-model="form.sms_mode" />
               <span class="form-check-text">
-                <span class="form-check-title">Shared</span>
-                <span class="form-check-desc">One conversation per sender, seen by everyone in Chat.</span>
+                <span class="form-check-title">Shared inbox</span>
+                <span class="form-check-desc">One conversation per sender, worked by the members you choose. Admins see it too.</span>
               </span>
             </label>
             <label class="form-check">
               <input type="radio" value="dedicated" v-model="form.sms_mode" />
               <span class="form-check-text">
-                <span class="form-check-title">One extension's</span>
-                <span class="form-check-desc">Texts go to the extension the number belongs to, in its Messages.</span>
+                <span class="form-check-title">Personal number</span>
+                <span class="form-check-desc">One person's: only they (and admins) see its conversations.</span>
               </span>
             </label>
           </fieldset>
 
+          <fieldset v-if="form.sms_mode === 'shared'" class="ff mn-fieldset">
+            <legend class="ff-label">Members <span class="ff-opt">optional</span></legend>
+            <p class="ff-hint mn-hint">Who works this inbox. With none, only admins do.</p>
+            <input v-if="extensions.length > 8" v-model="memberFilter" class="input-field mn-filter" placeholder="Find an extension" aria-label="Find an extension" />
+            <div class="mn-members">
+              <label v-for="e in filteredExtensions" :key="e.id" class="form-check">
+                <input type="checkbox" :value="e.id" v-model="form.members" />
+                <span class="form-check-text"><span class="form-check-title">{{ extLabel(e) }}</span></span>
+              </label>
+              <p v-if="!filteredExtensions.length" class="ff-hint">No extensions match.</p>
+            </div>
+          </fieldset>
+
           <label v-if="form.sms_mode === 'dedicated'" class="ff">
-            <span class="ff-label">Extension</span>
+            <span class="ff-label">Owner</span>
             <select v-model="form.extension_id" class="input-field">
               <option :value="null" disabled>Choose an extension</option>
               <option v-for="e in extensions" :key="e.id" :value="e.id">{{ extLabel(e) }}</option>
@@ -109,7 +126,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { MessageSquare as MessageSquareIcon } from 'lucide-vue-next'
 import { messagingNumbersAPI, extensionsAPI, tenantSettingsAPI } from '@/services/api'
 
@@ -122,11 +139,16 @@ const error = ref('')
 const form = ref(null)
 const formError = ref('')
 const saving = ref(false)
+const memberFilter = ref('')
+const filteredExtensions = computed(() => {
+  const q = memberFilter.value.trim().toLowerCase()
+  return q ? extensions.value.filter(e => extLabel(e).toLowerCase().includes(q)) : extensions.value
+})
 
 const errText = (e) => e.response?.data?.error || e.message || 'Unknown error'
 const extLabel = (e) => [e.extension, e.effective_caller_id_name || e.name || e.display_name].filter(Boolean).join(' · ')
 const extName = (id) => { const e = extensions.value.find(x => x.id === id); return e ? extLabel(e) : `extension ${id}` }
-const inboxLabel = (n) => n.sms_mode === 'dedicated' ? "One extension's inbox" : 'Shared inbox'
+const inboxLabel = (n) => n.sms_mode === 'dedicated' ? 'Personal number' : 'Shared inbox'
 const deliveryLabel = (n) => {
   if (n.sms_delivery !== 'webhook') return 'Kept in CallSign'
   return integrationFor(n.destination_number) ? 'Only to your integrations' : 'Only to your integrations (none set up: kept in CallSign)'
@@ -173,8 +195,10 @@ const open = (n) => {
     sms_delivery: n.sms_delivery === 'webhook' ? 'webhook' : 'inbox',
     sms_email_to: n.sms_email_to || '',
     extension_id: assignments.value[n.id]?.[0]?.extension_id ?? null,
+    members: (assignments.value[n.id] || []).map(a => a.extension_id),
     assigned: assignments.value[n.id] || [],
   }
+  memberFilter.value = ''
 }
 
 const save = async () => {
@@ -183,18 +207,18 @@ const save = async () => {
     formError.value = 'Choose the extension the number belongs to'
     return
   }
+  // The members it should end up with: the owner, or the chosen members.
+  const want = f.sms_mode === 'dedicated' ? [f.extension_id] : f.members
   saving.value = true
   formError.value = ''
   try {
+    // Remove first: a personal number takes one owner only.
+    for (const a of f.assigned.filter(a => !want.includes(a.extension_id))) {
+      await messagingNumbersAPI.unassignNumber(f.id, a.id)
+    }
     await messagingNumbersAPI.configureSms(f.id, { sms_mode: f.sms_mode, sms_delivery: f.sms_delivery, sms_email_to: f.sms_email_to })
-    if (f.sms_mode === 'dedicated') {
-      // One extension per number: move the assignment if it changed.
-      for (const a of f.assigned.filter(a => a.extension_id !== f.extension_id)) {
-        await messagingNumbersAPI.unassignNumber(f.id, a.id)
-      }
-      if (!f.assigned.some(a => a.extension_id === f.extension_id)) {
-        await messagingNumbersAPI.assignNumber(f.id, { extension_id: f.extension_id, is_default: true })
-      }
+    for (const id of want.filter(id => !f.assigned.some(a => a.extension_id === id))) {
+      await messagingNumbersAPI.assignNumber(f.id, { extension_id: id, is_default: f.sms_mode === 'dedicated' })
     }
     form.value = null
     await load()
@@ -211,6 +235,9 @@ const save = async () => {
 .mn .view-header { margin-bottom: 4px; }
 .mono { font-family: var(--font-mono); }
 .mn-error { margin: 0; }
+.mn-hint { margin: 0 0 8px; }
+.mn-filter { margin-bottom: 8px; }
+.mn-members { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding-right: 4px; }
 .mn-empty { text-align: center; padding: 56px 20px; border: 1px dashed var(--border-color); border-radius: var(--radius-md); background: var(--bg-card); color: var(--text-muted); }
 .mn-empty h3 { margin: 10px 0 4px; font-size: 15px; color: var(--text-primary); }
 .mn-empty p { margin: 0; font-size: 13px; }
