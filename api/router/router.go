@@ -191,6 +191,9 @@ func (r *Router) Init() {
 	// URL format: /provision/{tenant_uuid}/{secret}/{mac}.cfg
 	// Fax documents by a webhook's signed, expiring link (no login)
 	api.Get("/fax/documents/:token", r.FaxHandler.FaxDocument)
+	// A text's attachment for the carrier sending it, by a signed,
+	// expiring link (no login)
+	api.Get("/media/m/:token", r.Handler.PublicMedia)
 
 	provision := api.Group("/provision")
 	provision.Get("/:tenant/:secret/:mac", r.Handler.GetDeviceConfigSecure)
@@ -669,6 +672,7 @@ func (r *Router) Init() {
 	msgRoutes.Get("/conversations", r.Handler.ListConversations)
 	msgRoutes.Get("/conversations/:id", r.Handler.GetConversation)
 	msgRoutes.Post("/send", r.Handler.SendMessage)
+	msgRoutes.Get("/attachments/:id", r.Handler.InboxAttachment)
 	msgRoutes.Get("/messages/:id/events", r.Handler.MessageEvents)
 
 	// SMS Number Management

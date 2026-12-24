@@ -29,6 +29,9 @@ type Manager struct {
 	// Inbox sends live inbox updates to those who may see them. Nil:
 	// none.
 	Inbox InboxNotifier
+	// FetchMediaNow fetches inbound media before returning, not in the
+	// background (tests).
+	FetchMediaNow bool
 }
 
 // NewManager creates a new messaging manager
@@ -52,6 +55,7 @@ func NewManager(db *gorm.DB, cfg *config.Config, hub *websocket.Hub) *Manager {
 		Transcoder: NewTranscoder(tcConfig),
 		Queue:      NewQueueWorker(db, nil),
 	}
+	m.Queue.MediaLink = m.MediaLink
 	m.Reload()
 	return m
 }
@@ -358,22 +362,6 @@ func (m *Manager) textThread(tenantID uint, dest *models.Destination, remote str
 // TextThread is textThread for a send that starts a conversation.
 func (m *Manager) TextThread(tenantID uint, dest *models.Destination, remote string) (*models.ChatThread, error) {
 	return m.textThread(tenantID, dest, E164(m.DB, tenantID, remote), nil)
-}
-
-// storeMediaAttachments downloads and stores media from URLs as ChatAttachments
-func (m *Manager) storeMediaAttachments(tenantID, messageID uint, mediaURLs []string) {
-	for _, url := range mediaURLs {
-		attachment := models.ChatAttachment{
-			MessageID:   messageID,
-			TenantID:    tenantID,
-			FileName:    "media",
-			ContentType: "application/octet-stream",
-			ExternalURL: url,
-		}
-		if err := m.DB.Create(&attachment).Error; err != nil {
-			log.WithError(err).Error("Failed to store media attachment")
-		}
-	}
 }
 
 // pendingStatusTTL is how long an early delivery report waits for its

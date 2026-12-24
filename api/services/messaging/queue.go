@@ -4,6 +4,7 @@ import (
 	"callsign/models"
 	"callsign/services/events"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -19,6 +20,9 @@ type QueueWorker struct {
 	db        *gorm.DB
 	mu        sync.RWMutex
 	providers map[uint]SMSProvider // connector ID -> adapter
+	// MediaLink makes the public URL a carrier fetches a stored
+	// attachment from. Nil: stored attachments can't be sent.
+	MediaLink func(attachmentID uint) (string, error)
 	lastPurge time.Time
 	cancel    context.CancelFunc
 	stopped   chan struct{}
@@ -174,13 +178,27 @@ func (w *QueueWorker) processItem(ctx context.Context, item models.MessageQueueI
 
 	req := SendRequest{From: item.FromNumber, To: item.ToNumber, Body: item.Body, Ref: item.UUID.String(), TenantID: item.TenantID}
 	if item.HasMedia {
-		mediaURLs, err := w.loadMediaURLs(&item)
+		media, err := w.loadMedia(&item)
+		if err == nil && len(media) == 0 {
+			err = errAttachmentsGone
+		}
+		if errors.Is(err, ErrNoPublicURL) || errors.Is(err, errAttachmentsGone) {
+			// Retrying won't help: sending the text without its pictures
+			// would be wrong, so it fails with the reason.
+			why := "Can't send the pictures: " + err.Error()
+			recordEvent(w.db, itemEvent(&item, models.MsgEventAttempt, models.MsgStatusFailed, why, true))
+			w.failItem(&item, why)
+			return
+		}
 		if err != nil {
 			logger.WithError(err).Error("Failed to load media for queue item")
 			w.retryOrFail(&item, fmt.Sprintf("media load error: %v", err))
 			return
 		}
-		req.MediaURLs = mediaURLs
+		for _, md := range media {
+			req.MediaURLs = append(req.MediaURLs, md.URL)
+		}
+		req.Media = media // links with their type and name, no data
 	}
 
 	sendCtx, cancel := context.WithTimeout(ctx, lease/2)
@@ -305,9 +323,12 @@ func (w *QueueWorker) updateSourceMessageStatus(item *models.MessageQueueItem, s
 	}
 }
 
-// loadMediaURLs loads media attachment URLs for a queue item
-func (w *QueueWorker) loadMediaURLs(item *models.MessageQueueItem) ([]string, error) {
-	var urls []string
+var errAttachmentsGone = errors.New("its attachments are no longer stored")
+
+// loadMedia lists a queue item's attachments as the links carriers fetch
+// them from.
+func (w *QueueWorker) loadMedia(item *models.MessageQueueItem) ([]MediaItem, error) {
+	var urls []MediaItem
 
 	if item.ChatMessageID != nil {
 		var attachments []models.ChatAttachment
@@ -315,11 +336,19 @@ func (w *QueueWorker) loadMediaURLs(item *models.MessageQueueItem) ([]string, er
 			return nil, err
 		}
 		for _, att := range attachments {
-			if att.ExternalURL != "" {
-				urls = append(urls, att.ExternalURL)
+			switch {
+			case att.DataBase64 != "": // stored here: a signed link to it
+				if w.MediaLink == nil {
+					return nil, ErrNoPublicURL
+				}
+				link, err := w.MediaLink(att.ID)
+				if err != nil {
+					return nil, err
+				}
+				urls = append(urls, MediaItem{URL: link, ContentType: att.ContentType, FileName: att.FileName, Size: int(att.FileSize)})
+			case att.ExternalURL != "":
+				urls = append(urls, MediaItem{URL: att.ExternalURL, ContentType: att.ContentType, FileName: att.FileName})
 			}
-			// If no external URL, we'd need to serve attachments via our API
-			// and provide that URL to Telnyx. For now, skip inline base64.
 		}
 	}
 
@@ -330,7 +359,7 @@ func (w *QueueWorker) loadMediaURLs(item *models.MessageQueueItem) ([]string, er
 		}
 		for _, m := range media {
 			if m.ExternalURL != "" {
-				urls = append(urls, m.ExternalURL)
+				urls = append(urls, MediaItem{URL: m.ExternalURL, ContentType: m.ContentType, FileName: m.FileName})
 			}
 		}
 	}

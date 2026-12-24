@@ -48,16 +48,32 @@
 
         <div class="msg-body">
           <div v-for="msg in messages" :key="msg.id" class="message" :class="msg.direction">
-            <div class="bubble">{{ msg.body }}</div>
-            <div class="timestamp">{{ msg.time }}</div>
+            <div v-if="msg.attachments.length" class="msg-media">
+              <template v-for="a in msg.attachments" :key="a.id">
+                <img v-if="a.isImage && media[a.id]" :src="media[a.id]" :alt="a.file_name || 'Picture'" class="msg-img" />
+                <video v-else-if="a.isVideo && media[a.id]" :src="media[a.id]" controls class="msg-img"></video>
+                <button v-else type="button" class="msg-file" @click="openAttachment(a)">
+                  <Paperclip class="icon-xs" aria-hidden="true" /> {{ a.file_name || 'Attachment' }}
+                </button>
+              </template>
+            </div>
+            <div v-if="msg.body" class="bubble">{{ msg.body }}</div>
+            <div class="timestamp">{{ msg.time }}<span v-if="msg.failed" class="msg-failed"> · Not sent</span></div>
           </div>
           <div v-if="messages.length === 0" class="empty-text" style="text-align:center;color:var(--text-muted);padding:40px">No messages yet</div>
         </div>
 
+        <div v-if="pending.length" class="msg-pending" aria-label="Attachments to send">
+          <span v-for="(f, i) in pending" :key="i" class="msg-chip">
+            {{ f.name }}
+            <button type="button" class="msg-chip-x" :aria-label="`Remove ${f.name}`" @click="pending.splice(i, 1)"><X class="icon-xs" /></button>
+          </span>
+        </div>
         <div class="msg-footer">
-          <button class="btn-icon"><Paperclip class="icon-sm" /></button>
-          <input type="text" class="msg-input" placeholder="Type a message..." v-model="newMessage" @keydown.enter="sendMessage">
-          <button class="btn-primary send-btn" @click="sendMessage"><Send class="icon-sm" /></button>
+          <input ref="fileInput" type="file" multiple hidden accept="image/*,video/*,audio/*,.vcf,.pdf" @change="pickFiles" />
+          <button class="btn-icon" type="button" aria-label="Attach pictures or files" :disabled="sending" @click="fileInput?.click()"><Paperclip class="icon-sm" /></button>
+          <input type="text" class="msg-input" placeholder="Type a message..." aria-label="Message" v-model="newMessage" @keydown.enter="sendMessage">
+          <button class="btn-primary send-btn" type="button" aria-label="Send" :disabled="sending" @click="sendMessage"><Send class="icon-sm" /></button>
         </div>
       </template>
       <div v-else class="msg-body" style="display:flex;align-items:center;justify-content:center;color:var(--text-muted)">
@@ -69,7 +85,7 @@
 
 <script setup>
 import { ref, computed, onMounted, inject } from 'vue'
-import { MessageSquarePlus, Search, Phone, MoreVertical, Paperclip, Send } from 'lucide-vue-next'
+import { MessageSquarePlus, Search, Phone, MoreVertical, Paperclip, Send, X } from 'lucide-vue-next'
 import { messagingAPI } from '../../services/api'
 
 const toast = inject('toast')
@@ -78,6 +94,52 @@ const selectedConv = ref(null)
 const messages = ref([])
 const newMessage = ref('')
 const searchQuery = ref('')
+const pending = ref([])
+const sending = ref(false)
+const fileInput = ref(null)
+const media = ref({}) // attachment id -> object URL
+const MAX_FILES = 10
+
+const pickFiles = (e) => {
+  const files = Array.from(e.target.files || [])
+  e.target.value = ''
+  if (pending.value.length + files.length > MAX_FILES) {
+    toast?.error(`Attach up to ${MAX_FILES} files`, 'Too many files')
+  }
+  pending.value = pending.value.concat(files).slice(0, MAX_FILES)
+}
+
+const toAttachments = (list) => (list || []).map(a => ({
+  ...a,
+  isImage: (a.content_type || '').startsWith('image/') && a.content_type !== 'image/svg+xml',
+  isVideo: (a.content_type || '').startsWith('video/'),
+}))
+
+// Attachments need the sign-in, so they're fetched and shown as blobs.
+const loadMedia = async (list) => {
+  for (const a of list) {
+    if ((a.isImage || a.isVideo) && !media.value[a.id]) {
+      try {
+        const res = await messagingAPI.attachment(a.id)
+        media.value = { ...media.value, [a.id]: URL.createObjectURL(res.data) }
+      } catch { /* shown as a file to open */ a.isImage = a.isVideo = false }
+    }
+  }
+}
+
+const openAttachment = async (a) => {
+  try {
+    const res = await messagingAPI.attachment(a.id)
+    const url = URL.createObjectURL(res.data)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = a.file_name || 'attachment'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+  } catch (err) {
+    toast?.error(err.response?.data?.error || err.message, "Couldn't open the attachment")
+  }
+}
 
 const filteredConversations = computed(() => {
   if (!searchQuery.value) return conversations.value
@@ -122,9 +184,12 @@ const selectConversation = async (conv) => {
     messages.value = data.map(m => ({
       id: m.id,
       body: m.body || '',
+      attachments: toAttachments(m.attachments),
+      failed: m.status === 'failed',
       direction: m.direction === 'outbound' ? 'outgoing' : 'incoming',
       time: new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }))
+    loadMedia(messages.value.flatMap(m => m.attachments))
   } catch (err) {
     console.error('Failed to load messages:', err)
     messages.value = []
@@ -132,25 +197,26 @@ const selectConversation = async (conv) => {
 }
 
 const sendMessage = async () => {
-  if (!newMessage.value.trim() || !selectedConv.value) return
   const body = newMessage.value.trim()
-  newMessage.value = ''
-  
-  // Optimistic add
-  messages.value.push({
-    id: Date.now(),
-    body,
-    direction: 'outgoing',
-    time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  })
-
+  if ((!body && !pending.value.length) || !selectedConv.value || sending.value) return
+  sending.value = true
   try {
-    await messagingAPI.sendMessage({
-      thread_id: selectedConv.value.id,
-      body
-    })
+    if (pending.value.length) {
+      const form = new FormData()
+      form.append('thread_id', selectedConv.value.id)
+      form.append('body', body)
+      pending.value.forEach(f => form.append('media', f, f.name))
+      await messagingAPI.sendWithMedia(form)
+    } else {
+      await messagingAPI.sendMessage({ thread_id: selectedConv.value.id, body })
+    }
+    newMessage.value = ''
+    pending.value = []
+    await selectConversation(selectedConv.value)
   } catch (err) {
     toast?.error(err.response?.data?.error || err.message, 'Failed to send message')
+  } finally {
+    sending.value = false
   }
 }
 
@@ -251,6 +317,13 @@ onMounted(fetchConversations)
   max-width: 180px;
 }
 
+.msg-media { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.msg-img { max-width: 240px; max-height: 240px; border-radius: var(--radius-md); display: block; }
+.msg-file { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-card); color: var(--text-primary); font-size: 13px; cursor: pointer; }
+.msg-failed { color: var(--danger-color, #b42318); }
+.msg-pending { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px 0; }
+.msg-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--bg-hover, #f2f4f7); font-size: 12px; }
+.msg-chip-x { display: inline-flex; border: 0; background: none; padding: 2px; cursor: pointer; color: var(--text-muted); }
 .unread-dot {
   position: absolute;
   right: 16px;

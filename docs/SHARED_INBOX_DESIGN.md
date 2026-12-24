@@ -1,6 +1,6 @@
 # Shared and personal texting inboxes — design
 
-**Status:** design, 2026-12-24. Steps 1 and 2 are built (§3).
+**Status:** design, 2026-12-24. Steps 1–3 are built (§3).
 
 **Goal:** a texting number (SMS and MMS, both ways) is either:
 - **shared**, worked by a chosen set of members; or
@@ -88,7 +88,14 @@ Every later feature is then built once: read state, claims, media, events and th
    - replies record who sent them: `sender_type` `extension` with the extension, or `user` for an admin with none. Thread replies no longer bind the request body onto the message;
    - `message.received` for a personal number carries `thread_id` and `extension_id` (the owner); `conversation_id` is gone;
    - removed the unused `SMSHandler`.
-3. **MMS both ways.**
+3. ✔ **MMS both ways:**
+   - **sending:** `/api/messaging/send` and thread replies take `multipart/form-data` with `media` files (up to 10: pictures, video, audio, contact cards, PDF; SVG and anything else refused). Pictures over the carrier limit (`MAX_MMS_SIZE_KB`, default 600) are resized, shrinking the picture when lowering quality isn't enough; what can't be made small enough is refused with the reason. Files are stored with the message;
+   - **links:** the queue sends each stored file as `PUBLIC_URL/api/media/m/<token>`, signed (HMAC from `JWT_SECRET`) and valid for an hour, made fresh on each attempt. Without `PUBLIC_URL` a send with pictures is refused at once, and one already queued fails with the reason rather than going out without them;
+   - **adapters:** Telnyx (`media_urls`), the Twilio-compatible adapter (`MediaUrl`) and the HTTP connector (`media[]`, now with type, size and file name) send the links;
+   - **receiving:** inbound media is fetched (through the egress guard, up to 10 MB each) and kept, since carriers' links expire; one that can't be fetched keeps its link;
+   - **inbox:** `/api/messaging/attachments/:id` serves a file to those who may see its thread. Only pictures, video and sound show inline; everything else is a download, with `nosniff` and a sandbox policy;
+   - **Messages page:** attach button, attachments to send shown with a remove button, pictures and video shown in the conversation, other files open as downloads.
+   - Not yet: stored files have no retention limit of their own; they go when their message does.
 4. **Shared inbox features:** sender, read state, claim, resolve, new conversation.
 5. **Phone portal inbox.**
 6. **API and events.**
