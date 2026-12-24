@@ -108,8 +108,20 @@ func (t *Transcoder) TranscodeImage(data []byte, contentType string) (*Transcode
 		height = bounds.Dy()
 	}
 
-	// Adaptive quality loop — start at 85, decrease by 5 until under target
+	// Adaptive quality loop — start at 85, decrease by 5 until under
+	// target; still too big at 50, shrink the picture by a quarter and
+	// try again, down to 320 pixels on the long side.
 	for quality := 85; quality >= 50; quality -= 5 {
+		if quality == 50 && (width > 320 || height > 320) {
+			var buf bytes.Buffer
+			if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: quality}); err == nil && buf.Len() > maxBytes {
+				img = resizeImage(img, width*3/4, height*3/4)
+				bounds = img.Bounds()
+				width, height = bounds.Dx(), bounds.Dy()
+				quality = 75 // the loop's -5 makes 70
+				continue
+			}
+		}
 		var buf bytes.Buffer
 		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: quality}); err != nil {
 			return nil, fmt.Errorf("JPEG encode failed at quality %d: %w", quality, err)

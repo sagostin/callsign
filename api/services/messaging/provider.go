@@ -54,6 +54,7 @@ type MediaItem struct {
 	Data        []byte `json:"data"`         // Raw media bytes
 	FileName    string `json:"file_name"`
 	URL         string `json:"url"` // External URL (alternative to Data)
+	Size        int    `json:"size,omitempty"`
 }
 
 // SendResponse represents the result of sending a message

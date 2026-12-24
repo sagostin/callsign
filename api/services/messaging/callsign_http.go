@@ -126,8 +126,18 @@ func (a *CallSignHTTP) send(ctx context.Context, req SendRequest) (*SendResponse
 	if req.TenantID != 0 {
 		msg.Tenant = &HTTPTenant{ID: req.TenantID}
 	}
-	for _, u := range req.MediaURLs {
-		msg.Media = append(msg.Media, HTTPMedia{URL: u})
+	if len(req.Media) == len(req.MediaURLs) {
+		for _, md := range req.Media {
+			ct := md.ContentType
+			if ct == "application/octet-stream" {
+				ct = ""
+			}
+			msg.Media = append(msg.Media, HTTPMedia{URL: md.URL, ContentType: ct, Size: md.Size, Filename: md.FileName})
+		}
+	} else {
+		for _, u := range req.MediaURLs {
+			msg.Media = append(msg.Media, HTTPMedia{URL: u})
+		}
 	}
 	body, err := json.Marshal(msg)
 	if err != nil {

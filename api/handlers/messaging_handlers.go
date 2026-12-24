@@ -5,6 +5,7 @@ import (
 	"callsign/models"
 	"callsign/services/messaging"
 	"callsign/utils/egress"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -151,15 +152,19 @@ func (h *Handler) SendMessage(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
 	var req struct {
-		ThreadID uint   `json:"thread_id"` // reply in a thread, or
-		From     string `json:"from"`      // give the numbers
-		To       string `json:"to"`
-		Body     string `json:"body"`
+		ThreadID uint   `json:"thread_id" form:"thread_id"` // reply in a thread, or
+		From     string `json:"from" form:"from"`           // give the numbers
+		To       string `json:"to" form:"to"`
+		Body     string `json:"body" form:"body"`
 	}
 	if err := c.BodyParser(&req); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
 	req.Body = strings.TrimSpace(req.Body)
+	media, err := readMedia(c)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 	if h.MsgManager == nil {
 		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Messaging isn't set up"})
 	}
@@ -171,7 +176,7 @@ func (h *Handler) SendMessage(c *fiber.Ctx) error {
 		}
 		thread = t
 	} else {
-		if req.Body == "" || strings.TrimSpace(req.To) == "" {
+		if (req.Body == "" && len(media) == 0) || strings.TrimSpace(req.To) == "" {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Enter the number to text and the message"})
 		}
 		// The sender must be one of the tenant's numbers the viewer may
@@ -187,7 +192,7 @@ func (h *Handler) SendMessage(c *fiber.Ctx) error {
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Could not start the conversation"})
 		}
 	}
-	msg, answered := h.sendText(c, tenantID, thread, req.Body)
+	msg, answered := h.sendText(c, tenantID, thread, req.Body, media)
 	if msg == nil {
 		return answered
 	}
@@ -197,28 +202,76 @@ func (h *Handler) SendMessage(c *fiber.Ctx) error {
 // sendText stores a reply in a texting thread and queues it, from the
 // person sending. When msg is nil the request has been answered (a
 // refusal), and answered is what the handler returns.
-func (h *Handler) sendText(c *fiber.Ctx, tenantID uint, thread *models.ChatThread, body string) (msg *models.ChatMessage, answered error) {
-	if body == "" {
+func (h *Handler) sendText(c *fiber.Ctx, tenantID uint, thread *models.ChatThread, body string, media []messaging.MediaItem) (msg *models.ChatMessage, answered error) {
+	if body == "" && len(media) == 0 {
 		return nil, c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Enter a message"})
+	}
+	media, err := h.MsgManager.PrepareMedia(media)
+	if err != nil {
+		return nil, c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if len(media) > 0 && (h.Config == nil || h.Config.PublicURL == "") {
+		return nil, c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Pictures can't be sent yet: the system administrator needs to set PUBLIC_URL, the address carriers fetch them from.", "code": "no_public_url"})
 	}
 	if err := h.MsgManager.CheckSend(tenantID, thread.LocalNumber, thread.RemoteNumber); err != nil {
 		return nil, sendRefused(c, err)
 	}
-	msg = &models.ChatMessage{TenantID: tenantID, ThreadID: thread.ID, ContentType: "text", Body: body, Status: models.MsgStatusPending}
+	msg = &models.ChatMessage{TenantID: tenantID, ThreadID: thread.ID, ContentType: contentKind(media), Body: body, Status: models.MsgStatusPending}
 	if ext := h.inboxViewer(c).ExtensionID; ext != 0 {
 		msg.SenderType, msg.SenderID = "extension", ext
 	} else {
 		msg.SenderType, msg.SenderID = "user", middleware.GetUserID(c)
 	}
-	if err := h.DB.Create(msg).Error; err != nil {
+	saved := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(msg).Error; err != nil {
+			return err
+		}
+		for _, it := range media {
+			att := models.ChatAttachment{MessageID: msg.ID, TenantID: tenantID, FileName: it.FileName, ContentType: it.ContentType,
+				FileSize: int64(len(it.Data)), DataBase64: base64.StdEncoding.EncodeToString(it.Data)}
+			if att.FileName == "" {
+				att.FileName = "attachment"
+			}
+			if err := tx.Create(&att).Error; err != nil {
+				return err
+			}
+			att.DataBase64 = ""
+			msg.Attachments = append(msg.Attachments, att)
+		}
+		return nil
+	})
+	if saved != nil {
 		return nil, c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Could not save the message"})
 	}
 	h.DB.Model(thread).Update("last_message_at", msg.CreatedAt)
-	if err := h.MsgManager.Send(messaging.Outbound{TenantID: tenantID, From: thread.LocalNumber, To: thread.RemoteNumber, Body: body, ChatMessageID: &msg.ID}); err != nil {
+	// The queue sends the stored copies; Data stays out so they aren't
+	// resized twice.
+	kinds := make([]messaging.MediaItem, len(media))
+	for i, it := range media {
+		kinds[i] = messaging.MediaItem{ContentType: it.ContentType, FileName: it.FileName}
+	}
+	if err := h.MsgManager.Send(messaging.Outbound{TenantID: tenantID, From: thread.LocalNumber, To: thread.RemoteNumber, Body: body, Media: kinds, ChatMessageID: &msg.ID}); err != nil {
 		h.DB.Model(msg).Updates(map[string]interface{}{"status": models.MsgStatusFailed, "failed_reason": err.Error()})
 		return nil, sendRefused(c, err)
 	}
 	return msg, nil
+}
+
+// contentKind is a message's content type: text, or its first
+// attachment's kind.
+func contentKind(media []messaging.MediaItem) string {
+	if len(media) == 0 {
+		return "text"
+	}
+	switch ct := media[0].ContentType; {
+	case strings.HasPrefix(ct, "image/"):
+		return "image"
+	case strings.HasPrefix(ct, "video/"):
+		return "video"
+	case strings.HasPrefix(ct, "audio/"):
+		return "audio"
+	}
+	return "file"
 }
 
 // sendRefused answers a send that messaging refused: an opt-out (422),
@@ -706,19 +759,23 @@ func (h *Handler) SendChatMessage(c *fiber.Ctx) error {
 	}
 
 	var in struct {
-		Body string `json:"body"`
+		Body string `json:"body" form:"body"`
 	}
 	if err := c.BodyParser(&in); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
 	in.Body = strings.TrimSpace(in.Body)
+	media, err := readMedia(c)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 
 	// A reply in a texting thread goes out as a text.
 	if (thread.Channel == models.ChannelSMS || thread.Channel == models.ChannelMMS) && thread.RemoteNumber != "" {
 		if h.MsgManager == nil {
 			return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Messaging isn't set up"})
 		}
-		msg, answered := h.sendText(c, tenantID, &thread, in.Body)
+		msg, answered := h.sendText(c, tenantID, &thread, in.Body, media)
 		if msg == nil {
 			return answered
 		}
@@ -727,6 +784,9 @@ func (h *Handler) SendChatMessage(c *fiber.Ctx) error {
 
 	if in.Body == "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Enter a message"})
+	}
+	if len(media) > 0 {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Attachments go in texting threads"})
 	}
 	msg := models.ChatMessage{TenantID: tenantID, ThreadID: threadID, ContentType: "text", Body: in.Body}
 	if ext := h.inboxViewer(c).ExtensionID; ext != 0 {

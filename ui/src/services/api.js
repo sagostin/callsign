@@ -468,6 +468,9 @@ export const messagingAPI = {
     listConversations: (params) => api.get('/messaging/conversations', { params }),
     getConversation: (id) => api.get(`/messaging/conversations/${id}`),
     sendMessage: (data) => api.post('/messaging/send', data),
+    // A text with attachments: a FormData with thread_id, body and media files.
+    sendWithMedia: (form) => api.post('/messaging/send', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }),
+    attachment: (id) => api.get(`/messaging/attachments/${id}`, { responseType: 'blob' }),
 }
 
 // =====================
