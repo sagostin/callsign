@@ -208,6 +208,8 @@ func (r *Router) Init() {
 		middleware.RequireScope("transcripts:write"), r.Handler.V1SummarizeVoicemail)
 	vmV1.Post("/voicemails/:id/transcribe", r.Handler.V1RequireModule(models.ModuleTranscription),
 		middleware.RequireScope("transcripts:write"), r.Handler.V1TranscribeVoicemail)
+	keyed.Post("/calls", middleware.RequireScope("calls:originate"), r.Handler.V1PlaceCall)
+	keyed.Get("/calls/:id", middleware.RequireScope("calls:originate"), r.Handler.V1GetCall)
 	schedV1 := keyed.Group("/extensions/:ext/scheduled-calls", r.Handler.V1RequireModule(models.ModuleScheduledCalls))
 	schedV1.Get("/", middleware.RequireScope("schedules:read", "schedules:write"), r.Handler.V1ListScheduledCalls)
 	schedV1.Post("/", middleware.RequireScope("schedules:write"), r.Handler.V1CreateScheduledCall)

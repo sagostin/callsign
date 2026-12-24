@@ -2,6 +2,7 @@ package freeswitch
 
 import (
 	"callsign/models"
+	"callsign/services/callrequest"
 	"callsign/services/transcription"
 	"encoding/xml"
 	"net/http"
@@ -76,6 +77,8 @@ type XMLVariables struct {
 	RouteClass   string `xml:"callsign_route_class"`
 	// Billing: the extension's or number's account code, and the time
 	// this side had the call on hold.
+	// Set on a call placed on request (POST /v1/calls, click-to-call).
+	CallRequestID    string `xml:"callsign_call_id"`
 	AccountCode      string `xml:"accountcode"`
 	HoldAccumSeconds string `xml:"hold_accum_seconds"`
 	CallcenterQueue  string `xml:"cc_queue"`
@@ -169,6 +172,10 @@ func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
 	completeCallRecordings(h.DB, record)
 	h.recordCallJourney(record, xmlCDR)
 	publishCDR(h.DB, record)
+	// The first leg of a call placed on request closes the request.
+	if id := urlDecode(xmlCDR.Variables.CallRequestID); id != "" && id == record.UUID.String() {
+		callrequest.Ended(h.DB, record.TenantID, id, record.HangupCause, parseInt(xmlCDR.Variables.Billsec))
+	}
 
 	// Return 200 OK to indicate successful receipt
 	return c.SendStatus(http.StatusOK)

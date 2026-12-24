@@ -2,6 +2,7 @@ package featurecodes
 
 import (
 	"callsign/models"
+	"callsign/services/callrequest"
 	"callsign/services/esl"
 	"callsign/services/wakeup"
 	"fmt"
@@ -81,6 +82,14 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	if realm := ev.Get("Variable_sip_auth_realm"); realm == "" || strings.EqualFold(realm, domain) {
 		authUser = ev.Get("Variable_sip_auth_username")
 		authExt = models.AuthenticatedExtension(s.db, tenantID, authUser)
+	}
+
+	// A message call placed on request.
+	if token := ev.Get("Variable_" + callrequest.Var); token != "" {
+		answerMessageCall(&ExecutionContext{Conn: conn, FeatureCode: &models.FeatureCode{}, Params: models.FeatureParams{},
+			CallerID: callerID, Domain: domain, TenantID: tenantID, UUID: uuid, DB: s.db, Service: s}, token)
+		conn.Execute("hangup", "NORMAL_CLEARING", true)
+		return
 	}
 
 	// The answered leg of a scheduled call the worker placed.

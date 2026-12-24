@@ -70,6 +70,22 @@
           </div>
         </fieldset>
 
+        <fieldset v-if="usesCalls" class="ff ff--full ak-fieldset">
+          <legend class="ff-label">Calls</legend>
+          <label class="form-check">
+            <input type="checkbox" v-model="form.allowExternal" />
+            <span class="form-check-text">
+              <span class="form-check-title">May call outside numbers</span>
+              <span class="form-check-desc">Otherwise only the tenant's extensions. The ringing extension's call permissions still apply.</span>
+            </span>
+          </label>
+          <label class="ak-inline">
+            <span>At most</span>
+            <input v-model.number="form.maxCalls" type="number" min="1" max="50" class="input-field ak-num" aria-label="Calls under way at once" />
+            <span>calls under way at once</span>
+          </label>
+        </fieldset>
+
         <label class="ff">
           <span class="ff-label">Allowed addresses <span class="ff-opt">optional</span></span>
           <textarea v-model="form.ips" class="input-field mono" rows="2" placeholder="Any address"></textarea>
@@ -149,6 +165,7 @@ const tomorrow = computed(() => {
   return d.toISOString().slice(0, 10)
 })
 const usesFax = computed(() => form.value?.scopes.some(s => s.startsWith('faxes:')))
+const usesCalls = computed(() => form.value?.scopes.includes('calls:originate'))
 
 const boxLimit = (k) => {
   const ids = k.constraints?.fax_boxes
@@ -182,7 +199,7 @@ onMounted(async () => {
 const startCreate = () => {
   created.value = null
   formError.value = ''
-  form.value = { id: null, name: '', scopes: [], limitBoxes: false, faxBoxes: [], ips: '', expires: '' }
+  form.value = { id: null, name: '', scopes: [], limitBoxes: false, faxBoxes: [], ips: '', expires: '', allowExternal: false, maxCalls: 4 }
 }
 
 const startEdit = (k) => {
@@ -192,6 +209,8 @@ const startEdit = (k) => {
     id: k.id, originalName: k.name, name: k.name, scopes: [...k.scopes],
     limitBoxes: ids.length > 0, faxBoxes: [...ids], ips: (k.allowed_ips || []).join('\n'),
     expires: k.expires_at ? k.expires_at.slice(0, 10) : '',
+    allowExternal: !!k.constraints?.originate?.allow_external,
+    maxCalls: k.constraints?.originate?.max_concurrent || 4,
   }
 }
 
@@ -200,7 +219,10 @@ const payload = () => {
   return {
     name: f.name,
     scopes: f.scopes,
-    constraints: usesFax.value && f.limitBoxes ? { fax_boxes: f.faxBoxes } : {},
+    constraints: {
+      ...(usesFax.value && f.limitBoxes ? { fax_boxes: f.faxBoxes } : {}),
+      ...(usesCalls.value ? { originate: { allow_external: f.allowExternal, max_concurrent: f.maxCalls || 4 } } : {}),
+    },
     allowed_ips: f.ips.split(/[\n,\s]+/).map(s => s.trim()).filter(Boolean),
     expires_at: f.expires ? new Date(`${f.expires}T00:00:00`).toISOString() : null,
   }
@@ -269,6 +291,8 @@ const revoke = async (k) => {
 
 .ak-form { display: flex; flex-direction: column; gap: 14px; }
 .ak-fieldset { border: none; padding: 0; margin: 0; gap: 8px; }
+.ak-inline { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-main); }
+.ak-num { width: 72px; }
 .ak-scope { color: var(--text-muted); font-weight: 400; margin-left: 4px; }
 .ak-boxes { display: flex; flex-direction: column; gap: 6px; padding-left: 26px; }
 .ak-form-error { margin: 0; }

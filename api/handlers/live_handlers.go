@@ -3,10 +3,12 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/callrequest"
 	"fmt"
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -215,63 +217,55 @@ func (h *Handler) HangupCallByUUID(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"message": "Hangup command sent", "uuid": uuid})
 }
 
-// OriginateCall originates a call from an extension to a destination number
+// OriginateCall is the portal's click-to-call: ring from_extension, then
+// connect it to to_number through the tenant's dialplan (so outbound
+// routes and the extension's call permissions apply). A plain user calls
+// from their own extension; from_extension may be left out.
 func (h *Handler) OriginateCall(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
-
 	var req struct {
 		FromExtension string `json:"from_extension"`
 		ToNumber      string `json:"to_number"`
+		AutoAnswer    bool   `json:"auto_answer"`
 	}
 	if err := c.BodyParser(&req); err != nil {
-		h.logWarn("LIVE", "OriginateCall: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
-	if req.FromExtension == "" || req.ToNumber == "" {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "from_extension and to_number are required"})
-	}
-
-	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
-		h.logWarn("LIVE", "OriginateCall: FreeSWITCH not connected", h.reqFields(c, nil))
-		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "FreeSWITCH not connected"})
-	}
-
-	// Both ends are checked and the call runs through the tenant's own
-	// dialplan, so outbound routes and toll restrictions apply. The old code
-	// bridged straight to sofia/external and put from_extension into the
-	// originate string unchecked, which allowed extra arguments.
-	scope := h.liveScopeFor(c)
-	if !extensionRe.MatchString(req.FromExtension) || !dialNumberRe.MatchString(req.ToNumber) {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid extension or number"})
-	}
-	tenantDomain := h.tenantDomain(tenantID)
-	if tenantID == 0 || tenantDomain == "" {
+	if tenantID == 0 {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Select a tenant first"})
 	}
-	if scope.extension != "" && scope.extension != req.FromExtension {
-		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "You can only place calls from your own extension"})
+	if middleware.GetRole(c) == models.RoleUser {
+		own := h.callerExtension(c, tenantID)
+		if own == "" {
+			return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Your account has no extension to call from"})
+		}
+		if req.FromExtension != "" && req.FromExtension != own {
+			return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "You can only place calls from your own extension"})
+		}
+		req.FromExtension = own
 	}
+	to := callrequest.Endpoint{Type: "number", Target: strings.TrimSpace(req.ToNumber)}
 	var n int64
-	h.DB.Model(&models.Extension{}).Where("tenant_id = ? AND extension = ?", tenantID, req.FromExtension).Count(&n)
-	if n == 0 {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
+	h.DB.Model(&models.Extension{}).Where("tenant_id = ? AND extension = ?", tenantID, to.Target).Count(&n)
+	if n > 0 {
+		to.Type = "extension"
 	}
-
-	cmd := fmt.Sprintf("originate {origination_caller_id_number=%s}user/%s@%s %s XML %s",
-		req.FromExtension, req.FromExtension, tenantDomain, req.ToNumber, tenantDomain)
-	jobUUID, err := h.ESLManager.Client.BgAPI(cmd)
+	r := callrequest.Request{TenantID: tenantID, Source: models.CallSourcePortal, From: callrequest.Endpoint{Type: "extension", Target: req.FromExtension},
+		To: &to, AutoAnswer: req.AutoAnswer}
+	if cl := middleware.GetClaims(c); cl != nil {
+		r.UserID = cl.UserID
+	}
+	// The portal's limit is the extension's call permissions, not a key's.
+	cr, err := callrequest.Place(h.DB, h.callDialer(), r, callrequest.Limits{AllowExternal: true})
 	if err != nil {
-		h.logError("LIVE", "OriginateCall: Failed to originate call", h.reqFields(c, map[string]interface{}{"error": err.Error()}))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to originate call"})
+		status := http.StatusInternalServerError
+		if e, ok := err.(*callrequest.Error); ok {
+			status = e.Status
+		}
+		return c.Status(status).JSON(fiber.Map{"error": err.Error()})
 	}
-
-	h.logInfo("LIVE", "OriginateCall: Call originated", h.reqFields(c, map[string]interface{}{"from": req.FromExtension, "to": req.ToNumber, "job_uuid": jobUUID}))
-	return c.JSON(fiber.Map{
-		"message":  "Originate command sent",
-		"from":     req.FromExtension,
-		"to":       req.ToNumber,
-		"job_uuid": jobUUID,
-	})
+	h.logInfo("LIVE", "OriginateCall: ringing", h.reqFields(c, map[string]interface{}{"from": cr.FromExtension, "to": cr.ToTarget, "call_id": cr.UUID}))
+	return c.JSON(fiber.Map{"message": "Ringing " + cr.FromExtension, "from": cr.FromExtension, "to": cr.ToTarget, "call_id": cr.UUID})
 }
 
 // GetDeviceRegistrations returns SIP registration status from FreeSWITCH Sofia

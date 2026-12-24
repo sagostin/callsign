@@ -21,8 +21,9 @@
            <div class="ext">{{ c.number }}</div>
         </div>
         <div class="actions">
-           <button class="btn-icon"><Phone class="icon-sm" /></button>
-           <button class="btn-icon"><MessageSquare class="icon-sm" /></button>
+           <button class="btn-icon" @click="dialContact(c.number)" title="Call from this browser" aria-label="Call from this browser"><Phone class="icon-sm" /></button>
+           <button class="btn-icon" @click="ringMyPhone(c.number)" :disabled="ringing === c.number" title="Ring my desk phone, then connect" aria-label="Ring my desk phone, then connect"><PhoneForwarded class="icon-sm" /></button>
+           <button class="btn-icon" @click="messageContact(c.number)" title="Message" aria-label="Message"><MessageSquare class="icon-sm" /></button>
         </div>
       </div>
     </div>
@@ -35,8 +36,9 @@
            <div class="ext">Ext. {{ c.ext }}</div>
         </div>
         <div class="actions">
-           <button class="btn-icon"><Phone class="icon-sm" /></button>
-           <button class="btn-icon"><MessageSquare class="icon-sm" /></button>
+           <button class="btn-icon" @click="dialContact(c.ext)" title="Call from this browser" aria-label="Call from this browser"><Phone class="icon-sm" /></button>
+           <button class="btn-icon" @click="ringMyPhone(c.ext)" :disabled="ringing === c.ext" title="Ring my desk phone, then connect" aria-label="Ring my desk phone, then connect"><PhoneForwarded class="icon-sm" /></button>
+           <button class="btn-icon" @click="messageContact(c.ext)" title="Message" aria-label="Message"><MessageSquare class="icon-sm" /></button>
         </div>
       </div>
     </div>
@@ -87,11 +89,13 @@
 <script setup>
 import { ref, onMounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
-import { Phone, MessageSquare, Bot, Zap } from 'lucide-vue-next'
+import { Phone, PhoneForwarded, MessageSquare, Bot, Zap } from 'lucide-vue-next'
+import { useClickToCall } from '../../composables/useClickToCall'
 import { extensionsAPI, extensionPortalAPI, speedDialsAPI, queuesAPI, ringGroupsAPI } from '../../services/api'
 
 const router = useRouter()
 const toast = inject('toast')
+const { ringMyPhone, ringing } = useClickToCall()
 const activeTab = ref('local')
 const loading = ref(false)
 
@@ -240,6 +244,7 @@ const addContact = async () => {
 .actions { display: flex; gap: 4px; }
 .btn-icon { background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 6px; border-radius: 4px; }
 .btn-icon:hover { background: #f1f5f9; color: var(--primary-color); }
+.btn-icon:disabled { opacity: 0.5; cursor: progress; }
 .icon-sm { width: 16px; height: 16px; }
 
 /* Speed Dials Section */

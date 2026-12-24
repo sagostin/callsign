@@ -193,6 +193,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&CallBlock{},
 		&HotelRoom{},
 		&WakeupCall{},
+		&CallRequest{},
 		&MissedCallRecord{},
 		&EmailTemplate{},
 		&QueueCallback{},
