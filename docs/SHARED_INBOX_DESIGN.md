@@ -1,6 +1,6 @@
 # Shared and personal texting inboxes — design
 
-**Status:** built, 2026-12-24 (§3). Group MMS stays out of scope.
+**Status:** built, 2026-12-24 (§3), and tried end to end on the test stack with a stand-in carrier: inbound and outbound texts and pictures, members kept apart, claim, resolve and reopen, live updates, the portal page and the public API. Group MMS stays out of scope.
 
 **Goal:** a texting number (SMS and MMS, both ways) is either:
 - **shared**, worked by a chosen set of members; or
@@ -102,7 +102,7 @@ Every later feature is then built once: read state, claims, media, events and th
    - **claim and assign** (`PUT /conversations/:id/assign {extension_id}`, null for nobody): members claim an unclaimed conversation or let go of their own (409 for one someone else has); admins assign it to any member of the number. Claimed conversations stay visible to every member, marked with who has it. An admin with an extension can claim as that extension;
    - **resolve and reopen** (`PUT /conversations/:id/status {status: open|resolved}`); a new text from the person reopens it;
    - **list filters:** `status`, `assigned=me|none|<extension id>`, `number`;
-   - **new conversation:** `GET /api/messaging/my-numbers` lists the numbers the person may send from, their default first; sending with `from`/`to` starts or continues that person's thread;
+   - **new conversation:** `GET /api/messaging/my-numbers` lists the numbers the person may send from, their default first; sending with `from`/`to` starts or continues that person's thread. A member who starts a new conversation on a shared number has it (claimed for them); continuing one, or a personal number, claims nothing;
    - **live updates:** replies, claims and status changes go to the number's audience as `inbox_new_message`, `inbox_assigned`, `inbox_status`. The Messages page opens the notifications socket (signing in by its first message, not the URL) and refreshes on them;
    - **Messages page:** Open / Mine / Unclaimed / Resolved tabs, a number filter, unread counts, who has each conversation, Claim / Let go (members) or an Assign picker (admins), Resolve / Reopen, sender names on replies, and a New conversation dialog.
 5. ✔ **Phone portal inbox:**

@@ -199,9 +199,19 @@ func (h *Handler) SendMessage(c *fiber.Ctx) error {
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Could not start the conversation"})
 		}
 	}
+	started := req.ThreadID == 0 && thread.AssignedTo == nil && thread.LastMessageAt == nil
 	msg, answered := h.sendText(c, tenantID, thread, req.Body, media)
 	if msg == nil {
 		return answered
+	}
+	// Whoever starts a conversation on a shared number has it.
+	var personal int64
+	h.DB.Model(&models.Destination{}).Where("tenant_id = ? AND destination_number = ? AND sms_mode = ?", tenantID, thread.LocalNumber, "dedicated").Count(&personal)
+	if ext := h.inboxViewer(c).ExtensionID; started && ext != 0 && personal == 0 {
+		if res := h.DB.Model(thread).Where("assigned_to IS NULL").Update("assigned_to", ext); res.RowsAffected == 1 {
+			thread.AssignedTo = &ext
+			h.notifyThread(thread, "assigned", map[string]interface{}{"thread_id": thread.ID, "assigned_to": ext})
+		}
 	}
 	return c.Status(http.StatusCreated).JSON(fiber.Map{"thread_id": thread.ID, "message": inboxMessage{ChatMessage: *msg, Direction: "outbound"}})
 }

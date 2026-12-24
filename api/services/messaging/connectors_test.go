@@ -186,12 +186,13 @@ func TestNumberSync(t *testing.T) {
 	db.Delete(&models.Destination{}, d.ID) // tenant 1 gave up the DID too
 	n.TenantID = ptr(uint(2))
 	n.PhoneNumber = "+15550002222"
+	n.Description = "Front desk"
 	if err := SyncNumber(db, &before, &n); err != nil {
 		t.Fatal(err)
 	}
 	var d2 models.Destination
 	db.Where("tenant_id = 2").First(&d2)
-	if d2.DestinationNumber != "+15550002222" || !d2.SMSEnabled || d2.Enabled {
+	if d2.DestinationNumber != "+15550002222" || !d2.SMSEnabled || d2.Enabled || d2.Description != "Front desk" {
 		t.Fatalf("new DID: %+v", d2)
 	}
 

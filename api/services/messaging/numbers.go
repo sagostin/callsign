@@ -100,8 +100,15 @@ func SyncNumber(tx *gorm.DB, before, after *models.MessagingNumber) error {
 		}
 		// An SMS-only DID: off for calls until the tenant routes it.
 		pid := after.ProviderID
+		desc := strings.TrimSpace(after.FriendlyName)
+		if desc == "" {
+			desc = strings.TrimSpace(after.Description)
+		}
+		if desc == "" {
+			desc = "Messaging number"
+		}
 		d = &models.Destination{
-			TenantID: *after.TenantID, DestinationNumber: after.PhoneNumber, Description: "Messaging number",
+			TenantID: *after.TenantID, DestinationNumber: after.PhoneNumber, Description: desc,
 			SMSEnabled: true, SMSMode: "shared", SMSProviderID: &pid,
 		}
 		if err := tx.Create(d).Error; err != nil {

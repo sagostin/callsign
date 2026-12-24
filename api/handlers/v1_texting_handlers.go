@@ -182,7 +182,7 @@ func (h *Handler) v1Messages(tenantID uint, t *models.ChatThread, msgs []models.
 			v.Sender.Extension = ""
 		}
 		if m.SenderType == "contact" {
-			v.Direction, v.From, v.To = "inbound", t.RemoteNumber, t.LocalNumber
+			v.Direction, v.From, v.To, v.Status = "inbound", t.RemoteNumber, t.LocalNumber, "received"
 		} else {
 			v.Direction, v.From, v.To = "outbound", t.LocalNumber, t.RemoteNumber
 		}
