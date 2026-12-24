@@ -183,6 +183,10 @@ func TestCallSignHTTPWebhooks(t *testing.T) {
 		len(in.MediaURLs) != 1 {
 		t.Fatalf("inbound %+v %v", in, err)
 	}
+	group, err := a.ParseInboundWebhook(httptest.NewRequest("POST", "/", strings.NewReader(`{"external_id":"in-3","from":"+15125559001","to":["+15125559777","+15125550100"],"text":"x"}`)))
+	if err != nil || len(group.Recipients) != 2 || group.To != "+15125559777" {
+		t.Fatalf("group text: %+v %v", group, err)
+	}
 	single, err := a.ParseInboundWebhook(httptest.NewRequest("POST", "/", strings.NewReader(`{"external_id":"in-2","from":"+1","to":"+15125550100","text":"x"}`)))
 	if err != nil || single.To != "+15125550100" {
 		t.Fatalf("to as a string: %+v %v", single, err)
@@ -191,7 +195,7 @@ func TestCallSignHTTPWebhooks(t *testing.T) {
 		`not json`,
 		`{"from":"+1","to":"+2","text":"x"}`,
 		`{"external_id":"x","to":"+2","text":"x"}`,
-		`{"external_id":"x","from":"+1","to":["+2","+3"],"text":"x"}`,
+		`{"external_id":"x","from":"+1","to":[],"text":"x"}`,
 		`{"external_id":"x","from":"+1","to":"+2"}`,
 		`{"external_id":"x","from":"+1","to":"+2","media":[{"data":"aGk="}]}`,
 	} {

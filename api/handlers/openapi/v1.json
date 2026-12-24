@@ -1176,7 +1176,7 @@
         "properties": {
           "id": { "type": "string", "description": "`msg_…`, as in `message.*` events" },
           "thread_id": { "type": "string" },
-          "direction": { "type": "string", "enum": ["inbound", "outbound"] },
+          "direction": { "type": "string", "enum": ["inbound", "outbound", "note"], "description": "note: from CallSign itself, never sent (such as a group text warning)" },
           "from": { "type": "string" },
           "to": { "type": "string" },
           "text": { "type": "string" },

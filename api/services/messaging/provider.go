@@ -68,9 +68,13 @@ type SendResponse struct {
 
 // InboundMessage represents an incoming SMS/MMS message from a carrier
 type InboundMessage struct {
-	MessageID  string      `json:"message_id"` // Provider message ID
-	From       string      `json:"from"`       // E.164 sender number
-	To         string      `json:"to"`         // E.164 recipient number (our DID)
+	MessageID string `json:"message_id"` // Provider message ID
+	From      string `json:"from"`       // E.164 sender number
+	To        string `json:"to"`         // E.164 recipient number (our DID)
+	// Recipients is everyone a group text went to (ours among them),
+	// when there's more than one. Group texts aren't supported: the text
+	// goes to a one-to-one thread with the sender, with a note.
+	Recipients []string    `json:"recipients,omitempty"`
 	Body       string      `json:"body"`       // Message text
 	MediaURLs  []string    `json:"media_urls"` // MMS media URLs
 	Media      []MediaItem `json:"media"`      // Downloaded media

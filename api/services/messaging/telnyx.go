@@ -94,6 +94,9 @@ type telnyxWebhookPayload struct {
 				PhoneNumber string `json:"phone_number"`
 				Status      string `json:"status"`
 			} `json:"to"`
+			Cc []struct {
+				PhoneNumber string `json:"phone_number"`
+			} `json:"cc"`
 			Text  string `json:"text"`
 			Media []struct {
 				URL         string `json:"url"`
@@ -229,10 +232,22 @@ func (t *TelnyxProvider) ParseInboundWebhook(r *http.Request) (*InboundMessage, 
 		}
 	}
 
+	var recipients []string
+	for _, r := range payload.To {
+		recipients = append(recipients, r.PhoneNumber)
+	}
+	for _, r := range payload.Cc {
+		recipients = append(recipients, r.PhoneNumber)
+	}
+	if len(recipients) < 2 {
+		recipients = nil
+	}
+
 	return &InboundMessage{
 		MessageID:  payload.ID,
 		From:       payload.From.PhoneNumber,
 		To:         toNumber,
+		Recipients: recipients,
 		Body:       payload.Text,
 		MediaURLs:  mediaURLs,
 		ReceivedAt: receivedAt,

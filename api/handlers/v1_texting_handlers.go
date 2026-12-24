@@ -41,7 +41,7 @@ type V1Thread struct {
 type V1TextMessage struct {
 	ID          string             `json:"id"`
 	ThreadID    string             `json:"thread_id"`
-	Direction   string             `json:"direction"` // inbound, outbound
+	Direction   string             `json:"direction"` // inbound, outbound, note (from CallSign: not sent)
 	From        string             `json:"from"`
 	To          string             `json:"to"`
 	Text        string             `json:"text"`
@@ -183,6 +183,8 @@ func (h *Handler) v1Messages(tenantID uint, t *models.ChatThread, msgs []models.
 		}
 		if m.SenderType == "contact" {
 			v.Direction, v.From, v.To, v.Status = "inbound", t.RemoteNumber, t.LocalNumber, "received"
+		} else if m.SenderType == "system" {
+			v.Direction, v.From, v.To = "note", "", ""
 		} else {
 			v.Direction, v.From, v.To = "outbound", t.LocalNumber, t.RemoteNumber
 		}

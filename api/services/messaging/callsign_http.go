@@ -304,14 +304,17 @@ func (a *CallSignHTTP) ParseInboundWebhook(r *http.Request) (*InboundMessage, er
 		return nil, &ErrBadPayload{"external_id is required, so a retried request is stored once"}
 	case strings.TrimSpace(in.From) == "":
 		return nil, &ErrBadPayload{"from is required"}
-	case len(to) != 1 || strings.TrimSpace(to[0]) == "":
-		return nil, &ErrBadPayload{"to must be one number (group texts aren't supported)"}
+	case len(to) == 0 || strings.TrimSpace(to[0]) == "":
+		return nil, &ErrBadPayload{"to is required"}
 	case strings.TrimSpace(in.Text) == "" && len(in.Media) == 0:
 		return nil, &ErrBadPayload{"text or media is required"}
 	}
 	msg := &InboundMessage{
 		MessageID: in.ExternalID, From: in.From, To: to[0], Body: in.Text,
 		Direction: "inbound", ReceivedAt: a.now(),
+	}
+	if len(to) > 1 { // a group text: kept one-to-one, with a note
+		msg.Recipients = to
 	}
 	if in.ReceivedAt != nil {
 		msg.ReceivedAt = *in.ReceivedAt

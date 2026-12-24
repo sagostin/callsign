@@ -1,6 +1,6 @@
 # Shared and personal texting inboxes — design
 
-**Status:** built, 2026-12-24 (§3), and tried end to end on the test stack with a stand-in carrier: inbound and outbound texts and pictures, members kept apart, claim, resolve and reopen, live updates, the portal page and the public API. Group MMS stays out of scope.
+**Status:** built, 2026-12-24 (§3), and tried end to end on the test stack with a stand-in carrier: inbound and outbound texts and pictures, members kept apart, claim, resolve and reopen, live updates, the portal page and the public API. Group texting is blocked (§4).
 
 **Goal:** a texting number (SMS and MMS, both ways) is either:
 - **shared**, worked by a chosen set of members; or
@@ -8,7 +8,7 @@
 
 Either way, each outside person who texts the number is their own one-to-one thread. Members work the threads from the admin inbox or the phone portal.
 
-Not in scope: group MMS (one thread with several outside people), and internal chat between staff.
+Not in scope: group texting (one thread with several outside people; blocked, see §4), and internal chat between staff.
 
 ## 1. Where it starts
 
@@ -114,3 +114,19 @@ Every later feature is then built once: read state, claims, media, events and th
    - **public API** (`/api/v1`, scopes `messages:read` and `messages:send`): `GET /threads` (filters `status`, `number`, `remote`, `since`; cursor paging), `GET /threads/{id}`, `PATCH /threads/{id}` (`status`, `assigned_to` as an extension number that works the number, `""` for nobody), `GET /threads/{id}/messages`, `GET /threads/{id}/attachments/{attachmentId}`, `POST /messages` (`thread_id`, or `from`/`to`; text only). Threads are `thr_<uuid>`, messages `msg_<uuid>` as in events, attachments `att_<id>`. Keys with extension or fax box limits are refused (403 `out_of_scope`), since threads aren't filtered by those. A text sent by a key shows the key's name as its sender, and members see it and any change at once;
    - **events:** `message.*` context carries `thread` (`thr_…`) and `thread_id`, and `sender_type`: `contact` for inbound, and for outbound `extension` (with `extension_id` and `extension`), `user` or `api_key` (with `sender_id`). Outbound events now count attachments in `media_count`. Inbound on a personal number keeps `extension_id`, the number's owner;
    - **still to do:** sending pictures through the API (it needs a way to upload them), and `thread.*` events for claims and status changes.
+
+## 4. Blocked: group SMS/MMS
+
+**Status:** blocked, 2026-12-24. Shared inboxes and personal numbers handle conversations with **one** outside person. Group texting (one conversation with several outside people, where everyone sees every reply) isn't supported, and it shouldn't be expected to work.
+
+What happens today:
+
+- **Receiving a group text** (a text sent to our number and other people): it's kept in the one-to-one conversation with the sender, with a note from CallSign in the conversation naming the other recipients and saying that replies go only to the sender. Our number is picked out of the recipient list wherever it appears (Telnyx's `to` and `cc`, or the CallSign HTTP format's `to` list). The note isn't counted as unread and isn't the list preview; the API shows it with `direction: "note"`.
+- **Sending to several people:** not possible. Every send has one recipient.
+
+What unblocks it:
+
+1. A thread with several outside numbers (`ChatThread.Participants` exists, unused), matched by the set of numbers, not one remote number.
+2. Connectors that can send a group text (`SupportsGroupMMS`): Telnyx sends to a list; carriers differ in whether a group needs MMS and how replies are threaded, so each connector says what it can do.
+3. Sending to the group from the inbox and the API, opt-outs per person (one STOP shouldn't silence the others), and events that list every recipient.
+

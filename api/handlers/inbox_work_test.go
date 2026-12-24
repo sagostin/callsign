@@ -97,6 +97,15 @@ func TestInboxWork(t *testing.T) {
 	if l := list(bobApp, ""); l[0].Unread != 2 {
 		t.Fatalf("bob: %d", l[0].Unread)
 	}
+	// A note from CallSign is neither the preview nor unread.
+	db.Create(&models.ChatMessage{TenantID: 1, ThreadID: th.ID, SenderType: "system", Body: "That was a group text", Status: "delivered"})
+	if l := list(bobApp, ""); l[0].Unread != 2 || l[0].LastMessage != "Yes, Pat here" {
+		t.Fatalf("with a note: %+v", l[0])
+	}
+	_, raw = doJSON(t, bobApp, "GET", path, "")
+	if !jsonHas(raw, `"direction":"note"`) {
+		t.Fatalf("note direction: %s", raw)
+	}
 	doJSON(t, annApp, "POST", path+"/unread", fmt.Sprintf(`{"message_id":%d}`, detail.Messages[1].ID))
 	if l := list(annApp, ""); l[0].Unread != 1 {
 		t.Fatalf("ann marked unread: %d", l[0].Unread)

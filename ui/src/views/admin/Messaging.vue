@@ -75,7 +75,9 @@
 
         <div ref="bodyEl" class="msg-body" @scroll="onBodyScroll">
           <p v-if="!messages.length" class="msg-empty">No messages yet</p>
-          <div v-for="msg in messages" :key="msg.id" class="message" :class="msg.direction">
+          <template v-for="msg in messages" :key="msg.id">
+          <p v-if="msg.direction === 'note'" class="msg-note" role="note">{{ msg.body }}</p>
+          <div v-else class="message" :class="msg.direction">
             <div v-if="msg.attachments.length" class="msg-media">
               <template v-for="a in msg.attachments" :key="a.id">
                 <img v-if="a.isImage && media[a.id]" :src="media[a.id]" :alt="a.file_name || 'Picture'" class="msg-img" @load="keepBottom" />
@@ -91,6 +93,7 @@
               <span v-if="msg.failed" class="msg-failed"> · Not sent</span>
             </div>
           </div>
+          </template>
         </div>
 
         <div v-if="pending.length" class="msg-pending" aria-label="Attachments to send">
@@ -300,7 +303,7 @@ const loadMessages = async (conv) => {
     attachments: toAttachments(m.attachments),
     failed: m.status === 'failed',
     sender: m.sender_name || '',
-    direction: m.direction === 'outbound' ? 'outgoing' : 'incoming',
+    direction: m.direction === 'note' ? 'note' : m.direction === 'outbound' ? 'outgoing' : 'incoming',
     time: new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
   }))
   const row = conversations.value.find(c => c.id === conv.id)
@@ -524,6 +527,10 @@ onBeforeUnmount(() => {
 
 .msg-body { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; background: var(--bg-app); }
 .msg-empty { margin: auto; color: var(--text-muted); }
+.msg-note {
+  align-self: center; max-width: 80%; margin: 0; padding: 6px 12px; border-radius: var(--radius-sm);
+  background: var(--bg-card); border: 1px dashed var(--border-color); color: var(--text-muted); font-size: 12px; text-align: center;
+}
 .message { display: flex; flex-direction: column; max-width: 62%; }
 .message.incoming { align-self: flex-start; }
 .message.outgoing { align-self: flex-end; align-items: flex-end; }
