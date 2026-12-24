@@ -43,9 +43,69 @@
       Backups are written to <code>{{ folder }}</code><template v-if="freeBytes >= 0">, which has {{ size(freeBytes) }} free</template>.
     </p>
     <p class="text-muted text-sm bk-note">
-      Keep a copy somewhere else too: a backup on the same server is lost with it. Restoring needs the same
-      <code>ENCRYPTION_KEY</code> from <code>.env</code>, which backups don't contain.
+      Restoring needs the same <code>ENCRYPTION_KEY</code> and <code>ENCRYPTION_SALT</code> from <code>.env</code>, which backups don't contain.
     </p>
+  </section>
+
+  <section class="bk-panel" aria-labelledby="bk-offsite">
+    <h3 id="bk-offsite" class="bk-title">Off-site copies</h3>
+    <p class="text-muted text-sm bk-lead">
+      A backup on this server is lost with it. Each finished backup can also go to S3-compatible storage
+      (AWS S3, Backblaze B2, Wasabi, Cloudflare R2, MinIO…).
+    </p>
+    <form class="bk-offsite" @submit.prevent="saveSettings">
+      <label class="bk-check bk-span">
+        <input v-model="form.offsite_enabled" type="checkbox" />
+        <span>Upload each backup</span>
+      </label>
+      <label class="bk-field bk-span">
+        <span class="form-label">Endpoint</span>
+        <input v-model.trim="form.s3_endpoint" class="input" placeholder="https://s3.us-east-1.amazonaws.com" autocomplete="off" spellcheck="false" />
+      </label>
+      <label class="bk-field">
+        <span class="form-label">Bucket</span>
+        <input v-model.trim="form.s3_bucket" class="input" autocomplete="off" spellcheck="false" />
+      </label>
+      <label class="bk-field">
+        <span class="form-label">Folder <span class="optional">optional</span></span>
+        <input v-model.trim="form.s3_prefix" class="input" placeholder="callsign" autocomplete="off" spellcheck="false" />
+      </label>
+      <label class="bk-field">
+        <span class="form-label">Region</span>
+        <input v-model.trim="form.s3_region" class="input" placeholder="us-east-1" autocomplete="off" spellcheck="false" />
+      </label>
+      <label class="bk-check">
+        <input v-model="form.s3_path_style" type="checkbox" />
+        <span>Bucket in the path</span>
+      </label>
+      <label class="bk-field">
+        <span class="form-label">Access key</span>
+        <input v-model.trim="form.s3_access_key" class="input" autocomplete="off" spellcheck="false" />
+      </label>
+      <label class="bk-field">
+        <span class="form-label">Secret key</span>
+        <input v-model="secretKey" type="password" class="input" autocomplete="new-password"
+               :placeholder="secretSet ? 'Saved — type to replace' : ''" />
+      </label>
+      <label class="bk-field">
+        <span class="form-label">Keep the last</span>
+        <input v-model.number="form.offsite_keep" type="number" min="1" max="3650" class="input bk-keep" />
+      </label>
+      <label class="bk-field bk-span">
+        <span class="form-label">Encrypt to this age public key <span class="optional">recommended</span></span>
+        <textarea v-model="form.age_recipient" class="input bk-key" rows="2" placeholder="age1…" spellcheck="false"></textarea>
+        <span class="text-muted text-sm">
+          Copies are encrypted before they leave this server; only the matching private key opens them.
+          Make a key pair with <code>age-keygen -o backup-key.txt</code>, paste its public key (<code>age1…</code>) here,
+          and keep the key file off this server: the restore command needs it (<code>--identity</code>).
+        </span>
+      </label>
+      <div class="bk-buttons bk-span">
+        <button type="button" class="btn btn-secondary" :disabled="testing" @click="testOffsite">{{ testing ? 'Testing…' : 'Test' }}</button>
+        <button type="submit" class="btn btn-primary" :disabled="!dirty || saving">{{ saving ? 'Saving…' : 'Save' }}</button>
+        <span v-if="testResult" class="text-sm" :class="testResult.ok ? 'bk-ok' : 'bk-error-inline'" role="status">{{ testResult.text }}</span>
+      </div>
+    </form>
   </section>
 
   <div class="table-container">
@@ -55,7 +115,8 @@
         <span class="text-muted text-sm"> · {{ row.started_by === 'schedule' ? 'scheduled' : 'by hand' }}</span>
       </template>
       <template #status="{ row }">
-        <StatusBadge :status="badge(row.status)" />
+        <StatusBadge v-if="row.status !== 'offsite_only'" :status="badge(row.status)" />
+        <span v-else class="text-sm">Off-site only</span>
         <p v-if="row.error" class="bk-row-error">{{ row.error }}</p>
       </template>
       <template #size="{ row }">
@@ -68,9 +129,24 @@
         </span>
         <span v-else class="text-muted">—</span>
       </template>
+      <template #offsite="{ row }">
+        <span v-if="row.offsite_status === 'uploaded'" class="text-sm" :title="row.offsite_key">
+          Uploaded<template v-if="row.encrypted">, encrypted</template>
+        </span>
+        <span v-else-if="row.offsite_status === 'uploading'" class="text-sm">Uploading…</span>
+        <span v-else-if="row.offsite_status === 'pruned'" class="text-muted text-sm">Removed from storage</span>
+        <template v-else-if="row.offsite_status === 'failed'">
+          <span class="bk-error-inline text-sm">Failed</span>
+          <p class="bk-row-error">{{ row.offsite_error }}</p>
+        </template>
+        <span v-else class="text-muted">—</span>
+      </template>
       <template #actions="{ row }">
         <div class="bk-actions">
-          <span v-if="row.missing" class="text-muted text-sm">Archive not on this server</span>
+          <button v-if="canUpload(row)" class="btn btn-sm btn-secondary" :disabled="running" @click="upload(row)">
+            {{ row.offsite_status === 'failed' ? 'Upload again' : 'Upload' }}
+          </button>
+          <span v-if="row.missing || row.status === 'offsite_only'" class="text-muted text-sm">Archive not on this server</span>
           <button v-else-if="row.status === 'done'" class="btn btn-sm btn-secondary" :disabled="linking === row.id" @click="download(row)">
             <DownloadIcon class="bk-icon-sm" aria-hidden="true" /> Download
           </button>
@@ -105,17 +181,26 @@ const folder = ref('')
 const freeBytes = ref(-1)
 const zone = ref('')
 const saved = ref(null)
-const form = reactive({ enabled: true, hour: 2, keep: 7, include_recordings: true })
+const secretKey = ref('')
+const secretSet = ref(false)
+const testing = ref(false)
+const testResult = ref(null)
+const settingKeys = ['enabled', 'hour', 'keep', 'include_recordings', 'offsite_enabled', 's3_endpoint', 's3_region', 's3_bucket',
+  's3_prefix', 's3_path_style', 's3_access_key', 'offsite_keep', 'age_recipient']
+const form = reactive({ enabled: true, hour: 2, keep: 7, include_recordings: true, offsite_enabled: false, s3_endpoint: '', s3_region: 'us-east-1',
+  s3_bucket: '', s3_prefix: '', s3_path_style: true, s3_access_key: '', offsite_keep: 30, age_recipient: '' })
 
 const columns = [
   { key: 'created_at', label: 'Started' },
   { key: 'status', label: 'Status' },
   { key: 'size', label: 'Size', align: 'right' },
   { key: 'contents', label: 'Contains' },
+  { key: 'offsite', label: 'Off-site' },
   { key: 'actions', label: '', align: 'right' },
 ]
 
-const dirty = computed(() => saved.value && ['enabled', 'hour', 'keep', 'include_recordings'].some(k => form[k] !== saved.value[k]))
+const dirty = computed(() => !!saved.value && (secretKey.value !== '' || settingKeys.some(k => form[k] !== saved.value[k])))
+const canUpload = (row) => saved.value?.offsite_enabled && row.status === 'done' && !row.missing && ['', 'failed', undefined].includes(row.offsite_status)
 
 const apiError = (e) => e.response?.data?.error || e.message
 const hourLabel = (h) => `${String(h).padStart(2, '0')}:00`
@@ -143,6 +228,7 @@ const load = async () => {
       Object.assign(form, meta.settings)
       saved.value = { ...meta.settings }
     }
+    secretSet.value = !!meta.s3_secret_set
     error.value = ''
   } catch (e) {
     error.value = 'Couldn\'t load backups: ' + apiError(e)
@@ -150,21 +236,52 @@ const load = async () => {
     loading.value = false
   }
   clearTimeout(timer)
-  if (running.value) timer = setTimeout(load, 3000) // follow a running backup
+  // follow a running backup or upload
+  if (running.value || backups.value.some(b => b.offsite_status === 'uploading')) timer = setTimeout(load, 3000)
 }
 
 const saveSettings = async () => {
   saving.value = true
   try {
-    const res = await systemAPI.updateBackupSettings({ ...form })
+    const body = { ...form }
+    if (secretKey.value) body.s3_secret_key = secretKey.value
+    const res = await systemAPI.updateBackupSettings(body)
     saved.value = { ...res.data }
     Object.assign(form, res.data)
+    secretSet.value = !!res._meta?.s3_secret_set
+    secretKey.value = ''
     error.value = ''
   } catch (e) {
-    error.value = 'Couldn\'t save the schedule: ' + apiError(e)
+    error.value = 'Couldn\'t save the settings: ' + apiError(e)
   } finally {
     saving.value = false
   }
+}
+
+// Writes and removes a small file with the settings as they are on the
+// page (the saved secret key when none is typed).
+const testOffsite = async () => {
+  testing.value = true
+  testResult.value = null
+  try {
+    const body = { ...form }
+    if (secretKey.value) body.s3_secret_key = secretKey.value
+    await systemAPI.testBackupOffsite(body)
+    testResult.value = { ok: true, text: 'Works: CallSign can write, list and delete there.' }
+  } catch (e) {
+    testResult.value = { ok: false, text: apiError(e) }
+  } finally {
+    testing.value = false
+  }
+}
+
+const upload = async (row) => {
+  try {
+    await systemAPI.uploadBackup(row.id)
+  } catch (e) {
+    error.value = 'Couldn\'t start the upload: ' + apiError(e)
+  }
+  load()
 }
 
 const runNow = async () => {
@@ -195,7 +312,10 @@ const download = async (row) => {
 }
 
 const remove = async (row) => {
-  if (!confirm(`Delete the backup from ${when(row.created_at)}? Its archive is removed from the server and can't be recovered.`)) return
+  const msg = row.status === 'offsite_only'
+    ? `Forget the backup from ${when(row.created_at)}? Its off-site copy stays in the bucket until it's pruned there.`
+    : `Delete the backup from ${when(row.created_at)}? Its archive is removed from this server and can't be recovered here${row.offsite_status === 'uploaded' ? ' (its off-site copy stays)' : ''}.`
+  if (!confirm(msg)) return
   try {
     await systemAPI.deleteBackup(row.id)
     load()
@@ -223,5 +343,12 @@ onUnmounted(() => clearTimeout(timer))
 .bk-row-error { margin: 4px 0 0; font-size: 12px; color: var(--color-danger, #b42318); max-width: 48ch; }
 .bk-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .bk-icon { width: 16px; height: 16px; }
+.bk-lead { margin: -4px 0 12px; max-width: 72ch; }
+.bk-offsite { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px 20px; align-items: end; max-width: 880px; }
+.bk-span { grid-column: 1 / -1; }
+.bk-key { font-family: var(--font-mono, monospace); font-size: 13px; resize: vertical; }
+.bk-buttons { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.bk-ok { color: var(--status-good, #027a48); }
+.bk-error-inline { color: var(--color-danger, #b42318); }
 .bk-icon-sm { width: 14px; height: 14px; }
 </style>

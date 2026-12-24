@@ -3,7 +3,10 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,6 +47,41 @@ func TestBackupRoutes(t *testing.T) {
 	if code, raw := doJSON(t, app, "PUT", "/system/backups/settings", `{"enabled":true,"hour":3,"keep":5,"include_recordings":false}`); code != 200 || !jsonHas(raw, `"hour":3`) {
 		t.Fatalf("save: %d %s", code, raw)
 	}
+
+	t.Setenv("ENCRYPTION_KEY", "test-key-for-backup-settings")
+	t.Setenv("ENCRYPTION_SALT", "test-salt")
+	// Off-site: the secret key is stored sealed and never sent back; a
+	// save without one keeps it; bad settings are refused.
+	app.Post("/system/backups/offsite/test", h.TestBackupOffsite)
+	s3 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			fmt.Fprint(w, "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>")
+		}
+	}))
+	defer s3.Close()
+	offsite := `{"enabled":true,"hour":3,"keep":5,"offsite_enabled":true,"s3_endpoint":"` + s3.URL + `","s3_bucket":"b","s3_access_key":"AK","s3_path_style":true,"offsite_keep":10`
+	if code, raw := doJSON(t, app, "PUT", "/system/backups/settings", offsite+`}`); code != 400 || !jsonHas(raw, "secret key") {
+		t.Fatalf("no secret: %d %s", code, raw)
+	}
+	if code, raw := doJSON(t, app, "POST", "/system/backups/offsite/test", offsite+`,"s3_secret_key":"TOPSECRET"}`); code != 200 {
+		t.Fatalf("test: %d %s", code, raw)
+	}
+	if code, raw := doJSON(t, app, "PUT", "/system/backups/settings", offsite+`,"s3_secret_key":"TOPSECRET"}`); code != 200 || jsonHas(raw, "TOPSECRET") || !jsonHas(raw, `"s3_secret_set":true`) {
+		t.Fatalf("save: %d %s", code, raw)
+	}
+	var stored models.BackupSettings
+	db.First(&stored, 1)
+	if stored.S3SecretKey == "TOPSECRET" || models.OpenSecret(stored.S3SecretKey) != "TOPSECRET" {
+		t.Fatal("the secret key isn't stored sealed")
+	}
+	if code, raw := doJSON(t, app, "PUT", "/system/backups/settings", offsite+`,"age_recipient":"AGE-SECRET-KEY-1ABC"}`); code != 400 || !jsonHas(raw, "private key") {
+		t.Fatalf("private key pasted: %d %s", code, raw)
+	}
+	if _, raw := doJSON(t, app, "GET", "/system/backups", ""); jsonHas(raw, "TOPSECRET") || !jsonHas(raw, `"s3_secret_set":true`) {
+		t.Fatalf("list: %s", raw)
+	}
+	// Off again, so the backup below doesn't upload.
+	doJSON(t, app, "PUT", "/system/backups/settings", `{"enabled":true,"hour":3,"keep":5,"include_recordings":false,"offsite_keep":10}`)
 
 	code, raw := doJSON(t, app, "POST", "/system/backups", "")
 	if code != 202 {

@@ -193,7 +193,30 @@ func (s *Service) finish(b *models.Backup) {
 	s.DB.Save(b)
 	if err == nil {
 		s.Prune()
+		s.Offsite(b) // still one at a time: the next backup waits for the upload
 	}
+}
+
+// Reupload sends a finished backup's off-site copy again (after a failed
+// upload, or once off-site copies are set up). It runs in the background
+// and counts as the running backup.
+func (s *Service) Reupload(b *models.Backup) error {
+	s.mu.Lock()
+	if s.running {
+		s.mu.Unlock()
+		return ErrBusy
+	}
+	s.running = true
+	s.mu.Unlock()
+	go func() {
+		defer func() {
+			s.mu.Lock()
+			s.running = false
+			s.mu.Unlock()
+		}()
+		s.Offsite(b)
+	}()
+	return nil
 }
 
 // write makes the archive: written under a temporary name, renamed when
@@ -363,7 +386,19 @@ func (s *Service) Prune() {
 		return
 	}
 	for i := keep; i < len(done); i++ {
-		if err := s.Delete(&done[i]); err != nil {
+		b := &done[i]
+		if b.OffsiteStatus == "uploaded" {
+			// The archive goes; the row stays while the off-site copy does.
+			if p := s.Path(b); p != "" {
+				if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					log.WithError(err).Warn("backup: couldn't remove an old backup")
+					continue
+				}
+			}
+			s.DB.Model(b).Update("status", models.BackupOffsiteOnly)
+			continue
+		}
+		if err := s.Delete(b); err != nil {
 			log.WithError(err).Warn("backup: couldn't remove an old backup")
 		}
 	}
@@ -380,6 +415,8 @@ func (s *Service) Recover() {
 	now := s.now()
 	s.DB.Model(&models.Backup{}).Where("status = ?", models.BackupRunning).
 		Updates(map[string]interface{}{"status": models.BackupFailed, "error": "didn't finish: the API restarted while it ran (or this database was restored from a backup taken while it ran)", "finished_at": now})
+	s.DB.Model(&models.Backup{}).Where("offsite_status = ?", "uploading").
+		Updates(map[string]interface{}{"offsite_status": "failed", "offsite_error": "the upload stopped: the API restarted while it ran"})
 	matches, _ := filepath.Glob(filepath.Join(s.Dir, ".callsign-*"))
 	for _, m := range matches {
 		os.Remove(m)

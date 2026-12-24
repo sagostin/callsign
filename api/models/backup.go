@@ -11,11 +11,24 @@ type BackupSettings struct {
 	Hour              int       `json:"hour"`               // 0–23, server time
 	Keep              int       `json:"keep"`               // finished backups kept, newest first
 	IncludeRecordings bool      `json:"include_recordings"` // call and conference recordings
+
+	// Off-site copies: each finished backup is uploaded to S3-compatible
+	// storage, encrypted to AgeRecipient when one is set.
+	OffsiteEnabled bool   `json:"offsite_enabled"`
+	S3Endpoint     string `json:"s3_endpoint" gorm:"size:255"`
+	S3Region       string `json:"s3_region" gorm:"size:64"`
+	S3Bucket       string `json:"s3_bucket" gorm:"size:128"`
+	S3Prefix       string `json:"s3_prefix" gorm:"size:255"`
+	S3PathStyle    bool   `json:"s3_path_style"`
+	S3AccessKey    string `json:"s3_access_key" gorm:"size:255"`
+	S3SecretKey    string `json:"-" gorm:"type:text"`             // sealed (SealSecret)
+	OffsiteKeep    int    `json:"offsite_keep"`                   // copies kept there, newest first
+	AgeRecipient   string `json:"age_recipient" gorm:"type:text"` // age public key(s), one per line
 }
 
 // DefaultBackupSettings: nightly at 02:00, the last 7 kept, recordings in.
 func DefaultBackupSettings() BackupSettings {
-	return BackupSettings{ID: 1, Enabled: true, Hour: 2, Keep: 7, IncludeRecordings: true}
+	return BackupSettings{ID: 1, Enabled: true, Hour: 2, Keep: 7, IncludeRecordings: true, S3Region: "us-east-1", S3PathStyle: true, OffsiteKeep: 30}
 }
 
 // Backup statuses.
@@ -23,6 +36,9 @@ const (
 	BackupRunning = "running"
 	BackupDone    = "done"
 	BackupFailed  = "failed"
+	// BackupOffsiteOnly: the local archive was pruned; its off-site copy
+	// is still there.
+	BackupOffsiteOnly = "offsite_only"
 )
 
 // Backup is one system backup: the database and files in one archive in
@@ -38,4 +54,12 @@ type Backup struct {
 	Files              int        `json:"files"` // audio files in it (voicemail, recordings, faxes, tenant audio)
 	IncludesRecordings bool       `json:"includes_recordings"`
 	Error              string     `json:"error,omitempty" gorm:"type:text"`
+
+	// The off-site copy: "" (none), uploading, uploaded, failed.
+	OffsiteStatus string     `json:"offsite_status" gorm:"size:16"`
+	OffsiteKey    string     `json:"offsite_key,omitempty" gorm:"size:512"`
+	OffsiteSize   int64      `json:"offsite_size,omitempty"`
+	OffsiteAt     *time.Time `json:"offsite_at,omitempty"`
+	OffsiteError  string     `json:"offsite_error,omitempty" gorm:"type:text"`
+	Encrypted     bool       `json:"encrypted"` // the off-site copy is age-encrypted
 }

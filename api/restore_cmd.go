@@ -12,9 +12,11 @@ import (
 
 	"callsign/config"
 	"callsign/services/backup"
+
+	"filippo.io/age"
 )
 
-const restoreUsage = `Usage: callsign-api restore [--dry-run] [--yes] [--force] <archive>
+const restoreUsage = `Usage: callsign-api restore [--dry-run] [--yes] [--force] [--identity <file>] <archive>
 
 Checks a system backup (every file against its checksum, the database
 dump, and that this server's ENCRYPTION_KEY and ENCRYPTION_SALT open its
@@ -25,6 +27,7 @@ with the backed-up server's .env secrets.
   --dry-run  check only; change nothing
   --yes      don't ask before restoring
   --force    restore even while something else is connected to the database
+  --identity an age private key file, for an encrypted off-site copy (.age)
 `
 
 // restoreMain runs "callsign-api restore …" and returns the exit code.
@@ -35,13 +38,29 @@ func restoreMain(cfg *config.Config, args []string, in io.Reader, out io.Writer)
 	dry := fs.Bool("dry-run", false, "")
 	yes := fs.Bool("yes", false, "")
 	force := fs.Bool("force", false, "")
+	identity := fs.String("identity", "", "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 1 {
 		if err == nil {
 			fs.Usage()
 		}
 		return 2
 	}
-	return runRestore(backup.NewRestorer(cfg), fs.Arg(0), *dry, *yes, *force, in, out)
+	rs := backup.NewRestorer(cfg)
+	if *identity != "" {
+		f, err := os.Open(*identity)
+		if err != nil {
+			fmt.Fprintf(out, "Can't read the identity file: %v\n", err)
+			return 1
+		}
+		ids, err := age.ParseIdentities(f)
+		f.Close()
+		if err != nil {
+			fmt.Fprintf(out, "The identity file has no age private key: %v\n", err)
+			return 1
+		}
+		rs.Identities = ids
+	}
+	return runRestore(rs, fs.Arg(0), *dry, *yes, *force, in, out)
 }
 
 func runRestore(rs *backup.Restorer, archive string, dry, yes, force bool, in io.Reader, out io.Writer) int {

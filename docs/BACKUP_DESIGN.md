@@ -1,6 +1,6 @@
 # Backup and restore
 
-**Status:** steps 1 and 2 built, 2026-12-24 (§4): backups and the restore command. Off-site copies and tenant export are next. Last open item of the parity backlog (`FEATURE_PARITY_PLAN.md` step 8).
+**Status:** steps 1–3 built, 2026-12-24 (§4): backups, the restore command and encrypted off-site copies. Tenant export and import are next. Last open item of the parity backlog (`FEATURE_PARITY_PLAN.md` step 8).
 
 ## 1. What there is to keep
 
@@ -27,7 +27,7 @@ One `.tar.zst` per backup:
 - `db/`: for a system backup, a `pg_dump --format=custom`; for a tenant export, one JSON file per table with that tenant's rows (so it can be remapped and imported into a newer schema).
 - `files/<folder>/…`: `voicemail`, `fax`, `recordings`, `tenant-audio` (sounds `tenants/`), `greetings` and `tenant-music` (sounds `music/tenants/`), each under its path relative to that folder.
 
-Optional encryption: age (X25519) to a public key set by the system admin, so an archive on S3 is useless without the private key, which never lives on the server.
+Off-site copies are encrypted with [age](https://age-encryption.org) (X25519) to public keys the system admin sets, so a copy in the bucket is useless without the private key, which never lives on the server. They are standard `.age` files: `age -d -i backup-key.txt` opens one without CallSign, and the restore command opens it with `--identity`. Local archives aren't encrypted: they sit beside the database they hold.
 
 ## 4. Order of work
 
@@ -43,11 +43,18 @@ Optional encryption: age (X25519) to a public key set by the system admin, so an
    - **Restore:** refused while anything else is connected to the database (`--force` overrides); asks for `RESTORE` unless `--yes`. `pg_restore --clean --if-exists` writes the SQL and `psql --single-transaction -v ON_ERROR_STOP=1` runs it, so an error changes nothing. Between them, settings a newer `pg_dump` writes that an older server rejects are dropped (17's `SET transaction_timeout` on a 15 or 16 server, found trying it live); table data is never touched. Then files are written over the folders they came from (by folder name, so paths can differ between servers), each checked again and renamed into place.
    - Tables and files the backup doesn't have are left, so a fresh install is the clean target. Backups listed whose archive isn't on the server are marked; one a restart (or a restore of a dump taken mid-backup) cut short is marked failed and says so.
    - Tried on the test stack: a backup restored into an empty database and fresh volumes, from a one-off container; all 137 tables match the original's row counts and the 22 files are in place. A wrong key and a busy database were refused with nothing changed, and restoring again over a changed database put the backup's rows back.
-3. **Off-site targets:** S3-compatible upload (endpoint, bucket, prefix, keys encrypted like other secrets, egress-guarded), retention there too, and age encryption.
+3. ✔ **Off-site copies** (built 2026-12-24):
+   - Any S3-compatible storage (AWS S3, Backblaze B2, Wasabi, Cloudflare R2, MinIO…): endpoint, region, bucket, optional folder, path-style or virtual-host addressing, access key and secret key. A small Signature V4 client in the standard library (`services/backup/s3.go`): one request for a small archive, a multipart upload in 16 MB parts otherwise, aborted on any failure. The endpoint is a system admin setting, so it may be a private address (MinIO on the LAN); it isn't run through the tenant egress guard.
+   - The secret key is stored sealed (`SealSecret`, `ENCRYPTION_KEY`) and never sent back: the page shows that one is saved, and a save without one keeps it.
+   - Each finished backup is encrypted to the age public keys (one per line; pasting a private key is refused) while it streams up as `<folder>/callsign-YYYYMMDD-HHMMSS.tar.zst.age`, before the next backup may start. Without a key it goes up as it is. The list shows each backup's copy: uploading, uploaded (encrypted or not), failed with the reason and **Upload again**, or removed from storage. **Test** writes, lists and deletes a small file with the settings on the page, before saving.
+   - Retention there: the newest N copies (default 30) are kept; only objects named like CallSign backups, directly in the folder, are ever deleted. A backup whose local archive is pruned but whose copy is still there stays listed as "Off-site only" until the copy goes too.
+   - An upload a restart interrupted is marked failed.
+   - Tried with MinIO on the test stack: Test passed, and a wrong secret was refused with the service's own message (so the signing is checked by a real server). Three backups uploaded encrypted, with the oldest copy pruned and an unrelated file in the folder left alone. A copy downloaded from MinIO passed `restore --dry-run --identity`, and without the key the command asked for it.
 4. **Tenant export** (configuration only first, then files and history as options), downloadable from the tenant's page.
 5. **Tenant import** with id remapping, a preview of what will be created, and a refusal for a domain or numbers already in use.
 
 ## 5. Settled
 
 - Local disk plus download first; S3-compatible storage is step 3.
+- Encryption uses the `filippo.io/age` library (BSD-3), not code of our own, so copies are standard `.age` files that open without CallSign.
 - Call recordings are a switch, on by default.
