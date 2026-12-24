@@ -63,7 +63,7 @@ func TestSharedInboxMembers(t *testing.T) {
 	t2 := models.ChatThread{TenantID: 1, Channel: models.ChannelSMS, LocalNumber: "+15125550102", RemoteNumber: "+15125559002", IsGroupSMS: true, Status: "open"}
 	db.Create(&t1)
 	db.Create(&t2)
-	db.Create(&models.Conversation{TenantID: 1, ExtensionID: a.ID, LocalNumber: "+15125550101", RemoteNumber: "+15125559003"})
+	db.Create(&models.ChatThread{TenantID: 1, Channel: models.ChannelSMS, LocalNumber: "+15125550101", RemoteNumber: "+15125559003", Status: "open"})
 
 	as := func(ext uint) *fiber.App {
 		app := fiber.New()
@@ -92,14 +92,16 @@ func TestSharedInboxMembers(t *testing.T) {
 	if st, _ := doJSON(t, as(b.ID), "GET", fmt.Sprintf("/threads/%d", t2.ID), ""); st != 404 {
 		t.Fatalf("a member opened another number's thread: %d", st)
 	}
-	if n := count(as(b.ID), "/conversations"); n != 0 {
-		t.Fatalf("someone else's personal number: %d", n)
+	// The texting inbox: the shared number's thread, and a personal
+	// number's only for its owner.
+	if n := count(as(b.ID), "/conversations"); n != 1 {
+		t.Fatalf("member: %d", n)
 	}
-	if n := count(as(a.ID), "/conversations"); n != 1 {
+	if n := count(as(a.ID), "/conversations"); n != 2 {
 		t.Fatalf("the owner's personal number: %d", n)
 	}
 	admin.Get("/threads", h.ListChatThreads)
-	if n := count(admin, "/threads"); n != 2 {
+	if n := count(admin, "/threads"); n != 3 {
 		t.Fatalf("admins see every number: %d", n)
 	}
 }

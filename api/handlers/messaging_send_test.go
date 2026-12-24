@@ -21,7 +21,7 @@ func TestSendMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&models.Tenant{}, &models.Destination{}, &models.Conversation{}, &models.Message{}, &models.MessageQueueItem{}, &models.MessagingProvider{}, &models.MessageEvent{}); err != nil {
+	if err := db.AutoMigrate(&models.Tenant{}, &models.Destination{}, &models.ChatThread{}, &models.ChatMessage{}, &models.ChatAttachment{}, &models.SMSNumberAssignment{}, &models.MessageQueueItem{}, &models.MessagingProvider{}, &models.MessageEvent{}); err != nil {
 		t.Fatal(err)
 	}
 	db.Create(&models.Tenant{ID: 1, Name: "T", Domain: "t.test", Enabled: true})
@@ -30,9 +30,9 @@ func TestSendMessage(t *testing.T) {
 	prov := uint(3)
 	db.Create(&models.Destination{TenantID: 1, DestinationNumber: "+15550001111", SMSEnabled: true, SMSProviderID: &prov})
 	db.Create(&models.Destination{TenantID: 2, DestinationNumber: "+15550002222", SMSEnabled: true, SMSProviderID: &prov})
-	conv := models.Conversation{TenantID: 1, ExtensionID: 4, LocalNumber: "+15550001111", RemoteNumber: "+15559990000"}
+	conv := models.ChatThread{TenantID: 1, Channel: models.ChannelSMS, LocalNumber: "+15550001111", RemoteNumber: "+15559990000"}
 	db.Create(&conv)
-	other := models.Conversation{TenantID: 2, LocalNumber: "+15550002222", RemoteNumber: "+15559990000"}
+	other := models.ChatThread{TenantID: 2, Channel: models.ChannelSMS, LocalNumber: "+15550002222", RemoteNumber: "+15559990000"}
 	db.Create(&other)
 
 	h := &Handler{DB: db, MsgManager: &messaging.Manager{DB: db, Config: &config.Config{}, Queue: messaging.NewQueueWorker(db, map[uint]messaging.SMSProvider{3: nil})}}
@@ -55,35 +55,48 @@ func TestSendMessage(t *testing.T) {
 		return resp.StatusCode, out
 	}
 
-	// A reply in a conversation (what the Messaging page sends).
-	if code, out := post(`{"conversation_id":` + idText(conv.ID) + `,"body":"Hello there"}`); code != 201 {
+	// A reply in a thread (what the Messaging page sends).
+	if code, out := post(`{"thread_id":` + idText(conv.ID) + `,"body":"Hello there"}`); code != 201 {
 		t.Fatalf("reply: %d %v", code, out)
 	}
-	var msg models.Message
+	var msg models.ChatMessage
 	db.Last(&msg)
 	var item models.MessageQueueItem
 	db.Last(&item)
-	if msg.From != "+15550001111" || msg.To != "+15559990000" || msg.ConversationID == nil || *msg.ConversationID != conv.ID || msg.ExtensionID != 4 ||
-		msg.Body != "Hello there" || msg.ProviderID != 3 {
+	if msg.ThreadID != conv.ID || msg.Body != "Hello there" || msg.SenderType != "user" || msg.Status != models.MsgStatusPending {
 		t.Fatalf("message: %+v", msg)
 	}
-	if item.MessageID == nil || *item.MessageID != msg.ID || item.Body != "Hello there" || item.ProviderID != 3 {
+	if item.ChatMessageID == nil || *item.ChatMessageID != msg.ID || item.FromNumber != "+15550001111" || item.ToNumber != "+15559990000" ||
+		item.Body != "Hello there" || item.ProviderID != 3 {
 		t.Fatalf("queued: %+v", item)
 	}
 
-	// With numbers: the provider comes from the number, not the request.
-	if code, _ := post(`{"from":"555-000-1111","to":"(555) 999-0001","body":"Hi","provider_id":99}`); code != 201 {
+	// With numbers: the provider comes from the number, not the request,
+	// and the text joins the thread with that person, however it's
+	// written.
+	if code, _ := post(`{"from":"555-000-1111","to":"(555) 999-0000","body":"Hi","provider_id":99}`); code != 201 {
 		t.Fatalf("send: %d", code)
 	}
 	var item2 models.MessageQueueItem
 	db.Last(&item2)
-	if item2.ToNumber != "+15559990001" || item2.ProviderID != 3 {
-		t.Fatalf("queued: %+v", item2)
+	var msg2 models.ChatMessage
+	db.Last(&msg2)
+	if item2.ToNumber != "+15559990000" || item2.ProviderID != 3 || msg2.ThreadID != conv.ID {
+		t.Fatalf("queued: %+v in thread %d", item2, msg2.ThreadID)
+	}
+	// A new person: a new thread.
+	if code, _ := post(`{"from":"+15550001111","to":"+15559990001","body":"Hi"}`); code != 201 {
+		t.Fatalf("send: %d", code)
+	}
+	var threads int64
+	db.Model(&models.ChatThread{}).Where("tenant_id = 1").Count(&threads)
+	if threads != 2 {
+		t.Fatalf("threads: %d", threads)
 	}
 
 	for name, body := range map[string]string{
 		"another tenant's number":       `{"from":"+15550002222","to":"+15559990000","body":"x"}`,
-		"another tenant's conversation": `{"conversation_id":` + idText(other.ID) + `,"body":"x"}`,
+		"another tenant's conversation": `{"thread_id":` + idText(other.ID) + `,"body":"x"}`,
 		"no text":                       `{"from":"+15550001111","to":"+15559990000","body":"  "}`,
 	} {
 		if code, _ := post(body); code < 400 {

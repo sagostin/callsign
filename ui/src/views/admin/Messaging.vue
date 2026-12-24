@@ -38,7 +38,7 @@
         <div class="msg-header">
           <div class="user-details">
             <h3>{{ selectedConv.name }}</h3>
-            <span class="status-indicator online">{{ selectedConv.status || 'Online' }}</span>
+            <span class="status-indicator">{{ selectedConv.shared ? 'Shared inbox' : 'Personal number' }} · <span class="mono">{{ selectedConv.local }}</span></span>
           </div>
           <div class="header-actions">
              <button class="btn-icon"><Phone class="icon-sm" /></button>
@@ -97,15 +97,16 @@ const formatTime = (ts) => {
 const fetchConversations = async () => {
   try {
     const res = await messagingAPI.listConversations()
-    const data = res.data?.conversations || res.data?.data || res.data || []
+    const data = Array.isArray(res.data) ? res.data : []
     conversations.value = data.map(c => ({
       id: c.id,
-      name: c.contact_name || c.number || c.name || 'Unknown',
-      initials: (c.contact_name || c.number || '?').slice(0, 2).toUpperCase(),
+      name: c.remote_number || 'Unknown',
+      initials: (c.remote_number || '?').replace(/\D/g, '').slice(-2) || '?',
       preview: c.last_message || '',
-      lastTime: formatTime(c.updated_at || c.last_message_at),
-      unread: c.unread_count > 0,
-      status: c.status || 'Online'
+      lastTime: formatTime(c.last_message_at),
+      local: c.local_number,
+      shared: c.shared,
+      unread: false,
     }))
   } catch (err) {
     console.error('Failed to load conversations:', err)
@@ -117,11 +118,11 @@ const selectConversation = async (conv) => {
   selectedConv.value = conv
   try {
     const res = await messagingAPI.getConversation(conv.id)
-    const data = res.data?.messages || res.data?.data || res.data || []
+    const data = res.data?.messages || []
     messages.value = data.map(m => ({
       id: m.id,
-      body: m.body || m.text || m.content || '',
-      direction: m.direction === 'outbound' || m.is_outgoing ? 'outgoing' : 'incoming',
+      body: m.body || '',
+      direction: m.direction === 'outbound' ? 'outgoing' : 'incoming',
       time: new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }))
   } catch (err) {
@@ -145,11 +146,11 @@ const sendMessage = async () => {
 
   try {
     await messagingAPI.sendMessage({
-      conversation_id: selectedConv.value.id,
+      thread_id: selectedConv.value.id,
       body
     })
   } catch (err) {
-    toast?.error(err.message, 'Failed to send message')
+    toast?.error(err.response?.data?.error || err.message, 'Failed to send message')
   }
 }
 
@@ -157,6 +158,7 @@ onMounted(fetchConversations)
 </script>
 
 <style scoped>
+.mono { font-family: var(--font-mono); }
 .messaging-container {
   display: flex;
   height: calc(100vh - 80px); /* Adjust for margins */

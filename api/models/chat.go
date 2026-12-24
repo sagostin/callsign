@@ -177,7 +177,9 @@ type ChatThread struct {
 }
 
 func (t *ChatThread) BeforeCreate(tx *gorm.DB) error {
-	t.UUID = uuid.New()
+	if t.UUID == uuid.Nil { // kept when moved from an older table
+		t.UUID = uuid.New()
+	}
 	return nil
 }
 
@@ -193,8 +195,8 @@ type ChatMessage struct {
 	ThreadID uint `json:"thread_id" gorm:"index;not null"`
 
 	// Sender
-	SenderType string `json:"sender_type" gorm:"not null"` // extension, contact, system, bot
-	SenderID   uint   `json:"sender_id"`                   // Extension ID or Contact ID
+	SenderType string `json:"sender_type" gorm:"not null"` // extension, user (an admin with no extension), contact, system, bot
+	SenderID   uint   `json:"sender_id"`                   // Extension, user or contact ID
 	SenderName string `json:"sender_name" gorm:"-"`        // Populated at read time, not persisted
 
 	// Content (encrypted for SMS/external)
@@ -224,7 +226,9 @@ type ChatMessage struct {
 }
 
 func (m *ChatMessage) BeforeCreate(tx *gorm.DB) error {
-	m.UUID = uuid.New()
+	if m.UUID == uuid.Nil { // kept when moved from an older table
+		m.UUID = uuid.New()
+	}
 	return nil
 }
 

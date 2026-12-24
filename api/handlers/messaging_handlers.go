@@ -52,98 +52,173 @@ func (h *Handler) visibleTo(q *gorm.DB, c *fiber.Ctx, tenantID uint) *gorm.DB {
 	return q.Where("local_number IN ?", numbers)
 }
 
+var textChannels = []string{models.ChannelSMS, models.ChannelMMS}
+
+// inboxThread is a texting thread as the inbox lists it.
+type inboxThread struct {
+	models.ChatThread
+	Shared      bool   `json:"shared"`       // a shared inbox's, not a personal number's
+	LastMessage string `json:"last_message"` // the latest message, for the list
+}
+
+// ListConversations lists the texting threads the viewer may see, newest
+// first: shared and personal numbers alike, one per outside person.
+// GET /api/messaging/conversations?number=&status=
 func (h *Handler) ListConversations(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
+	q := h.visibleTo(h.DB.Where("tenant_id = ? AND channel IN ?", tenantID, textChannels), c, tenantID)
+	if n := strings.TrimSpace(c.Query("number")); n != "" {
+		q = q.Where("local_number IN ?", messaging.NumberCandidates(n))
+	}
+	if st := c.Query("status"); st != "" {
+		q = q.Where("status = ?", st)
+	}
+	var threads []models.ChatThread
+	q.Order("last_message_at DESC NULLS LAST").Order("id DESC").Limit(100).Find(&threads)
 
-	var conversations []models.Conversation
-	h.visibleTo(h.DB.Where("tenant_id = ?", tenantID), c, tenantID).
-		Order("last_message DESC").
-		Limit(50).
-		Find(&conversations)
-
-	return c.JSON(conversations)
+	// The latest message of each, and whether its number is shared.
+	ids := make([]uint, len(threads))
+	for i, t := range threads {
+		ids[i] = t.ID
+	}
+	latest := map[uint]string{}
+	if len(ids) > 0 {
+		var msgs []models.ChatMessage
+		h.DB.Where("id IN (?)", h.DB.Model(&models.ChatMessage{}).Select("MAX(id)").Where("thread_id IN ?", ids).Group("thread_id")).Find(&msgs)
+		for _, m := range msgs {
+			latest[m.ThreadID] = m.Body
+		}
+	}
+	personal := map[string]bool{}
+	var dests []models.Destination
+	h.DB.Select("destination_number", "sms_mode").Where("tenant_id = ? AND sms_mode = ?", tenantID, "dedicated").Find(&dests)
+	for _, d := range dests {
+		for _, f := range messaging.NumberCandidates(d.DestinationNumber) {
+			personal[f] = true
+		}
+	}
+	out := make([]inboxThread, len(threads))
+	for i, t := range threads {
+		out[i] = inboxThread{ChatThread: t, Shared: !personal[t.LocalNumber], LastMessage: latest[t.ID]}
+	}
+	return c.JSON(out)
 }
 
+// inboxMessage is a message in a texting thread, with its direction.
+type inboxMessage struct {
+	models.ChatMessage
+	Direction string `json:"direction"` // inbound, outbound
+}
+
+// GetConversation is one texting thread and its latest 200 messages,
+// oldest first. GET /api/messaging/conversations/:id
 func (h *Handler) GetConversation(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
-	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
-
-	var conversation models.Conversation
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).
-		Preload("Messages").
-		First(&conversation).Error; err != nil {
-		h.logWarn("MESSAGING", "GetConversation: Conversation not found", h.reqFields(c, nil))
+	thread, ok := h.textThreadFor(c, tenantID, c.Params("id"))
+	if !ok {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conversation not found"})
 	}
-	if !messaging.CanSee(h.DB, h.inboxViewer(c), tenantID, conversation.LocalNumber) {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conversation not found"})
+	var msgs []models.ChatMessage
+	h.DB.Where("thread_id = ? AND tenant_id = ?", thread.ID, tenantID).Preload("Attachments", func(db *gorm.DB) *gorm.DB {
+		return db.Select("id", "created_at", "message_id", "tenant_id", "file_name", "content_type", "file_size", "external_url")
+	}).Order("id DESC").Limit(200).Find(&msgs)
+	out := make([]inboxMessage, len(msgs))
+	for i, m := range msgs {
+		dir := "outbound"
+		if m.SenderType == "contact" {
+			dir = "inbound"
+		}
+		out[len(msgs)-1-i] = inboxMessage{ChatMessage: m, Direction: dir}
 	}
-
-	return c.JSON(conversation)
+	return c.JSON(fiber.Map{"thread": thread, "messages": out})
 }
 
+// textThreadFor is the tenant's texting thread with that id, if the
+// viewer may see it.
+func (h *Handler) textThreadFor(c *fiber.Ctx, tenantID uint, id string) (*models.ChatThread, bool) {
+	var t models.ChatThread
+	if h.DB.Where("id = ? AND tenant_id = ? AND channel IN ?", id, tenantID, textChannels).First(&t).Error != nil ||
+		!messaging.CanSee(h.DB, h.inboxViewer(c), tenantID, t.LocalNumber) {
+		return nil, false
+	}
+	return &t, true
+}
+
+// SendMessage texts an outside person: a reply in a thread, or from one
+// of the tenant's numbers to a number, which starts (or continues) that
+// thread. POST /api/messaging/send
 func (h *Handler) SendMessage(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
 	var req struct {
-		ConversationID uint   `json:"conversation_id"` // reply in a conversation, or
-		From           string `json:"from"`            // give the numbers
-		To             string `json:"to"`
-		Body           string `json:"body"`
+		ThreadID uint   `json:"thread_id"` // reply in a thread, or
+		From     string `json:"from"`      // give the numbers
+		To       string `json:"to"`
+		Body     string `json:"body"`
 	}
 	if err := c.BodyParser(&req); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
-	var conv *models.Conversation
-	if req.ConversationID != 0 {
-		var cv models.Conversation
-		if err := h.DB.Where("id = ? AND tenant_id = ?", req.ConversationID, tenantID).First(&cv).Error; err != nil ||
-			!messaging.CanSee(h.DB, h.inboxViewer(c), tenantID, cv.LocalNumber) {
-			return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conversation not found"})
-		}
-		conv, req.From, req.To = &cv, cv.LocalNumber, cv.RemoteNumber
-	}
 	req.Body = strings.TrimSpace(req.Body)
-	if req.Body == "" || strings.TrimSpace(req.To) == "" {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Enter the number to text and the message"})
-	}
 	if h.MsgManager == nil {
 		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Messaging isn't set up"})
 	}
-	// The sender must be one of the tenant's SMS numbers; the provider
-	// comes from it, not from the request.
-	dest, providerID, err := h.MsgManager.SenderNumber(tenantID, req.From)
-	if errors.Is(err, messaging.ErrNoConnector) {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "No messaging connector can send from this number. Ask your provider to set one up."})
+	var thread *models.ChatThread
+	if req.ThreadID != 0 {
+		t, ok := h.textThreadFor(c, tenantID, strconv.FormatUint(uint64(req.ThreadID), 10))
+		if !ok {
+			return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conversation not found"})
+		}
+		thread = t
+	} else {
+		if req.Body == "" || strings.TrimSpace(req.To) == "" {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Enter the number to text and the message"})
+		}
+		// The sender must be one of the tenant's numbers the viewer may
+		// use; the connector comes from it, not from the request.
+		dest, _, err := h.MsgManager.SenderNumber(tenantID, req.From)
+		if errors.Is(err, messaging.ErrNoConnector) {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "No messaging connector can send from this number. Ask your provider to set one up."})
+		}
+		if err != nil || !messaging.CanSee(h.DB, h.inboxViewer(c), tenantID, dest.DestinationNumber) {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Send from one of this tenant's SMS numbers"})
+		}
+		if thread, err = h.MsgManager.TextThread(tenantID, dest, req.To); err != nil {
+			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Could not start the conversation"})
+		}
 	}
-	if err != nil || !messaging.CanSee(h.DB, h.inboxViewer(c), tenantID, dest.DestinationNumber) {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Send from one of this tenant's SMS numbers"})
+	msg, answered := h.sendText(c, tenantID, thread, req.Body)
+	if msg == nil {
+		return answered
 	}
-	if err := h.MsgManager.CheckSend(tenantID, dest.DestinationNumber, req.To); err != nil {
-		return sendRefused(c, err)
-	}
+	return c.Status(http.StatusCreated).JSON(fiber.Map{"thread_id": thread.ID, "message": inboxMessage{ChatMessage: *msg, Direction: "outbound"}})
+}
 
-	msg := models.Message{
-		TenantID: tenantID, Direction: "outbound", Status: models.MsgStatusPending, Type: "sms",
-		From: dest.DestinationNumber, To: messaging.E164(h.DB, tenantID, req.To),
-		Body: req.Body, ProviderID: providerID,
+// sendText stores a reply in a texting thread and queues it, from the
+// person sending. When msg is nil the request has been answered (a
+// refusal), and answered is what the handler returns.
+func (h *Handler) sendText(c *fiber.Ctx, tenantID uint, thread *models.ChatThread, body string) (msg *models.ChatMessage, answered error) {
+	if body == "" {
+		return nil, c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Enter a message"})
 	}
-	if conv != nil {
-		msg.ConversationID = &conv.ID
-		msg.ExtensionID = conv.ExtensionID
+	if err := h.MsgManager.CheckSend(tenantID, thread.LocalNumber, thread.RemoteNumber); err != nil {
+		return nil, sendRefused(c, err)
 	}
-	if err := h.DB.Create(&msg).Error; err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Could not save the message"})
+	msg = &models.ChatMessage{TenantID: tenantID, ThreadID: thread.ID, ContentType: "text", Body: body, Status: models.MsgStatusPending}
+	if ext := h.inboxViewer(c).ExtensionID; ext != 0 {
+		msg.SenderType, msg.SenderID = "extension", ext
+	} else {
+		msg.SenderType, msg.SenderID = "user", middleware.GetUserID(c)
 	}
-	if conv != nil {
-		h.DB.Model(conv).Update("last_message", msg.CreatedAt)
+	if err := h.DB.Create(msg).Error; err != nil {
+		return nil, c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Could not save the message"})
 	}
-	if err := h.MsgManager.Send(messaging.Outbound{TenantID: tenantID, From: msg.From, To: msg.To, Body: req.Body, MessageID: &msg.ID}); err != nil {
-		h.DB.Model(&msg).Updates(map[string]interface{}{"status": models.MsgStatusFailed, "error_message": err.Error()})
-		return sendRefused(c, err)
+	h.DB.Model(thread).Update("last_message_at", msg.CreatedAt)
+	if err := h.MsgManager.Send(messaging.Outbound{TenantID: tenantID, From: thread.LocalNumber, To: thread.RemoteNumber, Body: body, ChatMessageID: &msg.ID}); err != nil {
+		h.DB.Model(msg).Updates(map[string]interface{}{"status": models.MsgStatusFailed, "failed_reason": err.Error()})
+		return nil, sendRefused(c, err)
 	}
-
-	return c.Status(http.StatusCreated).JSON(msg)
+	return msg, nil
 }
 
 // sendRefused answers a send that messaging refused: an opt-out (422),
@@ -171,12 +246,16 @@ func sendRefused(c *fiber.Ctx, err error) error {
 func (h *Handler) MessageEvents(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
-	var msg models.Message
-	if err := h.DB.Select("id").Where("id = ? AND tenant_id = ?", id, tenantID).First(&msg).Error; err != nil {
+	var msg models.ChatMessage
+	if err := h.DB.Select("id", "thread_id").Where("id = ? AND tenant_id = ?", id, tenantID).First(&msg).Error; err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Message not found"})
+	}
+	var thread models.ChatThread
+	if h.DB.First(&thread, msg.ThreadID).Error != nil || !h.canSeeThread(c, &thread) {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Message not found"})
 	}
 	var events []models.MessageEvent
-	h.DB.Where("message_id = ? AND tenant_id = ?", msg.ID, tenantID).Order("id").Limit(200).Find(&events)
+	h.DB.Where("chat_message_id = ? AND tenant_id = ?", msg.ID, tenantID).Order("id").Limit(200).Find(&events)
 	return c.JSON(fiber.Map{"data": events})
 }
 
@@ -626,46 +705,39 @@ func (h *Handler) SendChatMessage(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Thread not found"})
 	}
 
-	var msg models.ChatMessage
-	if err := c.BodyParser(&msg); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	var in struct {
+		Body string `json:"body"`
 	}
+	if err := c.BodyParser(&in); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+	in.Body = strings.TrimSpace(in.Body)
 
-	msg.TenantID = tenantID
-	msg.ThreadID = threadID
-
-	// A reply in a texting thread (the shared inbox) goes out as a text.
-	texting := (thread.Channel == models.ChannelSMS || thread.Channel == models.ChannelMMS) && thread.RemoteNumber != ""
-	if texting {
-		if msg.SenderType == "" || msg.SenderType == "contact" {
-			msg.SenderType = "extension"
-		}
-		if strings.TrimSpace(msg.Body) == "" {
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Enter a message"})
-		}
+	// A reply in a texting thread goes out as a text.
+	if (thread.Channel == models.ChannelSMS || thread.Channel == models.ChannelMMS) && thread.RemoteNumber != "" {
 		if h.MsgManager == nil {
 			return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Messaging isn't set up"})
 		}
-		if err := h.MsgManager.CheckSend(tenantID, thread.LocalNumber, thread.RemoteNumber); err != nil {
-			return sendRefused(c, err)
+		msg, answered := h.sendText(c, tenantID, &thread, in.Body)
+		if msg == nil {
+			return answered
 		}
-		msg.Status = models.MsgStatusPending
+		return c.Status(http.StatusCreated).JSON(msg)
 	}
 
+	if in.Body == "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Enter a message"})
+	}
+	msg := models.ChatMessage{TenantID: tenantID, ThreadID: threadID, ContentType: "text", Body: in.Body}
+	if ext := h.inboxViewer(c).ExtensionID; ext != 0 {
+		msg.SenderType, msg.SenderID = "extension", ext
+	} else {
+		msg.SenderType, msg.SenderID = "user", middleware.GetUserID(c)
+	}
 	if err := h.DB.Create(&msg).Error; err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Could not save the message"})
 	}
-
-	// Update thread's last message time
 	h.DB.Model(&thread).Update("last_message_at", msg.CreatedAt)
-
-	if texting {
-		if err := h.MsgManager.Send(messaging.Outbound{TenantID: tenantID, From: thread.LocalNumber, To: thread.RemoteNumber, Body: msg.Body, ChatMessageID: &msg.ID}); err != nil {
-			h.DB.Model(&msg).Update("status", models.MsgStatusFailed)
-			return sendRefused(c, err)
-		}
-	}
-
 	return c.Status(http.StatusCreated).JSON(msg)
 }
 

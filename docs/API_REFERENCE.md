@@ -209,8 +209,8 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/messaging/conversations[/:id]` | SMS/MMS conversations |
-| POST | `/api/messaging/send` | Send SMS/MMS |
+| GET | `/api/messaging/conversations[/:id]` | Texting threads the viewer may see (shared and personal numbers, one per outside person); `/:id` gives `{thread, messages}` with each message's `direction` |
+| POST | `/api/messaging/send` | Send a text: `{thread_id, body}` to reply, or `{from, to, body}` to start or continue that person's thread |
 | GET/PUT/POST/DELETE | `/api/messaging/numbers/*` | SMS number management. `/numbers/:id/assignments` lists a number's members: any number for a shared inbox, one owner for a personal number (a second gets 409). Members see only their numbers' threads; admins see all. |
 | CRUD | `/api/chat/threads[/:id]` | Chat threads |
 | POST | `/api/chat/threads/:id/messages` | Send chat message |
