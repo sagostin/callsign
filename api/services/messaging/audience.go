@@ -81,6 +81,12 @@ func VisibleNumbers(db *gorm.DB, v Viewer, tenantID uint) (all bool, numbers []s
 	return false, numbers
 }
 
+// NotifyInbox sends a live update about a thread on a number to whoever
+// may see it.
+func (m *Manager) NotifyInbox(tenantID uint, localNumber, kind string, data map[string]interface{}) {
+	m.notifyInbox(tenantID, localNumber, kind, data)
+}
+
 // notifyInbox sends a live update about a thread on a number to whoever
 // may see it.
 func (m *Manager) notifyInbox(tenantID uint, localNumber, kind string, data map[string]interface{}) {

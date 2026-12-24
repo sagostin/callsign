@@ -209,9 +209,13 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/messaging/conversations[/:id]` | Texting threads the viewer may see (shared and personal numbers, one per outside person); `/:id` gives `{thread, messages}` with each message's `direction` |
+| GET | `/api/messaging/conversations[/:id]` | Texting threads the viewer may see (shared and personal numbers, one per outside person), with the caller's own `unread` and who has each (`assigned_name`). Filters: `status`, `assigned=me\|none\|<ext id>`, `number`. `/:id` gives `{thread, messages}` with each message's `direction` and `sender_name`, and marks it read for the caller |
 | POST | `/api/messaging/send` | Send a text: `{thread_id, body}` to reply, or `{from, to, body}` to start or continue that person's thread. As `multipart/form-data`, add up to 10 `media` files (pictures are resized for carriers; needs `PUBLIC_URL`) |
 | GET | `/api/messaging/attachments/:id` | A text's attachment, for those who may see its thread |
+| PUT | `/api/messaging/conversations/:id/assign` | `{extension_id}` (null: nobody). Members claim or let go; admins assign to a member of the number |
+| PUT | `/api/messaging/conversations/:id/status` | `{status: open\|resolved}` |
+| POST | `/api/messaging/conversations/:id/unread` | `{message_id}`: unread again from that message, for the caller only |
+| GET | `/api/messaging/my-numbers` | The texting numbers the caller may send from, default first |
 | GET | `/api/media/m/:token` | Public: an attachment for the carrier sending it, by a signed link valid for an hour |
 | GET/PUT/POST/DELETE | `/api/messaging/numbers/*` | SMS number management. `/numbers/:id/assignments` lists a number's members: any number for a shared inbox, one owner for a personal number (a second gets 409). Members see only their numbers' threads; admins see all. |
 | CRUD | `/api/chat/threads[/:id]` | Chat threads |

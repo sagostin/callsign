@@ -1,6 +1,6 @@
 # Shared and personal texting inboxes — design
 
-**Status:** design, 2026-12-24. Steps 1–3 are built (§3).
+**Status:** design, 2026-12-24. Steps 1–4 are built (§3).
 
 **Goal:** a texting number (SMS and MMS, both ways) is either:
 - **shared**, worked by a chosen set of members; or
@@ -96,6 +96,14 @@ Every later feature is then built once: read state, claims, media, events and th
    - **inbox:** `/api/messaging/attachments/:id` serves a file to those who may see its thread. Only pictures, video and sound show inline; everything else is a download, with `nosniff` and a sandbox policy;
    - **Messages page:** attach button, attachments to send shown with a remove button, pictures and video shown in the conversation, other files open as downloads.
    - Not yet: stored files have no retention limit of their own; they go when their message does.
-4. **Shared inbox features:** sender, read state, claim, resolve, new conversation.
+4. ✔ **Shared inbox features:**
+   - **who replied:** each message's `sender_name` (the extension as "101 · Ann Lee", the admin user, or the contact or number);
+   - **read state per person** (`chat_thread_reads`): opening a conversation marks it read for that person only; the list gives each person their own `unread`. `POST /conversations/:id/unread {message_id}` makes it unread again from a message;
+   - **claim and assign** (`PUT /conversations/:id/assign {extension_id}`, null for nobody): members claim an unclaimed conversation or let go of their own (409 for one someone else has); admins assign it to any member of the number. Claimed conversations stay visible to every member, marked with who has it. An admin with an extension can claim as that extension;
+   - **resolve and reopen** (`PUT /conversations/:id/status {status: open|resolved}`); a new text from the person reopens it;
+   - **list filters:** `status`, `assigned=me|none|<extension id>`, `number`;
+   - **new conversation:** `GET /api/messaging/my-numbers` lists the numbers the person may send from, their default first; sending with `from`/`to` starts or continues that person's thread;
+   - **live updates:** replies, claims and status changes go to the number's audience as `inbox_new_message`, `inbox_assigned`, `inbox_status`. The Messages page opens the notifications socket (signing in by its first message, not the URL) and refreshes on them;
+   - **Messages page:** Open / Mine / Unclaimed / Resolved tabs, a number filter, unread counts, who has each conversation, Claim / Let go (members) or an Assign picker (admins), Resolve / Reopen, sender names on replies, and a New conversation dialog.
 5. **Phone portal inbox.**
 6. **API and events.**

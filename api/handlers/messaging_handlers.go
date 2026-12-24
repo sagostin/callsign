@@ -26,18 +26,28 @@ import (
 
 // inboxViewer is who's asking: the tenant's admins see every texting
 // number; anyone else only the numbers they're a member of.
+// An admin with an extension is both: they see everything, and can
+// claim conversations as that extension.
 func (h *Handler) inboxViewer(c *fiber.Ctx) messaging.Viewer {
+	if v, ok := c.Locals("inbox_viewer").(messaging.Viewer); ok {
+		return v
+	}
+	v := messaging.Viewer{}
 	if r := middleware.GetRole(c); r == models.RoleTenantAdmin || r == models.RoleSystemAdmin {
-		return messaging.Viewer{Admin: true}
+		v.Admin = true
 	}
 	if ext := middleware.GetExtensionID(c); ext != 0 {
-		return messaging.Viewer{ExtensionID: ext}
+		v.ExtensionID = ext
+	} else {
+		var u models.User
+		var n int64
+		if id := middleware.GetUserID(c); id != 0 && h.DB.Select("id", "extension_id").First(&u, id).Error == nil && u.ExtensionID != nil &&
+			h.DB.Model(&models.Extension{}).Where("id = ? AND tenant_id = ?", *u.ExtensionID, middleware.GetTenantID(c)).Count(&n).Error == nil && n > 0 {
+			v.ExtensionID = *u.ExtensionID // only in the tenant it belongs to
+		}
 	}
-	var u models.User
-	if id := middleware.GetUserID(c); id != 0 && h.DB.Select("extension_id").First(&u, id).Error == nil && u.ExtensionID != nil {
-		return messaging.Viewer{ExtensionID: *u.ExtensionID}
-	}
-	return messaging.Viewer{}
+	c.Locals("inbox_viewer", v)
+	return v
 }
 
 // visibleTo limits a query on threads or conversations (with a
@@ -58,13 +68,15 @@ var textChannels = []string{models.ChannelSMS, models.ChannelMMS}
 // inboxThread is a texting thread as the inbox lists it.
 type inboxThread struct {
 	models.ChatThread
-	Shared      bool   `json:"shared"`       // a shared inbox's, not a personal number's
-	LastMessage string `json:"last_message"` // the latest message, for the list
+	Shared       bool   `json:"shared"`                  // a shared inbox's, not a personal number's
+	LastMessage  string `json:"last_message"`            // the latest message, for the list
+	Unread       int    `json:"unread"`                  // the viewer's own unread count
+	AssignedName string `json:"assigned_name,omitempty"` // who has it
 }
 
 // ListConversations lists the texting threads the viewer may see, newest
 // first: shared and personal numbers alike, one per outside person.
-// GET /api/messaging/conversations?number=&status=
+// GET /api/messaging/conversations?number=&status=&assigned=me|none|<ext>
 func (h *Handler) ListConversations(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 	q := h.visibleTo(h.DB.Where("tenant_id = ? AND channel IN ?", tenantID, textChannels), c, tenantID)
@@ -74,35 +86,26 @@ func (h *Handler) ListConversations(c *fiber.Ctx) error {
 	if st := c.Query("status"); st != "" {
 		q = q.Where("status = ?", st)
 	}
+	switch a := c.Query("assigned"); a {
+	case "":
+	case "none":
+		q = q.Where("assigned_to IS NULL")
+	case "me":
+		ext := h.inboxViewer(c).ExtensionID
+		if ext == 0 {
+			return c.JSON([]inboxThread{})
+		}
+		q = q.Where("assigned_to = ?", ext)
+	default:
+		id, err := strconv.ParseUint(a, 10, 64)
+		if err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "assigned is me, none or an extension id"})
+		}
+		q = q.Where("assigned_to = ?", id)
+	}
 	var threads []models.ChatThread
 	q.Order("last_message_at DESC NULLS LAST").Order("id DESC").Limit(100).Find(&threads)
-
-	// The latest message of each, and whether its number is shared.
-	ids := make([]uint, len(threads))
-	for i, t := range threads {
-		ids[i] = t.ID
-	}
-	latest := map[uint]string{}
-	if len(ids) > 0 {
-		var msgs []models.ChatMessage
-		h.DB.Where("id IN (?)", h.DB.Model(&models.ChatMessage{}).Select("MAX(id)").Where("thread_id IN ?", ids).Group("thread_id")).Find(&msgs)
-		for _, m := range msgs {
-			latest[m.ThreadID] = m.Body
-		}
-	}
-	personal := map[string]bool{}
-	var dests []models.Destination
-	h.DB.Select("destination_number", "sms_mode").Where("tenant_id = ? AND sms_mode = ?", tenantID, "dedicated").Find(&dests)
-	for _, d := range dests {
-		for _, f := range messaging.NumberCandidates(d.DestinationNumber) {
-			personal[f] = true
-		}
-	}
-	out := make([]inboxThread, len(threads))
-	for i, t := range threads {
-		out[i] = inboxThread{ChatThread: t, Shared: !personal[t.LocalNumber], LastMessage: latest[t.ID]}
-	}
-	return c.JSON(out)
+	return c.JSON(h.inboxViews(c, tenantID, threads))
 }
 
 // inboxMessage is a message in a texting thread, with its direction.
@@ -123,6 +126,10 @@ func (h *Handler) GetConversation(c *fiber.Ctx) error {
 	h.DB.Where("thread_id = ? AND tenant_id = ?", thread.ID, tenantID).Preload("Attachments", func(db *gorm.DB) *gorm.DB {
 		return db.Select("id", "created_at", "message_id", "tenant_id", "file_name", "content_type", "file_size", "external_url")
 	}).Order("id DESC").Limit(200).Find(&msgs)
+	h.senderNames(tenantID, thread, msgs)
+	if len(msgs) > 0 {
+		h.markRead(c, thread, msgs[0].ID) // the latest: they're newest first here
+	}
 	out := make([]inboxMessage, len(msgs))
 	for i, m := range msgs {
 		dir := "outbound"
@@ -131,7 +138,7 @@ func (h *Handler) GetConversation(c *fiber.Ctx) error {
 		}
 		out[len(msgs)-1-i] = inboxMessage{ChatMessage: m, Direction: dir}
 	}
-	return c.JSON(fiber.Map{"thread": thread, "messages": out})
+	return c.JSON(fiber.Map{"thread": h.inboxView(c, thread), "messages": out})
 }
 
 // textThreadFor is the tenant's texting thread with that id, if the
@@ -254,6 +261,12 @@ func (h *Handler) sendText(c *fiber.Ctx, tenantID uint, thread *models.ChatThrea
 		h.DB.Model(msg).Updates(map[string]interface{}{"status": models.MsgStatusFailed, "failed_reason": err.Error()})
 		return nil, sendRefused(c, err)
 	}
+	h.markRead(c, thread, msg.ID)
+	names := []models.ChatMessage{*msg}
+	h.senderNames(tenantID, thread, names)
+	msg.SenderName = names[0].SenderName
+	h.notifyThread(thread, "new_message", map[string]interface{}{"thread_id": thread.ID, "message_id": msg.ID, "sender_type": msg.SenderType,
+		"sender_name": msg.SenderName, "body": body, "direction": "outbound", "to": thread.RemoteNumber, "from": thread.LocalNumber})
 	return msg, nil
 }
 
