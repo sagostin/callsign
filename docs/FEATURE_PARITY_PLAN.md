@@ -249,7 +249,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Audit log | AuditLog | 🟡 | Export route missing |
 | Log viewer | SystemLogs | 🔲 | Always empty |
 | Event guard (fail2ban) | security / banned IPs | 🟡 | Real client IPs behind proxy |
-| Backup / restore | — | 🟡 | Nightly system backups (database and files) to local disk, kept N, with a Backups page and downloads. Next: a restore command, off-site copies, tenant export and import (`BACKUP_DESIGN.md`) |
+| Backup / restore | — | 🟡 | Nightly system backups (database and files) to local disk, kept N, with a Backups page and downloads; a restore command that checks the archive and the encryption key first. Next: off-site copies, tenant export and import (`BACKUP_DESIGN.md`) |
 | Hospitality | Hospitality, `HotelRoom` | ✅ | No hotel mode: replaced by generic capabilities each tenant configures separately (scoped API keys, event webhooks, request feature codes, scheduled calls, rename/reset endpoints; `INTEGRATIONS_DESIGN.md` §9). Example setup in `guides/HOSPITALITY.md`. The old `HotelRoom` page was removed on 2026-12-24; its guest names and links moved to extension names and the tag `room` |
 | Multi-server | Infrastructure UI | 🔲 | UI only |
 
@@ -578,7 +578,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > **Left open:**
    > - Test data has two "Main menu" IVRs on 8000 in tenant 1 from before the clash check.
    > - IVR table mode (6.2 item 9) isn't built.
-8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop (done), hot desking (done), directory (done), `*69`/`*67` (done), email templates (done), number translations (done), fax receive, backups (step 1 done: `BACKUP_DESIGN.md`).
+8. **Parity backlog** from section 3, by value: pickup groups and BLF/line keys, eavesdrop (done), hot desking (done), directory (done), `*69`/`*67` (done), email templates (done), number translations (done), fax receive, backups (backups and restore done: `BACKUP_DESIGN.md`).
    > **Pickup groups (2026-12-21): done.** Checked with tests and live calls.
    > - **Before:** neither pickup code could work. `*8` ran `pickup <own ext>@domain`, but no call was ever offered under that key. `**<ext>` passed `ext@domain` to `intercept`, which takes a channel UUID. Nothing in the UI set an extension's groups.
    > - **Now:** both codes find the longest-ringing call to the target extensions in the caller's domain (by `presence_id`), then run `intercept -bleg` on it. The ringing phones stop with PICKED_OFF, and the caller is bridged to whoever dialled the code. Both ESL sockets stay open until the call ends; closing either one would hang the call up.

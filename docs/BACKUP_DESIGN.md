@@ -1,6 +1,6 @@
 # Backup and restore
 
-**Status:** step 1 built, 2026-12-24 (§4); restore, off-site copies and tenant export are next. Last open item of the parity backlog (`FEATURE_PARITY_PLAN.md` step 8).
+**Status:** steps 1 and 2 built, 2026-12-24 (§4): backups and the restore command. Off-site copies and tenant export are next. Last open item of the parity backlog (`FEATURE_PARITY_PLAN.md` step 8).
 
 ## 1. What there is to keep
 
@@ -38,7 +38,11 @@ Optional encryption: age (X25519) to a public key set by the system admin, so an
    - Downloads use a signed link that works for 5 minutes (`POST /api/system/backups/:id/link`, then `GET /api/backups/download/:token`), so the browser streams the archive instead of holding it in memory.
    - Tried on the test stack: a backup of the database and 22 files in under a second; the archive opens with plain `tar`, its checksums match, and `pg_restore --list` reads the dump. Saving the schedule, Back up now (recordings left out) and Download from the page all work.
    - API: `GET/POST /api/system/backups`, `PUT /api/system/backups/settings`, `DELETE /api/system/backups/:id` (system admins).
-2. **Restore command** with a dry run (checks the manifest, the checksums, the schema version and that `ENCRYPTION_KEY` opens a connector secret), then the real restore; documented in `SETUP_AND_USAGE.md`. Tried on a fresh test stack.
+2. ✔ **Restore command** (built 2026-12-24): `callsign-api restore [--dry-run] [--yes] [--force] <archive>`, run in a one-off API container with the API stopped. Steps in `SETUP_AND_USAGE.md` §7.
+   - **Check** (always first; all of `--dry-run`): reads the whole archive; every file against the manifest's size and SHA-256, nothing missing or unlisted, no entry outside the archive's tree, a format it knows; `pg_restore --list` reads the dump; then this server's `ENCRYPTION_KEY` and `ENCRYPTION_SALT` are tried on up to 20 sealed (`enc:`) values in the dump's data. Wrong key or none: refused, naming the fix. Nothing sealed: noted, not refused.
+   - **Restore:** refused while anything else is connected to the database (`--force` overrides); asks for `RESTORE` unless `--yes`. `pg_restore --clean --if-exists` writes the SQL and `psql --single-transaction -v ON_ERROR_STOP=1` runs it, so an error changes nothing. Between them, settings a newer `pg_dump` writes that an older server rejects are dropped (17's `SET transaction_timeout` on a 15 or 16 server, found trying it live); table data is never touched. Then files are written over the folders they came from (by folder name, so paths can differ between servers), each checked again and renamed into place.
+   - Tables and files the backup doesn't have are left, so a fresh install is the clean target. Backups listed whose archive isn't on the server are marked; one a restart (or a restore of a dump taken mid-backup) cut short is marked failed and says so.
+   - Tried on the test stack: a backup restored into an empty database and fresh volumes, from a one-off container; all 137 tables match the original's row counts and the 22 files are in place. A wrong key and a busy database were refused with nothing changed, and restoring again over a changed database put the backup's rows back.
 3. **Off-site targets:** S3-compatible upload (endpoint, bucket, prefix, keys encrypted like other secrets, egress-guarded), retention there too, and age encryption.
 4. **Tenant export** (configuration only first, then files and history as options), downloadable from the tenant's page.
 5. **Tenant import** with id remapping, a preview of what will be created, and a refusal for a domain or numbers already in use.

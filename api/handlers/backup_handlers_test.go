@@ -72,7 +72,11 @@ func TestBackupRoutes(t *testing.T) {
 	if code != 200 || len(body) == 0 || string(body) != string(want) {
 		t.Fatalf("download: %d, %d bytes", code, len(body))
 	}
-	if code, _ := doJSON(t, app, "GET", link.URL[:len(link.URL)-1]+"0", ""); code != 404 {
+	flip := "0"
+	if strings.HasSuffix(link.URL, "0") {
+		flip = "1"
+	}
+	if code, _ := doJSON(t, app, "GET", link.URL[:len(link.URL)-1]+flip, ""); code != 404 {
 		t.Fatalf("tampered: %d", code)
 	}
 	backupNow = func() time.Time { return time.Now().Add(10 * time.Minute) }
@@ -83,6 +87,13 @@ func TestBackupRoutes(t *testing.T) {
 	if code, _ := doJSON(t, app, "POST", "/system/backups/999/link", ""); code != 404 {
 		t.Fatalf("missing: %d", code)
 	}
+
+	// An archive that isn't there is listed as missing.
+	os.Rename(h.Backups.Path(&b), h.Backups.Path(&b)+".moved")
+	if _, raw := doJSON(t, app, "GET", "/system/backups", ""); !jsonHas(raw, `"missing":true`) {
+		t.Fatalf("missing: %s", raw)
+	}
+	os.Rename(h.Backups.Path(&b)+".moved", h.Backups.Path(&b))
 
 	if code, _ := doJSON(t, app, "DELETE", "/system/backups/"+itoa(b.ID), ""); code != 204 {
 		t.Fatalf("delete: %d", code)

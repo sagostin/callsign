@@ -56,6 +56,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	// callsign-api restore <archive>: put a system backup back, then exit.
+	if restoreRequested() {
+		os.Exit(restoreMain(cfg, os.Args[2:], os.Stdin, os.Stdout))
+	}
+
 	// Private ranges tenant-configured URLs may still reach (validated above).
 	egress.SetAllowedCIDRs(cfg.EgressAllowedCIDRs)
 
