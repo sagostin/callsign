@@ -186,6 +186,7 @@ func DeprovisionTenant(db *gorm.DB, tenantID uint) error {
 			{"sms_number_assignments", &SMSNumberAssignment{}},
 			{"message_queue_items", &MessageQueueItem{}},
 			// --- Chat ---
+			{"chat_thread_reads", &ChatThreadRead{}},
 			{"chat_messages", &ChatMessage{}},
 			{"chat_room_members", &ChatRoomMember{}},
 			{"chat_threads", &ChatThread{}},

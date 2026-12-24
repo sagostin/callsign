@@ -70,9 +70,14 @@ func TestSendWithMedia(t *testing.T) {
 	if st, raw := post(map[string]string{"x.html": "text/html"}, ""); st != 400 || !strings.Contains(string(raw), "can't be sent") {
 		t.Fatalf("html: %d %s", st, raw)
 	}
+	inbox := &recordInbox{}
+	mm.Inbox = inbox
 	st, raw := post(map[string]string{"card.vcf": "text/vcard"}, "Our details")
 	if st != 201 {
 		t.Fatalf("send: %d %s", st, raw)
+	}
+	if len(inbox.kinds) != 1 || inbox.kinds[0] != "new_message" {
+		t.Fatalf("live update for the reply: %v", inbox.kinds)
 	}
 	var out struct {
 		Message models.ChatMessage `json:"message"`
@@ -140,4 +145,10 @@ func TestSendWithMedia(t *testing.T) {
 	if st, raw := post(map[string]string{"a.jpg": "image/jpeg"}, ""); st != 400 || !strings.Contains(string(raw), "no_public_url") {
 		t.Fatalf("no public url: %d %s", st, raw)
 	}
+}
+
+type recordInbox struct{ kinds []string }
+
+func (r *recordInbox) NotifyInbox(tenantID uint, members []uint, kind string, data map[string]interface{}) {
+	r.kinds = append(r.kinds, kind)
 }

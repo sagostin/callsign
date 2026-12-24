@@ -254,6 +254,19 @@ type ChatAttachment struct {
 	DataHash string `json:"-" gorm:"index"`
 }
 
+// ChatThreadRead is how far one person has read a thread: each member
+// of a shared inbox has their own unread count. A reader is an extension
+// (members), or a user (an admin with no extension).
+type ChatThreadRead struct {
+	ID         uint      `json:"-" gorm:"primaryKey"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	TenantID   uint      `json:"-" gorm:"index;not null"`
+	ThreadID   uint      `json:"thread_id" gorm:"uniqueIndex:idx_thread_reader;not null"`
+	ReaderType string    `json:"reader_type" gorm:"uniqueIndex:idx_thread_reader;size:16;not null"` // extension, user
+	ReaderID   uint      `json:"reader_id" gorm:"uniqueIndex:idx_thread_reader;not null"`
+	LastReadID uint      `json:"last_read_id"` // the latest message they've seen
+}
+
 // Contact represents a shared system contact
 type Contact struct {
 	ID        uint           `json:"id" gorm:"primaryKey"`

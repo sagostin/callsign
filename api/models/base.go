@@ -127,6 +127,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&ChatQueueAgent{},
 		&ChatThread{},
 		&ChatMessage{},
+		&ChatThreadRead{},
 		&ChatAttachment{},
 		&ContactWebhook{},
 		&ChatReadReceipt{},
