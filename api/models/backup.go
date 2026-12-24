@@ -82,3 +82,22 @@ type TenantExport struct {
 	FileCount  int        `json:"file_count"`
 	Error      string     `json:"error,omitempty" gorm:"type:text"`
 }
+
+// TenantImport is an export file uploaded to create a tenant from:
+// uploading (in pieces), uploaded, ready or blocked (after a preview),
+// running, done or failed. The file is removed a day after upload.
+type TenantImport struct {
+	ID         uint       `json:"id" gorm:"primaryKey"`
+	CreatedAt  time.Time  `json:"created_at"`
+	FinishedAt *time.Time `json:"finished_at"`
+	CreatedBy  uint       `json:"created_by"`
+	Status     string     `json:"status" gorm:"size:16;not null"`
+	FileName   string     `json:"-" gorm:"size:160"`
+	Size       int64      `json:"size"`
+	Received   int64      `json:"received"`
+	Domain     string     `json:"domain" gorm:"size:255"`
+	Name       string     `json:"name" gorm:"size:255"`
+	Preview    string     `json:"-" gorm:"type:text"` // JSON of the last preview
+	TenantID   *uint      `json:"tenant_id"`          // the tenant it created
+	Error      string     `json:"error,omitempty" gorm:"type:text"`
+}

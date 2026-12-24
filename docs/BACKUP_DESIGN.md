@@ -1,6 +1,6 @@
 # Backup and restore
 
-**Status:** steps 1–4 built, 2026-12-24 (§4): backups, the restore command, encrypted off-site copies and tenant export. Tenant import is next. Last open item of the parity backlog (`FEATURE_PARITY_PLAN.md` step 8).
+**Status:** all five steps built, 2026-12-24 (§4): backups, the restore command, encrypted off-site copies, and tenant export and import. This was the last open item of the parity backlog (`FEATURE_PARITY_PLAN.md` step 8).
 
 ## 1. What there is to keep
 
@@ -62,7 +62,28 @@ Off-site copies are encrypted with [age](https://age-encryption.org) (X25519) to
    - Runs in the background, one at a time. Exports are kept for 3 days in `BACKUP_PATH/exports` and are downloaded by a signed 5-minute link. That link is signed under a key of its own, so it never opens a backup.
    - Tried on the test stack's tenant: every tenant table's row count matched a direct count in Postgres, except the live-state tables skipped on purpose. All entries matched their checksums, no sealed value was left, and a setup-only export from the page left out exactly the history rows.
    - A tenant whose domain was renamed keeps its voicemail and recordings under the old domain's folder, so an export by the new domain doesn't find them. That's an older gap in domain renames, not in export.
-5. **Tenant import** with id remapping, a preview of what will be created, and a refusal for a domain or numbers already in use.
+5. ✔ **Tenant import** (built 2026-12-24): System → Tenants → Import Tenant.
+   - **Upload:** the page uploads the file in 8 MB pieces (the API takes at most 25 MB a request) to `BACKUP_PATH/imports`. An upload is kept a day; a wrong passphrase doesn't mean uploading again.
+   - **Preview:**
+     - It decrypts the file with the passphrase, checks every entry against the manifest, and writes the tables to a work folder that's removed afterwards.
+     - It refuses any value that would repeat a unique index not scoped to a tenant: the domain, phone and texting numbers, user names and email addresses, phones' MAC addresses, API key prefixes. These are read from the database's indexes, so a new one is covered without a code change.
+     - It then runs the whole import in a transaction that's rolled back, so it hits every problem the real import would.
+     - It shows what will be created, what blocks it, and warnings.
+   - **Import:** the same steps, committed, then the files are written; this runs in the background.
+   - **Renumbering:**
+     - Every row gets a new id from its table's sequence.
+     - References are renumbered: the database's declared foreign keys, plus the undeclared ones listed in `services/backup/refs.go`. A few columns point at different tables depending on a type column (setting scope, chat sender); those follow that column.
+     - References to rows outside the tenant (its tenant profile, number groups, the admin user, a shared provider) were named in the export (`system_refs`) and are matched by name here. One with no match is cleared, with a warning.
+     - Every UUID is renewed wherever it appears: UUID columns, JSON, dialplan XML, and folder names in the files.
+     - Paths containing the tenant's id follow the new id.
+     - Credentials are sealed with this server's key.
+     - Columns or tables this server doesn't have are left out, with a warning.
+   - Rows are written parents first, by the foreign keys the database enforces. A key pointing at its own table is set after the rows exist.
+   - Tried on the test stack's Postgres:
+     - Tenant 1's export (history and recordings) was imported into a copy of the database with that tenant removed.
+     - Every tenant table matched the original row for row (live-state tables skipped on purpose), references resolved to the new tenant's rows, UUIDs were new, credentials came across, and the fax files arrived under the new id.
+     - On the original server, the preview listed the domain, both texting numbers and the API key as in use. A wrong passphrase was refused, and the retry reused the upload.
+   - The live test also showed that the audit log recorded the export passphrase, because its redaction matched "password" but not "passphrase". Fixed: the word is redacted now, and a one-time migration scrubs entries already written.
 
 ## 5. Settled
 

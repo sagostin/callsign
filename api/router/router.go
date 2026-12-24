@@ -910,6 +910,12 @@ func (r *Router) Init() {
 	system.Post("/tenants/:id/exports", r.Handler.ExportTenant)
 	system.Post("/tenant-exports/:id/link", r.Handler.TenantExportLink)
 	system.Delete("/tenant-exports/:id", r.Handler.DeleteTenantExport)
+	system.Post("/tenant-imports", r.Handler.NewTenantImport)
+	system.Get("/tenant-imports/:id", r.Handler.GetTenantImport)
+	system.Put("/tenant-imports/:id/upload", r.Handler.UploadTenantImport)
+	system.Post("/tenant-imports/:id/preview", r.Handler.PreviewTenantImport)
+	system.Post("/tenant-imports/:id/import", r.Handler.RunTenantImport)
+	system.Delete("/tenant-imports/:id", r.Handler.DeleteTenantImport)
 
 	// Tenants management
 	tenants := system.Group("/tenants")

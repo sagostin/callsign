@@ -237,8 +237,8 @@ func looksLikeID(s string) bool {
 }
 
 // secretKey matches field names whose values must never reach the audit
-// log: passwords, PINs, secrets, tokens and keys.
-var secretKey = regexp.MustCompile(`(?i)(password|passwd|secret|token|pin$|^pin|api_?key|private_?key|auth_?key|credential)`)
+// log: passwords and passphrases, PINs, secrets, tokens and keys.
+var secretKey = regexp.MustCompile(`(?i)(password|passwd|passphrase|secret|token|pin$|^pin|api_?key|private_?key|auth_?key|credential)`)
 
 // maxAuditString: longer strings (a document sent as base64) are cut in
 // the audit log.

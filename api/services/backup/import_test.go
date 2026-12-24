@@ -1,0 +1,338 @@
+package backup
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"callsign/models"
+
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+// The schema of the round trip: a few tables with the kinds of links
+// import has to follow.
+var importSchema = []string{
+	`CREATE TABLE tenant_profiles (id integer primary key, uuid text, name text, deleted_at datetime)`,
+	`CREATE TABLE tenants (id integer primary key, uuid text, name text, domain text, profile_id integer REFERENCES tenant_profiles(id), created_at datetime, updated_at datetime, deleted_at datetime)`,
+	`CREATE UNIQUE INDEX idx_tenants_domain ON tenants(domain)`,
+	`CREATE TABLE extensions (id integer primary key, uuid text, tenant_id integer REFERENCES tenants(id), extension text, password text, deleted_at datetime)`,
+	`CREATE TABLE extension_settings (id integer primary key, extension_uuid text, setting_name text)`,
+	`CREATE TABLE voicemail_boxes (id integer primary key, tenant_id integer, extension_id integer, mailbox text)`,
+	`CREATE TABLE dialplans (id integer primary key, uuid text, tenant_id integer, dialplan_name text, dialplan_xml text)`,
+	`CREATE TABLE dialplan_details (id integer primary key, dialplan_uuid text, action_data text)`,
+	`CREATE TABLE setting_values (id integer primary key, scope text, scope_id integer, module text, key text, value text)`,
+	`CREATE TABLE number_groups (id integer primary key, name text, deleted_at datetime)`,
+	`CREATE TABLE system_numbers (id integer primary key, tenant_id integer, phone_number text, number_group_id integer, destination_id integer REFERENCES destinations(id))`,
+	`CREATE UNIQUE INDEX idx_numbers ON system_numbers(phone_number)`,
+	`CREATE TABLE destinations (id integer primary key, tenant_id integer, destination_type text, destination_target text)`,
+	`CREATE TABLE media_files (id integer primary key, tenant_id integer, path text)`,
+	`CREATE TABLE ivr_menus (id integer primary key, tenant_id integer, parent_id integer REFERENCES ivr_menus(id), name text)`,
+}
+
+func openDB(t *testing.T, name string) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+name+"?mode=memory&cache=shared"),
+		&gorm.Config{Logger: logger.Discard, NowFunc: func() time.Time { return time.Now().UTC() }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&models.BackupSettings{}, &models.Backup{}, &models.TenantExport{}, &models.TenantImport{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range importSchema {
+		if err := db.Exec(q).Error; err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	return db
+}
+
+func run(t *testing.T, db *gorm.DB, qs ...string) {
+	t.Helper()
+	for _, q := range qs {
+		if err := db.Exec(q).Error; err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+}
+
+const (
+	uTenant  = "6f1c0d2e-8a4b-4c1e-9d3a-000000000001"
+	uExt     = "6f1c0d2e-8a4b-4c1e-9d3a-000000000002"
+	uDialpl  = "6f1c0d2e-8a4b-4c1e-9d3a-000000000003"
+	uProfile = "6f1c0d2e-8a4b-4c1e-9d3a-000000000004"
+	pass     = "correct horse battery"
+)
+
+func roots(dir string) []Root {
+	return []Root{
+		{Name: "voicemail", Path: filepath.Join(dir, "vm")},
+		{Name: "fax", Path: filepath.Join(dir, "fax")},
+		{Name: "recordings", Path: filepath.Join(dir, "rec"), Recordings: true},
+		{Name: "tenant-audio", Path: filepath.Join(dir, "tenants")},
+		{Name: "tenant-music", Path: filepath.Join(dir, "music")},
+	}
+}
+
+// exportFrom builds the source server, exports tenant 1 and returns the
+// file's bytes.
+func exportFrom(t *testing.T) []byte {
+	t.Helper()
+	t.Setenv("ENCRYPTION_KEY", "source-server-key")
+	t.Setenv("ENCRYPTION_SALT", "source-salt")
+	ScryptWorkFactor = 10
+	t.Cleanup(func() { ScryptWorkFactor = 18 })
+	db := openDB(t, "src")
+	dir := t.TempDir()
+	run(t, db,
+		`INSERT INTO tenant_profiles VALUES (5, '`+uProfile+`', 'Small office', NULL)`,
+		`INSERT INTO number_groups VALUES (8, 'Main carrier', NULL)`,
+		`INSERT INTO tenants (id, uuid, name, domain, profile_id) VALUES (1, '`+uTenant+`', 'Harbour Dental', 'harbour.example', 5)`,
+		`INSERT INTO extensions VALUES (10, '`+uExt+`', 1, '1001', '`+models.SealSecret("sip-pass")+`', NULL)`,
+		`INSERT INTO extension_settings VALUES (11, '`+uExt+`', 'ring')`,
+		`INSERT INTO voicemail_boxes VALUES (12, 1, 10, '1001')`,
+		`INSERT INTO dialplans VALUES (20, '`+uDialpl+`', 1, 'main', '<x uuid="`+uDialpl+`"/>')`,
+		`INSERT INTO dialplan_details VALUES (21, '`+uDialpl+`', 'ours')`,
+		`INSERT INTO setting_values VALUES (30, 'tenant', 1, 'm', 'a', '1'), (31, 'extension', 10, 'm', 'b', '2')`,
+		`INSERT INTO destinations VALUES (40, 1, 'extension', '1001')`,
+		`INSERT INTO system_numbers VALUES (41, 1, '+15550100', 8, 40)`,
+		`INSERT INTO media_files VALUES (50, 1, '`+filepath.Join(dir, "tenants", "1")+`/media/welcome.wav')`,
+		`INSERT INTO ivr_menus VALUES (60, 1, NULL, 'main'), (61, 1, 60, 'sub')`,
+	)
+	write(t, filepath.Join(dir, "tenants/1/media/welcome.wav"), "welcome")
+	write(t, filepath.Join(dir, "fax/1/"+uExt+"/inbox/f.tif"), "fax")
+	write(t, filepath.Join(dir, "vm/default/harbour.example/1001/msg.wav"), "voicemail")
+	src := &Service{DB: db, Dir: filepath.Join(dir, "backups"), Roots: roots(dir)}
+	e, err := src.RunExport(1, 1, true, false, pass)
+	if err != nil || e.Status != "done" {
+		t.Fatalf("export: %+v %v", e, err)
+	}
+	b, err := os.ReadFile(src.ExportPath(e))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// target is the other server: its own key, and rows of its own so every
+// id has to move.
+func target(t *testing.T) (*Service, string) {
+	t.Helper()
+	db := openDB(t, "dst")
+	dir := t.TempDir()
+	run(t, db,
+		`INSERT INTO tenant_profiles VALUES (1, 'x', 'Other profile', NULL), (2, 'y', 'Small office', NULL)`,
+		`INSERT INTO number_groups VALUES (3, 'Main carrier', NULL)`,
+		`INSERT INTO tenants (id, uuid, name, domain) VALUES (1, 'a', 'Existing', 'existing.example'), (2, 'b', 'Second', 'second.example')`,
+		`INSERT INTO extensions VALUES (1, 'e1', 1, '100', 'x', NULL), (2, 'e2', 1, '101', 'x', NULL), (3, 'e3', 2, '200', 'x', NULL)`,
+		`INSERT INTO dialplans VALUES (1, 'd1', 1, 'theirs', '')`,
+		`INSERT INTO destinations VALUES (1, 1, 'extension', '100')`,
+	)
+	return &Service{DB: db, Dir: filepath.Join(dir, "backups"), Roots: roots(dir)}, dir
+}
+
+func upload(t *testing.T, s *Service, file []byte) *models.TenantImport {
+	t.Helper()
+	imp, err := s.NewImport(1, int64(len(file)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	half := len(file) / 2
+	if err := s.AppendImport(imp, 0, bytes.NewReader(file[:half])); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendImport(imp, 0, bytes.NewReader(file[half:])); err == nil {
+		t.Fatal("a piece at the wrong offset was taken")
+	}
+	if err := s.AppendImport(imp, int64(half), bytes.NewReader(file[half:])); err != nil {
+		t.Fatal(err)
+	}
+	if imp.Status != "uploaded" {
+		t.Fatalf("upload: %+v", imp)
+	}
+	return imp
+}
+
+func TestTenantImportRoundTrip(t *testing.T) {
+	file := exportFrom(t)
+	t.Setenv("ENCRYPTION_KEY", "target-server-key")
+	t.Setenv("ENCRYPTION_SALT", "target-salt")
+	s, dir := target(t)
+	imp := upload(t, s, file)
+
+	if _, err := s.PreviewImport(imp, "not the passphrase"); err != ErrWrongPassphrase {
+		t.Fatalf("wrong passphrase: %v", err)
+	}
+	p, err := s.PreviewImport(imp, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.OK || p.Domain != "harbour.example" || p.Tables["extensions"] != 1 || p.Files["voicemail"] != 1 || imp.Status != "ready" {
+		t.Fatalf("preview: %+v", p)
+	}
+	var n int64
+	s.DB.Table("tenants").Count(&n)
+	if n != 2 {
+		t.Fatal("the preview changed the database")
+	}
+
+	if err := s.StartImport(imp, pass); err != nil {
+		t.Fatal(err)
+	}
+	waitImport(t, s)
+	s.DB.First(imp, imp.ID)
+	if imp.Status != "done" || imp.TenantID == nil {
+		t.Fatalf("import: %+v", imp)
+	}
+	tid := *imp.TenantID
+	if tid != 3 {
+		t.Fatalf("new tenant id %d", tid)
+	}
+
+	var tenant struct {
+		UUID      string
+		Domain    string
+		ProfileID uint
+	}
+	s.DB.Table("tenants").Where("id = ?", tid).Scan(&tenant)
+	if tenant.Domain != "harbour.example" || tenant.ProfileID != 2 || tenant.UUID == uTenant {
+		t.Fatalf("tenant: %+v (profile matched by name, UUID renewed)", tenant)
+	}
+	var ext struct {
+		ID       uint
+		UUID     string
+		TenantID uint
+		Password string
+	}
+	s.DB.Table("extensions").Where("extension = ?", "1001").Scan(&ext)
+	if ext.ID != 4 || ext.TenantID != tid || ext.UUID == uExt || ext.Password == "sip-pass" || models.OpenSecret(ext.Password) != "sip-pass" {
+		t.Fatalf("extension: %+v (resealed with this server's key)", ext)
+	}
+	var settingUUID string
+	s.DB.Table("extension_settings").Select("extension_uuid").Scan(&settingUUID)
+	if settingUUID != ext.UUID {
+		t.Fatalf("extension setting points at %s, not %s", settingUUID, ext.UUID)
+	}
+	var box struct{ ExtensionID uint }
+	s.DB.Table("voicemail_boxes").Scan(&box)
+	if box.ExtensionID != ext.ID {
+		t.Fatalf("voicemail box → extension %d", box.ExtensionID)
+	}
+	var dp struct {
+		UUID        string
+		DialplanXML string `gorm:"column:dialplan_xml"`
+	}
+	s.DB.Table("dialplans").Where("tenant_id = ?", tid).Scan(&dp)
+	var detailUUID string
+	s.DB.Table("dialplan_details").Select("dialplan_uuid").Scan(&detailUUID)
+	if dp.UUID == uDialpl || detailUUID != dp.UUID || !strings.Contains(dp.DialplanXML, dp.UUID) {
+		t.Fatalf("dialplan: %+v, detail %s (UUIDs renewed everywhere)", dp, detailUUID)
+	}
+	var scopes []struct {
+		Scope   string
+		ScopeID uint
+	}
+	s.DB.Table("setting_values").Order("key").Scan(&scopes)
+	if len(scopes) != 2 || scopes[0].ScopeID != tid || scopes[1].ScopeID != ext.ID {
+		t.Fatalf("settings: %+v", scopes)
+	}
+	var num struct {
+		NumberGroupID uint
+		DestinationID uint
+	}
+	s.DB.Table("system_numbers").Scan(&num)
+	var destID uint
+	s.DB.Table("destinations").Where("tenant_id = ?", tid).Pluck("id", &destID)
+	if num.NumberGroupID != 3 || num.DestinationID != destID || destID == 40 {
+		t.Fatalf("number: %+v, destination %d", num, destID)
+	}
+	var mediaPath string
+	s.DB.Table("media_files").Where("tenant_id = ?", tid).Pluck("path", &mediaPath)
+	// The path keeps the source server's folder, with the new tenant id.
+	if !strings.Contains(mediaPath, "/tenants/3/media/welcome.wav") {
+		t.Fatalf("media path %s", mediaPath)
+	}
+	var sub struct{ ParentID uint }
+	s.DB.Table("ivr_menus").Where("name = ?", "sub").Scan(&sub)
+	var mainID uint
+	s.DB.Table("ivr_menus").Where("name = ?", "main").Pluck("id", &mainID)
+	if sub.ParentID != mainID || mainID == 60 {
+		t.Fatalf("IVR parent %d, main %d", sub.ParentID, mainID)
+	}
+
+	// Files under the new tenant id; the domain's folders as they were.
+	for p, want := range map[string]string{
+		"tenants/3/media/welcome.wav":             "welcome",
+		"vm/default/harbour.example/1001/msg.wav": "voicemail",
+	} {
+		if b, _ := os.ReadFile(filepath.Join(dir, p)); string(b) != want {
+			t.Fatalf("%s: %q", p, b)
+		}
+	}
+	// A folder named by a row's UUID follows the row's new UUID.
+	if b, _ := os.ReadFile(filepath.Join(dir, "fax/3", ext.UUID, "inbox/f.tif")); string(b) != "fax" {
+		t.Fatalf("fax file not under the new UUID %s", ext.UUID)
+	}
+	if _, err := os.Stat(s.importPath(imp)); !os.IsNotExist(err) {
+		t.Fatal("the upload was kept after the import")
+	}
+
+	// Again: the domain and the number are in use now.
+	imp2 := upload(t, s, file)
+	p, err = s.PreviewImport(imp2, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(p.Conflicts, "\n")
+	if p.OK || !strings.Contains(joined, "The domain harbour.example is already used") || !strings.Contains(joined, "The number +15550100 is already on this server") || imp2.Status != "blocked" {
+		t.Fatalf("second import: %+v", p)
+	}
+	if err := s.StartImport(imp2, pass); err != ErrImportState {
+		t.Fatalf("a blocked import started: %v", err)
+	}
+}
+
+func TestTenantImportWarnings(t *testing.T) {
+	file := exportFrom(t)
+	s, _ := target(t)
+	// No such number group here, and an older schema without a column.
+	run(t, s.DB, `DELETE FROM number_groups`, `ALTER TABLE media_files DROP COLUMN path`)
+	imp := upload(t, s, file)
+	p, err := s.PreviewImport(imp, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(p.Warnings, "\n")
+	if !p.OK || !strings.Contains(joined, `No number groups named "Main carrier"`) || !strings.Contains(joined, "media_files table has no path") {
+		t.Fatalf("warnings: %+v", p)
+	}
+}
+
+func TestTenantImportNotAnExport(t *testing.T) {
+	s, _ := target(t)
+	imp := upload(t, s, []byte("hello, this is not an export at all"))
+	if _, err := s.PreviewImport(imp, pass); err == nil {
+		t.Fatal("previewed a file that isn't an export")
+	}
+}
+
+func waitImport(t *testing.T, s *Service) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		s.mu.Lock()
+		busy := s.importing
+		s.mu.Unlock()
+		if !busy {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the import didn't finish")
+}

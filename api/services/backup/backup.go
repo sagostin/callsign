@@ -88,6 +88,7 @@ type Service struct {
 	mu        sync.Mutex
 	running   bool
 	exporting bool
+	importing bool
 }
 
 // New is the service with the API's settings: BACKUP_PATH, the default
@@ -424,6 +425,7 @@ func (s *Service) Recover() {
 		os.Remove(m)
 	}
 	s.recoverExports()
+	s.recoverImports()
 }
 
 // Every is how often the schedule is checked.
@@ -442,6 +444,7 @@ func (s *Service) Schedule(stop <-chan struct{}) {
 		case <-t.C:
 			s.Due()
 			s.PruneExports()
+			s.PruneImports()
 		}
 	}
 }

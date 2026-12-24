@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -329,6 +331,132 @@ func (h *Handler) DeleteTenantExport(c *fiber.Ctx) error {
 	}
 	if err := h.Backups.DeleteExport(&e); err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't delete the export"})
+	}
+	return c.SendStatus(http.StatusNoContent)
+}
+
+// importJSON is an import with its last preview.
+func importJSON(imp *models.TenantImport) fiber.Map {
+	m := fiber.Map{"data": imp}
+	if imp.Preview != "" {
+		m["preview"] = json.RawMessage(imp.Preview)
+	}
+	return m
+}
+
+func (h *Handler) tenantImport(c *fiber.Ctx) (*models.TenantImport, bool) {
+	var imp models.TenantImport
+	if h.Backups == nil || h.DB.First(&imp, c.Params("id")).Error != nil {
+		c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Import not found"})
+		return nil, false
+	}
+	return &imp, true
+}
+
+// NewTenantImport: POST /api/system/tenant-imports {size} — starts an
+// upload; the file then comes in pieces.
+func (h *Handler) NewTenantImport(c *fiber.Ctx) error {
+	if h.Backups == nil {
+		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Imports aren't available"})
+	}
+	var req struct {
+		Size int64 `json:"size"`
+	}
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request"})
+	}
+	imp, err := h.Backups.NewImport(middleware.GetUserID(c), req.Size)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.Status(http.StatusCreated).JSON(importJSON(imp))
+}
+
+// UploadTenantImport: PUT /api/system/tenant-imports/:id/upload?offset=n
+// — one piece of the file, as the request body.
+func (h *Handler) UploadTenantImport(c *fiber.Ctx) error {
+	imp, ok := h.tenantImport(c)
+	if !ok {
+		return nil
+	}
+	offset, err := strconv.ParseInt(c.Query("offset"), 10, 64)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "offset is required"})
+	}
+	if err := h.Backups.AppendImport(imp, offset, bytes.NewReader(c.Body())); err != nil {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": err.Error(), "received": imp.Received})
+	}
+	return c.JSON(importJSON(imp))
+}
+
+// PreviewTenantImport: POST /api/system/tenant-imports/:id/preview
+// {passphrase} — what the import would create, or why it can't.
+func (h *Handler) PreviewTenantImport(c *fiber.Ctx) error {
+	imp, ok := h.tenantImport(c)
+	if !ok {
+		return nil
+	}
+	var req struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request"})
+	}
+	if _, err := h.Backups.PreviewImport(imp, req.Passphrase); err != nil {
+		code := http.StatusBadRequest
+		if errors.Is(err, backup.ErrImportState) {
+			code = http.StatusConflict
+		}
+		return c.Status(code).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(importJSON(imp))
+}
+
+// RunTenantImport: POST /api/system/tenant-imports/:id/import
+// {passphrase} — imports a previewed file in the background; 202.
+func (h *Handler) RunTenantImport(c *fiber.Ctx) error {
+	imp, ok := h.tenantImport(c)
+	if !ok {
+		return nil
+	}
+	var req struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request"})
+	}
+	switch err := h.Backups.StartImport(imp, req.Passphrase); {
+	case errors.Is(err, backup.ErrBusy):
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Another import is running"})
+	case errors.Is(err, backup.ErrImportState):
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Preview the import first; it can only run when nothing blocks it"})
+	case err != nil:
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.Status(http.StatusAccepted).JSON(importJSON(imp))
+}
+
+// GetTenantImport: GET /api/system/tenant-imports/:id
+func (h *Handler) GetTenantImport(c *fiber.Ctx) error {
+	imp, ok := h.tenantImport(c)
+	if !ok {
+		return nil
+	}
+	return c.JSON(importJSON(imp))
+}
+
+// DeleteTenantImport: DELETE /api/system/tenant-imports/:id — drops the
+// upload (never the tenant it created).
+func (h *Handler) DeleteTenantImport(c *fiber.Ctx) error {
+	imp, ok := h.tenantImport(c)
+	if !ok {
+		return nil
+	}
+	if imp.Status == "running" {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "That import is running"})
+	}
+	if err := h.Backups.DeleteImport(imp); err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't remove the upload"})
 	}
 	return c.SendStatus(http.StatusNoContent)
 }

@@ -784,6 +784,9 @@ func MigrateInheritedSettings(db *gorm.DB) error {
 	if err := migrateConversations(db); err != nil {
 		return err
 	}
+	if err := scrubAuditPassphrases(db); err != nil {
+		return err
+	}
 	return RunOnce(db, "settings_inherit_columns_v1", func(tx *gorm.DB) error {
 		for _, q := range []string{
 			"UPDATE voicemail_boxes SET max_messages = NULL WHERE max_messages IN (0, 50)",
@@ -828,4 +831,52 @@ func migratePinFromOwn(db *gorm.DB) error {
 		}
 		return nil
 	})
+}
+
+// scrubAuditPassphrases redacts tenant export passphrases the audit log
+// recorded before its redaction knew the word.
+func scrubAuditPassphrases(db *gorm.DB) error {
+	return RunOnce(db, "audit_scrub_passphrases_v1", func(tx *gorm.DB) error {
+		if !tx.Migrator().HasTable(&AuditLog{}) {
+			return nil
+		}
+		like := "new_value LIKE ?"
+		if tx.Dialector.Name() == "postgres" {
+			like = "new_value::text LIKE ?"
+		}
+		var logs []AuditLog
+		if err := tx.Where(like, "%passphrase%").Find(&logs).Error; err != nil {
+			return err
+		}
+		for _, l := range logs {
+			var v interface{}
+			if json.Unmarshal(l.NewValue, &v) != nil {
+				continue
+			}
+			clean, _ := json.Marshal(redactKey(v, "passphrase"))
+			if err := tx.Model(&AuditLog{}).Where("id = ?", l.ID).Update("new_value", json.RawMessage(clean)).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// redactKey replaces the value of every field named key, at any depth.
+func redactKey(v interface{}, key string) interface{} {
+	switch t := v.(type) {
+	case map[string]interface{}:
+		for k, val := range t {
+			if strings.EqualFold(k, key) {
+				t[k] = "[redacted]"
+			} else {
+				t[k] = redactKey(val, key)
+			}
+		}
+	case []interface{}:
+		for i := range t {
+			t[i] = redactKey(t[i], key)
+		}
+	}
+	return v
 }

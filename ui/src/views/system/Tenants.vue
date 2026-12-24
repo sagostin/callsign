@@ -7,6 +7,10 @@
         <p class="view-header-subtitle">Manage multi-tenant environments, limits, and resource allocation</p>
       </div>
       <div class="view-header-actions">
+        <button class="btn btn-secondary" @click="$router.push('/system/tenants/import')">
+          <UploadIcon class="btn-icon" />
+          <span>Import Tenant</span>
+        </button>
         <button class="btn btn-primary" @click="$router.push('/system/tenants/new')">
           <PlusIcon class="btn-icon" />
           <span>Create Tenant</span>
