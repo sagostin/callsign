@@ -486,6 +486,7 @@ All configuration is via environment variables. See `.env.example` for the compl
 | ClickHouse | `CLICKHOUSE_ENABLED`, `CLICKHOUSE_HOST`, `CLICKHOUSE_PORT` | Optional analytics |
 | Logging | `LOG_LEVEL`, `LOG_FORMAT`, `LOKI_ENABLED`, `LOKI_URL` | Loki optional |
 | Storage | `MEDIA_PATH`, `FIRMWARE_PATH`, `PROVISIONING_PATH`, `SIP_PROFILES_PATH` | FreeSWITCH shared paths |
+| Backups | `BACKUP_PATH` | System backups (default `/var/lib/callsign/backups`; `BACKUP_DESIGN.md`) |
 | Encryption | `ENCRYPTION_KEY`, `ENCRYPTION_SALT` | Required for data-at-rest encryption |
 | Messaging | `TELNYX_API_KEY`, `TELNYX_MESSAGING_PROFILE`, `TELNYX_WEBHOOK_SECRET` | SMS/MMS gateway |
 

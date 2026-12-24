@@ -4,6 +4,7 @@ import (
 	"callsign/config"
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/backup"
 	"callsign/services/broadcast"
 	"callsign/services/cdr"
 	"callsign/services/email"
@@ -45,6 +46,7 @@ type Handler struct {
 	BroadcastWorker     *broadcast.BroadcastWorker
 	EmailService        *email.Service
 	Sentry              *security.Sentry // nil when the IP sentry is disabled
+	Backups             *backup.Service
 }
 
 // NewHandler creates a new Handler instance

@@ -1,6 +1,6 @@
 # Backup and restore
 
-**Status:** design, 2026-12-24. Not built. Last open item of the parity backlog (`FEATURE_PARITY_PLAN.md` step 8).
+**Status:** step 1 built, 2026-12-24 (§4); restore, off-site copies and tenant export are next. Last open item of the parity backlog (`FEATURE_PARITY_PLAN.md` step 8).
 
 ## 1. What there is to keep
 
@@ -23,21 +23,27 @@
 
 One `.tar.zst` per backup:
 
-- `manifest.json`: CallSign version, schema version (the last `app_migrations` entry), created at, scope (`system` or `tenant:<domain>`), file list with sizes and SHA-256, and whether files are included.
+- `manifest.json`, the **last** entry (it lists every other entry's checksum, so it's written once they're in): format version (1), scope (`system`, later `tenant:<domain>`), created at, host, whether recordings are in, the folders taken, and every file with its size and SHA-256. CallSign has no version number or migration table yet, so the manifest can't name a schema version; restore will compare tables instead.
 - `db/`: for a system backup, a `pg_dump --format=custom`; for a tenant export, one JSON file per table with that tenant's rows (so it can be remapped and imported into a newer schema).
-- `files/`: voicemail, recordings, faxes and tenant audio, under their paths relative to the roots above.
+- `files/<folder>/…`: `voicemail`, `fax`, `recordings`, `tenant-audio` (sounds `tenants/`), `greetings` and `tenant-music` (sounds `music/tenants/`), each under its path relative to that folder.
 
 Optional encryption: age (X25519) to a public key set by the system admin, so an archive on S3 is useless without the private key, which never lives on the server.
 
 ## 4. Order of work
 
-1. **System backup now and on a schedule**: `pg_dump` plus files into an archive in `BACKUP_PATH`; keep the last N (default 7); a System → Backups page that lists them with size, status and a download, and runs one now. Checksums in the manifest; a failed backup says why.
+1. ✔ **System backup now and on a schedule** (built 2026-12-24):
+   - `pg_dump --format=custom` (the API image now has the Postgres 17 client, which dumps the 15 and 16 servers too) plus the folders above, into `callsign-YYYYMMDD-HHMMSS.tar.zst` in `BACKUP_PATH` (default `/var/lib/callsign/backups`, in the API's storage volume), mode 600. Written under a hidden `.part` name and renamed when complete, so a half-written archive is never listed.
+   - Schedule (`backup_settings`, one row): on by default, nightly at 02:00 server time, the last 7 kept, recordings in. Pruning keeps the newest N finished backups and any failures since the oldest of them. One backup at a time; a backup a restart interrupted is marked failed and its partial files removed.
+   - **System → Backups** page: the schedule (its hour shown with the server's time zone, since the list is in the viewer's), Back up now, the folder and its free space, and the list (started, by hand or scheduled, status with the reason for a failure, size, what it holds), with Download and Delete. It follows a running backup.
+   - Downloads use a signed link that works for 5 minutes (`POST /api/system/backups/:id/link`, then `GET /api/backups/download/:token`), so the browser streams the archive instead of holding it in memory.
+   - Tried on the test stack: a backup of the database and 22 files in under a second; the archive opens with plain `tar`, its checksums match, and `pg_restore --list` reads the dump. Saving the schedule, Back up now (recordings left out) and Download from the page all work.
+   - API: `GET/POST /api/system/backups`, `PUT /api/system/backups/settings`, `DELETE /api/system/backups/:id` (system admins).
 2. **Restore command** with a dry run (checks the manifest, the checksums, the schema version and that `ENCRYPTION_KEY` opens a connector secret), then the real restore; documented in `SETUP_AND_USAGE.md`. Tried on a fresh test stack.
 3. **Off-site targets:** S3-compatible upload (endpoint, bucket, prefix, keys encrypted like other secrets, egress-guarded), retention there too, and age encryption.
 4. **Tenant export** (configuration only first, then files and history as options), downloadable from the tenant's page.
 5. **Tenant import** with id remapping, a preview of what will be created, and a refusal for a domain or numbers already in use.
 
-## 5. Questions to settle before step 1
+## 5. Settled
 
-- Is S3-compatible storage needed from the start, or is local disk plus download enough at first?
-- Should call recordings be in the scheduled backup by default? They can dwarf everything else; a switch per backup (and per tenant export) seems right.
+- Local disk plus download first; S3-compatible storage is step 3.
+- Call recordings are a switch, on by default.

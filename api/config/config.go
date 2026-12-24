@@ -81,6 +81,7 @@ type Config struct {
 	// Storage Paths
 	FirmwarePath       string // Path for firmware file storage
 	MediaBasePath      string // Base path for media files (sounds, music)
+	BackupPath         string // System backups (BACKUP_PATH)
 	ProvisioningPath   string // Path for provisioning config files
 	SIPProfilesPath    string // Path for FreeSWITCH SIP profile XML files
 	FreeSwitchConfPath string // Path for FreeSWITCH configuration directory
@@ -190,6 +191,7 @@ func Load() *Config {
 		// Storage Paths
 		FirmwarePath:       getEnv("FIRMWARE_PATH", "/usr/share/freeswitch/firmware"),
 		MediaBasePath:      getEnv("MEDIA_PATH", "/usr/share/freeswitch/sounds"),
+		BackupPath:         getEnv("BACKUP_PATH", "/var/lib/callsign/backups"),
 		ProvisioningPath:   getEnv("PROVISIONING_PATH", "/var/lib/freeswitch/provisioning"),
 		SIPProfilesPath:    getEnv("SIP_PROFILES_PATH", "/etc/freeswitch/sip_profiles"),
 		FreeSwitchConfPath: getEnv("FREESWITCH_CONF_PATH", "/etc/freeswitch"),

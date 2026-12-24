@@ -204,6 +204,8 @@ func (r *Router) Init() {
 	// A text's attachment for the carrier sending it, by a signed,
 	// expiring link (no login)
 	api.Get("/media/m/:token", r.Handler.PublicMedia)
+	// System backup downloads, by a signed link that expires (no sign-in)
+	api.Get("/backups/download/:token", r.Handler.DownloadBackup)
 
 	provision := api.Group("/provision")
 	provision.Get("/:tenant/:secret/:mac", r.Handler.GetDeviceConfigSecure)
@@ -894,6 +896,13 @@ func (r *Router) Init() {
 	sysEmail.Put("/:kind", r.Handler.UpdateEmailTemplate)
 	sysEmail.Delete("/:kind", r.Handler.ResetEmailTemplate)
 	sysEmail.Post("/:kind/test", r.Handler.TestEmailTemplate)
+
+	// System backups
+	system.Get("/backups", r.Handler.ListBackups)
+	system.Post("/backups", r.Handler.RunBackup)
+	system.Put("/backups/settings", r.Handler.UpdateBackupSettings)
+	system.Post("/backups/:id/link", r.Handler.BackupDownloadLink)
+	system.Delete("/backups/:id", r.Handler.DeleteBackup)
 
 	// Tenants management
 	tenants := system.Group("/tenants")
