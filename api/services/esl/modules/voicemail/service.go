@@ -404,7 +404,10 @@ func (s *Service) Check(conn *esl.Call, vc esl.VoicemailCall) {
 		conn.Execute("hangup", "", false)
 		return
 	}
-	if box.Password != "" && !(own && vc.SkipPINForOwn) {
+	// No PIN from the mailbox's own phone only when both the feature code
+	// and the mailbox's voicemail.pin_from_own_endpoint allow it.
+	skipPIN := own && vc.SkipPINForOwn && models.VoicemailSettingsFor(db, box).SkipPINFromOwn
+	if box.Password != "" && !skipPIN {
 		authenticated := false
 		for attempt := 0; attempt < maxPINAttempts && !gone(conn); attempt++ {
 			pin := s.collectDigits(conn, uuid, "voicemail/vm-enter_pass.wav", 1, 10, 5000)

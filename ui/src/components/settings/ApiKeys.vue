@@ -70,6 +70,23 @@
           </div>
         </fieldset>
 
+        <fieldset v-if="usesExtensions" class="ff ff--full ak-fieldset">
+          <legend class="ff-label">Extensions</legend>
+          <label class="form-check">
+            <input type="radio" :value="false" v-model="form.limitTags" />
+            <span class="form-check-text"><span class="form-check-title">All extensions</span></span>
+          </label>
+          <label class="form-check">
+            <input type="radio" :value="true" v-model="form.limitTags" />
+            <span class="form-check-text">
+              <span class="form-check-title">Only extensions tagged</span>
+              <span class="form-check-desc">Anything else gets 403. Tags are set on each extension.</span>
+            </span>
+          </label>
+          <input v-if="form.limitTags" v-model="form.tagsText" class="input-field ak-tags" placeholder="room, lobby"
+            spellcheck="false" aria-label="Tags, separated by commas" />
+        </fieldset>
+
         <fieldset v-if="usesCalls" class="ff ff--full ak-fieldset">
           <legend class="ff-label">Calls</legend>
           <label class="form-check">
@@ -166,6 +183,9 @@ const tomorrow = computed(() => {
 })
 const usesFax = computed(() => form.value?.scopes.some(s => s.startsWith('faxes:')))
 const usesCalls = computed(() => form.value?.scopes.includes('calls:originate'))
+const EXTENSION_SCOPES = /^(extensions:|voicemail:manage|schedules:|calls:originate)/
+const usesExtensions = computed(() => form.value?.scopes.some(s => EXTENSION_SCOPES.test(s)))
+const tagList = (text) => (text || '').split(',').map(t => t.trim().toLowerCase().replace(/\s+/g, '-')).filter(Boolean)
 
 const boxLimit = (k) => {
   const ids = k.constraints?.fax_boxes
@@ -199,7 +219,7 @@ onMounted(async () => {
 const startCreate = () => {
   created.value = null
   formError.value = ''
-  form.value = { id: null, name: '', scopes: [], limitBoxes: false, faxBoxes: [], ips: '', expires: '', allowExternal: false, maxCalls: 4 }
+  form.value = { id: null, name: '', scopes: [], limitBoxes: false, faxBoxes: [], ips: '', expires: '', allowExternal: false, maxCalls: 4, limitTags: false, tagsText: '' }
 }
 
 const startEdit = (k) => {
@@ -211,6 +231,8 @@ const startEdit = (k) => {
     expires: k.expires_at ? k.expires_at.slice(0, 10) : '',
     allowExternal: !!k.constraints?.originate?.allow_external,
     maxCalls: k.constraints?.originate?.max_concurrent || 4,
+    limitTags: !!k.constraints?.extensions?.tags?.length,
+    tagsText: (k.constraints?.extensions?.tags || []).join(', '),
   }
 }
 
@@ -221,6 +243,7 @@ const payload = () => {
     scopes: f.scopes,
     constraints: {
       ...(usesFax.value && f.limitBoxes ? { fax_boxes: f.faxBoxes } : {}),
+      ...(usesExtensions.value && f.limitTags ? { extensions: { tags: tagList(f.tagsText) } } : {}),
       ...(usesCalls.value ? { originate: { allow_external: f.allowExternal, max_concurrent: f.maxCalls || 4 } } : {}),
     },
     allowed_ips: f.ips.split(/[\n,\s]+/).map(s => s.trim()).filter(Boolean),
@@ -232,6 +255,10 @@ const save = async () => {
   const f = form.value
   if (usesFax.value && f.limitBoxes && !f.faxBoxes.length) {
     formError.value = 'Choose at least one fax box, or allow all of them'
+    return
+  }
+  if (usesExtensions.value && f.limitTags && !tagList(f.tagsText).length) {
+    formError.value = 'Give at least one tag, or allow all extensions'
     return
   }
   saving.value = true
@@ -293,6 +320,7 @@ const revoke = async (k) => {
 .ak-fieldset { border: none; padding: 0; margin: 0; gap: 8px; }
 .ak-inline { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-main); }
 .ak-num { width: 72px; }
+.ak-tags { margin-left: 28px; max-width: 320px; }
 .ak-scope { color: var(--text-muted); font-weight: 400; margin-left: 4px; }
 .ak-boxes { display: flex; flex-direction: column; gap: 6px; padding-left: 26px; }
 .ak-form-error { margin: 0; }

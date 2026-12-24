@@ -44,7 +44,9 @@ func (h *Handler) refreshDomainAliases() {
 func permissionsChanged(before, after *models.Extension) bool {
 	samePtr := (before.ProfileID == nil) == (after.ProfileID == nil) &&
 		(before.ProfileID == nil || *before.ProfileID == *after.ProfileID)
-	return !samePtr || before.TollAllow != after.TollAllow ||
+	sameCOS := (before.ClassOfServiceID == nil) == (after.ClassOfServiceID == nil) &&
+		(before.ClassOfServiceID == nil || *before.ClassOfServiceID == *after.ClassOfServiceID)
+	return !samePtr || !sameCOS || before.TollAllow != after.TollAllow ||
 		before.RecordInbound != after.RecordInbound || before.RecordOutbound != after.RecordOutbound ||
 		before.OutboundCallerIDName != after.OutboundCallerIDName || before.OutboundCallerIDNumber != after.OutboundCallerIDNumber ||
 		before.EmergencyCallerIDName != after.EmergencyCallerIDName || before.EmergencyCallerIDNumber != after.EmergencyCallerIDNumber ||

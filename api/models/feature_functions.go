@@ -220,7 +220,7 @@ var featureFunctions = []FeatureFunction{
 				Help: "Another extension's mailbox always needs its PIN.",
 				Options: []ParamOption{
 					{Value: "always", Label: "Always"},
-					{Value: "skip_own", Label: "Not from the mailbox's own extension"},
+					{Value: "skip_own", Label: "Not from the mailbox's own phone, if the mailbox allows it"},
 				},
 			},
 		},

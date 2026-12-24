@@ -246,8 +246,8 @@ func (s *Service) runJob(m *esl.Manager, job models.FaxJob) {
 	toll := ""
 	if box.Extension != "" {
 		var ext models.Extension
-		if db.Select("toll_allow").Where("tenant_id = ? AND extension = ?", job.TenantID, box.Extension).First(&ext).Error == nil {
-			toll = ext.TollAllow
+		if db.Where("tenant_id = ? AND extension = ?", job.TenantID, box.Extension).First(&ext).Error == nil {
+			toll = models.EffectivePermissionsOf(db, &ext).TollAllow
 		}
 	}
 	pick, err := models.PickOutboundRoute(db, job.TenantID, job.CalleeNumber, toll)

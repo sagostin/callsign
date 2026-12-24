@@ -47,7 +47,8 @@ func setup(t *testing.T) (*gorm.DB, *fakeDialer) {
 	db.Create(&models.Tenant{Name: "One", Domain: "one.test", Enabled: true})
 	db.Create(&models.Tenant{Name: "Two", Domain: "two.test", Enabled: true})
 	db.Create(&models.Extension{TenantID: 1, Extension: "101", Enabled: true, EffectiveCallerIDName: "Front desk"})
-	db.Create(&models.Extension{TenantID: 1, Extension: "102", Enabled: true})
+	db.Create(&models.Extension{TenantID: 1, Extension: "102", Enabled: true, Tags: []string{"room"}})
+	db.Create(&models.Extension{TenantID: 1, Extension: "103", Enabled: true, Tags: []string{"room"}})
 	db.Create(&models.Extension{TenantID: 2, Extension: "201", Enabled: true})
 	return db, &fakeDialer{up: true}
 }
@@ -167,6 +168,7 @@ func TestPlaceRefusals(t *testing.T) {
 		{"long say", Request{TenantID: 1, From: ext("101"), Say: strings.Repeat("a", MaxSay+1)}, Limits{}, 400, "invalid_on_answer"},
 		{"quoted name", Request{TenantID: 1, From: ext("101"), To: &to, CallerIDName: "a',x=y"}, Limits{}, 400, "invalid_caller_id"},
 		{"timeout", Request{TenantID: 1, From: ext("101"), To: &to, TimeoutS: 600}, Limits{}, 400, "invalid_timeout"},
+		{"from outside the key's tags", Request{TenantID: 1, From: ext("101"), To: &to}, Limits{ExtensionTags: []string{"room"}}, 403, "out_of_scope"},
 	}
 	for _, c := range cases {
 		_, err := Place(db, d, c.r, c.lim)
@@ -190,6 +192,10 @@ func TestPlaceRefusals(t *testing.T) {
 	db.Model(&models.Extension{}).Where("extension = ?", "102").UpdateColumn("enabled", false)
 	_, err := Place(db, d, Request{TenantID: 1, From: ext("102"), To: num("101")}, Limits{AllowExternal: true})
 	refusedWith(t, err, http.StatusConflict, "extension_disabled")
+
+	// To an untagged extension, from a tagged one.
+	_, err = Place(db, d, Request{TenantID: 1, From: ext("103"), To: &Endpoint{"extension", "101"}}, Limits{ExtensionTags: []string{"room"}})
+	refusedWith(t, err, http.StatusForbidden, "out_of_scope")
 
 	d.up = false
 	_, err = Place(db, d, Request{TenantID: 1, From: ext("101"), To: &to}, Limits{})

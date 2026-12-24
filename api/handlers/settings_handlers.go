@@ -206,6 +206,7 @@ var (
 		{"max_message_secs", models.ModuleVoicemail, models.SetVMMaxMessageSecs},
 		{"skip_instructions", models.ModuleVoicemail, models.SetVMSkipInstruction},
 		{"attach_file", models.ModuleVoicemail, models.SetVMEmailAttach},
+		{"pin_from_own_endpoint", models.ModuleVoicemail, models.SetVMPinFromOwn},
 	}
 )
 
@@ -240,6 +241,13 @@ func intOrNil(v interface{}) *int {
 	return nil
 }
 
+func stringOrNil(v interface{}) *string {
+	if s, ok := v.(string); ok {
+		return &s
+	}
+	return nil
+}
+
 func boolOrNil(v interface{}) *bool {
 	if b, ok := v.(bool); ok {
 		return &b
@@ -259,6 +267,8 @@ func applyMailboxSettings(box *models.VoicemailBox, vals map[string]interface{})
 			box.SkipInstructions = boolOrNil(v)
 		case "attach_file":
 			box.AttachFile = boolOrNil(v)
+		case "pin_from_own_endpoint":
+			box.PinFromOwnEndpoint = stringOrNil(v)
 		}
 	}
 }
@@ -266,7 +276,7 @@ func applyMailboxSettings(box *models.VoicemailBox, vals map[string]interface{})
 // restoreMailboxSettings puts back a mailbox's own settings saved with
 // models.BoxOverrides.
 func restoreMailboxSettings(box *models.VoicemailBox, own map[string]interface{}) {
-	box.MaxMessages, box.MaxMessageSecs, box.SkipInstructions, box.AttachFile = nil, nil, nil, nil
+	box.MaxMessages, box.MaxMessageSecs, box.SkipInstructions, box.AttachFile, box.PinFromOwnEndpoint = nil, nil, nil, nil, nil
 	vals := map[string]interface{}{}
 	for _, f := range mailboxSettingFields {
 		if v, ok := own[string(f.module)+"."+f.key]; ok {

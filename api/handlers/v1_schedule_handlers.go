@@ -48,15 +48,14 @@ func v1Schedule(w *models.WakeupCall) v1ScheduledCall {
 		CreatedAt: w.CreatedAt}
 }
 
-// v1Extension checks the path's extension is one of the tenant's.
+// v1Extension checks the path's extension is one of the tenant's, and
+// one the key may act on.
 func (h *Handler) v1Extension(c *fiber.Ctx) (string, error) {
-	ext := c.Params("ext")
-	var n int64
-	h.DB.Model(&models.Extension{}).Where("tenant_id = ? AND extension = ?", middleware.GetTenantID(c), ext).Count(&n)
-	if n == 0 {
-		return "", middleware.Problem(c, 404, "not_found", "No such extension")
+	ext, err := h.v1LoadExtension(c, c.Params("ext"))
+	if err != nil {
+		return "", err
 	}
-	return ext, nil
+	return ext.Extension, nil
 }
 
 func (h *Handler) v1FindSchedule(c *fiber.Ctx, ext string) (*models.WakeupCall, error) {
@@ -75,8 +74,8 @@ func (h *Handler) v1FindSchedule(c *fiber.Ctx, ext string) (*models.WakeupCall, 
 // first; ?status=pending,ringing filters.
 func (h *Handler) V1ListScheduledCalls(c *fiber.Ctx) error {
 	ext, err := h.v1Extension(c)
-	if ext == "" {
-		return err
+	if err != nil {
+		return done(err)
 	}
 	q := h.DB.Where("tenant_id = ? AND extension = ?", middleware.GetTenantID(c), ext)
 	if s := c.Query("status"); s != "" {
@@ -94,8 +93,8 @@ func (h *Handler) V1ListScheduledCalls(c *fiber.Ctx) error {
 // V1GetScheduledCall returns one scheduled call.
 func (h *Handler) V1GetScheduledCall(c *fiber.Ctx) error {
 	ext, err := h.v1Extension(c)
-	if ext == "" {
-		return err
+	if err != nil {
+		return done(err)
 	}
 	w, err := h.v1FindSchedule(c, ext)
 	if w == nil {
@@ -107,8 +106,8 @@ func (h *Handler) V1GetScheduledCall(c *fiber.Ctx) error {
 // V1CreateScheduledCall sets a scheduled call for the extension.
 func (h *Handler) V1CreateScheduledCall(c *fiber.Ctx) error {
 	ext, err := h.v1Extension(c)
-	if ext == "" {
-		return err
+	if err != nil {
+		return done(err)
 	}
 	var req wakeupCallRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -136,8 +135,8 @@ func (h *Handler) V1CreateScheduledCall(c *fiber.Ctx) error {
 // V1CancelScheduledCall cancels a scheduled call; it stays listed, cancelled.
 func (h *Handler) V1CancelScheduledCall(c *fiber.Ctx) error {
 	ext, err := h.v1Extension(c)
-	if ext == "" {
-		return err
+	if err != nil {
+		return done(err)
 	}
 	w, err := h.v1FindSchedule(c, ext)
 	if w == nil {

@@ -54,6 +54,17 @@ func (h *Handler) applyAPIKey(tenantID uint, in *apiKeyInput, key *models.APIKey
 			return "Choose fax boxes of this tenant"
 		}
 	}
+	if e := in.Constraints.Extensions; e != nil {
+		tags, err := models.NormalizeTags(e.Tags)
+		if err != nil {
+			return "Extension tags: " + err.Error()
+		}
+		if len(tags) == 0 {
+			in.Constraints.Extensions = nil
+		} else {
+			e.Tags = tags
+		}
+	}
 	if o := in.Constraints.Originate; o != nil && (o.MaxConcurrent < 0 || o.MaxConcurrent > models.MaxConcurrentCallsLimit) {
 		return fmt.Sprintf("Calls at once must be 1 to %d", models.MaxConcurrentCallsLimit)
 	}

@@ -34,6 +34,8 @@ const (
 	ScheduleCancelled    = "schedule.cancelled"
 	ScheduleCompleted    = "schedule.call_completed"
 	ScheduleFailed       = "schedule.call_failed"
+	ExtensionUpdated     = "extension.updated"
+	ExtensionReset       = "extension.reset"
 )
 
 // Catalogue lists the event types tenants can subscribe to, by family
@@ -57,6 +59,8 @@ var Catalogue = []struct {
 	{ScheduleCancelled, "schedule", "A scheduled call was cancelled."},
 	{ScheduleCompleted, "schedule", "A scheduled call was answered, confirmed or snoozed."},
 	{ScheduleFailed, "schedule", "A scheduled call went unanswered after its last try, or couldn't ring."},
+	{ExtensionUpdated, "extension", "An extension was renamed through the API."},
+	{ExtensionReset, "extension", "An extension was reset (voicemail, PIN, forwarding, class of service...), listing what changed."},
 }
 
 // Envelope is what receivers get.

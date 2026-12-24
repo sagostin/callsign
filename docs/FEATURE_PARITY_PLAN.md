@@ -613,6 +613,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - call control's outbound routing reads `toll_allow` from the authenticated channel. It used to look the caller up by caller ID number, which a phone sets itself.
    >   - Refused calls end with `OUTGOING_CALL_BARRED`; phones see 403.
    > - **Routes get classes.** The seeded routes are local, domestic, international and emergency, and a run-once migration (`outbound_route_classes_v1`) classes existing routes from their prefix.
+   > - **Classes of service (2026-12-24):** named sets of allowed calls per tenant (Classes of Service page). An extension pointed at one takes its `toll_allow` from it, over its profile and its own boxes, so changing what a group may dial is one edit, and the API's reset action switches a phone between them. Extensions also get tags, which API keys can be limited to.
    > - **Recording and portal:** a profile's Recording switch records its extensions' calls both ways. Portal access off refuses the extension's portal sign-in.
    > - **Saving:**
    >   - the admin extension update and create store the permissions;

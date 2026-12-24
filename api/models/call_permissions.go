@@ -48,8 +48,23 @@ type EffectivePermissions struct {
 	RingTimeout          *int
 }
 
-// EffectivePermissionsOf resolves an extension's permissions.
+// EffectivePermissionsOf resolves an extension's permissions. Its class
+// of service, when it has one, decides the calls it may make, over its
+// profile and its own toll_allow.
 func EffectivePermissionsOf(db *gorm.DB, ext *Extension) EffectivePermissions {
+	p := permissionsOf(db, ext)
+	if ext.ClassOfServiceID != nil {
+		var cos ClassOfService
+		if db.Select("toll_allow").Where("id = ? AND tenant_id = ?", *ext.ClassOfServiceID, ext.TenantID).First(&cos).Error == nil {
+			p.TollAllow = cos.TollAllow
+		} else {
+			p.TollAllow = TollNone // it was deleted: fail closed
+		}
+	}
+	return p
+}
+
+func permissionsOf(db *gorm.DB, ext *Extension) EffectivePermissions {
 	if ext.ProfileID != nil {
 		var p ExtensionProfile
 		if db.Select("id", "permissions", "call_handling").First(&p, *ext.ProfileID).Error == nil {

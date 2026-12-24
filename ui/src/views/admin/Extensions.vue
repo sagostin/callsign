@@ -29,6 +29,10 @@
         <option value="">All Profiles</option>
         <option v-for="p in profiles" :key="p.id" :value="p.id">{{ p.name }}</option>
       </select>
+      <select v-if="allTags.length" v-model="filterTag" class="filter-select" aria-label="Tag">
+        <option value="">All Tags</option>
+        <option v-for="t in allTags" :key="t" :value="t">{{ t }}</option>
+      </select>
       <select v-model="filterStatus" class="filter-select">
         <option value="">All Statuses</option>
         <option value="Idle">Idle</option>
@@ -50,6 +54,13 @@
       :pagination="true"
       :page-size="15"
     >
+      <template #name="{ row }">
+        <span>{{ row.name }}</span>
+        <span v-if="row.tags.length" class="ext-tags">
+          <span v-for="t in row.tags" :key="t" class="ext-tag">{{ t }}</span>
+        </span>
+      </template>
+
       <template #profile="{ row }">
         <span 
           class="profile-badge" 
@@ -137,6 +148,7 @@ const isLoading = ref(false)
 const searchQuery = ref('')
 const filterProfile = ref('')
 const filterStatus = ref('')
+const filterTag = ref('')
 
 const columns = [
   { key: 'extension', label: 'Ext', width: '80px', sortable: true },
@@ -158,9 +170,12 @@ const filteredExtensions = computed(() => {
       e.extension.includes(searchQuery.value)
     const matchesProfile = !filterProfile.value || e.profileId === parseInt(filterProfile.value)
     const matchesStatus = !filterStatus.value || e.status === filterStatus.value
-    return matchesSearch && matchesProfile && matchesStatus
+    const matchesTag = !filterTag.value || e.tags.includes(filterTag.value)
+    return matchesSearch && matchesProfile && matchesStatus && matchesTag
   })
 })
+
+const allTags = computed(() => [...new Set(extensions.value.flatMap(e => e.tags))].sort())
 
 const getProfileName = (id) => profiles.value.find(p => p.id === id)?.name || 'None'
 const getProfileColor = (id) => profiles.value.find(p => p.id === id)?.color || '#94a3b8'
@@ -192,6 +207,7 @@ async function fetchExtensions() {
       extension: ext.extension,
       name: ext.effective_caller_id_name || ext.display_name || `Ext ${ext.extension}`,
       profileId: ext.profile_id || null,
+      tags: ext.tags || [],
       status: getStatusLabel(ext),
       device: ext.device_name || null,
       lastCall: formatLastCall(ext.last_call_at)
@@ -307,6 +323,9 @@ onMounted(() => {
 }
 
 /* Profile Badge */
+.ext-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; vertical-align: middle; }
+.ext-tag { font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: var(--radius-full); border: 1px solid var(--border-color); color: var(--text-muted); }
+
 .profile-badge {
   display: inline-block;
   padding: var(--spacing-0-5) var(--spacing-2);

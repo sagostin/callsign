@@ -71,6 +71,9 @@ type Request struct {
 type Limits struct {
 	AllowExternal bool
 	MaxConcurrent int
+	// ExtensionTags: from (and an extension to) must carry one of these
+	// (nil: any extension).
+	ExtensionTags []string
 }
 
 // Error is a request refused, with an HTTP status and a stable code.
@@ -119,6 +122,9 @@ func Place(db *gorm.DB, d Dialer, r Request, lim Limits) (*models.CallRequest, e
 	if db.Where("tenant_id = ? AND extension = ?", r.TenantID, r.From.Target).First(&from).Error != nil {
 		return nil, refuse(http.StatusNotFound, "not_found", "No such extension: %s", r.From.Target)
 	}
+	if lim.ExtensionTags != nil && !from.HasAnyTag(lim.ExtensionTags) {
+		return nil, refuse(http.StatusForbidden, "out_of_scope", "This key may not ring extension %s", from.Extension)
+	}
 	if !from.Enabled {
 		return nil, refuse(http.StatusConflict, "extension_disabled", "Extension %s is turned off", from.Extension)
 	}
@@ -142,10 +148,12 @@ func Place(db *gorm.DB, d Dialer, r Request, lim Limits) (*models.CallRequest, e
 		}
 		switch r.To.Type {
 		case "extension":
-			var n int64
-			db.Model(&models.Extension{}).Where("tenant_id = ? AND extension = ?", r.TenantID, r.To.Target).Count(&n)
-			if !extRe.MatchString(r.To.Target) || n == 0 {
+			var to models.Extension
+			if !extRe.MatchString(r.To.Target) || db.Where("tenant_id = ? AND extension = ?", r.TenantID, r.To.Target).First(&to).Error != nil {
 				return nil, refuse(http.StatusNotFound, "not_found", "No such extension: %s", r.To.Target)
+			}
+			if lim.ExtensionTags != nil && !to.HasAnyTag(lim.ExtensionTags) {
+				return nil, refuse(http.StatusForbidden, "out_of_scope", "This key may not call extension %s", to.Extension)
 			}
 		case "number":
 			if !numberRe.MatchString(r.To.Target) {
