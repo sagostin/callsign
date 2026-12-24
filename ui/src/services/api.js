@@ -786,9 +786,6 @@ export const tenantSettingsAPI = {
     // Plan limits with current counts: [{ resource, label, used, limit }], limit -1 = unlimited
     usage: () => api.get('/usage'),
 
-    // Hospitality
-    getHospitality: () => api.get('/tenant/hospitality'),
-    updateHospitality: (data) => api.put('/tenant/hospitality', data),
 
     // Locations
     listLocations: () => api.get('/tenant/locations'),
@@ -1075,19 +1072,6 @@ export const reportsAPI = {
     kpi: (params) => api.get('/reports/kpi', { params }),
     numberUsage: (params) => api.get('/reports/number-usage', { params }),
     export: (params) => api.get('/reports/export', { params, responseType: 'blob' }),
-}
-
-// =====================
-// Hospitality API
-// =====================
-export const hospitalityAPI = {
-    listRooms: (params) => api.get('/hospitality/rooms', { params }),
-    createRoom: (data) => api.post('/hospitality/rooms', data),
-    getRoom: (id) => api.get(`/hospitality/rooms/${id}`),
-    updateRoom: (id, data) => api.put(`/hospitality/rooms/${id}`, data),
-    deleteRoom: (id) => api.delete(`/hospitality/rooms/${id}`),
-    checkIn: (id, data) => api.post(`/hospitality/rooms/${id}/checkin`, data),
-    checkOut: (id) => api.post(`/hospitality/rooms/${id}/checkout`),
 }
 
 // =====================

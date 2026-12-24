@@ -296,8 +296,6 @@ func (r *Router) Init() {
 	tenant.Post("/email-templates/:kind/test", r.Handler.TestEmailTemplate)
 	tenant.Get("/messaging", r.Handler.GetTenantMessaging)
 	tenant.Put("/messaging", r.Handler.UpdateTenantMessaging)
-	tenant.Get("/hospitality", r.Handler.GetTenantHospitality)
-	tenant.Put("/hospitality", r.Handler.UpdateTenantHospitality)
 
 	// Capability modules (voicemail, ...): resolved state and tenant overrides
 	tenant.Get("/api-keys", r.Handler.ListAPIKeys)
@@ -802,16 +800,6 @@ func (r *Router) Init() {
 	reports.Get("/kpi", r.Handler.GetKPIReport)
 	reports.Get("/number-usage", r.Handler.GetNumberUsageReport)
 	reports.Get("/export", r.Handler.ExportReport)
-
-	// Hospitality (Hotel room management)
-	hospitality := tenantScoped.Group("/hospitality")
-	hospitality.Get("/rooms", r.Handler.ListRooms)
-	hospitality.Post("/rooms", r.Handler.CreateRoom)
-	hospitality.Get("/rooms/:id", r.Handler.GetRoom)
-	hospitality.Put("/rooms/:id", r.Handler.UpdateRoom)
-	hospitality.Delete("/rooms/:id", r.Handler.DeleteRoom)
-	hospitality.Post("/rooms/:id/checkin", r.Handler.CheckInGuest)
-	hospitality.Post("/rooms/:id/checkout", r.Handler.CheckOutGuest)
 
 	// Wake-up calls (stored and rung by services/wakeup)
 	wakeups := tenantScoped.Group("/wakeup-calls")

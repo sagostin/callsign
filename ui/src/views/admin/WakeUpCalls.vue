@@ -3,7 +3,7 @@
     <div class="header-content">
       <h2>Wake-up and reminder calls</h2>
       <p class="text-muted text-sm">
-        Calls that ring a room or extension at a set time, set here, through the API or from the phone with the wake-up feature code.
+        Calls that ring an extension at a set time, set here, through the API or from the phone with the wake-up feature code.
       </p>
     </div>
     <div class="header-actions">
@@ -63,7 +63,7 @@ const FILTERS = [{ key: 'waiting', label: 'Scheduled' }, { key: 'all', label: 'A
 const WAITING = ['pending', 'active', 'ringing']
 
 const columns = [
-  { key: 'extension', label: 'Room / Extension' },
+  { key: 'extension', label: 'Extension' },
   { key: 'time', label: 'Time' },
   { key: 'next_run_at', label: 'Next' },
   { key: 'status', label: 'Status' },

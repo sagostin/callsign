@@ -12,7 +12,7 @@
     <div class="form-card">
       <div class="form-row">
         <div class="form-group">
-          <label for="wc-ext">Room / Extension</label>
+          <label for="wc-ext">Extension</label>
           <input id="wc-ext" v-model="form.extension" type="text" class="input-field" placeholder="e.g. 101" inputmode="numeric">
         </div>
         <div class="form-group">
@@ -160,7 +160,7 @@ onMounted(async () => {
 
 const save = async () => {
   if (!form.value.extension?.trim()) {
-    toast?.error('Room / Extension is required')
+    toast?.error('Extension is required')
     return
   }
   isSaving.value = true

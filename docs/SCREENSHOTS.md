@@ -136,13 +136,11 @@ IVR menus are built in a visual editor.
 |---|---|
 | ![Feature codes](screenshots/tenant-feature-codes.png) | ![Music on hold](screenshots/tenant-music-on-hold.png) |
 
-### Hospitality
+### Scheduled calls
 
-Room status for housekeeping, and wake-up calls that ring once, daily or on weekdays.
+Wake-up, reminder and check-in calls that ring once, daily or on weekdays.
 
-| Room status | Wake-up calls |
-|---|---|
-| ![Hospitality room status](screenshots/tenant-hospitality.png) | ![Wake-up calls](screenshots/tenant-wake-up-calls.png) |
+![Scheduled calls](screenshots/tenant-wake-up-calls.png)
 
 ![Schedule a wake-up call](screenshots/tenant-wake-up-call-form.png)
 

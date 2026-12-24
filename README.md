@@ -21,7 +21,7 @@ A modern, multi-tenant cloud PBX platform built on FreeSWITCH with Vue 3 fronten
 - Call recording with transcription
 - Real-time operations via WebSocket
 - Device auto-provisioning
-- Hotel/PMS integration (hospitality features)
+- A public API with scoped keys and event webhooks, for billing, property management, CRM and other outside systems
 
 ## Screenshots
 

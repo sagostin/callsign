@@ -69,7 +69,6 @@ type TenantDeletionPreview struct {
 	Broadcasts          int64 `json:"broadcasts"`
 	FaxBoxes            int64 `json:"fax_boxes"`
 	FaxJobs             int64 `json:"fax_jobs"`
-	HotelRooms          int64 `json:"hotel_rooms"`
 	ChatThreads         int64 `json:"chat_threads"`
 	CDRRecords          int64 `json:"cdr_records"`
 	CallBlocks          int64 `json:"call_blocks"`
@@ -106,7 +105,6 @@ func PreviewTenantDeletion(db *gorm.DB, tenantID uint) TenantDeletionPreview {
 	db.Model(&BroadcastCampaign{}).Where("tenant_id = ?", tenantID).Count(&p.Broadcasts)
 	db.Model(&FaxBox{}).Where("tenant_id = ?", tenantID).Count(&p.FaxBoxes)
 	db.Model(&FaxJob{}).Where("tenant_id = ?", tenantID).Count(&p.FaxJobs)
-	db.Model(&HotelRoom{}).Where("tenant_id = ?", tenantID).Count(&p.HotelRooms)
 	db.Model(&ChatThread{}).Where("tenant_id = ?", tenantID).Count(&p.ChatThreads)
 	db.Model(&CallRecord{}).Where("tenant_id = ?", tenantID).Count(&p.CDRRecords)
 	db.Model(&CallBlock{}).Where("tenant_id = ?", tenantID).Count(&p.CallBlocks)
@@ -203,8 +201,6 @@ func DeprovisionTenant(db *gorm.DB, tenantID uint) error {
 			{"fax_jobs", &FaxJob{}},
 			{"fax_endpoints", &FaxEndpoint{}},
 			{"fax_boxes", &FaxBox{}},
-			// --- Hospitality ---
-			{"hotel_rooms", &HotelRoom{}},
 			// --- Broadcasts ---
 			{"broadcasts", &BroadcastCampaign{}},
 			// --- CDR / Audit ---
