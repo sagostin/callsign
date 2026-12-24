@@ -33,6 +33,7 @@ const (
 	FCModuleHotDesk     FeatureCodeModule = "hot_desk"
 	FCModuleFollowMe    FeatureCodeModule = "follow_me"
 	FCModuleDirectory   FeatureCodeModule = "directory"
+	FCModuleWakeup      FeatureCodeModule = "wakeup"
 )
 
 // featureCodeTemplate defines a single code within a module
@@ -219,6 +220,15 @@ var allModules = []moduleDefinition{
 		Templates: []featureCodeTemplate{
 			{Code: "*411", Name: "Dial by Name", Action: FCActionDirectory, Function: FnDirectory,
 				Params: FeatureParams{"search_by": "either"}, Order: 125},
+		},
+	},
+	{
+		Module:      FCModuleWakeup,
+		Label:       "Wake-up Calls",
+		Description: "Set or cancel a wake-up call from the phone",
+		Templates: []featureCodeTemplate{
+			{Code: "*925", Name: "Wake-up Call", Action: FCActionWakeup, Function: FnScheduleWakeup,
+				Params: FeatureParams{"confirm": "yes"}, Order: 127},
 		},
 	},
 	{

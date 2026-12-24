@@ -208,6 +208,11 @@ func (r *Router) Init() {
 		middleware.RequireScope("transcripts:write"), r.Handler.V1SummarizeVoicemail)
 	vmV1.Post("/voicemails/:id/transcribe", r.Handler.V1RequireModule(models.ModuleTranscription),
 		middleware.RequireScope("transcripts:write"), r.Handler.V1TranscribeVoicemail)
+	schedV1 := keyed.Group("/extensions/:ext/scheduled-calls", r.Handler.V1RequireModule(models.ModuleScheduledCalls))
+	schedV1.Get("/", middleware.RequireScope("schedules:read", "schedules:write"), r.Handler.V1ListScheduledCalls)
+	schedV1.Post("/", middleware.RequireScope("schedules:write"), r.Handler.V1CreateScheduledCall)
+	schedV1.Get("/:id", middleware.RequireScope("schedules:read", "schedules:write"), r.Handler.V1GetScheduledCall)
+	schedV1.Delete("/:id", middleware.RequireScope("schedules:write"), r.Handler.V1CancelScheduledCall)
 	recV1 := keyed.Group("", r.Handler.V1RequireModule(models.ModuleRecording))
 	recV1.Get("/recordings/:id/audio", middleware.RequireScope("recordings:read"), r.Handler.V1RecordingAudio)
 	recV1.Get("/recordings/:id/transcript", middleware.RequireScope("recordings:read"), r.Handler.V1RecordingTranscript)
@@ -795,7 +800,6 @@ func (r *Router) Init() {
 	hospitality.Delete("/rooms/:id", r.Handler.DeleteRoom)
 	hospitality.Post("/rooms/:id/checkin", r.Handler.CheckInGuest)
 	hospitality.Post("/rooms/:id/checkout", r.Handler.CheckOutGuest)
-	hospitality.Post("/rooms/:id/wakeup", r.Handler.ScheduleWakeupCall)
 
 	// Wake-up calls (stored and rung by services/wakeup)
 	wakeups := tenantScoped.Group("/wakeup-calls")
@@ -828,7 +832,6 @@ func (r *Router) Init() {
 	liveOps.Post("/calls/:uuid/hangup", r.Handler.HangupCallByUUID)
 	liveOps.Post("/originate", r.Handler.OriginateCall)
 	liveOps.Get("/queue-stats", r.Handler.GetLiveQueueStats)
-	liveOps.Post("/wakeup/schedule", r.Handler.ScheduleWakeupESL)
 	liveOps.Get("/registrations", r.Handler.GetDeviceRegistrations)
 
 	// Tenant admin routes

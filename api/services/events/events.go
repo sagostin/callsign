@@ -30,6 +30,10 @@ const (
 	VoicemailSummarized  = "voicemail.summarized"
 	RecordingSummarized  = "recording.summarized"
 	TestPing             = "test.ping"
+	ScheduleCreated      = "schedule.created"
+	ScheduleCancelled    = "schedule.cancelled"
+	ScheduleCompleted    = "schedule.call_completed"
+	ScheduleFailed       = "schedule.call_failed"
 )
 
 // Catalogue lists the event types tenants can subscribe to, by family
@@ -49,6 +53,10 @@ var Catalogue = []struct {
 	{RecordingTranscribed, "recording", "A call recording was turned into text, each side of the call named."},
 	{VoicemailSummarized, "voicemail", "A voicemail message got an AI summary: who called, why, and how urgent."},
 	{RecordingSummarized, "recording", "A call recording got an AI summary: what was said and agreed, with action items."},
+	{ScheduleCreated, "schedule", "A wake-up, reminder or check-in call was set, from the portal, the API or a phone."},
+	{ScheduleCancelled, "schedule", "A scheduled call was cancelled."},
+	{ScheduleCompleted, "schedule", "A scheduled call was answered, confirmed or snoozed."},
+	{ScheduleFailed, "schedule", "A scheduled call went unanswered after its last try, or couldn't ring."},
 }
 
 // Envelope is what receivers get.

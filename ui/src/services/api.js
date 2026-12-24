@@ -1081,7 +1081,6 @@ export const hospitalityAPI = {
     deleteRoom: (id) => api.delete(`/hospitality/rooms/${id}`),
     checkIn: (id, data) => api.post(`/hospitality/rooms/${id}/checkin`, data),
     checkOut: (id) => api.post(`/hospitality/rooms/${id}/checkout`),
-    setWakeup: (id, data) => api.post(`/hospitality/rooms/${id}/wakeup`, data),
 }
 
 // =====================
@@ -1115,7 +1114,6 @@ export const liveAPI = {
     hangupCall: (uuid) => api.post(`/live/calls/${uuid}/hangup`),
     originate: (fromExtension, toNumber) => api.post('/live/originate', { from_extension: fromExtension, to_number: toNumber }),
     getQueueStats: () => api.get('/live/queue-stats'),
-    scheduleWakeup: (data) => api.post('/live/wakeup/schedule', data),
 }
 
 // =====================

@@ -198,7 +198,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Parking (valet) | `*56`, `*57XX`, `*58XX` | ✅ | Tested live today; parking lot settings per tenant |
 | Speed Dial | SpeedDials, `*0X` | 🔲 | Table the UI edits is never read |
 | Bridges | Bridges | 🔲 | Not in dialplan |
-| Wake-up calls | WakeUpCalls, `sched_api` | 🔲 | `sched_api` wake-ups are lost on FreeSWITCH restart, with no retry, confirm or outcome. Becomes generic scheduled calls (`INTEGRATIONS_DESIGN.md` §7) |
+| Wake-up calls | WakeUpCalls, `sched_api` | ✅ | Scheduled calls (wake-up, reminder, check-in) are stored and rung by the API's worker, so they survive restarts. Press 1 to confirm or 2 to snooze, retries when unanswered or unconfirmed, outcome and `schedule.*` events, portal page, `/v1/extensions/{ext}/scheduled-calls`, and `*925` from the phone. `sched_api` wake-ups are gone. Still to do: escalation after the last failed try, a page in the user portal (`INTEGRATIONS_DESIGN.md` §7) |
 | Hot desking | — | ✅ | `*50` log in with the voicemail PIN, `*51` log out, on phones with hot desking on (2026-12-22) |
 | Eavesdrop / whisper / barge | — | ✅ | `*33` listen, `*34` whisper, `*35` barge, behind the Monitor calls permission (2026-12-22) |
 | Dial-by-name directory | `*411`, extension page | ✅ | Spell part of a first or last name, hear the matches, press 1 (2026-12-22). Not yet an IVR option or recorded names |

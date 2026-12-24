@@ -35,6 +35,7 @@ const (
 	FCActionQueueLogout    FeatureCodeAction = "queue_logout"
 	FCActionQueueToggle    FeatureCodeAction = "queue_toggle"
 	FCActionDirectory      FeatureCodeAction = "directory"
+	FCActionWakeup         FeatureCodeAction = "wakeup"
 	FCActionCallerIDBlock  FeatureCodeAction = "caller_id_block"
 	FCActionCallReturn     FeatureCodeAction = "call_return"
 	FCActionMonitor        FeatureCodeAction = "monitor" // eavesdrop, whisper, barge

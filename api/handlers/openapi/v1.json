@@ -7,7 +7,7 @@
   },
   "servers": [{ "url": "/api/v1" }],
   "security": [{ "apiKey": [] }],
-  "tags": [{ "name": "Faxes" }, { "name": "Voicemail" }, { "name": "Call recordings" }],
+  "tags": [{ "name": "Faxes" }, { "name": "Voicemail" }, { "name": "Call recordings" }, { "name": "Scheduled calls" }],
   "paths": {
     "/fax-boxes": {
       "get": {
@@ -242,6 +242,80 @@
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
+    },
+    "/extensions/{ext}/scheduled-calls": {
+      "get": {
+        "tags": ["Scheduled calls"],
+        "summary": "List an extension's scheduled calls",
+        "description": "Soonest first. Needs `schedules:read` or `schedules:write`.",
+        "operationId": "listScheduledCalls",
+        "parameters": [
+          { "$ref": "#/components/parameters/Extension" },
+          { "name": "status", "in": "query", "description": "Comma-separated statuses", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "The calls",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/ScheduledCall" } } }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "tags": ["Scheduled calls"],
+        "summary": "Set a wake-up, reminder or check-in call",
+        "description": "Rings the extension itself (not its forwarding) at the time, plays the message and, with `confirm`, asks for 1 (confirm) or 2 (snooze). Unanswered or unconfirmed calls are tried again `retries` times. Raises `schedule.created`, then `schedule.call_completed` or `schedule.call_failed`. Needs `schedules:write`.",
+        "operationId": "createScheduledCall",
+        "parameters": [{ "$ref": "#/components/parameters/Extension" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewScheduledCall" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "The scheduled call",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduledCall" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/extensions/{ext}/scheduled-calls/{id}": {
+      "get": {
+        "tags": ["Scheduled calls"],
+        "summary": "Get a scheduled call",
+        "description": "Needs `schedules:read` or `schedules:write`.",
+        "operationId": "getScheduledCall",
+        "parameters": [{ "$ref": "#/components/parameters/Extension" }, { "$ref": "#/components/parameters/ScheduleID" }],
+        "responses": {
+          "200": {
+            "description": "The scheduled call",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduledCall" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "delete": {
+        "tags": ["Scheduled calls"],
+        "summary": "Cancel a scheduled call",
+        "description": "It stays listed, cancelled; one already ringing finishes that try. Raises `schedule.cancelled`. Needs `schedules:write`.",
+        "operationId": "cancelScheduledCall",
+        "parameters": [{ "$ref": "#/components/parameters/Extension" }, { "$ref": "#/components/parameters/ScheduleID" }],
+        "responses": {
+          "200": {
+            "description": "The cancelled call",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduledCall" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
     }
   },
   "components": {
@@ -250,7 +324,21 @@
     },
     "parameters": {
       "FaxID": { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
-      "IdempotencyKey": { "name": "Idempotency-Key", "in": "header", "description": "Any unique string (such as a UUID) to make retries safe", "schema": { "type": "string", "maxLength": 255 } }
+      "IdempotencyKey": { "name": "Idempotency-Key", "in": "header", "description": "Any unique string (such as a UUID) to make retries safe", "schema": { "type": "string", "maxLength": 255 } },
+      "Extension": {
+        "name": "ext",
+        "in": "path",
+        "required": true,
+        "description": "The extension number",
+        "schema": { "type": "string" }
+      },
+      "ScheduleID": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "The schedule_id of schedule.* events",
+        "schema": { "type": "string", "format": "uuid" }
+      }
     },
     "responses": {
       "Problem": {
@@ -393,6 +481,105 @@
           },
           "page_size": { "type": "string", "enum": ["letter", "a4"], "description": "Default: the tenant's country's paper" },
           "fit": { "type": "string", "enum": ["constrain", "fill", "stretch"], "description": "How images fill the page (default constrain)" }
+        }
+      },
+      "NewScheduledCall": {
+        "type": "object",
+        "required": ["time"],
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "enum": ["wakeup", "reminder", "check_in"],
+            "default": "wakeup",
+            "description": "Picks the caller ID name and the default message"
+          },
+          "time": { "type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]$", "description": "HH:MM in the tenant's time zone" },
+          "date": {
+            "type": ["string", "null"],
+            "format": "date",
+            "description": "First (or only) day; empty is the next time it comes round"
+          },
+          "recurrence": { "type": "string", "enum": ["once", "daily", "weekdays"], "default": "once" },
+          "prompt": {
+            "type": "string",
+            "description": "A sound the tenant can play, as IVR prompts name them; empty is the purpose's own message"
+          },
+          "confirm": {
+            "type": "boolean",
+            "default": true,
+            "description": "Ask to press 1 to confirm (2 to snooze); unconfirmed counts as unanswered"
+          },
+          "snooze_min": { "type": "integer", "minimum": 0, "maximum": 60, "default": 9 },
+          "retries": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "default": 2,
+            "description": "More tries when unanswered or unconfirmed"
+          },
+          "retry_min": { "type": "integer", "minimum": 1, "maximum": 60, "default": 5 },
+          "respect_dnd": {
+            "type": "boolean",
+            "default": false,
+            "description": "Skip, as outcome dnd, while the extension is on do not disturb"
+          },
+          "external_ref": { "type": "string", "maxLength": 100, "description": "Your own id, echoed in events" }
+        }
+      },
+      "ScheduledCall": {
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "enum": ["wakeup", "reminder", "check_in"],
+            "default": "wakeup",
+            "description": "Picks the caller ID name and the default message"
+          },
+          "time": { "type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]$", "description": "HH:MM in the tenant's time zone" },
+          "date": {
+            "type": ["string", "null"],
+            "format": "date",
+            "description": "First (or only) day; empty is the next time it comes round"
+          },
+          "recurrence": { "type": "string", "enum": ["once", "daily", "weekdays"], "default": "once" },
+          "prompt": {
+            "type": "string",
+            "description": "A sound the tenant can play, as IVR prompts name them; empty is the purpose's own message"
+          },
+          "confirm": {
+            "type": "boolean",
+            "default": true,
+            "description": "Ask to press 1 to confirm (2 to snooze); unconfirmed counts as unanswered"
+          },
+          "snooze_min": { "type": "integer", "minimum": 0, "maximum": 60, "default": 9 },
+          "retries": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "default": 2,
+            "description": "More tries when unanswered or unconfirmed"
+          },
+          "retry_min": { "type": "integer", "minimum": 1, "maximum": 60, "default": 5 },
+          "respect_dnd": {
+            "type": "boolean",
+            "default": false,
+            "description": "Skip, as outcome dnd, while the extension is on do not disturb"
+          },
+          "external_ref": { "type": "string", "maxLength": 100, "description": "Your own id, echoed in events" },
+          "id": { "type": "string", "format": "uuid" },
+          "extension": { "type": "string" },
+          "source": { "type": "string", "enum": ["portal", "api", "feature_code"] },
+          "status": { "type": "string", "enum": ["pending", "ringing", "completed", "failed", "cancelled"] },
+          "next_run_at": { "type": ["string", "null"], "format": "date-time" },
+          "attempts": { "type": "integer", "description": "Tries so far for the current occurrence" },
+          "outcome": {
+            "type": "string",
+            "enum": ["confirmed", "answered", "no_answer", "busy", "failed", "missed", "dnd"],
+            "description": "How the last finished occurrence ended"
+          },
+          "last_result": { "type": "string" },
+          "last_run_at": { "type": ["string", "null"], "format": "date-time" },
+          "created_at": { "type": "string", "format": "date-time" }
         }
       }
     }

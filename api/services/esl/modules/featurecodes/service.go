@@ -3,6 +3,7 @@ package featurecodes
 import (
 	"callsign/models"
 	"callsign/services/esl"
+	"callsign/services/wakeup"
 	"fmt"
 	"strings"
 
@@ -80,6 +81,14 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	if realm := ev.Get("Variable_sip_auth_realm"); realm == "" || strings.EqualFold(realm, domain) {
 		authUser = ev.Get("Variable_sip_auth_username")
 		authExt = models.AuthenticatedExtension(s.db, tenantID, authUser)
+	}
+
+	// The answered leg of a scheduled call the worker placed.
+	if token := ev.Get("Variable_" + wakeup.Var); token != "" {
+		answerScheduledCall(&ExecutionContext{Conn: conn, FeatureCode: &models.FeatureCode{}, Params: models.FeatureParams{},
+			CallerID: callerID, Domain: domain, TenantID: tenantID, UUID: uuid, DB: s.db, Service: s}, token)
+		conn.Execute("hangup", "NORMAL_CLEARING", true)
+		return
 	}
 
 	// A paging group dialled by its own number (the dialplan sets
@@ -284,6 +293,7 @@ var functionHandlers = map[string]func(*ExecutionContext){
 	models.FnCustomDialplan:     handleCustom,
 	models.FnWebhook:            handleWebhook,
 	models.FnIntegrationRequest: handleIntegrationRequest,
+	models.FnScheduleWakeup:     handleScheduleWakeup,
 }
 
 // featureModule is the capability module a code belongs to: its

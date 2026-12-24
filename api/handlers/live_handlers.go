@@ -3,7 +3,6 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
-	"callsign/services/wakeup"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -188,72 +187,6 @@ func (h *Handler) GetLiveQueueStats(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(stats)
-}
-
-// WakeupCallSchedule represents a wake-up call schedule request
-type WakeupCallSchedule struct {
-	RoomExtension string `json:"room_extension"`
-	Time          string `json:"time"` // HH:MM format
-	Date          string `json:"date"` // YYYY-MM-DD
-	RecordingID   *uint  `json:"recording_id,omitempty"`
-}
-
-// ScheduleWakeupESL schedules a wake-up call via FreeSWITCH sched_api
-func (h *Handler) ScheduleWakeupESL(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
-	var req WakeupCallSchedule
-	if err := c.BodyParser(&req); err != nil {
-		h.logWarn("LIVE", "ScheduleWakeupESL: Invalid request payload", h.reqFields(c, nil))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
-	}
-
-	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
-		h.logWarn("LIVE", "ScheduleWakeupESL: FreeSWITCH not connected", h.reqFields(c, nil))
-		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "FreeSWITCH not connected"})
-	}
-
-	// Parse the target time
-	targetTime, err := time.Parse("2006-01-02 15:04", req.Date+" "+req.Time)
-	if err != nil {
-		h.logWarn("LIVE", "ScheduleWakeupESL: Invalid date/time format", h.reqFields(c, nil))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid date/time format"})
-	}
-
-	// Calculate seconds from now
-	delay := int(time.Until(targetTime).Seconds())
-	if delay <= 0 {
-		h.logWarn("LIVE", "ScheduleWakeupESL: Scheduled time must be in the future", h.reqFields(c, nil))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Scheduled time must be in the future"})
-	}
-
-	// Get a recording path for the wakeup message
-	audioPath := wakeup.Prompt // Default
-	if req.RecordingID != nil {
-		var rec models.Recording
-		if err := h.DB.Where("id = ? AND tenant_id = ?", *req.RecordingID, tenantID).First(&rec).Error; err == nil {
-			audioPath = rec.FilePath
-		}
-	}
-
-	// Schedule via FreeSWITCH sched_api
-	// This creates a scheduled originate that calls the room extension and plays the recording
-	groupCall := fmt.Sprintf("originate {ignore_early_media=true}user/%s &playback(%s)", req.RoomExtension, audioPath)
-	schedID := fmt.Sprintf("wakeup_%d_%s", tenantID, req.RoomExtension)
-	cmd := fmt.Sprintf("sched_api +%d %s %s", delay, schedID, groupCall)
-
-	_, err = h.ESLManager.Client.API(cmd)
-	if err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to schedule wake-up call: " + err.Error()})
-	}
-
-	return c.JSON(fiber.Map{
-		"message":    "Wake-up call scheduled",
-		"sched_id":   schedID,
-		"target":     req.RoomExtension,
-		"scheduled":  targetTime,
-		"delay_secs": delay,
-	})
 }
 
 // HangupCallByUUID hangs up an active call by its channel UUID
