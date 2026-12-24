@@ -159,6 +159,16 @@ var portalRoutes = []string{
 	"GET /api/fax/active",
 	"GET /api/fax/stats",
 	"GET /api/tenant/modules",
+	// Texting: members see only their numbers' conversations
+	// (services/messaging/audience.go); every handler checks.
+	"GET /api/messaging/conversations",
+	"GET /api/messaging/conversations/:id",
+	"PUT /api/messaging/conversations/:id/assign",
+	"PUT /api/messaging/conversations/:id/status",
+	"POST /api/messaging/conversations/:id/unread",
+	"POST /api/messaging/send",
+	"GET /api/messaging/attachments/:id",
+	"GET /api/messaging/my-numbers",
 }
 
 // Init sets up all routes and middleware

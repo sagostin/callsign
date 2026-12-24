@@ -215,7 +215,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | PUT | `/api/messaging/conversations/:id/assign` | `{extension_id}` (null: nobody). Members claim or let go; admins assign to a member of the number |
 | PUT | `/api/messaging/conversations/:id/status` | `{status: open\|resolved}` |
 | POST | `/api/messaging/conversations/:id/unread` | `{message_id}`: unread again from that message, for the caller only |
-| GET | `/api/messaging/my-numbers` | The texting numbers the caller may send from, default first |
+| GET | `/api/messaging/my-numbers` | `{data, extension_id, admin}`: the texting numbers the caller may send from, default first, and who they are to the inbox. The inbox endpoints are open to phone portal users, for their own numbers |
 | GET | `/api/media/m/:token` | Public: an attachment for the carrier sending it, by a signed link valid for an hour |
 | GET/PUT/POST/DELETE | `/api/messaging/numbers/*` | SMS number management. `/numbers/:id/assignments` lists a number's members: any number for a shared inbox, one owner for a personal number (a second gets 409). Members see only their numbers' threads; admins see all. |
 | CRUD | `/api/chat/threads[/:id]` | Chat threads |

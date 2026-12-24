@@ -55,7 +55,7 @@ Layout: `UserLayout.vue` — A softphone-centric layout with a sidebar navigatio
 | Route | View | Description |
 |---|---|---|
 | `/dialer` (default) | `Softphone.vue` | WebRTC softphone with call controls |
-| `/messages` | `Messaging.vue` | SMS/MMS conversations |
+| `/messages` | `admin/Messaging.vue` (shared with the admin page) | Texting inbox for the person's shared and personal numbers; shown only to those with one |
 | `/voicemail` | `Voicemail.vue` | Voicemail inbox and playback |
 | `/conferences` | `UserConferences.vue` | Personal conference rooms |
 | `/fax` | `UserFax.vue` | Fax inbox/outbox with send |

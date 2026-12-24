@@ -159,14 +159,23 @@ func TestInboxWork(t *testing.T) {
 
 	// Numbers to send from: the personal default first.
 	st, raw = doJSON(t, annApp, "GET", "/my-numbers", "")
-	var nums []map[string]interface{}
-	json.Unmarshal(raw, &nums)
-	if st != 200 || len(nums) != 2 || nums[0]["number"] != "+15125550101" || nums[0]["default"] != true || nums[0]["shared"] != false {
+	var me struct {
+		Data        []map[string]interface{} `json:"data"`
+		ExtensionID uint                     `json:"extension_id"`
+		Admin       bool                     `json:"admin"`
+	}
+	json.Unmarshal(raw, &me)
+	nums := me.Data
+	if st != 200 || len(nums) != 2 || nums[0]["number"] != "+15125550101" || nums[0]["default"] != true || nums[0]["shared"] != false ||
+		me.ExtensionID != ann.ID || me.Admin {
 		t.Fatalf("ann's numbers: %s", raw)
 	}
 	_, raw = doJSON(t, catApp, "GET", "/my-numbers", "")
-	if string(raw) != "[]" {
+	if !jsonHas(raw, `"data":[]`) {
 		t.Fatalf("cat's numbers: %s", raw)
+	}
+	if _, raw = doJSON(t, adminApp, "GET", "/my-numbers", ""); !jsonHas(raw, `"admin":true`) || !jsonHas(raw, `"extension_id":null`) {
+		t.Fatalf("admin: %s", raw)
 	}
 
 	// An admin with an extension can claim as it.

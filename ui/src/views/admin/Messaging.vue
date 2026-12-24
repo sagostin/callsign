@@ -146,12 +146,12 @@
 import { ref, computed, onMounted, onBeforeUnmount, inject, nextTick } from 'vue'
 import { MessageSquarePlus, MessageSquare, Search, Paperclip, Send, X, Check } from 'lucide-vue-next'
 import { messagingAPI, messagingNumbersAPI, extensionsAPI } from '../../services/api'
-import { useAuth } from '../../services/auth'
 
 const toast = inject('toast')
-const auth = useAuth()
-const isAdmin = computed(() => auth.permissions.isTenantAdmin())
-const myExt = computed(() => auth.state.user?.extension_id || null)
+// Who the caller is to the inbox comes from the server (an extension
+// login, an admin with or without an extension), with their numbers.
+const isAdmin = ref(false)
+const myExt = ref(null)
 
 const tabs = [
   { key: 'open', label: 'Open' },
@@ -431,7 +431,9 @@ const connect = () => {
 onMounted(async () => {
   try {
     const res = await messagingAPI.myNumbers()
-    numbers.value = Array.isArray(res.data) ? res.data : []
+    numbers.value = Array.isArray(res.data?.data) ? res.data.data : []
+    isAdmin.value = !!res.data?.admin
+    myExt.value = res.data?.extension_id || null
   } catch { numbers.value = [] }
   await fetchConversations()
   connect()
