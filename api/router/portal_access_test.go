@@ -92,6 +92,15 @@ var portalCases = map[string]portalCase{
 	"GET /api/fax/active":                                   {kind: listed, path: "/api/fax/active"},
 	"GET /api/fax/stats":                                    {kind: listed, path: "/api/fax/stats"},
 	"GET /api/tenant/modules":                               {kind: open, path: "/api/tenant/modules"},
+	// Texting: 1001 is the only member of the seeded number.
+	"GET /api/messaging/conversations":             {kind: listed, path: "/api/messaging/conversations"},
+	"GET /api/messaging/conversations/:id":         {kind: owned, path: "/api/messaging/conversations/1"},
+	"PUT /api/messaging/conversations/:id/assign":  {kind: owned, path: "/api/messaging/conversations/1/assign", body: `{"extension_id":11}`},
+	"PUT /api/messaging/conversations/:id/status":  {kind: owned, path: "/api/messaging/conversations/1/status", body: `{"status":"resolved"}`},
+	"POST /api/messaging/conversations/:id/unread": {kind: owned, path: "/api/messaging/conversations/1/unread", body: `{"message_id":1}`},
+	"POST /api/messaging/send":                     {kind: owned, path: "/api/messaging/send", body: `{"thread_id":1,"body":"hello"}`},
+	"GET /api/messaging/attachments/:id":           {kind: owned, path: "/api/messaging/attachments/1"},
+	"GET /api/messaging/my-numbers":                {kind: listed, path: "/api/messaging/my-numbers"},
 }
 
 func seedPortal(t *testing.T) *gorm.DB {
@@ -107,7 +116,9 @@ func seedPortal(t *testing.T) *gorm.DB {
 		&models.ConferenceParticipant{}, &models.VoicemailBox{}, &models.VoicemailMessage{}, &models.CallRecording{},
 		&models.Transcription{}, &models.Recording{}, &models.SpeechProfile{}, &models.AIJob{}, &models.Contact{},
 		&models.FaxBox{}, &models.FaxJob{}, &models.FaxAttempt{}, &models.FaxPrepared{}, &models.FaxEndpoint{},
-		&models.Device{}, &models.AuditLog{}); err != nil {
+		&models.Device{}, &models.AuditLog{}, &models.Destination{}, &models.SMSNumberAssignment{}, &models.ChatThread{}, &models.ChatMessage{},
+		&models.ChatAttachment{}, &models.ChatThreadRead{}, &models.MessageQueueItem{}, &models.MessagingProvider{}, &models.MessagingOptOut{},
+		&models.MessagingSettings{}, &models.MessageEvent{}); err != nil {
 		t.Fatal(err)
 	}
 	must := func(v interface{}) {
@@ -144,6 +155,12 @@ func seedPortal(t *testing.T) *gorm.DB {
 	must(&models.FaxPrepared{ID: 1, UUID: uuid.MustParse("22222222-2222-2222-2222-222222222222"), TenantID: 1, UserID: 99, Pages: 1, ExpiresAt: time.Now().Add(time.Hour)})
 	must(&models.FaxEndpoint{TenantID: &one, Type: "tenant", TypeID: 1, EndpointType: models.FaxEndpointWebhook, Endpoint: "https://SECRET.test", Enabled: true})
 	must(&models.Device{TenantID: 1, MAC: "AABBCCDDEEFF"})
+	// A shared texting number that only 1001 works.
+	must(&models.Destination{ID: 1, TenantID: 1, DestinationNumber: "+15125550100", Description: "SECRET", SMSEnabled: true, SMSMode: "shared", Enabled: true})
+	must(&models.SMSNumberAssignment{TenantID: 1, DestinationID: 1, ExtensionID: 11, Enabled: true})
+	must(&models.ChatThread{ID: 1, TenantID: 1, Channel: models.ChannelSMS, LocalNumber: "+15125550100", RemoteNumber: "+15125559001", Status: "open"})
+	must(&models.ChatMessage{ID: 1, TenantID: 1, ThreadID: 1, SenderType: "contact", Body: "SECRET", Status: "delivered"})
+	must(&models.ChatAttachment{ID: 1, TenantID: 1, MessageID: 1, FileName: "SECRET.jpg", ContentType: "image/jpeg", DataBase64: "U0VDUkVU"})
 	return db
 }
 

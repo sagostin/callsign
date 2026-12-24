@@ -1,6 +1,6 @@
 # Shared and personal texting inboxes — design
 
-**Status:** design, 2026-12-24. Steps 1–4 are built (§3).
+**Status:** design, 2026-12-24. Steps 1–5 are built (§3).
 
 **Goal:** a texting number (SMS and MMS, both ways) is either:
 - **shared**, worked by a chosen set of members; or
@@ -105,5 +105,9 @@ Every later feature is then built once: read state, claims, media, events and th
    - **new conversation:** `GET /api/messaging/my-numbers` lists the numbers the person may send from, their default first; sending with `from`/`to` starts or continues that person's thread;
    - **live updates:** replies, claims and status changes go to the number's audience as `inbox_new_message`, `inbox_assigned`, `inbox_status`. The Messages page opens the notifications socket (signing in by its first message, not the URL) and refreshes on them;
    - **Messages page:** Open / Mine / Unclaimed / Resolved tabs, a number filter, unread counts, who has each conversation, Claim / Let go (members) or an Assign picker (admins), Resolve / Reopen, sender names on replies, and a New conversation dialog.
-5. **Phone portal inbox.**
+5. ✔ **Phone portal inbox:**
+   - the portal's Messages page is the same inbox page as the admin one. The eight endpoints it uses are open to portal users (`portalRoutes`), each checked in `portal_access_test.go`: a colleague who isn't a member, or a user in another tenant, sees nothing of the number's;
+   - `GET /api/messaging/my-numbers` also returns `extension_id` and `admin`, so the page knows whether to offer Claim or the Assign picker however the person signed in;
+   - the portal shows Messages only to people with a texting number;
+   - the admin Chat page's endpoints (`/api/chat/*`) stay admin-only.
 6. **API and events.**

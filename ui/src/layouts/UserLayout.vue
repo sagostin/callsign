@@ -6,7 +6,7 @@
         <router-link v-if="isModuleEnabled('softphone')" to="/dialer" class="nav-icon" title="Dialer">
           <Phone class="icon" />
         </router-link>
-        <router-link to="/messages" class="nav-icon" title="Messages">
+        <router-link v-if="hasTexting" to="/messages" class="nav-icon" title="Messages">
           <MessageSquare class="icon" />
         </router-link>
         
@@ -157,7 +157,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from '../services/auth'
-import { queuesAPI } from '../services/api'
+import { queuesAPI, messagingAPI } from '../services/api'
 import { useModules } from '../services/modules'
 import { 
   Phone, MessageSquare, Users, UsersRound, Clock, Search, Headphones, 
@@ -273,9 +273,19 @@ const toggleQueueMenu = () => {
 
 const { isModuleEnabled, loadModules } = useModules()
 
+// Messages shows for those with a texting number to work.
+const hasTexting = ref(false)
+const loadTexting = async () => {
+  try {
+    const res = await messagingAPI.myNumbers()
+    hasTexting.value = (res.data?.data || []).length > 0
+  } catch { hasTexting.value = false }
+}
+
 onMounted(() => {
   loadModules()
-    loadQueues()
+  loadQueues()
+  loadTexting()
 })
 
 const closeDropdowns = () => {

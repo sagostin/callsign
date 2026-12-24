@@ -172,7 +172,9 @@ func (h *Handler) SetConversationStatus(c *fiber.Ctx) error {
 }
 
 // SendableNumbers lists the texting numbers the viewer may send from (to
-// start a conversation), default first. GET /api/messaging/my-numbers
+// start a conversation), default first, and who the viewer is to the
+// inbox: their extension (for claiming) and whether they're an admin.
+// GET /api/messaging/my-numbers
 func (h *Handler) SendableNumbers(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 	v := h.inboxViewer(c)
@@ -181,7 +183,7 @@ func (h *Handler) SendableNumbers(c *fiber.Ctx) error {
 	if !v.Admin {
 		_, numbers := messaging.VisibleNumbers(h.DB, v, tenantID)
 		if len(numbers) == 0 {
-			return c.JSON([]fiber.Map{})
+			return c.JSON(fiber.Map{"data": []fiber.Map{}, "extension_id": nilIfZero(v.ExtensionID), "admin": false})
 		}
 		q = q.Where("destination_number IN ?", numbers)
 	}
@@ -203,7 +205,14 @@ func (h *Handler) SendableNumbers(c *fiber.Ctx) error {
 			out = append(out, row)
 		}
 	}
-	return c.JSON(out)
+	return c.JSON(fiber.Map{"data": out, "extension_id": nilIfZero(v.ExtensionID), "admin": v.Admin})
+}
+
+func nilIfZero(n uint) interface{} {
+	if n == 0 {
+		return nil
+	}
+	return n
 }
 
 // inboxView is one thread as the inbox lists it, for the viewer.
