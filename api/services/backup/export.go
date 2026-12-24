@@ -65,7 +65,7 @@ var exportSkip = map[string]bool{
 	"media_transcode_jobs": true, "fax_prepareds": true, "fax_pair_states": true,
 	"fax_number_healths": true, "conference_sessions": true, "conference_participants": true,
 	"call_requests": true, "ai_jobs": true, "last_callers": true,
-	"tenant_exports": true, // the exports themselves
+	"tenant_exports": true, "tenant_imports": true, // the exports and imports themselves
 }
 
 // Tables with a tenant_id that are history, exported only when asked.
@@ -110,6 +110,10 @@ type TenantInfo struct {
 	Tables     map[string]int      `json:"tables"`            // rows per table
 	Secrets    map[string][]string `json:"secrets,omitempty"` // columns whose sealed values were opened
 	Unreadable int                 `json:"unreadable,omitempty"`
+	// SystemRefs names the rows outside the tenant its rows point at
+	// (table → id → name), so import can find the same rows on another
+	// server: its tenant profile, number groups, shared trunks.
+	SystemRefs map[string]map[string]string `json:"system_refs,omitempty"`
 }
 
 // tenantRoots are the tenant's own folders in each root.
@@ -263,9 +267,32 @@ func (s *Service) writeExport(e *models.TenantExport, t models.Tenant, passphras
 		return err
 	}
 	var dbFiles []string
+	declared := declaredFKs(s.DB)
+	exported := map[string]map[uint64]bool{}   // table → ids taken
+	referenced := map[string]map[uint64]bool{} // table → ids pointed at
 	for _, tb := range tables {
 		path := filepath.Join(work, tb.table+".json")
-		n, secrets, unreadable, err := s.dumpTable(path, tb.table, tb.where, tb.args(t.ID))
+		refs := refsFor(tb.table, declared)
+		poly := polyColumns[tb.table]
+		seen := func(row map[string]interface{}) {
+			if id, ok := toID(row["id"]); ok {
+				mark(exported, tb.table, id)
+			}
+			for c, target := range refs {
+				if id, ok := toID(row[c]); ok && id > 0 {
+					mark(referenced, target, id)
+				}
+			}
+			for c, p := range poly {
+				kind, _ := row[p.by].(string)
+				if target := p.tables[kind]; target != "" {
+					if id, ok := toID(row[c]); ok && id > 0 {
+						mark(referenced, target, id)
+					}
+				}
+			}
+		}
+		n, secrets, unreadable, err := s.dumpTable(path, tb.table, tb.where, tb.args(t.ID), seen)
 		if err != nil {
 			return fmt.Errorf("%s: %w", tb.table, err)
 		}
@@ -281,6 +308,7 @@ func (s *Service) writeExport(e *models.TenantExport, t models.Tenant, passphras
 		e.Rows += n
 		dbFiles = append(dbFiles, tb.table)
 	}
+	info.SystemRefs = s.systemRefs(referenced, exported)
 
 	recipient, err := age.NewScryptRecipient(passphrase)
 	if err != nil {
@@ -431,7 +459,7 @@ func (s *Service) exportTables(history bool) ([]exportTable, error) {
 // dumpTable writes a table's matching rows as a JSON array, one row per
 // line, and returns how many there were, the columns whose sealed values
 // it opened and how many of those it couldn't open.
-func (s *Service) dumpTable(path, table, where string, args []interface{}) (n int, secrets []string, unreadable int, err error) {
+func (s *Service) dumpTable(path, table, where string, args []interface{}, seen func(map[string]interface{})) (n int, secrets []string, unreadable int, err error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return 0, nil, 0, err
@@ -468,6 +496,9 @@ func (s *Service) dumpTable(path, table, where string, args []interface{}) (n in
 				opened[k] = true
 			}
 		}
+		if seen != nil {
+			seen(row)
+		}
 		line, err := json.Marshal(row)
 		if err != nil {
 			return 0, nil, 0, err
@@ -491,6 +522,76 @@ func (s *Service) dumpTable(path, table, where string, args []interface{}) (n in
 	}
 	sort.Strings(secrets)
 	return n, secrets, unreadable, f.Close()
+}
+
+// systemRefs names each row pointed at that isn't in the export, by its
+// table's key column, so import can match it on another server.
+func (s *Service) systemRefs(referenced, exported map[string]map[uint64]bool) map[string]map[string]string {
+	out := map[string]map[string]string{}
+	for table, ids := range referenced {
+		if table == "tenants" || !s.DB.Migrator().HasTable(table) {
+			continue
+		}
+		key := ""
+		for _, c := range systemKeyColumns {
+			if s.DB.Migrator().HasColumn(table, c) {
+				key = c
+				break
+			}
+		}
+		if key == "" {
+			continue
+		}
+		for id := range ids {
+			if exported[table][id] {
+				continue
+			}
+			var name string
+			if s.DB.Table(table).Where("id = ?", id).Limit(1).Pluck(key, &name).Error != nil || name == "" {
+				continue
+			}
+			if out[table] == nil {
+				out[table] = map[string]string{}
+			}
+			out[table][strconv.FormatUint(id, 10)] = name
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func mark(m map[string]map[uint64]bool, table string, id uint64) {
+	if m[table] == nil {
+		m[table] = map[uint64]bool{}
+	}
+	m[table][id] = true
+}
+
+// toID reads an id column's value, however the driver or JSON gave it.
+func toID(v interface{}) (uint64, bool) {
+	switch x := v.(type) {
+	case int64:
+		return uint64(x), x >= 0
+	case int32:
+		return uint64(x), x >= 0
+	case int:
+		return uint64(x), x >= 0
+	case uint64:
+		return x, true
+	case uint:
+		return uint64(x), true
+	case float64:
+		return uint64(x), x >= 0 && x == float64(uint64(x))
+	case json.Number:
+		n, err := strconv.ParseUint(string(x), 10, 64)
+		return n, err == nil
+	case string:
+		n, err := strconv.ParseUint(x, 10, 64)
+		return n, err == nil
+	}
+	return 0, false
 }
 
 // DeleteExport removes an export's archive and row.

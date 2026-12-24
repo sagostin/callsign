@@ -171,6 +171,7 @@ const routes = [
       { path: '', component: () => import('./views/system/Admin.vue'), name: 'SystemDashboard' },
       { path: 'tenants', component: () => import('./views/system/Tenants.vue'), name: 'Tenants' },
       { path: 'tenants/new', component: () => import('./views/system/TenantSetupWizard.vue'), name: 'TenantSetupWizard' },
+      { path: 'tenants/import', component: () => import('./views/system/TenantImport.vue'), name: 'TenantImport' },
       { path: 'tenants/:id', component: () => import('./views/system/TenantForm.vue'), name: 'TenantFormEdit' },
 
       { path: 'profiles', component: () => import('./views/system/TenantProfiles.vue'), name: 'TenantProfiles' },

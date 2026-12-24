@@ -25,10 +25,10 @@ func TestRedactSecrets(t *testing.T) {
 		"name": "Front desk", "password": "hunter2", "voicemail_pin": "1234", "pin": "9999",
 		"settings": map[string]interface{}{"smtp_password": "x", "smtp_host": "mail"},
 		"lines":    []interface{}{map[string]interface{}{"auth_user": "1001", "password": "p"}},
-		"api_key":  "k", "spinner": "ok", "empty_password": "",
+		"api_key":  "k", "spinner": "ok", "empty_password": "", "passphrase": "export file key",
 	}
 	out := redactSecrets(in).(map[string]interface{})
-	for _, k := range []string{"password", "voicemail_pin", "pin", "api_key"} {
+	for _, k := range []string{"password", "voicemail_pin", "pin", "api_key", "passphrase"} {
 		if out[k] != "[redacted]" {
 			t.Errorf("%s not redacted: %v", k, out[k])
 		}

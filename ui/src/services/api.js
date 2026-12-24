@@ -989,6 +989,14 @@ export const systemAPI = {
     exportTenant: (tenantId, data) => api.post(`/system/tenants/${tenantId}/exports`, data),
     tenantExportLink: (id) => api.post(`/system/tenant-exports/${id}/link`),
     deleteTenantExport: (id) => api.delete(`/system/tenant-exports/${id}`),
+    newTenantImport: (size) => api.post('/system/tenant-imports', { size }),
+    uploadTenantImport: (id, offset, blob) => api.put(`/system/tenant-imports/${id}/upload`, blob, {
+      params: { offset }, headers: { 'Content-Type': 'application/octet-stream' }, timeout: 300000,
+    }),
+    previewTenantImport: (id, passphrase) => api.post(`/system/tenant-imports/${id}/preview`, { passphrase }, { timeout: 600000 }),
+    runTenantImport: (id, passphrase) => api.post(`/system/tenant-imports/${id}/import`, { passphrase }),
+    getTenantImport: (id) => api.get(`/system/tenant-imports/${id}`),
+    deleteTenantImport: (id) => api.delete(`/system/tenant-imports/${id}`),
     banIP: (data) => api.post('/system/security/banned-ips', data),
     unbanIP: (ip) => api.delete(`/system/security/banned-ips/${encodeURIComponent(ip)}`),
 
