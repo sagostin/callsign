@@ -70,7 +70,8 @@
       </template>
       <template #actions="{ row }">
         <div class="bk-actions">
-          <button v-if="row.status === 'done'" class="btn btn-sm btn-secondary" :disabled="linking === row.id" @click="download(row)">
+          <span v-if="row.missing" class="text-muted text-sm">Archive not on this server</span>
+          <button v-else-if="row.status === 'done'" class="btn btn-sm btn-secondary" :disabled="linking === row.id" @click="download(row)">
             <DownloadIcon class="bk-icon-sm" aria-hidden="true" /> Download
           </button>
           <button v-if="row.status !== 'running'" class="btn btn-sm btn-ghost" :aria-label="`Delete the backup from ${when(row.created_at)}`" @click="remove(row)">

@@ -22,8 +22,23 @@ func (h *Handler) ListBackups(c *fiber.Ctx) error {
 	if h.Backups == nil {
 		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Backups aren't available"})
 	}
-	var list []models.Backup
-	h.DB.Order("created_at DESC, id DESC").Limit(200).Find(&list)
+	var rows []models.Backup
+	h.DB.Order("created_at DESC, id DESC").Limit(200).Find(&rows)
+	// A finished backup whose archive isn't here (deleted by hand, or
+	// listed in a restored copy of another server's database) says so.
+	type listed struct {
+		models.Backup
+		Missing bool `json:"missing,omitempty"`
+	}
+	list := make([]listed, len(rows))
+	for i, b := range rows {
+		list[i].Backup = b
+		if b.Status == models.BackupDone {
+			p := h.Backups.Path(&b)
+			_, err := os.Stat(p)
+			list[i].Missing = p == "" || err != nil
+		}
+	}
 	free := backup.FreeBytes(h.Backups.Dir)
 	if _, err := os.Stat(h.Backups.Dir); err != nil {
 		free = backup.FreeBytes(filepath.Dir(h.Backups.Dir))

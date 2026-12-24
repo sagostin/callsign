@@ -379,7 +379,7 @@ func (s *Service) Prune() {
 func (s *Service) Recover() {
 	now := s.now()
 	s.DB.Model(&models.Backup{}).Where("status = ?", models.BackupRunning).
-		Updates(map[string]interface{}{"status": models.BackupFailed, "error": "stopped by a restart of the API", "finished_at": now})
+		Updates(map[string]interface{}{"status": models.BackupFailed, "error": "didn't finish: the API restarted while it ran (or this database was restored from a backup taken while it ran)", "finished_at": now})
 	matches, _ := filepath.Glob(filepath.Join(s.Dir, ".callsign-*"))
 	for _, m := range matches {
 		os.Remove(m)

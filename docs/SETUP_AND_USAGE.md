@@ -141,6 +141,39 @@ ACLs restrict SIP traffic by IP address. Managed at **System → ACLs**. Each AC
 - **Device Templates**: Create system-level provisioning templates. System → Provisioning Templates.
 - **Config Inspector**: Browse FreeSWITCH configuration files. System → Config Inspector.
 - **Security**: View and manage banned IPs (from fail2ban integration). System → Security.
+- **Backups**: Nightly system backups of the database and files, kept on the server. System → Backups. See [Backups and restore](#7-backups-and-restore).
+
+### 7. Backups and restore
+
+**Backups** (System → Backups) run nightly at 02:00 server time and keep the last 7, in `BACKUP_PATH` (default `/var/lib/callsign/backups`, in the API's storage volume). Each is one archive: the database, voicemail, faxes, call recordings (a switch on the page) and each tenant's audio. Download them from the page and keep copies off the server: a backup on the server is lost with it.
+
+**Backups don't contain `.env`.** Keep `ENCRYPTION_KEY`, `ENCRYPTION_SALT`, `JWT_SECRET` and the database password somewhere safe: a restore needs the same `ENCRYPTION_KEY` and `ENCRYPTION_SALT`, or stored secrets (connector keys, fax mailbox passwords, texting message text) can't be read.
+
+**Restoring**, onto a fresh install:
+
+1. Install CallSign as usual, with the old server's `ENCRYPTION_KEY` and `ENCRYPTION_SALT` in `.env`, and start it once so the database exists.
+2. Copy the archive into the backup folder, then stop the API (leave Postgres and FreeSWITCH running):
+
+   ```bash
+   docker cp callsign-20261224-020000.tar.zst callsign-api:/var/lib/callsign/backups/
+   docker compose stop api
+   ```
+
+3. Check the archive. This reads every file against its checksum, reads the database dump, and tries the key on the backup's secrets. Nothing changes:
+
+   ```bash
+   docker compose run --rm api ./callsign-api restore --dry-run /var/lib/callsign/backups/callsign-20261224-020000.tar.zst
+   ```
+
+4. Restore. It asks you to type `RESTORE` (or pass `--yes`). The database is replaced in one transaction, so on an error nothing changes; then the files are written back over the folders they came from:
+
+   ```bash
+   docker compose run --rm api ./callsign-api restore /var/lib/callsign/backups/callsign-20261224-020000.tar.zst
+   ```
+
+5. Start the API (`docker compose start api`). It rewrites FreeSWITCH's configuration from the restored database.
+
+The restore refuses while anything else is connected to the database (stop the API first; `--force` overrides). It replaces every table the backup has; a table the backup doesn't know is left, which is why a fresh install is the clean target. Files already on the server that the backup doesn't have are left too. Backups listed on the page whose archive isn't on this server say so.
 
 ---
 
