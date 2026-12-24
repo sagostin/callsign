@@ -34,6 +34,9 @@ func (h *Handler) ListExtensions(c *fiber.Ctx) error {
 	query := h.DB.Where("tenant_id = ?", middleware.GetTenantID(c))
 
 	// Search filter
+	if tag := c.Query("tag"); tag != "" {
+		query = models.WhereTag(query, tag)
+	}
 	if search := c.Query("search"); search != "" {
 		query = query.Where("extension LIKE ? OR effective_caller_id_name LIKE ?", "%"+search+"%", "%"+search+"%")
 	}
@@ -77,11 +80,13 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		VoicemailMailTo       string `json:"voicemail_mail_to"`
 		VoicemailEnabled      *bool  `json:"voicemail_enabled"`
 		// Call permissions, used when the extension has no profile.
-		TollAllow      string `json:"toll_allow"`
-		RecordInbound  bool   `json:"record_inbound"`
-		RecordOutbound bool   `json:"record_outbound"`
-		PortalDisabled bool   `json:"portal_disabled"`
-		MonitorCalls   bool   `json:"monitor_calls"`
+		TollAllow        string   `json:"toll_allow"`
+		RecordInbound    bool     `json:"record_inbound"`
+		RecordOutbound   bool     `json:"record_outbound"`
+		PortalDisabled   bool     `json:"portal_disabled"`
+		MonitorCalls     bool     `json:"monitor_calls"`
+		Tags             []string `json:"tags"`
+		ClassOfServiceID *uint    `json:"class_of_service_id"`
 	}
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "CreateExtension: Invalid request payload", h.reqFields(c, nil))
@@ -107,6 +112,16 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 	}
 	if input.ProfileID != nil && *input.ProfileID == 0 {
 		input.ProfileID = nil
+	}
+	tags, err := models.NormalizeTags(input.Tags)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if input.ClassOfServiceID != nil && *input.ClassOfServiceID == 0 {
+		input.ClassOfServiceID = nil
+	}
+	if msg := h.checkClassOfService(tenantID, input.ClassOfServiceID); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 	if input.ProfileID != nil {
 		var n int64
@@ -183,6 +198,8 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		DirectoryVisible:        true,
 		ProfileID:               input.ProfileID,
 		TollAllow:               input.TollAllow,
+		Tags:                    tags,
+		ClassOfServiceID:        input.ClassOfServiceID,
 		RecordInbound:           input.RecordInbound,
 		RecordOutbound:          input.RecordOutbound,
 		PortalDisabled:          input.PortalDisabled,
@@ -332,6 +349,10 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		PortalDisabled *bool   `json:"portal_disabled"`
 		MonitorCalls   *bool   `json:"monitor_calls"`
 
+		Tags *[]string `json:"tags"`
+		// class_of_service_id: null (or 0) removes it; missing keeps it.
+		ClassOfServiceID *uint `json:"class_of_service_id"`
+
 		// Follow me: on/off and the numbers it rings.
 		FollowMeEnabled      *bool                   `json:"follow_me_enabled"`
 		FollowMeDestinations *models.FollowMeTargets `json:"follow_me_destinations"`
@@ -345,6 +366,21 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	_ = json.Unmarshal(c.Body(), &keys)
 	if raw, ok := keys["profile_id"]; ok && string(raw) == "null" {
 		input.ProfileID = new(uint)
+	}
+	if raw, ok := keys["class_of_service_id"]; ok && string(raw) == "null" {
+		input.ClassOfServiceID = new(uint)
+	}
+	if input.ClassOfServiceID != nil && *input.ClassOfServiceID != 0 {
+		if msg := h.checkClassOfService(ext.TenantID, input.ClassOfServiceID); msg != "" {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
+		}
+	}
+	if input.Tags != nil {
+		tags, err := models.NormalizeTags(*input.Tags)
+		if err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
+		input.Tags = &tags
 	}
 	if input.ProfileID != nil && *input.ProfileID != 0 {
 		var n int64
@@ -452,6 +488,16 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	}
 	if input.TollAllow != nil {
 		ext.TollAllow = *input.TollAllow
+	}
+	if input.ClassOfServiceID != nil {
+		if *input.ClassOfServiceID == 0 {
+			ext.ClassOfServiceID = nil
+		} else {
+			ext.ClassOfServiceID = input.ClassOfServiceID
+		}
+	}
+	if input.Tags != nil {
+		ext.Tags = *input.Tags
 	}
 	if input.AccountCode != nil {
 		ext.AccountCode = strings.TrimSpace(*input.AccountCode)

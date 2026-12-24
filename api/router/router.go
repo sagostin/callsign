@@ -208,6 +208,14 @@ func (r *Router) Init() {
 		middleware.RequireScope("transcripts:write"), r.Handler.V1SummarizeVoicemail)
 	vmV1.Post("/voicemails/:id/transcribe", r.Handler.V1RequireModule(models.ModuleTranscription),
 		middleware.RequireScope("transcripts:write"), r.Handler.V1TranscribeVoicemail)
+	keyed.Get("/extensions", middleware.RequireScope("extensions:read"), r.Handler.V1ListExtensions)
+	keyed.Get("/extensions/:ext", middleware.RequireScope("extensions:read"), r.Handler.V1GetExtension)
+	keyed.Patch("/extensions/:ext", middleware.RequireScope("extensions:rename"), r.Handler.V1RenameExtension)
+	keyed.Post("/extensions/:ext/reset", r.Handler.V1ResetExtension) // checks the scopes its options need
+	keyed.Get("/voicemail/:mailbox", middleware.RequireScope("voicemail:manage"), r.Handler.V1GetMailbox)
+	keyed.Delete("/voicemail/:mailbox/messages", middleware.RequireScope("voicemail:manage"), r.Handler.V1ClearMailbox)
+	keyed.Put("/voicemail/:mailbox/pin", middleware.RequireScope("voicemail:manage"), r.Handler.V1SetMailboxPIN)
+	keyed.Delete("/voicemail/:mailbox/greeting", middleware.RequireScope("voicemail:manage"), r.Handler.V1ResetGreeting)
 	keyed.Post("/calls", middleware.RequireScope("calls:originate"), r.Handler.V1PlaceCall)
 	keyed.Get("/calls/:id", middleware.RequireScope("calls:originate"), r.Handler.V1GetCall)
 	schedV1 := keyed.Group("/extensions/:ext/scheduled-calls", r.Handler.V1RequireModule(models.ModuleScheduledCalls))
@@ -380,6 +388,8 @@ func (r *Router) Init() {
 	extensions.Put("/:ext/call-rules/:ruleId", r.Handler.UpdateCallHandlingRule)
 	extensions.Delete("/:ext/call-rules/:ruleId", r.Handler.DeleteCallHandlingRule)
 	extensions.Post("/:ext/call-rules/reorder", r.Handler.ReorderCallHandlingRules)
+
+	tenantScoped.Get("/classes-of-service", r.Handler.ListClassesOfService)
 
 	// Extension Profiles
 	extProfiles := tenantScoped.Group("/extension-profiles")
@@ -840,6 +850,9 @@ func (r *Router) Init() {
 	tenantAdmin := protected.Group("")
 	tenantAdmin.Use(r.Auth.RequireTenantAdmin())
 	tenantAdmin.Use(r.Tenant.RequireTenant())
+	tenantAdmin.Post("/classes-of-service", r.Handler.CreateClassOfService)
+	tenantAdmin.Put("/classes-of-service/:id", r.Handler.UpdateClassOfService)
+	tenantAdmin.Delete("/classes-of-service/:id", r.Handler.DeleteClassOfService)
 
 	// Tenant users management
 	users := tenantAdmin.Group("/users")

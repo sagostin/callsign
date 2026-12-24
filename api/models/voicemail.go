@@ -38,6 +38,9 @@ type VoicemailBox struct {
 	MaxMessages      *int   `json:"max_messages"`
 	MaxMessageSecs   *int   `json:"max_message_secs"`
 	SkipInstructions *bool  `json:"skip_instructions"`
+	// PinFromOwnEndpoint is voicemail.pin_from_own_endpoint for this box
+	// ("required" or "skip"); nil inherits.
+	PinFromOwnEndpoint *string `json:"pin_from_own_endpoint" gorm:"size:16"`
 
 	// Stats
 	NewMessages   int `json:"new_messages" gorm:"default:0"`

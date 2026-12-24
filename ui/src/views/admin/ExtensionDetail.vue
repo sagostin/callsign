@@ -117,6 +117,29 @@
         </div>
 
         <div class="card">
+          <h3>Tags and class of service</h3>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="ext-tags">Tags</label>
+              <input id="ext-tags" type="text" v-model="extension.tagsText" class="input-field" placeholder="room, floor-2"
+                spellcheck="false" aria-describedby="ext-tags-hint">
+              <span id="ext-tags-hint" class="help-text">Labels you choose, separated by commas. API keys can be limited to extensions with a tag, and the extension list filters by them.</span>
+            </div>
+            <div class="form-group">
+              <label for="ext-cos">Class of service</label>
+              <select id="ext-cos" v-model="extension.classOfServiceId" class="input-field" aria-describedby="ext-cos-hint">
+                <option :value="null">None: use the call permissions</option>
+                <option v-for="c in classesOfService" :key="c.id" :value="c.id">{{ c.name }}</option>
+              </select>
+              <span id="ext-cos-hint" class="help-text">
+                Decides the outside calls this extension may make, over its profile and its own call permissions.
+                <router-link to="/admin/classes-of-service">Manage classes of service</router-link>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
           <h3>Billing</h3>
           <div class="form-grid">
             <div class="form-group">
@@ -137,6 +160,9 @@
             <option v-for="p in profiles" :key="p.id" :value="p.id">{{ p.name }}</option>
           </select>
           
+          <p v-if="currentClass" class="help-text cos-note">
+            Outside calls follow the class of service <strong>{{ currentClass.name }}</strong>, not the settings below.
+          </p>
           <div class="profile-preview" v-if="currentProfile">
             <div class="profile-icon" :style="{ background: currentProfile.color }">
               {{ currentProfile.name.charAt(0) }}
@@ -638,7 +664,7 @@ import InheritedSettings from '@/components/settings/InheritedSettings.vue'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'
 import ExtensionEndpoints from '../../components/features/ExtensionEndpoints.vue'
 import CallHandlingRules from '../../components/common/CallHandlingRules.vue'
-import { extensionsAPI, extensionProfilesAPI, usersAPI, numbersAPI, voicemailAPI, tenantSettingsAPI } from '@/services/api'
+import { extensionsAPI, extensionProfilesAPI, classesOfServiceAPI, usersAPI, numbersAPI, voicemailAPI, tenantSettingsAPI } from '@/services/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -651,6 +677,7 @@ const MAILBOX_FIELDS = {
   max_message_secs: 'max_message_secs',
   skip_instructions: 'skip_instructions',
   email_attach_audio: 'attach_file',
+  pin_from_own_endpoint: 'pin_from_own_endpoint',
 }
 const extSettings = useInheritedSettings(
   () => tenantSettingsAPI.extensionSettings(extension.value.ext),
@@ -710,11 +737,25 @@ const extension = ref({
   outboundNumber: '',
   emergencyNumber: '',
   accountCode: '',
+  tagsText: '',
+  classOfServiceId: null,
   status: 'Offline',
   enabled: true,
   device: null,
   lastCall: '—'
 })
+
+const classesOfService = ref([])
+const currentClass = computed(() => classesOfService.value.find(c => c.id === extension.value.classOfServiceId))
+async function fetchClassesOfService() {
+  try {
+    const res = await classesOfServiceAPI.list()
+    classesOfService.value = res.data || []
+  } catch (error) {
+    console.error('Failed to load classes of service', error)
+  }
+}
+const tagList = (text) => (text || '').split(',').map(t => t.trim().toLowerCase().replace(/\s+/g, '-')).filter(Boolean)
 
 const currentProfile = computed(() => {
   return profiles.value.find(p => p.id === extension.value.profileId)
@@ -823,6 +864,7 @@ const drop = (index) => {
 // Fetch data on mount
 onMounted(async () => {
   loadCallerIDChoices()
+  fetchClassesOfService()
   await fetchProfiles()
   if (!isNew.value) {
     await fetchExtension()
@@ -896,6 +938,8 @@ async function fetchExtension() {
       outboundNumber: ext.outbound_caller_id_number || '',
       emergencyNumber: ext.emergency_caller_id_number || '',
       accountCode: ext.account_code || '',
+      tagsText: (ext.tags || []).join(', '),
+      classOfServiceId: ext.class_of_service_id || null,
 
       status: ext.registered ? 'Online' : 'Offline',
       enabled: ext.enabled !== false,
@@ -995,6 +1039,8 @@ async function saveExtension() {
       outbound_caller_id_number: extension.value.outboundNumber.replace(/[\s().-]/g, ''),
       emergency_caller_id_number: extension.value.emergencyNumber.replace(/[\s().-]/g, ''),
       account_code: extension.value.accountCode,
+      tags: tagList(extension.value.tagsText),
+      class_of_service_id: extension.value.classOfServiceId || null,
       // A profile decides permissions; the extension's own apply without one.
       ...(extension.value.profileId ? {} : permissionPayload())
     }
@@ -1352,6 +1398,7 @@ label {
 }
 
 /* Profile Card */
+.cos-note { margin: 8px 0 0; }
 .profile-card select {
   margin-bottom: var(--spacing-md);
 }

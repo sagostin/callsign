@@ -34,7 +34,7 @@ func keyOriginateLimits(c *fiber.Ctx) callrequest.Limits {
 		return callrequest.Limits{MaxConcurrent: 1} // unreadable limits: the least
 	}
 	l := cons.OriginateLimitsOf()
-	return callrequest.Limits{AllowExternal: l.AllowExternal, MaxConcurrent: l.MaxConcurrent}
+	return callrequest.Limits{AllowExternal: l.AllowExternal, MaxConcurrent: l.MaxConcurrent, ExtensionTags: keyExtensionTags(c)}
 }
 
 func (h *Handler) callDialer() callrequest.Dialer {

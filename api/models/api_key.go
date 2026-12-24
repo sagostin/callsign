@@ -39,8 +39,16 @@ type APIKey struct {
 type APIKeyConstraints struct {
 	// FaxBoxes limits the fax scopes to these boxes (none: every box).
 	FaxBoxes []uint `json:"fax_boxes,omitempty"`
+	// Extensions limits the extensions a key may act on (none: all).
+	Extensions *ExtensionLimits `json:"extensions,omitempty"`
 	// Originate limits POST /v1/calls (none: the defaults).
 	Originate *OriginateLimits `json:"originate,omitempty"`
+}
+
+// ExtensionLimits pick the extensions a key may act on.
+type ExtensionLimits struct {
+	// Tags: only extensions with one of these tags.
+	Tags []string `json:"tags,omitempty"`
 }
 
 // OriginateLimits bound the calls a key may place.

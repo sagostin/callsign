@@ -56,6 +56,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&Extension{},
 		&ExtensionSetting{},
 		&ExtensionProfile{},
+		&ClassOfService{},
 
 		// SIP/Sofia models
 		&SIPProfile{},

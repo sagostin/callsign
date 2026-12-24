@@ -7,7 +7,7 @@
   },
   "servers": [{ "url": "/api/v1" }],
   "security": [{ "apiKey": [] }],
-  "tags": [{ "name": "Faxes" }, { "name": "Voicemail" }, { "name": "Call recordings" }, { "name": "Scheduled calls" }, { "name": "Calls" }],
+  "tags": [{ "name": "Faxes" }, { "name": "Voicemail" }, { "name": "Call recordings" }, { "name": "Scheduled calls" }, { "name": "Calls" }, { "name": "Extensions" }],
   "paths": {
     "/fax-boxes": {
       "get": {
@@ -352,6 +352,234 @@
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
+    },
+    "/extensions": {
+      "get": {
+        "tags": ["Extensions"],
+        "summary": "List extensions",
+        "description": "By number. Limited to the key's `extensions.tags`, if it has any (403 `out_of_scope` otherwise). Needs `extensions:read`.",
+        "operationId": "listExtensions",
+        "parameters": [
+          {
+            "name": "tag",
+            "in": "query",
+            "schema": { "type": "string" },
+            "description": "Only extensions with this tag"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Extensions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/Extension" } } }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/extensions/{ext}": {
+      "get": {
+        "tags": ["Extensions"],
+        "summary": "Get an extension",
+        "description": "Limited to the key's `extensions.tags`, if it has any (403 `out_of_scope` otherwise). Needs `extensions:read`.",
+        "operationId": "getExtension",
+        "parameters": [{ "$ref": "#/components/parameters/Extension" }],
+        "responses": {
+          "200": {
+            "description": "The extension",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Extension" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "patch": {
+        "tags": ["Extensions"],
+        "summary": "Rename an extension",
+        "description": "Directory and caller ID name only; raises `extension.updated`. Needs `extensions:rename`.",
+        "operationId": "renameExtension",
+        "parameters": [{ "$ref": "#/components/parameters/Extension" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "display_name": { "type": "string", "maxLength": 60 },
+                  "caller_id_name": { "type": "string", "maxLength": 60 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The extension",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Extension" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/extensions/{ext}/reset": {
+      "post": {
+        "tags": ["Extensions"],
+        "summary": "Reset an extension",
+        "description": "Clears and sets what the body chooses, in one call (a check-out or check-in, a hot desk handed over). Needs every scope its options touch: `voicemail:manage` (clear_voicemail, reset_greeting, pin), `extensions:state` (clear_forward, clear_dnd, class_of_service), `schedules:write` (cancel_scheduled_calls), `extensions:rename` (names). Everything is checked before anything changes. Raises one `extension.reset` listing what changed; a generated PIN is in the reply only.",
+        "operationId": "resetExtension",
+        "parameters": [{ "$ref": "#/components/parameters/Extension" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ExtensionReset" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "What changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "changed": { "type": "array", "items": { "type": "string" } },
+                    "pin": { "type": "string", "description": "Only with pin.generate" },
+                    "messages_deleted": { "type": "integer" },
+                    "scheduled_calls_cancelled": { "type": "integer" },
+                    "extension": { "$ref": "#/components/schemas/Extension" }
+                  }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/voicemail/{mailbox}": {
+      "get": {
+        "tags": ["Voicemail"],
+        "summary": "Mailbox status",
+        "description": "Counts, whether a PIN and a custom greeting are set, the last message time. Needs `voicemail:manage`.",
+        "operationId": "getMailbox",
+        "parameters": [
+          {
+            "name": "mailbox",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "The mailbox, which is its extension number"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "mailbox": { "type": "string" },
+                    "enabled": { "type": "boolean" },
+                    "new_messages": { "type": "integer" },
+                    "saved_messages": { "type": "integer" },
+                    "pin_set": { "type": "boolean" },
+                    "custom_greeting": { "type": "boolean" },
+                    "last_message_at": { "type": ["string", "null"], "format": "date-time" }
+                  }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/voicemail/{mailbox}/messages": {
+      "delete": {
+        "tags": ["Voicemail"],
+        "summary": "Delete all messages",
+        "description": "Files, transcripts and summaries too; the message lamp goes out. Needs `voicemail:manage`.",
+        "operationId": "clearMailbox",
+        "parameters": [
+          {
+            "name": "mailbox",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "The mailbox, which is its extension number"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many",
+            "content": {
+              "application/json": { "schema": { "type": "object", "properties": { "deleted": { "type": "integer" } } } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/voicemail/{mailbox}/pin": {
+      "put": {
+        "tags": ["Voicemail"],
+        "summary": "Set the PIN",
+        "description": "One of `pin`, `generate` or `clear`. A PIN is digits, at least the tenant's shortest PIN, not all one digit or a run (123456). A generated PIN (at least 6 digits) is returned this once. With no PIN the mailbox opens only from its own phone. Needs `voicemail:manage`.",
+        "operationId": "setMailboxPin",
+        "parameters": [
+          {
+            "name": "mailbox",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "The mailbox, which is its extension number"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PinChange" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Set",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object", "properties": { "pin_set": { "type": "boolean" }, "pin": { "type": "string" } } }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/voicemail/{mailbox}/greeting": {
+      "delete": {
+        "tags": ["Voicemail"],
+        "summary": "Reset the greeting",
+        "description": "Back to the default greeting. Needs `voicemail:manage`.",
+        "operationId": "resetGreeting",
+        "parameters": [
+          {
+            "name": "mailbox",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "The mailbox, which is its extension number"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whether there was one",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "reset": { "type": "boolean" } } } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
     }
   },
   "components": {
@@ -661,6 +889,45 @@
           "answered_at": { "type": ["string", "null"], "format": "date-time" },
           "ended_at": { "type": ["string", "null"], "format": "date-time" },
           "duration_s": { "type": "integer" }
+        }
+      },
+      "Extension": {
+        "type": "object",
+        "properties": {
+          "extension": { "type": "string" },
+          "display_name": { "type": "string" },
+          "caller_id_name": { "type": "string" },
+          "enabled": { "type": "boolean" },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "class_of_service": { "type": ["string", "null"], "description": "Its class of service key" },
+          "do_not_disturb": { "type": "boolean" },
+          "forwarding": { "type": "boolean", "description": "Any forwarding or follow me on" },
+          "voicemail": { "type": "boolean" }
+        }
+      },
+      "PinChange": {
+        "type": "object",
+        "properties": {
+          "pin": { "type": "string", "pattern": "^[0-9]{1,12}$" },
+          "generate": { "type": "boolean" },
+          "clear": { "type": "boolean" }
+        }
+      },
+      "ExtensionReset": {
+        "type": "object",
+        "properties": {
+          "clear_voicemail": { "type": "boolean" },
+          "reset_greeting": { "type": "boolean" },
+          "pin": {
+            "type": "object",
+            "properties": { "value": { "type": "string" }, "generate": { "type": "boolean" }, "clear": { "type": "boolean" } }
+          },
+          "clear_forward": { "type": "boolean", "description": "Every forward and follow me off, numbers cleared" },
+          "clear_dnd": { "type": "boolean" },
+          "cancel_scheduled_calls": { "type": "boolean" },
+          "display_name": { "type": "string" },
+          "caller_id_name": { "type": "string" },
+          "class_of_service": { "type": "string", "description": "A class of service key; \"\" removes it" }
         }
       }
     }

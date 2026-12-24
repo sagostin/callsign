@@ -107,6 +107,7 @@ const (
 	SetVMEmailAttach     = "email_attach_audio"
 	SetVMDeleteAfterMail = "email_delete_after"
 	SetVMSkipInstruction = "skip_instructions"
+	SetVMPinFromOwn      = "pin_from_own_endpoint"
 	SetCHRingTimeout     = "ring_timeout"
 
 	SetTRVoicemailMode   = "voicemail_mode"
@@ -122,6 +123,12 @@ const (
 )
 
 // Transcription modes (SPEECH_PROVIDERS_DESIGN.md section 10.1).
+// Values of voicemail.pin_from_own_endpoint.
+const (
+	PinFromOwnRequired = "required"
+	PinFromOwnSkip     = "skip"
+)
+
 const (
 	TranscribeOff       = "off"
 	TranscribeOnDemand  = "on_demand"
@@ -161,6 +168,10 @@ var settingRegistry = []SettingDef{
 	{Module: ModuleVoicemail, Key: SetVMPinMinLength, Group: "Security", Label: "Shortest PIN",
 		Help: "Checked when a mailbox PIN is set or changed. 0 allows any length.", Type: SettingInt, Default: 4,
 		Min: intp(0), Max: intp(12), Unit: "digits", Lowest: SettingScopeTenant},
+	{Module: ModuleVoicemail, Key: SetVMPinFromOwn, Group: "Security", Label: "PIN from the mailbox's own phone",
+		Help: "Skip lets the mailbox's own phone or app (signed in as its extension) open it without the PIN, where the voicemail feature code also allows that. Any other phone, an outside line or an IVR still needs the PIN.",
+		Type: SettingChoice, Default: PinFromOwnRequired, Lowest: SettingScopeExtension,
+		Options: []SettingOption{{PinFromOwnRequired, "Always ask"}, {PinFromOwnSkip, "Skip"}}},
 	{Module: ModuleVoicemail, Key: SetVMEmailNotify, Group: "Email", Label: "Email new messages",
 		Help: "Send an email for each new message to the mailbox's address, or its user's.", Type: SettingBool, Default: true, Lowest: SettingScopeTenant},
 	{Module: ModuleVoicemail, Key: SetVMEmailAttach, Group: "Email", Label: "Attach the recording",
@@ -612,6 +623,9 @@ type VoicemailSettings struct {
 	EmailNotify      bool
 	EmailAttach      bool
 	DeleteAfterEmail bool
+	// SkipPINFromOwn: the mailbox's own phone may open it without the PIN
+	// (if the feature code allows it too).
+	SkipPINFromOwn bool
 }
 
 // BoxOverrides returns a mailbox's own (extension-scope) values.
@@ -629,6 +643,9 @@ func BoxOverrides(b *VoicemailBox) map[string]interface{} {
 	}
 	if b.AttachFile != nil {
 		m[v+SetVMEmailAttach] = *b.AttachFile
+	}
+	if b.PinFromOwnEndpoint != nil {
+		m[v+SetVMPinFromOwn] = *b.PinFromOwnEndpoint
 	}
 	return m
 }
@@ -661,6 +678,7 @@ func (tl *SettingLayers) Voicemail(b *VoicemailBox) VoicemailSettings {
 		EmailNotify:      settingBool(l, vm, SetVMEmailNotify),
 		EmailAttach:      settingBool(l, vm, SetVMEmailAttach),
 		DeleteAfterEmail: settingBool(l, vm, SetVMDeleteAfterMail),
+		SkipPINFromOwn:   settingString(l, vm, SetVMPinFromOwn) == PinFromOwnSkip,
 	}
 }
 
@@ -754,6 +772,9 @@ func RunOnce(db *gorm.DB, name string, fn func(tx *gorm.DB) error) error {
 // extension's own setting. Mailboxes were created with 300 seconds by the
 // API and 180 was the engine's fallback, so both count as defaults.
 func MigrateInheritedSettings(db *gorm.DB) error {
+	if err := migratePinFromOwn(db); err != nil {
+		return err
+	}
 	return RunOnce(db, "settings_inherit_columns_v1", func(tx *gorm.DB) error {
 		for _, q := range []string{
 			"UPDATE voicemail_boxes SET max_messages = NULL WHERE max_messages IN (0, 50)",
@@ -763,6 +784,36 @@ func MigrateInheritedSettings(db *gorm.DB) error {
 			"UPDATE extensions SET call_timeout = NULL WHERE call_timeout IN (0, 30)",
 		} {
 			if err := tx.Exec(q).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// migratePinFromOwn keeps the PIN skip where it already worked: before
+// voicemail.pin_from_own_endpoint, a feature code set to "skip_own" was
+// enough. A tenant with such a code gets the setting at "skip", once; a
+// system-wide code sets it for the system.
+func migratePinFromOwn(db *gorm.DB) error {
+	return RunOnce(db, "vm_pin_from_own_v1", func(tx *gorm.DB) error {
+		if !tx.Migrator().HasTable(&FeatureCode{}) {
+			return nil // nothing to carry over
+		}
+		var codes []FeatureCode
+		if err := tx.Select("tenant_id", "params").Find(&codes).Error; err != nil {
+			return err
+		}
+		b, _ := json.Marshal(PinFromOwnSkip)
+		for _, fc := range codes {
+			if fc.Params["pin"] != "skip_own" {
+				continue
+			}
+			row := SettingValue{Scope: SettingScopeSystem, Module: ModuleVoicemail, Key: SetVMPinFromOwn, Value: string(b)}
+			if fc.TenantID != nil && *fc.TenantID != 0 {
+				row.Scope, row.ScopeID = SettingScopeTenant, *fc.TenantID
+			}
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
 				return err
 			}
 		}

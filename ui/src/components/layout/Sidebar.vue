@@ -148,6 +148,10 @@
             <UsersIcon class="nav-icon" />
             <span class="nav-label">Extension Profiles</span>
           </router-link>
+          <router-link to="/admin/classes-of-service" class="nav-item sub-item" :title="isCollapsed ? 'Classes of Service' : ''">
+            <PhoneOutgoingIcon class="nav-icon" />
+            <span class="nav-label">Classes of Service</span>
+          </router-link>
         </div>
 
         <div class="nav-section">
@@ -440,7 +444,8 @@ import {
   Download as DownloadIcon, Volume2 as VolumeIcon, FileAudio as FileAudioIcon,
   Shield as ShieldIcon, Settings as SettingsIcon, Search as SearchIcon, Container as ContainerIcon,
   AlarmClock, Sparkles, Activity, ClipboardList,
-  MessageCircle as MessageCircleIcon, MapPin as MapPinIcon, Smartphone as SmartphoneIcon
+  MessageCircle as MessageCircleIcon, MapPin as MapPinIcon, Smartphone as SmartphoneIcon,
+  PhoneOutgoing as PhoneOutgoingIcon
 } from 'lucide-vue-next'
 
 const props = defineProps({

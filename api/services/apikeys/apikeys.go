@@ -32,6 +32,10 @@ type Scope struct {
 var Scopes = []Scope{
 	{Key: "faxes:send", Label: "Send faxes", Help: "Send faxes from the tenant's fax boxes and cancel them."},
 	{Key: "faxes:read", Label: "Read faxes", Help: "List fax boxes, and read sent and received faxes and their documents."},
+	{Key: "extensions:read", Label: "Read extensions", Help: "List extensions and read their name, tags, class of service, do not disturb and forwarding."},
+	{Key: "extensions:rename", Label: "Rename extensions", Help: "Change an extension's directory and caller ID name, and nothing else."},
+	{Key: "extensions:state", Label: "Change extension state", Help: "Turn do not disturb and forwarding off, and change an extension's class of service (the calls it may make)."},
+	{Key: "voicemail:manage", Label: "Manage voicemail", Help: "Read a mailbox's status, delete all its messages, set or clear its PIN and reset its greeting."},
 	{Key: "voicemail:read", Label: "Read voicemail", Help: "Download voicemail recordings (the audio link in voicemail.received events) and read their transcripts."},
 	{Key: "recordings:read", Label: "Read call recordings", Help: "Download call recordings and read their transcripts (the recording_id in recording.transcribed events)."},
 	{Key: "schedules:read", Label: "Read scheduled calls", Help: "List an extension's wake-up, reminder and check-in calls and how they went."},

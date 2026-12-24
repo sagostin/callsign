@@ -158,6 +158,13 @@ export const extensionsAPI = {
 // =====================
 // Extension Profiles API
 // =====================
+export const classesOfServiceAPI = {
+    list: () => api.get('/classes-of-service'),
+    create: (data) => api.post('/classes-of-service', data),
+    update: (id, data) => api.put(`/classes-of-service/${id}`, data),
+    delete: (id) => api.delete(`/classes-of-service/${id}`),
+}
+
 export const extensionProfilesAPI = {
     list: () => api.get('/extension-profiles'),
     get: (id) => api.get(`/extension-profiles/${id}`),
