@@ -48,7 +48,8 @@ func TestWakeupNextRun(t *testing.T) {
 }
 
 func TestWakeupValidate(t *testing.T) {
-	ok := WakeupCall{Extension: "101", Time: "07:00", Recurrence: WakeupDaily, Status: WakeupPending}
+	ok := WakeupCall{Extension: "101", Time: "07:00", Recurrence: WakeupDaily, Status: WakeupPending, Purpose: PurposeWakeup,
+		Confirm: true, SnoozeMin: 9, Retries: 2, RetryMin: 5}
 	if err := ok.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +57,11 @@ func TestWakeupValidate(t *testing.T) {
 		{Time: "07:00", Recurrence: WakeupOnce, Status: WakeupPending},
 		{Extension: "101", Time: "7am", Recurrence: WakeupOnce, Status: WakeupPending},
 		{Extension: "101", Time: "07:00", Recurrence: "hourly", Status: WakeupPending},
-		{Extension: "101", Time: "07:00", Recurrence: WakeupOnce, Status: "ringing"},
+		{Extension: "101", Time: "07:00", Recurrence: WakeupOnce, Status: "sleeping", Purpose: PurposeWakeup},
+		{Extension: "101", Time: "07:00", Recurrence: WakeupOnce, Status: WakeupPending, Purpose: "alarm"},
+		{Extension: "101", Time: "07:00", Recurrence: WakeupOnce, Status: WakeupPending, Purpose: PurposeWakeup, Retries: 9, RetryMin: 5},
+		{Extension: "101", Time: "07:00", Recurrence: WakeupOnce, Status: WakeupPending, Purpose: PurposeWakeup, Retries: 1},
+		{Extension: "101", Time: "07:00", Recurrence: WakeupOnce, Status: WakeupPending, Purpose: PurposeWakeup, SnoozeMin: 90},
 	} {
 		if bad.Validate() == nil {
 			t.Errorf("expected error for %+v", bad)

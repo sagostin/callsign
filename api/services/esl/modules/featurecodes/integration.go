@@ -83,15 +83,21 @@ func requestData(ctx *ExecutionContext, collected map[string]string) RequestData
 }
 
 // spokenFile is a playable file of text, for prompts that read digits:
-// Flite's cached rendering, or text spoken now and a short silence.
+// the speech cache's rendering, or FreeSWITCH's own tts:// file, which a
+// keypress interrupts like any recording (speak can't be interrupted, so
+// digits pressed while it talks were lost). Quoted, since read splits its
+// arguments on spaces.
 func (ctx *ExecutionContext) spokenFile(text string) string {
 	if m := ctx.Service.Manager(); m != nil && m.TTS != nil {
 		if f := m.TTS.PlaybackCommand(text, "flite", "kal"); f != "" {
 			return f
 		}
 	}
-	ctx.Conn.Execute("speak", "flite|kal|"+spokenText(text), true)
-	return "silence_stream://250"
+	return ttsFile(text)
+}
+
+func ttsFile(text string) string {
+	return "'tts://flite|kal|" + strings.ReplaceAll(spokenText(text), "'", "") + "'"
 }
 
 // finishRequest tells the caller how it went: the code's text, or a tone.

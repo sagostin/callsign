@@ -38,6 +38,9 @@ const (
 	// system's speech provider. Off unless a plan or tenant turns it on,
 	// because audio leaves the PBX.
 	ModuleTranscription ModuleKey = "transcription"
+	// ModuleScheduledCalls rings extensions at set times: wake-up calls,
+	// reminders, check-ins.
+	ModuleScheduledCalls ModuleKey = "scheduled_calls"
 )
 
 // ModuleDef describes one capability module.
@@ -134,6 +137,17 @@ var moduleRegistry = []ModuleDef{
 			"The Transcribe buttons and API return \"module disabled\"",
 		},
 		Default: false,
+	},
+	{
+		Key:         ModuleScheduledCalls,
+		Label:       "Scheduled calls",
+		Description: "Wake-up, reminder and check-in calls that ring an extension at a set time, set from the portal, the API or the phone.",
+		Effects: []string{
+			"Scheduled calls can't be set from the portal, the API or the wake-up feature code",
+			"Calls already set still ring",
+		},
+		Default:           true,
+		FeatureCodeModule: FCModuleWakeup,
 	},
 }
 

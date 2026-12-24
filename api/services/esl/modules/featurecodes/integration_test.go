@@ -49,3 +49,9 @@ func TestSpokenText(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestTTSFile(t *testing.T) {
+	if got := ttsFile("I'll call | you\nback"); got != "'tts://flite|kal|Ill call you back'" {
+		t.Errorf("got %q", got)
+	}
+}

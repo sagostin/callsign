@@ -161,30 +161,3 @@ func (h *Handler) CheckOutGuest(c *fiber.Ctx) error {
 
 	return c.JSON(fiber.Map{"data": room, "message": "Guest checked out"})
 }
-
-// ScheduleWakeupCall sets or clears a wakeup call for a room
-func (h *Handler) ScheduleWakeupCall(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	id := c.Params("id")
-
-	var room models.HotelRoom
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&room).Error; err != nil {
-		h.logWarn("HOSPITALITY", "ScheduleWakeupCall: Room not found", h.reqFields(c, nil))
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Room not found"})
-	}
-
-	var req struct {
-		Enabled    bool       `json:"enabled"`
-		WakeupTime *time.Time `json:"wakeup_time"`
-	}
-	if err := c.BodyParser(&req); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	room.WakeupEnabled = req.Enabled
-	room.WakeupTime = req.WakeupTime
-
-	h.DB.Save(&room)
-
-	return c.JSON(fiber.Map{"data": room, "message": "Wakeup call updated"})
-}

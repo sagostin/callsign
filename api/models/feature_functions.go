@@ -81,6 +81,7 @@ const (
 	FnMonitorListen    = "monitor.listen"
 	FnMonitorWhisper   = "monitor.whisper"
 	FnMonitorBarge     = "monitor.barge"
+	FnScheduleWakeup   = "schedule.wakeup"
 	FnHotDeskLogin     = "hot_desk.login"
 	FnHotDeskLogout    = "hot_desk.logout"
 	FnConferenceJoin   = "conference.join"
@@ -375,6 +376,17 @@ var featureFunctions = []FeatureFunction{
 					{Value: "either", Label: "First or last name"},
 					{Value: "last", Label: "Last name"},
 					{Value: "first", Label: "First name"},
+				}},
+		},
+	},
+	{
+		Key: FnScheduleWakeup, Module: ModuleScheduledCalls, Action: FCActionWakeup,
+		Label: "Wake-up call", Description: "The caller enters a time as four digits (24-hour clock), hears it read back and presses 1 to set it. Dialled again, it says the call already set and offers to keep, change or cancel it. Rings the extension the phone is signed in as.",
+		Params: []FunctionParam{
+			{Key: "confirm", Label: "When it rings", Type: ParamEnum, Default: "yes",
+				Options: []ParamOption{
+					{Value: "yes", Label: "Press 1 to confirm, 2 to snooze", Help: "Tries twice more, 5 minutes apart, until someone presses 1."},
+					{Value: "no", Label: "Just play the message"},
 				}},
 		},
 	},
@@ -768,6 +780,8 @@ func (fc *FeatureCode) TypedFunction() (string, FeatureParams) {
 		return FnQueueLogout, FeatureParams{}
 	case FCActionDirectory:
 		return FnDirectory, FeatureParams{"search_by": "either"}
+	case FCActionWakeup:
+		return FnScheduleWakeup, FeatureParams{"confirm": "yes"}
 	case FCActionQueueToggle:
 		return FnQueueToggle, FeatureParams{"mode": mode("", "")}
 	case FCActionSpeedDial:
