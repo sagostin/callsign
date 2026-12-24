@@ -80,3 +80,25 @@ func answerScheduledCall(ctx *ExecutionContext, token string) {
 	}
 	wakeup.Finish(ctx.DB, &w, models.OutcomeAnswered, "answered, but not confirmed", time.Now())
 }
+
+// answerMessageCall plays a call request's message (POST /v1/calls with
+// on_answer and no "to") to whoever answered.
+func answerMessageCall(ctx *ExecutionContext, token string) {
+	var cr models.CallRequest
+	if ctx.DB.Where("uuid = ? AND tenant_id = ?", token, ctx.TenantID).First(&cr).Error != nil {
+		log.WithField("uuid", ctx.UUID).Warn("Call request: answered, but no request matches it")
+		return
+	}
+	// Twice: a phone that answers by itself may miss the start.
+	for i := 0; i < 2; i++ {
+		ctx.Conn.Execute("sleep", "600", true)
+		if ctx.hungUp() {
+			return
+		}
+		if f := models.ResolveIVRAudio(ctx.DB, ctx.TenantID, cr.Play); f != "" {
+			ctx.Conn.Execute("playback", f, true)
+		} else {
+			ctx.sayText(cr.Say)
+		}
+	}
+}

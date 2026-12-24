@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -52,6 +53,9 @@ func (h *Handler) applyAPIKey(tenantID uint, in *apiKeyInput, key *models.APIKey
 		if int(found) != n {
 			return "Choose fax boxes of this tenant"
 		}
+	}
+	if o := in.Constraints.Originate; o != nil && (o.MaxConcurrent < 0 || o.MaxConcurrent > models.MaxConcurrentCallsLimit) {
+		return fmt.Sprintf("Calls at once must be 1 to %d", models.MaxConcurrentCallsLimit)
 	}
 	cons, _ := json.Marshal(in.Constraints)
 	key.Name, key.Scopes, key.AllowedIPs, key.ExpiresAt = in.Name, scopes, ips, in.ExpiresAt

@@ -86,8 +86,12 @@
           </div>
 
           <div class="call-actions">
-            <button class="action-btn" @click.stop="makeCall(call.number)" title="Call">
+            <button class="action-btn" @click.stop="makeCall(call.number)" title="Call from this browser" aria-label="Call from this browser">
               <PhoneIcon class="icon-sm" />
+            </button>
+            <button class="action-btn" @click.stop="ringMyPhone(call.number)" :disabled="ringing === call.number"
+              title="Ring my desk phone, then connect" aria-label="Ring my desk phone, then connect">
+              <PhoneForwardedIcon class="icon-sm" />
             </button>
             <button class="action-btn" @click.stop="sendMessage(call.number)" title="Message">
               <MessageSquareIcon class="icon-sm" />
@@ -162,11 +166,13 @@ import {
   PhoneOutgoing as PhoneOutgoingIcon, PhoneMissed as PhoneMissedIcon,
   PhoneOff as PhoneOffIcon, Search as SearchIcon,
   MessageSquare as MessageSquareIcon, UserPlus as UserPlusIcon,
-  X as XIcon, Play as PlayIcon
+  X as XIcon, Play as PlayIcon, PhoneForwarded as PhoneForwardedIcon
 } from 'lucide-vue-next'
 import { extensionPortalAPI, contactsAPI, recordingsAPI } from '../../services/api'
+import { useClickToCall } from '../../composables/useClickToCall'
 
 const router = useRouter()
+const { ringMyPhone, ringing } = useClickToCall()
 const searchQuery = ref('')
 const activeFilter = ref('all')
 const dateFilter = ref('')
@@ -360,6 +366,7 @@ const addToContacts = async (call) => {
 
 .action-btn { width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--border-color); background: white; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--text-muted); transition: all 0.15s; }
 .action-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
+.action-btn:disabled { opacity: 0.5; cursor: progress; }
 
 .empty-state { text-align: center; padding: 48px; color: var(--text-muted); }
 .empty-icon { width: 48px; height: 48px; opacity: 0.3; margin-bottom: 16px; }

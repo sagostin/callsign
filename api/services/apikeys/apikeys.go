@@ -36,6 +36,7 @@ var Scopes = []Scope{
 	{Key: "recordings:read", Label: "Read call recordings", Help: "Download call recordings and read their transcripts (the recording_id in recording.transcribed events)."},
 	{Key: "schedules:read", Label: "Read scheduled calls", Help: "List an extension's wake-up, reminder and check-in calls and how they went."},
 	{Key: "schedules:write", Label: "Set scheduled calls", Help: "Set and cancel wake-up, reminder and check-in calls for the tenant's extensions."},
+	{Key: "calls:originate", Label: "Place calls", Help: "Ring an extension and connect it to another extension (or, if allowed, a number), or play it a message. The extension's call permissions still apply."},
 	{Key: "transcripts:write", Label: "Ask for transcripts", Help: "Ask for a voicemail message or call recording to be transcribed by the system's speech provider."},
 }
 

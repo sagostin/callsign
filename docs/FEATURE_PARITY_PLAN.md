@@ -285,7 +285,7 @@ Status here is from a quick code search, so treat "?" as *verify*:
 | Distinctive ringing | 🟡 | `alert_info` referenced; needs per ring group / DID / caller rules in the UI |
 | Day/night toggle | 🟡 | Call flows / toggles (see above) |
 | On-call voicemail notification | ❌ | Voicemail setting: notify a rotation/number by call or SMS on new message |
-| PC-to-desk-phone call control | 🟡 | Originate via device dial (now tenant-scoped); needs click-to-call UI from contacts/history |
+| PC-to-desk-phone call control | ✅ | Click-to-call from call history and contacts rings the user's own phone, then connects through the dialplan (call permissions apply); `POST /v1/calls` for integrations. Still to do: `call.*` progress events |
 | Scriptable call flow | ✅ | IVR flow engine (conditions, variables, web requests, SMS) |
 | Pre-built chatbot | ❌ | Out of scope for now |
 | Session/user-based licensing | 🔲 | `TenantProfile` limits are the hook; must be enforced first |

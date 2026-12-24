@@ -7,7 +7,7 @@
   },
   "servers": [{ "url": "/api/v1" }],
   "security": [{ "apiKey": [] }],
-  "tags": [{ "name": "Faxes" }, { "name": "Voicemail" }, { "name": "Call recordings" }, { "name": "Scheduled calls" }],
+  "tags": [{ "name": "Faxes" }, { "name": "Voicemail" }, { "name": "Call recordings" }, { "name": "Scheduled calls" }, { "name": "Calls" }],
   "paths": {
     "/fax-boxes": {
       "get": {
@@ -316,6 +316,42 @@
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
+    },
+    "/calls": {
+      "post": {
+        "tags": ["Calls"],
+        "summary": "Place a call",
+        "description": "Rings `from` (one of the tenant's extensions). When it answers, the call goes to `to` through the tenant's dialplan, so outbound routes and the extension's call permissions apply; with no `to`, `on_answer` plays or says a message instead. `to.type` `number` needs the key's `originate.allow_external`. A key has at most `originate.max_concurrent` calls under way (default 4). 202 with the call; poll GET /calls/{id}. Needs `calls:originate`.",
+        "operationId": "placeCall",
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewCall" } } }
+        },
+        "responses": {
+          "202": {
+            "description": "Ringing",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Call" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/calls/{id}": {
+      "get": {
+        "tags": ["Calls"],
+        "summary": "Get a call",
+        "description": "A call this key placed. `call_id` is also the `uuid` of the first leg's call record (`cdr.created`). Needs `calls:originate`.",
+        "operationId": "getCall",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": {
+            "description": "The call",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Call" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
     }
   },
   "components": {
@@ -580,6 +616,51 @@
           "last_result": { "type": "string" },
           "last_run_at": { "type": ["string", "null"], "format": "date-time" },
           "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "NewCall": {
+        "type": "object",
+        "required": ["from"],
+        "properties": {
+          "from": {
+            "type": "object",
+            "required": ["type", "target"],
+            "properties": { "type": { "type": "string", "enum": ["extension", "number"] }, "target": { "type": "string" } },
+            "description": "Rings first: an extension"
+          },
+          "to": {
+            "type": "object",
+            "required": ["type", "target"],
+            "properties": { "type": { "type": "string", "enum": ["extension", "number"] }, "target": { "type": "string" } },
+            "description": "Connected once from answers"
+          },
+          "caller_id": { "type": "object", "properties": { "name": { "type": "string", "maxLength": 60 } } },
+          "auto_answer": { "type": "boolean", "default": false, "description": "Ask the phone to answer by itself (intercom)" },
+          "timeout_s": { "type": "integer", "minimum": 5, "maximum": 120, "default": 30 },
+          "on_answer": {
+            "type": "object",
+            "description": "For a call without to: what to play",
+            "properties": {
+              "play": { "type": "string", "description": "A sound the tenant can play" },
+              "say": { "type": "string", "maxLength": 500 }
+            }
+          }
+        }
+      },
+      "Call": {
+        "type": "object",
+        "properties": {
+          "call_id": { "type": "string", "format": "uuid" },
+          "source": { "type": "string", "enum": ["api", "portal"] },
+          "from_extension": { "type": "string" },
+          "to_type": { "type": "string" },
+          "to_target": { "type": "string" },
+          "status": { "type": "string", "enum": ["ringing", "answered", "failed", "ended"] },
+          "cause": { "type": "string", "description": "Hangup cause, e.g. NO_ANSWER" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "answered_at": { "type": ["string", "null"], "format": "date-time" },
+          "ended_at": { "type": ["string", "null"], "format": "date-time" },
+          "duration_s": { "type": "integer" }
         }
       }
     }

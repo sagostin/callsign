@@ -39,6 +39,37 @@ type APIKey struct {
 type APIKeyConstraints struct {
 	// FaxBoxes limits the fax scopes to these boxes (none: every box).
 	FaxBoxes []uint `json:"fax_boxes,omitempty"`
+	// Originate limits POST /v1/calls (none: the defaults).
+	Originate *OriginateLimits `json:"originate,omitempty"`
+}
+
+// OriginateLimits bound the calls a key may place.
+type OriginateLimits struct {
+	// MaxConcurrent is how many of its calls may be under way at once (0:
+	// the default, DefaultMaxConcurrentCalls).
+	MaxConcurrent int `json:"max_concurrent"`
+	// AllowExternal lets "to" be a number dialled through the dialplan
+	// rather than one of the tenant's extensions. The "from" extension's
+	// call permissions still apply.
+	AllowExternal bool `json:"allow_external"`
+}
+
+// Limits on placed calls.
+const (
+	DefaultMaxConcurrentCalls = 4
+	MaxConcurrentCallsLimit   = 50
+)
+
+// OriginateLimitsOf is the key's limits, with the defaults filled in.
+func (c APIKeyConstraints) OriginateLimitsOf() OriginateLimits {
+	l := OriginateLimits{MaxConcurrent: DefaultMaxConcurrentCalls}
+	if c.Originate != nil {
+		l.AllowExternal = c.Originate.AllowExternal
+		if c.Originate.MaxConcurrent > 0 {
+			l.MaxConcurrent = c.Originate.MaxConcurrent
+		}
+	}
+	return l
 }
 
 // APIIdempotency remembers a POST made with an Idempotency-Key, so a
