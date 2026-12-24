@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
+	"callsign/middleware"
 	"callsign/models"
 	"callsign/services/backup"
 
@@ -222,6 +224,111 @@ func (h *Handler) DeleteBackup(c *fiber.Ctx) error {
 	}
 	if err := h.Backups.Delete(&b); err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't delete the backup"})
+	}
+	return c.SendStatus(http.StatusNoContent)
+}
+
+// ListTenantExports: GET /api/system/tenants/:id/exports — the tenant's
+// exports (kept a few days).
+func (h *Handler) ListTenantExports(c *fiber.Ctx) error {
+	if h.Backups == nil {
+		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Exports aren't available"})
+	}
+	var list []models.TenantExport
+	h.DB.Where("tenant_id = ?", c.Params("id")).Order("created_at DESC, id DESC").Find(&list)
+	return c.JSON(fiber.Map{"data": list, "running": h.Backups.Exporting(),
+		"keep_hours": int(backup.ExportTTL.Hours()), "min_passphrase": backup.MinPassphrase})
+}
+
+// ExportTenant: POST /api/system/tenants/:id/exports — starts an export;
+// 202 with its row. The passphrase encrypts the archive and isn't kept.
+func (h *Handler) ExportTenant(c *fiber.Ctx) error {
+	if h.Backups == nil {
+		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Exports aren't available"})
+	}
+	var req struct {
+		History    bool   `json:"history"`
+		Recordings bool   `json:"recordings"`
+		Passphrase string `json:"passphrase"`
+	}
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request"})
+	}
+	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
+	if err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Tenant not found"})
+	}
+	e, err := h.Backups.StartExport(uint(id), middleware.GetUserID(c), req.History, req.Recordings, req.Passphrase)
+	switch {
+	case errors.Is(err, backup.ErrExportBusy):
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "An export is already running", "code": "export_running"})
+	case errors.Is(err, backup.ErrNoTenant):
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Tenant not found"})
+	case err != nil:
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.Status(http.StatusAccepted).JSON(fiber.Map{"data": e})
+}
+
+// finishedExport is the export with that id, if its archive is there.
+func (h *Handler) finishedExport(id interface{}) (*models.TenantExport, string, bool) {
+	var e models.TenantExport
+	if h.Backups == nil || h.DB.First(&e, id).Error != nil || e.Status != models.BackupDone {
+		return nil, "", false
+	}
+	p := h.Backups.ExportPath(&e)
+	if p == "" {
+		return nil, "", false
+	}
+	if _, err := os.Stat(p); err != nil {
+		return nil, "", false
+	}
+	return &e, p, true
+}
+
+// TenantExportLink: POST /api/system/tenant-exports/:id/link
+func (h *Handler) TenantExportLink(c *fiber.Ctx) error {
+	e, _, ok := h.finishedExport(c.Params("id"))
+	if !ok {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Export not found"})
+	}
+	if h.Config == nil || h.Config.JWTSecret == "" {
+		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "No signing secret is set"})
+	}
+	exp := backupNow().Add(backup.LinkTTL)
+	return c.JSON(fiber.Map{"url": "/api/tenant-exports/download/" + backup.ExportToken(h.Config.JWTSecret, e.ID, exp), "expires_at": exp})
+}
+
+// DownloadTenantExport: GET /api/tenant-exports/download/:token
+func (h *Handler) DownloadTenantExport(c *fiber.Ctx) error {
+	secret := ""
+	if h.Config != nil {
+		secret = h.Config.JWTSecret
+	}
+	id, ok := backup.ParseExportToken(secret, c.Params("token"), backupNow())
+	if !ok {
+		return c.SendStatus(http.StatusNotFound)
+	}
+	e, p, ok := h.finishedExport(id)
+	if !ok {
+		return c.SendStatus(http.StatusNotFound)
+	}
+	c.Set("Cache-Control", "no-store")
+	c.Set("Content-Type", "application/octet-stream")
+	return c.Download(p, e.FileName)
+}
+
+// DeleteTenantExport: DELETE /api/system/tenant-exports/:id
+func (h *Handler) DeleteTenantExport(c *fiber.Ctx) error {
+	var e models.TenantExport
+	if h.Backups == nil || h.DB.First(&e, c.Params("id")).Error != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Export not found"})
+	}
+	if e.Status == models.BackupRunning {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "That export is still running"})
+	}
+	if err := h.Backups.DeleteExport(&e); err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't delete the export"})
 	}
 	return c.SendStatus(http.StatusNoContent)
 }

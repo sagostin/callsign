@@ -985,6 +985,10 @@ export const systemAPI = {
     deleteBackup: (id) => api.delete(`/system/backups/${id}`),
     testBackupOffsite: (data) => api.post('/system/backups/offsite/test', data),
     uploadBackup: (id) => api.post(`/system/backups/${id}/upload`),
+    listTenantExports: (tenantId) => api.get(`/system/tenants/${tenantId}/exports`),
+    exportTenant: (tenantId, data) => api.post(`/system/tenants/${tenantId}/exports`, data),
+    tenantExportLink: (id) => api.post(`/system/tenant-exports/${id}/link`),
+    deleteTenantExport: (id) => api.delete(`/system/tenant-exports/${id}`),
     banIP: (data) => api.post('/system/security/banned-ips', data),
     unbanIP: (ip) => api.delete(`/system/security/banned-ips/${encodeURIComponent(ip)}`),
 

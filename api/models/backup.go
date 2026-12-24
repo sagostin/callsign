@@ -63,3 +63,22 @@ type Backup struct {
 	OffsiteError  string     `json:"offsite_error,omitempty" gorm:"type:text"`
 	Encrypted     bool       `json:"encrypted"` // the off-site copy is age-encrypted
 }
+
+// TenantExport is one tenant's data exported to an archive, for moving
+// it to another server or keeping a copy. Exports are removed after a
+// few days.
+type TenantExport struct {
+	ID         uint       `json:"id" gorm:"primaryKey"`
+	CreatedAt  time.Time  `json:"created_at"`
+	FinishedAt *time.Time `json:"finished_at"`
+	TenantID   uint       `json:"tenant_id" gorm:"index;not null"`
+	CreatedBy  uint       `json:"created_by"`
+	Status     string     `json:"status" gorm:"size:16;not null"` // running, done, failed
+	History    bool       `json:"history"`                        // calls, texts, faxes and voicemail, with their files
+	Recordings bool       `json:"recordings"`                     // call recording files (with history)
+	FileName   string     `json:"file_name" gorm:"size:160"`
+	Size       int64      `json:"size"`
+	Rows       int        `json:"rows"`
+	FileCount  int        `json:"file_count"`
+	Error      string     `json:"error,omitempty" gorm:"type:text"`
+}
