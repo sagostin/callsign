@@ -249,7 +249,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Audit log | AuditLog | 🟡 | Export route missing |
 | Log viewer | SystemLogs | 🔲 | Always empty |
 | Event guard (fail2ban) | security / banned IPs | 🟡 | Real client IPs behind proxy |
-| Backup / restore | — | 🟡 | Nightly system backups (database and files) to local disk, kept N, with a Backups page and downloads; a restore command that checks the archive and the encryption key first; encrypted (age) off-site copies to S3-compatible storage. Next: tenant export and import (`BACKUP_DESIGN.md`) |
+| Backup / restore | — | 🟡 | Nightly system backups (database and files) to local disk, kept N, with a Backups page and downloads; a restore command that checks the archive and the encryption key first; encrypted (age) off-site copies to S3-compatible storage; one tenant exported to an encrypted file from its page. Next: tenant import (`BACKUP_DESIGN.md`) |
 | Hospitality | Hospitality, `HotelRoom` | ✅ | No hotel mode: replaced by generic capabilities each tenant configures separately (scoped API keys, event webhooks, request feature codes, scheduled calls, rename/reset endpoints; `INTEGRATIONS_DESIGN.md` §9). Example setup in `guides/HOSPITALITY.md`. The old `HotelRoom` page was removed on 2026-12-24; its guest names and links moved to extension names and the tag `room` |
 | Multi-server | Infrastructure UI | 🔲 | UI only |
 

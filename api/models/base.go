@@ -225,6 +225,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&MessagingSettings{},
 		&BackupSettings{},
 		&Backup{},
+		&TenantExport{},
 		&MessagingConnectorLog{},
 		&Connector{},
 		&EventSubscription{},

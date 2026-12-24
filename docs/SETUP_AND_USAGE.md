@@ -155,6 +155,8 @@ ACLs restrict SIP traffic by IP address. Managed at **System → ACLs**. Each AC
 
 To restore from a copy, download it from the bucket (`aws s3 cp`, `mc cp`, or the provider's console), copy it and the key file onto the new server, and pass the key file to the restore command with `--identity` (below). `age -d -i backup-key.txt copy.tar.zst.age > copy.tar.zst` opens one without CallSign.
 
+**Exporting one tenant** (System → Tenants → a tenant → Export) makes one file with its setup: extensions, numbers, routing, devices, audio and settings. It can also hold its history (calls, texts, faxes and voicemail, with their files) and call recordings. Use it to keep a copy before a big change, or to move a customer to another server (import is coming). The file holds the tenant's passwords and keys, so it's encrypted with a passphrase you type. Keep the passphrase safe: it isn't stored, and the file can't be opened without it. Exports stay on the server for 3 days.
+
 **Backups don't contain `.env`.** Keep `ENCRYPTION_KEY`, `ENCRYPTION_SALT`, `JWT_SECRET` and the database password somewhere safe: a restore needs the same `ENCRYPTION_KEY` and `ENCRYPTION_SALT`, or stored secrets (connector keys, fax mailbox passwords, texting message text) can't be read.
 
 **Restoring**, onto a fresh install:

@@ -52,6 +52,10 @@
           <UsersIcon class="nav-icon" />
           <span>Users</span>
         </div>
+        <div class="nav-item" :class="{ active: activeSection === 'export' }" @click="activeSection = 'export'">
+          <DownloadIcon class="nav-icon" />
+          <span>Export</span>
+        </div>
       </div>
 
       <div class="nav-group" v-if="!isNew">
@@ -399,6 +403,8 @@
         </div>
       </div>
 
+      <TenantExports v-if="activeSection === 'export' && !isNew" :tenant-id="tenantId" />
+
       <!-- DANGER ZONE -->
       <div v-if="activeSection === 'danger'" class="settings-panel danger-panel">
         <div class="panel-header">
@@ -470,8 +476,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { 
   Building as BuildingIcon, Globe as GlobeIcon, Settings as SettingsIcon,
   Package as PackageIcon, Gauge as GaugeIcon, Palette as PaletteIcon,
-  Users as UsersIcon, Trash2 as Trash2Icon
+  Users as UsersIcon, Trash2 as Trash2Icon, Download as DownloadIcon
 } from 'lucide-vue-next'
+import TenantExports from '../../components/system/TenantExports.vue'
 import { systemAPI } from '../../services/api'
 import { useAuth } from '../../services/auth'
 

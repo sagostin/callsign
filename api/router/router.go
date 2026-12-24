@@ -206,6 +206,7 @@ func (r *Router) Init() {
 	api.Get("/media/m/:token", r.Handler.PublicMedia)
 	// System backup downloads, by a signed link that expires (no sign-in)
 	api.Get("/backups/download/:token", r.Handler.DownloadBackup)
+	api.Get("/tenant-exports/download/:token", r.Handler.DownloadTenantExport)
 
 	provision := api.Group("/provision")
 	provision.Get("/:tenant/:secret/:mac", r.Handler.GetDeviceConfigSecure)
@@ -905,6 +906,10 @@ func (r *Router) Init() {
 	system.Post("/backups/:id/upload", r.Handler.UploadBackup)
 	system.Post("/backups/:id/link", r.Handler.BackupDownloadLink)
 	system.Delete("/backups/:id", r.Handler.DeleteBackup)
+	system.Get("/tenants/:id/exports", r.Handler.ListTenantExports)
+	system.Post("/tenants/:id/exports", r.Handler.ExportTenant)
+	system.Post("/tenant-exports/:id/link", r.Handler.TenantExportLink)
+	system.Delete("/tenant-exports/:id", r.Handler.DeleteTenantExport)
 
 	// Tenants management
 	tenants := system.Group("/tenants")

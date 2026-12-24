@@ -140,3 +140,58 @@ func TestBackupRoutes(t *testing.T) {
 		t.Fatal("archive still there")
 	}
 }
+
+func TestTenantExportRoutes(t *testing.T) {
+	db := newTestDB(t, &models.Tenant{}, &models.TenantProfile{}, &models.TenantExport{})
+	db.Exec(`INSERT INTO tenants (id, uuid, name, domain, created_at, updated_at) VALUES (1, '6f1c0d2e-8a4b-4c1e-9d3a-111111111111', 'Harbour', 'harbour.example', ?, ?)`, time.Now(), time.Now())
+	backup.ScryptWorkFactor = 10
+	defer func() { backup.ScryptWorkFactor = 18 }()
+	h := &Handler{DB: db, Config: &config.Config{JWTSecret: "s3cret"},
+		Backups: &backup.Service{DB: db, Dir: filepath.Join(t.TempDir(), "backups")}}
+	app := fiber.New()
+	app.Get("/system/tenants/:id/exports", h.ListTenantExports)
+	app.Post("/system/tenants/:id/exports", h.ExportTenant)
+	app.Post("/system/tenant-exports/:id/link", h.TenantExportLink)
+	app.Delete("/system/tenant-exports/:id", h.DeleteTenantExport)
+	app.Get("/api/tenant-exports/download/:token", h.DownloadTenantExport)
+	app.Get("/api/backups/download/:token", h.DownloadBackup)
+
+	if code, _ := doJSON(t, app, "POST", "/system/tenants/9/exports", `{"passphrase":"correct horse battery"}`); code != 404 {
+		t.Fatalf("unknown tenant: %d", code)
+	}
+	if code, raw := doJSON(t, app, "POST", "/system/tenants/1/exports", `{"passphrase":"short"}`); code != 400 || !jsonHas(raw, "12 characters") {
+		t.Fatalf("short passphrase: %d %s", code, raw)
+	}
+	if code, raw := doJSON(t, app, "POST", "/system/tenants/1/exports", `{"passphrase":"correct horse battery"}`); code != 202 {
+		t.Fatalf("start: %d %s", code, raw)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for h.Backups.Exporting() && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	_, raw := doJSON(t, app, "GET", "/system/tenants/1/exports", "")
+	if !jsonHas(raw, `"status":"done"`) || jsonHas(raw, "correct horse") || !jsonHas(raw, `"min_passphrase":12`) {
+		t.Fatalf("list: %s", raw)
+	}
+	var e models.TenantExport
+	db.First(&e)
+	_, raw = doJSON(t, app, "POST", "/system/tenant-exports/"+itoa(e.ID)+"/link", "")
+	var link struct{ URL string }
+	json.Unmarshal([]byte(raw), &link)
+	res, _ := app.Test(httptest.NewRequest("GET", link.URL, nil))
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != 200 || !strings.HasPrefix(string(body), "age-encryption.org/v1\n") {
+		t.Fatalf("download: %d", res.StatusCode)
+	}
+	// The export's token doesn't open a backup with the same id.
+	res, _ = app.Test(httptest.NewRequest("GET", strings.Replace(link.URL, "tenant-exports", "backups", 1), nil))
+	if res.StatusCode != 404 {
+		t.Fatalf("export link on the backup route: %d", res.StatusCode)
+	}
+	if code, _ := doJSON(t, app, "DELETE", "/system/tenant-exports/"+itoa(e.ID), ""); code != 204 {
+		t.Fatalf("delete: %d", code)
+	}
+	if _, err := os.Stat(h.Backups.ExportPath(&e)); !os.IsNotExist(err) {
+		t.Fatal("archive left after delete")
+	}
+}

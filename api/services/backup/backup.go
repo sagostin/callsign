@@ -63,6 +63,7 @@ type Manifest struct {
 	Database           string      `json:"database"` // the dump's path in the archive
 	Roots              []Root      `json:"roots"`
 	Files              []FileEntry `json:"files"`
+	Tenant             *TenantInfo `json:"tenant,omitempty"` // a tenant export
 }
 
 // FileEntry is one file in the archive, with its checksum.
@@ -84,8 +85,9 @@ type Service struct {
 	Dump  func(ctx context.Context, w io.Writer) error
 	Now   func() time.Time
 
-	mu      sync.Mutex
-	running bool
+	mu        sync.Mutex
+	running   bool
+	exporting bool
 }
 
 // New is the service with the API's settings: BACKUP_PATH, the default
@@ -421,6 +423,7 @@ func (s *Service) Recover() {
 	for _, m := range matches {
 		os.Remove(m)
 	}
+	s.recoverExports()
 }
 
 // Every is how often the schedule is checked.
@@ -438,6 +441,7 @@ func (s *Service) Schedule(stop <-chan struct{}) {
 			return
 		case <-t.C:
 			s.Due()
+			s.PruneExports()
 		}
 	}
 }
@@ -466,18 +470,22 @@ var LinkTTL = 5 * time.Minute
 // key of its own derived from the API's signing secret.
 func Token(secret string, id uint, expires time.Time) string {
 	payload := fmt.Sprintf("%d.%d", id, expires.Unix())
-	return payload + "." + sign(secret, payload)
+	return payload + "." + signFor("callsign-backup-download:", secret, payload)
 }
 
 // ParseToken returns the backup a link names, if its signature holds and
 // it hasn't expired.
 func ParseToken(secret, token string, now time.Time) (uint, bool) {
+	return parseSigned("callsign-backup-download:", secret, token, now)
+}
+
+func parseSigned(purpose, secret, token string, now time.Time) (uint, bool) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 || secret == "" {
 		return 0, false
 	}
 	payload := parts[0] + "." + parts[1]
-	if !hmac.Equal([]byte(parts[2]), []byte(sign(secret, payload))) {
+	if !hmac.Equal([]byte(parts[2]), []byte(signFor(purpose, secret, payload))) {
 		return 0, false
 	}
 	id, err1 := strconv.ParseUint(parts[0], 10, 64)
@@ -488,8 +496,8 @@ func ParseToken(secret, token string, now time.Time) (uint, bool) {
 	return uint(id), true
 }
 
-func sign(secret, payload string) string {
-	m := hmac.New(sha256.New, []byte("callsign-backup-download:"+secret))
+func signFor(purpose, secret, payload string) string {
+	m := hmac.New(sha256.New, []byte(purpose+secret))
 	m.Write([]byte(payload))
 	return hex.EncodeToString(m.Sum(nil))
 }

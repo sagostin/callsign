@@ -1,6 +1,6 @@
 # Backup and restore
 
-**Status:** steps 1–3 built, 2026-12-24 (§4): backups, the restore command and encrypted off-site copies. Tenant export and import are next. Last open item of the parity backlog (`FEATURE_PARITY_PLAN.md` step 8).
+**Status:** steps 1–4 built, 2026-12-24 (§4): backups, the restore command, encrypted off-site copies and tenant export. Tenant import is next. Last open item of the parity backlog (`FEATURE_PARITY_PLAN.md` step 8).
 
 ## 1. What there is to keep
 
@@ -50,7 +50,18 @@ Off-site copies are encrypted with [age](https://age-encryption.org) (X25519) to
    - Retention there: the newest N copies (default 30) are kept; only objects named like CallSign backups, directly in the folder, are ever deleted. A backup whose local archive is pruned but whose copy is still there stays listed as "Off-site only" until the copy goes too.
    - An upload a restart interrupted is marked failed.
    - Tried with MinIO on the test stack: Test passed, and a wrong secret was refused with the service's own message (so the signing is checked by a real server). Three backups uploaded encrypted, with the oldest copy pruned and an unrelated file in the folder left alone. A copy downloaded from MinIO passed `restore --dry-run --identity`, and without the key the command asked for it.
-4. **Tenant export** (configuration only first, then files and history as options), downloadable from the tenant's page.
+4. ✔ **Tenant export** (built 2026-12-24): System → Tenants → a tenant → Export.
+   - What's taken:
+     - **Always:** the tenant's setup, meaning every table with a `tenant_id` (soft-deleted rows left out). Tables without one are taken through their parent row: dialplan details, extension settings, chat queue agents and room members, device lines, and settings and module states at tenant or extension scope. The tenant's own audio and music folders (`sounds/tenants/<id>`, `sounds/music/tenants/<id>`) come too.
+     - **History, if asked:** calls, texts, faxes, voicemail messages, transcriptions, audit log, plus the voicemail (`voicemail/default/<domain>`) and fax (`fax/<id>`) folders.
+     - **Call recordings, if asked:** `recordings/<domain>`; asking for them brings history too.
+     - **Never:** live state (registrations, presence, queues of work in flight, conference sessions).
+     - A table added later is taken as setup unless it's listed otherwise (`services/backup/export.go`).
+   - Format: `db/<table>.json` (a JSON array of rows, column → value) and `files/<root>/…`, with `manifest.json` last. The manifest has scope `tenant:<domain>`, every entry's checksum, and a `tenant` block: id, domain, name, tenant profile name, rows per table, and which columns held sealed secrets.
+   - Sealed credentials are opened so another server can seal them with its own `ENCRYPTION_KEY`. The whole file is therefore always encrypted, with age to a passphrase the admin types (at least 12 characters, never stored). `age -d` opens it without CallSign.
+   - Runs in the background, one at a time. Exports are kept for 3 days in `BACKUP_PATH/exports` and are downloaded by a signed 5-minute link. That link is signed under a key of its own, so it never opens a backup.
+   - Tried on the test stack's tenant: every tenant table's row count matched a direct count in Postgres, except the live-state tables skipped on purpose. All entries matched their checksums, no sealed value was left, and a setup-only export from the page left out exactly the history rows.
+   - A tenant whose domain was renamed keeps its voicemail and recordings under the old domain's folder, so an export by the new domain doesn't find them. That's an older gap in domain renames, not in export.
 5. **Tenant import** with id remapping, a preview of what will be created, and a refusal for a domain or numbers already in use.
 
 ## 5. Settled
