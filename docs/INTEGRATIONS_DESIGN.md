@@ -249,6 +249,9 @@ CDR changes this needs: add `billsec`, `hold_accum_seconds`, `account_code`, `cl
 - **Retention:** deliveries kept 14 days; UI shows the log per subscription with request, response, status and a **Redeliver** button.
 - **Polling fallback:** `GET /v1/events?after=<id>` returns the same envelopes for receivers behind firewalls (hotel LAN PMS) — same scope check as the subscription would need.
 - **Live stream (later):** a WebSocket/SSE `GET /v1/events/stream` for screen pops, using the existing `services/websocket` hub.
+  > **Built (2026-12-24), as pull subscriptions.** Events are only kept when a subscription wants them, so a feed is a subscription with *Keep for an API key to read* (`pull: true`, no connector) and the usual filters. The worker gives it no deliveries; `GET /v1/events?subscription=<id>&after=<cursor>` reads the outbox directly (`events:read`), with `limit`, `wait` (a long poll, up to 30 s) and `after=latest`. `GET /v1/events/stream` sends the same feed as server-sent events (cursor as `id`, `Last-Event-ID` resumes, a ping every 15 s, at most 3 per key, closes after an hour or when the key or feed stops being usable). It reads the database each second rather than the websocket hub, so it works whichever API process raised the event.
+  > - The cursor is the outbox row id. The newest 2 seconds are held back, because ids are taken before commit and a slower insert could otherwise land behind a reader. Requests sent straight to one connector (feature codes) are marked `direct` and never appear in feeds.
+  > - Keys limited to extension tags or fax boxes can't read feeds (403), because events aren't filtered by those limits yet. Any `events:read` key of the tenant can read any of its pull subscriptions.
 
 ---
 
@@ -498,6 +501,7 @@ Each step is useful on its own and has its own tests.
 9. **Remove the old hospitality code** (section 9): migrate `HotelRoom` data, delete the model, handlers and views. Write `docs/guides/HOSPITALITY.md` against the shipped API.
    > **Done (2026-12-24).** See section 9.
 10. **Polling and streaming event endpoints**, then a reference FIAS bridge if a customer needs one.
+   > **Polling and streaming built (2026-12-24)**, see §4.5. The bridge waits for a customer who needs it.
 
 ## 11. Open questions
 

@@ -42,6 +42,7 @@ var Scopes = []Scope{
 	{Key: "schedules:write", Label: "Set scheduled calls", Help: "Set and cancel wake-up, reminder and check-in calls for the tenant's extensions."},
 	{Key: "calls:originate", Label: "Place calls", Help: "Ring an extension and connect it to another extension (or, if allowed, a number), or play it a message. The extension's call permissions still apply."},
 	{Key: "transcripts:write", Label: "Ask for transcripts", Help: "Ask for a voicemail message or call recording to be transcribed by the system's speech provider."},
+	{Key: "events:read", Label: "Read event feeds", Help: "Read the tenant's pull subscriptions by polling or as a stream, instead of having events sent to a webhook. Not with extension or fax box limits."},
 }
 
 // KnownScope reports whether s is a scope keys can have.

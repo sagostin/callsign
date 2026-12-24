@@ -778,6 +778,9 @@ func MigrateInheritedSettings(db *gorm.DB) error {
 	if err := migrateLegacyRooms(db); err != nil {
 		return err
 	}
+	if err := migrateOutboxDirect(db); err != nil {
+		return err
+	}
 	return RunOnce(db, "settings_inherit_columns_v1", func(tx *gorm.DB) error {
 		for _, q := range []string{
 			"UPDATE voicemail_boxes SET max_messages = NULL WHERE max_messages IN (0, 50)",

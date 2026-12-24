@@ -252,13 +252,20 @@ type subscriptionIn struct {
 	Enabled     *bool    `json:"enabled"`
 	// ExternalCallsOnly leaves out calls between extensions.
 	ExternalCallsOnly *bool `json:"external_calls_only"`
+	// Pull: read with an API key instead of sent to a connector.
+	Pull *bool `json:"pull"`
 }
 
 func (h *Handler) applySubscription(tenantID uint, in *subscriptionIn, s *models.EventSubscription) string {
 	if in.Name != nil {
 		s.Name = strings.TrimSpace(*in.Name)
 	}
-	if in.ConnectorID != nil {
+	if in.Pull != nil {
+		s.Pull = *in.Pull
+	}
+	if s.Pull {
+		s.ConnectorID, s.Path = 0, ""
+	} else if in.ConnectorID != nil {
 		var n int64
 		h.DB.Model(&models.Connector{}).Where("id = ? AND tenant_id = ?", *in.ConnectorID, tenantID).Count(&n)
 		if n == 0 {
@@ -266,10 +273,10 @@ func (h *Handler) applySubscription(tenantID uint, in *subscriptionIn, s *models
 		}
 		s.ConnectorID = *in.ConnectorID
 	}
-	if s.ConnectorID == 0 {
+	if s.ConnectorID == 0 && !s.Pull {
 		return "Choose a connector"
 	}
-	if in.Path != nil {
+	if in.Path != nil && !s.Pull {
 		s.Path = strings.TrimSpace(*in.Path)
 		if strings.Contains(s.Path, "://") || strings.ContainsAny(s.Path, " \r\n") {
 			return "The path is added to the connector's URL, like /callsign/events"

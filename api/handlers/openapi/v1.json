@@ -7,7 +7,7 @@
   },
   "servers": [{ "url": "/api/v1" }],
   "security": [{ "apiKey": [] }],
-  "tags": [{ "name": "Faxes" }, { "name": "Voicemail" }, { "name": "Call recordings" }, { "name": "Scheduled calls" }, { "name": "Calls" }, { "name": "Extensions" }],
+  "tags": [{ "name": "Faxes" }, { "name": "Voicemail" }, { "name": "Call recordings" }, { "name": "Scheduled calls" }, { "name": "Calls" }, { "name": "Extensions" }, { "name": "Events" }],
   "paths": {
     "/fax-boxes": {
       "get": {
@@ -580,6 +580,91 @@
           "default": { "$ref": "#/components/responses/Problem" }
         }
       }
+    },
+    "/events": {
+      "get": {
+        "tags": ["Events"],
+        "summary": "Read an event feed",
+        "description": "The events a pull subscription takes, oldest first, as the same envelopes a webhook would get. Read again with `after` set to `next_after`. Needs `events:read`, on a key without extension or fax box limits (403 `out_of_scope`). The subscription must be a pull one (409 `not_pull`) and on (409 `disabled`). Events are kept 14 days; the newest 2 seconds are held back so none is skipped.",
+        "operationId": "listEvents",
+        "parameters": [
+          {
+            "name": "subscription",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" },
+            "description": "A pull subscription's id (Settings → Integrations)"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": { "type": "string" },
+            "description": "`next_after` from the last read, or `latest` to start from now. None: the oldest the feed holds"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 }
+          },
+          {
+            "name": "wait",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 0, "maximum": 30, "default": 0 },
+            "description": "Seconds to hold the request open until an event comes (a long poll)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": { "type": "array", "items": { "$ref": "#/components/schemas/EventEnvelope" } },
+                    "next_after": { "type": "string", "description": "Send as `after` next time, even when data is empty" },
+                    "more": { "type": "boolean", "description": "More can be read now" }
+                  }
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/events/stream": {
+      "get": {
+        "tags": ["Events"],
+        "summary": "Stream an event feed",
+        "description": "The same feed as server-sent events: each event's `id` is its cursor, `event` its type and `data` its envelope. Reconnect with `Last-Event-ID` to carry on. A `: ping` comment every 15 seconds; an `end` event when the stream closes (after an hour, or if the key or subscription stops being usable). At most 3 streams per key (429 `too_many_streams`). Needs `events:read`, on a key without extension or fax box limits (403 `out_of_scope`). The subscription must be a pull one (409 `not_pull`) and on (409 `disabled`). Events are kept 14 days; the newest 2 seconds are held back so none is skipped.",
+        "operationId": "streamEvents",
+        "parameters": [
+          {
+            "name": "subscription",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" },
+            "description": "A pull subscription's id (Settings → Integrations)"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": { "type": "string" },
+            "description": "A cursor, or `latest` (the default)"
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "schema": { "type": "string" },
+            "description": "The last id received; wins over `after`"
+          }
+        ],
+        "responses": {
+          "200": { "description": "An event stream", "content": { "text/event-stream": { "schema": { "type": "string" } } } },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
     }
   },
   "components": {
@@ -928,6 +1013,18 @@
           "display_name": { "type": "string" },
           "caller_id_name": { "type": "string" },
           "class_of_service": { "type": "string", "description": "A class of service key; \"\" removes it" }
+        }
+      },
+      "EventEnvelope": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "evt_…; dedupe on it" },
+          "type": { "type": "string" },
+          "version": { "type": "integer" },
+          "occurred_at": { "type": "string", "format": "date-time" },
+          "tenant": { "type": "object", "properties": { "id": { "type": "integer" }, "domain": { "type": "string" } } },
+          "sequence": { "type": "integer" },
+          "data": { "type": "object" }
         }
       }
     }
