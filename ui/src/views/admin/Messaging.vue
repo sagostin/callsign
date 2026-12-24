@@ -73,13 +73,13 @@
           </div>
         </header>
 
-        <div ref="bodyEl" class="msg-body">
+        <div ref="bodyEl" class="msg-body" @scroll="onBodyScroll">
           <p v-if="!messages.length" class="msg-empty">No messages yet</p>
           <div v-for="msg in messages" :key="msg.id" class="message" :class="msg.direction">
             <div v-if="msg.attachments.length" class="msg-media">
               <template v-for="a in msg.attachments" :key="a.id">
-                <img v-if="a.isImage && media[a.id]" :src="media[a.id]" :alt="a.file_name || 'Picture'" class="msg-img" />
-                <video v-else-if="a.isVideo && media[a.id]" :src="media[a.id]" controls class="msg-img"></video>
+                <img v-if="a.isImage && media[a.id]" :src="media[a.id]" :alt="a.file_name || 'Picture'" class="msg-img" @load="keepBottom" />
+                <video v-else-if="a.isVideo && media[a.id]" :src="media[a.id]" controls class="msg-img" @loadedmetadata="keepBottom"></video>
                 <button v-else type="button" class="msg-file" @click="openAttachment(a)">
                   <Paperclip class="icon-xs" aria-hidden="true" /> {{ a.file_name || 'Attachment' }}
                 </button>
@@ -279,6 +279,17 @@ const openAttachment = async (a) => {
   }
 }
 
+// Pictures load after the scroll to the newest message: keep following
+// the bottom unless the person has scrolled up.
+let atBottom = true
+const onBodyScroll = () => {
+  const el = bodyEl.value
+  if (el) atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+}
+const keepBottom = () => {
+  if (atBottom && bodyEl.value) bodyEl.value.scrollTop = bodyEl.value.scrollHeight
+}
+
 const loadMessages = async (conv) => {
   const res = await messagingAPI.getConversation(conv.id)
   if (selectedConv.value?.id !== conv.id) return
@@ -296,7 +307,8 @@ const loadMessages = async (conv) => {
   if (row) row.unread = 0
   loadMedia(messages.value.flatMap(m => m.attachments))
   await nextTick()
-  if (bodyEl.value) bodyEl.value.scrollTop = bodyEl.value.scrollHeight
+  atBottom = true
+  keepBottom()
 }
 
 const selectConversation = async (conv) => {
@@ -430,10 +442,11 @@ const connect = () => {
 
 onMounted(async () => {
   try {
+    // The API client unwraps {data}; who the caller is comes in _meta.
     const res = await messagingAPI.myNumbers()
-    numbers.value = Array.isArray(res.data?.data) ? res.data.data : []
-    isAdmin.value = !!res.data?.admin
-    myExt.value = res.data?.extension_id || null
+    numbers.value = Array.isArray(res.data) ? res.data : []
+    isAdmin.value = !!res._meta?.admin
+    myExt.value = res._meta?.extension_id || null
   } catch { numbers.value = [] }
   await fetchConversations()
   connect()

@@ -278,7 +278,7 @@ const hasTexting = ref(false)
 const loadTexting = async () => {
   try {
     const res = await messagingAPI.myNumbers()
-    hasTexting.value = (res.data?.data || []).length > 0
+    hasTexting.value = Array.isArray(res.data) && res.data.length > 0
   } catch { hasTexting.value = false }
 }
 

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"callsign/config"
+	"callsign/middleware"
 	"callsign/models"
 	"callsign/services/messaging"
 
@@ -93,6 +94,62 @@ func TestSendMessage(t *testing.T) {
 	if threads != 2 {
 		t.Fatalf("threads: %d", threads)
 	}
+	var started models.ChatThread
+	db.Where("remote_number = ?", "+15559990001").First(&started)
+	if started.AssignedTo != nil {
+		t.Fatalf("an admin with no extension claimed it: %v", *started.AssignedTo)
+	}
+
+	// A member who starts a conversation on a shared number has it; a
+	// reply in an existing one, or a personal number, doesn't claim.
+	db.AutoMigrate(&models.Extension{})
+	db.Create(&models.Extension{ID: 7, TenantID: 1, Extension: "101"})
+	memberApp := fiber.New()
+	memberApp.Use(func(c *fiber.Ctx) error {
+		ext := uint(7)
+		c.Locals("tenant_id", uint(1))
+		c.Locals("role", models.RoleUser)
+		c.Locals("claims", &middleware.Claims{ExtensionID: &ext})
+		return c.Next()
+	})
+	memberApp.Post("/send", h.SendMessage)
+	memberPost := func(body string) int {
+		req := httptest.NewRequest("POST", "/send", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := memberApp.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode
+	}
+	var front models.Destination
+	db.Where("destination_number = ?", "+15550001111").First(&front)
+	db.Create(&models.SMSNumberAssignment{TenantID: 1, DestinationID: front.ID, ExtensionID: 7, Enabled: true})
+	if code := memberPost(`{"from":"+15550001111","to":"+15559990002","body":"Hi"}`); code != 201 {
+		t.Fatalf("member start: %d", code)
+	}
+	var mine models.ChatThread
+	db.Where("remote_number = ?", "+15559990002").First(&mine)
+	if mine.AssignedTo == nil || *mine.AssignedTo != 7 {
+		t.Fatalf("starter should have it: %v", mine.AssignedTo)
+	}
+	if code := memberPost(`{"from":"+15550001111","to":"+15559990001","body":"Following up"}`); code != 201 {
+		t.Fatalf("member follow-up: %d", code)
+	}
+	db.First(&started, started.ID)
+	if started.AssignedTo != nil {
+		t.Fatalf("continuing a conversation claimed it: %v", *started.AssignedTo)
+	}
+	db.Model(&front).Update("sms_mode", "dedicated")
+	if code := memberPost(`{"from":"+15550001111","to":"+15559990003","body":"Hi"}`); code != 201 {
+		t.Fatalf("personal start: %d", code)
+	}
+	var personal models.ChatThread
+	db.Where("remote_number = ?", "+15559990003").First(&personal)
+	if personal.AssignedTo != nil {
+		t.Fatalf("a personal number's conversation was claimed: %v", *personal.AssignedTo)
+	}
+	db.Model(&front).Update("sms_mode", "shared")
 
 	for name, body := range map[string]string{
 		"another tenant's number":       `{"from":"+15550002222","to":"+15559990000","body":"x"}`,

@@ -112,7 +112,7 @@ func TestV1Texting(t *testing.T) {
 	var msgs struct{ Data []V1TextMessage }
 	json.Unmarshal(raw, &msgs)
 	if st != 200 || len(msgs.Data) != 2 || msgs.Data[0].Sender.Extension != "101" || msgs.Data[0].Direction != "outbound" ||
-		msgs.Data[1].Sender.Type != "contact" || msgs.Data[1].From != "+15125559000" || len(msgs.Data[1].Attachments) != 1 ||
+		msgs.Data[1].Sender.Type != "contact" || msgs.Data[1].From != "+15125559000" || msgs.Data[1].Status != "received" || len(msgs.Data[1].Attachments) != 1 ||
 		strings.Contains(string(raw), "eA==") {
 		t.Fatalf("messages: %d %s", st, raw)
 	}
