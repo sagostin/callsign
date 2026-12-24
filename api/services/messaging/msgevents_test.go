@@ -3,6 +3,7 @@ package messaging
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"callsign/config"
@@ -62,6 +63,33 @@ func TestMessageEvents(t *testing.T) {
 	sd := st.Data.(map[string]interface{})
 	if sd["status"] != "delivered" || sd["id"] != "msg_"+msg.UUID.String() || st.Sequence != 2 || rows[1].OrderKey != rows[2].OrderKey {
 		t.Fatalf("status event %+v", st)
+	}
+
+	if ctx := data["context"].(map[string]interface{}); ctx["sender_type"] != "contact" || !strings.HasPrefix(ctx["thread"].(string), "thr_") || ctx["extension_id"] != float64(7) {
+		t.Fatalf("received context %v", ctx)
+	}
+
+	// A member's reply in a thread says who sent it, and its pictures.
+	db.AutoMigrate(&models.Extension{})
+	db.Create(&models.Extension{ID: 7, TenantID: 1, Extension: "101"})
+	var th models.ChatThread
+	db.First(&th)
+	reply := models.ChatMessage{TenantID: 1, ThreadID: th.ID, SenderType: "extension", SenderID: 7, Body: "On it", Status: "pending", ContentType: "image"}
+	db.Create(&reply)
+	db.Create(&models.ChatAttachment{TenantID: 1, MessageID: reply.ID, ContentType: "image/png", FileName: "a.png", DataBase64: "eA=="})
+	m.Queue.MediaLink = func(uint) (string, error) { return "https://pbx.test/m/x", nil }
+	m.Send(Outbound{TenantID: 1, From: "+15125550100", To: "+15559990000", Body: "On it", ChatMessageID: &reply.ID,
+		Media: []MediaItem{{ContentType: "image/png", FileName: "a.png"}}})
+	w.processBatch(context.Background())
+	var sent models.EventOutbox
+	db.Where("type = ?", events.MessageSent).Order("id DESC").First(&sent)
+	var se events.Envelope
+	json.Unmarshal([]byte(sent.Envelope), &se)
+	rd := se.Data.(map[string]interface{})
+	rc, _ := rd["context"].(map[string]interface{})
+	if rd["id"] != "msg_"+reply.UUID.String() || rd["media_count"] != float64(1) || rc["sender_type"] != "extension" || rc["extension"] != "101" ||
+		rc["extension_id"] != float64(7) || rc["thread"] != ThreadRef(th.UUID.String()) {
+		t.Fatalf("reply event %v", rd)
 	}
 
 	// The failure path.

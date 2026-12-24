@@ -252,6 +252,13 @@ func (r *Router) Init() {
 		middleware.RequireScope("transcripts:write"), r.Handler.V1SummarizeRecording)
 	recV1.Post("/recordings/:id/transcribe", r.Handler.V1RequireModule(models.ModuleTranscription),
 		middleware.RequireScope("transcripts:write"), r.Handler.V1TranscribeRecording)
+	texting := r.Handler.V1RequireTexting // per route: a group's middleware would reach later routes too
+	keyed.Get("/threads", texting, middleware.RequireScope("messages:read"), r.Handler.V1ListThreads)
+	keyed.Get("/threads/:id", texting, middleware.RequireScope("messages:read"), r.Handler.V1GetThread)
+	keyed.Patch("/threads/:id", texting, middleware.RequireScope("messages:send"), r.Handler.V1UpdateThread)
+	keyed.Get("/threads/:id/messages", texting, middleware.RequireScope("messages:read"), r.Handler.V1ListThreadMessages)
+	keyed.Get("/threads/:id/attachments/:attachmentId", texting, middleware.RequireScope("messages:read"), r.Handler.V1ThreadAttachment)
+	keyed.Post("/messages", texting, middleware.RequireScope("messages:send"), r.Handler.V1SendText)
 	api.All("/v1/*", r.Handler.V1NotFound)
 
 	// Internal routes (authenticated via X-Internal-Key header)

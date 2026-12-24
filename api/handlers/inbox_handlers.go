@@ -290,9 +290,11 @@ func (h *Handler) extensionNames(tenantID uint, ids []uint) map[uint]string {
 // senderNames fills in who sent each message: the member or admin who
 // replied, or the outside person.
 func (h *Handler) senderNames(tenantID uint, t *models.ChatThread, msgs []models.ChatMessage) {
-	var exts, users, contacts []uint
+	var exts, users, contacts, keys []uint
 	for _, m := range msgs {
 		switch m.SenderType {
+		case "api_key":
+			keys = append(keys, m.SenderID)
 		case "extension":
 			exts = append(exts, m.SenderID)
 		case "user":
@@ -316,6 +318,14 @@ func (h *Handler) senderNames(tenantID uint, t *models.ChatThread, msgs []models
 			}
 		}
 	}
+	keyNames := map[uint]string{}
+	if len(keys) > 0 {
+		var ks []models.APIKey
+		h.DB.Select("id", "name").Where("tenant_id = ? AND id IN ?", tenantID, keys).Find(&ks)
+		for _, k := range ks {
+			keyNames[k.ID] = k.Name
+		}
+	}
 	contactNames := map[uint]string{}
 	if len(contacts) > 0 {
 		var cs []models.Contact
@@ -331,6 +341,8 @@ func (h *Handler) senderNames(tenantID uint, t *models.ChatThread, msgs []models
 			m.SenderName = extNames[m.SenderID]
 		case "user":
 			m.SenderName = userNames[m.SenderID]
+		case "api_key":
+			m.SenderName = keyNames[m.SenderID]
 		case "contact":
 			m.SenderName = contactNames[m.SenderID]
 			if m.SenderName == "" {

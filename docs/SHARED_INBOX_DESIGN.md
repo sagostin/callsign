@@ -1,6 +1,6 @@
 # Shared and personal texting inboxes — design
 
-**Status:** design, 2026-12-24. Steps 1–5 are built (§3).
+**Status:** built, 2026-12-24 (§3). Group MMS stays out of scope.
 
 **Goal:** a texting number (SMS and MMS, both ways) is either:
 - **shared**, worked by a chosen set of members; or
@@ -110,4 +110,7 @@ Every later feature is then built once: read state, claims, media, events and th
    - `GET /api/messaging/my-numbers` also returns `extension_id` and `admin`, so the page knows whether to offer Claim or the Assign picker however the person signed in;
    - the portal shows Messages only to people with a texting number;
    - the admin Chat page's endpoints (`/api/chat/*`) stay admin-only.
-6. **API and events.**
+6. ✔ **API and events:**
+   - **public API** (`/api/v1`, scopes `messages:read` and `messages:send`): `GET /threads` (filters `status`, `number`, `remote`, `since`; cursor paging), `GET /threads/{id}`, `PATCH /threads/{id}` (`status`, `assigned_to` as an extension number that works the number, `""` for nobody), `GET /threads/{id}/messages`, `GET /threads/{id}/attachments/{attachmentId}`, `POST /messages` (`thread_id`, or `from`/`to`; text only). Threads are `thr_<uuid>`, messages `msg_<uuid>` as in events, attachments `att_<id>`. Keys with extension or fax box limits are refused (403 `out_of_scope`), since threads aren't filtered by those. A text sent by a key shows the key's name as its sender, and members see it and any change at once;
+   - **events:** `message.*` context carries `thread` (`thr_…`) and `thread_id`, and `sender_type`: `contact` for inbound, and for outbound `extension` (with `extension_id` and `extension`), `user` or `api_key` (with `sender_id`). Outbound events now count attachments in `media_count`. Inbound on a personal number keeps `extension_id`, the number's owner;
+   - **still to do:** sending pictures through the API (it needs a way to upload them), and `thread.*` events for claims and status changes.

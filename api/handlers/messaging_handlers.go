@@ -210,25 +210,46 @@ func (h *Handler) SendMessage(c *fiber.Ctx) error {
 // person sending. When msg is nil the request has been answered (a
 // refusal), and answered is what the handler returns.
 func (h *Handler) sendText(c *fiber.Ctx, tenantID uint, thread *models.ChatThread, body string, media []messaging.MediaItem) (msg *models.ChatMessage, answered error) {
+	senderType, senderID := "user", middleware.GetUserID(c)
+	if ext := h.inboxViewer(c).ExtensionID; ext != 0 {
+		senderType, senderID = "extension", ext
+	}
+	msg, no := h.queueText(tenantID, thread, body, media, senderType, senderID)
+	if no != nil {
+		out := fiber.Map{"error": no.Detail}
+		if no.Code != "" {
+			out["code"] = no.Code
+		}
+		return nil, c.Status(no.Status).JSON(out)
+	}
+	h.markRead(c, thread, msg.ID)
+	return msg, nil
+}
+
+// textRefusal is why a text wasn't queued.
+type textRefusal struct {
+	Status       int
+	Code, Detail string
+}
+
+// queueText stores a text in a thread and queues it, from senderType
+// (extension, user, api_key) senderID, and tells the number's audience.
+func (h *Handler) queueText(tenantID uint, thread *models.ChatThread, body string, media []messaging.MediaItem, senderType string, senderID uint) (*models.ChatMessage, *textRefusal) {
 	if body == "" && len(media) == 0 {
-		return nil, c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Enter a message"})
+		return nil, &textRefusal{http.StatusBadRequest, "", "Enter a message"}
 	}
 	media, err := h.MsgManager.PrepareMedia(media)
 	if err != nil {
-		return nil, c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		return nil, &textRefusal{http.StatusBadRequest, "invalid_media", err.Error()}
 	}
 	if len(media) > 0 && (h.Config == nil || h.Config.PublicURL == "") {
-		return nil, c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Pictures can't be sent yet: the system administrator needs to set PUBLIC_URL, the address carriers fetch them from.", "code": "no_public_url"})
+		return nil, &textRefusal{http.StatusBadRequest, "no_public_url", "Pictures can't be sent yet: the system administrator needs to set PUBLIC_URL, the address carriers fetch them from."}
 	}
 	if err := h.MsgManager.CheckSend(tenantID, thread.LocalNumber, thread.RemoteNumber); err != nil {
-		return nil, sendRefused(c, err)
+		return nil, refusalOf(err)
 	}
-	msg = &models.ChatMessage{TenantID: tenantID, ThreadID: thread.ID, ContentType: contentKind(media), Body: body, Status: models.MsgStatusPending}
-	if ext := h.inboxViewer(c).ExtensionID; ext != 0 {
-		msg.SenderType, msg.SenderID = "extension", ext
-	} else {
-		msg.SenderType, msg.SenderID = "user", middleware.GetUserID(c)
-	}
+	msg := &models.ChatMessage{TenantID: tenantID, ThreadID: thread.ID, ContentType: contentKind(media), Body: body, Status: models.MsgStatusPending,
+		SenderType: senderType, SenderID: senderID}
 	saved := h.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(msg).Error; err != nil {
 			return err
@@ -248,7 +269,7 @@ func (h *Handler) sendText(c *fiber.Ctx, tenantID uint, thread *models.ChatThrea
 		return nil
 	})
 	if saved != nil {
-		return nil, c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Could not save the message"})
+		return nil, &textRefusal{http.StatusInternalServerError, "server_error", "Could not save the message"}
 	}
 	h.DB.Model(thread).Update("last_message_at", msg.CreatedAt)
 	// The queue sends the stored copies; Data stays out so they aren't
@@ -259,9 +280,8 @@ func (h *Handler) sendText(c *fiber.Ctx, tenantID uint, thread *models.ChatThrea
 	}
 	if err := h.MsgManager.Send(messaging.Outbound{TenantID: tenantID, From: thread.LocalNumber, To: thread.RemoteNumber, Body: body, Media: kinds, ChatMessageID: &msg.ID}); err != nil {
 		h.DB.Model(msg).Updates(map[string]interface{}{"status": models.MsgStatusFailed, "failed_reason": err.Error()})
-		return nil, sendRefused(c, err)
+		return nil, refusalOf(err)
 	}
-	h.markRead(c, thread, msg.ID)
 	names := []models.ChatMessage{*msg}
 	h.senderNames(tenantID, thread, names)
 	msg.SenderName = names[0].SenderName
@@ -270,8 +290,6 @@ func (h *Handler) sendText(c *fiber.Ctx, tenantID uint, thread *models.ChatThrea
 	return msg, nil
 }
 
-// contentKind is a message's content type: text, or its first
-// attachment's kind.
 func contentKind(media []messaging.MediaItem) string {
 	if len(media) == 0 {
 		return "text"
@@ -287,19 +305,18 @@ func contentKind(media []messaging.MediaItem) string {
 	return "file"
 }
 
-// sendRefused answers a send that messaging refused: an opt-out (422),
-// the plan's limit (429), or anything else (500).
-func sendRefused(c *fiber.Ctx, err error) error {
+// refusalOf says why a send was refused.
+func refusalOf(err error) *textRefusal {
 	var le *messaging.LimitError
 	switch {
 	case errors.Is(err, messaging.ErrOptedOut):
-		return c.Status(http.StatusUnprocessableEntity).JSON(fiber.Map{"error": "This person texted STOP to this number, so texts to them are blocked. They can text START to get texts again.", "code": "opted_out"})
+		return &textRefusal{http.StatusUnprocessableEntity, "opted_out", "This person texted STOP to this number, so texts to them are blocked. They can text START to get texts again."}
 	case errors.As(err, &le):
-		return c.Status(http.StatusTooManyRequests).JSON(fiber.Map{"error": le.Error(), "code": "limit_exceeded"})
+		return &textRefusal{http.StatusTooManyRequests, "limit_exceeded", le.Error()}
 	case errors.Is(err, messaging.ErrNoConnector):
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "No messaging connector can send from this number. Ask your provider to set one up."})
+		return &textRefusal{http.StatusBadRequest, "no_connector", "No messaging connector can send from this number. Ask your provider to set one up."}
 	}
-	return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Could not queue the message"})
+	return &textRefusal{http.StatusInternalServerError, "server_error", "Could not queue the message"}
 }
 
 // =====================
