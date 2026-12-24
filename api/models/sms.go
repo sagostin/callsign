@@ -8,7 +8,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// Message represents an SMS/MMS message (encrypted at rest)
+// Message represents an SMS/MMS message (encrypted at rest).
+//
+// Legacy: texting now lives in ChatThread/ChatMessage, and these rows were
+// moved there once (migrateConversations). Nothing writes this table.
 type Message struct {
 	ID        uint           `json:"id" gorm:"primaryKey"`
 	UUID      uuid.UUID      `json:"uuid" gorm:"type:uuid;uniqueIndex;not null"`
@@ -89,7 +92,9 @@ type MessageMedia struct {
 	Thumbnail []byte `json:"thumbnail,omitempty" gorm:"-"`
 }
 
-// Conversation represents a message thread
+// Conversation represents a message thread.
+//
+// Legacy: see Message.
 type Conversation struct {
 	ID        uint           `json:"id" gorm:"primaryKey"`
 	UUID      uuid.UUID      `json:"uuid" gorm:"type:uuid;uniqueIndex;not null"`

@@ -1,6 +1,6 @@
 # Shared and personal texting inboxes — design
 
-**Status:** design, 2026-12-24. Step 1 is built (§3).
+**Status:** design, 2026-12-24. Steps 1 and 2 are built (§3).
 
 **Goal:** a texting number (SMS and MMS, both ways) is either:
 - **shared**, worked by a chosen set of members; or
@@ -81,7 +81,13 @@ Every later feature is then built once: read state, claims, media, events and th
    - live updates only to the audience, over the notifications socket (`inbox_new_message`), which now starts with the API. Before, the inbox's updates went to a socket no page connected to. No page listens to them yet: that comes with steps 4 and 5;
    - a member picker on the numbers page;
    - also fixed: the conversation list sorted by a column that doesn't exist, and `CreateChatThread` only starts internal threads now, taking just a subject.
-2. **One thread model** and the migration.
+2. ✔ **One thread model** and the migration:
+   - inbound texts to shared and personal numbers go through one path (`routeToThread`): one `ChatThread` per number and outside person, found again however the carrier writes the number and kept when a number changes mode. A new text reopens a resolved thread. Personal numbers now store inbound media too;
+   - `conversations_to_threads_v1` moves each conversation and its messages over once, keeping UUIDs, status, provider ids and times, joining a thread already open for the same two numbers, and pointing queue items and history at the new messages. The old tables stay, unwritten;
+   - `/api/messaging/conversations` lists texting threads (with `shared` and `last_message`); `/conversations/:id` returns `{thread, messages}` with each message's `direction`; `/api/messaging/send` takes `thread_id` (was `conversation_id`), or `from`/`to`, which starts or continues that person's thread;
+   - replies record who sent them: `sender_type` `extension` with the extension, or `user` for an admin with none. Thread replies no longer bind the request body onto the message;
+   - `message.received` for a personal number carries `thread_id` and `extension_id` (the owner); `conversation_id` is gone;
+   - removed the unused `SMSHandler`.
 3. **MMS both ways.**
 4. **Shared inbox features:** sender, read state, claim, resolve, new conversation.
 5. **Phone portal inbox.**

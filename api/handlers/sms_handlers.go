@@ -3,83 +3,12 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
-	"callsign/services/encryption"
-	"callsign/services/messaging"
 	"net/http"
 	"strconv"
 
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
 )
-
-// SMSHandler handles SMS/MMS-related API requests
-type SMSHandler struct {
-	DB         *gorm.DB
-	MsgManager *messaging.Manager
-	EncMgr     *encryption.Manager
-}
-
-// NewSMSHandler creates a new SMS handler
-func NewSMSHandler(db *gorm.DB, msgManager *messaging.Manager, encMgr *encryption.Manager) *SMSHandler {
-	return &SMSHandler{DB: db, MsgManager: msgManager, EncMgr: encMgr}
-}
-
-// ListConversations returns message conversations for a tenant
-func (h *SMSHandler) ListConversations(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
-	var conversations []models.Conversation
-	h.DB.Where("tenant_id = ?", tenantID).
-		Order("last_message DESC").
-		Limit(50).
-		Find(&conversations)
-
-	return c.JSON(conversations)
-}
-
-// GetConversation returns a specific conversation with messages
-func (h *SMSHandler) GetConversation(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
-
-	var conv models.Conversation
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).
-		Preload("Messages").First(&conv).Error; err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conversation not found"})
-	}
-
-	return c.JSON(conv)
-}
-
-// SendMessage sends a new SMS/MMS message
-func (h *SMSHandler) SendMessage(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
-	var msg models.Message
-	if err := c.BodyParser(&msg); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	msg.TenantID = tenantID
-	msg.Direction = "outbound"
-	msg.Status = "pending"
-	if msg.Type == "" {
-		msg.Type = "sms"
-	}
-
-	// The model stores the body encrypted (models/message_body.go).
-
-	if err := h.DB.Create(&msg).Error; err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	// Queue for delivery via provider
-	if h.MsgManager != nil {
-		go h.MsgManager.SendMessage(tenantID, msg.From, msg.To, msg.Body, nil, 0)
-	}
-
-	return c.Status(http.StatusCreated).JSON(msg)
-}
 
 // SoundHandler handles sound/audio file API requests
 type SoundHandler struct {

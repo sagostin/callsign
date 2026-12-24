@@ -239,13 +239,16 @@ func TestInboundOnce(t *testing.T) {
 	if dup, err := m.HandleInbound(conn, in); err != nil || !dup {
 		t.Fatalf("retry: %v %v", dup, err)
 	}
-	var msgs []models.Message
+	var msgs []models.ChatMessage
 	db.Find(&msgs)
-	if len(msgs) != 1 || msgs[0].Body != "Hi there" || msgs[0].From != "+15559990000" || !strings.HasPrefix(msgs[0].BodyEncrypted, "enc:") {
-		t.Fatalf("stored: %+v", msgs)
+	var thread models.ChatThread
+	db.First(&thread)
+	if len(msgs) != 1 || msgs[0].Body != "Hi there" || thread.RemoteNumber != "+15559990000" || thread.LocalNumber != "5550001111" ||
+		msgs[0].ThreadID != thread.ID || !strings.HasPrefix(msgs[0].BodyEncrypted, "enc:") {
+		t.Fatalf("stored: %+v in %+v", msgs, thread)
 	}
 	var raw string
-	db.Raw("SELECT body_encrypted FROM messages").Scan(&raw)
+	db.Raw("SELECT body_encrypted FROM chat_messages").Scan(&raw)
 	if strings.Contains(raw, "Hi there") {
 		t.Fatal("body stored in plain text despite a key")
 	}

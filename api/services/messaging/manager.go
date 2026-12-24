@@ -255,10 +255,8 @@ func (m *Manager) routeInbound(conn *models.MessagingProvider, toNumber, fromNum
 		// Handed to the tenant's integrations only: CallSign keeps no
 		// conversation.
 		publishInbound(m.DB, tenantID, uuid.New().String(), externalID, fromNumber, toNumber, body, len(mediaURLs), nil, time.Now())
-	case dest.SMSMode == "shared":
-		err = m.routeSharedSMS(ref, connID(conn), tenantID, toNumber, fromNumber, body, externalID, senderName, contactID, mediaURLs)
-	case dest.SMSMode == "dedicated":
-		err = m.routeDedicatedSMS(ref, connID(conn), tenantID, &dest, fromNumber, body, externalID, senderName, contactID, mediaURLs)
+	case dest.SMSMode == "shared" || dest.SMSMode == "dedicated":
+		err = m.routeToThread(ref, connID(conn), tenantID, &dest, toNumber, fromNumber, body, externalID, senderName, contactID, mediaURLs)
 	default:
 		return fmt.Errorf("SMS mode '%s' not supported for destination %s", dest.SMSMode, toNumber)
 	}
@@ -268,34 +266,22 @@ func (m *Manager) routeInbound(conn *models.MessagingProvider, toNumber, fromNum
 	return err
 }
 
-// routeSharedSMS routes an inbound SMS to a group chat thread visible to all tenant users
-func (m *Manager) routeSharedSMS(ref *models.MessageEvent, connectorID, tenantID uint, toNumber, fromNumber, body, externalID, senderName string, contactID *uint, mediaURLs []string) error {
-	// Find or create a group SMS thread for this conversation
-	var thread models.ChatThread
-	err := m.DB.Where(
-		"tenant_id = ? AND channel = 'sms' AND is_group_sms = true AND group_sms_number = ? AND remote_number = ?",
-		tenantID, toNumber, fromNumber,
-	).First(&thread).Error
-
-	if err == gorm.ErrRecordNotFound {
-		thread = models.ChatThread{
-			TenantID:       tenantID,
-			Channel:        models.ChannelSMS,
-			LocalNumber:    toNumber,
-			RemoteNumber:   fromNumber,
-			IsGroupSMS:     true,
-			GroupSMSNumber: toNumber,
-			ContactID:      contactID,
-			Status:         "open",
-		}
-		if err := m.DB.Create(&thread).Error; err != nil {
-			return fmt.Errorf("failed to create group SMS thread: %w", err)
-		}
-	} else if err != nil {
-		return fmt.Errorf("failed to find thread: %w", err)
+// routeToThread files an inbound text in the thread for the number and
+// the sender, one per outside person, for shared and personal numbers
+// alike (docs/SHARED_INBOX_DESIGN.md §2.2). A personal number needs its
+// owner first.
+func (m *Manager) routeToThread(ref *models.MessageEvent, connectorID, tenantID uint, dest *models.Destination, toNumber, fromNumber, body, externalID, senderName string, contactID *uint, mediaURLs []string) error {
+	members := NumberMembers(m.DB, tenantID, dest.ID)
+	personal := dest.SMSMode == "dedicated"
+	if personal && len(members) == 0 {
+		return fmt.Errorf("personal number %s has no owner yet", dest.DestinationNumber)
 	}
 
-	// Create the chat message
+	thread, err := m.textThread(tenantID, dest, fromNumber, contactID)
+	if err != nil {
+		return err
+	}
+
 	msg := models.ChatMessage{
 		ExternalID:  externalID,
 		TenantID:    tenantID,
@@ -309,113 +295,69 @@ func (m *Manager) routeSharedSMS(ref *models.MessageEvent, connectorID, tenantID
 	if contactID != nil {
 		msg.SenderID = *contactID
 	}
-
 	if err := m.DB.Create(&msg).Error; err != nil {
 		return fmt.Errorf("failed to create message: %w", err)
 	}
 	recordEvent(m.DB, models.MessageEvent{TenantID: tenantID, ChatMessageID: &msg.ID, ConnectorID: connectorID,
 		Kind: models.MsgEventReceived, Status: "received", Detail: receivedDetail(fromNumber, externalID)})
 	ref.ChatMessageID = &msg.ID
-	publishInbound(m.DB, tenantID, msg.UUID.String(), externalID, fromNumber, toNumber, body, len(mediaURLs),
-		map[string]interface{}{"thread_id": thread.ID}, msg.CreatedAt)
+	ctx := map[string]interface{}{"thread_id": thread.ID}
+	if personal {
+		ctx["extension_id"] = members[0]
+	}
+	publishInbound(m.DB, tenantID, msg.UUID.String(), externalID, fromNumber, toNumber, body, len(mediaURLs), ctx, msg.CreatedAt)
 
-	// Store media attachments
 	m.storeMediaAttachments(tenantID, msg.ID, mediaURLs)
 
-	// Update thread
+	// A new text reopens the thread.
 	now := time.Now()
-	m.DB.Model(&thread).Updates(map[string]interface{}{
-		"last_message_at": &now,
-		"status":          "open",
-	})
+	m.DB.Model(thread).Updates(map[string]interface{}{"last_message_at": &now, "status": "open", "resolved_at": nil})
 
-	// Live update, to the tenant's admins and the number's members.
-	m.notifyInbox(tenantID, toNumber, "new_message", map[string]interface{}{
-		"thread_id":    thread.ID,
-		"message_id":   msg.ID,
-		"sender_name":  senderName,
-		"sender_type":  "contact",
-		"body":         body,
-		"channel":      "sms",
-		"is_group_sms": true,
-		"from":         fromNumber,
-		"to":           toNumber,
+	m.notifyInbox(tenantID, dest.DestinationNumber, "new_message", map[string]interface{}{
+		"thread_id":   thread.ID,
+		"message_id":  msg.ID,
+		"sender_name": senderName,
+		"sender_type": "contact",
+		"body":        body,
+		"channel":     "sms",
+		"shared":      !personal,
+		"from":        fromNumber,
+		"to":          dest.DestinationNumber,
 	})
-
 	return nil
 }
 
-// routeDedicatedSMS routes an inbound SMS to the specific extension that owns the number
-func (m *Manager) routeDedicatedSMS(ref *models.MessageEvent, connectorID, tenantID uint, dest *models.Destination, fromNumber, body, externalID, senderName string, contactID *uint, mediaURLs []string) error {
-	// Find the extension assignment for this number
-	var assignment models.SMSNumberAssignment
-	if err := m.DB.Where("destination_id = ? AND tenant_id = ? AND enabled = true",
-		dest.ID, tenantID).First(&assignment).Error; err != nil {
-		return fmt.Errorf("no SMS assignment found for destination %d: %w", dest.ID, err)
+// textThread finds the texting thread between one of the tenant's numbers
+// and an outside person, however the number was written when it began, or
+// starts one.
+func (m *Manager) textThread(tenantID uint, dest *models.Destination, remote string, contactID *uint) (*models.ChatThread, error) {
+	forms := NumberCandidates(dest.DestinationNumber)
+	var thread models.ChatThread
+	err := m.DB.Where("tenant_id = ? AND channel IN ? AND remote_number = ? AND (local_number IN ? OR group_sms_number IN ?)",
+		tenantID, []string{models.ChannelSMS, models.ChannelMMS}, remote, forms, forms).Order("id").First(&thread).Error
+	if err == nil {
+		return &thread, nil
 	}
-
-	// Find or create a private conversation for this extension + remote number
-	var conv models.Conversation
-	err := m.DB.Where(
-		"tenant_id = ? AND extension_id = ? AND local_number = ? AND remote_number = ?",
-		tenantID, assignment.ExtensionID, dest.DestinationNumber, fromNumber,
-	).First(&conv).Error
-
-	if err == gorm.ErrRecordNotFound {
-		conv = models.Conversation{
-			TenantID:     tenantID,
-			ExtensionID:  assignment.ExtensionID,
-			LocalNumber:  dest.DestinationNumber,
-			RemoteNumber: fromNumber,
-			Status:       "active",
-			LastMessage:  time.Now(),
-		}
-		if err := m.DB.Create(&conv).Error; err != nil {
-			return fmt.Errorf("failed to create conversation: %w", err)
-		}
+	if err != gorm.ErrRecordNotFound {
+		return nil, fmt.Errorf("failed to find thread: %w", err)
 	}
-
-	// Create the SMS message
-	smsMsg := models.Message{
-		ExternalID:     externalID,
-		TenantID:       tenantID,
-		ExtensionID:    assignment.ExtensionID,
-		ConversationID: &conv.ID,
-		Type:           "sms",
-		Direction:      "inbound",
-		From:           fromNumber,
-		To:             dest.DestinationNumber,
-		Body:           body,
-		Status:         "delivered",
+	thread = models.ChatThread{
+		TenantID:     tenantID,
+		Channel:      models.ChannelSMS,
+		LocalNumber:  dest.DestinationNumber,
+		RemoteNumber: remote,
+		ContactID:    contactID,
+		Status:       "open",
 	}
-	if err := m.DB.Create(&smsMsg).Error; err != nil {
-		return fmt.Errorf("failed to create SMS message: %w", err)
+	if err := m.DB.Create(&thread).Error; err != nil {
+		return nil, fmt.Errorf("failed to create thread: %w", err)
 	}
-	recordEvent(m.DB, models.MessageEvent{TenantID: tenantID, MessageID: &smsMsg.ID, ConnectorID: connectorID,
-		Kind: models.MsgEventReceived, Status: "received", Detail: receivedDetail(fromNumber, externalID)})
-	ref.MessageID = &smsMsg.ID
-	publishInbound(m.DB, tenantID, smsMsg.UUID.String(), externalID, fromNumber, dest.DestinationNumber, body, len(mediaURLs),
-		map[string]interface{}{"conversation_id": conv.ID, "extension_id": assignment.ExtensionID}, smsMsg.CreatedAt)
+	return &thread, nil
+}
 
-	// Update conversation
-	m.DB.Model(&conv).Updates(map[string]interface{}{
-		"last_message": time.Now(),
-		"unread_count": gorm.Expr("unread_count + 1"),
-	})
-
-	// Live update, to the tenant's admins and the number's owner.
-	m.notifyInbox(tenantID, dest.DestinationNumber, "new_message", map[string]interface{}{
-		"conversation_id": conv.ID,
-		"message_id":      smsMsg.ID,
-		"extension_id":    assignment.ExtensionID,
-		"from":            fromNumber,
-		"to":              dest.DestinationNumber,
-		"body":            body,
-		"sender_name":     senderName,
-		"direction":       "inbound",
-	})
-
-	return nil
+// TextThread is textThread for a send that starts a conversation.
+func (m *Manager) TextThread(tenantID uint, dest *models.Destination, remote string) (*models.ChatThread, error) {
+	return m.textThread(tenantID, dest, E164(m.DB, tenantID, remote), nil)
 }
 
 // storeMediaAttachments downloads and stores media from URLs as ChatAttachments
