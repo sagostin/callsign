@@ -111,7 +111,7 @@ func (h *Handler) ListConversations(c *fiber.Ctx) error {
 // inboxMessage is a message in a texting thread, with its direction.
 type inboxMessage struct {
 	models.ChatMessage
-	Direction string `json:"direction"` // inbound, outbound
+	Direction string `json:"direction"` // inbound, outbound, note (from CallSign itself)
 }
 
 // GetConversation is one texting thread and its latest 200 messages,
@@ -133,8 +133,11 @@ func (h *Handler) GetConversation(c *fiber.Ctx) error {
 	out := make([]inboxMessage, len(msgs))
 	for i, m := range msgs {
 		dir := "outbound"
-		if m.SenderType == "contact" {
+		switch m.SenderType {
+		case "contact":
 			dir = "inbound"
+		case "system":
+			dir = "note"
 		}
 		out[len(msgs)-1-i] = inboxMessage{ChatMessage: m, Direction: dir}
 	}

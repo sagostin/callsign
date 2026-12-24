@@ -236,7 +236,7 @@ func (h *Handler) inboxViews(c *fiber.Ctx, tenantID uint, threads []models.ChatT
 	latest := map[uint]string{}
 	if len(ids) > 0 {
 		var msgs []models.ChatMessage
-		h.DB.Where("id IN (?)", h.DB.Model(&models.ChatMessage{}).Select("MAX(id)").Where("thread_id IN ?", ids).Group("thread_id")).Find(&msgs)
+		h.DB.Where("id IN (?)", h.DB.Model(&models.ChatMessage{}).Select("MAX(id)").Where("thread_id IN ? AND sender_type <> ?", ids, "system").Group("thread_id")).Find(&msgs)
 		for _, m := range msgs {
 			latest[m.ThreadID] = m.Body
 			if m.Body == "" && m.ContentType != "text" {

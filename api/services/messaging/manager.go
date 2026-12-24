@@ -160,7 +160,55 @@ func (m *Manager) HandleInbound(conn *models.MessagingProvider, in *InboundMessa
 			}
 		}()
 	}
-	return false, m.routeInbound(conn, in.To, in.From, in.Body, in.MessageID, in.MediaURLs)
+	if len(in.Recipients) > 1 {
+		in.To = m.ourRecipient(conn, in.Recipients, in.To)
+	}
+	if err := m.routeInbound(conn, in.To, in.From, in.Body, in.MessageID, in.MediaURLs); err != nil {
+		return false, err
+	}
+	if len(in.Recipients) > 1 {
+		m.noteGroupText(in)
+	}
+	return false, nil
+}
+
+// ourRecipient picks, from a group text's recipients, the number of
+// ours it reached (the connector's tenant's, for a tenant connector).
+func (m *Manager) ourRecipient(conn *models.MessagingProvider, recipients []string, fallback string) string {
+	for _, r := range recipients {
+		q := m.DB.Model(&models.Destination{}).Where("destination_number IN ? AND sms_enabled = true", NumberCandidates(r))
+		if conn != nil && conn.TenantID != nil {
+			q = q.Where("tenant_id = ?", *conn.TenantID)
+		}
+		var n int64
+		if q.Count(&n); n > 0 {
+			return r
+		}
+	}
+	return fallback
+}
+
+// noteGroupText adds a note to the thread a group text went to: group
+// texts aren't supported, so replies reach only the sender.
+func (m *Manager) noteGroupText(in *InboundMessage) {
+	var dest models.Destination
+	if m.DB.Where("destination_number IN ? AND sms_enabled = true", NumberCandidates(in.To)).First(&dest).Error != nil {
+		return
+	}
+	from := E164(m.DB, dest.TenantID, in.From)
+	var thread models.ChatThread
+	if m.DB.Where("tenant_id = ? AND channel = ? AND local_number = ? AND remote_number = ?", dest.TenantID, models.ChannelSMS, dest.DestinationNumber, from).
+		First(&thread).Error != nil {
+		return
+	}
+	var others []string
+	for _, r := range in.Recipients {
+		if n := E164(m.DB, dest.TenantID, r); n != dest.DestinationNumber && n != from {
+			others = append(others, n)
+		}
+	}
+	body := fmt.Sprintf("That was a group text, also sent to %s. Group texts aren't supported yet: replies go only to %s.", strings.Join(others, ", "), from)
+	m.DB.Create(&models.ChatMessage{TenantID: dest.TenantID, ThreadID: thread.ID, SenderType: "system", Body: body, Status: "delivered"})
 }
 
 // E164 writes a number as E.164 in the tenant's country: formatting
