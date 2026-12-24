@@ -257,19 +257,6 @@
         <div class="setting-card toggle-card">
           <div class="setting-row">
             <div class="setting-info">
-              <h4>Hospitality Mode</h4>
-              <p>Enable hotel/property management features.</p>
-            </div>
-            <label class="switch">
-              <input type="checkbox" v-model="form.settings.hospitality_enabled">
-              <span class="slider round"></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="setting-card toggle-card">
-          <div class="setting-row">
-            <div class="setting-info">
               <h4>SMS/MMS Messaging</h4>
               <p>Enable text messaging features.</p>
             </div>
@@ -521,7 +508,6 @@ const form = ref({
      // Features
      recording_enabled: false,
      fax_enabled: false,
-     hospitality_enabled: false,
      messaging_enabled: false,
      whitelabel_enabled: false,
      // Limits
@@ -574,7 +560,6 @@ const loadTenant = async () => {
         portal_domain: parsedSettings.portal_domain || '',
         recording_enabled: parsedSettings.recording_enabled || false,
         fax_enabled: parsedSettings.fax_enabled || false,
-        hospitality_enabled: parsedSettings.hospitality_enabled || false,
         messaging_enabled: parsedSettings.messaging_enabled || false,
         whitelabel_enabled: parsedSettings.whitelabel_enabled || false,
         max_extensions: parsedSettings.max_extensions || null,
@@ -668,7 +653,6 @@ const resourceLabels = {
   broadcasts: 'Broadcast Campaigns',
   fax_boxes: 'Fax Boxes',
   fax_jobs: 'Fax Jobs',
-  hotel_rooms: 'Hotel Rooms',
   chat_threads: 'Chat Threads',
   cdr_records: 'CDR Records',
   call_blocks: 'Call Blocks',

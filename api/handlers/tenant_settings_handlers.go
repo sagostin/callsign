@@ -41,9 +41,6 @@ type TenantSettings struct {
 	MessagingAccountSID string `json:"messaging_account_sid"`
 	MessagingAuthToken  string `json:"messaging_auth_token"`
 
-	// Hospitality
-	HospitalityEnabled bool `json:"hospitality_enabled"`
-
 	// SSL/Security
 	ForceHTTPS bool `json:"force_https"`
 
@@ -495,70 +492,6 @@ func (h *Handler) UpdateTenantMessaging(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(fiber.Map{"message": "Messaging settings updated"})
-}
-
-// GetTenantHospitality returns hospitality settings
-func (h *Handler) GetTenantHospitality(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	if tenantID == 0 {
-		h.logWarn("SETTINGS", "GetTenantHospitality: Tenant ID required", h.reqFields(c, nil))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Tenant ID required"})
-	}
-
-	var tenant models.Tenant
-	if err := h.DB.First(&tenant, tenantID).Error; err != nil {
-		h.logWarn("SETTINGS", "GetTenantHospitality: Tenant not found", h.reqFields(c, nil))
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Tenant not found"})
-	}
-
-	var settings TenantSettings
-	if tenant.Settings != "" && tenant.Settings != "{}" {
-		json.Unmarshal([]byte(tenant.Settings), &settings)
-	}
-
-	return c.JSON(fiber.Map{
-		"data": fiber.Map{
-			"enabled": settings.HospitalityEnabled,
-		},
-	})
-}
-
-// UpdateTenantHospitality updates hospitality settings
-func (h *Handler) UpdateTenantHospitality(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	if tenantID == 0 {
-		h.logWarn("SETTINGS", "UpdateTenantHospitality: Tenant ID required", h.reqFields(c, nil))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Tenant ID required"})
-	}
-
-	var tenant models.Tenant
-	if err := h.DB.First(&tenant, tenantID).Error; err != nil {
-		h.logWarn("SETTINGS", "UpdateTenantHospitality: Tenant not found", h.reqFields(c, nil))
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Tenant not found"})
-	}
-
-	var settings TenantSettings
-	if tenant.Settings != "" && tenant.Settings != "{}" {
-		json.Unmarshal([]byte(tenant.Settings), &settings)
-	}
-	before := settings
-
-	var req struct {
-		Enabled bool `json:"enabled"`
-	}
-	if err := c.BodyParser(&req); err != nil {
-		h.logWarn("SETTINGS", "UpdateTenantHospitality: Invalid request body", h.reqFields(c, nil))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
-	}
-
-	settings.HospitalityEnabled = req.Enabled
-
-	if err := h.saveTenantSettingsChanges(tenant.ID, before, settings); err != nil {
-		h.logError("SETTINGS", "UpdateTenantHospitality: Failed to save hospitality settings", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save hospitality settings"})
-	}
-
-	return c.JSON(fiber.Map{"message": "Hospitality settings updated"})
 }
 
 // saveTenantSettingsChanges writes the settings keys that differ between

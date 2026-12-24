@@ -292,13 +292,9 @@
             <Settings class="nav-icon" />
             <span class="nav-label">Tenant Settings</span>
           </router-link>
-          <router-link to="/admin/hospitality" class="nav-item" :title="isCollapsed ? 'Hospitality' : ''">
-            <Hotel class="nav-icon" />
-            <span class="nav-label">Hospitality</span>
-          </router-link>
-          <router-link to="/admin/wake-up-calls" class="nav-item sub-item" :title="isCollapsed ? 'Wake Up Calls' : ''">
+          <router-link to="/admin/wake-up-calls" class="nav-item" :title="isCollapsed ? 'Scheduled Calls' : ''">
             <AlarmClock class="nav-icon" />
-            <span class="nav-label">Wake Up Calls</span>
+            <span class="nav-label">Scheduled Calls</span>
           </router-link>
           <router-link to="/admin/audit-log" class="nav-item" :title="isCollapsed ? 'Audit Log' : ''">
             <ClipboardList class="nav-icon" />
@@ -434,7 +430,7 @@ import {
   LayoutDashboard, Phone, GitMerge, Hash, MonitorSmartphone, 
   Users, 
   Users as UsersIcon, MessageSquare, AudioLines as AudioLinesIcon, BarChart3, Settings, Server, Shield, Voicemail, Printer as PrinterIcon,
-  Clock as ClockIcon, Music, Mic, GalleryVerticalEnd, Hotel, Building, PlayCircle,
+  Clock as ClockIcon, Music, Mic, GalleryVerticalEnd, Building, PlayCircle,
   ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon,
   ArrowRight as ArrowRightIcon, ArrowLeft as ArrowLeftIcon,
   Calendar as CalendarIcon, Video as VideoIcon, Contact as ContactIcon,

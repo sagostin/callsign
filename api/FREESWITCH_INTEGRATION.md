@@ -155,7 +155,7 @@ Using multiple loopback IPs maximizes port space:
 ```
 127.0.0.1:9001  → callcontrol
 127.0.0.2:9001  → voicemail
-127.0.0.3:9001  → hospitality
+127.0.0.3:9001  → (unused)
 127.0.0.4:9001  → conference
 127.0.0.5:9001  → queue
 ```

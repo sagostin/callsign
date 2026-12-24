@@ -239,7 +239,7 @@ ui/src/
 
 **User Portal views**: Softphone/Dialer, Messages, Voicemail, Conferences, Fax, Contacts, Recordings, History, Settings.
 
-**Tenant Admin views**: Overview (dashboard), Extensions, IVR, Queues, Ring Groups, Routing, Feature Codes, Devices, Conferences, Voicemail, Recordings, Music-on-Hold, Call Flows/Toggles, Schedules/Time Conditions, CDR, Reports, Messaging, Fax Server, Hospitality, Audit Log, Tenant Settings, and more.
+**Tenant Admin views**: Overview (dashboard), Extensions, IVR, Queues, Ring Groups, Routing, Feature Codes, Devices, Conferences, Voicemail, Recordings, Music-on-Hold, Call Flows/Toggles, Schedules/Time Conditions, CDR, Reports, Messaging, Fax Server, Scheduled Calls, Classes of Service, Audit Log, Tenant Settings, and more.
 
 **System Admin views**: Dashboard, Tenants, SIP Profiles, Trunks/Gateways, Routing, ACLs, Sounds/Media, Firmware, Provisioning Templates, Messaging Providers, Config Inspector, System Logs, Security, Settings.
 

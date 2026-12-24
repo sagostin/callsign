@@ -220,16 +220,13 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | GET | `/api/contacts/lookup` | Lookup contact by phone |
 | Various | `/api/fax/*` | Fax boxes, jobs, endpoints, send/receive |
 
-### Paging, Broadcast, Hospitality, Provisioning, Live Ops
+### Paging, Broadcast, Provisioning, Live Ops
 
 | Method | Path | Description |
 |---|---|---|
 | CRUD | `/api/page-groups[/:id]` | Paging groups |
 | CRUD | `/api/broadcast[/:id]` | Call broadcast campaigns |
 | POST | `/api/broadcast/:id/start\|stop` | Start/stop broadcast |
-| CRUD | `/api/hospitality/rooms[/:id]` | Hotel room management |
-| POST | `/api/hospitality/rooms/:id/checkin\|checkout` | Guest check-in/check-out |
-| POST | `/api/hospitality/rooms/:id/wakeup` | Set a room's wake-up time field |
 | CRUD | `/api/wakeup-calls[/:id]` | Wake-up calls (`extension`, `time` HH:MM, optional `date`, `recurrence` once/daily/weekdays, `status`); `?status=pending,active` filters |
 | POST | `/api/wakeup-calls/:id/cancel` | Cancel a wake-up call |
 | CRUD | `/api/provisioning-templates[/:id]` | Provisioning templates |
@@ -245,7 +242,8 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | GET/PUT | `/api/tenant/smtp` | SMTP configuration |
 | POST | `/api/tenant/smtp/test` | Test SMTP |
 | GET/PUT | `/api/tenant/messaging` | Messaging settings |
-| GET/PUT | `/api/tenant/hospitality` | Hospitality settings |
+| GET | `/api/classes-of-service` | Classes of service, with how many extensions use each |
+| POST/PUT/DELETE | `/api/classes-of-service[/:id]` | Create, change, delete (409 while in use); tenant admins |
 | CRUD | `/api/tenant/locations[/:id]` | E911 locations |
 
 ---

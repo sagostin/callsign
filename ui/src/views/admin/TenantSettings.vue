@@ -66,10 +66,6 @@
           <span>Integrations</span>
         </div>
 
-        <div class="nav-item" :class="{ active: activeSection === 'hospitality' }" @click="activeSection = 'hospitality'">
-          <HotelIcon class="nav-icon" />
-          <span>Hospitality</span>
-        </div>
       </div>
 
       <div class="nav-group">
@@ -443,34 +439,6 @@
         />
       </div>
 
-      <!-- HOSPITALITY -->
-      <div v-if="activeSection === 'hospitality'" class="settings-panel">
-        <div class="panel-header">
-          <h3>Hospitality Module</h3>
-        </div>
-
-        <div class="setting-card toggle-card">
-          <div class="setting-row">
-            <div class="setting-info">
-              <h4>Enable Hospitality Features</h4>
-              <p>Activate hotel/property management features.</p>
-            </div>
-            <label class="switch">
-              <input type="checkbox" v-model="hospitality.enabled">
-              <span class="slider round"></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="info-card" v-if="hospitality.enabled">
-          <p>PMS integration, room codes, and housekeeping status are managed in the dedicated Hospitality dashboard.</p>
-          <button class="btn-secondary" @click="$router.push('/admin/hospitality')">
-            <ExternalLinkIcon class="btn-icon-left" />
-            Open Hospitality Dashboard
-          </button>
-        </div>
-      </div>
-
       <!-- WHITE LABEL -->
       <div v-if="activeSection === 'whitelabel'" class="settings-panel">
         <div class="panel-header">
@@ -650,9 +618,9 @@ import { ref, computed, onMounted, inject, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { 
   Settings as SettingsIcon, MapPin as MapPinIcon,
-  MessageSquare as MessageSquareIcon, Building as HotelIcon,
+  MessageSquare as MessageSquareIcon,
   Palette as PaletteIcon, Shield as ShieldIcon, Gauge as GaugeIcon,
-  ExternalLink as ExternalLinkIcon, Mail as MailIcon, Blocks as BlocksIcon,
+  Mail as MailIcon, Blocks as BlocksIcon,
   SlidersHorizontal as SlidersIcon, FileText as FileTextIcon, KeyRound as KeyRoundIcon, Webhook as WebhookIcon,
   Sparkles as SparklesIcon, Bot as BotIcon
 } from 'lucide-vue-next'
@@ -709,7 +677,6 @@ const smtpSettings = ref({
 })
 
 
-const hospitality = ref({ enabled: false })
 
 const branding = ref({
   whitelabelEnabled: false,
@@ -809,11 +776,10 @@ async function loadSettings() {
   isLoading.value = true
   try {
     // Load all settings in parallel
-    const [settingsRes, brandingRes, smtpRes, hospitalityRes] = await Promise.allSettled([
+    const [settingsRes, brandingRes, smtpRes] = await Promise.allSettled([
       tenantSettingsAPI.get(),
       tenantSettingsAPI.getBranding(),
-      tenantSettingsAPI.getSmtp(),
-      tenantSettingsAPI.getHospitality()
+      tenantSettingsAPI.getSmtp()
     ])
 
     if (settingsRes.status === 'fulfilled' && settingsRes.value.data) {
@@ -857,9 +823,6 @@ async function loadSettings() {
       }
     }
 
-    if (hospitalityRes.status === 'fulfilled' && hospitalityRes.value.data) {
-      hospitality.value.enabled = hospitalityRes.value.data.enabled || false
-    }
   } catch (error) {
     console.error('Failed to load tenant settings:', error)
   } finally {
@@ -901,9 +864,6 @@ const saveSettings = async () => {
         password: smtpSettings.value.password,
         from_email: smtpSettings.value.fromEmail,
         encryption: smtpSettings.value.encryption
-      }),
-      tenantSettingsAPI.updateHospitality({
-        enabled: hospitality.value.enabled
       })
     ])
     toast?.success('All settings saved successfully')

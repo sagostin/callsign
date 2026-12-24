@@ -431,6 +431,7 @@ CallSign ships **no hotel (or other vertical) mode, template or preset**. Every 
 How a hotel *could* combine them is written up as a guide, not built in: `docs/guides/HOSPITALITY.md`. Other uses (clinics, senior living, campuses, CRM integration) get their own guides the same way.
 
 **Removing the old hospitality code:** `HotelRoom`, its handlers and routes, `Hospitality.vue`, `WakeUpCalls.vue`'s `sched_api` path and the hospitality flags on `TenantForm` / `TenantProfile` are deleted once the generic pieces they overlap exist. A one-time migration copies any existing `HotelRoom.GuestName` to the linked extension's display name and adds the tag `room` to linked extensions, so existing data isn't lost; no hospitality behaviour depends on that tag.
+> **Done (2026-12-24, step 9).** The model, handlers, routes, page, tenant setting and unused `ENABLE_HOSPITALITY` flag are gone. The run-once migration `legacy_rooms_to_tags_v1` does the copy above (a room linked by id or by number, in its own tenant; deleted rooms skipped). The old `hotel_rooms` table is left in place, unused, to drop by hand. The *Wake Up Calls* nav entry is now *Scheduled Calls*. `docs/guides/HOSPITALITY.md` is rewritten against the built API.
 
 **PMS protocols:** many property-management systems speak FIAS (Oracle Opera) or older serial/TCP PBX protocols rather than REST. Those don't go in the core. A separate **bridge** process (own repo/container) translates such a protocol to the v1 API and the event webhooks. The generic API is the contract; bridges are adapters, optional per customer.
 
@@ -495,6 +496,7 @@ Each step is useful on its own and has its own tests.
    > - **PIN from the mailbox's own phone:** the `voicemail.pin_from_own_endpoint` setting (Always ask / Skip), inherited system → plan → tenant → mailbox and shown with the mailbox's settings. The PIN is skipped only when both the feature code (`skip_own`) and the mailbox allow it. So existing `skip_own` codes keep working, a run-once migration sets the setting to Skip for each tenant (or the system) that had one.
    > - Not built yet: settings by tag (§8.4's "every extension with a given tag"), `extensions:write`, number-range and id key limits, registration state in the v1 extension.
 9. **Remove the old hospitality code** (section 9): migrate `HotelRoom` data, delete the model, handlers and views. Write `docs/guides/HOSPITALITY.md` against the shipped API.
+   > **Done (2026-12-24).** See section 9.
 10. **Polling and streaming event endpoints**, then a reference FIAS bridge if a customer needs one.
 
 ## 11. Open questions

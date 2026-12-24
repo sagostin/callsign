@@ -90,11 +90,11 @@ The Call Flows page (`/admin/call-flows`) draws `GET /api/call-map`: every numbe
 
 **Communication**: Messaging (SMS/MMS), Contacts
 
-**Hospitality**: Room Management, Wake-Up Calls
+**Scheduling**: Scheduled Calls (wake-up, reminder, check-in)
 
 **Reports & Audit**: CDR Viewer, Reports/Analytics, Audit Log
 
-**Settings**: Tenant Settings (general, branding, SMTP, messaging, hospitality), E911 Locations
+**Settings**: Tenant Settings (general, branding, SMTP, messaging), Classes of Service, E911 Locations
 
 ### System Admin Portal (`/system`)
 

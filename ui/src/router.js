@@ -50,7 +50,6 @@ const routes = [
       { path: 'conferences/:id', component: () => import('./views/admin/ConferenceForm.vue'), name: 'ConferenceFormEdit' },
       { path: 'conferences/console/live', component: () => import('./views/admin/ConferenceConsole.vue'), name: 'ConferenceConsole' },
 
-      { path: 'hospitality', component: () => import('./views/admin/Hospitality.vue'), name: 'Hospitality' },
       { path: 'wake-up-calls', component: () => import('./views/admin/WakeUpCalls.vue'), name: 'WakeUpCalls' },
       { path: 'wake-up-calls/new', component: () => import('./views/admin/WakeUpCallForm.vue'), name: 'WakeUpCallFormNew' },
       { path: 'wake-up-calls/:id', component: () => import('./views/admin/WakeUpCallForm.vue'), name: 'WakeUpCallFormEdit' },

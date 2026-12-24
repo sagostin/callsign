@@ -97,19 +97,19 @@ func TestTenantSettingsSectionsDontUndoEachOther(t *testing.T) {
 
 	general := read
 	general.Country = "GB"
-	hosp := read
-	hosp.HospitalityEnabled = true
+	https := read
+	https.ForceHTTPS = true
 	if err := h.saveTenantSettingsChanges(tenant.ID, read, general); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.saveTenantSettingsChanges(tenant.ID, read, hosp); err != nil {
+	if err := h.saveTenantSettingsChanges(tenant.ID, read, https); err != nil {
 		t.Fatal(err)
 	}
 	var got models.Tenant
 	db.First(&got, tenant.ID)
 	var stored map[string]interface{}
 	_ = json.Unmarshal([]byte(got.Settings), &stored)
-	if stored["country"] != "GB" || stored["hospitality_enabled"] != true || stored["timezone"] != "UTC" || stored["custom_key"] != "kept" {
+	if stored["country"] != "GB" || stored["force_https"] != true || stored["timezone"] != "UTC" || stored["custom_key"] != "kept" {
 		t.Fatalf("settings lost a change: %s", got.Settings)
 	}
 }
