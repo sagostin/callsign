@@ -41,12 +41,13 @@ func ReadFeed(db *gorm.DB, sub models.EventSubscription, after uint, limit int, 
 		limit = MaxFeedPage
 	}
 	next = after
-	cut := now.Add(-Settle)
+	// UTC bounds: SQLite compares stored times as text.
+	cut, since := now.Add(-Settle).UTC(), sub.CreatedAt.UTC()
 	for scanned := 0; scanned < feedScan; {
 		var rows []models.EventOutbox
 		db.Select("id", "type", "numbers", "internal", "envelope").
 			Where("tenant_id = ? AND id > ? AND created_at >= ? AND created_at <= ? AND direct = ?",
-				sub.TenantID, next, sub.CreatedAt, cut, false).
+				sub.TenantID, next, since, cut, false).
 			Order("id").Limit(500).Find(&rows)
 		for _, r := range rows {
 			scanned++
@@ -69,7 +70,7 @@ func ReadFeed(db *gorm.DB, sub models.EventSubscription, after uint, limit int, 
 // feed from now on.
 func Latest(db *gorm.DB, tenantID uint, now time.Time) uint {
 	var r models.EventOutbox
-	if db.Select("id").Where("tenant_id = ? AND created_at <= ?", tenantID, now.Add(-Settle)).Order("id DESC").First(&r).Error != nil {
+	if db.Select("id").Where("tenant_id = ? AND created_at <= ?", tenantID, now.Add(-Settle).UTC()).Order("id DESC").First(&r).Error != nil {
 		return 0
 	}
 	return r.ID
