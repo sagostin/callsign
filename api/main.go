@@ -5,6 +5,7 @@ import (
 	"callsign/handlers/freeswitch"
 	"callsign/models"
 	"callsign/router"
+	"callsign/services/backup"
 	"callsign/services/broadcast"
 	"callsign/services/cdr"
 	emailsvc "callsign/services/email"
@@ -327,6 +328,11 @@ func main() {
 	// Email to fax: fax boxes' mailboxes are checked every minute.
 	stopMail := make(chan struct{})
 	go (&emailfax.Poller{DB: db, Mailer: emailService, Render: render.New()}).Run(stopMail)
+
+	// System backups: nightly, at the hour set on the Backups page.
+	backups := backup.New(db, cfg)
+	r.Handler.Backups = backups
+	go backups.Schedule(stopMail)
 
 	// Wake-up calls: due calls are rung every few seconds.
 	go (&wakeup.Scheduler{DB: db, Dialer: eslManager}).Run(stopMail)

@@ -26,8 +26,9 @@ FROM alpine:3.22
 # nftables/ipset/iptables: the IP sentry programs the host firewall
 # (needs cap_add: NET_ADMIN and SENTRY_BACKEND=nft or ipset)
 # ghostscript (+ fonts): renders documents into faxes and their previews
+# postgresql17-client: pg_dump for system backups (dumps older servers too)
 RUN apk add --no-cache ca-certificates tzdata wget nftables ipset iptables ip6tables \
-    ghostscript ghostscript-fonts
+    ghostscript ghostscript-fonts postgresql17-client
 
 WORKDIR /app
 
@@ -38,7 +39,8 @@ COPY --from=builder /app/callsign-api .
 RUN mkdir -p /var/lib/callsign/recordings \
     /var/lib/callsign/voicemail \
     /var/lib/callsign/fax \
-    /var/lib/callsign/audio
+    /var/lib/callsign/audio \
+    /var/lib/callsign/backups
 
 # Expose API port
 EXPOSE 8080

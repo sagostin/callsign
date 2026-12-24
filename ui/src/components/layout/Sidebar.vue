@@ -411,6 +411,10 @@
             <ShieldIcon class="nav-icon" />
             <span class="nav-label">Security</span>
           </router-link>
+          <router-link to="/system/backups" class="nav-item" :title="isCollapsed ? 'Backups' : ''">
+            <ArchiveIcon class="nav-icon" />
+            <span class="nav-label">Backups</span>
+          </router-link>
         </div>
 
         <div class="nav-spacer"></div>
@@ -441,7 +445,7 @@ import {
   Shield as ShieldIcon, Settings as SettingsIcon, Search as SearchIcon, Container as ContainerIcon,
   AlarmClock, Sparkles, Activity, ClipboardList,
   MessageCircle as MessageCircleIcon, MapPin as MapPinIcon, Smartphone as SmartphoneIcon,
-  PhoneOutgoing as PhoneOutgoingIcon
+  PhoneOutgoing as PhoneOutgoingIcon, Archive as ArchiveIcon
 } from 'lucide-vue-next'
 
 const props = defineProps({

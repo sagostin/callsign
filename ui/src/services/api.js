@@ -976,6 +976,13 @@ export const systemAPI = {
     // Security - Banned IPs
     getSecurityStatus: () => api.get('/system/security/status'),
     listBannedIPs: (params) => api.get('/system/security/banned-ips', { params }),
+
+    // System backups
+    listBackups: () => api.get('/system/backups'),
+    runBackup: () => api.post('/system/backups'),
+    updateBackupSettings: (data) => api.put('/system/backups/settings', data),
+    backupDownloadLink: (id) => api.post(`/system/backups/${id}/link`),
+    deleteBackup: (id) => api.delete(`/system/backups/${id}`),
     banIP: (data) => api.post('/system/security/banned-ips', data),
     unbanIP: (ip) => api.delete(`/system/security/banned-ips/${encodeURIComponent(ip)}`),
 
