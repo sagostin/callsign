@@ -198,6 +198,22 @@ Through the existing settings layers, under the `transcription` module:
    > - **Not checked live:** a FreeSWITCH restart (unit-tested: calls that are gone lose their rows).
 
 3. **L3. Phase 1 transcriber.** The voice-activity detector, utterances to the batch adapters, and bounded queues. Tested with recorded speech and silence against the existing stand-in OpenAI-format server.
+   > **Built 2026-12-25** (`services/transcription/live.go`, `live_vad.go`).
+   > - **The detector:** 20 ms frames.
+   >   - Speech is at least rms 300 and three times the track's noise floor.
+   >   - The floor drops to any quieter frame at once. It rises quickly with louder quiet, and slowly (about 7 s) under sound, so a loud room settles while speech, which dips between syllables, keeps pulling it down.
+   >   - An utterance ends after 600 ms of quiet or at 15 s. It keeps 200 ms before the speech and 200 ms of the pause after, and needs 300 ms of speech to count.
+   > - **Per stream:**
+   >   - the tenant's profile is picked once, at the start;
+   >   - each track has two requests in flight and at most 30 s waiting, with the oldest dropped past that;
+   >   - the stream's last answers are waited for, up to 3 minutes, after the call ends.
+   > - **Minutes:** each stream is a transcription job (`source_type` `live`, trigger `live`) that counts in the monthly minutes and Usage & Limits. Only audio the provider transcribed is billed, and nothing on the tenant's own provider. Past the minutes, no more audio is sent.
+   > - **Output:** lines go to a `LiveSink`, as they come and as a whole transcript at the end; L4 shows them and L5 saves them. Until then they are logged.
+   > - **Tested:**
+   >   - unit tests with the race detector, against a stand-in OpenAI-format server: pauses, clicks, the length limit, background noise, a loud room, the backlog, both tracks, the minutes limit, the tenant's own provider, no provider, and a slow provider that doesn't hold up the call's audio;
+   >   - live on the test stack, with a stand-in server inside the FreeSWITCH container and a WAV of three bursts played into a streaming call: three utterances of 1.88, 1.58 and 2.42 s (each burst plus 0.4 s) reached the server, the lines came back on the right track, and the job was billed and finished.
+   > - **Seen while testing:** FreeSWITCH's tone generator (`tone_stream`) leaves about a second of sound after each tone rather than silence, so tone cadences aren't a clean test signal. Played files are.
+
 4. **L4. Settings, the API endpoints, captions in the operator panel, and the per-client hub filter.** Includes the portal access test entries for the new routes.
 5. **L5. Saving the transcript,** the link to recordings, and skipping the batch pass; retention.
 6. **L6. Phase 2 streaming** for the Deepgram and OpenAI formats, checked against their current documentation.

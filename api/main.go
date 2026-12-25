@@ -218,6 +218,8 @@ func main() {
 		URL:       cfg.LiveMediaURL,
 		ServerMax: cfg.LiveMaxStreams,
 		Available: eslManager.LiveMediaAvailable,
+		// Each speaker's audio, cut at pauses, to the tenant's speech profile
+		Consumer: transcription.NewLive(db, nil),
 	})
 
 	// Start ESL manager (connects to FreeSWITCH, inits + starts all modules)
