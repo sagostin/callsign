@@ -49,6 +49,9 @@ type Handler struct {
 	Sentry              *security.Sentry // nil when the IP sentry is disabled
 	Backups             *backup.Service
 	LiveMedia           *livemedia.Manager // nil until main sets it
+	// ProvisionLimits turns away an address refused too often by the
+	// provisioning fetch (nil: no limit, for tests).
+	ProvisionLimits *middleware.ProvisionLimiter
 }
 
 // NewHandler creates a new Handler instance
@@ -57,6 +60,8 @@ func NewHandler(db *gorm.DB, cfg *config.Config) *Handler {
 		DB:     db,
 		Config: cfg,
 		Auth:   middleware.NewAuthMiddleware(cfg, db),
+
+		ProvisionLimits: middleware.NewProvisionLimiter(),
 	}
 }
 

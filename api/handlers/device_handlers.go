@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"regexp"
 	"strings"
 	"time"
@@ -58,33 +59,201 @@ func (h *Handler) ListDevices(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": devices})
 }
 
+// deviceInput is what a tenant admin may set on a device. The model's
+// associations (user, template, profile, lines' extensions) are left out
+// on purpose: parsed into models.Device, gorm would save them as rows.
+type deviceInput struct {
+	MAC               string            `json:"mac"`
+	Name              string            `json:"name"`
+	DeviceType        models.DeviceType `json:"device_type"`
+	Manufacturer      string            `json:"manufacturer"`
+	Model             string            `json:"model"`
+	TemplateID        *uint             `json:"template_id"`
+	ProfileID         *uint             `json:"profile_id"`
+	UserID            *uint             `json:"user_id"`
+	LocationID        *uint             `json:"location_id"`
+	SIPServer         string            `json:"sip_server"`
+	SIPProxy          string            `json:"sip_proxy"`
+	SIPTransport      string            `json:"sip_transport"`
+	SIPPort           int               `json:"sip_port"`
+	EarlyMedia        bool              `json:"early_media"`
+	SupportedCodecs   string            `json:"supported_codecs"`
+	T38Enabled        bool              `json:"t38_enabled"`
+	EncryptionEnabled bool              `json:"encryption_enabled"`
+	HotDesking        bool              `json:"hot_desking"`
+	Enabled           *bool             `json:"enabled"`
+	ProvisionToken    string            `json:"provision_token"`
+	Lines             []deviceLineInput `json:"lines"`
+}
+
+// deviceLineInput is the editable part of a device line.
+type deviceLineInput struct {
+	LineNumber   int    `json:"line_number"`
+	ExtensionID  *uint  `json:"extension_id"`
+	Label        string `json:"label"`
+	UserID       string `json:"user_id_override"`
+	AuthUser     string `json:"auth_user_override"`
+	LineType     string `json:"line_type"`
+	BLFExtension string `json:"blf_extension"`
+	SpeedDial    string `json:"speed_dial"`
+	HotDesk      bool   `json:"hot_desk"`
+	Enabled      *bool  `json:"enabled"`
+}
+
+func (in deviceLineInput) line(deviceID uint, n int) models.DeviceLine {
+	l := models.DeviceLine{
+		DeviceID:     deviceID,
+		LineNumber:   in.LineNumber,
+		ExtensionID:  in.ExtensionID,
+		Label:        in.Label,
+		UserID:       in.UserID,
+		AuthUser:     in.AuthUser,
+		LineType:     in.LineType,
+		BLFExtension: in.BLFExtension,
+		SpeedDial:    in.SpeedDial,
+		HotDesk:      in.HotDesk,
+		Enabled:      in.Enabled == nil || *in.Enabled,
+	}
+	if l.LineNumber == 0 {
+		l.LineNumber = n
+	}
+	return l
+}
+
+// saveDeviceLines writes lines as rows of their own, never their
+// associations (a nested "extension" would otherwise be saved too).
+func saveDeviceLines(tx *gorm.DB, deviceID uint, lines []deviceLineInput) error {
+	for i, in := range lines {
+		l := in.line(deviceID, i+1)
+		if err := tx.Omit(clause.Associations).Create(&l).Error; err != nil {
+			return err
+		}
+		if !l.Enabled { // gorm writes the column default for a false bool
+			if err := tx.Model(&l).Update("enabled", false).Error; err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// lineExtensionIDs lists the extensions lines point at.
+func lineExtensionIDs(lines []deviceLineInput) []uint {
+	var ids []uint
+	for _, l := range lines {
+		if l.ExtensionID != nil {
+			ids = append(ids, *l.ExtensionID)
+		}
+	}
+	return ids
+}
+
+// ownExtensions reports whether every id is one of the tenant's extensions:
+// provisioning hands a line's extension SIP password to the device.
+func (h *Handler) ownExtensions(tenantID uint, ids []uint) bool {
+	if len(ids) == 0 {
+		return true
+	}
+	uniq := map[uint]bool{}
+	for _, id := range ids {
+		uniq[id] = true
+	}
+	var n int64
+	h.DB.Model(&models.Extension{}).Where("id IN ? AND tenant_id = ?", ids, tenantID).Distinct("id").Count(&n)
+	return int(n) == len(uniq)
+}
+
+// tenantRow reports whether model has a row with this id in the tenant
+// (or, with orSystem, one with no tenant: a system row, read-only to the
+// tenant but usable).
+func (h *Handler) tenantRow(model interface{}, id *uint, tenantID uint, orSystem bool) bool {
+	if id == nil {
+		return true
+	}
+	q := h.DB.Model(model).Where("id = ?", *id)
+	if orSystem {
+		q = q.Where("tenant_id = ? OR tenant_id IS NULL", tenantID)
+	} else {
+		q = q.Where("tenant_id = ?", tenantID)
+	}
+	var n int64
+	q.Count(&n)
+	return n > 0
+}
+
+// checkDeviceRefs checks a device's foreign ids belong to the tenant; it
+// returns what is wrong, or "".
+func (h *Handler) checkDeviceRefs(tenantID uint, in *deviceInput) string {
+	switch {
+	case !h.tenantRow(&models.DeviceTemplate{}, in.TemplateID, tenantID, true):
+		return "Template not found"
+	case !h.tenantRow(&models.DeviceProfile{}, in.ProfileID, tenantID, false):
+		return "Profile not found"
+	case !h.tenantRow(&models.User{}, in.UserID, tenantID, false):
+		return "User not found"
+	case !h.tenantRow(&models.Location{}, in.LocationID, tenantID, false):
+		return "Location not found"
+	case !h.ownExtensions(tenantID, lineExtensionIDs(in.Lines)):
+		return "A line points at an extension that doesn't exist"
+	}
+	return ""
+}
+
 // CreateDevice creates a new device
 func (h *Handler) CreateDevice(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
-	var device models.Device
-	if err := c.BodyParser(&device); err != nil {
+	var in deviceInput
+	if err := c.BodyParser(&in); err != nil {
 		h.logWarn("DEVICE", "CreateDevice: Invalid request body", h.reqFields(c, nil))
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
 
 	// Normalize MAC address
-	device.MAC = strings.ToLower(models.NormalizeMAC(device.MAC))
-	if device.MAC == "" {
+	mac := strings.ToLower(models.NormalizeMAC(in.MAC))
+	if mac == "" {
 		h.logWarn("DEVICE", "CreateDevice: MAC address is required", h.reqFields(c, nil))
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "MAC address is required"})
 	}
 
+	if msg := h.checkDeviceRefs(tenantID, &in); msg != "" {
+		h.logWarn("DEVICE", "CreateDevice: "+msg, h.reqFields(c, nil))
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
+	}
+
 	// Check for duplicate MAC
 	var existing models.Device
-	if err := h.DB.Where("mac = ?", device.MAC).First(&existing).Error; err == nil {
+	if err := h.DB.Where("mac = ?", mac).First(&existing).Error; err == nil {
 		h.logWarn("DEVICE", "CreateDevice: Device with this MAC address already exists", h.reqFields(c, nil))
 		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "Device with this MAC address already exists"})
 	}
 
-	device.TenantID = tenantID
 	if resp, blocked := enforceLimit(c, h.DB, tenantID, models.LimitDevices, 1); blocked {
 		return resp
+	}
+
+	device := models.Device{
+		TenantID:          tenantID,
+		MAC:               mac,
+		Name:              in.Name,
+		DeviceType:        in.DeviceType,
+		Manufacturer:      in.Manufacturer,
+		Model:             in.Model,
+		TemplateID:        in.TemplateID,
+		ProfileID:         in.ProfileID,
+		UserID:            in.UserID,
+		LocationID:        in.LocationID,
+		SIPServer:         in.SIPServer,
+		SIPProxy:          in.SIPProxy,
+		SIPTransport:      in.SIPTransport,
+		SIPPort:           in.SIPPort,
+		EarlyMedia:        in.EarlyMedia,
+		SupportedCodecs:   in.SupportedCodecs,
+		T38Enabled:        in.T38Enabled,
+		EncryptionEnabled: in.EncryptionEnabled,
+		HotDesking:        in.HotDesking,
+		Enabled:           in.Enabled == nil || *in.Enabled,
+		ProvisionToken:    in.ProvisionToken,
 	}
 
 	// Set default device type
@@ -96,21 +265,31 @@ func (h *Handler) CreateDevice(c *fiber.Ctx) error {
 		}
 	}
 
-	if err := h.DB.Create(&device).Error; err != nil {
+	lines := in.Lines
+	if len(lines) == 0 {
+		// A default, unassigned Line 1.
+		lines = []deviceLineInput{{LineNumber: 1}}
+	}
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Omit(clause.Associations).Create(&device).Error; err != nil {
+			return err
+		}
+		if !device.Enabled { // gorm writes the column default for a false bool
+			if err := tx.Model(&device).Update("enabled", false).Error; err != nil {
+				return err
+			}
+		}
+		return saveDeviceLines(tx, device.ID, lines)
+	})
+	if err != nil {
 		h.logError("DEVICE", "CreateDevice: Failed to create device", h.reqFields(c, nil))
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create device"})
 	}
-
-	// Create default Line 1 if extension is provided
-	if device.Lines == nil || len(device.Lines) == 0 {
-		line := models.DeviceLine{
-			DeviceID:   device.ID,
-			LineNumber: 1,
-			Enabled:    true,
-		}
-		h.DB.Create(&line)
+	if ids := lineExtensionIDs(lines); len(ids) > 0 {
+		h.flushDirectoryUsers(h.tenantDomain(tenantID), models.DeviceExtensionNumbers(h.DB, ids))
 	}
 
+	h.DB.Preload("Lines").Preload("Lines.Extension").First(&device, device.ID)
 	return c.JSON(fiber.Map{"data": device, "message": "Device created"})
 }
 
@@ -194,14 +373,16 @@ func (h *Handler) UpdateDevice(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
 	}
 
-	// Parse input with ProvisionToken exposed
-	var input struct {
-		models.Device
-		ProvisionToken string `json:"provision_token"`
-	}
+	var input deviceInput
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("DEVICE", "UpdateDevice: Invalid request body", h.reqFields(c, nil))
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+	// Lines are saved by PUT /devices/:id/lines, not here.
+	input.Lines = nil
+	if msg := h.checkDeviceRefs(tenantID, &input); msg != "" {
+		h.logWarn("DEVICE", "UpdateDevice: "+msg, h.reqFields(c, nil))
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 
 	// Update allowed fields
@@ -222,7 +403,9 @@ func (h *Handler) UpdateDevice(c *fiber.Ctx) error {
 		"encryption_enabled": input.EncryptionEnabled,
 		"location_id":        input.LocationID,
 		"hot_desking":        input.HotDesking,
-		"enabled":            input.Enabled,
+	}
+	if input.Enabled != nil {
+		updates["enabled"] = *input.Enabled
 	}
 
 	// Only update token if provided and non-empty (allow generation)
@@ -238,19 +421,27 @@ func (h *Handler) UpdateDevice(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": device, "message": "Device updated"})
 }
 
-// DeleteDevice deletes a device
+// DeleteDevice deletes a device and its lines. The device is found within
+// the tenant first: its id alone says nothing about whose it is.
 func (h *Handler) DeleteDevice(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 	id := c.Params("id")
 
-	// Delete lines first
-	h.DB.Where("device_id = ?", id).Delete(&models.DeviceLine{})
-
-	// Delete device
-	result := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).Delete(&models.Device{})
-	if result.RowsAffected == 0 {
+	var device models.Device
+	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&device).Error; err != nil {
 		h.logWarn("DEVICE", "DeleteDevice: Device not found", h.reqFields(c, nil))
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
+	}
+
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("device_id = ?", device.ID).Delete(&models.DeviceLine{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&device).Error
+	})
+	if err != nil {
+		h.logError("DEVICE", "DeleteDevice: delete failed", h.reqFields(c, nil))
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete device"})
 	}
 
 	return c.JSON(fiber.Map{"message": "Device deleted"})
@@ -267,6 +458,10 @@ func (h *Handler) AssignDeviceToUser(c *fiber.Ctx) error {
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("DEVICE", "AssignDeviceToUser: Invalid request body", h.reqFields(c, nil))
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+	if !h.tenantRow(&models.User{}, input.UserID, tenantID, false) {
+		h.logWarn("DEVICE", "AssignDeviceToUser: User not found", h.reqFields(c, nil))
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "User not found"})
 	}
 
 	result := h.DB.Model(&models.Device{}).
@@ -297,30 +492,15 @@ func (h *Handler) UpdateDeviceLines(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
 	}
 
-	var lines []models.DeviceLine
-	if err := c.BodyParser(&lines); err != nil {
+	var input []deviceLineInput
+	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("DEVICE", "UpdateDeviceLines: Invalid request body", h.reqFields(c, nil))
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
 
-	// Every extension a line points at must belong to this tenant: provisioning
-	// hands the extension's SIP password to the device.
-	var extIDs []uint
-	for _, l := range lines {
-		if l.ExtensionID != nil {
-			extIDs = append(extIDs, *l.ExtensionID)
-		}
-	}
-	if len(extIDs) > 0 {
-		var n int64
-		h.DB.Model(&models.Extension{}).Where("id IN ? AND tenant_id = ?", extIDs, tenantID).Distinct("id").Count(&n)
-		uniq := map[uint]bool{}
-		for _, id := range extIDs {
-			uniq[id] = true
-		}
-		if int(n) != len(uniq) {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "A line points at an extension that doesn't exist"})
-		}
+	extIDs := lineExtensionIDs(input)
+	if !h.ownExtensions(tenantID, extIDs) {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "A line points at an extension that doesn't exist"})
 	}
 
 	// Extensions whose endpoint set changes: the old lines' and the new ones'.
@@ -331,17 +511,7 @@ func (h *Handler) UpdateDeviceLines(c *fiber.Ctx) error {
 		if err := tx.Where("device_id = ?", device.ID).Delete(&models.DeviceLine{}).Error; err != nil {
 			return err
 		}
-		for i := range lines {
-			lines[i].ID = 0
-			lines[i].DeviceID = device.ID
-			if lines[i].LineNumber == 0 {
-				lines[i].LineNumber = i + 1
-			}
-			if err := tx.Create(&lines[i]).Error; err != nil {
-				return err
-			}
-		}
-		return nil
+		return saveDeviceLines(tx, device.ID, input)
 	})
 	if err != nil {
 		h.logError("DEVICE", "UpdateDeviceLines: save failed", h.reqFields(c, nil))
@@ -351,7 +521,8 @@ func (h *Handler) UpdateDeviceLines(c *fiber.Ctx) error {
 	h.flushDirectoryUsers(h.tenantDomain(tenantID), append(users, device.RegistrationUser))
 
 	// Reload
-	h.DB.Where("device_id = ?", device.ID).Preload("Extension").Find(&lines)
+	var lines []models.DeviceLine
+	h.DB.Where("device_id = ?", device.ID).Order("line_number").Preload("Extension").Find(&lines)
 
 	return c.JSON(fiber.Map{"data": lines, "message": "Device lines updated"})
 }
@@ -362,6 +533,13 @@ func (h *Handler) UpdateDeviceLines(c *fiber.Ctx) error {
 
 // GetDeviceConfigSecure returns provisioning config with tenant secret verification
 // URL: /provision/{tenant_uuid}/{secret}/{mac}.cfg
+//
+// Every phone carries the tenant's secret in its URL, so the secret alone
+// can't keep a reader of that URL from walking MACs to collect SIP
+// passwords. Every refusal therefore looks the same (an unknown tenant, a
+// wrong secret, an unknown, disabled or mismatched MAC), the reason goes
+// only to the log, and an address refused too often is turned away for a
+// while.
 func (h *Handler) GetDeviceConfigSecure(c *fiber.Ctx) error {
 	tenantUUID := c.Params("tenant")
 	secret := c.Params("secret")
@@ -369,60 +547,54 @@ func (h *Handler) GetDeviceConfigSecure(c *fiber.Ctx) error {
 	clientIP := c.IP()
 	userAgent := c.Get("User-Agent")
 
+	if h.ProvisionLimits != nil {
+		if w := h.ProvisionLimits.Wait(clientIP); w > 0 {
+			c.Set("Retry-After", fmt.Sprintf("%d", int(w.Seconds())+1))
+			c.Status(fiber.StatusTooManyRequests)
+			return c.SendString("Too many requests")
+		}
+	}
+
 	// Remove extension if present (.cfg, .xml, etc.)
 	if idx := strings.LastIndex(mac, "."); idx > 0 {
 		mac = mac[:idx]
 	}
 	normalizedMAC := macFromFileName(mac)
 
+	refuse := func(logType, reason, message string, tenant string) error {
+		fields := map[string]interface{}{
+			"reason":      reason,
+			"ip":          clientIP,
+			"tenant_uuid": tenantUUID,
+			"mac":         mac,
+			"user_agent":  userAgent,
+		}
+		if tenant != "" {
+			fields["tenant"] = tenant
+		}
+		if h.LogManager != nil {
+			h.LogManager.Warn(logType, message, fields)
+		}
+		if h.ProvisionLimits != nil && h.ProvisionLimits.Failed(clientIP) && h.LogManager != nil {
+			h.LogManager.Warn("PROVISION_BRUTE_FORCE", "Too many refused provisioning fetches; address turned away for a while", fields)
+		}
+		c.Status(fiber.StatusNotFound)
+		return c.SendString("Not found")
+	}
+
 	// Verify tenant exists and secret matches
 	var tenant models.Tenant
 	if err := h.DB.Where("uuid = ? AND enabled = ?", tenantUUID, true).First(&tenant).Error; err != nil {
-		// Log brute force attempt - invalid tenant
-		if h.LogManager != nil {
-			h.LogManager.Warn("PROVISION_BRUTE_FORCE", "Provisioning attempt with invalid tenant UUID", map[string]interface{}{
-				"reason":      "invalid_tenant",
-				"ip":          clientIP,
-				"tenant_uuid": tenantUUID,
-				"mac":         mac,
-				"user_agent":  userAgent,
-			})
-		}
-
-		c.Status(fiber.StatusNotFound)
-		return c.SendString("Invalid provisioning URL")
+		return refuse("PROVISION_BRUTE_FORCE", "invalid_tenant", "Provisioning attempt with invalid tenant UUID", "")
 	}
 
-	// Check if provisioning is enabled for tenant
-	if !tenant.ProvisioningEnabled {
-		if h.LogManager != nil {
-			h.LogManager.Info("PROVISION_DENIED", "Provisioning disabled for tenant", map[string]interface{}{
-				"reason": "disabled",
-				"ip":     clientIP,
-				"tenant": tenant.Domain,
-				"mac":    mac,
-			})
-		}
-
-		c.Status(fiber.StatusForbidden)
-		return c.SendString("Provisioning disabled for this tenant")
-	}
-
-	// Verify secret
+	// Verify secret before anything else about the tenant is told
 	if tenant.ProvisioningSecret == "" || subtle.ConstantTimeCompare([]byte(tenant.ProvisioningSecret), []byte(secret)) != 1 {
-		// Log brute force attempt - wrong secret
-		if h.LogManager != nil {
-			h.LogManager.Warn("PROVISION_BRUTE_FORCE", "Provisioning attempt with invalid secret", map[string]interface{}{
-				"reason":     "invalid_secret",
-				"ip":         clientIP,
-				"tenant":     tenant.Domain,
-				"mac":        mac,
-				"user_agent": userAgent,
-			})
-		}
+		return refuse("PROVISION_BRUTE_FORCE", "invalid_secret", "Provisioning attempt with invalid secret", tenant.Domain)
+	}
 
-		c.Status(fiber.StatusForbidden)
-		return c.SendString("Invalid provisioning URL")
+	if !tenant.ProvisioningEnabled {
+		return refuse("PROVISION_DENIED", "disabled", "Provisioning disabled for tenant", tenant.Domain)
 	}
 
 	// Find device
@@ -433,30 +605,25 @@ func (h *Handler) GetDeviceConfigSecure(c *fiber.Ctx) error {
 		Preload("Lines").
 		Preload("Lines.Extension").
 		First(&device).Error; err != nil {
-		c.Status(fiber.StatusNotFound)
-		return c.SendString("Device not found")
+		return refuse("PROVISION_BRUTE_FORCE", "unknown_mac", "Provisioning attempt for an unknown MAC", tenant.Domain)
 	}
 
 	if !device.Enabled {
-		c.Status(fiber.StatusForbidden)
-		return c.SendString("Device is disabled")
+		return refuse("PROVISION_DENIED", "device_disabled", "Provisioning attempt for a disabled device", tenant.Domain)
 	}
 
 	// Get template (from device, profile, or default for manufacturer)
 	tmpl := h.findDeviceTemplate(&device)
 
 	if tmpl.ID == 0 || tmpl.ConfigTemplate == "" {
-		c.Status(fiber.StatusNotFound)
-		return c.SendString("No template available for this device")
+		return refuse("PROVISION_DENIED", "no_template", "No template available for this device", tenant.Domain)
 	}
 
 	// Verify User-Agent if pattern is set
 	if tmpl.UserAgentPattern != "" {
-		userAgent := c.Get("User-Agent")
 		matched, _ := regexp.MatchString(tmpl.UserAgentPattern, userAgent)
 		if !matched {
-			c.Status(fiber.StatusForbidden)
-			return c.SendString("Device not authorized")
+			return refuse("PROVISION_DENIED", "user_agent_mismatch", "Provisioning User-Agent does not match the template", tenant.Domain)
 		}
 	}
 
@@ -464,8 +631,7 @@ func (h *Handler) GetDeviceConfigSecure(c *fiber.Ctx) error {
 	if tmpl.MACPattern != "" {
 		matched, _ := regexp.MatchString(tmpl.MACPattern, normalizedMAC)
 		if !matched {
-			c.Status(fiber.StatusForbidden)
-			return c.SendString("Device model mismatch")
+			return refuse("PROVISION_DENIED", "mac_mismatch", "Provisioning MAC does not match the template", tenant.Domain)
 		}
 	}
 
@@ -506,42 +672,6 @@ func (h *Handler) findDeviceTemplate(device *models.Device) models.DeviceTemplat
 			First(&tmpl)
 	}
 	return tmpl
-}
-
-// GetDeviceConfig returns the provisioning configuration for a device (legacy, no auth)
-func (h *Handler) GetDeviceConfig(c *fiber.Ctx) error {
-	mac := c.Params("mac")
-	normalizedMAC := strings.ToLower(models.NormalizeMAC(mac))
-
-	var device models.Device
-	if err := h.DB.Where("mac = ?", normalizedMAC).
-		Preload("Template").
-		Preload("Profile").
-		Preload("Lines").
-		Preload("Lines.Extension").
-		First(&device).Error; err != nil {
-		c.Status(fiber.StatusNotFound)
-		return c.SendString("Device not found")
-	}
-
-	if !device.Enabled {
-		c.Status(fiber.StatusForbidden)
-		return c.SendString("Device is disabled")
-	}
-
-	// Get template
-	tmpl := h.findDeviceTemplate(&device)
-
-	if tmpl.ID == 0 || tmpl.ConfigTemplate == "" {
-		c.Status(fiber.StatusNotFound)
-		return c.SendString("No template available for this device")
-	}
-
-	// Get tenant for domain
-	var tenant models.Tenant
-	h.DB.First(&tenant, device.TenantID)
-
-	return h.renderDeviceConfig(c, &device, &tmpl, &tenant)
 }
 
 // renderDeviceConfig renders the provisioning template
@@ -657,6 +787,22 @@ func (h *Handler) ListDeviceProfiles(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": profiles})
 }
 
+// checkProfileRefs checks a profile's template is the tenant's own or a
+// system one, and its firmware exists (firmware is shared by all tenants).
+func (h *Handler) checkProfileRefs(tenantID uint, templateID, firmwareID *uint) string {
+	if !h.tenantRow(&models.DeviceTemplate{}, templateID, tenantID, true) {
+		return "Template not found"
+	}
+	if firmwareID != nil {
+		var n int64
+		h.DB.Model(&models.Firmware{}).Where("id = ?", *firmwareID).Count(&n)
+		if n == 0 {
+			return "Firmware not found"
+		}
+	}
+	return ""
+}
+
 // CreateDeviceProfile creates a new device profile
 func (h *Handler) CreateDeviceProfile(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
@@ -667,9 +813,19 @@ func (h *Handler) CreateDeviceProfile(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
 
+	// Only the profile's own columns: nested template/firmware objects
+	// would otherwise be saved as rows of their own.
+	profile.ID = 0
 	profile.TenantID = tenantID
+	profile.Tenant = models.Tenant{}
+	profile.Template = nil
+	profile.Firmware = nil
+	if msg := h.checkProfileRefs(tenantID, profile.TemplateID, profile.FirmwareID); msg != "" {
+		h.logWarn("DEVICE", "CreateDeviceProfile: "+msg, h.reqFields(c, nil))
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
+	}
 
-	if err := h.DB.Create(&profile).Error; err != nil {
+	if err := h.DB.Omit(clause.Associations).Create(&profile).Error; err != nil {
 		h.logError("DEVICE", "CreateDeviceProfile: Failed to create profile", h.reqFields(c, nil))
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create profile"})
 	}
@@ -709,6 +865,10 @@ func (h *Handler) UpdateDeviceProfile(c *fiber.Ctx) error {
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("DEVICE", "UpdateDeviceProfile: Invalid request body", h.reqFields(c, nil))
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+	if msg := h.checkProfileRefs(tenantID, input.TemplateID, input.FirmwareID); msg != "" {
+		h.logWarn("DEVICE", "UpdateDeviceProfile: "+msg, h.reqFields(c, nil))
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 
 	updates := map[string]interface{}{

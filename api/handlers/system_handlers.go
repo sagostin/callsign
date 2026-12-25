@@ -2648,15 +2648,19 @@ func (h *Handler) CreateSystemDeviceTemplate(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
 
-	// System templates have no tenant
+	// System templates have no tenant; nested parent/firmware objects are
+	// not saved.
+	tmpl.ID = 0
 	tmpl.TenantID = nil
+	tmpl.Parent = nil
+	tmpl.Firmware = nil
 	tmpl.IsSystem = true
 	tmpl.SourceKey, tmpl.SourceVersion, tmpl.SourceHash = "", 0, ""
 	if err := validateDeviceTemplate(&tmpl); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	if err := h.DB.Create(&tmpl).Error; err != nil {
+	if err := h.DB.Omit(clause.Associations).Create(&tmpl).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create template"})
 	}
 
