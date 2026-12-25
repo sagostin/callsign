@@ -11,6 +11,8 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -42,12 +44,18 @@ type LiveSegment struct {
 	Start    float64 `json:"start"` // seconds from the start of the stream
 	End      float64 `json:"end"`
 	Text     string  `json:"text"`
+	// ID names the utterance, so a caption's partial text can be replaced
+	// by later text of the same utterance; Final is its last text.
+	ID    string `json:"id"`
+	Final bool   `json:"final"`
 }
 
 // LiveSink gets live transcripts as they're made.
 type LiveSink interface {
 	// Segment is a new line, as soon as the provider answers. Lines of the
-	// two tracks, and of one track, can arrive out of order.
+	// two tracks, and of one track, can arrive out of order. With a
+	// streaming profile, an utterance's partial text comes first (Final
+	// false), each time replacing the last, then its final text.
 	Segment(tenantID uint, seg LiveSegment)
 	// Ended is the stream's whole transcript, in time order, once its last
 	// utterance is done.
@@ -63,12 +71,13 @@ type Live struct {
 	Speakers func(tenantID uint, callUUID string) [2]string
 	// newTranscriber is speech.New (tests replace it).
 	newTranscriber func(*models.SpeechProfile) (speech.Transcriber, error)
+	newStreamer    func(*models.SpeechProfile) (speech.Streamer, error)
 	now            func() time.Time
 }
 
 // NewLive makes the live transcriber.
 func NewLive(db *gorm.DB, sink LiveSink) *Live {
-	return &Live{DB: db, Sink: sink, newTranscriber: speech.New, now: time.Now}
+	return &Live{DB: db, Sink: sink, newTranscriber: speech.New, newStreamer: speech.NewStreamer, now: time.Now}
 }
 
 // Begin starts transcribing a stream: it picks the tenant's profile now,
@@ -84,6 +93,13 @@ func (l *Live) Begin(s *livemedia.Stream) livemedia.Tracks {
 		return discard{}
 	}
 	ls.byok = p.TenantID != nil
+	if p.LiveStreaming && speech.CanStream(p.Format) {
+		if st, err := l.newStreamer(p); err == nil {
+			ls.streamer = st
+		} else {
+			log.WithField("call", s.CallUUID).Warnf("Live transcription can't stream, sending utterances instead: %v", err)
+		}
+	}
 	now := l.now()
 	ls.job = &models.AIJob{TenantID: s.TenantID, Kind: models.AIJobTranscribe, SourceType: models.AISourceLive,
 		ProfileID: &p.ID, Trigger: models.AITriggerLive, State: models.AIJobRunning, BYOK: ls.byok, StartedAt: &now}
@@ -117,6 +133,11 @@ func (l *Live) Begin(s *livemedia.Stream) livemedia.Tracks {
 		t := t
 		ls.queues[t] = newUttQueue()
 		ls.vads[t] = newVAD(func(u utterance) { ls.queues[t].push(u) })
+		if ls.streamer != nil {
+			ls.vads[t].emitted = func(u utterance) { ls.ended(t, u) }
+			ls.vads[t].began = func(start float64, pcm []int16) { ls.began(t, start, pcm) }
+			ls.vads[t].more = func(pcm []int16) { ls.cur[t].push(pcm) }
+		}
 		for i := 0; i < liveInFlight; i++ {
 			ls.wg.Add(1)
 			go ls.work(t)
@@ -133,11 +154,15 @@ func (discard) End()               {}
 
 // liveStream transcribes one stream.
 type liveStream struct {
-	l    *Live
-	s    *livemedia.Stream
-	tr   speech.Transcriber
-	byok bool
-	job  *models.AIJob // written only by Begin; updates go by id
+	l  *Live
+	s  *livemedia.Stream
+	tr speech.Transcriber
+	// streamer is set for a streaming profile; cur is each track's
+	// utterance streaming now (used on Audio's goroutine only).
+	streamer speech.Streamer
+	cur      [2]*uttStream
+	byok     bool
+	job      *models.AIJob // written only by Begin; updates go by id
 	// transcript is the call's Transcription; offset is where this stream
 	// starts in it, in seconds (a restarted stream's lines follow the
 	// first's).
@@ -203,42 +228,62 @@ func (ls *liveStream) work(track int) {
 	}
 }
 
-func (ls *liveStream) transcribe(track int, u utterance) {
-	if !ls.byok {
-		ls.mu.Lock()
-		stop := ls.overQuota
-		ls.mu.Unlock()
-		if stop {
-			return
-		}
-		if overQuota(ls.l.DB, ls.s.TenantID, u.secs(), ls.l.now()) {
-			ls.mu.Lock()
-			first := !ls.overQuota
-			ls.overQuota = true
-			ls.mu.Unlock()
-			if first {
-				log.WithField("call", ls.s.CallUUID).Info("Live transcription stopped: the tenant's transcription minutes are used up")
-			}
-			return
-		}
+// minutesLeft reports whether secs more audio may go to the provider: the
+// tenant's own provider always, the system's while the minutes last.
+func (ls *liveStream) minutesLeft(secs float64) bool {
+	if ls.byok {
+		return true
 	}
+	ls.mu.Lock()
+	stop := ls.overQuota
+	ls.mu.Unlock()
+	if stop {
+		return false
+	}
+	if overQuota(ls.l.DB, ls.s.TenantID, secs, ls.l.now()) {
+		ls.mu.Lock()
+		first := !ls.overQuota
+		ls.overQuota = true
+		ls.mu.Unlock()
+		if first {
+			log.WithField("call", ls.s.CallUUID).Info("Live transcription stopped: the tenant's transcription minutes are used up")
+		}
+		return false
+	}
+	return true
+}
 
+func (ls *liveStream) failed(err error) {
+	ls.mu.Lock()
+	ls.failures++
+	n := ls.failures
+	ls.mu.Unlock()
+	if n == 1 || n%20 == 0 {
+		log.WithField("call", ls.s.CallUUID).Warnf("Live transcription: the provider failed (%d so far): %v", n, err)
+	}
+}
+
+func uttID(track int, u utterance) string { return fmt.Sprintf("%d-%d", track, int(u.start*1000)) }
+
+// transcribe sends an utterance as an upload.
+func (ls *liveStream) transcribe(track int, u utterance) {
+	if !ls.minutesLeft(u.secs()) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	res, err := ls.tr.Transcribe(ctx, speech.Audio{Name: "utterance.wav", ContentType: "audio/wav", Data: monoWAV(u.pcm)})
 	if err != nil {
-		ls.mu.Lock()
-		ls.failures++
-		n := ls.failures
-		ls.mu.Unlock()
-		if n == 1 || n%20 == 0 {
-			log.WithField("call", ls.s.CallUUID).Warnf("Live transcription: the provider failed (%d so far): %v", n, err)
-		}
+		ls.failed(err)
 		return
 	}
+	ls.record(track, u, res.Text)
+}
 
+// record bills an utterance the provider transcribed and passes its line on.
+func (ls *liveStream) record(track int, u utterance, text string) {
 	seg := LiveSegment{CallUUID: ls.s.CallUUID, Track: track, Start: round2(u.start), End: round2(u.end),
-		Text: strings.TrimSpace(res.Text)}
+		Text: strings.TrimSpace(text), ID: uttID(track, u), Final: true}
 	ls.mu.Lock()
 	if !ls.byok {
 		ls.billed += u.secs()
@@ -259,6 +304,137 @@ func (ls *liveStream) transcribe(track int, u utterance) {
 	} else {
 		log.WithFields(log.Fields{"call": seg.CallUUID, "track": seg.Track}).Debugf("Live transcript: %s", seg.Text)
 	}
+}
+
+// ---- Streaming ----
+
+// uttStream is one utterance going to the provider's streaming interface.
+// Its audio queues on frames while the session opens; the detector's cut
+// closes frames, with the whole utterance in u for billing and for the
+// upload if streaming fails.
+type uttStream struct {
+	frames  chan []int16
+	u       utterance
+	start   float64
+	dropped bool
+}
+
+// uttStreamFrames is how much audio waits for a session: 20 s of frames.
+const uttStreamFrames = 1000
+
+func (us *uttStream) push(pcm []int16) {
+	if us == nil {
+		return
+	}
+	select {
+	case us.frames <- append([]int16(nil), pcm...):
+	default:
+		us.dropped = true // the provider is too slow: the upload gets it all
+	}
+}
+
+// began opens a session for an utterance that has enough speech to count.
+func (ls *liveStream) began(track int, start float64, pcm []int16) {
+	if !ls.minutesLeft(float64(len(pcm)) / vadRate) {
+		return
+	}
+	us := &uttStream{frames: make(chan []int16, uttStreamFrames), start: start}
+	us.push(pcm)
+	ls.cur[track] = us
+	ls.wg.Add(1)
+	go ls.stream(track, us)
+}
+
+// ended hands the cut utterance to its session, or to the upload workers
+// when none was opened (the minutes ran out, or it began before them).
+func (ls *liveStream) ended(track int, u utterance) {
+	us := ls.cur[track]
+	ls.cur[track] = nil
+	if us == nil {
+		return // the minutes ran out when it began
+	}
+	us.u = u
+	close(us.frames)
+}
+
+// streamWait is how long a session's final text may take after the
+// utterance ends.
+const streamWait = 15 * time.Second
+
+func (ls *liveStream) stream(track int, us *uttStream) {
+	defer ls.wg.Done()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	sess, err := ls.streamer.Open(ctx)
+	if err != nil {
+		ls.failed(err)
+		ls.fallBack(track, us)
+		return
+	}
+	defer sess.Close()
+
+	// Partial text goes out while the audio is still being sent.
+	type final struct {
+		text string
+		err  error
+	}
+	done := make(chan final, 1)
+	go func() {
+		id := ""
+		for ev := range sess.Events() {
+			switch {
+			case ev.Err != nil:
+				done <- final{err: ev.Err}
+				return
+			case ev.Final:
+				done <- final{text: ev.Text}
+				return
+			case ev.Text != "" && ls.l.Sink != nil:
+				if id == "" {
+					id = fmt.Sprintf("%d-%d", track, int(us.start*1000))
+				}
+				ls.l.Sink.Segment(ls.s.TenantID, LiveSegment{CallUUID: ls.s.CallUUID, Track: track,
+					Start: round2(us.start), Text: ev.Text, ID: id})
+			}
+		}
+		done <- final{err: errors.New("the stream ended without its final text")}
+	}()
+
+	var werr error
+	for pcm := range us.frames {
+		if werr == nil {
+			werr = sess.Write(pcm)
+		}
+	}
+	if werr == nil && !us.dropped {
+		werr = sess.Commit()
+	}
+	if werr != nil || us.dropped {
+		if werr != nil {
+			ls.failed(werr)
+		}
+		ls.fallBack(track, us)
+		return
+	}
+	select {
+	case f := <-done:
+		if f.err != nil {
+			ls.failed(f.err)
+			ls.fallBack(track, us)
+			return
+		}
+		ls.record(track, us.u, f.text)
+	case <-time.After(streamWait):
+		ls.failed(errors.New("no final text in time"))
+		ls.fallBack(track, us)
+	}
+}
+
+// fallBack uploads an utterance whose streaming failed, once it's cut.
+func (ls *liveStream) fallBack(track int, us *uttStream) {
+	for range us.frames { // wait for the cut
+	}
+	ls.transcribe(track, us.u)
 }
 
 // uttQueue holds one track's utterances for its workers.

@@ -245,6 +245,31 @@ Through the existing settings layers, under the `transcription` module:
    > - **Not tested live:** the test stack's Docker storage is still failing.
 
 6. **L6. Phase 2 streaming** for the Deepgram and OpenAI formats, checked against their current documentation.
+   > **Built 2026-12-25** (`services/speech/stream.go`; the streaming path in `services/transcription/live.go`).
+   > - **Checked against each provider's documentation in December 2026:**
+   >   - **Deepgram:** `wss://…/v1/listen` with `Authorization: Token`, `encoding=linear16&sample_rate=16000&channels=1&interim_results=true`, binary audio. `CloseStream` returns the last results and then `Metadata`.
+   >   - **OpenAI:** `wss://…/v1/realtime?intent=transcription` with Bearer auth, and a `session.update` of type `transcription`.
+   >     - The audio is `audio/pcm` at **24 kHz only**, so the 16 kHz audio is resampled.
+   >     - The model is `gpt-live-transcribe`, which needs `turn_detection: null`, so we commit each utterance with `input_audio_buffer.commit`.
+   >     - Text arrives as `…input_audio_transcription.delta` and then `.completed`.
+   >     - `whisper-1` is the upload model and is due to be shut down, so a profile set to it streams with `gpt-live-transcribe`.
+   >   - **ElevenLabs:** `wss://…/v1/speech-to-text/realtime` with `xi-api-key`, `model_id=scribe_v2_realtime&audio_format=pcm_16000&commit_strategy=manual`.
+   >     - Audio goes as `input_audio_chunk` JSON with base64 audio; the last chunk carries `commit: true`.
+   >     - Text arrives as `partial_transcript` and then `committed_transcript`.
+   >     - Its batch model doesn't stream, so a profile set to it uses the realtime one.
+   > - **One session per utterance and speaker.** The phase 1 detector still cuts the audio. A session opens once an utterance has 300 ms of speech, so a click opens none. The audio so far and each new frame go to it, and the cut commits it.
+   >   - This avoids keep-alives, session time limits and matching results across utterances. Only speech is sent, so the minutes count exactly as in phase 1.
+   >   - The cost is a connection per utterance, while the 300 ms of speech is being heard.
+   > - **Captions:** partial text goes out as it comes (`final: false`). The panel replaces the line by utterance id and shows partial text dimmed. Only final text is saved and billed.
+   > - **Fallback:** if a session can't open, fails, or gives no final text within 15 s of the cut, that utterance is uploaded the phase 1 way. If audio has to be dropped because the provider is slow, the upload gets the whole utterance instead.
+   > - **Settings:** a profile's "Stream live calls" (`live_streaming`, off by default). It's left off for self-hosted servers that only take uploads. A tenant's own provider streams through the same egress guard as its uploads.
+   > - **Tested:**
+   >   - each adapter against a stand-in that speaks the documented protocol: the URL, query, auth, setup message, audio amount, partial and final text, a refused upgrade with `dg-error`, an in-stream error, and the egress guard;
+   >   - the resampler;
+   >   - the streaming path with a fake provider: a click opens nothing, partials name their utterance, billing, and falling back to uploads when a session fails to open or ends badly.
+   > - **Not tested against the real providers.** That needs accounts and keys, and Docker is still failing.
+   > - **Unresolved in the docs I read:** Deepgram's `channel_index` layout for multichannel audio (not used here: one session per speaker), whether ElevenLabs sends `committed_transcript_with_timestamps` instead of or as well as `committed_transcript` (both are handled), and session limits.
+
 
 **Not covered here:** voice bots and agent assist. Those would send audio back down the socket, which the module supports.
 

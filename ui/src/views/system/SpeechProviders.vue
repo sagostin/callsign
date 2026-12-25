@@ -24,6 +24,7 @@
           <span v-if="tenant && p.fallback_to_system" class="badge badge-neutral">Falls back to the system's</span>
           <span v-if="p.on_prem" class="badge badge-neutral">On our servers</span>
           <span v-if="p.speaks" class="badge badge-neutral">Speaks greetings</span>
+          <span v-if="p.live_streaming" class="badge badge-neutral">Streams live calls</span>
           <span v-if="!p.enabled" class="badge badge-neutral">Off</span>
           <span v-else-if="!p.last_tested_at" class="badge badge-neutral">Not tested</span>
           <span v-else-if="p.last_test_ok" class="badge badge-good">Working</span>
@@ -130,6 +131,17 @@
             <span class="form-check-text">
               <span class="form-check-title">Runs on our own servers</span>
               <span class="form-check-desc">For tenants that mustn't send calls to an outside AI provider.</span>
+            </span>
+          </label>
+          <label class="form-check">
+            <input v-model="form.live_streaming" type="checkbox" />
+            <span class="form-check-text">
+              <span class="form-check-title">Stream live calls</span>
+              <span class="form-check-desc">
+                Captions follow speech within about a second, using the provider's real-time interface
+                ({{ streamingNote(form.format) }}). Off, each pause in speech is sent as an upload, a few seconds
+                behind. Self-hosted Whisper servers only take uploads, so leave it off for them.
+              </span>
             </span>
           </label>
           <label class="form-check">
@@ -278,11 +290,18 @@ const openForm = (p) => {
   form.value = p
     ? { id: p.id, name: p.name, format: p.format, base_url: p.base_url, api_key: '', clear_api_key: false, has_api_key: p.has_api_key,
         model: p.model, language: p.language, max_file_mb: p.max_file_mb, timeout_sec: p.timeout_sec, on_prem: p.on_prem, fallback_to_system: p.fallback_to_system,
-        speaks: p.speaks, voice: p.voice, speak_model: p.speak_model, azure: p.auth_header === 'api-key' }
+        speaks: p.speaks, voice: p.voice, speak_model: p.speak_model, azure: p.auth_header === 'api-key', live_streaming: p.live_streaming }
     : { id: null, name: '', format: formats.value[0]?.key || 'openai', base_url: '', api_key: '', clear_api_key: false, has_api_key: false,
         model: '', language: '', max_file_mb: 25, timeout_sec: 120, on_prem: false, fallback_to_system: false,
-        speaks: false, voice: '', speak_model: '', azure: false }
+        speaks: false, voice: '', speak_model: '', azure: false, live_streaming: false }
 }
+
+// The model each format's real-time interface uses, for the form's note.
+const streamingNote = (format) => ({
+  deepgram: 'the profile\'s model',
+  openai: 'gpt-live-transcribe, unless the model is a real-time one',
+  elevenlabs: 'scribe_v2_realtime, unless the model is a real-time one',
+}[format] || 'the profile\'s model')
 
 const save = async () => {
   const f = form.value
@@ -290,7 +309,7 @@ const save = async () => {
   formError.value = ''
   const body = { name: f.name, format: f.format, base_url: f.base_url, api_key: f.api_key, clear_api_key: f.clear_api_key,
     model: f.model, language: f.language, max_file_mb: f.max_file_mb, timeout_sec: f.timeout_sec, on_prem: f.on_prem, fallback_to_system: f.fallback_to_system,
-    speaks: f.speaks, voice: f.voice, speak_model: f.format === 'deepgram' ? '' : f.speak_model,
+    speaks: f.speaks, voice: f.voice, speak_model: f.format === 'deepgram' ? '' : f.speak_model, live_streaming: f.live_streaming,
     auth_header: f.format === 'openai' && f.azure ? 'api-key' : '' }
   try {
     if (f.id) await api.value.updateSpeechProfile(f.id, body)

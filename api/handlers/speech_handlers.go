@@ -45,6 +45,8 @@ type speechProfileIn struct {
 	Speaks     *bool   `json:"speaks"`
 	Voice      *string `json:"voice"`
 	SpeakModel *string `json:"speak_model"`
+	// LiveStreaming: live calls go to the streaming interface.
+	LiveStreaming *bool `json:"live_streaming"`
 }
 
 func (in *speechProfileIn) apply(p *models.SpeechProfile, owner *uint) string {
@@ -113,6 +115,12 @@ func (in *speechProfileIn) apply(p *models.SpeechProfile, owner *uint) string {
 	}
 	if in.Speaks != nil {
 		p.Speaks = *in.Speaks
+	}
+	if in.LiveStreaming != nil {
+		p.LiveStreaming = *in.LiveStreaming
+	}
+	if p.LiveStreaming && !speech.CanStream(p.Format) {
+		return "This API format can't stream live calls; they're sent an utterance at a time"
 	}
 	if in.Voice != nil {
 		p.Voice = strings.TrimSpace(*in.Voice)

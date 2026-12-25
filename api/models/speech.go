@@ -48,6 +48,11 @@ type SpeechProfile struct {
 	// job finish on the system's provider. Off, the tenant's calls go only
 	// where it chose.
 	FallbackToSystem bool `json:"fallback_to_system"`
+	// LiveStreaming sends live calls to the provider's streaming interface
+	// as they're spoken, rather than as an upload per utterance. Only the
+	// formats that have one (speech.CanStream), and not self-hosted servers
+	// that speak only the upload API.
+	LiveStreaming bool `json:"live_streaming"`
 
 	// Speaking: the profile also turns text into audio, for greetings.
 	Speaks bool `json:"speaks"`

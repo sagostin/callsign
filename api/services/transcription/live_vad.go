@@ -38,6 +38,13 @@ type vad struct {
 	quiet   int     // quiet frames since the last speech frame
 	frames  int     // frames in it
 	emitted func(utterance)
+
+	// For streaming: began gets an utterance's audio so far once it has
+	// enough speech to count (so a click never opens a session), and more
+	// each frame after that, until emitted ends it.
+	began func(start float64, pcm []int16)
+	more  func(pcm []int16)
+	begun bool
 }
 
 func newVAD(emit func(utterance)) *vad {
@@ -112,6 +119,14 @@ func (v *vad) onFrame(f []int16) {
 	} else {
 		v.quiet++
 	}
+	switch {
+	case v.began == nil:
+	case v.begun:
+		v.more(f)
+	case v.speech >= vadMinSpeech:
+		v.begun = true
+		v.began(float64(v.curAt)/vadRate, append([]int16(nil), v.cur...))
+	}
 	if v.quiet >= vadPauseFrames || v.frames >= vadMaxFrames {
 		v.cut()
 	}
@@ -129,7 +144,7 @@ func (v *vad) cut() {
 	}
 	u.end = u.start + u.secs()
 	ok := v.speech >= vadMinSpeech
-	v.cur, v.speech, v.quiet, v.frames = nil, 0, 0, 0
+	v.cur, v.speech, v.quiet, v.frames, v.begun = nil, 0, 0, 0, false
 	if ok {
 		v.emitted(u)
 	}

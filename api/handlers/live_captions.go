@@ -43,7 +43,7 @@ func (lc *LiveCaptions) Segment(tenantID uint, seg transcription.LiveSegment) {
 	}
 	lc.send(tenantID, c, "transcript", map[string]interface{}{
 		"call_uuid": seg.CallUUID, "track": seg.Track, "speaker": speaker,
-		"start": seg.Start, "end": seg.End, "text": seg.Text,
+		"start": seg.Start, "end": seg.End, "text": seg.Text, "id": seg.ID, "final": seg.Final,
 	})
 }
 
