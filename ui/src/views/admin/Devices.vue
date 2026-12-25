@@ -26,14 +26,7 @@
       <div class="stat-icon offline"><XCircleIcon class="icon" /></div>
       <div class="stat-info">
         <span class="stat-value">{{ offlineCount }}</span>
-        <span class="stat-label">Offline</span>
-      </div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-icon ringing"><PhoneIcon class="icon" /></div>
-      <div class="stat-info">
-        <span class="stat-value">{{ inCallCount }}</span>
-        <span class="stat-label">In Call</span>
+        <span class="stat-label">{{ statusLive ? 'Not signed in' : 'Status unknown' }}</span>
       </div>
     </div>
     <div class="stat-card">
@@ -54,8 +47,7 @@
     <select v-model="filterStatus" class="filter-select">
       <option value="">All Statuses</option>
       <option value="Registered">Registered</option>
-      <option value="Offline">Offline</option>
-      <option value="In Call">In Call</option>
+      <option value="Offline">Not signed in</option>
     </select>
     <select v-model="filterLocation" class="filter-select">
       <option value="">All Locations</option>
@@ -114,16 +106,15 @@
       </template>
 
       <template #actions="{ row }">
-        <button class="btn-link" @click="$router.push(`/admin/devices/${row.mac.replace(/:/g, '')}`)">Edit</button>
-        <button class="btn-link" @click="reprovision(row)">Reprovision</button>
+        <button class="btn-link" @click="$router.push(`/admin/devices/${row.id}`)">Edit</button>
+        <button class="btn-link" @click="reprovision(row)">Resync</button>
         <div class="dropdown-container">
-          <button class="btn-icon" @click.stop="toggleDropdown(row.mac, $event)" aria-label="More actions">
+          <button class="btn-icon" @click.stop="toggleDropdown(row.id, $event)" aria-label="More actions">
             <MoreVerticalIcon class="icon-sm" />
           </button>
           <!-- Fixed to the viewport so the table's horizontal scroll area doesn't clip it -->
-          <div v-if="activeDropdown === row.mac" class="dropdown-menu" :style="dropdownStyle" @click.stop>
+          <div v-if="activeDropdown === row.id" class="dropdown-menu" :style="dropdownStyle" @click.stop>
             <button @click="rebootDevice(row)"><RefreshCwIcon class="menu-icon" /> Reboot</button>
-            <button @click="viewLogs(row)"><FileTextIcon class="menu-icon" /> View Logs</button>
             <button class="text-bad" @click="deleteDevice(row)"><TrashIcon class="menu-icon" /> Delete</button>
           </div>
         </div>
@@ -140,12 +131,7 @@
       </div>
       
       <div class="modal-body">
-        <div class="add-method-tabs">
-          <button class="method-tab" :class="{ active: addMethod === 'manual' }" @click="addMethod = 'manual'">Manual Entry</button>
-          <button class="method-tab" :class="{ active: addMethod === 'scan' }" @click="addMethod = 'scan'">Scan Network</button>
-        </div>
-
-        <div v-if="addMethod === 'manual'" class="add-form">
+        <div class="add-form">
           <div class="form-group">
             <label>MAC Address</label>
             <input v-model="newDevice.mac" class="input-field code" placeholder="00:15:65:XX:XX:XX">
@@ -154,11 +140,13 @@
           <div class="form-group">
             <label>Device Model</label>
             <select v-model="newDevice.model" class="input-field">
-              <option value="">Select Model...</option>
-              <option v-for="model in deviceModels" :key="model.id || model.name" :value="model.name">
-                {{ model.name }} {{ model.vendor ? `(${model.vendor})` : '' }}
-              </option>
+              <option value="">Select model…</option>
+              <option v-for="m in deviceModels" :key="m.key" :value="m.key">{{ m.label }}</option>
+              <option value="Generic SIP">Generic SIP device (no provisioning)</option>
             </select>
+            <p v-if="!deviceModels.length" class="help-text">
+              No phone models yet: models come from the device templates, which a system admin adds.
+            </p>
           </div>
 
           <!-- Generic SIP Configuration -->
@@ -167,17 +155,10 @@
               <ServerIcon class="config-icon" />
               <span>Device Registration Settings</span>
             </div>
-            <p class="help-text">Configure credentials and media settings for this generic device.</p>
-            
-            <div class="form-group">
-              <label>Registration Username</label>
-              <input v-model="newDevice.sipUsername" class="input-field code" placeholder="Auto-generated from MAC">
-            </div>
-            
-            <div class="form-group">
-              <label>Password</label>
-              <input type="password" v-model="newDevice.sipPassword" class="input-field" placeholder="Enter device password">
-            </div>
+            <p class="help-text">
+              A generic device isn't provisioned: set it up by hand with the SIP username and password of the extension on its first line.
+              The password is set on the extension's page.
+            </p>
 
             <div class="form-group">
               <label>Supported Codecs</label>
@@ -240,22 +221,6 @@
           </div>
         </div>
 
-        <div v-else class="scan-panel">
-          <div class="scan-info">
-            <WifiIcon class="scan-icon" />
-            <p>Scan your network for unprovisioned SIP devices.</p>
-          </div>
-          <button class="btn-secondary full-width" @click="startScan">
-            <SearchIcon class="btn-icon-left" /> Scan Network
-          </button>
-          <div class="scan-results" v-if="scanResults.length">
-            <div class="scan-result" v-for="d in scanResults" :key="d.mac">
-              <input type="checkbox" v-model="d.selected">
-              <span class="font-mono">{{ d.mac }}</span>
-              <span class="model-detect">{{ d.model }}</span>
-            </div>
-          </div>
-        </div>
       </div>
 
       <div class="modal-actions">
@@ -274,18 +239,15 @@ import {
   FileCode as FileCodeIcon,
   CheckCircle as CheckCircleIcon,
   XCircle as XCircleIcon,
-  Phone as PhoneIcon,
   Monitor as MonitorIcon,
   RefreshCw as RefreshCwIcon,
-  FileText as FileTextIcon,
   Trash2 as TrashIcon,
   X as XIcon,
-  Wifi as WifiIcon,
   Server as ServerIcon
 } from 'lucide-vue-next'
 import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
-import { devicesAPI, deviceProfilesAPI, deviceTemplatesAPI, extensionsAPI, systemAPI } from '@/services/api'
+import { devicesAPI, deviceProfilesAPI, deviceTemplatesAPI, extensionsAPI } from '@/services/api'
 
 const toast = inject('toast')
 const isLoading = ref(false)
@@ -297,8 +259,7 @@ const columns = [
   { key: 'profile', label: 'Profile', width: '120px' },
   { key: 'location', label: 'Location', width: '100px' },
   { key: 'ip', label: 'IP Address', width: '120px' },
-  { key: 'status', label: 'Status', width: '90px' },
-  { key: 'lastSeen', label: 'Last Seen', width: '90px' }
+  { key: 'status', label: 'Status', width: '110px' }
 ]
 
 const devices = ref([])
@@ -319,7 +280,7 @@ onMounted(async () => {
   // the table scrolls rather than leave it floating in the wrong place.
   window.addEventListener('scroll', closeDropdown, true)
   window.addEventListener('resize', closeDropdown)
-  await Promise.all([fetchDevices(), fetchDeviceProfiles(), fetchAddModalData(), loadDeviceModels()])
+  await Promise.all([fetchDevices(), fetchDeviceProfiles(), fetchAddModalData()])
 })
 
 onUnmounted(() => {
@@ -342,7 +303,7 @@ async function fetchDevices() {
       mac: formatMac(d.mac),
       model: d.model || 'Unknown',
       manufacturer: d.manufacturer || null,
-      template: d.template_name || null,
+      template: d.template?.name || null,
       // Every extension with a line on the device (a shared phone has several)
       ext: [...new Set((d.lines || []).filter(l => l.line_type === 'line' || l.line_type === 'shared' || !l.line_type)
         .map(l => l.extension?.extension).filter(Boolean))].join(', ') || null,
@@ -353,15 +314,32 @@ async function fetchDevices() {
       profileId: d.profile_id || null,
       profile: d.profile_id || null,
       location: d.location || null,
-      ip: d.ip_address || '—',
-      status: getDeviceStatus(d),
-      lastSeen: formatLastSeen(d.last_seen)
+      ip: '—',
+      status: statusLive.value ? 'Offline' : 'Unknown',
     }))
+    await fetchStatus()
   } catch (error) {
     toast?.error(error.message, 'Failed to load devices')
     devices.value = []
   } finally {
     isLoading.value = false
+  }
+}
+
+// Which phones are signed in, from FreeSWITCH's registrations.
+const statusLive = ref(true)
+async function fetchStatus() {
+  try {
+    const res = await devicesAPI.status()
+    const byId = res.data || {}
+    statusLive.value = res._meta?.live !== false
+    devices.value = devices.value.map(d => {
+      const st = byId[String(d.id)]
+      if (!statusLive.value || !st) return { ...d, status: statusLive.value ? 'Offline' : 'Unknown' }
+      return { ...d, status: st.registered ? 'Registered' : 'Offline', ip: st.network_ip || '—' }
+    })
+  } catch {
+    statusLive.value = false
   }
 }
 
@@ -390,7 +368,18 @@ async function fetchAddModalData() {
       deviceTemplatesAPI.list(),
       extensionsAPI.list()
     ])
-    addModalTemplates.value = (tmplRes.data || []).map(t => ({ id: t.id, name: t.name }))
+    const templates = tmplRes.data || []
+    addModalTemplates.value = templates.map(t => ({ id: t.id, name: t.name, manufacturer: t.manufacturer, model: t.model }))
+    // The phone models are the ones a template exists for.
+    const seen = new Map()
+    for (const t of templates) {
+      if (!t.manufacturer && !t.model) continue
+      const key = `${t.manufacturer || ''}|${t.model || ''}`
+      if (!seen.has(key)) {
+        seen.set(key, { key, manufacturer: t.manufacturer || '', model: t.model || '', label: [t.manufacturer, t.model].filter(Boolean).join(' ') })
+      }
+    }
+    deviceModels.value = [...seen.values()].sort((a, b) => a.label.localeCompare(b.label))
     addModalExtensions.value = (extRes.data || []).map(e => ({
       id: e.id,
       extension: e.extension,
@@ -398,32 +387,6 @@ async function fetchAddModalData() {
     }))
   } catch (error) {
     console.error('Failed to load add-modal data', error)
-  }
-}
-
-async function loadDeviceModels() {
-  try {
-    // Try device manufacturers endpoint which provides model listings
-    const response = await systemAPI.listDeviceManufacturers()
-    // Flatten manufacturers into model options
-    const manufacturers = response.data || []
-    const models = []
-    for (const mfr of manufacturers) {
-      if (mfr.models && Array.isArray(mfr.models)) {
-        for (const model of mfr.models) {
-          models.push({
-            id: model.id || model.name,
-            name: model.name,
-            vendor: mfr.name
-          })
-        }
-      }
-    }
-    deviceModels.value = models
-  } catch (err) {
-    // API for device models not available - this is an architectural gap
-    console.error('Failed to load device models (no API available):', err)
-    deviceModels.value = []
   }
 }
 
@@ -435,31 +398,12 @@ function formatMac(mac) {
   return mac.toUpperCase().replace(/(.{2})/g, '$1:').slice(0, -1)
 }
 
-function getDeviceStatus(d) {
-  if (d.in_call) return 'In Call'
-  if (d.registered) return 'Registered'
-  return 'Offline'
-}
-
-function formatLastSeen(dateStr) {
-  if (!dateStr) return 'Never'
-  const date = new Date(dateStr)
-  const now = new Date()
-  const diffMs = now - date
-  const diffMins = Math.floor(diffMs / 60000)
-  if (diffMins < 1) return 'Now'
-  if (diffMins < 60) return `${diffMins}m ago`
-  const diffHours = Math.floor(diffMs / 3600000)
-  if (diffHours < 24) return `${diffHours}h ago`
-  return `${Math.floor(diffMs / 86400000)}d ago`
-}
 
 const locations = computed(() => [...new Set(devices.value.map(d => d.location).filter(Boolean))])
 const models = computed(() => [...new Set(devices.value.map(d => d.model))])
 
 const registeredCount = computed(() => devices.value.filter(d => d.status === 'Registered').length)
 const offlineCount = computed(() => devices.value.filter(d => d.status === 'Offline').length)
-const inCallCount = computed(() => devices.value.filter(d => d.status === 'In Call').length)
 
 const filteredDevices = computed(() => {
   return devices.value.filter(d => {
@@ -494,30 +438,44 @@ const toggleDropdown = (id, event) => {
   activeDropdown.value = id
 }
 
-const rebootDevice = async (row) => {
-  activeDropdown.value = null
-  if (!confirm(`Reboot device ${row.mac}?`)) return
-
+// Reboot and resync reach the phone through its own registration. When the
+// server can't tell it apart from others on its extension, ask whether to
+// send to all of them.
+async function signal(row, kind) {
+  const call = kind === 'reboot' ? devicesAPI.reboot : devicesAPI.reprovision
+  const verb = kind === 'reboot' ? 'Reboot' : 'Resync'
   try {
-    const macClean = row.mac.replace(/:/g, '')
-    await devicesAPI.reboot(macClean)
-    toast?.success(`Reboot command sent to ${row.mac}`)
+    const r = await call(row.id)
+    toast?.success(r._meta?.message || r.data?.message || `${verb} sent to ${row.mac}`)
   } catch (error) {
-    toast?.error(error.message, 'Failed to reboot device')
+    if (error.data?.code === 'ambiguous_registration') {
+      const n = error.data.on_lines
+      if (!confirm(`${error.message}\n\n${verb} all ${n} of them? Other phones or apps on the same extension will ${kind === 'reboot' ? 'restart or sign in again' : 'fetch their settings too'}.`)) return
+      try {
+        const r = await call(row.id, { all_on_lines: true })
+        toast?.success(r._meta?.message || r.data?.message || `${verb} sent`)
+      } catch (e2) {
+        toast?.error(e2.message, `${verb} failed`)
+      }
+      return
+    }
+    toast?.error(error.message, `${verb} failed`)
   }
 }
 
-const viewLogs = (row) => {
+const rebootDevice = async (row) => {
   activeDropdown.value = null
-  toast?.info(`Opening logs for ${row.mac}`)
+  if (!confirm(`Reboot the phone ${row.mac}? Any call on it ends.`)) return
+  await signal(row, 'reboot')
 }
+
+const reprovision = (row) => signal(row, 'resync')
 
 const deleteDevice = async (row) => {
   activeDropdown.value = null
   if (confirm(`Delete device ${row.mac}?`)) {
     try {
-      const macClean = row.mac.replace(/:/g, '')
-      await devicesAPI.delete(macClean)
+      await devicesAPI.delete(row.id)
       toast?.success(`Device ${row.mac} deleted`)
       await fetchDevices()
     } catch (error) {
@@ -526,95 +484,46 @@ const deleteDevice = async (row) => {
   }
 }
 
-const reprovision = async (row) => {
-  try {
-    const macClean = row.mac.replace(/:/g, '')
-    await devicesAPI.reprovision(macClean)
-    toast?.success(`Provisioning config sent to ${row.mac}`)
-  } catch (error) {
-    toast?.error(error.message, 'Failed to reprovision device')
-  }
-}
-
 // Add Device Modal
 const showAddModal = ref(false)
-const addMethod = ref('manual')
 const newDevice = ref({
   mac: '',
   model: '',
   template_id: null,
   extension_id: null,
   profile_id: null,
-  sipUsername: '',
-  sipPassword: '',
   sipTransport: 'udp',
   earlyMedia: false,
   encryption: false,
   codecs: ['PCMU', 'PCMA']
 })
 
-const canAddDevice = computed(() => {
-  if (addMethod.value === 'manual') {
-    return newDevice.value.mac && newDevice.value.model
-  }
-  return scanResults.value.some(r => r.selected)
-})
-
-const scanResults = ref([])
-
-const startScan = () => {
-  // Simulate network scan - in production this would call an API
-  scanResults.value = [
-    { mac: '00:15:65:AA:11:22', model: 'Yealink T54W', selected: false },
-    { mac: '00:15:65:BB:33:44', model: 'Yealink T54W', selected: false },
-  ]
-  toast?.info('Network scan started...')
-}
+const canAddDevice = computed(() => !!(newDevice.value.mac && newDevice.value.model))
 
 const addDevice = async () => {
+  const generic = newDevice.value.model === 'Generic SIP'
+  const picked = deviceModels.value.find(m => m.key === newDevice.value.model)
   try {
-    if (addMethod.value === 'manual') {
-      const payload = {
-        mac: newDevice.value.mac.replace(/:/g, '').toLowerCase(),
-        model: newDevice.value.model,
-        template_id: newDevice.value.template_id || undefined,
-        profile_id: newDevice.value.profile_id || undefined,
-        device_type: newDevice.value.model === 'Generic SIP' ? 'generic_sip' : 'provisioned',
-        registration_pass: newDevice.value.sipPassword || undefined,
-        registration_user: newDevice.value.sipUsername || undefined,
-        sip_transport: newDevice.value.sipTransport,
-        early_media: newDevice.value.earlyMedia,
-        encryption_enabled: newDevice.value.encryption,
-        supported_codecs: newDevice.value.codecs.join(','),
-      }
-      // If an extension is selected, we'll assign via lines after creation
-      const res = await devicesAPI.create(payload)
-      const createdDevice = res.data || res
-
-      // Assign extension to line 1 if selected
-      if (newDevice.value.extension_id && createdDevice.id) {
-        await devicesAPI.updateLines(createdDevice.id, [{
-          line_number: 1,
-          line_type: 'line',
-          extension_id: newDevice.value.extension_id,
-          enabled: true
-        }])
-      }
-
-      toast?.success('Device added successfully')
-    } else {
-      for (const r of scanResults.value.filter(r => r.selected)) {
-        await devicesAPI.create({
-          mac: r.mac.replace(/:/g, '').toLowerCase(),
-          model: r.model,
-        })
-      }
-      toast?.success(`${scanResults.value.filter(r => r.selected).length} devices added`)
+    const payload = {
+      mac: newDevice.value.mac.replace(/[:\-.\s]/g, '').toLowerCase(),
+      manufacturer: generic ? '' : picked?.manufacturer || '',
+      model: generic ? 'Generic SIP' : picked?.model || '',
+      template_id: newDevice.value.template_id || undefined,
+      profile_id: newDevice.value.profile_id || undefined,
+      device_type: generic ? 'generic_sip' : 'provisioned',
+      sip_transport: newDevice.value.sipTransport,
+      early_media: newDevice.value.earlyMedia,
+      encryption_enabled: newDevice.value.encryption,
+      supported_codecs: newDevice.value.codecs.join(','),
     }
+    if (newDevice.value.extension_id) {
+      payload.lines = [{ line_number: 1, line_type: 'line', extension_id: newDevice.value.extension_id, enabled: true }]
+    }
+    await devicesAPI.create(payload)
+    toast?.success('Device added')
     await fetchDevices()
     showAddModal.value = false
-    newDevice.value = { mac: '', model: '', template_id: null, extension_id: null, profile_id: null, sipUsername: '', sipPassword: '', sipTransport: 'udp', earlyMedia: false, encryption: false, codecs: ['PCMU', 'PCMA'] }
-    scanResults.value = []
+    newDevice.value = { mac: '', model: '', template_id: null, extension_id: null, profile_id: null, sipTransport: 'udp', earlyMedia: false, encryption: false, codecs: ['PCMU', 'PCMA'] }
   } catch (error) {
     toast?.error(error.message, 'Failed to add device')
   }

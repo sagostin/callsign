@@ -22,6 +22,7 @@ type liveRegistration struct {
 	Contact   string `xml:"contact"`
 	NetworkIP string `xml:"network-ip"`
 	Agent     string `xml:"agent"`
+	CallID    string `xml:"call-id"`
 }
 
 // liveRegistrations returns the domain's current registrations on the internal
@@ -142,6 +143,7 @@ func (h *Handler) GetExtensionEndpoints(c *fiber.Ctx) error {
 	}
 
 	var deviceViews []endpointView
+	claimed := map[string]bool{} // registrations that are a known desk phone
 	for _, l := range lines {
 		d := devices[l.DeviceID]
 		lid, did := l.ID, d.ID
@@ -159,8 +161,13 @@ func (h *Handler) GetExtensionEndpoints(c *fiber.Ctx) error {
 			Model:      d.Model,
 			OtherLines: int(lineCounts[d.ID]),
 		}
-		if regs := live[d.RegistrationUser]; len(regs) > 0 {
-			v.Registered, v.NetworkIP = true, regs[0].NetworkIP
+		// Its own registration, under its own identity or picked out of
+		// the extension's by MAC or address.
+		if exact, _ := phoneRegistrations(&d, h.deviceLineUsers(&d), live); len(exact) > 0 {
+			v.Registered, v.NetworkIP = true, exact[0].NetworkIP
+			for _, r := range exact {
+				claimed[r.CallID] = true
+			}
 		}
 		deviceViews = append(deviceViews, v)
 	}
@@ -179,6 +186,9 @@ func (h *Handler) GetExtensionEndpoints(c *fiber.Ctx) error {
 
 	direct := []fiber.Map{}
 	for _, r := range live[ext.Extension] {
+		if r.CallID != "" && claimed[r.CallID] {
+			continue // shown as its desk phone above
+		}
 		direct = append(direct, fiber.Map{"network_ip": r.NetworkIP, "contact": r.Contact, "agent": r.Agent})
 	}
 

@@ -33,19 +33,12 @@ func (h *Handler) GetUserDevices(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{"data": []interface{}{}})
 	}
 
-	// Map to device-like structure
-	devices := make([]map[string]interface{}, 0)
+	// The desk phones with a line on any of them
+	ids := make([]uint, 0, len(extensions))
 	for _, ext := range extensions {
-		if ext.DeviceUUID != "" {
-			devices = append(devices, map[string]interface{}{
-				"device_uuid": ext.DeviceUUID,
-				"extension":   ext.Extension,
-				"name":        ext.EffectiveCallerIDName,
-			})
-		}
+		ids = append(ids, ext.ID)
 	}
-
-	return c.JSON(fiber.Map{"data": devices})
+	return c.JSON(fiber.Map{"data": h.deskPhonesOn(middleware.GetTenantID(c), ids)})
 }
 
 func (h *Handler) GetUserCallHistory(c *fiber.Ctx) error {
