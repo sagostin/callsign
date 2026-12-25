@@ -39,7 +39,8 @@ const (
 var (
 	// ErrUnavailable: FreeSWITCH has no mod_ws_bridge, or isn't connected.
 	ErrUnavailable = errors.New("live transcription isn't available: FreeSWITCH has no mod_ws_bridge loaded")
-	// ErrOff: the tenant's plan allows no live streams.
+	// ErrOff: the tenant's plan allows no live streams, or the tenant has
+	// turned live transcription off.
 	ErrOff = errors.New("live transcription is off for this tenant")
 	// ErrTenantLimit: the tenant already streams as many calls as it may.
 	ErrTenantLimit = errors.New("the tenant is already streaming as many calls as its plan allows")
@@ -144,7 +145,11 @@ func New(cfg Config) *Manager {
 	}
 	if cfg.TenantMax == nil {
 		cfg.TenantMax = func(tenantID uint) int {
-			return models.TranscriptionSettingsFor(cfg.DB, tenantID).LiveMaxStreams
+			s := models.TranscriptionSettingsFor(cfg.DB, tenantID)
+			if s.LiveMode == models.TranscribeOff {
+				return 0 // the tenant turned it off
+			}
+			return s.LiveMaxStreams
 		}
 	}
 	return &Manager{
@@ -494,6 +499,7 @@ type Info struct {
 	State     string  `json:"state"`
 	StartedBy string  `json:"started_by"`
 	Seconds   float64 `json:"seconds"`
+	Error     string  `json:"error,omitempty"` // why a failed stream stopped
 }
 
 // Active lists a tenant's streams that are starting or streaming.
@@ -511,6 +517,15 @@ func (m *Manager) Active(tenantID uint) []Info {
 			i.Seconds = c.stream.Seconds()
 		}
 		out = append(out, i)
+	}
+	// Streams that failed, or automatic starts that were refused, until
+	// their call ends.
+	var failed []models.LiveStream
+	m.cfg.DB.Where("tenant_id = ? AND state = ?", tenantID, models.LiveStreamFailed).Find(&failed)
+	for _, f := range failed {
+		if _, ok := m.calls[f.CallUUID]; !ok {
+			out = append(out, Info{CallUUID: f.CallUUID, State: f.State, StartedBy: f.StartedBy, Error: f.Error})
+		}
 	}
 	return out
 }

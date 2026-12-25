@@ -168,7 +168,7 @@ func TestStartRefusedByFreeSWITCH(t *testing.T) {
 	if err := f.m.Start(1, callA, "user"); err == nil || !strings.Contains(err.Error(), "Operation Failed") {
 		t.Fatalf("err = %v", err)
 	}
-	if f.state(callA) != "none" || len(f.m.Active(1)) != 0 {
+	if f.state(callA) != "none" || streaming(f.m.Active(1)) != 0 {
 		t.Fatal("a refused start kept its row or slot")
 	}
 	f.esl.fail = ""
@@ -214,8 +214,8 @@ func TestClaimWrongFormat(t *testing.T) {
 	if _, err := f.m.Claim(f.token(t), callA, "8000", "mono"); !errors.Is(err, ErrToken) {
 		t.Fatal("8 kHz mono was accepted")
 	}
-	if f.state(callA) != models.LiveStreamFailed || len(f.m.Active(1)) != 0 {
-		t.Fatalf("state = %s, active = %d", f.state(callA), len(f.m.Active(1)))
+	if f.state(callA) != models.LiveStreamFailed || streaming(f.m.Active(1)) != 0 {
+		t.Fatalf("state = %s, active = %d", f.state(callA), streaming(f.m.Active(1)))
 	}
 }
 
@@ -223,8 +223,8 @@ func TestExpire(t *testing.T) {
 	f := newFixture(t, 1, 0)
 	f.m.Start(1, callA, "user")
 	f.tm.runAll() // the connect deadline passes with no socket
-	if f.state(callA) != models.LiveStreamFailed || len(f.m.Active(1)) != 0 {
-		t.Fatalf("state = %s, active = %d", f.state(callA), len(f.m.Active(1)))
+	if f.state(callA) != models.LiveStreamFailed || streaming(f.m.Active(1)) != 0 {
+		t.Fatalf("state = %s, active = %d", f.state(callA), streaming(f.m.Active(1)))
 	}
 }
 
@@ -332,7 +332,7 @@ func TestStop(t *testing.T) {
 	if err := f.m.Stop(callA); err != nil {
 		t.Fatal(err)
 	}
-	if f.esl.last() != "uuid_ws_bridge "+callA+" stop" || f.state(callA) != "none" || len(f.m.Active(1)) != 0 {
+	if f.esl.last() != "uuid_ws_bridge "+callA+" stop" || f.state(callA) != "none" || streaming(f.m.Active(1)) != 0 {
 		t.Fatalf("after stop: %q, row %s", f.esl.last(), f.state(callA))
 	}
 }
@@ -341,7 +341,7 @@ func TestErrorEventFailsAWaitingStream(t *testing.T) {
 	f := newFixture(t, 1, 0)
 	f.m.Start(1, callA, "user")
 	f.m.Event("mod_ws_bridge::error", callA, `{"status":"error"}`)
-	if f.state(callA) != models.LiveStreamFailed || len(f.m.Active(1)) != 0 {
+	if f.state(callA) != models.LiveStreamFailed || streaming(f.m.Active(1)) != 0 {
 		t.Fatalf("state = %s", f.state(callA))
 	}
 }
@@ -388,4 +388,16 @@ func TestRecover(t *testing.T) {
 	if got := f.esl.all()[n:]; len(got) != 1 || !strings.HasPrefix(got[0], "uuid_exists") {
 		t.Fatalf("second recover sent %q", got)
 	}
+}
+
+// streaming counts the streams that are starting or streaming, leaving out
+// failed ones (which Active lists until the call ends).
+func streaming(a []Info) int {
+	n := 0
+	for _, i := range a {
+		if i.State != models.LiveStreamFailed {
+			n++
+		}
+	}
+	return n
 }

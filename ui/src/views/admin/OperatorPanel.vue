@@ -58,6 +58,16 @@
                 <StatusBadge :status="call.state" />
               </td>
               <td class="actions-col">
+                <button
+                  v-if="liveMode !== 'off'"
+                  class="btn-icon-sm"
+                  :class="{ active: captionCall === call.uuid, streaming: liveState(call.uuid) === 'streaming' }"
+                  :title="liveState(call.uuid) === 'streaming' ? 'Captions (live)' : 'Captions'"
+                  :aria-pressed="captionCall === call.uuid"
+                  @click="toggleCaptions(call.uuid)"
+                >
+                  <CaptionsIcon class="icon-xs" />
+                </button>
                 <button class="btn-icon-sm danger" title="Hangup" @click="hangupCall(call.uuid)">
                   <PhoneOffIcon class="icon-xs" />
                 </button>
@@ -65,6 +75,34 @@
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <!-- Captions of the chosen call. Provider text is shown as text only. -->
+      <div v-if="captionCall" class="captions-pane" aria-live="polite">
+        <div class="captions-head">
+          <strong>Captions</strong>
+          <span class="text-muted text-sm">{{ captionStatus }}</span>
+          <span class="spacer"></span>
+          <template v-if="liveMode === 'on_demand'">
+            <button
+              v-if="liveState(captionCall) === 'streaming' || liveState(captionCall) === 'starting'"
+              class="btn btn-secondary btn-sm"
+              :disabled="liveBusy"
+              @click="stopCaptions(captionCall)"
+            >Stop</button>
+            <button v-else class="btn btn-primary btn-sm" :disabled="liveBusy" @click="startCaptions(captionCall)">Start</button>
+          </template>
+          <button class="btn-icon-sm" title="Close captions" @click="captionCall = ''">
+            <XIcon class="icon-xs" />
+          </button>
+        </div>
+        <ol class="captions-lines">
+          <li v-for="(line, i) in captionLines" :key="i">
+            <span class="caption-speaker" :class="'track-' + line.track">{{ line.speaker }}</span>
+            <span class="caption-text">{{ line.text }}</span>
+          </li>
+          <li v-if="captionLines.length === 0" class="text-muted text-sm captions-empty">{{ captionEmpty }}</li>
+        </ol>
       </div>
     </div>
 
@@ -213,7 +251,8 @@ import {
   Users as UsersIcon,
   Search as SearchIcon,
   X as XIcon,
-  Clock as ClockIcon
+  Clock as ClockIcon,
+  Captions as CaptionsIcon
 } from 'lucide-vue-next'
 
 const toast = inject('toast')
@@ -228,6 +267,15 @@ const searchQuery = ref('')
 const activeFilter = ref('all')
 const dialModalOpen = ref(false)
 const dialForm = ref({ fromExtension: '', toNumber: '' })
+
+// Live transcription: the tenant's mode ('off', 'on_demand', 'automatic'),
+// each call's stream, the lines the socket sent, and the call shown.
+const liveMode = ref('off')
+const liveStreams = ref({}) // call uuid -> { state, error }
+const captions = ref({}) // call uuid -> [{ track, speaker, text }]
+const captionCall = ref('')
+const liveBusy = ref(false)
+const MAX_CAPTION_LINES = 200
 
 const statusFilters = [
   { label: 'All', value: 'all' },
@@ -244,7 +292,8 @@ const fetchData = async () => {
     const [panelRes, callsRes, queueRes] = await Promise.all([
       operatorPanelAPI.getData(),
       liveAPI.getActiveCalls().catch(() => ({ data: { raw: '[]' } })),
-      liveAPI.getQueueStats().catch(() => ({ data: [] }))
+      liveAPI.getQueueStats().catch(() => ({ data: [] })),
+      fetchLive()
     ])
 
     const data = panelRes.data || {}
@@ -369,6 +418,11 @@ const connectWebSocket = () => {
         const msg = JSON.parse(event.data)
         if (msg.type === 'presence' || msg.type === 'call' || msg.type === 'queue') {
           fetchData()
+        } else if (msg.type === 'transcript') {
+          addCaption(msg.data)
+          if (liveState(msg.data?.call_uuid) !== 'streaming') fetchLive()
+        } else if (msg.type === 'transcript_end') {
+          fetchLive()
         }
       } catch {
         // ignore
@@ -427,6 +481,68 @@ const isStale = computed(() => {
   if (!lastUpdated.value) return true
   return (Date.now() - lastUpdated.value.getTime()) > 30000 // 30s
 })
+
+// ============ Live transcription ============
+
+async function fetchLive() {
+  try {
+    const res = await liveAPI.getTranscriptions()
+    liveMode.value = res.data?.available ? (res.data.mode || 'off') : 'off'
+    const map = {}
+    for (const s of res.data?.data || []) map[s.call_uuid] = { state: s.state, error: s.error || '' }
+    liveStreams.value = map
+  } catch {
+    liveMode.value = 'off'
+  }
+}
+
+const liveState = (uuid) => liveStreams.value[uuid]?.state || ''
+
+const captionLines = computed(() => captions.value[captionCall.value] || [])
+
+const captionStatus = computed(() => {
+  const s = liveStreams.value[captionCall.value]
+  if (!s) return liveMode.value === 'automatic' ? 'Not transcribing this call' : 'Not started'
+  if (s.state === 'failed') return s.error ? `Stopped: ${s.error}` : 'Stopped'
+  return s.state === 'starting' ? 'Starting…' : 'Live, a few seconds behind'
+})
+
+const captionEmpty = computed(() =>
+  liveState(captionCall.value) === 'streaming' ? 'Waiting for someone to speak…' : 'No captions yet.')
+
+function addCaption(d) {
+  if (!d?.call_uuid || typeof d.text !== 'string') return
+  const lines = (captions.value[d.call_uuid] || []).concat({ track: d.track, speaker: String(d.speaker || ''), text: d.text })
+  captions.value = { ...captions.value, [d.call_uuid]: lines.slice(-MAX_CAPTION_LINES) }
+}
+
+const toggleCaptions = (uuid) => {
+  captionCall.value = captionCall.value === uuid ? '' : uuid
+}
+
+const startCaptions = async (uuid) => {
+  liveBusy.value = true
+  try {
+    await liveAPI.startTranscription(uuid)
+  } catch (err) {
+    toast?.error(err.response?.data?.error || err.message, 'Captions didn\'t start')
+  } finally {
+    await fetchLive()
+    liveBusy.value = false
+  }
+}
+
+const stopCaptions = async (uuid) => {
+  liveBusy.value = true
+  try {
+    await liveAPI.stopTranscription(uuid)
+  } catch (err) {
+    toast?.error(err.response?.data?.error || err.message, 'Captions didn\'t stop')
+  } finally {
+    await fetchLive()
+    liveBusy.value = false
+  }
+}
 
 // ============ Actions ============
 
@@ -939,6 +1055,72 @@ onUnmounted(() => {
 .btn-icon-sm:hover {
   color: var(--primary-color);
   border-color: var(--primary-color);
+}
+
+.btn-icon-sm.active {
+  color: var(--primary-color);
+  border-color: var(--primary-color);
+}
+
+.btn-icon-sm.streaming {
+  color: var(--status-good);
+}
+
+.captions-pane {
+  border-top: 1px solid var(--border-color);
+  padding: var(--spacing-md) var(--spacing-lg);
+}
+
+.captions-head {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-sm);
+}
+
+.captions-head .spacer {
+  flex: 1;
+}
+
+.captions-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.captions-lines li {
+  display: flex;
+  gap: var(--spacing-sm);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.caption-speaker {
+  flex: 0 0 9rem;
+  font-weight: var(--font-semibold);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.caption-speaker.track-1 {
+  color: var(--primary-color);
+}
+
+.caption-text {
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.captions-empty {
+  padding: var(--spacing-sm) 0;
 }
 
 .btn-icon-sm.danger:hover {

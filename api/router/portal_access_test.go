@@ -76,6 +76,8 @@ var portalCases = map[string]portalCase{
 	"POST /api/recordings/:id/summarize":                    {kind: owned, path: "/api/recordings/1/summarize"},
 	"POST /api/live/recording/start":                        {kind: phone, path: "/api/live/recording/start", body: `{"uuid":"11111111-1111-1111-1111-111111111111"}`},
 	"POST /api/live/recording/stop":                         {kind: phone, path: "/api/live/recording/stop", body: `{"uuid":"11111111-1111-1111-1111-111111111111"}`},
+	"POST /api/live/calls/:uuid/transcription":              {kind: phone, path: "/api/live/calls/11111111-1111-1111-1111-111111111111/transcription"},
+	"DELETE /api/live/calls/:uuid/transcription":            {kind: phone, path: "/api/live/calls/11111111-1111-1111-1111-111111111111/transcription"},
 	"GET /api/greetings/voices":                             {kind: open, path: "/api/greetings/voices"},
 	"POST /api/contacts":                                    {kind: open, path: "/api/contacts", body: `{"first_name":"New"}`},
 	"POST /api/devices/:mac/dial":                           {kind: phone, path: "/api/devices/AABBCCDDEEFF/dial", body: `{"number":"1002"}`},
