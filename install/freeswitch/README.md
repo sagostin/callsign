@@ -37,6 +37,8 @@ The installer enables these FreeSWITCH modules:
 | mod_voicemail | Voicemail |
 | mod_lua | Scripting (optional) |
 
+**Live transcription** also needs `mod_ws_bridge`, which streams a call's audio to CallSign. Distribution packages don't include it. The Docker image below builds it in; on a host install, build it from the `module/` folder of the module's repository (pinned in `docker/freeswitch/Dockerfile` as `WS_BRIDGE_COMMIT`) and add `<load module="mod_ws_bridge"/>` to `modules.conf.xml`. CallSign checks for it each time it connects to FreeSWITCH, and live transcription stays unavailable without it.
+
 ## Manual Configuration
 
 If you prefer manual setup, configure these files:
@@ -121,7 +123,7 @@ docker compose --profile freeswitch up -d --build
 
 The image compiles FreeSWITCH, sofia-sip and spandsp from their public GitHub
 releases (versions are build args at the top of the Dockerfile), so no
-SignalWire token is needed. The first build takes roughly 15-40 minutes.
+SignalWire token is needed. The first build takes roughly 15-40 minutes. It also builds `mod_ws_bridge` for live transcription, pinned to one commit of its repository (`WS_BRIDGE_COMMIT`). An existing `/etc/freeswitch` volume gets the module's load line added on the next start.
 
 - Host networking, like the rest of the stack: SIP and RTP use the host's own
   addresses. Stop any FreeSWITCH installed on the host first.

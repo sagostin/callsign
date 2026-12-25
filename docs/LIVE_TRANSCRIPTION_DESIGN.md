@@ -1,0 +1,187 @@
+# Live transcription — 2026-12-24
+
+**Status:** design, with step L1 (the module in the image) built on 2026-12-24. This is step 9 of `SPEECH_PROVIDERS_DESIGN.md` section 9 (live transcription, section 7 there).
+
+## 0. Summary
+
+- FreeSWITCH streams a call's audio over a WebSocket while the call is up. The module that does this is `mod_ws_bridge`, from the `module/` folder of the `fs_websocket_stream` repository (MIT, derived from `mod_audio_stream`).
+- CallSign builds **only the module** into its FreeSWITCH image. The Go side of that repository (`bridge/`, `pipeline/`, `providers/`) is not used:
+  - its Go module path, `fs_websocket_stream`, can't be fetched with `go get`;
+  - CallSign already has its own ESL client, WebSocket layer and speech providers.
+- The API process speaks the module's wire protocol directly. It takes each call's audio (two channels: one per party), sends it to the tenant's speech profile, and sends caption lines to the operator panel. When the call ends it saves the transcript.
+- Phase 1 works with **every existing speech profile**, including self-hosted Whisper servers that can't stream. It cuts each channel into utterances at pauses and sends each one to the profile's normal batch API, so captions trail speech by a few seconds. Phase 2 adds true streaming for the formats that have it.
+- It is listen-only. CallSign never sends audio back down the socket, and the module passes the call's own audio through untouched when nothing is queued (`stream_playback_frame`, "on underrun the original frame passes through"). Callers hear no change.
+
+## 1. The module, as it is today
+
+Checked against the repository on 2026-12-24.
+
+| | |
+|---|---|
+| Start | `uuid_ws_bridge <uuid> start <ws-url> <mono\|mixed\|stereo> <8000\|16000> [metadata]` |
+| Stop | `uuid_ws_bridge <uuid> stop [metadata]`; also `pause`, `resume` and `send_text <text>` |
+| URL | The module adds `rate=<hz>&mix=<…>&uuid=<call-uuid>`, with `?` or `&` as needed, so a URL can carry its own query |
+| Uplink | An optional JSON text frame first (the metadata), then binary L16 PCM (16-bit little-endian) at the chosen rate |
+| Stereo | The media bug reads both directions (`SMBF_READ_STREAM \| SMBF_WRITE_STREAM \| SMBF_STEREO`). Left is what the channel receives, which is the party on that leg. Right is what is sent to it, which is the other party. |
+| Downlink | Binary PCM is played to the call. `{"type":"clear"}` and `{"type":"mark"}` control playback. CallSign uses none of these. |
+| Headers | The `STREAM_EXTRA_HEADERS` channel variable (a JSON object) adds request headers. TLS options come from `STREAM_TLS_*`. Buffering comes from `STREAM_BUFFER_SIZE` and `STREAM_PLAYBACK_BUFFER_MS`. |
+| Events | `mod_ws_bridge::connect`, `::disconnect`, `::error`, `::json` and `::playback`, all as CUSTOM events |
+| Failure | A failed connection or a dropped socket only raises an event; the call carries on. The module doesn't reconnect by itself. |
+| Build | Needs the FreeSWITCH headers, plus `libspeexdsp-dev`, `libevent-dev`, `zlib1g-dev` and `libssl-dev`. It is built with CMake. `-DUSE_TLS=ON` adds `wss://`. |
+
+**Before building on it:**
+- The repository root has no LICENSE file; only `module/` has one (MIT). CallSign builds only `module/`, which is fine, but a root LICENSE would make that clear.
+- CallSign pins a commit, or better a tag, rather than following the default branch.
+
+## 2. FreeSWITCH image
+
+- `docker/freeswitch/Dockerfile` gets a step in the build stage:
+  1. clone the module repository at the pinned commit;
+  2. build `module/` with CMake against the FreeSWITCH just built, with `PKG_CONFIG_PATH` pointing at it;
+  3. `make install DESTDIR=/out`.
+- The runtime stage adds the shared libraries the module links: speexdsp, libevent, and libevent's OpenSSL library if TLS is built.
+- `docker/freeswitch/modules.conf.xml` loads `mod_ws_bridge`.
+- `wss://` is off. FreeSWITCH reaches the API on the same host, or on the private address it already uses for xml_curl. That keeps the TLS build options out of the image.
+- **Bare-metal installs** (`install/freeswitch/install.sh`) use distribution packages, which don't have the module. Live transcription stays off there until the module is installed by hand; the module's `cpack -G DEB` package can be the route.
+  - CallSign checks for the module with `module_exists mod_ws_bridge` when ESL connects. The setting explains why it's unavailable rather than failing on each call.
+
+## 3. Starting and stopping a stream
+
+**One stream per call, on the A-leg, in stereo at 16 kHz.**
+- Stereo keeps the two parties apart without diarization: left is the A-leg's party, right is whoever it is bridged to.
+- 16 kHz is what the speech providers want. The module resamples from the call's codec.
+- The bug stays on the A-leg through transfers. The right channel follows whoever is bridged now, and CallSign relabels the speaker on each `CHANNEL_BRIDGE`.
+
+**Who starts it:** the API, over ESL (`bgapi uuid_ws_bridge …`). Nothing is added to the dialplan, so there are no channel variables carrying secrets into channel dumps or CDRs.
+
+**When:**
+- **Automatic:** on `CHANNEL_BRIDGE`, which the ESL manager already receives, if the call's tenant has live transcription set to automatic and the extension is included.
+- **On demand:** a button in the operator panel, and `POST /api/live/calls/:uuid/transcription` to start or `DELETE` to stop. The same people who can see the call in the operator panel can use it (`live_scope.go`).
+- **Stop:** hangup removes the media bug by itself. A manual stop sends `uuid_ws_bridge <uuid> stop`.
+
+**Authentication of the socket:**
+- When the API starts a stream, it makes a random one-time token (32 bytes) bound to the tenant, the call uuid and the stream's settings. It keeps the token in memory with a 30-second deadline to connect.
+- The URL is `ws://<api>/api/live-media/<token>`. The connection is refused if:
+  - the token is unknown, used already or late;
+  - the `uuid` the module adds doesn't match the token's call.
+- The route sits outside the `/api/freeswitch` group, whose Basic-auth check (the FreeSWITCH API key) the module could only pass through `STREAM_EXTRA_HEADERS`, a channel variable that shows up in channel dumps. The token is the only credential, and it is good for one connection to one call.
+
+**Recovery:**
+- The module doesn't reconnect, and an API restart drops every socket. After ESL reconnects, or at startup, the API lists active channels (`show channels as json`). For each call that should be streaming but has no socket, it sends `stop` and then `start` again.
+- `mod_ws_bridge::error` and `::disconnect` events are added to the ESL subscriptions, so a stream that fails is shown as failed on the call, not silently missing.
+
+## 4. The media service (in the API)
+
+The API runs a WebSocket endpoint with the gorilla/websocket library already in `go.mod`, and one goroutine per connection:
+
+1. Check the token; read the metadata frame (ignored beyond logging) and the rate and mix from the query.
+2. Read binary frames and split the interleaved stereo into two mono tracks.
+3. Hand each track to the tenant's live transcriber (below).
+4. Broadcast each result as a `transcript` event through the hub to the call's tenant (section 6).
+5. When the socket closes: flush the transcriber, save the transcript (section 7) and release the stream slot.
+
+**Live transcriber interface** (`services/speech`):
+
+```go
+type LiveTranscriber interface {
+    // Open starts one track's session; results arrive on the channel
+    // until Close returns.
+    Open(ctx context.Context, o LiveOptions) (LiveSession, error)
+}
+
+type LiveSession interface {
+    Write(pcm []int16) error        // 16 kHz mono
+    Results() <-chan LiveSegment    // partials may be replaced by later ones
+    Close() error                   // flushes and finishes the channel
+}
+
+type LiveSegment struct {
+    Track      int     // 0 left, 1 right
+    Start, End float64 // seconds from the start of the stream
+    Text       string
+    Final      bool
+}
+```
+
+**Phase 1: utterances, for every profile.**
+- A simple voice-activity detector runs on each track: frame energy against a noise floor learned over the first seconds. It cuts at about 600 ms of silence, and at 15 s at most.
+- Each utterance becomes a short WAV and goes to the profile's existing `Transcriber.Transcribe`. That covers the OpenAI-compatible, Deepgram and ElevenLabs formats, and self-hosted Whisper servers.
+- Each result is a final segment. Captions trail speech by the utterance plus the provider's turnaround, typically two to four seconds.
+- Only speech is sent, which cuts what the provider bills. It is also all a self-hosted server needs to handle.
+- At most two requests per track are in flight. Past that, utterances queue, and the oldest are dropped if the queue passes 30 s, so a slow provider never holds the call's memory.
+
+**Phase 2: native streaming, where the format has it.**
+- **Deepgram format:** its streaming listen endpoint over WebSocket, with interim results. Both tracks can share one connection, as multichannel audio.
+- **OpenAI format:** its realtime transcription session. It needs the audio resampled from 16 kHz to its input rate.
+- **ElevenLabs:** if its realtime speech-to-text is available then.
+- Endpoints, parameters and billing for all three are checked against each provider's current documentation when this phase is built; none of it is relied on in this note.
+- A profile gets a "Live: streaming / utterances" choice. Streaming is offered only for formats that have it, and utterances stays the fallback for self-hosted servers.
+
+## 5. Settings and limits
+
+Through the existing settings layers, under the `transcription` module:
+
+| Setting | Values | Default | Lowest scope |
+|---|---|---|---|
+| `transcription.live_mode` | `off` \| `on_demand` \| `automatic` | `off` | tenant |
+| `transcription.live_auto` | bool: whose calls automatic mode takes, like `recording_auto` | on | extension |
+| `transcription.live_max_streams` | concurrent streams per tenant, 0 = live off | 0 | plan (profile) |
+| `transcription.live_profile` | `system_default` \| profile | `system_default` | tenant |
+
+- A server-wide cap on concurrent streams (`LIVE_TRANSCRIPTION_MAX_STREAMS`, default 50) protects the API host. Each stream takes 64 KB/s in, plus the provider traffic.
+- **Minutes:**
+  - Phase 1 counts the seconds of utterances sent.
+  - Phase 2 counts the seconds streamed, per track, because the providers bill each channel.
+  - Both count against `transcription.minutes_per_month` for system profiles, the same way batch jobs do. Own-provider (BYOK) minutes don't count.
+- When a stream can't start (the tenant limit, the server cap, the module missing, or the minutes used up), the operator panel shows the reason on the call. An automatic start that is refused is logged once per call, not retried.
+- Resolution follows `SPEECH_PROVIDERS_DESIGN.md` section 3 unchanged: the own-provider and third-party rules, and the on-premises-only rule.
+
+## 6. Captions in the operator panel
+
+- A new hub event type, `transcript`, is sent to the call's tenant. It carries the call uuid, the speaker label ("Caller"/"Agent", or the parties' caller ID names) and the segment. Partials replace the line until it is final.
+- Only clients allowed to see that call get it. Tenant admins and operators see every call. A plain user sees only calls on their own extension, by the same rule as `live_scope.go`. The hub's tenant broadcast gets a per-client filter for this, rather than sending to the whole tenant.
+- The operator panel shows a caption pane on the selected call, with a Start/Stop button when the mode is on demand. The softphone and portal could show the same pane later; that isn't in this design.
+- Text from the provider is shown as text only, never as HTML.
+
+## 7. What is kept
+
+- When the stream ends, the final segments are saved as one `Transcription` with source `live`, linked to the call's CDR by the call uuid. If the call was recorded, it is linked to the recording too.
+- A recording that already has a live transcript isn't sent for batch transcription again in automatic mode, so the tenant isn't billed twice. Someone can still press Transcribe for a more accurate pass on the whole file.
+- Live transcripts follow the recording retention, and are deleted with the recording or the CDR, whichever goes first.
+- Summaries (`SPEECH_PROVIDERS_DESIGN.md` section 11) can run on a live transcript like on any other.
+- **No audio is stored by this path.** Utterance WAVs exist only in memory.
+
+## 8. Privacy
+
+- Live transcription of a call is a form of recording, and telling callers is the tenant's job, as it is for recording. CallSign has no recording announcement yet; when one is built, `automatic` live transcription plays it too.
+- "Confidential" is a mark an admin puts on a recording afterwards, so it can't stop a live stream. When a confidential recording has a live transcript, the transcript follows the recording's rules: only tenant admins can see it, and summaries need a tenant admin to ask.
+- The provider sees the audio as it is spoken, so the tenant settings page says so next to the setting, naming the provider host as the batch settings do.
+- Speech never leaves through any path other than the chosen profile. The egress rules for self-hosted addresses apply unchanged.
+
+## 9. Order of work
+
+1. **L1. Module in the image.** Dockerfile build step, runtime libraries and the module load; `module_exists` on ESL connect. Tested by `uuid_ws_bridge` start on a test call against a throwaway WebSocket listener that counts bytes and checks stereo framing.
+   > **Built 2026-12-24.**
+   > - The image builds `module/` at commit `e87e24b` against the FreeSWITCH in `/out`, through a copy of its pkg-config file pointed there. It copies the `.so` and the module's LICENSE.
+   > - The runtime adds libevent and libevent-pthreads; the module doesn't link libevent's OpenSSL library without TLS.
+   > - The entrypoint adds the load line to an existing `/etc/freeswitch`.
+   > - The API asks `module_exists mod_ws_bridge` after every ESL connect (a new connect hook on the client) and keeps the answer for L2 (`Manager.LiveMediaAvailable`).
+   > - **Tested live** on the test stack, on a loopback call with a 440 Hz tone on one side:
+   >   - the module added `rate=16000&mix=stereo&uuid=<call>` to the URL, and the metadata arrived as the first frame;
+   >   - audio came at 63.9 KB/s (16 kHz × 2 channels × 2 bytes);
+   >   - the tone was on the right channel (the audio sent to the leg) and the left was silent;
+   >   - the socket closed when the call hung up;
+   >   - an existing config volume got the load line, and the API logged that the module is there.
+2. **L2. Media endpoint, tokens and stream manager.** Start and stop over ESL, the one-time tokens, splitting the tracks, the stream slots and limits, the recovery after a restart, and the module's error events. Tested with a fake module (a Go WebSocket client sending known PCM) and live on the test stack.
+3. **L3. Phase 1 transcriber.** The voice-activity detector, utterances to the batch adapters, and bounded queues. Tested with recorded speech and silence against the existing stand-in OpenAI-format server.
+4. **L4. Settings, the API endpoints, captions in the operator panel, and the per-client hub filter.** Includes the portal access test entries for the new routes.
+5. **L5. Saving the transcript,** the link to recordings, and skipping the batch pass; retention.
+6. **L6. Phase 2 streaming** for the Deepgram and OpenAI formats, checked against their current documentation.
+
+**Not covered here:** voice bots and agent assist. Those would send audio back down the socket, which the module supports.
+
+## 10. Open questions
+
+- **Module repository:** a root LICENSE, and a tag to pin?
+- **Should the module reconnect by itself?** If it did, the API's recovery would only be needed after a FreeSWITCH restart.
+- **Stereo on a call that's put on hold:** the right channel carries hold music. Phase 1's detector will send it as speech unless music is recognised. Pausing the stream on hold (`uuid_ws_bridge <uuid> pause`, then `resume`) avoids it, and `CHANNEL_HOLD`/`CHANNEL_UNHOLD` events can drive it.
