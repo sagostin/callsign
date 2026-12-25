@@ -874,6 +874,7 @@ func (r *Router) Init() {
 	reports.Get("/extension-usage", r.Handler.GetExtensionUsageReport)
 	reports.Get("/kpi", r.Handler.GetKPIReport)
 	reports.Get("/number-usage", r.Handler.GetNumberUsageReport)
+	reports.Get("/call-quality", r.Handler.GetCallQualityReport)
 	reports.Get("/export", r.Handler.ExportReport)
 
 	// Wake-up calls (stored and rung by services/wakeup)

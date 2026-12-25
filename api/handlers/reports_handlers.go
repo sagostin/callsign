@@ -265,6 +265,8 @@ func (h *Handler) ExportReport(c *fiber.Ctx) error {
 
 	// CSV header + data based on type
 	switch reportType {
+	case "call-quality":
+		return h.writeQualityCSV(c)
 	case "call-volume":
 		c.WriteString("Date,Total Calls,Answered,Missed,Avg Duration\n")
 		type Row struct {

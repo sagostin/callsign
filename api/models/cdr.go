@@ -74,6 +74,13 @@ type CallRecord struct {
 	// Quality
 	PDDMs int     `json:"pdd_ms"` // post-dial delay: start to ringing, early media or answer; 0 unknown
 	MOS   float64 `json:"mos"`    // FreeSWITCH's estimate from the received audio, 1 to 5; 0 unknown
+	// The audio FreeSWITCH received on this leg (from the phone on a call
+	// out, from the carrier on a call in): packets that arrived and that
+	// were missing or too late to play, the codec, and where it came from.
+	PacketsIn     int    `json:"packets_in"`
+	PacketsLost   int    `json:"packets_lost"`
+	Codec         string `json:"codec" gorm:"size:32"`
+	RemoteMediaIP string `json:"remote_media_ip" gorm:"size:64"`
 
 	// Features Used
 	Recorded      bool   `json:"recorded" gorm:"default:false"`
