@@ -142,7 +142,10 @@ func ssoApp(t *testing.T) (*fiber.App, *Handler, *fakeIdP) {
 		api.Get("/auth/sso/callback", h.SSOCallback)
 		api.Get("/auth/sso/:id/start", h.StartSSO)
 		api.Post("/auth/sso/exchange", h.ExchangeSSO)
+		api.Post("/auth/password/reset", h.RequestPasswordReset)
 	}, func(h *Handler, p fiber.Router) {
+		p.Get("/tenant/sign-in-policy", h.GetSignInPolicy)
+		p.Put("/tenant/sign-in-policy", h.UpdateSignInPolicy)
 		p.Get("/tenant/sso-providers", h.ListIdentityProviders)
 		p.Post("/tenant/sso-providers", h.CreateIdentityProvider)
 		p.Put("/tenant/sso-providers/:id", h.UpdateIdentityProvider)
@@ -152,7 +155,7 @@ func ssoApp(t *testing.T) (*fiber.App, *Handler, *fakeIdP) {
 		p.Post("/auth/mfa/totp/:id/confirm", h.ConfirmTOTP)
 	})
 	h.DB.AutoMigrate(&models.IdentityProvider{}, &models.UserIdentity{}, &models.SSOSignIn{},
-		&models.MFAFactor{}, &models.MFARecoveryCode{})
+		&models.MFAFactor{}, &models.MFARecoveryCode{}, &models.PasswordResetToken{})
 	return app, h, idp
 }
 
@@ -510,5 +513,107 @@ func TestSSORefusesSharedIssuer(t *testing.T) {
 	code, out := call(t, app, "POST", "/api/tenant/sso-providers", admin, b)
 	if code != 400 || !strings.Contains(out["error"].(string), "shared issuer") {
 		t.Fatalf("placeholder issuer: %d %v", code, out)
+	}
+}
+
+func TestSSOOnly(t *testing.T) {
+	app, h, idp := ssoApp(t)
+	var tenant models.Tenant
+	h.DB.Where("domain = ?", "acme.test").First(&tenant)
+	tid := tenant.ID
+	second := models.User{Username: "admin2", Email: "admin2@acme.test", Role: models.RoleTenantAdmin, TenantID: &tid, Enabled: true}
+	second.SetPassword("correct horse")
+	h.DB.Create(&second)
+	var first models.User
+	h.DB.Where("username = ?", "admin").First(&first)
+
+	admin := signIn(t, app, "/api/auth/admin/login", "admin")
+	other := signIn(t, app, "/api/auth/admin/login", "admin2")
+	pw := func(name string) (int, map[string]interface{}) {
+		return call(t, app, "POST", "/api/auth/admin/login", "", `{"username":"`+name+`","password":"correct horse","domain":"acme.test"}`)
+	}
+	put := func(body string) (int, map[string]interface{}) {
+		return call(t, app, "PUT", "/api/tenant/sign-in-policy", admin, body)
+	}
+
+	// Not without a provider, or without an emergency access admin.
+	if code, out := put(`{"password_sign_in":"sso_only","break_glass_user_ids":[` + uitoa(first.ID) + `]}`); code != 400 {
+		t.Fatalf("without a provider: %d %v", code, out)
+	}
+	id := addProvider(t, app, admin, "/api/tenant/sso-providers", nil, idp)
+	if code, _ := put(`{"password_sign_in":"sso_only","break_glass_user_ids":[]}`); code != 400 {
+		t.Fatalf("without an emergency admin: %d", code)
+	}
+	// Only the tenant's own admins can be chosen.
+	var pat models.User
+	h.DB.Where("username = ?", "pat").First(&pat)
+	if code, _ := put(`{"password_sign_in":"sso_only","break_glass_user_ids":[` + uitoa(pat.ID) + `]}`); code != 400 {
+		t.Fatalf("a plain user as emergency admin: %d", code)
+	}
+
+	// admin is the emergency admin; admin2's password sign-in ends.
+	code, out := put(`{"password_sign_in":"sso_only","break_glass_user_ids":[` + uitoa(first.ID) + `]}`)
+	if code != 200 || out["sessions_ended"] != float64(1) {
+		t.Fatalf("turn on: %d %v", code, out)
+	}
+	if code, _ := call(t, app, "GET", "/api/auth/me", other, ""); code != 401 {
+		t.Fatalf("admin2's password session lives on: %d", code)
+	}
+	if code, _ := call(t, app, "GET", "/api/auth/me", admin, ""); code != 200 {
+		t.Fatalf("the emergency admin was signed out: %d", code)
+	}
+	code, out = call(t, app, "GET", "/api/tenant/sign-in-policy", admin, "")
+	if d := out["data"].(map[string]interface{}); code != 200 || d["in_effect"] != true {
+		t.Fatalf("policy: %d %v", code, out)
+	}
+
+	// Passwords: refused for admin2 (after the password check), fine for the
+	// emergency admin. A wrong password still says only that.
+	if code, out := pw("admin2"); code != 403 || out["code"] != "sso_only" {
+		t.Fatalf("admin2 by password: %d %v", code, out)
+	}
+	if code, out := call(t, app, "POST", "/api/auth/admin/login", "", `{"username":"admin2","password":"wrong","domain":"acme.test"}`); code != 401 || out["code"] != nil {
+		t.Fatalf("wrong password: %d %v", code, out)
+	}
+	if code, _ := pw("admin"); code != 200 {
+		t.Fatalf("emergency admin by password: %d", code)
+	}
+	// SSO still works for admin2.
+	if r := ssoSignIn(t, app, idp, id, jwt.MapClaims{"sub": "a2", "email": "admin2@acme.test"}); r.code == "" {
+		t.Fatalf("admin2 by SSO: %+v", r)
+	}
+
+	// No reset token for admin2; the emergency admin still gets one. The
+	// answer is the same.
+	reset := func(email string) int64 {
+		code, out := call(t, app, "POST", "/api/auth/password/reset", "", `{"email":"`+email+`"}`)
+		if code != 200 || out["message"] == nil {
+			t.Fatalf("reset %s: %d %v", email, code, out)
+		}
+		var n int64
+		h.DB.Model(&models.PasswordResetToken{}).Count(&n)
+		return n
+	}
+	if n := reset("admin2@acme.test"); n != 0 {
+		t.Fatal("reset token for an SSO-only admin")
+	}
+	if n := reset("admin@acme.test"); n != 1 {
+		t.Fatal("no reset token for the emergency admin")
+	}
+
+	// Turning the provider off lets passwords work again, so nobody is
+	// locked out.
+	h.DB.Model(&models.IdentityProvider{}).Where("tenant_id = ?", tid).Update("enabled", false)
+	if code, _ := pw("admin2"); code != 200 {
+		t.Fatalf("provider off: %d", code)
+	}
+	h.DB.Model(&models.IdentityProvider{}).Where("tenant_id = ?", tid).Update("enabled", true)
+
+	// Back to passwords.
+	if code, _ := put(`{"password_sign_in":"allowed","break_glass_user_ids":[]}`); code != 200 {
+		t.Fatal("turn off")
+	}
+	if code, _ := pw("admin2"); code != 200 {
+		t.Fatal("password after turning SSO only off")
 	}
 }

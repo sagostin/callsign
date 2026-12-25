@@ -54,6 +54,7 @@ const (
 	RevokedAccountOff     = "account turned off"
 	RevokedAccountDeleted = "account deleted"
 	RevokedTenantOff      = "tenant turned off"
+	RevokedSSOOnly        = "password sign-in turned off"
 )
 
 // Live reports whether the session can still be used at now.

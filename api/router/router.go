@@ -344,6 +344,8 @@ func (r *Router) Init() {
 	tenant.Get("/settings", r.Handler.GetTenantSettings)
 	tenant.Put("/settings", r.Handler.UpdateTenantSettings)
 	tenant.Post("/provisioning-secret", r.Handler.RegenerateProvisioningSecret)
+	tenant.Get("/sign-in-policy", r.Handler.GetSignInPolicy)
+	tenant.Put("/sign-in-policy", r.Handler.UpdateSignInPolicy)
 	tenant.Get("/sso-providers", r.Handler.ListIdentityProviders)
 	tenant.Post("/sso-providers", r.Handler.CreateIdentityProvider)
 	tenant.Put("/sso-providers/:id", r.Handler.UpdateIdentityProvider)

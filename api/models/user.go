@@ -43,6 +43,10 @@ type User struct {
 	// without deleting it.
 	Enabled bool `json:"enabled" gorm:"default:true;not null"`
 
+	// BreakGlass marks an emergency access admin, who may still sign in with
+	// a password when the tenant signs in with SSO only.
+	BreakGlass bool `json:"break_glass" gorm:"not null;default:false"`
+
 	// API access
 	APIKey    string     `json:"-" gorm:"uniqueIndex"`
 	LastLogin *time.Time `json:"last_login"`

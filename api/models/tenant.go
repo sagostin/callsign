@@ -46,7 +46,13 @@ type Tenant struct {
 	// URL pattern: /provision/{tenant_uuid}/{provisioning_secret}/{mac}.cfg
 	ProvisioningSecret  string `json:"provisioning_secret"`                      // Secret token in URL path
 	ProvisioningEnabled bool   `json:"provisioning_enabled" gorm:"default:true"` // Enable/disable provisioning
-	ProvisioningPrefix  string `json:"provisioning_prefix" gorm:"default:'d_'"`  // Device registration prefix
+
+	// PasswordSignIn is "allowed" or "sso_only": with SSO only, the tenant's
+	// admins sign in through its identity provider, apart from emergency
+	// access admins (User.BreakGlass). Set through /tenant/sign-in-policy,
+	// which checks someone can still get in.
+	PasswordSignIn     string `json:"password_sign_in" gorm:"size:16;not null;default:'allowed'"`
+	ProvisioningPrefix string `json:"provisioning_prefix" gorm:"default:'d_'"` // Device registration prefix
 
 	// Settings stored as JSON
 	Settings string `json:"settings" gorm:"type:jsonb;default:'{}'"`
