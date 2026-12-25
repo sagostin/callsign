@@ -17,6 +17,7 @@
       />
 
       <form v-else @submit.prevent="handleLogin">
+        <div v-if="notice && !errorMessage" class="notice-banner" role="status">{{ notice }}</div>
         <div v-if="errorMessage" class="error-banner">
           {{ errorMessage }}
         </div>
@@ -67,7 +68,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { useAuth } from '@/services/auth'
 import TwoStepCode from '@/components/account/TwoStepCode.vue'
 
@@ -78,6 +79,10 @@ const username = ref('')
 const password = ref('')
 const isLoading = ref(false)
 const errorMessage = ref('')
+// After setting up two-step sign-in, people sign in again with a code.
+const notice = useRoute().query.two_step === 'on'
+  ? 'Two-step sign-in is on. Sign in again with your password and a code from your app.'
+  : ''
 // Set when the password was right and a code from the app comes next.
 const challenge = ref(null)
 
@@ -135,6 +140,10 @@ const handleLogin = async () => {
 
 function signedIn() {
   challenge.value = null
+  if (auth.state.user?.two_step_setup_required) {
+    router.push('/setup-two-step')
+    return
+  }
   // Redirect based on role
   if (auth.hasRole(['system_admin', 'tenant_admin'])) {
     router.push('/admin')
@@ -145,6 +154,15 @@ function signedIn() {
 </script>
 
 <style scoped>
+.notice-banner {
+  background: rgba(34, 197, 94, 0.1);
+  border: 1px solid rgba(34, 197, 94, 0.3);
+  color: #15803d;
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  margin-bottom: 16px;
+}
 .login-container {
   min-height: 100vh;
   display: flex;

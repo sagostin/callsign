@@ -1,6 +1,6 @@
 # Two-factor sign-in and single sign-on — 2026-12-25
 
-**Status:** design, with steps S1 (sessions) and S2 (authenticator codes) built on 2026-12-25. This is the SSO/2FA item of `FEATURE_PARITY_PLAN.md` step 10 (beyond parity).
+**Status:** design, with steps S1 (sessions), S2 (authenticator codes) and S3 (requiring 2FA) built on 2026-12-25. This is the SSO/2FA item of `FEATURE_PARITY_PLAN.md` step 10 (beyond parity).
 
 ## 0. Summary
 
@@ -211,6 +211,24 @@ The recommendation is option 1, in the API, so the secret never needs to reach a
    >   - No routed page lists users, so "the Users page shows who has 2FA" waits for it.
    >   - Not yet checked in the browser on the test stack.
 3. **S3. Requiring 2FA:** the settings, the setup-only session, the checklist item, and the default on for system admins of new installs.
+   > **Built 2026-12-25** (`models/mfa.go` requirement functions, `middleware/session.go` `setupRoute`; UI: `views/auth/SetupTwoStep.vue`).
+   >
+   > What it does:
+   >   - The settings are `sign_in.require_two_step` (off, tenant admins, or everyone including the portal) at tenant scope or above, and `sign_in.require_two_step_system_admins` at system scope. They're in the tenant's "Call & voicemail defaults" section and the system settings.
+   >   - A password sign-in to an account that must have 2FA and has none gets a session marked setup-only.
+   >     - Its token says so. Requests reach only `/auth/me`, sign-out and the 2FA setup routes; everything else returns 403 with `code: two_step_setup_required`. WebSockets refuse it.
+   >     - A setup-only portal sign-in gets no SIP credentials and provisions no registration.
+   >   - The UI sends a setup-only sign-in to a standalone setup page. After the recovery codes are saved, the person signs in again with a code.
+   >   - Renewing a setup-only session makes it a full one once 2FA is set up, or once it's no longer required.
+   >   - A new install requires 2FA for system admins: it's set when the first admin is created. Upgrades leave it off.
+   >   - The tenant checklist has a "Require two-step sign-in" item. It counts admins and other accounts that still have no factor (other accounts are users, and extensions with a web password).
+   >
+   > Not yet:
+   >   - Unlike the design, the person signs in again after setup rather than carrying on in the same session. That also proves the code from their app works.
+   >   - No system-level count of system admins without a factor; there's no system checklist to put it in.
+   >   - SSO sessions and `amr` wait for S4.
+   >   - A sole system admin who loses their phone and codes has no way back in except the database; break-glass is part of S5.
+   >   - Not yet checked in the browser on the test stack.
 4. **S4. OIDC sign-in:** identity providers, the code flow with PKCE, ID token checks, account matching and creation, and group-to-role mapping. Checked against the current Entra ID, Google and Okta documentation.
 5. **S5. SSO only:** the password sign-in setting, break-glass admins, and refusing password reset.
 

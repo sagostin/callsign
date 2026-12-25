@@ -555,9 +555,27 @@ func (h *Handler) ExtensionLogin(c *fiber.Ctx) error {
 // SIP credentials the web client needs.
 func (h *Handler) finishExtensionLogin(c *fiber.Ctx, req ExtensionLoginRequest, ext models.Extension, tenant models.Tenant, account, method string) error {
 	// Start the portal session
-	token, err := h.startSession(c, account, nil, &ext, method)
+	token, setup, err := h.startSession(c, account, nil, &ext, method)
 	if err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to generate token"})
+	}
+
+	// Two-step sign-in is required and not set up: the session can only
+	// set it up, so no SIP credentials yet. The person signs in again after.
+	if setup {
+		return c.JSON(fiber.Map{
+			"token": token,
+			"extension": fiber.Map{
+				"id":        ext.ID,
+				"uuid":      ext.UUID,
+				"extension": ext.Extension,
+				"tenant_id": ext.TenantID,
+				"caller_id": ext.EffectiveCallerIDName,
+			},
+			"sip_domain":              tenant.Domain,
+			"softphone_enabled":       false,
+			"two_step_setup_required": true,
+		})
 	}
 
 	// Softphone off for this extension or tenant: the portal still works, but
@@ -745,15 +763,16 @@ func (h *Handler) GetProfile(c *fiber.Ctx) error {
 			return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
 		}
 		return c.JSON(fiber.Map{
-			"id":           ext.ID,
-			"uuid":         ext.UUID,
-			"username":     ext.Extension,
-			"extension":    ext.Extension,
-			"extension_id": ext.ID,
-			"display_name": ext.EffectiveCallerIDName,
-			"role":         models.RoleUser,
-			"tenant_id":    ext.TenantID,
-			"tenant":       publicTenant(&ext.Tenant),
+			"id":                      ext.ID,
+			"uuid":                    ext.UUID,
+			"username":                ext.Extension,
+			"extension":               ext.Extension,
+			"extension_id":            ext.ID,
+			"display_name":            ext.EffectiveCallerIDName,
+			"role":                    models.RoleUser,
+			"tenant_id":               ext.TenantID,
+			"tenant":                  publicTenant(&ext.Tenant),
+			"two_step_setup_required": claims.Setup,
 		})
 	}
 
@@ -763,19 +782,20 @@ func (h *Handler) GetProfile(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(fiber.Map{
-		"id":           user.ID,
-		"uuid":         user.UUID,
-		"username":     user.Username,
-		"email":        user.Email,
-		"first_name":   user.FirstName,
-		"last_name":    user.LastName,
-		"phone_number": user.PhoneNumber,
-		"extension":    user.Extension,
-		"role":         user.Role,
-		"tenant_id":    user.TenantID,
-		"tenant":       publicTenant(user.Tenant),
-		"last_login":   user.LastLogin,
-		"created_at":   user.CreatedAt,
+		"id":                      user.ID,
+		"uuid":                    user.UUID,
+		"username":                user.Username,
+		"email":                   user.Email,
+		"first_name":              user.FirstName,
+		"last_name":               user.LastName,
+		"phone_number":            user.PhoneNumber,
+		"extension":               user.Extension,
+		"role":                    user.Role,
+		"tenant_id":               user.TenantID,
+		"tenant":                  publicTenant(user.Tenant),
+		"last_login":              user.LastLogin,
+		"created_at":              user.CreatedAt,
+		"two_step_setup_required": claims.Setup,
 	})
 }
 
@@ -850,7 +870,7 @@ func (h *Handler) finishUserLogin(c *fiber.Ctx, user *models.User, account, meth
 	now := time.Now()
 	h.DB.Model(user).Update("last_login", now)
 
-	token, err := h.startSession(c, account, user, nil, method)
+	token, setup, err := h.startSession(c, account, user, nil, method)
 	if err != nil {
 		h.logError("AUTH", "Sign-in: failed to generate token", h.reqFields(c, map[string]interface{}{"error": err.Error(), "user_id": user.ID}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to generate token"})
@@ -867,5 +887,6 @@ func (h *Handler) finishUserLogin(c *fiber.Ctx, user *models.User, account, meth
 			"role":      user.Role,
 			"tenant_id": user.TenantID,
 		},
+		"two_step_setup_required": setup,
 	})
 }

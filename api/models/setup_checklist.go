@@ -172,5 +172,39 @@ func TenantChecklist(db *gorm.DB, tenantID uint, in ChecklistInputs) ([]Checklis
 	}
 	items = append(items, e911)
 
+	// Two-step sign-in
+	items = append(items, twoStepItem(db, tenantID))
+
 	return items, nil
+}
+
+// twoStepItem says whether two-step sign-in is required, and who still
+// has to set it up.
+func twoStepItem(db *gorm.DB, tenantID uint) ChecklistItem {
+	it := ChecklistItem{ID: "two_step", Title: "Require two-step sign-in", Link: "settings?section=defaults", LinkLabel: "Sign-in settings"}
+	req := TwoStepRequirement(db, tenantID)
+	if req == TwoStepOff || req == "" {
+		it.Status, it.Detail = CheckTodo, "A code from an authenticator app stops a stolen password from being enough. Require it for admins at least."
+		return it
+	}
+	admins, others := TwoStepMissing(db, tenantID, req)
+	who := "Required for tenant admins"
+	if req == TwoStepEveryone {
+		who = "Required for everyone"
+	}
+	switch {
+	case admins+others == 0:
+		it.Status, it.Detail = CheckDone, who+", and everyone it covers has set it up."
+	default:
+		var parts []string
+		if admins > 0 {
+			parts = append(parts, plural(admins, "admin", "admins"))
+		}
+		if others > 0 {
+			parts = append(parts, plural(others, "other account", "other accounts"))
+		}
+		it.Status = CheckWarning
+		it.Detail = fmt.Sprintf("%s. %s haven't set it up yet: they can only set it up when they next sign in.", who, strings.Join(parts, " and "))
+	}
+	return it
 }

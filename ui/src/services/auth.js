@@ -46,6 +46,7 @@ function finishExtensionSignIn(data) {
         tenant_id: extension.tenant_id,
         role: 'user',
         caller_id: extension.caller_id,
+        two_step_setup_required: !!data.two_step_setup_required,
     }
 
     setAuth(token, user)
@@ -58,8 +59,9 @@ function finishExtensionSignIn(data) {
 }
 
 function finishUserSignIn(data) {
-    setAuth(data.token, data.user)
-    return { success: true, user: data.user }
+    const user = { ...data.user, two_step_setup_required: !!data.two_step_setup_required }
+    setAuth(data.token, user)
+    return { success: true, user }
 }
 
 // A correct password for an account with two-step sign-in on returns a

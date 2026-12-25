@@ -13,6 +13,8 @@ const routes = [
   // Auth Routes
   { path: '/login', component: Login, name: 'Login' },
   { path: '/admin/login', component: AdminLogin, name: 'AdminLogin' },
+  // Two-step sign-in is required and not set up yet: the only page there is
+  { path: '/setup-two-step', component: () => import('./views/auth/SetupTwoStep.vue'), name: 'SetupTwoStep' },
 
   // User Portal Layout (Root)
   {
@@ -253,6 +255,9 @@ router.beforeEach((to, from, next) => {
   if (publicRoutes.includes(to.name)) {
     // If already logged in, redirect based on role
     if (token && user) {
+      if (user.two_step_setup_required) {
+        return next('/setup-two-step')
+      }
       if (user.role === 'system_admin') {
         return next('/system')
       }
@@ -271,6 +276,16 @@ router.beforeEach((to, from, next) => {
       return next('/admin/login')
     }
     return next('/login')
+  }
+
+  // A sign-in that can only set up two-step sign-in stays on that page;
+  // once it's set up (or no longer required) the page is left behind.
+  if (user?.two_step_setup_required) {
+    if (to.name !== 'SetupTwoStep') return next('/setup-two-step')
+    return next()
+  }
+  if (to.name === 'SetupTwoStep') {
+    return next(user?.role === 'system_admin' ? '/system' : user?.role === 'tenant_admin' ? '/admin' : '/dialer')
   }
 
   // System admin restrictions

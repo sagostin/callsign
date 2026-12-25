@@ -24,6 +24,8 @@ type Claims struct {
 	// SessionID names the AuthSession the token belongs to; a token whose
 	// session has ended is refused.
 	SessionID string `json:"sid,omitempty"`
+	// Setup: the session may only set up two-step sign-in (step S3).
+	Setup bool `json:"setup,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -61,6 +63,19 @@ func (a *AuthMiddleware) GenerateExtensionToken(ext *models.Extension) (string, 
 // VerifyToken checks a token's signature, expiry and session: every path
 // that accepts a token (requests, WebSockets) comes through here.
 func (a *AuthMiddleware) VerifyToken(tokenString string) (*Claims, error) {
+	claims, err := a.verify(tokenString)
+	if err != nil {
+		return nil, err
+	}
+	// A session that can only set up two-step sign-in gets no sockets.
+	if claims.Setup {
+		return nil, ErrSetupOnly
+	}
+	return claims, nil
+}
+
+// verify checks a token and its session, setup-only sessions included.
+func (a *AuthMiddleware) verify(tokenString string) (*Claims, error) {
 	claims, err := a.parse(tokenString, true)
 	if err != nil {
 		return nil, err
@@ -105,10 +120,13 @@ func (a *AuthMiddleware) RequireAuth() fiber.Handler {
 		}
 
 		tokenString := parts[1]
-		claims, err := a.VerifyToken(tokenString)
+		claims, err := a.verify(tokenString)
 		if err != nil {
 			log.Warnf("Token verification failed: %v", err)
 			return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid or expired token"})
+		}
+		if claims.Setup && !setupRoute(c) {
+			return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Set up two-step sign-in first", "code": SetupRequiredCode})
 		}
 
 		// Store claims in context for downstream handlers

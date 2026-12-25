@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,6 +28,28 @@ const sessionCheck = 30 * time.Second
 
 // ErrSessionEnded: the token's session was ended, or ran out.
 var ErrSessionEnded = errors.New("this sign-in has ended; sign in again")
+
+// ErrSetupOnly: the session can only set up two-step sign-in.
+var ErrSetupOnly = errors.New("set up two-step sign-in first")
+
+// SetupRequiredCode is the "code" of the 403 a setup-only session gets
+// anywhere else, for the UI to send the person to the setup page.
+const SetupRequiredCode = "two_step_setup_required"
+
+// setupRoute reports whether a setup-only session may use the request's
+// route: who am I, sign out, and setting up two-step sign-in.
+func setupRoute(c *fiber.Ctx) bool {
+	p := strings.TrimSuffix(strings.TrimPrefix(c.Path(), "/api"), "/")
+	switch {
+	case p == "/auth/me" && c.Method() == fiber.MethodGet,
+		p == "/auth/logout",
+		p == "/auth/mfa" && c.Method() == fiber.MethodGet,
+		p == "/auth/mfa/totp",
+		strings.HasPrefix(p, "/auth/mfa/totp/") && strings.HasSuffix(p, "/confirm"):
+		return true
+	}
+	return false
+}
 
 // GetSessionID is the request's session key ("" for API keys).
 func GetSessionID(c *fiber.Ctx) string {
@@ -55,6 +78,9 @@ func (a *AuthMiddleware) StartSession(c *fiber.Ctx, user *models.User, ext *mode
 	default:
 		return nil, "", errors.New("a session needs a user or an extension")
 	}
+	// A password sign-in to an account that must have two-step sign-in and
+	// has none yet can only set it up.
+	s.SetupOnly = method == models.SessionPassword && models.NeedsTwoStepSetup(a.DB, user, ext)
 	if c != nil {
 		s.IP = c.IP()
 		s.UserAgent = truncate(string(c.Request().Header.UserAgent()), 300)
@@ -77,7 +103,7 @@ func (a *AuthMiddleware) tokenFor(s *models.AuthSession, user *models.User, ext 
 	if exp.After(s.ExpiresAt) {
 		exp = s.ExpiresAt
 	}
-	claims := &Claims{SessionID: s.Key, RegisteredClaims: jwt.RegisteredClaims{
+	claims := &Claims{SessionID: s.Key, Setup: s.SetupOnly, RegisteredClaims: jwt.RegisteredClaims{
 		ExpiresAt: jwt.NewNumericDate(exp), IssuedAt: jwt.NewNumericDate(now), Issuer: "callsign"}}
 	if user != nil {
 		claims.UserID, claims.Username, claims.Email, claims.Role, claims.TenantID =
@@ -177,6 +203,12 @@ func (a *AuthMiddleware) Refresh(tokenString string) (string, *Claims, error) {
 			return "", nil, ErrSessionEnded
 		}
 		ext = &e
+	}
+	// No longer setup-only once two-step sign-in is set up, or no longer
+	// required.
+	if s.SetupOnly && !models.NeedsTwoStepSetup(a.DB, user, ext) {
+		a.DB.Model(s).Update("setup_only", false)
+		s.SetupOnly = false
 	}
 	a.touch(s, now)
 	tok, err := a.tokenFor(s, user, ext)
