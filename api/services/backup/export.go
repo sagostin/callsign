@@ -64,7 +64,7 @@ var exportSkip = map[string]bool{
 	"event_outboxes": true, "event_deliveries": true, "message_queue_items": true,
 	"media_transcode_jobs": true, "fax_prepareds": true, "fax_pair_states": true,
 	"fax_number_healths": true, "conference_sessions": true, "conference_participants": true,
-	"call_requests": true, "ai_jobs": true, "last_callers": true,
+	"call_requests": true, "ai_jobs": true, "last_callers": true, "live_streams": true,
 	"tenant_exports": true, "tenant_imports": true, // the exports and imports themselves
 }
 

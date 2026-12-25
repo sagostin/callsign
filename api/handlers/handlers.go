@@ -9,6 +9,7 @@ import (
 	"callsign/services/cdr"
 	"callsign/services/email"
 	"callsign/services/esl"
+	"callsign/services/livemedia"
 	"callsign/services/logging"
 	"callsign/services/messaging"
 	"callsign/services/websocket"
@@ -47,6 +48,7 @@ type Handler struct {
 	EmailService        *email.Service
 	Sentry              *security.Sentry // nil when the IP sentry is disabled
 	Backups             *backup.Service
+	LiveMedia           *livemedia.Manager // nil until main sets it
 }
 
 // NewHandler creates a new Handler instance

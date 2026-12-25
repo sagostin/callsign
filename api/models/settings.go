@@ -113,6 +113,7 @@ const (
 	SetTRVoicemailMode   = "voicemail_mode"
 	SetTREmailWaitSecs   = "email_wait_secs"
 	SetTRMinutesPerMonth = "minutes_per_month"
+	SetTRLiveMaxStreams  = "live_max_streams"
 	SetTRRecordingMode   = "recording_mode"
 	SetTRRecordingAuto   = "recording_auto"
 	SetSMVoicemailMode   = "summary_voicemail_mode"
@@ -193,6 +194,9 @@ var settingRegistry = []SettingDef{
 	{Module: ModuleTranscription, Key: SetTRMinutesPerMonth, Group: "Limits", Label: "Transcription minutes a month",
 		Help: "Audio the system's speech provider transcribes for a tenant each calendar month (UTC). 0 means no limit.",
 		Type: SettingInt, Default: 0, Min: intp(0), Max: intp(1000000), Unit: "minutes", Lowest: SettingScopeProfile},
+	{Module: ModuleTranscription, Key: SetTRLiveMaxStreams, Group: "Limits", Label: "Live transcription: calls at once",
+		Help: "How many of a tenant's calls can stream to live transcription at the same time. 0 turns live transcription off.",
+		Type: SettingInt, Default: 0, Min: intp(0), Max: intp(1000), Unit: "calls", Lowest: SettingScopeProfile},
 	{Module: ModuleTranscription, Key: SetSMVoicemailMode, Group: "AI summaries", Label: "Summarize voicemail",
 		Help: "An AI summary of each message once it's transcribed (who called, why, how urgent), only when someone presses Summarize, or never. Needs a language model under AI Providers.",
 		Type: SettingChoice, Default: TranscribeOnDemand, Options: summaryModes, Lowest: SettingScopeTenant},
@@ -559,6 +563,7 @@ type TranscriptionSettings struct {
 	EmailWaitSecs   int
 	MinutesPerMonth int // 0 = no limit
 	RecordingMode   string
+	LiveMaxStreams  int // calls streaming at once; 0 = live transcription off
 	// Summary modes, and the plan's monthly summaries (0 = no limit).
 	SummaryVoicemailMode string
 	SummaryRecordingMode string
@@ -576,6 +581,7 @@ func TranscriptionSettingsFor(db *gorm.DB, tenantID uint) TranscriptionSettings 
 		EmailWaitSecs:   settingInt(l, tr, SetTREmailWaitSecs),
 		MinutesPerMonth: settingInt(l, tr, SetTRMinutesPerMonth),
 		RecordingMode:   settingString(l, tr, SetTRRecordingMode),
+		LiveMaxStreams:  settingInt(l, tr, SetTRLiveMaxStreams),
 
 		SummaryVoicemailMode: settingString(l, tr, SetSMVoicemailMode),
 		SummaryRecordingMode: settingString(l, tr, SetSMRecordingMode),

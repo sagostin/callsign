@@ -22,6 +22,7 @@ import (
 	"callsign/services/events"
 	"callsign/services/fax/emailfax"
 	"callsign/services/fax/render"
+	"callsign/services/livemedia"
 	"callsign/services/logging"
 	"callsign/services/security"
 	"callsign/services/speech"
@@ -210,6 +211,15 @@ func main() {
 		defer sentry.Stop()
 	}
 
+	// Live media streams (live transcription), started over ESL
+	liveMedia := livemedia.New(livemedia.Config{
+		DB:        db,
+		ESL:       eslAPI{eslManager},
+		URL:       cfg.LiveMediaURL,
+		ServerMax: cfg.LiveMaxStreams,
+		Available: eslManager.LiveMediaAvailable,
+	})
+
 	// Start ESL manager (connects to FreeSWITCH, inits + starts all modules)
 	go func() {
 		if err := eslManager.Start(); err != nil {
@@ -245,6 +255,21 @@ func main() {
 					sentry.HandleHangup(event.Get)
 				})
 			}
+
+			// Live media: the module's events, hangups, and restarting
+			// streams after either side restarts.
+			if err := eslManager.SubscribeEvents("CUSTOM", "mod_ws_bridge::connect", "mod_ws_bridge::disconnect", "mod_ws_bridge::error"); err != nil {
+				log.Debugf("Live media ESL subscribe deferred until connected: %v", err)
+			}
+			eslManager.Processor.On("CUSTOM", func(event *eventsocket.Event, _ *esl.CallSession) {
+				if sub := event.Get("Event-Subclass"); strings.HasPrefix(sub, "mod_ws_bridge::") {
+					liveMedia.Event(sub, event.Get("Unique-Id"), event.Body)
+				}
+			})
+			eslManager.Processor.On("CHANNEL_HANGUP_COMPLETE", func(event *eventsocket.Event, _ *esl.CallSession) {
+				liveMedia.Hangup(event.Get("Unique-Id"))
+			})
+			eslManager.AddConnectHook(liveMedia.Recover)
 		}
 	}()
 	defer eslManager.Stop()
@@ -327,6 +352,7 @@ func main() {
 	ivrService.SetMessagingManager(r.MsgManager)
 	r.Init()
 	r.Handler.SetESLManager(eslManager)
+	r.Handler.SetLiveMedia(liveMedia)
 	r.Handler.SetLogManager(logManager)
 	r.Handler.SetClickHouse(chClient)
 	r.Handler.SetEmailService(emailService)
@@ -412,4 +438,15 @@ func faxCount(n int) string {
 		return "1 fax"
 	}
 	return strconv.Itoa(n) + " faxes"
+}
+
+// eslAPI sends API commands through the ESL manager's client, which exists
+// only once the manager has started.
+type eslAPI struct{ m *esl.Manager }
+
+func (e eslAPI) API(cmd string) (string, error) {
+	if e.m.Client == nil || !e.m.Client.IsConnected() {
+		return "", fmt.Errorf("FreeSWITCH isn't connected")
+	}
+	return e.m.Client.API(cmd)
 }

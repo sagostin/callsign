@@ -111,6 +111,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&MessagingProvider{},
 		&SpeechProfile{},
 		&AIJob{},
+		&LiveStream{},
 		&LLMProfile{},
 		&TranscriptSummary{},
 		&SummaryTemplate{},

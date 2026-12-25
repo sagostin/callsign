@@ -199,6 +199,9 @@ func (r *Router) Init() {
 	// Public WebSocket routes (auth handled inside handler via first message)
 	api.Get("/system/console", r.Handler.FreeSwitchConsole)
 	api.Get("/ws/notifications", r.Handler.NotificationWebSocket)
+	// FreeSWITCH streams a call's audio here (live transcription); the
+	// one-time token in the path is the credential.
+	api.Get("/live-media/:token", r.Handler.LiveMediaSocket)
 
 	// Device provisioning (public, authenticated via tenant secret in URL)
 	// URL format: /provision/{tenant_uuid}/{secret}/{mac}.cfg
@@ -872,6 +875,9 @@ func (r *Router) Init() {
 	liveOps.Post("/recording/stop", r.Handler.StopCallRecording)
 	liveOps.Get("/calls", r.Handler.GetActiveCallsData)
 	liveOps.Post("/calls/:uuid/hangup", r.Handler.HangupCallByUUID)
+	liveOps.Post("/calls/:uuid/transcription", r.Handler.StartLiveTranscription)
+	liveOps.Delete("/calls/:uuid/transcription", r.Handler.StopLiveTranscription)
+	liveOps.Get("/transcriptions", r.Handler.ListLiveTranscriptions)
 	liveOps.Post("/originate", r.Handler.OriginateCall)
 	liveOps.Get("/queue-stats", r.Handler.GetLiveQueueStats)
 	liveOps.Get("/registrations", r.Handler.GetDeviceRegistrations)
