@@ -4,6 +4,7 @@ import (
 	"callsign/middleware"
 	"callsign/models"
 	"crypto/subtle"
+	"fmt"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"regexp"
@@ -380,18 +381,20 @@ func (h *Handler) UpdateDevice(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 
-	// Update allowed fields
+	// Update allowed fields. The SIP ones are named by field: gorm names
+	// their columns s_ip_*, and "sip_port" made every save fail.
 	updates := map[string]interface{}{
 		"name":               input.Name,
 		"device_type":        input.DeviceType,
 		"manufacturer":       input.Manufacturer,
 		"model":              input.Model,
 		"template_id":        input.TemplateID,
+		"profile_id":         input.ProfileID,
 		"user_id":            input.UserID,
-		"sip_server":         input.SIPServer,
-		"sip_proxy":          input.SIPProxy,
-		"sip_transport":      input.SIPTransport,
-		"sip_port":           input.SIPPort,
+		"SIPServer":          input.SIPServer,
+		"SIPProxy":           input.SIPProxy,
+		"SIPTransport":       input.SIPTransport,
+		"SIPPort":            input.SIPPort,
 		"early_media":        input.EarlyMedia,
 		"supported_codecs":   input.SupportedCodecs,
 		"t38_enabled":        input.T38Enabled,
@@ -408,7 +411,10 @@ func (h *Handler) UpdateDevice(c *fiber.Ctx) error {
 		updates["provision_token"] = input.ProvisionToken
 	}
 
-	h.DB.Model(&device).Updates(updates)
+	if err := h.DB.Model(&device).Updates(updates).Error; err != nil {
+		h.logError("DEVICE", "UpdateDevice: "+err.Error(), h.reqFields(c, nil))
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't save the device"})
+	}
 
 	// Reload with associations
 	h.DB.Preload("User").Preload("Template").Preload("Lines").Preload("Lines.Extension").First(&device)
@@ -690,9 +696,14 @@ func (h *Handler) renderDeviceConfig(c *fiber.Ctx, device *models.Device, tmpl *
 	}
 
 	// Update last provision time
+	// Remember where the phone fetched its settings from: reboot, resync
+	// and status use the address to tell it apart from other registrations
+	// on its extension when it doesn't show its MAC.
 	h.DB.Model(device).Updates(map[string]interface{}{
 		"last_provision":  time.Now(),
 		"provision_count": device.ProvisionCount + 1,
+		"registration_ip": c.IP(),
+		"user_agent":      c.Get("User-Agent"),
 	})
 
 	return c.SendString(out)
