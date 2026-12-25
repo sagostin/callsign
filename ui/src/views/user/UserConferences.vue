@@ -5,7 +5,7 @@
         <h2>My Conferences</h2>
         <p class="text-muted text-sm">Create, manage, and join your conference rooms and meetings.</p>
       </div>
-      <button class="btn-primary" @click="showCreateModal = true">+ New Conference</button>
+      <button class="btn-primary" @click="openCreate">+ New Room</button>
     </div>
 
     <!-- Stats Row -->
@@ -14,7 +14,7 @@
         <div class="stat-icon rooms"><UsersIcon class="icon" /></div>
         <div class="stat-info">
           <span class="stat-value">{{ conferences.length }}</span>
-          <span class="stat-label">My Rooms</span>
+          <span class="stat-label">Rooms</span>
         </div>
       </div>
       <div class="stat-card">
@@ -28,7 +28,7 @@
     </div>
 
     <div class="tabs">
-      <button class="tab" :class="{ active: activeTab === 'rooms' }" @click="activeTab = 'rooms'">My Rooms</button>
+      <button class="tab" :class="{ active: activeTab === 'rooms' }" @click="activeTab = 'rooms'">Rooms</button>
       <!-- Scheduled tab hidden: backend meeting scheduling API does not exist yet. -->
       <button class="tab" :class="{ active: activeTab === 'history' }" @click="activeTab = 'history'">History</button>
     </div>
@@ -72,14 +72,14 @@
             <button class="btn-action share" @click="shareConference(conf)">
               <ShareIcon class="icon-sm" /> Share
             </button>
-            <button class="btn-action settings" @click="editConference(conf)">
+            <button v-if="conf.owned" class="btn-action settings" @click="editConference(conf)" aria-label="Room settings">
               <SettingsIcon class="icon-sm" />
             </button>
           </div>
         </div>
 
         <!-- Quick Join Card -->
-        <div class="room-card add-card" @click="showCreateModal = true">
+        <div class="room-card add-card" @click="openCreate">
           <div class="add-icon"><PlusIcon class="icon-lg" /></div>
           <span>Create New Room</span>
         </div>
@@ -108,7 +108,7 @@
     <div v-if="showCreateModal" class="modal-overlay" @click.self="showCreateModal = false">
       <div class="modal-card">
         <div class="modal-header">
-          <h3>Create Conference Room</h3>
+          <h3>{{ editingConference ? 'Room settings' : 'New room' }}</h3>
           <button class="btn-icon" @click="showCreateModal = false"><XIcon class="icon-sm" /></button>
         </div>
         
@@ -120,18 +120,19 @@
 
           <div class="form-row">
             <div class="form-group">
-              <label>Extension</label>
-              <input v-model="newRoom.extension" class="input-field code" placeholder="3050">
+              <label>Number to dial</label>
+              <input v-model="newRoom.extension" class="input-field code" inputmode="numeric" placeholder="3050">
             </div>
             <div class="form-group">
               <label>PIN (Optional)</label>
-              <input v-model="newRoom.pin" class="input-field code" placeholder="1234">
+              <input v-model="newRoom.pin" class="input-field code" inputmode="numeric" placeholder="1234">
             </div>
           </div>
 
           <div class="form-group">
             <label>Max Participants</label>
             <select v-model="newRoom.maxParticipants" class="input-field">
+              <option value="0">No limit</option>
               <option value="10">10 participants</option>
               <option value="25">25 participants</option>
               <option value="50">50 participants</option>
@@ -142,10 +143,6 @@
           <div class="form-section">
             <h4>Options</h4>
             <div class="checkbox-group">
-              <label class="checkbox-row">
-                <input type="checkbox" v-model="newRoom.recordCalls">
-                <span>Record all calls</span>
-              </label>
               <label class="checkbox-row">
                 <input type="checkbox" v-model="newRoom.announceJoin">
                 <span>Announce when participants join/leave</span>
@@ -159,8 +156,9 @@
         </div>
 
         <div class="modal-actions">
+          <button v-if="editingConference" class="btn-secondary danger" @click="deleteRoom">Delete room</button>
           <button class="btn-secondary" @click="showCreateModal = false">Cancel</button>
-          <button class="btn-primary" @click="createRoom" :disabled="!newRoom.name">Create Room</button>
+          <button class="btn-primary" @click="createRoom" :disabled="!newRoom.name || !newRoom.extension || saving">{{ editingConference ? 'Save' : 'Create room' }}</button>
         </div>
       </div>
     </div>
@@ -175,15 +173,15 @@
         
         <div class="modal-body">
           <div class="share-info">
-            <div class="share-item">
-              <span class="share-label">Dial-In Number</span>
+            <div class="share-item" v-for="num in sharingConference?.dialIn || []" :key="num">
+              <span class="share-label">Dial-in number</span>
               <div class="share-value">
-                <span>+1 (415) 555-3000</span>
-                <button class="btn-icon" @click="copy('+14155553000')"><CopyIcon class="icon-xs" /></button>
+                <span>{{ num }}</span>
+                <button class="btn-icon" @click="copy(num)" aria-label="Copy number"><CopyIcon class="icon-xs" /></button>
               </div>
             </div>
             <div class="share-item">
-              <span class="share-label">Extension</span>
+              <span class="share-label">From a phone here</span>
               <div class="share-value">
                 <span>{{ sharingConference?.extension }}</span>
                 <button class="btn-icon" @click="copy(sharingConference?.extension)"><CopyIcon class="icon-xs" /></button>
@@ -198,10 +196,7 @@
             </div>
           </div>
 
-          <div class="share-link">
-            <input class="input-field" :value="`https://meet.callsign.io/${sharingConference?.extension}`" readonly>
-            <button class="btn-secondary small" @click="copyLink">Copy Link</button>
-          </div>
+          <p v-if="!(sharingConference?.dialIn || []).length" class="text-muted text-sm">No outside number rings this room yet. An admin can point one at it.</p>
         </div>
       </div>
     </div>
@@ -263,15 +258,15 @@ const sessionDetailsLoading = ref(false)
 const sessionParticipants = ref([])
 const selectedSession = ref(null)
 
-const newRoom = ref({
-  name: '',
-  extension: '',
-  pin: '',
-  maxParticipants: '25',
-  recordCalls: false,
-  announceJoin: true,
-  muteOnEntry: false
-})
+const blankRoom = () => ({ name: '', extension: '', pin: '', maxParticipants: '25', announceJoin: true, muteOnEntry: false })
+const newRoom = ref(blankRoom())
+const saving = ref(false)
+
+const openCreate = () => {
+  editingConference.value = null
+  newRoom.value = blankRoom()
+  showCreateModal.value = true
+}
 
 const conferences = ref([])
 const scheduledMeetings = ref([])
@@ -300,10 +295,11 @@ const loadConferences = async () => {
       status: 'idle',
       participants: 0,
       duration: '',
-      maxParticipants: c.max_members || 25,
-      recordCalls: c.record || false,
-      announceJoin: c.announce || true,
-      muteOnEntry: c.mute_on_entry || false
+      maxParticipants: c.max_members || 0,
+      announceJoin: c.announce_count !== false,
+      muteOnEntry: !!c.mute_on_join,
+      owned: !!c.owned,
+      dialIn: c.dial_in || []
     }))
 
     // Try to get live status
@@ -363,8 +359,7 @@ const editConference = (conf) => {
     name: conf.name,
     extension: conf.extension,
     pin: conf.pin,
-    maxParticipants: String(conf.maxParticipants || 25),
-    recordCalls: conf.recordCalls || false,
+    maxParticipants: String(conf.maxParticipants || 0),
     announceJoin: conf.announceJoin !== false,
     muteOnEntry: conf.muteOnEntry || false
   }
@@ -404,39 +399,47 @@ const formatJoinTime = (joinTime) => {
   return new Date(joinTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 }
 
+const roomBody = () => ({
+  name: newRoom.value.name.trim(),
+  extension: String(newRoom.value.extension).trim(),
+  pin: String(newRoom.value.pin || '').trim(),
+  max_members: parseInt(newRoom.value.maxParticipants) || 0,
+  announce_count: newRoom.value.announceJoin,
+  mute_on_join: newRoom.value.muteOnEntry
+})
+
 const createRoom = async () => {
+  if (saving.value) return
+  saving.value = true
   try {
     if (editingConference.value) {
-      // Update existing conference
-      await conferencesAPI.update(editingConference.value.id, {
-        name: newRoom.value.name,
-        extension: newRoom.value.extension,
-        pin: newRoom.value.pin,
-        max_members: parseInt(newRoom.value.maxParticipants) || 25,
-        record: newRoom.value.recordCalls,
-        announce: newRoom.value.announceJoin,
-        mute_on_entry: newRoom.value.muteOnEntry
-      })
-      toast?.success('Conference updated')
+      await conferencesAPI.update(editingConference.value.id, roomBody())
+      toast?.success('Room saved')
     } else {
-      // Create new
-      await conferencesAPI.create({
-        name: newRoom.value.name,
-        extension: newRoom.value.extension,
-        pin: newRoom.value.pin,
-        max_members: parseInt(newRoom.value.maxParticipants) || 25,
-        record: newRoom.value.recordCalls,
-        announce: newRoom.value.announceJoin,
-        mute_on_entry: newRoom.value.muteOnEntry
-      })
-      toast?.success('Conference room created')
+      await conferencesAPI.create(roomBody())
+      toast?.success('Room created')
     }
     showCreateModal.value = false
     editingConference.value = null
-    newRoom.value = { name: '', extension: '', pin: '', maxParticipants: '25', recordCalls: false, announceJoin: true, muteOnEntry: false }
     await loadConferences()
   } catch (err) {
-    toast?.error(err.message || 'Failed to save conference')
+    toast?.error(err.message || 'Failed to save the room')
+  } finally {
+    saving.value = false
+  }
+}
+
+const deleteRoom = async () => {
+  const conf = editingConference.value
+  if (!conf || !confirm(`Delete the room "${conf.name}"? Its number stops working.`)) return
+  try {
+    await conferencesAPI.delete(conf.id)
+    toast?.success('Room deleted')
+    showCreateModal.value = false
+    editingConference.value = null
+    await loadConferences()
+  } catch (err) {
+    toast?.error(err.message || 'Failed to delete the room')
   }
 }
 
@@ -445,7 +448,6 @@ const copy = (text) => {
     toast?.success('Copied to clipboard')
   })
 }
-const copyLink = () => copy(`https://meet.callsign.io/${sharingConference.value?.extension}`)
 </script>
 
 <style scoped>
@@ -545,6 +547,7 @@ const copyLink = () => copy(`https://meet.callsign.io/${sharingConference.value?
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-secondary { background: white; border: 1px solid var(--border-color); padding: 8px 16px; border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 500; color: var(--text-main); cursor: pointer; }
 .btn-secondary.small { padding: 6px 12px; font-size: 12px; }
+.btn-secondary.danger { color: var(--status-bad, #b91c1c); margin-right: auto; }
 .btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; }
 .btn-icon { background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 4px; }
 .text-bad { color: var(--status-bad); }

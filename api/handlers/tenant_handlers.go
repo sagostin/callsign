@@ -2596,29 +2596,140 @@ func (h *Handler) ListConferences(c *fiber.Ctx) error {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
 
+	tenantID := middleware.GetTenantID(c)
 	var conferences []models.Conference
-	if err := h.DB.Where("tenant_id = ?", middleware.GetTenantID(c)).Find(&conferences).Error; err != nil {
+	if err := h.DB.Where("tenant_id = ?", tenantID).Order("name").Find(&conferences).Error; err != nil {
 		h.logError("API", "ListConferences: Failed to fetch conferences", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch conferences"})
 	}
+	dialIn := h.conferenceDialIns(tenantID, conferences)
 
 	if isTenantAdmin(c) {
-		return c.JSON(fiber.Map{"data": conferences})
+		rooms := make([]portalConference, len(conferences))
+		for i, conf := range conferences {
+			rooms[i] = portalConference{Conference: conf, HasPIN: conf.PIN != "", Owned: true, DialIn: dialIn[conf.ID]}
+		}
+		return c.JSON(fiber.Map{"data": rooms})
 	}
 	// The PINs let anyone into the room, and the moderator's lets them run
-	// it: other users only learn that there is one.
+	// it: users only learn that there is one, except in their own rooms.
+	me := h.callerExtensionID(c, tenantID)
 	rooms := make([]portalConference, len(conferences))
 	for i, conf := range conferences {
-		rooms[i] = portalConference{Conference: conf, HasPIN: conf.PIN != ""}
-		rooms[i].PIN, rooms[i].ModeratorPIN = "", ""
+		own := me > 0 && conf.OwnerExtensionID != nil && *conf.OwnerExtensionID == me
+		rooms[i] = portalConference{Conference: conf, HasPIN: conf.PIN != "", Owned: own, DialIn: dialIn[conf.ID]}
+		if !own {
+			rooms[i].PIN, rooms[i].ModeratorPIN = "", ""
+		}
 	}
 	return c.JSON(fiber.Map{"data": rooms})
 }
 
-// portalConference is a conference as a plain user sees it: no PINs.
+// portalConference is a conference as the list shows it. A plain user sees
+// PINs only in rooms they own.
 type portalConference struct {
 	models.Conference
-	HasPIN bool `json:"has_pin"`
+	HasPIN bool     `json:"has_pin"`
+	Owned  bool     `json:"owned"`             // the caller may change or delete it
+	DialIn []string `json:"dial_in,omitempty"` // the tenant's numbers that ring the room
+}
+
+// conferenceDialIns lists, per conference, the tenant's phone numbers whose
+// destination is that conference.
+func (h *Handler) conferenceDialIns(tenantID uint, confs []models.Conference) map[uint][]string {
+	out := map[uint][]string{}
+	if len(confs) == 0 {
+		return out
+	}
+	byTarget := map[string]uint{}
+	for _, c := range confs {
+		byTarget[strconv.FormatUint(uint64(c.ID), 10)] = c.ID
+		if c.Extension != "" {
+			byTarget[c.Extension] = c.ID
+		}
+	}
+	var dests []models.Destination
+	h.DB.Select("destination_number", "destination_target").
+		Where("tenant_id = ? AND destination_type = ? AND enabled = ?", tenantID, models.DestConference, true).
+		Order("destination_number").Find(&dests)
+	for _, d := range dests {
+		if id, ok := byTarget[d.DestinationTarget]; ok && d.DestinationNumber != "" {
+			out[id] = append(out[id], d.DestinationNumber)
+		}
+	}
+	return out
+}
+
+// portalRoomInput is what a plain user may set on a room they own.
+type portalRoomInput struct {
+	Name          *string `json:"name"`
+	Extension     *string `json:"extension"`
+	PIN           *string `json:"pin"`
+	ModeratorPIN  *string `json:"moderator_pin"`
+	MaxMembers    *int    `json:"max_members"`
+	MuteOnJoin    *bool   `json:"mute_on_join"`
+	AnnounceCount *bool   `json:"announce_count"`
+}
+
+var (
+	conferencePINRe = regexp.MustCompile(`^[0-9]{0,12}$`)
+	conferenceExtRe = regexp.MustCompile(`^[0-9]{2,10}$`)
+)
+
+// apply copies the set fields onto conf, checking them.
+func (in portalRoomInput) apply(conf *models.Conference) error {
+	if in.Name != nil {
+		conf.Name = strings.TrimSpace(*in.Name)
+	}
+	if in.Extension != nil {
+		conf.Extension = strings.TrimSpace(*in.Extension)
+	}
+	if in.PIN != nil {
+		conf.PIN = strings.TrimSpace(*in.PIN)
+	}
+	if in.ModeratorPIN != nil {
+		conf.ModeratorPIN = strings.TrimSpace(*in.ModeratorPIN)
+	}
+	if in.MaxMembers != nil {
+		conf.MaxMembers = *in.MaxMembers
+	}
+	if in.MuteOnJoin != nil {
+		conf.MuteOnJoin = *in.MuteOnJoin
+	}
+	if in.AnnounceCount != nil {
+		conf.AnnounceCount = *in.AnnounceCount
+	}
+	switch {
+	case conf.Name == "":
+		return fmt.Errorf("name is required")
+	case len(conf.Name) > 100:
+		return fmt.Errorf("name is too long")
+	case !conferenceExtRe.MatchString(conf.Extension):
+		return fmt.Errorf("extension must be 2 to 10 digits")
+	case !conferencePINRe.MatchString(conf.PIN) || !conferencePINRe.MatchString(conf.ModeratorPIN):
+		return fmt.Errorf("PINs are up to 12 digits")
+	case conf.MaxMembers < 0 || conf.MaxMembers > 500:
+		return fmt.Errorf("max_members must be 0 (no limit) to 500")
+	}
+	return nil
+}
+
+// ownRoom loads conference id of the tenant, and for a plain user checks
+// they own it. The response is set when it returns false.
+func (h *Handler) ownRoom(c *fiber.Ctx, conf *models.Conference) (bool, error) {
+	tenantID := middleware.GetTenantID(c)
+	id, _ := strconv.Atoi(c.Params("id"))
+	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(conf).Error; err != nil {
+		return false, c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conference not found"})
+	}
+	if isTenantAdmin(c) {
+		return true, nil
+	}
+	me := h.callerExtensionID(c, tenantID)
+	if me == 0 || conf.OwnerExtensionID == nil || *conf.OwnerExtensionID != me {
+		return false, c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Only the room's owner or an admin can change it"})
+	}
+	return true, nil
 }
 
 func (h *Handler) CreateConference(c *fiber.Ctx) error {
@@ -2628,13 +2739,30 @@ func (h *Handler) CreateConference(c *fiber.Ctx) error {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
 
+	tenantID := middleware.GetTenantID(c)
 	var conf models.Conference
-	if err := c.BodyParser(&conf); err != nil {
-		h.logWarn("API", "CreateConference: Invalid request payload", h.reqFields(c, nil))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	if isTenantAdmin(c) {
+		if err := c.BodyParser(&conf); err != nil {
+			h.logWarn("API", "CreateConference: Invalid request payload", h.reqFields(c, nil))
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+		}
+	} else {
+		// A plain user makes a room of their own, with the room settings only.
+		me := h.callerExtensionID(c, tenantID)
+		if me == 0 {
+			return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Only users with an extension can make rooms"})
+		}
+		var in portalRoomInput
+		if err := c.BodyParser(&in); err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+		}
+		conf = models.Conference{Enabled: true, AnnounceCount: true, OwnerExtensionID: &me}
+		if err := in.apply(&conf); err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
 	}
 
-	conf.TenantID = middleware.GetTenantID(c)
+	conf.TenantID = tenantID
 	if resp, blocked := enforceLimit(c, h.DB, conf.TenantID, models.LimitConferences, 1); blocked {
 		return resp
 	}
@@ -2676,18 +2804,27 @@ func (h *Handler) UpdateConference(c *fiber.Ctx) error {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
 
-	id, _ := strconv.Atoi(c.Params("id"))
 	var conf models.Conference
-
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).First(&conf).Error; err != nil {
-		h.logWarn("API", "UpdateConference: Conference not found", h.reqFields(c, nil))
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conference not found"})
+	if ok, resp := h.ownRoom(c, &conf); !ok {
+		return resp
 	}
 
 	beforeExt, wasEnabled := conf.Extension, conf.Enabled
-	if err := bindRecord(c, &conf); err != nil {
-		h.logWarn("API", "UpdateConference: Invalid request payload", h.reqFields(c, nil))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	if isTenantAdmin(c) {
+		owner := conf.OwnerExtensionID
+		if err := bindRecord(c, &conf); err != nil {
+			h.logWarn("API", "UpdateConference: Invalid request payload", h.reqFields(c, nil))
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+		}
+		conf.OwnerExtensionID = owner
+	} else {
+		var in portalRoomInput
+		if err := c.BodyParser(&in); err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+		}
+		if err := in.apply(&conf); err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
 	}
 	if resp, blocked := h.rejectChangedNumbers(c, conf.TenantID, models.NumberKindConference, conf.ID,
 		[]string{beforeExt}, []string{conf.Extension}, wasEnabled, conf.Enabled); blocked {
@@ -2710,13 +2847,16 @@ func (h *Handler) DeleteConference(c *fiber.Ctx) error {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
 
-	id, _ := strconv.Atoi(c.Params("id"))
-
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).Delete(&models.Conference{}).Error; err != nil {
+	var conf models.Conference
+	if ok, resp := h.ownRoom(c, &conf); !ok {
+		return resp
+	}
+	if err := h.DB.Delete(&conf).Error; err != nil {
 		h.logError("API", "DeleteConference: Failed to delete conference", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete conference"})
 	}
 
+	h.reloadXML()
 	return c.JSON(fiber.Map{"message": "Conference deleted"})
 }
 

@@ -1,6 +1,8 @@
 package models
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"time"
 
 	"github.com/google/uuid"
@@ -53,10 +55,49 @@ type Tenant struct {
 	Users []User `json:"-" gorm:"foreignKey:TenantID"`
 }
 
-// BeforeCreate generates UUID
+// BeforeCreate generates the UUID and, if none was given, the secret in
+// the tenant's phone provisioning URL.
 func (t *Tenant) BeforeCreate(tx *gorm.DB) error {
 	t.UUID = uuid.New()
+	if t.ProvisioningSecret == "" {
+		s, err := NewProvisioningSecret()
+		if err != nil {
+			return err
+		}
+		t.ProvisioningSecret = s
+	}
 	return nil
+}
+
+// NewProvisioningSecret returns 32 hex characters (128 bits): safe in a
+// URL path segment and in every phone's provisioning-server field.
+func NewProvisioningSecret() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// fillProvisioningSecrets gives tenants made before secrets were generated
+// one. An empty secret matched no phone, so no phone loses its config.
+func fillProvisioningSecrets(db *gorm.DB) error {
+	return RunOnce(db, "tenant_provisioning_secret_v1", func(tx *gorm.DB) error {
+		var ids []uint
+		if err := tx.Model(&Tenant{}).Where("provisioning_secret IS NULL OR provisioning_secret = ''").Pluck("id", &ids).Error; err != nil {
+			return err
+		}
+		for _, id := range ids {
+			s, err := NewProvisioningSecret()
+			if err != nil {
+				return err
+			}
+			if err := tx.Model(&Tenant{}).Where("id = ?", id).Update("provisioning_secret", s).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // TenantProfile defines service plan limits for a tenant

@@ -1,7 +1,9 @@
 package models
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -35,4 +37,38 @@ func RecordingRetentionDays(db *gorm.DB, tenantID uint) int {
 		return DefaultRecordingRetentionDays
 	}
 	return p.RecordingRetention
+}
+
+// PurgeExpiredRecordings deletes call recordings whose retention has run
+// out (ExpiresAt before now), with their transcripts, summaries and files
+// under root, at most limit at a time. Rows with no expiry (older manual
+// ones) and archived rows are kept. It returns how many it deleted.
+func PurgeExpiredRecordings(db *gorm.DB, root string, now time.Time, limit int) (int, error) {
+	var recs []CallRecording
+	if err := db.Select("id", "file_path").
+		Where("expires_at > ? AND expires_at < ? AND archived = ?", time.Unix(0, 0), now, false).
+		Order("expires_at").Limit(limit).Find(&recs).Error; err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, rec := range recs {
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			if err := DeleteSummaries(tx, AISourceRecording, rec.ID); err != nil {
+				return err
+			}
+			if err := DeleteRecordingTranscripts(tx, rec.ID); err != nil {
+				return err
+			}
+			return tx.Delete(&CallRecording{}, rec.ID).Error
+		}); err != nil {
+			return n, err
+		}
+		n++
+		if p := filepath.Clean(rec.FilePath); rec.FilePath != "" && filepath.IsAbs(p) {
+			if rel, err := filepath.Rel(filepath.Clean(root), p); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+				_ = os.Remove(p)
+			}
+		}
+	}
+	return n, nil
 }

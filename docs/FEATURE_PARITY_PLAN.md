@@ -177,19 +177,19 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 
 | FusionPBX app | CallSign | Status | Gap |
 |---|---|---|---|
-| Extensions | Extensions, ExtensionDetail | 🟡 | Number-alias registration fails; device/app/web registrations don't ring; per-extension settings not inherited |
+| Extensions | Extensions, ExtensionDetail | 🟡 | Calling an extension rings all its devices and apps. A phone can sign in with the number alias, and calls to the extension ring it too (2026-12-24). Still open: per-extension settings cover only ring time and recording transcription |
 | Follow Me | extension fields + callcontrol, `*21` | ✅ | Up to 10 numbers, each with a delay and ring time; outside numbers through routes and permissions, "press 1" by default; admin and portal UI; `*21` toggles (2026-12-22) |
-| Call Forward (all/busy/no-answer/not-registered) | extension fields, `*72/*73` | 🟡 | Forwards to outside numbers go through outbound routes and the extension's call permissions; profiles can block them (2026-12-22). Only "all" via code; no toggle |
+| Call Forward (all/busy/no-answer/not-registered) | extension fields, `*72/*73` | 🟡 | Forwards to outside numbers go through outbound routes and the extension's call permissions; profiles can block them (2026-12-22). Busy, no-answer and not-registered forwards run after the call fails, and the code sets all four (checked 2026-12-24) |
 | Call handling rules, extension profiles | Extension profiles, call rules | ✅ | Rules run: extension's own, then its forwarding, then its profile's (2026-12-22). Profiles set ring time, feature code access and forwarding outside |
 | Do Not Disturb | `*78/*79` | ✅ | Codes can be on, off or toggle (`dnd.set`); BLF keys watch DND (step 8) |
-| Ring Groups | RingGroups | 🟡 | Saving wipes members (review); timeout destination; internal only |
+| Ring Groups | RingGroups | ✅ | Members kept on save, a timeout destination, and external numbers as members (checked 2026-12-24). Distinctive ringing: see below |
 | Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | Queue saves now apply live and tier 1 is offered calls at once (2026-12-22). `*22` toggles the agent in or out (2026-12-22). Still missing: an agent wallboard |
 | IVR Menus | IVR (XML options) + visual flow editor | ✅ | One engine (step 7): every menu is a flow graph run by the ESL IVR module. Speech input needs an ASR module and is hidden from the editor |
-| Time Conditions | TimeConditions + Holidays | 🟡 | `break="never"` bug, time zones, only first rule saved |
-| Call Flows (day/night toggle) | CallFlows, `*28` | 🟡 | Toggle writes missing columns; moved off `*67` (2026-12-22); BLF lamp per flow |
-| Destinations (inbound DIDs) | Routing / NumberForm | 🟡 | Broken today (review); move to server-generated actions |
-| Outbound routes / dialplan manager | Routing, GlobalDialPlans | 🟡 | toll_allow, outbound and emergency caller ID are applied, and routes send the dialled number (2026-12-21). Still open: a class field in the route form, `caller-id-in-from` per gateway |
-| Conference Center / Conferences | Conferences, ConferenceConsole | 🟡 | Conference profiles routes missing; portal "create meeting" now 403 |
+| Time Conditions | TimeConditions + Holidays | ✅ | Any number of windows, holidays and the condition's time zone (step 1, checked 2026-12-24) |
+| Call Flows (day/night toggle) | CallFlows, `*28` | ✅ | The toggle saves only the flow's state; moved off `*67` (2026-12-22); BLF lamp per flow |
+| Destinations (inbound DIDs) | Routing / NumberForm | ✅ | Server-generated actions from a destination type and target, with tests (step 1) |
+| Outbound routes / dialplan manager | Routing, GlobalDialPlans | 🟡 | toll_allow, outbound and emergency caller ID are applied, and routes send the dialled number (2026-12-21). Routes have a class in the form (Carrier routes). Still open: `caller-id-in-from` per gateway is stored but not on the gateway form |
+| Conference Center / Conferences | Conferences, ConferenceConsole | ✅ | Users make, change and delete their own rooms in the portal; rooms list the numbers that ring them (2026-12-24). Conference settings are per room; the unlinked conference profiles page was removed |
 | Call Block | CallBlock | 🔲 | Table not migrated |
 | Call Broadcast | CallBroadcast | 🔲 | Verify scheduler |
 | Paging / Page groups | Paging, `*81`, group number | ✅ | Every member's phone is dialled into the caller's conference with auto-answer headers; one-way or two-way, skips phones on a call (2026-12-22). Multicast paging is not supported |
@@ -213,9 +213,9 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | FusionPBX app | CallSign | Status | Gap |
 |---|---|---|---|
 | Voicemail (+ to email, greetings, forward) | Go module, today's work | ✅ | Settings inheritance, transcription, `voicemail.*` typed codes, per-tenant off switch |
-| Call Recordings | CallRecordings | 🟡 | `record_session` never records; path mismatch; retention not enforced |
-| Recordings (prompts) / Phrases | Recordings, Phrases | 🟡 | Upload route missing; phrase usage |
-| Music on Hold | MusicOnHold | 🟡 | Per-tenant classes; verify streams |
+| Call Recordings | CallRecordings | ✅ | Automatic recording, one storage root, and retention: recordings past their tenant's retention are deleted hourly with their transcripts and summaries (2026-12-24) |
+| Recordings (prompts) / Phrases | Recordings, Phrases | 🟡 | Uploads work (audio library). The Phrases pages are hidden; a phrase editor needs tenant-aware macros first (FreeSWITCH's phrase lookup ignores the tenant) |
+| Music on Hold | MusicOnHold | ✅ | A tenant's uploads are its own streams (`tenant_<id>`, and one per folder) at every rate, started without a restart; its extensions, queues and conferences hold to them unless set otherwise, and the queue form lists them (2026-12-24) |
 | Fax Server | FaxServer | 🟡 | Receive into fax boxes, fax-to-email, inbox and per-leg tracing (F1a). Sending with preview, cover page, several recipients, retries, cancel, resend and forward (F1b). Negotiation policy with rules, learning, healing, retry escalation and a dry run (F2a). Delivery: endpoint ladder, email reports, signed and retried webhooks, sending on to a fax machine on an extension, sender notices (F2b). Bridging: a box passing calls to a fax machine (T.38 gateway, passthrough or audio), extensions marked as fax machines sending out through the routes, bridge learning (F2c). Operations: live view of faxes in progress, retention purge, drain before a restart (F3a). Fax detection on voice numbers, sending faxes to a box (F3b). Email to fax: a mailbox per box, sender allowlist, cover page from the email, replies on problems (F3c). Public API `/api/v1/faxes` with scoped API keys, idempotent POSTs and OpenAPI (F3d) |
 | SMS / Messaging | Messaging, Telnyx only | 🟡 | Hardened (M0) and connectors (M1, 2026-12-23): signed webhooks, inbound stored once, leased queue, forward-only statuses, connectors built from their own credentials with their own webhook URLs, connector chosen from the number, per-message history. Tenant event webhooks for messages (M2a): `message.received`, `message.sent`, `message.status`, signed, retried, ordered per message, with a delivery log. Per number (M2b): keep texts in CallSign or hand them only to integrations, email them (pictures attached), and send each conversation in order. STOP/START/HELP with opt-outs and replies, and plan limits per minute, day and month (M3a). Adapters: Telnyx, Twilio-compatible (any carrier with that API, M3c), and a generic HTTP connector in CallSign's own signed JSON format for any gateway (M3b); every connector has a request log. M3 is complete. Connectors at system/tenant level + CallSign HTTP format (`MESSAGING_CONNECTORS_DESIGN.md`) |
 | Text-to-speech | AI Greetings / TTS, speech profiles that speak | 🟡 | Greetings speak through speech provider profiles (OpenAI-compatible, Deepgram, ElevenLabs), system or the tenant's own, with a voice sample; env keys seed a profile once (step 8, 2026-12-23). IVR and dial-by-name text still use Flite; no character quota |
@@ -227,11 +227,11 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 
 | FusionPBX app | CallSign | Status | Gap |
 |---|---|---|---|
-| Devices + provisioning templates | Devices, DeviceProfiles, DeviceTemplates | 🟡 | `provisioning_secret` never generated; template edit routes missing |
+| Devices + provisioning templates | Devices, DeviceProfiles, DeviceTemplates | 🟡 | Templates can be edited, and phones have a Lines & Keys editor. Every tenant gets a provisioning secret when created, and older tenants were given one (2026-12-24) |
 | Device lines (one device, many extensions; one extension, many devices) | Device lines + extension endpoints | ✅ | Built (2.5): lines ring, shared phones, spare devices, Devices & apps tab |
 | Device line keys / BLF keys | Lines & Keys editor | ✅ | BLF keys watch an extension, a park slot, DND, forward or a call flow, and the lamps follow (step 8). Per-profile keys are still missing |
 | Softphone / apps per extension | `softphone` module + extension switch | ✅ | Built (2.5): apps ring with the extension, can be turned off per extension or tenant |
-| Contacts / phonebook | Contacts | 🟡 | `contacts/lookup` route shadowed |
+| Contacts / phonebook | Contacts | ✅ | Lookup by phone number works (2026-12-24) |
 | WebRTC softphone | Softphone | 🟡 | Live recording control exists |
 | Firmware | FirmwareUpdates | 🔲 | No push |
 
@@ -239,16 +239,16 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 
 | FusionPBX app | CallSign | Status | Gap |
 |---|---|---|---|
-| Domains (tenants) | Tenants, TenantProfiles | 🟡 | Profile limits and flags unenforced |
+| Domains (tenants) | Tenants, TenantProfiles | 🟡 | Limits are enforced on create (extensions, mailboxes, IVRs, queues, ring groups, conferences, phones, fax, users, texts), and the recording, fax, conferencing and WebRTC flags are modules. Still unread: the SMS and broadcast flags and the recording storage quota (checked 2026-12-24) |
 | Default / Domain / User settings | `setting_values` + extension/mailbox columns | 🟡 | Built for voicemail and ring time (step 5); other modules' settings still to move in |
 | Users, groups, permissions | Users, roles | 🟡 | FusionPBX has group-based permissions per app; CallSign has 3 roles + `portalRoutes` |
-| Gateways / SIP profiles / ACLs | Gateways, SipProfiles, ACLProfiles | 🟡 | Gateway restart route missing |
+| Gateways / SIP profiles / ACLs | Gateways, SipProfiles, ACLProfiles | ✅ | Restart reloads one gateway, and the page shows each gateway's real state (2026-12-24) |
 | Registrations / SIP status | Infrastructure | 🟡 | Tenant-scoped now |
-| CDR + statistics | CDR, Reports | 🟡 | CDR posting fixed; `+`, direction and call journeys done (2026-12-22); MOS/PDD columns still empty |
+| CDR + statistics | CDR, Reports | 🟡 | CDR posting fixed; `+`, direction and call journeys done (2026-12-22); post-dial delay and MOS are stored from each call (2026-12-24) |
 | Operator panel | OperatorPanel | 🟡 | Overhauled recently |
-| Audit log | AuditLog | 🟡 | Export route missing |
+| Audit log | AuditLog | ✅ | Export downloads the filtered log as CSV (2026-12-24) |
 | Log viewer | SystemLogs | 🔲 | Always empty |
-| Event guard (fail2ban) | security / banned IPs | 🟡 | Real client IPs behind proxy |
+| Event guard (fail2ban) | security / banned IPs | 🟡 | SIP bans use FreeSWITCH's source address, which is right. Behind a web proxy, API keys honour `TRUSTED_PROXIES`, but the audit log, provisioning and the request log use the raw or untrusted address (checked 2026-12-24) |
 | Backup / restore | — | ✅ | Nightly system backups (database and files) to local disk, kept N, with a Backups page and downloads; a restore command that checks the archive and the encryption key first; encrypted (age) off-site copies to S3-compatible storage; one tenant exported to an encrypted file from its page, and imported on another server with a preview first (`BACKUP_DESIGN.md`) |
 | Hospitality | Hospitality, `HotelRoom` | ✅ | No hotel mode: replaced by generic capabilities each tenant configures separately (scoped API keys, event webhooks, request feature codes, scheduled calls, rename/reset endpoints; `INTEGRATIONS_DESIGN.md` §9). Example setup in `guides/HOSPITALITY.md`. The old `HotelRoom` page was removed on 2026-12-24; its guest names and links moved to extension names and the tag `room` |
 | Multi-server | Infrastructure UI | 🔲 | UI only |
@@ -265,24 +265,24 @@ Status here is from a quick code search, so treat "?" as *verify*:
 | Geographic redundancy | 🔲 | Multi-server UI only; also needs the API-down static fallback from the review |
 | Mobile app (+ PSTN transfer/callback) | ❌ | WebRTC softphone only; a PWA with push would be the cheap first step |
 | Desktop app | 🟡 | Browser softphone; could ship as a desktop wrapper |
-| Third-party phone provisioning | 🟡 | `provisioning_secret` not generated; no line-key editor |
+| Third-party phone provisioning | 🟡 | Line-key editor built; every tenant has a provisioning secret |
 | SMS/MMS, SMS group messaging | 🟡 | Telnyx only; no group threads. Shared inboxes with members, and personal numbers ([SHARED_INBOX_DESIGN.md](SHARED_INBOX_DESIGN.md)): who sees what, one thread per person, pictures both ways, unread per person, claim/assign, resolve, the phone portal inbox, and `/v1/threads` with thread and sender in `message.*` events, tried end to end. Still to do: pictures through the API, `thread.*` events. **Blocked: group SMS/MMS** (several outside people in one conversation): a group text that arrives is kept one-to-one with the sender, with a note that replies reach only them (`SHARED_INBOX_DESIGN.md` §4) |
 | Fax to desktop (T.38) | 🟡 | T.38 per number or pair of numbers by rule, learned from failures, with fallback to audio (F2a); passing faxes through to a machine (bridging) is F2c |
 | CDR, CDR for billing, account codes | ✅ | Call records carry billed seconds, hold time, the extension's account code (set on the extension), the outbound route and gateway, and a call class (internal, inbound, emergency, toll-free, a route's own class such as premium, else domestic or international by the tenant's country). The `cdr.created` webhook sends them, optionally outside calls only (2026-12-23, `INTEGRATIONS_DESIGN.md` §4.4). Not yet: account codes entered by the caller, hold time on the answering side of inbound calls |
-| Call recording | 🟡 | See review |
+| Call recording | ✅ | Automatic recording with retention (see Call Recordings) |
 | Call QoS reports (MOS/jitter) | ❌? | A few `mos` hits; no reports. FreeSWITCH exposes RTCP/MOS in CDR variables, so this is cheap once CDR works |
 | API for integrations, webhooks | 🟡 | Tenant API keys (scopes, fax box limits, allowed addresses, expiry, revoke, rate limit, audit) and `/api/v1` with RFC 7807 errors, `Idempotency-Key` and OpenAPI; first endpoints are faxes. Connectors and event webhooks (subscriptions, signed and retried delivery, dead letters, redeliver, delivery log) exist, with `message.*` events so far. `integration.request` feature codes send signed requests through a connector, fire-and-forget or waiting for an answer that plays, says, transfers or hangs up. Since then (to 2026-12-24): extension, voicemail, scheduled-call, call, reset and texting (`/v1/threads`, `/v1/messages`) endpoints, extension tag limits on keys, `cdr.created`/`voicemail.*`/`schedule.*`/`extension.*` events, and pull subscriptions read by polling (`GET /v1/events`, long poll) or a server-sent event stream. Still to do: system keys, a CDR read endpoint, live `call.*` events, tag-limited keys on feeds; `User.APIKey` unused; the old `webhook.call` code has no auth and no SSRF guard, so it is no longer offered for new codes (`INTEGRATIONS_DESIGN.md`) |
 | Partner white-labelling | 🟡 | Tenant whitelabel fields exist; needs a reseller tier (system → reseller → tenant) |
 | Hospitality / PMS | ✅ | Generic API + webhooks (built through 2026-12-24); older PMS protocols as separate bridges (`INTEGRATIONS_DESIGN.md` §9) |
 | Video conferencing | ❌ | Audio conferences only (mod_conference can do video; needs a WebRTC UI) |
-| SAML/OIDC SSO, 2FA | ❌ | Not built |
+| SAML/OIDC SSO, 2FA | ❌ | Not built. The 2FA and welcome-email controls that did nothing are hidden until it is |
 | Call transcription, AI call summaries | 🟡 | Speech provider profiles, voicemail and call recording transcription, language model profiles (Anthropic and OpenAI-compatible chat, with a Test), and AI summaries of voicemail and recordings (automatic or on demand, in the email, portal, player, API and `*.summarized` events) are built (T1–T5), with tenant and system summary templates (instructions, typed fields, language, versions, a preview) and an "outside AI providers" switch that keeps a tenant's calls on on-prem providers (T5b). Tenants can bring their own speech and language model accounts (plan switch, not counted in quotas, optional fallback to the system's, egress-guarded) (step 7). Next: system profile sharing. Live transcription is blocked on the separate FreeSWITCH streaming module (`SPEECH_PROVIDERS_DESIGN.md` §9 step 9). Designed: automatic or on-demand transcription and summaries for voicemail and recordings, language model profiles (Anthropic and OpenAI-compatible chat, so self-hosted models work too), templates with tenant fields, then live (`SPEECH_PROVIDERS_DESIGN.md` §10–11) |
 | Record on demand during a call | ❌ | The `record` feature code only toggles automatic recording for future calls. The operator panel's record button already records a call in progress. Needs an in-call key sequence (in-call bindings don't exist yet, `*1`/`*2` included) and `POST /v1/calls/{uuid}/record` (`SPEECH_PROVIDERS_DESIGN.md` §10.3) |
-| Screen pops to CRM | ❌ | Notification WS exists but never connects; pop = caller lookup + event to the portal/softphone; external CRMs via `call.*` events |
+| Screen pops to CRM | ❌ | The bell's notification socket isn't connected, and the server never sends its call, voicemail or alert notifications (the senders exist, unused); pop = caller lookup + event to the portal/softphone; external CRMs via `call.*` events |
 | Microsoft Teams integration, Outlook presence | ❌ | Later |
 | Per-user caller ID, caller ID by code/prefix | 🟡 | Outbound caller ID per extension exists; no prefix/code-based selection (a natural typed feature code: `outbound_cid.select`) |
 | CID-based routing | 🟡 | Inbound route conditions; needs a friendly "caller ID matches" rule in the Numbers screen |
-| Distinctive ringing | 🟡 | `alert_info` referenced; needs per ring group / DID / caller rules in the UI |
+| Distinctive ringing | 🟡 | Ring groups have an `alert_info` column nothing reads or sets; needs per ring group / DID / caller rules in the UI |
 | Day/night toggle | 🟡 | Call flows / toggles (see above) |
 | On-call voicemail notification | ❌ | Voicemail setting: notify a rotation/number by call or SMS on new message |
 | PC-to-desk-phone call control | ✅ | Click-to-call from call history and contacts rings the user's own phone, then connects through the dialplan (call permissions apply); `POST /v1/calls` for integrations. Still to do: `call.*` progress events |

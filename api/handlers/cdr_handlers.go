@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"bytes"
 	"callsign/middleware"
 	"callsign/models"
+	"encoding/csv"
 	"net/http"
 	"strconv"
 	"strings"
@@ -166,22 +168,14 @@ func auditSeverityFilter(severity string) (string, []interface{}) {
 	return "(" + strings.Join(conds, " OR ") + ")", args
 }
 
-func (h *Handler) ListAuditLogs(c *fiber.Ctx) error {
+// auditQuery is the audit log query with the page's filters applied.
+// System admins with no tenant see every tenant's entries.
+func (h *Handler) auditQuery(c *fiber.Ctx) *gorm.DB {
 	tenantID := middleware.GetTenantID(c)
-
-	// Pagination
-	page, _ := strconv.Atoi(c.Query("page", "1"))
-	limit, _ := strconv.Atoi(c.Query("limit", "50"))
-	offset := (page - 1) * limit
-
 	query := h.DB.Model(&models.AuditLog{})
-
-	// System admins with no tenant see all logs; tenant admins see only their tenant
 	if tenantID > 0 {
 		query = query.Where("tenant_id = ?", tenantID)
 	}
-
-	// Filters
 	if action := c.Query("action"); action != "" {
 		query = query.Where("action = ?", action)
 	}
@@ -206,7 +200,21 @@ func (h *Handler) ListAuditLogs(c *fiber.Ctx) error {
 			query = query.Where(cond, args...)
 		}
 	}
+	return query
+}
 
+func (h *Handler) ListAuditLogs(c *fiber.Ctx) error {
+	page, _ := strconv.Atoi(c.Query("page", "1"))
+	limit, _ := strconv.Atoi(c.Query("limit", "50"))
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 || limit > 500 {
+		limit = 50
+	}
+	offset := (page - 1) * limit
+
+	query := h.auditQuery(c)
 	var total int64
 	query.Count(&total)
 
@@ -219,4 +227,46 @@ func (h *Handler) ListAuditLogs(c *fiber.Ctx) error {
 		"page":  page,
 		"limit": limit,
 	})
+}
+
+// auditExportLimit caps one export; narrow the filters for more.
+const auditExportLimit = 50000
+
+// ExportAuditLogs downloads the filtered audit log as CSV, newest first.
+func (h *Handler) ExportAuditLogs(c *fiber.Ctx) error {
+	var logs []models.AuditLog
+	if err := h.auditQuery(c).Order("created_at DESC").Limit(auditExportLimit).Find(&logs).Error; err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to read the audit log"})
+	}
+
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	_ = w.Write([]string{"Time (UTC)", "Tenant", "User", "Role", "IP address", "Action", "Resource", "Resource ID", "Result", "Error", "Old value", "New value"})
+	for _, l := range logs {
+		result := "ok"
+		if !l.Success {
+			result = "failed"
+		}
+		_ = w.Write([]string{
+			l.CreatedAt.UTC().Format("2006-01-02 15:04:05"),
+			strconv.FormatUint(uint64(l.TenantID), 10),
+			csvCell(l.Username), csvCell(l.UserRole), csvCell(l.IPAddress),
+			csvCell(string(l.Action)), csvCell(l.Resource), csvCell(l.ResourceID),
+			result, csvCell(l.Error),
+			csvCell(string(l.OldValue)), csvCell(string(l.NewValue)),
+		})
+	}
+	w.Flush()
+
+	c.Set("Content-Type", "text/csv; charset=utf-8")
+	c.Set("Content-Disposition", "attachment; filename=audit-log.csv")
+	return c.Send(buf.Bytes())
+}
+
+// csvCell keeps a spreadsheet from running a value as a formula.
+func csvCell(v string) string {
+	if v != "" && strings.ContainsRune("=+-@\t\r", rune(v[0])) {
+		return "'" + v
+	}
+	return v
 }

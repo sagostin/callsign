@@ -433,6 +433,12 @@ Features:
 - Member permissions (mute others, kick, lock/unlock, barge, set floor)
 - Conference statistics (total sessions, participants, peak concurrent, durations)
 
+Users can make their own rooms in the portal (**Conferences → New Room**): a name, the number to dial, an optional PIN, a size limit, and whether people join muted. They can change or delete only rooms they made, and they see the PINs only of their own rooms. A room's **Share** lists the tenant's phone numbers that ring it; point a number at a room under **Numbers** to give it one.
+
+**Music on hold.** Upload music at **Admin → Music on Hold**. Files directly in a rate folder are the tenant's music; each folder you make is a separate choice (for example "Holiday"). Once a tenant has music, its extensions, queues and conferences hold to it unless one is set to something else, and the queue form lists every choice. Changes take effect without restarting anything.
+
+**Recording retention.** Call recordings are kept for the tenant profile's retention (90 days if none is set), then deleted along with their transcripts and summaries. The check runs hourly.
+
 ### Ring Groups
 
 ![Ring groups](screenshots/tenant-ring-groups.png)

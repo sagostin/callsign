@@ -68,6 +68,10 @@ const sampleCDR = `<?xml version="1.0"?>
     <duration>65</duration>
     <billsec>60</billsec>
     <progresssec>2</progresssec>
+    <progressmsec>1850</progressmsec>
+    <progress_mediamsec>0</progress_mediamsec>
+    <answermsec>5020</answermsec>
+    <rtp_audio_in_mos>4.371</rtp_audio_in_mos>
     <progress_mediasec>1</progress_mediasec>
   </variables>
   <callflow dialplan="XML" profile_index="2">
@@ -143,6 +147,9 @@ func TestHandleXMLCDRResolvesTenantAndTimes(t *testing.T) {
 	}
 	if r.Duration != 65 || r.BillableSec != 60 || r.ProgressSec != 2 || r.ProgressMedia != 1 {
 		t.Errorf("duration/billsec/progress = %d/%d/%d/%d", r.Duration, r.BillableSec, r.ProgressSec, r.ProgressMedia)
+	}
+	if r.PDDMs != 1850 || r.MOS != 4.37 {
+		t.Errorf("pdd/mos = %d/%v, want 1850/4.37", r.PDDMs, r.MOS)
 	}
 	want := func(name string, got *time.Time, us int64) {
 		t.Helper()

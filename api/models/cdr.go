@@ -71,6 +71,10 @@ type CallRecord struct {
 	AccountCode string `json:"account_code" gorm:"index"` // the extension's or number's account code
 	HoldSeconds int    `json:"hold_seconds"`              // time the caller's side had the call on hold
 
+	// Quality
+	PDDMs int     `json:"pdd_ms"` // post-dial delay: start to ringing, early media or answer; 0 unknown
+	MOS   float64 `json:"mos"`    // FreeSWITCH's estimate from the received audio, 1 to 5; 0 unknown
+
 	// Features Used
 	Recorded      bool   `json:"recorded" gorm:"default:false"`
 	RecordingPath string `json:"recording_path,omitempty"`

@@ -27,6 +27,7 @@ var refColumns = map[string]map[string]string{
 	"chat_rooms":               {"created_by_id": "extensions"},
 	"chat_thread_reads":        {"thread_id": "chat_threads", "last_read_id": "chat_messages"},
 	"chat_threads":             {"contact_id": "contacts", "queue_id": "chat_queues", "room_id": "chat_rooms"},
+	"conferences":              {"owner_extension_id": "extensions"},
 	"conference_members":       {"conference_id": "conferences", "extension_id": "extensions"},
 	"conversations":            {"extension_id": "extensions"},
 	"destinations":             {"fax_detect_box_id": "fax_boxes", "sms_provider_id": "messaging_providers"},

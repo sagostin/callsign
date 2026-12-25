@@ -129,9 +129,10 @@
           </td>
           <td class="meta">{{ record.dateTime }}</td>
           <td class="meta">{{ record.tta }}s</td>
-          <td class="meta">{{ record.pdd }}ms</td>
+          <td class="meta">{{ record.pdd ? `${record.pdd}ms` : '—' }}</td>
           <td>
-            <span class="mos-badge" :class="getMOSClass(record.mos)">{{ record.mos }}</span>
+            <span v-if="record.mos" class="mos-badge" :class="getMOSClass(record.mos)">{{ record.mos.toFixed(2) }}</span>
+            <span v-else class="meta">—</span>
           </td>
           <td class="mono">{{ formatDuration(record.duration) }}</td>
           <td>
@@ -247,7 +248,7 @@ async function fetchCDR() {
       destination: r.destination_number || '',
       hasRecording: !!r.recording_path,
       dateTime: formatDateTime(r.start_time),
-      codec: r.codec || 'PCMU/8000',
+      codec: r.codec || '',
       tta: secondsBetween(r.start_time, r.answer_time),
       pdd: r.pdd_ms || 0,
       mos: r.mos || 0,

@@ -64,6 +64,28 @@ func (h *Handler) callerExtension(c *fiber.Ctx, tenantID uint) string {
 	return ""
 }
 
+// callerExtensionID is the id of a plain user's extension (see
+// callerExtension), or 0 if they have none.
+func (h *Handler) callerExtensionID(c *fiber.Ctx, tenantID uint) uint {
+	if id := middleware.GetExtensionID(c); id > 0 {
+		var n int64
+		h.DB.Model(&models.Extension{}).Where("id = ? AND tenant_id = ?", id, tenantID).Count(&n)
+		if n == 0 {
+			return 0
+		}
+		return id
+	}
+	num := h.callerExtension(c, tenantID)
+	if num == "" {
+		return 0
+	}
+	var ext models.Extension
+	if h.DB.Select("id").Where("tenant_id = ? AND extension = ?", tenantID, num).First(&ext).Error != nil {
+		return 0
+	}
+	return ext.ID
+}
+
 // checkChannel returns an error unless uuid is a well-formed channel UUID on
 // a call the scope may control. FreeSWITCH channel variables decide the
 // tenant: the channel's domain must be the tenant's, and for a plain user

@@ -298,19 +298,6 @@ export const conferencesAPI = {
 }
 
 // =====================
-// Conference Profiles API
-// =====================
-export const conferenceProfilesAPI = {
-    list: () => api.get('/conference-profiles'),
-    get: (id) => api.get(`/conference-profiles/${id}`),
-    create: (data) => api.post('/conference-profiles', data),
-    update: (id, data) => api.put(`/conference-profiles/${id}`, data),
-    delete: (id) => api.delete(`/conference-profiles/${id}`),
-    // View XML configuration for a profile
-    getXmlConfig: (id) => api.get(`/conference-profiles/${id}/xml`),
-}
-
-// =====================
 // IVR API
 // =====================
 export const ivrAPI = {
@@ -1055,6 +1042,7 @@ export const tenantMediaAPI = {
     deleteSound: (path) => api.delete('/media/sounds', { params: { path } }),
 
     listMusic: () => api.get('/media/music'),
+    holdMusicChoices: () => api.get('/media/music/streams'),
     uploadMusic: (formData) => api.post('/media/music', formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
     }),

@@ -74,7 +74,7 @@ func newLimitsFixture(t *testing.T) *limitsFixture {
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
 		tid, _ := strconv.Atoi(c.Get("X-Test-Tenant"))
-		c.Locals("claims", &middleware.Claims{UserID: 1})
+		c.Locals("claims", &middleware.Claims{UserID: 1, Role: models.RoleTenantAdmin})
 		c.Locals("role", models.RoleTenantAdmin)
 		c.Locals("tenant_id", uint(tid))
 		return c.Next()

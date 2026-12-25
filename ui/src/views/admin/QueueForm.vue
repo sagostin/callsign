@@ -80,7 +80,7 @@
       </FormField>
       <FormField label="Music on hold" for="q-moh">
         <select id="q-moh" v-model="form.moh_sound" class="input-field">
-          <option value="">System default</option>
+          <option value="">Default ({{ mohDefault }})</option>
           <option v-for="m in mohOptions" :key="m.value" :value="m.value">{{ m.label }}</option>
           <option v-if="form.moh_sound && !mohOptions.some(m => m.value === form.moh_sound)" :value="form.moh_sound">{{ form.moh_sound }}</option>
         </select>
@@ -129,7 +129,7 @@
 import { defaultDestType } from '@/services/modules'
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { queuesAPI, extensionsAPI, mohAPI } from '../../services/api'
+import { queuesAPI, extensionsAPI, tenantMediaAPI } from '../../services/api'
 import DestinationPicker from '../../components/common/DestinationPicker.vue'
 import FormPage from '../../components/forms/FormPage.vue'
 import FormSection from '../../components/forms/FormSection.vue'
@@ -288,11 +288,12 @@ const saveQueue = async () => {
 
 // Music on hold: the silence stream and the tenant's hold-music recordings.
 const mohOptions = ref([{ value: 'silence_stream://-1', label: 'Silence' }])
+const mohDefault = ref('server music')
 const loadMOH = async () => {
   try {
-    const res = await mohAPI.list()
-    const tenant = (res.data || []).filter(r => r.file_path).map(r => ({ value: r.file_path, label: r.name || r.file_path }))
-    mohOptions.value = [...mohOptions.value, ...tenant]
+    const res = await tenantMediaAPI.holdMusicChoices()
+    mohOptions.value = res.data || mohOptions.value
+    if (res._meta?.default_label) mohDefault.value = res._meta.default_label.toLowerCase()
   } catch { /* the default stays available */ }
 }
 

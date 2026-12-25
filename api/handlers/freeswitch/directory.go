@@ -410,21 +410,40 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 	b.WriteString("\n")
 
 	// User entry with cacheable attribute for FreeSWITCH caching
-	b.WriteString(fmt.Sprintf(`            <user id="%s" cacheable="60000">`, xmlEscape(ext.Extension)))
+	alias := strings.TrimSpace(ext.NumberAlias)
+	if alias == ext.Extension {
+		alias = ""
+	}
+	if alias != "" {
+		b.WriteString(fmt.Sprintf(`            <user id="%s" number-alias="%s" cacheable="60000">`, xmlEscape(ext.Extension), xmlEscape(alias)))
+	} else {
+		b.WriteString(fmt.Sprintf(`            <user id="%s" cacheable="60000">`, xmlEscape(ext.Extension)))
+	}
 	b.WriteString("\n")
 
 	// User params
 	b.WriteString(`              <params>`)
 	b.WriteString("\n")
 
-	// Use a1-hash for secure password transmission
-	a1Hash := generateA1Hash(ext.Extension, req.Domain, ext.Password)
+	// Use a1-hash for secure password transmission. The digest is over the
+	// user name the phone signs in with, so a phone using the number alias
+	// needs the hash of the alias.
+	authUser := ext.Extension
+	if alias != "" && req.User == alias {
+		authUser = alias
+	}
+	a1Hash := generateA1Hash(authUser, req.Domain, ext.Password)
 	b.WriteString(fmt.Sprintf(`                <param name="a1-hash" value="%s"/>`, a1Hash))
 	b.WriteString("\n")
 
 	// Ring every endpoint the extension has (devices with a line for it,
-	// softphones, apps), not only phones registered as the extension itself.
-	if endpoints, err := models.ExtensionEndpoints(h.DB, ext); err != nil {
+	// softphones, apps, phones registered as its number alias), not only
+	// phones registered as the extension itself.
+	endpoints, err := models.ExtensionEndpoints(h.DB, ext)
+	if err == nil && alias != "" {
+		endpoints = append(endpoints, models.Endpoint{RegistrationUser: alias, Kind: models.EndpointKindDesk, Label: "number alias"})
+	}
+	if err != nil {
 		log.Warnf("Endpoints for %s@%s: %v", ext.Extension, req.Domain, err)
 	} else if len(endpoints) > 0 {
 		b.WriteString(fmt.Sprintf(`                <param name="dial-string" value="%s"/>`,
@@ -497,9 +516,14 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 	h.writeTollAllow(&b, ext)
 	writeFaxLine(&b, ext)
 
-	// Hold music
-	if ext.HoldMusic != "" {
-		b.WriteString(fmt.Sprintf(`                <variable name="hold_music" value="%s"/>`, xmlEscape(ext.HoldMusic)))
+	// Hold music: the extension's own, else the tenant's uploaded music,
+	// else the SIP profile's (the server's).
+	holdMusic := ext.HoldMusic
+	if holdMusic == "" {
+		holdMusic = models.TenantHoldMusic(ext.TenantID)
+	}
+	if holdMusic != "" {
+		b.WriteString(fmt.Sprintf(`                <variable name="hold_music" value="%s"/>`, xmlEscape(holdMusic)))
 		b.WriteString("\n")
 	}
 

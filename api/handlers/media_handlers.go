@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"callsign/middleware"
+	"callsign/models"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -518,6 +519,68 @@ func (h *Handler) ListTenantMusic(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": systemTree.Children})
 }
 
+// refreshTenantMusic makes FreeSWITCH play a tenant's music as it now is.
+// local_stream reads its config only at load, so a new stream is started
+// (FreeSWITCH fetches its folder from local_stream.conf), an existing one
+// rescans its files, and one whose last file went is stopped. Extensions'
+// hold music may change too, so the directory cache is flushed.
+func (h *Handler) refreshTenantMusic(tenantID uint, before []models.MusicStream) {
+	h.flushXMLCache()
+	if !fsConnected(h) {
+		return
+	}
+	names := func(streams []models.MusicStream) map[string]bool {
+		out := map[string]bool{}
+		for _, st := range streams {
+			out[st.Name] = true
+			for _, r := range st.StreamRates() {
+				out[fmt.Sprintf("%s/%d", st.Name, r)] = true
+			}
+		}
+		return out
+	}
+	old, now := names(before), names(models.TenantMusicStreams(tenantID))
+	go func() {
+		for n := range now {
+			h.sofiaAPI("local_stream start " + n)
+			h.sofiaAPI("local_stream reload " + n)
+		}
+		for n := range old {
+			if !now[n] {
+				h.sofiaAPI("local_stream stop " + n)
+			}
+		}
+	}()
+}
+
+// ListHoldMusicChoices lists what a tenant's queues, conferences and
+// extensions can hold callers to: silence, the server's music, and the
+// tenant's own uploads. "" (the default) is the tenant's music when it has
+// some, else the server's; default_label says which.
+func (h *Handler) ListHoldMusicChoices(c *fiber.Ctx) error {
+	tenantID := middleware.GetScopedTenantID(c)
+	if tenantID == 0 {
+		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Tenant context required"})
+	}
+	type choice struct {
+		Value string `json:"value"`
+		Label string `json:"label"`
+	}
+	choices := []choice{{Value: "silence_stream://-1", Label: "Silence"}}
+	for _, st := range models.SystemMusicStreams() {
+		choices = append(choices, choice{Value: st.Value, Label: st.Label})
+	}
+	own := models.TenantMusicStreams(tenantID)
+	for _, st := range own {
+		choices = append(choices, choice{Value: st.Value, Label: st.Label})
+	}
+	def := "Server music"
+	if len(own) > 0 {
+		def = "Your music"
+	}
+	return c.JSON(fiber.Map{"data": choices, "default_label": def})
+}
+
 // UploadTenantMusic handles uploading a music file to a specific rate directory for a tenant
 func (h *Handler) UploadTenantMusic(c *fiber.Ctx) error {
 	tenantID := middleware.GetScopedTenantID(c)
@@ -525,6 +588,7 @@ func (h *Handler) UploadTenantMusic(c *fiber.Ctx) error {
 		h.logWarn("MEDIA", "UploadTenantMusic: Tenant context required", h.reqFields(c, nil))
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Tenant context required"})
 	}
+	before := models.TenantMusicStreams(tenantID)
 
 	// Rate folder (e.g., "8000", "16000", "32000", "48000")
 	rate := c.FormValue("rate")
@@ -584,6 +648,11 @@ func (h *Handler) UploadTenantMusic(c *fiber.Ctx) error {
 		h.logError("MEDIA", "UploadTenantMusic: Failed to save file", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save file"})
 	}
+	if err := out.Close(); err != nil {
+		h.logError("MEDIA", "UploadTenantMusic: Failed to save file", h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save file"})
+	}
+	h.refreshTenantMusic(tenantID, before)
 
 	resultPath := filepath.Join(rate, finalFilename)
 	if folder != "" {
@@ -600,6 +669,7 @@ func (h *Handler) DeleteTenantMusic(c *fiber.Ctx) error {
 		h.logWarn("MEDIA", "DeleteTenantMusic: Tenant context required", h.reqFields(c, nil))
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Tenant context required"})
 	}
+	before := models.TenantMusicStreams(tenantID)
 
 	// Path relative to music/tenant root (e.g. "8000/music.wav")
 	targetPath := c.Query("path")
@@ -625,6 +695,7 @@ func (h *Handler) DeleteTenantMusic(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete file"})
 	}
 
+	h.refreshTenantMusic(tenantID, before)
 	return c.JSON(fiber.Map{"message": "File deleted"})
 }
 

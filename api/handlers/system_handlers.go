@@ -757,6 +757,30 @@ func (h *Handler) DeleteGateway(c *fiber.Ctx) error {
 }
 
 // GetGatewayStatus returns live gateway status from FreeSWITCH
+// RestartGateway drops a gateway's registration and calls, then loads it
+// again from the current settings: killgw, then a rescan of its profile.
+func (h *Handler) RestartGateway(c *fiber.Ctx) error {
+	var gw models.Gateway
+	if err := h.DB.First(&gw, c.Params("id")).Error; err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Gateway not found"})
+	}
+	ref := &gatewayRef{Name: gw.GatewayName, Profile: profileOrDefault(gw.ProfileName)}
+	if err := validSofiaName("gateway", ref.Name); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err := validSofiaName("profile", ref.Profile); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if !fsConnected(h) {
+		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "FreeSWITCH ESL not connected"})
+	}
+	if !gw.Enabled {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "The gateway is turned off; turn it on to load it"})
+	}
+	h.applyGatewayChange(ref, ref)
+	return c.JSON(fiber.Map{"message": "Gateway restarting", "data": fiber.Map{"gateway": ref.Name, "profile": ref.Profile}})
+}
+
 func (h *Handler) GetGatewayStatus(c *fiber.Ctx) error {
 	// Get all gateways from the database
 	var gateways []models.Gateway
@@ -764,9 +788,7 @@ func (h *Handler) GetGatewayStatus(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve gateways"})
 	}
 
-	// Get ESL client from context if available
-	eslClient := c.Locals("esl_client")
-	if eslClient == nil {
+	if !fsConnected(h) {
 		// Return basic status from database if ESL not available
 		statusMap := make(map[string]interface{})
 		for _, gw := range gateways {
