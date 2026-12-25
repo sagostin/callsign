@@ -356,6 +356,10 @@ func main() {
 			} else if n > 0 {
 				log.Infof("Session retention: deleted %d ended sign-in sessions", n)
 			}
+			// Single sign-ins never finished (abandoned at the provider).
+			if _, err := models.PurgeSSOSignIns(db, time.Now()); err != nil {
+				log.Errorf("SSO sign-in retention: %v", err)
+			}
 		}
 		purge()
 		for range time.Tick(time.Hour) {

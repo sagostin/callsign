@@ -82,6 +82,10 @@
           <ShieldIcon class="nav-icon" />
           <span>SSL & Security</span>
         </div>
+        <div class="nav-item" :class="{ active: activeSection === 'sso' }" @click="activeSection = 'sso'">
+          <KeyRoundIcon class="nav-icon" />
+          <span>Single sign-on</span>
+        </div>
         <div class="nav-item" :class="{ active: activeSection === 'limits' }" @click="activeSection = 'limits'">
           <GaugeIcon class="nav-icon" />
           <span>Usage & Limits</span>
@@ -496,6 +500,13 @@
       </div>
 
       <!-- SECURITY -->
+      <div v-if="activeSection === 'sso'" class="settings-panel">
+        <div class="panel-header">
+          <h3>Single sign-on</h3>
+        </div>
+        <SignInProviders scope="tenant" />
+      </div>
+
       <div v-if="activeSection === 'security'" class="settings-panel">
         <div class="panel-header">
           <h3>SSL & Security</h3>
@@ -631,6 +642,7 @@ import SummaryTemplates from '@/components/settings/SummaryTemplates.vue'
 import SpeechProviders from '@/views/system/SpeechProviders.vue'
 import LanguageModels from '@/views/system/LanguageModels.vue'
 import ApiKeys from '@/components/settings/ApiKeys.vue'
+import SignInProviders from '@/components/settings/SignInProviders.vue'
 import Integrations from '@/components/settings/Integrations.vue'
 import Texting from '@/components/settings/Texting.vue'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'

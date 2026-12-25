@@ -179,6 +179,10 @@ export const authAPI = {
 
     // Two-step sign-in
     verifyMfa: (challenge, code) => api.post('/auth/mfa/verify', { challenge, code }),
+    // Single sign-on: the providers for this domain, and trading the
+    // callback's one-time code for the session
+    ssoOptions: (domain) => api.get('/auth/sso/options', { params: { domain } }),
+    ssoExchange: (code) => api.post('/auth/sso/exchange', { code }),
     mfa: () => api.get('/auth/mfa'),
     startTotp: (password) => api.post('/auth/mfa/totp', { password }),
     confirmTotp: (id, code) => api.post(`/auth/mfa/totp/${id}/confirm`, { code }),
@@ -760,6 +764,11 @@ export const tenantSettingsAPI = {
     update: (data) => api.put('/tenant/settings', data),
     // Issue a new provisioning secret; answers { provisioning_secret }
     regenerateProvisioningSecret: () => api.post('/tenant/provisioning-secret'),
+    // Single sign-on providers
+    listSSOProviders: () => api.get('/tenant/sso-providers'),
+    createSSOProvider: (data) => api.post('/tenant/sso-providers', data),
+    updateSSOProvider: (id, data) => api.put(`/tenant/sso-providers/${id}`, data),
+    deleteSSOProvider: (id) => api.delete(`/tenant/sso-providers/${id}`),
 
     // Branding
     getBranding: () => api.get('/tenant/branding'),
@@ -851,6 +860,11 @@ export const tenantSettingsAPI = {
 // System Admin API
 // =====================
 export const systemAPI = {
+    // The system's single sign-on provider, for system admins
+    listSSOProviders: () => api.get('/system/sso-providers'),
+    createSSOProvider: (data) => api.post('/system/sso-providers', data),
+    updateSSOProvider: (id, data) => api.put(`/system/sso-providers/${id}`, data),
+    deleteSSOProvider: (id) => api.delete(`/system/sso-providers/${id}`),
     // Tenants
     listTenants: (params) => api.get('/system/tenants', { params }),
     getTenant: (id) => api.get(`/system/tenants/${id}`),

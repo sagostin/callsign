@@ -1,6 +1,6 @@
 # Two-factor sign-in and single sign-on — 2026-12-25
 
-**Status:** design, with steps S1 (sessions), S2 (authenticator codes) and S3 (requiring 2FA) built on 2026-12-25. This is the SSO/2FA item of `FEATURE_PARITY_PLAN.md` step 10 (beyond parity).
+**Status:** design, with steps S1 (sessions), S2 (authenticator codes), S3 (requiring 2FA) and S4 (OIDC sign-in) built on 2026-12-25. This is the SSO/2FA item of `FEATURE_PARITY_PLAN.md` step 10 (beyond parity).
 
 ## 0. Summary
 
@@ -230,6 +230,26 @@ The recommendation is option 1, in the API, so the secret never needs to reach a
    >   - A sole system admin who loses their phone and codes has no way back in except the database; break-glass is part of S5.
    >   - Not yet checked in the browser on the test stack.
 4. **S4. OIDC sign-in:** identity providers, the code flow with PKCE, ID token checks, account matching and creation, and group-to-role mapping. Checked against the current Entra ID, Google and Okta documentation.
+   > **Built 2026-12-25** (`models/identity_provider.go`, `utils/oidc`, `handlers/sso.go`; UI: `components/settings/SignInProviders.vue`, the buttons on `AdminLogin.vue`).
+   >
+   > What it does:
+   >   - **Providers:** Tenant Settings → Single sign-on, and System Settings → Single sign-on for system admins. A provider has a type (Entra ID, Google Workspace, Okta, other), a button name, the issuer, client ID and secret (sealed, never sent back), allowed email domains, and on/off. Saving fetches the provider's configuration, so a wrong issuer is caught then. The page shows the redirect URI to register.
+   >   - **The flow** is as designed: PKCE (S256), state and nonce kept 10 minutes as hashes in `SSOSignIn` (so it works across API instances), the code traded from the server, and a one-time code in the URL fragment that the page trades for the session within 2 minutes. Each state and code works once.
+   >   - **The ID token:** RS256 or ES256 against the provider's keys, which are fetched again (no more than every 10 seconds) when a token names a key that's new; `iss`, `aud`, `azp`, `exp`, `iat` with a minute's leeway, `nonce` and `sub`. `email_verified: false` is refused. The token isn't stored.
+   >   - **Accounts:** linked by provider and `sub` (`UserIdentity`), matched by email the first time. A tenant's provider reaches only that tenant's admins; the system's only system admins. A second person at the provider can't take an account that's already linked.
+   >   - **Roles from groups** (tenant providers, off unless admin groups are set): a member of an admin group is a tenant admin, anyone else a user, updated at each sign-in. A role change ends the person's other sessions.
+   >   - **Two-step:** a provider whose `amr` includes `mfa` or `otp` starts an `sso+mfa` session, which also meets the S3 requirement. Otherwise an account with CallSign two-step sign-in enters its code next (`sso+totp`, `sso+recovery`), and one that must set it up gets a setup-only session.
+   >   - **Provider details:** Entra's shared issuers (with `{tenantid}`) are refused, so the issuer names one directory, and its `preferred_username` stands in for a missing email. Google accounts must have `hd` in the allowed domains, so a personal Google account using a work address can't sign in. The token request uses `client_secret_basic`, or `client_secret_post` when that's all the provider lists.
+   >   - Every refusal is audited with the reason; successful sign-ins are audited as before, with the method.
+   >
+   > Different from the design:
+   >   - **Admins only.** SSO is on the admin sign-in page and signs in system and tenant admins. A user account's token carries no extension, so a plain user would have nothing to open; the phone portal keeps its own sign-in. "Create on first sign-in" creates only people the admin groups make tenant admins.
+   >   - The provider quirks are from what's known of Entra ID, Google and Okta, not checked against their documentation today.
+   >
+   > Not yet:
+   >   - S5 (SSO only, break-glass admins, refusing password reset).
+   >   - SSO for the phone portal, which would link a person to their extension.
+   >   - Not checked against a real provider, or in the browser on the test stack.
 5. **S5. SSO only:** the password sign-in setting, break-glass admins, and refusing password reset.
 
 Each step is tested in Go, against stand-ins where a provider is involved (an httptest OIDC provider with its own keys). Each is then checked in the browser on the test stack, once Docker works again.

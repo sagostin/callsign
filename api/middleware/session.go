@@ -80,7 +80,9 @@ func (a *AuthMiddleware) StartSession(c *fiber.Ctx, user *models.User, ext *mode
 	}
 	// A password sign-in to an account that must have two-step sign-in and
 	// has none yet can only set it up.
-	s.SetupOnly = method == models.SessionPassword && models.NeedsTwoStepSetup(a.DB, user, ext)
+	// A provider that checked a second factor (sso+mfa) meets the
+	// requirement; a plain password or provider sign-in doesn't.
+	s.SetupOnly = (method == models.SessionPassword || method == models.SessionSSO) && models.NeedsTwoStepSetup(a.DB, user, ext)
 	if c != nil {
 		s.IP = c.IP()
 		s.UserAgent = truncate(string(c.Request().Header.UserAgent()), 300)

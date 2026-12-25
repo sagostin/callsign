@@ -95,6 +95,12 @@ function adminLogin(username, password) {
     return signIn(() => authAPI.adminLogin(username, password, domain), finishUserSignIn, 'user')
 }
 
+// ssoSignIn finishes a single sign-on: the callback's one-time code for the
+// session (or, for an account with two-step sign-in, a challenge).
+function ssoSignIn(code) {
+    return signIn(() => authAPI.ssoExchange(code), finishUserSignIn, 'user')
+}
+
 // verifyMfa is the second step: a code from the app or a recovery code.
 function verifyMfa(challenge, code, kind) {
     const finish = kind === 'extension' ? finishExtensionSignIn : finishUserSignIn
@@ -223,6 +229,7 @@ export const useAuth = () => ({
     permissions,
     login,
     adminLogin,
+    ssoSignIn,
     verifyMfa,
     logout,
     refreshProfile,

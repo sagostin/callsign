@@ -203,6 +203,12 @@ func (r *Router) Init() {
 	auth.Post("/refresh", r.Handler.RefreshToken)
 	// The second step of signing in: the challenge is the credential.
 	auth.Post("/mfa/verify", r.Handler.VerifyMFA)
+	// Single sign-on: the browser goes to the provider and back; the page
+	// then trades a one-time code for the session.
+	auth.Get("/sso/options", r.Handler.SSOOptions)
+	auth.Get("/sso/callback", r.Handler.SSOCallback)
+	auth.Get("/sso/:id/start", r.Handler.StartSSO)
+	auth.Post("/sso/exchange", r.Handler.ExchangeSSO)
 
 	// Public WebSocket routes (auth handled inside handler via first message)
 	api.Get("/system/console", r.Handler.FreeSwitchConsole)
@@ -338,6 +344,10 @@ func (r *Router) Init() {
 	tenant.Get("/settings", r.Handler.GetTenantSettings)
 	tenant.Put("/settings", r.Handler.UpdateTenantSettings)
 	tenant.Post("/provisioning-secret", r.Handler.RegenerateProvisioningSecret)
+	tenant.Get("/sso-providers", r.Handler.ListIdentityProviders)
+	tenant.Post("/sso-providers", r.Handler.CreateIdentityProvider)
+	tenant.Put("/sso-providers/:id", r.Handler.UpdateIdentityProvider)
+	tenant.Delete("/sso-providers/:id", r.Handler.DeleteIdentityProvider)
 	tenant.Get("/branding", r.Handler.GetTenantBranding)
 	tenant.Put("/branding", r.Handler.UpdateTenantBranding)
 	tenant.Get("/smtp", r.Handler.GetTenantSMTP)
@@ -921,6 +931,12 @@ func (r *Router) Init() {
 	// System admin routes
 	system := protected.Group("/system")
 	system.Use(r.Auth.RequireSystemAdmin())
+
+	// The system's single sign-on provider, for system admins
+	system.Get("/sso-providers", r.Handler.ListIdentityProviders)
+	system.Post("/sso-providers", r.Handler.CreateIdentityProvider)
+	system.Put("/sso-providers/:id", r.Handler.UpdateIdentityProvider)
+	system.Delete("/sso-providers/:id", r.Handler.DeleteIdentityProvider)
 
 	// System-wide email templates, which tenants inherit
 	sysEmail := system.Group("/email-templates", r.Handler.SystemEmailScope)
