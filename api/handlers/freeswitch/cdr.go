@@ -156,6 +156,12 @@ func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
 
 	// Convert to CallRecord
 	record := h.xmlToCallRecord(xmlCDR)
+	if record.TenantID != 0 && record.Extension != "" {
+		var ext models.Extension
+		if h.DB.Select("id").Where("tenant_id = ? AND extension = ?", record.TenantID, record.Extension).First(&ext).Error == nil {
+			record.ExtensionID = ext.ID
+		}
+	}
 
 	// mod_xml_cdr retries when a post fails or times out, so the same call
 	// can arrive twice: acknowledge a duplicate instead of failing on the
@@ -444,8 +450,18 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 		RecordingPath:     urlDecode(vars.RecordPath),
 		Queue:             queue,
 		QueueName:         urlDecode(vars.CallcenterQueue),
-		Extension:         urlDecode(vars.Extension),
+		Extension:         recordExtension(vars),
 	}
+}
+
+// recordExtension is the extension the call belongs to. A browser or app
+// client signs in under its own SIP name (web_1001_…), and carries the
+// extension it belongs to as linked_extension.
+func recordExtension(vars XMLVariables) string {
+	if linked := urlDecode(vars.LinkedExtension); linked != "" {
+		return linked
+	}
+	return urlDecode(vars.Extension)
 }
 
 // urlDecode decodes a CDR variable. FreeSWITCH encodes them with %XX
@@ -641,8 +657,10 @@ func postDialDelay(vars XMLVariables) int {
 
 // parseMOS reads FreeSWITCH's MOS (1 to 5); anything else is 0 (unknown).
 func parseMOS(v string) float64 {
+	// FreeSWITCH writes "nan" for a call with no audio: ParseFloat takes
+	// it, and NaN fails every comparison, so test for the range instead.
 	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	if err != nil || f < 1 || f > 5 {
+	if err != nil || !(f >= 1 && f <= 5) {
 		return 0
 	}
 	return math.Round(f*100) / 100

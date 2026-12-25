@@ -170,6 +170,7 @@ import {
 } from 'lucide-vue-next'
 import { extensionPortalAPI, contactsAPI, recordingsAPI } from '../../services/api'
 import { useClickToCall } from '../../composables/useClickToCall'
+import { useAuth } from '@/services/auth'
 
 const router = useRouter()
 const { ringMyPhone, ringing } = useClickToCall()
@@ -194,16 +195,23 @@ const formatCallRecord = (record) => {
   else if (dt.toDateString() === yesterday.toDateString()) dateGroup = 'yesterday'
   else if (dt > weekAgo) dateGroup = 'week'
 
-  const durationSec = record.duration || record.billsec || 0
+  // Talk time, not ringing time.
+  const durationSec = record.billable_sec || 0
   const mins = Math.floor(durationSec / 60)
   const secs = durationSec % 60
   const durationStr = durationSec > 0 ? `${mins}m ${secs}s` : null
 
+  // Calls between extensions are stored as "local", so which way a call
+  // went is worked out from this extension: did it place the call or get it?
+  const me = useAuth().state.user?.extension
+  const made = record.direction === 'outbound' || (!!me && record.caller_id_number === me)
+  const type = made ? 'outbound' : (!record.answer_time ? 'missed' : 'inbound')
+
   return {
     id: record.id || record.uuid,
-    type: record.direction || (record.missed ? 'missed' : 'inbound'),
-    name: record.caller_id_name || record.contact_name || null,
-    number: record.caller_id_number || record.src || record.dst,
+    type,
+    name: made ? null : (record.caller_id_name && record.caller_id_name !== record.caller_id_number ? record.caller_id_name : null),
+    number: (made ? record.destination_number : record.caller_id_number) || '',
     time: dt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
     duration: durationStr,
     date: dateGroup,

@@ -51,7 +51,10 @@ export function useSipService() {
     audioMode: AudioMode.SOFTPHONE,
     boundDevice: null,
     registeredDevices: [],
-    error: null
+    error: null,
+    // Why the last call failed or ended early, for the dialer to show;
+    // it clears it once shown.
+    callError: null
   })
 
   // Current call info
@@ -129,7 +132,8 @@ export function useSipService() {
       const data = res.data || res.data?.data || {}
 
       if (data.wss_url) config.server = data.wss_url
-      if (data.sip_domain) config.domain = data.sip_domain
+      // Keep the domain from sign-in: it's the extension's tenant's.
+      if (data.sip_domain && !config.domain) config.domain = data.sip_domain
       if (data.stun_servers?.length) config.stunServers = data.stun_servers
       if (data.turn_servers?.length) config.turnServers = data.turn_servers
 
@@ -278,8 +282,64 @@ export function useSipService() {
   }
 
   // ============================================
+  // CALL FAILURE MESSAGES
+  // ============================================
+
+  // callRefused is what to tell someone whose call the far end refused.
+  function callRefused(code) {
+    switch (code) {
+      case 404: case 484: case 604: return "That number doesn't exist."
+      case 480: return "Nobody's available on that number right now."
+      case 486: case 600: return 'The line is busy.'
+      case 487: return null // they hung up themselves
+      case 403: return "You're not allowed to call that number."
+      case 488: case 606: return "The call couldn't connect: no audio path could be agreed. Your network may be blocking it."
+      case 503: return 'The phone system is busy. Try again in a moment.'
+      default: return code >= 400 ? `The call couldn't be connected (${code}).` : null
+    }
+  }
+
+  // mediaError explains a microphone the browser couldn't open.
+  function mediaError(error) {
+    switch (error?.name) {
+      case 'NotAllowedError': case 'SecurityError':
+        return 'Allow microphone access in your browser to make and answer calls.'
+      case 'NotFoundError': case 'OverconstrainedError':
+        return 'No microphone found. Plug one in and try again.'
+      case 'NotReadableError':
+        return 'Your microphone is in use by another app.'
+      default:
+        return error?.message || "The call couldn't be started."
+    }
+  }
+
+  // watchMedia ends a call whose audio can't get through (the media
+  // connection failed), rather than showing it as connected in silence.
+  function watchMedia(currentSession) {
+    const pc = currentSession.sessionDescriptionHandler?.peerConnection
+    if (!pc) return
+    pc.addEventListener('connectionstatechange', () => {
+      if (pc.connectionState !== 'failed' || session !== currentSession) return
+      console.warn('[SIP] Media connection failed; ending the call')
+      state.callError = "The call connected but no audio could get through, so it was ended. Your network may be blocking it."
+      hangup()
+    })
+  }
+
+  // ============================================
   // CONNECTION MANAGEMENT
   // ============================================
+
+  // retire stops an old user agent before a new one replaces it, so its
+  // registerer's events can't change the state any more.
+  function retire() {
+    const oldUA = userAgent
+    userAgent = null
+    registerer = null
+    if (oldUA) {
+      oldUA.stop().catch(() => {})
+    }
+  }
 
   /**
    * Connect to SIP server and register
@@ -341,6 +401,9 @@ export function useSipService() {
         }
       }
 
+      // A reconnect replaces the user agent: stop the old one first.
+      retire()
+
       // Create SIP.js UserAgent
       const uri = UserAgent.makeURI(`sip:${sipUser}@${config.domain}`)
       if (!uri) {
@@ -369,12 +432,15 @@ export function useSipService() {
       }
 
       // Listen for transport state changes
+      const ua = userAgent
       userAgent.transport.onConnect = () => {
+        if (ua !== userAgent) return
         console.log('[SIP] Transport connected')
         state.connectionState = SipState.CONNECTED
       }
 
       userAgent.transport.onDisconnect = (error) => {
+        if (ua !== userAgent) return // a retired user agent
         console.log('[SIP] Transport disconnected', error)
         if (state.connectionState !== SipState.CONNECTING) {
           state.connectionState = SipState.DISCONNECTED
@@ -394,12 +460,14 @@ export function useSipService() {
       await userAgent.start()
 
       // Register with FreeSWITCH
-      registerer = new Registerer(userAgent, {
+      const reg = new Registerer(userAgent, {
         expires: 300,
         extraHeaders: []
       })
+      registerer = reg
 
-      registerer.stateChange.addListener((registererState) => {
+      reg.stateChange.addListener((registererState) => {
+        if (reg !== registerer) return // a retired registerer
         console.log('[SIP] Registerer state:', registererState)
         switch (registererState) {
           case RegistererState.Registered:
@@ -417,7 +485,7 @@ export function useSipService() {
         }
       })
 
-      await registerer.register()
+      await reg.register()
 
       console.log('[SIP] Connected and registered')
       return true
@@ -570,6 +638,7 @@ export function useSipService() {
           currentCall.startTime = new Date()
           startDurationTimer()
           attachRemoteMedia(currentSession)
+          watchMedia(currentSession)
           stopRingtone()
           break
 
@@ -638,15 +707,22 @@ export function useSipService() {
       // Listen for state changes
       setupSessionStateListener(session)
 
-      // Send the INVITE
-      await session.invite()
+      // Send the INVITE; a refusal says why.
+      await session.invite({
+        requestDelegate: {
+          onReject: (response) => {
+            const why = callRefused(response.message.statusCode)
+            if (why) state.callError = why
+          }
+        }
+      })
 
       return true
 
     } catch (error) {
       console.error('[SIP] Call failed:', error)
       state.callState = CallState.IDLE
-      state.error = error.message
+      state.error = mediaError(error)
       session = null
       return false
     }
@@ -676,7 +752,7 @@ export function useSipService() {
       return true
     } catch (error) {
       console.error('[SIP] Answer failed:', error)
-      state.error = error.message
+      state.error = mediaError(error)
       return false
     }
   }

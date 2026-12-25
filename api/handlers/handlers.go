@@ -515,21 +515,30 @@ type ExtensionLoginRequest struct {
 }
 
 // ExtensionLogin authenticates an extension user and returns a JWT + SIP credentials
+// extensionAddressHint is what to type when the portal's address doesn't
+// name the tenant.
+const extensionAddressHint = "Sign in with your extension's full address, like 1001@your-company.example"
+
 func (h *Handler) ExtensionLogin(c *fiber.Ctx) error {
 	var req ExtensionLoginRequest
 	if err := c.BodyParser(&req); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
 
+	// The extension's own address, 1001@example.com, names the tenant. So
+	// does the portal's address when it's the tenant's domain; a shared
+	// portal address (or a local one) doesn't.
+	typed := false
+	if ext, dom, ok := strings.Cut(strings.TrimSpace(req.Extension), "@"); ok {
+		req.Extension, req.Domain, typed = strings.TrimSpace(ext), strings.ToLower(strings.TrimSpace(dom)), true
+	}
 	if req.Extension == "" || req.Password == "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Extension and password are required"})
 	}
 
-	// Resolve tenant from the connected domain
 	domain := h.resolveTenantDomain(c, req.Domain)
 	if domain == "" {
-		// Extension login always requires a tenant context
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Tenant domain is required for extension login"})
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": extensionAddressHint, "code": "domain_required"})
 	}
 
 	account := middleware.AccountKey("extension", domain, req.Extension)
@@ -540,6 +549,10 @@ func (h *Handler) ExtensionLogin(c *fiber.Ctx) error {
 	if err := h.DB.Where("domain = ? AND enabled = true", domain).First(&tenant).Error; err != nil {
 		log.WithField("domain", domain).Debug("ExtensionLogin: tenant not found for domain")
 		h.signInFailed(c, account, req.Extension, 0)
+		if !typed {
+			// The portal's address isn't a tenant's: they need to say which.
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": extensionAddressHint, "code": "domain_required"})
+		}
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid credentials"})
 	}
 

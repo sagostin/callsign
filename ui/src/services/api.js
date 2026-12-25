@@ -1149,8 +1149,11 @@ export const extensionPortalAPI = {
     getSettings: () => api.get('/extension/portal/settings'),
     updateSettings: (data) => api.put('/extension/portal/settings', data),
     changePassword: (current, newPass) => api.put('/extension/portal/password', { current_password: current, new_password: newPass }),
+    // The extension's own contacts (editable) and the company's shared ones
     getContacts: () => api.get('/extension/portal/contacts'),
     createContact: (data) => api.post('/extension/portal/contacts', data),
+    updateContact: (id, data) => api.put(`/extension/portal/contacts/${id}`, data),
+    deleteContact: (id) => api.delete(`/extension/portal/contacts/${id}`),
     getWebRTCConfig: () => api.get('/extension/portal/webrtc-config'),
 }
 
