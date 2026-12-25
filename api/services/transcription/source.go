@@ -177,6 +177,11 @@ func (s *recordingSource) autoOK(db *gorm.DB) bool {
 	if s.r.IsConfidential {
 		return false
 	}
+	// A call transcribed live isn't billed for a second pass; someone can
+	// still ask for one.
+	if _, live := models.LiveTranscriptFor(db, s.r.TenantID, s.r.CallUUID); live {
+		return false
+	}
 	var ext *models.Extension
 	if s.r.ExtensionID != nil {
 		var e models.Extension

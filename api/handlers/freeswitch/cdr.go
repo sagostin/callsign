@@ -540,6 +540,8 @@ func completeCallRecordings(db *gorm.DB, cdr *models.CallRecord) {
 // transcribeRecording queues a finished recording for automatic
 // transcription, when the tenant has it on for this call.
 func transcribeRecording(db *gorm.DB, rec *models.CallRecording) {
+	// A live transcript of the call goes with its recording from now on.
+	models.LinkLiveTranscript(db, rec)
 	if _, err := transcription.Enqueue(db, transcription.Request{TenantID: rec.TenantID,
 		SourceType: models.AISourceRecording, SourceID: rec.ID, Trigger: models.AITriggerAutomatic}); err != nil {
 		log.WithError(err).WithField("recording", rec.ID).Warn("CDR: couldn't queue the recording's transcript")

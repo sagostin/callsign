@@ -27,6 +27,9 @@
         </p>
         <p v-else-if="tr.status === 'skipped' && tr.error" class="rt-state">No transcript: {{ tr.error }}</p>
         <p v-if="askError" class="rt-state rt-failed" role="alert">{{ askError }}</p>
+        <p v-if="hasText && tr.source === 'live'" class="rt-state">
+          Transcribed live during the call, so times are close but not exact. Transcribe again for a pass over the whole recording.
+        </p>
 
         <ol v-if="hasText" class="rt-lines">
           <li v-for="(line, i) in tr.lines" :key="i" class="rt-line" :class="sideClass(line.speaker)">

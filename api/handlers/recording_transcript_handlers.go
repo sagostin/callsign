@@ -34,6 +34,8 @@ type recordingTranscriptOut struct {
 	Lines         []transcriptLine `json:"lines,omitempty"`
 	Provider      string           `json:"provider,omitempty"`
 	TranscribedAt *time.Time       `json:"transcribed_at,omitempty"`
+	// Source is "live" for a transcript made during the call.
+	Source string `json:"source,omitempty"`
 	// Summary is the AI summary, once one was asked for.
 	Summary *summaryOut `json:"summary,omitempty"`
 }
@@ -51,7 +53,7 @@ func (h *Handler) recordingTranscript(rec *models.CallRecording) recordingTransc
 		return out
 	}
 	// A re-run that failed keeps the transcript it had.
-	out.Text, out.Language, out.Provider = t.FullText, t.Language, string(t.Provider)
+	out.Text, out.Language, out.Provider, out.Source = t.FullText, t.Language, string(t.Provider), t.Source
 	at := t.CreatedAt
 	out.TranscribedAt = &at
 	for _, s := range t.Segments {

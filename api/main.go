@@ -344,6 +344,12 @@ func main() {
 			} else if n > 0 {
 				log.Infof("Recording retention: deleted %d expired recordings", n)
 			}
+			// Live transcripts of calls with no recording keep as long.
+			if n, err := models.PurgeExpiredLiveTranscripts(db, time.Now()); err != nil {
+				log.Errorf("Live transcript retention: %v", err)
+			} else if n > 0 {
+				log.Infof("Live transcript retention: deleted %d expired live transcripts", n)
+			}
 		}
 		purge()
 		for range time.Tick(time.Hour) {
@@ -360,7 +366,10 @@ func main() {
 	r.Handler.SetLiveMedia(liveMedia)
 	// Each speaker's audio, cut at pauses, to the tenant's speech profile;
 	// the lines go to the operator panel of those who may see the call.
-	liveMedia.SetConsumer(transcription.NewLive(db, r.Handler.LiveCaptions()))
+	captions := r.Handler.LiveCaptions()
+	live := transcription.NewLive(db, captions)
+	live.Speakers = captions.Speakers
+	liveMedia.SetConsumer(live)
 	r.Handler.SetLogManager(logManager)
 	r.Handler.SetClickHouse(chClient)
 	r.Handler.SetEmailService(emailService)

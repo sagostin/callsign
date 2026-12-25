@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"strings"
 	"sync"
 	"time"
@@ -57,6 +58,9 @@ type LiveSink interface {
 type Live struct {
 	DB   *gorm.DB
 	Sink LiveSink // nil: lines are only logged
+	// Speakers names a call's two tracks for the saved transcript; nil
+	// uses "Caller" and "Called party".
+	Speakers func(tenantID uint, callUUID string) [2]string
 	// newTranscriber is speech.New (tests replace it).
 	newTranscriber func(*models.SpeechProfile) (speech.Transcriber, error)
 	now            func() time.Time
@@ -87,6 +91,28 @@ func (l *Live) Begin(s *livemedia.Stream) livemedia.Tracks {
 		log.WithField("call", s.CallUUID).Warnf("Live transcription couldn't record its job: %v", err)
 		return discard{}
 	}
+	// The call's transcript exists from the start, so a recording that
+	// finishes first isn't sent for transcription as well. A stream that
+	// restarts adds to the same one.
+	if t, ok := models.LiveTranscriptFor(l.DB, s.TenantID, s.CallUUID); ok {
+		ls.transcript = t.ID
+		ls.offset = s.StartedAt.Sub(t.CreatedAt).Seconds()
+		if ls.offset < 0 || s.StartedAt.IsZero() {
+			ls.offset = 0
+		}
+		l.DB.Model(&models.Transcription{}).Where("id = ?", t.ID).Update("status", models.AIJobRunning)
+	} else {
+		t := models.Transcription{TenantID: s.TenantID, Source: models.TranscriptSourceLive, CallUUID: s.CallUUID,
+			Status: models.AIJobRunning, Provider: models.TranscriptionProvider(p.Format)}
+		var rec models.CallRecording
+		if l.DB.Select("id").Where("tenant_id = ? AND call_uuid = ?", s.TenantID, s.CallUUID).First(&rec).Error == nil {
+			t.CallRecordingID = rec.ID
+		}
+		if err := l.DB.Create(&t).Error; err != nil {
+			log.WithField("call", s.CallUUID).Warnf("Live transcription couldn't record its transcript: %v", err)
+		}
+		ls.transcript = t.ID
+	}
 	for t := range ls.vads {
 		t := t
 		ls.queues[t] = newUttQueue()
@@ -107,14 +133,19 @@ func (discard) End()               {}
 
 // liveStream transcribes one stream.
 type liveStream struct {
-	l      *Live
-	s      *livemedia.Stream
-	tr     speech.Transcriber
-	byok   bool
-	job    *models.AIJob // written only by Begin; updates go by id
-	vads   [2]*vad
-	queues [2]*uttQueue
-	wg     sync.WaitGroup
+	l    *Live
+	s    *livemedia.Stream
+	tr   speech.Transcriber
+	byok bool
+	job  *models.AIJob // written only by Begin; updates go by id
+	// transcript is the call's Transcription; offset is where this stream
+	// starts in it, in seconds (a restarted stream's lines follow the
+	// first's).
+	transcript uint
+	offset     float64
+	vads       [2]*vad
+	queues     [2]*uttQueue
+	wg         sync.WaitGroup
 
 	mu        sync.Mutex
 	segs      []LiveSegment
@@ -155,6 +186,7 @@ func (ls *liveStream) finish() {
 	sortSegments(segs)
 	now := ls.l.now()
 	ls.l.DB.Model(&models.AIJob{}).Where("id = ?", ls.job.ID).Updates(map[string]interface{}{"state": models.AIJobDone, "billed_sec": billed, "finished_at": now})
+	ls.save(segs)
 	if ls.l.Sink != nil {
 		ls.l.Sink.Ended(ls.s.TenantID, ls.s.CallUUID, segs)
 	}
@@ -306,4 +338,66 @@ func sortSegments(segs []LiveSegment) {
 
 func round2(f float64) float64 {
 	return float64(int64(f*100+0.5)) / 100
+}
+
+// save adds the stream's lines to the call's transcript. A transcript left
+// with no lines at all is removed, and the call's recording, if it has one,
+// goes to automatic transcription as it would have without live.
+func (ls *liveStream) save(segs []LiveSegment) {
+	if ls.transcript == 0 {
+		return
+	}
+	db, log := ls.l.DB, log.WithField("call", ls.s.CallUUID)
+	speakers := [2]string{"Caller", "Called party"}
+	if ls.l.Speakers != nil {
+		speakers = ls.l.Speakers(ls.s.TenantID, ls.s.CallUUID)
+	}
+	err := db.Transaction(func(tx *gorm.DB) error {
+		for _, sg := range segs {
+			row := models.TranscriptionSegment{TranscriptionID: ls.transcript, Text: sg.Text,
+				StartMs: int((sg.Start + ls.offset) * 1000), EndMs: int((sg.End + ls.offset) * 1000)}
+			if sg.Track == livemedia.TrackLeft || sg.Track == livemedia.TrackRight {
+				row.Speaker = speakers[sg.Track]
+			}
+			if err := tx.Create(&row).Error; err != nil {
+				return err
+			}
+		}
+		var rows []models.TranscriptionSegment
+		if err := tx.Where("transcription_id = ?", ls.transcript).Order("start_ms, id").Find(&rows).Error; err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return tx.Unscoped().Delete(&models.Transcription{}, ls.transcript).Error
+		}
+		var lines []string
+		var out []speech.Segment
+		who := map[string]bool{}
+		words := 0
+		for _, r := range rows {
+			lines = append(lines, r.Speaker+": "+r.Text)
+			out = append(out, speech.Segment{Start: float64(r.StartMs) / 1000, End: float64(r.EndMs) / 1000, Text: r.Text, Speaker: r.Speaker})
+			who[r.Speaker] = true
+			words += len(strings.Fields(r.Text))
+		}
+		js, _ := json.Marshal(out)
+		return tx.Model(&models.Transcription{}).Where("id = ?", ls.transcript).Updates(map[string]interface{}{
+			"status": models.AIJobDone, "full_text": strings.Join(lines, "\n"), "full_text_json": string(js),
+			"word_count": words, "speaker_count": len(who)}).Error
+	})
+	if err != nil {
+		log.Warnf("Live transcription couldn't save the transcript: %v", err)
+		return
+	}
+	var rec models.CallRecording
+	if db.Where("tenant_id = ? AND call_uuid = ?", ls.s.TenantID, ls.s.CallUUID).First(&rec).Error != nil {
+		return // no recording (yet): the CDR links it when there is one
+	}
+	if models.LinkLiveTranscript(db, &rec) {
+		return
+	}
+	if _, err := Enqueue(db, Request{TenantID: rec.TenantID, SourceType: models.AISourceRecording,
+		SourceID: rec.ID, Trigger: models.AITriggerAutomatic}); err != nil {
+		log.Warnf("Couldn't queue the recording's transcript: %v", err)
+	}
 }

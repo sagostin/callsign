@@ -94,13 +94,40 @@ func (h *Handler) GetCDRJourney(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid ID"})
 	}
 	var record models.CallRecord
-	if err := h.DB.Select("id", "uuid", "start_time").Where("id = ? AND tenant_id = ?", id, tenantID).First(&record).Error; err != nil {
+	if err := h.DB.Select("id", "uuid", "a_leg_uuid", "start_time").Where("id = ? AND tenant_id = ?", id, tenantID).First(&record).Error; err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Call record not found"})
 	}
 	return c.JSON(fiber.Map{
-		"start": record.StartTime,
-		"steps": models.CallJourney(h.DB, tenantID, record.UUID.String()),
+		"start":      record.StartTime,
+		"steps":      models.CallJourney(h.DB, tenantID, record.UUID.String()),
+		"transcript": h.liveTranscriptOf(tenantID, record.AlegUUID, record.UUID.String()),
 	})
+}
+
+// liveTranscriptOut is a call's live transcript, for the call records page.
+type liveTranscriptOut struct {
+	Status string           `json:"status"`
+	Lines  []transcriptLine `json:"lines"`
+}
+
+// liveTranscriptOf is the live transcript of a call (by either of its leg
+// uuids), or nil.
+func (h *Handler) liveTranscriptOf(tenantID uint, uuids ...string) *liveTranscriptOut {
+	for _, u := range uuids {
+		t, ok := models.LiveTranscriptFor(h.DB, tenantID, u)
+		if !ok {
+			continue
+		}
+		out := &liveTranscriptOut{Status: string(t.Status), Lines: []transcriptLine{}}
+		var segs []models.TranscriptionSegment
+		h.DB.Where("transcription_id = ?", t.ID).Order("start_ms, id").Find(&segs)
+		for _, s := range segs {
+			start, end := float64(s.StartMs)/1000, float64(s.EndMs)/1000
+			out.Lines = append(out.Lines, transcriptLine{Speaker: s.Speaker, Time: clock(start), Start: start, End: end, Text: s.Text})
+		}
+		return out
+	}
+	return nil
 }
 
 func (h *Handler) ExportCDR(c *fiber.Ctx) error {

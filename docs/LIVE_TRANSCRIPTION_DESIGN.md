@@ -226,6 +226,24 @@ Through the existing settings layers, under the `transcription` module:
    > - **Not tested live:** the test stack's Docker storage failed with I/O errors during this step.
 
 5. **L5. Saving the transcript,** the link to recordings, and skipping the batch pass; retention.
+   > **Built 2026-12-25.**
+   > - **Saving:**
+   >   - A call's transcript is a `Transcription` with `source` `live` and the call's uuid. It's made when the stream starts and filled in when it ends: one line per segment, named by speaker, and the full text as "Speaker: text" lines.
+   >   - A stream that restarts adds to the same transcript, after the first stream's lines.
+   >   - A stream that heard nothing leaves no transcript.
+   > - **The recording:**
+   >   - The transcript is linked to the call's recording: at the start when the recording already exists (a recording started during the call), or when the CDR makes it.
+   >   - The recording then shows it as its transcript, marked live, with a note that the times are close but not exact.
+   > - **No second bill:**
+   >   - Automatic transcription skips a recording whose call has a live transcript. Because the transcript exists from the start of the stream, a recording finished first is skipped too.
+   >   - A stream that heard nothing sends the recording to automatic transcription after all.
+   >   - Pressing Transcribe still works, and its transcript replaces the live one.
+   > - **Calls with no recording:** the call records page shows the live transcript under the call's journey.
+   > - **Retention:** a linked transcript is deleted with its recording. One with no recording is deleted after the tenant's recording retention, by the hourly retention job.
+   > - **Summaries:** an on-demand summary of a recording works on its live transcript. An automatic summary of a live transcript, and a summary of one with no recording, aren't built.
+   > - **Tested:** unit tests with the race detector cover saving, speakers, linking either way round, the skipped and the restored batch pass, an on-demand pass, a restarted stream, and retention.
+   > - **Not tested live:** the test stack's Docker storage is still failing.
+
 6. **L6. Phase 2 streaming** for the Deepgram and OpenAI formats, checked against their current documentation.
 
 **Not covered here:** voice bots and agent assist. Those would send audio back down the socket, which the module supports.
