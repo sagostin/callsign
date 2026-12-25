@@ -897,4 +897,5 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
 
    After that: API keys + `/api/v1` → connectors + event outbox → CDR billing fields → messaging connector registry → voicemail transcription → request feature codes → scheduled calls → remove the old hospitality code.
 10. **Beyond parity** (from the UC comparison): a reseller tier and enforced licensing (design these alongside step 2), SSO/2FA, transcription with AI summaries, QoS reports, CRM screen pops, then mobile and desktop clients.
+   > **SSO/2FA (2026-12-25): designed** in `SIGN_IN_SECURITY_DESIGN.md`, in steps S1–S5. Sessions that can be revoked come first, then authenticator codes, requiring them, OIDC sign-in, and SSO only.
 11. **Docs:** replace `GAP_STATUS.md`/`ROADMAP.md` status claims with this matrix.

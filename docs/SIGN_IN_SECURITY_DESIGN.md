@@ -1,0 +1,170 @@
+# Two-factor sign-in and single sign-on — 2026-12-25
+
+**Status:** design, nothing built. This is the SSO/2FA item of `FEATURE_PARITY_PLAN.md` step 10 (beyond parity).
+
+## 0. Summary
+
+- Accounts get a second factor: a code from an authenticator app (TOTP, RFC 6238), with one-time recovery codes. A tenant can require it for its admins or for everyone, and the system can require it for system admins.
+- Tenants can sign their people in through their own identity provider with OpenID Connect: Microsoft Entra ID, Google Workspace, Okta, or any other OIDC provider. A tenant can then turn password sign-in off, apart from named break-glass admins.
+- Neither can be built safely on today's sign-in, which can't end a session. So the first step is **server-side sessions**: every token names a session row that can be revoked, and sign-in attempts are limited.
+- No new Go or npm dependency is needed, except possibly one for drawing the QR code (section 4.3). SAML and passkeys would each need one, so they are later steps that need your decision (section 8).
+
+## 1. Sign-in as it is today
+
+Checked in the code on 2026-12-25.
+
+| | |
+|---|---|
+| Sign-in paths | `POST /auth/login` (users), `/auth/admin/login` (system and tenant admins), `/auth/extension/login` (an extension's web password, for the phone portal). The tenant comes from the request's domain. |
+| Token | An HS256 JWT signed with `JWT_SECRET`, valid for `JWT_EXPIRATION_HOURS` (24). Its claims are user, role, tenant and extension. Nothing is stored on the server. |
+| Logout | `POST /auth/logout` does nothing ("handled client-side"). A copied token keeps working until it expires. |
+| Refresh | `POST /auth/refresh` issues a new 24-hour token for any valid one, so a stolen token can be kept alive for ever. Extension tokens can't refresh at all (user 0 isn't found). |
+| Changes that don't take effect | Changing a password, deleting a user, changing their role or tenant, or turning a tenant off leaves their tokens valid, with the old role, until they expire. |
+| Who checks tokens | `middleware.RequireAuth` (the Bearer header), `HandleWebSocket` (the `token` query value) and the notification and console WebSocket managers. The last two parse JWTs themselves (`notification_ws.go:178`, `console_ws.go:123`). |
+| Storage | The UI keeps the token in `localStorage`. |
+| Guessing | Nothing limits failed sign-ins. API keys have a rate limiter (`middleware/apikey.go`); the sign-in routes don't. |
+| Accounts | `User` has no on/off switch: removing access means deleting the user. |
+
+## 2. Step S1: sessions
+
+Every token names a session in the database, so a session can be ended and the API can see who is signed in where.
+
+- **The model.** `AuthSession`:
+  - who it belongs to: user ID, or extension ID for a portal sign-in;
+  - tenant;
+  - how it started: `password`, `password+totp`, `sso`, or `sso+mfa`;
+  - the client's address and user agent;
+  - created, last seen, expires, and revoked (with why).
+- **The token** gets a `sid` claim. `VerifyToken`, the single check every path uses, refuses a token whose session is revoked or expired. The two WebSocket managers call `VerifyToken` instead of parsing JWTs themselves.
+  - The check is cached in memory for about 30 seconds, so it adds no query per request. A revocation takes effect within that time, and immediately on the API instance that revoked it.
+- **Lifetimes:**
+  - The access token lives 15 minutes.
+  - The session lives 12 hours with no activity, and at most 7 days. Both are settings.
+  - `/auth/refresh` renews the token while the session is alive and refuses once it isn't. The UI already refreshes; it will do so before the token runs out.
+  - Extension sessions can refresh too.
+- **What ends sessions:**
+  - logout (this session);
+  - a password change (the user's other sessions);
+  - deleting a user, or changing their role or tenant (all of theirs);
+  - turning a tenant off (everyone in it);
+  - an admin's "Sign out everywhere" for a user.
+- **Pages:**
+  - My account: "Where you're signed in", listing each session's device, address and last use, with a button to end it.
+  - Users page: "Sign out everywhere" for a user.
+- **Limiting guesses.** Failed sign-ins are counted per account and per client address:
+  - After 5 failures in 15 minutes, that account waits before the next attempt, with the wait growing to 15 minutes.
+  - After 30 failures from one address, the address waits.
+  - The error says to wait, without saying whether the account exists.
+  - The audit log records each lock.
+  - The same counters cover the second-factor step in S2.
+- **Switching accounts on and off.** `User.Enabled` (default on) lets an admin cut access without deleting the account. Turning it off ends the user's sessions.
+- **Upgrade.** Tokens issued before the upgrade have no `sid`. They are refused, so everyone signs in again once.
+
+## 3. Step S2: authenticator codes
+
+- **Codes.** TOTP as in RFC 6238: HMAC-SHA1, 6 digits, a 30-second step. This is what Google Authenticator, Microsoft Authenticator, 1Password, Authy and others use.
+  - It's about 40 lines on `crypto/hmac`, so it needs no library.
+  - A code from the step before or after is accepted too, to allow for clock drift.
+  - Each code works once: the last step used is stored.
+- **The model.** `MFAFactor`:
+  - who it belongs to: user or extension;
+  - its type: `totp` (with room for `webauthn` later);
+  - the secret, sealed with `models.SealSecret` like other credentials;
+  - confirmed at, last used step, and a name ("Phone").
+- **Recovery codes.** `MFARecoveryCode`: 10 codes, stored as hashes, each usable once. They are shown once, when 2FA is set up, and can be made again, which voids the old set.
+- **Setting it up** (My account → Two-step sign-in):
+  1. The server makes a secret and returns an `otpauth://totp/CallSign:<user>?secret=…&issuer=CallSign` URI.
+  2. The page shows it as a QR code (section 4.3), with the key as text for typing.
+  3. The person enters a code from their app, which confirms the factor.
+  4. The recovery codes are shown, once.
+  - Turning 2FA off needs a current code or the password.
+- **Signing in:**
+  1. With a correct password and a confirmed factor, the sign-in routes return `{"mfa_required": true, "challenge": "<token>"}` and no session.
+  2. The challenge lasts 5 minutes, is good only for `POST /auth/mfa/verify`, and is tied to the account.
+  3. `/auth/mfa/verify` takes the challenge and a code (or a recovery code), then creates the session with method `password+totp`.
+  - Failed codes count against the S1 limits.
+  - Signing in with a recovery code emails the person and records it in the audit log.
+- **Admins:**
+  - A tenant admin can reset a user's 2FA (removing their factor and recovery codes, and ending their sessions), and a system admin can reset anyone's. Each reset is audited.
+  - The Users page shows who has 2FA.
+  - Self-service help is limited to recovery codes: an admin can't read or set anyone's codes.
+- **Extension portal sign-ins** get the same 2FA, set up from the portal's settings page. A phone's SIP registration is not affected.
+
+## 4. Step S3: requiring 2FA
+
+- **Settings**, using the settings layers:
+  - `auth/require_mfa`, at tenant scope: off, admins, or everyone.
+  - `auth/require_mfa_system_admins`, at system scope: off or on. Its default is **on** for new installs, and off on upgrade, with a setup checklist item.
+- **People without a factor yet,** when 2FA is required:
+  - They can still sign in with their password.
+  - The session they get can reach only My account → Two-step sign-in, sign-out and `/auth/me`; every other route returns "Set up two-step sign-in first".
+  - Once they confirm a factor, the session has full access. This avoids a separate grace-period mechanism. An admin can still reset them to repeat it.
+- **SSO sessions** count as two-factor when the provider says so (section 5, `amr`), or always if the tenant chooses to trust its provider for this.
+- **The checklist and the tenant dashboard** say how many admins and users still have no second factor.
+
+### 4.3 The QR code
+
+The UI has no QR library, and Go's standard library has no QR encoder. The options:
+
+1. A small QR library: for example `qrcode` on npm (MIT) in the UI, or `github.com/skip2/go-qrcode` (MIT) in the API, returning a PNG. **This is a download and needs your OK.**
+2. Write a QR encoder: byte mode, error-correction level M, versions up to 10, about 400 lines plus tests. That is possible, but it's code that is easy to get subtly wrong.
+3. No QR code: show the key and the link, which authenticator apps accept, but which is clumsy on a phone.
+
+The recommendation is option 1, in the API, so the secret never needs to reach a third-party script.
+
+## 5. Step S4: single sign-on with OpenID Connect
+
+- **Identity providers.** `IdentityProvider`, set up per tenant (Tenant Settings → Sign-in). The system can have one too, for system admins.
+  - **Connection:** a name, and a type (Entra ID, Google Workspace, Okta, or generic OIDC; the type only fills in the defaults). The issuer URL, client ID and client secret (sealed).
+  - **Who may sign in:** the allowed email domains, and on/off.
+  - **What happens to new people:** `match_only` (sign in only as an existing user with the same email) or `create` (create them as users on first sign-in).
+  - **Roles:** a group claim mapping ("members of `callsign-admins` are tenant admins"). Off by default.
+- **The flow:** the authorization code flow with PKCE (RFC 7636), `state` and `nonce`.
+  1. The sign-in page asks `GET /auth/sso/options?domain=…` which providers the tenant has, and shows "Sign in with <name>".
+  2. `GET /auth/sso/:id/start` stores the state, nonce and code verifier for 10 minutes and redirects to the provider.
+  3. `GET /auth/sso/callback` checks the state, exchanges the code (from the server, with the secret), and validates the ID token:
+     - its signature against the provider's JWKS (RS256 or ES256, using `golang-jwt` with keys from the JWKS);
+     - `iss`, `aud`, `azp`, `exp` and `nonce`;
+     - `email_verified` where the provider sends it.
+  4. It maps the person to a user, creates the session (method `sso`, or `sso+mfa` when `amr` includes `mfa` or `otp`), and redirects to the UI with a one-time code in the URL fragment.
+  5. The UI swaps that code for the token with `POST /auth/sso/exchange`, so the token never appears in a URL or a server log.
+- **Discovery.** `/.well-known/openid-configuration` and the JWKS are fetched through the egress guard (tenant-configured URLs), cached, and fetched again when a token names an unknown key.
+- **Provider quirks** (to check against current documentation when this step starts):
+  - **Entra ID:** a single-tenant issuer is `https://login.microsoftonline.com/<tenant-id>/v2.0`. The "common" endpoint's issuer has a `{tenantid}` placeholder, which has to be matched against the token's `tid`. The email may be in `email` or `preferred_username`.
+  - **Google:** `hd` names the Workspace domain and must be checked against the allowed domains. `email_verified` is sent.
+  - **Okta:** standard.
+- **Requiring SSO.** `auth/password_sign_in` at tenant scope: allowed, or SSO only.
+  - With SSO only, password sign-in is refused for the tenant's users, apart from the admins marked "break-glass" on the Users page (at least one is kept).
+  - Password reset is refused too, since it would be a way around SSO.
+  - Extension portal sign-ins are unchanged unless the tenant also turns those off.
+- **Ending access.** Turning a user off in the provider doesn't reach CallSign until their session ends (at most its 12-hour idle time). SCIM provisioning (section 8) would close that gap.
+
+## 6. Privacy and records
+
+- **Audit log:** every sign-in, 2FA change, reset, recovery code use, lock and SSO sign-in, with the address and user agent. Never a code, secret or token.
+- **Retention:** sessions are kept 30 days after they end, then purged, like other short-lived rows.
+- **The provider's ID token** isn't stored. Only the subject (`sub`) is kept, linking the user to their provider identity, so a changed email doesn't make a new account.
+
+## 7. Order of work
+
+1. **S1. Sessions:** the session model, `sid` in tokens, every check through `VerifyToken`, refresh and revocation, and limits on guessing. Also `User.Enabled`, and the "Where you're signed in" and "Sign out everywhere" pages.
+2. **S2. Authenticator codes:** TOTP, recovery codes, setup, the two-step sign-in, and admin reset, for users and extension portal sign-ins. This includes the QR decision (section 4.3).
+3. **S3. Requiring 2FA:** the settings, the setup-only session, the checklist item, and the default on for system admins of new installs.
+4. **S4. OIDC sign-in:** identity providers, the code flow with PKCE, ID token checks, account matching and creation, and group-to-role mapping. Checked against the current Entra ID, Google and Okta documentation.
+5. **S5. SSO only:** the password sign-in setting, break-glass admins, and refusing password reset.
+
+Each step is tested in Go, against stand-ins where a provider is involved (an httptest OIDC provider with its own keys). Each is then checked in the browser on the test stack, once Docker works again.
+
+## 8. Not in these steps
+
+These need a decision:
+
+- **Passkeys (WebAuthn).** These are the strongest second factor, but they need a library (`github.com/go-webauthn/webauthn`, BSD-3) and the browser API. `MFAFactor` leaves room for them.
+- **SAML 2.0.** Some older providers only speak SAML. Validating signed XML by hand is a known source of serious bugs, so this needs a library (`github.com/crewjam/saml`, BSD-2). Entra ID, Google, Okta, JumpCloud and others all support OIDC, so SAML can wait until someone needs it.
+- **SCIM provisioning.** This would let the provider create, change and remove users. It's a separate API with tokens per tenant.
+- **Moving the token from `localStorage` to an HttpOnly cookie.** Short tokens with revocable sessions (S1) reduce the risk. Moving to cookies changes every API call and the WebSockets, and adds CSRF protection, so it would be a step of its own.
+
+## 9. Open questions
+
+- Should S3 also offer "everyone" for system admins' own tenant users, or is the tenant setting enough? (Proposed: the tenant setting is enough.)
+- Is 15 minutes for the access token, and 12 hours idle and 7 days at most for the session, right for operator-panel users who keep a tab open all shift? (They refresh while the tab is open, so only the 7-day limit would sign them out.)
