@@ -283,3 +283,134 @@ func TestLiveSlowProviderKeepsUp(t *testing.T) {
 		}
 	}
 }
+
+// saveFixture is a fixture with the tables live transcripts are saved in.
+func saveFixture(t *testing.T) (*fixture, *sinkRec, *Live) {
+	t.Helper()
+	f := newFixture(t)
+	if err := f.db.AutoMigrate(&models.CallRecording{}, &models.Transcription{}, &models.TranscriptionSegment{}); err != nil {
+		t.Fatal(err)
+	}
+	f.moduleOn(t)
+	var calls atomic.Int32
+	liveProvider(f, liveServer(t, 0, &calls).URL, nil)
+	sink := &sinkRec{ended: make(chan []LiveSegment, 2)}
+	l := NewLive(f.db, sink)
+	l.Speakers = func(uint, string) [2]string { return [2]string{"Ann", "Bob"} }
+	return f, sink, l
+}
+
+func talk(tr livemedia.Tracks) {
+	left := append(tone(1, 3000), quiet(2, 40)...)
+	right := append(quiet(1.5, 40), append(tone(1, 3000), quiet(0.5, 40)...)...)
+	for i := 0; i+320 <= len(left); i += 320 {
+		tr.Audio(livemedia.TrackLeft, left[i:i+320])
+		tr.Audio(livemedia.TrackRight, right[i:i+320])
+	}
+	tr.End()
+}
+
+func (f *fixture) recordingOf(callUUID string) *models.CallRecording {
+	r := &models.CallRecording{TenantID: 1, CallUUID: callUUID, Direction: "inbound", Duration: 30,
+		FilePath: "/nowhere.wav", Channels: 2}
+	f.db.Create(r)
+	return r
+}
+
+func TestLiveTranscriptIsSavedAndLinked(t *testing.T) {
+	f, sink, l := saveFixture(t)
+	f.set(t, models.SettingScopeTenant, 1, models.SetTRRecordingMode, models.TranscribeAutomatic)
+	talk(l.Begin(&livemedia.Stream{TenantID: 1, CallUUID: "call-save-1", StartedAt: time.Now()}))
+	<-sink.ended
+
+	tr, ok := models.LiveTranscriptFor(f.db, 1, "call-save-1")
+	if !ok || tr.Status != models.AIJobDone || tr.CallRecordingID != 0 || tr.SpeakerCount != 2 ||
+		tr.FullText != "Ann: 1.2 seconds of speech\nBob: 1.4 seconds of speech" {
+		t.Fatalf("transcript: %+v", tr)
+	}
+	var segs []models.TranscriptionSegment
+	f.db.Where("transcription_id = ?", tr.ID).Order("start_ms").Find(&segs)
+	if len(segs) != 2 || segs[0].Speaker != "Ann" || segs[1].Speaker != "Bob" || segs[1].StartMs < 1000 {
+		t.Fatalf("segments: %+v", segs)
+	}
+
+	// The recording comes with the CDR: it gets the transcript, shows as
+	// transcribed, and isn't sent for a second, billed pass.
+	rec := f.recordingOf("call-save-1")
+	if !models.LinkLiveTranscript(f.db, rec) {
+		t.Fatal("not linked")
+	}
+	f.db.First(rec, rec.ID)
+	if job, err := Enqueue(f.db, Request{TenantID: 1, SourceType: models.AISourceRecording, SourceID: rec.ID,
+		Trigger: models.AITriggerAutomatic}); job != nil || err != nil || rec.TranscriptionStatus != models.AIJobDone {
+		t.Fatalf("second pass: job %v, err %v, status %q", job, err, rec.TranscriptionStatus)
+	}
+	// Someone can still ask for one.
+	if job, err := Enqueue(f.db, Request{TenantID: 1, SourceType: models.AISourceRecording, SourceID: rec.ID,
+		Trigger: models.AITriggerOnDemand}); job == nil || err != nil {
+		t.Fatalf("on demand: %v", err)
+	}
+}
+
+func TestLiveTranscriptOfARecordedCall(t *testing.T) {
+	f, sink, l := saveFixture(t)
+	rec := f.recordingOf("call-save-2") // recording while the call goes on
+	talk(l.Begin(&livemedia.Stream{TenantID: 1, CallUUID: "call-save-2", StartedAt: time.Now()}))
+	<-sink.ended
+	tr, _ := models.LiveTranscriptFor(f.db, 1, "call-save-2")
+	f.db.First(rec, rec.ID)
+	if tr == nil || tr.CallRecordingID != rec.ID || rec.TranscriptionStatus != models.AIJobDone {
+		t.Fatalf("transcript %+v, recording status %q", tr, rec.TranscriptionStatus)
+	}
+	// A restarted stream adds to the same transcript, after the first.
+	talk(l.Begin(&livemedia.Stream{TenantID: 1, CallUUID: "call-save-2", StartedAt: tr.CreatedAt.Add(10 * time.Second)}))
+	<-sink.ended
+	var n int64
+	f.db.Model(&models.Transcription{}).Where("call_uuid = ?", "call-save-2").Count(&n)
+	var last models.TranscriptionSegment
+	f.db.Where("transcription_id = ?", tr.ID).Order("start_ms DESC").First(&last)
+	if n != 1 || last.StartMs < 10000 {
+		t.Fatalf("%d transcripts, last line at %d ms", n, last.StartMs)
+	}
+}
+
+func TestSilentLiveStreamLeavesTheRecordingToBatch(t *testing.T) {
+	f, sink, l := saveFixture(t)
+	f.set(t, models.SettingScopeTenant, 1, models.SetTRRecordingMode, models.TranscribeAutomatic)
+	rec := f.recordingOf("call-save-3")
+	tr := l.Begin(&livemedia.Stream{TenantID: 1, CallUUID: "call-save-3", StartedAt: time.Now()})
+	tr.Audio(livemedia.TrackLeft, quiet(2, 40))
+	tr.End()
+	<-sink.ended
+	if _, ok := models.LiveTranscriptFor(f.db, 1, "call-save-3"); ok {
+		t.Fatal("an empty live transcript was kept")
+	}
+	var n int64
+	f.db.Model(&models.AIJob{}).Where("source_type = ? AND source_id = ?", models.AISourceRecording, rec.ID).Count(&n)
+	if n != 1 {
+		t.Fatalf("%d recording jobs, want the automatic one", n)
+	}
+}
+
+func TestPurgeExpiredLiveTranscripts(t *testing.T) {
+	f, _, _ := saveFixture(t)
+	old := time.Now().AddDate(0, 0, -(models.DefaultRecordingRetentionDays + 1))
+	mk := func(call string, rec uint, at time.Time) uint {
+		tr := models.Transcription{TenantID: 1, Source: models.TranscriptSourceLive, CallUUID: call, CallRecordingID: rec,
+			Status: models.AIJobDone}
+		f.db.Create(&tr)
+		f.db.Model(&tr).UpdateColumn("created_at", at)
+		f.db.Create(&models.TranscriptionSegment{TranscriptionID: tr.ID, Text: "hi"})
+		return tr.ID
+	}
+	gone := mk("old-unlinked", 0, old)
+	mk("new-unlinked", 0, time.Now())
+	mk("old-linked", 7, old) // goes with its recording instead
+	n, err := models.PurgeExpiredLiveTranscripts(f.db, time.Now())
+	var left, segs int64
+	f.db.Unscoped().Model(&models.Transcription{}).Count(&left)
+	f.db.Unscoped().Model(&models.TranscriptionSegment{}).Where("transcription_id = ?", gone).Count(&segs)
+	if err != nil || n != 1 || left != 2 || segs != 0 {
+		t.Fatalf("purged %d (%v), %d left, %d lines of the purged one", n, err, left, segs)
+	}
+}

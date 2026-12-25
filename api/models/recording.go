@@ -122,8 +122,14 @@ type Transcription struct {
 	// Ownership
 	TenantID uint `json:"tenant_id" gorm:"index;not null"`
 
-	// Recording Reference
+	// Recording Reference: 0 for a live transcript of a call that has no
+	// recording (yet).
 	CallRecordingID uint `json:"call_recording_id" gorm:"index;not null"`
+	// Source is how it was made: from the recording's file, or live
+	// during the call (TranscriptSource*).
+	Source string `json:"source" gorm:"size:16;default:'recording'"`
+	// CallUUID is the call a live transcript is of.
+	CallUUID string `json:"call_uuid,omitempty" gorm:"index;size:64"`
 
 	// Status
 	Status           TranscriptionStatus   `json:"status" gorm:"default:'pending'"`

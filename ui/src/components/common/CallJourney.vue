@@ -17,6 +17,20 @@
         </span>
       </li>
     </ol>
+
+    <!-- The live transcript, when the call was transcribed as it happened.
+         Provider text is shown as text only. -->
+    <section v-if="transcript && transcript.lines.length" class="live-transcript" aria-label="Live transcript">
+      <h4>Live transcript</h4>
+      <ol>
+        <li v-for="(line, i) in transcript.lines" :key="i">
+          <span class="when">{{ line.time }}</span>
+          <span class="who">{{ line.speaker }}</span>
+          <span class="said">{{ line.text }}</span>
+        </li>
+      </ol>
+    </section>
+    <p v-else-if="transcript && transcript.status === 'running'" class="journey-note">The live transcript is still being saved.</p>
   </div>
 </template>
 
@@ -37,6 +51,7 @@ const props = defineProps({
 })
 
 const steps = ref([])
+const transcript = ref(null)
 const start = ref(null)
 const loading = ref(false)
 const error = ref('')
@@ -47,10 +62,12 @@ const load = async () => {
   try {
     const res = await cdrAPI.journey(props.recordId)
     steps.value = res.data?.steps || []
+    transcript.value = res.data?.transcript || null
     start.value = res.data?.start ? new Date(res.data.start) : null
   } catch (e) {
     error.value = "The call's journey couldn't be loaded: " + (e.message || 'unknown error')
     steps.value = []
+    transcript.value = null
   } finally {
     loading.value = false
   }
@@ -131,4 +148,47 @@ const clock = (at) => new Date(at).toLocaleTimeString([], { hour: 'numeric', min
 .rung.bad .marker { background: #fee2e2; color: #b91c1c; border-color: #fecaca; }
 .rung.end .marker { background: #f3f4f6; color: #4b5563; border-color: #e5e7eb; }
 .rung.good .label { font-weight: 600; }
+
+.live-transcript {
+  margin-top: var(--spacing-md, 16px);
+  border-top: 1px solid var(--border-color);
+  padding-top: var(--spacing-sm, 8px);
+}
+.live-transcript h4 {
+  margin: 0 0 6px;
+  font-size: var(--text-sm, 13px);
+  font-weight: var(--font-semibold, 600);
+}
+.live-transcript ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.live-transcript li {
+  display: grid;
+  grid-template-columns: 3rem 9rem 1fr;
+  gap: 8px;
+  font-size: var(--text-sm, 13px);
+  line-height: 1.45;
+}
+.live-transcript .when {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.live-transcript .who {
+  color: var(--text-muted);
+  font-weight: var(--font-semibold, 600);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-transcript .said {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 </style>

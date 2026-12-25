@@ -47,6 +47,11 @@ func (lc *LiveCaptions) Segment(tenantID uint, seg transcription.LiveSegment) {
 	})
 }
 
+// Speakers names the call's two tracks, for the saved transcript.
+func (lc *LiveCaptions) Speakers(tenantID uint, callUUID string) [2]string {
+	return lc.call(tenantID, callUUID).speakers
+}
+
 // Ended says the call's captions are over.
 func (lc *LiveCaptions) Ended(tenantID uint, callUUID string, segs []transcription.LiveSegment) {
 	c := lc.call(tenantID, callUUID)
