@@ -4,8 +4,6 @@ import (
 	"callsign/middleware"
 	"callsign/models"
 	emailsvc "callsign/services/email"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"reflect"
@@ -205,7 +203,7 @@ func (h *Handler) RegenerateProvisioningSecret(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Tenant ID required"})
 	}
 
-	secret, err := newProvisioningSecret()
+	secret, err := models.NewProvisioningSecret()
 	if err != nil {
 		h.logError("SETTINGS", "RegenerateProvisioningSecret: random source failed", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to generate secret"})
@@ -224,16 +222,6 @@ func (h *Handler) RegenerateProvisioningSecret(c *fiber.Ctx) error {
 		"message": "Provisioning secret generated",
 		"data":    fiber.Map{"provisioning_secret": secret},
 	})
-}
-
-// newProvisioningSecret returns 32 hex characters (128 bits): safe in a
-// URL path segment and in every phone's provisioning-server field.
-func newProvisioningSecret() (string, error) {
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
 }
 
 // GetTenantBranding returns branding settings for the current tenant

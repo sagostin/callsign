@@ -53,6 +53,9 @@ var portalCases = map[string]portalCase{
 	"POST /api/queues/:id/agents/:agentId/pause":            {kind: owned, path: "/api/queues/1/agents/1/pause"},
 	"POST /api/queues/:id/agents/:agentId/unpause":          {kind: owned, path: "/api/queues/1/agents/1/unpause"},
 	"GET /api/conferences":                                  {kind: shared, path: "/api/conferences"},
+	"POST /api/conferences":                                 {kind: open, path: "/api/conferences", body: `{"name":"New room","extension":"701"}`},
+	"PUT /api/conferences/:id":                              {kind: owned, path: "/api/conferences/1", body: `{"name":"Renamed"}`},
+	"DELETE /api/conferences/:id":                           {kind: owned, path: "/api/conferences/1"},
 	"GET /api/conferences/live":                             {kind: phone, path: "/api/conferences/live"},
 	"GET /api/conferences/:id/sessions":                     {kind: listed, path: "/api/conferences/1/sessions"},
 	"GET /api/conferences/sessions/:sessionId/participants": {kind: owned, path: "/api/conferences/sessions/1/participants"},
@@ -143,7 +146,7 @@ func seedPortal(t *testing.T) *gorm.DB {
 	must(&models.RingGroup{TenantID: 1, Name: "SHARED", Extension: "500"})
 	must(&models.Queue{ID: 1, TenantID: 1, Name: "SHARED", Extension: "600", Enabled: true})
 	must(&models.QueueAgent{ID: 1, TenantID: 1, QueueID: 1, ExtensionID: 11, AgentName: "1001@one.test", Contact: "user/1001@one.test", Status: models.AgentStatus("SHARED")})
-	must(&models.Conference{ID: 1, TenantID: 1, Name: "SHARED", Extension: "700", PIN: "SECRET1", ModeratorPIN: "SECRET2"})
+	must(&models.Conference{ID: 1, TenantID: 1, Name: "SHARED", Extension: "700", PIN: "SECRET1", ModeratorPIN: "SECRET2", OwnerExtensionID: ptr(uint(11))})
 	must(&models.ConferenceSession{ID: 1, TenantID: 1, ConferenceID: 1, ConferenceName: "SECRET", StartTime: time.Now()})
 	must(&models.ConferenceParticipant{TenantID: 1, SessionID: 1, CallerIDName: "SECRET", CallerIDNumber: "1001"})
 	must(&models.VoicemailBox{ID: 1, TenantID: 1, Extension: "1001", ExtensionID: 11, Enabled: true})

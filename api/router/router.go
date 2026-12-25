@@ -120,6 +120,9 @@ var portalRoutes = []string{
 	"POST /api/queues/:id/agents/:agentId/pause",
 	"POST /api/queues/:id/agents/:agentId/unpause",
 	"GET /api/conferences",
+	"POST /api/conferences",
+	"PUT /api/conferences/:id",
+	"DELETE /api/conferences/:id",
 	"GET /api/conferences/live",
 	"GET /api/conferences/:id/sessions",
 	"GET /api/conferences/sessions/:sessionId/participants",
@@ -683,6 +686,7 @@ func (r *Router) Init() {
 	// Audit Logs
 	auditLogs := tenantScoped.Group("/audit-logs")
 	auditLogs.Get("/", r.Handler.ListAuditLogs)
+	auditLogs.Get("/export", r.Handler.ExportAuditLogs)
 
 	// Dial Code Collision Check
 	tenantScoped.Post("/check-dial-code", r.Handler.CheckDialCode)
@@ -714,11 +718,11 @@ func (r *Router) Init() {
 	contacts := tenantScoped.Group("/contacts")
 	contacts.Get("/", r.Handler.ListContacts)
 	contacts.Post("/", r.Handler.CreateContact)
+	contacts.Get("/lookup", r.Handler.GetContactByPhone) // before /:id
 	contacts.Get("/:id", r.Handler.GetContact)
 	contacts.Put("/:id", r.Handler.UpdateContact)
 	contacts.Delete("/:id", r.Handler.DeleteContact)
 	contacts.Post("/:id/sync", r.Handler.SyncContact)
-	contacts.Get("/lookup", r.Handler.GetContactByPhone)
 
 	// Chat System
 	chat := tenantScoped.Group("/chat")
@@ -768,6 +772,7 @@ func (r *Router) Init() {
 	media.Post("/music", r.Handler.UploadTenantMusic)
 	media.Delete("/music", r.Handler.DeleteTenantMusic)
 	media.Get("/music/stream", r.Handler.StreamTenantMusic)
+	media.Get("/music/streams", r.Handler.ListHoldMusicChoices)
 
 	// AI Greeting Scripts (tenant-scoped admin)
 	greetings := tenantScoped.Group("/greetings")
@@ -978,6 +983,7 @@ func (r *Router) Init() {
 	gateways.Get("/status", r.Handler.GetGatewayStatus)  // Must be before /:id
 	gateways.Post("/reorder", r.Handler.ReorderGateways) // Must be before /:id
 	gateways.Get("/:id", r.Handler.GetGateway)
+	gateways.Post("/:id/restart", r.Handler.RestartGateway)
 	gateways.Put("/:id", r.Handler.UpdateGateway)
 	gateways.Delete("/:id", r.Handler.DeleteGateway)
 

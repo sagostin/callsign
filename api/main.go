@@ -305,6 +305,22 @@ func main() {
 	}
 	defer chClient.Close()
 
+	// Call recordings past their tenant's retention are deleted hourly.
+	go func() {
+		purge := func() {
+			n, err := models.PurgeExpiredRecordings(db, models.CallRecordingsRoot, time.Now(), 500)
+			if err != nil {
+				log.Errorf("Recording retention: %v", err)
+			} else if n > 0 {
+				log.Infof("Recording retention: deleted %d expired recordings", n)
+			}
+		}
+		purge()
+		for range time.Tick(time.Hour) {
+			purge()
+		}
+	}()
+
 	// Initialize router with ESL manager reference
 	r := router.NewRouter(db, cfg)
 	// IVR "Send SMS" steps send through the tenant's messaging providers.

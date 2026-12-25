@@ -422,18 +422,7 @@
             </div>
           </div>
 
-          <div class="setting-card">
-            <div class="setting-header">
-              <div class="setting-info">
-                <span class="setting-title">Two-Factor Authentication</span>
-                <span class="setting-desc">Add an extra layer of security</span>
-              </div>
-              <label class="toggle">
-                <input type="checkbox" v-model="security.twoFactorEnabled">
-                <span class="toggle-slider"></span>
-              </label>
-            </div>
-          </div>
+          <!-- Two-factor sign-in hidden: the API has no 2FA yet. -->
 
           <!-- Session management hidden: backend endpoint for listing/terminating user sessions does not exist yet. -->
         </div>
@@ -530,10 +519,6 @@ const notifications = ref({
   desktop: true,
   sounds: true,
   ringtone: 'default'
-})
-
-const security = ref({
-  twoFactorEnabled: false
 })
 
 // Password change

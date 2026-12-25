@@ -5,6 +5,7 @@ import (
 	"callsign/services/xmlcache"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	log "github.com/sirupsen/logrus"
@@ -341,6 +342,8 @@ func (h *FSHandler) buildConferenceConfig() string {
 		moh := "local_stream://default"
 		if conf.MusicOnHold != "" {
 			moh = conf.MusicOnHold
+		} else if t := models.TenantHoldMusic(conf.TenantID); t != "" {
+			moh = t
 		}
 		b.WriteString(fmt.Sprintf(`          <param name="moh-sound" value="%s"/>`, xmlEscape(moh)))
 		b.WriteString("\n")
@@ -421,28 +424,10 @@ func (h *FSHandler) buildLocalStreamConfig() string {
 	b.WriteString(`    <configuration name="local_stream.conf" description="Local Streams">`)
 	b.WriteString("\n")
 
-	// Default stream pointing to standard FreeSWITCH music location
-	b.WriteString(`      <directory name="default" path="$${sounds_dir}/music/default">`)
-	b.WriteString("\n")
-	b.WriteString(`        <param name="rate" value="8000"/>`)
-	b.WriteString("\n")
-	b.WriteString(`        <param name="shuffle" value="true"/>`)
-	b.WriteString("\n")
-	b.WriteString(`        <param name="channels" value="1"/>`)
-	b.WriteString("\n")
-	b.WriteString(`        <param name="interval" value="20"/>`)
-	b.WriteString("\n")
-	b.WriteString(`        <param name="timer-name" value="soft"/>`)
-	b.WriteString("\n")
-	b.WriteString(`      </directory>`)
-	b.WriteString("\n")
-
-	// Additional rate directories
-	rates := []string{"8000", "16000", "32000", "48000"}
-	for _, rate := range rates {
-		b.WriteString(fmt.Sprintf(`      <directory name="moh/%s" path="$${sounds_dir}/music/%s">`, rate, rate))
+	dir := func(name, path string, rate int) {
+		b.WriteString(fmt.Sprintf(`      <directory name="%s" path="%s">`, xmlEscape(name), xmlEscape(path)))
 		b.WriteString("\n")
-		b.WriteString(fmt.Sprintf(`        <param name="rate" value="%s"/>`, rate))
+		b.WriteString(fmt.Sprintf(`        <param name="rate" value="%d"/>`, rate))
 		b.WriteString("\n")
 		b.WriteString(`        <param name="shuffle" value="true"/>`)
 		b.WriteString("\n")
@@ -455,34 +440,46 @@ func (h *FSHandler) buildLocalStreamConfig() string {
 		b.WriteString(`      </directory>`)
 		b.WriteString("\n")
 	}
-
-	// Tenant-specific music streams from database
-	var mediaFiles []models.MediaFile
-	h.DB.Where("type = ?", models.MediaTypeMusic).Find(&mediaFiles)
-
-	// Group by tenant for tenant-specific streams
-	tenantStreams := make(map[uint][]models.MediaFile)
-	for _, mf := range mediaFiles {
-		tenantStreams[mf.TenantID] = append(tenantStreams[mf.TenantID], mf)
+	// A stream's folders as FreeSWITCH sees them: the same tree under
+	// $${sounds_dir}/music. local_stream://<name> plays <name>/<rate> for a call at
+	// that rate, else <name>, which is the lowest rate.
+	emit := func(st models.MusicStream) {
+		rates := st.StreamRates()
+		for i, r := range rates {
+			rel, err := filepath.Rel(models.MusicRoot, st.Dirs[r])
+			if err != nil || strings.HasPrefix(rel, "..") {
+				continue
+			}
+			path := "$${sounds_dir}/music/" + filepath.ToSlash(rel)
+			if i == 0 {
+				dir(st.Name, path, r)
+			}
+			dir(fmt.Sprintf("%s/%d", st.Name, r), path, r)
+		}
 	}
 
-	for tenantID := range tenantStreams {
-		streamName := fmt.Sprintf("tenant_%d", tenantID)
-		streamPath := fmt.Sprintf("/var/lib/callsign/media/%d/music", tenantID)
-		b.WriteString(fmt.Sprintf(`      <directory name="%s" path="%s">`, streamName, streamPath))
-		b.WriteString("\n")
-		b.WriteString(`        <param name="rate" value="8000"/>`)
-		b.WriteString("\n")
-		b.WriteString(`        <param name="shuffle" value="true"/>`)
-		b.WriteString("\n")
-		b.WriteString(`        <param name="channels" value="1"/>`)
-		b.WriteString("\n")
-		b.WriteString(`        <param name="interval" value="20"/>`)
-		b.WriteString("\n")
-		b.WriteString(`        <param name="timer-name" value="soft"/>`)
-		b.WriteString("\n")
-		b.WriteString(`      </directory>`)
-		b.WriteString("\n")
+	for _, st := range models.SystemMusicStreams() {
+		if st.Name == "default" && len(st.Dirs) == 0 {
+			// No stock music found: keep the old location so the stream exists.
+			dir("default", "$${sounds_dir}/music/default", 8000)
+			continue
+		}
+		emit(st)
+	}
+
+	// moh/<rate> are older names for the stock music at each rate
+	// (local_stream://moh in IVR flows).
+	for _, rate := range []int{8000, 16000, 32000, 48000} {
+		dir(fmt.Sprintf("moh/%d", rate), fmt.Sprintf("$${sounds_dir}/music/%d", rate), rate)
+	}
+
+	// Each tenant's uploaded music (Music on Hold page).
+	var tenantIDs []uint
+	h.DB.Model(&models.Tenant{}).Order("id").Pluck("id", &tenantIDs)
+	for _, id := range tenantIDs {
+		for _, st := range models.TenantMusicStreams(id) {
+			emit(st)
+		}
 	}
 
 	b.WriteString(`    </configuration>`)
@@ -567,6 +564,8 @@ func (h *FSHandler) buildCallcenterConfig() string {
 		moh := "local_stream://default"
 		if q.MohSound != "" {
 			moh = q.MohSound
+		} else if t := models.TenantHoldMusic(q.TenantID); t != "" {
+			moh = t
 		}
 		b.WriteString(fmt.Sprintf(`          <param name="moh-sound" value="%s"/>`, xmlEscape(moh)))
 		b.WriteString("\n")

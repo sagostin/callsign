@@ -20,6 +20,9 @@ type Conference struct {
 	TenantID  uint   `json:"tenant_id" gorm:"index;not null"`
 	Name      string `json:"name" gorm:"not null"`
 	Extension string `json:"extension" gorm:"index"` // Dial-in number
+	// The extension whose user made the room in the portal; they can
+	// change or delete it. Nil for rooms an admin made.
+	OwnerExtensionID *uint `json:"owner_extension_id,omitempty" gorm:"index"`
 
 	// FreeSWITCH profile
 	ProfileName string `json:"profile_name" gorm:"default:'default'"` // FS conference profile

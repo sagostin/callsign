@@ -84,7 +84,6 @@
             <th>User</th>
             <th>Role</th>
             <th>Tenant Access</th>
-            <th>2FA</th>
             <th>Last Login</th>
             <th>Status</th>
             <th>Actions</th>
@@ -114,11 +113,6 @@
             <td>
               <span class="tenant-access" v-if="user.role === 'superadmin'">All Tenants</span>
               <span class="tenant-access limited" v-else>{{ user.tenantAccess?.length || 0 }} Tenants</span>
-            </td>
-            <td>
-              <span class="tfa-badge" :class="{ enabled: user.twoFactor }">
-                {{ user.twoFactor ? 'Enabled' : 'Disabled' }}
-              </span>
             </td>
             <td>
               <span class="last-login">{{ user.lastLogin }}</span>
@@ -195,20 +189,7 @@
             </div>
           </div>
 
-          <div class="form-divider"></div>
-
-          <div class="form-group">
-            <label class="checkbox-row">
-              <input type="checkbox" v-model="userForm.requireTwoFactor">
-              <span>Require Two-Factor Authentication</span>
-            </label>
-          </div>
-          <div class="form-group">
-            <label class="checkbox-row">
-              <input type="checkbox" v-model="userForm.sendWelcomeEmail">
-              <span>Send welcome email with login credentials</span>
-            </label>
-          </div>
+          <!-- "Require 2FA" and "Send welcome email" hidden: the API has neither yet. -->
         </div>
 
         <div class="modal-actions">
@@ -345,8 +326,6 @@ const saveUser = async () => {
     email: userForm.value.email,
     role: userForm.value.role,
     tenant_access: userForm.value.tenantAccess,
-    require_two_factor: userForm.value.requireTwoFactor,
-    send_welcome_email: userForm.value.sendWelcomeEmail,
   }
 
   if (!editingUser.value) {

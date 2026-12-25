@@ -5,6 +5,7 @@ import (
 	"callsign/services/callrequest"
 	"callsign/services/transcription"
 	"encoding/xml"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -56,10 +57,16 @@ type XMLVariables struct {
 	Billsec           string `xml:"billsec"`
 	ProgressSec       string `xml:"progresssec"`
 	ProgressMediaSec  string `xml:"progress_mediasec"`
-	RecordPath        string `xml:"record_path"`
-	Context           string `xml:"context"`
-	SIPProfileName    string `xml:"sofia_profile_name"`
-	GatewayName       string `xml:"sip_gateway_name"`
+	// Milliseconds from the call's start to ringing, early media and answer.
+	ProgressMsec      string `xml:"progressmsec"`
+	ProgressMediaMsec string `xml:"progress_mediamsec"`
+	AnswerMsec        string `xml:"answermsec"`
+	// Call quality FreeSWITCH works out from the received audio (1 to 5).
+	AudioInMOS     string `xml:"rtp_audio_in_mos"`
+	RecordPath     string `xml:"record_path"`
+	Context        string `xml:"context"`
+	SIPProfileName string `xml:"sofia_profile_name"`
+	GatewayName    string `xml:"sip_gateway_name"`
 	// A phone or app signed in under its own name (d_<mac>): the extension
 	// it calls as, from the directory.
 	LinkedExtension         string `xml:"linked_extension"`
@@ -421,6 +428,8 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 		CallClass:         models.CallClassOf(models.TenantCountry(h.DB, tenantID), direction, urlDecode(vars.RouteClass), destNum),
 		AccountCode:       urlDecode(vars.AccountCode),
 		HoldSeconds:       parseInt(vars.HoldAccumSeconds),
+		PDDMs:             postDialDelay(vars),
+		MOS:               parseMOS(vars.AudioInMOS),
 		Recorded:          recorded,
 		RecordingPath:     urlDecode(vars.RecordPath),
 		Queue:             queue,
@@ -603,4 +612,26 @@ func recordingFromCDR(db *gorm.DB, cdr *models.CallRecord) *models.CallRecording
 		rec.FileSize = fi.Size()
 	}
 	return rec
+}
+
+// postDialDelay is how long the caller waited for the first sign of the
+// call going through (ringing, early media or answer), in milliseconds;
+// 0 when none came.
+func postDialDelay(vars XMLVariables) int {
+	best := 0
+	for _, v := range []string{vars.ProgressMsec, vars.ProgressMediaMsec, vars.AnswerMsec} {
+		if ms := parseInt(v); ms > 0 && (best == 0 || ms < best) {
+			best = ms
+		}
+	}
+	return best
+}
+
+// parseMOS reads FreeSWITCH's MOS (1 to 5); anything else is 0 (unknown).
+func parseMOS(v string) float64 {
+	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+	if err != nil || f < 1 || f > 5 {
+		return 0
+	}
+	return math.Round(f*100) / 100
 }

@@ -687,7 +687,10 @@ func setContactField(contact models.Contact, fieldName string, value interface{}
 
 func (h *Handler) GetContactByPhone(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
-	phone := c.Query("phone")
+	phone := strings.TrimSpace(c.Query("phone"))
+	if phone == "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "phone is required"})
+	}
 
 	var contact models.Contact
 	if err := h.DB.Where("tenant_id = ? AND (phone = ? OR mobile_phone = ? OR phone_alt = ?)",

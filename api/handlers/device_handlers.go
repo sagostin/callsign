@@ -3,6 +3,7 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"crypto/subtle"
 	"fmt"
 	"gorm.io/gorm"
 	"regexp"
@@ -408,7 +409,7 @@ func (h *Handler) GetDeviceConfigSecure(c *fiber.Ctx) error {
 	}
 
 	// Verify secret
-	if tenant.ProvisioningSecret != secret {
+	if tenant.ProvisioningSecret == "" || subtle.ConstantTimeCompare([]byte(tenant.ProvisioningSecret), []byte(secret)) != 1 {
 		// Log brute force attempt - wrong secret
 		if h.LogManager != nil {
 			h.LogManager.Warn("PROVISION_BRUTE_FORCE", "Provisioning attempt with invalid secret", map[string]interface{}{
