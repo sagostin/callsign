@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"text/template"
 
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
@@ -266,148 +265,102 @@ func (h *Handler) DeleteProvisioningTemplate(c *fiber.Ctx) error {
 	return nil
 }
 
-// ServeProvisioningConfig handles device config requests
-// GET /provisioning/{mac}/{filename}
-func (h *Handler) ServeProvisioningConfig(c *fiber.Ctx) error {
-	mac := c.Params("mac")
-	filename := c.Params("filename")
-
-	// Normalize MAC address
-	mac = strings.ToUpper(strings.ReplaceAll(strings.ReplaceAll(mac, ":", ""), "-", ""))
-
-	// Find device by MAC
-	var device struct {
-		ID          uint
-		TenantID    uint
-		Vendor      string
-		Model       string
-		ExtensionID *uint
-		Extension   string
-		Password    string
-		Domain      string
-	}
-
-	err := h.DB.Table("devices").
-		Select("devices.id, devices.tenant_id, devices.vendor, devices.model, devices.extension_id, "+
-			"extensions.extension, extensions.password, tenants.domain").
-		Joins("LEFT JOIN extensions ON devices.extension_id = extensions.id").
-		Joins("JOIN tenants ON devices.tenant_id = tenants.id").
-		Where("UPPER(REPLACE(REPLACE(devices.mac_address, ':', ''), '-', '')) = ?", mac).
-		First(&device).Error
-
-	if err != nil {
-		c.Status(http.StatusNotFound)
-		return c.SendString("Device not found")
-	}
-
-	// Find matching template
-	var tmpl models.ProvisioningTemplate
-	err = h.DB.Where("(tenant_id IS NULL OR tenant_id = ?) AND vendor = ? AND enabled = true",
-		device.TenantID, device.Vendor).
-		Order("priority ASC").
-		First(&tmpl).Error
-
-	if err != nil {
-		c.Status(http.StatusNotFound)
-		return c.SendString("No template found for this device")
-	}
-
-	// Get provisioning variables
-	vars := map[string]string{
-		"mac_address": mac,
-		"extension":   device.Extension,
-		"password":    device.Password,
-		"domain":      device.Domain,
-		"server":      device.Domain,
-		"filename":    filename,
-	}
-
-	// Load tenant/device variables
-	var provVars []models.ProvisioningVariable
-	h.DB.Where("tenant_id = ? AND (device_id IS NULL OR device_id = ?)", device.TenantID, device.ID).
-		Find(&provVars)
-
-	for _, v := range provVars {
-		vars[v.Name] = v.Value
-	}
-
-	// Process template
-	t, err := template.New("config").Parse(tmpl.Content)
-	if err != nil {
-		c.Status(http.StatusInternalServerError)
-		return c.SendString("Template parse error: " + err.Error())
-	}
-
-	var output strings.Builder
-	if err := t.Execute(&output, vars); err != nil {
-		c.Status(http.StatusInternalServerError)
-		return c.SendString("Template execution error: " + err.Error())
-	}
-
-	// Set content type based on file type
-	switch tmpl.FileType {
-	case "xml":
-		c.Set("Content-Type", "application/xml")
-	case "cfg":
-		c.Set("Content-Type", "text/plain")
-	default:
-		c.Set("Content-Type", "application/octet-stream")
-	}
-
-	return c.SendString(output.String())
-}
-
 // =====================
 // Device Call Control
 // =====================
 
 var transferDestRe = regexp.MustCompile(`^[0-9A-Za-z*#+_.\-]{1,32}$`)
 
+// callerDevice is a desk phone and the extension on its first line, the
+// one its calls are placed and controlled through.
 type callerDevice struct {
-	Extension string
-	Domain    string
+	ID          uint
+	ExtensionID uint
+	Extension   string
+	Domain      string
 }
 
-// deviceForCaller loads a device in the tenant by MAC address. A plain user
-// may only use a device on their own extension.
-func (h *Handler) deviceForCaller(c *fiber.Ctx, tenantID uint, mac string) (*callerDevice, error) {
-	var device callerDevice
-	normalizedMAC := strings.ToUpper(strings.ReplaceAll(strings.ReplaceAll(mac, ":", ""), "-", ""))
-	err := h.DB.Table("devices").
-		Select("extensions.extension, tenants.domain").
-		Joins("LEFT JOIN extensions ON devices.extension_id = extensions.id").
-		Joins("JOIN tenants ON devices.tenant_id = tenants.id").
-		Where("devices.tenant_id = ? AND UPPER(REPLACE(REPLACE(devices.mac_address, ':', ''), '-', '')) = ?",
-			tenantID, normalizedMAC).
-		First(&device).Error
+// lookupDeviceRef finds a device in the tenant by id or by MAC address (in
+// any common format), for routes that take either.
+func lookupDeviceRef(db *gorm.DB, tenantID uint, ref string) (*models.Device, error) {
+	var d models.Device
+	q := db.Where("tenant_id = ?", tenantID)
+	if mac := strings.ToLower(models.NormalizeMAC(ref)); macRe.MatchString(mac) {
+		q = q.Where("mac = ?", mac)
+	} else if id, err := strconv.ParseUint(ref, 10, 64); err == nil {
+		q = q.Where("id = ?", id)
+	} else {
+		return nil, gorm.ErrRecordNotFound
+	}
+	if err := q.First(&d).Error; err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+var macRe = regexp.MustCompile(`^[0-9a-f]{12}$`)
+
+// deviceForCaller loads a desk phone in the tenant by id or MAC, with the
+// extension on its first line. A plain user may only use a phone with one
+// of its lines on their own extension.
+func (h *Handler) deviceForCaller(c *fiber.Ctx, tenantID uint, ref string) (*callerDevice, error) {
+	d, err := lookupDeviceRef(h.DB, tenantID, ref)
 	if err != nil {
 		return nil, err
 	}
+	var lines []models.DeviceLine
+	h.DB.Where("device_id = ? AND extension_id IS NOT NULL AND (line_type = '' OR line_type = ? OR line_type = ?)", d.ID, "line", "shared").
+		Order("line_number ASC").Find(&lines)
 	if middleware.GetRole(c) == models.RoleUser {
-		// A device with no extension isn't a user with no extension's.
-		if own := h.callerExtension(c, tenantID); own == "" || device.Extension != own {
+		own := h.callerExtensionID(c, tenantID)
+		mine := false
+		for _, l := range lines {
+			if own != 0 && *l.ExtensionID == own {
+				mine = true
+			}
+		}
+		if !mine {
 			return nil, fmt.Errorf("device not found")
 		}
 	}
-	return &device, nil
+	out := &callerDevice{ID: d.ID}
+	var tenant models.Tenant
+	if h.DB.Select("domain").First(&tenant, tenantID).Error == nil {
+		out.Domain = tenant.Domain
+	}
+	if len(lines) > 0 {
+		var ext models.Extension
+		if h.DB.Select("id", "extension").Where("id = ? AND tenant_id = ?", *lines[0].ExtensionID, tenantID).First(&ext).Error == nil {
+			out.ExtensionID, out.Extension = ext.ID, ext.Extension
+		}
+	}
+	return out, nil
+}
+
+// deviceCall finds the phone and the call on its extension, answering
+// the request itself when either is missing (handled is then true).
+func (h *Handler) deviceCall(c *fiber.Ctx, where string) (dev *callerDevice, uuid string, handled bool, err error) {
+	tenantID := middleware.GetTenantID(c)
+	dev, e := h.deviceForCaller(c, tenantID, c.Params("mac"))
+	if e != nil {
+		return nil, "", true, c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
+	}
+	uuid, e = h.getDeviceActiveCallUUID(tenantID, dev)
+	if e != nil {
+		h.logWarn("PAGING", where+": No active call found", h.reqFields(c, nil))
+		return dev, "", true, c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "No active call found"})
+	}
+	return dev, uuid, false, nil
 }
 
 func (h *Handler) DeviceHangup(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	mac := c.Params("mac")
-
-	// Find device's current call UUID
-	deviceCallUUID, err := h.getDeviceActiveCallUUID(tenantID, mac)
-	if err != nil {
-		h.logWarn("PAGING", "DeviceHangup: No active call found", h.reqFields(c, nil))
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "No active call found"})
+	_, deviceCallUUID, handled, err := h.deviceCall(c, "DeviceHangup")
+	if handled {
+		return err
 	}
-
-	// Use ESL to kill the call
 	if h.ESLManager != nil && h.ESLManager.IsConnected() {
 		h.ESLManager.API(fmt.Sprintf("uuid_kill %s", deviceCallUUID))
 	}
-
 	return c.JSON(fiber.Map{
 		"message":   "Hangup command sent",
 		"call_uuid": deviceCallUUID,
@@ -415,9 +368,6 @@ func (h *Handler) DeviceHangup(c *fiber.Ctx) error {
 }
 
 func (h *Handler) DeviceTransfer(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	mac := c.Params("mac")
-
 	var req struct {
 		Destination string `json:"destination"`
 		Type        string `json:"type"` // "blind" or "attended"
@@ -432,18 +382,10 @@ func (h *Handler) DeviceTransfer(c *fiber.Ctx) error {
 	if !transferDestRe.MatchString(req.Destination) {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid destination"})
 	}
-	device, err := h.deviceForCaller(c, tenantID, mac)
-	if err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
+	device, deviceCallUUID, handled, err := h.deviceCall(c, "DeviceTransfer")
+	if handled {
+		return err
 	}
-
-	deviceCallUUID, err := h.getDeviceActiveCallUUID(tenantID, mac)
-	if err != nil {
-		h.logWarn("PAGING", "DeviceTransfer: No active call found", h.reqFields(c, nil))
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "No active call found"})
-	}
-
-	// Use ESL to transfer the call
 	if h.ESLManager != nil && h.ESLManager.IsConnected() {
 		if req.Type == "attended" {
 			h.ESLManager.API(fmt.Sprintf("uuid_transfer %s -both %s XML %s", deviceCallUUID, req.Destination, device.Domain))
@@ -451,7 +393,6 @@ func (h *Handler) DeviceTransfer(c *fiber.Ctx) error {
 			h.ESLManager.API(fmt.Sprintf("uuid_transfer %s %s XML %s", deviceCallUUID, req.Destination, device.Domain))
 		}
 	}
-
 	return c.JSON(fiber.Map{
 		"message":     "Transfer command sent",
 		"call_uuid":   deviceCallUUID,
@@ -460,21 +401,14 @@ func (h *Handler) DeviceTransfer(c *fiber.Ctx) error {
 }
 
 func (h *Handler) DeviceHold(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	mac := c.Params("mac")
-
 	var req struct {
 		Hold bool `json:"hold"`
 	}
 	c.BodyParser(&req)
-
-	deviceCallUUID, err := h.getDeviceActiveCallUUID(tenantID, mac)
-	if err != nil {
-		h.logWarn("PAGING", "DeviceHold: No active call found", h.reqFields(c, nil))
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "No active call found"})
+	_, deviceCallUUID, handled, err := h.deviceCall(c, "DeviceHold")
+	if handled {
+		return err
 	}
-
-	// Use ESL to hold/unhold the call
 	if h.ESLManager != nil && h.ESLManager.IsConnected() {
 		if req.Hold {
 			h.ESLManager.API(fmt.Sprintf("uuid_hold %s", deviceCallUUID))
@@ -482,7 +416,6 @@ func (h *Handler) DeviceHold(c *fiber.Ctx) error {
 			h.ESLManager.API(fmt.Sprintf("uuid_hold off %s", deviceCallUUID))
 		}
 	}
-
 	return c.JSON(fiber.Map{
 		"message":   "Hold command sent",
 		"call_uuid": deviceCallUUID,
@@ -491,20 +424,16 @@ func (h *Handler) DeviceHold(c *fiber.Ctx) error {
 }
 
 func (h *Handler) DeviceDial(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	mac := c.Params("mac")
-
 	var req struct {
 		Number string `json:"number"`
 	}
 	if err := c.BodyParser(&req); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
-
 	if !dialNumberRe.MatchString(req.Number) {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid number"})
 	}
-	device, err := h.deviceForCaller(c, tenantID, mac)
+	device, err := h.deviceForCaller(c, middleware.GetTenantID(c), c.Params("mac"))
 	if err != nil || device.Extension == "" {
 		h.logWarn("PAGING", "DeviceDial: Device not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
@@ -516,7 +445,6 @@ func (h *Handler) DeviceDial(c *fiber.Ctx) error {
 		h.ESLManager.Client.BgAPI(fmt.Sprintf("originate {origination_caller_id_number=%s}user/%s@%s %s XML %s",
 			device.Extension, device.Extension, device.Domain, req.Number, device.Domain))
 	}
-
 	return c.JSON(fiber.Map{
 		"message": "Dial command sent",
 		"from":    device.Extension,
@@ -526,13 +454,13 @@ func (h *Handler) DeviceDial(c *fiber.Ctx) error {
 
 func (h *Handler) DeviceCallStatus(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
-	mac := c.Params("mac")
-
-	deviceCallUUID, err := h.getDeviceActiveCallUUID(tenantID, mac)
+	device, err := h.deviceForCaller(c, tenantID, c.Params("mac"))
 	if err != nil {
-		return c.JSON(fiber.Map{
-			"active": false,
-		})
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
+	}
+	deviceCallUUID, err := h.getDeviceActiveCallUUID(tenantID, device)
+	if err != nil {
+		return c.JSON(fiber.Map{"active": false})
 	}
 
 	// Get call details from ESL if available
@@ -543,7 +471,6 @@ func (h *Handler) DeviceCallStatus(c *fiber.Ctx) error {
 		destination, _ = h.ESLManager.API(fmt.Sprintf("uuid_getvar %s destination_number", deviceCallUUID))
 		callState, _ = h.ESLManager.API(fmt.Sprintf("uuid_getvar %s channel_call_state", deviceCallUUID))
 	}
-
 	return c.JSON(fiber.Map{
 		"active":      true,
 		"call_uuid":   deviceCallUUID,
@@ -554,25 +481,16 @@ func (h *Handler) DeviceCallStatus(c *fiber.Ctx) error {
 	})
 }
 
-// Helper function
-func (h *Handler) getDeviceActiveCallUUID(tenantID uint, mac string) (string, error) {
-	// This would query the session manager or extension_presences table
-	normalizedMAC := strings.ToUpper(strings.ReplaceAll(strings.ReplaceAll(mac, ":", ""), "-", ""))
-
-	var presence struct {
-		CurrentCallUUID string
-	}
-	err := h.DB.Table("extension_presences").
-		Select("extension_presences.current_call_uuid").
-		Joins("JOIN extensions ON extension_presences.extension_id = extensions.id").
-		Joins("JOIN devices ON devices.extension_id = extensions.id").
-		Where("extensions.tenant_id = ? AND UPPER(REPLACE(REPLACE(devices.mac_address, ':', ''), '-', '')) = ?",
-			tenantID, normalizedMAC).
-		First(&presence).Error
-
-	if err != nil || presence.CurrentCallUUID == "" {
+// getDeviceActiveCallUUID is the call on the phone's extension, from its
+// presence.
+func (h *Handler) getDeviceActiveCallUUID(tenantID uint, dev *callerDevice) (string, error) {
+	if dev.ExtensionID == 0 {
 		return "", fmt.Errorf("no active call")
 	}
-
-	return presence.CurrentCallUUID, nil
+	var p models.ExtensionPresence
+	if err := h.DB.Select("current_call_uuid").Where("tenant_id = ? AND extension_id = ?", tenantID, dev.ExtensionID).
+		First(&p).Error; err != nil || p.CurrentCallUUID == "" {
+		return "", fmt.Errorf("no active call")
+	}
+	return p.CurrentCallUUID, nil
 }

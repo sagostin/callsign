@@ -58,15 +58,8 @@ func (h *Handler) GetExtensionDevices(c *fiber.Ctx) error {
 
 	tenantID := middleware.GetTenantID(c)
 
-	// Collect hardware devices linked via DeviceUUID
-	devices := make([]map[string]interface{}, 0)
-	if ext.DeviceUUID != "" {
-		devices = append(devices, map[string]interface{}{
-			"device_uuid": ext.DeviceUUID,
-			"extension":   ext.Extension,
-			"name":        ext.EffectiveCallerIDName,
-		})
-	}
+	// Desk phones with a line on this extension
+	devices := h.deskPhonesOn(tenantID, []uint{ext.ID})
 
 	// Also include client registrations for this extension
 	var registrations []models.ClientRegistration

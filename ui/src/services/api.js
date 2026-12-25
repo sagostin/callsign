@@ -257,13 +257,16 @@ export const devicesAPI = {
     delete: (id) => api.delete(`/devices/${id}`),
 
     // Device actions
-    reprovision: (id) => api.post(`/devices/${id}/reprovision`),
-    reboot: (id) => api.post(`/devices/${id}/reboot`),
+    // Through the phone's own registration; { all_on_lines: true } sends to
+    // everything on its extension when it can't be told apart
+    reprovision: (id, opts) => api.post(`/devices/${id}/reprovision`, opts || {}),
+    reboot: (id, opts) => api.post(`/devices/${id}/reboot`, opts || {}),
+    // Which phones are signed in: { "<id>": { registered, network_ip } }
+    status: () => api.get('/devices/status'),
     assignUser: (id, userId) => api.post(`/devices/${id}/assign-user`, { user_id: userId }),
     assignProfile: (id, profileId) => api.post(`/devices/${id}/assign-profile`, { profile_id: profileId }),
 
     // Lines
-    getLines: (id) => api.get(`/devices/${id}/lines`),
     updateLines: (id, lines) => api.put(`/devices/${id}/lines`, lines),
 
     // Call control

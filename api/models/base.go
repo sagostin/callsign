@@ -249,6 +249,9 @@ func AutoMigrate(db *gorm.DB) error {
 	// Call recordings used to start "pending" for a transcript that never
 	// came. Nothing writes "pending" now, so this runs once in effect.
 	db.Exec("UPDATE call_recordings SET transcription_status = '' WHERE transcription_status = 'pending'")
+	if err := MigrateDeviceMACIndex(db); err != nil {
+		return fmt.Errorf("device MAC index: %w", err)
+	}
 
 	log.Info("Database migrations completed")
 	return nil

@@ -65,8 +65,11 @@ type Device struct {
 	Tenant   Tenant `json:"-" gorm:"foreignKey:TenantID"`
 
 	// Device Identity
-	MAC  string `json:"mac" gorm:"uniqueIndex;not null"` // MAC address (normalized, no colons)
-	Name string `json:"name"`                            // Friendly name
+	// MAC address (normalized, no colons). Unique among devices that
+	// aren't deleted: MigrateDeviceMACIndex makes the index, so a deleted
+	// phone can be added again.
+	MAC  string `json:"mac" gorm:"not null"`
+	Name string `json:"name"` // Friendly name
 
 	// Device Type
 	DeviceType   DeviceType `json:"device_type" gorm:"default:'provisioned'"`
@@ -412,4 +415,18 @@ type DeviceProfile struct {
 func (p *DeviceProfile) BeforeCreate(tx *gorm.DB) error {
 	p.UUID = uuid.New()
 	return nil
+}
+
+// MigrateDeviceMACIndex makes a device's MAC unique among devices that
+// aren't deleted. The unique index used to cover deleted rows too, so a
+// phone that was deleted could never be added again (the duplicate check
+// skips deleted rows, and the insert then failed). Safe on every start.
+func MigrateDeviceMACIndex(db *gorm.DB) error {
+	m := db.Migrator()
+	if m.HasIndex(&Device{}, "idx_devices_mac") {
+		if err := m.DropIndex(&Device{}, "idx_devices_mac"); err != nil {
+			return err
+		}
+	}
+	return db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_mac_live ON devices (mac) WHERE deleted_at IS NULL").Error
 }

@@ -254,26 +254,13 @@
              <code class="url-display">{{ provisionUrl }}</code>
              <button class="btn-icon" @click="copyToClipboard(provisionUrl)"><CopyIcon class="icon-sm"/></button>
           </div>
-          <span class="help-text">Enter this URL into your phone's "Server URL" or "Provisioning Server" field.</span>
+          <span class="help-text">Enter this into the phone's "Server URL" or "Provisioning Server" field, or hand it out by DHCP.</span>
         </div>
 
-        <div class="field-box">
-          <label>Provisioning Secret / Token</label>
-          <div v-if="device.provision_token" class="security-box">
-             <div class="token-display">
-                <span v-if="showToken">{{ device.provision_token }}</span>
-                <span v-else>• • • • • • • • • • • • • • • •</span>
-             </div>
-             <button class="btn-secondary btn-sm" @click="showToken = !showToken">
-                {{ showToken ? 'Hide' : 'Show' }}
-             </button>
-          </div>
-          <div v-else class="empty-state">
-             <p class="text-bad text-sm">No secret generated. Device may be insecure.</p>
-             <button class="btn-primary btn-sm" @click="generateSecret">Generate Secret</button>
-          </div>
-          <span class="help-text">This token authenticates the device to download its config.</span>
-        </div>
+        <p class="help-text">
+          Every phone in the tenant uses the same address, with the tenant's provisioning secret in it; the phone adds its own MAC.
+          It's usually handed out by DHCP option 66. The secret is changed on the Provisioning page.
+        </p>
       </div>
     </div>
 
@@ -295,7 +282,7 @@ import {
   Copy as CopyIcon, 
   Link as LinkIcon 
 } from 'lucide-vue-next'
-import { devicesAPI, deviceProfilesAPI, usersAPI, extensionsAPI } from '@/services/api'
+import { devicesAPI, deviceProfilesAPI, usersAPI, extensionsAPI, tenantSettingsAPI } from '@/services/api'
 
 const toast = inject('toast')
 const route = useRoute()
@@ -303,7 +290,6 @@ const router = useRouter()
 const isNew = computed(() => route.params.id === 'new')
 
 const activeTab = ref('general')
-const showToken = ref(false)
 
 const profiles = ref([])
 const users = ref([])
@@ -316,7 +302,6 @@ const device = ref({
   location_id: null,
   user_id: null,
   lines: [{ line_number: 1, line_type: 'line', label: 'Line 1', extension_id: null }],
-  provision_token: '',
   provision_url: '',
   // Generic device settings
   registration_user: '',
@@ -341,11 +326,8 @@ onMounted(async () => {
 
   if (!isNew.value) {
     await loadDevice(route.params.id)
-  } else {
-    // Generate a temporary secret for new devices if we want client-side generation, 
-    // but better to let backend handle it or do it here.
-    device.value.provision_token = generateRandomToken()
   }
+  loadProvisioning()
 })
 
 async function fetchProfiles() {
@@ -400,14 +382,11 @@ async function loadDevice(id) {
   }
 }
 
+// The same address TenantProvisioning shows: /api/provision/<tenant>/<secret>/<mac>.
 const provisionUrl = computed(() => {
-  // If backend provides a full URL, use it
-  if (device.value.provision_url) return device.value.provision_url
-  
-  // Otherwise construct it: https://domain/provision/TENANT_UUID/{secret}/{mac}.cfg
-  const baseUrl = window.location.origin.replace('http', 'http') // Simple replace, ideally config based
-  // We need tenant UUID. Assuming it's in local storage or we just show a placeholder
-  return `${baseUrl}/api/provision/${device.value.provision_token || 'SECRET'}/${device.value.mac || 'MAC'}.cfg`
+  const { uuid, secret } = tenantProvisioning.value
+  const mac = (device.value.mac || '').replace(/[:\-.\s]/g, '').toLowerCase() || '{MAC}'
+  return `${window.location.origin}/api/provision/${uuid || '{tenant}'}/${secret || '{secret}'}/${mac}.cfg`
 })
 
 function addLine() {
@@ -469,12 +448,16 @@ function removeLine(index) {
   device.value.lines.forEach((l, i) => l.line_number = i + 1)
 }
 
-function generateSecret() {
-  device.value.provision_token = generateRandomToken()
-}
-
-function generateRandomToken() {
-  return Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15)
+// The tenant's provisioning address: its id and secret, shared by every phone.
+const tenantProvisioning = ref({ uuid: '', secret: '' })
+async function loadProvisioning() {
+  try {
+    const r = await tenantSettingsAPI.get()
+    const t = r.data?.data || r.data || {}
+    tenantProvisioning.value = { uuid: t.uuid || '', secret: t.provisioning_secret || '' }
+  } catch {
+    // Shown with placeholders
+  }
 }
 
 function copyToClipboard(text) {
@@ -505,7 +488,6 @@ async function saveDevice() {
       t38_enabled: device.value.t38_enabled,
       encryption_enabled: device.value.encryption_enabled,
       hot_desking: !!device.value.hot_desking,
-      provision_token: device.value.provision_token,
       enabled: device.value.enabled !== false
     }
 

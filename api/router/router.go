@@ -461,6 +461,8 @@ func (r *Router) Init() {
 	// Devices
 	devices := tenantScoped.Group("/devices")
 	devices.Get("/", r.Handler.ListDevices)
+	// Which phones are signed in (before /:id, which would take "status")
+	devices.Get("/status", r.Handler.ListDeviceStatus)
 	devices.Post("/", r.Handler.CreateDevice)
 	devices.Get("/:id", r.Handler.GetDevice)
 	devices.Put("/:id", r.Handler.UpdateDevice)

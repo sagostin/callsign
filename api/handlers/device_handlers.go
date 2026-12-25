@@ -4,7 +4,6 @@ import (
 	"callsign/middleware"
 	"callsign/models"
 	"crypto/subtle"
-	"fmt"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"regexp"
@@ -298,21 +297,17 @@ func (h *Handler) GetDevice(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 	idOrMac := c.Params("id")
 
+	// By id or by MAC (the old chained query carried the failed id
+	// condition into the MAC lookup, so a MAC never matched).
+	found, err := lookupDeviceRef(h.DB, tenantID, idOrMac)
 	var device models.Device
-	query := h.DB.Where("tenant_id = ?", tenantID).
-		Preload("User").
-		Preload("Template").
-		Preload("Lines").
-		Preload("Lines.Extension")
-
-	// Try by ID first, then by MAC
-	if err := query.Where("id = ?", idOrMac).First(&device).Error; err != nil {
-		// Try normalized MAC
-		normalizedMAC := strings.ToLower(models.NormalizeMAC(idOrMac))
-		if err := query.Where("mac = ?", normalizedMAC).First(&device).Error; err != nil {
-			h.logWarn("DEVICE", "GetDevice: Device not found", h.reqFields(c, nil))
-			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
-		}
+	if err == nil {
+		err = h.DB.Preload("User").Preload("Template").Preload("Lines").Preload("Lines.Extension").
+			First(&device, found.ID).Error
+	}
+	if err != nil {
+		h.logWarn("DEVICE", "GetDevice: Device not found", h.reqFields(c, nil))
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
 	}
 
 	// Return device data with ProvisionToken exposed
@@ -705,63 +700,13 @@ func (h *Handler) renderDeviceConfig(c *fiber.Ctx, device *models.Device, tmpl *
 
 // ReprovisionDevice triggers a re-provision (SIP NOTIFY)
 func (h *Handler) ReprovisionDevice(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	id := c.Params("id")
-
-	var device models.Device
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&device).Error; err != nil {
-		h.logWarn("DEVICE", "ReprovisionDevice: Device not found", h.reqFields(c, nil))
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
-	}
-
-	// Send SIP NOTIFY to trigger re-provision via ESL
-	if h.ESLManager != nil && h.ESLManager.IsConnected() {
-		// Get the device's extension and domain for the flush command
-		var ext models.Extension
-		var tenant models.Tenant
-		if device.Lines != nil && len(device.Lines) > 0 {
-			h.DB.Preload("Lines.Extension").First(&device, device.ID)
-		}
-		h.DB.First(&tenant, device.TenantID)
-
-		if err := h.DB.Where("id = ?", device.Lines[0].ExtensionID).First(&ext).Error; err == nil {
-			cmd := fmt.Sprintf("sofia profile internal flush_inbound_reg %s@%s reboot",
-				ext.Extension, tenant.Domain)
-			h.ESLManager.API(cmd)
-		}
-	}
-
-	return c.JSON(fiber.Map{"message": "Reprovision triggered"})
+	// A check-sync NOTIFY: the phone fetches its settings again.
+	return h.signalPhone(c, false)
 }
 
-// RebootDevice sends a reboot command to a device via ESL
+// RebootDevice asks the phone to restart, through its own registration.
 func (h *Handler) RebootDevice(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	id := c.Params("id")
-
-	var device models.Device
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&device).Error; err != nil {
-		h.logWarn("DEVICE", "RebootDevice: Device not found", h.reqFields(c, nil))
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
-	}
-
-	// Send reboot command via ESL
-	if h.ESLManager != nil && h.ESLManager.IsConnected() {
-		var ext models.Extension
-		var tenant models.Tenant
-		if device.Lines != nil && len(device.Lines) > 0 {
-			h.DB.Preload("Lines.Extension").First(&device, device.ID)
-		}
-		h.DB.First(&tenant, device.TenantID)
-
-		if err := h.DB.Where("id = ?", device.Lines[0].ExtensionID).First(&ext).Error; err == nil {
-			cmd := fmt.Sprintf("sofia profile internal flush_inbound_reg %s@%s reboot",
-				ext.Extension, tenant.Domain)
-			h.ESLManager.API(cmd)
-		}
-	}
-
-	return c.JSON(fiber.Map{"message": "Reboot triggered"})
+	return h.signalPhone(c, true)
 }
 
 // ==================
