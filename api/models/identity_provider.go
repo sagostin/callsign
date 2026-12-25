@@ -166,3 +166,32 @@ func PurgeSSOSignIns(db *gorm.DB, now time.Time) (int64, error) {
 	r := db.Where("expires_at < ?", now.UTC()).Delete(&SSOSignIn{})
 	return r.RowsAffected, r.Error
 }
+
+// Password sign-in modes (Tenant.PasswordSignIn).
+const (
+	PasswordSignInAllowed = "allowed"
+	PasswordSignInSSOOnly = "sso_only"
+)
+
+// SSOOnly reports whether the tenant signs in with SSO only. It needs an
+// identity provider that's on: without one, passwords work, so turning the
+// provider off (or deleting it) can't lock everyone out.
+func SSOOnly(db *gorm.DB, tenantID uint) bool {
+	var t Tenant
+	if db.Select("id", "password_sign_in").First(&t, tenantID).Error != nil || t.PasswordSignIn != PasswordSignInSSOOnly {
+		return false
+	}
+	var n int64
+	db.Model(&IdentityProvider{}).Where("tenant_id = ? AND enabled = ?", tenantID, true).Count(&n)
+	return n > 0
+}
+
+// PasswordRefused reports whether a user may not sign in, or reset their
+// password, with a password: their tenant signs in with SSO only and they
+// aren't an emergency access admin. System admins sign in as before.
+func PasswordRefused(db *gorm.DB, u *User) bool {
+	if u.TenantID == nil || u.Role == RoleSystemAdmin || u.BreakGlass {
+		return false
+	}
+	return SSOOnly(db, *u.TenantID)
+}

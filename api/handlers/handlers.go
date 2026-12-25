@@ -335,6 +335,11 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	if !user.Enabled {
 		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "This account is turned off. Ask your administrator."})
 	}
+	// Checked after the password, so a wrong guess can't learn who the
+	// emergency access admins are.
+	if models.PasswordRefused(h.DB, &user) {
+		return h.passwordRefused(c, &user)
+	}
 
 	// With two-step sign-in on, a code from the person's app comes first.
 	if h.mfaEnabled(&user, nil) {
@@ -390,6 +395,11 @@ func (h *Handler) AdminLogin(c *fiber.Ctx) error {
 	}
 	if !user.Enabled {
 		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "This account is turned off. Ask your administrator."})
+	}
+	// Checked after the password, so a wrong guess can't learn who the
+	// emergency access admins are.
+	if models.PasswordRefused(h.DB, &user) {
+		return h.passwordRefused(c, &user)
 	}
 
 	// With two-step sign-in on, a code from the person's app comes first.
@@ -689,6 +699,12 @@ func (h *Handler) RequestPasswordReset(c *fiber.Ctx) error {
 	// Look up user by email (silently fail to prevent email enumeration)
 	var user models.User
 	if err := h.DB.Where("email = ?", email).First(&user).Error; err != nil {
+		return c.JSON(fiber.Map{"message": "If an account exists, a reset link has been sent"})
+	}
+	// With SSO only, a reset would be a way around the provider. The answer
+	// is the same, so it doesn't tell who signs in how.
+	if models.PasswordRefused(h.DB, &user) {
+		h.logInfo("Auth", "PasswordReset refused: SSO only", map[string]interface{}{"user_id": user.ID})
 		return c.JSON(fiber.Map{"message": "If an account exists, a reset link has been sent"})
 	}
 

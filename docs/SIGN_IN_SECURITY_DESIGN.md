@@ -1,6 +1,6 @@
 # Two-factor sign-in and single sign-on — 2026-12-25
 
-**Status:** design, with steps S1 (sessions), S2 (authenticator codes), S3 (requiring 2FA) and S4 (OIDC sign-in) built on 2026-12-25. This is the SSO/2FA item of `FEATURE_PARITY_PLAN.md` step 10 (beyond parity).
+**Status:** design, with steps S1 (sessions), S2 (authenticator codes), S3 (requiring 2FA), S4 (OIDC sign-in) and S5 (SSO only) built on 2026-12-25. This is the SSO/2FA item of `FEATURE_PARITY_PLAN.md` step 10 (beyond parity).
 
 ## 0. Summary
 
@@ -251,6 +251,23 @@ The recommendation is option 1, in the API, so the secret never needs to reach a
    >   - SSO for the phone portal, which would link a person to their extension.
    >   - Not checked against a real provider, or in the browser on the test stack.
 5. **S5. SSO only:** the password sign-in setting, break-glass admins, and refusing password reset.
+   > **Built 2026-12-25** (`handlers/sign_in_policy.go`, `models.PasswordRefused`; UI: the "Password sign-in" card under Tenant Settings → Single sign-on).
+   >
+   > What it does:
+   >   - `Tenant.PasswordSignIn` is `allowed` or `sso_only`, with `User.BreakGlass` for emergency access admins. Both are set together at `PUT /tenant/sign-in-policy`. That endpoint refuses SSO only without a provider that's on and at least one emergency access admin whose account is on. Only the tenant's own admins can be chosen.
+   >   - With SSO only, a password sign-in is refused (403, `code: sso_only`) for the tenant's users other than the emergency access admins. It's checked after the password, so a wrong guess can't learn who they are. Refusals are audited. System admins are unaffected.
+   >   - Password reset makes no token for them; the answer is the same as for anyone, so it tells no one who signs in how.
+   >   - Turning it on ends the password sessions that are no longer allowed, apart from the one making the change.
+   >   - It applies only while one of the tenant's providers is on: turning the provider off, or deleting it, lets passwords work again, so a broken provider can't lock everyone out.
+   >
+   > Different from the design:
+   >   - The mode is a field on the tenant rather than a setting, so it can only be changed through the endpoint that checks someone can still get in. (A system admin's tenant editor can still set it; it fails open without a provider.)
+   >   - "At least one emergency access admin" is checked when the policy is saved. Turning that admin off or deleting them later isn't blocked; the others still sign in through the provider.
+   >
+   > Not yet:
+   >   - The phone portal keeps its passwords; the design's option to turn those off too isn't built.
+   >   - No SSO-only mode for system admins.
+   >   - Not checked in the browser on the test stack.
 
 Each step is tested in Go, against stand-ins where a provider is involved (an httptest OIDC provider with its own keys). Each is then checked in the browser on the test stack, once Docker works again.
 

@@ -122,6 +122,57 @@
         </div>
       </li>
     </ul>
+
+    <!-- SSO only, with emergency access admins (tenants) -->
+    <section v-if="!system && policy" class="fs" aria-label="Password sign-in">
+      <div class="fs-head">
+        <div>
+          <h4 class="fs-title">Password sign-in</h4>
+          <p class="fs-desc">
+            With single sign-on only, admins sign in through your provider, and can't reset their password here.
+            Emergency access admins keep their passwords for when the provider is down. The phone portal isn't affected.
+          </p>
+        </div>
+      </div>
+      <div class="fs-body">
+        <label class="form-check">
+          <input type="radio" value="allowed" v-model="policy.password_sign_in" />
+          <span class="form-check-text"><span class="form-check-title">Passwords and single sign-on</span></span>
+        </label>
+        <label class="form-check">
+          <input type="radio" value="sso_only" v-model="policy.password_sign_in" :disabled="!policy.has_provider" />
+          <span class="form-check-text">
+            <span class="form-check-title">Single sign-on only</span>
+            <span v-if="!policy.has_provider" class="form-check-desc">Add a provider and turn it on first.</span>
+          </span>
+        </label>
+        <p v-if="savedMode === 'sso_only' && !policy.in_effect" class="sp-warn" role="status">
+          No provider is on, so passwords work for now.
+        </p>
+
+        <fieldset class="sp-fieldset sp-admins">
+          <legend class="ff-label">Emergency access admins</legend>
+          <p v-if="!policy.admins.length" class="ff-help">This tenant has no admins.</p>
+          <label v-for="a in policy.admins" :key="a.id" class="form-check">
+            <input type="checkbox" :value="a.id" v-model="breakGlass" />
+            <span class="form-check-text">
+              <span class="form-check-title">{{ a.name || a.username }} <span class="sp-meta-inline">{{ a.email }}</span></span>
+              <span class="form-check-desc">
+                <template v-if="!a.enabled">Turned off. </template>
+                {{ a.linked_sso ? 'Has signed in with single sign-on.' : "Hasn't signed in with single sign-on yet." }}
+              </span>
+            </span>
+          </label>
+          <p class="ff-help">Choose one or two, with two-step sign-in on, and keep their passwords somewhere safe.</p>
+        </fieldset>
+      </div>
+      <p v-if="policyError" class="sp-error" role="alert">{{ policyError }}</p>
+      <div class="sp-actions">
+        <button class="btn btn-primary" type="button" :disabled="policySaving" @click="savePolicy">
+          {{ policySaving ? 'Saving…' : 'Save password sign-in' }}
+        </button>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -159,7 +210,45 @@ const error = ref('')
 const saving = ref(false)
 const copied = ref(false)
 
+// Password sign-in policy (tenants)
+const policy = ref(null)
+const savedMode = ref('allowed')
+const breakGlass = ref([])
+const policyError = ref('')
+const policySaving = ref(false)
+
+async function loadPolicy() {
+  if (system.value) return
+  try {
+    const res = await tenantSettingsAPI.getSignInPolicy()
+    policy.value = res.data
+    savedMode.value = res.data.password_sign_in
+    breakGlass.value = res.data.admins.filter(a => a.break_glass).map(a => a.id)
+  } catch (e) {
+    policy.value = null
+  }
+}
+
+async function savePolicy() {
+  policyError.value = ''
+  const mode = policy.value.password_sign_in
+  if (mode === 'sso_only' && savedMode.value !== 'sso_only' &&
+      !confirm('Turn password sign-in off? Admins who signed in with a password, other than the emergency access admins, are signed out now. Your own sign-in stays until it ends.')) return
+  policySaving.value = true
+  try {
+    const res = await tenantSettingsAPI.updateSignInPolicy({ password_sign_in: mode, break_glass_user_ids: breakGlass.value })
+    const ended = res._meta?.sessions_ended ?? res.data?.sessions_ended ?? 0
+    toast?.success(ended ? `Saved. ${ended} password sign-in${ended === 1 ? '' : 's'} ended.` : 'Saved')
+    await loadPolicy()
+  } catch (e) {
+    policyError.value = e.message
+  } finally {
+    policySaving.value = false
+  }
+}
+
 async function load() {
+  loadPolicy()
   loading.value = true
   try {
     const res = await apiFor().list()
@@ -241,6 +330,9 @@ async function copy(text) {
 .sp-callback-row { display: flex; gap: 8px; align-items: center; }
 .sp-callback-row code { flex: 1; padding: 8px 10px; border-radius: 6px; background: var(--bg-subtle, rgba(0,0,0,0.04)); font-size: 12px; overflow-wrap: anywhere; }
 .sp-fieldset { border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.sp-warn { color: #b45309; font-size: 13px; margin: 4px 0 0; }
+.sp-admins { margin-top: 12px; }
+.sp-meta-inline { font-weight: normal; font-size: 12px; color: var(--text-muted, #64748b); margin-left: 6px; }
 .sp-error { color: var(--status-bad, #dc2626); font-size: 13px; margin: 8px 0 0; }
 .sp-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .sp-empty { color: var(--text-muted, #64748b); font-size: 13px; margin: 0; }

@@ -764,6 +764,9 @@ export const tenantSettingsAPI = {
     update: (data) => api.put('/tenant/settings', data),
     // Issue a new provisioning secret; answers { provisioning_secret }
     regenerateProvisioningSecret: () => api.post('/tenant/provisioning-secret'),
+    // Password sign-in (allowed or SSO only) and emergency access admins
+    getSignInPolicy: () => api.get('/tenant/sign-in-policy'),
+    updateSignInPolicy: (data) => api.put('/tenant/sign-in-policy', data),
     // Single sign-on providers
     listSSOProviders: () => api.get('/tenant/sso-providers'),
     createSSOProvider: (data) => api.post('/tenant/sso-providers', data),
