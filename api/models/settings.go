@@ -97,6 +97,22 @@ func intp(v int) *int { return &v }
 // Module for settings that aren't tied to a capability module.
 const SettingsCallHandling ModuleKey = "call_handling"
 
+// SettingsSignIn holds sign-in and session settings.
+const SettingsSignIn ModuleKey = "sign_in"
+
+// Sign-in setting keys.
+const (
+	SetSISessionIdleHours = "session_idle_hours"
+	SetSISessionMaxDays   = "session_max_days"
+)
+
+// SessionLifetimes are how long a sign-in lasts: unused, and at most.
+func SessionLifetimes(db *gorm.DB) (idle, max time.Duration) {
+	l := tenantLayers(db, 0)
+	return time.Duration(settingInt(l, SettingsSignIn, SetSISessionIdleHours)) * time.Hour,
+		time.Duration(settingInt(l, SettingsSignIn, SetSISessionMaxDays)) * 24 * time.Hour
+}
+
 // Setting keys used in code.
 const (
 	SetVMMaxMessageSecs  = "max_message_secs"
@@ -229,6 +245,12 @@ var settingRegistry = []SettingDef{
 	{Module: SettingsCallHandling, Key: SetCHRingTimeout, Group: "Ringing", Label: "Ring time",
 		Help: "How long an extension rings before no-answer handling (forward or voicemail).", Type: SettingInt, Default: 30,
 		Min: intp(5), Max: intp(300), Unit: "seconds", Lowest: SettingScopeExtension},
+	{Module: SettingsSignIn, Key: SetSISessionIdleHours, Group: "Sessions", Label: "Sign out after not being used for",
+		Help: "A signed-in browser that makes no request for this long has to sign in again. An open page keeps its sign-in alive.",
+		Type: SettingInt, Default: 12, Min: intp(1), Max: intp(168), Unit: "hours", Lowest: SettingScopeSystem},
+	{Module: SettingsSignIn, Key: SetSISessionMaxDays, Group: "Sessions", Label: "Sign out after at most",
+		Help: "However much it's used, a sign-in ends this long after it started.",
+		Type: SettingInt, Default: 7, Min: intp(1), Max: intp(90), Unit: "days", Lowest: SettingScopeSystem},
 }
 
 // Settings returns the registry.

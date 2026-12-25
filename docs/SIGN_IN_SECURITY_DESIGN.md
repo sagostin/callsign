@@ -1,6 +1,6 @@
 # Two-factor sign-in and single sign-on — 2026-12-25
 
-**Status:** design, nothing built. This is the SSO/2FA item of `FEATURE_PARITY_PLAN.md` step 10 (beyond parity).
+**Status:** design, with step S1 (sessions) built on 2026-12-25. This is the SSO/2FA item of `FEATURE_PARITY_PLAN.md` step 10 (beyond parity).
 
 ## 0. Summary
 
@@ -148,6 +148,52 @@ The recommendation is option 1, in the API, so the secret never needs to reach a
 ## 7. Order of work
 
 1. **S1. Sessions:** the session model, `sid` in tokens, every check through `VerifyToken`, refresh and revocation, and limits on guessing. Also `User.Enabled`, and the "Where you're signed in" and "Sign out everywhere" pages.
+   > **Built 2026-12-25** (`models/auth_session.go`, `middleware/session.go`, `middleware/signin_limit.go`, `handlers/signin.go`).
+   > - **Tokens:**
+   >   - Every token names an `AuthSession` (`sid`) and lasts 15 minutes.
+   >   - `VerifyToken` checks the session and is the only check: requests, the `/api/ws` hub, notifications and the console all use it. The two WebSocket managers no longer parse tokens themselves.
+   >   - The router and handlers share one auth instance, so they share one limiter and one cache.
+   >   - Expiry is required, and checked against the middleware's clock.
+   > - **Sessions:**
+   >   - A session ends after 12 hours unused and 7 days at most: `sign_in.session_idle_hours` and `sign_in.session_max_days`, set at system scope on the system Settings page.
+   >   - Use counts at most once a minute, when the 30-second cache is refilled from the database.
+   >   - An end takes effect at once on the instance that made it (listeners on `models.OnSessionsRevoked`, which also close that session's notification and console sockets). Elsewhere it takes effect within 30 seconds.
+   >   - Ended sessions are purged hourly once they are 30 days old.
+   > - **Refresh:**
+   >   - `POST /auth/refresh` is now a public route. It takes an expired token, as long as its signature is good and its session is alive.
+   >   - It reads the account again, so a new role or name applies. It refuses, and ends the session, for an account that's turned off or an extension that has lost the portal.
+   >   - Extension sessions refresh too.
+   >   - The UI renews the token when it has under 5 minutes left (checked every minute and when the tab comes back), and once on a 401. Until now the UI looked for a `refreshToken` that nothing ever set, so it never renewed.
+   > - **What ends sessions:**
+   >   - sign-out;
+   >   - your own password change (your other sessions; this one stays);
+   >   - an admin changing a user's password, role, tenant or permissions, or turning them off;
+   >   - deleting a user;
+   >   - turning a tenant off, or deleting it;
+   >   - an extension turned off, losing portal access, getting a new web password, or deleted;
+   >   - a portal password change (that extension's other sessions);
+   >   - "Sign out everywhere" (`POST /users/:id/sessions/end`) and "Sign out" on a session in the list (`GET /auth/sessions`, `DELETE /auth/sessions/:id`, `POST /auth/sessions/end-others`).
+   > - **Guessing:**
+   >   - Each sign-in route counts failures per account name (with its domain and route) and per address. After 5 failures in 15 minutes, the next try waits 30 s, then 1 min, doubling up to 15 min. 30 failures from one address make it wait out the window.
+   >   - The answer is a 429 with `Retry-After` and the same message whether or not the account exists.
+   >   - Pauses are written to the audit log, and so is every successful sign-in.
+   >   - Counts are kept in memory, per API instance.
+   > - **Accounts:**
+   >   - `User.Enabled` (on by default; existing users stay on). A turned-off account can't sign in ("This account is turned off") and loses its sessions.
+   >   - An admin can't turn themselves off.
+   > - **Pages:**
+   >   - **My account** (user menu, for system and tenant admins): change password, and "Where you're signed in". Admins had no account page before.
+   >   - The phone portal's settings show the same sign-in list, where a placeholder said the endpoint didn't exist.
+   > - **Upgrade:** tokens from before have no session and are refused, so everyone signs in once more.
+   > - **Tested:**
+   >   - **The middleware, against SQLite:** tokens end with their session; tokens without a session or with another secret are refused; an end on another instance is seen within the cache time; refresh works from an expired token, picks up a role change and keeps a used session past 12 hours, but not past 7 days; idle sessions end; turned-off users and extensions can't refresh; a session can't be borrowed by another subject; the purge; and the limiter (thresholds, doubling, the cap, other accounts, success, the window, a busy address).
+   >   - **The handlers, end to end:** sign-in to the session list, refresh, ending another session, a password change keeping only this session, sign-out, audit rows, admin sign-out everywhere, role change and turning off (a name change keeps sessions), turning yourself off refused, and the guessing limits, including that the right password waits too.
+   >   - That test found a bug before it shipped: the limit answered 429 but then signed the request in anyway, because `c.JSON` returns nil.
+   > - **Not covered:**
+   >   - **The UI has no user-management page.** `views/admin/Users.vue` and `views/system/SystemUsers.vue` aren't routed, so "Sign out everywhere" and the on/off switch work through the API only. Users.vue now sends `enabled` and has the button, ready for when it's routed, but its create form sends fields the API doesn't take.
+   >   - **There is no endpoint to complete a password reset.** `POST /auth/password/reset` makes a token and emails it, but nothing uses the token. When that endpoint is built, it should end all of the user's sessions.
+   >   - **The general `/api/ws` hub** checks the session when it connects, but its connections aren't closed when the session ends.
+   >   - Not yet checked in the browser on the test stack (Docker is still failing).
 2. **S2. Authenticator codes:** TOTP, recovery codes, setup, the two-step sign-in, and admin reset, for users and extension portal sign-ins. This includes the QR decision (section 4.3).
 3. **S3. Requiring 2FA:** the settings, the setup-only session, the checklist item, and the default on for system admins of new installs.
 4. **S4. OIDC sign-in:** identity providers, the code flow with PKCE, ID token checks, account matching and creation, and group-to-role mapping. Checked against the current Entra ID, Google and Okta documentation.

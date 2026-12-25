@@ -424,7 +424,9 @@
 
           <!-- Two-factor sign-in hidden: the API has no 2FA yet. -->
 
-          <!-- Session management hidden: backend endpoint for listing/terminating user sessions does not exist yet. -->
+          <div class="setting-card">
+            <SignedInSessions />
+          </div>
         </div>
 
       </div>
@@ -445,6 +447,7 @@ import {
   Check as CheckIcon, X as XIcon
 } from 'lucide-vue-next'
 import { extensionPortalAPI, userGreetingsAPI } from '../../services/api'
+import SignedInSessions from '@/components/account/SignedInSessions.vue'
 
 const toast = inject('toast')
 const activeSection = ref('profile')

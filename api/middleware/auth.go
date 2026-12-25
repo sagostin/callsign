@@ -21,6 +21,9 @@ type Claims struct {
 	Role        models.UserRole `json:"role"`
 	TenantID    *uint           `json:"tenant_id,omitempty"`
 	ExtensionID *uint           `json:"extension_id,omitempty"`
+	// SessionID names the AuthSession the token belongs to; a token whose
+	// session has ended is refused.
+	SessionID string `json:"sid,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -28,76 +31,62 @@ type Claims struct {
 type AuthMiddleware struct {
 	Config *config.Config
 	DB     *gorm.DB
+	// Limits counts failed sign-ins.
+	Limits *SignInLimiter
+
+	sessions *sessionCache
+	now      func() time.Time
 }
 
 // NewAuthMiddleware creates a new authentication middleware instance
 func NewAuthMiddleware(cfg *config.Config, db *gorm.DB) *AuthMiddleware {
-	return &AuthMiddleware{
-		Config: cfg,
-		DB:     db,
-	}
+	a := &AuthMiddleware{Config: cfg, DB: db, Limits: NewSignInLimiter(), sessions: newSessionCache(), now: func() time.Time { return time.Now().UTC() }}
+	models.OnSessionsRevoked(a.sessions.forget)
+	return a
 }
 
-// GenerateToken creates a new JWT token for a user
+// GenerateToken starts a session for a user and returns its first token.
+// Sign-in handlers use StartSession, which also records the client.
 func (a *AuthMiddleware) GenerateToken(user *models.User) (string, error) {
-	expirationTime := time.Now().Add(time.Duration(a.Config.JWTExpiration) * time.Hour)
-
-	claims := &Claims{
-		UserID:   user.ID,
-		Username: user.Username,
-		Email:    user.Email,
-		Role:     user.Role,
-		TenantID: user.TenantID,
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(expirationTime),
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
-			Issuer:    "callsign",
-		},
-	}
-
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString([]byte(a.Config.JWTSecret))
+	_, tok, err := a.StartSession(nil, user, nil, models.SessionPassword)
+	return tok, err
 }
 
-// GenerateExtensionToken creates a JWT token for an extension-based login session
+// GenerateExtensionToken starts a portal session for an extension.
 func (a *AuthMiddleware) GenerateExtensionToken(ext *models.Extension) (string, error) {
-	expirationTime := time.Now().Add(time.Duration(a.Config.JWTExpiration) * time.Hour)
-	tenantID := ext.TenantID
-
-	claims := &Claims{
-		UserID:      0, // No User model association
-		Username:    ext.Extension,
-		Email:       "",
-		Role:        models.RoleUser,
-		TenantID:    &tenantID,
-		ExtensionID: &ext.ID,
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(expirationTime),
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
-			Issuer:    "callsign",
-		},
-	}
-
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString([]byte(a.Config.JWTSecret))
+	_, tok, err := a.StartSession(nil, nil, ext, models.SessionPassword)
+	return tok, err
 }
 
-// VerifyToken validates a JWT token and returns the claims
+// VerifyToken checks a token's signature, expiry and session: every path
+// that accepts a token (requests, WebSockets) comes through here.
 func (a *AuthMiddleware) VerifyToken(tokenString string) (*Claims, error) {
-	claims := &Claims{}
-
-	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (interface{}, error) {
-		return []byte(a.Config.JWTSecret), nil
-	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithIssuer("callsign"))
-
+	claims, err := a.parse(tokenString, true)
 	if err != nil {
 		return nil, err
 	}
+	if err := a.sessionLive(claims); err != nil {
+		return nil, err
+	}
+	return claims, nil
+}
 
-	if !token.Valid {
+func (a *AuthMiddleware) parse(tokenString string, checkExpiry bool) (*Claims, error) {
+	claims := &Claims{}
+	opts := []jwt.ParserOption{jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithIssuer("callsign"),
+		jwt.WithTimeFunc(a.now), jwt.WithExpirationRequired()}
+	if !checkExpiry {
+		opts = []jwt.ParserOption{jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithoutClaimsValidation()}
+	}
+	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (interface{}, error) {
+		return []byte(a.Config.JWTSecret), nil
+	}, opts...)
+	if err != nil {
+		return nil, err
+	}
+	if !token.Valid || claims.Issuer != "callsign" {
 		return nil, jwt.ErrSignatureInvalid
 	}
-
 	return claims, nil
 }
 
@@ -124,6 +113,7 @@ func (a *AuthMiddleware) RequireAuth() fiber.Handler {
 
 		// Store claims in context for downstream handlers
 		c.Locals("claims", claims)
+		c.Locals("session_id", claims.SessionID)
 		c.Locals("user_id", claims.UserID)
 		c.Locals("username", claims.Username)
 		c.Locals("role", claims.Role)

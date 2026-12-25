@@ -42,6 +42,7 @@ const routes = [
     component: () => import('./components/layout/LayoutShell.vue'),
     children: [
       { path: '', component: Overview, name: 'Overview' },
+      { path: 'account', component: () => import('./views/admin/MyAccount.vue'), name: 'TenantMyAccount' },
       { path: 'extensions', component: () => import('./views/admin/Extensions.vue'), name: 'Extensions' },
       { path: 'extensions/new', component: () => import('./views/admin/ExtensionDetail.vue'), name: 'ExtensionDetailNew' },
       { path: 'extensions/:id', component: () => import('./views/admin/ExtensionDetail.vue'), name: 'ExtensionDetail' },
@@ -169,6 +170,7 @@ const routes = [
     component: () => import('./components/layout/LayoutShell.vue'),
     children: [
       { path: '', component: () => import('./views/system/Admin.vue'), name: 'SystemDashboard' },
+      { path: 'account', component: () => import('./views/admin/MyAccount.vue'), name: 'SystemMyAccount' },
       { path: 'tenants', component: () => import('./views/system/Tenants.vue'), name: 'Tenants' },
       { path: 'tenants/new', component: () => import('./views/system/TenantSetupWizard.vue'), name: 'TenantSetupWizard' },
       { path: 'tenants/import', component: () => import('./views/system/TenantImport.vue'), name: 'TenantImport' },

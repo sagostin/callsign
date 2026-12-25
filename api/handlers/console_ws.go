@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"bufio"
+	"callsign/models"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"sync"
@@ -15,7 +17,6 @@ import (
 	"github.com/fiorix/go-eventsocket/eventsocket"
 	"github.com/gofiber/fiber/v2"
 	fiberws "github.com/gofiber/websocket/v2"
-	"github.com/golang-jwt/jwt/v5"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -37,6 +38,7 @@ type ConsoleClient struct {
 	send          chan ConsoleMessage
 	manager       *ConsoleManager
 	authenticated bool
+	session       string
 	mu            sync.Mutex
 }
 
@@ -49,6 +51,7 @@ type ConsoleManager struct {
 	eslManager *esl.Manager
 	config     *config.Config
 	mu         sync.RWMutex
+	verify     func(string) (*middleware.Claims, error)
 }
 
 // NewConsoleManager creates a new console manager
@@ -120,16 +123,32 @@ func (m *ConsoleManager) ExecuteCommand(command string) (string, error) {
 
 // ValidateToken validates a JWT token and returns claims
 func (m *ConsoleManager) ValidateToken(tokenString string) (*middleware.Claims, error) {
-	token, err := jwt.ParseWithClaims(tokenString, &middleware.Claims{}, func(token *jwt.Token) (interface{}, error) {
-		return []byte(m.config.JWTSecret), nil
+	if m.verify == nil {
+		return nil, errors.New("no token check configured")
+	}
+	return m.verify(tokenString)
+}
+
+// SetVerifier makes the console check tokens with verify, and close a
+// connection when its session ends.
+func (m *ConsoleManager) SetVerifier(verify func(string) (*middleware.Claims, error)) {
+	m.verify = verify
+	models.OnSessionsRevoked(func(keys []string) {
+		ended := map[string]bool{}
+		for _, k := range keys {
+			ended[k] = true
+		}
+		m.mu.RLock()
+		defer m.mu.RUnlock()
+		for c := range m.clients {
+			c.mu.Lock()
+			gone := c.session != "" && ended[c.session]
+			c.mu.Unlock()
+			if gone {
+				c.conn.Close()
+			}
+		}
 	})
-	if err != nil {
-		return nil, err
-	}
-	if claims, ok := token.Claims.(*middleware.Claims); ok && token.Valid {
-		return claims, nil
-	}
-	return nil, jwt.ErrSignatureInvalid
 }
 
 // FreeSwitchConsoleUpgrade is used as a middleware guard before the WS handler.
@@ -150,6 +169,7 @@ func (h *Handler) FreeSwitchConsole(c *fiber.Ctx) error {
 		// Create console manager if not exists
 		if h.ConsoleManager == nil {
 			h.ConsoleManager = NewConsoleManager(h.ESLManager, h.Config)
+			h.ConsoleManager.SetVerifier(h.Auth.VerifyToken)
 			go h.ConsoleManager.Run()
 			go h.startLogStreaming()
 		}
@@ -386,6 +406,7 @@ func (c *ConsoleClient) readPump() {
 
 			c.mu.Lock()
 			c.authenticated = true
+			c.session = claims.SessionID
 			c.mu.Unlock()
 
 			c.send <- ConsoleMessage{

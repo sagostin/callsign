@@ -237,6 +237,9 @@ func AutoMigrate(db *gorm.DB) error {
 
 		// Password Reset
 		&PasswordResetToken{},
+
+		// Sign-in sessions
+		&AuthSession{},
 	)
 	if err != nil {
 		return fmt.Errorf("failed to run migrations: %w", err)

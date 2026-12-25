@@ -350,6 +350,12 @@ func main() {
 			} else if n > 0 {
 				log.Infof("Live transcript retention: deleted %d expired live transcripts", n)
 			}
+			// Sign-in sessions are listed for 30 days after they end.
+			if n, err := models.PurgeEndedSessions(db, time.Now()); err != nil {
+				log.Errorf("Session retention: %v", err)
+			} else if n > 0 {
+				log.Infof("Session retention: deleted %d ended sign-in sessions", n)
+			}
 		}
 		purge()
 		for range time.Tick(time.Hour) {

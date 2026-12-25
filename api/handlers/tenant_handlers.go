@@ -616,6 +616,14 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	h.syncExtensionMailbox(&ext)
 	h.refreshExtensionEndpoints(ext.TenantID, &ext)
 	h.extensionLamps(&before, &ext)
+	// Portal sign-ins end when the extension is turned off, loses portal
+	// access, or gets a new web password.
+	switch {
+	case !ext.Enabled || !models.EffectivePermissionsOf(h.DB, &ext).Portal:
+		models.RevokeExtensionSessions(h.DB, ext.ID, "", models.RevokedAccountOff)
+	case before.WebPassword != ext.WebPassword:
+		models.RevokeExtensionSessions(h.DB, ext.ID, "", models.RevokedPassword)
+	}
 	if permissionsChanged(&before, &ext) {
 		// Devices registered with their own credentials carry the
 		// extension's call classes too.
@@ -634,9 +642,13 @@ func (h *Handler) DeleteExtension(c *fiber.Ctx) error {
 
 	id, _ := strconv.Atoi(c.Params("ext"))
 
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).Delete(&models.Extension{}).Error; err != nil {
+	res := h.DB.Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).Delete(&models.Extension{})
+	if res.Error != nil {
 		h.logError("API", "DeleteExtension: Failed to delete extension", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete extension"})
+	}
+	if res.RowsAffected > 0 {
+		models.RevokeExtensionSessions(h.DB, uint(id), "", models.RevokedAccountDeleted)
 	}
 
 	return c.JSON(fiber.Map{"message": "Extension deleted"})

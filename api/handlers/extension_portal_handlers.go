@@ -336,6 +336,12 @@ func (h *Handler) ChangeExtensionPassword(c *fiber.Ctx) error {
 		h.logError("EXT_PORTAL", "ChangeExtensionPassword: Failed to update password", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update password"})
 	}
+	// Other portal sign-ins of this extension end; this one stays. A user
+	// account using the portal keeps its sessions: its own password is
+	// unchanged.
+	if middleware.GetExtensionID(c) == ext.ID {
+		models.RevokeExtensionSessions(h.DB, ext.ID, middleware.GetSessionID(c), models.RevokedPassword)
+	}
 
 	return c.JSON(fiber.Map{"message": "Password updated successfully"})
 }

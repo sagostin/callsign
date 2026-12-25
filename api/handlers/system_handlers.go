@@ -129,6 +129,9 @@ func (h *Handler) UpdateTenant(c *fiber.Ctx) error {
 	if tenant.Domain != oldDomain || tenant.Enabled != oldEnabled {
 		h.refreshDomainAliases()
 	}
+	if oldEnabled && !tenant.Enabled {
+		models.RevokeTenantSessions(h.DB, tenant.ID, models.RevokedTenantOff)
+	}
 	h.logInfo("TENANT", "UpdateTenant: tenant updated successfully", h.reqFields(c, map[string]interface{}{"tenant_id": id, "name": tenant.Name}))
 	return c.JSON(tenant)
 }
@@ -153,6 +156,7 @@ func (h *Handler) DeleteTenant(c *fiber.Ctx) error {
 		log.WithError(err).WithField("tenant_id", id).Warn("Tenant deprovisioning failed")
 	}
 
+	models.RevokeTenantSessions(h.DB, uint(id), models.RevokedAccountDeleted)
 	// Hard-delete the tenant (not soft-delete) since all data is gone
 	if err := h.DB.Unscoped().Delete(&models.Tenant{}, id).Error; err != nil {
 		h.logError("TENANT", "DeleteTenant: failed to delete tenant", h.reqFields(c, map[string]interface{}{"error": err.Error(), "tenant_id": id, "name": tenant.Name}))
@@ -345,6 +349,8 @@ type userInput struct {
 	Role        *models.UserRole `json:"role"`
 	TenantID    *uint            `json:"tenant_id"`
 	Permissions *string          `json:"permissions"`
+	// Enabled off stops the account signing in and ends its sessions.
+	Enabled *bool `json:"enabled"`
 }
 
 // userScope returns the tenant the caller manages users in (nil for an
@@ -434,6 +440,12 @@ func applyUserInput(c *fiber.Ctx, user *models.User, in *userInput) error {
 	} else if user.TenantID == nil || *user.TenantID == 0 {
 		return fmt.Errorf("a tenant is required for this role")
 	}
+	if in.Enabled != nil {
+		if !*in.Enabled && user.ID != 0 && user.ID == middleware.GetUserID(c) {
+			return fmt.Errorf("you can't turn off your own account")
+		}
+		user.Enabled = *in.Enabled
+	}
 	if in.Password != nil && *in.Password != "" {
 		if len(*in.Password) < 8 {
 			return fmt.Errorf("password must be at least 8 characters")
@@ -455,7 +467,7 @@ func (h *Handler) CreateUser(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "username, email and password are required"})
 	}
 
-	user := models.User{Role: models.RoleUser}
+	user := models.User{Role: models.RoleUser, Enabled: true}
 	if err := applyUserInput(c, &user, &in); err != nil {
 		h.logWarn("USER", "CreateUser: rejected", h.reqFields(c, map[string]interface{}{"error": err.Error()}))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
@@ -469,6 +481,10 @@ func (h *Handler) CreateUser(c *fiber.Ctx) error {
 	if err := h.DB.Create(&user).Error; err != nil {
 		h.logError("USER", "CreateUser: failed to create user", h.reqFields(c, map[string]interface{}{"error": err.Error(), "username": user.Username}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create user"})
+	}
+	if in.Enabled != nil && !*in.Enabled {
+		// The column's default fills in a false bool on create.
+		h.DB.Model(&user).Update("enabled", false)
 	}
 
 	h.logInfo("USER", "CreateUser: user created successfully", h.reqFields(c, map[string]interface{}{"user_id": user.ID, "username": user.Username, "role": user.Role}))
@@ -508,6 +524,7 @@ func (h *Handler) UpdateUser(c *fiber.Ctx) error {
 	if user.TenantID != nil {
 		prevTenant = *user.TenantID
 	}
+	before := *user
 
 	var in userInput
 	if err := c.BodyParser(&in); err != nil {
@@ -528,6 +545,12 @@ func (h *Handler) UpdateUser(c *fiber.Ctx) error {
 	if err := h.DB.Omit(clause.Associations).Save(user).Error; err != nil {
 		h.logError("USER", "UpdateUser: failed to update user", h.reqFields(c, map[string]interface{}{"error": err.Error(), "user_id": id}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update user"})
+	}
+
+	// Sessions carry the account as it was: end them when what they grant
+	// changes, or the account is turned off.
+	if reason := sessionEndingChange(&before, user); reason != "" {
+		models.RevokeUserSessions(h.DB, user.ID, "", reason)
 	}
 
 	h.logInfo("USER", "UpdateUser: user updated successfully", h.reqFields(c, map[string]interface{}{"user_id": id, "username": user.Username}))
@@ -552,6 +575,7 @@ func (h *Handler) DeleteUser(c *fiber.Ctx) error {
 		h.logError("USER", "DeleteUser: failed to delete user", h.reqFields(c, map[string]interface{}{"error": err.Error(), "user_id": id}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete user"})
 	}
+	models.RevokeUserSessions(h.DB, user.ID, "", models.RevokedAccountDeleted)
 
 	h.logInfo("USER", "DeleteUser: user deleted successfully", h.reqFields(c, map[string]interface{}{"user_id": id}))
 	return c.JSON(fiber.Map{"message": "User deleted successfully"})
@@ -3492,4 +3516,37 @@ func (h *Handler) UnassignNumberFromLocation(c *fiber.Ctx) error {
 		Update("system_number_id", nil)
 
 	return c.JSON(fiber.Map{"message": "Number unassigned from location"})
+}
+
+// sessionEndingChange is why an update ends a user's sessions: a new
+// password, role, tenant or permissions, or the account turned off ("" for
+// none).
+func sessionEndingChange(before, after *models.User) string {
+	switch {
+	case before.Enabled && !after.Enabled:
+		return models.RevokedAccountOff
+	case before.Password != after.Password:
+		return models.RevokedPassword
+	case before.Role != after.Role || before.Permissions != after.Permissions ||
+		(before.TenantID == nil) != (after.TenantID == nil) ||
+		before.TenantID != nil && after.TenantID != nil && *before.TenantID != *after.TenantID:
+		return models.RevokedAccountChanged
+	}
+	return ""
+}
+
+// EndUserSessions signs a user out everywhere.
+func (h *Handler) EndUserSessions(c *fiber.Ctx) error {
+	id, _ := strconv.Atoi(c.Params("id"))
+	user, err := h.findManagedUser(c, id)
+	if err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "User not found"})
+	}
+	keep := ""
+	if user.ID == middleware.GetUserID(c) {
+		keep = middleware.GetSessionID(c) // "everywhere else", for yourself
+	}
+	n := models.RevokeUserSessions(h.DB, user.ID, keep, models.RevokedByAdmin)
+	h.logInfo("USER", "Signed out everywhere", h.reqFields(c, map[string]interface{}{"user_id": user.ID, "sessions": n}))
+	return c.JSON(fiber.Map{"message": "Signed out", "ended": n})
 }

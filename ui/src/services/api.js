@@ -30,6 +30,46 @@ api.interceptors.request.use(
     (error) => Promise.reject(error)
 )
 
+// Tokens last 15 minutes; the sign-in (session) behind them lasts longer.
+// renewToken swaps the current token, even an expired one, for a fresh one
+// while the session lives. Concurrent callers share one request.
+let renewing = null
+export function renewToken() {
+    if (renewing) return renewing
+    const current = localStorage.getItem('token')
+    if (!current) return Promise.reject(new Error('Not signed in'))
+    renewing = axios.post((import.meta.env.VITE_API_URL || '/api') + '/auth/refresh', {}, {
+        headers: { Authorization: `Bearer ${current}` },
+    }).then((r) => {
+        localStorage.setItem('token', r.data.token)
+        return r.data.token
+    }).finally(() => { renewing = null })
+    return renewing
+}
+
+// tokenExpiresIn is how long the stored token has left, in ms.
+function tokenExpiresIn() {
+    const t = localStorage.getItem('token')
+    if (!t) return null
+    try {
+        const payload = JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
+        return payload.exp * 1000 - Date.now()
+    } catch {
+        return null
+    }
+}
+
+// Renew ahead of time, so WebSockets that reconnect, and pages that read
+// the token directly, always find a current one.
+function renewIfDue() {
+    const left = tokenExpiresIn()
+    if (left !== null && left < 5 * 60 * 1000) renewToken().catch(() => {})
+}
+if (typeof window !== 'undefined') {
+    setInterval(renewIfDue, 60 * 1000)
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) renewIfDue() })
+}
+
 // Response interceptor - handles errors and token refresh
 api.interceptors.response.use(
     (response) => {
@@ -54,8 +94,12 @@ api.interceptors.response.use(
     async (error) => {
         const originalRequest = error.config
 
-        // Handle 401 - try to refresh token
-        if (error.response?.status === 401 && !originalRequest._retry) {
+        // Handle 401: renew the token from its session and try once more.
+        // Sign-in requests answer 401 for a wrong password; those pass
+        // through to the form.
+        const url = originalRequest?.url || ''
+        const isSignIn = /^\/?auth\/(login|admin\/login|extension\/login|refresh|password\/reset)/.test(url)
+        if (error.response?.status === 401 && !originalRequest._retry && !isSignIn) {
             originalRequest._retry = true
 
             // Read user role before clearing auth to determine correct login page
@@ -65,33 +109,17 @@ api.interceptors.response.use(
             const loginPath = isAdmin ? '/admin/login' : '/login'
 
             try {
-                const refreshToken = localStorage.getItem('refreshToken')
-                if (refreshToken) {
-                    const response = await axios.post('/api/auth/refresh', {}, {
-                        headers: { Authorization: `Bearer ${refreshToken}` }
-                    })
-
-                    const { token } = response.data
-                    localStorage.setItem('token', token)
-                    originalRequest.headers.Authorization = `Bearer ${token}`
-                    return api(originalRequest)
-                }
+                const token = await renewToken()
+                originalRequest.headers.Authorization = `Bearer ${token}`
+                return api(originalRequest)
             } catch (refreshError) {
-                // Refresh failed, logout
+                // The session has ended: sign in again
                 localStorage.removeItem('token')
-                localStorage.removeItem('refreshToken')
                 localStorage.removeItem('user')
                 forgetTenant()
                 window.location.href = loginPath
                 return Promise.reject(refreshError)
             }
-
-            // No refresh token available — clear auth and redirect
-            localStorage.removeItem('token')
-            localStorage.removeItem('user')
-            forgetTenant()
-            window.location.href = loginPath
-            return Promise.reject(error)
         }
 
         // Transform error for UI
@@ -131,6 +159,11 @@ export const authAPI = {
         api.put('/auth/password', { current_password: currentPassword, new_password: newPassword }),
 
     refreshToken: () => api.post('/auth/refresh'),
+
+    // Where you're signed in
+    sessions: () => api.get('/auth/sessions'),
+    endSession: (id) => api.delete(`/auth/sessions/${id}`),
+    endOtherSessions: () => api.post('/auth/sessions/end-others'),
 }
 
 // =====================
@@ -1029,6 +1062,7 @@ export const usersAPI = {
     create: (data) => api.post('/users', data),
     update: (id, data) => api.put(`/users/${id}`, data),
     delete: (id) => api.delete(`/users/${id}`),
+    endSessions: (id) => api.post(`/users/${id}/sessions/end`),
 }
 
 // =====================

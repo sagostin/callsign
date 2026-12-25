@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"sync"
 	"time"
 
@@ -11,7 +12,6 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	fiberws "github.com/gofiber/websocket/v2"
-	"github.com/golang-jwt/jwt/v5"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -36,6 +36,7 @@ type NotificationClient struct {
 	tenantID      uint
 	role          string
 	extensionID   uint // the extension the user is, if any
+	session       string
 	mu            sync.Mutex
 }
 
@@ -47,6 +48,33 @@ type NotificationManager struct {
 	unregister chan *NotificationClient
 	config     *config.Config
 	mu         sync.RWMutex
+	// verify checks tokens (the auth middleware's VerifyToken, which also
+	// checks the session).
+	verify func(string) (*middleware.Claims, error)
+}
+
+// SetVerifier makes the manager check tokens with verify, and close a
+// connection when its session ends.
+func (m *NotificationManager) SetVerifier(verify func(string) (*middleware.Claims, error)) {
+	m.verify = verify
+	models.OnSessionsRevoked(m.endSessions)
+}
+
+func (m *NotificationManager) endSessions(keys []string) {
+	ended := map[string]bool{}
+	for _, k := range keys {
+		ended[k] = true
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for c := range m.clients {
+		c.mu.Lock()
+		gone := c.session != "" && ended[c.session]
+		c.mu.Unlock()
+		if gone {
+			c.conn.Close()
+		}
+	}
 }
 
 // NewNotificationManager creates a new notification manager
@@ -175,16 +203,10 @@ func inboxAudience(c *NotificationClient, tenantID uint, members []uint) bool {
 
 // ValidateToken validates a JWT token and returns claims
 func (m *NotificationManager) ValidateToken(tokenString string) (*middleware.Claims, error) {
-	token, err := jwt.ParseWithClaims(tokenString, &middleware.Claims{}, func(token *jwt.Token) (interface{}, error) {
-		return []byte(m.config.JWTSecret), nil
-	})
-	if err != nil {
-		return nil, err
+	if m.verify == nil {
+		return nil, errors.New("no token check configured")
 	}
-	if claims, ok := token.Claims.(*middleware.Claims); ok && token.Valid {
-		return claims, nil
-	}
-	return nil, jwt.ErrSignatureInvalid
+	return m.verify(tokenString)
 }
 
 // NotificationWebSocketUpgrade is used as a middleware guard before the WS handler.
@@ -206,6 +228,7 @@ func (h *Handler) NotificationWebSocket(c *fiber.Ctx) error {
 		// Create notification manager if not exists
 		if h.NotificationManager == nil {
 			h.NotificationManager = NewNotificationManager(h.Config)
+			h.NotificationManager.SetVerifier(h.Auth.VerifyToken)
 			go h.NotificationManager.Run()
 		}
 
@@ -232,6 +255,7 @@ func (h *Handler) NotificationWebSocket(c *fiber.Ctx) error {
 				if claims.ExtensionID != nil {
 					client.extensionID = *claims.ExtensionID
 				}
+				client.session = claims.SessionID
 				client.mu.Unlock()
 
 				client.send <- NotificationMessage{
@@ -351,6 +375,7 @@ func (c *NotificationClient) notificationReadPump() {
 			if claims.ExtensionID != nil {
 				c.extensionID = *claims.ExtensionID
 			}
+			c.session = claims.SessionID
 			c.mu.Unlock()
 
 			c.send <- NotificationMessage{

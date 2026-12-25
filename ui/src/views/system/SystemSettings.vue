@@ -201,7 +201,7 @@
         <!-- CALL & VOICEMAIL DEFAULTS (inherited settings, saved per change) -->
         <div v-else-if="activeSection === 'defaults'" class="panel">
           <div class="panel-header">
-            <h3>Call &amp; voicemail defaults</h3>
+            <h3>Call, voicemail &amp; sign-in defaults</h3>
           </div>
           <p class="panel-desc">
             System-wide defaults. Plans, then tenants, then extensions can override each one unless you lock it.

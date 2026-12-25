@@ -53,6 +53,7 @@ func NewRouter(db *gorm.DB, cfg *config.Config) *Router {
 	// inbox updates have somewhere to go.
 	if h.NotificationManager == nil {
 		h.NotificationManager = handlers.NewNotificationManager(cfg)
+		h.NotificationManager.SetVerifier(h.Auth.VerifyToken)
 		go h.NotificationManager.Run()
 	}
 	msgManager.Inbox = h.NotificationManager
@@ -74,7 +75,7 @@ func NewRouter(db *gorm.DB, cfg *config.Config) *Router {
 		App:               fiber.New(fiber.Config{BodyLimit: 25 << 20}),
 		DB:                db,
 		Config:            cfg,
-		Auth:              middleware.NewAuthMiddleware(cfg, db),
+		Auth:              h.Auth, // one instance: its limiter and session cache are shared
 		Tenant:            middleware.NewTenantMiddleware(db),
 		Handler:           h,
 		FSHandler:         fsHandler,
@@ -197,6 +198,9 @@ func (r *Router) Init() {
 	// No public /auth/register: it created tenantless accounts and nothing in
 	// the UI used it. Admins create users through /api/users.
 	auth.Post("/password/reset", r.Handler.RequestPasswordReset)
+	// Refresh checks its own token: it may have expired while its session
+	// lives.
+	auth.Post("/refresh", r.Handler.RefreshToken)
 
 	// Public WebSocket routes (auth handled inside handler via first message)
 	api.Get("/system/console", r.Handler.FreeSwitchConsole)
@@ -309,7 +313,9 @@ func (r *Router) Init() {
 	protectedAuth.Get("/me", r.Handler.GetProfile)
 	protectedAuth.Put("/password", r.Handler.ChangePassword)
 	protectedAuth.Post("/logout", r.Handler.Logout)
-	protectedAuth.Post("/refresh", r.Handler.RefreshToken)
+	protectedAuth.Get("/sessions", r.Handler.ListMySessions)
+	protectedAuth.Delete("/sessions/:id", r.Handler.EndMySession)
+	protectedAuth.Post("/sessions/end-others", r.Handler.EndMyOtherSessions)
 
 	// Tenant-scoped routes
 	// Tenant admins (and system admins scoped to a tenant) can use every
@@ -899,6 +905,7 @@ func (r *Router) Init() {
 	users.Get("/:id", r.Handler.GetUser)
 	users.Put("/:id", r.Handler.UpdateUser)
 	users.Delete("/:id", r.Handler.DeleteUser)
+	users.Post("/:id/sessions/end", r.Handler.EndUserSessions)
 
 	// System admin routes
 	system := protected.Group("/system")

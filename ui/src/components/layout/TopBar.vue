@@ -155,8 +155,12 @@
                 <span class="email">{{ auth.state.user?.email || userRole }}</span>
               </div>
             </div>
+            <div class="dropdown-divider"></div>
+            <router-link :to="accountPath" class="dropdown-item" role="menuitem" @click="showUserDropdown = false">
+              <ShieldIcon class="dropdown-icon" aria-hidden="true" />
+              <span>My account</span>
+            </router-link>
             <template v-if="!auth.permissions.isSystemAdmin()">
-              <div class="dropdown-divider"></div>
               <router-link to="/settings" class="dropdown-item" role="menuitem" @click="showUserDropdown = false">
                 <UserIcon class="dropdown-icon" aria-hidden="true" />
                 <span>My settings</span>
@@ -235,7 +239,7 @@ import {
   LayoutDashboard as LayoutDashboardIcon,
   User as UserIcon, LogOut as LogOutIcon, X as XIcon,
   Menu as MenuIcon, Mic as MicIcon, Smartphone as SmartphoneIcon,
-  Users as UsersIcon, Bell as BellIcon
+  Users as UsersIcon, Bell as BellIcon, ShieldCheck as ShieldIcon
 } from 'lucide-vue-next'
 import NotificationCenter from '@/components/NotificationCenter.vue'
 import { isTenantAdminPath, tenantFromPath } from '../../services/tenantContext'
@@ -412,6 +416,14 @@ const userRole = computed(() => {
   if (role === 'system_admin') return 'System admin'
   if (role === 'tenant_admin') return 'Tenant admin'
   return 'User'
+})
+
+// Admins' own password and sign-ins: under the system pages for system
+// admins, under their tenant for tenant admins.
+const accountPath = computed(() => {
+  if (auth.permissions.isSystemAdmin()) return '/system/account'
+  const tid = auth.state.user?.tenant_id || auth.state.currentTenantId
+  return tid ? `/t/${tid}/admin/account` : '/settings'
 })
 
 const logout = async () => {
