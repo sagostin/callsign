@@ -21,12 +21,16 @@ const (
 const (
 	AISourceVoicemail = "voicemail"
 	AISourceRecording = "recording"
+	// AISourceLive is a call transcribed while it's up (live
+	// transcription). Its job counts the minutes; SourceID is 0.
+	AISourceLive = "live"
 )
 
 // How a job was started.
 const (
 	AITriggerAutomatic = "automatic"
 	AITriggerOnDemand  = "on_demand"
+	AITriggerLive      = "live" // transcribed while the call was up
 )
 
 // AI job states. A source's own status (VoicemailMessage.TranscriptionStatus)
