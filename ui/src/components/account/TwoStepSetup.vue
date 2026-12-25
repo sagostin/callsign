@@ -95,7 +95,7 @@
     </div>
 
     <!-- Off -->
-    <div v-else class="ts-actions">
+    <div v-else-if="!required" class="ts-actions">
       <button class="btn-primary" type="button" @click="ask('start')">Set up two-step sign-in</button>
     </div>
   </section>
@@ -105,7 +105,11 @@
 import { ref, computed, onMounted, nextTick } from 'vue'
 import { authAPI } from '@/services/api'
 
-const emit = defineEmits(['changed'])
+const props = defineProps({
+  // Two-step sign-in is required and this sign-in can only set it up.
+  required: { type: Boolean, default: false },
+})
+const emit = defineEmits(['changed', 'saved'])
 
 const status = ref({ enabled: false, recovery_codes_left: 0 })
 const loading = ref(true)
@@ -208,6 +212,7 @@ async function confirm() {
 function codesSaved() {
   codes.value = []
   copied.value = false
+  emit('saved')
   load()
 }
 
@@ -238,7 +243,11 @@ function day(t) {
   return t ? new Date(t).toLocaleDateString() : ''
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  // Required: go straight to setting it up.
+  if (props.required && !status.value.enabled) ask('start')
+})
 </script>
 
 <style scoped>

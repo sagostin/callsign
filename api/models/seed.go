@@ -1,6 +1,7 @@
 package models
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 
@@ -83,6 +84,13 @@ func SeedDefaultAdmin(db *gorm.DB) error {
 		"email":    email,
 		"role":     RoleSystemAdmin,
 	}).Info("Default system admin created successfully")
+
+	// A new install requires two-step sign-in for system admins: the first
+	// sign-in sets it up. Upgrades keep it off until an admin turns it on.
+	if err := SetSettingValue(db, SettingScopeSystem, 0, SettingsSignIn, SetSIRequireTwoStepSystemAdmins,
+		SettingSet{Value: json.RawMessage("true")}); err != nil {
+		log.WithError(err).Warn("Couldn't require two-step sign-in for system admins")
+	}
 
 	return nil
 }

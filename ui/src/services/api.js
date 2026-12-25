@@ -122,6 +122,18 @@ api.interceptors.response.use(
             }
         }
 
+        // Two-step sign-in is required and not set up yet: this sign-in can
+        // only set it up, so go there.
+        if (error.response?.status === 403 && error.response?.data?.code === 'two_step_setup_required') {
+            const user = JSON.parse(localStorage.getItem('user') || 'null')
+            if (user && !user.two_step_setup_required) {
+                localStorage.setItem('user', JSON.stringify({ ...user, two_step_setup_required: true }))
+            }
+            if (window.location.pathname !== '/setup-two-step') {
+                window.location.href = '/setup-two-step'
+            }
+        }
+
         // Transform error for UI
         const errorMessage = error.response?.data?.error
             || error.response?.data?.message

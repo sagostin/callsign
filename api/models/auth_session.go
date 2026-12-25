@@ -36,6 +36,9 @@ type AuthSession struct {
 	ExpiresAt     time.Time  `json:"expires_at" gorm:"index"`
 	RevokedAt     *time.Time `json:"revoked_at,omitempty" gorm:"index"`
 	RevokedReason string     `json:"revoked_reason,omitempty" gorm:"size:64"`
+	// SetupOnly: two-step sign-in is required and the account has none
+	// yet, so the session can only set it up (step S3).
+	SetupOnly bool `json:"setup_only" gorm:"not null;default:false"`
 }
 
 // Session methods.

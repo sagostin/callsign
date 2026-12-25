@@ -104,6 +104,17 @@ const SettingsSignIn ModuleKey = "sign_in"
 const (
 	SetSISessionIdleHours = "session_idle_hours"
 	SetSISessionMaxDays   = "session_max_days"
+	// Requiring two-step sign-in (step S3): off, admins or everyone in a
+	// tenant; and on or off for system admins.
+	SetSIRequireTwoStep             = "require_two_step"
+	SetSIRequireTwoStepSystemAdmins = "require_two_step_system_admins"
+)
+
+// Values of require_two_step.
+const (
+	TwoStepOff      = "off"
+	TwoStepAdmins   = "admins"
+	TwoStepEveryone = "everyone"
 )
 
 // SessionLifetimes are how long a sign-in lasts: unused, and at most.
@@ -251,6 +262,16 @@ var settingRegistry = []SettingDef{
 	{Module: SettingsSignIn, Key: SetSISessionMaxDays, Group: "Sessions", Label: "Sign out after at most",
 		Help: "However much it's used, a sign-in ends this long after it started.",
 		Type: SettingInt, Default: 7, Min: intp(1), Max: intp(90), Unit: "days", Lowest: SettingScopeSystem},
+	{Module: SettingsSignIn, Key: SetSIRequireTwoStep, Group: "Two-step sign-in", Label: "Require two-step sign-in for",
+		Help: "Who must sign in with a code from an authenticator app as well as their password. Anyone who hasn't set one up can only set it up after signing in.",
+		Type: SettingChoice, Default: TwoStepOff, Options: []SettingOption{
+			{Value: TwoStepOff, Label: "No one"},
+			{Value: TwoStepAdmins, Label: "Tenant admins"},
+			{Value: TwoStepEveryone, Label: "Everyone, including the phone portal"},
+		}, Lowest: SettingScopeTenant},
+	{Module: SettingsSignIn, Key: SetSIRequireTwoStepSystemAdmins, Group: "Two-step sign-in", Label: "Require two-step sign-in for system admins",
+		Help: "System admins can change every tenant, so a stolen password is worth the most here.",
+		Type: SettingBool, Default: false, Lowest: SettingScopeSystem},
 }
 
 // Settings returns the registry.

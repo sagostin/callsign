@@ -42,11 +42,13 @@ func (h *Handler) signInFailed(c *fiber.Ctx, account, name string, tenantID uint
 }
 
 // startSession records a successful sign-in and returns its first token.
-func (h *Handler) startSession(c *fiber.Ctx, account string, user *models.User, ext *models.Extension, method string) (string, error) {
+// The session may be setup-only (setup is true): two-step sign-in is
+// required and the account has none yet.
+func (h *Handler) startSession(c *fiber.Ctx, account string, user *models.User, ext *models.Extension, method string) (tok string, setup bool, err error) {
 	h.Auth.Limits.Succeeded(account)
-	_, tok, err := h.Auth.StartSession(c, user, ext, method)
+	s, tok, err := h.Auth.StartSession(c, user, ext, method)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	var tenantID, userID uint
 	name, role := "", ""
@@ -59,8 +61,8 @@ func (h *Handler) startSession(c *fiber.Ctx, account string, user *models.User, 
 		tenantID, name, role = ext.TenantID, ext.Extension, string(models.RoleUser)
 	}
 	models.CreateAuditLog(h.DB, tenantID, userID, name, role, c.IP(), string(c.Request().Header.UserAgent()),
-		models.AuditActionLogin, "sign_in", "", true, nil, map[string]string{"method": method})
-	return tok, nil
+		models.AuditActionLogin, "sign_in", "", true, nil, map[string]interface{}{"method": method, "setup_only": s.SetupOnly})
+	return tok, s.SetupOnly, nil
 }
 
 // bearer is the request's token, from the Authorization header.

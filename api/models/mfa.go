@@ -2,6 +2,7 @@ package models
 
 import (
 	"crypto/rand"
+	"fmt"
 	"strings"
 	"time"
 
@@ -194,4 +195,60 @@ func RemoveMFA(db *gorm.DB, s MFASubject) error {
 		}
 		return s.Scope(tx).Delete(&MFARecoveryCode{}).Error
 	})
+}
+
+// ---- Requiring it (step S3) ----
+
+// TwoStepRequirement is a tenant's require_two_step value.
+func TwoStepRequirement(db *gorm.DB, tenantID uint) string {
+	return settingString(tenantLayers(db, tenantID), SettingsSignIn, SetSIRequireTwoStep)
+}
+
+// TwoStepRequired reports whether the account must sign in with a second
+// step: system admins by the system setting, tenant users and portal
+// sign-ins by their tenant's.
+func TwoStepRequired(db *gorm.DB, user *User, ext *Extension) bool {
+	switch {
+	case user != nil && user.Role == RoleSystemAdmin:
+		return settingBool(tenantLayers(db, 0), SettingsSignIn, SetSIRequireTwoStepSystemAdmins)
+	case user != nil && user.TenantID != nil:
+		r := TwoStepRequirement(db, *user.TenantID)
+		return r == TwoStepEveryone || (r == TwoStepAdmins && user.Role == RoleTenantAdmin)
+	case ext != nil:
+		return TwoStepRequirement(db, ext.TenantID) == TwoStepEveryone
+	}
+	return false
+}
+
+// NeedsTwoStepSetup reports whether the account must set up two-step
+// sign-in before it can do anything else.
+func NeedsTwoStepSetup(db *gorm.DB, user *User, ext *Extension) bool {
+	if !TwoStepRequired(db, user, ext) {
+		return false
+	}
+	if user != nil {
+		return !HasMFA(db, SubjectOfUser(user))
+	}
+	return !HasMFA(db, SubjectOfExtension(ext))
+}
+
+// TwoStepMissing counts the tenant's accounts that must have two-step
+// sign-in and don't yet: tenant admins, and with "everyone" also users and
+// extensions that can sign in to the portal (they have a web password).
+func TwoStepMissing(db *gorm.DB, tenantID uint, requirement string) (admins, others int64) {
+	if requirement == TwoStepOff || requirement == "" {
+		return 0, 0
+	}
+	noFactor := "NOT EXISTS (SELECT 1 FROM mfa_factors f WHERE f.confirmed_at IS NOT NULL AND f.%s = %s.id)"
+	db.Model(&User{}).Where("tenant_id = ? AND enabled = ? AND role = ?", tenantID, true, RoleTenantAdmin).
+		Where(fmt.Sprintf(noFactor, "user_id", "users")).Count(&admins)
+	if requirement != TwoStepEveryone {
+		return admins, 0
+	}
+	var users, exts int64
+	db.Model(&User{}).Where("tenant_id = ? AND enabled = ? AND role <> ?", tenantID, true, RoleTenantAdmin).
+		Where(fmt.Sprintf(noFactor, "user_id", "users")).Count(&users)
+	db.Model(&Extension{}).Where("tenant_id = ? AND enabled = ? AND web_password IS NOT NULL AND web_password <> ''", tenantID, true).
+		Where(fmt.Sprintf(noFactor, "extension_id", "extensions")).Count(&exts)
+	return admins, users + exts
 }
