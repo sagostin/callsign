@@ -32,34 +32,49 @@ const permissions = {
 }
 
 // Actions
-async function login(username, password) {
+
+// finishExtensionSignIn stores a portal sign-in and its SIP credentials.
+function finishExtensionSignIn(data) {
+    const { token, extension, sip_user, sip_password, sip_domain } = data
+
+    // Store as a user-like object for compatibility
+    const user = {
+        id: extension.id,
+        uuid: extension.uuid,
+        username: extension.extension,
+        extension: extension.extension,
+        tenant_id: extension.tenant_id,
+        role: 'user',
+        caller_id: extension.caller_id,
+    }
+
+    setAuth(token, user)
+
+    // Store SIP credentials for WebRTC
+    const sipCreds = { sip_user, sip_password, sip_domain }
+    state.sipCredentials = sipCreds
+    localStorage.setItem('sipCredentials', JSON.stringify(sipCreds))
+    return { success: true, user }
+}
+
+function finishUserSignIn(data) {
+    setAuth(data.token, data.user)
+    return { success: true, user: data.user }
+}
+
+// A correct password for an account with two-step sign-in on returns a
+// challenge: the page then asks for a code and calls verifyMfa.
+function secondStep(data, kind) {
+    return { success: false, mfaRequired: true, challenge: data.challenge, kind }
+}
+
+async function signIn(request, finish, kind) {
     state.isLoading = true
     state.error = null
-
     try {
-        const domain = window.location.hostname
-        const response = await authAPI.extensionLogin(username, password, domain)
-        const { token, extension, sip_user, sip_password, sip_domain } = response.data
-
-        // Store as a user-like object for compatibility
-        const user = {
-            id: extension.id,
-            uuid: extension.uuid,
-            username: extension.extension,
-            extension: extension.extension,
-            tenant_id: extension.tenant_id,
-            role: 'user',
-            caller_id: extension.caller_id,
-        }
-
-        setAuth(token, user)
-
-        // Store SIP credentials for WebRTC
-        const sipCreds = { sip_user, sip_password, sip_domain }
-        state.sipCredentials = sipCreds
-        localStorage.setItem('sipCredentials', JSON.stringify(sipCreds))
-
-        return { success: true, user }
+        const response = await request()
+        if (response.data?.mfa_required) return secondStep(response.data, kind)
+        return finish(response.data)
     } catch (error) {
         state.error = error.message || 'Login failed'
         return { success: false, error: state.error }
@@ -68,23 +83,20 @@ async function login(username, password) {
     }
 }
 
-async function adminLogin(username, password) {
-    state.isLoading = true
-    state.error = null
+function login(username, password) {
+    const domain = window.location.hostname
+    return signIn(() => authAPI.extensionLogin(username, password, domain), finishExtensionSignIn, 'extension')
+}
 
-    try {
-        const domain = window.location.hostname
-        const response = await authAPI.adminLogin(username, password, domain)
-        const { token, user } = response.data
+function adminLogin(username, password) {
+    const domain = window.location.hostname
+    return signIn(() => authAPI.adminLogin(username, password, domain), finishUserSignIn, 'user')
+}
 
-        setAuth(token, user)
-        return { success: true, user }
-    } catch (error) {
-        state.error = error.message || 'Login failed'
-        return { success: false, error: state.error }
-    } finally {
-        state.isLoading = false
-    }
+// verifyMfa is the second step: a code from the app or a recovery code.
+function verifyMfa(challenge, code, kind) {
+    const finish = kind === 'extension' ? finishExtensionSignIn : finishUserSignIn
+    return signIn(() => authAPI.verifyMfa(challenge, code), finish, kind)
 }
 
 function setAuth(token, user) {
@@ -209,6 +221,7 @@ export const useAuth = () => ({
     permissions,
     login,
     adminLogin,
+    verifyMfa,
     logout,
     refreshProfile,
     changePassword,

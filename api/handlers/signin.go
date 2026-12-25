@@ -42,9 +42,9 @@ func (h *Handler) signInFailed(c *fiber.Ctx, account, name string, tenantID uint
 }
 
 // startSession records a successful sign-in and returns its first token.
-func (h *Handler) startSession(c *fiber.Ctx, account string, user *models.User, ext *models.Extension) (string, error) {
+func (h *Handler) startSession(c *fiber.Ctx, account string, user *models.User, ext *models.Extension, method string) (string, error) {
 	h.Auth.Limits.Succeeded(account)
-	_, tok, err := h.Auth.StartSession(c, user, ext, models.SessionPassword)
+	_, tok, err := h.Auth.StartSession(c, user, ext, method)
 	if err != nil {
 		return "", err
 	}
@@ -59,7 +59,7 @@ func (h *Handler) startSession(c *fiber.Ctx, account string, user *models.User, 
 		tenantID, name, role = ext.TenantID, ext.Extension, string(models.RoleUser)
 	}
 	models.CreateAuditLog(h.DB, tenantID, userID, name, role, c.IP(), string(c.Request().Header.UserAgent()),
-		models.AuditActionLogin, "sign_in", "", true, nil, nil)
+		models.AuditActionLogin, "sign_in", "", true, nil, map[string]string{"method": method})
 	return tok, nil
 }
 

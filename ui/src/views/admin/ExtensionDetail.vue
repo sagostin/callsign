@@ -71,6 +71,16 @@
                 <button class="btn-secondary small" @click="resetWebPassword">Reset</button>
               </div>
             </div>
+
+            <div v-if="!isNew" class="form-group">
+              <label>Two-step sign-in</label>
+              <div class="input-group two-step-row">
+                <span class="text-sm" :class="twoStep ? '' : 'text-muted'">
+                  {{ twoStep ? 'On: signing in needs a code from their app' : 'Off' }}
+                </span>
+                <button v-if="twoStep" class="btn-secondary small" :disabled="resettingTwoStep" @click="resetTwoStep">Reset</button>
+              </div>
+            </div>
             
             <div class="form-group">
               <label>Voicemail PIN</label>
@@ -922,6 +932,7 @@ async function fetchExtension() {
   try {
     const response = await extensionsAPI.get(route.params.id)
     const ext = response.data
+    twoStep.value = !!response._meta?.two_step_sign_in
     extension.value = {
       id: ext.id,
       ext: ext.extension,
@@ -1168,6 +1179,24 @@ const assignDID = async () => {
   }
 }
 
+// Two-step sign-in: an admin can only remove it (for a lost phone and lost
+// recovery codes); the person sets it up again in their portal settings.
+const twoStep = ref(false)
+const resettingTwoStep = ref(false)
+async function resetTwoStep() {
+  if (!confirm(`Turn off two-step sign-in for extension ${extension.value.ext}? They'll be signed out, then sign in with the password alone until they set it up again.`)) return
+  resettingTwoStep.value = true
+  try {
+    await extensionsAPI.resetTwoStep(extension.value.id)
+    twoStep.value = false
+    toast?.success('Two-step sign-in is off for this extension')
+  } catch (err) {
+    toast?.error(err.message || "Couldn't reset two-step sign-in")
+  } finally {
+    resettingTwoStep.value = false
+  }
+}
+
 const resetWebPassword = () => {
   extension.value.webPassword = generatePassword(12)
   toast?.success('Web password generated — remember to save changes')
@@ -1393,6 +1422,7 @@ label {
   gap: 8px;
 }
 .input-group .input-field { flex: 1; }
+.two-step-row { align-items: center; min-height: 36px; justify-content: space-between; }
 
 .help-text {
   font-size: 11px;

@@ -30,6 +30,10 @@
     </form>
 
     <div class="card account-card">
+      <TwoStepSetup @changed="sessionsKey++" />
+    </div>
+
+    <div class="card account-card">
       <SignedInSessions :key="sessionsKey" />
     </div>
   </div>
@@ -40,6 +44,7 @@ import { ref, computed } from 'vue'
 import { useAuth } from '@/services/auth'
 import { authAPI } from '@/services/api'
 import SignedInSessions from '@/components/account/SignedInSessions.vue'
+import TwoStepSetup from '@/components/account/TwoStepSetup.vue'
 
 const auth = useAuth()
 const who = computed(() => {

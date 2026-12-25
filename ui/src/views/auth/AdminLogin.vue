@@ -7,7 +7,15 @@
         <p class="text-muted">System & Tenant Administration</p>
       </div>
 
-      <form @submit.prevent="handleLogin">
+      <TwoStepCode
+        v-if="challenge"
+        :verify="(code) => auth.verifyMfa(challenge.challenge, code, challenge.kind)"
+        @done="signedIn"
+        @cancel="startAgain()"
+        @expired="startAgain"
+      />
+
+      <form v-else @submit.prevent="handleLogin">
         <div v-if="errorMessage" class="error-banner">
           {{ errorMessage }}
         </div>
@@ -56,6 +64,7 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from '@/services/auth'
+import TwoStepCode from '@/components/account/TwoStepCode.vue'
 
 const router = useRouter()
 const auth = useAuth()
@@ -64,6 +73,14 @@ const username = ref('')
 const password = ref('')
 const isLoading = ref(false)
 const errorMessage = ref('')
+// Set when the password was right and a code from the app comes next.
+const challenge = ref(null)
+
+function startAgain(message = '') {
+  challenge.value = null
+  password.value = ''
+  errorMessage.value = message
+}
 
 onMounted(() => {
   // Check if already logged in as admin
@@ -81,17 +98,10 @@ const handleLogin = async () => {
   try {
     const result = await auth.adminLogin(username.value, password.value)
     
-    if (result.success) {
-      // Redirect based on role
-      if (auth.hasRole('system_admin')) {
-        router.push('/system')
-      } else if (auth.hasRole('tenant_admin')) {
-        router.push('/admin')
-      } else {
-        // Regular user trying admin login
-        errorMessage.value = 'Access denied. Admin privileges required.'
-        auth.logout()
-      }
+    if (result.mfaRequired) {
+      challenge.value = result
+    } else if (result.success) {
+      signedIn()
     } else {
       errorMessage.value = result.error || 'Invalid credentials'
     }
@@ -99,6 +109,20 @@ const handleLogin = async () => {
     errorMessage.value = error.message || 'Login failed. Please try again.'
   } finally {
     isLoading.value = false
+  }
+}
+
+function signedIn() {
+  challenge.value = null
+  // Redirect based on role
+  if (auth.hasRole('system_admin')) {
+    router.push('/system')
+  } else if (auth.hasRole('tenant_admin')) {
+    router.push('/admin')
+  } else {
+    // Regular user trying admin login
+    errorMessage.value = 'Access denied. Admin privileges required.'
+    auth.logout()
   }
 }
 </script>

@@ -1,6 +1,6 @@
 # Two-factor sign-in and single sign-on — 2026-12-25
 
-**Status:** design, with step S1 (sessions) built on 2026-12-25. This is the SSO/2FA item of `FEATURE_PARITY_PLAN.md` step 10 (beyond parity).
+**Status:** design, with steps S1 (sessions) and S2 (authenticator codes) built on 2026-12-25. This is the SSO/2FA item of `FEATURE_PARITY_PLAN.md` step 10 (beyond parity).
 
 ## 0. Summary
 
@@ -195,6 +195,21 @@ The recommendation is option 1, in the API, so the secret never needs to reach a
    >   - **The general `/api/ws` hub** checks the session when it connects, but its connections aren't closed when the session ends.
    >   - Not yet checked in the browser on the test stack (Docker is still failing).
 2. **S2. Authenticator codes:** TOTP, recovery codes, setup, the two-step sign-in, and admin reset, for users and extension portal sign-ins. This includes the QR decision (section 4.3).
+   > **Built 2026-12-25** (`utils/totp`, `models/mfa.go`, `handlers/mfa.go`; UI: `components/account/TwoStepSetup.vue` and `TwoStepCode.vue`).
+   >
+   > What it does:
+   >   - TOTP is on the standard library, checked against RFC 6238's test values. Codes from one step either side are accepted, and each step works once, even for two requests at the same moment.
+   >   - Recovery codes are 10 × `xxxxx-xxxxx` from an alphabet without look-alikes, stored as bcrypt hashes, and accepted with or without the dash in any case.
+   >   - Setup asks for the password again. A second setup replaces the first app ("Use a different phone"). Turning 2FA on signs the account out everywhere else, since those sign-ins had no second step.
+   >   - Turning it off and making new codes both need the password. The design allowed a code instead; the password is simpler and is what the other account changes ask for.
+   >   - The challenge is a 5-minute HS256 token with its own issuer, so it's never accepted as an access token. Wrong codes count against the same per-account and per-address limits as wrong passwords.
+   >   - A recovery code sign-in is audited and emails the person: a user's email, or an extension's voicemail email address.
+   >   - Admins reset 2FA from the extension page (which shows whether it's on) and from the Users page. A reset ends the sessions and is audited.
+   >
+   > Not yet:
+   >   - No QR code: the setup shows the key and an `otpauth://` link, pending the library decision in section 4.3.
+   >   - No routed page lists users, so "the Users page shows who has 2FA" waits for it.
+   >   - Not yet checked in the browser on the test stack.
 3. **S3. Requiring 2FA:** the settings, the setup-only session, the checklist item, and the default on for system admins of new installs.
 4. **S4. OIDC sign-in:** identity providers, the code flow with PKCE, ID token checks, account matching and creation, and group-to-role mapping. Checked against the current Entra ID, Google and Okta documentation.
 5. **S5. SSO only:** the password sign-in setting, break-glass admins, and refusing password reset.

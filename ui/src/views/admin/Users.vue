@@ -70,6 +70,7 @@
         <template #actions="{ row }">
           <button class="btn-link" @click="openEditModal(row)">Edit</button>
           <button class="btn-link" @click="signOutEverywhere(row)">Sign out everywhere</button>
+          <button class="btn-link" @click="resetTwoStep(row)">Reset two-step</button>
           <button class="btn-link danger" @click="confirmDelete(row)">Delete</button>
         </template>
       </DataTable>
@@ -275,6 +276,17 @@ async function signOutEverywhere(row) {
     toast?.success(n ? `${row.name} was signed out of ${n} ${n === 1 ? 'browser' : 'browsers'}` : `${row.name} wasn't signed in anywhere`)
   } catch (error) {
     toast?.error(error.message || "Couldn't sign them out")
+  }
+}
+
+// For someone who lost their phone and their recovery codes.
+async function resetTwoStep(row) {
+  if (!confirm(`Turn off two-step sign-in for ${row.name}? They'll be signed out, then sign in with their password alone until they set it up again.`)) return
+  try {
+    await usersAPI.resetTwoStep(row.id)
+    toast?.success(`Two-step sign-in is off for ${row.name}`)
+  } catch (error) {
+    toast?.error(error.message || "Couldn't reset two-step sign-in")
   }
 }
 
