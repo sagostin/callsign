@@ -218,8 +218,6 @@ func main() {
 		URL:       cfg.LiveMediaURL,
 		ServerMax: cfg.LiveMaxStreams,
 		Available: eslManager.LiveMediaAvailable,
-		// Each speaker's audio, cut at pauses, to the tenant's speech profile
-		Consumer: transcription.NewLive(db, nil),
 	})
 
 	// Start ESL manager (connects to FreeSWITCH, inits + starts all modules)
@@ -270,6 +268,11 @@ func main() {
 			})
 			eslManager.Processor.On("CHANNEL_HANGUP_COMPLETE", func(event *eventsocket.Event, _ *esl.CallSession) {
 				liveMedia.Hangup(event.Get("Unique-Id"))
+			})
+			// Automatic live transcription starts when a call connects. Off
+			// the event loop: it reads settings and asks FreeSWITCH.
+			eslManager.Processor.On("CHANNEL_BRIDGE", func(event *eventsocket.Event, _ *esl.CallSession) {
+				go liveMedia.Bridged(event.Get)
 			})
 			eslManager.AddConnectHook(liveMedia.Recover)
 		}
@@ -355,6 +358,9 @@ func main() {
 	r.Init()
 	r.Handler.SetESLManager(eslManager)
 	r.Handler.SetLiveMedia(liveMedia)
+	// Each speaker's audio, cut at pauses, to the tenant's speech profile;
+	// the lines go to the operator panel of those who may see the call.
+	liveMedia.SetConsumer(transcription.NewLive(db, r.Handler.LiveCaptions()))
 	r.Handler.SetLogManager(logManager)
 	r.Handler.SetClickHouse(chClient)
 	r.Handler.SetEmailService(emailService)

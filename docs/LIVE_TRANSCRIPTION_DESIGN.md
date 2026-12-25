@@ -215,6 +215,16 @@ Through the existing settings layers, under the `transcription` module:
    > - **Seen while testing:** FreeSWITCH's tone generator (`tone_stream`) leaves about a second of sound after each tone rather than silence, so tone cadences aren't a clean test signal. Played files are.
 
 4. **L4. Settings, the API endpoints, captions in the operator panel, and the per-client hub filter.** Includes the portal access test entries for the new routes.
+   > **Built 2026-12-25.**
+   > - **Settings:** `transcription.live_mode` (off, on demand, every connected call; tenant) and `transcription.live_auto` (whose calls automatic mode takes; extension, stored on the extension as `transcribe_live`). Both show in Tenant Settings under "Live calls", and `live_auto` on the extension page. Off stops on-demand starts too.
+   > - **`live_profile` was left out:** the tenant already picks its speech provider (its own default, else the system's), and live uses the same choice. A separate live provider can be added if a tenant needs one.
+   > - **Automatic starts** (`livemedia/auto.go`): on CHANNEL_BRIDGE, on the calling leg, whose stream carries both parties. The tenant comes from the leg's domain. The call is taken if any of its extensions is included, else by the tenant's own switch. A refusal (the plan's limit, the server cap, the module) is kept on the call as a failed stream with the reason, shown in the panel until hangup, and logged once.
+   > - **Captions** (`handlers/live_captions.go`): `transcript` and `transcript_end` messages on the notification socket, sent only to the tenant's admins, a system admin with no tenant picked, and users whose extension is on the call (the same channel variables `checkChannel` reads). Each line names its speaker from the leg's caller and callee IDs.
+   > - **The operator panel:** a captions button on each active call, and a pane with the lines as text only. Start and Stop show when the mode is on demand, along with the stream's state or why it stopped.
+   > - **Portal:** start and stop are open to plain users for their own calls, through `checkChannel`; the listing stays admin-only.
+   > - **Tested:** unit tests for the automatic start (mode, domain, extensions, refusals) and the caption audience (admin, system admin, own user, another user, another tenant, the same number in another tenant) and speaker labels; the portal access test covers the two new routes.
+   > - **Not tested live:** the test stack's Docker storage failed with I/O errors during this step.
+
 5. **L5. Saving the transcript,** the link to recordings, and skipping the batch pass; retention.
 6. **L6. Phase 2 streaming** for the Deepgram and OpenAI formats, checked against their current documentation.
 

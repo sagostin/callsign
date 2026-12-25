@@ -686,6 +686,8 @@ const extSettings = useInheritedSettings(
       await extensionsAPI.update(extension.value.id, { call_timeout: value })
     } else if (module === 'transcription' && key === 'recording_auto') {
       await extensionsAPI.update(extension.value.id, { transcribe_recordings: value })
+    } else if (module === 'transcription' && key === 'live_auto') {
+      await extensionsAPI.update(extension.value.id, { transcribe_live: value })
     } else if (module === 'voicemail' && MAILBOX_FIELDS[key]) {
       await voicemailAPI.updateBox(extension.value.ext, { [MAILBOX_FIELDS[key]]: value })
     }
@@ -694,7 +696,7 @@ const extSettings = useInheritedSettings(
   toast,
 )
 const ringSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling'))
-const transcriptSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'transcription' && s.key === 'recording_auto'))
+const transcriptSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'transcription' && (s.key === 'recording_auto' || s.key === 'live_auto')))
 const mailboxSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'voicemail' && MAILBOX_FIELDS[s.key]))
 const isLoading = ref(false)
 const faxLine = ref(false)

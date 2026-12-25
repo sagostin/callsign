@@ -93,6 +93,9 @@ type Extension struct {
 	// TranscribeRecordings is the extension's own transcription.recording_auto;
 	// nil inherits the tenant's.
 	TranscribeRecordings *bool `json:"transcribe_recordings"`
+	// TranscribeLive is the extension's own transcription.live_auto; nil
+	// inherits the tenant's.
+	TranscribeLive *bool `json:"transcribe_live"`
 
 	// Limit/Concurrent calls
 	LimitMax         int    `json:"limit_max" gorm:"default:5"`

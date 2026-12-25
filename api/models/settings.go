@@ -114,6 +114,8 @@ const (
 	SetTREmailWaitSecs   = "email_wait_secs"
 	SetTRMinutesPerMonth = "minutes_per_month"
 	SetTRLiveMaxStreams  = "live_max_streams"
+	SetTRLiveMode        = "live_mode"
+	SetTRLiveAuto        = "live_auto"
 	SetTRRecordingMode   = "recording_mode"
 	SetTRRecordingAuto   = "recording_auto"
 	SetSMVoicemailMode   = "summary_voicemail_mode"
@@ -152,6 +154,12 @@ var transcribeRecordingModes = []SettingOption{
 	{TranscribeOff, "Off"},
 	{TranscribeOnDemand, "When someone asks"},
 	{TranscribeAutomatic, "Every recording"},
+}
+
+var liveModes = []SettingOption{
+	{TranscribeOff, "Off"},
+	{TranscribeOnDemand, "When someone starts it"},
+	{TranscribeAutomatic, "Every connected call"},
 }
 
 var settingRegistry = []SettingDef{
@@ -197,6 +205,12 @@ var settingRegistry = []SettingDef{
 	{Module: ModuleTranscription, Key: SetTRLiveMaxStreams, Group: "Limits", Label: "Live transcription: calls at once",
 		Help: "How many of a tenant's calls can stream to live transcription at the same time. 0 turns live transcription off.",
 		Type: SettingInt, Default: 0, Min: intp(0), Max: intp(1000), Unit: "calls", Lowest: SettingScopeProfile},
+	{Module: ModuleTranscription, Key: SetTRLiveMode, Group: "Live calls", Label: "Transcribe calls as they happen",
+		Help: "Captions in the operator panel while a call is going on: off, only when someone starts them on a call, or on every call once it connects. The speech provider hears the call as it's spoken. Needs live transcription in the plan.",
+		Type: SettingChoice, Default: TranscribeOff, Options: liveModes, Lowest: SettingScopeTenant},
+	{Module: ModuleTranscription, Key: SetTRLiveAuto, Group: "Live calls", Label: "Include in live transcription",
+		Help: "With \"Every connected call\", whose calls are transcribed. Turn it off here and on for chosen extensions to transcribe only theirs.",
+		Type: SettingBool, Default: true, Lowest: SettingScopeExtension},
 	{Module: ModuleTranscription, Key: SetSMVoicemailMode, Group: "AI summaries", Label: "Summarize voicemail",
 		Help: "An AI summary of each message once it's transcribed (who called, why, how urgent), only when someone presses Summarize, or never. Needs a language model under AI Providers.",
 		Type: SettingChoice, Default: TranscribeOnDemand, Options: summaryModes, Lowest: SettingScopeTenant},
@@ -564,6 +578,7 @@ type TranscriptionSettings struct {
 	MinutesPerMonth int // 0 = no limit
 	RecordingMode   string
 	LiveMaxStreams  int // calls streaming at once; 0 = live transcription off
+	LiveMode        string
 	// Summary modes, and the plan's monthly summaries (0 = no limit).
 	SummaryVoicemailMode string
 	SummaryRecordingMode string
@@ -582,6 +597,7 @@ func TranscriptionSettingsFor(db *gorm.DB, tenantID uint) TranscriptionSettings 
 		MinutesPerMonth: settingInt(l, tr, SetTRMinutesPerMonth),
 		RecordingMode:   settingString(l, tr, SetTRRecordingMode),
 		LiveMaxStreams:  settingInt(l, tr, SetTRLiveMaxStreams),
+		LiveMode:        settingString(l, tr, SetTRLiveMode),
 
 		SummaryVoicemailMode: settingString(l, tr, SetSMVoicemailMode),
 		SummaryRecordingMode: settingString(l, tr, SetSMRecordingMode),
@@ -600,6 +616,19 @@ func RecordingAutoTranscribe(db *gorm.DB, tenantID uint, ext *Extension) bool {
 		l = l.WithExtension(ExtensionOverrides(ext))
 	}
 	d, _ := LookupSetting(ModuleTranscription, SetTRRecordingAuto)
+	v, _ := l.Resolve(d, SettingScopeExtension).Value.(bool)
+	return v
+}
+
+// LiveAutoTranscribe reports whether automatic live transcription takes
+// the extension's calls: the extension's own switch, else the tenant's.
+// ext may be nil (a party with no extension of ours).
+func LiveAutoTranscribe(db *gorm.DB, tenantID uint, ext *Extension) bool {
+	l := tenantLayers(db, tenantID)
+	if ext != nil {
+		l = l.WithExtension(ExtensionOverrides(ext))
+	}
+	d, _ := LookupSetting(ModuleTranscription, SetTRLiveAuto)
 	v, _ := l.Resolve(d, SettingScopeExtension).Value.(bool)
 	return v
 }
@@ -710,6 +739,9 @@ func ExtensionOverrides(e *Extension) map[string]interface{} {
 	}
 	if e.TranscribeRecordings != nil {
 		m[string(ModuleTranscription)+"."+SetTRRecordingAuto] = *e.TranscribeRecordings
+	}
+	if e.TranscribeLive != nil {
+		m[string(ModuleTranscription)+"."+SetTRLiveAuto] = *e.TranscribeLive
 	}
 	return m
 }

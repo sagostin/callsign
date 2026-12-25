@@ -564,6 +564,9 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		if v, ok := vals["transcribe_recordings"]; ok {
 			ext.TranscribeRecordings = boolOrNil(v)
 		}
+		if v, ok := vals["transcribe_live"]; ok {
+			ext.TranscribeLive = boolOrNil(v)
+		}
 	}
 	if input.VoicemailMailTo != nil {
 		ext.VoicemailMailTo = *input.VoicemailMailTo

@@ -143,6 +143,8 @@ var portalRoutes = []string{
 	"POST /api/recordings/:id/transcribe",
 	"POST /api/live/recording/start",
 	"POST /api/live/recording/stop",
+	"POST /api/live/calls/:uuid/transcription",
+	"DELETE /api/live/calls/:uuid/transcription",
 	"GET /api/greetings/voices",
 	"POST /api/contacts",
 	"POST /api/devices/:mac/dial",

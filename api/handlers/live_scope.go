@@ -100,17 +100,7 @@ func (h *Handler) checkChannel(s liveScope, uuid string) error {
 	if s.domain == "" {
 		return fmt.Errorf("call not found")
 	}
-	getvar := func(name string) string {
-		out, err := h.ESLManager.Client.API(fmt.Sprintf("uuid_getvar %s %s", uuid, name))
-		if err != nil {
-			return ""
-		}
-		out = strings.TrimSpace(out)
-		if out == "_undef_" || strings.HasPrefix(out, "-ERR") {
-			return ""
-		}
-		return out
-	}
+	getvar := func(name string) string { return h.channelVar(uuid, name) }
 	domain := getvar("domain_name")
 	if domain == "" {
 		domain = getvar("dialed_domain")
@@ -125,6 +115,23 @@ func (h *Handler) checkChannel(s liveScope, uuid string) error {
 		}
 	}
 	return nil
+}
+
+// channelVar reads a channel variable of a well-formed call UUID; "" when
+// it's unset, the call is gone or FreeSWITCH can't be asked.
+func (h *Handler) channelVar(uuid, name string) string {
+	if h.ESLManager == nil || h.ESLManager.Client == nil {
+		return ""
+	}
+	out, err := h.ESLManager.Client.API(fmt.Sprintf("uuid_getvar %s %s", uuid, name))
+	if err != nil {
+		return ""
+	}
+	out = strings.TrimSpace(out)
+	if out == "_undef_" || strings.HasPrefix(out, "-ERR") {
+		return ""
+	}
+	return out
 }
 
 // filterChannelsJSON keeps the rows of "show channels as json" that belong

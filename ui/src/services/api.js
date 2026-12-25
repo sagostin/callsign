@@ -1121,6 +1121,10 @@ export const liveAPI = {
     hangupCall: (uuid) => api.post(`/live/calls/${uuid}/hangup`),
     originate: (fromExtension, toNumber) => api.post('/live/originate', { from_extension: fromExtension, to_number: toNumber }),
     getQueueStats: () => api.get('/live/queue-stats'),
+    // Live transcription: the tenant's mode and each call's stream
+    getTranscriptions: () => api.get('/live/transcriptions'),
+    startTranscription: (uuid) => api.post(`/live/calls/${uuid}/transcription`),
+    stopTranscription: (uuid) => api.delete(`/live/calls/${uuid}/transcription`),
 }
 
 // =====================

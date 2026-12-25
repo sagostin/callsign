@@ -128,5 +128,13 @@ func (h *Handler) ListLiveTranscriptions(c *fiber.Ctx) error {
 		}
 	}
 	available := h.ESLManager != nil && h.ESLManager.LiveMediaAvailable()
-	return c.JSON(fiber.Map{"data": out, "available": available})
+	// What the operator panel offers: Start and Stop only on demand, and
+	// nothing when the plan or the tenant has it off.
+	mode := models.TranscribeOff
+	if tenantID != 0 && models.ModuleEnabled(h.DB, tenantID, models.ModuleTranscription) {
+		if s := models.TranscriptionSettingsFor(h.DB, tenantID); s.LiveMaxStreams > 0 {
+			mode = s.LiveMode
+		}
+	}
+	return c.JSON(fiber.Map{"data": out, "available": available, "mode": mode})
 }

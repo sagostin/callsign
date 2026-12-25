@@ -200,6 +200,7 @@ var (
 	extensionSettingFields = []extensionSettingField{
 		{"call_timeout", models.SettingsCallHandling, models.SetCHRingTimeout},
 		{"transcribe_recordings", models.ModuleTranscription, models.SetTRRecordingAuto},
+		{"transcribe_live", models.ModuleTranscription, models.SetTRLiveAuto},
 	}
 	mailboxSettingFields = []extensionSettingField{
 		{"max_messages", models.ModuleVoicemail, models.SetVMMaxMessages},
