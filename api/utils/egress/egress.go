@@ -148,6 +148,13 @@ func control(network, address string, _ syscall.RawConn) error {
 	return nil
 }
 
+// DialContext dials like net.Dialer but refuses private and reserved
+// addresses, for connections (WebSockets) made to tenant-configured hosts.
+func DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	d := &net.Dialer{Timeout: 5 * time.Second, Control: control}
+	return d.DialContext(ctx, network, addr)
+}
+
 // maxRedirects is how many redirects a tenant URL may follow; each target is
 // checked again.
 const maxRedirects = 3

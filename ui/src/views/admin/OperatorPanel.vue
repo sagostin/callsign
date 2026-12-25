@@ -99,7 +99,7 @@
         <ol class="captions-lines">
           <li v-for="(line, i) in captionLines" :key="i">
             <span class="caption-speaker" :class="'track-' + line.track">{{ line.speaker }}</span>
-            <span class="caption-text">{{ line.text }}</span>
+            <span class="caption-text" :class="{ partial: !line.final }">{{ line.text }}</span>
           </li>
           <li v-if="captionLines.length === 0" class="text-muted text-sm captions-empty">{{ captionEmpty }}</li>
         </ol>
@@ -510,9 +510,15 @@ const captionStatus = computed(() => {
 const captionEmpty = computed(() =>
   liveState(captionCall.value) === 'streaming' ? 'Waiting for someone to speak…' : 'No captions yet.')
 
+// A streamed utterance's text comes several times, partial then final;
+// each replaces the line with the same id, in place.
 function addCaption(d) {
   if (!d?.call_uuid || typeof d.text !== 'string') return
-  const lines = (captions.value[d.call_uuid] || []).concat({ track: d.track, speaker: String(d.speaker || ''), text: d.text })
+  const line = { id: d.id || '', track: d.track, speaker: String(d.speaker || ''), text: d.text, final: d.final !== false }
+  const lines = (captions.value[d.call_uuid] || []).slice()
+  const at = line.id ? lines.findIndex(l => l.id === line.id) : -1
+  if (at >= 0) lines[at] = line
+  else lines.push(line)
   captions.value = { ...captions.value, [d.call_uuid]: lines.slice(-MAX_CAPTION_LINES) }
 }
 
@@ -1117,6 +1123,10 @@ onUnmounted(() => {
   color: var(--text-primary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.caption-text.partial {
+  color: var(--text-muted);
 }
 
 .captions-empty {

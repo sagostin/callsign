@@ -1,6 +1,8 @@
 package transcription
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -412,5 +414,123 @@ func TestPurgeExpiredLiveTranscripts(t *testing.T) {
 	f.db.Unscoped().Model(&models.TranscriptionSegment{}).Where("transcription_id = ?", gone).Count(&segs)
 	if err != nil || n != 1 || left != 2 || segs != 0 {
 		t.Fatalf("purged %d (%v), %d left, %d lines of the purged one", n, err, left, segs)
+	}
+}
+
+// fakeStreamer stands in for a provider's streaming interface: each session
+// answers a partial after its first audio and, on commit, the seconds it got.
+type fakeStreamer struct {
+	mu       sync.Mutex
+	opened   int
+	failOpen bool
+	failText bool // the final is an error
+	samples  []int
+}
+
+type fakeSession struct {
+	f      *fakeStreamer
+	n      int
+	events chan speech.StreamEvent
+	sent   bool
+}
+
+func (f *fakeStreamer) Open(context.Context) (speech.StreamSession, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.opened++
+	if f.failOpen {
+		return nil, &speech.Error{Status: 401, Msg: "no"}
+	}
+	return &fakeSession{f: f, events: make(chan speech.StreamEvent, 8)}, nil
+}
+
+func (s *fakeSession) Write(pcm []int16) error {
+	s.n += len(pcm)
+	if !s.sent {
+		s.sent = true
+		s.events <- speech.StreamEvent{Text: "partial"}
+	}
+	return nil
+}
+
+func (s *fakeSession) Commit() error {
+	s.f.mu.Lock()
+	s.f.samples = append(s.f.samples, s.n)
+	fail := s.f.failText
+	s.f.mu.Unlock()
+	if fail {
+		s.events <- speech.StreamEvent{Err: errors.New("provider went away")}
+	} else {
+		s.events <- speech.StreamEvent{Text: fmt.Sprintf("streamed %.1f s", float64(s.n)/vadRate), Final: true}
+	}
+	close(s.events)
+	return nil
+}
+
+func (s *fakeSession) Events() <-chan speech.StreamEvent { return s.events }
+func (s *fakeSession) Close() error                      { return nil }
+
+func streamingLive(t *testing.T, fs *fakeStreamer) (*fixture, *sinkRec, *Live, *atomic.Int32) {
+	t.Helper()
+	f := newFixture(t)
+	var calls atomic.Int32
+	p := liveProvider(f, liveServer(t, 0, &calls).URL, nil)
+	f.db.Model(p).Update("live_streaming", true)
+	sink := &sinkRec{ended: make(chan []LiveSegment, 1)}
+	l := NewLive(f.db, sink)
+	l.newStreamer = func(*models.SpeechProfile) (speech.Streamer, error) { return fs, nil }
+	return f, sink, l, &calls
+}
+
+func TestLiveStreamsUtterances(t *testing.T) {
+	fs := &fakeStreamer{}
+	f, sink, l, uploads := streamingLive(t, fs)
+	tr := l.Begin(&livemedia.Stream{TenantID: 1, CallUUID: "call-stream-1"})
+	// A click, then two utterances.
+	for _, c := range [][]int16{quiet(0.5, 40), tone(0.1, 3000), quiet(1, 40), tone(1.5, 3000), quiet(1, 40), tone(1, 3000), quiet(1, 40)} {
+		tr.Audio(livemedia.TrackLeft, c)
+	}
+	tr.End()
+	segs := <-sink.ended
+	if fs.opened != 2 || uploads.Load() != 0 {
+		t.Fatalf("%d sessions (the click opened none), %d uploads", fs.opened, uploads.Load())
+	}
+	if len(segs) != 2 || !segs[0].Final || segs[0].ID == "" || !strings.HasPrefix(segs[0].Text, "streamed 2.") {
+		t.Fatalf("final lines: %+v", segs)
+	}
+	var partials int
+	sink.mu.Lock()
+	for _, s := range sink.segs {
+		if !s.Final {
+			partials++
+			if s.Text != "partial" || s.ID != segs[0].ID && s.ID != segs[1].ID {
+				t.Fatalf("partial %+v doesn't name its utterance", s)
+			}
+		}
+	}
+	sink.mu.Unlock()
+	if partials != 2 {
+		t.Fatalf("%d partials", partials)
+	}
+	// Billed for the utterances sent, as with uploads.
+	var job models.AIJob
+	f.db.Where("source_type = ?", models.AISourceLive).First(&job)
+	if job.BilledSec < 2.5 || job.BilledSec > 3.5 {
+		t.Fatalf("billed %.2f s", job.BilledSec)
+	}
+}
+
+func TestLiveStreamFallsBackToUploads(t *testing.T) {
+	for name, fs := range map[string]*fakeStreamer{"open fails": {failOpen: true}, "final fails": {failText: true}} {
+		t.Run(name, func(t *testing.T) {
+			_, sink, l, uploads := streamingLive(t, fs)
+			tr := l.Begin(&livemedia.Stream{TenantID: 1, CallUUID: "call-stream-2"})
+			tr.Audio(livemedia.TrackLeft, append(tone(1, 3000), quiet(1, 40)...))
+			tr.End()
+			segs := <-sink.ended
+			if uploads.Load() != 1 || len(segs) != 1 || !strings.HasSuffix(segs[0].Text, "seconds of speech") {
+				t.Fatalf("%d uploads, lines %+v", uploads.Load(), segs)
+			}
+		})
 	}
 }
