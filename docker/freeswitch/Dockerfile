@@ -64,6 +64,26 @@ RUN cd freeswitch && ./bootstrap.sh -j \
     && mkdir -p /out/usr/share/freeswitch/conf \
     && cp -a conf/vanilla /out/usr/share/freeswitch/conf/vanilla
 
+# mod_ws_bridge streams a call's audio over a WebSocket (live transcription,
+# docs/LIVE_TRANSCRIPTION_DESIGN.md). Only the module/ folder of the repo is
+# built (MIT). Pinned to a commit; bump it deliberately. Built against the
+# FreeSWITCH just installed in /out, through a copy of its pkg-config file
+# pointed there. No TLS: FreeSWITCH reaches the API on a private address.
+ARG WS_BRIDGE_REPO=https://github.com/sagostin/fs_websocket_stream.git
+ARG WS_BRIDGE_COMMIT=e87e24bc8c0386ed66e89e2bf822c94ac3e5e053
+RUN apt-get update && apt-get install -y --no-install-recommends cmake libevent-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /src/ws_bridge /tmp/fs-pc && cd /src/ws_bridge \
+    && git init -q && git remote add origin "${WS_BRIDGE_REPO}" \
+    && git fetch -q --depth 1 origin "${WS_BRIDGE_COMMIT}" && git checkout -q FETCH_HEAD \
+    && sed -e 's#=/usr#=/out/usr#' /out/usr/lib/pkgconfig/freeswitch.pc > /tmp/fs-pc/freeswitch.pc \
+    && cd module && mkdir build && cd build \
+    && PKG_CONFIG_PATH=/tmp/fs-pc cmake -DCMAKE_BUILD_TYPE=Release .. \
+    && make -j"$(nproc)" mod_ws_bridge \
+    && install -m 0755 mod_ws_bridge.so /out/usr/lib/freeswitch/mod/mod_ws_bridge.so \
+    && mkdir -p /out/usr/share/doc/mod-ws-bridge \
+    && cp ../LICENSE /out/usr/share/doc/mod-ws-bridge/LICENSE
+
 # Stock prompts and hold music, 8 kHz and 16 kHz (public, files.freeswitch.org)
 RUN mkdir -p /out/usr/share/freeswitch/sounds && cd /out/usr/share/freeswitch/sounds \
     && for f in en-us-callie-8000-${SOUNDS_VERSION} en-us-callie-16000-${SOUNDS_VERSION} \
@@ -90,6 +110,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libjpeg62-turbo libtiff6 libopus0 libsndfile1 \
         libshout3 libmpg123-0 libmp3lame0 libflite1 \
         libminiupnpc17 libnatpmp1 libsrtp2-1 \
+        libevent-2.1-7 libevent-pthreads-2.1-7 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /out/ /

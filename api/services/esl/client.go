@@ -25,6 +25,27 @@ type Client struct {
 
 	// subscribedEvents remembers the event list so reconnect can re-subscribe
 	subscribedEvents []string
+
+	// onConnected runs (in its own goroutine) after each connect that
+	// subscribed, the first one and every reconnect.
+	onConnected func()
+}
+
+// OnConnected sets a function to run after each successful connect and
+// subscribe. Set it before the first connect.
+func (c *Client) OnConnected(fn func()) {
+	c.mu.Lock()
+	c.onConnected = fn
+	c.mu.Unlock()
+}
+
+func (c *Client) connected() {
+	c.mu.RLock()
+	fn := c.onConnected
+	c.mu.RUnlock()
+	if fn != nil {
+		go fn()
+	}
 }
 
 // NewClient creates a new ESL client
@@ -243,6 +264,7 @@ func (c *Client) reconnect() {
 		}
 
 		log.Info("Connected to FreeSWITCH ESL and subscribed to events")
+		c.connected()
 		return
 	}
 }

@@ -57,6 +57,12 @@ if [ -d /usr/share/callsign/sounds ]; then
         fi
     done
 fi
+# Installs seeded before the image had mod_ws_bridge don't load it yet
+MODS="$CONF/autoload_configs/modules.conf.xml"
+if [ -f /usr/lib/freeswitch/mod/mod_ws_bridge.so ] && [ -f "$MODS" ] && ! grep -q 'mod_ws_bridge' "$MODS"; then
+    echo "callsign-freeswitch: adding mod_ws_bridge to $MODS"
+    sed -i 's#</modules>#    <load module="mod_ws_bridge"/>\n  </modules>#' "$MODS"
+fi
 mkdir -p "$CONF/sip_profiles" "$CONF/chatplan" /var/lib/freeswitch/storage /var/lib/freeswitch/recordings /var/log/freeswitch
 
 cat > "$CONF/autoload_configs/event_socket.conf.xml" <<XML

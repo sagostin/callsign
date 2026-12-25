@@ -45,5 +45,7 @@
     <load module="mod_tts_commandline"/>
     <!-- Say -->
     <load module="mod_say_en"/>
+    <!-- Streams call audio over a WebSocket (live transcription) -->
+    <load module="mod_ws_bridge"/>
   </modules>
 </configuration>

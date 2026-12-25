@@ -394,7 +394,7 @@ Real-time transcripts for agent assist, live captions in the operator panel, and
    >   - The sample came back as WAV.
    >   - Deleting the greeting removed its file.
 9. Live transcription (section 7).
-   > **Blocked (2026-12-23):** waiting on the FreeSWITCH audio streaming module, which is being built separately. CallSign's side (the media service that streams each call's audio to the provider, the `live_transcription` module and its limit on concurrent streams, and the captions in the operator panel) is designed against it once its interface is settled.
+   > **Designed (2026-12-24)** in `LIVE_TRANSCRIPTION_DESIGN.md`, on the `mod_ws_bridge` module: steps L1 to L6 there. Not built yet.
 
 ## 10. Automatic and on-demand
 

@@ -7,7 +7,9 @@ import (
 	"callsign/services/tts"
 	"callsign/services/websocket"
 	"fmt"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fiorix/go-eventsocket/eventsocket"
@@ -26,6 +28,10 @@ type Manager struct {
 	WSHub     *websocket.Hub
 	TTS       *tts.Service
 	Email     *email.Service
+
+	// liveMedia is whether FreeSWITCH has mod_ws_bridge loaded, checked on
+	// each ESL connect (live transcription needs it).
+	liveMedia atomic.Bool
 
 	running bool
 	mu      sync.RWMutex
@@ -90,12 +96,15 @@ func (m *Manager) Start() error {
 		"MESSAGE_QUERY",
 	}
 	m.Client.SetSubscriptions(events...)
+	m.Client.OnConnected(m.checkLiveMedia)
 
 	if err := m.Client.Connect(); err != nil {
 		log.Warnf("FreeSWITCH ESL not reachable yet, will keep retrying: %v", err)
 	} else if err := m.Client.Subscribe(); err != nil {
 		log.Warnf("ESL subscribe failed, will reconnect: %v", err)
 		m.Client.dropConn()
+	} else {
+		m.Client.connected()
 	}
 
 	// Create event processor with default handlers
@@ -487,4 +496,32 @@ func (m *Manager) DialAPI(command string, timeout time.Duration) (string, error)
 		conn.Close()
 		return "", fmt.Errorf("FreeSWITCH didn't answer within %s", timeout)
 	}
+}
+
+// LiveMediaAvailable reports whether FreeSWITCH can stream call audio
+// (mod_ws_bridge is loaded), as of the last ESL connect.
+func (m *Manager) LiveMediaAvailable() bool {
+	return m.liveMedia.Load()
+}
+
+// checkLiveMedia asks FreeSWITCH whether mod_ws_bridge is loaded.
+func (m *Manager) checkLiveMedia() {
+	out, err := m.Client.API("module_exists mod_ws_bridge")
+	if err != nil {
+		log.Warnf("Couldn't ask FreeSWITCH for mod_ws_bridge: %v", err)
+		return
+	}
+	ok := moduleExists(out)
+	if m.liveMedia.Swap(ok) != ok || !ok {
+		if ok {
+			log.Info("FreeSWITCH has mod_ws_bridge: live transcription can stream calls")
+		} else {
+			log.Info("FreeSWITCH has no mod_ws_bridge loaded: live transcription is unavailable")
+		}
+	}
+}
+
+// moduleExists reads module_exists's answer ("true" or "false").
+func moduleExists(out string) bool {
+	return strings.TrimSpace(out) == "true"
 }
