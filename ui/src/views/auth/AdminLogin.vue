@@ -52,6 +52,18 @@
           <span v-if="isLoading" class="spinner"></span>
           <span v-else>Login</span>
         </button>
+
+        <template v-if="providers.length">
+          <div class="sso-divider"><span>or</span></div>
+          <a
+            v-for="p in providers"
+            :key="p.id"
+            class="btn-secondary full-width sso-button"
+            :href="`/api/auth/sso/${p.id}/start`"
+          >
+            Sign in with {{ p.name }}<span v-if="p.system" class="sso-note"> (system admins)</span>
+          </a>
+        </template>
       </form>
       
       <div class="footer-links">
@@ -65,6 +77,7 @@
 import { ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuth } from '@/services/auth'
+import { authAPI } from '@/services/api'
 import TwoStepCode from '@/components/account/TwoStepCode.vue'
 
 const router = useRouter()
@@ -87,12 +100,50 @@ function startAgain(message = '') {
   errorMessage.value = message
 }
 
-onMounted(() => {
+// Single sign-on providers for this address
+const providers = ref([])
+
+onMounted(async () => {
+  // Back from a provider: a one-time code (or a message) in the fragment,
+  // which never reaches a server.
+  const hash = new URLSearchParams(window.location.hash.slice(1))
+  if (hash.has('sso') || hash.has('sso_error')) {
+    history.replaceState(null, '', window.location.pathname + window.location.search)
+    if (hash.get('sso_error')) {
+      errorMessage.value = hash.get('sso_error')
+    } else {
+      await finishSSO(hash.get('sso'))
+      return
+    }
+  }
   // Check if already logged in as admin
   if (auth.state.isAuthenticated && auth.hasRole(['system_admin', 'tenant_admin'])) {
     router.push('/admin')
+    return
+  }
+  try {
+    const res = await authAPI.ssoOptions(window.location.hostname)
+    providers.value = res.data || []
+  } catch {
+    providers.value = []
   }
 })
+
+async function finishSSO(code) {
+  isLoading.value = true
+  try {
+    const result = await auth.ssoSignIn(code)
+    if (result.mfaRequired) {
+      challenge.value = result
+    } else if (result.success) {
+      signedIn()
+    } else {
+      errorMessage.value = result.error || 'The sign-in didn\'t finish. Try again.'
+    }
+  } finally {
+    isLoading.value = false
+  }
+}
 
 const handleLogin = async () => {
   if (!username.value || !password.value) return
@@ -137,6 +188,30 @@ function signedIn() {
 </script>
 
 <style scoped>
+.sso-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 12px;
+  color: #94a3b8;
+  font-size: 12px;
+}
+.sso-divider::before, .sso-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.sso-button {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+  margin-top: 8px;
+}
+.sso-note {
+  opacity: 0.7;
+  font-size: 12px;
+}
 .notice-banner {
   background: rgba(34, 197, 94, 0.1);
   border: 1px solid rgba(34, 197, 94, 0.3);

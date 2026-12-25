@@ -228,6 +228,14 @@
         </div>
 
         <!-- CLUSTER -->
+        <div v-else-if="activeSection === 'sso'" class="panel">
+          <div class="panel-header">
+            <h3>Single sign-on</h3>
+          </div>
+          <p class="panel-desc">Each provider saves on its own; "Save All Changes" isn't needed here.</p>
+          <SignInProviders scope="system" />
+        </div>
+
         <div v-else-if="activeSection === 'cluster'" class="panel">
           <div class="panel-header">
             <h3>Cluster Nodes</h3>
@@ -256,12 +264,14 @@ import { useRoute } from 'vue-router'
 import {
   Mail as MailIcon, Server as ServerIcon,
   Database as DatabaseIcon, Layers as ClusterIcon, Save as SaveIcon,
-  Send as SendIcon, GripVertical as GripVerticalIcon, SlidersHorizontal as SlidersIcon, FileText as FileTextIcon
+  Send as SendIcon, GripVertical as GripVerticalIcon, SlidersHorizontal as SlidersIcon, FileText as FileTextIcon,
+  KeyRound as KeyRoundIcon
 } from 'lucide-vue-next'
 import { inject } from 'vue'
 import { systemAPI } from '../../services/api'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
 import EmailTemplates from '@/components/settings/EmailTemplates.vue'
+import SignInProviders from '@/components/settings/SignInProviders.vue'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'
 
 // ?section=email-templates opens that section
@@ -273,6 +283,7 @@ const sections = [
   { id: 'smtp', label: 'SMTP Settings', icon: MailIcon },
   { id: 'defaults', label: 'Call & voicemail defaults', icon: SlidersIcon },
   { id: 'email-templates', label: 'Email templates', icon: FileTextIcon },
+  { id: 'sso', label: 'Single sign-on', icon: KeyRoundIcon },
   { id: 'freeswitch', label: 'FreeSWITCH', icon: ServerIcon },
   { id: 'database', label: 'Database', icon: DatabaseIcon },
   { id: 'cluster', label: 'Cluster', icon: ClusterIcon },

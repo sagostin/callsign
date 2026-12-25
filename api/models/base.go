@@ -242,6 +242,9 @@ func AutoMigrate(db *gorm.DB) error {
 		&AuthSession{},
 		&MFAFactor{},
 		&MFARecoveryCode{},
+		&IdentityProvider{},
+		&UserIdentity{},
+		&SSOSignIn{},
 	)
 	if err != nil {
 		return fmt.Errorf("failed to run migrations: %w", err)

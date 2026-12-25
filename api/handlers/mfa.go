@@ -34,6 +34,9 @@ type mfaClaims struct {
 	UserID      uint   `json:"uid,omitempty"`
 	ExtensionID uint   `json:"eid,omitempty"`
 	Account     string `json:"acct"` // the limiter's key, so failed codes count with failed passwords
+	// First is how the first step was done: "" for a password, "sso" for an
+	// identity provider that didn't check a second factor.
+	First string `json:"first,omitempty"`
 	// The portal client's details, for finishing an extension sign-in.
 	EndpointType string `json:"et,omitempty"`
 	InstanceID   string `json:"iid,omitempty"`
@@ -53,8 +56,17 @@ func (h *Handler) mfaEnabled(user *models.User, ext *models.Extension) bool {
 
 // mfaChallenge answers a correct password with the second step.
 func (h *Handler) mfaChallenge(c *fiber.Ctx, user *models.User, ext *models.Extension, account string, req interface{}) error {
+	return h.challenge(c, user, ext, account, req, "")
+}
+
+// mfaChallengeAfter asks for the second step after a single sign-on.
+func (h *Handler) mfaChallengeAfter(c *fiber.Ctx, user *models.User, account, first string) error {
+	return h.challenge(c, user, nil, account, nil, first)
+}
+
+func (h *Handler) challenge(c *fiber.Ctx, user *models.User, ext *models.Extension, account string, req interface{}, first string) error {
 	now := time.Now()
-	cl := mfaClaims{Account: account, RegisteredClaims: jwt.RegisteredClaims{Issuer: mfaIssuer,
+	cl := mfaClaims{Account: account, First: first, RegisteredClaims: jwt.RegisteredClaims{Issuer: mfaIssuer,
 		IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(mfaChallengeTTL))}}
 	if user != nil {
 		cl.UserID = user.ID
@@ -132,6 +144,10 @@ func (h *Handler) VerifyMFA(c *fiber.Ctx) error {
 		}
 		if method == models.SessionPasswordRecovery {
 			h.recoveryCodeUsed(c, &user, nil)
+		}
+		if cl.First == models.SessionSSO {
+			method = map[string]string{models.SessionPasswordTOTP: models.SessionSSOTOTP,
+				models.SessionPasswordRecovery: models.SessionSSORecovery}[method]
 		}
 		return h.finishUserLogin(c, &user, cl.Account, method)
 	}
