@@ -115,7 +115,7 @@ func seedPortal(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&models.Tenant{}, &models.TenantProfile{}, &models.ModuleState{}, &models.SettingValue{},
+	if err := db.AutoMigrate(&models.AuthSession{}, &models.Tenant{}, &models.TenantProfile{}, &models.ModuleState{}, &models.SettingValue{},
 		&models.User{}, &models.Extension{}, &models.SpeedDialGroup{}, &models.RingGroup{}, &models.RingGroupDestination{},
 		&models.Queue{}, &models.QueueAgent{}, &models.Conference{}, &models.ConferenceMember{}, &models.ConferenceSession{},
 		&models.ConferenceParticipant{}, &models.VoicemailBox{}, &models.VoicemailMessage{}, &models.CallRecording{},

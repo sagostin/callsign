@@ -91,7 +91,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['set'])
 
-const MODULE_TITLES = { voicemail: 'Voicemail', call_handling: 'Call handling', transcription: 'Transcription' }
+const MODULE_TITLES = { voicemail: 'Voicemail', call_handling: 'Call handling', transcription: 'Transcription', sign_in: 'Sign-in' }
 const SCOPE_NAMES = { system: 'the system', profile: 'the plan', tenant: 'the tenant', extension: 'this extension' }
 
 const canLock = computed(() => props.scope === 'system' || props.scope === 'profile')

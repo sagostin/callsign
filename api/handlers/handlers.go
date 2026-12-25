@@ -297,11 +297,17 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	// Resolve tenant from the connected domain
 	var user models.User
 	var userErr error
+	domain := h.resolveTenantDomain(c, req.Domain)
+	account := middleware.AccountKey("user", domain, req.Username)
+	if blocked, err := h.signInWait(c, account); blocked {
+		return err
+	}
 
-	if domain := h.resolveTenantDomain(c, req.Domain); domain != "" {
+	if domain != "" {
 		var tenant models.Tenant
 		if err := h.DB.Where("domain = ? AND enabled = true", domain).First(&tenant).Error; err != nil {
 			h.logWarn("AUTH", "Login: tenant not found for domain", h.reqFields(c, map[string]interface{}{"domain": domain, "username": req.Username}))
+			h.signInFailed(c, account, req.Username, 0)
 			return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid credentials"})
 		}
 		userErr = h.DB.Where("(username = ? OR email = ?) AND tenant_id = ?", req.Username, req.Username, tenant.ID).First(&user).Error
@@ -312,20 +318,25 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 
 	if userErr != nil {
 		h.logWarn("AUTH", "Login: user not found", h.reqFields(c, map[string]interface{}{"username": req.Username, "domain": req.Domain}))
+		h.signInFailed(c, account, req.Username, 0)
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid credentials"})
 	}
 
 	if !user.CheckPassword(req.Password) {
 		h.logWarn("AUTH", "Login: invalid password", h.reqFields(c, map[string]interface{}{"username": req.Username, "user_id": user.ID}))
+		h.signInFailed(c, account, req.Username, tenantOf(&user))
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid credentials"})
+	}
+	if !user.Enabled {
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "This account is turned off. Ask your administrator."})
 	}
 
 	// Update last login
 	now := time.Now()
 	h.DB.Model(&user).Update("last_login", now)
 
-	// Generate token
-	token, err := h.Auth.GenerateToken(&user)
+	// Start the session
+	token, err := h.startSession(c, account, &user, nil)
 	if err != nil {
 		h.logError("AUTH", "Login: failed to generate token", h.reqFields(c, map[string]interface{}{"error": err.Error(), "user_id": user.ID}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to generate token"})
@@ -357,8 +368,13 @@ func (h *Handler) AdminLogin(c *fiber.Ctx) error {
 
 	var user models.User
 	var userErr error
+	domain := h.resolveTenantDomain(c, req.Domain)
+	account := middleware.AccountKey("admin", domain, req.Username)
+	if blocked, err := h.signInWait(c, account); blocked {
+		return err
+	}
 
-	if domain := h.resolveTenantDomain(c, req.Domain); domain != "" {
+	if domain != "" {
 		var tenant models.Tenant
 		if err := h.DB.Where("domain = ? AND enabled = true", domain).First(&tenant).Error; err != nil {
 			// No tenant for this domain — allow global system_admin login only
@@ -376,20 +392,25 @@ func (h *Handler) AdminLogin(c *fiber.Ctx) error {
 
 	if userErr != nil {
 		h.logWarn("AUTH", "AdminLogin: admin user not found or insufficient permissions", h.reqFields(c, map[string]interface{}{"username": req.Username, "domain": req.Domain}))
+		h.signInFailed(c, account, req.Username, 0)
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid credentials or insufficient permissions"})
 	}
 
 	if !user.CheckPassword(req.Password) {
 		h.logWarn("AUTH", "AdminLogin: invalid password", h.reqFields(c, map[string]interface{}{"username": req.Username, "user_id": user.ID}))
+		h.signInFailed(c, account, req.Username, tenantOf(&user))
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid credentials"})
+	}
+	if !user.Enabled {
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "This account is turned off. Ask your administrator."})
 	}
 
 	// Update last login
 	now := time.Now()
 	h.DB.Model(&user).Update("last_login", now)
 
-	// Generate token
-	token, err := h.Auth.GenerateToken(&user)
+	// Start the session
+	token, err := h.startSession(c, account, &user, nil)
 	if err != nil {
 		h.logError("AUTH", "AdminLogin: failed to generate token", h.reqFields(c, map[string]interface{}{"error": err.Error(), "user_id": user.ID}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to generate token"})
@@ -532,28 +553,35 @@ func (h *Handler) ExtensionLogin(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Tenant domain is required for extension login"})
 	}
 
+	account := middleware.AccountKey("extension", domain, req.Extension)
+	if blocked, err := h.signInWait(c, account); blocked {
+		return err
+	}
 	var tenant models.Tenant
 	if err := h.DB.Where("domain = ? AND enabled = true", domain).First(&tenant).Error; err != nil {
 		log.WithField("domain", domain).Debug("ExtensionLogin: tenant not found for domain")
+		h.signInFailed(c, account, req.Extension, 0)
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid credentials"})
 	}
 
 	// Look up extension within this tenant
 	var ext models.Extension
 	if err := h.DB.Where("extension = ? AND tenant_id = ? AND enabled = true", req.Extension, tenant.ID).First(&ext).Error; err != nil {
+		h.signInFailed(c, account, req.Extension, tenant.ID)
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid credentials"})
 	}
 
 	// Verify web login password
 	if !ext.CheckWebPassword(req.Password) {
+		h.signInFailed(c, account, req.Extension, tenant.ID)
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid credentials"})
 	}
 	if !models.EffectivePermissionsOf(h.DB, &ext).Portal {
 		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Portal access is turned off for this extension"})
 	}
 
-	// Generate JWT with extension context
-	token, err := h.Auth.GenerateExtensionToken(&ext)
+	// Start the portal session
+	token, err := h.startSession(c, account, nil, &ext)
 	if err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to generate token"})
 	}
@@ -811,33 +839,34 @@ func (h *Handler) ChangePassword(c *fiber.Ctx) error {
 	if err := h.DB.Save(&user).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save password"})
 	}
+	// Anyone else signed in as this user is signed out; this session stays.
+	models.RevokeUserSessions(h.DB, user.ID, middleware.GetSessionID(c), models.RevokedPassword)
 
 	return c.JSON(fiber.Map{"message": "Password updated successfully"})
 }
 
-// Logout invalidates the current token
+// Logout ends the request's session: its tokens stop working.
 func (h *Handler) Logout(c *fiber.Ctx) error {
-	// NOTE: For JWT, logout is typically handled client-side
-	// Optionally implement a token blacklist here
+	if sid := middleware.GetSessionID(c); sid != "" {
+		models.RevokeSessions(h.DB, func(q *gorm.DB) *gorm.DB { return q.Where("key = ?", sid) }, models.RevokedLogout)
+	}
 	return c.JSON(fiber.Map{"message": "Logged out successfully"})
 }
 
-// RefreshToken generates a new token for the authenticated user
+// RefreshToken gives a new short token for a session that's still alive.
+// It's a public route: the token it's given may have expired, as long as
+// its session hasn't (a laptop that slept keeps its sign-in).
 func (h *Handler) RefreshToken(c *fiber.Ctx) error {
-	claims := middleware.GetClaims(c)
-	if claims == nil {
-		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
-	}
-
-	var user models.User
-	if err := h.DB.First(&user, claims.UserID).Error; err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "User not found"})
-	}
-
-	token, err := h.Auth.GenerateToken(&user)
+	token, _, err := h.Auth.Refresh(bearer(c))
 	if err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to generate token"})
+		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Your sign-in has ended. Sign in again."})
 	}
-
 	return c.JSON(fiber.Map{"token": token})
+}
+
+func tenantOf(u *models.User) uint {
+	if u.TenantID == nil {
+		return 0
+	}
+	return *u.TenantID
 }

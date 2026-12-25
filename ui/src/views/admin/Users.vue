@@ -69,6 +69,7 @@
 
         <template #actions="{ row }">
           <button class="btn-link" @click="openEditModal(row)">Edit</button>
+          <button class="btn-link" @click="signOutEverywhere(row)">Sign out everywhere</button>
           <button class="btn-link danger" @click="confirmDelete(row)">Delete</button>
         </template>
       </DataTable>
@@ -104,7 +105,7 @@
               <label>Status</label>
               <select v-model="form.status" class="input-field">
                 <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
+                <option value="inactive">Turned off (can't sign in)</option>
               </select>
             </div>
           </div>
@@ -203,7 +204,7 @@ async function loadData() {
       email: u.email || '',
       role: u.role || 'user',
       extension: u.extension || (u.extensions?.[0]?.extension) || '',
-      status: u.status || 'active'
+      status: u.enabled === false ? 'inactive' : 'active'
     }))
   } catch (error) {
     toast?.error(error.message || 'Failed to load users')
@@ -266,6 +267,17 @@ function closeModal() {
   form.value = { ...defaultForm }
 }
 
+// Ends every sign-in of the user: browsers, the portal, the operator panel.
+async function signOutEverywhere(row) {
+  try {
+    const r = await usersAPI.endSessions(row.id)
+    const n = r._meta?.ended ?? r.data?.ended ?? 0
+    toast?.success(n ? `${row.name} was signed out of ${n} ${n === 1 ? 'browser' : 'browsers'}` : `${row.name} wasn't signed in anywhere`)
+  } catch (error) {
+    toast?.error(error.message || "Couldn't sign them out")
+  }
+}
+
 async function saveUser() {
   if (!form.value.name || !form.value.email) {
     toast?.error('Please fill in required fields')
@@ -280,7 +292,7 @@ async function saveUser() {
     name: form.value.name,
     email: form.value.email,
     role: form.value.role,
-    status: form.value.status,
+    enabled: form.value.status !== 'inactive',
     extension: form.value.extension || undefined
   }
 

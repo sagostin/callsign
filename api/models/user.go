@@ -39,6 +39,10 @@ type User struct {
 	TenantID *uint   `json:"tenant_id" gorm:"index"`
 	Tenant   *Tenant `json:"tenant,omitempty" gorm:"foreignKey:TenantID"`
 
+	// Enabled off stops the account signing in, and ends its sessions,
+	// without deleting it.
+	Enabled bool `json:"enabled" gorm:"default:true;not null"`
+
 	// API access
 	APIKey    string     `json:"-" gorm:"uniqueIndex"`
 	LastLogin *time.Time `json:"last_login"`
