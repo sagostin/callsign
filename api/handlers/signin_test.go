@@ -17,6 +17,12 @@ import (
 
 // signInApp is the sign-in routes as the router mounts them.
 func signInApp(t *testing.T) (*fiber.App, *Handler) {
+	return signInAppWith(t, nil, nil)
+}
+
+// signInAppWith also mounts more public and signed-in routes: public ones
+// must come before the signed-in group's middleware.
+func signInAppWith(t *testing.T, public, protected func(h *Handler, r fiber.Router)) (*fiber.App, *Handler) {
 	t.Helper()
 	db := newTestDB(t, &models.Tenant{}, &models.User{}, &models.Extension{}, &models.AuthSession{},
 		&models.AuditLog{}, &models.SettingValue{})
@@ -40,6 +46,9 @@ func signInApp(t *testing.T) (*fiber.App, *Handler) {
 	api.Post("/auth/login", h.Login)
 	api.Post("/auth/admin/login", h.AdminLogin)
 	api.Post("/auth/refresh", h.RefreshToken)
+	if public != nil {
+		public(h, api)
+	}
 	p := api.Group("", h.Auth.RequireAuth(), func(c *fiber.Ctx) error {
 		if id, ok := c.Locals("tenant_id").(uint); ok {
 			c.Locals("scoped_tenant_id", id)
@@ -54,6 +63,9 @@ func signInApp(t *testing.T) (*fiber.App, *Handler) {
 	p.Post("/auth/sessions/end-others", h.EndMyOtherSessions)
 	p.Put("/users/:id", h.UpdateUser)
 	p.Post("/users/:id/sessions/end", h.EndUserSessions)
+	if protected != nil {
+		protected(h, p)
+	}
 	return app, h
 }
 

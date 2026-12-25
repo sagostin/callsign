@@ -422,10 +422,12 @@
             </div>
           </div>
 
-          <!-- Two-factor sign-in hidden: the API has no 2FA yet. -->
+          <div class="setting-card">
+            <TwoStepSetup @changed="sessionsKey++" />
+          </div>
 
           <div class="setting-card">
-            <SignedInSessions />
+            <SignedInSessions :key="sessionsKey" />
           </div>
         </div>
 
@@ -448,7 +450,10 @@ import {
 } from 'lucide-vue-next'
 import { extensionPortalAPI, userGreetingsAPI } from '../../services/api'
 import SignedInSessions from '@/components/account/SignedInSessions.vue'
+import TwoStepSetup from '@/components/account/TwoStepSetup.vue'
 
+// Remounts the sign-in list after two-step sign-in signs the others out.
+const sessionsKey = ref(0)
 const toast = inject('toast')
 const activeSection = ref('profile')
 const showPin = ref(false)

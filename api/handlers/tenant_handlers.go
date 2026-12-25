@@ -279,7 +279,7 @@ func (h *Handler) GetExtension(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
 	}
 
-	return c.JSON(fiber.Map{"data": ext})
+	return c.JSON(fiber.Map{"data": ext, "two_step_sign_in": models.HasMFA(h.DB, models.SubjectOfExtension(&ext))})
 }
 
 func (h *Handler) UpdateExtension(c *fiber.Ctx) error {

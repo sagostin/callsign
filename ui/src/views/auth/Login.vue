@@ -1,4 +1,4 @@
-Ò<template>
+<template>
   <div class="login-container">
     <div class="login-card">
       <div class="brand-header">
@@ -8,7 +8,15 @@
         <p class="text-muted" v-else>Callsign User Portal</p>
       </div>
 
-      <form @submit.prevent="handleLogin">
+      <TwoStepCode
+        v-if="challenge"
+        :verify="(code) => auth.verifyMfa(challenge.challenge, code, challenge.kind)"
+        @done="signedIn"
+        @cancel="startAgain()"
+        @expired="startAgain"
+      />
+
+      <form v-else @submit.prevent="handleLogin">
         <div v-if="errorMessage" class="error-banner">
           {{ errorMessage }}
         </div>
@@ -61,6 +69,7 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from '@/services/auth'
+import TwoStepCode from '@/components/account/TwoStepCode.vue'
 
 const router = useRouter()
 const auth = useAuth()
@@ -69,6 +78,14 @@ const username = ref('')
 const password = ref('')
 const isLoading = ref(false)
 const errorMessage = ref('')
+// Set when the password was right and a code from the app comes next.
+const challenge = ref(null)
+
+function startAgain(message = '') {
+  challenge.value = null
+  password.value = ''
+  errorMessage.value = message
+}
 const tenantName = ref('Callsign')
 const isCustomDomain = ref(false)
 const domainInfo = ref('')
@@ -102,13 +119,10 @@ const handleLogin = async () => {
   try {
     const result = await auth.login(username.value, password.value)
     
-    if (result.success) {
-      // Redirect based on role
-      if (auth.hasRole(['system_admin', 'tenant_admin'])) {
-        router.push('/admin')
-      } else {
-        router.push('/dialer')
-      }
+    if (result.mfaRequired) {
+      challenge.value = result
+    } else if (result.success) {
+      signedIn()
     } else {
       errorMessage.value = result.error || 'Invalid credentials'
     }
@@ -116,6 +130,16 @@ const handleLogin = async () => {
     errorMessage.value = error.message || 'Login failed. Please try again.'
   } finally {
     isLoading.value = false
+  }
+}
+
+function signedIn() {
+  challenge.value = null
+  // Redirect based on role
+  if (auth.hasRole(['system_admin', 'tenant_admin'])) {
+    router.push('/admin')
+  } else {
+    router.push('/dialer')
   }
 }
 </script>

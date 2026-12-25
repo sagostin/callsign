@@ -331,29 +331,11 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "This account is turned off. Ask your administrator."})
 	}
 
-	// Update last login
-	now := time.Now()
-	h.DB.Model(&user).Update("last_login", now)
-
-	// Start the session
-	token, err := h.startSession(c, account, &user, nil)
-	if err != nil {
-		h.logError("AUTH", "Login: failed to generate token", h.reqFields(c, map[string]interface{}{"error": err.Error(), "user_id": user.ID}))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to generate token"})
+	// With two-step sign-in on, a code from the person's app comes first.
+	if h.mfaEnabled(&user, nil) {
+		return h.mfaChallenge(c, &user, nil, account, nil)
 	}
-
-	h.logInfo("AUTH", "Login: successful", h.reqFields(c, map[string]interface{}{"user_id": user.ID, "username": user.Username, "role": user.Role}))
-	return c.JSON(fiber.Map{
-		"token": token,
-		"user": fiber.Map{
-			"id":        user.ID,
-			"uuid":      user.UUID,
-			"username":  user.Username,
-			"email":     user.Email,
-			"role":      user.Role,
-			"tenant_id": user.TenantID,
-		},
-	})
+	return h.finishUserLogin(c, &user, account, models.SessionPassword)
 }
 
 // AdminLogin authenticates an admin user
@@ -405,29 +387,11 @@ func (h *Handler) AdminLogin(c *fiber.Ctx) error {
 		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "This account is turned off. Ask your administrator."})
 	}
 
-	// Update last login
-	now := time.Now()
-	h.DB.Model(&user).Update("last_login", now)
-
-	// Start the session
-	token, err := h.startSession(c, account, &user, nil)
-	if err != nil {
-		h.logError("AUTH", "AdminLogin: failed to generate token", h.reqFields(c, map[string]interface{}{"error": err.Error(), "user_id": user.ID}))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to generate token"})
+	// With two-step sign-in on, a code from the person's app comes first.
+	if h.mfaEnabled(&user, nil) {
+		return h.mfaChallenge(c, &user, nil, account, nil)
 	}
-
-	h.logInfo("AUTH", "AdminLogin: successful", h.reqFields(c, map[string]interface{}{"user_id": user.ID, "username": user.Username, "role": user.Role}))
-	return c.JSON(fiber.Map{
-		"token": token,
-		"user": fiber.Map{
-			"id":        user.ID,
-			"uuid":      user.UUID,
-			"username":  user.Username,
-			"email":     user.Email,
-			"role":      user.Role,
-			"tenant_id": user.TenantID,
-		},
-	})
+	return h.finishUserLogin(c, &user, account, models.SessionPassword)
 }
 
 // RegisterRequest represents a user registration payload
@@ -580,8 +544,18 @@ func (h *Handler) ExtensionLogin(c *fiber.Ctx) error {
 		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Portal access is turned off for this extension"})
 	}
 
+	// With two-step sign-in on, a code from the person's app comes first.
+	if h.mfaEnabled(nil, &ext) {
+		return h.mfaChallenge(c, nil, &ext, account, req)
+	}
+	return h.finishExtensionLogin(c, req, ext, tenant, account, models.SessionPassword)
+}
+
+// finishExtensionLogin starts the portal session and returns it with the
+// SIP credentials the web client needs.
+func (h *Handler) finishExtensionLogin(c *fiber.Ctx, req ExtensionLoginRequest, ext models.Extension, tenant models.Tenant, account, method string) error {
 	// Start the portal session
-	token, err := h.startSession(c, account, nil, &ext)
+	token, err := h.startSession(c, account, nil, &ext, method)
 	if err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to generate token"})
 	}
@@ -869,4 +843,29 @@ func tenantOf(u *models.User) uint {
 		return 0
 	}
 	return *u.TenantID
+}
+
+// finishUserLogin starts a user's session and returns it.
+func (h *Handler) finishUserLogin(c *fiber.Ctx, user *models.User, account, method string) error {
+	now := time.Now()
+	h.DB.Model(user).Update("last_login", now)
+
+	token, err := h.startSession(c, account, user, nil, method)
+	if err != nil {
+		h.logError("AUTH", "Sign-in: failed to generate token", h.reqFields(c, map[string]interface{}{"error": err.Error(), "user_id": user.ID}))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to generate token"})
+	}
+
+	h.logInfo("AUTH", "Sign-in: successful", h.reqFields(c, map[string]interface{}{"user_id": user.ID, "username": user.Username, "role": user.Role, "method": method}))
+	return c.JSON(fiber.Map{
+		"token": token,
+		"user": fiber.Map{
+			"id":        user.ID,
+			"uuid":      user.UUID,
+			"username":  user.Username,
+			"email":     user.Email,
+			"role":      user.Role,
+			"tenant_id": user.TenantID,
+		},
+	})
 }

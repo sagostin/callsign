@@ -201,6 +201,8 @@ func (r *Router) Init() {
 	// Refresh checks its own token: it may have expired while its session
 	// lives.
 	auth.Post("/refresh", r.Handler.RefreshToken)
+	// The second step of signing in: the challenge is the credential.
+	auth.Post("/mfa/verify", r.Handler.VerifyMFA)
 
 	// Public WebSocket routes (auth handled inside handler via first message)
 	api.Get("/system/console", r.Handler.FreeSwitchConsole)
@@ -316,6 +318,11 @@ func (r *Router) Init() {
 	protectedAuth.Get("/sessions", r.Handler.ListMySessions)
 	protectedAuth.Delete("/sessions/:id", r.Handler.EndMySession)
 	protectedAuth.Post("/sessions/end-others", r.Handler.EndMyOtherSessions)
+	protectedAuth.Get("/mfa", r.Handler.GetMyMFA)
+	protectedAuth.Post("/mfa/totp", r.Handler.StartTOTP)
+	protectedAuth.Post("/mfa/totp/:id/confirm", r.Handler.ConfirmTOTP)
+	protectedAuth.Post("/mfa/recovery-codes", r.Handler.NewMyRecoveryCodes)
+	protectedAuth.Post("/mfa/off", r.Handler.TurnOffMyMFA)
 
 	// Tenant-scoped routes
 	// Tenant admins (and system admins scoped to a tenant) can use every
@@ -421,6 +428,7 @@ func (r *Router) Init() {
 	extensions.Get("/:ext", r.Handler.GetExtension)
 	extensions.Put("/:ext", r.Handler.UpdateExtension)
 	extensions.Delete("/:ext", r.Handler.DeleteExtension)
+	extensions.Post("/:ext/mfa/reset", r.Handler.ResetExtensionMFA)
 	extensions.Get("/:ext/status", r.Handler.GetExtensionStatus)
 	extensions.Get("/:ext/endpoints", r.Handler.GetExtensionEndpoints)
 	extensions.Post("/:ext/device-lines", r.Handler.AddExtensionToDevice)
@@ -906,6 +914,7 @@ func (r *Router) Init() {
 	users.Put("/:id", r.Handler.UpdateUser)
 	users.Delete("/:id", r.Handler.DeleteUser)
 	users.Post("/:id/sessions/end", r.Handler.EndUserSessions)
+	users.Post("/:id/mfa/reset", r.Handler.ResetUserMFA)
 
 	// System admin routes
 	system := protected.Group("/system")

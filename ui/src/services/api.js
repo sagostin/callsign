@@ -98,7 +98,7 @@ api.interceptors.response.use(
         // Sign-in requests answer 401 for a wrong password; those pass
         // through to the form.
         const url = originalRequest?.url || ''
-        const isSignIn = /^\/?auth\/(login|admin\/login|extension\/login|refresh|password\/reset)/.test(url)
+        const isSignIn = /^\/?auth\/(login|admin\/login|extension\/login|refresh|password\/reset|mfa\/verify)/.test(url)
         if (error.response?.status === 401 && !originalRequest._retry && !isSignIn) {
             originalRequest._retry = true
 
@@ -164,6 +164,14 @@ export const authAPI = {
     sessions: () => api.get('/auth/sessions'),
     endSession: (id) => api.delete(`/auth/sessions/${id}`),
     endOtherSessions: () => api.post('/auth/sessions/end-others'),
+
+    // Two-step sign-in
+    verifyMfa: (challenge, code) => api.post('/auth/mfa/verify', { challenge, code }),
+    mfa: () => api.get('/auth/mfa'),
+    startTotp: (password) => api.post('/auth/mfa/totp', { password }),
+    confirmTotp: (id, code) => api.post(`/auth/mfa/totp/${id}/confirm`, { code }),
+    newRecoveryCodes: (password) => api.post('/auth/mfa/recovery-codes', { password }),
+    turnOffMfa: (password) => api.post('/auth/mfa/off', { password }),
 }
 
 // =====================
@@ -176,6 +184,8 @@ export const extensionsAPI = {
     update: (id, data) => api.put(`/extensions/${id}`, data),
     delete: (id) => api.delete(`/extensions/${id}`),
     getStatus: (id) => api.get(`/extensions/${id}/status`),
+    // Removes the extension's two-step sign-in, for a lost phone
+    resetTwoStep: (id) => api.post(`/extensions/${id}/mfa/reset`),
     // Everything that rings for the extension: desk phones, softphones, apps
     endpoints: (id) => api.get(`/extensions/${id}/endpoints`),
     addToDevice: (id, data) => api.post(`/extensions/${id}/device-lines`, data),
@@ -1063,6 +1073,7 @@ export const usersAPI = {
     update: (id, data) => api.put(`/users/${id}`, data),
     delete: (id) => api.delete(`/users/${id}`),
     endSessions: (id) => api.post(`/users/${id}/sessions/end`),
+    resetTwoStep: (id) => api.post(`/users/${id}/mfa/reset`),
 }
 
 // =====================
