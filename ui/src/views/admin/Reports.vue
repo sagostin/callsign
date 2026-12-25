@@ -92,6 +92,8 @@
       </div>
     </div>
   </div>
+
+  <CallQuality :start="range.start" :end="range.end" />
 </template>
 
 <script setup>
@@ -108,6 +110,7 @@ import {
   Legend,
 } from 'chart.js'
 import { reportsAPI } from '../../services/api'
+import CallQuality from '@/components/reports/CallQuality.vue'
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, ArcElement, Title, Tooltip, Legend)
 
@@ -283,8 +286,13 @@ const setFilter = (filter) => {
   fetchData()
 }
 
+// The period every section shows.
+const range = reactive({ start: '', end: '' })
+
 const fetchData = async () => {
   const { start, end, interval } = getFilterConfig(activeFilter.value)
+  range.start = start
+  range.end = end
   try {
     const [volRes, kpiRes] = await Promise.all([
       reportsAPI.callVolume({ start, end, interval }),

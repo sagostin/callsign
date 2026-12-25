@@ -72,6 +72,10 @@ const sampleCDR = `<?xml version="1.0"?>
     <progress_mediamsec>0</progress_mediamsec>
     <answermsec>5020</answermsec>
     <rtp_audio_in_mos>4.371</rtp_audio_in_mos>
+    <rtp_audio_in_media_packet_count>2990</rtp_audio_in_media_packet_count>
+    <rtp_audio_in_skip_packet_count>10</rtp_audio_in_skip_packet_count>
+    <rtp_use_codec_name>PCMU</rtp_use_codec_name>
+    <remote_media_ip>203.0.113.20</remote_media_ip>
     <progress_mediasec>1</progress_mediasec>
   </variables>
   <callflow dialplan="XML" profile_index="2">
@@ -150,6 +154,9 @@ func TestHandleXMLCDRResolvesTenantAndTimes(t *testing.T) {
 	}
 	if r.PDDMs != 1850 || r.MOS != 4.37 {
 		t.Errorf("pdd/mos = %d/%v, want 1850/4.37", r.PDDMs, r.MOS)
+	}
+	if r.PacketsIn != 2990 || r.PacketsLost != 10 || r.Codec != "PCMU" || r.RemoteMediaIP != "203.0.113.20" {
+		t.Errorf("media = %d/%d %q %q", r.PacketsIn, r.PacketsLost, r.Codec, r.RemoteMediaIP)
 	}
 	want := func(name string, got *time.Time, us int64) {
 		t.Helper()

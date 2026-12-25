@@ -62,7 +62,13 @@ type XMLVariables struct {
 	ProgressMediaMsec string `xml:"progress_mediamsec"`
 	AnswerMsec        string `xml:"answermsec"`
 	// Call quality FreeSWITCH works out from the received audio (1 to 5).
-	AudioInMOS     string `xml:"rtp_audio_in_mos"`
+	AudioInMOS string `xml:"rtp_audio_in_mos"`
+	// Packets received and skipped (lost or too late), the codec in use and
+	// the address the audio came from.
+	AudioInPackets string `xml:"rtp_audio_in_media_packet_count"`
+	AudioInSkipped string `xml:"rtp_audio_in_skip_packet_count"`
+	Codec          string `xml:"rtp_use_codec_name"`
+	RemoteMediaIP  string `xml:"remote_media_ip"`
 	RecordPath     string `xml:"record_path"`
 	Context        string `xml:"context"`
 	SIPProfileName string `xml:"sofia_profile_name"`
@@ -430,6 +436,10 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 		HoldSeconds:       parseInt(vars.HoldAccumSeconds),
 		PDDMs:             postDialDelay(vars),
 		MOS:               parseMOS(vars.AudioInMOS),
+		PacketsIn:         max(parseInt(vars.AudioInPackets), 0),
+		PacketsLost:       max(parseInt(vars.AudioInSkipped), 0),
+		Codec:             urlDecode(vars.Codec),
+		RemoteMediaIP:     urlDecode(vars.RemoteMediaIP),
 		Recorded:          recorded,
 		RecordingPath:     urlDecode(vars.RecordPath),
 		Queue:             queue,

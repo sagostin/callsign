@@ -1164,6 +1164,9 @@ export const reportsAPI = {
     extensionUsage: (params) => api.get('/reports/extension-usage', { params }),
     kpi: (params) => api.get('/reports/kpi', { params }),
     numberUsage: (params) => api.get('/reports/number-usage', { params }),
+    // MOS, loss and post-dial delay, grouped by day, extension, gateway,
+    // codec or remote_ip
+    callQuality: (params) => api.get('/reports/call-quality', { params }),
     export: (params) => api.get('/reports/export', { params, responseType: 'blob' }),
 }
 
