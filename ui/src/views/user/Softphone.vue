@@ -58,20 +58,21 @@
             <span class="remote-name" v-if="remoteName">{{ remoteName }}</span>
             <span class="remote-number">{{ remoteNumber || number }}</span>
             <span class="call-status">{{ callStatusText }}</span>
-            <span class="call-timer" :class="{ recording: isRecording }" v-if="callState === 'established'">{{ formattedDuration }}</span>
+            <span class="call-timer" :class="{ recording: isRecording }" v-if="onCall">{{ formattedDuration }}</span>
           </div>
           <input 
             v-else
             type="text" 
             v-model="number" 
             class="number-display" 
-            placeholder="Enter number or extension..."
+            placeholder="Number or extension"
             @keyup.enter="makeCall"
           >
         </div>
         
-        <!-- Keypad -->
-        <div class="keypad" v-if="callState === 'idle' || callState === 'established'">
+        <!-- Keypad: for dialling, and on a call only when asked for (so the
+             end-call button stays in view) -->
+        <div class="keypad" v-if="callState === 'idle' || (onCall && showKeypad)">
           <div class="key-row" v-for="row in keys" :key="row.join()">
             <button class="key-btn" v-for="key in row" :key="key.digit" @click="pressKey(key.digit)">
               <span class="digit">{{ key.digit }}</span>
@@ -81,7 +82,7 @@
         </div>
 
         <!-- In-Call Controls -->
-        <div class="call-controls" v-if="callState !== 'idle'">
+        <div class="call-controls" v-if="onCall">
           <button class="control-btn" :class="{ active: isMuted }" @click="toggleMute" title="Mute">
             <MicOffIcon v-if="isMuted" class="control-icon" />
             <MicIcon v-else class="control-icon" />
@@ -95,7 +96,7 @@
             <ArrowRightLeftIcon class="control-icon" />
             <span>Transfer</span>
           </button>
-          <button class="control-btn" @click="showKeypad = !showKeypad" title="Keypad">
+          <button class="control-btn" :class="{ active: showKeypad }" @click="showKeypad = !showKeypad" title="Keypad" :aria-pressed="showKeypad">
             <GridIcon class="control-icon" />
             <span>Keypad</span>
           </button>
@@ -110,22 +111,27 @@
         <div class="actions">
           <button 
             v-if="callState === 'idle'"
-            class="call-btn dial" 
+            class="call-btn dial"
+            title="Call"
+            aria-label="Call"
             @click="makeCall"
             :disabled="!number || !canMakeCalls"
           >
             <PhoneIcon class="icon-lg" />
           </button>
-          <button 
-            v-else-if="callState === 'ringing' && callDirection === 'inbound'"
-            class="call-btn answer"
-            @click="answerCall"
-          >
-            <PhoneIcon class="icon-lg" />
-          </button>
+          <template v-else-if="callState === 'ringing' && callDirection === 'inbound'">
+            <button class="call-btn hangup" @click="declineCall" title="Decline" aria-label="Decline">
+              <PhoneOffIcon class="icon-lg" />
+            </button>
+            <button class="call-btn answer" @click="answerCall" title="Answer" aria-label="Answer">
+              <PhoneIcon class="icon-lg" />
+            </button>
+          </template>
           <button 
             v-else
-            class="call-btn hangup" 
+            class="call-btn hangup"
+            title="End call"
+            aria-label="End call"
             @click="hangupCall"
           >
             <PhoneOffIcon class="icon-lg" />
@@ -213,6 +219,8 @@ import {
 } from 'lucide-vue-next'
 import { extensionPortalAPI, devicesAPI, extensionsAPI, liveAPI } from '../../services/api'
 import { useSipService, SipState, CallState, AudioMode } from '../../services/sipService'
+import { useAuth } from '@/services/auth'
+import { useRoute, useRouter } from 'vue-router'
 
 const toast = inject('toast')
 
@@ -302,6 +310,8 @@ const canMakeCalls = computed(() => sip.canCall.value)
 
 const number = ref('')
 const callState = computed(() => sip.state.callState)
+// Connected, or on hold: the in-call controls (Resume among them) stay.
+const onCall = computed(() => callState.value === CallState.ESTABLISHED || callState.value === CallState.HOLDING)
 const callDirection = computed(() => sip.currentCall.direction)
 const remoteNumber = computed(() => sip.currentCall.remoteNumber)
 const remoteName = computed(() => sip.currentCall.remoteName)
@@ -396,12 +406,33 @@ const makeCall = async () => {
 const answerCall = async () => {
   const success = await sip.answer()
   if (!success) {
-    toast?.error('Failed to answer call')
+    toast?.error(sip.state.error || "Couldn't answer the call")
   }
 }
 
+// A call refused by the far end, or ended because its audio couldn't get
+// through, says why.
+// The call just ended shows in Recent Calls once its record is in (it's
+// posted as the call hangs up).
+watch(() => sip.state.callState, (now, before) => {
+  if (now === CallState.IDLE && before && before !== CallState.IDLE) {
+    setTimeout(fetchRecentCalls, 1500)
+  }
+})
+
+watch(() => sip.state.callError, (why) => {
+  if (!why) return
+  toast?.error(why)
+  sip.state.callError = null
+})
+
 const hangupCall = async () => {
   await sip.hangup()
+  showKeypad.value = false
+}
+
+const declineCall = async () => {
+  await sip.reject()
 }
 
 const toggleMute = () => {
@@ -453,14 +484,21 @@ const fetchRecentCalls = async () => {
   try {
     const res = await extensionPortalAPI.getCallHistory({ limit: 10 })
     const data = res.data?.data || res.data || []
-    recentCalls.value = data.slice(0, 10).map(c => ({
-      id: c.id,
-      number: c.caller_id_number || c.destination || c.number || '',
-      name: c.caller_id_name || c.name || null,
-      type: c.direction === 'outbound' ? 'outgoing' : (c.status === 'Missed' || c.hangup_cause === 'NO_ANSWER') ? 'missed' : 'incoming',
-      duration: c.duration ? `${Math.floor(c.duration / 60)}:${String(c.duration % 60).padStart(2, '0')}` : null,
-      time: c.created_at ? formatTimeAgo(new Date(c.created_at)) : ''
-    }))
+    // Show the other party. A call this extension made has its number as
+    // the caller (internal calls are "local", so direction can't say).
+    const me = useAuth().state.user?.extension
+    recentCalls.value = data.slice(0, 10).map(c => {
+      const made = c.direction === 'outbound' || (me && c.caller_id_number === me)
+      const secs = c.billable_sec || 0
+      return {
+        id: c.id,
+        number: (made ? c.destination_number : c.caller_id_number) || '',
+        name: made ? null : (c.caller_id_name && c.caller_id_name !== c.caller_id_number ? c.caller_id_name : null),
+        type: made ? 'outgoing' : (!c.answer_time ? 'missed' : 'incoming'),
+        duration: secs ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : null,
+        time: c.start_time ? formatTimeAgo(new Date(c.start_time)) : ''
+      }
+    })
   } catch (err) {
     console.error('Failed to load recent calls:', err)
     recentCalls.value = []
@@ -469,9 +507,11 @@ const fetchRecentCalls = async () => {
 
 const formatTimeAgo = (date) => {
   const diffMin = Math.round((Date.now() - date) / 60000)
+  if (diffMin < 1) return 'Just now'
   if (diffMin < 60) return `${diffMin}m ago`
   if (diffMin < 1440) return `${Math.round(diffMin / 60)}h ago`
-  return 'Yesterday'
+  if (diffMin < 2880) return 'Yesterday'
+  return date.toLocaleDateString()
 }
 
 const dialRecent = (call) => {
@@ -487,7 +527,15 @@ const dialNumber = (num) => {
 // LIFECYCLE
 // ============================================
 
+const route = useRoute()
+const router = useRouter()
+
 onMounted(async () => {
+  // "Call" from a contact or the history opens the dialer with the number.
+  if (typeof route.query.dial === 'string' && route.query.dial) {
+    number.value = route.query.dial.replace(/[^0-9+*#]/g, '')
+    router.replace({ query: { ...route.query, dial: undefined } })
+  }
   await fetchDevices()
 
   // Default to softphone device
@@ -513,6 +561,8 @@ onMounted(async () => {
   await sip.initialize({
     extension: sipCreds?.sip_user,
     password: sipCreds?.sip_password,
+    // The extension's own tenant domain, which it registers under.
+    domain: sipCreds?.sip_domain,
     authToken: token,
     userId: profile.user_id || profile.id,
     extensionId: profile.extension_id,
@@ -745,7 +795,7 @@ onUnmounted(() => {
 .control-icon { width: 18px; height: 18px; }
 
 /* Action Buttons */
-.actions { margin-bottom: 16px; }
+.actions { margin-bottom: 16px; display: flex; justify-content: center; gap: 32px; }
 
 .call-btn {
   width: 64px;

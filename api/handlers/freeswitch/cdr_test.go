@@ -473,3 +473,36 @@ func TestCDRQueuesRecordingTranscript(t *testing.T) {
 		})
 	}
 }
+
+// FreeSWITCH writes "nan" for a call with no audio; it must not be stored,
+// since no JSON reply can carry NaN.
+func TestParseMOS(t *testing.T) {
+	for in, want := range map[string]float64{"4.371": 4.37, "1": 1, "5": 5, "nan": 0, "NaN": 0, "-nan": 0, "inf": 0, "0.5": 0, "": 0, "x": 0} {
+		if got := parseMOS(in); got != want {
+			t.Errorf("parseMOS(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
+// A browser or app client signs in under its own SIP name; its calls belong
+// to the extension it's linked to.
+func TestHandleXMLCDRLinkedExtension(t *testing.T) {
+	h := newCDRTestHandler(t)
+	if err := h.DB.AutoMigrate(&models.Extension{}); err != nil {
+		t.Fatal(err)
+	}
+	acme := models.Tenant{Name: "Acme", Domain: "acme.example.com"}
+	h.DB.Create(&acme)
+	ext := models.Extension{TenantID: acme.ID, Extension: "1001", Enabled: true}
+	h.DB.Create(&ext)
+
+	xml := strings.Replace(sampleCDR, "<rtp_audio_in_mos>", "<user_name>web_1001_ab12</user_name><linked_extension>1001</linked_extension><rtp_audio_in_mos>", 1)
+	if code := postCDR(t, h, "cdr="+url.QueryEscape(xml), "application/x-www-form-urlencoded"); code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	var r models.CallRecord
+	h.DB.First(&r)
+	if r.Extension != "1001" || r.ExtensionID != ext.ID {
+		t.Fatalf("extension = %q (id %d), want 1001 (id %d)", r.Extension, r.ExtensionID, ext.ID)
+	}
+}

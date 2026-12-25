@@ -234,8 +234,40 @@ func DefaultInternalProfileSettings() []SIPProfileSetting {
 		// WebRTC / WebSocket support
 		{SettingName: "ws-binding", SettingValue: ":5066", Enabled: false},
 		{SettingName: "wss-binding", SettingValue: ":7443", Enabled: true},
+		// The browser addresses FreeSWITCH will send a softphone's audio to:
+		// local ones, and public ones (a browser away from the office only
+		// offers public addresses).
 		{SettingName: "apply-candidate-acl", SettingValue: "localnet.auto", Enabled: true},
+		{SettingName: "apply-candidate-acl", SettingValue: "wan.auto", Enabled: true},
 	}
+}
+
+// MigrateCandidateACL lets softphones away from the office connect on
+// profiles seeded before public addresses were allowed: with only
+// localnet.auto, FreeSWITCH refuses every call from a remote browser (488,
+// "no suitable candidates found"). Runs once; a profile with any other
+// candidate ACL, or wan.auto already, is left alone.
+func MigrateCandidateACL(db *gorm.DB) error {
+	return RunOnce(db, "sip_candidate_acl_wan_v1", func(tx *gorm.DB) error {
+		var rows []SIPProfileSetting
+		if err := tx.Where("setting_name = ?", "apply-candidate-acl").Find(&rows).Error; err != nil {
+			return err
+		}
+		byProfile := map[uuid.UUID][]SIPProfileSetting{}
+		for _, r := range rows {
+			byProfile[r.SIPProfileUUID] = append(byProfile[r.SIPProfileUUID], r)
+		}
+		for id, acls := range byProfile {
+			if len(acls) != 1 || acls[0].SettingValue != "localnet.auto" || !acls[0].Enabled {
+				continue
+			}
+			add := SIPProfileSetting{SIPProfileUUID: id, SettingName: "apply-candidate-acl", SettingValue: "wan.auto", Enabled: true}
+			if err := tx.Create(&add).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // EnsureDefaultProfiles creates the default "internal" and "external" SIP profiles

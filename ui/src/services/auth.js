@@ -85,8 +85,11 @@ async function signIn(request, finish, kind) {
     }
 }
 
-function login(username, password) {
-    const domain = window.location.hostname
+// login signs in an extension. The tenant comes from the extension's full
+// address (1001@example.com, read by the server), else the domain given,
+// else the portal's own address.
+function login(username, password, domain) {
+    domain = domain || window.location.hostname
     return signIn(() => authAPI.extensionLogin(username, password, domain), finishExtensionSignIn, 'extension')
 }
 

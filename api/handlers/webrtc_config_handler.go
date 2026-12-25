@@ -3,6 +3,9 @@ package handlers
 import (
 	"strings"
 
+	"callsign/middleware"
+	"callsign/models"
+
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -11,7 +14,15 @@ import (
 // and ICE servers for SIP.js UserAgent initialization.
 func (h *Handler) GetWebRTCConfig(c *fiber.Ctx) error {
 	wssURL := h.Config.SIPWssURL
+	// Extensions register under their tenant's domain; SIP_DOMAIN is only
+	// the fallback for a tenant without one.
 	sipDomain := h.Config.SIPDomain
+	if tid := middleware.GetTenantID(c); tid != 0 {
+		var t models.Tenant
+		if h.DB.Select("domain").First(&t, tid).Error == nil && t.Domain != "" {
+			sipDomain = t.Domain
+		}
+	}
 
 	// Build STUN servers list
 	stunServers := []string{}

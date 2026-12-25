@@ -23,10 +23,14 @@
         </div>
 
         <div class="form-group">
-          <label>Extension / Email</label>
+          <label for="login-ext">Extension</label>
           <input 
+            id="login-ext"
             v-model="username"
-            type="text" 
+            type="text"
+            autocomplete="username"
+            autocapitalize="off"
+            spellcheck="false" 
             class="input-field" 
             placeholder="1001" 
             autofocus
@@ -35,10 +39,12 @@
         </div>
 
         <div class="form-group">
-          <label>Password / PIN</label>
+          <label for="login-pw">Password</label>
           <input 
+            id="login-pw"
             v-model="password"
-            type="password" 
+            type="password"
+            autocomplete="current-password" 
             class="input-field" 
             placeholder="••••••"
             :disabled="isLoading"
@@ -56,7 +62,7 @@
       </form>
 
       <div class="footer-links">
-        <a href="#">Forgot Password?</a>
+        <span class="text-muted">Forgot your password? Your administrator can set a new one.</span>
       </div>
       
       <div v-if="domainInfo" class="domain-badge">
@@ -73,6 +79,7 @@ import { useAuth } from '@/services/auth'
 import TwoStepCode from '@/components/account/TwoStepCode.vue'
 
 const router = useRouter()
+const route = useRoute()
 const auth = useAuth()
 
 const username = ref('')
@@ -80,7 +87,7 @@ const password = ref('')
 const isLoading = ref(false)
 const errorMessage = ref('')
 // After setting up two-step sign-in, people sign in again with a code.
-const notice = useRoute().query.two_step === 'on'
+const notice = route.query.two_step === 'on'
   ? 'Two-step sign-in is on. Sign in again with your password and a code from your app.'
   : ''
 // Set when the password was right and a code from the app comes next.
@@ -122,7 +129,8 @@ const handleLogin = async () => {
   errorMessage.value = ''
   
   try {
-    const result = await auth.login(username.value, password.value)
+    // A ?domain= in the link names the tenant when the portal's address doesn't.
+    const result = await auth.login(username.value, password.value, route.query.domain)
     
     if (result.mfaRequired) {
       challenge.value = result

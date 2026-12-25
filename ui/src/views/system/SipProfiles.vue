@@ -586,7 +586,10 @@ function editProfile(profile) {
   activeTab.value = 'Basic'
   settingsSearch.value = ''
   
-  // Initialize allSettings from profile — deduplicate by setting name
+  // Initialize allSettings from profile, dropping exact repeats. A name can
+  // appear more than once with different values: FreeSWITCH reads every
+  // apply-candidate-acl (and the other ACL settings), e.g. localnet.auto
+  // and wan.auto.
   if (profile.settings?.length > 0) {
     const seen = new Set()
     allSettings.value = profile.settings
@@ -596,8 +599,9 @@ function editProfile(profile) {
         enabled: s.enabled !== false
       }))
       .filter(s => {
-        if (seen.has(s.name)) return false
-        seen.add(s.name)
+        const key = `${s.name}\u0000${s.value}`
+        if (seen.has(key)) return false
+        seen.add(key)
         return true
       })
   } else {

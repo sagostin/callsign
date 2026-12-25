@@ -4,7 +4,9 @@ import (
 	"callsign/middleware"
 	"callsign/models"
 	"net/http"
+	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/gofiber/fiber/v2"
 	"golang.org/x/crypto/bcrypt"
@@ -339,44 +341,161 @@ func (h *Handler) ChangeExtensionPassword(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"message": "Password updated successfully"})
 }
 
-// GetExtensionContacts returns personal contacts for the extension's tenant.
+// portalContact is a contact as the user portal shows it: the extension's
+// own (editable) or one of the tenant's shared contacts (read-only).
+type portalContact struct {
+	ID      uint   `json:"id"`
+	Name    string `json:"name"`
+	Phone   string `json:"phone"`
+	Email   string `json:"email"`
+	Company string `json:"company"`
+	Notes   string `json:"notes,omitempty"`
+	Shared  bool   `json:"shared"`
+}
+
+// GetExtensionContacts lists the extension's own contacts, then the
+// tenant's shared ones.
 func (h *Handler) GetExtensionContacts(c *fiber.Ctx) error {
-	_, ok := h.resolveExtension(c)
+	ext, ok := h.resolveExtension(c)
 	if !ok {
 		return nil
 	}
+	out := []portalContact{}
 
-	tenantID := middleware.GetTenantID(c)
-
-	var contacts []models.Contact
-	if err := h.DB.Where("tenant_id = ?", tenantID).Find(&contacts).Error; err != nil {
-		return c.JSON(fiber.Map{"data": []interface{}{}})
+	var mine []models.PersonalContact
+	if err := h.DB.Where("tenant_id = ? AND extension_id = ?", ext.TenantID, ext.ID).Order("name").Find(&mine).Error; err != nil {
+		h.logError("EXT_PORTAL", "GetExtensionContacts: "+err.Error(), h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't load contacts"})
+	}
+	for _, p := range mine {
+		out = append(out, portalContact{ID: p.ID, Name: p.Name, Phone: p.Phone, Email: p.Email, Company: p.Company, Notes: p.Notes})
 	}
 
-	return c.JSON(fiber.Map{"data": contacts})
+	var shared []models.Contact
+	h.DB.Where("tenant_id = ?", ext.TenantID).Order("display_name, last_name, first_name").Limit(1000).Find(&shared)
+	for _, s := range shared {
+		name := strings.TrimSpace(s.DisplayName)
+		if name == "" {
+			name = strings.TrimSpace(s.FirstName + " " + s.LastName)
+		}
+		if name == "" {
+			name = s.Company
+		}
+		phone := s.Phone
+		if phone == "" {
+			phone = s.MobilePhone
+		}
+		if name == "" {
+			name = phone
+		}
+		if name == "" {
+			name = s.Email
+		}
+		out = append(out, portalContact{ID: s.ID, Name: name, Phone: phone, Email: s.Email, Company: s.Company, Shared: true})
+	}
+	return c.JSON(fiber.Map{"data": out})
 }
 
-// CreateExtensionContact creates a personal contact scoped to the extension.
+// contactInput is what a person types for a contact.
+type contactInput struct {
+	Name    string `json:"name"`
+	Phone   string `json:"phone"`
+	Email   string `json:"email"`
+	Company string `json:"company"`
+	Notes   string `json:"notes"`
+}
+
+var contactPhoneChars = regexp.MustCompile(`^\+?[0-9*#()\-. ]{1,40}$`)
+
+// check tidies the input and says what's wrong with it, if anything.
+func (in *contactInput) check() string {
+	in.Name, in.Phone = strings.TrimSpace(in.Name), strings.TrimSpace(in.Phone)
+	in.Email, in.Company = strings.TrimSpace(in.Email), strings.TrimSpace(in.Company)
+	in.Notes = strings.TrimSpace(in.Notes)
+	switch {
+	case in.Name == "":
+		return "Give the contact a name"
+	case len(in.Name) > 128 || len(in.Company) > 128 || len(in.Email) > 255 || len(in.Notes) > 2000:
+		return "That's too long"
+	case in.Phone == "" && in.Email == "":
+		return "Add a phone number or an email address"
+	case in.Phone != "" && !contactPhoneChars.MatchString(in.Phone):
+		return "The phone number can only have digits, +, *, #, spaces, dashes and brackets"
+	case in.Email != "" && !strings.Contains(in.Email, "@"):
+		return "That email address doesn't look right"
+	}
+	return ""
+}
+
+// CreateExtensionContact adds a contact of the extension's own.
 func (h *Handler) CreateExtensionContact(c *fiber.Ctx) error {
 	ext, ok := h.resolveExtension(c)
 	if !ok {
 		return nil
 	}
-
-	var contact models.Contact
-	if err := c.BodyParser(&contact); err != nil {
-		h.logWarn("EXT_PORTAL", "CreateExtensionContact: Invalid request payload", h.reqFields(c, nil))
+	var in contactInput
+	if err := c.BodyParser(&in); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
-
-	contact.TenantID = middleware.GetTenantID(c)
-	// Associate the contact with the extension if the model supports it
-	_ = ext // available for future extension_id association
-
-	if err := h.DB.Create(&contact).Error; err != nil {
-		h.logError("EXT_PORTAL", "CreateExtensionContact: Failed to create contact", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create contact"})
+	if msg := in.check(); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
+	var n int64
+	h.DB.Model(&models.PersonalContact{}).Where("extension_id = ?", ext.ID).Count(&n)
+	if n >= 2000 {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "You have the most contacts allowed (2,000)"})
+	}
+	p := models.PersonalContact{TenantID: ext.TenantID, ExtensionID: ext.ID, Name: in.Name, Phone: in.Phone, Email: in.Email, Company: in.Company, Notes: in.Notes}
+	if err := h.DB.Create(&p).Error; err != nil {
+		h.logError("EXT_PORTAL", "CreateExtensionContact: "+err.Error(), h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't save the contact"})
+	}
+	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": portalContact{ID: p.ID, Name: p.Name, Phone: p.Phone, Email: p.Email, Company: p.Company, Notes: p.Notes}})
+}
 
-	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": contact, "message": "Contact created"})
+// ownContact finds one of the extension's own contacts.
+func (h *Handler) ownContact(c *fiber.Ctx) (*models.PersonalContact, bool) {
+	ext, ok := h.resolveExtension(c)
+	if !ok {
+		return nil, false
+	}
+	var p models.PersonalContact
+	if err := h.DB.Where("id = ? AND tenant_id = ? AND extension_id = ?", c.Params("id"), ext.TenantID, ext.ID).First(&p).Error; err != nil {
+		c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Contact not found"})
+		return nil, false
+	}
+	return &p, true
+}
+
+// UpdateExtensionContact changes one of the extension's own contacts.
+func (h *Handler) UpdateExtensionContact(c *fiber.Ctx) error {
+	p, ok := h.ownContact(c)
+	if !ok {
+		return nil
+	}
+	var in contactInput
+	if err := c.BodyParser(&in); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+	if msg := in.check(); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
+	}
+	p.Name, p.Phone, p.Email, p.Company, p.Notes = in.Name, in.Phone, in.Email, in.Company, in.Notes
+	if err := h.DB.Save(p).Error; err != nil {
+		h.logError("EXT_PORTAL", "UpdateExtensionContact: "+err.Error(), h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't save the contact"})
+	}
+	return c.JSON(fiber.Map{"data": portalContact{ID: p.ID, Name: p.Name, Phone: p.Phone, Email: p.Email, Company: p.Company, Notes: p.Notes}})
+}
+
+// DeleteExtensionContact removes one of the extension's own contacts.
+func (h *Handler) DeleteExtensionContact(c *fiber.Ctx) error {
+	p, ok := h.ownContact(c)
+	if !ok {
+		return nil
+	}
+	if err := h.DB.Delete(p).Error; err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't delete the contact"})
+	}
+	return c.JSON(fiber.Map{"message": "Contact deleted"})
 }

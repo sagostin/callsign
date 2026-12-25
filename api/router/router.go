@@ -1212,6 +1212,8 @@ func (r *Router) Init() {
 	extPortal.Put("/password", r.Handler.ChangeExtensionPassword)
 	extPortal.Get("/contacts", r.Handler.GetExtensionContacts)
 	extPortal.Post("/contacts", r.Handler.CreateExtensionContact)
+	extPortal.Put("/contacts/:id", r.Handler.UpdateExtensionContact)
+	extPortal.Delete("/contacts/:id", r.Handler.DeleteExtensionContact)
 	extPortal.Get("/webrtc-config", r.Handler.GetWebRTCConfig)
 
 	// WebSocket endpoint for real-time events

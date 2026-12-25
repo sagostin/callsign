@@ -245,6 +245,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&IdentityProvider{},
 		&UserIdentity{},
 		&SSOSignIn{},
+		&PersonalContact{},
 	)
 	if err != nil {
 		return fmt.Errorf("failed to run migrations: %w", err)
@@ -254,6 +255,18 @@ func AutoMigrate(db *gorm.DB) error {
 	db.Exec("UPDATE call_recordings SET transcription_status = '' WHERE transcription_status = 'pending'")
 	if err := MigrateDeviceMACIndex(db); err != nil {
 		return fmt.Errorf("device MAC index: %w", err)
+	}
+	if err := MigrateCandidateACL(db); err != nil {
+		return fmt.Errorf("SIP candidate ACL: %w", err)
+	}
+	// A call with no audio could store a MOS of NaN, which no JSON reply
+	// can carry. Postgres keeps NaN (and counts it equal to itself).
+	if db.Dialector.Name() == "postgres" {
+		if err := RunOnce(db, "cdr_mos_nan_v1", func(tx *gorm.DB) error {
+			return tx.Exec("UPDATE call_records SET mos = 0 WHERE mos = 'NaN'::float8").Error
+		}); err != nil {
+			return fmt.Errorf("call record MOS: %w", err)
+		}
 	}
 
 	log.Info("Database migrations completed")
