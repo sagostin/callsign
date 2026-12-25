@@ -143,7 +143,7 @@ func TestProvisionGrandstreamFileName(t *testing.T) {
 			t.Errorf("config lacks %q", want)
 		}
 	}
-	if code, _ := f.do(t, "GET", "/provision/"+f.tenant.UUID.String()+"/wrong/cfg000b82112233.xml", ""); code != 403 {
+	if code, _ := f.do(t, "GET", "/provision/"+f.tenant.UUID.String()+"/wrong/cfg000b82112233.xml", ""); code != 404 {
 		t.Errorf("wrong secret: status %d", code)
 	}
 }
