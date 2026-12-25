@@ -169,6 +169,7 @@ func DeprovisionTenant(db *gorm.DB, tenantID uint) error {
 			{"conferences", &Conference{}},
 			// --- Recordings ---
 			{"ai_jobs", &AIJob{}},
+			{"live_streams", &LiveStream{}},
 			{"transcription_segments", &TranscriptionSegment{}},
 			{"transcriptions", &Transcription{}},
 			{"call_recordings", &CallRecording{}},

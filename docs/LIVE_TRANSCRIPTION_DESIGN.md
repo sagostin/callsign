@@ -173,6 +173,30 @@ Through the existing settings layers, under the `transcription` module:
    >   - the socket closed when the call hung up;
    >   - an existing config volume got the load line, and the API logged that the module is there.
 2. **L2. Media endpoint, tokens and stream manager.** Start and stop over ESL, the one-time tokens, splitting the tracks, the stream slots and limits, the recovery after a restart, and the module's error events. Tested with a fake module (a Go WebSocket client sending known PCM) and live on the test stack.
+   > **Built 2026-12-25** (`services/livemedia`).
+   > - **The manager:**
+   >   - starts a stream with `uuid_ws_bridge <uuid> start <LIVE_MEDIA_URL>/<token> stereo 16000 {"tenant_id":N}` over ESL;
+   >   - keeps a `live_streams` row per stream;
+   >   - accepts the socket only with its token, the call's uuid, and 16 kHz stereo;
+   >   - splits the audio into the two tracks for a `Consumer`, which L3 provides; until then the audio is counted and dropped.
+   > - **Limits:** the plan's `transcription.live_max_streams` (0 = off, the default) and `LIVE_TRANSCRIPTION_MAX_STREAMS` (default 50).
+   > - **Restarts and failures:**
+   >   - a socket that drops mid-call is started again, three times at most;
+   >   - after each ESL connect, streams on record are started again, and rows for calls that ended are removed;
+   >   - a stream whose socket doesn't come within 30 s, or that the module reports an error for, is marked failed and frees its slot.
+   > - **Endpoint:** `/api/live-media/<token>` sits outside the FreeSWITCH auth group. The request log shows the path without the token.
+   > - **Routes, for tenant admins until L4:** `POST`/`DELETE /api/live/calls/:uuid/transcription` and `GET /api/live/transcriptions`. They check the call is the tenant's, as the other call controls do.
+   > - **Fixed while testing live:** Fiber reuses its request buffers, so the manager now copies every string it keeps. Before that, a later request rewrote a call id held in the manager, and the hangup couldn't free the call's slot.
+   > - **Tested live** on the test stack, with loopback calls through the real API and module:
+   >   - a call streamed;
+   >   - a start was refused while transcription was off for the tenant (403);
+   >   - a second call was refused at the tenant's limit (429), and a second start on the same call was refused (409);
+   >   - an API restart mid-call started the stream again on a new token;
+   >   - stop removed the row;
+   >   - a hangup freed the slot, with other requests in between;
+   >   - the token never showed in the request log.
+   > - **Not checked live:** a FreeSWITCH restart (unit-tested: calls that are gone lose their rows).
+
 3. **L3. Phase 1 transcriber.** The voice-activity detector, utterances to the batch adapters, and bounded queues. Tested with recorded speech and silence against the existing stand-in OpenAI-format server.
 4. **L4. Settings, the API endpoints, captions in the operator panel, and the per-client hub filter.** Includes the portal access test entries for the new routes.
 5. **L5. Saving the transcript,** the link to recordings, and skipping the batch pass; retention.

@@ -32,6 +32,10 @@ type Manager struct {
 	// liveMedia is whether FreeSWITCH has mod_ws_bridge loaded, checked on
 	// each ESL connect (live transcription needs it).
 	liveMedia atomic.Bool
+	// connectHooks run after each connect, once the module check is done.
+	connectHooks []func()
+	checkedOnce  bool
+	hooksMu      sync.Mutex
 
 	running bool
 	mu      sync.RWMutex
@@ -96,7 +100,7 @@ func (m *Manager) Start() error {
 		"MESSAGE_QUERY",
 	}
 	m.Client.SetSubscriptions(events...)
-	m.Client.OnConnected(m.checkLiveMedia)
+	m.Client.OnConnected(m.onConnected)
 
 	if err := m.Client.Connect(); err != nil {
 		log.Warnf("FreeSWITCH ESL not reachable yet, will keep retrying: %v", err)
@@ -502,6 +506,30 @@ func (m *Manager) DialAPI(command string, timeout time.Duration) (string, error)
 // (mod_ws_bridge is loaded), as of the last ESL connect.
 func (m *Manager) LiveMediaAvailable() bool {
 	return m.liveMedia.Load()
+}
+
+// AddConnectHook runs fn after every ESL connect, once FreeSWITCH has been
+// asked for mod_ws_bridge. If that has already happened, fn also runs now.
+func (m *Manager) AddConnectHook(fn func()) {
+	m.hooksMu.Lock()
+	m.connectHooks = append(m.connectHooks, fn)
+	now := m.checkedOnce
+	m.hooksMu.Unlock()
+	if now && m.Client != nil && m.Client.IsConnected() {
+		go fn()
+	}
+}
+
+// onConnected checks for mod_ws_bridge, then runs the connect hooks.
+func (m *Manager) onConnected() {
+	m.checkLiveMedia()
+	m.hooksMu.Lock()
+	m.checkedOnce = true
+	hooks := append([]func(){}, m.connectHooks...)
+	m.hooksMu.Unlock()
+	for _, fn := range hooks {
+		fn()
+	}
 }
 
 // checkLiveMedia asks FreeSWITCH whether mod_ws_bridge is loaded.

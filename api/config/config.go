@@ -121,6 +121,13 @@ type Config struct {
 	// address, e.g. https://pbx.example.com. Links in fax webhooks use it;
 	// without it the document is sent inline.
 	PublicURL string
+
+	// LiveMediaURL is where FreeSWITCH opens a call's audio stream (live
+	// transcription), without the token: ws://<api>/api/live-media.
+	// Default: this API on 127.0.0.1, as FreeSWITCH reaches it for xml_curl.
+	LiveMediaURL string
+	// LiveMaxStreams caps calls streaming at once on this server (all tenants).
+	LiveMaxStreams int
 }
 
 // Load reads configuration from environment variables
@@ -225,6 +232,9 @@ func Load() *Config {
 		STUNServers: getEnv("STUN_SERVERS", "stun:stun.l.google.com:19302"),
 		TURNServers: getEnv("TURN_SERVERS", ""),
 		PublicURL:   strings.TrimRight(getEnv("PUBLIC_URL", ""), "/"),
+
+		LiveMediaURL:   strings.TrimRight(getEnv("LIVE_MEDIA_URL", "ws://127.0.0.1:"+getEnv("API_PORT", "8080")+"/api/live-media"), "/"),
+		LiveMaxStreams: getEnvAsInt("LIVE_TRANSCRIPTION_MAX_STREAMS", 50),
 	}
 }
 

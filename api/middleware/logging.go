@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -34,9 +35,13 @@ func RequestLogger() fiber.Handler {
 		statusCode := c.Response().StatusCode()
 
 		// Log the request
+		path := c.Path()
+		if strings.HasPrefix(path, "/api/live-media/") {
+			path = "/api/live-media/…" // the path is a one-time credential
+		}
 		fields := log.Fields{
 			"method":     c.Method(),
-			"path":       c.Path(),
+			"path":       path,
 			"status":     statusCode,
 			"duration":   duration.String(),
 			"client_ip":  clientIP,
