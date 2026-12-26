@@ -42,6 +42,7 @@ type legEvent struct {
 	Extension           string // the extension this leg is: linked_extension, the registered user, or the dialled user
 	DialedUser          string // set on a leg that rings an extension
 	CallDirection       string // the call_direction variable, when the dialplan set it
+	TransferTo          string // on a leg that transferred its call away: "blind:1002"
 	HangupCause         string
 	At                  time.Time
 }
@@ -59,6 +60,7 @@ func legEventOf(ev *eventsocket.Event) legEvent {
 		DialedUser:    ev.Get("Variable_dialed_user"),
 		CallDirection: ev.Get("Variable_call_direction"),
 		HangupCause:   ev.Get("Hangup-Cause"),
+		TransferTo:    ev.Get("Variable_transfer_destination"),
 		At:            parseEventTimestamp(ev),
 	}
 	if e.CallID == "" {
@@ -117,11 +119,12 @@ type callTracker struct {
 	in      chan legEvent
 	mu      sync.Mutex
 	calls   map[string]*trackedCall
-	domains map[string]uint // tenant ids by domain, for the tracker's life
+	legs    map[string]string // the call each live leg was first seen in
+	domains map[string]uint   // tenant ids by domain, for the tracker's life
 }
 
 func newCallTracker(db *gorm.DB) *callTracker {
-	t := &callTracker{db: db, in: make(chan legEvent, 2048), calls: map[string]*trackedCall{}, domains: map[string]uint{}}
+	t := &callTracker{db: db, in: make(chan legEvent, 2048), calls: map[string]*trackedCall{}, legs: map[string]string{}, domains: map[string]uint{}}
 	t.publish = func(tenantID uint, typ string, data interface{}, opt events.Options) {
 		events.Publish(db, tenantID, typ, data, opt)
 	}
@@ -160,8 +163,15 @@ func (t *callTracker) handle(e legEvent) {
 	if e.CallID == "" || e.LegID == "" {
 		return
 	}
+	log.WithFields(log.Fields{"event": e.Name, "call": e.CallID, "leg": e.LegID, "domain": e.Domain, "transfer": e.TransferTo}).Debug("Call events: channel event")
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	// A leg stays in the call it was first seen in. FreeSWITCH can give a
+	// leg a call id of its own later: a phone that transfers its call
+	// away hangs up under its own id, sometimes.
+	if id, ok := t.legs[e.LegID]; ok {
+		e.CallID = id
+	}
 	c := t.calls[e.CallID]
 	if c == nil {
 		if e.Name == "CHANNEL_HANGUP_COMPLETE" {
@@ -176,6 +186,7 @@ func (t *callTracker) handle(e legEvent) {
 	}
 	if e.Name != "CHANNEL_HANGUP_COMPLETE" {
 		c.legs[e.LegID] = true
+		t.legs[e.LegID] = c.id
 	}
 	if c.tenantID == 0 {
 		c.tenantID = t.tenantOf(e)
@@ -198,6 +209,7 @@ func (t *callTracker) handle(e legEvent) {
 			c.cause = e.HangupCause
 		}
 		delete(c.legs, e.LegID)
+		delete(t.legs, e.LegID)
 		if len(c.legs) == 0 {
 			if c.raised {
 				t.raiseEnded(c, e.At)
@@ -351,6 +363,18 @@ func (t *callTracker) apply(c *trackedCall, e legEvent) {
 		}
 		c.answered = &at
 		t.raise(c, events.CallAnswered, map[string]interface{}{"answered_by": "system"})
+	case "CHANNEL_HANGUP_COMPLETE":
+		// A phone that transfers its call (a SIP REFER) leaves it, with
+		// where it sent the call. The rest of the call carries on: the
+		// target ringing and answering are the call's next events.
+		if e.TransferTo == "" {
+			return
+		}
+		kind, to, ok := strings.Cut(e.TransferTo, ":")
+		if !ok {
+			kind, to = "blind", e.TransferTo
+		}
+		t.raise(c, events.CallTransferred, map[string]interface{}{"transferred_by": who, "transfer_to": transferTarget(to), "transfer_type": kind})
 	case "CHANNEL_HOLD", "CHANNEL_UNHOLD":
 		typ := events.CallHeld
 		if e.Name == "CHANNEL_UNHOLD" {
@@ -358,6 +382,16 @@ func (t *callTracker) apply(c *trackedCall, e legEvent) {
 		}
 		t.raise(c, typ, map[string]interface{}{"held_by": who})
 	}
+}
+
+// transferTarget is the number or extension a transfer went to, from
+// what FreeSWITCH records: "1002", "sip:1002@pbx.test" or "1002@pbx.test".
+func transferTarget(to string) string {
+	to = strings.TrimPrefix(strings.TrimPrefix(strings.Trim(to, "<> "), "sip:"), "sips:")
+	if user, _, ok := strings.Cut(to, "@"); ok {
+		return user
+	}
+	return to
 }
 
 // raiseEnded raises call.ended once the call's last leg has gone.
@@ -408,6 +442,9 @@ func (t *callTracker) sweep(now time.Time) {
 	defer t.mu.Unlock()
 	for id, c := range t.calls {
 		if now.Sub(c.lastSeen) > 24*time.Hour {
+			for leg := range c.legs {
+				delete(t.legs, leg)
+			}
 			delete(t.calls, id)
 		}
 	}
