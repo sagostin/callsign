@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 
 	log "github.com/sirupsen/logrus"
 	"gorm.io/gorm"
@@ -344,22 +345,22 @@ func setQueueAgentStatus(ctx *ExecutionContext, status models.AgentStatus, promp
 	ctx.Conn.Execute("playback", prompt, true)
 }
 
-// handleSpeedDial dials a fixed number, or the slot of the tenant's speed
-// dial list whose prefix is this code (*0 + 1 → slot 1 of the "*0" list).
+// handleSpeedDial dials a fixed number, or the tenant's speed dial entry
+// that was dialled (*0 + 1 → slot 1 of the "*0" list).
 func handleSpeedDial(ctx *ExecutionContext) {
 	dest := ""
 	if ctx.Params["target"] == "fixed" {
 		dest = ctx.Params["fixed_target"]
-	} else if slot := atoiOr(ctx.capture(), -1); slot >= 0 {
-		var groups []models.SpeedDialGroup
-		ctx.DB.Where("tenant_id = ? AND prefix = ? AND enabled = ?", ctx.TenantID, ctx.FeatureCode.Code, true).
-			Find(&groups)
-		for _, g := range groups {
-			for _, e := range g.Entries {
-				if e.Slot == slot && dest == "" {
-					dest = e.Destination
-				}
+	} else {
+		entry := ctx.SpeedDial
+		if entry == nil { // a code that takes the slot its own way (*0 + 05)
+			if slot := atoiOr(ctx.capture(), -1); slot >= 0 {
+				entry = models.SpeedDialSlot(ctx.DB, ctx.TenantID, ctx.FeatureCode.Code, slot)
 			}
+		}
+		if entry != nil {
+			dest = entry.Destination
+			models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepFeatureCode, "Speed dial", strings.TrimSpace(entry.Label+" "+dest))
 		}
 	}
 	if dest == "" {

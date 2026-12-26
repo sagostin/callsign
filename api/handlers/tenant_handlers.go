@@ -3176,6 +3176,13 @@ func (h *Handler) DeleteExtensionProfile(c *fiber.Ctx) error {
 // Speed Dials
 // =====================
 
+// speedDialView is a list as the API returns it. CodeOff: the feature code
+// with its prefix is turned off, so the list doesn't answer.
+type speedDialView struct {
+	models.SpeedDialGroup
+	CodeOff bool `json:"code_off"`
+}
+
 func (h *Handler) ListSpeedDialGroups(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
@@ -3184,30 +3191,65 @@ func (h *Handler) ListSpeedDialGroups(c *fiber.Ctx) error {
 		h.logError("API", "ListSpeedDialGroups: Failed to fetch speed dial groups", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch speed dial groups"})
 	}
+	off := models.SpeedDialCodesOff(h.DB, tenantID)
+	views := make([]speedDialView, len(groups))
+	for i, g := range groups {
+		views[i] = speedDialView{SpeedDialGroup: g, CodeOff: off[g.Prefix]}
+	}
 
-	return c.JSON(fiber.Map{"data": groups})
+	return c.JSON(fiber.Map{"data": views})
+}
+
+// speedDialInput is a list as the API takes it. Fields left out keep their
+// value on an update.
+type speedDialInput struct {
+	Name        *string                  `json:"name"`
+	Description *string                  `json:"description"`
+	Prefix      *string                  `json:"prefix"`
+	Enabled     *bool                    `json:"enabled"`
+	Entries     *models.SpeedDialEntries `json:"entries"`
+}
+
+func (in speedDialInput) apply(g *models.SpeedDialGroup) {
+	g.Name = derefOr(in.Name, g.Name)
+	g.Description = derefOr(in.Description, g.Description)
+	g.Prefix = derefOr(in.Prefix, g.Prefix)
+	g.Enabled = derefOr(in.Enabled, g.Enabled)
+	g.Entries = derefOr(in.Entries, g.Entries)
 }
 
 func (h *Handler) CreateSpeedDialGroup(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
-	var group models.SpeedDialGroup
-	if err := c.BodyParser(&group); err != nil {
+	var in speedDialInput
+	if err := c.BodyParser(&in); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	group.TenantID = tenantID
-	if group.Entries == nil {
-		group.Entries = models.SpeedDialEntries{}
+	group := models.SpeedDialGroup{TenantID: tenantID, Enabled: true}
+	in.apply(&group)
+	if err := group.Clean(); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": sentence(err)})
 	}
 	if resp, blocked := rejectNumberConflict(c, h.DB, tenantID, models.SpeedDialCandidate(0, group.Prefix, group.Entries)); blocked {
 		return resp
 	}
 
-	if err := h.DB.Create(&group).Error; err != nil {
+	// A new row takes the column's default for false, so a list that
+	// starts off is turned off after.
+	enabled := group.Enabled
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&group).Error; err != nil || enabled {
+			return err
+		}
+		group.Enabled = false
+		return tx.Model(&group).Update("enabled", false).Error
+	})
+	if err != nil {
 		h.logError("API", "CreateSpeedDialGroup: Failed to create speed dial group", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create speed dial group"})
 	}
+	h.flushXMLCache()
 
 	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": group, "message": "Speed dial group created"})
 }
@@ -3235,9 +3277,14 @@ func (h *Handler) UpdateSpeedDialGroup(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Speed dial group not found"})
 	}
 
-	var input models.SpeedDialGroup
-	if err := c.BodyParser(&input); err != nil {
+	var in speedDialInput
+	if err := c.BodyParser(&in); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	input := group
+	in.apply(&input)
+	if err := input.Clean(); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": sentence(err)})
 	}
 
 	if resp, blocked := h.rejectChangedCandidate(c, tenantID,
@@ -3246,16 +3293,13 @@ func (h *Handler) UpdateSpeedDialGroup(c *fiber.Ctx) error {
 		return resp
 	}
 
-	group.Name = input.Name
-	group.Description = input.Description
-	group.Prefix = input.Prefix
-	group.Enabled = input.Enabled
-	group.Entries = input.Entries
-
+	group = input
 	if err := h.DB.Save(&group).Error; err != nil {
 		h.logError("API", "UpdateSpeedDialGroup: Failed to update speed dial group", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update speed dial group"})
 	}
+
+	h.flushXMLCache()
 
 	return c.JSON(fiber.Map{"data": group, "message": "Speed dial group updated"})
 }
@@ -3274,6 +3318,8 @@ func (h *Handler) DeleteSpeedDialGroup(c *fiber.Ctx) error {
 		h.logWarn("API", "DeleteSpeedDialGroup: Speed dial group not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Speed dial group not found"})
 	}
+
+	h.flushXMLCache()
 
 	return c.JSON(fiber.Map{"message": "Speed dial group deleted"})
 }

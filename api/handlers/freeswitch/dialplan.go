@@ -631,11 +631,20 @@ func (h *FSHandler) buildFeatureCodeDialplans(req *XMLCurlRequest) string {
 	}
 	featureCodes = kept
 
-	if len(featureCodes) == 0 {
+	speedDials := models.ActiveSpeedDials(h.DB, tenant.ID)
+	if len(featureCodes) == 0 && len(speedDials) == 0 {
 		return ""
 	}
 
 	var b strings.Builder
+	// Speed dial lists answer their own codes, whatever the prefix.
+	for _, g := range speedDials {
+		fmt.Fprintf(&b, `      <extension name="speed_dial_%d" continue="false">
+        <condition field="destination_number" expression="%s">
+`, g.ID, xmlEscape(g.DialplanExpression()))
+		b.WriteString(route.SocketActions(route.FeatureCodes, "          "))
+		b.WriteString("        </condition>\n      </extension>\n")
+	}
 
 	// Add comment for clarity
 	b.WriteString(`      <!-- Feature Codes -->`)

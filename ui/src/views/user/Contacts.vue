@@ -109,7 +109,7 @@
                <div class="ext">Dial: {{ group.prefix }}{{ entry.code }} → {{ entry.destination }}</div>
             </div>
             <div class="actions">
-               <button class="btn-icon" @click="dialSpeedDial(group.prefix, entry.code)"><Phone class="icon-sm" /></button>
+               <button class="btn-icon" @click="dialSpeedDial(group.prefix, entry.code)" title="Call from this browser" aria-label="Call from this browser"><Phone class="icon-sm" /></button>
             </div>
           </div>
         </div>
@@ -195,15 +195,11 @@ const fetchContacts = async () => {
   try {
     // Speed dials
     const sdRes = await speedDialsAPI.list()
-    speedDialGroups.value = (sdRes.data?.groups || sdRes.data || []).map(g => ({
+    speedDialGroups.value = (sdRes.data || []).filter(g => g.enabled && !g.code_off && g.entries?.length).map(g => ({
       id: g.id,
       name: g.name,
-      prefix: g.prefix || g.dial_prefix || '',
-      entries: (g.entries || []).map(e => ({
-        code: e.code || e.speed_code,
-        label: e.label || e.name,
-        destination: e.destination || e.number
-      }))
+      prefix: g.prefix,
+      entries: g.entries.map(e => ({ code: e.slot, label: e.label || e.destination, destination: e.destination }))
     }))
   } catch (err) {
     console.error('Failed to load speed dials:', err)

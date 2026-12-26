@@ -118,7 +118,14 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	}
 
 	// Look up feature code (supports regex matching)
-	fc, err := models.GetFeatureCode(s.db, tenantID, destNumber)
+	speedPrefix, speedDial := models.SpeedDialFor(s.db, tenantID, destNumber)
+	var fc *models.FeatureCode
+	var err error
+	if speedDial != nil {
+		fc = speedDialCode(s.db, tenantID, speedPrefix)
+	} else {
+		fc, err = models.GetFeatureCode(s.db, tenantID, destNumber)
+	}
 	if err != nil {
 		logger.Warnf("Feature code not found: %s", destNumber)
 		conn.Execute("playback", promptCannotComplete, true)
@@ -128,6 +135,9 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 
 	// Codes saved before typed functions are read as their typed form.
 	fnKey, params := fc.TypedFunction()
+	if speedDial != nil {
+		fnKey, params = models.FnSpeedDial, models.FeatureParams{"target": "slot"}
+	}
 	if fn, ok := models.LookupFeatureFunction(fnKey); ok {
 		fc.Action = fn.Action
 	}
@@ -158,6 +168,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		Domain:      domain,
 		TenantID:    tenantID,
 		Captures:    captures,
+		SpeedDial:   speedDial,
 		UUID:        uuid,
 		DB:          s.db,
 		Service:     s,
@@ -180,7 +191,8 @@ type ExecutionContext struct {
 	DestNumber  string // the digits dialled, for codes that read a capture
 	Domain      string
 	TenantID    uint
-	Captures    map[string]string // Regex captures from code match
+	Captures    map[string]string      // Regex captures from code match
+	SpeedDial   *models.SpeedDialEntry // the speed dial entry dialled, if any
 	UUID        string
 	DB          *gorm.DB
 	Service     *Service
@@ -195,6 +207,18 @@ type ExecutionContext struct {
 func (ctx *ExecutionContext) transferTo(dest string) {
 	ctx.handedOff = true
 	ctx.Conn.HandOff("transfer", fmt.Sprintf("%s XML %s", dest, ctx.Domain))
+}
+
+// speedDialCode is the feature code a speed dial list runs under: the one
+// with its prefix, so profiles that turn that code off cover the list, or
+// a stand-in for a list with a prefix of its own.
+func speedDialCode(db *gorm.DB, tenantID uint, prefix string) *models.FeatureCode {
+	var fc models.FeatureCode
+	if db.Where("tenant_id = ? AND code = ? AND action = ? AND enabled = ?", tenantID, prefix, models.FCActionSpeedDial, true).
+		First(&fc).Error == nil {
+		return &fc
+	}
+	return &models.FeatureCode{Code: prefix, Action: models.FCActionSpeedDial}
 }
 
 // GetCapture returns a captured value from regex match

@@ -254,3 +254,21 @@ func TestOutboundCallBlocks(t *testing.T) {
 		t.Errorf("the block doesn't say whose call it is:\n%s", block)
 	}
 }
+
+// Speed dial lists answer their own codes, whatever the prefix and with
+// more than one digit, without a feature code for them.
+func TestSpeedDialDialplan(t *testing.T) {
+	h, tenant := newDialplanTestHandler(t)
+	if err := h.DB.AutoMigrate(&models.SpeedDialGroup{}, &models.FeatureCode{}); err != nil {
+		t.Fatal(err)
+	}
+	h.DB.Create(&models.SpeedDialGroup{TenantID: tenant.ID, Name: "Vendors", Prefix: "*7", Enabled: true,
+		Entries: models.SpeedDialEntries{{Slot: 1, Destination: "1001"}, {Slot: 120, Destination: "4155550100"}}})
+	xml := h.buildFeatureCodeDialplans(&XMLCurlRequest{Context: "a.test"})
+	if !strings.Contains(xml, `expression="^\*7(1|120)$"`) || !strings.Contains(xml, `application="socket"`) {
+		t.Errorf("the list doesn't answer:\n%s", xml)
+	}
+	if xml := h.buildFeatureCodeDialplans(&XMLCurlRequest{Context: "b.test"}); xml != "" {
+		t.Errorf("another tenant's list answers:\n%s", xml)
+	}
+}
