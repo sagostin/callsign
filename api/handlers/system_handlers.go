@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -1460,9 +1461,14 @@ func (h *Handler) GetSofiaGatewayStatus(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": result})
 }
 
-// RestartSofiaProfile restarts a Sofia profile
-// Uses BgAPI to avoid blocking — sofia restart can take 10-30s and may
-// disrupt the ESL connection, causing synchronous API() calls to hang/502.
+// profileRestarts holds the profiles being restarted, so a second click
+// waits for the first instead of stopping the profile mid-start.
+var profileRestarts sync.Map
+
+// RestartSofiaProfile stops a Sofia profile, waits for it to go, starts it
+// and checks it stays up, then says how that went. It can take up to about
+// a minute when the profile started moments ago or its ports are slow to
+// close.
 func (h *Handler) RestartSofiaProfile(c *fiber.Ctx) error {
 	profileName := c.Params("name")
 	if profileName == "" {
@@ -1476,26 +1482,20 @@ func (h *Handler) RestartSofiaProfile(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Restarting a profile drops its calls and registrations; repeat with ?confirm=true"})
 	}
 
-	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
+	if !fsConnected(h) {
 		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "FreeSWITCH ESL not connected"})
 	}
-
-	// Reload XML first so any on-disk profile changes take effect before restart
-	if _, err := h.ESLManager.API("reloadxml"); err != nil {
-		log.WithError(err).Warn("RestartSofiaProfile: failed to send reloadxml")
+	if _, busy := profileRestarts.LoadOrStore(profileName, true); busy {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Profile " + profileName + " is already restarting"})
 	}
+	defer profileRestarts.Delete(profileName)
 
-	jobUUID, err := h.ESLManager.BgAPI("sofia profile " + profileName + " restart reloadxml")
-	if err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to restart profile: " + err.Error()})
+	h.flushXMLCache()
+	if err := h.restartProfile(profileName); err != nil {
+		log.WithError(err).WithField("profile", profileName).Error("SIP profile restart failed")
+		return c.Status(http.StatusBadGateway).JSON(fiber.Map{"error": "Restart failed: " + err.Error(), "profile": profileName})
 	}
-
-	return c.JSON(fiber.Map{
-		"message":  "Profile restart command sent",
-		"data":     "Restart command queued (background job: " + jobUUID + ")",
-		"profile":  profileName,
-		"job_uuid": jobUUID,
-	})
+	return c.JSON(fiber.Map{"message": "Profile " + profileName + " restarted", "profile": profileName, "data": "Profile " + profileName + " is running"})
 }
 
 // StartSofiaProfile starts a stopped Sofia profile

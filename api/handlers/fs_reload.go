@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -137,6 +138,114 @@ func (h *Handler) stopProfile(name string) {
 	log.WithField("profile", name).Warn("Profile did not stop; stop it from the SIP profiles page")
 }
 
+// Timings for profile restarts; replaced in tests.
+var (
+	profilePollInterval = time.Second
+	// profileStopWait is how long a stopped profile may take to go: its
+	// calls hang up and its sockets close first.
+	profileStopWait = 20 * time.Second
+	// profileBindWindow is how long a started profile may take to appear.
+	// FreeSWITCH lists it only once it has bound its ports, retrying while
+	// they are in use: 3 attempts, 5 seconds apart, then it gives up.
+	profileBindWindow = 15 * time.Second
+)
+
+// profileChanges tracks profile changes still being applied, for tests.
+var profileChanges sync.WaitGroup
+
+// profileStartAttempts is how many times a profile is started before a
+// restart gives up.
+const profileStartAttempts = 3
+
+// profileListed reports whether "sofia status" lists the profile.
+func (h *Handler) profileListed(name string) (bool, error) {
+	out, err := fsAPIFunc(h, "sofia status")
+	if err != nil {
+		return false, err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) >= 2 && strings.TrimSpace(f[0]) == name && strings.TrimSpace(f[1]) == "profile" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// waitProfileGone waits for a stopping profile to leave "sofia status".
+// Starting one on the same ports before then fails to bind.
+func (h *Handler) waitProfileGone(name string) bool {
+	deadline := time.Now().Add(profileStopWait)
+	for {
+		if listed, err := h.profileListed(name); err != nil || !listed {
+			return err == nil
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		profileRetrySleep(profilePollInterval)
+	}
+}
+
+// profileComesUp reports whether a just-started profile appears in
+// "sofia status" within the bind window, and is still there a poll later.
+// It is not listed while FreeSWITCH retries binding, so starting it again
+// before the window ends would race those retries.
+func (h *Handler) profileComesUp(name string) bool {
+	deadline := time.Now().Add(profileBindWindow)
+	seen := 0
+	for {
+		listed, err := h.profileListed(name)
+		if err != nil {
+			return false
+		}
+		if !listed {
+			seen = 0
+		} else if seen++; seen >= 2 {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		profileRetrySleep(profilePollInterval)
+	}
+}
+
+// startProfile starts a profile and checks that it stays up, starting it
+// again if its ports were still in use. FreeSWITCH answers "started
+// successfully" even when it then fails to bind.
+func (h *Handler) startProfile(name string) error {
+	for attempt := 1; attempt <= profileStartAttempts; attempt++ {
+		if _, err := h.sofiaAPI(fmt.Sprintf("sofia profile %s start", name)); err != nil {
+			return err
+		}
+		if h.profileComesUp(name) {
+			return nil
+		}
+		log.WithField("profile", name).Warnf("Profile did not come up within %s (attempt %d); its ports may still be in use", profileBindWindow, attempt)
+	}
+	return fmt.Errorf("profile %s did not start: its ports may be in use by something else", name)
+}
+
+// restartProfile stops a profile, waits for it to go and starts it again,
+// checking each step. "sofia profile X restart" does the same in one
+// command but says nothing when the start fails, and leaves the profile
+// stopped if its ports are slow to close.
+func (h *Handler) restartProfile(name string) error {
+	listed, err := h.profileListed(name)
+	if err != nil {
+		return err
+	}
+	if listed {
+		h.stopProfile(name)
+		if !h.waitProfileGone(name) {
+			return fmt.Errorf("profile %s did not stop within %s", name, profileStopWait)
+		}
+	}
+	h.sofiaAPI("reloadxml")
+	return h.startProfile(name)
+}
+
 type profileRef struct {
 	Name    string
 	Enabled bool
@@ -157,15 +266,23 @@ func (h *Handler) applyProfileChange(old, new *profileRef) (restartRequired bool
 	if !h.eslReady("SIP profile change") {
 		return restartRequired
 	}
+	profileChanges.Add(1)
 	go func() {
+		defer profileChanges.Done()
 		if running && (!wantRunning || renamed) {
 			h.stopProfile(old.Name)
+			if renamed {
+				// The new name usually takes over the same ports
+				h.waitProfileGone(old.Name)
+			}
 		}
 		// Re-read sofia.conf (profiles are included from sip_profiles/*.xml)
 		h.sofiaAPI("reloadxml")
 		switch {
 		case wantRunning && (!running || renamed):
-			h.sofiaAPI(fmt.Sprintf("sofia profile %s start", new.Name))
+			if err := h.startProfile(new.Name); err != nil {
+				log.WithError(err).Warn("SIP profile change: profile did not start")
+			}
 		case restartRequired:
 			// Applies gateway/alias changes; the rest waits for a restart
 			h.sofiaAPI(fmt.Sprintf("sofia profile %s rescan", new.Name))

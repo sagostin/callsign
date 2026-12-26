@@ -62,7 +62,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, inject } from 'vue'
 import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { systemAPI } from '../../services/api.js'
@@ -81,7 +81,7 @@ const isEditing = ref(false)
 const activeProfile = ref({ profile_name: '', ip: '', port: '5060', context: 'public', tls: false, cert: '' })
 
 // Guard clause: toast may not be defined in some contexts
-const toast = typeof window !== 'undefined' ? window.__toast : null
+const toast = inject('toast')
 
 onMounted(async () => {
   await loadProfiles()
@@ -111,13 +111,14 @@ const openEdit = (row) => {
 
 const restartProfile = async (row) => {
   if (!confirm(`Restart profile ${row.profile_name}? Its active calls and registrations will be dropped.`)) return
+  toast?.info(`Restarting ${row.profile_name}…`)
   try {
     await systemAPI.restartSofiaProfile(row.profile_name)
-    toast?.success(`Profile ${row.profile_name} restart command sent`)
-    await loadProfiles()
+    toast?.success(`Profile ${row.profile_name} restarted and running`)
   } catch (error) {
-    toast?.error('Failed to restart profile', error.message)
+    toast?.error(`Profile ${row.profile_name} did not restart`, error.message)
   }
+  await loadProfiles()
 }
 
 const stopProfile = async (row) => {

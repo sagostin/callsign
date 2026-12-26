@@ -511,16 +511,15 @@ async function loadRegistrations(profile) {
 
 async function restartProfile(profile) {
   if (!confirm(`Restart profile ${profile.profile_name}? Its active calls and registrations will be dropped.`)) return
+  toast?.info(`Restarting ${profile.profile_name}…`)
   try {
     const response = await systemAPI.restartSofiaProfile(profile.profile_name)
     showCommandOutput(response.data)
-    toast?.success(`Profile ${profile.profile_name} restart command sent — refreshing in 3s...`)
-    // Delay refresh to let FreeSWITCH finish the profile restart before we query status
-    await new Promise(r => setTimeout(r, 3000))
-    await refreshAll()
+    toast?.success(`Profile ${profile.profile_name} restarted and running`)
   } catch (error) {
-    toast?.error('Failed to restart profile', error.message)
+    toast?.error(`Profile ${profile.profile_name} did not restart`, error.message)
   }
+  await refreshAll()
 }
 
 async function startProfile(profile) {
