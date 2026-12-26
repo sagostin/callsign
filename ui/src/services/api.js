@@ -663,6 +663,7 @@ export const routingAPI = {
     // Call Blocks
     listBlocks: () => api.get('/routing/blocks'),
     createBlock: (data) => api.post('/routing/blocks', data),
+    importBlocks: (data) => api.post('/routing/blocks/import', data),
     updateBlock: (id, data) => api.put(`/routing/blocks/${id}`, data),
     deleteBlock: (id) => api.delete(`/routing/blocks/${id}`),
 }

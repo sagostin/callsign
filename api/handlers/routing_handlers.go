@@ -1290,33 +1290,132 @@ func (h *Handler) ListCallBlocks(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": blocks})
 }
 
+// callBlockInput is a rule as the API takes it. Fields left out keep their
+// value on an update, and take their default on a new rule.
+type callBlockInput struct {
+	Direction *string `json:"direction"`
+	Number    *string `json:"number"`
+	MatchType *string `json:"match_type"`
+	Action    *string `json:"action"`
+	Enabled   *bool   `json:"enabled"`
+	Notes     *string `json:"notes"`
+}
+
+func (in callBlockInput) apply(b *models.CallBlock) {
+	set := func(to *string, from *string) {
+		if from != nil {
+			*to = *from
+		}
+	}
+	set(&b.Direction, in.Direction)
+	set(&b.Number, in.Number)
+	set(&b.MatchType, in.MatchType)
+	set(&b.Action, in.Action)
+	if in.Notes != nil {
+		b.Notes = strings.TrimSpace(*in.Notes)
+	}
+	if in.Enabled != nil {
+		b.Enabled = *in.Enabled
+	}
+}
+
+// sameCallBlock finds another rule of the tenant's for the same numbers.
+func sameCallBlock(db *gorm.DB, b *models.CallBlock) bool {
+	var n int64
+	db.Model(&models.CallBlock{}).Where("tenant_id = ? AND id <> ? AND match_type = ? AND number = ?",
+		b.TenantID, b.ID, b.MatchType, b.Number).Count(&n)
+	return n > 0
+}
+
+// createCallBlock stores a cleaned rule. A new row takes the column's
+// default for false, so one that starts off is turned off after.
+func createCallBlock(db *gorm.DB, b *models.CallBlock) error {
+	enabled := b.Enabled
+	if err := db.Create(b).Error; err != nil {
+		return err
+	}
+	if !enabled {
+		b.Enabled = false
+		return db.Model(b).Update("enabled", false).Error
+	}
+	return nil
+}
+
+const errCallBlockExists = "There's already a rule for that number"
+
 func (h *Handler) CreateCallBlock(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
-	var block models.CallBlock
-	if err := c.BodyParser(&block); err != nil {
+	var in callBlockInput
+	if err := c.BodyParser(&in); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
-
-	block.TenantID = tenantID
-
-	// Normalize number to E.164 if possible
-	block.Number = normalizeToE164In(block.Number, models.TenantCountry(h.DB, tenantID))
-
-	// Set defaults
-	if block.MatchType == "" {
-		block.MatchType = "exact"
+	block := models.CallBlock{TenantID: tenantID, Enabled: true}
+	in.apply(&block)
+	if err := block.Clean(models.TenantCountry(h.DB, tenantID)); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": sentence(err)})
 	}
-	if block.Action == "" {
-		block.Action = "reject"
+	if sameCallBlock(h.DB, &block) {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": errCallBlockExists})
 	}
-
-	if err := h.DB.Create(&block).Error; err != nil {
+	if err := createCallBlock(h.DB, &block); err != nil {
 		h.logError("ROUTING", "CreateCallBlock: Failed to create call block", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create call block"})
 	}
+	h.flushXMLCache()
 
 	return c.Status(http.StatusCreated).JSON(fiber.Map{"message": "Call block created", "data": block})
+}
+
+// maxCallBlockImport is the most numbers one import takes.
+const maxCallBlockImport = 1000
+
+// ImportCallBlocks adds a rule for each number. Numbers it can't add are
+// returned with the reason; the rest go in.
+func (h *Handler) ImportCallBlocks(c *fiber.Ctx) error {
+	tenantID := middleware.GetTenantID(c)
+
+	var in struct {
+		Numbers   []string `json:"numbers"`
+		Direction string   `json:"direction"`
+		Action    string   `json:"action"`
+		Notes     string   `json:"notes"`
+	}
+	if err := c.BodyParser(&in); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if len(in.Numbers) > maxCallBlockImport {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": fmt.Sprintf("Import up to %d numbers at a time", maxCallBlockImport)})
+	}
+	country := models.TenantCountry(h.DB, tenantID)
+	added := 0
+	skipped := []fiber.Map{}
+	for _, n := range in.Numbers {
+		if n = strings.TrimSpace(n); n == "" {
+			continue
+		}
+		block := models.CallBlock{TenantID: tenantID, Number: n, Direction: in.Direction,
+			Action: in.Action, Notes: strings.TrimSpace(in.Notes), Enabled: true}
+		skip := func(why string) { skipped = append(skipped, fiber.Map{"number": n, "error": why}) }
+		if err := block.Clean(country); err != nil {
+			skip(sentence(err))
+		} else if sameCallBlock(h.DB, &block) {
+			skip(errCallBlockExists)
+		} else if err := createCallBlock(h.DB, &block); err != nil {
+			h.logError("ROUTING", "ImportCallBlocks: Failed to create call block", h.reqFields(c, nil))
+			skip("Couldn't be saved")
+		} else {
+			added++
+		}
+	}
+	h.flushXMLCache()
+	return c.JSON(fiber.Map{"data": fiber.Map{"added": added, "skipped": skipped}})
+}
+
+// sentence is an error's text as the UI shows it.
+func sentence(err error) string {
+	s := err.Error()
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 func (h *Handler) UpdateCallBlock(c *fiber.Ctx) error {
@@ -1329,21 +1428,24 @@ func (h *Handler) UpdateCallBlock(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Call block not found"})
 	}
 
-	var input models.CallBlock
-	if err := c.BodyParser(&input); err != nil {
+	var in callBlockInput
+	if err := c.BodyParser(&in); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
+	in.apply(&block)
+	if err := block.Clean(models.TenantCountry(h.DB, tenantID)); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": sentence(err)})
+	}
+	if sameCallBlock(h.DB, &block) {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": errCallBlockExists})
+	}
 
-	block.Number = normalizeToE164In(input.Number, models.TenantCountry(h.DB, tenantID))
-	block.MatchType = input.MatchType
-	block.Action = input.Action
-	block.Enabled = input.Enabled
-	block.Notes = input.Notes
-
-	if err := h.DB.Save(&block).Error; err != nil {
+	// Not hits: a call may be counted meanwhile.
+	if err := h.DB.Omit("hits", "last_hit_at").Save(&block).Error; err != nil {
 		h.logError("ROUTING", "UpdateCallBlock: Failed to update call block", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update call block"})
 	}
+	h.flushXMLCache()
 
 	return c.JSON(fiber.Map{"message": "Call block updated", "data": block})
 }
@@ -1363,6 +1465,7 @@ func (h *Handler) DeleteCallBlock(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Call block not found"})
 	}
 
+	h.flushXMLCache()
 	return c.JSON(fiber.Map{"message": "Call block deleted"})
 }
 

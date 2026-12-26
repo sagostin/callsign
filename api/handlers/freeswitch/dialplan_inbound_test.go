@@ -1,6 +1,7 @@
 package freeswitch
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -55,7 +56,7 @@ func TestInboundNumberRoutesIntoTenant(t *testing.T) {
 		`data="domain_name=a.test"`,
 		`data="tenant_id=1"`,
 		`data="6000 XML a.test"`, // ring group id 1 → its extension, in the tenant's context
-		`<condition field="caller_id_number" expression="^\+?15550000000$">`,
+		`<condition field="caller_id_number" expression="^(?:(?:\+|011)15550000000$|`,
 		`data="486 Busy Here"`,
 	} {
 		if !strings.Contains(xml, want) {
@@ -206,5 +207,50 @@ func TestOutboundRouteRecording(t *testing.T) {
 	models.SetTenantModule(h.DB, tenant.ID, models.ModuleRecording, &off)
 	if strings.Contains(h.buildOutboundRouteDialplans(req), "record") {
 		t.Fatal("no recording actions while the module is off")
+	}
+}
+
+// Blocks on calls out stop them before any route, for that tenant only, and
+// blocks on calls in don't.
+func TestOutboundCallBlocks(t *testing.T) {
+	h, tenant := newDialplanTestHandler(t)
+	add := func(number, direction string) models.CallBlock {
+		b := models.CallBlock{TenantID: tenant.ID, Number: number, MatchType: models.BlockPrefix, Direction: direction, Action: "reject", Enabled: true}
+		if err := h.DB.Create(&b).Error; err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	out := add("+1900", models.BlockOutbound)
+	add("+1555", models.BlockInbound)
+
+	xml := h.outboundCallBlocks("a.test")
+	for _, want := range []string{
+		`expression="^\+?1900"`,
+		`expression="^\+?\d{7,}$"`, // outside numbers only: never 911
+		fmt.Sprintf(`data="callsign_call_block=%d"`, out.ID),
+		`data="603 Decline"`,
+	} {
+		if !strings.Contains(xml, want) {
+			t.Errorf("missing %s in:\n%s", want, xml)
+		}
+	}
+	if strings.Contains(xml, "1555") {
+		t.Error("a rule for incoming calls must not stop calls out")
+	}
+	if h.outboundCallBlocks("b.test") != "" {
+		t.Error("another tenant's rule applied")
+	}
+
+	h.DB.Create(&models.Destination{TenantID: tenant.ID, DestinationNumber: "+15551234567", Enabled: true,
+		DestinationType: models.DestExtension, DestinationTarget: "1001"})
+	xml = inbound(h, "15551234567")
+	if strings.Contains(xml, "1900") || !strings.Contains(xml, "1555") {
+		t.Errorf("only the incoming rule belongs here:\n%s", xml)
+	}
+	// The refused call's record must belong to the tenant.
+	block := xml[strings.Index(xml, "call_block_"):strings.Index(xml, "inbound_+")]
+	if !strings.Contains(block, `data="tenant_id=1"`) || !strings.Contains(block, "callsign_call_block=") {
+		t.Errorf("the block doesn't say whose call it is:\n%s", block)
 	}
 }

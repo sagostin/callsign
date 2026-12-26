@@ -2,6 +2,7 @@ package models
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 
 	"gorm.io/gorm"
@@ -10,7 +11,9 @@ import (
 // Why an outside number can't be routed.
 var (
 	ErrNumberBarred = errors.New("not allowed to call this number")
-	ErrNoRoute      = errors.New("no outbound route matches this number")
+	// ErrNumberBlocked is an ErrNumberBarred: a call block rule stops it.
+	ErrNumberBlocked = fmt.Errorf("the number is blocked: %w", ErrNumberBarred)
+	ErrNoRoute       = errors.New("no outbound route matches this number")
 )
 
 // OutboundPick is the route chosen for an outside number: the gateways to
@@ -26,13 +29,15 @@ type OutboundPick struct {
 	Emergency  bool
 	// SkippedRoutes are routes that matched but the call classes refused.
 	SkippedRoutes []DefaultOutboundRoute
+	Block         *CallBlock // the rule behind ErrNumberBlocked
 }
 
 // PickOutboundRoute translates number to E.164 (the tenant's national
 // format becomes international, as the dialplan does), checks it against
 // tollAllow (the call classes of whoever is responsible for the call) and
 // finds the first enabled route allowed to carry it with an enabled
-// gateway. It returns ErrNumberBarred or ErrNoRoute when there is none.
+// gateway. It returns ErrNumberBarred (ErrNumberBlocked for a call block)
+// or ErrNoRoute when there is none.
 func PickOutboundRoute(db *gorm.DB, tenantID uint, number, tollAllow string) (OutboundPick, error) {
 	pick := OutboundPick{Emergency: slices.Contains(EmergencyNumbers, number)}
 	pick.Country = TenantCountry(db, tenantID)
@@ -40,6 +45,9 @@ func PickOutboundRoute(db *gorm.DB, tenantID uint, number, tollAllow string) (Ou
 	pick.Translated = pick.Number != number
 	if NumberBarred(tollAllow, pick.Number, pick.Country) {
 		return pick, ErrNumberBarred
+	}
+	if pick.Block = CallBlockedTo(db, tenantID, pick.Number); pick.Block != nil {
+		return pick, ErrNumberBlocked
 	}
 
 	var routes []DefaultOutboundRoute

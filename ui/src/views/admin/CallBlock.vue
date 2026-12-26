@@ -3,385 +3,355 @@
     <div class="view-header">
       <div class="header-content">
         <h2>Call Block</h2>
-        <p class="text-muted text-sm">Manage blocked numbers and patterns for inbound/outbound filtering.</p>
+        <p class="text-muted text-sm">Refuse calls from numbers you don't want, and stop calls to numbers nobody should dial.</p>
       </div>
       <div class="header-actions">
-        <button class="btn-secondary" @click="showImportModal = true">
-          <UploadIcon class="btn-icon" /> Import
-        </button>
-        <button class="btn-primary" @click="showCreateModal = true">
-          <PlusIcon class="btn-icon" /> Block Number
-        </button>
+        <button class="btn-secondary" @click="openImport"><UploadIcon class="btn-icon" /> Import</button>
+        <button class="btn-primary" @click="openRule()"><PlusIcon class="btn-icon" /> Block Number</button>
       </div>
     </div>
 
-    <!-- Stats -->
     <div class="stats-row">
       <div class="stat-card">
-        <div class="stat-value">{{ blockedNumbers.length }}</div>
-        <div class="stat-label">Total Blocked</div>
+        <div class="stat-value">{{ activeCount }}</div>
+        <div class="stat-label">Active Rules</div>
       </div>
       <div class="stat-card">
-        <div class="stat-value">{{ inboundCount }}</div>
-        <div class="stat-label">Inbound Rules</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-value">{{ outboundCount }}</div>
-        <div class="stat-label">Outbound Rules</div>
-      </div>
-      <div class="stat-card highlight">
         <div class="stat-value">{{ totalHits }}</div>
-        <div class="stat-label">Blocks Today</div>
+        <div class="stat-label">Calls Stopped</div>
       </div>
     </div>
 
-    <!-- Filter Tabs -->
-    <div class="tabs">
-      <button class="tab" :class="{ active: filter === 'all' }" @click="filter = 'all'">
-        All Rules
-      </button>
-      <button class="tab" :class="{ active: filter === 'inbound' }" @click="filter = 'inbound'">
-        <PhoneIncomingIcon class="tab-icon" /> Inbound
-      </button>
-      <button class="tab" :class="{ active: filter === 'outbound' }" @click="filter = 'outbound'">
-        <PhoneOutgoingIcon class="tab-icon" /> Outbound
-      </button>
+    <div class="toolbar">
+      <div class="tabs">
+        <button v-for="t in tabs" :key="t.key" class="tab" :class="{ active: filter === t.key }" :aria-pressed="filter === t.key" @click="filter = t.key">
+          {{ t.label }}
+        </button>
+      </div>
+      <input v-model="search" class="input-field search" placeholder="Search numbers and notes" aria-label="Search numbers and notes">
     </div>
 
-    <!-- Table -->
-    <div class="tab-content">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>Number / Pattern</th>
-            <th>Name</th>
-            <th>Type</th>
-            <th>Action</th>
-            <th>Hits</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="rule in filteredRules" :key="rule.id">
-            <td>
-              <div class="number-cell">
-                <span class="number-value">{{ rule.number }}</span>
-                <span v-if="rule.number.includes('*')" class="pattern-badge">Pattern</span>
-              </div>
-            </td>
-            <td>{{ rule.name }}</td>
-            <td>
-              <span class="type-badge" :class="rule.type.toLowerCase()">{{ rule.type }}</span>
-            </td>
-            <td>
-              <span class="action-badge" :class="rule.action.toLowerCase()">
-                <component :is="getActionIcon(rule.action)" class="action-icon" />
-                {{ rule.action }}
-              </span>
-            </td>
-            <td class="hits-cell">
-              <span class="hits-value">{{ rule.hits }}</span>
-              <span v-if="rule.recentHits" class="recent-badge">+{{ rule.recentHits }} today</span>
-            </td>
-            <td class="actions-cell">
-              <button class="btn-icon-sm" @click="editRule(rule)" title="Edit"><EditIcon /></button>
-              <button class="btn-icon-sm danger" @click="deleteRule(rule)" title="Delete"><TrashIcon /></button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+    <p v-if="loadError" class="load-error" role="alert">{{ loadError }} <button class="btn-link" @click="load">Try again</button></p>
+    <div v-else class="table-container">
+      <DataTable :columns="columns" :data="shown" actions>
+        <template #number="{ row }">
+          <span class="number-value">{{ numberText(row) }}</span>
+          <span v-if="matchLabel[row.match_type]" class="match-badge">{{ matchLabel[row.match_type] }}</span>
+          <span v-if="row.notes" class="notes">{{ row.notes }}</span>
+        </template>
+        <template #direction="{ value }">{{ directionLabel[value] || value }}</template>
+        <template #action="{ value }">{{ actionLabel[value] || value }}</template>
+        <template #hits="{ row }">
+          {{ row.hits }}
+          <span v-if="row.last_hit_at" class="notes">last {{ new Date(row.last_hit_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) }}</span>
+        </template>
+        <template #enabled="{ row }">
+          <button class="status-badge" :class="row.enabled ? 'on' : 'off'" role="switch" :aria-checked="row.enabled"
+            :aria-label="`Rule for ${numberText(row)}`" :disabled="busyId === row.id" @click="toggle(row)">
+            {{ row.enabled ? 'On' : 'Off' }}
+          </button>
+        </template>
+        <template #actions="{ row }">
+          <button class="btn-link" @click="openRule(row)">Edit</button>
+          <button class="btn-link danger" @click="remove(row)">Delete</button>
+        </template>
+      </DataTable>
     </div>
 
-    <!-- Create/Edit Modal -->
-    <div class="modal-overlay" v-if="showCreateModal" @click.self="closeModal">
-      <div class="modal-card">
+    <!-- Rule -->
+    <div v-if="showRule" class="modal-overlay" @click.self="showRule = false" @keydown.esc="showRule = false">
+      <form class="modal-card" @submit.prevent="save">
         <div class="modal-header">
-          <h3>{{ editingRule ? 'Edit Block Rule' : 'Block Number' }}</h3>
-          <button class="close-btn" @click="closeModal">×</button>
+          <h3>{{ form.id ? 'Edit Rule' : 'Block Number' }}</h3>
+          <button type="button" class="close-btn" aria-label="Close" @click="showRule = false">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="form-row">
+            <div class="form-group">
+              <label for="cb-direction">Stop calls</label>
+              <select id="cb-direction" v-model="form.direction" class="input-field" @change="directionChanged">
+                <option value="inbound">From this number</option>
+                <option value="outbound">To this number</option>
+                <option value="both">From and to this number</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="cb-match">Match</label>
+              <select id="cb-match" v-model="form.match_type" class="input-field">
+                <option value="exact">One number</option>
+                <option value="prefix">Numbers starting with</option>
+                <option v-if="form.direction === 'inbound'" value="anonymous">Callers without a number</option>
+                <option value="regex">Regular expression</option>
+              </select>
+            </div>
+          </div>
+          <div v-if="form.match_type !== 'anonymous'" class="form-group">
+            <label for="cb-number">{{ form.match_type === 'regex' ? 'Pattern' : 'Number' }}</label>
+            <input id="cb-number" v-model="form.number" class="input-field" :placeholder="numberHelp.placeholder">
+            <span class="help-text">{{ numberHelp.text }}</span>
+          </div>
+          <p v-else class="help-text">Blocks callers who hide their number or whose carrier doesn't send one.</p>
+          <div class="form-group">
+            <label for="cb-action">The caller gets</label>
+            <select id="cb-action" v-model="form.action" class="input-field">
+              <option value="reject">Call declined</option>
+              <option value="busy">Busy</option>
+              <option v-if="form.action === 'hangup'" value="hangup">Call rejected</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="cb-notes">Notes</label>
+            <input id="cb-notes" v-model="form.notes" class="input-field" placeholder="Why it's blocked">
+          </div>
+          <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" @click="showRule = false">Cancel</button>
+          <button type="submit" class="btn-primary" :disabled="saving">{{ saving ? 'Saving…' : form.id ? 'Save' : 'Block' }}</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Import -->
+    <div v-if="showImport" class="modal-overlay" @click.self="showImport = false" @keydown.esc="showImport = false">
+      <form class="modal-card" @submit.prevent="runImport">
+        <div class="modal-header">
+          <h3>Import Numbers</h3>
+          <button type="button" class="close-btn" aria-label="Close" @click="showImport = false">×</button>
         </div>
         <div class="modal-body">
           <div class="form-group">
-            <label>Number or Pattern</label>
-            <input v-model="form.number" class="input-field" placeholder="+1555*, 8005551234">
-            <span class="help-text">Use * as wildcard (e.g., +1555* blocks all starting with +1555)</span>
-          </div>
-          <div class="form-group">
-            <label>Name / Reason</label>
-            <input v-model="form.name" class="input-field" placeholder="Known telemarketer">
+            <label for="cb-import">Numbers, one per line</label>
+            <textarea id="cb-import" v-model="imported.text" class="input-field" rows="8" placeholder="+14155550100&#10;+1900*"></textarea>
+            <span class="help-text">End a line with * to block every number that starts that way. Up to 1000 at a time.</span>
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label>Type</label>
-              <select v-model="form.type" class="input-field">
-                <option value="Inbound">Inbound</option>
-                <option value="Outbound">Outbound</option>
-                <option value="Both">Both</option>
+              <label for="cb-import-direction">Stop calls</label>
+              <select id="cb-import-direction" v-model="imported.direction" class="input-field">
+                <option value="inbound">From these numbers</option>
+                <option value="outbound">To these numbers</option>
+                <option value="both">From and to these numbers</option>
               </select>
             </div>
             <div class="form-group">
-              <label>Action</label>
-              <select v-model="form.action" class="input-field">
-                <option value="Reject">Reject (silent)</option>
-                <option value="Busy">Play Busy</option>
-                <option value="Hangup">Hangup</option>
-                <option value="Voicemail">Send to VM</option>
+              <label for="cb-import-action">The caller gets</label>
+              <select id="cb-import-action" v-model="imported.action" class="input-field">
+                <option value="reject">Call declined</option>
+                <option value="busy">Busy</option>
               </select>
             </div>
           </div>
+          <div v-if="skipped.length" class="form-error" role="alert">
+            {{ skipped.length }} not added:
+            <ul><li v-for="(s, i) in skipped" :key="i"><strong>{{ s.number }}</strong>: {{ s.error }}</li></ul>
+          </div>
+          <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
         </div>
         <div class="modal-footer">
-          <button class="btn-secondary" @click="closeModal">Cancel</button>
-          <button class="btn-primary" @click="saveRule">{{ editingRule ? 'Update' : 'Block' }}</button>
+          <button type="button" class="btn-secondary" @click="showImport = false">{{ skipped.length ? 'Close' : 'Cancel' }}</button>
+          <button type="submit" class="btn-primary" :disabled="saving || !imported.text.trim()">{{ saving ? 'Importing…' : 'Import' }}</button>
         </div>
-      </div>
-    </div>
-
-    <!-- Import Modal -->
-    <div class="modal-overlay" v-if="showImportModal" @click.self="showImportModal = false">
-      <div class="modal-card">
-        <div class="modal-header">
-          <h3>Import Blocked Numbers</h3>
-          <button class="close-btn" @click="showImportModal = false">×</button>
-        </div>
-        <div class="modal-body">
-          <div class="form-group">
-            <label>Paste Numbers (one per line)</label>
-            <textarea v-model="importData" class="input-field" rows="8" placeholder="5551234567
-8005551234
-+1555*"></textarea>
-          </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label>Default Type</label>
-              <select v-model="importType" class="input-field">
-                <option value="Inbound">Inbound</option>
-                <option value="Outbound">Outbound</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label>Default Action</label>
-              <select v-model="importAction" class="input-field">
-                <option value="Reject">Reject</option>
-                <option value="Busy">Busy</option>
-              </select>
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button class="btn-secondary" @click="showImportModal = false">Cancel</button>
-          <button class="btn-primary" @click="processImport">Import</button>
-        </div>
-      </div>
+      </form>
     </div>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, inject } from 'vue'
-import { 
-  Plus as PlusIcon, Upload as UploadIcon, 
-  PhoneIncoming as PhoneIncomingIcon, PhoneOutgoing as PhoneOutgoingIcon,
-  Edit as EditIcon, Trash2 as TrashIcon, Ban, Phone, Voicemail
-} from 'lucide-vue-next'
-import { routingAPI, cdrAPI } from '../../services/api'
+import { Plus as PlusIcon, Upload as UploadIcon } from 'lucide-vue-next'
+import DataTable from '../../components/common/DataTable.vue'
+import { routingAPI } from '../../services/api'
 
 const toast = inject('toast')
 
+const rules = ref([])
+const loadError = ref('')
 const filter = ref('all')
-const showCreateModal = ref(false)
-const showImportModal = ref(false)
-const editingRule = ref(null)
-const isLoading = ref(false)
+const search = ref('')
+const busyId = ref(null)
 
-const form = ref({ number: '', notes: '', match_type: 'exact', action: 'reject' })
-const importData = ref('')
-const importType = ref('exact')
-const importAction = ref('reject')
+const tabs = [
+  { key: 'all', label: 'All' },
+  { key: 'inbound', label: 'Incoming' },
+  { key: 'outbound', label: 'Outgoing' }
+]
+const columns = [
+  { key: 'number', label: 'Number' },
+  { key: 'direction', label: 'Calls', width: '130px' },
+  { key: 'action', label: 'Caller Gets', width: '120px' },
+  { key: 'hits', label: 'Stopped', width: '190px' },
+  { key: 'enabled', label: 'Status', width: '90px' }
+]
+const directionLabel = { inbound: 'Incoming', outbound: 'Outgoing', both: 'Both' }
+const actionLabel = { reject: 'Declined', busy: 'Busy', hangup: 'Rejected' }
+const matchLabel = { prefix: 'Starts with', regex: 'Pattern' }
 
-const blockedNumbers = ref([])
-const statsTotalHits = ref(0)
+const numberText = (r) => (r.match_type === 'anonymous' ? 'Callers without a number' : r.number)
+// The API client puts the server's reason in message.
+const errorText = (e, fallback) => e.message || fallback
 
-// Computed stats
-const inboundCount = computed(() =>
-  blockedNumbers.value.filter(r => r.type === 'Inbound' || r.type === 'Both').length
-)
-const outboundCount = computed(() =>
-  blockedNumbers.value.filter(r => r.type === 'Outbound' || r.type === 'Both').length
-)
-const totalHits = computed(() => statsTotalHits.value)
-
-const filteredRules = computed(() => {
-  return blockedNumbers.value // Filter by type when we add outbound support
+const activeCount = computed(() => rules.value.filter(r => r.enabled).length)
+const totalHits = computed(() => rules.value.reduce((n, r) => n + (r.hits || 0), 0))
+const shown = computed(() => {
+  const q = search.value.trim().toLowerCase()
+  return rules.value.filter(r =>
+    (filter.value === 'all' || r.direction === filter.value || r.direction === 'both') &&
+    (!q || numberText(r).toLowerCase().includes(q) || (r.notes || '').toLowerCase().includes(q)))
 })
 
-const getActionIcon = (action) => {
-  const icons = { reject: Ban, busy: Phone, hangup: Phone, voicemail: Voicemail }
-  return icons[action] || Ban
+const load = async () => {
+  try {
+    rules.value = (await routingAPI.listBlocks()).data || []
+    loadError.value = ''
+  } catch (e) {
+    loadError.value = errorText(e, "The rules couldn't be loaded.")
+  }
+}
+onMounted(load)
+
+// One rule
+const showRule = ref(false)
+const saving = ref(false)
+const formError = ref('')
+const form = ref({})
+
+const numberHelp = computed(() => ({
+  prefix: { placeholder: '+1900', text: 'Start with + and the country code. +1900 blocks every number that begins that way.' },
+  regex: { placeholder: '^\\+?1900\\d{7}$', text: 'Matched against the number as the carrier sends it, so allow for a missing +.' }
+}[form.value.match_type] || { placeholder: '+14155550100', text: 'Written as you would dial it, or with + and the country code.' }))
+
+const openRule = (rule) => {
+  form.value = rule
+    ? { id: rule.id, number: rule.number, direction: rule.direction, match_type: rule.match_type, action: rule.action, notes: rule.notes }
+    : { number: '', direction: 'inbound', match_type: 'exact', action: 'reject', notes: '' }
+  formError.value = ''
+  showRule.value = true
 }
 
-// API Functions
-const loadBlocks = async () => {
-  isLoading.value = true
+const directionChanged = () => {
+  if (form.value.direction !== 'inbound' && form.value.match_type === 'anonymous') form.value.match_type = 'exact'
+}
+
+const save = async () => {
+  const { id, ...data } = form.value
+  saving.value = true
+  formError.value = ''
   try {
-    const response = await routingAPI.listBlocks()
-    blockedNumbers.value = response.data || []
+    await (id ? routingAPI.updateBlock(id, data) : routingAPI.createBlock(data))
+    showRule.value = false
+    toast?.success(id ? 'Rule saved' : 'Number blocked')
+    await load()
   } catch (e) {
-    console.error('Failed to load call blocks', e)
+    formError.value = errorText(e, "The rule couldn't be saved.")
   } finally {
-    isLoading.value = false
+    saving.value = false
   }
 }
 
-const loadBlockStats = async () => {
-  const now = new Date()
-  const startDate = now.toISOString().split('T')[0]
-  const endDate = startDate
-
+const toggle = async (rule) => {
+  busyId.value = rule.id
   try {
-    const response = await cdrAPI.list({
-      start_date: startDate,
-      end_date: endDate,
-      disposition: 'BUSY',
-    })
-    const records = response.data || []
-    statsTotalHits.value = records.length
+    await routingAPI.updateBlock(rule.id, { enabled: !rule.enabled })
+    await load()
   } catch (e) {
-    console.error('Failed to load block stats from CDR', e)
-    statsTotalHits.value = 0
+    toast?.error(errorText(e, "The rule couldn't be changed."))
+  } finally {
+    busyId.value = null
   }
 }
 
-const editRule = (rule) => {
-  editingRule.value = rule
-  form.value = {
-    number: rule.number,
-    notes: rule.notes || '',
-    match_type: rule.match_type,
-    action: rule.action
-  }
-  showCreateModal.value = true
-}
-
-const deleteRule = async (rule) => {
-  if (!confirm(`Remove block for "${rule.number}"?`)) return
+const remove = async (rule) => {
+  if (!confirm(`Delete the rule for ${numberText(rule)}? Calls will go through again.`)) return
   try {
     await routingAPI.deleteBlock(rule.id)
-    await loadBlocks()
+    toast?.success('Rule deleted')
+    await load()
   } catch (e) {
-    console.error(e)
-    toast.error('Failed to delete block')
+    toast?.error(errorText(e, "The rule couldn't be deleted."))
   }
 }
 
-const saveRule = async () => {
+// Import
+const showImport = ref(false)
+const imported = ref({})
+const skipped = ref([])
+
+const openImport = () => {
+  imported.value = { text: '', direction: 'inbound', action: 'reject' }
+  skipped.value = []
+  formError.value = ''
+  showImport.value = true
+}
+
+const runImport = async () => {
+  saving.value = true
+  formError.value = ''
+  skipped.value = []
   try {
-    if (editingRule.value) {
-      await routingAPI.updateBlock(editingRule.value.id, form.value)
-    } else {
-      await routingAPI.createBlock(form.value)
-    }
-    await loadBlocks()
-    closeModal()
+    const { text, direction, action } = imported.value
+    const { data } = await routingAPI.importBlocks({ numbers: text.split('\n'), direction, action, notes: 'Imported' })
+    if (data.added) toast?.success(`${data.added} ${data.added === 1 ? 'number' : 'numbers'} blocked`)
+    // Leave the ones that need fixing.
+    skipped.value = data.skipped || []
+    imported.value.text = skipped.value.map(s => s.number).join('\n')
+    if (!skipped.value.length) showImport.value = false
+    await load()
   } catch (e) {
-    console.error(e)
-    toast.error('Failed to save block rule')
+    formError.value = errorText(e, "The numbers couldn't be imported.")
+  } finally {
+    saving.value = false
   }
 }
-
-const closeModal = () => {
-  showCreateModal.value = false
-  editingRule.value = null
-  form.value = { number: '', notes: '', match_type: 'exact', action: 'reject' }
-}
-
-const processImport = async () => {
-  const lines = importData.value.split('\n').filter(l => l.trim())
-  try {
-    for (const line of lines) {
-      await routingAPI.createBlock({
-        number: line.trim(),
-        match_type: importType.value,
-        action: importAction.value,
-        notes: 'Imported'
-      })
-    }
-    await loadBlocks()
-    showImportModal.value = false
-    importData.value = ''
-  } catch (e) {
-    console.error(e)
-    toast.error('Import failed')
-  }
-}
-
-onMounted(async () => {
-  await loadBlocks()
-  await loadBlockStats()
-})
 </script>
 
 <style scoped>
-.callblock-page { padding: 0; }
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+.view-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
 .header-content h2 { margin: 0 0 4px; }
 .header-actions { display: flex; gap: 8px; }
 .btn-primary, .btn-secondary { display: flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; }
 .btn-primary { background: var(--primary-color); color: white; }
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-secondary { background: white; border: 1px solid var(--border-color); }
 .btn-icon { width: 14px; height: 14px; }
+.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; }
+.btn-link.danger { color: #dc2626; }
 
 .stats-row { display: flex; gap: 16px; margin-bottom: 20px; }
 .stat-card { flex: 1; background: white; border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; text-align: center; }
-.stat-card.highlight { border-color: #ef4444; background: #fef2f2; }
 .stat-value { font-size: 28px; font-weight: 700; color: var(--text-primary); }
 .stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
 
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-color); }
-.tab { display: flex; align-items: center; gap: 6px; padding: 10px 16px; background: transparent; border: 1px solid transparent; border-bottom: none; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--text-muted); border-radius: 6px 6px 0 0; }
-.tab.active { background: white; border-color: var(--border-color); color: var(--primary-color); margin-bottom: -1px; }
-.tab-icon { width: 14px; height: 14px; }
-.tab-content { background: white; border: 1px solid var(--border-color); border-top: none; padding: 20px; border-radius: 0 0 8px 8px; }
+.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.tabs { display: flex; gap: 4px; }
+.tab { padding: 8px 14px; background: transparent; border: 1px solid transparent; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--text-muted); cursor: pointer; }
+.tab.active { background: white; border-color: var(--border-color); color: var(--primary-color); }
+.search { max-width: 260px; }
 
-.data-table { width: 100%; border-collapse: collapse; }
-.data-table th { text-align: left; padding: 10px 12px; font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border-color); }
-.data-table td { padding: 12px; border-bottom: 1px solid var(--border-color); font-size: 13px; }
-.data-table tr:hover { background: #f8fafc; }
+.table-container { background: white; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; }
+.number-value { font-weight: 600; }
+.match-badge { margin-left: 8px; font-size: 11px; background: #dbeafe; color: #1d4ed8; padding: 2px 6px; border-radius: 4px; }
+.notes { display: block; font-size: 12px; color: var(--text-muted); }
+.status-badge { border: none; padding: 4px 12px; border-radius: 4px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.status-badge.on { background: #dcfce7; color: #15803d; }
+.status-badge.off { background: #f1f5f9; color: #64748b; }
 
-.number-cell { display: flex; align-items: center; gap: 8px; }
-.number-value { font-family: monospace; font-weight: 600; }
-.pattern-badge { font-size: 9px; background: #dbeafe; color: #2563eb; padding: 2px 6px; border-radius: 3px; font-weight: 500; }
+.load-error, .form-error { color: #b91c1c; font-size: 13px; }
+.form-error ul { margin: 6px 0 0; padding-left: 18px; max-height: 140px; overflow-y: auto; }
 
-.type-badge { font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 4px; }
-.type-badge.inbound { background: #dcfce7; color: #16a34a; }
-.type-badge.outbound { background: #fef3c7; color: #d97706; }
-.type-badge.both { background: #f3e8ff; color: #9333ea; }
-
-.action-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; padding: 3px 8px; border-radius: 4px; background: #fef2f2; color: #dc2626; }
-.action-icon { width: 12px; height: 12px; }
-
-.hits-cell { display: flex; align-items: center; gap: 8px; }
-.hits-value { font-weight: 600; }
-.recent-badge { font-size: 10px; color: #ef4444; font-weight: 500; }
-
-.actions-cell { display: flex; gap: 4px; }
-.btn-icon-sm { width: 28px; height: 28px; background: white; border: 1px solid var(--border-color); border-radius: 4px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text-muted); }
-.btn-icon-sm:hover { color: var(--primary-color); border-color: var(--primary-color); }
-.btn-icon-sm.danger:hover { color: #ef4444; border-color: #ef4444; }
-.btn-icon-sm svg { width: 14px; height: 14px; }
-
-/* Modal */
 .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 100; display: flex; align-items: center; justify-content: center; }
 .modal-card { background: white; border-radius: 12px; width: 90%; max-width: 480px; }
 .modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
 .modal-header h3 { margin: 0; font-size: 16px; }
 .close-btn { width: 28px; height: 28px; border: none; background: #f1f5f9; border-radius: 6px; font-size: 18px; cursor: pointer; }
-.modal-body { padding: 20px; }
+.modal-body { padding: 20px; max-height: 65vh; overflow-y: auto; }
 .modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
 .form-group { margin-bottom: 16px; }
 .form-group label { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); margin-bottom: 6px; }
 .form-row { display: flex; gap: 12px; }
-.form-row .form-group { flex: 1; }
+.form-row .form-group { flex: 1; min-width: 0; }
 .input-field { width: 100%; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px; box-sizing: border-box; }
 .input-field:focus { border-color: var(--primary-color); outline: none; }
-.help-text { font-size: 10px; color: var(--text-muted); margin-top: 4px; display: block; }
+.help-text { font-size: 12px; color: var(--text-muted); margin: 4px 0 0; display: block; }
+p.help-text { margin-bottom: 16px; }
 </style>
