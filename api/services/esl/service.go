@@ -164,7 +164,7 @@ func (r *ModuleRegistry) dispatch(conn *eventsocket.Connection) {
 	}
 	// Journey steps are stamped in FreeSWITCH's time, like call records.
 	models.SyncSwitchClock(info.Get("Event-Date-Timestamp"))
-	svc.Handle(NewCall(conn), info)
+	svc.Handle(NewCall(conn, info), info)
 }
 
 // StopAll shuts down every module and the shared listener

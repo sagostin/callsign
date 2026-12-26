@@ -61,7 +61,7 @@ func startCall(t *testing.T, handler func(*Call)) *fakeChannel {
 	t.Helper()
 	addr := freeAddr(t)
 	go eventsocket.ListenAndServe(addr, func(conn *eventsocket.Connection) {
-		handler(NewCall(conn))
+		handler(NewCall(conn, &eventsocket.Event{Header: eventsocket.EventHeader{transferSource: "first"}}))
 	})
 	var c net.Conn
 	var err error
@@ -297,5 +297,68 @@ func TestExecuteAfterHangup(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Execute after hangup complete did not return at once")
+	}
+}
+
+// A phone transfers the call while the module's bridge is up. The module
+// must stop there, and its socket must stay open until the call ends:
+// closing it hangs up the transferred call.
+func TestTransferredCallKeepsSocketOpen(t *testing.T) {
+	errs := make(chan error, 3)
+	hungUp := make(chan bool, 1)
+	f := startCall(t, func(c *Call) {
+		_, err := c.Execute("bridge", "user/1001@x", true)
+		errs <- err
+		hungUp <- c.HungUp()
+		_, err = c.Execute("set", "a=b", true)
+		errs <- err
+		_, err = c.Execute("hangup", "", false)
+		errs <- err
+		c.HandOff("transfer", "1003 XML x")
+		c.Close()
+	})
+	_, hdr := f.readCommand()
+	f.reply()
+	// The transfer that brought the call here isn't a new one.
+	f.event("Event-Name: CHANNEL_BRIDGE", transferSource+": first")
+	f.event("Event-Name: CHANNEL_EXECUTE_COMPLETE", "Application-UUID: "+hdr["event-uuid"], transferSource+": second")
+
+	if err := <-errs; err != nil {
+		t.Fatalf("bridge: %v", err)
+	}
+	if !<-hungUp {
+		t.Error("the call should be over for the module")
+	}
+	for _, app := range []string{"set", "hangup"} {
+		if err := <-errs; err != ErrCallEnded {
+			t.Errorf("%s on a transferred call: %v, want ErrCallEnded", app, err)
+		}
+	}
+
+	f.c.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if b, err := f.r.ReadByte(); err == nil {
+		t.Fatalf("sent %q on a transferred call", b)
+	} else if ne, ok := err.(net.Error); !ok || !ne.Timeout() {
+		t.Fatalf("socket closed while the transferred call was up: %v", err)
+	}
+	f.c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	f.event("Event-Name: CHANNEL_HANGUP_COMPLETE", transferSource+": second")
+	if cmd, _ := f.readCommand(); cmd != "exit" {
+		t.Fatalf("after the hangup: got %q, want exit", cmd)
+	}
+}
+
+// The module's own hand-off closes the socket at once, even when the news
+// of its transfer has already come in.
+func TestHandOffReleasesAtOnce(t *testing.T) {
+	f := startCall(t, func(c *Call) { c.HandOff("transfer", "1003 XML x") })
+	if _, hdr := f.readCommand(); hdr["execute-app-name"] != "transfer" {
+		t.Fatalf("got %v, want the transfer", hdr)
+	}
+	f.event("Event-Name: CHANNEL_CALLSTATE", transferSource+": second")
+	f.reply()
+	f.c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if cmd, _ := f.readCommand(); cmd != "exit" {
+		t.Fatalf("got %q, want exit", cmd)
 	}
 }
