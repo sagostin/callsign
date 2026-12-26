@@ -30,5 +30,4 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 
 ## Known open issues
 
-- Restarting a SIP profile from FreeSWITCH (`sofia profile internal restart`) once left it stopped on the test stack because the port was still held. Restarts through the API worked throughout later testing, but this needs a deliberate check before the UI's restart button is trusted.
 - Emergency numbers are one list for every country, and incoming caller IDs aren't rewritten to E.164 yet.

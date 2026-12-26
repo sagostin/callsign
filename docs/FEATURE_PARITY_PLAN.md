@@ -890,7 +890,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > **Left open in this step:**
    > - Per-profile keys.
    > - ~~Directory~~, ~~email templates~~ (both done 2026-12-22), fax receive, backups.
-   > - Restarting a SIP profile from FreeSWITCH (`sofia profile internal restart`) left it stopped on the test stack, because the port was still held. This needs a look before the UI's profile-restart button is trusted.
+   > - ~~Restarting a SIP profile from FreeSWITCH (`sofia profile internal restart`) left it stopped on the test stack, because the port was still held. This needs a look before the UI's profile-restart button is trusted.~~ **Fixed (2026-12-25).** FreeSWITCH lists a started profile only once it has bound its ports, tries 3 times 5 seconds apart, then gives up silently, and answers "started successfully" regardless. The restart button and profile saves now stop the profile, wait until it has gone, start it, wait up to 15 seconds for it to appear and start it again if it doesn't (3 starts at most). The restart button reports the outcome. Checked live by holding the profile's port from another process for 9 and 20 seconds, with a double click, and straight after another restart.
 9. **Integrations, messaging and speech** — designs: `INTEGRATIONS_DESIGN.md` §10, `MESSAGING_CONNECTORS_DESIGN.md` §6, `SPEECH_PROVIDERS_DESIGN.md` §9. ✔ The two security fixes are done (2026-12-21; details in `INTEGRATIONS_DESIGN.md` §10 step 1). What they were:
    - Add an egress/SSRF guard to `webhook.call`.
    - Decide whether voicemail is the extension's own phone from the SIP auth identity, not from `Caller-Caller-Id-Number`.

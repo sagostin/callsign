@@ -11,14 +11,52 @@ type fsRecorder struct {
 	mu   sync.Mutex
 	cmds []string
 	gone map[string]int // gateway -> status polls until "Invalid Gateway"
+
+	profiles   map[string]bool // listed by "sofia status"
+	slowStop   map[string]int  // profile -> status polls it stays listed after a stop
+	failStarts map[string]int  // profile -> starts that fail to bind (never listed)
 }
 
 func withFakeFS(t *testing.T) *fsRecorder {
-	r := &fsRecorder{gone: map[string]int{}}
+	r := &fsRecorder{gone: map[string]int{}, profiles: map[string]bool{}, slowStop: map[string]int{}, failStarts: map[string]int{}}
 	origAPI, origConn := fsAPIFunc, fsConnected
+	origPoll, origStop, origBind := profilePollInterval, profileStopWait, profileBindWindow
+	profilePollInterval, profileStopWait, profileBindWindow = time.Millisecond, 200*time.Millisecond, 20*time.Millisecond
 	fsAPIFunc = func(_ *Handler, cmd string) (string, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
+		if cmd == "sofia status" {
+			out := "Name\tType\tData\tState\n"
+			for name, listed := range r.profiles {
+				if !listed {
+					continue
+				}
+				out += "  " + name + "\tprofile\tsip:mod_sofia@10.0.0.1:5060\tRUNNING (0)\n"
+				if r.slowStop[name] < 0 { // stopping: listed for a few more polls
+					if r.slowStop[name]++; r.slowStop[name] == 0 {
+						r.profiles[name] = false
+					}
+				}
+			}
+			return out + "1 profile\n", nil
+		}
+		if name, ok := strings.CutPrefix(cmd, "sofia profile "); ok {
+			name, verb, _ := strings.Cut(name, " ")
+			switch verb {
+			case "stop":
+				if n := r.slowStop[name]; n > 0 {
+					r.slowStop[name] = -n
+				} else {
+					r.profiles[name] = false
+				}
+			case "start":
+				if r.failStarts[name] > 0 {
+					r.failStarts[name]--
+				} else {
+					r.profiles[name] = true
+				}
+			}
+		}
 		if strings.HasPrefix(cmd, "sofia status gateway ") {
 			name := strings.TrimPrefix(cmd, "sofia status gateway ")
 			if r.gone[name] > 0 {
@@ -31,7 +69,11 @@ func withFakeFS(t *testing.T) *fsRecorder {
 		return "+OK\n", nil
 	}
 	fsConnected = func(*Handler) bool { return true }
-	t.Cleanup(func() { fsAPIFunc, fsConnected = origAPI, origConn })
+	t.Cleanup(func() {
+		fsAPIFunc, fsConnected = origAPI, origConn
+		profilePollInterval, profileStopWait, profileBindWindow = origPoll, origStop, origBind
+	})
+	t.Cleanup(profileChanges.Wait) // runs first: changes finish against the fake
 	return r
 }
 
@@ -158,5 +200,60 @@ func TestSofiaTooYoungMessage(t *testing.T) {
 	}
 	if sofiaTooYoungRe.MatchString("stopping: office") {
 		t.Error("matched a normal stop reply")
+	}
+}
+
+func TestProfileRestart(t *testing.T) {
+	cases := []struct {
+		name               string
+		running            bool
+		slowStop, badBinds int
+		want               []string
+		wantErr            bool
+	}{
+		{"running", true, 0, 0, []string{"sofia profile office stop", "reloadxml", "sofia profile office start"}, false},
+		{"slow to stop", true, 4, 0, []string{"sofia profile office stop", "reloadxml", "sofia profile office start"}, false},
+		{"ports still in use once", true, 0, 1, []string{"sofia profile office stop", "reloadxml", "sofia profile office start", "sofia profile office start"}, false},
+		{"ports never free", true, 0, 9, []string{"sofia profile office stop", "reloadxml", "sofia profile office start", "sofia profile office start", "sofia profile office start"}, true},
+		{"stopped", false, 0, 0, []string{"reloadxml", "sofia profile office start"}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := withFakeFS(t)
+			r.profiles["office"] = c.running
+			r.slowStop["office"] = c.slowStop
+			r.failStarts["office"] = c.badBinds
+			err := (&Handler{}).restartProfile("office")
+			if (err != nil) != c.wantErr {
+				t.Fatalf("err = %v, want error %v", err, c.wantErr)
+			}
+			eq(t, r.wait(t, len(c.want)), c.want)
+			if r.profiles["office"] == c.wantErr {
+				t.Fatalf("profile listed = %v at the end", r.profiles["office"])
+			}
+		})
+	}
+}
+
+// A profile renamed onto the same ports is started only once the old one
+// has gone.
+func TestProfileRenameWaitsForOldProfile(t *testing.T) {
+	r := withFakeFS(t)
+	r.profiles["office"] = true
+	r.slowStop["office"] = 3
+	(&Handler{}).applyProfileChange(&profileRef{"office", true}, &profileRef{"branch", true})
+	eq(t, r.wait(t, 3), []string{"sofia profile office stop", "reloadxml", "sofia profile branch start"})
+	deadline := time.Now().Add(time.Second)
+	for {
+		r.mu.Lock()
+		done := r.profiles["branch"] && !r.profiles["office"]
+		r.mu.Unlock()
+		if done {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("branch not running, or office still listed")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

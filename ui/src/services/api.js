@@ -947,7 +947,8 @@ export const systemAPI = {
     getSofiaProfileRegistrations: (name) => api.get(`/system/sofia/profiles/${name}/registrations`),
     getSofiaProfileGateways: (name) => api.get(`/system/sofia/profiles/${name}/gateways`),
     // The API requires confirm=true: a restart drops the profile's calls
-    restartSofiaProfile: (name) => api.post(`/system/sofia/profiles/${encodeURIComponent(name)}/restart?confirm=true`),
+    // Waits for the profile to stop and start again: up to about a minute
+    restartSofiaProfile: (name) => api.post(`/system/sofia/profiles/${encodeURIComponent(name)}/restart?confirm=true`, null, { timeout: 90000 }),
     startSofiaProfile: (name) => api.post(`/system/sofia/profiles/${name}/start`),
     stopSofiaProfile: (name) => api.post(`/system/sofia/profiles/${name}/stop`),
     reloadSofiaXML: () => api.post('/system/sofia/reload-xml'),
