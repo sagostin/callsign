@@ -232,7 +232,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Device line keys / BLF keys | Lines & Keys editor | ✅ | BLF keys watch an extension, a park slot, DND, forward or a call flow, and the lamps follow (step 8). Per-profile keys are still missing |
 | Softphone / apps per extension | `softphone` module + extension switch | ✅ | Built (2.5): apps ring with the extension, can be turned off per extension or tenant |
 | Contacts / phonebook | Contacts | ✅ | Lookup by phone number works (2026-12-24) |
-| WebRTC softphone | Softphone | 🟡 | Live recording control exists |
+| WebRTC softphone | Softphone | 🟡 | Live recording control exists. Attended transfers place a second call, then join the two (2026-12-25) |
 | Firmware | FirmwareUpdates | 🔲 | No push |
 
 ### System and administration
