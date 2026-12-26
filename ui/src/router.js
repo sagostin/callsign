@@ -101,8 +101,6 @@ const routes = [
       { path: 'gateways', redirect: '/admin/trunks' }, // legacy redirect
 
       { path: 'call-block', component: () => import('./views/admin/CallBlock.vue'), name: 'CallBlock' },
-      { path: 'call-block/new', component: () => import('./views/admin/CallBlockForm.vue'), name: 'CallBlockFormNew' },
-      { path: 'call-block/:id', component: () => import('./views/admin/CallBlockForm.vue'), name: 'CallBlockFormEdit' },
 
       { path: 'call-broadcast', component: () => import('./views/admin/CallBroadcast.vue'), name: 'CallBroadcast' },
       { path: 'call-broadcast/new', component: () => import('./views/admin/CallBroadcastForm.vue'), name: 'CallBroadcastFormNew' },

@@ -2,6 +2,7 @@ package freeswitch
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,7 +20,19 @@ func (h *FSHandler) recordCallJourney(rec *models.CallRecord, x *XMLCDRData) {
 		return
 	}
 	name := func(number string) string { return models.DialTargetLabel(h.DB, rec.TenantID, number) }
-	models.SaveCallSteps(h.DB, cdrJourneySteps(rec, x, name)...)
+	steps := cdrJourneySteps(rec, x, name)
+	if id := parseInt(x.Variables.CallBlock); id > 0 && len(steps) > 0 {
+		label := "a rule since deleted"
+		var block models.CallBlock
+		if h.DB.Where("id = ? AND tenant_id = ?", id, rec.TenantID).First(&block).Error == nil {
+			label = block.Label()
+		}
+		s := models.NewCallStep(rec.TenantID, rec.UUID.String(), models.StepBlocked, "Stopped by call block", label)
+		s.FromSwitch = true
+		s.At = steps[len(steps)-1].At // just before the end
+		steps = slices.Insert(steps, len(steps)-1, s)
+	}
+	models.SaveCallSteps(h.DB, steps...)
 }
 
 // cdrJourneySteps builds those steps. name names a dialled number ("" if

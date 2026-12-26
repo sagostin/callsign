@@ -376,7 +376,14 @@ Default outbound routes are seeded on first boot:
 
 ![Call block](screenshots/tenant-call-block.png)
 
-Block specific caller IDs or patterns from reaching the system.
+Refuse calls from numbers you don't want, and stop calls to numbers nobody should dial. Managed at **Admin → Call Block**.
+
+- **Match**: one number, every number starting a certain way (`+1900`), callers without a number, or a regular expression.
+- **Stop calls**: from the number, to it, or both. Rules for outgoing calls also apply to forwards and faxes. They never stop calls to extensions or emergency numbers.
+- **The caller gets**: call declined, or busy.
+- **Import** takes a list, one number per line. End a line with `*` to block every number that starts that way.
+
+Each rule shows how many calls it has stopped, and a blocked call's journey names the rule.
 
 ---
 

@@ -160,6 +160,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | POST | `/api/routing/outbound/reorder` | Reorder outbound routes |
 | POST | `/api/routing/outbound/defaults` | Create default US/CAN routes |
 | CRUD | `/api/routing/blocks[/:id]` | Call block management |
+| POST | `/api/routing/blocks/import` | Block a list of numbers; returns the ones it skipped and why |
 | GET | `/api/routing/debug` | Dialplan debug tool |
 | GET | `/api/call-map` | The tenant's call routing as a graph (`nodes`, `edges`, `entries`, `unreached`), worked out from its numbers, time conditions, call flows, IVR menus, ring groups, queues and extensions. Drawn by the Call Flows page |
 

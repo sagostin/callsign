@@ -325,6 +325,11 @@ func (s *Service) bridgeOut(conn *esl.Call, ev *eventsocket.Event) {
 	}
 	p, err := models.PickOutboundRoute(db, tenant.ID, dest, ev.Get("Variable_toll_allow"))
 	switch {
+	case errors.Is(err, models.ErrNumberBlocked):
+		models.CountCallBlock(db, tenant.ID, p.Block.ID, time.Now())
+		models.LogCallStep(db, tenant.ID, callUUID, models.StepBlocked, "Stopped by call block", p.Block.Label())
+		conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)
+		return
 	case errors.Is(err, models.ErrNumberBarred):
 		models.LogCallStep(db, tenant.ID, callUUID, models.StepBlocked, "Not allowed to call "+p.Number, "the fax line's call permissions")
 		conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)

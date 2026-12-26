@@ -186,7 +186,7 @@ func TollAllowCondition(routeClass string, emergency bool) string {
 }
 
 var (
-	externalNumberRE     = regexp.MustCompile(`^\+?\d{7,}$`)
+	externalNumberRE     = regexp.MustCompile(OutsideNumberExpression)
 	internationalClassRE = regexp.MustCompile(`(^|,)\s*(all|international)\s*(,|$)`)
 )
 

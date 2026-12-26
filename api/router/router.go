@@ -638,6 +638,7 @@ func (r *Router) Init() {
 	// Call Blocks
 	routing.Get("/blocks", r.Handler.ListCallBlocks)
 	routing.Post("/blocks", r.Handler.CreateCallBlock)
+	routing.Post("/blocks/import", r.Handler.ImportCallBlocks)
 	routing.Put("/blocks/:id", r.Handler.UpdateCallBlock)
 	routing.Delete("/blocks/:id", r.Handler.DeleteCallBlock)
 

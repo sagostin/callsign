@@ -131,29 +131,7 @@ func (h *FSHandler) lookupInboundNumber(number string) *models.Destination {
 	return nil
 }
 
-// callBlockExpression turns a call block into a caller_id_number regex, or ""
-// if it can't be expressed.
-func callBlockExpression(block *models.CallBlock) string {
-	num := strings.TrimPrefix(strings.TrimSpace(block.Number), "+")
-	switch block.MatchType {
-	case "regex":
-		if _, err := regexp.Compile(block.Number); err != nil {
-			return ""
-		}
-		return block.Number
-	case "prefix":
-		if num == "" {
-			return ""
-		}
-		return `^\+?` + regexp.QuoteMeta(num)
-	default: // exact
-		if num == "" {
-			return ""
-		}
-		return `^\+?` + regexp.QuoteMeta(num) + `$`
-	}
-}
-
+// callBlockResponse is how a blocked call is refused.
 func callBlockResponse(block *models.CallBlock) (string, string) {
 	switch block.Action {
 	case "busy":
@@ -163,6 +141,34 @@ func callBlockResponse(block *models.CallBlock) (string, string) {
 	default: // reject
 		return "respond", "603 Decline"
 	}
+}
+
+// outboundCallBlocks refuses calls to numbers the tenant has blocked,
+// whatever route would carry them. Numbers are E.164 by now
+// (numberTranslation). Call control checks the calls it places itself
+// (models.PickOutboundRoute).
+func (h *FSHandler) outboundCallBlocks(domain string) string {
+	var tenant models.Tenant
+	if domain == "" || h.DB.Select("id").Where("domain = ?", domain).First(&tenant).Error != nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, block := range models.CallBlocks(h.DB, tenant.ID, models.BlockOutbound) {
+		expr := block.CalledExpression()
+		if expr == "" {
+			continue
+		}
+		app, data := callBlockResponse(&block)
+		fmt.Fprintf(&b, `      <extension name="call_block_out_%d">
+        <condition field="destination_number" expression="%s"/>
+        <condition field="destination_number" expression="%s">
+          <action application="set" data="%s=%d"/>
+          <action application="%s" data="%s"/>
+        </condition>
+      </extension>
+`, block.ID, xmlEscape(models.OutsideNumberExpression), xmlEscape(expr), models.CallBlockVar, block.ID, app, xmlEscape(data))
+	}
+	return b.String()
 }
 
 // buildMultiDialplan gets all dialplans for a context including feature codes
@@ -188,6 +194,7 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 		}
 		country := models.TenantCountryByDomain(h.DB, domain)
 		b.WriteString(numberTranslation(country, req.Context))
+		b.WriteString(h.outboundCallBlocks(domain))
 		b.WriteString(callClassGuard(country))
 		b.WriteString(callerIDStep())
 	}
@@ -337,10 +344,10 @@ func (h *FSHandler) buildDestinationXML(dest *models.Destination, tenant *models
 
 	// Call blocks: one extension each, matched on the caller. FreeSWITCH
 	// stops at the first extension whose conditions all match.
-	var blocks []models.CallBlock
-	h.DB.Where("tenant_id = ? AND enabled = ?", tenant.ID, true).Order("id").Find(&blocks)
+	country := models.TenantCountry(h.DB, tenant.ID)
+	blocks := models.CallBlocks(h.DB, tenant.ID, models.BlockInbound)
 	for i := range blocks {
-		expr := callBlockExpression(&blocks[i])
+		expr := blocks[i].CallerExpression(country)
 		if expr == "" {
 			continue
 		}
@@ -348,7 +355,12 @@ func (h *FSHandler) buildDestinationXML(dest *models.Destination, tenant *models
 		w(`      <extension name="call_block_%d">`, blocks[i].ID)
 		w(`        <condition field="destination_number" expression="^%s$"/>`, xmlEscape(dialed))
 		w(`        <condition field="caller_id_number" expression="%s">`, xmlEscape(expr))
-		w(`          <action application="log" data="NOTICE Call block %d matched caller ${caller_id_number}"/>`, blocks[i].ID)
+		// So the call record is the tenant's and names the rule.
+		w(`          <action application="set" data="domain_name=%s"/>`, xmlEscape(tenant.Domain))
+		w(`          <action application="set" data="tenant_id=%d"/>`, tenant.ID)
+		w(`          <action application="set" data="call_direction=inbound"/>`)
+		w(`          <action application="set" data="inbound_number=%s"/>`, xmlEscape(dest.DestinationNumber))
+		w(`          <action application="set" data="%s=%d"/>`, models.CallBlockVar, blocks[i].ID)
 		w(`          <action application="%s" data="%s"/>`, app, xmlEscape(data))
 		w(`        </condition>`)
 		w(`      </extension>`)

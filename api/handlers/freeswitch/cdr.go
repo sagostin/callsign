@@ -95,7 +95,9 @@ type XMLVariables struct {
 	AccountCode      string `xml:"accountcode"`
 	HoldAccumSeconds string `xml:"hold_accum_seconds"`
 	CallcenterQueue  string `xml:"cc_queue"`
-	SIPResponseCode  string `xml:"sip_term_status"`
+	// The call block rule that refused the call (models.CallBlockVar).
+	CallBlock       string `xml:"callsign_call_block"`
+	SIPResponseCode string `xml:"sip_term_status"`
 	// Who ended the call: recv_bye (the caller), send_bye, recv_cancel...
 	HangupDisposition string `xml:"sip_hangup_disposition"`
 
@@ -189,6 +191,9 @@ func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
 	}).Info("CDR: received and stored")
 
 	completeCallRecordings(h.DB, record)
+	if id := parseInt(xmlCDR.Variables.CallBlock); id > 0 && record.TenantID != 0 {
+		models.CountCallBlock(h.DB, record.TenantID, uint(id), record.StartTime)
+	}
 	h.recordCallJourney(record, xmlCDR)
 	publishCDR(h.DB, record)
 	// The first leg of a call placed on request closes the request.
