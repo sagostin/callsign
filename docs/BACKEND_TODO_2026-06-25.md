@@ -4,7 +4,7 @@
 >
 > **Last Audit:** 2026-06-25  
 > **Scope:** `api/handlers/`, `api/services/`, `api/middleware/`, `api/router/`  
-> **Related:** `docs/GAP_STATUS.md` (call routing gaps), `ROADMAP.md` (phase plan)
+> **Related:** `docs/FEATURE_PARITY_PLAN.md` (current status; `docs/old/GAP_STATUS_2026-04.md` is the old gap list), `ROADMAP.md`
 
 ---
 
