@@ -1,451 +1,273 @@
 package handlers
 
 import (
-	"bufio"
-	"callsign/models"
 	"encoding/json"
-	"errors"
-	"os"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
 
-	"callsign/config"
 	"callsign/middleware"
-	"callsign/services/esl"
+	"callsign/models"
+	"callsign/services/logstream"
 
-	"github.com/fiorix/go-eventsocket/eventsocket"
 	"github.com/gofiber/fiber/v2"
 	fiberws "github.com/gofiber/websocket/v2"
-	log "github.com/sirupsen/logrus"
 )
 
-// ConsoleMessage represents a message to/from the console WebSocket
-type ConsoleMessage struct {
-	Type      string `json:"type"`  // "auth", "log", "command", "response", "error", "status"
-	Level     string `json:"level"` // DEBUG, INFO, WARNING, ERROR
-	Timestamp string `json:"timestamp"`
-	Module    string `json:"module"`
-	Message   string `json:"message"`
-	Command   string `json:"command"`
-	Body      string `json:"body"`
-	Token     string `json:"token,omitempty"` // For auth message
+// The System Logs page: FreeSWITCH's and this API's log lines as they
+// come, and a box for FreeSWITCH commands. System admins only.
+
+// Limits on a console connection.
+const (
+	consoleAuthWait    = 10 * time.Second
+	consoleIdle        = 60 * time.Second
+	consolePing        = 25 * time.Second
+	consoleCommandTime = 30 * time.Second
+	consoleHistory     = 1000 // lines sent on connecting
+	consoleBatch       = 200  // lines sent at once
+)
+
+// consoleIn is what a page sends.
+type consoleIn struct {
+	Type    string `json:"type"` // auth, command, debug
+	Token   string `json:"token"`
+	Command string `json:"command"`
+	On      bool   `json:"on"`
 }
 
-// ConsoleClient represents a connected WebSocket client
-type ConsoleClient struct {
-	conn          *fiberws.Conn
-	send          chan ConsoleMessage
-	manager       *ConsoleManager
-	authenticated bool
-	session       string
-	mu            sync.Mutex
+// consoleOut is what a page gets.
+type consoleOut struct {
+	Type      string            `json:"type"` // auth_success, auth_error, status, lines, response, error
+	Message   string            `json:"message,omitempty"`
+	Command   string            `json:"command,omitempty"`
+	Body      string            `json:"body,omitempty"`
+	Lines     []logstream.Entry `json:"lines,omitempty"`
+	Connected *bool             `json:"connected,omitempty"` // whether FreeSWITCH's log is streaming
 }
 
-// ConsoleManager manages WebSocket connections for the FS console
-type ConsoleManager struct {
-	clients    map[*ConsoleClient]bool
-	broadcast  chan ConsoleMessage
-	register   chan *ConsoleClient
-	unregister chan *ConsoleClient
-	eslManager *esl.Manager
-	config     *config.Config
-	mu         sync.RWMutex
-	verify     func(string) (*middleware.Claims, error)
+// Console serves the System Logs page.
+type Console struct {
+	Buffer *logstream.Buffer
+	Switch *logstream.Switch
+
+	mu    sync.Mutex
+	conns map[*fiberws.Conn]string // session each open console belongs to
 }
 
-// NewConsoleManager creates a new console manager
-func NewConsoleManager(eslManager *esl.Manager, cfg *config.Config) *ConsoleManager {
-	return &ConsoleManager{
-		clients:    make(map[*ConsoleClient]bool),
-		broadcast:  make(chan ConsoleMessage, 100),
-		register:   make(chan *ConsoleClient),
-		unregister: make(chan *ConsoleClient),
-		eslManager: eslManager,
-		config:     cfg,
-	}
+// NewConsole returns a console over the given lines.
+func NewConsole(b *logstream.Buffer, s *logstream.Switch) *Console {
+	c := &Console{Buffer: b, Switch: s, conns: map[*fiberws.Conn]string{}}
+	models.OnSessionsRevoked(c.endSessions)
+	return c
 }
 
-// Run starts the console manager
-func (m *ConsoleManager) Run() {
-	for {
-		select {
-		case client := <-m.register:
-			m.mu.Lock()
-			m.clients[client] = true
-			m.mu.Unlock()
-			log.Infof("Console client connected (pending auth). Total: %d", len(m.clients))
+// SetConsole sets the System Logs console.
+func (h *Handler) SetConsole(c *Console) { h.Console = c }
 
-		case client := <-m.unregister:
-			m.mu.Lock()
-			if _, ok := m.clients[client]; ok {
-				delete(m.clients, client)
-				close(client.send)
-			}
-			m.mu.Unlock()
-			log.Infof("Console client disconnected. Total: %d", len(m.clients))
-
-		case msg := <-m.broadcast:
-			m.mu.RLock()
-			for client := range m.clients {
-				// Only send to authenticated clients
-				if !client.authenticated {
-					continue
-				}
-				select {
-				case client.send <- msg:
-				default:
-					close(client.send)
-					delete(m.clients, client)
-				}
-			}
-			m.mu.RUnlock()
-		}
-	}
-}
-
-// Broadcast sends a message to all connected authenticated clients
-func (m *ConsoleManager) Broadcast(msg ConsoleMessage) {
-	select {
-	case m.broadcast <- msg:
-	default:
-		log.Warn("Console broadcast channel full")
-	}
-}
-
-// ExecuteCommand executes a FreeSWITCH API command
-func (m *ConsoleManager) ExecuteCommand(command string) (string, error) {
-	if m.eslManager == nil || !m.eslManager.IsConnected() {
-		return "", nil
-	}
-	return m.eslManager.API(command)
-}
-
-// ValidateToken validates a JWT token and returns claims
-func (m *ConsoleManager) ValidateToken(tokenString string) (*middleware.Claims, error) {
-	if m.verify == nil {
-		return nil, errors.New("no token check configured")
-	}
-	return m.verify(tokenString)
-}
-
-// SetVerifier makes the console check tokens with verify, and close a
-// connection when its session ends.
-func (m *ConsoleManager) SetVerifier(verify func(string) (*middleware.Claims, error)) {
-	m.verify = verify
-	models.OnSessionsRevoked(func(keys []string) {
-		ended := map[string]bool{}
+// endSessions closes the consoles of sessions that just ended.
+func (c *Console) endSessions(keys []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for conn, session := range c.conns {
 		for _, k := range keys {
-			ended[k] = true
-		}
-		m.mu.RLock()
-		defer m.mu.RUnlock()
-		for c := range m.clients {
-			c.mu.Lock()
-			gone := c.session != "" && ended[c.session]
-			c.mu.Unlock()
-			if gone {
-				c.conn.Close()
+			if session != "" && session == k {
+				conn.Close()
 			}
 		}
+	}
+}
+
+// GetSystemLogs returns the latest log lines: ?source, ?level (this and
+// worse), ?search, ?limit.
+func (h *Handler) GetSystemLogs(c *fiber.Ctx) error {
+	if h.Console == nil {
+		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Logs aren't available"})
+	}
+	return c.JSON(fiber.Map{
+		"data": h.Console.Buffer.Find(logstream.Filter{Source: c.Query("source"), Level: c.Query("level"),
+			Search: c.Query("search"), Limit: min(max(c.QueryInt("limit", 500), 1), 5000)}),
+		"freeswitch_connected": h.Console.Switch.Connected(),
 	})
 }
 
-// FreeSwitchConsoleUpgrade is used as a middleware guard before the WS handler.
-// It checks IsWebSocketUpgrade and rejects non-WS requests.
-func FreeSwitchConsoleUpgrade() fiber.Handler {
-	return func(c *fiber.Ctx) error {
-		if fiberws.IsWebSocketUpgrade(c) {
-			return c.Next()
-		}
+// FreeSwitchConsole is the page's socket. The first message carries the
+// token, so it never shows in a URL.
+func (h *Handler) FreeSwitchConsole(c *fiber.Ctx) error {
+	if !fiberws.IsWebSocketUpgrade(c) {
 		return c.Status(fiber.StatusUpgradeRequired).JSON(fiber.Map{"error": "WebSocket upgrade required"})
 	}
+	if h.Console == nil {
+		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Logs aren't available"})
+	}
+	// Copies: the socket outlives the request they point into.
+	ip, agent := strings.Clone(c.IP()), strings.Clone(c.Get("User-Agent"))
+	return fiberws.New(func(conn *fiberws.Conn) { h.serveConsole(conn, ip, agent) })(c)
 }
 
-// FreeSwitchConsole handles WebSocket connections for live FS console
-// Auth is done via first message after connection (not query param)
-func (h *Handler) FreeSwitchConsole(c *fiber.Ctx) error {
-	return fiberws.New(func(conn *fiberws.Conn) {
-		// Create console manager if not exists
-		if h.ConsoleManager == nil {
-			h.ConsoleManager = NewConsoleManager(h.ESLManager, h.Config)
-			h.ConsoleManager.SetVerifier(h.Auth.VerifyToken)
-			go h.ConsoleManager.Run()
-			go h.startLogStreaming()
-		}
+func (h *Handler) serveConsole(conn *fiberws.Conn, ip, agent string) {
+	con := h.Console
+	defer conn.Close()
+	conn.SetReadLimit(16 << 10) // a token with its claims, or a command
 
-		client := &ConsoleClient{
-			conn:          conn,
-			send:          make(chan ConsoleMessage, 256),
-			manager:       h.ConsoleManager,
-			authenticated: false,
-		}
-
-		h.ConsoleManager.register <- client
-
-		// Send auth required message
-		authMsg := ConsoleMessage{
-			Type:      "auth_required",
-			Timestamp: time.Now().Format(time.RFC3339),
-			Message:   "Send auth message with token to authenticate",
-		}
-		data, _ := json.Marshal(authMsg)
-		conn.WriteMessage(fiberws.TextMessage, data)
-
-		// Start read/write goroutines
-		done := make(chan struct{})
-		go func() {
-			client.writePump()
-			close(done)
-		}()
-		client.readPump()
-		<-done
-	})(c)
-}
-
-// startLogStreaming subscribes to FS log events and broadcasts them
-// Always streams from log file for text logs, uses ESL for events
-func (h *Handler) startLogStreaming() {
-	// Always tail the log file for text logs
-	go h.tailLogFile("/var/log/freeswitch/freeswitch.log")
-
-	// Stream channel events through the ESL event processor (the client's
-	// event channel has a single reader, so reading it here would steal
-	// events from session tracking and BLF).
-	if h.ESLManager == nil || h.ESLManager.Processor == nil {
+	claims, refused := h.consoleAuth(conn)
+	if refused != "" {
+		writeConsole(conn, consoleOut{Type: "auth_error", Message: refused})
 		return
 	}
-	if err := h.ESLManager.SubscribeEvents("CHANNEL_CREATE", "CHANNEL_DESTROY"); err != nil {
-		// Not connected yet: the subscription is restored on connect
-		log.Debugf("Console ESL subscribe deferred: %v", err)
+	con.mu.Lock()
+	con.conns[conn] = claims.SessionID
+	con.mu.Unlock()
+	defer func() {
+		con.mu.Lock()
+		delete(con.conns, conn)
+		con.mu.Unlock()
+	}()
+	h.logInfo("CONSOLE", "Opened by "+claims.Username, map[string]interface{}{"ip": ip})
+
+	// One goroutine writes; this one reads.
+	history, lines, stop := con.Buffer.Subscribe(4096)
+	defer stop()
+	if len(history) > consoleHistory {
+		history = history[len(history)-consoleHistory:]
 	}
-	h.ESLManager.Processor.On("CHANNEL_CREATE", func(ev *eventsocket.Event, _ *esl.CallSession) {
-		h.broadcastChannelEvent("Channel created: " + ev.Get("Unique-Id") + " " + ev.Get("Caller-Caller-Id-Number"))
-	})
-	h.ESLManager.Processor.On("CHANNEL_DESTROY", func(ev *eventsocket.Event, _ *esl.CallSession) {
-		h.broadcastChannelEvent("Channel destroyed: " + ev.Get("Unique-Id"))
-	})
-	log.Info("Started FreeSWITCH event streaming via ESL")
+	replies := make(chan consoleOut)
+	gone, written := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(written)
+		defer conn.Close() // ends the read below
+		con.write(conn, history, lines, replies, gone)
+	}()
+	defer func() { close(gone); <-written }()
+
+	var debugOff func()
+	defer func() {
+		if debugOff != nil {
+			debugOff()
+		}
+	}()
+	alive := func(string) error { return conn.SetReadDeadline(time.Now().Add(consoleIdle)) }
+	alive("")
+	conn.SetPongHandler(alive)
+	for {
+		_, raw, err := conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		alive("")
+		var in consoleIn
+		if json.Unmarshal(raw, &in) != nil {
+			continue
+		}
+		switch in.Type {
+		case "debug":
+			if in.On && debugOff == nil {
+				debugOff = con.Switch.WantDebug()
+			} else if !in.On && debugOff != nil {
+				debugOff()
+				debugOff = nil
+			}
+		case "command":
+			out := h.consoleCommand(claims, strings.TrimSpace(in.Command), ip, agent)
+			select {
+			case replies <- out:
+			case <-written:
+				return
+			}
+		}
+	}
 }
 
-func (h *Handler) broadcastChannelEvent(message string) {
-	if h.ConsoleManager == nil {
-		return
+// consoleAuth reads the first message; refused says why it isn't enough.
+func (h *Handler) consoleAuth(conn *fiberws.Conn) (claims *middleware.Claims, refused string) {
+	conn.SetReadDeadline(time.Now().Add(consoleAuthWait))
+	_, raw, err := conn.ReadMessage()
+	var in consoleIn
+	if err != nil || json.Unmarshal(raw, &in) != nil || in.Type != "auth" || h.Auth == nil {
+		return nil, "Sign in first"
 	}
-	h.ConsoleManager.Broadcast(ConsoleMessage{
-		Timestamp: time.Now().Format(time.RFC3339),
-		Type:      "log",
-		Level:     "INFO",
-		Module:    "channel",
-		Message:   message,
-	})
-}
-
-// tailLogFile reads new lines from the FreeSWITCH log file and broadcasts them
-func (h *Handler) tailLogFile(path string) {
-	file, err := os.Open(path)
+	claims, err = h.Auth.VerifyToken(in.Token)
 	if err != nil {
-		log.Warnf("Could not open log file %s: %v", path, err)
-		// Broadcast error message
-		if h.ConsoleManager != nil {
-			h.ConsoleManager.Broadcast(ConsoleMessage{
-				Type:      "log",
-				Level:     "WARNING",
-				Timestamp: time.Now().Format(time.RFC3339),
-				Module:    "logtail",
-				Message:   "Log file not available: " + path,
-			})
-		}
+		return nil, "Your session has ended. Sign in again."
+	}
+	if claims.Role != models.RoleSystemAdmin {
+		return nil, "Only system admins can see the logs"
+	}
+	return claims, ""
+}
+
+func writeConsole(conn *fiberws.Conn, out consoleOut) error {
+	b, err := json.Marshal(out)
+	if err != nil {
+		return err
+	}
+	conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	return conn.WriteMessage(fiberws.TextMessage, b)
+}
+
+// write sends the history, then new lines, replies and the state of
+// FreeSWITCH's log until gone closes or the page stops reading.
+func (c *Console) write(conn *fiberws.Conn, history []logstream.Entry, lines <-chan logstream.Entry, replies <-chan consoleOut, gone <-chan struct{}) {
+	up := c.Switch.Connected()
+	if writeConsole(conn, consoleOut{Type: "auth_success", Connected: &up, Lines: history}) != nil {
 		return
 	}
-	defer file.Close()
-
-	// Seek to end of file
-	file.Seek(0, 2)
-
-	reader := bufio.NewReader(file)
-	log.Infof("Started tailing log file: %s", path)
-
-	if h.ConsoleManager != nil {
-		h.ConsoleManager.Broadcast(ConsoleMessage{
-			Type:      "log",
-			Level:     "INFO",
-			Timestamp: time.Now().Format(time.RFC3339),
-			Module:    "logtail",
-			Message:   "Started streaming from " + path,
-		})
-	}
-
+	ping, state := time.NewTicker(consolePing), time.NewTicker(time.Second)
+	defer ping.Stop()
+	defer state.Stop()
 	for {
-		line, err := reader.ReadString('\n')
-		if err != nil {
-			time.Sleep(100 * time.Millisecond)
-			continue
-		}
-
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-
-		// Parse log level from FreeSWITCH log format
-		level := "INFO"
-		if strings.Contains(line, "[DEBUG]") {
-			level = "DEBUG"
-		} else if strings.Contains(line, "[INFO]") {
-			level = "INFO"
-		} else if strings.Contains(line, "[NOTICE]") {
-			level = "NOTICE"
-		} else if strings.Contains(line, "[WARNING]") || strings.Contains(line, "[WARN]") {
-			level = "WARNING"
-		} else if strings.Contains(line, "[ERR]") || strings.Contains(line, "[ERROR]") {
-			level = "ERROR"
-		} else if strings.Contains(line, "[CRIT]") || strings.Contains(line, "[ALERT]") {
-			level = "ERROR"
-		}
-
-		if h.ConsoleManager != nil {
-			h.ConsoleManager.Broadcast(ConsoleMessage{
-				Type:      "log",
-				Level:     level,
-				Timestamp: time.Now().Format(time.RFC3339),
-				Module:    "freeswitch",
-				Message:   line,
-			})
-		}
-	}
-}
-
-// writePump pumps messages to the WebSocket connection
-func (c *ConsoleClient) writePump() {
-	ticker := time.NewTicker(30 * time.Second)
-	defer func() {
-		ticker.Stop()
-		c.conn.Close()
-	}()
-
-	for {
+		var err error
 		select {
-		case msg, ok := <-c.send:
-			c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			if !ok {
-				c.conn.WriteMessage(fiberws.CloseMessage, []byte{})
-				return
+		case <-gone:
+			return
+		case e := <-lines:
+			batch := []logstream.Entry{e}
+		more:
+			for len(batch) < consoleBatch {
+				select {
+				case e := <-lines:
+					batch = append(batch, e)
+				default:
+					break more
+				}
 			}
-
-			data, err := json.Marshal(msg)
-			if err != nil {
-				log.Errorf("Failed to marshal message: %v", err)
-				continue
+			err = writeConsole(conn, consoleOut{Type: "lines", Lines: batch})
+		case out := <-replies:
+			err = writeConsole(conn, out)
+		case <-state.C:
+			if now := c.Switch.Connected(); now != up {
+				up = now
+				err = writeConsole(conn, consoleOut{Type: "status", Connected: &now})
 			}
-
-			if err := c.conn.WriteMessage(fiberws.TextMessage, data); err != nil {
-				return
-			}
-
-		case <-ticker.C:
-			c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			if err := c.conn.WriteMessage(fiberws.PingMessage, nil); err != nil {
-				return
-			}
+		case <-ping.C:
+			conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			err = conn.WriteMessage(fiberws.PingMessage, nil)
+		}
+		if err != nil {
+			return
 		}
 	}
 }
 
-// readPump pumps messages from the WebSocket connection
-func (c *ConsoleClient) readPump() {
-	defer func() {
-		c.manager.unregister <- c
-		c.conn.Close()
-	}()
-
-	c.conn.SetReadLimit(4096)
-	c.conn.SetReadDeadline(time.Now().Add(60 * time.Second))
-	c.conn.SetPongHandler(func(string) error {
-		c.conn.SetReadDeadline(time.Now().Add(60 * time.Second))
-		return nil
-	})
-
-	for {
-		_, message, err := c.conn.ReadMessage()
-		if err != nil {
-			if fiberws.IsUnexpectedCloseError(err, fiberws.CloseGoingAway, fiberws.CloseAbnormalClosure) {
-				log.Errorf("WebSocket error: %v", err)
-			}
-			break
-		}
-
-		var msg ConsoleMessage
-		if err := json.Unmarshal(message, &msg); err != nil {
-			log.Warnf("Invalid message: %v", err)
-			continue
-		}
-
-		// Handle authentication
-		if msg.Type == "auth" && msg.Token != "" {
-			claims, err := c.manager.ValidateToken(msg.Token)
-			if err != nil {
-				c.send <- ConsoleMessage{
-					Type:      "auth_error",
-					Timestamp: time.Now().Format(time.RFC3339),
-					Message:   "Invalid or expired token",
-				}
-				c.conn.Close()
-				return
-			}
-
-			if claims.Role != "system_admin" {
-				c.send <- ConsoleMessage{
-					Type:      "auth_error",
-					Timestamp: time.Now().Format(time.RFC3339),
-					Message:   "System admin access required",
-				}
-				c.conn.Close()
-				return
-			}
-
-			c.mu.Lock()
-			c.authenticated = true
-			c.session = claims.SessionID
-			c.mu.Unlock()
-
-			c.send <- ConsoleMessage{
-				Type:      "auth_success",
-				Timestamp: time.Now().Format(time.RFC3339),
-				Message:   "Connected to FreeSWITCH console",
-			}
-			log.Infof("Console client authenticated: %s", claims.Username)
-			continue
-		}
-
-		// Require authentication for all other messages
-		if !c.authenticated {
-			c.send <- ConsoleMessage{
-				Type:      "error",
-				Timestamp: time.Now().Format(time.RFC3339),
-				Message:   "Authentication required",
-			}
-			continue
-		}
-
-		// Handle commands
-		if msg.Type == "command" && msg.Command != "" {
-			result, err := c.manager.ExecuteCommand(msg.Command)
-
-			response := ConsoleMessage{
-				Type:      "response",
-				Timestamp: time.Now().Format(time.RFC3339),
-				Command:   msg.Command,
-			}
-
-			if err != nil {
-				response.Type = "error"
-				response.Message = err.Error()
-			} else {
-				response.Body = result
-			}
-
-			c.send <- response
-		}
+// consoleCommand runs a FreeSWITCH command and records who ran it.
+func (h *Handler) consoleCommand(claims *middleware.Claims, command, ip, agent string) consoleOut {
+	out := consoleOut{Type: "response", Command: command}
+	if command == "" {
+		return out
 	}
+	var err error
+	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
+		out.Type, out.Message = "error", "FreeSWITCH isn't connected"
+	} else if out.Body, err = h.ESLManager.DialAPI(command, consoleCommandTime); err != nil {
+		out.Type, out.Message = "error", err.Error()
+	}
+	meta, _ := json.Marshal(map[string]string{"command": command})
+	entry := models.AuditLog{UserID: claims.UserID, Username: claims.Username, UserRole: string(claims.Role), IPAddress: ip, UserAgent: agent,
+		Action: "console_command", Resource: "freeswitch", Metadata: meta, Success: out.Type != "error", Error: out.Message}
+	if err := h.DB.Create(&entry).Error; err != nil {
+		h.logError("CONSOLE", "Couldn't record a command: "+err.Error(), nil)
+	} else if out.Type == "error" {
+		h.DB.Model(&entry).Update("success", false) // the column's default is true
+	}
+	return out
 }

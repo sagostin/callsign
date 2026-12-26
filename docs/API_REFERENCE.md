@@ -324,7 +324,7 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | GET/PUT | `/api/system/settings` | System settings |
 | GET | `/api/system/status` | System status |
 | GET | `/api/system/stats` | System statistics |
-| GET | `/api/system/logs` | System logs |
+| GET | `/api/system/logs` | The latest log lines, oldest first: `?source=freeswitch\|api`, `?level=` (that level and worse), `?search=`, `?limit=` (500, at most 5000) |
 | GET | `/api/system/xml/debug` | XML debug output |
 | GET | `/api/system/config/files` | Config file browser |
 | GET | `/api/system/config/file` | Read config file |
@@ -374,7 +374,7 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/api/system/console` | JWT (via first message) | FreeSWITCH console WebSocket |
+| GET | `/api/system/console` | JWT (via first message) | System Logs WebSocket: live log lines and FreeSWITCH commands, system admins only |
 | GET | `/api/ws/notifications` | JWT (via first message) | Real-time notification WebSocket |
 | GET | `/api/ws` | JWT | General WebSocket |
 | POST | `/api/webhooks/telnyx/inbound` | Webhook signature | Inbound SMS/MMS webhook |

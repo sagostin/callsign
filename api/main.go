@@ -2,6 +2,7 @@ package main
 
 import (
 	"callsign/config"
+	"callsign/handlers"
 	"callsign/handlers/freeswitch"
 	"callsign/models"
 	"callsign/router"
@@ -25,6 +26,7 @@ import (
 	"callsign/services/fax/render"
 	"callsign/services/livemedia"
 	"callsign/services/logging"
+	"callsign/services/logstream"
 	"callsign/services/security"
 	"callsign/services/speech"
 	"callsign/services/transcription"
@@ -33,6 +35,7 @@ import (
 	"callsign/utils/egress"
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"strconv"
@@ -81,6 +84,9 @@ func main() {
 		},
 	}
 	logManager := logging.NewLogManagerFromConfig(logConfig)
+	// The latest lines, for the System Logs page.
+	logLines := logstream.NewBuffer(5000)
+	log.AddHook(logLines)
 	defer logManager.Close()
 
 	logManager.Info("STARTUP", "Starting CallSign API Server...", nil)
@@ -382,6 +388,8 @@ func main() {
 	live.Speakers = captions.Speakers
 	liveMedia.SetConsumer(live)
 	r.Handler.SetLogManager(logManager)
+	switchLog := &logstream.Switch{Addr: net.JoinHostPort(cfg.FreeSwitchHost, strconv.Itoa(cfg.FreeSwitchPort)), Password: cfg.FreeSwitchPassword, Buffer: logLines}
+	r.Handler.SetConsole(handlers.NewConsole(logLines, switchLog))
 	r.Handler.SetClickHouse(chClient)
 	r.Handler.SetEmailService(emailService)
 	if r.Handler.MsgManager != nil {
@@ -426,6 +434,7 @@ func main() {
 	// Wake-up calls: due calls are rung every few seconds.
 	go (&wakeup.Scheduler{DB: db, Dialer: eslManager}).Run(stopMail)
 	go broadcast.New(db, eslManager).Run(stopMail)
+	go switchLog.Run(stopMail)
 
 	// Event webhooks: the outbox is fanned out and delivered every few seconds.
 	eventsCtx, stopEvents := context.WithCancel(context.Background())

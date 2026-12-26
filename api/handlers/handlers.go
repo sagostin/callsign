@@ -39,7 +39,7 @@ type Handler struct {
 	Config              *config.Config
 	Auth                *middleware.AuthMiddleware
 	ESLManager          *esl.Manager
-	ConsoleManager      *ConsoleManager
+	Console             *Console
 	NotificationManager *NotificationManager
 	LogManager          *logging.LogManager
 	WSHub               *websocket.Hub
