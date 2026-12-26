@@ -2,6 +2,7 @@ package featurecodes
 
 import (
 	"callsign/models"
+	"callsign/services/broadcast"
 	"callsign/services/callrequest"
 	"callsign/services/esl"
 	"callsign/services/wakeup"
@@ -87,6 +88,14 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	// A message call placed on request.
 	if token := ev.Get("Variable_" + callrequest.Var); token != "" {
 		answerMessageCall(&ExecutionContext{Conn: conn, FeatureCode: &models.FeatureCode{}, Params: models.FeatureParams{},
+			CallerID: callerID, Domain: domain, TenantID: tenantID, UUID: uuid, DB: s.db, Service: s}, token)
+		conn.Execute("hangup", "NORMAL_CLEARING", true)
+		return
+	}
+
+	// A broadcast's recipient answered.
+	if token := ev.Get("Variable_" + broadcast.Var); token != "" {
+		answerBroadcastCall(&ExecutionContext{Conn: conn, FeatureCode: &models.FeatureCode{}, Params: models.FeatureParams{},
 			CallerID: callerID, Domain: domain, TenantID: tenantID, UUID: uuid, DB: s.db, Service: s}, token)
 		conn.Execute("hangup", "NORMAL_CLEARING", true)
 		return

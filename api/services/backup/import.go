@@ -638,6 +638,11 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 					r[c] = nil
 				}
 			}
+			// A broadcast under way or waiting to start would call the same
+			// people from both servers.
+			if st, _ := r["status"].(string); t == "broadcast_campaigns" && (st == "running" || st == "scheduled") {
+				r["status"], r["note"] = "paused", "Paused by the import. Start it here once it's stopped on the old server."
+			}
 			for c, v := range r {
 				r[c] = importValue(v, uuids, pathFix)
 				if secrets[c] {

@@ -1192,9 +1192,12 @@ export const broadcastAPI = {
     create: (data) => api.post('/broadcast', data),
     update: (id, data) => api.put(`/broadcast/${id}`, data),
     delete: (id) => api.delete(`/broadcast/${id}`),
-    start: (id) => api.post(`/broadcast/${id}/start`),
+    start: (id, at) => api.post(`/broadcast/${id}/start`, at ? { at } : {}), // at: a time on the tenant's clock
     stop: (id) => api.post(`/broadcast/${id}/stop`),
-    getStats: (id) => api.get(`/broadcast/${id}/stats`),
+    recipients: (id, params) => api.get(`/broadcast/${id}/recipients`, { params }),
+    listOptOuts: () => api.get('/broadcast/opt-outs'),
+    addOptOuts: (numbers) => api.post('/broadcast/opt-outs', { numbers }),
+    removeOptOut: (id) => api.delete(`/broadcast/opt-outs/${id}`),
 }
 
 // =====================

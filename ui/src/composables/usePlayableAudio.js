@@ -1,0 +1,71 @@
+// The sounds an AudioPicker can offer: the Audio Library, older recordings,
+// the tenant's own sounds and the stock ones. Call it in the page that
+// holds the picker; it provides the lists to it.
+import { provide, reactive } from 'vue'
+import { audioLibraryAPI, recordingsAPI, tenantMediaAPI } from '@/services/api'
+
+const SOUNDS_ROOT = '/usr/share/freeswitch/sounds'
+
+const asList = (v) => (Array.isArray(v) ? v : [])
+
+// The absolute path FreeSWITCH plays for an Audio Library file. The API's
+// playback_path when it sends one, else media_files.path (relative to the
+// sound directory: tenants/<id>/media/<type>/<file>).
+const libraryPath = (f) => f.playback_path || (String(f.path || '').startsWith('/') ? f.path : `${SOUNDS_ROOT}/${f.path}`)
+
+// Sound tree → stock sounds as the channel's sound prefix sees them
+// ("en/us/callie/ivr/8000/ivr-welcome.wav" → "ivr/ivr-welcome.wav"), and
+// the tenant's own uploads outside the Audio Library (custom:<path>).
+function collectSounds(tree) {
+  const system = new Set()
+  const custom = new Set()
+  const walk = (nodes) => {
+    for (const n of asList(nodes)) {
+      if (n.type === 'directory') { walk(n.children); continue }
+      if (!/\.(wav|mp3|ogg)$/i.test(n.name || '')) continue
+      if (n.source === 'tenant') {
+        if (!String(n.path).startsWith('media/')) custom.add(n.path) // media/ is the Audio Library
+        continue
+      }
+      const parts = String(n.path || '').split('/')
+      if (parts.length >= 5 && /^[a-z]{2}$/.test(parts[0])) {
+        system.add(parts.slice(3).filter((p) => !/^\d+$/.test(p)).join('/'))
+      } else {
+        system.add(`${SOUNDS_ROOT}/${n.path}`)
+      }
+    }
+  }
+  walk(tree)
+  return { system: [...system].sort(), custom: [...custom].sort() }
+}
+
+export function usePlayableAudio() {
+  const audio = reactive({ library: [], recordings: [], customSounds: [], systemSounds: [], loading: true })
+  provide('flowAudio', audio)
+
+  async function loadAudio() {
+    const [lib, rec, sounds] = await Promise.allSettled([
+      audioLibraryAPI.list(),
+      recordingsAPI.list(),
+      tenantMediaAPI.listSounds(),
+    ])
+    if (lib.status === 'fulfilled') {
+      audio.library = asList(lib.value.data)
+        .filter((f) => f.path || f.playback_path)
+        .filter((f) => f.type !== 'music')
+        .map((f) => ({ id: f.id, name: f.name || f.filename, path: libraryPath(f) }))
+        .sort((a, b) => a.name.localeCompare(b.name))
+    }
+    if (rec.status === 'fulfilled') {
+      audio.recordings = asList(rec.value.data).filter((r) => r.enabled !== false).map((r) => ({ id: r.id, name: r.name || r.file_name }))
+    }
+    if (sounds.status === 'fulfilled') {
+      const { system, custom } = collectSounds(sounds.value.data)
+      audio.systemSounds = system
+      audio.customSounds = custom
+    }
+    audio.loading = false
+  }
+
+  return { audio, loadAudio }
+}

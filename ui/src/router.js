@@ -102,7 +102,8 @@ const routes = [
 
       { path: 'call-broadcast', component: () => import('./views/admin/CallBroadcast.vue'), name: 'CallBroadcast' },
       { path: 'call-broadcast/new', component: () => import('./views/admin/CallBroadcastForm.vue'), name: 'CallBroadcastFormNew' },
-      { path: 'call-broadcast/:id', component: () => import('./views/admin/CallBroadcastForm.vue'), name: 'CallBroadcastFormEdit' },
+      { path: 'call-broadcast/:id', component: () => import('./views/admin/CallBroadcastDetail.vue'), name: 'CallBroadcastDetail' },
+      { path: 'call-broadcast/:id/edit', component: () => import('./views/admin/CallBroadcastForm.vue'), name: 'CallBroadcastFormEdit' },
 
       { path: 'speed-dials', component: () => import('./views/admin/SpeedDials.vue'), name: 'SpeedDials' },
       { path: 'extension-profiles', component: () => import('./views/admin/ExtensionProfiles.vue'), name: 'ExtensionProfiles' },

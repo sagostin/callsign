@@ -240,7 +240,7 @@
             <MessageSquare class="nav-icon" />
             <span class="nav-label">Messaging</span>
           </router-link>
-          <router-link to="/admin/call-broadcast" class="nav-item" :title="isCollapsed ? 'Call Broadcast' : ''">
+          <router-link v-if="isModuleEnabled('call_broadcast')" to="/admin/call-broadcast" class="nav-item" :title="isCollapsed ? 'Call Broadcast' : ''">
             <VolumeIcon class="nav-icon" />
             <span class="nav-label">Call Broadcast</span>
           </router-link>

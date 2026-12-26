@@ -389,10 +389,6 @@ func main() {
 	}
 	r.Handler.SetSentry(sentry)
 
-	// Initialize broadcast campaign worker
-	broadcastWorker := broadcast.NewBroadcastWorker(db, eslManager)
-	r.Handler.SetBroadcastWorker(broadcastWorker)
-
 	// Wire the conference service into its handler
 	r.SetConferenceService(confService)
 
@@ -429,6 +425,7 @@ func main() {
 
 	// Wake-up calls: due calls are rung every few seconds.
 	go (&wakeup.Scheduler{DB: db, Dialer: eslManager}).Run(stopMail)
+	go broadcast.New(db, eslManager).Run(stopMail)
 
 	// Event webhooks: the outbox is fanned out and delivered every few seconds.
 	eventsCtx, stopEvents := context.WithCancel(context.Background())

@@ -528,8 +528,13 @@ Broadcast audio to multiple extensions simultaneously (intercom). Managed at **A
 
 ### Call Broadcasts
 
-Mass outbound call campaigns. Managed at **Admin → Call Broadcasts**.
-Upload a list of numbers, assign a message/recording, and start the campaign. Start/stop control via API.
+Calls a list of people and plays them a message. Off until you turn on **Call broadcast** under **Tenant Settings → Modules**; then it's at **Admin → Call Broadcast**.
+
+1. Create a broadcast: the message (text or a recording), the list of numbers or extensions, which of your numbers the calls come from, and the calling hours.
+2. Saving calls nobody. Open it and choose **Start now**, or a time under **Or start later**.
+3. Follow each call on the same page. **Pause** lets calls under way finish; **Resume** carries on with whoever is left.
+
+People who press 9 after the message go on the **Do not call** list, and broadcasts skip them from then on. Check the rules for automated calls where you and the people you call are: consent and calling hours are your responsibility.
 
 ### Call Recording
 

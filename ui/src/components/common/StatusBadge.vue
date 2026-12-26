@@ -41,6 +41,9 @@ const statusMap = {
   'in call': { label: 'In Call', type: 'warning' },
   'ringing': { label: 'Ringing', type: 'warning' },
   'busy': { label: 'Busy', type: 'warning' },
+  'running': { label: 'Running', type: 'warning' },
+  'scheduled': { label: 'Scheduled', type: 'warning' },
+  'paused': { label: 'Paused', type: 'neutral' },
   
   // Error/Negative states
   'error': { label: 'Error', type: 'error' },

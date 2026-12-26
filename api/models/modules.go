@@ -41,6 +41,9 @@ const (
 	// ModuleScheduledCalls rings extensions at set times: wake-up calls,
 	// reminders, check-ins.
 	ModuleScheduledCalls ModuleKey = "scheduled_calls"
+	// ModuleCallBroadcast calls a list of outside people. Off unless a plan
+	// or tenant turns it on.
+	ModuleCallBroadcast ModuleKey = "call_broadcast"
 )
 
 // ModuleDef describes one capability module.
@@ -149,6 +152,17 @@ var moduleRegistry = []ModuleDef{
 		Default:           true,
 		FeatureCodeModule: FCModuleWakeup,
 	},
+	{
+		Key:         ModuleCallBroadcast,
+		Label:       "Call broadcast",
+		Description: "Calls a list of people, outside numbers or extensions, and plays them a message.",
+		Effects: []string{
+			"Broadcasts that are running pause, and scheduled ones don't start",
+			"Broadcasts can't be started",
+			"The Call Broadcast page is hidden",
+		},
+		Default: false,
+	},
 }
 
 // legacyProfileFlags maps the plan's older on/off columns to modules. A
@@ -165,6 +179,10 @@ func legacyProfileFlags(p *TenantProfile) map[ModuleKey]bool {
 		if !on {
 			out[k] = false
 		}
+	}
+	// This column starts off, so only "on" says anything.
+	if p.CallBroadcastEnabled {
+		out[ModuleCallBroadcast] = true
 	}
 	return out
 }

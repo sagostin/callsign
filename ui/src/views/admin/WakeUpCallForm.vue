@@ -121,6 +121,7 @@ import { ref, computed, inject, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { wakeupCallsAPI } from '../../services/api'
 import AudioPicker from '../../components/flow/AudioPicker.vue'
+import { usePlayableAudio } from '../../composables/usePlayableAudio'
 
 const MAX_SNOOZES = 3
 const route = useRoute()
@@ -141,7 +142,10 @@ const defaultMessage = computed(() => ({
   check_in: '"This is your check-in call"',
 })[form.value.purpose])
 
+const { loadAudio } = usePlayableAudio()
+
 onMounted(async () => {
+  loadAudio()
   if (isNew.value) return
   try {
     const res = await wakeupCallsAPI.get(route.params.id)

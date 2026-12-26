@@ -17,6 +17,8 @@ var refColumns = map[string]map[string]string{
 	"broadcast_campaigns":      {"recording_id": "recordings"},
 	"call_handling_rules":      {"extension_id": "extensions", "profile_id": "extension_profiles"},
 	"call_recordings":          {"call_record_id": "call_records", "conference_id": "conferences", "extension_id": "extensions"},
+	"broadcast_opt_outs":       {"campaign_id": "broadcast_campaigns"},
+	"broadcast_recipients":     {"campaign_id": "broadcast_campaigns"},
 	"call_records":             {"extension_id": "extensions", "user_id": "users"},
 	"chat_attachments":         {"message_id": "chat_messages"},
 	"chat_messages":            {"thread_id": "chat_threads", "reply_to_id": "chat_messages"},

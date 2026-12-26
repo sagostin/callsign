@@ -233,8 +233,11 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 |---|---|---|
 | CRUD | `/api/bridges[/:id]` | Extension numbers that ring an outside SIP address (changes need a system admin) |
 | CRUD | `/api/page-groups[/:id]` | Paging groups |
-| CRUD | `/api/broadcast[/:id]` | Call broadcast campaigns |
-| POST | `/api/broadcast/:id/start\|stop` | Start/stop broadcast |
+| CRUD | `/api/broadcast[/:id]` | Call broadcasts; saving calls nobody. A running or finished one can't be changed |
+| POST | `/api/broadcast/:id/start` | Start or resume; `{"at": "2026-05-31T09:00"}` (tenant's time, or with a zone) schedules it |
+| POST | `/api/broadcast/:id/stop` | Pause, or take off the schedule; calls under way finish |
+| GET | `/api/broadcast/:id/recipients` | How each call went; `status`, `limit`, `offset` |
+| GET/POST/DELETE | `/api/broadcast/opt-outs[/:id]` | Numbers broadcasts never call (`{"numbers": [...]}` to add) |
 | CRUD | `/api/wakeup-calls[/:id]` | Wake-up calls (`extension`, `time` HH:MM, optional `date`, `recurrence` once/daily/weekdays, `status`); `?status=pending,active` filters |
 | POST | `/api/wakeup-calls/:id/cancel` | Cancel a wake-up call |
 | CRUD | `/api/provisioning-templates[/:id]` | Provisioning templates |
