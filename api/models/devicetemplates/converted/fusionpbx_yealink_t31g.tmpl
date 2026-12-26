@@ -1189,7 +1189,7 @@ phone_setting.missed_call_power_led_flash.enable = 0
 #######################################################################################
 ##                     Configure the access URL of firmware                          ##
 #######################################################################################
-firmware.url = {{$.Settings.yealink_firmware_url}}/{{$.Settings.yealink_firmware_t31g}}
+firmware.url = {{if isset $.Settings.yealink_firmware_url}}{{$.Settings.yealink_firmware_url}}/{{$.Settings.yealink_firmware_t31g}}{{end}}
 
 #######################################################################################
 ##                     Configure the access URL of the customized  ringtones         ##

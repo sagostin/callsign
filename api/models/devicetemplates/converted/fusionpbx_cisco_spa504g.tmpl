@@ -129,8 +129,8 @@
 <Resync_Trigger_1 group="Provisioning/Configuration_Profile" />
 <Resync_Trigger_2 group="Provisioning/Configuration_Profile" />
 <Resync_Fails_On_FNF group="Provisioning/Configuration_Profile">Yes</Resync_Fails_On_FNF>
-{{if isset $.Settings.http_auth_username -}}<Profile_Rule group="Provisioning/Configuration_Profile">[--uid {{$.Settings.http_auth_username}} --pwd {{$.Settings.http_auth_password}}]http://{{$.Domain}}{{$.Settings.project_path}}/app/provision/?mac=$MA</Profile_Rule>
-{{else -}}<Profile_Rule group="Provisioning/Configuration_Profile">http://{{$.Domain}}{{$.Settings.project_path}}/app/provision/?mac=$MA</Profile_Rule>
+{{if isset $.Settings.http_auth_username -}}<Profile_Rule group="Provisioning/Configuration_Profile">[--uid {{$.Settings.http_auth_username}} --pwd {{$.Settings.http_auth_password}}]{{if isset $.Settings.cisco_provision_url}}{{$.Settings.cisco_provision_url}}{{else}}http://{{$.Domain}}{{$.Settings.project_path}}/app/provision/?mac=$MA{{end}}</Profile_Rule>
+{{else -}}<Profile_Rule group="Provisioning/Configuration_Profile">{{if isset $.Settings.cisco_provision_url}}{{$.Settings.cisco_provision_url}}{{else}}http://{{$.Domain}}{{$.Settings.project_path}}/app/provision/?mac=$MA{{end}}</Profile_Rule>
 {{end -}}<Profile_Rule_B group="Provisioning/Configuration_Profile" />
 <Profile_Rule_C group="Provisioning/Configuration_Profile" />
 <Profile_Rule_D group="Provisioning/Configuration_Profile" />

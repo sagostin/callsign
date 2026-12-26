@@ -155,7 +155,11 @@ than FusionPBX output; no setting lines change.
   `dns_server_*`, `outbound_proxy_N_port`, `nway_conference`,
   `project_path`, plus many vendor settings. Credential-like defaults are
   deliberately not shipped.
-- Provisioning/firmware server URLs: templates that point the phone at a
-  config server use FusionPBX paths (`{$domain_name}{$project_path}/app/provision/...`
-  or a `*_provision_url` setting). Set the vendor setting in
-  `config_overrides` to the CallSign URL (`/api/provision/{tenant}/{secret}/`).
+- Provisioning server URLs: CallSign sets the vendor setting
+  (`*_provision_url`, `grandstream_config_server_path`) to the device's own
+  address, `/api/provision/{tenant}/{secret}/`. One in `config_overrides`
+  wins.
+- Firmware URLs come from the version chosen for the phone (System →
+  Firmware Updates), and are empty when there is none; again
+  `config_overrides` wins. The Poly, Cisco 8841, Fanvil and Snom 7xx
+  templates have no place for a single firmware file.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -598,6 +599,13 @@ func (h *Handler) GetDeviceConfigSecure(c *fiber.Ctx) error {
 		return refuse("PROVISION_DENIED", "disabled", "Provisioning disabled for tenant", tenant.Domain)
 	}
 
+	// Phones ask for files CallSign doesn't have, besides their own: one
+	// for their model (y000000000108.cfg, cfggxp2130.xml) or a boot file.
+	// That isn't walking MACs, so it isn't counted.
+	if sharedPhoneFile(c.Params("mac")) {
+		return c.Status(fiber.StatusNotFound).SendString("Not found")
+	}
+
 	// Find device
 	var device models.Device
 	if err := h.DB.Where("mac = ? AND tenant_id = ?", normalizedMAC, tenant.ID).
@@ -643,6 +651,26 @@ func (h *Handler) GetDeviceConfigSecure(c *fiber.Ctx) error {
 // cfg001565aabbcc (Grandstream), SEP001565AABBCC (Cisco) or spa001565aabbcc.
 var macInFileName = regexp.MustCompile(`[0-9a-f]{12}`)
 
+var yealinkModelFile = regexp.MustCompile(`^y[0-9]{12}\.`)
+
+// sharedPhoneFile reports whether a requested name isn't one phone's
+// settings: it has no MAC, or it's a model's or a boot file.
+func sharedPhoneFile(name string) bool {
+	name = strings.ToLower(name)
+	mac := macFromFileName(strings.TrimSuffix(name, filepath.Ext(name)))
+	return !macInFileName.MatchString(mac) || mac == "000000000000" ||
+		yealinkModelFile.MatchString(name) || strings.HasSuffix(name, ".boot")
+}
+
+// phoneBaseURL is this server's address for phones: PUBLIC_URL, else the
+// address the phone just used.
+func (h *Handler) phoneBaseURL(c *fiber.Ctx) string {
+	if h.Config != nil && h.Config.PublicURL != "" {
+		return h.Config.PublicURL
+	}
+	return strings.TrimRight(c.BaseURL(), "/")
+}
+
 // macFromFileName normalizes the MAC part of a requested config file name.
 func macFromFileName(name string) string {
 	mac := strings.ToLower(models.NormalizeMAC(name))
@@ -678,6 +706,8 @@ func (h *Handler) findDeviceTemplate(device *models.Device) models.DeviceTemplat
 // renderDeviceConfig renders the provisioning template
 func (h *Handler) renderDeviceConfig(c *fiber.Ctx, device *models.Device, tmpl *models.DeviceTemplate, tenant *models.Tenant) error {
 	vars := models.BuildProvisioningVariables(device, tmpl, tenant, time.Now())
+	vars.SetPhoneURLs(device, tmpl, h.phoneBaseURL(c), "/api/provision/"+tenant.UUID.String()+"/"+tenant.ProvisioningSecret+"/",
+		models.ChooseFirmware(h.DB, device, tmpl))
 	out, err := models.RenderDeviceTemplate(tmpl.ConfigTemplate, vars)
 	if err != nil {
 		h.logError("DEVICE", "renderDeviceConfig: "+err.Error(), map[string]interface{}{"template_id": tmpl.ID})

@@ -159,8 +159,18 @@ func (h *Handler) signalPhone(c *fiber.Ctx, reboot bool) error {
 		targets = shared
 	}
 
-	sent := 0
-	for _, r := range targets {
+	sent := h.signalRegistrations(targets, reboot)
+	what := "Resync"
+	if reboot {
+		what = "Reboot"
+	}
+	return c.JSON(fiber.Map{"message": fmt.Sprintf("%s sent to %d %s", what, sent, plural(sent, "registration", "registrations")), "sent": sent})
+}
+
+// signalRegistrations sends a resync, or a reboot, to registrations and
+// returns how many it went to.
+func (h *Handler) signalRegistrations(regs []liveRegistration, reboot bool) (sent int) {
+	for _, r := range regs {
 		if r.CallID == "" || strings.ContainsAny(r.CallID, " \t\r\n") {
 			continue
 		}
@@ -174,11 +184,7 @@ func (h *Handler) signalPhone(c *fiber.Ctx, reboot bool) error {
 			sent++
 		}
 	}
-	what := "Resync"
-	if reboot {
-		what = "Reboot"
-	}
-	return c.JSON(fiber.Map{"message": fmt.Sprintf("%s sent to %d %s", what, sent, plural(sent, "registration", "registrations")), "sent": sent})
+	return sent
 }
 
 func plural(n int, one, many string) string {

@@ -3,7 +3,7 @@
 <phone-settings e="2">
 <language perm="">English</language>
 <update_policy perm="">{{if isset $.Settings.snom_update_policy}}{{$.Settings.snom_update_policy}}{{else}}auto_update{{end}}</update_policy>
-<setting_server perm="RW">https://{{$.Domain}}{{$.Settings.project_path}}/app/provision/{mac}.xml</setting_server>
+<setting_server perm="RW">{{if isset $.Settings.snom_provision_url}}{{$.Settings.snom_provision_url}}{{else}}https://{{$.Domain}}{{$.Settings.project_path}}/app/provision/{mac}.xml{{end}}</setting_server>
 {{if isset $.Settings.snom_dhcp}}<dhcp perm="R">{{$.Settings.snom_dhcp}}</dhcp>{{end}}
 <ntp_server perm="">{{$.Settings.ntp_server_primary}}</ntp_server>
 <ntp_refresh_timer perm="">3600</ntp_refresh_timer>

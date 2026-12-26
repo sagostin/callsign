@@ -307,7 +307,7 @@ static.managementserver.connection_request_username =
 #######################################################################################
 ##                            Firmware Update                                        ##
 #######################################################################################
-static.firmware.url = {{$.Settings.yealink_firmware_url}}/{{$.Settings.yealink_firmware_t43u}}
+static.firmware.url = {{if isset $.Settings.yealink_firmware_url}}{{$.Settings.yealink_firmware_url}}/{{$.Settings.yealink_firmware_t43u}}{{end}}
 
 
 #######################################################################################

@@ -319,7 +319,12 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | GET/POST | `/api/system/media/music` | System music management |
 | CRUD | `/api/system/device-templates[/:id]` | System device templates |
 | CRUD | `/api/system/device-manufacturers[/:id]` | Device manufacturers |
-| CRUD | `/api/system/firmware[/:id]` | Firmware management |
+| CRUD | `/api/system/firmware[/:id]` | Phone firmware versions; `GET /:id` also lists the phones each is for |
+| PUT | `/api/system/firmware/:id/upload?offset=n` | One piece of the file, as the body; the last makes it ready |
+| POST | `/api/system/firmware/:id/set-default` | `{in_use}`: send the version to every phone of its models, or stop |
+| POST/DELETE | `/api/system/firmware/:id/phones/:device` | Try the version on one phone, or end the trial |
+| POST | `/api/system/firmware/:id/tell` | Ask the waiting phones that are signed in to update now, 3 seconds apart |
+| GET | `/api/firmware/:uuid/:file` | The file, for phones (no sign-in; the UUID is random) |
 | GET/DELETE | `/api/system/security/banned-ips[/:ip]` | IP ban management |
 | GET/PUT | `/api/system/settings` | System settings |
 | GET | `/api/system/status` | System status |

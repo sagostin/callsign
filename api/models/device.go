@@ -84,6 +84,10 @@ type Device struct {
 	ProfileID *uint          `json:"profile_id" gorm:"index"`
 	Profile   *DeviceProfile `json:"profile,omitempty" gorm:"foreignKey:ProfileID"`
 
+	// FirmwareID is a version chosen for this phone alone (a trial), by a
+	// system admin.
+	FirmwareID *uint `json:"firmware_id"`
+
 	// User Assignment - Devices are assigned to USERS, not extensions directly
 	UserID *uint `json:"user_id" gorm:"index"`
 	User   *User `json:"user,omitempty" gorm:"foreignKey:UserID"`
@@ -312,7 +316,7 @@ type Firmware struct {
 
 	// Device compatibility
 	Manufacturer string `json:"manufacturer" gorm:"index;not null"` // Yealink, Poly
-	Model        string `json:"model"`                              // Specific model
+	Model        string `json:"model"`                              // Models, comma-separated (Firmware.Models)
 	Family       string `json:"family"`                             // Model family
 
 	// Version info
@@ -323,13 +327,14 @@ type Firmware struct {
 	FilePath string `json:"file_path" gorm:"not null"`
 	FileName string `json:"file_name"`
 	FileSize int64  `json:"file_size"`
-	Checksum string `json:"checksum"` // SHA256
+	Received int64  `json:"received" gorm:"default:0"` // bytes uploaded so far
+	Checksum string `json:"checksum"`                  // SHA256; set when the whole file has arrived
 
 	// Release notes
 	ReleaseNotes string `json:"release_notes" gorm:"type:text"`
 
 	// Status
-	IsDefault bool `json:"is_default" gorm:"default:false"` // Default for new devices
+	IsDefault bool `json:"is_default" gorm:"default:false"` // In use: sent to every phone of its models
 	Enabled   bool `json:"enabled" gorm:"default:true"`
 }
 

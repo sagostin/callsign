@@ -233,7 +233,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Softphone / apps per extension | `softphone` module + extension switch | ✅ | Built (2.5): apps ring with the extension, can be turned off per extension or tenant |
 | Contacts / phonebook | Contacts | ✅ | Lookup by phone number works (2026-12-24) |
 | WebRTC softphone | Softphone | 🟡 | Live recording control exists. Attended transfers place a second call, then join the two (2026-12-25) |
-| Firmware | FirmwareUpdates | 🔲 | No push |
+| Firmware | FirmwareUpdates | ✅ | Uploaded in pieces, tried on one phone, then used for every phone of its models; phones are told and fetch it themselves. Built-in templates for Yealink, Grandstream, Cisco SPA504G and Snom D785. Not Poly, Cisco 8841, Fanvil or Snom 7xx. Checked with a stand-in phone, not real ones |
 
 ### System and administration
 

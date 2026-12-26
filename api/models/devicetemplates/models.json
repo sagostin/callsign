@@ -15,7 +15,16 @@
    "config_type": "cfg",
    "comment": "#",
    "header": "#!version:1.0.0.1",
-   "description": "Yealink T31G, from FusionPBX (common y000000000123.cfg + per-device {$mac}.cfg)."
+   "description": "Yealink T31G, from FusionPBX (common y000000000123.cfg + per-device {$mac}.cfg).",
+   "fixups": [
+    {
+     "file": "y000000000123.cfg",
+     "find": "\\{\\$yealink_firmware_url\\}/\\{\\$(yealink_firmware_\\w+)\\}",
+     "replace": "{if isset($yealink_firmware_url)}{$yealink_firmware_url}/{$\\1}{/if}",
+     "why": "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")"
+    }
+   ],
+   "version": 2
   },
   {
    "key": "fusionpbx/yealink/t43u",
@@ -32,7 +41,16 @@
    "config_type": "cfg",
    "comment": "#",
    "header": "#!version:1.0.0.1",
-   "description": "Yealink T43U, from FusionPBX (common y000000000107.cfg + per-device {$mac}.cfg)."
+   "description": "Yealink T43U, from FusionPBX (common y000000000107.cfg + per-device {$mac}.cfg).",
+   "fixups": [
+    {
+     "file": "y000000000107.cfg",
+     "find": "\\{\\$yealink_firmware_url\\}/\\{\\$(yealink_firmware_\\w+)\\}",
+     "replace": "{if isset($yealink_firmware_url)}{$yealink_firmware_url}/{$\\1}{/if}",
+     "why": "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")"
+    }
+   ],
+   "version": 2
   },
   {
    "key": "fusionpbx/yealink/t46u",
@@ -49,7 +67,16 @@
    "config_type": "cfg",
    "comment": "#",
    "header": "#!version:1.0.0.1",
-   "description": "Yealink T46U, from FusionPBX (common y000000000108.cfg + per-device {$mac}.cfg)."
+   "description": "Yealink T46U, from FusionPBX (common y000000000108.cfg + per-device {$mac}.cfg).",
+   "fixups": [
+    {
+     "file": "y000000000108.cfg",
+     "find": "\\{\\$yealink_firmware_url\\}/\\{\\$(yealink_firmware_\\w+)\\}",
+     "replace": "{if isset($yealink_firmware_url)}{$yealink_firmware_url}/{$\\1}{/if}",
+     "why": "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")"
+    }
+   ],
+   "version": 2
   },
   {
    "key": "fusionpbx/yealink/t54w",
@@ -66,7 +93,16 @@
    "config_type": "cfg",
    "comment": "#",
    "header": "#!version:1.0.0.1",
-   "description": "Yealink T54W, from FusionPBX (common y000000000096.cfg + per-device {$mac}.cfg)."
+   "description": "Yealink T54W, from FusionPBX (common y000000000096.cfg + per-device {$mac}.cfg).",
+   "fixups": [
+    {
+     "file": "y000000000096.cfg",
+     "find": "\\{\\$yealink_firmware_url\\}/\\{\\$(yealink_firmware_\\w+)\\}",
+     "replace": "{if isset($yealink_firmware_url)}{$yealink_firmware_url}/{$\\1}{/if}",
+     "why": "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")"
+    }
+   ],
+   "version": 2
   },
   {
    "key": "fusionpbx/yealink/t57w",
@@ -96,8 +132,15 @@
      "find": "\\$row\\.server\\.",
      "replace": "$account.1.server.",
      "why": "upstream uses $row.server outside a foreach; replaced with $account.1.server"
+    },
+    {
+     "file": "y000000000097.cfg",
+     "find": "\\{\\$yealink_firmware_url\\}/\\{\\$(yealink_firmware_\\w+)\\}",
+     "replace": "{if isset($yealink_firmware_url)}{$yealink_firmware_url}/{$\\1}{/if}",
+     "why": "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")"
     }
-   ]
+   ],
+   "version": 2
   },
   {
    "key": "fusionpbx/polycom/vvx450",
@@ -139,7 +182,20 @@
     "{$mac}.xml"
    ],
    "config_type": "xml",
-   "description": "Grandstream GXP21xx, from FusionPBX grandstream/gxp21xx."
+   "description": "Grandstream GXP21xx, from FusionPBX grandstream/gxp21xx.",
+   "fixups": [
+    {
+     "find": "<P212>2</P212>",
+     "replace": "<P212>{$grandstream_firmware_upgrade_protocol}</P212>",
+     "why": "HTTP or HTTPS follows the server's address (upstream: always HTTPS)"
+    },
+    {
+     "find": "<P192>\\{\\$domain_name\\}\\{\\$project_path\\}/app/provision</P192>",
+     "replace": "<P192></P192>",
+     "why": "no firmware server when no firmware is chosen"
+    }
+   ],
+   "version": 2
   },
   {
    "key": "fusionpbx/grandstream/gxp2100",
@@ -153,7 +209,20 @@
     "{$mac}.xml"
    ],
    "config_type": "xml",
-   "description": "Grandstream GXP2100, from FusionPBX grandstream/gxp2100."
+   "description": "Grandstream GXP2100, from FusionPBX grandstream/gxp2100.",
+   "fixups": [
+    {
+     "find": "<P212>2</P212>",
+     "replace": "<P212>{$grandstream_firmware_upgrade_protocol}</P212>",
+     "why": "HTTP or HTTPS follows the server's address (upstream: always HTTPS)"
+    },
+    {
+     "find": "<P192>fm\\.grandstream\\.com/gs</P192>",
+     "replace": "<P192></P192>",
+     "why": "no firmware server when no firmware is chosen (upstream: the maker's, which updates by itself)"
+    }
+   ],
+   "version": 2
   },
   {
    "key": "fusionpbx/grandstream/ht802",
@@ -167,7 +236,15 @@
     "{$mac}.xml"
    ],
    "config_type": "xml",
-   "description": "Grandstream HT802, from FusionPBX grandstream/ht802."
+   "description": "Grandstream HT802, from FusionPBX grandstream/ht802.",
+   "fixups": [
+    {
+     "find": "<P192>\\{\\$domain_name\\}\\{\\$project_path\\}/app/provision</P192>",
+     "replace": "<P192></P192>",
+     "why": "no firmware server when no firmware is chosen"
+    }
+   ],
+   "version": 2
   },
   {
    "key": "fusionpbx/cisco/spa504g",
@@ -187,8 +264,14 @@
      "find": "\\$account\\.2\\.\\$display_name",
      "replace": "$account.2.display_name",
      "why": "upstream typo $account.2.$display_name; replaced with $account.2.display_name"
+    },
+    {
+     "find": "http://\\{\\$domain_name\\}\\{\\$project_path\\}/app/provision/\\?mac=\\$MA",
+     "replace": "{if isset($cisco_provision_url)}{$cisco_provision_url}{else}\\g<0>{/if}",
+     "why": "the phone comes back to CallSign for its settings"
     }
-   ]
+   ],
+   "version": 2
   },
   {
    "key": "fusionpbx/cisco/8841",
@@ -202,7 +285,15 @@
     "{$mac}.xml"
    ],
    "config_type": "xml",
-   "description": "Cisco 8841, from FusionPBX cisco/8841."
+   "description": "Cisco 8841, from FusionPBX cisco/8841.",
+   "fixups": [
+    {
+     "find": "http://\\{\\$domain_name\\}\\{\\$project_path\\}/app/provision/\\?mac=\\$MA",
+     "replace": "{if isset($cisco_provision_url)}{$cisco_provision_url}{else}\\g<0>{/if}",
+     "why": "the phone comes back to CallSign for its settings"
+    }
+   ],
+   "version": 2
   },
   {
    "key": "fusionpbx/snom/D785",
@@ -230,7 +321,15 @@
     "{$mac}.xml"
    ],
    "config_type": "xml",
-   "description": "Snom 7xx, from FusionPBX snom/7xx."
+   "description": "Snom 7xx, from FusionPBX snom/7xx.",
+   "fixups": [
+    {
+     "find": "(?<=<setting_server perm=\"RW\">)https://[^<]+",
+     "replace": "{if isset($snom_provision_url)}{$snom_provision_url}{else}\\g<0>{/if}",
+     "why": "the phone comes back to CallSign for its settings"
+    }
+   ],
+   "version": 2
   },
   {
    "key": "fusionpbx/fanvil/x4u",

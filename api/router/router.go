@@ -226,6 +226,9 @@ func (r *Router) Init() {
 	api.Get("/backups/download/:token", r.Handler.DownloadBackup)
 	api.Get("/tenant-exports/download/:token", r.Handler.DownloadTenantExport)
 
+	// Firmware files, for phones: the random UUID is the credential
+	api.Get("/firmware/:uuid/*", r.Handler.DownloadFirmware)
+
 	provision := api.Group("/provision")
 	provision.Get("/:tenant/:secret/:mac", r.Handler.GetDeviceConfigSecure)
 
@@ -1182,8 +1185,11 @@ func (r *Router) Init() {
 	firmware.Get("/:id", r.Handler.GetFirmware)
 	firmware.Put("/:id", r.Handler.UpdateFirmware)
 	firmware.Delete("/:id", r.Handler.DeleteFirmware)
-	firmware.Post("/:id/upload", r.Handler.UploadFirmware)
+	firmware.Put("/:id/upload", r.Handler.UploadFirmware)
 	firmware.Post("/:id/set-default", r.Handler.SetDefaultFirmware)
+	firmware.Post("/:id/tell", r.Handler.TellFirmwarePhones)
+	firmware.Post("/:id/phones/:device", r.Handler.TryFirmware)
+	firmware.Delete("/:id/phones/:device", r.Handler.UntryFirmware)
 
 	// Config Inspector (System)
 	system.Get("/xml/debug", r.FSHandler.DebugXML)
