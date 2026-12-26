@@ -356,7 +356,7 @@ import { tenantSettingsAPI, messagingNumbersAPI } from '@/services/api'
 const connectors = ref([])
 const subscriptions = ref([])
 const catalogue = ref([])
-const familyLabels = { message: 'Texts', cdr: 'Call records', voicemail: 'Voicemail' }
+const familyLabels = { message: 'Texts', call: 'Live calls', cdr: 'Call records', voicemail: 'Voicemail' }
 // The catalogue by family, in its order.
 const families = computed(() => {
   const out = []
@@ -368,7 +368,8 @@ const families = computed(() => {
   }
   return out
 })
-const takesCalls = (f) => f.families.includes('cdr') || f.events.some(e => e.startsWith('cdr.'))
+// Live call events and call records can leave out calls between extensions.
+const takesCalls = (f) => ['call', 'cdr'].some(k => f.families.includes(k)) || f.events.some(e => e.startsWith('call.') || e.startsWith('cdr.'))
 const numbers = ref([])
 const loaded = ref(false)
 const loadError = ref('')
