@@ -1092,10 +1092,13 @@ export const systemAPI = {
     createFirmware: (data) => api.post('/system/firmware', data),
     updateFirmware: (id, data) => api.put(`/system/firmware/${id}`, data),
     deleteFirmware: (id) => api.delete(`/system/firmware/${id}`),
-    uploadFirmwareFile: (id, formData) => api.post(`/system/firmware/${id}/upload`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
+    uploadFirmwarePiece: (id, offset, blob) => api.put(`/system/firmware/${id}/upload`, blob, {
+      params: { offset }, headers: { 'Content-Type': 'application/octet-stream' }, timeout: 300000,
     }),
-    setDefaultFirmware: (id) => api.post(`/system/firmware/${id}/set-default`),
+    setFirmwareInUse: (id, inUse) => api.post(`/system/firmware/${id}/set-default`, { in_use: inUse }),
+    tellFirmwarePhones: (id) => api.post(`/system/firmware/${id}/tell`),
+    tryFirmware: (id, deviceId) => api.post(`/system/firmware/${id}/phones/${deviceId}`),
+    untryFirmware: (id, deviceId) => api.delete(`/system/firmware/${id}/phones/${deviceId}`),
 
     // FreeSWITCH Config Files (for Config Inspector)
     listConfigFiles: (path = '') => api.get('/system/config/files', { params: { path } }),

@@ -89,7 +89,7 @@
     <!-- Server address -->
 {{if and (isset $.Settings.grandstream_firmware_path) (isset $.FirmwareVersion) -}}    <P192>{{$.Settings.grandstream_firmware_path}}/ht802/{{$.FirmwareVersion}}</P192>
 {{else if isset $.Settings.grandstream_firmware_path -}}    <P192>{{$.Settings.grandstream_firmware_path}}/ht802</P192>
-{{else -}}    <P192>{{$.Domain}}{{$.Settings.project_path}}/app/provision</P192>
+{{else -}}    <P192></P192>
 {{end -}}
     <!-- Config Server Path -->
     <!-- Server address;  -->

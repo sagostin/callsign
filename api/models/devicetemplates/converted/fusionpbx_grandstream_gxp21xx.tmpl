@@ -2694,13 +2694,13 @@
     <!-- Firmware Upgrade Via. 0 - TFTP Upgrade,  1 - HTTP Upgrade, 2 - HTTPS Upgrade. Default is 1 -->
     <!-- Number: 0, 1, 2 -->
     <!-- Mandatory -->
-    <P212>2</P212>
+    <P212>{{$.Settings.grandstream_firmware_upgrade_protocol}}</P212>
     <!-- Firmware Server Path -->
     <!-- String -->
     <!--<P192>firmware.grandstream.com</P192>-->
 {{if and (isset $.Settings.grandstream_firmware_path) (isset $.FirmwareVersion) -}}    <P192>{{$.Settings.grandstream_firmware_path}}/gxp21xx/{{$.FirmwareVersion}}</P192>
 {{else if isset $.Settings.grandstream_firmware_path -}}    <P192>{{$.Settings.grandstream_firmware_path}}/gxp21xx</P192>
-{{else -}}    <P192>{{$.Domain}}{{$.Settings.project_path}}/app/provision</P192>
+{{else -}}    <P192></P192>
 {{end -}}    <!-- Config Server Path -->
     <!-- String -->
 {{if eqs $.Settings.grandstream_config_server_path "none" -}}    <P237></P237>

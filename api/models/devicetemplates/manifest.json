@@ -12,7 +12,7 @@
    "family": "T3x",
    "config_type": "cfg",
    "mac_pattern": "",
-   "version": 1,
+   "version": 2,
    "upstream_paths": [
     "upstream/yealink/t31g/y000000000123.cfg",
     "upstream/yealink/t31g/{$mac}.cfg"
@@ -21,7 +21,7 @@
    "header": "#!version:1.0.0.1",
    "separator_comment": "#",
    "raw_sha256": "cebed09479c04afda45f917a0169218ea2c1f8dce1b075597986d62b79138b75",
-   "converted_sha256": "6011ce16e49fe7a8721bc1a46a25827967ec47d9f923480c18afb93cb24b37d4",
+   "converted_sha256": "b3a403d791fb7f892c62cc6e37a56505063ba20f00236a224d54d047eb2da9f6",
    "settings_used": [
     "admin_name",
     "admin_password",
@@ -173,7 +173,9 @@
     "yealink_voice_tone_country",
     "yealink_voice_vad"
    ],
-   "fixups": []
+   "fixups": [
+    "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")"
+   ]
   },
   {
    "key": "fusionpbx/yealink/t43u",
@@ -184,7 +186,7 @@
    "family": "T4x",
    "config_type": "cfg",
    "mac_pattern": "",
-   "version": 1,
+   "version": 2,
    "upstream_paths": [
     "upstream/yealink/t43u/y000000000107.cfg",
     "upstream/yealink/t43u/{$mac}.cfg"
@@ -193,7 +195,7 @@
    "header": "#!version:1.0.0.1",
    "separator_comment": "#",
    "raw_sha256": "3ce29a6d9685071cb7e8d9594044a00ce55235ec3a1056e8462f7b730ffaf054",
-   "converted_sha256": "56ffcabde71b6e541ec6d7992aecbdbda36dfe1ecfa58a9e297f34096e3f45e7",
+   "converted_sha256": "cb44fb2fd19ef4b8e55a75bb4f0959fbb9ac973fcc6fa9ecd6bf0b1e207d778c",
    "settings_used": [
     "admin_name",
     "admin_password",
@@ -430,7 +432,9 @@
     "yealink_wifi_function_enable",
     "yealink_wifi_scan_prompt"
    ],
-   "fixups": []
+   "fixups": [
+    "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")"
+   ]
   },
   {
    "key": "fusionpbx/yealink/t46u",
@@ -441,7 +445,7 @@
    "family": "T4x",
    "config_type": "cfg",
    "mac_pattern": "",
-   "version": 1,
+   "version": 2,
    "upstream_paths": [
     "upstream/yealink/t46u/y000000000108.cfg",
     "upstream/yealink/t46u/{$mac}.cfg"
@@ -450,7 +454,7 @@
    "header": "#!version:1.0.0.1",
    "separator_comment": "#",
    "raw_sha256": "393715fd826d571b620bc9fa97fe020b47912aaa5d60e038071d614728e3bc36",
-   "converted_sha256": "1fa45ab8f18e69c23c2cf6aff47673c987962469fe453ca96f7add096fe44cda",
+   "converted_sha256": "1c531389a0bb44d12a0458470eed9e355873026d9977ac632da24a8bbc298bf3",
    "settings_used": [
     "admin_name",
     "admin_password",
@@ -710,7 +714,9 @@
     "yealink_zero_touch_wait",
     "yealink_zero_touch_wait_time"
    ],
-   "fixups": []
+   "fixups": [
+    "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")"
+   ]
   },
   {
    "key": "fusionpbx/yealink/t54w",
@@ -721,7 +727,7 @@
    "family": "T5x",
    "config_type": "cfg",
    "mac_pattern": "",
-   "version": 1,
+   "version": 2,
    "upstream_paths": [
     "upstream/yealink/t54w/y000000000096.cfg",
     "upstream/yealink/t54w/{$mac}.cfg"
@@ -730,7 +736,7 @@
    "header": "#!version:1.0.0.1",
    "separator_comment": "#",
    "raw_sha256": "b9c226999dc5ca7fa011ae774c0cbf87c08dddf69af535864f5eae4151a217c6",
-   "converted_sha256": "2b5f622940dc9c342fd4da8fb0f51d03a3b2f640463bb6c2b40f2c1a3f6b8a39",
+   "converted_sha256": "3b3605b2682cfa7350bc3a8cc9470d115260d98bbd3c0a695379a5791c0a0ffd",
    "settings_used": [
     "admin_name",
     "admin_password",
@@ -1033,7 +1039,9 @@
     "yealink_zero_touch_wait",
     "yealink_zero_touch_wait_time"
    ],
-   "fixups": []
+   "fixups": [
+    "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")"
+   ]
   },
   {
    "key": "fusionpbx/yealink/t57w",
@@ -1044,7 +1052,7 @@
    "family": "T5x",
    "config_type": "cfg",
    "mac_pattern": "",
-   "version": 1,
+   "version": 2,
    "upstream_paths": [
     "upstream/yealink/t57w/y000000000097.cfg",
     "upstream/yealink/t57w/{$mac}.cfg"
@@ -1053,7 +1061,7 @@
    "header": "#!version:1.0.0.1",
    "separator_comment": "#",
    "raw_sha256": "a994e178ec213860d8b9da0b1e8f964b0c7c2ad4e754f6d65a8d6a53595e8ce3",
-   "converted_sha256": "5954ff44e1a1194bcbb087d738a6c5e77f11ec09c603272d4bbd42286c8b7308",
+   "converted_sha256": "c08418afacaf7fa9976c4942b7feaedc592d2a24ed2619dfa6a161ca9a11c5b7",
    "settings_used": [
     "admin_name",
     "admin_password",
@@ -1358,7 +1366,8 @@
    ],
    "fixups": [
     "upstream uses $row outside a foreach in the account 1 block; replaced with line 1",
-    "upstream uses $row.server outside a foreach; replaced with $account.1.server"
+    "upstream uses $row.server outside a foreach; replaced with $account.1.server",
+    "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")"
    ]
   },
   {
@@ -1611,7 +1620,7 @@
    "family": "GXP21xx",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 1,
+   "version": 2,
    "upstream_paths": [
     "upstream/grandstream/gxp21xx/{$mac}.xml"
    ],
@@ -1619,7 +1628,7 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "a8acb08e1fcf6b7ad7b55a663c9120cf3c3518aea93cc7ca37236de8b42c96f4",
-   "converted_sha256": "2add4321e5eea206ac0086ef68fed94fe49bd41f86544a06e1de24a7d10f436b",
+   "converted_sha256": "333f18c8fcaeeb8ddf0cb2a70db35884b50554fbd2e58c28d2915fe16871be74",
    "settings_used": [
     "admin_password",
     "grandstream_config_server_path",
@@ -1634,6 +1643,7 @@
     "grandstream_distinctive_ringtone_name_3",
     "grandstream_feature_key_sync",
     "grandstream_firmware_path",
+    "grandstream_firmware_upgrade_protocol",
     "grandstream_headset_key_mode",
     "grandstream_headset_ring",
     "grandstream_headset_rx_gain",
@@ -1651,7 +1661,10 @@
     "project_path",
     "voicemail_number"
    ],
-   "fixups": []
+   "fixups": [
+    "HTTP or HTTPS follows the server's address (upstream: always HTTPS)",
+    "no firmware server when no firmware is chosen"
+   ]
   },
   {
    "key": "fusionpbx/grandstream/gxp2100",
@@ -1662,7 +1675,7 @@
    "family": "GXP21xx",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 1,
+   "version": 2,
    "upstream_paths": [
     "upstream/grandstream/gxp2100/{$mac}.xml"
    ],
@@ -1670,7 +1683,7 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "15581a255a99881d896b968b2b42a5ecc3377c9d4d5872b2b5ec7d538bff244c",
-   "converted_sha256": "ac59bd93aa18d2e965710ec663af978ab9762f4e53323c878d9784534e4058c0",
+   "converted_sha256": "6b4264aa6b01e1a5dc3c3e9a22f4658b8bdf66f698ac4641b2a15e74dd3ebecd",
    "settings_used": [
     "admin_password",
     "grandstream_city_code",
@@ -1690,6 +1703,7 @@
     "grandstream_enable_idle_screen_download",
     "grandstream_feature_key_sync",
     "grandstream_firmware_path",
+    "grandstream_firmware_upgrade_protocol",
     "grandstream_gxp_time_zone",
     "grandstream_headset_key_mode",
     "grandstream_headset_ring",
@@ -1719,7 +1733,10 @@
     "project_path",
     "voicemail_number"
    ],
-   "fixups": []
+   "fixups": [
+    "HTTP or HTTPS follows the server's address (upstream: always HTTPS)",
+    "no firmware server when no firmware is chosen (upstream: the maker's, which updates by itself)"
+   ]
   },
   {
    "key": "fusionpbx/grandstream/ht802",
@@ -1730,7 +1747,7 @@
    "family": "HT80x",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 1,
+   "version": 2,
    "upstream_paths": [
     "upstream/grandstream/ht802/{$mac}.xml"
    ],
@@ -1738,7 +1755,7 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "1cef32103411047d44041bf149358769ea86000d511e1ab7d2a23be262a8a220",
-   "converted_sha256": "bff8feac6835a0ec441d2706fc67771d18290b5ba473c03424d8a60eb194cd52",
+   "converted_sha256": "387805e28312eb84c3ff904f54782fa104242024c92d14695b882a284918f539",
    "settings_used": [
     "admin_password",
     "grandstream_acs_url",
@@ -1791,7 +1808,9 @@
     "project_path",
     "subscribe_mwi"
    ],
-   "fixups": []
+   "fixups": [
+    "no firmware server when no firmware is chosen"
+   ]
   },
   {
    "key": "fusionpbx/cisco/spa504g",
@@ -1802,7 +1821,7 @@
    "family": "SPA5xx",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 1,
+   "version": 2,
    "upstream_paths": [
     "upstream/cisco/spa504g/{$mac}.xml"
    ],
@@ -1810,9 +1829,10 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "a03cd05bbc16d08e8b2d3dc79b46d414eb4b2b4d6846f1b0c0778393ebb05509",
-   "converted_sha256": "7e78f9bc7f02dcc33aaff7a22dc6cfad0faa2cc03a05fb45de571bcd9183ceae",
+   "converted_sha256": "b58eb7a5db217ed665f63822f6c000d41af7db09ec173784c5d41e8213850b9f",
    "settings_used": [
     "admin_password",
+    "cisco_provision_url",
     "cisco_spa50x_firmware_rule",
     "daylight_savings_start_day",
     "daylight_savings_start_month",
@@ -1843,7 +1863,8 @@
     "voicemail_number"
    ],
    "fixups": [
-    "upstream typo $account.2.$display_name; replaced with $account.2.display_name"
+    "upstream typo $account.2.$display_name; replaced with $account.2.display_name",
+    "the phone comes back to CallSign for its settings"
    ]
   },
   {
@@ -1855,7 +1876,7 @@
    "family": "MPP 88xx",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 1,
+   "version": 2,
    "upstream_paths": [
     "upstream/cisco/8841/{$mac}.xml"
    ],
@@ -1863,10 +1884,11 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "e9ed5fb4c4d0fcd0447263e5b251b8821d20626deea53dc2895b89a71eb14df9",
-   "converted_sha256": "9b94873cde072f978809cf4113dd09866c431348111e32b251f45262d0acbe0d",
+   "converted_sha256": "fc4dce6ea9637d09047b98ab018a76c1f7ceb8847d1aba07c79b1c9c7fa861c1",
    "settings_used": [
     "admin_password",
     "cisco_custom_ca_rule",
+    "cisco_provision_url",
     "daylight_savings_start_day",
     "daylight_savings_start_month",
     "daylight_savings_start_time",
@@ -1891,7 +1913,9 @@
     "stun_server",
     "voicemail_number"
    ],
-   "fixups": []
+   "fixups": [
+    "the phone comes back to CallSign for its settings"
+   ]
   },
   {
    "key": "fusionpbx/snom/D785",
@@ -1964,7 +1988,7 @@
    "family": "7xx",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 1,
+   "version": 2,
    "upstream_paths": [
     "upstream/snom/7xx/{$mac}.xml"
    ],
@@ -1972,7 +1996,7 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "d9152bdc7db5cba7e66b95d1e3b9df9ef5fd3bc108909c2102ee858a03e652a4",
-   "converted_sha256": "cbd212478792e706416bef8d8423876f3efb527d795190b5cd28f006ea6538d2",
+   "converted_sha256": "e6ba107de190f42e3cab718169ab2b8ee0449d874c991aabc737a2b579fc0819",
    "settings_used": [
     "admin_name",
     "admin_password",
@@ -1981,11 +2005,14 @@
     "ntp_server_primary",
     "project_path",
     "snom_dhcp",
+    "snom_provision_url",
     "snom_time_zone",
     "snom_update_policy",
     "voicemail_number"
    ],
-   "fixups": []
+   "fixups": [
+    "the phone comes back to CallSign for its settings"
+   ]
   },
   {
    "key": "fusionpbx/fanvil/x4u",

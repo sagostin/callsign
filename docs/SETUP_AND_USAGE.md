@@ -137,7 +137,12 @@ ACLs restrict SIP traffic by IP address. Managed at **System → ACLs**. Each AC
 - **Messaging Numbers**: Assign phone numbers to messaging providers. System → Messaging → Numbers.
 - **Global Dial Plans**: System-wide dialplan overrides. System → Routing → Dial Plans.
 - **Sounds & Media**: Upload system-wide sound files, music on hold. System → Sounds.
-- **Firmware**: Manage device firmware for auto-provisioning. System → Firmware.
+- **Firmware**: Update desk phones. System → Firmware Updates.
+  1. Add the maker's file (unzipped) with its version and every model it's for. No phone gets it yet.
+  2. Open **Phones** and try it on one. The phone restarts to install it, and shows as up to date once it has fetched its settings again.
+  3. **Use for all phones** sends it to every phone of those models the next time each fetches its settings; **Update phones now** tells the signed-in ones, a few seconds apart.
+
+  It works with the built-in templates for Yealink, Grandstream, Cisco SPA504G and Snom D785 phones. Phones are given `PUBLIC_URL` as the server's address, so set it to one they can reach; without it they get the address they last used. Templates you edited or copied before this aren't changed: for those makes, start again from the current built-in template, or the phones may not get the firmware's address. Files are kept in `FIRMWARE_PATH` and aren't in the backups.
 - **Device Templates**: Create system-level provisioning templates. System → Provisioning Templates.
 - **Config Inspector**: Browse FreeSWITCH configuration files. System → Config Inspector.
 - **Security**: View and manage banned IPs (from fail2ban integration). System → Security.
