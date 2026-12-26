@@ -272,3 +272,29 @@ func TestSpeedDialDialplan(t *testing.T) {
 		t.Errorf("another tenant's list answers:\n%s", xml)
 	}
 }
+
+func TestBridgeDialplan(t *testing.T) {
+	h, tenant := newDialplanTestHandler(t)
+	if err := h.DB.AutoMigrate(&models.Bridge{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range []models.Bridge{
+		{Name: "Door", Extension: "650", Address: "door@sip.example.com"},
+		{Name: "Old", Extension: "651", Address: "pbx.example.com"}, // saved before addresses were checked
+	} {
+		b.TenantID, b.Enabled = &tenant.ID, true
+		if err := h.DB.Create(&b).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	xml := h.buildBridgeDialplans(&XMLCurlRequest{Context: "a.test"})
+	if !strings.Contains(xml, `expression="^650$"`) || !strings.Contains(xml, `application="bridge" data="[leg_timeout=30]sofia/external/door@sip.example.com"`) {
+		t.Errorf("the bridge doesn't answer:\n%s", xml)
+	}
+	if strings.Contains(xml, "651") {
+		t.Errorf("a bad address is dialled:\n%s", xml)
+	}
+	if h.buildBridgeDialplans(&XMLCurlRequest{Context: "b.test"}) != "" {
+		t.Error("another tenant's bridge answers")
+	}
+}

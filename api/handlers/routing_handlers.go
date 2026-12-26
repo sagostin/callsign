@@ -1492,7 +1492,7 @@ func (h *Handler) checkNumberDestination(c *fiber.Ctx, number *models.Destinatio
 		}
 		return h.guardDestinationAction(c, number.DestinationAction, tenantID)
 	case models.DestRingGroup, models.DestQueue, models.DestIVR, models.DestTimeCondition,
-		models.DestConference, models.DestCallFlow:
+		models.DestConference, models.DestCallFlow, models.DestBridge:
 		if _, ok := models.ResolveDestinationExtension(h.DB, tenantID, number.DestinationType, number.DestinationTarget); !ok {
 			return fmt.Errorf("%s %q not found", strings.ReplaceAll(number.DestinationType, "_", " "), number.DestinationTarget)
 		}

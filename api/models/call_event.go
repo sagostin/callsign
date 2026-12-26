@@ -233,7 +233,7 @@ func DialTargetLabel(db *gorm.DB, tenantID uint, number string) string {
 	if box, ok := strings.CutPrefix(number, "vmdeposit-"); ok {
 		return "Voicemail " + box
 	}
-	for _, t := range []string{DestExtension, DestRingGroup, DestIVR, DestQueue, DestTimeCondition, DestCallFlow, DestConference} {
+	for _, t := range []string{DestExtension, DestRingGroup, DestIVR, DestQueue, DestTimeCondition, DestCallFlow, DestConference, DestBridge} {
 		table, _, _ := destinationTable(t)
 		var n int64
 		db.Table(table).Where("tenant_id = ? AND extension = ? AND deleted_at IS NULL", tenantID, number).Count(&n)

@@ -92,8 +92,6 @@ const routes = [
       { path: 'queues/:id', component: () => import('./views/admin/QueueForm.vue'), name: 'QueueFormEdit' },
 
       { path: 'bridges', component: () => import('./views/admin/Bridges.vue'), name: 'Bridges' },
-      { path: 'bridges/new', component: () => import('./views/admin/BridgeForm.vue'), name: 'BridgeFormNew' },
-      { path: 'bridges/:id', component: () => import('./views/admin/BridgeForm.vue'), name: 'BridgeFormEdit' },
 
       { path: 'trunks', component: () => import('./views/admin/Gateways.vue'), name: 'Trunks' },
       { path: 'trunks/new', component: () => import('./views/admin/GatewayForm.vue'), name: 'TrunkFormNew' },

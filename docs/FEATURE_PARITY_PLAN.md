@@ -197,7 +197,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Call Pickup / Intercept | `*8`, `**<ext>` | ✅ | Group and directed pickup work (step 8). Groups are set per extension under Call Handling |
 | Parking (valet) | `*56`, `*57XX`, `*58XX` | ✅ | Tested live today; parking lot settings per tenant |
 | Speed Dial | SpeedDials, `*0X` | ✅ | Company lists: each has a prefix starting with `*` or `#` and slots 0–999, and answers its own codes. Turning off the `*0` code, or a profile that disallows it, covers its list. Users see them under Contacts (2026-12-25) |
-| Bridges | Bridges | 🔲 | Not in dialplan |
+| Bridges | Bridges | ✅ | An extension number that rings an outside SIP address, with an optional backup address; a destination everywhere calls can be sent. System admins change them, as with trunks. Addresses that need a sign-in are trunks (2026-12-25) |
 | Wake-up calls | WakeUpCalls, `sched_api` | ✅ | Scheduled calls (wake-up, reminder, check-in) are stored and rung by the API's worker, so they survive restarts. Press 1 to confirm or 2 to snooze, retries when unanswered or unconfirmed, outcome and `schedule.*` events, portal page, `/v1/extensions/{ext}/scheduled-calls`, and `*925` from the phone. `sched_api` wake-ups are gone. Still to do: escalation after the last failed try, a page in the user portal (`INTEGRATIONS_DESIGN.md` §7) |
 | Hot desking | — | ✅ | `*50` log in with the voicemail PIN, `*51` log out, on phones with hot desking on (2026-12-22) |
 | Eavesdrop / whisper / barge | — | ✅ | `*33` listen, `*34` whisper, `*35` barge, behind the Monitor calls permission (2026-12-22) |
