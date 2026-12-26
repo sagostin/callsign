@@ -38,31 +38,44 @@ type Call struct {
 	waiters map[string]chan *eventsocket.Event
 	hungup  bool // CHANNEL_HANGUP seen
 	ended   bool // CHANNEL_HANGUP_COMPLETE seen: no more apps will run
+	moved   bool // someone transferred the call away from this module
 	err     error
 
+	// source is the call's transfer source when the module got it.
+	source string
+
 	events chan *eventsocket.Event
+	over   chan struct{} // closed with ended
 	done   chan struct{}
 
 	closeOnce sync.Once
 }
 
 // ErrCallEnded is returned when the socket closes before an application
-// finishes, e.g. after the caller hung up and the linger period ended.
+// finishes, e.g. after the caller hung up and the linger period ended. It is
+// also returned once the call has been transferred away from the module:
+// anything more would run on a call that belongs to its new destination.
 var ErrCallEnded = errors.New("call ended")
 
 // eventBacklog is how many unread events ReadEvent keeps; older ones are
 // dropped so a module that never calls ReadEvent can't stall the call.
 const eventBacklog = 256
 
+// transferSource names the channel's last transfer, however it was made (a
+// phone, an operator, the dialplan). Each transfer sets a new value.
+const transferSource = "Caller-Transfer-Source"
+
 // NewCall subscribes to the call's events, asks FreeSWITCH to keep the
 // socket open briefly after hangup (so results of the last application still
-// arrive), and starts reading events.
-func NewCall(conn *eventsocket.Connection) *Call {
+// arrive), and starts reading events. info is the reply to "connect".
+func NewCall(conn *eventsocket.Connection, info *eventsocket.Event) *Call {
 	c := &Call{
 		conn:    conn,
 		waiters: make(map[string]chan *eventsocket.Event),
 		events:  make(chan *eventsocket.Event, eventBacklog),
+		over:    make(chan struct{}),
 		done:    make(chan struct{}),
+		source:  info.Get(transferSource),
 	}
 	go c.pump()
 	conn.Send("myevents")
@@ -91,6 +104,13 @@ func (c *Call) pump() {
 // ReadEvent.
 func (c *Call) route(ev *eventsocket.Event) {
 	name := ev.Get("Event-Name")
+	if src := ev.Get(transferSource); src != "" && src != c.source {
+		// Set before the running app's completion is delivered below, so
+		// the module sees it as soon as that app returns.
+		c.mu.Lock()
+		c.moved = true
+		c.mu.Unlock()
+	}
 	if name == "CHANNEL_HANGUP" || name == "CHANNEL_HANGUP_COMPLETE" {
 		c.mu.Lock()
 		c.hungup = true
@@ -99,7 +119,10 @@ func (c *Call) route(ev *eventsocket.Event) {
 			// already reported completion. Anything still waiting was
 			// queued after the hangup: FreeSWITCH acknowledges it but
 			// never runs it, so release those waiters now (nil = ended).
-			c.ended = true
+			if !c.ended {
+				c.ended = true
+				close(c.over)
+			}
 			for id, ch := range c.waiters {
 				delete(c.waiters, id)
 				ch <- nil
@@ -160,6 +183,9 @@ func (c *Call) execute(app, arg string, wait bool) (*eventsocket.Event, error) {
 		"execute-app-arg":  arg,
 		"event-lock":       "true",
 	}
+	if c.gone() {
+		return nil, ErrCallEnded
+	}
 	if !wait {
 		return c.conn.SendMsg(msg, "", "")
 	}
@@ -167,7 +193,7 @@ func (c *Call) execute(app, arg string, wait bool) (*eventsocket.Event, error) {
 	id := uuid.NewString()
 	ch := make(chan *eventsocket.Event, 1)
 	c.mu.Lock()
-	if c.ended {
+	if c.ended || c.moved {
 		c.mu.Unlock()
 		return nil, ErrCallEnded
 	}
@@ -197,6 +223,13 @@ func (c *Call) execute(app, arg string, wait bool) (*eventsocket.Event, error) {
 		}
 		return nil, ErrCallEnded
 	}
+}
+
+// gone reports whether the call was transferred away from this module.
+func (c *Call) gone() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.moved
 }
 
 func (c *Call) forget(id string) {
@@ -250,11 +283,12 @@ func (c *Call) ReadEventTimeout(d time.Duration) (*eventsocket.Event, error) {
 	}
 }
 
-// HungUp reports whether FreeSWITCH has sent a hangup event for the call.
+// HungUp reports whether the call is over for the module: it hung up, or
+// someone transferred it elsewhere.
 func (c *Call) HungUp() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.hungup
+	return c.hungup || c.moved
 }
 
 // Done is closed when the socket has closed.
@@ -263,7 +297,25 @@ func (c *Call) Done() <-chan struct{} { return c.done }
 // Close ends the call's socket. It first sends "exit" so FreeSWITCH releases
 // the channel now; just closing leaves a channel that already hung up
 // lingering for the full linger period. Safe to call more than once.
+//
+// If the call was transferred away, its new destination is probably using a
+// socket of its own by now, and closing this one would hang the call up (see
+// HandOff). This one then stays open, idle, until the call ends.
 func (c *Call) Close() {
+	if c.gone() {
+		go func() {
+			select {
+			case <-c.over:
+			case <-c.done:
+			}
+			c.release()
+		}()
+		return
+	}
+	c.release()
+}
+
+func (c *Call) release() {
 	c.closeOnce.Do(func() {
 		select {
 		case <-c.done:
@@ -288,8 +340,12 @@ func (c *Call) Close() {
 // the call up hung the call up (a ring group's no-answer destination,
 // *69, speed dial to an extension).
 func (c *Call) HandOff(app, arg string) {
-	c.Execute(app, arg, false)
-	c.Close()
+	if _, err := c.Execute(app, arg, false); errors.Is(err, ErrCallEnded) {
+		c.Close() // already transferred by someone else
+		return
+	}
+	// Not Close: news of this transfer may be in already.
+	c.release()
 }
 
 // BridgeResult reduces a finished bridge to the cause modules switch on:

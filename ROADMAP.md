@@ -30,5 +30,4 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 
 ## Known open issues
 
-- Blind transfers to an extension sometimes drop the caller, from desk phones and the browser softphone alike. FreeSWITCH accepts the transfer, then the call-control service stops after its first step on the transferred call. Attended transfers aren't affected.
 - Emergency numbers are one list for every country, and incoming caller IDs aren't rewritten to E.164 yet.
