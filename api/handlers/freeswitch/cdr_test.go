@@ -506,3 +506,31 @@ func TestHandleXMLCDRLinkedExtension(t *testing.T) {
 		t.Fatalf("extension = %q (id %d), want 1001 (id %d)", r.Extension, r.ExtensionID, ext.ID)
 	}
 }
+
+// The record of a call to an emergency number raises the alert, even when
+// no route could carry the call.
+func TestCDRReportsEmergencyCalls(t *testing.T) {
+	for dest, want := range map[string]bool{"911": true, "1002": false} {
+		h := newCDRTestHandler(t)
+		if err := h.DB.AutoMigrate(models.NumberModels()...); err != nil {
+			t.Fatal(err)
+		}
+		h.DB.Create(&models.Tenant{Name: "Acme", Domain: "acme.example.com"})
+		got := make(chan string, 1)
+		h.OnEmergency = func(r *models.CallRecord) { got <- r.DestinationNumber }
+		body := strings.Replace(sampleCDR, "<destination_number>1002</destination_number>\n    <hangup_cause>", "<destination_number>"+dest+"</destination_number>\n    <hangup_cause>", 1)
+		if code := postCDR(t, h, "cdr="+url.QueryEscape(body), "application/x-www-form-urlencoded"); code != http.StatusOK {
+			t.Fatalf("status = %d", code)
+		}
+		select {
+		case n := <-got:
+			if !want || n != dest {
+				t.Errorf("a call to %s was reported as %s", dest, n)
+			}
+		case <-time.After(300 * time.Millisecond):
+			if want {
+				t.Errorf("a call to %s wasn't reported", dest)
+			}
+		}
+	}
+}

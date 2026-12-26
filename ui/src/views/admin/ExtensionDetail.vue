@@ -111,6 +111,14 @@
               <input id="cid-number" type="text" list="cid-numbers" v-model="extension.outboundNumber" class="input-field code" inputmode="tel"
                 :placeholder="fallbackCallerId ? `Tenant fallback: ${fallbackCallerId}` : 'e.g. +14155550100'">
             </div>
+            <div v-if="locations.length" class="form-group full-span">
+              <label for="ext-location">Location</label>
+              <select id="ext-location" v-model="extension.locationId" class="input-field">
+                <option :value="0">Default{{ defaultLocation ? ` (${defaultLocation})` : '' }}</option>
+                <option v-for="l in locations" :key="l.id" :value="l.id">{{ l.name }}</option>
+              </select>
+              <span class="help-text">Where this phone is. People alerted to an emergency call are told this address.</span>
+            </div>
             <div class="form-group full-span">
               <label for="cid-emergency">Emergency callback number</label>
               <input id="cid-emergency" type="text" list="cid-numbers" v-model="extension.emergencyNumber" class="input-field code" inputmode="tel"
@@ -674,7 +682,7 @@ import InheritedSettings from '@/components/settings/InheritedSettings.vue'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'
 import ExtensionEndpoints from '../../components/features/ExtensionEndpoints.vue'
 import CallHandlingRules from '../../components/common/CallHandlingRules.vue'
-import { extensionsAPI, extensionProfilesAPI, classesOfServiceAPI, usersAPI, numbersAPI, voicemailAPI, tenantSettingsAPI } from '@/services/api'
+import { extensionsAPI, extensionProfilesAPI, classesOfServiceAPI, usersAPI, numbersAPI, locationAPI, voicemailAPI, tenantSettingsAPI } from '@/services/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -748,6 +756,7 @@ const extension = ref({
   outboundName: '',
   outboundNumber: '',
   emergencyNumber: '',
+  locationId: 0,
   accountCode: '',
   tagsText: '',
   classOfServiceId: null,
@@ -904,8 +913,11 @@ async function fetchProfiles() {
 // Caller ID: the tenant's numbers to pick from, and its fallback.
 const cidNumbers = ref([])
 const fallbackCallerId = ref('')
+const locations = ref([])
+const defaultLocation = computed(() => locations.value.find((l) => l.is_default)?.name || '')
 const loadCallerIDChoices = async () => {
-  const [nums, settings] = await Promise.allSettled([numbersAPI.list(), tenantSettingsAPI.get()])
+  const [nums, settings, locs] = await Promise.allSettled([numbersAPI.list(), tenantSettingsAPI.get(), locationAPI.list()])
+  if (locs.status === 'fulfilled') locations.value = Array.isArray(locs.value.data) ? locs.value.data : []
   if (nums.status === 'fulfilled') {
     const all = nums.value.data?.data || nums.value.data || []
     cidNumbers.value = all.filter(n => n.destination_number)
@@ -950,6 +962,7 @@ async function fetchExtension() {
       outboundName: ext.outbound_caller_id_name || '',
       outboundNumber: ext.outbound_caller_id_number || '',
       emergencyNumber: ext.emergency_caller_id_number || '',
+      locationId: ext.location_id || 0,
       accountCode: ext.account_code || '',
       tagsText: (ext.tags || []).join(', '),
       classOfServiceId: ext.class_of_service_id || null,
@@ -1051,6 +1064,7 @@ async function saveExtension() {
       outbound_caller_id_name: extension.value.outboundName.trim(),
       outbound_caller_id_number: extension.value.outboundNumber.replace(/[\s().-]/g, ''),
       emergency_caller_id_number: extension.value.emergencyNumber.replace(/[\s().-]/g, ''),
+      location_id: extension.value.locationId,
       account_code: extension.value.accountCode,
       tags: tagList(extension.value.tagsText),
       class_of_service_id: extension.value.classOfServiceId || null,

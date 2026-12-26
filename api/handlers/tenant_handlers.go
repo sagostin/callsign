@@ -87,6 +87,7 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		MonitorCalls     bool     `json:"monitor_calls"`
 		Tags             []string `json:"tags"`
 		ClassOfServiceID *uint    `json:"class_of_service_id"`
+		LocationID       *uint    `json:"location_id"`
 	}
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "CreateExtension: Invalid request payload", h.reqFields(c, nil))
@@ -119,6 +120,12 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 	}
 	if input.ClassOfServiceID != nil && *input.ClassOfServiceID == 0 {
 		input.ClassOfServiceID = nil
+	}
+	if input.LocationID != nil && *input.LocationID == 0 {
+		input.LocationID = nil
+	}
+	if !h.tenantRow(&models.Location{}, input.LocationID, tenantID, false) {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Location not found"})
 	}
 	if msg := h.checkClassOfService(tenantID, input.ClassOfServiceID); msg != "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
@@ -200,6 +207,7 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		TollAllow:               input.TollAllow,
 		Tags:                    tags,
 		ClassOfServiceID:        input.ClassOfServiceID,
+		LocationID:              input.LocationID,
 		RecordInbound:           input.RecordInbound,
 		RecordOutbound:          input.RecordOutbound,
 		PortalDisabled:          input.PortalDisabled,
@@ -352,6 +360,8 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		Tags *[]string `json:"tags"`
 		// class_of_service_id: null (or 0) removes it; missing keeps it.
 		ClassOfServiceID *uint `json:"class_of_service_id"`
+		// Where it is, for emergency calls: 0 for the default location.
+		LocationID *uint `json:"location_id"`
 
 		// Follow me: on/off and the numbers it rings.
 		FollowMeEnabled      *bool                   `json:"follow_me_enabled"`
@@ -369,6 +379,9 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	}
 	if raw, ok := keys["class_of_service_id"]; ok && string(raw) == "null" {
 		input.ClassOfServiceID = new(uint)
+	}
+	if input.LocationID != nil && *input.LocationID != 0 && !h.tenantRow(&models.Location{}, input.LocationID, ext.TenantID, false) {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Location not found"})
 	}
 	if input.ClassOfServiceID != nil && *input.ClassOfServiceID != 0 {
 		if msg := h.checkClassOfService(ext.TenantID, input.ClassOfServiceID); msg != "" {
@@ -488,6 +501,12 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	}
 	if input.TollAllow != nil {
 		ext.TollAllow = *input.TollAllow
+	}
+	if input.LocationID != nil {
+		ext.LocationID = input.LocationID
+		if *input.LocationID == 0 {
+			ext.LocationID = nil
+		}
 	}
 	if input.ClassOfServiceID != nil {
 		if *input.ClassOfServiceID == 0 {

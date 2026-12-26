@@ -1,250 +1,192 @@
 <template>
-  <div class="location-manager">
-    <div class="header-actions">
-      <h3>Physical Locations</h3>
-      <button class="btn-secondary small" @click="openAddModal">+ Add Location</button>
-    </div>
-    <p class="text-muted text-sm mb-lg">Manage site-specific settings for E911 and Caller ID.</p>
-    
-    <div v-for="(loc, index) in locations" :key="index" class="location-card">
-       <div class="card-header">
-         <span class="loc-name">{{ loc.name }}</span>
-         <div class="actions">
-            <button class="btn-link" @click="openEditModal(loc)">Edit</button>
-            <button class="btn-link text-bad" @click="removeLocation(loc)">Remove</button>
-         </div>
-       </div>
-       <div class="card-body">
-          <div class="info-row">
-             <span class="label">Main Number:</span>
-             <span class="value">{{ loc.mainNumber }}</span>
-          </div>
-          <div class="info-row">
-             <span class="label">Caller ID Name:</span>
-             <span class="value">{{ loc.cidName }}</span>
-          </div>
-          <div class="info-row">
-             <span class="label">Emergency Fallback:</span>
-             <span class="value text-warn">{{ loc.fallback }}</span>
-          </div>
-          <div class="info-row">
-             <span class="label">Address:</span>
-             <span class="value">{{ loc.address }}</span>
-          </div>
-       </div>
-    </div>
-
-    <div v-if="showModal" class="modal-overlay" @click.self="closeModal">
-      <div class="modal-card">
-        <div class="modal-header">
-          <h3>{{ isEditing ? 'Edit Location' : 'Add Location' }}</h3>
-          <button class="btn-icon" @click="closeModal"><XIcon class="icon-sm" /></button>
+  <div>
+    <section>
+      <div class="section-head">
+        <div>
+          <h3>Locations</h3>
+          <p class="hint">Where your phones are. Emergency services are sent to the address your carrier has on file for the callback number, so keep the two the same.</p>
         </div>
-        
+        <button class="btn-secondary" @click="open()">Add location</button>
+      </div>
+
+      <p v-if="loadError" class="form-error" role="alert">{{ loadError }} <button class="btn-link" @click="load">Try again</button></p>
+      <p v-else-if="loaded && !locations.length" class="empty">No locations yet. Add the address people would need in an emergency.</p>
+      <ul v-else class="list">
+        <li v-for="loc in locations" :key="loc.id">
+          <div class="main">
+            <span class="name">{{ loc.name }} <span v-if="loc.is_default" class="tag">Default</span></span>
+            <span v-if="addressOf(loc)">{{ addressOf(loc) }}</span>
+            <span v-else class="warn">No address. Edit this location to add one.</span>
+            <span class="sub">{{ callbackOf(loc) ? `Callback ${callbackOf(loc)}` : "No callback number: the extension's outbound number is sent" }}</span>
+          </div>
+          <div class="row-actions">
+            <button class="btn-link" @click="open(loc)">Edit</button>
+            <button class="btn-link danger" @click="remove(loc)">Delete</button>
+          </div>
+        </li>
+      </ul>
+    </section>
+
+    <EmergencyAlerts />
+
+    <div v-if="form" class="modal-overlay" @click.self="form = null" @keydown.esc="form = null">
+      <form class="modal-card" @submit.prevent="save">
+        <div class="modal-header">
+          <h3>{{ form.id ? 'Edit location' : 'Add location' }}</h3>
+          <button type="button" class="close-btn" aria-label="Close" @click="form = null">×</button>
+        </div>
         <div class="modal-body">
           <div class="form-group">
-            <label>Location Name</label>
-            <input v-model="form.name" class="input-field" placeholder="e.g. HQ Office" />
+            <label for="loc-name">Name</label>
+            <input id="loc-name" v-model="form.name" class="input-field" placeholder="Front office">
           </div>
-
+          <div class="form-group">
+            <label for="loc-address1">Street address</label>
+            <input id="loc-address1" v-model="form.address1" class="input-field">
+          </div>
+          <div class="form-group">
+            <label for="loc-address2">Floor, suite or room</label>
+            <input id="loc-address2" v-model="form.address2" class="input-field" placeholder="2nd floor, east side">
+          </div>
           <div class="form-row">
-            <div class="form-group">
-              <label>Main Number (DID)</label>
-              <input v-model="form.mainNumber" class="input-field" placeholder="+15551234567" />
+            <div class="form-group grow">
+              <label for="loc-city">City</label>
+              <input id="loc-city" v-model="form.city" class="input-field">
             </div>
             <div class="form-group">
-              <label>Emergency Fallback</label>
-              <input v-model="form.fallback" class="input-field" placeholder="+15559876543" />
+              <label for="loc-state">State or region</label>
+              <input id="loc-state" v-model="form.state" class="input-field">
+            </div>
+            <div class="form-group">
+              <label for="loc-zip">Postal code</label>
+              <input id="loc-zip" v-model="form.zip_code" class="input-field">
             </div>
           </div>
-
           <div class="form-group">
-            <label>Caller ID Name</label>
-            <input v-model="form.cidName" class="input-field" placeholder="ACME Corp" />
+            <label for="loc-callback">Callback number</label>
+            <input id="loc-callback" v-model="form.caller_id" list="loc-numbers" class="input-field" inputmode="tel" placeholder="+14155550100">
+            <datalist id="loc-numbers">
+              <option v-for="n in numbers" :key="n.id" :value="n.destination_number">{{ n.description || '' }}</option>
+            </datalist>
+            <span class="hint">Sent on emergency calls from here. It has to be registered to this address with your carrier.</span>
           </div>
-
-          <div class="form-group">
-            <label>Address</label>
-            <input v-model="form.address" class="input-field" placeholder="123 Main St, City, State ZIP" />
-          </div>
+          <label class="check"><input v-model="form.is_default" type="checkbox"> Use for extensions with no location of their own</label>
+          <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
         </div>
-
         <div class="modal-footer">
-          <button class="btn-secondary" @click="closeModal">Cancel</button>
-          <button class="btn-primary" @click="saveLocation">{{ isEditing ? 'Update' : 'Create' }}</button>
+          <button type="button" class="btn-secondary" @click="form = null">Cancel</button>
+          <button type="submit" class="btn-primary" :disabled="saving">{{ saving ? 'Saving…' : 'Save' }}</button>
         </div>
-      </div>
+      </form>
     </div>
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted, inject } from 'vue'
-import { tenantSettingsAPI } from '../../services/api'
+import { locationAPI, numbersAPI } from '../../services/api'
+import EmergencyAlerts from '../../components/settings/EmergencyAlerts.vue'
 
 const toast = inject('toast')
-
-// State
 const locations = ref([])
-const showModal = ref(false)
-const isEditing = ref(false)
-const editingId = ref(null)
+const numbers = ref([])
+const loaded = ref(false)
+const loadError = ref('')
+const form = ref(null)
+const formError = ref('')
+const saving = ref(false)
 
-// Form defaults - atomic predictable shape
-const defaultForm = () => ({
-  name: '',
-  mainNumber: '',
-  cidName: '',
-  fallback: '',
-  address: ''
+const addressOf = (l) => [l.address1, l.address2, l.city, `${l.state || ''} ${l.zip_code || ''}`].map((s) => (s || '').trim()).filter(Boolean).join(', ')
+const callbackOf = (l) => l.system_number?.phone_number || l.caller_id || ''
+
+const load = async () => {
+  try {
+    const data = (await locationAPI.list()).data
+    locations.value = Array.isArray(data) ? data : []
+    loadError.value = ''
+    loaded.value = true
+  } catch (e) {
+    loadError.value = e.message || "The locations couldn't be loaded."
+  }
+}
+onMounted(() => {
+  load()
+  numbersAPI.list().then((r) => { numbers.value = (r.data?.data || r.data || []).filter((n) => n.destination_number) }).catch(() => {})
 })
 
-const form = ref(defaultForm())
-
-// Fetch all locations on mount
-onMounted(fetchLocations)
-
-// Load locations from API
-async function fetchLocations() {
-  try {
-    const res = await tenantSettingsAPI.listLocations()
-    const data = res.data?.locations || res.data || []
-    locations.value = (Array.isArray(data) ? data : []).map(parseLocation)
-  } catch (err) {
-    console.error('Failed to load locations:', err)
-    locations.value = []
-  }
-}
-
-// Parse API location to component shape
-function parseLocation(loc) {
-  return {
-    id: loc.id,
-    name: loc.name,
-    mainNumber: loc.main_number || loc.did || '',
-    cidName: loc.caller_id_name || loc.cid_name || '',
-    fallback: loc.fallback_number || loc.failover_did || '',
-    address: loc.address || ''
-  }
-}
-
-// Open modal for adding new location
-function openAddModal() {
-  form.value = defaultForm()
-  isEditing.value = false
-  editingId.value = null
-  showModal.value = true
-}
-
-// Open modal for editing existing location
-function openEditModal(loc) {
+const open = (l) => {
   form.value = {
-    name: loc.name,
-    mainNumber: loc.mainNumber,
-    cidName: loc.cidName,
-    fallback: loc.fallback,
-    address: loc.address
+    id: l?.id, name: l?.name || '', address1: l?.address1 || '', address2: l?.address2 || '', city: l?.city || '',
+    state: l?.state || '', zip_code: l?.zip_code || '', caller_id: l ? callbackOf(l) : '', is_default: l ? !!l.is_default : !locations.value.length
   }
-  isEditing.value = true
-  editingId.value = loc.id
-  showModal.value = true
+  formError.value = ''
 }
 
-// Close modal and reset state
-function closeModal() {
-  showModal.value = false
-  isEditing.value = false
-  editingId.value = null
-}
-
-// Save location - handles both create and update
-async function saveLocation() {
-  if (!form.value.name.trim()) {
-    toast.error('Location name is required')
-    return
-  }
-
-  const payload = {
-    name: form.value.name.trim(),
-    main_number: form.value.mainNumber.trim(),
-    caller_id_name: form.value.cidName.trim(),
-    fallback_number: form.value.fallback.trim(),
-    address: form.value.address.trim()
-  }
-
+const save = async () => {
+  const { id, ...data } = form.value
+  data.caller_id = data.caller_id.replace(/[\s().-]/g, '')
+  data.system_number_id = 0 // the number typed here is the one that's used
+  saving.value = true
+  formError.value = ''
   try {
-    if (isEditing.value) {
-      await tenantSettingsAPI.updateLocation(editingId.value, payload)
-    } else {
-      await tenantSettingsAPI.createLocation(payload)
-    }
-    closeModal()
-    await fetchLocations()
-  } catch (err) {
-    console.error('Failed to save location:', err)
-    toast.error('Failed to save location. Please try again.')
+    await (id ? locationAPI.update(id, data) : locationAPI.create(data))
+    form.value = null
+    toast?.success('Location saved')
+    await load()
+  } catch (e) {
+    formError.value = e.message || "The location couldn't be saved."
+  } finally {
+    saving.value = false
   }
 }
 
-// Remove location with confirmation
-async function removeLocation(loc) {
-  if (!confirm(`Delete location "${loc.name}"? This cannot be undone.`)) {
-    return
-  }
-
+const remove = async (l) => {
+  if (!confirm(`Delete "${l.name}"? Extensions there go back to the default location.`)) return
   try {
-    await tenantSettingsAPI.deleteLocation(loc.id)
-    await fetchLocations()
-  } catch (err) {
-    console.error('Failed to remove location:', err)
-    toast.error('Failed to remove location. Please try again.')
+    await locationAPI.delete(l.id)
+    toast?.success('Location deleted')
+    await load()
+  } catch (e) {
+    toast?.error(e.message || "The location couldn't be deleted.")
   }
 }
 </script>
 
 <style scoped>
-.location-manager { padding-top: 8px; }
+.section-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
+.section-head h3 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+.hint { display: block; margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); max-width: 65ch; }
+.empty { font-size: 13px; color: var(--text-muted); }
+.list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-color); border-radius: 8px; background: white; }
+.list li { display: flex; justify-content: space-between; gap: 16px; padding: 14px 16px; border-top: 1px solid var(--border-color); }
+.list li:first-child { border-top: none; }
+.main { display: flex; flex-direction: column; gap: 2px; font-size: 13px; min-width: 0; }
+.name { font-weight: 600; }
+.sub { font-size: 12px; color: var(--text-muted); }
+.warn { color: #b45309; }
+.tag { margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #f1f5f9; color: #475569; font-size: 11px; font-weight: 600; }
+.row-actions { display: flex; align-items: flex-start; gap: 8px; white-space: nowrap; }
+.btn-primary, .btn-secondary { padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; white-space: nowrap; }
+.btn-primary { background: var(--primary-color); color: white; }
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-secondary { background: white; border: 1px solid var(--border-color); }
+.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; }
+.btn-link.danger { color: #dc2626; }
+.form-error { color: #b91c1c; font-size: 13px; }
 
-.header-actions { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-.header-actions h3 { margin: 0; font-size: 16px; font-weight: 600; }
-
-.mb-lg { margin-bottom: 24px; }
-
-.location-card {
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  padding: 16px;
-  margin-bottom: 16px;
-  background: white;
-}
-
-.card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-bottom: 1px dashed var(--border-color); padding-bottom: 8px; }
-.loc-name { font-weight: 600; font-size: 14px; color: var(--text-primary); }
-
-.card-body { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-
-.info-row { display: flex; flex-direction: column; gap: 2px; }
-.label { font-size: 10px; text-transform: uppercase; color: var(--text-muted); font-weight: 700; }
-.value { font-size: 13px; color: var(--text-main); }
-.text-warn { color: #d97706; }
-
-.btn-secondary { background: white; border: 1px solid var(--border-color); padding: 4px 12px; border-radius: 4px; font-size: 12px; cursor: pointer; }
-.btn-primary { background: var(--primary-color); color: white; border: 1px solid var(--primary-color); padding: 4px 12px; border-radius: 4px; font-size: 12px; cursor: pointer; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 600; cursor: pointer; margin-left: 8px; }
-.text-bad { color: var(--status-bad); }
-
-.modal-overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); backdrop-filter: blur(4px); }
-.modal-card { background: white; border-radius: 8px; width: 100%; max-width: 500px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1); }
+.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 100; display: flex; align-items: center; justify-content: center; }
+.modal-card { background: white; border-radius: 12px; width: 90%; max-width: 520px; }
 .modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { margin: 0; font-size: 16px; font-weight: 600; }
-.modal-body { padding: 20px; display: flex; flex-direction: column; gap: 16px; }
-.modal-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
-
-.form-group { display: flex; flex-direction: column; gap: 4px; }
-.form-group label { font-size: 12px; font-weight: 600; color: var(--text-primary); }
-.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.input-field { padding: 8px 12px; border: 1px solid var(--border-color); border-radius: 4px; font-size: 14px; }
-.input-field:focus { outline: none; border-color: var(--primary-color); }
-
-.btn-icon { background: none; border: none; cursor: pointer; padding: 4px; display: flex; }
+.modal-header h3 { margin: 0; font-size: 16px; }
+.close-btn { width: 28px; height: 28px; border: none; background: #f1f5f9; border-radius: 6px; font-size: 18px; cursor: pointer; }
+.modal-body { padding: 20px; max-height: 65vh; overflow-y: auto; }
+.modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
+.form-group { margin-bottom: 16px; }
+.form-group label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 6px; }
+.form-row { display: flex; gap: 12px; }
+.form-row .form-group { flex: 1; min-width: 0; }
+.form-row .form-group.grow { flex: 2; }
+.input-field { width: 100%; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px; box-sizing: border-box; }
+.input-field:focus { border-color: var(--primary-color); outline: none; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 </style>

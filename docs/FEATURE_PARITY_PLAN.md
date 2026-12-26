@@ -205,7 +205,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Last-call return / CLIR | Feature codes | ✅ | `*69` call return, `*67` hide caller ID (2026-12-22) |
 | DISA | — | ❌ | Low priority, permission-gated |
 | Echo / MOH / tone tests | — | ❌ | Trivial, useful for support |
-| Emergency (E911) notification | Locations | 🔲 | Not in routing; email/SMS on 911 dial |
+| Emergency (E911) notification | Locations, Tenant Settings | ✅ | When a call goes to an emergency number (dialled, forwarded or transferred there), the people on the tenant's list get an email or text at once with who called, the location and the callback number, and `call.emergency` goes to webhooks. Each call is recorded with who was told; the call record raises the alert if the live event was missed. Extensions have a location, else the tenant's default. 933 is marked as an address check (2026-12-25). Registering addresses with the carrier is still done with the carrier |
 | Number translations | — | ✅ | Tenant country; dialled numbers to E.164; inbound national formats (2026-12-21) |
 
 ### Media, messaging and fax

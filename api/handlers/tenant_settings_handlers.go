@@ -23,7 +23,6 @@ type TenantSettings struct {
 	Country          string `json:"country"` // ISO code; how numbers are dialled (models.Country)
 	OperatorExt      string `json:"operator_ext"`
 	FallbackCallerID string `json:"fallback_caller_id"`
-	PanicEnabled     bool   `json:"panic_enabled"`
 
 	// SMTP
 	SMTPOverride   bool   `json:"smtp_override"`

@@ -417,6 +417,12 @@ func (r *Router) Init() {
 	tenant.Put("/settings/values/:module/:key", r.Handler.SetTenantSettingValue)
 	tenant.Get("/settings/extension", r.Handler.GetExtensionInheritedSettings)
 
+	// Who is told about emergency calls, and the calls
+	tenant.Get("/emergency-alerts", r.Handler.GetEmergencyAlerts)
+	tenant.Put("/emergency-alerts", r.Handler.UpdateEmergencyAlerts)
+	tenant.Post("/emergency-alerts/test", r.Handler.TestEmergencyAlerts)
+	tenant.Get("/emergency-calls", r.Handler.ListEmergencyCalls)
+
 	// E911 Locations
 	tenant.Get("/locations", r.Handler.ListLocations)
 	tenant.Post("/locations", r.Handler.CreateLocation)

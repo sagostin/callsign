@@ -2,6 +2,7 @@ package freeswitch
 
 import (
 	"callsign/config"
+	"callsign/models"
 	"callsign/services/xmlcache"
 	"crypto/subtle"
 	"encoding/base64"
@@ -77,6 +78,8 @@ type FSHandler struct {
 	DB     *gorm.DB
 	Config *config.Config
 	Cache  *xmlcache.XMLCache
+	// OnEmergency is given the record of a call to an emergency number.
+	OnEmergency func(*models.CallRecord)
 }
 
 // NewFSHandler creates a new FreeSWITCH handler

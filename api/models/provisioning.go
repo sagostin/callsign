@@ -222,6 +222,8 @@ func DeprovisionTenant(db *gorm.DB, tenantID uint) error {
 			{"extension_profiles", &ExtensionProfile{}},
 			// --- Locations ---
 			{"locations", &Location{}},
+			{"emergency_alerts", &EmergencyAlerts{}},
+			{"emergency_calls", &EmergencyCall{}},
 			// --- Extensions (last since many things reference them) ---
 			{"extensions", &Extension{}},
 			// --- Users ---

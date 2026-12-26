@@ -232,6 +232,8 @@ func AutoMigrate(db *gorm.DB) error {
 		&Connector{},
 		&EventSubscription{},
 		&EventOutbox{},
+		&EmergencyAlerts{},
+		&EmergencyCall{},
 		&EventDelivery{},
 		&MediaTranscodeJob{},
 

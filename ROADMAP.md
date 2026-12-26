@@ -24,7 +24,7 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 ## Next candidates
 
 - Live call events for transfers made with feature codes.
-- Rows still 🔲 in the matrix: E911 notification, firmware push, the log viewer.
+- Rows still 🔲 in the matrix: firmware push, the log viewer.
 - Settings inheritance for the modules beyond voicemail and ring time.
 - Record on demand during a call; per-tenant languages and sound packs.
 

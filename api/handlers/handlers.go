@@ -8,6 +8,7 @@ import (
 	"callsign/services/broadcast"
 	"callsign/services/cdr"
 	"callsign/services/email"
+	"callsign/services/emergency"
 	"callsign/services/esl"
 	"callsign/services/livemedia"
 	"callsign/services/logging"
@@ -33,6 +34,8 @@ import (
 
 // Handler holds all HTTP handlers and their dependencies
 type Handler struct {
+	// Emergency tells people about calls to emergency numbers.
+	Emergency           *emergency.Notifier
 	DB                  *gorm.DB
 	Config              *config.Config
 	Auth                *middleware.AuthMiddleware
