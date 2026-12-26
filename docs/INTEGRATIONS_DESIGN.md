@@ -199,7 +199,7 @@ type EventSubscription struct {
 | `call.ringing` | `CHANNEL_PROGRESS[_MEDIA]` / bridge attempt | `call_id`, `ringing_extension` |
 | `call.answered` | `CHANNEL_ANSWER` / `CHANNEL_BRIDGE` | `call_id`, `answered_by` (extension / queue agent / IVR / voicemail) |
 | `call.held` / `call.resumed` | `CHANNEL_HOLD` / `CHANNEL_UNHOLD` (add to subscriptions) | `call_id`, `held_by` |
-| `call.transferred` | bridge/transfer events | `call_id`, `from_extension`, `to` |
+| `call.transferred` | the transferring leg's hangup (`transfer_destination`) | `call_id`, `transferred_by`, `transfer_to`, `transfer_type` |
 | `call.ended` | `CHANNEL_HANGUP_COMPLETE` of the last leg | `call_id`, `hangup_cause`, `duration`, `billsec`, `disposition` |
 | `cdr.created` | after the xml_cdr post is stored | The billing record, 4.4 |
 | `voicemail.received` | voicemail module | `mailbox`, `message_id`, `from`, `duration`, `audio_url` (signed, expiring), `transcript` (when built) |
@@ -482,7 +482,8 @@ Each step is useful on its own and has its own tests.
      - **The tenant can be known late:** a call placed through a transfer or an originate only gets its domain when the dialplan runs, sometimes after the extension starts ringing. Its events wait until then and are raised in order; a call whose tenant never becomes known raises nothing.
      - **Integrations page:** a "Live calls" group; the outside-calls-only option applies to it, as to call records.
      - **Tested** with unit tests (an internal call with hold, a late tenant, voicemail answering, an inbound call the caller gives up on, an unknown domain) and live on the FreeSWITCH stack with a stand-in receiver: a call ringing the browser softphone, answered, held and resumed, and a call voicemail answered, each arrived in order, with ids matching their call records; the outside-calls-only subscription got neither.
-     - **Not yet:** `call.transferred`, and an outbound call through a carrier checked live (the test stack has none; the unit tests cover the outside leg's fields).
+     - **`call.transferred` (2026-12-25):** a phone that transfers its call (a SIP REFER, as the browser softphone's Transfer button sends) leaves with `transfer_destination` set; the event has `transferred_by` (its extension), `transfer_to` (the number or extension) and `transfer_type` (`blind`). The call keeps its `call_id`; the target ringing and answering are its next events. FreeSWITCH sometimes moves that leg to a call id of its own just before it hangs up, so each leg stays in the call it was first seen in. Checked live with the softphone, both ways round.
+     - **Not yet:** attended transfers (two calls joined: the second call's legs would need merging into the first), transfers made with feature codes, and an outbound call through a carrier checked live (the test stack has none; the unit tests cover the outside leg's fields).
 4. **CDR billing fields** (`billsec`, hold, account code, classification on outbound routes).
    - **Done (2026-12-23, with `cdr.created` and `voicemail.received` from step 3):**
      - **Fields:** `hold_seconds` (FreeSWITCH's `hold_accum_seconds` of the call's first leg), `account_code` (`accountcode`, from the extension, now editable on the extension's Billing card and through the API, or from the number), `outbound_route` and `call_class`. Both the XML dialplan's routes and call control set `callsign_route`, `callsign_gateway` and `callsign_route_class` before bridging.

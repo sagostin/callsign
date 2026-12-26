@@ -212,3 +212,60 @@ func TestCallEventsUnknownTenant(t *testing.T) {
 		t.Fatalf("raised %v, kept %v", summary(*got), tr.calls)
 	}
 }
+
+// 1001 answers and transfers the call to 1002 (a SIP REFER): its leg
+// leaves with where it sent the call, and the call carries on to 1002.
+func TestCallEventsBlindTransfer(t *testing.T) {
+	tr, got := trackerForTest(t)
+	caller := legEvent{CallID: "C", LegID: "C", Domain: "pbx.test", CallerNumber: "+16045550199", Destination: "1001", CallDirection: "inbound"}
+	first := legEvent{CallID: "C", LegID: "B1", CallerNumber: "+16045550199", Destination: "web_1001_x", DialedUser: "1001", Extension: "1001"}
+	second := legEvent{CallID: "C", LegID: "B2", CallerNumber: "+16045550199", Destination: "1002", DialedUser: "1002", Extension: "1002"}
+	for _, s := range []struct {
+		e          legEvent
+		name       string
+		at         int
+		transferTo string
+	}{
+		{caller, "CHANNEL_CREATE", 0, ""},
+		{first, "CHANNEL_CREATE", 0, ""},
+		{first, "CHANNEL_PROGRESS", 0, ""},
+		{first, "CHANNEL_ANSWER", 4, ""},
+		{caller, "CHANNEL_ANSWER", 4, ""},
+		{first, "CHANNEL_HANGUP_COMPLETE", 20, "blind:sip:1002@pbx.test"},
+		{second, "CHANNEL_CREATE", 20, ""},
+		{second, "CHANNEL_PROGRESS", 20, ""},
+		{second, "CHANNEL_ANSWER", 25, ""},
+		{second, "CHANNEL_HANGUP_COMPLETE", 85, ""},
+		{caller, "CHANNEL_HANGUP_COMPLETE", 85, ""},
+	} {
+		e := s.e
+		e.Name, e.At, e.TransferTo = s.name, at(s.at), s.transferTo
+		if s.name == "CHANNEL_HANGUP_COMPLETE" {
+			e.HangupCause = "NORMAL_CLEARING"
+		}
+		if s.transferTo != "" {
+			e.CallID = e.LegID // FreeSWITCH can move the leg to a call id of its own first
+		}
+		tr.handle(e)
+	}
+	if len(tr.calls) != 0 || len(tr.legs) != 0 {
+		t.Fatalf("kept calls %v, legs %v", tr.calls, tr.legs)
+	}
+	expect(t, summary(*got, "direction", "extension", "ringing_extension", "answered_extension", "transferred_by", "transfer_to", "transfer_type", "billsec"), []string{
+		"call.started direction=inbound extension=1001",
+		"call.ringing direction=inbound extension=1001 ringing_extension=1001",
+		"call.answered direction=inbound extension=1001 answered_extension=1001",
+		"call.transferred direction=inbound extension=1001 transferred_by=1001 transfer_to=1002 transfer_type=blind",
+		"call.ringing direction=inbound extension=1001 ringing_extension=1002",
+		"call.answered direction=inbound extension=1001 answered_extension=1002",
+		"call.ended direction=inbound extension=1001 billsec=81",
+	})
+}
+
+func TestTransferTarget(t *testing.T) {
+	for in, want := range map[string]string{"1002": "1002", "sip:1002@pbx.test": "1002", "<sip:+16045550100@pbx.test>": "+16045550100", "1002@pbx.test": "1002"} {
+		if got := transferTarget(in); got != want {
+			t.Errorf("transferTarget(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
