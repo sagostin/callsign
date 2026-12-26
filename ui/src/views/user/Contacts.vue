@@ -140,8 +140,7 @@ import { ref, computed, nextTick, onMounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { Phone, PhoneForwarded, MessageSquare, Bot, Zap, Pencil, X } from 'lucide-vue-next'
 import { useClickToCall } from '../../composables/useClickToCall'
-import { useAuth } from '@/services/auth'
-import { extensionsAPI, extensionPortalAPI, speedDialsAPI, queuesAPI, ringGroupsAPI } from '../../services/api'
+import { extensionPortalAPI, speedDialsAPI } from '../../services/api'
 
 const router = useRouter()
 const toast = inject('toast')
@@ -160,22 +159,27 @@ const speedDialGroups = ref([])
 const fetchContacts = async () => {
   loading.value = true
   try {
-    // Company directory from extensions
-    const extRes = await extensionsAPI.list()
-    const exts = extRes.data?.extensions || extRes.data || []
-    const me = useAuth().state.user?.extension
-    contacts.value.local = exts.filter(e => e.extension !== me).map((e, i) => ({
-      id: e.id || i,
-      name: e.effective_caller_id_name || e.description || `Ext ${e.extension}`,
+    // Company directory: names and numbers only. Queues and ring groups
+    // come with it, for the System Resources tab.
+    const dirRes = await extensionPortalAPI.getDirectory()
+    const dir = dirRes.data || {}
+    contacts.value.local = (dir.extensions || []).map(e => ({
+      id: e.extension,
+      name: e.name,
       ext: e.extension,
-      initials: (e.effective_caller_id_name || e.description || 'X').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()
+      initials: initialsOf(e.name)
+    }))
+    contacts.value.system = (dir.resources || []).map(r => ({
+      id: `${r.type}-${r.extension}`,
+      name: r.name,
+      ext: r.extension,
+      type: r.type
     }))
   } catch (err) {
     console.error('Failed to load directory:', err)
   }
 
   try {
-    // Personal contacts
     // The extension's own contacts, then the company's shared ones.
     const contactRes = await extensionPortalAPI.getContacts()
     const list = contactRes.data?.contacts || contactRes.data || []
@@ -203,38 +207,6 @@ const fetchContacts = async () => {
     }))
   } catch (err) {
     console.error('Failed to load speed dials:', err)
-  }
-
-  // System resources (queues + ring groups)
-  try {
-    const systemContacts = []
-    try {
-      const qRes = await queuesAPI.list()
-      const queues = qRes.data || []
-      queues.forEach(q => {
-        systemContacts.push({
-          id: `queue-${q.id}`,
-          name: q.name || `Queue ${q.extension}`,
-          ext: q.extension || q.dial_code || '',
-          type: 'Queue'
-        })
-      })
-    } catch { /* queues optional */ }
-    try {
-      const rgRes = await ringGroupsAPI.list()
-      const rgs = rgRes.data || []
-      rgs.forEach(rg => {
-        systemContacts.push({
-          id: `rg-${rg.id}`,
-          name: rg.name || `Ring Group ${rg.extension}`,
-          ext: rg.extension || rg.dial_code || '',
-          type: 'Ring Group'
-        })
-      })
-    } catch { /* ring groups optional */ }
-    contacts.value.system = systemContacts
-  } catch {
-    contacts.value.system = []
   }
 
   loading.value = false

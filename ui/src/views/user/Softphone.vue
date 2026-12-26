@@ -217,7 +217,7 @@ import {
   ChevronDown as ChevronDownIcon, Monitor as MonitorIcon, Smartphone as SmartphoneIcon,
   Headphones as HeadphonesIcon, X as XIcon, Info as InfoIcon
 } from 'lucide-vue-next'
-import { extensionPortalAPI, devicesAPI, extensionsAPI, liveAPI } from '../../services/api'
+import { extensionPortalAPI, devicesAPI, liveAPI } from '../../services/api'
 import { useSipService, SipState, CallState, AudioMode } from '../../services/sipService'
 import { useAuth } from '@/services/auth'
 import { useRoute, useRouter } from 'vue-router'
@@ -580,10 +580,9 @@ onMounted(async () => {
 
   // Load quick transfer targets from company directory
   try {
-    const extRes = await extensionsAPI.list()
-    const exts = extRes.data?.extensions || extRes.data || []
-    quickTransferTargets.value = exts.slice(0, 5).map(e => ({
-      name: e.effective_caller_id_name || e.description || `Ext ${e.extension}`,
+    const dirRes = await extensionPortalAPI.getDirectory()
+    quickTransferTargets.value = (dirRes.data?.extensions || []).slice(0, 5).map(e => ({
+      name: e.name,
       ext: e.extension
     }))
   } catch { /* optional */ }
