@@ -81,6 +81,16 @@
           </div>
         </div>
 
+        <!-- Attended transfer: the caller waits while you speak to someone -->
+        <div class="consult" v-if="consult.state" role="status">
+          <span class="consult-who">{{ consultText }}</span>
+          <span class="consult-note">{{ remoteName || remoteNumber }} is on hold</span>
+          <div class="consult-actions">
+            <button class="btn-secondary" @click="cancelConsult" :disabled="consult.state === 'joining'">Back to caller</button>
+            <button class="btn-primary" @click="completeConsult" :disabled="consult.state !== 'talking'">Complete transfer</button>
+          </div>
+        </div>
+
         <!-- In-Call Controls -->
         <div class="call-controls" v-if="onCall">
           <button class="control-btn" :class="{ active: isMuted }" @click="toggleMute" title="Mute">
@@ -88,11 +98,11 @@
             <MicIcon v-else class="control-icon" />
             <span>{{ isMuted ? 'Unmute' : 'Mute' }}</span>
           </button>
-          <button class="control-btn" :class="{ active: isOnHold }" @click="toggleHold" title="Hold">
+          <button class="control-btn" :class="{ active: isOnHold }" @click="toggleHold" title="Hold" :disabled="!!consult.state">
             <PauseIcon class="control-icon" />
             <span>{{ isOnHold ? 'Resume' : 'Hold' }}</span>
           </button>
-          <button class="control-btn" @click="showTransferModal = true" title="Transfer">
+          <button class="control-btn" @click="openTransfer" title="Transfer" :disabled="!!consult.state">
             <ArrowRightLeftIcon class="control-icon" />
             <span>Transfer</span>
           </button>
@@ -178,10 +188,14 @@
           <button class="btn-icon" @click="showTransferModal = false"><XIcon class="icon-sm" /></button>
         </div>
         <div class="modal-body">
-          <div class="transfer-tabs">
-            <button :class="{ active: transferType === 'blind' }" @click="transferType = 'blind'">Blind Transfer</button>
-            <button :class="{ active: transferType === 'attended' }" @click="transferType = 'attended'">Attended</button>
-          </div>
+          <!-- A desk phone makes attended transfers with its own keys -->
+          <template v-if="onSoftphone">
+            <div class="transfer-tabs">
+              <button :class="{ active: transferType === 'blind' }" :aria-pressed="transferType === 'blind'" @click="transferType = 'blind'">Blind Transfer</button>
+              <button :class="{ active: transferType === 'attended' }" :aria-pressed="transferType === 'attended'" @click="transferType = 'attended'">Attended</button>
+            </div>
+            <p class="transfer-help">{{ transferType === 'attended' ? 'Speak to them first. The caller waits on hold until you complete the transfer.' : 'Send the caller straight there.' }}</p>
+          </template>
           <div class="form-group">
             <label>Transfer To</label>
             <input v-model="transferTarget" class="input-field" placeholder="Extension or number">
@@ -194,7 +208,7 @@
         </div>
         <div class="modal-actions">
           <button class="btn-secondary" @click="showTransferModal = false">Cancel</button>
-          <button class="btn-primary" @click="executeTransfer" :disabled="!transferTarget">Transfer</button>
+          <button class="btn-primary" @click="executeTransfer" :disabled="!transferTarget || transferBusy">{{ transferType === 'attended' && onSoftphone ? 'Call them first' : 'Transfer' }}</button>
         </div>
       </div>
     </div>
@@ -371,7 +385,7 @@ const keys = [
 const showKeypad = ref(false)
 
 const pressKey = (key) => {
-  if (sip.state.callState === CallState.ESTABLISHED) {
+  if (onCall.value) {
     sip.sendDtmf(key)
   } else {
     number.value += key
@@ -450,11 +464,49 @@ const toggleHold = async () => {
 const showTransferModal = ref(false)
 const transferType = ref('blind')
 const transferTarget = ref('')
+const transferBusy = ref(false)
+const onSoftphone = computed(() => !sip.state.boundDevice || sip.state.boundDevice.type === 'softphone')
+
+const openTransfer = () => {
+  transferTarget.value = ''
+  showTransferModal.value = true
+}
+
+// The caller can hang up with the dialog open.
+watch(onCall, (on) => { if (!on) showTransferModal.value = false })
+
+const consult = sip.consult
+const consultText = computed(() => ({
+  calling: `Calling ${consult.number}…`,
+  connecting: `Connecting to ${consult.number}…`,
+  talking: `Speaking to ${consult.number}`,
+  joining: `Transferring to ${consult.number}…`
+}[consult.state] || ''))
+
+const startConsult = async () => {
+  transferBusy.value = true
+  const started = await sip.startConsult(transferTarget.value.trim())
+  transferBusy.value = false
+  showTransferModal.value = false
+  if (!started) toast?.error(sip.state.error || "Couldn't call them")
+}
+
+const cancelConsult = () => sip.cancelConsult()
+
+const completeConsult = async () => {
+  const to = consult.number
+  if (await sip.completeConsult()) {
+    toast?.success(`Call transferred to ${to}`)
+  } else {
+    toast?.error(sip.state.error || 'Transfer failed')
+  }
+}
 
 const executeTransfer = async () => {
+  if (onSoftphone.value && transferType.value === 'attended') return startConsult()
   if (sip.state.boundDevice?.type !== 'softphone' && sip.state.boundDevice?.id) {
     try {
-      await devicesAPI.transfer(sip.state.boundDevice.id, transferTarget.value, transferType.value)
+      await devicesAPI.transfer(sip.state.boundDevice.id, transferTarget.value, 'blind')
       toast?.success(`Call transferred to ${transferTarget.value}`)
       showTransferModal.value = false
       hangupCall()
@@ -904,6 +956,15 @@ onUnmounted(() => {
 .transfer-tabs { display: flex; gap: 4px; margin-bottom: 16px; background: var(--bg-app); padding: 4px; border-radius: 8px; }
 .transfer-tabs button { flex: 1; padding: 8px; border: none; background: transparent; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
 .transfer-tabs button.active { background: white; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+
+.transfer-help { margin: 0 0 16px; font-size: 12px; color: var(--text-muted); }
+
+.consult { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 0 0 16px; padding: 12px; background: var(--bg-app); border-radius: var(--radius-sm); }
+.consult-who { font-size: 14px; font-weight: 600; }
+.consult-note { font-size: 12px; color: var(--text-muted); }
+.consult-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+.consult-actions button { padding: 8px 12px; font-size: 13px; }
+.consult-actions button:disabled, .control-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .quick-transfer { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 .quick-label { font-size: 11px; color: var(--text-muted); }

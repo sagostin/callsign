@@ -69,6 +69,13 @@ export function useSipService() {
     onHold: false
   })
 
+  // The second call of an attended transfer: the person consulted while the
+  // current call is on hold.
+  const consult = reactive({
+    state: null, // null | 'calling' | 'connecting' | 'talking' | 'joining'
+    number: ''
+  })
+
   // Configuration (populated from server + provisioning)
   const config = reactive({
     server: '',      // e.g., 'wss://sip.callsign.io:7443'
@@ -89,6 +96,7 @@ export function useSipService() {
   let userAgent = null
   let registerer = null
   let session = null
+  let consultSession = null
   let durationInterval = null
 
   // ============================================
@@ -322,7 +330,8 @@ export function useSipService() {
       if (pc.connectionState !== 'failed' || session !== currentSession) return
       console.warn('[SIP] Media connection failed; ending the call')
       state.callError = "The call connected but no audio could get through, so it was ended. Your network may be blocking it."
-      hangup()
+      if (consultSession) endSession(currentSession) // the consulted call may be fine
+      else hangup()
     })
   }
 
@@ -647,12 +656,27 @@ export function useSipService() {
           break
 
         case SessionState.Terminated:
+          if (session === currentSession && consultSession) {
+            if (consult.state === 'talking' || consult.state === 'connecting') {
+              promoteConsult()
+              return
+            }
+            // Transferred, or the caller gave up while the other phone rang.
+            const joined = consult.state === 'joining'
+            const second = consultSession
+            clearConsult()
+            if (!joined) {
+              endSession(second)
+              state.callError = 'The caller hung up before you could transfer them.'
+            }
+          }
           stopDurationTimer()
           detachRemoteMedia()
           stopRingtone()
           state.callState = CallState.TERMINATED
           session = null
           setTimeout(() => {
+            if (session) return // another call came in meanwhile
             state.callState = CallState.IDLE
             resetCallInfo()
           }, 1500)
@@ -786,6 +810,11 @@ export function useSipService() {
    */
   async function hangup() {
     if (state.callState === CallState.IDLE) return false
+    if (consultSession) {
+      const second = consultSession
+      clearConsult()
+      endSession(second)
+    }
     if (!session) {
       // No active session — just reset state
       stopDurationTimer()
@@ -839,22 +868,39 @@ export function useSipService() {
 
     currentCall.muted = !currentCall.muted
     console.log('[SIP] Mute:', currentCall.muted)
-
-    try {
-      const sdh = session.sessionDescriptionHandler
-      if (sdh && sdh.peerConnection) {
-        const pc = sdh.peerConnection
-        pc.getSenders().forEach(sender => {
-          if (sender.track && sender.track.kind === 'audio') {
-            sender.track.enabled = !currentCall.muted
-          }
-        })
-      }
-    } catch (error) {
-      console.warn('[SIP] Mute toggle error:', error.message)
-    }
+    setMicrophone(consultSession || session, !currentCall.muted)
 
     return currentCall.muted
+  }
+
+  // setMicrophone turns what one call hears from the microphone on or off.
+  function setMicrophone(target, on) {
+    try {
+      target?.sessionDescriptionHandler?.peerConnection?.getSenders().forEach(sender => {
+        if (sender.track?.kind === 'audio') sender.track.enabled = on
+      })
+    } catch (error) {
+      console.warn('[SIP] Microphone toggle error:', error.message)
+    }
+  }
+
+  // reinvite changes a call that's already up, and waits for the other end to
+  // agree. Until it has, any further change to the call is refused.
+  function reinvite(target, options) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('no answer')), 10000)
+      const settle = (fn, value) => { clearTimeout(timer); fn(value) }
+      target.stateChange.addListener((s) => {
+        if (s === SessionState.Terminated) settle(reject, new Error('the call ended'))
+      })
+      target.invite({
+        ...options,
+        requestDelegate: {
+          onAccept: () => settle(resolve),
+          onReject: (response) => settle(reject, new Error(`refused (${response.message.statusCode})`))
+        }
+      }).catch((error) => settle(reject, error))
+    })
   }
 
   /**
@@ -892,7 +938,7 @@ export function useSipService() {
             }
           ]
         }
-        await session.invite(options)
+        await reinvite(session, options)
 
         currentCall.onHold = false
         state.callState = CallState.ESTABLISHED
@@ -915,7 +961,7 @@ export function useSipService() {
             }
           ]
         }
-        await session.invite(options)
+        await reinvite(session, options)
 
         currentCall.onHold = true
         state.callState = CallState.HOLDING
@@ -932,8 +978,8 @@ export function useSipService() {
    * Send DTMF tone
    */
   function sendDtmf(tone) {
-    if (state.callState !== CallState.ESTABLISHED) return false
-    if (!session) return false
+    const target = consultSession || session
+    if (!target || target.state !== SessionState.Established) return false
 
     console.log('[SIP] DTMF:', tone)
 
@@ -944,7 +990,7 @@ export function useSipService() {
         contentType: 'application/dtmf-relay',
         content: `Signal=${tone}\r\nDuration=250`
       }
-      session.info({ requestOptions: { body } })
+      target.info({ requestOptions: { body } })
       return true
     } catch (error) {
       console.warn('[SIP] DTMF error:', error.message)
@@ -956,8 +1002,8 @@ export function useSipService() {
    * Transfer call (blind transfer via SIP REFER)
    */
   async function transfer(targetNumber) {
-    if (state.callState !== CallState.ESTABLISHED) return false
-    if (!session) return false
+    if (state.callState !== CallState.ESTABLISHED && state.callState !== CallState.HOLDING) return false
+    if (!session || consultSession) return false
 
     console.log('[SIP] Transferring to:', targetNumber)
 
@@ -973,6 +1019,192 @@ export function useSipService() {
       state.error = error.message
       return false
     }
+  }
+
+  // ============================================
+  // ATTENDED TRANSFER
+  // ============================================
+
+  function clearConsult() {
+    consultSession = null
+    consult.state = null
+    consult.number = ''
+  }
+
+  // endSession hangs up one call, whatever stage it's at.
+  function endSession(target) {
+    try {
+      if (target.state === SessionState.Established) target.bye()
+      else if (target.state === SessionState.Initial || target.state === SessionState.Establishing) target.cancel()
+    } catch (error) {
+      console.warn('[SIP] Hangup error:', error.message)
+    }
+  }
+
+  // backToCaller resumes the first call once the second has gone.
+  async function backToCaller() {
+    if (!session || session.state !== SessionState.Established) return
+    if (currentCall.onHold) await toggleHold()
+    setMicrophone(session, !currentCall.muted)
+    attachRemoteMedia(session)
+  }
+
+  // promoteConsult carries on with the consulted person when the first
+  // caller hangs up.
+  function promoteConsult() {
+    stopDurationTimer()
+    session = consultSession
+    currentCall.id = Date.now().toString()
+    currentCall.remoteNumber = consult.number
+    currentCall.remoteName = ''
+    currentCall.direction = 'outbound'
+    currentCall.onHold = false
+    currentCall.duration = 0
+    currentCall.startTime = new Date()
+    clearConsult()
+    setupSessionStateListener(session)
+    watchMedia(session)
+    startDurationTimer()
+    state.callState = CallState.ESTABLISHED
+    state.callError = "The caller hung up. You're still on with " + currentCall.remoteNumber + '.'
+  }
+
+  /**
+   * Start an attended transfer: hold the call and ring someone else.
+   */
+  async function startConsult(targetNumber) {
+    if (state.callState !== CallState.ESTABLISHED && state.callState !== CallState.HOLDING) return false
+    if (!session || consultSession) return false
+
+    const target = UserAgent.makeURI(`sip:${targetNumber}@${config.domain}`)
+    if (!target) {
+      state.error = `Invalid transfer target: ${targetNumber}`
+      return false
+    }
+    if (!currentCall.onHold && !(await toggleHold())) {
+      state.error = "The caller couldn't be put on hold."
+      return false
+    }
+    if (!session) return false // they hung up meanwhile
+    // The caller must not hear the second call, whatever hold does.
+    setMicrophone(session, false)
+
+    const second = new Inviter(userAgent, target, {
+      sessionDescriptionHandlerOptions: { constraints: { audio: true, video: false } }
+    })
+    consultSession = second
+    consult.state = 'calling'
+    consult.number = targetNumber
+
+    let refused = null
+    second.stateChange.addListener((newState) => {
+      if (consultSession !== second) return // cancelled, joined, or now the main call
+      if (newState === SessionState.Established) {
+        consult.state = 'connecting'
+        attachRemoteMedia(second)
+        setMicrophone(second, !currentCall.muted)
+        // Answered isn't enough to transfer: until the audio connects, the
+        // phone system still counts this call as dialling. Joining it then
+        // drops them and strands the caller, and is reported as a success.
+        const pc = second.sessionDescriptionHandler?.peerConnection
+        const audioChanged = () => {
+          if (consultSession !== second) return
+          if (pc.connectionState === 'connected' && consult.state === 'connecting') {
+            consult.state = 'talking'
+          } else if (pc.connectionState === 'failed') {
+            refused = 'No audio could get through to them. Your network may be blocking it.'
+            endSession(second)
+          }
+        }
+        pc?.addEventListener('connectionstatechange', audioChanged)
+        if (pc) audioChanged()
+      } else if (newState === SessionState.Terminated) {
+        if (consult.state === 'joining') return // completeConsult decides
+        const otherwise = consult.state !== 'calling' ? 'They hung up.' : "They didn't answer."
+        clearConsult()
+        // onReject, which knows why, runs just after this.
+        Promise.resolve().then(async () => {
+          await backToCaller()
+          if (!session || session.state !== SessionState.Established) return
+          state.callError = `${refused || otherwise} ` + (currentCall.onHold
+            ? 'The caller is still on hold.'
+            : "You're back with the caller.")
+        })
+      }
+    })
+
+    try {
+      await second.invite({
+        requestDelegate: {
+          onReject: (response) => { refused = callRefused(response.message.statusCode) }
+        }
+      })
+      return true
+    } catch (error) {
+      console.error('[SIP] Second call failed:', error)
+      state.error = mediaError(error)
+      if (consultSession === second) {
+        clearConsult()
+        await backToCaller()
+      }
+      return false
+    }
+  }
+
+  /**
+   * Give up on an attended transfer and go back to the caller.
+   */
+  async function cancelConsult() {
+    if (!consultSession || consult.state === 'joining') return false
+    const second = consultSession
+    clearConsult()
+    endSession(second)
+    await backToCaller()
+    return true
+  }
+
+  /**
+   * Join the caller to the person consulted, and leave.
+   */
+  async function completeConsult() {
+    if (!session || !consultSession || consult.state !== 'talking') return false
+    const first = session
+    const second = consultSession
+    consult.state = 'joining'
+
+    // The phone system says how it went in a NOTIFY, then hangs up both of
+    // our calls.
+    const joined = await new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), 10000)
+      const done = (ok) => { clearTimeout(timer); resolve(ok) }
+      first.stateChange.addListener((s) => { if (s === SessionState.Terminated) done(true) })
+      first.refer(second, {
+        requestDelegate: { onReject: () => done(false) },
+        onNotify: (notification) => {
+          notification.accept()
+          const code = Number(/^SIP\/2\.0 (\d{3})/.exec(notification.request.body || '')?.[1])
+          if (code >= 200) done(code < 300)
+        }
+      }).catch(() => done(false))
+    })
+
+    if (joined) {
+      // It ends both calls itself; make sure of it.
+      setTimeout(() => {
+        for (const s of [second, first]) if (s.state === SessionState.Established) endSession(s)
+      }, 2000)
+      return true
+    }
+    state.error = "The transfer didn't go through."
+    if (consultSession === second) {
+      if (second.state === SessionState.Established) {
+        consult.state = 'talking'
+      } else {
+        clearConsult()
+        await backToCaller()
+      }
+    }
+    return false
   }
 
   // ============================================
@@ -1095,6 +1327,7 @@ export function useSipService() {
     // State
     state,
     currentCall,
+    consult,
     config,
 
     // Computed
@@ -1120,6 +1353,9 @@ export function useSipService() {
     toggleHold,
     sendDtmf,
     transfer,
+    startConsult,
+    cancelConsult,
+    completeConsult,
     formatDuration
   }
 }
