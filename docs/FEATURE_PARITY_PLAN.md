@@ -196,7 +196,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Intercom | `*80<ext>` | ✅ | Sends `Call-Info: answer-after=0` and `Alert-Info: info=alert-autoanswer`; checked live (2026-12-22) |
 | Call Pickup / Intercept | `*8`, `**<ext>` | ✅ | Group and directed pickup work (step 8). Groups are set per extension under Call Handling |
 | Parking (valet) | `*56`, `*57XX`, `*58XX` | ✅ | Tested live today; parking lot settings per tenant |
-| Speed Dial | SpeedDials, `*0X` | 🔲 | Table the UI edits is never read |
+| Speed Dial | SpeedDials, `*0X` | ✅ | Company lists: each has a prefix starting with `*` or `#` and slots 0–999, and answers its own codes. Turning off the `*0` code, or a profile that disallows it, covers its list. Users see them under Contacts (2026-12-25) |
 | Bridges | Bridges | 🔲 | Not in dialplan |
 | Wake-up calls | WakeUpCalls, `sched_api` | ✅ | Scheduled calls (wake-up, reminder, check-in) are stored and rung by the API's worker, so they survive restarts. Press 1 to confirm or 2 to snooze, retries when unanswered or unconfirmed, outcome and `schedule.*` events, portal page, `/v1/extensions/{ext}/scheduled-calls`, and `*925` from the phone. `sched_api` wake-ups are gone. Still to do: escalation after the last failed try, a page in the user portal (`INTEGRATIONS_DESIGN.md` §7) |
 | Hot desking | — | ✅ | `*50` log in with the voicemail PIN, `*51` log out, on phones with hot desking on (2026-12-22) |

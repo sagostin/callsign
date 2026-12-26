@@ -3,51 +3,47 @@
     <div class="view-header">
       <div class="header-content">
         <h2>Speed Dials</h2>
-        <p class="text-muted text-sm">Manage speed dial prefixes and global contact lists.</p>
+        <p class="text-muted text-sm">Short codes anyone in the company can dial, like *01.</p>
       </div>
       <button class="btn-primary" @click="openCreateModal">
-        <PlusIcon class="icon-sm" /> New Group
+        <PlusIcon class="icon-sm" /> New List
       </button>
     </div>
 
+    <p v-if="loadError" class="form-error" role="alert">{{ loadError }}</p>
+
     <!-- Empty State -->
-    <div v-if="!loading && groups.length === 0" class="empty-state">
+    <div v-else-if="!loading && groups.length === 0" class="empty-state">
       <ZapIcon class="empty-icon" />
-      <h3>No Speed Dials Defined</h3>
-      <p>Create a speed dial group to assign short codes (e.g. *01) to frequently called numbers.</p>
-      <button class="btn-primary" @click="openCreateModal">Create First Group</button>
+      <h3>No Speed Dials Yet</h3>
+      <p>Make a list to give the numbers people call often a short code, like *01.</p>
+      <button class="btn-primary" @click="openCreateModal">Create First List</button>
     </div>
 
     <!-- Groups Grid -->
     <div v-else-if="!loading" class="groups-grid">
-      <div v-for="group in groups" :key="group.id" class="group-card">
+      <div v-for="group in groups" :key="group.id" class="group-card" :class="{ off: !group.enabled }">
         <div class="group-header">
           <div class="group-info">
             <h3>{{ group.name }}</h3>
             <div class="group-meta">
               <span class="prefix-badge">Prefix: {{ group.prefix }}</span>
-              <span class="entry-count">{{ group.entries?.length || 0 }} entries</span>
+              <span class="entry-count">{{ group.entries?.length || 0 }} {{ group.entries?.length === 1 ? 'number' : 'numbers' }}</span>
+              <button class="status-badge" :class="group.enabled ? 'on' : 'off'" role="switch" :aria-checked="group.enabled"
+                :aria-label="group.name" :disabled="busyId === group.id" @click="toggle(group)">{{ group.enabled ? 'On' : 'Off' }}</button>
             </div>
+            <p v-if="group.enabled && group.code_off" class="code-off">The {{ group.prefix }} feature code is off, so these don't work. Turn it on under <router-link to="/admin/feature-codes">Feature Codes</router-link>.</p>
           </div>
           <div class="group-actions">
-            <button class="btn-icon" @click="editGroup(group)" title="Edit"><EditIcon class="icon-sm" /></button>
-            <button class="btn-icon text-bad" @click="deleteGroup(group)" title="Delete"><TrashIcon class="icon-sm" /></button>
+            <button class="btn-icon" @click="editGroup(group)" title="Edit" aria-label="Edit"><EditIcon class="icon-sm" /></button>
+            <button class="btn-icon text-bad" @click="deleteGroup(group)" title="Delete" aria-label="Delete"><TrashIcon class="icon-sm" /></button>
           </div>
         </div>
         
         <div class="entries-list">
           <template v-if="group.entries?.length > 0">
-            <div 
-              v-for="(entry, idx) in group.entries" 
-              :key="idx" 
-              class="entry-row"
-              draggable="true"
-              @dragstart="dragStart(group, idx)"
-              @dragover.prevent
-              @drop="drop(group, idx)"
-            >
-              <GripVertical class="drag-handle" />
-              <span class="entry-code">{{ group.prefix }}{{ entry.slot || (idx + 1) }}</span>
+            <div v-for="entry in group.entries" :key="entry.slot" class="entry-row">
+              <span class="entry-code">{{ group.prefix }}{{ entry.slot }}</span>
               <span class="entry-label">{{ entry.label }}</span>
               <span class="entry-dest">
                 <PhoneIcon class="icon-xs" /> {{ entry.destination }}
@@ -68,45 +64,46 @@
     <div v-if="showModal" class="modal-overlay" @click.self="closeModal">
       <div class="modal-card">
         <div class="modal-header">
-          <h3>{{ isEditing ? 'Edit Speed Dial Group' : 'New Speed Dial Group' }}</h3>
-          <button class="btn-icon" @click="closeModal"><X class="icon-sm" /></button>
+          <h3>{{ isEditing ? 'Edit Speed Dial List' : 'New Speed Dial List' }}</h3>
+          <button class="btn-icon" aria-label="Close" @click="closeModal"><X class="icon-sm" /></button>
         </div>
         <div class="modal-body">
           <div class="form-group">
-            <label>Group Name</label>
-            <input v-model="form.name" class="input-field" placeholder="e.g. Executive Directory">
+            <label for="sd-name">Name</label>
+            <input id="sd-name" v-model="form.name" class="input-field" placeholder="e.g. Executive Directory">
           </div>
           <div class="form-group">
-            <label>Prefix</label>
-            <input v-model="form.prefix" class="input-field" placeholder="e.g. *0">
-            <span class="input-hint">Users dial prefix + slot number (e.g. *01, *02)</span>
+            <label for="sd-prefix">Prefix</label>
+            <input id="sd-prefix" v-model="form.prefix" class="input-field" placeholder="e.g. *0">
+            <span class="input-hint">Starts with * or #. People dial it and then the slot: *0 and slot 12 is *012.</span>
           </div>
           <div class="form-group">
-            <label>Description</label>
-            <input v-model="form.description" class="input-field" placeholder="Optional description">
+            <label for="sd-description">Description</label>
+            <input id="sd-description" v-model="form.description" class="input-field" placeholder="Optional description">
           </div>
 
           <div class="divider"></div>
 
           <div class="entries-section">
             <div class="section-header">
-              <h4>Speed Dial Entries</h4>
-              <button class="btn-secondary small" @click="addEntry">+ Add Entry</button>
+              <h4>Numbers</h4>
+              <button class="btn-secondary small" @click="addEntry">+ Add Number</button>
             </div>
             <div class="entry-form-list">
               <div v-for="(entry, idx) in form.entries" :key="idx" class="entry-form-row">
-                <input v-model.number="entry.slot" type="number" class="input-field slot-input" placeholder="#" min="1" max="99">
-                <input v-model="entry.label" class="input-field label-input" placeholder="Label">
-                <input v-model="entry.destination" class="input-field dest-input" placeholder="Phone number">
-                <button class="btn-icon text-bad" @click="removeEntry(idx)"><TrashIcon class="icon-sm" /></button>
+                <input v-model.number="entry.slot" type="number" class="input-field slot-input" aria-label="Slot" placeholder="#" min="0" max="999">
+                <input v-model="entry.label" class="input-field label-input" aria-label="Name" placeholder="Name">
+                <input v-model="entry.destination" class="input-field dest-input" aria-label="Number or extension" placeholder="Number or extension">
+                <button class="btn-icon text-bad" aria-label="Remove" @click="removeEntry(idx)"><TrashIcon class="icon-sm" /></button>
               </div>
             </div>
           </div>
         </div>
+        <p v-if="formError" class="form-error in-modal" role="alert">{{ formError }}</p>
         <div class="modal-actions">
           <button class="btn-secondary" @click="closeModal">Cancel</button>
-          <button class="btn-primary" @click="saveGroup" :disabled="!form.name || !form.prefix">
-            {{ isEditing ? 'Save Changes' : 'Create Group' }}
+          <button class="btn-primary" @click="saveGroup" :disabled="saving || !form.name || !form.prefix">
+            {{ saving ? 'Saving…' : isEditing ? 'Save Changes' : 'Create List' }}
           </button>
         </div>
       </div>
@@ -116,7 +113,7 @@
 
 <script setup>
 import { ref, onMounted, inject } from 'vue'
-import { PlusIcon, ZapIcon, EditIcon, TrashIcon, PhoneIcon, X, RefreshCw, GripVertical } from 'lucide-vue-next'
+import { PlusIcon, ZapIcon, EditIcon, TrashIcon, PhoneIcon, X, RefreshCw } from 'lucide-vue-next'
 import { speedDialsAPI } from '../../services/api'
 
 const toast = inject('toast')
@@ -133,9 +130,10 @@ const form = ref({
   entries: []
 })
 
-// Drag state
-let dragGroupId = null
-let dragIndex = null
+const loadError = ref('')
+const formError = ref('')
+const saving = ref(false)
+const busyId = ref(null)
 
 onMounted(() => loadGroups())
 
@@ -144,15 +142,18 @@ async function loadGroups() {
   try {
     const response = await speedDialsAPI.list()
     groups.value = response.data || []
+    loadError.value = ''
   } catch (error) {
-    console.error('Failed to load speed dial groups:', error)
+    loadError.value = error.message || "The speed dials couldn't be loaded."
   } finally {
     loading.value = false
   }
 }
 
 function openCreateModal() {
-  form.value = { name: '', prefix: '', description: '', entries: [] }
+  // *0 is the speed dial code every tenant starts with.
+  form.value = { name: '', prefix: groups.value.length ? '' : '*0', description: '', entries: [] }
+  formError.value = ''
   isEditing.value = false
   editingId.value = null
   showModal.value = true
@@ -163,8 +164,9 @@ function editGroup(group) {
     name: group.name,
     prefix: group.prefix,
     description: group.description || '',
-    entries: [...(group.entries || [])]
+    entries: (group.entries || []).map(e => ({ ...e }))
   }
+  formError.value = ''
   isEditing.value = true
   editingId.value = group.id
   showModal.value = true
@@ -175,7 +177,7 @@ function closeModal() {
 }
 
 function addEntry() {
-  const nextSlot = form.value.entries.length + 1
+  const nextSlot = Math.max(0, ...form.value.entries.map(e => Number(e.slot) || 0)) + 1
   form.value.entries.push({ slot: nextSlot, label: '', destination: '' })
 }
 
@@ -184,65 +186,51 @@ function removeEntry(idx) {
 }
 
 async function saveGroup() {
+  // Rows left blank are dropped; the server says what's wrong with the rest.
+  const entries = form.value.entries.filter(e => e.label?.trim() || e.destination?.trim())
+  if (entries.some(e => !Number.isInteger(e.slot))) {
+    formError.value = 'Give every number a slot.'
+    return
+  }
+  const payload = {
+    name: form.value.name,
+    prefix: form.value.prefix,
+    description: form.value.description,
+    entries
+  }
+  saving.value = true
+  formError.value = ''
   try {
-    const payload = {
-      name: form.value.name,
-      prefix: form.value.prefix,
-      description: form.value.description,
-      enabled: true,
-      entries: form.value.entries.filter(e => e.label && e.destination)
-    }
-
-    if (isEditing.value) {
-      await speedDialsAPI.update(editingId.value, payload)
-    } else {
-      await speedDialsAPI.create(payload)
-    }
-    
-    await loadGroups()
+    await (isEditing.value ? speedDialsAPI.update(editingId.value, payload) : speedDialsAPI.create(payload))
     closeModal()
+    await loadGroups()
   } catch (error) {
-    console.error('Failed to save speed dial group:', error)
-    toast.error('Failed to save speed dial group')
+    formError.value = error.message || "The list couldn't be saved."
+  } finally {
+    saving.value = false
+  }
+}
+
+async function toggle(group) {
+  busyId.value = group.id
+  try {
+    await speedDialsAPI.update(group.id, { enabled: !group.enabled })
+    await loadGroups()
+  } catch (error) {
+    toast?.error(error.message || "The list couldn't be changed.")
+  } finally {
+    busyId.value = null
   }
 }
 
 async function deleteGroup(group) {
-  if (!confirm(`Delete speed dial group "${group.name}"?`)) return
+  if (!confirm(`Delete the speed dial list "${group.name}"? Its codes will stop working.`)) return
   try {
     await speedDialsAPI.delete(group.id)
     await loadGroups()
   } catch (error) {
-    console.error('Failed to delete speed dial group:', error)
-    toast.error('Failed to delete speed dial group')
+    toast?.error(error.message || "The list couldn't be deleted.")
   }
-}
-
-// Drag and drop for reordering entries
-function dragStart(group, idx) {
-  dragGroupId = group.id
-  dragIndex = idx
-}
-
-async function drop(group, targetIdx) {
-  if (dragGroupId !== group.id || dragIndex === targetIdx) return
-  
-  const entries = [...group.entries]
-  const [moved] = entries.splice(dragIndex, 1)
-  entries.splice(targetIdx, 0, moved)
-  
-  // Update slot numbers based on new order
-  entries.forEach((e, i) => e.slot = i + 1)
-  
-  try {
-    await speedDialsAPI.update(group.id, { ...group, entries })
-    await loadGroups()
-  } catch (error) {
-    console.error('Failed to reorder entries:', error)
-  }
-  
-  dragGroupId = null
-  dragIndex = null
 }
 </script>
 
@@ -276,9 +264,14 @@ async function drop(group, targetIdx) {
 .group-actions { display: flex; gap: 4px; }
 
 .entries-list { padding: 8px; max-height: 200px; overflow-y: auto; background: #f8fafc; }
-.entry-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: white; border-radius: 6px; margin-bottom: 4px; cursor: grab; }
-.entry-row:hover { background: #f1f5f9; }
-.drag-handle { width: 14px; height: 14px; color: var(--text-muted); cursor: grab; }
+.entry-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: white; border-radius: 6px; margin-bottom: 4px; }
+.group-card.off .entries-list { opacity: 0.55; }
+.status-badge { border: none; padding: 2px 10px; border-radius: 4px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.status-badge.on { background: #dcfce7; color: #15803d; }
+.status-badge.off { background: #e2e8f0; color: #475569; }
+.code-off { margin: 8px 0 0; font-size: 12px; color: #b45309; }
+.form-error { color: #b91c1c; font-size: 13px; margin: 0 0 16px; }
+.form-error.in-modal { margin: 0; padding: 0 20px 14px; }
 .entry-code { font-family: monospace; font-size: 12px; font-weight: 600; color: var(--text-muted); min-width: 48px; }
 .entry-label { flex: 1; font-size: 13px; font-weight: 500; }
 .entry-dest { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-muted); }

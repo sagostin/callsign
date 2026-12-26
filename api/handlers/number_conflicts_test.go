@@ -175,8 +175,9 @@ func TestExtensionNumberConflict409(t *testing.T) {
 	// Other dialable kinds are checked too.
 	st, b = f.do(t, 1, "POST", "/page-groups", `{"name":"All","extension":"1001"}`)
 	want409(t, st, b, models.NumberKindExtension, "1001")
-	st, b = f.do(t, 1, "POST", "/speed-dials", `{"name":"Exec","prefix":"9","entries":[{"slot":123,"label":"x","destination":"1001"}]}`)
-	want409(t, st, b, models.NumberKindFeatureCode, "9123")
+	f.create(t, 1, "/feature-codes", `{"code":"#9","code_regex":"^#9(\\d{3})$","name":"Hash","action":"dnd"}`)
+	st, b = f.do(t, 1, "POST", "/speed-dials", `{"name":"Exec","prefix":"#9","entries":[{"slot":123,"label":"x","destination":"1001"}]}`)
+	want409(t, st, b, models.NumberKindFeatureCode, "#9123")
 }
 
 func TestCheckNumber(t *testing.T) {
