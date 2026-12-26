@@ -140,9 +140,10 @@
             <div class="form-group">
               <label>Feature Code *</label>
               <input v-model="form.code" class="input-field" placeholder="*72" />
-              <span class="help-text">E.g., *72, *98, #123</span>
+              <span v-if="pressedDuringCall" class="help-text">Pressed on the keypad during a call: * or #, then up to 7 more keys</span>
+              <span v-else class="help-text">E.g., *72, *98, #123</span>
             </div>
-            <div class="form-group">
+            <div v-if="!pressedDuringCall || form.code_regex" class="form-group">
               <label>Regex Pattern (optional)</label>
               <input v-model="form.code_regex" class="input-field mono" placeholder="^\*72(\d+)$" />
               <span class="help-text">For codes with variable parts</span>
@@ -402,7 +403,7 @@ const actionTypes = [
 ]
 
 // Actions that a typed function now covers aren't offered as raw actions,
-// except the one an untyped code being edited still has (in-call transfer).
+// except the one an untyped code being edited still has.
 const legacyActionTypes = computed(() => {
   const covered = new Set(functions.value.map(f => f.action))
   return actionTypes.filter(a => !covered.has(a.value) || (!form.value.function && a.value === form.value.action))
@@ -418,6 +419,8 @@ const functionByKey = (key) => functions.value.find(f => f.key === key)
 const offeredFunctions = computed(() =>
   functions.value.filter(f => f.key !== 'webhook.call' || form.value?.function === 'webhook.call'))
 const selectedFunction = computed(() => form.value.function ? functionByKey(form.value.function) : null)
+// These codes ask for a number after the code, so a pattern isn't allowed.
+const pressedDuringCall = computed(() => ['transfer.blind', 'transfer.attended'].includes(form.value.function))
 const selectedKind = computed(() => form.value.function ? 'fn:' + form.value.function : 'action:' + form.value.action)
 
 const moduleLabel = (key) => moduleState.modules.find(m => m.key === key)?.label || key

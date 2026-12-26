@@ -62,6 +62,25 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 
 	// myevents and linger are set up by esl.NewCall.
 
+	// A code pressed during a call, on an extension's leg (models.InCallVars).
+	// Whatever goes wrong, the two people are still talking, so the call
+	// must not be hung up.
+	inCallExt, inCallDomain, _ := strings.Cut(ev.Get("Variable_"+models.InCallExtVar), "@")
+	peer := otherLeg(ev)
+	inCall := inCallExt != "" && peer != ""
+	if inCall {
+		domain = inCallDomain
+		// Lingering would keep the phone in a dead call for 10 seconds
+		// after it has transferred it.
+		conn.Send("nolinger")
+	}
+	refuse := func(prompt string) {
+		conn.Execute("playback", prompt, true)
+		if !inCall {
+			conn.Execute("hangup", "NORMAL_CLEARING", true)
+		}
+	}
+
 	// Answer the call
 	conn.Execute("answer", "", true)
 
@@ -71,8 +90,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	var tenant models.Tenant
 	if err := s.db.Where("domain = ?", domain).First(&tenant).Error; err != nil {
 		logger.Warnf("Feature code from unknown domain %q", domain)
-		conn.Execute("playback", promptCannotComplete, true)
-		conn.Execute("hangup", "NORMAL_CLEARING", false)
+		refuse(promptCannotComplete)
 		return
 	}
 	tenantID := tenant.ID
@@ -127,18 +145,24 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	}
 
 	// Look up feature code (supports regex matching)
-	speedPrefix, speedDial := models.SpeedDialFor(s.db, tenantID, destNumber)
+	speedPrefix, speedDial := "", (*models.SpeedDialEntry)(nil)
+	if !inCall {
+		speedPrefix, speedDial = models.SpeedDialFor(s.db, tenantID, destNumber)
+	}
 	var fc *models.FeatureCode
 	var err error
 	if speedDial != nil {
 		fc = speedDialCode(s.db, tenantID, speedPrefix)
+	} else if inCall {
+		// The leg still has the number of its call, not the code.
+		fc = &models.FeatureCode{}
+		err = s.db.Where("tenant_id = ? AND uuid = ? AND enabled = ?", tenantID, ev.Get("Variable_feature_code_uuid"), true).First(fc).Error
 	} else {
 		fc, err = models.GetFeatureCode(s.db, tenantID, destNumber)
 	}
 	if err != nil {
 		logger.Warnf("Feature code not found: %s", destNumber)
-		conn.Execute("playback", promptCannotComplete, true)
-		conn.Execute("hangup", "NORMAL_CLEARING", true)
+		refuse(promptCannotComplete)
 		return
 	}
 
@@ -155,8 +179,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	// also leaves it out; this covers a cached dialplan.)
 	if mod, ok := featureModule(fc, fnKey); ok && !models.ModuleEnabled(s.db, tenantID, mod) {
 		logger.Infof("Feature code %s: module %s is disabled for this tenant", fc.Code, mod)
-		conn.Execute("playback", promptCannotComplete, true)
-		conn.Execute("hangup", "NORMAL_CLEARING", true)
+		refuse(promptCannotComplete)
 		return
 	}
 
@@ -183,6 +206,13 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		Service:     s,
 	}
 
+	if inCall {
+		// A leg that was rung has no sign-in of its own to go by.
+		ctx.AuthExt, ctx.InCall, ctx.Peer = inCallExt, true, peer
+		ctx.Consulting = ev.Get("Variable_"+models.InCallConsultVar) != ""
+		ctx.handedOff = true
+	}
+
 	// Execute the feature code action
 	s.executeFeatureCode(ctx)
 }
@@ -205,6 +235,13 @@ type ExecutionContext struct {
 	UUID        string
 	DB          *gorm.DB
 	Service     *Service
+
+	// InCall: the code was pressed during a call with the leg Peer, by the
+	// extension AuthExt.
+	InCall bool
+	Peer   string
+	// Consulting: the leg is on the second call of an attended transfer.
+	Consulting bool
 
 	// handedOff: the handler transferred the call to the dialplan (go to,
 	// speed dial, *67…), so it must not be hung up after.
@@ -274,7 +311,6 @@ func (s *Service) executeFeatureCode(ctx *ExecutionContext) {
 		case models.FCActionLua:
 			handleLua(ctx)
 		default:
-			// Includes in-call transfer codes (*1, *2), which can't be dialled.
 			ctx.Conn.Execute("playback", promptCannotComplete, true)
 		}
 	}
@@ -332,6 +368,8 @@ var functionHandlers = map[string]func(*ExecutionContext){
 	models.FnHotDeskLogout:      handleHotDeskLogout,
 	models.FnConferenceJoin:     handleConference,
 	models.FnGoTo:               handleGoTo,
+	models.FnTransferBlind:      handleInCallTransfer,
+	models.FnTransferAttended:   handleInCallTransfer,
 	models.FnCustomDialplan:     handleCustom,
 	models.FnWebhook:            handleWebhook,
 	models.FnIntegrationRequest: handleIntegrationRequest,

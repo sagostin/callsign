@@ -218,9 +218,5 @@ func (s *Service) deviceDial(ctx *callContext, ext *models.Extension, r *models.
 	if len(users) == 0 {
 		return ""
 	}
-	parts := make([]string, len(users))
-	for i, u := range users {
-		parts[i] = "${sofia_contact(" + u + "@" + ctx.domain + ")}"
-	}
-	return "{presence_id=" + ext.Extension + "@" + ctx.domain + "}" + strings.Join(parts, ",")
+	return models.UsersDialString(ext.Extension, ctx.domain, users, models.InCallVars(ctx.db, ext, ctx.domain))
 }

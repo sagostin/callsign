@@ -262,6 +262,44 @@ func TestCallEventsBlindTransfer(t *testing.T) {
 	})
 }
 
+// A queue rings its agent as a call of its own, whose first leg is the
+// agent's. The agent asks someone first (*2), then joins them.
+func TestCallEventsQueueAgentTransfer(t *testing.T) {
+	tr, got := trackerForTest(t)
+	agent := legEvent{CallID: "Q", LegID: "Q", Domain: "pbx.test", CallerNumber: "+16045550199", Destination: "1001", CallDirection: "inbound", DialedUser: "1001", Extension: "1001"}
+	for _, s := range []struct {
+		name, to string
+		at       int
+	}{{"CHANNEL_CREATE", "", 0}, {"CHANNEL_HOLD", "", 5}, {"CHANNEL_HANGUP_COMPLETE", "attended:1002", 9}} {
+		e := agent
+		e.Name, e.At, e.TransferTo = s.name, at(s.at), s.to
+		tr.handle(e)
+	}
+	expect(t, summary(*got, "from", "held_by", "transferred_by", "transfer_to", "transfer_type"), []string{
+		"call.started from=+16045550199",
+		"call.held from=+16045550199 held_by=1001",
+		"call.transferred from=+16045550199 transferred_by=1001 transfer_to=1002 transfer_type=attended",
+		"call.ended from=+16045550199",
+	})
+}
+
+// FreeSWITCH can give a leg a call id of its own; a leg placed under that id
+// belongs to the same call.
+func TestCallEventsLegUnderAMovedID(t *testing.T) {
+	tr, got := trackerForTest(t)
+	for _, e := range []legEvent{
+		{Name: "CHANNEL_CREATE", CallID: "C", LegID: "C", Domain: "pbx.test", CallerNumber: "+16045550199", Destination: "1001", CallDirection: "inbound"},
+		{Name: "CHANNEL_CREATE", CallID: "C", LegID: "B", DialedUser: "1001", Extension: "1001"},
+		{Name: "CHANNEL_CREATE", CallID: "B", LegID: "D", Domain: "pbx.test", DialedUser: "1002", Extension: "1002"},
+	} {
+		e.At = t0
+		tr.handle(e)
+	}
+	if len(*got) != 1 || len(tr.calls) != 1 {
+		t.Fatalf("events %v, calls %v", summary(*got), tr.calls)
+	}
+}
+
 func TestTransferTarget(t *testing.T) {
 	for in, want := range map[string]string{"1002": "1002", "sip:1002@pbx.test": "1002", "<sip:+16045550100@pbx.test>": "+16045550100", "1002@pbx.test": "1002"} {
 		if got := transferTarget(in); got != want {

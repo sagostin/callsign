@@ -200,6 +200,7 @@ func (h *FSHandler) buildDeviceDirectoryXML(device *models.Device, req *XMLCurlR
 		b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_number" value="%s"/>`, xmlEscape(internalCallerNumber(ext))))
 		b.WriteString("\n")
 		h.writeCallerIDs(&b, ext)
+		h.writeInCallCodes(&b, ext, req.Domain)
 	} else {
 		// Unassigned device — no outbound calling
 		b.WriteString(`                <variable name="toll_allow" value="` + models.TollNone + `"/>`)
@@ -351,6 +352,7 @@ func (h *FSHandler) buildClientDirectoryXML(reg *models.ClientRegistration, req 
 			b.WriteString(fmt.Sprintf(`                <variable name="effective_caller_id_number" value="%s"/>`, xmlEscape(internalCallerNumber(&ext))))
 			b.WriteString("\n")
 			h.writeCallerIDs(&b, &ext)
+			h.writeInCallCodes(&b, &ext, req.Domain)
 		}
 	} else {
 		// Unassigned — no outbound calling
@@ -445,9 +447,9 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 	}
 	if err != nil {
 		log.Warnf("Endpoints for %s@%s: %v", ext.Extension, req.Domain, err)
-	} else if len(endpoints) > 0 {
+	} else if inCall := models.InCallVars(h.DB, ext, req.Domain); len(endpoints) > 0 || len(inCall) > 0 {
 		b.WriteString(fmt.Sprintf(`                <param name="dial-string" value="%s"/>`,
-			xmlEscape(models.ExtensionDialString(ext.Extension, req.Domain, endpoints))))
+			xmlEscape(models.ExtensionDialString(ext.Extension, req.Domain, endpoints, inCall...))))
 		b.WriteString("\n")
 	}
 
@@ -643,6 +645,8 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 		b.WriteString(fmt.Sprintf(`                <variable name="limit_destination" value="%s"/>`, xmlEscape(ext.LimitDestination)))
 		b.WriteString("\n")
 	}
+
+	h.writeInCallCodes(&b, ext, req.Domain)
 
 	// Standard export vars
 	b.WriteString(`                <variable name="record_stereo" value="true"/>`)
@@ -897,6 +901,16 @@ func xmlEscape(s string) string {
 func (h *FSHandler) writeTollAllow(b *strings.Builder, ext *models.Extension) {
 	if t := models.EffectivePermissionsOf(h.DB, ext).TollAllow; t != "" {
 		b.WriteString(fmt.Sprintf(`                <variable name="toll_allow" value="%s"/>`, xmlEscape(t)))
+		b.WriteString("\n")
+	}
+}
+
+// writeInCallCodes lets the calls an extension places use the tenant's
+// in-call codes (models.InCallVars). Legs that ring it get them from its
+// dial string.
+func (h *FSHandler) writeInCallCodes(b *strings.Builder, ext *models.Extension, domain string) {
+	for _, v := range models.InCallVars(h.DB, ext, domain) {
+		b.WriteString(fmt.Sprintf(`                <variable name="%s" value="%s"/>`, v[0], xmlEscape(v[1])))
 		b.WriteString("\n")
 	}
 }

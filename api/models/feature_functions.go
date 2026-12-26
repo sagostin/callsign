@@ -86,6 +86,8 @@ const (
 	FnHotDeskLogout    = "hot_desk.logout"
 	FnConferenceJoin   = "conference.join"
 	FnGoTo             = "goto.destination"
+	FnTransferBlind    = "transfer.blind"
+	FnTransferAttended = "transfer.attended"
 	FnCustomDialplan   = "custom.dialplan"
 	FnWebhook          = "webhook.call"
 	// FnIntegrationRequest sends a request through one of the tenant's
@@ -475,6 +477,16 @@ var featureFunctions = []FeatureFunction{
 		Params: []FunctionParam{{Key: "destination", Label: "Destination", Type: ParamDialable}},
 	},
 	{
+		Key: FnTransferBlind, Action: FCActionTransfer,
+		Label:       "Transfer during a call",
+		Description: "Pressed during a call, then the number and #: the other person is sent there and your call ends. Works on the tenant's own extensions, never for outside callers.",
+	},
+	{
+		Key: FnTransferAttended, Action: FCActionTransfer,
+		Label:       "Ask first, then transfer during a call",
+		Description: "Pressed during a call, then the number and #: the other person hears hold music while you speak to whoever answers. Hang up to join them, or press # to go back to the caller.",
+	},
+	{
 		Key: FnCustomDialplan, Action: FCActionCustom,
 		Label: "Custom dialplan", Description: "Run FreeSWITCH applications, one \"application data\" per line. Only allowed applications run.",
 		Params: []FunctionParam{{Key: "commands", Label: "Applications", Type: ParamText,
@@ -705,7 +717,7 @@ func CheckCustomCommands(rows, domain string) error {
 // TypedFunction returns the code's function and params. Codes saved before
 // typed functions existed are mapped from their action, ActionData, code
 // and per-action columns; ("", nil) means the code has no typed form
-// (in-call transfer codes, Lua).
+// (Lua).
 func (fc *FeatureCode) TypedFunction() (string, FeatureParams) {
 	if fc.Function != "" {
 		p := FeatureParams{}
@@ -797,6 +809,12 @@ func (fc *FeatureCode) TypedFunction() (string, FeatureParams) {
 	case FCActionTransfer:
 		if fc.TransferDest != "" {
 			return FnGoTo, FeatureParams{"destination": fc.TransferDest}
+		}
+		switch fc.ActionData {
+		case "blind":
+			return FnTransferBlind, FeatureParams{}
+		case "attended":
+			return FnTransferAttended, FeatureParams{}
 		}
 	case FCActionCustom:
 		return FnCustomDialplan, FeatureParams{"commands": strings.Join(strings.Split(fc.ActionData, "|"), "\n")}
