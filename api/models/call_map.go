@@ -20,9 +20,10 @@ import (
 
 // Node types besides the destination types (destinations.go).
 const (
-	CallMapNumber      = "number"       // an inbound number
-	CallMapRoute       = "route"        // a raw dialplan in the public context
-	CallMapPageGroup   = "page_group"   //
+	CallMapNumber      = "number"     // an inbound number
+	CallMapRoute       = "route"      // a raw dialplan in the public context
+	CallMapPageGroup   = "page_group" //
+	CallMapBridge      = "bridge"
 	CallMapFeatureCode = "feature_code" // a feature or speed dial code
 	CallMapPhone       = "phone"        // an extension's phones only, without its own handling
 	CallMapDialed      = "dialed"       // any extension the caller dials in a menu
@@ -91,7 +92,7 @@ type callMapBuilder struct {
 // callMapOrder is the order a tenant's dialplan tries its items in
 // (buildMultiDialplan); the first with the dialled number gets the call.
 var callMapOrder = []string{NumberKindFeatureCode, NumberKindSpeedDialGroup, NumberKindTimeCondition, NumberKindCallFlow,
-	NumberKindRingGroup, NumberKindPageGroup, NumberKindConference, NumberKindQueue, NumberKindIVR, NumberKindExtension}
+	NumberKindRingGroup, NumberKindPageGroup, NumberKindConference, NumberKindBridge, NumberKindQueue, NumberKindIVR, NumberKindExtension}
 
 var destinationTypeSet = func() map[string]bool {
 	out := map[string]bool{}
@@ -537,6 +538,16 @@ func (b *callMapBuilder) item(kind string, id uint) *CallMapNode {
 		return b.node(base, func(n *CallMapNode) {
 			if !b.moduleOn(ModuleConference) {
 				n.problem("Conferencing is turned off for this tenant, so callers hear that the call can't be completed.")
+			}
+		})
+	case NumberKindBridge:
+		var br Bridge
+		scope().Find(&br)
+		base.Label, base.Number = br.Name, br.Extension
+		return b.node(base, func(n *CallMapNode) {
+			n.detail("Rings %s", br.Address)
+			if br.BackupAddress != "" {
+				n.detail("Then %s", br.BackupAddress)
 			}
 		})
 	case NumberKindPageGroup:

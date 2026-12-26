@@ -23,6 +23,7 @@ const (
 	DestTimeCondition = "time_condition"
 	DestConference    = "conference"
 	DestCallFlow      = "call_flow"
+	DestBridge        = "bridge"
 	DestVoicemail     = "voicemail"
 	DestFaxBox        = "fax_box"
 	DestExternal      = "external"
@@ -53,6 +54,8 @@ func ResolveDestinationExtension(db *gorm.DB, tenantID uint, destType, target st
 		table = &Conference{}
 	case DestCallFlow:
 		table = &CallFlow{}
+	case DestBridge:
+		table = &Bridge{}
 	case DestExtension:
 		var ext Extension
 		if db.Where("tenant_id = ? AND (extension = ? OR number_alias = ?)", tenantID, target, target).

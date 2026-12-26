@@ -63,6 +63,7 @@ type TenantDeletionPreview struct {
 	Dialplans           int64 `json:"dialplans"`
 	PageGroups          int64 `json:"page_groups"`
 	SpeedDialGroups     int64 `json:"speed_dial_groups"`
+	Bridges             int64 `json:"bridges"`
 	Contacts            int64 `json:"contacts"`
 	Conversations       int64 `json:"conversations"`
 	Messages            int64 `json:"messages"`
@@ -99,6 +100,7 @@ func PreviewTenantDeletion(db *gorm.DB, tenantID uint) TenantDeletionPreview {
 	db.Model(&Dialplan{}).Where("tenant_id = ?", tenantID).Count(&p.Dialplans)
 	db.Model(&PageGroup{}).Where("tenant_id = ?", tenantID).Count(&p.PageGroups)
 	db.Model(&SpeedDialGroup{}).Where("tenant_id = ?", tenantID).Count(&p.SpeedDialGroups)
+	db.Model(&Bridge{}).Where("tenant_id = ?", tenantID).Count(&p.Bridges)
 	db.Model(&Contact{}).Where("tenant_id = ?", tenantID).Count(&p.Contacts)
 	db.Model(&Conversation{}).Where("tenant_id = ?", tenantID).Count(&p.Conversations)
 	db.Model(&Message{}).Where("tenant_id = ?", tenantID).Count(&p.Messages)
@@ -199,6 +201,8 @@ func DeprovisionTenant(db *gorm.DB, tenantID uint) error {
 			// --- Speed dials ---
 			{"speed_dial_entries", &SpeedDialEntry{}},
 			{"speed_dial_groups", &SpeedDialGroup{}},
+			// --- Bridges ---
+			{"bridges", &Bridge{}},
 			// --- Fax ---
 			{"fax_jobs", &FaxJob{}},
 			{"fax_endpoints", &FaxEndpoint{}},

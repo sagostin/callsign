@@ -19,6 +19,7 @@ export const MAP_TYPES = {
   dialed: { label: 'Dial by extension', icon: Grid3x3, tone: 'people' },
   conference: { label: 'Conference', icon: Video, tone: 'people', edit: (id) => `/admin/conferences/${id}` },
   page_group: { label: 'Paging group', icon: Megaphone, tone: 'people', edit: () => '/admin/paging' },
+  bridge: { label: 'Bridge', icon: PhoneForwarded, tone: 'people', edit: () => '/admin/bridges' },
   voicemail: { label: 'Voicemail', icon: Voicemail, tone: 'end', edit: () => '/admin/voicemail-manager' },
   fax_box: { label: 'Fax box', icon: Printer, tone: 'end', edit: (id) => `/admin/fax/${id}` },
   external: { label: 'Outside number', icon: PhoneForwarded, tone: 'end' },

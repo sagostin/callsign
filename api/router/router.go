@@ -778,6 +778,13 @@ func (r *Router) Init() {
 	paging.Put("/:id", r.Handler.UpdatePageGroup)
 	paging.Delete("/:id", r.Handler.DeletePageGroup)
 
+	// Bridges: changed by system admins only, as with trunks.
+	bridges := tenantScoped.Group("/bridges")
+	bridges.Get("/", r.Handler.ListBridges)
+	bridges.Post("/", r.Auth.RequireSystemAdmin(), r.Handler.CreateBridge)
+	bridges.Put("/:id", r.Auth.RequireSystemAdmin(), r.Handler.UpdateBridge)
+	bridges.Delete("/:id", r.Auth.RequireSystemAdmin(), r.Handler.DeleteBridge)
+
 	// Device Call Control
 	deviceControl := tenantScoped.Group("/devices")
 	deviceControl.Post("/:mac/hangup", r.Handler.DeviceHangup)
@@ -1030,14 +1037,6 @@ func (r *Router) Init() {
 	gateways.Post("/:id/restart", r.Handler.RestartGateway)
 	gateways.Put("/:id", r.Handler.UpdateGateway)
 	gateways.Delete("/:id", r.Handler.DeleteGateway)
-
-	// Bridges
-	bridges := system.Group("/bridges")
-	bridges.Get("/", r.Handler.ListBridges)
-	bridges.Post("/", r.Handler.CreateBridge)
-	bridges.Get("/:id", r.Handler.GetBridge)
-	bridges.Put("/:id", r.Handler.UpdateBridge)
-	bridges.Delete("/:id", r.Handler.DeleteBridge)
 
 	// SIP Profiles
 	sipProfiles := system.Group("/sip-profiles")

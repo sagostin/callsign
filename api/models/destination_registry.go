@@ -41,6 +41,7 @@ var destinationTypes = []DestinationType{
 	{Type: DestTimeCondition, Label: "Time condition", Target: DestTargetEntity},
 	{Type: DestCallFlow, Label: "Call flow", Target: DestTargetEntity},
 	{Type: DestConference, Label: "Conference", Module: ModuleConference, Target: DestTargetEntity},
+	{Type: DestBridge, Label: "Bridge", Target: DestTargetEntity},
 	{Type: DestVoicemail, Label: "Voicemail", Module: ModuleVoicemail, Target: DestTargetMailbox},
 	{Type: DestFaxBox, Label: "Fax box", Module: ModuleFax, Target: DestTargetFaxBox},
 	{Type: DestExternal, Label: "Outside number", Target: DestTargetNumber},
@@ -93,6 +94,8 @@ func destinationTable(t string) (table, nameCol string, ok bool) {
 		return "call_flows", "name", true
 	case DestConference:
 		return "conferences", "name", true
+	case DestBridge:
+		return "bridges", "name", true
 	case DestVoicemail:
 		return "voicemail_boxes", "", true
 	}
@@ -202,7 +205,7 @@ func ResolveDestination(db *gorm.DB, tenantID uint, domain, destType, target str
 	}
 	unallocated := DestinationAction{App: "hangup", Data: "UNALLOCATED_NUMBER"}
 	switch destType {
-	case DestExtension, DestRingGroup, DestQueue, DestIVR, DestTimeCondition, DestConference, DestCallFlow:
+	case DestExtension, DestRingGroup, DestQueue, DestIVR, DestTimeCondition, DestConference, DestCallFlow, DestBridge:
 		if ext, ok := ResolveDestinationExtension(db, tenantID, destType, target); ok {
 			return transfer(ext), true
 		}

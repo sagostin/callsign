@@ -242,6 +242,15 @@ export const extensionProfilesAPI = {
 }
 
 
+// Bridges: extension numbers that ring an outside SIP address. Only system
+// admins can change them.
+export const bridgesAPI = {
+    list: () => api.get('/bridges'),
+    create: (data) => api.post('/bridges', data),
+    update: (id, data) => api.put(`/bridges/${id}`, data),
+    delete: (id) => api.delete(`/bridges/${id}`),
+}
+
 // =====================
 // Speed Dials API
 // =====================
@@ -930,12 +939,6 @@ export const systemAPI = {
     getGatewayStatus: () => api.get('/system/gateways/status'),
     reorderGateways: (data) => api.post('/system/gateways/reorder', data),
     restartGateway: (id) => api.post(`/system/gateways/${id}/restart`),
-
-    // Bridges
-    listBridges: () => api.get('/system/bridges'),
-    createBridge: (data) => api.post('/system/bridges', data),
-    updateBridge: (id, data) => api.put(`/system/bridges/${id}`, data),
-    deleteBridge: (id) => api.delete(`/system/bridges/${id}`),
 
     // SIP Profiles
     listSIPProfiles: () => api.get('/system/sip-profiles'),

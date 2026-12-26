@@ -260,6 +260,12 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 			hasContent = true
 		}
 
+		// Bridges to outside SIP addresses
+		if bridgeXML := h.buildBridgeDialplans(req); bridgeXML != "" {
+			b.WriteString(bridgeXML)
+			hasContent = true
+		}
+
 		// 2d. Add conference room routing
 		conferenceXML := h.buildConferenceDialplans(req)
 		if conferenceXML != "" {
@@ -1106,6 +1112,42 @@ func (h *FSHandler) buildRingGroupDialplans(req *XMLCurlRequest) string {
 		b.WriteString("\n")
 	}
 
+	return b.String()
+}
+
+// buildBridgeDialplans rings a SIP address outside the system for each of
+// the tenant's bridge numbers. If nothing answers, the call ends with the
+// far end's reason.
+func (h *FSHandler) buildBridgeDialplans(req *XMLCurlRequest) string {
+	domain := req.Context
+	if domain == "default" || domain == "" {
+		domain = req.Domain
+	}
+	var tenant models.Tenant
+	if h.DB.Where("domain = ?", domain).First(&tenant).Error != nil {
+		return ""
+	}
+	var bridges []models.Bridge
+	h.DB.Where("tenant_id = ? AND enabled = ?", tenant.ID, true).Order("id").Find(&bridges)
+	var b strings.Builder
+	for i := range bridges {
+		dial := bridges[i].DialString()
+		if dial == "" {
+			continue
+		}
+		fmt.Fprintf(&b, `      <extension name="bridge_%d" continue="false">
+        <condition field="destination_number" expression="^%s$">
+          <action application="set" data="domain_name=%s"/>
+          <action application="set" data="tenant_id=%d"/>
+          <action application="set" data="hangup_after_bridge=true"/>
+          <action application="set" data="continue_on_fail=false"/>
+          <action application="set" data="ringback=${us-ring}"/>
+          <action application="set" data="transfer_ringback=${us-ring}"/>
+          <action application="bridge" data="%s"/>
+        </condition>
+      </extension>
+`, bridges[i].ID, bridges[i].Extension, xmlEscape(tenant.Domain), tenant.ID, xmlEscape(dial))
+	}
 	return b.String()
 }
 

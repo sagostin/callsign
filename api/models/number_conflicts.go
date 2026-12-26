@@ -21,6 +21,7 @@ const (
 	NumberKindTimeCondition  = "time_condition"
 	NumberKindCallFlow       = "call_flow"
 	NumberKindPageGroup      = "page_group"
+	NumberKindBridge         = "bridge"
 	NumberKindSpeedDialGroup = "speed_dial_group"
 	NumberKindFeatureCode    = "feature_code"
 )
@@ -34,6 +35,7 @@ var numberKindLabels = map[string]string{
 	NumberKindTimeCondition:  "Time condition",
 	NumberKindCallFlow:       "Call flow",
 	NumberKindPageGroup:      "Page group",
+	NumberKindBridge:         "Bridge",
 	NumberKindSpeedDialGroup: "Speed dial group",
 	NumberKindFeatureCode:    "Feature code",
 }
@@ -331,6 +333,7 @@ func loadNumberOwners(db *gorm.DB, tenantID uint) ([]numberOwner, error) {
 		{NumberKindConference, &Conference{}},
 		{NumberKindTimeCondition, &TimeCondition{}},
 		{NumberKindPageGroup, &PageGroup{}},
+		{NumberKindBridge, &Bridge{}},
 	}
 	for _, s := range simple {
 		var rows []named
@@ -391,5 +394,5 @@ func loadNumberOwners(db *gorm.DB, tenantID uint) ([]numberOwner, error) {
 // migrate only what they need.
 func NumberModels() []interface{} {
 	return []interface{}{&Extension{}, &RingGroup{}, &Queue{}, &IVRMenu{}, &Conference{},
-		&TimeCondition{}, &CallFlow{}, &PageGroup{}, &SpeedDialGroup{}, &FeatureCode{}}
+		&TimeCondition{}, &CallFlow{}, &PageGroup{}, &Bridge{}, &SpeedDialGroup{}, &FeatureCode{}}
 }
