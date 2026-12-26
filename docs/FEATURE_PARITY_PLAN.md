@@ -899,3 +899,4 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
 10. **Beyond parity** (from the UC comparison): a reseller tier and enforced licensing (deferred 2026-12-25; design these alongside step 2 when picked up), SSO/2FA, transcription with AI summaries, QoS reports, CRM screen pops (deferred 2026-12-25), then mobile and desktop clients.
    > **SSO/2FA (2026-12-25): designed** in `SIGN_IN_SECURITY_DESIGN.md`, in steps S1–S5. Sessions that can be revoked come first, then authenticator codes, requiring them, OIDC sign-in, and SSO only.
 11. **Docs:** replace `GAP_STATUS.md`/`ROADMAP.md` status claims with this matrix.
+   > **Done (2026-12-25).** `ROADMAP.md` is now a short summary that points here; the old `GAP_STATUS.md` and April roadmap moved to `docs/old/` (`GAP_STATUS_2026-04.md`, `ROADMAP_2026-04.md`).
