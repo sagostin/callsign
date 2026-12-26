@@ -9,6 +9,7 @@ import (
 	"callsign/services/broadcast"
 	"callsign/services/cdr"
 	emailsvc "callsign/services/email"
+	"callsign/services/emergency"
 	"callsign/services/esl"
 	"callsign/services/esl/modules/blf"
 	"callsign/services/esl/modules/callcontrol"
@@ -398,6 +399,24 @@ func main() {
 	// Wire WebSocket hub to ESL manager for real-time event broadcasting
 	// (call events, voicemail MWI, conference join/leave, queue events)
 	eslManager.SetWSHub(r.WSHub)
+
+	// Emergency calls: the tenant's people are told as the call starts, or
+	// from its call record if the live event was missed.
+	sos := emergency.New(db, emailService, r.MsgManager)
+	r.Handler.Emergency = sos
+	eslManager.OnEmergency = func(tenantID uint, callID, number, from string, at time.Time) {
+		sos.Raise(emergency.Call{TenantID: tenantID, CallID: callID, Number: number, Extension: from, At: at})
+	}
+	r.FSHandler.OnEmergency = func(rec *models.CallRecord) {
+		from, ended := rec.Extension, time.Now()
+		if from == "" {
+			from = rec.CallerIDNumber
+		}
+		if rec.EndTime != nil {
+			ended = *rec.EndTime
+		}
+		sos.FromRecord(emergency.Call{TenantID: rec.TenantID, CallID: rec.UUID.String(), Number: rec.DestinationNumber, Extension: from, At: rec.StartTime}, ended)
+	}
 
 	// Email to fax: fax boxes' mailboxes are checked every minute.
 	stopMail := make(chan struct{})

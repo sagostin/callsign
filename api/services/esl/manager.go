@@ -28,6 +28,8 @@ type Manager struct {
 	WSHub     *websocket.Hub
 	TTS       *tts.Service
 	Email     *email.Service
+	// OnEmergency is told when a call goes to an emergency number.
+	OnEmergency func(tenantID uint, callID, number, from string, at time.Time)
 
 	// liveMedia is whether FreeSWITCH has mod_ws_bridge loaded, checked on
 	// each ESL connect (live transcription needs it).

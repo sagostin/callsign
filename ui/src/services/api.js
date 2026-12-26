@@ -1243,6 +1243,14 @@ export const locationAPI = {
     delete: (id) => api.delete(`/tenant/locations/${id}`),
 }
 
+// Who is told when someone dials an emergency number, and the calls made.
+export const emergencyAPI = {
+    getAlerts: () => api.get('/tenant/emergency-alerts'),
+    updateAlerts: (data) => api.put('/tenant/emergency-alerts', data),
+    testAlerts: () => api.post('/tenant/emergency-alerts/test'),
+    calls: () => api.get('/tenant/emergency-calls'),
+}
+
 // =====================
 // AI Greetings API (Admin - tenant-scoped)
 // =====================

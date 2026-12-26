@@ -196,6 +196,12 @@ func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
 	}
 	h.recordCallJourney(record, xmlCDR)
 	publishCDR(h.DB, record)
+	// By the number, not the class: a call no route could carry is
+	// recorded as internal, and people need to know of it all the more.
+	if h.OnEmergency != nil && record.TenantID != 0 && record.Direction != models.CallDirectionInbound &&
+		models.ReachesEmergency(h.DB, record.TenantID, record.DestinationNumber) {
+		go h.OnEmergency(record)
+	}
 	// The first leg of a call placed on request closes the request.
 	if id := urlDecode(xmlCDR.Variables.CallRequestID); id != "" && id == record.UUID.String() {
 		callrequest.Ended(h.DB, record.TenantID, id, record.HangupCause, parseInt(xmlCDR.Variables.Billsec))

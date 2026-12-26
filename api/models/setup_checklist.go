@@ -163,9 +163,11 @@ func TenantChecklist(db *gorm.DB, tenantID uint, in ChecklistInputs) ([]Checklis
 
 	// E911
 	var locs int64
-	db.Model(&Location{}).Where("tenant_id = ?", tenantID).Count(&locs)
+	db.Model(&Location{}).Where("tenant_id = ? AND address1 <> ''", tenantID).Count(&locs)
 	e911 := ChecklistItem{ID: "e911", Title: "Add an emergency (E911) address", Link: "settings?section=locations", LinkLabel: "Locations"}
-	if locs > 0 {
+	if locs > 0 && EmergencyAlertsOf(db, tenantID).Empty() {
+		e911.Status, e911.Detail = CheckWarning, plural(locs, "address", "addresses")+" on file, but nobody is told when someone dials an emergency number."
+	} else if locs > 0 {
 		e911.Status, e911.Detail = CheckDone, plural(locs, "address", "addresses")+" on file."
 	} else {
 		e911.Status, e911.Detail = CheckTodo, "Emergency services need an address for calls from this tenant."

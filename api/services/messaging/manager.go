@@ -80,7 +80,8 @@ type Outbound struct {
 	Media         []MediaItem
 	MessageID     *uint // the Message (SMS) it sends, if any
 	ChatMessageID *uint // or the ChatMessage
-	// AutoReply: an automatic answer to a keyword (STOP, HELP), sent
+	// AutoReply: an automatic answer to a keyword (STOP, HELP), or an
+	// emergency alert (which checks the opt-out itself), sent
 	// despite an opt-out or the plan's limits.
 	AutoReply bool
 }

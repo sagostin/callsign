@@ -105,6 +105,7 @@ type trackedCall struct {
 	cause    string            // the first leg's hangup cause
 	pending  []legEvent
 	raised   bool // call.started has been raised
+	sos      bool // the emergency alert has been raised
 	data     callData
 	lastSeen time.Time
 }
@@ -134,10 +135,12 @@ type consult struct {
 type callTracker struct {
 	db      *gorm.DB
 	publish func(tenantID uint, typ string, data interface{}, opt events.Options)
-	in      chan legEvent
-	mu      sync.Mutex
-	calls   map[string]*trackedCall
-	legs    map[string]string // the call each live leg belongs to
+	// emergency is told of a call to an emergency number, once per call.
+	emergency func(tenantID uint, callID, number, from string, at time.Time)
+	in        chan legEvent
+	mu        sync.Mutex
+	calls     map[string]*trackedCall
+	legs      map[string]string // the call each live leg belongs to
 	// consults holds second calls whose transferrer has just left them, by
 	// the transferrer's leg. The second call can end before the first one
 	// reports the transfer.
@@ -157,6 +160,11 @@ func newCallTracker(db *gorm.DB) *callTracker {
 // Work is done off the event loop, which other modules share.
 func (m *Manager) startCallEvents() {
 	t := newCallTracker(m.DB)
+	t.emergency = func(tenantID uint, callID, number, from string, at time.Time) {
+		if m.OnEmergency != nil {
+			go m.OnEmergency(tenantID, callID, number, from, at)
+		}
+	}
 	for _, name := range channelEvents {
 		m.Processor.On(name, func(ev *eventsocket.Event, _ *CallSession) {
 			select {
@@ -339,6 +347,7 @@ func (t *callTracker) raiseStarted(c *trackedCall, e legEvent) {
 // apply raises what one channel event means for a call that's been
 // started.
 func (t *callTracker) apply(c *trackedCall, e legEvent) {
+	t.checkEmergency(c, e)
 	bLeg := e.LegID != c.id
 	// Once a call connects, FreeSWITCH copies dialed_user (who was called)
 	// onto the caller's leg, so that leg goes by who placed the call.
@@ -498,6 +507,21 @@ func seconds(d time.Duration) int {
 		return 0
 	}
 	return int(d.Round(time.Second) / time.Second)
+}
+
+// checkEmergency raises the alert when any leg of a call goes to an
+// emergency number: dialled directly, after a prefix, by a transfer or by
+// a forward. Numbers that are the tenant's own (an extension 110) aren't.
+func (t *callTracker) checkEmergency(c *trackedCall, e legEvent) {
+	if c.sos || t.emergency == nil || e.DialedUser != "" || !models.ReachesEmergency(t.db, c.tenantID, e.Destination) {
+		return
+	}
+	c.sos = true
+	from := c.data.Extension
+	if from == "" {
+		from = c.data.From
+	}
+	t.emergency(c.tenantID, c.id, e.Destination, from, e.At)
 }
 
 // raise publishes one call event: the call's details, plus extra.

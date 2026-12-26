@@ -62,16 +62,6 @@
         </div>
 
         <div class="form-group">
-           <label>Location</label>
-           <select v-model="device.location_id" class="input-field">
-              <option :value="null">Default / None</option>
-              <!-- Locations would be loaded dynamically -->
-              <option value="hq">HQ - San Francisco</option>
-              <option value="warehouse">Warehouse</option>
-           </select>
-        </div>
-
-        <div class="form-group">
            <label>Issued to (optional)</label>
            <select v-model="device.user_id" class="input-field">
               <option :value="null">Nobody (shared or spare)</option>
@@ -299,7 +289,6 @@ const device = ref({
   name: '',
   model: '',
   profile_id: null,
-  location_id: null,
   user_id: null,
   lines: [{ line_number: 1, line_type: 'line', label: 'Line 1', extension_id: null }],
   provision_url: '',
@@ -477,7 +466,6 @@ async function saveDevice() {
       model: device.value.model,
       manufacturer: device.value.manufacturer,
       profile_id: device.value.profile_id,
-      location_id: device.value.location_id,
       user_id: device.value.user_id,
       template_id: device.value.template_id,
       sip_transport: device.value.sip_transport,

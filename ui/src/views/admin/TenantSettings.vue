@@ -178,22 +178,9 @@
           <div class="setting-row">
             <div class="setting-info">
               <h4>Fallback Caller ID</h4>
-              <p>Used when E911 location cannot be determined.</p>
+              <p>Sent on outside and emergency calls when nothing closer is set. Addresses and who is alerted are under Locations (E911).</p>
             </div>
             <input type="text" class="input-field" v-model="settings.fallbackCallerId" placeholder="+14155559111">
-          </div>
-        </div>
-
-        <div class="setting-card toggle-card">
-          <div class="setting-row">
-            <div class="setting-info">
-              <h4>Enable Panic Button (999)</h4>
-              <p>Allow 999 to trigger emergency alert system.</p>
-            </div>
-            <label class="switch">
-              <input type="checkbox" v-model="settings.panicEnabled">
-              <span class="slider round"></span>
-            </label>
           </div>
         </div>
       </div>
@@ -664,8 +651,7 @@ const settings = ref({
   timezone: 'America/Los_Angeles',
   country: 'US',
   operatorExt: '0',
-  fallbackCallerId: '',
-  panicEnabled: false
+  fallbackCallerId: ''
 })
 
 // Countries come from the API (models.Countries), with how each dials.
@@ -806,7 +792,6 @@ async function loadSettings() {
         country: s.country || 'US',
         operatorExt: s.operator_ext || '0',
         fallbackCallerId: s.fallback_caller_id || '',
-        panicEnabled: s.panic_enabled || false
       }
       security.value.sslEnabled = settingsRes.value.data.ssl_enabled || false
       security.value.sslDomain = settingsRes.value.data.ssl_domain || ''
@@ -857,7 +842,6 @@ const saveSettings = async () => {
         country: settings.value.country,
         operator_ext: settings.value.operatorExt,
         fallback_caller_id: settings.value.fallbackCallerId,
-        panic_enabled: settings.value.panicEnabled,
         force_https: security.value.forceHttps,
         vm_limit: limits.value.vmLimit,
         fax_retention: limits.value.faxRetention

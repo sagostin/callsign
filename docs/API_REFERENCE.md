@@ -253,6 +253,9 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | GET | `/api/classes-of-service` | Classes of service, with how many extensions use each |
 | POST/PUT/DELETE | `/api/classes-of-service[/:id]` | Create, change, delete (409 while in use); tenant admins |
 | CRUD | `/api/tenant/locations[/:id]` | E911 locations |
+| GET/PUT | `/api/tenant/emergency-alerts` | Who is told when someone dials an emergency number |
+| POST | `/api/tenant/emergency-alerts/test` | Send them a test |
+| GET | `/api/tenant/emergency-calls` | Emergency calls made, with who was told |
 
 ---
 

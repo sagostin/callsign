@@ -42,6 +42,7 @@ const (
 	CallResumed          = "call.resumed"
 	CallTransferred      = "call.transferred"
 	CallEnded            = "call.ended"
+	CallEmergency        = "call.emergency"
 	ExtensionReset       = "extension.reset"
 )
 
@@ -63,6 +64,7 @@ var Catalogue = []struct {
 	{CallResumed, "call", "A call was taken off hold."},
 	{CallTransferred, "call", "Someone on a call transferred it: who, and where to."},
 	{CallEnded, "call", "A call ended, with how long it lasted and how it ended. Its call record follows as cdr.created."},
+	{CallEmergency, "call", "Someone dialled an emergency number: who, where they are, and the number to call back."},
 	{CDRCreated, "cdr", "A call ended: its call record, for billing and reports."},
 	{VoicemailReceived, "voicemail", "A caller left a voicemail message."},
 	{VoicemailTranscribed, "voicemail", "A voicemail message was turned into text."},

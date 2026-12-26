@@ -377,3 +377,43 @@ func TestCallEventsAttendedTransfer(t *testing.T) {
 		}
 	})
 }
+
+// The alert is raised once, however the call gets to an emergency number.
+func TestEmergencyCalls(t *testing.T) {
+	leg := func(name, id, dest string) legEvent {
+		return legEvent{Name: name, CallID: "A", LegID: id, Domain: "pbx.test", CallerNumber: "1001", Extension: "1001", Destination: dest, At: at(0)}
+	}
+	desk := leg("CHANNEL_PROGRESS", "B", "1002")
+	desk.DialedUser, desk.Extension = "1002", "1002"
+	late := leg("CHANNEL_CREATE", "A", "911")
+	late.Domain = ""
+	for name, tc := range map[string]struct {
+		events []legEvent
+		want   string
+	}{
+		"dialled":                   {[]legEvent{leg("CHANNEL_CREATE", "A", "911"), leg("CHANNEL_CREATE", "B", "911"), leg("CHANNEL_ANSWER", "B", "911")}, "911 from 1001"},
+		"tenant known later":        {[]legEvent{late, leg("CHANNEL_PROGRESS", "A", "911")}, "911 from 1001"},
+		"after a prefix":            {[]legEvent{leg("CHANNEL_CREATE", "A", "9911"), leg("CHANNEL_CREATE", "B", "911")}, "911 from 1001"},
+		"transferred there":         {[]legEvent{leg("CHANNEL_CREATE", "A", "1002"), desk, leg("CHANNEL_CREATE", "C", "911")}, "911 from 1001"},
+		"an ordinary call":          {[]legEvent{leg("CHANNEL_CREATE", "A", "1002"), desk}, ""},
+		"an extension numbered 110": {[]legEvent{leg("CHANNEL_CREATE", "A", "110")}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tr, _ := trackerForTest(t)
+			if err := tr.db.AutoMigrate(models.NumberModels()...); err != nil {
+				t.Fatal(err)
+			}
+			tr.db.Create(&models.Extension{TenantID: 1, Extension: "110", Enabled: true})
+			var got []string
+			tr.emergency = func(tenantID uint, callID, number, from string, _ time.Time) {
+				got = append(got, number+" from "+from)
+			}
+			for _, e := range tc.events {
+				tr.handle(e)
+			}
+			if strings.Join(got, "; ") != tc.want {
+				t.Errorf("raised %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
