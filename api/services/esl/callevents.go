@@ -43,6 +43,9 @@ type legEvent struct {
 	DialedUser          string // set on a leg that rings an extension
 	CallDirection       string // the call_direction variable, when the dialplan set it
 	TransferTo          string // on a leg that transferred its call away: "blind:1002"
+	ReplacedBy          string // on a leg that transferred its call to someone it had called: their leg
+	ConsultLeg          string // on the same leg: the transferrer's own leg of that second call
+	Disposition         string // the transfer_disposition variable
 	HangupCause         string
 	At                  time.Time
 }
@@ -61,7 +64,12 @@ func legEventOf(ev *eventsocket.Event) legEvent {
 		CallDirection: ev.Get("Variable_call_direction"),
 		HangupCause:   ev.Get("Hangup-Cause"),
 		TransferTo:    ev.Get("Variable_transfer_destination"),
+		ConsultLeg:    ev.Get("Variable_refer_uuid"),
+		Disposition:   ev.Get("Variable_transfer_disposition"),
 		At:            parseEventTimestamp(ev),
+	}
+	if leg, ok := strings.CutPrefix(ev.Get("Variable_transfer_to"), "att:"); ok {
+		e.ReplacedBy = leg
 	}
 	if e.CallID == "" {
 		e.CallID = e.LegID
@@ -93,7 +101,8 @@ type trackedCall struct {
 	answered *time.Time
 	answers  map[string]bool // legs that have answered (a leg's "system" answer is "")
 	ringing  map[string]bool
-	cause    string // the first leg's hangup cause
+	callers  map[string]string // who's on a caller's leg; see apply
+	cause    string            // the first leg's hangup cause
 	pending  []legEvent
 	raised   bool // call.started has been raised
 	data     callData
@@ -112,6 +121,15 @@ type callData struct {
 	internal  bool
 }
 
+// consult is the second call of an attended transfer, as the transfer
+// reports it.
+type consult struct {
+	callID   string
+	tenantID uint
+	party    string // who the transferrer was talking to
+	at       time.Time
+}
+
 // callTracker turns channel events into call events.
 type callTracker struct {
 	db      *gorm.DB
@@ -119,12 +137,16 @@ type callTracker struct {
 	in      chan legEvent
 	mu      sync.Mutex
 	calls   map[string]*trackedCall
-	legs    map[string]string // the call each live leg was first seen in
-	domains map[string]uint   // tenant ids by domain, for the tracker's life
+	legs    map[string]string // the call each live leg belongs to
+	// consults holds second calls whose transferrer has just left them, by
+	// the transferrer's leg. The second call can end before the first one
+	// reports the transfer.
+	consults map[string]consult
+	domains  map[string]uint // tenant ids by domain, for the tracker's life
 }
 
 func newCallTracker(db *gorm.DB) *callTracker {
-	t := &callTracker{db: db, in: make(chan legEvent, 2048), calls: map[string]*trackedCall{}, legs: map[string]string{}, domains: map[string]uint{}}
+	t := &callTracker{db: db, in: make(chan legEvent, 2048), calls: map[string]*trackedCall{}, legs: map[string]string{}, consults: map[string]consult{}, domains: map[string]uint{}}
 	t.publish = func(tenantID uint, typ string, data interface{}, opt events.Options) {
 		events.Publish(db, tenantID, typ, data, opt)
 	}
@@ -177,7 +199,7 @@ func (t *callTracker) handle(e legEvent) {
 		if e.Name == "CHANNEL_HANGUP_COMPLETE" {
 			return // a leg of a call that started before the tracker did
 		}
-		c = &trackedCall{id: e.CallID, legs: map[string]bool{}, answers: map[string]bool{}, ringing: map[string]bool{}, started: e.At}
+		c = &trackedCall{id: e.CallID, legs: map[string]bool{}, answers: map[string]bool{}, ringing: map[string]bool{}, callers: map[string]string{}, started: e.At}
 		t.calls[e.CallID] = c
 	}
 	c.lastSeen = time.Now()
@@ -205,6 +227,9 @@ func (t *callTracker) handle(e legEvent) {
 		t.apply(c, e)
 	}
 	if e.Name == "CHANNEL_HANGUP_COMPLETE" {
+		if e.Disposition == "replaced" && c.raised {
+			t.consults[e.LegID] = c.consultOf(e.LegID)
+		}
 		if e.LegID == c.id {
 			c.cause = e.HangupCause
 		}
@@ -306,6 +331,7 @@ func (t *callTracker) raiseStarted(c *trackedCall, e legEvent) {
 	}
 	d.internal = d.Direction == "internal"
 	c.data = d
+	c.callers[c.id] = d.From
 	c.raised = true
 	t.raise(c, events.CallStarted, nil)
 }
@@ -314,7 +340,12 @@ func (t *callTracker) raiseStarted(c *trackedCall, e legEvent) {
 // started.
 func (t *callTracker) apply(c *trackedCall, e legEvent) {
 	bLeg := e.LegID != c.id
-	who := e.Extension
+	// Once a call connects, FreeSWITCH copies dialed_user (who was called)
+	// onto the caller's leg, so that leg goes by who placed the call.
+	who := c.callers[e.LegID]
+	if who == "" {
+		who = e.Extension
+	}
 	if who == "" {
 		who = e.CallerNumber
 	}
@@ -368,6 +399,9 @@ func (t *callTracker) apply(c *trackedCall, e legEvent) {
 		// where it sent the call. The rest of the call carries on: the
 		// target ringing and answering are the call's next events.
 		if e.TransferTo == "" {
+			if e.ReplacedBy != "" || (e.ConsultLeg != "" && e.Disposition == "recv_replace") {
+				t.attendedTransfer(c, e, who)
+			}
 			return
 		}
 		kind, to, ok := strings.Cut(e.TransferTo, ":")
@@ -382,6 +416,56 @@ func (t *callTracker) apply(c *trackedCall, e legEvent) {
 		}
 		t.raise(c, typ, map[string]interface{}{"held_by": who})
 	}
+}
+
+// consultOf describes c as the second call of an attended transfer made by
+// the phone on leg.
+func (c *trackedCall) consultOf(leg string) consult {
+	k := consult{callID: c.id, tenantID: c.tenantID, party: c.data.To, at: time.Now()}
+	if leg != c.id { // the other person had called the transferrer
+		k.party = c.data.From
+	}
+	return k
+}
+
+// attendedTransfer handles a phone that spoke to someone on a second call
+// and then joined them to c. c keeps its call_id and takes over the second
+// call's remaining legs; the second call ends.
+func (t *callTracker) attendedTransfer(c *trackedCall, e legEvent, who string) {
+	second := t.calls[t.legs[e.ReplacedBy]]
+	if second == nil {
+		second = t.calls[t.legs[e.ConsultLeg]]
+	}
+	if second != nil && (second == c || second.tenantID != c.tenantID || !second.raised) {
+		second = nil
+	}
+	k, known := t.consults[e.ConsultLeg]
+	delete(t.consults, e.ConsultLeg)
+	if !known && second != nil {
+		k, known = second.consultOf(e.ConsultLeg), true
+	}
+	extra := map[string]interface{}{"transferred_by": who, "transfer_type": "attended"}
+	if known && k.tenantID == c.tenantID {
+		extra["transfer_to"], extra["consult_call_id"] = k.party, k.callID
+	}
+	t.raise(c, events.CallTransferred, extra)
+	if second == nil {
+		return
+	}
+	for leg := range second.legs {
+		c.legs[leg] = true
+		t.legs[leg] = c.id
+		c.ringing[leg] = c.ringing[leg] || second.ringing[leg]
+		c.answers[leg] = c.answers[leg] || second.answers[leg]
+		if who := second.callers[leg]; who != "" {
+			c.callers[leg] = who
+		}
+	}
+	if second.cause == "" {
+		second.cause = "ATTENDED_TRANSFER"
+	}
+	t.raiseEnded(second, e.At)
+	delete(t.calls, second.id)
 }
 
 // transferTarget is the number or extension a transfer went to, from
@@ -446,6 +530,11 @@ func (t *callTracker) sweep(now time.Time) {
 				delete(t.legs, leg)
 			}
 			delete(t.calls, id)
+		}
+	}
+	for leg, k := range t.consults {
+		if now.Sub(k.at) > time.Minute {
+			delete(t.consults, leg)
 		}
 	}
 }

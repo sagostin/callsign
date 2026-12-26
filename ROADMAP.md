@@ -23,11 +23,12 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 
 ## Next candidates
 
-- Attended transfers in live call events, and transfers made with feature codes.
+- Live call events for transfers made with feature codes.
 - Rows still 🔲 in the matrix: call block, speed dials, bridges in the dialplan, E911 notification, firmware push, the log viewer.
 - Settings inheritance for the modules beyond voicemail and ring time.
 - Record on demand during a call; per-tenant languages and sound packs.
 
 ## Known open issues
 
+- The browser softphone's Attended transfer tab makes a blind transfer: it never places the second call. Desk phones' attended transfers work.
 - Emergency numbers are one list for every country, and incoming caller IDs aren't rewritten to E.164 yet.
