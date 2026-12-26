@@ -89,6 +89,10 @@ func (m *Manager) Start() error {
 		"CHANNEL_UNBRIDGE",
 		"CHANNEL_HANGUP_COMPLETE",
 		"CHANNEL_STATE",
+		"CHANNEL_PROGRESS",
+		"CHANNEL_PROGRESS_MEDIA",
+		"CHANNEL_HOLD",
+		"CHANNEL_UNHOLD",
 		"DTMF",
 		"RECORD_START",
 		"RECORD_STOP",
@@ -123,6 +127,9 @@ func (m *Manager) Start() error {
 	m.Processor.On("MESSAGE_QUERY", func(ev *eventsocket.Event, _ *CallSession) {
 		m.answerMessageQuery(ev.Get("Message-Account"))
 	})
+
+	// Live call events for the tenants' integrations.
+	m.startCallEvents()
 
 	// Start processing events
 	m.Client.StartEventLoop()

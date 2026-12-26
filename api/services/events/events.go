@@ -35,6 +35,12 @@ const (
 	ScheduleCompleted    = "schedule.call_completed"
 	ScheduleFailed       = "schedule.call_failed"
 	ExtensionUpdated     = "extension.updated"
+	CallStarted          = "call.started"
+	CallRinging          = "call.ringing"
+	CallAnswered         = "call.answered"
+	CallHeld             = "call.held"
+	CallResumed          = "call.resumed"
+	CallEnded            = "call.ended"
 	ExtensionReset       = "extension.reset"
 )
 
@@ -49,6 +55,12 @@ var Catalogue = []struct {
 	{MessageSent, "message", "The carrier accepted a message you sent."},
 	{MessageStatus, "message", "A sent message was delivered, or failed."},
 	{MessageOptOut, "message", "Someone texted STOP (or START) to one of your numbers."},
+	{CallStarted, "call", "A call started: who's calling whom, and which way (inbound, outbound or internal)."},
+	{CallRinging, "call", "An extension, or an outside number, started ringing for a call."},
+	{CallAnswered, "call", "A call was answered: by an extension, an outside number, or the phone system (voicemail, an IVR, a queue)."},
+	{CallHeld, "call", "A call was put on hold."},
+	{CallResumed, "call", "A call was taken off hold."},
+	{CallEnded, "call", "A call ended, with how long it lasted and how it ended. Its call record follows as cdr.created."},
 	{CDRCreated, "cdr", "A call ended: its call record, for billing and reports."},
 	{VoicemailReceived, "voicemail", "A caller left a voicemail message."},
 	{VoicemailTranscribed, "voicemail", "A voicemail message was turned into text."},
