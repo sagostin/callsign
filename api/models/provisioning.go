@@ -208,6 +208,8 @@ func DeprovisionTenant(db *gorm.DB, tenantID uint) error {
 			{"fax_endpoints", &FaxEndpoint{}},
 			{"fax_boxes", &FaxBox{}},
 			// --- Broadcasts ---
+			{"broadcast_recipients", &BroadcastRecipient{}},
+			{"broadcast_opt_outs", &BroadcastOptOut{}},
 			{"broadcasts", &BroadcastCampaign{}},
 			// --- CDR / Audit ---
 			{"cdr_records", &CallRecord{}},

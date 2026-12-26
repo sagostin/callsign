@@ -114,13 +114,14 @@
 </template>
 
 <script setup>
-import { computed, inject, onMounted, provide, reactive, ref, watch } from 'vue'
+import { computed, inject, onMounted, provide, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { Play as PlayIcon, Trash2 as TrashIcon } from 'lucide-vue-next'
 import {
-  ivrAPI, audioLibraryAPI, recordingsAPI, tenantMediaAPI, timeConditionsAPI, messagingNumbersAPI, greetingsAPI,
+  ivrAPI, timeConditionsAPI, messagingNumbersAPI, greetingsAPI,
 } from '../../services/api.js'
 import { useDestinations } from '@/services/destinations'
+import { usePlayableAudio } from '@/composables/usePlayableAudio'
 import NodePalette from '../../components/flow/NodePalette.vue'
 import FlowCanvas from '../../components/flow/FlowCanvas.vue'
 import DestinationPicker from '../../components/common/DestinationPicker.vue'
@@ -131,7 +132,6 @@ const route = useRoute()
 const router = useRouter()
 const { usedByText, refresh: refreshDestinations, findOption, findType } = useDestinations()
 
-const SOUNDS_ROOT = '/usr/share/freeswitch/sounds'
 
 // Ringback tones the engine plays while it transfers (models.IVRRingbacks).
 const RINGBACKS = [
@@ -165,13 +165,12 @@ function starterFlow() {
 const flowData = ref(starterFlow())
 
 // ----- Live lists the steps pick from -----
-const audio = reactive({ library: [], recordings: [], customSounds: [], systemSounds: [], loading: true })
+const { audio, loadAudio } = usePlayableAudio()
 const timeConditions = ref([])
 const smsNumbers = ref([])
 const voices = ref([])
 const selfMenu = computed(() => (isNew.value ? null : { id: route.params.id, extension: form.value.extension }))
 
-provide('flowAudio', audio)
 provide('flowTimeConditions', timeConditions)
 provide('flowSmsNumbers', smsNumbers)
 provide('flowVoices', voices)
@@ -179,62 +178,13 @@ provide('flowSelfMenu', selfMenu)
 
 const asList = (v) => (Array.isArray(v) ? v : [])
 
-// The absolute path FreeSWITCH plays for an Audio Library file. The API's
-// playback_path when it sends one, else media_files.path (relative to the
-// sound directory: tenants/<id>/media/<type>/<file>).
-const libraryPath = (f) => f.playback_path || (String(f.path || '').startsWith('/') ? f.path : `${SOUNDS_ROOT}/${f.path}`)
-
-// Sound tree → stock sounds as the channel's sound prefix sees them
-// ("en/us/callie/ivr/8000/ivr-welcome.wav" → "ivr/ivr-welcome.wav"), and
-// the tenant's own uploads outside the Audio Library (custom:<path>).
-function collectSounds(tree) {
-  const system = new Set()
-  const custom = new Set()
-  const walk = (nodes) => {
-    for (const n of asList(nodes)) {
-      if (n.type === 'directory') { walk(n.children); continue }
-      if (!/\.(wav|mp3|ogg)$/i.test(n.name || '')) continue
-      if (n.source === 'tenant') {
-        if (!String(n.path).startsWith('media/')) custom.add(n.path) // media/ is the Audio Library
-        continue
-      }
-      const parts = String(n.path || '').split('/')
-      if (parts.length >= 5 && /^[a-z]{2}$/.test(parts[0])) {
-        system.add(parts.slice(3).filter((p) => !/^\d+$/.test(p)).join('/'))
-      } else {
-        system.add(`${SOUNDS_ROOT}/${n.path}`)
-      }
-    }
-  }
-  walk(tree)
-  return { system: [...system].sort(), custom: [...custom].sort() }
-}
-
 async function loadLists() {
-  const [lib, rec, sounds, tcs, sms, vox] = await Promise.allSettled([
-    audioLibraryAPI.list(),
-    recordingsAPI.list(),
-    tenantMediaAPI.listSounds(),
+  const [, tcs, sms, vox] = await Promise.allSettled([
+    loadAudio(),
     timeConditionsAPI.list(),
     messagingNumbersAPI.list(),
     greetingsAPI.listVoices(),
   ])
-  if (lib.status === 'fulfilled') {
-    audio.library = asList(lib.value.data)
-      .filter((f) => f.path || f.playback_path)
-      .filter((f) => f.type !== 'music')
-      .map((f) => ({ id: f.id, name: f.name || f.filename, path: libraryPath(f) }))
-      .sort((a, b) => a.name.localeCompare(b.name))
-  }
-  if (rec.status === 'fulfilled') {
-    audio.recordings = asList(rec.value.data).filter((r) => r.enabled !== false).map((r) => ({ id: r.id, name: r.name || r.file_name }))
-  }
-  if (sounds.status === 'fulfilled') {
-    const { system, custom } = collectSounds(sounds.value.data)
-    audio.systemSounds = system
-    audio.customSounds = custom
-  }
-  audio.loading = false
   if (tcs.status === 'fulfilled') timeConditions.value = asList(tcs.value.data)
   if (sms.status === 'fulfilled') smsNumbers.value = asList(sms.value.data).map((d) => d.destination_number).filter(Boolean)
   if (vox.status === 'fulfilled') {

@@ -2,6 +2,7 @@ package freeswitch
 
 import (
 	"callsign/models"
+	"callsign/services/broadcast"
 	"callsign/services/callrequest"
 	"callsign/services/transcription"
 	"encoding/xml"
@@ -205,6 +206,7 @@ func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
 	// The first leg of a call placed on request closes the request.
 	if id := urlDecode(xmlCDR.Variables.CallRequestID); id != "" && id == record.UUID.String() {
 		callrequest.Ended(h.DB, record.TenantID, id, record.HangupCause, parseInt(xmlCDR.Variables.Billsec))
+		broadcast.Ended(h.DB, record.TenantID, id, parseInt(xmlCDR.Variables.Billsec))
 	}
 
 	// Return 200 OK to indicate successful receipt

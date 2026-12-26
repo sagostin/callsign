@@ -211,6 +211,8 @@ func AutoMigrate(db *gorm.DB) error {
 
 		// Call Broadcast
 		&BroadcastCampaign{},
+		&BroadcastRecipient{},
+		&BroadcastOptOut{},
 
 		// Bridges
 		&Bridge{},

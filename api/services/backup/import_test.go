@@ -2,6 +2,7 @@ package backup
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,6 +33,8 @@ var importSchema = []string{
 	`CREATE UNIQUE INDEX idx_numbers ON system_numbers(phone_number)`,
 	`CREATE TABLE destinations (id integer primary key, tenant_id integer, destination_type text, destination_target text)`,
 	`CREATE TABLE media_files (id integer primary key, tenant_id integer, path text)`,
+	`CREATE TABLE broadcast_campaigns (id integer primary key, tenant_id integer, name text, status text, note text)`,
+	`CREATE TABLE broadcast_recipients (id integer primary key, tenant_id integer, campaign_id integer, number text)`,
 	`CREATE TABLE ivr_menus (id integer primary key, tenant_id integer, parent_id integer REFERENCES ivr_menus(id), name text)`,
 }
 
@@ -104,6 +107,8 @@ func exportFrom(t *testing.T) []byte {
 		`INSERT INTO system_numbers VALUES (41, 1, '+15550100', 8, 40)`,
 		`INSERT INTO media_files VALUES (50, 1, '`+filepath.Join(dir, "tenants", "1")+`/media/welcome.wav')`,
 		`INSERT INTO ivr_menus VALUES (60, 1, NULL, 'main'), (61, 1, 60, 'sub')`,
+		`INSERT INTO broadcast_campaigns VALUES (70, 1, 'now', 'running', ''), (71, 1, 'soon', 'scheduled', ''), (72, 1, 'done', 'completed', '')`,
+		`INSERT INTO broadcast_recipients VALUES (80, 1, 70, '+15550101'), (81, 1, 71, '+15550102'), (82, 1, 72, '+15550103')`,
 	)
 	write(t, filepath.Join(dir, "tenants/1/media/welcome.wav"), "welcome")
 	write(t, filepath.Join(dir, "fax/1/"+uExt+"/inbox/f.tif"), "fax")
@@ -135,6 +140,33 @@ func target(t *testing.T) (*Service, string) {
 		`INSERT INTO destinations VALUES (1, 1, 'extension', '100')`,
 	)
 	return &Service{DB: db, Dir: filepath.Join(dir, "backups"), Roots: roots(dir)}, dir
+}
+
+// A broadcast that was running or scheduled must not call the same people
+// from the new server too.
+func TestImportPausesBroadcasts(t *testing.T) {
+	file := exportFrom(t)
+	s, _ := target(t)
+	run(t, s.DB, `INSERT INTO broadcast_campaigns VALUES (1, 1, 'theirs', 'running', '')`)
+	imp := upload(t, s, file)
+	d, err := s.openImport(imp, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.close()
+	if _, err := s.applyImport(s.DB, d, d.preview()); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	s.DB.Raw(`SELECT c.name || ' ' || c.status || ' ' || r.number FROM broadcast_campaigns c JOIN broadcast_recipients r ON r.campaign_id = c.id ORDER BY c.name`).Scan(&got)
+	if want := "[done completed +15550103 now paused +15550101 soon paused +15550102]"; fmt.Sprint(got) != want {
+		t.Errorf("got %v, want %s", got, want)
+	}
+	var theirs string
+	s.DB.Raw(`SELECT status FROM broadcast_campaigns WHERE id = 1`).Scan(&theirs)
+	if theirs != "running" {
+		t.Errorf("another tenant's broadcast is %s", theirs)
+	}
 }
 
 func upload(t *testing.T, s *Service, file []byte) *models.TenantImport {

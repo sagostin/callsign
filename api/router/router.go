@@ -902,12 +902,15 @@ func (r *Router) Init() {
 	broadcast := tenantScoped.Group("/broadcast")
 	broadcast.Get("/", r.Handler.ListBroadcasts)
 	broadcast.Post("/", r.Handler.CreateBroadcast)
+	broadcast.Get("/opt-outs", r.Handler.ListBroadcastOptOuts)
+	broadcast.Post("/opt-outs", r.Handler.AddBroadcastOptOuts)
+	broadcast.Delete("/opt-outs/:id", r.Handler.DeleteBroadcastOptOut)
 	broadcast.Get("/:id", r.Handler.GetBroadcast)
 	broadcast.Put("/:id", r.Handler.UpdateBroadcast)
 	broadcast.Delete("/:id", r.Handler.DeleteBroadcast)
 	broadcast.Post("/:id/start", r.Handler.StartBroadcast)
 	broadcast.Post("/:id/stop", r.Handler.StopBroadcast)
-	broadcast.Get("/:id/stats", r.Handler.GetBroadcastStats)
+	broadcast.Get("/:id/recipients", r.Handler.ListBroadcastRecipients)
 
 	// Operator Panel
 	tenantScoped.Get("/operator-panel", r.Handler.GetOperatorPanelData)

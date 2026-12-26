@@ -629,18 +629,14 @@ The IVR service (`api/services/esl/modules/ivr/service.go`) executes flows by:
 
 ## Broadcast Campaigns
 
-### Features
-- Async call origination via ESL
-- Real-time progress tracking
-- Per-recipient status (pending, in_progress, answered, failed, busy, no_answer)
-- Configurable concurrency limits
-- Campaign start/stop control
+`services/broadcast/worker.go` looks at campaigns every 3 seconds. All state is in the database (`broadcast_campaigns`, `broadcast_recipients`, `broadcast_opt_outs`), so a restart or pause carries on where it stopped.
 
-### Worker Architecture
-- `services/broadcast/worker.go` - BroadcastWorker handles origination
-- Uses bgapi originate with campaign/recipient metadata
-- Updates stats in real-time via database
-- Graceful shutdown via context cancellation
+- A scheduled campaign starts at its time. If the API was down for more than an hour, it pauses and says so instead.
+- Each running campaign gets new calls up to its limit, inside its calling hours. A call counts against the limit until its call record arrives.
+- Outside numbers go through `models.PickOutboundRoute` (routes, call blocks, call classes). The second gateway is tried only when the first couldn't place the call. Extensions are rung directly.
+- The answered call goes to the feature code module, which plays the message and offers the opt-out.
+- Busy, no answer and line faults are tried again if the campaign allows it. Declined calls, dead numbers and calls whose result was lost are not.
+- Five line faults in a row pause the campaign, with the reason in `note`.
 
 ---
 

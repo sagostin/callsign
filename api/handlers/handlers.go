@@ -5,7 +5,6 @@ import (
 	"callsign/middleware"
 	"callsign/models"
 	"callsign/services/backup"
-	"callsign/services/broadcast"
 	"callsign/services/cdr"
 	"callsign/services/email"
 	"callsign/services/emergency"
@@ -47,7 +46,6 @@ type Handler struct {
 	MsgManager          *messaging.Manager
 	CHClient            *cdr.ClickHouseClient
 	XMLCache            *xmlcache.XMLCache
-	BroadcastWorker     *broadcast.BroadcastWorker
 	EmailService        *email.Service
 	Sentry              *security.Sentry // nil when the IP sentry is disabled
 	Backups             *backup.Service
@@ -101,11 +99,6 @@ func (h *Handler) SetEmailService(svc *email.Service) {
 // SetXMLCache sets the XML cache reference for cache invalidation
 func (h *Handler) SetXMLCache(cache *xmlcache.XMLCache) {
 	h.XMLCache = cache
-}
-
-// SetBroadcastWorker sets the broadcast campaign worker reference
-func (h *Handler) SetBroadcastWorker(worker *broadcast.BroadcastWorker) {
-	h.BroadcastWorker = worker
 }
 
 // flushXMLCache invalidates the xmlcache so the next mod_xml_curl request

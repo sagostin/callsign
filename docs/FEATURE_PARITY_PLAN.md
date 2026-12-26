@@ -191,7 +191,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Outbound routes / dialplan manager | Routing, GlobalDialPlans | 🟡 | toll_allow, outbound and emergency caller ID are applied, and routes send the dialled number (2026-12-21). Routes have a class in the form (Carrier routes). Still open: `caller-id-in-from` per gateway is stored but not on the gateway form |
 | Conference Center / Conferences | Conferences, ConferenceConsole | ✅ | Users make, change and delete their own rooms in the portal; rooms list the numbers that ring them (2026-12-24). Conference settings are per room; the unlinked conference profiles page was removed |
 | Call Block | CallBlock | ✅ | Rules for incoming calls, outgoing calls or both: a number, a prefix, a pattern, or callers without a number. Incoming rules match every format carriers send; outgoing rules also cover forwards and faxes, never extensions or emergency numbers. Rules count the calls they stop, and the call's journey names the rule (2026-12-25) |
-| Call Broadcast | CallBroadcast | 🔲 | Verify scheduler |
+| Call Broadcast | CallBroadcast | ✅ | Calls a list of numbers or extensions and plays a recording or spoken text. Uses the tenant's outbound routes, call blocks and one of its numbers as caller ID. Each person has their own result; tries, calling hours, scheduling, pause and resume, and "press 9" opt-out. A module that is off until turned on. Checked live with test phones, not a carrier (2026-12-25). No answering machine detection |
 | Paging / Page groups | Paging, `*81`, group number | ✅ | Every member's phone is dialled into the caller's conference with auto-answer headers; one-way or two-way, skips phones on a call (2026-12-22). Multicast paging is not supported |
 | Intercom | `*80<ext>` | ✅ | Sends `Call-Info: answer-after=0` and `Alert-Info: info=alert-autoanswer`; checked live (2026-12-22) |
 | Call Pickup / Intercept | `*8`, `**<ext>` | ✅ | Group and directed pickup work (step 8). Groups are set per extension under Call Handling |
@@ -239,7 +239,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 
 | FusionPBX app | CallSign | Status | Gap |
 |---|---|---|---|
-| Domains (tenants) | Tenants, TenantProfiles | 🟡 | Limits are enforced on create (extensions, mailboxes, IVRs, queues, ring groups, conferences, phones, fax, users, texts), and the recording, fax, conferencing and WebRTC flags are modules. Still unread: the SMS and broadcast flags and the recording storage quota (checked 2026-12-24) |
+| Domains (tenants) | Tenants, TenantProfiles | 🟡 | Limits are enforced on create (extensions, mailboxes, IVRs, queues, ring groups, conferences, phones, fax, users, texts), and the recording, fax, conferencing, WebRTC and broadcast flags are modules. Still unread: the SMS flag and the recording storage quota (checked 2026-12-24) |
 | Default / Domain / User settings | `setting_values` + extension/mailbox columns | 🟡 | Built for voicemail and ring time (step 5); other modules' settings still to move in |
 | Users, groups, permissions | Users, roles | 🟡 | FusionPBX has group-based permissions per app; CallSign has 3 roles + `portalRoutes` |
 | Gateways / SIP profiles / ACLs | Gateways, SipProfiles, ACLProfiles | ✅ | Restart reloads one gateway, and the page shows each gateway's real state (2026-12-24) |
