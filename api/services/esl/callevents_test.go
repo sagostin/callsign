@@ -269,3 +269,111 @@ func TestTransferTarget(t *testing.T) {
 		}
 	}
 }
+
+type step struct {
+	leg  legEvent
+	name string
+	at   int
+}
+
+func play(tr *callTracker, steps []step) {
+	for _, s := range steps {
+		e := s.leg
+		e.Name, e.At = s.name, at(s.at)
+		if s.name == "CHANNEL_HANGUP_COMPLETE" && e.HangupCause == "" {
+			e.HangupCause = "NORMAL_CLEARING"
+		}
+		if s.name != "CHANNEL_HANGUP_COMPLETE" { // these are only set as the leg leaves
+			e.ReplacedBy, e.ConsultLeg, e.Disposition = "", "", ""
+		}
+		tr.handle(e)
+	}
+}
+
+// Attended transfers, with the legs and order recorded from FreeSWITCH.
+func TestCallEventsAttendedTransfer(t *testing.T) {
+	const create, answer, hangup = "CHANNEL_CREATE", "CHANNEL_ANSWER", "CHANNEL_HANGUP_COMPLETE"
+	keys := []string{"call_id", "held_by", "answered_extension", "transferred_by", "transfer_to", "transfer_type", "consult_call_id", "duration"}
+
+	// Someone calls 1001, who calls 1002 and then joins them.
+	caller := legEvent{CallID: "A", LegID: "A", Domain: "pbx.test", CallerNumber: "+16045550199", Destination: "1001", CallDirection: "inbound"}
+	desk := legEvent{CallID: "A", LegID: "A1", CallerNumber: "+16045550199", Destination: "1001", DialedUser: "1001", Extension: "1001",
+		ReplacedBy: "B1", ConsultLeg: "B", Disposition: "recv_replace"}
+	second := legEvent{CallID: "B", LegID: "B", Domain: "pbx.test", CallerNumber: "1001", Destination: "1002", Extension: "1001", Disposition: "replaced"}
+	target := legEvent{CallID: "B", LegID: "B1", CallerNumber: "1001", Destination: "1002", DialedUser: "1002", Extension: "1002"}
+	talking := []step{{caller, create, 0}, {desk, create, 0}, {desk, answer, 2}, {caller, answer, 2},
+		{second, create, 10}, {target, create, 10}, {target, answer, 12}, {second, answer, 12}}
+	joined := target
+	joined.CallID = "A" // FreeSWITCH moves the leg to the first call's id
+	over := []step{{joined, hangup, 60}, {caller, hangup, 60}}
+	want := []string{
+		"call.started call_id=A",
+		"call.answered call_id=A answered_extension=1001",
+		"call.started call_id=B",
+		"call.answered call_id=B answered_extension=1002",
+		"call.transferred call_id=A transferred_by=1001 transfer_to=1002 transfer_type=attended consult_call_id=B",
+		"call.ended call_id=B duration=10",
+		"call.ended call_id=A duration=60",
+	}
+	for name, leaving := range map[string][]step{
+		"second leg leaves first": {{second, hangup, 20}, {desk, hangup, 20}},
+		"first leg leaves first":  {{desk, hangup, 20}, {second, hangup, 20}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tr, got := trackerForTest(t)
+			play(tr, append(append(append([]step{}, talking...), leaving...), over...))
+			expect(t, summary(*got, keys...), want)
+			if len(tr.calls) != 0 || len(tr.legs) != 0 {
+				t.Fatalf("kept calls %v, legs %v", tr.calls, tr.legs)
+			}
+		})
+	}
+
+	// 1001 placed both calls, so each call's first leg is the one leaving.
+	t.Run("placed both calls", func(t *testing.T) {
+		tr, got := trackerForTest(t)
+		mine := legEvent{CallID: "A", LegID: "A", Domain: "pbx.test", CallerNumber: "1001", Destination: "+16045550199", Extension: "1001",
+			ReplacedBy: "B1", ConsultLeg: "B", Disposition: "recv_replace"}
+		outside := legEvent{CallID: "A", LegID: "A1", CallerNumber: "1001", Destination: "+16045550199"}
+		left := outside
+		left.CallID = "A1"
+		// FreeSWITCH copies who was called onto the caller's leg.
+		connected := mine
+		connected.DialedUser, connected.Extension = "1002", "1002"
+		play(tr, []step{{mine, create, 0}, {outside, create, 0}, {outside, answer, 2}, {connected, answer, 2}, {connected, "CHANNEL_HOLD", 9},
+			{second, create, 10}, {target, create, 10}, {target, answer, 12}, {second, answer, 12},
+			{second, hangup, 20}, {connected, hangup, 20}, {joined, hangup, 60}, {left, hangup, 60}})
+		expect(t, summary(*got, keys...), []string{
+			"call.started call_id=A",
+			"call.answered call_id=A",
+			"call.held call_id=A held_by=1001",
+			"call.started call_id=B",
+			"call.answered call_id=B answered_extension=1002",
+			"call.transferred call_id=A transferred_by=1001 transfer_to=1002 transfer_type=attended consult_call_id=B",
+			"call.ended call_id=B duration=10",
+			"call.ended call_id=A duration=60",
+		})
+	})
+
+	// The second call was to the phone system (voicemail, a menu): it has
+	// one leg, and ends before the first call says it was transferred.
+	t.Run("to the phone system", func(t *testing.T) {
+		tr, got := trackerForTest(t)
+		sys, d := second, desk
+		sys.Destination, d.ReplacedBy = "*98", ""
+		play(tr, []step{{caller, create, 0}, {d, create, 0}, {d, answer, 2}, {caller, answer, 2},
+			{sys, create, 10}, {sys, answer, 10}, {sys, hangup, 20}, {d, hangup, 20}, {caller, hangup, 60}})
+		expect(t, summary(*got, keys...), []string{
+			"call.started call_id=A",
+			"call.answered call_id=A answered_extension=1001",
+			"call.started call_id=B",
+			"call.answered call_id=B",
+			"call.ended call_id=B duration=10",
+			"call.transferred call_id=A transferred_by=1001 transfer_to=*98 transfer_type=attended consult_call_id=B",
+			"call.ended call_id=A duration=60",
+		})
+		if len(tr.consults) != 0 {
+			t.Fatalf("kept consults %v", tr.consults)
+		}
+	})
+}
