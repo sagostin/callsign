@@ -3,6 +3,7 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/esl"
 	"errors"
 	"fmt"
 	"net/http"
@@ -345,7 +346,10 @@ func (h *Handler) deviceCall(c *fiber.Ctx, where string) (dev *callerDevice, uui
 	if e != nil {
 		return nil, "", true, c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
 	}
-	uuid, e = h.getDeviceActiveCallUUID(tenantID, dev)
+	uuid, _, e = h.getDeviceActiveCallUUID(dev)
+	if errors.Is(e, errPhoneSystemOffline) {
+		return dev, "", true, c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "The phone system isn't connected"})
+	}
 	if e != nil {
 		h.logWarn("PAGING", where+": No active call found", h.reqFields(c, nil))
 		return dev, "", true, c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "No active call found"})
@@ -367,13 +371,20 @@ func (h *Handler) DeviceHangup(c *fiber.Ctx) error {
 	})
 }
 
+// DeviceTransfer sends whoever the phone is talking to on to another number
+// and ends the phone's own call, like its transfer key. Asking the number
+// first needs the person at the phone: they do that with its own keys or the
+// tenant's code for it.
 func (h *Handler) DeviceTransfer(c *fiber.Ctx) error {
 	var req struct {
 		Destination string `json:"destination"`
-		Type        string `json:"type"` // "blind" or "attended"
+		Type        string `json:"type"` // "blind", the default
 	}
 	if err := c.BodyParser(&req); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if req.Type != "" && req.Type != "blind" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Only blind transfers can be made for a phone"})
 	}
 
 	// The destination is one token in the tenant's own context: it used to
@@ -386,15 +397,20 @@ func (h *Handler) DeviceTransfer(c *fiber.Ctx) error {
 	if handled {
 		return err
 	}
-	if h.ESLManager != nil && h.ESLManager.IsConnected() {
-		if req.Type == "attended" {
-			h.ESLManager.API(fmt.Sprintf("uuid_transfer %s -both %s XML %s", deviceCallUUID, req.Destination, device.Domain))
-		} else {
-			h.ESLManager.API(fmt.Sprintf("uuid_transfer %s %s XML %s", deviceCallUUID, req.Destination, device.Domain))
+	var ext models.Extension
+	if err := h.DB.Where("id = ? AND tenant_id = ?", device.ExtensionID, middleware.GetTenantID(c)).First(&ext).Error; err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
+	}
+	toll := models.EffectivePermissionsOf(h.DB, &ext).TollAllow
+	if err := esl.TransferOther(h.ESLManager, deviceCallUUID, req.Destination, device.Domain, toll); err != nil {
+		if errors.Is(err, esl.ErrNoOtherParty) {
+			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "The phone isn't talking to anyone"})
 		}
+		h.logWarn("PAGING", "DeviceTransfer: "+err.Error(), h.reqFields(c, nil))
+		return c.Status(http.StatusBadGateway).JSON(fiber.Map{"error": "The call couldn't be transferred"})
 	}
 	return c.JSON(fiber.Map{
-		"message":     "Transfer command sent",
+		"message":     "Call transferred",
 		"call_uuid":   deviceCallUUID,
 		"destination": req.Destination,
 	})
@@ -458,18 +474,17 @@ func (h *Handler) DeviceCallStatus(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
 	}
-	deviceCallUUID, err := h.getDeviceActiveCallUUID(tenantID, device)
+	deviceCallUUID, callState, err := h.getDeviceActiveCallUUID(device)
 	if err != nil {
 		return c.JSON(fiber.Map{"active": false})
 	}
 
 	// Get call details from ESL if available
-	var direction, callerID, destination, callState string
+	var direction, callerID, destination string
 	if h.ESLManager != nil && h.ESLManager.IsConnected() {
 		direction, _ = h.ESLManager.API(fmt.Sprintf("uuid_getvar %s direction", deviceCallUUID))
 		callerID, _ = h.ESLManager.API(fmt.Sprintf("uuid_getvar %s caller_id_number", deviceCallUUID))
 		destination, _ = h.ESLManager.API(fmt.Sprintf("uuid_getvar %s destination_number", deviceCallUUID))
-		callState, _ = h.ESLManager.API(fmt.Sprintf("uuid_getvar %s channel_call_state", deviceCallUUID))
 	}
 	return c.JSON(fiber.Map{
 		"active":      true,
@@ -477,20 +492,26 @@ func (h *Handler) DeviceCallStatus(c *fiber.Ctx) error {
 		"direction":   strings.TrimSpace(direction),
 		"caller_id":   strings.TrimSpace(callerID),
 		"destination": strings.TrimSpace(destination),
-		"call_state":  strings.TrimSpace(callState),
+		"call_state":  callState,
 	})
 }
 
-// getDeviceActiveCallUUID is the call on the phone's extension, from its
-// presence.
-func (h *Handler) getDeviceActiveCallUUID(tenantID uint, dev *callerDevice) (string, error) {
-	if dev.ExtensionID == 0 {
-		return "", fmt.Errorf("no active call")
+// errPhoneSystemOffline is returned when there's no FreeSWITCH to ask.
+var errPhoneSystemOffline = errors.New("the phone system isn't connected")
+
+// getDeviceActiveCallUUID is the phone's own leg of the call on its
+// extension, as FreeSWITCH has it now.
+func (h *Handler) getDeviceActiveCallUUID(dev *callerDevice) (leg, state string, err error) {
+	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
+		return "", "", errPhoneSystemOffline
 	}
-	var p models.ExtensionPresence
-	if err := h.DB.Select("current_call_uuid").Where("tenant_id = ? AND extension_id = ?", tenantID, dev.ExtensionID).
-		First(&p).Error; err != nil || p.CurrentCallUUID == "" {
-		return "", fmt.Errorf("no active call")
+	out, err := h.ESLManager.API("show channels as json")
+	if err != nil {
+		return "", "", err
 	}
-	return p.CurrentCallUUID, nil
+	leg, state = esl.ExtensionLeg(out, dev.Extension, dev.Domain)
+	if leg == "" {
+		return "", "", errors.New("no active call")
+	}
+	return leg, state, nil
 }

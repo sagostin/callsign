@@ -200,6 +200,9 @@ func (c *Call) execute(app, arg string, wait bool) (*eventsocket.Event, error) {
 	c.waiters[id] = ch
 	c.mu.Unlock()
 	msg["Event-UUID"] = id
+	if connects[app] {
+		delete(msg, "event-lock")
+	}
 
 	if _, err := c.conn.SendMsg(msg, "", ""); err != nil {
 		c.forget(id)
@@ -224,6 +227,13 @@ func (c *Call) execute(app, arg string, wait bool) (*eventsocket.Event, error) {
 		return nil, ErrCallEnded
 	}
 }
+
+// connects are the applications that keep the call with someone else for as
+// long as they talk. "event-lock" makes FreeSWITCH put off everything else
+// sent to the call until the application ends, which here would include
+// codes pressed during the call. The order is safe without it: the module
+// waits for the application before sending anything more.
+var connects = map[string]bool{"bridge": true, "intercept": true, "callcenter": true}
 
 // gone reports whether the call was transferred away from this module.
 func (c *Call) gone() bool {

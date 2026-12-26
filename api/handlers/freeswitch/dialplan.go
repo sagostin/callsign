@@ -671,7 +671,14 @@ func (h *FSHandler) buildFeatureCodeDialplans(req *XMLCurlRequest) string {
 		b.WriteString("\n")
 
 		// Route to featurecodes ESL socket for processing
-		b.WriteString(route.SocketActions(route.FeatureCodes, "          "))
+		if models.IsInCallFunction(fc.Function) {
+			b.WriteString(route.InCallSocketActions(route.FeatureCodes, "          "))
+			if fc.Function == models.FnTransferAttended {
+				b.WriteString(consultActions)
+			}
+		} else {
+			b.WriteString(route.SocketActions(route.FeatureCodes, "          "))
+		}
 
 		b.WriteString(`        </condition>`)
 		b.WriteString("\n")
@@ -681,6 +688,16 @@ func (h *FSHandler) buildFeatureCodeDialplans(req *XMLCurlRequest) string {
 
 	return b.String()
 }
+
+// consultActions place an attended transfer's second call, after the
+// feature code module has set who to call. It can't run from the module:
+// going back to the first call rebuilds its bridge, which FreeSWITCH only
+// finishes once the module's socket is out of the way. When the extension
+// hangs up, att_xfer joins the other two. When the second call never
+// connected, the line after it clears up; otherwise the end of that call has.
+var consultActions = fmt.Sprintf(`          <action application="att_xfer" data="${%s}"/>
+          <action application="execute_extension" data="%s"/>
+`, models.InCallConsultVar, models.InCallForget)
 
 // buildVoicemailDialplans adds the internal deposit extension
 // vmdeposit-<mailbox> to a tenant's context. Inbound routes, IVRs and time
@@ -1474,6 +1491,11 @@ func (h *FSHandler) buildExtensionDialplans(req *XMLCurlRequest) string {
 		b.WriteString(fmt.Sprintf(`      <extension name="ext_%s" continue="false">`, xmlEscape(ext.Extension)))
 		b.WriteString("\n")
 		b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="^%s$">`, xmlEscape(ext.Extension)))
+		b.WriteString("\n")
+
+		// A caller transferred here out of a ring group still has the
+		// group's id, which call control would ring again.
+		b.WriteString(`          <action application="unset" data="ring_group_uuid"/>`)
 		b.WriteString("\n")
 
 		// Set extension metadata

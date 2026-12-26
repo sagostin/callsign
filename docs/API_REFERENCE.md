@@ -67,7 +67,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | POST | `/api/devices/:id/reprovision` | Trigger reprovisioning |
 | PUT | `/api/devices/:id/lines` | Update device line configuration |
 | POST | `/api/devices/:mac/hangup` | Hangup active call on device |
-| POST | `/api/devices/:mac/transfer` | Transfer call on device |
+| POST | `/api/devices/:mac/transfer` | Send whoever the phone is talking to on to `destination` and end its call |
 | POST | `/api/devices/:mac/hold` | Hold/unhold call on device |
 | POST | `/api/devices/:mac/dial` | Initiate call from device |
 | GET | `/api/devices/:mac/call-status` | Get device call status |

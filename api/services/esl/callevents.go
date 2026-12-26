@@ -63,7 +63,7 @@ func legEventOf(ev *eventsocket.Event) legEvent {
 		DialedUser:    ev.Get("Variable_dialed_user"),
 		CallDirection: ev.Get("Variable_call_direction"),
 		HangupCause:   ev.Get("Hangup-Cause"),
-		TransferTo:    ev.Get("Variable_transfer_destination"),
+		TransferTo:    transferOf(ev),
 		ConsultLeg:    ev.Get("Variable_refer_uuid"),
 		Disposition:   ev.Get("Variable_transfer_disposition"),
 		At:            parseEventTimestamp(ev),
@@ -89,6 +89,16 @@ func legEventOf(ev *eventsocket.Event) legEvent {
 		e.Extension = ev.Get("Variable_user_name")
 	}
 	return e
+}
+
+// transferOf is where a leg sent its call: with the code that asks first
+// (models.InCallTransferVar), else with the phone's own transfer key, the
+// other code or the API.
+func transferOf(ev *eventsocket.Event) string {
+	if v := ev.Get("Variable_" + models.InCallTransferVar); v != "" {
+		return v
+	}
+	return ev.Get("Variable_transfer_destination")
 }
 
 // trackedCall is what the tracker knows of a live call.
@@ -200,6 +210,9 @@ func (t *callTracker) handle(e legEvent) {
 	// leg a call id of its own later: a phone that transfers its call
 	// away hangs up under its own id, sometimes.
 	if id, ok := t.legs[e.LegID]; ok {
+		e.CallID = id
+	} else if id, ok := t.legs[e.CallID]; ok && t.calls[e.CallID] == nil {
+		// So a leg placed under such an id belongs to that call too.
 		e.CallID = id
 	}
 	c := t.calls[e.CallID]
@@ -340,6 +353,11 @@ func (t *callTracker) raiseStarted(c *trackedCall, e legEvent) {
 	d.internal = d.Direction == "internal"
 	c.data = d
 	c.callers[c.id] = d.From
+	if first.DialedUser != "" {
+		// A queue rings its agent as a call of its own: that leg is the
+		// agent's, not the caller's.
+		c.callers[c.id] = first.DialedUser
+	}
 	c.raised = true
 	t.raise(c, events.CallStarted, nil)
 }

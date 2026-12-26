@@ -59,7 +59,7 @@ func ids(rs []liveRegistration) string {
 func deviceApp(t *testing.T) (*fiber.App, *Handler) {
 	t.Helper()
 	db := newTestDB(t, &models.Tenant{}, &models.Extension{}, &models.Device{}, &models.DeviceLine{},
-		&models.ExtensionPresence{}, &models.DeviceTemplate{}, &models.User{})
+		&models.DeviceTemplate{}, &models.User{})
 	h := &Handler{DB: db, Config: &config.Config{}}
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
@@ -117,7 +117,6 @@ func TestDeviceActionsFindThePhone(t *testing.T) {
 	phone := models.Device{TenantID: a.ID, MAC: "805ec0a1b2c3", Name: "Front desk", Enabled: true}
 	h.DB.Create(&phone)
 	h.DB.Create(&models.DeviceLine{DeviceID: phone.ID, LineNumber: 1, LineType: "line", ExtensionID: &e1.ID, Enabled: true})
-	h.DB.Create(&models.ExtensionPresence{TenantID: a.ID, ExtensionID: e1.ID, Extension: "1001", CurrentCallUUID: "c0ffee00-0000-4000-8000-000000000001"})
 	id := uitoa(phone.ID)
 
 	// By id and by MAC in any format (the old code took only ids, and its
@@ -132,10 +131,10 @@ func TestDeviceActionsFindThePhone(t *testing.T) {
 		t.Fatalf("other tenant got the device: %d", code)
 	}
 
-	// Call status finds the call through the phone's line (it used to query
-	// columns devices doesn't have).
+	// No phone system connected: no call known. (Finding the call is
+	// esl.ExtensionLeg.)
 	code, out := deviceCall(t, app, "GET", "/devices/"+id+"/call-status", uitoa(a.ID), "tenant_admin", "")
-	if code != 200 || out["active"] != true || out["call_uuid"] != "c0ffee00-0000-4000-8000-000000000001" {
+	if code != 200 || out["active"] != false {
 		t.Fatalf("call status: %d %v", code, out)
 	}
 	// A plain user only controls a phone on their own extension; hangup
@@ -145,6 +144,9 @@ func TestDeviceActionsFindThePhone(t *testing.T) {
 	}
 	if code, _ := deviceCall(t, app, "POST", "/devices/"+id+"/hangup", uitoa(a.ID), "user", uitoa(e2.ID)); code != 404 {
 		t.Fatalf("hangup on someone else's phone: %d", code)
+	}
+	if code, _ := deviceCall(t, app, "POST", "/devices/"+id+"/hangup", uitoa(a.ID), "user", uitoa(e1.ID)); code != 503 {
+		t.Fatalf("hangup without FreeSWITCH: %d", code)
 	}
 
 	// Reboot with no phone system connected says so (it used to panic on

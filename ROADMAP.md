@@ -10,7 +10,7 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 - **Fax:** receive into fax boxes, send with preview and retries, email to fax, fax detection on voice numbers, T.38 policy that learns, bridging to fax machines.
 - **Messaging:** hardened webhooks and send queue, connectors with their own credentials, opt-outs and text limits, pictures and files, shared inboxes with members, personal numbers.
 - **Speech and AI:** speech and language model profiles, voicemail and call recording transcripts, summaries, greetings that speak, live transcription with captions in the operator panel.
-- **Integrations:** API keys and `/api/v1`, connectors, an event outbox with push and pull subscriptions, live call events (started, ringing, answered, held, resumed, transferred, ended), feature codes that call connectors, click-to-call, scheduled wake-up and reminder calls.
+- **Integrations:** API keys and `/api/v1`, connectors, an event outbox with push and pull subscriptions, live call events (started, ringing, answered, held, resumed, transferred, ended), transfer codes pressed during a call, feature codes that call connectors, click-to-call, scheduled wake-up and reminder calls.
 - **Sign-in:** sessions that can be ended, limits on guessing, two-step sign-in, single sign-on with OpenID Connect, SSO-only with emergency access admins.
 - **Portal:** user sign-in with the full address, the web softphone (hold, transfer, decline), personal contacts, a directory, call history.
 - **Devices:** tenant-safe device actions, phone status, a Lines & Keys editor, per-tenant provisioning secrets.
@@ -23,7 +23,6 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 
 ## Next candidates
 
-- Live call events for transfers made with feature codes.
 - Rows still 🔲 in the matrix: multi-server.
 - Settings inheritance for the modules beyond voicemail and ring time.
 - Record on demand during a call; per-tenant languages and sound packs.

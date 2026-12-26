@@ -458,8 +458,8 @@ func MigrateVoicemailFeatureCodes(db *gorm.DB) error {
 
 // MigrateFeatureCodeFunctions stores every code that still uses the old
 // action + action_data form as a typed function (see TypedFunction). Safe
-// to run on every startup; codes with no typed form (in-call transfer,
-// Lua) are left alone. Params aren't re-validated: a legacy code that was
+// to run on every startup; codes with no typed form (Lua)
+// are left alone. Params aren't re-validated: a legacy code that was
 // incomplete before (a webhook without a URL) stays incomplete, and shows
 // as such in the editor.
 func MigrateFeatureCodeFunctions(db *gorm.DB) error {

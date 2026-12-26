@@ -67,6 +67,14 @@ func SocketActions(app, indent string) string {
 		indent, VarName, app, indent, Address())
 }
 
+// InCallSocketActions is SocketActions for something pressed during a call.
+// The key press runs inside the call's bridge, where FreeSWITCH holds back
+// the commands of an "async" socket until the bridge ends; without it they
+// run one by one as they arrive.
+func InCallSocketActions(app, indent string) string {
+	return strings.Replace(SocketActions(app, indent), " async full\"", " full\"", 1)
+}
+
 // Infer picks a module for a connection that arrived without callsign_app set
 // (for example from dialplan XML stored before callsign_app existed). get
 // returns a header from the connect reply. go-eventsocket re-cases header

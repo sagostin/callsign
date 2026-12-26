@@ -6,19 +6,13 @@ import (
 	"testing"
 )
 
-// Every default code is stored typed, except the in-call transfer codes.
+// Every default code is stored typed.
 func TestDefaultTemplatesAreTyped(t *testing.T) {
 	for _, mod := range allModules {
 		for _, tmpl := range mod.Templates {
 			fc := FeatureCode{Code: tmpl.Code, CodeRegex: tmpl.CodeRegex, Name: tmpl.Name,
 				Action: tmpl.Action, ActionData: tmpl.ActionData, Function: tmpl.Function, Params: tmpl.Params}
 			fnKey, params := fc.TypedFunction()
-			if tmpl.Action == FCActionTransfer {
-				if fnKey != "" {
-					t.Errorf("%s: in-call transfer code mapped to %s", tmpl.Code, fnKey)
-				}
-				continue
-			}
 			if fnKey == "" {
 				t.Errorf("%s (%s): no typed function", tmpl.Code, tmpl.Action)
 				continue
@@ -51,6 +45,8 @@ func TestLegacyFeatureCodeMapping(t *testing.T) {
 		{FeatureCode{Code: "*85", Action: FCActionConference}, FnConferenceJoin, FeatureParams{"room": "own"}},
 		{FeatureCode{Code: "*67", Action: FCActionCallFlowToggle}, FnCallFlowToggle, FeatureParams{"call_flow": "ask"}},
 		{FeatureCode{Code: "*5", Action: FCActionTransfer, TransferDest: "5000"}, FnGoTo, FeatureParams{"destination": "5000"}},
+		{FeatureCode{Code: "*1", Action: FCActionTransfer, ActionData: "blind"}, FnTransferBlind, FeatureParams{}},
+		{FeatureCode{Code: "*2", Action: FCActionTransfer, ActionData: "attended"}, FnTransferAttended, FeatureParams{}},
 		{FeatureCode{Code: "*6", Action: FCActionCustom, ActionData: "answer|playback a.wav"}, FnCustomDialplan, FeatureParams{"commands": "answer\nplayback a.wav"}},
 		{FeatureCode{Code: "*7", Action: FCActionWebhook, WebhookURL: "https://x.test/h"}, FnWebhook, FeatureParams{"url": "https://x.test/h", "method": "GET"}},
 	}
@@ -65,9 +61,6 @@ func TestLegacyFeatureCodeMapping(t *testing.T) {
 				t.Errorf("%s: %s=%q, want %q", c.fc.Code, k, params[k], v)
 			}
 		}
-	}
-	if fn, _ := (&FeatureCode{Code: "*1", Action: FCActionTransfer, ActionData: "blind"}).TypedFunction(); fn != "" {
-		t.Errorf("in-call transfer mapped to %q", fn)
 	}
 }
 
@@ -152,8 +145,8 @@ func TestMigrateFeatureCodeFunctions(t *testing.T) {
 	if fwd.Function != FnCallForwardSet || fwd.Params["mode"] != "enable" || fwd.ActionData != "" {
 		t.Errorf("forward not migrated: %+v %v", fwd.Function, fwd.Params)
 	}
-	if xfer.Function != "" || xfer.ActionData != "blind" {
-		t.Errorf("in-call transfer changed: %q %q", xfer.Function, xfer.ActionData)
+	if xfer.Function != FnTransferBlind || xfer.ActionData != "" {
+		t.Errorf("in-call transfer not migrated: %q %q", xfer.Function, xfer.ActionData)
 	}
 	if dnd.Params["mode"] != "toggle" {
 		t.Errorf("typed code changed: %v", dnd.Params)

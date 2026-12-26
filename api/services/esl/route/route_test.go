@@ -15,6 +15,16 @@ func TestSocketActions(t *testing.T) {
 	}
 }
 
+// A key pressed during a call needs a socket that isn't async.
+func TestInCallSocketActions(t *testing.T) {
+	SetAddress("127.0.0.1:9001")
+	want := "<action application=\"set\" data=\"callsign_app=featurecodes\"/>\n" +
+		"<action application=\"socket\" data=\"127.0.0.1:9001 full\"/>\n"
+	if got := InCallSocketActions(FeatureCodes, ""); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 func TestInfer(t *testing.T) {
 	cases := []struct {
 		vars map[string]string

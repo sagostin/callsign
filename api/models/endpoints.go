@@ -142,8 +142,9 @@ func ExtensionEndpoints(db *gorm.DB, ext *Extension) ([]Endpoint, error) {
 
 // ExtensionDialString builds the directory dial-string for an extension: its own
 // registrations plus every endpoint's, rung together. Presence stays on the
-// extension so BLF lamps light whichever endpoint answers.
-func ExtensionDialString(extension, domain string, endpoints []Endpoint) string {
+// extension so BLF lamps light whichever endpoint answers. vars are set on
+// the leg too (see InCallVars).
+func ExtensionDialString(extension, domain string, endpoints []Endpoint, vars ...[2]string) string {
 	users := []string{extension}
 	seen := map[string]bool{extension: true}
 	for _, e := range endpoints {
@@ -153,11 +154,20 @@ func ExtensionDialString(extension, domain string, endpoints []Endpoint) string 
 		seen[e.RegistrationUser] = true
 		users = append(users, e.RegistrationUser)
 	}
+	return UsersDialString(extension, domain, users, vars)
+}
+
+// UsersDialString rings some of an extension's registrations together.
+func UsersDialString(extension, domain string, users []string, vars [][2]string) string {
 	parts := make([]string, len(users))
 	for i, u := range users {
 		parts[i] = "${sofia_contact(" + u + "@" + domain + ")}"
 	}
-	return "{presence_id=" + extension + "@" + domain + "}" + strings.Join(parts, ",")
+	lead := "{presence_id=" + extension + "@" + domain + "}"
+	if len(vars) > 0 {
+		lead = dialVars(append([][2]string{{"presence_id", extension + "@" + domain}}, vars...))
+	}
+	return lead + strings.Join(parts, ",")
 }
 
 // DevicePrimaryExtension returns the extension a device that registers with its

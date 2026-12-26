@@ -191,6 +191,10 @@ func (fc *FeatureCode) normalizeFunction() error {
 		}
 	}
 	switch fn.Key {
+	case FnTransferBlind, FnTransferAttended:
+		if err := fc.checkInCall(); err != nil {
+			return err
+		}
 	case FnCustomDialplan:
 		if err := CheckCustomCommands(params["commands"], ""); err != nil {
 			return err

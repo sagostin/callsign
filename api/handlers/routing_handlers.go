@@ -532,6 +532,14 @@ func (h *Handler) ListSystemFeatureCodes(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": modules})
 }
 
+// reloadFeatureCodes makes a change to a tenant's codes take effect: the
+// dialled ones are in its dialplan, the ones pressed during a call
+// (models.InCallVars) in its extensions' directory entries.
+func (h *Handler) reloadFeatureCodes(tenantID uint) {
+	h.flushTenantDirectory(tenantID)
+	h.reloadXML()
+}
+
 func (h *Handler) CreateFeatureCode(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
@@ -556,7 +564,7 @@ func (h *Handler) CreateFeatureCode(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	h.reloadXML()
+	h.reloadFeatureCodes(tenantID)
 	return c.Status(http.StatusCreated).JSON(code)
 }
 
@@ -603,7 +611,7 @@ func (h *Handler) UpdateFeatureCode(c *fiber.Ctx) error {
 	if err := h.DB.Save(&code).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
-	h.reloadXML()
+	h.reloadFeatureCodes(tenantID)
 	return c.JSON(code)
 }
 
@@ -618,7 +626,7 @@ func (h *Handler) DeleteFeatureCode(c *fiber.Ctx) error {
 	}
 
 	h.DB.Delete(&code)
-	h.reloadXML()
+	h.reloadFeatureCodes(tenantID)
 	c.Status(http.StatusNoContent)
 	return nil
 }
@@ -644,7 +652,7 @@ func (h *Handler) ProvisionFeatureCodeModules(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	h.reloadXML()
+	h.reloadFeatureCodes(tenantID)
 
 	// Return updated module list
 	modules := models.ListAvailableModules(h.DB, tenantID)
@@ -671,7 +679,7 @@ func (h *Handler) DeprovisionFeatureCodeModules(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	h.reloadXML()
+	h.reloadFeatureCodes(tenantID)
 
 	modules := models.ListAvailableModules(h.DB, tenantID)
 	return c.JSON(fiber.Map{
