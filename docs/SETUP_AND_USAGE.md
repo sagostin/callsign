@@ -705,7 +705,7 @@ Full audit trail of administrative actions. Every create, update, and delete ope
 
 - **System Status**: FreeSWITCH status, ESL connection, database health
 - **System Stats**: Active calls, registrations, uptime
-- **System Logs**: FreeSWITCH console output (live via WebSocket)
+- **System Logs**: live log lines from FreeSWITCH and CallSign, with a box for FreeSWITCH commands (each one is recorded in the audit log)
 - **Grafana**: Preconfigured dashboards via Loki log aggregation
 
 ---

@@ -1426,10 +1426,6 @@ func (h *Handler) UpdateSystemSettings(c *fiber.Ctx) error {
 	return c.Status(http.StatusNotImplemented).JSON(fiber.Map{"error": "Not implemented"})
 }
 
-func (h *Handler) GetSystemLogs(c *fiber.Ctx) error {
-	return c.JSON(fiber.Map{"data": []interface{}{}, "message": "Not implemented"})
-}
-
 func (h *Handler) GetSystemStatus(c *fiber.Ctx) error {
 	status := fiber.Map{
 		"status":   "operational",

@@ -2,194 +2,243 @@
   <div class="view-header">
     <div class="header-content">
       <h2>System Logs</h2>
-      <p class="text-muted text-sm">Real-time FreeSWITCH console and live log streaming.</p>
+      <p class="text-muted text-sm">What FreeSWITCH and CallSign are logging, as it happens. The latest 5,000 lines are kept until CallSign restarts.</p>
     </div>
     <div class="header-actions">
-       <div class="connection-status" :class="connected ? 'online' : 'offline'">
-         <span class="dot"></span>
-         {{ connected ? 'Connected' : 'Disconnected' }}
-       </div>
-       <button class="btn-secondary small" @click="togglePause">{{ paused ? 'Resume' : 'Pause' }}</button>
-       <button class="btn-secondary small" @click="clearLogs">Clear</button>
+      <div class="connection-status" :class="state.good ? 'online' : 'offline'" role="status">
+        <span class="dot"></span>
+        {{ state.text }}
+      </div>
+      <button v-if="refused" class="btn-secondary small" @click="connect">Try again</button>
+      <button class="btn-secondary small" @click="togglePause">{{ paused ? 'Resume' : 'Pause' }}</button>
+      <button class="btn-secondary small" @click="download" :disabled="!shown.length">Download</button>
+      <button class="btn-secondary small" @click="clearLogs">Clear</button>
     </div>
   </div>
 
   <div class="logs-container">
     <div class="filter-bar">
-      <select v-model="levelFilter" class="level-filter">
-        <option value="">All Levels</option>
-        <option value="DEBUG">DEBUG</option>
-        <option value="INFO">INFO</option>
-        <option value="NOTICE">NOTICE</option>
-        <option value="WARNING">WARNING</option>
-        <option value="ERROR">ERROR</option>
+      <select v-model="source" class="level-filter" aria-label="Source">
+        <option value="">FreeSWITCH and CallSign</option>
+        <option value="freeswitch">FreeSWITCH only</option>
+        <option value="api">CallSign only</option>
       </select>
-      <input v-model="searchFilter" type="text" class="search-input" placeholder="Filter logs...">
+      <select v-model="level" class="level-filter" aria-label="Level">
+        <option value="DEBUG">Everything, with debug</option>
+        <option value="INFO">Info and worse</option>
+        <option value="NOTICE">Notices and worse</option>
+        <option value="WARNING">Warnings and errors</option>
+        <option value="ERROR">Errors only</option>
+      </select>
+      <input v-model="search" type="text" class="search-input" aria-label="Search the lines" placeholder="Search messages, modules or a call's ID">
     </div>
 
-    <div class="console-output" ref="consoleRef">
-      <div v-for="(log, idx) in filteredLogs" :key="idx" class="line" :class="log.level?.toLowerCase()">
-        <span class="timestamp">{{ formatTime(log.timestamp) }}</span>
-        <span class="level-badge" :class="log.level?.toLowerCase()">{{ log.level }}</span>
-        <span class="module" v-if="log.module">[{{ log.module }}]</span>
-        <span class="message">{{ log.message }}</span>
+    <div class="console-output" ref="consoleRef" tabindex="0" aria-label="Log lines" @scroll="onScroll">
+      <div v-for="row in shown" :key="row.key" class="line">
+        <span class="timestamp">{{ formatTime(row.timestamp) }}</span>
+        <span class="level-badge" :class="(row.level || 'info').toLowerCase()">{{ row.badge || row.level }}</span>
+        <span class="module" v-if="row.module">[{{ row.module }}]</span>
+        <span class="message">{{ row.message }}<button v-if="row.call" class="call-link" title="Show only this call's lines" @click="search = row.call">{{ row.call.slice(0, 8) }}</button></span>
       </div>
-      <div v-if="logs.length === 0" class="empty-console">
-        <span v-if="!connected">Connecting to FreeSWITCH...</span>
-        <span v-else>Waiting for log events...</span>
-      </div>
+      <div v-if="!shown.length" class="empty-console">{{ emptyText }}</div>
     </div>
+    <button v-if="!following && shown.length" class="jump" @click="follow">Jump to the latest</button>
 
-    <div class="command-bar">
+    <form class="command-bar" @submit.prevent="sendCommand">
       <span class="prompt">fs&gt;</span>
-      <input 
-        v-model="command" 
-        @keyup.enter="sendCommand"
-        type="text" 
-        class="command-input" 
-        placeholder="Enter FreeSWITCH command (e.g. sofia status, show channels)"
-        :disabled="!connected">
-      <button class="btn-send" @click="sendCommand" :disabled="!connected || !command">Send</button>
-    </div>
+      <input
+        v-model="command"
+        type="text"
+        class="command-input"
+        aria-label="FreeSWITCH command"
+        placeholder="FreeSWITCH command, such as sofia status. Commands are recorded in the audit log."
+        autocomplete="off"
+        spellcheck="false"
+        :disabled="!connected"
+        @keydown.up.prevent="recall(-1)"
+        @keydown.down.prevent="recall(1)">
+      <button class="btn-send" type="submit" :disabled="!connected || !command.trim()">Send</button>
+    </form>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { ref, shallowRef, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 
-const logs = ref([])
+const MAX_ROWS = 2000
+const RANK = { DEBUG: 0, INFO: 1, NOTICE: 2, WARNING: 3, ERROR: 4 }
+
+const rows = shallowRef([]) // log lines, and commands with their answers
+const frozen = shallowRef(null) // what's shown while paused
 const connected = ref(false)
-const paused = ref(false)
+const switchUp = ref(true)
+const refused = ref('') // why the server won't show the logs
 const command = ref('')
-const levelFilter = ref('')
-const searchFilter = ref('')
+const source = ref('')
+const level = ref('INFO')
+const search = ref('')
 const consoleRef = ref(null)
-const autoScroll = ref(true)
+const following = ref(true)
 
-let ws = null
-const MAX_LOGS = 1000
+const paused = computed(() => frozen.value !== null)
 
-const filteredLogs = computed(() => {
-  return logs.value.filter(log => {
-    if (levelFilter.value && log.level !== levelFilter.value) return false
-    if (searchFilter.value && !log.message?.toLowerCase().includes(searchFilter.value.toLowerCase())) return false
-    return true
+const shown = computed(() => {
+  const text = search.value.trim().toLowerCase()
+  return (frozen.value || rows.value).filter(row => {
+    if (row.local) return true
+    if (source.value && row.source !== source.value) return false
+    if ((RANK[row.level] ?? 1) < RANK[level.value]) return false
+    return !text || `${row.message} ${row.module || ''} ${row.call || ''}`.toLowerCase().includes(text)
   })
 })
 
+const state = computed(() => {
+  if (refused.value) return { good: false, text: refused.value }
+  if (!connected.value) return { good: false, text: 'Connecting…' }
+  if (!switchUp.value) return { good: false, text: 'FreeSWITCH isn\'t connected' }
+  return { good: true, text: paused.value ? 'Paused' : 'Live' }
+})
+
+const emptyText = computed(() => {
+  if (refused.value) return refused.value
+  if (!connected.value) return 'Connecting…'
+  return rows.value.length ? 'No lines match.' : 'Nothing logged yet.'
+})
+
+let ws = null
+let retry = null
+let left = false
+let localKey = 0
+let last = { seq: 0, time: 0 } // the newest line seen
+
 const connect = () => {
+  clearTimeout(retry)
+  refused.value = ''
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  // No token in URL - auth handled via first message (secure)
-  const wsUrl = `${protocol}//${window.location.host}/api/system/console`
-  
-  ws = new WebSocket(wsUrl)
-  
-  ws.onopen = () => {
-    // Send auth token as first message (secure - not in URL)
-    const token = localStorage.getItem('token')
-    ws.send(JSON.stringify({ type: 'auth', token: token }))
-    addLog({ type: 'status', level: 'INFO', message: 'Authenticating...', timestamp: new Date().toISOString() })
-  }
-  
-  ws.onmessage = (event) => {
-    try {
-      const msg = JSON.parse(event.data)
-      
-      // Handle auth responses
-      if (msg.type === 'auth_required') {
-        return // Wait for our auth message to be processed
-      }
-      if (msg.type === 'auth_success') {
-        connected.value = true
-        addLog({ type: 'status', level: 'INFO', message: 'Connected to FreeSWITCH console', timestamp: new Date().toISOString() })
-        return
-      }
-      if (msg.type === 'auth_error') {
-        addLog({ type: 'error', level: 'ERROR', message: msg.message || 'Authentication failed', timestamp: new Date().toISOString() })
-        connected.value = false
-        return
-      }
-      
-      if (paused.value) return
-      addLog(msg)
-    } catch (e) {
-      addLog({ level: 'DEBUG', message: event.data, timestamp: new Date().toISOString() })
-    }
-  }
-  
-  ws.onclose = () => {
+  const socket = new WebSocket(`${protocol}//${window.location.host}/api/system/console`)
+  ws = socket
+  // The token goes in the first message, never in the address.
+  socket.onopen = () => socket.send(JSON.stringify({ type: 'auth', token: localStorage.getItem('token') || '' }))
+  socket.onmessage = (event) => receive(JSON.parse(event.data))
+  socket.onclose = () => {
+    if (ws !== socket) return
     connected.value = false
-    addLog({ type: 'status', level: 'WARNING', message: 'Disconnected from FreeSWITCH console', timestamp: new Date().toISOString() })
-    // Attempt reconnect after 5 seconds
-    setTimeout(connect, 5000)
-  }
-  
-  ws.onerror = (err) => {
-    console.error('WebSocket error:', err)
-    addLog({ type: 'error', level: 'ERROR', message: 'WebSocket connection error', timestamp: new Date().toISOString() })
+    if (!left && !refused.value) retry = setTimeout(connect, 5000)
   }
 }
 
-const addLog = (log) => {
-  logs.value.push(log)
-  if (logs.value.length > MAX_LOGS) {
-    logs.value.shift()
-  }
-  if (autoScroll.value) {
-    scrollToBottom()
+const receive = (msg) => {
+  if (msg.connected !== undefined) switchUp.value = msg.connected
+  switch (msg.type) {
+    case 'auth_success':
+      connected.value = true
+      if (level.value === 'DEBUG') sendDebug()
+      addLines(msg.lines || [])
+      break
+    case 'auth_error':
+      refused.value = msg.message || 'The logs can\'t be shown'
+      break
+    case 'lines':
+      addLines(msg.lines || [])
+      break
+    case 'response':
+      addLocal('INFO', (msg.body || '').trimEnd() || '(no output)', 'reply')
+      break
+    case 'error':
+      addLocal('ERROR', msg.message)
+      break
   }
 }
 
-const scrollToBottom = () => {
+// addLines skips lines already here: a new connection starts with the
+// recent ones. Numbers start over when CallSign restarts, times don't.
+const addLines = (lines) => {
+  const fresh = lines.filter(l => l.seq > last.seq || Date.parse(l.timestamp) > last.time)
+  if (!fresh.length) return
+  const newest = fresh[fresh.length - 1]
+  last = { seq: newest.seq, time: Date.parse(newest.timestamp) }
+  add(fresh.map(l => ({ ...l, key: `${l.timestamp}-${l.seq}` })))
+}
+
+const addLocal = (lvl, message, badge) => {
+  add([{ key: `local-${++localKey}`, local: true, level: lvl, badge, message, timestamp: new Date().toISOString() }])
+}
+
+const add = (more) => {
+  rows.value = [...rows.value, ...more].slice(-MAX_ROWS)
+}
+
+const follow = () => {
+  following.value = true
   nextTick(() => {
-    if (consoleRef.value) {
-      consoleRef.value.scrollTop = consoleRef.value.scrollHeight
-    }
+    const el = consoleRef.value
+    if (el) el.scrollTop = el.scrollHeight
   })
 }
 
+// Scrolling up stops following; scrolling back to the end starts again.
+const onScroll = () => {
+  const el = consoleRef.value
+  following.value = el.scrollHeight - el.scrollTop - el.clientHeight < 30
+}
+
+watch(shown, () => { if (following.value) follow() })
+
+const sendDebug = () => {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'debug', on: level.value === 'DEBUG' }))
+}
+watch(level, (now, before) => {
+  if (connected.value && (now === 'DEBUG' || before === 'DEBUG')) sendDebug()
+})
+
+const history = []
+let at = 0
 const sendCommand = () => {
-  if (!ws || !command.value || ws.readyState !== WebSocket.OPEN) return
-  
-  ws.send(JSON.stringify({ type: 'command', command: command.value }))
-  addLog({ type: 'command', level: 'INFO', message: `> ${command.value}`, timestamp: new Date().toISOString() })
+  const text = command.value.trim()
+  if (!text || !connected.value || ws?.readyState !== WebSocket.OPEN) return
+  if (paused.value) frozen.value = null // or the answer wouldn't show
+  ws.send(JSON.stringify({ type: 'command', command: text }))
+  addLocal('INFO', text, 'fs>')
+  if (history[history.length - 1] !== text) history.push(text)
+  at = history.length
   command.value = ''
+  follow()
+}
+
+const recall = (by) => {
+  at = Math.min(Math.max(at + by, 0), history.length)
+  command.value = history[at] || ''
 }
 
 const togglePause = () => {
-  paused.value = !paused.value
+  frozen.value = paused.value ? null : rows.value
 }
 
 const clearLogs = () => {
-  logs.value = []
+  rows.value = []
+  if (paused.value) frozen.value = []
+}
+
+const download = () => {
+  const text = shown.value.map(r => `${r.timestamp} ${r.badge || r.level} ${r.module ? `[${r.module}] ` : ''}${r.message}${r.call ? ` (${r.call})` : ''}`).join('\n')
+  const url = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `callsign-logs-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.txt`
+  a.click()
+  URL.revokeObjectURL(url)
 }
 
 const formatTime = (ts) => {
-  if (!ts) return ''
   const d = new Date(ts)
   return d.toLocaleTimeString('en-US', { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0')
 }
 
-onMounted(() => {
-  connect()
-})
-
+onMounted(connect)
 onUnmounted(() => {
-  if (ws) {
-    ws.close()
-  }
-})
-
-// Watch for new logs and handle command responses
-watch(() => logs.value.length, () => {
-  const lastLog = logs.value[logs.value.length - 1]
-  if (lastLog?.type === 'response' && lastLog.body) {
-    // Command response - show the body as separate lines
-    const lines = lastLog.body.split('\n').filter(l => l.trim())
-    lines.forEach(line => {
-      addLog({ level: 'DEBUG', message: line, timestamp: new Date().toISOString() })
-    })
-  }
+  left = true
+  clearTimeout(retry)
+  ws?.close()
 })
 </script>
 
@@ -227,6 +276,7 @@ watch(() => logs.value.length, () => {
 }
 
 .logs-container {
+  position: relative;
   background: #0d1117;
   border-radius: var(--radius-md);
   height: calc(100vh - 200px);
@@ -282,7 +332,23 @@ watch(() => logs.value.length, () => {
 .level-badge.warning { background: #3b2e1a; color: #d29922; }
 .level-badge.error { background: #492828; color: #f85149; }
 .module { color: #a371f7; }
-.message { color: #c9d1d9; word-break: break-all; }
+.message { color: #c9d1d9; flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.call-link { margin-left: 8px; padding: 0; background: none; border: none; color: #58a6ff; font: inherit; cursor: pointer; }
+.call-link:hover { text-decoration: underline; }
+
+.jump {
+  position: absolute;
+  bottom: 70px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #1f6feb;
+  color: white;
+  border: none;
+  border-radius: 14px;
+  padding: 6px 14px;
+  font-size: 12px;
+  cursor: pointer;
+}
 
 .empty-console { color: #6e7681; font-style: italic; text-align: center; padding: 40px; }
 
@@ -331,5 +397,13 @@ watch(() => logs.value.length, () => {
   font-size: 12px;
   cursor: pointer;
 }
-.btn-secondary:hover { background: #30363d; }
+.btn-secondary:hover:not(:disabled) { background: #30363d; }
+.btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+@media (max-width: 768px) {
+  .view-header, .filter-bar { flex-direction: column; align-items: stretch; }
+  .header-actions { flex-wrap: wrap; }
+  .line { flex-wrap: wrap; }
+  .message { flex-basis: 100%; }
+}
 </style>
