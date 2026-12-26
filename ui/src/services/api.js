@@ -144,6 +144,9 @@ api.interceptors.response.use(
             status: error.response?.status,
             message: errorMessage,
             data: error.response?.data,
+            // As axios has it: most pages read response.data.error or
+            // response.status.
+            response: error.response,
         })
     }
 )
