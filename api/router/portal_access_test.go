@@ -45,9 +45,7 @@ type portalCase struct {
 // portalCases says what each entry of portalRoutes does. A new entry has
 // to be described here before the test passes. IDs are those of seedPortal.
 var portalCases = map[string]portalCase{
-	"GET /api/extensions":                                   {kind: shared, path: "/api/extensions"},
 	"GET /api/speed-dials":                                  {kind: shared, path: "/api/speed-dials"},
-	"GET /api/ring-groups":                                  {kind: shared, path: "/api/ring-groups"},
 	"GET /api/queues":                                       {kind: shared, path: "/api/queues"},
 	"GET /api/queues/:id/agents":                            {kind: shared, path: "/api/queues/1/agents"},
 	"POST /api/queues/:id/agents/:agentId/pause":            {kind: owned, path: "/api/queues/1/agents/1/pause"},

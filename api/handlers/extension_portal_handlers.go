@@ -499,3 +499,52 @@ func (h *Handler) DeleteExtensionContact(c *fiber.Ctx) error {
 	}
 	return c.JSON(fiber.Map{"message": "Contact deleted"})
 }
+
+// directoryEntry is one line of the company directory as the user portal
+// shows it: a name and the number to dial, nothing else.
+type directoryEntry struct {
+	Name      string `json:"name"`
+	Extension string `json:"extension"`
+	Type      string `json:"type,omitempty"`
+}
+
+// GetExtensionDirectory lists who and what can be dialled in the company:
+// the extensions shown in the directory (not this one), then queues and
+// ring groups. It gives portal users the names and numbers they need
+// without the admin lists' settings.
+func (h *Handler) GetExtensionDirectory(c *fiber.Ctx) error {
+	ext, ok := h.resolveExtension(c)
+	if !ok {
+		return nil
+	}
+	people := []directoryEntry{}
+	var exts []models.Extension
+	h.DB.Select("extension, effective_caller_id_name, directory_first_name, directory_last_name").
+		Where("tenant_id = ? AND enabled = ? AND directory_visible = ? AND id <> ?", ext.TenantID, true, true, ext.ID).
+		Order("extension").Limit(5000).Find(&exts)
+	for _, e := range exts {
+		name := strings.TrimSpace(e.DirectoryFirstName + " " + e.DirectoryLastName)
+		if name == "" {
+			name = strings.TrimSpace(e.EffectiveCallerIDName)
+		}
+		if name == "" {
+			name = "Ext " + e.Extension
+		}
+		people = append(people, directoryEntry{Name: name, Extension: e.Extension})
+	}
+
+	resources := []directoryEntry{}
+	if models.ModuleEnabled(h.DB, ext.TenantID, models.ModuleCallCenter) {
+		var queues []models.Queue
+		h.DB.Select("name, extension").Where("tenant_id = ? AND extension <> ''", ext.TenantID).Order("name").Find(&queues)
+		for _, q := range queues {
+			resources = append(resources, directoryEntry{Name: q.Name, Extension: q.Extension, Type: "Queue"})
+		}
+	}
+	var groups []models.RingGroup
+	h.DB.Select("name, extension").Where("tenant_id = ? AND enabled = ? AND extension <> ''", ext.TenantID, true).Order("name").Find(&groups)
+	for _, g := range groups {
+		resources = append(resources, directoryEntry{Name: g.Name, Extension: g.Extension, Type: "Ring Group"})
+	}
+	return c.JSON(fiber.Map{"data": fiber.Map{"extensions": people, "resources": resources}})
+}

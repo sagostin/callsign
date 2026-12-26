@@ -249,7 +249,34 @@ func createDefaultInternalDialplan(tx *gorm.DB, tenant *Tenant) error {
 		Enabled:         true,
 		DialplanOrder:   900, // High order = low priority (after feature codes, queues, etc.)
 		Continue:        false,
-		DialplanXML: fmt.Sprintf(`<extension name="local_extension_%s" continue="false">
+		DialplanXML:     localExtensionXML(tenant.Domain),
+	}
+
+	return tx.Create(dp).Error
+}
+
+// localExtensionXML is the tenant's catch-all for short numbers. A number
+// that is an extension rings it; one that isn't is answered "404 Not
+// Found", so the caller hears that it doesn't exist rather than that
+// nobody's available (which is what bridging to a missing user gives).
+func localExtensionXML(domain string) string {
+	return fmt.Sprintf(`<extension name="local_extension_%s" continue="false">
+  <condition field="destination_number" expression="^(\d{3,5})$"/>
+  <condition field="${user_exists id ${destination_number} %s}" expression="^true$">
+    <action application="set" data="hangup_after_bridge=true"/>
+    <action application="set" data="call_timeout=30"/>
+    <action application="set" data="dialed_extension=${destination_number}"/>
+    <action application="export" data="dialed_extension=${destination_number}"/>
+    <action application="bridge" data="user/${destination_number}@%s"/>
+    <anti-action application="respond" data="404 Not Found"/>
+  </condition>
+</extension>`, domain, domain, domain)
+}
+
+// oldLocalExtensionXML is the catch-all as tenants were first given it,
+// which bridged every short number whether or not it was an extension.
+func oldLocalExtensionXML(domain string) string {
+	return fmt.Sprintf(`<extension name="local_extension_%s" continue="false">
   <condition field="destination_number" expression="^(\d{3,5})$">
     <action application="set" data="hangup_after_bridge=true"/>
     <action application="set" data="call_timeout=30"/>
@@ -257,10 +284,27 @@ func createDefaultInternalDialplan(tx *gorm.DB, tenant *Tenant) error {
     <action application="export" data="dialed_extension=$1"/>
     <action application="bridge" data="user/$1@%s"/>
   </condition>
-</extension>`, tenant.Domain, tenant.Domain),
-	}
+</extension>`, domain, domain)
+}
 
-	return tx.Create(dp).Error
+// MigrateLocalExtensionDialplan gives tenants whose catch-all is still the
+// one they were first given the version that answers 404 for numbers that
+// aren't extensions. Catch-alls someone has edited are left alone.
+func MigrateLocalExtensionDialplan(db *gorm.DB) error {
+	return RunOnce(db, "local_extension_404_v1", func(tx *gorm.DB) error {
+		var tenants []Tenant
+		if err := tx.Select("id, domain").Find(&tenants).Error; err != nil {
+			return err
+		}
+		for _, t := range tenants {
+			if err := tx.Model(&Dialplan{}).
+				Where("tenant_id = ? AND dialplan_xml = ?", t.ID, oldLocalExtensionXML(t.Domain)).
+				Update("dialplan_xml", localExtensionXML(t.Domain)).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // createDefaultVoicemailDialplan creates the default voicemail routing for

@@ -113,9 +113,7 @@ func (r *Router) SetConferenceService(svc *conference.Service) {
 // return per-extension data must still check ownership themselves, and
 // each entry needs a case in portal_access_test.go.
 var portalRoutes = []string{
-	"GET /api/extensions",
 	"GET /api/speed-dials",
-	"GET /api/ring-groups",
 	"GET /api/queues",
 	"GET /api/queues/:id/agents",
 	"POST /api/queues/:id/agents/:agentId/pause",
@@ -1211,6 +1209,7 @@ func (r *Router) Init() {
 	extPortal.Put("/settings", r.Handler.UpdateExtensionSettings)
 	extPortal.Put("/password", r.Handler.ChangeExtensionPassword)
 	extPortal.Get("/contacts", r.Handler.GetExtensionContacts)
+	extPortal.Get("/directory", r.Handler.GetExtensionDirectory)
 	extPortal.Post("/contacts", r.Handler.CreateExtensionContact)
 	extPortal.Put("/contacts/:id", r.Handler.UpdateExtensionContact)
 	extPortal.Delete("/contacts/:id", r.Handler.DeleteExtensionContact)
