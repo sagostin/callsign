@@ -35,6 +35,29 @@
               <option v-for="o in s.options" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
           </template>
+          <template v-else-if="s.type === 'phone_number'">
+            <select
+              :id="inputId(s)"
+              class="is-input"
+              :value="phoneMode(s)"
+              :disabled="!!s.locked_by || busy === keyOf(s)"
+              @change="onPhoneMode(s, $event.target.value)"
+            >
+              <option value="inherit">{{ inheritLabel }} ({{ fmt(s, s.inherited) }})</option>
+              <option value="off">Don’t forward</option>
+              <option value="number">Forward to…</option>
+            </select>
+            <input
+              v-if="phoneMode(s) === 'number'"
+              type="tel"
+              class="is-input"
+              :value="s.own || ''"
+              :aria-label="`${s.label}: number`"
+              placeholder="Extension or +447700900123"
+              :disabled="!!s.locked_by || busy === keyOf(s)"
+              @change="onPhone(s, $event.target)"
+            >
+          </template>
           <template v-else>
             <div class="is-number">
               <input
@@ -81,7 +104,7 @@
 // Each row shows the value this scope gets, where it comes from, and lets
 // the scope set its own value, clear it, or (system and plan) lock it.
 // The parent saves: @set(setting, value|null, locked).
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 const props = defineProps({
   settings: { type: Array, default: () => [] },
@@ -124,6 +147,7 @@ function fmt(s, v) {
   // Music folders and languages keep the name they were given.
   if (s.type === 'music' || s.type === 'language') return (s.options || []).find(o => o.value === v)?.label ?? String(v)
   if (s.type === 'choice') return (s.options || []).find(o => o.value === v)?.label?.toLowerCase() ?? String(v)
+  if (s.type === 'phone_number') return v ? `forward to ${v}` : 'don’t forward'
   return s.unit ? `${v} ${s.unit}` : String(v)
 }
 
@@ -162,6 +186,27 @@ function onBool(s, v) {
 
 function onChoice(s, v) {
   emitSet(s, v === '' ? null : v, v === '' ? false : s.own_locked)
+}
+
+// A number has three states: inherit, off ('') and a number. Picking
+// "Forward to" opens the box; the number is saved once it's typed.
+const typing = ref(null)
+const phoneMode = (s) =>
+  typing.value === keyOf(s) || s.own ? 'number' : s.own === '' ? 'off' : 'inherit'
+
+function onPhoneMode(s, mode) {
+  typing.value = mode === 'number' ? keyOf(s) : null
+  if (mode !== 'number') emitSet(s, mode === 'off' ? '' : null, false)
+}
+
+function onPhone(s, el) {
+  const v = el.value.trim()
+  if (!v) {
+    el.value = s.own || ''
+    return
+  }
+  typing.value = null
+  emitSet(s, v, s.own_locked)
 }
 
 function onNumber(s, el) {

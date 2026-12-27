@@ -132,10 +132,10 @@ func (h *Handler) GetUserSettings(c *fiber.Ctx) error {
 			"do_not_disturb":         ext.DoNotDisturb,
 			"forward_all_enabled":    ext.ForwardAllEnabled,
 			"forward_all_dest":       ext.ForwardAllDestination,
-			"forward_busy_enabled":   ext.ForwardBusyEnabled,
-			"forward_busy_dest":      ext.ForwardBusyDestination,
-			"forward_no_answer":      ext.ForwardNoAnswerEnabled,
-			"forward_no_answer_dest": ext.ForwardNoAnswerDestination,
+			"forward_busy_enabled":   models.EffectiveForward(h.DB, &ext, models.RuleOnPhone) != "",
+			"forward_busy_dest":      models.EffectiveForward(h.DB, &ext, models.RuleOnPhone),
+			"forward_no_answer":      models.EffectiveForward(h.DB, &ext, models.RuleNoAnswer) != "",
+			"forward_no_answer_dest": models.EffectiveForward(h.DB, &ext, models.RuleNoAnswer),
 			"voicemail_enabled":      ext.VoicemailEnabled,
 			"follow_me_enabled":      ext.FollowMeEnabled,
 			"record_inbound":         perms.RecordInbound,
@@ -208,12 +208,7 @@ func (h *Handler) UpdateUserSettings(c *fiber.Ctx) error {
 		if req.ForwardAllDestination != nil {
 			ext.ForwardAllDestination = *req.ForwardAllDestination
 		}
-		if req.ForwardBusyEnabled != nil {
-			ext.ForwardBusyEnabled = *req.ForwardBusyEnabled
-		}
-		if req.ForwardBusyDestination != nil {
-			ext.ForwardBusyDestination = *req.ForwardBusyDestination
-		}
+		setForward(h.DB, &ext, models.RuleOnPhone, req.ForwardBusyEnabled, req.ForwardBusyDestination)
 		if req.VoicemailEnabled != nil {
 			ext.VoicemailEnabled = *req.VoicemailEnabled
 		}

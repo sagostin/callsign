@@ -71,6 +71,10 @@ type callContext struct {
 	// Caller IDs to present outside (from the directory; see
 	// models.OutboundCallerIDOf and models.EmergencyCallerIDOf).
 	outboundCID, emergencyCID models.CallerID
+
+	// defaultForward: the call has been sent on by a tenant's forwarding
+	// default already. It isn't again, so two of them can't pass it round.
+	defaultForward bool
 }
 
 // Handle processes incoming call control connections
@@ -123,6 +127,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 			Number: ev.Get("Variable_outbound_caller_id_number")},
 		emergencyCID: models.CallerID{Name: ev.Get("Variable_emergency_caller_id_name"),
 			Number: ev.Get("Variable_emergency_caller_id_number")},
+		defaultForward: ev.Get("Variable_"+defaultForwardVar) == "true",
 	}
 
 	// Broadcast ringing event via WebSocket
@@ -246,24 +251,23 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 	}
 
 	// --- What happened: own rules, the extension's forward, profile
-	// rules, voicemail ---
+	// rules, the no-answer action, the tenant's default forward, voicemail ---
 	var event models.RuleEvent
-	var fwdOn bool
-	var fwdTo, why string
+	var why string
 	switch s.getBridgeResult(ctx) {
 	case "USER_BUSY":
-		event, fwdOn, fwdTo, why = models.RuleOnPhone, ext.ForwardBusyEnabled, ext.ForwardBusyDestination, "when busy"
+		event, why = models.RuleOnPhone, "when busy"
 	case "NO_ANSWER", "ALLOTTED_TIMEOUT", "NO_USER_RESPONSE":
-		event, fwdOn, fwdTo, why = models.RuleNoAnswer, ext.ForwardNoAnswerEnabled, ext.ForwardNoAnswerDestination, "on no answer"
+		event, why = models.RuleNoAnswer, "on no answer"
 	case "USER_NOT_REGISTERED", "SUBSCRIBER_ABSENT":
-		event, fwdOn, fwdTo, why = models.RuleUnavailable, ext.ForwardUserNotRegisteredEnabled, ext.ForwardUserNotRegisteredDestination, "when the phone is offline"
+		event, why = models.RuleUnavailable, "when the phone is offline"
 	default:
 		return // answered, picked up, or refused by the callee
 	}
 	if done, _ := s.applyRule(ctx, er, own, event, ownRule); done {
 		return
 	}
-	if fwdOn && fwdTo != "" {
+	if fwdTo, _ := ext.OwnForward(event); fwdTo != "" {
 		ctx.logger.Infof("Forward %s to %s", why, fwdTo)
 		ctx.step(models.StepForward, "Forwarded to "+ctx.who(fwdTo), why)
 		if s.forwardTo(ctx, &ext, fwdTo, 0, 1) {
@@ -288,6 +292,9 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 				}
 			}
 		}
+	}
+	if s.forwardByDefault(ctx, &ext, event, why) {
+		return
 	}
 	if ext.VoicemailEnabled && vmModuleOn(ctx, ext.TenantID) {
 		ctx.conn.Execute("answer", "", true)

@@ -441,10 +441,18 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		in  *bool
 		out *bool
 	}{{input.DoNotDisturb, &ext.DoNotDisturb}, {input.ForwardAllEnabled, &ext.ForwardAllEnabled},
-		{input.ForwardBusyEnabled, &ext.ForwardBusyEnabled}, {input.ForwardNoAnswerEnabled, &ext.ForwardNoAnswerEnabled},
-		{input.ForwardUserNotRegisteredEnabled, &ext.ForwardUserNotRegisteredEnabled}, {input.FaxLine, &ext.FaxLine}} {
+		{input.FaxLine, &ext.FaxLine}} {
 		if b.in != nil {
 			*b.out = *b.in
+		}
+	}
+	for _, b := range []struct {
+		in  *bool
+		out **bool
+	}{{input.ForwardBusyEnabled, &ext.ForwardBusyEnabled}, {input.ForwardNoAnswerEnabled, &ext.ForwardNoAnswerEnabled},
+		{input.ForwardUserNotRegisteredEnabled, &ext.ForwardUserNotRegisteredEnabled}} {
+		if b.in != nil {
+			*b.out = b.in
 		}
 	}
 	for _, d := range []struct {
@@ -462,9 +470,9 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		dest string
 		name string
 	}{{ext.ForwardAllEnabled, ext.ForwardAllDestination, "Forward all calls"},
-		{ext.ForwardBusyEnabled, ext.ForwardBusyDestination, "Forward when busy"},
-		{ext.ForwardNoAnswerEnabled, ext.ForwardNoAnswerDestination, "Forward on no answer"},
-		{ext.ForwardUserNotRegisteredEnabled, ext.ForwardUserNotRegisteredDestination, "Forward when no phone is signed in"}} {
+		{pick(ext.ForwardBusyEnabled, false), ext.ForwardBusyDestination, "Forward when busy"},
+		{pick(ext.ForwardNoAnswerEnabled, false), ext.ForwardNoAnswerDestination, "Forward on no answer"},
+		{pick(ext.ForwardUserNotRegisteredEnabled, false), ext.ForwardUserNotRegisteredDestination, "Forward when no phone is signed in"}} {
 		if f.on && f.dest == "" {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": f.name + " is on but has no number"})
 		}
@@ -582,6 +590,12 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		}
 		if v, ok := vals["language"]; ok {
 			ext.Language, _ = v.(string) // "" inherits
+		}
+		for field, ev := range map[string]models.RuleEvent{"forward_busy": models.RuleOnPhone,
+			"forward_no_answer": models.RuleNoAnswer, "forward_not_registered": models.RuleUnavailable} {
+			if v, ok := vals[field]; ok {
+				ext.SetForward(ev, stringOrNil(v))
+			}
 		}
 		if v, ok := vals["transcribe_recordings"]; ok {
 			ext.TranscribeRecordings = boolOrNil(v)

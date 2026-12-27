@@ -113,11 +113,11 @@ func handleCallForward(ctx *ExecutionContext) {
 	var saved string
 	switch kind {
 	case "busy":
-		current, saved = ext.ForwardBusyEnabled, ext.ForwardBusyDestination
+		current, saved = models.EffectiveForward(ctx.DB, ext, models.RuleOnPhone) != "", ext.ForwardBusyDestination
 	case "no_answer":
-		current, saved = ext.ForwardNoAnswerEnabled, ext.ForwardNoAnswerDestination
+		current, saved = models.EffectiveForward(ctx.DB, ext, models.RuleNoAnswer) != "", ext.ForwardNoAnswerDestination
 	case "not_registered":
-		current, saved = ext.ForwardUserNotRegisteredEnabled, ext.ForwardUserNotRegisteredDestination
+		current, saved = models.EffectiveForward(ctx.DB, ext, models.RuleUnavailable) != "", ext.ForwardUserNotRegisteredDestination
 	default:
 		current, saved = ext.ForwardAllEnabled, ext.ForwardAllDestination
 	}

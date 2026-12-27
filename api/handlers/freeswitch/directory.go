@@ -570,22 +570,22 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 		b.WriteString(fmt.Sprintf(`                <variable name="forward_all_destination" value="%s"/>`, xmlEscape(ext.ForwardAllDestination)))
 		b.WriteString("\n")
 	}
-	if ext.ForwardBusyEnabled {
+	if to, _ := ext.OwnForward(models.RuleOnPhone); to != "" {
 		b.WriteString(`                <variable name="forward_busy_enabled" value="true"/>`)
 		b.WriteString("\n")
-		b.WriteString(fmt.Sprintf(`                <variable name="forward_busy_destination" value="%s"/>`, xmlEscape(ext.ForwardBusyDestination)))
+		b.WriteString(fmt.Sprintf(`                <variable name="forward_busy_destination" value="%s"/>`, xmlEscape(to)))
 		b.WriteString("\n")
 	}
-	if ext.ForwardNoAnswerEnabled {
+	if to, _ := ext.OwnForward(models.RuleNoAnswer); to != "" {
 		b.WriteString(`                <variable name="forward_no_answer_enabled" value="true"/>`)
 		b.WriteString("\n")
-		b.WriteString(fmt.Sprintf(`                <variable name="forward_no_answer_destination" value="%s"/>`, xmlEscape(ext.ForwardNoAnswerDestination)))
+		b.WriteString(fmt.Sprintf(`                <variable name="forward_no_answer_destination" value="%s"/>`, xmlEscape(to)))
 		b.WriteString("\n")
 	}
-	if ext.ForwardUserNotRegisteredEnabled {
+	if to, _ := ext.OwnForward(models.RuleUnavailable); to != "" {
 		b.WriteString(`                <variable name="forward_user_not_registered_enabled" value="true"/>`)
 		b.WriteString("\n")
-		b.WriteString(fmt.Sprintf(`                <variable name="forward_user_not_registered_destination" value="%s"/>`, xmlEscape(ext.ForwardUserNotRegisteredDestination)))
+		b.WriteString(fmt.Sprintf(`                <variable name="forward_user_not_registered_destination" value="%s"/>`, xmlEscape(to)))
 		b.WriteString("\n")
 	}
 

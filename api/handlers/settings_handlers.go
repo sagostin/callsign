@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"callsign/middleware"
 	"callsign/models"
@@ -274,6 +275,26 @@ func (h *Handler) setRecordFlags(ext *models.Extension, in, out *bool) error {
 	return nil
 }
 
+// setForward applies the on/off and number of one of an extension's
+// forwards, as the portals send them. A request that repeats what's in force
+// leaves a forward that follows the tenant's default alone.
+func setForward(db *gorm.DB, ext *models.Extension, ev models.RuleEvent, on *bool, dest *string) {
+	now := models.EffectiveForward(db, ext, ev)
+	want := now
+	if dest != nil {
+		want = strings.TrimSpace(*dest)
+	}
+	switch {
+	case !pick(on, now != ""):
+		want = ""
+	case want == "":
+		want = ext.SavedForward(ev) // turned back on without a number
+	}
+	if want != now {
+		ext.SetForward(ev, &want)
+	}
+}
+
 // extensionSettingField maps a JSON field of an extension or mailbox to the
 // setting it holds.
 type extensionSettingField struct {
@@ -287,6 +308,9 @@ var (
 		{"call_timeout", models.SettingsCallHandling, models.SetCHRingTimeout},
 		{"hold_music", models.SettingsCallHandling, models.SetCHHoldMusic},
 		{"language", models.SettingsCallHandling, models.SetCHLanguage},
+		{"forward_busy", models.SettingsCallHandling, models.SetCHForwardBusy},
+		{"forward_no_answer", models.SettingsCallHandling, models.SetCHForwardNoAnswer},
+		{"forward_not_registered", models.SettingsCallHandling, models.SetCHForwardOffline},
 		{"transcribe_recordings", models.ModuleTranscription, models.SetTRRecordingAuto},
 		{"transcribe_live", models.ModuleTranscription, models.SetTRLiveAuto},
 		{"auto_record", models.ModuleRecording, models.SetRCAutomatic},

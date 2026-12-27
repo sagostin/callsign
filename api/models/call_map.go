@@ -858,17 +858,15 @@ func (b *callMapBuilder) extension(n *CallMapNode, e *Extension) {
 	for _, ev := range []struct {
 		event RuleEvent
 		when  string
-		on    bool
-		to    string
 	}{
-		{RuleNoAnswer, "No answer", e.ForwardNoAnswerEnabled, e.ForwardNoAnswerDestination},
-		{RuleOnPhone, "Busy", e.ForwardBusyEnabled, e.ForwardBusyDestination},
-		{RuleUnavailable, "Phone offline", e.ForwardUserNotRegisteredEnabled, e.ForwardUserNotRegisteredDestination},
+		{RuleNoAnswer, "No answer"},
+		{RuleOnPhone, "Busy"},
+		{RuleUnavailable, "Phone offline"},
 	} {
 		if apply(rules.Own, ev.event, ev.when) {
 			continue
 		}
-		if ev.on && b.forward(n, e, ev.to, ev.when, 1) {
+		if to, _ := e.OwnForward(ev.event); b.forward(n, e, to, ev.when, 1) {
 			continue
 		}
 		if apply(rules.Profile, ev.event, ev.when) {
@@ -882,6 +880,11 @@ func (b *callMapBuilder) extension(n *CallMapNode, e *Extension) {
 			if (e.NoAnswerAction == "forward" || e.NoAnswerAction == "queue") && b.forward(n, e, e.NoAnswerForwardTo, ev.when, 1) {
 				continue
 			}
+		}
+		// The tenant's default; voicemail takes the call if nobody
+		// answers there either.
+		if b.forward(n, e, DefaultForward(b.db, e, ev.event), ev.when+", tenant default", 1) {
+			ev.when += ", then no answer at the tenant default"
 		}
 		if vm {
 			b.voicemail(n, e.Extension, ev.when, nil)

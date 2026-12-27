@@ -233,3 +233,18 @@ func TestCallMapLoop(t *testing.T) {
 	mapEdge(t, m, "ring_group:1", "queue:1")
 	wantLabels(t, mapEdge(t, m, "queue:1", "ring_group:1"), "Waited 60 s|No agents for 90 s")
 }
+
+// A tenant's forwarding default is drawn for an extension without its own,
+// with voicemail after it.
+func TestCallMapDefaultForward(t *testing.T) {
+	db := callMapDB(t)
+	if err := db.AutoMigrate(&SettingValue{}); err != nil {
+		t.Fatal(err)
+	}
+	mustCreate(t, db, &SettingValue{Scope: SettingScopeTenant, ScopeID: 1, Module: SettingsCallHandling, Key: SetCHForwardBusy, Value: `"6000"`})
+	db.Model(&Extension{}).Where("extension = '1001'").Update("voicemail_enabled", true)
+	mustCreate(t, db, &Destination{TenantID: 1, DestinationNumber: "1", DestinationType: DestExtension, DestinationTarget: "1001", Enabled: true})
+	m := buildMap(t, db, time.Now())
+	wantLabels(t, mapEdge(t, m, "extension:1", "ring_group:1"), "Busy, tenant default")
+	wantLabels(t, mapEdge(t, m, "extension:1", "voicemail:1001"), "No answer|Busy, then no answer at the tenant default|Phone offline")
+}

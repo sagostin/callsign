@@ -179,8 +179,8 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 |---|---|---|---|
 | Extensions | Extensions, ExtensionDetail | 🟡 | Calling an extension rings all its devices and apps. A phone can sign in with the number alias, and calls to the extension ring it too (2026-12-24). Still open: per-extension settings cover only ring time and recording transcription |
 | Follow Me | extension fields + callcontrol, `*21` | ✅ | Up to 10 numbers, each with a delay and ring time; outside numbers through routes and permissions, "press 1" by default; admin and portal UI; `*21` toggles (2026-12-22) |
-| Call Forward (all/busy/no-answer/not-registered) | extension fields, `*72/*73` | 🟡 | Forwards to outside numbers go through outbound routes and the extension's call permissions; profiles can block them (2026-12-22). Busy, no-answer and not-registered forwards run after the call fails, and the code sets all four (checked 2026-12-24) |
-| Call handling rules, extension profiles | Extension profiles, call rules | ✅ | Rules run: extension's own, then its forwarding, then its profile's (2026-12-22). Profiles set ring time, feature code access and forwarding outside |
+| Call Forward (all/busy/no-answer/not-registered) | extension fields, `*72/*73` | 🟡 | Forwards to outside numbers go through outbound routes and the extension's call permissions; profiles can block them (2026-12-22). Busy, no-answer and not-registered forwards run after the call fails, and the code sets all four (checked 2026-12-24). Those three can also have a tenant default (2026-12-26) |
+| Call handling rules, extension profiles | Extension profiles, call rules | ✅ | Rules run: extension's own, then its forwarding, then its profile's (2026-12-22), then the tenant's forwarding defaults. Profiles set ring time, feature code access and forwarding outside |
 | Do Not Disturb | `*78/*79` | ✅ | Codes can be on, off or toggle (`dnd.set`); BLF keys watch DND (step 8) |
 | Ring Groups | RingGroups | ✅ | Members kept on save, a timeout destination, and external numbers as members (checked 2026-12-24). Distinctive ringing: see below |
 | Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | Queue saves now apply live and tier 1 is offered calls at once (2026-12-22). `*22` toggles the agent in or out (2026-12-22). Still missing: an agent wallboard |
@@ -540,7 +540,6 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - **Fixed on the way:** the extension's Voicemail tab wiped the mailbox PIN on every save and never saved the email address. The tenant "Voicemail message limit" field was stored but never read. Two modals slid under the sidebar.
    >
    > **Left open:**
-   > - Call-forward defaults and language are still columns or hard-coded. Each is a registry entry plus the code that reads it. (Recording, faxes, scheduled calls, parking and hold music: done, below.)
    > - "Delete after emailing" and the email switches aren't tested live: the test stack has no mail server.
    > - `ExtensionProfile.CallHandling` is another override layer that nothing reads at call time. It should become a scope or be removed.
    > - Most other pages' modals still use `z-index: 100` and can sit under the sidebar.
@@ -569,6 +568,14 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - **Fixed on the way:** a sound a tenant uploaded over a built-in one was listed as an override but never played.
    > - **FreeSWITCH image:** has every say module and gives each language the entry FreeSWITCH needs; without one it says nothing.
    > - **Found, not fixed here:** eight prompts the code asks for are in no pack, English included, such as "press 1 to accept" on forwarded calls.
+   >
+   > **Forwarding (2026-12-26): done.** Checked with tests and real calls on the test stack.
+   > - **Settings:** `call_handling.forward_busy`, `forward_no_answer` and `forward_not_registered`, from the tenant to the extension: a number, or none. They start at the tenant, because extension numbers differ between tenants. Forwarding every call has no default.
+   > - **Extension:** its own number, off, or the tenant's default. `forward_*_enabled` is nullable: null inherits. The phone codes, the portals and check-out's `clear_forward` follow the same three states.
+   > - **Order:** the extension's rules, its own forward, its profile's rules, its no-answer action, the tenant's default, voicemail.
+   > - **If nobody answers at the default,** the call goes to the extension's voicemail. An extension's own forward still ends the call there.
+   > - **No loops:** a tenant default sends a call on once. After that it goes to voicemail, even through a ring group that leads back. The default's own extension, and a call from it, aren't forwarded to it.
+   > - **Migration** (`settings_forwarding_v1`): forwards that were off now inherit. No tenant has a default until someone sets one.
 6. ✔ **Tenant wizard + setup checklist** (section 4).
    > **Status (2026-12-21): done, with a smaller scope than section 4 (below).** Checked with tests and live on the test stack.
    > - **Wizard** (`/system/tenants/new`, which replaces the old create form): basics (name, domain, time zone), plan and per-module overrides, a block of extensions with mailboxes, incoming calls, an optional tenant admin, then a review of exactly what will be created.
