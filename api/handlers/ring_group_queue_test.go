@@ -328,3 +328,23 @@ func TestQueueCallbackSettings(t *testing.T) {
 		t.Fatalf("not turned off: %+v", q)
 	}
 }
+
+func TestRingGroupRingToneAndPrefix(t *testing.T) {
+	f := newRGQFixture(t)
+	var rg models.RingGroup
+	f.do(t, "POST", "/ring-groups", `{"name":"Sales","extension":"500","alert_info":" sales ","caller_id_name_prefix":"Sales: "}`, 201, &rg)
+	if rg.AlertInfo != "sales" || rg.CallerIDNamePrefix != "Sales: " {
+		t.Fatalf("saved %+v", rg)
+	}
+	path := fmt.Sprintf("/ring-groups/%d", rg.ID)
+	f.do(t, "PUT", path, `{"alert_info":"autoanswer"}`, 400, nil)
+	f.do(t, "PUT", path, `{"name":"Sales team"}`, 200, &rg)
+	if rg.AlertInfo != "sales" {
+		t.Error("a save without a ring tone removed it")
+	}
+	rg = models.RingGroup{}
+	f.do(t, "PUT", path, `{"alert_info":"","caller_id_name_prefix":""}`, 200, &rg)
+	if rg.AlertInfo != "" || rg.CallerIDNamePrefix != "" {
+		t.Errorf("clearing kept %+v", rg)
+	}
+}

@@ -2348,6 +2348,7 @@ type ringGroupInput struct {
 	TimeoutDestinationType *string `json:"timeout_destination_type"`
 	TimeoutDestination     *string `json:"timeout_destination"`
 	RingbackTone           *string `json:"ringback_tone"`
+	AlertInfo              *string `json:"alert_info"`
 	SkipBusyMembers        *bool   `json:"skip_busy_members"`
 	Enabled                *bool   `json:"enabled"`
 	// Destinations, when present, replaces the group's whole destination
@@ -2447,6 +2448,13 @@ func (in *ringGroupInput) apply(rg *models.RingGroup) ([]string, error) {
 	if in.RingbackTone != nil {
 		rg.RingbackTone = *in.RingbackTone
 		cols = append(cols, "ringback_tone")
+	}
+	if in.AlertInfo != nil {
+		rg.AlertInfo = strings.TrimSpace(*in.AlertInfo)
+		if err := models.CheckRingTone(rg.AlertInfo); err != nil {
+			return nil, inputError(err.Error())
+		}
+		cols = append(cols, "alert_info")
 	}
 	if in.SkipBusyMembers != nil {
 		rg.SkipBusyMembers = *in.SkipBusyMembers

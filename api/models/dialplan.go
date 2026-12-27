@@ -113,6 +113,10 @@ type Destination struct {
 	CallerIDNamePrefix   string `json:"caller_id_name_prefix"`
 	CallerIDNumberPrefix string `json:"caller_id_number_prefix"`
 
+	// AlertInfo is the ring tone name sent to phones, see ring_tone.go. A
+	// ring group's own replaces it while the group rings.
+	AlertInfo string `json:"alert_info"`
+
 	// Context
 	Context string `json:"context" gorm:"default:'public'"`
 

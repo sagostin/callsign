@@ -182,7 +182,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Call Forward (all/busy/no-answer/not-registered) | extension fields, `*72/*73` | 🟡 | Forwards to outside numbers go through outbound routes and the extension's call permissions; profiles can block them (2026-12-22). Busy, no-answer and not-registered forwards run after the call fails, and the code sets all four (checked 2026-12-24). Those three can also have a tenant default (2026-12-26) |
 | Call handling rules, extension profiles | Extension profiles, call rules | ✅ | Rules run: extension's own, then its forwarding, then its profile's (2026-12-22), then the tenant's forwarding defaults. Profiles set ring time, feature code access and forwarding outside |
 | Do Not Disturb | `*78/*79` | ✅ | Codes can be on, off or toggle (`dnd.set`); BLF keys watch DND (step 8) |
-| Ring Groups | RingGroups | ✅ | Members kept on save, a timeout destination, and external numbers as members (checked 2026-12-24). Distinctive ringing: see below |
+| Ring Groups | RingGroups | ✅ | Members kept on save, a timeout destination, and external numbers as members (checked 2026-12-24). A caller name prefix and a ring tone name per group (2026-12-26) |
 | Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | Queue saves now apply live and tier 1 is offered calls at once (2026-12-22). `*22` toggles the agent in or out (2026-12-22). Callers can ask to be called back, and hear an estimated wait (2026-12-26). A wallboard shows callers, agents and callbacks (2026-12-26). Wrap-up time and missed-call delays reach agents (2026-12-26) |
 | IVR Menus | IVR (XML options) + visual flow editor | ✅ | One engine (step 7): every menu is a flow graph run by the ESL IVR module. Speech input needs an ASR module and is hidden from the editor |
 | Time Conditions | TimeConditions + Holidays | ✅ | Any number of windows, holidays and the condition's time zone (step 1, checked 2026-12-24) |
@@ -282,7 +282,7 @@ Status here is from a quick code search, so treat "?" as *verify*:
 | Microsoft Teams integration, Outlook presence | ❌ | Later |
 | Per-user caller ID, caller ID by code/prefix | 🟡 | Outbound caller ID per extension exists; no prefix/code-based selection (a natural typed feature code: `outbound_cid.select`) |
 | CID-based routing | 🟡 | Inbound route conditions; needs a friendly "caller ID matches" rule in the Numbers screen |
-| Distinctive ringing | 🟡 | Ring groups have an `alert_info` column nothing reads or sets; needs per ring group / DID / caller rules in the UI |
+| Distinctive ringing | 🟡 | A ring tone name per ring group and per number, sent in `Alert-Info`; a phone with a ring set up for the name plays it (2026-12-26). The group's name applies while it rings, then the number's again. Names that make phones answer by themselves are refused. Also reaches a queue's agents. Still open: rules per caller, and choosing the phone's ring from CallSign (it is set in the device template) |
 | Day/night toggle | 🟡 | Call flows / toggles (see above) |
 | On-call voicemail notification | ❌ | Voicemail setting: notify a rotation/number by call or SMS on new message |
 | PC-to-desk-phone call control | ✅ | Click-to-call from call history and contacts rings the user's own phone, then connects through the dialplan (call permissions apply); `POST /v1/calls` for integrations. Still to do: `call.*` progress events |

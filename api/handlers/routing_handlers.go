@@ -1482,6 +1482,10 @@ func (h *Handler) DeleteCallBlock(c *fiber.Ctx) error {
 // dialplan guard.
 func (h *Handler) checkNumberDestination(c *fiber.Ctx, number *models.Destination, tenantID uint) error {
 	models.NormalizeDestination(number)
+	number.AlertInfo = strings.TrimSpace(number.AlertInfo)
+	if err := models.CheckRingTone(number.AlertInfo); err != nil {
+		return err
+	}
 	// Fax detection: off for a number that already goes to a fax box.
 	if id := number.FaxDetectBoxID; id != nil {
 		switch {

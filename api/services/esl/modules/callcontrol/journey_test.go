@@ -12,3 +12,18 @@ func TestSplitLegs(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestGroupCallerName(t *testing.T) {
+	for _, c := range [][5]string{
+		// saved, direction, effective, caller, want
+		{"", "inbound", "Main - Bob", "Bob", "Bob"},
+		{"", "", "Front Desk", "1002", "Front Desk"},
+		{"", "", "", "1002", "1002"},
+		{"Bob", "inbound", "Sales - Bob", "Bob", "Bob"},
+		{"Front Desk", "", "Sales - Front Desk", "1002", "Front Desk"},
+	} {
+		if got := groupCallerName(c[0], c[1], c[2], c[3]); got != c[4] {
+			t.Errorf("%q: got %q", c, got)
+		}
+	}
+}

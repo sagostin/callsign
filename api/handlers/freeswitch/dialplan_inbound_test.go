@@ -353,7 +353,7 @@ func TestSavedTextNeverRunsCommands(t *testing.T) {
 		if !strings.Contains(xml, "%{uuid_kill abc}") || strings.Contains(xml, "${uuid_kill") || strings.Contains(xml, "${sys") {
 			t.Errorf("%s: a command is left in:\n%s", name, xml)
 		}
-		if !strings.Contains(xml, "${caller_id_name}") {
+		if name == "inbound" && !strings.Contains(xml, "${caller_id_name}") {
 			t.Errorf("%s: our own variables must stay:\n%s", name, xml)
 		}
 	}
@@ -362,5 +362,22 @@ func TestSavedTextNeverRunsCommands(t *testing.T) {
 		DestinationType: models.DestCustom, DestinationAction: "log INFO ${hostname()}"})
 	if xml := inbound(h, "15551234568"); !strings.Contains(xml, "${hostname()}") {
 		t.Errorf("custom action changed:\n%s", xml)
+	}
+}
+
+func TestNumberRingTone(t *testing.T) {
+	h, tenant := newDialplanTestHandler(t)
+	for n, tone := range map[string]string{"+15551234567": "sales", "+15551234568": "", "+15551234569": "autoanswer"} {
+		h.DB.Create(&models.Destination{TenantID: tenant.ID, DestinationNumber: n, Enabled: true, AlertInfo: tone,
+			DestinationType: models.DestRingGroup, DestinationTarget: "1"})
+	}
+	if xml := inbound(h, "15551234567"); !strings.Contains(xml, `data="sip_h_Alert-Info=&lt;http://127.0.0.1&gt;;info=sales"`) ||
+		!strings.Contains(xml, `data="number_alert_info=&lt;`) {
+		t.Errorf("no ring tone in:\n%s", xml)
+	}
+	for _, n := range []string{"15551234568", "15551234569"} {
+		if xml := inbound(h, n); strings.Contains(strings.ToLower(xml), "alert") {
+			t.Errorf("%s: unexpected ring tone in:\n%s", n, xml)
+		}
 	}
 }

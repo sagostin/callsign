@@ -874,7 +874,7 @@ func (s *Service) sendTo(ctx *flowContext, destType, target string) {
 	}
 	if a.App == "transfer" {
 		if p := ctx.menu.CallerIDPrefix; p != "" {
-			ctx.conn.Execute("set", "effective_caller_id_name="+p+ctx.callerName, true)
+			ctx.conn.Execute("set", "effective_caller_id_name="+models.CallerNameText(p+ctx.callerName), true)
 		}
 		if rb := models.IVRRingbacks[ctx.menu.Ringback]; rb != "" {
 			ctx.conn.Execute("set", "ringback="+rb, true)

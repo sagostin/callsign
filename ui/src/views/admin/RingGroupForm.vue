@@ -42,6 +42,14 @@
           <option v-for="r in ringbackOptions" :key="r.value" :value="r.value">{{ r.label }}</option>
         </select>
       </FormField>
+      <FormField label="Caller name prefix" for="rg-prefix" optional
+        hint="Added in front of the caller's name on members' phones. Replaces the number's own prefix.">
+        <input id="rg-prefix" v-model="form.caller_id_name_prefix" class="input-field" maxlength="30" placeholder="Sales - ">
+      </FormField>
+      <FormField label="Ring tone name" for="rg-tone" name="alert_info" optional :error="errors.alert_info"
+        hint="Members' phones that have a ring set up for this name use it. Others ring as usual.">
+        <input id="rg-tone" v-model="form.alert_info" class="input-field mono" maxlength="40" placeholder="sales">
+      </FormField>
       <label class="form-check">
         <input type="checkbox" v-model="form.skip_busy_members" />
         <span class="form-check-text">
@@ -96,6 +104,7 @@ import FormPage from '../../components/forms/FormPage.vue'
 import FormSection from '../../components/forms/FormSection.vue'
 import FormField from '../../components/forms/FormField.vue'
 import { useUnsavedChanges, useFormErrors } from '../../composables/useForm'
+import { ringToneError } from '../../utils/ringTone'
 
 const toast = inject('toast')
 const route = useRoute()
@@ -134,6 +143,8 @@ const form = ref({
    strategy: 'simultaneous',
    ring_timeout: 30,
    ringback_tone: '',
+   caller_id_name_prefix: '',
+   alert_info: '',
    skip_busy_members: true,
    enabled: true,
    timeout_destination_type: '',
@@ -148,6 +159,7 @@ const { errors, count: errorCount, validate } = useFormErrors(() => ({
    extension: !form.value.extension?.trim() ? 'Enter an extension number.'
       : DIALABLE.test(form.value.extension.trim()) ? '' : 'Use digits, * or # only.',
    ring_timeout: (Number(form.value.ring_timeout) >= 5 && Number(form.value.ring_timeout) <= 600) ? '' : 'Between 5 and 600 seconds.',
+   alert_info: ringToneError(form.value.alert_info),
 }))
 
 // The API stores "hang up" as an empty type.
@@ -173,6 +185,8 @@ onMounted(async () => {
         strategy: d.strategy || 'simultaneous',
         ring_timeout: d.ring_timeout || 30,
         ringback_tone: ringback in legacyRingback ? legacyRingback[ringback] : ringback,
+        caller_id_name_prefix: d.caller_id_name_prefix || '',
+        alert_info: d.alert_info || '',
         skip_busy_members: d.skip_busy_members ?? true,
         enabled: d.enabled ?? true,
         timeout_destination_type: d.timeout_destination_type === 'hangup' ? '' : (d.timeout_destination_type || ''),
@@ -218,6 +232,8 @@ const save = async () => {
       strategy: f.strategy,
       ring_timeout: Number(f.ring_timeout) || 30,
       ringback_tone: f.ringback_tone,
+      caller_id_name_prefix: f.caller_id_name_prefix,
+      alert_info: f.alert_info.trim(),
       skip_busy_members: f.skip_busy_members,
       enabled: f.enabled,
       timeout_destination_type: f.timeout_destination_type,
