@@ -16,6 +16,8 @@
       </div>
     </div>
 
+    <div v-if="storageNote" class="storage-note" :class="{ full: storageFull }" role="status">{{ storageNote }}</div>
+
     <!-- Stats Row -->
     <div class="stats-row">
       <div class="stat-card">
@@ -28,7 +30,7 @@
       </div>
       <div class="stat-card">
         <span class="stat-value">{{ storageUsed }}</span>
-        <span class="stat-label">Storage Used</span>
+        <span class="stat-label">{{ storageLabel }}</span>
       </div>
       <div class="stat-card">
         <span class="stat-value">{{ avgDuration }}</span>
@@ -215,6 +217,7 @@ const loadError = ref('')
 const moduleOff = ref(false)
 const extensionsList = ref([])
 const recordings = ref([])
+const storage = ref(null) // { used_bytes, limit_bytes }; -1 = no limit
 
 const blankFilters = () => ({ dateRange: '', direction: '', extension: '', minDuration: 0 })
 const filters = ref(blankFilters())
@@ -276,6 +279,7 @@ const loadRecordings = async () => {
   moduleOff.value = false
   try {
     const response = await callRecordingsAPI.list()
+    storage.value = response._meta?.storage || null
     recordings.value = (Array.isArray(response.data) ? response.data : []).map(formatRecording)
   } catch (err) {
     recordings.value = []
@@ -305,7 +309,15 @@ onMounted(() => {
 // Stats
 const isToday = (d) => d.toDateString() === new Date().toDateString()
 const todayCount = computed(() => recordings.value.filter(r => isToday(r.startedAt)).length)
-const storageUsed = computed(() => fmtSize(recordings.value.reduce((sum, r) => sum + r.bytes, 0)))
+const storageLimit = computed(() => storage.value?.limit_bytes ?? -1)
+const storageUsed = computed(() => fmtSize(storage.value ? storage.value.used_bytes : recordings.value.reduce((sum, r) => sum + r.bytes, 0)))
+const storageLabel = computed(() => storageLimit.value < 0 ? 'Storage Used' : `Used of ${fmtSize(storageLimit.value).replace('.0 ', ' ')}`)
+const storageFull = computed(() => storageLimit.value >= 0 && storage.value.used_bytes >= storageLimit.value)
+const storageNote = computed(() => {
+  if (storageFull.value) return 'Recording storage is full, so new calls aren’t being recorded. Delete recordings you don’t need, or ask your provider for more storage.'
+  if (storageLimit.value > 0 && storage.value.used_bytes >= storageLimit.value * 0.8) return `Recording storage is ${Math.floor(storage.value.used_bytes * 100 / storageLimit.value)}% full. When it’s full, new calls won’t be recorded.`
+  return ''
+})
 const avgDuration = computed(() => {
   const n = recordings.value.length
   return n ? fmtDuration(recordings.value.reduce((sum, r) => sum + r.seconds, 0) / n) : '—'
@@ -532,6 +544,8 @@ const exportRecordings = () => {
 .btn-secondary.active { border-color: var(--primary-color); color: var(--primary-color); }
 .btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-link { align-self: flex-end; background: none; border: none; color: var(--primary-color); cursor: pointer; font-size: 13px; padding: 8px 0; }
+.storage-note { margin-bottom: 16px; padding: 10px 14px; border-radius: 6px; font-size: 13px; background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
+.storage-note.full { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
 .empty-cell { text-align: center; color: var(--text-muted); padding: 32px 16px !important; cursor: default; }
 .notice { padding: 12px 16px; margin-bottom: 16px; border-radius: var(--radius-md); background: #fef2f2; color: #b91c1c; font-size: 13px; border: 1px solid #fecaca; }
 .notice.warn { background: #fffbeb; color: #92400e; border-color: #fde68a; }

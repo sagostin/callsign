@@ -71,6 +71,11 @@ func planRecording(db *gorm.DB, r recordingRequest) (*models.CallRecording, erro
 	if existing > 0 {
 		return nil, nil
 	}
+	if models.RecordingStorageFull(db, r.TenantID) {
+		log.WithFields(log.Fields{"uuid": r.CallUUID, "tenant": r.TenantID}).Warn("Recording: not recorded, the tenant's storage is full")
+		models.LogCallStep(db, r.TenantID, r.CallUUID, models.StepRecording, "Not recorded: recording storage is full", "")
+		return nil, nil
+	}
 
 	now := r.Now
 	if now.IsZero() {

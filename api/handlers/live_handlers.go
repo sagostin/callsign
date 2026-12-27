@@ -61,6 +61,8 @@ func recordingFailed(err error) (status int, code string) {
 	switch {
 	case errors.Is(err, esl.ErrRecordingOff):
 		return http.StatusForbidden, "module_disabled"
+	case errors.Is(err, esl.ErrRecordingFull):
+		return http.StatusForbidden, "storage_full"
 	case errors.Is(err, esl.ErrAlreadyRecorded):
 		return http.StatusConflict, "already_recorded"
 	case errors.Is(err, esl.ErrNotRecordable):

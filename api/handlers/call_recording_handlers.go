@@ -95,7 +95,13 @@ func (h *Handler) listCallRecordings(c *fiber.Ctx) error {
 	if err := q.Order("start_time DESC").Limit(limit).Find(&recs).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch recordings"})
 	}
-	return c.JSON(fiber.Map{"data": recs, "transcription": transcription.RecordingAvailability(h.DB, middleware.GetTenantID(c))})
+	out := fiber.Map{"data": recs, "transcription": transcription.RecordingAvailability(h.DB, middleware.GetTenantID(c))}
+	if middleware.GetRole(c) != models.RoleUser {
+		if s, err := models.RecordingStorageOf(h.DB, middleware.GetTenantID(c)); err == nil {
+			out["storage"] = s
+		}
+	}
+	return c.JSON(out)
 }
 
 func (h *Handler) getCallRecording(c *fiber.Ctx) error {

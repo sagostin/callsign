@@ -95,6 +95,24 @@ func (h *Handler) GetTenant(c *fiber.Ctx) error {
 	return c.JSON(tenant)
 }
 
+// mergeSettings puts the settings sent over the stored ones. The tenant form
+// sends only those it has, and the rest (the tenant's mail server and caller
+// ID, say) must stay.
+func mergeSettings(stored, sent string) (string, error) {
+	all := map[string]interface{}{}
+	_ = json.Unmarshal([]byte(stored), &all)
+	if strings.TrimSpace(sent) != "" {
+		if err := json.Unmarshal([]byte(sent), &all); err != nil {
+			return "", err
+		}
+	}
+	if all == nil { // "null" was sent
+		return stored, nil
+	}
+	out, err := json.Marshal(all)
+	return string(out), err
+}
+
 func (h *Handler) UpdateTenant(c *fiber.Ctx) error {
 	id, err := strconv.Atoi(c.Params("id"))
 	if err != nil {
@@ -108,10 +126,17 @@ func (h *Handler) UpdateTenant(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Tenant not found"})
 	}
 
+	stored := tenant.Settings
 	if err := bindRecord(c, &tenant); err != nil {
 		h.logWarn("TENANT", "UpdateTenant: invalid request payload", h.reqFields(c, map[string]interface{}{"error": err.Error(), "tenant_id": id}))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
+
+	merged, err := mergeSettings(stored, tenant.Settings)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid settings"})
+	}
+	tenant.Settings = merged
 
 	tenant.ID = uint(id)
 	oldDomain, oldEnabled := "", false

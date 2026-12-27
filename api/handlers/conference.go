@@ -133,7 +133,7 @@ func (h *ConferenceHandler) GetLiveConference(c *fiber.Ctx) error {
 func liveError(c *fiber.Ctx, err error) error {
 	msg, code := err.Error(), http.StatusInternalServerError
 	switch {
-	case errors.Is(err, esl.ErrRecordingOff):
+	case errors.Is(err, esl.ErrRecordingOff), errors.Is(err, esl.ErrRecordingFull):
 		code = http.StatusForbidden
 	case errors.Is(err, conference.ErrAlreadyRecording):
 		msg, code = "This conference is already being recorded", http.StatusConflict

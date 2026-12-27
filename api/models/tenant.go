@@ -57,6 +57,10 @@ type Tenant struct {
 	// Settings stored as JSON
 	Settings string `json:"settings" gorm:"type:jsonb;default:'{}'"`
 
+	// RecordingAlert is how full, in percent, its admins were last told the
+	// recording storage is (services/recordingstorage).
+	RecordingAlert int `json:"-" gorm:"default:0"`
+
 	// Associated users (not loaded by default)
 	Users []User `json:"-" gorm:"foreignKey:TenantID"`
 }
@@ -138,7 +142,7 @@ type TenantProfile struct {
 
 	// Call recording settings
 	RecordingEnabled bool `json:"recording_enabled" gorm:"default:true"`
-	RecordingStorage int  `json:"recording_storage_gb" gorm:"default:10"` // GB
+	RecordingStorage int  `json:"recording_storage_gb" gorm:"default:10"` // GB; 0 or less is no limit (RecordingStorageOf)
 
 	// Feature flags
 	FaxEnabled           bool `json:"fax_enabled" gorm:"default:true"`

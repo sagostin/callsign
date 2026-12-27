@@ -117,7 +117,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		return
 	}
 
-	if (conf.RecordConference || room.Recording) && models.ModuleEnabled(db, conf.TenantID, models.ModuleRecording) &&
+	if (room.Recording || conf.RecordConference && models.CanRecord(db, conf.TenantID)) && models.ModuleEnabled(db, conf.TenantID, models.ModuleRecording) &&
 		models.AnnounceRecordings(db, conf.TenantID) {
 		conn.Execute("playback", esl.RecordingStartedPrompt, true)
 	}

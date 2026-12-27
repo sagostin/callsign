@@ -203,6 +203,9 @@ func (s *Service) startRecording(room, trigger string) error {
 	if !models.ModuleEnabled(s.db, session.TenantID, models.ModuleRecording) {
 		return esl.ErrRecordingOff
 	}
+	if models.RecordingStorageFull(s.db, session.TenantID) {
+		return esl.ErrRecordingFull
+	}
 	var rec models.CallRecording
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var conf models.Conference

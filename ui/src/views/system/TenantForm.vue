@@ -316,7 +316,7 @@
           <div class="setting-row">
             <div class="setting-info">
               <h4>Recording Storage (GB)</h4>
-              <p>Maximum storage for call recordings.</p>
+              <p>When full, new calls aren't recorded; nothing is deleted. Empty uses the plan's, -1 is no limit.</p>
             </div>
             <input v-model.number="form.settings.recording_storage_gb" type="number" class="input-field" style="width: 100px" placeholder="From profile">
           </div>

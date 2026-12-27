@@ -200,3 +200,25 @@ func TestDumpAnswered(t *testing.T) {
 }
 
 func boolp(b bool) *bool { return &b }
+
+func TestPlanRecordingStorageFull(t *testing.T) {
+	db := recordingDB(t)
+	// The step for the call's history is stored in the background; each
+	// connection to this database would be a new, empty one.
+	conn, _ := db.DB()
+	conn.SetMaxOpenConns(1)
+	db.AutoMigrate(&models.CallEvent{})
+	plan := models.TenantProfile{Name: "Small", RecordingStorage: 1}
+	db.Create(&plan)
+	tenant := models.Tenant{Name: "Acme", Domain: "acme.test", ProfileID: &plan.ID}
+	db.Create(&tenant)
+	req := recordingRequest{TenantID: tenant.ID, Domain: "acme.test", CallUUID: "new", RecordSession: true}
+	db.Create(&models.CallRecording{TenantID: tenant.ID, CallUUID: "old", FileSize: 1 << 30})
+	if rec, err := planRecording(db, req); rec != nil || err != nil {
+		t.Fatalf("full, but got %v, %v", rec, err)
+	}
+	db.Model(&plan).Update("recording_storage", 2)
+	if rec, err := planRecording(db, req); rec == nil || err != nil {
+		t.Fatalf("has room, but got %v, %v", rec, err)
+	}
+}
