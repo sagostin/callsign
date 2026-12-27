@@ -353,10 +353,8 @@ func (h *FSHandler) buildConferenceConfig() string {
 		b.WriteString(`          <param name="moderator-controls" value="moderator"/>`)
 		b.WriteString("\n")
 
-		if conf.MaxMembers > 0 {
-			b.WriteString(fmt.Sprintf(`          <param name="max-members" value="%d"/>`, conf.MaxMembers))
-			b.WriteString("\n")
-		}
+		// No max-members: rooms share a profile by name, and the switch would
+		// turn moderators away too. The conference module applies each room's.
 
 		if conf.MuteOnJoin {
 			b.WriteString(`          <param name="mute" value="true"/>`)

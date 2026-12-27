@@ -307,7 +307,8 @@ const loadConferences = async () => {
       const liveRes = await conferencesAPI.listLive()
       const liveData = liveRes.data || []
       for (const live of liveData) {
-        const match = conferences.value.find(c => c.name === live.name || c.extension === live.name)
+        // Live rooms are named "<tenant domain>-<extension>".
+        const match = conferences.value.find(c => c.extension && live.name?.endsWith(`-${c.extension}`))
         if (match) {
           match.status = 'active'
           match.participants = live.member_count || 0
