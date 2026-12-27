@@ -498,6 +498,9 @@ export const voicemailAPI = {
     updateOnCall: (ext, data) => api.put(`/voicemail/boxes/${ext}/on-call`, data),
     listOnCallAlerts: () => api.get('/voicemail/on-call/alerts'),
     stopOnCallAlert: (id) => api.post(`/voicemail/on-call/alerts/${id}/stop`),
+    // How the emails about messages went
+    listEmails: () => api.get('/voicemail/emails'),
+    retryEmail: (id) => api.post(`/voicemail/emails/${id}/retry`),
     // Messages
     listMessages: (ext) => api.get(`/voicemail/boxes/${ext}/messages`),
     getMessage: (id) => api.get(`/voicemail/messages/${id}`),

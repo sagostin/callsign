@@ -6,6 +6,7 @@ import (
 	"callsign/services/esl/route"
 	"callsign/services/oncall"
 	"callsign/services/transcription"
+	"callsign/services/vmemail"
 	"crypto/subtle"
 	"fmt"
 	"os"
@@ -287,75 +288,17 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 		})
 	}
 
-	// Send email notification with .wav attachment (async), through the
-	// global SMTP server, else the tenant's own if it enabled one.
-	go func() {
-		if !set.EmailNotify {
-			return
-		}
-		var tenant models.Tenant
-		db.Select("settings").First(&tenant, box.TenantID)
-		mailer := manager.Email.ForTenant(tenant.Settings)
-		if mailer == nil {
-			return
-		}
-		// The mailbox's own "email to" address (set from the extension's
-		// voicemail settings), else the email of the user linked to the
-		// extension.
-		emailAddr := box.Email
-		if emailAddr == "" {
-			var ext models.Extension
-			if err := db.Where("extension = ? AND tenant_id = ?", box.Extension, box.TenantID).First(&ext).Error; err == nil && ext.UserID != nil {
-				var user models.User
-				if err := db.First(&user, *ext.UserID).Error; err == nil {
-					emailAddr = user.Email
-				}
-			}
-		}
-		if emailAddr == "" {
-			return
-		}
-		attach := ""
-		if set.EmailAttach {
-			attach = recordPath
-		}
-		note := "Listen to it from your phone or the portal."
-		if attach != "" {
-			note = "The recording is attached to this email."
-		}
-		// Wait a little for the transcript, so the email can carry it.
-		transcript, summary, urgent := "", "", ""
-		if trJob != nil && trJob.State == models.AIJobQueued {
-			wait := time.Duration(models.TranscriptionSettingsFor(db, box.TenantID).EmailWaitSecs) * time.Second
-			if m := transcription.WaitVoicemail(db, message.ID, wait); m != nil {
-				transcript = models.TranscriptEmailBlock(m)
-				summary, urgent = models.SummaryEmailBlock(db, m), models.UrgentEmailPrefix(db, m)
-			}
-		}
-		subject, body := models.RenderEmail(db, box.TenantID, models.EmailVoicemail, map[string]string{
-			"mailbox":          box.Extension,
-			"mailbox_name":     boxName,
-			"caller_name":      callerName,
-			"caller_number":    callerID,
-			"duration":         models.FormatDuration(duration),
-			"duration_seconds": strconv.Itoa(duration),
-			"attachment_note":  note,
-			"transcript":       transcript,
-			"summary":          summary,
-			"urgent":           urgent,
-		})
-		err := mailer.Send(emailAddr, subject, body, attach)
-		// "Delete after emailing" only when the recording went with the
-		// email, so a message is never lost.
-		if err == nil && set.DeleteAfterEmail && set.EmailAttach && message.ID != 0 && !oncall.HoldDelete(db, message.ID) {
-			if db.Delete(&models.VoicemailMessage{}, message.ID).Error == nil {
-				models.DeleteSummaries(db, models.AISourceVoicemail, message.ID)
-				models.RemoveVoicemailFileIfUnused(db, recordPath)
+	// Email it in the background. The transcript gets a little time to go
+	// along.
+	if message.ID != 0 {
+		go func() {
+			wait := trJob != nil && trJob.State == models.AIJobQueued
+			if deleted, _ := vmemail.Send(db, manager.Email, box, message, wait); deleted {
 				s.syncBox(manager, box, domain)
 				logger.Info("Voicemail emailed and deleted")
 			}
-		}
-	}()
+		}()
+	}
 
 	// Thank the caller
 	conn.Execute("playback", "voicemail/vm-goodbye.wav", true)

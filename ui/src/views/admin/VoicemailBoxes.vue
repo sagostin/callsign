@@ -3,7 +3,7 @@
     <div class="view-header">
       <div class="header-content">
         <h2>Voicemail Manager</h2>
-        <p class="text-muted text-sm">Manage voicemail boxes, quotas, delivery status, and authentication.</p>
+        <p class="text-muted text-sm">Mailboxes, who is told about new messages, and the emails they send.</p>
       </div>
       <div class="header-actions">
         <button class="btn-secondary" @click="openSettings">
@@ -28,23 +28,23 @@
         <div class="stat-icon messages"><MailIcon class="icon" /></div>
         <div class="stat-info">
           <span class="stat-value">{{ totalMessages }}</span>
-          <span class="stat-label">Total Messages</span>
+          <span class="stat-label">Messages{{ emailInfo.stored_bytes ? `, ${size(emailInfo.stored_bytes)}` : '' }}</span>
         </div>
       </div>
       <div class="stat-card">
         <div class="stat-icon delivered"><CheckCircleIcon class="icon" /></div>
         <div class="stat-info">
-          <span class="stat-value">{{ deliveredCount }}</span>
-          <span class="stat-label">Delivered Today</span>
+          <span class="stat-value">{{ emailInfo.sent_today ?? '–' }}</span>
+          <span class="stat-label">Emailed Today</span>
         </div>
       </div>
-      <div class="stat-card clickable" @click="activeTab = 'attempts'">
+      <button type="button" class="stat-card clickable" @click="activeTab = 'emails'">
         <div class="stat-icon failed"><AlertCircleIcon class="icon" /></div>
         <div class="stat-info">
-          <span class="stat-value">{{ failedCount }}</span>
-          <span class="stat-label">Failed Deliveries</span>
+          <span class="stat-value">{{ emailInfo.failed_week ?? '–' }}</span>
+          <span class="stat-label">Emails Failed This Week</span>
         </div>
-      </div>
+      </button>
     </div>
 
     <!-- Tabs -->
@@ -55,12 +55,9 @@
       <button class="tab" :class="{ active: activeTab === 'oncall' }" @click="activeTab = 'oncall'">
         <BellRingIcon class="tab-icon" /> On-call Alerts
       </button>
-      <button class="tab" :class="{ active: activeTab === 'attempts' }" @click="activeTab = 'attempts'">
-        <SendIcon class="tab-icon" /> Delivery Attempts
-        <span class="tab-badge" v-if="failedCount > 0">{{ failedCount }}</span>
-      </button>
-      <button class="tab" :class="{ active: activeTab === 'status' }" @click="activeTab = 'status'">
-        <ActivityIcon class="tab-icon" /> System Status
+      <button class="tab" :class="{ active: activeTab === 'emails' }" @click="activeTab = 'emails'">
+        <SendIcon class="tab-icon" /> Emails
+        <span class="tab-badge" v-if="emailInfo.failed_week">{{ emailInfo.failed_week }}</span>
       </button>
     </div>
 
@@ -109,7 +106,6 @@
               <td class="actions-cell">
                 <button class="action-btn" @click="editBox(box)" title="Edit"><EditIcon class="icon-sm" /></button>
                 <button class="action-btn" @click="onCallBox = box" title="On-call list" :aria-label="`On-call list for mailbox ${box.ext}`"><BellRingIcon class="icon-sm" /></button>
-                <button class="action-btn" @click="viewMessages(box)" title="View Messages"><MailIcon class="icon-sm" /></button>
                 <button class="action-btn danger" @click="deleteBox(box)" title="Delete"><TrashIcon class="icon-sm" /></button>
               </td>
             </tr>
@@ -126,144 +122,9 @@
       <OnCallAlerts />
     </div>
 
-    <!-- DELIVERY ATTEMPTS TAB -->
-    <div class="tab-content" v-else-if="activeTab === 'attempts'">
-      <div class="filter-bar">
-        <select v-model="attemptFilter" class="filter-select">
-          <option value="">All Attempts</option>
-          <option value="delivered">Delivered</option>
-          <option value="pending">Pending</option>
-          <option value="failed">Failed</option>
-        </select>
-        <select v-model="attemptDateFilter" class="filter-select">
-          <option value="today">Today</option>
-          <option value="week">This Week</option>
-          <option value="month">This Month</option>
-        </select>
-        <button class="btn-secondary" @click="retryFailed" :disabled="failedCount === 0">
-          <RefreshCwIcon class="btn-icon" /> Retry Failed
-        </button>
-      </div>
-
-      <div class="attempts-list">
-        <div 
-          class="attempt-item" 
-          v-for="attempt in filteredAttempts" 
-          :key="attempt.id"
-          :class="attempt.status"
-        >
-          <div class="attempt-icon" :class="attempt.status">
-            <CheckCircleIcon v-if="attempt.status === 'delivered'" class="icon-sm" />
-            <ClockIcon v-else-if="attempt.status === 'pending'" class="icon-sm" />
-            <XCircleIcon v-else class="icon-sm" />
-          </div>
-          <div class="attempt-main">
-            <div class="attempt-header">
-              <span class="attempt-mailbox">Mailbox {{ attempt.mailbox }}</span>
-              <span class="attempt-type">{{ attempt.type }}</span>
-            </div>
-            <div class="attempt-details">
-              <span>To: {{ attempt.destination }}</span>
-              <span class="attempt-time">{{ attempt.time }}</span>
-            </div>
-            <div class="attempt-error" v-if="attempt.error">
-              <AlertCircleIcon class="error-icon" /> {{ attempt.error }}
-            </div>
-          </div>
-          <div class="attempt-actions">
-            <button class="btn-link" @click="viewAttemptDetails(attempt)">Details</button>
-            <button class="btn-link" @click="retryAttempt(attempt)" v-if="attempt.status === 'failed'">Retry</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- SYSTEM STATUS TAB -->
-    <div class="tab-content" v-else-if="activeTab === 'status'">
-      <div class="status-grid">
-        <div class="status-card">
-          <div class="status-header">
-            <h4>Email Delivery</h4>
-            <span class="status-indicator online"></span>
-          </div>
-          <div class="status-details">
-            <div class="status-row">
-              <span>SMTP Server</span>
-              <span class="mono">smtp.mailserver.com:587</span>
-            </div>
-            <div class="status-row">
-              <span>Connection</span>
-              <span class="status-good">Connected (TLS)</span>
-            </div>
-            <div class="status-row">
-              <span>Last Delivery</span>
-              <span>2 minutes ago</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="status-card">
-          <div class="status-header">
-            <h4>Storage</h4>
-            <span class="status-indicator online"></span>
-          </div>
-          <div class="status-details">
-            <div class="storage-bar">
-              <div class="storage-fill" style="width: 35%"></div>
-            </div>
-            <div class="status-row">
-              <span>Used</span>
-              <span>3.5 GB / 10 GB</span>
-            </div>
-            <div class="status-row">
-              <span>Messages</span>
-              <span>{{ totalMessages }} total</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="status-card">
-          <div class="status-header">
-            <h4>Transcription Service</h4>
-            <span class="status-indicator online"></span>
-          </div>
-          <div class="status-details">
-            <div class="status-row">
-              <span>Provider</span>
-              <span>Google Cloud Speech</span>
-            </div>
-            <div class="status-row">
-              <span>Transcriptions Today</span>
-              <span>47</span>
-            </div>
-            <div class="status-row">
-              <span>Avg. Processing Time</span>
-              <span>2.3 seconds</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="status-card">
-          <div class="status-header">
-            <h4>MWI (Message Waiting)</h4>
-            <span class="status-indicator online"></span>
-          </div>
-          <div class="status-details">
-            <div class="status-row">
-              <span>Protocol</span>
-              <span>SIP NOTIFY</span>
-            </div>
-            <div class="status-row">
-              <span>Active Subscriptions</span>
-              <span>24</span>
-            </div>
-            <div class="status-row">
-              <span>Last Update</span>
-              <span>Just now</span>
-            </div>
-          </div>
-        </div>
-      </div>
+    <!-- EMAILS TAB -->
+    <div class="tab-content" v-else-if="activeTab === 'emails'">
+      <VoicemailEmails :emails="emails" :info="emailInfo" :load-error="emailError" @reload="reloadEmails" />
     </div>
 
     <!-- SETTINGS MODAL -->
@@ -346,14 +207,14 @@
 import { ref, computed, onMounted, inject } from 'vue'
 import {
   Inbox as InboxIcon, Mail as MailIcon, CheckCircle as CheckCircleIcon, 
-  AlertCircle as AlertCircleIcon, Send as SendIcon, Activity as ActivityIcon,
+  AlertCircle as AlertCircleIcon, Send as SendIcon,
   Search as SearchIcon, Edit as EditIcon, Trash2 as TrashIcon, X as XIcon,
-  Settings as SettingsIcon, Plus as PlusIcon, RefreshCw as RefreshCwIcon,
-  Clock as ClockIcon, XCircle as XCircleIcon, BellRing as BellRingIcon
+  Settings as SettingsIcon, Plus as PlusIcon, BellRing as BellRingIcon
 } from 'lucide-vue-next'
 import { voicemailAPI, tenantSettingsAPI } from '@/services/api'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
 import OnCallList from '@/components/voicemail/OnCallList.vue'
+import VoicemailEmails from '@/components/voicemail/VoicemailEmails.vue'
 import OnCallAlerts from '@/components/voicemail/OnCallAlerts.vue'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'
 
@@ -363,8 +224,6 @@ const isLoading = ref(false)
 const activeTab = ref('boxes')
 const searchQuery = ref('')
 const typeFilter = ref('')
-const attemptFilter = ref('')
-const attemptDateFilter = ref('today')
 const showSettingsModal = ref(false)
 const showAddModal = ref(false)
 const editingBox = ref(null)
@@ -396,11 +255,29 @@ const inheritedFor = (box) => box?.inherited || tenantInherited.value
 const boxForm = ref(emptyBoxForm())
 
 const boxes = ref([])
-const deliveryAttempts = ref([])
+const emails = ref(null) // null until loaded
+const emailInfo = ref({})
+const emailError = ref('')
 
 onMounted(async () => {
+  fetchEmails()
   await fetchVoicemailBoxes()
 })
+
+async function fetchEmails() {
+  try {
+    const res = await voicemailAPI.listEmails()
+    emails.value = res.data || []
+    emailInfo.value = res._meta || {}
+    emailError.value = ''
+  } catch (error) {
+    emailError.value = error.message || "The emails couldn't be loaded."
+  }
+}
+// An email sent again can take its message with it ("delete after emailing").
+const reloadEmails = () => Promise.all([fetchEmails(), fetchVoicemailBoxes()])
+
+const size = (b) => (b >= 2 ** 30 ? `${(b / 2 ** 30).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 2 ** 20))} MB`)
 
 async function fetchVoicemailBoxes() {
   isLoading.value = true
@@ -441,8 +318,6 @@ async function fetchVoicemailBoxes() {
 }
 
 const totalMessages = computed(() => boxes.value.reduce((sum, b) => sum + b.count, 0))
-const deliveredCount = computed(() => deliveryAttempts.value.filter(a => a.status === 'delivered').length)
-const failedCount = computed(() => deliveryAttempts.value.filter(a => a.status === 'failed').length)
 
 const filteredBoxes = computed(() => {
   return boxes.value.filter(box => {
@@ -454,10 +329,6 @@ const filteredBoxes = computed(() => {
   })
 })
 
-const filteredAttempts = computed(() => {
-  return deliveryAttempts.value.filter(a => !attemptFilter.value || a.status === attemptFilter.value)
-})
-
 const editBox = (box) => {
   editingBox.value = box
   boxForm.value = {
@@ -467,8 +338,6 @@ const editBox = (box) => {
   }
   showAddModal.value = true
 }
-
-const viewMessages = (box) => toast?.info(`Viewing messages for ${box.ext}`)
 
 const deleteBox = async (box) => {
   if (confirm(`Delete voicemail box ${box.ext}?`)) {
@@ -523,10 +392,6 @@ const closeModal = () => {
   boxForm.value = emptyBoxForm()
 }
 
-
-const retryFailed = () => toast?.info('Retrying failed deliveries...')
-const retryAttempt = (attempt) => toast?.info(`Retrying delivery to ${attempt.destination}`)
-const viewAttemptDetails = (attempt) => toast?.info(`Attempt ID: ${attempt.id}, Status: ${attempt.status}`)
 </script>
 
 <style scoped>
@@ -539,7 +404,7 @@ const viewAttemptDetails = (attempt) => toast?.info(`Attempt ID: ${attempt.id}, 
 /* Stats */
 .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: var(--spacing-lg); }
 .stat-card { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; display: flex; align-items: center; gap: 12px; }
-.stat-card.clickable { cursor: pointer; transition: all 0.15s; }
+.stat-card.clickable { cursor: pointer; font: inherit; text-align: left; color: inherit; transition: all 0.15s; }
 .stat-card.clickable:hover { border-color: var(--primary-color); }
 .stat-icon { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
 .stat-icon .icon { width: 20px; height: 20px; }
@@ -599,45 +464,6 @@ const viewAttemptDetails = (attempt) => toast?.info(`Attempt ID: ${attempt.id}, 
 .action-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
 .action-btn.danger:hover { border-color: #ef4444; color: #ef4444; }
 
-/* Attempts List */
-.attempts-list { display: flex; flex-direction: column; gap: 8px; }
-.attempt-item { display: flex; align-items: flex-start; gap: 12px; padding: 14px; background: var(--bg-app); border-radius: var(--radius-sm); border-left: 3px solid transparent; }
-.attempt-item.delivered { border-left-color: #22c55e; }
-.attempt-item.pending { border-left-color: #f59e0b; }
-.attempt-item.failed { border-left-color: #ef4444; background: #fef2f2; }
-
-.attempt-icon { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
-.attempt-icon.delivered { background: #dcfce7; color: #16a34a; }
-.attempt-icon.pending { background: #fef3c7; color: #b45309; }
-.attempt-icon.failed { background: #fee2e2; color: #dc2626; }
-
-.attempt-main { flex: 1; }
-.attempt-header { display: flex; gap: 12px; margin-bottom: 4px; }
-.attempt-mailbox { font-weight: 600; }
-.attempt-type { font-size: 11px; color: var(--text-muted); background: white; padding: 2px 8px; border-radius: 4px; }
-.attempt-details { font-size: 12px; color: var(--text-muted); display: flex; gap: 16px; }
-.attempt-error { margin-top: 8px; font-size: 12px; color: #dc2626; display: flex; align-items: center; gap: 6px; }
-.error-icon { width: 14px; height: 14px; }
-
-.attempt-actions { display: flex; gap: 8px; }
-
-/* Status Grid */
-.status-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
-.status-card { background: var(--bg-app); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; }
-.status-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-.status-header h4 { margin: 0; font-size: 14px; }
-.status-indicator { width: 10px; height: 10px; border-radius: 50%; }
-.status-indicator.online { background: #22c55e; }
-.status-indicator.offline { background: #ef4444; }
-
-.status-details { display: flex; flex-direction: column; gap: 8px; }
-.status-row { display: flex; justify-content: space-between; font-size: 12px; }
-.status-row span:first-child { color: var(--text-muted); }
-.status-good { color: #16a34a; font-weight: 600; }
-
-.storage-bar { height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden; margin-bottom: 12px; }
-.storage-fill { height: 100%; background: var(--primary-color); }
-
 /* Settings Section */
 .settings-section { margin-bottom: 24px; }
 .settings-section h4 { margin: 0 0 12px; font-size: 14px; padding-bottom: 8px; border-bottom: 1px solid var(--border-color); }
@@ -661,7 +487,6 @@ const viewAttemptDetails = (attempt) => toast?.info(`Attempt ID: ${attempt.id}, 
 .btn-primary { display: flex; align-items: center; gap: 6px; background-color: var(--primary-color); color: white; border: none; padding: 10px 20px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; }
 .btn-secondary { display: flex; align-items: center; gap: 6px; background: white; border: 1px solid var(--border-color); padding: 10px 16px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; }
 .btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-weight: 600; cursor: pointer; font-size: 12px; }
 .btn-icon { width: 16px; height: 16px; }
 
 .icon-sm { width: 16px; height: 16px; }
@@ -669,7 +494,6 @@ const viewAttemptDetails = (attempt) => toast?.info(`Attempt ID: ${attempt.id}, 
 
 @media (max-width: 768px) {
   .stats-row { grid-template-columns: repeat(2, 1fr); }
-  .status-grid { grid-template-columns: 1fr; }
 }
 .modal-card.modal-wide { max-width: 680px; }
 .settings-intro { font-size: 13px; color: var(--text-muted); margin: 0 0 16px; }
