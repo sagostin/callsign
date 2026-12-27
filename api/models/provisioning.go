@@ -148,6 +148,7 @@ func DeprovisionTenant(db *gorm.DB, tenantID uint) error {
 			{"destinations", &Destination{}},
 			{"call_blocks", &CallBlock{}},
 			// --- Voicemail ---
+			{"voicemail_emails", &VoicemailEmail{}},
 			{"on_call_alerts", &OnCallAlert{}},
 			{"on_call_lists", &OnCallList{}},
 			{"voicemail_messages", &VoicemailMessage{}},

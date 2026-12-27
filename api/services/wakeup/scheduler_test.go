@@ -48,6 +48,9 @@ func setup(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Calls run side by side, and shared in-memory tables lock.
+	sql, _ := db.DB()
+	sql.SetMaxOpenConns(1)
 	if err := db.AutoMigrate(&models.Tenant{}, &models.WakeupCall{}, &models.Extension{}, &models.Connector{},
 		&models.EventSubscription{}, &models.EventOutbox{}, &models.EventDelivery{}); err != nil {
 		t.Fatal(err)
