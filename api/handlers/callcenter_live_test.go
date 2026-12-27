@@ -24,6 +24,7 @@ type fakeCallcenter struct {
 	queues map[string]bool
 	tiers  map[string]string // queue|agent → level|position
 	agents map[string]string // name → status
+	set    map[string]string // "setting agent" → value
 	broken string            // commands with this in them fail
 }
 
@@ -89,6 +90,11 @@ func (f *fakeCallcenter) answer(cmd string) string {
 			return "-ERR Agent not found!\n"
 		}
 		f.agents[a[1]] = a[2]
+	case verb == "agent set" && a[0] != "contact":
+		if f.set == nil {
+			f.set = map[string]string{}
+		}
+		f.set[a[0]+" "+a[1]] = a[2]
 	case verb == "queue count" && a[0] == "agents":
 		n := 0
 		for k := range f.tiers {
@@ -270,4 +276,47 @@ func TestPauseReachesSwitchAndEveryQueue(t *testing.T) {
 	// Nor when it can't be reached.
 	h.ESLManager.Client.Close()
 	check("pause", 503, models.AgentStatusAvailable)
+}
+
+// Queues' wrap-up time and delays never reached their agents.
+func TestAgentsGetTheirQueuesDelays(t *testing.T) {
+	f := newRGQFixture(t)
+	const agent = "1001@one.test"
+	sw := &fakeCallcenter{queues: map[string]bool{}, tiers: map[string]string{}, agents: map[string]string{}}
+	h := &Handler{DB: f.db, ESLManager: sw.connect(t)}
+	want := func(when, wrap, noAnswer, missed string) {
+		t.Helper()
+		sw.mu.Lock()
+		defer sw.mu.Unlock()
+		for name, v := range map[string]string{"wrap_up_time": wrap, "no_answer_delay_time": noAnswer, "reject_delay_time": "60", "busy_delay_time": "60", "max_no_answer": missed} {
+			if got := sw.set[name+" "+agent]; got != v {
+				t.Errorf("%s: %s is %q, want %q", when, name, got, v)
+			}
+		}
+	}
+	agents := fmt.Sprintf(`"agents":[{"extension_id":%d}]`, f.ext["1001"])
+	var a, b models.Queue
+	f.do(t, "POST", "/queues", `{"name":"Sales","extension":"600",`+agents+`}`, 201, &a)
+	h.syncQueueLive(1, a.ID, "")
+	want("defaults", "10", "60", "3")
+
+	f.do(t, "PUT", fmt.Sprintf("/queues/%d", a.ID), `{"wrap_up_time":0,"no_answer_delay_time":5,"max_no_answer":0}`, 200, nil)
+	h.syncQueueLive(1, a.ID, "Sales")
+	want("zeros", "0", "5", "0")
+
+	// In two queues: the longest delay, and the lowest limit that is one.
+	f.do(t, "POST", "/queues", `{"name":"Support","extension":"601","wrap_up_time":30,"no_answer_delay_time":0,"max_no_answer":4,`+agents+`}`, 201, &b)
+	if b.NoAnswerDelayTime != 0 {
+		t.Errorf("a new queue's 0 was saved as %d", b.NoAnswerDelayTime)
+	}
+	h.syncQueueLive(1, b.ID, "")
+	want("two queues", "30", "5", "4")
+
+	f.do(t, "PUT", fmt.Sprintf("/queues/%d", b.ID), `{"enabled":false}`, 200, nil)
+	h.syncQueueLive(1, b.ID, "Support")
+	want("second queue off", "0", "5", "0")
+
+	for _, bad := range []string{`{"wrap_up_time":-1}`, `{"wrap_up_time":3601}`, `{"max_no_answer":101}`} {
+		f.do(t, "PUT", fmt.Sprintf("/queues/%d", a.ID), bad, 400, nil)
+	}
 }

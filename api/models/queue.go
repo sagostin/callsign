@@ -69,11 +69,13 @@ type Queue struct {
 	MaxWaitTimeNoAgent            int `json:"max_wait_time_no_agent" gorm:"default:90"`
 	MaxWaitTimeNoAgentTimeReached int `json:"max_wait_time_no_agent_time_reached" gorm:"default:0"`
 
-	// Agent settings
+	// How long agents aren't offered another call, in seconds. FreeSWITCH
+	// has one set per agent: see AgentTimings.
 	WrapUpTime        int `json:"wrap_up_time" gorm:"default:10"`      // Seconds after call
 	RejectDelayTime   int `json:"reject_delay_time" gorm:"default:60"` // After reject
 	BusyDelayTime     int `json:"busy_delay_time" gorm:"default:60"`   // After busy
 	NoAnswerDelayTime int `json:"no_answer_delay_time" gorm:"default:60"`
+	MaxNoAnswer       int `json:"max_no_answer" gorm:"default:3"` // missed in a row before they go on break; 0 = never
 
 	// Announcements
 	AnnounceSound     string `json:"announce_sound"`     // Periodic announcement
@@ -133,11 +135,6 @@ type QueueAgent struct {
 	Status        AgentStatus `json:"status" gorm:"default:'Logged Out'"`
 	State         AgentState  `json:"state" gorm:"default:'Idle'"`
 	LastBridgeEnd *time.Time  `json:"last_bridge_end,omitempty"`
-
-	// Settings
-	MaxNoAnswer       int `json:"max_no_answer" gorm:"default:3"`
-	WrapUpTime        int `json:"wrap_up_time"` // Override queue setting
-	NoAnswerDelayTime int `json:"no_answer_delay_time"`
 }
 
 // SwitchLevel is the agent's tier level as mod_callcenter numbers it.

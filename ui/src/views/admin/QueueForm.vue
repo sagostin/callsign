@@ -71,6 +71,25 @@
       <div v-else class="form-repeat-empty">No agents yet. Callers wait until "Max wait with no agents", then go to the failover destination.</div>
     </FormSection>
 
+    <FormSection title="Between calls" description="How long agents get before their next call. An agent in several queues gets the longest of each time, and the lowest missed call limit.">
+      <FormField label="Wrap-up after a call (seconds)" for="q-wrap" name="wrap_up_time" :error="errors.wrap_up_time" hint="0 lets them be rung again at once.">
+        <input id="q-wrap" type="number" v-model.number="form.wrap_up_time" class="input-field" min="0" max="3600">
+      </FormField>
+      <FormField label="After not answering (seconds)" for="q-noanswer" name="no_answer_delay_time" :error="errors.no_answer_delay_time">
+        <input id="q-noanswer" type="number" v-model.number="form.no_answer_delay_time" class="input-field" min="0" max="3600">
+      </FormField>
+      <FormField label="After declining (seconds)" for="q-reject" name="reject_delay_time" :error="errors.reject_delay_time">
+        <input id="q-reject" type="number" v-model.number="form.reject_delay_time" class="input-field" min="0" max="3600">
+      </FormField>
+      <FormField label="When their phone is busy (seconds)" for="q-busy" name="busy_delay_time" :error="errors.busy_delay_time">
+        <input id="q-busy" type="number" v-model.number="form.busy_delay_time" class="input-field" min="0" max="3600">
+      </FormField>
+      <FormField label="Missed calls before going on break" for="q-missed" name="max_no_answer" :error="errors.max_no_answer"
+        hint="In a row. You can resume them on the wallboard. 0 never puts them on break.">
+        <input id="q-missed" type="number" v-model.number="form.max_no_answer" class="input-field" min="0" max="100">
+      </FormField>
+    </FormSection>
+
     <FormSection title="Waiting">
       <FormField label="Max wait time (seconds)" for="q-maxwait" name="max_wait_time" :error="errors.max_wait_time" hint="0 waits indefinitely.">
         <input id="q-maxwait" type="number" v-model.number="form.max_wait_time" class="input-field" min="0" placeholder="0">
@@ -205,6 +224,11 @@ const form = ref({
   strategy: 'longest-idle-agent',
   enabled: true,
   agents: [], // { extension_id, tier_level }
+  wrap_up_time: 10,
+  no_answer_delay_time: 60,
+  reject_delay_time: 60,
+  busy_delay_time: 60,
+  max_no_answer: 3,
   max_wait_time: 0,
   max_wait_time_no_agent: 90,
   moh_sound: '',
@@ -240,13 +264,19 @@ const unassignedExtensions = computed(() =>
 const { dirty, markClean } = useUnsavedChanges(form)
 const DIALABLE = /^[0-9*#+]+$/
 const nonNegative = (v) => (v === '' || v === null || v === undefined || Number(v) >= 0 ? '' : 'Must be 0 or more.')
-// Callback numbers are only checked while their fields are showing.
-const callbackRange = (v, min, max) => (!form.value.callback_enabled || (v !== '' && v != null && Number.isInteger(Number(v)) && v >= min && v <= max)
+const range = (v, min, max) => (v !== '' && v != null && Number.isInteger(Number(v)) && v >= min && v <= max
   ? '' : `Must be a whole number from ${min} to ${max}.`)
+// Callback numbers are only checked while their fields are showing.
+const callbackRange = (v, min, max) => (form.value.callback_enabled ? range(v, min, max) : '')
 const { errors, count: errorCount, validate } = useFormErrors(() => ({
   name: form.value.name?.trim() ? '' : 'Enter a name.',
   extension: !form.value.extension?.trim() ? 'Enter an extension number.'
     : DIALABLE.test(form.value.extension.trim()) ? '' : 'Use digits, * or # only.',
+  wrap_up_time: range(form.value.wrap_up_time, 0, 3600),
+  no_answer_delay_time: range(form.value.no_answer_delay_time, 0, 3600),
+  reject_delay_time: range(form.value.reject_delay_time, 0, 3600),
+  busy_delay_time: range(form.value.busy_delay_time, 0, 3600),
+  max_no_answer: range(form.value.max_no_answer, 0, 100),
   max_wait_time: nonNegative(form.value.max_wait_time),
   max_wait_time_no_agent: nonNegative(form.value.max_wait_time_no_agent),
   announce_frequency: nonNegative(form.value.announce_frequency),
@@ -313,6 +343,11 @@ const saveQueue = async () => {
       enabled: f.enabled,
       // Order within the list is the tier position.
       agents: f.agents.map((a, i) => ({ extension_id: a.extension_id, tier_level: a.tier_level || 1, tier_position: i + 1 })),
+      wrap_up_time: Number(f.wrap_up_time),
+      no_answer_delay_time: Number(f.no_answer_delay_time),
+      reject_delay_time: Number(f.reject_delay_time),
+      busy_delay_time: Number(f.busy_delay_time),
+      max_no_answer: Number(f.max_no_answer),
       max_wait_time: Number(f.max_wait_time) || 0,
       max_wait_time_no_agent: Number(f.max_wait_time_no_agent) || 0,
       moh_sound: f.moh_sound,
@@ -396,6 +431,11 @@ onMounted(async () => {
           tier_level: a.tier_level || 1,
           agent_name: a.agent_name,
         })),
+        wrap_up_time: d.wrap_up_time ?? 10,
+        no_answer_delay_time: d.no_answer_delay_time ?? 60,
+        reject_delay_time: d.reject_delay_time ?? 60,
+        busy_delay_time: d.busy_delay_time ?? 60,
+        max_no_answer: d.max_no_answer ?? 3,
         max_wait_time: d.max_wait_time ?? 0,
         max_wait_time_no_agent: d.max_wait_time_no_agent ?? 90,
         moh_sound: d.moh_sound === 'default' ? '' : (d.moh_sound || ''),

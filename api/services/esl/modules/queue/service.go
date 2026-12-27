@@ -63,6 +63,10 @@ func (s *Service) syncAgentsToFreeSWITCH() {
 		domains[t.ID] = t.Domain
 	}
 
+	var queues []models.Queue
+	db.Preload("Agents").Where("enabled = ?", true).Find(&queues)
+	timings := models.TimingsByAgent(queues)
+
 	for _, agent := range agents {
 		contact, ok := agent.LiveContact(domains[agent.TenantID])
 		if !ok {
@@ -85,6 +89,12 @@ func (s *Service) syncAgentsToFreeSWITCH() {
 		// Set status
 		cmd = fmt.Sprintf("callcenter_config agent set status %s '%s'", agent.AgentName, agent.LiveStatus())
 		manager.Client.API(cmd)
+
+		if t, ok := timings[agent.AgentName]; ok {
+			for _, cmd := range t.Commands(agent.AgentName, nil) {
+				manager.Client.API(cmd)
+			}
+		}
 	}
 
 	log.Infof("Synced %d queue agents to FreeSWITCH", len(agents))

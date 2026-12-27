@@ -604,16 +604,6 @@ func (h *FSHandler) buildCallcenterConfig() string {
 			b.WriteString("\n")
 		}
 
-		// Agent delay settings
-		b.WriteString(fmt.Sprintf(`          <param name="discard-abandoned-after" value="%d"/>`, q.WrapUpTime))
-		b.WriteString("\n")
-		b.WriteString(fmt.Sprintf(`          <param name="rejected-delay-time" value="%d"/>`, q.RejectDelayTime))
-		b.WriteString("\n")
-		b.WriteString(fmt.Sprintf(`          <param name="busy-delay-time" value="%d"/>`, q.BusyDelayTime))
-		b.WriteString("\n")
-		b.WriteString(fmt.Sprintf(`          <param name="no-answer-delay-time" value="%d"/>`, q.NoAnswerDelayTime))
-		b.WriteString("\n")
-
 		// Announcements
 		if q.AnnounceSound != "" {
 			b.WriteString(fmt.Sprintf(`          <param name="announce-sound" value="%s"/>`, xmlEscape(q.AnnounceSound)))
@@ -645,6 +635,7 @@ func (h *FSHandler) buildCallcenterConfig() string {
 	var allAgents []models.QueueAgent
 	h.DB.Order("updated_at DESC, id DESC").Find(&allAgents)
 	seenAgent := map[string]bool{}
+	timings := models.TimingsByAgent(queues)
 
 	for _, agent := range allAgents {
 		if seenAgent[agent.AgentName] || callCenterOff[agent.TenantID] {
@@ -657,14 +648,13 @@ func (h *FSHandler) buildCallcenterConfig() string {
 			continue
 		}
 		seenAgent[agent.AgentName] = true
+		t := timings[agent.AgentName]
 
-		b.WriteString(fmt.Sprintf(`        <agent name="%s" type="callback" contact="%s" status="%s" max-no-answer="%d" wrap-up-time="%d" reject-delay-time="0" busy-delay-time="0" no-answer-delay-time="%d"/>`,
+		b.WriteString(fmt.Sprintf(`        <agent name="%s" type="callback" contact="%s" status="%s" max-no-answer="%d" wrap-up-time="%d" reject-delay-time="%d" busy-delay-time="%d" no-answer-delay-time="%d"/>`,
 			xmlEscape(agent.AgentName),
 			xmlEscape(contact),
 			xmlEscape(string(agent.LiveStatus())),
-			agent.MaxNoAnswer,
-			agent.WrapUpTime,
-			agent.NoAnswerDelayTime))
+			t.MaxNoAnswer, t.WrapUp, t.Reject, t.Busy, t.NoAnswer))
 		b.WriteString("\n")
 	}
 

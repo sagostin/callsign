@@ -54,6 +54,19 @@ func list(s commander, cmd string) ([]map[string]string, error) {
 	return table(out), nil
 }
 
+// Agents is every agent on the switch, by name, as "agent list" shows them.
+func Agents(s commander) (map[string]map[string]string, error) {
+	rows, err := list(s, "agent list")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[string]string{}
+	for _, r := range rows {
+		out[r["name"]] = r
+	}
+	return out, nil
+}
+
 // PhonesInUse are the extensions (ext@domain) with a call up.
 func PhonesInUse(s commander) (map[string]bool, error) {
 	out, err := s.API("show channels as json")
