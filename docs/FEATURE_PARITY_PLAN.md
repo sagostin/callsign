@@ -221,7 +221,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Text-to-speech | AI Greetings / TTS, speech profiles that speak | 🟡 | Greetings speak through speech provider profiles (OpenAI-compatible, Deepgram, ElevenLabs), system or the tenant's own, with a voice sample; env keys seed a profile once (step 8, 2026-12-23). IVR and dial-by-name text still use Flite; no character quota |
 | Voicemail / recording transcription | System → Speech Providers; Tenant Settings → Call & voicemail defaults; portal Voicemail | 🟡 | Speech provider profiles (T1). Voicemail transcription, automatic or on demand, with the transcript in the email, the portal, `voicemail.transcribed` and the public API, and a monthly minutes quota (T2, 2026-12-23). Call recordings, automatic (per extension) or on demand, each side of the call transcribed separately and named, in the player, the portal, `recording.transcribed` and the public API (T3, 2026-12-23). Tenant BYOK later (`SPEECH_PROVIDERS_DESIGN.md`) |
 | Email templates | System Settings / Tenant Settings → Email templates | ✅ | System-wide wording for voicemail, missed call and fax emails, which each tenant can override, with placeholders, preview and a test send (2026-12-22). One language; HTML mail not offered |
-| Languages / sound packs | — | ❌ | Per-tenant/extension language |
+| Languages / sound packs | `call_handling.language`, `models/language.go` | ✅ | System, plan, tenant or extension; tenants can replace prompts. See [LANGUAGES.md](LANGUAGES.md) |
 
 ### Devices and endpoints
 
@@ -562,6 +562,12 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - **Fixed on the way:** a call parked by attended transfer was marked as gone, so its slot looked free, the lamp went out and `*58` refused. The slots now follow `valet_parking::info` (`api/services/parking`). A park code's timeout used to end the call. `*56` in a lot other than the default found no slot until someone had parked there by number. Two calls parked at the same moment can no longer get the same slot.
    > - **Left open:** `*58` and the slot lamps know a slot by its number, so slots with the same number in two lots share a lamp.
    > - **Not done:** recording storage (GB) in the plan and tenant forms still isn't enforced.
+   >
+   > **Languages (2026-12-26): done.** Checked with tests and real calls on the test stack, using stand-in packs made from the English sounds.
+   > - **Setting:** `call_handling.language`, down to the extension: the server's own, or an installed sound pack. Phones hear their extension's; callers from outside hear the tenant's, or the mailbox owner's when leaving a message.
+   > - **Fallback:** the tenant's own version of a prompt, then the pack's, then English. Numbers use the language's say module, or are read digit by digit without one.
+   > - **Fixed on the way:** a sound a tenant uploaded over a built-in one was listed as an override but never played.
+   > - **Not checked:** a real pack in another language, and the image built with the extra say modules.
 6. ✔ **Tenant wizard + setup checklist** (section 4).
    > **Status (2026-12-21): done, with a smaller scope than section 4 (below).** Checked with tests and live on the test stack.
    > - **Wizard** (`/system/tenants/new`, which replaces the old create form): basics (name, domain, time zone), plan and per-module overrides, a block of extensions with mailboxes, incoming calls, an optional tenant admin, then a review of exactly what will be created.

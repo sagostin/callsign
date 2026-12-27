@@ -24,8 +24,7 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 ## Next candidates
 
 - Rows still 🔲 in the matrix: multi-server.
-- Settings inheritance for languages and call forwarding (voicemail, ring time, recording, faxes, scheduled calls, parking and hold music have it).
-- Per-tenant languages and sound packs.
+- Settings inheritance for call forwarding (voicemail, ring time, recording, faxes, scheduled calls, parking, hold music and languages have it).
 
 ## Known open issues
 

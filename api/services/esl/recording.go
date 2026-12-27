@@ -248,8 +248,10 @@ func AnnounceRecording(db *gorm.DB, m apiCaller, tenantID uint, leg string, star
 	if started {
 		sound = soundRecordingStarted
 	}
+	info := GetLegInfo(m, leg)
+	sound = models.PromptFile(tenantID, models.ExtensionLanguage(db, tenantID, info.Extension()), sound)
 	m.API(fmt.Sprintf("uuid_broadcast %s %s aleg", leg, sound))
-	AnnounceRecordingTo(db, m, tenantID, GetLegInfo(m, leg).Peer(), started)
+	AnnounceRecordingTo(db, m, tenantID, info.Peer(), started)
 }
 
 // AnnounceRecordingTo tells the other side only, when the tenant wants that.

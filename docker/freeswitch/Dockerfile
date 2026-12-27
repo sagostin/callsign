@@ -26,6 +26,9 @@ ARG SOFIA_SIP_VERSION=v1.13.20
 ARG SPANDSP_VERSION=v3.1.2
 ARG SOUNDS_VERSION=1.0.53
 ARG MUSIC_VERSION=1.0.52
+# More languages, by name as on files.freeswitch.org without the rate, e.g.
+# "fr-ca-june-1.0.51 es-ar-mario-1.0.0" (docs/LANGUAGES.md)
+ARG EXTRA_SOUNDS=""
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential autoconf automake libtool libtool-bin pkg-config \
@@ -89,6 +92,12 @@ RUN mkdir -p /out/usr/share/freeswitch/sounds && cd /out/usr/share/freeswitch/so
     && for f in en-us-callie-8000-${SOUNDS_VERSION} en-us-callie-16000-${SOUNDS_VERSION} \
                 music-8000-${MUSIC_VERSION} music-16000-${MUSIC_VERSION}; do \
          wget -q -O- "https://files.freeswitch.org/releases/sounds/freeswitch-sounds-$f.tar.gz" | tar xz || exit 1; \
+       done \
+    && for p in ${EXTRA_SOUNDS}; do \
+         v="${p##*-}"; n="${p%-*}"; \
+         for r in 8000 16000; do \
+           wget -q -O- "https://files.freeswitch.org/releases/sounds/freeswitch-sounds-$n-$r-$v.tar.gz" | tar xz || exit 1; \
+         done; \
        done
 
 # Drop headers, static libs and pkg-config files from the runtime tree, and

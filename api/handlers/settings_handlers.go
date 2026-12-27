@@ -39,19 +39,25 @@ func (h *Handler) settingsResponse(c *fiber.Ctx, tenantID uint, profileID *uint,
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
 	}
 	all := layers.All(view)
-	addMusicOptions(all, tenantID)
+	addFileOptions(all, tenantID)
 	return c.JSON(fiber.Map{"data": all})
 }
 
-// addMusicOptions fills in what hold music can be picked: it depends on
-// the files there are. A value whose music is gone is still named.
-func addMusicOptions(all []models.EffectiveSetting, tenantID uint) {
+// addFileOptions fills in what hold music and languages can be picked: that
+// depends on the files there are. A value whose files are gone is still
+// named.
+func addFileOptions(all []models.EffectiveSetting, tenantID uint) {
 	for i := range all {
 		s := &all[i]
-		if s.Type != models.SettingMusic {
+		gone := ""
+		switch s.Type {
+		case models.SettingMusic:
+			s.Options, gone = models.HoldMusicOptions(tenantID), "Deleted music (automatic plays instead)"
+		case models.SettingLanguage:
+			s.Options, gone = models.LanguageOptions(tenantID), "Removed language (no longer installed)"
+		default:
 			continue
 		}
-		s.Options = models.HoldMusicOptions(tenantID)
 		have := map[string]bool{}
 		for _, o := range s.Options {
 			have[o.Value] = true
@@ -59,7 +65,7 @@ func addMusicOptions(all []models.EffectiveSetting, tenantID uint) {
 		for _, v := range []interface{}{s.Own, s.Value, s.Inherited} {
 			if name, ok := v.(string); ok && !have[name] {
 				have[name] = true
-				s.Options = append(s.Options, models.SettingOption{Value: name, Label: "Deleted music (automatic plays instead)"})
+				s.Options = append(s.Options, models.SettingOption{Value: name, Label: gone})
 			}
 		}
 	}
@@ -78,8 +84,9 @@ func (h *Handler) writeSetting(c *fiber.Ctx, scope models.SettingScope, id uint)
 	// Ring time and other values are written into directory and dialplan
 	// XML, which FreeSWITCH caches.
 	h.reloadXML()
-	if h.ESLManager != nil && h.ESLManager.IsConnected() && (c.Params("key") == models.SetRCAutomatic || c.Params("key") == models.SetCHHoldMusic) {
-		// Which calls are recorded, and hold music, are in FreeSWITCH's own cached directory.
+	inDirectory := map[string]bool{models.SetRCAutomatic: true, models.SetCHHoldMusic: true, models.SetCHLanguage: true}
+	if h.ESLManager != nil && h.ESLManager.IsConnected() && inDirectory[c.Params("key")] {
+		// Which calls are recorded, hold music and language are in FreeSWITCH's own cached directory.
 		if _, err := h.ESLManager.API("xml_flush_cache"); err != nil {
 			h.logWarn("API", "writeSetting: xml_flush_cache failed: "+err.Error(), h.reqFields(c, nil))
 		}
@@ -199,7 +206,7 @@ func (h *Handler) GetExtensionInheritedSettings(c *fiber.Ctx) error {
 		applyProfileRingTime(h.DB, &ext, all)
 		applyProfileRecording(h.DB, &ext, all)
 	}
-	addMusicOptions(all, tenantID)
+	addFileOptions(all, tenantID)
 	return c.JSON(fiber.Map{"data": all})
 }
 
@@ -279,6 +286,7 @@ var (
 	extensionSettingFields = []extensionSettingField{
 		{"call_timeout", models.SettingsCallHandling, models.SetCHRingTimeout},
 		{"hold_music", models.SettingsCallHandling, models.SetCHHoldMusic},
+		{"language", models.SettingsCallHandling, models.SetCHLanguage},
 		{"transcribe_recordings", models.ModuleTranscription, models.SetTRRecordingAuto},
 		{"transcribe_live", models.ModuleTranscription, models.SetTRLiveAuto},
 		{"auto_record", models.ModuleRecording, models.SetRCAutomatic},

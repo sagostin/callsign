@@ -524,6 +524,12 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 		b.WriteString("\n")
 	}
 
+	// The language of prompts this phone hears
+	for _, v := range models.LanguageVars(ext.TenantID, models.Language(h.DB, ext.TenantID, ext)) {
+		b.WriteString(fmt.Sprintf(`                <variable name="%s" value="%s"/>`, v[0], xmlEscape(v[1])))
+		b.WriteString("\n")
+	}
+
 	// Call groups
 	if ext.CallGroup != "" {
 		b.WriteString(fmt.Sprintf(`                <variable name="call_group" value="%s"/>`, xmlEscape(ext.CallGroup)))

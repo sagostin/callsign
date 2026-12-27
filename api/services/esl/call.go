@@ -44,6 +44,13 @@ type Call struct {
 	// source is the call's transfer source when the module got it.
 	source string
 
+	// tenantID and pack pick the files behind prompts (language.go). Set
+	// before the module gets the call.
+	tenantID uint
+	pack     string
+	sayOnce  sync.Once
+	sayAs    string
+
 	events chan *eventsocket.Event
 	over   chan struct{} // closed with ended
 	done   chan struct{}
@@ -163,10 +170,22 @@ func (c *Call) route(ev *eventsocket.Event) {
 // Variable_originate_disposition) and Application-Response. Without wait it
 // only queues the application (use for a final hangup or respond).
 //
+// Stock prompts and "say en …" are played in the call's language, see
+// language.go.
+//
 // On error the event is empty rather than nil, so ev.Get reads "" and
 // callers that only want a value need no nil check.
 func (c *Call) Execute(app, arg string, wait bool) (*eventsocket.Event, error) {
-	ev, err := c.execute(app, arg, wait)
+	var ev *eventsocket.Event
+	var err error
+	switch {
+	case app == "say" && c.pack != "" && wait && strings.HasPrefix(arg, "en "):
+		ev, err = c.say(arg)
+	case playsPrompts[app]:
+		ev, err = c.execute(app, c.localPrompts(arg), wait)
+	default:
+		ev, err = c.execute(app, arg, wait)
+	}
 	if ev == nil {
 		ev = &eventsocket.Event{Header: eventsocket.EventHeader{}}
 	}
