@@ -892,6 +892,8 @@ export const systemAPI = {
     // New-tenant wizard: dryRun checks the spec and returns the plan
     setupTenant: (spec, dryRun = false) => api.post(`/system/tenants/setup${dryRun ? '?dry_run=true' : ''}`, spec),
     updateTenant: (id, data) => api.put(`/system/tenants/${id}`, data),
+    getTenantModules: (id) => api.get(`/system/tenants/${id}/modules`),
+    setTenantModule: (id, key, enabled) => api.put(`/system/tenants/${id}/modules/${key}`, { enabled }),
     deleteTenant: (id) => api.delete(`/system/tenants/${id}`),
     previewTenantDeletion: (id) => api.get(`/system/tenants/${id}/deletion-preview`),
 

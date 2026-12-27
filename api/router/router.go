@@ -279,12 +279,13 @@ func (r *Router) Init() {
 	recV1.Post("/recordings/:id/transcribe", r.Handler.V1RequireModule(models.ModuleTranscription),
 		middleware.RequireScope("transcripts:write"), r.Handler.V1TranscribeRecording)
 	texting := r.Handler.V1RequireTexting // per route: a group's middleware would reach later routes too
-	keyed.Get("/threads", texting, middleware.RequireScope("messages:read"), r.Handler.V1ListThreads)
-	keyed.Get("/threads/:id", texting, middleware.RequireScope("messages:read"), r.Handler.V1GetThread)
-	keyed.Patch("/threads/:id", texting, middleware.RequireScope("messages:send"), r.Handler.V1UpdateThread)
-	keyed.Get("/threads/:id/messages", texting, middleware.RequireScope("messages:read"), r.Handler.V1ListThreadMessages)
-	keyed.Get("/threads/:id/attachments/:attachmentId", texting, middleware.RequireScope("messages:read"), r.Handler.V1ThreadAttachment)
-	keyed.Post("/messages", texting, middleware.RequireScope("messages:send"), r.Handler.V1SendText)
+	textingOn := r.Handler.V1RequireModule(models.ModuleTexting)
+	keyed.Get("/threads", texting, textingOn, middleware.RequireScope("messages:read"), r.Handler.V1ListThreads)
+	keyed.Get("/threads/:id", texting, textingOn, middleware.RequireScope("messages:read"), r.Handler.V1GetThread)
+	keyed.Patch("/threads/:id", texting, textingOn, middleware.RequireScope("messages:send"), r.Handler.V1UpdateThread)
+	keyed.Get("/threads/:id/messages", texting, textingOn, middleware.RequireScope("messages:read"), r.Handler.V1ListThreadMessages)
+	keyed.Get("/threads/:id/attachments/:attachmentId", texting, textingOn, middleware.RequireScope("messages:read"), r.Handler.V1ThreadAttachment)
+	keyed.Post("/messages", texting, textingOn, middleware.RequireScope("messages:send"), r.Handler.V1SendText)
 	api.All("/v1/*", r.Handler.V1NotFound)
 
 	// Internal routes (authenticated via X-Internal-Key header)
@@ -730,7 +731,10 @@ func (r *Router) Init() {
 	tenantScoped.Post("/check-dial-code", r.Handler.CheckDialCode)
 
 	// Messaging (SMS/MMS)
-	msgRoutes := tenantScoped.Group("/messaging")
+	// The numbers list stays open with texting off: emergency alerts and
+	// integrations pick from it.
+	tenantScoped.Get("/messaging/numbers", r.SMSNumberHandler.ListSMSNumbers)
+	msgRoutes := tenantScoped.Group("/messaging", r.Handler.RequireModule(models.ModuleTexting))
 	msgRoutes.Get("/conversations", r.Handler.ListConversations)
 	msgRoutes.Get("/conversations/:id", r.Handler.GetConversation)
 	msgRoutes.Put("/conversations/:id/assign", r.Handler.AssignConversation)
@@ -742,7 +746,6 @@ func (r *Router) Init() {
 	msgRoutes.Get("/messages/:id/events", r.Handler.MessageEvents)
 
 	// SMS Number Management
-	msgRoutes.Get("/numbers", r.SMSNumberHandler.ListSMSNumbers)
 	msgRoutes.Get("/opt-outs", r.Handler.ListOptOuts)
 	msgRoutes.Delete("/opt-outs/:id", r.Handler.DeleteOptOut)
 	msgRoutes.Get("/settings", r.Handler.GetMessagingSettings)
@@ -990,6 +993,8 @@ func (r *Router) Init() {
 	tenants.Post("/setup", r.Handler.SetupTenant)
 	tenants.Get("/:id", r.Handler.GetTenant)
 	tenants.Put("/:id", r.Handler.UpdateTenant)
+	tenants.Get("/:id/modules", r.Handler.ListTenantModulesByID)
+	tenants.Put("/:id/modules/:key", r.Handler.SetTenantModuleByID)
 	tenants.Delete("/:id", r.Handler.DeleteTenant)
 	tenants.Get("/:id/deletion-preview", r.Handler.PreviewTenantDeletion)
 

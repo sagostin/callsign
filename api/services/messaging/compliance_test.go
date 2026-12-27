@@ -211,3 +211,59 @@ func TestTextLimits(t *testing.T) {
 		t.Fatalf("no plan: %v", err)
 	}
 }
+
+func TestTextingTurnedOff(t *testing.T) {
+	m, conn := complianceManager(t)
+	m.DB.AutoMigrate(&models.ModuleState{})
+	set := func(on *bool) {
+		t.Helper()
+		if err := models.SetTenantModule(m.DB, 1, models.ModuleTexting, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	off := false
+	set(&off)
+	count := func(v interface{}, want int64) {
+		t.Helper()
+		var n int64
+		m.DB.Model(v).Count(&n)
+		if n != want {
+			t.Errorf("%T: %d, want %d", v, n, want)
+		}
+	}
+
+	out := Outbound{TenantID: 1, From: "+15125550100", To: "+15125559001", Body: "hi"}
+	if err := m.Send(out); !errors.Is(err, ErrTextingOff) {
+		t.Errorf("send: %v", err)
+	}
+	if err := m.CheckSend(1, out.From, out.To); !errors.Is(err, ErrTextingOff) {
+		t.Errorf("check: %v", err)
+	}
+	count(&models.MessageQueueItem{}, 0)
+	// An alert about an emergency call still goes.
+	out.Emergency = true
+	if err := m.Send(out); err != nil {
+		t.Errorf("emergency alert: %v", err)
+	}
+	count(&models.MessageQueueItem{}, 1)
+
+	// A number for integrations only keeps the text too: it would be lost.
+	m.DB.Create(&models.EventSubscription{TenantID: 1, Events: []string{"message.received"}, Enabled: true})
+	m.DB.Model(&models.Destination{}).Where("tenant_id = 1").Updates(map[string]interface{}{"sms_delivery": DeliveryWebhook, "sms_email_to": "desk@x.test"})
+	for i, body := range []string{"hello", "STOP"} {
+		if _, err := m.HandleInbound(conn, &InboundMessage{MessageID: string(rune('a' + i)), From: "+15125559001", To: "+15125550100", Body: body}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count(&models.ChatMessage{}, 2)
+	count(&models.EventOutbox{}, 0)
+	count(&models.MessageQueueItem{}, 1) // no STOP confirmation
+	if !OptedOut(m.DB, 1, "+15125550100", "+15125559001") {
+		t.Error("STOP must be honoured with texting off")
+	}
+
+	set(nil) // on again
+	if err := m.Send(Outbound{TenantID: 1, From: "+15125550100", To: "+15125559002", Body: "hi"}); err != nil {
+		t.Errorf("on again: %v", err)
+	}
+}

@@ -38,7 +38,7 @@
             <Phone class="nav-icon" />
             <span class="nav-label">Web Phone</span>
           </router-link>
-          <router-link to="/messages" class="nav-item" :title="isCollapsed ? 'Messages' : ''">
+          <router-link v-if="isModuleEnabled('texting')" to="/messages" class="nav-item" :title="isCollapsed ? 'Messages' : ''">
             <MessageSquare class="nav-icon" />
             <span class="nav-label">Messages</span>
             <span class="nav-badge" v-if="!isCollapsed">3</span>
@@ -228,7 +228,7 @@
             <MessageCircleIcon class="nav-icon" />
             <span class="nav-label">Chat</span>
           </router-link>
-          <router-link to="/admin/messaging-numbers" class="nav-item" :title="isCollapsed ? 'Messaging Numbers' : ''">
+          <router-link v-if="isModuleEnabled('texting')" to="/admin/messaging-numbers" class="nav-item" :title="isCollapsed ? 'Messaging Numbers' : ''">
             <SmartphoneIcon class="nav-icon" />
             <span class="nav-label">Messaging Numbers</span>
           </router-link>
@@ -240,7 +240,7 @@
             <PrinterIcon class="nav-icon" />
             <span class="nav-label">Fax Server</span>
           </router-link>
-          <router-link to="/admin/messaging" class="nav-item" :title="isCollapsed ? 'Messaging' : ''">
+          <router-link v-if="isModuleEnabled('texting')" to="/admin/messaging" class="nav-item" :title="isCollapsed ? 'Messaging' : ''">
             <MessageSquare class="nav-icon" />
             <span class="nav-label">Messaging</span>
           </router-link>

@@ -6,7 +6,7 @@
         <router-link v-if="isModuleEnabled('softphone')" to="/dialer" class="nav-icon" title="Dialer">
           <Phone class="icon" />
         </router-link>
-        <router-link v-if="hasTexting" to="/messages" class="nav-icon" title="Messages">
+        <router-link v-if="hasTexting && isModuleEnabled('texting')" to="/messages" class="nav-icon" title="Messages">
           <MessageSquare class="icon" />
         </router-link>
         

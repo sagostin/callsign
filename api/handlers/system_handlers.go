@@ -264,7 +264,7 @@ func (h *Handler) CreateTenantProfile(c *fiber.Ctx) error {
 	for _, key := range []string{"max_extensions", "max_devices", "max_queues", "max_conferences",
 		"max_ring_groups", "max_ivr_menus", "max_voicemail_boxes", "max_fax_servers", "max_users", "max_channels",
 		"max_texts_minute", "max_texts_day", "max_texts_month",
-		"recording_enabled", "fax_enabled", "sms_enabled", "conferencing_enabled", "call_broadcast_enabled",
+		"recording_enabled", "fax_enabled", "conferencing_enabled", "call_broadcast_enabled",
 		"recording_storage_gb"} {
 		if _, ok := sent[key]; ok {
 			cols = append(cols, profileColumn(key))

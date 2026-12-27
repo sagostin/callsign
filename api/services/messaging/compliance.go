@@ -78,8 +78,8 @@ func TenantMessagingSettings(db *gorm.DB, tenantID uint) models.MessagingSetting
 // opt-out, tells the tenant's integrations, and sends the automatic
 // reply (unless the carrier answers these itself, the tenant turned
 // replies off, or one went recently). The text itself is still
-// delivered as usual.
-func (m *Manager) handleKeyword(conn *models.MessagingProvider, tenantID uint, number, peer, text string) {
+// delivered as usual. With quiet (texting is off) only the opt-out is kept.
+func (m *Manager) handleKeyword(conn *models.MessagingProvider, tenantID uint, number, peer, text string, quiet bool) {
 	kind, word := Keyword(text)
 	if kind == "" {
 		return
@@ -90,6 +90,9 @@ func (m *Manager) handleKeyword(conn *models.MessagingProvider, tenantID uint, n
 		m.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&models.MessagingOptOut{TenantID: tenantID, Number: number, Peer: peer, Keyword: word})
 	case KeywordStart:
 		m.DB.Where("tenant_id = ? AND number = ? AND peer = ?", tenantID, number, peer).Delete(&models.MessagingOptOut{})
+	}
+	if quiet {
+		return
 	}
 	if kind != KeywordHelp {
 		events.Publish(m.DB, tenantID, events.MessageOptOut, map[string]interface{}{

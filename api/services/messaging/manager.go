@@ -84,11 +84,20 @@ type Outbound struct {
 	// emergency alert (which checks the opt-out itself), sent
 	// despite an opt-out or the plan's limits.
 	AutoReply bool
+	// Emergency: an alert that someone dialled an emergency number, sent
+	// even with texting turned off.
+	Emergency bool
 }
+
+// ErrTextingOff: the tenant has the texting module turned off.
+var ErrTextingOff = errors.New("texting is turned off for this tenant")
 
 // Send queues a message from one of the tenant's SMS numbers. The
 // provider comes from the number, never from the caller.
 func (m *Manager) Send(o Outbound) error {
+	if !o.Emergency && !models.ModuleEnabled(m.DB, o.TenantID, models.ModuleTexting) {
+		return ErrTextingOff
+	}
 	dest, providerID, err := m.SenderNumber(o.TenantID, o.From)
 	if err != nil {
 		return err
@@ -120,10 +129,13 @@ func (m *Manager) Send(o Outbound) error {
 }
 
 // CheckSend reports why a send from one of the tenant's numbers to a
-// person would be refused: they opted out, or the plan's limit is
+// person would be refused: texting is off, they opted out, or the plan's limit is
 // reached. Send checks again; this lets callers refuse before storing
 // anything.
 func (m *Manager) CheckSend(tenantID uint, from, to string) error {
+	if !models.ModuleEnabled(m.DB, tenantID, models.ModuleTexting) {
+		return ErrTextingOff
+	}
 	if OptedOut(m.DB, tenantID, E164(m.DB, tenantID, from), E164(m.DB, tenantID, to)) {
 		return ErrOptedOut
 	}
@@ -286,7 +298,10 @@ func (m *Manager) routeInbound(conn *models.MessagingProvider, toNumber, fromNum
 	// The sender as E.164 in the tenant's country, so one person is one
 	// conversation however the carrier wrote the number.
 	fromNumber = E164(m.DB, tenantID, fromNumber)
-	m.handleKeyword(conn, tenantID, toNumber, fromNumber, body)
+	// With texting off a text is only kept (and a STOP honoured), so it
+	// isn't lost: the inbox has it once texting is on again.
+	quiet := !models.ModuleEnabled(m.DB, tenantID, models.ModuleTexting)
+	m.handleKeyword(conn, tenantID, toNumber, fromNumber, body, quiet)
 
 	// Resolve contact from phone number
 	var contact models.Contact
@@ -304,16 +319,16 @@ func (m *Manager) routeInbound(conn *models.MessagingProvider, toNumber, fromNum
 	ref := &models.MessageEvent{TenantID: tenantID, ConnectorID: connID(conn)}
 	var err error
 	switch {
-	case m.integrationsOnly(&dest, tenantID, toNumber):
+	case !quiet && m.integrationsOnly(&dest, tenantID, toNumber):
 		// Handed to the tenant's integrations only: CallSign keeps no
 		// conversation.
 		publishInbound(m.DB, tenantID, uuid.New().String(), externalID, fromNumber, toNumber, body, len(mediaURLs), nil, time.Now())
 	case dest.SMSMode == "shared" || dest.SMSMode == "dedicated":
-		err = m.routeToThread(ref, connID(conn), tenantID, &dest, toNumber, fromNumber, body, externalID, senderName, contactID, mediaURLs)
+		err = m.routeToThread(ref, connID(conn), tenantID, &dest, toNumber, fromNumber, body, externalID, senderName, contactID, mediaURLs, quiet)
 	default:
 		return fmt.Errorf("SMS mode '%s' not supported for destination %s", dest.SMSMode, toNumber)
 	}
-	if err == nil && strings.TrimSpace(dest.SMSEmailTo) != "" {
+	if err == nil && !quiet && strings.TrimSpace(dest.SMSEmailTo) != "" {
 		m.emailInbound(ref, dest.SMSEmailTo, fromNumber, senderName, E164(m.DB, tenantID, toNumber), body, mediaURLs)
 	}
 	return err
@@ -322,8 +337,8 @@ func (m *Manager) routeInbound(conn *models.MessagingProvider, toNumber, fromNum
 // routeToThread files an inbound text in the thread for the number and
 // the sender, one per outside person, for shared and personal numbers
 // alike (docs/SHARED_INBOX_DESIGN.md §2.2). A personal number needs its
-// owner first.
-func (m *Manager) routeToThread(ref *models.MessageEvent, connectorID, tenantID uint, dest *models.Destination, toNumber, fromNumber, body, externalID, senderName string, contactID *uint, mediaURLs []string) error {
+// owner first. quiet keeps the text without telling anyone.
+func (m *Manager) routeToThread(ref *models.MessageEvent, connectorID, tenantID uint, dest *models.Destination, toNumber, fromNumber, body, externalID, senderName string, contactID *uint, mediaURLs []string, quiet bool) error {
 	members := NumberMembers(m.DB, tenantID, dest.ID)
 	personal := dest.SMSMode == "dedicated"
 	if personal && len(members) == 0 {
@@ -358,7 +373,9 @@ func (m *Manager) routeToThread(ref *models.MessageEvent, connectorID, tenantID 
 	if personal {
 		ctx["extension_id"] = members[0]
 	}
-	publishInbound(m.DB, tenantID, msg.UUID.String(), externalID, fromNumber, toNumber, body, len(mediaURLs), ctx, msg.CreatedAt)
+	if !quiet {
+		publishInbound(m.DB, tenantID, msg.UUID.String(), externalID, fromNumber, toNumber, body, len(mediaURLs), ctx, msg.CreatedAt)
+	}
 
 	m.storeMediaAttachments(tenantID, msg.ID, mediaURLs)
 
@@ -366,6 +383,9 @@ func (m *Manager) routeToThread(ref *models.MessageEvent, connectorID, tenantID 
 	now := time.Now()
 	m.DB.Model(thread).Updates(map[string]interface{}{"last_message_at": &now, "status": "open", "resolved_at": nil})
 
+	if quiet {
+		return nil
+	}
 	m.notifyInbox(tenantID, dest.DestinationNumber, "new_message", map[string]interface{}{
 		"thread_id":   thread.ID,
 		"message_id":  msg.ID,
