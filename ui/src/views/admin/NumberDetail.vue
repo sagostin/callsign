@@ -33,8 +33,14 @@
 
         <div class="form-group">
           <label for="num-cid">Caller name prefix</label>
-          <input id="num-cid" v-model="form.callerIdNamePrefix" type="text" class="input-field" placeholder="e.g. Sales: ">
+          <input id="num-cid" v-model="form.callerIdNamePrefix" type="text" class="input-field" placeholder="e.g. Sales - ">
           <span class="field-help">Added in front of the caller's name, so whoever answers knows which number was called.</span>
+        </div>
+
+        <div class="form-group">
+          <label for="num-tone">Ring tone name</label>
+          <input id="num-tone" v-model="form.alertInfo" type="text" class="input-field" maxlength="40" placeholder="e.g. sales">
+          <span class="field-help">Phones that have a ring set up for this name use it. Others ring as usual. A ring group's own ring tone comes first.</span>
         </div>
 
         <div class="form-group checkbox-row">
@@ -78,6 +84,7 @@ import { numbersAPI, faxAPI } from '../../services/api.js'
 import DestinationPicker from '../../components/common/DestinationPicker.vue'
 import { useDestinations } from '../../services/destinations'
 import { formatPhoneNumber } from '../../utils/formatters'
+import { ringToneError } from '../../utils/ringTone'
 
 const router = useRouter()
 const route = useRoute()
@@ -99,6 +106,7 @@ const form = ref({
   destinationTarget: '',
   description: '',
   callerIdNamePrefix: '',
+  alertInfo: '',
   recordEnabled: false,
   enabled: true,
   faxDetectBoxId: null,
@@ -115,6 +123,7 @@ const load = async () => {
       destinationTarget: String(n.destination_target || ''),
       description: n.description || '',
       callerIdNamePrefix: n.caller_id_name_prefix || '',
+      alertInfo: n.alert_info || '',
       recordEnabled: !!n.record_enabled,
       enabled: n.enabled !== false,
       faxDetectBoxId: n.fax_detect_box_id || null,
@@ -149,6 +158,11 @@ const saveChanges = async () => {
     toast?.error('Choose where calls go')
     return
   }
+  const toneError = ringToneError(form.value.alertInfo)
+  if (toneError) {
+    toast?.error(toneError)
+    return
+  }
   saving.value = true
   try {
     const f = form.value
@@ -157,6 +171,7 @@ const saveChanges = async () => {
       destination_target: f.destinationTarget,
       description: f.description.trim(),
       caller_id_name_prefix: f.callerIdNamePrefix,
+      alert_info: f.alertInfo.trim(),
       record_enabled: f.recordEnabled,
       enabled: f.enabled,
       fax_detect_box_id: f.destinationType === 'fax_box' ? null : f.faxDetectBoxId,

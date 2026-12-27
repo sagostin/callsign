@@ -60,6 +60,7 @@ type callContext struct {
 	// For automatic recording (see recording.go).
 	userName      string // authenticated caller (directory user), if any
 	callDirection string // "inbound" for calls from an inbound number
+	groupCaller   string // the caller's name before any ring group's prefix
 	recordSession bool   // record_session=true set by the dialplan
 	callerExt     *models.Extension
 	callerLooked  bool
@@ -121,6 +122,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 
 		userName:      ev.Get("Variable_user_name"),
 		callDirection: ev.Get("Variable_call_direction"),
+		groupCaller:   groupCallerName(ev.Get("Variable_"+groupCallerVar), ev.Get("Variable_call_direction"), ev.Get("Variable_effective_caller_id_name"), callerName),
 		recordSession: ev.Get("Variable_record_session") == "true",
 		tollAllow:     ev.Get("Variable_toll_allow"),
 		outboundCID: models.CallerID{Name: ev.Get("Variable_outbound_caller_id_name"),
@@ -304,6 +306,23 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 
 // ========== Ring Group Routing ==========
 
+// groupCallerVar keeps the caller's name for the next ring group, if this
+// one passes the call on: prefixes replace each other, they don't add up.
+const groupCallerVar = "ring_group_caller_name"
+
+// groupCallerName is the name a ring group puts its prefix before. A
+// colleague's is the one their extension shows; an outside caller's is what
+// the carrier sent, without the number's own prefix.
+func groupCallerName(saved, direction, effective, caller string) string {
+	switch {
+	case saved != "":
+		return saved
+	case direction != "inbound" && effective != "":
+		return effective
+	}
+	return caller
+}
+
 // handleRingGroupCall handles calls routed to ring groups with full feature support
 func (s *Service) handleRingGroupCall(ctx *callContext, ringGroupUUID string) {
 	var rg models.RingGroup
@@ -340,8 +359,8 @@ func (s *Service) handleRingGroupCall(ctx *callContext, ringGroupUUID string) {
 
 	// --- Caller ID prefix ---
 	if rg.CallerIDNamePrefix != "" {
-		ctx.conn.Execute("set", fmt.Sprintf("effective_caller_id_name=%s%s",
-			rg.CallerIDNamePrefix, ctx.callerName), true)
+		ctx.conn.Execute("set", groupCallerVar+"="+ctx.groupCaller, true)
+		ctx.conn.Execute("set", "effective_caller_id_name="+models.CallerNameText(rg.CallerIDNamePrefix+ctx.groupCaller), true)
 	}
 	if rg.CallerIDNumberPrefix != "" {
 		ctx.conn.Execute("set", fmt.Sprintf("effective_caller_id_number=%s%s",
@@ -349,8 +368,8 @@ func (s *Service) handleRingGroupCall(ctx *callContext, ringGroupUUID string) {
 	}
 
 	// --- Distinctive ring / Alert-Info ---
-	if rg.AlertInfo != "" {
-		ctx.conn.Execute("set", fmt.Sprintf("sip_h_Alert-Info=%s", rg.AlertInfo), true)
+	if a := models.AlertInfoHeader(rg.AlertInfo); a != "" {
+		ctx.conn.Execute("set", "sip_h_Alert-Info="+a, true)
 	}
 
 	// --- Greeting playback ---
@@ -825,6 +844,9 @@ func (s *Service) handleRingGroupTimeout(ctx *callContext, rg *models.RingGroup)
 		// The call leaves the group: an extension's dialplan doesn't reset
 		// ring_group_uuid, so call control would ring the group again.
 		ctx.conn.Execute("unset", "ring_group_uuid", true)
+		if rg.AlertInfo != "" { // back to the number's ring tone, if it has one
+			ctx.conn.Execute("set", "sip_h_Alert-Info=${"+models.NumberAlertInfoVar+"}", true)
+		}
 		if a.App == "transfer" {
 			ctx.conn.HandOff(a.App, a.Data)
 			return

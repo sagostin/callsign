@@ -423,6 +423,9 @@ func (b *callMapBuilder) number(d *Destination) {
 	if d.CallerIDNamePrefix != "" {
 		n.detail("Caller name starts with “%s”", d.CallerIDNamePrefix)
 	}
+	if d.AlertInfo != "" {
+		n.detail("Phones ring with “%s”", d.AlertInfo)
+	}
 	if d.FaxDetectBoxID != nil && d.DestinationType != DestFaxBox && b.moduleOn(ModuleFax) {
 		if box, ok := FaxBoxByID(b.db, b.tenantID, *d.FaxDetectBoxID); ok {
 			b.edge(n, b.faxBox(box).ID, "Fax tones heard", nil)
@@ -683,6 +686,12 @@ func (b *callMapBuilder) ringGroup(n *CallMapNode, rg *RingGroup) {
 		return
 	}
 	n.detail("%s ring", humanStrategy(string(rg.Strategy)))
+	if rg.CallerIDNamePrefix != "" {
+		n.detail("Caller name starts with “%s”", rg.CallerIDNamePrefix)
+	}
+	if rg.AlertInfo != "" {
+		n.detail("Phones ring with “%s”", rg.AlertInfo)
+	}
 	for _, d := range rg.Destinations {
 		n.Members = append(n.Members, b.member(d.Destination))
 	}

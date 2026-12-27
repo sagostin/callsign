@@ -386,10 +386,14 @@ func (h *FSHandler) buildDestinationXML(dest *models.Destination, tenant *models
 		w(`          <action application="set" data="%s=%s"/>`, v[0], xmlEscape(v[1]))
 	}
 	if dest.CallerIDNamePrefix != "" {
-		w(`          <action application="set" data="effective_caller_id_name=%s${caller_id_name}"/>`, xmlEscape(dest.CallerIDNamePrefix))
+		w(`          <action application="set" data="effective_caller_id_name=%s${caller_id_name}"/>`, xmlEscape(models.CallerNameText(dest.CallerIDNamePrefix)))
 	}
 	if dest.CallerIDNumberPrefix != "" {
 		w(`          <action application="set" data="effective_caller_id_number=%s${caller_id_number}"/>`, xmlEscape(dest.CallerIDNumberPrefix))
+	}
+	if a := models.AlertInfoHeader(dest.AlertInfo); a != "" {
+		w(`          <action application="set" data="%s=%s"/>`, models.NumberAlertInfoVar, xmlEscape(a))
+		w(`          <action application="set" data="sip_h_Alert-Info=%s"/>`, xmlEscape(a))
 	}
 	if dest.RecordEnabled {
 		w(`          <action application="set" data="record_session=true"/>`)
@@ -1117,12 +1121,7 @@ func (h *FSHandler) buildRingGroupDialplans(req *XMLCurlRequest) string {
 		b.WriteString(fmt.Sprintf(`          <action application="set" data="tenant_id=%d"/>`, tenant.ID))
 		b.WriteString("\n")
 
-		// Caller ID prefix
-		if rg.CallerIDNamePrefix != "" {
-			b.WriteString(fmt.Sprintf(`          <action application="set" data="effective_caller_id_name=%s${caller_id_name}"/>`, xmlEscape(rg.CallerIDNamePrefix)))
-			b.WriteString("\n")
-		}
-
+		// Call control adds the caller name prefix and ring tone.
 		b.WriteString(`          <action application="set" data="hangup_after_bridge=true"/>`)
 		b.WriteString("\n")
 		b.WriteString(`          <action application="set" data="continue_on_fail=true"/>`)

@@ -50,9 +50,7 @@ type RingGroup struct {
 
 	// Settings
 	SkipBusyMembers    bool   `json:"skip_busy_members" gorm:"default:true"`
-	DistinctiveRing    bool   `json:"distinctive_ring" gorm:"default:false"`
-	DistinctRingName   string `json:"distinct_ring_name"` // Display name on phone, e.g., "Sales"
-	AlertInfo          string `json:"alert_info"`         // SIP Alert-Info header value for ringtone
+	AlertInfo          string `json:"alert_info"` // ring tone name, see ring_tone.go
 	FollowMeEnabled    bool   `json:"follow_me_enabled" gorm:"default:false"`
 	MissedCallTracking bool   `json:"missed_call_tracking" gorm:"default:true"`
 

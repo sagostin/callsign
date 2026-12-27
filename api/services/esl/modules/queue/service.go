@@ -161,8 +161,12 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		return
 	}
 
-	// Set caller ID info
-	conn.Execute("set", fmt.Sprintf("effective_caller_id_name=%s", callerName), true)
+	// Set caller ID info. A name set on the way here has the number's prefix,
+	// or is a colleague's.
+	if ev.Get("Variable_effective_caller_id_name") == "" {
+		conn.Execute("set", fmt.Sprintf("effective_caller_id_name=%s", callerName), true)
+	}
+	conn.Execute("set", "cc_export_vars=sip_h_Alert-Info", true) // agents' phones get the number's ring tone
 	conn.Execute("set", fmt.Sprintf("effective_caller_id_number=%s", callerID), true)
 
 	// Answer
