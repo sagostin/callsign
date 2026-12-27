@@ -62,3 +62,28 @@ func TestBindRecordReplacesMaps(t *testing.T) {
 		t.Fatalf("params not in the body should be kept: %v", got.Params)
 	}
 }
+
+// A list in the body replaces the stored one, item by item too.
+func TestBindRecordReplacesLists(t *testing.T) {
+	app := fiber.New()
+	var got models.Destination
+	app.Put("/", func(c *fiber.Ctx) error {
+		got = models.Destination{CallerRules: []models.CallerRule{{Name: "a", AlertInfo: "vip"}, {Name: "b"}}}
+		return bindRecord(c, &got)
+	})
+	send := func(body string) {
+		req := httptest.NewRequest("PUT", "/", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if _, err := app.Test(req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(`{"caller_rules":[{"name":"c"}]}`)
+	if len(got.CallerRules) != 1 || got.CallerRules[0].Name != "c" || got.CallerRules[0].AlertInfo != "" {
+		t.Fatalf("%+v", got.CallerRules)
+	}
+	send(`{"description":"x"}`)
+	if len(got.CallerRules) != 2 {
+		t.Fatalf("lost: %+v", got.CallerRules)
+	}
+}

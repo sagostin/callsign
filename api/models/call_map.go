@@ -431,6 +431,12 @@ func (b *callMapBuilder) number(d *Destination) {
 			b.edge(n, b.faxBox(box).ID, "Fax tones heard", nil)
 		}
 	}
+	usual := ""
+	for _, r := range d.CallerRules {
+		n.detail("%s: %s", r.Name, r.describe())
+		b.send(n, r.DestinationType, r.DestinationTarget, r.Name, nil)
+		usual = "Other callers"
+	}
 	if d.DestinationType == DestCustom {
 		b.custom(n, d.DestinationAction)
 		return
@@ -439,7 +445,7 @@ func (b *callMapBuilder) number(d *Destination) {
 	if target == "" && d.DestinationAction != "" {
 		typ, target = ParseLegacyDestinationAction(typ, d.DestinationAction)
 	}
-	b.send(n, typ, target, "", nil)
+	b.send(n, typ, target, usual, nil)
 }
 
 // custom draws a raw action. A transfer into the tenant's context is

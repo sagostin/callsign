@@ -334,6 +334,11 @@ func DestinationUsage(db *gorm.DB, tenantID uint, destType, target string) []Des
 		if matches(n.DestinationType, n.DestinationTarget) {
 			add("number", n.ID, n.DestinationNumber, "inbound destination")
 		}
+		for _, r := range n.CallerRules {
+			if matches(r.DestinationType, r.DestinationTarget) {
+				add("number", n.ID, n.DestinationNumber, "caller rule "+r.Name)
+			}
+		}
 	}
 
 	var groups []RingGroup

@@ -53,6 +53,11 @@
         </div>
       </div>
 
+      <div class="form-section">
+        <h3>Caller rules</h3>
+        <CallerRules v-model="form.callerRules" />
+      </div>
+
       <div class="form-section" v-if="faxAvailable && form.destinationType !== 'fax_box'">
         <h3>Fax detection</h3>
         <div class="form-group">
@@ -82,6 +87,8 @@ import { ref, onMounted, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { numbersAPI, faxAPI } from '../../services/api.js'
 import DestinationPicker from '../../components/common/DestinationPicker.vue'
+import CallerRules from '../../components/routing/CallerRules.vue'
+import { rulesFromServer, rulesToServer, rulesError } from '../../services/callerRules'
 import { useDestinations } from '../../services/destinations'
 import { formatPhoneNumber } from '../../utils/formatters'
 import { ringToneError } from '../../utils/ringTone'
@@ -110,6 +117,7 @@ const form = ref({
   recordEnabled: false,
   enabled: true,
   faxDetectBoxId: null,
+  callerRules: [],
 })
 
 const errText = (err) => err.response?.data?.error || err.message || 'Unknown error'
@@ -127,6 +135,7 @@ const load = async () => {
       recordEnabled: !!n.record_enabled,
       enabled: n.enabled !== false,
       faxDetectBoxId: n.fax_detect_box_id || null,
+      callerRules: rulesFromServer(n.caller_rules),
     }
   } catch (err) {
     error.value = `Couldn't load the number: ${errText(err)}`
@@ -158,9 +167,9 @@ const saveChanges = async () => {
     toast?.error('Choose where calls go')
     return
   }
-  const toneError = ringToneError(form.value.alertInfo)
-  if (toneError) {
-    toast?.error(toneError)
+  const problem = ringToneError(form.value.alertInfo) || rulesError(form.value.callerRules, (t) => findType(t)?.target !== 'none')
+  if (problem) {
+    toast?.error(problem)
     return
   }
   saving.value = true
@@ -175,6 +184,7 @@ const saveChanges = async () => {
       record_enabled: f.recordEnabled,
       enabled: f.enabled,
       fax_detect_box_id: f.destinationType === 'fax_box' ? null : f.faxDetectBoxId,
+      caller_rules: rulesToServer(f.callerRules),
     })
     toast?.success('Number saved')
     router.push('/admin/routing')

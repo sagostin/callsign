@@ -102,7 +102,8 @@ type XMLVariables struct {
 	// leg only), and the number a queue callback rang.
 	QueueJoinedEpoch   string `xml:"cc_queue_joined_epoch"`
 	QueueAnsweredEpoch string `xml:"cc_queue_answered_epoch"`
-	QueueCallback      string `xml:"queue_callback"` // models.CallbackVar
+	QueueCallback      string `xml:"queue_callback"`       // models.CallbackVar
+	CallerRule         string `xml:"callsign_caller_rule"` // models.CallerRuleVar
 	// The call block rule that refused the call (models.CallBlockVar).
 	CallBlock       string `xml:"callsign_call_block"`
 	LinesFull       string `xml:"callsign_lines_full"` // models.LinesFullVar

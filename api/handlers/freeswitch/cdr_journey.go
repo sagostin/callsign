@@ -89,7 +89,11 @@ func cdrJourneySteps(rec *models.CallRecord, x *XMLCDRData, name func(string) st
 				// Placed by the PBX itself (a fax being sent).
 				add(at, models.StepCall, "Called "+p.DestinationNumber+" as "+c, "")
 			} else if p.Context == "public" {
-				add(at, models.StepNumber, caller+" called "+p.DestinationNumber, "")
+				detail := ""
+				if r := urlDecode(x.Variables.CallerRule); r != "" {
+					detail = "caller rule: " + r
+				}
+				add(at, models.StepNumber, caller+" called "+p.DestinationNumber, detail)
 			} else {
 				add(at, models.StepCall, caller+" dialled "+p.DestinationNumber, "")
 			}

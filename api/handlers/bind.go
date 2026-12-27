@@ -41,11 +41,12 @@ func bindRecord(c *fiber.Ctx, record interface{}) error {
 	}
 	// JSON decoding into a map that already holds values merges the keys,
 	// so a body that drops a key (e.g. a feature code's params) would keep
-	// the old value. A map named in the body replaces the stored one.
+	// the old value. A map named in the body replaces the stored one. The
+	// same goes for the items of a list.
 	var present map[string]json.RawMessage
 	if json.Unmarshal(c.Body(), &present) == nil {
 		for _, sf := range reflect.VisibleFields(v.Type()) {
-			if !sf.IsExported() || sf.Anonymous || sf.Type.Kind() != reflect.Map {
+			if !sf.IsExported() || sf.Anonymous || (sf.Type.Kind() != reflect.Map && sf.Type.Kind() != reflect.Slice) {
 				continue
 			}
 			if _, ok := present[jsonName(sf)]; ok {

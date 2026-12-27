@@ -381,3 +381,38 @@ func TestNumberRingTone(t *testing.T) {
 		}
 	}
 }
+
+func TestCallerRules(t *testing.T) {
+	h, tenant := newDialplanTestHandler(t)
+	h.DB.Create(&models.Destination{TenantID: tenant.ID, DestinationNumber: "+15551234567", Enabled: true, AlertInfo: "main",
+		DestinationType: models.DestRingGroup, DestinationTarget: "1", CallerRules: []models.CallerRule{
+			{Name: "Big ${system x}", Callers: []string{"+15125550188", "+1303*"}, DestinationType: models.DestExtension, DestinationTarget: "1001", AlertInfo: "vip"},
+			{Name: "Hidden", Callers: []string{models.CallerHidden}, DestinationType: models.DestHangup},
+			{Name: "Empty", DestinationType: models.DestHangup}, // never "everyone"
+		}})
+	h.DB.Create(&models.CallBlock{TenantID: tenant.ID, Number: "+15125550188", MatchType: "exact", Action: "busy", Enabled: true})
+	xml := inbound(h, "15551234567")
+	at := func(s string) int {
+		i := strings.Index(xml, s)
+		if i < 0 {
+			t.Fatalf("missing %s in:\n%s", s, xml)
+		}
+		return i
+	}
+	// Blocks, then the rules in order, then everyone else.
+	if !(at("call_block_1") < at("caller_rule_1_") && at("caller_rule_1_") < at("caller_rule_2_") && at("caller_rule_2_") < at(`name="inbound_`)) {
+		t.Error("wrong order")
+	}
+	first := xml[at("caller_rule_1_"):at("caller_rule_2_")]
+	for _, want := range []string{`field="caller_id_number"`, "15125550188$", `data="1001 XML a.test"`, "info=vip", `data="tenant_id=1"`, models.CallerRuleVar} {
+		if !strings.Contains(first, want) {
+			t.Errorf("rule 1 lacks %s:\n%s", want, first)
+		}
+	}
+	if strings.Contains(first, "info=main") || strings.Contains(xml, "${system") || strings.Contains(xml, "Empty") {
+		t.Errorf("in:\n%s", xml)
+	}
+	if last := xml[at(`name="inbound_`):]; strings.Contains(last, "caller_id_number\"") || !strings.Contains(last, "6000 XML a.test") || !strings.Contains(last, "info=main") {
+		t.Errorf("everyone else:\n%s", last)
+	}
+}

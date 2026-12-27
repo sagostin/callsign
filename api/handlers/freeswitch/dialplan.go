@@ -373,8 +373,44 @@ func (h *FSHandler) buildDestinationXML(dest *models.Destination, tenant *models
 		w(`      </extension>`)
 	}
 
-	w(`      <extension name="inbound_%s">`, xmlEscape(dest.DestinationNumber))
-	w(`        <condition field="destination_number" expression="^%s$">`, xmlEscape(dialed))
+	// The caller rules come next, each with its own destination, then the
+	// route for everyone else.
+	for i, r := range dest.CallerRules {
+		expr := r.CallerExpression(country)
+		if expr == "" {
+			continue
+		}
+		d := *dest
+		d.DestinationType, d.DestinationTarget, d.DestinationAction = r.DestinationType, r.DestinationTarget, ""
+		if r.AlertInfo != "" {
+			d.AlertInfo = r.AlertInfo
+		}
+		b.WriteString(h.inboundRouteXML(fmt.Sprintf("caller_rule_%d_%s", i+1, dest.DestinationNumber), dialed, expr, r.Name, &d, tenant))
+	}
+	b.WriteString(h.inboundRouteXML("inbound_"+dest.DestinationNumber, dialed, "", "", dest, tenant))
+	w(`    </context>`)
+	w(`  </section>`)
+	b.WriteString(`</document>`)
+	return b.String()
+}
+
+// inboundRouteXML is one way into the tenant from a number: for the
+// callers the expression matches (a caller rule), or for everyone if it is
+// empty.
+func (h *FSHandler) inboundRouteXML(name, dialed, caller, rule string, dest *models.Destination, tenant *models.Tenant) string {
+	var b strings.Builder
+	w := func(format string, args ...interface{}) {
+		b.WriteString(fmt.Sprintf(format, args...))
+		b.WriteString("\n")
+	}
+	w(`      <extension name="%s">`, xmlEscape(name))
+	if caller == "" {
+		w(`        <condition field="destination_number" expression="^%s$">`, xmlEscape(dialed))
+	} else {
+		w(`        <condition field="destination_number" expression="^%s$"/>`, xmlEscape(dialed))
+		w(`        <condition field="caller_id_number" expression="%s">`, xmlEscape(caller))
+		w(`          <action application="set" data="%s=%s"/>`, models.CallerRuleVar, xmlEscape(rule))
+	}
 	// Tenant context for everything that runs after this: call control,
 	// the ESL modules, CDRs.
 	w(`          <action application="set" data="domain_name=%s"/>`, xmlEscape(tenant.Domain))
@@ -431,9 +467,6 @@ func (h *FSHandler) buildDestinationXML(dest *models.Destination, tenant *models
 	}
 	w(`        </condition>`)
 	w(`      </extension>`)
-	w(`    </context>`)
-	w(`  </section>`)
-	b.WriteString(`</document>`)
 	return b.String()
 }
 
