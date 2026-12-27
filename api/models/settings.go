@@ -59,6 +59,9 @@ const (
 	// SettingMusic is hold music: HoldMusicAuto, silence or a stream. What
 	// can be picked depends on who is asking (HoldMusicOptions).
 	SettingMusic SettingType = "music"
+	// SettingLanguage is a sound pack: LanguageAuto or one of those
+	// installed (LanguageOptions).
+	SettingLanguage SettingType = "language"
 )
 
 // SettingOption is one value of a choice setting.
@@ -140,6 +143,7 @@ const (
 	SetVMPinFromOwn      = "pin_from_own_endpoint"
 	SetCHRingTimeout     = "ring_timeout"
 	SetCHHoldMusic       = "hold_music"
+	SetCHLanguage        = "language"
 	SetCHParkReturn      = "park_return_secs"
 	SetCHParkSlots       = "park_slots"
 	SetRCAnnounce        = "announce_on_demand"
@@ -302,6 +306,9 @@ var settingRegistry = []SettingDef{
 	{Module: SettingsCallHandling, Key: SetCHHoldMusic, Group: "Hold music", Label: "Hold music",
 		Help: "What callers hear on hold, while parked, and in queues and conferences that don't have music of their own. If the chosen music is deleted, calls go back to automatic.",
 		Type: SettingMusic, Default: HoldMusicAuto, Lowest: SettingScopeExtension},
+	{Module: SettingsCallHandling, Key: SetCHLanguage, Group: "Language", Label: "Language of prompts",
+		Help: "The voice for built-in prompts: voicemail, menus' built-in messages, phone codes, queue positions and numbers read aloud. An extension hears its own; callers from outside hear the tenant's. Your own greetings and recordings aren't changed. Prompts a voice doesn't have play in English.",
+		Type: SettingLanguage, Default: LanguageAuto, Lowest: SettingScopeExtension},
 	{Module: SettingsCallHandling, Key: SetCHParkReturn, Group: "Parking", Label: "Send a parked call back after",
 		Help: "A call nobody has picked up by then rings the extension that parked it, then goes to that extension's voicemail or other no-answer handling. 0 leaves it parked until someone picks it up or the caller hangs up. A park code can have its own time.",
 		Type: SettingInt, Default: 0, Min: intp(0), Max: intp(3600), Unit: "seconds", Lowest: SettingScopeTenant},
@@ -397,6 +404,12 @@ func (d SettingDef) Normalize(raw json.RawMessage) (interface{}, error) {
 			return v, nil
 		}
 		return nil, &SettingInvalidError{d.Label + " must be automatic, silence or one of the listed music folders"}
+	case SettingLanguage:
+		var v string
+		if err := json.Unmarshal(raw, &v); err == nil && languageValue.MatchString(v) {
+			return v, nil
+		}
+		return nil, &SettingInvalidError{d.Label + " must be one of the listed languages"}
 	case SettingChoice:
 		var v string
 		if err := json.Unmarshal(raw, &v); err == nil {
@@ -627,6 +640,9 @@ func CheckSettingWrite(db *gorm.DB, module ModuleKey, key string, scope SettingS
 	v, err := d.Normalize(req.Value)
 	if err == nil && d.Type == SettingMusic && !holdMusicAvailable(v.(string), tenantID) {
 		return d, nil, &SettingInvalidError{"That music isn't available here"}
+	}
+	if err == nil && d.Type == SettingLanguage && !languageAvailable(v.(string), tenantID) {
+		return d, nil, &SettingInvalidError{"That language isn't installed here"}
 	}
 	return d, v, err
 }
@@ -897,6 +913,9 @@ func ExtensionOverrides(e *Extension) map[string]interface{} {
 	}
 	if e.HoldMusic != "" {
 		m[string(SettingsCallHandling)+"."+SetCHHoldMusic] = e.HoldMusic
+	}
+	if e.Language != "" {
+		m[string(SettingsCallHandling)+"."+SetCHLanguage] = e.Language
 	}
 	if e.TranscribeRecordings != nil {
 		m[string(ModuleTranscription)+"."+SetTRRecordingAuto] = *e.TranscribeRecordings

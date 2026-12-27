@@ -197,6 +197,7 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 		b.WriteString(h.outboundCallBlocks(domain))
 		b.WriteString(callClassGuard(country))
 		b.WriteString(callerIDStep())
+		b.WriteString(h.languageStep(domain))
 	}
 
 	// 1. First, add global dialplans (lowest order, highest priority)
@@ -381,6 +382,9 @@ func (h *FSHandler) buildDestinationXML(dest *models.Destination, tenant *models
 	w(`          <action application="set" data="tenant_id=%d"/>`, tenant.ID)
 	w(`          <action application="set" data="call_direction=inbound"/>`)
 	w(`          <action application="set" data="inbound_number=%s"/>`, xmlEscape(dest.DestinationNumber))
+	for _, v := range models.LanguageVars(tenant.ID, models.Language(h.DB, tenant.ID, nil)) {
+		w(`          <action application="set" data="%s=%s"/>`, v[0], xmlEscape(v[1]))
+	}
 	if dest.CallerIDNamePrefix != "" {
 		w(`          <action application="set" data="effective_caller_id_name=%s${caller_id_name}"/>`, xmlEscape(dest.CallerIDNamePrefix))
 	}
@@ -1538,6 +1542,27 @@ func (h *FSHandler) buildExtensionDialplans(req *XMLCurlRequest) string {
 		b.WriteString("\n")
 	}
 
+	return b.String()
+}
+
+// languageStep gives calls that have no language yet the tenant's. A phone
+// brings its own from the directory.
+func (h *FSHandler) languageStep(domain string) string {
+	var tenant models.Tenant
+	if h.DB.Select("id").Where("domain = ?", domain).First(&tenant).Error != nil {
+		return ""
+	}
+	vars := models.LanguageVars(tenant.ID, models.Language(h.DB, tenant.ID, nil))
+	if len(vars) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(`      <extension name="language" continue="true">` + "\n")
+	b.WriteString(`        <condition field="${sound_prefix_enforced}" expression="^true$">` + "\n")
+	for _, v := range vars {
+		b.WriteString(fmt.Sprintf(`          <anti-action application="set" data="%s=%s"/>`, v[0], xmlEscape(v[1])) + "\n")
+	}
+	b.WriteString("        </condition>\n      </extension>\n")
 	return b.String()
 }
 

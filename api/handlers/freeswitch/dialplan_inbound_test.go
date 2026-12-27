@@ -1,7 +1,10 @@
 package freeswitch
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -296,5 +299,42 @@ func TestBridgeDialplan(t *testing.T) {
 	}
 	if h.buildBridgeDialplans(&XMLCurlRequest{Context: "b.test"}) != "" {
 		t.Error("another tenant's bridge answers")
+	}
+}
+
+// Calls from outside, and calls already in the tenant's context, get the
+// tenant's language; a phone that brought its own keeps it.
+func TestTenantLanguageInDialplan(t *testing.T) {
+	h, tenant := newDialplanTestHandler(t)
+	if err := h.DB.AutoMigrate(&models.SettingValue{}); err != nil {
+		t.Fatal(err)
+	}
+	old := models.PromptsRoot
+	models.PromptsRoot = t.TempDir()
+	defer func() { models.PromptsRoot = old }()
+	pack := filepath.Join(models.PromptsRoot, "fr/ca/june")
+	for _, d := range []string{"digits", "ivr"} {
+		if err := os.MkdirAll(filepath.Join(pack, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.DB.Create(&models.Destination{TenantID: tenant.ID, DestinationNumber: "+15551234567", Enabled: true,
+		DestinationType: models.DestRingGroup, DestinationTarget: "1"})
+	if xml := inbound(h, "15551234567") + h.languageStep("a.test"); strings.Contains(xml, "sound_prefix") {
+		t.Error("no language set, but the dialplan sets one")
+	}
+	if err := models.SetSettingValue(h.DB, models.SettingScopeTenant, tenant.ID, models.SettingsCallHandling, models.SetCHLanguage,
+		models.SettingSet{Value: json.RawMessage(`"fr/ca/june"`)}); err != nil {
+		t.Fatal(err)
+	}
+	if xml := inbound(h, "15551234567"); !strings.Contains(xml, `<action application="set" data="sound_prefix=`+pack+`"/>`) ||
+		!strings.Contains(xml, `<action application="set" data="sound_prefix_enforced=true"/>`) {
+		t.Errorf("inbound:\n%s", xml)
+	}
+	if xml := h.languageStep("a.test"); !strings.Contains(xml, `<anti-action application="set" data="sound_prefix=`+pack+`"/>`) {
+		t.Errorf("tenant context:\n%s", xml)
+	}
+	if h.languageStep("b.test") != "" {
+		t.Error("another tenant got it too")
 	}
 }

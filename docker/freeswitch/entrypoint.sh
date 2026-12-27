@@ -56,12 +56,31 @@ if [ -d /usr/share/callsign/sounds ]; then
             cp -a "$d" "$SOUNDS/"
         fi
     done
+    # Languages the image has gained since: any voice not there yet
+    for d in /usr/share/callsign/sounds/*/*/*/; do
+        name=${d#/usr/share/callsign/sounds/}
+        case "$name" in music/*) continue ;; esac
+        if [ -d "$d" ] && [ ! -e "$SOUNDS/$name" ]; then
+            echo "callsign-freeswitch: seeding $SOUNDS/$name"
+            mkdir -p "$SOUNDS/$(dirname "$name")" && cp -a "$d" "$SOUNDS/$(dirname "$name")/"
+        fi
+    done
 fi
 # Installs seeded before the image had mod_ws_bridge don't load it yet
 MODS="$CONF/autoload_configs/modules.conf.xml"
 if [ -f /usr/lib/freeswitch/mod/mod_ws_bridge.so ] && [ -f "$MODS" ] && ! grep -q 'mod_ws_bridge' "$MODS"; then
     echo "callsign-freeswitch: adding mod_ws_bridge to $MODS"
     sed -i 's#</modules>#    <load module="mod_ws_bridge"/>\n  </modules>#' "$MODS"
+fi
+# ...nor the modules that say numbers in other languages
+if [ -f "$MODS" ]; then
+    for so in /usr/lib/freeswitch/mod/mod_say_*.so; do
+        m=$(basename "$so" .so)
+        if [ -f "$so" ] && ! grep -q "\"$m\"" "$MODS"; then
+            echo "callsign-freeswitch: adding $m to $MODS"
+            sed -i "s#</modules>#    <load module=\"$m\"/>\n  </modules>#" "$MODS"
+        fi
+    done
 fi
 mkdir -p "$CONF/sip_profiles" "$CONF/chatplan" /var/lib/freeswitch/storage /var/lib/freeswitch/recordings /var/log/freeswitch
 

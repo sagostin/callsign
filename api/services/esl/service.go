@@ -68,6 +68,7 @@ func (s *BaseService) Shutdown() {
 type ModuleRegistry struct {
 	services map[string]Service
 	server   *Server
+	manager  *Manager // set by InitAll, before calls arrive
 	mu       sync.RWMutex
 }
 
@@ -96,6 +97,7 @@ func (r *ModuleRegistry) InitAll(manager *Manager) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	r.manager = manager
 	for name, service := range r.services {
 		log.Infof("Initializing ESL module: %s", name)
 		if err := service.Init(manager); err != nil {
@@ -164,7 +166,12 @@ func (r *ModuleRegistry) dispatch(conn *eventsocket.Connection) {
 	}
 	// Journey steps are stamped in FreeSWITCH's time, like call records.
 	models.SyncSwitchClock(info.Get("Event-Date-Timestamp"))
-	svc.Handle(NewCall(conn, info), info)
+	call := NewCall(conn, info)
+	if m := r.manager; m != nil && m.DB != nil {
+		tenantID, pack := callLanguage(m.DB, info)
+		call.useLanguage(tenantID, pack, info.Get("Variable_sound_prefix"))
+	}
+	svc.Handle(call, info)
 }
 
 // StopAll shuts down every module and the shared listener

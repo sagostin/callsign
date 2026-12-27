@@ -117,6 +117,10 @@ type Extension struct {
 	// Hold music per extension
 	HoldMusic string `json:"hold_music"`
 
+	// Language is the sound pack this extension hears (fr/ca/june), "" to
+	// inherit.
+	Language string `json:"language"`
+
 	// SIP/NAT settings
 	SIPForceContact string `json:"sip_force_contact"` // NDLB-connectile-dysfunction, etc.
 	SIPForceExpires int    `json:"sip_force_expires"` // Force re-registration interval
