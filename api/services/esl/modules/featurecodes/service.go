@@ -385,6 +385,7 @@ var functionHandlers = map[string]func(*ExecutionContext){
 	models.FnDirectory:          handleDirectory,
 	models.FnSpeedDial:          handleSpeedDial,
 	models.FnCallerIDBlock:      handleCallerIDBlock,
+	models.FnCallerIDShow:       handleCallerIDShow,
 	models.FnCallReturn:         handleCallReturn,
 	models.FnMonitorListen:      handleMonitor,
 	models.FnMonitorWhisper:     handleMonitor,

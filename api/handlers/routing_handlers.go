@@ -553,7 +553,7 @@ func (h *Handler) CreateFeatureCode(c *fiber.Ctx) error {
 	if err := code.Validate(); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
-	if msg := models.CheckFeatureCodeConnector(h.DB, tenantID, &code); msg != "" {
+	if msg := models.CheckFeatureCodeOwned(h.DB, tenantID, &code); msg != "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 	if resp, blocked := rejectNumberConflict(c, h.DB, tenantID, models.FeatureCodeCandidate(&code)); blocked {
@@ -600,7 +600,7 @@ func (h *Handler) UpdateFeatureCode(c *fiber.Ctx) error {
 	if err := code.Validate(); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
-	if msg := models.CheckFeatureCodeConnector(h.DB, tenantID, &code); msg != "" {
+	if msg := models.CheckFeatureCodeOwned(h.DB, tenantID, &code); msg != "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 	if after := models.FeatureCodeCandidate(&code); numbersChanged(before, after, wasEnabled, code.Enabled) {

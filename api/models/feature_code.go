@@ -37,6 +37,7 @@ const (
 	FCActionDirectory      FeatureCodeAction = "directory"
 	FCActionWakeup         FeatureCodeAction = "wakeup"
 	FCActionCallerIDBlock  FeatureCodeAction = "caller_id_block"
+	FCActionCallerIDShow   FeatureCodeAction = "caller_id_show"
 	FCActionCallReturn     FeatureCodeAction = "call_return"
 	FCActionMonitor        FeatureCodeAction = "monitor" // eavesdrop, whisper, barge
 	FCActionHotDesk        FeatureCodeAction = "hot_desk"
@@ -483,18 +484,31 @@ func xmlAttr(s string) string {
 	return b.String()
 }
 
-// CheckFeatureCodeConnector checks that a request code's connector is one
-// of the tenant's own; it returns why not, or "".
-func CheckFeatureCodeConnector(db *gorm.DB, tenantID uint, fc *FeatureCode) string {
-	if fc.Function != FnIntegrationRequest {
-		return ""
-	}
-	var n int64
-	db.Model(&Connector{}).Where("id = ? AND tenant_id = ?", fc.Params["connector"], tenantID).Count(&n)
-	if n == 0 {
-		return "Choose one of this tenant's connectors"
+// CheckFeatureCodeOwned checks that what a code's options name (a request
+// code's connector, the number a caller ID code shows) is the tenant's
+// own; it returns why not, or "".
+func CheckFeatureCodeOwned(db *gorm.DB, tenantID uint, fc *FeatureCode) string {
+	switch fc.Function {
+	case FnIntegrationRequest:
+		var n int64
+		db.Model(&Connector{}).Where("id = ? AND tenant_id = ?", fc.Params["connector"], tenantID).Count(&n)
+		if n == 0 {
+			return "Choose one of this tenant's connectors"
+		}
+	case FnCallerIDShow:
+		if !TenantHasNumber(db, tenantID, fc.Params["show"]) {
+			return "Choose one of this tenant's phone numbers to show"
+		}
 	}
 	return ""
+}
+
+// TenantHasNumber reports whether number, as it is stored, is one of the
+// tenant's phone numbers.
+func TenantHasNumber(db *gorm.DB, tenantID uint, number string) bool {
+	var n int64
+	db.Model(&Destination{}).Where("tenant_id = ? AND destination_number = ?", tenantID, number).Count(&n)
+	return number != "" && n > 0
 }
 
 // FeatureCodesUsingConnector lists the codes of a tenant that send to a

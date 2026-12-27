@@ -209,6 +209,14 @@
                   This tenant has no connectors yet: add one under Integrations, then come back.
                 </span>
               </template>
+              <template v-else-if="param.type === 'own_number'">
+                <select v-model="form.params[param.key]" class="input-field" :aria-label="param.label">
+                  <option value="" disabled>Choose a number</option>
+                  <option v-if="form.params[param.key] && numbersLoaded && !numbers.some(n => n.destination_number === form.params[param.key])" :value="form.params[param.key]">{{ formatPhoneNumber(form.params[param.key]) }} (no longer yours)</option>
+                  <option v-for="n in numbers" :key="n.id" :value="n.destination_number">{{ formatPhoneNumber(n.destination_number) }}{{ n.description ? ` · ${n.description}` : '' }}</option>
+                </select>
+                <span v-if="numbersLoaded && !numbers.length" class="help-text">This tenant has no phone numbers yet.</span>
+              </template>
               <CollectFields v-else-if="param.type === 'collect'" v-model="form.params[param.key]" />
               <textarea v-else-if="param.key === 'commands'" v-model="form.params[param.key]" class="input-field mono" rows="4"
                 placeholder="answer&#10;playback ivr/ivr-welcome.wav&#10;transfer 1001 XML ${domain_name}"></textarea>
@@ -222,6 +230,7 @@
             <div v-if="needsCapture" class="fn-warning">
               {{ needsCapture }} is read from the digits dialled after the code, so set a regex pattern with a capture group,
               e.g. <code>{{ capturePatternExample }}</code>.
+              <button v-if="form.code && !form.code_regex" type="button" class="btn-use" @click="form.code_regex = capturePatternExample">Use this pattern</button>
             </div>
           </div>
 
@@ -315,9 +324,10 @@ import {
   Mic, Users, Webhook, Code, Settings, Package as PackageIcon,
   LogIn, LogOut, Video, Hash, AudioLines
 } from 'lucide-vue-next'
-import { featureCodesAPI, dialCodesAPI, tenantSettingsAPI } from '../../services/api'
+import { featureCodesAPI, dialCodesAPI, tenantSettingsAPI, numbersAPI } from '../../services/api'
 import CollectFields from '../../components/featurecodes/CollectFields.vue'
 import { useModules } from '../../services/modules'
+import { formatPhoneNumber } from '../../utils/formatters'
 
 const toast = inject('toast')
 const { isModuleEnabled, loadModules, moduleState } = useModules()
@@ -384,6 +394,7 @@ const actionTypes = [
   { value: 'dnd', label: 'Do Not Disturb', icon: 'BellOff' },
   { value: 'call_flow_toggle', label: 'Call Flow Toggle', icon: 'Settings' },
   { value: 'caller_id_block', label: 'Hide Caller ID', icon: 'Phone' },
+  { value: 'caller_id_show', label: 'Show Another Number', icon: 'Phone' },
   { value: 'call_return', label: 'Call Return', icon: 'PhoneIncoming' },
   { value: 'monitor', label: 'Call Monitoring', icon: 'Mic' },
   { value: 'park', label: 'Valet Park (Auto)', icon: 'ParkingCircle' },
@@ -488,6 +499,7 @@ const paramSummary = (code) => {
       const v = code.params[p.key]
       if (p.type === 'enum') return p.options.find(o => o.value === v)?.label || v
       if (p.type === 'connector') return `To ${connectors.value.find(c => String(c.id) === v)?.name || 'connector ' + v}`
+      if (p.type === 'own_number') return `Shows ${formatPhoneNumber(v)}`
       if (p.type === 'collect') {
         try { return 'Asks for ' + JSON.parse(v).map(f => f.name).join(', ') } catch { return '' }
       }
@@ -536,7 +548,18 @@ const loadConnectors = async () => {
     connectors.value = Array.isArray(res.data) ? res.data : []
   } catch { connectors.value = [] } finally { connectorsLoaded.value = true }
 }
+// The tenant's phone numbers, for codes that show one of them.
+const numbers = ref([])
+const numbersLoaded = ref(false)
+const loadNumbers = async () => {
+  try {
+    const res = await numbersAPI.list()
+    numbers.value = Array.isArray(res.data) ? res.data : []
+    numbersLoaded.value = true
+  } catch { numbers.value = [] }
+}
 const textPlaceholders = {
+  show_name: 'e.g. Sales',
   url: 'https://example.com/hook?from=${caller_id}',
   request_key: 'room_status',
   path: '/rooms/${extension}',
@@ -546,6 +569,7 @@ const textPlaceholders = {
 
 const loadData = async () => {
   loadConnectors()
+  loadNumbers()
   loading.value = true
   try {
     const [codesRes, modulesRes, fnRes] = await Promise.all([
@@ -625,6 +649,7 @@ const getActionIcon = (action) => {
     dnd: BellOff,
     call_flow_toggle: Settings,
     caller_id_block: Phone,
+    caller_id_show: Phone,
     call_return: PhoneIncoming,
     monitor: Mic,
     park: ParkingCircle,
@@ -750,6 +775,7 @@ onMounted(() => {
 
 <style scoped>
 .feature-codes-page { padding: 0; }
+.btn-use { display: block; margin-top: 8px; padding: 6px 12px; border: 1px solid var(--border-color); border-radius: 6px; background: white; color: var(--text-primary); font-size: 12px; font-weight: 500; cursor: pointer; }
 .param-summary { display: block; margin-top: 4px; font-size: 12px; color: var(--text-muted); }
 .module-off { display: inline-block; margin-top: 4px; padding: 1px 6px; border-radius: 4px; font-size: 11px; background: #fef3c7; color: #92400e; }
 .fn-options { border: 1px solid var(--border-color); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; background: #f8fafc; }

@@ -77,6 +77,7 @@ const (
 	FnDirectory        = "directory.dial"
 	FnSpeedDial        = "speed_dial.dial"
 	FnCallerIDBlock    = "caller_id.block"
+	FnCallerIDShow     = "caller_id.show"
 	FnCallReturn       = "call_return.dial"
 	FnMonitorListen    = "monitor.listen"
 	FnMonitorWhisper   = "monitor.whisper"
@@ -113,6 +114,9 @@ const (
 	// ParamConnector is one of the tenant's connectors, by ID. The handler
 	// checks it belongs to the tenant.
 	ParamConnector ParamType = "connector"
+	// ParamOwnNumber is one of the tenant's phone numbers. The handler
+	// checks it belongs to the tenant.
+	ParamOwnNumber ParamType = "own_number"
 	// ParamCollect is a JSON list of digits to ask for (CollectField).
 	ParamCollect ParamType = "collect"
 )
@@ -424,6 +428,21 @@ var featureFunctions = []FeatureFunction{
 		Capture: "number",
 	},
 	{
+		Key: FnCallerIDShow, Action: FCActionCallerIDShow,
+		Label: "Show another number", Description: "Call a number showing one of the tenant's phone numbers instead of the caller's usual one, for that call only. Emergency calls always show the usual emergency number.",
+		Params: []FunctionParam{
+			{Key: "show", Label: "Number to show", Type: ParamOwnNumber},
+			{Key: "show_name", Label: "Name to show", Type: ParamText, Optional: true, Check: checkCallerName,
+				Help: "Empty shows the caller's usual name. Many carriers replace the name with their own."},
+			{Key: "number", Label: "Number to call", Type: ParamEnum, Default: "from_digits",
+				Options: []ParamOption{
+					{Value: "from_digits", Label: "Dialled after the code", Help: "With the code *41, *414155550100 calls 4155550100; the code alone asks for the number."},
+					{Value: "ask", Label: "Ask the caller"},
+				}},
+		},
+		Capture: "number",
+	},
+	{
 		Key: FnMonitorListen, Action: FCActionMonitor,
 		Label: "Listen to a call", Description: "Listen silently to an extension's call. While listening: 1 talks to the other party, 2 to the extension, 3 to both, 0 back to listening. Needs the Monitor calls permission.",
 		Params:  targetParams("extension", "Extension", false, "from_digits"),
@@ -642,6 +661,10 @@ func (f FeatureFunction) NormalizeParams(in FeatureParams) (FeatureParams, error
 		case ParamDialable:
 			if !dialableDigits.MatchString(v) {
 				return nil, fmt.Errorf("%s must be a number (digits, * and #)", p.Label)
+			}
+		case ParamOwnNumber:
+			if v == "" || !ValidCallerIDNumber(v) {
+				return nil, fmt.Errorf("%s: choose a phone number", p.Label)
 			}
 		case ParamConnector:
 			if !mailboxDigits.MatchString(v) || v == "0" {
@@ -933,6 +956,17 @@ func checkRequestPath(v string) error {
 func checkSpoken(v string) error {
 	if len(v) > 300 {
 		return errors.New("up to 300 characters")
+	}
+	return nil
+}
+
+// checkCallerName checks a name to show on outside calls.
+func checkCallerName(v string) error {
+	if len([]rune(v)) > 40 {
+		return errors.New("use up to 40 characters")
+	}
+	if strings.ContainsAny(v, "<>\"'$|\\{}[];\n\r") {
+		return errors.New("use letters, digits, spaces and simple punctuation")
 	}
 	return nil
 }
