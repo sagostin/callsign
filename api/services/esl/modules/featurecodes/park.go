@@ -11,18 +11,7 @@ import (
 
 // handlePark handles valet parking (auto slot assignment)
 func handlePark(ctx *ExecutionContext) {
-	fc := ctx.FeatureCode
-	lotName := parkLot(ctx)
-
-	// Find available slot
-	slot, err := models.GetAvailableSlot(ctx.DB, ctx.TenantID, lotName)
-	if err != nil {
-		log.Warnf("No parking slots available")
-		ctx.Conn.Execute("playback", promptCannotComplete, true)
-		return
-	}
-
-	parkInSlot(ctx, slot, lotName, ctx.Params["announce"] != "no", fc.ParkTimeout)
+	park(ctx, 0, ctx.Params["announce"] != "no")
 }
 
 // parkLot is the code's parking lot ("default" when unset).
@@ -37,82 +26,51 @@ func parkLot(ctx *ExecutionContext) string {
 // the code, asked for, or fixed).
 func parkSlotNumber(ctx *ExecutionContext) (int, bool) {
 	n, err := strconv.Atoi(ctx.target("slot", promptBeep, 4))
-	if err != nil || n < 0 {
+	if err != nil || n < 1 {
 		ctx.Conn.Execute("playback", promptInvalid, true)
 		return 0, false
 	}
 	return n, true
 }
 
-// valetLot is the mod_valet_parking lot for a tenant's parking lot. Lots
-// are per tenant so slot numbers don't collide across tenants.
-func valetLot(domain, lotName string) string {
-	if lotName == "" || lotName == "default" {
-		return domain
+// park puts the call in slot number, or the first free one (0). It
+// announces the slot and lights its lamp first: valet_park holds the call
+// until someone picks it up, it goes back to the parker or it hangs up.
+// services/parking frees the slot, on the switch's word.
+func park(ctx *ExecutionContext, number int, announce bool) {
+	lot, set := parkLot(ctx), models.ParkSettingsFor(ctx.DB, ctx.TenantID, ctx.FeatureCode.ParkTimeout)
+	call := models.ParkedCall{UUID: ctx.UUID, CallerName: ctx.CallerName, CallerNumber: ctx.CallerID, ReturnSecs: set.ReturnSecs,
+		ParkedBy: models.Transferrer(ctx.DB, ctx.TenantID, ctx.ReferredBy)}
+	if call.ParkedBy == "" {
+		// Dialled, not transferred here: the parker's own leg, usually
+		// about to hand over the caller they have on hold.
+		call.ParkedBy, call.Self = ctx.AuthExt, ctx.AuthExt != ""
 	}
-	return domain + "-" + lotName
-}
+	slot, err := models.ParkInSlot(ctx.DB, ctx.TenantID, ctx.Domain, lot, number, set.Slots, call)
+	if err != nil {
+		log.WithError(err).WithFields(log.Fields{"domain": ctx.Domain, "slot": number}).Warn("Call not parked")
+		ctx.Conn.Execute("playback", promptCannotComplete, true)
+		return
+	}
+	ctx.Service.Manager().Lamp(models.LampPark, models.ParkLampTarget(slot.SlotNumber), ctx.Domain, true)
+	log.WithFields(log.Fields{"slot": slot.SlotNumber, "caller": ctx.CallerID, "by": call.ParkedBy}).Info("Call parked")
 
-// parkInSlot announces the slot, marks it taken, then parks the caller.
-// valet_park holds the caller until someone retrieves them, the park
-// times out or they hang up, so everything the caller should hear, and
-// the BLF lamp, comes first; the slot is freed when the park ends.
-func parkInSlot(ctx *ExecutionContext, slot *models.ParkSlot, lotName string, announce bool, timeout int) {
 	if announce {
 		ctx.Conn.Execute("playback", promptConfirm, true)
 		ctx.Conn.Execute("say", fmt.Sprintf("en number iterated %d", slot.SlotNumber), true)
 	}
-
-	slot.ParkCall(ctx.DB, ctx.UUID, ctx.CallerID, ctx.CallerName, ctx.CallerID)
-	lamp := models.ParkLampTarget(slot.SlotNumber)
-	ctx.Service.Manager().Lamp(models.LampPark, lamp, ctx.Domain, true)
-	log.WithFields(log.Fields{"slot": slot.SlotNumber, "caller": ctx.CallerID}).Info("Call parked")
-
-	if timeout > 0 {
-		ctx.Conn.Execute("set", fmt.Sprintf("valet_parking_timeout=%d", timeout), true)
+	if music := models.HoldMusic(ctx.DB, ctx.TenantID, nil); music != "" {
+		// Passed on to a caller transferred into the slot.
+		ctx.Conn.Execute("set", "valet_hold_music="+music, true)
 	}
-	ctx.Conn.Execute("valet_park", fmt.Sprintf("%s %d", valetLot(ctx.Domain, lotName), slot.SlotNumber), true)
-
-	// The park is over. Free the slot unless another call has taken it
-	// since (the retriever frees it first; see handleParkRetrieve).
-	ctx.DB.Model(&models.ParkSlot{}).
-		Where("id = ? AND call_uuid = ?", slot.ID, ctx.UUID).
-		Updates(map[string]interface{}{
-			"is_occupied": false, "call_uuid": "", "parked_by": "",
-			"caller_id_name": "", "caller_id_number": "", "blf_state": "idle",
-		})
-	ctx.Service.Manager().Lamp(models.LampPark, lamp, ctx.Domain, false)
-	log.WithField("slot", slot.SlotNumber).Info("Park ended")
+	ctx.Conn.Execute("valet_park", fmt.Sprintf("%s %d", models.ValetLot(ctx.Domain, lot), slot.SlotNumber), true)
 }
 
-// handleParkSlot parks to a specific slot (e.g., *7001 for slot 01)
+// handleParkSlot parks to a specific slot (e.g., *5701 for slot 1)
 func handleParkSlot(ctx *ExecutionContext) {
-	fc := ctx.FeatureCode
-	slotNum, ok := parkSlotNumber(ctx)
-	if !ok {
-		return
+	if n, ok := parkSlotNumber(ctx); ok {
+		park(ctx, n, true)
 	}
-	lotName := parkLot(ctx)
-
-	// Get or create slot
-	slot, err := models.GetSlotByNumber(ctx.DB, ctx.TenantID, slotNum, lotName)
-	if err != nil {
-		// Create slot if doesn't exist
-		slot = &models.ParkSlot{
-			TenantID:   ctx.TenantID,
-			Domain:     ctx.Domain,
-			SlotNumber: slotNum,
-			LotName:    lotName,
-		}
-		ctx.DB.Create(slot)
-	}
-
-	if slot.IsOccupied {
-		ctx.Conn.Execute("playback", promptCannotComplete, true)
-		return
-	}
-
-	parkInSlot(ctx, slot, lotName, true, fc.ParkTimeout)
 }
 
 // handleParkRetrieve retrieves from a parking slot
@@ -132,12 +90,12 @@ func handleParkRetrieve(ctx *ExecutionContext) {
 
 	// Free the slot before bridging: valet_park on an occupied slot connects
 	// to the parked call and only returns when that conversation ends.
-	slot.RetrieveCall(ctx.DB)
+	models.FreeSlot(ctx.DB, slot.CallUUID)
 	ctx.Service.Manager().Lamp(models.LampPark, models.ParkLampTarget(slotNum), ctx.Domain, false)
 	log.WithFields(log.Fields{
 		"slot":   slotNum,
 		"caller": ctx.CallerID,
 	}).Info("Retrieving call from parking slot")
 
-	ctx.Conn.Execute("valet_park", fmt.Sprintf("%s %d", valetLot(ctx.Domain, lotName), slotNum), true)
+	ctx.Conn.Execute("valet_park", fmt.Sprintf("%s %d", models.ValetLot(ctx.Domain, lotName), slotNum), true)
 }

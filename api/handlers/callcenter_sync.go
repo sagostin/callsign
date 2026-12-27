@@ -122,3 +122,34 @@ func (h *Handler) syncQueueLive(tenantID, queueID uint, oldName string) {
 		}
 	}
 }
+
+// reloadQueueMusic has the switch re-read queues that play the inherited
+// hold music, after it changed: a tenant's, or everyone's (0). Callers
+// waiting stay in the queue.
+func (h *Handler) reloadQueueMusic(tenantID uint) {
+	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
+		return
+	}
+	var rows []struct {
+		Name     string
+		Domain   string
+		TenantID uint
+	}
+	q := h.DB.Model(&models.Queue{}).Select("queues.name, tenants.domain, queues.tenant_id").
+		Joins("JOIN tenants ON tenants.id = queues.tenant_id AND tenants.deleted_at IS NULL").
+		Where("queues.enabled = ? AND COALESCE(queues.moh_sound, '') = ''", true)
+	if tenantID != 0 {
+		q = q.Where("queues.tenant_id = ?", tenantID)
+	}
+	if err := q.Scan(&rows).Error; err != nil {
+		log.Warnf("callcenter: hold music: %v", err)
+		return
+	}
+	for _, r := range rows {
+		if models.ValidQueueName(r.Name) && models.ModuleEnabled(h.DB, r.TenantID, models.ModuleCallCenter) {
+			if _, err := h.ESLManager.API("callcenter_config queue reload " + r.Name + "@" + r.Domain); err != nil {
+				log.Warnf("callcenter: hold music for %s: %v", r.Name, err)
+			}
+		}
+	}
+}

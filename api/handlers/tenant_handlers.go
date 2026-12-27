@@ -577,6 +577,9 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		if v, ok := vals["call_timeout"]; ok {
 			ext.CallTimeout = intOrNil(v)
 		}
+		if v, ok := vals["hold_music"]; ok {
+			ext.HoldMusic, _ = v.(string) // "" inherits
+		}
 		if v, ok := vals["transcribe_recordings"]; ok {
 			ext.TranscribeRecordings = boolOrNil(v)
 		}

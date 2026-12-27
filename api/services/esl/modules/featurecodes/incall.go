@@ -64,7 +64,7 @@ func handleInCallTransfer(ctx *ExecutionContext) {
 
 	if ctx.Function == models.FnTransferBlind {
 		toll := models.EffectivePermissionsOf(ctx.DB, &me).TollAllow
-		if err := esl.TransferOther(ctx.Service.Manager(), ctx.UUID, dest, ctx.Domain, toll); err != nil {
+		if err := esl.TransferOther(ctx.Service.Manager(), ctx.UUID, dest, ctx.Domain, toll, ctx.AuthExt); err != nil {
 			logger.WithError(err).Warn("In-call transfer failed")
 			ctx.Conn.Execute("playback", promptError, true)
 			return

@@ -38,7 +38,31 @@ func (h *Handler) settingsResponse(c *fiber.Ctx, tenantID uint, profileID *uint,
 	if err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
 	}
-	return c.JSON(fiber.Map{"data": layers.All(view)})
+	all := layers.All(view)
+	addMusicOptions(all, tenantID)
+	return c.JSON(fiber.Map{"data": all})
+}
+
+// addMusicOptions fills in what hold music can be picked: it depends on
+// the files there are. A value whose music is gone is still named.
+func addMusicOptions(all []models.EffectiveSetting, tenantID uint) {
+	for i := range all {
+		s := &all[i]
+		if s.Type != models.SettingMusic {
+			continue
+		}
+		s.Options = models.HoldMusicOptions(tenantID)
+		have := map[string]bool{}
+		for _, o := range s.Options {
+			have[o.Value] = true
+		}
+		for _, v := range []interface{}{s.Own, s.Value, s.Inherited} {
+			if name, ok := v.(string); ok && !have[name] {
+				have[name] = true
+				s.Options = append(s.Options, models.SettingOption{Value: name, Label: "Deleted music (automatic plays instead)"})
+			}
+		}
+	}
 }
 
 // writeSetting applies the request; ok is false when it answered with an
@@ -54,11 +78,18 @@ func (h *Handler) writeSetting(c *fiber.Ctx, scope models.SettingScope, id uint)
 	// Ring time and other values are written into directory and dialplan
 	// XML, which FreeSWITCH caches.
 	h.reloadXML()
-	if h.ESLManager != nil && h.ESLManager.IsConnected() && c.Params("key") == models.SetRCAutomatic {
-		// Which calls are recorded is in FreeSWITCH's own cached directory.
+	if h.ESLManager != nil && h.ESLManager.IsConnected() && (c.Params("key") == models.SetRCAutomatic || c.Params("key") == models.SetCHHoldMusic) {
+		// Which calls are recorded, and hold music, are in FreeSWITCH's own cached directory.
 		if _, err := h.ESLManager.API("xml_flush_cache"); err != nil {
 			h.logWarn("API", "writeSetting: xml_flush_cache failed: "+err.Error(), h.reqFields(c, nil))
 		}
+	}
+	if c.Params("key") == models.SetCHHoldMusic {
+		tenant := uint(0)
+		if scope == models.SettingScopeTenant {
+			tenant = id
+		}
+		go h.reloadQueueMusic(tenant)
 	}
 	return true, nil
 }
@@ -168,6 +199,7 @@ func (h *Handler) GetExtensionInheritedSettings(c *fiber.Ctx) error {
 		applyProfileRingTime(h.DB, &ext, all)
 		applyProfileRecording(h.DB, &ext, all)
 	}
+	addMusicOptions(all, tenantID)
 	return c.JSON(fiber.Map{"data": all})
 }
 
@@ -246,6 +278,7 @@ type extensionSettingField struct {
 var (
 	extensionSettingFields = []extensionSettingField{
 		{"call_timeout", models.SettingsCallHandling, models.SetCHRingTimeout},
+		{"hold_music", models.SettingsCallHandling, models.SetCHHoldMusic},
 		{"transcribe_recordings", models.ModuleTranscription, models.SetTRRecordingAuto},
 		{"transcribe_live", models.ModuleTranscription, models.SetTRLiveAuto},
 		{"auto_record", models.ModuleRecording, models.SetRCAutomatic},

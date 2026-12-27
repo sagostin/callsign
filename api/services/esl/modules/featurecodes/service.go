@@ -199,6 +199,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		DestNumber:  destNumber,
 		Domain:      domain,
 		TenantID:    tenantID,
+		ReferredBy:  ev.Get("Variable_sip_h_referred-by"),
 		Captures:    captures,
 		SpeedDial:   speedDial,
 		UUID:        uuid,
@@ -230,6 +231,7 @@ type ExecutionContext struct {
 	DestNumber  string // the digits dialled, for codes that read a capture
 	Domain      string
 	TenantID    uint
+	ReferredBy  string                 // Referred-By header, when a phone transferred the call here
 	Captures    map[string]string      // Regex captures from code match
 	SpeedDial   *models.SpeedDialEntry // the speed dial entry dialled, if any
 	UUID        string

@@ -195,7 +195,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Paging / Page groups | Paging, `*81`, group number | ✅ | Every member's phone is dialled into the caller's conference with auto-answer headers; one-way or two-way, skips phones on a call (2026-12-22). Multicast paging is not supported |
 | Intercom | `*80<ext>` | ✅ | Sends `Call-Info: answer-after=0` and `Alert-Info: info=alert-autoanswer`; checked live (2026-12-22) |
 | Call Pickup / Intercept | `*8`, `**<ext>` | ✅ | Group and directed pickup work (step 8). Groups are set per extension under Call Handling |
-| Parking (valet) | `*56`, `*57XX`, `*58XX` | ✅ | Tested live today; parking lot settings per tenant |
+| Parking (valet) | `*56`, `*57XX`, `*58XX` | ✅ | Slots follow the switch's own events, so parking by attended transfer (call `*56`, hear the slot, complete the transfer) works. A call nobody picks up can go back to whoever parked it. The return time and number of slots are inherited settings (2026-12-26) |
 | Speed Dial | SpeedDials, `*0X` | ✅ | Company lists: each has a prefix starting with `*` or `#` and slots 0–999, and answers its own codes. Turning off the `*0` code, or a profile that disallows it, covers its list. Users see them under Contacts (2026-12-25) |
 | Bridges | Bridges | ✅ | An extension number that rings an outside SIP address, with an optional backup address; a destination everywhere calls can be sent. System admins change them, as with trunks. Addresses that need a sign-in are trunks (2026-12-25) |
 | Wake-up calls | WakeUpCalls, `sched_api` | ✅ | Scheduled calls (wake-up, reminder, check-in) are stored and rung by the API's worker, so they survive restarts. Press 1 to confirm or 2 to snooze, retries when unanswered or unconfirmed, outcome and `schedule.*` events, portal page, `/v1/extensions/{ext}/scheduled-calls`, and `*925` from the phone. `sched_api` wake-ups are gone. Still to do: escalation after the last failed try, a page in the user portal (`INTEGRATIONS_DESIGN.md` §7) |
@@ -540,7 +540,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - **Fixed on the way:** the extension's Voicemail tab wiped the mailbox PIN on every save and never saved the email address. The tenant "Voicemail message limit" field was stored but never read. Two modals slid under the sidebar.
    >
    > **Left open:**
-   > - Parking, call-forward defaults, language and hold music are still columns or hard-coded. Each is a registry entry plus the code that reads it. (Recording, faxes and scheduled calls: done, below.)
+   > - Call-forward defaults and language are still columns or hard-coded. Each is a registry entry plus the code that reads it. (Recording, faxes, scheduled calls, parking and hold music: done, below.)
    > - "Delete after emailing" and the email switches aren't tested live: the test stack has no mail server.
    > - `ExtensionProfile.CallHandling` is another override layer that nothing reads at call time. It should become a scope or be removed.
    > - Most other pages' modals still use `z-index: 100` and can sit under the sidebar.
@@ -554,6 +554,13 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - **Scheduled calls:** snooze, extra tries and the time between them for new wake-up and reminder calls, from the form, the public API and the phone code.
    > - **Migration** (`settings_recording_fax_v1`): switches that were off and fax boxes at 90 days now inherit. A plan's own recording retention became a locked plan value, as tenants couldn't change it before. Extension profiles with recording off became "nothing said".
    > - **Fixed on the way:** a call answered before it reached an extension or queue (by an IVR, say) was never recorded, because the check for "already answered" always said no. The phone codes for recording, do not disturb and forwarding cleared no cache, so a call placed within a minute of `*83` could still be recorded. The tenant and system "voicemail limit" and "fax retention" fields were stored but never read; they're gone.
+   >
+   > **Parking and hold music (2026-12-26): done.** Checked with tests and real calls on the test stack.
+   > - **Hold music:** `call_handling.hold_music`, down to the extension: automatic (the tenant's uploaded music, else the server's), silence, or one music folder. A tenant can't pick another tenant's, and a deleted folder falls back to automatic. Queues and conferences with no music of their own follow it, and so do parked calls.
+   > - **Parking:** `call_handling.park_return_secs` (0 = never, the default) and `call_handling.park_slots`, down to the tenant. A park code's own time wins, unless a plan or the system locked the value.
+   > - **Going back:** the call rings the extension that parked it, showing "Park 1" and the caller, then follows that extension's no-answer handling. The parker comes from the phone's transfer (`Referred-By`), the in-call transfer code or the leg that heard the slot. With no parker known, the call stays parked. The time is stored with the slot, so it survives an API restart.
+   > - **Fixed on the way:** a call parked by attended transfer was marked as gone, so its slot looked free, the lamp went out and `*58` refused. The slots now follow `valet_parking::info` (`api/services/parking`). A park code's timeout used to end the call. `*56` in a lot other than the default found no slot until someone had parked there by number. Two calls parked at the same moment can no longer get the same slot.
+   > - **Left open:** `*58` and the slot lamps know a slot by its number, so slots with the same number in two lots share a lamp.
    > - **Not done:** recording storage (GB) in the plan and tenant forms still isn't enforced.
 6. ✔ **Tenant wizard + setup checklist** (section 4).
    > **Status (2026-12-21): done, with a smaller scope than section 4 (below).** Checked with tests and live on the test stack.

@@ -293,7 +293,7 @@ An extension represents a phone line (SIP endpoint). Each extension lives within
 - Voicemail (enable/disable, PIN, email-to-voicemail, custom greeting)
 - Follow-Me (ring external numbers after local devices)
 - Call Recording (inbound and/or outbound)
-- Hold Music (per-extension override)
+- Hold Music (follows the tenant unless the extension picks its own)
 - Call/Pickup Groups (answered elsewhere)
 - E911 Location assignment
 - Bypass Media (direct RTP between endpoints)
@@ -480,7 +480,7 @@ Feature codes are provisioned **per-tenant** — each tenant gets their own set.
 | `*73` | Cancel Forward | Cancel call forwarding |
 | `*98` | Voicemail | Check your voicemail |
 | `*97` | Voicemail (direct) | Check voicemail for a specific extension |
-| `*55` | Park | Park current call in next available slot |
+| `*56` | Park | Park in the next free slot: hold the call, dial `*56`, hear the slot number, complete the transfer. **Tenant Settings → Call & voicemail defaults** can send a call nobody picks up back to whoever parked it |
 | `*57XX` | Park Slot | Park in specific slot (e.g., `*5701`) |
 | `*58XX` | Park Retrieve | Retrieve call from specific slot |
 | `*67` | Transfer (blind) | Blind transfer current call |

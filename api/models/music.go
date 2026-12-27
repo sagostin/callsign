@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"gorm.io/gorm"
 )
 
 // MusicRoot is where hold music lives, laid out <rate>/[<folder>/]<file>
@@ -129,10 +131,9 @@ func TenantMusicStreams(tenantID uint) []MusicStream {
 	return scanMusic(base, TenantMusicName(tenantID), "Your music")
 }
 
-// TenantHoldMusic is what a tenant's calls hold to when nothing more
-// specific is set: its own music when it has uploaded some (in any folder),
+// tenantUploadedMusic is what "automatic" hold music plays: its own music when it has uploaded some (in any folder),
 // else "" (the server default).
-func TenantHoldMusic(tenantID uint) string {
+func tenantUploadedMusic(tenantID uint) string {
 	streams := TenantMusicStreams(tenantID)
 	for _, s := range streams {
 		if s.Name == TenantMusicName(tenantID) {
@@ -143,6 +144,57 @@ func TenantHoldMusic(tenantID uint) string {
 		return streams[0].Value
 	}
 	return ""
+}
+
+// Values of call_handling.hold_music that aren't a stream.
+const (
+	HoldMusicAuto    = "auto"
+	HoldMusicSilence = "silence_stream://-1"
+)
+
+var holdMusicValue = regexp.MustCompile(`^(auto|silence_stream://-1|local_stream://[a-z0-9_-]+)$`)
+
+// HoldMusicOptions are what can be picked: the server's music and, for a
+// tenant (tenantID not 0), its own.
+func HoldMusicOptions(tenantID uint) []SettingOption {
+	out := []SettingOption{{HoldMusicAuto, "Automatic: a tenant's uploaded music, else the server's"}, {HoldMusicSilence, "Silence"}}
+	if tenantID != 0 {
+		out[0].Label = "Automatic: your uploaded music, else the server's"
+	}
+	for _, s := range SystemMusicStreams() {
+		out = append(out, SettingOption{s.Value, s.Label})
+	}
+	if tenantID != 0 {
+		for _, s := range TenantMusicStreams(tenantID) {
+			out = append(out, SettingOption{s.Value, s.Label})
+		}
+	}
+	return out
+}
+
+// holdMusicAvailable reports whether v is there to be played for a tenant,
+// so never another tenant's music.
+func holdMusicAvailable(v string, tenantID uint) bool {
+	for _, o := range HoldMusicOptions(tenantID) {
+		if o.Value == v {
+			return true
+		}
+	}
+	return false
+}
+
+// HoldMusic is what an extension's calls hold to, or with ext nil the
+// tenant's: "" for the server's default.
+func HoldMusic(db *gorm.DB, tenantID uint, ext *Extension) string {
+	l := tenantLayers(db, tenantID)
+	if ext != nil {
+		l = l.WithExtension(ExtensionOverrides(ext))
+	}
+	v := settingString(l, SettingsCallHandling, SetCHHoldMusic)
+	if v == HoldMusicAuto || !holdMusicAvailable(v, tenantID) {
+		return tenantUploadedMusic(tenantID)
+	}
+	return v
 }
 
 // StreamRates are the rates of s in ascending order.

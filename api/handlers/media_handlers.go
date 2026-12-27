@@ -550,6 +550,7 @@ func (h *Handler) refreshTenantMusic(tenantID uint, before []models.MusicStream)
 				h.sofiaAPI("local_stream stop " + n)
 			}
 		}
+		h.reloadQueueMusic(tenantID)
 	}()
 }
 
@@ -574,9 +575,12 @@ func (h *Handler) ListHoldMusicChoices(c *fiber.Ctx) error {
 	for _, st := range own {
 		choices = append(choices, choice{Value: st.Value, Label: st.Label})
 	}
-	def := "Server music"
-	if len(own) > 0 {
-		def = "Your music"
+	// What one with no music of its own plays.
+	def, plays := "Server music", models.HoldMusic(h.DB, tenantID, nil)
+	for _, ch := range choices {
+		if ch.Value == plays {
+			def = ch.Label
+		}
 	}
 	return c.JSON(fiber.Map{"data": choices, "default_label": def})
 }

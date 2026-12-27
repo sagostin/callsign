@@ -416,7 +416,7 @@
           <h3>Call &amp; voicemail defaults</h3>
         </div>
         <p class="panel-desc">
-          Defaults for this tenant's extensions, mailboxes, recordings, faxes and scheduled calls. Each one follows the tenant's plan or the
+          Defaults for this tenant's extensions, mailboxes, hold music, parking, recordings, faxes and scheduled calls. Each one follows the tenant's plan or the
           system unless you set it here; an extension, mailbox or fax box can set its own for some of them.
           Values locked by the plan or system can't be changed here.
         </p>
