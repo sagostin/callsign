@@ -407,6 +407,7 @@ func handleCallerIDBlock(ctx *ExecutionContext) {
 	// Anonymous (the dialplan's caller ID step, after the transfer).
 	ctx.Conn.Execute("privacy", "full", true)
 	ctx.Conn.Execute("set", "callsign_cid_hidden=true", true)
+	ctx.Conn.Execute("set", models.HiddenFromVar+"="+models.HiddenFrom, true)
 	// Exported: the outgoing leg builds the headers, and the route's
 	// bridge runs after the transfer.
 	ctx.Conn.Execute("export", "sip_cid_type=pid", true)

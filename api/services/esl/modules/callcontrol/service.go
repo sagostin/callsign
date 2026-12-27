@@ -810,9 +810,9 @@ func (s *Service) pickRoute(ctx *callContext, number, tollAllow, whose string) (
 	}
 
 	lines := models.LineVars(ctx.db, ctx.tenantID, p.Emergency)
-	pick := routePick{dial: models.WithLegVars(lines, fmt.Sprintf("sofia/gateway/%s/%s", gw.GatewayName, p.Sent)), sent: p.Sent, emergency: p.Emergency}
+	pick := routePick{dial: models.WithLegVars(lines, gw.DialString(p.Sent)), sent: p.Sent, emergency: p.Emergency}
 	if len(p.Gateways) > 1 {
-		pick.failover = models.WithLegVars(lines, fmt.Sprintf("sofia/gateway/%s/%s", p.Gateways[1].GatewayName, p.Sent))
+		pick.failover = models.WithLegVars(lines, p.Gateways[1].DialString(p.Sent))
 		pick.failoverName = p.Gateways[1].GatewayName
 	}
 	return pick, outsideRouted

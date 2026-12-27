@@ -54,6 +54,15 @@
       </div>
     </div>
 
+    <div class="form-section">
+      <h3>3. Caller ID</h3>
+      <label class="check-item">
+        <input type="checkbox" :checked="callerIdInFrom" aria-describedby="cid-from-help" @change="form.callerIdInFrom = $event.target.checked">
+        Send the caller's number in the From header
+      </label>
+      <p id="cid-from-help" class="field-help">Some carriers only read the caller's number from the From header. Turn this off if your carrier needs your account name there, or refuses calls with it on.</p>
+    </div>
+
     <div class="form-actions">
       <button class="btn-primary large" :disabled="!isValid" @click="saveGateway">
         Save Gateway
@@ -82,8 +91,12 @@ const form = ref({
   register: false,
   username: '',
   password: '',
-  realm: ''
+  realm: '',
+  callerIdInFrom: null, // not chosen yet
 })
+// A new trunk sends the caller's number in From, unless it signs in to the
+// carrier: those often want the account name there.
+const callerIdInFrom = computed(() => form.value.callerIdInFrom ?? !form.value.register)
 
 const isValid = computed(() => {
   return form.value.name && form.value.proxy
@@ -104,7 +117,8 @@ onMounted(async () => {
           register: gw.register || false,
           username: gw.username || '',
           password: '',
-          realm: gw.realm || ''
+          realm: gw.realm || '',
+          callerIdInFrom: !!gw.caller_id_in_from,
         }
       }
     } catch (e) {
@@ -124,6 +138,7 @@ const saveGateway = async () => {
       username: form.value.username,
       password: form.value.password,
       realm: form.value.realm,
+      caller_id_in_from: callerIdInFrom.value,
       enabled: true
     }
     if (isEditing.value) {
@@ -196,6 +211,9 @@ label {
   color: var(--text-muted);
   letter-spacing: 0.05em;
 }
+
+.check-item { display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: normal; font-size: var(--text-sm); font-weight: 500; color: var(--text-primary); cursor: pointer; }
+.field-help { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--text-muted); max-width: 65ch; }
 
 .input-field {
   padding: 10px 12px;

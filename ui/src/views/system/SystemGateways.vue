@@ -14,7 +14,7 @@
       <button class="btn-secondary" v-if="orderChanged" @click="saveOrder">
         Save Order
       </button>
-      <button class="btn-primary" @click="showModal = true">+ Add Trunk</button>
+      <button class="btn-primary" @click="addGateway">+ Add Trunk</button>
     </div>
   </div>
 
@@ -152,6 +152,17 @@
         <div class="divider"></div>
 
         <div class="form-section">
+          <h4>Caller ID</h4>
+          <div class="form-check">
+            <input id="cidFromCheck" type="checkbox" :checked="callerIdInFrom" aria-describedby="cidFromHelp" @change="form.caller_id_in_from = $event.target.checked">
+            <label for="cidFromCheck" class="check-label">Send the caller's number in the From header</label>
+          </div>
+          <p id="cidFromHelp" class="help-text">Some carriers only read the caller's number from the From header. Turn this off if your carrier needs your account name there, or refuses calls with it on.</p>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="form-section">
           <h4>Tenant Access</h4>
           <div class="form-group">
             <label>Available To</label>
@@ -194,7 +205,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, inject } from 'vue'
+import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { X as XIcon, RefreshCw as RefreshCwIcon, GripVertical as GripVerticalIcon } from 'lucide-vue-next'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { systemAPI } from '../../services/api'
@@ -223,6 +234,7 @@ const defaultForm = () => ({
   username: '',
   password: '',
   realm: '',
+  caller_id_in_from: null, // not chosen yet, see callerIdInFrom
   enabled: true,
   access: 'all',
   priority: 0,
@@ -232,6 +244,9 @@ const defaultForm = () => ({
 const sipProfiles = ref([])
 
 const form = ref(defaultForm())
+// A new trunk sends the caller's number in From, unless it signs in to the
+// carrier: those often want the account name there.
+const callerIdInFrom = computed(() => form.value.caller_id_in_from ?? !form.value.register)
 
 const loadGateways = async () => {
   loading.value = true
@@ -251,6 +266,7 @@ const loadGateways = async () => {
       register: g.register || false,
       username: g.username || '',
       realm: g.realm || '',
+      caller_id_in_from: !!g.caller_id_in_from,
       priority: g.priority || 0,
       weight: g.weight || 100
     })).sort((a, b) => a.priority - b.priority)
@@ -317,6 +333,12 @@ onUnmounted(() => {
   if (statusInterval) clearInterval(statusInterval)
 })
 
+const addGateway = () => {
+  form.value = defaultForm()
+  isEditing.value = false
+  showModal.value = true
+}
+
 const editGateway = (gw) => {
   form.value = { ...gw, password: '' }
   isEditing.value = true
@@ -336,6 +358,7 @@ const saveGateway = async () => {
       username: form.value.username,
       password: form.value.password,
       realm: form.value.realm,
+      caller_id_in_from: callerIdInFrom.value,
       enabled: form.value.enabled,
       priority: parseInt(form.value.priority) || 0,
       weight: parseInt(form.value.weight) || 100

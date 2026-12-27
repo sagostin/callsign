@@ -1439,13 +1439,13 @@ func (h *FSHandler) buildOutboundRouteDialplans(req *XMLCurlRequest) string {
 			dialDest = route.PrependDigits + dialDest
 		}
 
-		bridgeStr := lines(fmt.Sprintf("sofia/gateway/%s/%s", gw.GatewayName, dialDest))
+		bridgeStr := lines(gw.DialString(dialDest))
 
 		// Add failover gateway if configured
 		if route.Gateway2ID != nil {
 			gw2 := gatewayMap[*route.Gateway2ID]
 			if gw2 != nil {
-				bridgeStr += "|" + lines(fmt.Sprintf("sofia/gateway/%s/%s", gw2.GatewayName, dialDest))
+				bridgeStr += "|" + lines(gw2.DialString(dialDest))
 			}
 		}
 
