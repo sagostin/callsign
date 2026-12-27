@@ -34,6 +34,7 @@ const (
 	FCModuleFollowMe    FeatureCodeModule = "follow_me"
 	FCModuleDirectory   FeatureCodeModule = "directory"
 	FCModuleWakeup      FeatureCodeModule = "wakeup"
+	FCModuleAudioTest   FeatureCodeModule = "audio_test"
 )
 
 // featureCodeTemplate defines a single code within a module
@@ -230,6 +231,19 @@ var allModules = []moduleDefinition{
 		Templates: []featureCodeTemplate{
 			{Code: "*925", Name: "Wake-up Call", Action: FCActionWakeup, Function: FnScheduleWakeup,
 				Params: FeatureParams{"confirm": "yes"}, Order: 127},
+		},
+	},
+	{
+		Module:      FCModuleAudioTest,
+		Label:       "Audio Tests",
+		Description: "Check a phone's sound: hear yourself back, the hold music or a test tone",
+		Templates: []featureCodeTemplate{
+			{Code: "*43", Name: "Echo Test", Action: FCActionAudioTest, Function: FnAudioTest,
+				Params: FeatureParams{"test": "echo"}, Order: 140},
+			{Code: "*44", Name: "Hold Music Test", Action: FCActionAudioTest, Function: FnAudioTest,
+				Params: FeatureParams{"test": "music"}, Order: 141},
+			{Code: "*45", Name: "Tone Test", Action: FCActionAudioTest, Function: FnAudioTest,
+				Params: FeatureParams{"test": "tone"}, Order: 142},
 		},
 	},
 	{
@@ -538,6 +552,23 @@ func MigrateDirectoryFeatureCode(db *gorm.DB) error {
 		}
 		for _, t := range tenants {
 			if err := ProvisionFeatureCodes(tx, t.ID, []FeatureCodeModule{FCModuleDirectory}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// MigrateAudioTestFeatureCodes gives every tenant *43 / *44 / *45 (echo,
+// hold music and tone tests), once, leaving codes a tenant already uses.
+func MigrateAudioTestFeatureCodes(db *gorm.DB) error {
+	return RunOnce(db, "feature_codes_audio_test_v1", func(tx *gorm.DB) error {
+		var tenants []Tenant
+		if err := tx.Select("id").Find(&tenants).Error; err != nil {
+			return err
+		}
+		for _, t := range tenants {
+			if err := ProvisionFeatureCodes(tx, t.ID, []FeatureCodeModule{FCModuleAudioTest}); err != nil {
 				return err
 			}
 		}

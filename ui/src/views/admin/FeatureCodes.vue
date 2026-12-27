@@ -313,7 +313,7 @@ import {
   ToggleRight as ToggleRightIcon, PhoneOff as PhoneOffIcon,
   Phone, Voicemail, BellOff, ArrowRightLeft, ParkingCircle, PhoneIncoming,
   Mic, Users, Webhook, Code, Settings, Package as PackageIcon,
-  LogIn, LogOut, Video, Hash
+  LogIn, LogOut, Video, Hash, AudioLines
 } from 'lucide-vue-next'
 import { featureCodesAPI, dialCodesAPI, tenantSettingsAPI } from '../../services/api'
 import CollectFields from '../../components/featurecodes/CollectFields.vue'
@@ -398,6 +398,7 @@ const actionTypes = [
   { value: 'queue_login', label: 'Agent Login', icon: 'LogIn' },
   { value: 'queue_logout', label: 'Agent Logout', icon: 'LogOut' },
   { value: 'conference', label: 'Conference', icon: 'Video' },
+  { value: 'audio_test', label: 'Audio Test', icon: 'AudioLines' },
   { value: 'webhook', label: 'Webhook', icon: 'Webhook' },
   { value: 'lua', label: 'Lua Script', icon: 'Code' },
   { value: 'custom', label: 'Custom', icon: 'Settings' }
@@ -638,6 +639,7 @@ const getActionIcon = (action) => {
     queue_login: LogIn,
     queue_logout: LogOut,
     conference: Video,
+    audio_test: AudioLines,
     webhook: Webhook,
     lua: Code,
     custom: Settings

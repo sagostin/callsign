@@ -42,6 +42,7 @@ const (
 	FCActionHotDesk        FeatureCodeAction = "hot_desk"
 	FCActionFollowMe       FeatureCodeAction = "follow_me"
 	FCActionConference     FeatureCodeAction = "conference"
+	FCActionAudioTest      FeatureCodeAction = "audio_test" // echo, hold music, tone
 	FCActionCustom         FeatureCodeAction = "custom"
 	FCActionWebhook        FeatureCodeAction = "webhook"
 	FCActionLua            FeatureCodeAction = "lua"
