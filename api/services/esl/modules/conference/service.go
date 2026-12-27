@@ -93,7 +93,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		currentCount := s.getConferenceMemberCount(confName)
 		if currentCount >= conf.MaxMembers {
 			logger.Infof("Conference full (%d/%d)", currentCount, conf.MaxMembers)
-			conn.Execute("playback", "ivr/ivr-conference_is_full.wav", true)
+			conn.Execute("playback", "conference/conf-conference_is_full.wav", true)
 			conn.Execute("hangup", "NORMAL_CLEARING", false)
 			return
 		}
@@ -136,7 +136,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 
 		if !authenticated {
 			logger.Warn("Conference: PIN auth failed")
-			conn.Execute("playback", "ivr/ivr-not_authorized.wav", true)
+			conn.Execute("playback", "ivr/ivr-access_denied.wav", true)
 			conn.Execute("hangup", "NORMAL_CLEARING", false)
 			return
 		}

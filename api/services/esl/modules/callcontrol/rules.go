@@ -166,7 +166,7 @@ func (s *Service) findMe(ctx *callContext, er *extRules, r *models.CallHandlingR
 				continue
 			}
 			// Press 1 to take it, so an outside voicemail can't answer.
-			leg = fmt.Sprintf("[group_confirm_key=1,group_confirm_file=ivr/ivr-accept_press_one.wav,confirm_timeout=5]loopback/%s/%s", n, ctx.domain)
+			leg = fmt.Sprintf("[group_confirm_key=1,group_confirm_file=ivr/ivr-to_accept_press_one.wav,confirm_timeout=5]loopback/%s/%s", n, ctx.domain)
 		default:
 			leg = fmt.Sprintf("loopback/%s/%s", n, ctx.domain)
 		}

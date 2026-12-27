@@ -102,7 +102,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		if tid, err := strconv.ParseUint(tenantIDStr, 10, 64); err == nil {
 			models.LogCallStep(manager.DB, uint(tid), uuid, models.StepBlocked, "No IVR menu at "+dest, "")
 		}
-		conn.Execute("playback", "ivr/ivr-invalid_entry.wav", true)
+		conn.Execute("playback", "ivr/ivr-call_cannot_be_completed_as_dialed.wav", true)
 		conn.Execute("hangup", "", false)
 		return
 	}

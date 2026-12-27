@@ -278,9 +278,6 @@ func SeedDefaultSounds(db *gorm.DB) error {
 	log.Info("Creating default system sounds...")
 
 	sounds := []Sound{
-		{Name: "silence", Category: "misc", Language: "en", FilePath: "/usr/share/freeswitch/sounds/en/us/callie/misc/8000/silence.wav"},
-		{Name: "ring", Category: "misc", Language: "en", FilePath: "/usr/share/freeswitch/sounds/en/us/callie/ivr/8000/ivr-ring.wav"},
-		{Name: "beep", Category: "misc", Language: "en", FilePath: "/usr/share/freeswitch/sounds/en/us/callie/tone/8000/beep.wav"},
 		{Name: "ivr_greeting", Category: "ivr", Language: "en", FilePath: "/usr/share/freeswitch/sounds/en/us/callie/ivr/8000/ivr-welcome.wav"},
 		{Name: "voicemail_greeting", Category: "voicemail", Language: "en", FilePath: "/usr/share/freeswitch/sounds/en/us/callie/voicemail/8000/vm-hello.wav"},
 	}
