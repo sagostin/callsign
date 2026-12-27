@@ -85,6 +85,7 @@ const (
 	FnHotDeskLogin     = "hot_desk.login"
 	FnHotDeskLogout    = "hot_desk.logout"
 	FnConferenceJoin   = "conference.join"
+	FnAudioTest        = "audio.test"
 	FnGoTo             = "goto.destination"
 	FnRecordingCall    = "recording.call"
 	FnTransferBlind    = "transfer.blind"
@@ -390,6 +391,18 @@ var featureFunctions = []FeatureFunction{
 				Options: []ParamOption{
 					{Value: "yes", Label: "Press 1 to confirm, 2 to snooze", Help: "Tries twice more, 5 minutes apart, until someone presses 1."},
 					{Value: "no", Label: "Just play the message"},
+				}},
+		},
+	},
+	{
+		Key: FnAudioTest, Action: FCActionAudioTest,
+		Label: "Audio test", Description: "Plays the caller something to check their phone and connection with, until they hang up or 10 minutes pass.",
+		Params: []FunctionParam{
+			{Key: "test", Label: "What they hear", Type: ParamEnum, Default: "echo",
+				Options: []ParamOption{
+					{Value: "echo", Label: "Their own voice", Help: "Sound has to work both ways: hearing nothing back means it's lost on the way in or out."},
+					{Value: "music", Label: "Hold music", Help: "What people hear when the caller's extension puts them on hold."},
+					{Value: "tone", Label: "Steady test tone", Help: "A 1004 Hz tone. Gaps or crackle in it point to the network."},
 				}},
 		},
 	},
@@ -800,6 +813,8 @@ func (fc *FeatureCode) TypedFunction() (string, FeatureParams) {
 		return FnDirectory, FeatureParams{"search_by": "either"}
 	case FCActionWakeup:
 		return FnScheduleWakeup, FeatureParams{"confirm": "yes"}
+	case FCActionAudioTest:
+		return FnAudioTest, FeatureParams{"test": "echo"}
 	case FCActionQueueToggle:
 		return FnQueueToggle, FeatureParams{"mode": mode("", "")}
 	case FCActionSpeedDial:

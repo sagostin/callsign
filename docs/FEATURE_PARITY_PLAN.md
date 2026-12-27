@@ -204,7 +204,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Dial-by-name directory | `*411`, extension page | ✅ | Spell part of a first or last name, hear the matches, press 1 (2026-12-22). Not yet an IVR option or recorded names |
 | Last-call return / CLIR | Feature codes | ✅ | `*69` call return, `*67` hide caller ID (2026-12-22) |
 | DISA | — | ❌ | Low priority, permission-gated |
-| Echo / MOH / tone tests | — | ❌ | Trivial, useful for support |
+| Echo / MOH / tone tests | `*43`, `*44`, `*45` | ✅ | Hear yourself back, your own hold music, or a 1004 Hz tone (2026-12-27). A test ends after 10 minutes if nobody hangs up. Every tenant gets the codes once, unless it already uses them |
 | Emergency (E911) notification | Locations, Tenant Settings | ✅ | When a call goes to an emergency number (dialled, forwarded or transferred there), the people on the tenant's list get an email or text at once with who called, the location and the callback number, and `call.emergency` goes to webhooks. Each call is recorded with who was told; the call record raises the alert if the live event was missed. Extensions have a location, else the tenant's default. 933 is marked as an address check (2026-12-25). Registering addresses with the carrier is still done with the carrier |
 | Number translations | — | ✅ | Tenant country; dialled numbers to E.164; inbound national formats (2026-12-21) |
 

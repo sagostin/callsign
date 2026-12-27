@@ -129,6 +129,9 @@ func main() {
 	if err := models.MigrateQueueToggleFeatureCode(db); err != nil {
 		log.Errorf("Queue agent toggle feature code migration failed: %v", err)
 	}
+	if err := models.MigrateAudioTestFeatureCodes(db); err != nil {
+		log.Errorf("Audio test feature code migration failed: %v", err)
+	}
 	if err := models.MigrateRecordCallFeatureCode(db); err != nil {
 		log.Errorf("Record during a call feature code migration failed: %v", err)
 	}

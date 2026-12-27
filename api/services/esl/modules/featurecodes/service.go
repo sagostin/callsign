@@ -385,6 +385,7 @@ var functionHandlers = map[string]func(*ExecutionContext){
 	models.FnHotDeskLogout:      handleHotDeskLogout,
 	models.FnConferenceJoin:     handleConference,
 	models.FnGoTo:               handleGoTo,
+	models.FnAudioTest:          handleAudioTest,
 	models.FnRecordingCall:      handleInCallRecord,
 	models.FnTransferBlind:      handleInCallTransfer,
 	models.FnTransferAttended:   handleInCallTransfer,
