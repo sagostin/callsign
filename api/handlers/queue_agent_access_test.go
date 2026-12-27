@@ -63,6 +63,7 @@ func TestQueueAgentIdentityIsServerSet(t *testing.T) {
 	user := as(&middleware.Claims{Role: models.RoleUser, ExtensionID: &id1002})
 	var other models.QueueAgent
 	f.db.Where("extension_id = ?", f.ext["1001"]).First(&other)
+	f.db.Model(&models.QueueAgent{}).Where("queue_id = ?", q.ID).Update("status", models.AgentStatusAvailable)
 	for _, verb := range []string{"pause", "unpause"} {
 		if st, _ := doJSON(t, user, "POST", fmt.Sprintf("%s/%d/%s", path, other.ID, verb), ""); st != 404 {
 			t.Errorf("%s someone else: %d", verb, st)
