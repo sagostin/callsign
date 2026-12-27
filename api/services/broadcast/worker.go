@@ -270,6 +270,8 @@ type outcome struct {
 	final          bool // no point trying again
 	fault          bool // our line or carrier, not the person called
 	unplaced       bool // the call never left: doesn't count as a try
+	congested      bool // refused for want of a line, ours or the carrier's
+	noLine         bool // the tenant's own lines were all in use: tried again soon, and not a try
 }
 
 var (
@@ -329,7 +331,11 @@ func (w *Worker) call(c *models.BroadcastCampaign, tenant *models.Tenant, r *mod
 		}
 		o = w.dial(c, command(c, tenant, r, "sofia/gateway/"+gw.GatewayName+"/"+pick.Sent, []string{
 			"callsign_route=" + varValue(pick.Route.Name), "callsign_gateway=" + gw.GatewayName,
-			"callsign_route_dest=" + pick.Sent, "callsign_route_class=" + varValue(models.RouteOwnClass(pick.Route.TollAllow))}))
+			"callsign_route_dest=" + pick.Sent, "callsign_route_class=" + varValue(models.RouteOwnClass(pick.Route.TollAllow)),
+			models.LineVars(w.DB, c.TenantID, false)}))
+		if o.noLine = o.congested && models.LinesFull(w.DB, w.api, c.TenantID); o.noLine {
+			break
+		}
 		if !o.fault || o.final {
 			break // it reached the number, or we can't tell: no second carrier
 		}
@@ -416,14 +422,23 @@ func readReply(body string, err error) outcome {
 	case "UNALLOCATED_NUMBER", "INVALID_NUMBER_FORMAT":
 		return outcome{status: models.BroadcastFailed, result: "The number isn't in service", final: true}
 	}
-	return outcome{status: models.BroadcastFailed, result: "The call couldn't be placed (" + cause + ")", fault: true}
+	return outcome{status: models.BroadcastFailed, result: "The call couldn't be placed (" + cause + ")", fault: true, congested: cause == models.LineCause}
 }
 
 // finish saves how a try ended, and plans the next one.
+// api asks the switch something short.
+func (w *Worker) api(cmd string) (string, error) { return w.Dialer.DialAPI(cmd, 5*time.Second) }
+
+// noLineWait is how long to wait for one of the tenant's lines.
+const noLineWait = 10 * time.Second
+
 func (w *Worker) finish(c *models.BroadcastCampaign, r *models.BroadcastRecipient, o outcome) {
 	now := w.now()
 	q := w.DB.Model(&models.BroadcastRecipient{}).Where("id = ? AND call_uuid = ? AND status = ?", r.ID, r.CallUUID, models.BroadcastCalling)
 	switch {
+	case o.noLine:
+		q.Updates(map[string]interface{}{"status": models.BroadcastPending, "attempts": r.Attempts - 1, "next_at": now.Add(noLineWait)})
+		return
 	case o.unplaced:
 		q.Updates(map[string]interface{}{"status": models.BroadcastPending, "attempts": r.Attempts - 1, "next_at": nil})
 		return

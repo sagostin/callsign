@@ -133,6 +133,10 @@ type TenantProfile struct {
 	MaxFaxServers     int `json:"max_fax_servers" gorm:"default:-1"`
 	MaxUsers          int `json:"max_users" gorm:"default:-1"`
 
+	// MaxChannels is how many outside lines may be in use at once, in and
+	// out (MaxLines).
+	MaxChannels int `json:"max_channels" gorm:"default:-1"`
+
 	// Texts sent (each queued text counts once, whatever its length),
 	// per minute, per day and per calendar month in the tenant's time
 	// zone. -1 = unlimited.

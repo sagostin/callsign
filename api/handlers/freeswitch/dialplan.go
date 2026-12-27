@@ -382,6 +382,8 @@ func (h *FSHandler) buildDestinationXML(dest *models.Destination, tenant *models
 	w(`          <action application="set" data="tenant_id=%d"/>`, tenant.ID)
 	w(`          <action application="set" data="call_direction=inbound"/>`)
 	w(`          <action application="set" data="inbound_number=%s"/>`, xmlEscape(dest.DestinationNumber))
+	w(`          <action application="set" data="limit_ignore_transfer=true"/>`)
+	w(`          <action application="limit" data="%s"/>`, xmlEscape(models.InboundLineLimit(h.DB, tenant.ID, time.Now())))
 	for _, v := range models.LanguageVars(tenant.ID, models.Language(h.DB, tenant.ID, nil)) {
 		w(`          <action application="set" data="%s=%s"/>`, v[0], xmlEscape(v[1]))
 	}
@@ -1388,19 +1390,29 @@ func (h *FSHandler) buildOutboundRouteDialplans(req *XMLCurlRequest) string {
 		b.WriteString(`          <action application="set" data="continue_on_fail=true"/>`)
 		b.WriteString("\n")
 
+		// Each leg to the carrier takes one of the tenant's lines.
+		lines := func(leg string) string { return leg }
+		if tenant.ID != 0 {
+			vars := models.LineVars(h.DB, tenant.ID, false)
+			if emergency {
+				vars = models.LineVarsFrom(tenant.ID)
+			}
+			lines = func(leg string) string { return models.WithLegVars(vars, leg) }
+		}
+
 		// $1 is the dialled number less the route's Strip Digits.
 		dialDest := "$1"
 		if route.PrependDigits != "" {
 			dialDest = route.PrependDigits + dialDest
 		}
 
-		bridgeStr := fmt.Sprintf("sofia/gateway/%s/%s", gw.GatewayName, dialDest)
+		bridgeStr := lines(fmt.Sprintf("sofia/gateway/%s/%s", gw.GatewayName, dialDest))
 
 		// Add failover gateway if configured
 		if route.Gateway2ID != nil {
 			gw2 := gatewayMap[*route.Gateway2ID]
 			if gw2 != nil {
-				bridgeStr += fmt.Sprintf("|sofia/gateway/%s/%s", gw2.GatewayName, dialDest)
+				bridgeStr += "|" + lines(fmt.Sprintf("sofia/gateway/%s/%s", gw2.GatewayName, dialDest))
 			}
 		}
 
@@ -1416,6 +1428,15 @@ func (h *FSHandler) buildOutboundRouteDialplans(req *XMLCurlRequest) string {
 				"execute_on_answer=record_session ${record_path}"} {
 				b.WriteString(fmt.Sprintf(`          <action application="set" data="%s"/>`, xmlEscape(a)) + "\n")
 			}
+			b.WriteString(`        </condition>` + "\n")
+			b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="%s">`, xmlEscape(pattern)) + "\n")
+		}
+		if emergency && tenant.ID != 0 {
+			// No limit for the emergency numbers this route takes.
+			b.WriteString(`        </condition>` + "\n")
+			b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="^\+?(%s)$" break="never">`, strings.Join(models.EmergencyNumbers, "|")) + "\n")
+			b.WriteString(fmt.Sprintf(`          <action application="set" data="%s=-1"/>`, models.LineMaxVar) + "\n")
+			b.WriteString(fmt.Sprintf(`          <anti-action application="set" data="%s=%d"/>`, models.LineMaxVar, models.MaxLines(h.DB, tenant.ID)) + "\n")
 			b.WriteString(`        </condition>` + "\n")
 			b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="%s">`, xmlEscape(pattern)) + "\n")
 		}

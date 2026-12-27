@@ -40,6 +40,10 @@ type Notifier struct {
 	// event raised the alert.
 	RecordDelay time.Duration
 
+	// Recorded is called once a call is stored: from then on calls from
+	// outside get in whatever the tenant's line limit.
+	Recorded func()
+
 	mu sync.Mutex
 }
 
@@ -77,6 +81,9 @@ func (n *Notifier) Raise(c Call) {
 	n.mu.Unlock()
 	if !isNew {
 		return
+	}
+	if n.Recorded != nil {
+		n.Recorded()
 	}
 	log.WithFields(log.Fields{"tenant": c.TenantID, "extension": row.Extension, "number": row.Number, "call": row.CallID}).Warn("Emergency number dialled")
 

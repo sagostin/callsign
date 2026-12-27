@@ -296,19 +296,19 @@
           <div class="setting-row">
             <div class="setting-info">
               <h4>Max Extensions</h4>
-              <p>Maximum number of extensions allowed.</p>
+              <p>Adding more is refused. Empty uses the plan's, -1 is no limit.</p>
             </div>
-            <input v-model.number="form.settings.max_extensions" type="number" class="input-field" style="width: 100px" placeholder="From profile">
+            <input v-model.number="form.settings.max_extensions" type="number" class="input-field limit-input" placeholder="From profile">
           </div>
         </div>
 
         <div class="setting-card">
           <div class="setting-row">
             <div class="setting-info">
-              <h4>Max Concurrent Channels</h4>
-              <p>Maximum simultaneous calls.</p>
+              <h4>Outside Calls at Once</h4>
+              <p>In and out together. Over it, callers hear busy and calls out are refused. A call forwarded back out counts twice. Emergency calls always go out. Empty uses the plan's, -1 is no limit.</p>
             </div>
-            <input v-model.number="form.settings.max_channels" type="number" class="input-field" style="width: 100px" placeholder="From profile">
+            <input v-model.number="form.settings.max_channels" type="number" class="input-field limit-input" placeholder="From profile">
           </div>
         </div>
 
@@ -318,7 +318,7 @@
               <h4>Recording Storage (GB)</h4>
               <p>When full, new calls aren't recorded; nothing is deleted. Empty uses the plan's, -1 is no limit.</p>
             </div>
-            <input v-model.number="form.settings.recording_storage_gb" type="number" class="input-field" style="width: 100px" placeholder="From profile">
+            <input v-model.number="form.settings.recording_storage_gb" type="number" class="input-field limit-input" placeholder="From profile">
           </div>
         </div>
 
@@ -731,6 +731,7 @@ const confirmDeletion = async () => {
 
 /* Form Elements */
 .input-field { padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; min-width: 200px; }
+.input-field.limit-input { width: 130px; min-width: 0; }
 .input-field.code { font-family: monospace; background: white; }
 .input-field:focus { outline: none; border-color: var(--primary-color); }
 .divider { height: 1px; background: var(--border-color); margin: 20px 0; }

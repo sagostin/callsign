@@ -32,7 +32,27 @@ func (h *FSHandler) recordCallJourney(rec *models.CallRecord, x *XMLCDRData) {
 		s.At = steps[len(steps)-1].At // just before the end
 		steps = slices.Insert(steps, len(steps)-1, s)
 	}
+	if s, ok := h.noLineStep(rec, x); ok && len(steps) > 0 {
+		s.At = steps[len(steps)-1].At
+		steps = slices.Insert(steps, len(steps)-1, s)
+	}
 	models.SaveCallSteps(h.DB, steps...)
+}
+
+// noLineStep is the step for a call that found no outside line free.
+func (h *FSHandler) noLineStep(rec *models.CallRecord, x *XMLCDRData) (models.CallEvent, bool) {
+	label := ""
+	if x.Variables.LinesFull == "true" {
+		label = "All outside lines were in use"
+	} else if rec.HangupCause == models.LineCause && x.Variables.RouteName != "" && models.MaxLines(h.DB, rec.TenantID) > 0 {
+		label = "No outside line was free" // or the carrier had none: it says so the same way
+	}
+	if label == "" {
+		return models.CallEvent{}, false
+	}
+	s := models.NewCallStep(rec.TenantID, rec.UUID.String(), models.StepBlocked, label, fmt.Sprintf("the limit is %d at once", models.MaxLines(h.DB, rec.TenantID)))
+	s.FromSwitch = true
+	return s, true
 }
 
 // cdrJourneySteps builds those steps. name names a dialled number ("" if

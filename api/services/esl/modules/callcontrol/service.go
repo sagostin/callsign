@@ -547,7 +547,7 @@ func (s *Service) ringSimultaneous(ctx *callContext, dests []models.RingGroupDes
 
 	var dialStrings []string
 	for _, d := range dests {
-		ds := s.buildDialString(d, ctx.domain)
+		ds := s.buildDialString(ctx, d)
 		if ds != "" {
 			dialStrings = append(dialStrings, ds)
 		}
@@ -564,7 +564,7 @@ func (s *Service) ringSimultaneous(ctx *callContext, dests []models.RingGroupDes
 // ringSequence rings destinations one after another
 func (s *Service) ringSequence(ctx *callContext, dests []models.RingGroupDestination, defaultTimeout int) bool {
 	for _, d := range dests {
-		ds := s.buildDialString(d, ctx.domain)
+		ds := s.buildDialString(ctx, d)
 		if ds == "" {
 			continue
 		}
@@ -611,7 +611,7 @@ func (s *Service) ringEnterprise(ctx *callContext, dests []models.RingGroupDesti
 
 	var legs []string
 	for _, d := range dests {
-		ds := s.buildDialString(d, ctx.domain)
+		ds := s.buildDialString(ctx, d)
 		if ds == "" {
 			continue
 		}
@@ -621,13 +621,12 @@ func (s *Service) ringEnterprise(ctx *callContext, dests []models.RingGroupDesti
 		if legTimeout <= 0 {
 			legTimeout = timeout
 		}
-		legVars := fmt.Sprintf("[originate_timeout=%d", legTimeout)
+		legVars := fmt.Sprintf("originate_timeout=%d", legTimeout)
 		if d.Delay > 0 {
 			legVars += fmt.Sprintf(",originate_delay_start=%d", d.Delay)
 		}
-		legVars += "]"
 
-		legs = append(legs, legVars+ds)
+		legs = append(legs, models.WithLegVars(legVars, ds))
 	}
 	if len(legs) == 0 {
 		return false
@@ -649,7 +648,7 @@ func (s *Service) ringRollover(ctx *callContext, dests []models.RingGroupDestina
 
 	var dialStrings []string
 	for _, d := range dests {
-		ds := s.buildDialString(d, ctx.domain)
+		ds := s.buildDialString(ctx, d)
 		if ds != "" {
 			dialStrings = append(dialStrings, ds)
 		}
@@ -692,14 +691,15 @@ func (s *Service) rotateDestinations(dests []models.RingGroupDestination) []mode
 // ========== Dial String Building ==========
 
 // buildDialString creates a FreeSWITCH dial string for a ring group destination
-func (s *Service) buildDialString(d models.RingGroupDestination, domain string) string {
+func (s *Service) buildDialString(ctx *callContext, d models.RingGroupDestination) string {
+	domain := ctx.domain
 	switch d.DestinationType {
 	case "extension":
 		return fmt.Sprintf("user/%s@%s", d.Destination, domain)
 	case "external":
 		return fmt.Sprintf("loopback/%s/%s", d.Destination, domain)
 	case "gateway":
-		return fmt.Sprintf("sofia/gateway/%s/%s", d.Destination, d.Destination)
+		return models.WithLegVars(models.LineVars(ctx.db, ctx.tenantID, false), fmt.Sprintf("sofia/gateway/%s/%s", d.Destination, d.Destination))
 	case "sip_uri":
 		return d.Destination
 	default:
@@ -809,9 +809,10 @@ func (s *Service) pickRoute(ctx *callContext, number, tollAllow, whose string) (
 		ctx.conn.Execute("set", v, true)
 	}
 
-	pick := routePick{dial: fmt.Sprintf("sofia/gateway/%s/%s", gw.GatewayName, p.Sent), sent: p.Sent, emergency: p.Emergency}
+	lines := models.LineVars(ctx.db, ctx.tenantID, p.Emergency)
+	pick := routePick{dial: models.WithLegVars(lines, fmt.Sprintf("sofia/gateway/%s/%s", gw.GatewayName, p.Sent)), sent: p.Sent, emergency: p.Emergency}
 	if len(p.Gateways) > 1 {
-		pick.failover = fmt.Sprintf("sofia/gateway/%s/%s", p.Gateways[1].GatewayName, p.Sent)
+		pick.failover = models.WithLegVars(lines, fmt.Sprintf("sofia/gateway/%s/%s", p.Gateways[1].GatewayName, p.Sent))
 		pick.failoverName = p.Gateways[1].GatewayName
 	}
 	return pick, outsideRouted
@@ -973,7 +974,7 @@ func (s *Service) followMeDial(ctx *callContext, ext *models.Extension) (string,
 		if t.Confirms(outside) {
 			vars = append(vars, "group_confirm_key=1", "group_confirm_file=ivr/ivr-to_accept_press_one.wav")
 		}
-		legs = append(legs, "["+strings.Join(vars, ",")+"]"+leg)
+		legs = append(legs, models.WithLegVars(strings.Join(vars, ","), leg))
 		rung = append(rung, followMeLabel(ctx, t))
 		if t.Delay+timeout > total {
 			total = t.Delay + timeout

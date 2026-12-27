@@ -443,6 +443,7 @@ func main() {
 	// Emergency calls: the tenant's people are told as the call starts, or
 	// from its call record if the live event was missed.
 	sos := emergency.New(db, emailService, r.MsgManager)
+	sos.Recorded = r.FSHandler.Cache.Flush
 	r.Handler.Emergency = sos
 	eslManager.OnEmergency = func(tenantID uint, callID, number, from string, at time.Time) {
 		sos.Raise(emergency.Call{TenantID: tenantID, CallID: callID, Number: number, Extension: from, At: at})

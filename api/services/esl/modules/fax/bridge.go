@@ -392,7 +392,7 @@ func (s *Service) bridgeOut(conn *esl.Call, ev *eventsocket.Event) {
 			ids = append(ids, id)
 			vars := append(append([][2]string{}, plan.carrier...),
 				[2]string{"origination_uuid", id}, [2]string{"leg_timeout", strconv.Itoa(bridgeRingSeconds)})
-			legs = append(legs, dialVars("[", "]", vars)+"sofia/gateway/"+gw.GatewayName+"/"+p.Sent)
+			legs = append(legs, models.WithLegVars(models.LineVars(db, tenant.ID, p.Emergency), dialVars("[", "]", vars)+"sofia/gateway/"+gw.GatewayName+"/"+p.Sent))
 		}
 		gateway = p.Gateways[0].GatewayName
 		out = runBridge(conn, strings.Join(legs, "|"), ids, callUUID)

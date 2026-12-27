@@ -54,7 +54,12 @@
             <input :id="'lim-' + l.key" v-model="activeProfile[l.key]" type="number" min="0" class="input-field" placeholder="Unlimited" />
           </div>
         </div>
-        <div class="form-row three">
+        <div class="form-row three more-limits">
+          <div class="form-group">
+            <label for="lim-channels">Outside calls at once</label>
+            <input id="lim-channels" v-model.number="activeProfile.max_channels" type="number" min="1" class="input-field" placeholder="Unlimited" />
+            <span class="text-muted text-sm">In and out together. Emergency calls always go out.</span>
+          </div>
           <div class="form-group">
             <label for="lim-storage">Recording storage (GB)</label>
             <input id="lim-storage" v-model.number="activeProfile.recording_storage_gb" type="number" min="1" class="input-field" placeholder="Unlimited" />
@@ -155,7 +160,7 @@ const isEditing = ref(false)
 const saving = ref(false)
 
 const defaultProfile = () => {
-  const p = { name: '', recording_storage_gb: 10 }
+  const p = { name: '', recording_storage_gb: 10, max_channels: '' }
   for (const l of ALL_LIMITS) p[l.key] = ''
   return p
 }
@@ -197,7 +202,7 @@ async function saveProfileModules(id) {
 const transformProfile = (p) => ({ ...p, tenantCount: p.tenant_count || 0 })
 
 const toForm = (p) => {
-  const f = { id: p.id, name: p.name, recording_storage_gb: p.recording_storage_gb > 0 ? p.recording_storage_gb : '' }
+  const f = { id: p.id, name: p.name, recording_storage_gb: p.recording_storage_gb > 0 ? p.recording_storage_gb : '', max_channels: p.max_channels > 0 ? p.max_channels : '' }
   for (const l of ALL_LIMITS) f[l.key] = p[l.key] === undefined || p[l.key] < 0 ? '' : p[l.key]
   return f
 }
@@ -208,6 +213,7 @@ const transformForAPI = (f) => {
   const out = {
     name: f.name,
     recording_storage_gb: Number(f.recording_storage_gb) > 0 ? Number(f.recording_storage_gb) : -1,
+    max_channels: Number(f.max_channels) > 0 ? Number(f.max_channels) : -1,
   }
   for (const l of ALL_LIMITS) {
     const v = f[l.key]
@@ -424,6 +430,7 @@ const saveProfile = async () => {
   grid-template-columns: 1fr 1fr;
   gap: 16px;
 }
+.more-limits { margin-top: 16px; }
 .form-row.three {
   grid-template-columns: 1fr 1fr 1fr;
 }

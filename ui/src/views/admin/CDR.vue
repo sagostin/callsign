@@ -350,7 +350,7 @@ function causeText(cause) {
     NO_ANSWER: 'No answer', USER_BUSY: 'Busy', CALL_REJECTED: 'Rejected',
     OUTGOING_CALL_BARRED: 'Not allowed (call permissions)', NO_ROUTE_DESTINATION: 'No route',
     UNALLOCATED_NUMBER: "Number doesn't exist", USER_NOT_REGISTERED: 'Phone not registered',
-    NORMAL_TEMPORARY_FAILURE: 'Carrier or network failure'
+    NORMAL_TEMPORARY_FAILURE: 'Carrier or network failure', NORMAL_CIRCUIT_CONGESTION: 'No line free'
   }
   if (!cause) return ''
   return words[cause] || cause.toLowerCase().replaceAll('_', ' ')
