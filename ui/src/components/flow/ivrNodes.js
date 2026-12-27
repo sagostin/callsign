@@ -70,7 +70,7 @@ export const NODE_TYPES = {
     defaults: () => ({ method: 'GET', url: '', headers: '', body: '', timeout: 5, responseVar: 'api_response', jsonPath: '', extractedVar: '' }),
   },
   send_sms: {
-    label: 'Send SMS', icon: Send, color: 'teal', group: 'logic',
+    label: 'Send SMS', icon: Send, color: 'teal', group: 'logic', module: 'texting',
     help: "Texts the caller (or anyone) from one of this tenant's SMS numbers.",
     defaults: () => ({ from: '', to: '${caller_id}', body: '' }),
   },

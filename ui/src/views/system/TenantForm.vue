@@ -230,59 +230,11 @@
         <div class="panel-header">
           <h3>Enabled Features</h3>
         </div>
-        <p class="panel-desc">Toggle features for this tenant. Some features may be restricted by the service profile.</p>
-
-        <div class="setting-card toggle-card">
-          <div class="setting-row">
-            <div class="setting-info">
-              <h4>Call Recording</h4>
-              <p>Enable call recording for this tenant.</p>
-            </div>
-            <label class="switch">
-              <input type="checkbox" v-model="form.settings.recording_enabled">
-              <span class="slider round"></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="setting-card toggle-card">
-          <div class="setting-row">
-            <div class="setting-info">
-              <h4>Fax Support</h4>
-              <p>Enable fax to email functionality.</p>
-            </div>
-            <label class="switch">
-              <input type="checkbox" v-model="form.settings.fax_enabled">
-              <span class="slider round"></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="setting-card toggle-card">
-          <div class="setting-row">
-            <div class="setting-info">
-              <h4>SMS/MMS Messaging</h4>
-              <p>Enable text messaging features.</p>
-            </div>
-            <label class="switch">
-              <input type="checkbox" v-model="form.settings.messaging_enabled">
-              <span class="slider round"></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="setting-card toggle-card">
-          <div class="setting-row">
-            <div class="setting-info">
-              <h4>White Label / Custom Branding</h4>
-              <p>Allow tenant to customize portal appearance.</p>
-            </div>
-            <label class="switch">
-              <input type="checkbox" v-model="form.settings.whitelabel_enabled">
-              <span class="slider round"></span>
-            </label>
-          </div>
-        </div>
+        <p class="panel-desc">Turn whole features on or off for this tenant. Each change saves straight away. "Plan default" follows the service profile.</p>
+        <div v-if="isNew" class="info-card"><p>Create the tenant first, then edit it to choose its features.</p></div>
+        <div v-else-if="modulesError" class="info-card"><p>{{ modulesError }}</p></div>
+        <div v-else-if="!modules.length" class="info-card"><p>Loading features…</p></div>
+        <ModuleSwitches v-else :modules="modules" :save="saveModule" @update="modules = $event" @failed="loadModules" />
       </div>
 
       <!-- LIMITS -->
@@ -456,6 +408,7 @@ import {
 } from 'lucide-vue-next'
 import TenantExports from '../../components/system/TenantExports.vue'
 import { systemAPI } from '../../services/api'
+import ModuleSwitches from '@/components/settings/ModuleSwitches.vue'
 import { useAuth } from '../../services/auth'
 
 const route = useRoute()
@@ -488,11 +441,6 @@ const form = ref({
      caller_id_name: '',
      caller_id_number: '',
      portal_domain: '',
-     // Features
-     recording_enabled: false,
-     fax_enabled: false,
-     messaging_enabled: false,
-     whitelabel_enabled: false,
      // Limits
      max_extensions: null,
      max_channels: null,
@@ -539,10 +487,6 @@ const loadTenant = async () => {
         caller_id_name: parsedSettings.caller_id_name || '',
         caller_id_number: parsedSettings.caller_id_number || '',
         portal_domain: parsedSettings.portal_domain || '',
-        recording_enabled: parsedSettings.recording_enabled || false,
-        fax_enabled: parsedSettings.fax_enabled || false,
-        messaging_enabled: parsedSettings.messaging_enabled || false,
-        whitelabel_enabled: parsedSettings.whitelabel_enabled || false,
         max_extensions: parsedSettings.max_extensions || null,
         max_channels: parsedSettings.max_channels || null,
         recording_storage_gb: parsedSettings.recording_storage_gb || null,
@@ -559,9 +503,25 @@ const loadTenant = async () => {
   }
 }
 
+// The tenant's features (capability modules).
+const modules = ref([])
+const modulesError = ref('')
+const loadModules = async () => {
+  if (isNew.value) return
+  try {
+    const res = await systemAPI.getTenantModules(tenantId.value)
+    modules.value = Array.isArray(res.data) ? res.data : []
+    modulesError.value = ''
+  } catch (e) {
+    modulesError.value = e.message || "The features couldn't be loaded."
+  }
+}
+const saveModule = (key, enabled) => systemAPI.setTenantModule(tenantId.value, key, enabled)
+
 onMounted(async () => {
   await loadProfiles()
   await loadTenant()
+  loadModules()
 })
 
 const save = async () => {

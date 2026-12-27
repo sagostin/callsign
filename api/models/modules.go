@@ -44,6 +44,8 @@ const (
 	// ModuleCallBroadcast calls a list of outside people. Off unless a plan
 	// or tenant turns it on.
 	ModuleCallBroadcast ModuleKey = "call_broadcast"
+	// ModuleTexting is texting (SMS and MMS) on the tenant's numbers.
+	ModuleTexting ModuleKey = "texting"
 )
 
 // ModuleDef describes one capability module.
@@ -127,6 +129,18 @@ var moduleRegistry = []ModuleDef{
 		Description: "Fax servers, sending and the fax inbox.",
 		Effects: []string{
 			"Fax pages and API return \"module disabled\"",
+		},
+		Default: true,
+	},
+	{
+		Key:         ModuleTexting,
+		Label:       "Texting",
+		Description: "Texts and pictures on the tenant's numbers: the inbox, the API, automatic replies and the Send SMS call menu step.",
+		Effects: []string{
+			"No texts are sent, except alerts about emergency calls",
+			"Texts that arrive are kept, but nobody is notified or emailed and integrations aren't told; they show in the inbox once texting is on again",
+			"People who text STOP are still opted out, without a reply",
+			"Messaging pages and API return \"module disabled\"",
 		},
 		Default: true,
 	},

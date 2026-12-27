@@ -67,8 +67,8 @@ func New(db *gorm.DB, mailer *email.Service, texts *messaging.Manager) *Notifier
 		if messaging.OptedOut(db, tenantID, messaging.E164(db, tenantID, from), messaging.E164(db, tenantID, to)) {
 			return messaging.ErrOptedOut
 		}
-		// AutoReply: the plan's text limits don't hold up an emergency.
-		return texts.Send(messaging.Outbound{TenantID: tenantID, From: from, To: to, Body: body, AutoReply: true})
+		// The plan's text limits and the texting switch don't hold up an emergency.
+		return texts.Send(messaging.Outbound{TenantID: tenantID, From: from, To: to, Body: body, AutoReply: true, Emergency: true})
 	}
 	return n
 }

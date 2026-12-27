@@ -374,6 +374,7 @@
               <input v-model.trim="d.to" type="text" placeholder="${caller_id}">
             </div>
             <div class="field-group">
+              <p v-if="!isModuleEnabled('texting')" class="help-note warn">Texting is turned off for this tenant: nothing is sent, and the call goes on from Error.</p>
               <label>Message</label>
               <textarea v-model="d.body" rows="3" placeholder="Thanks for calling! Book online at …"></textarea>
             </div>

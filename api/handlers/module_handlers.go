@@ -36,7 +36,20 @@ func (h *Handler) RequireModule(key models.ModuleKey) fiber.Handler {
 // ListTenantModules returns each capability module's resolved state for the
 // current tenant (any tenant user: the UI uses it to hide pages).
 func (h *Handler) ListTenantModules(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
+	return h.listTenantModules(c, middleware.GetTenantID(c))
+}
+
+// ListTenantModulesByID is ListTenantModules for the system admin's tenant
+// form.
+func (h *Handler) ListTenantModulesByID(c *fiber.Ctx) error {
+	id, err := c.ParamsInt("id")
+	if err != nil || id <= 0 {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "invalid id"})
+	}
+	return h.listTenantModules(c, uint(id))
+}
+
+func (h *Handler) listTenantModules(c *fiber.Ctx, tenantID uint) error {
 	modules, err := models.TenantModules(h.DB, tenantID)
 	if err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Tenant not found"})
@@ -51,7 +64,23 @@ type moduleStateRequest struct {
 
 // SetTenantModule sets or clears the tenant's override for one module.
 func (h *Handler) SetTenantModule(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
+	return h.setTenantModule(c, middleware.GetTenantID(c))
+}
+
+// SetTenantModuleByID is SetTenantModule for the system admin's tenant form.
+func (h *Handler) SetTenantModuleByID(c *fiber.Ctx) error {
+	id, err := c.ParamsInt("id")
+	if err != nil || id <= 0 {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "invalid id"})
+	}
+	var n int64
+	if h.DB.Model(&models.Tenant{}).Where("id = ?", id).Count(&n); n == 0 {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Tenant not found"})
+	}
+	return h.setTenantModule(c, uint(id))
+}
+
+func (h *Handler) setTenantModule(c *fiber.Ctx, tenantID uint) error {
 	var req moduleStateRequest
 	if err := c.BodyParser(&req); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})

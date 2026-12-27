@@ -322,6 +322,8 @@ func contentKind(media []messaging.MediaItem) string {
 func refusalOf(err error) *textRefusal {
 	var le *messaging.LimitError
 	switch {
+	case errors.Is(err, messaging.ErrTextingOff):
+		return &textRefusal{http.StatusForbidden, "module_disabled", "Texting is turned off for this tenant"}
 	case errors.Is(err, messaging.ErrOptedOut):
 		return &textRefusal{http.StatusUnprocessableEntity, "opted_out", "This person texted STOP to this number, so texts to them are blocked. They can text START to get texts again."}
 	case errors.As(err, &le):

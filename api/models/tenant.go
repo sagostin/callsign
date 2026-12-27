@@ -150,7 +150,6 @@ type TenantProfile struct {
 
 	// Feature flags
 	FaxEnabled           bool `json:"fax_enabled" gorm:"default:true"`
-	SMSEnabled           bool `json:"sms_enabled" gorm:"default:false"`
 	WebRTCEnabled        bool `json:"webrtc_enabled" gorm:"default:true"`
 	ConferencingEnabled  bool `json:"conferencing_enabled" gorm:"default:true"`
 	CallBroadcastEnabled bool `json:"call_broadcast_enabled" gorm:"default:false"`

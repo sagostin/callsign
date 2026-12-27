@@ -105,6 +105,10 @@ func (h *ChatHandler) SendMessage(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Thread not found"})
 	}
 
+	if (thread.Channel == models.ChannelSMS || thread.Channel == models.ChannelMMS) && !models.ModuleEnabled(h.DB, tenantID, models.ModuleTexting) {
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Texting is turned off for this tenant", "code": "module_disabled", "module": models.ModuleTexting})
+	}
+
 	var msg models.ChatMessage
 	if err := c.BodyParser(&msg); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})

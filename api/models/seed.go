@@ -122,7 +122,6 @@ func SeedDefaultTenantProfile(db *gorm.DB) error {
 			MaxConferences:   2,
 			RecordingEnabled: false,
 			FaxEnabled:       false,
-			SMSEnabled:       false,
 		},
 		{
 			Name:             "Professional",
@@ -135,7 +134,6 @@ func SeedDefaultTenantProfile(db *gorm.DB) error {
 			MaxConferences:   10,
 			RecordingEnabled: true,
 			FaxEnabled:       true,
-			SMSEnabled:       false,
 		},
 		{
 			Name:             "Enterprise",
@@ -148,7 +146,6 @@ func SeedDefaultTenantProfile(db *gorm.DB) error {
 			MaxConferences:   -1,
 			RecordingEnabled: true,
 			FaxEnabled:       true,
-			SMSEnabled:       true,
 		},
 	}
 
@@ -162,7 +159,6 @@ func SeedDefaultTenantProfile(db *gorm.DB) error {
 		if err := db.Model(&profile).Updates(map[string]interface{}{
 			"recording_enabled": want.RecordingEnabled,
 			"fax_enabled":       want.FaxEnabled,
-			"sms_enabled":       want.SMSEnabled,
 		}).Error; err != nil {
 			return err
 		}
