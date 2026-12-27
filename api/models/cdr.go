@@ -88,7 +88,10 @@ type CallRecord struct {
 	Voicemail     bool   `json:"voicemail" gorm:"default:false"`
 	Conference    bool   `json:"conference" gorm:"default:false"`
 	Queue         bool   `json:"queue" gorm:"default:false"`
-	QueueName     string `json:"queue_name,omitempty"`
+	QueueName     string `json:"queue_name,omitempty"` // name@domain
+	// QueueWaitSec is how long the caller waited in the queue before an
+	// agent answered; nil when none did, or for a caller rung back.
+	QueueWaitSec *int `json:"queue_wait_sec,omitempty"`
 
 	// Cost (if applicable)
 	Rate     float64 `json:"rate" gorm:"type:decimal(10,6)"`

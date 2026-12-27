@@ -172,6 +172,10 @@ func RecordQueueCall(conn *esl.Call, m *esl.Manager, tenantID uint, domain, numb
 	if ev.Get("Variable_call_direction") == "inbound" {
 		r.Direction = "inbound"
 	}
+	if number := ev.Get("Variable_" + models.CallbackVar); number != "" {
+		// The queue rang them back: the call's caller ID is the tenant's.
+		r.Direction, r.CallerNumber, r.CallerName = "outbound", number, ""
+	}
 	r.Caller = callingExtension(m.DB, domain, ev.Get("Variable_user_name"), r.CallerNumber, r.Direction)
 	startRecording(conn, m, m.DB, log.WithFields(log.Fields{"uuid": r.CallUUID, "queue": number}), r)
 }

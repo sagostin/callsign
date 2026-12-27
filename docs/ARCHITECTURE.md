@@ -640,6 +640,17 @@ The IVR service (`api/services/esl/modules/ivr/service.go`) executes flows by:
 
 ---
 
+## Queue Callbacks
+
+`services/queuecallback/worker.go` looks at `queue_callbacks` every 3 seconds. All state is in the database, so any number of API servers can run it.
+
+- `pending` → `calling` → `connected` → `completed`, `failed` or `expired`. `next_at` is the next try, or when a try nothing was heard of is written off.
+- A try is claimed under a lock on the tenant, one per free agent, before the call is placed. Callers already waiting count against the free agents.
+- The answered call goes to the queue module, which joins it to the queue ahead of callers who asked later.
+- The call record settles the try (`queuecallback.Ended`). A try with no record in time is failed, not rung again.
+
+---
+
 ## IVR Flow Nodes Table (Current State)
 
 | Node Type | Status | Notes |

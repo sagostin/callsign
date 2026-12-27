@@ -5,6 +5,7 @@ import (
 	"callsign/services/broadcast"
 	"callsign/services/callrequest"
 	"callsign/services/esl"
+	"callsign/services/queuecallback"
 	"callsign/services/transcription"
 	"encoding/xml"
 	"math"
@@ -97,6 +98,11 @@ type XMLVariables struct {
 	AccountCode      string `xml:"accountcode"`
 	HoldAccumSeconds string `xml:"hold_accum_seconds"`
 	CallcenterQueue  string `xml:"cc_queue"`
+	// When the caller joined the queue and an agent answered (the caller's
+	// leg only), and the number a queue callback rang.
+	QueueJoinedEpoch   string `xml:"cc_queue_joined_epoch"`
+	QueueAnsweredEpoch string `xml:"cc_queue_answered_epoch"`
+	QueueCallback      string `xml:"queue_callback"` // models.CallbackVar
 	// The call block rule that refused the call (models.CallBlockVar).
 	CallBlock       string `xml:"callsign_call_block"`
 	SIPResponseCode string `xml:"sip_term_status"`
@@ -208,6 +214,8 @@ func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
 	if id := urlDecode(xmlCDR.Variables.CallRequestID); id != "" && id == record.UUID.String() {
 		callrequest.Ended(h.DB, record.TenantID, id, record.HangupCause, parseInt(xmlCDR.Variables.Billsec))
 		broadcast.Ended(h.DB, record.TenantID, id, parseInt(xmlCDR.Variables.Billsec))
+		_, agent := queueWait(xmlCDR.Variables)
+		queuecallback.Ended(h.DB, record.TenantID, id, record.HangupCause, parseInt(xmlCDR.Variables.Billsec), agent, time.Now())
 	}
 
 	// Return 200 OK to indicate successful receipt
@@ -409,7 +417,9 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 		callerNum = eff
 	}
 
-	if orig := urlDecode(vars.OriginationCallerIDNumber); orig != "" && callerNum == destNum {
+	// A queue callback carries the number rung as its caller_id_number, for
+	// the agent's phone; the call came from the tenant's number.
+	if orig := urlDecode(vars.OriginationCallerIDNumber); orig != "" && (callerNum == destNum || vars.QueueCallback != "") {
 		callerNum = orig
 		callerName = urlDecode(vars.OriginationCallerIDName)
 	}
@@ -464,8 +474,30 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 		RecordingPath:     urlDecode(vars.RecordPath),
 		Queue:             queue,
 		QueueName:         urlDecode(vars.CallcenterQueue),
+		QueueWaitSec:      queueWaited(vars),
 		Extension:         recordExtension(vars),
 	}
+}
+
+// queueWait is how long the caller waited for the agent who answered; ok is
+// false when none did. A caller sent on to a second queue has the first
+// one's answer from before they joined.
+func queueWait(vars XMLVariables) (sec int, ok bool) {
+	joined, answered := parseInt(vars.QueueJoinedEpoch), parseInt(vars.QueueAnsweredEpoch)
+	if joined <= 0 || answered < joined {
+		return 0, false
+	}
+	return answered - joined, true
+}
+
+// queueWaited is queueWait for the call record. Someone rung back waited on
+// hold for hardly any time, which says nothing of the queue.
+func queueWaited(vars XMLVariables) *int {
+	sec, ok := queueWait(vars)
+	if !ok || vars.QueueCallback != "" {
+		return nil
+	}
+	return &sec
 }
 
 // recordExtension is the extension the call belongs to. A browser or app

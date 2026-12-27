@@ -5,6 +5,7 @@ import (
 	"callsign/services/esl"
 	"callsign/services/esl/modules/callcontrol"
 	"callsign/services/esl/route"
+	"callsign/services/queuecallback"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -131,6 +132,16 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		conn.Execute("hangup", "UNALLOCATED_NUMBER", false)
 		return
 	}
+	if number := ev.Get("Variable_" + models.CallbackVar); number != "" {
+		cb, queue, ok := queuecallback.Answered(db, tenant.ID, uuid)
+		if !ok {
+			logger.Warn("Queue: a callback was answered, but its request or queue is gone")
+			conn.Execute("hangup", "NORMAL_CLEARING", false)
+			return
+		}
+		s.handleCallback(conn, call, queue, cb, tenant.ID, domain, logger)
+		return
+	}
 	var queue models.Queue
 	if err := db.Where("tenant_id = ? AND (extension = ? OR name = ?) AND enabled = ?",
 		tenant.ID, queueName, queueName, true).First(&queue).Error; err != nil {
@@ -165,18 +176,16 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 
 	// ---------- Estimated Wait Time ----------
 	if queue.AnnounceWaitTime {
-		avgWait := s.getAverageWaitTime(queue.Name, domain)
-		if avgWait > 0 {
-			minutes := int(avgWait.Minutes())
-			if minutes > 0 {
-				conn.Execute("playback", "ivr/ivr-estimated_hold_time.wav", true)
-				conn.Execute("say", fmt.Sprintf("en number pronounced %d", minutes), true)
-				unit := "time/minutes.wav"
-				if minutes == 1 {
-					unit = "time/minute.wav"
-				}
-				conn.Execute("playback", unit, true)
+		// To the nearest minute; under half a minute isn't worth saying.
+		wait := models.EstimatedQueueWait(db, tenant.ID, queue.Name, domain, time.Now())
+		if minutes := int(wait.Round(time.Minute).Minutes()); minutes > 0 {
+			conn.Execute("playback", "ivr/ivr-estimated_hold_time.wav", true)
+			conn.Execute("say", fmt.Sprintf("en number pronounced %d", minutes), true)
+			unit := "time/minutes.wav"
+			if minutes == 1 {
+				unit = "time/minute.wav"
 			}
+			conn.Execute("playback", unit, true)
 		}
 	}
 
@@ -186,25 +195,55 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	}
 
 	// ---------- Callback Offer ----------
+	who := caller(db, tenant.ID, domain, call)
 	if queue.CallbackEnabled && positionCount >= queue.CallbackThreshold {
-		logger.Info("Queue: offering callback to caller")
-		offered := s.offerCallback(conn, uuid, callerID, callerName, &queue, domain, logger)
-		if offered {
-			// Caller accepted callback — hang up, they'll be called back
-			return
+		if err := queuecallback.Allowed(db, &queue, queuecallback.Target(db, tenant.ID, who), who.Inbound); err != nil {
+			logger.WithError(err).Info("Queue: no callback offered")
+		} else if s.offerCallback(conn, &queue, who, logger) {
+			return // they'll be called back
 		}
 		// Caller declined or timed out — continue to queue
 	}
 
-	// Build callcenter app string
-	ccQueue := queue.Name
-	if domain != "" {
-		ccQueue = fmt.Sprintf("%s@%s", queue.Name, domain)
+	if s.join(conn, call, &queue, tenant.ID, uuid, domain, logger) != "" {
+		queuecallback.Served(db, &queue, who)
 	}
+}
+
+// plain makes text from a caller safe in an application's arguments, where
+// FreeSWITCH fills in ${variables} and runs ${commands()}.
+var plain = strings.NewReplacer("$", "", "{", "", "}", "", "\r", "", "\n", "")
+
+// handleCallback puts someone who answered their callback in the queue,
+// ahead of everyone who came after they asked.
+func (s *Service) handleCallback(conn *esl.Call, call *eventsocket.Event, queue *models.Queue, cb *models.QueueCallback, tenantID uint, domain string, logger *log.Entry) {
+	db := s.Manager().DB
+	logger.WithField("callback_id", cb.ID).Info("Queue: callback answered")
+	// The agent's phone shows who they're talking to, not the number the
+	// call was made from.
+	conn.Execute("set", "caller_id_number="+plain.Replace(cb.CallerNumber), true)
+	conn.Execute("set", "caller_id_name="+plain.Replace(cb.CallerName), true)
+	conn.Execute("set", fmt.Sprintf("cc_base_score=%d", max(int(time.Since(cb.RequestedAt).Seconds()), 0)), true)
+	conn.Execute("sleep", "500", true) // time to say hello
+	conn.Execute("playback", "ivr/ivr-hold_connect_call.wav", true)
+	if agent := s.join(conn, call, queue, tenantID, cb.CallUUID, domain, logger); agent != "" {
+		queuecallback.Finish(db, cb.CallUUID, true, "Spoke to agent "+agent)
+		return
+	}
+	queuecallback.Finish(db, cb.CallUUID, false, "They answered, but no agent did before the call left the queue")
+}
+
+// join puts the caller in the queue until they leave it: answered by an
+// agent, sent to the queue's exit destination, or gone. It returns the agent
+// who answered, or "".
+func (s *Service) join(conn *esl.Call, call *eventsocket.Event, queue *models.Queue, tenantID uint, uuid, domain string, logger *log.Entry) (answeredBy string) {
+	manager := s.Manager()
+	db := manager.DB
+	ccQueue := models.SwitchQueueName(queue.Name, domain)
 
 	logger.Infof("Joining caller to queue: %s", ccQueue)
-	qstep := func(kind, label, detail string) { models.LogCallStep(db, tenant.ID, uuid, kind, label, detail) }
-	qstep(models.StepQueue, models.DestinationLabel(db, tenant.ID, models.DestQueue, queue.Extension), "")
+	qstep := func(kind, label, detail string) { models.LogCallStep(db, tenantID, uuid, kind, label, detail) }
+	qstep(models.StepQueue, models.DestinationLabel(db, tenantID, models.DestQueue, queue.Extension), "")
 
 	// ---------- Periodic Position Announcements ----------
 	// Set up periodic announcement if configured
@@ -213,7 +252,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 			"cc_queue_announce_position=%d", queue.AnnounceFrequency), true)
 	}
 
-	callcontrol.RecordQueueCall(conn, manager, tenant.ID, domain, queue.Extension, call)
+	callcontrol.RecordQueueCall(conn, manager, tenantID, domain, queue.Extension, call)
 
 	// Join the queue; returns when the caller leaves it (answered by an
 	// agent and the call ended, timed out, or hung up).
@@ -245,7 +284,10 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 			if a, err := url.QueryUnescape(agent); err == nil {
 				agent = a
 			}
-			if agent = strings.SplitN(agent, "@", 2)[0]; agent != "" {
+			if agent = strings.SplitN(agent, "@", 2)[0]; agent == "" {
+				answeredBy = "unknown"
+			} else {
+				answeredBy = agent
 				qstep(models.StepAnswered, "Answered by agent "+agent, "")
 			}
 		case "cancel":
@@ -264,20 +306,21 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	// (max_wait_time_with_no_agent): send them to the queue's exit
 	// destination. Answered calls, hangups and break-outs end here.
 	if err != nil || ev == nil {
-		return
+		return answeredBy
 	}
 	reason := ev.Get("Variable_cc_cancel_reason")
 	if reason != "TIMEOUT" && reason != "NO_AGENT_TIMEOUT" {
-		return
+		return answeredBy
 	}
-	app, data := exitAction(db, tenant.ID, domain, queue.ExitAction, queue.ExitDestination)
+	app, data := exitAction(db, tenantID, domain, queue.ExitAction, queue.ExitDestination)
 	logger.Infof("Queue: %s, exit to %s %s", reason, app, data)
 	if app == "transfer" {
-		qstep(models.StepTransfer, "Sent to "+models.DestinationLabel(db, tenant.ID, queue.ExitAction, queue.ExitDestination), "the queue's exit destination")
+		qstep(models.StepTransfer, "Sent to "+models.DestinationLabel(db, tenantID, queue.ExitAction, queue.ExitDestination), "the queue's exit destination")
 		conn.HandOff(app, data)
-		return
+		return answeredBy
 	}
 	conn.Execute(app, data, false)
+	return answeredBy
 }
 
 var dialable = regexp.MustCompile(`^[0-9*#+]+$`)
@@ -311,15 +354,9 @@ func exitAction(db *gorm.DB, tenantID uint, domain, destType, value string) (str
 	return "hangup", "NORMAL_CLEARING"
 }
 
-// offerCallback offers the caller a callback and schedules it if accepted.
-// Returns true if callback was accepted (caller should hang up).
-func (s *Service) offerCallback(
-	conn *esl.Call,
-	uuid, callerID, callerName string,
-	queue *models.Queue,
-	domain string,
-	logger *log.Entry,
-) bool {
+// offerCallback offers to ring the caller back and saves the request if they
+// want it. It returns true when they did, and have been told so and hung up.
+func (s *Service) offerCallback(conn *esl.Call, queue *models.Queue, caller queuecallback.Caller, logger *log.Entry) bool {
 	// "If you would like us to call you back, press" "one". Anything else, or
 	// nothing, keeps them waiting.
 	ev, err := conn.Execute("play_and_get_digits",
@@ -333,22 +370,12 @@ func (s *Service) offerCallback(
 		return false
 	}
 
-	logger.Info("Queue: caller accepted callback")
-
-	// Schedule callback in DB
-	manager := s.Manager()
-	if manager != nil {
-		callback := &models.QueueCallback{
-			QueueID:        queue.ID,
-			TenantID:       queue.TenantID,
-			CallerNumber:   callerID,
-			CallerName:     callerName,
-			CallbackNumber: callerID,
-			Status:         "pending",
-			RequestedAt:    time.Now(),
-		}
-		manager.DB.Create(callback)
+	if err := queuecallback.Request(s.Manager().DB, queue, caller, time.Now()); err != nil {
+		// Don't promise a call nobody will make: they keep waiting.
+		logger.WithError(err).Error("Queue: couldn't save a callback request")
+		return false
 	}
+	logger.Info("Queue: caller accepted callback")
 
 	// "We will return your call at this number as soon as possible."
 	conn.Execute("playback", "ivr/ivr-we_will_return_your_call_at_this_number.wav", true)
@@ -357,53 +384,27 @@ func (s *Service) offerCallback(
 	return true
 }
 
-// getWaitingCount returns number of callers waiting in queue
+// caller is who is calling the queue, for ringing them back: the extension
+// their phone signed in as, or an outside caller's number.
+func caller(db *gorm.DB, tenantID uint, domain string, ev *eventsocket.Event) queuecallback.Caller {
+	c := queuecallback.Caller{Number: ev.Get("Caller-Caller-Id-Number"), Name: ev.Get("Caller-Caller-Id-Name"),
+		Inbound: ev.Get("Variable_inbound_number")}
+	if realm := ev.Get("Variable_sip_auth_realm"); realm == "" || strings.EqualFold(realm, domain) {
+		c.Extension = models.AuthenticatedExtension(db, tenantID, ev.Get("Variable_sip_auth_username"))
+	}
+	return c
+}
+
+// getWaitingCount returns number of callers waiting in queue, -1 if unknown
 func (s *Service) getWaitingCount(queueName, domain string) int {
 	manager := s.Manager()
 	if manager == nil || manager.Client == nil {
 		return -1
 	}
-
-	ccQueue := queueName
-	if domain != "" {
-		ccQueue = fmt.Sprintf("%s@%s", queueName, domain)
+	if n, ok := queuecallback.CountWaiting(manager, models.SwitchQueueName(queueName, domain)); ok {
+		return n
 	}
-
-	result, err := manager.Client.API(fmt.Sprintf("callcenter_config queue list members %s", ccQueue))
-	if err != nil {
-		return -1
-	}
-
-	// Count non-empty, non-header lines
-	lines := strings.Split(result, "\n")
-	count := 0
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if line != "" && !strings.HasPrefix(line, "name|") && line != "+OK" {
-			count++
-		}
-	}
-	return count
-}
-
-// getAverageWaitTime calculates average wait time from recent calls
-func (s *Service) getAverageWaitTime(queueName, domain string) time.Duration {
-	manager := s.Manager()
-	if manager == nil {
-		return 0
-	}
-
-	// Look at last 10 answered calls from this queue to calculate average
-	var avgSeconds float64
-	manager.DB.Raw(`
-		SELECT COALESCE(AVG(EXTRACT(EPOCH FROM (answered_at - created_at))), 0) 
-		FROM queue_calls 
-		WHERE queue_name = ? AND status = 'answered' 
-		AND created_at > NOW() - INTERVAL '1 hour'
-		LIMIT 10
-	`, queueName).Scan(&avgSeconds)
-
-	return time.Duration(avgSeconds) * time.Second
+	return -1
 }
 
 // LoginAgent logs an agent in via ESL (used by feature code *90)
@@ -472,56 +473,6 @@ func (s *Service) SetAgentStatus(agentID uint, status models.AgentStatus) error 
 	}
 
 	return nil
-}
-
-// ProcessCallbacks checks for pending callbacks and originates calls
-func (s *Service) ProcessCallbacks() {
-	manager := s.Manager()
-	if manager == nil || manager.Client == nil {
-		return
-	}
-
-	db := manager.DB
-	var callbacks []models.QueueCallback
-	db.Where("status = 'pending'").Order("requested_at ASC").Limit(5).Find(&callbacks)
-
-	for _, cb := range callbacks {
-		// Check if agents are available for this queue
-		var queue models.Queue
-		if err := db.First(&queue, cb.QueueID).Error; err != nil {
-			continue
-		}
-
-		// Get available agent count
-		ccQueue := queue.Name
-		result, err := manager.Client.API(fmt.Sprintf("callcenter_config queue %s count agents Available", ccQueue))
-		if err != nil {
-			continue
-		}
-
-		var available int
-		fmt.Sscanf(strings.TrimSpace(result), "%d", &available)
-		if available == 0 {
-			continue
-		}
-
-		// Originate callback
-		log.WithFields(log.Fields{
-			"callback_id": cb.ID,
-			"number":      cb.CallbackNumber,
-			"queue":       queue.Name,
-		}).Info("Queue: originating callback")
-
-		// Mark as in-progress
-		db.Model(&cb).Update("status", "calling")
-
-		// Originate: call the customer and bridge to queue
-		originateCmd := fmt.Sprintf(
-			"originate {origination_caller_id_name='%s',origination_caller_id_number='%s'}sofia/gateway/default/%s &callcenter(%s)",
-			queue.Name, "callback", cb.CallbackNumber, ccQueue,
-		)
-		manager.Client.API(originateCmd)
-	}
 }
 
 // GetQueueStats retrieves real-time queue statistics from FreeSWITCH
