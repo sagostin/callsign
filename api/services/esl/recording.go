@@ -25,6 +25,7 @@ import (
 
 var (
 	ErrRecordingOff    = errors.New("Call recording is turned off for this tenant")
+	ErrRecordingFull   = errors.New("Recording storage is full, so new recordings can't start")
 	ErrAlreadyRecorded = errors.New("This call is already being recorded")
 	ErrNotRecordable   = errors.New("There's no answered call to record")
 )
@@ -157,6 +158,9 @@ func StartRecording(db *gorm.DB, m apiCaller, tenantID uint, domain, leg string)
 	var going models.CallRecording
 	if db.Where("tenant_id = ? AND leg_uuid = ? AND in_progress = ?", tenantID, leg, true).First(&going).Error == nil {
 		return &going, nil
+	}
+	if models.RecordingStorageFull(db, tenantID) {
+		return nil, ErrRecordingFull
 	}
 	peer := GetLegInfo(m, info.Peer())
 	// Automatic recording sets record_path on the caller's leg.

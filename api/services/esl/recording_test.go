@@ -162,3 +162,22 @@ func TestRecordingAnnouncement(t *testing.T) {
 	AnnounceRecording(db, f, 1, "b", false)
 	expect(t, sentLike(f, "uuid_broadcast"), []string{"uuid_broadcast b " + RecordingStoppedPrompt + " aleg"})
 }
+
+// With the storage full nothing starts, and there's no row for it.
+func TestRecordingStorageFull(t *testing.T) {
+	db, f := recordingDB(t), inboundCall()
+	db.Model(&models.Tenant{}).Where("id = 1").Update("settings", `{"recording_storage_gb":1}`)
+	old := models.CallRecording{TenantID: 1, FileSize: 1 << 30, CallUUID: "old"}
+	db.Create(&old)
+	if _, err := StartRecording(db, f, 1, "pbx.test", "b"); !errors.Is(err, ErrRecordingFull) {
+		t.Fatalf("got %v", err)
+	}
+	var n int64
+	if db.Model(&models.CallRecording{}).Count(&n); n != 1 || len(sentLike(f, "uuid_record")) != 0 {
+		t.Fatalf("%d rows, sent %v", n, f.sent)
+	}
+	db.Delete(&old)
+	if _, err := StartRecording(db, f, 1, "pbx.test", "b"); err != nil {
+		t.Fatalf("after making room: %v", err)
+	}
+}

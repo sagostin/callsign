@@ -64,6 +64,8 @@ type LimitUsage struct {
 	Label    string        `json:"label"`
 	Used     int           `json:"used"`
 	Limit    int           `json:"limit"`
+	// Text says it in words, for what isn't a count.
+	Text string `json:"text,omitempty"`
 }
 
 // LimitError reports that creating more of a resource would exceed the plan.
@@ -145,7 +147,15 @@ func TenantUsage(db *gorm.DB, tenantID uint) ([]LimitUsage, error) {
 		}
 		out = append(out, LimitUsage{Resource: d.resource, Label: d.plural, Used: used, Limit: limit})
 	}
-	return out, nil
+	s, err := RecordingStorageOf(db, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	u := LimitUsage{Resource: LimitRecordingStorage, Label: "recording storage", Used: int(s.Used >> 20), Limit: -1, Text: s.String()}
+	if s.Limit >= 0 {
+		u.Limit = int(s.Limit >> 20)
+	}
+	return append(out, u), nil
 }
 
 // CheckTenantLimit returns a *LimitError when adding more of resource would

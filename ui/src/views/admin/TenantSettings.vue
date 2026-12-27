@@ -567,7 +567,7 @@
           <div v-for="u in usage" :key="u.resource" class="usage-card">
             <div class="usage-header">
               <span class="usage-label">{{ capitalize(u.label) }}</span>
-              <span class="usage-value">{{ u.used }} / {{ u.limit < 0 ? 'Unlimited' : u.limit }}</span>
+              <span class="usage-value">{{ u.text && u.limit >= 0 ? u.text : `${u.text || u.used} / ${u.limit < 0 ? 'Unlimited' : u.limit}` }}</span>
             </div>
             <div class="usage-bar">
               <div class="usage-fill" :style="usageFill(u)"></div>

@@ -239,7 +239,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 
 | FusionPBX app | CallSign | Status | Gap |
 |---|---|---|---|
-| Domains (tenants) | Tenants, TenantProfiles | 🟡 | Limits are enforced on create (extensions, mailboxes, IVRs, queues, ring groups, conferences, phones, fax, users, texts), and the recording, fax, conferencing, WebRTC and broadcast flags are modules. Still unread: the SMS flag and the recording storage quota (checked 2026-12-24) |
+| Domains (tenants) | Tenants, TenantProfiles | 🟡 | Limits are enforced on create (extensions, mailboxes, IVRs, queues, ring groups, conferences, phones, fax, users, texts), and the recording, fax, conferencing, WebRTC and broadcast flags are modules. Recording storage is enforced too: when it is full, new calls are not recorded and nothing is deleted; admins are emailed at 80% and when full (2026-12-26). Still unread: the SMS flag, and the tenant form's own "Max Extensions" and "Max Concurrent Channels" |
 | Default / Domain / User settings | `setting_values` + extension/mailbox columns | 🟡 | Built for voicemail and ring time (step 5); other modules' settings still to move in |
 | Users, groups, permissions | Users, roles | 🟡 | FusionPBX has group-based permissions per app; CallSign has 3 roles + `portalRoutes` |
 | Gateways / SIP profiles / ACLs | Gateways, SipProfiles, ACLProfiles | ✅ | Restart reloads one gateway, and the page shows each gateway's real state (2026-12-24) |
@@ -560,7 +560,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - **Going back:** the call rings the extension that parked it, showing "Park 1" and the caller, then follows that extension's no-answer handling. The parker comes from the phone's transfer (`Referred-By`), the in-call transfer code or the leg that heard the slot. With no parker known, the call stays parked. The time is stored with the slot, so it survives an API restart.
    > - **Fixed on the way:** a call parked by attended transfer was marked as gone, so its slot looked free, the lamp went out and `*58` refused. The slots now follow `valet_parking::info` (`api/services/parking`). A park code's timeout used to end the call. `*56` in a lot other than the default found no slot until someone had parked there by number. Two calls parked at the same moment can no longer get the same slot.
    > - **Left open:** `*58` and the slot lamps know a slot by its number, so slots with the same number in two lots share a lamp.
-   > - **Not done:** recording storage (GB) in the plan and tenant forms still isn't enforced.
+   > - **Recording storage** (GB) in the plan and tenant forms is enforced since 2026-12-26.
    >
    > **Languages (2026-12-26): done.** Checked with tests and real calls on the test stack, in French (Canada) and Spanish (Argentina), with the rebuilt FreeSWITCH image.
    > - **Setting:** `call_handling.language`, down to the extension: the server's own, or an installed sound pack. Phones hear their extension's; callers from outside hear the tenant's, or the mailbox owner's when leaving a message.

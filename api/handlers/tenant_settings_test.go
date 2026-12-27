@@ -80,3 +80,34 @@ func TestUpdateTenantSettingsKeepsUnsentFields(t *testing.T) {
 		t.Fatalf("settings after partial save = %+v", got)
 	}
 }
+
+// The system admin's tenant form sends only its own settings. Saving it used
+// to drop the rest: the tenant's mail server, caller ID and country.
+func TestUpdateTenantKeepsOtherSettings(t *testing.T) {
+	db := newTestDB(t, &models.TenantProfile{}, &models.Tenant{})
+	db.Create(&models.Tenant{ID: 1, Name: "T", Domain: "t.test", Enabled: true,
+		Settings: `{"smtp_host":"mail.t.test","country":"GB","recording_storage_gb":5}`})
+	h := &Handler{DB: db}
+	app := tenantApp(1)
+	app.Put("/tenants/:id", h.UpdateTenant)
+
+	stored := func() map[string]interface{} {
+		var tn models.Tenant
+		db.First(&tn, 1)
+		m := map[string]interface{}{}
+		json.Unmarshal([]byte(tn.Settings), &m)
+		return m
+	}
+	if st, raw := doJSON(t, app, "PUT", "/tenants/1", `{"name":"T2","settings":"{\"recording_storage_gb\":null,\"brand_name\":\"B\"}"}`); st != 200 {
+		t.Fatalf("status %d: %s", st, raw)
+	}
+	if m := stored(); m["smtp_host"] != "mail.t.test" || m["country"] != "GB" || m["brand_name"] != "B" || m["recording_storage_gb"] != nil {
+		t.Errorf("stored %v", m)
+	}
+	if st, _ := doJSON(t, app, "PUT", "/tenants/1", `{"settings":"{oops"}`); st != 400 {
+		t.Errorf("bad settings: status %d", st)
+	}
+	if st, _ := doJSON(t, app, "PUT", "/tenants/1", `{"name":"T3"}`); st != 200 || stored()["country"] != "GB" {
+		t.Errorf("a save without settings: %d, %v", st, stored())
+	}
+}

@@ -29,6 +29,7 @@ import (
 	"callsign/services/logstream"
 	"callsign/services/parking"
 	"callsign/services/queuecallback"
+	"callsign/services/recordingstorage"
 	"callsign/services/security"
 	"callsign/services/speech"
 	"callsign/services/transcription"
@@ -36,6 +37,7 @@ import (
 	"callsign/services/wakeup"
 	"callsign/utils/egress"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -420,6 +422,23 @@ func main() {
 	// Wire WebSocket hub to ESL manager for real-time event broadcasting
 	// (call events, voicemail MWI, conference join/leave, queue events)
 	eslManager.SetWSHub(r.WSHub)
+
+	// Recording storage: admins are told before it's full, and outbound calls
+	// follow when it fills up or has room again.
+	storage := &recordingstorage.Watcher{DB: db, Changed: r.FSHandler.Cache.Flush,
+		SendEmail: func(settings, to, subject, body string) error {
+			svc := emailService.ForTenant(settings)
+			if svc == nil {
+				return errors.New("no email server is set up")
+			}
+			return svc.Send(to, subject, body, "")
+		}}
+	go func() {
+		storage.Check()
+		for range time.Tick(time.Minute) {
+			storage.Check()
+		}
+	}()
 
 	// Emergency calls: the tenant's people are told as the call starts, or
 	// from its call record if the live event was missed.

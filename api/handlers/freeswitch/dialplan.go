@@ -1350,7 +1350,7 @@ func (h *FSHandler) buildOutboundRouteDialplans(req *XMLCurlRequest) string {
 	recordOn := false
 	var tenant models.Tenant
 	if h.DB.Select("id", "domain").Where("domain = ?", domain).First(&tenant).Error == nil {
-		recordOn = models.ModuleEnabled(h.DB, tenant.ID, models.ModuleRecording)
+		recordOn = models.CanRecord(h.DB, tenant.ID)
 	}
 
 	faxLineStep := faxLineCondition(domain)

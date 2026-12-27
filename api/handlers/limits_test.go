@@ -43,7 +43,7 @@ func newLimitsFixture(t *testing.T) *limitsFixture {
 	if err := db.AutoMigrate(&models.TenantProfile{}, &models.Tenant{}, &models.User{},
 		&models.Extension{}, &models.VoicemailBox{}, &models.Device{}, &models.DeviceLine{},
 		&models.Queue{}, &models.QueueAgent{}, &models.RingGroup{}, &models.RingGroupDestination{},
-		&models.Conference{}, &models.IVRMenu{}, &models.FaxBox{}); err != nil {
+		&models.Conference{}, &models.IVRMenu{}, &models.FaxBox{}, &models.CallRecording{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.AutoMigrate(models.NumberModels()...); err != nil {
@@ -282,8 +282,8 @@ func TestPlanLimitCountsPerTenantIgnoringDeleted(t *testing.T) {
 	if err := json.Unmarshal(raw, &usage); err != nil {
 		t.Fatal(err)
 	}
-	if len(usage.Data) != 9 {
-		t.Fatalf("usage has %d resources, want 9", len(usage.Data))
+	if len(usage.Data) != 10 {
+		t.Fatalf("usage has %d resources, want 10", len(usage.Data))
 	}
 	for _, u := range usage.Data {
 		if u.Resource == models.LimitExtensions && (u.Used != 2 || u.Limit != 2) {
