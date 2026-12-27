@@ -5,6 +5,7 @@ import (
 	"callsign/services/broadcast"
 	"callsign/services/callrequest"
 	"callsign/services/esl"
+	"callsign/services/oncall"
 	"callsign/services/wakeup"
 	"fmt"
 	"strings"
@@ -114,6 +115,14 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	// A broadcast's recipient answered.
 	if token := ev.Get("Variable_" + broadcast.Var); token != "" {
 		answerBroadcastCall(&ExecutionContext{Conn: conn, FeatureCode: &models.FeatureCode{}, Params: models.FeatureParams{},
+			CallerID: callerID, Domain: domain, TenantID: tenantID, UUID: uuid, DB: s.db, Service: s}, token)
+		conn.Execute("hangup", "NORMAL_CLEARING", true)
+		return
+	}
+
+	// Someone on call answered about a new voice message.
+	if token := ev.Get("Variable_" + oncall.Var); token != "" {
+		answerOnCallAlert(&ExecutionContext{Conn: conn, FeatureCode: &models.FeatureCode{}, Params: models.FeatureParams{},
 			CallerID: callerID, Domain: domain, TenantID: tenantID, UUID: uuid, DB: s.db, Service: s}, token)
 		conn.Execute("hangup", "NORMAL_CLEARING", true)
 		return

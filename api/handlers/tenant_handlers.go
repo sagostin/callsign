@@ -781,10 +781,16 @@ func (h *Handler) ListVoicemailBoxes(c *fiber.Ctx) error {
 	}
 	layers := models.TenantSettingLayers(h.DB, tenantID)
 	inherited := mailboxEffectiveView(layers.Voicemail(nil))
+	onCall := map[uint]bool{}
+	var lists []models.OnCallList
+	h.DB.Select("box_id").Where("tenant_id = ? AND enabled = ?", tenantID, true).Find(&lists)
+	for _, l := range lists {
+		onCall[l.BoxID] = true
+	}
 	out := make([]voicemailBoxView, 0, len(boxes))
 	for i, b := range boxes {
 		out = append(out, voicemailBoxView{
-			VoicemailBox: b, OwnerName: owners[b.Extension], HasPin: b.Password != "",
+			VoicemailBox: b, OwnerName: owners[b.Extension], HasPin: b.Password != "", OnCall: onCall[b.ID],
 			Effective: mailboxEffectiveView(layers.Voicemail(&boxes[i])), Inherited: inherited,
 		})
 	}
@@ -798,6 +804,7 @@ type voicemailBoxView struct {
 	models.VoicemailBox
 	OwnerName string `json:"owner_name"`
 	HasPin    bool   `json:"has_pin"`
+	OnCall    bool   `json:"on_call"` // new messages go to an on-call list
 	// Effective is what applies to the mailbox; Inherited is what its null
 	// (unset) fields fall back to.
 	Effective mailboxEffective `json:"effective"`
@@ -997,6 +1004,7 @@ func (h *Handler) DeleteVoicemailBox(c *fiber.Ctx) error {
 		h.logError("API", "DeleteVoicemailBox: Failed to delete voicemail box", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete voicemail box"})
 	}
+	h.DB.Where("box_id = ?", box.ID).Delete(&models.OnCallList{})
 
 	return c.JSON(fiber.Map{"message": "Voicemail box deleted"})
 }

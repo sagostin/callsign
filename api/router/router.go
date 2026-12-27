@@ -529,6 +529,11 @@ func (r *Router) Init() {
 	voicemail.Get("/boxes/:ext", r.Handler.GetVoicemailBox)
 	voicemail.Put("/boxes/:ext", r.Handler.UpdateVoicemailBox)
 	voicemail.Delete("/boxes/:ext", r.Handler.DeleteVoicemailBox)
+	// Who is told about a new message, and how it went
+	voicemail.Get("/boxes/:ext/on-call", r.Handler.GetOnCallList)
+	voicemail.Put("/boxes/:ext/on-call", r.Handler.UpdateOnCallList)
+	voicemail.Get("/on-call/alerts", r.Handler.ListOnCallAlerts)
+	voicemail.Post("/on-call/alerts/:id/stop", r.Handler.StopOnCallAlert)
 	// Voicemail messages
 	voicemail.Get("/boxes/:ext/messages", r.Handler.ListVoicemailMessages)
 	voicemail.Get("/messages/:id", r.Handler.GetVoicemailMessage)
