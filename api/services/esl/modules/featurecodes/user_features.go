@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 
 	log "github.com/sirupsen/logrus"
@@ -399,20 +398,8 @@ func handleConference(ctx *ExecutionContext) {
 // number goes through the dialplan as if dialled, so translation, call
 // permissions and routes all apply.
 func handleCallerIDBlock(ctx *ExecutionContext) {
-	number := ""
-	if ctx.Params["number"] != "ask" {
-		number = ctx.capture()
-	}
-	if number == "" {
-		number = ctx.ask(promptEnterNumber, 20)
-	}
-	if !dialableNumber.MatchString(number) {
-		ctx.Conn.Execute("playback", promptInvalid, true)
-		return
-	}
-	// Emergency calls always show who is calling.
-	if slices.Contains(models.EmergencyNumbers, number) {
-		ctx.transferTo(number)
+	number, ok := numberToCall(ctx)
+	if !ok {
 		return
 	}
 	// Carriers get the number in P-Asserted-Identity with "Privacy: id"
@@ -423,6 +410,55 @@ func handleCallerIDBlock(ctx *ExecutionContext) {
 	// Exported: the outgoing leg builds the headers, and the route's
 	// bridge runs after the transfer.
 	ctx.Conn.Execute("export", "sip_cid_type=pid", true)
+	ctx.transferTo(number)
+}
+
+// numberToCall is the number a caller ID code calls: dialled after the
+// code, or asked for. ok is false once the call has been dealt with: no
+// usable number, or an emergency number, which is called as if dialled
+// without the code, so it always shows who is calling.
+func numberToCall(ctx *ExecutionContext) (string, bool) {
+	number := ""
+	if ctx.Params["number"] != "ask" {
+		number = ctx.capture()
+	}
+	if number == "" {
+		number = ctx.ask(promptEnterNumber, 20)
+	}
+	if !dialableNumber.MatchString(number) {
+		ctx.Conn.Execute("playback", promptInvalid, true)
+		return "", false
+	}
+	if models.ReachesEmergency(ctx.DB, ctx.TenantID, number) {
+		ctx.transferTo(number)
+		return "", false
+	}
+	return number, true
+}
+
+// handleCallerIDShow calls a number showing one of the tenant's numbers
+// instead of the caller's usual one. As with *67, the number goes through
+// the dialplan as if dialled.
+func handleCallerIDShow(ctx *ExecutionContext) {
+	// The number may have been released since the code was saved. The
+	// caller chose not to show their usual one, so the call isn't made.
+	show := ctx.Params["show"]
+	if !models.TenantHasNumber(ctx.DB, ctx.TenantID, show) || !models.ValidCallerIDNumber(show) {
+		models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepBlocked, "Can't show "+show, "it isn't one of this tenant's numbers any more")
+		ctx.Conn.Execute("playback", promptCannotComplete, true)
+		return
+	}
+	number, ok := numberToCall(ctx)
+	if !ok {
+		return
+	}
+	// The dialplan's caller ID step and call control present these on
+	// calls to the outside; an extension still sees who is calling.
+	ctx.Conn.Execute("set", "outbound_caller_id_number="+show, true)
+	if name := dialValue(ctx.Params["show_name"]); name != "" {
+		ctx.Conn.Execute("set", "outbound_caller_id_name="+name, true)
+	}
+	models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepRoute, "Shows "+show+" if the call goes outside", "")
 	ctx.transferTo(number)
 }
 
