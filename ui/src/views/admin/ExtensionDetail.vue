@@ -452,7 +452,7 @@
       <p class="help-text rules-order">
         How a call is handled, first match wins: this extension's rules below, then its own forwarding and follow me,
         <template v-if="currentProfile">then the rules of its profile <strong>{{ currentProfile.name }}</strong>,</template>
-        then the no-answer action or voicemail.
+        then the no-answer action, the tenant's forwarding defaults and voicemail.
       </p>
       <CallHandlingRules 
         v-if="extension.id"
@@ -556,52 +556,18 @@
           <input v-if="forwarding.always" type="text" v-model="forwarding.alwaysNumber" 
             class="input-field" placeholder="Enter destination number">
         </div>
+      </div>
 
-        <div class="forward-option">
-          <div class="forward-header">
-            <label class="switch">
-              <input type="checkbox" v-model="forwarding.busy">
-              <span class="slider round"></span>
-            </label>
-            <div class="forward-info">
-              <strong>Forward on Busy</strong>
-              <span class="help-text">When extension is on a call</span>
-            </div>
-          </div>
-          <input v-if="forwarding.busy" type="text" v-model="forwarding.busyNumber" 
-            class="input-field" placeholder="Enter destination number">
-        </div>
-
-        <div class="forward-option">
-          <div class="forward-header">
-            <label class="switch">
-              <input type="checkbox" v-model="forwarding.noAnswer">
-              <span class="slider round"></span>
-            </label>
-            <div class="forward-info">
-              <strong>Forward on No Answer</strong>
-              <span class="help-text">After ringing for specified time</span>
-            </div>
-          </div>
-          <div v-if="forwarding.noAnswer" class="forward-fields">
-            <input type="text" v-model="forwarding.noAnswerNumber" class="input-field" placeholder="Destination">
-          </div>
-        </div>
-
-        <div class="forward-option">
-          <div class="forward-header">
-            <label class="switch">
-              <input type="checkbox" v-model="forwarding.notRegistered">
-              <span class="slider round"></span>
-            </label>
-            <div class="forward-info">
-              <strong>Forward When No Phone Is Signed In</strong>
-              <span class="help-text">When none of this extension's phones or apps is online</span>
-            </div>
-          </div>
-          <input v-if="forwarding.notRegistered" type="text" v-model="forwarding.notRegisteredNumber"
-            class="input-field" placeholder="Enter destination number">
-        </div>
+      <div class="card" v-if="forwardSettings.length">
+        <h3>When This Extension Can't Answer</h3>
+        <p class="help-text" style="margin-bottom: 16px;">Each one follows the tenant's default unless set here. If nobody answers at a number set here, the call ends. Numbers outside the PBX need this extension's permission to call them. Changes save straight away.</p>
+        <InheritedSettings
+          hide-groups
+          scope="extension"
+          :settings="forwardSettings"
+          :busy="extSettings.busy.value"
+          @set="extSettings.set"
+        />
       </div>
 
       <div class="card">
@@ -729,6 +695,7 @@ const MAILBOX_FIELDS = {
   email_attach_audio: 'attach_file',
   pin_from_own_endpoint: 'pin_from_own_endpoint',
 }
+const FORWARD_KEYS = ['forward_busy', 'forward_no_answer', 'forward_not_registered']
 const extSettings = useInheritedSettings(
   () => tenantSettingsAPI.extensionSettings(extension.value.ext),
   async (module, key, value) => {
@@ -738,6 +705,8 @@ const extSettings = useInheritedSettings(
       await extensionsAPI.update(extension.value.id, { hold_music: value })
     } else if (module === 'call_handling' && key === 'language') {
       await extensionsAPI.update(extension.value.id, { language: value })
+    } else if (module === 'call_handling' && FORWARD_KEYS.includes(key)) {
+      await extensionsAPI.update(extension.value.id, { [key]: value })
     } else if (module === 'recording' && key === 'automatic') {
       await extensionsAPI.update(extension.value.id, { auto_record: value })
     } else if (module === 'transcription' && key === 'recording_auto') {
@@ -754,6 +723,7 @@ const extSettings = useInheritedSettings(
 const ringSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling' && s.key === 'ring_timeout'))
 const musicSettings = computed(() => extSettings.settings.value.filter(s => s.key === 'hold_music'))
 const languageSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling' && s.key === 'language'))
+const forwardSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling' && FORWARD_KEYS.includes(s.key)))
 const recordSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'recording'))
 const transcriptSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'transcription' && (s.key === 'recording_auto' || s.key === 'live_auto')))
 const mailboxSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'voicemail' && MAILBOX_FIELDS[s.key]))
@@ -884,10 +854,6 @@ const vm = ref({
 const forwarding = ref({
   always: false,
   alwaysNumber: '',
-  busy: false,
-  busyNumber: '',
-  noAnswer: true,
-  noAnswerNumber: '',
 })
 
 
@@ -1035,12 +1001,6 @@ async function fetchExtension() {
     forwarding.value = {
       always: ext.forward_all_enabled || false,
       alwaysNumber: ext.forward_all_destination || '',
-      busy: ext.forward_busy_enabled || false,
-      busyNumber: ext.forward_busy_destination || '',
-      noAnswer: ext.forward_no_answer_enabled || false,
-      noAnswerNumber: ext.forward_no_answer_destination || '',
-      notRegistered: ext.forward_user_not_registered_enabled || false,
-      notRegisteredNumber: ext.forward_user_not_registered_destination || '',
     }
     followMe.value = followMeFrom(ext)
     
@@ -1184,12 +1144,6 @@ const saveForwarding = async () => {
     const formData = {
       forward_all_enabled: forwarding.value.always,
       forward_all_destination: forwarding.value.alwaysNumber,
-      forward_busy_enabled: forwarding.value.busy,
-      forward_busy_destination: forwarding.value.busyNumber,
-      forward_no_answer_enabled: forwarding.value.noAnswer,
-      forward_no_answer_destination: forwarding.value.noAnswerNumber,
-      forward_user_not_registered_enabled: forwarding.value.notRegistered,
-      forward_user_not_registered_destination: forwarding.value.notRegisteredNumber,
       follow_me_enabled: followMe.value.enabled,
       follow_me_destinations: followMe.value.list
         .filter(t => String(t.number || '').trim())
@@ -1590,11 +1544,6 @@ label {
   flex-direction: column;
 }
 .forward-info strong { font-size: 14px; }
-
-.forward-fields {
-  display: flex;
-  gap: 12px;
-}
 
 /* Greetings */
 .greeting-box {

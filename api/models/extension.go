@@ -51,13 +51,14 @@ type Extension struct {
 	Tags []string `json:"tags" gorm:"serializer:json;type:text"`
 
 	// Call forwarding
-	ForwardAllEnabled                   bool   `json:"forward_all_enabled" gorm:"default:false"`
-	ForwardAllDestination               string `json:"forward_all_destination"`
-	ForwardBusyEnabled                  bool   `json:"forward_busy_enabled" gorm:"default:false"`
+	ForwardAllEnabled     bool   `json:"forward_all_enabled" gorm:"default:false"`
+	ForwardAllDestination string `json:"forward_all_destination"`
+	// These three are nil to follow the tenant's default (see forwarding.go).
+	ForwardBusyEnabled                  *bool  `json:"forward_busy_enabled"`
 	ForwardBusyDestination              string `json:"forward_busy_destination"`
-	ForwardNoAnswerEnabled              bool   `json:"forward_no_answer_enabled" gorm:"default:false"`
+	ForwardNoAnswerEnabled              *bool  `json:"forward_no_answer_enabled"`
 	ForwardNoAnswerDestination          string `json:"forward_no_answer_destination"`
-	ForwardUserNotRegisteredEnabled     bool   `json:"forward_user_not_registered_enabled" gorm:"default:false"`
+	ForwardUserNotRegisteredEnabled     *bool  `json:"forward_user_not_registered_enabled"`
 	ForwardUserNotRegisteredDestination string `json:"forward_user_not_registered_destination"`
 
 	// Do Not Disturb

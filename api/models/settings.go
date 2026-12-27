@@ -62,6 +62,8 @@ const (
 	// SettingLanguage is a sound pack: LanguageAuto or one of those
 	// installed (LanguageOptions).
 	SettingLanguage SettingType = "language"
+	// SettingNumber is a number to dial, inside or outside; "" is off.
+	SettingNumber SettingType = "phone_number"
 )
 
 // SettingOption is one value of a choice setting.
@@ -85,6 +87,8 @@ type SettingDef struct {
 	Unit    string      `json:"unit,omitempty"`
 	// Options are a choice setting's values.
 	Options []SettingOption `json:"options,omitempty"`
+	// Highest is the broadest scope the setting can be set at ("" = system).
+	Highest SettingScope `json:"highest_scope,omitempty"`
 	// Lowest is the most specific scope the setting can be set at.
 	Lowest SettingScope `json:"lowest_scope"`
 }
@@ -95,7 +99,7 @@ func (d SettingDef) ID() string { return string(d.Module) + "." + d.Key }
 // AllowsScope reports whether the setting can be set at scope.
 func (d SettingDef) AllowsScope(s SettingScope) bool {
 	r := scopeRank(s)
-	return r >= 0 && r <= scopeRank(d.Lowest)
+	return r >= 0 && r >= scopeRank(d.Highest) && r <= scopeRank(d.Lowest)
 }
 
 func intp(v int) *int { return &v }
@@ -144,6 +148,9 @@ const (
 	SetCHRingTimeout     = "ring_timeout"
 	SetCHHoldMusic       = "hold_music"
 	SetCHLanguage        = "language"
+	SetCHForwardBusy     = "forward_busy"
+	SetCHForwardNoAnswer = "forward_no_answer"
+	SetCHForwardOffline  = "forward_not_registered"
 	SetCHParkReturn      = "park_return_secs"
 	SetCHParkSlots       = "park_slots"
 	SetRCAnnounce        = "announce_on_demand"
@@ -303,6 +310,15 @@ var settingRegistry = []SettingDef{
 	{Module: SettingsCallHandling, Key: SetCHRingTimeout, Group: "Ringing", Label: "Ring time",
 		Help: "How long an extension rings before no-answer handling (forward or voicemail).", Type: SettingInt, Default: 30,
 		Min: intp(5), Max: intp(300), Unit: "seconds", Lowest: SettingScopeExtension},
+	{Module: SettingsCallHandling, Key: SetCHForwardBusy, Group: "Forwarding", Label: "Forward when busy",
+		Help: "Where calls go when an extension is on another call. If nobody answers at the tenant's default, the call goes to the extension's voicemail.",
+		Type: SettingNumber, Default: "", Highest: SettingScopeTenant, Lowest: SettingScopeExtension},
+	{Module: SettingsCallHandling, Key: SetCHForwardNoAnswer, Group: "Forwarding", Label: "Forward when nobody answers",
+		Help: "Where calls go when an extension rings out. If nobody answers at the tenant's default, the call goes to the extension's voicemail.",
+		Type: SettingNumber, Default: "", Highest: SettingScopeTenant, Lowest: SettingScopeExtension},
+	{Module: SettingsCallHandling, Key: SetCHForwardOffline, Group: "Forwarding", Label: "Forward when no phone is signed in",
+		Help: "Where calls go when none of an extension's phones or apps is online. If nobody answers at the tenant's default, the call goes to the extension's voicemail.",
+		Type: SettingNumber, Default: "", Highest: SettingScopeTenant, Lowest: SettingScopeExtension},
 	{Module: SettingsCallHandling, Key: SetCHHoldMusic, Group: "Hold music", Label: "Hold music",
 		Help: "What callers hear on hold, while parked, and in queues and conferences that don't have music of their own. If the chosen music is deleted, calls go back to automatic.",
 		Type: SettingMusic, Default: HoldMusicAuto, Lowest: SettingScopeExtension},
@@ -392,6 +408,15 @@ func (d SettingDef) Normalize(raw json.RawMessage) (interface{}, error) {
 			return nil, &SettingInvalidError{fmt.Sprintf("%s must be at most %d", d.Label, *d.Max)}
 		}
 		return v, nil
+	case SettingNumber:
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, &SettingInvalidError{d.Label + " must be a phone number"}
+		}
+		if s = numberPunctuation.ReplaceAllString(strings.TrimSpace(s), ""); s != "" && !diallable.MatchString(s) {
+			return nil, &SettingInvalidError{d.Label + " must be an extension or a phone number"}
+		}
+		return s, nil
 	case SettingBool:
 		var b bool
 		if err := json.Unmarshal(raw, &b); err != nil {
@@ -527,8 +552,11 @@ func (l *SettingLayers) Resolve(d SettingDef, view SettingScope) EffectiveSettin
 	viewRank := scopeRank(view)
 	id := d.ID()
 	for _, s := range scopeOrder {
-		if !d.AllowsScope(s) || scopeRank(s) > viewRank {
+		if scopeRank(s) > viewRank {
 			break
+		}
+		if !d.AllowsScope(s) {
+			continue
 		}
 		var (
 			val    interface{}
@@ -643,6 +671,9 @@ func CheckSettingWrite(db *gorm.DB, module ModuleKey, key string, scope SettingS
 	}
 	if err == nil && d.Type == SettingLanguage && !languageAvailable(v.(string), tenantID) {
 		return d, nil, &SettingInvalidError{"That language isn't installed here"}
+	}
+	if err == nil && d.Type == SettingNumber && ReachesEmergency(db, tenantID, v.(string)) {
+		return d, nil, &SettingInvalidError{d.Label + " can't be an emergency number"}
 	}
 	return d, v, err
 }
@@ -917,6 +948,11 @@ func ExtensionOverrides(e *Extension) map[string]interface{} {
 	if e.Language != "" {
 		m[string(SettingsCallHandling)+"."+SetCHLanguage] = e.Language
 	}
+	for ev, key := range forwardSettings {
+		if to, set := e.OwnForward(ev); set {
+			m[string(SettingsCallHandling)+"."+key] = to
+		}
+	}
 	if e.TranscribeRecordings != nil {
 		m[string(ModuleTranscription)+"."+SetTRRecordingAuto] = *e.TranscribeRecordings
 	}
@@ -1012,6 +1048,9 @@ func MigrateInheritedSettings(db *gorm.DB) error {
 		return err
 	}
 	if err := migrateRecordingDefaults(db); err != nil {
+		return err
+	}
+	if err := migrateForwarding(db); err != nil {
 		return err
 	}
 	return RunOnce(db, "settings_inherit_columns_v1", func(tx *gorm.DB) error {

@@ -94,7 +94,7 @@ func (h *Handler) v1ExtensionOf(e *models.Extension, cos map[uint]string) V1Exte
 	}
 	v := V1Extension{Extension: e.Extension, DisplayName: strings.TrimSpace(e.DirectoryFirstName + " " + e.DirectoryLastName),
 		CallerIDName: e.EffectiveCallerIDName, Enabled: e.Enabled, Tags: tags, DoNotDisturb: e.DoNotDisturb,
-		Forwarding: e.ForwardAllEnabled || e.ForwardBusyEnabled || e.ForwardNoAnswerEnabled || e.ForwardUserNotRegisteredEnabled || e.FollowMeEnabled,
+		Forwarding: e.OwnForwards() || e.FollowMeEnabled,
 		Voicemail:  e.VoicemailEnabled}
 	if e.ClassOfServiceID != nil {
 		if k, ok := cos[*e.ClassOfServiceID]; ok {
@@ -531,14 +531,14 @@ func (h *Handler) V1ResetExtension(c *fiber.Ctx) error {
 		state["do_not_disturb"] = false
 		changed = append(changed, "do_not_disturb")
 	}
-	if b.ClearForward && (ext.ForwardAllEnabled || ext.ForwardBusyEnabled || ext.ForwardNoAnswerEnabled ||
-		ext.ForwardUserNotRegisteredEnabled || ext.FollowMeEnabled || ext.ForwardAllDestination != "" ||
+	if b.ClearForward && (ext.ForwardAllEnabled || ext.ForwardBusyEnabled != nil || ext.ForwardNoAnswerEnabled != nil ||
+		ext.ForwardUserNotRegisteredEnabled != nil || ext.FollowMeEnabled || ext.ForwardAllDestination != "" ||
 		ext.ForwardBusyDestination != "" || ext.ForwardNoAnswerDestination != "" || ext.ForwardUserNotRegisteredDestination != "") {
 		fwd := map[string]interface{}{
 			"forward_all_enabled": false, "forward_all_destination": "",
-			"forward_busy_enabled": false, "forward_busy_destination": "",
-			"forward_no_answer_enabled": false, "forward_no_answer_destination": "",
-			"forward_user_not_registered_enabled": false, "forward_user_not_registered_destination": "",
+			"forward_busy_enabled": nil, "forward_busy_destination": "",
+			"forward_no_answer_enabled": nil, "forward_no_answer_destination": "",
+			"forward_user_not_registered_enabled": nil, "forward_user_not_registered_destination": "",
 			"follow_me_enabled": false,
 		}
 		for k, v := range fwd {

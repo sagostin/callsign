@@ -139,8 +139,41 @@ func (s *Service) forwardTo(ctx *callContext, owner *models.Extension, dest stri
 
 	// A ring group, queue, IVR and so on: the dialplan routes it.
 	ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", timeout), true)
-	s.bridge(ctx, fmt.Sprintf("loopback/%s/%s", dest, ctx.domain))
+	leg := fmt.Sprintf("loopback/%s/%s", dest, ctx.domain)
+	if ctx.defaultForward {
+		// The far side only gets the variables named in loopback_export.
+		leg = fmt.Sprintf("{^^;%s=true;loopback_export=%s}", defaultForwardVar, defaultForwardVar) + leg
+	}
+	s.bridge(ctx, leg)
 	return true
+}
+
+// defaultForwardVar marks a call a tenant's forwarding default has sent on.
+const defaultForwardVar = "callsign_default_forward"
+
+// forwardByDefault sends the call where the tenant's default says, for an
+// extension with no forward of its own. It returns false if there's none, or
+// if nobody took the call there, so it can still go to voicemail.
+func (s *Service) forwardByDefault(ctx *callContext, ext *models.Extension, event models.RuleEvent, why string) bool {
+	to := models.DefaultForward(ctx.db, ext, event)
+	if to == "" || to == ctx.userName { // or back to whoever is calling
+		return false
+	}
+	if ctx.defaultForward {
+		ctx.step(models.StepBlocked, "Not forwarded to "+ctx.who(to), "the tenant's default has sent this call on already")
+		return false
+	}
+	ctx.defaultForward = true
+	ctx.logger.Infof("Tenant default: forward %s to %s", why, to)
+	ctx.step(models.StepForward, "Forwarded to "+ctx.who(to), why+", the tenant's default")
+	if !s.forwardTo(ctx, ext, to, 0, 1) {
+		return false
+	}
+	switch s.getBridgeResult(ctx) {
+	case "SUCCESS", "PICKED_OFF":
+		return true
+	}
+	return ctx.conn.HungUp()
 }
 
 // findMe rings a rule's numbers, together or one after another, then
