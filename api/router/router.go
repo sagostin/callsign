@@ -599,20 +599,13 @@ func (r *Router) Init() {
 	conferences.Post("/", r.Handler.CreateConference)
 	// Live Conference Control: before "/:id", which would take "/live"
 	live := conferences.Group("/live", r.ConferenceHandler.LiveGuard())
-	live.Get("/", r.ConferenceHandler.ListLiveConferences)
-	live.Get("/:name", r.ConferenceHandler.GetLiveConference)
-	live.Post("/:name/mute/:memberId", r.ConferenceHandler.MuteMember)
-	live.Post("/:name/unmute/:memberId", r.ConferenceHandler.UnmuteMember)
-	live.Post("/:name/deaf/:memberId", r.ConferenceHandler.DeafMember)
-	live.Post("/:name/undeaf/:memberId", r.ConferenceHandler.UndeafMember)
-	live.Post("/:name/kick/:memberId", r.ConferenceHandler.KickMember)
-	live.Post("/:name/lock", r.ConferenceHandler.LockConference)
-	live.Post("/:name/unlock", r.ConferenceHandler.UnlockConference)
-	live.Post("/:name/record/start", r.ConferenceHandler.StartRecording)
-	live.Post("/:name/record/stop", r.ConferenceHandler.StopRecording)
-	live.Post("/:name/mute-all", r.ConferenceHandler.MuteAll)
-	live.Post("/:name/unmute-all", r.ConferenceHandler.UnmuteAll)
-	live.Post("/:name/floor/:memberId", r.ConferenceHandler.SetFloor)
+	r.ConferenceHandler.LiveRoutes(func(method, path string, handler fiber.Handler) {
+		if method == "GET" {
+			live.Get(path, handler)
+			return
+		}
+		live.Post(path, handler)
+	})
 	conferences.Get("/:id", r.Handler.GetConference)
 	conferences.Put("/:id", r.Handler.UpdateConference)
 	conferences.Delete("/:id", r.Handler.DeleteConference)

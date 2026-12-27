@@ -1,6 +1,7 @@
 package models
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,9 +25,6 @@ type Conference struct {
 	// change or delete it. Nil for rooms an admin made.
 	OwnerExtensionID *uint `json:"owner_extension_id,omitempty" gorm:"index"`
 
-	// FreeSWITCH profile
-	ProfileName string `json:"profile_name" gorm:"default:'default'"` // FS conference profile
-
 	// Authentication
 	PIN          string `json:"pin,omitempty"`           // Participant PIN
 	ModeratorPIN string `json:"moderator_pin,omitempty"` // Moderator PIN
@@ -35,7 +33,8 @@ type Conference struct {
 	MaxMembers       int            `json:"max_members" gorm:"default:0"` // 0 = unlimited
 	WaitForModerator bool           `json:"wait_for_moderator" gorm:"default:false"`
 	MuteOnJoin       bool           `json:"mute_on_join" gorm:"default:false"`
-	AnnounceCount    bool           `json:"announce_count" gorm:"default:true"`
+	AnnounceCount    bool           `json:"announce_count" gorm:"default:true"` // tell callers how many are in the room
+	JoinTones        bool           `json:"join_tones" gorm:"default:false"`    // a tone when someone joins or leaves
 	RecordConference bool           `json:"record_conference" gorm:"default:false"`
 	Flags            pq.StringArray `json:"flags" gorm:"type:text[]"` // Additional FS flags
 
@@ -56,6 +55,14 @@ func (c *Conference) BeforeCreate(tx *gorm.DB) error {
 	c.UUID = uuid.New()
 	return nil
 }
+
+// ConferenceProfile names the FreeSWITCH conference profile that holds one
+// room's settings.
+func ConferenceProfile(id uint) string { return fmt.Sprintf("room-%d", id) }
+
+// WaitsForModerator is whether callers hear music until a moderator is in.
+// Only the PIN makes somebody one: without it they'd wait for ever.
+func (c *Conference) WaitsForModerator() bool { return c.WaitForModerator && c.ModeratorPIN != "" }
 
 // ConferenceMemberRole defines member roles
 type ConferenceMemberRole string
@@ -295,12 +302,23 @@ func GetConferenceStats(db *gorm.DB, tenantID uint, startDate, endDate time.Time
 
 // LiveConferenceInfo represents real-time conference data from FreeSWITCH
 type LiveConferenceInfo struct {
-	Name        string                 `json:"name"`
-	MemberCount int                    `json:"member_count"`
-	Locked      bool                   `json:"locked"`
-	Recording   bool                   `json:"recording"`
-	RunTime     int                    `json:"run_time_seconds"`
-	Members     []LiveConferenceMember `json:"members"`
+	Name        string `json:"name"`
+	MemberCount int    `json:"member_count"`
+	Locked      bool   `json:"locked"`
+	Recording   bool   `json:"recording"`
+	RunTime     int    `json:"run_time_seconds"`
+
+	// Its people hear music until a moderator joins.
+	WaitingForModerator bool `json:"waiting_for_moderator"`
+
+	RecordingPath string `json:"-"`
+
+	// The room it is, when it's one of a tenant's.
+	ConferenceID uint   `json:"conference_id,omitempty"`
+	Title        string `json:"title,omitempty"`
+	Extension    string `json:"extension,omitempty"`
+
+	Members []LiveConferenceMember `json:"members"`
 }
 
 // LiveConferenceMember represents a live member from FreeSWITCH
@@ -314,5 +332,7 @@ type LiveConferenceMember struct {
 	Talking        bool   `json:"talking"`
 	Floor          bool   `json:"floor"`
 	Video          bool   `json:"video"`
+	Moderator      bool   `json:"moderator"`
+	Seconds        int    `json:"seconds"` // in the room
 	EnergyLevel    int    `json:"energy_level"`
 }

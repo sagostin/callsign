@@ -370,6 +370,7 @@ export const conferencesAPI = {
     setFloor: (name, memberId) => api.post(`/conferences/live/${name}/floor/${memberId}`),
     // Conference stats & sessions
     getStats: (id) => api.get(`/conferences/${id}/stats`),
+    // id 'all' is every room.
     getSessions: (id) => api.get(`/conferences/${id}/sessions`),
     getSessionParticipants: (sessionId) => api.get(`/conferences/sessions/${sessionId}/participants`),
 }

@@ -315,87 +315,43 @@ func (h *FSHandler) buildConferenceConfig() string {
 	b.WriteString(`        </profile>`)
 	b.WriteString("\n")
 
-	// Generate profiles from DB conferences that have custom profile names
+	// A profile per room, for the settings the switch applies itself. PINs,
+	// the participant limit and recording aren't here: the conference module
+	// handles those.
 	var conferences []models.Conference
-	h.DB.Where("enabled = ? AND profile_name != 'default'", true).Find(&conferences)
-
-	// Track generated profile names to avoid duplicates
-	generated := map[string]bool{"default": true}
-
+	h.DB.Where("enabled = ?", true).Order("id").Find(&conferences)
 	for _, conf := range conferences {
-		profileName := conf.ProfileName
-		if profileName == "" || generated[profileName] {
-			continue
+		moh := conf.MusicOnHold
+		if moh == "" {
+			moh = models.HoldMusic(h.DB, conf.TenantID, nil)
 		}
-		generated[profileName] = true
-
-		b.WriteString(fmt.Sprintf(`        <profile name="%s">`, xmlEscape(profileName)))
-		b.WriteString("\n")
-		b.WriteString(`          <param name="rate" value="16000"/>`)
-		b.WriteString("\n")
-		b.WriteString(`          <param name="interval" value="20"/>`)
-		b.WriteString("\n")
-		b.WriteString(`          <param name="energy-level" value="100"/>`)
-		b.WriteString("\n")
-
-		// Music on hold
-		moh := "local_stream://default"
-		if conf.MusicOnHold != "" {
-			moh = conf.MusicOnHold
-		} else if t := models.HoldMusic(h.DB, conf.TenantID, nil); t != "" {
-			moh = t
+		if moh == "" {
+			moh = "local_stream://default"
 		}
-		b.WriteString(fmt.Sprintf(`          <param name="moh-sound" value="%s"/>`, xmlEscape(moh)))
-		b.WriteString("\n")
-
-		b.WriteString(`          <param name="caller-controls" value="default"/>`)
-		b.WriteString("\n")
-		b.WriteString(`          <param name="moderator-controls" value="moderator"/>`)
-		b.WriteString("\n")
-
-		// No max-members: rooms share a profile by name, and the switch would
-		// turn moderators away too. The conference module applies each room's.
-
-		if conf.MuteOnJoin {
-			b.WriteString(`          <param name="mute" value="true"/>`)
-			b.WriteString("\n")
+		params := [][2]string{
+			{"rate", "16000"},
+			{"interval", "20"},
+			{"energy-level", "100"},
+			{"moh-sound", moh},
+			{"caller-controls", "default"},
+			{"moderator-controls", "moderator"},
+			{"comfort-noise", "true"},
+			{"muted-sound", "conference/conf-muted.wav"},
+			{"unmuted-sound", "conference/conf-unmuted.wav"},
+			{"kicked-sound", "conference/conf-kicked.wav"},
 		}
-
-		if conf.AnnounceCount {
-			b.WriteString(`          <param name="announce-count" value="10"/>`)
-			b.WriteString("\n")
+		if conf.JoinTones {
+			params = append(params, [2]string{"enter-sound", "tone_stream://%(200,0,500,600,700)"},
+				[2]string{"exit-sound", "tone_stream://%(500,0,300,200,100,50,25)"})
 		}
-
-		if conf.PIN != "" {
-			b.WriteString(fmt.Sprintf(`          <param name="pin" value="%s"/>`, xmlEscape(conf.PIN)))
-			b.WriteString("\n")
+		if conf.WaitsForModerator() {
+			params = append(params, [2]string{"conference-flags", "wait-mod"})
 		}
-
-		if conf.ModeratorPIN != "" {
-			b.WriteString(fmt.Sprintf(`          <param name="moderator-pin" value="%s"/>`, xmlEscape(conf.ModeratorPIN)))
-			b.WriteString("\n")
+		b.WriteString(fmt.Sprintf("        <profile name=\"%s\">\n", models.ConferenceProfile(conf.ID)))
+		for _, p := range params {
+			b.WriteString(fmt.Sprintf("          <param name=\"%s\" value=\"%s\"/>\n", p[0], xmlEscape(p[1])))
 		}
-
-		if conf.RecordConference {
-			b.WriteString(`          <param name="auto-record" value="/var/lib/callsign/recordings/conference/${conference_name}_${strftime(%Y%m%d-%H%M%S)}.wav"/>`)
-			b.WriteString("\n")
-		}
-
-		b.WriteString(`          <param name="comfort-noise" value="true"/>`)
-		b.WriteString("\n")
-
-		if conf.EnterSound != "" {
-			b.WriteString(fmt.Sprintf(`          <param name="enter-sound" value="%s"/>`, xmlEscape(conf.EnterSound)))
-			b.WriteString("\n")
-		}
-
-		if conf.ExitSound != "" {
-			b.WriteString(fmt.Sprintf(`          <param name="exit-sound" value="%s"/>`, xmlEscape(conf.ExitSound)))
-			b.WriteString("\n")
-		}
-
-		b.WriteString(`        </profile>`)
-		b.WriteString("\n")
+		b.WriteString("        </profile>\n")
 	}
 
 	b.WriteString(`      </profiles>`)

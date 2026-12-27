@@ -154,11 +154,11 @@ func TestRecordingSides(t *testing.T) {
 func TestRecordingAnnouncement(t *testing.T) {
 	db, f := recordingDB(t), inboundCall()
 	AnnounceRecording(db, f, 1, "b", true)
-	expect(t, sentLike(f, "uuid_broadcast"), []string{"uuid_broadcast b " + soundRecordingStarted + " aleg", "uuid_broadcast a " + soundRecordingStarted + " aleg"})
+	expect(t, sentLike(f, "uuid_broadcast"), []string{"uuid_broadcast b " + RecordingStartedPrompt + " aleg", "uuid_broadcast a " + RecordingStartedPrompt + " aleg"})
 	if err := models.SetSettingValue(db, models.SettingScopeTenant, 1, models.ModuleRecording, models.SetRCAnnounce, models.SettingSet{Value: []byte("false")}); err != nil {
 		t.Fatal(err)
 	}
 	f = inboundCall()
 	AnnounceRecording(db, f, 1, "b", false)
-	expect(t, sentLike(f, "uuid_broadcast"), []string{"uuid_broadcast b " + soundRecordingStopped + " aleg"})
+	expect(t, sentLike(f, "uuid_broadcast"), []string{"uuid_broadcast b " + RecordingStoppedPrompt + " aleg"})
 }

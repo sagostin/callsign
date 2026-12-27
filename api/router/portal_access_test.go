@@ -115,7 +115,7 @@ func seedPortal(t *testing.T) *gorm.DB {
 	}
 	if err := db.AutoMigrate(&models.AuthSession{}, &models.Tenant{}, &models.TenantProfile{}, &models.ModuleState{}, &models.SettingValue{},
 		&models.User{}, &models.Extension{}, &models.SpeedDialGroup{}, &models.RingGroup{}, &models.RingGroupDestination{},
-		&models.Queue{}, &models.QueueAgent{}, &models.Conference{}, &models.ConferenceMember{}, &models.ConferenceSession{},
+		&models.Queue{}, &models.QueueAgent{}, &models.Conference{}, &models.ConferenceMember{}, &models.ConferenceSession{TotalJoins: 1},
 		&models.ConferenceParticipant{}, &models.VoicemailBox{}, &models.VoicemailMessage{}, &models.CallRecording{},
 		&models.Transcription{}, &models.Recording{}, &models.SpeechProfile{}, &models.AIJob{}, &models.Contact{},
 		&models.FaxBox{}, &models.FaxJob{}, &models.FaxAttempt{}, &models.FaxPrepared{}, &models.FaxEndpoint{},
@@ -147,7 +147,7 @@ func seedPortal(t *testing.T) *gorm.DB {
 	must(&models.Queue{ID: 1, TenantID: 1, Name: "SHARED", Extension: "600", Enabled: true})
 	must(&models.QueueAgent{ID: 1, TenantID: 1, QueueID: 1, ExtensionID: 11, AgentName: "1001@one.test", Contact: "user/1001@one.test", Status: models.AgentStatus("SHARED")})
 	must(&models.Conference{ID: 1, TenantID: 1, Name: "SHARED", Extension: "700", PIN: "SECRET1", ModeratorPIN: "SECRET2", OwnerExtensionID: ptr(uint(11))})
-	must(&models.ConferenceSession{ID: 1, TenantID: 1, ConferenceID: 1, ConferenceName: "SECRET", StartTime: time.Now()})
+	must(&models.ConferenceSession{TotalJoins: 1, ID: 1, TenantID: 1, ConferenceID: 1, ConferenceName: "SECRET", StartTime: time.Now()})
 	must(&models.ConferenceParticipant{TenantID: 1, SessionID: 1, CallerIDName: "SECRET", CallerIDNumber: "1001"})
 	must(&models.VoicemailBox{ID: 1, TenantID: 1, Extension: "1001", ExtensionID: 11, Enabled: true})
 	must(&models.VoicemailBox{ID: 2, TenantID: 2, Extension: "1001", ExtensionID: 21, Enabled: true})

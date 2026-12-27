@@ -189,7 +189,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Call Flows (day/night toggle) | CallFlows, `*28` | ✅ | The toggle saves only the flow's state; moved off `*67` (2026-12-22); BLF lamp per flow |
 | Destinations (inbound DIDs) | Routing / NumberForm | ✅ | Server-generated actions from a destination type and target, with tests (step 1) |
 | Outbound routes / dialplan manager | Routing, GlobalDialPlans | 🟡 | toll_allow, outbound and emergency caller ID are applied, and routes send the dialled number (2026-12-21). Routes have a class in the form (Carrier routes). Still open: `caller-id-in-from` per gateway is stored but not on the gateway form |
-| Conference Center / Conferences | Conferences, ConferenceConsole | ✅ | Users make, change and delete their own rooms in the portal; rooms list the numbers that ring them (2026-12-24). Conference settings are per room; the unlinked conference profiles page was removed |
+| Conference Center / Conferences | Conferences, ConferenceConsole | ✅ | Users make, change and delete their own rooms in the portal; rooms list the numbers that ring them (2026-12-24). Conference settings are per room and all apply; administrators see and manage who is in a room, and past conferences list their people (2026-12-26) |
 | Call Block | CallBlock | ✅ | Rules for incoming calls, outgoing calls or both: a number, a prefix, a pattern, or callers without a number. Incoming rules match every format carriers send; outgoing rules also cover forwards and faxes, never extensions or emergency numbers. Rules count the calls they stop, and the call's journey names the rule (2026-12-25) |
 | Call Broadcast | CallBroadcast | ✅ | Calls a list of numbers or extensions and plays a recording or spoken text. Uses the tenant's outbound routes, call blocks and one of its numbers as caller ID. Each person has their own result; tries, calling hours, scheduling, pause and resume, and "press 9" opt-out. A module that is off until turned on. Checked live with test phones, not a carrier (2026-12-25). No answering machine detection |
 | Paging / Page groups | Paging, `*81`, group number | ✅ | Every member's phone is dialled into the caller's conference with auto-answer headers; one-way or two-way, skips phones on a call (2026-12-22). Multicast paging is not supported |
@@ -765,6 +765,15 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - The unused per-agent `max_no_answer`, `wrap_up_time` and `no_answer_delay_time` fields are gone from the model; their database columns stay.
    > - The wrap-up time was sent as `discard-abandoned-after`, which is about callers who hang up. That now keeps FreeSWITCH's default.
    > - **Tested live:** the wrap-up pause, the wait after a missed, declined and busy call, going on break after two missed calls, joining and leaving a second queue, and a `mod_callcenter` reload.
+   >
+   > **Conference rooms and pages (2026-12-26): done.** The admin pages showed made-up people, the form didn't save the moderator PIN, and "wait for a moderator" and recording did nothing.
+   > - **Each room has its own switch profile** (`room-<id>`, `models.ConferenceProfile`) for hold music, tones and waiting for a moderator. Before, rooms with the same profile name shared the first one's settings and PINs, also between tenants. PINs, the participant limit, the lock and recording are handled by the conference module before the call enters the room.
+   > - **Moderator PIN:** needed for "wait for a moderator" and must differ from the PIN. In a room with only a moderator PIN, callers press # to join as participants. Moderators get into a full room and aren't muted. The conference goes on when the moderator leaves.
+   > - **Recording** is automatic for a room or started from the live page. Files are ordinary call recordings (`conference_id`), and follow the recording module's switch and the tenant's announcement setting. The live API no longer takes a file path from the request.
+   > - **History:** a session per meeting with everyone who joined and when. `GET /conferences/all/sessions` covers every room. After an API restart, people who left in the meantime are closed within about a minute, with that later time.
+   > - **Live page:** `/admin/conferences/:id/live`, with mute, remove, lock, record and mute all. Portal users see how many people are in a room, not who.
+   > - The `profile_name` field is gone from the model; its database column stays.
+   > - **Tested live** with two phones: waiting, both PINs, join muted, lock, remove, recording with one and two people, and an API restart during a meeting. The admin pages were checked with sample data.
    >
    > **Paging (2026-12-22): done.** Paging didn't work at all:
    >   - The page groups screen sent `members`, but the API reads `destinations`, so no member was ever saved. Updates couldn't remove a member.
