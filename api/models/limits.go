@@ -1,6 +1,7 @@
 package models
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -46,6 +47,33 @@ var limitDefs = []limitDef{
 	{LimitVoicemailBoxes, "voicemail box", "voicemail boxes", &VoicemailBox{}, func(p *TenantProfile) int { return p.MaxVoicemailBoxes }},
 	{LimitFaxServers, "fax server", "fax servers", &FaxBox{}, func(p *TenantProfile) int { return p.MaxFaxServers }},
 	{LimitUsers, "user", "users", &User{}, func(p *TenantProfile) int { return p.MaxUsers }},
+}
+
+// limit is the tenant's cap: its own where it can have one, else its plan's.
+// -1 is no limit.
+func (d limitDef) limit(db *gorm.DB, tenantID uint, plan *TenantProfile) int {
+	if d.resource == LimitExtensions {
+		if n := tenantOverride(db, tenantID, "max_extensions"); n != 0 {
+			return normalizeLimit(n)
+		}
+	}
+	if plan == nil {
+		return -1
+	}
+	return normalizeLimit(d.max(plan))
+}
+
+// tenantOverride is a limit a system admin set on the tenant itself, in its
+// settings: 0 when there's none (the plan's applies), below 0 for no limit.
+func tenantOverride(db *gorm.DB, tenantID uint, key string) int {
+	var t Tenant
+	if db.Select("id", "settings").Limit(1).Find(&t, tenantID).Error != nil {
+		return 0
+	}
+	var s map[string]interface{}
+	_ = json.Unmarshal([]byte(t.Settings), &s)
+	n, _ := s[key].(float64)
+	return int(n)
 }
 
 func findLimitDef(r LimitResource) (limitDef, bool) {
@@ -141,10 +169,7 @@ func TenantUsage(db *gorm.DB, tenantID uint) ([]LimitUsage, error) {
 		if err != nil {
 			return nil, err
 		}
-		limit := -1
-		if profile != nil {
-			limit = normalizeLimit(d.max(profile))
-		}
+		limit := d.limit(db, tenantID, profile)
 		out = append(out, LimitUsage{Resource: d.resource, Label: d.plural, Used: used, Limit: limit})
 	}
 	s, err := RecordingStorageOf(db, tenantID)
@@ -170,10 +195,7 @@ func CheckTenantLimit(db *gorm.DB, tenantID uint, resource LimitResource, adding
 	if err != nil {
 		return err
 	}
-	if profile == nil {
-		return nil
-	}
-	limit := normalizeLimit(d.max(profile))
+	limit := d.limit(db, tenantID, profile)
 	if limit < 0 {
 		return nil
 	}

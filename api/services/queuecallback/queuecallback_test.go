@@ -30,6 +30,7 @@ type fakeSwitch struct {
 	agents   map[string][]string
 	members  map[string][]string
 	channels string
+	usage    string // lines in use
 	calls    []string
 	replies  map[string]error // by a part of the command; nil answers
 	during   func()           // runs while a call rings
@@ -48,6 +49,9 @@ func (f *fakeSwitch) API(cmd string) (string, error) {
 	}
 	if q, ok := strings.CutPrefix(cmd, "callcenter_config queue list members "); ok {
 		return list("queue|instance_id|uuid|state", f.members[q]), nil
+	}
+	if strings.HasPrefix(cmd, "limit_usage ") {
+		return f.usage, nil
 	}
 	if cmd == "show channels as json" {
 		if f.channels == "" {
@@ -484,4 +488,21 @@ func TestCallbackToAnExtension(t *testing.T) {
 	if c := f.s.calls[0]; !strings.Contains(c, "}user/1005@one.test ") || !strings.Contains(c, "origination_caller_id_number=8000") {
 		t.Fatal(c)
 	}
+}
+
+func TestCallbackWaitsForAFreeLine(t *testing.T) {
+	f := setup(t)
+	f.db.Model(&models.Tenant{}).Where("id = 1").Update("settings", `{"max_channels":2}`)
+	f.s.replies["sofia/"] = errors.New("-ERR " + models.LineCause)
+	f.s.usage = "2"
+	f.request("+15125550191")
+	for try := 1; try <= 5; try++ { // more than its tries
+		f.tick()
+		f.calls(try) // and never the other carrier
+		f.want(1, models.CallbackPending, 0, "Waiting for a free line")
+		f.now = f.now.Add(noLineWait + time.Second)
+	}
+	delete(f.s.replies, "sofia/")
+	f.tick()
+	f.calls(6)
 }

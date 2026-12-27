@@ -336,6 +336,8 @@ func HangupCauseText(cause string) string {
 		return "number doesn't exist"
 	case "NORMAL_TEMPORARY_FAILURE", "NETWORK_OUT_OF_ORDER", "DESTINATION_OUT_OF_ORDER":
 		return "carrier or network failure"
+	case LineCause:
+		return "no line free"
 	case "PICKED_OFF":
 		return "picked up by another phone"
 	case "LOSE_RACE":

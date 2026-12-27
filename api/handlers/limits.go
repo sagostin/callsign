@@ -55,6 +55,11 @@ func (h *Handler) GetTenantUsage(c *fiber.Ctx) error {
 		h.logError("API", "GetTenantUsage: failed to load usage", h.reqFields(c, map[string]interface{}{"error": err.Error()}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to load usage"})
 	}
+	if h.ESLManager != nil {
+		if n, ok := models.LinesInUse(h.ESLManager.API, tenantID); ok {
+			usage = append(usage, models.LimitUsage{Resource: "outside_lines", Label: "outside calls right now", Used: n, Limit: models.MaxLines(h.DB, tenantID)})
+		}
+	}
 	if tr := h.transcriptionUsage(tenantID); tr != nil {
 		usage = append(usage, *tr)
 	}

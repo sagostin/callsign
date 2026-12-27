@@ -320,12 +320,14 @@ func table(out string) []map[string]string {
 
 // outcome is how a try ended.
 type outcome struct {
-	result   string
-	final    bool // no point trying again
-	fault    bool // the line, not the person called: another gateway may do
-	answered bool
-	unplaced bool // the call never left: it doesn't count as a try
-	unclear  bool // the switch didn't say; the call record will
+	result    string
+	final     bool // no point trying again
+	fault     bool // the line, not the person called: another gateway may do
+	answered  bool
+	unplaced  bool // the call never left: it doesn't count as a try
+	congested bool // refused for want of a line, ours or the carrier's
+	noLine    bool // the tenant's own lines were all in use: tried again soon, and not a try
+	unclear   bool // the switch didn't say; the call record will
 }
 
 var (
@@ -394,7 +396,11 @@ func (w *Worker) call(q *models.Queue, tenant *models.Tenant, cb *models.QueueCa
 		about()
 		o = w.dial(command(q, tenant, cb, from, "sofia/gateway/"+gw.GatewayName+"/"+pick.Sent, []string{
 			"callsign_route=" + varValue(pick.Route.Name), "callsign_gateway=" + gw.GatewayName,
-			"callsign_route_dest=" + pick.Sent, "callsign_route_class=" + varValue(models.RouteOwnClass(pick.Route.TollAllow))}))
+			"callsign_route_dest=" + pick.Sent, "callsign_route_class=" + varValue(models.RouteOwnClass(pick.Route.TollAllow)),
+			models.LineVars(w.DB, cb.TenantID, false)}))
+		if o.noLine = o.congested && models.LinesFull(w.DB, w.Switch.API, cb.TenantID); o.noLine {
+			break
+		}
 		if !o.fault {
 			break
 		}
@@ -490,10 +496,13 @@ func readCause(cause string) outcome {
 	case "UNALLOCATED_NUMBER", "INVALID_NUMBER_FORMAT":
 		return outcome{result: "The number isn't in service", final: true}
 	}
-	return outcome{result: "The call couldn't be placed (" + cause + ")", fault: true}
+	return outcome{result: "The call couldn't be placed (" + cause + ")", fault: true, congested: cause == models.LineCause}
 }
 
 // finish saves how a try ended, and plans the next one.
+// noLineWait is how long to wait for one of the tenant's lines.
+const noLineWait = 10 * time.Second
+
 func (w *Worker) finish(q *models.Queue, cb *models.QueueCallback, o outcome) {
 	now := w.now()
 	switch {
@@ -503,6 +512,9 @@ func (w *Worker) finish(q *models.Queue, cb *models.QueueCallback, o outcome) {
 		return
 	case o.answered:
 		connect(w.DB, cb.CallUUID, now)
+		return
+	case o.noLine:
+		w.update(cb, map[string]interface{}{"status": models.CallbackPending, "attempts": cb.Attempts - 1, "next_at": now.Add(noLineWait), "result": "Waiting for a free line"})
 		return
 	case o.unplaced:
 		w.update(cb, map[string]interface{}{"status": models.CallbackPending, "attempts": cb.Attempts - 1, "next_at": nil, "result": ""})

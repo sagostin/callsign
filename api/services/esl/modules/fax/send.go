@@ -64,6 +64,7 @@ var causeText = map[string]string{
 	"NO_ROUTE_DESTINATION":     "The carrier has no route to the number",
 	"INVALID_NUMBER_FORMAT":    "The number isn't valid",
 	"NUMBER_CHANGED":           "The number has changed",
+	models.LineCause:           "No line was free",
 	"NORMAL_TEMPORARY_FAILURE": "The carrier had a temporary failure",
 	"RECOVERY_ON_TIMER_EXPIRE": "The carrier didn't respond",
 	"GATEWAY_DOWN":             "The carrier is unreachable",
@@ -316,6 +317,7 @@ func (s *Service) runJob(m *esl.Manager, job models.FaxJob) {
 	for _, kv := range dec.ChannelVars(true) {
 		vars = append(vars, kv[0]+"="+varValue(kv[1]))
 	}
+	vars = append(vars, models.LineVars(db, job.TenantID, false))
 	cmd := originateCommand(vars, "sofia/gateway/"+gw.GatewayName+"/"+pick.Sent, route.Address())
 	logger.WithFields(log.Fields{"gateway": gw.GatewayName, "attempt": leg.Attempt}).Info("Fax: sending")
 	models.LogCallStep(db, job.TenantID, callUUID.String(), models.StepFax,

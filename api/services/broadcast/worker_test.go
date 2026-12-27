@@ -20,6 +20,7 @@ type fakeDialer struct {
 	mu      sync.Mutex
 	down    bool
 	calls   []string
+	usage   string           // lines in use
 	replies map[string]error // by a part of the command; nil answers
 }
 
@@ -27,6 +28,9 @@ func (f *fakeDialer) IsConnected() bool { return !f.down }
 func (f *fakeDialer) DialAPI(cmd string, _ time.Duration) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if strings.HasPrefix(cmd, "limit_usage ") {
+		return f.usage, nil
+	}
 	f.calls = append(f.calls, cmd)
 	for part, err := range f.replies {
 		if strings.Contains(cmd, part) {
@@ -360,5 +364,30 @@ func TestReady(t *testing.T) {
 	f.db.Model(&models.DefaultOutboundRoute{}).Where("1 = 1").Update("enabled", false)
 	if err := Ready(f.db, c); err == nil || !strings.Contains(err.Error(), "route") {
 		t.Errorf("no route: %v", err)
+	}
+}
+
+func TestWaitsForAFreeLine(t *testing.T) {
+	f := setup(t)
+	f.db.Model(&models.Tenant{}).Where("id = 1").Update("settings", `{"max_channels":2}`)
+	f.d.replies["sofia/"] = errors.New("-ERR " + models.LineCause)
+	f.d.usage = "2"
+	f.campaign(models.BroadcastCampaign{}, "+15125550101")
+	for i := 0; i < maxFaults+2; i++ { // never paused, never given up on
+		f.tick()
+		f.now = f.now.Add(noLineWait + time.Second)
+	}
+	r := f.person("+15125550101")
+	if r.Status != models.BroadcastPending || r.Attempts != 0 {
+		t.Fatalf("%+v", r)
+	}
+	if len(f.d.calls) != maxFaults+2 || strings.Contains(strings.Join(f.d.calls, ""), "gateway/spare/") {
+		t.Fatalf("our own limit is no reason to try the other carrier: %q", f.d.calls)
+	}
+	// With lines free, it is the carrier that is full: the other may not be.
+	f.d.usage = "1"
+	f.tick()
+	if len(f.d.calls) != maxFaults+4 || f.person("+15125550101").Status != models.BroadcastFailed {
+		t.Fatalf("%q", f.d.calls)
 	}
 }
