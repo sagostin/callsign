@@ -4,6 +4,8 @@ import (
 	"callsign/models"
 	"callsign/services/esl"
 	"fmt"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -87,18 +89,6 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		return
 	}
 
-	// ---------- Max Participant Enforcement ----------
-	confName := fmt.Sprintf("%s-%s@default", domain, conferenceNum)
-	if conf.MaxMembers > 0 {
-		currentCount := s.getConferenceMemberCount(confName)
-		if currentCount >= conf.MaxMembers {
-			logger.Infof("Conference full (%d/%d)", currentCount, conf.MaxMembers)
-			conn.Execute("playback", "conference/conf-conference_is_full.wav", true)
-			conn.Execute("hangup", "NORMAL_CLEARING", false)
-			return
-		}
-	}
-
 	// ---------- PIN Authentication ----------
 	isModerator := false
 	if conf.PIN != "" || conf.ModeratorPIN != "" {
@@ -137,6 +127,20 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		if !authenticated {
 			logger.Warn("Conference: PIN auth failed")
 			conn.Execute("playback", "ivr/ivr-access_denied.wav", true)
+			conn.Execute("hangup", "NORMAL_CLEARING", false)
+			return
+		}
+	}
+
+	// ---------- Max Participant Enforcement ----------
+	// After the PIN, because only the PIN tells a moderator apart. A
+	// moderator is let into a full room: without one, nobody could manage it.
+	confName := roomName(domain, conferenceNum)
+	if conf.MaxMembers > 0 && !isModerator {
+		currentCount := s.getConferenceMemberCount(confName)
+		if currentCount >= conf.MaxMembers {
+			logger.Infof("Conference full (%d/%d)", currentCount, conf.MaxMembers)
+			conn.Execute("playback", "conference/conf-conference_is_full.wav", true)
 			conn.Execute("hangup", "NORMAL_CLEARING", false)
 			return
 		}
@@ -184,13 +188,9 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	}
 
 	// Join the conference (blocks until hangup)
-	confArg := confName
-	if conf.ProfileName != "" && conf.ProfileName != "default" {
-		confArg = fmt.Sprintf("%s@%s", confName, conf.ProfileName)
-	}
 	// The conference application runs until the member leaves, so run it in
 	// the background and track conference events live meanwhile.
-	go conn.Execute("conference", confArg, true)
+	go conn.Execute("conference", joinArg(confName, conf.ProfileName), true)
 
 	// Wait for hangup and track events
 	for {
@@ -214,20 +214,52 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	}
 }
 
-// getConferenceMemberCount returns the current number of participants
-func (s *Service) getConferenceMemberCount(confName string) int {
+// roomName is what FreeSWITCH calls a live conference, and so the name every
+// "conference <name> ..." command, session and event uses.
+func roomName(domain, number string) string {
+	return domain + "-" + number
+}
+
+// joinArg is the conference application's argument: the room and, after "@",
+// the profile it starts with. The profile is not part of the room's name.
+func joinArg(room, profile string) string {
+	if profile == "" {
+		profile = "default"
+	}
+	return room + "@" + profile
+}
+
+// command runs "conference <room> <args>". FreeSWITCH reports a missing room
+// or member in the reply, not as a failed command. A profile on the end of
+// confName, as older sessions were stored with, is dropped.
+func (s *Service) command(confName, args string) (string, error) {
 	manager := s.Manager()
 	if manager == nil || manager.Client == nil {
-		return 0
+		return "", fmt.Errorf("ESL client not connected")
 	}
-
-	result, err := manager.Client.API(fmt.Sprintf("conference %s list count", confName))
+	room, _, _ := strings.Cut(confName, "@")
+	out, err := manager.Client.API(strings.TrimSpace("conference " + room + " " + args))
 	if err != nil {
+		return "", err
+	}
+	out = strings.TrimSpace(out)
+	if msg, failed := strings.CutPrefix(out, "-ERR"); failed {
+		return "", fmt.Errorf("%s", strings.TrimSpace(msg))
+	}
+	return out, nil
+}
+
+// getConferenceMemberCount returns the current number of participants. A
+// room nobody is in doesn't exist, which counts as 0.
+func (s *Service) getConferenceMemberCount(confName string) int {
+	out, err := s.command(confName, "list count")
+	if err != nil {
+		if !strings.HasSuffix(err.Error(), "not found") {
+			log.WithError(err).WithField("conference", confName).Warn("Conference: could not count participants, limit not applied")
+		}
 		return 0
 	}
-
-	count := 0
-	fmt.Sscanf(strings.TrimSpace(result), "%d", &count)
+	count, _ := strconv.Atoi(out)
 	return count
 }
 
@@ -377,18 +409,12 @@ func (s *Service) ListLive() ([]models.LiveConferenceInfo, error) {
 
 // GetLiveConference returns live conference info
 func (s *Service) GetLiveConference(confName string) (*models.LiveConferenceInfo, error) {
-	manager := s.Manager()
-	if manager == nil || manager.Client == nil {
-		return nil, fmt.Errorf("ESL client not connected")
-	}
-
-	result, err := manager.Client.API(fmt.Sprintf("conference %s list", confName))
+	out, err := s.command(confName, "list")
 	if err != nil {
 		return nil, err
 	}
-
-	info := parseConferenceMembers(confName, result)
-	return info, nil
+	room, _, _ := strings.Cut(confName, "@")
+	return parseConferenceMembers(room, out), nil
 }
 
 // MuteMember mutes a conference member
@@ -453,36 +479,33 @@ func (s *Service) UnmuteAll(confName string) error {
 
 // conferenceAction executes a conference API command
 func (s *Service) conferenceAction(confName string, args ...string) error {
-	manager := s.Manager()
-	if manager == nil || manager.Client == nil {
-		return fmt.Errorf("ESL client not connected")
-	}
-
-	// Build command: "conference confName arg1 arg2 ..."
-	cmd := fmt.Sprintf("conference %s %s", confName, strings.Join(args, " "))
-	_, err := manager.Client.API(cmd)
+	_, err := s.command(confName, strings.Join(args, " "))
 	return err
 }
 
 // Helper functions to parse FreeSWITCH conference output
 
-func parseConferenceList(output string) []models.LiveConferenceInfo {
-	var conferences []models.LiveConferenceInfo
-	lines := strings.Split(output, "\n")
+// conferenceHeadRe matches the line "conference list" starts each room with:
+// "+OK Conference <name> (2 members rate: 16000 locked flags: ...)".
+var conferenceHeadRe = regexp.MustCompile(`^(?:\+OK )?Conference (\S+) \((\d+) members? (.*)\)$`)
 
-	for _, line := range lines {
+// parseConferenceList reads "conference list": a head line per room, each
+// followed by its members.
+func parseConferenceList(output string) []models.LiveConferenceInfo {
+	conferences := []models.LiveConferenceInfo{}
+	for _, line := range strings.Split(output, "\n") {
 		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "Conference") {
+		if m := conferenceHeadRe.FindStringSubmatch(line); m != nil {
+			info := models.LiveConferenceInfo{Name: m[1], Members: []models.LiveConferenceMember{}}
+			info.MemberCount, _ = strconv.Atoi(m[2])
+			_, flags, _ := strings.Cut(m[3], "flags: ")
+			info.Locked = hasFlag(flags, "locked")
+			conferences = append(conferences, info)
 			continue
 		}
-		// Format: "conference_name (members) (flags)"
-		parts := strings.Fields(line)
-		if len(parts) >= 1 {
-			info := models.LiveConferenceInfo{Name: parts[0]}
-			if len(parts) >= 2 {
-				info.MemberCount, _ = strconv.Atoi(strings.Trim(parts[1], "()"))
-			}
-			conferences = append(conferences, info)
+		if member, ok := parseConferenceMember(line); ok && len(conferences) > 0 {
+			last := &conferences[len(conferences)-1]
+			last.Members = append(last.Members, member)
 		}
 	}
 	return conferences
@@ -493,36 +516,45 @@ func parseConferenceMembers(confName, output string) *models.LiveConferenceInfo 
 		Name:    confName,
 		Members: []models.LiveConferenceMember{},
 	}
-
-	lines := strings.Split(output, "\n")
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		// Parse member line: id;uuid;caller_id_name;caller_id_number;flags
-		parts := strings.Split(line, ";")
-		if len(parts) >= 4 {
-			member := models.LiveConferenceMember{
-				CallerIDName:   parts[2],
-				CallerIDNumber: parts[3],
-			}
-			member.ID, _ = strconv.Atoi(parts[0])
-			member.UUID = parts[1]
-
-			if len(parts) >= 5 {
-				flags := parts[4]
-				member.Muted = strings.Contains(flags, "mute")
-				member.Deaf = strings.Contains(flags, "deaf")
-				member.Talking = strings.Contains(flags, "talking")
-				member.Floor = strings.Contains(flags, "floor")
-				member.Video = strings.Contains(flags, "video")
-			}
-
+	for _, line := range strings.Split(output, "\n") {
+		if member, ok := parseConferenceMember(strings.TrimSpace(line)); ok {
 			info.Members = append(info.Members, member)
 		}
 	}
-
 	info.MemberCount = len(info.Members)
 	return info
+}
+
+// parseConferenceMember reads one member line:
+// id;channel name;uuid;caller name;caller number;flags;volume in;out;energy.
+// The flags say what a member can do, so a muted one lacks "speak".
+func parseConferenceMember(line string) (models.LiveConferenceMember, bool) {
+	parts := strings.Split(line, ";")
+	if len(parts) < 6 {
+		return models.LiveConferenceMember{}, false
+	}
+	id, err := strconv.Atoi(parts[0])
+	if err != nil {
+		return models.LiveConferenceMember{}, false
+	}
+	flags := parts[5]
+	member := models.LiveConferenceMember{
+		ID:             id,
+		UUID:           parts[2],
+		CallerIDName:   parts[3],
+		CallerIDNumber: parts[4],
+		Muted:          !hasFlag(flags, "speak"),
+		Deaf:           !hasFlag(flags, "hear"),
+		Talking:        hasFlag(flags, "talking"),
+		Floor:          hasFlag(flags, "floor"),
+		Video:          hasFlag(flags, "video"),
+	}
+	if len(parts) >= 9 {
+		member.EnergyLevel, _ = strconv.Atoi(parts[8])
+	}
+	return member, true
+}
+
+func hasFlag(flags, flag string) bool {
+	return slices.Contains(strings.Split(flags, "|"), flag)
 }

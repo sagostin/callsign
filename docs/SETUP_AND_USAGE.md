@@ -438,6 +438,7 @@ Features:
 - Dial-in access via extension number
 - Participant and moderator PINs
 - Wait for moderator option
+- Participant limit: once a room is full, further callers hear that it is full. Someone with the moderator PIN can still join
 - Mute on join
 - Recording (per-session)
 - Live control (mute/unmute/deaf/kick/lock individual or all participants)
