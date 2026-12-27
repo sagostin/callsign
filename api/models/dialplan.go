@@ -99,6 +99,8 @@ type Destination struct {
 	DestinationTarget string `json:"destination_target"`
 	// DestinationAction is only used by the "custom" type ("app data").
 	DestinationAction string `json:"destination_action"`
+	// CallerRules send certain callers somewhere else, see caller_rule.go.
+	CallerRules []CallerRule `json:"caller_rules" gorm:"serializer:json"`
 
 	// Outbound gateway associations - which trunks can use this number for outbound
 	// Empty = inbound only, numbers must be assigned to gateways for outbound use

@@ -51,6 +51,7 @@
       <template #routing="{ value, row }">
         <div class="route-display">
           <span class="route-target">{{ numberRouteLabel(row) || '—' }}</span>
+          <span class="route-context" v-if="row.caller_rules?.length">{{ row.caller_rules.length === 1 ? '1 caller rule' : `${row.caller_rules.length} caller rules` }}</span>
           <span class="route-context" v-if="row.fax_detect_box_id">faxes go to a fax box</span>
           <span class="route-context" v-if="row.context">ctx: {{ row.context }}</span>
         </div>

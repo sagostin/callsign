@@ -98,6 +98,11 @@ func TenantChecklist(db *gorm.DB, tenantID uint, in ChecklistInputs) ([]Checklis
 		if err := ValidateDestination(db, tenantID, n.DestinationType, n.DestinationTarget); err != nil {
 			broken = append(broken, n.DestinationNumber+" ("+err.Error()+")")
 		}
+		for _, r := range n.CallerRules {
+			if err := ValidateDestination(db, tenantID, r.DestinationType, r.DestinationTarget); err != nil {
+				broken = append(broken, n.DestinationNumber+" (caller rule "+r.Name+": "+err.Error()+")")
+			}
+		}
 	}
 	switch {
 	case enabled == 0:

@@ -1486,6 +1486,9 @@ func (h *Handler) checkNumberDestination(c *fiber.Ctx, number *models.Destinatio
 	if err := models.CheckRingTone(number.AlertInfo); err != nil {
 		return err
 	}
+	if err := models.CleanCallerRules(h.DB, tenantID, number.CallerRules); err != nil {
+		return err
+	}
 	// Fax detection: off for a number that already goes to a fax box.
 	if id := number.FaxDetectBoxID; id != nil {
 		switch {
