@@ -378,8 +378,9 @@ func (s *Service) handleRingGroupCall(ctx *callContext, ringGroupUUID string) {
 	s.fireRingGroupEvent(ctx, &rg, "ringing")
 
 	// Members' own RecordInbound isn't known until one answers, so a ring
-	// group records on the caller's setting or the inbound number's.
-	s.recordIfNeeded(ctx, nil, rg.Extension)
+	// group records on the tenant's default, the caller's setting or the
+	// inbound number's.
+	s.recordGroupIfNeeded(ctx, rg.Extension)
 
 	// --- Execute ring strategy ---
 	connected := false

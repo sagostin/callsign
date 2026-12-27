@@ -116,6 +116,7 @@ func (h *Handler) GetUserSettings(c *fiber.Ctx) error {
 	// Get associated extension settings
 	var ext models.Extension
 	h.DB.Where("user_id = ? AND tenant_id = ?", claims.UserID, middleware.GetTenantID(c)).First(&ext)
+	perms := models.EffectivePermissionsOf(h.DB, &ext)
 
 	return c.JSON(fiber.Map{
 		"user": map[string]interface{}{
@@ -137,8 +138,8 @@ func (h *Handler) GetUserSettings(c *fiber.Ctx) error {
 			"forward_no_answer_dest": ext.ForwardNoAnswerDestination,
 			"voicemail_enabled":      ext.VoicemailEnabled,
 			"follow_me_enabled":      ext.FollowMeEnabled,
-			"record_inbound":         ext.RecordInbound,
-			"record_outbound":        ext.RecordOutbound,
+			"record_inbound":         perms.RecordInbound,
+			"record_outbound":        perms.RecordOutbound,
 		},
 	})
 }

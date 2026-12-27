@@ -145,7 +145,7 @@ func handleCallForward(ctx *ExecutionContext) {
 		updates[cols[1]] = dest
 	}
 	ctx.DB.Model(&models.Extension{}).Where("id = ?", ext.ID).Updates(updates)
-	ctx.Service.clearDirectoryCache(ctx.Domain)
+	ctx.Service.clearDirectoryCache(ctx.Domain, ext.Extension)
 
 	if kind == "all" {
 		state := models.PresenceAvailable
@@ -179,7 +179,7 @@ func handleDND(ctx *ExecutionContext) {
 	} else {
 		models.UpdatePresence(ctx.DB, ctx.TenantID, ext.Extension, models.PresenceAvailable)
 	}
-	ctx.Service.clearDirectoryCache(ctx.Domain)
+	ctx.Service.clearDirectoryCache(ctx.Domain, ext.Extension)
 	if manager := ctx.Service.Manager(); manager != nil {
 		manager.SendDNDPresence(ext.Extension, ctx.Domain, enable)
 	}
@@ -275,12 +275,18 @@ func handleRecord(ctx *ExecutionContext) {
 	if !ok {
 		return
 	}
-	enable := setMode(ctx.Params["mode"], ext.RecordInbound || ext.RecordOutbound)
+	now := models.EffectivePermissionsOf(ctx.DB, ext)
+	enable := setMode(ctx.Params["mode"], now.RecordInbound || now.RecordOutbound)
+	if now.RecordingFixed && (enable != now.RecordInbound || enable != now.RecordOutbound) {
+		// The plan, the system or its profile decides.
+		ctx.Conn.Execute("playback", promptCannotComplete, true)
+		return
+	}
 	ctx.DB.Model(&models.Extension{}).Where("id = ?", ext.ID).Updates(map[string]interface{}{
 		"record_inbound":  enable,
 		"record_outbound": enable,
 	})
-	ctx.Service.clearDirectoryCache(ctx.Domain)
+	ctx.Service.clearDirectoryCache(ctx.Domain, ext.Extension)
 	if enable {
 		ctx.Conn.Execute("playback", promptRecordOn, true)
 	} else {

@@ -137,9 +137,8 @@ type TenantProfile struct {
 	MaxTextsMonth  int `json:"max_texts_month" gorm:"default:-1"`
 
 	// Call recording settings
-	RecordingEnabled   bool `json:"recording_enabled" gorm:"default:true"`
-	RecordingStorage   int  `json:"recording_storage_gb" gorm:"default:10"` // GB
-	RecordingRetention int  `json:"recording_retention_days" gorm:"default:90"`
+	RecordingEnabled bool `json:"recording_enabled" gorm:"default:true"`
+	RecordingStorage int  `json:"recording_storage_gb" gorm:"default:10"` // GB
 
 	// Feature flags
 	FaxEnabled           bool `json:"fax_enabled" gorm:"default:true"`

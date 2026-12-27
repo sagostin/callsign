@@ -140,6 +140,7 @@ func (h *Handler) GetExtensionSettings(c *fiber.Ctx) error {
 		return nil
 	}
 
+	perms := models.EffectivePermissionsOf(h.DB, ext)
 	return c.JSON(fiber.Map{
 		"extension": map[string]interface{}{
 			"id":        ext.ID,
@@ -165,8 +166,8 @@ func (h *Handler) GetExtensionSettings(c *fiber.Ctx) error {
 			"voicemail_mail_to":         ext.VoicemailMailTo,
 			"follow_me_enabled":         ext.FollowMeEnabled,
 			"follow_me_destinations":    ext.FollowMeList(),
-			"record_inbound":            ext.RecordInbound,
-			"record_outbound":           ext.RecordOutbound,
+			"record_inbound":            perms.RecordInbound,
+			"record_outbound":           perms.RecordOutbound,
 			"ring_strategy":             ext.RingStrategy,
 			"no_answer_action":          ext.NoAnswerAction,
 			"no_answer_forward_to":      ext.NoAnswerForwardTo,
@@ -267,11 +268,8 @@ func (h *Handler) UpdateExtensionSettings(c *fiber.Ctx) error {
 	if req.VoicemailMailTo != nil {
 		ext.VoicemailMailTo = *req.VoicemailMailTo
 	}
-	if req.RecordInbound != nil {
-		ext.RecordInbound = *req.RecordInbound
-	}
-	if req.RecordOutbound != nil {
-		ext.RecordOutbound = *req.RecordOutbound
+	if err := h.setRecordFlags(ext, req.RecordInbound, req.RecordOutbound); err != nil {
+		return settingError(c, err)
 	}
 	if req.RingStrategy != nil {
 		ext.RingStrategy = *req.RingStrategy

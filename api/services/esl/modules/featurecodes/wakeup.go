@@ -89,9 +89,10 @@ func handleScheduleWakeup(ctx *ExecutionContext) {
 			ctx.Conn.Execute("playback", promptInvalid, true)
 			continue
 		}
+		snooze, retries, retryMin := models.ScheduledCallDefaults(ctx.DB, ctx.TenantID)
 		w := models.WakeupCall{TenantID: ctx.TenantID, Extension: ctx.AuthExt, Time: hm, Recurrence: models.WakeupOnce,
 			Status: models.WakeupPending, Purpose: models.PurposeWakeup, Source: models.SourceFeatureCode,
-			Confirm: ctx.Params["confirm"] != "no", SnoozeMin: 9, Retries: 2, RetryMin: 5}
+			Confirm: ctx.Params["confirm"] != "no", SnoozeMin: snooze, Retries: retries, RetryMin: retryMin}
 		at := w.NextRun(now, loc)
 		if at == nil {
 			ctx.Conn.Execute("playback", promptInvalid, true)

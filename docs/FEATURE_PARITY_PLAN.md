@@ -33,7 +33,7 @@ Consequences you can hit today:
   - "Voicemail" is still offered as a destination in IVRs, time conditions, inbound routes and ring groups.
 - **Codes that make no sense when dialled.** `*1`/`*2` (blind/attended transfer) and `*82`/`*83` (record on/off) are *in-call* actions, but they are seeded as dialable codes. `*1`/`*2` have no `TransferDest`, so dialling them answers and hangs up (`featurecodes/custom.go:13`). There is no `bind_meta_app` / `bind_digit_action` anywhere, so no in-call DTMF features exist at all. *(`*1`/`*2` fixed 2026-12-25; see section 7, step 3. `*3` records a call in progress since 2026-12-26; `*82`/`*83` stay dialled codes for automatic recording.)*
 - ✔ **`*67` was "Toggle Call Flow".** In North America `*67` is the caller-ID privacy code users expect. Fixed 2026-12-22: call flows switch on `*28`, and `*67` hides caller ID.
-- **Settings have no inheritance.** `Tenant.Settings` is an untyped JSONB blob. There is no FusionPBX-style *Default → Domain → User* settings layer, so "what does this tenant get by default" is answered by seed code, not data.
+- **Settings had no inheritance** (since built, step 5). `Tenant.Settings` is an untyped JSONB blob. There was no FusionPBX-style *Default → Domain → User* settings layer, so "what does this tenant get by default" is answered by seed code, not data.
 
 ## 2. Target design
 
@@ -476,7 +476,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - Outbound routes record calls from `record_outbound` extensions.
    >   - Recording starts on answer (`execute_on_answer`), so callers aren't pre-answered.
    >   - The CDR fills in the duration, file size and CDR link. An unanswered call's row and file are removed.
-   >   - Retention comes from the plan.
+   >   - Retention came from the plan; it's now an inherited setting (step 5).
    >   - Call recordings are listed with `/recordings?kind=call`, separately from the audio library, because the two tables' ids collide.
    > - **Limits:** the plan's nine limits are enforced on every create path, returning 403 `limit_reached` with "Your plan allows N …".
    >   - At the voicemail box limit, an extension is still created, just without a box.
@@ -540,10 +540,21 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - **Fixed on the way:** the extension's Voicemail tab wiped the mailbox PIN on every save and never saved the email address. The tenant "Voicemail message limit" field was stored but never read. Two modals slid under the sidebar.
    >
    > **Left open:**
-   > - Other modules' settings (recording retention, parking, call-forward defaults, language and MOH) are still columns or hard-coded. Each is a registry entry plus the code that reads it.
+   > - Parking, call-forward defaults, language and hold music are still columns or hard-coded. Each is a registry entry plus the code that reads it. (Recording, faxes and scheduled calls: done, below.)
    > - "Delete after emailing" and the email switches aren't tested live: the test stack has no mail server.
    > - `ExtensionProfile.CallHandling` is another override layer that nothing reads at call time. It should become a scope or be removed.
    > - Most other pages' modals still use `z-index: 100` and can sit under the sidebar.
+   >
+   > **More modules (2026-12-26): done.** Checked with tests, real calls and a migration on the test stack's database.
+   > - **Call recording:** `recording.automatic` (off, calls received, calls made, all), down to the extension, and `recording.retention_days`, down to the tenant.
+   >   - An extension's `record_inbound` and `record_outbound` are nullable: null inherits. `auto_record` sets both at once.
+   >   - An extension profile can say always, never or nothing. Order: a locked plan or system value, the profile, the extension, then the tenant.
+   >   - Ring group and queue calls ring no one extension, so the tenant's value decides for them, along with the caller's own and the number's switch. Queue calls weren't recorded at all before; now they are, from when an agent answers.
+   > - **Faxes:** `fax.retention_days`, down to the fax box. Faxes with no box follow the tenant.
+   > - **Scheduled calls:** snooze, extra tries and the time between them for new wake-up and reminder calls, from the form, the public API and the phone code.
+   > - **Migration** (`settings_recording_fax_v1`): switches that were off and fax boxes at 90 days now inherit. A plan's own recording retention became a locked plan value, as tenants couldn't change it before. Extension profiles with recording off became "nothing said".
+   > - **Fixed on the way:** a call answered before it reached an extension or queue (by an IVR, say) was never recorded, because the check for "already answered" always said no. The phone codes for recording, do not disturb and forwarding cleared no cache, so a call placed within a minute of `*83` could still be recorded. The tenant and system "voicemail limit" and "fax retention" fields were stored but never read; they're gone.
+   > - **Not done:** recording storage (GB) in the plan and tenant forms still isn't enforced.
 6. ✔ **Tenant wizard + setup checklist** (section 4).
    > **Status (2026-12-21): done, with a smaller scope than section 4 (below).** Checked with tests and live on the test stack.
    > - **Wizard** (`/system/tenants/new`, which replaces the old create form): basics (name, domain, time zone), plan and per-module overrides, a block of extensions with mailboxes, incoming calls, an optional tenant admin, then a review of exactly what will be created.

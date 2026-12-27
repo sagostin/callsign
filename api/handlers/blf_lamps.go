@@ -38,6 +38,8 @@ func (h *Handler) refreshDomainAliases() {
 	h.ESLManager.SofiaRescan("internal")
 }
 
+func sameBool(a, b *bool) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+
 // permissionsChanged reports whether a save changed what the extension may
 // call or record, or the caller IDs it presents, which the cached
 // directory entries (its devices' included) carry.
@@ -47,7 +49,7 @@ func permissionsChanged(before, after *models.Extension) bool {
 	sameCOS := (before.ClassOfServiceID == nil) == (after.ClassOfServiceID == nil) &&
 		(before.ClassOfServiceID == nil || *before.ClassOfServiceID == *after.ClassOfServiceID)
 	return !samePtr || !sameCOS || before.TollAllow != after.TollAllow ||
-		before.RecordInbound != after.RecordInbound || before.RecordOutbound != after.RecordOutbound ||
+		!sameBool(before.RecordInbound, after.RecordInbound) || !sameBool(before.RecordOutbound, after.RecordOutbound) ||
 		before.OutboundCallerIDName != after.OutboundCallerIDName || before.OutboundCallerIDNumber != after.OutboundCallerIDNumber ||
 		before.EmergencyCallerIDName != after.EmergencyCallerIDName || before.EmergencyCallerIDNumber != after.EmergencyCallerIDNumber ||
 		before.AccountCode != after.AccountCode

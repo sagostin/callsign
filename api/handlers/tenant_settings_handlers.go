@@ -40,10 +40,6 @@ type TenantSettings struct {
 
 	// SSL/Security
 	ForceHTTPS bool `json:"force_https"`
-
-	// User Limits
-	VMLimit      int    `json:"vm_limit"`
-	FaxRetention string `json:"fax_retention"`
 }
 
 // GetTenantSettings returns the current tenant's settings

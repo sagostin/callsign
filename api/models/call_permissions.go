@@ -40,12 +40,16 @@ type EffectivePermissions struct {
 	Portal         bool
 	RecordInbound  bool
 	RecordOutbound bool
+	// RecordingFixed: the extension's own recording switch doesn't count (a
+	// locked plan or system value, or its profile, decides).
+	RecordingFixed bool
 	Monitor        bool   // may eavesdrop / whisper / barge
 	ForwardOutside bool   // may forward calls outside the PBX
 	Source         string // "profile" or "extension"
 	// Profile-only: feature codes it may not use, and its ring time.
 	DisabledFeatureCodes []uint
 	RingTimeout          *int
+	profileRecording     *bool
 }
 
 // EffectivePermissionsOf resolves an extension's permissions. Its class
@@ -61,6 +65,14 @@ func EffectivePermissionsOf(db *gorm.DB, ext *Extension) EffectivePermissions {
 			p.TollAllow = TollNone // it was deleted: fail closed
 		}
 	}
+	d, _ := LookupSetting(ModuleRecording, SetRCAutomatic)
+	rec := tenantLayers(db, ext.TenantID).WithExtension(ExtensionOverrides(ext)).Resolve(d, SettingScopeExtension)
+	if v, _ := rec.Value.(string); rec.LockedBy != "" || p.profileRecording == nil {
+		p.RecordInbound, p.RecordOutbound = recordFlags(v)
+		p.RecordingFixed = rec.LockedBy != ""
+	} else {
+		p.RecordInbound, p.RecordOutbound, p.RecordingFixed = *p.profileRecording, *p.profileRecording, true
+	}
 	return p
 }
 
@@ -71,22 +83,19 @@ func permissionsOf(db *gorm.DB, ext *Extension) EffectivePermissions {
 			return EffectivePermissions{
 				TollAllow:      TollAllowFor(p.Permissions.Outbound, p.Permissions.International),
 				Portal:         p.Permissions.Portal,
-				RecordInbound:  p.Permissions.Recording,
-				RecordOutbound: p.Permissions.Recording,
 				Monitor:        p.Permissions.Monitor,
 				ForwardOutside: p.Permissions.ForwardOutside == nil || *p.Permissions.ForwardOutside,
 				Source:         "profile",
 
 				DisabledFeatureCodes: p.Permissions.DisabledFeatureCodes,
 				RingTimeout:          p.CallHandling.RingTimeout,
+				profileRecording:     p.Permissions.Recording,
 			}
 		}
 	}
 	return EffectivePermissions{
 		TollAllow:      strings.TrimSpace(ext.TollAllow),
 		Portal:         !ext.PortalDisabled,
-		RecordInbound:  ext.RecordInbound,
-		RecordOutbound: ext.RecordOutbound,
 		Monitor:        ext.MonitorCalls,
 		ForwardOutside: true,
 		Source:         "extension",
@@ -96,12 +105,12 @@ func permissionsOf(db *gorm.DB, ext *Extension) EffectivePermissions {
 // WithEffectiveRecording returns a copy of ext whose record flags are the
 // effective ones, for code that reads them off the extension.
 func WithEffectiveRecording(db *gorm.DB, ext *Extension) *Extension {
-	if ext == nil || ext.ProfileID == nil {
+	if ext == nil {
 		return ext
 	}
 	p := EffectivePermissionsOf(db, ext)
 	c := *ext
-	c.RecordInbound, c.RecordOutbound = p.RecordInbound, p.RecordOutbound
+	c.RecordInbound, c.RecordOutbound = &p.RecordInbound, &p.RecordOutbound
 	return &c
 }
 

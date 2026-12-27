@@ -74,6 +74,9 @@ func (fh *FaxHandler) CreateFaxBox(c *fiber.Ctx) error {
 
 	box.TenantID = tenantID
 	box.UUID = uuid.New()
+	if _, err := fh.Handler.extensionSettingsFromBody(c, tenantID, faxBoxSettingFields); err != nil {
+		return settingError(c, err)
+	}
 	if msg := validFaxBoxMode(fh.Handler.DB, tenantID, &box); msg != "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
@@ -140,22 +143,21 @@ func (fh *FaxHandler) UpdateFaxBox(c *fiber.Ctx) error {
 	}
 	updates.Extension = check.Extension
 
-	// Updates skips zero values, and 0 days (keep for good) is a real
-	// choice, so retention is set on its own.
-	var raw struct {
-		RetentionDays *int `json:"retention_days"`
+	// Set on its own: 0 days (keep for good) and null (the tenant's) are
+	// real choices, which Updates would skip.
+	own, err := fh.Handler.extensionSettingsFromBody(c, tenantID, faxBoxSettingFields)
+	if err != nil {
+		return settingError(c, err)
 	}
-	c.BodyParser(&raw)
-	if raw.RetentionDays != nil && (*raw.RetentionDays < 0 || *raw.RetentionDays > 3650) {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Keep faxes for 0 to 3650 days (0 keeps them for good)"})
-	}
+	updates.RetentionDays = nil
 
 	err = fh.Handler.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&existing).Updates(updates).Error; err != nil {
 			return err
 		}
-		if raw.RetentionDays != nil {
-			return tx.Model(&existing).Update("retention_days", *raw.RetentionDays).Error
+		if v, ok := own["retention_days"]; ok {
+			existing.RetentionDays = intOrNil(v)
+			return tx.Model(&existing).Select("retention_days").Updates(&existing).Error
 		}
 		return nil
 	})

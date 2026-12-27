@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"gorm.io/gorm"
 	"net/http"
 	"strconv"
@@ -53,6 +54,12 @@ func (h *Handler) writeSetting(c *fiber.Ctx, scope models.SettingScope, id uint)
 	// Ring time and other values are written into directory and dialplan
 	// XML, which FreeSWITCH caches.
 	h.reloadXML()
+	if h.ESLManager != nil && h.ESLManager.IsConnected() && c.Params("key") == models.SetRCAutomatic {
+		// Which calls are recorded is in FreeSWITCH's own cached directory.
+		if _, err := h.ESLManager.API("xml_flush_cache"); err != nil {
+			h.logWarn("API", "writeSetting: xml_flush_cache failed: "+err.Error(), h.reqFields(c, nil))
+		}
+	}
 	return true, nil
 }
 
@@ -145,19 +152,21 @@ func (h *Handler) GetExtensionInheritedSettings(c *fiber.Ctx) error {
 			}
 		}
 	}
-	all := layers.WithExtension(own).All(models.SettingScopeExtension)
-	if !models.ModuleEnabled(h.DB, tenantID, models.ModuleTranscription) {
-		// Nothing to choose while the tenant can't transcribe.
-		kept := all[:0]
-		for _, s := range all {
-			if s.Module != models.ModuleTranscription {
-				kept = append(kept, s)
-			}
+	// Nothing to choose while the tenant can't transcribe or record. A fax
+	// box's own values aren't an extension's.
+	hide := map[models.ModuleKey]bool{models.ModuleFax: true}
+	for _, m := range []models.ModuleKey{models.ModuleTranscription, models.ModuleRecording} {
+		hide[m] = !models.ModuleEnabled(h.DB, tenantID, m)
+	}
+	all := []models.EffectiveSetting{}
+	for _, s := range layers.WithExtension(own).All(models.SettingScopeExtension) {
+		if !hide[s.Module] {
+			all = append(all, s)
 		}
-		all = kept
 	}
 	if found {
 		applyProfileRingTime(h.DB, &ext, all)
+		applyProfileRecording(h.DB, &ext, all)
 	}
 	return c.JSON(fiber.Map{"data": all})
 }
@@ -188,6 +197,44 @@ func applyProfileRingTime(db *gorm.DB, ext *models.Extension, all []models.Effec
 	}
 }
 
+// applyProfileRecording shows automatic recording as decided by the
+// extension's profile, when the profile turns it on or off.
+func applyProfileRecording(db *gorm.DB, ext *models.Extension, all []models.EffectiveSetting) {
+	if ext.ProfileID == nil {
+		return
+	}
+	var p models.ExtensionProfile
+	if db.Select("id", "name", "permissions").First(&p, *ext.ProfileID).Error != nil || p.Permissions.Recording == nil {
+		return
+	}
+	v := models.RecordingChoice(*p.Permissions.Recording, *p.Permissions.Recording)
+	for i := range all {
+		s := &all[i]
+		if s.Module == models.ModuleRecording && s.Key == models.SetRCAutomatic && s.LockedBy == "" {
+			s.Own, s.Value, s.Inherited = nil, v, v
+			s.Source, s.InheritedSource, s.LockedBy, s.SourceName = "extension_profile", "extension_profile", "extension_profile", p.Name
+		}
+	}
+}
+
+// setRecordFlags applies record_inbound and record_outbound, the two halves
+// of auto_record, from a request. An absent half keeps its present value.
+func (h *Handler) setRecordFlags(ext *models.Extension, in, out *bool) error {
+	if in == nil && out == nil {
+		return nil
+	}
+	now := models.EffectivePermissionsOf(h.DB, ext)
+	want := models.RecordingChoice(pick(in, now.RecordInbound), pick(out, now.RecordOutbound))
+	if want == models.RecordingChoice(now.RecordInbound, now.RecordOutbound) {
+		return nil // as it already is, wherever that comes from
+	}
+	if now.RecordingFixed {
+		return fmt.Errorf("%w: an extension profile, the plan or the system decides whether these calls are recorded", models.ErrSettingLocked)
+	}
+	ext.SetRecording(&want)
+	return nil
+}
+
 // extensionSettingField maps a JSON field of an extension or mailbox to the
 // setting it holds.
 type extensionSettingField struct {
@@ -201,7 +248,9 @@ var (
 		{"call_timeout", models.SettingsCallHandling, models.SetCHRingTimeout},
 		{"transcribe_recordings", models.ModuleTranscription, models.SetTRRecordingAuto},
 		{"transcribe_live", models.ModuleTranscription, models.SetTRLiveAuto},
+		{"auto_record", models.ModuleRecording, models.SetRCAutomatic},
 	}
+	faxBoxSettingFields  = []extensionSettingField{{"retention_days", models.ModuleFax, models.SetFXRetention}}
 	mailboxSettingFields = []extensionSettingField{
 		{"max_messages", models.ModuleVoicemail, models.SetVMMaxMessages},
 		{"max_message_secs", models.ModuleVoicemail, models.SetVMMaxMessageSecs},

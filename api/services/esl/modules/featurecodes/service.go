@@ -322,11 +322,26 @@ func (s *Service) executeFeatureCode(ctx *ExecutionContext) {
 	}
 }
 
-// clearDirectoryCache clears the directory cache for a domain
-func (s *Service) clearDirectoryCache(domain string) {
+// clearDirectoryCache drops cached directory entries after a code changed an
+// extension's settings: the API's for the extension and the tenant's phones
+// and apps (they may sign in under their own names), and FreeSWITCH's.
+func (s *Service) clearDirectoryCache(domain, extension string) {
 	manager := s.Manager()
-	if manager != nil && manager.Client != nil {
-		manager.Client.API(fmt.Sprintf("xml_flush_cache directory %s", domain))
+	if manager == nil {
+		return
+	}
+	if models.FlushDirectory != nil && manager.DB != nil {
+		users := []string{extension}
+		tenant := manager.DB.Model(&models.Tenant{}).Select("id").Where("domain = ?", domain)
+		for _, m := range []interface{}{&models.Device{}, &models.ClientRegistration{}} {
+			var own []string
+			manager.DB.Model(m).Where("tenant_id IN (?) AND registration_user <> ''", tenant).Pluck("registration_user", &own)
+			users = append(users, own...)
+		}
+		models.FlushDirectory(domain, users)
+	}
+	if manager.Client != nil {
+		manager.Client.API("xml_flush_cache")
 	}
 }
 

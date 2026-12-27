@@ -206,8 +206,8 @@
             </div>
             <div class="form-group">
               <label>Keep faxes for (days)</label>
-              <input type="number" min="0" max="3650" v-model.number="activeServer.retention_days" class="input-field">
-              <span class="field-help">Older faxes are deleted, with their documents. 0 keeps them for good.</span>
+              <input type="number" min="0" max="3650" v-model.number="activeServer.retention_days" class="input-field" :placeholder="tenantRetention === null ? 'Tenant default' : `Tenant default: ${tenantRetention}`">
+              <span class="field-help">Older faxes are deleted, with their documents. 0 keeps them for good; blank follows the tenant's setting.</span>
             </div>
             <div class="form-group">
               <label class="checkbox-label">
@@ -237,7 +237,7 @@ import {
   Download as DownloadIcon, Trash2 as TrashIcon, RefreshCw as RefreshIcon, X as XIcon,
   Forward as ForwardIcon,
 } from 'lucide-vue-next'
-import { faxAPI } from '@/services/api'
+import { faxAPI, tenantSettingsAPI } from '@/services/api'
 import FaxViewer from '@/components/fax/FaxViewer.vue'
 import SendFaxDialog from '@/components/fax/SendFaxDialog.vue'
 import FaxPolicy from '@/components/fax/FaxPolicy.vue'
@@ -297,10 +297,21 @@ const onViewerChanged = (job) => {
   if (row) row.read_at = job.read_at
 }
 
+// Each box's stored retention, and what a box without its own gets.
+let savedRetention = {}
+const tenantRetention = ref(null)
+const loadTenantRetention = async () => {
+  try {
+    const { data } = await tenantSettingsAPI.listSettingValues()
+    tenantRetention.value = data.find(s => s.module === 'fax' && s.key === 'retention_days')?.value ?? null
+  } catch { /* the placeholder just doesn't say */ }
+}
+
 // Data loading - atomic, predictable, fail loud
 const loadServers = async () => {
   const { data } = await faxAPI.listBoxes()
   servers.value = data
+  savedRetention = Object.fromEntries(data.map(b => [b.id, b.retention_days ?? null]))
   if (!activeServer.value && servers.value.length > 0) {
     activeServer.value = servers.value[0]
   }
@@ -317,6 +328,7 @@ const loadSent = async () => {
 }
 
 onMounted(async () => {
+  loadTenantRetention()
   await Promise.all([loadServers(), loadInbox(), loadSent()])
 })
 
@@ -324,7 +336,12 @@ onMounted(async () => {
 const handleSaveSettings = async () => {
   if (!activeServer.value) return
   try {
-    await faxAPI.updateBox(activeServer.value.id, activeServer.value)
+    const { retention_days, ...box } = activeServer.value
+    const days = retention_days === '' || retention_days === undefined ? null : retention_days
+    // Only when it changed: a locked value refuses any write.
+    if (days !== savedRetention[box.id]) box.retention_days = days
+    await faxAPI.updateBox(box.id, box)
+    savedRetention[box.id] = days
   } catch (e) {
     alert(e.response?.data?.error || "Couldn't save the fax box.")
   }
