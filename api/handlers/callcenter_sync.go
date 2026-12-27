@@ -67,9 +67,9 @@ func (h *Handler) syncQueueLive(tenantID, queueID uint, oldName string) {
 	var q models.Queue
 	found := h.DB.Preload("Agents").Where("id = ? AND tenant_id = ?", queueID, tenantID).First(&q).Error == nil
 	if models.ValidQueueName(oldName) && (!found || oldName != q.Name) {
-		old := oldName + "@" + tenant.Domain
+		old, listed := models.SwitchQueueName(oldName, tenant.Domain), oldName+"@"+tenant.Domain
 		api("callcenter_config queue unload " + old)
-		for agent := range parseTierList(api("callcenter_config tier list"), old) {
+		for agent := range parseTierList(api("callcenter_config tier list"), listed) {
 			api(fmt.Sprintf("callcenter_config tier del %s %s", old, agent))
 			dropIdleAgent(agent)
 		}
@@ -81,7 +81,8 @@ func (h *Handler) syncQueueLive(tenantID, queueID uint, oldName string) {
 		log.Warnf("callcenter: queue %d has an unusable name %q: rename it", q.ID, q.Name)
 		return
 	}
-	full := q.Name + "@" + tenant.Domain
+	// full is the name as an argument; lists show it without quotes.
+	full := models.SwitchQueueName(q.Name, tenant.Domain)
 	if !q.Enabled || !models.ModuleEnabled(h.DB, tenantID, models.ModuleCallCenter) {
 		api("callcenter_config queue unload " + full)
 		return
@@ -90,7 +91,7 @@ func (h *Handler) syncQueueLive(tenantID, queueID uint, oldName string) {
 		api("callcenter_config queue load " + full)
 	}
 
-	live := parseTierList(api("callcenter_config tier list"), full)
+	live := parseTierList(api("callcenter_config tier list"), q.Name+"@"+tenant.Domain)
 	want := map[string]bool{}
 	agents := api("callcenter_config agent list")
 	for _, a := range q.Agents {
@@ -147,7 +148,7 @@ func (h *Handler) reloadQueueMusic(tenantID uint) {
 	}
 	for _, r := range rows {
 		if models.ValidQueueName(r.Name) && models.ModuleEnabled(h.DB, r.TenantID, models.ModuleCallCenter) {
-			if _, err := h.ESLManager.API("callcenter_config queue reload " + r.Name + "@" + r.Domain); err != nil {
+			if _, err := h.ESLManager.API("callcenter_config queue reload " + models.SwitchQueueName(r.Name, r.Domain)); err != nil {
 				log.Warnf("callcenter: hold music for %s: %v", r.Name, err)
 			}
 		}

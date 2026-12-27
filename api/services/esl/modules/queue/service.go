@@ -168,10 +168,11 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		// Set position as channel variable for later announcements
 		conn.Execute("set", fmt.Sprintf("queue_position=%d", pos), true)
 
-		// Play position announcement
-		conn.Execute("playback", "ivr/ivr-you_are_number.wav", true)
-		conn.Execute("say", fmt.Sprintf("en number pronounced %d", pos), true)
-		conn.Execute("playback", "ivr/ivr-in_line.wav", true)
+		if queue.AnnouncePosition {
+			conn.Execute("playback", "ivr/ivr-you_are_number.wav", true)
+			conn.Execute("say", fmt.Sprintf("en number pronounced %d", pos), true)
+			conn.Execute("playback", "ivr/ivr-in_line.wav", true)
+		}
 	}
 
 	// ---------- Estimated Wait Time ----------
@@ -473,42 +474,4 @@ func (s *Service) SetAgentStatus(agentID uint, status models.AgentStatus) error 
 	}
 
 	return nil
-}
-
-// GetQueueStats retrieves real-time queue statistics from FreeSWITCH
-func (s *Service) GetQueueStats(queueName string) (*models.QueueStatistics, error) {
-	manager := s.Manager()
-	if manager == nil {
-		return nil, fmt.Errorf("manager not initialized")
-	}
-
-	stats := &models.QueueStatistics{
-		QueueName:   queueName,
-		LastUpdated: time.Now(),
-	}
-
-	if manager.Client == nil || !manager.Client.IsConnected() {
-		return stats, nil
-	}
-
-	// Get waiting members
-	result, err := manager.Client.API(fmt.Sprintf("callcenter_config queue list members %s", queueName))
-	if err == nil {
-		lines := strings.Split(result, "\n")
-		stats.WaitingCalls = len(lines) - 1
-	}
-
-	// Get agent counts
-	result, err = manager.Client.API(fmt.Sprintf("callcenter_config queue %s count agents Available", queueName))
-	if err == nil {
-		fmt.Sscanf(strings.TrimSpace(result), "%d", &stats.AvailableAgents)
-	}
-
-	result, err = manager.Client.API(fmt.Sprintf("callcenter_config tier list agents %s", queueName))
-	if err == nil {
-		lines := strings.Split(result, "\n")
-		stats.TotalAgents = len(lines) - 1
-	}
-
-	return stats, nil
 }

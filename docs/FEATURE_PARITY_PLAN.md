@@ -747,6 +747,12 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - A voicemail that answers a callback is put through to the agent.
    >   - There is no screen to list or cancel callbacks.
    >
+   > **Queue names with spaces, live conferences and queue position (2026-12-26): done.**
+   > - A queue with a space in its name got no agents when it was saved, and stayed on the switch when renamed or deleted. Its name is now quoted in every command (`models.SwitchQueueName`).
+   > - `GET /conferences/live` was taken by `/conferences/:id` and always answered 404.
+   > - The position in the queue is only announced when the queue's setting is on.
+   > - The operator panel shows queues: callers waiting, agents ready and the average wait. It read the switch's list in a format the switch doesn't use, so it never showed any.
+   >
    > **Paging (2026-12-22): done.** Paging didn't work at all:
    >   - The page groups screen sent `members`, but the API reads `destinations`, so no member was ever saved. Updates couldn't remove a member.
    >   - A group's own number (e.g. 800) wasn't in the dialplan.

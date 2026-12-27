@@ -130,7 +130,7 @@
             </div>
             <div class="queue-stat-item">
               <span class="queue-stat-value">{{ queue.agents }}</span>
-              <span class="queue-stat-label">Agents</span>
+              <span class="queue-stat-label">Agents ready</span>
             </div>
           </div>
         </div>
@@ -337,34 +337,14 @@ const fetchData = async () => {
     liveCalls.forEach(c => callMap.set(c.uuid, c))
     activeCalls.value = Array.from(callMap.values())
 
-    // Queues: merge panel queue list with live stats
-    const panelQueues = (data.queues || []).map(q => ({
-      id: q.name,
+    queues.value = (Array.isArray(queueRes.data) ? queueRes.data : []).map(q => ({
+      id: q.id,
       name: q.name,
       extension: q.extension || '',
-      waiting: parseInt(q.waiting || q.ram_queue || 0, 10),
-      avgWait: q.max_wait || '0:00',
-      agents: parseInt(q.total_act || q.ram_act || 0, 10)
+      waiting: q.waiting_calls || 0,
+      avgWait: formatTime(q.avg_wait_time || 0),
+      agents: `${q.available_agents || 0}/${q.total_agents || 0}`
     }))
-
-    const liveQueueStats = Array.isArray(queueRes.data) ? queueRes.data : []
-    const liveQueueMap = new Map()
-    liveQueueStats.forEach(q => {
-      liveQueueMap.set(q.name || q.extension, q)
-    })
-
-    queues.value = panelQueues.map(q => {
-      const live = liveQueueMap.get(q.name) || liveQueueMap.get(q.extension)
-      if (live) {
-        return {
-          ...q,
-          waiting: live.waiting_calls ?? q.waiting,
-          agents: live.available_agents ?? live.total_agents ?? q.agents,
-          avgWait: live.avg_wait_time ? formatTime(live.avg_wait_time) : q.avgWait
-        }
-      }
-      return q
-    })
 
     lastUpdated.value = new Date()
   } catch (err) {
