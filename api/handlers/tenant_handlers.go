@@ -1639,6 +1639,14 @@ type queueInput struct {
 	ExitAction         *string `json:"exit_action"`
 	ExitDestination    *string `json:"exit_destination"`
 	Enabled            *bool   `json:"enabled"`
+
+	CallbackEnabled       *bool   `json:"callback_enabled"`
+	CallbackThreshold     *int    `json:"callback_threshold"`
+	CallbackCallerID      *string `json:"callback_caller_id"`
+	CallbackInternational *bool   `json:"callback_international"`
+	CallbackMaxAttempts   *int    `json:"callback_max_attempts"`
+	CallbackRetryDelay    *int    `json:"callback_retry_delay"`
+	CallbackExpireHours   *int    `json:"callback_expire_hours"`
 	// Agents, when present, is the queue's whole list of extension agents
 	// (tiers). Each entry names a tenant extension; entries already on the
 	// queue keep their row (and so their live status), others are added,
@@ -1730,6 +1738,7 @@ func (in *queueInput) apply(q *models.Queue) ([]string, error) {
 		{"max_wait_time_no_agent", in.MaxWaitTimeNoAgent, &q.MaxWaitTimeNoAgent},
 		{"tier_rule_wait_sec", in.TierRuleWaitSec, &q.TierRuleWaitSec},
 		{"announce_frequency", in.AnnounceFrequency, &q.AnnounceFrequency},
+		{"callback_threshold", in.CallbackThreshold, &q.CallbackThreshold},
 	}
 	for _, f := range ints {
 		if f.in == nil {
@@ -1749,6 +1758,8 @@ func (in *queueInput) apply(q *models.Queue) ([]string, error) {
 		{"tier_rules_apply", in.TierRulesApply, &q.TierRulesApply},
 		{"announce_position", in.AnnouncePosition, &q.AnnouncePosition},
 		{"announce_wait_time", in.AnnounceWaitTime, &q.AnnounceWaitTime},
+		{"callback_enabled", in.CallbackEnabled, &q.CallbackEnabled},
+		{"callback_international", in.CallbackInternational, &q.CallbackInternational},
 		{"enabled", in.Enabled, &q.Enabled},
 	}
 	for _, f := range bools {
@@ -1756,6 +1767,30 @@ func (in *queueInput) apply(q *models.Queue) ([]string, error) {
 			*f.dst = *f.in
 			cols = append(cols, f.name)
 		}
+	}
+	ranges := []struct {
+		name     string
+		in       *int
+		dst      *int
+		min, max int
+	}{
+		{"callback_max_attempts", in.CallbackMaxAttempts, &q.CallbackMaxAttempts, 1, 10},
+		{"callback_retry_delay", in.CallbackRetryDelay, &q.CallbackRetryDelay, 30, 86400},
+		{"callback_expire_hours", in.CallbackExpireHours, &q.CallbackExpireHours, 1, 72},
+	}
+	for _, f := range ranges {
+		if f.in == nil {
+			continue
+		}
+		if *f.in < f.min || *f.in > f.max {
+			return nil, inputError(fmt.Sprintf("%s must be %d to %d", f.name, f.min, f.max))
+		}
+		*f.dst = *f.in
+		cols = append(cols, f.name)
+	}
+	if in.CallbackCallerID != nil {
+		q.CallbackCallerID = strings.TrimSpace(*in.CallbackCallerID)
+		cols = append(cols, "callback_caller_id")
 	}
 	if in.AnnounceSound != nil {
 		q.AnnounceSound = strings.TrimSpace(*in.AnnounceSound)
@@ -1777,6 +1812,16 @@ func (in *queueInput) apply(q *models.Queue) ([]string, error) {
 		cols = append(cols, "exit_destination")
 	}
 	return cols, nil
+}
+
+// checkCallbackCallerID refuses a callback caller ID that isn't one of the
+// tenant's numbers. One already saved is kept, so a queue can still be
+// edited after its number goes; callbacks then use the next choice.
+func checkCallbackCallerID(tx *gorm.DB, q *models.Queue, saved string) error {
+	if q.CallbackCallerID == "" || q.CallbackCallerID == saved || models.OwnsNumber(tx, q.TenantID, q.CallbackCallerID) {
+		return nil
+	}
+	return inputError("callback_caller_id must be one of your numbers")
 }
 
 // syncQueueAgents makes q's agent (tier) rows match in. Rows for extensions
@@ -1938,6 +1983,9 @@ func (h *Handler) CreateQueue(c *fiber.Ctx) error {
 		if err := checkDestinations(tx, tenantID, [2]string{queue.ExitAction, queue.ExitDestination}); err != nil {
 			return inputError("Exit destination: " + err.Error())
 		}
+		if err := checkCallbackCallerID(tx, &queue, ""); err != nil {
+			return err
+		}
 		// GORM inserts the column default for a zero value (e.g. enabled,
 		// tier_rules_apply, max_wait_time_no_agent) and reads it back into
 		// queue, so write what was asked from a copy taken before the insert.
@@ -2010,6 +2058,7 @@ func (h *Handler) UpdateQueue(c *fiber.Ctx) error {
 		return resp
 	}
 
+	savedCallerID := queue.CallbackCallerID
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
 		cols, err := input.apply(&queue)
 		if err != nil {
@@ -2017,6 +2066,9 @@ func (h *Handler) UpdateQueue(c *fiber.Ctx) error {
 		}
 		if err := checkDestinations(tx, tenantID, [2]string{queue.ExitAction, queue.ExitDestination}); err != nil {
 			return inputError("Exit destination: " + err.Error())
+		}
+		if err := checkCallbackCallerID(tx, &queue, savedCallerID); err != nil {
+			return err
 		}
 		if len(cols) > 0 {
 			if err := tx.Model(&queue).Select(cols).Updates(&queue).Error; err != nil {

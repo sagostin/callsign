@@ -101,6 +101,46 @@
       </FormField>
     </FormSection>
 
+    <FormSection title="Callbacks" description="Callers can hang up and be called back when an agent is free.">
+      <label class="form-check">
+        <input type="checkbox" v-model="form.callback_enabled" />
+        <span class="form-check-text">
+          <span class="form-check-title">Offer callers a callback</span>
+          <span class="form-check-desc">They press 1 to accept. Turning this off stops new offers; callers who already accepted are still called.</span>
+        </span>
+      </label>
+      <template v-if="form.callback_enabled">
+        <FormField label="Offer when this many callers are waiting" for="q-cb-threshold" name="callback_threshold" :error="errors.callback_threshold"
+          hint="0 offers it to every caller.">
+          <input id="q-cb-threshold" type="number" v-model.number="form.callback_threshold" class="input-field" min="0" max="100">
+        </FormField>
+        <FormField label="Calls come from" for="q-cb-cid" hint="Outside callers see this number.">
+          <select id="q-cb-cid" v-model="form.callback_caller_id" class="input-field">
+            <option value="">The number they called</option>
+            <option v-for="n in callerIDs" :key="n" :value="n">{{ n }}</option>
+          </select>
+        </FormField>
+        <FormField label="Number of tries" for="q-cb-tries" name="callback_max_attempts" :error="errors.callback_max_attempts"
+          hint="When they're busy or don't answer.">
+          <input id="q-cb-tries" type="number" v-model.number="form.callback_max_attempts" class="input-field" min="1" max="10">
+        </FormField>
+        <FormField label="Wait between tries (minutes)" for="q-cb-delay" name="callback_retry_minutes" :error="errors.callback_retry_minutes">
+          <input id="q-cb-delay" type="number" v-model.number="form.callback_retry_minutes" class="input-field" min="1" max="1440">
+        </FormField>
+        <FormField label="Give up after (hours)" for="q-cb-expire" name="callback_expire_hours" :error="errors.callback_expire_hours"
+          hint="If no agent is free in that time, they aren't called.">
+          <input id="q-cb-expire" type="number" v-model.number="form.callback_expire_hours" class="input-field" min="1" max="72">
+        </FormField>
+        <label class="form-check">
+          <input type="checkbox" v-model="form.callback_international" />
+          <span class="form-check-text">
+            <span class="form-check-title">Call back numbers in other countries</span>
+            <span class="form-check-desc">Caller ID can be faked, so this can run up call charges. When off, those callers aren't offered a callback.</span>
+          </span>
+        </label>
+      </template>
+    </FormSection>
+
     <FormSection title="Escalation & failover">
       <label class="form-check">
         <input type="checkbox" v-model="form.tier_rules_apply" />
@@ -129,7 +169,7 @@
 import { defaultDestType } from '@/services/modules'
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { queuesAPI, extensionsAPI, tenantMediaAPI } from '../../services/api'
+import { queuesAPI, extensionsAPI, numbersAPI, tenantMediaAPI } from '../../services/api'
 import DestinationPicker from '../../components/common/DestinationPicker.vue'
 import FormPage from '../../components/forms/FormPage.vue'
 import FormSection from '../../components/forms/FormSection.vue'
@@ -171,6 +211,13 @@ const form = ref({
   announce_position: true,
   announce_wait_time: false,
   announce_frequency: 30,
+  callback_enabled: false,
+  callback_threshold: 5,
+  callback_caller_id: '',
+  callback_international: false,
+  callback_max_attempts: 3,
+  callback_retry_minutes: 5,
+  callback_expire_hours: 8,
   tier_rules_apply: false,
   tier_rule_wait_sec: 30,
   exit_action: defaultDestType('voicemail', 'hangup'),
@@ -193,6 +240,9 @@ const unassignedExtensions = computed(() =>
 const { dirty, markClean } = useUnsavedChanges(form)
 const DIALABLE = /^[0-9*#+]+$/
 const nonNegative = (v) => (v === '' || v === null || v === undefined || Number(v) >= 0 ? '' : 'Must be 0 or more.')
+// Callback numbers are only checked while their fields are showing.
+const callbackRange = (v, min, max) => (!form.value.callback_enabled || (v !== '' && v != null && Number.isInteger(Number(v)) && v >= min && v <= max)
+  ? '' : `Must be a whole number from ${min} to ${max}.`)
 const { errors, count: errorCount, validate } = useFormErrors(() => ({
   name: form.value.name?.trim() ? '' : 'Enter a name.',
   extension: !form.value.extension?.trim() ? 'Enter an extension number.'
@@ -200,6 +250,10 @@ const { errors, count: errorCount, validate } = useFormErrors(() => ({
   max_wait_time: nonNegative(form.value.max_wait_time),
   max_wait_time_no_agent: nonNegative(form.value.max_wait_time_no_agent),
   announce_frequency: nonNegative(form.value.announce_frequency),
+  callback_threshold: callbackRange(form.value.callback_threshold, 0, 100),
+  callback_max_attempts: callbackRange(form.value.callback_max_attempts, 1, 10),
+  callback_retry_minutes: callbackRange(form.value.callback_retry_minutes, 1, 1440),
+  callback_expire_hours: callbackRange(form.value.callback_expire_hours, 1, 72),
   tier_rule_wait_sec: nonNegative(form.value.tier_rule_wait_sec),
 }))
 
@@ -269,6 +323,17 @@ const saveQueue = async () => {
       announce_position: f.announce_position,
       announce_wait_time: f.announce_wait_time,
       announce_frequency: Number(f.announce_frequency) || 0,
+      callback_enabled: f.callback_enabled,
+    }
+    if (f.callback_enabled) {
+      Object.assign(payload, {
+        callback_threshold: Number(f.callback_threshold),
+        callback_caller_id: f.callback_caller_id,
+        callback_international: f.callback_international,
+        callback_max_attempts: Number(f.callback_max_attempts),
+        callback_retry_delay: Number(f.callback_retry_minutes) * 60,
+        callback_expire_hours: Number(f.callback_expire_hours),
+      })
     }
     if (isNew.value) {
       await queuesAPI.create(payload)
@@ -297,8 +362,22 @@ const loadMOH = async () => {
   } catch { /* the default stays available */ }
 }
 
+// The tenant's numbers, for the caller ID of callbacks.
+const numbers = ref([])
+const callerIDs = computed(() => {
+  const saved = form.value.callback_caller_id
+  return saved && !numbers.value.includes(saved) ? [saved, ...numbers.value] : numbers.value
+})
+const loadNumbers = async () => {
+  try {
+    const res = await numbersAPI.list()
+    numbers.value = (res.data || []).filter((n) => n.enabled !== false).map((n) => n.destination_number).filter(Boolean)
+  } catch { /* "The number they called" stays available */ }
+}
+
 onMounted(async () => {
   loadAgents()
+  loadNumbers()
   loadMOH()
   if (!isNew.value && route.params.id) {
     loading.value = true
@@ -323,6 +402,13 @@ onMounted(async () => {
         announce_position: d.announce_position ?? true,
         announce_wait_time: d.announce_wait_time ?? false,
         announce_frequency: d.announce_frequency ?? 30,
+        callback_enabled: d.callback_enabled ?? false,
+        callback_threshold: d.callback_threshold ?? 5,
+        callback_caller_id: d.callback_caller_id || '',
+        callback_international: d.callback_international ?? false,
+        callback_max_attempts: d.callback_max_attempts || 3,
+        callback_retry_minutes: Math.max(1, Math.round((d.callback_retry_delay || 300) / 60)),
+        callback_expire_hours: d.callback_expire_hours || 8,
         tier_rules_apply: d.tier_rules_apply ?? false,
         tier_rule_wait_sec: d.tier_rule_wait_sec ?? 30,
         exit_action: d.exit_action || 'hangup',

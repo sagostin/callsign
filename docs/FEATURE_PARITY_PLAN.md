@@ -183,7 +183,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Call handling rules, extension profiles | Extension profiles, call rules | ✅ | Rules run: extension's own, then its forwarding, then its profile's (2026-12-22), then the tenant's forwarding defaults. Profiles set ring time, feature code access and forwarding outside |
 | Do Not Disturb | `*78/*79` | ✅ | Codes can be on, off or toggle (`dnd.set`); BLF keys watch DND (step 8) |
 | Ring Groups | RingGroups | ✅ | Members kept on save, a timeout destination, and external numbers as members (checked 2026-12-24). Distinctive ringing: see below |
-| Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | Queue saves now apply live and tier 1 is offered calls at once (2026-12-22). `*22` toggles the agent in or out (2026-12-22). Still missing: an agent wallboard |
+| Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | Queue saves now apply live and tier 1 is offered calls at once (2026-12-22). `*22` toggles the agent in or out (2026-12-22). Callers can ask to be called back, and hear an estimated wait (2026-12-26). Still missing: an agent wallboard, and a list of callbacks |
 | IVR Menus | IVR (XML options) + visual flow editor | ✅ | One engine (step 7): every menu is a flow graph run by the ESL IVR module. Speech input needs an ASR module and is hidden from the editor |
 | Time Conditions | TimeConditions + Holidays | ✅ | Any number of windows, holidays and the condition's time zone (step 1, checked 2026-12-24) |
 | Call Flows (day/night toggle) | CallFlows, `*28` | ✅ | The toggle saves only the flow's state; moved off `*67` (2026-12-22); BLF lamp per flow |
@@ -723,6 +723,29 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - Creating, renaming and deleting a queue loaded and unloaded it.
    > - **Not covered:**
    >   - Callers waiting when a queue is renamed or deleted are dropped from it.
+   >
+   > **Queue callbacks and estimated wait (2026-12-26): done.** Callers were promised a callback that was stored and never placed, and the wait time was read from a table that doesn't exist.
+   > - **Placing callbacks** (`services/queuecallback`): every 3 s, one call per free agent.
+   >   - An agent is free when they are Available or On Demand, past their wrap-up time and not on another call. Callers already waiting get agents first.
+   >   - Outside numbers go through `models.PickOutboundRoute`, so routes, call blocks and call classes apply. Emergency, premium and the tenant's own numbers are never called. Numbers in other countries need the queue's setting, because caller ID can be faked.
+   >   - The caller sees the queue's callback number, else the number they rang, else the tenant's default. The agent sees the customer's number.
+   >   - The callback is only offered when it could be placed, and only confirmed once it is saved.
+   > - **One call at a time:** each try is claimed in the database under a lock on the tenant, so several API servers, or a restart, don't call twice. A try whose result was lost ends as failed instead of being rung again.
+   > - **End states:** `completed`, `failed` (out of tries, or the number can't be called) and `expired`, with the reason in `result`. Busy, no answer and line faults are tried again. A callback also closes if the caller rings back and reaches an agent.
+   > - **Settings** (API and queue form): on or off, how many must be waiting, caller ID, tries (3), minutes between tries (5), hours before giving up (8), other countries (off).
+   > - **Estimated wait:** call records now keep how long an answered queue call waited (`queue_wait_sec`). The estimate is the average of the queue's last 10 answered calls within an hour, for that tenant only, to the nearest minute. Under 30 s, or with no recent calls, nothing is said.
+   > - Also fixed: the announced position was one too high when others were waiting, and a queue with a space in its name cut callers off.
+   > - **Tested live** on a separate FreeSWITCH with a simulated carrier and phones:
+   >   - A caller pressed 1, was rung once the agent logged in, and spoke to them.
+   >   - An agent on a direct call wasn't given a callback until it ended.
+   >   - Two API servers with one agent never had two callbacks up at once. Killing both, during ringing and during the conversation, caused no second call.
+   >   - Busy and faulty numbers failed after their last try.
+   >   - The spoken estimate used only that tenant's calls.
+   > - **Not tested on a call:** a real carrier or desk phone, failover to a second gateway, callbacks to extensions, recording of callbacks, and blocked or international numbers (covered by unit tests).
+   > - **Limits:**
+   >   - While callers keep every agent busy, callbacks wait, and can expire.
+   >   - A voicemail that answers a callback is put through to the agent.
+   >   - There is no screen to list or cancel callbacks.
    >
    > **Paging (2026-12-22): done.** Paging didn't work at all:
    >   - The page groups screen sent `members`, but the API reads `destinations`, so no member was ever saved. Updates couldn't remove a member.

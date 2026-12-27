@@ -285,3 +285,46 @@ func TestRingGroupQueueDestinationsValidated(t *testing.T) {
 	f.do(t, "POST", "/queues", `{"name":"Q","extension":"8100","exit_action":"ring_group","exit_destination":"999"}`, 400, nil)
 	f.do(t, "POST", "/queues", `{"name":"Q","extension":"8100","exit_action":"ring_group","exit_destination":"501"}`, 201, nil)
 }
+
+func TestQueueCallbackSettings(t *testing.T) {
+	f := newRGQFixture(t)
+	if err := f.db.AutoMigrate(&models.Destination{}); err != nil {
+		t.Fatal(err)
+	}
+	f.db.Create(&models.Destination{TenantID: 1, DestinationNumber: "+15125550142", Enabled: true})
+	f.db.Create(&models.Destination{TenantID: 2, DestinationNumber: "+15125550999", Enabled: true})
+
+	var q models.Queue
+	f.do(t, "POST", "/queues", `{"name":"Plain","extension":"8001"}`, 201, &q)
+	if q.CallbackEnabled || q.CallbackInternational || q.CallbackThreshold != 5 || q.CallbackMaxAttempts != 3 || q.CallbackRetryDelay != 300 || q.CallbackExpireHours != 8 {
+		t.Fatalf("defaults: %+v", q)
+	}
+	// 0 offers it to everyone; it must not turn into the default.
+	f.do(t, "POST", "/queues", `{"name":"Sales","extension":"8002","callback_enabled":true,"callback_threshold":0,
+		"callback_caller_id":"+15125550142","callback_international":true,"callback_max_attempts":2,"callback_retry_delay":60,"callback_expire_hours":4}`, 201, &q)
+	path := fmt.Sprintf("/queues/%d", q.ID)
+	f.do(t, "GET", path, "", 200, &q)
+	want := func(when string) {
+		t.Helper()
+		if !q.CallbackEnabled || q.CallbackThreshold != 0 || q.CallbackCallerID != "+15125550142" || !q.CallbackInternational ||
+			q.CallbackMaxAttempts != 2 || q.CallbackRetryDelay != 60 || q.CallbackExpireHours != 4 {
+			t.Fatalf("%s: %+v", when, q)
+		}
+	}
+	want("created")
+	for _, bad := range []string{`{"callback_threshold":-1}`, `{"callback_max_attempts":0}`, `{"callback_max_attempts":11}`,
+		`{"callback_retry_delay":5}`, `{"callback_expire_hours":0}`, `{"callback_expire_hours":100}`,
+		`{"callback_caller_id":"+15125550999"}`} { // another tenant's number
+		f.do(t, "PUT", path, bad, 400, nil)
+	}
+	// A queue whose number has gone can still be edited.
+	f.db.Where("tenant_id = 1").Delete(&models.Destination{})
+	f.do(t, "PUT", path, `{"name":"Sales team","callback_caller_id":"+15125550142"}`, 200, nil)
+	f.do(t, "GET", path, "", 200, &q)
+	want("after edits")
+	f.do(t, "PUT", path, `{"callback_enabled":false,"callback_caller_id":""}`, 200, nil)
+	f.do(t, "GET", path, "", 200, &q)
+	if q.CallbackEnabled || q.CallbackCallerID != "" {
+		t.Fatalf("not turned off: %+v", q)
+	}
+}

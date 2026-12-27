@@ -28,6 +28,7 @@ import (
 	"callsign/services/logging"
 	"callsign/services/logstream"
 	"callsign/services/parking"
+	"callsign/services/queuecallback"
 	"callsign/services/security"
 	"callsign/services/speech"
 	"callsign/services/transcription"
@@ -450,6 +451,8 @@ func main() {
 	// Wake-up calls: due calls are rung every few seconds.
 	go (&wakeup.Scheduler{DB: db, Dialer: eslManager}).Run(stopMail)
 	go broadcast.New(db, eslManager).Run(stopMail)
+	// Callers who asked their queue to ring them back.
+	go queuecallback.New(db, eslManager).Run(stopMail)
 	go switchLog.Run(stopMail)
 
 	// Event webhooks: the outbox is fanned out and delivered every few seconds.
