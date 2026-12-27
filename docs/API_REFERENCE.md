@@ -132,6 +132,8 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | DELETE | `/api/queues/:id/agents/:agentId` | Remove agent |
 | POST | `/api/queues/:id/agents/:agentId/pause` | Pause agent |
 | POST | `/api/queues/:id/agents/:agentId/unpause` | Unpause agent |
+| GET | `/api/queues/wallboard` | Admin: each queue's waiting callers and agents' states now, and callbacks. `live` is false when FreeSWITCH couldn't be read |
+| POST | `/api/queues/:id/callbacks/:callbackId/cancel` | Admin: cancel a callback that hasn't started (409 once it has) |
 
 ### Ring Groups, Speed Dials, Conferences
 

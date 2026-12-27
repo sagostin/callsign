@@ -339,6 +339,9 @@ export const queuesAPI = {
     removeAgent: (queueId, agentId) => api.delete(`/queues/${queueId}/agents/${agentId}`),
     pauseAgent: (queueId, agentId) => api.post(`/queues/${queueId}/agents/${agentId}/pause`),
     unpauseAgent: (queueId, agentId) => api.post(`/queues/${queueId}/agents/${agentId}/unpause`),
+    // Live: who waits, what each agent is doing, and callbacks
+    wallboard: () => api.get('/queues/wallboard'),
+    cancelCallback: (queueId, id) => api.post(`/queues/${queueId}/callbacks/${id}/cancel`),
 }
 
 // =====================

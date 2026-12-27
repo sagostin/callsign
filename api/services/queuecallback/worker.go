@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -283,7 +284,7 @@ func CountWaiting(s interface{ API(string) (string, error) }, queue string) (int
 	}
 	n := 0
 	for _, m := range table(out) {
-		if m["state"] == "Waiting" || m["state"] == "Trying" {
+		if stillWaiting(m) {
 			n++
 		}
 	}
@@ -303,6 +304,10 @@ func table(out string) []map[string]string {
 		case cols == nil:
 			cols = f
 		default:
+			// Only a caller's name can have a "|" of its own.
+			if at, extra := slices.Index(cols, "cid_name"), len(f)-len(cols); at >= 0 && extra > 0 {
+				f = slices.Concat(f[:at], []string{strings.Join(f[at:at+extra+1], "|")}, f[at+extra+1:])
+			}
 			row := map[string]string{}
 			for i := 0; i < len(f) && i < len(cols); i++ {
 				row[cols[i]] = f[i]

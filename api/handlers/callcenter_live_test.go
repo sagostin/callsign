@@ -24,6 +24,7 @@ type fakeCallcenter struct {
 	queues map[string]bool
 	tiers  map[string]string // queue|agent → level|position
 	agents map[string]string // name → status
+	broken string            // commands with this in them fail
 }
 
 func splitArgs(s string) []string {
@@ -42,6 +43,12 @@ func (f *fakeCallcenter) answer(cmd string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	a := splitArgs(cmd)
+	if cmd == "show channels as json" {
+		return `{"row_count":0}`
+	}
+	if f.broken != "" && strings.Contains(cmd, f.broken) {
+		return "-ERR broken\n"
+	}
 	if len(a) < 3 || a[0] != "callcenter_config" {
 		return "-ERR Invalid!\n"
 	}
@@ -90,6 +97,14 @@ func (f *fakeCallcenter) answer(cmd string) string {
 			}
 		}
 		return fmt.Sprintln(n)
+	case verb == "queue list" && a[0] == "agents":
+		out := "name|status|state\n"
+		for k := range f.tiers {
+			if q, agent, _ := strings.Cut(k, "|"); q == a[1] {
+				out += agent + "|" + f.agents[agent] + "|Waiting\n"
+			}
+		}
+		return out + "+OK\n"
 	case verb == "queue list" && a[0] == "members":
 		if !f.queues[a[1]] {
 			return "+OK\n"

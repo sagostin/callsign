@@ -119,6 +119,8 @@ const routes = [
       { path: 'music-on-hold/new', component: () => import('./views/admin/StreamForm.vue'), name: 'StreamFormNew' },
       { path: 'music-on-hold/:id', component: () => import('./views/admin/StreamForm.vue'), name: 'StreamFormEdit' },
 
+      { path: 'queues/wallboard', component: () => import('./views/admin/QueueWallboard.vue'), name: 'QueueWallboard' },
+
       { path: 'operator-panel', component: () => import('./views/admin/OperatorPanel.vue'), name: 'OperatorPanel' },
 
       { path: 'call-recordings', component: () => import('./views/admin/CallRecordings.vue'), name: 'CallRecordings' },
