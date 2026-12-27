@@ -1,6 +1,6 @@
 # Speech providers: transcription (STT) and AI summaries at system and tenant level — 2026-12-21 (summaries and modes added 2026-12-23)
 
-**Status:** steps 1 to 8 of section 9 are built (T1 to T5b and steps 7 and 8, 2026-12-23, notes there), except recording on demand during a call, system profile sharing, and IVR text spoken through profiles; live transcription waits on the streaming module (step 9).
+**Status:** steps 1 to 8 of section 9 are built (T1 to T5b and steps 7 and 8, 2026-12-23, notes there), except system profile sharing, and IVR text spoken through profiles; live transcription waits on the streaming module (step 9).
 **Related:** `docs/INTEGRATIONS_DESIGN.md` (events, connectors, encrypted secrets), `docs/FEATURE_PARITY_PLAN.md` (modules 2.1, settings inheritance 2.2).
 
 ## 0. Summary
@@ -266,8 +266,8 @@ Real-time transcripts for agent assist, live captions in the operator panel, and
    >   - `GET /api/recordings/:id/transcription`, which was querying a column that doesn't exist and now returns the transcript.
    >   - Public: `GET /v1/recordings/{id}/transcript` and `/audio` under the new `recordings:read` scope, and `POST /v1/recordings/{id}/transcribe` under `transcripts:write`. API keys never see confidential recordings.
    > - **Event:** `recording.transcribed` with the text, segments with speakers, trigger and provider, matched on the call's numbers.
-   > - **Not built:** recording during a call (section 10.3, below), bulk Transcribe selected, the Re-run profile picker, the audit log entry (on-demand runs are in the API log).
-   > - **Recording during a call** needs in-call key bindings (`bind_meta_app`), which don't exist at all yet: `*1`/`*2` transfer are still only dialable codes. It moves to its own step with the other in-call feature codes. The operator panel's record button and `POST /api/live/recording/start` already record a call in progress, and those recordings follow the transcription mode like any other.
+   > - **Not built:** bulk Transcribe selected, the Re-run profile picker, the audit log entry (on-demand runs are in the API log).
+   > - **Recording during a call** came later (2026-12-26, section 10.3).
    > - **Tested live** on the test stack against a stand-in server that answers per side:
    >   - A test call to 1001 with inbound recording on was transcribed automatically 0.4 s after its CDR arrived.
    >   - Only the side with sound was sent, as a 170 KB mono WAV.
@@ -432,6 +432,8 @@ Each use (voicemail, call recordings) and each step (transcription, summary) has
 - **Audit log:** every on-demand run, with the user, the source and the profile.
 
 ### 10.3 Recording on demand during a call
+
+> **Built (2026-12-26)** as `*3`, the softphone's Record button and `POST` / `DELETE /v1/calls/{id}/record`. Rows have `trigger` = `on_demand`. The caller is always on the left channel, whichever side pressed the code, so speakers are named correctly. They follow the tenant's transcription mode once the call ends. Not built: an operator panel button, and `on_demand_calls`, a transcription mode of their own.
 
 This is a recording feature, not a transcription one. It's listed here because "on demand" means it as well, and its recordings feed the same jobs. Today the `record` feature code only turns automatic recording on or off for the user's future calls. A call can't start recording in the middle.
 

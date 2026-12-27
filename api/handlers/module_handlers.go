@@ -67,6 +67,9 @@ func (h *Handler) SetTenantModule(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 	h.reloadXML()
+	if key == models.ModuleRecording {
+		h.flushTenantDirectory(tenantID) // the code to record during a call
+	}
 	if key == models.ModuleSoftphone {
 		h.refreshExtensionEndpoints(tenantID, nil)
 	}
@@ -124,6 +127,10 @@ func (h *Handler) SetProfileModule(c *fiber.Ctx) error {
 	}
 	h.reloadXML()
 	switch models.ModuleKey(c.Params("key")) {
+	case models.ModuleRecording:
+		for _, id := range h.profileTenantIDs(profile.ID) {
+			h.flushTenantDirectory(id)
+		}
 	case models.ModuleCallCenter:
 		for _, id := range h.profileTenantIDs(profile.ID) {
 			h.syncTenantQueues(id)

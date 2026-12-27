@@ -182,10 +182,11 @@ var allModules = []moduleDefinition{
 	{
 		Module:      FCModuleRecording,
 		Label:       "Call Recording",
-		Description: "Toggle call recording for your extension",
+		Description: "Record a call while you're on it, or turn automatic recording of your calls on and off",
 		Templates: []featureCodeTemplate{
 			{Code: "*82", Name: "Enable Recording", Action: FCActionRecord, ActionData: "enable", Order: 90},
 			{Code: "*83", Name: "Disable Recording", Action: FCActionRecord, ActionData: "disable", Order: 91},
+			{Code: "*3", Name: "Record This Call", Action: FCActionRecord, Function: FnRecordingCall, Order: 92},
 		},
 	},
 	{
@@ -537,6 +538,31 @@ func MigrateDirectoryFeatureCode(db *gorm.DB) error {
 		}
 		for _, t := range tenants {
 			if err := ProvisionFeatureCodes(tx, t.ID, []FeatureCodeModule{FCModuleDirectory}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// MigrateRecordCallFeatureCode gives every tenant that has the recording codes
+// *3 (record during a call), once, leaving a code a tenant already uses.
+func MigrateRecordCallFeatureCode(db *gorm.DB) error {
+	return RunOnce(db, "feature_codes_record_call_v1", func(tx *gorm.DB) error {
+		var tenants []uint
+		if err := tx.Model(&FeatureCode{}).Where("action = ? AND tenant_id IS NOT NULL", FCActionRecord).
+			Distinct().Pluck("tenant_id", &tenants).Error; err != nil {
+			return err
+		}
+		for _, id := range tenants {
+			var n int64
+			tx.Model(&FeatureCode{}).Where("tenant_id = ? AND code = ?", id, "*3").Count(&n)
+			if n > 0 {
+				continue
+			}
+			tid := id
+			if err := tx.Create(&FeatureCode{TenantID: &tid, Code: "*3", Name: "Record This Call", Action: FCActionRecord,
+				Function: FnRecordingCall, Params: FeatureParams{}, Order: 92, Enabled: true}).Error; err != nil {
 				return err
 			}
 		}

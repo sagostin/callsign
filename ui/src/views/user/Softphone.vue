@@ -110,10 +110,11 @@
             <GridIcon class="control-icon" />
             <span>Keypad</span>
           </button>
-          <button class="control-btn" :class="{ recording: isRecording }" @click="toggleRecording" :disabled="!activeCall" title="Record">
-            <MicOffIcon v-if="isRecording" class="control-icon" />
-            <MicIcon v-else class="control-icon" />
-            <span>{{ isRecording ? 'Stop Rec' : 'Record' }}</span>
+          <button v-if="isModuleEnabled('recording') && onSoftphone" class="control-btn" :class="{ recording: isRecording }" @click="toggleRecording"
+                  :disabled="recordingBusy" :aria-pressed="isRecording" :title="isRecording ? 'Stop recording' : 'Record this call'">
+            <CircleStopIcon v-if="isRecording" class="control-icon" />
+            <DiscIcon v-else class="control-icon" />
+            <span>{{ isRecording ? 'Stop rec' : 'Record' }}</span>
           </button>
         </div>
 
@@ -229,11 +230,13 @@ import {
   Mic as MicIcon, MicOff as MicOffIcon, Pause as PauseIcon,
   ArrowRightLeft as ArrowRightLeftIcon, Grid3x3 as GridIcon,
   ChevronDown as ChevronDownIcon, Monitor as MonitorIcon, Smartphone as SmartphoneIcon,
-  Headphones as HeadphonesIcon, X as XIcon, Info as InfoIcon
+  Headphones as HeadphonesIcon, X as XIcon, Info as InfoIcon,
+  Disc as DiscIcon, CircleStop as CircleStopIcon
 } from 'lucide-vue-next'
 import { extensionPortalAPI, devicesAPI, liveAPI } from '../../services/api'
 import { useSipService, SipState, CallState, AudioMode } from '../../services/sipService'
 import { useAuth } from '@/services/auth'
+import { useModules } from '@/services/modules'
 import { useRoute, useRouter } from 'vue-router'
 
 const toast = inject('toast')
@@ -332,32 +335,41 @@ const remoteName = computed(() => sip.currentCall.remoteName)
 const isMuted = computed(() => sip.currentCall.muted)
 const isOnHold = computed(() => sip.currentCall.onHold)
 const formattedDuration = computed(() => sip.formattedDuration.value)
-const activeCall = computed(() => sip.currentCall)
 
 // ============================================
 // RECORDING STATE
 // ============================================
 
+const { isModuleEnabled } = useModules()
 const isRecording = ref(false)
-const recordingUuid = ref(null)
+const recordingBusy = ref(false)
+let recordingCall = '' // the SIP Call-ID being recorded
 
 const toggleRecording = async () => {
+  if (recordingBusy.value) return
+  recordingBusy.value = true
+  const callId = currentCallId()
   try {
     if (isRecording.value) {
-      await liveAPI.stopRecording(recordingUuid.value)
+      await liveAPI.stopRecording(recordingCall)
       isRecording.value = false
-      recordingUuid.value = null
     } else {
-      if (activeCall.value?.uuid) {
-        recordingUuid.value = activeCall.value.uuid
-        await liveAPI.startRecording(activeCall.value.uuid)
-        isRecording.value = true
-      }
+      recordingCall = sip.sipCallId()
+      await liveAPI.startRecording(recordingCall)
+      // The call may have ended while this was on its way.
+      isRecording.value = callId === currentCallId()
     }
   } catch (err) {
-    console.error('Recording error:', err)
+    // Stopped with the code, or with its call: it isn't running any more.
+    if (err.response?.data?.code === 'not_recording') isRecording.value = false
+    else toast?.error(err.message || (isRecording.value ? "Couldn't stop recording" : "Couldn't start recording"))
+  } finally {
+    recordingBusy.value = false
   }
 }
+
+const currentCallId = () => (onCall.value ? sip.currentCall.id : null)
+watch(currentCallId, () => { isRecording.value = false })
 
 const callStatusText = computed(() => {
   const statusMap = {
@@ -842,6 +854,7 @@ onUnmounted(() => {
   color: var(--text-main);
 }
 .control-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
+.control-btn.recording { border-color: #ef4444; color: #b91c1c; }
 .control-btn.active { background: var(--primary-light); border-color: var(--primary-color); color: var(--primary-color); }
 .control-icon { width: 18px; height: 18px; }
 

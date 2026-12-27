@@ -264,6 +264,8 @@ func (r *Router) Init() {
 	keyed.Delete("/voicemail/:mailbox/greeting", middleware.RequireScope("voicemail:manage"), r.Handler.V1ResetGreeting)
 	keyed.Post("/calls", middleware.RequireScope("calls:originate"), r.Handler.V1PlaceCall)
 	keyed.Get("/calls/:id", middleware.RequireScope("calls:originate"), r.Handler.V1GetCall)
+	keyed.Post("/calls/:id/record", middleware.RequireScope("calls:record"), r.Handler.V1StartRecording)
+	keyed.Delete("/calls/:id/record", middleware.RequireScope("calls:record"), r.Handler.V1StopRecording)
 	schedV1 := keyed.Group("/extensions/:ext/scheduled-calls", r.Handler.V1RequireModule(models.ModuleScheduledCalls))
 	schedV1.Get("/", middleware.RequireScope("schedules:read", "schedules:write"), r.Handler.V1ListScheduledCalls)
 	schedV1.Post("/", middleware.RequireScope("schedules:write"), r.Handler.V1CreateScheduledCall)

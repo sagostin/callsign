@@ -1214,8 +1214,9 @@ export const operatorPanelAPI = {
 // Live Operations API
 // =====================
 export const liveAPI = {
-    startRecording: (uuid) => api.post('/live/recording/start', { uuid }),
-    stopRecording: (uuid) => api.post('/live/recording/stop', { uuid }),
+    // Your own softphone's call, by its SIP Call-ID.
+    startRecording: (sipCallId) => api.post('/live/recording/start', { sip_call_id: sipCallId }),
+    stopRecording: (sipCallId) => api.post('/live/recording/stop', { sip_call_id: sipCallId }),
     getActiveCalls: () => api.get('/live/calls'),
     hangupCall: (uuid) => api.post(`/live/calls/${uuid}/hangup`),
     originate: (fromExtension, toNumber) => api.post('/live/originate', { from_extension: fromExtension, to_number: toNumber }),

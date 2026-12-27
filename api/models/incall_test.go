@@ -85,3 +85,39 @@ func TestDialStringCarriesVars(t *testing.T) {
 		t.Errorf("with: %s", got)
 	}
 }
+
+func TestInCallRecordCodeFollowsItsModule(t *testing.T) {
+	db := modulesDB(t, "incallrec")
+	if err := db.AutoMigrate(&ExtensionProfile{}, &Extension{}, &Tenant{}, &AppMigration{}); err != nil {
+		t.Fatal(err)
+	}
+	db.Create(&Tenant{ID: 1, Name: "T", Domain: "pbx.test"})
+	one, two := uint(1), uint(2)
+	db.Create(&FeatureCode{TenantID: &one, Code: "*82", Name: "on", Action: FCActionRecord, Function: FnRecordingSet, Params: FeatureParams{"mode": "enable"}, Enabled: true})
+	db.Create(&FeatureCode{TenantID: &two, Code: "*3", Name: "theirs", Function: FnDNDSet, Params: FeatureParams{"mode": "toggle"}, Enabled: true})
+	db.Create(&FeatureCode{TenantID: &two, Code: "*82", Name: "on", Action: FCActionRecord, Function: FnRecordingSet, Params: FeatureParams{"mode": "enable"}, Enabled: true})
+	for i := 0; i < 2; i++ {
+		if err := MigrateRecordCallFeatureCode(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var n int64
+	if db.Model(&FeatureCode{}).Where("code = ?", "*3").Count(&n); n != 2 {
+		t.Fatalf("%d *3 codes, want one each", n)
+	}
+	ext := &Extension{TenantID: 1, Extension: "1001", Enabled: true}
+	vars := InCallVars(db, ext, "pbx.test")
+	if len(vars) == 0 || !strings.Contains(vars[0][1], "callsign,*3,exec:execute_extension,*3 XML pbx.test") {
+		t.Errorf("not bound: %v", vars)
+	}
+	if got := InCallVars(db, &Extension{TenantID: 2, Extension: "1001", Enabled: true}, "x.test"); got != nil {
+		t.Errorf("the tenant's own *3 was taken: %v", got)
+	}
+	off := false
+	if err := SetTenantModule(db, 1, ModuleRecording, &off); err != nil {
+		t.Fatal(err)
+	}
+	if got := InCallVars(db, ext, "pbx.test"); got != nil {
+		t.Errorf("recording off: %v", got)
+	}
+}

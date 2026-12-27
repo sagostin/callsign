@@ -86,6 +86,7 @@ const (
 	FnHotDeskLogout    = "hot_desk.logout"
 	FnConferenceJoin   = "conference.join"
 	FnGoTo             = "goto.destination"
+	FnRecordingCall    = "recording.call"
 	FnTransferBlind    = "transfer.blind"
 	FnTransferAttended = "transfer.attended"
 	FnCustomDialplan   = "custom.dialplan"
@@ -358,7 +359,7 @@ var featureFunctions = []FeatureFunction{
 	},
 	{
 		Key: FnRecordingSet, Module: ModuleRecording, Action: FCActionRecord,
-		Label: "Call recording", Description: "Turn automatic recording of the caller's calls on or off.",
+		Label: "Automatic call recording", Description: "Turn automatic recording of the caller's calls on or off.",
 		Params: []FunctionParam{modeParam("Recording")},
 	},
 	{
@@ -475,6 +476,11 @@ var featureFunctions = []FeatureFunction{
 		Key: FnGoTo, Action: FCActionTransfer,
 		Label: "Go to a number", Description: "Send the caller to any number the tenant can dial: an extension, a queue, an IVR, an outside number.",
 		Params: []FunctionParam{{Key: "destination", Label: "Destination", Type: ParamDialable}},
+	},
+	{
+		Key: FnRecordingCall, Module: ModuleRecording, Action: FCActionRecord,
+		Label:       "Record during a call",
+		Description: "Pressed during a call to start recording it, and again to stop. Works on the tenant's own extensions, never for outside callers.",
 	},
 	{
 		Key: FnTransferBlind, Action: FCActionTransfer,

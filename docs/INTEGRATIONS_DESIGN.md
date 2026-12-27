@@ -83,6 +83,7 @@ type APIKey struct {
 | `voicemail:manage` | Clear mailbox, set PIN, reset greeting, `reset` action |
 | `calls:read` | Live calls |
 | `calls:originate` | `POST /v1/calls` (section 6) |
+| `calls:record` | `POST` and `DELETE /v1/calls/{id}/record`: start and stop recording a live call, by the `call_id` of its events (built 2026-12-26). Never stops an automatic recording |
 | `calls:control` | Hang up / transfer / hold a live call |
 | `cdr:read` | `GET /v1/cdr`, `GET /v1/cdr/{id}` |
 | `schedules:write` | Scheduled calls (section 5) |

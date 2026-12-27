@@ -129,7 +129,9 @@
               </div>
             </td>
             <td class="mono">
-              {{ rec.duration }}
+              <span v-if="rec.inProgress" class="rec-now">Recording now</span>
+              <template v-else>{{ rec.duration }}</template>
+              <span v-if="rec.onDemand" class="rec-demand" title="Someone started this recording during the call">On demand</span>
               <FileTextIcon v-if="rec.transcript === 'done'" class="icon-xs tr-mark" aria-label="Transcribed" title="Transcribed" />
             </td>
             <td class="mono">{{ rec.size }}</td>
@@ -256,6 +258,8 @@ const formatRecording = (r) => {
     size: fmtSize(r.file_size),
     fileName: r.file_name || `recording-${r.id}.wav`,
     transcript: r.transcription_status || '',
+    onDemand: r.trigger === 'on_demand',
+    inProgress: !!r.in_progress,
   }
 }
 
@@ -464,6 +468,8 @@ const exportRecordings = () => {
 .datetime-cell .date { font-weight: 600; }
 .datetime-cell .time { font-size: 11px; color: var(--text-muted); }
 
+.rec-now { color: #b91c1c; font-family: var(--font-sans, inherit); }
+.rec-demand { margin-left: 6px; font-size: 11px; color: var(--text-muted); font-family: var(--font-sans, inherit); white-space: nowrap; }
 .direction-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 4px; text-transform: capitalize; }
 .direction-badge.inbound { background: #dcfce7; color: #16a34a; }
 .direction-badge.outbound { background: #dbeafe; color: #2563eb; }

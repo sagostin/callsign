@@ -4,9 +4,10 @@ import (
 	"callsign/middleware"
 	"callsign/models"
 	"callsign/services/callrequest"
+	"callsign/services/esl"
+	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -19,111 +20,107 @@ import (
 // Live Call Recording Control
 // =====================
 
-// StartCallRecording starts recording an active call via ESL
-func (h *Handler) StartCallRecording(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
+// recordingLeg is the leg a start or stop request is about: uuid, or for
+// someone's own softphone its call, by the SIP Call-ID the softphone knows.
+func (h *Handler) recordingLeg(c *fiber.Ctx) (leg, domain string, tenantID uint, status int, err error) {
 	var req struct {
-		UUID string `json:"uuid"` // Channel UUID to record
+		UUID      string `json:"uuid"`
+		SIPCallID string `json:"sip_call_id"`
 	}
-	if err := c.BodyParser(&req); err != nil || req.UUID == "" {
-		h.logWarn("LIVE", "StartCallRecording: Channel UUID required", h.reqFields(c, nil))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Channel UUID required"})
+	if c.BodyParser(&req) != nil || (req.UUID == "" && req.SIPCallID == "") {
+		return "", "", 0, http.StatusBadRequest, errors.New("uuid or sip_call_id is required")
 	}
-
-	if tenantID != 0 && !models.ModuleEnabled(h.DB, tenantID, models.ModuleRecording) {
-		return c.Status(http.StatusForbidden).JSON(fiber.Map{
-			"error": "Call recording is turned off for this tenant",
-			"code":  "module_disabled",
-		})
+	tenantID = middleware.GetTenantID(c)
+	if tenantID == 0 {
+		return "", "", 0, http.StatusBadRequest, errors.New("Select a tenant first")
 	}
-
 	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
-		h.logWarn("LIVE", "StartCallRecording: FreeSWITCH not connected", h.reqFields(c, nil))
-		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "FreeSWITCH not connected"})
+		return "", "", 0, http.StatusServiceUnavailable, errors.New("FreeSWITCH not connected")
 	}
-	if err := h.checkChannel(h.liveScopeFor(c), req.UUID); err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
+	domain = h.tenantDomain(tenantID)
+	if req.UUID != "" {
+		if err := h.checkChannel(h.liveScopeFor(c), req.UUID); err != nil {
+			return "", "", 0, http.StatusNotFound, err
+		}
+		return req.UUID, domain, tenantID, 0, nil
 	}
-
-	// Same layout as automatic recordings, under /var/lib/freeswitch, which
-	// FreeSWITCH writes and the API can read. The time in the name keeps it
-	// apart from an automatic recording of the same call.
-	now := time.Now()
-	domain := fmt.Sprintf("tenant-%d", tenantID)
-	var tenant models.Tenant
-	if tenantID != 0 && h.DB.Select("id", "domain").First(&tenant, tenantID).Error == nil && tenant.Domain != "" {
-		domain = tenant.Domain
-	}
-	name := fmt.Sprintf("%s_%s", req.UUID, now.Format("150405"))
-	recordPath := models.CallRecordingPath(domain, name, now)
-	filename := filepath.Base(recordPath)
-
-	// Start recording via FreeSWITCH ESL
-	cmd := fmt.Sprintf("uuid_record %s start %s", req.UUID, recordPath)
-	_, err := h.ESLManager.Client.API(cmd)
+	out, err := h.ESLManager.API("show channels as json")
 	if err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to start recording: " + err.Error()})
+		return "", "", 0, http.StatusBadGateway, errors.New("FreeSWITCH didn't answer")
 	}
-
-	// Save recording record to DB
-	recording := &models.CallRecording{
-		TenantID:    tenantID,
-		CallUUID:    req.UUID,
-		FileName:    filename,
-		FilePath:    recordPath,
-		FileFormat:  "wav",
-		StorageType: "local",
-		StartTime:   now,
-		Notes:       "live-recording-in-progress",
+	for _, leg := range esl.ExtensionLegs(out, h.callerExtension(c, tenantID), domain) {
+		if h.channelVar(leg, "sip_call_id") == req.SIPCallID {
+			return leg, domain, tenantID, 0, nil
+		}
 	}
-	if tenantID != 0 {
-		recording.RetentionDays = models.RecordingRetentionDays(h.DB, tenantID)
-		recording.ExpiresAt = now.AddDate(0, 0, recording.RetentionDays)
-	}
-	h.DB.Create(recording)
-
-	return c.JSON(fiber.Map{
-		"message":      "Recording started",
-		"recording_id": recording.ID,
-		"file_path":    recordPath,
-	})
+	return "", "", 0, http.StatusNotFound, errors.New("Call not found")
 }
 
-// StopCallRecording stops recording an active call via ESL
-func (h *Handler) StopCallRecording(c *fiber.Ctx) error {
-	var req struct {
-		UUID string `json:"uuid"`
+// recordingFailed is the answer when a recording couldn't start.
+func recordingFailed(err error) (status int, code string) {
+	switch {
+	case errors.Is(err, esl.ErrRecordingOff):
+		return http.StatusForbidden, "module_disabled"
+	case errors.Is(err, esl.ErrAlreadyRecorded):
+		return http.StatusConflict, "already_recorded"
+	case errors.Is(err, esl.ErrNotRecordable):
+		return http.StatusConflict, "not_answered"
 	}
-	if err := c.BodyParser(&req); err != nil || req.UUID == "" {
-		h.logWarn("LIVE", "StopCallRecording: Channel UUID required", h.reqFields(c, nil))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Channel UUID required"})
-	}
+	return http.StatusBadGateway, "recording_failed"
+}
 
-	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
-		h.logWarn("LIVE", "StopCallRecording: FreeSWITCH not connected", h.reqFields(c, nil))
-		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "FreeSWITCH not connected"})
-	}
-	if err := h.checkChannel(h.liveScopeFor(c), req.UUID); err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	// Stop recording via ESL
-	cmd := fmt.Sprintf("uuid_record %s stop all", req.UUID)
-	_, err := h.ESLManager.Client.API(cmd)
+// StartCallRecording records a call that's going on (esl.StartRecording).
+func (h *Handler) StartCallRecording(c *fiber.Ctx) error {
+	leg, domain, tenantID, status, err := h.recordingLeg(c)
 	if err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to stop recording: " + err.Error()})
+		return c.Status(status).JSON(fiber.Map{"error": err.Error()})
 	}
+	rec, started, err := h.startRecording(tenantID, domain, leg)
+	if err != nil {
+		h.logWarn("LIVE", "StartCallRecording: "+err.Error(), h.reqFields(c, map[string]interface{}{"uuid": leg}))
+		status, code := recordingFailed(err)
+		msg := err.Error()
+		if code == "recording_failed" {
+			msg = "Couldn't start recording"
+		}
+		return c.Status(status).JSON(fiber.Map{"error": msg, "code": code})
+	}
+	if started {
+		h.logInfo("LIVE", "StartCallRecording: started", h.reqFields(c, map[string]interface{}{"uuid": leg, "recording_id": rec.ID}))
+	}
+	return c.JSON(fiber.Map{"message": "Recording started", "recording_id": rec.ID})
+}
 
-	// Update recording record in DB
-	now := time.Now()
-	h.DB.Model(&models.CallRecording{}).
-		Where("call_uuid = ? AND notes = ? AND tenant_id = ?", req.UUID, "live-recording-in-progress", middleware.GetTenantID(c)).
-		Updates(map[string]interface{}{
-			"notes":    "completed",
-			"end_time": now,
-		})
+// startRecording starts a recording and tells the call, unless leg already
+// has one going.
+func (h *Handler) startRecording(tenantID uint, domain, leg string) (rec *models.CallRecording, started bool, err error) {
+	before := time.Now()
+	rec, err = esl.StartRecording(h.DB, h.ESLManager, tenantID, domain, leg)
+	if err != nil {
+		return nil, false, err
+	}
+	if started = !rec.StartTime.Before(before); started {
+		esl.AnnounceRecording(h.DB, h.ESLManager, tenantID, leg, true)
+	}
+	return rec, started, nil
+}
 
+// StopCallRecording stops a recording someone started during the call.
+// Automatic recordings carry on.
+func (h *Handler) StopCallRecording(c *fiber.Ctx) error {
+	leg, _, tenantID, status, err := h.recordingLeg(c)
+	if err != nil {
+		return c.Status(status).JSON(fiber.Map{"error": err.Error()})
+	}
+	n, err := esl.StopRecording(h.DB, h.ESLManager, tenantID, leg)
+	if err != nil {
+		h.logError("LIVE", "StopCallRecording: "+err.Error(), h.reqFields(c, map[string]interface{}{"uuid": leg}))
+		return c.Status(http.StatusBadGateway).JSON(fiber.Map{"error": "Couldn't stop recording"})
+	}
+	if n == 0 {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Nothing to stop: no one started a recording here", "code": "not_recording"})
+	}
+	esl.AnnounceRecording(h.DB, h.ESLManager, tenantID, leg, false)
 	return c.JSON(fiber.Map{"message": "Recording stopped"})
 }
 

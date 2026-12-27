@@ -4,6 +4,7 @@ import (
 	"callsign/models"
 	"callsign/services/broadcast"
 	"callsign/services/callrequest"
+	"callsign/services/esl"
 	"callsign/services/transcription"
 	"encoding/xml"
 	"math"
@@ -519,16 +520,19 @@ func parseMicroseconds(s string) time.Time {
 // stored: end time, duration (billable seconds) and the CDR they belong to.
 // A recording of a call that never connected has no audio, so its row (and
 // any empty file) goes: automatic recordings only write once the call is
-// answered and bridged, on-demand ones once it is answered.
+// answered and bridged. Recordings on demand are only made of answered calls
+// and end on their own (esl.FinishRecording); here they get the call record,
+// and an end if theirs was missed.
 func completeCallRecordings(db *gorm.DB, cdr *models.CallRecord) {
 	if cdr.AlegUUID == "" {
 		return
 	}
 	var recs []models.CallRecording
-	if err := db.Where("call_uuid = ?", cdr.AlegUUID).Find(&recs).Error; err != nil {
+	if err := db.Where("call_uuid = ? AND trigger <> ?", cdr.AlegUUID, models.RecordingOnDemand).Find(&recs).Error; err != nil {
 		log.WithError(err).WithField("uuid", cdr.AlegUUID).Warn("CDR: failed to load call recordings")
 		return
 	}
+	linkOnDemandRecordings(db, cdr)
 	if len(recs) == 0 {
 		// Recorded by the dialplan (outbound routes), not by call control:
 		// there's no row yet, so make one from the CDR.
@@ -562,9 +566,6 @@ func completeCallRecordings(db *gorm.DB, cdr *models.CallRecord) {
 			"duration":       cdr.BillableSec,
 			"call_record_id": cdr.ID,
 		}
-		if rec.Notes == "live-recording-in-progress" {
-			updates["notes"] = "completed"
-		}
 		if fi, err := os.Stat(rec.FilePath); err == nil {
 			updates["file_size"] = fi.Size()
 		}
@@ -576,11 +577,51 @@ func completeCallRecordings(db *gorm.DB, cdr *models.CallRecord) {
 	}
 }
 
+// recordingEndGrace is how long after a call record the end of a recording on
+// demand may still arrive: the recorded leg can hang up just after the
+// caller's.
+var recordingEndGrace = 3 * time.Second
+
+// linkOnDemandRecordings ties the recordings made during a call to its call
+// record and queues their transcripts.
+func linkOnDemandRecordings(db *gorm.DB, cdr *models.CallRecord) {
+	var recs []models.CallRecording
+	if err := db.Where("trigger = ? AND call_record_id = 0 AND (call_uuid = ? OR leg_uuid = ?)",
+		models.RecordingOnDemand, cdr.AlegUUID, cdr.AlegUUID).Find(&recs).Error; err != nil {
+		log.WithError(err).WithField("uuid", cdr.AlegUUID).Warn("CDR: failed to load recordings on demand")
+		return
+	}
+	now := time.Now()
+	for i := range recs {
+		rec := &recs[i]
+		// By this clock, which the start is from, and no longer than the
+		// call, whose record can come late.
+		end := now
+		if last := rec.StartTime.Add(time.Duration(cdr.Duration) * time.Second); end.After(last) {
+			end = last
+		}
+		if err := db.Model(rec).Update("call_record_id", cdr.ID).Error; err != nil {
+			log.WithError(err).WithField("recording", rec.ID).Warn("CDR: failed to link a recording on demand")
+			continue
+		}
+		if !rec.InProgress {
+			transcribeRecording(db, rec)
+			continue
+		}
+		time.AfterFunc(recordingEndGrace, func() {
+			esl.FinishRecording(db, rec.LegUUID, rec.FilePath, end)
+			transcribeRecording(db, rec)
+		})
+	}
+}
+
 // transcribeRecording queues a finished recording for automatic
 // transcription, when the tenant has it on for this call.
 func transcribeRecording(db *gorm.DB, rec *models.CallRecording) {
 	// A live transcript of the call goes with its recording from now on.
-	models.LinkLiveTranscript(db, rec)
+	if rec.Trigger != models.RecordingOnDemand { // which only has part of it
+		models.LinkLiveTranscript(db, rec)
+	}
 	if _, err := transcription.Enqueue(db, transcription.Request{TenantID: rec.TenantID,
 		SourceType: models.AISourceRecording, SourceID: rec.ID, Trigger: models.AITriggerAutomatic}); err != nil {
 		log.WithError(err).WithField("recording", rec.ID).Warn("CDR: couldn't queue the recording's transcript")
@@ -643,6 +684,7 @@ func recordingFromCDR(db *gorm.DB, cdr *models.CallRecord) *models.CallRecording
 		StorageType:   "local",
 		RetentionDays: days,
 		ExpiresAt:     start.AddDate(0, 0, days),
+		Trigger:       models.RecordingAutomatic,
 		Notes:         "auto",
 	}
 	var ext models.Extension

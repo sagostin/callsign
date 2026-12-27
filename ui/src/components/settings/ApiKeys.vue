@@ -183,7 +183,7 @@ const tomorrow = computed(() => {
 })
 const usesFax = computed(() => form.value?.scopes.some(s => s.startsWith('faxes:')))
 const usesCalls = computed(() => form.value?.scopes.includes('calls:originate'))
-const EXTENSION_SCOPES = /^(extensions:|voicemail:manage|schedules:|calls:originate)/
+const EXTENSION_SCOPES = /^(extensions:|voicemail:manage|schedules:|calls:)/
 const usesExtensions = computed(() => form.value?.scopes.some(s => EXTENSION_SCOPES.test(s)))
 const tagList = (text) => (text || '').split(',').map(t => t.trim().toLowerCase().replace(/\s+/g, '-')).filter(Boolean)
 

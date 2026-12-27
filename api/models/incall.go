@@ -4,13 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
 )
 
 // In-call codes are pressed on the keypad while two people are talking, such
-// as *1 and a number to send the other person there. FreeSWITCH only
+// as *1 and a number to send the other person there, or *3 to record. FreeSWITCH only
 // listens for them on legs that are one of the tenant's extensions, and only
 // while the leg is connected to someone: the directory puts InCallVars on
 // every call an extension places and on every leg that rings it. An outside
@@ -49,8 +50,10 @@ var keypadCode = regexp.MustCompile(`^[*#][0-9*#]{1,7}$`)
 // IsInCallFunction reports whether a function runs during a call instead of
 // being dialled.
 func IsInCallFunction(key string) bool {
-	return key == FnTransferBlind || key == FnTransferAttended
+	return slices.Contains(inCallFunctions, key)
 }
+
+var inCallFunctions = []string{FnTransferBlind, FnTransferAttended, FnRecordingCall}
 
 func (fc *FeatureCode) checkInCall() error {
 	if fc.CodeRegex != "" {
@@ -70,7 +73,7 @@ func InCallVars(db *gorm.DB, ext *Extension, domain string) [][2]string {
 	}
 	var codes []FeatureCode
 	db.Where("tenant_id = ? AND enabled = ? AND function IN ?", ext.TenantID, true,
-		[]string{FnTransferBlind, FnTransferAttended}).Order(`"order" ASC, id ASC`).Find(&codes)
+		inCallFunctions).Order(`"order" ASC, id ASC`).Find(&codes)
 	off := map[uint]bool{}
 	if len(codes) > 0 {
 		for _, id := range EffectivePermissionsOf(db, ext).DisabledFeatureCodes {
@@ -80,6 +83,9 @@ func InCallVars(db *gorm.DB, ext *Extension, domain string) [][2]string {
 	var out [][2]string
 	for _, fc := range codes {
 		if off[fc.ID] || fc.checkInCall() != nil {
+			continue
+		}
+		if fn, ok := LookupFeatureFunction(fc.Function); ok && fn.Module != "" && !ModuleEnabled(db, ext.TenantID, fn.Module) {
 			continue
 		}
 		out = append(out, [2]string{fmt.Sprintf("execute_on_pre_bridge_code_%d", fc.ID),

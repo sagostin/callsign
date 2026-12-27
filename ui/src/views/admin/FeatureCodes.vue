@@ -420,7 +420,7 @@ const offeredFunctions = computed(() =>
   functions.value.filter(f => f.key !== 'webhook.call' || form.value?.function === 'webhook.call'))
 const selectedFunction = computed(() => form.value.function ? functionByKey(form.value.function) : null)
 // These codes ask for a number after the code, so a pattern isn't allowed.
-const pressedDuringCall = computed(() => ['transfer.blind', 'transfer.attended'].includes(form.value.function))
+const pressedDuringCall = computed(() => ['transfer.blind', 'transfer.attended', 'recording.call'].includes(form.value.function))
 const selectedKind = computed(() => form.value.function ? 'fn:' + form.value.function : 'action:' + form.value.action)
 
 const moduleLabel = (key) => moduleState.modules.find(m => m.key === key)?.label || key
