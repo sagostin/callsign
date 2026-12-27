@@ -30,7 +30,9 @@ func packs(t *testing.T, files ...string) {
 
 // ran serves the switch's side of a call until the handler is done and
 // returns the applications it was asked to run.
-func ran(t *testing.T, modules string, handler func(*Call)) []string {
+// speaks lists the languages it can say: "x" has module and entry, "x-" only
+// the module.
+func ran(t *testing.T, speaks string, handler func(*Call)) []string {
 	t.Helper()
 	f := startCall(t, func(c *Call) {
 		handler(c)
@@ -40,7 +42,24 @@ func ran(t *testing.T, modules string, handler func(*Call)) []string {
 	for {
 		cmd, h := f.readCommand()
 		if m, ok := strings.CutPrefix(cmd, "api module_exists "); ok {
-			body := fmt.Sprint(strings.Contains(modules, m))
+			l := strings.TrimPrefix(m, "mod_say_")
+			body := fmt.Sprint(strings.Contains(" "+speaks+" ", " "+l+" ") || strings.Contains(speaks, l+"-"))
+			fmt.Fprintf(f.c, "Content-Type: api/response\nContent-Length: %d\n\n%s", len(body), body)
+			continue
+		}
+		if strings.HasPrefix(cmd, "api say_string ") {
+			body := "-ERR Usage\n" // a module that can't list its files
+			if strings.HasPrefix(cmd, "api say_string ru.wav ru number pronounced ") {
+				body = "file_string://digits/200.wav!digits/5.wav"
+			}
+			fmt.Fprintf(f.c, "Content-Type: api/response\nContent-Length: %d\n\n%s", len(body), body)
+			continue
+		}
+		if l, ok := strings.CutPrefix(cmd, "api xml_locate languages language name "); ok {
+			body := "can't find anything\n"
+			if strings.Contains(" "+speaks+" ", " "+l+" ") {
+				body = `<language name="` + l + `"></language>`
+			}
 			fmt.Fprintf(f.c, "Content-Type: api/response\nContent-Length: %d\n\n%s", len(body), body)
 			continue
 		}
@@ -62,7 +81,7 @@ func check(t *testing.T, got []string, want ...string) {
 
 func TestPromptsInCallLanguage(t *testing.T) {
 	packs(t, "fr/ca/june/ivr/8000/ivr-a.wav", "en/us/callie/ivr/8000/ivr-a.wav", "en/us/callie/ivr/8000/ivr-b.wav", "en/us/callie/digits/8000/1.wav")
-	got := ran(t, "mod_say_fr", func(c *Call) {
+	got := ran(t, "fr", func(c *Call) {
 		c.useLanguage(1, "fr/ca/june", "")
 		c.Execute("playback", "ivr/ivr-a.wav", true)
 		c.Execute("playback", "file_string://ivr/ivr-a.wav!ivr/ivr-b.wav!digits/1.wav", true)
@@ -97,6 +116,30 @@ func TestNumbersWithoutSayModule(t *testing.T) {
 		"playback file_string://digits/4.wav!digits/5.wav",
 		"playback file_string://digits/1.wav!digits/2.wav", // 2 is nowhere: left as it was
 		"unset sound_prefix_enforced", "say en current_date_time pronounced 1", "set sound_prefix_enforced=true")
+}
+
+func TestSayModuleWithoutLanguageEntry(t *testing.T) {
+	packs(t, "es/ar/mario/digits/8000/4.wav", "es/ar/mario/digits/8000/5.wav")
+	say := func(c *Call) {
+		c.useLanguage(1, "es/ar/mario", models.PackDir(1, "es/ar/mario"))
+		c.Execute("say", "en number pronounced 45", true)
+	}
+	check(t, ran(t, "es_ar es", say), "say es_ar number pronounced 45")
+	check(t, ran(t, "es_ar- es", say), "say es number pronounced 45")
+	check(t, ran(t, "es_ar-", say), "playback file_string://digits/4.wav!digits/5.wav")
+}
+
+// A number is never spoken with a part missing.
+func TestVoiceLacksNumber(t *testing.T) {
+	say := func(c *Call) {
+		c.useLanguage(1, "ru/RU/elena", models.PackDir(1, "ru/RU/elena"))
+		c.Execute("say", "en number pronounced 205", true)
+	}
+	files := []string{"ru/RU/elena/digits/8000/0.wav", "ru/RU/elena/digits/8000/2.wav", "ru/RU/elena/digits/8000/5.wav"}
+	packs(t, files...)
+	check(t, ran(t, "ru", say), "playback file_string://digits/2.wav!digits/0.wav!digits/5.wav")
+	packs(t, append(files, "ru/RU/elena/digits/8000/200.wav")...)
+	check(t, ran(t, "ru", say), "say ru number pronounced 205")
 }
 
 func TestNoLanguageChangesNothing(t *testing.T) {

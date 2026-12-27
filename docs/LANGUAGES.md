@@ -36,9 +36,9 @@ So a pack with gaps still works, and a tenant can replace a single prompt.
 
 ## Numbers and dates
 
-Numbers need the language's grammar, which comes from a FreeSWITCH module, `mod_say_<language>`. The image builds every one FreeSWITCH has. A FreeSWITCH installed another way may have only some.
+Numbers need the language's grammar, which comes from a FreeSWITCH module, `mod_say_<language>`, and an entry for the language in FreeSWITCH's `languages` section. The image has every module and adds the entries when it starts. A FreeSWITCH installed another way may have only some; an entry can be as short as `<language name="nl" say-module="nl"><phrases><macros/></phrases></language>`.
 
-Without the module, numbers are read digit by digit in the chosen voice, and dates and amounts of money are said in English.
+Without both, numbers are read digit by digit in the chosen voice, and dates and amounts of money are said in English. The same happens when the voice lacks a sound the number needs, where the module can tell (Spanish for Argentina, Russian, Polish, Swedish, Hebrew and English can): FreeSWITCH would skip it and say the wrong number.
 
 ## How it works
 
@@ -49,4 +49,5 @@ Without the module, numbers are read digit by digit in the chosen voice, and dat
 ## Limits
 
 - Conference rooms' own announcements follow the first caller's language, without the English fallback for missing prompts.
+- Many voices are 8 kHz only and incomplete. Of the public packs, Spanish (Argentina), Mario has no menu or queue prompts, so those play in English.
 - The browser portals are in English.

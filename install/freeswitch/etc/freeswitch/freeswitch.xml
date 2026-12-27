@@ -48,6 +48,7 @@
 
   <!-- languages section -->
   <section name="languages" description="Language Management">
+    <X-PRE-PROCESS cmd="include" data="languages/callsign/*.xml"/>
     <X-PRE-PROCESS cmd="include" data="languages/de/*.xml"/>
     <X-PRE-PROCESS cmd="include" data="languages/el/*.xml"/>
     <X-PRE-PROCESS cmd="include" data="languages/en/*.xml"/>

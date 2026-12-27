@@ -82,6 +82,27 @@ if [ -f "$MODS" ]; then
         fi
     done
 fi
+# FreeSWITCH says numbers only in languages with an entry of their own, and
+# vanilla has one for a few. Add the rest, to installs seeded earlier too.
+if [ -f "$CONF/freeswitch.xml" ] && [ -d "$CONF/languages" ]; then
+    if ! grep -q 'languages/callsign/' "$CONF/freeswitch.xml"; then
+        echo "callsign-freeswitch: including languages/callsign in $CONF/freeswitch.xml"
+        sed -i 's#\(<section name="languages"[^>]*>\)#\1\n    <X-PRE-PROCESS cmd="include" data="languages/callsign/*.xml"/>#' "$CONF/freeswitch.xml"
+    fi
+    mkdir -p "$CONF/languages/callsign"
+    {
+        echo '<!-- Rendered by callsign-freeswitch at container start -->'
+        echo '<include>'
+        for so in /usr/lib/freeswitch/mod/mod_say_*.so; do
+            l=$(basename "$so" .so); l=${l#mod_say_}
+            if grep -q "languages/$l/" "$CONF/freeswitch.xml" && grep -qs "<language name=\"$l\"" "$CONF/languages/$l"/*.xml; then
+                continue
+            fi
+            echo "  <language name=\"$l\" say-module=\"$l\"><phrases><macros/></phrases></language>"
+        done
+        echo '</include>'
+    } > "$CONF/languages/callsign/say.xml"
+fi
 mkdir -p "$CONF/sip_profiles" "$CONF/chatplan" /var/lib/freeswitch/storage /var/lib/freeswitch/recordings /var/log/freeswitch
 
 cat > "$CONF/autoload_configs/event_socket.conf.xml" <<XML

@@ -563,11 +563,12 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - **Left open:** `*58` and the slot lamps know a slot by its number, so slots with the same number in two lots share a lamp.
    > - **Not done:** recording storage (GB) in the plan and tenant forms still isn't enforced.
    >
-   > **Languages (2026-12-26): done.** Checked with tests and real calls on the test stack, using stand-in packs made from the English sounds.
+   > **Languages (2026-12-26): done.** Checked with tests and real calls on the test stack, in French (Canada) and Spanish (Argentina), with the rebuilt FreeSWITCH image.
    > - **Setting:** `call_handling.language`, down to the extension: the server's own, or an installed sound pack. Phones hear their extension's; callers from outside hear the tenant's, or the mailbox owner's when leaving a message.
    > - **Fallback:** the tenant's own version of a prompt, then the pack's, then English. Numbers use the language's say module, or are read digit by digit without one.
    > - **Fixed on the way:** a sound a tenant uploaded over a built-in one was listed as an override but never played.
-   > - **Not checked:** a real pack in another language, and the image built with the extra say modules.
+   > - **FreeSWITCH image:** has every say module and gives each language the entry FreeSWITCH needs; without one it says nothing.
+   > - **Found, not fixed here:** eight prompts the code asks for are in no pack, English included, such as "press 1 to accept" on forwarded calls.
 6. ✔ **Tenant wizard + setup checklist** (section 4).
    > **Status (2026-12-21): done, with a smaller scope than section 4 (below).** Checked with tests and live on the test stack.
    > - **Wizard** (`/system/tenants/new`, which replaces the old create form): basics (name, domain, time zone), plan and per-module overrides, a block of extensions with mailboxes, incoming calls, an optional tenant admin, then a review of exactly what will be created.

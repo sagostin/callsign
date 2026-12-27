@@ -83,30 +83,58 @@ func sayModules(pack string) []string {
 	return []string{parts[0] + "_" + parts[1], parts[0]}
 }
 
-func (c *Call) hasModule(name string) bool {
-	ev, err := c.conn.Send("api module_exists " + name)
-	return err == nil && ev != nil && strings.TrimSpace(ev.Body) == "true"
+func (c *Call) api(cmd string) string {
+	ev, err := c.Send("api " + cmd)
+	if err != nil || ev == nil {
+		return ""
+	}
+	return strings.TrimSpace(ev.Body)
+}
+
+// canSay reports whether the switch can speak a language: it needs the
+// module and an entry in its languages section. With only the module, "say"
+// logs "Can't find language" and plays nothing.
+func (c *Call) canSay(lang string) bool {
+	return c.api("module_exists mod_say_"+lang) == "true" &&
+		strings.HasPrefix(c.api("xml_locate languages language name "+lang), "<language")
 }
 
 // sayModule is the say module for the call's language, "" when the switch
-// has none.
+// has none it can use.
 func (c *Call) sayModule() string {
 	c.sayOnce.Do(func() {
 		for _, m := range sayModules(c.pack) {
-			if m == "en" || c.hasModule("mod_say_"+m) {
+			if m == "en" || c.canSay(m) {
 				c.sayAs = m
 				return
 			}
 		}
-		log.WithField("language", c.pack).Warn("ESL: FreeSWITCH has no say module for this language; numbers are read digit by digit and dates in English")
+		log.WithField("language", c.pack).Warn("ESL: FreeSWITCH can't say this language (no module, or no entry in its languages); numbers are read digit by digit and dates in English")
 	})
 	return c.sayAs
+}
+
+// voiceHas reports whether the call's voice has every file the module would
+// play. FreeSWITCH skips missing ones, which turns 1245 into 1045 in a voice
+// without "two hundred". Modules that can't list their files are trusted.
+func (c *Call) voiceHas(module, rest string) bool {
+	list, ok := strings.CutPrefix(c.api("say_string "+module+".wav "+module+" "+rest), "file_string://")
+	if !ok {
+		return true
+	}
+	for _, f := range strings.Split(list, "!") {
+		if strings.HasSuffix(f, ".wav") && !models.PackHasPrompt(c.tenantID, c.pack, f) {
+			log.WithFields(log.Fields{"language": c.pack, "file": f}).Info("ESL: voice lacks a sound for a number or date; not using it")
+			return false
+		}
+	}
+	return true
 }
 
 // say runs "en <type> <method> <text>" in the call's language.
 func (c *Call) say(arg string) (*eventsocket.Event, error) {
 	rest := strings.TrimPrefix(arg, "en ")
-	if m := c.sayModule(); m != "" {
+	if m := c.sayModule(); m != "" && c.voiceHas(m, rest) {
 		return c.execute("say", m+" "+rest, true)
 	}
 	f := strings.Fields(rest)
