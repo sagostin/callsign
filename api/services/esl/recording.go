@@ -30,8 +30,8 @@ var (
 )
 
 const (
-	soundRecordingStarted = "ivr/ivr-recording_started.wav"
-	soundRecordingStopped = "ivr/ivr-recording_stopped.wav"
+	RecordingStartedPrompt = "ivr/ivr-recording_started.wav"
+	RecordingStoppedPrompt = "ivr/ivr-recording_stopped.wav"
 )
 
 // LegInfo is a live leg's variables, as "uuid_dump <leg> json" gives them.
@@ -244,9 +244,9 @@ func (m *Manager) startRecordingEvents() {
 // AnnounceRecording tells the person on leg that recording started or
 // stopped, and the other side too when the tenant wants that.
 func AnnounceRecording(db *gorm.DB, m apiCaller, tenantID uint, leg string, started bool) {
-	sound := soundRecordingStopped
+	sound := RecordingStoppedPrompt
 	if started {
-		sound = soundRecordingStarted
+		sound = RecordingStartedPrompt
 	}
 	info := GetLegInfo(m, leg)
 	sound = models.PromptFile(tenantID, models.ExtensionLanguage(db, tenantID, info.Extension()), sound)
@@ -259,9 +259,9 @@ func AnnounceRecordingTo(db *gorm.DB, m apiCaller, tenantID uint, peer string, s
 	if peer == "" || !models.AnnounceRecordings(db, tenantID) {
 		return
 	}
-	sound := soundRecordingStopped
+	sound := RecordingStoppedPrompt
 	if started {
-		sound = soundRecordingStarted
+		sound = RecordingStartedPrompt
 	}
 	if out, err := m.API(fmt.Sprintf("uuid_broadcast %s %s aleg", peer, sound)); err != nil || strings.HasPrefix(out, "-ERR") {
 		log.WithFields(log.Fields{"leg": peer, "reply": strings.TrimSpace(out)}).Warn("Recording on demand: couldn't tell the other side")

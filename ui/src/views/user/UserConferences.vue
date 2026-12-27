@@ -95,7 +95,7 @@
           <span class="mono">{{ value }}</span>
         </template>
         <template #participants="{ value }">
-          <span class="participant-badge">{{ value }} people</span>
+          <span class="participant-badge">{{ value === 1 ? '1 person' : `${value} people` }}</span>
         </template>
         <template #actions="{ row }">
           <!-- Recording playback hidden: no streaming endpoint for conference recordings. -->
@@ -145,7 +145,11 @@
             <div class="checkbox-group">
               <label class="checkbox-row">
                 <input type="checkbox" v-model="newRoom.announceJoin">
-                <span>Announce when participants join/leave</span>
+                <span>Tell callers how many people are in the room</span>
+              </label>
+              <label class="checkbox-row">
+                <input type="checkbox" v-model="newRoom.joinTones">
+                <span>Play a tone when someone joins or leaves</span>
               </label>
               <label class="checkbox-row">
                 <input type="checkbox" v-model="newRoom.muteOnEntry">
@@ -222,8 +226,8 @@
                 <span class="participant-number">{{ p.caller_id_number || p.uuid }}</span>
               </div>
               <div class="participant-meta">
-                <span class="participant-time">{{ formatJoinTime(p.join_time) }}</span>
-                <span class="participant-status" :class="{ muted: p.muted }">{{ p.muted ? 'Muted' : 'Active' }}</span>
+                <span class="participant-time">{{ formatJoinTime(p.join_time) }} to {{ p.leave_time ? formatJoinTime(p.leave_time) : 'now' }}</span>
+                <span v-if="p.moderator" class="participant-status">Moderator</span>
               </div>
             </div>
           </div>
@@ -243,6 +247,7 @@ import {
 } from 'lucide-vue-next'
 import DataTable from '../../components/common/DataTable.vue'
 import { conferencesAPI } from '../../services/api'
+import { clock } from '@/composables/useLiveConferences'
 
 const router = useRouter()
 const toast = inject('toast')
@@ -258,7 +263,7 @@ const sessionDetailsLoading = ref(false)
 const sessionParticipants = ref([])
 const selectedSession = ref(null)
 
-const blankRoom = () => ({ name: '', extension: '', pin: '', maxParticipants: '25', announceJoin: true, muteOnEntry: false })
+const blankRoom = () => ({ name: '', extension: '', pin: '', maxParticipants: '25', announceJoin: true, joinTones: true, muteOnEntry: false })
 const newRoom = ref(blankRoom())
 const saving = ref(false)
 
@@ -275,8 +280,8 @@ const historyColumns = [
   { key: 'date', label: 'Date', width: '120px' },
   { key: 'name', label: 'Conference' },
   { key: 'duration', label: 'Duration', width: '100px' },
-  { key: 'participants', label: 'Participants', width: '120px' },
-  { key: 'recording', label: 'Recording', width: '100px' }
+  { key: 'participants', label: 'Most at once', width: '120px' },
+  { key: 'recording', label: 'Recorded', width: '100px' }
 ]
 
 const meetingHistory = ref([])
@@ -297,6 +302,7 @@ const loadConferences = async () => {
       duration: '',
       maxParticipants: c.max_members || 0,
       announceJoin: c.announce_count !== false,
+      joinTones: !!c.join_tones,
       muteOnEntry: !!c.mute_on_join,
       owned: !!c.owned,
       dialIn: c.dial_in || []
@@ -307,11 +313,11 @@ const loadConferences = async () => {
       const liveRes = await conferencesAPI.listLive()
       const liveData = liveRes.data || []
       for (const live of liveData) {
-        // Live rooms are named "<tenant domain>-<extension>".
-        const match = conferences.value.find(c => c.extension && live.name?.endsWith(`-${c.extension}`))
+        const match = conferences.value.find(c => c.id === live.conference_id)
         if (match) {
           match.status = 'active'
           match.participants = live.member_count || 0
+          match.duration = clock(live.run_time_seconds)
         }
       }
     } catch { /* live data optional */ }
@@ -322,21 +328,16 @@ const loadConferences = async () => {
 }
 
 const loadHistory = async () => {
-  // Try to load session history for the first conference 
-  // If there are conferences, get sessions from the first one as an example
   try {
-    if (conferences.value.length > 0) {
-      const res = await conferencesAPI.getSessions(conferences.value[0].id)
-      const sessions = res.data || []
-      meetingHistory.value = sessions.map(s => ({
-        id: s.id,
-        date: new Date(s.start_time || s.created_at).toLocaleDateString(),
-        name: s.conference_name || 'Conference',
-        duration: s.duration || '00:00:00',
-        participants: s.participant_count || 0,
-        recording: !!s.recording_path
-      }))
-    }
+    const res = await conferencesAPI.getSessions('all')
+    meetingHistory.value = (res.data || []).map(s => ({
+      id: s.id,
+      date: new Date(s.start_time).toLocaleDateString(),
+      name: s.title || 'Deleted room',
+      duration: clock(s.seconds),
+      participants: s.max_members,
+      recording: s.recording ? 'Yes' : 'No'
+    }))
   } catch { /* sessions optional */ }
 }
 
@@ -362,6 +363,7 @@ const editConference = (conf) => {
     pin: conf.pin,
     maxParticipants: String(conf.maxParticipants || 0),
     announceJoin: conf.announceJoin !== false,
+    joinTones: !!conf.joinTones,
     muteOnEntry: conf.muteOnEntry || false
   }
   showCreateModal.value = true
@@ -406,6 +408,7 @@ const roomBody = () => ({
   pin: String(newRoom.value.pin || '').trim(),
   max_members: parseInt(newRoom.value.maxParticipants) || 0,
   announce_count: newRoom.value.announceJoin,
+  join_tones: newRoom.value.joinTones,
   mute_on_join: newRoom.value.muteOnEntry
 })
 

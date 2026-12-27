@@ -70,7 +70,6 @@ func newLimitsFixture(t *testing.T) *limitsFixture {
 
 	h := &Handler{DB: db}
 	fh := &FaxHandler{Handler: h}
-	ch := &ConferenceHandler{DB: db}
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
 		tid, _ := strconv.Atoi(c.Get("X-Test-Tenant"))
@@ -86,7 +85,6 @@ func newLimitsFixture(t *testing.T) *limitsFixture {
 	app.Post("/ring-groups", h.CreateRingGroup)
 	app.Post("/ivr", h.CreateIVRMenu)
 	app.Post("/conferences", h.CreateConference)
-	app.Post("/conference-rooms", ch.CreateConference)
 	app.Post("/fax", fh.CreateFaxBox)
 	app.Post("/users", h.CreateUser)
 	app.Get("/usage", h.GetTenantUsage)
@@ -151,8 +149,7 @@ var limitCases = []limitCase{
 	{models.LimitQueues, "/queues", `{"name":"Support"}`, &models.Queue{}},
 	{models.LimitRingGroups, "/ring-groups", `{"name":"Sales"}`, &models.RingGroup{}},
 	{models.LimitIVRMenus, "/ivr", `{"name":"Main"}`, &models.IVRMenu{}},
-	{models.LimitConferences, "/conferences", `{"name":"Room"}`, &models.Conference{}},
-	{models.LimitConferences, "/conference-rooms", `{"name":"Room"}`, &models.Conference{}},
+	{models.LimitConferences, "/conferences", `{"name":"Room","extension":"700"}`, &models.Conference{}},
 	{models.LimitFaxServers, "/fax", `{"name":"Fax","did":"5550001"}`, &models.FaxBox{}},
 	{models.LimitUsers, "/users", `{"username":"bob","email":"bob@x.test","password":"password123","role":"user"}`, &models.User{}},
 }

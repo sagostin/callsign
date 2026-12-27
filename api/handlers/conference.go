@@ -3,7 +3,9 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/esl"
 	"callsign/services/esl/modules/conference"
+	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -28,107 +30,58 @@ func NewConferenceHandler(db *gorm.DB, svc *conference.Service) *ConferenceHandl
 	}
 }
 
-// ListConferences returns all conference rooms for a tenant
-func (h *ConferenceHandler) ListConferences(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
-	var conferences []models.Conference
-	h.DB.Where("tenant_id = ? AND enabled = ?", tenantID, true).Find(&conferences)
-
-	return c.JSON(conferences)
-}
-
-// GetConference returns a specific conference
-func (h *ConferenceHandler) GetConference(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
-
-	var conf models.Conference
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).
-		Preload("Members").First(&conf).Error; err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conference not found"})
-	}
-
-	return c.JSON(conf)
-}
-
-// CreateConference creates a new conference room
-func (h *ConferenceHandler) CreateConference(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
-	var conf models.Conference
-	if err := c.BodyParser(&conf); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	conf.TenantID = tenantID
-	if resp, blocked := enforceLimit(c, h.DB, tenantID, models.LimitConferences, 1); blocked {
-		return resp
-	}
-	if err := h.DB.Create(&conf).Error; err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	return c.Status(http.StatusCreated).JSON(conf)
-}
-
-// UpdateConference updates a conference room
-func (h *ConferenceHandler) UpdateConference(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
-
-	var conf models.Conference
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&conf).Error; err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conference not found"})
-	}
-
-	if err := bindRecord(c, &conf); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	conf.TenantID = tenantID
-	h.DB.Save(&conf)
-	return c.JSON(conf)
-}
-
-// DeleteConference deletes a conference room
-func (h *ConferenceHandler) DeleteConference(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
-
-	result := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).Delete(&models.Conference{})
-	if result.RowsAffected == 0 {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conference not found"})
-	}
-
-	c.Status(http.StatusNoContent)
-	return nil
-}
-
 // ========== Live Conference Control ==========
 
 var liveConfNameRe = regexp.MustCompile(`^[A-Za-z0-9._\-]+(@[A-Za-z0-9._\-]+)?$`)
 
-// liveConferencePrefix is the conference-name prefix the caller's tenant
-// owns: conferences are named "<tenant domain>-<number>". all is true for a
-// system admin who has not picked a tenant.
-func (h *ConferenceHandler) liveConferencePrefix(c *fiber.Ctx) (prefix string, all bool) {
+// liveRooms finds which of the caller's tenant's rooms a live conference is.
+// A tenant's are named "<tenant domain>-<number>". all is true for a system
+// admin who has not picked a tenant.
+type liveRooms struct {
+	all    bool
+	prefix string
+	rooms  map[string]models.Conference // by number
+}
+
+func (h *ConferenceHandler) liveRooms(c *fiber.Ctx) liveRooms {
 	tenantID := middleware.GetTenantID(c)
-	if middleware.GetRole(c) == models.RoleSystemAdmin && tenantID == 0 {
-		return "", true
+	if tenantID == 0 {
+		return liveRooms{all: middleware.GetRole(c) == models.RoleSystemAdmin}
 	}
 	var t models.Tenant
-	if tenantID == 0 || h.DB.Select("domain").First(&t, tenantID).Error != nil || t.Domain == "" {
-		return "\x00no-tenant", false
+	if h.DB.Select("domain").First(&t, tenantID).Error != nil || t.Domain == "" {
+		return liveRooms{}
 	}
-	return t.Domain + "-", false
+	l := liveRooms{prefix: t.Domain + "-", rooms: map[string]models.Conference{}}
+	var confs []models.Conference
+	// A room deleted while in use still belongs to the tenant. The one in
+	// use now, if the number was used again, comes last.
+	h.DB.Unscoped().Select("id", "name", "extension").Where("tenant_id = ?", tenantID).
+		Order("deleted_at IS NULL, id").Find(&confs)
+	for _, conf := range confs {
+		l.rooms[conf.Extension] = conf
+	}
+	return l
+}
+
+func (l liveRooms) find(name string) (models.Conference, bool) {
+	name, _, _ = strings.Cut(name, "@")
+	number, ok := strings.CutPrefix(name, l.prefix)
+	if l.prefix == "" || !ok {
+		return models.Conference{}, l.all
+	}
+	conf, ok := l.rooms[number]
+	return conf, ok
 }
 
 // LiveGuard checks the :name of a live-conference route before it reaches
 // an ESL "conference <name> ..." command: the name must be one token (so it
-// can't add arguments) and belong to the caller's tenant.
+// can't add arguments) and one of the caller's tenant's rooms.
 func (h *ConferenceHandler) LiveGuard() fiber.Handler {
 	return func(c *fiber.Ctx) error {
+		if h.Service == nil {
+			return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Conference service not available"})
+		}
 		name := c.Params("name")
 		if name == "" {
 			return c.Next()
@@ -136,7 +89,7 @@ func (h *ConferenceHandler) LiveGuard() fiber.Handler {
 		if !liveConfNameRe.MatchString(name) {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid conference name"})
 		}
-		if prefix, all := h.liveConferencePrefix(c); !all && !strings.HasPrefix(name, prefix) {
+		if _, ok := h.liveRooms(c).find(name); !ok {
 			return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conference not found"})
 		}
 		return c.Next()
@@ -145,194 +98,93 @@ func (h *ConferenceHandler) LiveGuard() fiber.Handler {
 
 // ListLiveConferences returns active conferences from FreeSWITCH
 func (h *ConferenceHandler) ListLiveConferences(c *fiber.Ctx) error {
-	if h.Service == nil {
-		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Conference service not available"})
-	}
-
-	conferences, err := h.Service.ListLive()
+	live, err := h.Service.ListLive()
 	if err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
-
-	if prefix, all := h.liveConferencePrefix(c); !all {
-		mine := conferences[:0]
-		for _, conf := range conferences {
-			if strings.HasPrefix(conf.Name, prefix) {
-				mine = append(mine, conf)
-			}
+	rooms := h.liveRooms(c)
+	mine := live[:0]
+	for _, info := range live {
+		conf, ok := rooms.find(info.Name)
+		if !ok {
+			continue
 		}
-		conferences = mine
-	}
-	if !isTenantAdmin(c) {
-		// How many are in a room, not who.
-		for i := range conferences {
-			conferences[i].Members = nil
+		info.ConferenceID, info.Title, info.Extension = conf.ID, conf.Name, conf.Extension
+		if !isTenantAdmin(c) {
+			info.Members = nil // how many are in a room, not who
 		}
+		mine = append(mine, info)
 	}
-	return c.JSON(conferences)
+	return c.JSON(mine)
 }
 
 // GetLiveConference returns live conference with members
 func (h *ConferenceHandler) GetLiveConference(c *fiber.Ctx) error {
-	confName := c.Params("name")
-
-	if h.Service == nil {
-		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "Conference service not available"})
-	}
-
-	info, err := h.Service.GetLiveConference(confName)
+	info, err := h.Service.GetLiveConference(c.Params("name"))
 	if err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
+		return liveError(c, err)
 	}
-
+	conf, _ := h.liveRooms(c).find(info.Name)
+	info.ConferenceID, info.Title, info.Extension = conf.ID, conf.Name, conf.Extension
 	return c.JSON(info)
 }
 
-// MuteMember mutes a conference member
-func (h *ConferenceHandler) MuteMember(c *fiber.Ctx) error {
-	confName := c.Params("name")
-	memberID, _ := strconv.Atoi(c.Params("memberId"))
-
-	if err := h.Service.MuteMember(confName, memberID); err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+// liveError answers for a command the switch didn't carry out.
+func liveError(c *fiber.Ctx, err error) error {
+	msg, code := err.Error(), http.StatusInternalServerError
+	switch {
+	case errors.Is(err, esl.ErrRecordingOff):
+		code = http.StatusForbidden
+	case errors.Is(err, conference.ErrAlreadyRecording):
+		msg, code = "This conference is already being recorded", http.StatusConflict
+	case errors.Is(err, conference.ErrNotInUse), strings.HasSuffix(msg, "not found"):
+		msg, code = "Nobody is in this conference", http.StatusNotFound
+	case strings.HasPrefix(msg, "Non-Existant ID"): // as the switch spells it
+		msg, code = "They already left", http.StatusNotFound
 	}
-
-	return c.JSON(fiber.Map{"status": "ok", "action": "mute", "member": memberID})
+	return c.Status(code).JSON(fiber.Map{"error": msg})
 }
 
-// UnmuteMember unmutes a conference member
-func (h *ConferenceHandler) UnmuteMember(c *fiber.Ctx) error {
-	confName := c.Params("name")
-	memberID, _ := strconv.Atoi(c.Params("memberId"))
-
-	if err := h.Service.UnmuteMember(confName, memberID); err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+// onMember handles a live route that acts on one person.
+func (h *ConferenceHandler) onMember(action string, do func(*conference.Service, string, int) error) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		id, err := strconv.Atoi(c.Params("memberId"))
+		if err != nil || id <= 0 {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid member"})
+		}
+		if err := do(h.Service, c.Params("name"), id); err != nil {
+			return liveError(c, err)
+		}
+		return c.JSON(fiber.Map{"status": "ok", "action": action, "member": id})
 	}
-
-	return c.JSON(fiber.Map{"status": "ok", "action": "unmute", "member": memberID})
 }
 
-// DeafMember makes a member deaf
-func (h *ConferenceHandler) DeafMember(c *fiber.Ctx) error {
-	confName := c.Params("name")
-	memberID, _ := strconv.Atoi(c.Params("memberId"))
-
-	if err := h.Service.DeafMember(confName, memberID); err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+// onRoom handles a live route that acts on the whole room.
+func (h *ConferenceHandler) onRoom(action string, do func(*conference.Service, string) error) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		if err := do(h.Service, c.Params("name")); err != nil {
+			return liveError(c, err)
+		}
+		return c.JSON(fiber.Map{"status": "ok", "action": action, "conference": c.Params("name")})
 	}
-
-	return c.JSON(fiber.Map{"status": "ok", "action": "deaf", "member": memberID})
 }
 
-// UndeafMember removes deaf from member
-func (h *ConferenceHandler) UndeafMember(c *fiber.Ctx) error {
-	confName := c.Params("name")
-	memberID, _ := strconv.Atoi(c.Params("memberId"))
-
-	if err := h.Service.UndeafMember(confName, memberID); err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	return c.JSON(fiber.Map{"status": "ok", "action": "undeaf", "member": memberID})
-}
-
-// KickMember kicks a member from conference
-func (h *ConferenceHandler) KickMember(c *fiber.Ctx) error {
-	confName := c.Params("name")
-	memberID, _ := strconv.Atoi(c.Params("memberId"))
-
-	if err := h.Service.KickMember(confName, memberID); err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	return c.JSON(fiber.Map{"status": "ok", "action": "kick", "member": memberID})
-}
-
-// LockConference locks the conference
-func (h *ConferenceHandler) LockConference(c *fiber.Ctx) error {
-	confName := c.Params("name")
-
-	if err := h.Service.LockConference(confName); err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	return c.JSON(fiber.Map{"status": "ok", "action": "lock", "conference": confName})
-}
-
-// UnlockConference unlocks the conference
-func (h *ConferenceHandler) UnlockConference(c *fiber.Ctx) error {
-	confName := c.Params("name")
-
-	if err := h.Service.UnlockConference(confName); err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	return c.JSON(fiber.Map{"status": "ok", "action": "unlock", "conference": confName})
-}
-
-// StartRecording starts recording the conference
-func (h *ConferenceHandler) StartRecording(c *fiber.Ctx) error {
-	confName := c.Params("name")
-
-	var body struct {
-		Path string `json:"path"`
-	}
-	c.BodyParser(&body)
-
-	if body.Path == "" {
-		body.Path = "/var/lib/freeswitch/recordings/" + confName + "_" + time.Now().Format("20060102_150405") + ".wav"
-	}
-
-	if err := h.Service.StartRecording(confName, body.Path); err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	return c.JSON(fiber.Map{"status": "ok", "action": "recording_start", "path": body.Path})
-}
-
-// StopRecording stops recording
-func (h *ConferenceHandler) StopRecording(c *fiber.Ctx) error {
-	confName := c.Params("name")
-
-	if err := h.Service.StopRecording(confName); err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	return c.JSON(fiber.Map{"status": "ok", "action": "recording_stop"})
-}
-
-// MuteAll mutes all participants
-func (h *ConferenceHandler) MuteAll(c *fiber.Ctx) error {
-	confName := c.Params("name")
-
-	if err := h.Service.MuteAll(confName); err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	return c.JSON(fiber.Map{"status": "ok", "action": "mute_all"})
-}
-
-// UnmuteAll unmutes all participants
-func (h *ConferenceHandler) UnmuteAll(c *fiber.Ctx) error {
-	confName := c.Params("name")
-
-	if err := h.Service.UnmuteAll(confName); err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	return c.JSON(fiber.Map{"status": "ok", "action": "unmute_all"})
-}
-
-// SetFloor gives floor to a member
-func (h *ConferenceHandler) SetFloor(c *fiber.Ctx) error {
-	confName := c.Params("name")
-	memberID, _ := strconv.Atoi(c.Params("memberId"))
-
-	if err := h.Service.SetFloor(confName, memberID); err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	return c.JSON(fiber.Map{"status": "ok", "action": "floor", "member": memberID})
+// LiveRoutes adds the live-conference routes to a group behind LiveGuard.
+func (h *ConferenceHandler) LiveRoutes(add func(method, path string, handler fiber.Handler)) {
+	add("GET", "/", h.ListLiveConferences)
+	add("GET", "/:name", h.GetLiveConference)
+	add("POST", "/:name/mute/:memberId", h.onMember("mute", (*conference.Service).MuteMember))
+	add("POST", "/:name/unmute/:memberId", h.onMember("unmute", (*conference.Service).UnmuteMember))
+	add("POST", "/:name/deaf/:memberId", h.onMember("deaf", (*conference.Service).DeafMember))
+	add("POST", "/:name/undeaf/:memberId", h.onMember("undeaf", (*conference.Service).UndeafMember))
+	add("POST", "/:name/kick/:memberId", h.onMember("kick", (*conference.Service).KickMember))
+	add("POST", "/:name/floor/:memberId", h.onMember("floor", (*conference.Service).SetFloor))
+	add("POST", "/:name/lock", h.onRoom("lock", (*conference.Service).LockConference))
+	add("POST", "/:name/unlock", h.onRoom("unlock", (*conference.Service).UnlockConference))
+	add("POST", "/:name/record/start", h.onRoom("recording_start", (*conference.Service).StartRecording))
+	add("POST", "/:name/record/stop", h.onRoom("recording_stop", (*conference.Service).StopRecording))
+	add("POST", "/:name/mute-all", h.onRoom("mute_all", (*conference.Service).MuteAll))
+	add("POST", "/:name/unmute-all", h.onRoom("unmute_all", (*conference.Service).UnmuteAll))
 }
 
 // ========== Conference Stats ==========
@@ -389,22 +241,45 @@ func (h *ConferenceHandler) visibleSessions(c *fiber.Ctx, q *gorm.DB) *gorm.DB {
 		Where("tenant_id = ? AND caller_id_number = ?", tenantID, ext))
 }
 
-// GetConferenceSessions returns conference session history
+// conferenceSessionView is a session as the history shows it.
+type conferenceSessionView struct {
+	models.ConferenceSession
+	Title     string `json:"title"`     // the room's name now
+	Extension string `json:"extension"` // and its number
+	Seconds   int    `json:"seconds"`   // how long it lasted, or has so far
+}
+
+// GetConferenceSessions returns the last sessions of a room, or of every
+// room for "all".
 func (h *ConferenceHandler) GetConferenceSessions(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
-	confID, _ := strconv.ParseUint(c.Params("id"), 10, 64)
-
-	var sessions []models.ConferenceSession
-	query := h.DB.Where("tenant_id = ?", tenantID)
-
-	if confID > 0 {
+	// Sessions from before people were stored (no joins) say nothing.
+	query := h.DB.Where("tenant_id = ? AND total_joins > 0", tenantID)
+	if id := c.Params("id"); id != "all" {
+		confID, err := strconv.ParseUint(id, 10, 32)
+		if err != nil {
+			return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Conference not found"})
+		}
 		query = query.Where("conference_id = ?", confID)
 	}
 
-	query = h.visibleSessions(c, query)
-
-	query.Order("start_time DESC").Limit(50).Find(&sessions)
-	return c.JSON(sessions)
+	var sessions []models.ConferenceSession
+	if err := h.visibleSessions(c, query).Order("start_time DESC").Limit(50).Find(&sessions).Error; err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch the history"})
+	}
+	var confs []models.Conference
+	h.DB.Unscoped().Select("id", "name", "extension").Where("tenant_id = ?", tenantID).Find(&confs)
+	rooms := map[uint]models.Conference{}
+	for _, conf := range confs {
+		rooms[conf.ID] = conf
+	}
+	out := make([]conferenceSessionView, len(sessions))
+	for i, s := range sessions {
+		s.RecordingPath = ""
+		conf := rooms[s.ConferenceID]
+		out[i] = conferenceSessionView{ConferenceSession: s, Title: conf.Name, Extension: conf.Extension, Seconds: s.Duration()}
+	}
+	return c.JSON(out)
 }
 
 // GetSessionParticipants returns participants for a session

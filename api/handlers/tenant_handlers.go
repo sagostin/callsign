@@ -2780,6 +2780,44 @@ type portalRoomInput struct {
 	MaxMembers    *int    `json:"max_members"`
 	MuteOnJoin    *bool   `json:"mute_on_join"`
 	AnnounceCount *bool   `json:"announce_count"`
+	JoinTones     *bool   `json:"join_tones"`
+}
+
+// adminRoomInput is what an administrator can set on any room.
+type adminRoomInput struct {
+	portalRoomInput
+	Enabled          *bool   `json:"enabled"`
+	WaitForModerator *bool   `json:"wait_for_moderator"`
+	RecordConference *bool   `json:"record_conference"`
+	MusicOnHold      *string `json:"music_on_hold"`
+}
+
+func (in adminRoomInput) apply(conf *models.Conference) error {
+	if in.Enabled != nil {
+		conf.Enabled = *in.Enabled
+	}
+	if in.WaitForModerator != nil {
+		conf.WaitForModerator = *in.WaitForModerator
+	}
+	if in.RecordConference != nil {
+		conf.RecordConference = *in.RecordConference
+	}
+	if in.MusicOnHold != nil {
+		conf.MusicOnHold = strings.TrimSpace(*in.MusicOnHold)
+	}
+	return in.portalRoomInput.apply(conf)
+}
+
+// roomInput is the caller's kind of input, read from the request.
+func roomInput(c *fiber.Ctx) (interface {
+	apply(*models.Conference) error
+}, error) {
+	if isTenantAdmin(c) {
+		var in adminRoomInput
+		return &in, c.BodyParser(&in)
+	}
+	var in portalRoomInput
+	return &in, c.BodyParser(&in)
 }
 
 var (
@@ -2789,6 +2827,7 @@ var (
 
 // apply copies the set fields onto conf, checking them.
 func (in portalRoomInput) apply(conf *models.Conference) error {
+	savedExt := conf.Extension
 	if in.Name != nil {
 		conf.Name = strings.TrimSpace(*in.Name)
 	}
@@ -2810,17 +2849,26 @@ func (in portalRoomInput) apply(conf *models.Conference) error {
 	if in.AnnounceCount != nil {
 		conf.AnnounceCount = *in.AnnounceCount
 	}
+	if in.JoinTones != nil {
+		conf.JoinTones = *in.JoinTones
+	}
 	switch {
 	case conf.Name == "":
 		return fmt.Errorf("name is required")
 	case len(conf.Name) > 100:
 		return fmt.Errorf("name is too long")
-	case !conferenceExtRe.MatchString(conf.Extension):
+	// One saved earlier is accepted unchanged, so an old room can still be
+	// edited.
+	case !conferenceExtRe.MatchString(conf.Extension) && (conf.Extension == "" || conf.Extension != savedExt):
 		return fmt.Errorf("extension must be 2 to 10 digits")
 	case !conferencePINRe.MatchString(conf.PIN) || !conferencePINRe.MatchString(conf.ModeratorPIN):
 		return fmt.Errorf("PINs are up to 12 digits")
 	case conf.MaxMembers < 0 || conf.MaxMembers > 500:
 		return fmt.Errorf("max_members must be 0 (no limit) to 500")
+	case conf.PIN != "" && conf.PIN == conf.ModeratorPIN:
+		return fmt.Errorf("the moderator PIN must differ from the PIN")
+	case conf.WaitForModerator && conf.ModeratorPIN == "":
+		return fmt.Errorf("waiting for a moderator needs a moderator PIN")
 	}
 	return nil
 }
@@ -2851,26 +2899,22 @@ func (h *Handler) CreateConference(c *fiber.Ctx) error {
 	}
 
 	tenantID := middleware.GetTenantID(c)
-	var conf models.Conference
-	if isTenantAdmin(c) {
-		if err := c.BodyParser(&conf); err != nil {
-			h.logWarn("API", "CreateConference: Invalid request payload", h.reqFields(c, nil))
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
-		}
-	} else {
-		// A plain user makes a room of their own, with the room settings only.
+	conf := models.Conference{Enabled: true, AnnounceCount: true}
+	if !isTenantAdmin(c) {
+		// A plain user makes a room of their own.
 		me := h.callerExtensionID(c, tenantID)
 		if me == 0 {
 			return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Only users with an extension can make rooms"})
 		}
-		var in portalRoomInput
-		if err := c.BodyParser(&in); err != nil {
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
-		}
-		conf = models.Conference{Enabled: true, AnnounceCount: true, OwnerExtensionID: &me}
-		if err := in.apply(&conf); err != nil {
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
-		}
+		conf.OwnerExtensionID = &me
+	}
+	in, err := roomInput(c)
+	if err != nil {
+		h.logWarn("API", "CreateConference: Invalid request payload", h.reqFields(c, nil))
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+	if err := in.apply(&conf); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
 	conf.TenantID = tenantID
@@ -2881,7 +2925,16 @@ func (h *Handler) CreateConference(c *fiber.Ctx) error {
 		return resp
 	}
 
-	if err := h.DB.Create(&conf).Error; err != nil {
+	// GORM inserts the column default for a false enabled or announce_count,
+	// so save what was asked for after the insert.
+	want := conf
+	if err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&conf).Error; err != nil {
+			return err
+		}
+		conf.Enabled, conf.AnnounceCount = want.Enabled, want.AnnounceCount
+		return tx.Model(&conf).Select("enabled", "announce_count").Updates(&conf).Error
+	}); err != nil {
 		h.logError("API", "CreateConference: Failed to create conference", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create conference"})
 	}
@@ -2921,21 +2974,13 @@ func (h *Handler) UpdateConference(c *fiber.Ctx) error {
 	}
 
 	beforeExt, wasEnabled := conf.Extension, conf.Enabled
-	if isTenantAdmin(c) {
-		owner := conf.OwnerExtensionID
-		if err := bindRecord(c, &conf); err != nil {
-			h.logWarn("API", "UpdateConference: Invalid request payload", h.reqFields(c, nil))
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
-		}
-		conf.OwnerExtensionID = owner
-	} else {
-		var in portalRoomInput
-		if err := c.BodyParser(&in); err != nil {
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
-		}
-		if err := in.apply(&conf); err != nil {
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
-		}
+	in, err := roomInput(c)
+	if err != nil {
+		h.logWarn("API", "UpdateConference: Invalid request payload", h.reqFields(c, nil))
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+	if err := in.apply(&conf); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 	if resp, blocked := h.rejectChangedNumbers(c, conf.TenantID, models.NumberKindConference, conf.ID,
 		[]string{beforeExt}, []string{conf.Extension}, wasEnabled, conf.Enabled); blocked {
