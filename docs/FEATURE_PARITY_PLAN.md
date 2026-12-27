@@ -31,7 +31,7 @@ Consequences you can hit today:
   - `*99<mailbox>` deposit is generated unconditionally for every tenant (`handlers/freeswitch/dialplan.go:557`), and is hard-coded in 4 places (`dialplan.go:208, 746`, `configuration.go:261`, `esl/modules/ivr/service.go:753`).
   - Call control still falls back to voicemail on no-answer/busy (6 sites in `callcontrol/service.go`).
   - "Voicemail" is still offered as a destination in IVRs, time conditions, inbound routes and ring groups.
-- **Codes that make no sense when dialled.** `*1`/`*2` (blind/attended transfer) and `*82`/`*83` (record on/off) are *in-call* actions, but they are seeded as dialable codes. `*1`/`*2` have no `TransferDest`, so dialling them answers and hangs up (`featurecodes/custom.go:13`). There is no `bind_meta_app` / `bind_digit_action` anywhere, so no in-call DTMF features exist at all. *(`*1`/`*2` fixed 2026-12-25; see section 7, step 3.)*
+- **Codes that make no sense when dialled.** `*1`/`*2` (blind/attended transfer) and `*82`/`*83` (record on/off) are *in-call* actions, but they are seeded as dialable codes. `*1`/`*2` have no `TransferDest`, so dialling them answers and hangs up (`featurecodes/custom.go:13`). There is no `bind_meta_app` / `bind_digit_action` anywhere, so no in-call DTMF features exist at all. *(`*1`/`*2` fixed 2026-12-25; see section 7, step 3. `*3` records a call in progress since 2026-12-26; `*82`/`*83` stay dialled codes for automatic recording.)*
 - ✔ **`*67` was "Toggle Call Flow".** In North America `*67` is the caller-ID privacy code users expect. Fixed 2026-12-22: call flows switch on `*28`, and `*67` hides caller ID.
 - **Settings have no inheritance.** `Tenant.Settings` is an untyped JSONB blob. There is no FusionPBX-style *Default → Domain → User* settings layer, so "what does this tenant get by default" is answered by seed code, not data.
 
@@ -121,7 +121,7 @@ The `*97`/`*98` question becomes a visible choice: both are "Check voicemail", w
 | `pickup` + `directed`/`group`, `Code=="*8"` | `pickup.group`, `pickup.directed` (capture = extension) |
 | `park_slot` + slot in `ActionData` or capture | `park.to_slot` (capture = slot) / `park.retrieve` |
 | `transfer` (`*1`/`*2`) | `transfer.blind`, `transfer.attended` — **Kind: in_call** (bound with `bind_digit_action`, not dialable) |
-| `record` (`*82`/`*83`) | `recording.toggle` — **Kind: in_call** |
+| `record` (`*82`/`*83`) | `recording.set` (dialled: automatic recording on or off); `recording.call` (`*3`) — **Kind: in_call** |
 | `custom` + `a|b|c` | `custom.dialplan` — list of (app, arg) rows validated by `dialplan_guard.go`'s allowlist |
 
 Data model changes:
@@ -232,7 +232,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Device line keys / BLF keys | Lines & Keys editor | ✅ | BLF keys watch an extension, a park slot, DND, forward or a call flow, and the lamps follow (step 8). Per-profile keys are still missing |
 | Softphone / apps per extension | `softphone` module + extension switch | ✅ | Built (2.5): apps ring with the extension, can be turned off per extension or tenant |
 | Contacts / phonebook | Contacts | ✅ | Lookup by phone number works (2026-12-24) |
-| WebRTC softphone | Softphone | 🟡 | Live recording control exists. Attended transfers place a second call, then join the two (2026-12-25) |
+| WebRTC softphone | Softphone | 🟡 | Records a call in progress, and its keypad works during a call (2026-12-26; before, the button did nothing and the switch ignored the keys). Attended transfers place a second call, then join the two (2026-12-25) |
 | Firmware | FirmwareUpdates | ✅ | Uploaded in pieces, tried on one phone, then used for every phone of its models; phones are told and fetch it themselves. Built-in templates for Yealink, Grandstream, Cisco SPA504G and Snom D785. Not Poly, Cisco 8841, Fanvil or Snom 7xx. Checked with a stand-in phone, not real ones |
 
 ### System and administration
@@ -277,7 +277,7 @@ Status here is from a quick code search, so treat "?" as *verify*:
 | Video conferencing | ❌ | Audio conferences only (mod_conference can do video; needs a WebRTC UI) |
 | SAML/OIDC SSO, 2FA | ✅ | Built 2026-12-25 (`SIGN_IN_SECURITY_DESIGN.md` S1–S5): revocable sessions, authenticator codes with recovery codes, requiring them, OIDC single sign-on for admins (Entra ID, Google, Okta, any provider) and SSO only with emergency access admins. Not yet: SAML, passkeys, SSO for the phone portal |
 | Call transcription, AI call summaries | 🟡 | Speech provider profiles, voicemail and call recording transcription, language model profiles (Anthropic and OpenAI-compatible chat, with a Test), and AI summaries of voicemail and recordings (automatic or on demand, in the email, portal, player, API and `*.summarized` events) are built (T1–T5), with tenant and system summary templates (instructions, typed fields, language, versions, a preview) and an "outside AI providers" switch that keeps a tenant's calls on on-prem providers (T5b). Tenants can bring their own speech and language model accounts (plan switch, not counted in quotas, optional fallback to the system's, egress-guarded) (step 7). Next: system profile sharing. Live transcription is blocked on the separate FreeSWITCH streaming module (`SPEECH_PROVIDERS_DESIGN.md` §9 step 9). Designed: automatic or on-demand transcription and summaries for voicemail and recordings, language model profiles (Anthropic and OpenAI-compatible chat, so self-hosted models work too), templates with tenant fields, then live (`SPEECH_PROVIDERS_DESIGN.md` §10–11) |
-| Record on demand during a call | ❌ | The `record` feature code only toggles automatic recording for future calls. The operator panel's record button already records a call in progress. Needs an in-call key sequence (`*1`/`*2` now work this way, so a third code can reuse `models.InCallVars`) and `POST /v1/calls/{uuid}/record` (`SPEECH_PROVIDERS_DESIGN.md` §10.3) |
+| Record on demand during a call | ✅ | An extension presses `*3` during a call to record it and `*3` again to stop (2026-12-26). The softphone's Record button and `POST` / `DELETE /v1/calls/{id}/record` (scope `calls:record`) do the same. The other person hears "recording started" too, unless the tenant turns that off. A recording ends when whoever started it leaves the call, and none of these can stop an automatic recording. Checked live with test phones, not a carrier. No pause for card numbers yet |
 | Screen pops to CRM | ❌ ⏸ | **Deferred (2026-12-25): not a priority now; the softphone, user sign-in, contacts and calling are checked end to end first.** The bell's notification socket isn't connected, and the server never sends its call, voicemail or alert notifications (the senders exist, unused); pop = caller lookup + event to the portal/softphone; external CRMs via `call.*` events |
 | Microsoft Teams integration, Outlook presence | ❌ | Later |
 | Per-user caller ID, caller ID by code/prefix | 🟡 | Outbound caller ID per extension exists; no prefix/code-based selection (a natural typed feature code: `outbound_cid.select`) |
@@ -498,6 +498,11 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >
    > **Left open:**
    > - **In-call codes built (2026-12-25):** during a call an extension presses `*1`, a number and `#` to send the other person there, or `*2` to speak to that number first; hanging up joins the two, `#` goes back. A tenant can change either code or turn it off, and a profile can turn it off for its extensions.
+   > - **Record code built (2026-12-26):** `*3` during a call records it, and `*3` again stops. One service (`esl.StartRecording`) is behind the code, the softphone's Record button and `POST` / `DELETE /v1/calls/{id}/record`.
+   >   - Checked with test phones: either side pressing it, an outside caller, a queue agent, hangup and `*1` while recording, a call already recorded automatically, and the module off. Each file had the caller on the left and the other side on the right.
+   >   - Checked in a browser: the Record button and the keypad. The keypad had never worked during a call: it sent digits as SIP INFO, which the switch ignores. It now sends them in the audio stream.
+   >   - With "Tell the other person" off, they still hear about a second of hold music while the presser's prompt plays; FreeSWITCH does that for every in-call code.
+   >   - Not checked: a real carrier.
    >   - **Who can use them:** the directory binds the codes (`bind_digit_action`) on the calls an extension places and on the legs that ring it, never on an outside caller's leg. Other keys still reach the other side.
    >   - **Rules:** the number runs through the tenant's dialplan with the toll classes of the extension that transfers.
    >   - **How:** the key press runs the code's dialplan extension with a socket that isn't `async`; the second call is an `att_xfer` that runs after the socket closes. Modules no longer send `event-lock` for the applications that connect a call, which held the codes back until it ended.

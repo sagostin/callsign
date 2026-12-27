@@ -44,7 +44,8 @@ type recordingRequest struct {
 // planRecording decides whether the call is recorded and, if so, stores its
 // CallRecording row and returns it. It returns nil when the call isn't
 // recorded, or already has a recording (a transferred call bridged again
-// keeps the recording it has).
+// keeps the recording it has). One made on demand doesn't count: it only has
+// part of the call.
 func planRecording(db *gorm.DB, r recordingRequest) (*models.CallRecording, error) {
 	if r.CallUUID == "" {
 		return nil, nil
@@ -56,7 +57,7 @@ func planRecording(db *gorm.DB, r recordingRequest) (*models.CallRecording, erro
 		return nil, nil
 	}
 	var existing int64
-	if err := db.Model(&models.CallRecording{}).Where("call_uuid = ?", r.CallUUID).Count(&existing).Error; err != nil {
+	if err := db.Model(&models.CallRecording{}).Where("call_uuid = ? AND trigger <> ?", r.CallUUID, models.RecordingOnDemand).Count(&existing).Error; err != nil {
 		return nil, err
 	}
 	if existing > 0 {
@@ -86,6 +87,7 @@ func planRecording(db *gorm.DB, r recordingRequest) (*models.CallRecording, erro
 		StorageType:   "local",
 		RetentionDays: retention,
 		ExpiresAt:     now.AddDate(0, 0, retention),
+		Trigger:       models.RecordingAutomatic,
 		Notes:         "auto",
 	}
 	// The extension whose setting asked for the recording; the callee wins.

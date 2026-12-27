@@ -136,6 +136,7 @@ const (
 	SetVMSkipInstruction = "skip_instructions"
 	SetVMPinFromOwn      = "pin_from_own_endpoint"
 	SetCHRingTimeout     = "ring_timeout"
+	SetRCAnnounce        = "announce_on_demand"
 
 	SetTRVoicemailMode   = "voicemail_mode"
 	SetTREmailWaitSecs   = "email_wait_secs"
@@ -214,6 +215,9 @@ var settingRegistry = []SettingDef{
 		Help: "Attach the audio file to the email.", Type: SettingBool, Default: true, Lowest: SettingScopeExtension},
 	{Module: ModuleVoicemail, Key: SetVMDeleteAfterMail, Group: "Email", Label: "Delete after emailing",
 		Help: "Remove the message from the mailbox once the email with the recording is sent.", Type: SettingBool, Default: false, Lowest: SettingScopeTenant},
+	{Module: ModuleRecording, Key: SetRCAnnounce, Group: "During a call", Label: "Tell the other person",
+		Help: "When someone starts or stops recording during a call, the other person hears \"recording started\" or \"recording stopped\" too. With this off they still get a second of hold music when the code is pressed. Many places require everyone on a call to know it's recorded.",
+		Type: SettingBool, Default: true, Lowest: SettingScopeTenant},
 	{Module: ModuleTranscription, Key: SetTRVoicemailMode, Group: "Voicemail", Label: "Transcribe voicemail",
 		Help: "Every message as it arrives, only when someone presses Transcribe (or asks through the API), or never.",
 		Type: SettingChoice, Default: TranscribeAutomatic, Options: transcribeModes, Lowest: SettingScopeTenant},
@@ -680,6 +684,12 @@ func settingBool(l *SettingLayers, m ModuleKey, key string) bool {
 	d, _ := LookupSetting(m, key)
 	v, _ := l.Resolve(d, d.Lowest).Value.(bool)
 	return v
+}
+
+// AnnounceRecordings reports whether the other side of a call is told when
+// someone starts or stops recording it.
+func AnnounceRecordings(db *gorm.DB, tenantID uint) bool {
+	return settingBool(tenantLayers(db, tenantID), ModuleRecording, SetRCAnnounce)
 }
 
 func tenantLayers(db *gorm.DB, tenantID uint) *SettingLayers {

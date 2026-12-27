@@ -6,6 +6,7 @@ import (
 	"callsign/middleware"
 	"callsign/models"
 	"callsign/services/callrequest"
+	"callsign/services/esl"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
@@ -84,4 +85,67 @@ func (h *Handler) V1GetCall(c *fiber.Ctx) error {
 		return middleware.Problem(c, 404, "not_found", "No such call")
 	}
 	return c.JSON(cr)
+}
+
+// v1LiveCall checks that the request's key may act on the live call id (the
+// call_id of call events): it must be the tenant's, and with a key limited by
+// extension tags, one of its two sides an extension the key may act on.
+func (h *Handler) v1LiveCall(c *fiber.Ctx) (leg, domain string, err error) {
+	leg = c.Params("id")
+	tenantID := middleware.GetTenantID(c)
+	domain = h.tenantDomain(tenantID)
+	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
+		return "", "", problem(c, 503, "phone_system_unavailable", "The phone system isn't reachable right now")
+	}
+	if h.checkChannel(liveScope{tenantID: tenantID, domain: domain}, leg) != nil {
+		return "", "", problem(c, 404, "not_found", "No such call is going on")
+	}
+	if keyExtensionTags(c) == nil {
+		return leg, domain, nil
+	}
+	info := esl.GetLegInfo(h.ESLManager, leg)
+	for _, i := range []esl.LegInfo{info, esl.GetLegInfo(h.ESLManager, info.Peer())} {
+		var ext models.Extension
+		if n := i.Extension(); n != "" && h.DB.Where("tenant_id = ? AND extension = ?", tenantID, n).First(&ext).Error == nil && keyAllowsExtension(c, &ext) {
+			return leg, domain, nil
+		}
+	}
+	return "", "", problem(c, 403, "out_of_scope", "This key may not act on this call's extensions")
+}
+
+// V1StartRecording: POST /v1/calls/:id/record.
+func (h *Handler) V1StartRecording(c *fiber.Ctx) error {
+	leg, domain, err := h.v1LiveCall(c)
+	if err != nil {
+		return done(err)
+	}
+	rec, _, err := h.startRecording(middleware.GetTenantID(c), domain, leg)
+	if err != nil {
+		status, code := recordingFailed(err)
+		if code == "recording_failed" {
+			return middleware.Problem(c, status, code, "The recording couldn't be started")
+		}
+		return middleware.Problem(c, status, code, err.Error())
+	}
+	return c.JSON(fiber.Map{"call_id": leg, "recording": true, "recording_id": rec.UUID})
+}
+
+// V1StopRecording: DELETE /v1/calls/:id/record. A recording belongs to one
+// side of the call, for the API the side that placed it: this stops what the
+// API or that side started, not an automatic recording or the called side's.
+func (h *Handler) V1StopRecording(c *fiber.Ctx) error {
+	leg, _, err := h.v1LiveCall(c)
+	if err != nil {
+		return done(err)
+	}
+	tenantID := middleware.GetTenantID(c)
+	n, err := esl.StopRecording(h.DB, h.ESLManager, tenantID, leg)
+	if err != nil {
+		return middleware.Problem(c, 502, "recording_failed", "The recording couldn't be stopped")
+	}
+	if n == 0 {
+		return middleware.Problem(c, 409, "not_recording", "There's no recording to stop: automatic recordings, and ones the called person started, carry on")
+	}
+	esl.AnnounceRecording(h.DB, h.ESLManager, tenantID, leg, false)
+	return c.JSON(fiber.Map{"call_id": leg, "recording": false})
 }

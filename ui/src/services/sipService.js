@@ -981,16 +981,14 @@ export function useSipService() {
     const target = consultSession || session
     if (!target || target.state !== SessionState.Established) return false
 
-    console.log('[SIP] DTMF:', tone)
-
     try {
-      // Use SIP INFO for DTMF (more reliable than RFC 2833 in WebRTC)
-      const body = {
-        contentDisposition: 'render',
-        contentType: 'application/dtmf-relay',
-        content: `Signal=${tone}\r\nDuration=250`
-      }
-      target.info({ requestOptions: { body } })
+      // In the audio stream (RFC 4733), as desk phones send them: the switch
+      // ignores digits sent as SIP INFO.
+      const pc = target.sessionDescriptionHandler?.peerConnection
+      const sender = pc?.getSenders().find(s => s.dtmf?.canInsertDTMF)?.dtmf
+      if (!sender) return false
+      // insertDTMF replaces what's still waiting to be sent, so keep it.
+      sender.insertDTMF(sender.toneBuffer + tone, 160, 80)
       return true
     } catch (error) {
       console.warn('[SIP] DTMF error:', error.message)
@@ -1298,6 +1296,11 @@ export function useSipService() {
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
   }
 
+  // The SIP Call-ID of the connected call, by which the server finds it.
+  function sipCallId() {
+    return session?.dialog?.callId || ''
+  }
+
   // ============================================
   // COMPUTED / GETTERS
   // ============================================
@@ -1356,6 +1359,7 @@ export function useSipService() {
     startConsult,
     cancelConsult,
     completeConsult,
+    sipCallId,
     formatDuration
   }
 }

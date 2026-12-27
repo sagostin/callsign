@@ -66,11 +66,17 @@ func TestExtensionLeg(t *testing.T) {
 	 {"uuid":"loop","name":"loopback/1003-a","callstate":"ACTIVE","presence_id":"1001@pbx.test","created_epoch":"400"},
 	 {"uuid":"other","name":"sofia/internal/1001@y","callstate":"ACTIVE","presence_id":"1001@other.test","created_epoch":"500"},
 	 {"uuid":"r2","name":"sofia/internal/1002@x","callstate":"RINGING","presence_id":"1002@pbx.test","created_epoch":"100"},
+	 {"uuid":"web","name":"sofia/internal/web_1001_ab12","callstate":"ACTIVE","presence_id":"web_1001_ab12@pbx.test","created_epoch":"600"},
+	 {"uuid":"app","name":"sofia/internal/app_10010_ab12","callstate":"ACTIVE","presence_id":"app_10010_ab12@pbx.test","created_epoch":"700"},
+	 {"uuid":"web2","name":"sofia/internal/web_1001_ab12","callstate":"ACTIVE","presence_id":"web_1001_ab12@other.test","created_epoch":"800"},
 	 {"uuid":"gone","name":"sofia/internal/1003@x","callstate":"HANGUP","presence_id":"1003@pbx.test","created_epoch":"100"}]}`
 	for ext, want := range map[string]string{"1001": "new ACTIVE", "1002": "r2 RINGING", "1003": " ", "": " "} {
 		leg, state := ExtensionLeg(rows, ext, "pbx.test")
 		if got := leg + " " + state; got != want {
 			t.Errorf("%s: %q, want %q", ext, got, want)
 		}
+	}
+	if got := strings.Join(ExtensionLegs(rows, "1001", "pbx.test"), " "); got != "web new old" {
+		t.Errorf("with its browser: %q", got)
 	}
 }

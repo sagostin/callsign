@@ -313,8 +313,6 @@ func TestCDRCompletesCallRecordings(t *testing.T) {
 		// Answered (voicemail, IVR) but never bridged: an automatic
 		// recording waits for the bridge, so it has no audio.
 		{"answered, not bridged (auto)", withoutLines(sampleCDR, "bridge"), "auto", false},
-		// On-demand recordings only need the call answered.
-		{"answered, not bridged (on demand)", withoutLines(sampleCDR, "bridge"), "live-recording-in-progress", true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -359,9 +357,6 @@ func TestCDRCompletesCallRecordings(t *testing.T) {
 			}
 			if want := time.UnixMicro(1766300065750000); !got.EndTime.Equal(want) {
 				t.Errorf("end = %v, want %v", got.EndTime, want)
-			}
-			if c.notes == "live-recording-in-progress" && got.Notes != "completed" {
-				t.Errorf("notes = %q, want completed", got.Notes)
 			}
 
 			var untouched models.CallRecording
@@ -532,5 +527,43 @@ func TestCDRReportsEmergencyCalls(t *testing.T) {
 				t.Errorf("a call to %s wasn't reported", dest)
 			}
 		}
+	}
+}
+
+// Recordings made during a call get its call record and keep the length they
+// have; one whose end hasn't come is closed with the call. A dialplan
+// recording of the same call is still kept.
+func TestCDRLinksRecordingsOnDemand(t *testing.T) {
+	const callUUID = "3b1f6a3e-5d0c-4b8e-9d1a-2f2e6c7d8e90"
+	defer func(d time.Duration) { recordingEndGrace = d }(recordingEndGrace)
+	recordingEndGrace = 10 * time.Millisecond
+	h := newCDRTestHandler(t)
+	if err := h.DB.AutoMigrate(&models.CallRecording{}, &models.Extension{}); err != nil {
+		t.Fatal(err)
+	}
+	acme := models.Tenant{Name: "Acme", Domain: "acme.example.com"}
+	h.DB.Create(&acme)
+	done := models.CallRecording{TenantID: acme.ID, CallUUID: callUUID, LegUUID: "b", Trigger: models.RecordingOnDemand, Duration: 7, FilePath: "/r/1.wav", StartTime: time.Now().Add(-30 * time.Second)}
+	going := models.CallRecording{TenantID: acme.ID, CallUUID: "agent", LegUUID: callUUID, Trigger: models.RecordingOnDemand, InProgress: true, FilePath: "/r/2.wav", StartTime: time.Now().Add(-9 * time.Second)}
+	h.DB.Create(&done)
+	h.DB.Create(&going)
+	xml := strings.Replace(sampleCDR, "<rtp_audio_in_mos>", "<record_path>/var/lib/freeswitch/recordings/acme.example.com/x.wav</record_path><rtp_audio_in_mos>", 1)
+	if code := postCDR(t, h, "cdr="+url.QueryEscape(xml), "application/x-www-form-urlencoded"); code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	time.Sleep(200 * time.Millisecond)
+	var recs []models.CallRecording
+	h.DB.Order("id").Find(&recs)
+	if len(recs) != 3 {
+		t.Fatalf("%d recordings, want the two and the dialplan's", len(recs))
+	}
+	if recs[0].CallRecordID == 0 || recs[0].Duration != 7 {
+		t.Errorf("finished one: %+v", recs[0])
+	}
+	if recs[1].CallRecordID == 0 || recs[1].InProgress || recs[1].Duration != 9 {
+		t.Errorf("unfinished one: %+v", recs[1])
+	}
+	if recs[2].Trigger != models.RecordingAutomatic {
+		t.Errorf("dialplan's: %+v", recs[2])
 	}
 }

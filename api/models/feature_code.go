@@ -191,7 +191,7 @@ func (fc *FeatureCode) normalizeFunction() error {
 		}
 	}
 	switch fn.Key {
-	case FnTransferBlind, FnTransferAttended:
+	case FnTransferBlind, FnTransferAttended, FnRecordingCall:
 		if err := fc.checkInCall(); err != nil {
 			return err
 		}

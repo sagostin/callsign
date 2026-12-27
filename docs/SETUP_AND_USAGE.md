@@ -484,7 +484,8 @@ Feature codes are provisioned **per-tenant** — each tenant gets their own set.
 | `*67` | Transfer (blind) | Blind transfer current call |
 | `*86` | Intercom | One-way intercom to extension |
 | `*80` | Speed Dial | Dial a speed dial entry |
-| `*44` | Record Toggle | Toggle call recording on/off |
+| `*3` | Record This Call | Pressed during a call: starts recording it, and again to stop |
+| `*82` / `*83` | Automatic Recording | Turn automatic recording of your calls on / off |
 | `*51` | Queue Login | Log in to all assigned queues |
 | `*52` | Queue Logout | Log out of all queues |
 | `*99` | Conference | Join conference room |
@@ -550,7 +551,7 @@ Features:
 - Playback and download
 - Recording notes
 - Transcription (if configured)
-- Feature code toggle (`*44`) for on-demand recording
+- `*3` during a call, or Record in the softphone, records that call only. The other person hears that recording started and stopped, unless **Tell the other person** is off in Tenant Settings
 - Tenant-level recording configuration
 
 ---

@@ -113,6 +113,8 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | GET | `/api/recordings/:id/download` | Download recording |
 | PUT | `/api/recordings/:id/notes` | Update recording notes |
 | GET | `/api/recordings/:id/transcription` | Get transcription |
+| POST | `/api/live/recording/start` | Record a call in progress: `uuid`, or `sip_call_id` for your own softphone's call |
+| POST | `/api/live/recording/stop` | Stop a recording started that way or with `*3`; automatic recordings carry on |
 
 ### IVR Menus
 

@@ -118,3 +118,36 @@ func dialValue(s string) string {
 		return r
 	}, s))
 }
+
+// handleInCallRecord starts recording the call the code was pressed on, or
+// stops the recording this extension started. The keys are the same for both.
+func handleInCallRecord(ctx *ExecutionContext) {
+	if !ctx.InCall {
+		ctx.Conn.Execute("playback", promptCannotComplete, true)
+		return
+	}
+	logger := log.WithFields(log.Fields{"ext": ctx.AuthExt, "leg": ctx.UUID, "code": ctx.FeatureCode.Code})
+	m := ctx.Service.Manager()
+	n, err := esl.StopRecording(ctx.DB, m, ctx.TenantID, ctx.UUID)
+	if err != nil {
+		logger.WithError(err).Warn("In-call recording didn't stop")
+		ctx.Conn.Execute("playback", promptError, true)
+		return
+	}
+	if n > 0 {
+		esl.AnnounceRecordingTo(ctx.DB, m, ctx.TenantID, ctx.Peer, false)
+		ctx.Conn.Execute("playback", promptRecordOff, true)
+		return
+	}
+	switch _, err := esl.StartRecording(ctx.DB, m, ctx.TenantID, ctx.Domain, ctx.UUID); err {
+	case nil:
+		esl.AnnounceRecordingTo(ctx.DB, m, ctx.TenantID, ctx.Peer, true)
+		ctx.Conn.Execute("playback", promptRecordOn, true)
+	case esl.ErrAlreadyRecorded:
+		// Automatic recording has it, and this code can't stop that.
+		ctx.Conn.Execute("playback", promptRecordOn, true)
+	default:
+		logger.WithError(err).Warn("In-call recording didn't start")
+		ctx.Conn.Execute("playback", promptError, true)
+	}
+}

@@ -132,6 +132,7 @@ func (m *Manager) Start() error {
 
 	// Live call events for the tenants' integrations.
 	m.startCallEvents()
+	m.startRecordingEvents()
 
 	// Start processing events
 	m.Client.StartEventLoop()

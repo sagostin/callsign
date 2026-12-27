@@ -29,6 +29,12 @@ const (
 	TranscriptionProviderDeepgram  TranscriptionProvider = "deepgram"
 )
 
+// What started a call recording.
+const (
+	RecordingAutomatic = "automatic" // an extension's, number's or profile's setting
+	RecordingOnDemand  = "on_demand" // someone asked for it during the call
+)
+
 // CallRecording represents a call recording
 type CallRecording struct {
 	ID        uint           `json:"id" gorm:"primaryKey"`
@@ -44,6 +50,14 @@ type CallRecording struct {
 	CallRecordID uint   `json:"call_record_id" gorm:"index"`          // Reference to CDR
 	CallUUID     string `json:"call_uuid" gorm:"index;size:64"`       // FreeSWITCH call UUID
 	ConferenceID *uint  `json:"conference_id,omitempty" gorm:"index"` // If conference recording
+
+	// Trigger is what started it: RecordingAutomatic, RecordingOnDemand, or
+	// "" for recordings from before this was kept.
+	Trigger string `json:"trigger,omitempty" gorm:"size:16;default:''"`
+	// LegUUID is the leg a recording on demand belongs to, and InProgress
+	// whether it's still being made.
+	LegUUID    string `json:"-" gorm:"index;size:64"`
+	InProgress bool   `json:"in_progress,omitempty" gorm:"default:false"`
 
 	// Recording Details
 	Direction    string    `json:"direction"` // inbound, outbound, local
