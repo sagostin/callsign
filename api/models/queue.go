@@ -163,21 +163,6 @@ type QueueMember struct {
 	ServingAgent   string    `json:"serving_agent,omitempty"`
 }
 
-// QueueStatistics represents real-time queue stats
-type QueueStatistics struct {
-	QueueID         uint      `json:"queue_id"`
-	QueueName       string    `json:"queue_name"`
-	WaitingCalls    int       `json:"waiting_calls"`
-	AvailableAgents int       `json:"available_agents"`
-	TotalAgents     int       `json:"total_agents"`
-	TotalCallsToday int       `json:"total_calls_today"`
-	AbandonedToday  int       `json:"abandoned_today"`
-	AvgWaitTime     int       `json:"avg_wait_time_sec"`
-	AvgTalkTime     int       `json:"avg_talk_time_sec"`
-	LongestWait     int       `json:"longest_wait_sec"`
-	LastUpdated     time.Time `json:"last_updated"`
-}
-
 // QueueCallback represents a callback request from a caller in queue
 type QueueCallback struct {
 	ID        uint           `json:"id" gorm:"primaryKey"`

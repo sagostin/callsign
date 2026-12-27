@@ -595,14 +595,7 @@ func (r *Router) Init() {
 	conferences := tenantScoped.Group("/conferences", r.Handler.RequireModule(models.ModuleConference))
 	conferences.Get("/", r.Handler.ListConferences)
 	conferences.Post("/", r.Handler.CreateConference)
-	conferences.Get("/:id", r.Handler.GetConference)
-	conferences.Put("/:id", r.Handler.UpdateConference)
-	conferences.Delete("/:id", r.Handler.DeleteConference)
-	// Conference Stats & Sessions
-	conferences.Get("/:id/stats", r.ConferenceHandler.GetConferenceStats)
-	conferences.Get("/:id/sessions", r.ConferenceHandler.GetConferenceSessions)
-	conferences.Get("/sessions/:sessionId/participants", r.ConferenceHandler.GetSessionParticipants)
-	// Live Conference Control
+	// Live Conference Control: before "/:id", which would take "/live"
 	live := conferences.Group("/live", r.ConferenceHandler.LiveGuard())
 	live.Get("/", r.ConferenceHandler.ListLiveConferences)
 	live.Get("/:name", r.ConferenceHandler.GetLiveConference)
@@ -618,6 +611,13 @@ func (r *Router) Init() {
 	live.Post("/:name/mute-all", r.ConferenceHandler.MuteAll)
 	live.Post("/:name/unmute-all", r.ConferenceHandler.UnmuteAll)
 	live.Post("/:name/floor/:memberId", r.ConferenceHandler.SetFloor)
+	conferences.Get("/:id", r.Handler.GetConference)
+	conferences.Put("/:id", r.Handler.UpdateConference)
+	conferences.Delete("/:id", r.Handler.DeleteConference)
+	// Conference Stats & Sessions
+	conferences.Get("/:id/stats", r.ConferenceHandler.GetConferenceStats)
+	conferences.Get("/:id/sessions", r.ConferenceHandler.GetConferenceSessions)
+	conferences.Get("/sessions/:sessionId/participants", r.ConferenceHandler.GetSessionParticipants)
 
 	// Numbers/DIDs
 	numbers := tenantScoped.Group("/numbers")

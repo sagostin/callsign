@@ -5,6 +5,7 @@ import (
 	"callsign/models"
 	"callsign/services/callrequest"
 	"callsign/services/esl"
+	"callsign/services/queuecallback"
 	"errors"
 	"fmt"
 	"net/http"
@@ -13,7 +14,6 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	"gorm.io/gorm"
 )
 
 // =====================
@@ -139,13 +139,14 @@ func (h *Handler) GetActiveCallsData(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"raw": filterChannelsJSON(result, h.liveScopeFor(c))})
 }
 
-// GetLiveQueueStats returns real-time queue statistics
+// GetLiveQueueStats returns the tenant's queues with who is waiting and how
+// many agents are there now.
 func (h *Handler) GetLiveQueueStats(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
-
-	// Get all queues for tenant
 	var queues []models.Queue
-	h.DB.Where("tenant_id = ?", tenantID).Find(&queues)
+	h.DB.Where("tenant_id = ? AND enabled = ?", tenantID, true).Order("name").Find(&queues)
+	var tenant models.Tenant
+	h.DB.Select("id", "domain").First(&tenant, tenantID)
 
 	type QueueStats struct {
 		ID              uint   `json:"id"`
@@ -154,37 +155,31 @@ func (h *Handler) GetLiveQueueStats(c *fiber.Ctx) error {
 		WaitingCalls    int    `json:"waiting_calls"`
 		AvailableAgents int    `json:"available_agents"`
 		TotalAgents     int    `json:"total_agents"`
-		ActiveCalls     int    `json:"active_calls"`
+		AvgWaitTime     int    `json:"avg_wait_time"` // seconds, of the last hour's calls
 	}
 
+	live := h.ESLManager != nil && h.ESLManager.IsConnected()
+	count := func(cmd string) int {
+		out, err := h.ESLManager.API("callcenter_config queue count " + cmd)
+		if err != nil {
+			return 0
+		}
+		n, _ := strconv.Atoi(strings.TrimSpace(out))
+		return n
+	}
 	stats := make([]QueueStats, len(queues))
 	for i, q := range queues {
-		qs := QueueStats{
-			ID:        q.ID,
-			Name:      q.Name,
-			Extension: q.Extension,
+		qs := QueueStats{ID: q.ID, Name: q.Name, Extension: q.Extension,
+			AvgWaitTime: int(models.EstimatedQueueWait(h.DB, tenantID, q.Name, tenant.Domain, time.Now()).Seconds())}
+		if live && models.ValidQueueName(q.Name) {
+			name := models.SwitchQueueName(q.Name, tenant.Domain)
+			qs.WaitingCalls, _ = queuecallback.CountWaiting(h.ESLManager, name)
+			qs.TotalAgents = count("agents " + name)
+			qs.AvailableAgents = count("agents "+name+" '"+string(models.AgentStatusAvailable)+"'") +
+				count("agents "+name+" '"+string(models.AgentStatusAvailableOnDemand)+"'")
 		}
-
-		// Get live stats from FreeSWITCH if available
-		if h.ESLManager != nil && h.ESLManager.IsConnected() {
-			// Get agent count
-			result, err := h.ESLManager.Client.API(fmt.Sprintf("callcenter_config tier list agents %s", queueFullName(h.DB, q)))
-			if err == nil && result != "" {
-				lines := countOutputLines(result)
-				qs.TotalAgents = lines
-			}
-
-			// Get waiting calls
-			result, err = h.ESLManager.Client.API(fmt.Sprintf("callcenter_config queue list members %s", queueFullName(h.DB, q)))
-			if err == nil && result != "" {
-				lines := countOutputLines(result)
-				qs.WaitingCalls = lines
-			}
-		}
-
 		stats[i] = qs
 	}
-
 	return c.JSON(stats)
 }
 
@@ -284,31 +279,8 @@ func (h *Handler) GetDeviceRegistrations(c *fiber.Ctx) error {
 	})
 }
 
-// countOutputLines counts non-empty lines (excluding header) from FreeSWITCH output
-func countOutputLines(result string) int {
-	count := 0
-	for i, c := range result {
-		if c == '\n' && i > 0 {
-			count++
-		}
-	}
-	if count > 0 {
-		count-- // subtract header line
-	}
-	return count
-}
-
 // strToUint converts a string to uint safely
 func strToUint(s string) uint {
 	v, _ := strconv.ParseUint(s, 10, 64)
 	return uint(v)
-}
-
-// queueFullName is the queue's name in mod_callcenter: name@domain.
-func queueFullName(db *gorm.DB, q models.Queue) string {
-	var t models.Tenant
-	if db.Select("domain").First(&t, q.TenantID).Error == nil && t.Domain != "" {
-		return q.Name + "@" + t.Domain
-	}
-	return q.Name
 }

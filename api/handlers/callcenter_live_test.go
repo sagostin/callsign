@@ -1,0 +1,201 @@
+package handlers
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"net"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"callsign/models"
+	"callsign/services/esl"
+)
+
+// fakeCallcenter answers callcenter_config the way mod_callcenter does:
+// arguments are split on spaces, unless they are in single quotes.
+type fakeCallcenter struct {
+	mu     sync.Mutex
+	queues map[string]bool
+	tiers  map[string]string // queue|agent → level|position
+	agents map[string]string // name → status
+}
+
+func splitArgs(s string) []string {
+	var args []string
+	for i, part := range strings.Split(s, "'") {
+		if i%2 == 1 {
+			args = append(args, part)
+		} else {
+			args = append(args, strings.Fields(part)...)
+		}
+	}
+	return args
+}
+
+func (f *fakeCallcenter) answer(cmd string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	a := splitArgs(cmd)
+	if len(a) < 3 || a[0] != "callcenter_config" {
+		return "-ERR Invalid!\n"
+	}
+	switch verb, a := a[1]+" "+a[2], a[3:]; {
+	case verb == "queue load":
+		f.queues[a[0]] = true
+		return "+OK\n"
+	case verb == "queue reload" && !f.queues[a[0]]:
+		return "-ERR Invalid Queue not found!\n"
+	case verb == "queue unload":
+		delete(f.queues, a[0])
+	case verb == "tier list":
+		out := "queue|agent|state|level|position\n"
+		for k, v := range f.tiers {
+			q, agent, _ := strings.Cut(k, "|")
+			out += q + "|" + agent + "|Ready|" + v + "\n"
+		}
+		return out + "+OK\n"
+	case verb == "tier add":
+		if !f.queues[a[0]] {
+			return "-ERR Queue not found!\n"
+		}
+		f.tiers[a[0]+"|"+a[1]] = a[2] + "|" + a[3]
+	case verb == "tier del":
+		delete(f.tiers, a[0]+"|"+a[1])
+	case verb == "agent list":
+		out := "name|status\n"
+		for n, s := range f.agents {
+			out += n + "|" + s + "\n"
+		}
+		return out + "+OK\n"
+	case verb == "agent add":
+		f.agents[a[0]] = "Logged Out"
+	case verb == "agent del":
+		delete(f.agents, a[0])
+	case verb == "agent set" && a[0] == "status":
+		f.agents[a[1]] = a[2]
+	case verb == "queue count" && a[0] == "agents":
+		n := 0
+		for k := range f.tiers {
+			if q, agent, _ := strings.Cut(k, "|"); q == a[1] && (len(a) < 3 || f.agents[agent] == a[2]) {
+				n++
+			}
+		}
+		return fmt.Sprintln(n)
+	case verb == "queue list" && a[0] == "members":
+		if !f.queues[a[1]] {
+			return "+OK\n"
+		}
+		return "queue|cid_number|state\n" + a[1] + "|1|Waiting\n" + a[1] + "|2|Answered\n+OK\n"
+	}
+	return "+OK\n"
+}
+
+// connect returns a manager whose commands f answers.
+func (f *fakeCallcenter) connect(t *testing.T) *esl.Manager {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		r := bufio.NewReader(c)
+		read := func() (first string, ok bool) {
+			for {
+				l, err := r.ReadString('\n')
+				if err != nil {
+					return "", false
+				}
+				if l = strings.TrimSpace(l); l == "" && first != "" {
+					return first, true
+				} else if first == "" {
+					first = l
+				}
+			}
+		}
+		fmt.Fprint(c, "Content-Type: auth/request\n\n")
+		read()
+		fmt.Fprint(c, "Content-Type: command/reply\nReply-Text: +OK accepted\n\n")
+		for {
+			cmd, ok := read()
+			if !ok {
+				return
+			}
+			out := f.answer(strings.TrimPrefix(cmd, "api "))
+			fmt.Fprintf(c, "Content-Type: api/response\nContent-Length: %d\n\n%s", len(out), out)
+		}
+	}()
+	client := esl.NewClient("127.0.0.1", ln.Addr().(*net.TCPAddr).Port, "x")
+	if err := client.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(client.Close)
+	m := esl.NewManager(nil, nil)
+	m.Client = client
+	return m
+}
+
+// A queue with a space in its name got no agents when it was saved, and
+// stayed on the switch when it was deleted.
+func TestQueueNameWithSpaceReachesSwitch(t *testing.T) {
+	f := newRGQFixture(t)
+	if err := f.db.AutoMigrate(&models.SettingValue{}, &models.CallRecord{}); err != nil {
+		t.Fatal(err)
+	}
+	sw := &fakeCallcenter{queues: map[string]bool{}, tiers: map[string]string{}, agents: map[string]string{}}
+	h := &Handler{DB: f.db, ESLManager: sw.connect(t)}
+	f.app.Get("/live", h.GetLiveQueueStats)
+	var tenant models.Tenant
+	if err := f.db.First(&tenant, 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	q := models.Queue{TenantID: 1, Name: "Sales Main", Extension: "7001", Enabled: true}
+	if err := f.db.Create(&q).Error; err != nil {
+		t.Fatal(err)
+	}
+	agent := "1001@" + tenant.Domain
+	if err := f.db.Create(&models.QueueAgent{TenantID: 1, QueueID: q.ID, AgentName: agent, TierLevel: 1, TierPosition: 1}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	h.syncQueueLive(1, q.ID, "")
+	full := "Sales Main@" + tenant.Domain
+	if !sw.queues[full] || sw.tiers[full+"|"+agent] == "" {
+		t.Fatalf("after saving: queues %v, tiers %v", sw.queues, sw.tiers)
+	}
+
+	// The operator panel's counts: a caller an agent answered isn't waiting.
+	sw.agents[agent] = "Available"
+	resp, err := f.app.Test(httptest.NewRequest("GET", "/live", nil), -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	for _, want := range []string{`"name":"Sales Main"`, `"waiting_calls":1`, `"available_agents":1`, `"total_agents":1`} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("live stats lack %s: %s", want, body)
+		}
+	}
+
+	f.db.Model(&q).Update("name", "Sales Desk")
+	h.syncQueueLive(1, q.ID, "Sales Main")
+	renamed := "Sales Desk@" + tenant.Domain
+	if sw.queues[full] || sw.tiers[full+"|"+agent] != "" || !sw.queues[renamed] || sw.tiers[renamed+"|"+agent] == "" {
+		t.Fatalf("after renaming: queues %v, tiers %v", sw.queues, sw.tiers)
+	}
+
+	f.db.Where("queue_id = ?", q.ID).Delete(&models.QueueAgent{})
+	f.db.Delete(&q)
+	h.syncQueueLive(1, q.ID, "Sales Desk")
+	if len(sw.queues) != 0 || len(sw.tiers) != 0 || len(sw.agents) != 0 {
+		t.Fatalf("after deleting: queues %v, tiers %v, agents %v", sw.queues, sw.tiers, sw.agents)
+	}
+}
