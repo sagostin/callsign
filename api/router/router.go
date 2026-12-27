@@ -565,6 +565,7 @@ func (r *Router) Init() {
 	queues := tenantScoped.Group("/queues", r.Handler.RequireModule(models.ModuleCallCenter))
 	queues.Get("/", r.Handler.ListQueues)
 	queues.Post("/", r.Handler.CreateQueue)
+	queues.Get("/wallboard", r.Handler.GetQueueWallboard) // before /:id
 	queues.Get("/:id", r.Handler.GetQueue)
 	queues.Put("/:id", r.Handler.UpdateQueue)
 	queues.Delete("/:id", r.Handler.DeleteQueue)
@@ -574,6 +575,7 @@ func (r *Router) Init() {
 	queues.Delete("/:id/agents/:agentId", r.Handler.RemoveQueueAgent)
 	queues.Post("/:id/agents/:agentId/pause", r.Handler.PauseQueueAgent)
 	queues.Post("/:id/agents/:agentId/unpause", r.Handler.UnpauseQueueAgent)
+	queues.Post("/:id/callbacks/:callbackId/cancel", r.Handler.CancelQueueCallback)
 
 	// Ring Groups
 	ringGroups := tenantScoped.Group("/ring-groups")

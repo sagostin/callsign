@@ -204,6 +204,10 @@
             <GalleryVerticalEnd class="nav-icon" />
             <span class="nav-label">Queues</span>
           </router-link>
+          <router-link v-if="isModuleEnabled('call_center')" to="/admin/queues/wallboard" class="nav-item sub-item" :title="isCollapsed ? 'Wallboard' : ''">
+            <Activity class="nav-icon" />
+            <span class="nav-label">Wallboard</span>
+          </router-link>
           <router-link to="/admin/speed-dials" class="nav-item" :title="isCollapsed ? 'Speed Dials' : ''">
             <ZapIcon class="nav-icon" />
             <span class="nav-label">Speed Dials</span>

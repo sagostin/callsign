@@ -183,7 +183,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Call handling rules, extension profiles | Extension profiles, call rules | ✅ | Rules run: extension's own, then its forwarding, then its profile's (2026-12-22), then the tenant's forwarding defaults. Profiles set ring time, feature code access and forwarding outside |
 | Do Not Disturb | `*78/*79` | ✅ | Codes can be on, off or toggle (`dnd.set`); BLF keys watch DND (step 8) |
 | Ring Groups | RingGroups | ✅ | Members kept on save, a timeout destination, and external numbers as members (checked 2026-12-24). Distinctive ringing: see below |
-| Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | Queue saves now apply live and tier 1 is offered calls at once (2026-12-22). `*22` toggles the agent in or out (2026-12-22). Callers can ask to be called back, and hear an estimated wait (2026-12-26). Still missing: an agent wallboard, and a list of callbacks |
+| Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | Queue saves now apply live and tier 1 is offered calls at once (2026-12-22). `*22` toggles the agent in or out (2026-12-22). Callers can ask to be called back, and hear an estimated wait (2026-12-26). A wallboard shows callers, agents and callbacks (2026-12-26) |
 | IVR Menus | IVR (XML options) + visual flow editor | ✅ | One engine (step 7): every menu is a flow graph run by the ESL IVR module. Speech input needs an ASR module and is hidden from the editor |
 | Time Conditions | TimeConditions + Holidays | ✅ | Any number of windows, holidays and the condition's time zone (step 1, checked 2026-12-24) |
 | Call Flows (day/night toggle) | CallFlows, `*28` | ✅ | The toggle saves only the flow's state; moved off `*67` (2026-12-22); BLF lamp per flow |
@@ -745,14 +745,19 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - **Limits:**
    >   - While callers keep every agent busy, callbacks wait, and can expire.
    >   - A voicemail that answers a callback is put through to the agent.
-   >   - There is no screen to list or cancel callbacks.
    >
    > **Queue names with spaces, live conferences and queue position (2026-12-26): done.**
    > - A queue with a space in its name got no agents when it was saved, and stayed on the switch when renamed or deleted. Its name is now quoted in every command (`models.SwitchQueueName`).
    > - `GET /conferences/live` was taken by `/conferences/:id` and always answered 404.
    > - The position in the queue is only announced when the queue's setting is on.
    > - The operator panel shows queues: callers waiting, agents ready and the average wait. It read the switch's list in a format the switch doesn't use, so it never showed any.
-   > - Pausing or resuming an agent (`/queues/:id/agents/:agentId/pause` and `/unpause`) now reaches the switch and applies in all their queues. It only changed the database. An agent who isn't signed in gets a 409. No screen uses these yet.
+   > - Pausing or resuming an agent (`/queues/:id/agents/:agentId/pause` and `/unpause`) now reaches the switch and applies in all their queues. It only changed the database. An agent who isn't signed in gets a 409.
+   >
+   > **Queue wallboard (2026-12-26): done.** Admin > Queues > Wallboard (`GET /api/queues/wallboard`, administrators only), refreshed every 3 s.
+   > - **Each queue:** who is waiting and for how long, and what each agent is doing: ready, ringing, on a queue call, on another call, wrapping up, held after a missed call, on break or signed out. Agents can be paused and resumed there.
+   > - **Callbacks:** the open ones in the order they are served, and up to 20 that ended in the last day with the reason. One that hasn't started can be cancelled (new state `cancelled`); one being rung can't.
+   > - If FreeSWITCH can't be read the page says so, rather than showing empty queues.
+   > - The Queues page shows real waiting counts and wait times; they were always 0.
    >
    > **Paging (2026-12-22): done.** Paging didn't work at all:
    >   - The page groups screen sent `members`, but the API reads `destinations`, so no member was ever saved. Updates couldn't remove a member.

@@ -206,6 +206,7 @@ const (
 	CallbackCompleted = "completed" // they spoke to an agent
 	CallbackFailed    = "failed"    // given up; Result says why
 	CallbackExpired   = "expired"   // no agent was free in time
+	CallbackCancelled = "cancelled" // an administrator took it off the list
 )
 
 // CallbackVar marks the call that rings someone back for a queue; its value

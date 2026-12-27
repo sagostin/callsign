@@ -76,7 +76,7 @@
               <button class="btn-icon-sm" @click="$router.push(`/admin/queues/${queue.id}`)" title="Edit">
                 <EditIcon />
               </button>
-              <button class="btn-icon-sm" title="View Stats">
+              <button class="btn-icon-sm" title="Open on the wallboard" @click="$router.push(`/admin/queues/wallboard?queue=${queue.id}`)">
                 <BarChartIcon />
               </button>
             </div>
@@ -134,7 +134,7 @@ import {
   Edit as EditIcon,
   BarChart2 as BarChartIcon
 } from 'lucide-vue-next'
-import { queuesAPI, ringGroupsAPI } from '@/services/api'
+import { queuesAPI, ringGroupsAPI, liveAPI } from '@/services/api'
 import { usedByText } from '@/services/destinations'
 
 const toast = inject('toast')
@@ -152,16 +152,20 @@ onMounted(async () => {
 async function fetchQueues() {
   isLoading.value = true
   try {
-    const response = await queuesAPI.list()
-    // The list API returns queue records with their agents; live waiting
-    // counts and wait times are not part of it.
+    // Waiting counts and wait times come from the live stats, which cover
+    // enabled queues.
+    const [response, stats] = await Promise.all([
+      queuesAPI.list(),
+      liveAPI.getQueueStats().catch(() => ({ data: [] }))
+    ])
+    const live = new Map((stats.data || []).map(s => [s.id, s]))
     queues.value = (response.data || []).map(q => ({
       id: q.id,
       name: q.name,
       extension: q.extension,
       agents: q.agents?.length || 0,
-      waiting: q.waiting_calls || 0,
-      avgWait: formatWaitTime(q.avg_wait_time),
+      waiting: live.get(q.id)?.waiting_calls || 0,
+      avgWait: formatWaitTime(live.get(q.id)?.avg_wait_time),
       strategy: q.strategy || 'longest-idle-agent',
       status: q.enabled === false ? 'Disabled' : (q.agents?.length ? 'Active' : 'Idle')
     }))
