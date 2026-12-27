@@ -415,7 +415,11 @@ func (h *FSHandler) buildDestinationXML(dest *models.Destination, tenant *models
 		action = h.buildDestinationAction(typ, target, tenant.Domain)
 	}
 	if action.Data != "" {
-		w(`          <action application="%s" data="%s"/>`, xmlEscape(action.App), xmlEscape(action.Data))
+		escape := xmlEscape
+		if dest.DestinationType == models.DestCustom {
+			escape = xmlEscapeRaw
+		}
+		w(`          <action application="%s" data="%s"/>`, xmlEscape(action.App), escape(action.Data))
 	} else {
 		w(`          <action application="%s"/>`, xmlEscape(action.App))
 	}
@@ -579,13 +583,13 @@ func (h *FSHandler) buildDialplanFromDetails(dp *models.Dialplan) string {
 		case "action":
 			b.WriteString(fmt.Sprintf(`          <action application="%s" data="%s"/>`,
 				xmlEscape(detail.ActionApplication),
-				xmlEscape(detail.ActionData)))
+				xmlEscapeRaw(detail.ActionData)))
 			b.WriteString("\n")
 
 		case "anti-action":
 			b.WriteString(fmt.Sprintf(`          <anti-action application="%s" data="%s"/>`,
 				xmlEscape(detail.ActionApplication),
-				xmlEscape(detail.ActionData)))
+				xmlEscapeRaw(detail.ActionData)))
 			b.WriteString("\n")
 		}
 	}

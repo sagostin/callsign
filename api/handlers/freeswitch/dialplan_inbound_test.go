@@ -338,3 +338,29 @@ func TestTenantLanguageInDialplan(t *testing.T) {
 		t.Error("another tenant got it too")
 	}
 }
+
+// Names and prefixes people save were run as switch commands.
+func TestSavedTextNeverRunsCommands(t *testing.T) {
+	h, tenant := newDialplanTestHandler(t)
+	const evil = "x${uuid_kill abc}${sys${none}tem(id)}"
+	h.DB.Model(&models.RingGroup{}).Where("extension = ?", "6000").Updates(map[string]interface{}{"name": evil, "caller_id_name_prefix": evil})
+	h.DB.Create(&models.Destination{TenantID: tenant.ID, DestinationNumber: "+15551234567", Enabled: true,
+		CallerIDNamePrefix: evil, AccountCode: evil, DestinationType: models.DestRingGroup, DestinationTarget: "1"})
+	for name, xml := range map[string]string{
+		"inbound":     inbound(h, "15551234567"),
+		"ring groups": h.buildRingGroupDialplans(&XMLCurlRequest{Context: "a.test"}),
+	} {
+		if !strings.Contains(xml, "%{uuid_kill abc}") || strings.Contains(xml, "${uuid_kill") || strings.Contains(xml, "${sys") {
+			t.Errorf("%s: a command is left in:\n%s", name, xml)
+		}
+		if !strings.Contains(xml, "${caller_id_name}") {
+			t.Errorf("%s: our own variables must stay:\n%s", name, xml)
+		}
+	}
+	// A system admin may still write one in a number's custom action.
+	h.DB.Create(&models.Destination{TenantID: tenant.ID, DestinationNumber: "+15551234568", Enabled: true,
+		DestinationType: models.DestCustom, DestinationAction: "log INFO ${hostname()}"})
+	if xml := inbound(h, "15551234568"); !strings.Contains(xml, "${hostname()}") {
+		t.Errorf("custom action changed:\n%s", xml)
+	}
+}

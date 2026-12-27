@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"callsign/middleware"
@@ -31,10 +30,6 @@ var tenantDialplanApps = map[string]bool{
 	"valet_park": true, "record_session": true, "log": true, "respond": true,
 	"redirect": true, "deflect": true, "limit": true, "privacy": true,
 }
-
-// apiExpansion matches ${api(args)}, which runs an API command (including
-// "system") when the variable is expanded.
-var apiExpansion = regexp.MustCompile(`\$\{[^}]*\(`)
 
 // hookMarkers are channel variables that run applications or API commands
 // later in the call (e.g. set execute_on_answer=system ...).
@@ -67,7 +62,7 @@ func checkDialplanAction(app, data, domain string) error {
 		return fmt.Errorf("application %q is not allowed in tenant dialplans", app)
 	}
 	lower := strings.ToLower(data)
-	if apiExpansion.MatchString(data) || strings.Contains(data, "`") {
+	if models.RunsCommand(data) || strings.Contains(data, "`") {
 		return fmt.Errorf("%s: API expansion is not allowed in tenant dialplans", app)
 	}
 	for _, m := range hookMarkers {

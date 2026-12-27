@@ -892,6 +892,13 @@ func generateA1Hash(user, realm, password string) string {
 
 // xmlEscape escapes special XML characters
 func xmlEscape(s string) string {
+	return xmlEscapeRaw(models.SafeExpansion(s))
+}
+
+// xmlEscapeRaw leaves commands in s that FreeSWITCH would run. Only for
+// dialplan actions, which are checked when a tenant saves them
+// (dialplan_guard.go).
+func xmlEscapeRaw(s string) string {
 	var b strings.Builder
 	xml.EscapeText(&b, []byte(s))
 	return b.String()

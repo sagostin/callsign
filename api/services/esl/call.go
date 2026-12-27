@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"callsign/models"
+
 	"github.com/fiorix/go-eventsocket/eventsocket"
 	"github.com/google/uuid"
 	log "github.com/sirupsen/logrus"
@@ -196,6 +198,9 @@ func (c *Call) execute(app, arg string, wait bool) (*eventsocket.Event, error) {
 	if strings.ContainsAny(app+arg, "\r\n") {
 		return nil, ErrUnsafeCommand
 	}
+	// FreeSWITCH expands arg like dialplan data, and it often has text that
+	// people saved in it.
+	arg = models.SafeExpansion(arg)
 	msg := eventsocket.MSG{
 		"call-command":     "execute",
 		"execute-app-name": app,
