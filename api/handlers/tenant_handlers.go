@@ -2252,66 +2252,56 @@ func (h *Handler) ownQueueAgent(c *fiber.Ctx, agent *models.QueueAgent) bool {
 	return ext != "" && domain != "" && agent.AgentName == ext+"@"+domain
 }
 
-// PauseQueueAgent sets agent status to On Break
+// PauseQueueAgent puts a signed-in agent on break, in all their queues.
 func (h *Handler) PauseQueueAgent(c *fiber.Ctx) error {
-	claims := middleware.GetClaims(c)
-	if claims == nil {
-		h.logWarn("API", "PauseQueueAgent: Not authenticated", h.reqFields(c, nil))
-		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
-	}
-
-	id, _ := strconv.Atoi(c.Params("id"))
-	agentID, _ := strconv.Atoi(c.Params("agentId"))
-	tenantID := middleware.GetTenantID(c)
-
-	var agent models.QueueAgent
-	if err := h.DB.Where("id = ? AND queue_id = ? AND tenant_id = ?", agentID, id, tenantID).First(&agent).Error; err != nil {
-		h.logWarn("API", "PauseQueueAgent: Agent not found", h.reqFields(c, nil))
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Agent not found"})
-	}
-
-	if !h.ownQueueAgent(c, &agent) {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Agent not found"})
-	}
-
-	agent.Status = models.AgentStatusOnBreak
-	if err := h.DB.Save(&agent).Error; err != nil {
-		h.logError("API", "PauseQueueAgent: Failed to pause agent", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to pause agent"})
-	}
-
-	return c.JSON(fiber.Map{"data": agent, "message": "Agent paused"})
+	return h.setQueueAgentStatus(c, models.AgentStatusOnBreak, "Agent paused")
 }
 
-// UnpauseQueueAgent sets agent status to Available
+// UnpauseQueueAgent makes a signed-in agent available again.
 func (h *Handler) UnpauseQueueAgent(c *fiber.Ctx) error {
-	claims := middleware.GetClaims(c)
-	if claims == nil {
-		h.logWarn("API", "UnpauseQueueAgent: Not authenticated", h.reqFields(c, nil))
+	return h.setQueueAgentStatus(c, models.AgentStatusAvailable, "Agent unpaused")
+}
+
+// setQueueAgentStatus saves an agent's status and applies it on the switch,
+// which has one per agent, so it changes in each of their queues. Nothing is
+// saved if the switch refuses or can't be reached: the agent would look
+// paused and still be rung.
+func (h *Handler) setQueueAgentStatus(c *fiber.Ctx, status models.AgentStatus, done string) error {
+	if middleware.GetClaims(c) == nil {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
-
 	id, _ := strconv.Atoi(c.Params("id"))
 	agentID, _ := strconv.Atoi(c.Params("agentId"))
 	tenantID := middleware.GetTenantID(c)
 
 	var agent models.QueueAgent
-	if err := h.DB.Where("id = ? AND queue_id = ? AND tenant_id = ?", agentID, id, tenantID).First(&agent).Error; err != nil {
-		h.logWarn("API", "UnpauseQueueAgent: Agent not found", h.reqFields(c, nil))
+	if h.DB.Where("id = ? AND queue_id = ? AND tenant_id = ?", agentID, id, tenantID).First(&agent).Error != nil || !h.ownQueueAgent(c, &agent) {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Agent not found"})
 	}
-
-	if !h.ownQueueAgent(c, &agent) {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Agent not found"})
+	if agent.LiveStatus() == models.AgentStatusLoggedOut {
+		// Pausing and then resuming them would sign them in.
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "This agent isn't signed in"})
 	}
-
-	agent.Status = models.AgentStatusAvailable
-	if err := h.DB.Save(&agent).Error; err != nil {
-		h.logError("API", "UnpauseQueueAgent: Failed to unpause agent", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to unpause agent"})
+	if h.ESLManager != nil && !h.ESLManager.IsConnected() {
+		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "FreeSWITCH isn't connected. Try again shortly"})
 	}
-
-	return c.JSON(fiber.Map{"data": agent, "message": "Agent unpaused"})
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.QueueAgent{}).Where("tenant_id = ? AND agent_name = ?", tenantID, agent.AgentName).
+			Update("status", status).Error; err != nil {
+			return err
+		}
+		if _, ok := agent.LiveContact(h.tenantDomain(tenantID)); !ok || h.ESLManager == nil {
+			return nil
+		}
+		_, err := h.ESLManager.API(fmt.Sprintf("callcenter_config agent set status %s '%s'", agent.AgentName, status))
+		return err
+	})
+	if err != nil {
+		h.logError("API", "setQueueAgentStatus: "+err.Error(), h.reqFields(c, map[string]interface{}{"agent": agent.AgentName, "status": status}))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't change the agent's status"})
+	}
+	agent.Status = status
+	return c.JSON(fiber.Map{"data": agent, "message": done})
 }
 
 // =====================

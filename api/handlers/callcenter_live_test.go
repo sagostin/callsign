@@ -10,8 +10,11 @@ import (
 	"sync"
 	"testing"
 
+	"callsign/middleware"
 	"callsign/models"
 	"callsign/services/esl"
+
+	"github.com/gofiber/fiber/v2"
 )
 
 // fakeCallcenter answers callcenter_config the way mod_callcenter does:
@@ -75,6 +78,9 @@ func (f *fakeCallcenter) answer(cmd string) string {
 	case verb == "agent del":
 		delete(f.agents, a[0])
 	case verb == "agent set" && a[0] == "status":
+		if _, ok := f.agents[a[1]]; !ok {
+			return "-ERR Agent not found!\n"
+		}
 		f.agents[a[1]] = a[2]
 	case verb == "queue count" && a[0] == "agents":
 		n := 0
@@ -198,4 +204,55 @@ func TestQueueNameWithSpaceReachesSwitch(t *testing.T) {
 	if len(sw.queues) != 0 || len(sw.tiers) != 0 || len(sw.agents) != 0 {
 		t.Fatalf("after deleting: queues %v, tiers %v, agents %v", sw.queues, sw.tiers, sw.agents)
 	}
+}
+
+// Pausing an agent only changed the database, for one queue, so they were
+// still rung.
+func TestPauseReachesSwitchAndEveryQueue(t *testing.T) {
+	f := newRGQFixture(t)
+	const agent = "1001@one.test"
+	sw := &fakeCallcenter{queues: map[string]bool{}, tiers: map[string]string{}, agents: map[string]string{agent: "Logged Out"}}
+	h := &Handler{DB: f.db, ESLManager: sw.connect(t)}
+	f.app.Use(func(c *fiber.Ctx) error {
+		c.Locals("claims", &middleware.Claims{UserID: 1, Role: models.RoleTenantAdmin})
+		c.Locals("role", models.RoleTenantAdmin)
+		return c.Next()
+	})
+	f.app.Post("/queues/:id/agents/:agentId/pause", h.PauseQueueAgent)
+	f.app.Post("/queues/:id/agents/:agentId/unpause", h.UnpauseQueueAgent)
+	for q := uint(1); q <= 2; q++ {
+		if err := f.db.Create(&models.QueueAgent{TenantID: 1, QueueID: q, AgentName: agent, Status: models.AgentStatusLoggedOut}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(verb string, code int, want models.AgentStatus) {
+		t.Helper()
+		if st, raw := doJSON(t, f.app, "POST", "/queues/1/agents/1/"+verb, ""); st != code {
+			t.Fatalf("%s: %d %s, want %d", verb, st, raw, code)
+		}
+		var saved []models.AgentStatus
+		f.db.Model(&models.QueueAgent{}).Order("id").Pluck("status", &saved)
+		if len(saved) != 2 || saved[0] != want || saved[1] != want {
+			t.Errorf("%s: saved %q, want %q in both queues", verb, saved, want)
+		}
+		if got, ok := sw.agents[agent]; ok && got != string(want) {
+			t.Errorf("%s: the switch has %q, want %q", verb, got, want)
+		}
+	}
+	// Someone who isn't signed in can't be paused, nor signed in by resuming.
+	check("pause", 409, models.AgentStatusLoggedOut)
+	check("unpause", 409, models.AgentStatusLoggedOut)
+
+	f.db.Model(&models.QueueAgent{}).Where("1 = 1").Update("status", models.AgentStatusAvailable)
+	sw.agents[agent] = "Available"
+	check("pause", 200, models.AgentStatusOnBreak)
+	check("unpause", 200, models.AgentStatusAvailable)
+
+	// The switch refuses: nothing is saved.
+	delete(sw.agents, agent)
+	check("pause", 500, models.AgentStatusAvailable)
+
+	// Nor when it can't be reached.
+	h.ESLManager.Client.Close()
+	check("pause", 503, models.AgentStatusAvailable)
 }
