@@ -47,6 +47,10 @@
         </div>
 
         <div class="profile-permissions">
+          <div class="perm-row">
+            <span class="perm-label">Call Recording</span>
+            <span class="perm-value" :class="{ enabled: profile.permissions.recording, blocked: !profile.permissions.recording }">{{ recordingText(profile.permissions.recording) }}</span>
+          </div>
           <div v-for="(perm, key) in permissionLabels" :key="key" class="perm-row">
             <span class="perm-label">{{ perm.label }}</span>
             <span class="perm-value" :class="{ enabled: profile.permissions[key], blocked: !profile.permissions[key] }">
@@ -105,6 +109,20 @@
               </label>
             </div>
             <p class="help-text">Forwarding outside the PBX covers call forwarding, follow me and call rules that send calls to outside numbers. They also need the call permission for that number (outbound, international).</p>
+          </div>
+
+          <div class="form-section">
+            <h4>Call recording</h4>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="pf-recording">Record these extensions' calls</label>
+                <select id="pf-recording" v-model="form.permissions.recording" class="input-field">
+                  <option :value="null">Up to each extension, or the tenant's default</option>
+                  <option :value="true">Always, every call</option>
+                  <option :value="false">Never</option>
+                </select>
+              </div>
+            </div>
           </div>
 
           <div class="form-section">
@@ -175,11 +193,12 @@ const isEditing = ref(false)
 const permissionLabels = {
   outbound: { label: 'Outbound Calls', enabled: 'Allowed', disabled: 'Blocked' },
   international: { label: 'International Dialing', enabled: 'Allowed', disabled: 'Blocked' },
-  recording: { label: 'Call Recording', enabled: 'Enabled', disabled: 'Disabled' },
   portal: { label: 'Portal Access', enabled: 'Allowed', disabled: 'Blocked' },
   forward_outside: { label: 'Forward Calls Outside the PBX', enabled: 'Allowed', disabled: 'Blocked' },
   monitor: { label: 'Monitor Calls (listen, whisper, barge)', enabled: 'Allowed', disabled: 'Blocked' }
 }
+
+const recordingText = (r) => (r === true ? 'Always' : r === false ? 'Never' : 'Not set')
 
 const colorOptions = ['#6366f1', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#64748b']
 
@@ -187,7 +206,7 @@ const defaultForm = () => ({
   id: null,
   name: '',
   color: '#6366f1',
-  permissions: { outbound: true, international: false, recording: true, portal: true, voicemail: true, monitor: false, forward_outside: true },
+  permissions: { outbound: true, international: false, recording: null, portal: true, voicemail: true, monitor: false, forward_outside: true },
   ringTimeout: null,
   disabledCodes: new Set()
 })
@@ -215,6 +234,7 @@ async function loadFeatureCodes() {
 function permsFrom(p) {
   const perms = { ...(p || {}) }
   if (perms.forward_outside === undefined || perms.forward_outside === null) perms.forward_outside = true
+  if (typeof perms.recording !== 'boolean') perms.recording = null
   delete perms.disabled_feature_codes
   return perms
 }

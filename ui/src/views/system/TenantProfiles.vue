@@ -59,10 +59,6 @@
             <label for="lim-storage">Recording storage (GB)</label>
             <input id="lim-storage" v-model.number="activeProfile.recording_storage_gb" type="number" min="0" class="input-field" />
           </div>
-          <div class="form-group">
-            <label for="lim-retention">Keep recordings (days)</label>
-            <input id="lim-retention" v-model.number="activeProfile.recording_retention_days" type="number" min="1" class="input-field" />
-          </div>
         </div>
       </div>
 
@@ -158,7 +154,7 @@ const isEditing = ref(false)
 const saving = ref(false)
 
 const defaultProfile = () => {
-  const p = { name: '', recording_storage_gb: 10, recording_retention_days: 90 }
+  const p = { name: '', recording_storage_gb: 10 }
   for (const l of ALL_LIMITS) p[l.key] = ''
   return p
 }
@@ -200,7 +196,7 @@ async function saveProfileModules(id) {
 const transformProfile = (p) => ({ ...p, tenantCount: p.tenant_count || 0 })
 
 const toForm = (p) => {
-  const f = { id: p.id, name: p.name, recording_storage_gb: p.recording_storage_gb, recording_retention_days: p.recording_retention_days }
+  const f = { id: p.id, name: p.name, recording_storage_gb: p.recording_storage_gb }
   for (const l of ALL_LIMITS) f[l.key] = p[l.key] === undefined || p[l.key] < 0 ? '' : p[l.key]
   return f
 }
@@ -211,7 +207,6 @@ const transformForAPI = (f) => {
   const out = {
     name: f.name,
     recording_storage_gb: Number(f.recording_storage_gb) || 0,
-    recording_retention_days: Number(f.recording_retention_days) || 90,
   }
   for (const l of ALL_LIMITS) {
     const v = f[l.key]

@@ -14,9 +14,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// DefaultDays applies to faxes with no box (or whose box was deleted).
-const DefaultDays = 90
-
 // batch is how many faxes one pass deletes at most.
 const batch = 500
 
@@ -42,34 +39,53 @@ func DeleteJob(db *gorm.DB, job *models.FaxJob) error {
 	return nil
 }
 
-// Purge deletes every finished fax older than its box's retention
-// (RetentionDays; 0 keeps them for good). It returns how many it deleted.
+// Purge deletes every finished fax older than its box keeps them, or its
+// tenant when the box has no value of its own, there is no box or the box was
+// deleted (fax.retention_days; 0 keeps them for good). It returns how many it
+// deleted.
 func Purge(db *gorm.DB, now time.Time) int {
-	var boxes []models.FaxBox
-	db.Unscoped().Select("id", "retention_days", "deleted_at").Find(&boxes)
+	var tenants []uint
+	db.Unscoped().Model(&models.FaxJob{}).Distinct().Pluck("tenant_id", &tenants)
 	n := 0
-	var live []uint
-	for _, b := range boxes {
-		if b.DeletedAt.Valid {
-			continue // its faxes follow the default, below
+	for _, tenantID := range tenants {
+		layers, err := models.LoadSettingLayers(db, tenantID, nil)
+		if err != nil {
+			// Without the settings the defaults could delete faxes that are
+			// to be kept, so only a tenant that's gone gets those.
+			var left int64
+			if e := db.Model(&models.Tenant{}).Where("id = ?", tenantID).Count(&left).Error; e != nil || left > 0 {
+				continue
+			}
+			layers = models.TenantSettingLayers(db, tenantID)
 		}
-		live = append(live, b.ID)
-		if b.RetentionDays <= 0 {
+		var boxes []models.FaxBox
+		if db.Select("id", "retention_days").Where("tenant_id = ? AND retention_days IS NOT NULL", tenantID).Find(&boxes).Error != nil {
 			continue
 		}
-		n += purge(db, now, b.RetentionDays, func(q *gorm.DB) *gorm.DB { return q.Where("fax_box_id = ?", b.ID) })
-	}
-	n += purge(db, now, DefaultDays, func(q *gorm.DB) *gorm.DB {
-		if len(live) == 0 {
-			return q
+		var own []uint
+		for _, b := range boxes {
+			own = append(own, b.ID)
+			n += purge(db, now, layers.FaxRetentionDays(b.RetentionDays), func(q *gorm.DB) *gorm.DB {
+				return q.Where("tenant_id = ? AND fax_box_id = ?", tenantID, b.ID)
+			})
 		}
-		return q.Where("fax_box_id IS NULL OR fax_box_id NOT IN ?", live)
-	})
+		n += purge(db, now, layers.FaxRetentionDays(nil), func(q *gorm.DB) *gorm.DB {
+			q = q.Where("tenant_id = ?", tenantID)
+			if len(own) == 0 {
+				return q
+			}
+			return q.Where("fax_box_id IS NULL OR fax_box_id NOT IN ?", own)
+		})
+	}
 	return n
 }
 
-// purge deletes the finished faxes scope picks that ended over days ago.
+// purge deletes the finished faxes scope picks that ended over days ago (0:
+// none).
 func purge(db *gorm.DB, now time.Time, days int, scope func(*gorm.DB) *gorm.DB) int {
+	if days <= 0 {
+		return 0
+	}
 	cutoff := now.AddDate(0, 0, -days)
 	n := 0
 	for {

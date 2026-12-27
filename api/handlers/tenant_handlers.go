@@ -81,8 +81,8 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		VoicemailEnabled      *bool  `json:"voicemail_enabled"`
 		// Call permissions, used when the extension has no profile.
 		TollAllow        string   `json:"toll_allow"`
-		RecordInbound    bool     `json:"record_inbound"`
-		RecordOutbound   bool     `json:"record_outbound"`
+		RecordInbound    *bool    `json:"record_inbound"`
+		RecordOutbound   *bool    `json:"record_outbound"`
 		PortalDisabled   bool     `json:"portal_disabled"`
 		MonitorCalls     bool     `json:"monitor_calls"`
 		Tags             []string `json:"tags"`
@@ -527,11 +527,8 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	if input.EmergencyCallerIDNumber != nil {
 		ext.EmergencyCallerIDNumber = *input.EmergencyCallerIDNumber
 	}
-	if input.RecordInbound != nil {
-		ext.RecordInbound = *input.RecordInbound
-	}
-	if input.RecordOutbound != nil {
-		ext.RecordOutbound = *input.RecordOutbound
+	if err := h.setRecordFlags(&ext, input.RecordInbound, input.RecordOutbound); err != nil {
+		return settingError(c, err)
 	}
 	if input.PortalDisabled != nil {
 		ext.PortalDisabled = *input.PortalDisabled
@@ -585,6 +582,13 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		}
 		if v, ok := vals["transcribe_live"]; ok {
 			ext.TranscribeLive = boolOrNil(v)
+		}
+		if v, ok := vals["auto_record"]; ok {
+			if s, isSet := v.(string); isSet {
+				ext.SetRecording(&s)
+			} else {
+				ext.SetRecording(nil)
+			}
 		}
 	}
 	if input.VoicemailMailTo != nil {
@@ -3164,16 +3168,18 @@ func (h *Handler) DeleteExtensionProfile(c *fiber.Ctx) error {
 	var profile models.ExtensionProfile
 	if h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&profile).Error == nil {
 		p := profile.Permissions
+		own := map[string]interface{}{
+			"profile_id":      nil,
+			"toll_allow":      models.TollAllowFor(p.Outbound, p.International),
+			"portal_disabled": !p.Portal,
+			"monitor_calls":   p.Monitor,
+		}
+		if p.Recording != nil {
+			own["record_inbound"], own["record_outbound"] = *p.Recording, *p.Recording
+		}
 		h.DB.Model(&models.Extension{}).
 			Where("tenant_id = ? AND profile_id = ?", tenantID, profile.ID).
-			Updates(map[string]interface{}{
-				"profile_id":      nil,
-				"toll_allow":      models.TollAllowFor(p.Outbound, p.International),
-				"record_inbound":  p.Recording,
-				"record_outbound": p.Recording,
-				"portal_disabled": !p.Portal,
-				"monitor_calls":   p.Monitor,
-			})
+			Updates(own)
 	}
 
 	result := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).Delete(&models.ExtensionProfile{})

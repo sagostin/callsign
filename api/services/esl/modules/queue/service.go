@@ -3,6 +3,7 @@ package queue
 import (
 	"callsign/models"
 	"callsign/services/esl"
+	"callsign/services/esl/modules/callcontrol"
 	"callsign/services/esl/route"
 	"fmt"
 	"net/url"
@@ -99,6 +100,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	}
 
 	// The dispatcher has already sent "connect"; ev is its reply.
+	call := ev
 	uuid := ev.Get("Unique-Id")
 	callerID := ev.Get("Caller-Caller-Id-Number")
 	callerName := ev.Get("Caller-Caller-Id-Name")
@@ -206,6 +208,8 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		conn.Execute("set", fmt.Sprintf(
 			"cc_queue_announce_position=%d", queue.AnnounceFrequency), true)
 	}
+
+	callcontrol.RecordQueueCall(conn, manager, tenant.ID, domain, queue.Extension, call)
 
 	// Join the queue; returns when the caller leaves it (answered by an
 	// agent and the call ended, timed out, or hung up).

@@ -239,7 +239,7 @@ func (h *Handler) CreateTenantProfile(c *fiber.Ctx) error {
 		"max_ring_groups", "max_ivr_menus", "max_voicemail_boxes", "max_fax_servers", "max_users",
 		"max_texts_minute", "max_texts_day", "max_texts_month",
 		"recording_enabled", "fax_enabled", "sms_enabled", "conferencing_enabled", "call_broadcast_enabled",
-		"recording_storage_gb", "recording_retention_days"} {
+		"recording_storage_gb"} {
 		if _, ok := sent[key]; ok {
 			cols = append(cols, profileColumn(key))
 		}
@@ -258,8 +258,6 @@ func profileColumn(key string) string {
 	switch key {
 	case "recording_storage_gb":
 		return "recording_storage"
-	case "recording_retention_days":
-		return "recording_retention"
 	}
 	return key
 }

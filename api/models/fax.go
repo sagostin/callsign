@@ -38,7 +38,9 @@ type FaxBox struct {
 	NotifySender string `json:"notify_sender" gorm:"size:16;default:'failure'"`
 
 	// Retention
-	RetentionDays int  `json:"retention_days" gorm:"default:90"`
+	// RetentionDays is the box's own fax.retention_days (0 = for good); nil
+	// inherits the tenant's.
+	RetentionDays *int `json:"retention_days"`
 	Enabled       bool `json:"enabled" gorm:"default:true"`
 
 	// Relations

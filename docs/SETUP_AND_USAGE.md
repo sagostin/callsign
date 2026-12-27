@@ -449,7 +449,9 @@ Users can make their own rooms in the portal (**Conferences → New Room**): a n
 
 **Music on hold.** Upload music at **Admin → Music on Hold**. Files directly in a rate folder are the tenant's music; each folder you make is a separate choice (for example "Holiday"). Once a tenant has music, its extensions, queues and conferences hold to it unless one is set to something else, and the queue form lists every choice. Changes take effect without restarting anything.
 
-**Recording retention.** Call recordings are kept for the tenant profile's retention (90 days if none is set), then deleted along with their transcripts and summaries. The check runs hourly.
+**Automatic recording.** Set which calls are recorded once, under **Tenant Settings → Call & voicemail defaults**: calls received, calls made, or all. A plan or the whole system can set it too, and lock it. An extension can choose differently on its **Call Handling** tab, or with `*82` and `*83`, and an extension profile can say always or never for everyone on it. Ring group and queue calls follow the tenant's choice; a queue call is recorded from when an agent answers. Many places require telling callers they're recorded.
+
+**Recording retention.** Call recordings are kept for 90 days unless the tenant, its plan or the system says otherwise (same page), then deleted along with their transcripts and summaries. A change applies to calls recorded from then on. The check runs hourly.
 
 ### Ring Groups
 

@@ -30,14 +30,6 @@ type wakeupCallRequest struct {
 	ExternalRef string `json:"external_ref"`
 }
 
-// Defaults for a new scheduled call: confirm with 1, snooze 9 minutes,
-// two more tries 5 minutes apart.
-const (
-	defaultSnoozeMin = 9
-	defaultRetries   = 2
-	defaultRetryMin  = 5
-)
-
 func pick[T any](v *T, keep T) T {
 	if v != nil {
 		return *v
@@ -72,7 +64,8 @@ func (r wakeupCallRequest) apply(h *Handler, w *models.WakeupCall) error {
 	}
 	w.Prompt = strings.TrimSpace(r.Prompt)
 	if w.ID == 0 {
-		w.Confirm, w.SnoozeMin, w.Retries, w.RetryMin = true, defaultSnoozeMin, defaultRetries, defaultRetryMin
+		w.Confirm = true
+		w.SnoozeMin, w.Retries, w.RetryMin = models.ScheduledCallDefaults(h.DB, w.TenantID)
 	}
 	w.Confirm = pick(r.Confirm, w.Confirm)
 	w.SnoozeMin = pick(r.SnoozeMin, w.SnoozeMin)

@@ -63,7 +63,8 @@ func TestFaxLiveView(t *testing.T) {
 // Retention can be set to 0 (keep for good), which a struct update would
 // skip, and is bounded.
 func TestFaxBoxRetention(t *testing.T) {
-	db := newTestDB(t, &models.Tenant{}, &models.Extension{}, &models.FaxBox{})
+	db := newTestDB(t, &models.Tenant{}, &models.Extension{}, &models.FaxBox{}, &models.TenantProfile{}, &models.SettingValue{})
+	db.Create(&models.Tenant{ID: 1, Name: "T", Domain: "t.test"})
 	box := models.FaxBox{TenantID: 1, Name: "Box", DID: "5550001", Enabled: true}
 	db.Create(&box)
 	fh := &FaxHandler{Handler: &Handler{DB: db}}
@@ -75,12 +76,15 @@ func TestFaxBoxRetention(t *testing.T) {
 	})
 	a.Put("/boxes/:boxId", fh.UpdateFaxBox)
 	path := "/boxes/" + strconv.Itoa(int(box.ID))
-	days := func() int {
+	days := func() int { // -1: the tenant's
 		var b models.FaxBox
 		db.First(&b, box.ID)
-		return b.RetentionDays
+		if b.RetentionDays == nil {
+			return -1
+		}
+		return *b.RetentionDays
 	}
-	if days() != 90 {
+	if days() != -1 {
 		t.Fatalf("default %d", days())
 	}
 	if st, raw := doJSON(t, a, "PUT", path, `{"retention_days":0}`); st != 200 || days() != 0 {
@@ -94,5 +98,8 @@ func TestFaxBoxRetention(t *testing.T) {
 	}
 	if st, _ := doJSON(t, a, "PUT", path, `{"retention_days":-1}`); st != 400 {
 		t.Fatalf("negative: %d", st)
+	}
+	if st, _ := doJSON(t, a, "PUT", path, `{"retention_days":null}`); st != 200 || days() != -1 {
+		t.Fatal("null should go back to the tenant's")
 	}
 }

@@ -196,10 +196,10 @@
                 <XIcon v-else class="icon-xs" />
                 International
               </div>
-              <div class="perm-item" :class="{ enabled: currentProfile.permissions.recording }">
+              <div v-if="typeof currentProfile.permissions.recording === 'boolean'" class="perm-item" :class="{ enabled: currentProfile.permissions.recording }">
                 <CheckIcon v-if="currentProfile.permissions.recording" class="icon-xs" />
                 <XIcon v-else class="icon-xs" />
-                Recording
+                Records All Calls
               </div>
               <div class="perm-item" :class="{ enabled: currentProfile.permissions.portal }">
                 <CheckIcon v-if="currentProfile.permissions.portal" class="icon-xs" />
@@ -230,10 +230,6 @@
               <span>International Calls</span>
             </label>
             <label class="perm-toggle">
-              <input type="checkbox" v-model="extension.permissions.recording">
-              <span>Call Recording</span>
-            </label>
-            <label class="perm-toggle">
               <input type="checkbox" v-model="extension.permissions.portal">
               <span>Portal Access</span>
             </label>
@@ -241,7 +237,7 @@
               <input type="checkbox" v-model="extension.permissions.monitor">
               <span>Monitor Calls</span>
             </label>
-            <p class="help-text">Without outbound calls, only internal and emergency numbers can be dialled. International means 011, 00 and + numbers other than +1. Call recording records this extension's calls both ways. Monitor calls lets this extension listen to, whisper on and barge into other extensions' calls (*33, *34, *35); each use shows in call history.</p>
+            <p class="help-text">Without outbound calls, only internal and emergency numbers can be dialled. International means 011, 00 and + numbers other than +1. Monitor calls lets this extension listen to, whisper on and barge into other extensions' calls (*33, *34, *35); each use shows in call history.</p>
           </div>
         </div>
 
@@ -362,6 +358,18 @@
           hide-groups
           scope="extension"
           :settings="ringSettings"
+          :busy="extSettings.busy.value"
+          @set="extSettings.set"
+        />
+      </div>
+
+      <div class="card" v-if="recordSettings.length">
+        <h3>Call recording</h3>
+        <p class="help-text" style="margin-bottom: 16px;">Which of this extension's calls are recorded. Changes save straight away.</p>
+        <InheritedSettings
+          hide-groups
+          scope="extension"
+          :settings="recordSettings"
           :busy="extSettings.busy.value"
           @set="extSettings.set"
         />
@@ -702,6 +710,8 @@ const extSettings = useInheritedSettings(
   async (module, key, value) => {
     if (module === 'call_handling' && key === 'ring_timeout') {
       await extensionsAPI.update(extension.value.id, { call_timeout: value })
+    } else if (module === 'recording' && key === 'automatic') {
+      await extensionsAPI.update(extension.value.id, { auto_record: value })
     } else if (module === 'transcription' && key === 'recording_auto') {
       await extensionsAPI.update(extension.value.id, { transcribe_recordings: value })
     } else if (module === 'transcription' && key === 'live_auto') {
@@ -714,6 +724,7 @@ const extSettings = useInheritedSettings(
   toast,
 )
 const ringSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling'))
+const recordSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'recording'))
 const transcriptSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'transcription' && (s.key === 'recording_auto' || s.key === 'live_auto')))
 const mailboxSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'voicemail' && MAILBOX_FIELDS[s.key]))
 const isLoading = ref(false)
@@ -751,7 +762,7 @@ const extension = ref({
   vmPin: '',
   sipPassword: '',
   profileId: null,
-  permissions: { outbound: true, international: false, recording: false, portal: true, monitor: false },
+  permissions: { outbound: true, international: false, portal: true, monitor: false },
   tollAllow: '',
   outboundName: '',
   outboundNumber: '',
@@ -789,7 +800,6 @@ function permissionsFrom(ext) {
   return {
     outbound: t !== 'none',
     international: t === '' || /\b(international|all)\b/.test(t),
-    recording: !!(ext.record_inbound || ext.record_outbound),
     portal: !ext.portal_disabled,
     monitor: !!ext.monitor_calls
   }
@@ -805,22 +815,28 @@ function permissionPayload() {
   const p = extension.value.permissions
   return {
     toll_allow: tollAllowFrom(p, extension.value.tollAllow),
-    record_inbound: p.recording,
-    record_outbound: p.recording,
+    ...(leftRecording.value ? { auto_record: leftRecording.value } : {}),
     portal_disabled: !p.portal,
     monitor_calls: !!p.monitor
   }
 }
 // Leaving a profile for manual permissions starts from what the profile
 // allowed, so nothing changes until a box is changed.
+// leftRecording: the recording choice of the profile being left, unless the
+// plan or system decides anyway.
+const leftRecording = ref(null)
 watch(() => extension.value.profileId, (now, before) => {
+  leftRecording.value = null
   if (now || !before) return
   const prev = profiles.value.find(p => p.id === before)
+  const locked = recordSettings.value[0]?.locked_by
+  if (typeof prev?.permissions?.recording === 'boolean' && (!locked || locked === 'extension_profile')) {
+    leftRecording.value = prev.permissions.recording ? 'all' : 'off'
+  }
   if (prev?.permissions) {
     extension.value.permissions = {
       outbound: !!prev.permissions.outbound,
       international: !!prev.permissions.international,
-      recording: !!prev.permissions.recording,
       portal: !!prev.permissions.portal,
       monitor: !!prev.permissions.monitor
     }

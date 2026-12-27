@@ -322,31 +322,7 @@
           </div>
         </div>
 
-        <div class="divider"></div>
-
-        <div class="panel-header">
-          <h3>User Limits</h3>
-        </div>
-
-        <div class="setting-card">
-          <div class="setting-row">
-            <div class="setting-info">
-              <h4>Voicemail Message Limit</h4>
-              <p>Max messages per mailbox.</p>
-            </div>
-            <input v-model.number="form.settings.vm_limit" type="number" class="input-field" style="width: 100px" placeholder="100">
-          </div>
-        </div>
-
-        <div class="setting-card">
-          <div class="setting-row">
-            <div class="setting-info">
-              <h4>Fax Retention (Days)</h4>
-              <p>How long to keep fax documents.</p>
-            </div>
-            <input v-model.number="form.settings.fax_retention_days" type="number" class="input-field" style="width: 100px" placeholder="30">
-          </div>
-        </div>
+        <p class="panel-desc">Mailbox size and how long recordings and faxes are kept come from the plan's call &amp; voicemail defaults, or the tenant's own settings.</p>
       </div>
 
       <!-- BRANDING -->
@@ -521,8 +497,6 @@ const form = ref({
      max_extensions: null,
      max_channels: null,
      recording_storage_gb: null,
-     vm_limit: null,
-     fax_retention_days: null,
      // Branding
      brand_name: '',
      logo_url: '',
@@ -572,8 +546,6 @@ const loadTenant = async () => {
         max_extensions: parsedSettings.max_extensions || null,
         max_channels: parsedSettings.max_channels || null,
         recording_storage_gb: parsedSettings.recording_storage_gb || null,
-        vm_limit: parsedSettings.vm_limit || null,
-        fax_retention_days: parsedSettings.fax_retention_days || null,
         brand_name: parsedSettings.brand_name || '',
         logo_url: parsedSettings.logo_url || '',
         primary_color: parsedSettings.primary_color || '#6366f1'

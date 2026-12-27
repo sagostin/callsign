@@ -63,7 +63,8 @@ func TestOutboundRoutesCheckCallClass(t *testing.T) {
 func TestDirectoryUsesProfileCallClasses(t *testing.T) {
 	h, tenant := newDialplanTestHandler(t)
 	h.DB.AutoMigrate(&models.ExtensionProfile{})
-	p := models.ExtensionProfile{TenantID: tenant.ID, Name: "Lobby", Permissions: models.ExtensionPermissions{Outbound: false, Recording: true}}
+	on := true
+	p := models.ExtensionProfile{TenantID: tenant.ID, Name: "Lobby", Permissions: models.ExtensionPermissions{Outbound: false, Recording: &on}}
 	h.DB.Create(&p)
 	var ext models.Extension
 	h.DB.Where("extension = ?", "1001").First(&ext)

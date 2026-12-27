@@ -119,7 +119,7 @@
 <script setup>
 import { ref, computed, inject, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { wakeupCallsAPI } from '../../services/api'
+import { wakeupCallsAPI, tenantSettingsAPI } from '../../services/api'
 import AudioPicker from '../../components/flow/AudioPicker.vue'
 import { usePlayableAudio } from '../../composables/usePlayableAudio'
 
@@ -146,7 +146,16 @@ const { loadAudio } = usePlayableAudio()
 
 onMounted(async () => {
   loadAudio()
-  if (isNew.value) return
+  if (isNew.value) {
+    try {
+      // The tenant's defaults for new calls; the built-in ones stay if this fails.
+      const res = await tenantSettingsAPI.listSettingValues()
+      for (const s of res.data || []) {
+        if (s.module === 'scheduled_calls' && s.key in form.value) form.value[s.key] = s.value
+      }
+    } catch { /* keep the built-in ones */ }
+    return
+  }
   try {
     const res = await wakeupCallsAPI.get(route.params.id)
     const c = res.data || {}

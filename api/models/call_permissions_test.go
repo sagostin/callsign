@@ -122,7 +122,7 @@ func TestEffectivePermissionsOf(t *testing.T) {
 	if err := db.AutoMigrate(&ExtensionProfile{}, &Extension{}); err != nil {
 		t.Fatal(err)
 	}
-	p := ExtensionProfile{TenantID: 1, Name: "Lobby", Permissions: ExtensionPermissions{Outbound: true, Recording: true}}
+	p := ExtensionProfile{TenantID: 1, Name: "Lobby", Permissions: ExtensionPermissions{Outbound: true, Recording: boolp(true)}}
 	if err := db.Create(&p).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestEffectivePermissionsOf(t *testing.T) {
 	if e.TollAllow != TollNoInternational || e.Portal || !e.RecordInbound || e.Source != "profile" {
 		t.Fatalf("profile: %+v", e)
 	}
-	if r := WithEffectiveRecording(db, &withProfile); !r.RecordInbound || !r.RecordOutbound || withProfile.RecordInbound {
+	if r := WithEffectiveRecording(db, &withProfile); !r.RecordsReceived() || !r.RecordsMade() || withProfile.RecordInbound != nil {
 		t.Fatalf("recording override should copy: %+v", r)
 	}
 

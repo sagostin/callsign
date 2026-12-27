@@ -88,8 +88,10 @@ type Extension struct {
 	NoAnswerForwardTo string `json:"no_answer_forward_to"`                      // Number to forward to if no answer
 
 	// Recording
-	RecordInbound  bool `json:"record_inbound" gorm:"default:false"`
-	RecordOutbound bool `json:"record_outbound" gorm:"default:false"`
+	// Automatic recording of the calls it receives and makes: the
+	// extension's own recording.automatic. Both nil inherits the tenant's.
+	RecordInbound  *bool `json:"record_inbound"`
+	RecordOutbound *bool `json:"record_outbound"`
 	// TranscribeRecordings is the extension's own transcription.recording_auto;
 	// nil inherits the tenant's.
 	TranscribeRecordings *bool `json:"transcribe_recordings"`
@@ -199,4 +201,19 @@ type ExtensionSetting struct {
 	SettingName   string    `json:"setting_name"`
 	SettingValue  string    `json:"setting_value"`
 	Enabled       bool      `json:"enabled" gorm:"default:true"`
+}
+
+// RecordsReceived and RecordsMade read the extension's own recording flags.
+// EffectivePermissionsOf has the ones that apply.
+func (e *Extension) RecordsReceived() bool { return e.RecordInbound != nil && *e.RecordInbound }
+func (e *Extension) RecordsMade() bool     { return e.RecordOutbound != nil && *e.RecordOutbound }
+
+// SetRecording sets the extension's own automatic recording, from a
+// recording.automatic value; nil inherits.
+func (e *Extension) SetRecording(v *string) {
+	e.RecordInbound, e.RecordOutbound = nil, nil
+	if v != nil {
+		in, out := recordFlags(*v)
+		e.RecordInbound, e.RecordOutbound = &in, &out
+	}
 }

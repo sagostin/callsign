@@ -416,8 +416,8 @@
           <h3>Call &amp; voicemail defaults</h3>
         </div>
         <p class="panel-desc">
-          Defaults for every extension and mailbox in this tenant. Each one follows the tenant's plan or the
-          system unless you set it here; an extension or mailbox can still set its own where shown.
+          Defaults for this tenant's extensions, mailboxes, recordings, faxes and scheduled calls. Each one follows the tenant's plan or the
+          system unless you set it here; an extension, mailbox or fax box can set its own for some of them.
           Values locked by the plan or system can't be changed here.
         </p>
         <div v-if="inherited.loading.value && !inherited.settings.value.length" class="info-card"><p>Loading…</p></div>
@@ -577,34 +577,8 @@
 
         <div class="divider"></div>
 
-        <div class="panel-header">
-          <h3>Default User Limits</h3>
-        </div>
-
-        <div class="setting-card">
-          <div class="setting-row">
-            <div class="setting-info">
-              <h4>Voicemail message limit</h4>
-              <p>Messages per mailbox, message length and the other voicemail defaults are in
-                <button type="button" class="btn-link" @click="activeSection = 'defaults'">Call &amp; voicemail defaults</button>.</p>
-            </div>
-          </div>
-        </div>
-
-        <div class="setting-card">
-          <div class="setting-row">
-            <div class="setting-info">
-              <h4>Fax Retention</h4>
-              <p>How long to keep fax documents.</p>
-            </div>
-            <select class="input-field" v-model="limits.faxRetention">
-              <option value="30">30 Days</option>
-              <option value="60">60 Days</option>
-              <option value="90">90 Days</option>
-              <option value="0">Forever</option>
-            </select>
-          </div>
-        </div>
+        <p class="panel-desc">Mailbox size, how long recordings and faxes are kept, and the other defaults are in
+          <button type="button" class="btn-link" @click="activeSection = 'defaults'">Call &amp; voicemail defaults</button>.</p>
       </div>
 
     </div>
@@ -687,11 +661,6 @@ const security = ref({
   sslEnabled: false,
   sslDomain: '',
   forceHttps: true
-})
-
-const limits = ref({
-  vmLimit: 100,
-  faxRetention: '30'
 })
 
 // Capability modules (voicemail, ...). Each change saves on its own.
@@ -842,9 +811,7 @@ const saveSettings = async () => {
         country: settings.value.country,
         operator_ext: settings.value.operatorExt,
         fallback_caller_id: settings.value.fallbackCallerId,
-        force_https: security.value.forceHttps,
-        vm_limit: limits.value.vmLimit,
-        fax_retention: limits.value.faxRetention
+        force_https: security.value.forceHttps
       }),
       tenantSettingsAPI.updateBranding({
         whitelabel_enabled: branding.value.whitelabelEnabled,

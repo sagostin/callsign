@@ -29,8 +29,8 @@ func TestUpdateExtensionPermissions(t *testing.T) {
 		t.Fatalf("save: %d %s", st, body)
 	}
 	db.First(&ext, ext.ID)
-	if ext.TollAllow != "local,domestic,emergency" || !ext.RecordInbound || !ext.RecordOutbound || !ext.PortalDisabled {
-		t.Fatalf("not stored: toll=%q rec=%v/%v portal_disabled=%v", ext.TollAllow, ext.RecordInbound, ext.RecordOutbound, ext.PortalDisabled)
+	if ext.TollAllow != "local,domestic,emergency" || !ext.RecordsReceived() || !ext.RecordsMade() || !ext.PortalDisabled {
+		t.Fatalf("not stored: toll=%q rec=%v/%v portal_disabled=%v", ext.TollAllow, ext.RecordsReceived(), ext.RecordsMade(), ext.PortalDisabled)
 	}
 	if st, body = ivrRequest(t, app, "PUT", path, map[string]interface{}{"toll_allow": "local;rm -rf"}); st != 400 {
 		t.Fatalf("bad call classes accepted: %d %s", st, body)
@@ -108,8 +108,8 @@ func TestCreateExtensionKeepsPageFields(t *testing.T) {
 	}
 	var second models.Extension
 	db.Where("extension = ?", "1011").First(&second)
-	if second.TollAllow != "none" || !second.RecordInbound || !second.PortalDisabled {
-		t.Fatalf("permissions lost: toll=%q rec=%v portal_disabled=%v", second.TollAllow, second.RecordInbound, second.PortalDisabled)
+	if second.TollAllow != "none" || !second.RecordsReceived() || !second.PortalDisabled {
+		t.Fatalf("permissions lost: toll=%q rec=%v portal_disabled=%v", second.TollAllow, second.RecordsReceived(), second.PortalDisabled)
 	}
 	if !strings.Contains(body, "1011") {
 		t.Fatalf("response: %s", body)
@@ -136,4 +136,49 @@ func TestUpdateExtensionCallerID(t *testing.T) {
 	if st, body = ivrRequest(t, app, "PUT", path, map[string]interface{}{"outbound_caller_id_number": "415-555"}); st != 400 {
 		t.Fatalf("bad number accepted: %d %s", st, body)
 	}
+}
+
+// auto_record is the extension's own recording choice; null goes back to the
+// tenant's. The two flags still work, and saving them unchanged pins nothing.
+func TestExtensionAutoRecord(t *testing.T) {
+	db, app := newIVRFixture(t)
+	if err := db.AutoMigrate(&models.ExtensionProfile{}, &models.SettingValue{}, &models.TenantProfile{}); err != nil {
+		t.Fatal(err)
+	}
+	h := &Handler{DB: db}
+	app.Put("/extensions/:ext", h.UpdateExtension)
+	if err := models.SetSettingValue(db, models.SettingScopeTenant, 1, models.ModuleRecording, models.SetRCAutomatic,
+		models.SettingSet{Value: []byte(`"all"`)}); err != nil {
+		t.Fatal(err)
+	}
+	var ext models.Extension
+	db.Where("extension = ?", "1001").First(&ext)
+	path := fmt.Sprintf("/extensions/%d", ext.ID)
+	put := func(want int, body map[string]interface{}) models.Extension {
+		t.Helper()
+		if st, raw := ivrRequest(t, app, "PUT", path, body); st != want {
+			t.Fatalf("%v: %d %s", body, st, raw)
+		}
+		var e models.Extension
+		db.First(&e, ext.ID)
+		return e
+	}
+	if e := put(200, map[string]interface{}{"record_inbound": true, "record_outbound": true}); e.RecordInbound != nil {
+		t.Fatal("saving the inherited flags unchanged pinned them")
+	}
+	if e := put(200, map[string]interface{}{"record_inbound": false}); e.RecordsReceived() || !e.RecordsMade() {
+		t.Fatalf("one flag: %v/%v", e.RecordInbound, e.RecordOutbound)
+	}
+	if e := put(200, map[string]interface{}{"auto_record": "inbound"}); !e.RecordsReceived() || e.RecordsMade() {
+		t.Fatalf("auto_record: %v/%v", e.RecordInbound, e.RecordOutbound)
+	}
+	put(400, map[string]interface{}{"auto_record": "sometimes"})
+	if e := put(200, map[string]interface{}{"auto_record": nil}); e.RecordInbound != nil || e.RecordOutbound != nil {
+		t.Fatal("null should inherit")
+	}
+	on := true
+	p := models.ExtensionProfile{TenantID: 1, Name: "Recorded", Permissions: models.ExtensionPermissions{Recording: &on}}
+	db.Create(&p)
+	put(200, map[string]interface{}{"profile_id": p.ID})
+	put(403, map[string]interface{}{"record_inbound": false})
 }

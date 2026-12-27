@@ -42,9 +42,11 @@ type ExtensionProfile struct {
 type ExtensionPermissions struct {
 	Outbound      bool `json:"outbound"`
 	International bool `json:"international"`
-	Recording     bool `json:"recording"`
 	Portal        bool `json:"portal"`
 	Voicemail     bool `json:"voicemail"`
+	// Recording: whether its extensions' calls are recorded, both ways,
+	// whatever they or the tenant set. Unset leaves it to them.
+	Recording *bool `json:"recording,omitempty"`
 	// Monitor: may listen to, whisper on and barge into other extensions'
 	// calls (*33, *34, *35). Off unless given.
 	Monitor bool `json:"monitor"`

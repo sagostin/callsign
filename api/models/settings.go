@@ -137,6 +137,12 @@ const (
 	SetVMPinFromOwn      = "pin_from_own_endpoint"
 	SetCHRingTimeout     = "ring_timeout"
 	SetRCAnnounce        = "announce_on_demand"
+	SetRCAutomatic       = "automatic"
+	SetRCRetention       = "retention_days"
+	SetFXRetention       = "retention_days"
+	SetSCSnooze          = "snooze_min"
+	SetSCRetries         = "retries"
+	SetSCRetryMin        = "retry_min"
 
 	SetTRVoicemailMode   = "voicemail_mode"
 	SetTREmailWaitSecs   = "email_wait_secs"
@@ -164,6 +170,14 @@ const (
 	TranscribeOff       = "off"
 	TranscribeOnDemand  = "on_demand"
 	TranscribeAutomatic = "automatic"
+)
+
+// Values of recording.automatic: which of an extension's calls are recorded.
+const (
+	RecordOff      = "off"
+	RecordInbound  = "inbound"
+	RecordOutbound = "outbound"
+	RecordAll      = "all"
 )
 
 var transcribeModes = []SettingOption{
@@ -215,9 +229,28 @@ var settingRegistry = []SettingDef{
 		Help: "Attach the audio file to the email.", Type: SettingBool, Default: true, Lowest: SettingScopeExtension},
 	{Module: ModuleVoicemail, Key: SetVMDeleteAfterMail, Group: "Email", Label: "Delete after emailing",
 		Help: "Remove the message from the mailbox once the email with the recording is sent.", Type: SettingBool, Default: false, Lowest: SettingScopeTenant},
+	{Module: ModuleRecording, Key: SetRCAutomatic, Group: "Automatic recording", Label: "Record calls automatically",
+		Help: "Whose calls: the ones an extension receives, the ones it makes, or both. Ring group and queue calls follow the tenant's value. An extension can set its own, and an extension profile that turns recording on or off decides for its extensions. Many places require telling callers they're recorded.",
+		Type: SettingChoice, Default: RecordOff, Lowest: SettingScopeExtension,
+		Options: []SettingOption{{RecordOff, "Off"}, {RecordInbound, "Calls received"}, {RecordOutbound, "Calls made"}, {RecordAll, "All calls"}}},
+	{Module: ModuleRecording, Key: SetRCRetention, Group: "Storage", Label: "Keep call recordings for",
+		Help: "Older recordings are deleted, with their transcripts and summaries. A change applies to calls recorded from then on; live transcripts follow it straight away.",
+		Type: SettingInt, Default: DefaultRecordingRetentionDays, Min: intp(1), Max: intp(3650), Unit: "days", Lowest: SettingScopeTenant},
 	{Module: ModuleRecording, Key: SetRCAnnounce, Group: "During a call", Label: "Tell the other person",
 		Help: "When someone starts or stops recording during a call, the other person hears \"recording started\" or \"recording stopped\" too. With this off they still get a second of hold music when the code is pressed. Many places require everyone on a call to know it's recorded.",
 		Type: SettingBool, Default: true, Lowest: SettingScopeTenant},
+	{Module: ModuleFax, Key: SetFXRetention, Group: "Storage", Label: "Keep faxes for",
+		Help: "Older faxes are deleted, with their documents; a lower number deletes the ones already past it. 0 keeps them for good. A fax box can set its own.",
+		Type: SettingInt, Default: 90, Min: intp(0), Max: intp(3650), Unit: "days", Lowest: SettingScopeExtension},
+	{Module: ModuleScheduledCalls, Key: SetSCSnooze, Group: "New calls", Label: "Snooze for",
+		Help: "How long pressing 2 puts a wake-up or reminder call off. 0 turns snoozing off. Applies to calls scheduled from then on that don't say otherwise, like the two below.",
+		Type: SettingInt, Default: 9, Min: intp(0), Max: intp(60), Unit: "minutes", Lowest: SettingScopeTenant},
+	{Module: ModuleScheduledCalls, Key: SetSCRetries, Group: "New calls", Label: "Extra tries when nobody answers",
+		Help: "How many more times a scheduled call rings.",
+		Type: SettingInt, Default: 2, Min: intp(0), Max: intp(MaxWakeupRetries), Unit: "tries", Lowest: SettingScopeTenant},
+	{Module: ModuleScheduledCalls, Key: SetSCRetryMin, Group: "New calls", Label: "Time between tries",
+		Help: "How long after an unanswered call the next try is.",
+		Type: SettingInt, Default: 5, Min: intp(1), Max: intp(60), Unit: "minutes", Lowest: SettingScopeTenant},
 	{Module: ModuleTranscription, Key: SetTRVoicemailMode, Group: "Voicemail", Label: "Transcribe voicemail",
 		Help: "Every message as it arrives, only when someone presses Transcribe (or asks through the API), or never.",
 		Type: SettingChoice, Default: TranscribeAutomatic, Options: transcribeModes, Lowest: SettingScopeTenant},
@@ -692,6 +725,54 @@ func AnnounceRecordings(db *gorm.DB, tenantID uint) bool {
 	return settingBool(tenantLayers(db, tenantID), ModuleRecording, SetRCAnnounce)
 }
 
+// TenantRecordsReceived reports whether the tenant records the calls it
+// receives. It decides for calls that ring no one extension (ring groups and
+// queues).
+func TenantRecordsReceived(db *gorm.DB, tenantID uint) bool {
+	in, _ := recordFlags(settingString(tenantLayers(db, tenantID), ModuleRecording, SetRCAutomatic))
+	return in
+}
+
+func recordFlags(v string) (received, made bool) {
+	return v == RecordInbound || v == RecordAll, v == RecordOutbound || v == RecordAll
+}
+
+// RecordingChoice is the recording.automatic value for a pair of flags.
+func RecordingChoice(received, made bool) string {
+	switch {
+	case received && made:
+		return RecordAll
+	case received:
+		return RecordInbound
+	case made:
+		return RecordOutbound
+	}
+	return RecordOff
+}
+
+// RecordingRetentionDays returns how long a tenant keeps recordings.
+func RecordingRetentionDays(db *gorm.DB, tenantID uint) int {
+	return settingInt(tenantLayers(db, tenantID), ModuleRecording, SetRCRetention)
+}
+
+// FaxRetentionDays returns how long a tenant's faxes are kept (0 = for
+// good) in a box with its own value, or without one (nil).
+func (l *SettingLayers) FaxRetentionDays(box *int) int {
+	vals := map[string]interface{}{}
+	if box != nil {
+		vals[string(ModuleFax)+"."+SetFXRetention] = *box
+	}
+	return settingInt(l.WithExtension(vals), ModuleFax, SetFXRetention)
+}
+
+// ScheduledCallDefaults are what a new wake-up or reminder call gets when
+// it doesn't say.
+func ScheduledCallDefaults(db *gorm.DB, tenantID uint) (snoozeMin, retries, retryMin int) {
+	l := tenantLayers(db, tenantID)
+	return settingInt(l, ModuleScheduledCalls, SetSCSnooze), settingInt(l, ModuleScheduledCalls, SetSCRetries),
+		settingInt(l, ModuleScheduledCalls, SetSCRetryMin)
+}
+
 func tenantLayers(db *gorm.DB, tenantID uint) *SettingLayers {
 	l, err := LoadSettingLayers(db, tenantID, nil)
 	if err != nil {
@@ -796,6 +877,9 @@ func ExtensionOverrides(e *Extension) map[string]interface{} {
 	if e.TranscribeLive != nil {
 		m[string(ModuleTranscription)+"."+SetTRLiveAuto] = *e.TranscribeLive
 	}
+	if e.RecordInbound != nil || e.RecordOutbound != nil {
+		m[string(ModuleRecording)+"."+SetRCAutomatic] = RecordingChoice(e.RecordsReceived(), e.RecordsMade())
+	}
 	return m
 }
 
@@ -881,6 +965,9 @@ func MigrateInheritedSettings(db *gorm.DB) error {
 	if err := fillProvisioningSecrets(db); err != nil {
 		return err
 	}
+	if err := migrateRecordingDefaults(db); err != nil {
+		return err
+	}
 	return RunOnce(db, "settings_inherit_columns_v1", func(tx *gorm.DB) error {
 		for _, q := range []string{
 			"UPDATE voicemail_boxes SET max_messages = NULL WHERE max_messages IN (0, 50)",
@@ -891,6 +978,73 @@ func MigrateInheritedSettings(db *gorm.DB) error {
 		} {
 			if err := tx.Exec(q).Error; err != nil {
 				return err
+			}
+		}
+		return nil
+	})
+}
+
+// migrateRecordingDefaults moves recording and fax values to the inherited
+// settings, once. What was off or at the old built-in default inherits, so
+// nothing changes until someone sets a default. A plan's own recording
+// retention stays in force: it's locked, as tenants couldn't change it.
+func migrateRecordingDefaults(db *gorm.DB) error {
+	return RunOnce(db, "settings_recording_fax_v1", func(tx *gorm.DB) error {
+		has := func(m interface{}, col string) bool {
+			return tx.Migrator().HasTable(m) && tx.Migrator().HasColumn(m, col)
+		}
+		var qs []string
+		if has(&Extension{}, "record_inbound") {
+			qs = append(qs, "UPDATE extensions SET record_inbound = NULL, record_outbound = NULL WHERE NOT COALESCE(record_inbound, false) AND NOT COALESCE(record_outbound, false)")
+			if tx.Dialector.Name() == "postgres" {
+				qs = append(qs, "ALTER TABLE extensions ALTER COLUMN record_inbound DROP DEFAULT, ALTER COLUMN record_outbound DROP DEFAULT")
+			}
+		}
+		if has(&FaxBox{}, "retention_days") {
+			qs = append(qs, "UPDATE fax_boxes SET retention_days = NULL WHERE retention_days = 90")
+			if tx.Dialector.Name() == "postgres" {
+				qs = append(qs, "ALTER TABLE fax_boxes ALTER COLUMN retention_days DROP DEFAULT")
+			}
+		}
+		for _, q := range qs {
+			if err := tx.Exec(q).Error; err != nil {
+				return err
+			}
+		}
+		if has(&TenantProfile{}, "recording_retention") {
+			var plans []struct {
+				ID                 uint
+				RecordingRetention int
+			}
+			if err := tx.Table("tenant_profiles").Select("id", "recording_retention").
+				Where("recording_retention > 0 AND recording_retention <> ?", DefaultRecordingRetentionDays).Scan(&plans).Error; err != nil {
+				return err
+			}
+			for _, p := range plans {
+				days := p.RecordingRetention
+				if days > 3650 {
+					days = 3650
+				}
+				b, _ := json.Marshal(days)
+				row := SettingValue{Scope: SettingScopeProfile, ScopeID: p.ID, Module: ModuleRecording, Key: SetRCRetention, Value: string(b), Locked: true}
+				if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
+					return err
+				}
+			}
+		}
+		if has(&ExtensionProfile{}, "permissions") {
+			var profiles []ExtensionProfile
+			if err := tx.Select("id", "permissions").Find(&profiles).Error; err != nil {
+				return err
+			}
+			for _, p := range profiles {
+				if p.Permissions.Recording == nil || *p.Permissions.Recording {
+					continue
+				}
+				p.Permissions.Recording = nil
+				if err := tx.Model(&ExtensionProfile{}).Where("id = ?", p.ID).Update("permissions", p.Permissions).Error; err != nil {
+					return err
+				}
 			}
 		}
 		return nil
