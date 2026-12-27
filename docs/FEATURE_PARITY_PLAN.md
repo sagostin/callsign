@@ -183,7 +183,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Call handling rules, extension profiles | Extension profiles, call rules | ✅ | Rules run: extension's own, then its forwarding, then its profile's (2026-12-22), then the tenant's forwarding defaults. Profiles set ring time, feature code access and forwarding outside |
 | Do Not Disturb | `*78/*79` | ✅ | Codes can be on, off or toggle (`dnd.set`); BLF keys watch DND (step 8) |
 | Ring Groups | RingGroups | ✅ | Members kept on save, a timeout destination, and external numbers as members (checked 2026-12-24). Distinctive ringing: see below |
-| Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | Queue saves now apply live and tier 1 is offered calls at once (2026-12-22). `*22` toggles the agent in or out (2026-12-22). Callers can ask to be called back, and hear an estimated wait (2026-12-26). A wallboard shows callers, agents and callbacks (2026-12-26) |
+| Call Center (queues, agents, tiers) | Queues, `*90/*91` | 🟡 | Queue saves now apply live and tier 1 is offered calls at once (2026-12-22). `*22` toggles the agent in or out (2026-12-22). Callers can ask to be called back, and hear an estimated wait (2026-12-26). A wallboard shows callers, agents and callbacks (2026-12-26). Wrap-up time and missed-call delays reach agents (2026-12-26) |
 | IVR Menus | IVR (XML options) + visual flow editor | ✅ | One engine (step 7): every menu is a flow graph run by the ESL IVR module. Speech input needs an ASR module and is hidden from the editor |
 | Time Conditions | TimeConditions + Holidays | ✅ | Any number of windows, holidays and the condition's time zone (step 1, checked 2026-12-24) |
 | Call Flows (day/night toggle) | CallFlows, `*28` | ✅ | The toggle saves only the flow's state; moved off `*67` (2026-12-22); BLF lamp per flow |
@@ -758,6 +758,13 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - **Callbacks:** the open ones in the order they are served, and up to 20 that ended in the last day with the reason. One that hasn't started can be cancelled (new state `cancelled`); one being rung can't.
    > - If FreeSWITCH can't be read the page says so, rather than showing empty queues.
    > - The Queues page shows real waiting counts and wait times; they were always 0.
+   >
+   > **Wrap-up time and missed-call delays (2026-12-26): done.** A queue's settings for these were saved but never reached its agents, who were rung again as soon as a call ended.
+   > - **On the queue form ("Between calls"):** wrap-up after a call (default 10 s), the wait after not answering, declining or being busy (60 s each), and how many missed calls in a row put an agent on break (3; 0 = never). API: `wrap_up_time`, `no_answer_delay_time`, `reject_delay_time`, `busy_delay_time` (0 to 3600) and `max_no_answer` (0 to 100).
+   > - FreeSWITCH has one set per agent. An agent in several enabled queues gets the longest delays and the lowest missed-call limit (`models.TimingsByAgent`). It is worked out again when a queue is saved, turned off or deleted.
+   > - The unused per-agent `max_no_answer`, `wrap_up_time` and `no_answer_delay_time` fields are gone from the model; their database columns stay.
+   > - The wrap-up time was sent as `discard-abandoned-after`, which is about callers who hang up. That now keeps FreeSWITCH's default.
+   > - **Tested live:** the wrap-up pause, the wait after a missed, declined and busy call, going on break after two missed calls, joining and leaving a second queue, and a `mod_callcenter` reload.
    >
    > **Paging (2026-12-22): done.** Paging didn't work at all:
    >   - The page groups screen sent `members`, but the API reads `destinations`, so no member was ever saved. Updates couldn't remove a member.

@@ -1640,6 +1640,12 @@ type queueInput struct {
 	ExitDestination    *string `json:"exit_destination"`
 	Enabled            *bool   `json:"enabled"`
 
+	WrapUpTime        *int `json:"wrap_up_time"`
+	RejectDelayTime   *int `json:"reject_delay_time"`
+	BusyDelayTime     *int `json:"busy_delay_time"`
+	NoAnswerDelayTime *int `json:"no_answer_delay_time"`
+	MaxNoAnswer       *int `json:"max_no_answer"`
+
 	CallbackEnabled       *bool   `json:"callback_enabled"`
 	CallbackThreshold     *int    `json:"callback_threshold"`
 	CallbackCallerID      *string `json:"callback_caller_id"`
@@ -1774,6 +1780,11 @@ func (in *queueInput) apply(q *models.Queue) ([]string, error) {
 		dst      *int
 		min, max int
 	}{
+		{"wrap_up_time", in.WrapUpTime, &q.WrapUpTime, 0, 3600},
+		{"reject_delay_time", in.RejectDelayTime, &q.RejectDelayTime, 0, 3600},
+		{"busy_delay_time", in.BusyDelayTime, &q.BusyDelayTime, 0, 3600},
+		{"no_answer_delay_time", in.NoAnswerDelayTime, &q.NoAnswerDelayTime, 0, 3600},
+		{"max_no_answer", in.MaxNoAnswer, &q.MaxNoAnswer, 0, 100},
 		{"callback_max_attempts", in.CallbackMaxAttempts, &q.CallbackMaxAttempts, 1, 10},
 		{"callback_retry_delay", in.CallbackRetryDelay, &q.CallbackRetryDelay, 30, 86400},
 		{"callback_expire_hours", in.CallbackExpireHours, &q.CallbackExpireHours, 1, 72},

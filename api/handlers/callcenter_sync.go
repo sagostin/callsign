@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"callsign/models"
+	"callsign/services/queuecallback"
 	"fmt"
 	"strconv"
 	"strings"
@@ -64,6 +65,10 @@ func (h *Handler) syncQueueLive(tenantID, queueID uint, oldName string) {
 		}
 	}
 
+	// Agents' delays follow all their queues, so leaving this one, or it
+	// being turned off, can change them too.
+	defer h.syncAgentTimings(&tenant, api)
+
 	var q models.Queue
 	found := h.DB.Preload("Agents").Where("id = ? AND tenant_id = ?", queueID, tenantID).First(&q).Error == nil
 	if models.ValidQueueName(oldName) && (!found || oldName != q.Name) {
@@ -120,6 +125,29 @@ func (h *Handler) syncQueueLive(tenantID, queueID uint, oldName string) {
 		if !want[agent] {
 			api(fmt.Sprintf("callcenter_config tier del %s %s", full, agent))
 			dropIdleAgent(agent)
+		}
+	}
+}
+
+// syncAgentTimings gives a tenant's agents on the switch the delays their
+// queues ask for.
+func (h *Handler) syncAgentTimings(tenant *models.Tenant, api func(string) string) {
+	have, err := queuecallback.Agents(h.ESLManager)
+	if err != nil {
+		log.Warnf("callcenter: agent list: %v", err)
+		return
+	}
+	var queues []models.Queue
+	if err := h.DB.Preload("Agents").Where("tenant_id = ? AND enabled = ?", tenant.ID, true).Find(&queues).Error; err != nil {
+		log.Warnf("callcenter: agent delays: %v", err)
+		return
+	}
+	for name, t := range models.TimingsByAgent(queues) {
+		if _, ok := (models.QueueAgent{AgentName: name}).LiveContact(tenant.Domain); !ok || have[name] == nil {
+			continue
+		}
+		for _, cmd := range t.Commands(name, have[name]) {
+			api(cmd)
 		}
 	}
 }

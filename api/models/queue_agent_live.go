@@ -1,6 +1,7 @@
 package models
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 )
@@ -37,4 +38,54 @@ func (a QueueAgent) LiveStatus() AgentStatus {
 		return a.Status
 	}
 	return AgentStatusLoggedOut
+}
+
+// AgentTimings are an agent's settings in mod_callcenter: the seconds
+// before they are offered another call, and how many calls they may miss in
+// a row before they are put on break (0 = any).
+type AgentTimings struct {
+	WrapUp, Reject, Busy, NoAnswer int
+	MaxNoAnswer                    int
+}
+
+// TimingsByAgent works out each agent's timings from the queues they serve
+// (with Agents loaded). mod_callcenter keeps one set per agent, so somebody
+// in several queues gets the longest delays and the lowest limit.
+func TimingsByAgent(queues []Queue) map[string]AgentTimings {
+	out := map[string]AgentTimings{}
+	for _, q := range queues {
+		if !q.Enabled {
+			continue
+		}
+		for _, a := range q.Agents {
+			t := out[a.AgentName]
+			t.WrapUp = max(t.WrapUp, q.WrapUpTime)
+			t.Reject = max(t.Reject, q.RejectDelayTime)
+			t.Busy = max(t.Busy, q.BusyDelayTime)
+			t.NoAnswer = max(t.NoAnswer, q.NoAnswerDelayTime)
+			if q.MaxNoAnswer > 0 && (t.MaxNoAnswer == 0 || q.MaxNoAnswer < t.MaxNoAnswer) {
+				t.MaxNoAnswer = q.MaxNoAnswer
+			}
+			out[a.AgentName] = t
+		}
+	}
+	return out
+}
+
+// Commands set t on the switch for agent. have is their "agent list" row,
+// if known: what already matches is left out.
+func (t AgentTimings) Commands(agent string, have map[string]string) []string {
+	var cmds []string
+	for _, s := range []struct {
+		name  string
+		value int
+	}{
+		{"wrap_up_time", t.WrapUp}, {"reject_delay_time", t.Reject}, {"busy_delay_time", t.Busy},
+		{"no_answer_delay_time", t.NoAnswer}, {"max_no_answer", t.MaxNoAnswer},
+	} {
+		if have[s.name] != fmt.Sprint(s.value) {
+			cmds = append(cmds, fmt.Sprintf("callcenter_config agent set %s %s %d", s.name, agent, s.value))
+		}
+	}
+	return cmds
 }
