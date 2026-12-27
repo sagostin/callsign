@@ -416,3 +416,24 @@ func TestCallerRules(t *testing.T) {
 		t.Errorf("everyone else:\n%s", last)
 	}
 }
+
+// A trunk that sends the caller's number in From must not on a *67 call.
+func TestHiddenNumberStaysOutOfFrom(t *testing.T) {
+	h, _ := newDialplanTestHandler(t)
+	h.DB.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{})
+	from := models.Gateway{GatewayName: "infrom", Enabled: true, CallerIDInFrom: true}
+	plain := models.Gateway{GatewayName: "plain", Enabled: true}
+	h.DB.Create(&from)
+	h.DB.Create(&plain)
+	h.DB.Create(&models.DefaultOutboundRoute{Name: "us", GatewayID: from.ID, Gateway2ID: &plain.ID, DigitMin: 10, DigitMax: 11, Enabled: true})
+	xml := h.buildOutboundRouteDialplans(&XMLCurlRequest{Context: "a.test"})
+	_, bridge, _ := strings.Cut(xml, `application="bridge" data="`)
+	first, second, ok := strings.Cut(strings.SplitN(bridge, `"/>`, 2)[0], "|")
+	const hide = "sip_invite_from_uri=${callsign_hidden_from}]sofia/gateway/infrom/"
+	if !ok || !strings.HasPrefix(first, "[limit_") || strings.Count(first, "[") != 1 || !strings.Contains(first, hide) {
+		t.Errorf("first trunk: %s", first)
+	}
+	if strings.Contains(second, "sip_invite_from_uri") || !strings.Contains(second, "sofia/gateway/plain/") {
+		t.Errorf("second trunk: %s", second)
+	}
+}

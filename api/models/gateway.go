@@ -91,6 +91,25 @@ func (g *Gateway) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
+// HiddenFromVar holds the From address of a call whose caller hides their
+// number (*67); it is unset on other calls.
+const HiddenFromVar = "callsign_hidden_from"
+
+// HiddenFrom is the address such a call shows (RFC 3323). The number still
+// goes to the carrier in P-Asserted-Identity, marked private.
+const HiddenFrom = "sip:anonymous@anonymous.invalid"
+
+// DialString calls number through the gateway for a caller. A gateway that
+// sends the caller's number in From must not on a hidden call: the switch
+// hides only the name there.
+func (g *Gateway) DialString(number string) string {
+	leg := "sofia/gateway/" + g.GatewayName + "/" + number
+	if g.CallerIDInFrom {
+		leg = WithLegVars("sip_invite_from_uri=${"+HiddenFromVar+"}", leg)
+	}
+	return leg
+}
+
 // GatewayToXMLParams converts gateway to FreeSWITCH XML params
 func (g *Gateway) ToXMLParams() map[string]string {
 	params := make(map[string]string)

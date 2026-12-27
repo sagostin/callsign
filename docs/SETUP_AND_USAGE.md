@@ -89,7 +89,7 @@ Trunks connect CallSign to PSTN carriers. Configure at **System → Trunks**.
 Each gateway defines:
 - **Connection**: Proxy address, transport (UDP/TCP/TLS), registration
 - **Authentication**: Username, password, realm
-- **Caller ID**: From-user, from-domain, caller-ID-in-FROM
+- **Caller ID**: whether the caller's number goes in the From header, for carriers that only read that. New trunks have it on unless they register. From-user and from-domain can be set through the API
 - **Dial Format**: E.164, 10-digit, 11-digit, or custom number formatting
 - **Routing**: Priority/weight for LCR (Least Cost Routing), route tags
 
