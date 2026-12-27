@@ -362,3 +362,22 @@ func TestHandOffReleasesAtOnce(t *testing.T) {
 		t.Fatalf("got %q, want exit", cmd)
 	}
 }
+
+// FreeSWITCH runs ${command()} in an application's argument, and ours carry
+// names and prefixes that tenants save.
+func TestExecuteNeverRunsCommands(t *testing.T) {
+	ch := startCall(t, func(c *Call) {
+		c.Execute("set", "effective_caller_id_name=${uuid_kill x}${sip_from_user}", false)
+	})
+	for i := 0; i < 5; i++ {
+		_, h := ch.readCommand()
+		if arg, ok := h["execute-app-arg"]; ok {
+			if arg != "effective_caller_id_name=%{uuid_kill x}${sip_from_user}" {
+				t.Errorf("sent %q", arg)
+			}
+			return
+		}
+		ch.reply()
+	}
+	t.Fatal("no execute was sent")
+}

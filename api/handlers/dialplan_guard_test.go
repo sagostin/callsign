@@ -22,6 +22,8 @@ func TestCheckDialplanAction(t *testing.T) {
 		{"lua", "evil.lua"},
 		{"socket", "10.0.0.1:9001 async full"},
 		{"set", "x=${system(id)}"},
+		{"set", "x=${system id}"},
+		{"set", "x=${sys${none}tem(id)}"},
 		{"set", "execute_on_answer=system id"},
 		{"set", "api_hangup_hook=system id"},
 		{"bridge", "{execute_on_answer=lua x}user/1001"},
