@@ -40,31 +40,32 @@ type CallEvent struct {
 
 // Kinds of call step: the UI picks an icon and colour by kind.
 const (
-	StepCall        = "call"         // the call started
-	StepTransfer    = "transfer"     // sent somewhere else in the dialplan
-	StepNumber      = "number"       // arrived on one of the tenant's numbers
-	StepIVR         = "ivr"          // entered an IVR menu
-	StepKey         = "key"          // caller pressed keys (or didn't)
-	StepTime        = "time"         // a time condition chose a branch
-	StepRingGroup   = "ring_group"   // entered a ring group
-	StepExtension   = "extension"    // reached an extension
-	StepRing        = "ring"         // phones rang
-	StepAnswered    = "answered"     // someone answered
-	StepNoAnswer    = "no_answer"    // rang out, busy or unreachable
-	StepDND         = "dnd"          // do not disturb
-	StepForward     = "forward"      // call forwarding / follow me
-	StepVoicemail   = "voicemail"    // went to (or left) voicemail
-	StepQueue       = "queue"        // call centre queue
-	StepFeatureCode = "feature_code" // ran a feature code
-	StepRule        = "rule"         // a call handling rule decided
-	StepMonitor     = "monitor"      // listened to / whispered on / barged into
-	StepHotDesk     = "hot_desk"     // logged in or out of a shared phone
-	StepPage        = "page"         // paged a group of phones
-	StepFax         = "fax"          // a fax was received or sent
-	StepRecording   = "recording"    // recording started or stopped during the call
-	StepRoute       = "route"        // outbound route and gateway
-	StepBlocked     = "blocked"      // barred, no route, not found
-	StepHangup      = "hangup"       // the call ended
+	StepCall         = "call"          // the call started
+	StepTransfer     = "transfer"      // sent somewhere else in the dialplan
+	StepNumber       = "number"        // arrived on one of the tenant's numbers
+	StepIVR          = "ivr"           // entered an IVR menu
+	StepKey          = "key"           // caller pressed keys (or didn't)
+	StepTime         = "time"          // a time condition chose a branch
+	StepRingGroup    = "ring_group"    // entered a ring group
+	StepExtension    = "extension"     // reached an extension
+	StepRing         = "ring"          // phones rang
+	StepAnswered     = "answered"      // someone answered
+	StepNoAnswer     = "no_answer"     // rang out, busy or unreachable
+	StepDND          = "dnd"           // do not disturb
+	StepForward      = "forward"       // call forwarding / follow me
+	StepVoicemail    = "voicemail"     // went to (or left) voicemail
+	StepQueue        = "queue"         // call centre queue
+	StepFeatureCode  = "feature_code"  // ran a feature code
+	StepParkReturned = "park_returned" // nobody picked it up from parking
+	StepRule         = "rule"          // a call handling rule decided
+	StepMonitor      = "monitor"       // listened to / whispered on / barged into
+	StepHotDesk      = "hot_desk"      // logged in or out of a shared phone
+	StepPage         = "page"          // paged a group of phones
+	StepFax          = "fax"           // a fax was received or sent
+	StepRecording    = "recording"     // recording started or stopped during the call
+	StepRoute        = "route"         // outbound route and gateway
+	StepBlocked      = "blocked"       // barred, no route, not found
+	StepHangup       = "hangup"        // the call ended
 )
 
 var callStepSeq atomic.Int64

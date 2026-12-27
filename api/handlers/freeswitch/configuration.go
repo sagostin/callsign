@@ -342,7 +342,7 @@ func (h *FSHandler) buildConferenceConfig() string {
 		moh := "local_stream://default"
 		if conf.MusicOnHold != "" {
 			moh = conf.MusicOnHold
-		} else if t := models.TenantHoldMusic(conf.TenantID); t != "" {
+		} else if t := models.HoldMusic(h.DB, conf.TenantID, nil); t != "" {
 			moh = t
 		}
 		b.WriteString(fmt.Sprintf(`          <param name="moh-sound" value="%s"/>`, xmlEscape(moh)))
@@ -564,7 +564,7 @@ func (h *FSHandler) buildCallcenterConfig() string {
 		moh := "local_stream://default"
 		if q.MohSound != "" {
 			moh = q.MohSound
-		} else if t := models.TenantHoldMusic(q.TenantID); t != "" {
+		} else if t := models.HoldMusic(h.DB, q.TenantID, nil); t != "" {
 			moh = t
 		}
 		b.WriteString(fmt.Sprintf(`          <param name="moh-sound" value="%s"/>`, xmlEscape(moh)))

@@ -24,12 +24,13 @@ func (f *fakeAPI) API(cmd string) (string, error) {
 
 func TestTransferOther(t *testing.T) {
 	f := &fakeAPI{answers: map[string]string{"uuid_getvar me bridge_uuid": "them\n"}}
-	if err := TransferOther(f, "me", "1003", "pbx.test", "local"); err != nil {
+	if err := TransferOther(f, "me", "1003", "pbx.test", "local", "1001"); err != nil {
 		t.Fatal(err)
 	}
 	expect(t, f.sent, []string{
 		"uuid_getvar me bridge_uuid",
 		"uuid_setvar them toll_allow local",
+		"uuid_setvar them sip_h_Referred-By <sip:1001@pbx.test>",
 		"uuid_setvar me transfer_destination blind:1003",
 		"uuid_transfer them 1003 XML pbx.test",
 		"uuid_kill me NORMAL_CLEARING",
@@ -37,7 +38,7 @@ func TestTransferOther(t *testing.T) {
 
 	// Refused: the call stays as it was, and no transfer is reported.
 	f = &fakeAPI{answers: map[string]string{"uuid_getvar": "them", "uuid_transfer": "-ERR No such channel!\n"}}
-	if err := TransferOther(f, "me", "1003", "pbx.test", ""); err == nil {
+	if err := TransferOther(f, "me", "1003", "pbx.test", "", ""); err == nil {
 		t.Fatal("no error")
 	}
 	if last := f.sent[len(f.sent)-1]; last != "uuid_setvar me transfer_destination" {
@@ -46,13 +47,13 @@ func TestTransferOther(t *testing.T) {
 
 	for _, peer := range []string{"_undef_", "", "-ERR No such channel!"} {
 		f = &fakeAPI{answers: map[string]string{"uuid_getvar": peer}}
-		if err := TransferOther(f, "me", "1003", "pbx.test", ""); !errors.Is(err, ErrNoOtherParty) || len(f.sent) != 1 {
+		if err := TransferOther(f, "me", "1003", "pbx.test", "", ""); !errors.Is(err, ErrNoOtherParty) || len(f.sent) != 1 {
 			t.Errorf("peer %q: %v, sent %v", peer, err, f.sent)
 		}
 	}
 	for _, dest := range []string{"", "1003 XML other.test", "1003\nhupall"} {
 		f = &fakeAPI{}
-		if err := TransferOther(f, "me", dest, "pbx.test", ""); !errors.Is(err, ErrBadTransferDest) || len(f.sent) != 0 {
+		if err := TransferOther(f, "me", dest, "pbx.test", "", ""); !errors.Is(err, ErrBadTransferDest) || len(f.sent) != 0 {
 			t.Errorf("dest %q: %v, sent %v", dest, err, f.sent)
 		}
 	}

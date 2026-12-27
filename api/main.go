@@ -27,6 +27,7 @@ import (
 	"callsign/services/livemedia"
 	"callsign/services/logging"
 	"callsign/services/logstream"
+	"callsign/services/parking"
 	"callsign/services/security"
 	"callsign/services/speech"
 	"callsign/services/transcription"
@@ -285,6 +286,18 @@ func main() {
 				go liveMedia.Bridged(event.Get)
 			})
 			eslManager.AddConnectHook(liveMedia.Recover)
+
+			// Parked calls: the switch says who is in which slot.
+			if err := eslManager.SubscribeEvents("CUSTOM", parking.Subclass); err != nil {
+				log.Debugf("Parking ESL subscribe deferred until connected: %v", err)
+			}
+			parked := parking.New(db, eslManager)
+			eslManager.Processor.On("CUSTOM", func(event *eventsocket.Event, _ *esl.CallSession) {
+				if event.Get("Event-Subclass") == parking.Subclass {
+					parked.Event(event.Get)
+				}
+			})
+			go parked.Run(context.Background())
 		}
 	}()
 	defer eslManager.Stop()

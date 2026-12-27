@@ -41,7 +41,7 @@ func TestMusicStreams(t *testing.T) {
 	if len(ten) != 2 || ten[0].Name != "tenant_3" || ten[1].Name != "tenant_3_holiday" || ten[1].Label != "Your music: Holiday" {
 		t.Fatalf("tenant streams = %+v", ten)
 	}
-	if got := TenantHoldMusic(3); got != "local_stream://tenant_3" {
+	if got := tenantUploadedMusic(3); got != "local_stream://tenant_3" {
 		t.Fatalf("hold music = %q", got)
 	}
 	// A folder with no audio is no stream, and a tenant without music
@@ -49,7 +49,7 @@ func TestMusicStreams(t *testing.T) {
 	if s := TenantMusicStreams(4); len(s) != 0 {
 		t.Fatalf("tenant 4 streams = %+v", s)
 	}
-	if got := TenantHoldMusic(5); got != "" {
+	if got := tenantUploadedMusic(5); got != "" {
 		t.Fatalf("no music: hold music = %q", got)
 	}
 

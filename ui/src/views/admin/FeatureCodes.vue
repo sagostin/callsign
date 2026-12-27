@@ -239,8 +239,9 @@
               <input v-model="form.park_lot_name" class="input-field" placeholder="default" />
             </div>
             <div class="form-group">
-              <label>Park Timeout (seconds)</label>
-              <input v-model.number="form.park_timeout" type="number" class="input-field" placeholder="120" />
+              <label for="park-return">Send back after (seconds)</label>
+              <input id="park-return" type="number" min="0" max="3600" class="input-field" :value="form.park_timeout || ''" placeholder="Tenant's setting" @input="form.park_timeout = Number($event.target.value) || 0" />
+              <span class="help-text">A call nobody picks up rings whoever parked it. Empty follows Tenant Settings.</span>
             </div>
           </div>
 
@@ -348,7 +349,7 @@ const defaultForm = {
   order: 100,
   enabled: true,
   park_lot_name: 'default',
-  park_timeout: 120,
+  park_timeout: 0,
   park_announce: true,
   webhook_url: '',
   webhook_method: 'POST'

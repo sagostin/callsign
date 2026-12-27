@@ -363,6 +363,18 @@
         />
       </div>
 
+      <div class="card" v-if="musicSettings.length">
+        <h3>Hold music</h3>
+        <p class="help-text" style="margin-bottom: 16px;">What people hear when this extension puts them on hold. Upload music on the Music on Hold page. Changes save straight away.</p>
+        <InheritedSettings
+          hide-groups
+          scope="extension"
+          :settings="musicSettings"
+          :busy="extSettings.busy.value"
+          @set="extSettings.set"
+        />
+      </div>
+
       <div class="card" v-if="recordSettings.length">
         <h3>Call recording</h3>
         <p class="help-text" style="margin-bottom: 16px;">Which of this extension's calls are recorded. Changes save straight away.</p>
@@ -710,6 +722,8 @@ const extSettings = useInheritedSettings(
   async (module, key, value) => {
     if (module === 'call_handling' && key === 'ring_timeout') {
       await extensionsAPI.update(extension.value.id, { call_timeout: value })
+    } else if (module === 'call_handling' && key === 'hold_music') {
+      await extensionsAPI.update(extension.value.id, { hold_music: value })
     } else if (module === 'recording' && key === 'automatic') {
       await extensionsAPI.update(extension.value.id, { auto_record: value })
     } else if (module === 'transcription' && key === 'recording_auto') {
@@ -723,7 +737,8 @@ const extSettings = useInheritedSettings(
   },
   toast,
 )
-const ringSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling'))
+const ringSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling' && s.key === 'ring_timeout'))
+const musicSettings = computed(() => extSettings.settings.value.filter(s => s.key === 'hold_music'))
 const recordSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'recording'))
 const transcriptSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'transcription' && (s.key === 'recording_auto' || s.key === 'live_auto')))
 const mailboxSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'voicemail' && MAILBOX_FIELDS[s.key]))

@@ -518,13 +518,8 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 	h.writeTollAllow(&b, ext)
 	writeFaxLine(&b, ext)
 
-	// Hold music: the extension's own, else the tenant's uploaded music,
-	// else the SIP profile's (the server's).
-	holdMusic := ext.HoldMusic
-	if holdMusic == "" {
-		holdMusic = models.TenantHoldMusic(ext.TenantID)
-	}
-	if holdMusic != "" {
+	// Hold music; without one, the SIP profile's (the server's) plays.
+	if holdMusic := models.HoldMusic(h.DB, ext.TenantID, ext); holdMusic != "" {
 		b.WriteString(fmt.Sprintf(`                <variable name="hold_music" value="%s"/>`, xmlEscape(holdMusic)))
 		b.WriteString("\n")
 	}

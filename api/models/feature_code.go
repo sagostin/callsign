@@ -88,7 +88,7 @@ type FeatureCode struct {
 
 	// For park action
 	ParkLotName  string `json:"park_lot_name,omitempty"`           // Named parking lot
-	ParkTimeout  int    `json:"park_timeout,omitempty"`            // Timeout in seconds
+	ParkTimeout  int    `json:"park_timeout,omitempty"`            // Seconds until a parked call goes back (0 = the tenant's setting)
 	ParkAnnounce bool   `json:"park_announce" gorm:"default:true"` // Announce slot number
 
 	// For webhook action
@@ -339,7 +339,11 @@ type ParkSlot struct {
 	CallUUID   string    `json:"call_uuid,omitempty"`
 	ParkedBy   string    `json:"parked_by,omitempty"` // Extension that parked
 	ParkedAt   time.Time `json:"parked_at,omitempty"`
-	Timeout    int       `json:"timeout" gorm:"default:120"` // Seconds before recall
+	Timeout    int       `json:"timeout"` // Seconds before it goes back to ParkedBy (0 = never)
+	// ReturnAt is when it goes back; nil when it doesn't.
+	ReturnAt *time.Time `json:"return_at,omitempty"`
+	// SelfParked: the leg in the slot is the parker's own (see parking.go).
+	SelfParked bool `json:"self_parked" gorm:"not null;default:false"`
 
 	// Caller info
 	CallerIDName   string `json:"caller_id_name,omitempty"`
@@ -354,20 +358,6 @@ func (ParkSlot) TableName() string {
 	return "park_slots"
 }
 
-// GetAvailableSlot finds the next available parking slot
-func GetAvailableSlot(db *gorm.DB, tenantID uint, lotName string) (*ParkSlot, error) {
-	var slot ParkSlot
-	if lotName == "" {
-		lotName = "default"
-	}
-
-	err := db.Where("tenant_id = ? AND lot_name = ? AND is_occupied = ?", tenantID, lotName, false).
-		Order("slot_number ASC").
-		First(&slot).Error
-
-	return &slot, err
-}
-
 // GetSlotByNumber gets a specific parking slot
 func GetSlotByNumber(db *gorm.DB, tenantID uint, slotNumber int, lotName string) (*ParkSlot, error) {
 	var slot ParkSlot
@@ -379,31 +369,6 @@ func GetSlotByNumber(db *gorm.DB, tenantID uint, slotNumber int, lotName string)
 		First(&slot).Error
 
 	return &slot, err
-}
-
-// ParkCall parks a call in a slot
-func (ps *ParkSlot) ParkCall(db *gorm.DB, callUUID, parkedBy, callerName, callerNumber string) error {
-	ps.IsOccupied = true
-	ps.CallUUID = callUUID
-	ps.ParkedBy = parkedBy
-	ps.ParkedAt = time.Now()
-	ps.CallerIDName = callerName
-	ps.CallerIDNumber = callerNumber
-	ps.BLFState = "parked"
-
-	return db.Save(ps).Error
-}
-
-// RetrieveCall clears a parked call from the slot
-func (ps *ParkSlot) RetrieveCall(db *gorm.DB) error {
-	ps.IsOccupied = false
-	ps.CallUUID = ""
-	ps.ParkedBy = ""
-	ps.CallerIDName = ""
-	ps.CallerIDNumber = ""
-	ps.BLFState = "idle"
-
-	return db.Save(ps).Error
 }
 
 // EnsureParkSlots creates parking slots for a domain if they don't exist

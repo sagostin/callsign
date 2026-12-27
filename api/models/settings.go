@@ -56,6 +56,9 @@ const (
 	SettingBool SettingType = "bool"
 	// SettingChoice is one of Options' values (a string).
 	SettingChoice SettingType = "choice"
+	// SettingMusic is hold music: HoldMusicAuto, silence or a stream. What
+	// can be picked depends on who is asking (HoldMusicOptions).
+	SettingMusic SettingType = "music"
 )
 
 // SettingOption is one value of a choice setting.
@@ -136,6 +139,9 @@ const (
 	SetVMSkipInstruction = "skip_instructions"
 	SetVMPinFromOwn      = "pin_from_own_endpoint"
 	SetCHRingTimeout     = "ring_timeout"
+	SetCHHoldMusic       = "hold_music"
+	SetCHParkReturn      = "park_return_secs"
+	SetCHParkSlots       = "park_slots"
 	SetRCAnnounce        = "announce_on_demand"
 	SetRCAutomatic       = "automatic"
 	SetRCRetention       = "retention_days"
@@ -293,6 +299,15 @@ var settingRegistry = []SettingDef{
 	{Module: SettingsCallHandling, Key: SetCHRingTimeout, Group: "Ringing", Label: "Ring time",
 		Help: "How long an extension rings before no-answer handling (forward or voicemail).", Type: SettingInt, Default: 30,
 		Min: intp(5), Max: intp(300), Unit: "seconds", Lowest: SettingScopeExtension},
+	{Module: SettingsCallHandling, Key: SetCHHoldMusic, Group: "Hold music", Label: "Hold music",
+		Help: "What callers hear on hold, while parked, and in queues and conferences that don't have music of their own. If the chosen music is deleted, calls go back to automatic.",
+		Type: SettingMusic, Default: HoldMusicAuto, Lowest: SettingScopeExtension},
+	{Module: SettingsCallHandling, Key: SetCHParkReturn, Group: "Parking", Label: "Send a parked call back after",
+		Help: "A call nobody has picked up by then rings the extension that parked it, then goes to that extension's voicemail or other no-answer handling. 0 leaves it parked until someone picks it up or the caller hangs up. A park code can have its own time.",
+		Type: SettingInt, Default: 0, Min: intp(0), Max: intp(3600), Unit: "seconds", Lowest: SettingScopeTenant},
+	{Module: SettingsCallHandling, Key: SetCHParkSlots, Group: "Parking", Label: "Parking slots",
+		Help: "How many slots the \"next free slot\" code uses, from 1. Parking in a slot by its number isn't limited.",
+		Type: SettingInt, Default: 10, Min: intp(1), Max: intp(99), Unit: "slots", Lowest: SettingScopeTenant},
 	{Module: SettingsSignIn, Key: SetSISessionIdleHours, Group: "Sessions", Label: "Sign out after not being used for",
 		Help: "A signed-in browser that makes no request for this long has to sign in again. An open page keeps its sign-in alive.",
 		Type: SettingInt, Default: 12, Min: intp(1), Max: intp(168), Unit: "hours", Lowest: SettingScopeSystem},
@@ -376,6 +391,12 @@ func (d SettingDef) Normalize(raw json.RawMessage) (interface{}, error) {
 			return nil, &SettingInvalidError{d.Label + " must be true or false"}
 		}
 		return b, nil
+	case SettingMusic:
+		var v string
+		if err := json.Unmarshal(raw, &v); err == nil && holdMusicValue.MatchString(v) {
+			return v, nil
+		}
+		return nil, &SettingInvalidError{d.Label + " must be automatic, silence or one of the listed music folders"}
 	case SettingChoice:
 		var v string
 		if err := json.Unmarshal(raw, &v); err == nil {
@@ -604,6 +625,9 @@ func CheckSettingWrite(db *gorm.DB, module ModuleKey, key string, scope SettingS
 		return d, nil, nil
 	}
 	v, err := d.Normalize(req.Value)
+	if err == nil && d.Type == SettingMusic && !holdMusicAvailable(v.(string), tenantID) {
+		return d, nil, &SettingInvalidError{"That music isn't available here"}
+	}
 	return d, v, err
 }
 
@@ -870,6 +894,9 @@ func ExtensionOverrides(e *Extension) map[string]interface{} {
 	m := map[string]interface{}{}
 	if e.CallTimeout != nil {
 		m[string(SettingsCallHandling)+"."+SetCHRingTimeout] = *e.CallTimeout
+	}
+	if e.HoldMusic != "" {
+		m[string(SettingsCallHandling)+"."+SetCHHoldMusic] = e.HoldMusic
 	}
 	if e.TranscribeRecordings != nil {
 		m[string(ModuleTranscription)+"."+SetTRRecordingAuto] = *e.TranscribeRecordings

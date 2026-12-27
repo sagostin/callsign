@@ -23,7 +23,7 @@
               <option value="off">Off</option>
             </select>
           </template>
-          <template v-else-if="s.type === 'choice'">
+          <template v-else-if="s.type === 'choice' || s.type === 'music'">
             <select
               :id="inputId(s)"
               class="is-input"
@@ -121,6 +121,8 @@ const inputId = (s) => `setting-${props.scope}-${s.module}-${s.key}`
 
 function fmt(s, v) {
   if (s.type === 'bool') return v ? 'on' : 'off'
+  // Music folders keep the name they were given.
+  if (s.type === 'music') return (s.options || []).find(o => o.value === v)?.label ?? String(v)
   if (s.type === 'choice') return (s.options || []).find(o => o.value === v)?.label?.toLowerCase() ?? String(v)
   return s.unit ? `${v} ${s.unit}` : String(v)
 }
