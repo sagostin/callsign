@@ -75,6 +75,8 @@ func AutoMigrate(db *gorm.DB) error {
 		// Voicemail models
 		&VoicemailBox{},
 		&VoicemailMessage{},
+		&OnCallList{},
+		&OnCallAlert{},
 
 		// Queue models
 		&Queue{},

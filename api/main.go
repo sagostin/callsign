@@ -27,6 +27,8 @@ import (
 	"callsign/services/livemedia"
 	"callsign/services/logging"
 	"callsign/services/logstream"
+	"callsign/services/messaging"
+	"callsign/services/oncall"
 	"callsign/services/parking"
 	"callsign/services/queuecallback"
 	"callsign/services/recordingstorage"
@@ -474,6 +476,11 @@ func main() {
 	// Wake-up calls: due calls are rung every few seconds.
 	go (&wakeup.Scheduler{DB: db, Dialer: eslManager}).Run(stopMail)
 	go broadcast.New(db, eslManager).Run(stopMail)
+	// People on call are told about new voice messages.
+	go (&oncall.Worker{DB: db, Dialer: eslManager, SendEmail: sos.SendEmail, Lamp: eslManager.SendMWI,
+		SendText: func(tenantID uint, from, to, body string) error {
+			return r.MsgManager.Send(messaging.Outbound{TenantID: tenantID, From: from, To: to, Body: body})
+		}}).Run(stopMail)
 	// Callers who asked their queue to ring them back.
 	go queuecallback.New(db, eslManager).Run(stopMail)
 	go switchLog.Run(stopMail)

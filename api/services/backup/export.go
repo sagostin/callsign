@@ -75,7 +75,7 @@ var exportHistory = map[string]bool{
 	"conversations": true, "messages": true, "message_events": true, "message_media": true,
 	"fax_jobs": true, "fax_attempts": true, "fax_deliveries": true, "voicemail_messages": true,
 	"missed_call_records": true, "transcriptions": true, "transcript_summaries": true,
-	"queue_callbacks": true, "wakeup_calls": true,
+	"queue_callbacks": true, "wakeup_calls": true, "on_call_alerts": true,
 }
 
 // Tables without a tenant_id that belong to a tenant through a parent row.

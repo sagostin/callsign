@@ -4,6 +4,7 @@ import (
 	"callsign/models"
 	"callsign/services/esl"
 	"callsign/services/esl/route"
+	"callsign/services/oncall"
 	"callsign/services/transcription"
 	"crypto/subtle"
 	"fmt"
@@ -260,6 +261,7 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 		logger.Infof("Voicemail saved: %d seconds", duration)
 		step(fmt.Sprintf("Left a %ds message", duration), "")
 		publishMessage(db, publicURL(manager), box, boxName, message, "")
+		oncall.Raise(db, box, boxName, message)
 	}
 
 	// Transcribe it, when the tenant transcribes every message.
@@ -345,7 +347,7 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 		err := mailer.Send(emailAddr, subject, body, attach)
 		// "Delete after emailing" only when the recording went with the
 		// email, so a message is never lost.
-		if err == nil && set.DeleteAfterEmail && set.EmailAttach && message.ID != 0 {
+		if err == nil && set.DeleteAfterEmail && set.EmailAttach && message.ID != 0 && !oncall.HoldDelete(db, message.ID) {
 			if db.Delete(&models.VoicemailMessage{}, message.ID).Error == nil {
 				models.DeleteSummaries(db, models.AISourceVoicemail, message.ID)
 				models.RemoveVoicemailFileIfUnused(db, recordPath)
@@ -748,6 +750,10 @@ func (s *Service) forwardMessage(manager *esl.Manager, msg *models.VoicemailMess
 		var from models.VoicemailBox
 		gdb.Select("extension").First(&from, msg.BoxID)
 		publishMessage(gdb, publicURL(manager), &targetBox, name, fwd, from.Extension)
+		if name == "" {
+			name = targetBox.Extension
+		}
+		oncall.Raise(gdb, &targetBox, name, fwd)
 	}
 
 	// Recount the target box and light its lamp

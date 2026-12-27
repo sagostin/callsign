@@ -1513,8 +1513,12 @@ func (h *Handler) checkNumberDestination(c *fiber.Ctx, number *models.Destinatio
 			return fmt.Errorf("extension %q not found", number.DestinationTarget)
 		}
 	case models.DestVoicemail:
+		// A shared mailbox has no extension of its own.
 		var n int64
-		h.DB.Model(&models.Extension{}).Where("tenant_id = ? AND extension = ?", tenantID, number.DestinationTarget).Count(&n)
+		h.DB.Model(&models.VoicemailBox{}).Where("tenant_id = ? AND extension = ?", tenantID, number.DestinationTarget).Count(&n)
+		if n == 0 {
+			h.DB.Model(&models.Extension{}).Where("tenant_id = ? AND extension = ?", tenantID, number.DestinationTarget).Count(&n)
+		}
 		if n == 0 {
 			return fmt.Errorf("mailbox %q not found", number.DestinationTarget)
 		}

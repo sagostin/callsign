@@ -284,7 +284,7 @@ Status here is from a quick code search, so treat "?" as *verify*:
 | CID-based routing | 🟡 | Inbound route conditions; needs a friendly "caller ID matches" rule in the Numbers screen |
 | Distinctive ringing | 🟡 | A ring tone name per ring group and per number, sent in `Alert-Info`; a phone with a ring set up for the name plays it (2026-12-26). The group's name applies while it rings, then the number's again. Names that make phones answer by themselves are refused. Also reaches a queue's agents. Still open: rules per caller, and choosing the phone's ring from CallSign (it is set in the device template) |
 | Day/night toggle | 🟡 | Call flows / toggles (see above) |
-| On-call voicemail notification | ❌ | Voicemail setting: notify a rotation/number by call or SMS on new message |
+| On-call voicemail notification | ✅ | An on-call list per mailbox (2026-12-27): people are called or texted in order, over up to five rounds, until someone presses 2 to take the message or opens it. The first person can change daily or weekly. Alert history on the Voicemail screen, and an email when nobody takes it. Still open: alerts only at set hours or for urgent messages, and taking a message by replying to the text |
 | PC-to-desk-phone call control | ✅ | Click-to-call from call history and contacts rings the user's own phone, then connects through the dialplan (call permissions apply); `POST /v1/calls` for integrations. Still to do: `call.*` progress events |
 | Scriptable call flow | ✅ | IVR flow engine (conditions, variables, web requests, SMS) |
 | Pre-built chatbot | ❌ | Out of scope for now |

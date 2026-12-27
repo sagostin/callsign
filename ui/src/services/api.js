@@ -493,6 +493,11 @@ export const voicemailAPI = {
     createBox: (data) => api.post('/voicemail/boxes', data),
     updateBox: (ext, data) => api.put(`/voicemail/boxes/${ext}`, data),
     deleteBox: (ext) => api.delete(`/voicemail/boxes/${ext}`),
+    // Who is told about a new message, and how it went
+    getOnCall: (ext) => api.get(`/voicemail/boxes/${ext}/on-call`),
+    updateOnCall: (ext, data) => api.put(`/voicemail/boxes/${ext}/on-call`, data),
+    listOnCallAlerts: () => api.get('/voicemail/on-call/alerts'),
+    stopOnCallAlert: (id) => api.post(`/voicemail/on-call/alerts/${id}/stop`),
     // Messages
     listMessages: (ext) => api.get(`/voicemail/boxes/${ext}/messages`),
     getMessage: (id) => api.get(`/voicemail/messages/${id}`),

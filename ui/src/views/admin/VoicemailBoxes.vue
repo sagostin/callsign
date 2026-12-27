@@ -52,6 +52,9 @@
       <button class="tab" :class="{ active: activeTab === 'boxes' }" @click="activeTab = 'boxes'">
         <InboxIcon class="tab-icon" /> Voicemail Boxes
       </button>
+      <button class="tab" :class="{ active: activeTab === 'oncall' }" @click="activeTab = 'oncall'">
+        <BellRingIcon class="tab-icon" /> On-call Alerts
+      </button>
       <button class="tab" :class="{ active: activeTab === 'attempts' }" @click="activeTab = 'attempts'">
         <SendIcon class="tab-icon" /> Delivery Attempts
         <span class="tab-badge" v-if="failedCount > 0">{{ failedCount }}</span>
@@ -101,9 +104,11 @@
               </td>
               <td>
                 <span class="status-badge" :class="box.status">{{ box.status }}</span>
+                <span v-if="box.onCall" class="status-badge on-call">On call</span>
               </td>
               <td class="actions-cell">
                 <button class="action-btn" @click="editBox(box)" title="Edit"><EditIcon class="icon-sm" /></button>
+                <button class="action-btn" @click="onCallBox = box" title="On-call list" :aria-label="`On-call list for mailbox ${box.ext}`"><BellRingIcon class="icon-sm" /></button>
                 <button class="action-btn" @click="viewMessages(box)" title="View Messages"><MailIcon class="icon-sm" /></button>
                 <button class="action-btn danger" @click="deleteBox(box)" title="Delete"><TrashIcon class="icon-sm" /></button>
               </td>
@@ -114,6 +119,11 @@
           </tbody>
         </table>
       </div>
+    </div>
+
+    <!-- ON-CALL ALERTS TAB -->
+    <div class="tab-content" v-else-if="activeTab === 'oncall'">
+      <OnCallAlerts />
     </div>
 
     <!-- DELIVERY ATTEMPTS TAB -->
@@ -281,6 +291,8 @@
       </div>
     </div>
 
+    <OnCallList v-if="onCallBox" :box="onCallBox" @close="onCallBox = null" @saved="onCallBox = null; fetchVoicemailBoxes()" />
+
     <!-- ADD/EDIT BOX MODAL -->
     <div v-if="showAddModal" class="modal-overlay" @click.self="closeModal">
       <div class="modal-card">
@@ -337,10 +349,12 @@ import {
   AlertCircle as AlertCircleIcon, Send as SendIcon, Activity as ActivityIcon,
   Search as SearchIcon, Edit as EditIcon, Trash2 as TrashIcon, X as XIcon,
   Settings as SettingsIcon, Plus as PlusIcon, RefreshCw as RefreshCwIcon,
-  Clock as ClockIcon, XCircle as XCircleIcon
+  Clock as ClockIcon, XCircle as XCircleIcon, BellRing as BellRingIcon
 } from 'lucide-vue-next'
 import { voicemailAPI, tenantSettingsAPI } from '@/services/api'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
+import OnCallList from '@/components/voicemail/OnCallList.vue'
+import OnCallAlerts from '@/components/voicemail/OnCallAlerts.vue'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'
 
 const toast = inject('toast')
@@ -354,6 +368,7 @@ const attemptDateFilter = ref('today')
 const showSettingsModal = ref(false)
 const showAddModal = ref(false)
 const editingBox = ref(null)
+const onCallBox = ref(null) // whose on-call list is open
 
 // Tenant voicemail defaults (inherited settings), edited in the Settings modal.
 const inherited = useInheritedSettings(
@@ -412,6 +427,7 @@ async function fetchVoicemailBoxes() {
         inherited: b.inherited || null,
         enabled: b.enabled !== false,
         hasPin: !!b.has_pin,
+        onCall: !!b.on_call,
         status: b.enabled === false ? 'disabled' : (usage >= 90 ? 'full' : 'active')
       }
     })
@@ -575,6 +591,7 @@ const viewAttemptDetails = (attempt) => toast?.info(`Attempt ID: ${attempt.id}, 
 .status-badge { font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 4px; text-transform: uppercase; }
 .status-badge.active { background: #dcfce7; color: #16a34a; }
 .status-badge.full { background: #fee2e2; color: #dc2626; }
+.status-badge.on-call { margin-left: 6px; background: #dbeafe; color: #1d4ed8; }
 .status-badge.disabled { background: var(--bg-app); color: var(--text-muted); }
 
 .actions-cell { display: flex; gap: 4px; }

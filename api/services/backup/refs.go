@@ -70,6 +70,7 @@ var refColumns = map[string]map[string]string{
 	"transcriptions":           {"call_recording_id": "call_recordings"},
 	"users":                    {"extension_id": "extensions"},
 	"voicemail_boxes":          {"extension_id": "extensions"},
+	"on_call_lists":            {"box_id": "voicemail_boxes"},
 	"voicemail_messages":       {"box_id": "voicemail_boxes"},
 }
 
