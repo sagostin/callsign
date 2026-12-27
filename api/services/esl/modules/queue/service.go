@@ -169,9 +169,13 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		if avgWait > 0 {
 			minutes := int(avgWait.Minutes())
 			if minutes > 0 {
-				conn.Execute("playback", "ivr/ivr-estimated_wait_time_is.wav", true)
+				conn.Execute("playback", "ivr/ivr-estimated_hold_time.wav", true)
 				conn.Execute("say", fmt.Sprintf("en number pronounced %d", minutes), true)
-				conn.Execute("playback", "ivr/ivr-minutes.wav", true)
+				unit := "time/minutes.wav"
+				if minutes == 1 {
+					unit = "time/minute.wav"
+				}
+				conn.Execute("playback", unit, true)
 			}
 		}
 	}
@@ -316,9 +320,10 @@ func (s *Service) offerCallback(
 	domain string,
 	logger *log.Entry,
 ) bool {
-	// Play: "Press 1 to receive a callback when an agent is available. Press 2 to continue waiting."
+	// "If you would like us to call you back, press" "one". Anything else, or
+	// nothing, keeps them waiting.
 	ev, err := conn.Execute("play_and_get_digits",
-		"1 1 1 5000 # ivr/ivr-press_one_to_accept.wav silence_stream://250 callback_choice \\d 5000", true)
+		"1 1 1 5000 # file_string://ivr/ivr-if_you_would_like_us_to_call_back.wav!digits/1.wav silence_stream://250 callback_choice \\d 5000", true)
 	if err != nil {
 		return false
 	}
@@ -345,8 +350,8 @@ func (s *Service) offerCallback(
 		manager.DB.Create(callback)
 	}
 
-	// Confirm to caller
-	conn.Execute("playback", "ivr/ivr-you_will_be_called_back.wav", true)
+	// "We will return your call at this number as soon as possible."
+	conn.Execute("playback", "ivr/ivr-we_will_return_your_call_at_this_number.wav", true)
 	conn.Execute("sleep", "500", true)
 	conn.Execute("hangup", "NORMAL_CLEARING", false)
 	return true

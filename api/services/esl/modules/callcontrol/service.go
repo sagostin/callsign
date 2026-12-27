@@ -949,7 +949,7 @@ func (s *Service) followMeDial(ctx *callContext, ext *models.Extension) (string,
 			leg = fmt.Sprintf("loopback/%s/%s", n, ctx.domain)
 		}
 		if t.Confirms(outside) {
-			vars = append(vars, "group_confirm_key=1", "group_confirm_file=ivr/ivr-accept_press_one.wav")
+			vars = append(vars, "group_confirm_key=1", "group_confirm_file=ivr/ivr-to_accept_press_one.wav")
 		}
 		legs = append(legs, "["+strings.Join(vars, ",")+"]"+leg)
 		rung = append(rung, followMeLabel(ctx, t))
