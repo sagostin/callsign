@@ -550,7 +550,7 @@
             </label>
             <div class="forward-info">
               <strong>Always Forward</strong>
-              <span class="help-text">Immediately forward all calls</span>
+              <span class="help-text">Immediately forward all calls. If nobody answers there, the caller goes to voicemail</span>
             </div>
           </div>
           <input v-if="forwarding.always" type="text" v-model="forwarding.alwaysNumber" 
@@ -560,7 +560,7 @@
 
       <div class="card" v-if="forwardSettings.length">
         <h3>When This Extension Can't Answer</h3>
-        <p class="help-text" style="margin-bottom: 16px;">Each one follows the tenant's default unless set here. If nobody answers at a number set here, the call ends. Numbers outside the PBX need this extension's permission to call them. Changes save straight away.</p>
+        <p class="help-text" style="margin-bottom: 16px;">Each one follows the tenant's default unless set here. Numbers outside the PBX need this extension's permission to call them. Changes save straight away.</p>
         <InheritedSettings
           hide-groups
           scope="extension"

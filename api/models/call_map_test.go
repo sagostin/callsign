@@ -211,7 +211,7 @@ func TestCallMapExtension(t *testing.T) {
 
 	m := buildMap(t, db, time.Now())
 	wantLabels(t, mapEdge(t, m, "extension:1", "ring_group:1"), "Busy")
-	wantLabels(t, mapEdge(t, m, "extension:1", "voicemail:1001"), "No answer|Phone offline")
+	wantLabels(t, mapEdge(t, m, "extension:1", "voicemail:1001"), "No answer|Busy forward, not answered|Phone offline")
 	if e := mapEdge(t, m, "extension:1", "hangup@extension:1"); !e.Personal {
 		t.Error("an extension's own handling should be marked personal")
 	}
@@ -246,5 +246,5 @@ func TestCallMapDefaultForward(t *testing.T) {
 	mustCreate(t, db, &Destination{TenantID: 1, DestinationNumber: "1", DestinationType: DestExtension, DestinationTarget: "1001", Enabled: true})
 	m := buildMap(t, db, time.Now())
 	wantLabels(t, mapEdge(t, m, "extension:1", "ring_group:1"), "Busy, tenant default")
-	wantLabels(t, mapEdge(t, m, "extension:1", "voicemail:1001"), "No answer|Busy, then no answer at the tenant default|Phone offline")
+	wantLabels(t, mapEdge(t, m, "extension:1", "voicemail:1001"), "No answer|Busy, tenant default forward, not answered|Phone offline")
 }

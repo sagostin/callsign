@@ -215,7 +215,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 		if ext.ForwardAllEnabled && ext.ForwardAllDestination != "" {
 			ctx.logger.Infof("Forward all to %s", ext.ForwardAllDestination)
 			ctx.step(models.StepForward, "Forwarded to "+ctx.who(ext.ForwardAllDestination), "forward all calls")
-			if s.forwardTo(ctx, &ext, ext.ForwardAllDestination, 0, 1) {
+			if s.forwardOrVoicemail(ctx, &ext, ext.ForwardAllDestination, 0) {
 				return
 			}
 		}
@@ -270,7 +270,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 	if fwdTo, _ := ext.OwnForward(event); fwdTo != "" {
 		ctx.logger.Infof("Forward %s to %s", why, fwdTo)
 		ctx.step(models.StepForward, "Forwarded to "+ctx.who(fwdTo), why)
-		if s.forwardTo(ctx, &ext, fwdTo, 0, 1) {
+		if s.forwardOrVoicemail(ctx, &ext, fwdTo, 0) {
 			return
 		}
 	}
@@ -287,7 +287,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 		case "forward", "queue":
 			if ext.NoAnswerForwardTo != "" {
 				ctx.step(models.StepForward, "Sent to "+ctx.who(ext.NoAnswerForwardTo), "the extension's no-answer action")
-				if s.forwardTo(ctx, &ext, ext.NoAnswerForwardTo, 0, 1) {
+				if s.forwardOrVoicemail(ctx, &ext, ext.NoAnswerForwardTo, 0) {
 					return
 				}
 			}

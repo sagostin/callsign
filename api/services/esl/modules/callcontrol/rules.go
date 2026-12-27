@@ -47,7 +47,7 @@ func (s *Service) applyRule(ctx *callContext, er *extRules, rules []models.CallH
 		if r.ActionTarget == "" {
 			return false, ""
 		}
-		return s.forwardTo(ctx, ext, r.ActionTarget, r.ActionParams.RingTimeout, 1), ""
+		return s.forwardOrVoicemail(ctx, ext, r.ActionTarget, r.ActionParams.RingTimeout), ""
 
 	case models.RuleActionVoicemail:
 		box := r.ActionTarget
@@ -148,12 +148,32 @@ func (s *Service) forwardTo(ctx *callContext, owner *models.Extension, dest stri
 	return true
 }
 
+// forwardOrVoicemail sends the call to dest for ext, and to ext's voicemail
+// if nobody takes it there. It returns false, like forwardTo, if the call
+// couldn't be sent to dest at all.
+func (s *Service) forwardOrVoicemail(ctx *callContext, ext *models.Extension, dest string, timeout int) bool {
+	// Without this FreeSWITCH hangs up on the caller when the forward fails.
+	ctx.conn.Execute("set", "continue_on_fail=true", true)
+	if !s.forwardTo(ctx, ext, dest, timeout, 1) {
+		return false
+	}
+	switch s.getBridgeResult(ctx) {
+	case "SUCCESS", "PICKED_OFF":
+		return true
+	}
+	if !ctx.conn.HungUp() && ext.VoicemailEnabled && vmModuleOn(ctx, ext.TenantID) {
+		ctx.conn.Execute("answer", "", true)
+		s.toVoicemail(ctx, ext.Extension)
+	}
+	return true
+}
+
 // defaultForwardVar marks a call a tenant's forwarding default has sent on.
 const defaultForwardVar = "callsign_default_forward"
 
 // forwardByDefault sends the call where the tenant's default says, for an
-// extension with no forward of its own. It returns false if there's none, or
-// if nobody took the call there, so it can still go to voicemail.
+// extension with no forward of its own. It returns false if the call
+// hasn't been sent on.
 func (s *Service) forwardByDefault(ctx *callContext, ext *models.Extension, event models.RuleEvent, why string) bool {
 	to := models.DefaultForward(ctx.db, ext, event)
 	if to == "" || to == ctx.userName { // or back to whoever is calling
@@ -166,14 +186,7 @@ func (s *Service) forwardByDefault(ctx *callContext, ext *models.Extension, even
 	ctx.defaultForward = true
 	ctx.logger.Infof("Tenant default: forward %s to %s", why, to)
 	ctx.step(models.StepForward, "Forwarded to "+ctx.who(to), why+", the tenant's default")
-	if !s.forwardTo(ctx, ext, to, 0, 1) {
-		return false
-	}
-	switch s.getBridgeResult(ctx) {
-	case "SUCCESS", "PICKED_OFF":
-		return true
-	}
-	return ctx.conn.HungUp()
+	return s.forwardOrVoicemail(ctx, ext, to, 0)
 }
 
 // findMe rings a rule's numbers, together or one after another, then

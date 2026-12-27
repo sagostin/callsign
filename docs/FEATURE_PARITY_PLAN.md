@@ -573,7 +573,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - **Settings:** `call_handling.forward_busy`, `forward_no_answer` and `forward_not_registered`, from the tenant to the extension: a number, or none. They start at the tenant, because extension numbers differ between tenants. Forwarding every call has no default.
    > - **Extension:** its own number, off, or the tenant's default. `forward_*_enabled` is nullable: null inherits. The phone codes, the portals and check-out's `clear_forward` follow the same three states.
    > - **Order:** the extension's rules, its own forward, its profile's rules, its no-answer action, the tenant's default, voicemail.
-   > - **If nobody answers at the default,** the call goes to the extension's voicemail. An extension's own forward still ends the call there.
+   > - **If nobody answers a forwarded call,** it goes to the extension's voicemail: its own forwards, its no-answer action, a rule's forward and the tenant's default. Before, it ended.
    > - **No loops:** a tenant default sends a call on once. After that it goes to voicemail, even through a ring group that leads back. The default's own extension, and a call from it, aren't forwarded to it.
    > - **Migration** (`settings_forwarding_v1`): forwards that were off now inherit. No tenant has a default until someone sets one.
 6. ✔ **Tenant wizard + setup checklist** (section 4).

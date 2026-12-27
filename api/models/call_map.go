@@ -790,7 +790,9 @@ func (b *callMapBuilder) extension(n *CallMapNode, e *Extension) {
 			acts := false
 			switch r.ActionType {
 			case RuleActionForward:
-				acts = b.forward(n, e, r.ActionTarget, label, 1)
+				if acts = b.forward(n, e, r.ActionTarget, label, 1); acts && vm {
+					b.voicemail(n, e.Extension, label+", not answered", nil)
+				}
 			case RuleActionVoicemail:
 				box := r.ActionTarget
 				if box == "" {
@@ -843,6 +845,9 @@ func (b *callMapBuilder) extension(n *CallMapNode, e *Extension) {
 		return
 	}
 	if e.ForwardAllEnabled && b.forward(n, e, e.ForwardAllDestination, "All calls forwarded", 1) {
+		if vm {
+			b.voicemail(n, e.Extension, "All calls forwarded, not answered", nil)
+		}
 		return
 	}
 	if list := e.FollowMeList(); e.FollowMeEnabled && len(list) > 0 {
@@ -855,6 +860,12 @@ func (b *callMapBuilder) extension(n *CallMapNode, e *Extension) {
 		return
 	}
 
+	// Voicemail takes a forwarded call nobody answers.
+	unanswered := func(when string) {
+		if vm {
+			b.voicemail(n, e.Extension, when+" forward, not answered", nil)
+		}
+	}
 	for _, ev := range []struct {
 		event RuleEvent
 		when  string
@@ -867,6 +878,7 @@ func (b *callMapBuilder) extension(n *CallMapNode, e *Extension) {
 			continue
 		}
 		if to, _ := e.OwnForward(ev.event); b.forward(n, e, to, ev.when, 1) {
+			unanswered(ev.when)
 			continue
 		}
 		if apply(rules.Profile, ev.event, ev.when) {
@@ -878,13 +890,13 @@ func (b *callMapBuilder) extension(n *CallMapNode, e *Extension) {
 				continue
 			}
 			if (e.NoAnswerAction == "forward" || e.NoAnswerAction == "queue") && b.forward(n, e, e.NoAnswerForwardTo, ev.when, 1) {
+				unanswered(ev.when)
 				continue
 			}
 		}
-		// The tenant's default; voicemail takes the call if nobody
-		// answers there either.
 		if b.forward(n, e, DefaultForward(b.db, e, ev.event), ev.when+", tenant default", 1) {
-			ev.when += ", then no answer at the tenant default"
+			unanswered(ev.when + ", tenant default")
+			continue
 		}
 		if vm {
 			b.voicemail(n, e.Extension, ev.when, nil)
