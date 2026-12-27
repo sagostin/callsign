@@ -35,7 +35,8 @@ import (
 //  3. Import does the same and commits, then writes the files.
 //
 // Every row gets a new id, and every reference to one is renumbered:
-// the database's foreign keys and the columns refs.go lists. References
+// the database's foreign keys, the columns refs.go lists, and the
+// destinations that are stored by id (destinations.go). References
 // to rows outside the tenant (its tenant profile, a shared trunk) are
 // matched by name; one with no match here is cleared, with a warning.
 // Every UUID is renewed wherever it appears, JSON included, and paths
@@ -495,13 +496,15 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 		return 0, nil
 	}
 
-	// New ids.
+	// New ids. None may be one a destination already has as a number.
+	dests := newDestinationIDs(rows)
+	kept := dests.kept(rows)
 	ids := map[string]map[uint64]uint64{}
 	for _, t := range tables {
 		if _, ok := cols[t]["id"]; !ok || len(rows[t]) == 0 {
 			continue
 		}
-		next, err := allocateIDs(tx, t, len(rows[t]))
+		next, err := allocateIDs(tx, t, len(rows[t]), kept[t])
 		if err != nil {
 			return 0, fmt.Errorf("%s: %w", t, err)
 		}
@@ -632,6 +635,7 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 					mapRef(r, c, target)
 				}
 			}
+			dests.renumber(t, r, ids)
 			for c := range deferred[t] {
 				if v, ok := toID(r[c]); ok && v > 0 {
 					updates = append(updates, later{t, c, newID, v})
@@ -728,25 +732,40 @@ func importValue(v interface{}, uuids map[string]string, pathFix *strings.Replac
 	return v
 }
 
-// allocateIDs takes n new ids for a table.
-func allocateIDs(tx *gorm.DB, table string, n int) ([]uint64, error) {
+// allocateIDs takes n new ids for a table, none of them in avoid.
+func allocateIDs(tx *gorm.DB, table string, n int, avoid map[uint64]bool) ([]uint64, error) {
 	out := make([]uint64, 0, n)
 	if tx.Dialector.Name() == "postgres" {
 		var seq *string
 		tx.Raw("SELECT pg_get_serial_sequence(?, 'id')", table).Scan(&seq)
 		if seq != nil && *seq != "" {
-			err := tx.Raw("SELECT nextval(?::regclass) FROM generate_series(1, ?)", *seq, n).Scan(&out).Error
-			return out, err
+			for len(out) < n {
+				var next []uint64
+				if err := tx.Raw("SELECT nextval(?::regclass) FROM generate_series(1, ?)", *seq, n-len(out)).Scan(&next).Error; err != nil {
+					return nil, err
+				}
+				if len(next) == 0 {
+					return nil, errors.New("the sequence gave no ids")
+				}
+				for _, id := range next {
+					if !avoid[id] {
+						out = append(out, id)
+					}
+				}
+			}
+			return out, nil
 		}
 	}
 	var max *uint64
 	tx.Table(table).Select("MAX(id)").Scan(&max)
-	start := uint64(0)
+	id := uint64(0)
 	if max != nil {
-		start = *max
+		id = *max
 	}
-	for i := 1; i <= n; i++ {
-		out = append(out, start+uint64(i))
+	for len(out) < n {
+		if id++; !avoid[id] {
+			out = append(out, id)
+		}
 	}
 	return out, nil
 }

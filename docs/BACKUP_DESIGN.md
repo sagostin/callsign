@@ -73,6 +73,7 @@ Off-site copies are encrypted with [age](https://age-encryption.org) (X25519) to
    - **Renumbering:**
      - Every row gets a new id from its table's sequence.
      - References are renumbered: the database's declared foreign keys, plus the undeclared ones listed in `services/backup/refs.go`. A few columns point at different tables depending on a type column (setting scope, chat sender); those follow that column.
+     - Destinations (a type and a target: numbers and their caller rules, ring group timeouts, queue exits, time conditions, call flows, IVR options and flows) are renumbered when the target is an id: always for a fax box, and in older data for other items. A target that's an extension number stays as it is, and no new row gets that number as its id, since an id is tried before a number (`services/backup/destinations.go`).
      - References to rows outside the tenant (its tenant profile, number groups, the admin user, a shared provider) were named in the export (`system_refs`) and are matched by name here. One with no match is cleared, with a warning.
      - Every UUID is renewed wherever it appears: UUID columns, JSON, dialplan XML, and folder names in the files.
      - Paths containing the tenant's id follow the new id.

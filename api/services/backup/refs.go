@@ -10,7 +10,8 @@ import (
 // Foreign keys the database declares are read from it as well; this list
 // adds the ones it doesn't declare. tenant_id always points at tenants.
 // A UUID reference (dialplan_uuid) needs no entry: import renews every
-// UUID wherever it appears.
+// UUID wherever it appears. Destinations (a type and a target) are in
+// destinations.go.
 var refColumns = map[string]map[string]string{
 	"api_keys":                 {"created_by": "users"},
 	"audit_logs":               {"user_id": "users"},
