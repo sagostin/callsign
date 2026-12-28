@@ -326,7 +326,7 @@ A new tenant gets every feature-code module (`ProvisionFeatureCodes(tx, tenant.I
 
 | Task | Phone | Portal | Gap |
 |---|---|---|---|
-| Check voicemail | `*97`, MWI lamp | Voicemail page, play/delete | ✅ after today; add visual "new" badge via notifications WS (never connects today) |
+| Check voicemail | `*97`, MWI lamp | Voicemail page, play/delete | ✅ the portal menu shows how many are new (2026-12-28) |
 | Change greeting / PIN | `*97` → 5 | UserGreetings, UserSettings | Upload route for greeting missing |
 | Forward / DND / follow-me | `*72`, `*78` | UserSettings | Toggle codes; BLF lamps for forward/DND; one "Call handling" page that shows the effective chain (ring → follow-me → no answer → voicemail) as a picture |
 | Queue agent | `*90/*91` | UserLayout queue toggle | Status-toggle code, break reasons, wallboard |
@@ -382,7 +382,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
 
 **Nav hygiene:**
 - Orphaned views: FeatureCodeForm, SpeedDialForm, admin `Users` (so tenant admins have no Users page), 8 System* views, ConferenceProfiles and Phrases.
-- Sidebar.vue:34-101 holds a dead user menu with fake badges "3"/"5".
+- ✔ Fixed 2026-12-28: Sidebar.vue held a dead user menu with fake badges "3"/"5". It is gone; the portal menu now shows the real unread texts and voicemails.
 - Confusing names: Toggles / Call Flows / Time Conditions / Schedules; Messaging / Messaging Numbers / Chat; Bridges / Trunks; "DIDs & Routing" also holds outbound routes.
 
 ### 6.2 Improvements, ranked

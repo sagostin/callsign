@@ -6,12 +6,14 @@
         <router-link v-if="isModuleEnabled('softphone')" to="/dialer" class="nav-icon" title="Dialer">
           <Phone class="icon" />
         </router-link>
-        <router-link v-if="hasTexting && isModuleEnabled('texting')" to="/messages" class="nav-icon" title="Messages">
+        <router-link v-if="hasTexting && isModuleEnabled('texting')" to="/messages" class="nav-icon" title="Messages" :aria-label="withUnread('Messages', unread.messages)">
           <MessageSquare class="icon" />
+          <span v-if="unread.messages" class="nav-badge" aria-hidden="true">{{ badgeText(unread.messages) }}</span>
         </router-link>
         
-        <router-link v-if="isModuleEnabled('voicemail')" to="/voicemail" class="nav-icon" title="Voicemail">
+        <router-link v-if="isModuleEnabled('voicemail')" to="/voicemail" class="nav-icon" title="Voicemail" :aria-label="withUnread('Voicemail', unread.voicemail)">
           <Voicemail class="icon" />
+          <span v-if="unread.voicemail" class="nav-badge" aria-hidden="true">{{ badgeText(unread.voicemail) }}</span>
         </router-link>
 
         <router-link v-if="isModuleEnabled('conference')" to="/conferences" class="nav-icon" title="Conferences">
@@ -159,6 +161,7 @@ import { useRouter } from 'vue-router'
 import { useAuth } from '../services/auth'
 import { queuesAPI, messagingAPI } from '../services/api'
 import { useModules } from '../services/modules'
+import { unread, watchUnread, badgeText } from '../services/unread'
 import { 
   Phone, MessageSquare, Users, UsersRound, Clock, Search, Headphones, 
   ChevronDown, Voicemail, User, Settings as SettingsIcon, LogOut, Printer, 
@@ -167,6 +170,10 @@ import {
 
 const router = useRouter()
 const auth = useAuth()
+
+// The unread badges on Messages and Voicemail
+watchUnread()
+const withUnread = (label, n) => (n ? `${label}, ${n} unread` : label)
 
 // --- STATUS LOGIC ---
 const showStatusMenu = ref(false)
@@ -323,8 +330,14 @@ const closeDropdowns = () => {
 .user-nav { display: flex; flex-direction: column; gap: 8px; flex: 1; }
 
 .nav-icon {
+  position: relative;
   width: 40px; height: 40px; display: flex; align-items: center; justify-content: center;
   border-radius: 8px; color: var(--text-muted); transition: all var(--transition-fast);
+}
+.nav-badge {
+  position: absolute; top: 2px; right: 0; min-width: 16px; padding: 0 4px;
+  border-radius: 8px; background: var(--status-bad); color: white;
+  font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; pointer-events: none;
 }
 .nav-icon:hover { background: var(--bg-app); color: var(--text-primary); }
 .nav-icon.router-link-active { background: var(--primary-light); color: var(--primary-color); }

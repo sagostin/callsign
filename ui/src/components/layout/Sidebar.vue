@@ -30,78 +30,8 @@
     <!-- Navigation Menu -->
     <nav class="nav-menu" aria-label="Main navigation">
       
-      <!-- USER PORTAL MENU -->
-      <template v-if="mode === 'user' && !auth.permissions.isSystemAdmin()">
-        <div class="nav-section">
-          <div class="nav-header" v-if="!isCollapsed">Communication</div>
-          <router-link to="/" class="nav-item" :title="isCollapsed ? 'Web Phone' : ''">
-            <Phone class="nav-icon" />
-            <span class="nav-label">Web Phone</span>
-          </router-link>
-          <router-link v-if="isModuleEnabled('texting')" to="/messages" class="nav-item" :title="isCollapsed ? 'Messages' : ''">
-            <MessageSquare class="nav-icon" />
-            <span class="nav-label">Messages</span>
-            <span class="nav-badge" v-if="!isCollapsed">3</span>
-          </router-link>
-          <router-link v-if="isModuleEnabled('voicemail')" to="/voicemail" class="nav-item" :title="isCollapsed ? 'Voicemail' : ''">
-            <Voicemail class="nav-icon" />
-            <span class="nav-label">Voicemail</span>
-            <span class="nav-badge" v-if="!isCollapsed">5</span>
-          </router-link>
-          <router-link to="/history" class="nav-item" :title="isCollapsed ? 'Call History' : ''">
-            <ClockIcon class="nav-icon" />
-            <span class="nav-label">Call History</span>
-          </router-link>
-        </div>
-
-        <div class="nav-section" v-if="isModuleEnabled('conference')">
-          <div class="nav-header" v-if="!isCollapsed">Conferencing</div>
-          <router-link v-if="isModuleEnabled('conference')" to="/conferences" class="nav-item" :title="isCollapsed ? 'My Conferences' : ''">
-            <UsersIcon class="nav-icon" />
-            <span class="nav-label">My Conferences</span>
-          </router-link>
-          <router-link v-if="isModuleEnabled('conference')" to="/conferences/schedule" class="nav-item" :title="isCollapsed ? 'Schedule' : ''">
-            <CalendarIcon class="nav-icon" />
-            <span class="nav-label">Schedule Meeting</span>
-          </router-link>
-          <router-link v-if="isModuleEnabled('conference') && isModuleEnabled('recording')" to="/conferences/recordings" class="nav-item" :title="isCollapsed ? 'Recordings' : ''">
-            <VideoIcon class="nav-icon" />
-            <span class="nav-label">Meeting Recordings</span>
-          </router-link>
-        </div>
-
-        <div class="nav-section">
-          <div class="nav-header" v-if="!isCollapsed">Resources</div>
-          <router-link to="/contacts" class="nav-item" :title="isCollapsed ? 'Contacts' : ''">
-            <ContactIcon class="nav-icon" />
-            <span class="nav-label">Contacts</span>
-          </router-link>
-          <router-link v-if="isModuleEnabled('recording')" to="/recordings" class="nav-item" :title="isCollapsed ? 'My Recordings' : ''">
-            <Mic class="nav-icon" />
-            <span class="nav-label">My Recordings</span>
-          </router-link>
-          <router-link v-if="isModuleEnabled('fax')" to="/fax" class="nav-item" :title="isCollapsed ? 'Fax' : ''">
-            <PrinterIcon class="nav-icon" />
-            <span class="nav-label">Fax</span>
-          </router-link>
-          <router-link to="/settings" class="nav-item" :title="isCollapsed ? 'My Settings' : ''">
-            <Settings class="nav-icon" />
-            <span class="nav-label">My Settings</span>
-          </router-link>
-        </div>
-
-        <div class="nav-spacer"></div>
-        <div class="nav-section bottom">
-          <router-link to="/admin" class="nav-item portal-link" :title="isCollapsed ? 'Admin Portal' : ''">
-            <LayoutDashboard class="nav-icon" />
-            <span class="nav-label">Admin Portal</span>
-            <ArrowRightIcon class="arrow-icon" v-if="!isCollapsed" />
-          </router-link>
-        </div>
-      </template>
-
       <!-- TENANT ADMIN MENU -->
-      <template v-else-if="mode === 'admin'">
+      <template v-if="mode === 'admin'">
         <div class="nav-section">
           <div class="nav-header" v-if="!isCollapsed">Overview</div>
           <router-link to="/admin" class="nav-item" data-root :title="isCollapsed ? 'Dashboard' : ''">
@@ -440,8 +370,8 @@ import {
   Users as UsersIcon, MessageSquare, AudioLines as AudioLinesIcon, BarChart3, Settings, Server, Shield, Voicemail, Printer as PrinterIcon,
   Clock as ClockIcon, Music, Mic, GalleryVerticalEnd, Building, PlayCircle,
   ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon,
-  ArrowRight as ArrowRightIcon, ArrowLeft as ArrowLeftIcon,
-  Calendar as CalendarIcon, Video as VideoIcon, Contact as ContactIcon,
+  ArrowLeft as ArrowLeftIcon,
+  Calendar as CalendarIcon, 
   Menu as MenuIcon, Network as NetworkIcon, ServerCog as ServerCogIcon,
   Terminal as TerminalIcon, Layers as LayersIcon, FileCode as FileCodeIcon,
   Globe as GlobeIcon, Zap as ZapIcon, ToggleLeft as ToggleIcon, PhoneCall as PhoneCallIcon,
@@ -531,7 +461,6 @@ const modeIcon = computed(() => {
 
 .sidebar.collapsed .nav-label,
 .sidebar.collapsed .nav-header,
-.sidebar.collapsed .nav-badge,
 .sidebar.collapsed .arrow-icon { 
   display: none; 
 }
@@ -737,17 +666,6 @@ const modeIcon = computed(() => {
   flex: 1; 
 }
 
-.nav-badge {
-  background: var(--status-bad);
-  color: white;
-  font-size: var(--text-2xs);
-  font-weight: var(--font-bold);
-  padding: var(--spacing-0-5) var(--spacing-1-5);
-  border-radius: var(--radius-full);
-  min-width: 18px;
-  text-align: center;
-}
-
 .portal-link {
   color: var(--text-muted);
   border: 1px dashed var(--border-color);
@@ -790,8 +708,7 @@ const modeIcon = computed(() => {
   
   .sidebar.collapsed .nav-label,
   .sidebar.collapsed .nav-header,
-  .sidebar.collapsed .nav-badge,
-  .sidebar.collapsed .arrow-icon {
+    .sidebar.collapsed .arrow-icon {
     display: block;
   }
   

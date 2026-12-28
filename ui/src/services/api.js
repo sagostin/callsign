@@ -1171,6 +1171,8 @@ export const extensionPortalAPI = {
     getDevices: () => api.get('/extension/portal/devices'),
     getCallHistory: (params) => api.get('/extension/portal/call-history', { params }),
     getVoicemail: () => api.get('/extension/portal/voicemail'),
+    // How many texts and voicemails are unread: { messages, voicemail }
+    getUnread: () => api.get('/extension/portal/unread'),
     getSettings: () => api.get('/extension/portal/settings'),
     updateSettings: (data) => api.put('/extension/portal/settings', data),
     changePassword: (current, newPass) => api.put('/extension/portal/password', { current_password: current, new_password: newPass }),

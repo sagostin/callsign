@@ -35,24 +35,30 @@ func (h *Handler) unreadCounts(c *fiber.Ctx, tenantID uint, threadIDs []uint) ma
 	if len(threadIDs) == 0 {
 		return out
 	}
-	typ, id := h.inboxReader(c)
-	if id == 0 {
-		return out
-	}
 	var rows []struct {
 		ThreadID uint
 		N        int
 	}
-	h.DB.Table("chat_messages AS m").
-		Select("m.thread_id AS thread_id, COUNT(*) AS n").
-		Joins("LEFT JOIN chat_thread_reads r ON r.thread_id = m.thread_id AND r.reader_type = ? AND r.reader_id = ?", typ, id).
-		Where("m.tenant_id = ? AND m.thread_id IN ? AND m.sender_type = ? AND m.deleted_at IS NULL AND m.id > COALESCE(r.last_read_id, 0)",
-			tenantID, threadIDs, "contact").
+	h.unreadIn(c, tenantID, threadIDs).Select("m.thread_id AS thread_id, COUNT(*) AS n").
 		Group("m.thread_id").Scan(&rows)
 	for _, r := range rows {
 		out[r.ThreadID] = r.N
 	}
 	return out
+}
+
+// unreadIn selects the messages unreadCounts counts, m, in threads: their
+// ids or a query for them.
+func (h *Handler) unreadIn(c *fiber.Ctx, tenantID uint, threads interface{}) *gorm.DB {
+	typ, id := h.inboxReader(c)
+	q := h.DB.Table("chat_messages AS m").
+		Joins("LEFT JOIN chat_thread_reads r ON r.thread_id = m.thread_id AND r.reader_type = ? AND r.reader_id = ?", typ, id).
+		Where("m.tenant_id = ? AND m.thread_id IN (?) AND m.sender_type = ? AND m.deleted_at IS NULL AND m.id > COALESCE(r.last_read_id, 0)",
+			tenantID, threads, "contact")
+	if id == 0 {
+		q = q.Where("1 = 0")
+	}
+	return q
 }
 
 // markRead records that the reader has seen a thread up to a message.

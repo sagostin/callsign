@@ -149,6 +149,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, inject, nextTick } from 'vue'
 import { MessageSquarePlus, MessageSquare, Search, Paperclip, Send, X, Check } from 'lucide-vue-next'
 import { messagingAPI, messagingNumbersAPI, extensionsAPI } from '../../services/api'
+import { refreshUnread } from '../../services/unread'
 
 const toast = inject('toast')
 // Who the caller is to the inbox comes from the server (an extension
@@ -308,6 +309,7 @@ const loadMessages = async (conv) => {
   }))
   const row = conversations.value.find(c => c.id === conv.id)
   if (row) row.unread = 0
+  refreshUnread()
   loadMedia(messages.value.flatMap(m => m.attachments))
   await nextTick()
   atBottom = true
@@ -343,6 +345,7 @@ const setStatus = async (status) => {
   busy.value = true
   try {
     const res = await messagingAPI.setStatus(selectedConv.value.id, { status })
+    refreshUnread()
     selectedConv.value = { ...selectedConv.value, ...res.data }
     await fetchConversations()
   } catch (err) {
@@ -420,6 +423,7 @@ const refreshSoon = (threadId) => {
   clearTimeout(refreshTimer)
   refreshTimer = setTimeout(() => {
     fetchConversations()
+    refreshUnread()
     if (threadId && selectedConv.value?.id === threadId) loadMessages(selectedConv.value).catch(() => {})
   }, 300)
 }
