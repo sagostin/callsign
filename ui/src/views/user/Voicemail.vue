@@ -136,6 +136,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { Voicemail, Play, Pause, StopCircle, Trash, RefreshCw, X, FileText, Sparkles } from 'lucide-vue-next'
 import { voicemailAPI, authAPI, extensionPortalAPI } from '../../services/api'
+import { refreshUnread } from '../../services/unread'
 import AISummary from '../../components/ai/AISummary.vue'
 
 const messages = ref([])
@@ -339,6 +340,7 @@ const markRead = async (msg) => {
   try {
     await voicemailAPI.markRead(msg.id)
     msg.is_new = false
+    refreshUnread()
   } catch (error) {
     console.error('Failed to mark as read:', error)
   }
@@ -349,6 +351,7 @@ const deleteMessage = async (msg) => {
   try {
     await voicemailAPI.deleteMessage(msg.id)
     messages.value = messages.value.filter(m => m.id !== msg.id)
+    refreshUnread()
     if (currentPlaying.value === msg.id) {
       stopPlayback()
     }

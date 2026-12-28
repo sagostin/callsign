@@ -1230,6 +1230,7 @@ func (r *Router) Init() {
 	extPortal.Get("/devices", r.Handler.GetExtensionDevices)
 	extPortal.Get("/call-history", r.Handler.GetExtensionCallHistory)
 	extPortal.Get("/voicemail", r.Handler.RequireModule(models.ModuleVoicemail), r.Handler.GetExtensionVoicemail)
+	extPortal.Get("/unread", r.Handler.GetUnread)
 	extPortal.Get("/settings", r.Handler.GetExtensionSettings)
 	extPortal.Put("/settings", r.Handler.UpdateExtensionSettings)
 	extPortal.Put("/password", r.Handler.ChangeExtensionPassword)
