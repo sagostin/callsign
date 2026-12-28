@@ -212,8 +212,16 @@ const CallbackVar = "queue_callback"
 
 // SwitchQueueName is a queue's name as an argument to mod_callcenter:
 // "name@domain", quoted when it has a space (arguments are split on
-// spaces, so the queue "Sales Main" was looked up as "Sales").
+// spaces, so the queue "Sales Main" was looked up as "Sales"). Names saved
+// before ValidQueueName may hold quotes, backslashes or control characters;
+// those are left out, so the result is always a single argument.
 func SwitchQueueName(name, domain string) string {
+	name = strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f || strings.ContainsRune(`'"\`, r) {
+			return -1
+		}
+		return r
+	}, name)
 	if domain != "" {
 		name += "@" + domain
 	}

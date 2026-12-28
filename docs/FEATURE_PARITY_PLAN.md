@@ -747,7 +747,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - A voicemail that answers a callback is put through to the agent.
    >
    > **Queue names with spaces, live conferences and queue position (2026-12-26): done.**
-   > - A queue with a space in its name got no agents when it was saved, and stayed on the switch when renamed or deleted. Its name is now quoted in every command (`models.SwitchQueueName`).
+   > - A queue with a space in its name got no agents when it was saved, and stayed on the switch when renamed or deleted. Its name is now quoted in every command (`models.SwitchQueueName`). Quotes, backslashes and control characters in names saved before they were refused are left out (2026-12-28), so a name can't end the quotes early.
    > - `GET /conferences/live` was taken by `/conferences/:id` and always answered 404.
    > - The position in the queue is only announced when the queue's setting is on.
    > - The operator panel shows queues: callers waiting, agents ready and the average wait. It read the switch's list in a format the switch doesn't use, so it never showed any.
