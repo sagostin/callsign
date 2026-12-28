@@ -26,6 +26,7 @@ type fakeCallcenter struct {
 	agents map[string]string // name → status
 	set    map[string]string // "setting agent" → value
 	broken string            // commands with this in them fail
+	sent   []string          // every command, as received
 }
 
 func splitArgs(s string) []string {
@@ -43,6 +44,7 @@ func splitArgs(s string) []string {
 func (f *fakeCallcenter) answer(cmd string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.sent = append(f.sent, cmd)
 	a := splitArgs(cmd)
 	if cmd == "show channels as json" {
 		return `{"row_count":0}`
@@ -224,6 +226,76 @@ func TestQueueNameWithSpaceReachesSwitch(t *testing.T) {
 	h.syncQueueLive(1, q.ID, "Sales Desk")
 	if len(sw.queues) != 0 || len(sw.tiers) != 0 || len(sw.agents) != 0 {
 		t.Fatalf("after deleting: queues %v, tiers %v, agents %v", sw.queues, sw.tiers, sw.agents)
+	}
+}
+
+// Turning a queue or the module off, moving an agent and changing the hold
+// music each send the whole name, in quotes.
+func TestQueueCommandsQuoteTheName(t *testing.T) {
+	f := newRGQFixture(t)
+	if err := f.db.AutoMigrate(&models.SettingValue{}, &models.ModuleState{}); err != nil {
+		t.Fatal(err)
+	}
+	sw := &fakeCallcenter{queues: map[string]bool{}, tiers: map[string]string{}, agents: map[string]string{}}
+	h := &Handler{DB: f.db, ESLManager: sw.connect(t)}
+	var tenant models.Tenant
+	if err := f.db.First(&tenant, 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	q := models.Queue{TenantID: 1, Name: "Sales Main", Extension: "7001", Enabled: true}
+	if err := f.db.Create(&q).Error; err != nil {
+		t.Fatal(err)
+	}
+	agent := "1001@" + tenant.Domain
+	row := models.QueueAgent{TenantID: 1, QueueID: q.ID, AgentName: agent, TierLevel: 1, TierPosition: 1}
+	if err := f.db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	arg := "'Sales Main@" + tenant.Domain + "'"
+	step := func(what string, run func(), want ...string) {
+		t.Helper()
+		sw.mu.Lock()
+		sw.sent = nil
+		sw.mu.Unlock()
+		run()
+		sw.mu.Lock()
+		defer sw.mu.Unlock()
+		sent := "\n" + strings.Join(sw.sent, "\n") + "\n"
+		for _, w := range want {
+			if !strings.Contains(sent, "\ncallcenter_config "+w+"\n") {
+				t.Errorf("%s: %q not sent, only:%s", what, w, sent)
+			}
+		}
+	}
+	module := func(on bool) func() {
+		return func() {
+			if err := models.SetTenantModule(f.db, 1, models.ModuleCallCenter, &on); err != nil {
+				t.Fatal(err)
+			}
+			h.syncTenantQueues(1)
+		}
+	}
+	save := func() { h.syncQueueLive(1, q.ID, "") }
+
+	step("saving", save, "queue reload "+arg, "queue load "+arg,
+		fmt.Sprintf("tier add %s %s %d 1", arg, agent, row.SwitchLevel()))
+	step("moving an agent", func() {
+		f.db.Model(&row).Update("tier_position", 2)
+		save()
+	}, "tier set position "+arg+" "+agent+" 2", fmt.Sprintf("tier set level %s %s %d", arg, agent, row.SwitchLevel()))
+	step("changing the hold music", func() { h.reloadQueueMusic(1) }, "queue reload "+arg)
+	step("module off", module(false), "queue unload "+arg)
+	step("module on", module(true), "queue load "+arg)
+	step("removing an agent", func() {
+		f.db.Delete(&row)
+		save()
+	}, "tier del "+arg+" "+agent)
+	step("disabling", func() {
+		f.db.Model(&q).Update("enabled", false)
+		save()
+	}, "queue unload "+arg)
+	if len(sw.queues) != 0 {
+		t.Errorf("a disabled queue is still loaded: %v", sw.queues)
 	}
 }
 

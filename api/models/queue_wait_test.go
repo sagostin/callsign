@@ -51,7 +51,15 @@ func TestEstimatedQueueWait(t *testing.T) {
 }
 
 func TestSwitchQueueName(t *testing.T) {
-	for in, want := range map[string]string{"sales": "sales@one.test", "Sales Main": "'Sales Main@one.test'"} {
+	for in, want := range map[string]string{
+		"sales":      "sales@one.test",
+		"Sales Main": "'Sales Main@one.test'",
+		// Nothing in a name can end the quotes or start another command.
+		"Bob's":                       "Bobs@one.test",
+		"a' x@two.test '":             "'a x@two.test @one.test'",
+		`Sales Main\`:                 "'Sales Main@one.test'",
+		"Sales\n\napi shutdown \"x\"": "'Salesapi shutdown x@one.test'",
+	} {
 		if got := SwitchQueueName(in, "one.test"); got != want {
 			t.Errorf("%s: %s", in, got)
 		}
