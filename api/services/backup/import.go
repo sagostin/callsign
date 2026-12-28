@@ -589,7 +589,7 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 		id, value  uint64
 	}
 	var updates []later
-	cleared := map[string]int{}
+	cleared, silenced := map[string]int{}, map[string]int{}
 
 	for _, t := range order {
 		refs := refsFor(t, declared)
@@ -636,6 +636,7 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 				}
 			}
 			dests.renumber(t, r, ids)
+			renumberSounds(t, r, ids["recordings"], func(col string) { silenced[t+"."+col]++ })
 			for c := range deferred[t] {
 				if v, ok := toID(r[c]); ok && v > 0 {
 					updates = append(updates, later{t, c, newID, v})
@@ -675,6 +676,18 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 	sort.Strings(keys)
 	for _, k := range keys {
 		addWarn("%d values of %s pointed at rows that aren't in the export or on this server: cleared", cleared[k], k)
+	}
+	keys = nil
+	for k := range silenced {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		sounds := "sounds"
+		if silenced[k] == 1 {
+			sounds = "sound"
+		}
+		addWarn("%d %s in %s used a recording that isn't in the export: cleared", silenced[k], sounds, k)
 	}
 
 	// Folders named by domain that already have files.
