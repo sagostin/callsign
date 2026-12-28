@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -15,6 +16,7 @@ import (
 	"callsign/services/esl"
 
 	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm"
 )
 
 // fakeCallcenter answers callcenter_config the way mod_callcenter does:
@@ -26,7 +28,9 @@ type fakeCallcenter struct {
 	agents map[string]string // name → status
 	set    map[string]string // "setting agent" → value
 	broken string            // commands with this in them fail
-	sent   []string          // every command, as received
+
+	statuses []string // every status accepted, in order
+	sent     []string // every command, as received
 }
 
 func splitArgs(s string) []string {
@@ -92,6 +96,7 @@ func (f *fakeCallcenter) answer(cmd string) string {
 			return "-ERR Agent not found!\n"
 		}
 		f.agents[a[1]] = a[2]
+		f.statuses = append(f.statuses, a[2])
 	case verb == "agent set" && a[0] != "contact":
 		if f.set == nil {
 			f.set = map[string]string{}
@@ -348,6 +353,78 @@ func TestPauseReachesSwitchAndEveryQueue(t *testing.T) {
 	// Nor when it can't be reached.
 	h.ESLManager.Client.Close()
 	check("pause", 503, models.AgentStatusAvailable)
+	h.ESLManager = nil
+	check("pause", 503, models.AgentStatusAvailable)
+}
+
+// Signing in or out from a phone was saved and confirmed even if the switch
+// didn't take it, and a change that couldn't be saved stayed on the switch.
+func TestAgentStatusChangesTogether(t *testing.T) {
+	f := newRGQFixture(t)
+	const agent = "1001@one.test"
+	sw := &fakeCallcenter{queues: map[string]bool{}, tiers: map[string]string{}, agents: map[string]string{agent: "Available"}}
+	m := sw.connect(t)
+	if err := f.db.Create(&models.QueueAgent{TenantID: 1, QueueID: 1, AgentName: agent, Status: models.AgentStatusAvailable}).Error; err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string, to models.AgentStatus, ok bool, saved models.AgentStatus, live string) {
+		t.Helper()
+		if err := esl.SetAgentStatus(f.db, m, 1, "one.test", agent, to); (err == nil) != ok {
+			t.Errorf("%s: %v", when, err)
+		}
+		var row models.QueueAgent
+		f.db.First(&row)
+		sw.mu.Lock()
+		defer sw.mu.Unlock()
+		if row.Status != saved || sw.agents[agent] != live {
+			t.Errorf("%s: saved %q and live %q, want %q and %q", when, row.Status, sw.agents[agent], saved, live)
+		}
+	}
+	sw.broken = "set status"
+	check("refused", models.AgentStatusLoggedOut, false, models.AgentStatusAvailable, "Available")
+	sw.broken = ""
+
+	// A deferred foreign key makes COMMIT itself fail, after the switch has
+	// taken the new status.
+	one, err := f.db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	one.SetMaxOpenConns(1)
+	for _, q := range []string{
+		"PRAGMA foreign_keys = ON",
+		"CREATE TABLE parent (id INTEGER PRIMARY KEY)",
+		"CREATE TABLE child (id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)",
+		"CREATE TRIGGER fail_commit AFTER UPDATE ON queue_agents BEGIN INSERT INTO child VALUES (1); END",
+	} {
+		if err := f.db.Exec(q).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("not saved", models.AgentStatusLoggedOut, false, models.AgentStatusAvailable, "Available")
+	sw.mu.Lock()
+	tried := sw.statuses
+	sw.mu.Unlock()
+	if fmt.Sprint(tried) != "[Logged Out Available]" {
+		t.Errorf("the switch was told %q, want the change and then the old status", tried)
+	}
+	if err := f.db.Exec("DROP TRIGGER fail_commit").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	check("signed out", models.AgentStatusLoggedOut, true, models.AgentStatusLoggedOut, "Logged Out")
+	check("signed in", models.AgentStatusAvailable, true, models.AgentStatusAvailable, "Available")
+
+	// Someone the switch doesn't have can sign out, but not in.
+	sw.mu.Lock()
+	delete(sw.agents, agent)
+	sw.mu.Unlock()
+	check("unknown, out", models.AgentStatusLoggedOut, true, models.AgentStatusLoggedOut, "")
+	check("unknown, in", models.AgentStatusAvailable, false, models.AgentStatusLoggedOut, "")
+
+	if err := esl.SetAgentStatus(f.db, m, 2, "two.test", agent, models.AgentStatusLoggedOut); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Errorf("another tenant's agent: %v", err)
+	}
 }
 
 // Queues' wrap-up time and delays never reached their agents.

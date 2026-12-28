@@ -3,6 +3,7 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/esl"
 	"callsign/services/transcription"
 	"encoding/json"
 	"errors"
@@ -2281,10 +2282,7 @@ func (h *Handler) UnpauseQueueAgent(c *fiber.Ctx) error {
 	return h.setQueueAgentStatus(c, models.AgentStatusAvailable, "Agent unpaused")
 }
 
-// setQueueAgentStatus saves an agent's status and applies it on the switch,
-// which has one per agent, so it changes in each of their queues. Nothing is
-// saved if the switch refuses or can't be reached: the agent would look
-// paused and still be rung.
+// setQueueAgentStatus pauses or resumes an agent in all their queues.
 func (h *Handler) setQueueAgentStatus(c *fiber.Ctx, status models.AgentStatus, done string) error {
 	if middleware.GetClaims(c) == nil {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
@@ -2301,20 +2299,10 @@ func (h *Handler) setQueueAgentStatus(c *fiber.Ctx, status models.AgentStatus, d
 		// Pausing and then resuming them would sign them in.
 		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "This agent isn't signed in"})
 	}
-	if h.ESLManager != nil && !h.ESLManager.IsConnected() {
+	err := esl.SetAgentStatus(h.DB, h.ESLManager, tenantID, h.tenantDomain(tenantID), agent.AgentName, status)
+	if errors.Is(err, esl.ErrNotConnected) {
 		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "FreeSWITCH isn't connected. Try again shortly"})
 	}
-	err := h.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&models.QueueAgent{}).Where("tenant_id = ? AND agent_name = ?", tenantID, agent.AgentName).
-			Update("status", status).Error; err != nil {
-			return err
-		}
-		if _, ok := agent.LiveContact(h.tenantDomain(tenantID)); !ok || h.ESLManager == nil {
-			return nil
-		}
-		_, err := h.ESLManager.API(fmt.Sprintf("callcenter_config agent set status %s '%s'", agent.AgentName, status))
-		return err
-	})
 	if err != nil {
 		h.logError("API", "setQueueAgentStatus: "+err.Error(), h.reqFields(c, map[string]interface{}{"agent": agent.AgentName, "status": status}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't change the agent's status"})

@@ -15,7 +15,8 @@ import (
 // from the extension, never from the request.
 func TestQueueAgentIdentityIsServerSet(t *testing.T) {
 	f := newRGQFixture(t)
-	h := &Handler{DB: f.db}
+	sw := &fakeCallcenter{queues: map[string]bool{}, tiers: map[string]string{}, agents: map[string]string{"1002@one.test": "Available"}}
+	h := &Handler{DB: f.db, ESLManager: sw.connect(t)}
 	as := func(claims *middleware.Claims) *fiber.App {
 		app := fiber.New()
 		app.Use(func(c *fiber.Ctx) error {
