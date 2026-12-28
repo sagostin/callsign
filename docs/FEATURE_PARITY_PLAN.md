@@ -752,6 +752,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - The position in the queue is only announced when the queue's setting is on.
    > - The operator panel shows queues: callers waiting, agents ready and the average wait. It read the switch's list in a format the switch doesn't use, so it never showed any.
    > - Pausing or resuming an agent (`/queues/:id/agents/:agentId/pause` and `/unpause`) now reaches the switch and applies in all their queues. It only changed the database. An agent who isn't signed in gets a 409.
+   > - An agent's status is saved only if the switch takes it, and the switch gets the old one back if saving fails (`esl.SetAgentStatus`, 2026-12-28). `*90`, `*91` and `*22` use it too: they used to confirm a change the switch had refused. Now the caller hears an error and the journey shows "Couldn't change the queue login".
    >
    > **Queue wallboard (2026-12-26): done.** Admin > Queues > Wallboard (`GET /api/queues/wallboard`, administrators only), refreshed every 3 s.
    > - **Each queue:** who is waiting and for how long, and what each agent is doing: ready, ringing, on a queue call, on another call, wrapping up, held after a missed call, on break or signed out. Agents can be paused and resumed there.

@@ -319,35 +319,38 @@ func handleQueueToggle(ctx *ExecutionContext) {
 	}
 	in := agent.Status != models.AgentStatusLoggedOut && agent.Status != ""
 	if setMode(ctx.Params["mode"], in) {
-		setQueueAgentStatus(ctx, models.AgentStatusAvailable, promptLoggedIn)
-		models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepQueue, "Logged in to queues", "")
+		if setQueueAgentStatus(ctx, models.AgentStatusAvailable, promptLoggedIn) {
+			models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepQueue, "Logged in to queues", "")
+		}
 	} else {
-		setQueueAgentStatus(ctx, models.AgentStatusLoggedOut, promptLoggedOut)
-		models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepQueue, "Logged out of queues", "")
+		if setQueueAgentStatus(ctx, models.AgentStatusLoggedOut, promptLoggedOut) {
+			models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepQueue, "Logged out of queues", "")
+		}
 	}
 }
 
-// setQueueAgentStatus sets the calling extension's agent status. The agent
-// is ext@domain; it has one row per queue it serves, and all of them change
-// together because mod_callcenter has a single status per agent.
-func setQueueAgentStatus(ctx *ExecutionContext, status models.AgentStatus, prompt string) {
+// setQueueAgentStatus sets the calling extension's agent status in all
+// their queues. The caller only hears prompt if it took effect.
+func setQueueAgentStatus(ctx *ExecutionContext, status models.AgentStatus, prompt string) bool {
 	// Only the agent's own phone or app may log them in or out.
 	if ctx.AuthExt == "" {
 		ctx.Conn.Execute("playback", promptNotAuthorized, true)
-		return
+		return false
 	}
 	agentName := fmt.Sprintf("%s@%s", ctx.AuthExt, ctx.Domain)
-	res := ctx.DB.Model(&models.QueueAgent{}).
-		Where("tenant_id = ? AND agent_name = ?", ctx.TenantID, agentName).
-		Update("status", status)
-	if res.Error != nil || res.RowsAffected == 0 {
+	err := esl.SetAgentStatus(ctx.DB, ctx.Service.Manager(), ctx.TenantID, ctx.Domain, agentName, status)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		ctx.Conn.Execute("playback", promptNotAuthorized, true)
-		return
+		return false
 	}
-	if manager := ctx.Service.Manager(); manager != nil && manager.Client != nil {
-		manager.Client.API(fmt.Sprintf("callcenter_config agent set status %s '%s'", agentName, status))
+	if err != nil {
+		log.Errorf("FeatureCodes: %s couldn't be set to %q: %v", agentName, status, err)
+		models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepBlocked, "Couldn't change the queue login", "")
+		ctx.Conn.Execute("playback", promptError, true)
+		return false
 	}
 	ctx.Conn.Execute("playback", prompt, true)
+	return true
 }
 
 // handleSpeedDial dials a fixed number, or the tenant's speed dial entry
