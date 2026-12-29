@@ -29,13 +29,20 @@ type liveRegistration struct {
 // profile, keyed by registration user. Empty (not an error) when FreeSWITCH
 // isn't reachable.
 func (h *Handler) liveRegistrations(domain string) map[string][]liveRegistration {
+	regs, _ := h.readRegistrations(domain)
+	return regs
+}
+
+// readRegistrations is liveRegistrations that also reports whether
+// FreeSWITCH answered.
+func (h *Handler) readRegistrations(domain string) (map[string][]liveRegistration, bool) {
 	out := map[string][]liveRegistration{}
 	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
-		return out
+		return out, false
 	}
 	raw, err := h.ESLManager.API("sofia xmlstatus profile internal reg")
 	if err != nil {
-		return out
+		return out, false
 	}
 	// The status is declared ISO-8859-1; registration users and IPs are ASCII.
 	if i := strings.Index(raw, "?>"); i >= 0 && strings.HasPrefix(strings.TrimSpace(raw), "<?xml") {
@@ -45,7 +52,7 @@ func (h *Handler) liveRegistrations(domain string) map[string][]liveRegistration
 		Regs []liveRegistration `xml:"registrations>registration"`
 	}
 	if xml.Unmarshal([]byte(raw), &res) != nil {
-		return out
+		return out, false
 	}
 	for _, r := range res.Regs {
 		user, realm, ok := strings.Cut(r.User, "@")
@@ -53,7 +60,7 @@ func (h *Handler) liveRegistrations(domain string) map[string][]liveRegistration
 			out[user] = append(out[user], r)
 		}
 	}
-	return out
+	return out, true
 }
 
 // flushDirectoryUsers drops cached directory entries so FreeSWITCH picks up a

@@ -30,6 +30,7 @@ const statusMap = {
   'good': { label: 'Good', type: 'success' },
   'healthy': { label: 'Healthy', type: 'success' },
   'idle': { label: 'Idle', type: 'success' },
+  'available': { label: 'Available', type: 'success' },
   'registered': { label: 'Registered', type: 'success' },
   
   // Warning states
@@ -41,6 +42,8 @@ const statusMap = {
   'in call': { label: 'In Call', type: 'warning' },
   'ringing': { label: 'Ringing', type: 'warning' },
   'busy': { label: 'Busy', type: 'warning' },
+  'onhold': { label: 'On hold', type: 'warning' },
+  'dnd': { label: 'DND', type: 'warning' },
   'running': { label: 'Running', type: 'warning' },
   'scheduled': { label: 'Scheduled', type: 'warning' },
   'paused': { label: 'Paused', type: 'neutral' },
