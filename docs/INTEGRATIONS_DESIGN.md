@@ -214,6 +214,7 @@ type EventSubscription struct {
 | `extension.dnd_changed`, `extension.forward_changed` | feature codes + API | `extension`, `enabled`, `destination` |
 | `registration.changed` | sofia register/unregister | `extension`, `endpoint` (device/app), `state` |
 | `feature_code.request` | request feature codes, section 5 | see 5 |
+| `account_code.check` | a code entered for a routing rule ([ROUTING_RULES_DESIGN.md](ROUTING_RULES_DESIGN.md)) | see there |
 | `schedule.call_completed` / `schedule.call_failed` | scheduled-call worker | `schedule_id`, `extension`, `outcome` (confirmed / answered / snoozed / no_answer / busy) |
 | `message.received`, `message.sent`, `message.status` | messaging | see messaging doc |
 

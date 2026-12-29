@@ -698,6 +698,8 @@ export const accountCodesAPI = {
     import: (codes) => api.post('/account-codes/import', { codes }),
     update: (id, data) => api.put(`/account-codes/${id}`, data),
     delete: (id) => api.delete(`/account-codes/${id}`),
+    setCheck: (data) => api.put('/account-codes/check', data),
+    tryCheck: (data) => api.post('/account-codes/check/test', data),
 }
 
 export const dialPlansAPI = {

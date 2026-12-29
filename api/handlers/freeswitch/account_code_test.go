@@ -11,7 +11,7 @@ import (
 func TestAccountCodeInDialplan(t *testing.T) {
 	h, tenant := newDialplanTestHandler(t)
 	db := h.DB
-	if err := db.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.RoutingGrant{}, &models.AccountCode{}); err != nil {
+	if err := db.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.RoutingGrant{}, &models.AccountCode{}, &models.AccountCodeCheck{}, &models.Connector{}); err != nil {
 		t.Fatal(err)
 	}
 	gw := models.Gateway{GatewayName: "carrier", Enabled: true}
@@ -36,12 +36,12 @@ func TestAccountCodeInDialplan(t *testing.T) {
 	const asks, barred = "callsign_app=accountcode", "OUTGOING_CALL_BARRED"
 	check("no codes to enter", XMLCurlRequest{}, barred, asks, "bridge")
 	db.Create(&code)
-	pass := models.CodePass("call-1", number, code.ID)
+	pass := models.CodePass("call-1", number, &code)
 	check("asks", XMLCurlRequest{ChannelName: "sofia/internal/1001"}, asks, `application="bridge"`)
 	check("which codes", XMLCurlRequest{}, "callsign_code_tags=sat")
 	check("refused if CallSign can't be reached", XMLCurlRequest{}, barred)
 	check("a made-up pass", XMLCurlRequest{CodePass: "1.abc"}, asks, `application="bridge"`)
-	check("a pass for another call", XMLCurlRequest{CodePass: models.CodePass("call-2", number, code.ID)}, asks, `application="bridge"`)
+	check("a pass for another call", XMLCurlRequest{CodePass: models.CodePass("call-2", number, &code)}, asks, `application="bridge"`)
 	check("with a code", XMLCurlRequest{CodePass: pass}, `application="bridge"`, asks)
 	check("rings until the far end answers", XMLCurlRequest{CodePass: pass}, "ignore_early_media=true")
 	check("someone calling in", XMLCurlRequest{Inbound: true}, barred, asks)

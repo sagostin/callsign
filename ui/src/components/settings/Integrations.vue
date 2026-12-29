@@ -327,7 +327,7 @@
           </div>
           <div class="ig-actions">
             <button class="ig-link" type="button" :aria-expanded="openId === d.id" @click="toggle(d)">{{ openId === d.id ? 'Hide' : 'Details' }}</button>
-            <button v-if="d.status === 'dead' || d.status === 'delivered'" class="ig-link" type="button" @click="redeliver(d)">Send again</button>
+            <button v-if="(d.status === 'dead' || d.status === 'delivered') && d.event_type !== 'account_code.check'" class="ig-link" type="button" @click="redeliver(d)">Send again</button>
           </div>
           <div v-if="openId === d.id" class="ig-detail">
             <div class="ig-meta">

@@ -145,6 +145,7 @@ func (h *FSHandler) outboundRouteXML(req *XMLCurlRequest, set outboundRules, pic
 		b.WriteString(faxLineCondition(set.Domain)) // no one to ask on a fax line
 		condition()
 		action("set", models.CodeAskedVar+"=true")
+		action("set", models.CalledVar+"="+pick.Called)
 		action("set", fmt.Sprintf("tenant_id=%d", set.TenantID))
 		action("set", route.CodeTagsVar+"="+route.JoinCodeTags(pick.CodeTags))
 		b.WriteString(route.SocketActions(route.AccountCode, "          "))

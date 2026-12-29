@@ -2,7 +2,7 @@
 
 One ordered table decides how a call leaves: match a number, change it, send it somewhere, and say who may use it. There is a global table (the provider's) and one per tenant. It replaces having carrier routes, tenant routes and outbound dial plans side by side.
 
-**Status, 2026-12-29:** steps 1 to 3 are built, and step 4 except for checking codes with an outside system. The rest is the plan.
+**Status, 2026-12-29:** steps 1 to 4 are built. Step 5 is the plan.
 
 ## A rule
 
@@ -83,12 +83,12 @@ The provider's block list (System → Block List, `models/provider_block.go`) is
 
 ## Codes (step 4)
 
-A caller without a rule's tag tries the next rule, is refused, or is asked for an account code. The caller hears a prompt, enters the code and `#`, and the call goes out or is refused. Built: the tenant's own list. Still to come: the outside check.
+A caller without a rule's tag tries the next rule, is refused, or is asked for an account code. The caller hears a prompt, enters the code and `#`, and the call goes out or is refused.
 
-| Where a code is checked | How | Built |
-|---|---|---|
-| The tenant's own list | name, code (4 to 16 digits), account code, tags, expiry, on/off | ✔ |
-| An outside system | a signed request with the code, the caller and the number. It answers yes or no, and can name the account code. No answer in time means no, unless the tenant keeps a list to fall back on | |
+| Where a code is checked | How |
+|---|---|
+| The tenant's own list, first | name, code (4 to 16 digits), account code, tags, expiry, on/off |
+| The tenant's own system, for codes that aren't on the list | a signed request through one of the tenant's connectors |
 
 Who is asked, and which codes work:
 
@@ -107,6 +107,31 @@ When a tenant's rule sends a call to a provider's rule and both need a code, one
 - Only a person who dialled can enter a code. Faxes, broadcasts, callbacks, forwards and on-call alerts may use such a rule only through a tag on the extension responsible.
 - Emergency calls are never asked for a code.
 
+### Asking the tenant's own system
+
+Set up on the Account Codes page: a connector (Settings → Integrations) and a path. CallSign posts its usual signed envelope ([INTEGRATIONS_DESIGN.md](INTEGRATIONS_DESIGN.md) section 3), of type `account_code.check`:
+
+```json
+{"code": "48213", "number": "+14155550100", "dialed": "4155550100",
+ "caller": {"extension": "1001", "name": "Ann", "caller_id": "1001"},
+ "needs_tags": [["legal"]], "call_id": "7734c249-…"}
+```
+
+`caller.extension` is the one the phone signed in as. `needs_tags` holds lists of tags; the code needs one from each. A check made from the page has `"test": true` and no call.
+
+The answer is a 2xx with at least `valid`, in the first 1 KB:
+
+```json
+{"valid": true, "account_code": "M-1042", "name": "Smith v. Jones", "tags": ["legal"]}
+```
+
+- `account_code` (text or a number) goes on the call record, else `name`. With neither, the extension's own account code stays.
+- For a rule that asks for a tag, the answer has to list it. A plain "valid" doesn't open a restricted route by accident.
+- `"valid": false` is a wrong code, and counts towards the lockout.
+- Anything else (no answer within the connector's timeout, at most 8 seconds; an error status; no `valid`) refuses the call and isn't counted as a wrong code. Codes on the tenant's list go on working.
+- A code on the list that is off, expired or for something else isn't sent.
+- The delivery log keeps each check without the code. A check can't be sent again from there.
+
 ## Who controls what
 
 | Provider | Tenant admin |
@@ -121,5 +146,5 @@ When a tenant's rule sends a call to a provider's rule and both need a code, one
 1. ✔ One engine for every call; match as dialled; "first match decides" everywhere.
 2. ✔ Tenant rules: a page with an orderable table, and which trunks and named global rules each tenant may use. A "try a number" box that shows the rule it takes and why. A trunk that belongs to a tenant is usable only by that tenant.
 3. ✔ Tags on rules, caller and schedule conditions, caller ID per rule, and sending a call to a destination inside the tenant.
-4. Codes: ✔ the prompt, the tenant's list, account codes on call records. Then the outside check.
+4. ✔ Codes: the prompt, the tenant's list, account codes on call records, and the outside check.
 5. Tenants' own trunks. Every trunk's address is trusted by the attack protection for the whole server today; a tenant's must not be. Then calls in on those trunks, for numbers the provider has approved.
