@@ -58,7 +58,7 @@
         </div>
         <div class="url-box">
           <code>{{ provisioningUrl }}</code>
-          <button class="copy-btn" @click="copyUrl" v-tooltip="'Copy URL'">
+          <button class="copy-btn" @click="copyUrl" title="Copy URL" aria-label="Copy URL">
             <CopyIcon class="icon-sm" />
           </button>
         </div>

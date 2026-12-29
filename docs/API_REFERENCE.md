@@ -246,6 +246,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | POST | `/api/wakeup-calls/:id/cancel` | Cancel a wake-up call |
 | CRUD | `/api/provisioning-templates[/:id]` | Provisioning templates |
 | Various | `/api/live/*` | Live recording, calls, queue stats |
+| GET | `/api/dashboard` | A tenant's dashboard figures: active calls, extensions online, failed calls in the last hour |
 | GET | `/api/operator-panel` | Operator panel data |
 
 ### Tenant Settings

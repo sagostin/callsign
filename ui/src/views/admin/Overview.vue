@@ -24,7 +24,7 @@
         variant="info"
       />
       <StatCard 
-        label="Registrations" 
+        label="Extensions Online"
         :value="stats.registrations" 
         :subtext="stats.registrationsSub"
         iconName="users"
@@ -38,11 +38,11 @@
         :variant="failedCallsVariant"
       />
       <StatCard 
-        label="System Health" 
+        label="Phone System"
         :value="stats.health" 
         :subtext="stats.healthSub"
         iconName="activity"
-        variant="success"
+        :variant="phoneSystemDown ? 'error' : 'success'"
       />
     </div>
 
@@ -127,7 +127,7 @@
             <PhoneIcon class="panel-icon" />
             <h3 class="panel-title">Live Calls</h3>
           </div>
-          <span class="live-indicator">
+          <span v-if="!phoneSystemDown" class="live-indicator">
             <span class="live-dot"></span>
             Live
           </span>
@@ -155,7 +155,7 @@
           </div>
           <div v-else class="empty-state-compact">
             <PhoneOffIcon class="empty-icon-small" />
-            <span>No active calls</span>
+            <span>{{ phoneSystemDown ? 'Phone system not connected' : 'No active calls' }}</span>
           </div>
         </div>
       </div>
@@ -167,7 +167,7 @@
 import { ref, reactive, onMounted, onUnmounted, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import StatCard from '../../components/features/StatCard.vue'
-import { systemAPI, auditLogAPI, tenantSettingsAPI } from '../../services/api'
+import { dashboardAPI, auditLogAPI, tenantSettingsAPI } from '../../services/api'
 import { 
   RefreshCw as RefreshCwIcon,
   ArrowRight as ArrowRightIcon,
@@ -217,6 +217,7 @@ const stats = reactive({
 const isRefreshing = ref(false)
 const recentAlerts = ref([])
 const liveCalls = ref([])
+const phoneSystemDown = ref(false)
 let refreshTimer = null
 
 const failedCallsVariant = computed(() => {
@@ -228,18 +229,20 @@ const failedCallsVariant = computed(() => {
 
 const fetchOverview = async () => {
   try {
-    const res = await systemAPI.getStats()
-    const d = res.data || {}
-    stats.activeCalls = String(d.active_calls ?? d.channels ?? '0')
-    stats.activeCallsSub = d.peak_calls ? `Peak: ${d.peak_calls} today` : ''
-    stats.registrations = String(d.registrations ?? d.registered_devices ?? '0')
-    const total = d.total_devices || d.registrations || 0
-    const pct = total > 0 ? Math.round((d.registrations || 0) / total * 100) : 0
-    stats.registrationsSub = total > 0 ? `${pct}% Online` : ''
-    stats.failedCalls = String(d.failed_calls_1h ?? d.failed_calls ?? '0')
-    stats.failedCallsSub = d.failed_reason || ''
-    stats.health = d.health_status || 'Operational'
-    stats.healthSub = d.uptime ? `Uptime: ${d.uptime}` : ''
+    const d = (await dashboardAPI.get()).data || {}
+    const calls = d.active_calls || []
+    phoneSystemDown.value = !d.live
+    stats.activeCalls = d.live ? String(calls.length) : '—'
+    stats.registrations = d.live ? String(d.extensions_online) : '—'
+    stats.registrationsSub = `of ${d.extensions} extension${d.extensions === 1 ? '' : 's'}`
+    stats.failedCalls = String(d.failed_calls_1h)
+    stats.health = d.live ? 'Connected' : 'Not connected'
+    liveCalls.value = calls.slice(0, 5).map(c => ({
+      id: c.uuid,
+      from: c.caller_number || '—',
+      to: c.destination || '—',
+      duration: formatDuration(c.seconds || 0)
+    }))
   } catch (err) {
     console.error('Failed to load overview stats:', err)
   }
@@ -313,21 +316,6 @@ const relativeTime = (dt) => {
   return `${d}d ago`
 }
 
-const fetchLiveCalls = async () => {
-  try {
-    const res = await systemAPI.getChannels()
-    const calls = res.data?.channels || res.data || []
-    liveCalls.value = calls.slice(0, 5).map((c, i) => ({
-      id: c.uuid || i,
-      from: c.caller_id_number || c.cid_num || '—',
-      to: c.destination || c.dest || '—',
-      duration: formatDuration(c.elapsed || c.duration || 0)
-    }))
-  } catch (err) {
-    liveCalls.value = []
-  }
-}
-
 const formatDuration = (sec) => {
   const m = Math.floor(sec / 60)
   const s = String(sec % 60).padStart(2, '0')
@@ -336,7 +324,7 @@ const formatDuration = (sec) => {
 
 const refreshData = async () => {
   isRefreshing.value = true
-  await Promise.all([fetchOverview(), fetchAlerts(), fetchLiveCalls(), fetchChecklist()])
+  await Promise.all([fetchOverview(), fetchAlerts(), fetchChecklist()])
   setTimeout(() => { isRefreshing.value = false }, 500)
 }
 
@@ -344,11 +332,7 @@ onMounted(() => {
   fetchOverview()
   fetchAlerts()
   fetchChecklist()
-  fetchLiveCalls()
-  refreshTimer = setInterval(() => {
-    fetchOverview()
-    fetchLiveCalls()
-  }, 15000)
+  refreshTimer = setInterval(fetchOverview, 15000)
 })
 
 onUnmounted(() => {

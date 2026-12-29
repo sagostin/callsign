@@ -923,7 +923,8 @@ func (r *Router) Init() {
 	broadcast.Post("/:id/stop", r.Handler.StopBroadcast)
 	broadcast.Get("/:id/recipients", r.Handler.ListBroadcastRecipients)
 
-	// Operator Panel
+	// Dashboard and Operator Panel
+	tenantScoped.Get("/dashboard", r.Handler.GetDashboard)
 	tenantScoped.Get("/operator-panel", r.Handler.GetOperatorPanelData)
 
 	// Live Operations
