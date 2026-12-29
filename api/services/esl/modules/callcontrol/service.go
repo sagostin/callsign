@@ -68,6 +68,9 @@ type callContext struct {
 	// tollAllow is the call classes the authenticated caller may dial,
 	// from the directory ("" = any; "none" = emergency only).
 	tollAllow string
+	tags      []string // the caller's, from the directory too
+	cidChosen bool     // models.CIDChosenVar
+	cidHidden bool     // *67
 
 	// Caller IDs to present outside (from the directory; see
 	// models.OutboundCallerIDOf and models.EmergencyCallerIDOf).
@@ -125,6 +128,9 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		groupCaller:   groupCallerName(ev.Get("Variable_"+groupCallerVar), ev.Get("Variable_call_direction"), ev.Get("Variable_effective_caller_id_name"), callerName),
 		recordSession: ev.Get("Variable_record_session") == "true",
 		tollAllow:     ev.Get("Variable_toll_allow"),
+		tags:          models.SplitTags(ev.Get("Variable_" + models.TagsVar)),
+		cidChosen:     ev.Get("Variable_"+models.CIDChosenVar) == "true",
+		cidHidden:     ev.Get("Variable_callsign_cid_hidden") == "true",
 		outboundCID: models.CallerID{Name: ev.Get("Variable_outbound_caller_id_name"),
 			Number: ev.Get("Variable_outbound_caller_id_number")},
 		emergencyCID: models.CallerID{Name: ev.Get("Variable_emergency_caller_id_name"),
@@ -716,7 +722,7 @@ func (s *Service) buildDialString(ctx *callContext, d models.RingGroupDestinatio
 func (s *Service) handleOutboundCall(ctx *callContext) {
 	// Call classes come from the authenticated channel (the directory sets
 	// toll_allow), never from the caller ID number, which a phone can set.
-	switch s.routeOutside(ctx, ctx.dest, ctx.tollAllow, "the caller's call permissions", 0) {
+	switch s.routeOutside(ctx, ctx.dest, ctx.tollAllow, ctx.tags, "the caller's call permissions", 0) {
 	case outsideBarred:
 		ctx.conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)
 	case outsideNoRoute:
@@ -736,8 +742,8 @@ const (
 // routes, if tollAllow (the call classes of whoever is responsible for
 // the call) allows it. whose names them for the journey. timeout, if set,
 // limits how long it rings.
-func (s *Service) routeOutside(ctx *callContext, number, tollAllow, whose string, timeout int) outsideResult {
-	pick, res := s.pickRoute(ctx, number, tollAllow, whose)
+func (s *Service) routeOutside(ctx *callContext, number, tollAllow string, tags []string, whose string, timeout int) outsideResult {
+	pick, res := s.pickRoute(ctx, number, tollAllow, tags, whose)
 	if res != outsideRouted {
 		return res
 	}
@@ -745,7 +751,7 @@ func (s *Service) routeOutside(ctx *callContext, number, tollAllow, whose string
 	if timeout > 0 {
 		ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", timeout), true)
 	}
-	presentCallerID(ctx, pick.emergency)
+	presentCallerID(ctx, pick.emergency, pick.callerID)
 	s.recordIfNeeded(ctx, nil, pick.sent)
 	s.bridge(ctx, pick.dial)
 
@@ -766,13 +772,14 @@ type routePick struct {
 	dial, failover, failoverName string
 	sent                         string // the number as the route sends it
 	emergency                    bool
+	callerID                     models.CallerID // the rule's, if it has one
 }
 
 // pickRoute translates number to E.164, checks it against tollAllow and
 // finds the first enabled route (and gateway) allowed to carry it. whose
 // names the permissions in the journey when the number is barred.
-func (s *Service) pickRoute(ctx *callContext, number, tollAllow, whose string) (routePick, outsideResult) {
-	p, err := models.PickOutboundRoute(ctx.db, ctx.tenantID, number, tollAllow)
+func (s *Service) pickRoute(ctx *callContext, number, tollAllow string, tags []string, whose string) (routePick, outsideResult) {
+	p, err := models.PickRoute(ctx.db, ctx.tenantID, models.RouteCall{Number: number, TollAllow: tollAllow, Tags: tags})
 	if p.Translated {
 		ctx.logger.Infof("Translated %s to %s (%s)", number, p.Number, p.Country.Code)
 		ctx.step(models.StepRoute, "Number translated to "+p.Number, "from "+number+" ("+p.Country.Name+")")
@@ -788,6 +795,9 @@ func (s *Service) pickRoute(ctx *callContext, number, tollAllow, whose string) (
 		return routePick{}, outsideBarred
 	case errors.Is(err, models.ErrRuleRefuses):
 		ctx.step(models.StepBlocked, "Refused by routing rule "+p.SkippedRoutes[0].Name, p.Number)
+		return routePick{}, outsideBarred
+	case errors.Is(err, models.ErrRuleTags):
+		ctx.step(models.StepBlocked, "Routing rule "+p.SkippedRoutes[0].Name+" is for other extensions", p.Number)
 		return routePick{}, outsideBarred
 	case errors.Is(err, models.ErrNumberBarred):
 		ctx.logger.Infof("Call barred: toll_allow=%s may not call %s", tollAllow, p.Number)
@@ -814,7 +824,7 @@ func (s *Service) pickRoute(ctx *callContext, number, tollAllow, whose string) (
 	}
 
 	lines := models.LineVars(ctx.db, ctx.tenantID, p.Emergency)
-	pick := routePick{dial: models.WithLegVars(lines, gw.DialString(p.Sent)), sent: p.Sent, emergency: p.Emergency}
+	pick := routePick{dial: models.WithLegVars(lines, gw.DialString(p.Sent)), sent: p.Sent, emergency: p.Emergency, callerID: p.CallerID}
 	if len(p.Gateways) > 1 {
 		pick.failover = models.WithLegVars(lines, p.Gateways[1].DialString(p.Sent))
 		pick.failoverName = p.Gateways[1].GatewayName
@@ -967,7 +977,7 @@ func (s *Service) followMeDial(ctx *callContext, ext *models.Extension) (string,
 			if !ok {
 				continue
 			}
-			pick, res := s.pickRoute(ctx, n, p.TollAllow, ctx.who(ext.Extension)+"'s call permissions")
+			pick, res := s.pickRoute(ctx, n, p.TollAllow, p.Tags, ctx.who(ext.Extension)+"'s call permissions")
 			if res != outsideRouted {
 				continue
 			}
@@ -1019,16 +1029,24 @@ func vmModuleOn(ctx *callContext, tenantID uint) bool {
 
 // presentCallerID sets the caller ID an outside call shows: the emergency
 // callback number on emergency calls, otherwise the outbound caller ID,
-// instead of the extension number.
-func presentCallerID(ctx *callContext, emergency bool) {
+// instead of the extension number. A routing rule's comes before the
+// caller's usual one, but not before the one they picked for this call, and
+// someone calling in keeps their own when they are sent back out.
+func presentCallerID(ctx *callContext, emergency bool, rule models.CallerID) {
 	id := ctx.outboundCID
+	if rule.Number != "" && !ctx.cidChosen && ctx.callDirection != "inbound" {
+		id.Number = rule.Number
+		if rule.Name != "" {
+			id.Name = rule.Name
+		}
+	}
 	if emergency && ctx.emergencyCID.Number != "" {
 		id = ctx.emergencyCID
 	}
 	if id.Number != "" {
 		ctx.conn.Execute("set", "effective_caller_id_number="+id.Number, true)
 	}
-	if id.Name != "" {
+	if id.Name != "" && (emergency || !ctx.cidHidden) {
 		ctx.conn.Execute("set", "effective_caller_id_name="+id.Name, true)
 	}
 }

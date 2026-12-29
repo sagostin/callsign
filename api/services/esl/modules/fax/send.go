@@ -242,16 +242,17 @@ func (s *Service) runJob(m *esl.Manager, job models.FaxJob) {
 	leg := models.FaxAttempt{FaxJobID: job.ID, TenantID: job.TenantID, Kind: models.FaxLegTransmission,
 		Attempt: int(legs) + 1, StartedAt: &now}
 
-	// The carrier: the tenant's outbound routes, with the call classes of
-	// the box's extension, if it has one.
-	toll := ""
+	// The carrier: the tenant's outbound routes, with the call classes
+	// and tags of the box's extension, if it has one.
+	call := models.RouteCall{Number: job.CalleeNumber}
 	if box.Extension != "" {
 		var ext models.Extension
 		if db.Where("tenant_id = ? AND extension = ?", job.TenantID, box.Extension).First(&ext).Error == nil {
-			toll = models.EffectivePermissionsOf(db, &ext).TollAllow
+			perms := models.EffectivePermissionsOf(db, &ext)
+			call.TollAllow, call.Tags = perms.TollAllow, perms.Tags
 		}
 	}
-	pick, err := models.PickOutboundRoute(db, job.TenantID, job.CalleeNumber, toll)
+	pick, err := models.PickRoute(db, job.TenantID, call)
 	switch {
 	case pick.Emergency:
 		err = errors.New("faxes can't be sent to emergency numbers")

@@ -35,6 +35,15 @@ type outboundRouteInput struct {
 	// A tenant's rules (applyTenantTarget).
 	Action        string `json:"action"`
 	GlobalRouteID *uint  `json:"global_route_id"`
+
+	Tags            []string `json:"tags"`
+	OthersRefused   bool     `json:"others_refused"`
+	TimeConditionID *uint    `json:"time_condition_id"`
+	OutsideHours    bool     `json:"outside_hours"`
+	CallerIDNumber  string   `json:"caller_id_number"`
+	CallerIDName    string   `json:"caller_id_name"`
+	DestType        string   `json:"dest_type"`
+	DestTarget      string   `json:"dest_target"`
 }
 
 // OutboundRouteClasses are the call classes a route can carry.
@@ -78,7 +87,7 @@ func (h *Handler) applyOutboundRoute(in outboundRouteInput, r *models.DefaultOut
 		if err != nil {
 			return fmt.Errorf("The pattern isn't a valid regular expression")
 		}
-		if re.NumSubexp() < 1 && in.Action != models.RouteRefuse {
+		if re.NumSubexp() < 1 && in.Action != models.RouteRefuse && in.Action != models.RouteInside {
 			return fmt.Errorf("The pattern needs a (group) around the number to send")
 		}
 	}
@@ -108,6 +117,9 @@ func (h *Handler) applyOutboundRoute(in outboundRouteInput, r *models.DefaultOut
 	if r.TenantID != nil {
 		if r.TollAllow == models.TollEmergency {
 			r.TollAllow = "local" // open to everyone: the provider's to give
+		}
+		if err := h.applyTenantConditions(in, r); err != nil {
+			return err
 		}
 		return h.applyTenantTarget(in, r)
 	}

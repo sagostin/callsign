@@ -242,7 +242,7 @@ func TestTryRoute(t *testing.T) {
 		{number: "011442071234567", toll: TollNoInternational, outcome: TrialRefused, rule: "world", steps: 4},
 		{number: "55", outcome: TrialNoRoute, steps: 4},
 	} {
-		r, err := TryRoute(db, tenant.ID, c.number, c.toll)
+		r, err := TryRoute(db, tenant.ID, RouteCall{Number: c.number, TollAllow: c.toll})
 		if err != nil || r.Outcome != c.outcome || r.Rule != c.rule || r.Sent != c.sent || len(r.Steps) != c.steps || len(r.Trunks) != c.trunks {
 			t.Errorf("%+v: %+v %v", c, r, err)
 		}

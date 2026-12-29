@@ -37,7 +37,7 @@ var importSchema = []string{
 	`CREATE TABLE broadcast_recipients (id integer primary key, tenant_id integer, campaign_id integer, number text)`,
 	`CREATE TABLE ivr_menus (id integer primary key, tenant_id integer, parent_id integer REFERENCES ivr_menus(id), name text)`,
 	`CREATE TABLE gateways (id integer primary key, tenant_id integer, gateway_name text, username text)`,
-	`CREATE TABLE default_outbound_routes (id integer primary key, tenant_id integer, name text, gateway_id integer, gateway2_id integer, global_route_id integer)`,
+	`CREATE TABLE default_outbound_routes (id integer primary key, tenant_id integer, name text, gateway_id integer, gateway2_id integer, global_route_id integer, time_condition_id integer)`,
 	`CREATE TABLE routing_grants (id integer primary key, tenant_id integer, kind text, target_id integer)`,
 }
 
@@ -113,7 +113,7 @@ func exportFrom(t *testing.T) []byte {
 		`INSERT INTO broadcast_campaigns VALUES (70, 1, 'now', 'running', ''), (71, 1, 'soon', 'scheduled', ''), (72, 1, 'done', 'completed', '')`,
 		`INSERT INTO broadcast_recipients VALUES (80, 1, 70, '+15550101'), (81, 1, 71, '+15550102'), (82, 1, 72, '+15550103')`,
 		`INSERT INTO gateways VALUES (90, NULL, 'carrier', 'same'), (91, 1, 'theirs', 'same'), (92, NULL, 'only here', 'same')`,
-		`INSERT INTO default_outbound_routes VALUES (95, NULL, 'World', 90, NULL, NULL), (96, 1, 'Out', 90, 91, NULL), (97, 1, 'Via', 0, NULL, 95), (98, 1, 'Lost', 92, NULL, NULL)`,
+		`INSERT INTO default_outbound_routes VALUES (95, NULL, 'World', 90, NULL, NULL, NULL), (96, 1, 'Out', 90, 91, NULL, NULL), (97, 1, 'Via', 0, NULL, 95, NULL), (98, 1, 'Lost', 92, NULL, NULL, NULL)`,
 		`INSERT INTO routing_grants VALUES (1, 1, 'trunk', 90), (2, 1, 'rule', 95)`,
 	)
 	write(t, filepath.Join(dir, "tenants/1/media/welcome.wav"), "welcome")
@@ -145,7 +145,7 @@ func target(t *testing.T) (*Service, string) {
 		`INSERT INTO dialplans VALUES (1, 'd1', 1, 'theirs', '')`,
 		`INSERT INTO destinations VALUES (1, 1, 'extension', '100')`,
 		`INSERT INTO gateways VALUES (1, 2, 'carrier', 'same'), (2, NULL, 'other', 'same'), (3, NULL, 'carrier', 'same')`,
-		`INSERT INTO default_outbound_routes VALUES (1, 2, 'World', 1, NULL, NULL), (2, NULL, 'World', 3, NULL, NULL)`,
+		`INSERT INTO default_outbound_routes VALUES (1, 2, 'World', 1, NULL, NULL, NULL), (2, NULL, 'World', 3, NULL, NULL, NULL)`,
 	)
 	return &Service{DB: db, Dir: filepath.Join(dir, "backups"), Roots: roots(dir)}, dir
 }

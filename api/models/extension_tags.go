@@ -36,7 +36,7 @@ func NormalizeTags(in []string) ([]string, error) {
 		out = append(out, t)
 	}
 	if len(out) > MaxExtensionTags {
-		return nil, fmt.Errorf("an extension can have up to %d tags", MaxExtensionTags)
+		return nil, fmt.Errorf("up to %d tags", MaxExtensionTags)
 	}
 	sort.Strings(out)
 	return out, nil

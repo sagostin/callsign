@@ -26,10 +26,11 @@ type apiCaller interface {
 // TransferOther sends the person leg is talking to on to dest in the
 // tenant's dialplan, and ends leg, as a phone's own transfer key does. The
 // person keeps their call. tollAllow is the call classes the transferrer may
-// dial ("" = any), which then apply to where the person is sent.
+// dial ("" = any) and tags its extension's (models.TagsVar): both then apply
+// to where the person is sent.
 // by is the extension transferring them, who a parked call goes back to.
-func TransferOther(m apiCaller, leg, dest, domain, tollAllow, by string) error {
-	if !transferDest.MatchString(dest) || CheckCommand(leg+domain+tollAllow+by) != nil {
+func TransferOther(m apiCaller, leg, dest, domain, tollAllow, tags, by string) error {
+	if !transferDest.MatchString(dest) || CheckCommand(leg+domain+tollAllow+tags+by) != nil {
 		return ErrBadTransferDest
 	}
 	peer, err := m.API("uuid_getvar " + leg + " bridge_uuid")
@@ -43,6 +44,7 @@ func TransferOther(m apiCaller, leg, dest, domain, tollAllow, by string) error {
 	if tollAllow != "" {
 		m.API(fmt.Sprintf("uuid_setvar %s toll_allow %s", peer, tollAllow))
 	}
+	m.API(strings.TrimSpace(fmt.Sprintf("uuid_setvar %s callsign_tags %s", peer, tags))) // none clears the person's own
 	if by != "" {
 		// As a phone's REFER does.
 		m.API(fmt.Sprintf("uuid_setvar %s sip_h_Referred-By <sip:%s@%s>", peer, by, domain))

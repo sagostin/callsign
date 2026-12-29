@@ -459,6 +459,7 @@ func handleCallerIDShow(ctx *ExecutionContext) {
 	// The dialplan's caller ID step and call control present these on
 	// calls to the outside; an extension still sees who is calling.
 	ctx.Conn.Execute("set", "outbound_caller_id_number="+show, true)
+	ctx.Conn.Execute("set", models.CIDChosenVar+"=true", true) // over a routing rule's
 	if name := dialValue(ctx.Params["show_name"]); name != "" {
 		ctx.Conn.Execute("set", "outbound_caller_id_name="+name, true)
 	}

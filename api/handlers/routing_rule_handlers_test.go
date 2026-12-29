@@ -12,7 +12,7 @@ import (
 func TestTenantRoutingRules(t *testing.T) {
 	db, app := newIVRFixture(t)
 	if err := db.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.RoutingGrant{}, &models.CallBlock{}, &models.FeatureCode{},
-		&models.CallFlow{}, &models.Conference{}, &models.Bridge{}, &models.ClassOfService{}); err != nil {
+		&models.CallFlow{}, &models.Conference{}, &models.Bridge{}, &models.ClassOfService{}, &models.TimeCondition{}, &models.HolidayList{}, &models.Destination{}, &models.RingGroup{}, &models.Queue{}, &models.VoicemailBox{}); err != nil {
 		t.Fatal(err)
 	}
 	h := &Handler{DB: db}
@@ -147,5 +147,86 @@ func TestTenantRoutingRules(t *testing.T) {
 	var grants int64
 	if db.Model(&models.RoutingGrant{}).Count(&grants); grants != 0 {
 		t.Errorf("%d grants left", grants)
+	}
+}
+
+func TestRoutingRuleConditions(t *testing.T) {
+	db, app := newIVRFixture(t)
+	if err := db.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.RoutingGrant{}, &models.CallBlock{}, &models.FeatureCode{},
+		&models.CallFlow{}, &models.Conference{}, &models.Bridge{}, &models.ClassOfService{}, &models.TimeCondition{}, &models.HolidayList{},
+		&models.Destination{}, &models.RingGroup{}, &models.Queue{}, &models.VoicemailBox{}); err != nil {
+		t.Fatal(err)
+	}
+	h := &Handler{DB: db}
+	app.Get("/rules", h.ListRoutingRulesOfTenant)
+	app.Post("/rules", h.CreateRoutingRuleOfTenant)
+	app.Post("/rules/test", h.TryRoutingRules)
+	app.Delete("/time/:id", h.DeleteTimeCondition)
+
+	one, two := uint(1), uint(2)
+	gw := models.Gateway{GatewayName: "carrier", Enabled: true, TenantID: &one}
+	db.Create(&gw)
+	mine, theirs := models.TimeCondition{TenantID: 1, Name: "Office", Enabled: true}, models.TimeCondition{TenantID: 2, Name: "Theirs", Enabled: true}
+	db.Create(&mine)
+	db.Create(&theirs)
+	db.Create(&models.Destination{TenantID: 1, DestinationNumber: "+14155550111", Enabled: true})
+	db.Create(&models.Destination{TenantID: two, DestinationNumber: "+14155550222", Enabled: true})
+	db.Create(&models.RingGroup{TenantID: 1, Name: "Desk", Extension: "6123", Enabled: true})
+	db.Create(&models.RingGroup{TenantID: two, Name: "Theirs", Extension: "6999", Enabled: true})
+
+	type m = map[string]interface{}
+	rule := func(extra m) m {
+		out := m{"name": "R", "digit_prefix": "+1", "digit_min": 11, "digit_max": 11, "action": "trunk", "gateway_id": gw.ID}
+		for k, v := range extra {
+			out[k] = v
+		}
+		return out
+	}
+	for _, bad := range []m{
+		{"tags": []string{"no/slash"}},
+		{"time_condition_id": theirs.ID},
+		{"caller_id_number": "+14155550222"},
+		{"caller_id_number": "+14155550111", "caller_id_name": "${system(x)}"},
+		{"action": "inside"},
+		{"action": "inside", "dest_type": "ring_group", "dest_target": "6999"},
+		{"action": "inside", "dest_type": "external", "dest_target": "+14155550100"},
+		{"action": "inside", "dest_type": "custom", "dest_target": "system x"},
+	} {
+		if st, body := ivrRequest(t, app, "POST", "/rules", rule(bad)); st != 400 {
+			t.Errorf("%v: %d %s", bad, st, body)
+		}
+	}
+	for _, good := range []m{
+		{"name": "Sales", "tags": []string{" Sales "}, "others_refused": true, "time_condition_id": mine.ID, "outside_hours": true,
+			"caller_id_number": "+14155550111", "caller_id_name": "Main"},
+		{"name": "Desk", "action": "inside", "dest_type": "ring_group", "dest_target": "6123", "digit_prefix": "+44", "digit_max": 15,
+			"caller_id_number": "+14155550111", "strip_digits": 2},
+	} {
+		if st, body := ivrRequest(t, app, "POST", "/rules", rule(good)); st != 201 {
+			t.Fatalf("%v: %d %s", good, st, body)
+		}
+	}
+	var saved []models.DefaultOutboundRoute
+	db.Order("id").Find(&saved)
+	if r := saved[0]; len(r.Tags) != 1 || r.Tags[0] != "sales" || !r.OthersRefused || r.TimeConditionID == nil || !r.OutsideHours || r.CallerIDName != "Main" {
+		t.Errorf("saved: %+v", r)
+	}
+	if r := saved[1]; r.DestTarget != "6123" || r.CallerIDNumber != "" || r.StripDigits != 0 || r.GatewayID != 0 {
+		t.Errorf("inside: %+v", r)
+	}
+	_, body := ivrRequest(t, app, "GET", "/rules", nil)
+	for _, want := range []string{`"destination":"Ring group Desk (6123)"`, `"numbers":["+14155550111"]`, `"name":"Office"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("list: no %s in %s", want, body)
+		}
+	}
+	if strings.Contains(body, "Theirs") {
+		t.Errorf("another tenant's: %s", body)
+	}
+	if _, body = ivrRequest(t, app, "POST", "/rules/test", m{"number": "+442071234567"}); !strings.Contains(body, `"outcome":"inside"`) || !strings.Contains(body, `"rule":"Desk"`) {
+		t.Errorf("try: %s", body)
+	}
+	if st, body := ivrRequest(t, app, "DELETE", fmt.Sprintf("/time/%d", mine.ID), nil); st != 409 || !strings.Contains(body, "Sales") {
+		t.Errorf("hours in use: %d %s", st, body)
 	}
 }

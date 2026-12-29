@@ -15,7 +15,10 @@ var (
 	// ErrRuleRefuses is an ErrNumberBarred: one of the tenant's own routing
 	// rules stops it.
 	ErrRuleRefuses = fmt.Errorf("a routing rule refuses it: %w", ErrNumberBarred)
-	ErrNoRoute     = errors.New("no outbound route matches this number")
+	// ErrRuleTags is an ErrNumberBarred: the rule that takes the number is
+	// only for extensions with certain tags.
+	ErrRuleTags = fmt.Errorf("a routing rule is for other extensions: %w", ErrNumberBarred)
+	ErrNoRoute  = errors.New("no outbound route matches this number")
 )
 
 // OutboundPick is the route chosen for an outside number: the gateways to
@@ -29,6 +32,11 @@ type OutboundPick struct {
 	Route      DefaultOutboundRoute
 	Gateways   []Gateway
 	Emergency  bool
+	// Inside is where in the tenant the rule sends the call, instead of out
+	// (only for a RouteCall that may be sent inside).
+	Inside *DestinationAction
+	// CallerID is what the rule wants shown, empty for the caller's usual.
+	CallerID CallerID
 	// Called is who is really called when the rule matched what was
 	// dialled and took a prefix off (9 011 44…), in E.164.
 	Called string

@@ -34,6 +34,11 @@
           <span class="ff-label">Description <span class="ff-opt">optional</span></span>
           <input v-model="form.description" class="input-field" maxlength="255" />
         </label>
+        <label class="ff ff--full">
+          <span class="ff-label">Tags <span class="ff-opt">optional</span></span>
+          <input v-model="form.tagsText" class="input-field" spellcheck="false" placeholder="sales, long-distance" />
+          <span class="ff-hint">Its extensions count as having these tags in routing rules. Separate them with commas.</span>
+        </label>
 
         <fieldset class="ff ff--full cos-fieldset">
           <legend class="ff-label">Calls allowed</legend>
@@ -78,7 +83,7 @@
         <span class="cos-name">{{ row.name }}</span>
         <span class="muted mono">{{ row.key }}</span>
       </template>
-      <template #toll_allow="{ row }">{{ describe(row.toll_allow) }}</template>
+      <template #toll_allow="{ row }">{{ describe(row.toll_allow) }}<span v-if="row.tags?.length" class="muted cos-tags">Tags: {{ row.tags.join(', ') }}</span></template>
       <template #extensions="{ row }">
         <router-link v-if="row.extensions" :to="{ path: '/admin/extensions' }">{{ row.extensions }}</router-link>
         <span v-else class="muted">None</span>
@@ -143,14 +148,14 @@ const load = async () => {
 const startCreate = () => {
   formError.value = ''
   keyEdited.value = false
-  form.value = { id: null, name: '', key: '', description: '', mode: 'some', classes: [] }
+  form.value = { id: null, name: '', key: '', description: '', tagsText: '', mode: 'some', classes: [] }
 }
 const startEdit = (row) => {
   formError.value = ''
   keyEdited.value = true
   const t = row.toll_allow || ''
   form.value = {
-    id: row.id, originalName: row.name, name: row.name, key: row.key, description: row.description || '',
+    id: row.id, originalName: row.name, name: row.name, key: row.key, description: row.description || '', tagsText: (row.tags || []).join(', '),
     mode: t === '' ? 'all' : t === 'none' ? 'none' : 'some',
     classes: split(t).filter(c => !NATIONAL.includes(c) && c !== 'emergency'),
   }
@@ -174,7 +179,7 @@ const save = async () => {
     return
   }
   saving.value = true
-  const body = { name: f.name, key: f.key, description: f.description, toll_allow: tollAllow(f) }
+  const body = { name: f.name, key: f.key, description: f.description, toll_allow: tollAllow(f), tags: f.tagsText.split(',').map(t => t.trim()).filter(Boolean) }
   try {
     if (f.id) await classesOfServiceAPI.update(f.id, body)
     else await classesOfServiceAPI.create(body)
@@ -214,6 +219,7 @@ onMounted(load)
 .cos-classes { display: flex; flex-direction: column; gap: 6px; padding-left: 28px; }
 .cos-error { margin: 0; }
 .cos-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.cos-tags { display: block; }
 .cos-name { font-weight: 600; display: block; }
 .muted { font-size: 12px; color: var(--text-muted); }
 .mono { font-family: var(--font-mono, ui-monospace, monospace); }

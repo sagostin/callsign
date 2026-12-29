@@ -905,11 +905,14 @@ func xmlEscapeRaw(s string) string {
 }
 
 // writeTollAllow writes the call classes an extension may dial, from its
-// profile or its own setting. Outbound routes check this variable.
+// profile or its own setting, and its tags. Outbound routes check them.
 func (h *FSHandler) writeTollAllow(b *strings.Builder, ext *models.Extension) {
-	if t := models.EffectivePermissionsOf(h.DB, ext).TollAllow; t != "" {
-		b.WriteString(fmt.Sprintf(`                <variable name="toll_allow" value="%s"/>`, xmlEscape(t)))
-		b.WriteString("\n")
+	p := models.EffectivePermissionsOf(h.DB, ext)
+	for _, v := range [][2]string{{"toll_allow", p.TollAllow}, {models.TagsVar, models.JoinTags(p.Tags)}} {
+		if v[1] != "" {
+			b.WriteString(fmt.Sprintf(`                <variable name="%s" value="%s"/>`, v[0], xmlEscape(v[1])))
+			b.WriteString("\n")
+		}
 	}
 }
 

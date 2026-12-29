@@ -65,10 +65,11 @@ func (h *Handler) classOfService(c *fiber.Ctx) (*models.ClassOfService, error) {
 
 func (h *Handler) saveClassOfService(c *fiber.Ctx, cos *models.ClassOfService) error {
 	var in struct {
-		Key         *string `json:"key"`
-		Name        *string `json:"name"`
-		Description *string `json:"description"`
-		TollAllow   *string `json:"toll_allow"`
+		Key         *string   `json:"key"`
+		Name        *string   `json:"name"`
+		Description *string   `json:"description"`
+		TollAllow   *string   `json:"toll_allow"`
+		Tags        *[]string `json:"tags"`
 	}
 	if err := c.BodyParser(&in); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
@@ -80,6 +81,9 @@ func (h *Handler) saveClassOfService(c *fiber.Ctx, cos *models.ClassOfService) e
 		if f.in != nil {
 			*f.out = *f.in
 		}
+	}
+	if in.Tags != nil {
+		cos.Tags = *in.Tags
 	}
 	if err := cos.Validate(); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})

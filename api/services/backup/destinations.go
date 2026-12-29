@@ -40,7 +40,8 @@ var destinationColumns = map[string][][2]string{
 	"queues":       {{"exit_action", "exit_destination"}},
 	"time_conditions": {{"match_dest_type", "match_dest_value"}, {"no_match_dest_type", "no_match_dest_value"},
 		{"holiday_dest_type", "holiday_dest_value"}},
-	"ivr_menu_options": {{"action", "action_param"}},
+	"ivr_menu_options":        {{"action", "action_param"}},
+	"default_outbound_routes": {{"dest_type", "dest_target"}},
 }
 
 // destinationLists are the JSON columns that hold a list of objects with a

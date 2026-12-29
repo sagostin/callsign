@@ -33,7 +33,7 @@ var refColumns = map[string]map[string]string{
 	"conferences":              {"owner_extension_id": "extensions"},
 	"conference_members":       {"conference_id": "conferences", "extension_id": "extensions"},
 	"conversations":            {"extension_id": "extensions"},
-	"default_outbound_routes":  {"gateway_id": "gateways", "gateway2_id": "gateways", "global_route_id": "default_outbound_routes"},
+	"default_outbound_routes":  {"gateway_id": "gateways", "gateway2_id": "gateways", "global_route_id": "default_outbound_routes", "time_condition_id": "time_conditions"},
 	"destinations":             {"fax_detect_box_id": "fax_boxes", "sms_provider_id": "messaging_providers"},
 	"device_lines":             {"device_id": "devices", "extension_id": "extensions"},
 	"device_profiles":          {"firmware_id": "firmwares", "template_id": "device_templates"},

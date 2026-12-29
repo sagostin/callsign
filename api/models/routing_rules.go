@@ -15,7 +15,7 @@ import (
 // call goes through the same rules: calls dialled on a phone (the dialplan
 // asks for each one), and those CallSign places or forwards itself (faxes,
 // callbacks, broadcasts). docs/ROUTING_RULES_DESIGN.md has where this is
-// going: rules per tenant, tags and codes.
+// going: codes, and tenants' own trunks.
 
 // What a rule matches.
 const (
@@ -95,6 +95,11 @@ type RoutingRule struct {
 	Gateways []Gateway            `json:"gateways"`
 	// Via is the global rule a tenant's rule sends the call to.
 	Via *DefaultOutboundRoute `json:"via,omitempty"`
+	// Hours, Inside and CallerID are the rule's schedule, destination in the
+	// tenant and caller ID to show, when it has them.
+	Hours    *RuleHours         `json:"hours,omitempty"`
+	Inside   *DestinationAction `json:"inside,omitempty"`
+	CallerID CallerID           `json:"caller_id"`
 	// Problem is why the rule can't be used now, "" when it can.
 	Problem string `json:"problem,omitempty"`
 }
@@ -174,7 +179,7 @@ func AllRoutingRules(db *gorm.DB, tenantID uint) ([]RoutingRule, error) {
 				continue
 			}
 			rule.Gateways, rule.Problem = trunksOf(&routes[i], anyTrunk)
-		case routes[i].Action == RouteRefuse:
+		case routes[i].Action == RouteRefuse, routes[i].Action == RouteInside:
 		case routes[i].Action == RouteToGlobal:
 			var id uint
 			if routes[i].GlobalRouteID != nil {
@@ -190,6 +195,9 @@ func AllRoutingRules(db *gorm.DB, tenantID uint) ([]RoutingRule, error) {
 			}
 		default:
 			rule.Gateways, rule.Problem = trunksOf(&routes[i], func(id uint) bool { return trunks[id] || byID[id].TenantID != nil })
+		}
+		if routes[i].TenantID != nil && rule.Problem == "" {
+			rule.loadConditions(db, tenantID)
 		}
 		rules = append(rules, rule)
 	}
@@ -217,9 +225,16 @@ func TrunkInGlobalRule(db *gorm.DB, gatewayID uint) bool {
 
 // RouteCall is a call to find a rule for.
 type RouteCall struct {
-	Number    string // the number called, translated to E.164 or not yet
-	Dialled   string // what was dialled, when Number is no longer that
-	TollAllow string // the call classes of whoever is responsible for it
+	Number  string // the number called, translated to E.164 or not yet
+	Dialled string // what was dialled, when Number is no longer that
+	// TollAllow and Tags are the call classes and tags of the extension
+	// responsible for it. Nobody is for a broadcast or a callback.
+	TollAllow string
+	Tags      []string
+	// Inside: the call can be sent to something in the tenant instead
+	// (MaySendInside). A fax or a broadcast can't.
+	Inside bool
+	At     time.Time // when, now if zero
 }
 
 var errEmergencyInstead = errors.New("the number dialled is an emergency number behind a prefix")
@@ -240,7 +255,7 @@ func (rule *RoutingRule) takes(country Country, number, dialled string) (asked, 
 	if asked, ok = r.Send(subject); !ok {
 		return "", "", false
 	}
-	if r.TenantID != nil && r.Action == RouteRefuse {
+	if r.TenantID != nil && (r.Action == RouteRefuse || r.Action == RouteInside) {
 		return "", "", true
 	}
 	sent = asked
@@ -263,8 +278,11 @@ func (rule *RoutingRule) takes(country Country, number, dialled string) (asked, 
 }
 
 // matchRule finds the first rule that takes a call.
-func matchRule(country Country, rules []RoutingRule, number, dialled string) (rule *RoutingRule, asked, sent string) {
+func matchRule(country Country, rules []RoutingRule, number, dialled string, call RouteCall) (rule *RoutingRule, asked, sent string) {
 	for i := range rules {
+		if rules[i].notFor(call) != "" {
+			continue
+		}
 		if asked, sent, ok := rules[i].takes(country, number, dialled); ok {
 			return &rules[i], asked, sent
 		}
@@ -300,12 +318,12 @@ func PickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, 
 		return pick, err
 	}
 
-	rule, asked, sent := matchRule(country, rules, pick.Number, dialled)
+	rule, asked, sent := matchRule(country, rules, pick.Number, dialled, call)
 	if rule == nil {
 		return pick, ErrNoRoute
 	}
-	if rule.Route.TenantID != nil && rule.Route.Action == RouteRefuse {
-		// Refusing 9… doesn't stop 9911, where a later rule makes it 911.
+	if rule.Route.TenantID != nil && endsInEmergency(dialled) {
+		// No rule of a tenant's stops 9911, where a later one makes it 911.
 		for i := range rules {
 			if &rules[i] == rule {
 				if p, err := PickRule(db, tenantID, country, rules[i+1:], call); EmergencyBehindPrefix(err) {
@@ -313,8 +331,17 @@ func PickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, 
 				}
 			}
 		}
-		pick.SkippedRoutes = []DefaultOutboundRoute{rule.Route}
-		return pick, ErrRuleRefuses
+	}
+	if inside := rule.Route.Action == RouteInside; rule.Route.TenantID != nil && (inside || rule.Route.Action == RouteRefuse) {
+		if !inside || !rule.forTags(call.Tags) {
+			pick.SkippedRoutes = []DefaultOutboundRoute{rule.Route}
+			if inside {
+				return pick, ErrRuleTags
+			}
+			return pick, ErrRuleRefuses
+		}
+		pick.Route, pick.Inside = rule.Route, rule.Inside
+		return pick, nil
 	}
 	// Who is really called decides what is allowed: 9 + a number is held to
 	// that number's rules, and so is the number a short code stands for.
@@ -355,6 +382,10 @@ func PickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, 
 		}
 	}
 	route := rule.Route
+	if !rule.forTags(call.Tags) {
+		pick.SkippedRoutes = []DefaultOutboundRoute{route}
+		return pick, ErrRuleTags
+	}
 	if !TollAllowed(call.TollAllow, route.TollAllow, pick.Emergency) {
 		pick.SkippedRoutes = []DefaultOutboundRoute{route}
 		return pick, ErrNumberBarred
@@ -368,14 +399,31 @@ func PickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, 
 			route.TollAllow = rule.Via.TollAllow // what the call is billed as
 		}
 	}
-	pick.Route, pick.Sent, pick.Gateways = route, sent, rule.Gateways
+	pick.Route, pick.Sent, pick.Gateways, pick.CallerID = route, sent, rule.Gateways, rule.CallerID
 	return pick, nil
+}
+
+// endsInEmergency reports whether a number could be an emergency one behind
+// a prefix.
+func endsInEmergency(number string) bool {
+	for _, n := range EmergencyNumbers {
+		if strings.HasSuffix(number, n) && number != n {
+			return true
+		}
+	}
+	return false
 }
 
 // EmergencyBehindPrefix reports that a rule would take a prefix off and
 // call an emergency number (9911). The call is to that number instead, so
 // it gets everything an emergency call does.
 func EmergencyBehindPrefix(err error) bool { return errors.Is(err, errEmergencyInstead) }
+
+// instead is the same call to another number.
+func (c RouteCall) instead(number string) RouteCall {
+	c.Number, c.Dialled = number, ""
+	return c
+}
 
 // PickRoute is PickRule for a tenant, with its country and the rules in use.
 func PickRoute(db *gorm.DB, tenantID uint, call RouteCall) (OutboundPick, error) {
@@ -386,7 +434,7 @@ func PickRoute(db *gorm.DB, tenantID uint, call RouteCall) (OutboundPick, error)
 	country := TenantCountry(db, tenantID)
 	pick, err := PickRule(db, tenantID, country, rules, call)
 	if EmergencyBehindPrefix(err) {
-		return PickRule(db, tenantID, country, rules, RouteCall{Number: pick.Number, TollAllow: call.TollAllow})
+		return PickRule(db, tenantID, country, rules, call.instead(pick.Number))
 	}
 	return pick, err
 }
