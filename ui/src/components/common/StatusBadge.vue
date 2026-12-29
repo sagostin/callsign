@@ -13,6 +13,10 @@ const props = defineProps({
     type: String,
     default: 'unknown'
   },
+  type: { // success, warning, error or neutral; else it goes by the status
+    type: String,
+    default: ''
+  },
   showDot: {
     type: Boolean,
     default: true
@@ -71,7 +75,7 @@ const normalizedStatus = computed(() => {
 const displayStatus = computed(() => normalizedStatus.value.label)
 
 const badgeClass = computed(() => {
-  const type = normalizedStatus.value.type
+  const type = props.type || normalizedStatus.value.type
   return {
     'status-success': type === 'success',
     'status-warning': type === 'warning',

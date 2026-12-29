@@ -57,7 +57,7 @@
         <span class="weight-pill">W{{ gw.weight || 100 }}</span>
       </span>
       <span class="gw-col status-col">
-        <StatusBadge :status="gw.status" />
+        <StatusBadge :status="statusOf(gw)[0]" :type="statusOf(gw)[1]" :title="statusOf(gw)[2]" />
       </span>
       <span class="gw-col actions-col">
         <button v-if="!gw.by_tenant" class="btn-link" @click="editGateway(gw)">Edit</button>
@@ -275,8 +275,7 @@ const loadGateways = async () => {
       profile_name: g.profile_name || 'external',
       tenants: g.tenant_count || 0,
       by_tenant: !!g.by_tenant,
-      // A tenant's isn't loaded unless the tenant may have it: see the live status
-      status: g.enabled ? g.by_tenant ? 'Not loaded' : (g.register ? 'Registered' : 'Active') : 'Disabled',
+      status: g.enabled ? 'unknown' : 'off', // until the switch answers
       protocol: g.transport || g.protocol || 'udp',
       register: g.register || false,
       username: g.username || '',
@@ -295,11 +294,22 @@ const loadGateways = async () => {
   }
 }
 
+// What the badge says: words, color, and more on hover
+const statusOf = (gw) => ({
+  registered: ['Registered', 'success', 'Signed in to the carrier'],
+  up: ['Ready', 'success', "Loaded. It doesn't sign in to the carrier, so this doesn't say whether the carrier answers"],
+  connecting: ['Connecting', 'warning', 'Signing in to the carrier'],
+  down: gw.register ? ['Not Registered', 'error', "It should be signed in to the carrier and isn't. Check the address, username and password"]
+    : ["Can't reach it", 'error', "The carrier doesn't answer"],
+  off: ['Off', 'neutral', 'Turned off'],
+  not_loaded: ['Not loaded', gw.by_tenant ? 'neutral' : 'error', gw.liveProblem || "The switch doesn't have this trunk. Try Restart"],
+}[gw.status] || ['Not known', 'neutral', "The switch didn't say"])
+
 // Load live status from FreeSWITCH
 const loadGatewayStatus = async () => {
   try {
     const response = await systemAPI.getGatewayStatus()
-    eslConnected.value = true
+    eslConnected.value = !!response._meta?.esl_connected
     const statusData = response.data || {}
     
     // Update gateway statuses
@@ -308,10 +318,7 @@ const loadGatewayStatus = async () => {
       if (status) {
         gw.addresses = status.addresses || []
         gw.liveProblem = status.problem || ''
-        gw.liveStatus = status.state // REGED, NOREG, TRYING, etc.
-        gw.status = status.state === 'REGED' ? 'Registered' : 
-                    status.state === 'NOREG' ? 'Not Registered' :
-                    status.state === 'TRYING' ? 'Connecting' : gw.status
+        gw.status = status.status
       }
     })
   } catch (e) {
@@ -693,10 +700,10 @@ label {
 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
 /* Gateway draggable list */
-.gw-list { border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow: hidden; }
+.gw-list { border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow-x: auto; }
 .gw-list-header {
   display: grid;
-  grid-template-columns: 36px 1.5fr 1.5fr 90px 100px 120px 120px 180px;
+  grid-template-columns: 32px minmax(110px, 1fr) minmax(130px, 1.2fr) 90px 80px 90px 140px 150px;
   gap: 8px;
   padding: 10px 16px;
   background: var(--bg-app);
@@ -708,7 +715,7 @@ label {
 }
 .gw-row {
   display: grid;
-  grid-template-columns: 36px 1.5fr 1.5fr 90px 100px 120px 120px 180px;
+  grid-template-columns: 32px minmax(110px, 1fr) minmax(130px, 1.2fr) 90px 80px 90px 140px 150px;
   gap: 8px;
   padding: 12px 16px;
   border-bottom: 1px solid var(--border-color);
@@ -723,6 +730,7 @@ label {
 .gw-row.dragover { border-top: 2px solid var(--primary-color); background: #eff6ff; }
 .gw-row:active { cursor: grabbing; }
 
+.gw-list-header, .gw-row { min-width: 940px; }
 .gw-col { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .handle-col { display: flex; align-items: center; justify-content: center; }
 .grip-icon { width: 16px; height: 16px; color: var(--text-muted); }
