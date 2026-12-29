@@ -762,7 +762,7 @@ func (v *planView) ruleStep(r *models.RoutingRule) planStep {
 	if rt.MatchOn == models.MatchDialled {
 		s.Match += ", as dialled"
 	}
-	if len(rt.Tags) > 0 {
+	if len(rt.Tags) > 0 && rt.TenantID != nil && !rt.NeedsCode {
 		s.Match += ", from extensions tagged " + strings.Join(rt.Tags, " or ")
 	}
 	if r.Hours != nil {
@@ -780,7 +780,30 @@ func (v *planView) ruleStep(r *models.RoutingRule) planStep {
 	default:
 		s.Does = "Goes out on a trunk"
 	}
+	if text := codeText(r); text != "" {
+		s.Does += text
+	}
 	return s
+}
+
+const codeWords = ", with an account code"
+
+// codeText says who a rule asks for a code.
+func codeText(r *models.RoutingRule) string {
+	rt := &r.Route
+	tagged := ""
+	if len(rt.Tags) > 0 {
+		tagged = " tagged " + strings.Join(rt.Tags, " or ")
+	}
+	switch {
+	case r.Via != nil && r.Via.NeedsCode:
+		return codeWords
+	case !rt.NeedsCode:
+		return ""
+	case rt.TenantID != nil && tagged != "":
+		return codeWords + tagged + " unless the extension has the tag"
+	}
+	return codeWords + tagged
 }
 
 func (v *planView) trunkNames(trunks []models.Gateway) string {
@@ -918,7 +941,7 @@ func (v *planView) request(call *planwalk.Call, context, number string) *XMLCurl
 		CallerIDNumber: call.Fields["caller_id_number"], ChannelName: call.Fields["chan_name"], At: v.at,
 		TollAllow: val("toll_allow"), Dialled: val(models.DialledVar), DialledAs: val(models.DialledAsVar), Tags: val(models.TagsVar),
 		Location: val(models.LocationVar), Inbound: val("call_direction") == "inbound", CIDChosen: val(models.CIDChosenVar) == "true",
-		CIDHidden: val("callsign_cid_hidden") == "true", ByPerson: val(models.ByPersonVar), SentIn: val(models.InsideVar)}
+		CIDHidden: val("callsign_cid_hidden") == "true", ByPerson: val(models.ByPersonVar), SentIn: val(models.InsideVar), CodePass: val(models.CodePassVar)}
 }
 
 // stepsFor is the dialplan this call gets, with the key of each step on the
@@ -1047,6 +1070,10 @@ func (v *planView) endText(end planwalk.End, e *planwalk.Extension, does, refusa
 			return does + ", as " + setsOf(e)["callsign_route_dest"]
 		}
 	case planwalk.HandledBy:
+		if setsOf(e)[route.VarName] == route.AccountCode {
+			does, _, _ = strings.Cut(does, codeWords)
+			return "Asks for an account code. With a right one: " + strings.ToLower(does[:1]) + does[1:]
+		}
 		if strings.HasPrefix(e.Name, "outbound_") {
 			return "Goes to the fax service, which sends it out by this rule"
 		}

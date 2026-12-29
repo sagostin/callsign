@@ -302,6 +302,9 @@ func (w *Worker) call(c *models.BroadcastCampaign, tenant *models.Tenant, r *mod
 		models.CountCallBlock(w.DB, c.TenantID, pick.Block.Ref(), w.now())
 		w.finish(c, r, outcome{status: models.BroadcastSkipped, result: "Stopped by a call block", final: true})
 		return
+	case errors.Is(err, models.ErrNeedsCode), errors.Is(err, models.ErrNoCodes):
+		w.finish(c, r, outcome{status: models.BroadcastFailed, result: "The route for this number needs an account code, which a broadcast can't enter", final: true})
+		return
 	case errors.Is(err, models.ErrNumberBarred):
 		w.finish(c, r, outcome{status: models.BroadcastFailed, result: "The broadcast isn't allowed to call this number", final: true})
 		return

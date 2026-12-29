@@ -692,6 +692,14 @@ export const routingRulesAPI = {
     test: (data) => api.post('/routing-rules/test', data),
 }
 
+export const accountCodesAPI = {
+    list: () => api.get('/account-codes'),
+    create: (data) => api.post('/account-codes', data),
+    import: (codes) => api.post('/account-codes/import', { codes }),
+    update: (id, data) => api.put(`/account-codes/${id}`, data),
+    delete: (id) => api.delete(`/account-codes/${id}`),
+}
+
 export const dialPlansAPI = {
     list: (params) => api.get('/dial-plans', { params }),
     get: (id) => api.get(`/dial-plans/${id}`),

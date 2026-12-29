@@ -31,7 +31,30 @@ const (
 	FeatureCodes = "featurecodes"
 	IVR          = "ivr"
 	Fax          = "fax"
+	AccountCode  = "accountcode"
 )
+
+// CodeTagsVar tells the account code module which codes to take: lists of
+// tags, of each of which a code needs one.
+const CodeTagsVar = "callsign_code_tags"
+
+// JoinCodeTags and SplitCodeTags are CodeTagsVar's form.
+func JoinCodeTags(need [][]string) string {
+	var lists []string
+	for _, tags := range need {
+		if len(tags) > 0 {
+			lists = append(lists, strings.Join(tags, ","))
+		}
+	}
+	return strings.Join(lists, ";")
+}
+
+func SplitCodeTags(s string) (need [][]string) {
+	for _, list := range strings.FieldsFunc(s, func(r rune) bool { return r == ';' }) {
+		need = append(need, strings.Split(list, ","))
+	}
+	return need
+}
 
 // DefaultAddress is the listen address used when none is configured.
 const DefaultAddress = "127.0.0.1:9001"

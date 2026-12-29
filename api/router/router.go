@@ -960,6 +960,14 @@ func (r *Router) Init() {
 	rules.Put("/:id/enabled", r.Handler.SwitchRoutingRuleOfTenant)
 	rules.Delete("/:id", r.Handler.DeleteRoutingRuleOfTenant)
 
+	// Codes callers enter for rules that ask for one
+	codes := tenantAdmin.Group("/account-codes")
+	codes.Get("/", r.Handler.ListAccountCodes)
+	codes.Post("/", r.Handler.CreateAccountCode)
+	codes.Post("/import", r.Handler.ImportAccountCodes)
+	codes.Put("/:id", r.Handler.UpdateAccountCode)
+	codes.Delete("/:id", r.Handler.DeleteAccountCode)
+
 	// Tenant users management
 	users := tenantAdmin.Group("/users")
 	users.Get("/", r.Handler.ListUsers)

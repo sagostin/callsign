@@ -37,6 +37,9 @@ type OutboundPick struct {
 	Inside *DestinationAction
 	// CallerID is what the rule wants shown, empty for the caller's usual.
 	CallerID CallerID
+	// CodeTags is set when the rule needs a code: what the code has to
+	// open (AccountCode.Opens).
+	CodeTags [][]string
 	// Called is who is really called when the rule matched what was
 	// dialled and took a prefix off (9 011 44…), in E.164.
 	Called string

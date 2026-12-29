@@ -32,6 +32,8 @@ type outboundRouteInput struct {
 	Enabled       *bool  `json:"enabled"`
 	// Global rules: used only where a tenant's rule picks it.
 	OnlyPicked *bool `json:"only_picked"`
+	// Callers enter an account code first. Nil leaves a global rule as it is.
+	NeedsCode *bool `json:"needs_code"`
 	// A tenant's rules (applyTenantTarget).
 	Action        string `json:"action"`
 	GlobalRouteID *uint  `json:"global_route_id"`
@@ -126,6 +128,19 @@ func (h *Handler) applyOutboundRoute(in outboundRouteInput, r *models.DefaultOut
 	r.GatewayID, r.Gateway2ID = in.GatewayID, in.Gateway2ID
 	if in.OnlyPicked != nil {
 		r.OnlyPicked = *in.OnlyPicked
+	}
+	if in.NeedsCode != nil {
+		// The provider's tags say which codes; they aren't extensions'.
+		tags, err := models.NormalizeTags(in.Tags)
+		if err != nil {
+			return fmt.Errorf("Tags: %w", err)
+		}
+		if r.NeedsCode = *in.NeedsCode; !r.NeedsCode {
+			tags = nil
+		} else if r.TollAllow == models.TollEmergency {
+			return fmt.Errorf("Emergency calls are never asked for a code")
+		}
+		r.Tags = tags
 	}
 	return nil
 }

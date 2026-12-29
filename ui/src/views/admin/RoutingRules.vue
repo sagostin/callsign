@@ -3,7 +3,7 @@
     <div class="view-header">
       <div>
         <h2>Routing Rules</h2>
-        <p class="text-muted text-sm intro">Where your outside calls go. Rules are tried top to bottom and the first match decides. A number none of them match uses your provider's routes. Emergency calls always use your provider's routes, and your own extensions, menus and feature codes come first.</p>
+        <p class="text-muted text-sm intro">Where your outside calls go. Rules are tried top to bottom and the first match decides. A number none of them match uses your provider's routes. A rule can ask for an <router-link to="/admin/account-codes">account code</router-link> first. Emergency calls always use your provider's routes, and your own extensions, menus and feature codes come first.</p>
       </div>
       <button class="btn-primary" @click="openNew"><PlusIcon class="btn-icon" /> New Rule</button>
     </div>
@@ -26,7 +26,8 @@
               </td>
               <td><strong>{{ r.name }}</strong><span v-if="r.description" class="sub">{{ r.description }}</span></td>
               <td><code>{{ matchText(r) }}</code><span class="sub">{{ r.match_on === 'dialled' ? 'as dialled' : 'international format' }}</span>
-                <span v-if="r.tags?.length" class="sub">From {{ r.tags.join(' or ') }}{{ r.others_refused ? '; others refused' : '' }}</span>
+                <span v-if="r.tags?.length" class="sub">From {{ r.tags.join(' or ') }}{{ r.needs_code ? '; others enter a code with the tag' : r.others_refused ? '; others refused' : '' }}</span>
+                <span v-else-if="r.needs_code" class="sub">Everyone enters an account code</span>
                 <span v-if="r.time_condition_id" class="sub">{{ r.outside_hours ? 'Outside' : 'During' }} {{ nameOf(schedules, r.time_condition_id) || 'a deleted time condition' }}</span>
               </td>
               <td>
@@ -123,10 +124,19 @@
               <input id="rr-tags" v-model="form.tagsText" class="input-field" list="rr-tag-list" autocomplete="off" spellcheck="false" placeholder="sales, reception">
               <datalist id="rr-tag-list"><option v-for="t in tags" :key="t" :value="t" /></datalist>
             </FormField>
-            <FormField v-if="tagList(form.tagsText).length && form.action !== 'refuse'" label="Everyone else" for="rr-others">
-              <select id="rr-others" v-model="form.others_refused" class="input-field">
-                <option :value="false">Tries the next rule</option>
-                <option :value="true">Is refused</option>
+            <FormField v-if="tagList(form.tagsText).length && form.action !== 'refuse'" label="Everyone else" for="rr-others"
+              :hint="others === 'code' && asksCode ? 'Any account code that has one of these tags works.' : ''">
+              <select id="rr-others" v-model="others" class="input-field">
+                <option value="next">Tries the next rule</option>
+                <option value="refused">Is refused</option>
+                <option value="code" :disabled="!asksCode">Enters an account code</option>
+              </select>
+            </FormField>
+            <FormField v-else-if="asksCode" label="Account code" for="rr-code"
+              :hint="others === 'code' ? 'Any of your account codes works. Faxes, broadcasts, callbacks and forwards can\'t enter one, so this rule refuses them.' : ''">
+              <select id="rr-code" v-model="others" class="input-field">
+                <option value="next">Not needed</option>
+                <option value="code">Everyone enters one first</option>
               </select>
             </FormField>
             <div class="row2">
@@ -170,7 +180,7 @@
             <FormField v-if="form.action === 'global'" label="Provider's route" for="rr-global" required>
               <select id="rr-global" v-model.number="form.global_route_id" class="input-field">
                 <option :value="0" disabled>Pick a route…</option>
-                <option v-for="g in globals" :key="g.id" :value="g.id">{{ g.name }}{{ g.enabled ? '' : ' (off)' }}</option>
+                <option v-for="g in globals" :key="g.id" :value="g.id">{{ g.name }}{{ g.enabled ? '' : ' (off)' }}{{ g.needs_code ? ' (asks for a code)' : '' }}</option>
               </select>
             </FormField>
             <div v-if="form.action === 'inside'" class="dest">
@@ -319,6 +329,8 @@ const saving = ref(false)
 const formError = ref('')
 const when = ref('always')
 const nameInput = ref(null)
+const others = ref('next') // what callers without the tags do
+const asksCode = computed(() => form.value?.action === 'trunk' || form.value?.action === 'global')
 
 const actionHint = computed(() => ({
   trunk: 'Any number this rule matches can go out on the trunk.',
@@ -332,6 +344,7 @@ const tagHint = computed(() => (tags.value.length ? `Commas between tags; any on
 const open = async (f) => {
   formError.value = ''
   when.value = !f.time_condition_id ? 'always' : f.outside_hours ? 'outside' : 'during'
+  others.value = f.needs_code ? 'code' : f.others_refused ? 'refused' : 'next'
   mode.value = f.dial_string ? 'pattern' : 'digits'
   form.value = f
   await nextTick()
@@ -364,7 +377,7 @@ const save = async () => {
       digit_prefix: digits ? f.digit_prefix : '', digit_min: Number(f.digit_min) || 0, digit_max: Number(f.digit_max) || 0,
       dial_string: digits ? '' : f.dial_string, strip_digits: Number(f.strip_digits) || 0, prepend_digits: f.prepend_digits,
       gateway_id: Number(f.gateway_id) || 0, gateway_2_id: Number(f.gateway_2_id) || null, global_route_id: Number(f.global_route_id) || null,
-      tags: tagList(f.tagsText), others_refused: !!f.others_refused,
+      tags: tagList(f.tagsText), others_refused: others.value === 'refused', needs_code: others.value === 'code' && asksCode.value,
       time_condition_id: when.value === 'always' ? null : Number(f.time_condition_id) || null, outside_hours: when.value === 'outside',
       caller_id_number: f.caller_id_number, caller_id_name: f.caller_id_name, dest_type: f.dest_type, dest_target: String(f.dest_target || ''),
     }
@@ -401,6 +414,7 @@ const tryNumber = async () => {
 }
 const resultTitle = computed(() => ({
   sent: result.value.emergency ? 'Emergency call: goes out' : 'Goes out',
+  code: 'Asks for an account code',
   refused: 'Refused',
   inside: 'Stays inside',
   no_route: 'Goes nowhere',
@@ -409,7 +423,8 @@ const resultLines = computed(() => {
   const r = result.value
   const out = []
   if (r.number !== r.dialled) out.push(`${r.dialled} is ${r.number}.`)
-  if (r.outcome === 'sent') {
+  if (r.outcome === 'code') out.push(`${r.reason}.`)
+  if (r.outcome === 'sent' || r.outcome === 'code') {
     out.push(`${r.global ? "Your provider's route" : 'Your rule'} ${r.rule} takes it${r.via ? `, through your provider's route ${r.via}` : ''}, and sends ${r.sent}${r.trunks?.length ? ` on ${r.trunks.join(', then ')}` : ''}.`)
     if (r.caller_id) out.push(`It shows ${r.caller_id}.`)
   } else if (r.outcome === 'inside' && r.rule) {
@@ -461,6 +476,7 @@ code { overflow-wrap: anywhere; }
 .result { margin-top: 14px; padding: 14px 16px; border-radius: 8px; border: 1px solid var(--border-color); background: #f8fafc; font-size: 13px; max-width: 720px; }
 .result p { margin: 4px 0 0; }
 .result.sent { background: #f0fdf4; border-color: #bbf7d0; }
+.result.code { background: #fffbeb; border-color: #fde68a; }
 .result.refused, .result.no_route { background: #fef2f2; border-color: #fecaca; }
 .steps { margin: 10px 0 0; padding-left: 20px; color: var(--text-muted); }
 .steps .hit { color: var(--text-main); font-weight: 600; }

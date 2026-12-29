@@ -804,6 +804,9 @@ func (s *Service) pickRoute(ctx *callContext, number, tollAllow string, tags []s
 	case errors.Is(err, models.ErrRuleTags):
 		ctx.step(models.StepBlocked, "Routing rule "+p.SkippedRoutes[0].Name+" is for other extensions", p.Number)
 		return routePick{}, outsideBarred
+	case errors.Is(err, models.ErrNeedsCode), errors.Is(err, models.ErrNoCodes):
+		ctx.step(models.StepBlocked, "Routing rule "+p.Route.Name+" needs an account code", "nobody is on this call to enter one")
+		return routePick{}, outsideBarred
 	case errors.Is(err, models.ErrNumberBarred):
 		ctx.logger.Infof("Call barred: toll_allow=%s may not call %s", tollAllow, p.Number)
 		ctx.step(models.StepBlocked, "Not allowed to call "+p.Number, whose)

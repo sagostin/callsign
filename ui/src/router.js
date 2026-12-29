@@ -79,6 +79,7 @@ const routes = [
       { path: 'numbers/new', component: () => import('./views/admin/NumberForm.vue'), name: 'NumberForm' },
       { path: 'numbers/:id', component: () => import('./views/admin/NumberDetail.vue'), name: 'NumberDetail' },
 
+      { path: 'account-codes', component: () => import('./views/admin/AccountCodes.vue'), name: 'AccountCodes' },
       { path: 'routing-rules', component: () => import('./views/admin/RoutingRules.vue'), name: 'RoutingRules' },
       { path: 'dial-plans', component: () => import('./views/admin/DialPlans.vue'), name: 'DialPlans' },
       { path: 'dial-plans/new', component: () => import('./views/admin/DialPlanForm.vue'), name: 'DialPlanFormNew' },

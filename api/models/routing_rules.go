@@ -15,7 +15,7 @@ import (
 // call goes through the same rules: calls dialled on a phone (the dialplan
 // asks for each one), and those CallSign places or forwards itself (faxes,
 // callbacks, broadcasts). docs/ROUTING_RULES_DESIGN.md has where this is
-// going: codes, and tenants' own trunks.
+// going: tenants' own trunks.
 
 // What a rule matches.
 const (
@@ -242,6 +242,8 @@ type RouteCall struct {
 	// Location is where the caller is (LocationVar), 0 for the tenant's
 	// default. It decides an emergency call's route.
 	Location uint
+	// Code is the account code the caller entered (CodeOfPass).
+	Code uint
 }
 
 var errEmergencyInstead = errors.New("the number dialled is an emergency number behind a prefix")
@@ -393,7 +395,7 @@ func PickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, 
 		}
 	}
 	route := rule.Route
-	if !rule.forTags(call.Tags) {
+	if !route.NeedsCode && !rule.forTags(call.Tags) {
 		pick.SkippedRoutes = []DefaultOutboundRoute{route}
 		return pick, ErrRuleTags
 	}
@@ -416,6 +418,12 @@ func PickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, 
 			if &rules[i] == rule {
 				pick.Gateways = spareTrunks(country, rule.Gateways, rules[i+1:], sent, call)
 			}
+		}
+	}
+	if !pick.Emergency {
+		pick.CodeTags = rule.codeTags(call)
+		if err := checkCode(db, tenantID, pick.CodeTags, call); err != nil {
+			return pick, err
 		}
 	}
 	return pick, nil

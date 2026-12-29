@@ -98,6 +98,10 @@
             <SplitIcon class="nav-icon" />
             <span class="nav-label">Routing Rules</span>
           </router-link>
+          <router-link to="/admin/account-codes" class="nav-item sub-item" :title="isCollapsed ? 'Account Codes' : ''">
+            <SplitIcon class="nav-icon" />
+            <span class="nav-label">Account Codes</span>
+          </router-link>
           <router-link to="/admin/dial-plans" class="nav-item sub-item" :title="isCollapsed ? 'Dial Plans' : ''">
             <FileCodeIcon class="nav-icon" />
             <span class="nav-label">Dial Plans</span>

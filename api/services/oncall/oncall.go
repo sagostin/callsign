@@ -341,6 +341,8 @@ func PickRoute(db *gorm.DB, tenantID uint, number string) (models.OutboundPick, 
 	switch {
 	case errors.Is(err, models.ErrNumberBlocked):
 		return pick, errors.New("a call block stops calls to this number")
+	case errors.Is(err, models.ErrNeedsCode), errors.Is(err, models.ErrNoCodes):
+		return pick, errors.New("the route for this number needs an account code, which an alert can't enter")
 	case errors.Is(err, models.ErrNumberBarred):
 		return pick, errors.New("on-call alerts can't call international or premium numbers")
 	case err != nil:

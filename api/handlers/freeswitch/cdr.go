@@ -93,6 +93,7 @@ type XMLVariables struct {
 	RouteSentAs  string `xml:"callsign_route_dest"`
 	RouteClass   string `xml:"callsign_route_class"`
 	Called       string `xml:"callsign_called"`
+	CodeAsked    string `xml:"callsign_code_asked"` // models.CodeAskedVar
 	// Billing: the extension's or number's account code, and the time
 	// this side had the call on hold.
 	// Set on a call placed on request (POST /v1/calls, click-to-call).
@@ -353,6 +354,10 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 	}
 
 	startTime, answerT, bridgeT, endT := cdrTimes(xmlCDR)
+	coded := vars.CodeAsked == "true"
+	if coded {
+		answerT = bridgeT // ours, to ask for a code, isn't the far end's
+	}
 	if startTime.IsZero() {
 		startTime = time.Now()
 	}
@@ -373,11 +378,18 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 		duration = int(endTime.Sub(startTime).Seconds())
 	}
 	billableSec := parseInt(vars.Billsec)
-	if vars.Billsec == "" && endTime != nil && answerTime != nil {
+	if coded {
+		billableSec = 0
+	}
+	if (coded || vars.Billsec == "") && endTime != nil && answerTime != nil {
 		billableSec = int(endTime.Sub(*answerTime).Seconds())
 	}
 	progressSec := parseInt(vars.ProgressSec)
 	progressMedia := parseInt(vars.ProgressMediaSec)
+	pdd := postDialDelay(vars)
+	if coded {
+		pdd = 0 // mostly the time it took to enter the code
+	}
 
 	// Check for recording
 	recorded := vars.RecordPath != ""
@@ -468,7 +480,7 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 		CallClass:         models.CallClassOf(models.TenantCountry(h.DB, tenantID), direction, urlDecode(vars.RouteClass), cmp.Or(urlDecode(vars.Called), destNum)),
 		AccountCode:       urlDecode(vars.AccountCode),
 		HoldSeconds:       parseInt(vars.HoldAccumSeconds),
-		PDDMs:             postDialDelay(vars),
+		PDDMs:             pdd,
 		MOS:               parseMOS(vars.AudioInMOS),
 		PacketsIn:         max(parseInt(vars.AudioInPackets), 0),
 		PacketsLost:       max(parseInt(vars.AudioInSkipped), 0),
