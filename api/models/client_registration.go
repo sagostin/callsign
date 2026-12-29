@@ -49,7 +49,7 @@ type ClientRegistration struct {
 
 	// SIP Identity
 	// Format: d_<mac> for devices, app_<user_short>_<instance> for apps, web_<user_short>_<session> for web
-	RegistrationUser string `json:"registration_user" gorm:"uniqueIndex;not null"`
+	RegistrationUser string `json:"registration_user" gorm:"uniqueIndex:idx_client_registrations_registration_user_live,where:deleted_at IS NULL;not null"`
 	RegistrationPass string `json:"-"`                        // SIP password (never expose)
 	DisplayName      string `json:"display_name"`             // Caller display name
 	InstanceID       string `json:"instance_id" gorm:"index"` // Client-generated unique instance ID

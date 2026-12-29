@@ -20,7 +20,7 @@ type MessagingNumber struct {
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
 
 	// The phone number in E.164 format (e.g. +14155551234)
-	PhoneNumber string `json:"phone_number" gorm:"uniqueIndex;not null"`
+	PhoneNumber string `json:"phone_number" gorm:"uniqueIndex:idx_messaging_numbers_phone_number_live,where:deleted_at IS NULL;not null"`
 
 	// Outbound carrier — which provider to use when sending FROM this number
 	ProviderID uint               `json:"provider_id" gorm:"index;not null"`

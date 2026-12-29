@@ -282,6 +282,13 @@ func (h *Handler) ssoAccount(p *models.IdentityProvider, claims oidc.Claims) (*m
 		if !mapped || role != models.RoleTenantAdmin {
 			return nil, notHere
 		}
+		// Someone deleted here comes back when an administrator adds them
+		// again, not by signing in.
+		var deleted int64
+		h.DB.Unscoped().Model(&models.User{}).Where("deleted_at IS NOT NULL AND (LOWER(email) = ? OR LOWER(username) = ?)", email, email).Count(&deleted)
+		if deleted > 0 {
+			return nil, "The account for " + email + " was deleted. Ask your administrator to add you again."
+		}
 		user = models.User{Username: email, Email: email, Role: role, TenantID: p.TenantID, Enabled: true,
 			FirstName: claims.String("given_name"), LastName: claims.String("family_name")}
 		user.SetPassword(oidc.Random(32)) // signs in through the provider; a reset can set a real one

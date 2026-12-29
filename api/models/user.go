@@ -27,8 +27,8 @@ type User struct {
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
 
 	// Authentication
-	Username string `json:"username" gorm:"uniqueIndex;not null"`
-	Email    string `json:"email" gorm:"uniqueIndex;not null"`
+	Username string `json:"username" gorm:"uniqueIndex:idx_users_username_live,where:deleted_at IS NULL;not null"`
+	Email    string `json:"email" gorm:"uniqueIndex:idx_users_email_live,where:deleted_at IS NULL;not null"`
 	Password string `json:"-" gorm:"not null"` // Never expose password in JSON
 
 	// Role and permissions

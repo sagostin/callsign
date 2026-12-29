@@ -253,6 +253,9 @@ func (h *Handler) CreateTenantProfile(c *fiber.Ctx) error {
 
 	want := profile
 	if err := h.DB.Create(&profile).Error; err != nil {
+		if models.IsTaken(err) {
+			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "There is already a plan with that name"})
+		}
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create tenant profile"})
 	}
 	// Create swaps a zero value for the column default (-1 = unlimited, or
@@ -319,6 +322,9 @@ func (h *Handler) UpdateTenantProfile(c *fiber.Ctx) error {
 
 	profile.ID = uint(id)
 	if err := h.DB.Save(&profile).Error; err != nil {
+		if models.IsTaken(err) {
+			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "There is already a plan with that name"})
+		}
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update profile"})
 	}
 	h.flushXMLCache() // it holds the line limit
@@ -503,6 +509,9 @@ func (h *Handler) CreateUser(c *fiber.Ctx) error {
 
 	if err := h.DB.Create(&user).Error; err != nil {
 		h.logError("USER", "CreateUser: failed to create user", h.reqFields(c, map[string]interface{}{"error": err.Error(), "username": user.Username}))
+		if models.IsTaken(err) {
+			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "That username or email is already used"})
+		}
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create user"})
 	}
 	if in.Enabled != nil && !*in.Enabled {
@@ -567,6 +576,9 @@ func (h *Handler) UpdateUser(c *fiber.Ctx) error {
 
 	if err := h.DB.Omit(clause.Associations).Save(user).Error; err != nil {
 		h.logError("USER", "UpdateUser: failed to update user", h.reqFields(c, map[string]interface{}{"error": err.Error(), "user_id": id}))
+		if models.IsTaken(err) {
+			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "That username or email is already used"})
+		}
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update user"})
 	}
 
@@ -1962,6 +1974,9 @@ func (h *Handler) CreateMessagingNumber(c *fiber.Ctx) error {
 		return messaging.SyncNumber(tx, nil, &number)
 	})
 	if err != nil {
+		if models.IsTaken(err) {
+			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "That number is already set up for messaging"})
+		}
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create messaging number"})
 	}
 	return c.Status(http.StatusCreated).JSON(number)
@@ -1991,6 +2006,9 @@ func (h *Handler) UpdateMessagingNumber(c *fiber.Ctx) error {
 		return messaging.SyncNumber(tx, &before, &number)
 	})
 	if err != nil {
+		if models.IsTaken(err) {
+			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "That number is already set up for messaging"})
+		}
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update messaging number"})
 	}
 	return c.JSON(number)
@@ -2740,6 +2758,9 @@ func (h *Handler) CreateSystemNumber(c *fiber.Ctx) error {
 	}
 
 	if err := h.DB.Create(&number).Error; err != nil {
+		if models.IsTaken(err) {
+			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "That number is already on the system"})
+		}
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create system number"})
 	}
 
@@ -2794,6 +2815,9 @@ func (h *Handler) UpdateSystemNumber(c *fiber.Ctx) error {
 
 	number.ID = uint(id)
 	if err := h.DB.Save(&number).Error; err != nil {
+		if models.IsTaken(err) {
+			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "That number is already on the system"})
+		}
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update system number"})
 	}
 
@@ -2949,6 +2973,9 @@ func (h *Handler) CreateNumberGroup(c *fiber.Ctx) error {
 	}
 
 	if err := h.DB.Create(&group).Error; err != nil {
+		if models.IsTaken(err) {
+			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "There is already a number group with that name"})
+		}
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create number group"})
 	}
 
@@ -2988,6 +3015,9 @@ func (h *Handler) UpdateNumberGroup(c *fiber.Ctx) error {
 
 	group.ID = uint(id)
 	if err := h.DB.Save(&group).Error; err != nil {
+		if models.IsTaken(err) {
+			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "There is already a number group with that name"})
+		}
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update number group"})
 	}
 
