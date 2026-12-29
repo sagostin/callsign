@@ -94,6 +94,10 @@
             <SearchIcon class="nav-icon" />
             <span class="nav-label">Routing Debugger</span>
           </router-link>
+          <router-link to="/admin/dial-plans" class="nav-item sub-item" :title="isCollapsed ? 'Dial Plans' : ''">
+            <FileCodeIcon class="nav-icon" />
+            <span class="nav-label">Dial Plans</span>
+          </router-link>
           <router-link to="/admin/time-conditions" class="nav-item" :title="isCollapsed ? 'Time Conditions' : ''">
             <ClockIcon class="nav-icon" />
             <span class="nav-label">Time Conditions</span>

@@ -405,7 +405,7 @@ func (h *Handler) ListDialPlans(c *fiber.Ctx) error {
 func (h *Handler) CreateDialPlan(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
-	var dialplan models.Dialplan
+	dialplan := models.Dialplan{Enabled: true}
 	if err := c.BodyParser(&dialplan); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -415,11 +415,15 @@ func (h *Handler) CreateDialPlan(c *fiber.Ctx) error {
 	for i := range dialplan.Details {
 		dialplan.Details[i].ID = 0
 	}
-	if err := h.guardTenantDialplan(c, &dialplan, dialplan.Details, tenantID, "", h.tenantDomain(tenantID), "default"); err != nil {
+	domain := h.tenantDomain(tenantID)
+	if err := checkDialPlan(&dialplan, dialplan.Details, "", domain, true); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err := h.guardTenantDialplan(c, &dialplan, dialplan.Details, tenantID, "", domain, "default"); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	if err := h.DB.Create(&dialplan).Error; err != nil {
+	if err := createDialPlan(h.DB, &dialplan); err != nil {
 		h.logError("ROUTING", "CreateDialPlan: Failed to create dial plan", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create dial plan"})
 	}
@@ -466,23 +470,17 @@ func (h *Handler) UpdateDialPlan(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
-	if err := h.guardTenantDialplan(c, &dialplan, details, tenantID, origXML, h.tenantDomain(tenantID), "default"); err != nil {
+	domain := h.tenantDomain(tenantID)
+	if err := checkDialPlan(&dialplan, details, origXML, domain, false); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err := h.guardTenantDialplan(c, &dialplan, details, tenantID, origXML, domain, "default"); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	if err := h.DB.Save(&dialplan).Error; err != nil {
+	if err := updateDialPlan(h.DB, &dialplan, details); err != nil {
 		h.logError("ROUTING", "UpdateDialPlan: Failed to update dial plan", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update dial plan"})
-	}
-
-	// Update details if present
-	if len(details) > 0 {
-		// Replace existing details
-		h.DB.Where("dialplan_uuid = ?", dialplan.UUID).Delete(&models.DialplanDetail{})
-		for i := range details {
-			details[i].DialplanUUID = dialplan.UUID
-		}
-		h.DB.Create(&details)
 	}
 
 	// Reload with details
