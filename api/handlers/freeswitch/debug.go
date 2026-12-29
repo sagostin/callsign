@@ -72,7 +72,8 @@ func (h *FSHandler) DebugXML(c *fiber.Ctx) error {
 	})
 }
 
-// DebugDialplanTenant allows tenant admins to debug their own routing
+// DebugDialplanTenant shows tenant admins the dialplan their own calls get:
+// calls their extensions make, and calls to their own numbers.
 func (h *FSHandler) DebugDialplanTenant(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
@@ -102,7 +103,10 @@ func (h *FSHandler) DebugDialplanTenant(c *fiber.Ctx) error {
 		FreeSwitchHostname: "debug-simulator",
 	}
 
-	xml := h.handleDialplan(&req)
+	xml := ""
+	if d := h.lookupInboundNumber(dest); context != "public" || (d != nil && d.TenantID == tenantID) {
+		xml = h.handleDialplan(&req)
+	}
 
 	return c.JSON(fiber.Map{
 		"xml":                xml,
