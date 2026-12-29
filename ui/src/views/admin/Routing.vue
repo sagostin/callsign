@@ -6,7 +6,7 @@
     </div>
     <div class="header-actions">
       <button class="btn-primary" v-if="activeTab === 'inbound'" @click="showInboundModal = true">+ Inbound Route</button>
-      <button class="btn-primary" v-if="activeTab === 'outbound'" @click="showOutboundModal = true">+ Outbound Route</button>
+      <button class="btn-primary" v-if="activeTab === 'outbound' && canEditOutbound" @click="showOutboundModal = true">+ Outbound Route</button>
     </div>
   </div>
 
@@ -137,7 +137,7 @@
   <div class="tab-content" v-else-if="activeTab === 'outbound'">
     <div class="route-help">
       <InfoIcon class="help-icon" />
-      <span>Outbound routes match dialed numbers and determine which gateway/trunk to use.</span>
+      <span>Outbound routes match dialed numbers and determine which gateway/trunk to use.<template v-if="!canEditOutbound"> Your provider sets these up.</template></span>
     </div>
 
     <div class="routes-list">
@@ -180,7 +180,7 @@
             <input type="checkbox" v-model="route.enabled">
             <span class="slider round"></span>
           </label>
-          <button class="btn-icon" @click="editOutboundRoute(route)"><EditIcon class="icon-sm" /></button>
+          <button v-if="canEditOutbound" class="btn-icon" @click="editOutboundRoute(route)"><EditIcon class="icon-sm" /></button>
           <button class="btn-icon" @click="deleteOutboundRoute(route)"><TrashIcon class="icon-sm text-bad" /></button>
         </div>
       </div>
@@ -468,6 +468,7 @@ import {
   Trash2 as TrashIcon, X as XIcon
 } from 'lucide-vue-next'
 import DataTable from '../../components/common/DataTable.vue'
+import { useAuth } from '../../services/auth'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { routingAPI, numbersAPI, dialPlansAPI, tenantSettingsAPI, systemAPI } from '../../services/api'
 import DestinationPicker from '../../components/common/DestinationPicker.vue'
@@ -664,6 +665,8 @@ const saveNewNumber = async () => {
 }
 
 const outboundRoutes = ref([])
+// Outbound routes name a trunk, and trunks are the system admin's.
+const canEditOutbound = useAuth().permissions.isSystemAdmin()
 const gateways = ref([])
 const gatewaysLoading = ref(false)
 
@@ -777,7 +780,7 @@ onMounted(() => {
     loadNumbers()
     loadInboundRoutes()
     loadOutboundRoutes()
-    loadGateways()
+    if (canEditOutbound) loadGateways()
     loadSettings()
 })
 

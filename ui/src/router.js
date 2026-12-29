@@ -93,9 +93,9 @@ const routes = [
 
       { path: 'bridges', component: () => import('./views/admin/Bridges.vue'), name: 'Bridges' },
 
-      { path: 'trunks', component: () => import('./views/admin/Gateways.vue'), name: 'Trunks' },
-      { path: 'trunks/new', component: () => import('./views/admin/GatewayForm.vue'), name: 'TrunkFormNew' },
-      { path: 'trunks/:id', component: () => import('./views/admin/GatewayForm.vue'), name: 'TrunkFormEdit' },
+      { path: 'trunks', component: () => import('./views/admin/Gateways.vue'), name: 'Trunks', meta: { systemAdminOnly: true } },
+      { path: 'trunks/new', component: () => import('./views/admin/GatewayForm.vue'), name: 'TrunkFormNew', meta: { systemAdminOnly: true } },
+      { path: 'trunks/:id', component: () => import('./views/admin/GatewayForm.vue'), name: 'TrunkFormEdit', meta: { systemAdminOnly: true } },
       { path: 'gateways', redirect: '/admin/trunks' }, // legacy redirect
 
       { path: 'call-block', component: () => import('./views/admin/CallBlock.vue'), name: 'CallBlock' },
@@ -143,7 +143,7 @@ const routes = [
       { path: 'reports', component: () => import('./views/admin/Reports.vue'), name: 'Reports' },
       { path: 'audit-log', component: () => import('./views/admin/AuditLog.vue'), name: 'AuditLog' },
       { path: 'settings', component: () => import('./views/admin/TenantSettings.vue'), name: 'TenantSettings' },
-      { path: 'sip-profiles', component: () => import('./views/admin/SipProfiles.vue'), name: 'TenantSipProfiles' },
+      { path: 'sip-profiles', component: () => import('./views/admin/SipProfiles.vue'), name: 'TenantSipProfiles', meta: { systemAdminOnly: true } },
 
       { path: 'time-conditions', component: () => import('./views/admin/TimeConditions.vue'), name: 'TimeConditions' },
       { path: 'time-conditions/new', component: () => import('./views/admin/TimeConditionForm.vue'), name: 'TimeConditionFormNew' },
@@ -244,6 +244,10 @@ router.beforeResolve(async (to) => {
   await loadModules()
 })
 
+// A tenant admin's own dashboard. Named by tenant: "/admin" goes by the tenant
+// this browser used last, and with none remembered it leads back to /system.
+const tenantAdminHome = (user) => user.tenant_id ? `/t/${user.tenant_id}/admin` : '/dialer'
+
 router.beforeEach((to, from, next) => {
   const token = localStorage.getItem('token')
   const userStr = localStorage.getItem('user')
@@ -261,7 +265,7 @@ router.beforeEach((to, from, next) => {
         return next('/system')
       }
       if (user.role === 'tenant_admin') {
-        return next('/admin')
+        return next(tenantAdminHome(user))
       }
       return next('/dialer')
     }
@@ -284,7 +288,7 @@ router.beforeEach((to, from, next) => {
     return next()
   }
   if (to.name === 'SetupTwoStep') {
-    return next(user?.role === 'system_admin' ? '/system' : user?.role === 'tenant_admin' ? '/admin' : '/dialer')
+    return next(user?.role === 'system_admin' ? '/system' : user?.role === 'tenant_admin' ? tenantAdminHome(user) : '/dialer')
   }
 
   // System admin restrictions
@@ -304,7 +308,12 @@ router.beforeEach((to, from, next) => {
 
   // Check role permissions for admin/system routes
   if (to.path.startsWith('/system') && user?.role !== 'system_admin') {
-    return next('/admin')
+    return next(user?.role === 'tenant_admin' ? tenantAdminHome(user) : '/dialer')
+  }
+
+  // Trunks and SIP profiles are shared by every tenant
+  if (to.meta.systemAdminOnly && user?.role !== 'system_admin') {
+    return next(user?.role === 'tenant_admin' ? tenantAdminHome(user) : '/dialer')
   }
 
   if (isTenantAdminPath(to.path) && !['system_admin', 'tenant_admin'].includes(user?.role)) {

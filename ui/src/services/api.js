@@ -1222,6 +1222,10 @@ export const broadcastAPI = {
 // =====================
 // Operator Panel API
 // =====================
+export const dashboardAPI = {
+    get: () => api.get('/dashboard'),
+}
+
 export const operatorPanelAPI = {
     getData: () => api.get('/operator-panel'),
 }

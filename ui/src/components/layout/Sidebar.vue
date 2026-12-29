@@ -202,7 +202,7 @@
 
         <div class="nav-section">
           <div class="nav-header" v-if="!isCollapsed">Connectivity</div>
-          <router-link to="/admin/trunks" class="nav-item" :title="isCollapsed ? 'Trunks' : ''">
+          <router-link v-if="auth.permissions.isSystemAdmin()" to="/admin/trunks" class="nav-item" :title="isCollapsed ? 'Trunks' : ''">
             <Server class="nav-icon" />
             <span class="nav-label">Trunks</span>
           </router-link>
@@ -210,7 +210,7 @@
             <NetworkIcon class="nav-icon" />
             <span class="nav-label">Bridges</span>
           </router-link>
-          <router-link to="/admin/sip-profiles" class="nav-item" :title="isCollapsed ? 'SIP Profiles' : ''">
+          <router-link v-if="auth.permissions.isSystemAdmin()" to="/admin/sip-profiles" class="nav-item" :title="isCollapsed ? 'SIP Profiles' : ''">
             <NetworkIcon class="nav-icon" />
             <span class="nav-label">SIP Profiles</span>
           </router-link>

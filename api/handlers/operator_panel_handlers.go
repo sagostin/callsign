@@ -44,23 +44,59 @@ type panelCall struct {
 }
 
 // GetOperatorPanelData returns the tenant's extensions, with who is signed
-// in and on a call, and its active calls. The state is FreeSWITCH's own,
-// read on each request.
+// in and on a call, and its active calls.
 func (h *Handler) GetOperatorPanelData(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
-	var extensions []models.Extension
-	if err := h.DB.Where("tenant_id = ?", tenantID).
-		Order("extension ASC").Find(&extensions).Error; err != nil {
-		h.logError("OPERATOR", "GetOperatorPanelData: Failed to retrieve extensions", h.reqFields(c, nil))
+	exts, calls, live, err := h.panelNow(middleware.GetTenantID(c))
+	if err != nil {
+		h.logError("OPERATOR", "GetOperatorPanelData: "+err.Error(), h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve extensions"})
+	}
+	return c.JSON(fiber.Map{"extensions": exts, "active_calls": calls, "live": live})
+}
+
+// failedCallCauses are why a call couldn't be connected, as against one
+// nobody answered, or that was declined or given up on.
+var failedCallCauses = []string{
+	"UNALLOCATED_NUMBER", "NO_ROUTE_DESTINATION", "NO_ROUTE_TRANSIT_NET", "DESTINATION_OUT_OF_ORDER", "INVALID_NUMBER_FORMAT",
+	"NORMAL_CIRCUIT_CONGESTION", "NETWORK_OUT_OF_ORDER", "NORMAL_TEMPORARY_FAILURE", "SWITCH_CONGESTION", "REQUESTED_CHAN_UNAVAIL",
+	"FACILITY_REJECTED", "OUTGOING_CALL_BARRED", "BEARERCAPABILITY_NOTAUTH", "SERVICE_UNAVAILABLE", "SERVICE_NOT_IMPLEMENTED",
+	"INCOMPATIBLE_DESTINATION", "RECOVERY_ON_TIMER_EXPIRE", "PROTOCOL_ERROR", "GATEWAY_DOWN", "INVALID_GATEWAY",
+}
+
+// GetDashboard returns the figures on a tenant's dashboard.
+func (h *Handler) GetDashboard(c *fiber.Ctx) error {
+	tenantID := middleware.GetTenantID(c)
+	exts, calls, live, err := h.panelNow(tenantID)
+	var failed int64
+	if err == nil {
+		err = h.DB.Model(&models.CallRecord{}).
+			Where("tenant_id = ? AND start_time >= ? AND answer_time IS NULL AND hangup_cause IN ?", tenantID, time.Now().UTC().Add(-time.Hour), failedCallCauses).
+			Count(&failed).Error
+	}
+	if err != nil {
+		h.logError("API", "GetDashboard: "+err.Error(), h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to load the dashboard"})
+	}
+	online := 0
+	for _, e := range exts {
+		if e.Presence != models.PresenceOffline && e.Presence != panelUnknown {
+			online++
+		}
+	}
+	return c.JSON(fiber.Map{"live": live, "active_calls": calls, "extensions": len(exts), "extensions_online": online, "failed_calls_1h": failed})
+}
+
+// panelNow is a tenant's extensions and calls now. The state is
+// FreeSWITCH's own, read each time; live is false when it can't be asked.
+func (h *Handler) panelNow(tenantID uint) (exts []panelExtension, calls []panelCall, live bool, err error) {
+	var extensions []models.Extension
+	if err := h.DB.Where("tenant_id = ?", tenantID).Order("extension ASC").Find(&extensions).Error; err != nil {
+		return nil, nil, false, err
 	}
 	users, err := h.registrationUsers(tenantID, extensions)
 	if err != nil {
-		h.logError("OPERATOR", "GetOperatorPanelData: Failed to retrieve phones", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve phones"})
+		return nil, nil, false, err
 	}
-
 	domain := h.tenantDomain(tenantID)
 	regs, live := h.readRegistrations(domain)
 	var legs []panelLeg
@@ -72,8 +108,8 @@ func (h *Handler) GetOperatorPanelData(c *fiber.Ctx) error {
 			live = false
 		}
 	}
-	exts, calls := operatorPanel(extensions, users, regs, legs, domain, time.Now(), live)
-	return c.JSON(fiber.Map{"extensions": exts, "active_calls": calls, "live": live})
+	exts, calls = operatorPanel(extensions, users, regs, legs, domain, time.Now(), live)
+	return exts, calls, live, nil
 }
 
 // registrationUsers maps the SIP users phones and apps sign in as to the

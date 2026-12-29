@@ -94,30 +94,30 @@ defineExpose({ add, remove, success, error, warning, info })
   gap: 0.75rem;
   padding: 1rem;
   border-radius: 0.5rem;
-  background: var(--bg-elevated, #1f2937);
-  border: 1px solid var(--border-color, #374151);
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
   box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.3);
-  color: var(--text-primary, #fff);
+  color: var(--text-primary);
 }
 
 .toast-success {
   border-color: #10b981;
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.1), transparent);
+  background-image: linear-gradient(135deg, rgba(16, 185, 129, 0.1), transparent);
 }
 
 .toast-error {
   border-color: #ef4444;
-  background: linear-gradient(135deg, rgba(239, 68, 68, 0.1), transparent);
+  background-image: linear-gradient(135deg, rgba(239, 68, 68, 0.1), transparent);
 }
 
 .toast-warning {
   border-color: #f59e0b;
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.1), transparent);
+  background-image: linear-gradient(135deg, rgba(245, 158, 11, 0.1), transparent);
 }
 
 .toast-info {
   border-color: #3b82f6;
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.1), transparent);
+  background-image: linear-gradient(135deg, rgba(59, 130, 246, 0.1), transparent);
 }
 
 .toast-icon {
@@ -129,6 +129,7 @@ defineExpose({ add, remove, success, error, warning, info })
   justify-content: center;
   border-radius: 50%;
   font-size: 0.875rem;
+  color: #fff;
 }
 
 .toast-success .toast-icon { background: #10b981; }
