@@ -3,16 +3,11 @@
     <div class="header-content">
       <h2>DIDs &amp; Routing</h2>
       <p class="text-muted text-sm">Where calls to your phone numbers go. Outside calls use your provider's routes; for special cases there are <router-link to="/admin/dial-plans">dial plans</router-link>.</p>
+      <p class="text-muted text-sm">Who may call abroad is set by each extension's permissions or its <router-link to="/admin/classes-of-service">class of service</router-link>. How numbers are dialled follows the country in <router-link to="/admin/settings">Settings</router-link>.</p>
     </div>
   </div>
 
-  <div class="tabs">
-    <button class="tab" :class="{ active: activeTab === 'numbers' }" @click="activeTab = 'numbers'">Phone Numbers</button>
-    <button class="tab" :class="{ active: activeTab === 'settings' }" @click="activeTab = 'settings'">Settings</button>
-  </div>
-
-  <!-- NUMBERS TAB -->
-  <div class="tab-content" v-if="activeTab === 'numbers'">
+  <div class="panel">
     <div class="info-banner">
       <InfoIcon class="info-icon" />
       <span>Numbers are managed by your system administrator. You can assign locations and configure routing for assigned numbers.</span>
@@ -62,58 +57,6 @@
         <button class="btn-link" @click="viewNumberStats(row)">Stats</button>
       </template>
     </DataTable>
-  </div>
-
-  <!-- SETTINGS TAB -->
-  <div class="tab-content settings-panel" v-else-if="activeTab === 'settings'">
-    <div class="settings-section">
-      <h3>Dialing Preferences</h3>
-      <div class="settings-grid">
-        <div class="form-group">
-          <label>Primary Region</label>
-          <select class="input-field" v-model="settings.region">
-            <option value="nanp">North America (NANP)</option>
-            <option value="uk">United Kingdom</option>
-            <option value="eu">Europe (General)</option>
-            <option value="au">Australia</option>
-          </select>
-          <span class="help-text">Defines 10/11 digit interpretation.</span>
-        </div>
-        <!-- Outbound Format removed - system-wide setting only -->
-      </div>
-    </div>
-
-    <div class="settings-section">
-      <h3>Default Contexts</h3>
-      <div class="settings-grid">
-        <div class="form-group">
-          <label>Default Inbound Context</label>
-          <input type="text" class="input-field code" v-model="settings.inboundContext" placeholder="public">
-        </div>
-        <div class="form-group">
-          <label>Default Outbound Context</label>
-          <input type="text" class="input-field code" v-model="settings.outboundContext" placeholder="default">
-        </div>
-      </div>
-    </div>
-
-    <div class="settings-section">
-      <h3>International Dialing</h3>
-      <div class="checkbox-group">
-        <label class="checkbox-row">
-          <input type="checkbox" v-model="settings.support011">
-          <span>Support 011 prefix (convert to E.164)</span>
-        </label>
-        <label class="checkbox-row">
-          <input type="checkbox" v-model="settings.blockIntlByDefault">
-          <span>Block international by default (require profile permission)</span>
-        </label>
-      </div>
-    </div>
-
-    <div class="form-actions">
-      <button class="btn-primary" @click="saveSettings">Save Settings</button>
-    </div>
   </div>
 
   <!-- ADD NUMBER MODAL -->
@@ -169,7 +112,7 @@ import { useRouter } from 'vue-router'
 import { Search as SearchIcon, Info as InfoIcon, X as XIcon } from 'lucide-vue-next'
 import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
-import { routingAPI, numbersAPI, tenantSettingsAPI } from '../../services/api'
+import { routingAPI, numbersAPI } from '../../services/api'
 import DestinationPicker from '../../components/common/DestinationPicker.vue'
 import { useDestinations } from '../../services/destinations'
 
@@ -186,7 +129,6 @@ const numberRouteLabel = (n) => (n.destination_type === 'custom'
 import { formatPhoneNumber } from '../../utils/formatters'
 
 const router = useRouter()
-const activeTab = ref('numbers')
 
 // Call Blocks State
 const callBlocks = ref([])
@@ -300,65 +242,14 @@ const saveNewNumber = async () => {
 // Initial Load
 onMounted(() => {
     loadNumbers()
-    loadSettings()
 })
 
-// Settings
-const settings = ref({
-  region: 'nanp',
-  format: 'e164',
-  inboundContext: 'public',
-  outboundContext: 'default',
-  support011: true,
-  blockIntlByDefault: true
-})
-
-const loadSettings = async () => {
-  try {
-    const response = await tenantSettingsAPI.get()
-    const data = response.data
-    // Merge fetched data with defaults (Early Exit if no data)
-    if (!data) return
-    settings.value = {
-      region: data.region || 'nanp',
-      format: data.format || 'e164',
-      inboundContext: data.inbound_context || 'public',
-      outboundContext: data.outbound_context || 'default',
-      support011: data.support_011 ?? true,
-      blockIntlByDefault: data.block_intl_by_default ?? true,
-    }
-  } catch (e) {
-    console.error('Failed to load settings', e)
-  }
-}
-
-const saveSettings = async () => {
-  try {
-    const payload = {
-      region: settings.value.region,
-      format: settings.value.format,
-      inbound_context: settings.value.inboundContext,
-      outbound_context: settings.value.outboundContext,
-      support_011: settings.value.support011,
-      block_intl_by_default: settings.value.blockIntlByDefault,
-    }
-    await tenantSettingsAPI.update(payload)
-    // Visual feedback could be enhanced with a toast here
-  } catch (e) {
-    console.error('Failed to save settings', e)
-    throw e // Fail Loud - propagate to caller
-  }
-}
 </script>
 
 <style scoped>
 .view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-lg); }
 
-/* Tabs */
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-color); }
-.tab { padding: 8px 16px; background: transparent; border: 1px solid transparent; border-bottom: none; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--text-muted); border-radius: 4px 4px 0 0; }
-.tab.active { background: white; border-color: var(--border-color); color: var(--primary-color); margin-bottom: -1px; }
-.tab-content { background: white; border: 1px solid var(--border-color); border-top: none; padding: 20px; border-radius: 0 0 var(--radius-md) var(--radius-md); }
+.panel { background: white; border: 1px solid var(--border-color); padding: 20px; border-radius: var(--radius-md); }
 
 /* Filter Bar */
 .filter-bar { display: flex; gap: 12px; margin-bottom: 16px; }
@@ -378,12 +269,6 @@ const saveSettings = async () => {
 .route-target { font-weight: 500; }
 .route-context { font-size: 10px; color: var(--text-muted); font-family: monospace; }
 
-/* Settings Panel */
-.settings-panel { max-width: 800px; }
-.settings-section { margin-bottom: 24px; }
-.settings-section h3 { font-size: 14px; font-weight: 600; margin-bottom: 12px; }
-.settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-
 /* Buttons */
 .btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 500; font-size: var(--text-sm); cursor: pointer; }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -399,7 +284,6 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 .input-field { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; }
 .input-field.code { font-family: monospace; background: #f8fafc; }
 .input-field:focus { outline: none; border-color: var(--primary-color); }
-.help-text { font-size: 11px; color: var(--text-muted); }
 
 .checkbox-group { display: flex; flex-direction: column; gap: 8px; }
 .checkbox-group.horizontal { flex-direction: row; gap: 16px; }
@@ -407,7 +291,6 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 
 
 
-.form-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px; }
 
 /* Modal */
 .modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); backdrop-filter: blur(4px); padding: 24px; }
