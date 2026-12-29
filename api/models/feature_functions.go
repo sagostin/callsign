@@ -737,6 +737,8 @@ func ParseCustomCommands(rows string) []CustomCommand {
 	return out
 }
 
+var customPlaceholder = regexp.MustCompile(`\$\{(\d+|caller_id|extension|code|tenant_id)\}`)
+
 // CheckCustomCommands validates custom.dialplan rows for a tenant domain
 // ("" = not known yet: a transfer must then use ${domain_name}). With no
 // validator registered nothing may run.
@@ -749,7 +751,11 @@ func CheckCustomCommands(rows, domain string) error {
 		return errors.New("custom dialplan codes are not available")
 	}
 	for _, c := range cmds {
-		if err := CustomDialplanValidator(c.App, c.Data, domain); err != nil {
+		// Placeholders are digits by the time the code runs, when this is
+		// checked again.
+		data := strings.ReplaceAll(c.Data, "${domain}", "${domain_name}")
+		data = customPlaceholder.ReplaceAllString(data, "1")
+		if err := CustomDialplanValidator(c.App, data, domain); err != nil {
 			return err
 		}
 	}

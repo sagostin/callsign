@@ -418,6 +418,7 @@ func main() {
 	switchLog := &logstream.Switch{Addr: net.JoinHostPort(cfg.FreeSwitchHost, strconv.Itoa(cfg.FreeSwitchPort)), Password: cfg.FreeSwitchPassword, Buffer: logLines}
 	r.Handler.SetConsole(handlers.NewConsole(logLines, switchLog))
 	r.Handler.SetClickHouse(chClient)
+	r.Handler.WarnTenantDialplans()
 	r.Handler.SetEmailService(emailService)
 	if r.Handler.MsgManager != nil {
 		r.Handler.MsgManager.Email = emailService // inbound texts to email

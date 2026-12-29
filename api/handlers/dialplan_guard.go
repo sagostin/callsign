@@ -18,7 +18,9 @@ import (
 //     FreeSWITCH host;
 //   - put a dialplan in the "global" or "${domain_name}" context, which is
 //     loaded into every tenant's calls;
-//   - transfer or bridge calls into another tenant's context.
+//   - transfer or bridge calls into another tenant's context;
+//   - call out through any trunk, past the outbound routes, the numbers they
+//     allow and the limit on outside calls at once (dialplan_targets.go).
 
 // tenantDialplanApps are the applications a tenant dialplan may run.
 var tenantDialplanApps = map[string]bool{
@@ -70,28 +72,7 @@ func checkDialplanAction(app, data, domain string) error {
 			return fmt.Errorf("%s: %q variables are not allowed in tenant dialplans", app, m)
 		}
 	}
-	// transfer <dest> XML <context>: the context must be the tenant's own.
-	if app == "transfer" {
-		f := strings.Fields(data)
-		if len(f) >= 3 && strings.EqualFold(f[1], "xml") && !ownContext(f[2], domain) {
-			return fmt.Errorf("transfer: context %q is not this tenant's", f[2])
-		}
-	}
-	// loopback/<dest>/<context> in bridge or transfer data.
-	if i := strings.Index(lower, "loopback/"); i >= 0 {
-		parts := strings.Split(data[i+len("loopback/"):], "/")
-		if len(parts) >= 2 {
-			ctx := strings.FieldsFunc(parts[1], func(r rune) bool { return r == ',' || r == '|' || r == ' ' })
-			if len(ctx) > 0 && !ownContext(ctx[0], domain) {
-				return fmt.Errorf("loopback: context %q is not this tenant's", ctx[0])
-			}
-		}
-	}
-	return nil
-}
-
-func ownContext(ctx, domain string) bool {
-	return ctx == domain || ctx == "${domain_name}"
+	return checkCallTarget(app, data, domain)
 }
 
 // guardTenantDialplan checks a dialplan a tenant is saving. origXML is the
@@ -119,7 +100,11 @@ func (h *Handler) guardTenantDialplan(c *fiber.Ctx, dp *models.Dialplan, details
 	}
 	domain := h.tenantDomain(tenantID)
 	for _, d := range details {
-		if err := checkDialplanAction(d.ActionApplication, d.ActionData, domain); err != nil {
+		data, err := fillCaptures(d.ActionData, details)
+		if err != nil {
+			return err
+		}
+		if err := checkDialplanAction(d.ActionApplication, data, domain); err != nil {
 			return err
 		}
 	}
