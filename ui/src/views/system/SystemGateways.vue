@@ -98,8 +98,8 @@
               </select>
             </div>
             <div class="form-group">
-              <label>Port</label>
-              <input type="text" v-model="form.port" class="input-field" placeholder="5060">
+              <label for="gwPort">Port (optional)</label>
+              <input id="gwPort" type="text" inputmode="numeric" v-model="form.port" class="input-field" placeholder="usual">
             </div>
           </div>
 
@@ -240,7 +240,7 @@ const defaultForm = () => ({
   name: '',
   hostname: '',
   protocol: 'udp',
-  port: 5060,
+  port: '',
   type: 'Public',
   profile_name: 'external',
   register: false,
@@ -270,7 +270,7 @@ const loadGateways = async () => {
     gateways.value = data.map(g => ({
       id: g.id,
       name: g.gateway_name || g.name || '',
-      hostname: g.proxy || g.hostname || '',
+      hostname: g.proxy || '',
       type: g.gateway_type || 'Public',
       profile_name: g.profile_name || 'external',
       tenants: g.tenant_count || 0,
@@ -278,7 +278,6 @@ const loadGateways = async () => {
       // A tenant's isn't loaded unless the tenant may have it: see the live status
       status: g.enabled ? g.by_tenant ? 'Not loaded' : (g.register ? 'Registered' : 'Active') : 'Disabled',
       protocol: g.transport || g.protocol || 'udp',
-      port: g.port || 5060,
       register: g.register || false,
       username: g.username || '',
       realm: g.realm || '',
@@ -359,8 +358,24 @@ const addGateway = () => {
   showModal.value = true
 }
 
+// A trunk's address is kept as "host:port"; "sip:" before it and
+// ";transport=…" after it stay with the host.
+const splitAddress = (address) => {
+  const m = address.trim().match(/^((?:sips?:)?(?:\[[^\]]*\]|[^:;?[\]]+))(?::(\d+))?([;?].*)?$/)
+  return m ? { host: m[1], port: m[2] || '', rest: m[3] || '' } : { host: address.trim(), port: '', rest: '' }
+}
+const joinAddress = (address, port) => {
+  const a = splitAddress(address)
+  const p = String(port).trim()
+  if (p && (!/^\d{1,5}$/.test(p) || +p < 1 || +p > 65535)) throw new Error('The port is a number up to 65535')
+  if (a.port && p && +a.port !== +p) throw new Error(`The address says port ${a.port} and the Port box says ${p}. Keep one of them`)
+  const use = p || a.port
+  return a.host + (use ? `:${use}` : '') + a.rest
+}
+
 const editGateway = (gw) => {
-  form.value = { ...gw, password: '' }
+  const a = splitAddress(gw.hostname)
+  form.value = { ...gw, hostname: a.host + a.rest, port: a.port, password: '' }
   isEditing.value = true
   showModal.value = true
 }
@@ -370,7 +385,7 @@ const saveGateway = async () => {
   try {
     const data = {
       gateway_name: form.value.name,
-      proxy: form.value.hostname,
+      proxy: joinAddress(form.value.hostname, form.value.port),
       transport: form.value.protocol,
       gateway_type: form.value.type,
       profile_name: form.value.profile_name || 'external',
@@ -396,7 +411,7 @@ const saveGateway = async () => {
     isEditing.value = false
     form.value = defaultForm()
   } catch (e) {
-    alert('Failed to save gateway: ' + (e.response?.data?.error || e.message))
+    alert('Failed to save gateway: ' + (e.data?.error || e.response?.data?.error || e.message))
   } finally {
     saving.value = false
   }

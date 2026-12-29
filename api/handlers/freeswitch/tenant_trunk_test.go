@@ -67,7 +67,7 @@ func TestCallsByTenantTrunk(t *testing.T) {
 	}
 
 	xml := h.handleDirectoryGateways(&XMLCurlRequest{Profile: "external"})
-	for want, n := range map[string]int{`name="ours"`: 1, `name="theirs"`: 0, `name="house"`: 1, `value="8.8.1.1;transport=tcp"`: 1, `value="b.test"`: 0, `value="auto_to_user"`: 1} {
+	for want, n := range map[string]int{`name="ours"`: 1, `name="theirs"`: 0, `name="house"`: 1, `name="register-transport" value="tcp"`: 1, `value="b.test"`: 0, `value="auto_to_user"`: 1} {
 		if got := strings.Count(xml, want); got != n {
 			t.Errorf("gateways: %d of %s, want %d in\n%s", got, want, n, xml)
 		}
