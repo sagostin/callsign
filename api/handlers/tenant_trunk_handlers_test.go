@@ -145,3 +145,25 @@ func TestTrunkState(t *testing.T) {
 		}
 	}
 }
+
+// A trunk that isn't meant to register is ready without it.
+func TestGatewayStatus(t *testing.T) {
+	const noreg, reged = "State   \tNOREG\nStatus  \tUP\n", "State   \tREGED\nStatus  \tUP\n"
+	for _, c := range []struct {
+		enabled, register bool
+		out, want         string
+	}{
+		{true, false, noreg, "up"},
+		{true, true, noreg, "down"},
+		{true, true, reged, "registered"},
+		{true, true, "State   \tTRYING\nStatus  \tDOWN\n", "connecting"},
+		{true, false, "State   \tNOREG\nStatus  \tDOWN (ping)\n", "down"},
+		{true, false, "Invalid Gateway!\n", "not_loaded"},
+		{true, false, "", "unknown"},
+		{false, true, reged, "off"},
+	} {
+		if got := gatewayStatus(&models.Gateway{Enabled: c.enabled, Register: c.register}, c.out); got != c.want {
+			t.Errorf("enabled %v, register %v, %q: %s, want %s", c.enabled, c.register, c.out, got, c.want)
+		}
+	}
+}

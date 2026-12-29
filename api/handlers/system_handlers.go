@@ -842,7 +842,6 @@ func (h *Handler) DeleteGateway(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"message": "Gateway deleted successfully"})
 }
 
-// GetGatewayStatus returns live gateway status from FreeSWITCH
 // RestartGateway drops a gateway's registration and calls, then loads it
 // again from the current settings: killgw, then a rescan of its profile.
 func (h *Handler) RestartGateway(c *fiber.Ctx) error {
@@ -867,79 +866,54 @@ func (h *Handler) RestartGateway(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"message": "Gateway restarting", "data": fiber.Map{"gateway": ref.Name, "profile": ref.Profile}})
 }
 
+// GetGatewayStatus returns each gateway's live status from FreeSWITCH, by name.
 func (h *Handler) GetGatewayStatus(c *fiber.Ctx) error {
-	// Get all gateways from the database
 	var gateways []models.Gateway
 	if err := h.DB.Find(&gateways).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve gateways"})
 	}
 
-	if !fsConnected(h) {
-		// Return basic status from database if ESL not available
-		statusMap := make(map[string]interface{})
-		for _, gw := range gateways {
-			statusMap[gw.GatewayName] = map[string]interface{}{
-				"state":   "UNKNOWN",
-				"enabled": gw.Enabled,
-			}
-		}
-		return c.JSON(fiber.Map{"data": statusMap, "esl_connected": false})
-	}
-
-	// Query FreeSWITCH for real-time gateway status
+	connected := fsConnected(h)
 	statusMap := make(map[string]interface{})
-	for _, gw := range gateways {
+	for i := range gateways {
+		gw := &gateways[i]
 		problem, _ := h.Trunks.Problem(gw.ID)
-		gwResult := map[string]interface{}{
-			"state":     "UNKNOWN",
-			"enabled":   gw.Enabled,
-			"register":  gw.Register,
-			"addresses": h.Trunks.Addresses(gw.ID), // where calls are let in from
-			"problem":   problem,
+		out := ""
+		if connected && validSofiaName("gateway", gw.GatewayName) == nil {
+			out, _ = fsAPIFunc(h, "sofia status gateway "+gw.GatewayName)
 		}
-
-		if h.ESLManager != nil && h.ESLManager.IsConnected() {
-			result, err := h.ESLManager.API(fmt.Sprintf("sofia status gateway %s", gw.GatewayName))
-			if err == nil && !strings.Contains(result, "-ERR") {
-				// Parse state from output
-				for _, line := range strings.Split(result, "\n") {
-					line = strings.TrimSpace(line)
-					if strings.HasPrefix(line, "State") {
-						parts := strings.Fields(line)
-						if len(parts) >= 2 {
-							gwResult["state"] = parts[len(parts)-1]
-						}
-					}
-					if strings.HasPrefix(line, "Status") {
-						parts := strings.Fields(line)
-						if len(parts) >= 2 {
-							gwResult["status_detail"] = strings.Join(parts[1:], " ")
-						}
-					}
-					if strings.HasPrefix(line, "Ping-Time") {
-						parts := strings.Fields(line)
-						if len(parts) >= 2 {
-							gwResult["ping_time"] = parts[len(parts)-1]
-						}
-					}
-				}
-			}
-		} else {
-			// Fallback to DB-based heuristic
-			if !gw.Enabled {
-				gwResult["state"] = "DISABLED"
-			} else if gw.Register {
-				gwResult["state"] = "TRYING"
-			} else {
-				gwResult["state"] = "ACTIVE"
-			}
+		field := trunkFields(out)
+		state := field["State"]
+		if state == "" {
+			state = "UNKNOWN"
 		}
-
-		statusMap[gw.GatewayName] = gwResult
+		statusMap[gw.GatewayName] = fiber.Map{
+			"status":        gatewayStatus(gw, out),
+			"state":         state, // the switch's own word for it
+			"status_detail": field["Status"],
+			"enabled":       gw.Enabled,
+			"register":      gw.Register,
+			"addresses":     h.Trunks.Addresses(gw.ID), // where calls are let in from
+			"problem":       problem,
+		}
 	}
+	return c.JSON(fiber.Map{"data": statusMap, "esl_connected": connected})
+}
 
-	eslConnected := h.ESLManager != nil && h.ESLManager.IsConnected()
-	return c.JSON(fiber.Map{"data": statusMap, "esl_connected": eslConnected})
+// gatewayStatus puts the switch's answer about a gateway in one word: up,
+// registered, connecting, down, off, not_loaded or unknown.
+func gatewayStatus(gw *models.Gateway, out string) string {
+	if !gw.Enabled {
+		return "off"
+	}
+	if strings.Contains(out, "Invalid Gateway") {
+		return "not_loaded"
+	}
+	status := trunkState(out)
+	if status == "up" && gw.Register {
+		return "down" // it should be registered and isn't
+	}
+	return status
 }
 
 // =====================

@@ -235,14 +235,20 @@ func (h *Handler) trunkView(g *models.Gateway, allowed bool, rules []string) ten
 	return v
 }
 
-// trunkState reads the switch's answer about a trunk.
-func trunkState(out string) string {
+// trunkFields reads the switch's answer about a trunk.
+func trunkFields(out string) map[string]string {
 	field := map[string]string{}
 	for _, line := range strings.Split(out, "\n") {
 		if name, value, ok := strings.Cut(line, "\t"); ok {
 			field[strings.TrimSpace(name)] = strings.TrimSpace(value)
 		}
 	}
+	return field
+}
+
+// trunkState puts the switch's answer about a trunk in one word.
+func trunkState(out string) string {
+	field := trunkFields(out)
 	switch {
 	case field["State"] == "":
 		return "unknown"
