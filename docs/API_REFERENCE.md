@@ -332,6 +332,7 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | CRUD | `/api/system/messaging-providers[/:id]` | Messaging provider management |
 | CRUD | `/api/system/messaging-numbers[/:id]` | Messaging number management |
 | CRUD | `/api/system/dialplans[/:id]` | Global dial plans |
+| PUT | `/api/system/dialplans/order` | Put them in order: `{"ids":[3,1,2]}`, all of them |
 | CRUD | `/api/system/acls[/:id]` | Access control lists |
 | CRUD | `/api/system/acls/:id/nodes[/:nodeId]` | ACL nodes/entries |
 | GET/POST | `/api/system/media/sounds` | System sound management |

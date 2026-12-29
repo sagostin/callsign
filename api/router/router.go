@@ -1203,6 +1203,7 @@ func (r *Router) Init() {
 	dialplans := system.Group("/dialplans")
 	dialplans.Get("/", r.Handler.ListGlobalDialplans)
 	dialplans.Post("/", r.Handler.CreateGlobalDialplan)
+	dialplans.Put("/order", r.Handler.ReorderGlobalDialplans) // Must be before /:id
 	dialplans.Get("/:id", r.Handler.GetGlobalDialplan)
 	dialplans.Put("/:id", r.Handler.UpdateGlobalDialplan)
 	dialplans.Delete("/:id", r.Handler.DeleteGlobalDialplan)

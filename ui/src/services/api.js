@@ -1056,6 +1056,7 @@ export const systemAPI = {
     createDialplan: (data) => api.post('/system/dialplans', data),
     updateDialplan: (id, data) => api.put(`/system/dialplans/${id}`, data),
     deleteDialplan: (id) => api.delete(`/system/dialplans/${id}`),
+    reorderDialplans: (ids) => api.put('/system/dialplans/order', { ids }),
 
     // Access Control Lists (ACLs)
     listACLs: () => api.get('/system/acls'),

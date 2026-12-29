@@ -135,7 +135,7 @@ ACLs restrict SIP traffic by IP address. Managed at **System → ACLs**. Each AC
 
 - **Messaging Providers**: Configure SMS/MMS gateways (Telnyx integration). System → Messaging.
 - **Messaging Numbers**: Assign phone numbers to messaging providers. System → Messaging → Numbers.
-- **Global Dial Plans**: System-wide dialplan overrides. System → Routing → Dial Plans.
+- **Global Dial Plans**: Your own rules for every tenant's calls (before anything else, or after the tenant's own), and for calls in to numbers no tenant has. System → Global Dial Plans.
 - **Sounds & Media**: Upload system-wide sound files, music on hold. System → Sounds.
 - **Firmware**: Update desk phones. System → Firmware Updates.
   1. Add the maker's file (unzipped) with its version and every model it's for. No phone gets it yet.

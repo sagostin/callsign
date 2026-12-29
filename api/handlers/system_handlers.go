@@ -2021,25 +2021,32 @@ func (h *Handler) DeleteMessagingNumber(c *fiber.Ctx) error {
 func (h *Handler) ListGlobalDialplans(c *fiber.Ctx) error {
 	var dialplans []models.Dialplan
 	// Only get global dialplans (tenant_id is null)
-	if err := h.DB.Where("tenant_id IS NULL").Preload("Details").Order("dialplan_order ASC").Find(&dialplans).Error; err != nil {
+	if err := h.DB.Where("tenant_id IS NULL").Preload("Details", detailsInOrder).Order("dialplan_order ASC, id ASC").Find(&dialplans).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve dial plans"})
 	}
 	return c.JSON(fiber.Map{"data": dialplans})
 }
 
+// anyTenant is the context of the provider's plans that run in every
+// tenant's calls, after the tenant's own numbers and rules.
+const anyTenant = "${domain_name}"
+
 func (h *Handler) CreateGlobalDialplan(c *fiber.Ctx) error {
-	var dialplan models.Dialplan
+	dialplan := models.Dialplan{Enabled: true}
 	if err := c.BodyParser(&dialplan); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
-
-	// Ensure it's a global dialplan
-	dialplan.TenantID = nil
-
-	if err := h.DB.Create(&dialplan).Error; err != nil {
+	dialplan.ID, dialplan.TenantID = 0, nil
+	for i := range dialplan.Details {
+		dialplan.Details[i].ID = 0
+	}
+	if err := checkDialPlan(&dialplan, dialplan.Details, "", anyTenant, true); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err := createDialPlan(h.DB, &dialplan); err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create dial plan"})
 	}
-
+	h.reloadXML()
 	return c.Status(http.StatusCreated).JSON(dialplan)
 }
 
@@ -2050,7 +2057,7 @@ func (h *Handler) GetGlobalDialplan(c *fiber.Ctx) error {
 	}
 
 	var dialplan models.Dialplan
-	if err := h.DB.Where("tenant_id IS NULL").Preload("Details").First(&dialplan, id).Error; err != nil {
+	if err := h.DB.Where("tenant_id IS NULL").Preload("Details", detailsInOrder).First(&dialplan, id).Error; err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Dial plan not found"})
 	}
 
@@ -2068,49 +2075,79 @@ func (h *Handler) UpdateGlobalDialplan(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Dial plan not found"})
 	}
 
-	var input models.Dialplan
-	if err := c.BodyParser(&input); err != nil {
+	// What isn't sent stays as it is: the page's switch sends only "enabled".
+	origXML := dialplan.DialplanXML
+	if err := bindRecord(c, &dialplan); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
+	dialplan.TenantID = nil
+	details, err := bodyDetails(c)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+	if err := checkDialPlan(&dialplan, details, origXML, anyTenant, false); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err := updateDialPlan(h.DB, &dialplan, details); err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update dial plan"})
+	}
+	h.DB.Preload("Details", detailsInOrder).First(&dialplan, id)
+	h.reloadXML()
+	return c.JSON(dialplan)
+}
 
-	err = h.DB.Transaction(func(tx *gorm.DB) error {
-		input.ID = uint(id)
-		input.UUID = dialplan.UUID
-		input.TenantID = nil // Keep as global dialplan
+func detailsInOrder(db *gorm.DB) *gorm.DB {
+	return db.Order("detail_group ASC, detail_order ASC, id ASC")
+}
 
-		// Update dialplan fields only, skip associations to prevent auto-save duplication
-		if err := tx.Omit("Details").Save(&input).Error; err != nil {
+// ReorderGlobalDialplans puts the provider's plans in the order of the ids
+// sent, which must be all of them. They share out the order numbers they
+// had, so they stay where they were among the tenants' own plans.
+func (h *Handler) ReorderGlobalDialplans(c *fiber.Ctx) error {
+	var body struct {
+		IDs []uint `json:"ids"`
+	}
+	if err := c.BodyParser(&body); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+	changed := errors.New("The list has changed. Load it again")
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		var plans []models.Dialplan
+		if err := tx.Where("tenant_id IS NULL").Order("dialplan_order ASC, id ASC").Find(&plans).Error; err != nil {
 			return err
 		}
-
-		// Replace details if provided (delete old + create new)
-		if input.Details != nil {
-			if err := tx.Where("dialplan_uuid = ?", dialplan.UUID).Delete(&models.DialplanDetail{}).Error; err != nil {
+		known := map[uint]bool{}
+		for _, p := range plans {
+			known[p.ID] = true
+		}
+		if len(body.IDs) != len(plans) {
+			return changed
+		}
+		last := 0
+		for i, id := range body.IDs {
+			if !known[id] {
+				return changed
+			}
+			delete(known, id)
+			n := plans[i].DialplanOrder
+			if i > 0 && n <= last {
+				n = last + 1
+			}
+			last = n
+			if err := tx.Model(&models.Dialplan{}).Where("id = ?", id).Update("dialplan_order", n).Error; err != nil {
 				return err
 			}
-			if len(input.Details) > 0 {
-				for i := range input.Details {
-					input.Details[i].DialplanUUID = dialplan.UUID
-					input.Details[i].ID = 0 // Force create
-				}
-				if err := tx.Create(&input.Details).Error; err != nil {
-					return err
-				}
-			}
 		}
-
-		dialplan = input
 		return nil
 	})
-
-	if err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update dial plan: " + err.Error()})
+	if errors.Is(err, changed) {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": err.Error()})
 	}
-
-	// Reload FreeSWITCH so updated dialplan is active
+	if err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save the order"})
+	}
 	h.reloadXML()
-
-	return c.JSON(dialplan)
+	return h.ListGlobalDialplans(c)
 }
 
 func (h *Handler) DeleteGlobalDialplan(c *fiber.Ctx) error {
@@ -2130,6 +2167,7 @@ func (h *Handler) DeleteGlobalDialplan(c *fiber.Ctx) error {
 	if err := h.DB.Delete(&dialplan).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete dial plan"})
 	}
+	h.reloadXML()
 
 	c.Status(http.StatusNoContent)
 	return nil
