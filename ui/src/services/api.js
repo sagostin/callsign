@@ -704,6 +704,14 @@ const numberLists = (base) => ({
 export const numberListsAPI = numberLists('/number-lists')
 export const systemNumberListsAPI = numberLists('/system/number-lists')
 
+// Trunks a tenant adds itself
+export const tenantTrunksAPI = {
+    list: () => api.get('/trunks'),
+    create: (data) => api.post('/trunks', data),
+    update: (id, data) => api.put(`/trunks/${id}`, data),
+    delete: (id) => api.delete(`/trunks/${id}`),
+}
+
 export const accountCodesAPI = {
     list: () => api.get('/account-codes'),
     create: (data) => api.post('/account-codes', data),

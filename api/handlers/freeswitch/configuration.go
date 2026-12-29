@@ -2,10 +2,12 @@ package freeswitch
 
 import (
 	"callsign/models"
+	"callsign/services/trunks"
 	"callsign/services/xmlcache"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	log "github.com/sirupsen/logrus"
@@ -150,6 +152,19 @@ func (h *FSHandler) buildACLConfig() string {
 	var acls []models.ACL
 	h.DB.Where("enabled = ?", true).Preload("Nodes", "enabled = ?", true).Find(&acls)
 
+	// Tenants' own trunks are let in, each for its tenant's numbers only
+	// (wrongTenant).
+	tenantTrunks := func() {
+		for _, p := range h.Trunks.Allowed() {
+			b.WriteString(fmt.Sprintf("          <node type=\"allow\" cidr=\"%s\"/>\n", p))
+		}
+	}
+	if len(h.Trunks.Allowed()) > 0 && !slices.ContainsFunc(acls, func(a models.ACL) bool { return a.Name == trunks.ProvidersACL }) {
+		b.WriteString(`        <list name="` + trunks.ProvidersACL + `" default="deny">` + "\n")
+		tenantTrunks()
+		b.WriteString("        </list>\n")
+	}
+
 	for _, acl := range acls {
 		defaultAction := acl.Default
 		if defaultAction == "" {
@@ -184,6 +199,10 @@ func (h *FSHandler) buildACLConfig() string {
 					b.WriteString("\n")
 				}
 			}
+		}
+
+		if acl.Name == trunks.ProvidersACL {
+			tenantTrunks()
 		}
 
 		b.WriteString(`        </list>`)

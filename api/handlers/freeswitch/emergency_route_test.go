@@ -11,7 +11,7 @@ import (
 func TestEmergencyRouteInDialplan(t *testing.T) {
 	h, tenant := newDialplanTestHandler(t)
 	db := h.DB
-	if err := db.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.RoutingGrant{}, &models.EmergencyRoute{}, &models.Location{}, &models.EmergencyCall{}, &models.Bridge{}); err != nil {
+	if err := db.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{}, &models.EmergencyRoute{}, &models.Location{}, &models.EmergencyCall{}, &models.Bridge{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range []string{"main", "site"} {

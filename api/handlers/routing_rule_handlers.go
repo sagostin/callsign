@@ -57,9 +57,14 @@ func (h *Handler) routeChoices(tenantID uint) (trunks, rules []routeChoice, err 
 	if err := h.DB.Where("tenant_id IS NULL").Order(`"order" ASC, id ASC`).Find(&globals).Error; err != nil {
 		return nil, nil, err
 	}
+	limit, err := models.OwnTrunkLimit(h.DB, tenantID)
+	if err != nil {
+		return nil, nil, err
+	}
 	trunks, rules = []routeChoice{}, []routeChoice{}
 	for _, g := range gws {
 		own := g.TenantID != nil
+		g.Enabled = g.Enabled && (!g.ByTenant || limit > 0)
 		trunks = append(trunks, routeChoice{ID: g.ID, Name: g.GatewayName, Description: g.Description, Enabled: g.Enabled, Owned: own, Allowed: own || okTrunks[g.ID]})
 	}
 	for _, r := range globals {
@@ -436,7 +441,12 @@ func (h *Handler) GetTenantRouting(c *fiber.Ctx) error {
 	}
 	var used []models.DefaultOutboundRoute
 	tenantRules(h.DB, id).Find(&used)
-	return c.JSON(fiber.Map{"data": fiber.Map{"trunks": trunks, "global_routes": rules, "lists": lists, "rules": len(used)}})
+	limit, err := models.OwnTrunkLimit(h.DB, id)
+	var added int64
+	if err = errors.Join(err, h.DB.Model(&models.Gateway{}).Where("tenant_id = ? AND by_tenant = ?", id, true).Count(&added).Error); err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't load the trunks and routes"})
+	}
+	return c.JSON(fiber.Map{"data": fiber.Map{"trunks": trunks, "global_routes": rules, "lists": lists, "rules": len(used), "own_trunks": limit, "trunks_added": added, "max_own_trunks": models.MaxOwnTrunks}})
 }
 
 func (h *Handler) routingTenant(c *fiber.Ctx) (uint, bool) {
@@ -458,6 +468,7 @@ func (h *Handler) SetTenantRouting(c *fiber.Ctx) error {
 		Trunks       *[]uint `json:"trunks"`
 		GlobalRoutes *[]uint `json:"global_routes"`
 		Lists        *[]uint `json:"lists"` // left as they are when missing
+		OwnTrunks    *int    `json:"own_trunks"`
 	}
 	if err := c.BodyParser(&in); err != nil || in.Trunks == nil || in.GlobalRoutes == nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Send the trunks and the global routes to allow"})
@@ -472,6 +483,15 @@ func (h *Handler) SetTenantRouting(c *fiber.Ctx) error {
 	kinds := []string{models.GrantTrunk, models.GrantRule}
 	if in.Lists != nil {
 		sets, kinds = append(sets, choice{models.GrantList, *in.Lists, &models.NumberList{}}), append(kinds, models.GrantList)
+	}
+	if in.OwnTrunks != nil {
+		if *in.OwnTrunks < 0 || *in.OwnTrunks > models.MaxOwnTrunks {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": fmt.Sprintf("A tenant can have up to %d trunks of its own", models.MaxOwnTrunks)})
+		}
+		kinds = append(kinds, models.GrantOwnTrunks)
+		if *in.OwnTrunks > 0 {
+			grants = append(grants, models.RoutingGrant{TenantID: id, Kind: models.GrantOwnTrunks, TargetID: uint(*in.OwnTrunks)})
+		}
 	}
 	for _, set := range sets {
 		seen := map[uint]bool{}
@@ -498,6 +518,6 @@ func (h *Handler) SetTenantRouting(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't save what the tenant may use"})
 	}
-	h.flushXMLCache()
+	h.trunksChanged()
 	return h.GetTenantRouting(c)
 }

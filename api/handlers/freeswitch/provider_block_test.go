@@ -22,7 +22,7 @@ func TestProviderBlocksStopEveryTenantsCalls(t *testing.T) {
 	if pool, err := h.DB.DB(); err == nil {
 		pool.SetMaxOpenConns(1)
 	}
-	if err := h.DB.AutoMigrate(&models.ProviderBlock{}, &models.EmergencyCall{}, &models.Gateway{}, &models.RoutingGrant{}, &models.DefaultOutboundRoute{},
+	if err := h.DB.AutoMigrate(&models.ProviderBlock{}, &models.EmergencyCall{}, &models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{}, &models.DefaultOutboundRoute{},
 		&models.EmergencyRoute{}, &models.Dialplan{}, &models.DialplanDetail{}, &models.FeatureCode{}, &models.SpeedDialGroup{}, &models.PageGroup{},
 		&models.Bridge{}, &models.Location{}, &models.CallEvent{}, &models.CallRecord{}); err != nil {
 		t.Fatal(err)

@@ -430,6 +430,9 @@ func main() {
 		r.Handler.MsgManager.Email = emailService // inbound texts to email
 	}
 	r.Handler.SetSentry(sentry)
+	if sentry != nil {
+		sentry.SetTenantTrunk(r.Handler.Trunks.OnlyTenants)
+	}
 
 	// Wire the conference service into its handler
 	r.SetConferenceService(confService)
@@ -493,6 +496,8 @@ func main() {
 		}}).Run(stopMail)
 	// Callers who asked their queue to ring them back.
 	go queuecallback.New(db, eslManager).Run(stopMail)
+	// Tenants' own trunks: their addresses, and the switch having them.
+	go r.Handler.Trunks.Run(stopMail)
 	// Number lists that come from an address.
 	go (&numberlists.Worker{DB: db, Changed: r.Handler.RoutingChanged}).Run(stopMail)
 	go switchLog.Run(stopMail)

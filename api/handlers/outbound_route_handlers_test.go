@@ -11,7 +11,7 @@ import (
 
 func TestSystemOutboundRoutes(t *testing.T) {
 	db, app := newIVRFixture(t)
-	if err := db.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}); err != nil {
+	if err := db.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{}); err != nil {
 		t.Fatal(err)
 	}
 	h := &Handler{DB: db}

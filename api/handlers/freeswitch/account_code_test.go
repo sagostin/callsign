@@ -11,7 +11,7 @@ import (
 func TestAccountCodeInDialplan(t *testing.T) {
 	h, tenant := newDialplanTestHandler(t)
 	db := h.DB
-	if err := db.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.RoutingGrant{}, &models.AccountCode{}, &models.AccountCodeCheck{}, &models.Connector{}); err != nil {
+	if err := db.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{}, &models.AccountCode{}, &models.AccountCodeCheck{}, &models.Connector{}); err != nil {
 		t.Fatal(err)
 	}
 	gw := models.Gateway{GatewayName: "carrier", Enabled: true}

@@ -9,7 +9,7 @@ import (
 
 func TestEmergencyRouteAPI(t *testing.T) {
 	db, app := newIVRFixture(t)
-	if err := db.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.RoutingGrant{}, &models.EmergencyRoute{}, &models.CallBlock{},
+	if err := db.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{}, &models.EmergencyRoute{}, &models.CallBlock{},
 		&models.CallFlow{}, &models.Conference{}, &models.Bridge{}, &models.TimeCondition{}, &models.RingGroup{}, &models.Queue{}, &models.Location{}, &models.SystemNumber{}); err != nil {
 		t.Fatal(err)
 	}

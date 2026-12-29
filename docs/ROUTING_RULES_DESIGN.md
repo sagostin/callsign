@@ -2,7 +2,7 @@
 
 One ordered table decides how a call leaves: match a number, change it, send it somewhere, and say who may use it. There is a global table (the provider's) and one per tenant. It replaces having carrier routes, tenant routes and outbound dial plans side by side.
 
-**Status, 2026-12-29:** steps 1 to 4 are built. Step 5 is the plan.
+**Status, 2026-12-29:** all five steps are built.
 
 ## A rule
 
@@ -18,7 +18,7 @@ One ordered table decides how a call leaves: match a number, change it, send it 
 | | the trunks a number list names for the number | ✔ |
 | | a named global rule, "refuse" | ✔ (tenant rules) |
 | | a destination inside the tenant | ✔ (tenant rules) |
-| | the tenant's own trunk | step 5 |
+| | the tenant's own trunk | ✔ |
 | **Who may use it** | call class (premium, …) | ✔ |
 | | tags | ✔ (tenant rules) |
 | | an account code | ✔ |
@@ -168,13 +168,28 @@ The answer is a 2xx with at least `valid`, in the first 1 KB:
 - A code on the list that is off, expired or for something else isn't sent.
 - The delivery log keeps each check without the code. A check can't be sent again from there.
 
+## Tenants' own trunks
+
+A tenant can connect a carrier itself (Own Trunks) once the provider sets how many it may have (Tenants → Call Routing). Its rules can then send calls there. The provider's trunks that it gave to one tenant are something else: the provider still looks after those, and they work as before.
+
+A tenant's trunk is an address the tenant chose, so it gets no more than that tenant should have:
+
+- **Calls out** go there only by that tenant's rules. Emergency routes and carrier routes can't use it: the tenant could change it at any time.
+- **Calls in** reach only that tenant's numbers, which the provider hands out as before. The trunk's address, and others the tenant lists (up to /24), are added to the `providers` access list, and every call from them is checked against the numbers of the tenants whose trunks are there. The trunk a call says it's for can narrow this further but never widen it, since the caller writes it. An address on the provider's own `providers` list keeps reaching every number, whoever else names it, and one the provider denies there stays out.
+- **The attack protection** treats it like anyone else: wrong passwords from it lead to a ban, and the page shows when that happened. Only calls to numbers that aren't here don't count, as they can't reach anything.
+- **Its settings** are limited: the profile, context and extension are fixed, the address can't be private or reserved, no field may use the switch's variables, and a saved password isn't sent to a new address.
+
+Names are shared by the whole server, since the switch knows trunks by name alone, so a name in use is refused, and an imported tenant's trunk gets a number after its name when needed.
+
+Every minute, and on each change, the server looks the addresses up again and makes the switch match (`services/trunks`). Taking the allowance away, or turning the tenant off, unloads its trunks and rules pass them over; giving it back loads them again. Lowering the number only stops new ones. The allowance isn't part of a tenant's export, so on a new server its trunks are off until allowed.
+
 ## Who controls what
 
 | Provider | Tenant admin |
 |---|---|
 | Global rules, their order and restrictions | Their own rules and order |
 | Its number lists, and which trunks, named rules and lists each tenant may pick | Picks among those |
-| Whether a tenant may add its own trunks (off by default) | Adds them, once allowed |
+| How many trunks of its own a tenant may add (none by default) | Adds them, once allowed |
 | | Its own number lists, codes, tags, the outside system that checks codes |
 
 ## Steps
@@ -183,4 +198,4 @@ The answer is a 2xx with at least `valid`, in the first 1 KB:
 2. ✔ Tenant rules: a page with an orderable table, and which trunks and named global rules each tenant may use. A "try a number" box that shows the rule it takes and why. A trunk that belongs to a tenant is usable only by that tenant.
 3. ✔ Tags on rules, caller and schedule conditions, caller ID per rule, and sending a call to a destination inside the tenant.
 4. ✔ Codes: the prompt, the tenant's list, account codes on call records, and the outside check.
-5. Tenants' own trunks. Every trunk's address is trusted by the attack protection for the whole server today; a tenant's must not be. Then calls in on those trunks, for numbers the provider has approved.
+5. ✔ Tenants' own trunks, for calls out by the tenant's rules and in to its own numbers.

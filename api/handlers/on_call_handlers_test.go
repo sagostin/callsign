@@ -9,7 +9,7 @@ import (
 
 func TestOnCallList(t *testing.T) {
 	db := newTestDB(t, &models.Tenant{}, &models.TenantProfile{}, &models.ModuleState{}, &models.VoicemailBox{}, &models.Extension{},
-		&models.Destination{}, &models.Gateway{}, &models.DefaultOutboundRoute{}, &models.CallBlock{}, &models.OnCallList{}, &models.OnCallAlert{})
+		&models.Destination{}, &models.Gateway{}, &models.RoutingGrant{}, &models.DefaultOutboundRoute{}, &models.CallBlock{}, &models.OnCallList{}, &models.OnCallAlert{})
 	db.Create(&models.Tenant{ID: 61, Name: "A", Domain: "a61.test", Enabled: true})
 	db.Create(&models.VoicemailBox{TenantID: 61, Extension: "9000"})
 	db.Create(&models.VoicemailBox{TenantID: 62, Extension: "9100"})

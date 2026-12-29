@@ -117,7 +117,7 @@ func emergencyRules(db *gorm.DB, tenantID uint, trunks map[uint]Gateway) []Routi
 			rule.Emergency = &EmergencyScope{LocationID: loc.ID, Default: loc.IsDefault}
 		}
 		for _, id := range r.GatewayIDs {
-			if g, ok := trunks[id]; ok {
+			if g, ok := trunks[id]; ok && !g.ByTenant {
 				rule.Gateways = append(rule.Gateways, g)
 			}
 		}

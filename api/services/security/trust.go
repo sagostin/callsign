@@ -14,8 +14,8 @@ import (
 )
 
 // Trust decides which source IPs must never be banned: configured whitelist
-// entries, loopback, allow entries in the FreeSWITCH ACLs, SIP trunk
-// (gateway) hosts, and IPs with a current successful registration. The last
+// entries, loopback, allow entries in the FreeSWITCH ACLs, the provider's
+// SIP trunk (gateway) hosts, and IPs with a current successful registration. The last
 // one keeps a single phone with a wrong password from locking out every
 // device behind the same office NAT.
 type Trust struct {
@@ -136,7 +136,8 @@ func (t *Trust) Refresh() {
 		}
 
 		var gateways []models.Gateway
-		if err := t.db.Where("enabled = ?", true).Find(&gateways).Error; err != nil {
+		// Not the ones tenants add: naming a host mustn't stop bans on it.
+		if err := t.db.Where("enabled = ? AND by_tenant = ?", true, false).Find(&gateways).Error; err != nil {
 			log.Warnf("Sentry: loading gateways: %v", err)
 		}
 		for _, g := range gateways {

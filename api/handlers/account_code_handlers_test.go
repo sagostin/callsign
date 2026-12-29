@@ -14,7 +14,7 @@ import (
 
 func TestAccountCodes(t *testing.T) {
 	db, app := newIVRFixture(t)
-	if err := db.AutoMigrate(&models.AccountCode{}, &models.AccountCodeCheck{}, &models.Connector{}, &models.DefaultOutboundRoute{}, &models.Gateway{}, &models.RoutingGrant{}, &models.EmergencyRoute{},
+	if err := db.AutoMigrate(&models.AccountCode{}, &models.AccountCodeCheck{}, &models.Connector{}, &models.DefaultOutboundRoute{}, &models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{}, &models.EmergencyRoute{},
 		&models.Extension{}, &models.ClassOfService{}); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestAccountCodeCheck(t *testing.T) {
 	egress.SetAllowedCIDRs([]string{"127.0.0.0/8"})
 	t.Cleanup(func() { egress.SetAllowedCIDRs(nil) })
 	db, app := newIVRFixture(t)
-	if err := db.AutoMigrate(&models.AccountCode{}, &models.AccountCodeCheck{}, &models.Connector{}, &models.DefaultOutboundRoute{}, &models.Gateway{}, &models.RoutingGrant{}, &models.EmergencyRoute{},
+	if err := db.AutoMigrate(&models.AccountCode{}, &models.AccountCodeCheck{}, &models.Connector{}, &models.DefaultOutboundRoute{}, &models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{}, &models.EmergencyRoute{},
 		&models.Extension{}, &models.ClassOfService{}, &models.EventOutbox{}, &models.EventDelivery{}, &models.EventSubscription{}, &models.FeatureCode{}); err != nil {
 		t.Fatal(err)
 	}

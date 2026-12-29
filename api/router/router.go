@@ -8,6 +8,7 @@ import (
 	"callsign/models"
 	"callsign/services/esl/modules/conference"
 	"callsign/services/messaging"
+	"callsign/services/trunks"
 	"callsign/services/websocket"
 	"callsign/services/xmlcache"
 	"crypto/subtle"
@@ -64,6 +65,8 @@ func NewRouter(db *gorm.DB, cfg *config.Config) *Router {
 	// request from FreeSWITCH then gets fresh data from the database.
 	fsHandler := freeswitch.NewFSHandler(db, cfg)
 	h.SetXMLCache(fsHandler.Cache)
+	h.Trunks = trunks.New(db, h.SwitchCommand, fsHandler.Cache.Flush)
+	fsHandler.Trunks = h.Trunks
 	models.FlushDirectory = func(domain string, users []string) {
 		for _, u := range users {
 			fsHandler.Cache.Delete(xmlcache.DirectoryKey(domain, u))
@@ -959,6 +962,13 @@ func (r *Router) Init() {
 	rules.Put("/:id", r.Handler.UpdateRoutingRuleOfTenant)
 	rules.Put("/:id/enabled", r.Handler.SwitchRoutingRuleOfTenant)
 	rules.Delete("/:id", r.Handler.DeleteRoutingRuleOfTenant)
+
+	// Trunks the tenant adds itself, when its provider allows it
+	tenantTrunks := tenantAdmin.Group("/trunks")
+	tenantTrunks.Get("/", r.Handler.ListTenantTrunks)
+	tenantTrunks.Post("/", r.Handler.CreateTenantTrunk)
+	tenantTrunks.Put("/:id", r.Handler.UpdateTenantTrunk)
+	tenantTrunks.Delete("/:id", r.Handler.DeleteTenantTrunk)
 
 	// Lists of numbers that rules match
 	numberLists := tenantAdmin.Group("/number-lists")

@@ -96,7 +96,7 @@ func setup(t *testing.T) *fixture {
 	sql, _ := db.DB()
 	sql.SetMaxOpenConns(1)
 	if err := db.AutoMigrate(&models.TenantProfile{}, &models.Tenant{}, &models.ModuleState{}, &models.Extension{}, &models.Destination{},
-		&models.Gateway{}, &models.DefaultOutboundRoute{}, &models.CallBlock{}, &models.CallEvent{}, &models.Queue{}, &models.QueueCallback{}); err != nil {
+		&models.Gateway{}, &models.RoutingGrant{}, &models.DefaultOutboundRoute{}, &models.CallBlock{}, &models.CallEvent{}, &models.Queue{}, &models.QueueCallback{}); err != nil {
 		t.Fatal(err)
 	}
 	gw2 := uint(2)

@@ -19,6 +19,11 @@
         </label>
       </fieldset>
       <fieldset>
+        <legend>Trunks of its own</legend>
+        <p class="text-muted text-sm">Its admins can connect carriers themselves. Such a trunk carries only this tenant's calls: incoming ones reach just the numbers you gave it, and emergency calls stay on your routes. At 0, the ones it added stop working.</p>
+        <label class="tr-own">Up to <input v-model.number="ownTrunks" type="number" min="0" :max="maxOwn" :disabled="saving" @change="save" /> trunks<span class="text-muted">{{ added ? ` (it has ${added})` : '' }}</span></label>
+      </fieldset>
+      <fieldset>
         <legend>Carrier routes</legend>
         <p class="text-muted text-sm">The tenant can send calls to a route by name. The route keeps its own numbers, changes and call class.</p>
         <p v-if="!routes.length" class="text-sm">There are no carrier routes yet.</p>
@@ -50,6 +55,9 @@ const trunks = ref([])
 const routes = ref([])
 const lists = ref([])
 const rules = ref(0)
+const ownTrunks = ref(0)
+const maxOwn = ref(50)
+const added = ref(0)
 const picked = ref({ trunks: [], routes: [], lists: [] })
 const loading = ref(true)
 const loadError = ref('')
@@ -62,6 +70,9 @@ const show = (res) => {
   routes.value = d.global_routes || []
   lists.value = d.lists || []
   rules.value = d.rules || 0
+  ownTrunks.value = d.own_trunks || 0
+  maxOwn.value = d.max_own_trunks || 50
+  added.value = d.trunks_added || 0
   const ids = (list) => list.filter((x) => x.allowed).map((x) => x.id)
   picked.value = { trunks: ids(trunks.value), routes: ids(routes.value), lists: ids(lists.value) }
 }
@@ -86,6 +97,7 @@ const save = async () => {
       trunks: picked.value.trunks.filter((id) => !owned.has(id)),
       global_routes: picked.value.routes,
       lists: picked.value.lists,
+      own_trunks: Number(ownTrunks.value) || 0,
     }))
     toast?.success('Call routing saved')
   } catch (e) {
@@ -103,6 +115,8 @@ fieldset { border: 1px solid var(--border-color); border-radius: 8px; padding: 1
 legend { font-size: 14px; font-weight: 600; padding: 0 6px; }
 fieldset p { margin: 0 0 8px; max-width: 72ch; }
 .tr-check { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 14px; }
+.tr-own { font-size: 14px; }
+.tr-own input { width: 64px; margin: 0 4px; padding: 5px 8px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 14px; }
 .tr-error { color: #b91c1c; font-size: 13px; }
 .btn-link { background: none; border: none; color: var(--primary-color); font-size: 13px; cursor: pointer; }
 </style>

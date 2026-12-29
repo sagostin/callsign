@@ -10,7 +10,7 @@ import (
 func TestRouteConditionsInDialplan(t *testing.T) {
 	h, tenant := newDialplanTestHandler(t)
 	db := h.DB
-	if err := db.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.RoutingGrant{}, &models.RingGroup{}, &models.TimeCondition{}, &models.Destination{}); err != nil {
+	if err := db.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{}, &models.RingGroup{}, &models.TimeCondition{}, &models.Destination{}); err != nil {
 		t.Fatal(err)
 	}
 	gw := models.Gateway{GatewayName: "carrier", Enabled: true, TenantID: &tenant.ID}

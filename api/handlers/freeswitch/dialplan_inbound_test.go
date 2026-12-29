@@ -191,7 +191,7 @@ func TestModuleOffExtensionsUnavailable(t *testing.T) {
 
 func TestOutboundRouteRecording(t *testing.T) {
 	h, tenant := newDialplanTestHandler(t)
-	h.DB.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{})
+	h.DB.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{})
 	gw := models.Gateway{GatewayName: "carrier", Enabled: true}
 	h.DB.Create(&gw)
 	h.DB.Create(&models.DefaultOutboundRoute{Name: "us", GatewayID: gw.ID, DigitMin: 10, DigitMax: 11, Enabled: true})
@@ -420,7 +420,7 @@ func TestCallerRules(t *testing.T) {
 // A trunk that sends the caller's number in From must not on a *67 call.
 func TestHiddenNumberStaysOutOfFrom(t *testing.T) {
 	h, _ := newDialplanTestHandler(t)
-	h.DB.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{})
+	h.DB.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{})
 	from := models.Gateway{GatewayName: "infrom", Enabled: true, CallerIDInFrom: true}
 	plain := models.Gateway{GatewayName: "plain", Enabled: true}
 	h.DB.Create(&from)

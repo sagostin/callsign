@@ -16,7 +16,7 @@ func TestFalseBoolsSurviveInsert(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&Gateway{}, &SIPProfileSetting{}, &SIPProfileDomain{}, &SofiaGlobalSetting{}); err != nil {
+	if err := db.AutoMigrate(&Gateway{}, &Tenant{}, &RoutingGrant{}, &SIPProfileSetting{}, &SIPProfileDomain{}, &SofiaGlobalSetting{}); err != nil {
 		t.Fatal(err)
 	}
 

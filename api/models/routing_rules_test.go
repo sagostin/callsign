@@ -15,7 +15,7 @@ func routingDB(t *testing.T, country string, routes ...DefaultOutboundRoute) (*g
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&Tenant{}, &DefaultOutboundRoute{}, &Gateway{}, &CallBlock{}); err != nil {
+	if err := db.AutoMigrate(&Tenant{}, &DefaultOutboundRoute{}, &Gateway{}, &RoutingGrant{}, &CallBlock{}); err != nil {
 		t.Fatal(err)
 	}
 	tenant := Tenant{Name: "A", Domain: "a.test", Enabled: true, Settings: `{"country":"` + country + `"}`}

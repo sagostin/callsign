@@ -43,8 +43,8 @@ var scannerCauses = map[string]bool{
 }
 
 // HandleHangup counts unauthenticated inbound calls that found no route.
-// Calls from trunks are not counted because gateway hosts and ACL entries
-// are trusted.
+// Calls from trunks are not counted because the provider's gateway hosts and
+// ACL entries are trusted, and tenants' trunks are known (SetTenantTrunk).
 func (s *Sentry) HandleHangup(get Getter) {
 	if !s.cfg.CountUnrouted {
 		return
@@ -53,6 +53,9 @@ func (s *Sentry) HandleHangup(get Getter) {
 		return
 	}
 	if get("Variable_sip_authorized") == "true" {
+		return
+	}
+	if known := s.tenantTrunk.Load(); known != nil && (*known)(get("Variable_sip_network_ip")) {
 		return
 	}
 	s.RecordFailure(Failure{

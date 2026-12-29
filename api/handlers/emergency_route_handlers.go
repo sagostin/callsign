@@ -29,7 +29,7 @@ func (h *Handler) ListEmergencyRoutes(c *fiber.Ctx) error {
 	var locs []models.Location
 	if err := errors.Join(
 		h.DB.Order("CASE WHEN tenant_id IS NOT NULL THEN 2 WHEN country <> '' THEN 1 ELSE 0 END, country, tenant_id, location_id IS NOT NULL, id").Find(&routes).Error,
-		h.DB.Select("id", "gateway_name", "enabled", "tenant_id").Order("gateway_name").Find(&trunks).Error,
+		h.DB.Select("id", "gateway_name", "enabled", "tenant_id").Where("by_tenant = ?", false).Order("gateway_name").Find(&trunks).Error,
 		h.DB.Select("id", "name").Order("name").Find(&tenants).Error,
 		h.DB.Select("id", "name", "tenant_id").Order("name").Find(&locs).Error,
 	); err != nil {
@@ -151,11 +151,14 @@ func (h *Handler) SaveEmergencyRoute(c *fiber.Ctx) error {
 		}
 		seen[id] = true
 		var g models.Gateway
-		if id == 0 || h.DB.Select("id", "gateway_name", "tenant_id").First(&g, id).Error != nil {
+		if id == 0 || h.DB.Select("id", "gateway_name", "tenant_id", "by_tenant").First(&g, id).Error != nil {
 			return bad(http.StatusBadRequest, "That trunk doesn't exist")
 		}
 		if g.TenantID != nil && (route.TenantID == nil || *g.TenantID != *route.TenantID) {
 			return bad(http.StatusBadRequest, "%s belongs to one tenant, so other tenants' calls can't use it", g.GatewayName)
+		}
+		if g.ByTenant {
+			return bad(http.StatusBadRequest, "The tenant looks after %s and can change it at any time, so emergency calls can't go out on it", g.GatewayName)
 		}
 		route.GatewayIDs = append(route.GatewayIDs, id)
 	}

@@ -14,8 +14,8 @@ import (
 // matches the number, changes it and names the trunks to try. Every kind of
 // call goes through the same rules: calls dialled on a phone (the dialplan
 // asks for each one), and those CallSign places or forwards itself (faxes,
-// callbacks, broadcasts). docs/ROUTING_RULES_DESIGN.md has where this is
-// going: tenants' own trunks.
+// callbacks, broadcasts). docs/ROUTING_RULES_DESIGN.md has how
+// it fits together.
 
 // What a rule matches.
 const (
@@ -62,7 +62,7 @@ type RoutingGrant struct {
 	ID        uint      `json:"id" gorm:"primaryKey"`
 	CreatedAt time.Time `json:"created_at"`
 	TenantID  uint      `json:"tenant_id" gorm:"uniqueIndex:idx_routing_grant;not null"`
-	Kind      string    `json:"kind" gorm:"uniqueIndex:idx_routing_grant;size:16;not null"` // GrantTrunk, GrantRule, GrantList
+	Kind      string    `json:"kind" gorm:"uniqueIndex:idx_routing_grant;size:16;not null"` // GrantTrunk, GrantRule, GrantList, GrantOwnTrunks
 	TargetID  uint      `json:"target_id" gorm:"uniqueIndex:idx_routing_grant;not null"`
 }
 
@@ -147,7 +147,7 @@ func AllRoutingRules(db *gorm.DB, tenantID uint) ([]RoutingRule, error) {
 	}
 	// A trunk that belongs to a tenant carries only its calls.
 	var gateways []Gateway
-	if err := db.Where("enabled = ? AND (tenant_id IS NULL OR tenant_id = ?)", true, tenantID).Find(&gateways).Error; err != nil {
+	if err := LiveTrunks(db).Where("tenant_id IS NULL OR tenant_id = ?", tenantID).Find(&gateways).Error; err != nil {
 		return nil, fmt.Errorf("load gateways: %w", err)
 	}
 	byID := make(map[uint]Gateway, len(gateways))
