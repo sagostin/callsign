@@ -107,6 +107,7 @@ func (h *Handler) CreateLocation(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create location"})
 	}
 	h.flushTenantDirectory(location.TenantID) // E911 callback numbers
+	h.flushXMLCache()                         // emergency routes
 	return c.Status(http.StatusCreated).JSON(location)
 }
 
@@ -155,6 +156,7 @@ func (h *Handler) UpdateLocation(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update location"})
 	}
 	h.flushTenantDirectory(tenantID) // E911 callback numbers
+	h.flushXMLCache()                // emergency routes
 	return c.JSON(existing)
 }
 
@@ -175,6 +177,8 @@ func (h *Handler) DeleteLocation(c *fiber.Ctx) error {
 
 	// Its extensions go back to the default location.
 	h.DB.Model(&models.Extension{}).Where("tenant_id = ? AND location_id = ?", tenantID, id).Update("location_id", nil)
+	h.DB.Where("location_id = ?", id).Delete(&models.EmergencyRoute{})
 	h.flushTenantDirectory(middleware.GetTenantID(c)) // E911 callback numbers
+	h.flushXMLCache()                                 // emergency routes
 	return c.JSON(fiber.Map{"message": "Location deleted"})
 }

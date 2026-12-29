@@ -328,6 +328,7 @@ func (s *Service) bridgeOut(conn *esl.Call, ev *eventsocket.Event) {
 		Dialled:   models.DialledNumber(dest, ev.Get("Variable_"+models.DialledVar), ev.Get("Variable_"+models.DialledAsVar)),
 		TollAllow: ev.Get("Variable_toll_allow"),
 		Tags:      models.SplitTags(ev.Get("Variable_" + models.TagsVar)),
+		Location:  models.LocationOf(ev.Get("Variable_" + models.LocationVar)),
 	})
 	switch {
 	case errors.Is(err, models.ErrNumberBlocked):

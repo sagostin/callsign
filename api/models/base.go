@@ -124,6 +124,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&Sound{},
 		&DefaultOutboundRoute{},
 		&RoutingGrant{},
+		&EmergencyRoute{},
 
 		// Unified Chat System
 		&ChatRoom{},

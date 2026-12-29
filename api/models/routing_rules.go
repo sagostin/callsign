@@ -102,6 +102,8 @@ type RoutingRule struct {
 	CallerID CallerID           `json:"caller_id"`
 	// Problem is why the rule can't be used now, "" when it can.
 	Problem string `json:"problem,omitempty"`
+	// Emergency is set for an emergency route (emergency_routes.go).
+	Emergency *EmergencyScope `json:"emergency,omitempty"`
 }
 
 // RoutingRules are the rules a tenant's calls go through, in the order they
@@ -170,7 +172,7 @@ func AllRoutingRules(db *gorm.DB, tenantID uint) ([]RoutingRule, error) {
 		}
 	}
 
-	var rules []RoutingRule
+	rules := emergencyRules(db, tenantID, byID)
 	for i := range routes {
 		rule := RoutingRule{Route: routes[i]}
 		switch {
@@ -216,11 +218,13 @@ func ShareTrunksOfGlobalRules(db *gorm.DB) error {
 	})
 }
 
-// TrunkInGlobalRule reports whether a global rule sends calls to a trunk.
+// TrunkInGlobalRule reports whether a global rule, or an emergency route
+// that isn't one tenant's, sends calls to a trunk.
 func TrunkInGlobalRule(db *gorm.DB, gatewayID uint) bool {
 	var n int64
 	db.Model(&DefaultOutboundRoute{}).Where("tenant_id IS NULL AND (gateway_id = ? OR gateway2_id = ?)", gatewayID, gatewayID).Count(&n)
-	return n > 0
+	_, shared := TrunkInEmergencyRoute(db, gatewayID)
+	return n > 0 || shared
 }
 
 // RouteCall is a call to find a rule for.
@@ -235,6 +239,9 @@ type RouteCall struct {
 	// (MaySendInside). A fax or a broadcast can't.
 	Inside bool
 	At     time.Time // when, now if zero
+	// Location is where the caller is (LocationVar), 0 for the tenant's
+	// default. It decides an emergency call's route.
+	Location uint
 }
 
 var errEmergencyInstead = errors.New("the number dialled is an emergency number behind a prefix")
@@ -245,6 +252,10 @@ var errEmergencyInstead = errors.New("the number dialled is an emergency number 
 func (rule *RoutingRule) takes(country Country, number, dialled string) (asked, sent string, ok bool) {
 	r := &rule.Route
 	emergency := IsEmergencyNumber(number)
+	if rule.Emergency != nil {
+		n := strings.TrimPrefix(number, "+")
+		return n, n, emergency
+	}
 	if emergency && r.TenantID != nil {
 		return "", "", false // emergency calls take the provider's rules
 	}
@@ -400,6 +411,13 @@ func PickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, 
 		}
 	}
 	pick.Route, pick.Sent, pick.Gateways, pick.CallerID = route, sent, rule.Gateways, rule.CallerID
+	if rule.Emergency != nil {
+		for i := range rules {
+			if &rules[i] == rule {
+				pick.Gateways = spareTrunks(country, rule.Gateways, rules[i+1:], sent, call)
+			}
+		}
+	}
 	return pick, nil
 }
 
@@ -432,6 +450,7 @@ func PickRoute(db *gorm.DB, tenantID uint, call RouteCall) (OutboundPick, error)
 		return OutboundPick{Number: call.Number, Country: CountryByCode(DefaultCountry)}, err
 	}
 	country := TenantCountry(db, tenantID)
+	rules = WithoutEmergencyFor(db, tenantID, country, rules, call.Number)
 	pick, err := PickRule(db, tenantID, country, rules, call)
 	if EmergencyBehindPrefix(err) {
 		return PickRule(db, tenantID, country, rules, call.instead(pick.Number))

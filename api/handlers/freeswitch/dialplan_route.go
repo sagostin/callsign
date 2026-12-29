@@ -83,10 +83,12 @@ func (h *FSHandler) buildOutboundRoute(req *XMLCurlRequest) string {
 		return ""
 	}
 	set := h.outboundRules(req)
-	rules := h.withoutOwnNumbers(set, number)
-	pick, err := models.PickRule(h.DB, set.TenantID, models.CountryByCode(set.Country), rules, models.RouteCall{
+	country := models.CountryByCode(set.Country)
+	rules := models.WithoutEmergencyFor(h.DB, set.TenantID, country, h.withoutOwnNumbers(set, number), number)
+	pick, err := models.PickRule(h.DB, set.TenantID, country, rules, models.RouteCall{
 		Number: number, Dialled: models.DialledNumber(number, req.Dialled, req.DialledAs), TollAllow: req.TollAllow,
 		Tags: models.SplitTags(req.Tags), Inside: models.MaySendInside(req.ChannelName, req.ByPerson, req.SentIn),
+		Location: models.LocationOf(req.Location),
 	})
 
 	is := `^` + regexp.QuoteMeta(number) + `$`

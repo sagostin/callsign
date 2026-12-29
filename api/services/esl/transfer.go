@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 
+	"callsign/models"
+
 	log "github.com/sirupsen/logrus"
 )
 
@@ -25,11 +27,11 @@ type apiCaller interface {
 
 // TransferOther sends the person leg is talking to on to dest in the
 // tenant's dialplan, and ends leg, as a phone's own transfer key does. The
-// person keeps their call. tollAllow is the call classes the transferrer may
-// dial ("" = any) and tags its extension's (models.TagsVar): both then apply
-// to where the person is sent.
+// person keeps their call. perms are the transferrer's: the call classes it
+// may dial, its tags and its location then apply to where the person is sent.
 // by is the extension transferring them, who a parked call goes back to.
-func TransferOther(m apiCaller, leg, dest, domain, tollAllow, tags, by string) error {
+func TransferOther(m apiCaller, leg, dest, domain string, perms models.EffectivePermissions, by string) error {
+	tollAllow, tags := perms.TollAllow, models.JoinTags(perms.Tags)
 	if !transferDest.MatchString(dest) || CheckCommand(leg+domain+tollAllow+tags+by) != nil {
 		return ErrBadTransferDest
 	}
@@ -45,6 +47,7 @@ func TransferOther(m apiCaller, leg, dest, domain, tollAllow, tags, by string) e
 		m.API(fmt.Sprintf("uuid_setvar %s toll_allow %s", peer, tollAllow))
 	}
 	m.API(strings.TrimSpace(fmt.Sprintf("uuid_setvar %s callsign_tags %s", peer, tags))) // none clears the person's own
+	m.API(strings.TrimSpace(fmt.Sprintf("uuid_setvar %s %s %s", peer, models.LocationVar, models.LocationValue(perms.Location))))
 	if by != "" {
 		// As a phone's REFER does.
 		m.API(fmt.Sprintf("uuid_setvar %s sip_h_Referred-By <sip:%s@%s>", peer, by, domain))

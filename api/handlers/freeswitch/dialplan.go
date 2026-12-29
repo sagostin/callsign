@@ -358,7 +358,10 @@ func (h *FSHandler) buildDestinationXML(dest *models.Destination, tenant *models
 	// Call blocks: one extension each, matched on the caller. FreeSWITCH
 	// stops at the first extension whose conditions all match.
 	country := models.TenantCountry(h.DB, tenant.ID)
-	blocks := models.CallBlocks(h.DB, tenant.ID, models.BlockInbound)
+	var blocks []models.CallBlock
+	if !models.RecentEmergency(h.DB, tenant.ID, time.Now()) { // they may be calling back
+		blocks = models.CallBlocks(h.DB, tenant.ID, models.BlockInbound)
+	}
 	for i := range blocks {
 		expr := blocks[i].CallerExpression(country)
 		if expr == "" {

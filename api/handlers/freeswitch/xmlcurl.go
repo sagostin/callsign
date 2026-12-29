@@ -72,6 +72,7 @@ type XMLCurlRequest struct {
 	Dialled   string `form:"variable_callsign_dialled"`
 	DialledAs string `form:"variable_callsign_dialled_as"`
 	Tags      string `form:"variable_callsign_tags"`
+	Location  string `form:"variable_callsign_location"`
 	Inbound   bool   // a call that came in from outside
 	CIDChosen bool   // models.CIDChosenVar
 	CIDHidden bool   // *67
@@ -149,6 +150,7 @@ func (h *FSHandler) HandleXMLCurl(c *fiber.Ctx) error {
 		Dialled:           c.FormValue("variable_" + models.DialledVar),
 		DialledAs:         c.FormValue("variable_" + models.DialledAsVar),
 		Tags:              c.FormValue("variable_" + models.TagsVar),
+		Location:          c.FormValue("variable_" + models.LocationVar),
 		Inbound:           c.FormValue("variable_call_direction") == "inbound",
 		CIDChosen:         c.FormValue("variable_"+models.CIDChosenVar) == "true",
 		CIDHidden:         c.FormValue("variable_callsign_cid_hidden") == "true",

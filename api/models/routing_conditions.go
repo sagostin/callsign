@@ -104,6 +104,11 @@ func hasAnyTag(have, want []string) bool {
 func (rule *RoutingRule) notFor(call RouteCall) string {
 	r := &rule.Route
 	switch {
+	case rule.Emergency != nil:
+		if id := rule.Emergency.LocationID; id == 0 || id == call.Location || (call.Location == 0 && rule.Emergency.Default) {
+			return ""
+		}
+		return "for another location"
 	case r.TenantID == nil:
 		return ""
 	case r.Action == RouteInside && !call.Inside:

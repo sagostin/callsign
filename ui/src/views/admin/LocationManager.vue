@@ -18,6 +18,7 @@
             <span v-if="addressOf(loc)">{{ addressOf(loc) }}</span>
             <span v-else class="warn">No address. Edit this location to add one.</span>
             <span class="sub">{{ callbackOf(loc) ? `Callback ${callbackOf(loc)}` : "No callback number: the extension's outbound number is sent" }}</span>
+            <span v-if="sos(loc.id)" class="sub" :class="{ warn: !sos(loc.id).ok }">{{ sos(loc.id).text }}</span>
           </div>
           <div class="row-actions">
             <button class="btn-link" @click="open(loc)">Edit</button>
@@ -84,7 +85,7 @@
 
 <script setup>
 import { ref, onMounted, inject } from 'vue'
-import { locationAPI, numbersAPI } from '../../services/api'
+import { locationAPI, numbersAPI, emergencyAPI } from '../../services/api'
 import EmergencyAlerts from '../../components/settings/EmergencyAlerts.vue'
 
 const toast = inject('toast')
@@ -99,7 +100,18 @@ const saving = ref(false)
 const addressOf = (l) => [l.address1, l.address2, l.city, `${l.state || ''} ${l.zip_code || ''}`].map((s) => (s || '').trim()).filter(Boolean).join(', ')
 const callbackOf = (l) => l.system_number?.phone_number || l.caller_id || ''
 
+// Whether emergency numbers can be called from each location.
+const places = ref([])
+const sos = (id) => {
+  const p = places.value.find((x) => x.location_id === id)
+  if (!p) return null
+  const bad = p.numbers.filter((n) => !n.works).map((n) => n.number)
+  return bad.length ? { ok: false, text: `Calls to ${bad.join(' and ')} from here don't go anywhere. Ask your provider.` }
+    : { ok: true, text: `${p.numbers.map((n) => n.number).join(' and ')} can be called` }
+}
+
 const load = async () => {
+  emergencyAPI.routing().then((r) => { places.value = r.data || [] }).catch(() => { places.value = [] })
   try {
     const data = (await locationAPI.list()).data
     locations.value = Array.isArray(data) ? data : []

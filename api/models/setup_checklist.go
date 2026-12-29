@@ -179,6 +179,19 @@ func TenantChecklist(db *gorm.DB, tenantID uint, in ChecklistInputs) ([]Checklis
 	}
 	items = append(items, e911)
 
+	// A working route for emergency calls
+	places, err := EmergencyPlaces(db, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	sos := ChecklistItem{ID: "emergency_route", Title: "Emergency calls have a route", Status: CheckDone, Link: "settings?section=locations", LinkLabel: "Locations",
+		Detail: strings.Join(TenantCountry(db, tenantID).EmergencyNumbersDialled(), " and ") + " can be called."}
+	if gaps := EmergencyGaps(places); len(gaps) > 0 {
+		sos.Status, sos.SystemOnly = CheckWarning, true
+		sos.Detail = "Calls to " + strings.Join(gaps, ", ") + " don't go anywhere. Your provider has to give them a route."
+	}
+	items = append(items, sos)
+
 	// Two-step sign-in
 	items = append(items, twoStepItem(db, tenantID))
 

@@ -21,7 +21,7 @@ const (
 )
 
 // EmergencyNumbers are numbers no call restriction ever blocks.
-var EmergencyNumbers = []string{"911", "933", "112", "999", "000", "110", "119"}
+var EmergencyNumbers = []string{"911", "933", "112", "999", "000", "110", "119", "111"}
 
 // TollAllowFor turns the two permission switches into a toll_allow list.
 func TollAllowFor(outbound, international bool) string {
@@ -39,6 +39,7 @@ func TollAllowFor(outbound, international bool) string {
 type EffectivePermissions struct {
 	TollAllow      string   // "" = every class
 	Tags           []string // its own and its class of service's, for routing rules
+	Location       uint     // where it is (Location.ID), 0 for the tenant's default
 	Portal         bool
 	RecordInbound  bool
 	RecordOutbound bool
@@ -60,6 +61,9 @@ type EffectivePermissions struct {
 func EffectivePermissionsOf(db *gorm.DB, ext *Extension) EffectivePermissions {
 	p := permissionsOf(db, ext)
 	p.Tags = append([]string{}, ext.Tags...)
+	if ext.LocationID != nil {
+		p.Location = *ext.LocationID
+	}
 	if ext.ClassOfServiceID != nil {
 		var cos ClassOfService
 		if db.Select("toll_allow", "tags").Where("id = ? AND tenant_id = ?", *ext.ClassOfServiceID, ext.TenantID).First(&cos).Error == nil {
