@@ -52,7 +52,9 @@ func permissionsChanged(before, after *models.Extension) bool {
 		(before.ProfileID == nil || *before.ProfileID == *after.ProfileID)
 	sameCOS := (before.ClassOfServiceID == nil) == (after.ClassOfServiceID == nil) &&
 		(before.ClassOfServiceID == nil || *before.ClassOfServiceID == *after.ClassOfServiceID)
-	return !samePtr || !sameCOS || before.TollAllow != after.TollAllow || !slices.Equal(before.Tags, after.Tags) ||
+	sameLocation := (before.LocationID == nil) == (after.LocationID == nil) &&
+		(before.LocationID == nil || *before.LocationID == *after.LocationID)
+	return !samePtr || !sameCOS || !sameLocation || before.TollAllow != after.TollAllow || !slices.Equal(before.Tags, after.Tags) ||
 		!sameBool(before.RecordInbound, after.RecordInbound) || !sameBool(before.RecordOutbound, after.RecordOutbound) ||
 		before.OutboundCallerIDName != after.OutboundCallerIDName || before.OutboundCallerIDNumber != after.OutboundCallerIDNumber ||
 		before.EmergencyCallerIDName != after.EmergencyCallerIDName || before.EmergencyCallerIDNumber != after.EmergencyCallerIDNumber ||

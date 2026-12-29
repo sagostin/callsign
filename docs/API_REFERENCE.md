@@ -264,6 +264,9 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | GET/PUT | `/api/tenant/emergency-alerts` | Who is told when someone dials an emergency number |
 | POST | `/api/tenant/emergency-alerts/test` | Send them a test |
 | GET | `/api/tenant/emergency-calls` | Emergency calls made, with who was told |
+| GET | `/api/tenant/emergency-routing` | Whether emergency numbers can be called from each location |
+| GET/POST/PUT/DELETE | `/api/system/emergency-routes[/:id]` | Trunks for emergency calls: everyone, a country, a tenant or a location (system admins) |
+| GET | `/api/system/emergency-routes/check` | Where each tenant's emergency calls would go (system admins) |
 
 ---
 

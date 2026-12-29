@@ -33,6 +33,18 @@ Translation to international format makes one rule work for tenants in every cou
 - Call permissions and blocks are checked against the number left after removing digits. `9 011 44…` is an international call.
 - `911` is never read as `9` and then `11`. `9911` is a call to 911, with everything that brings (caller ID, location, alerts, no line limit).
 
+## Emergency routes
+
+Calls to emergency numbers have their own routes (System Routing → Emergency, `models/emergency_routes.go`), so 911 doesn't depend on how the ordinary rules are set up.
+
+- A route is a list of trunks, tried in order, for everyone, a country, a tenant, or one of its locations. **The closest one to the caller is used.** The wider ones are its spares, then any carrier route that sends the number the same way. With none set, emergency calls take the carrier routes, as before.
+- Where a caller is comes from their extension (its location, else the tenant's default one), on the channel as `callsign_location`. It follows in-call transfers.
+- The number is sent as dialled. What is an emergency number is one list for every country (`EmergencyNumbers`). A number on it that isn't one in the tenant's country rings the tenant's own extension if there is one: 110 is the police in Germany and may be a desk in the US.
+- Only the provider can set them. Tenants see, for each location, whether the numbers people dial in their country go anywhere; so does the setup checklist. The check is of routes and trunks that are on. It doesn't ask the carrier.
+- A trunk that an emergency route uses can't be deleted. A location's route goes with the location.
+- For an hour after an emergency call, call blocks and the line limit don't stop incoming calls: emergency services may be calling back.
+- A trunk that refuses the call or is unreachable is passed at once. One that never answers holds the call up until the switch gives up on it.
+
 ## One engine
 
 `models.PickRule` decides for every kind of call. Faxes, callbacks, broadcasts, on-call alerts and forwards call it directly. For a call dialled on a phone, the switch asks for the dialplan with the number and the channel's variables; the tenant's dialplan is cached, and the one rule this call takes is put into it (`handlers/freeswitch/dialplan_route.go`).

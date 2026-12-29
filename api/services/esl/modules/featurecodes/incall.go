@@ -64,7 +64,7 @@ func handleInCallTransfer(ctx *ExecutionContext) {
 
 	if ctx.Function == models.FnTransferBlind {
 		perms := models.EffectivePermissionsOf(ctx.DB, &me)
-		if err := esl.TransferOther(ctx.Service.Manager(), ctx.UUID, dest, ctx.Domain, perms.TollAllow, models.JoinTags(perms.Tags), ctx.AuthExt); err != nil {
+		if err := esl.TransferOther(ctx.Service.Manager(), ctx.UUID, dest, ctx.Domain, perms, ctx.AuthExt); err != nil {
 			logger.WithError(err).Warn("In-call transfer failed")
 			ctx.Conn.Execute("playback", promptError, true)
 			return
@@ -94,7 +94,8 @@ func consultDial(ctx *ExecutionContext, me *models.Extension, dest string) strin
 	vars, carry := []string{"origination_caller_id_number=" + me.Extension, "origination_caller_id_name=" + dialValue(name)}, []string{}
 	for _, v := range [][2]string{
 		{"domain_name", ctx.Domain},
-		{"toll_allow", perms.TollAllow}, {models.TagsVar, models.JoinTags(perms.Tags)}, {models.ByPersonVar, "true"},
+		{"toll_allow", perms.TollAllow}, {models.TagsVar, models.JoinTags(perms.Tags)},
+		{models.LocationVar, models.LocationValue(perms.Location)}, {models.ByPersonVar, "true"},
 		{"outbound_caller_id_name", out.Name}, {"outbound_caller_id_number", out.Number},
 		{"emergency_caller_id_name", sos.Name}, {"emergency_caller_id_number", sos.Number},
 	} {

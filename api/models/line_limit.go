@@ -23,7 +23,8 @@ const (
 	LinesFullVar = "callsign_lines_full"
 
 	// emergencyCallbackTime is how long after an emergency call every call
-	// from outside gets in: emergency services may be calling back.
+	// from outside gets in, past the line limit and call blocks: emergency
+	// services may be calling back.
 	emergencyCallbackTime = time.Hour
 )
 
@@ -58,8 +59,7 @@ func LineVars(db *gorm.DB, tenantID uint, emergency bool) string {
 // line for a call from outside. With none free the caller hears busy.
 func InboundLineLimit(db *gorm.DB, tenantID uint, now time.Time) string {
 	max := MaxLines(db, tenantID)
-	var recent int64
-	if max > 0 && db.Model(&EmergencyCall{}).Where("tenant_id = ? AND started_at > ?", tenantID, now.Add(-emergencyCallbackTime)).Count(&recent).Error == nil && recent > 0 {
+	if max > 0 && RecentEmergency(db, tenantID, now) {
 		max = -1
 	}
 	return fmt.Sprintf("hash %s %d %d set:%s=true,hangup:USER_BUSY inline", lineRealm, tenantID, max, LinesFullVar)

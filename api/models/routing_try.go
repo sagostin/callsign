@@ -53,6 +53,7 @@ func TryRoute(db *gorm.DB, tenantID uint, call RouteCall) (RouteTrial, error) {
 	if err != nil {
 		return t, err
 	}
+	all = WithoutEmergencyFor(db, tenantID, country, all, number)
 	// What the tenant's dialplan has before the rules.
 	if !IsEmergencyNumber(number) {
 		if t.Reason = featureCodeLabel(db, tenantID, number); t.Reason == "" {
@@ -80,6 +81,9 @@ func TryRoute(db *gorm.DB, tenantID uint, call RouteCall) (RouteTrial, error) {
 	var hit *RoutingRule
 	for i := range all {
 		r := &all[i]
+		if r.Emergency != nil && !pick.Emergency {
+			continue
+		}
 		step := TrialStep{Rule: r.Route.Name, Global: r.Route.TenantID == nil, Result: "no match"}
 		if _, _, ok := r.takes(country, t.Number, number); r.Problem != "" {
 			step.Result = "passed over: " + r.Problem
@@ -121,6 +125,8 @@ func TryRoute(db *gorm.DB, tenantID uint, call RouteCall) (RouteTrial, error) {
 		t.Outcome, t.Reason = TrialRefused, "The extension isn't allowed "+RouteOwnClass(pick.SkippedRoutes[0].TollAllow)+" calls"
 	case errors.Is(err, ErrNumberBarred):
 		t.Outcome, t.Reason = TrialRefused, "The extension isn't allowed to call this number"
+	case pick.Emergency && !country.emergencyHere(number) && DialTargetLabel(db, tenantID, number) != "":
+		t.Outcome, t.Reason, t.Emergency = TrialInside, DialTargetLabel(db, tenantID, number), false
 	default:
 		t.Outcome, t.Reason = TrialNoRoute, "No rule takes this number"
 	}

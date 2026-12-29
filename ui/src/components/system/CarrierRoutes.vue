@@ -3,7 +3,7 @@
     <div class="cr-head">
       <div>
         <h3>Carrier routes</h3>
-        <p class="text-muted text-sm">Which outside numbers go to which gateway. Every tenant uses these, tried top to bottom, after any routing rules of its own. The first one that matches takes the call. A route matches the number in international format (+1415…, +4420…, worked out from the tenant's country) or exactly the digits dialled. Emergency routes are always open.</p>
+        <p class="text-muted text-sm">Which outside numbers go to which gateway. Every tenant uses these, tried top to bottom, after any routing rules of its own. The first one that matches takes the call. A route matches the number in international format (+1415…, +4420…, worked out from the tenant's country) or exactly the digits dialled. Emergency numbers try the Emergency tab's routes first.</p>
       </div>
       <button class="btn-primary" @click="openNew">+ Add route</button>
     </div>

@@ -69,6 +69,7 @@ type callContext struct {
 	// from the directory ("" = any; "none" = emergency only).
 	tollAllow string
 	tags      []string // the caller's, from the directory too
+	location  uint     // where the caller is (models.LocationVar)
 	cidChosen bool     // models.CIDChosenVar
 	cidHidden bool     // *67
 
@@ -129,6 +130,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		recordSession: ev.Get("Variable_record_session") == "true",
 		tollAllow:     ev.Get("Variable_toll_allow"),
 		tags:          models.SplitTags(ev.Get("Variable_" + models.TagsVar)),
+		location:      models.LocationOf(ev.Get("Variable_" + models.LocationVar)),
 		cidChosen:     ev.Get("Variable_"+models.CIDChosenVar) == "true",
 		cidHidden:     ev.Get("Variable_callsign_cid_hidden") == "true",
 		outboundCID: models.CallerID{Name: ev.Get("Variable_outbound_caller_id_name"),
@@ -755,31 +757,34 @@ func (s *Service) routeOutside(ctx *callContext, number, tollAllow string, tags 
 	s.recordIfNeeded(ctx, nil, pick.sent)
 	s.bridge(ctx, pick.dial)
 
-	// Failover gateway
-	if pick.failover != "" {
-		cause := s.getBridgeResult(ctx)
-		if cause != "" && cause != "SUCCESS" {
-			ctx.step(models.StepRoute, "Failover to "+pick.failoverName, "")
-			s.bridge(ctx, pick.failover)
+	// Failover gateways
+	for _, next := range pick.failover {
+		if cause := s.getBridgeResult(ctx); cause == "" || cause == "SUCCESS" || ctx.conn.HungUp() {
+			break
 		}
+		ctx.step(models.StepRoute, "Failover to "+next.name, "")
+		s.bridge(ctx, next.dial)
 	}
 	return outsideRouted
 }
 
 // routePick is the outbound route chosen for a number: what to bridge,
-// and a second gateway to try if the first fails.
+// and the gateways to try after it fails.
 type routePick struct {
-	dial, failover, failoverName string
-	sent                         string // the number as the route sends it
-	emergency                    bool
-	callerID                     models.CallerID // the rule's, if it has one
+	dial      string
+	failover  []failoverGateway
+	sent      string // the number as the route sends it
+	emergency bool
+	callerID  models.CallerID // the rule's, if it has one
 }
+
+type failoverGateway struct{ name, dial string }
 
 // pickRoute translates number to E.164, checks it against tollAllow and
 // finds the first enabled route (and gateway) allowed to carry it. whose
 // names the permissions in the journey when the number is barred.
 func (s *Service) pickRoute(ctx *callContext, number, tollAllow string, tags []string, whose string) (routePick, outsideResult) {
-	p, err := models.PickRoute(ctx.db, ctx.tenantID, models.RouteCall{Number: number, TollAllow: tollAllow, Tags: tags})
+	p, err := models.PickRoute(ctx.db, ctx.tenantID, models.RouteCall{Number: number, TollAllow: tollAllow, Tags: tags, Location: ctx.location})
 	if p.Translated {
 		ctx.logger.Infof("Translated %s to %s (%s)", number, p.Number, p.Country.Code)
 		ctx.step(models.StepRoute, "Number translated to "+p.Number, "from "+number+" ("+p.Country.Name+")")
@@ -825,9 +830,8 @@ func (s *Service) pickRoute(ctx *callContext, number, tollAllow string, tags []s
 
 	lines := models.LineVars(ctx.db, ctx.tenantID, p.Emergency)
 	pick := routePick{dial: models.WithLegVars(lines, gw.DialString(p.Sent)), sent: p.Sent, emergency: p.Emergency, callerID: p.CallerID}
-	if len(p.Gateways) > 1 {
-		pick.failover = models.WithLegVars(lines, p.Gateways[1].DialString(p.Sent))
-		pick.failoverName = p.Gateways[1].GatewayName
+	for _, next := range p.Gateways[1:] {
+		pick.failover = append(pick.failover, failoverGateway{next.GatewayName, models.WithLegVars(lines, next.DialString(p.Sent))})
 	}
 	return pick, outsideRouted
 }

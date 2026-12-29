@@ -756,7 +756,7 @@ func (h *Handler) UpdateGateway(c *fiber.Ctx) error {
 	}
 
 	if gateway.TenantID != nil && tenantID == 0 && models.TrunkInGlobalRule(h.DB, gateway.ID) {
-		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Carrier routes that every tenant uses go out on this trunk, so it can't belong to one tenant"})
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Carrier or emergency routes that other tenants use go out on this trunk, so it can't belong to one tenant"})
 	}
 
 	if err := h.DB.Save(&gateway).Error; err != nil {
@@ -794,6 +794,10 @@ func (h *Handler) DeleteGateway(c *fiber.Ctx) error {
 	if err := query.First(&gateway, id).Error; err != nil {
 		h.logWarn("GATEWAY", "DeleteGateway: gateway not found", h.reqFields(c, map[string]interface{}{"gateway_id": id}))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Gateway not found"})
+	}
+
+	if used, _ := models.TrunkInEmergencyRoute(h.DB, gateway.ID); used {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Emergency calls go out on this trunk. Take it off the emergency routes first"})
 	}
 
 	if err := h.DB.Delete(&gateway).Error; err != nil {

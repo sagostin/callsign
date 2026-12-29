@@ -428,6 +428,7 @@ func (r *Router) Init() {
 	tenant.Put("/emergency-alerts", r.Handler.UpdateEmergencyAlerts)
 	tenant.Post("/emergency-alerts/test", r.Handler.TestEmergencyAlerts)
 	tenant.Get("/emergency-calls", r.Handler.ListEmergencyCalls)
+	tenant.Get("/emergency-routing", r.Handler.GetEmergencyRouting)
 
 	// E911 Locations
 	tenant.Get("/locations", r.Handler.ListLocations)
@@ -1057,6 +1058,13 @@ func (r *Router) Init() {
 	profiles.Delete("/:id", r.Handler.DeleteTenantProfile)
 
 	// Gateways
+	emergencyRoutes := system.Group("/emergency-routes")
+	emergencyRoutes.Get("/", r.Handler.ListEmergencyRoutes)
+	emergencyRoutes.Get("/check", r.Handler.CheckEmergencyRoutes)
+	emergencyRoutes.Post("/", r.Handler.SaveEmergencyRoute)
+	emergencyRoutes.Put("/:id", r.Handler.SaveEmergencyRoute)
+	emergencyRoutes.Delete("/:id", r.Handler.DeleteEmergencyRoute)
+
 	outboundRoutes := system.Group("/outbound-routes")
 	outboundRoutes.Get("/", r.Handler.ListSystemOutboundRoutes)
 	outboundRoutes.Post("/", r.Handler.CreateSystemOutboundRoute)

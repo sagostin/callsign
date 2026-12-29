@@ -402,7 +402,7 @@ func (h *Handler) DeviceTransfer(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Device not found"})
 	}
 	perms := models.EffectivePermissionsOf(h.DB, &ext)
-	if err := esl.TransferOther(h.ESLManager, deviceCallUUID, req.Destination, device.Domain, perms.TollAllow, models.JoinTags(perms.Tags), ext.Extension); err != nil {
+	if err := esl.TransferOther(h.ESLManager, deviceCallUUID, req.Destination, device.Domain, perms, ext.Extension); err != nil {
 		if errors.Is(err, esl.ErrNoOtherParty) {
 			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "The phone isn't talking to anyone"})
 		}

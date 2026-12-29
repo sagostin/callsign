@@ -396,7 +396,7 @@ func (h *Handler) TryRoutingRules(c *fiber.Ctx) error {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "There's no extension " + in.Extension})
 		}
 		perms := models.EffectivePermissionsOf(h.DB, &ext)
-		call.TollAllow, call.Tags = perms.TollAllow, perms.Tags
+		call.TollAllow, call.Tags, call.Location = perms.TollAllow, perms.Tags, perms.Location
 	}
 	trial, err := models.TryRoute(h.DB, tenantID, call)
 	if err != nil {

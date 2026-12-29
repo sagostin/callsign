@@ -940,6 +940,12 @@ export const systemAPI = {
     // Gateways
     listGateways: () => api.get('/system/gateways'),
     // Carrier (outbound) routes: numbers -> gateway, with a call class
+    // Trunks for emergency numbers, and where each tenant's calls would go
+    listEmergencyRoutes: () => api.get('/system/emergency-routes'),
+    checkEmergencyRoutes: () => api.get('/system/emergency-routes/check'),
+    createEmergencyRoute: (data) => api.post('/system/emergency-routes', data),
+    updateEmergencyRoute: (id, data) => api.put(`/system/emergency-routes/${id}`, data),
+    deleteEmergencyRoute: (id) => api.delete(`/system/emergency-routes/${id}`),
     listOutboundRoutes: () => api.get('/system/outbound-routes'),
     createOutboundRoute: (data) => api.post('/system/outbound-routes', data),
     updateOutboundRoute: (id, data) => api.put(`/system/outbound-routes/${id}`, data),
@@ -1273,6 +1279,7 @@ export const emergencyAPI = {
     updateAlerts: (data) => api.put('/tenant/emergency-alerts', data),
     testAlerts: () => api.post('/tenant/emergency-alerts/test'),
     calls: () => api.get('/tenant/emergency-calls'),
+    routing: () => api.get('/tenant/emergency-routing'),
 }
 
 // =====================
