@@ -1058,6 +1058,14 @@ func (r *Router) Init() {
 	profiles.Put("/:id/settings/:module/:key", r.Handler.SetProfileSetting)
 	profiles.Delete("/:id", r.Handler.DeleteTenantProfile)
 
+	// Numbers blocked for every tenant
+	providerBlocks := system.Group("/call-blocks")
+	providerBlocks.Get("/", r.Handler.ListProviderBlocks)
+	providerBlocks.Post("/", r.Handler.SaveProviderBlock)
+	providerBlocks.Post("/import", r.Handler.ImportProviderBlocks)
+	providerBlocks.Put("/:id", r.Handler.SaveProviderBlock)
+	providerBlocks.Delete("/:id", r.Handler.DeleteProviderBlock)
+
 	// Gateways
 	emergencyRoutes := system.Group("/emergency-routes")
 	emergencyRoutes.Get("/", r.Handler.ListEmergencyRoutes)

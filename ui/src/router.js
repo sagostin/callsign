@@ -195,6 +195,7 @@ const routes = [
       { path: 'sip-profiles', component: () => import('./views/system/SipProfiles.vue'), name: 'SipProfiles' },
       { path: 'acls', component: () => import('./views/system/ACLProfiles.vue'), name: 'ACLProfiles' },
       { path: 'routing', component: () => import('./views/system/SystemRoutes.vue'), name: 'SystemRoutes' },
+      { path: 'call-blocks', component: () => import('./views/admin/CallBlock.vue'), name: 'SystemCallBlocks', props: { provider: true } },
       { path: 'global-dial-plans', component: () => import('./views/admin/GlobalDialPlans.vue'), name: 'GlobalDialPlans' },
       { path: 'dial-plans', redirect: '/system/routing' }, // legacy redirect
       // Temporarily disabled phrases routes

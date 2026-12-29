@@ -2,8 +2,9 @@
   <div class="callblock-page">
     <div class="view-header">
       <div class="header-content">
-        <h2>Call Block</h2>
-        <p class="text-muted text-sm">Refuse calls from numbers you don't want, and stop calls to numbers nobody should dial.</p>
+        <h2>{{ provider ? 'Block List' : 'Call Block' }}</h2>
+        <p v-if="provider" class="text-muted text-sm intro">Numbers blocked for every tenant. Tenants can't turn these off. They see that the provider's list stopped a call, but not your notes. Emergency calls and extensions are never blocked.</p>
+        <p v-else class="text-muted text-sm intro">Refuse calls from numbers you don't want, and stop calls to numbers nobody should dial.<template v-if="providerBlocks"> Your provider also blocks some numbers for everyone. Call history says when it stopped a call.</template></p>
       </div>
       <div class="header-actions">
         <button class="btn-secondary" @click="openImport"><UploadIcon class="btn-icon" /> Import</button>
@@ -123,7 +124,7 @@
           <div class="form-group">
             <label for="cb-import">Numbers, one per line</label>
             <textarea id="cb-import" v-model="imported.text" class="input-field" rows="8" placeholder="+14155550100&#10;+1900*"></textarea>
-            <span class="help-text">End a line with * to block every number that starts that way. Up to 1000 at a time.</span>
+            <span class="help-text">{{ provider ? 'Write each with + and the country code. ' : '' }}End a line with * to block every number that starts that way. Up to 1000 at a time.</span>
           </div>
           <div class="form-row">
             <div class="form-group">
@@ -161,12 +162,17 @@
 import { ref, computed, onMounted, inject } from 'vue'
 import { Plus as PlusIcon, Upload as UploadIcon } from 'lucide-vue-next'
 import DataTable from '../../components/common/DataTable.vue'
-import { routingAPI } from '../../services/api'
+import { routingAPI, systemAPI } from '../../services/api'
+
+// The provider's list, for every tenant, or the tenant's own.
+const props = defineProps({ provider: Boolean })
+const blocksAPI = props.provider ? systemAPI : routingAPI
 
 const toast = inject('toast')
 
 const rules = ref([])
 const loadError = ref('')
+const providerBlocks = ref(false)
 const filter = ref('all')
 const search = ref('')
 const busyId = ref(null)
@@ -202,7 +208,9 @@ const shown = computed(() => {
 
 const load = async () => {
   try {
-    rules.value = (await routingAPI.listBlocks()).data || []
+    const res = await blocksAPI.listBlocks()
+    rules.value = res.data || []
+    providerBlocks.value = !!res._meta?.provider_blocks
     loadError.value = ''
   } catch (e) {
     loadError.value = errorText(e, "The rules couldn't be loaded.")
@@ -219,7 +227,7 @@ const form = ref({})
 const numberHelp = computed(() => ({
   prefix: { placeholder: '+1900', text: 'Start with + and the country code. +1900 blocks every number that begins that way.' },
   regex: { placeholder: '^\\+?1900\\d{7}$', text: 'Matched against the number as the carrier sends it, so allow for a missing +.' }
-}[form.value.match_type] || { placeholder: '+14155550100', text: 'Written as you would dial it, or with + and the country code.' }))
+}[form.value.match_type] || { placeholder: '+14155550100', text: props.provider ? 'With + and the country code.' : 'Written as you would dial it, or with + and the country code.' }))
 
 const openRule = (rule) => {
   form.value = rule
@@ -238,7 +246,7 @@ const save = async () => {
   saving.value = true
   formError.value = ''
   try {
-    await (id ? routingAPI.updateBlock(id, data) : routingAPI.createBlock(data))
+    await (id ? blocksAPI.updateBlock(id, data) : blocksAPI.createBlock(data))
     showRule.value = false
     toast?.success(id ? 'Rule saved' : 'Number blocked')
     await load()
@@ -252,7 +260,7 @@ const save = async () => {
 const toggle = async (rule) => {
   busyId.value = rule.id
   try {
-    await routingAPI.updateBlock(rule.id, { enabled: !rule.enabled })
+    await blocksAPI.updateBlock(rule.id, { enabled: !rule.enabled })
     await load()
   } catch (e) {
     toast?.error(errorText(e, "The rule couldn't be changed."))
@@ -262,9 +270,9 @@ const toggle = async (rule) => {
 }
 
 const remove = async (rule) => {
-  if (!confirm(`Delete the rule for ${numberText(rule)}? Calls will go through again.`)) return
+  if (!confirm(`Delete the rule for ${numberText(rule)}? Calls will go through again${props.provider ? ' for every tenant, unless a tenant blocks it too' : ''}.`)) return
   try {
-    await routingAPI.deleteBlock(rule.id)
+    await blocksAPI.deleteBlock(rule.id)
     toast?.success('Rule deleted')
     await load()
   } catch (e) {
@@ -290,7 +298,7 @@ const runImport = async () => {
   skipped.value = []
   try {
     const { text, direction, action } = imported.value
-    const { data } = await routingAPI.importBlocks({ numbers: text.split('\n'), direction, action, notes: 'Imported' })
+    const { data } = await blocksAPI.importBlocks({ numbers: text.split('\n'), direction, action, notes: 'Imported' })
     if (data.added) toast?.success(`${data.added} ${data.added === 1 ? 'number' : 'numbers'} blocked`)
     // Leave the ones that need fixing.
     skipped.value = data.skipped || []
@@ -308,6 +316,7 @@ const runImport = async () => {
 <style scoped>
 .view-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
 .header-content h2 { margin: 0 0 4px; }
+.intro { max-width: 76ch; margin: 0; }
 .header-actions { display: flex; gap: 8px; }
 .btn-primary, .btn-secondary { display: flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; }
 .btn-primary { background: var(--primary-color); color: white; }

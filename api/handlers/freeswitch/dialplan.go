@@ -44,7 +44,7 @@ func (h *FSHandler) handleDialplan(req *XMLCurlRequest) string {
 	if cached, ok := h.Cache.Get(cacheKey); ok {
 		log.Debugf("Dialplan cache hit for context=%s", context)
 		if mode == "single" {
-			return cached
+			return h.withCaller(req, cached)
 		}
 		return h.withRoute(req, cached)
 	}
@@ -60,7 +60,7 @@ func (h *FSHandler) handleDialplan(req *XMLCurlRequest) string {
 		h.Cache.Set(cacheKey, xml, CacheTTL.Dialplan)
 	}
 	if mode == "single" {
-		return xml
+		return h.withCaller(req, xml)
 	}
 	return h.withRoute(req, xml)
 }
@@ -70,7 +70,7 @@ func (h *FSHandler) handleDialplan(req *XMLCurlRequest) string {
 // call into that tenant's own context, so a number can only reach things
 // inside its tenant. The XML depends only on the dialed number, so it is safe
 // to cache per number: call blocks are conditions inside it, not a lookup of
-// the current caller.
+// the current caller. The provider's are looked up, after (withCaller).
 func (h *FSHandler) buildSingleDialplan(req *XMLCurlRequest) string {
 	dest := h.lookupInboundNumber(req.DestinationNumber)
 	if dest == nil {
@@ -163,17 +163,31 @@ func (h *FSHandler) outboundCallBlocks(domain string) string {
 		if expr == "" {
 			continue
 		}
-		app, data := callBlockResponse(&block)
-		fmt.Fprintf(&b, `      <extension name="call_block_out_%d">
+		b.WriteString(outboundBlockXML(&block, expr))
+	}
+	return b.String()
+}
+
+func outboundBlockXML(block *models.CallBlock, expr string) string {
+	app, data := callBlockResponse(block)
+	return fmt.Sprintf(`      <extension name="call_block_out_%s">
         <condition field="destination_number" expression="%s"/>
         <condition field="destination_number" expression="%s">
-          <action application="set" data="%s=%d"/>
+          <action application="set" data="%s=%s"/>
           <action application="%s" data="%s"/>
         </condition>
       </extension>
-`, block.ID, xmlEscape(models.OutsideNumberExpression), xmlEscape(expr), models.CallBlockVar, block.ID, app, xmlEscape(data))
+`, block.Ref(), xmlEscape(models.OutsideNumberExpression), xmlEscape(expr), models.CallBlockVar, block.Ref(), app, xmlEscape(data))
+}
+
+// providerBlockTo refuses a call to number if the provider blocks it for
+// everyone. The one rule that does goes in, or nothing.
+func (h *FSHandler) providerBlockTo(number string) string {
+	block := models.ProviderBlockTo(h.DB, number)
+	if block == nil {
+		return ""
 	}
-	return b.String()
+	return outboundBlockXML(block, "^"+regexp.QuoteMeta(number)+"$")
 }
 
 // planPart is a piece of a context's dialplan and where it comes from.
@@ -212,6 +226,7 @@ func (h *FSHandler) dialplanParts(req *XMLCurlRequest) []planPart {
 		}
 		country := models.TenantCountryByDomain(h.DB, domain)
 		add(planNumberFormat, 0, numberTranslation(country, req.Context))
+		add(planProviderBlock, 0, blockMark+"\n")
 		add(planBlock, 0, h.outboundCallBlocks(domain))
 		add(planPermission, 0, callClassGuard(country))
 		add(planCallerID, 0, callerIDStep())
@@ -274,7 +289,7 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 	for _, p := range h.dialplanParts(req) {
 		b.WriteString(p.XML)
 		switch p.Kind {
-		case planNumberFormat, planBlock, planPermission, planCallerID, planLanguage: // in every context
+		case planNumberFormat, planProviderBlock, planBlock, planPermission, planCallerID, planLanguage: // in every context
 		case planRule:
 			hasContent = hasContent || len(h.outboundRules(req).Rules) > 0
 		default:
@@ -307,6 +322,7 @@ func (h *FSHandler) buildDestinationXML(dest *models.Destination, tenant *models
 	// Call blocks: one extension each, matched on the caller. FreeSWITCH
 	// stops at the first extension whose conditions all match.
 	country := models.TenantCountry(h.DB, tenant.ID)
+	w(callerMark, tenant.ID, dest.ID)
 	var blocks []models.CallBlock
 	if !models.RecentEmergency(h.DB, tenant.ID, time.Now()) { // they may be calling back
 		blocks = models.CallBlocks(h.DB, tenant.ID, models.BlockInbound)
@@ -316,19 +332,7 @@ func (h *FSHandler) buildDestinationXML(dest *models.Destination, tenant *models
 		if expr == "" {
 			continue
 		}
-		app, data := callBlockResponse(&blocks[i])
-		w(`      <extension name="call_block_%d">`, blocks[i].ID)
-		w(`        <condition field="destination_number" expression="^%s$"/>`, xmlEscape(dialed))
-		w(`        <condition field="caller_id_number" expression="%s">`, xmlEscape(expr))
-		// So the call record is the tenant's and names the rule.
-		w(`          <action application="set" data="domain_name=%s"/>`, xmlEscape(tenant.Domain))
-		w(`          <action application="set" data="tenant_id=%d"/>`, tenant.ID)
-		w(`          <action application="set" data="call_direction=inbound"/>`)
-		w(`          <action application="set" data="inbound_number=%s"/>`, xmlEscape(dest.DestinationNumber))
-		w(`          <action application="set" data="%s=%d"/>`, models.CallBlockVar, blocks[i].ID)
-		w(`          <action application="%s" data="%s"/>`, app, xmlEscape(data))
-		w(`        </condition>`)
-		w(`      </extension>`)
+		b.WriteString(inboundBlockXML(&blocks[i], dialed, expr, dest.DestinationNumber, tenant))
 	}
 
 	// The caller rules come next, each with its own destination, then the
@@ -350,6 +354,55 @@ func (h *FSHandler) buildDestinationXML(dest *models.Destination, tenant *models
 	w(`  </section>`)
 	b.WriteString(`</document>`)
 	return b.String()
+}
+
+// inboundBlockXML refuses the callers expr matches on one of the tenant's
+// numbers.
+func inboundBlockXML(block *models.CallBlock, dialed, expr, number string, tenant *models.Tenant) string {
+	app, data := callBlockResponse(block)
+	var b strings.Builder
+	w := func(format string, args ...interface{}) { fmt.Fprintf(&b, format+"\n", args...) }
+	w(`      <extension name="call_block_%s">`, block.Ref())
+	w(`        <condition field="destination_number" expression="^%s$"/>`, xmlEscape(dialed))
+	w(`        <condition field="caller_id_number" expression="%s">`, xmlEscape(expr))
+	// So the call record is the tenant's and names the rule.
+	w(`          <action application="set" data="domain_name=%s"/>`, xmlEscape(tenant.Domain))
+	w(`          <action application="set" data="tenant_id=%d"/>`, tenant.ID)
+	w(`          <action application="set" data="call_direction=inbound"/>`)
+	w(`          <action application="set" data="inbound_number=%s"/>`, xmlEscape(number))
+	w(`          <action application="set" data="%s=%s"/>`, models.CallBlockVar, block.Ref())
+	w(`          <action application="%s" data="%s"/>`, app, xmlEscape(data))
+	w(`        </condition>`)
+	w(`      </extension>`)
+	return b.String()
+}
+
+// callerMark is where the provider's block for the caller goes in the cached
+// dialplan of a number: the tenant and the number.
+const callerMark = "      <!-- callsign: provider's call blocks %d %d -->"
+
+var callerMarkRE = regexp.MustCompile(`      <!-- callsign: provider's call blocks (\d+) (\d+) -->\n`)
+
+// withCaller puts the provider's call block into a number's dialplan, if one
+// stops this caller.
+func (h *FSHandler) withCaller(req *XMLCurlRequest, xml string) string {
+	return callerMarkRE.ReplaceAllStringFunc(xml, func(mark string) string {
+		if req.AnyCaller {
+			return ""
+		}
+		ids := callerMarkRE.FindStringSubmatch(mark)
+		tenantID, _ := strconv.ParseUint(ids[1], 10, 64)
+		block := models.ProviderBlockFrom(h.DB, models.TenantCountry(h.DB, uint(tenantID)), req.CallerIDNumber)
+		if block == nil || models.RecentEmergency(h.DB, uint(tenantID), time.Now()) { // they may be calling back
+			return ""
+		}
+		var tenant models.Tenant
+		var dest models.Destination
+		if h.DB.First(&tenant, tenantID).Error != nil || h.DB.First(&dest, ids[2]).Error != nil {
+			return ""
+		}
+		return inboundBlockXML(block, regexp.QuoteMeta(req.DestinationNumber), "^"+regexp.QuoteMeta(req.CallerIDNumber)+"$", dest.DestinationNumber, &tenant)
+	})
 }
 
 // inboundRouteXML is one way into the tenant from a number: for the

@@ -203,8 +203,8 @@ func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
 	}).Info("CDR: received and stored")
 
 	completeCallRecordings(h.DB, record)
-	if id := parseInt(xmlCDR.Variables.CallBlock); id > 0 && record.TenantID != 0 {
-		models.CountCallBlock(h.DB, record.TenantID, uint(id), record.StartTime)
+	if ref := xmlCDR.Variables.CallBlock; ref != "" && record.TenantID != 0 {
+		models.CountCallBlock(h.DB, record.TenantID, ref, record.StartTime)
 	}
 	h.recordCallJourney(record, xmlCDR)
 	publishCDR(h.DB, record)

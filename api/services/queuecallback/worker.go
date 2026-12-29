@@ -368,7 +368,7 @@ func (w *Worker) call(q *models.Queue, tenant *models.Tenant, cb *models.QueueCa
 	pick, err := route(w.DB, q, cb.CallbackNumber)
 	switch {
 	case errors.Is(err, models.ErrNumberBlocked):
-		models.CountCallBlock(w.DB, cb.TenantID, pick.Block.ID, w.now())
+		models.CountCallBlock(w.DB, cb.TenantID, pick.Block.Ref(), w.now())
 		w.finish(q, cb, outcome{result: "Stopped by a call block", final: true})
 		return
 	case errors.Is(err, models.ErrNoRoute):

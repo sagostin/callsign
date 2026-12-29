@@ -99,6 +99,7 @@ const isProvider = useAuth().permissions.isSystemAdmin()
 const KINDS = {
   number_format: { title: 'Number format', to: () => '/admin/settings' },
   block: { title: 'Call blocks', to: () => '/admin/call-block' },
+  provider_block: { group: 'block', to: () => '/system/call-blocks', provider: true },
   permission: { title: 'Permissions', to: () => '/admin/classes-of-service' },
   caller_id: { title: 'Caller ID', to: () => '/admin/extensions' },
   language: { title: 'Language', to: () => '/admin/settings' },

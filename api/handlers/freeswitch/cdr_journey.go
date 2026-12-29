@@ -21,10 +21,9 @@ func (h *FSHandler) recordCallJourney(rec *models.CallRecord, x *XMLCDRData) {
 	}
 	name := func(number string) string { return models.DialTargetLabel(h.DB, rec.TenantID, number) }
 	steps := cdrJourneySteps(rec, x, name)
-	if id := parseInt(x.Variables.CallBlock); id > 0 && len(steps) > 0 {
+	if ref := x.Variables.CallBlock; ref != "" && len(steps) > 0 {
 		label := "a rule since deleted"
-		var block models.CallBlock
-		if h.DB.Where("id = ? AND tenant_id = ?", id, rec.TenantID).First(&block).Error == nil {
+		if block := models.CallBlockByRef(h.DB, rec.TenantID, ref); block != nil {
 			label = block.Label()
 		}
 		s := models.NewCallStep(rec.TenantID, rec.UUID.String(), models.StepBlocked, "Stopped by call block", label)

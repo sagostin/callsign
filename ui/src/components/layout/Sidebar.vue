@@ -321,6 +321,10 @@
             <GitMerge class="nav-icon" />
             <span class="nav-label">System Routing</span>
           </router-link>
+          <router-link to="/system/call-blocks" class="nav-item" :title="isCollapsed ? 'Block List' : ''">
+            <ShieldIcon class="nav-icon" />
+            <span class="nav-label">Block List</span>
+          </router-link>
           <router-link to="/system/global-dial-plans" class="nav-item" :title="isCollapsed ? 'Global Dial Plans' : ''">
             <GlobeIcon class="nav-icon" />
             <span class="nav-label">Global Dial Plans</span>
