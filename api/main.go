@@ -12,6 +12,7 @@ import (
 	emailsvc "callsign/services/email"
 	"callsign/services/emergency"
 	"callsign/services/esl"
+	"callsign/services/esl/modules/accountcode"
 	"callsign/services/esl/modules/blf"
 	"callsign/services/esl/modules/callcontrol"
 	conferencemod "callsign/services/esl/modules/conference"
@@ -218,6 +219,7 @@ func main() {
 	confService := conferencemod.New(db)
 	eslManager.RegisterModule(confService)
 	eslManager.RegisterModule(featurecodes.New(db))
+	eslManager.RegisterModule(accountcode.New())
 	faxService := faxmodule.New()
 	eslManager.RegisterModule(faxService)
 

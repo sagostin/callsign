@@ -165,6 +165,8 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | POST | `/api/routing/outbound/defaults` | Create default US/CAN routes |
 | CRUD | `/api/routing/blocks[/:id]` | Call block management |
 | POST | `/api/routing/blocks/import` | Block a list of numbers; returns the ones it skipped and why |
+| CRUD | `/api/account-codes[/:id]` | The tenant's account codes (tenant admins). Send the digits as `pin`; they are never returned. The list also names the rules that ask for a code (`routes`) and how many codes work for each |
+| POST | `/api/account-codes/import` | Add up to 2,000 codes (`codes`); returns the ones it skipped and why |
 | POST | `/api/routing/plan` | The tenant's generated dial plan, step by step; with `number` (and `extension`, or `incoming` and `from`, and `at`), the way a call takes |
 | GET | `/api/routing/debug` | The generated dial plan as raw XML |
 | GET | `/api/call-map` | The tenant's call routing as a graph (`nodes`, `edges`, `entries`, `unreached`), worked out from its numbers, time conditions, call flows, IVR menus, ring groups, queues and extensions. Drawn by the Call Flows page |

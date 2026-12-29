@@ -120,6 +120,13 @@ func cdrJourneySteps(rec *models.CallRecord, x *XMLCDRData, name func(string) st
 		if len(steps) > 0 {
 			at = steps[len(steps)-1].At.Add(time.Millisecond)
 		}
+		// After a code was entered the dialplan started again for the same
+		// number: that's when the route was taken.
+		if urlDecode(x.Variables.CodeAsked) == "true" && len(flows) > 0 {
+			if t := microsTime(flows[0].Times.ProfileCreatedTime); t.After(at) {
+				at = t
+			}
+		}
 		label := "Sent out via " + rec.GatewayName
 		if r := urlDecode(x.Variables.RouteName); r != "" {
 			label = "Route " + r + " via " + rec.GatewayName

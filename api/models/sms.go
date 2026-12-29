@@ -338,6 +338,10 @@ type DefaultOutboundRoute struct {
 	// call from anybody else tries the next rule, or is refused.
 	Tags          []string `json:"tags" gorm:"serializer:json;type:text"`
 	OthersRefused bool     `json:"others_refused" gorm:"default:false"`
+	// NeedsCode: the caller enters an account code first. With tags, a
+	// tenant's rule asks only extensions without one of them, for a code
+	// that has one. A global rule asks everyone, and Tags are the code's.
+	NeedsCode bool `json:"needs_code" gorm:"default:false"`
 	// TimeConditionID limits the rule to that schedule's hours, or to the
 	// time outside them (its holidays included).
 	TimeConditionID *uint `json:"time_condition_id" gorm:"index"`

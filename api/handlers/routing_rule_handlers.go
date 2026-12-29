@@ -36,6 +36,7 @@ type routeChoice struct {
 	Description string `json:"description,omitempty"`
 	Enabled     bool   `json:"enabled"`
 	OnlyPicked  bool   `json:"only_picked,omitempty"` // global rules
+	NeedsCode   bool   `json:"needs_code,omitempty"`  // global rules
 	Owned       bool   `json:"owned,omitempty"`       // the tenant's own trunk
 	Allowed     bool   `json:"allowed"`
 }
@@ -61,7 +62,7 @@ func (h *Handler) routeChoices(tenantID uint) (trunks, rules []routeChoice, err 
 		trunks = append(trunks, routeChoice{ID: g.ID, Name: g.GatewayName, Description: g.Description, Enabled: g.Enabled, Owned: own, Allowed: own || okTrunks[g.ID]})
 	}
 	for _, r := range globals {
-		rules = append(rules, routeChoice{ID: r.ID, Name: r.Name, Description: r.Description, Enabled: r.Enabled, OnlyPicked: r.OnlyPicked, Allowed: okRules[r.ID]})
+		rules = append(rules, routeChoice{ID: r.ID, Name: r.Name, Description: r.Description, Enabled: r.Enabled, OnlyPicked: r.OnlyPicked, NeedsCode: r.NeedsCode, Allowed: okRules[r.ID]})
 	}
 	return trunks, rules, nil
 }
@@ -87,7 +88,9 @@ func (h *Handler) applyTenantConditions(in outboundRouteInput, r *models.Default
 	if err != nil {
 		return fmt.Errorf("Tags: %w", err)
 	}
-	r.Tags, r.OthersRefused = tags, in.OthersRefused && len(tags) > 0 && in.Action != models.RouteRefuse
+	out := in.Action == "" || in.Action == models.RouteToTrunk || in.Action == models.RouteToGlobal
+	r.NeedsCode = in.NeedsCode != nil && *in.NeedsCode && out
+	r.Tags, r.OthersRefused = tags, in.OthersRefused && !r.NeedsCode && len(tags) > 0 && in.Action != models.RouteRefuse
 	r.TimeConditionID, r.OutsideHours = nil, false
 	if in.TimeConditionID != nil && *in.TimeConditionID != 0 {
 		var n int64
@@ -98,7 +101,7 @@ func (h *Handler) applyTenantConditions(in outboundRouteInput, r *models.Default
 		r.TimeConditionID, r.OutsideHours = in.TimeConditionID, in.OutsideHours
 	}
 	r.CallerIDNumber, r.CallerIDName = "", ""
-	if number := strings.TrimSpace(in.CallerIDNumber); number != "" && (in.Action == "" || in.Action == models.RouteToTrunk || in.Action == models.RouteToGlobal) {
+	if number := strings.TrimSpace(in.CallerIDNumber); number != "" && out {
 		name := strings.TrimSpace(in.CallerIDName)
 		if !models.TenantHasNumber(h.DB, tenantID, number) || !models.ValidCallerIDNumber(number) {
 			return fmt.Errorf("The caller ID must be one of your numbers")

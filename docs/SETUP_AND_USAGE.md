@@ -392,6 +392,20 @@ Each rule shows how many calls it has stopped, and a blocked call's journey name
 
 **For every tenant**: system admins keep a list at **System → Block List**. It works the same way, with numbers written with + and the country code, and applies to all tenants from the next call. Tenants can't turn it off. They see that the provider's list stopped a call, but not its notes. For an hour after someone in a tenant calls an emergency number, neither list stops calls coming in to that tenant.
 
+### Account Codes
+
+Ask callers for a code before certain outside calls, to limit who makes them or to bill them to a client or project.
+
+1. Add codes at **Admin → Account Codes**, one at a time or with **Import** (`name, code, account code, tags`, one per line). A code can't be shown again after it's saved.
+2. Edit a rule at **Admin → Routing Rules**. With tags on the rule, set **Everyone else** to *Enters an account code*: extensions with a tag aren't asked, and only codes with one of the tags work. Without tags, set **Account code** to *Everyone enters one first*.
+3. Check it with **Try a number** on the same page.
+
+The caller hears a prompt, enters the code and presses `#`. They have three tries. Ten wrong codes in 15 minutes lock the extension out for the rest of that time. The account code goes on the call record; without one, the code's name does.
+
+System admins can set the same on a carrier route (**System → Routing → Outbound**). Each tenant then needs its own codes to use that route.
+
+Emergency calls never ask for a code. Faxes, broadcasts, callbacks and forwards can't enter one, so they are refused unless the extension has the rule's tag. While the far end rings, the caller hears a plain ringing tone instead of the carrier's.
+
 ---
 
 ## Feature Modules

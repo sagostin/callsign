@@ -78,6 +78,7 @@ type XMLCurlRequest struct {
 	CIDHidden bool      // *67
 	ByPerson  string    `form:"variable_callsign_by_person"`
 	SentIn    string    `form:"variable_callsign_sent_inside"`
+	CodePass  string    `form:"variable_callsign_code_pass"`
 	AnyCaller bool      // shown to someone, for no caller in particular
 	At        time.Time // when, now if zero: only the dial plan page sets it
 
@@ -158,6 +159,7 @@ func (h *FSHandler) HandleXMLCurl(c *fiber.Ctx) error {
 		CIDHidden:         c.FormValue("variable_callsign_cid_hidden") == "true",
 		ByPerson:          c.FormValue("variable_" + models.ByPersonVar),
 		SentIn:            c.FormValue("variable_" + models.InsideVar),
+		CodePass:          c.FormValue("variable_" + models.CodePassVar),
 
 		// FreeSWITCH info
 		FreeSwitchHostname: c.FormValue("FreeSWITCH-Hostname"),

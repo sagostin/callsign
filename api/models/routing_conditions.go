@@ -118,7 +118,7 @@ func (rule *RoutingRule) notFor(call RouteCall) string {
 			return "not during " + rule.Hours.Schedule.Name
 		}
 		return "only during " + rule.Hours.Schedule.Name
-	case !r.OthersRefused && !rule.forTags(call.Tags):
+	case !r.OthersRefused && !r.NeedsCode && !rule.forTags(call.Tags):
 		return "only for extensions tagged " + strings.Join(r.Tags, " or ")
 	}
 	return ""
@@ -145,8 +145,8 @@ func RulesUsingTimeCondition(db *gorm.DB, tenantID, id uint) []string {
 	return names
 }
 
-// TenantTags are the tags in use in a tenant, on extensions and classes of
-// service.
+// TenantTags are the tags in use in a tenant, on extensions, classes of
+// service and account codes.
 func TenantTags(db *gorm.DB, tenantID uint) ([]string, error) {
 	var exts []Extension
 	var classes []ClassOfService
@@ -156,7 +156,14 @@ func TenantTags(db *gorm.DB, tenantID uint) ([]string, error) {
 	if err := db.Select("id", "tags").Where("tenant_id = ? AND tags LIKE ?", tenantID, `%"%`).Find(&classes).Error; err != nil {
 		return nil, fmt.Errorf("load tags: %w", err)
 	}
+	var codes []AccountCode
+	if err := db.Select("id", "tags").Where("tenant_id = ? AND tags LIKE ?", tenantID, `%"%`).Find(&codes).Error; err != nil {
+		return nil, fmt.Errorf("load tags: %w", err)
+	}
 	out := []string{}
+	for _, c := range codes {
+		out = append(out, c.Tags...)
+	}
 	for _, e := range exts {
 		out = append(out, e.Tags...)
 	}

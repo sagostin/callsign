@@ -2,7 +2,7 @@
 
 One ordered table decides how a call leaves: match a number, change it, send it somewhere, and say who may use it. There is a global table (the provider's) and one per tenant. It replaces having carrier routes, tenant routes and outbound dial plans side by side.
 
-**Status, 2026-12-29:** steps 1 to 3 are built. Steps 4 and 5 are the plan.
+**Status, 2026-12-29:** steps 1 to 3 are built, and step 4 except for checking codes with an outside system. The rest is the plan.
 
 ## A rule
 
@@ -19,7 +19,7 @@ One ordered table decides how a call leaves: match a number, change it, send it 
 | | the tenant's own trunk | step 5 |
 | **Who may use it** | call class (premium, …) | ✔ |
 | | tags | ✔ (tenant rules) |
-| | a code | step 4 |
+| | an account code | ✔ |
 
 Rules are tried in order and **the first match decides**. A call the matching rule refuses is refused: it doesn't fall to a later, more general rule. A rule whose trunk is off is passed over.
 
@@ -83,19 +83,28 @@ The provider's block list (System → Block List, `models/provider_block.go`) is
 
 ## Codes (step 4)
 
-A caller without a rule's tag tries the next rule or is refused. With codes there is a third choice: ask for one.
+A caller without a rule's tag tries the next rule, is refused, or is asked for an account code. The caller hears a prompt, enters the code and `#`, and the call goes out or is refused. Built: the tenant's own list. Still to come: the outside check.
 
-**Codes** unlock a rule for one call. The caller hears a prompt, enters the code, and the call goes out or is refused.
+| Where a code is checked | How | Built |
+|---|---|---|
+| The tenant's own list | name, code (4 to 16 digits), account code, tags, expiry, on/off | ✔ |
+| An outside system | a signed request with the code, the caller and the number. It answers yes or no, and can name the account code. No answer in time means no, unless the tenant keeps a list to fall back on | |
 
-| Where a code is checked | How |
-|---|---|
-| The tenant's own list | code, name, account code, the tags it unlocks, expiry, on/off. Stored hashed |
-| An outside system | a signed request with the code, the caller and the number. It answers yes or no, and can name the account code. No answer in time means no, unless the tenant keeps a list to fall back on |
+Who is asked, and which codes work:
 
-- The account code goes on the call record, so calls can be billed to a client or matter. The code itself is never logged or shown.
-- Wrong codes are limited per extension and reported.
-- **A global rule can be restricted.** The provider marks it "needs a code"; each tenant supplies the codes or the outside system. A tenant with neither can't use the rule, and can't lift the restriction.
-- Nobody can enter a code for a fax, broadcast, callback or forward. They may use a restricted rule only through a tag on the extension responsible.
+| Rule | Asked | Codes that work |
+|---|---|---|
+| A tenant's, with tags | extensions without one of the tags | those with one of the tags |
+| A tenant's, without tags | everyone | any of the tenant's |
+| The provider's | everyone; a tenant can't lift it with a tag | the tenant's, limited to the tags the provider sets, if any |
+
+When a tenant's rule sends a call to a provider's rule and both need a code, one code must open both. With no code that works, the call is refused without asking.
+
+- The account code (the code's name, if it has none) goes on the call record. The code itself is never logged, shown or returned by the API. It is encrypted rather than hashed: a hash of a few digits is quickly guessed, and exports have to carry it.
+- Three tries per call. Ten wrong codes from an extension in 15 minutes lock it out of codes for the rest of that time. Wrong codes show in the call's journey.
+- The module `accountcode` asks. A right code sends the call back through the dialplan with a signed pass for that call, number and code, so every other rule is checked again. If CallSign isn't there to ask, the call is refused.
+- The caller's side is answered to ask. The record's answer time, billing and recording still start when the far end answers. Until then the caller hears a plain ringing tone, not the carrier's own ringing or announcements.
+- Only a person who dialled can enter a code. Faxes, broadcasts, callbacks, forwards and on-call alerts may use such a rule only through a tag on the extension responsible.
 - Emergency calls are never asked for a code.
 
 ## Who controls what
@@ -112,5 +121,5 @@ A caller without a rule's tag tries the next rule or is refused. With codes ther
 1. ✔ One engine for every call; match as dialled; "first match decides" everywhere.
 2. ✔ Tenant rules: a page with an orderable table, and which trunks and named global rules each tenant may use. A "try a number" box that shows the rule it takes and why. A trunk that belongs to a tenant is usable only by that tenant.
 3. ✔ Tags on rules, caller and schedule conditions, caller ID per rule, and sending a call to a destination inside the tenant.
-4. Codes: the prompt, the tenant's list, account codes on call records, then the outside check.
+4. Codes: ✔ the prompt, the tenant's list, account codes on call records. Then the outside check.
 5. Tenants' own trunks. Every trunk's address is trusted by the attack protection for the whole server today; a tenant's must not be. Then calls in on those trunks, for numbers the provider has approved.

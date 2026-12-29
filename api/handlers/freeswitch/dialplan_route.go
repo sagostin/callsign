@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"callsign/models"
+	"callsign/services/esl/route"
 	"callsign/services/xmlcache"
 
 	log "github.com/sirupsen/logrus"
@@ -104,7 +105,7 @@ func (req *XMLCurlRequest) routeCall() models.RouteCall {
 	return models.RouteCall{
 		Number: number, Dialled: models.DialledNumber(number, req.Dialled, req.DialledAs), TollAllow: req.TollAllow,
 		Tags: models.SplitTags(req.Tags), Inside: models.MaySendInside(req.ChannelName, req.ByPerson, req.SentIn),
-		Location: models.LocationOf(req.Location), At: req.At,
+		Location: models.LocationOf(req.Location), At: req.At, Code: models.CodeOfPass(req.CodePass, req.ChannelUUID, number),
 	}
 }
 
@@ -137,6 +138,20 @@ func (h *FSHandler) outboundRouteXML(req *XMLCurlRequest, set outboundRules, pic
 			action("set", models.CallBlockVar+"="+pick.Block.Ref())
 			action(app, data)
 		})
+	case errors.Is(err, models.ErrNeedsCode) && models.MayAskForCode(req.ChannelName, req.ByPerson, req.Inbound):
+		// The module starts the dialplan again once it has a code. If it
+		// can't be reached, the call ends here.
+		b.WriteString(`      <extension name="outbound_code">` + "\n")
+		b.WriteString(faxLineCondition(set.Domain)) // no one to ask on a fax line
+		condition()
+		action("set", models.CodeAskedVar+"=true")
+		action("set", fmt.Sprintf("tenant_id=%d", set.TenantID))
+		action("set", route.CodeTagsVar+"="+route.JoinCodeTags(pick.CodeTags))
+		b.WriteString(route.SocketActions(route.AccountCode, "          "))
+		action("hangup", "OUTGOING_CALL_BARRED")
+		end()
+		b.WriteString("      </extension>\n")
+		return b.String()
 	case errors.Is(err, models.ErrNumberBarred):
 		return only("barred", func() { action("hangup", "OUTGOING_CALL_BARRED") })
 	case err != nil:
@@ -170,6 +185,15 @@ func (h *FSHandler) outboundRouteXML(req *XMLCurlRequest, set outboundRules, pic
 			action("set", "effective_caller_id_name="+id.Name)
 		}
 	}
+	// A caller who entered a code was answered to be asked. They hear our
+	// ringing until the far end answers, so that being connected is its
+	// answer: what the call record counts from.
+	coded := len(pick.CodeTags) > 0
+	if coded {
+		action("set", "ignore_early_media=true")
+		action("set", "ringback=${us-ring}")
+		action("set", "transfer_ringback=${us-ring}")
+	}
 	end()
 
 	// Extensions with record_outbound are recorded here: these calls are
@@ -181,7 +205,12 @@ func (h *FSHandler) outboundRouteXML(req *XMLCurlRequest, set outboundRules, pic
 		action("set", "record_path="+models.CallRecordingsRoot+"/"+set.Domain+"/${strftime(%Y/%m/%d)}/${uuid}.wav")
 		// Starts when the far end answers; record_session now would
 		// pre-answer the phone.
-		action("set", "execute_on_answer=record_session ${record_path}")
+		if coded {
+			action("set", "bridge_pre_execute_aleg_app=record_session")
+			action("set", "bridge_pre_execute_aleg_data=${record_path}")
+		} else {
+			action("set", "execute_on_answer=record_session ${record_path}")
+		}
 		end()
 	}
 
