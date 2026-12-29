@@ -304,7 +304,13 @@ func (r *DefaultOutboundRoute) Pattern() string {
 // and whether the route matches it at all. The dialplan bridges the same
 // "PrependDigits$1".
 func (r *DefaultOutboundRoute) Send(dest string) (string, bool) {
-	re, err := regexp.Compile(r.Pattern())
+	pattern := r.Pattern()
+	// Without a prefix, a tenant's rule or one with a number list is for any
+	// number. For the provider's other routes that means those without a +.
+	if r.DigitPrefix == "" && r.DialString == "" && strings.HasPrefix(dest, "+") && (r.TenantID != nil || r.NumberListID != nil) {
+		pattern = RoutePattern("+", r.DigitMin, r.DigitMax, r.StripDigits)
+	}
+	re, err := regexp.Compile(pattern)
 	if err != nil {
 		return "", false
 	}

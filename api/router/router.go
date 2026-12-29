@@ -960,6 +960,15 @@ func (r *Router) Init() {
 	rules.Put("/:id/enabled", r.Handler.SwitchRoutingRuleOfTenant)
 	rules.Delete("/:id", r.Handler.DeleteRoutingRuleOfTenant)
 
+	// Lists of numbers that rules match
+	numberLists := tenantAdmin.Group("/number-lists")
+	numberLists.Get("/", r.Handler.ListNumberLists)
+	numberLists.Post("/", r.Handler.CreateNumberList)
+	numberLists.Put("/:id", r.Handler.UpdateNumberList)
+	numberLists.Delete("/:id", r.Handler.DeleteNumberList)
+	numberLists.Get("/:id/numbers", r.Handler.NumbersOnList)
+	numberLists.Post("/:id/refresh", r.Handler.RefreshNumberList)
+
 	// Codes callers enter for rules that ask for one
 	codes := tenantAdmin.Group("/account-codes")
 	codes.Get("/", r.Handler.ListAccountCodes)
@@ -1083,6 +1092,14 @@ func (r *Router) Init() {
 	emergencyRoutes.Post("/", r.Handler.SaveEmergencyRoute)
 	emergencyRoutes.Put("/:id", r.Handler.SaveEmergencyRoute)
 	emergencyRoutes.Delete("/:id", r.Handler.DeleteEmergencyRoute)
+
+	systemLists := system.Group("/number-lists", r.Handler.ProviderLists)
+	systemLists.Get("/", r.Handler.ListNumberLists)
+	systemLists.Post("/", r.Handler.CreateNumberList)
+	systemLists.Put("/:id", r.Handler.UpdateNumberList)
+	systemLists.Delete("/:id", r.Handler.DeleteNumberList)
+	systemLists.Get("/:id/numbers", r.Handler.NumbersOnList)
+	systemLists.Post("/:id/refresh", r.Handler.RefreshNumberList)
 
 	outboundRoutes := system.Group("/outbound-routes")
 	outboundRoutes.Get("/", r.Handler.ListSystemOutboundRoutes)

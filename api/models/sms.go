@@ -366,6 +366,13 @@ type DefaultOutboundRoute struct {
 	DigitMin    int    `json:"digit_min" gorm:"default:7"`
 	DigitMax    int    `json:"digit_max" gorm:"default:15"`
 
+	// NumberListID limits the rule to numbers on a list (NumberList), or
+	// with NotOnList to all others. ListTrunks sends each to the trunks its
+	// row names, and to GatewayID when it names none that can be used.
+	NumberListID *uint `json:"number_list_id" gorm:"index"`
+	NotOnList    bool  `json:"not_on_list" gorm:"default:false"`
+	ListTrunks   bool  `json:"list_trunks" gorm:"default:false"`
+
 	GatewayID     uint   `json:"gateway_id" gorm:"index"`
 	Gateway2ID    *uint  `json:"gateway_2_id" gorm:"index"` // Failover
 	DialString    string `json:"dial_string"`

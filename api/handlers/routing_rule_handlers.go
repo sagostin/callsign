@@ -39,6 +39,7 @@ type routeChoice struct {
 	NeedsCode   bool   `json:"needs_code,omitempty"`  // global rules
 	Owned       bool   `json:"owned,omitempty"`       // the tenant's own trunk
 	Allowed     bool   `json:"allowed"`
+	NamesTrunks bool   `json:"names_trunks,omitempty"` // number lists
 }
 
 // routeChoices are the trunks and global rules a tenant could be allowed,
@@ -203,10 +204,11 @@ func (h *Handler) ListRoutingRulesOfTenant(c *fiber.Ctx) error {
 	trunks, globals, err2 := h.routeChoices(tenantID)
 	inUse, err3 := models.AllRoutingRules(h.DB, tenantID)
 	tags, err4 := models.TenantTags(h.DB, tenantID)
+	lists, err7 := h.listChoices(tenantID)
 	schedules, numbers := []scheduleChoice{}, []string{}
 	err5 := h.DB.Model(&models.TimeCondition{}).Select("id, name, enabled").Where("tenant_id = ?", tenantID).Order("name").Scan(&schedules).Error
 	err6 := h.DB.Model(&models.Destination{}).Where("tenant_id = ?", tenantID).Order("destination_number").Pluck("destination_number", &numbers).Error
-	if errors.Join(err, err2, err3, err4, err5, err6) != nil {
+	if errors.Join(err, err2, err3, err4, err5, err6, err7) != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't load the routing rules"})
 	}
 	problems := map[uint]string{}
@@ -229,7 +231,7 @@ func (h *Handler) ListRoutingRulesOfTenant(c *fiber.Ctx) error {
 		}
 	}
 	return c.JSON(fiber.Map{"data": out, "trunks": allowedOnly(trunks), "global_routes": allowedOnly(globals), "classes": classes,
-		"tags": tags, "schedules": schedules, "numbers": numbers})
+		"tags": tags, "lists": allowedOnly(lists), "schedules": schedules, "numbers": numbers})
 }
 
 func (h *Handler) saveRoutingRule(c *fiber.Ctx, r *models.DefaultOutboundRoute) error {
@@ -422,9 +424,19 @@ func (h *Handler) GetTenantRouting(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't load the trunks and routes"})
 	}
+	all, err := h.listChoices(id)
+	if err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't load the number lists"})
+	}
+	lists := []routeChoice{}
+	for _, l := range all {
+		if !l.Owned {
+			lists = append(lists, l)
+		}
+	}
 	var used []models.DefaultOutboundRoute
 	tenantRules(h.DB, id).Find(&used)
-	return c.JSON(fiber.Map{"data": fiber.Map{"trunks": trunks, "global_routes": rules, "rules": len(used)}})
+	return c.JSON(fiber.Map{"data": fiber.Map{"trunks": trunks, "global_routes": rules, "lists": lists, "rules": len(used)}})
 }
 
 func (h *Handler) routingTenant(c *fiber.Ctx) (uint, bool) {
@@ -445,16 +457,23 @@ func (h *Handler) SetTenantRouting(c *fiber.Ctx) error {
 	var in struct {
 		Trunks       *[]uint `json:"trunks"`
 		GlobalRoutes *[]uint `json:"global_routes"`
+		Lists        *[]uint `json:"lists"` // left as they are when missing
 	}
 	if err := c.BodyParser(&in); err != nil || in.Trunks == nil || in.GlobalRoutes == nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Send the trunks and the global routes to allow"})
 	}
 	var grants []models.RoutingGrant
-	for _, set := range []struct {
+	type choice struct {
 		kind  string
 		ids   []uint
 		model interface{}
-	}{{models.GrantTrunk, *in.Trunks, &models.Gateway{}}, {models.GrantRule, *in.GlobalRoutes, &models.DefaultOutboundRoute{}}} {
+	}
+	sets := []choice{{models.GrantTrunk, *in.Trunks, &models.Gateway{}}, {models.GrantRule, *in.GlobalRoutes, &models.DefaultOutboundRoute{}}}
+	kinds := []string{models.GrantTrunk, models.GrantRule}
+	if in.Lists != nil {
+		sets, kinds = append(sets, choice{models.GrantList, *in.Lists, &models.NumberList{}}), append(kinds, models.GrantList)
+	}
+	for _, set := range sets {
 		seen := map[uint]bool{}
 		for _, target := range set.ids {
 			if !seen[target] {
@@ -471,7 +490,7 @@ func (h *Handler) SetTenantRouting(c *fiber.Ctx) error {
 		}
 	}
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("tenant_id = ?", id).Delete(&models.RoutingGrant{}).Error; err != nil || len(grants) == 0 {
+		if err := tx.Where("tenant_id = ? AND kind IN ?", id, kinds).Delete(&models.RoutingGrant{}).Error; err != nil || len(grants) == 0 {
 			return err
 		}
 		return tx.Create(&grants).Error

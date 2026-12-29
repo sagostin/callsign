@@ -29,6 +29,7 @@ import (
 	"callsign/services/logging"
 	"callsign/services/logstream"
 	"callsign/services/messaging"
+	"callsign/services/numberlists"
 	"callsign/services/oncall"
 	"callsign/services/parking"
 	"callsign/services/queuecallback"
@@ -492,6 +493,8 @@ func main() {
 		}}).Run(stopMail)
 	// Callers who asked their queue to ring them back.
 	go queuecallback.New(db, eslManager).Run(stopMail)
+	// Number lists that come from an address.
+	go (&numberlists.Worker{DB: db, Changed: r.Handler.RoutingChanged}).Run(stopMail)
 	go switchLog.Run(stopMail)
 
 	// Event webhooks: the outbox is fanned out and delivered every few seconds.

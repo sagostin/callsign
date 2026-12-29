@@ -124,6 +124,8 @@ func AutoMigrate(db *gorm.DB) error {
 		&Sound{},
 		&DefaultOutboundRoute{},
 		&RoutingGrant{},
+		&NumberList{},
+		&NumberListEntry{},
 		&AccountCode{},
 		&AccountCodeCheck{},
 		&EmergencyRoute{},

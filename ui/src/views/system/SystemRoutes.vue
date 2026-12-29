@@ -39,8 +39,11 @@
     <button class="tab" :class="{ active: activeTab === 'inbound' }" @click="activeTab = 'inbound'">Global Inbound</button>
     <button class="tab" :class="{ active: activeTab === 'outbound' }" @click="activeTab = 'outbound'">Outbound</button>
     <button class="tab" :class="{ active: activeTab === 'emergency' }" @click="activeTab = 'emergency'">Emergency</button>
+    <button class="tab" :class="{ active: activeTab === 'lists' }" @click="activeTab = 'lists'">Number Lists</button>
     <button class="tab" :class="{ active: activeTab === 'settings' }" @click="activeTab = 'settings'">Global Settings</button>
   </div>
+
+  <div v-if="activeTab === 'lists'" class="tab-content"><NumberLists provider /></div>
 
   <!-- NUMBERS TAB (System Number Pool) -->
   <div class="tab-content" v-if="activeTab === 'numbers'">
@@ -777,6 +780,7 @@ import StatusBadge from '../../components/common/StatusBadge.vue'
 import { formatPhoneNumber } from '../../utils/formatters'
 import { systemAPI } from '../../services/api'
 import CarrierRoutes from '../../components/system/CarrierRoutes.vue'
+import NumberLists from '@/components/routing/NumberLists.vue'
 import EmergencyRoutes from '../../components/system/EmergencyRoutes.vue'
 
 const activeTab = ref('numbers')

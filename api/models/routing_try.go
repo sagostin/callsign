@@ -20,6 +20,8 @@ type RouteTrial struct {
 	Global    bool   `json:"global,omitempty"` // Rule is the provider's
 	Via       string `json:"via,omitempty"`    // the global rule it goes through
 	Sent      string `json:"sent,omitempty"`
+	List      string `json:"list,omitempty"`     // the number list the rule goes by
+	OffList   bool   `json:"off_list,omitempty"` // it takes numbers that aren't on it
 	// Trunks are named only when the tenant's own rule picked them.
 	Trunks []string `json:"trunks,omitempty"`
 	// CallerID is the number the rule shows instead of the usual one.
@@ -48,6 +50,7 @@ const (
 func TryRoute(db *gorm.DB, tenantID uint, call RouteCall) (RouteTrial, error) {
 	number := call.Number
 	call.Inside = true
+	call = call.WithLists(db)
 	country := TenantCountry(db, tenantID)
 	t := RouteTrial{Dialled: number, Number: country.ToE164(number), Steps: []TrialStep{}}
 	all, err := AllRoutingRules(db, tenantID)
@@ -94,6 +97,9 @@ func TryRoute(db *gorm.DB, tenantID uint, call RouteCall) (RouteTrial, error) {
 		t.Rule, t.Global = hit.Route.Name, hit.Route.TenantID == nil
 		if hit.Via != nil {
 			t.Via = hit.Via.Name
+		}
+		if l := hit.List; l != nil {
+			t.List, t.OffList = l.Name, l.Not
 		}
 	}
 	switch {
@@ -173,12 +179,14 @@ func RuleResults(country Country, all []RoutingRule, number, dialled string, cal
 		result := RuleNoMatch
 		if r.Emergency != nil && !emergency {
 			result = RuleLeftOut
-		} else if _, _, ok := r.takes(country, number, dialled); r.Problem != "" {
+		} else if t, ok := r.takes(country, number, dialled, call.lists); r.Problem != "" {
 			result = "passed over: " + r.Problem
 		} else if why := r.notFor(call); ok && why != "" {
 			result = "passed over: " + why
 		} else if ok {
 			return append(results, RuleMatch)
+		} else if t.offList != "" && r.notFor(call) == "" {
+			result = "passed over: " + t.offList
 		}
 		results = append(results, result)
 	}
