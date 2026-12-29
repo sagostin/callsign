@@ -120,7 +120,7 @@ export async function usedByText(type, target) {
     if (!refs.length) return ''
     await loadDestinations()
     const parts = refs.map((r) => {
-      const kind = r.kind === 'number' ? 'Number' : typeLabel(r.kind)
+      const kind = r.kind === 'number' ? 'Number' : r.kind === 'routing_rule' ? 'Routing rule' : typeLabel(r.kind)
       const name = r.name || (r.id !== undefined ? `#${r.id}` : '')
       return `${kind} ${name}${r.field ? ` (${r.field})` : ''}`.trim()
     })

@@ -24,6 +24,8 @@ type ClassOfService struct {
 	// TollAllow: "" every call, "none" internal and emergency only, or the
 	// call classes allowed (local,domestic,international, a route's class).
 	TollAllow string `json:"toll_allow"`
+	// Tags count as tags of its extensions in routing rules.
+	Tags []string `json:"tags" gorm:"serializer:json;type:text"`
 }
 
 // TableName keeps a readable table name.
@@ -47,6 +49,11 @@ func (c *ClassOfService) Validate() error {
 	case !ValidTollAllow(c.TollAllow):
 		return fmt.Errorf("Calls allowed: call class names separated by commas, such as local,domestic")
 	}
+	tags, err := NormalizeTags(c.Tags)
+	if err != nil {
+		return err
+	}
+	c.Tags = tags
 	return nil
 }
 

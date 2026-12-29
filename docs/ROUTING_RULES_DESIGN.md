@@ -2,7 +2,7 @@
 
 One ordered table decides how a call leaves: match a number, change it, send it somewhere, and say who may use it. There is a global table (the provider's) and one per tenant. It replaces having carrier routes, tenant routes and outbound dial plans side by side.
 
-**Status, 2026-12-29:** steps 1 and 2 are built. Steps 3 to 5 are the plan.
+**Status, 2026-12-29:** steps 1 to 3 are built. Steps 4 and 5 are the plan.
 
 ## A rule
 
@@ -10,15 +10,16 @@ One ordered table decides how a call leaves: match a number, change it, send it 
 |---|---|---|
 | **Match on** | the number in international format (after the tenant's country translates it), or exactly the digits dialled | ✔ |
 | **Match** | prefix and length, or a pattern | ✔ |
-| | who is calling (extension tag), schedule | step 3 |
+| | who is calling (extension tag), time condition | ✔ (tenant rules) |
 | **Change** | remove digits, add digits | ✔ |
-| | caller ID to show | step 3 |
+| | caller ID to show | ✔ (tenant rules) |
 | **Send to** | a trunk, then a spare trunk | ✔ |
 | | a named global rule, "refuse" | ✔ (tenant rules) |
-| | a destination inside the tenant | step 3 |
+| | a destination inside the tenant | ✔ (tenant rules) |
 | | the tenant's own trunk | step 5 |
 | **Who may use it** | call class (premium, …) | ✔ |
-| | tags, a code | steps 3 and 4 |
+| | tags | ✔ (tenant rules) |
+| | a code | step 4 |
 
 Rules are tried in order and **the first match decides**. A call the matching rule refuses is refused: it doesn't fall to a later, more general rule. A rule whose trunk is off is passed over.
 
@@ -44,16 +45,20 @@ Always outside the rules, so no rule can turn them off: emergency calls, call bl
 - **A trunk** the tenant is allowed takes any number its rules send. The provider's own restrictions don't apply there.
 - **A named global rule** keeps its own match, digit changes, trunks and call class. If it doesn't take the number, the tenant's rule doesn't match either and the next one is tried. A global rule can be kept for this only ("only calls a tenant's own rule sends here").
 - **Refuse** stops the call. It can't stop an emergency call, `9911` included.
-- **Emergency numbers never match a tenant's rule.** They take the provider's.
+- **Emergency numbers never match a tenant's rule.** They take the provider's. No tenant rule stops `9911` either, where a provider's rule takes the 9 off.
+- **Tags** limit a rule to extensions with any one of them: their own tags, or their class of service's. A call from anyone else tries the next rule, or is refused if the rule says so. A call nobody's extension is responsible for (a broadcast, a callback, a caller an IVR or a phone's own transfer key sends back out) has no tags.
+- **Hours** are a time condition's: during it, or outside it with its holidays. One that a rule uses can't be deleted.
+- **Caller ID** is one of the tenant's numbers. The number someone picks with a feature code for one call wins over it, `*67` still hides the name, and a person calling in who is sent back out keeps their own. Faxes, broadcasts, callbacks and on-call alerts have their own setting. If the tenant loses the number, calls show the caller's usual one.
+- **A destination inside the tenant** is for calls someone dials. Faxes, broadcasts, callbacks, forwards and a ring group's outside members skip such a rule, so a group can't ring itself through its own number. After three times round, a call goes out instead.
 - Permissions and blocks are checked on the number a rule makes, not only the one dialled. A short code that becomes a number abroad is an international call.
 - **A trunk that belongs to a tenant** carries only that tenant's calls, and a global rule can't use it. On upgrade, trunks that global rules already used become the provider's, so nothing changes for calls.
 - Exports carry a tenant's rules, with trunks and global rules matched by name on the other server. What the tenant may use isn't carried: the provider there allows it again.
 
 "Try a number" (`models.TryRoute`) runs the same decision as a call, and lists the rules it looked at. It covers the rules, call blocks, permissions, feature codes and the tenant's own numbers, not line limits or hand-written dial plans.
 
-## Tags and codes (steps 3 and 4)
+## Codes (step 4)
 
-**Tags** say who a rule is for. A rule can require one or more; an extension has tags already, and a class of service can grant them. A caller without the tag is refused, or asked for a code if the rule takes one.
+A caller without a rule's tag tries the next rule or is refused. With codes there is a third choice: ask for one.
 
 **Codes** unlock a rule for one call. The caller hears a prompt, enters the code, and the call goes out or is refused.
 
@@ -81,6 +86,6 @@ Always outside the rules, so no rule can turn them off: emergency calls, call bl
 
 1. ✔ One engine for every call; match as dialled; "first match decides" everywhere.
 2. ✔ Tenant rules: a page with an orderable table, and which trunks and named global rules each tenant may use. A "try a number" box that shows the rule it takes and why. A trunk that belongs to a tenant is usable only by that tenant.
-3. Tags on rules, caller and schedule conditions, caller ID per rule, and sending a call to a destination inside the tenant.
+3. ✔ Tags on rules, caller and schedule conditions, caller ID per rule, and sending a call to a destination inside the tenant.
 4. Codes: the prompt, the tenant's list, account codes on call records, then the outside check.
 5. Tenants' own trunks. Every trunk's address is trusted by the attack protection for the whole server today; a tenant's must not be. Then calls in on those trunks, for numbers the provider has approved.

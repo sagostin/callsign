@@ -141,7 +141,7 @@
               <label for="ext-tags">Tags</label>
               <input id="ext-tags" type="text" v-model="extension.tagsText" class="input-field" placeholder="room, floor-2"
                 spellcheck="false" aria-describedby="ext-tags-hint">
-              <span id="ext-tags-hint" class="help-text">Labels you choose, separated by commas. API keys can be limited to extensions with a tag, and the extension list filters by them.</span>
+              <span id="ext-tags-hint" class="help-text">Labels you choose, separated by commas. Routing rules can be for extensions with a tag, API keys can be limited to extensions with a tag, and the extension list filters by them.</span>
             </div>
             <div class="form-group">
               <label for="ext-cos">Class of service</label>

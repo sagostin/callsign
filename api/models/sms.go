@@ -325,12 +325,29 @@ type DefaultOutboundRoute struct {
 	// TenantID is whose rule it is, nil for the provider's (global).
 	TenantID *uint `json:"tenant_id" gorm:"index"`
 	// Action is what a tenant's rule does with the call: RouteToTrunk (or
-	// empty), RouteToGlobal (GlobalRouteID) or RouteRefuse.
+	// empty), RouteToGlobal (GlobalRouteID), RouteInside (DestType and
+	// DestTarget) or RouteRefuse.
 	Action        string `json:"action" gorm:"size:16"`
 	GlobalRouteID *uint  `json:"global_route_id" gorm:"index"`
 	// OnlyPicked keeps a global rule out of every tenant's calls, except
 	// where a tenant's rule sends them to it.
 	OnlyPicked bool `json:"only_picked" gorm:"default:false"`
+
+	// The rest of this block is for a tenant's rules (routing_conditions.go).
+	// Tags: only for extensions with one of them, or anyone when empty. A
+	// call from anybody else tries the next rule, or is refused.
+	Tags          []string `json:"tags" gorm:"serializer:json;type:text"`
+	OthersRefused bool     `json:"others_refused" gorm:"default:false"`
+	// TimeConditionID limits the rule to that schedule's hours, or to the
+	// time outside them (its holidays included).
+	TimeConditionID *uint `json:"time_condition_id" gorm:"index"`
+	OutsideHours    bool  `json:"outside_hours" gorm:"default:false"`
+	// CallerIDNumber is one of the tenant's numbers, shown instead of the
+	// caller's usual one.
+	CallerIDNumber string `json:"caller_id_number" gorm:"size:32"`
+	CallerIDName   string `json:"caller_id_name" gorm:"size:64"`
+	DestType       string `json:"dest_type" gorm:"size:32"`
+	DestTarget     string `json:"dest_target" gorm:"size:64"`
 
 	// MatchOn is what the pattern below is compared with: the number in
 	// international format (MatchE164, or empty) or as dialled (MatchDialled).

@@ -381,6 +381,17 @@ func DestinationUsage(db *gorm.DB, tenantID uint, destType, target string) []Des
 		}
 	}
 
+	var rules []DefaultOutboundRoute
+	db.Where("tenant_id = ?", tenantID).Find(&rules)
+	for _, r := range rules {
+		if r.Action == RouteInside && matches(r.DestType, r.DestTarget) {
+			add("routing_rule", r.ID, r.Name, "destination")
+		}
+		if r.TimeConditionID != nil && matches(DestTimeCondition, strconv.Itoa(int(*r.TimeConditionID))) {
+			add("routing_rule", r.ID, r.Name, "hours")
+		}
+	}
+
 	var menus []IVRMenu
 	db.Where("tenant_id = ?", tenantID).Find(&menus)
 	menuNames := map[uint]string{}

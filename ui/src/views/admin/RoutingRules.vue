@@ -11,7 +11,7 @@
     <p v-if="loadError" class="form-error" role="alert">{{ loadError }} <button class="btn-link" @click="load">Try again</button></p>
     <p v-else-if="loading" class="text-muted text-sm" role="status">Loading…</p>
     <template v-else>
-      <p v-if="!trunks.length && !globals.length" class="note">Your provider hasn't given you a trunk or route to pick yet, so for now a rule can only refuse calls.</p>
+      <p v-if="!trunks.length && !globals.length" class="note">Your provider hasn't given you a trunk or route to pick yet, so for now a rule can only refuse calls or send them to something of yours.</p>
 
       <p v-if="!rules.length" class="note plain">No rules yet. All outside calls use your provider's routes.</p>
       <div v-else class="table-wrap">
@@ -25,10 +25,15 @@
                 <button class="btn-move" :disabled="i === rules.length - 1 || moving" :aria-label="`Move ${r.name} down`" @click="move(i, 1)"><ChevronDown /></button>
               </td>
               <td><strong>{{ r.name }}</strong><span v-if="r.description" class="sub">{{ r.description }}</span></td>
-              <td><code>{{ matchText(r) }}</code><span class="sub">{{ r.match_on === 'dialled' ? 'as dialled' : 'international format' }}</span></td>
+              <td><code>{{ matchText(r) }}</code><span class="sub">{{ r.match_on === 'dialled' ? 'as dialled' : 'international format' }}</span>
+                <span v-if="r.tags?.length" class="sub">From {{ r.tags.join(' or ') }}{{ r.others_refused ? '; others refused' : '' }}</span>
+                <span v-if="r.time_condition_id" class="sub">{{ r.outside_hours ? 'Outside' : 'During' }} {{ nameOf(schedules, r.time_condition_id) || 'a deleted time condition' }}</span>
+              </td>
               <td>
                 {{ thenText(r) }}
                 <span v-if="changeText(r)" class="sub">{{ changeText(r) }}</span>
+                <span v-if="r.caller_id_number" class="sub">shows {{ r.caller_id_number }}{{ r.caller_id_name ? ` (${r.caller_id_name})` : '' }}</span>
+                <span v-if="r.caller_id_gone" class="sub warn">You no longer have {{ r.caller_id_number }}, so calls show the caller's usual number.</span>
                 <span v-if="r.enabled && r.problem" class="sub warn">Calls skip this rule: {{ problemText(r.problem) }}.</span>
               </td>
               <td>
@@ -53,6 +58,9 @@
           </FormField>
           <FormField label="From extension" for="rr-ext" optional>
             <input id="rr-ext" v-model="trial.extension" class="input-field code" inputmode="numeric" autocomplete="off" placeholder="1001">
+          </FormField>
+          <FormField v-if="schedules.length" label="At" for="rr-at" optional>
+            <input id="rr-at" v-model="trial.at" type="datetime-local" class="input-field">
           </FormField>
           <button type="submit" class="btn-secondary" :disabled="trying || !trial.number.trim()">{{ trying ? 'Checking…' : 'Try it' }}</button>
         </form>
@@ -111,10 +119,37 @@
               <input id="rr-pattern" v-model="form.dial_string" class="input-field code" placeholder="^7(\d{3})$">
             </FormField>
 
+            <FormField label="Only for extensions tagged" for="rr-tags" optional :hint="tagHint">
+              <input id="rr-tags" v-model="form.tagsText" class="input-field" list="rr-tag-list" autocomplete="off" spellcheck="false" placeholder="sales, reception">
+              <datalist id="rr-tag-list"><option v-for="t in tags" :key="t" :value="t" /></datalist>
+            </FormField>
+            <FormField v-if="tagList(form.tagsText).length && form.action !== 'refuse'" label="Everyone else" for="rr-others">
+              <select id="rr-others" v-model="form.others_refused" class="input-field">
+                <option :value="false">Tries the next rule</option>
+                <option :value="true">Is refused</option>
+              </select>
+            </FormField>
+            <div class="row2">
+              <FormField label="When" for="rr-when" :hint="schedules.length ? '' : 'Add a time condition to limit a rule to certain hours.'">
+                <select id="rr-when" v-model="when" class="input-field">
+                  <option value="always">Always</option>
+                  <option value="during" :disabled="!schedules.length">During a time condition</option>
+                  <option value="outside" :disabled="!schedules.length">Outside it, holidays included</option>
+                </select>
+              </FormField>
+              <FormField v-if="when !== 'always'" label="Time condition" for="rr-tc" required>
+                <select id="rr-tc" v-model.number="form.time_condition_id" class="input-field">
+                  <option :value="0" disabled>Pick one…</option>
+                  <option v-for="s in schedules" :key="s.id" :value="s.id">{{ s.name }}{{ s.enabled ? '' : ' (off)' }}</option>
+                </select>
+              </FormField>
+            </div>
+
             <FormField label="Then" for="rr-action" :hint="actionHint">
               <select id="rr-action" v-model="form.action" class="input-field">
                 <option value="trunk" :disabled="!trunks.length">Send it to a trunk</option>
                 <option value="global" :disabled="!globals.length">Use one of the provider's routes</option>
+                <option value="inside">Send it to something of yours</option>
                 <option value="refuse">Refuse the call</option>
               </select>
             </FormField>
@@ -138,13 +173,29 @@
                 <option v-for="g in globals" :key="g.id" :value="g.id">{{ g.name }}{{ g.enabled ? '' : ' (off)' }}</option>
               </select>
             </FormField>
-            <template v-if="form.action !== 'refuse'">
+            <div v-if="form.action === 'inside'" class="dest">
+              <span class="dest-label">Goes to</span>
+              <DestinationPicker v-model:type="form.dest_type" v-model:target="form.dest_target" :allowed-types="INSIDE" label="Where the call goes" />
+            </div>
+            <template v-if="form.action === 'trunk' || form.action === 'global'">
               <div class="row2">
                 <FormField label="Remove first digits" for="rr-strip" hint="The + counts as one.">
                   <input id="rr-strip" v-model.number="form.strip_digits" type="number" min="0" class="input-field">
                 </FormField>
                 <FormField label="Add in front" for="rr-prepend">
                   <input id="rr-prepend" v-model="form.prepend_digits" class="input-field code" inputmode="tel">
+                </FormField>
+              </div>
+              <div class="row2">
+                <FormField label="Caller ID to show" for="rr-cid" hint="A number picked with a feature code for one call still wins.">
+                  <select id="rr-cid" v-model="form.caller_id_number" class="input-field">
+                    <option value="">The caller's usual one</option>
+                    <option v-if="form.caller_id_number && !numbers.includes(form.caller_id_number)" :value="form.caller_id_number" disabled>{{ form.caller_id_number }} (no longer yours)</option>
+                    <option v-for="n in numbers" :key="n" :value="n">{{ n }}</option>
+                  </select>
+                </FormField>
+                <FormField v-if="form.caller_id_number" label="Name to show" for="rr-cname" optional>
+                  <input id="rr-cname" v-model="form.caller_id_name" class="input-field" maxlength="64" autocomplete="off">
                 </FormField>
               </div>
               <FormField label="Call class" for="rr-class" hint="Premium limits the rule to extensions allowed premium calls. The others are worked out from the number.">
@@ -171,6 +222,7 @@
 import { ref, computed, inject, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { Plus as PlusIcon, ChevronUp, ChevronDown } from 'lucide-vue-next'
 import FormField from '@/components/forms/FormField.vue'
+import DestinationPicker from '@/components/common/DestinationPicker.vue'
 import { routingRulesAPI } from '@/services/api'
 
 const toast = inject('toast', null)
@@ -178,6 +230,11 @@ const rules = ref([])
 const trunks = ref([])
 const globals = ref([])
 const classes = ref([])
+const tags = ref([])
+const schedules = ref([])
+const numbers = ref([])
+const INSIDE = ['extension', 'ring_group', 'queue', 'ivr', 'time_condition', 'call_flow', 'conference', 'bridge', 'voicemail', 'fax_box']
+const tagList = (text) => (text || '').split(',').map((t) => t.trim()).filter(Boolean)
 const loading = ref(true)
 const loadError = ref('')
 const busyId = ref(null)
@@ -190,6 +247,9 @@ const load = async () => {
     trunks.value = res._meta?.trunks || []
     globals.value = res._meta?.global_routes || []
     classes.value = res._meta?.classes || []
+    tags.value = res._meta?.tags || []
+    schedules.value = res._meta?.schedules || []
+    numbers.value = res._meta?.numbers || []
     loadError.value = ''
   } catch (e) {
     loadError.value = e.message || "The routing rules couldn't be loaded."
@@ -206,6 +266,7 @@ const matchText = (r) => {
 }
 const thenText = (r) => {
   if (r.action === 'refuse') return 'Refuse the call'
+  if (r.action === 'inside') return `Send to ${r.destination}`
   if (r.action === 'global') return `Provider's route ${nameOf(globals.value, r.global_route_id) || '(unavailable)'}`
   const spare = r.gateway_2_id ? `, then ${nameOf(trunks.value, r.gateway_2_id) || '(unavailable)'}` : ''
   return `Trunk ${nameOf(trunks.value, r.gateway_id) || '(unavailable)'}${spare}`
@@ -256,16 +317,21 @@ const form = ref(null)
 const mode = ref('digits')
 const saving = ref(false)
 const formError = ref('')
+const when = ref('always')
 const nameInput = ref(null)
 
 const actionHint = computed(() => ({
   trunk: 'Any number this rule matches can go out on the trunk.',
   global: "The call follows that route's own numbers, changes and restrictions. If the route doesn't take the number, the next rule is tried.",
+  inside: "The call stays with you instead of going out. Faxes, broadcasts, callbacks and forwards skip this rule.",
   refuse: 'The caller hears that the call isn\'t allowed.',
 }[form.value?.action]))
 
+const tagHint = computed(() => (tags.value.length ? `Commas between tags; any one will do. In use: ${tags.value.join(', ')}.` : 'Commas between tags; any one will do. Give extensions tags on their own page, or in a class of service.'))
+
 const open = async (f) => {
   formError.value = ''
+  when.value = !f.time_condition_id ? 'always' : f.outside_hours ? 'outside' : 'during'
   mode.value = f.dial_string ? 'pattern' : 'digits'
   form.value = f
   await nextTick()
@@ -276,9 +342,11 @@ const openNew = () => open({
   action: trunks.value.length ? 'trunk' : globals.value.length ? 'global' : 'refuse',
   gateway_id: trunks.value.length === 1 ? trunks.value[0].id : 0, gateway_2_id: 0, global_route_id: 0,
   strip_digits: 0, prepend_digits: '', toll_allow: '', enabled: true,
+  tagsText: '', others_refused: false, time_condition_id: 0, caller_id_number: '', caller_id_name: '', dest_type: '', dest_target: '',
 })
 const openEdit = (r) => open({
   ...r, match_on: r.match_on || 'e164', action: r.action || 'trunk', gateway_2_id: r.gateway_2_id || 0, global_route_id: r.global_route_id || 0,
+  tagsText: (r.tags || []).join(', '), time_condition_id: r.time_condition_id || 0,
 })
 const close = () => { if (!saving.value) form.value = null }
 const onKey = (e) => { if (e.key === 'Escape' && form.value) close() }
@@ -296,7 +364,11 @@ const save = async () => {
       digit_prefix: digits ? f.digit_prefix : '', digit_min: Number(f.digit_min) || 0, digit_max: Number(f.digit_max) || 0,
       dial_string: digits ? '' : f.dial_string, strip_digits: Number(f.strip_digits) || 0, prepend_digits: f.prepend_digits,
       gateway_id: Number(f.gateway_id) || 0, gateway_2_id: Number(f.gateway_2_id) || null, global_route_id: Number(f.global_route_id) || null,
+      tags: tagList(f.tagsText), others_refused: !!f.others_refused,
+      time_condition_id: when.value === 'always' ? null : Number(f.time_condition_id) || null, outside_hours: when.value === 'outside',
+      caller_id_number: f.caller_id_number, caller_id_name: f.caller_id_name, dest_type: f.dest_type, dest_target: String(f.dest_target || ''),
     }
+    if (when.value !== 'always' && !data.time_condition_id) throw new Error('Pick a time condition')
     if (!digits && !f.dial_string.trim()) throw new Error('Enter a pattern')
     if (f.id) await routingRulesAPI.update(f.id, data)
     else await routingRulesAPI.create(data)
@@ -311,7 +383,7 @@ const save = async () => {
 }
 
 // Try a number
-const trial = ref({ number: '', extension: '' })
+const trial = ref({ number: '', extension: '', at: '' })
 const trying = ref(false)
 const tryError = ref('')
 const result = ref(null)
@@ -320,7 +392,7 @@ const tryNumber = async () => {
   tryError.value = ''
   result.value = null
   try {
-    result.value = (await routingRulesAPI.test(trial.value)).data
+    result.value = (await routingRulesAPI.test({ ...trial.value, at: trial.value.at ? new Date(trial.value.at).toISOString() : null })).data
   } catch (e) {
     tryError.value = e.data?.error || e.message || "The number couldn't be checked"
   } finally {
@@ -339,6 +411,9 @@ const resultLines = computed(() => {
   if (r.number !== r.dialled) out.push(`${r.dialled} is ${r.number}.`)
   if (r.outcome === 'sent') {
     out.push(`${r.global ? "Your provider's route" : 'Your rule'} ${r.rule} takes it${r.via ? `, through your provider's route ${r.via}` : ''}, and sends ${r.sent}${r.trunks?.length ? ` on ${r.trunks.join(', then ')}` : ''}.`)
+    if (r.caller_id) out.push(`It shows ${r.caller_id}.`)
+  } else if (r.outcome === 'inside' && r.rule) {
+    out.push(`Your rule ${r.rule} sends it to ${r.reason}.`)
   } else if (r.reason) {
     out.push(`${r.reason}${r.outcome === 'refused' && r.rule ? ` (${r.rule})` : ''}.`)
   }
@@ -382,7 +457,7 @@ code { overflow-wrap: anywhere; }
 .form-error { color: #b91c1c; font-size: 13px; }
 .try { margin-top: 28px; }
 .try h3 { margin: 0 0 4px; }
-.try-form { display: grid; grid-template-columns: minmax(200px, 320px) 160px auto; gap: 12px; align-items: end; justify-content: start; margin-top: 12px; }
+.try-form { display: grid; grid-template-columns: minmax(200px, 300px) 180px auto auto; gap: 12px; align-items: end; justify-content: start; margin-top: 12px; }
 .result { margin-top: 14px; padding: 14px 16px; border-radius: 8px; border: 1px solid var(--border-color); background: #f8fafc; font-size: 13px; max-width: 720px; }
 .result p { margin: 4px 0 0; }
 .result.sent { background: #f0fdf4; border-color: #bbf7d0; }
@@ -393,6 +468,8 @@ code { overflow-wrap: anywhere; }
 .input-field { width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 14px; background: #fff; }
 .input-field.code { font-family: ui-monospace, monospace; }
 .input-field:focus { outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 3px rgba(79, 70, 229, .12); }
+.dest { display: flex; flex-direction: column; gap: 6px; }
+.dest-label { font-size: 13px; font-weight: 500; }
 .mode { display: flex; gap: 16px; font-size: 13px; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .row3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; }

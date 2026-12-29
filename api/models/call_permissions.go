@@ -3,6 +3,7 @@ package models
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -36,7 +37,8 @@ func TollAllowFor(outbound, international bool) string {
 // EffectivePermissions is what an extension may do, from its profile when
 // it has one, otherwise from its own settings.
 type EffectivePermissions struct {
-	TollAllow      string // "" = every class
+	TollAllow      string   // "" = every class
+	Tags           []string // its own and its class of service's, for routing rules
 	Portal         bool
 	RecordInbound  bool
 	RecordOutbound bool
@@ -57,10 +59,16 @@ type EffectivePermissions struct {
 // profile and its own toll_allow.
 func EffectivePermissionsOf(db *gorm.DB, ext *Extension) EffectivePermissions {
 	p := permissionsOf(db, ext)
+	p.Tags = append([]string{}, ext.Tags...)
 	if ext.ClassOfServiceID != nil {
 		var cos ClassOfService
-		if db.Select("toll_allow").Where("id = ? AND tenant_id = ?", *ext.ClassOfServiceID, ext.TenantID).First(&cos).Error == nil {
+		if db.Select("toll_allow", "tags").Where("id = ? AND tenant_id = ?", *ext.ClassOfServiceID, ext.TenantID).First(&cos).Error == nil {
 			p.TollAllow = cos.TollAllow
+			for _, t := range cos.Tags {
+				if !slices.Contains(p.Tags, t) {
+					p.Tags = append(p.Tags, t)
+				}
+			}
 		} else {
 			p.TollAllow = TollNone // it was deleted: fail closed
 		}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -18,9 +19,9 @@ import (
 func destinationsDB(t *testing.T, name string) *gorm.DB {
 	t.Helper()
 	db := openDB(t, name)
-	run(t, db, `DROP TABLE destinations`, `DROP TABLE ivr_menus`, `DROP TABLE extensions`)
+	run(t, db, `DROP TABLE destinations`, `DROP TABLE ivr_menus`, `DROP TABLE extensions`, `DROP TABLE default_outbound_routes`)
 	if err := db.AutoMigrate(&models.Extension{}, &models.Destination{}, &models.RingGroup{}, &models.Queue{}, &models.IVRMenu{},
-		&models.IVRMenuOption{}, &models.TimeCondition{}, &models.CallFlow{}, &models.Conference{}, &models.Bridge{}, &models.FaxBox{}); err != nil {
+		&models.IVRMenuOption{}, &models.TimeCondition{}, &models.CallFlow{}, &models.Conference{}, &models.Bridge{}, &models.FaxBox{}, &models.DefaultOutboundRoute{}); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -43,6 +44,7 @@ func importDestinations(t *testing.T) (src, dst *gorm.DB, tenant uint, info Tena
 	ScryptWorkFactor = 10
 	t.Cleanup(func() { ScryptWorkFactor = 18 })
 	one := uint(1)
+	six := uint(6)
 	src = destinationsDB(t, "src")
 	run(t, src,
 		`INSERT INTO tenants (id, uuid, name, domain) VALUES (1, '`+uTenant+`', 'Harbour Dental', 'harbour.example'), (2, 'b', 'Theirs', 'theirs.example')`)
@@ -86,6 +88,8 @@ func importDestinations(t *testing.T) (src, dst *gorm.DB, tenant uint, info Tena
 		&models.IVRMenuOption{ID: 3, TenantID: 1, IVRMenuID: 9, Digits: "3", Action: "call_flow", ActionParam: "7"},
 		&models.Conference{ID: 7, TenantID: 1, Name: "Board", Extension: "3000"},
 		&models.Bridge{ID: 7, TenantID: &one, Name: "Site B", Extension: "4000"},
+		&models.DefaultOutboundRoute{ID: 1, TenantID: &one, Name: "Fax", Action: models.RouteInside, DestType: "fax_box", DestTarget: "7",
+			TimeConditionID: &six, Tags: []string{"front"}},
 	)
 	for i, d := range [][2]string{{"fax_box", "7"}, {"fax_box", "13"}, {"extension", "7"}, {"external", "7"}, {"voicemail", "7"},
 		{"ring_group", "12"}, {"ring_group", "3"}, {"queue", "5"}, {"time_condition", "6"}, {"conference", "7"},
@@ -249,6 +253,11 @@ func TestImportDestinations(t *testing.T) {
 	dst.Table("ivr_menus").Where("tenant_id = ?", tenant).Pluck("flow_data", &flow)
 	var hours uint
 	dst.Table("time_conditions").Where("tenant_id = ?", tenant).Pluck("id", &hours)
+	var rule models.DefaultOutboundRoute
+	dst.Where("tenant_id = ?", tenant).First(&rule)
+	if rule.DestTarget != strconv.Itoa(int(front)) || rule.TimeConditionID == nil || *rule.TimeConditionID != hours || len(rule.Tags) != 1 {
+		t.Errorf("routing rule: %+v, fax box %d, hours %d", rule, front, hours)
+	}
 	for _, w := range []string{`"note":"kept"`, `"timeoutMs":1234567890123`, fmt.Sprintf(`"timeConditionId":%d`, hours)} {
 		if !strings.Contains(flow, w) {
 			t.Errorf("the flow has no %s: %s", w, flow)

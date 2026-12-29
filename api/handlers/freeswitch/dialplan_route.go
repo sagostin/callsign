@@ -86,6 +86,7 @@ func (h *FSHandler) buildOutboundRoute(req *XMLCurlRequest) string {
 	rules := h.withoutOwnNumbers(set, number)
 	pick, err := models.PickRule(h.DB, set.TenantID, models.CountryByCode(set.Country), rules, models.RouteCall{
 		Number: number, Dialled: models.DialledNumber(number, req.Dialled, req.DialledAs), TollAllow: req.TollAllow,
+		Tags: models.SplitTags(req.Tags), Inside: models.MaySendInside(req.ChannelName, req.ByPerson, req.SentIn),
 	})
 
 	is := `^` + regexp.QuoteMeta(number) + `$`
@@ -97,7 +98,7 @@ func (h *FSHandler) buildOutboundRoute(req *XMLCurlRequest) string {
 		b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="%s">`, xmlEscape(is)) + "\n")
 	}
 	end := func() { b.WriteString("        </condition>\n") }
-	refuse := func(name string, actions func()) string {
+	only := func(name string, actions func()) string {
 		b.WriteString(fmt.Sprintf(`      <extension name="outbound_%s">`, name) + "\n")
 		condition()
 		action("set", models.CalledVar+"="+pick.Called)
@@ -108,17 +109,22 @@ func (h *FSHandler) buildOutboundRoute(req *XMLCurlRequest) string {
 	}
 	switch {
 	case models.EmergencyBehindPrefix(err):
-		return refuse("emergency", func() { action("transfer", pick.Number+" XML "+req.Context) })
+		return only("emergency", func() { action("transfer", pick.Number+" XML "+req.Context) })
 	case errors.Is(err, models.ErrNumberBlocked):
 		app, data := callBlockResponse(pick.Block)
-		return refuse("blocked", func() {
+		return only("blocked", func() {
 			action("set", fmt.Sprintf("%s=%d", models.CallBlockVar, pick.Block.ID))
 			action(app, data)
 		})
 	case errors.Is(err, models.ErrNumberBarred):
-		return refuse("barred", func() { action("hangup", "OUTGOING_CALL_BARRED") })
+		return only("barred", func() { action("hangup", "OUTGOING_CALL_BARRED") })
 	case err != nil:
 		return ""
+	case pick.Inside != nil:
+		return only("inside", func() {
+			action("set", models.InsideVar+"="+models.InsideCount(req.SentIn))
+			action(pick.Inside.App, pick.Inside.Data)
+		})
 	}
 
 	b.WriteString(fmt.Sprintf(`      <extension name="outbound_%s" continue="true">`, xmlEscape(pick.Route.Name)) + "\n")
@@ -135,6 +141,14 @@ func (h *FSHandler) buildOutboundRoute(req *XMLCurlRequest) string {
 	action("set", "hangup_after_bridge=true")
 	action("set", "continue_on_fail=true")
 	action("set", models.CalledVar+"="+pick.Called) // empty clears an earlier rule's
+	// The number the rule shows, unless the caller picked one for this call.
+	// Someone calling in who is sent back out keeps their own.
+	if id := pick.CallerID; id.Number != "" && !req.CIDChosen && !req.Inbound {
+		action("set", "effective_caller_id_number="+id.Number)
+		if id.Name != "" && !req.CIDHidden {
+			action("set", "effective_caller_id_name="+id.Name)
+		}
+	}
 	end()
 
 	// Extensions with record_outbound are recorded here: these calls are

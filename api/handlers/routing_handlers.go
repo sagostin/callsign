@@ -785,6 +785,10 @@ func (h *Handler) DeleteTimeCondition(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Time condition not found"})
 	}
 
+	// A rule without its hours would stop applying, quietly.
+	if used := models.RulesUsingTimeCondition(h.DB, tenantID, condition.ID); len(used) > 0 {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Routing rules use its hours (" + strings.Join(used, ", ") + "). Change them first."})
+	}
 	h.DB.Delete(&condition)
 	h.reloadXML()
 	c.Status(http.StatusNoContent)
@@ -815,6 +819,7 @@ func (h *Handler) CreateHolidayList(c *fiber.Ctx) error {
 		h.logError("ROUTING", "CreateHolidayList: Failed to create holiday list", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create holiday list"})
 	}
+	h.reloadXML() // time conditions' dialplans and routing rules hold the dates
 
 	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": list})
 }
@@ -848,6 +853,7 @@ func (h *Handler) UpdateHolidayList(c *fiber.Ctx) error {
 
 	list.TenantID = tenantID
 	h.DB.Save(&list)
+	h.reloadXML() // time conditions' dialplans and routing rules hold the dates
 	return c.JSON(fiber.Map{"data": list})
 }
 
@@ -862,6 +868,7 @@ func (h *Handler) DeleteHolidayList(c *fiber.Ctx) error {
 	}
 
 	h.DB.Delete(&list)
+	h.reloadXML() // time conditions' dialplans and routing rules hold the dates
 	c.Status(http.StatusNoContent)
 	return nil
 }
@@ -955,6 +962,7 @@ func (h *Handler) SyncHolidayList(c *fiber.Ctx) error {
 	now := time.Now()
 	list.LastSynced = &now
 	h.DB.Save(&list)
+	h.reloadXML() // time conditions' dialplans and routing rules hold the dates
 
 	return c.JSON(fiber.Map{"message": "Holiday list synced", "data": list})
 }

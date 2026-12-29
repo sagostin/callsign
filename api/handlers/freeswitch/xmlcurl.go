@@ -71,6 +71,12 @@ type XMLCurlRequest struct {
 	TollAllow string `form:"variable_toll_allow"`
 	Dialled   string `form:"variable_callsign_dialled"`
 	DialledAs string `form:"variable_callsign_dialled_as"`
+	Tags      string `form:"variable_callsign_tags"`
+	Inbound   bool   // a call that came in from outside
+	CIDChosen bool   // models.CIDChosenVar
+	CIDHidden bool   // *67
+	ByPerson  string `form:"variable_callsign_by_person"`
+	SentIn    string `form:"variable_callsign_sent_inside"`
 
 	// FreeSWITCH info
 	FreeSwitchHostname string `form:"FreeSWITCH-Hostname"`
@@ -142,6 +148,12 @@ func (h *FSHandler) HandleXMLCurl(c *fiber.Ctx) error {
 		TollAllow:         c.FormValue("variable_toll_allow"),
 		Dialled:           c.FormValue("variable_" + models.DialledVar),
 		DialledAs:         c.FormValue("variable_" + models.DialledAsVar),
+		Tags:              c.FormValue("variable_" + models.TagsVar),
+		Inbound:           c.FormValue("variable_call_direction") == "inbound",
+		CIDChosen:         c.FormValue("variable_"+models.CIDChosenVar) == "true",
+		CIDHidden:         c.FormValue("variable_callsign_cid_hidden") == "true",
+		ByPerson:          c.FormValue("variable_" + models.ByPersonVar),
+		SentIn:            c.FormValue("variable_" + models.InsideVar),
 
 		// FreeSWITCH info
 		FreeSwitchHostname: c.FormValue("FreeSWITCH-Hostname"),

@@ -3,6 +3,7 @@ package models
 import (
 	"errors"
 	"regexp"
+	"strings"
 
 	"gorm.io/gorm"
 )
@@ -20,8 +21,10 @@ type RouteTrial struct {
 	Via       string `json:"via,omitempty"`    // the global rule it goes through
 	Sent      string `json:"sent,omitempty"`
 	// Trunks are named only when the tenant's own rule picked them.
-	Trunks []string    `json:"trunks,omitempty"`
-	Steps  []TrialStep `json:"steps"`
+	Trunks []string `json:"trunks,omitempty"`
+	// CallerID is the number the rule shows instead of the usual one.
+	CallerID string      `json:"caller_id,omitempty"`
+	Steps    []TrialStep `json:"steps"`
 }
 
 // TrialStep is one rule looked at, in order, up to the one that matched.
@@ -38,9 +41,12 @@ const (
 	TrialNoRoute = "no_route"
 )
 
-// TryRoute says what would happen if number were dialled by someone with
-// these call classes. It uses the same rules and decision as a real call.
-func TryRoute(db *gorm.DB, tenantID uint, number, tollAllow string) (RouteTrial, error) {
+// TryRoute says what would happen if call.Number were dialled by someone
+// with these call classes and tags. It uses the same rules and decision as
+// a real call.
+func TryRoute(db *gorm.DB, tenantID uint, call RouteCall) (RouteTrial, error) {
+	number := call.Number
+	call.Inside = true
 	country := TenantCountry(db, tenantID)
 	t := RouteTrial{Dialled: number, Number: country.ToE164(number), Steps: []TrialStep{}}
 	all, err := AllRoutingRules(db, tenantID)
@@ -63,11 +69,10 @@ func TryRoute(db *gorm.DB, tenantID uint, number, tollAllow string) (RouteTrial,
 			rules = append(rules, r)
 		}
 	}
-	call := RouteCall{Number: number, TollAllow: tollAllow}
 	pick, err := PickRule(db, tenantID, country, rules, call)
 	if EmergencyBehindPrefix(err) {
 		number, t.Number = pick.Number, pick.Number
-		call = RouteCall{Number: number, TollAllow: tollAllow}
+		call = call.instead(number)
 		pick, err = PickRule(db, tenantID, country, rules, call)
 	}
 	t.Emergency = pick.Emergency
@@ -78,6 +83,8 @@ func TryRoute(db *gorm.DB, tenantID uint, number, tollAllow string) (RouteTrial,
 		step := TrialStep{Rule: r.Route.Name, Global: r.Route.TenantID == nil, Result: "no match"}
 		if _, _, ok := r.takes(country, t.Number, number); r.Problem != "" {
 			step.Result = "passed over: " + r.Problem
+		} else if why := r.notFor(call); ok && why != "" {
+			step.Result = "passed over: " + why
 		} else if ok {
 			step.Result = "match"
 			hit = r
@@ -94,7 +101,10 @@ func TryRoute(db *gorm.DB, tenantID uint, number, tollAllow string) (RouteTrial,
 		}
 	}
 	switch {
+	case err == nil && pick.Inside != nil:
+		t.Outcome, t.Reason = TrialInside, DestinationLabel(db, tenantID, pick.Route.DestType, pick.Route.DestTarget)
 	case err == nil:
+		t.CallerID = pick.CallerID.Number
 		t.Outcome, t.Sent = TrialSent, pick.Sent
 		if hit != nil && !t.Global && hit.Via == nil {
 			for _, g := range pick.Gateways {
@@ -105,6 +115,8 @@ func TryRoute(db *gorm.DB, tenantID uint, number, tollAllow string) (RouteTrial,
 		t.Outcome, t.Reason = TrialRefused, "Stopped by call block "+pick.Block.Label()
 	case errors.Is(err, ErrRuleRefuses):
 		t.Outcome, t.Reason = TrialRefused, "This rule refuses it"
+	case errors.Is(err, ErrRuleTags):
+		t.Outcome, t.Reason = TrialRefused, "This rule is only for extensions tagged "+strings.Join(pick.SkippedRoutes[0].Tags, " or ")
 	case errors.Is(err, ErrNumberBarred) && len(pick.SkippedRoutes) > 0:
 		t.Outcome, t.Reason = TrialRefused, "The extension isn't allowed "+RouteOwnClass(pick.SkippedRoutes[0].TollAllow)+" calls"
 	case errors.Is(err, ErrNumberBarred):
