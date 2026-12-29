@@ -172,7 +172,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 
 | Method | Path | Description |
 |---|---|---|
-| CRUD | `/api/dial-plans[/:id]` | Dial plan management |
+| CRUD | `/api/dial-plans[/:id]` | Dial plan management. For tenant admins, `bridge` takes only the tenant's extensions and `transfer` only a number: outside calls go through the outbound routes. `$1` needs a condition that captures digits |
 | CRUD | `/api/feature-codes[/:id]` | Feature code management |
 | GET | `/api/feature-codes/system` | List system feature codes |
 | GET | `/api/feature-codes/modules` | List available modules |
