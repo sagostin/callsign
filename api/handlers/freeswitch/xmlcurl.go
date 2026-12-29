@@ -67,6 +67,10 @@ type XMLCurlRequest struct {
 	ANI               string `form:"ani"`
 	RDNIS             string `form:"rdnis"`
 	Source            string `form:"source"`
+	// Channel variables the routing rules need.
+	TollAllow string `form:"variable_toll_allow"`
+	Dialled   string `form:"variable_callsign_dialled"`
+	DialledAs string `form:"variable_callsign_dialled_as"`
 
 	// FreeSWITCH info
 	FreeSwitchHostname string `form:"FreeSWITCH-Hostname"`
@@ -135,6 +139,9 @@ func (h *FSHandler) HandleXMLCurl(c *fiber.Ctx) error {
 		ANI:               formFirst(c, "ani", "Hunt-ANI", "Caller-ANI"),
 		RDNIS:             formFirst(c, "rdnis", "Hunt-RDNIS", "Caller-RDNIS"),
 		Source:            formFirst(c, "source", "Hunt-Source", "Caller-Source"),
+		TollAllow:         c.FormValue("variable_toll_allow"),
+		Dialled:           c.FormValue("variable_" + models.DialledVar),
+		DialledAs:         c.FormValue("variable_" + models.DialledAsVar),
 
 		// FreeSWITCH info
 		FreeSwitchHostname: c.FormValue("FreeSWITCH-Hostname"),

@@ -805,7 +805,8 @@ func (s *Service) pickRoute(ctx *callContext, number, tollAllow, whose string) (
 	ctx.step(models.StepRoute, "Route "+p.Route.Name+" via "+gw.GatewayName, "sent as "+p.Sent)
 	// For the call record, as the XML dialplan's routes set them.
 	for _, v := range []string{"callsign_route=" + p.Route.Name, "callsign_gateway=" + gw.GatewayName,
-		"callsign_route_dest=" + p.Sent, "callsign_route_class=" + models.RouteOwnClass(p.Route.TollAllow)} {
+		"callsign_route_dest=" + p.Sent, "callsign_route_class=" + models.RouteOwnClass(p.Route.TollAllow),
+		models.CalledVar + "=" + p.Called} {
 		ctx.conn.Execute("set", v, true)
 	}
 

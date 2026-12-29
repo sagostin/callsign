@@ -78,6 +78,18 @@ func TestSystemOutboundRoutes(t *testing.T) {
 	}); st != 400 {
 		t.Errorf("strip past the number: %d", st)
 	}
+	// A rule on what was dialled, digit for digit.
+	if nanp.MatchOn != models.MatchE164 {
+		t.Errorf("default match %q", nanp.MatchOn)
+	}
+	branch := map[string]interface{}{"name": "Branch", "gateway_id": gw.ID, "match_on": "dialled", "digit_prefix": "7", "digit_min": 4, "digit_max": 4}
+	if st, body = ivrRequest(t, app, "POST", "/routes", branch); st != 201 || !strings.Contains(body, `"match_on":"dialled"`) {
+		t.Errorf("dialled: %d %s", st, body)
+	}
+	branch["match_on"] = "whatever"
+	if st, _ = ivrRequest(t, app, "POST", "/routes", branch); st != 400 {
+		t.Errorf("unknown match: %d", st)
+	}
 	if st, body = ivrRequest(t, app, "GET", "/routes", nil); st != 200 || !strings.Contains(body, `"classes"`) {
 		t.Fatalf("list: %d %s", st, body)
 	}

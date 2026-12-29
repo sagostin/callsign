@@ -7,6 +7,7 @@ import (
 	"callsign/services/esl"
 	"callsign/services/queuecallback"
 	"callsign/services/transcription"
+	"cmp"
 	"encoding/xml"
 	"math"
 	"net/http"
@@ -91,6 +92,7 @@ type XMLVariables struct {
 	RouteGateway string `xml:"callsign_gateway"`
 	RouteSentAs  string `xml:"callsign_route_dest"`
 	RouteClass   string `xml:"callsign_route_class"`
+	Called       string `xml:"callsign_called"`
 	// Billing: the extension's or number's account code, and the time
 	// this side had the call on hold.
 	// Set on a call placed on request (POST /v1/calls, click-to-call).
@@ -463,7 +465,7 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 		GatewayName:       gateway,
 		SIPProfileName:    urlDecode(vars.SIPProfileName),
 		OutboundRoute:     outboundRoute,
-		CallClass:         models.CallClassOf(models.TenantCountry(h.DB, tenantID), direction, urlDecode(vars.RouteClass), destNum),
+		CallClass:         models.CallClassOf(models.TenantCountry(h.DB, tenantID), direction, urlDecode(vars.RouteClass), cmp.Or(urlDecode(vars.Called), destNum)),
 		AccountCode:       urlDecode(vars.AccountCode),
 		HoldSeconds:       parseInt(vars.HoldAccumSeconds),
 		PDDMs:             postDialDelay(vars),

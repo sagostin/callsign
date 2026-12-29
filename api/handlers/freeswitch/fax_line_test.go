@@ -17,7 +17,7 @@ func TestFaxLineRouting(t *testing.T) {
 	h.DB.Create(&gw)
 	h.DB.Create(&models.DefaultOutboundRoute{Name: "premium", GatewayID: gw.ID, DigitPrefix: "+1900", DigitMin: 11, DigitMax: 11, TollAllow: "premium", Enabled: true})
 
-	xml := h.buildOutboundRouteDialplans(&XMLCurlRequest{Context: "a.test"})
+	xml := h.buildOutboundRoute(&XMLCurlRequest{Context: "a.test", DestinationNumber: "+19005550100"})
 	fax := strings.Index(xml, `field="${callsign_fax_line}"`)
 	if fax < 0 || !strings.Contains(xml, `data="fax_mode=bridge_out"`) || !strings.Contains(xml, `data="callsign_app=fax"`) ||
 		!strings.Contains(xml, `data="domain_name=a.test"`) {

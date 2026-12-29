@@ -3,7 +3,7 @@
     <div class="cr-head">
       <div>
         <h3>Carrier routes</h3>
-        <p class="text-muted text-sm">Which outside numbers go to which gateway. Every tenant uses these, tried top to bottom. Numbers arrive in E.164 (+1415…, +4420…): each tenant's country turns what people dial into that first. Emergency routes are always open.</p>
+        <p class="text-muted text-sm">Which outside numbers go to which gateway. Every tenant uses these, tried top to bottom. The first one that matches takes the call. A route matches the number in international format (+1415…, +4420…, worked out from the tenant's country) or exactly the digits dialled. Emergency routes are always open.</p>
       </div>
       <button class="btn-primary" @click="openNew">+ Add route</button>
     </div>
@@ -19,7 +19,7 @@
         <tr v-for="r in routes" :key="r.id" :class="{ off: !r.enabled }">
           <td class="num">{{ r.order }}</td>
           <td><strong>{{ r.name }}</strong><div v-if="r.description" class="text-muted text-xs">{{ r.description }}</div></td>
-          <td><code>{{ matchText(r) }}</code></td>
+          <td><code>{{ matchText(r) }}</code><div v-if="r.match_on === 'dialled'" class="text-muted text-xs">as dialled</div></td>
           <td><span class="cls" :class="r.toll_allow">{{ r.toll_allow || '—' }}</span></td>
           <td>
             <span v-if="gatewayName(r.gateway_id)">{{ gatewayName(r.gateway_id) }}</span>
@@ -54,13 +54,21 @@
             <input id="cr-desc" v-model="form.description" class="input-field">
           </FormField>
 
+          <FormField label="Match" for="cr-on" :hint="form.match_on === 'dialled'
+            ? 'The digits as typed, in any country: 9 for an outside line, or a branch\'s 4-digit numbers. A tenant\'s own extensions and feature codes come first. Call permissions and blocks apply to the number left after removing digits.'
+            : 'What people dial becomes + and the country code first, so one route works for tenants in any country.'">
+            <select id="cr-on" v-model="form.match_on" class="input-field">
+              <option value="e164">The number in international format</option>
+              <option value="dialled">Exactly what was dialled</option>
+            </select>
+          </FormField>
           <div class="cr-mode">
             <label><input type="radio" value="digits" v-model="mode"> Prefix and length</label>
             <label><input type="radio" value="pattern" v-model="mode"> Pattern</label>
           </div>
           <div v-if="mode === 'digits'" class="cr-row3">
-            <FormField label="Starts with" for="cr-prefix" hint="+1 for North America, + for anywhere. Empty: short numbers without +.">
-              <input id="cr-prefix" v-model="form.digit_prefix" class="input-field code" inputmode="tel" placeholder="+1">
+            <FormField label="Starts with" for="cr-prefix" :hint="form.match_on === 'dialled' ? 'The first digits typed. Empty: any.' : '+1 for North America, + for anywhere. Empty: short numbers without +.'">
+              <input id="cr-prefix" v-model="form.digit_prefix" class="input-field code" inputmode="tel" :placeholder="form.match_on === 'dialled' ? '9' : '+1'">
             </FormField>
             <FormField label="Shortest" for="cr-min" hint="Digits, prefix included; the + doesn't count.">
               <input id="cr-min" type="number" min="1" max="20" v-model.number="form.digit_min" class="input-field">
@@ -214,16 +222,16 @@ function openNew() {
   formError.value = ''
   mode.value = 'digits'
   const next = routes.value.reduce((m, r) => Math.max(m, r.order || 0), 0) + 10
-  form.value = { name: '', description: '', digit_prefix: '+1', digit_min: 11, digit_max: 11, dial_string: '', strip_digits: 0,
+  form.value = { name: '', description: '', match_on: 'e164', digit_prefix: '+1', digit_min: 11, digit_max: 11, dial_string: '', strip_digits: 0,
     prepend_digits: '', gateway_id: gateways.value[0]?.id || 0, gateway_2_id: 0, toll_allow: '', order: next, enabled: true }
 }
 function openEdit(r) {
   formError.value = ''
   mode.value = r.dial_string ? 'pattern' : 'digits'
-  form.value = { ...r, gateway_2_id: r.gateway_2_id || 0 }
+  form.value = { ...r, match_on: r.match_on || 'e164', gateway_2_id: r.gateway_2_id || 0 }
 }
 const payload = (f) => ({
-  name: f.name, description: f.description, digit_prefix: mode.value === 'digits' ? f.digit_prefix : '',
+  name: f.name, description: f.description, match_on: f.match_on || 'e164', digit_prefix: mode.value === 'digits' ? f.digit_prefix : '',
   digit_min: Number(f.digit_min) || 0, digit_max: Number(f.digit_max) || 0, dial_string: mode.value === 'pattern' ? f.dial_string : '',
   strip_digits: Number(f.strip_digits) || 0, prepend_digits: f.prepend_digits, gateway_id: Number(f.gateway_id) || 0,
   gateway_2_id: Number(f.gateway_2_id) || null, toll_allow: f.toll_allow, order: Number(f.order) || 0, enabled: !!f.enabled,
