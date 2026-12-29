@@ -78,6 +78,7 @@ type XMLCurlRequest struct {
 	CIDHidden bool      // *67
 	ByPerson  string    `form:"variable_callsign_by_person"`
 	SentIn    string    `form:"variable_callsign_sent_inside"`
+	AnyCaller bool      // shown to someone, for no caller in particular
 	At        time.Time // when, now if zero: only the dial plan page sets it
 
 	// FreeSWITCH info

@@ -66,9 +66,15 @@ func (h *FSHandler) outboundRules(req *XMLCurlRequest) outboundRules {
 	return set
 }
 
-// withRoute puts the call's outside route, if it has one, into the tenant's
-// dialplan.
+// blockMark is where the provider's call block goes, if one stops the call.
+const blockMark = "      <!-- callsign: provider's call blocks -->"
+
+// withRoute puts what depends on the call into the tenant's dialplan: the
+// provider's call block, and its outside route, if it has them.
 func (h *FSHandler) withRoute(req *XMLCurlRequest, xml string) string {
+	if strings.Contains(xml, blockMark) {
+		xml = strings.Replace(xml, blockMark+"\n", h.providerBlockTo(req.DestinationNumber), 1)
+	}
 	if !strings.Contains(xml, routeMark) {
 		return xml
 	}
@@ -128,7 +134,7 @@ func (h *FSHandler) outboundRouteXML(req *XMLCurlRequest, set outboundRules, pic
 	case errors.Is(err, models.ErrNumberBlocked):
 		app, data := callBlockResponse(pick.Block)
 		return only("blocked", func() {
-			action("set", fmt.Sprintf("%s=%d", models.CallBlockVar, pick.Block.ID))
+			action("set", models.CallBlockVar+"="+pick.Block.Ref())
 			action(app, data)
 		})
 	case errors.Is(err, models.ErrNumberBarred):

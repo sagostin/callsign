@@ -1305,7 +1305,10 @@ func (h *Handler) ListCallBlocks(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve call blocks"})
 	}
 
-	return c.JSON(fiber.Map{"data": blocks})
+	// The provider's list stops this tenant's calls too: say there is one.
+	var provider int64
+	h.DB.Model(&models.ProviderBlock{}).Where("enabled = ?", true).Count(&provider)
+	return c.JSON(fiber.Map{"data": blocks, "provider_blocks": provider > 0})
 }
 
 // callBlockInput is a rule as the API takes it. Fields left out keep their

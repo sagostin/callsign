@@ -62,6 +62,8 @@ Call Routing → Dial Plan Viewer (`handlers/freeswitch/plan_view.go`) shows eve
 
 Always outside the rules, so no rule can turn them off: emergency calls, call blocks, call permissions, line limits.
 
+The provider's block list (System → Block List, `models/provider_block.go`) is checked before a tenant's own. It has its own table, and is looked up for each call instead of being written into every tenant's dialplan, so a long list costs no more than a short one and a change applies to the next call.
+
 ## Tenant rules
 
 - **What a tenant may use is off until the provider allows it**, trunk by trunk and route by route (Tenants → the tenant → Call Routing). Taking one away stops the rules that use it at once: calls pass them over, and the tenant's page says why.

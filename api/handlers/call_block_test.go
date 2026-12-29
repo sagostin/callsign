@@ -49,7 +49,7 @@ func TestCallBlockRules(t *testing.T) {
 	}
 
 	// An edit that doesn't mention enabled leaves it on, and keeps the count.
-	models.CountCallBlock(db, b.TenantID, b.ID, time.Now())
+	models.CountCallBlock(db, b.TenantID, b.Ref(), time.Now())
 	do("PUT", path, m{"action": "busy"}, 200)
 	db.First(&b, b.ID)
 	if !b.Enabled || b.Action != "busy" || b.Number != "+14155550100" || b.Hits != 1 || b.LastHitAt == nil {

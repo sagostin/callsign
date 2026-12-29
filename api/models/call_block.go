@@ -40,6 +40,9 @@ type CallBlock struct {
 
 	// Associated auto-generated dialplan
 	DialplanUUID *uuid.UUID `json:"dialplan_uuid" gorm:"type:uuid"`
+
+	// Provider marks a ProviderBlock's rule.
+	Provider bool `json:"-" gorm:"-"`
 }
 
 // Which calls a rule stops.
@@ -158,6 +161,9 @@ func (cb *CallBlock) Label() string {
 	case BlockRegex:
 		what = "pattern " + cb.Number
 	}
+	if cb.Provider { // tenants see this, so not the notes
+		return what + " (on the provider's list)"
+	}
 	if cb.Notes != "" {
 		return what + " (" + cb.Notes + ")"
 	}
@@ -220,14 +226,7 @@ func (f callerForm) pcre() string {
 // ways: 443… is Maryland in ten digits and the UK in twelve. A whole
 // national number is always taken as one.
 func callerForms(digits, end string, country Country) []callerForm {
-	national := strings.TrimPrefix(country.National, "^")
-	trunk := ""
-	switch {
-	case country.CallingCode == "1":
-		national = `\d{10}$`
-	case strings.HasPrefix(national, "0"):
-		trunk = "0"
-	}
+	national, trunk := callerNational(country)
 	quoted := regexp.QuoteMeta(digits) + end
 	forms := []callerForm{
 		{match: `(?:\+|` + regexp.QuoteMeta(country.ExitCode) + `)` + quoted},
@@ -237,6 +236,19 @@ func callerForms(digits, end string, country Country) []callerForm {
 		forms = append(forms, callerForm{match: trunk + regexp.QuoteMeta(rest) + end, national: national})
 	}
 	return forms
+}
+
+// callerNational is how a carrier writes a whole national number, and the
+// digit it starts with that isn't part of the E.164 number.
+func callerNational(country Country) (national, trunk string) {
+	national = strings.TrimPrefix(country.National, "^")
+	switch {
+	case country.CallingCode == "1":
+		national = `\d{10}$`
+	case strings.HasPrefix(national, "0"):
+		trunk = "0"
+	}
+	return national, trunk
 }
 
 // CalledExpression is the rule as a regular expression for a dialled
@@ -274,12 +286,20 @@ func CallBlocks(db *gorm.DB, tenantID uint, direction string) []CallBlock {
 // call class can stop them.
 const OutsideNumberExpression = `^\+?\d{7,}$`
 
-// CallBlockedTo is the rule that stops calls to number (in E.164), if any.
+// CallBlockedTo is the rule that stops calls to number (in E.164), if any:
+// the provider's first, then the tenant's.
 func CallBlockedTo(db *gorm.DB, tenantID uint, number string) *CallBlock {
 	if !externalNumberRE.MatchString(number) {
 		return nil
 	}
-	blocks := CallBlocks(db, tenantID, BlockOutbound)
+	if b := ProviderBlockTo(db, number); b != nil {
+		return b
+	}
+	return firstCalled(CallBlocks(db, tenantID, BlockOutbound), number)
+}
+
+// firstCalled is the first rule that stops calls to number.
+func firstCalled(blocks []CallBlock, number string) *CallBlock {
 	for i := range blocks {
 		expr := blocks[i].CalledExpression()
 		if expr == "" {
@@ -290,10 +310,4 @@ func CallBlockedTo(db *gorm.DB, tenantID uint, number string) *CallBlock {
 		}
 	}
 	return nil
-}
-
-// CountCallBlock adds a stopped call to the rule's count.
-func CountCallBlock(db *gorm.DB, tenantID, id uint, at time.Time) {
-	db.Model(&CallBlock{}).Where("id = ? AND tenant_id = ?", id, tenantID).
-		UpdateColumns(map[string]interface{}{"hits": gorm.Expr("hits + 1"), "last_hit_at": at})
 }

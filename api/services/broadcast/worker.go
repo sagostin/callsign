@@ -299,7 +299,7 @@ func (w *Worker) call(c *models.BroadcastCampaign, tenant *models.Tenant, r *mod
 	pick, err := models.PickOutboundRoute(w.DB, c.TenantID, r.Number, classes(c))
 	switch {
 	case errors.Is(err, models.ErrNumberBlocked):
-		models.CountCallBlock(w.DB, c.TenantID, pick.Block.ID, w.now())
+		models.CountCallBlock(w.DB, c.TenantID, pick.Block.Ref(), w.now())
 		w.finish(c, r, outcome{status: models.BroadcastSkipped, result: "Stopped by a call block", final: true})
 		return
 	case errors.Is(err, models.ErrNumberBarred):

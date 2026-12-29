@@ -390,6 +390,8 @@ Refuse calls from numbers you don't want, and stop calls to numbers nobody shoul
 
 Each rule shows how many calls it has stopped, and a blocked call's journey names the rule.
 
+**For every tenant**: system admins keep a list at **System → Block List**. It works the same way, with numbers written with + and the country code, and applies to all tenants from the next call. Tenants can't turn it off. They see that the provider's list stopped a call, but not its notes. For an hour after someone in a tenant calls an emergency number, neither list stops calls coming in to that tenant.
+
 ---
 
 ## Feature Modules

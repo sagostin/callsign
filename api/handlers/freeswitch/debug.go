@@ -18,6 +18,7 @@ func (h *FSHandler) DebugXML(c *fiber.Ctx) error {
 	// Construct request based on section
 	req := XMLCurlRequest{
 		Section:            section,
+		AnyCaller:          true,
 		FreeSwitchHostname: "debug-simulator",
 	}
 
@@ -97,6 +98,7 @@ func (h *FSHandler) DebugDialplanTenant(c *fiber.Ctx) error {
 
 	req := XMLCurlRequest{
 		Section:            "dialplan",
+		AnyCaller:          true,
 		Context:            context,
 		DestinationNumber:  dest,
 		Domain:             domain,

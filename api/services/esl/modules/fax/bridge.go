@@ -332,7 +332,7 @@ func (s *Service) bridgeOut(conn *esl.Call, ev *eventsocket.Event) {
 	})
 	switch {
 	case errors.Is(err, models.ErrNumberBlocked):
-		models.CountCallBlock(db, tenant.ID, p.Block.ID, time.Now())
+		models.CountCallBlock(db, tenant.ID, p.Block.Ref(), time.Now())
 		models.LogCallStep(db, tenant.ID, callUUID, models.StepBlocked, "Stopped by call block", p.Block.Label())
 		conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)
 		return

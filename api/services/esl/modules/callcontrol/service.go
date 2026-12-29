@@ -794,8 +794,8 @@ func (s *Service) pickRoute(ctx *callContext, number, tollAllow string, tags []s
 	}
 	switch {
 	case errors.Is(err, models.ErrNumberBlocked):
-		ctx.logger.Infof("Call block %d stops the call to %s", p.Block.ID, p.Number)
-		models.CountCallBlock(ctx.db, ctx.tenantID, p.Block.ID, time.Now())
+		ctx.logger.Infof("Call block %s stops the call to %s", p.Block.Ref(), p.Number)
+		models.CountCallBlock(ctx.db, ctx.tenantID, p.Block.Ref(), time.Now())
 		ctx.step(models.StepBlocked, "Stopped by call block", p.Block.Label())
 		return routePick{}, outsideBarred
 	case errors.Is(err, models.ErrRuleRefuses):

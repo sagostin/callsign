@@ -28,6 +28,7 @@ import (
 const (
 	planNumberFormat  = "number_format"
 	planBlock         = "block"
+	planProviderBlock = "provider_block"
 	planPermission    = "permission"
 	planCallerID      = "caller_id"
 	planLanguage      = "language"
@@ -333,6 +334,10 @@ func (v *planView) addPhones() {
 	req := &XMLCurlRequest{Context: context, Domain: v.tenant.Domain}
 	list := planList{Context: context, Steps: []planStep{}}
 	for _, p := range v.h.dialplanParts(req) {
+		if p.Kind == planProviderBlock {
+			v.addProviderBlocks(&list, models.BlockOutbound, "Outside calls to a number on it")
+			continue
+		}
 		if p.Kind == planRule {
 			for i := range v.rules {
 				list.add(v.ruleStep(&v.rules[i]))
@@ -348,6 +353,7 @@ func (v *planView) addPhones() {
 // is listed even when there are too many to list all.
 func (v *planView) addIncoming(walked *models.Destination) {
 	list := planList{Context: "public", Steps: []planStep{}}
+	v.addProviderBlocks(&list, models.BlockInbound, "Calls from a number on it")
 	var numbers []models.Destination
 	q := v.h.DB.Where("tenant_id = ? AND enabled = ?", v.tenant.ID, true)
 	q.Session(&gorm.Session{}).Model(&models.Destination{}).Count(&list.More)
@@ -365,6 +371,35 @@ func (v *planView) addIncoming(walked *models.Destination) {
 		v.addXML(&list, planNumber, d.ID, v.h.buildDestinationXML(d, &v.tenant, &XMLCurlRequest{Context: "public", DestinationNumber: d.DestinationNumber}))
 	}
 	v.plans = append(v.plans, list)
+}
+
+// addProviderBlocks adds the provider's block list as one step: it is
+// looked up for each call.
+func (v *planView) addProviderBlocks(list *planList, direction, match string) {
+	var n int64
+	v.h.DB.Model(&models.ProviderBlock{}).Where("enabled = ? AND direction IN ?", true, []string{direction, models.BlockBoth}).Count(&n)
+	if n > 0 {
+		list.add(planStep{Kind: planProviderBlock, Name: "Provider's block list", Provider: true, Match: match, Does: "Refuses the call"})
+	}
+}
+
+// providerBlockStep is that step for one call, and whether there is one.
+// src is the call's block, if it has one.
+func (v *planView) providerBlockStep(plan int, src string) (planwalk.Extension, int, bool) {
+	for i := range v.plans[plan].Steps {
+		if v.plans[plan].Steps[i].Kind != planProviderBlock {
+			continue
+		}
+		if src != "" {
+			v.plans[plan].Steps[i].XML = strings.TrimSpace(src)
+		} else {
+			src = `<extension name="call_block_none"><condition field="destination_number" expression="^$"/></extension>`
+		}
+		if exts, _ := planwalk.Parse(src); len(exts) == 1 {
+			return exts[0], i, true
+		}
+	}
+	return planwalk.Extension{}, 0, false
 }
 
 func (l *planList) add(s planStep) {
@@ -891,7 +926,12 @@ func (v *planView) request(call *planwalk.Call, context, number string) *XMLCurl
 // the results of the others go on the leg.
 func (v *planView) stepsFor(leg *planLeg, req *XMLCurlRequest, dest *models.Destination) (exts []planwalk.Extension, keys []int, refusal string) {
 	if dest != nil {
-		exts, _ = planwalk.Parse(v.h.buildDestinationXML(dest, &v.tenant, req))
+		src := v.h.buildDestinationXML(dest, &v.tenant, req)
+		if e, key, ok := v.providerBlockStep(leg.Plan, v.h.withCaller(req, callerMarkRE.FindString(src))); ok {
+			exts, keys = append(exts, e), append(keys, key)
+		}
+		own, _ := planwalk.Parse(src)
+		exts = append(exts, own...)
 		// The same steps as on the page, for the number as it was dialled.
 		for _, s := range v.plans[leg.Plan].Steps {
 			if s.ext != nil && len(keys) < len(exts) && s.ext.Name == exts[len(keys)].Name && setsOf(s.ext)["inbound_number"] == dest.DestinationNumber {
@@ -923,6 +963,11 @@ func (v *planView) stepsFor(leg *planLeg, req *XMLCurlRequest, dest *models.Dest
 	for _, s := range v.plans[leg.Plan].Steps {
 		if s.Kind == planExtension || s.Kind == planStored {
 			addRoute()
+		}
+		if s.Kind == planProviderBlock {
+			if e, key, ok := v.providerBlockStep(leg.Plan, v.h.providerBlockTo(req.DestinationNumber)); ok {
+				exts, keys = append(exts, e), append(keys, key)
+			}
 		}
 		if s.ext != nil {
 			exts, keys = append(exts, *s.ext), append(keys, s.Key)
@@ -991,6 +1036,9 @@ func (v *planView) endText(end planwalk.End, e *planwalk.Extension, does, refusa
 		case strings.HasPrefix(e.Name, "call_class_guard_international"):
 			return "The extension isn't allowed international calls"
 		case strings.HasPrefix(e.Name, "call_block_"):
+			if b := models.CallBlockByRef(v.h.DB, v.tenant.ID, setsOf(e)[models.CallBlockVar]); b != nil && b.Provider {
+				return "Stopped by a call block: " + b.Label()
+			}
 			return "Stopped by this call block"
 		}
 		return "The call is refused (" + end.Data + ")"

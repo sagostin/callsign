@@ -942,6 +942,12 @@ export const systemAPI = {
     // Gateways
     listGateways: () => api.get('/system/gateways'),
     // Carrier (outbound) routes: numbers -> gateway, with a call class
+    // Numbers blocked for every tenant
+    listBlocks: () => api.get('/system/call-blocks'),
+    createBlock: (data) => api.post('/system/call-blocks', data),
+    importBlocks: (data) => api.post('/system/call-blocks/import', data),
+    updateBlock: (id, data) => api.put(`/system/call-blocks/${id}`, data),
+    deleteBlock: (id) => api.delete(`/system/call-blocks/${id}`),
     // Trunks for emergency numbers, and where each tenant's calls would go
     listEmergencyRoutes: () => api.get('/system/emergency-routes'),
     checkEmergencyRoutes: () => api.get('/system/emergency-routes/check'),
