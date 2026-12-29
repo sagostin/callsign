@@ -12,7 +12,7 @@ func TestCheckDialplanAction(t *testing.T) {
 		{"playback", "ivr/ivr-welcome.wav"},
 	}
 	for _, a := range allowed {
-		if err := checkDialplanAction(a.app, a.data, domain); err != nil {
+		if err := checkDialplanAction(a.app, a.data, domain, 3); err != nil {
 			t.Errorf("%s %q rejected: %v", a.app, a.data, err)
 		}
 	}
@@ -32,7 +32,7 @@ func TestCheckDialplanAction(t *testing.T) {
 		{"playback", "`id`"},
 	}
 	for _, r := range rejected {
-		if checkDialplanAction(r.app, r.data, domain) == nil {
+		if checkDialplanAction(r.app, r.data, domain, 3) == nil {
 			t.Errorf("%s %q accepted", r.app, r.data)
 		}
 	}

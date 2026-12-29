@@ -25,7 +25,7 @@ func TestCheckCallTarget(t *testing.T) {
 		{"unset", "customer"},
 	}
 	for _, a := range allowed {
-		if err := checkDialplanAction(a[0], a[1], domain); err != nil {
+		if err := checkDialplanAction(a[0], a[1], domain, 3); err != nil {
 			t.Errorf("%s %q refused: %v", a[0], a[1], err)
 		}
 	}
@@ -73,7 +73,7 @@ func TestCheckCallTarget(t *testing.T) {
 		{"unset", "tenant_id"},
 	}
 	for _, r := range refused {
-		if checkDialplanAction(r[0], r[1], domain) == nil {
+		if checkDialplanAction(r[0], r[1], domain, 3) == nil {
 			t.Errorf("%s %q accepted", r[0], r[1])
 		}
 	}
@@ -85,11 +85,11 @@ func TestFillCaptures(t *testing.T) {
 		`^(.*)$`: false, `^(.+)$`: false, `^([^@]+)$`: false, `^(\S+)$`: false, `^((.)1)$`: false, `^(1,2)$`: false, `^(\d+`: false, `^([ -9]+)$`: false, `^${x}$`: false,
 	} {
 		d := []models.DialplanDetail{{DetailType: "condition", ConditionField: "destination_number", ConditionExpression: expr}}
-		got, err := fillCaptures("user/$1@${domain_name}", d)
+		got, err := fillCaptures("bridge", "user/$1@${domain_name}", d)
 		if (err == nil) != ok || ok && got != "user/1@${domain_name}" {
 			t.Errorf("%s: %q, %v", expr, got, err)
 		}
-		if _, err := fillCaptures("user/1001", d); err != nil {
+		if _, err := fillCaptures("bridge", "user/1001", d); err != nil {
 			t.Errorf("%s without $1: %v", expr, err)
 		}
 	}
@@ -102,9 +102,71 @@ func TestCustomCodeTargets(t *testing.T) {
 		"bridge sofia/gateway/carrier/${1}": false, "bridge ${other}": false,
 	} {
 		for _, domain := range []string{"pbx.test", ""} { // "" when saving
-			if err := models.CheckCustomCommands(rows, domain); (err == nil) != ok {
+			if err := models.CheckCustomCommands(rows, domain, 3); (err == nil) != ok {
 				t.Errorf("%q for %q: %v", rows, domain, err)
 			}
 		}
+	}
+}
+
+// A tenant (3, pbx.test) uses its own files, rooms, lots and queues only.
+func TestTenantFilesAndRooms(t *testing.T) {
+	const sounds, recs = "/usr/share/freeswitch/sounds/", "/var/lib/freeswitch/recordings/"
+	allowed := [][2]string{
+		{"playback", "ivr/ivr-welcome.wav"}, {"playback", "${sound_prefix}/ivr/8000/ivr-welcome.wav"},
+		{"playback", sounds + "tenants/3/media/greeting/Hello (1).wav"}, {"playback", "${sounds_dir}/tenants/3/a.wav"},
+		{"playback", sounds + "music/tenants/3/8000/a.wav"}, {"playback", sounds + "en/us/callie/ivr/8000/a.wav"},
+		{"playback", recs + "pbx.test/2026/12/29/a.wav"}, {"playback", "file_string://ivr/a.wav!silence_stream://200!ivr/b.wav"},
+		{"endless_playback", "local_stream://default"}, {"endless_playback", "local_stream://tenant_3_jazz"},
+		{"playback", "tone_stream://%(300,100,440);loops=2"}, {"gentones", "%(300,100,440)"},
+		{"record_session", "${recordings_dir}/${domain_name}/${uuid}.wav"}, {"record_session", recs + "pbx.test/x/a.mp3 600"},
+		{"set", "ringback=${uk-ring}"}, {"set", "ringback=%(2000,4000,440,480)"}, {"set", "instant_ringback=true"}, {"set", "hold_music=local_stream://moh"},
+		{"conference", "${domain_name}-3000@default"}, {"conference", "standup"},
+		{"valet_park", "5900 auto in 5901 5999"}, {"valet_park", "${domain_name}-sales 701"}, {"valet_park", "${domain_name} 701"},
+		{"callcenter", "Sales Main@${domain_name}"},
+	}
+	for _, a := range allowed {
+		if err := checkDialplanAction(a[0], a[1], "pbx.test", 3); err != nil {
+			t.Errorf("%s %q refused: %v", a[0], a[1], err)
+		}
+	}
+	refused := [][2]string{
+		{"playback", ""}, {"playback", recs + "other.test/a.wav"}, {"playback", recs + "pbx.test.other/a.wav"}, {"playback", recs + "pbx.test/../other.test/a.wav"},
+		{"playback", sounds + "tenants/4/a.wav"}, {"playback", sounds + "tenants/33/a.wav"}, {"playback", sounds + "/tenants/4/a.wav"}, {"playback", sounds + "music/tenants/4/8000/a.wav"},
+		{"playback", "../../../tenants/4/a.wav"}, {"playback", "ivr/a.wav!" + sounds + "tenants/4/a.wav"}, {"playback", "file_string://ivr/a.wav!" + recs + "other.test/a.wav"},
+		{"playback", "${x}"}, {"playback", "/etc/passwd"}, {"playback", "/var/lib/freeswitch/storage/voicemail/default/other.test/1001/m.wav"},
+		{"playback", "{a=b}" + recs + "other.test/a.wav"}, {"playback", "http://10.0.0.1/a.wav"}, {"playback", "shout://10.0.0.1/a.mp3"}, {"playback", "tone_stream://path=/etc/x"},
+		{"gentones", "path=/etc/x"}, {"endless_playback", "local_stream://tenant_4"}, {"endless_playback", "local_stream://tenant_33_jazz"},
+		{"record_session", recs + "other.test/a.wav"}, {"record_session", recs + "pbx.test/../other.test/a.wav"}, {"record_session", "/etc/freeswitch/a.wav"},
+		{"record_session", recs + "pbx.test/a.xml"}, {"record_session", "a.wav"}, {"record_session", "${record_path}"}, {"record_session", ""},
+		{"record_session", recs + "pbx.test/${caller_id_number}.wav"},
+		{"set", "sound_prefix=" + sounds + "tenants/4"}, {"set", "ringback=" + sounds + "tenants/4/a.wav"}, {"export", "nolocal:hold_music=" + recs + "other.test/a.wav"},
+		{"set", "record_path=/x.wav"}, {"set", "playback_delimiter=#"}, {"bridge", "{ringback=" + sounds + "tenants/4/a.wav}user/1001"},
+		{"conference", "other.test-3000@default"}, {"conference", "acme-3000"}, {"conference", "pbx.test-x.test-3000"},
+		{"valet_park", "other.test 701"}, {"valet_park", "acme 701"}, {"valet_park", "pbx.testing 701"}, {"valet_park", "${x} 701"},
+		{"callcenter", "sales@other.test"}, {"callcenter", "'sales@other.test'"}, {"callcenter", "${x}"},
+	}
+	for _, r := range refused {
+		if checkDialplanAction(r[0], r[1], "pbx.test", 3) == nil {
+			t.Errorf("%s %q accepted", r[0], r[1])
+		}
+	}
+	digits := []models.DialplanDetail{{ConditionExpression: `^8(\d+)$`}}
+	letters := []models.DialplanDetail{{ConditionExpression: `^8([a-z.-]+)$`}}
+	for _, c := range []struct {
+		app, data string
+		details   []models.DialplanDetail
+		ok        bool
+	}{
+		{"playback", "${sounds_dir}/tenants/3/$1.wav", digits, true}, {"playback", "${sounds_dir}/tenants/$1/a.wav", digits, false},
+		{"playback", "$1", letters, false}, {"conference", "$1", digits, true}, {"conference", "$1", letters, false},
+		{"set", "ringback=$1", digits, false}, {"set", "customer=$1", letters, true}, {"bridge", "user/$1", letters, true},
+	} {
+		if _, err := fillCaptures(c.app, c.data, c.details); (err == nil) != c.ok {
+			t.Errorf("%s %q: %v", c.app, c.data, err)
+		}
+	}
+	if err := models.ValidateIVRAudio(nil, 3, sounds+"music/tenants/4/8000/a.wav"); err == nil {
+		t.Error("an IVR may play another tenant's music")
 	}
 }
