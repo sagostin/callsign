@@ -340,7 +340,7 @@ const editBox = (box) => {
 }
 
 const deleteBox = async (box) => {
-  if (confirm(`Delete voicemail box ${box.ext}?`)) {
+  if (confirm(`Delete voicemail box ${box.ext} and its messages? This can't be undone.`)) {
     try {
       await voicemailAPI.deleteBox(box.ext)
       toast?.success(`Voicemail box ${box.ext} deleted`)
