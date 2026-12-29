@@ -281,7 +281,7 @@ func (h *FSHandler) dialplanParts(req *XMLCurlRequest) []planPart {
 		"dialplan_context = ? AND enabled = ? AND tenant_id IS NULL",
 		"global",
 		true,
-	).Order("dialplan_order ASC").Find(&globalDialplans)
+	).Order("dialplan_order ASC, id ASC").Find(&globalDialplans)
 	stored(planGlobal, globalDialplans)
 
 	// 2. Everything the tenant's own context can dial
@@ -313,7 +313,7 @@ func (h *FSHandler) dialplanParts(req *XMLCurlRequest) []planPart {
 	// 3. Add context-specific and domain dialplans
 	var dialplans []models.Dialplan
 	h.scopeDialplans(h.DB.Where("enabled = ?", true), req.Context).
-		Order("dialplan_order ASC").Find(&dialplans)
+		Order("dialplan_order ASC, id ASC").Find(&dialplans)
 	stored(planStored, dialplans)
 	return parts
 }
@@ -571,7 +571,9 @@ func (h *FSHandler) scopeDialplans(q *gorm.DB, ctx string) *gorm.DB {
 		[]string{ctx, "${domain_name}"}, tenantID)
 }
 
-// findDialplanByPattern searches for dialplans matching the destination number
+// findDialplanByPattern routes a call in to a number no tenant has: by a
+// plan of hand-written XML that matches the number, else by the provider's
+// own plans for these calls.
 func (h *FSHandler) findDialplanByPattern(req *XMLCurlRequest) string {
 	// Search existing dialplans for matching conditions
 	var dialplans []models.Dialplan
@@ -612,8 +614,33 @@ func (h *FSHandler) findDialplanByPattern(req *XMLCurlRequest) string {
 			}
 		}
 	}
+	return h.unknownNumberPlans(req)
+}
 
-	return ""
+// unknownNumberPlans is the provider's plans for calls in to numbers no
+// tenant has, in order. Tenants' old inbound routes and the plans for calls
+// tenants make are not for these.
+func (h *FSHandler) unknownNumberPlans(req *XMLCurlRequest) string {
+	if req.Context != "public" {
+		return ""
+	}
+	var plans []models.Dialplan
+	h.DB.Where("tenant_id IS NULL AND enabled = ? AND dialplan_context = ? AND COALESCE(dialplan_xml, '') = ''", true, "public").
+		Order("dialplan_order ASC, id ASC").Find(&plans)
+	var b strings.Builder
+	for i := range plans {
+		b.WriteString(h.buildDialplanFromDetails(&plans[i]))
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<document type="freeswitch/xml">
+  <section name="dialplan" description="Dialplan">
+    <context name="public">
+` + b.String() + `    </context>
+  </section>
+</document>`
 }
 
 // buildDialplanFromDetails generates XML from dialplan details (conditions/actions)

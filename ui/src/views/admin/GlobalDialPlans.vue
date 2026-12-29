@@ -2,7 +2,7 @@
   <div class="view-header">
     <div class="header-content">
       <h2>Global Dial Plans</h2>
-      <p class="text-muted text-sm">System-wide routing rules applied to all tenants (Context: public/default).</p>
+      <p class="text-muted text-sm">Your own rules for every tenant's calls, and for calls in to numbers no tenant has.</p>
     </div>
     <div class="header-actions">
       <button class="btn-primary" @click="openCreate">+ New Global Rule</button>
@@ -11,7 +11,7 @@
 
   <div class="route-help">
     <InfoIcon class="help-icon" />
-    <span>Global dial plans are processed in order. First matching rule wins. Drag to reorder.</span>
+    <span>Plans for the same calls run from top to bottom, and the first match wins unless it continues. Drag to reorder.</span>
   </div>
 
   <div class="routes-list" v-if="rules.length > 0">
@@ -30,9 +30,9 @@
       
       <div class="route-main">
         <div class="route-name-row">
-          <h4>{{ rule.dialplan_name }}</h4>
+          <h4>{{ rule.dialplan_name || '(no name)' }}</h4>
           <div class="route-badges">
-            <span class="badge context">{{ rule.dialplan_context || 'public' }}</span>
+            <span class="badge context">{{ CONTEXTS[rule.dialplan_context]?.short || "Calls don't use this" }}</span>
             <span class="badge continue" v-if="rule.continue">Continue</span>
           </div>
         </div>
@@ -91,11 +91,12 @@
             <input v-model="activeRule.dialplan_name" class="input-field" placeholder="e.g. intercept_all">
           </div>
           <div class="form-group">
-            <label>Context</label>
-            <select v-model="activeRule.dialplan_context" class="input-field">
-              <option value="public">public</option>
-              <option value="default">default</option>
+            <label for="gdpContext">Which calls</label>
+            <select id="gdpContext" v-model="activeRule.dialplan_context" class="input-field">
+              <option v-for="(c, value) in CONTEXTS" :key="value" :value="value">{{ c.label }}</option>
+              <option v-if="!CONTEXTS[activeRule.dialplan_context]" :value="activeRule.dialplan_context">None ({{ activeRule.dialplan_context || 'not set' }})</option>
             </select>
+            <p class="help-text">{{ CONTEXTS[activeRule.dialplan_context]?.help || "Calls don't use this plan. Choose one of the others." }}</p>
           </div>
         </div>
 
@@ -111,6 +112,8 @@
             </label>
           </div>
         </div>
+
+        <p v-if="activeRule.dialplan_xml" class="help-text">This plan runs its own XML, so the conditions and actions below aren't used.</p>
 
         <div class="form-group">
           <label>Description</label>
@@ -206,10 +209,18 @@ const showModal = ref(false)
 const isEditing = ref(false)
 const saving = ref(false)
 
+// Where a plan runs, by its context
+const CONTEXTS = {
+  '${domain_name}': { short: 'Tenants', label: "Every tenant's calls, after its own", help: "Runs when nothing of the tenant's own (extensions, rules and so on) takes the call." },
+  global: { short: 'Tenants, first', label: "Every tenant's calls, first", help: 'Runs before anything else, emergency calls included, so keep the pattern narrow.' },
+  public: { short: 'Unknown numbers', label: 'Calls in to numbers no tenant has', help: "Runs for calls from trunks when the number isn't anyone's." },
+}
+const errorText = (e) => e.data?.error || e.response?.data?.error || e.message
+
 const defaultRule = () => ({
   dialplan_order: 100,
   dialplan_name: '',
-  dialplan_context: 'public',
+  dialplan_context: '${domain_name}',
   description: '',
   enabled: true,
   continue: false,
@@ -262,7 +273,9 @@ const saveRule = async () => {
     // Combine conditions and actions into details
     const details = [
       ...formConditions.value.filter(c => c.condition_expression).map((c, i) => ({ ...c, detail_order: (i + 1) * 10 })),
-      ...formActions.value.filter(a => a.action_application).map((a, i) => ({ ...a, detail_order: (i + 1) * 10 + 100 }))
+      ...formActions.value.filter(a => a.action_application).map((a, i) => ({ ...a, detail_order: (i + 1) * 10 + 100 })),
+      // The form doesn't show these; they stay
+      ...(isEditing.value ? activeRule.value.details || [] : []).filter(d => d.detail_type === 'anti-action').map((d, i) => ({ ...d, detail_order: (i + 1) * 10 + 1000 }))
     ]
     const payload = { ...activeRule.value, details }
     
@@ -274,7 +287,7 @@ const saveRule = async () => {
     await loadDialplans()
     showModal.value = false
   } catch (e) {
-    toast.error('Failed to save dial plan: ' + e.message)
+    toast.error('Failed to save dial plan: ' + errorText(e))
   } finally {
     saving.value = false
   }
@@ -286,7 +299,7 @@ const deleteRule = async (rule) => {
     await systemAPI.deleteDialplan(rule.id)
     await loadDialplans()
   } catch (e) {
-    toast.error('Failed to delete dial plan: ' + e.message)
+    toast.error('Failed to delete dial plan: ' + errorText(e))
   }
 }
 
@@ -294,7 +307,8 @@ const toggleRule = async (rule) => {
   try {
     await systemAPI.updateDialplan(rule.id, { enabled: rule.enabled })
   } catch (e) {
-    toast.error('Failed to update dial plan: ' + e.message)
+    rule.enabled = !rule.enabled
+    toast.error('Failed to update dial plan: ' + errorText(e))
   }
 }
 
@@ -313,12 +327,12 @@ const onDrop = async (e, idx) => {
   rules.value.splice(idx, 0, item)
   dragIndex.value = null
   dragOverIndex.value = null
-  // Persist new order to backend
   try {
-    const reordered = rules.value.map((r, i) => ({ id: r.id, dialplan_order: (i + 1) * 10 }))
-    await systemAPI.reorderDialplans ? systemAPI.reorderDialplans(reordered) : null
+    const response = await systemAPI.reorderDialplans(rules.value.map(r => r.id))
+    rules.value = response.data || []
   } catch (e) {
-    console.error('Failed to save order:', e)
+    toast.error('Failed to save the order: ' + errorText(e))
+    await loadDialplans()
   }
 }
 const onDragEnd = () => { dragIndex.value = null; dragOverIndex.value = null }
