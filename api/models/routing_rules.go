@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -48,42 +49,170 @@ func DialledNumber(number, dialled, dialledAs string) string {
 	return number
 }
 
+// What a tenant's rule does with the call (DefaultOutboundRoute.Action).
+const (
+	RouteToTrunk  = "trunk"
+	RouteToGlobal = "global"
+	RouteRefuse   = "refuse"
+)
+
+// RoutingGrant lets a tenant's rules use one of the provider's trunks, or
+// one of its global rules. Tenants have none until the provider adds them.
+type RoutingGrant struct {
+	ID        uint      `json:"id" gorm:"primaryKey"`
+	CreatedAt time.Time `json:"created_at"`
+	TenantID  uint      `json:"tenant_id" gorm:"uniqueIndex:idx_routing_grant;not null"`
+	Kind      string    `json:"kind" gorm:"uniqueIndex:idx_routing_grant;size:16;not null"` // GrantTrunk, GrantRule
+	TargetID  uint      `json:"target_id" gorm:"uniqueIndex:idx_routing_grant;not null"`
+}
+
+const (
+	GrantTrunk = "trunk"
+	GrantRule  = "rule"
+)
+
+// RoutingGrants are the trunks and global rules a tenant's rules may use.
+func RoutingGrants(db *gorm.DB, tenantID uint) (trunks, rules map[uint]bool, err error) {
+	var grants []RoutingGrant
+	if err := db.Where("tenant_id = ?", tenantID).Find(&grants).Error; err != nil {
+		return nil, nil, fmt.Errorf("load routing grants: %w", err)
+	}
+	trunks, rules = map[uint]bool{}, map[uint]bool{}
+	for _, g := range grants {
+		switch g.Kind {
+		case GrantTrunk:
+			trunks[g.TargetID] = true
+		case GrantRule:
+			rules[g.TargetID] = true
+		}
+	}
+	return trunks, rules, nil
+}
+
 // RoutingRule is a rule with the trunks it can use now, in order.
 type RoutingRule struct {
 	Route    DefaultOutboundRoute `json:"route"`
 	Gateways []Gateway            `json:"gateways"`
+	// Via is the global rule a tenant's rule sends the call to.
+	Via *DefaultOutboundRoute `json:"via,omitempty"`
+	// Problem is why the rule can't be used now, "" when it can.
+	Problem string `json:"problem,omitempty"`
 }
 
-// RoutingRules are the rules in use, in the order they are tried. One whose
-// trunk is missing or off is left out, so the next match gets its calls.
-func RoutingRules(db *gorm.DB) ([]RoutingRule, error) {
+// RoutingRules are the rules a tenant's calls go through, in the order they
+// are tried: its own, then the provider's. One that can't be used now (its
+// trunk is off, or no longer allowed) is left out, so the next match gets
+// its calls.
+func RoutingRules(db *gorm.DB, tenantID uint) ([]RoutingRule, error) {
+	all, err := AllRoutingRules(db, tenantID)
+	usable := all[:0]
+	for _, r := range all {
+		if r.Problem == "" {
+			usable = append(usable, r)
+		}
+	}
+	return usable, err
+}
+
+// AllRoutingRules is RoutingRules with the ones that can't be used now.
+func AllRoutingRules(db *gorm.DB, tenantID uint) ([]RoutingRule, error) {
 	var routes []DefaultOutboundRoute
-	if err := db.Where("enabled = ?", true).Order(`"order" ASC, id ASC`).Find(&routes).Error; err != nil {
+	if err := db.Where("enabled = ? AND (tenant_id IS NULL OR tenant_id = ?)", true, tenantID).
+		Order(`CASE WHEN tenant_id IS NULL THEN 1 ELSE 0 END, "order" ASC, id ASC`).Find(&routes).Error; err != nil {
 		return nil, fmt.Errorf("load routes: %w", err)
 	}
+	// A trunk that belongs to a tenant carries only its calls.
 	var gateways []Gateway
-	if err := db.Where("enabled = ?", true).Find(&gateways).Error; err != nil {
+	if err := db.Where("enabled = ? AND (tenant_id IS NULL OR tenant_id = ?)", true, tenantID).Find(&gateways).Error; err != nil {
 		return nil, fmt.Errorf("load gateways: %w", err)
 	}
 	byID := make(map[uint]Gateway, len(gateways))
 	for _, g := range gateways {
 		byID[g.ID] = g
 	}
-	var rules []RoutingRule
-	for _, r := range routes {
+	trunksOf := func(r *DefaultOutboundRoute, allowed func(uint) bool) (gws []Gateway, problem string) {
 		first, ok := byID[r.GatewayID]
-		if !ok {
-			continue
+		switch {
+		case !allowed(r.GatewayID):
+			return nil, "its trunk isn't available to this tenant"
+		case !ok:
+			return nil, "its trunk is off or gone"
 		}
-		rule := RoutingRule{Route: r, Gateways: []Gateway{first}}
-		if r.Gateway2ID != nil {
+		gws = []Gateway{first}
+		if r.Gateway2ID != nil && allowed(*r.Gateway2ID) {
 			if second, ok := byID[*r.Gateway2ID]; ok {
-				rule.Gateways = append(rule.Gateways, second)
+				gws = append(gws, second)
 			}
+		}
+		return gws, ""
+	}
+	anyTrunk := func(uint) bool { return true }
+
+	globals := map[uint]*DefaultOutboundRoute{}
+	own := false
+	for i := range routes {
+		if routes[i].TenantID == nil {
+			globals[routes[i].ID] = &routes[i]
+		} else {
+			own = true
+		}
+	}
+	var trunks, offered map[uint]bool
+	if own {
+		var err error
+		if trunks, offered, err = RoutingGrants(db, tenantID); err != nil {
+			return nil, err
+		}
+	}
+
+	var rules []RoutingRule
+	for i := range routes {
+		rule := RoutingRule{Route: routes[i]}
+		switch {
+		case routes[i].TenantID == nil:
+			if routes[i].OnlyPicked {
+				continue
+			}
+			rule.Gateways, rule.Problem = trunksOf(&routes[i], anyTrunk)
+		case routes[i].Action == RouteRefuse:
+		case routes[i].Action == RouteToGlobal:
+			var id uint
+			if routes[i].GlobalRouteID != nil {
+				id = *routes[i].GlobalRouteID
+			}
+			if via := globals[id]; !offered[id] {
+				rule.Problem = "its global route isn't available to this tenant"
+			} else if via == nil {
+				rule.Problem = "its global route is off or gone"
+			} else {
+				rule.Via = via
+				rule.Gateways, rule.Problem = trunksOf(via, anyTrunk)
+			}
+		default:
+			rule.Gateways, rule.Problem = trunksOf(&routes[i], func(id uint) bool { return trunks[id] || byID[id].TenantID != nil })
 		}
 		rules = append(rules, rule)
 	}
 	return rules, nil
+}
+
+// ShareTrunksOfGlobalRules makes trunks that global rules use the
+// provider's, once. Trunks added while working in a tenant were marked as
+// the tenant's, which meant nothing: they carried every tenant's calls.
+// Now a tenant's trunk carries only its own.
+func ShareTrunksOfGlobalRules(db *gorm.DB) error {
+	return RunOnce(db, "routing_shared_trunks_v1", func(tx *gorm.DB) error {
+		return tx.Exec(`UPDATE gateways SET tenant_id = NULL WHERE tenant_id IS NOT NULL AND id IN (
+			SELECT gateway_id FROM default_outbound_routes WHERE tenant_id IS NULL AND deleted_at IS NULL
+			UNION SELECT gateway2_id FROM default_outbound_routes WHERE tenant_id IS NULL AND deleted_at IS NULL AND gateway2_id IS NOT NULL)`).Error
+	})
+}
+
+// TrunkInGlobalRule reports whether a global rule sends calls to a trunk.
+func TrunkInGlobalRule(db *gorm.DB, gatewayID uint) bool {
+	var n int64
+	db.Model(&DefaultOutboundRoute{}).Where("tenant_id IS NULL AND (gateway_id = ? OR gateway2_id = ?)", gatewayID, gatewayID).Count(&n)
+	return n > 0
 }
 
 // RouteCall is a call to find a rule for.
@@ -95,25 +224,52 @@ type RouteCall struct {
 
 var errEmergencyInstead = errors.New("the number dialled is an emergency number behind a prefix")
 
-// matchRule finds the first rule for a number and what it sends.
-func matchRule(rules []RoutingRule, number, dialled string) (*RoutingRule, string) {
-	for i := range rules {
-		subject := number
-		if rules[i].Route.MatchOn == MatchDialled {
-			subject = dialled
-		}
-		sent, ok := rules[i].Route.Send(subject)
-		if !ok || !sendableRE.MatchString(sent) {
-			continue
-		}
-		// 911 isn't 9 for an outside line and then 11.
-		if rules[i].Route.MatchOn == MatchDialled && IsEmergencyNumber(number) &&
-			!IsEmergencyNumber(strings.TrimPrefix(sent, rules[i].Route.PrependDigits)) {
-			continue
-		}
-		return &rules[i], sent
+// takes reports whether the rule matches a call. asked is the number the
+// rule makes of it, sent is what its trunk is given: the same, unless a
+// tenant's rule goes through a global one.
+func (rule *RoutingRule) takes(country Country, number, dialled string) (asked, sent string, ok bool) {
+	r := &rule.Route
+	emergency := IsEmergencyNumber(number)
+	if emergency && r.TenantID != nil {
+		return "", "", false // emergency calls take the provider's rules
 	}
-	return nil, ""
+	subject := number
+	if r.MatchOn == MatchDialled {
+		subject = dialled
+	}
+	if asked, ok = r.Send(subject); !ok {
+		return "", "", false
+	}
+	if r.TenantID != nil && r.Action == RouteRefuse {
+		return "", "", true
+	}
+	sent = asked
+	if rule.Via != nil {
+		if subject = asked; rule.Via.MatchOn != MatchDialled {
+			subject = country.ToE164(asked)
+		}
+		if sent, ok = rule.Via.Send(subject); !ok {
+			return "", "", false
+		}
+	}
+	if !sendableRE.MatchString(sent) {
+		return "", "", false
+	}
+	// 911 isn't 9 for an outside line and then 11.
+	if emergency && r.MatchOn == MatchDialled && !IsEmergencyNumber(strings.TrimPrefix(asked, r.PrependDigits)) {
+		return "", "", false
+	}
+	return asked, sent, true
+}
+
+// matchRule finds the first rule that takes a call.
+func matchRule(country Country, rules []RoutingRule, number, dialled string) (rule *RoutingRule, asked, sent string) {
+	for i := range rules {
+		if asked, sent, ok := rules[i].takes(country, number, dialled); ok {
+			return &rules[i], asked, sent
+		}
+	}
+	return nil, "", ""
 }
 
 // sendableRE is what may go into a dial string: a rule's own pattern may
@@ -144,30 +300,75 @@ func PickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, 
 		return pick, err
 	}
 
-	rule, sent := matchRule(rules, pick.Number, dialled)
+	rule, asked, sent := matchRule(country, rules, pick.Number, dialled)
 	if rule == nil {
 		return pick, ErrNoRoute
 	}
-	if rule.Route.MatchOn == MatchDialled {
-		// The rule may take a prefix off: who is really called decides
-		// what is allowed, so 9 + a number is held to that number's rules.
-		real := country.ToE164(strings.TrimPrefix(sent, rule.Route.PrependDigits))
-		if IsEmergencyNumber(real) && !pick.Emergency {
-			pick.Number = strings.TrimPrefix(real, "+")
-			return pick, errEmergencyInstead
+	if rule.Route.TenantID != nil && rule.Route.Action == RouteRefuse {
+		// Refusing 9… doesn't stop 9911, where a later rule makes it 911.
+		for i := range rules {
+			if &rules[i] == rule {
+				if p, err := PickRule(db, tenantID, country, rules[i+1:], call); EmergencyBehindPrefix(err) {
+					return p, err
+				}
+			}
 		}
-		if real != pick.Number {
+		pick.SkippedRoutes = []DefaultOutboundRoute{rule.Route}
+		return pick, ErrRuleRefuses
+	}
+	// Who is really called decides what is allowed: 9 + a number is held to
+	// that number's rules, and so is the number a short code stands for.
+	reached := []string{country.ToE164(strings.TrimPrefix(asked, rule.Route.PrependDigits))}
+	if full := country.ToE164(asked); strings.HasPrefix(full, "+") && full != reached[0] {
+		reached = append(reached, full)
+	}
+	if !pick.Emergency {
+		for _, n := range append(reached, asked) {
+			if IsEmergencyNumber(n) {
+				pick.Number = strings.TrimPrefix(n, "+")
+				return pick, errEmergencyInstead
+			}
+		}
+	}
+	// A rule on the international format has the whole number already; what
+	// it sends is how its trunk wants it written. A tenant's can still turn
+	// the number into another one, which is then held to its own rules.
+	if rule.Route.MatchOn != MatchDialled {
+		full := country.ToE164(asked)
+		abroad := country.IsInternational(full)
+		if rule.Route.TenantID != nil && full != pick.Number && (abroad || rule.Route.PrependDigits != "" || rule.Via != nil) {
+			if err := allowed(full); err != nil {
+				return pick, err
+			}
+			if abroad && !country.IsInternational(pick.Number) {
+				pick.Called = full
+			}
+		}
+	} else {
+		if real := reached[len(reached)-1]; real != pick.Number {
 			pick.Called = real
 		}
-		if err := allowed(real); err != nil {
-			return pick, err
+		for _, n := range reached {
+			if err := allowed(n); err != nil {
+				return pick, err
+			}
 		}
 	}
-	if !TollAllowed(call.TollAllow, rule.Route.TollAllow, pick.Emergency) {
-		pick.SkippedRoutes = []DefaultOutboundRoute{rule.Route}
+	route := rule.Route
+	if !TollAllowed(call.TollAllow, route.TollAllow, pick.Emergency) {
+		pick.SkippedRoutes = []DefaultOutboundRoute{route}
 		return pick, ErrNumberBarred
 	}
-	pick.Route, pick.Sent, pick.Gateways = rule.Route, sent, rule.Gateways
+	if rule.Via != nil {
+		if !TollAllowed(call.TollAllow, rule.Via.TollAllow, pick.Emergency) {
+			pick.SkippedRoutes = []DefaultOutboundRoute{*rule.Via}
+			return pick, ErrNumberBarred
+		}
+		if RouteOwnClass(rule.Via.TollAllow) != "" {
+			route.TollAllow = rule.Via.TollAllow // what the call is billed as
+		}
+	}
+	pick.Route, pick.Sent, pick.Gateways = route, sent, rule.Gateways
 	return pick, nil
 }
 
@@ -178,7 +379,7 @@ func EmergencyBehindPrefix(err error) bool { return errors.Is(err, errEmergencyI
 
 // PickRoute is PickRule for a tenant, with its country and the rules in use.
 func PickRoute(db *gorm.DB, tenantID uint, call RouteCall) (OutboundPick, error) {
-	rules, err := RoutingRules(db)
+	rules, err := RoutingRules(db, tenantID)
 	if err != nil {
 		return OutboundPick{Number: call.Number, Country: CountryByCode(DefaultCountry)}, err
 	}

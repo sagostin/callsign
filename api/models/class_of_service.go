@@ -59,11 +59,11 @@ func ClassOfServiceByKey(db *gorm.DB, tenantID uint, key string) (*ClassOfServic
 
 // CallClassChoices are the classes a class of service can list: the ones
 // the number decides, then those the outbound routes carry.
-func CallClassChoices(db *gorm.DB) []string {
+func CallClassChoices(db *gorm.DB, tenantID uint) []string {
 	out := []string{"local", "domestic", TollInternational}
 	seen := map[string]bool{"local": true, "domestic": true, TollInternational: true, TollEmergency: true, "": true}
 	var classes []string
-	db.Model(&DefaultOutboundRoute{}).Where("enabled = ?", true).Distinct().Pluck("toll_allow", &classes)
+	db.Model(&DefaultOutboundRoute{}).Where("enabled = ? AND (tenant_id IS NULL OR tenant_id = ?)", true, tenantID).Distinct().Pluck("toll_allow", &classes)
 	for _, c := range classes {
 		for _, one := range strings.Split(c, ",") {
 			one = strings.ToLower(strings.TrimSpace(one))

@@ -2,7 +2,7 @@
   <div class="view-header">
     <div class="header-content">
       <h2>Trunks</h2>
-      <p class="text-muted text-sm">Manage SIP trunks and PSTN gateways for this tenant.</p>
+      <p class="text-muted text-sm">Trunks added here belong to this tenant and carry only its calls, sent by its routing rules. Trunks for every tenant are under System → Trunks.</p>
     </div>
     <div class="header-actions">
       <button class="btn-primary" @click="$router.push('/admin/trunks/new')">+ Add Trunk</button>

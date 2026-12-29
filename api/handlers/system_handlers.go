@@ -755,6 +755,10 @@ func (h *Handler) UpdateGateway(c *fiber.Ctx) error {
 		}
 	}
 
+	if gateway.TenantID != nil && tenantID == 0 && models.TrunkInGlobalRule(h.DB, gateway.ID) {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Carrier routes that every tenant uses go out on this trunk, so it can't belong to one tenant"})
+	}
+
 	if err := h.DB.Save(&gateway).Error; err != nil {
 		h.logError("GATEWAY", "UpdateGateway: failed to update gateway", h.reqFields(c, map[string]interface{}{"error": err.Error(), "gateway_id": id, "gateway_name": gateway.GatewayName}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update gateway"})
@@ -796,6 +800,8 @@ func (h *Handler) DeleteGateway(c *fiber.Ctx) error {
 		h.logError("GATEWAY", "DeleteGateway: failed to delete gateway", h.reqFields(c, map[string]interface{}{"error": err.Error(), "gateway_id": id, "gateway_name": gateway.GatewayName}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete gateway"})
 	}
+
+	h.DB.Where("kind = ? AND target_id = ?", models.GrantTrunk, gateway.ID).Delete(&models.RoutingGrant{})
 
 	// rescan does not remove gateways: kill it
 	h.applyGatewayChange(&gatewayRef{Name: gateway.GatewayName, Profile: profileOrDefault(gateway.ProfileName)}, nil)

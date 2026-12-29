@@ -195,7 +195,7 @@ func RunSeeds(db *gorm.DB) error {
 // SeedDefaultOutboundRoutes creates default outbound routing rules
 func SeedDefaultOutboundRoutes(db *gorm.DB) error {
 	var count int64
-	if err := db.Model(&DefaultOutboundRoute{}).Count(&count).Error; err != nil {
+	if err := db.Model(&DefaultOutboundRoute{}).Where("tenant_id IS NULL").Count(&count).Error; err != nil {
 		return err
 	}
 

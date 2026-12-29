@@ -554,11 +554,8 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 	system := map[string]map[uint64]uint64{}
 	for table, named := range info.SystemRefs {
 		key := ""
-		for _, c := range systemKeyColumns {
-			if tx.Migrator().HasTable(table) && tx.Migrator().HasColumn(table, c) {
-				key = c
-				break
-			}
+		if tx.Migrator().HasTable(table) {
+			key = systemKey(tx, table)
 		}
 		system[table] = map[uint64]uint64{}
 		for old, name := range named {
@@ -688,6 +685,10 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 			sounds = "sound"
 		}
 		addWarn("%d %s in %s used a recording that isn't in the export: cleared", silenced[k], sounds, k)
+	}
+
+	if n := len(rows["default_outbound_routes"]); n > 0 {
+		addWarn("%d routing rules came with it. Allow the trunks and carrier routes they use under the tenant's Call routing; calls pass those rules over until then", n)
 	}
 
 	// Folders named by domain that already have files.

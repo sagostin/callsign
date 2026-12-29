@@ -33,6 +33,7 @@ var refColumns = map[string]map[string]string{
 	"conferences":              {"owner_extension_id": "extensions"},
 	"conference_members":       {"conference_id": "conferences", "extension_id": "extensions"},
 	"conversations":            {"extension_id": "extensions"},
+	"default_outbound_routes":  {"gateway_id": "gateways", "gateway2_id": "gateways", "global_route_id": "default_outbound_routes"},
 	"destinations":             {"fax_detect_box_id": "fax_boxes", "sms_provider_id": "messaging_providers"},
 	"device_lines":             {"device_id": "devices", "extension_id": "extensions"},
 	"device_profiles":          {"firmware_id": "firmwares", "template_id": "device_templates"},
@@ -90,10 +91,24 @@ var polyColumns = map[string]map[string]struct {
 	"transcript_summaries": {"source_id": {"source_type", map[string]string{"recording": "call_recordings", "voicemail": "voicemail_messages"}}},
 }
 
-// systemKey is the column that names a system-wide row, so a reference
+// systemKeyColumns name a system-wide row, so a reference
 // to it can be matched on another server: the first of these the table
 // has.
 var systemKeyColumns = []string{"name", "username", "profile_name", "domain", "phone_number", "code", "version"}
+
+// systemKey is the column to match a table's system-wide rows by, "" when
+// it has none.
+func systemKey(db *gorm.DB, table string) string {
+	if table == "gateways" { // its username is the carrier's, not a name
+		return "gateway_name"
+	}
+	for _, c := range systemKeyColumns {
+		if db.Migrator().HasColumn(table, c) {
+			return c
+		}
+	}
+	return ""
+}
 
 // declaredFKs reads the database's foreign keys: table → column → the
 // table it points at (id columns only; UUID ones are renewed instead).

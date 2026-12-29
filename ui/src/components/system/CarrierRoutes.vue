@@ -3,7 +3,7 @@
     <div class="cr-head">
       <div>
         <h3>Carrier routes</h3>
-        <p class="text-muted text-sm">Which outside numbers go to which gateway. Every tenant uses these, tried top to bottom. The first one that matches takes the call. A route matches the number in international format (+1415…, +4420…, worked out from the tenant's country) or exactly the digits dialled. Emergency routes are always open.</p>
+        <p class="text-muted text-sm">Which outside numbers go to which gateway. Every tenant uses these, tried top to bottom, after any routing rules of its own. The first one that matches takes the call. A route matches the number in international format (+1415…, +4420…, worked out from the tenant's country) or exactly the digits dialled. Emergency routes are always open.</p>
       </div>
       <button class="btn-primary" @click="openNew">+ Add route</button>
     </div>
@@ -18,7 +18,7 @@
       <tbody>
         <tr v-for="r in routes" :key="r.id" :class="{ off: !r.enabled }">
           <td class="num">{{ r.order }}</td>
-          <td><strong>{{ r.name }}</strong><div v-if="r.description" class="text-muted text-xs">{{ r.description }}</div></td>
+          <td><strong>{{ r.name }}</strong><div v-if="r.description" class="text-muted text-xs">{{ r.description }}</div><div v-if="r.only_picked" class="text-muted text-xs">only when a tenant's rule picks it</div></td>
           <td><code>{{ matchText(r) }}</code><div v-if="r.match_on === 'dialled'" class="text-muted text-xs">as dialled</div></td>
           <td><span class="cls" :class="r.toll_allow">{{ r.toll_allow || '—' }}</span></td>
           <td>
@@ -117,6 +117,12 @@
               <input id="cr-order" type="number" v-model.number="form.order" class="input-field">
             </FormField>
           </div>
+          <FormField label="Used by" for="cr-picked" :hint="form.only_picked ? 'Allow it to a tenant under Tenants → Call Routing; its admins can then send calls to it.' : ''">
+            <select id="cr-picked" v-model="form.only_picked" class="input-field">
+              <option :value="false">Every tenant's calls</option>
+              <option :value="true">Only calls a tenant's own rule sends here</option>
+            </select>
+          </FormField>
           <label class="checkbox-row"><input type="checkbox" v-model="form.enabled"> <span>Route is on</span></label>
           <p v-if="formError" class="cr-error" role="alert">{{ formError }}</p>
         </div>
@@ -171,7 +177,7 @@ async function load() {
     routes.value = asList(r.data ?? r)
     emit('count', routes.value.length)
     if (Array.isArray(r.data?.classes ?? r.classes)) classes.value = r.data?.classes ?? r.classes
-    gateways.value = asList(g.data ?? g)
+    gateways.value = asList(g.data ?? g).filter((x) => !x.tenant_id) // a tenant's trunk carries only its own calls
   } catch (e) {
     loadError.value = e.message || 'Could not load carrier routes'
   }
@@ -223,7 +229,7 @@ function openNew() {
   mode.value = 'digits'
   const next = routes.value.reduce((m, r) => Math.max(m, r.order || 0), 0) + 10
   form.value = { name: '', description: '', match_on: 'e164', digit_prefix: '+1', digit_min: 11, digit_max: 11, dial_string: '', strip_digits: 0,
-    prepend_digits: '', gateway_id: gateways.value[0]?.id || 0, gateway_2_id: 0, toll_allow: '', order: next, enabled: true }
+    prepend_digits: '', gateway_id: gateways.value[0]?.id || 0, gateway_2_id: 0, toll_allow: '', order: next, enabled: true, only_picked: false }
 }
 function openEdit(r) {
   formError.value = ''
@@ -234,7 +240,7 @@ const payload = (f) => ({
   name: f.name, description: f.description, match_on: f.match_on || 'e164', digit_prefix: mode.value === 'digits' ? f.digit_prefix : '',
   digit_min: Number(f.digit_min) || 0, digit_max: Number(f.digit_max) || 0, dial_string: mode.value === 'pattern' ? f.dial_string : '',
   strip_digits: Number(f.strip_digits) || 0, prepend_digits: f.prepend_digits, gateway_id: Number(f.gateway_id) || 0,
-  gateway_2_id: Number(f.gateway_2_id) || null, toll_allow: f.toll_allow, order: Number(f.order) || 0, enabled: !!f.enabled,
+  gateway_2_id: Number(f.gateway_2_id) || null, toll_allow: f.toll_allow, order: Number(f.order) || 0, enabled: !!f.enabled, only_picked: !!f.only_picked,
 })
 
 async function save() {

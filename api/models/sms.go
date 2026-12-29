@@ -310,7 +310,8 @@ func (s *Sound) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
-// DefaultOutboundRoute represents system-level outbound routing
+// DefaultOutboundRoute is a routing rule (routing_rules.go): the provider's,
+// which every tenant uses, or one tenant's own.
 type DefaultOutboundRoute struct {
 	ID        uint           `json:"id" gorm:"primaryKey"`
 	UUID      uuid.UUID      `json:"uuid" gorm:"type:uuid;uniqueIndex;not null"`
@@ -320,6 +321,16 @@ type DefaultOutboundRoute struct {
 
 	Name        string `json:"name" gorm:"not null"`
 	Description string `json:"description"`
+
+	// TenantID is whose rule it is, nil for the provider's (global).
+	TenantID *uint `json:"tenant_id" gorm:"index"`
+	// Action is what a tenant's rule does with the call: RouteToTrunk (or
+	// empty), RouteToGlobal (GlobalRouteID) or RouteRefuse.
+	Action        string `json:"action" gorm:"size:16"`
+	GlobalRouteID *uint  `json:"global_route_id" gorm:"index"`
+	// OnlyPicked keeps a global rule out of every tenant's calls, except
+	// where a tenant's rule sends them to it.
+	OnlyPicked bool `json:"only_picked" gorm:"default:false"`
 
 	// MatchOn is what the pattern below is compared with: the number in
 	// international format (MatchE164, or empty) or as dialled (MatchDialled).

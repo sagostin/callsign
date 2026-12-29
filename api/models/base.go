@@ -123,6 +123,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&Phrase{},
 		&Sound{},
 		&DefaultOutboundRoute{},
+		&RoutingGrant{},
 
 		// Unified Chat System
 		&ChatRoom{},

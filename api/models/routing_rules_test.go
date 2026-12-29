@@ -133,3 +133,134 @@ func TestDialledNumber(t *testing.T) {
 		t.Error("another number")
 	}
 }
+
+func TestTenantRules(t *testing.T) {
+	one, two := uint(1), uint(2)
+	world := DefaultOutboundRoute{Name: "world", DigitPrefix: "+", DigitMin: 7, DigitMax: 15}
+	premium := DefaultOutboundRoute{Name: "satellite", DigitPrefix: "+870", DigitMin: 7, DigitMax: 15, StripDigits: 1, TollAllow: "premium", OnlyPicked: true}
+	own := func(r DefaultOutboundRoute) DefaultOutboundRoute { r.TenantID = &one; return r }
+	db, tenant := routingDB(t, "US", world, premium,
+		own(DefaultOutboundRoute{Name: "no 900", Action: RouteRefuse, DigitPrefix: "+1900", DigitMin: 11, DigitMax: 11}),
+		own(DefaultOutboundRoute{Name: "branch", GatewayID: 2, MatchOn: MatchDialled, DigitPrefix: "7", DigitMin: 4, DigitMax: 4, StripDigits: 1, PrependDigits: "88"}),
+		own(DefaultOutboundRoute{Name: "ship", Action: RouteToGlobal, GlobalRouteID: &two, MatchOn: MatchDialled, DigitPrefix: "5", DigitMin: 10, DigitMax: 10, StripDigits: 1, PrependDigits: "+870"}),
+		own(DefaultOutboundRoute{Name: "london", GatewayID: 2, DigitPrefix: "6", DigitMin: 5, DigitMax: 5, StripDigits: 1, PrependDigits: "+44207123"}),
+		own(DefaultOutboundRoute{Name: "all else", GatewayID: 2, DialString: "^(.*)$"}))
+	if err := db.AutoMigrate(&RoutingGrant{}, &FeatureCode{}); err != nil {
+		t.Fatal(err)
+	}
+	db.Create(&Tenant{Name: "B", Domain: "b.test", Enabled: true, Settings: `{"country":"US"}`})
+
+	type want struct {
+		number, toll, route, sent, called string
+		err                               error
+	}
+	check := func(name string, tenantID uint, cases ...want) {
+		t.Helper()
+		for _, c := range cases {
+			p, err := PickRoute(db, tenantID, RouteCall{Number: c.number, TollAllow: c.toll})
+			if !errors.Is(err, c.err) || (c.err == nil && err != nil) || p.Route.Name != c.route || p.Sent != c.sent || p.Called != c.called {
+				t.Errorf("%s %+v: route %q sent %q called %q err %v", name, c, p.Route.Name, p.Sent, p.Called, err)
+			}
+		}
+	}
+	// Nothing allowed yet: only refusing works, the rest falls to the
+	// provider's rules.
+	check("no grants", tenant.ID,
+		want{number: "4155550100", route: "world", sent: "+14155550100"},
+		want{number: "9005550100", err: ErrRuleRefuses},
+		want{number: "7123", err: ErrNoRoute})
+
+	db.Create(&RoutingGrant{TenantID: 1, Kind: GrantTrunk, TargetID: 2})
+	db.Create(&RoutingGrant{TenantID: 1, Kind: GrantRule, TargetID: 2})
+	check("allowed", tenant.ID,
+		want{number: "7123", route: "branch", sent: "88123", called: "123"},
+		want{number: "9005550100", err: ErrRuleRefuses},
+		want{number: "4155550100", route: "all else", sent: "+14155550100"},
+		// Through the provider's rule: its match, digits, trunk and class.
+		want{number: "5123456789", route: "ship", sent: "870123456789", called: "+870123456789"},
+		want{number: "5123456789", toll: "local,domestic,international", called: "+870123456789", err: ErrNumberBarred},
+		// A short code that stands for a number abroad is a call abroad.
+		want{number: "60000", route: "london", sent: "+442071230000", called: "+442071230000"},
+		want{number: "60000", toll: TollNoInternational, err: ErrNumberBarred},
+		want{number: "911", err: ErrNoRoute})
+	if p, _ := PickRoute(db, tenant.ID, RouteCall{Number: "5123456789"}); len(p.Gateways) != 1 || p.Gateways[0].ID != 1 || p.Route.TollAllow != "premium" {
+		t.Errorf("via: %+v", p)
+	}
+	// Someone else's rules and grants, and rules only for picking, don't show.
+	check("other tenant", 2,
+		want{number: "9005550100", route: "world", sent: "+19005550100"},
+		want{number: "+870123456789", route: "world", sent: "+870123456789"},
+		want{number: "7123", err: ErrNoRoute})
+
+	// A tenant's own trunk needs no grant; nobody else's rules may use it.
+	db.Where("tenant_id = 1").Delete(&RoutingGrant{})
+	db.Model(&Gateway{}).Where("id = 2").Update("tenant_id", 1)
+	check("own trunk", tenant.ID, want{number: "7123", route: "branch", sent: "88123", called: "123"})
+	db.Model(&Gateway{}).Where("id = 1").Update("tenant_id", 1)
+	check("another tenant's trunk", 2, want{number: "4155550100", err: ErrNoRoute})
+}
+
+func TestTenantRefusalAndEmergency(t *testing.T) {
+	one := uint(1)
+	db, tenant := routingDB(t, "US",
+		DefaultOutboundRoute{Name: "sos", DigitPrefix: "911", DigitMin: 3, DigitMax: 3, TollAllow: TollEmergency},
+		DefaultOutboundRoute{Name: "nine", MatchOn: MatchDialled, DigitPrefix: "9", DigitMin: 2, DigitMax: 20, StripDigits: 1},
+		DefaultOutboundRoute{Name: "stop", TenantID: &one, Action: RouteRefuse, DialString: "^.*$"})
+	if err := db.AutoMigrate(&RoutingGrant{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"911", "9911"} {
+		if p, err := PickRoute(db, tenant.ID, RouteCall{Number: n, TollAllow: TollNone}); err != nil || p.Route.Name != "sos" || p.Sent != "911" {
+			t.Errorf("%s: %s %q %v", n, p.Route.Name, p.Sent, err)
+		}
+	}
+	if _, err := PickRoute(db, tenant.ID, RouteCall{Number: "94155550100"}); !errors.Is(err, ErrRuleRefuses) {
+		t.Errorf("refuse: %v", err)
+	}
+}
+
+func TestTryRoute(t *testing.T) {
+	one := uint(1)
+	db, tenant := routingDB(t, "US",
+		DefaultOutboundRoute{Name: "sos", DigitPrefix: "911", DigitMin: 3, DigitMax: 3, TollAllow: TollEmergency},
+		DefaultOutboundRoute{Name: "world", DigitPrefix: "+", DigitMin: 7, DigitMax: 15},
+		DefaultOutboundRoute{Name: "revoked", TenantID: &one, GatewayID: 1, DigitPrefix: "+1", DigitMin: 11, DigitMax: 11},
+		DefaultOutboundRoute{Name: "nine", TenantID: &one, GatewayID: 2, MatchOn: MatchDialled, DigitPrefix: "9", DigitMin: 2, DigitMax: 20, StripDigits: 1})
+	if err := db.AutoMigrate(&RoutingGrant{}, &FeatureCode{}, &Extension{}, &RingGroup{}, &IVRMenu{}, &Queue{}, &TimeCondition{}, &CallFlow{}, &Conference{}, &Bridge{}); err != nil {
+		t.Fatal(err)
+	}
+	db.Create(&RoutingGrant{TenantID: 1, Kind: GrantTrunk, TargetID: 2})
+	db.Create(&Extension{TenantID: 1, Extension: "9001", Enabled: true})
+	for _, c := range []struct {
+		number, toll, outcome, rule, sent string
+		steps, trunks                     int
+	}{
+		{number: "9001", outcome: TrialInside},
+		{number: "94155550100", outcome: TrialSent, rule: "nine", sent: "4155550100", steps: 2, trunks: 1},
+		{number: "4155550100", outcome: TrialSent, rule: "world", sent: "+14155550100", steps: 4},
+		{number: "9911", outcome: TrialSent, rule: "sos", sent: "911", steps: 3},
+		{number: "011442071234567", toll: TollNoInternational, outcome: TrialRefused, rule: "world", steps: 4},
+		{number: "55", outcome: TrialNoRoute, steps: 4},
+	} {
+		r, err := TryRoute(db, tenant.ID, c.number, c.toll)
+		if err != nil || r.Outcome != c.outcome || r.Rule != c.rule || r.Sent != c.sent || len(r.Steps) != c.steps || len(r.Trunks) != c.trunks {
+			t.Errorf("%+v: %+v %v", c, r, err)
+		}
+	}
+}
+
+func TestShareTrunksOfGlobalRules(t *testing.T) {
+	db, _ := routingDB(t, "US", DefaultOutboundRoute{Name: "world", DigitPrefix: "+", DigitMin: 7, DigitMax: 15})
+	if err := db.AutoMigrate(&AppMigration{}); err != nil {
+		t.Fatal(err)
+	}
+	db.Model(&Gateway{}).Where("id IN (1, 2)").Update("tenant_id", 1)
+	if err := ShareTrunksOfGlobalRules(db); err != nil {
+		t.Fatal(err)
+	}
+	var owned []uint
+	db.Model(&Gateway{}).Where("tenant_id IS NOT NULL").Pluck("id", &owned)
+	if len(owned) != 1 || owned[0] != 2 {
+		t.Errorf("still a tenant's: %v", owned)
+	}
+}

@@ -786,6 +786,9 @@ func (s *Service) pickRoute(ctx *callContext, number, tollAllow, whose string) (
 		models.CountCallBlock(ctx.db, ctx.tenantID, p.Block.ID, time.Now())
 		ctx.step(models.StepBlocked, "Stopped by call block", p.Block.Label())
 		return routePick{}, outsideBarred
+	case errors.Is(err, models.ErrRuleRefuses):
+		ctx.step(models.StepBlocked, "Refused by routing rule "+p.SkippedRoutes[0].Name, p.Number)
+		return routePick{}, outsideBarred
 	case errors.Is(err, models.ErrNumberBarred):
 		ctx.logger.Infof("Call barred: toll_allow=%s may not call %s", tollAllow, p.Number)
 		ctx.step(models.StepBlocked, "Not allowed to call "+p.Number, whose)
