@@ -45,6 +45,17 @@ Calls to emergency numbers have their own routes (System Routing → Emergency, 
 - For an hour after an emergency call, call blocks and the line limit don't stop incoming calls: emergency services may be calling back.
 - A trunk that refuses the call or is unreachable is passed at once. One that never answers holds the call up until the switch gives up on it.
 
+## Dial Plan Viewer
+
+Call Routing → Dial Plan Viewer (`handlers/freeswitch/plan_view.go`) shows every step of a tenant's generated dial plan in order, what each does and where to edit it. With a number it marks the way a call goes, from an extension or from outside, now or at another time.
+
+- **It reads the generated XML back**, the same parts the switch is sent (`dialplanParts`), so it can't drift from what calls get. `services/planwalk` follows the switch's rules: a step that only partly matches still runs what it had collected, and what a step sets isn't seen by later conditions unless it's inline.
+- A phone's call starts with the variables the directory gives that extension. Routing rules are picked by the same code as a real call.
+- Where a transfer starts the plan again, each pass is shown on its own.
+- It stops where CallSign takes over: "Rings the extension" doesn't say whether that extension forwards its calls, and a feature code's own work isn't followed.
+- It says so when it can't tell: a hand-written plan may ask the switch something only a real call can answer.
+- Tenants don't see the names of the provider's trunks, here or in the raw XML. They do see the provider's rules and global dial plans, marked as the provider's.
+
 ## One engine
 
 `models.PickRule` decides for every kind of call. Faxes, callbacks, broadcasts, on-call alerts and forwards call it directly. For a call dialled on a phone, the switch asks for the dialplan with the number and the channel's variables; the tenant's dialplan is cached, and the one rule this call takes is put into it (`handlers/freeswitch/dialplan_route.go`).

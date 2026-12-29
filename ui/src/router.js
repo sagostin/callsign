@@ -72,7 +72,8 @@ const routes = [
       { path: 'cdr', component: () => import('./views/admin/CDR.vue'), name: 'CDR' },
 
       { path: 'routing', component: () => import('./views/admin/Routing.vue'), name: 'Routing' },
-      { path: 'routing/debug', component: () => import('./views/admin/RoutingDebug.vue'), name: 'RoutingDebug' },
+      { path: 'routing/viewer', component: () => import('./views/admin/DialPlanViewer.vue'), name: 'DialPlanViewer' },
+      { path: 'routing/debug', redirect: (to) => to.path.replace(/debug$/, 'viewer') }, // its old name
       { path: 'feature-codes', component: () => import('./views/admin/FeatureCodes.vue'), name: 'TenantFeatureCodes' },
       // Legacy routes kept for form access
       { path: 'numbers/new', component: () => import('./views/admin/NumberForm.vue'), name: 'NumberForm' },

@@ -5,7 +5,7 @@
       <p class="text-muted text-sm mb-4">Simulate FreeSWITCH XML CURL requests to view generated configuration.</p>
 
       <div class="form-grid">
-        <div class="form-group full-width" v-if="mode === 'system'">
+        <div class="form-group full-width">
           <label>Tenant</label>
           <select v-model="selectedTenantId" class="input-field" @change="onTenantChange">
             <option :value="null">— No Tenant (system-wide) —</option>
@@ -13,7 +13,7 @@
           </select>
         </div>
 
-        <div class="form-group full-width" v-if="mode === 'system'">
+        <div class="form-group full-width">
           <label>Section</label>
           <select v-model="form.section" class="input-field">
             <option value="dialplan">Dialplan (Routing)</option>
@@ -23,7 +23,7 @@
         </div>
 
         <!-- Common Fields -->
-        <div class="form-group" v-if="mode === 'system'">
+        <div class="form-group">
           <label>Domain</label>
           <input v-model="form.domain" class="input-field" placeholder="customer.domain.com" />
         </div>
@@ -116,13 +116,6 @@ import { Copy as CopyIcon } from 'lucide-vue-next'
 import api from '@/services/api' 
 import { systemAPI } from '@/services/api'
 
-const props = defineProps({
-  mode: {
-    type: String,
-    default: 'tenant' // 'tenant' or 'system'
-  }
-})
-
 const toast = inject('toast')
 const loading = ref(false)
 const result = ref('')
@@ -140,13 +133,7 @@ const form = ref({
   config_name: 'sofia.conf'
 })
 
-// If tenant mode, FORCE dialplan section
-if (props.mode === 'tenant') {
-  form.value.section = 'dialplan'
-}
-
 async function loadTenants() {
-  if (props.mode !== 'system') return
   try {
     const response = await systemAPI.listTenants()
     tenants.value = response.data || []
@@ -173,17 +160,7 @@ async function runDebug() {
   result.value = ''
   
   try {
-    let url = ''
-    let params = { ...form.value }
-
-    if (props.mode === 'system') {
-      url = '/system/xml/debug'
-    } else {
-      url = '/routing/debug'
-      // Tenant endpoint only supports dialplan params, handled by backend
-    }
-
-    const res = await api.get(url, { params })
+    const res = await api.get('/system/xml/debug', { params: { ...form.value } })
     const xml = res.data?.xml || res.data || ''
     if (!xml || xml === '<no-result/>' || xml.includes('<no-result')) {
       result.value = '<!-- No configuration data found for the given parameters.\n\n     This typically means:\n     - FreeSWITCH is not running or ESL is not connected\n     - No matching data exists in the database for these inputs\n     - The tenant/domain does not have the requested configuration\n\n     Try selecting a different tenant, context, or module. -->'

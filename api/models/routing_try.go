@@ -79,23 +79,14 @@ func TryRoute(db *gorm.DB, tenantID uint, call RouteCall) (RouteTrial, error) {
 	t.Emergency = pick.Emergency
 
 	var hit *RoutingRule
-	for i := range all {
+	for i, result := range RuleResults(country, all, t.Number, number, call, pick.Emergency) {
 		r := &all[i]
-		if r.Emergency != nil && !pick.Emergency {
+		if result == RuleLeftOut {
 			continue
 		}
-		step := TrialStep{Rule: r.Route.Name, Global: r.Route.TenantID == nil, Result: "no match"}
-		if _, _, ok := r.takes(country, t.Number, number); r.Problem != "" {
-			step.Result = "passed over: " + r.Problem
-		} else if why := r.notFor(call); ok && why != "" {
-			step.Result = "passed over: " + why
-		} else if ok {
-			step.Result = "match"
+		t.Steps = append(t.Steps, TrialStep{Rule: r.Route.Name, Global: r.Route.TenantID == nil, Result: result})
+		if result == RuleMatch {
 			hit = r
-		}
-		t.Steps = append(t.Steps, step)
-		if hit != nil {
-			break
 		}
 	}
 	if hit != nil {
@@ -115,22 +106,58 @@ func TryRoute(db *gorm.DB, tenantID uint, call RouteCall) (RouteTrial, error) {
 				t.Trunks = append(t.Trunks, g.GatewayName)
 			}
 		}
-	case errors.Is(err, ErrNumberBlocked):
-		t.Outcome, t.Reason = TrialRefused, "Stopped by call block "+pick.Block.Label()
-	case errors.Is(err, ErrRuleRefuses):
-		t.Outcome, t.Reason = TrialRefused, "This rule refuses it"
-	case errors.Is(err, ErrRuleTags):
-		t.Outcome, t.Reason = TrialRefused, "This rule is only for extensions tagged "+strings.Join(pick.SkippedRoutes[0].Tags, " or ")
-	case errors.Is(err, ErrNumberBarred) && len(pick.SkippedRoutes) > 0:
-		t.Outcome, t.Reason = TrialRefused, "The extension isn't allowed "+RouteOwnClass(pick.SkippedRoutes[0].TollAllow)+" calls"
-	case errors.Is(err, ErrNumberBarred):
-		t.Outcome, t.Reason = TrialRefused, "The extension isn't allowed to call this number"
+	case pick.Refusal(err) != "":
+		t.Outcome, t.Reason = TrialRefused, pick.Refusal(err)
 	case pick.Emergency && !country.emergencyHere(number) && DialTargetLabel(db, tenantID, number) != "":
 		t.Outcome, t.Reason, t.Emergency = TrialInside, DialTargetLabel(db, tenantID, number), false
 	default:
 		t.Outcome, t.Reason = TrialNoRoute, "No rule takes this number"
 	}
 	return t, nil
+}
+
+// Refusal says why a call may not go out, "" if err isn't a refusal.
+func (pick *OutboundPick) Refusal(err error) string {
+	switch {
+	case errors.Is(err, ErrNumberBlocked):
+		return "Stopped by call block " + pick.Block.Label()
+	case errors.Is(err, ErrRuleRefuses):
+		return "This rule refuses it"
+	case errors.Is(err, ErrRuleTags):
+		return "This rule is only for extensions tagged " + strings.Join(pick.SkippedRoutes[0].Tags, " or ")
+	case errors.Is(err, ErrNumberBarred) && len(pick.SkippedRoutes) > 0:
+		return "The extension isn't allowed " + RouteOwnClass(pick.SkippedRoutes[0].TollAllow) + " calls"
+	case errors.Is(err, ErrNumberBarred):
+		return "The extension isn't allowed to call this number"
+	}
+	return ""
+}
+
+const (
+	RuleMatch   = "match"
+	RuleNoMatch = "no match"
+	RuleLeftOut = "" // an emergency route, for any other number
+)
+
+// RuleResults says what became of each rule, up to the one that matched.
+// number is in international format, dialled as the caller put it.
+func RuleResults(country Country, all []RoutingRule, number, dialled string, call RouteCall, emergency bool) []string {
+	var results []string
+	for i := range all {
+		r := &all[i]
+		result := RuleNoMatch
+		if r.Emergency != nil && !emergency {
+			result = RuleLeftOut
+		} else if _, _, ok := r.takes(country, number, dialled); r.Problem != "" {
+			result = "passed over: " + r.Problem
+		} else if why := r.notFor(call); ok && why != "" {
+			result = "passed over: " + why
+		} else if ok {
+			return append(results, RuleMatch)
+		}
+		results = append(results, result)
+	}
+	return results
 }
 
 func featureCodeLabel(db *gorm.DB, tenantID uint, number string) string {

@@ -669,6 +669,8 @@ export const numbersAPI = {
 // Routing API
 // =====================
 export const routingAPI = {
+    // The generated dial plan and, with a number, the way a call takes
+    plan: (data) => api.post('/routing/plan', data),
     // Call Blocks
     listBlocks: () => api.get('/routing/blocks'),
     createBlock: (data) => api.post('/routing/blocks', data),

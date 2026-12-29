@@ -68,16 +68,17 @@ type XMLCurlRequest struct {
 	RDNIS             string `form:"rdnis"`
 	Source            string `form:"source"`
 	// Channel variables the routing rules need.
-	TollAllow string `form:"variable_toll_allow"`
-	Dialled   string `form:"variable_callsign_dialled"`
-	DialledAs string `form:"variable_callsign_dialled_as"`
-	Tags      string `form:"variable_callsign_tags"`
-	Location  string `form:"variable_callsign_location"`
-	Inbound   bool   // a call that came in from outside
-	CIDChosen bool   // models.CIDChosenVar
-	CIDHidden bool   // *67
-	ByPerson  string `form:"variable_callsign_by_person"`
-	SentIn    string `form:"variable_callsign_sent_inside"`
+	TollAllow string    `form:"variable_toll_allow"`
+	Dialled   string    `form:"variable_callsign_dialled"`
+	DialledAs string    `form:"variable_callsign_dialled_as"`
+	Tags      string    `form:"variable_callsign_tags"`
+	Location  string    `form:"variable_callsign_location"`
+	Inbound   bool      // a call that came in from outside
+	CIDChosen bool      // models.CIDChosenVar
+	CIDHidden bool      // *67
+	ByPerson  string    `form:"variable_callsign_by_person"`
+	SentIn    string    `form:"variable_callsign_sent_inside"`
+	At        time.Time // when, now if zero: only the dial plan page sets it
 
 	// FreeSWITCH info
 	FreeSwitchHostname string `form:"FreeSWITCH-Hostname"`

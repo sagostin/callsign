@@ -74,7 +74,7 @@ The admin portal provides management for a single tenant's telephony configurati
 
 **Call Management**: Extensions, Extension Profiles, Ring Groups, Queues, Speed Dials, Paging Groups, Call Flows/Toggles, Call Block, Call Broadcast
 
-**Routing & Dialplan**: Routing (inbound + outbound), Dial Plans, Feature Codes, Routing Debugger
+**Routing & Dialplan**: Routing (inbound + outbound), Dial Plans, Feature Codes, Dial Plan Viewer
 
 The Call Flows page (`/admin/call-flows`) draws `GET /api/call-map`: every number at once, or one number or item with `?from=number:3`. The graph is built by `models/call_map.go`, which has to follow the same rules as the dialplan, call control and the IVR engine; change it when they change. The browser only lays it out (`utils/flowLayout.js`).
 

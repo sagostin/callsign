@@ -660,6 +660,7 @@ func (r *Router) Init() {
 
 	// Debugger
 	routing.Get("/debug", r.FSHandler.DebugDialplanTenant)
+	routing.Post("/plan", r.FSHandler.ViewDialPlan)
 
 	// Dial Plans
 	dialPlans := tenantScoped.Group("/dial-plans")
