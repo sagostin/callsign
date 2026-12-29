@@ -36,6 +36,7 @@ type codeRoute struct {
 	Global bool     `json:"global"`
 	Tags   []string `json:"tags"`
 	Codes  int      `json:"codes"` // how many work for it now
+	Any    bool     `json:"any"`   // takes whatever is entered
 }
 
 // ListAccountCodes: GET /api/account-codes
@@ -56,7 +57,7 @@ func (h *Handler) ListAccountCodes(c *fiber.Ctx) error {
 				continue
 			}
 			seen[r.ID] = true
-			route := codeRoute{Name: r.Name, Global: r.TenantID == nil, Tags: r.Tags}
+			route := codeRoute{Name: r.Name, Global: r.TenantID == nil, Tags: r.Tags, Any: r.AnyCode}
 			for j := range codes {
 				if codes[j].Usable(time.Now()) && codes[j].Opens([][]string{r.Tags}) {
 					route.Codes++

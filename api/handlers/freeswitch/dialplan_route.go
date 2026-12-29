@@ -148,6 +148,11 @@ func (h *FSHandler) outboundRouteXML(req *XMLCurlRequest, set outboundRules, pic
 		action("set", models.CalledVar+"="+pick.Called)
 		action("set", fmt.Sprintf("tenant_id=%d", set.TenantID))
 		action("set", route.CodeTagsVar+"="+route.JoinCodeTags(pick.CodeTags))
+		anyCode := "" // clears an earlier rule's
+		if a := pick.AnyCode; a != nil {
+			anyCode = fmt.Sprintf("%d-%d", a.Min, a.Max)
+		}
+		action("set", route.CodeAnyVar+"="+anyCode)
 		b.WriteString(route.SocketActions(route.AccountCode, "          "))
 		action("hangup", "OUTGOING_CALL_BARRED")
 		end()
@@ -189,7 +194,7 @@ func (h *FSHandler) outboundRouteXML(req *XMLCurlRequest, set outboundRules, pic
 	// A caller who entered a code was answered to be asked. They hear our
 	// ringing until the far end answers, so that being connected is its
 	// answer: what the call record counts from.
-	coded := len(pick.CodeTags) > 0
+	coded := len(pick.CodeTags) > 0 || pick.AnyCode != nil
 	if coded {
 		action("set", "ignore_early_media=true")
 		action("set", "ringback=${us-ring}")

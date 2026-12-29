@@ -40,6 +40,8 @@ type OutboundPick struct {
 	// CodeTags is set when the rule needs a code: what the code has to
 	// open (AccountCode.Opens).
 	CodeTags [][]string
+	// AnyCode is set instead when whatever the caller enters will do.
+	AnyCode *AnyCode
 	// Called is who is really called when the rule matched what was
 	// dialled and took a prefix off (9 011 44…), in E.164.
 	Called string

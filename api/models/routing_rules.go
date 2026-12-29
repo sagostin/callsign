@@ -421,8 +421,8 @@ func PickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, 
 		}
 	}
 	if !pick.Emergency {
-		pick.CodeTags = rule.codeTags(call)
-		if err := checkCode(db, tenantID, pick.CodeTags, call); err != nil {
+		pick.CodeTags, pick.AnyCode = rule.asksCode(call)
+		if err := checkCode(db, tenantID, pick.CodeTags, pick.AnyCode, call); err != nil {
 			return pick, err
 		}
 	}

@@ -342,6 +342,12 @@ type DefaultOutboundRoute struct {
 	// tenant's rule asks only extensions without one of them, for a code
 	// that has one. A global rule asks everyone, and Tags are the code's.
 	NeedsCode bool `json:"needs_code" gorm:"default:false"`
+	// AnyCode: with NeedsCode, whatever the caller enters is taken and goes
+	// on the call record, such as a file number. CodeMin and CodeMax are
+	// how many digits it has, 0 for the usual limits.
+	AnyCode bool `json:"any_code" gorm:"default:false"`
+	CodeMin int  `json:"code_min" gorm:"default:0"`
+	CodeMax int  `json:"code_max" gorm:"default:0"`
 	// TimeConditionID limits the rule to that schedule's hours, or to the
 	// time outside them (its holidays included).
 	TimeConditionID *uint `json:"time_condition_id" gorm:"index"`

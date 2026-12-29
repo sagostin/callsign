@@ -402,6 +402,8 @@ Ask callers for a code before certain outside calls, to limit who makes them or 
 
 The caller hears a prompt, enters the code and presses `#`. They have three tries. Ten wrong codes in 15 minutes lock the extension out for the rest of that time. The account code goes on the call record; without one, the code's name does.
 
+**Any code, for the call record:** to have callers enter a file or client number that CallSign doesn't know, set **Which code** on the rule to *Any number, for the call record*. You can limit how many digits it has. Whatever they enter goes on the call record; entering nothing refuses the call.
+
 **Codes from your own system:** billing or practice software can decide on codes that aren't on the list. Add a connector at **Settings → Integrations**, then pick it under **Codes from your own system** on the Account Codes page and check it with **Try a code**. If it doesn't answer in time, the call is refused; codes on the list go on working. [ROUTING_RULES_DESIGN.md](ROUTING_RULES_DESIGN.md) has the request and the answer.
 
 System admins can set the same on a carrier route (**System → Routing → Outbound**). Each tenant then needs its own codes to use that route.

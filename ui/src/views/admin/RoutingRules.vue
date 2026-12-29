@@ -26,8 +26,8 @@
               </td>
               <td><strong>{{ r.name }}</strong><span v-if="r.description" class="sub">{{ r.description }}</span></td>
               <td><code>{{ matchText(r) }}</code><span class="sub">{{ r.match_on === 'dialled' ? 'as dialled' : 'international format' }}</span>
-                <span v-if="r.tags?.length" class="sub">From {{ r.tags.join(' or ') }}{{ r.needs_code ? '; others enter a code with the tag' : r.others_refused ? '; others refused' : '' }}</span>
-                <span v-else-if="r.needs_code" class="sub">Everyone enters an account code</span>
+                <span v-if="r.tags?.length" class="sub">From {{ r.tags.join(' or ') }}{{ r.needs_code ? (r.any_code ? '; others enter any code, for the call record' : '; others enter a code with the tag') : r.others_refused ? '; others refused' : '' }}</span>
+                <span v-else-if="r.needs_code" class="sub">Everyone enters {{ r.any_code ? 'any code, for the call record' : 'an account code' }}</span>
                 <span v-if="r.time_condition_id" class="sub">{{ r.outside_hours ? 'Outside' : 'During' }} {{ nameOf(schedules, r.time_condition_id) || 'a deleted time condition' }}</span>
               </td>
               <td>
@@ -125,20 +125,22 @@
               <datalist id="rr-tag-list"><option v-for="t in tags" :key="t" :value="t" /></datalist>
             </FormField>
             <FormField v-if="tagList(form.tagsText).length && form.action !== 'refuse'" label="Everyone else" for="rr-others"
-              :hint="others === 'code' && asksCode ? 'Any account code that has one of these tags works.' : ''">
+              >
               <select id="rr-others" v-model="others" class="input-field">
                 <option value="next">Tries the next rule</option>
                 <option value="refused">Is refused</option>
-                <option value="code" :disabled="!asksCode">Enters an account code</option>
+                <option value="code" :disabled="!asksCode">Enters a code</option>
               </select>
             </FormField>
             <FormField v-else-if="asksCode" label="Account code" for="rr-code"
-              :hint="others === 'code' ? 'Any of your account codes works. Faxes, broadcasts, callbacks and forwards can\'t enter one, so this rule refuses them.' : ''">
+              :hint="others === 'code' ? 'Faxes, broadcasts, callbacks and forwards can\'t enter one, so this rule refuses them.' : ''">
               <select id="rr-code" v-model="others" class="input-field">
                 <option value="next">Not needed</option>
                 <option value="code">Everyone enters one first</option>
               </select>
             </FormField>
+            <CodeKind v-if="others === 'code' && asksCode && form.action !== 'refuse'" v-model:any="form.any_code" v-model:min="form.code_min" v-model:max="form.code_max"
+              :right="tagList(form.tagsText).length ? 'One of your account codes with one of these tags' : 'One of your account codes'" />
             <div class="row2">
               <FormField label="When" for="rr-when" :hint="schedules.length ? '' : 'Add a time condition to limit a rule to certain hours.'">
                 <select id="rr-when" v-model="when" class="input-field">
@@ -232,6 +234,7 @@
 import { ref, computed, inject, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { Plus as PlusIcon, ChevronUp, ChevronDown } from 'lucide-vue-next'
 import FormField from '@/components/forms/FormField.vue'
+import CodeKind from '@/components/forms/CodeKind.vue'
 import DestinationPicker from '@/components/common/DestinationPicker.vue'
 import { routingRulesAPI } from '@/services/api'
 
@@ -378,6 +381,7 @@ const save = async () => {
       dial_string: digits ? '' : f.dial_string, strip_digits: Number(f.strip_digits) || 0, prepend_digits: f.prepend_digits,
       gateway_id: Number(f.gateway_id) || 0, gateway_2_id: Number(f.gateway_2_id) || null, global_route_id: Number(f.global_route_id) || null,
       tags: tagList(f.tagsText), others_refused: others.value === 'refused', needs_code: others.value === 'code' && asksCode.value,
+      any_code: !!f.any_code, code_min: Number(f.code_min) || 0, code_max: Number(f.code_max) || 0,
       time_condition_id: when.value === 'always' ? null : Number(f.time_condition_id) || null, outside_hours: when.value === 'outside',
       caller_id_number: f.caller_id_number, caller_id_name: f.caller_id_name, dest_type: f.dest_type, dest_target: String(f.dest_target || ''),
     }

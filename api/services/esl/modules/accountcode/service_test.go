@@ -27,3 +27,14 @@ func TestGuesses(t *testing.T) {
 		t.Error("a right code clears the count")
 	}
 }
+
+func TestAnyCodeOf(t *testing.T) {
+	if a := anyCodeOf("4-8"); a == nil || a.Takes("123") || !a.Takes("1234") || !a.Takes("12345678") || a.Takes("123456789") {
+		t.Errorf("%+v", a)
+	}
+	for _, v := range []string{"", "x", "0-4", "8-4", "1-99", "4"} {
+		if anyCodeOf(v) != nil {
+			t.Errorf("%q taken", v)
+		}
+	}
+}
