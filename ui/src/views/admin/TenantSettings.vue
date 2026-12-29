@@ -78,10 +78,6 @@
 
       <div class="nav-group">
         <span class="nav-group-title">Security</span>
-        <div class="nav-item" :class="{ active: activeSection === 'security' }" @click="activeSection = 'security'">
-          <ShieldIcon class="nav-icon" />
-          <span>SSL & Security</span>
-        </div>
         <div class="nav-item" :class="{ active: activeSection === 'sso' }" @click="activeSection = 'sso'">
           <KeyRoundIcon class="nav-icon" />
           <span>Single sign-on</span>
@@ -464,67 +460,6 @@
         <SignInProviders scope="tenant" />
       </div>
 
-      <div v-if="activeSection === 'security'" class="settings-panel">
-        <div class="panel-header">
-          <h3>SSL & Security</h3>
-        </div>
-
-        <div class="setting-card toggle-card">
-          <div class="setting-row">
-            <div class="setting-info">
-              <h4>Enable SSL / HTTPS</h4>
-              <p>Secure web access with TLS encryption.</p>
-            </div>
-            <label class="switch">
-              <input type="checkbox" v-model="security.sslEnabled">
-              <span class="slider round"></span>
-            </label>
-          </div>
-        </div>
-
-        <div v-if="security.sslEnabled" class="setting-card">
-          <div class="setting-row">
-            <div class="setting-info">
-              <h4>SSL Domain</h4>
-              <p>Custom domain for SSL certificate.</p>
-            </div>
-            <input type="text" class="input-field" v-model="security.sslDomain" placeholder="secure.tenant.com">
-          </div>
-        </div>
-
-        <div class="setting-card toggle-card">
-          <div class="setting-row">
-            <div class="setting-info">
-              <h4>Force HTTPS Redirect</h4>
-              <p>Redirect all HTTP traffic to HTTPS.</p>
-            </div>
-            <label class="switch">
-              <input type="checkbox" v-model="security.forceHttps">
-              <span class="slider round"></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="divider"></div>
-
-        <div class="panel-header">
-          <h3>Certificate</h3>
-        </div>
-
-        <div class="cert-card valid">
-          <div class="cert-icon">🔒</div>
-          <div class="cert-info">
-            <span class="cert-issuer">Let's Encrypt Authority X3</span>
-            <span class="cert-domain">*.callsign.io (Wildcard)</span>
-            <span class="cert-expiry">Expires: Dec 12, 2025</span>
-          </div>
-          <div class="cert-actions">
-            <button class="btn-secondary small" @click="renewCertificate">Renew</button>
-            <button class="btn-secondary small" @click="replaceCertificate">Replace</button>
-          </div>
-        </div>
-      </div>
-
       <!-- LIMITS -->
       <div v-if="activeSection === 'limits'" class="settings-panel">
         <div class="panel-header">
@@ -561,7 +496,7 @@ import { useRoute } from 'vue-router'
 import { 
   Settings as SettingsIcon, MapPin as MapPinIcon,
   MessageSquare as MessageSquareIcon,
-  Palette as PaletteIcon, Shield as ShieldIcon, Gauge as GaugeIcon,
+  Palette as PaletteIcon, Gauge as GaugeIcon,
   Mail as MailIcon, Blocks as BlocksIcon,
   SlidersHorizontal as SlidersIcon, FileText as FileTextIcon, KeyRound as KeyRoundIcon, Webhook as WebhookIcon,
   Sparkles as SparklesIcon, Bot as BotIcon
@@ -820,13 +755,6 @@ const previewBrand = () => {
   toast?.info(`Preview: ${branding.value.name || 'Brand'} with color ${branding.value.primaryColor}`)
 }
 
-const renewCertificate = () => {
-  toast?.info('Certificate renewal initiated. You will receive an email when complete.')
-}
-
-const replaceCertificate = () => {
-  toast?.info('Certificate replacement requires a new CSR. Contact support to proceed.')
-}
 </script>
 
 <style scoped>
@@ -887,13 +815,6 @@ const replaceCertificate = () => {
 .usage-fill { height: 100%; border-radius: 3px; }
 
 /* Cert Card */
-.cert-card { display: flex; align-items: center; gap: 16px; padding: 16px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: var(--radius-sm); }
-.cert-icon { font-size: 24px; }
-.cert-info { flex: 1; display: flex; flex-direction: column; }
-.cert-issuer { font-size: 14px; font-weight: 600; color: #15803d; }
-.cert-domain { font-size: 12px; color: #166534; }
-.cert-expiry { font-size: 11px; color: var(--text-muted); }
-.cert-actions { display: flex; gap: 8px; }
 
 /* Brand Preview */
 .brand-preview { margin-top: 20px; }
@@ -1033,16 +954,7 @@ input:checked + .slider:before { transform: translateX(20px); }
     gap: 12px;
   }
   
-  .cert-card {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-  }
   
-  .cert-actions {
-    width: 100%;
-    justify-content: flex-end;
-  }
   
   .color-picker {
     width: 100%;

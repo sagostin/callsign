@@ -79,7 +79,6 @@
                       <h4>{{ template.model }}</h4>
                       <span class="template-name">{{ template.name }}</span>
                     </div>
-                    <span class="version-badge">{{ template.version }}</span>
                   </div>
                   <div class="card-meta">
                     <span><TenantsIcon /> {{ template.tenants }} tenants</span>
@@ -111,7 +110,6 @@
                 <h4>{{ template.model }}</h4>
                 <span class="template-name">{{ template.name }}</span>
               </div>
-              <span class="version-badge">{{ template.version }}</span>
             </div>
             <div class="card-meta">
               <span><TenantsIcon /> {{ template.tenants }} tenants</span>
@@ -151,10 +149,6 @@
                 <label>Template Name</label>
                 <input v-model="form.name" class="input-field" placeholder="Yealink T5 Series Default">
               </div>
-              <div class="form-group">
-                <label>Version</label>
-                <input v-model="form.version" class="input-field code" placeholder="v1.0">
-              </div>
               
               <div class="divider"></div>
               
@@ -174,7 +168,8 @@
                 <select v-model="form.format" class="format-select">
                   <option value="cfg">CFG</option>
                   <option value="xml">XML</option>
-                  <option value="ini">INI</option>
+                  <option value="json">JSON</option>
+                  <option value="txt">TXT</option>
                 </select>
               </div>
               <textarea v-model="form.content" class="code-editor" spellcheck="false" placeholder="# Enter configuration..."></textarea>
@@ -304,7 +299,6 @@ const form = ref({
   manufacturer: 'yealink',
   model: '',
   name: '',
-  version: 'v1.0',
   format: 'cfg',
   content: ''
 })
@@ -370,11 +364,11 @@ const loadTemplates = async () => {
       manufacturer: t.manufacturer?.toLowerCase() || 'generic',
       model: t.model || t.device_model || 'Unknown',
       name: t.name,
-      version: t.version || 'v1.0',
       tenants: t.tenant_count || 0,
       updated: t.updated_at?.split('T')[0] || '',
-      format: t.file_type || 'cfg',
-      content: t.content || ''
+      format: t.config_type || 'xml',
+      content: t.config_template || '',
+      raw: t
     }))
     // Auto-expand first manufacturer with templates
     if (allTemplates.value.length > 0 && expandedMfgs.value.length === 0) {
@@ -519,11 +513,15 @@ const editTemplate = (template) => {
 const duplicateTemplate = async (template) => {
   try {
     const payload = {
-      vendor: template.manufacturer,
+      manufacturer: template.raw.manufacturer,
       model: template.model,
+      family: template.raw.family,
+      description: template.raw.description,
       name: template.name + ' (Copy)',
-      file_type: template.format,
-      content: template.content
+      config_type: template.format,
+      config_template: template.content,
+      firmware_id: template.raw.firmware_id,
+      enabled: true
     }
     await systemAPI.createDeviceTemplate(payload)
     toast?.success('Template duplicated')
@@ -535,13 +533,20 @@ const duplicateTemplate = async (template) => {
 
 const saveTemplate = async () => {
   saving.value = true
+  const old = editingTemplate.value?.raw
   try {
     const payload = {
-      vendor: form.value.manufacturer,
+      // Saving replaces the whole template, so what this form doesn't show
+      // is sent back as it was.
+      description: old?.description || '',
+      family: old?.family || '',
+      firmware_id: old?.firmware_id ?? null,
+      enabled: old ? old.enabled !== false : true,
+      manufacturer: old && old.manufacturer?.toLowerCase() === form.value.manufacturer ? old.manufacturer : form.value.manufacturer,
       model: form.value.model,
       name: form.value.name,
-      file_type: form.value.format,
-      content: form.value.content
+      config_type: form.value.format,
+      config_template: form.value.content
     }
     
     if (editingTemplate.value?.id) {
@@ -553,7 +558,7 @@ const saveTemplate = async () => {
     }
     showCreateModal.value = false
     editingTemplate.value = null
-    form.value = { manufacturer: 'yealink', model: '', name: '', version: 'v1.0', format: 'cfg', content: '' }
+    form.value = { manufacturer: 'yealink', model: '', name: '', format: 'cfg', content: '' }
     await loadTemplates()
   } catch (e) {
     toast?.error('Failed to save template', e.message)
@@ -624,7 +629,6 @@ const deleteTemplate = async (template) => {
 .card-header { display: flex; justify-content: space-between; align-items: flex-start; padding: 14px; background: white; border-bottom: 1px solid var(--border-color); }
 .model-info h4 { margin: 0 0 4px; font-size: 14px; }
 .template-name { font-size: 11px; color: var(--text-muted); }
-.version-badge { font-size: 10px; font-family: monospace; background: #dbeafe; color: #2563eb; padding: 2px 8px; border-radius: 4px; }
 .card-meta { display: flex; gap: 16px; padding: 10px 14px; font-size: 11px; color: var(--text-muted); }
 .card-meta span { display: flex; align-items: center; gap: 4px; }
 .card-meta svg { width: 12px; height: 12px; }

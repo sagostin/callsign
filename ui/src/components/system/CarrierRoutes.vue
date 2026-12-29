@@ -3,7 +3,7 @@
     <div class="cr-head">
       <div>
         <h3>Carrier routes</h3>
-        <p class="text-muted text-sm">Which outside numbers go to which gateway. Every tenant uses these, tried top to bottom, after any routing rules of its own. The first one that matches takes the call. A route matches the number in international format (+1415…, +4420…, worked out from the tenant's country) or exactly the digits dialled. Emergency numbers try the Emergency tab's routes first.</p>
+        <p class="text-muted text-sm">Which outside numbers go to which trunk. Every tenant uses these, tried top to bottom, after any routing rules of its own. The first one that matches takes the call. A route matches the number in international format (+1415…, +4420…, worked out from the tenant's country) or exactly the digits dialled. Emergency numbers try the Emergency tab's routes first.</p>
       </div>
       <button class="btn-primary" @click="openNew">+ Add route</button>
     </div>
@@ -13,7 +13,7 @@
 
     <table v-else class="cr-table">
       <thead>
-        <tr><th>#</th><th>Route</th><th>Matches</th><th>Class</th><th>Gateway</th><th>Sends</th><th>On</th><th></th></tr>
+        <tr><th>#</th><th>Route</th><th>Matches</th><th>Class</th><th>Trunk</th><th>Sends</th><th>On</th><th></th></tr>
       </thead>
       <tbody>
         <tr v-for="r in routes" :key="r.id" :class="{ off: !r.enabled }">
@@ -23,7 +23,7 @@
           <td><span class="cls" :class="r.toll_allow">{{ r.toll_allow || '—' }}</span></td>
           <td>
             <span v-if="gatewayName(r.gateway_id)">{{ gatewayName(r.gateway_id) }}</span>
-            <span v-else class="warn">No gateway: not used</span>
+            <span v-else class="warn">No trunk: not used</span>
             <div v-if="r.list_trunks" class="text-muted text-xs">unless the list names others</div>
             <div v-if="r.gateway_2_id" class="text-muted text-xs">then {{ gatewayName(r.gateway_2_id) || '?' }}</div>
           </td>
@@ -95,9 +95,9 @@
           <p v-if="mode === 'digits'" class="cr-example">Calls to <code>{{ example }}</code> send <code>{{ exampleSent }}</code></p>
 
           <div class="cr-row2">
-            <FormField label="Gateway" for="cr-gw" required>
+            <FormField label="Trunk" for="cr-gw" required>
               <select id="cr-gw" v-model.number="form.gateway_id" class="input-field">
-                <option :value="0" disabled>Pick a gateway…</option>
+                <option :value="0" disabled>Pick a trunk…</option>
                 <option v-for="g in gateways" :key="g.id" :value="g.id">{{ g.name || g.gateway_name }}{{ g.enabled === false ? ' (off)' : '' }}</option>
               </select>
             </FormField>

@@ -96,7 +96,7 @@
             <div class="log-details">
               <span class="log-user"><UserIcon class="detail-icon" /> {{ log.user }}</span>
               <span class="log-resource" v-if="log.resource">
-                <FolderIcon class="detail-icon" /> {{ log.resource }}
+                <FolderIcon class="detail-icon" /> {{ log.resource.replace(/gateway/g, 'trunk') }}
               </span>
               <span class="log-ip" v-if="log.ip">
                 <GlobeIcon class="detail-icon" /> {{ log.ip }}
@@ -327,7 +327,9 @@ function formatAction(action, resource) {
     config: 'Configuration Changed', call: 'Call Event'
   }
   const label = actionLabels[action] || action
-  const resourceLabel = resource ? resource.charAt(0).toUpperCase() + resource.slice(1).replace(/_/g, ' ') : ''
+  // "system/gateways" reads as "System trunks"
+  const words = resource ? resource.replace(/gateway/g, 'trunk').replace(/[_/-]/g, ' ') : ''
+  const resourceLabel = words.charAt(0).toUpperCase() + words.slice(1)
   return resourceLabel ? `${label} ${resourceLabel}` : label
 }
 
@@ -335,7 +337,7 @@ function buildDescription(log) {
   const parts = []
   if (log.username) parts.push(`By ${log.username}`)
   if (log.user_role) parts.push(`(${log.user_role})`)
-  if (log.resource && log.resource_id) parts.push(`— ${log.resource} #${log.resource_id}`)
+  if (log.resource && log.resource_id) parts.push(`— ${log.resource.replace(/gateway/g, 'trunk')} #${log.resource_id}`)
   if (log.error) parts.push(`Error: ${log.error}`)
   return parts.join(' ')
 }

@@ -615,6 +615,8 @@ onMounted(async () => {
 .panel-header h3 { margin: 0; font-size: 14px; font-weight: 600; }
 
 .search-box {
+  flex: none;
+  max-width: none;
   padding: 12px 16px;
   background: var(--bg-app);
   display: flex;
@@ -932,7 +934,7 @@ onMounted(async () => {
 .input-field:focus { border-color: var(--primary-color); outline: none; }
 
 /* Icons */
-.btn-icon {
+button.btn-icon {
   background: none;
   border: none;
   cursor: pointer;
@@ -940,7 +942,7 @@ onMounted(async () => {
   border-radius: 4px;
   color: var(--text-muted);
 }
-.btn-icon:hover { background: var(--bg-app); color: var(--text-primary); }
+button.btn-icon:hover { background: var(--bg-app); color: var(--text-primary); }
 .btn-icon-sm {
   width: 28px;
   height: 28px;

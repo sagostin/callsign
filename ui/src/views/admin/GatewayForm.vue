@@ -1,16 +1,16 @@
 <template>
   <div class="view-header">
     <div class="header-left">
-      <button class="back-link" @click="$router.push('/admin')">← Back to Admin</button>
-      <h2>Add New Gateway</h2>
+      <button class="back-link" @click="$router.push('/admin/trunks')">← Back to Trunks</button>
+      <h2>{{ route.params.id && route.params.id !== 'new' ? 'Edit Trunk' : 'New Trunk' }}</h2>
     </div>
   </div>
 
   <div class="form-container">
     <div class="form-section">
-      <h3>1. Gateway Connectivity</h3>
+      <h3>1. Connection</h3>
       <div class="form-group">
-        <label>Gateway Name</label>
+        <label>Trunk Name</label>
         <input type="text" v-model="form.name" class="input-field" placeholder="My SIP Trunk">
       </div>
       
@@ -31,8 +31,8 @@
         <div class="form-group">
            <label>Register</label>
            <select v-model="form.register" class="input-field">
-             <option :value="true">True</option>
-             <option :value="false">False</option>
+             <option :value="true">Yes, sign in to the carrier</option>
+             <option :value="false">No, the carrier knows this address</option>
            </select>
         </div>
       </div>
@@ -65,7 +65,7 @@
 
     <div class="form-actions">
       <button class="btn-primary large" :disabled="!isValid" @click="saveGateway">
-        Save Gateway
+        Save Trunk
       </button>
     </div>
   </div>
@@ -148,7 +148,7 @@ const saveGateway = async () => {
     }
     router.push('/admin/trunks')
   } catch (e) {
-    toast.error('Failed to save gateway: ' + (e.message || 'Unknown error'))
+    toast.error('Failed to save trunk: ' + (e.message || 'Unknown error'))
   } finally {
     saving.value = false
   }

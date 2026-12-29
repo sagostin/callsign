@@ -6,9 +6,6 @@
         <p class="text-muted text-sm">Manage internal system sounds, tones, and prompts across all tenants.</p>
       </div>
       <div class="header-actions">
-        <button class="btn-secondary" @click="showImportModal = true">
-          <DownloadIcon class="btn-icon" /> Import Pack
-        </button>
         <button class="btn-primary" @click="showUploadModal = true">
           <UploadIcon class="btn-icon" /> Upload Sound
         </button>
@@ -298,7 +295,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, defineComponent, h } from 'vue'
 import {
-  Upload as UploadIcon, Download as DownloadIcon, ChevronDown as ChevronDownIcon, ChevronRight as ChevronRightIcon,
+  Upload as UploadIcon, ChevronDown as ChevronDownIcon, ChevronRight as ChevronRightIcon,
   PlayCircle as PlayCircleIcon, StopCircle as StopCircleIcon, Check as CheckIcon, X as XIcon,
   Volume2, Square as SquareIcon, Play as PlayIcon, Pause as PauseIcon, VolumeX as VolumeXIcon, Volume2 as Volume2Icon,
   Folder as FolderIcon, FolderOpen as FolderOpenIcon, FileAudio as FileAudioIcon, Home as HomeIcon,
@@ -371,7 +368,6 @@ const expandedPaths = ref([])
 const viewMode = ref('list')
 
 const showUploadModal = ref(false)
-const showImportModal = ref(false)
 const uploadForm = ref({ path: '', file: null, blob: null })
 const uploadSource = ref('file')
 

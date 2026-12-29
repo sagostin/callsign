@@ -451,6 +451,7 @@ func (r *Router) Init() {
 	extensions := tenantScoped.Group("/extensions")
 	extensions.Get("/", r.Handler.ListExtensions)
 	extensions.Post("/", r.Handler.CreateExtension)
+	extensions.Get("/status", r.Handler.ListExtensionStatus)
 	extensions.Get("/:ext", r.Handler.GetExtension)
 	extensions.Put("/:ext", r.Handler.UpdateExtension)
 	extensions.Delete("/:ext", r.Handler.DeleteExtension)

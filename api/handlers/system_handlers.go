@@ -725,7 +725,7 @@ func (h *Handler) ListGateways(c *fiber.Ctx) error {
 
 	if err := query.Order("gateway_name").Find(&gateways).Error; err != nil {
 		h.logError("GATEWAY", "ListGateways: failed to retrieve gateways", h.reqFields(c, map[string]interface{}{"error": err.Error()}))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve gateways"})
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve trunks"})
 	}
 	return c.JSON(fiber.Map{"data": gateways})
 }
@@ -748,7 +748,7 @@ func (h *Handler) CreateGateway(c *fiber.Ctx) error {
 		gateway.Enabled = true
 	}
 
-	if err := validSofiaName("gateway", gateway.GatewayName); err != nil {
+	if err := validSofiaName("trunk", gateway.GatewayName); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 	if gateway.ProfileName != "" {
@@ -773,7 +773,7 @@ func (h *Handler) CreateGateway(c *fiber.Ctx) error {
 
 	if err := h.DB.Create(&gateway).Error; err != nil {
 		h.logError("GATEWAY", "CreateGateway: failed to create gateway", h.reqFields(c, map[string]interface{}{"error": err.Error(), "gateway_name": gateway.GatewayName}))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create gateway"})
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create trunk"})
 	}
 
 	// Load the new gateway: rescan adds gateways that are new in the config
@@ -799,7 +799,7 @@ func checkInboundFrom(g *models.Gateway) error {
 func (h *Handler) GetGateway(c *fiber.Ctx) error {
 	id, err := strconv.Atoi(c.Params("id"))
 	if err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid gateway ID"})
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid trunk ID"})
 	}
 
 	tenantID := middleware.GetScopedTenantID(c)
@@ -811,7 +811,7 @@ func (h *Handler) GetGateway(c *fiber.Ctx) error {
 	}
 
 	if err := query.First(&gateway, id).Error; err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Gateway not found"})
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Trunk not found"})
 	}
 
 	return c.JSON(gateway)
@@ -821,7 +821,7 @@ func (h *Handler) UpdateGateway(c *fiber.Ctx) error {
 	id, err := strconv.Atoi(c.Params("id"))
 	if err != nil {
 		h.logWarn("GATEWAY", "UpdateGateway: invalid gateway ID", h.reqFields(c, map[string]interface{}{"raw_id": c.Params("id")}))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid gateway ID"})
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid trunk ID"})
 	}
 
 	tenantID := middleware.GetScopedTenantID(c)
@@ -835,7 +835,7 @@ func (h *Handler) UpdateGateway(c *fiber.Ctx) error {
 
 	if err := query.First(&gateway, id).Error; err != nil {
 		h.logWarn("GATEWAY", "UpdateGateway: gateway not found", h.reqFields(c, map[string]interface{}{"gateway_id": id}))
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Gateway not found"})
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Trunk not found"})
 	}
 
 	if gateway.ByTenant {
@@ -879,7 +879,7 @@ func (h *Handler) UpdateGateway(c *fiber.Ctx) error {
 	if tenantID > 0 {
 		gateway.TenantID = &tenantID // Preserve tenant ownership
 	}
-	if err := validSofiaName("gateway", gateway.GatewayName); err != nil {
+	if err := validSofiaName("trunk", gateway.GatewayName); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 	if gateway.ProfileName != "" {
@@ -894,7 +894,7 @@ func (h *Handler) UpdateGateway(c *fiber.Ctx) error {
 
 	if err := h.DB.Save(&gateway).Error; err != nil {
 		h.logError("GATEWAY", "UpdateGateway: failed to update gateway", h.reqFields(c, map[string]interface{}{"error": err.Error(), "gateway_id": id, "gateway_name": gateway.GatewayName}))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update gateway"})
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update trunk"})
 	}
 
 	// rescan alone does not change a loaded gateway: kill the old one
@@ -912,7 +912,7 @@ func (h *Handler) DeleteGateway(c *fiber.Ctx) error {
 	id, err := strconv.Atoi(c.Params("id"))
 	if err != nil {
 		h.logWarn("GATEWAY", "DeleteGateway: invalid gateway ID", h.reqFields(c, map[string]interface{}{"raw_id": c.Params("id")}))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid gateway ID"})
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid trunk ID"})
 	}
 
 	tenantID := middleware.GetScopedTenantID(c)
@@ -926,7 +926,7 @@ func (h *Handler) DeleteGateway(c *fiber.Ctx) error {
 
 	if err := query.First(&gateway, id).Error; err != nil {
 		h.logWarn("GATEWAY", "DeleteGateway: gateway not found", h.reqFields(c, map[string]interface{}{"gateway_id": id}))
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Gateway not found"})
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Trunk not found"})
 	}
 
 	if used, _ := models.TrunkInEmergencyRoute(h.DB, gateway.ID); used {
@@ -935,7 +935,7 @@ func (h *Handler) DeleteGateway(c *fiber.Ctx) error {
 
 	if err := h.DB.Delete(&gateway).Error; err != nil {
 		h.logError("GATEWAY", "DeleteGateway: failed to delete gateway", h.reqFields(c, map[string]interface{}{"error": err.Error(), "gateway_id": id, "gateway_name": gateway.GatewayName}))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete gateway"})
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete trunk"})
 	}
 
 	h.DB.Where("kind = ? AND target_id = ?", models.GrantTrunk, gateway.ID).Delete(&models.RoutingGrant{})
@@ -943,7 +943,7 @@ func (h *Handler) DeleteGateway(c *fiber.Ctx) error {
 	// rescan does not remove gateways: kill it
 	h.applyGatewayChange(&gatewayRef{Name: gateway.GatewayName, Profile: profileOrDefault(gateway.ProfileName)}, nil)
 	h.logInfo("GATEWAY", "DeleteGateway: gateway deleted successfully", h.reqFields(c, map[string]interface{}{"gateway_id": id, "gateway_name": gateway.GatewayName}))
-	return c.JSON(fiber.Map{"message": "Gateway deleted successfully"})
+	return c.JSON(fiber.Map{"message": "Trunk deleted successfully"})
 }
 
 // RestartGateway drops a gateway's registration and calls, then loads it
@@ -951,10 +951,10 @@ func (h *Handler) DeleteGateway(c *fiber.Ctx) error {
 func (h *Handler) RestartGateway(c *fiber.Ctx) error {
 	var gw models.Gateway
 	if err := h.DB.First(&gw, c.Params("id")).Error; err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Gateway not found"})
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Trunk not found"})
 	}
 	ref := &gatewayRef{Name: gw.GatewayName, Profile: profileOrDefault(gw.ProfileName)}
-	if err := validSofiaName("gateway", ref.Name); err != nil {
+	if err := validSofiaName("trunk", ref.Name); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 	if err := validSofiaName("profile", ref.Profile); err != nil {
@@ -964,17 +964,17 @@ func (h *Handler) RestartGateway(c *fiber.Ctx) error {
 		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "FreeSWITCH ESL not connected"})
 	}
 	if !gw.Enabled {
-		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "The gateway is turned off; turn it on to load it"})
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "The trunk is turned off; turn it on to load it"})
 	}
 	h.applyGatewayChange(ref, ref)
-	return c.JSON(fiber.Map{"message": "Gateway restarting", "data": fiber.Map{"gateway": ref.Name, "profile": ref.Profile}})
+	return c.JSON(fiber.Map{"message": "Trunk restarting", "data": fiber.Map{"gateway": ref.Name, "profile": ref.Profile}})
 }
 
 // GetGatewayStatus returns each gateway's live status from FreeSWITCH, by name.
 func (h *Handler) GetGatewayStatus(c *fiber.Ctx) error {
 	var gateways []models.Gateway
 	if err := h.DB.Find(&gateways).Error; err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve gateways"})
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve trunks"})
 	}
 
 	connected := fsConnected(h)
@@ -983,7 +983,7 @@ func (h *Handler) GetGatewayStatus(c *fiber.Ctx) error {
 		gw := &gateways[i]
 		problem, _ := h.Trunks.Problem(gw.ID)
 		out := ""
-		if connected && validSofiaName("gateway", gw.GatewayName) == nil {
+		if connected && validSofiaName("trunk", gw.GatewayName) == nil {
 			out, _ = fsAPIFunc(h, "sofia status gateway "+gw.GatewayName)
 		}
 		field := trunkFields(out)
@@ -1351,7 +1351,7 @@ func (h *Handler) DeleteSIPProfile(c *fiber.Ctx) error {
 	if gatewayCount > 0 {
 		return c.Status(http.StatusConflict).JSON(fiber.Map{
 			"error":   "Cannot delete profile",
-			"message": fmt.Sprintf("Profile has %d associated gateway(s). Remove them first.", gatewayCount),
+			"message": fmt.Sprintf("Profile has %d associated trunk(s). Remove them first.", gatewayCount),
 		})
 	}
 
@@ -1444,7 +1444,7 @@ func (h *Handler) GetSofiaGatewayStatus(c *fiber.Ctx) error {
 
 	result, err := h.ESLManager.API("sofia status gateway")
 	if err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to get gateway status: " + err.Error()})
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to get trunk status: " + err.Error()})
 	}
 
 	return c.JSON(fiber.Map{"data": result})
@@ -2833,8 +2833,13 @@ func (h *Handler) CreateSystemNumber(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
 
-	// Normalize to E.164
-	number.PhoneNumber = normalizeToE164(number.PhoneNumber)
+	// Normalize to E.164, as the tenant's country writes numbers when it's
+	// given to one
+	country := models.CountryByCode(models.DefaultCountry)
+	if number.TenantID != nil {
+		country = models.TenantCountry(h.DB, *number.TenantID)
+	}
+	number.PhoneNumber = normalizeToE164In(number.PhoneNumber, country)
 
 	// Check for duplicates
 	var existing models.SystemNumber
@@ -3153,7 +3158,7 @@ func (h *Handler) ReorderGroupGateways(c *fiber.Ctx) error {
 
 	h.DB.Model(&group).Update("gateway_priorities", input.GatewayPriorities)
 
-	return c.JSON(fiber.Map{"data": group, "message": "Gateway priorities updated"})
+	return c.JSON(fiber.Map{"data": group, "message": "Trunk priorities updated"})
 }
 
 // =====================

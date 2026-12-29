@@ -1,0 +1,80 @@
+# Admin UI review
+
+**2026-12-29.** Every tenant admin and system admin page, tab, "New" form and first "Edit" form: 70 pages, 190 screens. `ui/screens` takes the pictures again (see its README).
+
+## Fixed with this review
+
+| Where | What was wrong |
+|---|---|
+| Schedules → Edit | Opened empty, and saving replaced the real hours with Monday to Friday 9 to 5. It edited the same records as Time Conditions, so the page is gone and its addresses lead there |
+| System → Device Templates → Edit, Clone, New | The template came up empty and what was typed wasn't saved; saving an edit blanked the template |
+| Numbers | A ten-digit number typed with + (Norway's, say) was saved as a US number. Numbers are now read by the tenant's country |
+| Extensions, extension page | Every extension said "Offline", always. See [Extension status](#extension-status) |
+| Fax → New Fax Box; Sounds → Import Pack | Did nothing. The first opens the form; the second had nothing behind it and is gone |
+| Tenant Settings → SSL & Security | A made-up certificate with an expiry date, a "Renew" that did nothing, and switches nothing reads. Gone |
+| System Routing → Global Settings | Saving always failed: the server has no such settings. Gone |
+| Holiday lists | Dates showed a day early west of Greenwich |
+| Servers | The switch's status ran off the page |
+| Buttons on My Account, Classes of Service, AI summaries and others | No padding or corners |
+| Extension → Call Handling, system numbers | Paragraphs in capitals, cards touching |
+| "Gateway" | Now "trunk" wherever it means one. API and database names are unchanged. "SMS gateway" stays |
+
+## What is left, by priority
+
+### 1. Two pages for the same thing
+
+| Pages | Suggest |
+|---|---|
+| Toggles, and Call Flows | One page, **Call Flows**: Toggles is a second form for the same records |
+| Ring Groups, and the Ring Groups tab in Queues | Keep the page, drop the tab |
+| Trunks and SIP Profiles, under both Connectivity and System | Keep System's. The tenant copies are for system admins only, and the SIP Profiles copy shows no address, port or status |
+| Extension Profiles and Classes of Service | One idea in two places: see the [design](CALL_HANDLING_DESIGN.md) |
+
+### 2. The menu
+
+The tenant menu has about 50 entries, 11 of them under Call Routing. Suggested groups: **Numbers** (numbers, number lists, call block), **Outbound** (routing rules, own trunks, account codes, viewer, dial plans), **Inbound** (call flows, IVR menus, time conditions, ring groups, queues), with feature codes and speed dials under Extensions.
+
+### 3. Forms
+
+The newer forms share `FormPage`, `FormSection` and `FormField`: linked labels, errors by the field, one width, one place for Save. The older ones don't, and that is where most of the poor formatting is: 361 fields on 67 screens have no linked label, so a screen reader can't name them and clicking the label does nothing. Move them over in this order:
+
+1. Extension (with the call handling redesign), Extension Profiles
+2. Trunk, Device, Device Profile, Fax Box
+3. SIP Profile (tenant copy goes), Feature Code, Speed Dial, Paging (members are typed as text; use a picker)
+4. Tenant Settings, Global Settings
+
+Also:
+
+- **Dialog or page.** A form with more than about six fields should be a page. System → Trunks is a dialog taller than the window; the tenant's trunk form is a page with fewer settings.
+- **Save.** Some sections save as you change them, others wait for a button, on the same page. One rule: a form saves with its button.
+- **Browser pop-ups.** 63 `confirm()` and 11 `alert()` calls. Use one dialog, and messages in the page.
+- **Icon buttons.** 31 on 24 screens have no name.
+
+### 4. Not tied to North America
+
+| Where | Now | Suggest |
+|---|---|---|
+| New tenant | Time zone and country start as US | Ask for the country first, and start the time zone from it |
+| Carrier routes on a new install | 911, 7 to 11 digits, +1, 011 | Offer a set for the country chosen at setup |
+| Numbers, emergency | "E911 eligible", "DIDs & Routing" | "Emergency calls", "Numbers" |
+| Device profiles | MM/DD/YYYY and 12 hour | From the tenant's country |
+| Examples in fields | (555) 555-1234, +1415… | From the tenant's country |
+| Ringback | "Default (US ring)" | The country's ring |
+
+### 5. Smaller things
+
+- Device → Edit shows an empty model when the saved one isn't in the list.
+- System → Device Templates lists variables in an older form than templates use.
+- The list of Classes of Service says "Every call" for a class with nothing chosen, which reads as a mistake when it is named "Internal only".
+- An empty list says "No data available". Say what the page is for, with its button.
+- Names differ between menu, title and buttons: "Voicemail" and "Voicemail Manager", "Paging" and "Page Groups", "Call History" and "Call Detail Records".
+- Edit and Delete run together in many tables.
+
+## Extension status
+
+- **Nothing signed in:** no status.
+- **A softphone or app signed in:** presence (available, on a call, ringing, on hold, do not disturb).
+- **Desk phones:** each phone with a line for the extension is listed, signed in or not, and presence is shown once any of them is.
+- **The switch can't be asked:** "Not known right now", which isn't the same as signed out.
+
+`GET /api/extensions/status` returns it for all of a tenant's extensions; the list reads it every ten seconds.

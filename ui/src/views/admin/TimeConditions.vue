@@ -392,8 +392,10 @@ async function fetchHolidayLists() {
 
 function getUpcomingDates(dates) {
   const now = new Date()
+  now.setHours(0, 0, 0, 0)
+  // "2027-01-01" alone is midnight UTC, the day before west of Greenwich
   return dates
-    .map(d => ({ ...d, dateObj: new Date(d.date) }))
+    .map(d => ({ ...d, dateObj: new Date(`${String(d.date).slice(0, 10)}T00:00:00`) }))
     .filter(d => d.dateObj >= now)
     .sort((a, b) => a.dateObj - b.dateObj)
     .slice(0, 3)

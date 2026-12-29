@@ -108,9 +108,9 @@ number at once or for one number or item.
 |---|---|
 | ![Routing debugger](screenshots/tenant-routing-debug.png) | ![Call block](screenshots/tenant-call-block.png) |
 
-| Time conditions | Schedules |
-|---|---|
-| ![Time conditions](screenshots/tenant-time-conditions.png) | ![Schedules](screenshots/tenant-schedules.png) |
+| Time conditions |
+|---|
+| ![Time conditions](screenshots/tenant-time-conditions.png) |
 
 ### Call features
 

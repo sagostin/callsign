@@ -32,6 +32,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 |---|---|---|
 | GET | `/api/extensions` | List extensions (with pagination) |
 | POST | `/api/extensions` | Create extension |
+| GET | `/api/extensions/status` | Presence, signed-in softphones and phones of every extension, by ID; `?last_call=1` adds the last call |
 | GET | `/api/extensions/:ext` | Get extension details |
 | PUT | `/api/extensions/:ext` | Update extension |
 | DELETE | `/api/extensions/:ext` | Delete extension |

@@ -535,7 +535,7 @@ Call flows are multi-state routing switches (e.g., Day/Night mode). Managed at *
 - Current state is displayed in the admin UI
 - Use in routing: inbound routes can target a call flow
 
-### Time Conditions & Schedules
+### Time Conditions
 
 ![Time conditions](screenshots/tenant-time-conditions.png)
 

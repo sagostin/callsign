@@ -23,12 +23,6 @@ type ReorderItem struct {
 	Order int  `json:"order"`
 }
 
-// normalizeToE164 attempts to convert a phone number to E.164 format,
-// reading national formats as North American.
-func normalizeToE164(number string) string {
-	return normalizeToE164In(number, models.CountryByCode(models.DefaultCountry))
-}
-
 // normalizeToE164In converts a phone number to E.164, reading national
 // formats as the country dials them (020… in the UK is +4420…).
 func normalizeToE164In(number string, country models.Country) string {
@@ -50,17 +44,7 @@ func normalizeToE164In(number string, country models.Country) string {
 		return "+" + digits
 	}
 
-	// US/CA: 10 digits -> +1 prefix
-	if len(digits) == 10 {
-		return "+1" + digits
-	}
-
-	// US/CA: 11 digits starting with 1
-	if len(digits) == 11 && strings.HasPrefix(digits, "1") {
-		return "+" + digits
-	}
-
-	// Assume international, add + prefix
+	// Not a national format there: the country code was typed without its +
 	return "+" + digits
 }
 
@@ -1121,26 +1105,12 @@ func (h *Handler) CreateNumber(c *fiber.Ctx) error {
 
 	number.TenantID = tenantID
 
-	// Normalize to E.164 (Basic US/CA logic for now)
-	num := number.DestinationNumber
-	// Strip non-digits
-	normalized := ""
-	for _, r := range num {
-		if r >= '0' && r <= '9' {
-			normalized += string(r)
-		}
+	// Typed with a + it's kept as it is; without one it's read the way the
+	// tenant's country writes numbers.
+	number.DestinationNumber = normalizeToE164In(strings.TrimSpace(number.DestinationNumber), models.TenantCountry(h.DB, tenantID))
+	if !strings.HasPrefix(number.DestinationNumber, "+") {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Enter the phone number, with + and the country code"})
 	}
-
-	// Check length and add prefix
-	if len(normalized) == 10 {
-		normalized = "+1" + normalized
-	} else if len(normalized) == 11 && normalized[0] == '1' {
-		normalized = "+" + normalized
-	} else if len(normalized) > 0 {
-		normalized = "+" + normalized
-	}
-
-	number.DestinationNumber = normalized
 	number.ID = 0
 	if err := h.checkNumberDestination(c, &number, tenantID); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
@@ -1181,24 +1151,18 @@ func (h *Handler) UpdateNumber(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Number not found"})
 	}
 
+	before := number.DestinationNumber
 	if err := bindRecord(c, &number); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	// Re-normalize if changed? For now assume edits respect format or just update props
-	// Basic protection: if number field is submitted, re-normalize
-	if number.DestinationNumber != "" {
-		num := number.DestinationNumber
-		normalized := ""
-		for _, r := range num {
-			if r >= '0' && r <= '9' {
-				normalized += string(r)
-			} else if r == '+' { // maintain existing + if passed
-				normalized += string(r)
-			}
+	// A changed number is read as a new one is. One that wasn't changed stays
+	// as it was saved.
+	if number.DestinationNumber != before {
+		number.DestinationNumber = normalizeToE164In(strings.TrimSpace(number.DestinationNumber), models.TenantCountry(h.DB, tenantID))
+		if !strings.HasPrefix(number.DestinationNumber, "+") {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Enter the phone number, with + and the country code"})
 		}
-		// If user removed +, re-add if needed logic... simple re-save for now
-		// Assuming generic update
 	}
 
 	number.TenantID = tenantID
