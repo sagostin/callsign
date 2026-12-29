@@ -164,6 +164,26 @@
         <div class="divider"></div>
 
         <div class="form-section">
+          <h4>Calls In</h4>
+          <div class="form-check">
+            <input id="gwCallsIn" v-model="form.calls_in" type="checkbox">
+            <label for="gwCallsIn" class="check-label">Let calls in from this trunk's address</label>
+          </div>
+          <template v-if="form.calls_in">
+            <p v-if="form.liveProblem" class="help-text calls-in-warn">Not let in now: {{ form.liveProblem }}.</p>
+            <p v-else-if="form.addresses?.length" class="help-text">Let in now: <code>{{ form.addresses.join(', ') }}</code></p>
+            <div class="form-group">
+              <label for="gwInboundFrom">Other addresses the carrier calls from (optional)</label>
+              <textarea id="gwInboundFrom" v-model="form.inbound_from" class="input-field" rows="2" placeholder="203.0.113.10, 203.0.113.64/28" spellcheck="false"></textarea>
+              <p class="help-text">IP addresses or ranges up to /24. Many carriers call from more addresses than the one you send calls to.</p>
+            </div>
+          </template>
+          <p v-else class="help-text">Calls out still work. Calls in are refused unless the <strong>providers</strong> list under Access Control allows the address.</p>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="form-section">
           <h4>Tenant Access</h4>
           <p class="help-text">Carrier routes on this trunk carry every tenant's calls. To let a tenant's own routing rules use the trunk directly, allow it under Tenants → the tenant → Call Routing.</p>
         </div>
@@ -227,6 +247,8 @@ const defaultForm = () => ({
   username: '',
   password: '',
   realm: '',
+  calls_in: true,
+  inbound_from: '',
   caller_id_in_from: null, // not chosen yet, see callerIdInFrom
   enabled: true,
   priority: 0,
@@ -261,6 +283,8 @@ const loadGateways = async () => {
       username: g.username || '',
       realm: g.realm || '',
       caller_id_in_from: !!g.caller_id_in_from,
+      calls_in: !g.outbound_only,
+      inbound_from: g.inbound_from || '',
       priority: g.priority || 0,
       weight: g.weight || 100
     })).sort((a, b) => a.priority - b.priority)
@@ -283,6 +307,8 @@ const loadGatewayStatus = async () => {
     gateways.value.forEach(gw => {
       const status = statusData[gw.name] || statusData[gw.id]
       if (status) {
+        gw.addresses = status.addresses || []
+        gw.liveProblem = status.problem || ''
         gw.liveStatus = status.state // REGED, NOREG, TRYING, etc.
         gw.status = status.state === 'REGED' ? 'Registered' : 
                     status.state === 'NOREG' ? 'Not Registered' :
@@ -353,6 +379,8 @@ const saveGateway = async () => {
       password: form.value.password,
       realm: form.value.realm,
       caller_id_in_from: callerIdInFrom.value,
+      outbound_only: !form.value.calls_in,
+      inbound_from: form.value.inbound_from,
       enabled: form.value.enabled,
       priority: parseInt(form.value.priority) || 0,
       weight: parseInt(form.value.weight) || 100
@@ -363,6 +391,7 @@ const saveGateway = async () => {
       await systemAPI.createGateway(data)
     }
     await loadGateways()
+    loadGatewayStatus()
     showModal.value = false
     isEditing.value = false
     form.value = defaultForm()
@@ -453,6 +482,7 @@ const saveOrder = async () => {
 </script>
 
 <style scoped>
+.calls-in-warn { color: #b45309; }
 .view-header {
   display: flex;
   justify-content: space-between;

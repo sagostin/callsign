@@ -55,6 +55,10 @@ func (h *FSHandler) handleConfiguration(req *XMLCurlRequest, hostname string) st
 		return ""
 	}
 
+	if configName == "acl.conf" {
+		// Read rarely, and an old answer would let in who no longer may.
+		return xml
+	}
 	if xml != "" {
 		log.WithField("config", configName).Debug("Configuration generated from database")
 		h.Cache.Set(cacheKey, xml, CacheTTL.Configuration)
@@ -152,16 +156,16 @@ func (h *FSHandler) buildACLConfig() string {
 	var acls []models.ACL
 	h.DB.Where("enabled = ?", true).Preload("Nodes", "enabled = ?", true).Find(&acls)
 
-	// Tenants' own trunks are let in, each for its tenant's numbers only
-	// (wrongTenant).
-	tenantTrunks := func() {
+	// Trunks' addresses are let in; a tenant's own only for that tenant's
+	// numbers (wrongTenant).
+	letIn := func() {
 		for _, p := range h.Trunks.Allowed() {
 			b.WriteString(fmt.Sprintf("          <node type=\"allow\" cidr=\"%s\"/>\n", p))
 		}
 	}
 	if len(h.Trunks.Allowed()) > 0 && !slices.ContainsFunc(acls, func(a models.ACL) bool { return a.Name == trunks.ProvidersACL }) {
 		b.WriteString(`        <list name="` + trunks.ProvidersACL + `" default="deny">` + "\n")
-		tenantTrunks()
+		letIn()
 		b.WriteString("        </list>\n")
 	}
 
@@ -202,7 +206,7 @@ func (h *FSHandler) buildACLConfig() string {
 		}
 
 		if acl.Name == trunks.ProvidersACL {
-			tenantTrunks()
+			letIn()
 		}
 
 		b.WriteString(`        </list>`)

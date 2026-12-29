@@ -39,7 +39,9 @@ func TestDirectory(t *testing.T) {
 		}
 		return g
 	}
-	add("house", "sip.house.example:5060", nil, false, "") // the provider only sends calls there
+	house := add("house", "sip.house.example:5060", nil, false, "198.51.9.0/28")
+	db.Model(house).Update("outbound_only", true)
+	office := add("office", "sip:127.0.0.1:5070", nil, false, "") // nothing to let in
 	mine := add("Mine", "one.example", &one, true, "203.0.113.0/28")
 	add("shared-1", "shared.example", &one, true, "")
 	add("shared-2", "shared.example", &two, true, "")
@@ -105,6 +107,24 @@ func TestDirectory(t *testing.T) {
 		t.Errorf("let in: %s", got)
 	}
 
+	// Calls from the provider's trunk are let in once it takes them, for any
+	// number, though a tenant names its address too.
+	db.Model(house).Update("outbound_only", false)
+	ran("reloadacl")
+	caller("198.51.0.1", "", "false []")
+	caller("198.51.9.3", "", "false []")
+	caller("198.51.0.1", "mine", "true [1]")
+	if got := fmt.Sprint(d.Allowed()); got != "[8.8.1.1/32 8.8.2.2/32 198.51.0.1/32 198.51.9.0/28 203.0.113.0/28]" {
+		t.Errorf("let in with the provider's: %s", got)
+	}
+	if got := fmt.Sprint(d.Addresses(house.ID)); got != "[198.51.0.1]" {
+		t.Errorf("the provider's trunk is at %s", got)
+	}
+
+	if got := d.Addresses(office.ID); len(got) != 0 {
+		t.Errorf("the server's own address is let in: %s", got)
+	}
+
 	// New settings load it again; a host that can't be found stays put.
 	db.Model(mine).Update("username", "acct")
 	dns["shared.example"] = ""
@@ -116,9 +136,14 @@ func TestDirectory(t *testing.T) {
 	db.Create(&acl)
 	db.Create(&models.ACLNode{ACLUUID: acl.UUID, Type: "deny", CIDR: "203.0.113.0/24", Enabled: true})
 	db.Create(&models.ACLNode{ACLUUID: acl.UUID, Type: "allow", CIDR: "8.8.2.0/24", Enabled: true})
+	db.Create(&models.ACLNode{ACLUUID: acl.UUID, Type: "deny", CIDR: "198.51.0.1", Enabled: true})
 	ran("reloadacl")
 	caller("203.0.113.9", "", "false []")
 	caller("8.8.2.2", "", "false []")
+
+	if p, usable := d.Problem(house.ID); !strings.Contains(p, "denied") || !usable || len(d.Addresses(house.ID)) != 0 {
+		t.Errorf("a denied trunk: %q, usable %v", p, usable)
+	}
 
 	// Not allowed any more, while the switch is away: gone once it's back.
 	db.Where("tenant_id = ?", one).Delete(&models.RoutingGrant{})

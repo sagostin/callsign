@@ -659,6 +659,9 @@ func (h *Handler) CreateGateway(c *fiber.Ctx) error {
 		gateway.TenantID = &tenantID
 	}
 
+	if err := checkInboundFrom(&gateway); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 	gateway.ByTenant = false
 	if trunkNameTaken(h.DB, gateway.GatewayName, 0) {
 		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Another trunk has that name"})
@@ -678,6 +681,15 @@ func (h *Handler) CreateGateway(c *fiber.Ctx) error {
 	}
 	h.logInfo("GATEWAY", "CreateGateway: gateway created successfully", h.reqFields(c, map[string]interface{}{"gateway_id": gateway.ID, "gateway_name": gateway.GatewayName, "profile": profileName}))
 	return c.Status(http.StatusCreated).JSON(gateway)
+}
+
+// checkInboundFrom checks the addresses a trunk's carrier calls from.
+func checkInboundFrom(g *models.Gateway) error {
+	g.InboundFrom = strings.TrimSpace(g.InboundFrom)
+	if _, err := models.ParseTrunkAddresses(g.InboundFrom); err != nil {
+		return fmt.Errorf("Other addresses: %w. Wider ranges go under Access Control, on the providers list", err)
+	}
+	return nil
 }
 
 func (h *Handler) GetGateway(c *fiber.Ctx) error {
@@ -754,6 +766,9 @@ func (h *Handler) UpdateGateway(c *fiber.Ctx) error {
 
 	gateway.ID = uint(id)
 	gateway.ByTenant = false
+	if err := checkInboundFrom(&gateway); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 	if !strings.EqualFold(oldName, gateway.GatewayName) && trunkNameTaken(h.DB, gateway.GatewayName, gateway.ID) {
 		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Another trunk has that name"})
 	}
@@ -874,10 +889,13 @@ func (h *Handler) GetGatewayStatus(c *fiber.Ctx) error {
 	// Query FreeSWITCH for real-time gateway status
 	statusMap := make(map[string]interface{})
 	for _, gw := range gateways {
+		problem, _ := h.Trunks.Problem(gw.ID)
 		gwResult := map[string]interface{}{
-			"state":    "UNKNOWN",
-			"enabled":  gw.Enabled,
-			"register": gw.Register,
+			"state":     "UNKNOWN",
+			"enabled":   gw.Enabled,
+			"register":  gw.Register,
+			"addresses": h.Trunks.Addresses(gw.ID), // where calls are let in from
+			"problem":   problem,
 		}
 
 		if h.ESLManager != nil && h.ESLManager.IsConnected() {
@@ -2157,10 +2175,35 @@ func (h *Handler) ListACLs(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": acls})
 }
 
+// freeACLName checks that no other list has the name. A deleted one that
+// still holds it goes for good.
+func (h *Handler) freeACLName(name string, id uint) error {
+	var other models.ACL
+	if err := h.DB.Unscoped().Where("name = ? AND id <> ?", name, id).Limit(1).Find(&other).Error; err != nil {
+		return errors.New("Couldn't check the name")
+	}
+	switch {
+	case other.ID == 0:
+		return nil
+	case !other.DeletedAt.Valid:
+		return errors.New("There's already a list with that name")
+	}
+	if err := h.DB.Transaction(func(tx *gorm.DB) error {
+		return errors.Join(tx.Unscoped().Where("acl_uuid = ?", other.UUID).Delete(&models.ACLNode{}).Error, tx.Unscoped().Delete(&other).Error)
+	}); err != nil {
+		return errors.New("Couldn't free the name of a deleted list")
+	}
+	return nil
+}
+
 func (h *Handler) CreateACL(c *fiber.Ctx) error {
 	var acl models.ACL
 	if err := c.BodyParser(&acl); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+
+	if err := h.freeACLName(acl.Name, 0); err != nil {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": err.Error()})
 	}
 
 	// Stash nodes before creating to prevent GORM auto-cascade
@@ -2212,9 +2255,14 @@ func (h *Handler) UpdateACL(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "ACL not found"})
 	}
 
-	var input models.ACL
+	input := acl // what isn't sent stays as it is
 	if err := c.BodyParser(&input); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+	input.CreatedAt = acl.CreatedAt
+
+	if err := h.freeACLName(input.Name, acl.ID); err != nil {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": err.Error()})
 	}
 
 	err = h.DB.Transaction(func(tx *gorm.DB) error {
@@ -2299,6 +2347,7 @@ func (h *Handler) CreateACLNode(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create ACL node"})
 	}
 
+	h.reloadACL()
 	return c.Status(http.StatusCreated).JSON(node)
 }
 
@@ -2320,6 +2369,7 @@ func (h *Handler) UpdateACLNode(c *fiber.Ctx) error {
 	if err := h.DB.Save(&node).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update ACL node"})
 	}
+	h.reloadACL()
 
 	return c.JSON(node)
 }
@@ -2338,6 +2388,7 @@ func (h *Handler) DeleteACLNode(c *fiber.Ctx) error {
 	if err := h.DB.Delete(&node).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete ACL node"})
 	}
+	h.reloadACL()
 
 	return c.JSON(fiber.Map{"message": "ACL node deleted successfully"})
 }

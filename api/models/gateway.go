@@ -19,10 +19,11 @@ type Gateway struct {
 	TenantID *uint   `json:"tenant_id" gorm:"index"`
 	Tenant   *Tenant `json:"-" gorm:"foreignKey:TenantID"`
 
-	// ByTenant: the tenant added it itself (tenant_trunk.go). InboundFrom
-	// is more addresses its carrier calls from.
-	ByTenant    bool   `json:"by_tenant" gorm:"not null;default:false"`
-	InboundFrom string `json:"inbound_from" gorm:"type:text"`
+	// ByTenant: the tenant added it itself (tenant_trunk.go). Calls are let
+	// in from the trunk's address and InboundFrom, unless it's OutboundOnly.
+	ByTenant     bool   `json:"by_tenant" gorm:"not null;default:false"`
+	InboundFrom  string `json:"inbound_from" gorm:"type:text"`
+	OutboundOnly bool   `json:"outbound_only" gorm:"not null;default:false"`
 
 	// Gateway identification
 	GatewayName string `json:"gateway_name" gorm:"not null"`
