@@ -1,6 +1,6 @@
-// Package trunks looks after the trunks tenants add themselves: which
-// addresses they are at, whose calls may come in from there, and that the
-// switch has loaded the ones that are allowed and no others.
+// Package trunks lets calls in from the addresses trunks are at. It also
+// looks after the trunks tenants add themselves: whose numbers their calls
+// may reach, and that the switch has loaded the allowed ones and no others.
 package trunks
 
 import (
@@ -26,7 +26,7 @@ import (
 // ProvidersACL is the access list the external SIP profile lets calls in by.
 const ProvidersACL = "providers"
 
-// Directory knows where tenants' trunks are.
+// Directory knows where trunks are.
 type Directory struct {
 	DB *gorm.DB
 	// FS runs a command on the switch; an error means it wasn't run.
@@ -48,6 +48,7 @@ type Directory struct {
 type state struct {
 	everyone  bool           // the access list lets anyone in
 	provider  []netip.Prefix // let in by the provider's list, for any number
+	trunks    []netip.Prefix // the provider's trunks, for any number too
 	tenants   []claim
 	owner     map[string]uint // a tenant's trunk to its tenant
 	addresses map[uint][]netip.Addr
@@ -136,8 +137,8 @@ func settings(g *models.Gateway) string {
 		g.AuthUsername, g.Realm, g.FromUser, g.FromDomain, g.CallerIDInFrom, g.Ping}))))
 }
 
-// Sync looks tenants' trunks up again and makes the switch match: tenants'
-// trunks loaded or removed, and their addresses let in.
+// Sync looks trunks up again and makes the switch match: their addresses let
+// in, and tenants' trunks loaded or removed.
 func (d *Directory) Sync() error {
 	d.sync.Lock()
 	defer d.sync.Unlock()
@@ -153,10 +154,12 @@ func (d *Directory) Sync() error {
 	if err := d.DB.Where("name = ? AND enabled = ?", ProvidersACL, true).Preload("Nodes", "enabled = ?", true).Limit(1).Find(&acl).Error; err != nil {
 		return err
 	}
-	live = slices.DeleteFunc(live, func(g models.Gateway) bool { return !g.ByTenant })
+	live = slices.DeleteFunc(live, func(g models.Gateway) bool { return !g.ByTenant && g.OutboundOnly })
 	hosts := map[string]bool{}
 	for i := range live {
-		hosts[Host(live[i].Proxy)] = true
+		for _, h := range hostsOf(&live[i]) {
+			hosts[h] = true
+		}
 	}
 	d.resolve(hosts)
 
@@ -172,28 +175,43 @@ func (d *Directory) Sync() error {
 			next.provider = append(next.provider, p)
 		}
 	}
+	isDenied := func(ip netip.Addr) bool {
+		return slices.ContainsFunc(denied, func(p netip.Prefix) bool { return p.Contains(ip) })
+	}
 	want := map[string]string{}
 	for i := range live {
 		g := &live[i]
-		ips := d.known[Host(g.Proxy)]
-		if !reachable(ips) { // DNS can change after it was saved
+		var ips []netip.Addr
+		for _, h := range hostsOf(g) {
+			ips = append(ips, d.known[h]...)
+		}
+		if g.ByTenant && !reachable(ips) { // DNS can change after it was saved
 			next.problems[g.ID] = "its address is private or reserved"
 			continue
 		}
 		if len(ips) == 0 {
 			next.problems[g.ID] = "its address can't be found"
 		}
-		want[g.GatewayName] = settings(g)
-		next.owner[strings.ToLower(g.GatewayName)] = *g.TenantID
-		next.addresses[g.ID] = ips
+		// Its addresses that calls are let in from.
+		let := slices.DeleteFunc(slices.Clone(ips), func(ip netip.Addr) bool {
+			return ip.IsLoopback() || ip.IsUnspecified() || isDenied(ip)
+		})
+		if slices.ContainsFunc(ips, isDenied) {
+			next.problems[g.ID] = "its address is denied under Access Control, so calls in are refused"
+		}
+		next.addresses[g.ID] = let
 		from, _ := models.ParseTrunkAddresses(g.InboundFrom)
-		for _, ip := range ips {
+		for _, ip := range let {
 			from = append(from, netip.PrefixFrom(ip, ip.BitLen()))
 		}
+		from = slices.DeleteFunc(from, func(p netip.Prefix) bool { return slices.ContainsFunc(denied, p.Overlaps) })
+		if !g.ByTenant {
+			next.trunks = append(next.trunks, from...)
+			continue
+		}
+		want[g.GatewayName] = settings(g)
 		for _, p := range from {
-			if !slices.ContainsFunc(denied, p.Overlaps) {
-				next.tenants = append(next.tenants, claim{p, *g.TenantID})
-			}
+			next.tenants = append(next.tenants, claim{p, *g.TenantID})
 		}
 	}
 	// A tenant's trunk that isn't live still names its tenant: a call that
@@ -208,10 +226,20 @@ func (d *Directory) Sync() error {
 	before := d.now
 	d.now = next
 	d.mu.Unlock()
-	if d.Changed != nil && (!maps.Equal(before.problems, next.problems) || !slices.Equal(before.tenants, next.tenants)) {
+	if d.Changed != nil && (!maps.Equal(before.problems, next.problems) || !slices.Equal(before.tenants, next.tenants) || !slices.Equal(before.trunks, next.trunks)) {
 		d.Changed()
 	}
 	return d.apply(all, want)
+}
+
+// hostsOf are the hosts a trunk's carrier is at. A tenant's trunk has no
+// separate one to register with.
+func hostsOf(g *models.Gateway) []string {
+	out := []string{Host(g.Proxy)}
+	if h := Host(g.RegisterProxy); !g.ByTenant && h != "" && h != out[0] {
+		out = append(out, h)
+	}
+	return slices.DeleteFunc(out, func(h string) bool { return h == "" })
 }
 
 func prefix(s string) (netip.Prefix, bool) {
@@ -357,7 +385,7 @@ func (d *Directory) Caller(addr, gateway string) (tenants []uint, limited bool) 
 // from is the tenants whose trunks are at ip, unless the provider lets it in.
 func (s *state) from(ip netip.Addr) (tenants []uint, only bool) {
 	has := func(p netip.Prefix) bool { return p.Contains(ip) }
-	if s.everyone || slices.ContainsFunc(s.provider, has) {
+	if s.everyone || slices.ContainsFunc(s.provider, has) || slices.ContainsFunc(s.trunks, has) {
 		return nil, false
 	}
 	for _, c := range s.tenants {
@@ -374,18 +402,16 @@ func (d *Directory) OnlyTenants(addr string) bool {
 	return limited
 }
 
-// Allowed are the ranges tenants' trunks call from, for the access list.
+// Allowed are the ranges trunks call from, for the access list.
 func (d *Directory) Allowed() []netip.Prefix {
 	if d == nil {
 		return nil
 	}
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	var out []netip.Prefix
+	out := slices.Clone(d.now.trunks)
 	for _, c := range d.now.tenants {
-		if !slices.Contains(out, c.from) {
-			out = append(out, c.from)
-		}
+		out = append(out, c.from)
 	}
 	slices.SortFunc(out, func(a, b netip.Prefix) int {
 		if c := a.Addr().Compare(b.Addr()); c != 0 {
@@ -393,11 +419,10 @@ func (d *Directory) Allowed() []netip.Prefix {
 		}
 		return a.Bits() - b.Bits()
 	})
-	return out
+	return slices.Compact(out)
 }
 
-// Problem is why the switch doesn't load a tenant's trunk, or can't reach
-// it, "" if nothing is known to be wrong. Usable says whether it's loaded.
+// Problem is why the switch doesn't load a trunk, or can't reach it, "" if nothing is known to be wrong. Usable says whether it's loaded.
 func (d *Directory) Problem(id uint) (problem string, usable bool) {
 	if d == nil {
 		return "", true
@@ -409,7 +434,7 @@ func (d *Directory) Problem(id uint) (problem string, usable bool) {
 	return problem, problem == "" || at
 }
 
-// Addresses are where a tenant's trunk is.
+// Addresses are where a trunk is, when calls are let in from it.
 func (d *Directory) Addresses(id uint) []netip.Addr {
 	if d == nil {
 		return nil

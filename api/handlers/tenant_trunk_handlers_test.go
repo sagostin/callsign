@@ -83,6 +83,7 @@ func TestTenantTrunks(t *testing.T) {
 	}
 	do(1, "POST", "/trunks", body("more", ""), 409, "allows 1")
 	do(2, "POST", "/trunks", body("OURS", ""), 409, "taken")
+	do(1, "POST", "/gateways", `{"gateway_name":"wide","proxy":"x.example","inbound_from":"203.0.0.0/16"}`, 400, "Access Control")
 	do(1, "POST", "/gateways", `{"gateway_name":"Ours","proxy":"x.example"}`, 409, "has that name")
 	if list := do(1, "GET", "/trunks", "", 200, `"port":5080`); strings.Contains(list, "hunter2") || !strings.Contains(list, `"has_password":true`) {
 		t.Errorf("list: %s", list)

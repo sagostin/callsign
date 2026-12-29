@@ -11,7 +11,7 @@
 
   <div class="route-help">
     <InfoIcon class="help-icon" />
-    <span>ACLs control which IP addresses can register or send calls through SIP profiles. Use for trunk authentication and security.</span>
+    <span>ACLs control which IP addresses can register or send calls through SIP profiles. Trunks' own addresses are added to <strong>providers</strong> automatically; an address you deny there stays out.</span>
   </div>
 
   <div class="acl-grid" v-if="acls.length > 0">

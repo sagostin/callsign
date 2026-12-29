@@ -15,8 +15,8 @@ import (
 
 // Trust decides which source IPs must never be banned: configured whitelist
 // entries, loopback, allow entries in the FreeSWITCH ACLs, the provider's
-// SIP trunk (gateway) hosts, and IPs with a current successful registration. The last
-// one keeps a single phone with a wrong password from locking out every
+// SIP trunks (gateways), and IPs with a current successful registration. The
+// last one keeps a single phone with a wrong password from locking out every
 // device behind the same office NAT.
 type Trust struct {
 	db       *gorm.DB
@@ -141,6 +141,11 @@ func (t *Trust) Refresh() {
 			log.Warnf("Sentry: loading gateways: %v", err)
 		}
 		for _, g := range gateways {
+			for _, a := range strings.Fields(strings.ReplaceAll(g.InboundFrom, ",", " ")) {
+				if n := parseNet(a); n != nil {
+					aclNets = append(aclNets, n)
+				}
+			}
 			for _, h := range []string{g.Proxy, g.RegisterProxy, g.Realm} {
 				for _, ip := range t.resolve(h) {
 					hostIPs[ip] = "gateway"
