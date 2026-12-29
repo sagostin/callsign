@@ -326,7 +326,7 @@ A new tenant gets every feature-code module (`ProvisionFeatureCodes(tx, tenant.I
 
 | Task | Phone | Portal | Gap |
 |---|---|---|---|
-| Check voicemail | `*97`, MWI lamp | Voicemail page, play/delete | ✅ the portal menu shows how many are new (2026-12-28) |
+| Check voicemail | `*97`, MWI lamp | Voicemail page, play/delete | ✅ the portal menu shows how many are new (2026-12-28). A mailbox follows its extension: deleted with it, moved when its number changes (2026-12-28) |
 | Change greeting / PIN | `*97` → 5 | UserGreetings, UserSettings | Upload route for greeting missing |
 | Forward / DND / follow-me | `*72`, `*78` | UserSettings | Toggle codes; BLF lamps for forward/DND; one "Call handling" page that shows the effective chain (ring → follow-me → no answer → voicemail) as a picture |
 | Queue agent | `*90/*91` | UserLayout queue toggle | Status-toggle code, break reasons, wallboard |

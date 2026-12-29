@@ -223,6 +223,10 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		}
 	}
 
+	if err := h.freeMailboxNumber(tenantID, ext.Extension, 0); err != nil {
+		h.logError("API", "CreateExtension: old mailbox: "+err.Error(), h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't remove the mailbox a previous extension left on this number"})
+	}
 	if err := h.DB.Create(&ext).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create extension: " + err.Error()})
 	}
@@ -246,23 +250,7 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 	// Auto-create voicemail box if voicemail is enabled. At the plan's
 	// voicemail box limit the extension is still created, without a box.
 	// voicemailBoxAllowed logs the skip.
-	if ext.VoicemailEnabled && h.voicemailBoxAllowed(tenantID, ext.Extension) {
-		vmBox := models.VoicemailBox{
-			TenantID:      tenantID,
-			ExtensionID:   ext.ID,
-			Extension:     ext.Extension,
-			Password:      ext.VoicemailPassword,
-			Email:         ext.VoicemailMailTo,
-			Enabled:       true,
-			NewMessages:   0,
-			SavedMessages: 0,
-		}
-
-		if err := h.DB.Create(&vmBox).Error; err != nil {
-			h.logWarn("EXTENSION", "CreateExtension: Failed to create voicemail box", h.reqFields(c, nil))
-			// Don't fail the whole operation - just log the warning
-		}
-	}
+	h.syncExtensionMailbox(&ext)
 
 	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": ext, "message": "Extension created"})
 }
@@ -653,9 +641,24 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		}
 	}
 
+	renumbered := ext.Extension != before.Extension
+	if renumbered {
+		if err := h.freeMailboxNumber(ext.TenantID, ext.Extension, ext.ID); err != nil {
+			h.logError("API", "UpdateExtension: old mailbox: "+err.Error(), h.reqFields(c, nil))
+			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't remove the mailbox a previous extension left on this number"})
+		}
+	}
 	if err := h.DB.Save(&ext).Error; err != nil {
 		h.logError("API", "UpdateExtension: Failed to update extension", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update extension"})
+	}
+	if renumbered {
+		var box models.VoicemailBox
+		if h.DB.Where("tenant_id = ? AND extension = ? AND extension_id IN ?", ext.TenantID, before.Extension, []uint{0, ext.ID}).First(&box).Error == nil {
+			if err := h.moveMailbox(&box, ext.Extension); err != nil {
+				h.logError("API", "UpdateExtension: mailbox not moved: "+err.Error(), h.reqFields(c, map[string]interface{}{"box_id": box.ID}))
+			}
+		}
 	}
 	h.syncExtensionMailbox(&ext)
 	h.refreshExtensionEndpoints(ext.TenantID, &ext)
@@ -686,14 +689,24 @@ func (h *Handler) DeleteExtension(c *fiber.Ctx) error {
 
 	id, _ := strconv.Atoi(c.Params("ext"))
 
-	res := h.DB.Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).Delete(&models.Extension{})
-	if res.Error != nil {
+	var ext models.Extension
+	err := h.DB.Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).First(&ext).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return c.JSON(fiber.Map{"message": "Extension deleted"})
+	}
+	if err == nil {
+		// The mailbox goes first: if that fails, deleting the extension
+		// can be tried again.
+		err = h.deleteExtensionMailboxes(&ext)
+	}
+	if err == nil {
+		err = h.DB.Delete(&ext).Error
+	}
+	if err != nil {
 		h.logError("API", "DeleteExtension: Failed to delete extension", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete extension"})
 	}
-	if res.RowsAffected > 0 {
-		models.RevokeExtensionSessions(h.DB, uint(id), "", models.RevokedAccountDeleted)
-	}
+	models.RevokeExtensionSessions(h.DB, ext.ID, "", models.RevokedAccountDeleted)
 
 	return c.JSON(fiber.Map{"message": "Extension deleted"})
 }
@@ -1001,11 +1014,10 @@ func (h *Handler) DeleteVoicemailBox(c *fiber.Ctx) error {
 	if err := h.findVoicemailBox(c, &box); err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Voicemail box not found"})
 	}
-	if err := h.DB.Delete(&box).Error; err != nil {
+	if err := h.deleteMailbox(&box); err != nil {
 		h.logError("API", "DeleteVoicemailBox: Failed to delete voicemail box", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete voicemail box"})
 	}
-	h.DB.Where("box_id = ?", box.ID).Delete(&models.OnCallList{})
 
 	return c.JSON(fiber.Map{"message": "Voicemail box deleted"})
 }
@@ -1128,6 +1140,7 @@ func (h *Handler) syncExtensionMailbox(ext *models.Extension) {
 			TenantID: ext.TenantID, ExtensionID: ext.ID, Extension: ext.Extension,
 		}
 	}
+	box.ExtensionID = ext.ID
 	box.Password = ext.VoicemailPassword
 	box.Email = ext.VoicemailMailTo
 	box.Enabled = ext.VoicemailEnabled
@@ -1138,7 +1151,7 @@ func (h *Handler) syncExtensionMailbox(ext *models.Extension) {
 		}
 		return
 	}
-	h.DB.Model(&box).Select("password", "email", "enabled").Updates(&box)
+	h.DB.Model(&box).Select("extension_id", "password", "email", "enabled").Updates(&box)
 }
 
 // voicemailBoxAllowed reports whether the tenant may get one more voicemail

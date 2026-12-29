@@ -154,6 +154,9 @@ func main() {
 	if err := models.MigrateInheritedSettings(db); err != nil {
 		log.Warnf("Failed to migrate inherited settings: %v", err)
 	}
+	if err := models.SeparateReusedMailboxes(db); err != nil {
+		log.Errorf("Mailboxes of reused numbers weren't repaired: %v", err)
+	}
 	// One IVR engine: stored key-list menus become flows.
 	if err := models.DisableSingleDomainSettings(db); err != nil {
 		log.Errorf("SIP profile migration failed: %v", err)

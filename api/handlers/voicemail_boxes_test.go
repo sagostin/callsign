@@ -63,7 +63,7 @@ func doJSON(t *testing.T, app *fiber.App, method, path, body string) (int, []byt
 // box's owner, and a PIN sent as "pin" is stored (Password is hidden from
 // JSON, so plain body binding dropped it).
 func TestVoicemailBoxesByExtension(t *testing.T) {
-	db := newTestDB(t, &models.TenantProfile{}, &models.Tenant{}, &models.Extension{}, &models.VoicemailBox{}, &models.VoicemailMessage{}, &models.SettingValue{})
+	db := newTestDB(t, &models.TenantProfile{}, &models.Tenant{}, &models.Extension{}, &models.VoicemailBox{}, &models.VoicemailMessage{}, &models.SettingValue{}, &models.OnCallList{}, &models.OnCallAlert{})
 	db.Create(&models.Tenant{ID: 1, Name: "T", Domain: "t.test"})
 	db.Create(&models.Tenant{ID: 2, Name: "U", Domain: "u.test"})
 	db.Create(&models.Extension{TenantID: 1, Extension: "101", DirectoryFirstName: "Ada", DirectoryLastName: "Lovelace"})

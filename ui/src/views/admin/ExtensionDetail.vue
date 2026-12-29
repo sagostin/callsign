@@ -659,7 +659,7 @@
     <div class="modal-overlay" v-if="showDeleteModal">
       <div class="modal">
         <h3>Delete Extension?</h3>
-        <p>Are you sure you want to delete <strong>{{ extension.firstName }} {{ extension.lastName }}</strong> (Ext {{ extension.ext }})? This cannot be undone.</p>
+        <p>Are you sure you want to delete <strong>{{ extension.firstName }} {{ extension.lastName }}</strong> (Ext {{ extension.ext }})? Their mailbox and voicemails are deleted too. This cannot be undone.</p>
         <div class="modal-actions">
           <button class="btn-secondary" @click="showDeleteModal = false">Cancel</button>
           <button class="btn-danger" @click="confirmDelete">Delete Forever</button>
