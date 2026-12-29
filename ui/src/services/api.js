@@ -992,7 +992,6 @@ export const systemAPI = {
     updateGateway: (id, data) => api.put(`/system/gateways/${id}`, data),
     deleteGateway: (id) => api.delete(`/system/gateways/${id}`),
     getGatewayStatus: () => api.get('/system/gateways/status'),
-    reorderGateways: (data) => api.post('/system/gateways/reorder', data),
     restartGateway: (id) => api.post(`/system/gateways/${id}/restart`),
 
     // SIP Profiles

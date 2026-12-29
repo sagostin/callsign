@@ -11,38 +11,20 @@
         <RefreshCwIcon class="btn-icon" :class="{ spinning: refreshing }" />
         Refresh
       </button>
-      <button class="btn-secondary" v-if="orderChanged" @click="saveOrder">
-        Save Order
-      </button>
       <button class="btn-primary" @click="addGateway">+ Add Trunk</button>
     </div>
   </div>
 
   <div class="gw-list">
     <div class="gw-list-header">
-      <span class="gw-col handle-col"></span>
       <span class="gw-col name-col">Gateway Name</span>
       <span class="gw-col host-col">Hostname / IP</span>
       <span class="gw-col profile-col">Profile</span>
       <span class="gw-col type-col">Type</span>
-      <span class="gw-col priority-col">Priority</span>
       <span class="gw-col status-col">Status</span>
       <span class="gw-col actions-col">Actions</span>
     </div>
-    <div 
-      v-for="(gw, idx) in gateways" :key="gw.id"
-      class="gw-row"
-      :class="{ dragging: dragIndex === idx, dragover: dragOverIndex === idx }"
-      draggable="true"
-      @dragstart="onDragStart($event, idx)"
-      @dragover.prevent="onDragOver($event, idx)"
-      @dragleave="onDragLeave"
-      @drop.prevent="onDrop($event, idx)"
-      @dragend="onDragEnd"
-    >
-      <span class="gw-col handle-col">
-        <GripVerticalIcon class="grip-icon" />
-      </span>
+    <div v-for="gw in gateways" :key="gw.id" class="gw-row">
       <span class="gw-col name-col font-semibold">{{ gw.name }}</span>
       <span class="gw-col host-col text-muted">{{ gw.hostname }}</span>
       <span class="gw-col profile-col">
@@ -51,10 +33,6 @@
       <span class="gw-col type-col">
         <span v-if="gw.by_tenant" class="badge" title="Added by a tenant, which looks after it. What it may use is under Tenants → Call Routing">Tenant's</span>
         <span v-else class="badge" :class="(gw.type || '').toLowerCase()">{{ gw.type }}</span>
-      </span>
-      <span class="gw-col priority-col">
-        <span class="priority-pill">P{{ gw.priority || 0 }}</span>
-        <span class="weight-pill">W{{ gw.weight || 100 }}</span>
       </span>
       <span class="gw-col status-col">
         <StatusBadge :status="statusOf(gw)[0]" :type="statusOf(gw)[1]" :title="statusOf(gw)[2]" />
@@ -188,23 +166,6 @@
           <p class="help-text">Carrier routes on this trunk carry every tenant's calls. To let a tenant's own routing rules use the trunk directly, allow it under Tenants → the tenant → Call Routing.</p>
         </div>
 
-        <div class="divider"></div>
-
-        <div class="form-section">
-          <h4>Routing Priority</h4>
-          <p class="help-text" style="margin-bottom: 12px;">Dial format and number transformations are now configured on <strong>Number Group routing rules</strong> in System Routing.</p>
-
-          <div class="form-row">
-            <div class="form-group">
-              <label>Priority (LCR)</label>
-              <input type="number" v-model="form.priority" class="input-field" placeholder="0">
-            </div>
-            <div class="form-group">
-              <label>Weight</label>
-              <input type="number" v-model="form.weight" class="input-field" placeholder="100">
-            </div>
-          </div>
-        </div>
       </div>
 
       <div class="modal-actions">
@@ -219,7 +180,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
-import { X as XIcon, RefreshCw as RefreshCwIcon, GripVertical as GripVerticalIcon } from 'lucide-vue-next'
+import { X as XIcon, RefreshCw as RefreshCwIcon } from 'lucide-vue-next'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { systemAPI } from '../../services/api'
 
@@ -250,9 +211,7 @@ const defaultForm = () => ({
   calls_in: true,
   inbound_from: '',
   caller_id_in_from: null, // not chosen yet, see callerIdInFrom
-  enabled: true,
-  priority: 0,
-  weight: 100
+  enabled: true
 })
 
 const sipProfiles = ref([])
@@ -282,11 +241,8 @@ const loadGateways = async () => {
       realm: g.realm || '',
       caller_id_in_from: !!g.caller_id_in_from,
       calls_in: !g.outbound_only,
-      inbound_from: g.inbound_from || '',
-      priority: g.priority || 0,
-      weight: g.weight || 100
-    })).sort((a, b) => a.priority - b.priority)
-    originalOrder.value = gateways.value.map(g => ({ id: g.id, priority: g.priority, weight: g.weight }))
+      inbound_from: g.inbound_from || ''
+    })).sort((a, b) => a.name.localeCompare(b.name))
   } catch (e) {
     console.error('Failed to load gateways:', e)
   } finally {
@@ -403,9 +359,7 @@ const saveGateway = async () => {
       caller_id_in_from: callerIdInFrom.value,
       outbound_only: !form.value.calls_in,
       inbound_from: form.value.inbound_from,
-      enabled: form.value.enabled,
-      priority: parseInt(form.value.priority) || 0,
-      weight: parseInt(form.value.weight) || 100
+      enabled: form.value.enabled
     }
     if (isEditing.value && form.value.id) {
       await systemAPI.updateGateway(form.value.id, data)
@@ -446,59 +400,6 @@ const restartGateway = async (gw) => {
     toast?.error(e.message || 'Failed to restart gateway')
   } finally {
     restarting.value = null
-  }
-}
-
-// Drag-to-reorder
-const dragIndex = ref(null)
-const dragOverIndex = ref(null)
-const orderChanged = ref(false)
-const originalOrder = ref([])
-
-const onDragStart = (e, idx) => {
-  dragIndex.value = idx
-  e.dataTransfer.effectAllowed = 'move'
-}
-
-const onDragOver = (e, idx) => {
-  dragOverIndex.value = idx
-  e.dataTransfer.dropEffect = 'move'
-}
-
-const onDragLeave = () => {
-  dragOverIndex.value = null
-}
-
-const onDrop = (e, idx) => {
-  if (dragIndex.value === null || dragIndex.value === idx) return
-  const item = gateways.value.splice(dragIndex.value, 1)[0]
-  gateways.value.splice(idx, 0, item)
-  // Recalculate priorities based on new order
-  gateways.value.forEach((gw, i) => {
-    gw.priority = (i + 1) * 10
-  })
-  orderChanged.value = true
-  dragIndex.value = null
-  dragOverIndex.value = null
-}
-
-const onDragEnd = () => {
-  dragIndex.value = null
-  dragOverIndex.value = null
-}
-
-const saveOrder = async () => {
-  try {
-    const items = gateways.value.map(gw => ({
-      id: gw.id,
-      priority: gw.priority,
-      weight: gw.weight
-    }))
-    await systemAPI.reorderGateways(items)
-    orderChanged.value = false
-    originalOrder.value = items.map(i => ({ ...i }))
-  } catch (e) {
-    alert('Failed to save gateway order: ' + (e.message || 'Unknown error'))
   }
 }
 </script>
@@ -699,11 +600,11 @@ label {
 .spinning { animation: spin 1s linear infinite; }
 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
-/* Gateway draggable list */
+/* Gateway list */
 .gw-list { border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow-x: auto; }
 .gw-list-header {
   display: grid;
-  grid-template-columns: 32px minmax(110px, 1fr) minmax(130px, 1.2fr) 90px 80px 90px 140px 150px;
+  grid-template-columns: minmax(110px, 1fr) minmax(130px, 1.2fr) 90px 80px 140px 150px;
   gap: 8px;
   padding: 10px 16px;
   background: var(--bg-app);
@@ -715,7 +616,7 @@ label {
 }
 .gw-row {
   display: grid;
-  grid-template-columns: 32px minmax(110px, 1fr) minmax(130px, 1.2fr) 90px 80px 90px 140px 150px;
+  grid-template-columns: minmax(110px, 1fr) minmax(130px, 1.2fr) 90px 80px 140px 150px;
   gap: 8px;
   padding: 12px 16px;
   border-bottom: 1px solid var(--border-color);
@@ -726,24 +627,11 @@ label {
 }
 .gw-row:last-child { border-bottom: none; }
 .gw-row:hover { background: #f8fafc; }
-.gw-row.dragging { opacity: 0.4; background: #e0e7ff; border-style: dashed; }
-.gw-row.dragover { border-top: 2px solid var(--primary-color); background: #eff6ff; }
 .gw-row:active { cursor: grabbing; }
 
 .gw-list-header, .gw-row { min-width: 940px; }
 .gw-col { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.handle-col { display: flex; align-items: center; justify-content: center; }
-.grip-icon { width: 16px; height: 16px; color: var(--text-muted); }
 
-.priority-pill, .weight-pill {
-  font-size: 10px;
-  padding: 2px 6px;
-  border-radius: 3px;
-  font-weight: 600;
-  margin-right: 4px;
-}
-.priority-pill { background: #dbeafe; color: #1d4ed8; }
-.weight-pill { background: #f3e8ff; color: #7c3aed; }
 
 .font-semibold { font-weight: 600; }
 .text-muted { color: var(--text-muted); }

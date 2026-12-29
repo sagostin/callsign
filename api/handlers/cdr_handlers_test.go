@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"callsign/models"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -110,6 +113,110 @@ func TestListAuditLogsSeverityList(t *testing.T) {
 		json.Unmarshal(raw, &out)
 		if out.Total != want {
 			t.Errorf("%q: total %d, want %d", q, out.Total, want)
+		}
+	}
+}
+
+// The list's filters, totals and order cover every call, not one page.
+func TestListCDRFiltersTotalsAndOrder(t *testing.T) {
+	db := newTestDB(t, &models.CallRecord{}, &models.CallRecording{})
+	app := tenantApp(7)
+	h := &Handler{DB: db}
+	app.Get("/cdr", h.ListCDR)
+	app.Get("/cdr/export", h.ExportCDR)
+	at := time.Now().Add(-time.Hour)
+	add := func(tenant uint, from, to, cause string, answered bool, secs int) *models.CallRecord {
+		at = at.Add(time.Second)
+		r := &models.CallRecord{TenantID: tenant, UUID: uuid.New(), CallerIDNumber: from, CallerIDName: "Name, " + from, DestinationNumber: to, HangupCause: cause, StartTime: at, BillableSec: secs}
+		if answered {
+			r.AnswerTime = &at
+		}
+		if err := db.Create(r).Error; err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	rec := add(7, "+13105550123", "15125550142", "NORMAL_CLEARING", true, 30)
+	db.Model(rec).Update("recorded", true)
+	db.Create(&models.CallRecording{TenantID: 7, CallUUID: rec.UUID.String()})
+	add(7, "+13105550124", "+15125550142", "NORMAL_CLEARING", false, 0)
+	add(7, "5125550142", "+13105550125", "USER_BUSY", false, 0)
+	add(7, "1001", "1002", "NO_ROUTE_DESTINATION", false, 0)
+	add(7, "100%", "1003", "NO_ANSWER", false, 0)
+	db.Model(add(7, "1004", "1005", "NORMAL_CLEARING", true, 90)).Update("voicemail", true)
+	add(8, "+13105550123", "15125550142", "NORMAL_CLEARING", true, 5)
+
+	type result struct {
+		Data     []cdrRow
+		Total    int
+		Statuses map[string]int
+	}
+	list := func(q string) (r result) {
+		t.Helper()
+		resp, err := app.Test(httptest.NewRequest("GET", "/cdr?"+q, nil))
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("%s: %v %v", q, err, resp)
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	all := list("limit=2")
+	if all.Total != 6 || len(all.Data) != 2 {
+		t.Fatalf("all: %d of %d", len(all.Data), all.Total)
+	}
+	for s, n := range map[string]int{"Answered": 1, "Missed": 1, "Busy": 1, "Failed": 1, "No Answer": 1, "Voicemail": 1} {
+		if all.Statuses[s] != n {
+			t.Errorf("%s: %d in the totals", s, all.Statuses[s])
+		}
+		if r := list("status=" + strings.ReplaceAll(s, " ", "%20")); r.Total != n || r.Data[0].Status != s {
+			t.Errorf("%s: %+v", s, r)
+		}
+	}
+	for q, n := range map[string]int{
+		"number=%2B15125550142": 3, "number=5125550142": 3, "number=%2B15125550199": 0,
+		"search=100%25": 1, "search=NAME,%20100": 3, "search=31055501": 3, "search=1%25": 0,
+		"sort=nonsense;drop&order=x": 6, "page=0&limit=-1": 6,
+	} {
+		if r := list(q); r.Total != n {
+			t.Errorf("%s: %d calls, want %d", q, r.Total, n)
+		}
+	}
+	if r := list("sort=duration&order=desc&limit=2"); r.Data[0].BillableSec != 90 || r.Data[1].BillableSec != 30 || r.Data[1].RecordingID != 1 || r.Data[0].RecordingID != 0 {
+		t.Errorf("longest first: %+v", r.Data)
+	}
+	if r := list("page=3&limit=2&sort=time&order=asc"); len(r.Data) != 2 || r.Data[1].DestinationNumber != "1005" {
+		t.Errorf("last page: %+v", r.Data)
+	}
+
+	resp, err := app.Test(httptest.NewRequest("GET", "/cdr/export?number=%2B15125550142", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines, err := csv.NewReader(resp.Body).ReadAll()
+	if err != nil || len(lines) != 4 || lines[3][2] != "+13105550123" {
+		t.Errorf("export: %v %v", err, lines)
+	}
+	if csvNumber("+1+cmd") != "'+1+cmd" || csvNumber("=1") != "'=1" {
+		t.Error("a number can be a formula")
+	}
+}
+
+// A call's journey opens for its own tenant only.
+func TestGetCDRJourney(t *testing.T) {
+	db := newTestDB(t, &models.CallRecord{}, &models.CallEvent{}, &models.CallRecording{}, &models.Transcription{}, &models.TranscriptionSegment{})
+	h := &Handler{DB: db}
+	r := &models.CallRecord{TenantID: 7, UUID: uuid.New(), AlegUUID: "leg-a", StartTime: time.Now()}
+	if err := db.Create(r).Error; err != nil {
+		t.Fatal(err)
+	}
+	for tenant, want := range map[uint]int{7: 200, 8: 404} {
+		app := tenantApp(tenant)
+		app.Get("/cdr/:id/journey", h.GetCDRJourney)
+		resp, err := app.Test(httptest.NewRequest("GET", fmt.Sprintf("/cdr/%d/journey", r.ID), nil))
+		if err != nil || resp.StatusCode != want {
+			t.Errorf("tenant %d: %v %v, want %d", tenant, err, resp.StatusCode, want)
 		}
 	}
 }
