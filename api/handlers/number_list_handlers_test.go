@@ -15,7 +15,7 @@ func TestNumberLists(t *testing.T) {
 	egress.SetAllowedCIDRs([]string{"127.0.0.0/8"})
 	t.Cleanup(func() { egress.SetAllowedCIDRs(nil) })
 	db, app := newIVRFixture(t)
-	if err := db.AutoMigrate(&models.NumberList{}, &models.NumberListEntry{}, &models.DefaultOutboundRoute{}, &models.Gateway{}, &models.RoutingGrant{}, &models.EmergencyRoute{}, &models.TimeCondition{}); err != nil {
+	if err := db.AutoMigrate(&models.NumberList{}, &models.NumberListEntry{}, &models.DefaultOutboundRoute{}, &models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{}, &models.EmergencyRoute{}, &models.TimeCondition{}); err != nil {
 		t.Fatal(err)
 	}
 	h := &Handler{DB: db}

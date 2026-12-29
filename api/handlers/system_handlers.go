@@ -659,6 +659,11 @@ func (h *Handler) CreateGateway(c *fiber.Ctx) error {
 		gateway.TenantID = &tenantID
 	}
 
+	gateway.ByTenant = false
+	if trunkNameTaken(h.DB, gateway.GatewayName, 0) {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Another trunk has that name"})
+	}
+
 	if err := h.DB.Create(&gateway).Error; err != nil {
 		h.logError("GATEWAY", "CreateGateway: failed to create gateway", h.reqFields(c, map[string]interface{}{"error": err.Error(), "gateway_name": gateway.GatewayName}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create gateway"})
@@ -717,6 +722,11 @@ func (h *Handler) UpdateGateway(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Gateway not found"})
 	}
 
+	if gateway.ByTenant {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "The tenant added this trunk and looks after it. To stop it, change what the tenant may use under Tenants → Call Routing"})
+	}
+	oldName := gateway.GatewayName
+
 	// Stash existing password before BodyParser overwrites (Password has json:"-")
 	existingPassword := gateway.Password
 	// Remember what FreeSWITCH has loaded now, to tear it down before reloading
@@ -743,6 +753,10 @@ func (h *Handler) UpdateGateway(c *fiber.Ctx) error {
 	}
 
 	gateway.ID = uint(id)
+	gateway.ByTenant = false
+	if !strings.EqualFold(oldName, gateway.GatewayName) && trunkNameTaken(h.DB, gateway.GatewayName, gateway.ID) {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Another trunk has that name"})
+	}
 	if tenantID > 0 {
 		gateway.TenantID = &tenantID // Preserve tenant ownership
 	}

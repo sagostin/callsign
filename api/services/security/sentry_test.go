@@ -63,7 +63,7 @@ func testDB(t *testing.T) *gorm.DB {
 	if sqlDB, err := db.DB(); err == nil {
 		t.Cleanup(func() { sqlDB.Close() })
 	}
-	if err := db.AutoMigrate(&models.BannedIP{}, &models.ACL{}, &models.ACLNode{}, &models.Gateway{}, &models.ClientRegistration{}); err != nil {
+	if err := db.AutoMigrate(&models.BannedIP{}, &models.ACL{}, &models.ACLNode{}, &models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{}, &models.ClientRegistration{}); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -261,6 +261,21 @@ func TestHangupScannerDetection(t *testing.T) {
 	}
 	if !be.isBanned("203.0.113.200") {
 		t.Fatal("scanner not banned")
+	}
+
+	// A tenant's carrier calling a number that isn't here is no scanner,
+	// but wrong passwords from there still are.
+	ev["Variable_sip_network_ip"] = "203.0.113.202"
+	s.SetTenantTrunk(func(ip string) bool { return ip == "203.0.113.202" })
+	for i := 0; i < 5; i++ {
+		s.HandleHangup(get)
+	}
+	if be.isBanned("203.0.113.202") {
+		t.Fatal("a tenant's carrier counted as scanner")
+	}
+	fail(s, "203.0.113.202", 3)
+	if !be.isBanned("203.0.113.202") {
+		t.Fatal("a tenant's trunk address can't be banned")
 	}
 
 	// Normal hangups are ignored.

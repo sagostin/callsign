@@ -7,6 +7,7 @@ import (
 	"crypto/md5"
 	"encoding/xml"
 	"fmt"
+	"slices"
 	"strings"
 
 	log "github.com/sirupsen/logrus"
@@ -696,7 +697,11 @@ func (h *FSHandler) handleDirectoryGateways(req *XMLCurlRequest) string {
 
 	// Query gateways for this profile
 	var gateways []models.Gateway
-	result := h.DB.Where("profile_name = ? AND enabled = ?", profileName, true).Find(&gateways)
+	result := models.LiveTrunks(h.DB).Where("profile_name = ?", profileName).Find(&gateways)
+	gateways = slices.DeleteFunc(gateways, func(g models.Gateway) bool {
+		_, usable := h.Trunks.Problem(g.ID)
+		return !usable
+	})
 	if result.Error != nil || len(gateways) == 0 {
 		log.WithField("profile", profileName).Debug("No gateways found for profile")
 		// Return empty but valid response
@@ -735,6 +740,14 @@ func (h *FSHandler) handleDirectoryGateways(req *XMLCurlRequest) string {
 	b.WriteString("\n")
 
 	for _, gw := range gateways {
+		if gw.ByTenant {
+			// A context decides what a call may reach; the number called is
+			// in To when the carrier calls the address the trunk registered.
+			gw.Context, gw.Extension, gw.RegisterProxy = "public", "auto_to_user", ""
+			if gw.Transport == "tcp" || gw.Transport == "tls" {
+				gw.Proxy += ";transport=" + gw.Transport
+			}
+		}
 		b.WriteString(fmt.Sprintf(`          <gateway name="%s">`, xmlEscape(gw.GatewayName)))
 		b.WriteString("\n")
 

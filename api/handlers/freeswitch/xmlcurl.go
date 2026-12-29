@@ -3,6 +3,7 @@ package freeswitch
 import (
 	"callsign/config"
 	"callsign/models"
+	"callsign/services/trunks"
 	"callsign/services/xmlcache"
 	"crypto/subtle"
 	"encoding/base64"
@@ -68,19 +69,25 @@ type XMLCurlRequest struct {
 	RDNIS             string `form:"rdnis"`
 	Source            string `form:"source"`
 	// Channel variables the routing rules need.
-	TollAllow string    `form:"variable_toll_allow"`
-	Dialled   string    `form:"variable_callsign_dialled"`
-	DialledAs string    `form:"variable_callsign_dialled_as"`
-	Tags      string    `form:"variable_callsign_tags"`
-	Location  string    `form:"variable_callsign_location"`
-	Inbound   bool      // a call that came in from outside
-	CIDChosen bool      // models.CIDChosenVar
-	CIDHidden bool      // *67
-	ByPerson  string    `form:"variable_callsign_by_person"`
-	SentIn    string    `form:"variable_callsign_sent_inside"`
-	CodePass  string    `form:"variable_callsign_code_pass"`
-	AnyCaller bool      // shown to someone, for no caller in particular
-	At        time.Time // when, now if zero: only the dial plan page sets it
+	TollAllow string `form:"variable_toll_allow"`
+	Dialled   string `form:"variable_callsign_dialled"`
+	DialledAs string `form:"variable_callsign_dialled_as"`
+	Tags      string `form:"variable_callsign_tags"`
+	Location  string `form:"variable_callsign_location"`
+	Inbound   bool   // a call that came in from outside
+	CIDChosen bool   // models.CIDChosenVar
+	CIDHidden bool   // *67
+	ByPerson  string `form:"variable_callsign_by_person"`
+	SentIn    string `form:"variable_callsign_sent_inside"`
+	CodePass  string `form:"variable_callsign_code_pass"`
+	// Where a call from outside came from, and the tenant it's in by now.
+	CameIn     bool      // to the switch, rather than placed by it
+	SourceIP   string    `form:"variable_sip_network_ip"`
+	Gateway    string    `form:"variable_sip_gateway"`
+	Authorized string    `form:"variable_sip_authorized"`
+	InTenant   string    `form:"variable_tenant_id"`
+	AnyCaller  bool      // shown to someone, for no caller in particular
+	At         time.Time // when, now if zero: only the dial plan page sets it
 
 	// FreeSWITCH info
 	FreeSwitchHostname string `form:"FreeSWITCH-Hostname"`
@@ -92,6 +99,8 @@ type FSHandler struct {
 	DB     *gorm.DB
 	Config *config.Config
 	Cache  *xmlcache.XMLCache
+	// Trunks knows whose trunk a call from outside comes by.
+	Trunks *trunks.Directory
 	// OnEmergency is given the record of a call to an emergency number.
 	OnEmergency func(*models.CallRecord)
 }
@@ -155,6 +164,11 @@ func (h *FSHandler) HandleXMLCurl(c *fiber.Ctx) error {
 		Tags:              c.FormValue("variable_" + models.TagsVar),
 		Location:          c.FormValue("variable_" + models.LocationVar),
 		Inbound:           c.FormValue("variable_call_direction") == "inbound",
+		SourceIP:          c.FormValue("variable_sip_network_ip"),
+		Gateway:           c.FormValue("variable_sip_gateway"),
+		Authorized:        c.FormValue("variable_sip_authorized"),
+		InTenant:          c.FormValue("variable_tenant_id"),
+		CameIn:            c.FormValue("Call-Direction") == "inbound",
 		CIDChosen:         c.FormValue("variable_"+models.CIDChosenVar) == "true",
 		CIDHidden:         c.FormValue("variable_callsign_cid_hidden") == "true",
 		ByPerson:          c.FormValue("variable_" + models.ByPersonVar),

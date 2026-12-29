@@ -25,6 +25,10 @@ func (h *FSHandler) handleDialplan(req *XMLCurlRequest) string {
 		context = "default"
 	}
 
+	if h.wrongTenant(req, context) {
+		return refuseXML(context)
+	}
+
 	// Determine dialplan mode
 	// "single" mode: lookup specific destination (inbound routes)
 	// "multiple" mode: get all dialplans for context (internal calls)
@@ -82,6 +86,42 @@ func (h *FSHandler) buildSingleDialplan(req *XMLCurlRequest) string {
 		return ""
 	}
 	return h.buildDestinationXML(dest, &tenant, req)
+}
+
+// wrongTenant reports whether a call that just came in by a tenant's own
+// trunk is for something other than one of that tenant's numbers.
+func (h *FSHandler) wrongTenant(req *XMLCurlRequest, context string) bool {
+	if !req.CameIn || req.InTenant != "" || req.Authorized == "true" {
+		return false
+	}
+	tenants, limited := h.Trunks.Caller(req.SourceIP, req.Gateway)
+	if !limited {
+		return false
+	}
+	if context == "public" {
+		if dest := h.lookupInboundNumber(req.DestinationNumber); dest != nil && slices.Contains(tenants, dest.TenantID) {
+			return false
+		}
+	}
+	log.WithFields(log.Fields{"from": req.SourceIP, "trunk": req.Gateway, "number": req.DestinationNumber, "context": context}).
+		Warn("Call by a tenant's trunk refused: not one of its numbers")
+	return true
+}
+
+// refuseXML answers a call as for a number that doesn't exist.
+func refuseXML(context string) string {
+	return `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<document type="freeswitch/xml">
+  <section name="dialplan" description="Dialplan">
+    <context name="` + xmlEscape(context) + `">
+      <extension name="not_a_number_here">
+        <condition>
+          <action application="respond" data="404 Not Found"/>
+        </condition>
+      </extension>
+    </context>
+  </section>
+</document>`
 }
 
 // inboundNumberVariants lists the forms a carrier may send a number in:

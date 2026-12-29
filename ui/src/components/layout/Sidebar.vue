@@ -98,6 +98,10 @@
             <SplitIcon class="nav-icon" />
             <span class="nav-label">Routing Rules</span>
           </router-link>
+          <router-link to="/admin/own-trunks" class="nav-item sub-item" :title="isCollapsed ? 'Own Trunks' : ''">
+            <SplitIcon class="nav-icon" />
+            <span class="nav-label">Own Trunks</span>
+          </router-link>
           <router-link to="/admin/number-lists" class="nav-item sub-item" :title="isCollapsed ? 'Number Lists' : ''">
             <SplitIcon class="nav-icon" />
             <span class="nav-label">Number Lists</span>

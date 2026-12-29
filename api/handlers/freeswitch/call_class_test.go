@@ -10,7 +10,7 @@ import (
 
 func TestOutboundRoutesCheckCallClass(t *testing.T) {
 	h, _ := newDialplanTestHandler(t)
-	h.DB.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.ExtensionProfile{})
+	h.DB.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{}, &models.ExtensionProfile{})
 	gw := models.Gateway{GatewayName: "carrier", Enabled: true}
 	h.DB.Create(&gw)
 	h.DB.Create(&models.DefaultOutboundRoute{Name: "premium", GatewayID: gw.ID, DigitPrefix: "+1900", DigitMin: 11, DigitMax: 11, TollAllow: "premium", Enabled: true})

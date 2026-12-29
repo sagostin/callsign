@@ -642,6 +642,24 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 					r[c] = nil
 				}
 			}
+			// The switch knows trunks by name alone.
+			if name, _ := r["gateway_name"].(string); t == "gateways" && name != "" {
+				free := name
+				for n := 2; ; n++ {
+					var taken int64
+					if err := tx.Table(t).Where("LOWER(gateway_name) = ?", strings.ToLower(free)).Count(&taken).Error; err != nil {
+						return 0, fmt.Errorf("%s: %w", t, err)
+					}
+					if taken == 0 {
+						break
+					}
+					free = fmt.Sprintf("%s-%d", name, n)
+				}
+				if free != name {
+					addWarn("This server already has a trunk named %q: the tenant's is now %q. Number lists that name it need the new name", name, free)
+					r["gateway_name"] = free
+				}
+			}
 			// A broadcast under way or waiting to start would call the same
 			// people from both servers.
 			if st, _ := r["status"].(string); t == "broadcast_campaigns" && (st == "running" || st == "scheduled") {

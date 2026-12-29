@@ -9,7 +9,7 @@ import (
 
 func TestLineLimitInTheDialplan(t *testing.T) {
 	h, tenant := newDialplanTestHandler(t)
-	h.DB.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.ExtensionProfile{}, &models.EmergencyCall{})
+	h.DB.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{}, &models.ExtensionProfile{}, &models.EmergencyCall{})
 	h.DB.Model(&tenant).Update("settings", `{"max_channels":2}`)
 	gw, spare := models.Gateway{GatewayName: "carrier", Enabled: true}, models.Gateway{GatewayName: "spare", Enabled: true}
 	h.DB.Create(&gw)

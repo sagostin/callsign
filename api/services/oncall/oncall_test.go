@@ -54,7 +54,7 @@ func setup(t *testing.T, l models.OnCallList) *fixture {
 	sql, _ := db.DB()
 	sql.SetMaxOpenConns(1)
 	if err := db.AutoMigrate(&models.TenantProfile{}, &models.Tenant{}, &models.ModuleState{}, &models.Extension{}, &models.Destination{},
-		&models.Gateway{}, &models.DefaultOutboundRoute{}, &models.CallBlock{}, &models.VoicemailBox{}, &models.VoicemailMessage{},
+		&models.Gateway{}, &models.RoutingGrant{}, &models.DefaultOutboundRoute{}, &models.CallBlock{}, &models.VoicemailBox{}, &models.VoicemailMessage{},
 		&models.TranscriptSummary{}, &models.OnCallList{}, &models.OnCallAlert{}); err != nil {
 		t.Fatal(err)
 	}

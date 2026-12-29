@@ -12,7 +12,7 @@ import (
 func TestEachCallGetsItsRule(t *testing.T) {
 	h, _ := newDialplanTestHandler(t)
 	h.Cache = xmlcache.New()
-	h.DB.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{})
+	h.DB.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{})
 	gw := models.Gateway{GatewayName: "carrier", Enabled: true}
 	h.DB.Create(&gw)
 	h.DB.Create(&models.DefaultOutboundRoute{Name: "ones", MatchOn: models.MatchDialled, GatewayID: gw.ID, DigitPrefix: "1", DigitMin: 4, DigitMax: 4, PrependDigits: "88", Enabled: true})

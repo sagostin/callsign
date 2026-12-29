@@ -168,6 +168,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | CRUD | `/api/number-lists[/:id]` | Lists of numbers that routing rules match (tenant admins). Send `numbers` as text, or `source_url` with `every_minutes`. The provider's are at `/api/system/number-lists` |
 | GET | `/api/number-lists/:id/numbers` | The first 100 numbers on a list; with `q`, whether a number is on it and by which line |
 | POST | `/api/number-lists/:id/refresh` | Fetch the list now; `accept` takes one that lost more than half its numbers |
+| CRUD | `/api/trunks[/:id]` | Trunks a tenant adds itself (tenant admins), once the provider sets `own_trunks` with `PUT /api/system/tenants/:id/routing`. The list has each trunk's state, how many are allowed (`limit`) and the address carriers send calls to (`send_to`). Passwords are never returned |
 | CRUD | `/api/account-codes[/:id]` | The tenant's account codes (tenant admins). Send the digits as `pin`; they are never returned. The list also names the rules that ask for a code (`routes`) and how many codes work for each |
 | POST | `/api/account-codes/import` | Add up to 2,000 codes (`codes`); returns the ones it skipped and why |
 | PUT | `/api/account-codes/check` | The connector that decides on codes that aren't on the list (`connector_id`, `path`, `enabled`); `connector_id` 0 stops asking |

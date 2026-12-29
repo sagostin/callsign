@@ -96,6 +96,11 @@ type Sentry struct {
 	backend Backend
 	trust   *Trust
 
+	// tenantTrunk reports whether an address is let in only for a tenant's
+	// own trunk. Its carrier calling a number that isn't here is no attack;
+	// wrong passwords from it still count.
+	tenantTrunk atomic.Pointer[func(ip string) bool]
+
 	mu       sync.Mutex
 	failures map[string]*failureInfo
 	banned   map[string]*models.BannedIP // active sentry/manual bans
@@ -205,6 +210,9 @@ func (s *Sentry) Backend() string { return s.backend.Name() }
 
 // Trust returns the trust list (for registration events).
 func (s *Sentry) Trust() *Trust { return s.trust }
+
+// SetTenantTrunk sets what tells tenants' own trunks by address.
+func (s *Sentry) SetTenantTrunk(known func(ip string) bool) { s.tenantTrunk.Store(&known) }
 
 // IsBanned reports whether ip has an active sentry or manual ban.
 func (s *Sentry) IsBanned(ip string) bool {

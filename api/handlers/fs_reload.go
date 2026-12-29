@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -70,6 +71,14 @@ func (h *Handler) sofiaAPI(cmd string) (string, error) {
 	return out, err
 }
 
+// SwitchCommand runs a command on the switch; an error means it wasn't run.
+func (h *Handler) SwitchCommand(cmd string) (string, error) {
+	if !fsConnected(h) {
+		return "", errors.New("the switch isn't connected")
+	}
+	return fsAPIFunc(h, cmd)
+}
+
 func (h *Handler) eslReady(what string) bool {
 	if !fsConnected(h) {
 		log.Warnf("%s: FreeSWITCH ESL not connected; change saved but not applied (it applies on the next profile start/rescan)", what)
@@ -81,7 +90,7 @@ func (h *Handler) eslReady(what string) bool {
 // applyGatewayChange makes FreeSWITCH match a gateway create (old == nil),
 // update, or delete (new == nil).
 func (h *Handler) applyGatewayChange(old, new *gatewayRef) {
-	h.flushXMLCache()
+	h.trunksChanged()
 	if !h.eslReady("gateway change") {
 		return
 	}

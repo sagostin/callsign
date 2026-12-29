@@ -17,7 +17,7 @@ func newBroadcastFixture(t *testing.T) (*gorm.DB, *fiber.App) {
 	t.Helper()
 	db, app := newIVRFixture(t)
 	if err := db.AutoMigrate(&models.BroadcastCampaign{}, &models.BroadcastRecipient{}, &models.BroadcastOptOut{},
-		&models.Gateway{}, &models.DefaultOutboundRoute{}, &models.CallBlock{}); err != nil {
+		&models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{}, &models.DefaultOutboundRoute{}, &models.CallBlock{}); err != nil {
 		t.Fatal(err)
 	}
 	db.Create(&models.ModuleState{Scope: models.ModuleScopeTenant, ScopeID: 1, Module: models.ModuleCallBroadcast, Enabled: true})

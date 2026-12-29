@@ -49,7 +49,8 @@
         <span class="badge profile">{{ gw.profile_name || 'external' }}</span>
       </span>
       <span class="gw-col type-col">
-        <span class="badge" :class="(gw.type || '').toLowerCase()">{{ gw.type }}</span>
+        <span v-if="gw.by_tenant" class="badge" title="Added by a tenant, which looks after it. What it may use is under Tenants → Call Routing">Tenant's</span>
+        <span v-else class="badge" :class="(gw.type || '').toLowerCase()">{{ gw.type }}</span>
       </span>
       <span class="gw-col priority-col">
         <span class="priority-pill">P{{ gw.priority || 0 }}</span>
@@ -59,7 +60,7 @@
         <StatusBadge :status="gw.status" />
       </span>
       <span class="gw-col actions-col">
-        <button class="btn-link" @click="editGateway(gw)">Edit</button>
+        <button v-if="!gw.by_tenant" class="btn-link" @click="editGateway(gw)">Edit</button>
         <button class="btn-link" @click="restartGateway(gw)">Restart</button>
         <button class="btn-link text-bad" @click="deleteGateway(gw)">Delete</button>
       </span>
@@ -251,7 +252,9 @@ const loadGateways = async () => {
       type: g.gateway_type || 'Public',
       profile_name: g.profile_name || 'external',
       tenants: g.tenant_count || 0,
-      status: g.enabled ? (g.register ? 'Registered' : 'Active') : 'Disabled',
+      by_tenant: !!g.by_tenant,
+      // A tenant's isn't loaded unless the tenant may have it: see the live status
+      status: g.enabled ? g.by_tenant ? 'Not loaded' : (g.register ? 'Registered' : 'Active') : 'Disabled',
       protocol: g.transport || g.protocol || 'udp',
       port: g.port || 5060,
       register: g.register || false,

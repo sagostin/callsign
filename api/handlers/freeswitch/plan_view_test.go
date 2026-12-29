@@ -26,7 +26,7 @@ type planAnswer struct {
 func TestDialPlanPage(t *testing.T) {
 	h, tenant := newDialplanTestHandler(t)
 	h.Cache = xmlcache.New()
-	if err := h.DB.AutoMigrate(&models.Gateway{}, &models.RoutingGrant{}, &models.DefaultOutboundRoute{}, &models.EmergencyRoute{}, &models.EmergencyCall{},
+	if err := h.DB.AutoMigrate(&models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{}, &models.DefaultOutboundRoute{}, &models.EmergencyRoute{}, &models.EmergencyCall{},
 		&models.Dialplan{}, &models.DialplanDetail{}, &models.FeatureCode{}, &models.SpeedDialGroup{}, &models.PageGroup{}, &models.Bridge{},
 		&models.Location{}, &models.ExtensionProfile{}, &models.FaxBox{}, &models.Device{}, &models.ClientRegistration{}); err != nil {
 		t.Fatal(err)

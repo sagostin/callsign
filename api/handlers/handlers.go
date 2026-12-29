@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"callsign/services/security"
+	"callsign/services/trunks"
 	"github.com/gofiber/fiber/v2"
 	fiberws "github.com/gofiber/websocket/v2"
 	log "github.com/sirupsen/logrus"
@@ -48,6 +49,7 @@ type Handler struct {
 	XMLCache            *xmlcache.XMLCache
 	EmailService        *email.Service
 	Sentry              *security.Sentry // nil when the IP sentry is disabled
+	Trunks              *trunks.Directory
 	Backups             *backup.Service
 	LiveMedia           *livemedia.Manager // nil until main sets it
 	// ProvisionLimits turns away an address refused too often by the
@@ -128,6 +130,12 @@ func (h *Handler) reloadCallcenter() {
 // reloadACL flushes the XML cache. ACL config is fetched dynamically via xml_curl.
 func (h *Handler) reloadACL() {
 	h.flushXMLCache()
+	go func() {
+		if h.eslReady("access list change") {
+			h.sofiaAPI("reloadacl")
+		}
+	}()
+	h.trunksChanged()
 }
 
 // SetLogManager sets the LogManager reference

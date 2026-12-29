@@ -148,7 +148,7 @@ func target(t *testing.T) (*Service, string) {
 		`INSERT INTO extensions VALUES (1, 'e1', 1, '100', 'x', NULL), (2, 'e2', 1, '101', 'x', NULL), (3, 'e3', 2, '200', 'x', NULL)`,
 		`INSERT INTO dialplans VALUES (1, 'd1', 1, 'theirs', '')`,
 		`INSERT INTO destinations VALUES (1, 1, 'extension', '100')`,
-		`INSERT INTO gateways VALUES (1, 2, 'carrier', 'same'), (2, NULL, 'other', 'same'), (3, NULL, 'carrier', 'same')`,
+		`INSERT INTO gateways VALUES (1, 2, 'carrier', 'same'), (2, NULL, 'other', 'same'), (3, NULL, 'carrier', 'same'), (4, 2, 'Theirs', 'same')`,
 		`INSERT INTO default_outbound_routes VALUES (1, 2, 'World', 1, NULL, NULL, NULL, NULL), (2, NULL, 'World', 3, NULL, NULL, NULL, NULL)`,
 		`INSERT INTO number_lists VALUES (5, NULL, 'Tollfree')`,
 	)
@@ -321,6 +321,11 @@ func TestTenantImportRoundTrip(t *testing.T) {
 	s.DB.Table("default_outbound_routes").Where("tenant_id = ?", tid).Order("id").Scan(&rules)
 	var trunk uint
 	s.DB.Table("gateways").Where("tenant_id = ?", tid).Pluck("id", &trunk)
+	var trunkName string
+	s.DB.Table("gateways").Where("tenant_id = ?", tid).Pluck("gateway_name", &trunkName)
+	if trunkName != "theirs-2" { // the switch knows trunks by name
+		t.Errorf("the tenant's trunk is named %q", trunkName)
+	}
 	if len(rules) != 3 || rules[0].GatewayID != 3 || rules[0].Gateway2ID != trunk || trunk == 0 || rules[1].GlobalRouteID != 2 || rules[2].GatewayID != 0 {
 		t.Fatalf("routing rules: %+v, own trunk %d", rules, trunk)
 	}

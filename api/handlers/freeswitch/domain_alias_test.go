@@ -13,7 +13,7 @@ func TestGatewaysAnswerListsTenantDomains(t *testing.T) {
 	h, _ := newDialplanTestHandler(t) // tenants a.test and b.test
 	h.DB.Create(&models.Tenant{Name: "Off", Domain: "off.test", Enabled: true})
 	h.DB.Model(&models.Tenant{}).Where("domain = ?", "off.test").Update("enabled", false)
-	if err := h.DB.AutoMigrate(&models.Gateway{}); err != nil {
+	if err := h.DB.AutoMigrate(&models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{}); err != nil {
 		t.Fatal(err)
 	}
 	out := h.handleDirectoryGateways(&XMLCurlRequest{Profile: "internal"})
