@@ -744,9 +744,6 @@ func (h *FSHandler) handleDirectoryGateways(req *XMLCurlRequest) string {
 			// A context decides what a call may reach; the number called is
 			// in To when the carrier calls the address the trunk registered.
 			gw.Context, gw.Extension, gw.RegisterProxy = "public", "auto_to_user", ""
-			if gw.Transport == "tcp" || gw.Transport == "tls" {
-				gw.Proxy += ";transport=" + gw.Transport
-			}
 		}
 		b.WriteString(fmt.Sprintf(`          <gateway name="%s">`, xmlEscape(gw.GatewayName)))
 		b.WriteString("\n")
