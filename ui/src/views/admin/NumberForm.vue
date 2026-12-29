@@ -14,7 +14,7 @@
   >
     <FormSection title="Number">
       <FormField label="Phone number" for="num-number" name="destinationNumber" required :error="errors.destinationNumber"
-        hint="With country code, e.g. +14155550101. 10-digit US/Canada numbers get +1 added.">
+        hint="With + and the country code, such as +442079460958. Without +, it's read the way your country writes numbers.">
         <input id="num-number" type="tel" v-model="form.destinationNumber" class="input-field mono" placeholder="+14155550101">
       </FormField>
       <FormField label="Description" for="num-desc" optional>

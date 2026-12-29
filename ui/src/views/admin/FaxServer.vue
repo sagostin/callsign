@@ -9,7 +9,7 @@
         <button class="btn-secondary" @click="showComposeModal = true">
           <SendIcon class="btn-icon" /> Send Fax
         </button>
-        <button class="btn-primary" @click="showNewServerModal = true">
+        <button class="btn-primary" @click="$router.push('/admin/fax/new')">
           <PlusIcon class="btn-icon" /> New Fax Box
         </button>
       </div>
@@ -248,7 +248,6 @@ import FaxLive from '@/components/fax/FaxLive.vue'
 const activeTab = ref('inbox')
 const pageView = ref('boxes')
 const showComposeModal = ref(false)
-const showNewServerModal = ref(false)
 
 // Server state - loaded from API
 const servers = ref([])

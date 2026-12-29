@@ -35,7 +35,7 @@
           <span>{{ extensionCount.toLocaleString() }}</span>
         </div>
         <div class="stat-row">
-          <span>Gateways</span>
+          <span>Trunks</span>
           <span>{{ gatewayCount }}</span>
         </div>
       </div>
@@ -48,9 +48,10 @@
         <StatusBadge :status="eslConnected ? 'good' : 'warning'" />
       </div>
       <div v-if="fsStatus" class="node-stats">
-        <div class="stat-row" v-for="(value, key) in fsStatus" :key="key">
+        <div v-for="(value, key) in fsStatus" :key="key" :class="String(value).length > 60 ? 'stat-block' : 'stat-row'">
           <span>{{ formatKey(key) }}</span>
-          <span>{{ value }}</span>
+          <pre v-if="String(value).length > 60">{{ value }}</pre>
+          <span v-else>{{ typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value }}</span>
         </div>
       </div>
       <div v-else class="node-stats">
@@ -163,6 +164,11 @@ onUnmounted(() => {
   border-bottom: 1px dashed var(--border-color);
   font-size: var(--text-sm);
 }
+
+.stat-block { padding: 8px 0; font-size: var(--text-sm); border-bottom: 1px dashed var(--border-color); }
+.stat-block:last-child { border-bottom: none; }
+.stat-block pre { margin: 6px 0 0; padding: 8px; max-height: 220px; overflow: auto; font-size: 11px; background: var(--bg-app); border-radius: var(--radius-sm); }
+.node-card { min-width: 0; }
 
 .stat-row:last-child {
   border-bottom: none;

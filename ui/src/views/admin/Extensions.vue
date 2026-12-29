@@ -35,10 +35,8 @@
       </select>
       <select v-model="filterStatus" class="filter-select">
         <option value="">All Statuses</option>
-        <option value="Idle">Idle</option>
-        <option value="In Call">In Call</option>
-        <option value="Ringing">Ringing</option>
-        <option value="Offline">Offline</option>
+        <option v-for="s in ['Available', 'On a call', 'Ringing', 'On hold', 'Do not disturb']" :key="s" :value="s">{{ s }}</option>
+        <option value="none">Nothing signed in</option>
       </select>
       <button class="btn btn-secondary" @click="$router.push('/admin/extension-profiles')">
         <UsersIcon class="btn-icon" />
@@ -70,12 +68,17 @@
         </span>
       </template>
       
-      <template #status="{ value }">
-        <StatusBadge :status="value" />
+      <template #status="{ row }">
+        <StatusBadge v-if="row.presence" :status="row.presence.label" :type="row.presence.type" />
       </template>
       
-      <template #device="{ value }">
-        <span class="device-text">{{ value || '—' }}</span>
+      <template #reach="{ row }">
+        <span v-if="row.reach.length" class="reach">
+          <span v-for="(d, i) in row.reach" :key="i" class="reach-item" :class="{ on: d.online }">
+            <span class="reach-dot" aria-hidden="true"></span>{{ d.name }}<span v-if="!d.online" class="reach-off">not signed in</span>
+          </span>
+        </span>
+        <span v-else class="device-text">—</span>
       </template>
       
       <template #actions="{ row }">
@@ -130,7 +133,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { 
   Search as SearchIcon, 
   X as XIcon, 
@@ -140,6 +143,7 @@ import {
 import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { extensionsAPI, extensionProfilesAPI } from '@/services/api'
+import { loadExtensionStatus, presenceOf } from '@/composables/extensionStatus'
 
 const toast = inject('toast')
 
@@ -154,8 +158,8 @@ const columns = [
   { key: 'extension', label: 'Ext', width: '80px', sortable: true },
   { key: 'name', label: 'Name', sortable: true },
   { key: 'profile', label: 'Profile', width: '140px' },
-  { key: 'status', label: 'Status', width: '110px', sortable: true },
-  { key: 'device', label: 'Device', width: '140px' },
+  { key: 'status', label: 'Status', width: '140px', sortable: true },
+  { key: 'reach', label: 'Phones & apps', width: '220px' },
   { key: 'lastCall', label: 'Last Call', width: '100px' }
 ]
 
@@ -163,13 +167,29 @@ const columns = [
 const extensions = ref([])
 const profiles = ref([])
 
+// Live state by extension id, read again every few seconds
+const statuses = ref({})
+const lastCalls = ref({})
+
+const rows = computed(() => extensions.value.map(e => {
+  const s = statuses.value[e.id]
+  const presence = presenceOf(s)
+  return {
+    ...e,
+    presence,
+    status: presence?.label || '',
+    reach: [...(s?.apps || []), ...(s?.phones || [])],
+    lastCall: formatLastCall(lastCalls.value[e.id])
+  }
+}))
+
 const filteredExtensions = computed(() => {
-  return extensions.value.filter(e => {
+  return rows.value.filter(e => {
     const matchesSearch = !searchQuery.value || 
       e.name.toLowerCase().includes(searchQuery.value.toLowerCase()) ||
       e.extension.includes(searchQuery.value)
     const matchesProfile = !filterProfile.value || e.profileId === parseInt(filterProfile.value)
-    const matchesStatus = !filterStatus.value || e.status === filterStatus.value
+    const matchesStatus = !filterStatus.value || (filterStatus.value === 'none' ? !e.reach.some(d => d.online) : e.status === filterStatus.value)
     const matchesTag = !filterTag.value || e.tags.includes(filterTag.value)
     return matchesSearch && matchesProfile && matchesStatus && matchesTag
   })
@@ -207,10 +227,7 @@ async function fetchExtensions() {
       extension: ext.extension,
       name: ext.effective_caller_id_name || ext.display_name || `Ext ${ext.extension}`,
       profileId: ext.profile_id || null,
-      tags: ext.tags || [],
-      status: getStatusLabel(ext),
-      device: ext.device_name || null,
-      lastCall: formatLastCall(ext.last_call_at)
+      tags: ext.tags || []
     }))
   } catch (error) {
     console.error('Failed to load extensions:', error)
@@ -220,11 +237,14 @@ async function fetchExtensions() {
   }
 }
 
-function getStatusLabel(ext) {
-  if (!ext.registered) return 'Offline'
-  if (ext.in_call) return 'In Call'
-  if (ext.ringing) return 'Ringing'
-  return 'Idle'
+async function fetchStatuses(lastCall = false) {
+  try {
+    const { byId } = await loadExtensionStatus({ lastCall })
+    statuses.value = byId
+    if (lastCall) lastCalls.value = Object.fromEntries(Object.entries(byId).map(([id, s]) => [id, s.last_call_at]))
+  } catch (error) {
+    console.error('Failed to load extension status', error)
+  }
 }
 
 function formatLastCall(dateStr) {
@@ -257,7 +277,8 @@ const applyProfile = async () => {
     try {
       const newProfileId = selectedProfileId.value ? parseInt(selectedProfileId.value) : null
       await extensionsAPI.update(selectedExt.value.id, { profile_id: newProfileId })
-      selectedExt.value.profileId = newProfileId
+      const ext = extensions.value.find(e => e.id === selectedExt.value.id)
+      if (ext) ext.profileId = newProfileId
       toast?.success(`Profile updated for extension ${selectedExt.value.extension}`)
     } catch (error) {
       toast?.error('Failed to update profile')
@@ -266,9 +287,12 @@ const applyProfile = async () => {
   showQuickProfile.value = false
 }
 
+let statusTimer = null
 onMounted(() => {
-  Promise.all([fetchExtensions(), fetchProfiles()])
+  Promise.all([fetchExtensions(), fetchProfiles(), fetchStatuses(true)])
+  statusTimer = setInterval(() => { if (!document.hidden) fetchStatuses() }, 10000)
 })
+onUnmounted(() => clearInterval(statusTimer))
 </script>
 
 <style scoped>
@@ -321,6 +345,15 @@ onMounted(() => {
   background: var(--bg-card);
   min-width: 140px;
 }
+
+/* Phones and apps */
+.reach { display: flex; flex-direction: column; gap: 2px; font-size: var(--text-xs); }
+.reach-item { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); }
+.reach-item.on { color: var(--text-main); }
+.reach-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border-hover); flex-shrink: 0; }
+.reach-item.on .reach-dot { background: var(--status-good); }
+.reach-off { color: var(--text-muted); }
+.reach-off::before { content: '·'; margin-right: 6px; }
 
 /* Profile Badge */
 .ext-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; vertical-align: middle; }

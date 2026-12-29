@@ -118,10 +118,6 @@
             <ClockIcon class="nav-icon" />
             <span class="nav-label">Time Conditions</span>
           </router-link>
-          <router-link to="/admin/schedules" class="nav-item" :title="isCollapsed ? 'Schedules' : ''">
-            <CalendarIcon class="nav-icon" />
-            <span class="nav-label">Schedules</span>
-          </router-link>
           <router-link to="/admin/toggles" class="nav-item" :title="isCollapsed ? 'Toggles' : ''">
             <ToggleIcon class="nav-icon" />
             <span class="nav-label">Toggles</span>
@@ -395,7 +391,6 @@ import {
   Clock as ClockIcon, Music, Mic, GalleryVerticalEnd, Building, PlayCircle,
   ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon,
   ArrowLeft as ArrowLeftIcon,
-  Calendar as CalendarIcon, 
   Menu as MenuIcon, Network as NetworkIcon, ServerCog as ServerCogIcon,
   Terminal as TerminalIcon, Layers as LayersIcon, FileCode as FileCodeIcon,
   Globe as GlobeIcon, Zap as ZapIcon, ToggleLeft as ToggleIcon, PhoneCall as PhoneCallIcon,

@@ -179,7 +179,7 @@
       >
         <div class="ext-header">
           <span class="ext-number">{{ ext.number }}</span>
-          <StatusBadge :status="ext.status" :show-dot="true" />
+          <StatusBadge v-if="!['offline', 'unknown'].includes(ext.status)" :status="ext.status" :show-dot="true" />
         </div>
         <div class="ext-name">{{ ext.name }}</div>
         <div class="ext-call-info" v-if="ext.activeCall">
@@ -282,7 +282,7 @@ const statusFilters = [
   { label: 'Online', value: 'online' },
   { label: 'On a call', value: 'busy' },
   { label: 'Ringing', value: 'ringing' },
-  { label: 'Offline', value: 'offline' }
+  { label: 'Nothing signed in', value: 'offline' }
 ]
 
 // ============ Data Fetching ============

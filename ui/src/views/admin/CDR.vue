@@ -169,7 +169,7 @@
                   <dt v-if="record.callClass">Call class</dt><dd v-if="record.callClass">{{ record.callClass }}</dd>
                   <dt v-if="record.accountCode">Account code</dt><dd v-if="record.accountCode" class="mono">{{ record.accountCode }}</dd>
                   <dt v-if="record.route">Route</dt><dd v-if="record.route">{{ record.route }}</dd>
-                  <dt v-if="record.gateway">Gateway</dt><dd v-if="record.gateway">{{ record.gateway }}</dd>
+                  <dt v-if="record.gateway">Trunk</dt><dd v-if="record.gateway">{{ record.gateway }}</dd>
                   <dt>Call ID</dt><dd class="mono call-id">{{ record.uuid }}</dd>
                 </dl>
               </aside>

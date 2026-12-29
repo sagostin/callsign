@@ -78,7 +78,7 @@
         </div>
         <div class="stat">
           <span class="stat-value">{{ profile.gateways || 0 }}</span>
-          <span class="stat-label">Gateways</span>
+          <span class="stat-label">Trunks</span>
         </div>
         <div class="stat">
           <span class="stat-value">{{ profile.calls || 0 }}</span>
@@ -166,7 +166,7 @@
               <select v-model="activeProfile.usage_type" class="input-field">
                 <option value="mixed">Mixed (Default)</option>
                 <option value="internal">Internal Only (Extensions)</option>
-                <option value="trunks">Trunks Only (Gateways)</option>
+                <option value="trunks">Trunks only</option>
               </select>
               <span class="help-text">Internal = auth required, Trunks = public context</span>
             </div>

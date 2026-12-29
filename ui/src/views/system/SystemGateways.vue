@@ -2,7 +2,7 @@
   <div class="view-header">
     <div class="header-content">
       <h2>Trunks</h2>
-      <p class="text-muted text-sm">Manage SIP trunks and PSTN gateways. Configure dial formats for outbound calling.</p>
+      <p class="text-muted text-sm">Connections to carriers and other phone systems. Carrier routes choose which one a call goes out on.</p>
     </div>
     <div class="header-actions">
       <span v-if="eslConnected" class="status-pill connected">ESL Connected</span>
@@ -17,7 +17,7 @@
 
   <div class="gw-list">
     <div class="gw-list-header">
-      <span class="gw-col name-col">Gateway Name</span>
+      <span class="gw-col name-col">Trunk Name</span>
       <span class="gw-col host-col">Hostname / IP</span>
       <span class="gw-col profile-col">Profile</span>
       <span class="gw-col type-col">Type</span>
@@ -55,9 +55,9 @@
       
       <div class="modal-body">
         <div class="form-section">
-          <h4>Gateway Connectivity</h4>
+          <h4>Connection</h4>
           <div class="form-group">
-            <label>Gateway Name</label>
+            <label>Trunk Name</label>
             <input type="text" v-model="form.name" class="input-field" placeholder="e.g. Flowroute Primary">
           </div>
           
@@ -171,7 +171,7 @@
       <div class="modal-actions">
         <button class="btn-secondary" @click="showModal = false">Cancel</button>
         <button class="btn-primary" @click="saveGateway" :disabled="!form.name || !form.hostname">
-          {{ isEditing ? 'Save Changes' : 'Add Gateway' }}
+          {{ isEditing ? 'Save Changes' : 'Add Trunk' }}
         </button>
       </div>
     </div>
@@ -372,32 +372,32 @@ const saveGateway = async () => {
     isEditing.value = false
     form.value = defaultForm()
   } catch (e) {
-    alert('Failed to save gateway: ' + (e.data?.error || e.response?.data?.error || e.message))
+    alert('Failed to save trunk: ' + (e.data?.error || e.response?.data?.error || e.message))
   } finally {
     saving.value = false
   }
 }
 
 const deleteGateway = async (gw) => {
-  if (!confirm(`Delete gateway "${gw.name}"?`)) return
+  if (!confirm(`Delete trunk "${gw.name}"?`)) return
   try {
     await systemAPI.deleteGateway(gw.id)
     await loadGateways()
   } catch (e) {
-    alert('Failed to delete gateway: ' + e.message)
+    alert('Failed to delete trunk: ' + e.message)
   }
 }
 
 const restartGateway = async (gw) => {
-  if (!confirm(`Restart gateway "${gw.name}"? This will temporarily interrupt connections.`)) return
+  if (!confirm(`Restart trunk "${gw.name}"? This will temporarily interrupt connections.`)) return
   restarting.value = gw.id
   try {
     await systemAPI.restartGateway(gw.id)
-    toast?.success(`Restarting gateway: ${gw.name}`)
+    toast?.success(`Restarting trunk: ${gw.name}`)
     await loadGatewayStatus()
   } catch (e) {
-    console.error('Failed to restart gateway:', e)
-    toast?.error(e.message || 'Failed to restart gateway')
+    console.error('Failed to restart trunk:', e)
+    toast?.error(e.message || 'Failed to restart trunk')
   } finally {
     restarting.value = null
   }

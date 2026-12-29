@@ -203,6 +203,8 @@ export const extensionsAPI = {
     update: (id, data) => api.put(`/extensions/${id}`, data),
     delete: (id) => api.delete(`/extensions/${id}`),
     getStatus: (id) => api.get(`/extensions/${id}/status`),
+    // Presence, softphones and phones of every extension, by id
+    statuses: (params) => api.get('/extensions/status', { params }),
     // Removes the extension's two-step sign-in, for a lost phone
     resetTwoStep: (id) => api.post(`/extensions/${id}/mfa/reset`),
     // Everything that rings for the extension: desk phones, softphones, apps

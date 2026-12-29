@@ -155,9 +155,10 @@ const routes = [
       { path: 'time-conditions/new', component: () => import('./views/admin/TimeConditionForm.vue'), name: 'TimeConditionFormNew' },
       { path: 'time-conditions/:id', component: () => import('./views/admin/TimeConditionForm.vue'), name: 'TimeConditionFormEdit' },
 
-      { path: 'schedules', component: () => import('./views/admin/Schedules.vue'), name: 'Schedules' },
-      { path: 'schedules/new', component: () => import('./views/admin/ScheduleForm.vue'), name: 'ScheduleFormNew' },
-      { path: 'schedules/:id', component: () => import('./views/admin/ScheduleForm.vue'), name: 'ScheduleFormEdit' },
+      // The same records as time conditions
+      { path: 'schedules', redirect: '/admin/time-conditions' },
+      { path: 'schedules/new', redirect: '/admin/time-conditions/new' },
+      { path: 'schedules/:id', redirect: to => `/admin/time-conditions/${to.params.id}` },
     ]
   },
 

@@ -6,7 +6,7 @@
       <div v-if="!isNew && loaded" class="badges">
         <span v-if="readOnly" class="badge badge-neutral">System template (read-only)</span>
         <span v-else class="badge badge-info">Your template</span>
-        <span v-if="template.source_key" class="badge badge-info" :title="template.source_key">Imported from FusionPBX</span>
+        <span v-if="template.source_key" class="badge badge-info" :title="template.source_key">Built in</span>
         <span v-if="template.modified" class="badge badge-warn">Changed from original</span>
         <span v-if="template.update_available" class="badge badge-warn">Newer original available</span>
         <span v-if="template.device_count" class="badge badge-neutral">{{ template.device_count }} device{{ template.device_count === 1 ? '' : 's' }}</span>
@@ -120,7 +120,7 @@
             <tr><td><code>$row.DisplayName</code>, <code>$row.Label</code>, <code>$row.Server</code>, <code>$row.Port</code>, <code>$row.Transport</code></td><td>Line display and server</td></tr>
             <tr><td><code>(index $.Lines 1).Password</code></td><td>A specific line</td></tr>
             <tr><td><code v-pre>{{range $i, $k := index $.Keys "line"}}</code></td><td>BLF / speed-dial keys: <code>$k.ID</code>, <code>$k.Type</code>, <code>$k.Value</code>, <code>$k.Label</code></td></tr>
-            <tr><td><code>$.Settings.yealink_time_format</code></td><td>Vendor settings: FusionPBX defaults, overridden by the device profile's config overrides</td></tr>
+            <tr><td><code>$.Settings.yealink_time_format</code></td><td>Vendor settings: the built-in defaults, overridden by the device profile's config overrides</td></tr>
           </tbody>
         </table>
         <p>Helpers: <code>isset</code>, <code>truthy</code>, <code>eqs</code>, <code>numlt/numle/numgt/numge</code>,

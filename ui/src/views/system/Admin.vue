@@ -164,8 +164,8 @@
             <GlobeIcon class="action-icon" />
           </div>
           <div class="action-content">
-            <span class="action-title">Add Gateway</span>
-            <span class="action-desc">Configure a new SIP gateway</span>
+            <span class="action-title">Add Trunk</span>
+            <span class="action-desc">Connect a carrier or another phone system</span>
           </div>
           <ArrowRightIcon class="action-arrow" />
         </button>

@@ -183,7 +183,7 @@ func (h *Handler) checkGlobalTrunks(in *outboundRouteInput) error {
 	}
 	gw, ok := find(in.GatewayID)
 	if !ok {
-		return fmt.Errorf("Pick the gateway calls go out on")
+		return fmt.Errorf("Pick the trunk calls go out on")
 	}
 	if in.Gateway2ID != nil && *in.Gateway2ID == 0 {
 		in.Gateway2ID = nil
@@ -191,10 +191,10 @@ func (h *Handler) checkGlobalTrunks(in *outboundRouteInput) error {
 	list := []models.Gateway{gw}
 	if in.Gateway2ID != nil {
 		if *in.Gateway2ID == in.GatewayID {
-			return fmt.Errorf("The failover gateway must be a different one")
+			return fmt.Errorf("The failover trunk must be a different one")
 		}
 		if gw, ok = find(*in.Gateway2ID); !ok {
-			return fmt.Errorf("That failover gateway doesn't exist")
+			return fmt.Errorf("That failover trunk doesn't exist")
 		}
 		list = append(list, gw)
 	}

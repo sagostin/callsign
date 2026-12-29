@@ -3,7 +3,7 @@
     <div class="header-content">
       <button class="back-link" @click="$router.push('/admin/devices')">← Back to Devices</button>
       <h2>Device Templates</h2>
-      <p class="text-muted text-sm">Provisioning templates for phone models. System templates are imported from FusionPBX; copy one to customise it.</p>
+      <p class="text-muted text-sm">Provisioning templates for phone models. System templates come with CallSign; copy one to customise it.</p>
     </div>
     <div class="header-actions">
       <button class="btn-primary" @click="openCreate()">+ New Template</button>
@@ -51,7 +51,7 @@
         <p class="model">{{ [template.manufacturer, template.model].filter(Boolean).join(' ') || 'Any model' }}<template v-if="template.family"> · {{ template.family }}</template></p>
         <div class="tags">
           <span class="tag" :class="template.is_system_scope ? 'system' : 'mine'">{{ template.is_system_scope ? 'System' : 'Yours' }}</span>
-          <span v-if="template.source_key" class="tag" :title="template.source_key">FusionPBX</span>
+          <span v-if="template.source_key" class="tag" :title="template.source_key">Built in</span>
           <span v-if="template.modified" class="tag warn">Changed from original</span>
           <span v-if="template.update_available" class="tag warn">Newer original</span>
           <span v-if="!template.enabled" class="tag">Disabled</span>

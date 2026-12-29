@@ -23,7 +23,7 @@
               <th>Box</th>
               <th>State</th>
               <th>Attempt</th>
-              <th>Gateway</th>
+              <th>Trunk</th>
               <th>Started</th>
               <th></th>
             </tr>

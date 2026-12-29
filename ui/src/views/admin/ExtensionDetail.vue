@@ -237,23 +237,24 @@
               <input type="checkbox" v-model="extension.permissions.monitor">
               <span>Monitor Calls</span>
             </label>
-            <p class="help-text">Without outbound calls, only internal and emergency numbers can be dialled. International means 011, 00 and + numbers other than +1. Monitor calls lets this extension listen to, whisper on and barge into other extensions' calls (*33, *34, *35); each use shows in call history.</p>
+            <p class="help-text">Without outbound calls, only internal and emergency numbers can be dialled. International means numbers outside the tenant's country. Monitor calls lets this extension listen to, whisper on and barge into other extensions' calls (*33, *34, *35); each use shows in call history.</p>
           </div>
         </div>
 
         <div class="card status-card" v-if="!isNew">
           <h3>Status</h3>
           <div class="status-row">
-            <span>Registration</span>
-            <StatusBadge :status="extension.status" />
+            <span>Presence</span>
+            <StatusBadge v-if="presence" :status="presence.label" :type="presence.type" />
+            <span v-else class="value muted">{{ statusLive ? 'Nothing signed in' : 'Not known right now' }}</span>
+          </div>
+          <div class="status-row" v-for="(d, i) in reach" :key="i">
+            <span>{{ d.name }}</span>
+            <span class="value" :class="{ muted: !d.online }">{{ d.online ? 'Signed in' : 'Not signed in' }}</span>
           </div>
           <div class="status-row">
-            <span>Last Activity</span>
-            <span class="value">{{ extension.lastCall }}</span>
-          </div>
-          <div class="status-row">
-            <span>Device</span>
-            <span class="value font-mono">{{ extension.device || 'None' }}</span>
+            <span>Last call</span>
+            <span class="value">{{ formatLastCall(liveStatus?.last_call_at) }}</span>
           </div>
         </div>
       </div>
@@ -676,6 +677,7 @@ import { ref, computed, onMounted, inject, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Check as CheckIcon, X as XIcon, Phone as PhoneIcon, PhoneCall as PhoneCallIcon, ListOrdered as ListOrderedIcon, GripVertical as GripVerticalIcon, Monitor as MonitorIcon, Smartphone as SmartphoneIcon, Headphones as HeadphonesIcon } from 'lucide-vue-next'
 import StatusBadge from '../../components/common/StatusBadge.vue'
+import { loadExtensionStatus, presenceOf } from '@/composables/extensionStatus'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'
 import ExtensionEndpoints from '../../components/features/ExtensionEndpoints.vue'
@@ -771,10 +773,7 @@ const extension = ref({
   accountCode: '',
   tagsText: '',
   classOfServiceId: null,
-  status: 'Offline',
   enabled: true,
-  device: null,
-  lastCall: '—'
 })
 
 const classesOfService = ref([])
@@ -900,6 +899,7 @@ onMounted(async () => {
   fetchClassesOfService()
   await fetchProfiles()
   if (!isNew.value) {
+    loadStatus(route.params.id)
     await fetchExtension()
     await loadDIDs()
   } else {
@@ -979,10 +979,7 @@ async function fetchExtension() {
       tagsText: (ext.tags || []).join(', '),
       classOfServiceId: ext.class_of_service_id || null,
 
-      status: ext.registered ? 'Online' : 'Offline',
       enabled: ext.enabled !== false,
-      device: ext.user_agent || null,
-      lastCall: formatLastCall(ext.last_call_at)
     }
     faxLine.value = !!ext.fax_line
     vm.value.email = ext.voicemail_mail_to || ''
@@ -1028,6 +1025,22 @@ function getDefaultDevices() {
     { id: 'desk_phone', name: 'Desk Phone', type: 'desk', details: 'Assigned Device', enabled: true, ringTime: 20 },
     { id: 'mobile', name: 'Mobile App', type: 'mobile', details: 'iOS/Android App', enabled: true, ringTime: 20 }
   ]
+}
+
+// What the extension is doing now, and on which phones and apps
+const liveStatus = ref(null)
+const statusLive = ref(true)
+const presence = computed(() => presenceOf(liveStatus.value))
+const reach = computed(() => [...(liveStatus.value?.apps || []), ...(liveStatus.value?.phones || [])])
+async function loadStatus(id) {
+  try {
+    const { byId, live } = await loadExtensionStatus({ lastCall: true })
+    liveStatus.value = byId[id] || null
+    statusLive.value = live
+  } catch (e) {
+    statusLive.value = false
+    console.error('Failed to load status', e)
+  }
 }
 
 function formatLastCall(dateStr) {
@@ -1365,6 +1378,9 @@ const resetGreeting = async (type) => {
 
 .form-single {
   max-width: 700px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
 }
 
 .form-actions {
@@ -1414,7 +1430,7 @@ const resetGreeting = async (type) => {
   grid-column: span 2;
 }
 
-label {
+.form-group > label:not(.switch) {
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
@@ -1524,6 +1540,7 @@ label {
 }
 .status-row:last-child { border-bottom: none; }
 .status-row .value { font-weight: 500; }
+.status-row .value.muted { font-weight: 400; color: var(--text-muted); }
 
 /* Forwarding */
 .forward-option {

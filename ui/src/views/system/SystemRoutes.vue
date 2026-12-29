@@ -40,7 +40,6 @@
     <button class="tab" :class="{ active: activeTab === 'outbound' }" @click="activeTab = 'outbound'">Outbound</button>
     <button class="tab" :class="{ active: activeTab === 'emergency' }" @click="activeTab = 'emergency'">Emergency</button>
     <button class="tab" :class="{ active: activeTab === 'lists' }" @click="activeTab = 'lists'">Number Lists</button>
-    <button class="tab" :class="{ active: activeTab === 'settings' }" @click="activeTab = 'settings'">Global Settings</button>
   </div>
 
   <div v-if="activeTab === 'lists'" class="tab-content"><NumberLists provider /></div>
@@ -292,37 +291,6 @@
   </details>
   </div>
 
-  <!-- SETTINGS TAB -->
-  <div class="tab-content settings-panel" v-else-if="activeTab === 'settings'">
-    <div class="settings-section">
-      <h3>System Dialing Defaults</h3>
-      <div class="settings-grid">
-        <div class="form-group">
-          <label>Default Region</label>
-          <select class="input-field" v-model="settings.region">
-            <option value="nanp">North America (NANP)</option>
-            <option value="uk">United Kingdom</option>
-            <option value="eu">Europe (General)</option>
-            <option value="au">Australia</option>
-          </select>
-          <span class="help-text">System-wide default for interpretation.</span>
-        </div>
-        <div class="form-group">
-          <label>Default Outbound Format</label>
-          <select class="input-field" v-model="settings.format">
-            <option value="e164">E.164 (Global Standard, +1...)</option>
-            <option value="national">National (10-digit)</option>
-            <option value="passthrough">Passthrough (As Dialed)</option>
-          </select>
-        </div>
-      </div>
-    </div>
-
-    <div class="form-actions">
-      <button class="btn-primary" @click="saveSettings">Save Settings</button>
-    </div>
-  </div>
-
   <!-- INBOUND ROUTE MODAL -->
   <div v-if="showInboundModal" class="modal-overlay" @click.self="showInboundModal = false">
     <div class="modal-card large">
@@ -437,9 +405,9 @@
         </div>
 
         <div class="form-group">
-          <label>Gateway / Trunk</label>
+          <label>Trunk</label>
           <select v-model="outboundForm.gateway" class="input-field">
-            <option value="">Select System Gateway...</option>
+            <option value="">Choose a trunk…</option>
             <option v-for="gw in gateways" :key="gw.id" :value="gw.gateway_name">{{ gw.name || gw.gateway_name }}</option>
           </select>
         </div>
@@ -562,7 +530,7 @@
       <div class="sub-tabs" style="padding: 0 1.5rem">
         <button class="sub-tab" :class="{ active: groupModalTab === 'general' }" @click="groupModalTab = 'general'">General</button>
         <template v-if="groupCallRouting">
-          <button class="sub-tab" :class="{ active: groupModalTab === 'gateways' }" @click="groupModalTab = 'gateways'">Gateway Priorities</button>
+          <button class="sub-tab" :class="{ active: groupModalTab === 'gateways' }" @click="groupModalTab = 'gateways'">Trunk Priorities</button>
           <button class="sub-tab" :class="{ active: groupModalTab === 'rules' }" @click="groupModalTab = 'rules'">Routing Rules</button>
         </template>
       </div>
@@ -577,7 +545,7 @@
               <input v-model="groupForm.name" class="input-field" placeholder="e.g. US Domestic">
             </div>
             <div class="form-group" v-if="groupCallRouting">
-              <label>Default Gateway</label>
+              <label>Default Trunk</label>
               <select v-model="groupForm.default_gateway_id" class="input-field">
                 <option :value="null">None</option>
                 <option v-for="gw in gateways" :key="gw.id" :value="gw.id">{{ gw.name || gw.gateway_name }}</option>
@@ -608,8 +576,8 @@
         <div v-if="groupModalTab === 'gateways'">
           <div class="form-section">
             <div class="section-header">
-              <h4>Gateway Priorities (failover order)</h4>
-              <button class="btn-small" @click="addGatewayPriority">+ Add Gateway</button>
+              <h4>Trunk Priorities (failover order)</h4>
+              <button class="btn-small" @click="addGatewayPriority">+ Add Trunk</button>
             </div>
             <div class="gw-editor">
               <div class="gw-row" v-for="(gp, i) in groupForm.gateway_priorities" :key="i">
@@ -733,7 +701,7 @@
             </div>
 
             <div class="form-group">
-              <label>Gateway / Trunk</label>
+              <label>Trunk</label>
               <select v-model="ruleForm.gateway_id" class="input-field" @change="updateRuleGatewayName">
                 <option :value="null">Use Group Default</option>
                 <option v-for="gw in gateways" :key="gw.id" :value="gw.id">{{ gw.name || gw.gateway_name }}</option>
@@ -1464,33 +1432,6 @@ onMounted(() => {
     .then((res) => { const d = res.data?.data ?? res.data; if (Array.isArray(d)) carrierCount.value = d.length })
     .catch(() => {})
 })
-
-// Settings
-const settings = ref({
-  region: 'nanp',
-  format: 'e164'
-})
-
-const loadSettings = async () => {
-  try {
-    const response = await systemAPI.getSettings()
-    const data = response.data || {}
-    if (data.region) settings.value.region = data.region
-    if (data.format) settings.value.format = data.format
-  } catch (e) {
-    // Settings may not exist yet
-    console.debug('No system settings found, using defaults')
-  }
-}
-
-const saveSettings = async () => {
-  try {
-    await systemAPI.updateSettings(settings.value)
-  } catch (e) {
-    console.error(e)
-    alert('Failed to save settings: ' + (e.message || 'Unknown error'))
-  }
-}
 </script>
 
 <style scoped>
@@ -1562,10 +1503,6 @@ const saveSettings = async () => {
 .route-controls { display: flex; align-items: center; gap: 8px; }
 
 /* Settings Panel */
-.settings-panel { max-width: 800px; }
-.settings-section { margin-bottom: 24px; }
-.settings-section h3 { font-size: 14px; font-weight: 600; margin-bottom: 12px; }
-.settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 
 /* Buttons & Inputs (Shared with Routing.vue) */
 .btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 500; font-size: var(--text-sm); cursor: pointer; }
@@ -1580,7 +1517,7 @@ const saveSettings = async () => {
 .form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .flex-2 { flex: 2; }
-label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
+.form-group > label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
 .input-field { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; }
 .input-field.code { font-family: monospace; background: #f8fafc; }
 .input-field.small { width: 120px; }
