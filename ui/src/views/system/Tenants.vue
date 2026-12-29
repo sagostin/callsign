@@ -52,11 +52,11 @@
         <div class="usage-cell">
           <div class="usage-row">
             <span class="usage-label">Extensions</span>
-            <span class="usage-value">{{ row.extensions }} / {{ row.limit_ext }}</span>
+            <span class="usage-value">{{ row.usage.extensions }} / {{ row.usage.extension_limit < 0 ? 'No limit' : row.usage.extension_limit }}</span>
           </div>
           <div class="usage-row">
-            <span class="usage-label">Storage</span>
-            <span class="usage-value">{{ row.disk }} / {{ row.limit_disk }}</span>
+            <span class="usage-label">Recordings</span>
+            <span class="usage-value">{{ size(row.usage.recordings.used_bytes) }} / {{ row.usage.recordings.limit_bytes < 0 ? 'No limit' : size(row.usage.recordings.limit_bytes) }}</span>
           </div>
         </div>
       </template>
@@ -76,12 +76,13 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, inject, onMounted } from 'vue'
 import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { systemAPI } from '../../services/api'
 import { 
   Plus as PlusIcon, 
+  Upload as UploadIcon,
   Search as SearchIcon,
   Settings as SettingsIcon,
   Eye as EyeIcon
@@ -96,6 +97,7 @@ const columns = [
   { key: 'status', label: 'Status', width: '120px', sortable: true }
 ]
 
+const toast = inject('toast')
 const tenants = ref([])
 const searchQuery = ref('')
 const filterStatus = ref('')
@@ -114,23 +116,26 @@ const filteredTenants = computed(() => {
   })
 })
 
+const size = (bytes) => {
+  const gb = bytes / 2 ** 30
+  return gb >= 1 ? `${+gb.toFixed(1)} GB` : `${+(bytes / 2 ** 20).toFixed(1)} MB`
+}
+
 const loadTenants = async () => {
   loading.value = true
   try {
-    const response = await systemAPI.listTenants()
+    const response = await systemAPI.listTenants({ usage: true })
     const data = response.data || []
     tenants.value = data.map(t => ({
       id: t.id,
       name: t.name,
-      domain: t.domain || t.name.toLowerCase().replace(/\s+/g, '-') + '.callsign.io',
-      extensions: t.extension_count || 0,
-      limit_ext: t.profile?.max_extensions || 50,
-      disk: t.disk_usage || '0GB',
-      limit_disk: (t.profile?.max_disk_gb || 10) + 'GB',
+      domain: t.domain || '',
+      usage: t.usage,
       status: t.enabled !== false ? 'Active' : 'Suspended'
     }))
   } catch (e) {
     console.error('Failed to load tenants:', e)
+    toast?.error(e.data?.error || e.message, 'Failed to load tenants')
   } finally {
     loading.value = false
   }

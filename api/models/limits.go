@@ -70,8 +70,13 @@ func tenantOverride(db *gorm.DB, tenantID uint, key string) int {
 	if db.Select("id", "settings").Limit(1).Find(&t, tenantID).Error != nil {
 		return 0
 	}
+	return settingsLimit(t.Settings, key)
+}
+
+// settingsLimit is tenantOverride from the tenant's settings.
+func settingsLimit(settings, key string) int {
 	var s map[string]interface{}
-	_ = json.Unmarshal([]byte(t.Settings), &s)
+	_ = json.Unmarshal([]byte(settings), &s)
 	n, _ := s[key].(float64)
 	return int(n)
 }
@@ -181,6 +186,53 @@ func TenantUsage(db *gorm.DB, tenantID uint) ([]LimitUsage, error) {
 		u.Limit = int(s.Limit >> 20)
 	}
 	return append(out, u), nil
+}
+
+// TenantSummary is a tenant's usage in the list of all of them. Limits are
+// -1 for none.
+type TenantSummary struct {
+	Extensions     int              `json:"extensions"`
+	ExtensionLimit int              `json:"extension_limit"`
+	Recordings     RecordingStorage `json:"recordings"`
+}
+
+// TenantSummaries is the usage of each of the tenants (loaded with their
+// profile), by id, counted for all of them at once. The limits are those
+// CheckTenantLimit and RecordingStorageOf go by.
+func TenantSummaries(db *gorm.DB, tenants []Tenant) (map[uint]TenantSummary, error) {
+	var ext, rec []struct {
+		TenantID uint
+		N        int64
+	}
+	if err := db.Model(&Extension{}).Select("tenant_id, COUNT(*) AS n").Group("tenant_id").Scan(&ext).Error; err != nil {
+		return nil, err
+	}
+	if err := db.Model(&CallRecording{}).Select("tenant_id, COALESCE(SUM(file_size), 0) AS n").Group("tenant_id").Scan(&rec).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[uint]TenantSummary, len(tenants))
+	for _, t := range tenants {
+		s := TenantSummary{ExtensionLimit: -1, Recordings: RecordingStorage{Limit: recordingLimit(t.Settings, t.Profile)}}
+		if n := settingsLimit(t.Settings, "max_extensions"); n != 0 {
+			s.ExtensionLimit = normalizeLimit(n)
+		} else if t.Profile != nil {
+			s.ExtensionLimit = normalizeLimit(t.Profile.MaxExtensions)
+		}
+		out[t.ID] = s
+	}
+	for _, r := range ext {
+		if s, ok := out[r.TenantID]; ok {
+			s.Extensions = int(r.N)
+			out[r.TenantID] = s
+		}
+	}
+	for _, r := range rec {
+		if s, ok := out[r.TenantID]; ok {
+			s.Recordings.Used = r.N
+			out[r.TenantID] = s
+		}
+	}
+	return out, nil
 }
 
 // CheckTenantLimit returns a *LimitError when adding more of resource would
