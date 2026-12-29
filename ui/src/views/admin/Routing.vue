@@ -54,7 +54,7 @@
       </template>
       <template #actions="{ row }">
         <button class="btn-link" @click="editNumber(row)">Edit</button>
-        <button class="btn-link" @click="viewNumberStats(row)">Stats</button>
+        <button class="btn-link" @click="viewCalls(row)">Calls</button>
       </template>
     </DataTable>
   </div>
@@ -212,7 +212,7 @@ const filteredNumbers = computed(() => {
 })
 
 const editNumber = (row) => router.push(`/admin/numbers/${row.id}`)
-const viewNumberStats = (row) => console.warn(`Stats view not yet implemented for ${row.destination_number}`)
+const viewCalls = (row) => router.push({ path: '/admin/cdr', query: { number: row.destination_number } })
 
 const saveNewNumber = async () => {
   try {

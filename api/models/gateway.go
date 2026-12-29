@@ -82,9 +82,7 @@ type Gateway struct {
 	InternationalPrefix string `json:"international_prefix" gorm:"default:'011'"`
 
 	// Rate limiting and routing
-	Priority int    `json:"priority" gorm:"default:0"` // Lower = higher priority for LCR
-	Weight   int    `json:"weight" gorm:"default:100"` // Weight for load balancing
-	RouteTag string `json:"route_tag"`                 // Tag for dial plan routing
+	RouteTag string `json:"route_tag"` // Tag for dial plan routing
 
 	// Status (read-only, updated by FreeSWITCH events)
 	Status     string     `json:"status" gorm:"-"`

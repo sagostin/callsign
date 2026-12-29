@@ -3318,32 +3318,6 @@ func (h *Handler) ReorderRoutingRules(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"message": "Routing rules reordered"})
 }
 
-// ReorderGateways bulk-updates gateway priority/weight for trunk ordering
-func (h *Handler) ReorderGateways(c *fiber.Ctx) error {
-	var items []struct {
-		ID       uint `json:"id"`
-		Priority int  `json:"priority"`
-		Weight   int  `json:"weight"`
-	}
-	if err := c.BodyParser(&items); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
-	}
-
-	tx := h.DB.Begin()
-	for _, item := range items {
-		if err := tx.Model(&models.Gateway{}).Where("id = ?", item.ID).Updates(map[string]interface{}{
-			"priority": item.Priority,
-			"weight":   item.Weight,
-		}).Error; err != nil {
-			tx.Rollback()
-			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to reorder gateways"})
-		}
-	}
-	tx.Commit()
-
-	return c.JSON(fiber.Map{"message": "Gateway order updated"})
-}
-
 // AssignNumberToLocation links a tenant's assigned system number to a location for E911
 func (h *Handler) AssignNumberToLocation(c *fiber.Ctx) error {
 	numID, err := strconv.Atoi(c.Params("id"))

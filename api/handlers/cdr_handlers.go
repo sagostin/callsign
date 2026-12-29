@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/messaging"
 	"encoding/csv"
 	"net/http"
 	"strconv"
@@ -41,31 +42,120 @@ func cdrFilters(query *gorm.DB, c *fiber.Ctx) *gorm.DB {
 	if direction := c.Query("direction"); direction != "" {
 		query = query.Where("direction = ?", direction)
 	}
+	// One of the tenant's numbers, called or calling, however it was sent.
+	if number := strings.TrimSpace(c.Query("number")); number != "" {
+		forms := messaging.NumberCandidates(number)
+		query = query.Where("(destination_number IN ? OR dialed_number IN ? OR caller_id_number IN ?)", forms, forms, forms)
+	}
+	if status := c.Query("status"); status != "" {
+		query = query.Where(callStatus+" = ?", status)
+	}
+	if q := strings.ToLower(strings.TrimSpace(c.Query("search"))); q != "" {
+		like := "%" + strings.NewReplacer(`!`, `!!`, `%`, `!%`, `_`, `!_`).Replace(q) + "%"
+		query = query.Where("(LOWER(caller_id_name) LIKE ? ESCAPE '!' OR caller_id_number LIKE ? ESCAPE '!' OR destination_number LIKE ? ESCAPE '!' OR extension LIKE ? ESCAPE '!')", like, like, like, like)
+	}
 	return query
+}
+
+// callStatus is how a call went, in a word, worked out in one place so the
+// list, its totals and its filter agree.
+const callStatus = `CASE
+	WHEN voicemail THEN 'Voicemail'
+	WHEN answer_time IS NOT NULL THEN 'Answered'
+	WHEN hangup_cause = 'NO_ANSWER' THEN 'No Answer'
+	WHEN hangup_cause = 'USER_BUSY' THEN 'Busy'
+	WHEN hangup_cause IN ('ORIGINATOR_CANCEL', 'MANAGER_REQUEST') THEN 'Cancelled'
+	WHEN hangup_cause IN ('NORMAL_CLEARING', 'NO_USER_RESPONSE', 'LOSE_RACE', 'ALLOTTED_TIMEOUT', '') THEN 'Missed'
+	ELSE 'Failed' END`
+
+// cdrSorts are the columns the list can be sorted by.
+var cdrSorts = map[string]string{
+	"time": "start_time", "direction": "direction", "extension": "extension", "caller_name": "caller_id_name",
+	"caller_number": "caller_id_number", "duration": "billable_sec", "status": callStatus,
+}
+
+type cdrRow struct {
+	models.CallRecord
+	Status string `json:"status"`
+	// RecordingID is the call's recording, if it's still there.
+	RecordingID uint `json:"recording_id,omitempty" gorm:"-"`
 }
 
 func (h *Handler) ListCDR(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
 	// Pagination
-	page, _ := strconv.Atoi(c.Query("page", "1"))
-	limit, _ := strconv.Atoi(c.Query("limit", "50"))
-	offset := (page - 1) * limit
+	page, limit := c.QueryInt("page", 1), c.QueryInt("limit", 50)
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 || limit > 500 {
+		limit = 50
+	}
 
-	query := cdrFilters(h.DB.Where("tenant_id = ?", tenantID), c)
+	query := cdrFilters(h.DB.Model(&models.CallRecord{}).Where("tenant_id = ?", tenantID), c).Session(&gorm.Session{})
+	failed := func(err error) error {
+		h.logError("CDR", "ListCDR: failed", h.reqFields(c, map[string]interface{}{"error": err.Error()}))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to read the call records"})
+	}
 
+	var counts []struct {
+		Status string
+		N      int64
+	}
+	if err := query.Select(callStatus + " AS status, COUNT(*) AS n").Group("status").Scan(&counts).Error; err != nil {
+		return failed(err)
+	}
 	var total int64
-	query.Session(&gorm.Session{}).Model(&models.CallRecord{}).Count(&total)
+	statuses := map[string]int64{}
+	for _, x := range counts {
+		statuses[x.Status] = x.N
+		total += x.N
+	}
 
-	var records []models.CallRecord
-	query.Order("start_time DESC").Offset(offset).Limit(limit).Find(&records)
+	order := "start_time DESC"
+	if col := cdrSorts[c.Query("sort")]; col != "" {
+		dir := "ASC"
+		if c.Query("order") == "desc" {
+			dir = "DESC"
+		}
+		order = col + " " + dir + ", start_time DESC"
+	}
+	rows := []cdrRow{}
+	if err := query.Select("*, " + callStatus + " AS status").Order(order + ", id DESC").Offset((page - 1) * limit).Limit(limit).Scan(&rows).Error; err != nil {
+		return failed(err)
+	}
+	h.addRecordings(tenantID, rows)
 
 	return c.JSON(fiber.Map{
-		"data":  records,
-		"total": total,
-		"page":  page,
-		"limit": limit,
+		"data":     rows,
+		"total":    total,
+		"statuses": statuses,
+		"page":     page,
+		"limit":    limit,
 	})
+}
+
+// addRecordings finds the recordings of the calls listed.
+func (h *Handler) addRecordings(tenantID uint, rows []cdrRow) {
+	at := map[string]int{}
+	var uuids []string
+	for i, r := range rows {
+		if r.Recorded || r.RecordingPath != "" {
+			at[r.UUID.String()] = i
+			uuids = append(uuids, r.UUID.String())
+		}
+	}
+	if len(uuids) == 0 {
+		return
+	}
+	var recs []models.CallRecording
+	h.DB.Select("id", "call_uuid").Where("tenant_id = ? AND call_uuid IN ? AND in_progress = ?", tenantID, uuids, false).Order("id DESC").Find(&recs)
+	for _, r := range recs {
+		if i, ok := at[r.CallUUID]; ok {
+			rows[i].RecordingID = r.ID
+		}
+	}
 }
 
 func (h *Handler) GetCDR(c *fiber.Ctx) error {
@@ -94,7 +184,7 @@ func (h *Handler) GetCDRJourney(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid ID"})
 	}
 	var record models.CallRecord
-	if err := h.DB.Select("id", "uuid", "a_leg_uuid", "start_time").Where("id = ? AND tenant_id = ?", id, tenantID).First(&record).Error; err != nil {
+	if err := h.DB.Select("id", "uuid", "aleg_uuid", "start_time").Where("id = ? AND tenant_id = ?", id, tenantID).First(&record).Error; err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Call record not found"})
 	}
 	return c.JSON(fiber.Map{
@@ -138,25 +228,29 @@ func (h *Handler) ExportCDR(c *fiber.Ctx) error {
 	var records []models.CallRecord
 	query.Order("start_time DESC").Limit(10000).Find(&records)
 
-	c.Set("Content-Type", "text/csv")
-	c.Set("Content-Disposition", "attachment; filename=call-records.csv")
-
-	// Write CSV header
-	c.WriteString("Date,Direction,Caller ID,Destination,Duration (s),Billable (s),Hangup Cause,Recording\n")
-
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	_ = w.Write([]string{"Date", "Direction", "Caller ID", "Destination", "Duration (s)", "Billable (s)", "Hangup Cause", "Recording"})
 	for _, r := range records {
-		line := r.StartTime.Format("2006-01-02 15:04:05") + "," +
-			string(r.Direction) + "," +
-			r.CallerIDNumber + "," +
-			r.DestinationNumber + "," +
-			strconv.Itoa(r.Duration) + "," +
-			strconv.Itoa(r.BillableSec) + "," +
-			r.HangupCause + "," +
-			r.RecordingPath + "\n"
-		c.WriteString(line)
+		_ = w.Write([]string{
+			r.StartTime.Format("2006-01-02 15:04:05"), string(r.Direction), csvNumber(r.CallerIDNumber), csvNumber(r.DestinationNumber),
+			strconv.Itoa(r.Duration), strconv.Itoa(r.BillableSec), r.HangupCause, csvCell(r.RecordingPath),
+		})
 	}
+	w.Flush()
 
-	return nil
+	c.Set("Content-Type", "text/csv; charset=utf-8")
+	c.Set("Content-Disposition", "attachment; filename=call-records.csv")
+	return c.Send(buf.Bytes())
+}
+
+// csvNumber is csvCell, leaving +1… as it is: a spreadsheet can only read
+// that as a number.
+func csvNumber(v string) string {
+	if len(v) > 1 && v[0] == '+' && strings.Trim(v[1:], "0123456789") == "" {
+		return v
+	}
+	return csvCell(v)
 }
 
 // =====================

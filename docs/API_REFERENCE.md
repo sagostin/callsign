@@ -207,9 +207,9 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/cdr` | List call detail records |
+| GET | `/api/cdr` | List call detail records. Filters: `number` (one of the tenant's numbers, called or calling), `extension`, `direction`, `status`, `search`, `start_date`, `end_date`; `sort` and `order`; `page` and `limit`. `total` and `statuses` count every match |
 | GET | `/api/cdr/:id` | Get CDR detail |
-| GET | `/api/cdr/export` | Export CDR as file |
+| GET | `/api/cdr/export` | Export CDR as file, with the list's filters |
 | GET | `/api/audit-logs` | List audit logs |
 | GET | `/api/reports/call-volume` | Call volume report |
 | GET | `/api/reports/agent-performance` | Agent performance report |
@@ -308,7 +308,6 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 |---|---|---|
 | CRUD | `/api/system/gateways[/:id]` | SIP trunk/gateway management |
 | GET | `/api/system/gateways/status` | Live gateway status |
-| POST | `/api/system/gateways/reorder` | Reorder gateway priority |
 | CRUD | `/api/system/sip-profiles[/:id]` | SIP profile management |
 | POST | `/api/system/sip-profiles/sync` | Import profiles from disk |
 

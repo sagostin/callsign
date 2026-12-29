@@ -17,28 +17,28 @@
     <div class="stat-card">
       <div class="stat-icon total"><PhoneIcon class="icon" /></div>
       <div class="stat-info">
-        <span class="stat-value">{{ records.length }}</span>
+        <span class="stat-value">{{ total }}</span>
         <span class="stat-label">Total Calls</span>
       </div>
     </div>
     <div class="stat-card">
       <div class="stat-icon answered"><PhoneCallIcon class="icon" /></div>
       <div class="stat-info">
-        <span class="stat-value">{{ records.filter(r => r.status === 'Answered').length }}</span>
+        <span class="stat-value">{{ statuses.Answered || 0 }}</span>
         <span class="stat-label">Answered</span>
       </div>
     </div>
     <div class="stat-card">
       <div class="stat-icon missed"><PhoneMissedIcon class="icon" /></div>
       <div class="stat-info">
-        <span class="stat-value">{{ records.filter(r => r.status === 'Missed' || r.status === 'No Answer').length }}</span>
+        <span class="stat-value">{{ (statuses.Missed || 0) + (statuses['No Answer'] || 0) }}</span>
         <span class="stat-label">Missed</span>
       </div>
     </div>
     <div class="stat-card">
       <div class="stat-icon voicemail"><VoicemailIcon class="icon" /></div>
       <div class="stat-info">
-        <span class="stat-value">{{ records.filter(r => r.status === 'Voicemail').length }}</span>
+        <span class="stat-value">{{ statuses.Voicemail || 0 }}</span>
         <span class="stat-label">Voicemail</span>
       </div>
     </div>
@@ -83,28 +83,32 @@
 
     <button class="btn-secondary small" @click="resetFilters">Clear</button>
   </div>
+  <p v-if="filters.number" class="number-filter">
+    Calls to and from <strong class="mono">{{ formatPhoneNumber(filters.number) }}</strong>
+    <button class="link-btn" @click="filters.number = ''">Show all calls</button>
+  </p>
 
   <!-- Records Table -->
   <div class="table-container">
     <table class="data-table">
       <thead>
         <tr>
-          <th @click="sortBy('direction')" class="sortable">Direction</th>
-          <th @click="sortBy('extension')" class="sortable">Extension</th>
-          <th @click="sortBy('callerName')" class="sortable">Caller Name</th>
-          <th @click="sortBy('callerNumber')" class="sortable">Caller Number</th>
+          <th class="sortable" :aria-sort="ariaSort('direction')"><button class="sort-btn" @click="sortBy('direction')">Direction {{ sortMark('direction') }}</button></th>
+          <th class="sortable" :aria-sort="ariaSort('extension')"><button class="sort-btn" @click="sortBy('extension')">Extension {{ sortMark('extension') }}</button></th>
+          <th class="sortable" :aria-sort="ariaSort('caller_name')"><button class="sort-btn" @click="sortBy('caller_name')">Caller Name {{ sortMark('caller_name') }}</button></th>
+          <th class="sortable" :aria-sort="ariaSort('caller_number')"><button class="sort-btn" @click="sortBy('caller_number')">Caller Number {{ sortMark('caller_number') }}</button></th>
           <th>Destination</th>
           <th>Recording</th>
-          <th @click="sortBy('dateTime')" class="sortable">Date & Time</th>
+          <th class="sortable" :aria-sort="ariaSort('time')"><button class="sort-btn" @click="sortBy('time')">Date & Time {{ sortMark('time') }}</button></th>
           <th>TTA</th>
           <th>PDD</th>
           <th>MOS</th>
-          <th @click="sortBy('duration')" class="sortable">Duration</th>
-          <th @click="sortBy('status')" class="sortable">Status</th>
+          <th class="sortable" :aria-sort="ariaSort('duration')"><button class="sort-btn" @click="sortBy('duration')">Duration {{ sortMark('duration') }}</button></th>
+          <th class="sortable" :aria-sort="ariaSort('status')"><button class="sort-btn" @click="sortBy('status')">Status {{ sortMark('status') }}</button></th>
         </tr>
       </thead>
       <tbody>
-        <template v-for="record in filteredRecords" :key="record.id">
+        <template v-for="record in records" :key="record.id">
         <tr class="record-row" :class="{ open: expandedId === record.id }" tabindex="0"
             :aria-expanded="expandedId === record.id" @click="toggle(record)"
             @keydown.enter.prevent="toggle(record)" @keydown.space.prevent="toggle(record)">
@@ -122,7 +126,7 @@
           <td class="mono">{{ record.callerNumber }}</td>
           <td class="mono">{{ record.destination }}</td>
           <td>
-            <button v-if="record.hasRecording" class="btn-icon small" @click.stop="playRecording(record)">
+            <button v-if="record.recordingId" class="btn-icon small" title="Play recording" aria-label="Play recording" @click.stop="playRecording(record)" @keydown.stop>
               <PlayIcon class="icon-xs" />
             </button>
             <span v-else class="no-recording">—</span>
@@ -145,6 +149,11 @@
           <td colspan="12">
             <div class="journey-panel">
               <section class="journey-main">
+                <div v-if="player.id === record.recordingId && player.id" class="cdr-player">
+                  <p v-if="player.error" class="player-error">{{ player.error }}</p>
+                  <p v-else-if="!player.url">Loading the recording…</p>
+                  <audio v-else :src="player.url" controls autoplay @error="player.error = 'This browser could not play the recording.'"></audio>
+                </div>
                 <h4>Call journey</h4>
                 <CallJourney :record-id="record.id" />
               </section>
@@ -168,24 +177,26 @@
           </td>
         </tr>
         </template>
+        <tr v-if="!records.length"><td colspan="12" class="empty">{{ isLoading ? 'Loading…' : 'No calls match.' }}</td></tr>
       </tbody>
     </table>
   </div>
 
   <!-- Pagination -->
   <div class="pagination">
-    <span class="page-info">Showing {{ filteredRecords.length }} of {{ records.length }} records</span>
+    <span class="page-info">{{ total ? `Showing ${(currentPage - 1) * pageSize + 1} to ${(currentPage - 1) * pageSize + records.length} of ${total} calls` : '' }}</span>
     <div class="page-controls">
-      <button class="page-btn" :disabled="currentPage === 1" @click="currentPage--">Previous</button>
-      <span class="page-num">Page {{ currentPage }}</span>
-      <button class="page-btn" @click="currentPage++">Next</button>
+      <button class="page-btn" :disabled="currentPage === 1" @click="goTo(currentPage - 1)">Previous</button>
+      <span class="page-num">Page {{ currentPage }} of {{ pages }}</span>
+      <button class="page-btn" :disabled="currentPage >= pages" @click="goTo(currentPage + 1)">Next</button>
     </div>
   </div>
 
 </template>
 
 <script setup>
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, inject, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { 
   Phone as PhoneIcon, PhoneCall as PhoneCallIcon, PhoneMissed as PhoneMissedIcon,
   PhoneIncoming as PhoneIncomingIcon, PhoneOutgoing as PhoneOutgoingIcon,
@@ -194,16 +205,26 @@ import {
 } from 'lucide-vue-next'
 import { cdrAPI, extensionsAPI } from '@/services/api'
 import CallJourney from '@/components/common/CallJourney.vue'
+import { mediaObjectUrl, revokeMediaUrl } from '@/services/media'
+import { formatPhoneNumber } from '@/utils/formatters'
 
 const toast = inject('toast')
 const isLoading = ref(false)
 
+const route = useRoute()
+const router = useRouter()
+const pageSize = 50
 const searchQuery = ref('')
 const currentPage = ref(1)
+const total = ref(0)
+const statuses = ref({}) // calls per status, over every page
+const sort = ref({ by: 'time', order: 'desc' })
+const pages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
 // The record whose journey is open (one at a time).
 const expandedId = ref(null)
 
 const filters = ref({
+  number: String(route.query.number || ''),
   startDate: '',
   endDate: '',
   extension: '',
@@ -229,16 +250,24 @@ const loadExtensions = async () => {
 
 // Server-side filters, shared by the list and the export.
 const queryParams = () => ({
+  number: filters.value.number || undefined,
+  status: filters.value.status || undefined,
+  search: searchQuery.value.trim() || undefined,
   extension: filters.value.extension || undefined,
   start_date: filters.value.startDate || undefined,
   end_date: filters.value.endDate || undefined,
   direction: filters.value.direction || undefined,
 })
 
+let asked = 0 // only the latest answer counts
 async function fetchCDR() {
+  const mine = ++asked
   isLoading.value = true
   try {
-    const response = await cdrAPI.list({ page: currentPage.value, ...queryParams() })
+    const response = await cdrAPI.list({ page: currentPage.value, limit: pageSize, sort: sort.value.by, order: sort.value.order, ...queryParams() })
+    if (mine !== asked) return
+    total.value = response._meta?.total || 0
+    statuses.value = response._meta?.statuses || {}
     records.value = (response.data || []).map(r => ({
       id: r.id,
       direction: r.direction || 'inbound',
@@ -246,7 +275,7 @@ async function fetchCDR() {
       callerName: r.caller_id_name || 'Unknown',
       callerNumber: r.caller_id_number || '',
       destination: r.destination_number || '',
-      hasRecording: !!r.recording_path,
+      recordingId: r.recording_id || 0,
       dateTime: formatDateTime(r.start_time),
       codec: r.codec || '',
       tta: secondsBetween(r.start_time, r.answer_time),
@@ -265,13 +294,16 @@ async function fetchCDR() {
       accountCode: r.account_code || '',
       hold: r.hold_seconds || 0,
       uuid: r.uuid || '',
-      status: mapHangupCause(r.hangup_cause, !!r.answer_time)
+      status: r.status || ''
     }))
   } catch (error) {
-    toast?.error(error.message, 'Failed to load CDR')
+    if (mine !== asked) return
+    toast?.error(error.message, 'Failed to load call records')
     records.value = []
+    total.value = 0
+    statuses.value = {}
   } finally {
-    isLoading.value = false
+    if (mine === asked) isLoading.value = false
   }
 }
 
@@ -287,30 +319,15 @@ function secondsBetween(from, to) {
   return Math.max(0, Math.round((new Date(to) - new Date(from)) / 1000))
 }
 
-function mapHangupCause(cause, answered) {
-  if (cause === 'NORMAL_CLEARING' && !answered) return 'Missed'
-  const map = {
-    'NORMAL_CLEARING': 'Answered',
-    'NO_ANSWER': 'No Answer',
-    'USER_BUSY': 'Busy',
-    'ORIGINATOR_CANCEL': 'Cancelled',
-    'NO_USER_RESPONSE': 'Missed',
-  }
-  return map[cause] || (answered ? 'Answered' : 'Missed')
-}
+// Filters start again from the first page; typing waits for a pause.
+let typing
+const reload = () => { currentPage.value = 1; expandedId.value = null; fetchCDR() }
+watch(filters, reload, { deep: true })
+watch(searchQuery, () => { clearTimeout(typing); typing = setTimeout(reload, 300) })
+watch(() => route.query.number, (n) => { filters.value.number = String(n || '') })
+watch(() => filters.value.number, (n) => { if (!n && route.query.number) router.replace({ query: {} }) })
 
-const filteredRecords = computed(() => {
-  return records.value.filter(r => {
-    const matchesSearch = !searchQuery.value || 
-      r.callerName.toLowerCase().includes(searchQuery.value.toLowerCase()) ||
-      r.callerNumber.includes(searchQuery.value) ||
-      r.extension.includes(searchQuery.value)
-    const matchesExt = !filters.value.extension || r.extension === filters.value.extension
-    const matchesStatus = !filters.value.status || r.status === filters.value.status
-    const matchesDir = !filters.value.direction || r.direction === filters.value.direction
-    return matchesSearch && matchesExt && matchesStatus && matchesDir
-  })
-})
+const goTo = (page) => { currentPage.value = page; expandedId.value = null; fetchCDR() }
 
 const formatDuration = (seconds) => {
   if (!seconds) return '0:00'
@@ -327,7 +344,7 @@ const getMOSClass = (mos) => {
 }
 
 const resetFilters = () => {
-  filters.value = { startDate: '', endDate: '', extension: '', status: '', direction: '' }
+  filters.value = { number: '', startDate: '', endDate: '', extension: '', status: '', direction: '' }
   searchQuery.value = ''
 }
 
@@ -356,9 +373,28 @@ function causeText(cause) {
   return words[cause] || cause.toLowerCase().replaceAll('_', ' ')
 }
 
-const playRecording = (record) => {
-  toast?.info(`Playing recording for call ${record.id}`)
+// The recording plays in the call's own panel. <audio src> can't send the
+// session, so the file is fetched first.
+const player = ref({ id: 0, url: '', error: '' })
+const stopPlayer = () => {
+  revokeMediaUrl(player.value.url)
+  player.value = { id: 0, url: '', error: '' }
 }
+const playRecording = async (record) => {
+  stopPlayer()
+  expandedId.value = record.id
+  player.value.id = record.recordingId
+  const mine = player.value
+  try {
+    const url = await mediaObjectUrl(`/recordings/${record.recordingId}/stream`, { kind: 'call' })
+    if (player.value !== mine) return revokeMediaUrl(url)
+    mine.url = url
+  } catch (e) {
+    mine.error = e.message
+  }
+}
+watch(expandedId, (id) => { if (!records.value.some(r => r.id === id && r.recordingId === player.value.id)) stopPlayer() })
+onBeforeUnmount(() => { clearTimeout(typing); stopPlayer() })
 
 
 const exportCSV = async () => {
@@ -379,9 +415,12 @@ const exportCSV = async () => {
   }
 }
 
-const sortBy = (field) => {
-  // Implement sorting logic
+const sortBy = (by) => {
+  sort.value = { by, order: sort.value.by === by ? (sort.value.order === 'asc' ? 'desc' : 'asc') : (['time', 'duration'].includes(by) ? 'desc' : 'asc') }
+  goTo(1)
 }
+const sortMark = (by) => (sort.value.by === by ? (sort.value.order === 'asc' ? '↑' : '↓') : '')
+const ariaSort = (by) => (sort.value.by === by ? (sort.value.order === 'asc' ? 'ascending' : 'descending') : 'none')
 </script>
 
 <style scoped>
@@ -440,6 +479,13 @@ const sortBy = (field) => {
 .mos-badge.ok { color: #b45309; }
 .mos-badge.bad { color: #dc2626; }
 
+.sort-btn { background: none; border: none; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; white-space: nowrap; }
+.number-filter { margin: 0 0 12px; font-size: 13px; }
+.link-btn { background: none; border: none; padding: 0 0 0 8px; color: var(--primary-color); cursor: pointer; font-size: 13px; }
+.empty { text-align: center; color: var(--text-muted); padding: 24px; }
+.cdr-player { margin: 8px 0 12px; font-size: 13px; }
+.cdr-player audio { width: 100%; max-width: 420px; }
+.player-error { color: #dc2626; }
 .no-recording { color: var(--text-muted); }
 
 .pagination { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; padding: 12px 16px; background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); }
