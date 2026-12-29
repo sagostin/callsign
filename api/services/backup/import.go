@@ -609,7 +609,9 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 			} else if n, ok := system[target][old]; ok {
 				r[c] = n
 			} else {
-				if cols[t][c].nullable {
+				// A rule without its number list would take every number:
+				// 0 is a list that's gone, and calls pass the rule over.
+				if cols[t][c].nullable && c != "number_list_id" {
 					r[c] = nil
 				} else {
 					r[c] = 0

@@ -37,6 +37,10 @@ type outboundRouteInput struct {
 	AnyCode   bool  `json:"any_code"` // whatever they enter, for the call record
 	CodeMin   int   `json:"code_min"`
 	CodeMax   int   `json:"code_max"`
+	// Only numbers on a list, or not on it (applyNumberList).
+	NumberListID *uint `json:"number_list_id"`
+	NotOnList    bool  `json:"not_on_list"`
+	ListTrunks   bool  `json:"list_trunks"`
 	// A tenant's rules (applyTenantTarget).
 	Action        string `json:"action"`
 	GlobalRouteID *uint  `json:"global_route_id"`
@@ -126,7 +130,13 @@ func (h *Handler) applyOutboundRoute(in outboundRouteInput, r *models.DefaultOut
 		if err := h.applyTenantConditions(in, r); err != nil {
 			return err
 		}
-		return h.applyTenantTarget(in, r)
+		if err := h.applyTenantTarget(in, r); err != nil {
+			return err
+		}
+		return h.applyNumberList(&in, r, r.Action == models.RouteToTrunk)
+	}
+	if err := h.applyNumberList(&in, r, true); err != nil {
+		return err
 	}
 	r.GatewayID, r.Gateway2ID = in.GatewayID, in.Gateway2ID
 	if in.OnlyPicked != nil {

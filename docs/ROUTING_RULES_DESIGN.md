@@ -10,10 +10,12 @@ One ordered table decides how a call leaves: match a number, change it, send it 
 |---|---|---|
 | **Match on** | the number in international format (after the tenant's country translates it), or exactly the digits dialled | ✔ |
 | **Match** | prefix and length, or a pattern | ✔ |
+| | a number list: only numbers on it, or only those not on it | ✔ |
 | | who is calling (extension tag), time condition | ✔ (tenant rules) |
 | **Change** | remove digits, add digits | ✔ |
 | | caller ID to show | ✔ (tenant rules) |
 | **Send to** | a trunk, then a spare trunk | ✔ |
+| | the trunks a number list names for the number | ✔ |
 | | a named global rule, "refuse" | ✔ (tenant rules) |
 | | a destination inside the tenant | ✔ (tenant rules) |
 | | the tenant's own trunk | step 5 |
@@ -81,6 +83,38 @@ The provider's block list (System → Block List, `models/provider_block.go`) is
 
 "Try a number" (`models.TryRoute`) runs the same decision as a call, and lists the rules it looked at. It covers the rules, call blocks, permissions, feature codes and the tenant's own numbers, not line limits or hand-written dial plans.
 
+## Number lists
+
+A list of numbers kept outside the rules, for routing decided somewhere else: which numbers are local to an office, which carrier takes which exchange. A tenant has its own (Routing Rules → Number Lists), and so does the provider (System Routing → Number Lists), who allows them to tenants one by one, like trunks. A tenant sees the name of a provider's list, not its numbers.
+
+- **A rule matches numbers on the list, or those not on it**, on top of its own prefix and tags. "Local calls go straight out, the rest need a file number" is two rules: one for the list, then one for any number that asks for a code.
+- **The longest entry wins**, then one with an exact length over one without.
+- **A line can name trunks**, tried in order, and how to send the number. A rule uses them only when it says so, and uses its own trunk when the line names none it may use. Names are matched without regard to case; a tenant's rule reaches only its own trunks and those it is allowed. The page shows names that aren't known.
+- **An empty list, or one that is gone or no longer allowed, passes the rule over**, "not on the list" included. If the database can't be read, the call fails instead of taking a later rule.
+- **Emergency numbers are on no list**, and an emergency route can't have one.
+- Entries are looked up for each call, so a list of 50,000 costs what a short one does and a change applies to the next call.
+
+**From an address.** CallSign fetches it every 15 minutes to every week, with one header if the address needs a key (stored encrypted, never shown, and not sent on to another site by a redirect). Private addresses are blocked unless the server allows them. A list is replaced whole or not at all: if the fetch fails, a line can't be read, the list is empty, or it has lost more than half of its numbers, the numbers from before stay in use and the page says why. A failed fetch is tried again after 15 minutes. A list that really did shrink is taken with "Use the shorter list".
+
+**Forms it reads**, up to 5 MB, 50,000 numbers, and 20 lists each:
+
+```
+number,trunks,send
+236338XXXX,carrier-a;carrier-b,XXXXXXXXXX
+604200XXXX
++44
+```
+
+```json
+{"numbers": [{"number": "236338XXXX", "trunks": ["carrier-a"], "send": "1XXXXXXXXXX"}, "604200XXXX"]}
+```
+
+and dial plan files with lines such as `Pattern_1,236338XXXX,itsp.carrier-a:XXXXXXXXXX`. An `X` is any digit; the X's in `send` stand for the last digits of the number.
+
+Exports carry a tenant's lists with their numbers. A provider's list is matched by name on the other server.
+
+Not built: working out local calling areas in CallSign, and a different list for each caller's location (use tags and a rule for each).
+
 ## Codes (step 4)
 
 A caller without a rule's tag tries the next rule, is refused, or is asked for an account code. The caller hears a prompt, enters the code and `#`, and the call goes out or is refused.
@@ -139,9 +173,9 @@ The answer is a 2xx with at least `valid`, in the first 1 KB:
 | Provider | Tenant admin |
 |---|---|
 | Global rules, their order and restrictions | Their own rules and order |
-| Which trunks and named rules each tenant may pick | Picks among those |
+| Its number lists, and which trunks, named rules and lists each tenant may pick | Picks among those |
 | Whether a tenant may add its own trunks (off by default) | Adds them, once allowed |
-| | Codes, tags, the outside system that checks codes |
+| | Its own number lists, codes, tags, the outside system that checks codes |
 
 ## Steps
 

@@ -762,6 +762,9 @@ func (v *planView) ruleStep(r *models.RoutingRule) planStep {
 	if rt.MatchOn == models.MatchDialled {
 		s.Match += ", as dialled"
 	}
+	if r.List != nil {
+		s.Match += map[bool]string{false: ", on the list ", true: ", not on the list "}[r.List.Not] + r.List.Name
+	}
 	if len(rt.Tags) > 0 && rt.TenantID != nil && !rt.NeedsCode {
 		s.Match += ", from extensions tagged " + strings.Join(rt.Tags, " or ")
 	}
@@ -779,6 +782,9 @@ func (v *planView) ruleStep(r *models.RoutingRule) planStep {
 		s.Does = "Goes out on " + v.trunkNames(r.Gateways)
 	default:
 		s.Does = "Goes out on a trunk"
+	}
+	if l := r.List; r.Via == nil && l != nil && len(l.Trunks) > 0 {
+		s.Does = "Goes out on the trunks its list names, or on " + v.trunkNames(r.Gateways)
 	}
 	if text := codeText(r); text != "" {
 		s.Does += text
@@ -984,7 +990,7 @@ func (v *planView) stepsFor(leg *planLeg, req *XMLCurlRequest, dest *models.Dest
 		routed = true
 		set := v.h.outboundRules(req)
 		usable := v.h.rulesFor(set, req.DestinationNumber)
-		call := req.routeCall()
+		call := req.routeCall().WithLists(v.h.DB)
 		pick, err := models.PickRule(v.h.DB, set.TenantID, v.country, usable, call)
 		refusal = pick.Refusal(err)
 		hit := v.ruleResults(leg, set, pick, call)

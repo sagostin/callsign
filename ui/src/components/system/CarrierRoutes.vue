@@ -19,11 +19,12 @@
         <tr v-for="r in routes" :key="r.id" :class="{ off: !r.enabled }">
           <td class="num">{{ r.order }}</td>
           <td><strong>{{ r.name }}</strong><div v-if="r.description" class="text-muted text-xs">{{ r.description }}</div><div v-if="r.only_picked" class="text-muted text-xs">only when a tenant's rule picks it</div><div v-if="r.needs_code" class="text-muted text-xs">asks for {{ r.any_code ? 'any code, for the call record' : 'an account code' }}{{ r.tags?.length ? ` tagged ${r.tags.join(' or ')}` : '' }}</div></td>
-          <td><code>{{ matchText(r) }}</code><div v-if="r.match_on === 'dialled'" class="text-muted text-xs">as dialled</div></td>
+          <td><code>{{ matchText(r) }}</code><div v-if="r.match_on === 'dialled'" class="text-muted text-xs">as dialled</div><div v-if="r.number_list_id" class="text-muted text-xs">{{ r.not_on_list ? 'not on' : 'on' }} the list {{ listName(r.number_list_id) }}</div></td>
           <td><span class="cls" :class="r.toll_allow">{{ r.toll_allow || '—' }}</span></td>
           <td>
             <span v-if="gatewayName(r.gateway_id)">{{ gatewayName(r.gateway_id) }}</span>
             <span v-else class="warn">No gateway: not used</span>
+            <div v-if="r.list_trunks" class="text-muted text-xs">unless the list names others</div>
             <div v-if="r.gateway_2_id" class="text-muted text-xs">then {{ gatewayName(r.gateway_2_id) || '?' }}</div>
           </td>
           <td class="text-sm">{{ sendsText(r) }}</td>
@@ -67,7 +68,7 @@
             <label><input type="radio" value="pattern" v-model="mode"> Pattern</label>
           </div>
           <div v-if="mode === 'digits'" class="cr-row3">
-            <FormField label="Starts with" for="cr-prefix" :hint="form.match_on === 'dialled' ? 'The first digits typed. Empty: any.' : '+1 for North America, + for anywhere. Empty: short numbers without +.'">
+            <FormField label="Starts with" for="cr-prefix" :hint="form.match_on === 'dialled' ? 'The first digits typed. Empty: any.' : form.number_list_id ? '+1 for North America, + for anywhere. Empty: any number on the list.' : '+1 for North America, + for anywhere. Empty: short numbers without +.'">
               <input id="cr-prefix" v-model="form.digit_prefix" class="input-field code" inputmode="tel" :placeholder="form.match_on === 'dialled' ? '9' : '+1'">
             </FormField>
             <FormField label="Shortest" for="cr-min" hint="Digits, prefix included; the + doesn't count.">
@@ -80,6 +81,8 @@
           <FormField v-else label="Pattern" for="cr-pattern" hint="A regular expression on the dialled number; the first (group) is what gets sent.">
             <input id="cr-pattern" v-model="form.dial_string" class="input-field code" placeholder="^\+(1[2-9]\d{9})$">
           </FormField>
+
+          <ListMatch v-model:list="form.number_list_id" v-model:not="form.not_on_list" v-model:trunks="form.list_trunks" :lists="lists" />
 
           <div class="cr-row2">
             <FormField label="Remove first digits" for="cr-strip" hint="From the number sent; the + counts as one.">
@@ -165,15 +168,18 @@
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, inject } from 'vue'
-import { systemAPI } from '@/services/api'
+import { systemAPI, systemNumberListsAPI } from '@/services/api'
 import FormField from '@/components/forms/FormField.vue'
 import CodeKind from '@/components/forms/CodeKind.vue'
+import ListMatch from '@/components/forms/ListMatch.vue'
 
 const emit = defineEmits(['count'])
 const toast = inject('toast', null)
 const routes = ref([])
 const classes = ref(['local', 'domestic', 'international', 'emergency', 'premium'])
 const gateways = ref([])
+const lists = ref([])
+const listName = (id) => lists.value.find((l) => l.id === id)?.name || '(gone)'
 const loadError = ref('')
 const form = ref(null)
 const mode = ref('digits')
@@ -186,7 +192,8 @@ const asList = (d) => (Array.isArray(d) ? d : Array.isArray(d?.data) ? d.data : 
 async function load() {
   loadError.value = ''
   try {
-    const [r, g] = await Promise.all([systemAPI.listOutboundRoutes(), systemAPI.listGateways()])
+    const [r, g, l] = await Promise.all([systemAPI.listOutboundRoutes(), systemAPI.listGateways(), systemNumberListsAPI.list()])
+    lists.value = (l.data || []).map((x) => ({ id: x.id, name: x.name, enabled: x.entries > 0, names_trunks: x.trunk_names?.length > 0 }))
     routes.value = asList(r.data ?? r)
     emit('count', routes.value.length)
     if (Array.isArray(r.data?.classes ?? r.classes)) classes.value = r.data?.classes ?? r.classes
@@ -242,18 +249,20 @@ function openNew() {
   mode.value = 'digits'
   const next = routes.value.reduce((m, r) => Math.max(m, r.order || 0), 0) + 10
   form.value = { name: '', description: '', match_on: 'e164', digit_prefix: '+1', digit_min: 11, digit_max: 11, dial_string: '', strip_digits: 0,
-    prepend_digits: '', gateway_id: gateways.value[0]?.id || 0, gateway_2_id: 0, toll_allow: '', order: next, enabled: true, only_picked: false, needs_code: false, any_code: false, code_min: 0, code_max: 0, tagsText: '' }
+    prepend_digits: '', gateway_id: gateways.value[0]?.id || 0, gateway_2_id: 0, toll_allow: '', order: next, enabled: true, only_picked: false, needs_code: false, any_code: false, code_min: 0, code_max: 0, tagsText: '',
+    number_list_id: 0, not_on_list: false, list_trunks: false }
 }
 function openEdit(r) {
   formError.value = ''
   mode.value = r.dial_string ? 'pattern' : 'digits'
-  form.value = { ...r, match_on: r.match_on || 'e164', gateway_2_id: r.gateway_2_id || 0, needs_code: !!r.needs_code, tagsText: (r.tags || []).join(', ') }
+  form.value = { ...r, match_on: r.match_on || 'e164', gateway_2_id: r.gateway_2_id || 0, needs_code: !!r.needs_code, number_list_id: r.number_list_id || 0, tagsText: (r.tags || []).join(', ') }
 }
 const payload = (f) => ({
   name: f.name, description: f.description, match_on: f.match_on || 'e164', digit_prefix: mode.value === 'digits' ? f.digit_prefix : '',
   digit_min: Number(f.digit_min) || 0, digit_max: Number(f.digit_max) || 0, dial_string: mode.value === 'pattern' ? f.dial_string : '',
   strip_digits: Number(f.strip_digits) || 0, prepend_digits: f.prepend_digits, gateway_id: Number(f.gateway_id) || 0,
   gateway_2_id: Number(f.gateway_2_id) || null, toll_allow: f.toll_allow, order: Number(f.order) || 0, enabled: !!f.enabled, only_picked: !!f.only_picked,
+  number_list_id: f.number_list_id || null, not_on_list: !!f.not_on_list, list_trunks: !!f.list_trunks,
   needs_code: !!f.needs_code, any_code: !!f.any_code, code_min: Number(f.code_min) || 0, code_max: Number(f.code_max) || 0, tags: (f.tagsText ?? (f.tags || []).join(',')).split(',').map((t) => t.trim()).filter(Boolean),
 })
 
@@ -262,6 +271,7 @@ async function save() {
   saving.value = true
   try {
     const f = form.value
+    if (f.number_list_id < 0) throw new Error('Pick a number list')
     if (f.id) await systemAPI.updateOutboundRoute(f.id, payload(f))
     else await systemAPI.createOutboundRoute(payload(f))
     form.value = null

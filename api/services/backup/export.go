@@ -90,6 +90,7 @@ var exportChildren = []struct {
 	{"extension_settings", "extension_uuid IN (SELECT uuid FROM extensions WHERE tenant_id = ?)", false},
 	{"chat_queue_agents", "queue_id IN (SELECT id FROM chat_queues WHERE tenant_id = ?)", false},
 	{"chat_room_members", "room_id IN (SELECT id FROM chat_rooms WHERE tenant_id = ?)", false},
+	{"number_list_entries", "list_id IN (SELECT id FROM number_lists WHERE tenant_id = ?)", false},
 	{"device_lines", "device_id IN (SELECT id FROM devices WHERE tenant_id = ?)", false},
 	{"setting_values", "(scope = 'tenant' AND scope_id = ?) OR (scope = 'extension' AND scope_id IN (SELECT id FROM extensions WHERE tenant_id = ?))", false},
 	{"module_states", "scope = 'tenant' AND scope_id = ?", false},

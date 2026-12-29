@@ -692,6 +692,18 @@ export const routingRulesAPI = {
     test: (data) => api.post('/routing-rules/test', data),
 }
 
+// Lists of numbers that routing rules match. Fetching one can take 30 s.
+const numberLists = (base) => ({
+    list: () => api.get(base),
+    create: (data) => api.post(base, data, { timeout: 60000 }),
+    update: (id, data) => api.put(`${base}/${id}`, data, { timeout: 60000 }),
+    delete: (id) => api.delete(`${base}/${id}`),
+    numbers: (id, q) => api.get(`${base}/${id}/numbers`, { params: q ? { q } : {} }),
+    refresh: (id, accept) => api.post(`${base}/${id}/refresh`, { accept }, { timeout: 60000 }),
+})
+export const numberListsAPI = numberLists('/number-lists')
+export const systemNumberListsAPI = numberLists('/system/number-lists')
+
 export const accountCodesAPI = {
     list: () => api.get('/account-codes'),
     create: (data) => api.post('/account-codes', data),

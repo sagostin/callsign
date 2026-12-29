@@ -26,6 +26,7 @@
               </td>
               <td><strong>{{ r.name }}</strong><span v-if="r.description" class="sub">{{ r.description }}</span></td>
               <td><code>{{ matchText(r) }}</code><span class="sub">{{ r.match_on === 'dialled' ? 'as dialled' : 'international format' }}</span>
+                <span v-if="r.number_list_id != null" class="sub">{{ r.not_on_list ? 'Not on' : 'On' }} the list {{ nameOf(lists, r.number_list_id) || '(unavailable)' }}</span>
                 <span v-if="r.tags?.length" class="sub">From {{ r.tags.join(' or ') }}{{ r.needs_code ? (r.any_code ? '; others enter any code, for the call record' : '; others enter a code with the tag') : r.others_refused ? '; others refused' : '' }}</span>
                 <span v-else-if="r.needs_code" class="sub">Everyone enters {{ r.any_code ? 'any code, for the call record' : 'an account code' }}</span>
                 <span v-if="r.time_condition_id" class="sub">{{ r.outside_hours ? 'Outside' : 'During' }} {{ nameOf(schedules, r.time_condition_id) || 'a deleted time condition' }}</span>
@@ -119,6 +120,8 @@
             <FormField v-else label="Pattern" for="rr-pattern" hint="A regular expression. The first (group) is what gets sent.">
               <input id="rr-pattern" v-model="form.dial_string" class="input-field code" placeholder="^7(\d{3})$">
             </FormField>
+
+            <ListMatch v-model:list="form.number_list_id" v-model:not="form.not_on_list" v-model:trunks="form.list_trunks" :lists="lists" :can-pick-trunks="form.action === 'trunk'" />
 
             <FormField label="Only for extensions tagged" for="rr-tags" optional :hint="tagHint">
               <input id="rr-tags" v-model="form.tagsText" class="input-field" list="rr-tag-list" autocomplete="off" spellcheck="false" placeholder="sales, reception">
@@ -235,6 +238,7 @@ import { ref, computed, inject, nextTick, onMounted, onBeforeUnmount } from 'vue
 import { Plus as PlusIcon, ChevronUp, ChevronDown } from 'lucide-vue-next'
 import FormField from '@/components/forms/FormField.vue'
 import CodeKind from '@/components/forms/CodeKind.vue'
+import ListMatch from '@/components/forms/ListMatch.vue'
 import DestinationPicker from '@/components/common/DestinationPicker.vue'
 import { routingRulesAPI } from '@/services/api'
 
@@ -246,6 +250,7 @@ const classes = ref([])
 const tags = ref([])
 const schedules = ref([])
 const numbers = ref([])
+const lists = ref([])
 const INSIDE = ['extension', 'ring_group', 'queue', 'ivr', 'time_condition', 'call_flow', 'conference', 'bridge', 'voicemail', 'fax_box']
 const tagList = (text) => (text || '').split(',').map((t) => t.trim()).filter(Boolean)
 const loading = ref(true)
@@ -263,6 +268,7 @@ const load = async () => {
     tags.value = res._meta?.tags || []
     schedules.value = res._meta?.schedules || []
     numbers.value = res._meta?.numbers || []
+    lists.value = (res._meta?.lists || []).map((l) => ({ ...l, owned: !!l.owned }))
     loadError.value = ''
   } catch (e) {
     loadError.value = e.message || "The routing rules couldn't be loaded."
@@ -282,6 +288,7 @@ const thenText = (r) => {
   if (r.action === 'inside') return `Send to ${r.destination}`
   if (r.action === 'global') return `Provider's route ${nameOf(globals.value, r.global_route_id) || '(unavailable)'}`
   const spare = r.gateway_2_id ? `, then ${nameOf(trunks.value, r.gateway_2_id) || '(unavailable)'}` : ''
+  if (r.list_trunks) return `The list's trunks, or ${nameOf(trunks.value, r.gateway_id) || '(unavailable)'}${spare}`
   return `Trunk ${nameOf(trunks.value, r.gateway_id) || '(unavailable)'}${spare}`
 }
 const changeText = (r) => [r.strip_digits ? `remove ${r.strip_digits}` : '', r.prepend_digits ? `add ${r.prepend_digits}` : ''].filter(Boolean).join(', ')
@@ -358,11 +365,11 @@ const openNew = () => open({
   action: trunks.value.length ? 'trunk' : globals.value.length ? 'global' : 'refuse',
   gateway_id: trunks.value.length === 1 ? trunks.value[0].id : 0, gateway_2_id: 0, global_route_id: 0,
   strip_digits: 0, prepend_digits: '', toll_allow: '', enabled: true,
-  tagsText: '', others_refused: false, time_condition_id: 0, caller_id_number: '', caller_id_name: '', dest_type: '', dest_target: '',
+  tagsText: '', others_refused: false, time_condition_id: 0, caller_id_number: '', caller_id_name: '', dest_type: '', dest_target: '', number_list_id: 0, not_on_list: false, list_trunks: false,
 })
 const openEdit = (r) => open({
   ...r, match_on: r.match_on || 'e164', action: r.action || 'trunk', gateway_2_id: r.gateway_2_id || 0, global_route_id: r.global_route_id || 0,
-  tagsText: (r.tags || []).join(', '), time_condition_id: r.time_condition_id || 0,
+  tagsText: (r.tags || []).join(', '), time_condition_id: r.time_condition_id || 0, number_list_id: r.number_list_id === 0 ? -1 : r.number_list_id || 0, // 0: the list is gone
 })
 const close = () => { if (!saving.value) form.value = null }
 const onKey = (e) => { if (e.key === 'Escape' && form.value) close() }
@@ -383,8 +390,10 @@ const save = async () => {
       tags: tagList(f.tagsText), others_refused: others.value === 'refused', needs_code: others.value === 'code' && asksCode.value,
       any_code: !!f.any_code, code_min: Number(f.code_min) || 0, code_max: Number(f.code_max) || 0,
       time_condition_id: when.value === 'always' ? null : Number(f.time_condition_id) || null, outside_hours: when.value === 'outside',
+      number_list_id: f.number_list_id || null, not_on_list: !!f.not_on_list, list_trunks: !!f.list_trunks,
       caller_id_number: f.caller_id_number, caller_id_name: f.caller_id_name, dest_type: f.dest_type, dest_target: String(f.dest_target || ''),
     }
+    if (f.number_list_id < 0) throw new Error('Pick a number list')
     if (when.value !== 'always' && !data.time_condition_id) throw new Error('Pick a time condition')
     if (!digits && !f.dial_string.trim()) throw new Error('Enter a pattern')
     if (f.id) await routingRulesAPI.update(f.id, data)
@@ -430,6 +439,7 @@ const resultLines = computed(() => {
   if (r.outcome === 'code') out.push(`${r.reason}.`)
   if (r.outcome === 'sent' || r.outcome === 'code') {
     out.push(`${r.global ? "Your provider's route" : 'Your rule'} ${r.rule} takes it${r.via ? `, through your provider's route ${r.via}` : ''}, and sends ${r.sent}${r.trunks?.length ? ` on ${r.trunks.join(', then ')}` : ''}.`)
+    if (r.list) out.push(`It ${r.off_list ? "isn't" : 'is'} on the list ${r.list}.`)
     if (r.caller_id) out.push(`It shows ${r.caller_id}.`)
   } else if (r.outcome === 'inside' && r.rule) {
     out.push(`Your rule ${r.rule} sends it to ${r.reason}.`)

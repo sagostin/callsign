@@ -137,7 +137,7 @@ func spareTrunks(country Country, first []Gateway, later []RoutingRule, sent str
 		if later[i].notFor(call) != "" {
 			continue
 		}
-		if _, s, ok := later[i].takes(country, sent, sent); !ok || s != sent {
+		if t, ok := later[i].takes(country, sent, sent, nil); !ok || t.sent != sent {
 			continue
 		}
 		for _, g := range later[i].Gateways {

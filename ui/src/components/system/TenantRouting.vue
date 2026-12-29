@@ -27,6 +27,14 @@
           <span>{{ r.name }}<span class="text-muted">{{ r.only_picked ? ' (only when picked)' : '' }}{{ r.enabled ? '' : ' (off)' }}</span></span>
         </label>
       </fieldset>
+      <fieldset v-if="lists.length">
+        <legend>Number lists</legend>
+        <p class="text-muted text-sm">The tenant's rules can match numbers on a list of yours. It sees the list's name, not the numbers.</p>
+        <label v-for="l in lists" :key="l.id" class="tr-check">
+          <input v-model="picked.lists" type="checkbox" :value="l.id" :disabled="saving" @change="save" />
+          <span>{{ l.name }}<span class="text-muted">{{ l.enabled ? '' : ' (empty)' }}</span></span>
+        </label>
+      </fieldset>
       <p v-if="saveError" class="tr-error" role="alert">{{ saveError }}</p>
     </template>
   </div>
@@ -40,8 +48,9 @@ const props = defineProps({ tenantId: { type: [String, Number], required: true }
 const toast = inject('toast', null)
 const trunks = ref([])
 const routes = ref([])
+const lists = ref([])
 const rules = ref(0)
-const picked = ref({ trunks: [], routes: [] })
+const picked = ref({ trunks: [], routes: [], lists: [] })
 const loading = ref(true)
 const loadError = ref('')
 const saving = ref(false)
@@ -51,9 +60,10 @@ const show = (res) => {
   const d = res.data
   trunks.value = d.trunks || []
   routes.value = d.global_routes || []
+  lists.value = d.lists || []
   rules.value = d.rules || 0
   const ids = (list) => list.filter((x) => x.allowed).map((x) => x.id)
-  picked.value = { trunks: ids(trunks.value), routes: ids(routes.value) }
+  picked.value = { trunks: ids(trunks.value), routes: ids(routes.value), lists: ids(lists.value) }
 }
 const load = async () => {
   try {
@@ -75,6 +85,7 @@ const save = async () => {
     show(await systemAPI.setTenantRouting(props.tenantId, {
       trunks: picked.value.trunks.filter((id) => !owned.has(id)),
       global_routes: picked.value.routes,
+      lists: picked.value.lists,
     }))
     toast?.success('Call routing saved')
   } catch (e) {

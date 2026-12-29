@@ -57,19 +57,33 @@ const (
 )
 
 // RoutingGrant lets a tenant's rules use one of the provider's trunks, or
-// one of its global rules. Tenants have none until the provider adds them.
+// one of its global rules or number lists. Tenants have none until the provider adds them.
 type RoutingGrant struct {
 	ID        uint      `json:"id" gorm:"primaryKey"`
 	CreatedAt time.Time `json:"created_at"`
 	TenantID  uint      `json:"tenant_id" gorm:"uniqueIndex:idx_routing_grant;not null"`
-	Kind      string    `json:"kind" gorm:"uniqueIndex:idx_routing_grant;size:16;not null"` // GrantTrunk, GrantRule
+	Kind      string    `json:"kind" gorm:"uniqueIndex:idx_routing_grant;size:16;not null"` // GrantTrunk, GrantRule, GrantList
 	TargetID  uint      `json:"target_id" gorm:"uniqueIndex:idx_routing_grant;not null"`
 }
 
 const (
 	GrantTrunk = "trunk"
 	GrantRule  = "rule"
+	GrantList  = "list"
 )
+
+// ListGrants are the provider's number lists a tenant's rules may use.
+func ListGrants(db *gorm.DB, tenantID uint) (map[uint]bool, error) {
+	var ids []uint
+	if err := db.Model(&RoutingGrant{}).Where("tenant_id = ? AND kind = ?", tenantID, GrantList).Pluck("target_id", &ids).Error; err != nil {
+		return nil, fmt.Errorf("load routing grants: %w", err)
+	}
+	lists := map[uint]bool{}
+	for _, id := range ids {
+		lists[id] = true
+	}
+	return lists, nil
+}
 
 // RoutingGrants are the trunks and global rules a tenant's rules may use.
 func RoutingGrants(db *gorm.DB, tenantID uint) (trunks, rules map[uint]bool, err error) {
@@ -100,6 +114,9 @@ type RoutingRule struct {
 	Hours    *RuleHours         `json:"hours,omitempty"`
 	Inside   *DestinationAction `json:"inside,omitempty"`
 	CallerID CallerID           `json:"caller_id"`
+	// List is the rule's number list, and ViaList the global rule's.
+	List    *RuleList `json:"list,omitempty"`
+	ViaList *RuleList `json:"via_list,omitempty"`
 	// Problem is why the rule can't be used now, "" when it can.
 	Problem string `json:"problem,omitempty"`
 	// Emergency is set for an emergency route (emergency_routes.go).
@@ -172,6 +189,21 @@ func AllRoutingRules(db *gorm.DB, tenantID uint) ([]RoutingRule, error) {
 		}
 	}
 
+	var lists map[uint]bool // the provider's that the tenant may use
+	for i := range routes {
+		if routes[i].TenantID != nil && routes[i].NumberListID != nil {
+			var err error
+			if lists, err = ListGrants(db, tenantID); err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
+	find := &ruleLists{db: db, byID: map[uint]*NumberList{}, trunk: byID}
+	mayList := func(id uint) bool { return lists[id] }
+	mine := func(id uint) bool { return trunks[id] || byID[id].TenantID != nil }
+	providers := func(id uint) bool { return byID[id].TenantID == nil }
+
 	rules := emergencyRules(db, tenantID, byID)
 	for i := range routes {
 		rule := RoutingRule{Route: routes[i]}
@@ -196,7 +228,17 @@ func AllRoutingRules(db *gorm.DB, tenantID uint) ([]RoutingRule, error) {
 				rule.Gateways, rule.Problem = trunksOf(via, anyTrunk)
 			}
 		default:
-			rule.Gateways, rule.Problem = trunksOf(&routes[i], func(id uint) bool { return trunks[id] || byID[id].TenantID != nil })
+			rule.Gateways, rule.Problem = trunksOf(&routes[i], mine)
+		}
+		if rule.Problem == "" {
+			may := mine
+			if routes[i].TenantID == nil {
+				may = providers
+			}
+			rule.List, rule.Problem = find.of(&routes[i], may, mayList)
+		}
+		if rule.Via != nil && rule.Problem == "" {
+			rule.ViaList, rule.Problem = find.of(rule.Via, providers, mayList)
 		}
 		if routes[i].TenantID != nil && rule.Problem == "" {
 			rule.loadConditions(db, tenantID)
@@ -244,63 +286,95 @@ type RouteCall struct {
 	Location uint
 	// Code is the account code the caller entered (CodeOfPass).
 	Code *AccountCode
+
+	lists *listLookup // WithLists
 }
 
 var errEmergencyInstead = errors.New("the number dialled is an emergency number behind a prefix")
 
-// takes reports whether the rule matches a call. asked is the number the
-// rule makes of it, sent is what its trunk is given: the same, unless a
-// tenant's rule goes through a global one.
-func (rule *RoutingRule) takes(country Country, number, dialled string) (asked, sent string, ok bool) {
+// taken is what a rule does with a call it matches.
+type taken struct {
+	// asked is the number the rule makes of the one called, sent what its
+	// trunk is given: the same, unless a tenant's rule goes through a
+	// global one, or a number list says how to send it.
+	asked, sent string
+	gateways    []Gateway // from the number list, nil for the rule's own
+	offList     string    // why the number list left the call out
+}
+
+// takes reports whether the rule matches a call.
+func (rule *RoutingRule) takes(country Country, number, dialled string, lists *listLookup) (t taken, ok bool) {
 	r := &rule.Route
 	emergency := IsEmergencyNumber(number)
 	if rule.Emergency != nil {
 		n := strings.TrimPrefix(number, "+")
-		return n, n, emergency
+		return taken{asked: n, sent: n}, emergency
 	}
 	if emergency && r.TenantID != nil {
-		return "", "", false // emergency calls take the provider's rules
+		return t, false // emergency calls take the provider's rules
 	}
 	subject := number
 	if r.MatchOn == MatchDialled {
 		subject = dialled
 	}
-	if asked, ok = r.Send(subject); !ok {
-		return "", "", false
+	asked, ok := r.Send(subject)
+	if !ok {
+		return t, false
+	}
+	called := number
+	if r.MatchOn == MatchDialled {
+		called = country.ToE164(strings.TrimPrefix(asked, r.PrependDigits))
+	}
+	entry, ok := rule.List.allows(lists, called, emergency)
+	if !ok {
+		return taken{offList: rule.List.why()}, false
 	}
 	if r.TenantID != nil && (r.Action == RouteRefuse || r.Action == RouteInside) {
-		return "", "", true
+		return t, true
 	}
-	sent = asked
+	sent, listed := asked, rule.List
 	if rule.Via != nil {
 		if subject = asked; rule.Via.MatchOn != MatchDialled {
 			subject = country.ToE164(asked)
 		}
 		if sent, ok = rule.Via.Send(subject); !ok {
-			return "", "", false
+			return t, false
+		}
+		if called = subject; rule.Via.MatchOn == MatchDialled {
+			called = country.ToE164(strings.TrimPrefix(sent, rule.Via.PrependDigits))
+		}
+		if entry, ok = rule.ViaList.allows(lists, called, emergency); !ok {
+			return taken{offList: rule.ViaList.why()}, false
+		}
+		listed = rule.ViaList
+	}
+	if t.gateways = listed.trunksOf(entry); t.gateways != nil {
+		if s := sendAs(country, entry.Send, called); s != "" {
+			sent = s
 		}
 	}
 	if !sendableRE.MatchString(sent) {
-		return "", "", false
+		return taken{}, false
 	}
 	// 911 isn't 9 for an outside line and then 11.
 	if emergency && r.MatchOn == MatchDialled && !IsEmergencyNumber(strings.TrimPrefix(asked, r.PrependDigits)) {
-		return "", "", false
+		return taken{}, false
 	}
-	return asked, sent, true
+	t.asked, t.sent = asked, sent
+	return t, true
 }
 
 // matchRule finds the first rule that takes a call.
-func matchRule(country Country, rules []RoutingRule, number, dialled string, call RouteCall) (rule *RoutingRule, asked, sent string) {
+func matchRule(country Country, rules []RoutingRule, number, dialled string, call RouteCall) (*RoutingRule, taken) {
 	for i := range rules {
 		if rules[i].notFor(call) != "" {
 			continue
 		}
-		if asked, sent, ok := rules[i].takes(country, number, dialled); ok {
-			return &rules[i], asked, sent
+		if t, ok := rules[i].takes(country, number, dialled, call.lists); ok {
+			return &rules[i], t
 		}
 	}
-	return nil, "", ""
+	return nil, taken{}
 }
 
 // sendableRE is what may go into a dial string: a rule's own pattern may
@@ -331,7 +405,12 @@ func PickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, 
 		return pick, err
 	}
 
-	rule, asked, sent := matchRule(country, rules, pick.Number, dialled, call)
+	call = call.WithLists(db)
+	rule, found := matchRule(country, rules, pick.Number, dialled, call)
+	if call.lists.err != nil && !pick.Emergency {
+		return pick, call.lists.err // a later rule may be wrong for it
+	}
+	asked := found.asked
 	if rule == nil {
 		return pick, ErrNoRoute
 	}
@@ -412,11 +491,14 @@ func PickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, 
 			route.TollAllow = rule.Via.TollAllow // what the call is billed as
 		}
 	}
-	pick.Route, pick.Sent, pick.Gateways, pick.CallerID = route, sent, rule.Gateways, rule.CallerID
+	pick.Route, pick.Sent, pick.Gateways, pick.CallerID = route, found.sent, rule.Gateways, rule.CallerID
+	if found.gateways != nil {
+		pick.Gateways = found.gateways
+	}
 	if rule.Emergency != nil {
 		for i := range rules {
 			if &rules[i] == rule {
-				pick.Gateways = spareTrunks(country, rule.Gateways, rules[i+1:], sent, call)
+				pick.Gateways = spareTrunks(country, rule.Gateways, rules[i+1:], pick.Sent, call)
 			}
 		}
 	}
