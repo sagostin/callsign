@@ -195,9 +195,9 @@ func TestOutboundRouteRecording(t *testing.T) {
 	gw := models.Gateway{GatewayName: "carrier", Enabled: true}
 	h.DB.Create(&gw)
 	h.DB.Create(&models.DefaultOutboundRoute{Name: "us", GatewayID: gw.ID, DigitMin: 10, DigitMax: 11, Enabled: true})
-	req := &XMLCurlRequest{Context: "a.test"}
+	req := &XMLCurlRequest{Context: "a.test", DestinationNumber: "5550100123"}
 
-	xml := h.buildOutboundRouteDialplans(req)
+	xml := h.buildOutboundRoute(req)
 	if !strings.Contains(xml, `field="${record_outbound}"`) ||
 		!strings.Contains(xml, "execute_on_answer=record_session ${record_path}") ||
 		strings.Contains(xml, `application="record_session"`) {
@@ -208,7 +208,7 @@ func TestOutboundRouteRecording(t *testing.T) {
 	}
 	off := false
 	models.SetTenantModule(h.DB, tenant.ID, models.ModuleRecording, &off)
-	if strings.Contains(h.buildOutboundRouteDialplans(req), "record") {
+	if strings.Contains(h.buildOutboundRoute(req), "record") {
 		t.Fatal("no recording actions while the module is off")
 	}
 }
@@ -426,7 +426,7 @@ func TestHiddenNumberStaysOutOfFrom(t *testing.T) {
 	h.DB.Create(&from)
 	h.DB.Create(&plain)
 	h.DB.Create(&models.DefaultOutboundRoute{Name: "us", GatewayID: from.ID, Gateway2ID: &plain.ID, DigitMin: 10, DigitMax: 11, Enabled: true})
-	xml := h.buildOutboundRouteDialplans(&XMLCurlRequest{Context: "a.test"})
+	xml := h.buildOutboundRoute(&XMLCurlRequest{Context: "a.test", DestinationNumber: "5550100123"})
 	_, bridge, _ := strings.Cut(xml, `application="bridge" data="`)
 	first, second, ok := strings.Cut(strings.SplitN(bridge, `"/>`, 2)[0], "|")
 	const hide = "sip_invite_from_uri=${callsign_hidden_from}]sofia/gateway/infrom/"

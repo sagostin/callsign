@@ -323,7 +323,11 @@ func (s *Service) bridgeOut(conn *esl.Call, ev *eventsocket.Event) {
 		// Fax is off: the call goes out as an ordinary call would.
 		models.LogCallStep(db, tenant.ID, callUUID, models.StepRoute, "Fax is turned off", "sent as a voice call")
 	}
-	p, err := models.PickOutboundRoute(db, tenant.ID, dest, ev.Get("Variable_toll_allow"))
+	p, err := models.PickRoute(db, tenant.ID, models.RouteCall{
+		Number:    dest,
+		Dialled:   models.DialledNumber(dest, ev.Get("Variable_"+models.DialledVar), ev.Get("Variable_"+models.DialledAsVar)),
+		TollAllow: ev.Get("Variable_toll_allow"),
+	})
 	switch {
 	case errors.Is(err, models.ErrNumberBlocked):
 		models.CountCallBlock(db, tenant.ID, p.Block.ID, time.Now())

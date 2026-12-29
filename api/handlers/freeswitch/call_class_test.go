@@ -18,8 +18,10 @@ func TestOutboundRoutesCheckCallClass(t *testing.T) {
 	h.DB.Create(&models.DefaultOutboundRoute{Name: "e911", GatewayID: gw.ID, DigitPrefix: "911", DigitMin: 3, DigitMax: 3, TollAllow: "emergency", Enabled: true})
 	req := &XMLCurlRequest{Context: "a.test"}
 
-	xml := h.buildOutboundRouteDialplans(req)
-	prem := xml[strings.Index(xml, `name="outbound_premium"`):strings.Index(xml, `name="outbound_intl"`)]
+	to := func(number string) string {
+		return h.buildOutboundRoute(&XMLCurlRequest{Context: "a.test", DestinationNumber: number})
+	}
+	prem := to("+19005550100")
 	if !strings.Contains(prem, `field="${toll_allow}"`) || !strings.Contains(prem, `data="OUTGOING_CALL_BARRED"`) {
 		t.Fatalf("premium route must check toll_allow:\n%s", prem)
 	}
@@ -31,14 +33,15 @@ func TestOutboundRoutesCheckCallClass(t *testing.T) {
 	}
 	// International is decided by the number and the tenant's country (the
 	// guard), not by the route, which serves tenants in every country.
-	if intl := xml[strings.Index(xml, `name="outbound_intl"`):strings.Index(xml, `name="outbound_e911"`)]; strings.Contains(intl, "international") || !strings.Contains(intl, `expression="^(?!none$)"`) {
+	if intl := to("+442071234567"); strings.Contains(intl, "international") || !strings.Contains(intl, `expression="^(?!none$)"`) {
 		t.Fatalf("international route must only bar outbound-off callers (the guard decides the rest):\n%s", intl)
 	}
-	// Only the first matching route is tried.
-	if strings.Count(xml, `application="hangup" data="${originate_disposition}"`) != strings.Count(xml, `application="bridge"`) {
-		t.Fatal("every route must end the call after its bridge")
+	// Only the first matching route is tried, and it ends the call.
+	if strings.Count(prem, `application="bridge"`) != 1 || strings.Contains(prem, "outbound_intl") ||
+		strings.Index(prem, `application="hangup" data="${originate_disposition}"`) < strings.Index(prem, `application="bridge"`) {
+		t.Fatalf("one route, ending the call after its bridge:\n%s", prem)
 	}
-	if e := xml[strings.Index(xml, `name="outbound_e911"`):]; strings.Contains(e, "toll_allow") {
+	if e := to("911"); strings.Contains(e, "toll_allow") {
 		t.Fatalf("emergency route must not be restricted:\n%s", e)
 	}
 

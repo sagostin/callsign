@@ -321,6 +321,9 @@ type DefaultOutboundRoute struct {
 	Name        string `json:"name" gorm:"not null"`
 	Description string `json:"description"`
 
+	// MatchOn is what the pattern below is compared with: the number in
+	// international format (MatchE164, or empty) or as dialled (MatchDialled).
+	MatchOn     string `json:"match_on" gorm:"size:16"`
 	DigitPrefix string `json:"digit_prefix"`
 	DigitMin    int    `json:"digit_min" gorm:"default:7"`
 	DigitMax    int    `json:"digit_max" gorm:"default:15"`

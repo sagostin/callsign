@@ -69,9 +69,6 @@ func TestLinesNeverStopEmergencyCalls(t *testing.T) {
 	if got := LineVars(db, 1, true); !strings.Contains(got, "callsign_lines 1 -1 ") {
 		t.Error(got)
 	}
-	if got := LineVarsFrom(1); SafeExpansion(got) != got {
-		t.Error("the limit variable would not be filled in:", got)
-	}
 	in := func(want string) {
 		t.Helper()
 		if got := InboundLineLimit(db, 1, now); !strings.HasPrefix(got, "hash callsign_lines 1 "+want+" ") {

@@ -43,7 +43,10 @@ func (h *FSHandler) handleDialplan(req *XMLCurlRequest) string {
 	// Check cache
 	if cached, ok := h.Cache.Get(cacheKey); ok {
 		log.Debugf("Dialplan cache hit for context=%s", context)
-		return cached
+		if mode == "single" {
+			return cached
+		}
+		return h.withRoute(req, cached)
 	}
 
 	var xml string
@@ -56,8 +59,10 @@ func (h *FSHandler) handleDialplan(req *XMLCurlRequest) string {
 	if xml != "" {
 		h.Cache.Set(cacheKey, xml, CacheTTL.Dialplan)
 	}
-
-	return xml
+	if mode == "single" {
+		return xml
+	}
+	return h.withRoute(req, xml)
 }
 
 // buildSingleDialplan routes an inbound call to one of the tenants' numbers.
@@ -290,9 +295,10 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 		}
 
 		// 2f. Add outbound routes (gateway routing for PSTN calls)
-		outboundXML := h.buildOutboundRouteDialplans(req)
-		if outboundXML != "" {
-			b.WriteString(outboundXML)
+		// The context is the same for every call and cached; the rule a call
+		// takes is decided for each one and goes here (withRoute).
+		b.WriteString(routeMark + "\n")
+		if len(h.outboundRules(req).Rules) > 0 {
 			hasContent = true
 		}
 
@@ -1358,153 +1364,6 @@ func (h *FSHandler) buildIVRDialplans(req *XMLCurlRequest) string {
 	return b.String()
 }
 
-// buildOutboundRouteDialplans generates dialplan entries for outbound calls via gateways
-func (h *FSHandler) buildOutboundRouteDialplans(req *XMLCurlRequest) string {
-	var routes []models.DefaultOutboundRoute
-	h.DB.Where("enabled = ?", true).Order("\"order\" ASC").Find(&routes)
-
-	if len(routes) == 0 {
-		return ""
-	}
-
-	// Build a map of gateways by ID
-	var gateways []models.Gateway
-	h.DB.Where("enabled = ?", true).Find(&gateways)
-	gatewayMap := make(map[uint]*models.Gateway)
-	for i := range gateways {
-		gatewayMap[gateways[i].ID] = &gateways[i]
-	}
-
-	// Extensions with record_outbound are recorded here: these calls are
-	// bridged by this XML and never reach call control. The CDR adds the
-	// recording row afterwards (see completeCallRecordings).
-	domain := req.Context
-	if domain == "default" || domain == "" {
-		domain = req.Domain
-	}
-	recordOn := false
-	var tenant models.Tenant
-	if h.DB.Select("id", "domain").Where("domain = ?", domain).First(&tenant).Error == nil {
-		recordOn = models.CanRecord(h.DB, tenant.ID)
-	}
-
-	faxLineStep := faxLineCondition(domain)
-	var b strings.Builder
-	b.WriteString(`      <!-- Outbound Routes -->`)
-	b.WriteString("\n")
-
-	for _, route := range routes {
-		gw := gatewayMap[route.GatewayID]
-		if gw == nil {
-			continue // No gateway assigned, skip
-		}
-
-		// The same pattern call control matches with (route.Send).
-		pattern := route.Pattern()
-
-		b.WriteString(fmt.Sprintf(`      <extension name="outbound_%s" continue="true">`, xmlEscape(route.Name)))
-		b.WriteString("\n")
-		// Call classes: a caller whose toll_allow lacks this route's class
-		// is refused. The directory sets toll_allow from the extension's
-		// permissions; routes that reach an emergency number are open.
-		emergency := models.RouteIsEmergency(pattern)
-		if re := models.TollAllowCondition(route.TollAllow, emergency); re != "" {
-			b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="%s"/>`, xmlEscape(pattern)) + "\n")
-			b.WriteString(fmt.Sprintf(`        <condition field="${toll_allow}" expression="%s">`, xmlEscape(re)) + "\n")
-			b.WriteString(`          <anti-action application="hangup" data="OUTGOING_CALL_BARRED"/>` + "\n")
-			b.WriteString(`        </condition>` + "\n")
-		}
-		b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="%s">`, xmlEscape(pattern)))
-		b.WriteString("\n")
-
-		// Set outbound caller ID and variables
-		b.WriteString(`          <action application="set" data="hangup_after_bridge=true"/>`)
-		b.WriteString("\n")
-		b.WriteString(`          <action application="set" data="continue_on_fail=true"/>`)
-		b.WriteString("\n")
-
-		// Each leg to the carrier takes one of the tenant's lines.
-		lines := func(leg string) string { return leg }
-		if tenant.ID != 0 {
-			vars := models.LineVars(h.DB, tenant.ID, false)
-			if emergency {
-				vars = models.LineVarsFrom(tenant.ID)
-			}
-			lines = func(leg string) string { return models.WithLegVars(vars, leg) }
-		}
-
-		// $1 is the dialled number less the route's Strip Digits.
-		dialDest := "$1"
-		if route.PrependDigits != "" {
-			dialDest = route.PrependDigits + dialDest
-		}
-
-		bridgeStr := lines(gw.DialString(dialDest))
-
-		// Add failover gateway if configured
-		if route.Gateway2ID != nil {
-			gw2 := gatewayMap[*route.Gateway2ID]
-			if gw2 != nil {
-				bridgeStr += "|" + lines(gw2.DialString(dialDest))
-			}
-		}
-
-		if recordOn {
-			// Close the route condition, record when the caller's extension
-			// asks for it, then bridge under the same number match.
-			b.WriteString(`        </condition>` + "\n")
-			b.WriteString(`        <condition field="${record_outbound}" expression="^true$" break="never">` + "\n")
-			recPath := models.CallRecordingsRoot + "/" + tenant.Domain + "/${strftime(%Y/%m/%d)}/${uuid}.wav"
-			// Starts when the far end answers; record_session now would
-			// pre-answer the phone.
-			for _, a := range []string{"RECORD_STEREO=true", "record_path=" + recPath,
-				"execute_on_answer=record_session ${record_path}"} {
-				b.WriteString(fmt.Sprintf(`          <action application="set" data="%s"/>`, xmlEscape(a)) + "\n")
-			}
-			b.WriteString(`        </condition>` + "\n")
-			b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="%s">`, xmlEscape(pattern)) + "\n")
-		}
-		if emergency && tenant.ID != 0 {
-			// No limit for the emergency numbers this route takes.
-			b.WriteString(`        </condition>` + "\n")
-			b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="^\+?(%s)$" break="never">`, strings.Join(models.EmergencyNumbers, "|")) + "\n")
-			b.WriteString(fmt.Sprintf(`          <action application="set" data="%s=-1"/>`, models.LineMaxVar) + "\n")
-			b.WriteString(fmt.Sprintf(`          <anti-action application="set" data="%s=%d"/>`, models.LineMaxVar, models.MaxLines(h.DB, tenant.ID)) + "\n")
-			b.WriteString(`        </condition>` + "\n")
-			b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="%s">`, xmlEscape(pattern)) + "\n")
-		}
-		// A fax line's call goes to the fax module, which picks the same
-		// route and bridges with T.38 gatewaying toward the carrier.
-		b.WriteString(`        </condition>` + "\n")
-		b.WriteString(faxLineStep)
-		b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="%s">`, xmlEscape(pattern)) + "\n")
-		// For the call record and its journey: the A leg doesn't learn the
-		// gateway when the carrier refuses the call.
-		routeVars := []string{"callsign_route=" + route.Name, "callsign_gateway=" + gw.GatewayName, "callsign_route_dest=" + dialDest}
-		if c := models.RouteOwnClass(route.TollAllow); c != "" {
-			routeVars = append(routeVars, "callsign_route_class="+c)
-		}
-		for _, a := range routeVars {
-			b.WriteString(fmt.Sprintf(`          <action application="set" data="%s"/>`, xmlEscape(a)) + "\n")
-		}
-		b.WriteString(fmt.Sprintf(`          <action application="bridge" data="%s"/>`, xmlEscape(bridgeStr)))
-		b.WriteString("\n")
-		// The first route that takes a call is the only one tried (its
-		// failover gateway is in the bridge above), as in call control: a
-		// carrier refusing a +1 number must not send it on to the next
-		// matching route (an international one, say). A bridge that
-		// connected has already hung up (hangup_after_bridge).
-		b.WriteString(`          <action application="hangup" data="${originate_disposition}"/>` + "\n")
-
-		b.WriteString(`        </condition>`)
-		b.WriteString("\n")
-		b.WriteString(`      </extension>`)
-		b.WriteString("\n")
-	}
-
-	return b.String()
-}
-
 // faxLineCondition is the part of an outbound route that hands a fax
 // line's call (FaxLineVar set by the directory) to the fax module.
 func faxLineCondition(domain string) string {
@@ -1722,6 +1581,9 @@ func numberTranslation(c models.Country, context string) string {
 	for i, r := range c.DialRules() {
 		b.WriteString(fmt.Sprintf(`      <extension name="number_translation_%d">`+"\n", i+1))
 		b.WriteString(fmt.Sprintf(`        <condition field="destination_number" expression="%s">`+"\n", xmlEscape(r.Match)))
+		// Routing rules may match what was dialled (models.DialledNumber).
+		b.WriteString(fmt.Sprintf(`          <action application="set" data="%s=${destination_number}"/>`+"\n", models.DialledVar))
+		b.WriteString(fmt.Sprintf(`          <action application="set" data="%s=%s"/>`+"\n", models.DialledAsVar, xmlEscape(r.Replace)))
 		b.WriteString(fmt.Sprintf(`          <action application="transfer" data="%s XML %s"/>`+"\n", xmlEscape(r.Replace), xmlEscape(context)))
 		b.WriteString(`        </condition>` + "\n")
 		b.WriteString(`      </extension>` + "\n")

@@ -19,18 +19,13 @@ func TestLineLimitInTheDialplan(t *testing.T) {
 	h.DB.Create(&models.Destination{TenantID: tenant.ID, DestinationNumber: "+15551234567", Enabled: true,
 		DestinationType: models.DestRingGroup, DestinationTarget: "1"})
 
-	xml := h.buildOutboundRouteDialplans(&XMLCurlRequest{Context: "a.test"})
-	i := strings.Index(xml, `name="outbound_e911"`)
-	intl, e911 := xml[:i], xml[i:]
+	intl := h.buildOutboundRoute(&XMLCurlRequest{Context: "a.test", DestinationNumber: "+442071234567"})
+	e911 := h.buildOutboundRoute(&XMLCurlRequest{Context: "a.test", DestinationNumber: "911"})
 	if strings.Count(intl, "limit hash callsign_lines 1 2 !NORMAL_CIRCUIT_CONGESTION") != 2 {
 		t.Errorf("each gateway's leg must take a line:\n%s", intl)
 	}
-	if !strings.Contains(e911, "callsign_lines 1 ${callsign_line_max} ") || !strings.Contains(e911, `<action application="set" data="callsign_line_max=-1"/>`) ||
-		!strings.Contains(e911, `<anti-action application="set" data="callsign_line_max=2"/>`) {
+	if !strings.Contains(e911, "limit hash callsign_lines 1 -1 ") {
 		t.Errorf("emergency numbers must have no limit:\n%s", e911)
-	}
-	if strings.Index(e911, "callsign_line_max=-1") > strings.Index(e911, `application="bridge"`) {
-		t.Error("the limit must be set before the bridge")
 	}
 
 	in := inbound(h, "15551234567")

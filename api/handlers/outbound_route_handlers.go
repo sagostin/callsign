@@ -12,13 +12,13 @@ import (
 	"github.com/gofiber/fiber/v2"
 )
 
-// System outbound routes: which numbers go to which carrier gateway. Each
-// tenant's dialplan carries them (buildOutboundRouteDialplans); call
-// control's outbound routing uses the same rows.
+// System outbound routes: which numbers go to which carrier gateway. Every
+// kind of call uses them through models.PickRule.
 
 type outboundRouteInput struct {
 	Name          string `json:"name"`
 	Description   string `json:"description"`
+	MatchOn       string `json:"match_on"`
 	DigitPrefix   string `json:"digit_prefix"`
 	DigitMin      int    `json:"digit_min"`
 	DigitMax      int    `json:"digit_max"`
@@ -54,6 +54,8 @@ func (h *Handler) applyOutboundRoute(in outboundRouteInput, r *models.DefaultOut
 	switch {
 	case in.Name == "":
 		return fmt.Errorf("Give the route a name")
+	case !models.ValidMatchOn(in.MatchOn):
+		return fmt.Errorf("Match the number in international format or as dialled")
 	case !digitsRE.MatchString(in.DigitPrefix):
 		return fmt.Errorf("The prefix must be digits")
 	case !digitsRE.MatchString(in.PrependDigits):
@@ -98,6 +100,10 @@ func (h *Handler) applyOutboundRoute(in outboundRouteInput, r *models.DefaultOut
 	}
 
 	r.Name, r.Description = in.Name, strings.TrimSpace(in.Description)
+	r.MatchOn = in.MatchOn
+	if r.MatchOn == "" {
+		r.MatchOn = models.MatchE164
+	}
 	r.DigitPrefix, r.DigitMin, r.DigitMax, r.DialString = in.DigitPrefix, in.DigitMin, in.DigitMax, in.DialString
 	r.GatewayID, r.Gateway2ID = in.GatewayID, in.Gateway2ID
 	r.StripDigits, r.PrependDigits, r.Order = in.StripDigits, in.PrependDigits, in.Order

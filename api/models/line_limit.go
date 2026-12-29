@@ -19,8 +19,6 @@ const (
 	// LineCause is how a call out is refused with no line free. Carriers
 	// use it too.
 	LineCause = "NORMAL_CIRCUIT_CONGESTION"
-	// LineMaxVar holds the limit where a route also takes emergency numbers.
-	LineMaxVar = "callsign_line_max"
 	// LinesFullVar marks a call from outside refused with no line free.
 	LinesFullVar = "callsign_lines_full"
 
@@ -46,12 +44,6 @@ func MaxLines(db *gorm.DB, tenantID uint) int {
 	return n
 }
 
-// lineVars are the settings of a leg to a carrier that make it take a line,
-// max being a number or a variable holding one.
-func lineVars(tenantID uint, max string) string {
-	return fmt.Sprintf("limit_ignore_transfer=true,execute_on_originate='limit hash %s %d %s !%s'", lineRealm, tenantID, max, LineCause)
-}
-
 // LineVars are the settings of a leg to a carrier that make it take one of
 // the tenant's lines.
 func LineVars(db *gorm.DB, tenantID uint, emergency bool) string {
@@ -59,11 +51,8 @@ func LineVars(db *gorm.DB, tenantID uint, emergency bool) string {
 	if !emergency {
 		max = MaxLines(db, tenantID)
 	}
-	return lineVars(tenantID, fmt.Sprint(max))
+	return fmt.Sprintf("limit_ignore_transfer=true,execute_on_originate='limit hash %s %d %d !%s'", lineRealm, tenantID, max, LineCause)
 }
-
-// LineVarsFrom is LineVars with the limit in LineMaxVar.
-func LineVarsFrom(tenantID uint) string { return lineVars(tenantID, "${"+LineMaxVar+"}") }
 
 // InboundLineLimit is the argument of the limit application that takes a
 // line for a call from outside. With none free the caller hears busy.
