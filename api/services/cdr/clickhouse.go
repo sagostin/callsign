@@ -213,6 +213,21 @@ func (c *ClickHouseClient) Close() error {
 	return nil
 }
 
+// DeleteTenant erases a tenant's call records and their hourly figures.
+func (c *ClickHouseClient) DeleteTenant(tenantID uint) error {
+	for _, table := range []string{"cdr", "`.inner.cdr_hourly_stats`"} {
+		if table != "cdr" { // the view's own table is named by its id on newer servers
+			if err := c.conn.QueryRow(context.Background(), "SELECT if(t.uuid = toUUID('00000000-0000-0000-0000-000000000000'), '`.inner.cdr_hourly_stats`', concat('`.inner_id.', toString(t.uuid), '`')) FROM system.tables t WHERE t.database = currentDatabase() AND t.name = 'cdr_hourly_stats'").Scan(&table); err != nil {
+				return err
+			}
+		}
+		if err := c.conn.Exec(context.Background(), "ALTER TABLE "+table+" DELETE WHERE tenant_id = ?", uint32(tenantID)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // IsEnabled returns whether ClickHouse is enabled
 func (c *ClickHouseClient) IsEnabled() bool {
 	return c.enabled && c.conn != nil

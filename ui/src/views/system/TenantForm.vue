@@ -368,14 +368,18 @@
             <p class="modal-warning">You are about to <strong>permanently delete</strong> the tenant <strong>"{{ form.name }}"</strong>. This will destroy:</p>
 
             <div class="resource-summary" v-if="deletionPreview">
-              <div v-for="item in resourceList" :key="item.key" class="resource-row" v-show="item.count > 0">
+              <div v-for="item in resourceList" :key="item.key" class="resource-row">
                 <span class="resource-label">{{ item.label }}</span>
-                <span class="resource-count">{{ item.count }}</span>
+                <span class="resource-count">{{ item.count.toLocaleString() }}</span>
               </div>
-              <div v-if="totalResources === 0" class="resource-row">
-                <span class="resource-label" style="color: var(--text-muted)">No associated resources found</span>
+              <div v-if="deletionPreview.files" class="resource-row">
+                <span class="resource-label">Files on disk ({{ deletionSize }})</span>
+                <span class="resource-count">{{ deletionPreview.files.toLocaleString() }}</span>
               </div>
             </div>
+
+            <p v-if="deletionPreview?.numbers" class="modal-warning">{{ deletionPreview.numbers === 1 ? 'Its phone number goes' : `Its ${deletionPreview.numbers} phone numbers go` }} back to your available numbers.</p>
+            <p class="modal-warning">Calls in progress are ended. Need a copy? Make an export and download it first: exports of this tenant are deleted too. System backups you already have still contain it.</p>
 
             <div class="confirm-input-section">
               <p>To confirm, type <strong>{{ form.name }}</strong> below:</p>
@@ -574,51 +578,58 @@ const impersonateTenant = () => {
 }
 
 // --- Deletion flow ---
+// Tables worth naming; the rest are counted together as other records.
 const resourceLabels = {
   extensions: 'Extensions',
   users: 'Users',
   devices: 'Devices',
-  voicemail_boxes: 'Voicemail Boxes',
-  voicemail_messages: 'Voicemail Messages',
-  recordings: 'Audio Recordings',
-  call_recordings: 'Call Recordings',
-  ivr_menus: 'IVR Menus',
-  queues: 'Call Queues',
-  ring_groups: 'Ring Groups',
+  voicemail_messages: 'Voicemails',
+  call_recordings: 'Call recordings',
+  call_records: 'Call records',
+  recordings: 'Audio recordings',
+  media_files: 'Media files',
+  destinations: 'Number routing',
+  ivr_menus: 'IVR menus',
+  queues: 'Call queues',
+  ring_groups: 'Ring groups',
   conferences: 'Conferences',
-  call_flows: 'Call Flows',
-  time_conditions: 'Time Conditions',
-  feature_codes: 'Feature Codes',
-  dialplans: 'Dial Plans',
-  page_groups: 'Page Groups',
-  speed_dial_groups: 'Speed Dial Groups',
+  call_flows: 'Call flows',
+  time_conditions: 'Time conditions',
+  dialplans: 'Dial plans',
+  default_outbound_routes: 'Routing rules',
+  number_lists: 'Number lists',
+  gateways: 'Own trunks',
   contacts: 'Contacts',
-  conversations: 'SMS Conversations',
-  messages: 'SMS Messages',
-  broadcasts: 'Broadcast Campaigns',
-  fax_boxes: 'Fax Boxes',
-  fax_jobs: 'Fax Jobs',
-  chat_threads: 'Chat Threads',
-  cdr_records: 'CDR Records',
-  call_blocks: 'Call Blocks',
-  holiday_lists: 'Holiday Lists',
-  locations: 'Locations',
-  media_files: 'Media Files',
-  audit_logs: 'Audit Logs',
-  client_registrations: 'Client Registrations'
+  messages: 'Text messages',
+  chat_messages: 'Chat messages',
+  broadcast_campaigns: 'Broadcasts',
+  fax_boxes: 'Fax boxes',
+  fax_jobs: 'Faxes',
+  transcriptions: 'Transcripts',
+  emergency_calls: 'Emergency call records',
+  api_keys: 'API keys',
+  identity_providers: 'Single sign-on providers',
+  connectors: 'Connectors',
+  audit_logs: 'Audit log entries',
+  tenant_exports: 'Exports of this tenant'
 }
 
 const resourceList = computed(() => {
-  if (!deletionPreview.value) return []
-  return Object.entries(deletionPreview.value)
-    .map(([key, count]) => ({ key, label: resourceLabels[key] || key, count }))
-    .filter(item => item.count > 0)
+  const tables = Object.entries(deletionPreview.value?.tables || {})
+  const named = tables.filter(([key]) => resourceLabels[key])
+    .map(([key, count]) => ({ key, label: resourceLabels[key], count }))
     .sort((a, b) => b.count - a.count)
+  const other = tables.filter(([key]) => !resourceLabels[key]).reduce((sum, [, n]) => sum + n, 0)
+  if (other) named.push({ key: 'other', label: 'Other settings and records', count: other })
+  return named
 })
 
-const totalResources = computed(() => {
-  if (!deletionPreview.value) return 0
-  return Object.values(deletionPreview.value).reduce((sum, v) => sum + v, 0)
+const deletionSize = computed(() => {
+  let n = deletionPreview.value?.file_bytes || 0
+  for (const unit of ['bytes', 'KB', 'MB', 'GB']) {
+    if (n < 1024 || unit === 'GB') return `${unit === 'bytes' ? n : n.toFixed(1)} ${unit}`
+    n /= 1024
+  }
 })
 
 const startDeletion = async () => {
@@ -640,12 +651,14 @@ const confirmDeletion = async () => {
   if (deleteConfirmText.value !== form.value.name) return
   deleting.value = true
   try {
-    await systemAPI.deleteTenant(tenantId.value)
-    toast?.success(`Tenant "${form.value.name}" has been permanently deleted`)
+    const res = await systemAPI.deleteTenant(tenantId.value)
+    const leftover = res.data?.leftover || res.data?.data?.leftover || []
+    if (leftover.length) toast?.error(leftover.join('; '), `"${form.value.name}" is deleted, but some data couldn't be erased`)
+    else toast?.success(`Tenant "${form.value.name}" has been permanently deleted`)
     router.push('/system/tenants')
   } catch (e) {
     console.error('Failed to delete tenant:', e)
-    toast?.error(e.response?.data?.error || e.message, 'Failed to delete tenant')
+    toast?.error(e.data?.error || e.response?.data?.error || e.message, 'Failed to delete tenant')
   } finally {
     deleting.value = false
   }
