@@ -19,13 +19,13 @@ func TestAccountCodeRules(t *testing.T) {
 		DefaultOutboundRoute{Name: "clients", TenantID: &one, GatewayID: 2, DigitPrefix: "+1", DigitMin: 11, DigitMax: 11, NeedsCode: true, Tags: []string{"legal"}},
 		DefaultOutboundRoute{Name: "france", TenantID: &one, GatewayID: 2, DigitPrefix: "+33", DigitMin: 7, DigitMax: 15, NeedsCode: true},
 		DefaultOutboundRoute{Name: "uk", TenantID: &one, Action: RouteToGlobal, GlobalRouteID: &four, DigitPrefix: "+44", DigitMin: 7, DigitMax: 15, NeedsCode: true, Tags: []string{"legal"}})
-	if err := db.AutoMigrate(&AccountCode{}); err != nil {
+	if err := db.AutoMigrate(&AccountCode{}, &AccountCodeCheck{}, &Connector{}); err != nil {
 		t.Fatal(err)
 	}
 	db.Create(&RoutingGrant{TenantID: 1, Kind: GrantRule, TargetID: 4})
 
 	pick := func(number string, code uint, tags ...string) (OutboundPick, error) {
-		return PickRoute(db, tenant.ID, RouteCall{Number: number, Tags: tags, Code: code})
+		return PickRoute(db, tenant.ID, RouteCall{Number: number, Tags: tags, Code: &AccountCode{ID: code}})
 	}
 	if _, err := pick("+33142685300", 0); !errors.Is(err, ErrNoCodes) || !errors.Is(err, ErrNumberBarred) {
 		t.Errorf("without any code, the caller isn't asked: %v", err)
@@ -88,12 +88,12 @@ func TestAccountCodeRules(t *testing.T) {
 
 	need := [][]string{{"legal"}, {"sat"}}
 	for digits, want := range map[string]string{"3333": "both", "2222": "", "4444": "", "5555": "", "6666": "", "": "", "9999": ""} {
-		c, err := FindAccountCode(db, 1, digits, need)
+		c, _, err := FindAccountCode(db, 1, digits, need)
 		if got := ""; err != nil || (c != nil && c.Name != want) || (c == nil && want != got) {
 			t.Errorf("%q finds %+v, %v", digits, c, err)
 		}
 	}
-	if c, _ := FindAccountCode(db, 1, "2222", nil); c == nil || c.OnRecord() != "M-1" {
+	if c, _, _ := FindAccountCode(db, 1, "2222", nil); c == nil || c.OnRecord() != "M-1" {
 		t.Errorf("account: %+v", c)
 	}
 	again := AccountCode{TenantID: 1}
@@ -111,20 +111,82 @@ func TestAccountCodeRules(t *testing.T) {
 }
 
 func TestCodePass(t *testing.T) {
-	p := CodePass("call-1", "+14155550100", 7)
-	if CodeOfPass(p, "call-1", "+14155550100") != 7 {
+	list, outside := &AccountCode{ID: 7}, &AccountCode{Outside: true, Tags: []string{"legal", "sat"}}
+	p, o := CodePass("call-1", "+14155550100", list), CodePass("call-1", "+14155550100", outside)
+	if c := CodeOfPass(p, "call-1", "+14155550100"); c == nil || c.ID != 7 {
 		t.Error("its own call")
 	}
-	for name, got := range map[string]uint{
+	if c := CodeOfPass(o, "call-1", "+14155550100"); c == nil || !c.Outside || !c.Opens([][]string{{"legal"}, {"sat"}}) || c.Opens([][]string{{"exec"}}) {
+		t.Errorf("one from outside: %+v", c)
+	}
+	if c := CodeOfPass(CodePass("call-1", "1", &AccountCode{Outside: true}), "call-1", "1"); c == nil || !c.Opens(nil) || c.Opens([][]string{{"legal"}}) {
+		t.Errorf("one from outside without tags: %+v", c)
+	}
+	_, sum, _ := strings.Cut(o, ".")
+	for name, got := range map[string]*AccountCode{
 		"another call":   CodeOfPass(p, "call-2", "+14155550100"),
 		"another number": CodeOfPass(p, "call-1", "+14155550101"),
 		"another code":   CodeOfPass("8"+p[1:], "call-1", "+14155550100"),
+		"other tags":     CodeOfPass("x65786563."+sum, "call-1", "+14155550100"),
 		"made up":        CodeOfPass("7.", "call-1", "+14155550100"),
 		"bare":           CodeOfPass("7", "call-1", "+14155550100"),
-		"no call":        CodeOfPass(CodePass("", "+14155550100", 7), "", "+14155550100"),
+		"a blank code":   CodeOfPass(CodePass("call-1", "1", &AccountCode{}), "call-1", "1"),
+		"none":           CodeOfPass("", "", ""),
+		"no call":        CodeOfPass(CodePass("", "+14155550100", list), "", "+14155550100"),
 	} {
-		if got != 0 {
+		if got != nil {
 			t.Errorf("%s: taken", name)
 		}
+	}
+}
+
+// A tenant without codes of its own can have callers asked once another
+// system checks them.
+func TestCodesCheckedOutside(t *testing.T) {
+	db, tenant := routingDB(t, "US", DefaultOutboundRoute{Name: "clients", DigitPrefix: "+1", DigitMin: 11, DigitMax: 11, GatewayID: 1, Enabled: true,
+		NeedsCode: true, Tags: []string{"legal"}})
+	if err := db.AutoMigrate(&AccountCode{}, &AccountCodeCheck{}, &Connector{}); err != nil {
+		t.Fatal(err)
+	}
+	try := func(c *AccountCode) error {
+		_, err := PickRoute(db, tenant.ID, RouteCall{Number: "4155550100", Code: c})
+		return err
+	}
+	if err := try(nil); !errors.Is(err, ErrNoCodes) {
+		t.Errorf("nothing to check with: %v", err)
+	}
+	conn := Connector{TenantID: tenant.ID, Name: "Billing", URL: "https://billing.example.com", Enabled: true}
+	db.Create(&conn)
+	other := Connector{TenantID: tenant.ID + 1, Name: "Theirs", URL: "https://other.example.com", Enabled: true}
+	db.Create(&other)
+	k := AccountCodeCheck{TenantID: tenant.ID, ConnectorID: other.ID, Path: " /codes ", Enabled: true}
+	if k.Clean(db) == nil {
+		t.Error("another tenant's connector")
+	}
+	if k.ConnectorID = conn.ID; k.Clean(db) != nil || k.Path != "/codes" {
+		t.Errorf("its own: %+v", k)
+	}
+	db.Create(&k)
+	if err := try(nil); !errors.Is(err, ErrNeedsCode) {
+		t.Errorf("asked: %v", err)
+	}
+	if err := try(&AccountCode{Outside: true, Tags: []string{"sales"}}); !errors.Is(err, ErrNeedsCode) {
+		t.Errorf("a code for something else: %v", err)
+	}
+	if err := try(&AccountCode{Outside: true, Tags: []string{"legal"}}); err != nil {
+		t.Errorf("a right one: %v", err)
+	}
+	if err := try(&AccountCode{}); !errors.Is(err, ErrNeedsCode) {
+		t.Errorf("a blank one: %v", err)
+	}
+	for name, off := range map[string]func(on bool){
+		"check":     func(on bool) { db.Model(&k).Update("enabled", on) },
+		"connector": func(on bool) { db.Model(&conn).Update("enabled", on) },
+	} {
+		off(false)
+		if err := try(nil); !errors.Is(err, ErrNoCodes) {
+			t.Errorf("%s off: %v", name, err)
+		}
+		off(true)
 	}
 }

@@ -965,6 +965,8 @@ func (r *Router) Init() {
 	codes.Get("/", r.Handler.ListAccountCodes)
 	codes.Post("/", r.Handler.CreateAccountCode)
 	codes.Post("/import", r.Handler.ImportAccountCodes)
+	codes.Put("/check", r.Handler.SetAccountCodeCheck)
+	codes.Post("/check/test", r.Handler.TryAccountCodeCheck)
 	codes.Put("/:id", r.Handler.UpdateAccountCode)
 	codes.Delete("/:id", r.Handler.DeleteAccountCode)
 

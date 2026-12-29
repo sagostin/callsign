@@ -2,15 +2,19 @@ package handlers
 
 import (
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"callsign/models"
+	"callsign/utils/egress"
 )
 
 func TestAccountCodes(t *testing.T) {
 	db, app := newIVRFixture(t)
-	if err := db.AutoMigrate(&models.AccountCode{}, &models.DefaultOutboundRoute{}, &models.Gateway{}, &models.RoutingGrant{}, &models.EmergencyRoute{},
+	if err := db.AutoMigrate(&models.AccountCode{}, &models.AccountCodeCheck{}, &models.Connector{}, &models.DefaultOutboundRoute{}, &models.Gateway{}, &models.RoutingGrant{}, &models.EmergencyRoute{},
 		&models.Extension{}, &models.ClassOfService{}); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +63,7 @@ func TestAccountCodes(t *testing.T) {
 		t.Errorf("after an edit: %+v", code)
 	}
 	db.Model(&code).Update("enabled", true)
-	if c, _ := models.FindAccountCode(db, 1, "24680", nil); c == nil || c.ID != code.ID {
+	if c, _, _ := models.FindAccountCode(db, 1, "24680", nil); c == nil || c.ID != code.ID {
 		t.Error("an edit without digits lost them")
 	}
 	db.Create(&models.AccountCode{TenantID: 2, Name: "theirs", Sealed: "x"})
@@ -68,4 +72,50 @@ func TestAccountCodes(t *testing.T) {
 	do("PUT", fmt.Sprintf("/codes/%d", theirs.ID), m{"name": "mine"}, 404)
 	do("DELETE", fmt.Sprintf("/codes/%d", theirs.ID), nil, 404)
 	do("DELETE", path, nil, 200)
+}
+
+func TestAccountCodeCheck(t *testing.T) {
+	egress.SetAllowedCIDRs([]string{"127.0.0.0/8"})
+	t.Cleanup(func() { egress.SetAllowedCIDRs(nil) })
+	db, app := newIVRFixture(t)
+	if err := db.AutoMigrate(&models.AccountCode{}, &models.AccountCodeCheck{}, &models.Connector{}, &models.DefaultOutboundRoute{}, &models.Gateway{}, &models.RoutingGrant{}, &models.EmergencyRoute{},
+		&models.Extension{}, &models.ClassOfService{}, &models.EventOutbox{}, &models.EventDelivery{}, &models.EventSubscription{}, &models.FeatureCode{}); err != nil {
+		t.Fatal(err)
+	}
+	h := &Handler{DB: db}
+	app.Get("/codes", h.ListAccountCodes)
+	app.Put("/codes/check", h.SetAccountCodeCheck)
+	app.Post("/codes/check/test", h.TryAccountCodeCheck)
+	app.Delete("/connectors/:id", h.DeleteConnector)
+	type m = map[string]interface{}
+	do := func(method, path string, body interface{}, want int, has string) {
+		t.Helper()
+		if st, resp := ivrRequest(t, app, method, path, body); st != want || !strings.Contains(resp, has) {
+			t.Errorf("%s %s: %d %s, want %d %s", method, path, st, resp, want, has)
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		fmt.Fprintf(w, `{"valid":%t,"account_code":"M-9","tags":["legal"]}`, strings.Contains(string(b), `"code":"48213"`) && strings.Contains(string(b), `"test":true`))
+	}))
+	defer srv.Close()
+	mine := models.Connector{TenantID: 1, Name: "Billing", URL: srv.URL, Enabled: true, TimeoutMS: 2000}
+	theirs := models.Connector{TenantID: 2, Name: "Theirs", URL: srv.URL, Enabled: true}
+	db.Create(&mine)
+	db.Create(&theirs)
+
+	do("GET", "/codes", nil, 200, `"check":null`)
+	do("POST", "/codes/check/test", m{"pin": "48213"}, 409, "save first")
+	do("PUT", "/codes/check", m{"connector_id": theirs.ID, "enabled": true}, 400, "this tenant's connectors")
+	do("PUT", "/codes/check", m{"connector_id": mine.ID, "path": "http://elsewhere", "enabled": true}, 400, "path")
+	do("PUT", "/codes/check", m{"connector_id": mine.ID, "enabled": false}, 200, `"enabled":false`)
+	do("PUT", "/codes/check", m{"connector_id": mine.ID, "path": "/x", "enabled": true}, 200, `"path":"/x"`)
+	do("GET", "/codes", nil, 200, `"check_works":true`)
+	do("POST", "/codes/check/test", m{"pin": "48213", "number": "4155550100", "tags": []string{"legal"}}, 200, `"opens":true`)
+	do("POST", "/codes/check/test", m{"pin": "48213", "tags": []string{"sat"}}, 200, `"opens":false`)
+	do("POST", "/codes/check/test", m{"pin": "11111"}, 200, `"valid":false`)
+	do("POST", "/codes/check/test", m{"pin": "12a"}, 400, "digits")
+	do("DELETE", fmt.Sprintf("/connectors/%d", mine.ID), nil, 409, "Account codes")
+	do("PUT", "/codes/check", m{"connector_id": 0}, 200, "null")
+	do("DELETE", fmt.Sprintf("/connectors/%d", mine.ID), nil, 204, "")
 }

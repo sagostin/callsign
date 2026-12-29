@@ -264,11 +264,13 @@ func (w *Worker) purge(now time.Time) {
 }
 
 // Redeliver queues a delivery again, with the same event ID so
-// receivers can dedupe. Returns how many were queued.
+// receivers can dedupe. Returns how many were queued. A question about an
+// account code isn't: the caller is gone, and the code wasn't kept.
 func Redeliver(db *gorm.DB, tenantID uint, ids []uint) int64 {
 	now := time.Now()
 	res := db.Model(&models.EventDelivery{}).
-		Where("tenant_id = ? AND id IN ? AND status IN ?", tenantID, ids, []string{models.DeliveryDead, models.DeliveryDelivered}).
+		Where("tenant_id = ? AND id IN ? AND status IN ? AND event_type <> ?", tenantID, ids,
+			[]string{models.DeliveryDead, models.DeliveryDelivered}, TypeCodeCheck).
 		Updates(map[string]interface{}{"status": models.DeliveryPending, "attempts": 0, "next_attempt_at": now,
 			"give_up_at": now.Add(giveUpAfter), "claimed_until": nil})
 	return res.RowsAffected

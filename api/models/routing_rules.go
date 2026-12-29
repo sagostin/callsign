@@ -243,7 +243,7 @@ type RouteCall struct {
 	// default. It decides an emergency call's route.
 	Location uint
 	// Code is the account code the caller entered (CodeOfPass).
-	Code uint
+	Code *AccountCode
 }
 
 var errEmergencyInstead = errors.New("the number dialled is an emergency number behind a prefix")

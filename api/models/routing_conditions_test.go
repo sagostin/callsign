@@ -13,7 +13,7 @@ import (
 func conditionsDB(t *testing.T, routes ...DefaultOutboundRoute) (*gorm.DB, Tenant) {
 	t.Helper()
 	db, tenant := routingDB(t, "US", routes...)
-	if err := db.AutoMigrate(&AccountCode{}, &RoutingGrant{}, &FeatureCode{}, &Extension{}, &RingGroup{}, &IVRMenu{}, &Queue{}, &TimeCondition{}, &HolidayList{},
+	if err := db.AutoMigrate(&AccountCode{}, &AccountCodeCheck{}, &Connector{}, &RoutingGrant{}, &FeatureCode{}, &Extension{}, &RingGroup{}, &IVRMenu{}, &Queue{}, &TimeCondition{}, &HolidayList{},
 		&CallFlow{}, &Conference{}, &Bridge{}, &Destination{}, &ClassOfService{}); err != nil {
 		t.Fatal(err)
 	}

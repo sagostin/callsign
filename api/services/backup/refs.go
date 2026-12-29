@@ -13,6 +13,7 @@ import (
 // UUID wherever it appears. Destinations (a type and a target) are in
 // destinations.go.
 var refColumns = map[string]map[string]string{
+	"account_code_checks":      {"connector_id": "connectors"},
 	"api_keys":                 {"created_by": "users"},
 	"audit_logs":               {"user_id": "users"},
 	"broadcast_campaigns":      {"recording_id": "recordings"},

@@ -12,7 +12,7 @@ import (
 func TestTenantRoutingRules(t *testing.T) {
 	db, app := newIVRFixture(t)
 	if err := db.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.RoutingGrant{}, &models.CallBlock{}, &models.FeatureCode{},
-		&models.CallFlow{}, &models.Conference{}, &models.Bridge{}, &models.ClassOfService{}, &models.AccountCode{}, &models.TimeCondition{}, &models.HolidayList{}, &models.Destination{}, &models.RingGroup{}, &models.Queue{}, &models.VoicemailBox{}); err != nil {
+		&models.CallFlow{}, &models.Conference{}, &models.Bridge{}, &models.ClassOfService{}, &models.AccountCode{}, &models.AccountCodeCheck{}, &models.Connector{}, &models.TimeCondition{}, &models.HolidayList{}, &models.Destination{}, &models.RingGroup{}, &models.Queue{}, &models.VoicemailBox{}); err != nil {
 		t.Fatal(err)
 	}
 	h := &Handler{DB: db}
@@ -153,7 +153,7 @@ func TestTenantRoutingRules(t *testing.T) {
 func TestRoutingRuleConditions(t *testing.T) {
 	db, app := newIVRFixture(t)
 	if err := db.AutoMigrate(&models.DefaultOutboundRoute{}, &models.Gateway{}, &models.RoutingGrant{}, &models.CallBlock{}, &models.FeatureCode{},
-		&models.CallFlow{}, &models.Conference{}, &models.Bridge{}, &models.ClassOfService{}, &models.AccountCode{}, &models.TimeCondition{}, &models.HolidayList{},
+		&models.CallFlow{}, &models.Conference{}, &models.Bridge{}, &models.ClassOfService{}, &models.AccountCode{}, &models.AccountCodeCheck{}, &models.Connector{}, &models.TimeCondition{}, &models.HolidayList{},
 		&models.Destination{}, &models.RingGroup{}, &models.Queue{}, &models.VoicemailBox{}); err != nil {
 		t.Fatal(err)
 	}

@@ -10,8 +10,10 @@ import (
 
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/codecheck"
 
 	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm/clause"
 )
 
 // A tenant's account codes (models.AccountCode): what callers enter for
@@ -63,7 +65,78 @@ func (h *Handler) ListAccountCodes(c *fiber.Ctx) error {
 			routes = append(routes, route)
 		}
 	}
-	return c.JSON(fiber.Map{"data": codes, "routes": routes, "tags": tags})
+	check, connector := models.CodeCheckOf(h.DB, tenantID)
+	return c.JSON(fiber.Map{"data": codes, "routes": routes, "tags": tags, "check": check,
+		"check_works": check != nil && check.Enabled && connector != nil && connector.Enabled})
+}
+
+// SetAccountCodeCheck: PUT /api/account-codes/check. Which of the tenant's
+// connectors decides on codes that aren't on its list; connector_id 0 stops
+// asking anyone.
+func (h *Handler) SetAccountCodeCheck(c *fiber.Ctx) error {
+	var in models.AccountCodeCheck
+	if err := c.BodyParser(&in); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+	in.TenantID = middleware.GetTenantID(c)
+	if in.ConnectorID == 0 {
+		if err := h.DB.Where("tenant_id = ?", in.TenantID).Delete(&models.AccountCodeCheck{}).Error; err != nil {
+			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't save it"})
+		}
+		return c.JSON(fiber.Map{"data": nil})
+	}
+	if err := in.Clean(h.DB); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": sentence(err)})
+	}
+	err := h.DB.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"connector_id", "path", "enabled", "updated_at"})}).Create(&in).Error
+	if err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't save it"})
+	}
+	return c.JSON(fiber.Map{"data": in})
+}
+
+// TryAccountCodeCheck: POST /api/account-codes/check/test. Asks the saved
+// connector about a code, as a call would.
+func (h *Handler) TryAccountCodeCheck(c *fiber.Ctx) error {
+	var in struct {
+		Pin    string   `json:"pin"`
+		Number string   `json:"number"`
+		Tags   []string `json:"tags"` // what a rule would ask for
+	}
+	if err := c.BodyParser(&in); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+	tenantID := middleware.GetTenantID(c)
+	check, connector := models.CodeCheckOf(h.DB, tenantID)
+	if check == nil || connector == nil {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Pick a connector and save first"})
+	}
+	pin := strings.TrimSpace(in.Pin)
+	if len(pin) == 0 || len(pin) > models.MaxCodeLen || strings.Trim(pin, "0123456789") != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": fmt.Sprintf("Enter a code of up to %d digits", models.MaxCodeLen)})
+	}
+	tags, err := models.NormalizeTags(in.Tags)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": sentence(err)})
+	}
+	need := [][]string{}
+	if len(tags) > 0 {
+		need = append(need, tags)
+	}
+	number := strings.TrimSpace(in.Number)
+	code, r, err := codecheck.Ask(h.DB, tenantID, check, connector, codecheck.Question{Code: pin, Dialed: number, NeedsTags: need,
+		Number: models.TenantCountry(h.DB, tenantID).ToE164(number), Test: true})
+	out := fiber.Map{"status": r.Status, "ms": r.MS, "valid": code != nil, "error": ""}
+	switch {
+	case errors.Is(err, codecheck.ErrNoAnswer):
+		out["error"] = r.Error
+	case err != nil:
+		out["error"] = sentence(err)
+	case code != nil:
+		out["name"], out["account_code"], out["tags"], out["opens"] = code.Name, code.OnRecord(), code.Tags, code.Opens(need)
+	}
+	return c.JSON(fiber.Map{"data": out})
 }
 
 // applyAccountCode puts in on code. The error is for the person saving it.

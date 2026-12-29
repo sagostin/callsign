@@ -39,6 +39,10 @@ type AccountCode struct {
 
 	Uses       int64      `json:"uses" gorm:"default:0"`
 	LastUsedAt *time.Time `json:"last_used_at"`
+
+	// Outside marks a code the tenant's own system took (AccountCodeCheck).
+	// It isn't stored, and has no ID.
+	Outside bool `json:"-" gorm:"-"`
 }
 
 const (
@@ -146,7 +150,8 @@ func (c *AccountCode) Opens(need [][]string) bool {
 }
 
 // checkCode is the last question about a call that may otherwise go out:
-// nil when it needs no code, or has one.
+// nil when it needs no code, or has one. Which codes the tenant's own
+// system would take (AccountCodeCheck) isn't known until it's asked.
 func checkCode(db *gorm.DB, tenantID uint, need [][]string, call RouteCall) error {
 	if len(need) == 0 {
 		return nil
@@ -155,37 +160,41 @@ func checkCode(db *gorm.DB, tenantID uint, need [][]string, call RouteCall) erro
 	if err := usableCodes(db, tenantID).Select("id", "tags").Find(&codes).Error; err != nil {
 		return ErrNoCodes
 	}
+	if call.Code != nil && call.Code.Outside && call.Code.Opens(need) {
+		return nil
+	}
 	any := false
 	for i := range codes {
 		if !codes[i].Opens(need) {
 			continue
 		}
-		if any = true; codes[i].ID == call.Code {
+		if any = true; call.Code != nil && !call.Code.Outside && codes[i].ID == call.Code.ID {
 			return nil
 		}
 	}
-	if !any {
+	if outside, _ := ActiveCodeCheck(db, tenantID); !any && outside == nil {
 		return ErrNoCodes
 	}
 	return ErrNeedsCode
 }
 
 // FindAccountCode is the tenant's usable code with these digits, if it
-// opens what's needed.
-func FindAccountCode(db *gorm.DB, tenantID uint, digits string, need [][]string) (*AccountCode, error) {
+// opens what's needed. listed says the digits are on the tenant's list,
+// even for a code that's off, expired or for something else.
+func FindAccountCode(db *gorm.DB, tenantID uint, digits string, need [][]string) (code *AccountCode, listed bool, err error) {
 	var codes []AccountCode
-	if err := usableCodes(db, tenantID).Order("id").Find(&codes).Error; err != nil {
-		return nil, fmt.Errorf("load account codes: %w", err)
+	if err := db.Where("tenant_id = ?", tenantID).Order("id").Find(&codes).Error; err != nil {
+		return nil, false, fmt.Errorf("load account codes: %w", err)
 	}
 	for i := range codes {
 		if codes[i].is(digits) {
-			if codes[i].Opens(need) {
-				return &codes[i], nil
+			if codes[i].Usable(time.Now()) && codes[i].Opens(need) {
+				return &codes[i], true, nil
 			}
-			return nil, nil
+			return nil, true, nil
 		}
 	}
-	return nil, nil
+	return nil, false, nil
 }
 
 // CountAccountCode notes that a call went out with the code.
@@ -204,26 +213,45 @@ var passKey = func() []byte {
 	return k
 }()
 
-func passSum(callUUID, number string, id uint) string {
+func passSum(callUUID, number, code string) string {
 	m := hmac.New(sha256.New, passKey)
-	fmt.Fprintf(m, "%s|%s|%d", callUUID, number, id)
+	fmt.Fprintf(m, "%s|%s|%s", callUUID, number, code)
 	return hex.EncodeToString(m.Sum(nil))
 }
 
+// outsidePass starts the pass of a code the tenant's own system took. It
+// has no ID, so the pass carries its tags.
+const outsidePass = "x"
+
 // CodePass lets one call to one number use rules the code opens. It's
 // signed: a dial plan can set channel variables, but can't make one.
-func CodePass(callUUID, number string, id uint) string {
-	return fmt.Sprintf("%d.%s", id, passSum(callUUID, number, id))
+func CodePass(callUUID, number string, c *AccountCode) string {
+	code := strconv.FormatUint(uint64(c.ID), 10)
+	if c.Outside {
+		code = outsidePass + hex.EncodeToString([]byte(JoinTags(c.Tags)))
+	}
+	return code + "." + passSum(callUUID, number, code)
 }
 
-// CodeOfPass is the code a pass is for, 0 when it isn't for this call.
-func CodeOfPass(pass, callUUID, number string) uint {
-	head, sum, ok := strings.Cut(pass, ".")
-	id, err := strconv.ParseUint(head, 10, 32)
-	if !ok || err != nil || callUUID == "" || !hmac.Equal([]byte(sum), []byte(passSum(callUUID, number, uint(id)))) {
-		return 0
+// CodeOfPass is the code a pass is for: its ID, or the tags of one from
+// outside. nil when the pass isn't for this call.
+func CodeOfPass(pass, callUUID, number string) *AccountCode {
+	code, sum, ok := strings.Cut(pass, ".")
+	if !ok || callUUID == "" || !hmac.Equal([]byte(sum), []byte(passSum(callUUID, number, code))) {
+		return nil
 	}
-	return uint(id)
+	if tags, outside := strings.CutPrefix(code, outsidePass); outside {
+		b, err := hex.DecodeString(tags)
+		if err != nil {
+			return nil
+		}
+		return &AccountCode{Outside: true, Tags: SplitTags(string(b))}
+	}
+	id, err := strconv.ParseUint(code, 10, 32)
+	if err != nil || id == 0 {
+		return nil
+	}
+	return &AccountCode{ID: uint(id)}
 }
 
 // MayAskForCode reports whether there's someone on the call to enter a

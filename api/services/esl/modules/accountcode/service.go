@@ -1,7 +1,9 @@
 // Package accountcode asks a caller for the account code a routing rule
 // needs. The dialplan hands it calls it won't send out yet. With a right
 // code it gives the call a pass (models.CodePass) and starts the dialplan
-// again, which picks the rule afresh. Anything else ends the call.
+// again, which picks the rule afresh. Anything else ends the call. A code
+// that isn't on the tenant's list may be one its own system knows
+// (services/codecheck).
 package accountcode
 
 import (
@@ -12,11 +14,13 @@ import (
 	"time"
 
 	"callsign/models"
+	"callsign/services/codecheck"
 	"callsign/services/esl"
 	"callsign/services/esl/route"
 
 	"github.com/fiorix/go-eventsocket/eventsocket"
 	log "github.com/sirupsen/logrus"
+	"gorm.io/gorm"
 )
 
 const (
@@ -89,31 +93,73 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 			prompt = promptEnter
 			continue
 		}
-		code, err := models.FindAccountCode(db, tenantID, digits, need)
+		code, listed, err := models.FindAccountCode(db, tenantID, digits, need)
 		if err != nil {
 			logger.WithError(err).Error("Account code: couldn't check")
 			stop("The account code couldn't be checked")
 			return
 		}
+		by := "" // the connector it was checked with
+		if check, connector := models.ActiveCodeCheck(db, tenantID); !listed && check != nil {
+			by = connector.Name
+			conn.Execute("playback", "tone_stream://%(100,100,440)", false) // the caller hears it's working
+			answer, r, err := codecheck.Ask(db, tenantID, check, connector, question(db, tenantID, ev, digits, need))
+			if err != nil {
+				// Not a wrong code: nobody knows. The call can't go out.
+				logger.WithFields(log.Fields{"connector": by, "http": r.Status, "ms": r.MS}).Info("Account code: " + err.Error())
+				stop("The account code couldn't be checked: no usable answer from " + by)
+				return
+			}
+			if answer != nil && answer.Opens(need) {
+				code = answer
+			}
+		}
 		if code == nil {
 			s.wrong.add(key)
-			step(models.StepKey, "Wrong account code", "")
+			detail := ""
+			if by != "" {
+				detail = "checked with " + by
+			}
+			step(models.StepKey, "Wrong account code", detail)
 			prompt = "file_string://" + promptInvalid + "!" + promptEnter
 			continue
 		}
 		s.wrong.clear(key)
-		models.CountAccountCode(db, code.ID)
-		detail := ""
+		label, detail := "Account code accepted", ""
+		if code.Name != "" {
+			label += ": " + code.Name
+		}
 		if code.OnRecord() != code.Name {
 			detail = "account " + code.OnRecord()
 		}
-		step(models.StepKey, "Account code accepted: "+code.Name, detail)
-		conn.Execute("set", "accountcode="+code.OnRecord(), true)
-		conn.Execute("set", models.CodePassVar+"="+models.CodePass(uuid, number, code.ID), true)
+		if by == "" {
+			models.CountAccountCode(db, code.ID)
+		} else {
+			detail = strings.TrimPrefix(detail+", checked with "+by, ", ")
+		}
+		step(models.StepKey, label, detail)
+		// A system that names no account leaves the extension's own.
+		if account := code.OnRecord(); account != "" {
+			conn.Execute("set", "accountcode="+account, true)
+		}
+		conn.Execute("set", models.CodePassVar+"="+models.CodePass(uuid, number, code), true)
 		conn.Execute("transfer", number+" XML "+context, true)
 		return
 	}
 	stop("No valid account code entered")
+}
+
+// question is what the tenant's own system is asked.
+func question(db *gorm.DB, tenantID uint, ev *eventsocket.Event, digits string, need [][]string) codecheck.Question {
+	to := ev.Get("Caller-Destination-Number")
+	dialled := models.DialledNumber(to, ev.Get("Variable_"+models.DialledVar), ev.Get("Variable_"+models.DialledAsVar))
+	number := ev.Get("Variable_" + models.CalledVar)
+	if number == "" {
+		number = models.TenantCountry(db, tenantID).ToE164(to)
+	}
+	return codecheck.Question{Code: digits, Number: number, Dialed: dialled, NeedsTags: need, CallID: ev.Get("Unique-Id"),
+		Caller: codecheck.Caller{Extension: models.AuthenticatedExtension(db, tenantID, ev.Get("Variable_sip_auth_username")),
+			Name: ev.Get("Caller-Caller-Id-Name"), CallerID: ev.Get("Caller-Caller-Id-Number")}}
 }
 
 // ask plays the prompt and reads digits up to #. err means the call ended.

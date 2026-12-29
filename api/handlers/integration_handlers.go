@@ -237,6 +237,9 @@ func (h *Handler) DeleteConnector(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "Feature codes still send to this connector (" +
 			strings.Join(codes, ", ") + "): change or delete them first"})
 	}
+	if k, _ := models.CodeCheckOf(h.DB, conn.TenantID); k != nil && k.ConnectorID == conn.ID {
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "Account codes are checked with this connector: change that on the Account Codes page first"})
+	}
 	h.DB.Delete(conn)
 	return c.SendStatus(fiber.StatusNoContent)
 }
@@ -454,7 +457,7 @@ func (h *Handler) RedeliverDelivery(c *fiber.Ctx) error {
 	id, _ := strconv.Atoi(c.Params("id"))
 	n := events.Redeliver(h.DB, middleware.GetTenantID(c), []uint{uint(id)})
 	if n == 0 {
-		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "Only delivered or dead deliveries can be sent again"})
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "Only delivered or dead deliveries can be sent again, and not checks of an account code"})
 	}
 	return c.JSON(fiber.Map{"queued": n})
 }

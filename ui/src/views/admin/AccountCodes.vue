@@ -22,7 +22,8 @@
             <strong>{{ r.name }}</strong> <span class="who">{{ r.global ? "your provider's route" : 'your rule' }}</span>
             takes {{ r.tags?.length ? `codes tagged ${r.tags.join(' or ')}` : 'any code' }}.
             <span v-if="r.codes">{{ r.codes === 1 ? '1 code works.' : `${r.codes} codes work.` }}</span>
-            <span v-else class="warn">None of your codes work, so these calls are refused.</span>
+            <span v-else-if="!checkWorks" class="warn">None of your codes work, so these calls are refused.</span>
+            <span v-if="checkWorks">{{ r.codes ? 'Your own system can accept others.' : 'Your own system decides.' }}</span>
           </li>
         </ul>
       </section>
@@ -55,7 +56,86 @@
       </template>
     </template>
 
+    <section v-if="!loading && !loadError" class="outside">
+      <h3>Codes from your own system</h3>
+      <template v-if="check">
+        <p>
+          <template v-if="checkWorks">Codes that aren't on this list are checked with <strong>{{ connectorName }}</strong>.</template>
+          <span v-else class="warn">{{ check.enabled ? `The connector ${connectorName} is off, so only the codes on this list work.` : 'Turned off. Only the codes on this list work.' }}</span>
+        </p>
+        <button class="btn-secondary" @click="openCheck">Change</button>
+        <button class="btn-secondary" @click="openTry">Try a code</button>
+      </template>
+      <template v-else>
+        <p>Billing or practice software can decide on codes that aren't on this list. CallSign asks it during the call.</p>
+        <button class="btn-secondary" @click="openCheck">Set up</button>
+      </template>
+    </section>
+
     <Teleport to="body">
+      <div v-if="checkForm" class="modal-overlay" @click.self="close">
+        <form class="modal-card" role="dialog" aria-modal="true" aria-label="Check codes with your own system" @submit.prevent="saveCheck">
+          <div class="modal-header">
+            <h3>Check codes with your own system</h3>
+            <button type="button" class="btn-close" aria-label="Close" @click="close">✕</button>
+          </div>
+          <div class="modal-body">
+            <p v-if="!connectors.length" class="note plain">You need a connector first: the address of your system and how to sign in to it. Add one under <router-link to="/admin/settings?section=integrations">Settings → Integrations</router-link>.</p>
+            <template v-else>
+              <FormField label="Connector" for="ck-conn" hint="The caller waits for the answer, up to the connector's timeout and 8 seconds at most.">
+                <select id="ck-conn" v-model.number="checkForm.connector_id" class="input-field">
+                  <option :value="0">None: only codes on this list</option>
+                  <option v-for="c in connectors" :key="c.id" :value="c.id">{{ c.name }}{{ c.enabled ? '' : ' (off)' }}</option>
+                </select>
+              </FormField>
+              <template v-if="checkForm.connector_id">
+                <FormField label="Path" for="ck-path" optional hint="Added to the connector's address.">
+                  <input id="ck-path" v-model="checkForm.path" class="input-field code" maxlength="200" placeholder="/account-codes/check" autocomplete="off" spellcheck="false">
+                </FormField>
+                <label class="checkbox-row"><input v-model="checkForm.enabled" type="checkbox"> <span>Ask it during calls</span></label>
+                <div class="help">
+                  <p>It gets a signed request with the code, the number, the caller and the tags a rule asks for. It answers:</p>
+                  <pre>{"valid": true, "account_code": "M-1042", "name": "Smith v. Jones", "tags": ["legal"]}</pre>
+                  <p>Only <code>valid</code> is required. For a rule that asks for a tag, the answer has to list it. If there's no clear answer in time, the call is refused.</p>
+                </div>
+              </template>
+            </template>
+            <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn-secondary" @click="close">Cancel</button>
+            <button v-if="connectors.length" type="submit" class="btn-primary" :disabled="saving">{{ saving ? 'Saving…' : 'Save' }}</button>
+          </div>
+        </form>
+      </div>
+
+      <div v-if="trying" class="modal-overlay" @click.self="close">
+        <form class="modal-card" role="dialog" aria-modal="true" aria-label="Try a code" autocomplete="off" @submit.prevent="runTry">
+          <div class="modal-header">
+            <h3>Try a code</h3>
+            <button type="button" class="btn-close" aria-label="Close" @click="close">✕</button>
+          </div>
+          <div class="modal-body">
+            <p class="text-muted text-sm intro">Asks {{ connectorName }} now, marked as a test. No call is placed.</p>
+            <FormField label="Code" for="try-pin" required>
+              <input id="try-pin" v-model="trying.pin" class="input-field code" inputmode="numeric" maxlength="16" autocomplete="off">
+            </FormField>
+            <FormField label="Number called" for="try-number" optional>
+              <input id="try-number" v-model="trying.number" class="input-field code" inputmode="tel">
+            </FormField>
+            <FormField label="Tags the rule asks for" for="try-tags" optional hint="Commas between tags.">
+              <input id="try-tags" v-model="trying.tagsText" class="input-field" autocomplete="off" spellcheck="false">
+            </FormField>
+            <p v-if="tried" class="note" :class="tried.good ? 'good' : ''" role="status">{{ tried.text }}</p>
+            <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn-secondary" @click="close">Close</button>
+            <button type="submit" class="btn-primary" :disabled="saving || !trying.pin.trim()">{{ saving ? 'Asking…' : 'Ask' }}</button>
+          </div>
+        </form>
+      </div>
+
       <div v-if="form" class="modal-overlay" @click.self="close">
         <form class="modal-card" role="dialog" aria-modal="true" :aria-label="form.id ? 'Edit account code' : 'New account code'" autocomplete="off" @submit.prevent="save">
           <div class="modal-header">
@@ -122,12 +202,15 @@
 import { ref, computed, inject, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { Plus as PlusIcon, Upload as UploadIcon } from 'lucide-vue-next'
 import FormField from '@/components/forms/FormField.vue'
-import { accountCodesAPI } from '@/services/api'
+import { accountCodesAPI, tenantSettingsAPI } from '@/services/api'
 
 const toast = inject('toast', null)
 const codes = ref([])
 const routes = ref([])
 const tags = ref([])
+const check = ref(null)
+const checkWorks = ref(false)
+const connectors = ref([])
 const loading = ref(true)
 const loadError = ref('')
 const search = ref('')
@@ -135,7 +218,10 @@ const busyId = ref(null)
 
 const load = async () => {
   try {
-    const res = await accountCodesAPI.list()
+    const [res, conns] = await Promise.all([accountCodesAPI.list(), tenantSettingsAPI.listConnectors()])
+    connectors.value = conns.data || []
+    check.value = res._meta?.check || null
+    checkWorks.value = !!res._meta?.check_works
     codes.value = res.data || []
     routes.value = res._meta?.routes || []
     tags.value = res._meta?.tags || []
@@ -181,6 +267,9 @@ const remove = async (c) => {
 
 const form = ref(null)
 const importing = ref(null)
+const checkForm = ref(null)
+const trying = ref(null)
+const tried = ref(null)
 const saving = ref(false)
 const formError = ref('')
 const nameInput = ref(null)
@@ -208,7 +297,13 @@ const open = async (f) => {
 const openNew = () => open({ name: '', pin: '', account_code: '', tagsText: '', until: '', enabled: true })
 const openEdit = (c) => open({ ...c, pin: '', tagsText: (c.tags || []).join(', '), until: localTime(c.expires_at) })
 const openImport = () => { formError.value = ''; importing.value = { text: '', skipped: [] } }
-const close = () => { if (!saving.value) { form.value = null; importing.value = null } }
+const connectorName = computed(() => connectors.value.find((c) => c.id === check.value?.connector_id)?.name || 'your system')
+const openCheck = () => {
+  formError.value = ''
+  checkForm.value = check.value ? { ...check.value } : { connector_id: connectors.value[0]?.id || 0, path: '', enabled: true }
+}
+const openTry = () => { formError.value = ''; tried.value = null; trying.value = { pin: '', number: '', tagsText: '' } }
+const close = () => { if (!saving.value) form.value = importing.value = checkForm.value = trying.value = null }
 const onKey = (e) => { if (e.key === 'Escape') close() }
 onMounted(() => { load(); window.addEventListener('keydown', onKey) })
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
@@ -227,6 +322,38 @@ const save = async () => {
     await load()
   } catch (e) {
     formError.value = e.data?.error || e.message || "The code couldn't be saved"
+  } finally {
+    saving.value = false
+  }
+}
+
+const saveCheck = async () => {
+  saving.value = true
+  formError.value = ''
+  try {
+    await accountCodesAPI.setCheck(checkForm.value)
+    checkForm.value = null
+    toast?.success('Saved')
+    await load()
+  } catch (e) {
+    formError.value = e.data?.error || e.message || "It couldn't be saved"
+  } finally {
+    saving.value = false
+  }
+}
+const runTry = async () => {
+  saving.value = true
+  formError.value = ''
+  tried.value = null
+  try {
+    const { data: r } = await accountCodesAPI.tryCheck({ pin: trying.value.pin.trim(), number: trying.value.number, tags: tagList(trying.value.tagsText) })
+    const took = `(${r.ms} ms)`
+    if (r.error) tried.value = { text: `No usable answer, so a call would be refused: ${r.error} ${took}` }
+    else if (!r.valid) tried.value = { text: `Your system says the code isn't valid ${took}.` }
+    else if (!r.opens) tried.value = { text: `The code is valid, but the answer doesn't list a tag the rule asks for${r.tags?.length ? `. It lists ${r.tags.join(', ')}` : ''} ${took}.` }
+    else tried.value = { good: true, text: `The code works. On the call record: ${r.account_code || "the extension's own account code, since the answer has none"} ${took}.` }
+  } catch (e) {
+    formError.value = e.data?.error || e.message || "The code couldn't be tried"
   } finally {
     saving.value = false
   }
@@ -302,6 +429,14 @@ const runImport = async () => {
 .asks ul { margin: 0; padding-left: 18px; line-height: 1.7; }
 .warn { color: #b45309; }
 .search { max-width: 320px; margin-bottom: 12px; }
+.outside { margin-top: 24px; font-size: 13px; }
+.outside h3 { margin: 0 0 4px; font-size: 14px; }
+.outside p { margin: 0 0 10px; max-width: 72ch; }
+.outside .btn-secondary + .btn-secondary { margin-left: 8px; }
+.help { font-size: 12px; color: var(--text-muted); }
+.help p { margin: 0 0 6px; }
+.help pre { white-space: pre-wrap; margin: 0 0 6px; padding: 8px 10px; overflow-x: auto; background: #f8fafc; border: 1px solid var(--border-color); border-radius: 6px; }
+.note.good { background: #f0fdf4; color: #166534; }
 .with-button { display: flex; gap: 8px; }
 @media (max-width: 640px) { .view-header { flex-direction: column; } }
 </style>

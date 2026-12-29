@@ -232,17 +232,40 @@ func Queue(db *gorm.DB, tenantID, connectorID uint, path, typ string, data inter
 // timeout, for a caller who is waiting. The attempt is kept in the
 // delivery log; it isn't retried.
 func Call(db *gorm.DB, tenantID uint, c *models.Connector, path, typ string, data interface{}, timeout time.Duration) (Result, string) {
+	return CallHiding(db, tenantID, c, path, typ, data, data, "", timeout)
+}
+
+// TypeCodeCheck is a question about an account code (services/codecheck).
+const TypeCodeCheck = "account_code.check"
+
+// Hidden stands in for a secret in what's kept.
+const Hidden = "••••"
+
+// CallHiding is Call for data with a secret in it. The delivery log keeps
+// kept instead of data, and the answer without the secret.
+func CallHiding(db *gorm.DB, tenantID uint, c *models.Connector, path, typ string, data, kept interface{}, secret string, timeout time.Duration) (Result, string) {
 	env, body, err := newEnvelope(db, tenantID, typ, 1, data)
 	if err != nil {
 		return Result{Error: err.Error()}, ""
 	}
+	env.Data = kept
+	keep, err := json.Marshal(env)
+	if err != nil {
+		return Result{Error: err.Error()}, ""
+	}
+	hide := func(s string) string {
+		if secret == "" {
+			return s
+		}
+		return strings.ReplaceAll(s, secret, Hidden)
+	}
 	now := time.Now()
 	r := Post(c, Request{Path: path, Body: body, EventID: env.ID, EventType: typ, Attempt: 1, Timeout: timeout}, now)
-	row := models.EventOutbox{EventID: env.ID, TenantID: tenantID, Type: typ, Sequence: 1, Envelope: string(body), FannedOut: true, Direct: true}
+	row := models.EventOutbox{EventID: env.ID, TenantID: tenantID, Type: typ, Sequence: 1, Envelope: string(keep), FannedOut: true, Direct: true}
 	if db.Create(&row).Error == nil {
 		d := models.EventDelivery{TenantID: tenantID, OutboxID: row.ID, ConnectorID: c.ID, Path: path, EventID: env.ID,
 			EventType: typ, Status: models.DeliveryDead, Attempts: 1, GiveUpAt: now, LastAttemptAt: &now,
-			LastHTTP: r.Status, LastError: r.Error, LastResponse: r.Response, LastMS: r.MS}
+			LastHTTP: r.Status, LastError: hide(r.Error), LastResponse: hide(r.Response), LastMS: r.MS}
 		if r.OK() {
 			d.Status, d.DeliveredAt = models.DeliveryDelivered, &now
 		}

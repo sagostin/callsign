@@ -402,6 +402,8 @@ Ask callers for a code before certain outside calls, to limit who makes them or 
 
 The caller hears a prompt, enters the code and presses `#`. They have three tries. Ten wrong codes in 15 minutes lock the extension out for the rest of that time. The account code goes on the call record; without one, the code's name does.
 
+**Codes from your own system:** billing or practice software can decide on codes that aren't on the list. Add a connector at **Settings → Integrations**, then pick it under **Codes from your own system** on the Account Codes page and check it with **Try a code**. If it doesn't answer in time, the call is refused; codes on the list go on working. [ROUTING_RULES_DESIGN.md](ROUTING_RULES_DESIGN.md) has the request and the answer.
+
 System admins can set the same on a carrier route (**System → Routing → Outbound**). Each tenant then needs its own codes to use that route.
 
 Emergency calls never ask for a code. Faxes, broadcasts, callbacks and forwards can't enter one, so they are refused unless the extension has the rule's tag. While the far end rings, the caller hears a plain ringing tone instead of the carrier's.
