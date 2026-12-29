@@ -4,6 +4,7 @@ import (
 	"callsign/handlers/freeswitch"
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/backup"
 	"callsign/services/events"
 	"callsign/services/messaging"
 	"callsign/services/security"
@@ -174,41 +175,116 @@ func (h *Handler) DeleteTenant(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Tenant not found"})
 	}
 
-	// Deprovision all tenant resources before deleting tenant
-	if err := models.DeprovisionTenant(h.DB, uint(id)); err != nil {
-		h.logWarn("TENANT", "DeleteTenant: deprovisioning failed", h.reqFields(c, map[string]interface{}{"error": err.Error(), "tenant_id": id}))
-		log.WithError(err).WithField("tenant_id", id).Warn("Tenant deprovisioning failed")
+	if h.Backups == nil {
+		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "The server isn't ready to delete tenants"})
+	}
+	live := h.tenantOnSwitch(tenant)
+	done, err := h.Backups.DeleteTenant(tenant)
+	switch {
+	case errors.Is(err, backup.ErrNoTenant):
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Tenant not found"})
+	case errors.Is(err, backup.ErrTenantBusy):
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "A tenant export or import is running. Try again when it's done"})
+	case err != nil:
+		h.logError("TENANT", "DeleteTenant: nothing deleted", h.reqFields(c, map[string]interface{}{"error": err.Error(), "tenant_id": id, "name": tenant.Name}))
+		table, _, _ := strings.Cut(err.Error(), ":")
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Nothing was deleted: something in " + strings.ReplaceAll(table, "_", " ") + " is still in use. The server's log says more"})
 	}
 
-	models.RevokeTenantSessions(h.DB, uint(id), models.RevokedAccountDeleted)
-	// Hard-delete the tenant (not soft-delete) since all data is gone
-	if err := h.DB.Unscoped().Delete(&models.Tenant{}, id).Error; err != nil {
-		h.logError("TENANT", "DeleteTenant: failed to delete tenant", h.reqFields(c, map[string]interface{}{"error": err.Error(), "tenant_id": id, "name": tenant.Name}))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete tenant"})
+	models.RevokeTenantSessions(h.DB, tenant.ID, models.RevokedAccountDeleted)
+	h.DB.Where("tenant_id = ?", tenant.ID).Delete(&models.AuthSession{})
+	if h.CHClient != nil && h.CHClient.IsEnabled() {
+		if err := h.CHClient.DeleteTenant(tenant.ID); err != nil {
+			done.Leftover = append(done.Leftover, "call records in the reporting database: "+err.Error())
+		}
 	}
+	h.takeTenantOffSwitch(tenant, live)
+	h.reloadMessaging()
+	c.Locals("audit_old_value", fiber.Map{"name": tenant.Name, "domain": tenant.Domain, "erased": done.Tables})
 
-	// Reload FreeSWITCH so removed dialplans/directory entries are cleared
-	h.reloadXML()
-
-	h.logInfo("TENANT", "DeleteTenant: tenant deleted successfully", h.reqFields(c, map[string]interface{}{"tenant_id": id, "name": tenant.Name}))
-	return c.JSON(fiber.Map{"message": "Tenant deleted successfully"})
+	h.logInfo("TENANT", "DeleteTenant: tenant deleted successfully", h.reqFields(c, map[string]interface{}{"tenant_id": id, "name": tenant.Name, "leftover": done.Leftover}))
+	return c.JSON(fiber.Map{"message": "Tenant deleted successfully", "data": done})
 }
 
-// PreviewTenantDeletion returns a summary of all resources belonging to a tenant
-// that would be destroyed if the tenant were deleted.
+// onSwitch is what the switch holds of a tenant outside its own settings.
+type onSwitch struct {
+	sipUsers []string
+	queues   []models.Queue
+	trunks   []gatewayRef
+}
+
+func (h *Handler) tenantOnSwitch(t models.Tenant) onSwitch {
+	var o onSwitch
+	for _, q := range []struct {
+		model  interface{}
+		column string
+	}{{&models.Extension{}, "extension"}, {&models.Device{}, "registration_user"}, {&models.ClientRegistration{}, "registration_user"}} {
+		var users []string
+		h.DB.Model(q.model).Where("tenant_id = ? AND "+q.column+" <> ''", t.ID).Pluck(q.column, &users)
+		o.sipUsers = append(o.sipUsers, users...)
+	}
+	h.DB.Select("id", "name").Where("tenant_id = ?", t.ID).Find(&o.queues)
+	var trunks []models.Gateway
+	h.DB.Where("tenant_id = ?", t.ID).Find(&trunks)
+	for _, g := range trunks {
+		o.trunks = append(o.trunks, gatewayRef{Name: g.GatewayName, Profile: profileOrDefault(g.ProfileName)})
+	}
+	return o
+}
+
+// takeTenantOffSwitch ends a deleted tenant's calls, and has the switch
+// forget its phones, queues and trunks.
+// What those calls write as they end is erased a little later.
+func (h *Handler) takeTenantOffSwitch(t models.Tenant, o onSwitch) {
+	h.flushXMLCache()
+	if !h.eslReady("tenant deletion") {
+		return
+	}
+	go func() {
+		if !strings.ContainsAny(t.Domain, " \t\r\n'\"") && t.Domain != "" {
+			h.sofiaAPI("hupall NORMAL_CLEARING domain_name " + t.Domain)
+			h.flushDirectoryUsers(t.Domain, o.sipUsers)
+			for _, u := range o.sipUsers {
+				h.sofiaAPI(fmt.Sprintf("sofia profile internal flush_inbound_reg %s@%s", u, t.Domain))
+			}
+		}
+		for _, q := range o.queues {
+			h.syncTenantQueue(t, q.ID, q.Name)
+		}
+		for i := range o.trunks {
+			h.applyGatewayChange(&o.trunks[i], nil)
+		}
+		h.refreshDomainAliases()
+		time.Sleep(lastCallsEnd)
+		if err := h.Backups.SweepTenant(t); err != nil {
+			log.WithError(err).WithField("tenant_id", t.ID).Warn("Deleted tenant: couldn't erase all its last calls wrote")
+		}
+	}()
+}
+
+// lastCallsEnd is how long calls that were hung up take to write their
+// records.
+const lastCallsEnd = 15 * time.Second
+
+// PreviewTenantDeletion counts everything deleting a tenant would erase.
 func (h *Handler) PreviewTenantDeletion(c *fiber.Ctx) error {
 	id, err := strconv.Atoi(c.Params("id"))
 	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid tenant ID"})
 	}
 
-	// Verify the tenant exists
 	var tenant models.Tenant
 	if err := h.DB.First(&tenant, id).Error; err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Tenant not found"})
 	}
-
-	preview := models.PreviewTenantDeletion(h.DB, uint(id))
+	if h.Backups == nil {
+		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "The server isn't ready to delete tenants"})
+	}
+	preview, err := h.Backups.PreviewDelete(tenant)
+	if err != nil {
+		h.logError("TENANT", "PreviewTenantDeletion: failed", h.reqFields(c, map[string]interface{}{"error": err.Error(), "tenant_id": id}))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't count what the tenant has"})
+	}
 	return c.JSON(fiber.Map{
 		"data":        preview,
 		"tenant_name": tenant.Name,

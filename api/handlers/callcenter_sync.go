@@ -41,13 +41,19 @@ func parseTierList(out, queue string) map[string]liveTier {
 // waiting stay in the queue. oldName is the queue's previous name, if it
 // was renamed; deleted queues pass enabled=false.
 func (h *Handler) syncQueueLive(tenantID, queueID uint, oldName string) {
-	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
-		return
-	}
 	var tenant models.Tenant
 	if h.DB.Select("id", "domain").First(&tenant, tenantID).Error != nil {
 		return
 	}
+	h.syncTenantQueue(tenant, queueID, oldName)
+}
+
+// syncTenantQueue is syncQueueLive for a tenant that may be gone.
+func (h *Handler) syncTenantQueue(tenant models.Tenant, queueID uint, oldName string) {
+	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
+		return
+	}
+	tenantID := tenant.ID
 	api := func(cmd string) string {
 		out, err := h.ESLManager.API(cmd)
 		if err != nil {

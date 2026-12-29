@@ -931,8 +931,8 @@ export const systemAPI = {
     setTenantModule: (id, key, enabled) => api.put(`/system/tenants/${id}/modules/${key}`, { enabled }),
     getTenantRouting: (id) => api.get(`/system/tenants/${id}/routing`),
     setTenantRouting: (id, data) => api.put(`/system/tenants/${id}/routing`, data),
-    deleteTenant: (id) => api.delete(`/system/tenants/${id}`),
-    previewTenantDeletion: (id) => api.get(`/system/tenants/${id}/deletion-preview`),
+    deleteTenant: (id) => api.delete(`/system/tenants/${id}`, { timeout: 600000 }),
+    previewTenantDeletion: (id) => api.get(`/system/tenants/${id}/deletion-preview`, { timeout: 120000 }),
 
     // System Numbers (centralized pool)
     listSystemNumbers: (params) => api.get('/system/numbers', { params }),
