@@ -94,6 +94,10 @@
             <SearchIcon class="nav-icon" />
             <span class="nav-label">Routing Debugger</span>
           </router-link>
+          <router-link to="/admin/routing-rules" class="nav-item sub-item" :title="isCollapsed ? 'Routing Rules' : ''">
+            <SplitIcon class="nav-icon" />
+            <span class="nav-label">Routing Rules</span>
+          </router-link>
           <router-link to="/admin/dial-plans" class="nav-item sub-item" :title="isCollapsed ? 'Dial Plans' : ''">
             <FileCodeIcon class="nav-icon" />
             <span class="nav-label">Dial Plans</span>
@@ -383,7 +387,7 @@ import {
   Shield as ShieldIcon, Settings as SettingsIcon, Search as SearchIcon, Container as ContainerIcon,
   AlarmClock, Sparkles, Activity, ClipboardList,
   MessageCircle as MessageCircleIcon, MapPin as MapPinIcon, Smartphone as SmartphoneIcon,
-  PhoneOutgoing as PhoneOutgoingIcon, Archive as ArchiveIcon
+  PhoneOutgoing as PhoneOutgoingIcon, Archive as ArchiveIcon, Split as SplitIcon
 } from 'lucide-vue-next'
 
 const props = defineProps({

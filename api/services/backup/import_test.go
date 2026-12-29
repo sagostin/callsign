@@ -36,6 +36,9 @@ var importSchema = []string{
 	`CREATE TABLE broadcast_campaigns (id integer primary key, tenant_id integer, name text, status text, note text)`,
 	`CREATE TABLE broadcast_recipients (id integer primary key, tenant_id integer, campaign_id integer, number text)`,
 	`CREATE TABLE ivr_menus (id integer primary key, tenant_id integer, parent_id integer REFERENCES ivr_menus(id), name text)`,
+	`CREATE TABLE gateways (id integer primary key, tenant_id integer, gateway_name text, username text)`,
+	`CREATE TABLE default_outbound_routes (id integer primary key, tenant_id integer, name text, gateway_id integer, gateway2_id integer, global_route_id integer)`,
+	`CREATE TABLE routing_grants (id integer primary key, tenant_id integer, kind text, target_id integer)`,
 }
 
 func openDB(t *testing.T, name string) *gorm.DB {
@@ -109,6 +112,9 @@ func exportFrom(t *testing.T) []byte {
 		`INSERT INTO ivr_menus VALUES (60, 1, NULL, 'main'), (61, 1, 60, 'sub')`,
 		`INSERT INTO broadcast_campaigns VALUES (70, 1, 'now', 'running', ''), (71, 1, 'soon', 'scheduled', ''), (72, 1, 'done', 'completed', '')`,
 		`INSERT INTO broadcast_recipients VALUES (80, 1, 70, '+15550101'), (81, 1, 71, '+15550102'), (82, 1, 72, '+15550103')`,
+		`INSERT INTO gateways VALUES (90, NULL, 'carrier', 'same'), (91, 1, 'theirs', 'same'), (92, NULL, 'only here', 'same')`,
+		`INSERT INTO default_outbound_routes VALUES (95, NULL, 'World', 90, NULL, NULL), (96, 1, 'Out', 90, 91, NULL), (97, 1, 'Via', 0, NULL, 95), (98, 1, 'Lost', 92, NULL, NULL)`,
+		`INSERT INTO routing_grants VALUES (1, 1, 'trunk', 90), (2, 1, 'rule', 95)`,
 	)
 	write(t, filepath.Join(dir, "tenants/1/media/welcome.wav"), "welcome")
 	write(t, filepath.Join(dir, "fax/1/"+uExt+"/inbox/f.tif"), "fax")
@@ -138,6 +144,8 @@ func target(t *testing.T) (*Service, string) {
 		`INSERT INTO extensions VALUES (1, 'e1', 1, '100', 'x', NULL), (2, 'e2', 1, '101', 'x', NULL), (3, 'e3', 2, '200', 'x', NULL)`,
 		`INSERT INTO dialplans VALUES (1, 'd1', 1, 'theirs', '')`,
 		`INSERT INTO destinations VALUES (1, 1, 'extension', '100')`,
+		`INSERT INTO gateways VALUES (1, 2, 'carrier', 'same'), (2, NULL, 'other', 'same'), (3, NULL, 'carrier', 'same')`,
+		`INSERT INTO default_outbound_routes VALUES (1, 2, 'World', 1, NULL, NULL), (2, NULL, 'World', 3, NULL, NULL)`,
 	)
 	return &Service{DB: db, Dir: filepath.Join(dir, "backups"), Roots: roots(dir)}, dir
 }
@@ -296,6 +304,25 @@ func TestTenantImportRoundTrip(t *testing.T) {
 	s.DB.Table("ivr_menus").Where("name = ?", "main").Pluck("id", &mainID)
 	if sub.ParentID != mainID || mainID == 60 {
 		t.Fatalf("IVR parent %d, main %d", sub.ParentID, mainID)
+	}
+
+	// Routing rules: the provider's trunks and rules by name, the tenant's
+	// own trunk with it, and nothing allowed until this provider allows it.
+	var rules []struct {
+		Name                                 string
+		GatewayID, Gateway2ID, GlobalRouteID uint
+	}
+	s.DB.Table("default_outbound_routes").Where("tenant_id = ?", tid).Order("id").Scan(&rules)
+	var trunk uint
+	s.DB.Table("gateways").Where("tenant_id = ?", tid).Pluck("id", &trunk)
+	if len(rules) != 3 || rules[0].GatewayID != 3 || rules[0].Gateway2ID != trunk || trunk == 0 || rules[1].GlobalRouteID != 2 || rules[2].GatewayID != 0 {
+		t.Fatalf("routing rules: %+v, own trunk %d", rules, trunk)
+	}
+	if s.DB.Table("routing_grants").Count(&n); n != 0 {
+		t.Fatalf("%d grants came along", n)
+	}
+	if !strings.Contains(imp.Preview, "3 routing rules came with it") {
+		t.Errorf("no word about the routing rules: %s", imp.Preview)
 	}
 
 	// Files under the new tenant id; the domain's folders as they were.

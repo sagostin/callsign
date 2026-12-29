@@ -1,0 +1,132 @@
+package models
+
+import (
+	"errors"
+	"regexp"
+
+	"gorm.io/gorm"
+)
+
+// RouteTrial is what would happen to a call: the answer of "try a number".
+type RouteTrial struct {
+	Outcome string `json:"outcome"` // TrialSent, TrialRefused, TrialInside, TrialNoRoute
+	Dialled string `json:"dialled"`
+	Number  string `json:"number"` // in international format
+	// Reason is why it's refused, or what inside the tenant answers.
+	Reason    string `json:"reason,omitempty"`
+	Emergency bool   `json:"emergency,omitempty"`
+	Rule      string `json:"rule,omitempty"`
+	Global    bool   `json:"global,omitempty"` // Rule is the provider's
+	Via       string `json:"via,omitempty"`    // the global rule it goes through
+	Sent      string `json:"sent,omitempty"`
+	// Trunks are named only when the tenant's own rule picked them.
+	Trunks []string    `json:"trunks,omitempty"`
+	Steps  []TrialStep `json:"steps"`
+}
+
+// TrialStep is one rule looked at, in order, up to the one that matched.
+type TrialStep struct {
+	Rule   string `json:"rule"`
+	Global bool   `json:"global"`
+	Result string `json:"result"` // "match", "no match", or why it's passed over
+}
+
+const (
+	TrialSent    = "sent"
+	TrialRefused = "refused"
+	TrialInside  = "inside"
+	TrialNoRoute = "no_route"
+)
+
+// TryRoute says what would happen if number were dialled by someone with
+// these call classes. It uses the same rules and decision as a real call.
+func TryRoute(db *gorm.DB, tenantID uint, number, tollAllow string) (RouteTrial, error) {
+	country := TenantCountry(db, tenantID)
+	t := RouteTrial{Dialled: number, Number: country.ToE164(number), Steps: []TrialStep{}}
+	all, err := AllRoutingRules(db, tenantID)
+	if err != nil {
+		return t, err
+	}
+	// What the tenant's dialplan has before the rules.
+	if !IsEmergencyNumber(number) {
+		if t.Reason = featureCodeLabel(db, tenantID, number); t.Reason == "" {
+			t.Reason = DialTargetLabel(db, tenantID, number)
+		}
+		if t.Reason != "" {
+			t.Outcome = TrialInside
+			return t, nil
+		}
+	}
+	var rules []RoutingRule
+	for _, r := range all {
+		if r.Problem == "" {
+			rules = append(rules, r)
+		}
+	}
+	call := RouteCall{Number: number, TollAllow: tollAllow}
+	pick, err := PickRule(db, tenantID, country, rules, call)
+	if EmergencyBehindPrefix(err) {
+		number, t.Number = pick.Number, pick.Number
+		call = RouteCall{Number: number, TollAllow: tollAllow}
+		pick, err = PickRule(db, tenantID, country, rules, call)
+	}
+	t.Emergency = pick.Emergency
+
+	var hit *RoutingRule
+	for i := range all {
+		r := &all[i]
+		step := TrialStep{Rule: r.Route.Name, Global: r.Route.TenantID == nil, Result: "no match"}
+		if _, _, ok := r.takes(country, t.Number, number); r.Problem != "" {
+			step.Result = "passed over: " + r.Problem
+		} else if ok {
+			step.Result = "match"
+			hit = r
+		}
+		t.Steps = append(t.Steps, step)
+		if hit != nil {
+			break
+		}
+	}
+	if hit != nil {
+		t.Rule, t.Global = hit.Route.Name, hit.Route.TenantID == nil
+		if hit.Via != nil {
+			t.Via = hit.Via.Name
+		}
+	}
+	switch {
+	case err == nil:
+		t.Outcome, t.Sent = TrialSent, pick.Sent
+		if hit != nil && !t.Global && hit.Via == nil {
+			for _, g := range pick.Gateways {
+				t.Trunks = append(t.Trunks, g.GatewayName)
+			}
+		}
+	case errors.Is(err, ErrNumberBlocked):
+		t.Outcome, t.Reason = TrialRefused, "Stopped by call block "+pick.Block.Label()
+	case errors.Is(err, ErrRuleRefuses):
+		t.Outcome, t.Reason = TrialRefused, "This rule refuses it"
+	case errors.Is(err, ErrNumberBarred) && len(pick.SkippedRoutes) > 0:
+		t.Outcome, t.Reason = TrialRefused, "The extension isn't allowed "+RouteOwnClass(pick.SkippedRoutes[0].TollAllow)+" calls"
+	case errors.Is(err, ErrNumberBarred):
+		t.Outcome, t.Reason = TrialRefused, "The extension isn't allowed to call this number"
+	default:
+		t.Outcome, t.Reason = TrialNoRoute, "No rule takes this number"
+	}
+	return t, nil
+}
+
+func featureCodeLabel(db *gorm.DB, tenantID uint, number string) string {
+	var codes []FeatureCode
+	db.Where("enabled = ? AND (tenant_id IS NULL OR tenant_id = ?)", true, tenantID).Find(&codes)
+	for _, c := range codes {
+		if c.CodeRegex != "" {
+			if re, err := regexp.Compile(c.CodeRegex); err == nil && re.MatchString(number) {
+				return "Feature code " + c.Name
+			}
+		}
+		if c.Code == number {
+			return "Feature code " + c.Name
+		}
+	}
+	return ""
+}

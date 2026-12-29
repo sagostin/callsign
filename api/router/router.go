@@ -948,6 +948,16 @@ func (r *Router) Init() {
 	tenantAdmin.Put("/classes-of-service/:id", r.Handler.UpdateClassOfService)
 	tenantAdmin.Delete("/classes-of-service/:id", r.Handler.DeleteClassOfService)
 
+	// The tenant's own outbound routing rules
+	rules := tenantAdmin.Group("/routing-rules")
+	rules.Get("/", r.Handler.ListRoutingRulesOfTenant)
+	rules.Post("/", r.Handler.CreateRoutingRuleOfTenant)
+	rules.Post("/test", r.Handler.TryRoutingRules)
+	rules.Put("/order", r.Handler.ReorderRoutingRulesOfTenant) // Must be before /:id
+	rules.Put("/:id", r.Handler.UpdateRoutingRuleOfTenant)
+	rules.Put("/:id/enabled", r.Handler.SwitchRoutingRuleOfTenant)
+	rules.Delete("/:id", r.Handler.DeleteRoutingRuleOfTenant)
+
 	// Tenant users management
 	users := tenantAdmin.Group("/users")
 	users.Get("/", r.Handler.ListUsers)
@@ -1002,6 +1012,8 @@ func (r *Router) Init() {
 	tenants.Post("/setup", r.Handler.SetupTenant)
 	tenants.Get("/:id", r.Handler.GetTenant)
 	tenants.Put("/:id", r.Handler.UpdateTenant)
+	tenants.Get("/:id/routing", r.Handler.GetTenantRouting)
+	tenants.Put("/:id/routing", r.Handler.SetTenantRouting)
 	tenants.Get("/:id/modules", r.Handler.ListTenantModulesByID)
 	tenants.Put("/:id/modules/:key", r.Handler.SetTenantModuleByID)
 	tenants.Delete("/:id", r.Handler.DeleteTenant)

@@ -30,6 +30,11 @@ type outboundRouteInput struct {
 	Order         int    `json:"order"`
 	TollAllow     string `json:"toll_allow"`
 	Enabled       *bool  `json:"enabled"`
+	// Global rules: used only where a tenant's rule picks it.
+	OnlyPicked *bool `json:"only_picked"`
+	// A tenant's rules (applyTenantTarget).
+	Action        string `json:"action"`
+	GlobalRouteID *uint  `json:"global_route_id"`
 }
 
 // OutboundRouteClasses are the call classes a route can carry.
@@ -37,7 +42,8 @@ var OutboundRouteClasses = []string{"local", "domestic", models.TollInternationa
 
 var digitsRE = regexp.MustCompile(`^\+?\d*$`)
 
-// apply validates in and copies it onto r.
+// applyOutboundRoute validates in and copies it onto r, a global rule or
+// (with its TenantID set) a tenant's.
 func (h *Handler) applyOutboundRoute(in outboundRouteInput, r *models.DefaultOutboundRoute) error {
 	in.Name = strings.TrimSpace(in.Name)
 	in.DigitPrefix = strings.TrimSpace(in.DigitPrefix)
@@ -72,30 +78,16 @@ func (h *Handler) applyOutboundRoute(in outboundRouteInput, r *models.DefaultOut
 		if err != nil {
 			return fmt.Errorf("The pattern isn't a valid regular expression")
 		}
-		if re.NumSubexp() < 1 {
+		if re.NumSubexp() < 1 && in.Action != models.RouteRefuse {
 			return fmt.Errorf("The pattern needs a (group) around the number to send")
 		}
 	}
 	if in.TollAllow != "" && !containsStr(OutboundRouteClasses, in.TollAllow) {
 		return fmt.Errorf("Unknown call class %q", in.TollAllow)
 	}
-	var n int64
-	if in.GatewayID != 0 {
-		h.DB.Model(&models.Gateway{}).Where("id = ?", in.GatewayID).Count(&n)
-	}
-	if n == 0 {
-		return fmt.Errorf("Pick the gateway calls go out on")
-	}
-	if in.Gateway2ID != nil && *in.Gateway2ID == 0 {
-		in.Gateway2ID = nil
-	}
-	if in.Gateway2ID != nil {
-		if *in.Gateway2ID == in.GatewayID {
-			return fmt.Errorf("The failover gateway must be a different one")
-		}
-		h.DB.Model(&models.Gateway{}).Where("id = ?", *in.Gateway2ID).Count(&n)
-		if n == 0 {
-			return fmt.Errorf("That failover gateway doesn't exist")
+	if r.TenantID == nil {
+		if err := h.checkGlobalTrunks(&in); err != nil {
+			return err
 		}
 	}
 
@@ -105,7 +97,6 @@ func (h *Handler) applyOutboundRoute(in outboundRouteInput, r *models.DefaultOut
 		r.MatchOn = models.MatchE164
 	}
 	r.DigitPrefix, r.DigitMin, r.DigitMax, r.DialString = in.DigitPrefix, in.DigitMin, in.DigitMax, in.DialString
-	r.GatewayID, r.Gateway2ID = in.GatewayID, in.Gateway2ID
 	r.StripDigits, r.PrependDigits, r.Order = in.StripDigits, in.PrependDigits, in.Order
 	r.TollAllow = in.TollAllow
 	if r.TollAllow == "" {
@@ -113,6 +104,48 @@ func (h *Handler) applyOutboundRoute(in outboundRouteInput, r *models.DefaultOut
 	}
 	if in.Enabled != nil {
 		r.Enabled = *in.Enabled
+	}
+	if r.TenantID != nil {
+		if r.TollAllow == models.TollEmergency {
+			r.TollAllow = "local" // open to everyone: the provider's to give
+		}
+		return h.applyTenantTarget(in, r)
+	}
+	r.GatewayID, r.Gateway2ID = in.GatewayID, in.Gateway2ID
+	if in.OnlyPicked != nil {
+		r.OnlyPicked = *in.OnlyPicked
+	}
+	return nil
+}
+
+// checkGlobalTrunks checks the trunks of a rule every tenant uses: they
+// can't be one tenant's.
+func (h *Handler) checkGlobalTrunks(in *outboundRouteInput) error {
+	find := func(id uint) (gw models.Gateway, ok bool) {
+		ok = id != 0 && h.DB.Select("id", "tenant_id", "gateway_name").First(&gw, id).Error == nil
+		return gw, ok
+	}
+	gw, ok := find(in.GatewayID)
+	if !ok {
+		return fmt.Errorf("Pick the gateway calls go out on")
+	}
+	if in.Gateway2ID != nil && *in.Gateway2ID == 0 {
+		in.Gateway2ID = nil
+	}
+	list := []models.Gateway{gw}
+	if in.Gateway2ID != nil {
+		if *in.Gateway2ID == in.GatewayID {
+			return fmt.Errorf("The failover gateway must be a different one")
+		}
+		if gw, ok = find(*in.Gateway2ID); !ok {
+			return fmt.Errorf("That failover gateway doesn't exist")
+		}
+		list = append(list, gw)
+	}
+	for _, gw := range list {
+		if gw.TenantID != nil {
+			return fmt.Errorf("%s belongs to one tenant, so other tenants' calls can't use it", gw.GatewayName)
+		}
 	}
 	return nil
 }
@@ -128,7 +161,7 @@ func containsStr(list []string, s string) bool {
 
 func (h *Handler) ListSystemOutboundRoutes(c *fiber.Ctx) error {
 	var routes []models.DefaultOutboundRoute
-	if err := h.DB.Order(`"order" ASC, id ASC`).Find(&routes).Error; err != nil {
+	if err := h.DB.Where("tenant_id IS NULL").Order(`"order" ASC, id ASC`).Find(&routes).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to load outbound routes"})
 	}
 	return c.JSON(fiber.Map{"data": routes, "classes": OutboundRouteClasses})
@@ -158,7 +191,7 @@ func (h *Handler) CreateSystemOutboundRoute(c *fiber.Ctx) error {
 func (h *Handler) UpdateSystemOutboundRoute(c *fiber.Ctx) error {
 	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
 	var route models.DefaultOutboundRoute
-	if err := h.DB.First(&route, id).Error; err != nil {
+	if err := h.DB.Where("tenant_id IS NULL").First(&route, id).Error; err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Route not found"})
 	}
 	var in outboundRouteInput
@@ -177,9 +210,10 @@ func (h *Handler) UpdateSystemOutboundRoute(c *fiber.Ctx) error {
 
 func (h *Handler) DeleteSystemOutboundRoute(c *fiber.Ctx) error {
 	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
-	if res := h.DB.Delete(&models.DefaultOutboundRoute{}, id); res.RowsAffected == 0 {
+	if res := h.DB.Where("tenant_id IS NULL").Delete(&models.DefaultOutboundRoute{}, id); res.RowsAffected == 0 {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Route not found"})
 	}
+	h.DB.Where("kind = ? AND target_id = ?", models.GrantRule, id).Delete(&models.RoutingGrant{})
 	h.flushXMLCache()
 	return c.JSON(fiber.Map{"message": "Route deleted"})
 }

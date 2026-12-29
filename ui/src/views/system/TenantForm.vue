@@ -32,6 +32,10 @@
           <PackageIcon class="nav-icon" />
           <span>Enabled Features</span>
         </div>
+        <div v-if="!isNew" class="nav-item" :class="{ active: activeSection === 'routing' }" @click="activeSection = 'routing'">
+          <SplitIcon class="nav-icon" />
+          <span>Call Routing</span>
+        </div>
         <div class="nav-item" :class="{ active: activeSection === 'limits' }" @click="activeSection = 'limits'">
           <GaugeIcon class="nav-icon" />
           <span>Limits & Quotas</span>
@@ -331,6 +335,7 @@
         </div>
       </div>
 
+      <TenantRouting v-if="activeSection === 'routing' && !isNew" :tenant-id="tenantId" />
       <TenantExports v-if="activeSection === 'export' && !isNew" :tenant-id="tenantId" />
 
       <!-- DANGER ZONE -->
@@ -404,8 +409,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { 
   Building as BuildingIcon, Globe as GlobeIcon, Settings as SettingsIcon,
   Package as PackageIcon, Gauge as GaugeIcon, Palette as PaletteIcon,
-  Users as UsersIcon, Trash2 as Trash2Icon, Download as DownloadIcon
+  Users as UsersIcon, Trash2 as Trash2Icon, Download as DownloadIcon, Split as SplitIcon
 } from 'lucide-vue-next'
+import TenantRouting from '../../components/system/TenantRouting.vue'
 import TenantExports from '../../components/system/TenantExports.vue'
 import { systemAPI } from '../../services/api'
 import ModuleSwitches from '@/components/settings/ModuleSwitches.vue'

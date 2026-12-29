@@ -164,15 +164,7 @@
 
         <div class="form-section">
           <h4>Tenant Access</h4>
-          <div class="form-group">
-            <label>Available To</label>
-            <select v-model="form.access" class="input-field">
-              <option value="all">All Tenants</option>
-              <option value="selected">Selected Tenants Only</option>
-              <option value="none">System Use Only</option>
-            </select>
-          </div>
-          <p class="help-text">Control which tenants can route calls through this trunk.</p>
+          <p class="help-text">Carrier routes on this trunk carry every tenant's calls. To let a tenant's own routing rules use the trunk directly, allow it under Tenants → the tenant → Call Routing.</p>
         </div>
 
         <div class="divider"></div>
@@ -236,7 +228,6 @@ const defaultForm = () => ({
   realm: '',
   caller_id_in_from: null, // not chosen yet, see callerIdInFrom
   enabled: true,
-  access: 'all',
   priority: 0,
   weight: 100
 })

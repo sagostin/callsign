@@ -680,6 +680,16 @@ export const routingAPI = {
 // =====================
 // Dial Plans API
 // =====================
+export const routingRulesAPI = {
+    list: () => api.get('/routing-rules'),
+    create: (data) => api.post('/routing-rules', data),
+    update: (id, data) => api.put(`/routing-rules/${id}`, data),
+    setEnabled: (id, enabled) => api.put(`/routing-rules/${id}/enabled`, { enabled }),
+    reorder: (ids) => api.put('/routing-rules/order', { ids }),
+    delete: (id) => api.delete(`/routing-rules/${id}`),
+    test: (data) => api.post('/routing-rules/test', data),
+}
+
 export const dialPlansAPI = {
     list: (params) => api.get('/dial-plans', { params }),
     get: (id) => api.get(`/dial-plans/${id}`),
@@ -887,6 +897,8 @@ export const systemAPI = {
     updateTenant: (id, data) => api.put(`/system/tenants/${id}`, data),
     getTenantModules: (id) => api.get(`/system/tenants/${id}/modules`),
     setTenantModule: (id, key, enabled) => api.put(`/system/tenants/${id}/modules/${key}`, { enabled }),
+    getTenantRouting: (id) => api.get(`/system/tenants/${id}/routing`),
+    setTenantRouting: (id, data) => api.put(`/system/tenants/${id}/routing`, data),
     deleteTenant: (id) => api.delete(`/system/tenants/${id}`),
     previewTenantDeletion: (id) => api.get(`/system/tenants/${id}/deletion-preview`),
 

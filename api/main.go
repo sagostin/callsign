@@ -184,6 +184,9 @@ func main() {
 	if err := models.RoutesToE164(db); err != nil {
 		log.Errorf("Outbound route E.164 migration failed: %v", err)
 	}
+	if err := models.ShareTrunksOfGlobalRules(db); err != nil {
+		log.Errorf("Shared trunk migration failed: %v", err)
+	}
 
 	// Seed default SIP profiles (internal, external) from built-in FusionPBX-style defaults
 	// if they don't already exist in the database. No disk import — DB is source of truth.

@@ -148,7 +148,7 @@ func TenantChecklist(db *gorm.DB, tenantID uint, in ChecklistInputs) ([]Checklis
 
 	// Outbound calling and caller ID
 	var routes int64
-	db.Model(&DefaultOutboundRoute{}).Where("enabled = ?", true).Count(&routes)
+	db.Model(&DefaultOutboundRoute{}).Where("enabled = ? AND only_picked = ? AND tenant_id IS NULL", true, false).Count(&routes)
 	var settings struct {
 		FallbackCallerID string `json:"fallback_caller_id"`
 	}

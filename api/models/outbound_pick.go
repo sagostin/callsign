@@ -12,7 +12,10 @@ var (
 	ErrNumberBarred = errors.New("not allowed to call this number")
 	// ErrNumberBlocked is an ErrNumberBarred: a call block rule stops it.
 	ErrNumberBlocked = fmt.Errorf("the number is blocked: %w", ErrNumberBarred)
-	ErrNoRoute       = errors.New("no outbound route matches this number")
+	// ErrRuleRefuses is an ErrNumberBarred: one of the tenant's own routing
+	// rules stops it.
+	ErrRuleRefuses = fmt.Errorf("a routing rule refuses it: %w", ErrNumberBarred)
+	ErrNoRoute     = errors.New("no outbound route matches this number")
 )
 
 // OutboundPick is the route chosen for an outside number: the gateways to

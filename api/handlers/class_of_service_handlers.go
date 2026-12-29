@@ -53,7 +53,7 @@ func (h *Handler) ListClassesOfService(c *fiber.Ctx) error {
 	for i, cos := range list {
 		out[i] = classOfServiceView{cos, used[cos.ID]}
 	}
-	return c.JSON(fiber.Map{"data": out, "call_classes": models.CallClassChoices(h.DB)})
+	return c.JSON(fiber.Map{"data": out, "call_classes": models.CallClassChoices(h.DB, tenantID)})
 }
 
 func (h *Handler) classOfService(c *fiber.Ctx) (*models.ClassOfService, error) {

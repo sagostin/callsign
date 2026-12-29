@@ -146,6 +146,8 @@ func DeprovisionTenant(db *gorm.DB, tenantID uint) error {
 			// --- Dialplan & routing ---
 			{"dialplans", &Dialplan{}},
 			{"destinations", &Destination{}},
+			{"routing_rules", &DefaultOutboundRoute{}},
+			{"routing_grants", &RoutingGrant{}},
 			{"call_blocks", &CallBlock{}},
 			// --- Voicemail ---
 			{"voicemail_emails", &VoicemailEmail{}},

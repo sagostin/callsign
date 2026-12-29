@@ -54,7 +54,7 @@ func (h *FSHandler) outboundRules(req *XMLCurlRequest) outboundRules {
 		set.Lines = models.LineVars(h.DB, tenant.ID, false)
 		set.LinesSOS = models.LineVars(h.DB, tenant.ID, true)
 	}
-	rules, err := models.RoutingRules(h.DB)
+	rules, err := models.RoutingRules(h.DB, set.TenantID)
 	if err != nil {
 		log.WithError(err).Error("Dialplan: outbound rules not loaded")
 		return set // not cached: the next call tries again
@@ -186,13 +186,13 @@ func (h *FSHandler) buildOutboundRoute(req *XMLCurlRequest) string {
 	return b.String()
 }
 
-// withoutOwnNumbers leaves out the rules on what was dialled when the
-// number is one of the tenant's own extensions: 1002 rings 1002, even if a
-// rule sends 1xxx to a branch.
+// withoutOwnNumbers leaves out the tenant's rules, and those on what was
+// dialled, when the number is one of the tenant's own extensions: 1002
+// rings 1002, even if a rule sends 1xxx to a branch.
 func (h *FSHandler) withoutOwnNumbers(set outboundRules, number string) []models.RoutingRule {
 	var kept []models.RoutingRule
 	for _, r := range set.Rules {
-		if r.Route.MatchOn != models.MatchDialled {
+		if r.Route.MatchOn != models.MatchDialled && r.Route.TenantID == nil {
 			kept = append(kept, r)
 		}
 	}

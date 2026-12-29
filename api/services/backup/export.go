@@ -65,6 +65,7 @@ var exportSkip = map[string]bool{
 	"media_transcode_jobs": true, "fax_prepareds": true, "fax_pair_states": true,
 	"fax_number_healths": true, "conference_sessions": true, "conference_participants": true,
 	"call_requests": true, "ai_jobs": true, "last_callers": true, "live_streams": true,
+	"routing_grants": true,                         // the provider allows trunks on each server
 	"tenant_exports": true, "tenant_imports": true, // the exports and imports themselves
 }
 
@@ -532,13 +533,7 @@ func (s *Service) systemRefs(referenced, exported map[string]map[uint64]bool) ma
 		if table == "tenants" || !s.DB.Migrator().HasTable(table) {
 			continue
 		}
-		key := ""
-		for _, c := range systemKeyColumns {
-			if s.DB.Migrator().HasColumn(table, c) {
-				key = c
-				break
-			}
-		}
+		key := systemKey(s.DB, table)
 		if key == "" {
 			continue
 		}
