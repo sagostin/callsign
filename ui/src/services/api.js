@@ -669,21 +669,6 @@ export const numbersAPI = {
 // Routing API
 // =====================
 export const routingAPI = {
-    // Inbound routes
-    listInbound: (params) => api.get('/routing/inbound', { params }),
-    getInbound: (id) => api.get(`/routing/inbound/${id}`),
-    createInbound: (data) => api.post('/routing/inbound', data),
-    updateInbound: (id, data) => api.put(`/routing/inbound/${id}`, data),
-    deleteInbound: (id) => api.delete(`/routing/inbound/${id}`),
-    reorderInbound: (items) => api.post('/routing/inbound/reorder', items),
-    // Outbound routes
-    listOutbound: (params) => api.get('/routing/outbound', { params }),
-    getOutbound: (id) => api.get(`/routing/outbound/${id}`),
-    createOutbound: (data) => api.post('/routing/outbound', data),
-    updateOutbound: (id, data) => api.put(`/routing/outbound/${id}`, data),
-    deleteOutbound: (id) => api.delete(`/routing/outbound/${id}`),
-    reorderOutbound: (items) => api.post('/routing/outbound/reorder', items),
-    createDefaultOutbound: () => api.post('/routing/outbound/defaults'),
     // Call Blocks
     listBlocks: () => api.get('/routing/blocks'),
     createBlock: (data) => api.post('/routing/blocks', data),

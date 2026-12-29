@@ -10,6 +10,7 @@
     :error="saveError"
     :error-count="errorCount"
     :save-label="isNew ? 'Create Dial Plan' : 'Save Changes'"
+    :subtitle="subtitle"
     @save="save"
   >
     <FormSection title="Details">
@@ -17,7 +18,7 @@
         <input id="dp-name" v-model="form.name" class="input-field" placeholder="Door opener">
       </FormField>
       <FormField label="Order" for="dp-order" name="order" :error="errors.order"
-        hint="Lower runs first. The built-in rule for 3 to 5 digit numbers is at 900, so stay below it.">
+        :hint="savedContext === 'public' ? 'Lower runs first.' : 'Lower runs first. The built-in rule for 3 to 5 digit numbers is at 900, so stay below it.'">
         <input id="dp-order" v-model.number="form.order" type="number" min="1" class="input-field">
       </FormField>
       <FormField label="Description" for="dp-description" optional full>
@@ -145,6 +146,9 @@ const form = ref({
 })
 // The plan's context as saved. "default" is one calls don't use.
 const savedContext = ref('')
+const subtitle = computed(() => savedContext.value !== 'public' ? ''
+  : form.value.useXml ? "For calls from outside, to numbers that aren't in your list."
+    : "An old inbound route, which calls don't use. Set where the number goes under DIDs & Routing.")
 // Rows this form can't show without changing what they do.
 const keptRows = ref([])
 
