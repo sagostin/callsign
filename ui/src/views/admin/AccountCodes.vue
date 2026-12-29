@@ -20,10 +20,12 @@
         <ul>
           <li v-for="r in routes" :key="r.name + r.global">
             <strong>{{ r.name }}</strong> <span class="who">{{ r.global ? "your provider's route" : 'your rule' }}</span>
-            takes {{ r.tags?.length ? `codes tagged ${r.tags.join(' or ')}` : 'any code' }}.
+            <template v-if="r.any">{{ ' ' }}takes any number, and puts it on the call record.</template>
+            <template v-else>{{ ' ' }}takes {{ r.tags?.length ? `codes tagged ${r.tags.join(' or ')}` : 'any code' }}.
             <span v-if="r.codes">{{ r.codes === 1 ? '1 code works.' : `${r.codes} codes work.` }}</span>
             <span v-else-if="!checkWorks" class="warn">None of your codes work, so these calls are refused.</span>
             <span v-if="checkWorks">{{ r.codes ? 'Your own system can accept others.' : 'Your own system decides.' }}</span>
+            </template>
           </li>
         </ul>
       </section>

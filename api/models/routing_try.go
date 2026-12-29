@@ -122,6 +122,9 @@ func TryRoute(db *gorm.DB, tenantID uint, call RouteCall) (RouteTrial, error) {
 
 // CodeText says which codes the call takes.
 func (pick *OutboundPick) CodeText() string {
+	if pick.AnyCode != nil {
+		return "It asks for a code. Any with " + pick.AnyCode.Length() + " is taken, and goes on the call record"
+	}
 	var tags []string
 	for _, t := range pick.CodeTags {
 		if len(t) > 0 {

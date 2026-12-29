@@ -88,7 +88,10 @@ func TestAccountCodeRules(t *testing.T) {
 
 	need := [][]string{{"legal"}, {"sat"}}
 	for digits, want := range map[string]string{"3333": "both", "2222": "", "4444": "", "5555": "", "6666": "", "": "", "9999": ""} {
-		c, _, err := FindAccountCode(db, 1, digits, need)
+		c, works, err := FindAccountCode(db, 1, digits, need)
+		if !works {
+			c = nil
+		}
 		if got := ""; err != nil || (c != nil && c.Name != want) || (c == nil && want != got) {
 			t.Errorf("%q finds %+v, %v", digits, c, err)
 		}
@@ -188,5 +191,56 @@ func TestCodesCheckedOutside(t *testing.T) {
 			t.Errorf("%s off: %v", name, err)
 		}
 		off(true)
+	}
+}
+
+// A rule that takes any code asks everyone, whatever codes there are, and
+// what's entered there opens nothing else.
+func TestAnyCode(t *testing.T) {
+	db, tenant := routingDB(t, "US",
+		DefaultOutboundRoute{Name: "long", DigitPrefix: "+1", DigitMin: 11, DigitMax: 11, GatewayID: 1, Enabled: true, NeedsCode: true, AnyCode: true, CodeMin: 4, CodeMax: 8},
+		DefaultOutboundRoute{Name: "strict", DigitPrefix: "+44", DigitMin: 11, DigitMax: 13, GatewayID: 1, Enabled: true, NeedsCode: true})
+	if err := db.AutoMigrate(&AccountCode{}, &AccountCodeCheck{}, &Connector{}); err != nil {
+		t.Fatal(err)
+	}
+	entered := &AccountCode{Entered: true}
+	p, err := PickRoute(db, tenant.ID, RouteCall{Number: "4155550100"})
+	if !errors.Is(err, ErrNeedsCode) || p.AnyCode == nil || *p.AnyCode != (AnyCode{4, 8}) || !strings.Contains(p.CodeText(), "4 to 8 digits") {
+		t.Errorf("asked: %+v %v", p.AnyCode, err)
+	}
+	if _, err := PickRoute(db, tenant.ID, RouteCall{Number: "4155550100", Code: entered}); err != nil {
+		t.Errorf("entered: %v", err)
+	}
+	if _, err := PickRoute(db, tenant.ID, RouteCall{Number: "+442071234567", Code: entered}); !errors.Is(err, ErrNumberBarred) {
+		t.Errorf("a rule that needs a right one: %v", err)
+	}
+	db.Create(&AccountCode{TenantID: tenant.ID, Name: "x", Sealed: SealSecret("1111"), Enabled: true})
+	if _, err := PickRoute(db, tenant.ID, RouteCall{Number: "+442071234567", Code: entered}); !errors.Is(err, ErrNeedsCode) {
+		t.Errorf("the same, with codes: %v", err)
+	}
+	if c := CodeOfPass(CodePass("c", "1", entered), "c", "1"); c == nil || !c.Entered || c.ID != 0 || c.Outside {
+		t.Errorf("pass: %+v", c)
+	}
+
+	one := uint(1)
+	own := DefaultOutboundRoute{TenantID: &one, NeedsCode: true, AnyCode: true, Tags: []string{"staff"}}
+	strict, loose := &DefaultOutboundRoute{NeedsCode: true, Tags: []string{"sat"}}, &DefaultOutboundRoute{NeedsCode: true, AnyCode: true, CodeMin: 3, CodeMax: 5}
+	for _, c := range []struct {
+		name string
+		via  *DefaultOutboundRoute
+		tags []string
+		need int
+		any  *AnyCode
+	}{
+		{"any", nil, nil, 0, &AnyCode{1, MaxAnyCodeLen}},
+		{"any, has the tag", nil, []string{"staff"}, 0, nil},
+		{"the provider's needs a right one", strict, nil, 1, nil},
+		{"and a tag doesn't lift it", strict, []string{"staff"}, 1, nil},
+		{"both take any", loose, nil, 0, &AnyCode{3, 5}},
+	} {
+		need, any := (&RoutingRule{Route: own, Via: c.via}).asksCode(RouteCall{Tags: c.tags})
+		if len(need) != c.need || (any == nil) != (c.any == nil) || (any != nil && *any != *c.any) {
+			t.Errorf("%s: %v %+v", c.name, need, any)
+		}
 	}
 }

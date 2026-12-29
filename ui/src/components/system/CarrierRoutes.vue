@@ -18,7 +18,7 @@
       <tbody>
         <tr v-for="r in routes" :key="r.id" :class="{ off: !r.enabled }">
           <td class="num">{{ r.order }}</td>
-          <td><strong>{{ r.name }}</strong><div v-if="r.description" class="text-muted text-xs">{{ r.description }}</div><div v-if="r.only_picked" class="text-muted text-xs">only when a tenant's rule picks it</div><div v-if="r.needs_code" class="text-muted text-xs">asks for an account code{{ r.tags?.length ? ` tagged ${r.tags.join(' or ')}` : '' }}</div></td>
+          <td><strong>{{ r.name }}</strong><div v-if="r.description" class="text-muted text-xs">{{ r.description }}</div><div v-if="r.only_picked" class="text-muted text-xs">only when a tenant's rule picks it</div><div v-if="r.needs_code" class="text-muted text-xs">asks for {{ r.any_code ? 'any code, for the call record' : 'an account code' }}{{ r.tags?.length ? ` tagged ${r.tags.join(' or ')}` : '' }}</div></td>
           <td><code>{{ matchText(r) }}</code><div v-if="r.match_on === 'dialled'" class="text-muted text-xs">as dialled</div></td>
           <td><span class="cls" :class="r.toll_allow">{{ r.toll_allow || '—' }}</span></td>
           <td>
@@ -124,16 +124,17 @@
             </select>
           </FormField>
           <div class="cr-row2">
-            <FormField label="Account code" for="cr-code" :hint="form.needs_code ? 'Each tenant sets its own codes. One with no code that works can\'t use this route, and can\'t lift this.' : ''">
+            <FormField label="Account code" for="cr-code" :hint="form.needs_code && !form.any_code ? 'Each tenant sets its own codes. One with no code that works can\'t use this route, and can\'t lift this.' : ''">
               <select id="cr-code" v-model="form.needs_code" class="input-field">
                 <option :value="false">Not needed</option>
                 <option :value="true">Callers enter one first</option>
               </select>
             </FormField>
-            <FormField v-if="form.needs_code" label="Only codes tagged" for="cr-tags" optional hint="Commas between tags. Empty: any of the tenant's codes.">
+            <FormField v-if="form.needs_code && !form.any_code" label="Only codes tagged" for="cr-tags" optional hint="Commas between tags. Empty: any of the tenant's codes.">
               <input id="cr-tags" v-model="form.tagsText" class="input-field" autocomplete="off" spellcheck="false">
             </FormField>
           </div>
+          <CodeKind v-if="form.needs_code" v-model:any="form.any_code" v-model:min="form.code_min" v-model:max="form.code_max" right="One of the tenant's account codes" />
           <label class="checkbox-row"><input type="checkbox" v-model="form.enabled"> <span>Route is on</span></label>
           <p v-if="formError" class="cr-error" role="alert">{{ formError }}</p>
         </div>
@@ -166,6 +167,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, inject } from 'vue'
 import { systemAPI } from '@/services/api'
 import FormField from '@/components/forms/FormField.vue'
+import CodeKind from '@/components/forms/CodeKind.vue'
 
 const emit = defineEmits(['count'])
 const toast = inject('toast', null)
@@ -240,7 +242,7 @@ function openNew() {
   mode.value = 'digits'
   const next = routes.value.reduce((m, r) => Math.max(m, r.order || 0), 0) + 10
   form.value = { name: '', description: '', match_on: 'e164', digit_prefix: '+1', digit_min: 11, digit_max: 11, dial_string: '', strip_digits: 0,
-    prepend_digits: '', gateway_id: gateways.value[0]?.id || 0, gateway_2_id: 0, toll_allow: '', order: next, enabled: true, only_picked: false, needs_code: false, tagsText: '' }
+    prepend_digits: '', gateway_id: gateways.value[0]?.id || 0, gateway_2_id: 0, toll_allow: '', order: next, enabled: true, only_picked: false, needs_code: false, any_code: false, code_min: 0, code_max: 0, tagsText: '' }
 }
 function openEdit(r) {
   formError.value = ''
@@ -252,7 +254,7 @@ const payload = (f) => ({
   digit_min: Number(f.digit_min) || 0, digit_max: Number(f.digit_max) || 0, dial_string: mode.value === 'pattern' ? f.dial_string : '',
   strip_digits: Number(f.strip_digits) || 0, prepend_digits: f.prepend_digits, gateway_id: Number(f.gateway_id) || 0,
   gateway_2_id: Number(f.gateway_2_id) || null, toll_allow: f.toll_allow, order: Number(f.order) || 0, enabled: !!f.enabled, only_picked: !!f.only_picked,
-  needs_code: !!f.needs_code, tags: (f.tagsText ?? (f.tags || []).join(',')).split(',').map((t) => t.trim()).filter(Boolean),
+  needs_code: !!f.needs_code, any_code: !!f.any_code, code_min: Number(f.code_min) || 0, code_max: Number(f.code_max) || 0, tags: (f.tagsText ?? (f.tags || []).join(',')).split(',').map((t) => t.trim()).filter(Boolean),
 })
 
 async function save() {

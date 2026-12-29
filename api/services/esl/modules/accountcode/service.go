@@ -3,7 +3,8 @@
 // code it gives the call a pass (models.CodePass) and starts the dialplan
 // again, which picks the rule afresh. Anything else ends the call. A code
 // that isn't on the tenant's list may be one its own system knows
-// (services/codecheck).
+// (services/codecheck). Some rules take anything, only to have it on the
+// call record.
 package accountcode
 
 import (
@@ -60,6 +61,11 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	db, tenantID, uuid := manager.DB, uint(id), ev.Get("Unique-Id")
 	number, context := ev.Get("Caller-Destination-Number"), ev.Get("Caller-Context")
 	need := route.SplitCodeTags(ev.Get("Variable_" + route.CodeTagsVar))
+	anyCode := anyCodeOf(ev.Get("Variable_" + route.CodeAnyVar))
+	longest := models.MaxCodeLen
+	if anyCode != nil {
+		longest = anyCode.Max
+	}
 	step := func(kind, label, detail string) { models.LogCallStep(db, tenantID, uuid, kind, label, detail) }
 
 	// Guesses are counted against the extension that signed in, or the
@@ -81,11 +87,11 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	}
 	prompt := promptEnter
 	for try := 0; try < triesPerCall; try++ {
-		if s.wrong.locked(key) {
+		if anyCode == nil && s.wrong.locked(key) {
 			stop("Too many wrong account codes from " + who)
 			return
 		}
-		digits, err := ask(conn, prompt)
+		digits, err := ask(conn, prompt, longest)
 		if err != nil {
 			return // hung up
 		}
@@ -93,14 +99,37 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 			prompt = promptEnter
 			continue
 		}
-		code, listed, err := models.FindAccountCode(db, tenantID, digits, need)
+		if anyCode != nil && !anyCode.Takes(digits) {
+			step(models.StepKey, "Entered a code of the wrong length", "it takes "+anyCode.Length())
+			prompt = "file_string://" + promptInvalid + "!" + promptEnter
+			continue
+		}
+		found, works, err := models.FindAccountCode(db, tenantID, digits, need)
 		if err != nil {
 			logger.WithError(err).Error("Account code: couldn't check")
 			stop("The account code couldn't be checked")
 			return
 		}
+		if anyCode != nil {
+			// A code on the list goes on the record as what it's for: its
+			// digits are a secret.
+			entered := digits
+			if found != nil {
+				entered = found.OnRecord()
+				models.CountAccountCode(db, found.ID)
+			}
+			step(models.StepKey, "Code entered: "+entered, "any is taken")
+			conn.Execute("set", "accountcode="+entered, true)
+			conn.Execute("set", models.CodePassVar+"="+models.CodePass(uuid, number, &models.AccountCode{Entered: true}), true)
+			conn.Execute("transfer", number+" XML "+context, true)
+			return
+		}
+		var code *models.AccountCode
+		if works {
+			code = found
+		}
 		by := "" // the connector it was checked with
-		if check, connector := models.ActiveCodeCheck(db, tenantID); !listed && check != nil {
+		if check, connector := models.ActiveCodeCheck(db, tenantID); found == nil && check != nil {
 			by = connector.Name
 			conn.Execute("playback", "tone_stream://%(100,100,440)", false) // the caller hears it's working
 			answer, r, err := codecheck.Ask(db, tenantID, check, connector, question(db, tenantID, ev, digits, need))
@@ -146,7 +175,20 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		conn.Execute("transfer", number+" XML "+context, true)
 		return
 	}
+	if anyCode != nil {
+		stop("No code entered")
+		return
+	}
 	stop("No valid account code entered")
+}
+
+// anyCodeOf reads route.CodeAnyVar, nil when the code has to be a right one.
+func anyCodeOf(v string) *models.AnyCode {
+	var a models.AnyCode
+	if n, _ := fmt.Sscanf(v, "%d-%d", &a.Min, &a.Max); n != 2 || a.Min < 1 || a.Max < a.Min || a.Max > models.MaxAnyCodeLen {
+		return nil
+	}
+	return &a
 }
 
 // question is what the tenant's own system is asked.
@@ -163,9 +205,9 @@ func question(db *gorm.DB, tenantID uint, ev *eventsocket.Event, digits string, 
 }
 
 // ask plays the prompt and reads digits up to #. err means the call ended.
-func ask(conn *esl.Call, prompt string) (string, error) {
+func ask(conn *esl.Call, prompt string, longest int) (string, error) {
 	ev, err := conn.Execute("play_and_get_digits",
-		fmt.Sprintf(`1 %d 1 8000 # %s silence_stream://250 %s ^\d+$ 5000`, models.MaxCodeLen, prompt, entryVar), true)
+		fmt.Sprintf(`1 %d 1 8000 # %s silence_stream://250 %s ^\d+$ 5000`, longest, prompt, entryVar), true)
 	if err != nil {
 		return "", err
 	}

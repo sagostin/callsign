@@ -43,6 +43,43 @@ type AccountCode struct {
 	// Outside marks a code the tenant's own system took (AccountCodeCheck).
 	// It isn't stored, and has no ID.
 	Outside bool `json:"-" gorm:"-"`
+	// Entered marks what a caller entered for a rule that takes anything
+	// (AnyCode). It opens no other rule.
+	Entered bool `json:"-" gorm:"-"`
+}
+
+// AnyCode is a rule's question for a code that only goes on the call
+// record: how many digits it has.
+type AnyCode struct{ Min, Max int }
+
+// MaxAnyCodeLen is the longest such code.
+const MaxAnyCodeLen = 20
+
+// anyCodeOf is a rule's AnyCode, nil when the code has to be a right one.
+func anyCodeOf(r *DefaultOutboundRoute) *AnyCode {
+	if !r.NeedsCode || !r.AnyCode {
+		return nil
+	}
+	a := &AnyCode{Min: max(r.CodeMin, 1), Max: r.CodeMax}
+	if a.Max < 1 || a.Max > MaxAnyCodeLen {
+		a.Max = MaxAnyCodeLen
+	}
+	a.Min = min(a.Min, a.Max)
+	return a
+}
+
+// Takes reports whether digits have a length that will do.
+func (a *AnyCode) Takes(digits string) bool { return len(digits) >= a.Min && len(digits) <= a.Max }
+
+// Length is how many digits it takes, in words.
+func (a *AnyCode) Length() string {
+	switch {
+	case a.Min == a.Max && a.Min == 1:
+		return "1 digit"
+	case a.Min == a.Max:
+		return fmt.Sprintf("%d digits", a.Min)
+	}
+	return fmt.Sprintf("%d to %d digits", a.Min, a.Max)
 }
 
 const (
@@ -124,19 +161,36 @@ func usableCodes(db *gorm.DB, tenantID uint) *gorm.DB {
 	return db.Where("tenant_id = ? AND enabled = ? AND (expires_at IS NULL OR expires_at > ?)", tenantID, true, time.Now())
 }
 
-// codeTags are what a rule asks of a code: one of each list's tags. An
-// empty list takes any code. None means no code is needed.
-func (rule *RoutingRule) codeTags(call RouteCall) (need [][]string) {
+// asksCode is what a rule asks of a code: one of each of need's lists of
+// tags, where an empty list takes any of the tenant's codes. Neither need
+// nor any means no code is needed. any is for rules that take whatever is
+// entered: when two rules ask, a right code for the one does for the other.
+func (rule *RoutingRule) asksCode(call RouteCall) (need [][]string, any *AnyCode) {
+	add := func(r *DefaultOutboundRoute) {
+		a := anyCodeOf(r)
+		switch {
+		case a == nil:
+			need = append(need, r.Tags)
+		case any == nil:
+			any = a
+		default:
+			any = &AnyCode{Min: max(a.Min, any.Min), Max: min(a.Max, any.Max)}
+			any.Min = min(any.Min, any.Max)
+		}
+	}
 	// A tenant's rule asks those it isn't open to by tag. The provider's
 	// tags are only for codes: a tenant tags its own extensions, and can't
 	// lift the provider's restriction that way.
 	if r := &rule.Route; r.NeedsCode && (r.TenantID == nil || len(r.Tags) == 0 || !hasAnyTag(call.Tags, r.Tags)) {
-		need = append(need, r.Tags)
+		add(r)
 	}
 	if rule.Via != nil && rule.Via.NeedsCode {
-		need = append(need, rule.Via.Tags)
+		add(rule.Via)
 	}
-	return need
+	if len(need) > 0 {
+		any = nil
+	}
+	return need, any
 }
 
 // Opens reports whether the code has one tag of each list.
@@ -152,7 +206,13 @@ func (c *AccountCode) Opens(need [][]string) bool {
 // checkCode is the last question about a call that may otherwise go out:
 // nil when it needs no code, or has one. Which codes the tenant's own
 // system would take (AccountCodeCheck) isn't known until it's asked.
-func checkCode(db *gorm.DB, tenantID uint, need [][]string, call RouteCall) error {
+func checkCode(db *gorm.DB, tenantID uint, need [][]string, any *AnyCode, call RouteCall) error {
+	if any != nil {
+		if call.Code != nil && call.Code.Entered {
+			return nil
+		}
+		return ErrNeedsCode
+	}
 	if len(need) == 0 {
 		return nil
 	}
@@ -163,35 +223,32 @@ func checkCode(db *gorm.DB, tenantID uint, need [][]string, call RouteCall) erro
 	if call.Code != nil && call.Code.Outside && call.Code.Opens(need) {
 		return nil
 	}
-	any := false
+	usable := false
 	for i := range codes {
 		if !codes[i].Opens(need) {
 			continue
 		}
-		if any = true; call.Code != nil && !call.Code.Outside && codes[i].ID == call.Code.ID {
+		if usable = true; call.Code != nil && !call.Code.Outside && !call.Code.Entered && codes[i].ID == call.Code.ID {
 			return nil
 		}
 	}
-	if outside, _ := ActiveCodeCheck(db, tenantID); !any && outside == nil {
+	if outside, _ := ActiveCodeCheck(db, tenantID); !usable && outside == nil {
 		return ErrNoCodes
 	}
 	return ErrNeedsCode
 }
 
-// FindAccountCode is the tenant's usable code with these digits, if it
-// opens what's needed. listed says the digits are on the tenant's list,
-// even for a code that's off, expired or for something else.
-func FindAccountCode(db *gorm.DB, tenantID uint, digits string, need [][]string) (code *AccountCode, listed bool, err error) {
+// FindAccountCode is the code on the tenant's list with these digits, nil
+// if there's none. works says it's on, hasn't expired and opens what's
+// needed.
+func FindAccountCode(db *gorm.DB, tenantID uint, digits string, need [][]string) (code *AccountCode, works bool, err error) {
 	var codes []AccountCode
 	if err := db.Where("tenant_id = ?", tenantID).Order("id").Find(&codes).Error; err != nil {
 		return nil, false, fmt.Errorf("load account codes: %w", err)
 	}
 	for i := range codes {
 		if codes[i].is(digits) {
-			if codes[i].Usable(time.Now()) && codes[i].Opens(need) {
-				return &codes[i], true, nil
-			}
-			return nil, true, nil
+			return &codes[i], codes[i].Usable(time.Now()) && codes[i].Opens(need), nil
 		}
 	}
 	return nil, false, nil
@@ -223,11 +280,16 @@ func passSum(callUUID, number, code string) string {
 // has no ID, so the pass carries its tags.
 const outsidePass = "x"
 
+// enteredPass is the pass of a code nobody checked.
+const enteredPass = "any"
+
 // CodePass lets one call to one number use rules the code opens. It's
 // signed: a dial plan can set channel variables, but can't make one.
 func CodePass(callUUID, number string, c *AccountCode) string {
 	code := strconv.FormatUint(uint64(c.ID), 10)
-	if c.Outside {
+	if c.Entered {
+		code = enteredPass
+	} else if c.Outside {
 		code = outsidePass + hex.EncodeToString([]byte(JoinTags(c.Tags)))
 	}
 	return code + "." + passSum(callUUID, number, code)
@@ -239,6 +301,9 @@ func CodeOfPass(pass, callUUID, number string) *AccountCode {
 	code, sum, ok := strings.Cut(pass, ".")
 	if !ok || callUUID == "" || !hmac.Equal([]byte(sum), []byte(passSum(callUUID, number, code))) {
 		return nil
+	}
+	if code == enteredPass {
+		return &AccountCode{Entered: true}
 	}
 	if tags, outside := strings.CutPrefix(code, outsidePass); outside {
 		b, err := hex.DecodeString(tags)

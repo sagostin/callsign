@@ -38,6 +38,10 @@ const (
 // tags, of each of which a code needs one.
 const CodeTagsVar = "callsign_code_tags"
 
+// CodeAnyVar tells it instead to take whatever is entered, with this many
+// digits ("4-8").
+const CodeAnyVar = "callsign_code_any"
+
 // JoinCodeTags and SplitCodeTags are CodeTagsVar's form.
 func JoinCodeTags(need [][]string) string {
 	var lists []string

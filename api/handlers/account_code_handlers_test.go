@@ -119,3 +119,23 @@ func TestAccountCodeCheck(t *testing.T) {
 	do("PUT", "/codes/check", m{"connector_id": 0}, 200, "null")
 	do("DELETE", fmt.Sprintf("/connectors/%d", mine.ID), nil, 204, "")
 }
+
+func TestAnyCodeInput(t *testing.T) {
+	yes := true
+	for _, c := range []struct {
+		name     string
+		in       outboundRouteInput
+		any, bad bool
+	}{
+		{"any", outboundRouteInput{NeedsCode: &yes, AnyCode: true, CodeMin: 4, CodeMax: 8}, true, false},
+		{"no limits", outboundRouteInput{NeedsCode: &yes, AnyCode: true}, true, false},
+		{"a right one", outboundRouteInput{NeedsCode: &yes, CodeMin: 4}, false, false},
+		{"the wrong way round", outboundRouteInput{NeedsCode: &yes, AnyCode: true, CodeMin: 8, CodeMax: 4}, false, true},
+		{"too long", outboundRouteInput{NeedsCode: &yes, AnyCode: true, CodeMax: 40}, false, true},
+	} {
+		r := models.DefaultOutboundRoute{NeedsCode: true, AnyCode: true, CodeMin: 1}
+		if err := c.in.applyAnyCode(&r); (err != nil) != c.bad || r.AnyCode != c.any || (!c.any && r.CodeMin != 0) {
+			t.Errorf("%s: %+v %v", c.name, r, err)
+		}
+	}
+}

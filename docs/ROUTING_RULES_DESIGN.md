@@ -98,6 +98,8 @@ Who is asked, and which codes work:
 | A tenant's, without tags | everyone | any of the tenant's |
 | The provider's | everyone; a tenant can't lift it with a tag | the tenant's, limited to the tags the provider sets, if any |
 
+A rule can instead take **any code, for the call record** (1 to 20 digits, or limits the rule sets): a file number the caller knows, say. Nothing checks it, so it records calls rather than restricting them. If the digits happen to be a code on the tenant's list, its account is recorded and not the digits. The same extensions are asked. A tenant's rule can't make a provider's rule that needs a right code take any.
+
 When a tenant's rule sends a call to a provider's rule and both need a code, one code must open both. With no code that works, the call is refused without asking.
 
 - The account code (the code's name, if it has none) goes on the call record. The code itself is never logged, shown or returned by the API. It is encrypted rather than hashed: a hash of a few digits is quickly guessed, and exports have to carry it.

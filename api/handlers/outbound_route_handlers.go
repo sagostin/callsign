@@ -34,6 +34,9 @@ type outboundRouteInput struct {
 	OnlyPicked *bool `json:"only_picked"`
 	// Callers enter an account code first. Nil leaves a global rule as it is.
 	NeedsCode *bool `json:"needs_code"`
+	AnyCode   bool  `json:"any_code"` // whatever they enter, for the call record
+	CodeMin   int   `json:"code_min"`
+	CodeMax   int   `json:"code_max"`
 	// A tenant's rules (applyTenantTarget).
 	Action        string `json:"action"`
 	GlobalRouteID *uint  `json:"global_route_id"`
@@ -140,8 +143,24 @@ func (h *Handler) applyOutboundRoute(in outboundRouteInput, r *models.DefaultOut
 		} else if r.TollAllow == models.TollEmergency {
 			return fmt.Errorf("Emergency calls are never asked for a code")
 		}
-		r.Tags = tags
+		if r.Tags = tags; r.NeedsCode && in.AnyCode {
+			r.Tags = nil
+		}
+		return in.applyAnyCode(r)
 	}
+	return nil
+}
+
+// applyAnyCode sets whether a rule that asks for a code takes any.
+func (in *outboundRouteInput) applyAnyCode(r *models.DefaultOutboundRoute) error {
+	r.AnyCode, r.CodeMin, r.CodeMax = false, 0, 0
+	if !r.NeedsCode || !in.AnyCode {
+		return nil
+	}
+	if in.CodeMin < 0 || in.CodeMax < 0 || in.CodeMin > models.MaxAnyCodeLen || in.CodeMax > models.MaxAnyCodeLen || (in.CodeMax > 0 && in.CodeMin > in.CodeMax) {
+		return fmt.Errorf("A code has 1 to %d digits, and the shortest can't be longer than the longest", models.MaxAnyCodeLen)
+	}
+	r.AnyCode, r.CodeMin, r.CodeMax = true, in.CodeMin, in.CodeMax
 	return nil
 }
 

@@ -91,6 +91,9 @@ func (h *Handler) applyTenantConditions(in outboundRouteInput, r *models.Default
 	out := in.Action == "" || in.Action == models.RouteToTrunk || in.Action == models.RouteToGlobal
 	r.NeedsCode = in.NeedsCode != nil && *in.NeedsCode && out
 	r.Tags, r.OthersRefused = tags, in.OthersRefused && !r.NeedsCode && len(tags) > 0 && in.Action != models.RouteRefuse
+	if err := in.applyAnyCode(r); err != nil {
+		return err
+	}
 	r.TimeConditionID, r.OutsideHours = nil, false
 	if in.TimeConditionID != nil && *in.TimeConditionID != 0 {
 		var n int64

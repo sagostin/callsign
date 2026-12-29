@@ -786,7 +786,10 @@ func (v *planView) ruleStep(r *models.RoutingRule) planStep {
 	return s
 }
 
-const codeWords = ", with an account code"
+const (
+	codeWords = ", with an account code"
+	anyWords  = " (any, for the call record)"
+)
 
 // codeText says who a rule asks for a code.
 func codeText(r *models.RoutingRule) string {
@@ -796,10 +799,17 @@ func codeText(r *models.RoutingRule) string {
 		tagged = " tagged " + strings.Join(rt.Tags, " or ")
 	}
 	switch {
-	case r.Via != nil && r.Via.NeedsCode:
+	case r.Via != nil && r.Via.NeedsCode && !r.Via.AnyCode:
 		return codeWords
 	case !rt.NeedsCode:
+		if r.Via != nil && r.Via.NeedsCode {
+			return codeWords + anyWords
+		}
 		return ""
+	case rt.AnyCode && rt.TenantID != nil && tagged != "" && (r.Via == nil || !r.Via.NeedsCode):
+		return codeWords + anyWords + " unless the extension is" + tagged
+	case rt.AnyCode:
+		return codeWords + anyWords
 	case rt.TenantID != nil && tagged != "":
 		return codeWords + tagged + " unless the extension has the tag"
 	}
@@ -1071,7 +1081,10 @@ func (v *planView) endText(end planwalk.End, e *planwalk.Extension, does, refusa
 		}
 	case planwalk.HandledBy:
 		if setsOf(e)[route.VarName] == route.AccountCode {
-			does, _, _ = strings.Cut(does, codeWords)
+			does, which, _ := strings.Cut(does, codeWords)
+			if strings.HasPrefix(which, anyWords) {
+				return "Asks for a code, any one, for the call record. Then: " + strings.ToLower(does[:1]) + does[1:]
+			}
 			return "Asks for an account code. With a right one: " + strings.ToLower(does[:1]) + does[1:]
 		}
 		if strings.HasPrefix(e.Name, "outbound_") {
