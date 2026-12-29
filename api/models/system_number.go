@@ -21,7 +21,7 @@ type NumberGroup struct {
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
 
 	// Group identification
-	Name        string `json:"name" gorm:"uniqueIndex;not null"`
+	Name        string `json:"name" gorm:"uniqueIndex:idx_number_groups_name_live,where:deleted_at IS NULL;not null"`
 	Description string `json:"description"`
 	Enabled     bool   `json:"enabled" gorm:"default:true"`
 
@@ -88,7 +88,7 @@ type SystemNumber struct {
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
 
 	// The phone number in E.164 format (e.g. +14155551234)
-	PhoneNumber string `json:"phone_number" gorm:"uniqueIndex;not null"`
+	PhoneNumber string `json:"phone_number" gorm:"uniqueIndex:idx_system_numbers_phone_number_live,where:deleted_at IS NULL;not null"`
 
 	// Display / metadata
 	CallerIDName string `json:"caller_id_name"`

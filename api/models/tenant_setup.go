@@ -313,7 +313,7 @@ func PlanTenantSetup(db *gorm.DB, spec TenantSetupSpec) (*TenantSetupPlan, []Set
 			add("admin.username", "Enter a username")
 		} else {
 			var n int64
-			db.Unscoped().Model(&User{}).Where("username = ?", a.Username).Count(&n)
+			db.Model(&User{}).Where("username = ?", a.Username).Count(&n)
 			if n > 0 {
 				add("admin.username", "That username is taken")
 			}
@@ -322,7 +322,7 @@ func PlanTenantSetup(db *gorm.DB, spec TenantSetupSpec) (*TenantSetupPlan, []Set
 			add("admin.email", "Enter an email address")
 		} else {
 			var n int64
-			db.Unscoped().Model(&User{}).Where("email = ?", a.Email).Count(&n)
+			db.Model(&User{}).Where("email = ?", a.Email).Count(&n)
 			if n > 0 {
 				add("admin.email", "A user with that email already exists")
 			}

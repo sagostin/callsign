@@ -119,7 +119,7 @@ type TenantProfile struct {
 	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
 
 	// Profile info
-	Name        string `json:"name" gorm:"uniqueIndex;not null"`
+	Name        string `json:"name" gorm:"uniqueIndex:idx_tenant_profiles_name_live,where:deleted_at IS NULL;not null"`
 	Description string `json:"description"`
 
 	// Limits

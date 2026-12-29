@@ -270,6 +270,9 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := MigrateDeviceMACIndex(db); err != nil {
 		return fmt.Errorf("device MAC index: %w", err)
 	}
+	if err := MigrateLiveNames(db); err != nil {
+		return fmt.Errorf("names of deleted records: %w", err)
+	}
 	if err := MigrateCandidateACL(db); err != nil {
 		return fmt.Errorf("SIP candidate ACL: %w", err)
 	}

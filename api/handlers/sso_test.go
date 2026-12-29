@@ -424,6 +424,21 @@ func TestSSOGroupsAndNewAccounts(t *testing.T) {
 	if u.Role != models.RoleUser || live != 0 {
 		t.Fatalf("after leaving the group: role %s, %d live sessions", u.Role, live)
 	}
+
+	// Once deleted, signing in doesn't bring the account back; an
+	// administrator adding it again does, as a new account.
+	again := jwt.MapClaims{"sub": "n1", "email": "newadmin@acme.test", "groups": []string{"pbx-admins"}}
+	h.DB.Delete(&u)
+	if r := ssoSignIn(t, app, idp, id, again); r.code != "" || !strings.Contains(r.err, "deleted") {
+		t.Fatalf("a deleted admin signed in: %+v", r)
+	}
+	back := models.User{Username: "newadmin@acme.test", Email: "newadmin@acme.test", Password: "x", Role: models.RoleTenantAdmin, TenantID: u.TenantID, Enabled: true}
+	if err := h.DB.Create(&back).Error; err != nil {
+		t.Fatalf("adding them again: %v", err)
+	}
+	if r := ssoSignIn(t, app, idp, id, again); r.code == "" {
+		t.Fatalf("added again, but can't sign in: %+v", r)
+	}
 }
 
 func TestSSOThenTwoStepCode(t *testing.T) {
