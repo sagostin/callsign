@@ -27,7 +27,7 @@
 
     <!-- Debug Tab -->
     <div v-if="activeTab === 'debug'" class="tab-content">
-      <ConfigDebugger mode="system" />
+      <ConfigDebugger />
     </div>
 
     <!-- Files Tab -->

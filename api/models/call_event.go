@@ -211,7 +211,9 @@ func DestinationLabel(db *gorm.DB, tenantID uint, destType, target string) strin
 		find := func(where string, arg interface{}) (destRow, bool) {
 			var row destRow
 			db.Table(table).Select("id, extension, "+nameCol+" AS name").
-				Where("tenant_id = ? AND "+where, tenantID, arg).Limit(1).Scan(&row)
+				Where("tenant_id = ? AND "+where, tenantID, arg).
+				// Old calls name deleted items; a live one with the number wins.
+				Order("CASE WHEN deleted_at IS NULL THEN 0 ELSE 1 END, id DESC").Limit(1).Scan(&row)
 			return row, row.ID != 0
 		}
 		row, found := find("extension = ?", target)

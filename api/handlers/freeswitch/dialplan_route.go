@@ -78,19 +78,32 @@ func (h *FSHandler) withRoute(req *XMLCurlRequest, xml string) string {
 // buildOutboundRoute is the dialplan entry that sends this call out, or
 // refuses it. It is empty when no rule takes the number.
 func (h *FSHandler) buildOutboundRoute(req *XMLCurlRequest) string {
-	number := req.DestinationNumber
-	if number == "" {
+	if req.DestinationNumber == "" {
 		return ""
 	}
 	set := h.outboundRules(req)
-	country := models.CountryByCode(set.Country)
-	rules := models.WithoutEmergencyFor(h.DB, set.TenantID, country, h.withoutOwnNumbers(set, number), number)
-	pick, err := models.PickRule(h.DB, set.TenantID, country, rules, models.RouteCall{
+	pick, err := models.PickRule(h.DB, set.TenantID, models.CountryByCode(set.Country), h.rulesFor(set, req.DestinationNumber), req.routeCall())
+	return h.outboundRouteXML(req, set, pick, err)
+}
+
+// rulesFor leaves out the rules that aren't tried for this number because
+// the tenant has it itself.
+func (h *FSHandler) rulesFor(set outboundRules, number string) []models.RoutingRule {
+	return models.WithoutEmergencyFor(h.DB, set.TenantID, models.CountryByCode(set.Country), h.withoutOwnNumbers(set, number), number)
+}
+
+// routeCall is the call as the routing rules see it.
+func (req *XMLCurlRequest) routeCall() models.RouteCall {
+	number := req.DestinationNumber
+	return models.RouteCall{
 		Number: number, Dialled: models.DialledNumber(number, req.Dialled, req.DialledAs), TollAllow: req.TollAllow,
 		Tags: models.SplitTags(req.Tags), Inside: models.MaySendInside(req.ChannelName, req.ByPerson, req.SentIn),
-		Location: models.LocationOf(req.Location),
-	})
+		Location: models.LocationOf(req.Location), At: req.At,
+	}
+}
 
+func (h *FSHandler) outboundRouteXML(req *XMLCurlRequest, set outboundRules, pick models.OutboundPick, err error) string {
+	number := req.DestinationNumber
 	is := `^` + regexp.QuoteMeta(number) + `$`
 	var b strings.Builder
 	action := func(app, data string) {

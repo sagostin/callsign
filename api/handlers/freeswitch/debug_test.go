@@ -17,6 +17,9 @@ import (
 func TestTenantDebuggerShowsOwnNumbersOnly(t *testing.T) {
 	h, tenant := newDialplanTestHandler(t)
 	h.Cache = xmlcache.New()
+	if err := h.DB.AutoMigrate(&models.Gateway{}, &models.RoutingGrant{}); err != nil {
+		t.Fatal(err)
+	}
 	h.DB.Create(&models.Destination{TenantID: tenant.ID, DestinationNumber: "+15551234567", Enabled: true, DestinationType: models.DestRingGroup, DestinationTarget: "1"})
 	h.DB.Create(&models.Destination{TenantID: 2, DestinationNumber: "+15557654321", Enabled: true, DestinationType: models.DestRingGroup, DestinationTarget: "2"})
 

@@ -176,19 +176,32 @@ func (h *FSHandler) outboundCallBlocks(domain string) string {
 	return b.String()
 }
 
-// buildMultiDialplan gets all dialplans for a context including feature codes
-func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
-	var b strings.Builder
-	hasContent := false
+// planPart is a piece of a context's dialplan and where it comes from.
+type planPart struct {
+	Kind string // see planKinds in plan_view.go
+	ID   uint   // the stored dial plan it is, for those
+	XML  string
+}
 
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="no"?>`)
-	b.WriteString("\n")
-	b.WriteString(`<document type="freeswitch/xml">`)
-	b.WriteString("\n")
-	b.WriteString(`  <section name="dialplan" description="Dialplan">`)
-	b.WriteString("\n")
-	b.WriteString(fmt.Sprintf(`    <context name="%s">`, xmlEscape(req.Context)))
-	b.WriteString("\n")
+// dialplanParts is a context's dialplan, in the order calls go through it.
+// The switch gets it as one document (buildMultiDialplan); the dial plan
+// page shows the parts.
+func (h *FSHandler) dialplanParts(req *XMLCurlRequest) []planPart {
+	var parts []planPart
+	add := func(kind string, id uint, xml string) {
+		if xml != "" {
+			parts = append(parts, planPart{kind, id, xml})
+		}
+	}
+	stored := func(kind string, rows []models.Dialplan) {
+		for i := range rows {
+			if rows[i].DialplanXML != "" {
+				add(kind, rows[i].ID, rows[i].DialplanXML+"\n")
+			} else {
+				add(kind, rows[i].ID, h.buildDialplanFromDetails(&rows[i]))
+			}
+		}
+	}
 
 	// 0. Callers barred from outbound or international calls are stopped
 	// here, before any route (system, tenant or raw dialplan) can bridge.
@@ -198,11 +211,11 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 			domain = req.Domain
 		}
 		country := models.TenantCountryByDomain(h.DB, domain)
-		b.WriteString(numberTranslation(country, req.Context))
-		b.WriteString(h.outboundCallBlocks(domain))
-		b.WriteString(callClassGuard(country))
-		b.WriteString(callerIDStep())
-		b.WriteString(h.languageStep(domain))
+		add(planNumberFormat, 0, numberTranslation(country, req.Context))
+		add(planBlock, 0, h.outboundCallBlocks(domain))
+		add(planPermission, 0, callClassGuard(country))
+		add(planCallerID, 0, callerIDStep())
+		add(planLanguage, 0, h.languageStep(domain))
 	}
 
 	// 1. First, add global dialplans (lowest order, highest priority)
@@ -214,129 +227,65 @@ func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
 		"global",
 		true,
 	).Order("dialplan_order ASC").Find(&globalDialplans)
+	stored(planGlobal, globalDialplans)
 
-	for _, dp := range globalDialplans {
-		if dp.DialplanXML != "" {
-			b.WriteString(dp.DialplanXML)
-			b.WriteString("\n")
-		} else {
-			xml := h.buildDialplanFromDetails(&dp)
-			b.WriteString(xml)
-		}
-		hasContent = true
-	}
-
-	// 2. Add feature codes for this context (if internal/domain context)
+	// 2. Everything the tenant's own context can dial
 	if req.Context != "public" {
-		featureXML := h.buildFeatureCodeDialplans(req)
-		if featureXML != "" {
-			b.WriteString(featureXML)
-			hasContent = true
-		}
-
-		// 2a. Voicemail deposit: vmdeposit-<mailbox> (internal)
-		if vmXML := h.buildVoicemailDialplans(req); vmXML != "" {
-			b.WriteString(vmXML)
-			hasContent = true
-		}
-
-		// 2a'. Fax receive: faxbox-<box id> (internal)
-		if faxXML := h.buildFaxDialplans(req); faxXML != "" {
-			b.WriteString(faxXML)
-			hasContent = true
-		}
-
-		// 2b. Add time conditions and call flows
-		timeCondXML := h.buildTimeConditionDialplans(req)
-		if timeCondXML != "" {
-			b.WriteString(timeCondXML)
-			hasContent = true
-		}
-
-		// 2c. Add ring group routing
-		ringGroupXML := h.buildRingGroupDialplans(req)
-		if ringGroupXML != "" {
-			b.WriteString(ringGroupXML)
-			hasContent = true
-		}
-
-		// 2c'. Paging groups dialled by their own number
-		if pageXML := h.buildPageGroupDialplans(req); pageXML != "" {
-			b.WriteString(pageXML)
-			hasContent = true
-		}
-
+		add(planFeatureCode, 0, h.buildFeatureCodeDialplans(req))
+		// Voicemail deposit: vmdeposit-<mailbox> (internal)
+		add(planVoicemail, 0, h.buildVoicemailDialplans(req))
+		// Fax receive: faxbox-<box id> (internal)
+		add(planFax, 0, h.buildFaxDialplans(req))
+		// Time conditions and call flows
+		add(planTimeCondition, 0, h.buildTimeConditionDialplans(req))
+		add(planRingGroup, 0, h.buildRingGroupDialplans(req))
+		// Paging groups dialled by their own number
+		add(planPage, 0, h.buildPageGroupDialplans(req))
 		// Bridges to outside SIP addresses
-		if bridgeXML := h.buildBridgeDialplans(req); bridgeXML != "" {
-			b.WriteString(bridgeXML)
-			hasContent = true
-		}
-
-		// 2d. Add conference room routing
-		conferenceXML := h.buildConferenceDialplans(req)
-		if conferenceXML != "" {
-			b.WriteString(conferenceXML)
-			hasContent = true
-		}
-
-		// 2e. Add queue routing
-		queueXML := h.buildQueueDialplans(req)
-		if queueXML != "" {
-			b.WriteString(queueXML)
-			hasContent = true
-		}
-
-		// 2e2. Add IVR menus (flow graphs and flat menus, both run by the
-		// ESL IVR module)
-		ivrXML := h.buildIVRDialplans(req)
-		if ivrXML != "" {
-			b.WriteString(ivrXML)
-			hasContent = true
-		}
-
-		// 2f. Add outbound routes (gateway routing for PSTN calls)
+		add(planBridge, 0, h.buildBridgeDialplans(req))
+		add(planConference, 0, h.buildConferenceDialplans(req))
+		add(planQueue, 0, h.buildQueueDialplans(req))
+		// IVR menus (flow graphs and flat menus, both run by the ESL IVR
+		// module)
+		add(planIVR, 0, h.buildIVRDialplans(req))
 		// The context is the same for every call and cached; the rule a call
 		// takes is decided for each one and goes here (withRoute).
-		b.WriteString(routeMark + "\n")
-		if len(h.outboundRules(req).Rules) > 0 {
-			hasContent = true
-		}
-
-		// 2g. Add per-extension routing (rings all registered endpoints for each extension)
-		extensionXML := h.buildExtensionDialplans(req)
-		if extensionXML != "" {
-			b.WriteString(extensionXML)
-			hasContent = true
-		}
+		add(planRule, 0, routeMark+"\n")
+		// Per-extension routing (rings all registered endpoints)
+		add(planExtension, 0, h.buildExtensionDialplans(req))
 	}
 
 	// 3. Add context-specific and domain dialplans
 	var dialplans []models.Dialplan
 	h.scopeDialplans(h.DB.Where("enabled = ?", true), req.Context).
 		Order("dialplan_order ASC").Find(&dialplans)
+	stored(planStored, dialplans)
+	return parts
+}
 
-	for _, dp := range dialplans {
-		if dp.DialplanXML != "" {
-			b.WriteString(dp.DialplanXML)
-			b.WriteString("\n")
-		} else {
-			xml := h.buildDialplanFromDetails(&dp)
-			b.WriteString(xml)
+// buildMultiDialplan gets all dialplans for a context including feature codes
+func (h *FSHandler) buildMultiDialplan(req *XMLCurlRequest) string {
+	var b strings.Builder
+	hasContent := false
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="no"?>` + "\n")
+	b.WriteString(`<document type="freeswitch/xml">` + "\n")
+	b.WriteString(`  <section name="dialplan" description="Dialplan">` + "\n")
+	b.WriteString(fmt.Sprintf(`    <context name="%s">`, xmlEscape(req.Context)) + "\n")
+	for _, p := range h.dialplanParts(req) {
+		b.WriteString(p.XML)
+		switch p.Kind {
+		case planNumberFormat, planBlock, planPermission, planCallerID, planLanguage: // in every context
+		case planRule:
+			hasContent = hasContent || len(h.outboundRules(req).Rules) > 0
+		default:
+			hasContent = true
 		}
-		hasContent = true
 	}
-
 	// If nothing was added anywhere, return empty for fallback
 	if !hasContent {
 		return ""
 	}
-
-	b.WriteString(`    </context>`)
-	b.WriteString("\n")
-	b.WriteString(`  </section>`)
-	b.WriteString("\n")
-	b.WriteString(`</document>`)
-
+	b.WriteString("    </context>\n  </section>\n</document>")
 	return b.String()
 }
 

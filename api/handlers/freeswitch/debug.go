@@ -107,6 +107,13 @@ func (h *FSHandler) DebugDialplanTenant(c *fiber.Ctx) error {
 	if d := h.lookupInboundNumber(dest); context != "public" || (d != nil && d.TenantID == tenantID) {
 		xml = h.handleDialplan(&req)
 	}
+	if middleware.GetRole(c) != models.RoleSystemAdmin {
+		hidden, err := h.trunksHiddenFrom(tenantID)
+		if err != nil {
+			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't load the dial plan"})
+		}
+		xml = hideTrunks(xml, hidden)
+	}
 
 	return c.JSON(fiber.Map{
 		"xml":                xml,

@@ -90,9 +90,9 @@
             <GitMerge class="nav-icon" />
             <span class="nav-label">DIDs & Routing</span>
           </router-link>
-          <router-link to="/admin/routing/debug" class="nav-item sub-item" :title="isCollapsed ? 'Routing Debugger' : ''">
+          <router-link to="/admin/routing/viewer" class="nav-item sub-item" :title="isCollapsed ? 'Dial Plan Viewer' : ''">
             <SearchIcon class="nav-icon" />
-            <span class="nav-label">Routing Debugger</span>
+            <span class="nav-label">Dial Plan Viewer</span>
           </router-link>
           <router-link to="/admin/routing-rules" class="nav-item sub-item" :title="isCollapsed ? 'Routing Rules' : ''">
             <SplitIcon class="nav-icon" />
