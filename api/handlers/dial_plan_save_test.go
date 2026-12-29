@@ -109,6 +109,25 @@ func TestDialPlanMovesToTheTenantsContext(t *testing.T) {
 	}
 }
 
+// Inbound routes are changed on the same page, but not made there.
+func TestDialPlanInboundRoutes(t *testing.T) {
+	call, h := dialPlanApp(t, models.RoleTenantAdmin)
+	one := uint(1)
+	in := models.Dialplan{TenantID: &one, DialplanName: "In", DialplanContext: "public", Enabled: true}
+	own := models.Dialplan{TenantID: &one, DialplanName: "Own", DialplanContext: "acme.test", Enabled: true}
+	h.DB.Create(&in)
+	h.DB.Create(&own)
+	if code, p := call("PUT", fmt.Sprintf("/dial-plans/%d", in.ID), `{"enabled":false,`+planRows+`}`); code != 200 || p["dialplan_context"] != "public" || p["enabled"] != false {
+		t.Errorf("change a route: %d %v", code, p)
+	}
+	if code, _ := call("PUT", fmt.Sprintf("/dial-plans/%d", own.ID), `{"dialplan_context":"public"}`); code != 400 {
+		t.Errorf("a plan became a route: %d", code)
+	}
+	if code, _ := call("POST", "/dial-plans", `{"dialplan_name":"X","dialplan_context":"public",`+planRows+`}`); code != 400 {
+		t.Errorf("route made here: %d", code)
+	}
+}
+
 func TestCheckDialplanXML(t *testing.T) {
 	good := `<!-- note --><extension name="a"><condition field="${user_exists id 1 $${domain}}" expression="^(\d+)$"><action application="log" data="a &amp; b"/></condition></extension>
 <extension name="b"/>`

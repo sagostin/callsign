@@ -248,3 +248,21 @@ func TestCallMapDefaultForward(t *testing.T) {
 	wantLabels(t, mapEdge(t, m, "extension:1", "ring_group:1"), "Busy, tenant default")
 	wantLabels(t, mapEdge(t, m, "extension:1", "voicemail:1001"), "No answer|Busy, tenant default forward, not answered|Phone offline")
 }
+
+// Calls from outside only use stored routes written as XML, so the others
+// aren't a way in.
+func TestCallMapInboundRoutes(t *testing.T) {
+	db := callMapDB(t)
+	one := uint(1)
+	rows := Dialplan{TenantID: &one, DialplanName: "Rows", DialplanContext: "public", Enabled: true}
+	xml := Dialplan{TenantID: &one, DialplanName: "XML", DialplanContext: "public", Enabled: true, DialplanXML: `<extension name="x"/>`}
+	for _, d := range []*Dialplan{&rows, &xml} {
+		if err := db.Create(d).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := buildMap(t, db, time.Now())
+	if len(m.Entries) != 1 || mapNode(m, m.Entries[0]).Label != "XML" {
+		t.Errorf("entries: %v", m.Entries)
+	}
+}

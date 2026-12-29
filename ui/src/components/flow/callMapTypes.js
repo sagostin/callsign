@@ -8,7 +8,7 @@ import {
 export const MAP_TYPES = {
   number: { label: 'Number', icon: PhoneIncoming, tone: 'entry', edit: (id) => `/admin/numbers/${id}` },
   number_group: { label: 'Numbers', icon: PhoneIncoming, tone: 'entry' },
-  route: { label: 'Inbound route', icon: Split, tone: 'entry', edit: () => '/admin/routing' },
+  route: { label: 'Inbound route', icon: Split, tone: 'entry', edit: (id) => `/admin/dial-plans/${id}` },
   time_condition: { label: 'Time condition', icon: Clock, tone: 'logic', edit: (id) => `/admin/time-conditions/${id}` },
   call_flow: { label: 'Call flow', icon: ToggleLeft, tone: 'logic', edit: (id) => `/admin/call-flows/${id}` },
   ivr: { label: 'IVR menu', icon: Layers, tone: 'menu', edit: (id) => `/admin/ivr/menus/${id}` },

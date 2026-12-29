@@ -187,7 +187,7 @@ The file exports 30+ named API modules. Each module is an object with methods li
 | `pagingAPI` | `/page-groups` | Paging groups |
 | `ringGroupsAPI` | `/ring-groups` | Ring groups |
 | `numbersAPI` | `/numbers` | DIDs/numbers |
-| `routingAPI` | `/routing` | Inbound/outbound routes + blocks |
+| `routingAPI` | `/routing` | Call blocks |
 | `dialPlansAPI` | `/dial-plans` | Dial plans |
 | `audioLibraryAPI` | `/audio-library` | Audio files |
 | `mohAPI` | `/music-on-hold` | Music on hold |

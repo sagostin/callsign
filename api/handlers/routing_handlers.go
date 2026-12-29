@@ -460,6 +460,11 @@ func (h *Handler) UpdateDialPlan(c *fiber.Ctx) error {
 	}
 
 	origXML := dialplan.DialplanXML
+	contexts := []string{h.tenantDomain(tenantID), "default"}
+	if dialplan.DialplanContext == "public" {
+		// An inbound route: it can be changed here but not made here.
+		contexts = append(contexts, "public")
+	}
 	if err := bindRecord(c, &dialplan); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -470,11 +475,10 @@ func (h *Handler) UpdateDialPlan(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
-	domain := h.tenantDomain(tenantID)
-	if err := checkDialPlan(&dialplan, details, origXML, domain, false); err != nil {
+	if err := checkDialPlan(&dialplan, details, origXML, contexts[0], false); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
-	if err := h.guardTenantDialplan(c, &dialplan, details, tenantID, origXML, domain, "default"); err != nil {
+	if err := h.guardTenantDialplan(c, &dialplan, details, tenantID, origXML, contexts...); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 

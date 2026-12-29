@@ -133,8 +133,9 @@ func BuildCallMap(db *gorm.DB, tenantID uint, now time.Time) (*CallMap, error) {
 	for i := range numbers {
 		b.number(&numbers[i])
 	}
+	// Calls from outside use a stored route only if it is written as XML.
 	var routes []Dialplan
-	if err := db.Where("tenant_id = ? AND dialplan_context = ?", tenantID, "public").Preload("Details", func(q *gorm.DB) *gorm.DB {
+	if err := db.Where("tenant_id = ? AND dialplan_context = ? AND dialplan_xml <> ''", tenantID, "public").Preload("Details", func(q *gorm.DB) *gorm.DB {
 		return q.Order("detail_order")
 	}).Order("dialplan_order, id").Find(&routes).Error; err != nil {
 		return nil, err

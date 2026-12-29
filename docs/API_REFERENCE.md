@@ -158,9 +158,9 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 
 | Method | Path | Description |
 |---|---|---|
-| CRUD | `/api/routing/inbound[/:id]` | Inbound route management |
+| CRUD | `/api/routing/inbound[/:id]` | Stored inbound routes. Calls use only those written as XML, for numbers that aren't in `/api/numbers`; the UI no longer makes them |
 | POST | `/api/routing/inbound/reorder` | Reorder inbound routes |
-| CRUD | `/api/routing/outbound[/:id]` | Outbound route management |
+| CRUD | `/api/routing/outbound[/:id]` | Stored outbound routes. Saved in the `default` context, which tenants' calls don't use: use `/api/dial-plans`, or the system's carrier routes |
 | POST | `/api/routing/outbound/reorder` | Reorder outbound routes |
 | POST | `/api/routing/outbound/defaults` | Create default US/CAN routes |
 | CRUD | `/api/routing/blocks[/:id]` | Call block management |
