@@ -117,7 +117,7 @@ func handleCustom(ctx *ExecutionContext) {
 			log.Error("Custom feature code: no dialplan validator registered")
 			return
 		}
-		if err := models.CustomDialplanValidator(cmd.App, data, ctx.Domain); err != nil {
+		if err := models.CustomDialplanValidator(cmd.App, data, ctx.Domain, ctx.TenantID); err != nil {
 			log.WithError(err).Warnf("Custom feature code %s: refused", ctx.FeatureCode.Code)
 			ctx.Conn.Execute("playback", promptError, true)
 			return

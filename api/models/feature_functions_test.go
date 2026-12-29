@@ -104,7 +104,7 @@ func TestFeatureFunctionValidation(t *testing.T) {
 	// Custom dialplan rows go through the registered allowlist.
 	old := CustomDialplanValidator
 	defer func() { CustomDialplanValidator = old }()
-	CustomDialplanValidator = func(app, data, domain string) error {
+	CustomDialplanValidator = func(app, data, domain string, _ uint) error {
 		if app != "playback" && app != "answer" {
 			return errors.New(app + " is not allowed")
 		}

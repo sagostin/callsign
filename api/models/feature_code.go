@@ -198,7 +198,11 @@ func (fc *FeatureCode) normalizeFunction() error {
 			return err
 		}
 	case FnCustomDialplan:
-		if err := CheckCustomCommands(params["commands"], ""); err != nil {
+		var tenantID uint
+		if fc.TenantID != nil {
+			tenantID = *fc.TenantID
+		}
+		if err := CheckCustomCommands(params["commands"], "", tenantID); err != nil {
 			return err
 		}
 	case FnIntegrationRequest:

@@ -166,7 +166,7 @@ var (
 // CustomDialplanValidator checks one custom.dialplan application against the
 // tenant dialplan allowlist. The handlers package (dialplan_guard) sets it
 // at startup; while nil, custom codes are refused.
-var CustomDialplanValidator func(app, data, domain string) error
+var CustomDialplanValidator func(app, data, domain string, tenantID uint) error
 
 func modeParam(label string) FunctionParam {
 	return FunctionParam{
@@ -742,7 +742,7 @@ var customPlaceholder = regexp.MustCompile(`\$\{(\d+|caller_id|extension|code|te
 // CheckCustomCommands validates custom.dialplan rows for a tenant domain
 // ("" = not known yet: a transfer must then use ${domain_name}). With no
 // validator registered nothing may run.
-func CheckCustomCommands(rows, domain string) error {
+func CheckCustomCommands(rows, domain string, tenantID uint) error {
 	cmds := ParseCustomCommands(rows)
 	if len(cmds) == 0 {
 		return errors.New("Applications: add at least one line")
@@ -755,7 +755,7 @@ func CheckCustomCommands(rows, domain string) error {
 		// checked again.
 		data := strings.ReplaceAll(c.Data, "${domain}", "${domain_name}")
 		data = customPlaceholder.ReplaceAllString(data, "1")
-		if err := CustomDialplanValidator(c.App, data, domain); err != nil {
+		if err := CustomDialplanValidator(c.App, data, domain, tenantID); err != nil {
 			return err
 		}
 	}

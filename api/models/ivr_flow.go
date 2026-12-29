@@ -319,11 +319,7 @@ func ValidateIVRAudio(db *gorm.DB, tenantID uint, ref string) error {
 		if clean != ref || !strings.HasPrefix(clean, SoundsRoot+"/") || !safeSoundPath(clean) {
 			return fmt.Errorf("%q is outside the sound directory", ref)
 		}
-		tenants := SoundsRoot + "/tenants/"
-		if strings.HasPrefix(clean, tenants) && !strings.HasPrefix(clean, fmt.Sprintf("%s%d/", tenants, tenantID)) {
-			return fmt.Errorf("%q belongs to another tenant", ref)
-		}
-		return nil
+		return ownSoundFile(tenantID, clean)
 	}
 	return checkRelSoundPath(ref)
 }

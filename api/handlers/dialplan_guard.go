@@ -20,7 +20,8 @@ import (
 //     loaded into every tenant's calls;
 //   - transfer or bridge calls into another tenant's context;
 //   - call out through any trunk, past the outbound routes, the numbers they
-//     allow and the limit on outside calls at once (dialplan_targets.go).
+//     allow and the limit on outside calls at once (dialplan_targets.go);
+//   - play, or record over, another tenant's files, or join its meetings.
 
 // tenantDialplanApps are the applications a tenant dialplan may run.
 var tenantDialplanApps = map[string]bool{
@@ -55,7 +56,7 @@ func (h *Handler) tenantDomain(tenantID uint) string {
 }
 
 // checkDialplanAction validates one application and its data for a tenant.
-func checkDialplanAction(app, data, domain string) error {
+func checkDialplanAction(app, data, domain string, tenantID uint) error {
 	app = strings.TrimSpace(strings.ToLower(app))
 	if app == "" {
 		return nil
@@ -72,7 +73,7 @@ func checkDialplanAction(app, data, domain string) error {
 			return fmt.Errorf("%s: %q variables are not allowed in tenant dialplans", app, m)
 		}
 	}
-	return checkCallTarget(app, data, domain)
+	return checkCallTarget(app, data, domain, tenantID)
 }
 
 // guardTenantDialplan checks a dialplan a tenant is saving. origXML is the
@@ -100,11 +101,11 @@ func (h *Handler) guardTenantDialplan(c *fiber.Ctx, dp *models.Dialplan, details
 	}
 	domain := h.tenantDomain(tenantID)
 	for _, d := range details {
-		data, err := fillCaptures(d.ActionData, details)
+		data, err := fillCaptures(d.ActionApplication, d.ActionData, details)
 		if err != nil {
 			return err
 		}
-		if err := checkDialplanAction(d.ActionApplication, data, domain); err != nil {
+		if err := checkDialplanAction(d.ActionApplication, data, domain, tenantID); err != nil {
 			return err
 		}
 	}
@@ -117,7 +118,7 @@ func (h *Handler) guardDestinationAction(c *fiber.Ctx, action string, tenantID u
 		return nil
 	}
 	app, data, _ := strings.Cut(strings.TrimSpace(action), " ")
-	return checkDialplanAction(app, data, h.tenantDomain(tenantID))
+	return checkDialplanAction(app, data, h.tenantDomain(tenantID), tenantID)
 }
 
 // guardNumberOwnership stops a tenant claiming a number another tenant

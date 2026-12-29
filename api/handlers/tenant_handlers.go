@@ -2009,8 +2009,15 @@ func (h *Handler) CreateQueue(c *fiber.Ctx) error {
 
 	queue := models.Queue{TenantID: tenantID}
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		wasMusic, wasAnnounce := queue.MohSound, queue.AnnounceSound
 		cols, err := input.apply(&queue)
 		if err != nil {
+			return err
+		}
+		if err := h.checkChangedSound(tenantID, "Hold music", wasMusic, queue.MohSound); err != nil {
+			return err
+		}
+		if err := h.checkChangedSound(tenantID, "Announcement", wasAnnounce, queue.AnnounceSound); err != nil {
 			return err
 		}
 		if err := checkDestinations(tx, tenantID, [2]string{queue.ExitAction, queue.ExitDestination}); err != nil {
@@ -2093,8 +2100,15 @@ func (h *Handler) UpdateQueue(c *fiber.Ctx) error {
 
 	savedCallerID := queue.CallbackCallerID
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		wasMusic, wasAnnounce := queue.MohSound, queue.AnnounceSound
 		cols, err := input.apply(&queue)
 		if err != nil {
+			return err
+		}
+		if err := h.checkChangedSound(tenantID, "Hold music", wasMusic, queue.MohSound); err != nil {
+			return err
+		}
+		if err := h.checkChangedSound(tenantID, "Announcement", wasAnnounce, queue.AnnounceSound); err != nil {
 			return err
 		}
 		if err := checkDestinations(tx, tenantID, [2]string{queue.ExitAction, queue.ExitDestination}); err != nil {
@@ -2582,8 +2596,12 @@ func (h *Handler) CreateRingGroup(c *fiber.Ctx) error {
 
 	rg := models.RingGroup{TenantID: tenantID, Strategy: models.RingStrategySimultaneous, RingTimeout: 30, Enabled: true, SkipBusyMembers: true}
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		wasRingback := rg.RingbackTone
 		cols, err := input.apply(&rg)
 		if err != nil {
+			return err
+		}
+		if err := h.checkChangedSound(tenantID, "Ringback tone", wasRingback, rg.RingbackTone); err != nil {
 			return err
 		}
 		if err := checkDestinations(tx, tenantID, [2]string{rg.TimeoutDestinationType, rg.TimeoutDestination}); err != nil {
@@ -2664,8 +2682,12 @@ func (h *Handler) UpdateRingGroup(c *fiber.Ctx) error {
 	}
 
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		wasRingback := rg.RingbackTone
 		cols, err := input.apply(&rg)
 		if err != nil {
+			return err
+		}
+		if err := h.checkChangedSound(tenantID, "Ringback tone", wasRingback, rg.RingbackTone); err != nil {
 			return err
 		}
 		if err := checkDestinations(tx, tenantID, [2]string{rg.TimeoutDestinationType, rg.TimeoutDestination}); err != nil {
@@ -2930,7 +2952,11 @@ func (h *Handler) CreateConference(c *fiber.Ctx) error {
 		h.logWarn("API", "CreateConference: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
+	wasMusic := conf.MusicOnHold
 	if err := in.apply(&conf); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err := h.checkChangedSound(tenantID, "Hold music", wasMusic, conf.MusicOnHold); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -2996,7 +3022,11 @@ func (h *Handler) UpdateConference(c *fiber.Ctx) error {
 		h.logWarn("API", "UpdateConference: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
+	wasMusic := conf.MusicOnHold
 	if err := in.apply(&conf); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err := h.checkChangedSound(conf.TenantID, "Hold music", wasMusic, conf.MusicOnHold); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 	if resp, blocked := h.rejectChangedNumbers(c, conf.TenantID, models.NumberKindConference, conf.ID,
