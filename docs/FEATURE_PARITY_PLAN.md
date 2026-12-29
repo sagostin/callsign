@@ -751,6 +751,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - `GET /conferences/live` was taken by `/conferences/:id` and always answered 404.
    > - The position in the queue is only announced when the queue's setting is on.
    > - The operator panel shows queues: callers waiting, agents ready and the average wait. It read the switch's list in a format the switch doesn't use, so it never showed any.
+   > - The operator panel shows who is signed in, ringing, on a call or on hold, and the company's calls, read from the switch every 5 s (2026-12-29). It read a table nothing filled in, so everyone was "Offline", and it never showed a call.
    > - Pausing or resuming an agent (`/queues/:id/agents/:agentId/pause` and `/unpause`) now reaches the switch and applies in all their queues. It only changed the database. An agent who isn't signed in gets a 409.
    > - An agent's status is saved only if the switch takes it, and the switch gets the old one back if saving fails (`esl.SetAgentStatus`, 2026-12-28). `*90`, `*91` and `*22` use it too: they used to confirm a change the switch had refused. Now the caller hears an error and the journey shows "Couldn't change the queue login".
    >

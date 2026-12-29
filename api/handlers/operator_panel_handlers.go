@@ -1,10 +1,15 @@
 package handlers
 
 import (
-	"callsign/middleware"
-	"callsign/models"
 	"encoding/json"
 	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"callsign/middleware"
+	"callsign/models"
 
 	"github.com/gofiber/fiber/v2"
 )
@@ -13,79 +18,311 @@ import (
 // Operator Panel
 // =====================
 
-// GetOperatorPanelData returns real-time extension states and active calls
-// for the operator panel view
+// panelUnknown is an extension's state while FreeSWITCH can't be asked.
+const panelUnknown models.PresenceState = "unknown"
+
+type panelExtension struct {
+	ID        uint                 `json:"id"`
+	Extension string               `json:"extension"`
+	Name      string               `json:"name"`
+	CallerID  string               `json:"caller_id"`
+	Enabled   bool                 `json:"enabled"`
+	Presence  models.PresenceState `json:"presence"`
+	Call      *panelCall           `json:"call,omitempty"`
+}
+
+// panelCall is a call as a person sees it: its legs are one call. UUID is
+// the leg it began with, which hanging up and captions go by.
+type panelCall struct {
+	UUID         string `json:"uuid"`
+	CallerName   string `json:"caller_name"`
+	CallerNumber string `json:"caller_number"`
+	Destination  string `json:"destination"`
+	Direction    string `json:"direction"` // inbound, outbound, internal
+	State        string `json:"state"`     // ringing, active, onhold
+	Seconds      int64  `json:"seconds"`   // since it started
+}
+
+// GetOperatorPanelData returns the tenant's extensions, with who is signed
+// in and on a call, and its active calls. The state is FreeSWITCH's own,
+// read on each request.
 func (h *Handler) GetOperatorPanelData(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
-	// Get all extensions with their presence state
 	var extensions []models.Extension
 	if err := h.DB.Where("tenant_id = ?", tenantID).
 		Order("extension ASC").Find(&extensions).Error; err != nil {
 		h.logError("OPERATOR", "GetOperatorPanelData: Failed to retrieve extensions", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve extensions"})
 	}
+	users, err := h.registrationUsers(tenantID, extensions)
+	if err != nil {
+		h.logError("OPERATOR", "GetOperatorPanelData: Failed to retrieve phones", h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve phones"})
+	}
 
-	// Get active call data from ESL if available
-	var activeCalls []map[string]interface{}
-	if h.ESLManager != nil && h.ESLManager.IsConnected() {
-		result, err := h.ESLManager.Client.API("show calls as json")
-		if err == nil && result != "" {
-			activeCalls, _ = parseFreeSwitchCalls(result)
+	domain := h.tenantDomain(tenantID)
+	regs, live := h.readRegistrations(domain)
+	var legs []panelLeg
+	if live {
+		raw, err := h.ESLManager.API("show channels as json")
+		if err == nil {
+			legs, live = parsePanelLegs(raw)
+		} else {
+			live = false
 		}
 	}
-
-	// Get presence states from DB
-	var presenceStates []models.ExtensionPresence
-	h.DB.Where("tenant_id = ?", tenantID).Find(&presenceStates)
-
-	// Build presence map
-	presenceMap := make(map[string]models.PresenceState)
-	for _, p := range presenceStates {
-		presenceMap[p.Extension] = p.State
-	}
-
-	// Build extension panel data
-	type PanelExtension struct {
-		ID        uint                 `json:"id"`
-		Extension string               `json:"extension"`
-		Name      string               `json:"name"`
-		CallerID  string               `json:"caller_id"`
-		Enabled   bool                 `json:"enabled"`
-		Presence  models.PresenceState `json:"presence"`
-	}
-
-	panelData := make([]PanelExtension, len(extensions))
-	for i, ext := range extensions {
-		presence := presenceMap[ext.Extension]
-		if presence == "" {
-			presence = models.PresenceOffline
-		}
-		panelData[i] = PanelExtension{
-			ID:        ext.ID,
-			Extension: ext.Extension,
-			Name:      ext.EffectiveCallerIDName,
-			CallerID:  ext.EffectiveCallerIDNumber,
-			Enabled:   ext.Enabled,
-			Presence:  presence,
-		}
-	}
-
-	return c.JSON(fiber.Map{
-		"extensions":   panelData,
-		"active_calls": activeCalls,
-	})
+	exts, calls := operatorPanel(extensions, users, regs, legs, domain, time.Now(), live)
+	return c.JSON(fiber.Map{"extensions": exts, "active_calls": calls, "live": live})
 }
 
-// parseFreeSwitchCalls parses the "show calls as json" output from FreeSWITCH
-func parseFreeSwitchCalls(data string) ([]map[string]interface{}, error) {
-	if data == "" {
-		return []map[string]interface{}{}, nil
+// registrationUsers maps the SIP users phones and apps sign in as to the
+// extensions they ring for, first the one they call out as. An extension's
+// own number isn't in it.
+func (h *Handler) registrationUsers(tenantID uint, exts []models.Extension) (map[string][]uint, error) {
+	out := map[string][]uint{}
+	var lines []struct {
+		RegistrationUser, UserID string
+		ExtensionID              uint
+	}
+	if err := h.DB.Table("device_lines").
+		Select("devices.registration_user, device_lines.user_id, device_lines.extension_id").
+		Joins("JOIN devices ON devices.id = device_lines.device_id AND devices.deleted_at IS NULL").
+		Where("devices.tenant_id = ? AND devices.enabled = ? AND device_lines.enabled = ? AND device_lines.extension_id IS NOT NULL", tenantID, true, true).
+		Where("device_lines.line_type IN ?", []string{"line", "shared", ""}).
+		Order("device_lines.device_id, device_lines.line_number").Scan(&lines).Error; err != nil {
+		return nil, err
+	}
+	for _, l := range lines {
+		for _, u := range []string{l.RegistrationUser, l.UserID} {
+			if u != "" {
+				out[u] = append(out[u], l.ExtensionID)
+			}
+		}
+	}
+	if !models.ModuleEnabled(h.DB, tenantID, models.ModuleSoftphone) {
+		return out, nil
+	}
+	allowed := map[uint]bool{}
+	for _, e := range exts {
+		allowed[e.ID] = e.SoftphoneEnabled == nil || *e.SoftphoneEnabled
+	}
+	var apps []models.ClientRegistration
+	if err := h.DB.Select("registration_user", "extension_id").
+		Where("tenant_id = ? AND enabled = ? AND extension_id IS NOT NULL AND endpoint_type IN ?", tenantID, true,
+			[]models.EndpointType{models.EndpointTypeWebClient, models.EndpointTypeDesktopApp, models.EndpointTypeMobileApp}).
+		Find(&apps).Error; err != nil {
+		return nil, err
+	}
+	for _, a := range apps {
+		if allowed[*a.ExtensionID] {
+			out[a.RegistrationUser] = append(out[a.RegistrationUser], *a.ExtensionID)
+		}
+	}
+	return out, nil
+}
+
+// panelLeg is a row of FreeSWITCH's "show channels as json".
+type panelLeg struct {
+	UUID        string `json:"uuid"`
+	CallUUID    string `json:"call_uuid"`
+	Name        string `json:"name"`
+	Direction   string `json:"direction"` // inbound: from the phone or trunk; outbound: to it
+	Created     string `json:"created_epoch"`
+	CIDName     string `json:"cid_name"`
+	CIDNum      string `json:"cid_num"`
+	Dest        string `json:"dest"`
+	InitialDest string `json:"initial_dest"`
+	CallState   string `json:"callstate"`
+	PresenceID  string `json:"presence_id"`
+	Context     string `json:"context"`
+}
+
+func parsePanelLegs(raw string) ([]panelLeg, bool) {
+	var doc struct {
+		Rows []panelLeg `json:"rows"`
+	}
+	if json.Unmarshal([]byte(raw), &doc) != nil {
+		return nil, false
+	}
+	return doc.Rows, true
+}
+
+func (l panelLeg) at() int64 {
+	n, _ := strconv.ParseInt(l.Created, 10, 64)
+	return n
+}
+
+// state is the leg's part in a call, "" when it's starting or ending.
+func (l panelLeg) state() string {
+	switch l.CallState {
+	case "ACTIVE", "UNHELD":
+		return "active"
+	case "HELD":
+		return "onhold"
+	case "DIALING", "RINGING", "EARLY", "RING_WAIT":
+		return "ringing"
+	}
+	return ""
+}
+
+func (l panelLeg) loopback() bool { return strings.HasPrefix(l.Name, "loopback/") }
+
+// trunk reports whether the leg goes over a trunk rather than to a phone.
+func (l panelLeg) trunk() bool {
+	return strings.HasPrefix(l.Name, "sofia/") && !strings.HasPrefix(l.Name, "sofia/internal/")
+}
+
+// operatorPanel puts extensions, registrations and legs together. legs are
+// every tenant's: only calls with a leg in domain are used.
+func operatorPanel(extensions []models.Extension, users map[string][]uint, regs map[string][]liveRegistration,
+	legs []panelLeg, domain string, now time.Time, live bool) ([]panelExtension, []panelCall) {
+	byNumber := map[string]uint{}
+	for _, e := range extensions {
+		byNumber[strings.ToLower(e.Extension)] = e.ID
+	}
+	online := map[uint]bool{}
+	for user := range regs {
+		if id, ok := byNumber[strings.ToLower(user)]; ok {
+			online[id] = true
+		}
+		for _, id := range users[user] {
+			online[id] = true
+		}
 	}
 
-	var calls []map[string]interface{}
-	if err := json.Unmarshal([]byte(data), &calls); err != nil {
-		return []map[string]interface{}{}, nil
+	calls := []panelCall{}
+	type using struct {
+		state models.PresenceState
+		call  *panelCall
+		rank  int
 	}
-	return calls, nil
+	inUse := map[uint]using{}
+	for _, group := range tenantCalls(legs, domain) {
+		call := newPanelCall(group, now)
+		calls = append(calls, call)
+		for _, l := range group {
+			user, dom, _ := strings.Cut(l.PresenceID, "@")
+			if l.loopback() || l.state() == "" || !strings.EqualFold(dom, domain) {
+				continue
+			}
+			id, ok := byNumber[strings.ToLower(user)]
+			if !ok && len(users[user]) > 0 {
+				id, ok = users[user][0], true
+			}
+			if !ok {
+				continue
+			}
+			// Someone on a call who is also being rung is on a call.
+			u := using{models.PresenceBusy, &call, 3}
+			switch {
+			case l.state() == "onhold":
+				u.state, u.rank = models.PresenceOnHold, 2
+			case l.state() == "ringing" && l.Direction == "outbound":
+				u.state, u.rank = models.PresenceRinging, 1
+			}
+			if u.rank > inUse[id].rank {
+				inUse[id] = u
+			}
+		}
+	}
+
+	out := make([]panelExtension, len(extensions))
+	for i, e := range extensions {
+		p := panelExtension{ID: e.ID, Extension: e.Extension, Name: e.EffectiveCallerIDName,
+			CallerID: e.EffectiveCallerIDNumber, Enabled: e.Enabled}
+		u := inUse[e.ID]
+		switch {
+		case !live:
+			p.Presence = panelUnknown
+		case u.rank > 0:
+			p.Presence, p.Call = u.state, u.call
+		case !online[e.ID]:
+			p.Presence = models.PresenceOffline
+		case e.DoNotDisturb:
+			p.Presence = models.PresenceDND
+		default:
+			p.Presence = models.PresenceAvailable
+		}
+		out[i] = p
+	}
+	return out, calls
+}
+
+// ours reports whether a leg is the domain's.
+func (l panelLeg) ours(domain string) bool {
+	_, dom, _ := strings.Cut(l.PresenceID, "@")
+	return domain != "" && (l.Context == domain || strings.EqualFold(dom, domain))
+}
+
+// tenantCalls groups legs into calls, oldest first, keeping those with a
+// leg in domain. Each starts with the leg the call began with.
+func tenantCalls(legs []panelLeg, domain string) [][]panelLeg {
+	groups := map[string][]panelLeg{}
+	mine := map[string]bool{}
+	for _, l := range legs {
+		id := l.CallUUID
+		if id == "" {
+			id = l.UUID
+		}
+		groups[id] = append(groups[id], l)
+		mine[id] = mine[id] || l.ours(domain)
+	}
+	var out [][]panelLeg
+	for id, g := range groups {
+		if !mine[id] {
+			continue
+		}
+		sort.SliceStable(g, func(i, j int) bool {
+			if a, b := g[i].UUID == id, g[j].UUID == id; a != b {
+				return a
+			}
+			return g[i].at() < g[j].at()
+		})
+		out = append(out, g)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if a, b := out[i][0].at(), out[j][0].at(); a != b {
+			return a < b
+		}
+		return out[i][0].UUID < out[j][0].UUID
+	})
+	return out
+}
+
+func newPanelCall(group []panelLeg, now time.Time) panelCall {
+	first := group[0]
+	c := panelCall{UUID: first.UUID, CallerName: first.CIDName, CallerNumber: first.CIDNum, Destination: first.InitialDest,
+		Direction: "internal", State: "ringing"}
+	if c.Destination == "" {
+		c.Destination = first.Dest
+	}
+	if first.at() > 0 {
+		c.Seconds = max(now.Unix()-first.at(), 0)
+	}
+	if first.trunk() && first.Direction == "inbound" {
+		c.Direction = "inbound"
+	}
+	held, up := false, 0
+	for _, l := range group {
+		if l.trunk() && l.Direction == "outbound" && c.Direction == "internal" {
+			c.Direction = "outbound"
+		}
+		switch l.state() {
+		case "active":
+			up++
+		case "onhold":
+			up++
+			held = true
+		}
+	}
+	// The caller's leg can be up while the phone still rings (ringback is
+	// played on it), so a call with others in it is up when two legs are.
+	if up > 1 || (up == 1 && len(group) == 1) {
+		c.State = "active"
+		if held {
+			c.State = "onhold"
+		}
+	}
+	return c
 }

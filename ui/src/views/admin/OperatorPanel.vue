@@ -11,9 +11,9 @@
           <ClockIcon class="icon-sm" />
           {{ lastUpdatedText }}
         </div>
-        <div class="status-indicator">
-          <span class="dot pulse"></span>
-          Live
+        <div class="status-indicator" :class="{ down: !connected }">
+          <span class="dot" :class="{ pulse: connected }"></span>
+          {{ connected ? 'Live' : 'Phone system not connected' }}
         </div>
       </div>
     </div>
@@ -42,7 +42,7 @@
               <td>
                 <span class="direction-badge" :class="call.direction">
                   <ArrowUpRightIcon v-if="call.direction === 'outbound'" class="icon-xs" />
-                  <ArrowDownLeftIcon v-else class="icon-xs" />
+                  <ArrowDownLeftIcon v-else-if="call.direction === 'inbound'" class="icon-xs" />
                   {{ call.directionLabel }}
                 </span>
               </td>
@@ -261,7 +261,7 @@ const extensions = ref([])
 const activeCalls = ref([])
 const queues = ref([])
 const lastUpdated = ref(null)
-const refreshTimer = null
+const connected = ref(true) // the server can reach the phone system
 const ws = ref(null)
 const searchQuery = ref('')
 const activeFilter = ref('all')
@@ -280,62 +280,39 @@ const MAX_CAPTION_LINES = 200
 const statusFilters = [
   { label: 'All', value: 'all' },
   { label: 'Online', value: 'online' },
-  { label: 'Busy', value: 'busy' },
+  { label: 'On a call', value: 'busy' },
   { label: 'Ringing', value: 'ringing' },
   { label: 'Offline', value: 'offline' }
 ]
 
 // ============ Data Fetching ============
 
+// The panel is read again every few seconds: the socket below only tells
+// about captions, so nothing else says when a call starts or ends.
+let loading = false
+let failed = false
+
 const fetchData = async () => {
+  if (loading) return
+  loading = true
   try {
-    const [panelRes, callsRes, queueRes] = await Promise.all([
+    const [panelRes, queueRes] = await Promise.all([
       operatorPanelAPI.getData(),
-      liveAPI.getActiveCalls().catch(() => ({ data: { raw: '[]' } })),
       liveAPI.getQueueStats().catch(() => ({ data: [] })),
       fetchLive()
     ])
 
     const data = panelRes.data || {}
-
-    // Extensions
-    const extList = (data.extensions || []).map(e => {
-      const extCalls = (data.active_calls || []).filter(c => {
-        const extNum = String(e.extension)
-        const callerNum = String(c.caller_id_number || c.cid_num || '')
-        const destNum = String(c.destination_number || c.dest || '')
-        return callerNum === extNum || destNum === extNum || String(c.presence_id || '') === extNum
-      })
-      const activeCall = extCalls.length > 0 ? parseCall(extCalls[0]) : null
-      return {
-        id: e.id,
-        number: e.extension,
-        name: e.name || `Ext ${e.extension}`,
-        status: e.presence || 'offline',
-        enabled: e.enabled,
-        activeCall
-      }
-    })
-    extensions.value = extList
-
-    // Active calls from panel data
-    const panelCalls = (data.active_calls || []).map(parseCall)
-
-    // Also try to parse live calls endpoint (returns raw JSON string)
-    let liveCalls = []
-    try {
-      const raw = callsRes.data?.raw || '[]'
-      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
-      liveCalls = (Array.isArray(parsed) ? parsed : []).map(parseCall)
-    } catch {
-      liveCalls = []
-    }
-
-    // Merge calls deduplicated by uuid
-    const callMap = new Map()
-    panelCalls.forEach(c => callMap.set(c.uuid, c))
-    liveCalls.forEach(c => callMap.set(c.uuid, c))
-    activeCalls.value = Array.from(callMap.values())
+    connected.value = data.live !== false
+    extensions.value = (data.extensions || []).map(e => ({
+      id: e.id,
+      number: e.extension,
+      name: e.name || `Ext ${e.extension}`,
+      status: e.presence || 'unknown',
+      enabled: e.enabled,
+      activeCall: e.call ? parseCall(e.call) : null
+    }))
+    activeCalls.value = (data.active_calls || []).map(parseCall)
 
     queues.value = (Array.isArray(queueRes.data) ? queueRes.data : []).map(q => ({
       id: q.id,
@@ -347,31 +324,28 @@ const fetchData = async () => {
     }))
 
     lastUpdated.value = new Date()
+    failed = false
   } catch (err) {
     console.error('Failed to load operator panel data:', err)
-    toast?.error(err.message, 'Failed to load panel data')
+    if (!failed) toast?.error(err.message, 'Failed to load panel data')
+    failed = true
+  } finally {
+    loading = false
   }
 }
 
+const directionLabels = { inbound: 'Inbound', outbound: 'Outbound', internal: 'Internal' }
+
 function parseCall(call) {
-  const uuid = call.uuid || call.call_uuid || call['Call-UUID'] || ''
-  const createdEpoch = parseInt(call.created_epoch || call.created_time || call.call_created_epoch || 0, 10)
-  const now = Math.floor(Date.now() / 1000)
-  const durationSec = createdEpoch > 0 ? now - createdEpoch : 0
-
-  const directionRaw = String(call.direction || call.call_direction || 'inbound').toLowerCase()
-  const direction = directionRaw.includes('out') ? 'outbound' : 'inbound'
-
   return {
-    uuid,
-    callerName: call.cid_name || call.caller_id_name || call.caller_id || 'Unknown',
-    callerNumber: call.cid_num || call.caller_id_number || call.caller_number || '',
-    destination: call.destination_number || call.dest || call.called_num || '',
-    duration: formatTime(durationSec),
-    durationSec,
-    direction,
-    directionLabel: direction === 'outbound' ? 'Outbound' : 'Inbound',
-    state: call.channel_state || call.state || 'active'
+    uuid: call.uuid,
+    callerName: call.caller_name,
+    callerNumber: call.caller_number,
+    destination: call.destination,
+    duration: formatTime(call.seconds || 0),
+    direction: call.direction,
+    directionLabel: directionLabels[call.direction] || call.direction,
+    state: call.state
   }
 }
 
@@ -396,9 +370,7 @@ const connectWebSocket = () => {
     ws.value.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data)
-        if (msg.type === 'presence' || msg.type === 'call' || msg.type === 'queue') {
-          fetchData()
-        } else if (msg.type === 'transcript') {
+        if (msg.type === 'transcript') {
           addCaption(msg.data)
           if (liveState(msg.data?.call_uuid) !== 'streaming') fetchLive()
         } else if (msg.type === 'transcript_end') {
@@ -414,7 +386,7 @@ const connectWebSocket = () => {
     }
 
     ws.value.onclose = () => {
-      console.log('[OperatorPanel] WebSocket closed, falling back to polling')
+      console.log('[OperatorPanel] WebSocket closed')
       ws.value = null
     }
   } catch (err) {
@@ -427,8 +399,12 @@ const connectWebSocket = () => {
 const filteredExtensions = computed(() => {
   let list = extensions.value
 
-  if (activeFilter.value !== 'all') {
-    list = list.filter(e => e.status.toLowerCase() === activeFilter.value)
+  if (activeFilter.value === 'online') {
+    list = list.filter(e => !['offline', 'unknown'].includes(e.status))
+  } else if (activeFilter.value === 'busy') {
+    list = list.filter(e => ['busy', 'onhold'].includes(e.status))
+  } else if (activeFilter.value !== 'all') {
+    list = list.filter(e => e.status === activeFilter.value)
   }
 
   const q = searchQuery.value.trim().toLowerCase()
@@ -568,9 +544,7 @@ onMounted(() => {
   fetchData()
   connectWebSocket()
   intervalId = setInterval(() => {
-    if (!ws.value) {
-      fetchData()
-    }
+    if (!document.hidden) fetchData()
   }, 5000)
 })
 
@@ -626,6 +600,11 @@ onUnmounted(() => {
   border-radius: 99px;
   font-size: 12px;
   font-weight: 600;
+}
+
+.status-indicator.down {
+  background: var(--status-bad-subtle);
+  color: var(--status-bad);
 }
 
 .dot {
@@ -743,6 +722,11 @@ onUnmounted(() => {
   padding: 3px 8px;
   border-radius: 4px;
   text-transform: uppercase;
+}
+
+.direction-badge.internal {
+  background: var(--bg-hover);
+  color: var(--text-muted);
 }
 
 .direction-badge.inbound {
