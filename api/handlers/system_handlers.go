@@ -34,7 +34,23 @@ func (h *Handler) ListTenants(c *fiber.Ctx) error {
 		h.logError("TENANT", "ListTenants: failed to retrieve tenants", h.reqFields(c, map[string]interface{}{"error": err.Error()}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve tenants"})
 	}
-	return c.JSON(fiber.Map{"data": tenants})
+	if !c.QueryBool("usage") {
+		return c.JSON(fiber.Map{"data": tenants})
+	}
+	usage, err := models.TenantSummaries(h.DB, tenants)
+	if err != nil {
+		h.logError("TENANT", "ListTenants: failed to count usage", h.reqFields(c, map[string]interface{}{"error": err.Error()}))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to count what tenants use"})
+	}
+	type withUsage struct {
+		models.Tenant
+		Usage models.TenantSummary `json:"usage"`
+	}
+	out := make([]withUsage, len(tenants))
+	for i, t := range tenants {
+		out[i] = withUsage{t, usage[t.ID]}
+	}
+	return c.JSON(fiber.Map{"data": out})
 }
 
 func (h *Handler) CreateTenant(c *fiber.Ctx) error {
