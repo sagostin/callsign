@@ -38,7 +38,9 @@ func TestUpdateExtensionPermissions(t *testing.T) {
 
 	// Profiles: another tenant's is refused; null removes it.
 	theirs := models.ExtensionProfile{TenantID: 2, Name: "Theirs"}
-	mine := models.ExtensionProfile{TenantID: 1, Name: "Lobby", Permissions: models.ExtensionPermissions{Outbound: true, Portal: true}}
+	class := models.ClassOfService{TenantID: 1, Key: "national", Name: "National", TollAllow: models.TollNoInternational}
+	db.Create(&class)
+	mine := models.ExtensionProfile{TenantID: 1, Name: "Lobby", Permissions: models.ExtensionPermissions{Portal: true}, ClassOfServiceID: &class.ID, Tags: []string{"lobby"}}
 	db.Create(&theirs)
 	db.Create(&mine)
 	if st, body = ivrRequest(t, app, "PUT", path, map[string]interface{}{"profile_id": theirs.ID}); st != 400 {
@@ -68,8 +70,8 @@ func TestUpdateExtensionPermissions(t *testing.T) {
 		t.Fatalf("delete profile: %d %s", st, body)
 	}
 	db.First(&ext, ext.ID)
-	if ext.ProfileID != nil || ext.TollAllow != models.TollNoInternational || ext.PortalDisabled {
-		t.Fatalf("after profile delete: profile=%v toll=%q portal_disabled=%v", ext.ProfileID, ext.TollAllow, ext.PortalDisabled)
+	if ext.ProfileID != nil || ext.ClassOfServiceID == nil || *ext.ClassOfServiceID != class.ID || strings.Join(ext.Tags, ",") != "lobby" || ext.PortalDisabled {
+		t.Fatalf("after profile delete: profile=%v class=%v tags=%v portal_disabled=%v", ext.ProfileID, ext.ClassOfServiceID, ext.Tags, ext.PortalDisabled)
 	}
 }
 

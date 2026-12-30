@@ -65,9 +65,11 @@ func TestOutboundRoutesCheckCallClass(t *testing.T) {
 
 func TestDirectoryUsesProfileCallClasses(t *testing.T) {
 	h, tenant := newDialplanTestHandler(t)
-	h.DB.AutoMigrate(&models.ExtensionProfile{})
+	h.DB.AutoMigrate(&models.ExtensionProfile{}, &models.ClassOfService{})
 	on := true
-	p := models.ExtensionProfile{TenantID: tenant.ID, Name: "Lobby", Permissions: models.ExtensionPermissions{Outbound: false, Recording: &on}}
+	inside := models.ClassOfService{TenantID: tenant.ID, Key: "internal_only", Name: "Internal", TollAllow: models.TollNone, Tags: []string{}}
+	h.DB.Create(&inside)
+	p := models.ExtensionProfile{TenantID: tenant.ID, Name: "Lobby", ClassOfServiceID: &inside.ID, Permissions: models.ExtensionPermissions{Recording: &on}}
 	h.DB.Create(&p)
 	var ext models.Extension
 	h.DB.Where("extension = ?", "1001").First(&ext)
@@ -77,7 +79,7 @@ func TestDirectoryUsesProfileCallClasses(t *testing.T) {
 	var b strings.Builder
 	h.writeTollAllow(&b, &ext)
 	if !strings.Contains(b.String(), `name="toll_allow" value="none"`) {
-		t.Fatalf("profile with outbound off: %s", b.String())
+		t.Fatalf("profile with internal calls only: %s", b.String())
 	}
 	ext.ProfileID = nil
 	b.Reset()

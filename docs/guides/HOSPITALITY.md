@@ -6,14 +6,14 @@ Words like "room" and "guest" below are only labels you choose. CallSign gives t
 
 ## Room phones
 
-- **Extensions:** one per room. On each extension page, under *Tags and class of service*, add a tag such as `room`. The tag lets you filter the extension list and limit an API key to those phones. Nothing else reads it.
+- **Extensions:** one per room. On each extension page, under *Calling out*, add a tag such as `room`. The tag lets you filter the extension list and limit an API key to those phones. [Routing rules](../ROUTING_RULES_DESIGN.md) can go by it too.
 - **Display name:** for example "Room 2104". Your property management system (PMS) can rename the phone to the guest at check-in (see *PMS integration*).
-- **Outbound calling:** under *Classes of Service*, create the sets of calls you allow, for example:
+- **Outbound calling:** *Classes of Service* holds the sets of calls you allow. A tenant starts with these, and you can add your own:
   - `internal_only` (internal and emergency calls only)
-  - `local` (national calls)
-  - `all` (every call)
+  - `national` (national calls)
+  - `every_call` (every call)
 
-  Then give each room phone one of them. The phone's class decides what it may dial, over its profile and its own permission boxes, so check-in can open it up and check-out can close it again. A class can't be deleted while phones use it.
+  Then give each room phone one of them. The phone's class decides what it may dial, over its profile's, so check-in can open it up and check-out can close it again. A class can't be deleted while phones use it.
 
 ## Voicemail without a PIN on the room phone (optional)
 
@@ -39,7 +39,7 @@ The room's own phone then reaches its messages without a PIN, and any other phon
 3. **Check-in:** `POST /v1/extensions/{ext}/reset` with, for example:
 
    ```json
-   { "display_name": "Jones, Ann", "class_of_service": "local",
+   { "display_name": "Jones, Ann", "class_of_service": "national",
      "clear_voicemail": true, "pin": { "generate": true } }
    ```
 

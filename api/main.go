@@ -177,6 +177,9 @@ func main() {
 	if err := models.ClassifyOutboundRoutes(db); err != nil {
 		log.Errorf("Outbound route class migration failed: %v", err)
 	}
+	if err := models.MigrateClassesOfService(db); err != nil {
+		log.Errorf("Class of service migration failed: %v", err)
+	}
 	// Dialled numbers are translated to E.164 (models.Country), so routes
 	// written for 1+ and 011 dialling move to +1 and +.
 	// Call records: "+" stored as a space, and FreeSWITCH leg directions.

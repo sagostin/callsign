@@ -349,7 +349,7 @@ const actionHint = computed(() => ({
   refuse: 'The caller hears that the call isn\'t allowed.',
 }[form.value?.action]))
 
-const tagHint = computed(() => (tags.value.length ? `Commas between tags; any one will do. In use: ${tags.value.join(', ')}.` : 'Commas between tags; any one will do. Give extensions tags on their own page, or in a class of service.'))
+const tagHint = computed(() => (tags.value.length ? `Commas between tags; any one will do. In use: ${tags.value.join(', ')}.` : 'Commas between tags; any one will do. Give tags to an extension, an extension profile or a class of service.'))
 
 const open = async (f) => {
   formError.value = ''

@@ -119,10 +119,10 @@ func TestEffectivePermissionsOf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&ExtensionProfile{}, &Extension{}); err != nil {
+	if err := db.AutoMigrate(&ExtensionProfile{}, &Extension{}, &ClassOfService{}); err != nil {
 		t.Fatal(err)
 	}
-	p := ExtensionProfile{TenantID: 1, Name: "Lobby", Permissions: ExtensionPermissions{Outbound: true, Recording: boolp(true)}}
+	p := ExtensionProfile{TenantID: 1, Name: "Lobby", Permissions: ExtensionPermissions{OldOutbound: boolp(true), Recording: boolp(true)}}
 	if err := db.Create(&p).Error; err != nil {
 		t.Fatal(err)
 	}

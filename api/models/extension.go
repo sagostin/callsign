@@ -43,7 +43,7 @@ type Extension struct {
 	CallTimeout *int   `json:"call_timeout"` // nil inherits call_handling.ring_timeout
 	TollAllow   string `json:"toll_allow"`   // e.g., "domestic,local,emergency"
 	// ClassOfServiceID names the calls this extension may make; when set it
-	// decides toll_allow over the profile and TollAllow (class_of_service.go).
+	// decides toll_allow over the profile's class and TollAllow.
 	ClassOfServiceID *uint `json:"class_of_service_id" gorm:"index"`
 
 	// Tags are labels the tenant chooses (room, lobby, sales). API keys

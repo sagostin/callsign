@@ -3254,10 +3254,18 @@ func (h *Handler) ListExtensionProfiles(c *fiber.Ctx) error {
 		models.ExtensionProfile
 		ExtensionCount int64 `json:"extension_count"`
 		RuleCount      int64 `json:"rule_count"`
+		// ClassName is its class of service's, for lists.
+		ClassName string `json:"class_of_service_name"`
+	}
+	var classes []models.ClassOfService
+	h.DB.Select("id", "name").Where("tenant_id = ?", tenantID).Find(&classes)
+	className := map[uint]string{}
+	for _, cl := range classes {
+		className[cl.ID] = cl.Name
 	}
 	response := []profileView{}
 	for _, p := range profiles {
-		response = append(response, profileView{p, extensions[p.ID], rules[p.ID]})
+		response = append(response, profileView{p, extensions[p.ID], rules[p.ID], className[derefOr(p.ClassOfServiceID, 0)]})
 	}
 
 	return c.JSON(fiber.Map{"data": response})
@@ -3265,12 +3273,15 @@ func (h *Handler) ListExtensionProfiles(c *fiber.Ctx) error {
 
 // readProfile reads a profile from the request onto p. What the request
 // leaves out keeps its value.
-func readProfile(c *fiber.Ctx, p *models.ExtensionProfile) error {
+func (h *Handler) readProfile(c *fiber.Ctx, p *models.ExtensionProfile) error {
 	var in struct {
 		Name         *string         `json:"name"`
 		Color        *string         `json:"color"`
 		Permissions  json.RawMessage `json:"permissions"`
 		CallHandling json.RawMessage `json:"call_handling"`
+		// ClassOfService: null (or 0) leaves calls to the extension.
+		ClassOfService json.RawMessage `json:"class_of_service_id"`
+		Tags           *[]string       `json:"tags"`
 	}
 	bad := errors.New("That profile can't be read")
 	if json.Unmarshal(c.Body(), &in) != nil {
@@ -3284,6 +3295,29 @@ func readProfile(c *fiber.Ctx, p *models.ExtensionProfile) error {
 	if len(in.CallHandling) > 0 && json.Unmarshal(in.CallHandling, &p.CallHandling) != nil {
 		return bad
 	}
+	if p.Permissions.OldOutbound != nil || p.Permissions.OldInternational != nil {
+		return errors.New("The outbound and international switches are gone: send class_of_service_id for the calls a profile allows")
+	}
+	if len(in.ClassOfService) > 0 {
+		var id *uint
+		if json.Unmarshal(in.ClassOfService, &id) != nil {
+			return bad
+		}
+		if id != nil && *id == 0 {
+			id = nil
+		}
+		if msg := h.checkClassOfService(p.TenantID, id); msg != "" {
+			return errors.New(msg)
+		}
+		p.ClassOfServiceID = id
+	}
+	if in.Tags != nil {
+		tags, err := models.NormalizeTags(*in.Tags)
+		if err != nil {
+			return errors.New(sentence(err))
+		}
+		p.Tags = tags
+	}
 	if p.Name = strings.TrimSpace(p.Name); p.Name == "" {
 		return errors.New("Give the profile a name")
 	}
@@ -3295,7 +3329,7 @@ func readProfile(c *fiber.Ctx, p *models.ExtensionProfile) error {
 
 func (h *Handler) CreateExtensionProfile(c *fiber.Ctx) error {
 	profile := models.ExtensionProfile{TenantID: middleware.GetTenantID(c)}
-	if err := readProfile(c, &profile); err != nil {
+	if err := h.readProfile(c, &profile); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -3315,7 +3349,8 @@ func (h *Handler) DuplicateExtensionProfile(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension profile not found"})
 	}
 	dup := models.ExtensionProfile{TenantID: tenantID, Name: profile.Name + " (copy)", Color: profile.Color,
-		Permissions: profile.Permissions, CallHandling: profile.CallHandling}
+		Permissions: profile.Permissions, CallHandling: profile.CallHandling,
+		ClassOfServiceID: profile.ClassOfServiceID, Tags: profile.Tags}
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
 		var rules []models.CallHandlingRule
 		if err := tx.Where("profile_id = ? AND tenant_id = ?", profile.ID, tenantID).Order("priority, id").Find(&rules).Error; err != nil {
@@ -3364,7 +3399,7 @@ func (h *Handler) UpdateExtensionProfile(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension profile not found"})
 	}
 
-	if err := readProfile(c, &profile); err != nil {
+	if err := h.readProfile(c, &profile); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -3383,34 +3418,22 @@ func (h *Handler) DeleteExtensionProfile(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 	id := c.Params("id")
 
-	// Unassign its extensions, keeping what the profile allowed them as
-	// their own settings so deleting it lifts no restriction.
 	var profile models.ExtensionProfile
-	if h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&profile).Error == nil {
-		p := profile.Permissions
-		own := map[string]interface{}{
-			"profile_id":      nil,
-			"toll_allow":      models.TollAllowFor(p.Outbound, p.International),
-			"portal_disabled": !p.Portal,
-			"monitor_calls":   p.Monitor,
-		}
-		if p.Recording != nil {
-			own["record_inbound"], own["record_outbound"] = *p.Recording, *p.Recording
-		}
-		h.DB.Model(&models.Extension{}).
-			Where("tenant_id = ? AND profile_id = ?", tenantID, profile.ID).
-			Updates(own)
-	}
-
-	result := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).Delete(&models.ExtensionProfile{})
-	if result.Error != nil {
-		h.logError("API", "DeleteExtensionProfile: Failed to delete extension profile", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete extension profile"})
-	}
-
-	if result.RowsAffected == 0 {
+	if h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&profile).Error != nil {
 		h.logWarn("API", "DeleteExtensionProfile: Extension profile not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension profile not found"})
+	}
+	// Its extensions keep what it allowed them as their own settings, so
+	// deleting it lifts no restriction.
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := models.KeepProfileSettings(tx, &profile); err != nil {
+			return err
+		}
+		return tx.Delete(&profile).Error
+	})
+	if err != nil {
+		h.logError("API", "DeleteExtensionProfile: "+err.Error(), h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete extension profile"})
 	}
 
 	h.flushTenantDirectory(tenantID)

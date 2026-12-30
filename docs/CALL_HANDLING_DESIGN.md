@@ -1,6 +1,6 @@
 # Call handling and extension profiles
 
-**Status, 2026-12-29:** steps 1 to 3 are built. Step 4 is next.
+**Status, 2026-12-29:** steps 1 to 4 are built. Step 5 is next.
 
 One ordered list decides what happens to a call for an extension. A profile can hold the same list, and everything else a group of extensions shares.
 
@@ -69,7 +69,7 @@ Each is one pull request and works alone.
 1. **One list behind the scenes.** ✔ See below.
 2. **The Call handling tab** and the portal's page, with "Try a call", and the new conditions (time condition, number list, number called). The Forwarding tab goes. ✔ See below.
 3. **Profiles in sections**, with inheritance and locks. Unused profile fields go. ✔ See below.
-4. **Calling out:** class of service and tags in profiles; the two boxes go.
+4. **Calling out:** class of service and tags in profiles; the two boxes go. ✔ See below.
 5. **The rest of the sections**, and rules from the profile page.
 
 ## Step 1, as built
@@ -102,7 +102,20 @@ Each is one pull request and works alone.
 - **Dropped:** a profile's ring strategy, device choice, routing override and "voicemail" permission, which nothing read.
 - **Duplicate** copies the call handling rules too; it used to leave them out.
 - **Deleting a profile** keeps the calls, portal, monitoring and recording it set on its extensions, as before. Its rules, ring time, locks and limits on forwarding and star codes go, so an extension's own settings under a lock apply again.
-- **Later:** class of service and tags (step 4); caller ID, hold music, language, voicemail and the rest (step 5).
+- **Later:** caller ID, hold music, language, voicemail and the rest (step 5).
+
+## Step 4, as built
+
+- **A profile names a class of service**, or leaves it to the extension. An extension's own class comes first, then its profile's, then the setting it had before classes (`toll_allow`, which the API still takes). The extension page says which one counts: "From its profile: National calls".
+- **There is no lock here.** Only admins choose a class on an extension, and the API's reset action needs to switch one phone (a room that is checked in) without touching its profile.
+- **A profile has tags.** Its extensions count as having them in routing rules. API keys limited to a tag, and the extension list's filter, still go by an extension's own tags, so a tag on a profile never widens what a key can reach.
+- **The "Outbound" and "International" boxes are gone** from profiles and extensions. Each profile was given the class that allows the same calls: one of the tenant's own if it matches exactly, otherwise a standard one (`models/profile_calls.go`). A test compares before and after on random mixes. Until a profile is converted its old switches still count, so a failed upgrade can't open calls. Importing a tenant from an older version converts its profiles too.
+- **Every tenant starts with three classes:** every call, national calls, internal and emergency only. They can be changed or deleted. Tenants that already had classes keep theirs.
+- **A class in use can't be deleted**, by a profile either. A class that's gone anyway allows only internal and emergency calls.
+- **Deleting a profile** leaves its class and tags on its extensions as their own, so no restriction is lifted.
+- **API:** `class_of_service_id` and `tags` on `/api/extension-profiles`. `permissions.outbound` and `permissions.international` are refused with a message, rather than ignored. A new profile that names no class leaves calls to the extension.
+- **Going back a version:** the older version finds no switches and allows only internal and emergency calls for extensions with a profile, until the boxes are ticked again.
+- **Later:** an account code in profiles (step 5).
 
 ## Decided
 

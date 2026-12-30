@@ -4,7 +4,7 @@
       <div class="header-content">
         <h2>Classes of service</h2>
         <p class="text-muted text-sm">
-          Named sets of the calls an extension may make. Point extensions at one, and change what they can dial in one place.
+          Named sets of the calls an extension may make. Choose one on an extension profile, or on a single extension, and change what they can dial in one place.
           The API's reset action can switch a phone between them, for example when a room is checked in or out.
         </p>
       </div>
@@ -85,17 +85,20 @@
       </template>
       <template #toll_allow="{ row }">{{ describe(row.toll_allow) }}<span v-if="row.tags?.length" class="muted cos-tags">Tags: {{ row.tags.join(', ') }}</span></template>
       <template #extensions="{ row }">
-        <router-link v-if="row.extensions" :to="{ path: '/admin/extensions' }">{{ row.extensions }}</router-link>
-        <span v-else class="muted">None</span>
+        <span v-if="!row.extensions && !row.profiles" class="muted">Nothing</span>
+        <template v-else>
+          <router-link v-if="row.profiles" to="/admin/extension-profiles">{{ row.profiles }} {{ row.profiles === 1 ? 'profile' : 'profiles' }}</router-link><template v-if="row.profiles && row.extensions">, </template>
+          <router-link v-if="row.extensions" to="/admin/extensions">{{ row.extensions }} {{ row.extensions === 1 ? 'extension' : 'extensions' }}</router-link>
+        </template>
       </template>
       <template #actions="{ row }">
         <button class="btn-link" type="button" @click="startEdit(row)">Edit</button>
-        <button class="btn-link text-bad" type="button" :disabled="row.extensions > 0"
-          :title="row.extensions > 0 ? 'Extensions use it' : ''" @click="remove(row)">Delete</button>
+        <button class="btn-link text-bad" type="button" :disabled="row.extensions + row.profiles > 0"
+          :title="row.extensions + row.profiles > 0 ? 'It is in use' : ''" @click="remove(row)">Delete</button>
       </template>
     </DataTable>
     <p v-if="loaded && !list.length && !form" class="empty">
-      No classes of service yet. Extensions follow their profile or their own call permissions until they get one.
+      No classes of service yet. Until an extension or its profile has one, it may make every call.
     </p>
   </div>
 </template>
@@ -104,15 +107,14 @@
 import { ref, computed, onMounted, inject } from 'vue'
 import DataTable from '../../components/common/DataTable.vue'
 import { classesOfServiceAPI } from '../../services/api'
+import { NATIONAL, classLabel, splitClasses as split, describeCalls as describe } from './classText'
 
 const toast = inject('toast')
 const columns = [
   { key: 'name', label: 'Name' },
   { key: 'toll_allow', label: 'Calls allowed' },
-  { key: 'extensions', label: 'Extensions' },
+  { key: 'extensions', label: 'Used by' },
 ]
-const NATIONAL = ['local', 'domestic']
-const LABELS = { international: 'International numbers', toll_free: 'Toll-free numbers', premium: 'Premium-rate numbers' }
 
 const list = ref([])
 const callClasses = ref([])
@@ -123,16 +125,6 @@ const saving = ref(false)
 const keyEdited = ref(false)
 
 const extraClasses = computed(() => callClasses.value.filter(c => !NATIONAL.includes(c)))
-const classLabel = (c) => LABELS[c] || `${c.replace(/_/g, ' ')} calls`
-
-const split = (t) => (t || '').split(',').map(s => s.trim()).filter(Boolean)
-function describe(t) {
-  if (!t) return 'Every call'
-  if (t === 'none') return 'Internal and emergency only'
-  const extra = split(t).filter(c => !NATIONAL.includes(c) && c !== 'emergency').map(c => classLabel(c).toLowerCase())
-  return extra.length ? `National, ${extra.join(', ')}` : 'National calls'
-}
-
 const load = async () => {
   try {
     const res = await classesOfServiceAPI.list()

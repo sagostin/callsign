@@ -14,7 +14,7 @@ func conditionsDB(t *testing.T, routes ...DefaultOutboundRoute) (*gorm.DB, Tenan
 	t.Helper()
 	db, tenant := routingDB(t, "US", routes...)
 	if err := db.AutoMigrate(&AccountCode{}, &AccountCodeCheck{}, &Connector{}, &RoutingGrant{}, &FeatureCode{}, &Extension{}, &RingGroup{}, &IVRMenu{}, &Queue{}, &TimeCondition{}, &HolidayList{},
-		&CallFlow{}, &Conference{}, &Bridge{}, &Destination{}, &ClassOfService{}); err != nil {
+		&CallFlow{}, &Conference{}, &Bridge{}, &Destination{}, &ClassOfService{}, &ExtensionProfile{}); err != nil {
 		t.Fatal(err)
 	}
 	db.Create(&RoutingGrant{TenantID: 1, Kind: GrantTrunk, TargetID: 2})
