@@ -16,6 +16,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // FaxHandler handles fax-related API requests
@@ -50,7 +51,7 @@ func (fh *FaxHandler) ListFaxBoxes(c *fiber.Ctx) error {
 
 	// Optional search
 	if search := c.Query("search"); search != "" {
-		query = query.Where("name ILIKE ? OR did ILIKE ?", "%"+search+"%", "%"+search+"%")
+		query = query.Where("name ILIKE ? OR d_id ILIKE ?", "%"+search+"%", "%"+search+"%")
 	}
 
 	if err := query.Find(&boxes).Error; err != nil {
@@ -58,6 +59,28 @@ func (fh *FaxHandler) ListFaxBoxes(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(boxes)
+}
+
+// faxBoxColumns are the box's columns the request body names. What a box
+// does with its faxes afterwards has its own endpoints.
+func faxBoxColumns(body []byte, in models.FaxBox) map[string]interface{} {
+	cols := onlyNamed(body, map[string]interface{}{
+		"name":             strings.TrimSpace(in.Name),
+		"did":              strings.TrimSpace(in.DID),
+		"extension":        strings.TrimSpace(in.Extension),
+		"inbound_mode":     firstNonEmptyStr(in.InboundMode, models.FaxInboundReceive),
+		"caller_id_name":   in.CallerIDName,
+		"header":           in.Header,
+		"notify_emails":    in.NotifyEmails,
+		"notify_webhook":   in.NotifyWebhook,
+		"email_on_receive": in.EmailOnReceive,
+		"enabled":          in.Enabled,
+	})
+	if v, ok := cols["did"]; ok { // by field: gorm names the column d_id
+		delete(cols, "did")
+		cols["DID"] = v
+	}
+	return cols
 }
 
 // CreateFaxBox creates a new fax box
@@ -72,8 +95,13 @@ func (fh *FaxHandler) CreateFaxBox(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
 
+	box.ID = 0
 	box.TenantID = tenantID
 	box.UUID = uuid.New()
+	box.Endpoints, box.Jobs = nil, nil // rows of their own, maybe another tenant's
+	if strings.TrimSpace(box.Name) == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Give the fax box a name"})
+	}
 	if _, err := fh.Handler.extensionSettingsFromBody(c, tenantID, faxBoxSettingFields); err != nil {
 		return settingError(c, err)
 	}
@@ -84,11 +112,17 @@ func (fh *FaxHandler) CreateFaxBox(c *fiber.Ctx) error {
 		return resp
 	}
 
-	if err := fh.Handler.DB.Create(&box).Error; err != nil {
+	cols := faxBoxColumns(c.Body(), box)
+	err := fh.Handler.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Omit(clause.Associations).Create(&box).Error; err != nil {
+			return err
+		}
+		// Create writes the column default for anything turned off.
+		return tx.Model(&box).Updates(cols).Error
+	})
+	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create fax box: " + err.Error()})
 	}
-
-	// Reload fax data in memory
 
 	return c.Status(fiber.StatusCreated).JSON(box)
 }
@@ -128,20 +162,20 @@ func (fh *FaxHandler) UpdateFaxBox(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
 
-	updates.ID = existing.ID
-	updates.TenantID = tenantID
-	updates.UUID = existing.UUID
+	cols := faxBoxColumns(c.Body(), updates)
+	if _, named := cols["name"]; named && strings.TrimSpace(updates.Name) == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Give the fax box a name"})
+	}
 	check := existing
-	if updates.InboundMode != "" {
+	if _, named := cols["inbound_mode"]; named {
 		check.InboundMode = updates.InboundMode
 	}
-	if updates.Extension != "" {
+	if _, named := cols["extension"]; named {
 		check.Extension = updates.Extension
 	}
 	if msg := validFaxBoxMode(fh.Handler.DB, tenantID, &check); msg != "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
-	updates.Extension = check.Extension
 
 	// Set on its own: 0 days (keep for good) and null (the tenant's) are
 	// real choices, which Updates would skip.
@@ -149,10 +183,9 @@ func (fh *FaxHandler) UpdateFaxBox(c *fiber.Ctx) error {
 	if err != nil {
 		return settingError(c, err)
 	}
-	updates.RetentionDays = nil
 
 	err = fh.Handler.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&existing).Updates(updates).Error; err != nil {
+		if err := tx.Model(&existing).Updates(cols).Error; err != nil {
 			return err
 		}
 		if v, ok := own["retention_days"]; ok {

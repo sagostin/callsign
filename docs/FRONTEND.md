@@ -108,6 +108,7 @@ Layout: `LayoutShell.vue` — Same shell as admin but with system-level navigati
 | `/system/tenants[/new\|:id]` | `Tenants.vue`, `TenantForm.vue` | Tenant management |
 | `/system/profiles` | `TenantProfiles.vue` | Tenant feature profiles |
 | `/system/trunks` | `SystemGateways.vue` | SIP trunk management |
+| `/system/trunks/new`, `/system/trunks/:id` | `TrunkForm.vue` | Add or edit a trunk |
 | `/system/sip-profiles` | `SipProfiles.vue` | SIP profile management with sofia control |
 | `/system/acls` | `ACLProfiles.vue` | Access control lists |
 | `/system/routing` | `SystemRoutes.vue` | System-level routing (numbers, groups) |

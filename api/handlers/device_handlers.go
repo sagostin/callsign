@@ -382,9 +382,9 @@ func (h *Handler) UpdateDevice(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 
-	// Update allowed fields. The SIP ones are named by field: gorm names
-	// their columns s_ip_*, and "sip_port" made every save fail.
-	updates := map[string]interface{}{
+	// Only the fields the request names: one that leaves out, say, the
+	// location used to clear it.
+	updates := onlyNamed(c.Body(), map[string]interface{}{
 		"name":               input.Name,
 		"device_type":        input.DeviceType,
 		"manufacturer":       input.Manufacturer,
@@ -392,16 +392,24 @@ func (h *Handler) UpdateDevice(c *fiber.Ctx) error {
 		"template_id":        input.TemplateID,
 		"profile_id":         input.ProfileID,
 		"user_id":            input.UserID,
-		"SIPServer":          input.SIPServer,
-		"SIPProxy":           input.SIPProxy,
-		"SIPTransport":       input.SIPTransport,
-		"SIPPort":            input.SIPPort,
+		"sip_server":         input.SIPServer,
+		"sip_proxy":          input.SIPProxy,
+		"sip_transport":      input.SIPTransport,
+		"sip_port":           input.SIPPort,
 		"early_media":        input.EarlyMedia,
 		"supported_codecs":   input.SupportedCodecs,
 		"t38_enabled":        input.T38Enabled,
 		"encryption_enabled": input.EncryptionEnabled,
 		"location_id":        input.LocationID,
 		"hot_desking":        input.HotDesking,
+	})
+	// The SIP ones are saved by field: gorm names their columns s_ip_*, and
+	// "sip_port" made every save fail.
+	for col, field := range map[string]string{"sip_server": "SIPServer", "sip_proxy": "SIPProxy", "sip_transport": "SIPTransport", "sip_port": "SIPPort"} {
+		if v, ok := updates[col]; ok {
+			delete(updates, col)
+			updates[field] = v
+		}
 	}
 	if input.Enabled != nil {
 		updates["enabled"] = *input.Enabled
@@ -789,6 +797,42 @@ func (h *Handler) checkProfileRefs(tenantID uint, templateID, firmwareID *uint) 
 	return ""
 }
 
+// profileColumns are the profile's columns the request body names.
+func profileColumns(body []byte, in models.DeviceProfile) map[string]interface{} {
+	return onlyNamed(body, map[string]interface{}{
+		"name":                 in.Name,
+		"description":          in.Description,
+		"color":                in.Color,
+		"manufacturer":         in.Manufacturer,
+		"model":                in.Model,
+		"template_id":          in.TemplateID,
+		"config_overrides":     in.ConfigOverrides,
+		"timezone":             in.Timezone,
+		"language":             in.Language,
+		"date_format":          in.DateFormat,
+		"time_format":          in.TimeFormat,
+		"ringtone_url":         in.RingtoneURL,
+		"background_url":       in.BackgroundURL,
+		"ntp_server":           in.NTPServer,
+		"syslog_server":        in.SyslogServer,
+		"default_volume":       in.DefaultVolume,
+		"vad_enabled":          in.VADEnabled,
+		"echo_cancellation":    in.EchoCancellation,
+		"early_media":          in.EarlyMedia,
+		"supported_codecs":     in.SupportedCodecs,
+		"t38_enabled":          in.T38Enabled,
+		"encryption_enabled":   in.EncryptionEnabled,
+		"directory_enabled":    in.DirectoryEnabled,
+		"call_waiting_enabled": in.CallWaitingEnabled,
+		"call_record_enabled":  in.CallRecordEnabled,
+		"auto_answer_enabled":  in.AutoAnswerEnabled,
+		"blf_enabled":          in.BLFEnabled,
+		"firmware_id":          in.FirmwareID,
+		"is_default":           in.IsDefault,
+		"enabled":              in.Enabled,
+	})
+}
+
 // CreateDeviceProfile creates a new device profile
 func (h *Handler) CreateDeviceProfile(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
@@ -811,7 +855,18 @@ func (h *Handler) CreateDeviceProfile(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 
-	if err := h.DB.Omit(clause.Associations).Create(&profile).Error; err != nil {
+	if strings.TrimSpace(profile.Name) == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Give the profile a name"})
+	}
+	cols := profileColumns(c.Body(), profile)
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Omit(clause.Associations).Create(&profile).Error; err != nil {
+			return err
+		}
+		// Create writes the column default for anything turned off or empty.
+		return tx.Model(&profile).Updates(cols).Error
+	})
+	if err != nil {
 		h.logError("DEVICE", "CreateDeviceProfile: Failed to create profile", h.reqFields(c, nil))
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create profile"})
 	}
@@ -857,40 +912,15 @@ func (h *Handler) UpdateDeviceProfile(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 
-	updates := map[string]interface{}{
-		"name":                 input.Name,
-		"description":          input.Description,
-		"color":                input.Color,
-		"manufacturer":         input.Manufacturer,
-		"model":                input.Model,
-		"template_id":          input.TemplateID,
-		"config_overrides":     input.ConfigOverrides,
-		"timezone":             input.Timezone,
-		"language":             input.Language,
-		"date_format":          input.DateFormat,
-		"time_format":          input.TimeFormat,
-		"ringtone_url":         input.RingtoneURL,
-		"background_url":       input.BackgroundURL,
-		"ntp_server":           input.NTPServer,
-		"syslog_server":        input.SyslogServer,
-		"default_volume":       input.DefaultVolume,
-		"vad_enabled":          input.VADEnabled,
-		"echo_cancellation":    input.EchoCancellation,
-		"early_media":          input.EarlyMedia,
-		"supported_codecs":     input.SupportedCodecs,
-		"t38_enabled":          input.T38Enabled,
-		"encryption_enabled":   input.EncryptionEnabled,
-		"directory_enabled":    input.DirectoryEnabled,
-		"call_waiting_enabled": input.CallWaitingEnabled,
-		"call_record_enabled":  input.CallRecordEnabled,
-		"auto_answer_enabled":  input.AutoAnswerEnabled,
-		"blf_enabled":          input.BLFEnabled,
-		"firmware_id":          input.FirmwareID,
-		"is_default":           input.IsDefault,
-		"enabled":              input.Enabled,
+	updates := profileColumns(c.Body(), input)
+	if _, named := updates["name"]; named && strings.TrimSpace(input.Name) == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Give the profile a name"})
 	}
 
-	h.DB.Model(&profile).Updates(updates)
+	if err := h.DB.Model(&profile).Updates(updates).Error; err != nil {
+		h.logError("DEVICE", "UpdateDeviceProfile: "+err.Error(), h.reqFields(c, nil))
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't save the profile"})
+	}
 
 	// If setting as default, clear other defaults
 	if input.IsDefault {

@@ -1,176 +1,178 @@
 <template>
-  <div class="form-container">
-    <div class="form-header">
-      <h2>{{ isNew ? 'New Fax Box' : 'Edit Fax Box' }}</h2>
-      <button class="btn-secondary" @click="$router.back()">Cancel</button>
-    </div>
+  <FormPage
+    :title="isNew ? 'New Fax Box' : 'Edit Fax Box'"
+    subtitle="Receives faxes and keeps them, and sends faxes from its number."
+    :back-to="backTo" back-label="Fax Server"
+    :loading="loading" :saving="saving" :dirty="dirty" :error="saveError" :error-count="errorCount"
+    :save-label="isNew ? 'Create Fax Box' : 'Save Changes'" @save="save"
+  >
+    <FormSection title="Details">
+      <FormField label="Name" for="fb-name" name="name" required :error="errors.name">
+        <input id="fb-name" v-model="form.name" type="text" class="input-field" placeholder="Sales fax">
+      </FormField>
+      <FormField label="Extension" for="fb-ext" name="extension" optional :error="errors.extension"
+        hint="The person on this extension sees the box's faxes in their portal. Admins see every box.">
+        <input id="fb-ext" v-model.trim="form.extension" type="text" class="input-field" list="fb-extensions" autocomplete="off">
+        <datalist id="fb-extensions">
+          <option v-for="e in extensions" :key="e.id" :value="e.extension">{{ e.name }}</option>
+        </datalist>
+      </FormField>
+    </FormSection>
 
-    <div class="form-card">
-      <div class="form-group">
-        <label>Name</label>
-        <input v-model="form.name" type="text" class="input-field" placeholder="e.g. Sales Fax">
-      </div>
-
-      <div class="form-row">
-        <div class="form-group">
-          <label>Extension</label>
-          <input v-model="form.extension" type="text" class="input-field" placeholder="e.g. 50">
-        </div>
-        <div class="form-group">
-          <label>Email Destination</label>
-          <input v-model="form.email" type="email" class="input-field" placeholder="fax@company.com">
-        </div>
-      </div>
-
-       <div class="form-group">
-        <label>Associated DID (Number)</label>
-        <select v-model="form.did" class="input-field">
-            <option value="">Select a Number...</option>
-            <option v-for="num in availableDIDs" :key="num.id || num.number" :value="num.number || num.id">
-              {{ num.formatted_number || num.number }} - {{ num.name || '' }}
-            </option>
+    <FormSection title="Sending">
+      <FormField label="Number" for="fb-did" optional
+        hint="Faxes go out from this number. To receive faxes on it, open the number and point it at this box.">
+        <select id="fb-did" v-model="form.did" class="input-field">
+          <option value="">None</option>
+          <option v-if="form.did && !numbers.some((n) => n.value === form.did)" :value="form.did">{{ form.did }}</option>
+          <option v-for="n in numbers" :key="n.value" :value="n.value">{{ n.label }}</option>
         </select>
-      </div>
+      </FormField>
+      <FormField label="Caller ID name" for="fb-cid" optional>
+        <input id="fb-cid" v-model="form.caller_id_name" type="text" class="input-field">
+      </FormField>
+      <FormField label="Page header" for="fb-header" optional full hint="Printed at the top of each page you send.">
+        <input id="fb-header" v-model="form.header" type="text" class="input-field">
+      </FormField>
+    </FormSection>
 
-       <div class="form-group">
-        <label>Caller ID Name</label>
-        <input v-model="form.cid_name" type="text" class="input-field" placeholder="Use Default">
-      </div>
-
-       <div class="form-group full-width">
-        <label>Access Control</label>
-        <div class="radio-group">
-          <label class="radio-label">
-            <input type="radio" v-model="form.access" value="all">
-            All Extensions
-          </label>
-          <label class="radio-label">
-            <input type="radio" v-model="form.access" value="selected">
-            Select Extensions
-          </label>
-        </div>
-        
-        <div class="extension-selector" v-if="form.access === 'selected'">
-           <label class="sub-label">Allowed Extensions</label>
-           <select multiple v-model="form.allowed_exts" class="input-field multiple-select">
-              <option v-for="ext in availableExtensions" :key="ext.id || ext.extension" :value="ext.extension">
-                {{ ext.extension }} - {{ ext.name || 'Extension' }}
-              </option>
-           </select>
-           <p class="text-xs text-muted">Hold Cmd/Ctrl to select multiple.</p>
-        </div>
-      </div>
-
-      <div class="form-actions">
-        <p v-if="errorMessage" class="error-text">{{ errorMessage }}</p>
-        <button class="btn-primary" :disabled="isSaving" @click="save">
-          {{ isSaving ? 'Saving...' : 'Save Fax Box' }}
-        </button>
-      </div>
-    </div>
-  </div>
+    <FormSection title="Receiving">
+      <label class="form-check">
+        <input v-model="form.email_on_receive" type="checkbox">
+        <span class="form-check-text">
+          <span class="form-check-title">Email received faxes</span>
+          <span class="form-check-desc">The box's Delivery tab can also send faxes to other places.</span>
+        </span>
+      </label>
+      <FormField v-if="form.email_on_receive" label="Email to" for="fb-emails" name="emails" optional full :error="errors.emails"
+        hint="One or more addresses, with commas between them.">
+        <input id="fb-emails" v-model="form.emails" type="text" inputmode="email" class="input-field" placeholder="fax@example.com" autocomplete="off" spellcheck="false">
+      </FormField>
+      <FormField label="Keep faxes for (days)" for="fb-days" name="retention_days" optional :error="errors.retention_days" :hint="daysHint">
+        <input id="fb-days" v-model="form.retention_days" type="text" inputmode="numeric" class="input-field" :disabled="!!retention?.locked_by">
+      </FormField>
+    </FormSection>
+  </FormPage>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { numbersAPI, extensionsAPI, faxAPI } from '../../services/api'
+import { numbersAPI, extensionsAPI, faxAPI, tenantSettingsAPI } from '@/services/api'
+import { formatPhoneNumber } from '@/utils/formatters'
+import FormPage from '@/components/forms/FormPage.vue'
+import FormSection from '@/components/forms/FormSection.vue'
+import FormField from '@/components/forms/FormField.vue'
+import { useUnsavedChanges, useFormErrors } from '@/composables/useForm'
 
+const toast = inject('toast')
 const route = useRoute()
 const router = useRouter()
 const isNew = computed(() => !route.params.id)
+const backTo = computed(() => (isNew.value ? '/admin/fax' : `/admin/fax?box=${route.params.id}`))
+
+const loading = ref(!!route.params.id)
+const saving = ref(false)
+const saveError = ref('')
+const numbers = ref([])
+const extensions = ref([])
+const retention = ref(null) // the tenant's own setting
+const savedDays = ref('')
 
 const form = ref({
   name: '',
   extension: '',
-  email: '',
-  cid_name: '',
-  access: 'all',
-  allowed_exts: []
+  did: '',
+  caller_id_name: '',
+  header: '',
+  email_on_receive: true,
+  emails: '',
+  retention_days: '',
 })
 
-// Dropdown data loaded from API
-const availableDIDs = ref([])
-const availableExtensions = ref([])
+const daysHint = computed(() => {
+  if (retention.value?.locked_by) return "This is set for everyone and can't be changed here."
+  const v = retention.value?.value
+  const usual = v === undefined || v === null ? "the tenant's setting" : +v === 0 ? "the tenant's setting, which keeps them for good" : `the tenant's setting, ${v} days`
+  return `Older faxes are deleted, with their documents. 0 keeps them for good; empty follows ${usual}.`
+})
+const emailList = () => form.value.emails.split(/[,;\s]+/).filter(Boolean)
 
-const loadDropdownData = async () => {
-  try {
-    const [didRes, extRes] = await Promise.allSettled([
-      numbersAPI.list(),
-      extensionsAPI.list()
-    ])
-    if (didRes.status === 'fulfilled') {
-      availableDIDs.value = didRes.value.data?.data || didRes.value.data || []
-    }
-    if (extRes.status === 'fulfilled') {
-      availableExtensions.value = extRes.value.data?.data || extRes.value.data || []
-    }
-  } catch (err) {
-    console.error('Failed to load dropdown data:', err)
+const { dirty, markClean } = useUnsavedChanges(form)
+const { errors, count: errorCount, validate } = useFormErrors(() => {
+  const f = form.value
+  const bad = f.email_on_receive ? emailList().find((a) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a)) : ''
+  const days = String(f.retention_days).trim()
+  return {
+    name: f.name.trim() ? '' : 'Give the fax box a name',
+    extension: /^[0-9*#]*$/.test(f.extension) ? '' : 'An extension is made of digits',
+    emails: bad ? `"${bad}" isn't an email address` : '',
+    retention_days: !days || (/^\d+$/.test(days) && +days <= 3650) ? '' : 'Enter a number of days up to 3650, or leave it empty',
   }
-}
-
-onMounted(() => {
-  loadDropdownData()
 })
-
-const isSaving = ref(false)
-const errorMessage = ref('')
 
 const save = async () => {
-  if (isSaving.value) return
-
-  isSaving.value = true
-  errorMessage.value = ''
-
+  saveError.value = ''
+  if (!validate()) return
+  saving.value = true
+  const f = form.value
+  const data = {
+    name: f.name.trim(),
+    extension: f.extension,
+    did: f.did,
+    caller_id_name: f.caller_id_name.trim(),
+    header: f.header.trim(),
+    email_on_receive: f.email_on_receive,
+    notify_emails: emailList(),
+  }
+  // Only when it changed: a locked value refuses any write.
+  const days = String(f.retention_days).trim()
+  if (days !== savedDays.value) data.retention_days = days === '' ? null : Number(days)
   try {
-    const payload = {
-      name: form.value.name.trim(),
-      extension: form.value.extension.trim(),
-      email: form.value.email.trim(),
-      cid_name: form.value.cid_name.trim(),
-      did: form.value.did || null,
-      access: form.value.access,
-      allowed_exts: form.value.access === 'selected' ? form.value.allowed_exts : []
-    }
-
-    if (isNew.value) {
-      await faxAPI.createBox(payload)
-    } else {
-      await faxAPI.updateBox(route.params.id, payload)
-    }
-
-    router.push('/admin/fax')
-  } catch (err) {
-    errorMessage.value = err.message || 'Failed to save fax box. Please try again.'
+    const { data: box } = isNew.value ? await faxAPI.createBox(data) : await faxAPI.updateBox(route.params.id, data)
+    toast?.success(`Fax box "${data.name}" ${isNew.value ? 'created' : 'saved'}`)
+    markClean()
+    router.push(`/admin/fax?box=${box.id}`)
+  } catch (e) {
+    saveError.value = e.message || "Couldn't save the fax box"
   } finally {
-    isSaving.value = false
+    saving.value = false
   }
 }
+
+const loadLists = async () => {
+  const [n, e, s] = await Promise.allSettled([numbersAPI.list(), extensionsAPI.list(), tenantSettingsAPI.listSettingValues()])
+  if (n.status === 'fulfilled') {
+    numbers.value = (n.value.data || []).filter((x) => x.destination_number)
+      .map((x) => ({ value: x.destination_number, label: formatPhoneNumber(x.destination_number) }))
+  }
+  if (e.status === 'fulfilled') {
+    extensions.value = (e.value.data || []).map((x) => ({ id: x.id, extension: x.extension, name: x.effective_caller_id_name || '' }))
+  }
+  if (s.status === 'fulfilled') retention.value = (s.value.data || []).find((x) => x.module === 'fax' && x.key === 'retention_days') || null
+}
+
+onMounted(async () => {
+  loadLists()
+  if (isNew.value) return
+  try {
+    const { data: b } = await faxAPI.getBox(route.params.id)
+    savedDays.value = b.retention_days === null || b.retention_days === undefined ? '' : String(b.retention_days)
+    form.value = {
+      name: b.name || '',
+      extension: b.extension || '',
+      did: b.did || '',
+      caller_id_name: b.caller_id_name || '',
+      header: b.header || '',
+      email_on_receive: b.email_on_receive !== false,
+      emails: (b.notify_emails || []).join(', '),
+      retention_days: savedDays.value,
+    }
+    markClean()
+    loading.value = false
+  } catch (e) {
+    toast?.error(e.message || "Couldn't load the fax box")
+    router.replace('/admin/fax')
+  }
+})
 </script>
-
-<style scoped>
-.form-container { max-width: 600px; margin: 0 auto; }
-.form-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
-.form-card { background: white; padding: 24px; border-radius: var(--radius-md); border: 1px solid var(--border-color); }
-.form-group { margin-bottom: 16px; display: flex; flex-direction: column; gap: 6px; }
-.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-
-label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
-.input-field { padding: 10px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; outline: none; }
-.input-field:focus { border-color: var(--primary-color); }
-
-.btn-primary { background: var(--primary-color); color: white; border: none; padding: 10px 24px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; }
-.btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); color: var(--text-main); padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; }
-.form-actions { margin-top: 24px; display: flex; justify-content: flex-end; gap: 12px; align-items: center; }
-.error-text { color: var(--error-color); font-size: 13px; margin: 0; }
-
-/* Access Control Styles */
-.radio-group { display: flex; gap: 16px; margin-bottom: 8px; }
-.radio-label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; text-transform: none; color: var(--text-main); cursor: pointer; }
-.extension-selector { background: var(--bg-app); padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); }
-.multiple-select { height: 100px; width: 100%; margin-top: 4px; }
-.text-xs { font-size: 11px; }
-.sub-label { font-size: 11px; font-weight: 600; }
-</style>

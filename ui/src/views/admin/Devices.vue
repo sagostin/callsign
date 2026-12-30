@@ -9,7 +9,7 @@
         <FileCodeIcon class="btn-icon-left" />
         Templates
       </button>
-      <button class="btn-primary" @click="showAddModal = true">+ Add Device</button>
+      <button class="btn-primary" @click="$router.push('/admin/devices/new')">+ Add Device</button>
     </div>
   </div>
 
@@ -121,114 +121,6 @@
       </template>
     </DataTable>
   </div>
-
-  <!-- Add Device Modal -->
-  <div v-if="showAddModal" class="modal-overlay" @click.self="showAddModal = false">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h3>Add New Device</h3>
-        <button class="btn-icon" @click="showAddModal = false"><XIcon class="icon-sm" /></button>
-      </div>
-      
-      <div class="modal-body">
-        <div class="add-form">
-          <div class="form-group">
-            <label>MAC Address</label>
-            <input v-model="newDevice.mac" class="input-field code" placeholder="00:15:65:XX:XX:XX">
-          </div>
-          
-          <div class="form-group">
-            <label>Device Model</label>
-            <select v-model="newDevice.model" class="input-field">
-              <option value="">Select model…</option>
-              <option v-for="m in deviceModels" :key="m.key" :value="m.key">{{ m.label }}</option>
-              <option value="Generic SIP">Generic SIP device (no provisioning)</option>
-            </select>
-            <p v-if="!deviceModels.length" class="help-text">
-              No phone models yet: models come from the device templates, which a system admin adds.
-            </p>
-          </div>
-
-          <!-- Generic SIP Configuration -->
-          <div v-if="newDevice.model === 'Generic SIP'" class="generic-sip-config">
-            <div class="config-header">
-              <ServerIcon class="config-icon" />
-              <span>Device Registration Settings</span>
-            </div>
-            <p class="help-text">
-              A generic device isn't provisioned: set it up by hand with the SIP username and password of the extension on its first line.
-              The password is set on the extension's page.
-            </p>
-
-            <div class="form-group">
-              <label>Supported Codecs</label>
-              <div class="codec-checkboxes">
-                <label class="codec-check" v-for="codec in codecOptions" :key="codec">
-                  <input type="checkbox" :value="codec" v-model="newDevice.codecs">
-                  <span>{{ codec }}</span>
-                </label>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <label class="toggle-row">
-                <input type="checkbox" v-model="newDevice.earlyMedia">
-                <span>Early Media (183)</span>
-              </label>
-              <label class="toggle-row">
-                <input type="checkbox" v-model="newDevice.encryption">
-                <span>Encryption (SRTP)</span>
-              </label>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label>Transport</label>
-                <select v-model="newDevice.sipTransport" class="input-field">
-                  <option value="udp">UDP</option>
-                  <option value="tcp">TCP</option>
-                  <option value="tls">TLS</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label>Template</label>
-            <select v-model="newDevice.template_id" class="input-field">
-              <option :value="null">Default for Model</option>
-              <option v-for="t in addModalTemplates" :key="t.id" :value="t.id">{{ t.name }}</option>
-            </select>
-          </div>
-
-          <div class="form-row">
-            <div class="form-group">
-              <label>Assign to Extension</label>
-              <select v-model="newDevice.extension_id" class="input-field">
-                <option :value="null">Unassigned</option>
-                <option v-for="ext in addModalExtensions" :key="ext.id" :value="ext.id">
-                  {{ ext.extension }} - {{ ext.name }}
-                </option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label>Device Profile</label>
-              <select v-model="newDevice.profile_id" class="input-field">
-                <option :value="null">None</option>
-                <option v-for="p in deviceProfiles" :key="p.id" :value="p.id">{{ p.name }}</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-      </div>
-
-      <div class="modal-actions">
-        <button class="btn-secondary" @click="showAddModal = false">Cancel</button>
-        <button class="btn-primary" @click="addDevice" :disabled="!canAddDevice">Add Device</button>
-      </div>
-    </div>
-  </div>
 </template>
 
 <script setup>
@@ -241,13 +133,11 @@ import {
   XCircle as XCircleIcon,
   Monitor as MonitorIcon,
   RefreshCw as RefreshCwIcon,
-  Trash2 as TrashIcon,
-  X as XIcon,
-  Server as ServerIcon
+  Trash2 as TrashIcon
 } from 'lucide-vue-next'
 import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
-import { devicesAPI, deviceProfilesAPI, deviceTemplatesAPI, extensionsAPI } from '@/services/api'
+import { devicesAPI, deviceProfilesAPI } from '@/services/api'
 
 const toast = inject('toast')
 const isLoading = ref(false)
@@ -264,7 +154,6 @@ const columns = [
 
 const devices = ref([])
 const deviceProfiles = ref([])
-const deviceModels = ref([])
 const searchQuery = ref('')
 const filterStatus = ref('')
 const filterLocation = ref('')
@@ -280,7 +169,7 @@ onMounted(async () => {
   // the table scrolls rather than leave it floating in the wrong place.
   window.addEventListener('scroll', closeDropdown, true)
   window.addEventListener('resize', closeDropdown)
-  await Promise.all([fetchDevices(), fetchDeviceProfiles(), fetchAddModalData()])
+  await Promise.all([fetchDevices(), fetchDeviceProfiles()])
 })
 
 onUnmounted(() => {
@@ -354,39 +243,6 @@ async function fetchDeviceProfiles() {
   } catch (error) {
     console.error('Failed to load device profiles', error)
     deviceProfiles.value = []
-  }
-}
-
-// Data for add modal dropdowns
-const addModalTemplates = ref([])
-const addModalExtensions = ref([])
-const codecOptions = ['PCMU', 'PCMA', 'G722', 'G729', 'opus']
-
-async function fetchAddModalData() {
-  try {
-    const [tmplRes, extRes] = await Promise.all([
-      deviceTemplatesAPI.list(),
-      extensionsAPI.list()
-    ])
-    const templates = tmplRes.data || []
-    addModalTemplates.value = templates.map(t => ({ id: t.id, name: t.name, manufacturer: t.manufacturer, model: t.model }))
-    // The phone models are the ones a template exists for.
-    const seen = new Map()
-    for (const t of templates) {
-      if (!t.manufacturer && !t.model) continue
-      const key = `${t.manufacturer || ''}|${t.model || ''}`
-      if (!seen.has(key)) {
-        seen.set(key, { key, manufacturer: t.manufacturer || '', model: t.model || '', label: [t.manufacturer, t.model].filter(Boolean).join(' ') })
-      }
-    }
-    deviceModels.value = [...seen.values()].sort((a, b) => a.label.localeCompare(b.label))
-    addModalExtensions.value = (extRes.data || []).map(e => ({
-      id: e.id,
-      extension: e.extension,
-      name: e.user ? `${e.user.first_name} ${e.user.last_name || ''}`.trim() : (e.description || 'Unassigned')
-    }))
-  } catch (error) {
-    console.error('Failed to load add-modal data', error)
   }
 }
 
@@ -481,51 +337,6 @@ const deleteDevice = async (row) => {
     } catch (error) {
       toast?.error(error.message, 'Failed to delete device')
     }
-  }
-}
-
-// Add Device Modal
-const showAddModal = ref(false)
-const newDevice = ref({
-  mac: '',
-  model: '',
-  template_id: null,
-  extension_id: null,
-  profile_id: null,
-  sipTransport: 'udp',
-  earlyMedia: false,
-  encryption: false,
-  codecs: ['PCMU', 'PCMA']
-})
-
-const canAddDevice = computed(() => !!(newDevice.value.mac && newDevice.value.model))
-
-const addDevice = async () => {
-  const generic = newDevice.value.model === 'Generic SIP'
-  const picked = deviceModels.value.find(m => m.key === newDevice.value.model)
-  try {
-    const payload = {
-      mac: newDevice.value.mac.replace(/[:\-.\s]/g, '').toLowerCase(),
-      manufacturer: generic ? '' : picked?.manufacturer || '',
-      model: generic ? 'Generic SIP' : picked?.model || '',
-      template_id: newDevice.value.template_id || undefined,
-      profile_id: newDevice.value.profile_id || undefined,
-      device_type: generic ? 'generic_sip' : 'provisioned',
-      sip_transport: newDevice.value.sipTransport,
-      early_media: newDevice.value.earlyMedia,
-      encryption_enabled: newDevice.value.encryption,
-      supported_codecs: newDevice.value.codecs.join(','),
-    }
-    if (newDevice.value.extension_id) {
-      payload.lines = [{ line_number: 1, line_type: 'line', extension_id: newDevice.value.extension_id, enabled: true }]
-    }
-    await devicesAPI.create(payload)
-    toast?.success('Device added')
-    await fetchDevices()
-    showAddModal.value = false
-    newDevice.value = { mac: '', model: '', template_id: null, extension_id: null, profile_id: null, sipTransport: 'udp', earlyMedia: false, encryption: false, codecs: ['PCMU', 'PCMA'] }
-  } catch (error) {
-    toast?.error(error.message, 'Failed to add device')
   }
 }
 </script>
@@ -776,224 +587,8 @@ const addDevice = async () => {
 
 .menu-icon { width: 14px; height: 14px; }
 
-/* Modal */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0,0,0,0.5);
-  backdrop-filter: blur(4px);
-  padding: 24px;
-}
-
-.modal-card {
-  background: white;
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
-  width: 100%;
-  max-width: 500px;
-  max-height: 90vh;
-  display: flex;
-  flex-direction: column;
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.modal-header h3 { font-size: 16px; font-weight: 700; margin: 0; }
-
-.modal-body {
-  padding: 20px;
-  overflow-y: auto;
-  flex: 1;
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 16px 20px;
-  border-top: 1px solid var(--border-color);
-}
-
-.add-method-tabs {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 20px;
-  background: var(--bg-app);
-  padding: 4px;
-  border-radius: var(--radius-sm);
-}
-
-.method-tab {
-  flex: 1;
-  padding: 8px;
-  border: none;
-  background: transparent;
-  border-radius: 4px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  color: var(--text-muted);
-}
-.method-tab.active {
-  background: white;
-  color: var(--text-primary);
-  box-shadow: var(--shadow-sm);
-}
-
-.add-form {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.form-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-label {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-
-.input-field {
-  padding: 10px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  font-size: 14px;
-}
-.input-field.code { font-family: monospace; }
-.input-field:focus { outline: none; border-color: var(--primary-color); }
-
-.scan-panel {
-  text-align: center;
-}
-
-.scan-info {
-  padding: 24px;
-  color: var(--text-muted);
-}
-
-.scan-icon {
-  width: 48px;
-  height: 48px;
-  margin-bottom: 12px;
-  opacity: 0.5;
-}
-
-.scan-results {
-  margin-top: 16px;
-  text-align: left;
-}
-
-.scan-result {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px;
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  margin-bottom: 8px;
-}
-
-.model-detect {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
 .text-muted { color: var(--text-muted); }
 .text-xs { font-size: 11px; }
-
-/* Generic SIP Configuration */
-.generic-sip-config {
-  margin-top: 16px;
-  padding: 16px;
-  background: linear-gradient(to bottom right, #f0f9ff, #e0f2fe);
-  border: 1px solid #bae6fd;
-  border-radius: var(--radius-sm);
-}
-.generic-sip-config .config-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  color: #0369a1;
-  margin-bottom: 4px;
-}
-.generic-sip-config .config-icon {
-  width: 18px;
-  height: 18px;
-}
-.generic-sip-config .help-text {
-  font-size: 12px;
-  color: #0c4a6e;
-  margin-bottom: 16px;
-}
-.generic-sip-config .form-group {
-  margin-bottom: 12px;
-}
-.generic-sip-config .form-row {
-  margin-bottom: 12px;
-}
-
-.codec-checkboxes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.codec-check {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  text-transform: none;
-  color: var(--text-main);
-  cursor: pointer;
-  background: white;
-  transition: border-color 0.15s, background 0.15s;
-}
-.codec-check:has(input:checked) {
-  border-color: var(--primary-color);
-  background: rgba(99, 102, 241, 0.06);
-  color: var(--primary-color);
-}
-
-.toggle-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  font-weight: 500;
-  text-transform: none;
-  color: var(--text-main);
-  cursor: pointer;
-  padding: 4px 0;
-}
 
 /* Narrow widths: wrap the header and filters, fold the stat cards */
 @media (max-width: 1024px) {

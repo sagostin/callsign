@@ -1,408 +1,241 @@
 <template>
-  <div class="view-header">
-    <div class="header-content">
-       <button class="back-link" @click="$router.push('/admin/devices')">← Back to Devices</button>
-      <h2>{{ isNew ? 'New Device' : 'Edit Device' }}</h2>
-      <p class="text-muted text-sm" v-if="!isNew">MAC: {{ device.mac }}</p>
-    </div>
-  </div>
+  <FormPage
+    :title="isNew ? 'New Device' : 'Edit Device'"
+    :subtitle="isNew ? 'A desk phone, or any other SIP device.' : `MAC address ${showMac(form.mac)}`"
+    back-to="/admin/devices" back-label="Devices"
+    :loading="loading" :saving="saving" :dirty="dirty" :error="saveError" :error-count="errorCount"
+    :save-label="isNew ? 'Add Device' : 'Save Changes'" @save="save"
+  >
+    <template v-if="!isNew" #footer-actions>
+      <button type="button" class="btn btn-danger-outline" :disabled="saving" @click="remove">Delete device</button>
+    </template>
 
-  <div class="form-container">
-    <!-- Tabs -->
-    <div class="tabs">
-      <button class="tab-btn" :class="{ active: activeTab === 'general' }" @click="activeTab = 'general'">General</button>
-      <button class="tab-btn" :class="{ active: activeTab === 'lines' }" @click="activeTab = 'lines'">Lines & Keys</button>
-      <button class="tab-btn" :class="{ active: activeTab === 'provisioning' }" @click="activeTab = 'provisioning'">Provisioning</button>
-    </div>
+    <FormSection title="Details">
+      <FormField label="MAC address" for="dev-mac" name="mac" required :error="errors.mac"
+        :hint="isNew ? '12 letters and digits, usually on a sticker under the phone.' : 'To change it, delete this device and add the new one.'">
+        <input id="dev-mac" v-model="form.mac" type="text" class="input-field mono" placeholder="00:15:65:12:34:56" spellcheck="false" autocomplete="off" :disabled="!isNew">
+      </FormField>
+      <FormField label="Name" for="dev-name" optional>
+        <input id="dev-name" v-model="form.name" type="text" class="input-field" placeholder="Reception desk">
+      </FormField>
+      <FormField label="Model" for="dev-model" name="model" required :error="errors.model" :hint="modelHint">
+        <select id="dev-model" v-model="form.model" class="input-field">
+          <option value="" disabled>Choose a model…</option>
+          <option v-if="form.model && form.model !== GENERIC && !models.some((m) => m.key === form.model)" :value="form.model">{{ modelLabel(form.model) }}</option>
+          <option v-for="m in models" :key="m.key" :value="m.key">{{ m.label }}</option>
+          <option :value="GENERIC">Other SIP device, set up by hand</option>
+        </select>
+      </FormField>
+      <FormField label="Profile" for="dev-profile" optional>
+        <select id="dev-profile" v-model="form.profile_id" class="input-field">
+          <option :value="null">None</option>
+          <option v-for="p in profiles" :key="p.id" :value="p.id">{{ p.name }}</option>
+        </select>
+      </FormField>
+      <FormField v-if="!generic" label="Template" for="dev-template" optional hint="The settings file the phone is given.">
+        <select id="dev-template" v-model="form.template_id" class="input-field">
+          <option :value="null">The profile's, or the usual one for the model</option>
+          <option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }}</option>
+        </select>
+      </FormField>
+      <FormField label="Issued to" for="dev-user" optional hint="For your records only. What rings on this device is set by its lines.">
+        <select id="dev-user" v-model="form.user_id" class="input-field">
+          <option :value="null">Nobody (shared or spare)</option>
+          <option v-for="u in users" :key="u.id" :value="u.id">{{ u.name }}</option>
+        </select>
+      </FormField>
+    </FormSection>
 
-    <div class="tab-content" v-if="activeTab === 'general'">
-      <div class="form-grid">
-        <div class="form-group">
-          <label>MAC Address</label>
-          <input type="text" v-model="device.mac" class="input-field code" placeholder="00:15:65:..." :disabled="!isNew">
-          <span class="help-text" v-if="device.model === 'Generic SIP'">Optional for Generic SIP devices</span>
-        </div>
-
-        <div class="form-group">
-           <label>Device Name / Label</label>
-           <input type="text" v-model="device.name" class="input-field" placeholder="e.g. Reception Desk">
-        </div>
-
-        <div class="form-group">
-           <label>Device Model</label>
-           <select v-model="device.model" class="input-field">
-             <option value="" disabled>Select Model...</option>
-             <optgroup label="Generic">
-               <option value="Generic SIP">Generic SIP Device</option>
-             </optgroup>
-             <optgroup label="Yealink">
-               <option value="Yealink T54W">Yealink T54W</option>
-               <option value="Yealink W60B">Yealink W60B</option>
-               <option value="Yealink T57W">Yealink T57W</option>
-             </optgroup>
-             <optgroup label="Polycom">
-               <option value="Poly VVX 450">Poly VVX 450</option>
-               <option value="Poly CCX 500">Poly CCX 500</option>
-             </optgroup>
-             <optgroup label="Grandstream">
-               <option value="Grandstream GXP2170">Grandstream GXP2170</option>
-             </optgroup>
-           </select>
-        </div>
-
-        <div class="form-group">
-           <label>Device Profile</label>
-           <select v-model="device.profile_id" class="input-field">
-              <option :value="null">None (Custom Identical)</option>
-              <option v-for="profile in profiles" :key="profile.id" :value="profile.id">
-                {{ profile.name }}
-              </option>
-           </select>
-           <span class="help-text">Apply common settings from a profile</span>
-        </div>
-
-        <div class="form-group">
-           <label>Issued to (optional)</label>
-           <select v-model="device.user_id" class="input-field">
-              <option :value="null">Nobody (shared or spare)</option>
-              <option v-for="user in users" :key="user.id" :value="user.id">
-                {{ user.first_name }} {{ user.last_name }} ({{ user.extension }})
-              </option>
-           </select>
-           <span class="help-text">For your records only. What rings on this device is set by its lines.</span>
-        </div>
-
-        <!-- Generic SIP Device Section -->
-        <div v-if="device.model === 'Generic SIP'" class="form-group full-width">
-           <div class="divider"></div>
-           <div class="generic-sip-section">
-             <div class="section-header">
-               <ServerIcon class="section-icon" />
-               <div>
-                 <h3>Generic Device Registration</h3>
-                 <p class="text-muted text-sm">Configure credentials and media settings for this device.</p>
-               </div>
-             </div>
-
-             <div class="sip-fields">
-               <div class="form-row">
-                 <div class="form-group flex-1">
-                    <label>Registration Username</label>
-                    <input v-model="device.registration_user" class="input-field code" :placeholder="device.mac ? 'd_' + device.mac : 'Auto-generated'">
-                 </div>
-                 <div class="form-group flex-1">
-                    <label>Password</label>
-                    <div class="password-field">
-                      <input type="password" v-model="device.registration_pass" class="input-field" placeholder="Hidden">
-                    </div>
-                 </div>
-               </div>
-
-               <div class="form-group">
-                 <label>Supported Codecs</label>
-                 <div class="codec-checkboxes">
-                   <label class="codec-check" v-for="codec in codecOptions" :key="codec">
-                     <input type="checkbox" :value="codec" v-model="device.codecs_array">
-                     <span>{{ codec }}</span>
-                   </label>
-                 </div>
-               </div>
-
-               <div class="form-row">
-                 <label class="toggle-row">
-                   <input type="checkbox" v-model="device.early_media">
-                   <span>Early Media (183)</span>
-                 </label>
-                 <label class="toggle-row">
-                   <input type="checkbox" v-model="device.encryption_enabled">
-                   <span>Encryption (SRTP)</span>
-                 </label>
-                 <label class="toggle-row">
-                   <input type="checkbox" v-model="device.t38_enabled">
-                   <span>T.38 Fax</span>
-                 </label>
-               </div>
-
-               <div class="form-row">
-                 <div class="form-group flex-1">
-                    <label>Transport</label>
-                    <select v-model="device.sip_transport" class="input-field">
-                      <option value="udp">UDP</option>
-                      <option value="tcp">TCP</option>
-                      <option value="tls">TLS</option>
-                    </select>
-                 </div>
-               </div>
-             </div>
-           </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Lines Tab -->
-    <div class="tab-content" v-if="activeTab === 'lines'">
-      <p class="help-text lines-help">
-        Each line puts an extension on this phone, and calls to that extension ring here. Add lines for
-        several extensions to share one phone (reception, a shared desk); leave it with no lines to keep it
-        spare. The same extension can be on several phones.
-      </p>
-      <label class="toggle-row hot-desk-toggle">
-        <input type="checkbox" v-model="device.hot_desking">
-        <span>Allow hot desking</span>
+    <FormSection title="Lines and keys"
+      description="Each line puts an extension on this phone, and calls to it ring here. Several phones can have the same extension.">
+      <label class="form-check">
+        <input v-model="form.hot_desking" type="checkbox">
+        <span class="form-check-text">
+          <span class="form-check-title">Allow hot desking</span>
+          <span class="form-check-desc">
+            Anyone can log in on this phone as their extension by dialling *50 and then their voicemail PIN. It then rings
+            for them and calls out as them until they dial *51 or someone else logs in.
+          </span>
+        </span>
       </label>
-      <p class="help-text lines-help">
-        Anyone can log in on this phone as their extension by dialling <code>*50</code> and then their voicemail
-        PIN; the phone then rings for them and calls out as them until they dial <code>*51</code> or someone
-        else logs in. For shared and common-area phones.
-      </p>
-      <div class="lines-list">
-        <div v-if="!device.lines.length" class="help-text">No lines: this device is unassigned and nothing rings on it.</div>
-        <div v-for="(line, index) in device.lines" :key="index" class="line-item">
-          <div class="line-header">
-            <span class="line-number">Key {{ line.line_number }}</span>
-            <span v-if="line.hot_desk" class="hot-desk-badge" title="Logged in with *50; removed when they log out">Hot desk login</span>
-            <button class="btn-icon text-bad" @click="removeLine(index)" title="Remove">
+
+      <div class="form-repeat">
+        <div v-if="!form.lines.length" class="form-repeat-empty">No lines: this device is spare and nothing rings on it.</div>
+        <div v-for="(line, i) in form.lines" :key="i" class="form-repeat-item" role="group" :aria-label="`Key ${i + 1}`">
+          <div class="line-head">
+            <strong>Key {{ i + 1 }}</strong>
+            <span v-if="line.hot_desk" class="hot-desk" title="Logged in with *50; removed when they log out">Hot desk login</span>
+            <button type="button" class="line-remove" :aria-label="`Remove key ${i + 1}`" title="Remove" @click="form.lines.splice(i, 1)">
               <TrashIcon class="icon-sm" />
             </button>
           </div>
-          
-          <div class="form-row">
-            <div class="form-group flex-1">
-              <label>Type</label>
-              <select v-model="line.line_type" class="input-field">
-                <option value="line">Line (extension rings here)</option>
-                <option value="shared">Shared line (shared appearance)</option>
-                <option value="blf">BLF (Busy Lamp Field)</option>
-                <option value="speed_dial">Speed Dial</option>
+          <div class="line-fields">
+            <FormField label="What it does" :for="`line-${i}-type`">
+              <select :id="`line-${i}-type`" v-model="line.line_type" class="input-field">
+                <option value="line">Line: an extension rings here</option>
+                <option value="shared">Shared line</option>
+                <option value="blf">Busy lamp</option>
+                <option value="speed_dial">Speed dial</option>
               </select>
-            </div>
-            
-            <div class="form-group flex-2">
-              <label>Label</label>
-              <input v-model="line.label" class="input-field" placeholder="Display Label">
-            </div>
+            </FormField>
+            <FormField v-if="isLine(line)" label="Extension" :for="`line-${i}-ext`" :name="`line-${i}`" :error="errors[`line-${i}`]">
+              <select :id="`line-${i}-ext`" v-model="line.extension_id" class="input-field">
+                <option :value="null">{{ form.lines.length === 1 ? 'None (spare device)' : 'Choose an extension…' }}</option>
+                <option v-for="e in extensions" :key="e.id" :value="e.id">{{ e.extension }}{{ e.name ? ` (${e.name})` : '' }}</option>
+              </select>
+            </FormField>
+            <template v-else-if="line.line_type === 'blf'">
+              <FormField label="Lamp shows" :for="`line-${i}-lamp`">
+                <select :id="`line-${i}-lamp`" :value="blfKind(line)" class="input-field" @change="setBlf(line, $event.target.value, '')">
+                  <option v-for="k in BLF_KINDS" :key="k.value" :value="k.value">{{ k.label }}</option>
+                </select>
+              </FormField>
+              <FormField :label="blfKindInfo(line).target" :for="`line-${i}-watch`" :name="`line-${i}`" :error="errors[`line-${i}`]" :hint="blfKindInfo(line).hint">
+                <input :id="`line-${i}-watch`" :value="blfTarget(line)" type="text" class="input-field" :placeholder="blfKindInfo(line).placeholder"
+                  @input="setBlf(line, blfKind(line), $event.target.value)">
+              </FormField>
+            </template>
+            <FormField v-else label="Number to dial" :for="`line-${i}-dial`" :name="`line-${i}`" :error="errors[`line-${i}`]">
+              <input :id="`line-${i}-dial`" v-model.trim="line.speed_dial" type="text" class="input-field" placeholder="102">
+            </FormField>
+            <FormField label="Label" :for="`line-${i}-label`" optional :hint="isLine(line) ? 'Shown on the phone. Leave empty for the extension\'s own name.' : 'Shown on the phone.'">
+              <input :id="`line-${i}-label`" v-model="line.label" type="text" class="input-field">
+            </FormField>
           </div>
-
-          <div class="form-row" v-if="line.line_type === 'line' || line.line_type === 'shared'">
-            <div class="form-group flex-1">
-              <label>Extension</label>
-               <select v-model="line.extension_id" class="input-field">
-                  <option :value="null">Choose an extension…</option>
-                  <option v-for="ext in extensions" :key="ext.id" :value="ext.id">
-                    {{ ext.extension }} - {{ ext.name }}
-                  </option>
-               </select>
-            </div>
-          </div>
-          
-          <div class="form-row" v-if="line.line_type === 'blf'">
-             <div class="form-group flex-1">
-               <label>Lamp shows</label>
-               <select :value="blfKind(line)" @change="setBlf(line, $event.target.value, '')" class="input-field">
-                 <option v-for="k in BLF_KINDS" :key="k.value" :value="k.value">{{ k.label }}</option>
-               </select>
-             </div>
-             <div class="form-group flex-1">
-               <label>{{ blfKindInfo(line).target }}</label>
-               <input :value="blfTarget(line)" @input="setBlf(line, blfKind(line), $event.target.value)"
-                 class="input-field" :placeholder="blfKindInfo(line).placeholder">
-             </div>
-          </div>
-          <p v-if="line.line_type === 'blf' && blfTarget(line)" class="help-text blf-hint">
-            {{ blfKindInfo(line).hint }} The phone watches <code>{{ line.blf_extension }}</code>.
-          </p>
-
-           <div class="form-row" v-if="line.line_type === 'speed_dial'">
-             <div class="form-group flex-1">
-               <label>Value (Number)</label>
-               <input v-model="line.speed_dial" class="input-field" placeholder="e.g. 555-0199">
-             </div>
-          </div>
-
         </div>
-        
-        <button class="btn-secondary full-width" @click="addLine">
-          + Add Key / Line
-        </button>
+        <button type="button" class="form-add-btn" @click="addLine">+ Add a line or key</button>
       </div>
-    </div>
+    </FormSection>
 
-    <!-- Provisioning Tab -->
-    <div class="tab-content" v-if="activeTab === 'provisioning'">
-      <div class="provisioning-panel">
-        <div class="panel-header">
-          <LinkIcon class="panel-icon" />
-          <div>
-            <h3>Provisioning Configuration</h3>
-            <p class="text-muted text-sm">Use these details to configure your physical phone.</p>
-          </div>
-        </div>
-
-        <div class="field-box">
-          <label>Provisioning URL</label>
-          <div class="copy-row">
-             <code class="url-display">{{ provisionUrl }}</code>
-             <button class="btn-icon" @click="copyToClipboard(provisionUrl)"><CopyIcon class="icon-sm"/></button>
-          </div>
-          <span class="help-text">Enter this into the phone's "Server URL" or "Provisioning Server" field, or hand it out by DHCP.</span>
-        </div>
-
-        <p class="help-text">
-          Every phone in the tenant uses the same address, with the tenant's provisioning secret in it; the phone adds its own MAC.
-          It's usually handed out by DHCP option 66. The secret is changed on the Provisioning page.
+    <FormSection title="Connection">
+      <FormField label="Transport" for="dev-transport">
+        <select id="dev-transport" v-model="form.sip_transport" class="input-field">
+          <option value="udp">UDP</option>
+          <option value="tcp">TCP</option>
+          <option value="tls">TLS</option>
+        </select>
+      </FormField>
+      <template v-if="generic">
+        <p class="note">
+          Set this device up by hand with the SIP username and password of the extension on its first line. The password is
+          set on the extension's page. The choices below are for your records; nothing sends them to the device.
         </p>
-      </div>
-    </div>
-
-    <div class="form-actions">
-       <button class="btn-danger-outline" v-if="!isNew" @click="deleteDevice">Delete Device</button>
-       <div style="flex:1"></div>
-       <button class="btn-secondary" @click="$router.push('/admin/devices')">Cancel</button>
-       <button class="btn-primary" @click="saveDevice">Save Device</button>
-    </div>
-  </div>
+        <CodecChoice v-model="form.codecs" />
+        <label class="form-check">
+          <input v-model="form.early_media" type="checkbox">
+          <span class="form-check-text"><span class="form-check-title">Early media (183)</span></span>
+        </label>
+        <label class="form-check">
+          <input v-model="form.encryption_enabled" type="checkbox">
+          <span class="form-check-text"><span class="form-check-title">Encrypted audio (SRTP)</span></span>
+        </label>
+        <label class="form-check">
+          <input v-model="form.t38_enabled" type="checkbox">
+          <span class="form-check-text"><span class="form-check-title">T.38 fax</span></span>
+        </label>
+      </template>
+      <template v-else>
+        <div class="ff ff--full">
+          <span class="ff-label">Provisioning address</span>
+          <div class="copy-row">
+            <code class="address">{{ provisionUrl }}</code>
+            <button type="button" class="btn btn-secondary" @click="copy(provisionUrl)">Copy</button>
+          </div>
+          <p class="ff-hint">
+            Enter it as the phone's provisioning server, or hand it out by DHCP option 66. It holds the tenant's provisioning
+            secret, which is changed on the Provisioning page.
+          </p>
+        </div>
+      </template>
+    </FormSection>
+  </FormPage>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { 
-  Server as ServerIcon, 
-  Trash2 as TrashIcon, 
-  Copy as CopyIcon, 
-  Link as LinkIcon 
-} from 'lucide-vue-next'
-import { devicesAPI, deviceProfilesAPI, usersAPI, extensionsAPI, tenantSettingsAPI } from '@/services/api'
+import { Trash2 as TrashIcon } from 'lucide-vue-next'
+import { devicesAPI, deviceProfilesAPI, deviceTemplatesAPI, usersAPI, extensionsAPI, tenantSettingsAPI } from '@/services/api'
+import FormPage from '@/components/forms/FormPage.vue'
+import FormSection from '@/components/forms/FormSection.vue'
+import FormField from '@/components/forms/FormField.vue'
+import CodecChoice from '@/components/forms/CodecChoice.vue'
+import { useUnsavedChanges, useFormErrors, useRefusals } from '@/composables/useForm'
 
 const toast = inject('toast')
 const route = useRoute()
 const router = useRouter()
 const isNew = computed(() => route.params.id === 'new')
 
-const activeTab = ref('general')
+// A model is picked as "maker|model"; a device without a template is this.
+const GENERIC = '|Generic SIP'
 
+const loading = ref(true)
+const saving = ref(false)
+const saveError = ref('')
 const profiles = ref([])
+const templates = ref([])
 const users = ref([])
-const extensions = ref([]) // Ideally fetch extensions
-const device = ref({
+const extensions = ref([])
+
+const newLine = () => ({ line_type: 'line', label: '', extension_id: null })
+const form = ref({
   mac: '',
   name: '',
   model: '',
   profile_id: null,
+  template_id: null,
   user_id: null,
-  lines: [{ line_number: 1, line_type: 'line', label: 'Line 1', extension_id: null }],
-  provision_url: '',
-  // Generic device settings
-  registration_user: '',
-  registration_pass: '',
+  hot_desking: false,
   sip_transport: 'udp',
   early_media: false,
   encryption_enabled: false,
   t38_enabled: false,
-  hot_desking: false,
-  supported_codecs: '',
-  codecs_array: ['PCMU', 'PCMA']
+  codecs: ['PCMU', 'PCMA'],
+  lines: [newLine()],
+})
+const savedModel = ref('')
+
+const generic = computed(() => form.value.model === GENERIC)
+const modelLabel = (key) => key.split('|').filter(Boolean).join(' ')
+// The phone models are the ones a template exists for.
+const models = computed(() => {
+  const seen = new Map()
+  for (const t of templates.value) {
+    if (!t.manufacturer && !t.model) continue
+    const key = `${t.manufacturer || ''}|${t.model || ''}`
+    if (!seen.has(key)) seen.set(key, { key, label: modelLabel(key) })
+  }
+  return [...seen.values()].sort((a, b) => a.label.localeCompare(b.label))
+})
+const modelHint = computed(() => {
+  if (!models.value.length) return 'No phone models yet: they come from the device templates, which a system admin adds.'
+  const f = form.value
+  const known = generic.value || !f.model || models.value.some((m) => m.key === f.model)
+  if (!known && !f.template_id && !f.profile_id) return "No template goes with this model, so the phone can't fetch its settings. Pick a model or a template from the list."
+  return ''
 })
 
-const codecOptions = ['PCMU', 'PCMA', 'G722', 'G729', 'opus']
+const cleanMac = (mac) => mac.replace(/[:\-.\s]/g, '').toLowerCase()
+const showMac = (mac) => cleanMac(mac || '').toUpperCase().replace(/(..)(?=.)/g, '$1:')
 
-onMounted(async () => {
-  await Promise.all([
-    fetchProfiles(),
-    fetchUsers(),
-    fetchExtensions()
-  ])
-
-  if (!isNew.value) {
-    await loadDevice(route.params.id)
-  }
-  loadProvisioning()
-})
-
-async function fetchProfiles() {
-  try {
-     const res = await deviceProfilesAPI.list()
-     profiles.value = res.data.data || res.data || []
-  } catch (e) {
-    console.error(e)
-  }
-}
-
-async function fetchUsers() {
-   try {
-     const res = await usersAPI.list()
-     users.value = (res.data.data || res.data || []).map(u => ({
-       id: u.id,
-       first_name: u.first_name,
-       last_name: u.last_name,
-       extension: u.extension
-     }))
-   } catch (e) {
-     console.error(e)
-   }
-}
-
-async function fetchExtensions() {
-  try {
-    const res = await extensionsAPI.list()
-    // format as needed
-    extensions.value = (res.data.data || res.data || []).map(e => ({
-      id: e.id,
-      extension: e.extension,
-      name: e.user ? `${e.user.first_name} ${e.user.last_name}` : (e.description || 'Unassigned')
-    }))
-  } catch (e) {
-    console.error(e)
-  }
-}
-
-async function loadDevice(id) {
-  try {
-    const res = await devicesAPI.get(id)
-    const d = res.data.data || res.data
-    device.value = {
-      ...d,
-      lines: (d.lines || []).slice().sort((a,b) => a.line_number - b.line_number),
-      codecs_array: d.supported_codecs ? d.supported_codecs.split(',').map(c => c.trim()) : ['PCMU', 'PCMA']
-    }
-  } catch (e) {
-    toast.error('Failed to load device')
-    router.push('/admin/devices')
-  }
-}
-
-// The same address TenantProvisioning shows: /api/provision/<tenant>/<secret>/<mac>.
-const provisionUrl = computed(() => {
-  const { uuid, secret } = tenantProvisioning.value
-  const mac = (device.value.mac || '').replace(/[:\-.\s]/g, '').toLowerCase() || '{MAC}'
-  return `${window.location.origin}/api/provision/${uuid || '{tenant}'}/${secret || '{secret}'}/${mac}.cfg`
-})
-
-function addLine() {
-  const nextNum = device.value.lines.length + 1
-  device.value.lines.push({
-    line_number: nextNum,
-    line_type: 'line',
-    label: `Line ${nextNum}`,
-    extension_id: null
-  })
-}
+const isLine = (l) => l.line_type !== 'blf' && l.line_type !== 'speed_dial'
 
 // BLF keys watch an extension (the phone's own call presence) or a PBX
 // feature lamp, stored as "<kind>+<target>" the way FusionPBX writes them.
 const BLF_KINDS = [
-  { value: 'ext', label: 'An extension (busy / ringing)', target: 'Extension', placeholder: 'e.g. 102', hint: 'Lit while the extension is on a call or ringing.' },
-  { value: 'park', label: 'A parking slot', target: 'Slot number', placeholder: 'e.g. 1', hint: 'Lit while a call is parked there; press to pick it up.' },
-  { value: 'dnd', label: 'Do not disturb', target: 'Extension', placeholder: 'e.g. 102', hint: "Lit while the extension's do-not-disturb is on." },
-  { value: 'forward', label: 'Forward all calls', target: 'Extension', placeholder: 'e.g. 102', hint: "Lit while the extension forwards all its calls." },
-  { value: 'flow', label: 'A call flow (day / night)', target: 'Call flow code or number', placeholder: 'e.g. *30', hint: 'Lit while the call flow is in any mode but its first.' },
+  { value: 'ext', label: 'An extension (busy or ringing)', target: 'Extension', placeholder: '102', hint: 'Lit while the extension is on a call or ringing.' },
+  { value: 'park', label: 'A parking slot', target: 'Slot number', placeholder: '1', hint: 'Lit while a call is parked there; press to pick it up.' },
+  { value: 'dnd', label: 'Do not disturb', target: 'Extension', placeholder: '102', hint: "Lit while the extension's do not disturb is on." },
+  { value: 'forward', label: 'Forward all calls', target: 'Extension', placeholder: '102', hint: 'Lit while the extension forwards all its calls.' },
+  { value: 'flow', label: 'A call flow (day or night)', target: 'Call flow code or number', placeholder: '*30', hint: 'Lit while the call flow is in any mode but its first.' },
 ]
 const blfKind = (line) => {
   const v = line.blf_extension || ''
   const i = v.indexOf('+')
   return i > 0 ? v.slice(0, i) : 'ext'
 }
-const blfKindInfo = (line) => BLF_KINDS.find(k => k.value === blfKind(line)) || BLF_KINDS[0]
+const blfKindInfo = (line) => BLF_KINDS.find((k) => k.value === blfKind(line)) || BLF_KINDS[0]
 const blfTarget = (line) => {
   const v = line.blf_extension || ''
   const kind = blfKind(line)
@@ -422,230 +255,170 @@ const setBlf = (line, kind, target) => {
   line.blf_extension = kind + '+' + target
 }
 
-// Drop keys that aren't filled in, and renumber so line keys stay contiguous.
-const savableLines = () => device.value.lines
-  .filter(l => {
-    if (l.line_type === 'blf') return !!blfTarget(l)
-    if (l.line_type === 'speed_dial') return !!l.speed_dial
-    return !!l.extension_id
+const addLine = () => form.value.lines.push(newLine())
+
+const { dirty, markClean } = useUnsavedChanges(form)
+const { refuse, refusal } = useRefusals(form)
+const { errors, count: errorCount, validate } = useFormErrors(() => {
+  const f = form.value
+  const out = {
+    mac: !isNew.value ? '' : !f.mac.trim() ? 'Enter the MAC address'
+      : !/^[0-9a-f]{12}$/.test(cleanMac(f.mac)) ? 'A MAC address is 12 characters, 0 to 9 and A to F'
+      : refusal('mac'),
+    model: f.model ? '' : 'Choose a model',
+  }
+  f.lines.forEach((l, i) => {
+    if (l.line_type === 'blf') out[`line-${i}`] = blfTarget(l) ? '' : 'Say what the lamp watches, or remove this key'
+    else if (l.line_type === 'speed_dial') out[`line-${i}`] = l.speed_dial ? '' : 'Enter a number, or remove this key'
+    // One line with no extension is a spare device.
+    else out[`line-${i}`] = l.extension_id || f.lines.length === 1 ? '' : 'Choose an extension, or remove this key'
   })
+  return out
+})
+
+const linesToSave = () => form.value.lines
+  .filter((l) => !isLine(l) || l.extension_id)
   .map((l, i) => ({ ...l, line_number: i + 1, enabled: l.enabled !== false }))
 
-function removeLine(index) {
-  device.value.lines.splice(index, 1)
-  // Re-number
-  device.value.lines.forEach((l, i) => l.line_number = i + 1)
-}
-
-// The tenant's provisioning address: its id and secret, shared by every phone.
-const tenantProvisioning = ref({ uuid: '', secret: '' })
-async function loadProvisioning() {
-  try {
-    const r = await tenantSettingsAPI.get()
-    const t = r.data?.data || r.data || {}
-    tenantProvisioning.value = { uuid: t.uuid || '', secret: t.provisioning_secret || '' }
-  } catch {
-    // Shown with placeholders
+const save = async () => {
+  saveError.value = ''
+  if (!validate()) return
+  saving.value = true
+  const f = form.value
+  const data = {
+    name: f.name,
+    profile_id: f.profile_id,
+    template_id: f.template_id,
+    user_id: f.user_id,
+    hot_desking: f.hot_desking,
+    sip_transport: f.sip_transport,
+    early_media: f.early_media,
+    encryption_enabled: f.encryption_enabled,
+    t38_enabled: f.t38_enabled,
+    supported_codecs: f.codecs.join(','),
   }
-}
-
-function copyToClipboard(text) {
-  navigator.clipboard.writeText(text)
-  toast.success('Copied to clipboard')
-}
-
-async function saveDevice() {
+  if (f.model !== savedModel.value) {
+    const [manufacturer, model] = f.model.split('|')
+    Object.assign(data, { manufacturer, model, device_type: generic.value ? 'generic_sip' : 'provisioned' })
+  }
   try {
-    // Clean mac
-    const cleanMac = device.value.mac.replace(/:/g, '').toLowerCase()
-
-    // Build clean payload
-    const payload = {
-      mac: cleanMac,
-      name: device.value.name,
-      model: device.value.model,
-      manufacturer: device.value.manufacturer,
-      profile_id: device.value.profile_id,
-      user_id: device.value.user_id,
-      template_id: device.value.template_id,
-      sip_transport: device.value.sip_transport,
-      registration_user: device.value.registration_user,
-      registration_pass: device.value.registration_pass,
-      early_media: device.value.early_media,
-      supported_codecs: (device.value.codecs_array || []).join(','),
-      t38_enabled: device.value.t38_enabled,
-      encryption_enabled: device.value.encryption_enabled,
-      hot_desking: !!device.value.hot_desking,
-      enabled: device.value.enabled !== false
-    }
-
     if (isNew.value) {
-      // For create, we can include lines initially if the backend supports it, 
-      // but to be safe and consistent with update, we might want to let the backend handle defaults 
-      // or send them if the create endpoint expects them.
-      // The backend CreateDevice does check lines.
-      payload.lines = savableLines()
-      
-      await devicesAPI.create(payload)
-      toast.success('Device created')
+      await devicesAPI.create({ ...data, mac: cleanMac(f.mac), lines: linesToSave() })
     } else {
-      await devicesAPI.update(device.value.id, payload)
-      
-       // Handle lines update separately
-       if (device.value.lines) {
-          // Send lines to the dedicated endpoint
-          await devicesAPI.updateLines(device.value.id, savableLines())
-       }
-      toast.success('Device updated')
+      await devicesAPI.update(route.params.id, data)
+      await devicesAPI.updateLines(route.params.id, linesToSave())
     }
+    toast?.success(isNew.value ? 'Device added' : 'Device saved')
+    markClean()
     router.push('/admin/devices')
   } catch (e) {
-    console.error(e)
-    toast.error(e.response?.data?.error || e.message)
+    if (/MAC address already exists/.test(e.message || '')) {
+      refuse('mac', 'Another device has that MAC address')
+      validate()
+    } else {
+      saveError.value = e.message || "Couldn't save the device"
+    }
+  } finally {
+    saving.value = false
   }
 }
 
-async function deleteDevice() {
-  if (!confirm('Are you sure? This cannot be undone.')) return
+const remove = async () => {
+  if (!window.confirm(`Delete ${form.value.name || showMac(form.value.mac)}? This can't be undone.`)) return
   try {
-    await devicesAPI.delete(device.value.id)
-    toast.success('Device deleted')
+    await devicesAPI.delete(route.params.id)
+    toast?.success('Device deleted')
+    markClean()
     router.push('/admin/devices')
   } catch (e) {
-    toast.error('Failed to delete')
+    saveError.value = e.message || "Couldn't delete the device"
   }
 }
+
+// The tenant's provisioning address: its id and secret, shared by every
+// phone. TenantProvisioning shows the same one.
+const provisioning = ref({ uuid: '', secret: '' })
+const provisionUrl = computed(() => {
+  const { uuid, secret } = provisioning.value
+  return `${window.location.origin}/api/provision/${uuid || '{tenant}'}/${secret || '{secret}'}/${cleanMac(form.value.mac) || '{MAC}'}.cfg`
+})
+const copy = async (text) => {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast?.success('Copied')
+  } catch {
+    toast?.error("Couldn't copy it. Select the address and copy it yourself")
+  }
+}
+
+const loadLists = async () => {
+  const rows = (r) => (r.status === 'fulfilled' ? r.value.data?.data || r.value.data || [] : [])
+  const [p, t, u, e, s] = await Promise.allSettled([
+    deviceProfilesAPI.list(), deviceTemplatesAPI.list(), usersAPI.list(), extensionsAPI.list(), tenantSettingsAPI.get(),
+  ])
+  profiles.value = rows(p)
+  templates.value = rows(t)
+  users.value = rows(u).map((x) => ({
+    id: x.id,
+    name: `${[x.first_name, x.last_name].filter(Boolean).join(' ') || x.username || x.email}${x.extension ? ` (${x.extension})` : ''}`,
+  }))
+  extensions.value = rows(e).map((x) => ({
+    id: x.id,
+    extension: x.extension,
+    name: x.user ? [x.user.first_name, x.user.last_name].filter(Boolean).join(' ') : (x.effective_caller_id_name || x.description || ''),
+  }))
+  if (s.status === 'fulfilled') {
+    const d = s.value.data?.data || s.value.data || {}
+    provisioning.value = { uuid: d.uuid || '', secret: d.provisioning_secret || '' }
+  }
+}
+
+const loadDevice = async () => {
+  const res = await devicesAPI.get(route.params.id)
+  const d = res.data?.data || res.data
+  savedModel.value = `${d.manufacturer || ''}|${d.model || ''}`
+  form.value = {
+    mac: d.mac || '',
+    name: d.name || '',
+    model: savedModel.value === '|' ? '' : savedModel.value,
+    profile_id: d.profile_id || null,
+    template_id: d.template_id || null,
+    user_id: d.user_id || null,
+    hot_desking: !!d.hot_desking,
+    sip_transport: d.sip_transport || 'udp',
+    early_media: !!d.early_media,
+    encryption_enabled: !!d.encryption_enabled,
+    t38_enabled: !!d.t38_enabled,
+    codecs: d.supported_codecs ? d.supported_codecs.split(',').map((c) => c.trim()).filter(Boolean) : [],
+    lines: (d.lines || []).slice().sort((a, b) => a.line_number - b.line_number)
+      .map((l) => ({ ...l, line_type: l.line_type || 'line', extension_id: l.extension_id || null })),
+  }
+  markClean()
+}
+
+onMounted(async () => {
+  try {
+    await Promise.all([loadLists(), isNew.value ? null : loadDevice()])
+    loading.value = false
+  } catch (e) {
+    toast?.error(e.message || "Couldn't load the device")
+    router.replace('/admin/devices')
+  }
+})
 </script>
 
 <style scoped>
-.view-header { margin-bottom: 24px; }
-.back-link { border: none; background: none; color: var(--text-muted); cursor: pointer; padding: 0; font-size: 13px; margin-bottom: 8px;}
-.back-link:hover { text-decoration: underline; color: var(--primary-color); }
-
-.form-container {
-  background: white;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  max-width: 900px;
-  overflow: hidden;
-}
-
-.tabs {
-  display: flex;
-  border-bottom: 1px solid var(--border-color);
-  background: var(--bg-app);
-  padding: 0 16px;
-}
-.tab-btn {
-  padding: 12px 20px;
-  border: none;
-  background: none;
-  border-bottom: 2px solid transparent;
-  cursor: pointer;
-  font-weight: 500;
-  color: var(--text-muted);
-}
-.tab-btn.active {
-  color: var(--primary-color);
-  border-bottom-color: var(--primary-color);
-  background: white;
-}
-
-.tab-content { padding: 24px; }
-
-.form-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-}
-
-.form-group { display: flex; flex-direction: column; gap: 6px; }
-.form-group.full-width { grid-column: span 2; }
-.flex-1 { flex: 1; }
-.flex-2 { flex: 2; }
-.form-row { display: flex; gap: 16px; width: 100%; }
-
-label { font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.02em; }
-.input-field { padding: 10px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; width: 100%; }
-.input-field.code { font-family: monospace; }
-.help-text { font-size: 11px; color: var(--text-muted); }
-
-/* Lines List */
-.lines-list { display: flex; flex-direction: column; gap: 16px; }
-.lines-help { margin: 0 0 16px; font-size: 12px; }
-.line-item { background: var(--bg-app); padding: 16px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 12px; }
-.line-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-.line-number { font-weight: 600; font-size: 13px; color: var(--text-main); }
-
-/* Provisioning */
-.provisioning-panel { display: flex; flex-direction: column; gap: 24px; }
-.panel-header { display: flex; gap: 12px; align-items: flex-start; padding-bottom: 16px; border-bottom: 1px solid var(--border-color); }
-.panel-icon { color: var(--primary-color); }
-.field-box { display: flex; flex-direction: column; gap: 8px; }
-.copy-row { display: flex; gap: 8px; align-items: center; }
-.url-display { background: var(--bg-app); padding: 10px; border-radius: var(--radius-sm); font-family: monospace; flex: 1; border: 1px solid var(--border-color); white-space: nowrap; overflow-x: auto; }
-
-.security-box { display: flex; gap: 12px; align-items: center; }
-.token-display { font-family: monospace; font-size: 16px; font-weight: 600; letter-spacing: 2px; }
-
-.empty-state { display: flex; align-items: center; gap: 12px; background: #fee2e2; padding: 12px; border-radius: var(--radius-sm); border: 1px solid #fecaca; }
-
-.form-actions { padding: 16px 24px; border-top: 1px solid var(--border-color); display: flex; gap: 12px; background: var(--bg-app); }
-
-.btn-primary { background: var(--primary-color); color: white; border: none; padding: 10px 20px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); padding: 10px 20px; border-radius: var(--radius-sm); cursor: pointer; font-weight: 500; }
-.btn-danger-outline { background: white; border: 1px solid var(--status-bad); color: var(--status-bad); padding: 10px 20px; border-radius: var(--radius-sm); cursor: pointer; font-weight: 500; }
-.btn-icon { background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 4px; }
-.btn-icon:hover { color: var(--text-primary); }
-.text-bad { color: var(--status-bad); }
-
 .icon-sm { width: 16px; height: 16px; }
-.full-width { width: 100%; }
-
-.codec-checkboxes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.note { margin: 0; font-size: var(--text-sm); color: var(--text-muted); line-height: 1.45; }
+.line-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: var(--text-sm); }
+.line-remove { margin-left: auto; padding: 4px; border: none; background: none; color: var(--text-muted); cursor: pointer; line-height: 0; }
+.line-remove:hover { color: var(--status-bad); }
+.hot-desk { font-size: var(--text-xs); font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--primary-light); color: var(--primary-color); }
+.line-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-4) var(--spacing-5); }
+.copy-row { display: flex; gap: 8px; align-items: center; }
+.address {
+  flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; padding: 9px 11px;
+  background: var(--bg-hover); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: var(--text-xs);
 }
-
-.codec-check {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  text-transform: none;
-  color: var(--text-main);
-  cursor: pointer;
-  background: white;
-  transition: border-color 0.15s, background 0.15s;
-}
-.codec-check:has(input:checked) {
-  border-color: var(--primary-color);
-  background: rgba(99, 102, 241, 0.06);
-  color: var(--primary-color);
-}
-
-.toggle-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  font-weight: 500;
-  text-transform: none;
-  color: var(--text-main);
-  cursor: pointer;
-  padding: 4px 0;
-}
-.blf-hint { margin: -4px 0 8px; font-size: 12px; color: var(--text-muted, #64748b); }
-.blf-hint code { font-size: 11px; }
-.hot-desk-toggle { margin: 4px 0 2px; }
-.hot-desk-badge {
-  margin-left: 8px; margin-right: auto;
-  font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
-  background: var(--primary-light, #eef2ff); color: var(--primary-color, #4f46e5);
-}
+@media (max-width: 640px) { .line-fields { grid-template-columns: minmax(0, 1fr); } }
 </style>

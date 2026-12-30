@@ -44,13 +44,13 @@
 The newer forms share `FormPage`, `FormSection` and `FormField`: linked labels, errors by the field, one width, one place for Save. The older ones don't, and that is where most of the poor formatting is: 361 fields on 67 screens have no linked label, so a screen reader can't name them and clicking the label does nothing. Move them over in this order:
 
 1. ✔ Extension, Extension Profiles: labels, errors by the field and phone width are done, in their own layout
-2. Trunk, Device, Device Profile, Fax Box
+2. ✔ Trunk, Device, Device Profile, Fax Box
 3. SIP Profile, Feature Code, Speed Dial, Paging (members are typed as text; use a picker)
 4. Tenant Settings, Global Settings
 
 Also:
 
-- **Dialog or page.** A form with more than about six fields should be a page. System → Trunks is a dialog taller than the window.
+- **Dialog or page.** A form with more than about six fields should be a page. ✔ Trunks, Device Profiles and Add Device were dialogs, the first taller than the window; they are pages now.
 - **Save.** Some sections save as you change them, others wait for a button, on the same page. One rule: a form saves with its button.
 - **Browser pop-ups.** 63 `confirm()` and 11 `alert()` calls. Use one dialog, and messages in the page.
 - **Icon buttons.** 31 on 24 screens have no name.
