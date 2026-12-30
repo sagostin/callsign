@@ -18,53 +18,24 @@ Use a spare number and made-up people. Don't move a live customer or their numbe
 
 These steps use `pbx.example.com`; put your own domain in its place.
 
-- [ ] **Install.** Run `./configure.sh`. Give it the domain, turn on SSL, and give your country. Answer **no** to installing FreeSWITCH on the server and to starting the services: the next steps come first.
-- [ ] **Turn on the browser phone and phone links.** The installer doesn't set these yet. Make a file called `docker-compose.override.yml` next to `docker-compose.yml`:
-
-  ```yaml
-  services:
-    api:
-      environment:
-        - SIP_WSS_URL=wss://pbx.example.com:7443
-        - SIP_DOMAIN=pbx.example.com
-        - PUBLIC_URL=https://pbx.example.com
-        - STUN_SERVERS=stun:stun.l.google.com:19302
-  ```
-
 - [ ] **Open the firewall** for these, and close everything else. The database, the API (8080) and FreeSWITCH's control port (8021) must not be reachable from outside.
 
   | Port | For | From |
   |---|---|---|
-  | 80, 443 TCP | The website | Anywhere |
-  | 7443 TCP | The browser phone | Anywhere |
-  | 5060 UDP and TCP | Desk phones | Where the phones are |
+  | 80, 443 TCP | The website and the browser phone | Anywhere |
+  | 5060 UDP and TCP, 5061 TCP | Desk phones (5061 is TLS) | Where the phones are |
   | 5080 UDP and TCP | The carrier | The carrier's addresses |
   | 16384–32768 UDP | Sound | Anywhere |
 
-- [ ] **Start it**, with FreeSWITCH in Docker. The first build takes 15 to 40 minutes.
-
-  ```bash
-  docker compose --profile freeswitch up -d --build
-  ```
-
-- [ ] **Give the browser phone a certificate.** Open `https://pbx.example.com` once, so the website has its own, then copy it across. Do this again whenever the certificate renews (about every 60 days).
-
-  ```bash
-  sudo sh -c 'D=pbx.example.com; for f in crt key; do docker compose exec -T caddy cat /data/caddy/certificates/acme-v02.api.letsencrypt.org-directory/$D/$D.$f; done > /etc/freeswitch/tls/wss.pem'
-  ```
-
-  ```bash
-  docker compose restart freeswitch
-  ```
-
-- [ ] **Only if the server's own address is private** (many clouds, or behind a router): in `/etc/freeswitch/vars.xml`, set `external_rtp_ip` and `external_sip_ip` to the public address in place of `$${local_ip_v4}`, then restart FreeSWITCH as above. Skipping this gives calls with sound one way, or none.
+- [ ] **Install.** Run `./configure.sh`. Give it the domain, turn on SSL, give your country, and let it run FreeSWITCH in Docker. If the server's own address is private (many clouds, or behind a router), it asks for the public one: without it, calls have sound one way or none. Let it start the services. The first build takes 15 to 40 minutes.
+- [ ] `https://pbx.example.com` opens without a warning. The certificate, and its renewals, are automatic, for the website and for phones over TLS.
 - [ ] **Sign in** at `https://pbx.example.com/admin/login` with the password `configure.sh` showed, change it, and turn on two-step sign-in.
 - [ ] **System → Servers** shows FreeSWITCH and the ESL connection up.
 - [ ] **System → Backups:** make a backup. Keep a copy of `.env` somewhere else; a restore needs its keys.
 
 ## 2. Tenant and carrier
 
-- [ ] **Tenants → Create Tenant.** Make one tenant with extensions 101 to 105, voicemail, and an administrator. Its SIP domain has to point at this server too. Phones use it to find the server.
+- [ ] **Tenants → Create Tenant.** Make one tenant with extensions 101 to 105, voicemail, and an administrator. Its SIP domain has to point at this server too: phones use it to find the server, and its people can open `https://` and that domain for the portal. The first visit takes a few seconds while it gets a certificate.
 - [ ] **Trunks → Add Trunk**, with what the carrier gave you. If they know you by your address and not by a password, give them the server's public address and port **5080**.
 - [ ] If the carrier calls you from more addresses than the one you send to, add them on the trunk. Their support page usually lists them.
 - [ ] The trunk shows as connected or registered on **Trunks**, and is still so an hour later.
@@ -163,7 +134,7 @@ Write down, for each one:
 | Sound one way, or none | The public address (part 1), and the sound ports |
 | The call drops at the same moment each time | The carrier's session timers, or the customer's router |
 | A desk phone works, then stops ringing | The customer's router forgetting it; turn off SIP ALG there |
-| The dialer says **Failed** | Port 7443, the certificate, and `docker-compose.override.yml` |
+| The dialer says **Failed** | That the page's address is `https://`, and that `docker compose ps` shows FreeSWITCH healthy |
 
 ## Ready for a first customer when
 

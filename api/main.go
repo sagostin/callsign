@@ -11,6 +11,7 @@ import (
 	"callsign/services/backup"
 	"callsign/services/broadcast"
 	"callsign/services/cdr"
+	"callsign/services/certs"
 	emailsvc "callsign/services/email"
 	"callsign/services/emergency"
 	"callsign/services/esl"
@@ -279,6 +280,21 @@ func main() {
 		ServerMax: cfg.LiveMaxStreams,
 		Available: eslManager.LiveMediaAvailable,
 	})
+
+	// The website's certificate, for phones that connect over TLS. The proxy's
+	// folder is only there in the standard install.
+	if host := certs.Host(cfg.PublicURL); host != "" {
+		if _, err := os.Stat(cfg.ProxyDataPath); err == nil {
+			sharer := &certs.Sharer{Host: host, From: cfg.ProxyDataPath, To: "/etc/freeswitch/tls", Now: time.Now, Reload: func() error {
+				out, err := eslAPI{eslManager}.API("reloadcert")
+				if err == nil && !strings.HasPrefix(strings.TrimSpace(out), "+OK") {
+					err = errors.New(strings.TrimSpace(out))
+				}
+				return err
+			}}
+			go sharer.Run(context.Background())
+		}
+	}
 
 	// Start ESL manager (connects to FreeSWITCH, inits + starts all modules)
 	go func() {

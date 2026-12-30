@@ -191,6 +191,8 @@ func (r *Router) Init() {
 
 	// Health check (public)
 	api.Get("/health", r.Handler.Health)
+	// The web proxy asks before it gets a certificate for a domain
+	api.Get("/tls/allowed", r.Handler.CertificateAllowed)
 
 	// Public authentication routes
 	auth := api.Group("/auth")

@@ -242,7 +242,9 @@ func DefaultInternalProfileSettings() []SIPProfileSetting {
 		{SettingName: "user-agent-string", SettingValue: "FreeSWITCH", Enabled: true},
 		{SettingName: "zrtp-passthru", SettingValue: "true", Enabled: true},
 		// WebRTC / WebSocket support
-		{SettingName: "ws-binding", SettingValue: ":5066", Enabled: false},
+		// The browser softphone, through the website: the reverse proxy passes
+		// /sip on to it, so it's for this server only and needs no certificate.
+		{SettingName: "ws-binding", SettingValue: "127.0.0.1:5066", Enabled: true},
 		{SettingName: "wss-binding", SettingValue: ":7443", Enabled: true},
 		// The browser addresses FreeSWITCH will send a softphone's audio to:
 		// local ones, and public ones (a browser away from the office only
@@ -277,6 +279,17 @@ func MigrateCandidateACL(db *gorm.DB) error {
 			}
 		}
 		return nil
+	})
+}
+
+// MigrateLocalWebSocket turns on the softphone's way in through the website on
+// profiles that still have the shipped setting (every interface, off). Runs
+// once; one an admin set is left alone.
+func MigrateLocalWebSocket(db *gorm.DB) error {
+	return RunOnce(db, "sip_ws_binding_local_v1", func(tx *gorm.DB) error {
+		return tx.Model(&SIPProfileSetting{}).
+			Where("setting_name = ? AND setting_value = ? AND enabled = ?", "ws-binding", ":5066", false).
+			Updates(map[string]interface{}{"setting_value": "127.0.0.1:5066", "enabled": true}).Error
 	})
 }
 

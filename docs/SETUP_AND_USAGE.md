@@ -45,6 +45,22 @@ The following must be installed on the host server:
 
 4. **Access the UI**: Navigate to the server's hostname. Log in at `/admin/login` with the default admin credentials.
 
+### Domains, certificates and phone connections
+
+`configure.sh` asks for the PBX's own domain, such as `pbx.example.com`. Each tenant has a domain of its own as well, which can be the customer's (`voice.acme.com`) or one under yours (`acme.pbx.example.com`). Point it at the server and set it as the tenant's SIP domain. Nothing else is needed: the web proxy (Caddy) gets a certificate for it the first time someone opens it, and renews it. It asks CallSign first, so only domains of tenants that are turned on get one.
+
+A phone's tenant is the domain it signs in with, `1001@voice.acme.com`, whichever way it connects:
+
+| Connection | Phone connects to | Certificate |
+|---|---|---|
+| Browser phone | `https://voice.acme.com`, through the website | The tenant's own |
+| Desk phone, UDP or TCP (5060) | `voice.acme.com` | None |
+| Desk phone, TLS (5061) | `pbx.example.com` | The PBX's |
+
+FreeSWITCH can show only one certificate, so everyone on TLS shares the PBX's. CallSign copies it from the web proxy and loads each renewal without interrupting calls. Phones that get their settings from CallSign are set up for this when you choose **TLS** as the device's transport. On a phone you set up by hand, enter the tenant's domain as the server and the PBX's domain, port 5061, as the outbound proxy.
+
+If your tenants are all under one domain of yours, a wildcard certificate (`*.pbx.example.com`, which should name `pbx.example.com` too) lets TLS phones connect by the tenant's domain. Put the certificate, its chain and its key, in that order, in both `/etc/freeswitch/tls/tls.pem` and `/etc/freeswitch/tls/wss.pem`, then run `fs_cli -x reloadcert`. CallSign leaves it alone until it ends; renewing it is up to you.
+
 ### Environment Variables
 
 Key variables that must be set for production:

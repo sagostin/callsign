@@ -13,7 +13,11 @@ import (
 // This is called by the frontend sipService.js to discover the WSS URL, SIP domain,
 // and ICE servers for SIP.js UserAgent initialization.
 func (h *Handler) GetWebRTCConfig(c *fiber.Ctx) error {
+	// Through the website by default: the page's own address, with /sip.
 	wssURL := h.Config.SIPWssURL
+	if wssURL == "" {
+		wssURL = "/sip"
+	}
 	// Extensions register under their tenant's domain; SIP_DOMAIN is only
 	// the fallback for a tenant without one.
 	sipDomain := h.Config.SIPDomain
@@ -63,6 +67,6 @@ func (h *Handler) GetWebRTCConfig(c *fiber.Ctx) error {
 		"sip_domain":   sipDomain,
 		"stun_servers": stunServers,
 		"turn_servers": turnServers,
-		"enabled":      wssURL != "" && sipDomain != "",
+		"enabled":      sipDomain != "",
 	})
 }

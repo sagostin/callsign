@@ -51,6 +51,8 @@ A modern, multi-tenant cloud PBX platform built on FreeSWITCH with Vue 3 fronten
 
 ## Quick Start
 
+On a server: `./configure.sh` asks a few questions, then builds and starts everything. See the [Trial Checklist](docs/TRIAL_CHECKLIST.md). For development:
+
 ```bash
 # Clone repository
 git clone https://github.com/yourorg/callsign.git

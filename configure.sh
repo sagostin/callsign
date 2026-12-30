@@ -95,7 +95,7 @@ prompt_yes_no() {
 }
 
 generate_random_string() {
-    openssl rand -hex "$1" 2>/dev/null || head -c "$1" /dev/urandom | xxd -p | head -c $(($1 * 2))
+    openssl rand -hex "$1" 2>/dev/null || head -c "$1" /dev/urandom | od -An -v -tx1 | tr -d ' \n'
 }
 
 # ============================================================================
@@ -200,27 +200,47 @@ collect_freeswitch_config() {
     echo -e "${CYAN}=== FreeSWITCH Configuration ===${NC}"
     echo ""
     
-    # Check if FreeSWITCH is already installed
+    INSTALL_FREESWITCH=false
+    CONFIGURE_FREESWITCH=false
+    COMPOSE_PROFILES=""
     if command -v freeswitch &> /dev/null || [ -f /usr/bin/freeswitch ]; then
-        log_success "FreeSWITCH is already installed"
-        INSTALL_FREESWITCH=false
+        log_info "FreeSWITCH is installed on this server"
+        prompt_yes_no "Set it up for CallSign? Its settings are replaced (a copy is kept)" "y" CONFIGURE_FREESWITCH
     else
-        prompt_yes_no "Install FreeSWITCH on this server?" "y" INSTALL_FREESWITCH
-        
-        if [ "$INSTALL_FREESWITCH" = "true" ]; then
+        prompt_yes_no "Run FreeSWITCH in Docker with the rest? (recommended; the first build takes 15-40 minutes)" "y" FREESWITCH_IN_DOCKER
+        if [ "$FREESWITCH_IN_DOCKER" = "true" ]; then
+            COMPOSE_PROFILES=freeswitch
+        else
+            INSTALL_FREESWITCH=true
             echo ""
-            log_info "FreeSWITCH will be installed from SignalWire packages"
+            log_info "FreeSWITCH will be installed on this server from SignalWire packages"
             log_info "Get a free token at: https://freeswitch.signalwire.com/"
             echo ""
             prompt "SignalWire token (leave empty to skip official packages)" "" SIGNALWIRE_TOKEN
         fi
     fi
-    
+
+    # Behind NAT, callers have to be told the public address or there is no sound
+    FREESWITCH_PUBLIC_IP=""
+    local own_ip guess
+    own_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' || true)
+    if [ "$DOMAIN" != "localhost" ] && [[ "$own_ip" =~ ^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.) ]]; then
+        echo ""
+        log_info "This server's own address ($own_ip) is private: carriers and phones outside need its public one"
+        guess=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk 'NR==1{print $1}' || true)
+        prompt "Public IP address" "$guess" FREESWITCH_PUBLIC_IP
+    fi
+
     # FreeSWITCH connection settings
     echo ""
     FREESWITCH_HOST="127.0.0.1"
     prompt "FreeSWITCH ESL port" "8021" FREESWITCH_ESL_PORT
-    prompt "FreeSWITCH ESL password" "ClueCon" FREESWITCH_ESL_PASSWORD
+    if [ "$COMPOSE_PROFILES" = "freeswitch" ]; then
+        FREESWITCH_ESL_PASSWORD=$(generate_random_string 16)
+        log_success "FreeSWITCH ESL password generated"
+    else
+        prompt "FreeSWITCH ESL password" "$(generate_random_string 16)" FREESWITCH_ESL_PASSWORD
+    fi
 }
 
 collect_email_config() {
@@ -320,6 +340,10 @@ generate_env_file() {
     fi
     
     log_info "Generating .env file..."
+
+    local site_url="http://$DOMAIN" public_url=""
+    [ "$SSL_ENABLED" = "true" ] && site_url="https://$DOMAIN"
+    [ "$DOMAIN" != "localhost" ] && public_url="$site_url"
     
     cat > "$ENV_FILE" << EOF
 # ============================================================================
@@ -332,7 +356,9 @@ generate_env_file() {
 # ===================================
 DOMAIN=$DOMAIN
 SSL_ENABLED=$SSL_ENABLED
-ADMIN_PANEL_URL=http${SSL_ENABLED:+s}://$DOMAIN/admin
+ADMIN_PANEL_URL=$site_url/admin
+# Where phones get their settings, and links in texts and webhooks point
+PUBLIC_URL=$public_url
 
 # New tenants and your own numbers start with it
 DEFAULT_COUNTRY=${DEFAULT_COUNTRY:-US}
@@ -368,7 +394,8 @@ CLICKHOUSE_ENABLED=false
 # API Server
 # ===================================
 API_PORT=8080
-API_HOST=0.0.0.0
+# Only the proxy and FreeSWITCH on this server reach it
+API_HOST=127.0.0.1
 API_ENV=production
 API_DEBUG=false
 
@@ -395,8 +422,11 @@ FREESWITCH_ESL_PASSWORD=$FREESWITCH_ESL_PASSWORD
 FREESWITCH_XML_CURL_URL=http://127.0.0.1:8080/api/freeswitch
 FREESWITCH_API_KEY=$FREESWITCH_API_KEY
 ESL_OUTBOUND_ADDR=127.0.0.1:9001
-# Containerised FreeSWITCH only (docker compose --profile freeswitch)
+# "freeswitch": docker compose runs FreeSWITCH as well
+COMPOSE_PROFILES=$COMPOSE_PROFILES
 FREESWITCH_ESL_LISTEN_IP=127.0.0.1
+# Set when this server's own address is private
+FREESWITCH_PUBLIC_IP=$FREESWITCH_PUBLIC_IP
 
 # ===================================
 # Encryption
@@ -429,7 +459,7 @@ LOKI_ENABLED=false
 # ===================================
 # CORS
 # ===================================
-CORS_ORIGINS=http://$DOMAIN,https://$DOMAIN
+CORS_ORIGINS=$site_url
 
 # ===================================
 # File Storage
@@ -487,469 +517,79 @@ generate_caddyfile() {
     log_info "Generating Caddyfile..."
     
     mkdir -p "$SCRIPT_DIR/docker/caddy"
-    
-    if [ "$SSL_ENABLED" = "true" ]; then
-        cat > "$SCRIPT_DIR/docker/caddy/Caddyfile" << EOF
-# CallSign Caddyfile - SSL Enabled
+
+    {
+        echo "# CallSign Caddyfile, written by configure.sh"
+        if [ "$SSL_ENABLED" = "true" ]; then
+            cat << EOF
 {
     email admin@$DOMAIN
-}
-
-$DOMAIN {
-    # API WebSocket console (must be before general API handler)
-    @websocket {
-        header Connection *Upgrade*
-        header Upgrade websocket
-        path /api/system/console*
-    }
-    handle @websocket {
-        reverse_proxy 127.0.0.1:8080
-    }
-    
-    # API routes
-    handle /api/* {
-        reverse_proxy 127.0.0.1:8080
-    }
-    
-    # Legacy WebSocket connections
-    handle /ws/* {
-        reverse_proxy 127.0.0.1:8080
-    }
-    
-    # FreeSWITCH XML handler
-    handle /freeswitch/* {
-        reverse_proxy 127.0.0.1:8080
-    }
-    
-    # UI - Vite dev server on port 5173
-    handle {
-        reverse_proxy 127.0.0.1:5173
-    }
-    
-    # Security headers
-    header {
-        X-Content-Type-Options nosniff
-        X-Frame-Options DENY
-        X-XSS-Protection "1; mode=block"
-        Referrer-Policy strict-origin-when-cross-origin
-    }
-    
-    # Logging
-    log {
-        output file /var/log/caddy/access.log
-        format json
+    # Certificates for tenants' own domains, the first time each is opened.
+    # CallSign says which domains are tenants'.
+    on_demand_tls {
+        ask http://127.0.0.1:8080/api/tls/allowed
     }
 }
 EOF
-    else
-        cat > "$SCRIPT_DIR/docker/caddy/Caddyfile" << EOF
-# CallSign Caddyfile - No SSL (Development)
+        else
+            cat << 'EOF'
 {
     auto_https off
     admin off
 }
+EOF
+        fi
+        cat << 'EOF'
 
-:80 {
-    # API WebSocket console (must be before general API handler)
-    @websocket {
-        header Connection *Upgrade*
-        header Upgrade websocket
-        path /api/system/console*
+(callsign) {
+    # The browser phone: on to FreeSWITCH, which listens for it here only
+    handle /sip {
+        reverse_proxy 127.0.0.1:5066
     }
-    handle @websocket {
-        reverse_proxy 127.0.0.1:8080
-    }
-    
-    # API routes
+
+    # The API, with its WebSockets
     handle /api/* {
         reverse_proxy 127.0.0.1:8080
     }
-    
-    # Legacy WebSocket connections
-    handle /ws/* {
-        reverse_proxy 127.0.0.1:8080
-    }
-    
-    # FreeSWITCH XML handler  
-    handle /freeswitch/* {
-        reverse_proxy 127.0.0.1:8080
-    }
-    
-    # UI - Vite dev server on port 5173
+
+    # The website
     handle {
         reverse_proxy 127.0.0.1:5173
     }
-    
-    # Security headers
+
     header {
         X-Content-Type-Options nosniff
         X-Frame-Options SAMEORIGIN
-        X-XSS-Protection "1; mode=block"
+        Referrer-Policy strict-origin-when-cross-origin
     }
-    
-    # Logging
+
     log {
         output stdout
         format console
     }
 }
+
 EOF
-    fi
-    
-    log_success "Caddyfile generated"
+        if [ "$SSL_ENABLED" = "true" ]; then
+            cat << EOF
+$DOMAIN {
+    import callsign
 }
 
-# ============================================================================
-# FreeSWITCH Setup Script
-# ============================================================================
-
-generate_freeswitch_install_script() {
-    log_info "Generating FreeSWITCH installation script..."
-    
-    mkdir -p "$SCRIPT_DIR/install/freeswitch"
-    
-    cat > "$SCRIPT_DIR/install/freeswitch/install.sh" << 'FSEOF'
-#!/bin/bash
-
-# ============================================================================
-# CallSign - FreeSWITCH Installation Script
-# ============================================================================
-# This script installs FreeSWITCH on Debian/Ubuntu systems
-# and configures it for use with CallSign PBX.
-# ============================================================================
-
-set -e
-
-# Colors
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-NC='\033[0m'
-
-log_info() { echo -e "${BLUE}[INFO]${NC} $1"; }
-log_success() { echo -e "${GREEN}[✓]${NC} $1"; }
-log_warning() { echo -e "${YELLOW}[WARNING]${NC} $1"; }
-log_error() { echo -e "${RED}[ERROR]${NC} $1"; }
-
-# Check if running as root
-if [ "$EUID" -ne 0 ]; then
-    log_error "This script must be run as root"
-    exit 1
-fi
-
-# Detect OS
-if [ -f /etc/os-release ]; then
-    . /etc/os-release
-    OS=$ID
-    VERSION=$VERSION_ID
-else
-    log_error "Cannot detect OS version"
-    exit 1
-fi
-
-log_info "Detected OS: $OS $VERSION"
-
-# ============================================================================
-# Configuration
-# ============================================================================
-
-CALLSIGN_API_URL="${CALLSIGN_API_URL:-http://localhost:8080}"
-ESL_PASSWORD="${ESL_PASSWORD:-ClueCon}"
-
-# ============================================================================
-# Install Dependencies
-# ============================================================================
-
-log_info "Installing dependencies..."
-
-apt-get update
-# Note: ntp is NOT installed — Debian 12+ uses systemd-timesyncd by default
-apt-get install -y \
-    wget curl gnupg2 lsb-release \
-    ca-certificates apt-transport-https \
-    sox libsox-fmt-all \
-    sngrep \
-    lua5.3 liblua5.3-dev \
-    libcurl4-openssl-dev
-
-log_success "Dependencies installed"
-
-# ============================================================================
-# Install FreeSWITCH from Packages
-# ============================================================================
-
-log_info "Adding FreeSWITCH repository..."
-
-# Check for SignalWire token
-if [ -z "$SIGNALWIRE_TOKEN" ]; then
-    log_warning "No SIGNALWIRE_TOKEN provided. Using community packages."
-    log_info "For official packages, set SIGNALWIRE_TOKEN environment variable"
-    
-    # Use community/alternative sources
-    # Add FreeSWITCH from Debian/Ubuntu repos if available
-    apt-get install -y software-properties-common
-    
-    # Try installing from default repos first
-    if apt-cache show freeswitch > /dev/null 2>&1; then
-        log_info "Installing FreeSWITCH from system repositories..."
-        apt-get install -y freeswitch freeswitch-mod-commands freeswitch-mod-console
-    else
-        log_error "FreeSWITCH not found in repositories."
-        log_info "Please provide SIGNALWIRE_TOKEN for official packages"
-        log_info "Get a token from: https://freeswitch.signalwire.com/"
-        exit 1
-    fi
-else
-    log_info "Using SignalWire repository with provided token..."
-    
-    # Download signing key
-    wget --http-user=signalwire --http-password=$SIGNALWIRE_TOKEN \
-        -O /usr/share/keyrings/signalwire-freeswitch-repo.gpg \
-        https://freeswitch.signalwire.com/repo/deb/debian-release/signalwire-freeswitch-repo.gpg
-    
-    # Configure authentication
-    echo "machine freeswitch.signalwire.com login signalwire password $SIGNALWIRE_TOKEN" > /etc/apt/auth.conf
-    chmod 600 /etc/apt/auth.conf
-    
-    # Add repository
-    CODENAME=$(lsb_release -sc)
-    echo "deb [signed-by=/usr/share/keyrings/signalwire-freeswitch-repo.gpg] https://freeswitch.signalwire.com/repo/deb/debian-release/ $CODENAME main" > /etc/apt/sources.list.d/freeswitch.list
-    
-    apt-get update
-    
-    # Install FreeSWITCH packages
-    log_info "Installing FreeSWITCH packages..."
-    
-    apt-get install -y \
-        freeswitch-meta-bare \
-        freeswitch-conf-vanilla \
-        freeswitch-mod-commands \
-        freeswitch-mod-console \
-        freeswitch-mod-logfile \
-        freeswitch-lang-en \
-        freeswitch-mod-say-en \
-        freeswitch-sounds-en-us-callie \
-        freeswitch-mod-enum \
-        freeswitch-mod-cdr-csv \
-        freeswitch-mod-event-socket \
-        freeswitch-mod-sofia \
-        freeswitch-mod-loopback \
-        freeswitch-mod-conference \
-        freeswitch-mod-db \
-        freeswitch-mod-dptools \
-        freeswitch-mod-expr \
-        freeswitch-mod-fifo \
-        freeswitch-mod-httapi \
-        freeswitch-mod-hash \
-        freeswitch-mod-esl \
-        freeswitch-mod-esf \
-        freeswitch-mod-fsv \
-        freeswitch-mod-valet-parking \
-        freeswitch-mod-dialplan-xml \
-        freeswitch-mod-sndfile \
-        freeswitch-mod-native-file \
-        freeswitch-mod-local-stream \
-        freeswitch-mod-tone-stream \
-        freeswitch-mod-lua \
-        freeswitch-meta-mod-say \
-        freeswitch-mod-xml-cdr \
-        freeswitch-mod-xml-curl \
-        freeswitch-mod-verto \
-        freeswitch-mod-callcenter \
-        freeswitch-mod-rtc \
-        freeswitch-mod-png \
-        freeswitch-mod-json-cdr \
-        freeswitch-mod-shout \
-        freeswitch-mod-sms \
-        freeswitch-mod-cidlookup \
-        freeswitch-mod-memcache \
-        freeswitch-mod-tts-commandline \
-        freeswitch-mod-directory \
-        freeswitch-mod-av \
-        freeswitch-mod-flite \
-        freeswitch-mod-distributor \
-        freeswitch-meta-codecs \
-        freeswitch-mod-pgsql \
-        freeswitch-music-default
-fi
-
-log_success "FreeSWITCH installed"
-
-# ============================================================================
-# Configure FreeSWITCH for CallSign
-# ============================================================================
-
-log_info "Configuring FreeSWITCH for CallSign..."
-
-# Backup original config
-cp -r /etc/freeswitch /etc/freeswitch.orig
-
-# Configure ESL (Event Socket)
-cat > /etc/freeswitch/autoload_configs/event_socket.conf.xml << EOF
-<configuration name="event_socket.conf" description="Socket Client">
-  <settings>
-    <param name="nat-map" value="false"/>
-    <param name="listen-ip" value="0.0.0.0"/>
-    <param name="listen-port" value="8021"/>
-    <param name="password" value="$ESL_PASSWORD"/>
-  </settings>
-</configuration>
+# Tenants' own domains, pointed at this server
+https:// {
+    tls {
+        on_demand
+    }
+    import callsign
+}
 EOF
+        else
+            printf ':80 {\n    import callsign\n}\n'
+        fi
+    } > "$SCRIPT_DIR/docker/caddy/Caddyfile"
 
-# Configure XML CURL for dynamic config
-cat > /etc/freeswitch/autoload_configs/xml_curl.conf.xml << EOF
-<configuration name="xml_curl.conf" description="cURL XML Gateway">
-  <bindings>
-    <binding name="directory">
-      <param name="gateway-url" value="$CALLSIGN_API_URL/api/freeswitch/directory" bindings="directory"/>
-      <param name="method" value="POST"/>
-      <param name="timeout" value="10"/>
-    </binding>
-    <binding name="dialplan">
-      <param name="gateway-url" value="$CALLSIGN_API_URL/api/freeswitch/dialplan" bindings="dialplan"/>
-      <param name="method" value="POST"/>
-      <param name="timeout" value="10"/>
-    </binding>
-    <binding name="configuration">
-      <param name="gateway-url" value="$CALLSIGN_API_URL/api/freeswitch/configuration" bindings="configuration"/>
-      <param name="method" value="POST"/>
-      <param name="timeout" value="10"/>
-    </binding>
-  </bindings>
-</configuration>
-EOF
-
-# Enable required modules
-cat > /etc/freeswitch/autoload_configs/modules.conf.xml << 'EOF'
-<configuration name="modules.conf" description="Modules">
-  <modules>
-    <!-- Loggers -->
-    <load module="mod_console"/>
-    <load module="mod_logfile"/>
-    
-    <!-- XML Interfaces -->
-    <load module="mod_xml_curl"/>
-    
-    <!-- Event Handlers -->
-    <load module="mod_event_socket"/>
-    <load module="mod_cdr_csv"/>
-    <load module="mod_json_cdr"/>
-    
-    <!-- Endpoints -->
-    <load module="mod_sofia"/>
-    <load module="mod_loopback"/>
-    <load module="mod_verto"/>
-    <load module="mod_rtc"/>
-    
-    <!-- Applications -->
-    <load module="mod_commands"/>
-    <load module="mod_conference"/>
-    <load module="mod_db"/>
-    <load module="mod_dptools"/>
-    <load module="mod_expr"/>
-    <load module="mod_fifo"/>
-    <load module="mod_hash"/>
-    <load module="mod_httapi"/>
-    <load module="mod_valet_parking"/>
-    <load module="mod_callcenter"/>
-    <load module="mod_voicemail"/>
-    <load module="mod_directory"/>
-    <load module="mod_distributor"/>
-    <load module="mod_esf"/>
-    <load module="mod_fsv"/>
-    
-    <!-- Dialplan Interfaces -->
-    <load module="mod_dialplan_xml"/>
-    <load module="mod_enum"/>
-    
-    <!-- Codec Interfaces -->
-    <load module="mod_g723_1"/>
-    <load module="mod_g729"/>
-    <load module="mod_amr"/>
-    <load module="mod_opus"/>
-    
-    <!-- File Format Interfaces -->
-    <load module="mod_sndfile"/>
-    <load module="mod_native_file"/>
-    <load module="mod_png"/>
-    <load module="mod_shout"/>
-    <load module="mod_local_stream"/>
-    <load module="mod_tone_stream"/>
-    
-    <!-- Languages -->
-    <load module="mod_spandsp"/>
-    
-    <!-- Say -->
-    <load module="mod_say_en"/>
-    
-    <!-- TTS -->
-    <load module="mod_flite"/>
-    <load module="mod_tts_commandline"/>
-    
-    <!-- Scripting -->
-    <load module="mod_lua"/>
-    
-    <!-- Databases -->
-    <load module="mod_pgsql"/>
-  </modules>
-</configuration>
-EOF
-
-# Set permissions
-chown -R freeswitch:freeswitch /etc/freeswitch
-chmod -R 755 /etc/freeswitch
-
-# Create storage directories
-mkdir -p /var/lib/freeswitch/{recordings,voicemail,fax}
-chown -R freeswitch:freeswitch /var/lib/freeswitch
-
-log_success "FreeSWITCH configured"
-
-# ============================================================================
-# Enable and Start FreeSWITCH
-# ============================================================================
-
-log_info "Starting FreeSWITCH service..."
-
-systemctl daemon-reload
-systemctl enable freeswitch
-systemctl start freeswitch
-
-# Wait for startup
-sleep 3
-
-if systemctl is-active --quiet freeswitch; then
-    log_success "FreeSWITCH is running"
-else
-    log_error "FreeSWITCH failed to start. Check: journalctl -u freeswitch"
-    exit 1
-fi
-
-# ============================================================================
-# Print Summary
-# ============================================================================
-
-echo ""
-echo -e "${GREEN}============================================${NC}"
-echo -e "${GREEN}FreeSWITCH Installation Complete!${NC}"
-echo -e "${GREEN}============================================${NC}"
-echo ""
-echo "Configuration:"
-echo "  ESL Port: 8021"
-echo "  ESL Password: $ESL_PASSWORD"
-echo "  Config Dir: /etc/freeswitch"
-echo "  Storage: /var/lib/freeswitch"
-echo ""
-echo "Useful commands:"
-echo "  fs_cli                    - FreeSWITCH CLI"
-echo "  systemctl status freeswitch"
-echo "  journalctl -u freeswitch -f"
-echo ""
-FSEOF
-
-    chmod +x "$SCRIPT_DIR/install/freeswitch/install.sh"
-    log_success "FreeSWITCH installation script generated"
+    log_success "Caddyfile generated"
 }
 
 # ============================================================================
@@ -969,7 +609,7 @@ main() {
     echo ""
     echo -e "${YELLOW}Prerequisites:${NC}"
     echo "  • Docker and Docker Compose installed"
-    echo "  • FreeSWITCH installed (or will be installed separately)"
+    echo "  • A domain name pointing at this server, for anything but a local trial"
     echo ""
     
     read -p "Press Enter to continue or Ctrl+C to cancel..."
@@ -1002,7 +642,6 @@ main() {
     
     generate_env_file
     generate_caddyfile
-    generate_freeswitch_install_script
     
     # Summary
     echo ""
@@ -1013,15 +652,18 @@ main() {
     echo "Generated files:"
     echo "  • .env                           - Environment configuration"
     echo "  • docker/caddy/Caddyfile        - Caddy reverse proxy config"
-    echo "  • install/freeswitch/install.sh - FreeSWITCH installer"
     echo ""
     echo "Next steps:"
     echo ""
-    echo "  1. Install FreeSWITCH (if not already installed):"
-    echo "     sudo ./install/freeswitch/install.sh"
+    echo "  1. Open the firewall: 80 and 443 TCP (website), 5060 UDP and TCP and"
+    echo "     5061 TCP (phones), 5080 UDP and TCP (carriers), 16384-32768 UDP"
+    echo "     (sound). Close the rest."
     echo ""
     echo "  2. Start CallSign services:"
-    echo "     $DOCKER_COMPOSE up -d"
+    echo "     $DOCKER_COMPOSE up -d --build"
+    if [ "$INSTALL_FREESWITCH" = "true" ] || [ "$CONFIGURE_FREESWITCH" = "true" ]; then
+        echo "     sudo systemctl restart freeswitch"
+    fi
     echo ""
     echo "  3. Access the admin panel:"
     if [ "$SSL_ENABLED" = "true" ]; then
@@ -1036,36 +678,38 @@ main() {
     echo "     (also saved in .env as DEFAULT_ADMIN_PASSWORD; change it after first login)"
     echo ""
     
-    # Ask to install FreeSWITCH
-    if [ "$INSTALL_FREESWITCH" = "true" ]; then
+    # FreeSWITCH on this server rather than in Docker
+    if [ "$INSTALL_FREESWITCH" = "true" ] || [ "$CONFIGURE_FREESWITCH" = "true" ]; then
+        local only=""
+        [ "$INSTALL_FREESWITCH" = "true" ] || only="--configure-only"
         echo ""
-        echo -e "${CYAN}=== Installing FreeSWITCH ===${NC}"
+        echo -e "${CYAN}=== Setting up FreeSWITCH ===${NC}"
         echo ""
-        
-        # Export config for the install script
-        export CALLSIGN_API_URL="http://127.0.0.1:8080"
-        export ESL_PASSWORD="$FREESWITCH_ESL_PASSWORD"
-        export SIGNALWIRE_TOKEN="$SIGNALWIRE_TOKEN"
-        
+        # It reads the passwords and addresses from .env
         if [ "$EUID" -eq 0 ]; then
-            # Already root
-            bash "$SCRIPT_DIR/install/freeswitch/install.sh"
+            SIGNALWIRE_TOKEN="${SIGNALWIRE_TOKEN:-}" bash "$SCRIPT_DIR/install/freeswitch/install.sh" $only
         else
-            # Need sudo
-            log_info "FreeSWITCH installation requires root privileges"
-            sudo -E bash "$SCRIPT_DIR/install/freeswitch/install.sh"
+            log_info "FreeSWITCH setup requires root privileges"
+            sudo SIGNALWIRE_TOKEN="${SIGNALWIRE_TOKEN:-}" bash "$SCRIPT_DIR/install/freeswitch/install.sh" $only
         fi
-        
-        log_success "FreeSWITCH installed and configured"
     fi
-    
+
     # Ask to start Docker
     prompt_yes_no "Start CallSign Docker services now?" "y" START_NOW
     
     if [ "$START_NOW" = "true" ]; then
         log_info "Building and starting services..."
         $DOCKER_COMPOSE up -d --build
-        
+
+        if [ "$INSTALL_FREESWITCH" = "true" ] || [ "$CONFIGURE_FREESWITCH" = "true" ]; then
+            log_info "Starting FreeSWITCH, once CallSign answers..."
+            if [ "$EUID" -eq 0 ]; then
+                systemctl restart freeswitch
+            else
+                sudo systemctl restart freeswitch
+            fi
+        fi
+
         echo ""
         log_success "CallSign is starting!"
         echo ""

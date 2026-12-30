@@ -123,6 +123,15 @@ if [ "$FREESWITCH_ESL_LISTEN_IP" != "127.0.0.1" ] && [ "$FREESWITCH_ESL_LISTEN_I
     echo "callsign-freeswitch: WARNING ESL listens on $FREESWITCH_ESL_LISTEN_IP without an inbound ACL" >&2
 fi
 
+# The address callers and phones reach, when the server's own is private.
+# Unset, whatever vars.xml says stays.
+if [ -n "${FREESWITCH_PUBLIC_IP:-}" ]; then
+    case "$FREESWITCH_PUBLIC_IP" in
+        *[!0-9a-fA-F.:]*) echo "callsign-freeswitch: WARNING FREESWITCH_PUBLIC_IP isn't an IP address; ignored" >&2 ;;
+        *) sed -i -E "s#(data=\"external_(rtp|sip)_ip=)[^\"]*\"#\1$FREESWITCH_PUBLIC_IP\"#" "$CONF/vars.xml" ;;
+    esac
+fi
+
 creds=""
 if [ -n "$FREESWITCH_API_KEY" ]; then
     creds="
