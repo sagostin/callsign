@@ -315,7 +315,7 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 
 | Method | Path | Description |
 |---|---|---|
-| CRUD | `/api/system/numbers[/:id]` | Every number on the server, the tenants' and the spare ones, each with its `trunk` and its `destination`. Filters: `tenant_id`, `status`. A `tenant_id` in POST or PUT gives the number to that tenant, and `null` takes it back; the number itself can't be changed. `by_tenant` marks one a tenant added on its own trunk; `also` names other tenants with an entry for the number, which get no calls to it |
+| CRUD | `/api/system/numbers[/:id]` | Every number on the server, the tenants' and the spare ones, each with its `trunk` and its `destination`. Filters: `tenant_id`, `status`. A `tenant_id` in POST or PUT gives the number to that tenant, and `null` takes it back; the number itself can't be changed. An `own_trunk_id` puts it on that trunk of the tenant's own, and `null` brings it back to yours; where it rings stays. Moved to another tenant without one, it's on your trunks. `by_tenant` marks a number on the tenant's own trunk; `also` names other tenants with an entry for the number, which get no calls to it |
 | POST | `/api/system/numbers/:id/assign` | Give the number to a tenant (`tenant_id`). One that had it loses it, with where it rang |
 | POST | `/api/system/numbers/:id/unassign` | Take the number back from its tenant |
 | PUT | `/api/system/tenants/:id/routing` | Among what a tenant may use: `add_numbers` lets its admins add and remove numbers on your trunks |

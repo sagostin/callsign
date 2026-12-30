@@ -105,11 +105,12 @@ After creating a trunk, run **Sofia Rescan** to activate it without restarting t
 |---|---|---|
 | Sees | Every number, with its tenant and trunk | The tenant's own numbers |
 | Numbers on the system's trunks | Adds, gives out, moves, takes back and deletes them | Chooses where they ring |
-| Numbers on the tenant's own trunks | Sees them, marked as the tenant's; can move or delete them | Adds and removes them, and chooses where they ring |
+| Numbers on the tenant's own trunks | Sees them, marked as the tenant's; can hand a number over to such a trunk, bring it back, move or delete it | Adds and removes them, and chooses where they ring |
 
 - Write numbers with + and the country code, such as `+442079460958`.
 - A number given to a tenant rings nowhere until its admin chooses where.
 - Moving a number to another tenant clears where it rang. Its texts move with it.
+- When a tenant takes a number to its own carrier, open the number and pick the tenant's trunk under **Arrives on**. It keeps ringing where it does. From then on the tenant's admins can remove it themselves; pick one of your trunks to bring it back.
 - To let a tenant add and remove numbers on your trunks itself, open it under **Tenants → Call Routing** and tick the box under **Numbers**.
 
 ### 4. Tenant Profiles

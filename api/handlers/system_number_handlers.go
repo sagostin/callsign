@@ -47,7 +47,7 @@ func (h *Handler) systemNumbers(q *gorm.DB) ([]models.SystemNumber, error) {
 	for i := range rows {
 		n := &rows[i]
 		if d := n.Destination; d != nil && d.OwnTrunkID != nil {
-			n.Trunk = names[*d.OwnTrunkID]
+			n.OwnTrunkID, n.Trunk = d.OwnTrunkID, names[*d.OwnTrunkID]
 		} else if n.GatewayID != nil {
 			n.Trunk = names[*n.GatewayID]
 		}
@@ -149,8 +149,33 @@ func (h *Handler) checkSystemNumber(n *models.SystemNumber) string {
 	return ""
 }
 
+// checkHandover is why a number can't be on this trunk of a tenant's own, ""
+// if it can.
+func (h *Handler) checkHandover(trunkID, tenantID *uint) (int, string) {
+	if trunkID == nil {
+		return 0, ""
+	}
+	if tenantID == nil {
+		return http.StatusBadRequest, "Pick the tenant whose trunk it is"
+	}
+	limit, err := models.OwnTrunkLimit(h.DB, *tenantID)
+	if err != nil {
+		return http.StatusInternalServerError, "Couldn't check the trunk"
+	}
+	if limit == 0 {
+		return http.StatusBadRequest, "This tenant isn't allowed trunks of its own. Change that under Tenants → Call Routing."
+	}
+	if code, msg := h.checkOwnTrunk(*trunkID, *tenantID); msg != "" {
+		if code == http.StatusBadRequest {
+			msg = "That trunk isn't this tenant's own"
+		}
+		return code, msg
+	}
+	return 0, ""
+}
+
 // CreateSystemNumber: POST /api/system/numbers. With a tenant_id the tenant
-// has it at once.
+// has it at once, on its own trunk with an own_trunk_id.
 func (h *Handler) CreateSystemNumber(c *fiber.Ctx) error {
 	in := models.SystemNumber{Status: models.NumberStatusAvailable}
 	if err := c.BodyParser(&in); err != nil {
@@ -176,6 +201,12 @@ func (h *Handler) CreateSystemNumber(c *fiber.Ctx) error {
 	if msg := h.checkSystemNumber(&n); msg != "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
+	if code, msg := h.checkHandover(in.OwnTrunkID, n.TenantID); msg != "" {
+		return c.Status(code).JSON(fiber.Map{"error": msg})
+	}
+	if in.OwnTrunkID != nil {
+		n.GatewayID = nil
+	}
 	if err := models.SyncNumbers(h.DB); err != nil {
 		return h.numberError(c, "SyncNumbers", err)
 	}
@@ -192,7 +223,7 @@ func (h *Handler) CreateSystemNumber(c *fiber.Ctx) error {
 		if err := tx.Create(&n).Error; err != nil {
 			return err
 		}
-		return giveNumber(tx, &n, tenantID)
+		return giveNumber(tx, &n, tenantID, in.OwnTrunkID)
 	})
 	if errors.Is(err, gorm.ErrDuplicatedKey) || models.IsTaken(err) {
 		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "That number is already on the system"})
@@ -206,11 +237,20 @@ func (h *Handler) CreateSystemNumber(c *fiber.Ctx) error {
 
 // UpdateSystemNumber: PUT /api/system/numbers/:id. Fields left out stay as
 // they are. A tenant_id gives the number to that tenant, and null takes it
-// back. The number itself doesn't change.
+// back. An own_trunk_id hands it to that trunk of the tenant's own, and null
+// brings it back to the provider's; where it rings stays. The number itself
+// doesn't change.
 func (h *Handler) UpdateSystemNumber(c *fiber.Ctx) error {
 	n, err := h.systemNumber(c)
 	if n == nil {
 		return err
+	}
+	if n.DestinationID != nil {
+		var d models.Destination
+		if err := h.DB.Select("id", "own_trunk_id").First(&d, *n.DestinationID).Error; err != nil {
+			return h.numberError(c, "UpdateSystemNumber", err)
+		}
+		n.OwnTrunkID = d.OwnTrunkID
 	}
 	was := *n
 	if err := bindRecord(c, n); err != nil {
@@ -233,6 +273,19 @@ func (h *Handler) UpdateSystemNumber(c *fiber.Ctx) error {
 	if msg := h.checkSystemNumber(n); msg != "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
+	moved := !sameID(tenantID, was.TenantID)
+	if moved && body["own_trunk_id"] == nil {
+		n.OwnTrunkID = nil // the trunk of whoever had it
+	}
+	handed := !sameID(n.OwnTrunkID, was.OwnTrunkID)
+	if moved || handed {
+		if code, msg := h.checkHandover(n.OwnTrunkID, tenantID); msg != "" {
+			return c.Status(code).JSON(fiber.Map{"error": msg})
+		}
+	}
+	if n.OwnTrunkID != nil {
+		n.GatewayID = nil
+	}
 	n.TenantID = was.TenantID
 	// What the page calls the status follows from who has the number.
 	if tenantID == nil && n.Status == models.NumberStatusAssigned {
@@ -240,28 +293,30 @@ func (h *Handler) UpdateSystemNumber(c *fiber.Ctx) error {
 	} else if tenantID != nil && n.Status == models.NumberStatusAvailable {
 		n.Status = models.NumberStatusAssigned
 	}
-	moved := (tenantID == nil) != (was.TenantID == nil) || tenantID != nil && *tenantID != *was.TenantID
 	err = h.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit("Tenant", "NumberGroup", "Destination", "MessagingNumber").Save(n).Error; err != nil {
 			return err
 		}
-		if !moved {
+		if !moved && !handed {
 			return nil
 		}
-		return giveNumber(tx, n, tenantID)
+		return giveNumber(tx, n, tenantID, n.OwnTrunkID)
 	})
 	if err != nil {
 		return h.numberError(c, "UpdateSystemNumber", err)
 	}
-	if moved {
+	if moved || handed {
 		h.reloadXML()
 	}
 	return h.sendSystemNumber(c, http.StatusOK, n.ID)
 }
 
-// giveNumber gives a number to a tenant, or to none (nil). Whoever had it
-// loses its entry: where it rang, its rules and its texting settings.
-func giveNumber(tx *gorm.DB, n *models.SystemNumber, tenantID *uint) error {
+func sameID(a, b *uint) bool { return a == b || a != nil && b != nil && *a == *b }
+
+// giveNumber gives a number to a tenant, or to none (nil), on the provider's
+// trunks or on one of the tenant's own. Whoever else had it loses its entry:
+// where it rang, its rules and its texting settings.
+func giveNumber(tx *gorm.DB, n *models.SystemNumber, tenantID, ownTrunkID *uint) error {
 	held, err := models.NumberHolders(tx, n.PhoneNumber)
 	if err != nil {
 		return err
@@ -308,13 +363,12 @@ func giveNumber(tx *gorm.DB, n *models.SystemNumber, tenantID *uint) error {
 	status := n.Status
 	set := map[string]interface{}{"tenant_id": nil, "destination_id": nil, "by_tenant": false}
 	if keep != nil {
-		// The provider gives it, so it's on the provider's trunks now.
-		if keep.OwnTrunkID != nil {
-			if err := tx.Model(keep).Update("own_trunk_id", nil).Error; err != nil {
+		if !sameID(keep.OwnTrunkID, ownTrunkID) {
+			if err := tx.Model(keep).Update("own_trunk_id", ownTrunkID).Error; err != nil {
 				return err
 			}
 		}
-		set["tenant_id"], set["destination_id"] = *tenantID, keep.ID
+		set["tenant_id"], set["destination_id"], set["by_tenant"] = *tenantID, keep.ID, ownTrunkID != nil
 		if status == models.NumberStatusAvailable {
 			status = models.NumberStatusAssigned
 		}
@@ -358,7 +412,7 @@ func (h *Handler) moveNumber(c *fiber.Ctx, tenantID *uint) error {
 	if tenantID == nil && n.TenantID == nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "No tenant has this number"})
 	}
-	if err := h.DB.Transaction(func(tx *gorm.DB) error { return giveNumber(tx, n, tenantID) }); err != nil {
+	if err := h.DB.Transaction(func(tx *gorm.DB) error { return giveNumber(tx, n, tenantID, nil) }); err != nil {
 		return h.numberError(c, "moveNumber", err)
 	}
 	h.reloadXML()
@@ -373,7 +427,7 @@ func (h *Handler) DeleteSystemNumber(c *fiber.Ctx) error {
 		return err
 	}
 	err = h.DB.Transaction(func(tx *gorm.DB) error {
-		if err := giveNumber(tx, n, nil); err != nil {
+		if err := giveNumber(tx, n, nil, nil); err != nil {
 			return err
 		}
 		return tx.Delete(n).Error
