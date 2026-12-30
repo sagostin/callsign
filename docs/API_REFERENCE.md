@@ -85,6 +85,13 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | CRUD | `/api/device-profiles[/:id]` | Tenant-level device profiles |
 | GET/POST | `/api/device-templates` | Tenant-level device templates |
 
+### Signed In
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/signed-in` | Phones and apps signed in now; `live` is false when FreeSWITCH can't be asked |
+| POST | `/api/signed-in/sign-out` | End one: `call_id` from the list, `keep_out` to also stop it signing in again (where `can_keep_out`) |
+
 ### Client Registrations
 
 | Method | Path | Description |

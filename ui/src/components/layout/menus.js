@@ -7,7 +7,7 @@ import {
   Activity, AlarmClock, Archive, AudioLines, BarChart3, BookKey, Building, Cable, ClipboardList, Clock, Container, Download,
   FileCode, GalleryVerticalEnd, Gauge, GitMerge, Globe, Hash, IdCard, Layers, LayoutDashboard, ListOrdered, MapPin,
   Megaphone, Menu, MessageCircle, MessageSquare, MonitorSmartphone, Network, Phone, PhoneCall, PhoneForwarded,
-  PhoneIncoming, PlayCircle, Printer, Search, Server, Settings, Shield, ShieldBan, SlidersHorizontal, Smartphone, Split,
+  PhoneIncoming, PlayCircle, PlugZap, Printer, Search, Server, Settings, Shield, ShieldBan, SlidersHorizontal, Smartphone, Split,
   Terminal, Users, Video, Voicemail, Volume2, Zap,
 } from 'lucide-vue-next'
 
@@ -29,6 +29,7 @@ export const TENANT_MENU = [
   ] },
   { title: 'Devices', folds: true, items: [
     { label: 'Devices', to: '/admin/devices', icon: MonitorSmartphone, also: 'phones' },
+    { label: 'Signed In', to: '/admin/signed-in', icon: PlugZap, also: 'registrations sip online softphones apps sign out' },
     { label: 'Device Profiles', to: '/admin/device-profiles', icon: Layers },
     { label: 'Device Templates', to: '/admin/devices/templates', icon: FileCode },
     { label: 'Provisioning', to: '/admin/provisioning', icon: SlidersHorizontal },

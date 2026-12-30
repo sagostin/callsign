@@ -11,7 +11,7 @@
 
 import { ref, reactive, computed } from 'vue'
 import { UserAgent, Registerer, Inviter, SessionState, RegistererState, Web } from 'sip.js'
-import { extensionPortalAPI } from './api'
+import api, { extensionPortalAPI } from './api'
 
 // Through the website, the proxy takes the encryption off and FreeSWITCH gets
 // a plain WebSocket. It leaves messages that say WSS there unanswered.
@@ -504,7 +504,15 @@ export function useSipService() {
         }
       })
 
-      await reg.register()
+      // Refused: its sign-in was ended, or its credentials changed. If the
+      // person's own sign-in has ended too, this request sends them to sign in.
+      await reg.register({ requestDelegate: { onReject: (response) => {
+        if (reg !== registerer || ![401, 403].includes(response.message.statusCode)) return
+        retire()
+        state.error = 'The phone system refused this sign-in. Sign out of the portal and in again.'
+        state.connectionState = SipState.FAILED
+        api.get('/auth/me').catch(() => {})
+      } } })
 
       console.log('[SIP] Connected and registered')
       return true
