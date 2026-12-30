@@ -21,7 +21,7 @@
         <input v-model="form.enabled" type="checkbox" />
         <span class="form-check-text">
           <span class="form-check-title">Active</span>
-          <span class="form-check-desc">Off, nobody can sign in to its pages and calls to its numbers are refused. Phones already set up can still call out.</span>
+          <span class="form-check-desc">Off, nobody can sign in to its pages, calls to its numbers are refused, and its phones can only call each other and emergency numbers. Calls already in progress go on.</span>
         </span>
       </label>
       <p class="tb-note">Its time zone, country, fallback caller ID and email server are in

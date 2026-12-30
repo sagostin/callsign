@@ -264,3 +264,39 @@ func TestShareTrunksOfGlobalRules(t *testing.T) {
 		t.Errorf("still a tenant's: %v", owned)
 	}
 }
+
+// Turned off, a tenant gets out only to emergency numbers.
+func TestTenantOffCallsOut(t *testing.T) {
+	sos := DefaultOutboundRoute{Name: "sos", DigitPrefix: "911", DigitMin: 3, DigitMax: 3}
+	nine := DefaultOutboundRoute{Name: "nine", MatchOn: MatchDialled, DigitPrefix: "9", DigitMin: 2, DigitMax: 20, StripDigits: 1}
+	short := DefaultOutboundRoute{Name: "short", DigitPrefix: "411", DigitMin: 3, DigitMax: 3}
+	world := DefaultOutboundRoute{Name: "world", DigitPrefix: "+", DigitMin: 7, DigitMax: 15}
+	db, tenant := routingDB(t, "US", sos, nine, short, world)
+	pick := func(n string) (OutboundPick, error) { return PickOutboundRoute(db, tenant.ID, n, "") }
+	for _, n := range []string{"+14155550100", "411"} {
+		if _, err := pick(n); err != nil {
+			t.Errorf("%s while on: %v", n, err)
+		}
+	}
+	db.Model(&tenant).Update("enabled", false)
+	for _, n := range []string{"+14155550100", "4155550100", "411", "94155550100"} {
+		p, err := pick(n)
+		if !errors.Is(err, ErrTenantOff) || !errors.Is(err, ErrNumberBarred) || len(p.Gateways) > 0 {
+			t.Errorf("%s while off: %v %v", n, err, p.Gateways)
+		}
+		if p.Refusal(err) == "" {
+			t.Errorf("%s: no reason given", n)
+		}
+	}
+	for _, n := range []string{"911", "9911"} {
+		if p, err := pick(n); err != nil || !p.Emergency || p.Sent != "911" {
+			t.Errorf("%s while off: %v, sent %q", n, err, p.Sent)
+		}
+	}
+	if _, err := pick("1002"); !errors.Is(err, ErrNoRoute) {
+		t.Errorf("an extension: %v", err) // left to the rest of the dialplan
+	}
+	if _, err := PickOutboundRoute(db, tenant.ID+1, "+14155550100", ""); err != nil {
+		t.Errorf("another tenant: %v", err)
+	}
+}

@@ -384,7 +384,18 @@ var sendableRE = regexp.MustCompile(`^[+0-9A-Za-z*#._-]+$`)
 // PickRule decides how a call leaves: the first rule that matches it, or
 // why it may not. The first match is the only one tried, so a call that its
 // class refuses doesn't reach the trunk of a later, more general rule.
+//
+// A tenant that is turned off gets out only to emergency numbers, behind a
+// prefix or not. Its calls inside go on.
 func PickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, call RouteCall) (OutboundPick, error) {
+	pick, err := pickRule(db, tenantID, country, rules, call)
+	if (err == nil && pick.Inside == nil || errors.Is(err, ErrNumberBarred)) && !pick.Emergency && TenantOff(db, tenantID) {
+		return OutboundPick{Country: country, Number: pick.Number, Translated: pick.Translated, Called: pick.Called}, ErrTenantOff
+	}
+	return pick, err
+}
+
+func pickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, call RouteCall) (OutboundPick, error) {
 	pick := OutboundPick{Country: country, Emergency: IsEmergencyNumber(call.Number)}
 	pick.Number = country.ToE164(call.Number)
 	pick.Translated = pick.Number != call.Number
@@ -418,7 +429,7 @@ func PickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, 
 		// No rule of a tenant's stops 9911, where a later one makes it 911.
 		for i := range rules {
 			if &rules[i] == rule {
-				if p, err := PickRule(db, tenantID, country, rules[i+1:], call); EmergencyBehindPrefix(err) {
+				if p, err := pickRule(db, tenantID, country, rules[i+1:], call); EmergencyBehindPrefix(err) {
 					return p, err
 				}
 			}

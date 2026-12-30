@@ -146,6 +146,8 @@ func (pick *OutboundPick) CodeText() string {
 // Refusal says why a call may not go out, "" if err isn't a refusal.
 func (pick *OutboundPick) Refusal(err error) string {
 	switch {
+	case errors.Is(err, ErrTenantOff):
+		return "The tenant is turned off, so only emergency calls go out"
 	case errors.Is(err, ErrNumberBlocked):
 		return "Stopped by call block " + pick.Block.Label()
 	case errors.Is(err, ErrRuleRefuses):

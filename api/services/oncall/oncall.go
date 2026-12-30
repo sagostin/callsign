@@ -339,6 +339,8 @@ var (
 func PickRoute(db *gorm.DB, tenantID uint, number string) (models.OutboundPick, error) {
 	pick, err := models.PickOutboundRoute(db, tenantID, number, models.TollNoInternational)
 	switch {
+	case errors.Is(err, models.ErrTenantOff):
+		return pick, errors.New("the tenant is turned off")
 	case errors.Is(err, models.ErrNumberBlocked):
 		return pick, errors.New("a call block stops calls to this number")
 	case errors.Is(err, models.ErrNeedsCode), errors.Is(err, models.ErrNoCodes):

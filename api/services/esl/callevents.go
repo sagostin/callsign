@@ -155,11 +155,10 @@ type callTracker struct {
 	// the transferrer's leg. The second call can end before the first one
 	// reports the transfer.
 	consults map[string]consult
-	domains  map[string]uint // tenant ids by domain, for the tracker's life
 }
 
 func newCallTracker(db *gorm.DB) *callTracker {
-	t := &callTracker{db: db, in: make(chan legEvent, 2048), calls: map[string]*trackedCall{}, legs: map[string]string{}, consults: map[string]consult{}, domains: map[string]uint{}}
+	t := &callTracker{db: db, in: make(chan legEvent, 2048), calls: map[string]*trackedCall{}, legs: map[string]string{}, consults: map[string]consult{}}
 	t.publish = func(tenantID uint, typ string, data interface{}, opt events.Options) {
 		events.Publish(db, tenantID, typ, data, opt)
 	}
@@ -265,7 +264,8 @@ func (t *callTracker) handle(e legEvent) {
 	}
 }
 
-// tenantOf finds the tenant a channel event belongs to.
+// tenantOf finds the tenant a channel event belongs to. It is looked up for
+// each call: a domain can move to another tenant.
 func (t *callTracker) tenantOf(e legEvent) uint {
 	if e.TenantID != 0 {
 		return e.TenantID
@@ -274,14 +274,10 @@ func (t *callTracker) tenantOf(e legEvent) uint {
 	if d == "" {
 		return 0
 	}
-	if id, ok := t.domains[d]; ok {
-		return id
-	}
 	var tenant models.Tenant
 	if t.db.Select("id").Where("LOWER(domain) = ?", d).First(&tenant).Error != nil {
 		return 0
 	}
-	t.domains[d] = tenant.ID
 	return tenant.ID
 }
 

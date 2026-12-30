@@ -336,6 +336,10 @@ func (s *Service) bridgeOut(conn *esl.Call, ev *eventsocket.Event) {
 		models.LogCallStep(db, tenant.ID, callUUID, models.StepBlocked, "Stopped by call block", p.Block.Label())
 		conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)
 		return
+	case errors.Is(err, models.ErrTenantOff):
+		models.LogCallStep(db, tenant.ID, callUUID, models.StepBlocked, "The tenant is turned off", "only emergency calls go out")
+		conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)
+		return
 	case errors.Is(err, models.ErrNumberBarred):
 		models.LogCallStep(db, tenant.ID, callUUID, models.StepBlocked, "Not allowed to call "+p.Number, "the fax line's call permissions")
 		conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)

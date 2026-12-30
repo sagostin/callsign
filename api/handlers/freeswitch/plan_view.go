@@ -463,7 +463,9 @@ func (v *planView) step(kind string, id uint, e *planwalk.Extension) planStep {
 		s.ID = number()
 		s.Name = v.blockName(s.ID)
 	case planPermission:
-		if e.Name == "call_class_guard_outbound" {
+		if e.Name == "tenant_off_guard" {
+			s.Name, s.Match = "Tenant turned off", "Outside numbers. Emergency calls still go out"
+		} else if e.Name == "call_class_guard_outbound" {
 			s.Name, s.Match = "Outside calls turned off", "Outside numbers, from extensions that may not call out"
 		} else {
 			s.Name, s.Match = "International calls not allowed", "Numbers in other countries, from extensions that may not call them"
@@ -1070,6 +1072,8 @@ func (v *planView) endText(end planwalk.End, e *planwalk.Extension, does, refusa
 			return refusal
 		case strings.HasPrefix(end.Data, "404"):
 			return "Nothing has this number, so the caller gets “not found”"
+		case e.Name == "tenant_off_guard":
+			return "The tenant is turned off, so only emergency calls go out"
 		case strings.HasPrefix(e.Name, "call_class_guard_outbound"):
 			return "The extension isn't allowed outside calls"
 		case strings.HasPrefix(e.Name, "call_class_guard_international"):
