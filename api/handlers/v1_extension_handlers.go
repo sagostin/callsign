@@ -525,7 +525,10 @@ func (h *Handler) V1ResetExtension(c *fiber.Ctx) error {
 	}
 	state := map[string]interface{}{}
 	if b.ClearDND && ext.DoNotDisturb {
-		state["do_not_disturb"] = false
+		off := *ext
+		off.DoNotDisturb = false
+		off.DNDSetElsewhere(true)
+		state["do_not_disturb"], state["user_status"] = false, off.UserStatus
 		changed = append(changed, "do_not_disturb")
 	}
 	if b.ClearForward && (ext.ForwardAllEnabled || ext.ForwardBusyEnabled != nil || ext.ForwardNoAnswerEnabled != nil ||

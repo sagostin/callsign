@@ -37,15 +37,6 @@
                 <span class="avatar-initials">{{ userInitials }}</span>
               </div>
             </div>
-            <div class="profile-status">
-              <span class="status-label">Status:</span>
-              <select v-model="profile.status" class="status-select">
-                <option value="available">🟢 Available</option>
-                <option value="away">🟡 Away</option>
-                <option value="dnd">🔴 Do Not Disturb</option>
-                <option value="invisible">⚫ Invisible</option>
-              </select>
-            </div>
           </div>
 
           <div class="form-grid">
@@ -81,7 +72,7 @@
         <div v-else-if="activeSection === 'call-handling'" class="section">
           <h3>Call Handling</h3>
           <p class="setting-desc ch-intro">What happens when someone calls you. Read each part from the top: the first row that's for the call takes it. If it runs out of steps, the part for how the call went is next.</p>
-          <CallHandling ref="handling" mine :api="portalCallHandlingAPI" owner-id="me" />
+          <CallHandling ref="handling" mine :api="portalCallHandlingAPI" owner-id="me" @changed="refreshMyStatus" />
           <TryCall class="try-call" mine :api="portalCallHandlingAPI" owner-id="me" :list="handling?.list" :row-title="(row) => handling?.rowTitle(row) || ''" />
         </div>
 
@@ -150,9 +141,10 @@
 
 <script setup>
 import { moduleOptionVisible } from '@/services/modules'
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, onMounted, inject, watch } from 'vue'
 import { User as UserIcon, Phone as PhoneIcon, Voicemail as VoicemailIcon, Shield as ShieldIcon } from 'lucide-vue-next'
 import { extensionPortalAPI, portalCallHandlingAPI } from '../../services/api'
+import { myStatus, refreshMyStatus } from '@/services/myStatus'
 import CallHandling from '@/components/calls/CallHandling.vue'
 import TryCall from '@/components/calls/TryCall.vue'
 import SignedInSessions from '@/components/account/SignedInSessions.vue'
@@ -181,8 +173,7 @@ const profile = ref({
   lastName: '',
   email: '',
   callerIdName: '',
-  extension: '',
-  status: 'available'
+  extension: ''
 })
 
 const userInitials = computed(() => {
@@ -192,6 +183,8 @@ const userInitials = computed(() => {
 })
 
 const handling = ref(null)
+// The status picker turns do not disturb on and off too.
+watch(() => myStatus.state === 'dnd', () => handling.value?.load())
 const pin = ref('') // the new one; the stored one isn't sent here
 
 // Password change
@@ -217,7 +210,6 @@ const loadSettings = async () => {
     profile.value.firstName = prof.first_name || ''
     profile.value.lastName = prof.last_name || ''
     profile.value.email = prof.email || ''
-    profile.value.status = 'available'
 
     // Call settings
     const cs = data.call_settings || {}
@@ -343,10 +335,6 @@ const changePassword = async () => {
 .avatar-preview { width: 80px; height: 80px; border-radius: 50%; background: linear-gradient(135deg, var(--primary-color), #818cf8); display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .avatar-preview img { width: 100%; height: 100%; object-fit: cover; }
 .avatar-initials { color: white; font-size: 28px; font-weight: 700; }
-
-.profile-status { display: flex; align-items: center; gap: 8px; }
-.status-label { font-size: 12px; color: var(--text-muted); }
-.status-select { padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 13px; }
 
 /* Form Grid */
 .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
@@ -585,14 +573,6 @@ const changePassword = async () => {
   
   .avatar-initials {
     font-size: 18px;
-  }
-  
-  .profile-status {
-    width: 100%;
-  }
-  
-  .status-select {
-    flex: 1;
   }
   
   .form-group label {

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"callsign/models"
@@ -17,9 +18,13 @@ func TestPortalDirectory(t *testing.T) {
 		api.Post("/auth/extension/login", h.ExtensionLogin)
 	}, func(h *Handler, p fiber.Router) {
 		p.Get("/extension/portal/directory", h.GetExtensionDirectory)
+		p.Get("/extension/portal/directory/status", h.GetDirectoryStatus)
+		p.Get("/extension/portal/status", h.GetPortalStatus)
+		p.Put("/extension/portal/status", h.SetPortalStatus)
+		p.Put("/extension/portal/status/saved", h.SavePortalStatuses)
 	})
 	if err := h.DB.AutoMigrate(&models.ClientRegistration{}, &models.ModuleState{}, &models.TenantProfile{},
-		&models.RingGroup{}, &models.Queue{}); err != nil {
+		&models.RingGroup{}, &models.Queue{}, &models.Device{}, &models.DeviceLine{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range []models.Extension{
@@ -48,7 +53,8 @@ func TestPortalDirectory(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("sign in: %d %v", code, out)
 	}
-	code, out = call(t, app, "GET", "/api/extension/portal/directory", out["token"].(string), "")
+	signedIn := out["token"].(string)
+	code, out = call(t, app, "GET", "/api/extension/portal/directory", signedIn, "")
 	if code != 200 {
 		t.Fatalf("directory: %d %v", code, out)
 	}
@@ -69,5 +75,41 @@ func TestPortalDirectory(t *testing.T) {
 	}
 	if len(got.Resources) != 1 || got.Resources[0]["name"] != "Front desk" || got.Resources[0]["type"] != "Ring Group" {
 		t.Fatalf("resources: %s", raw)
+	}
+
+	// Statuses: one's own, and those of the people in the directory.
+	h.DB.Model(&models.Extension{}).Where("extension = ?", "1002").Updates(map[string]any{"user_status": "away", "status_note": "Lunch"})
+	h.DB.Model(&models.Extension{}).Where("extension IN ?", []string{"1004", "1005"}).Updates(map[string]any{"user_status": "away", "status_note": "SECRET"})
+	do := func(method, path, body string, want int) string {
+		t.Helper()
+		st, b := call(t, app, method, "/api/extension/portal"+path, signedIn, body)
+		raw, _ := json.Marshal(b["data"])
+		if st != want {
+			t.Errorf("%s %s %s: %d %v", method, path, body, st, b)
+		}
+		return string(raw)
+	}
+	if got := do("GET", "/directory/status", "", 200); got != `{"1002":{"note":"Lunch","presence":"away"}}` {
+		t.Errorf("colleagues: %s", got)
+	}
+	if got := do("PUT", "/status", `{"state":"dnd","note":"In surgery"}`, 200); got != `{"note":"In surgery","saved":[],"state":"dnd","until":null}` {
+		t.Errorf("own: %s", got)
+	}
+	do("PUT", "/status/saved", `{"saved":[{"state":"dnd","note":"In surgery"}]}`, 200)
+	do("PUT", "/status/saved", `{"saved":[{"state":"dnd","note":""}]}`, 400)
+	do("PUT", "/status", `{"state":"asleep"}`, 400)
+	do("PUT", "/status", `{"state":"busy","note":"Quarter end","after":"1h"}`, 200)
+	if got := do("PUT", "/status", `{"state":"busy","note":"Month end","after":"keep"}`, 200); strings.Contains(got, `"until":null`) {
+		t.Errorf("the end was lost: %s", got)
+	}
+	do("PUT", "/status", `{"state":"dnd","note":"In surgery"}`, 200)
+	do("PUT", "/status", `{"state":"away","after":"never"}`, 400)
+	if got := do("GET", "/status", "", 200); got != `{"note":"In surgery","saved":[{"note":"In surgery","state":"dnd"}],"state":"dnd","until":null}` {
+		t.Errorf("own, again: %s", got)
+	}
+	var me models.Extension
+	h.DB.Where("extension = ?", "1001").First(&me)
+	if !me.DoNotDisturb || me.WebPassword == "" {
+		t.Error("do not disturb isn't on, or something else was lost")
 	}
 }

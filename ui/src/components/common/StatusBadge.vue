@@ -48,6 +48,8 @@ const statusMap = {
   'busy': { label: 'Busy', type: 'warning' },
   'onhold': { label: 'On hold', type: 'warning' },
   'dnd': { label: 'DND', type: 'warning' },
+  'away': { label: 'Away', type: 'warning' },
+  'engaged': { label: 'Busy', type: 'warning' },
   'running': { label: 'Running', type: 'warning' },
   'scheduled': { label: 'Scheduled', type: 'warning' },
   'paused': { label: 'Paused', type: 'neutral' },

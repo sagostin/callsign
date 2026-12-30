@@ -191,7 +191,11 @@ func handleDND(ctx *ExecutionContext) {
 		return
 	}
 	enable := setMode(ctx.Params["mode"], ext.DoNotDisturb)
-	ctx.DB.Model(&models.Extension{}).Where("id = ?", ext.ID).Update("do_not_disturb", enable)
+	was := ext.DoNotDisturb
+	ext.DoNotDisturb = enable
+	ext.DNDSetElsewhere(was)
+	ctx.DB.Model(&models.Extension{}).Where("id = ?", ext.ID).
+		Updates(map[string]interface{}{"do_not_disturb": enable, "user_status": ext.UserStatus})
 
 	if enable {
 		models.UpdatePresence(ctx.DB, ctx.TenantID, ext.Extension, models.PresenceDND)

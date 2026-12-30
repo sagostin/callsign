@@ -35,7 +35,7 @@
       </select>
       <select v-model="filterStatus" class="filter-select">
         <option value="">All Statuses</option>
-        <option v-for="s in ['Available', 'On a call', 'Ringing', 'On hold', 'Do not disturb']" :key="s" :value="s">{{ s }}</option>
+        <option v-for="s in ['Available', 'On a call', 'Ringing', 'On hold', 'Busy', 'Away', 'Do not disturb']" :key="s" :value="s">{{ s }}</option>
         <option value="none">Nothing signed in</option>
       </select>
       <button class="btn btn-secondary" @click="$router.push('/admin/extension-profiles')">
@@ -75,6 +75,7 @@
       
       <template #status="{ row }">
         <StatusBadge v-if="row.presence" :status="row.presence.label" :type="row.presence.type" />
+        <span v-if="row.note" class="status-note">{{ row.note }}</span>
       </template>
       
       <template #reach="{ row }">
@@ -183,6 +184,7 @@ const rows = computed(() => extensions.value.map(e => {
     ...e,
     presence,
     status: presence?.label || '',
+    note: s?.note || '',
     reach: [...(s?.apps || []), ...(s?.phones || [])],
     lastCall: formatLastCall(lastCalls.value[e.id])
   }
@@ -406,4 +408,5 @@ onUnmounted(() => clearInterval(statusTimer))
     width: 100%;
   }
 }
+.status-note { display: block; margin-top: 2px; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
 </style>

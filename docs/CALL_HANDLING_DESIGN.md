@@ -141,8 +141,12 @@ Each is one pull request and works alone.
 
 - **A greeting per voicemail step** (`models/call_greeting.go`): the mailbox's usual one, the standard one, a recording from Audio → Recordings (the provider's shared ones too) or one the extension's user made in the portal. A profile's rules can't use a user's own. The step names the row, not the file, so a recording that's made again keeps playing. A greeting in use can't be deleted. If its file has gone anyway, callers hear the mailbox's usual greeting.
 - **Contacts** (`models/call_people.go`): whether the caller is in the tenant's shared contacts, the extension's own from the portal, or either. Numbers are compared in international format for the tenant's country, however they were typed. A withheld number is nobody's contact. Archived contacts don't count.
-- **Availability** of the extension itself or a colleague: free, not free, on a call, not signed in, or on do not disturb. Free means signed in, not on a call, and no do not disturb. The switch is asked when the rule is reached, once per point of the call (`services/esl/line_state.go`). If it doesn't answer, no availability condition matches, except where do not disturb decides it.
-- **What a person types as their status isn't used:** nothing stores one that they keep up themselves.
+- **Availability** of the extension itself or a colleague: free, not free, on a call, not signed in, on do not disturb, or marked as away or busy. Free means signed in, not on a call, and with the status available. The switch is asked when the rule is reached, once per point of the call (`services/esl/line_state.go`). If it doesn't answer, no availability condition matches, except where their status decides it.
+- **A person's status** (`models/user_status.go`) is available, busy, away or do not disturb, picked at the top of the portal, with a note of their own and a time it ends.
+  - Do not disturb is the extension's real setting, the same as the checkbox and the star code. When a picked one ends, a do not disturb turned on another way stays. Busy and away only tell people: phones still ring unless a rule says otherwise.
+  - People can save up to 12 statuses with their notes to pick again. Nobody else sees that list.
+  - Colleagues see the status and note in the softphone, the transfer window and the directory. Administrators see them under Extensions and on the operator panel. Someone left out of the directory isn't shown to colleagues.
+  - Rules go by the status, not the note.
 - **In the portal** a user can't pick someone who is left out of the directory.
 - **"Try a call"** takes the extension's own state from "Your phones" and asks the switch about colleagues.
 - **Tenant import** moves greetings to the new ids. A shared recording belongs to the old server, so that step goes back to the mailbox's usual greeting.

@@ -12,7 +12,7 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 - **Speech and AI:** speech and language model profiles, voicemail and call recording transcripts, summaries, greetings that speak, live transcription with captions in the operator panel.
 - **Integrations:** API keys and `/api/v1`, connectors, an event outbox with push and pull subscriptions, live call events (started, ringing, answered, held, resumed, transferred, ended), transfer and record codes pressed during a call, feature codes that call connectors, click-to-call, scheduled wake-up and reminder calls.
 - **Sign-in:** sessions that can be ended, limits on guessing, two-step sign-in, single sign-on with OpenID Connect, SSO-only with emergency access admins.
-- **Portal:** user sign-in with the full address, the web softphone (hold, transfer, decline), personal contacts, a directory, call history.
+- **Portal:** user sign-in with the full address, the web softphone (hold, transfer, decline), personal contacts, a directory, own statuses with notes that colleagues see, call history.
 - **Devices:** tenant-safe device actions, phone status, a Lines & Keys editor, per-tenant provisioning secrets.
 - **Operations:** nightly encrypted backups, off-site copies, a checked restore, per-tenant export and import; call quality reports.
 

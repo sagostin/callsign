@@ -73,6 +73,7 @@
             placeholder="Number or extension"
             @keyup.enter="makeCall"
           >
+          <div v-if="callState === 'idle' && dialled" class="dialled"><span>{{ dialled.name }}</span><ColleagueStatus :ext="dialled.ext" /></div>
         </div>
         
         <!-- Keypad: for dialling, and on a call only when asked for (so the
@@ -164,11 +165,32 @@
       <!-- Recent Calls -->
       <div class="recent-calls">
         <div class="recent-header">
-          <h3>Recent Calls</h3>
-          <button class="btn-link" @click="$router.push('/history')">View All</button>
+          <div class="side-tabs">
+            <button type="button" :aria-pressed="side === 'recent'" @click="side = 'recent'">Recent</button>
+            <button type="button" :aria-pressed="side === 'colleagues'" @click="side = 'colleagues'">Colleagues</button>
+          </div>
+          <button class="btn-link" @click="$router.push(side === 'recent' ? '/history' : '/contacts')">View All</button>
         </div>
-        <p v-if="!recentCalls.length" class="no-calls">No calls yet.</p>
-        <div class="call-list">
+
+        <template v-if="side === 'colleagues'">
+          <input v-if="people.length > 6" v-model="find" type="search" class="find" placeholder="Search colleagues" aria-label="Search colleagues">
+          <p v-if="!shownPeople.length" class="no-calls">{{ find ? `No one matches "${find}".` : 'No one is in the company directory yet.' }}</p>
+          <div class="call-list people">
+            <div class="call-item" v-for="p in shownPeople" :key="p.ext" @click="number = p.ext">
+              <div class="call-details">
+                <span class="caller">{{ p.name }}</span>
+                <span class="meta">Ext. {{ p.ext }}</span>
+                <ColleagueStatus :ext="p.ext" />
+              </div>
+              <button :aria-label="`Call ${p.name}`" class="call-back-btn" @click.stop="dialNumber(p.ext)">
+                <PhoneIcon class="icon-xs" />
+              </button>
+            </div>
+          </div>
+        </template>
+
+        <p v-if="side === 'recent' && !recentCalls.length" class="no-calls">No calls yet.</p>
+        <div v-if="side === 'recent'" class="call-list">
           <div class="call-item" v-for="call in recentCalls" :key="call.id" @click="dialRecent(call)">
             <div class="call-icon" :class="call.type">
               <PhoneMissedIcon v-if="call.type === 'missed'" class="icon-sm" />
@@ -209,7 +231,7 @@
           </div>
           <div class="quick-transfer">
             <span class="quick-label">Quick:</span>
-            <button class="quick-btn" v-for="qt in quickTransferTargets" :key="qt.ext" @click="transferTarget = qt.ext">{{ qt.name }}</button>
+            <button class="quick-btn" v-for="qt in quickTransferTargets" :key="qt.ext" @click="transferTarget = qt.ext">{{ qt.name }} <ColleagueStatus :ext="qt.ext" /></button>
             <button class="quick-btn" @click="transferTarget = '*98'">Voicemail</button>
           </div>
         </div>
@@ -241,6 +263,8 @@ import {
 } from 'lucide-vue-next'
 import { extensionPortalAPI, devicesAPI, liveAPI } from '../../services/api'
 import { useSipService, SipState, CallState, AudioMode } from '../../services/sipService'
+import ColleagueStatus from '@/components/portal/ColleagueStatus.vue'
+import { watchColleagues } from '@/services/myStatus'
 import { useAuth } from '@/services/auth'
 import { useModules } from '@/services/modules'
 import { useRoute, useRouter } from 'vue-router'
@@ -259,7 +283,18 @@ const remoteAudioRef = ref(null)
 
 const showDeviceMenu = ref(false)
 const deviceHasActiveCall = ref(false)
-const quickTransferTargets = ref([])
+
+// Colleagues in the company directory, and how they are now
+const people = ref([])
+const side = ref('recent')
+const find = ref('')
+const shownPeople = computed(() => {
+  const q = find.value.trim().toLowerCase()
+  return people.value.filter((p) => !q || p.name.toLowerCase().includes(q) || p.ext.includes(q))
+})
+const dialled = computed(() => people.value.find((p) => p.ext === number.value.trim()))
+const quickTransferTargets = computed(() => people.value.slice(0, 5))
+watchColleagues()
 
 const userDevices = ref([])
 
@@ -648,10 +683,10 @@ onMounted(async () => {
 
   fetchRecentCalls()
 
-  // Load quick transfer targets from company directory
+  // Colleagues, for their status and quick transfers
   try {
     const dirRes = await extensionPortalAPI.getDirectory()
-    quickTransferTargets.value = (dirRes.data?.extensions || []).slice(0, 5).map(e => ({
+    people.value = (dirRes.data?.extensions || []).map(e => ({
       name: e.name,
       ext: e.extension
     }))
@@ -922,7 +957,14 @@ onUnmounted(() => {
 }
 
 .recent-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-.recent-header h3 { font-size: 16px; font-weight: 600; margin: 0; }
+
+.side-tabs { display: flex; gap: 16px; }
+.side-tabs button { padding: 0 0 4px; background: none; border: none; border-bottom: 2px solid transparent; font: inherit; font-size: 15px; font-weight: 600; color: var(--text-muted); cursor: pointer; }
+.side-tabs button[aria-pressed="true"] { color: var(--text-primary); border-bottom-color: var(--primary-color); }
+.find { width: 100%; margin-bottom: 12px; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font: inherit; font-size: 13px; }
+.people { max-height: 480px; overflow-y: auto; }
+.people .call-details { min-width: 0; }
+.dialled { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 10px; margin-top: 4px; font-size: 12px; }
 
 .call-list { display: flex; flex-direction: column; gap: 8px; }
 

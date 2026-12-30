@@ -20,8 +20,9 @@ const lastCallWindow = 90 * 24 * time.Hour
 // phones, signed in or not.
 type extensionStatus struct {
 	Presence models.PresenceState `json:"presence"`
-	Apps     []extensionEndpoint  `json:"apps"`   // signed in now
-	Phones   []extensionEndpoint  `json:"phones"` // every phone with a line for it
+	Note     string               `json:"note,omitempty"` // its user's own, with their status
+	Apps     []extensionEndpoint  `json:"apps"`           // signed in now
+	Phones   []extensionEndpoint  `json:"phones"`         // every phone with a line for it
 	LastCall *time.Time           `json:"last_call_at,omitempty"`
 }
 
@@ -49,7 +50,7 @@ func (h *Handler) ListExtensionStatus(c *fiber.Ctx) error {
 	}
 	out := make(map[uint]*extensionStatus, len(panel))
 	for _, e := range panel {
-		out[e.ID] = &extensionStatus{Presence: e.Presence, Apps: []extensionEndpoint{}, Phones: []extensionEndpoint{}}
+		out[e.ID] = &extensionStatus{Presence: e.Presence, Note: e.StatusNote, Apps: []extensionEndpoint{}, Phones: []extensionEndpoint{}}
 	}
 	var regs map[string][]liveRegistration
 	if live {

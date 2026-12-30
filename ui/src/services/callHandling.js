@@ -99,6 +99,7 @@ export const CONDITIONS = [
   { type: 'availability', label: 'Availability', ops: [
     { value: 'free', label: 'is free' }, { value: 'not_free', label: "isn't free" }, { value: 'on_call', label: 'is on a call' },
     { value: 'offline', label: "isn't signed in" }, { value: 'dnd', label: 'is on do not disturb' },
+    { value: 'away', label: 'is marked as away' }, { value: 'busy', label: 'is marked as busy' },
   ] },
   { type: 'called_number', label: 'Number they called', ops: YES_NO('is', "isn't") },
   { type: 'time_condition', label: 'Time condition', ops: YES_NO('during', 'outside') },

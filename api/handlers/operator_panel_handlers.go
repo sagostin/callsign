@@ -28,7 +28,11 @@ type panelExtension struct {
 	CallerID  string               `json:"caller_id"`
 	Enabled   bool                 `json:"enabled"`
 	Presence  models.PresenceState `json:"presence"`
-	Call      *panelCall           `json:"call,omitempty"`
+	// Status and StatusNote are what its user set in the portal, signed in
+	// or not.
+	Status     string     `json:"status"`
+	StatusNote string     `json:"status_note,omitempty"`
+	Call       *panelCall `json:"call,omitempty"`
 }
 
 // panelCall is a call as a person sees it: its legs are one call. UUID is
@@ -266,7 +270,7 @@ func operatorPanel(extensions []models.Extension, users map[string][]uint, regs 
 	out := make([]panelExtension, len(extensions))
 	for i, e := range extensions {
 		p := panelExtension{ID: e.ID, Extension: e.Extension, Name: e.EffectiveCallerIDName,
-			CallerID: e.EffectiveCallerIDNumber, Enabled: e.Enabled}
+			CallerID: e.EffectiveCallerIDNumber, Enabled: e.Enabled, Status: e.StatusNow(), StatusNote: e.StatusNote}
 		u := inUse[e.ID]
 		switch {
 		case !live:
@@ -277,6 +281,8 @@ func operatorPanel(extensions []models.Extension, users map[string][]uint, regs 
 			p.Presence = models.PresenceOffline
 		case e.DoNotDisturb:
 			p.Presence = models.PresenceDND
+		case p.Status != models.StatusAvailable:
+			p.Presence = models.StatusPresence(p.Status)
 		default:
 			p.Presence = models.PresenceAvailable
 		}

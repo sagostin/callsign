@@ -68,46 +68,7 @@
     <main class="main-content">
       <header class="user-header">
         
-        <!-- STATUS SELECTOR -->
-        <div class="status-container" @click.stop="toggleStatusMenu">
-             <button type="button" class="status-pill" :class="currentStatus" :aria-expanded="showStatusMenu" :aria-label="`Your status: ${statusLabel}`">
-                <span class="status-dot"></span>
-                <span class="status-text">{{ statusLabel }}</span>
-                <ChevronDown class="icon-xs chevron" />
-             </button>
-             
-             <div v-if="showStatusMenu" class="dropdown-menu status-menu">
-                 <div class="menu-section-header">Set Status</div>
-                 <button type="button" class="menu-item" @click="setStatus('available')" :class="{ active: currentStatus === 'available' }">
-                     <span class="dot available"></span> Available
-                     <CheckIcon v-if="currentStatus === 'available'" class="check-icon" />
-                 </button>
-                 <button type="button" class="menu-item" @click="setStatus('away')" :class="{ active: currentStatus === 'away' }">
-                     <span class="dot away"></span> Away
-                     <CheckIcon v-if="currentStatus === 'away'" class="check-icon" />
-                 </button>
-                 <button type="button" class="menu-item" @click="setStatus('dnd')" :class="{ active: currentStatus === 'dnd' }">
-                     <span class="dot dnd"></span> Do Not Disturb
-                     <CheckIcon v-if="currentStatus === 'dnd'" class="check-icon" />
-                 </button>
-                 <div class="menu-divider"></div>
-                 <div class="menu-section-header">Custom Status</div>
-                 <div class="custom-status-input">
-                   <input v-model="customStatusText" aria-label="Custom status" placeholder="What's your status?" @keyup.enter="setCustomStatus">
-                   <button class="custom-status-btn" @click="setCustomStatus" :disabled="!customStatusText">Set</button>
-                 </div>
-                 <div class="preset-statuses">
-                   <button class="preset-btn" @click="setPresetStatus('In a meeting')">🗓️ In a meeting</button>
-                   <button class="preset-btn" @click="setPresetStatus('On a call')">📞 On a call</button>
-                   <button class="preset-btn" @click="setPresetStatus('Be right back')">⏰ Be right back</button>
-                   <button class="preset-btn" @click="setPresetStatus('Out sick')">🤒 Out sick</button>
-                   <button class="preset-btn" @click="setPresetStatus('Working remotely')">🏠 Working remotely</button>
-                 </div>
-                 <div v-if="currentStatus === 'custom'" class="clear-status">
-                   <button class="btn-link" @click="clearCustomStatus">Clear custom status</button>
-                 </div>
-             </div>
-        </div>
+        <StatusPicker v-model:open="showStatusMenu" />
 
         <!-- QUEUE LOGIN DROPDOWN -->
         <div class="queue-login-container" @click.stop="toggleQueueMenu">
@@ -151,16 +112,17 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from '../services/auth'
 import { queuesAPI, messagingAPI } from '../services/api'
 import { useModules } from '../services/modules'
+import StatusPicker from '../components/portal/StatusPicker.vue'
 import { unread, watchUnread, badgeText } from '../services/unread'
 import { 
   Phone, MessageSquare, Users, UsersRound, Clock, Headphones,
   ChevronDown, Voicemail, User, Settings as SettingsIcon, LogOut, Printer, 
-  Mic as MicIcon, Check as CheckIcon
+  Mic as MicIcon
 } from 'lucide-vue-next'
 
 const router = useRouter()
@@ -172,47 +134,9 @@ const withUnread = (label, n) => (n ? `${label}, ${n} unread` : label)
 
 // --- STATUS LOGIC ---
 const showStatusMenu = ref(false)
-const currentStatus = ref('available') // available, away, dnd, custom
-const customStatusText = ref('')
-
-const statusLabel = computed(() => {
-    switch(currentStatus.value) {
-        case 'available': return 'Available'
-        case 'away': return 'Away'
-        case 'dnd': return 'Do Not Disturb'
-        case 'custom': return customStatusText.value || 'Custom Status'
-        default: return 'Available'
-    }
+watch(showStatusMenu, (open) => {
+    if (open) showProfileMenu.value = showQueueMenu.value = false
 })
-
-const toggleStatusMenu = () => {
-    showStatusMenu.value = !showStatusMenu.value
-    showProfileMenu.value = false
-    showQueueMenu.value = false
-}
-
-const setStatus = (status) => {
-    currentStatus.value = status
-    showStatusMenu.value = false
-}
-
-const setPresetStatus = (text) => {
-    customStatusText.value = text
-    currentStatus.value = 'custom'
-    showStatusMenu.value = false
-}
-
-const setCustomStatus = () => {
-    if (customStatusText.value) {
-        currentStatus.value = 'custom'
-        showStatusMenu.value = false
-    }
-}
-
-const clearCustomStatus = () => {
-    customStatusText.value = ''
-    currentStatus.value = 'available'
-}
 
 // --- PROFILE LOGIC ---
 const showProfileMenu = ref(false)
@@ -353,51 +277,6 @@ const closeDropdowns = () => {
   display: flex; align-items: center; justify-content: space-between; padding: 0 24px;
 }
 
-/* STATUS SELECTOR */
-.status-container { position: relative; }
-
-.status-pill {
-  display: flex; align-items: center; gap: 8px; padding: 8px 14px;
-  border-radius: 99px; background: white; border: 1px solid var(--border-color);
-  font-size: 13px; font-weight: 500; cursor: pointer; transition: all 0.2s;
-}
-.status-pill:hover { background: var(--bg-app); border-color: var(--primary-color); }
-
-.status-dot { width: 8px; height: 8px; border-radius: 50%; }
-.status-pill.available .status-dot { background: #22c55e; }
-.status-pill.away .status-dot { background: #f59e0b; }
-.status-pill.dnd .status-dot { background: #ef4444; }
-.status-pill.custom .status-dot { background: #8b5cf6; }
-.status-text { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chevron { color: var(--text-muted); }
-
-.status-menu { width: 280px; }
-
-.menu-section-header { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); padding: 8px 12px 4px; }
-
-.menu-item.active { background: var(--primary-light); }
-.check-icon { width: 14px; height: 14px; color: var(--primary-color); margin-left: auto; }
-
-.custom-status-input { display: flex; gap: 8px; padding: 8px 12px; }
-.custom-status-input input { 
-  flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-color);
-  border-radius: 6px; font-size: 12px; 
-}
-.custom-status-btn { 
-  padding: 8px 12px; background: var(--primary-color); color: white; 
-  border: none; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer; 
-}
-.custom-status-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.preset-statuses { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 12px 12px; }
-.preset-btn { 
-  padding: 5px 10px; background: var(--bg-app); border: 1px solid var(--border-color); 
-  border-radius: 20px; font-size: 11px; cursor: pointer; 
-}
-.preset-btn:hover { border-color: var(--primary-color); background: var(--primary-light); }
-
-.clear-status { padding: 8px 12px; text-align: center; }
-
 /* QUEUE LOGIN */
 .queue-login-container { position: relative; }
 
@@ -421,12 +300,6 @@ const closeDropdowns = () => {
 
 .queue-list-section { padding: 12px; }
 .section-header { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); margin-bottom: 10px; }
-
-.dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-.dot.available { background: #22c55e; }
-.dot.away { background: #f59e0b; }
-.dot.dnd { background: #ef4444; }
-.dot.custom { background: #8b5cf6; }
 
 .queue-list { display: flex; flex-direction: column; gap: 6px; }
 
