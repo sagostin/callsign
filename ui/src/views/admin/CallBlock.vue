@@ -34,7 +34,8 @@
 
     <p v-if="loadError" class="load-error" role="alert">{{ loadError }} <button class="btn-link" @click="load">Try again</button></p>
     <div v-else class="table-container">
-      <DataTable :columns="columns" :data="shown" actions>
+      <DataTable :columns="columns" :data="shown" actions
+      :loading="!loaded" :filtered="rules.length > 0" empty="No numbers are blocked. Block one to refuse its calls, or to stop calls to it." add="Block Number" @add="openRule()">
         <template #number="{ row }">
           <span class="number-value">{{ numberText(row) }}</span>
           <span v-if="matchLabel[row.match_type]" class="match-badge">{{ matchLabel[row.match_type] }}</span>
@@ -175,6 +176,7 @@ const blocksAPI = props.provider ? systemAPI : routingAPI
 const toast = inject('toast')
 
 const rules = ref([])
+const loaded = ref(false)
 const loadError = ref('')
 const providerBlocks = ref(false)
 const filter = ref('all')
@@ -215,6 +217,7 @@ const load = async () => {
     const res = await blocksAPI.listBlocks()
     rules.value = res.data || []
     providerBlocks.value = !!res._meta?.provider_blocks
+    loaded.value = true
     loadError.value = ''
   } catch (e) {
     loadError.value = errorText(e, "The rules couldn't be loaded.")

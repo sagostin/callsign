@@ -34,7 +34,8 @@
 
     <!-- Page Groups Table -->
     <div class="table-container">
-      <DataTable :columns="columns" :data="filteredGroups" actions>
+      <DataTable :columns="columns" :data="filteredGroups" actions
+      :loading="loading" :filtered="pageGroups.length > 0" empty="Dial a page group's number to speak through the speakers of all its phones." add="New Page Group" @add="$router.push('/admin/paging/new')">
         <template #name="{ value, row }">
           <div class="name-cell">
             <strong>{{ value }}</strong>

@@ -38,7 +38,8 @@
 
     <!-- Ring Groups Table -->
     <div class="table-container">
-      <DataTable :columns="columns" :data="filteredGroups" actions>
+      <DataTable :columns="columns" :data="filteredGroups" actions
+      :loading="loading" :filtered="ringGroups.length > 0" empty="A ring group is one number that rings several extensions, together or in turn." add="New Ring Group" @add="$router.push('/admin/ring-groups/new')">
         <template #name="{ value, row }">
           <div class="name-cell">
             <strong>{{ value }}</strong>

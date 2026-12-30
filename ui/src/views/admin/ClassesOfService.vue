@@ -2,7 +2,7 @@
   <div class="cs-form cos">
     <div class="view-header">
       <div class="header-content">
-        <h2>Classes of service</h2>
+        <h2>Classes of Service</h2>
         <p class="text-muted text-sm">
           Named sets of the calls an extension may make. Choose one on an extension profile, or on a single extension, and change what they can dial in one place.
           The API's reset action can switch a phone between them, for example when a room is checked in or out.
@@ -78,7 +78,8 @@
       </div>
     </section>
 
-    <DataTable :columns="columns" :data="list" actions>
+    <DataTable :columns="columns" :data="list" actions
+      :loading="!loaded" empty="No classes of service yet. Until an extension or its profile has one, it may make every call." :add="form ? '' : 'New class of service'" @add="startCreate">
       <template #name="{ row }">
         <span class="cos-name">{{ row.name }}</span>
         <span class="muted mono">{{ row.key }}</span>
@@ -97,9 +98,6 @@
           :title="row.extensions + row.profiles > 0 ? 'It is in use' : ''" @click="remove(row)">Delete</button>
       </template>
     </DataTable>
-    <p v-if="loaded && !list.length && !form" class="empty">
-      No classes of service yet. Until an extension or its profile has one, it may make every call.
-    </p>
   </div>
 </template>
 
@@ -216,5 +214,4 @@ onMounted(load)
 .cos-name { font-weight: 600; display: block; }
 .muted { font-size: 12px; color: var(--text-muted); }
 .mono { font-family: var(--font-mono, ui-monospace, monospace); }
-.empty { color: var(--text-muted); font-size: 13px; padding: 16px 0; }
 </style>

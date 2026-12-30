@@ -84,7 +84,7 @@ The Call Flows page (`/admin/call-flows`) draws `GET /api/call-map`: every numbe
 
 **Media**: Audio (recordings, music on hold, system prompts), Call Recordings
 
-**Voicemail & Fax**: Voicemail Box Manager, Fax Server (boxes, endpoints, jobs)
+**Voicemail & Fax**: Voicemail, Fax Server (boxes, endpoints, jobs)
 
 **Devices**: Device Manager, Device Profiles, Device Templates, Provisioning
 
@@ -262,6 +262,10 @@ A form saves with its button, never as fields change. Only a control that does o
 - **A settings section:** `SectionForm` with `useSectionForm`.
 - **A page that stays open after saving:** `components/forms/SaveBar.vue` at its foot, with `useUnsavedChanges`. Extension Profile is an example: it sends only what changed.
 - **Inherited settings:** `DefaultsForm` for a whole section. Inside a larger form, `useInheritedSettings` keeps the changes: `changes()` gives them for the form's own request, `submit()` saves them one by one, `undo()` drops them.
+
+## Lists
+
+Give `DataTable` `loading`, `empty` (a sentence on what the list is for), `add` with `@add` (the button that makes the first one, left out for people who can't) and `filtered` when a search may be why nothing shows. It spaces the row's action links itself. A page's title is its name in the menu.
 
 ## Questions and messages
 

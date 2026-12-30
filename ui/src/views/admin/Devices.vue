@@ -65,7 +65,8 @@
 
   <!-- Devices Table -->
   <div class="table-container">
-    <DataTable :columns="columns" :data="filteredDevices" actions>
+    <DataTable :columns="columns" :data="filteredDevices" actions
+      :loading="isLoading" :filtered="devices.length > 0" empty="Add a desk phone here and it fetches its settings, lines and keys by itself." add="Add Device" @add="$router.push('/admin/devices/new')">
       <template #mac="{ value, row }">
         <div class="mac-cell">
           <div class="device-indicator" :class="row.status.toLowerCase().replace(' ', '-')"></div>

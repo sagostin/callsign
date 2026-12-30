@@ -2,7 +2,7 @@
   <div ref="page" class="wallboard">
     <div class="view-header">
       <div class="header-content">
-        <h2>Queue Wallboard</h2>
+        <h2>Wallboard</h2>
         <p class="text-muted text-sm">Who is waiting, what each agent is doing, and callbacks you've promised.</p>
       </div>
       <div class="header-actions">

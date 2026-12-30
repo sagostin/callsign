@@ -1,7 +1,7 @@
 <template>
   <div class="view-header">
     <div class="header-content">
-      <h2>Phone firmware</h2>
+      <h2>Firmware Updates</h2>
       <p class="text-muted text-sm">
         Upload a version, try it on one phone, then use it for every phone of its models. Phones install it themselves and restart to do so.
       </p>

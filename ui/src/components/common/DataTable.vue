@@ -57,8 +57,12 @@
       <!-- Empty State -->
       <div v-if="sortedData.length === 0" class="empty-state">
         <div class="empty-content">
-          <InboxIcon class="empty-icon" />
-          <p class="empty-text">No data available</p>
+          <p v-if="loading" class="empty-text" role="status">Loading…</p>
+          <slot v-else name="empty">
+            <InboxIcon class="empty-icon" />
+            <p class="empty-text">{{ filtered ? 'Nothing matches.' : empty }}</p>
+            <button v-if="add && !filtered" type="button" class="empty-add" @click="emit('add')">{{ add }}</button>
+          </slot>
         </div>
       </div>
     </div>
@@ -122,8 +126,15 @@ const props = defineProps({
   pageSize: {
     type: Number,
     default: 10
-  }
+  },
+  loading: { type: Boolean, default: false },
+  // With no rows: what the list is for, and the label of a button that adds
+  // the first one (@add). `filtered` when a search or filter is why.
+  empty: { type: String, default: 'Nothing here yet.' },
+  filtered: { type: Boolean, default: false },
+  add: { type: String, default: '' }
 })
+const emit = defineEmits(['add'])
 
 // Sorting state
 const sortKey = ref('')
@@ -319,8 +330,10 @@ td {
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: var(--spacing-1);
+  gap: var(--spacing-3);
 }
+/* The gap is the space between them, whatever the page gives its links. */
+.actions-wrapper :deep(.btn-link) { margin: 0; padding: 4px 0; }
 
 /* Empty State */
 .empty-state {
@@ -346,8 +359,22 @@ td {
 }
 
 .empty-text {
+  max-width: 460px;
+  margin: 0;
+  text-align: center;
   font-size: var(--text-sm);
   color: var(--text-secondary);
+}
+
+.empty-add {
+  padding: 8px 16px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--primary-color);
+  color: #fff;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
 }
 
 /* Pagination */

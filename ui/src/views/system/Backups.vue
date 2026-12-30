@@ -155,11 +155,11 @@
           </button>
         </div>
       </template>
+      <template #empty>
+        <ArchiveIcon class="empty-icon" />
+        <p><template v-if="form.enabled">No backups yet. The first runs at {{ hourLabel(form.hour) }}{{ zone ? ` ${zone}` : '' }}, or back up now.</template><template v-else>No backups yet, and the nightly backup is off.</template></p>
+      </template>
     </DataTable>
-    <div v-if="!loading && backups.length === 0" class="empty-state">
-      <ArchiveIcon class="empty-icon" />
-      <p><template v-if="form.enabled">No backups yet. The first runs at {{ hourLabel(form.hour) }}{{ zone ? ` ${zone}` : '' }}, or back up now.</template><template v-else>No backups yet, and the nightly backup is off.</template></p>
-    </div>
   </div>
 </template>
 
@@ -330,6 +330,7 @@ onUnmounted(() => clearTimeout(timer))
 </script>
 
 <style scoped>
+.empty-icon { width: 48px; height: 48px; opacity: 0.5; }
 .bk-panel {
   background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md, 8px);
   padding: 16px 20px; margin-bottom: 20px;

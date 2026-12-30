@@ -99,6 +99,11 @@ func (h *Handler) saveClassOfService(c *fiber.Ctx, cos *models.ClassOfService) e
 		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Another class of service has the key " + cos.Key})
 	}
 	created := cos.ID == 0
+	// Without it the class would allow every call, premium numbers included,
+	// whatever its name says.
+	if created && in.TollAllow == nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": `Say which calls the class allows in toll_allow: "none", classes such as "local,domestic", or "" for every call`})
+	}
 	if err := h.DB.Save(cos).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't save the class of service"})
 	}

@@ -13,7 +13,8 @@
     <p v-if="!canEdit" class="note">You can send calls to these from numbers, menus and schedules. Only a system admin can change them.</p>
     <p v-if="loadError" class="form-error" role="alert">{{ loadError }} <button class="btn-link" @click="load">Try again</button></p>
 
-    <DataTable v-else :columns="columns" :data="bridges" :actions="canEdit">
+    <DataTable v-else :columns="columns" :data="bridges" :actions="canEdit"
+      :loading="!loaded" empty="A bridge is an extension number that rings a SIP address outside this system, such as a door phone." :add="canEdit ? 'Add Bridge' : ''" @add="open()">
       <template #name="{ row }">
         <span class="name">{{ row.name }}</span>
         <span v-if="row.description" class="sub">{{ row.description }}</span>
@@ -110,6 +111,7 @@ const columns = [
 
 const bridges = ref([])
 const loadError = ref('')
+const loaded = ref(false)
 const form = ref(null)
 const formError = ref('')
 const saving = ref(false)
@@ -118,6 +120,7 @@ const busyId = ref(null)
 const load = async () => {
   try {
     bridges.value = (await bridgesAPI.list()).data || []
+    loaded.value = true
     loadError.value = ''
   } catch (e) {
     loadError.value = e.message || "The bridges couldn't be loaded."

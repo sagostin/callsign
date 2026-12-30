@@ -548,7 +548,7 @@ const closeHolidayModal = () => {
 .dest-label { font-weight: 500; color: var(--text-muted); font-size: 11px; }
 .dest-target { color: var(--text-main); font-weight: 500; }
 
-.condition-actions { display: flex; gap: 8px; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--border-color); }
+.condition-actions { display: flex; gap: 12px; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--border-color); }
 
 /* Holidays */
 .holidays-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
@@ -567,7 +567,7 @@ const closeHolidayModal = () => {
 .date-label { font-weight: 500; }
 .date-value { color: var(--text-muted); }
 
-.holiday-actions { display: flex; gap: 8px; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--border-color); }
+.holiday-actions { display: flex; gap: 12px; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--border-color); }
 
 /* Buttons */
 .btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 500; font-size: var(--text-sm); cursor: pointer; display: flex; align-items: center; gap: 6px; }

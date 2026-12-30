@@ -155,11 +155,12 @@
               <div class="variables-hint">
                 <h5>Variables</h5>
                 <div class="var-list">
-                  <code>{$mac_address}</code>
-                  <code>{$display_name_1}</code>
-                  <code>{$user_id_1}</code>
-                  <code>{$password_1}</code>
+                  <code v-pre>{{$.MAC}}</code>
+                  <code v-pre>{{(index $.Lines 1).DisplayName}}</code>
+                  <code v-pre>{{(index $.Lines 1).UserID}}</code>
+                  <code v-pre>{{(index $.Lines 1).Password}}</code>
                 </div>
+                <button type="button" class="vars-all" @click="showVarsModal = true">All variables</button>
               </div>
             </div>
             <div class="editor-main">
@@ -189,21 +190,11 @@
     <div v-if="showVarsModal" class="modal-overlay" @click.self="showVarsModal = false">
       <div class="modal-card">
         <div class="modal-header">
-          <h3>Provisioning Variables</h3>
+          <h3>Template variables</h3>
           <button aria-label="Close" class="close-btn" @click="showVarsModal = false">×</button>
         </div>
         <div class="modal-body">
-          <div class="vars-grid">
-            <div v-for="cat in variableCategories" :key="cat.name" class="var-category">
-              <h4>{{ cat.name }}</h4>
-              <div class="var-items">
-                <div v-for="v in cat.vars" :key="v.name" class="var-item">
-                  <code>{{ v.name }}</code>
-                  <span>{{ v.desc }}</span>
-                </div>
-              </div>
-            </div>
-          </div>
+          <TemplateVariables />
         </div>
       </div>
     </div>
@@ -275,6 +266,7 @@
 </template>
 
 <script setup>
+import TemplateVariables from '@/components/devices/TemplateVariables.vue'
 import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import { 
@@ -451,25 +443,6 @@ const deleteMfg = async (mfg) => {
   }
 }
 
-
-const variableCategories = ref([
-  { name: 'Device', vars: [
-    { name: '{$mac_address}', desc: 'Device MAC address' },
-    { name: '{$device_name}', desc: 'Friendly device name' },
-  ]},
-  { name: 'Line 1', vars: [
-    { name: '{$display_name_1}', desc: 'Line 1 display name' },
-    { name: '{$user_id_1}', desc: 'Line 1 user ID' },
-    { name: '{$auth_id_1}', desc: 'Line 1 auth ID' },
-    { name: '{$password_1}', desc: 'Line 1 password' },
-    { name: '{$realm_1}', desc: 'Line 1 SIP realm' },
-  ]},
-  { name: 'Server', vars: [
-    { name: '{$sip_server}', desc: 'Primary SIP server' },
-    { name: '{$outbound_proxy}', desc: 'Outbound proxy' },
-    { name: '{$ntp_server}', desc: 'NTP server address' },
-  ]},
-])
 
 const manufacturersWithTemplates = computed(() => {
   return manufacturers.value.filter(m => allTemplates.value.some(t => t.manufacturer === m.id))
@@ -664,8 +637,9 @@ const deleteTemplate = async (template) => {
 .input-field.code { font-family: monospace; }
 .divider { border-top: 1px solid var(--border-color); margin: 8px 0; }
 .variables-hint h5 { font-size: 11px; text-transform: uppercase; color: var(--text-muted); margin: 0 0 8px; }
+.vars-all { margin-top: 8px; padding: 0; border: none; background: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; }
 .var-list { display: flex; flex-direction: column; gap: 4px; }
-.var-list code { font-size: 11px; background: #f1f5f9; padding: 4px 8px; border-radius: 4px; }
+.var-list code { overflow-wrap: anywhere; font-size: 11px; background: #f1f5f9; padding: 4px 8px; border-radius: 4px; }
 .editor-main { display: flex; flex-direction: column; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; }
 .code-header { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #1e293b; color: white; font-size: 12px; }
 .format-select { background: #334155; color: white; border: none; border-radius: 4px; padding: 4px 8px; font-size: 11px; }
@@ -673,12 +647,6 @@ const deleteTemplate = async (template) => {
 .code-editor::placeholder { color: #64748b; }
 
 /* Variables Modal */
-.vars-grid { display: grid; gap: 20px; }
-.var-category h4 { font-size: 12px; text-transform: uppercase; color: var(--text-muted); margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border-color); }
-.var-items { display: flex; flex-direction: column; gap: 8px; }
-.var-item { display: flex; align-items: center; gap: 12px; }
-.var-item code { font-size: 11px; background: #f1f5f9; padding: 4px 8px; border-radius: 4px; min-width: 140px; }
-.var-item span { font-size: 12px; color: var(--text-muted); }
 
 /* Transitions */
 .slide-enter-active, .slide-leave-active { transition: all 0.3s ease; }

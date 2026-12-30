@@ -23,7 +23,8 @@
 
     <p v-if="loadError" class="form-error" role="alert">{{ loadError }} <button class="btn-link" @click="load">Try again</button></p>
 
-    <DataTable v-else-if="tab === 'broadcasts'" :columns="columns" :data="rows" actions>
+    <DataTable v-else-if="tab === 'broadcasts'" :columns="columns" :data="rows" actions
+      :loading="!loaded" empty="A broadcast calls a list of people and plays them a message." :add="enabled ? 'New Broadcast' : ''" @add="router.push('/admin/call-broadcast/new')">
       <template #name="{ row }">
         <router-link class="name" :to="`/admin/call-broadcast/${row.id}`">{{ row.name }}</router-link>
         <span v-if="row.note" class="sub warn">{{ row.note }}</span>
@@ -45,7 +46,7 @@
         <input id="bc-optout" v-model="newNumber" class="input-field" placeholder="Phone number">
         <button class="btn-primary" :disabled="!newNumber.trim() || adding">{{ adding ? 'Adding…' : 'Add' }}</button>
       </form>
-      <DataTable :columns="optOutColumns" :data="optOuts" actions pagination :page-size="25">
+      <DataTable :columns="optOutColumns" :data="optOuts" actions pagination :page-size="25" empty="Nobody is on the list.">
         <template #created_at="{ value }">{{ new Date(value).toLocaleDateString() }}</template>
         <template #campaign_id="{ value }">{{ value ? 'Pressed 9 on a call' : 'Added by hand' }}</template>
         <template #actions="{ row }">
@@ -86,6 +87,7 @@ const optOutColumns = [
 const campaigns = ref([])
 const optOuts = ref([])
 const loadError = ref('')
+const loaded = ref(false)
 const newNumber = ref('')
 const adding = ref(false)
 
@@ -101,6 +103,7 @@ const load = async () => {
     campaigns.value = list.data || []
     optOuts.value = outs.data || []
     loadError.value = ''
+    loaded.value = true
   } catch (e) {
     loadError.value = e.message || "The broadcasts couldn't be loaded."
   }

@@ -9,7 +9,8 @@
     </div>
   </div>
 
-  <DataTable :columns="columns" :data="profiles" actions>
+  <DataTable :columns="columns" :data="profiles" actions
+      :loading="loading" empty="A profile is a plan for tenants: its limits, modules and defaults." add="New Profile" @add="showModal = true">
     <template #tenantCount="{ value }">
       <span class="badge tenant">{{ value }} tenants</span>
     </template>
