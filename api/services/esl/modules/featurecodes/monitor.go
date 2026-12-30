@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"callsign/models"
+	"callsign/services/esl"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -58,7 +59,7 @@ func handleMonitor(ctx *ExecutionContext) {
 	case models.FnMonitorWhisper:
 		mode, app = "whispering to "+who, "eavesdrop"
 		ctx.Conn.Execute("set", "eavesdrop_enable_dtmf=false", true)
-		ctx.Conn.Execute("set", "eavesdrop_whisper_aleg=true", true) // the target's leg hears us
+		ctx.Conn.Execute("set", esl.WhisperVar, true)
 	case models.FnMonitorBarge:
 		mode, app = "barged in", "three_way"
 	default:

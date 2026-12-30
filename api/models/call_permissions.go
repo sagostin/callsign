@@ -124,6 +124,35 @@ func permissionsOf(db *gorm.DB, ext *Extension) EffectivePermissions {
 	}
 }
 
+// MonitorExtensions are the tenant's extensions that may listen in on calls,
+// as permissionsOf decides for one.
+func MonitorExtensions(db *gorm.DB, tenantID uint) ([]Extension, error) {
+	var profiles []ExtensionProfile
+	if err := db.Select("id", "permissions").Where("tenant_id = ?", tenantID).Find(&profiles).Error; err != nil {
+		return nil, err
+	}
+	monitor := map[uint]bool{}
+	for _, p := range profiles {
+		monitor[p.ID] = p.Permissions.Monitor
+	}
+	var all, out []Extension
+	if err := db.Where("tenant_id = ? AND enabled = ?", tenantID, true).Order("extension").Find(&all).Error; err != nil {
+		return nil, err
+	}
+	for _, e := range all {
+		may := e.MonitorCalls
+		if e.ProfileID != nil {
+			if m, ok := monitor[*e.ProfileID]; ok {
+				may = m
+			}
+		}
+		if may {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
 // WithEffectiveRecording returns a copy of ext whose record flags are the
 // effective ones, for code that reads them off the extension.
 func WithEffectiveRecording(db *gorm.DB, ext *Extension) *Extension {

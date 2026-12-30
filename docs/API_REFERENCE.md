@@ -121,6 +121,10 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | PUT | `/api/recordings/:id/notes` | Update recording notes |
 | GET | `/api/recordings/:id/transcription` | Get transcription |
 | POST | `/api/live/recording/start` | Record a call in progress: `uuid`, or `sip_call_id` for your own softphone's call |
+| POST | `/api/live/calls/{uuid}/transfer` | Send a person on a call to `to` (extension, queue, number or code). 409 `refused`, or `no_route` / `needs_code`, which `anyway: true` overrides. Here and below, `uuid` is a party's from `/api/operator-panel` |
+| POST | `/api/live/calls/{uuid}/park` | Park them in the first free slot; returns `slot` and `pickup_code` |
+| POST | `/api/live/calls/{uuid}/listen` | Ring extension `from`, which needs Monitor calls, to `listen`, `whisper` or `barge` (`mode`) on a colleague's call |
+| GET | `/api/live/listeners` | Extensions that may listen in |
 | POST | `/api/live/recording/stop` | Stop a recording started that way or with `*3`; automatic recordings carry on |
 
 ### IVR Menus

@@ -56,6 +56,7 @@ const (
 	StepVoicemail    = "voicemail"     // went to (or left) voicemail
 	StepQueue        = "queue"         // call centre queue
 	StepFeatureCode  = "feature_code"  // ran a feature code
+	StepPark         = "park"          // parked from the operator panel
 	StepParkReturned = "park_returned" // nobody picked it up from parking
 	StepRule         = "rule"          // a call handling rule decided
 	StepMonitor      = "monitor"       // listened to / whispered on / barged into

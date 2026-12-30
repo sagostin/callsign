@@ -752,6 +752,13 @@ Every section follows the dates at the top and has a CSV export. A caller who go
 
 Real-time view of all extensions and their states (idle, ringing, busy, on hold, DND, offline). Available at **Admin → Live Ops → Operator Panel**.
 
+Each active call has these buttons:
+
+- **Transfer** sends someone on the call to an extension, a queue or an outside number. If one person is outside, they are the one who moves; between two colleagues you choose. The colleague left behind is hung up, and the transfer follows that colleague's call permissions, as if they had made it. A number that isn't allowed is refused and the call goes on; one that nothing answers is checked with you first. A caller who is waiting alone, for example in a queue or a parking slot, can be sent on too.
+- **Park** puts the caller in the first free parking slot and shows the slot and the code that picks the call up. If nobody does, it goes back to the extension that had it, as set in the parking settings.
+- **Record** starts and stops a recording. A call that is recorded automatically stays recorded.
+- **Listen in** rings a phone you choose. When you answer, you hear the call. **Whisper** lets only your colleague hear you, and **Join in** lets everyone hear you. Only extensions with **Monitor calls** turned on (on the extension or its profile) can be used, the same as for `*33`, `*34` and `*35`. The call's history shows who listened, and from the panel, which admin.
+
 ### Live Operations
 
 Real-time call monitoring and control:

@@ -31,7 +31,6 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 
 From the recheck of the matrix on 2026-12-30:
 
-- **Operator panel:** transfer, park, record and listen in.
 - **Reports page:** use per extension and number, and days in the tenant's time zone.
 - **Permission groups:** admins who can manage only some things.
 - **Extension limits:** calls at once and number of sign-ins.

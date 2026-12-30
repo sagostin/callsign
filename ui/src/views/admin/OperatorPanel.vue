@@ -55,9 +55,32 @@
               <td class="mono">{{ call.destination }}</td>
               <td class="duration-cell">{{ call.duration }}</td>
               <td>
-                <StatusBadge :status="call.state" />
+                <span v-if="call.parkedSlot" class="call-note">Parked in slot {{ call.parkedSlot }}<template v-if="call.pickupCode">, dial {{ call.pickupCode }}</template></span>
+                <span v-else-if="call.listeningTo" class="call-note">On {{ call.listeningTo }}'s call</span>
+                <StatusBadge v-else :status="call.state" />
+                <span v-if="call.recording" class="call-note recording">Recording</span>
               </td>
               <td class="actions-col">
+                <button v-if="call.parties.length && !call.listeningTo" class="btn-icon-sm" title="Transfer" aria-label="Transfer" @click="openCallDialog('transfer', call)">
+                  <PhoneForwardedIcon class="icon-xs" />
+                </button>
+                <button v-if="canPark(call)" class="btn-icon-sm" title="Park" aria-label="Park" :disabled="callBusy === call.uuid" @click="parkCall(call)">
+                  <ParkIcon class="icon-xs" />
+                </button>
+                <button
+                  v-if="isUp(call) || call.recording"
+                  class="btn-icon-sm"
+                  :class="{ active: call.recording }"
+                  :title="call.recording ? 'Stop recording' : 'Record'"
+                  :aria-label="call.recording ? 'Stop recording' : 'Record'"
+                  :disabled="callBusy === call.uuid"
+                  @click="toggleRecording(call)"
+                >
+                  <DiscIcon class="icon-xs" />
+                </button>
+                <button v-if="canListen(call)" class="btn-icon-sm" title="Listen in" aria-label="Listen in" @click="openCallDialog('listen', call)">
+                  <HeadphonesIcon class="icon-xs" />
+                </button>
                 <button
                   v-if="liveMode !== 'off'"
                   class="btn-icon-sm"
@@ -210,6 +233,8 @@
       <p>No extensions match your search.</p>
     </div>
 
+    <CallDialog :call="dialogCall" :kind="dialogKind" :places="places" @close="dialogCall = null" @done="callDialogDone" />
+
     <!-- Dial Modal -->
     <div class="modal-overlay" v-if="dialModalOpen" @click.self="dialModalOpen = false">
       <div class="modal-card">
@@ -243,6 +268,8 @@ import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { operatorPanelAPI, liveAPI } from '../../services/api'
 import StatusBadge from '../../components/common/StatusBadge.vue'
+import CallDialog from '../../components/operator/CallDialog.vue'
+import { recordParty, transferParty } from '../../components/operator/calls'
 import { formatTime } from '../../utils/formatters'
 import {
   Phone as PhoneIcon,
@@ -254,7 +281,11 @@ import {
   Search as SearchIcon,
   X as XIcon,
   Clock as ClockIcon,
-  Captions as CaptionsIcon
+  Captions as CaptionsIcon,
+  PhoneForwarded as PhoneForwardedIcon,
+  ParkingCircle as ParkIcon,
+  Disc as DiscIcon,
+  Headphones as HeadphonesIcon
 } from 'lucide-vue-next'
 
 const toast = inject('toast')
@@ -348,7 +379,12 @@ function parseCall(call) {
     duration: formatTime(call.seconds || 0),
     direction: call.direction,
     directionLabel: directionLabels[call.direction] || call.direction,
-    state: call.state
+    state: call.state,
+    parties: call.parties || [],
+    recording: call.recording || '',
+    parkedSlot: call.parked_slot || 0,
+    pickupCode: call.pickup_code || '',
+    listeningTo: call.listening_to || ''
   }
 }
 
@@ -522,6 +558,59 @@ const hangupCall = async (uuid) => {
     toast?.error(err.message, 'Failed to hangup')
   }
 }
+
+// Transfer and listen in ask first (CallDialog); the call is the one that was
+// picked, while the list goes on being read again.
+const dialogCall = ref(null)
+const dialogKind = ref('transfer')
+const callBusy = ref('')
+
+const openCallDialog = (kind, call) => {
+  dialogKind.value = kind
+  dialogCall.value = call
+}
+
+const callDialogDone = (message) => {
+  dialogCall.value = null
+  toast?.success(message)
+  fetchData()
+}
+
+const places = computed(() => [
+  ...extensions.value.filter(e => e.enabled).map(e => ({ kind: 'Extension', name: e.name, number: e.number })),
+  ...queues.value.filter(q => q.extension).map(q => ({ kind: 'Queue', name: q.name, number: String(q.extension) }))
+])
+
+const isUp = (call) => call.state !== 'ringing' && !call.parkedSlot && !call.listeningTo && call.parties.some(p => p.up)
+const canPark = (call) => isUp(call)
+const canListen = (call) => isUp(call) && call.parties.length > 1 && call.parties.some(p => p.up && p.extension)
+
+const callAction = async (call, failed, action) => {
+  callBusy.value = call.uuid
+  try {
+    toast?.success(await action())
+  } catch (err) {
+    toast?.error(err.response?.data?.error || err.message, failed)
+  } finally {
+    await fetchData()
+    callBusy.value = ''
+  }
+}
+
+const parkCall = (call) => callAction(call, 'The call wasn\'t parked', async () => {
+  const { data } = await liveAPI.parkCall(transferParty(call).uuid)
+  return `Parked in slot ${data.slot}.` + (data.pickup_code ? ` Dial ${data.pickup_code} to pick it up.` : '')
+})
+
+const toggleRecording = (call) => call.recording
+  ? callAction(call, 'Recording didn\'t stop', async () => {
+    await liveAPI.stopCallRecording(call.recording)
+    return 'Recording stopped'
+  })
+  : callAction(call, 'Recording didn\'t start', async () => {
+    await liveAPI.startCallRecording(recordParty(call).uuid)
+    return 'Recording started'
+  })
 
 const openDialModal = (ext) => {
   dialForm.value = { fromExtension: ext.number, toNumber: '' }
@@ -1274,5 +1363,15 @@ onUnmounted(() => {
     padding: 8px 10px;
   }
 }
+td.actions-col .btn-icon-sm { display: inline-flex; margin-left: 4px; }
+@media (max-width: 600px) {
+  /* Room for the buttons. */
+  .calls-table :is(th, td):is(:nth-child(1), :nth-child(4)) { display: none; }
+  .calls-table .actions-col { width: 100px; white-space: normal; }
+  td.actions-col .btn-icon-sm { margin: 2px 0 2px 4px; }
+}
+.btn-icon-sm:disabled { opacity: .5; cursor: default; }
+.call-note { display: inline-block; font-size: 12px; color: var(--text-muted); }
+.call-note.recording { margin-left: 8px; color: var(--status-bad); }
 .ext-note { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
 </style>
