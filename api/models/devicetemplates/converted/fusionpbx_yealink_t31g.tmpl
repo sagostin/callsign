@@ -314,7 +314,7 @@ voice.vad = {{$.Settings.yealink_voice_vad}}
 voice.cng =
 
 #Enable or disable the echo canceller; 0-Disabled, 1-Enabled (default);
-voice.echo_cancellation =
+voice.echo_cancellation = {{$.Settings.yealink_echo_cancellation}}
 
 #Configure the volume of the side tone. It ranges from -48 to 0, the default value is -3.
 voice.side_tone=
@@ -366,7 +366,7 @@ voice.handset.tone_vol =
 voice.headset.tone_vol =
 
 #Configure the ring volume. It ranges from 0 to 15, the default value is 8.
-voice.ring_vol=
+voice.ring_vol= {{$.Settings.yealink_force_voice_ring_volume}}
 
 #Configure the Speaker volume when in the group listening mode. It ranges from 0 to 15, the default value is 8.
 voice.group_spk_vol =
@@ -1764,7 +1764,7 @@ account.2.session_timer.refresher =
 account.2.enable_user_equal_phone =
 
 #Specify whether to encrypt the SIP messages; 0-Disabled, 1-Forced, 2-Negotiated;
-account.2.srtp_encryption =
+account.2.srtp_encryption = {{$.Settings.yealink_srtp_encryption}}
 
 #Configure the RTP packet time. The valid values are 0 (Disabled), 10, 20 (default), 30, 40, 50, 60.
 account.2.ptime =
@@ -1890,14 +1890,14 @@ account.2.picture_info_enable =
 #account.2.codec.Y.priority =
 #account.2.codec.Y.rtpmap =
 
-account.2.codec.1.enable = 1
+account.2.codec.1.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcmu_enable) (truthy $.Settings.yealink_codec_pcmu_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.2.codec.1.payload_type = PCMU
-account.2.codec.1.priority = 1
+account.2.codec.1.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcmu_priority}}{{$.Settings.yealink_codec_pcmu_priority}}{{else}}0{{end}}{{else}}1{{end}}
 account.2.codec.1.rtpmap = 0
 
-account.2.codec.2.enable = 1
+account.2.codec.2.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcma_enable) (truthy $.Settings.yealink_codec_pcma_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.2.codec.2.payload_type = PCMA
-account.2.codec.2.priority = 2
+account.2.codec.2.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcma_priority}}{{$.Settings.yealink_codec_pcma_priority}}{{else}}0{{end}}{{else}}2{{end}}
 account.2.codec.2.rtpmap = 8
 
 account.2.codec.3.enable = 0
@@ -1910,14 +1910,14 @@ account.2.codec.4.payload_type = G723_63
 account.2.codec.4.priority = 0
 account.2.codec.4.rtpmap = 4
 
-account.2.codec.5.enable = 1
+account.2.codec.5.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g729_enable) (truthy $.Settings.yealink_codec_g729_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.2.codec.5.payload_type = G729
-account.2.codec.5.priority = 3
+account.2.codec.5.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g729_priority}}{{$.Settings.yealink_codec_g729_priority}}{{else}}0{{end}}{{else}}3{{end}}
 account.2.codec.5.rtpmap = 18
 
-account.2.codec.6.enable = 1
+account.2.codec.6.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g722_enable) (truthy $.Settings.yealink_codec_g722_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.2.codec.6.payload_type = G722
-account.2.codec.6.priority = 4
+account.2.codec.6.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g722_priority}}{{$.Settings.yealink_codec_g722_priority}}{{else}}0{{end}}{{else}}4{{end}}
 account.2.codec.6.rtpmap = 9
 
 account.2.codec.7.enable =
@@ -2075,7 +2075,7 @@ account.3.session_timer.refresher =
 account.3.enable_user_equal_phone =
 
 #Specify whether to encrypt the SIP messages; 0-Disabled, 1-Forced, 2-Negotiated;
-account.3.srtp_encryption =
+account.3.srtp_encryption = {{$.Settings.yealink_srtp_encryption}}
 
 #Configure the RTP packet time. The valid values are 0 (Disabled), 10, 20 (default), 30, 40, 50, 60.
 account.3.ptime =
@@ -2201,14 +2201,14 @@ account.3.picture_info_enable =
 #account.3.codec.Y.priority =
 #account.3.codec.Y.rtpmap =
 
-account.3.codec.1.enable = 1
+account.3.codec.1.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcmu_enable) (truthy $.Settings.yealink_codec_pcmu_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.3.codec.1.payload_type = PCMU
-account.3.codec.1.priority = 1
+account.3.codec.1.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcmu_priority}}{{$.Settings.yealink_codec_pcmu_priority}}{{else}}0{{end}}{{else}}1{{end}}
 account.3.codec.1.rtpmap = 0
 
-account.3.codec.2.enable = 1
+account.3.codec.2.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcma_enable) (truthy $.Settings.yealink_codec_pcma_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.3.codec.2.payload_type = PCMA
-account.3.codec.2.priority = 2
+account.3.codec.2.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcma_priority}}{{$.Settings.yealink_codec_pcma_priority}}{{else}}0{{end}}{{else}}2{{end}}
 account.3.codec.2.rtpmap = 8
 
 account.3.codec.3.enable = 0
@@ -2221,14 +2221,14 @@ account.3.codec.4.payload_type = G723_63
 account.3.codec.4.priority = 0
 account.3.codec.4.rtpmap = 4
 
-account.3.codec.5.enable = 1
+account.3.codec.5.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g729_enable) (truthy $.Settings.yealink_codec_g729_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.3.codec.5.payload_type = G729
-account.3.codec.5.priority = 3
+account.3.codec.5.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g729_priority}}{{$.Settings.yealink_codec_g729_priority}}{{else}}0{{end}}{{else}}3{{end}}
 account.3.codec.5.rtpmap = 18
 
-account.3.codec.6.enable = 1
+account.3.codec.6.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g722_enable) (truthy $.Settings.yealink_codec_g722_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.3.codec.6.payload_type = G722
-account.3.codec.6.priority = 4
+account.3.codec.6.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g722_priority}}{{$.Settings.yealink_codec_g722_priority}}{{else}}0{{end}}{{else}}4{{end}}
 account.3.codec.6.rtpmap = 9
 
 account.3.codec.7.enable =
@@ -2386,7 +2386,7 @@ account.4.session_timer.refresher =
 account.4.enable_user_equal_phone =
 
 #Specify whether to encrypt the SIP messages; 0-Disabled, 1-Forced, 2-Negotiated;
-account.4.srtp_encryption =
+account.4.srtp_encryption = {{$.Settings.yealink_srtp_encryption}}
 
 #Configure the RTP packet time. The valid values are 0 (Disabled), 10, 20 (default), 30, 40, 50, 60.
 account.4.ptime =
@@ -2515,14 +2515,14 @@ account.4.picture_info_enable =
 #account.4.codec.Y.priority =
 #account.4.codec.Y.rtpmap =
 
-account.4.codec.1.enable = 1
+account.4.codec.1.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcmu_enable) (truthy $.Settings.yealink_codec_pcmu_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.4.codec.1.payload_type = PCMU
-account.4.codec.1.priority = 1
+account.4.codec.1.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcmu_priority}}{{$.Settings.yealink_codec_pcmu_priority}}{{else}}0{{end}}{{else}}1{{end}}
 account.4.codec.1.rtpmap = 0
 
-account.4.codec.2.enable = 1
+account.4.codec.2.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcma_enable) (truthy $.Settings.yealink_codec_pcma_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.4.codec.2.payload_type = PCMA
-account.4.codec.2.priority = 2
+account.4.codec.2.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcma_priority}}{{$.Settings.yealink_codec_pcma_priority}}{{else}}0{{end}}{{else}}2{{end}}
 account.4.codec.2.rtpmap = 8
 
 account.4.codec.3.enable = 0
@@ -2535,14 +2535,14 @@ account.4.codec.4.payload_type = G723_63
 account.4.codec.4.priority = 0
 account.4.codec.4.rtpmap = 4
 
-account.4.codec.5.enable = 1
+account.4.codec.5.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g729_enable) (truthy $.Settings.yealink_codec_g729_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.4.codec.5.payload_type = G729
-account.4.codec.5.priority = 3
+account.4.codec.5.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g729_priority}}{{$.Settings.yealink_codec_g729_priority}}{{else}}0{{end}}{{else}}3{{end}}
 account.4.codec.5.rtpmap = 18
 
-account.4.codec.6.enable = 1
+account.4.codec.6.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g722_enable) (truthy $.Settings.yealink_codec_g722_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.4.codec.6.payload_type = G722
-account.4.codec.6.priority = 4
+account.4.codec.6.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g722_priority}}{{$.Settings.yealink_codec_g722_priority}}{{else}}0{{end}}{{else}}4{{end}}
 account.4.codec.6.rtpmap = 9
 
 account.4.codec.7.enable =
@@ -2700,7 +2700,7 @@ account.5.session_timer.refresher =
 account.5.enable_user_equal_phone =
 
 #Specify whether to encrypt the SIP messages; 0-Disabled, 1-Forced, 2-Negotiated;
-account.5.srtp_encryption =
+account.5.srtp_encryption = {{$.Settings.yealink_srtp_encryption}}
 
 #Configure the RTP packet time. The valid values are 0 (Disabled), 10, 20 (default), 30, 40, 50, 60.
 account.5.ptime =
@@ -2824,14 +2824,14 @@ account.5.picture_info_enable =
 #account.5.codec.Y.priority =
 #account.5.codec.Y.rtpmap =
 
-account.5.codec.1.enable = 1
+account.5.codec.1.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcmu_enable) (truthy $.Settings.yealink_codec_pcmu_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.5.codec.1.payload_type = PCMU
-account.5.codec.1.priority = 1
+account.5.codec.1.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcmu_priority}}{{$.Settings.yealink_codec_pcmu_priority}}{{else}}0{{end}}{{else}}1{{end}}
 account.5.codec.1.rtpmap = 0
 
-account.5.codec.2.enable = 1
+account.5.codec.2.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcma_enable) (truthy $.Settings.yealink_codec_pcma_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.5.codec.2.payload_type = PCMA
-account.5.codec.2.priority = 2
+account.5.codec.2.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcma_priority}}{{$.Settings.yealink_codec_pcma_priority}}{{else}}0{{end}}{{else}}2{{end}}
 account.5.codec.2.rtpmap = 8
 
 account.5.codec.3.enable = 0
@@ -2844,14 +2844,14 @@ account.5.codec.4.payload_type = G723_63
 account.5.codec.4.priority = 0
 account.5.codec.4.rtpmap = 4
 
-account.5.codec.5.enable = 1
+account.5.codec.5.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g729_enable) (truthy $.Settings.yealink_codec_g729_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.5.codec.5.payload_type = G729
-account.5.codec.5.priority = 3
+account.5.codec.5.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g729_priority}}{{$.Settings.yealink_codec_g729_priority}}{{else}}0{{end}}{{else}}3{{end}}
 account.5.codec.5.rtpmap = 18
 
-account.5.codec.6.enable = 1
+account.5.codec.6.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g722_enable) (truthy $.Settings.yealink_codec_g722_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.5.codec.6.payload_type = G722
-account.5.codec.6.priority = 4
+account.5.codec.6.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g722_priority}}{{$.Settings.yealink_codec_g722_priority}}{{else}}0{{end}}{{else}}4{{end}}
 account.5.codec.6.rtpmap = 9
 
 account.5.codec.7.enable =
@@ -3009,7 +3009,7 @@ account.6.session_timer.refresher =
 account.6.enable_user_equal_phone =
 
 #Specify whether to encrypt the SIP messages; 0-Disabled, 1-Forced, 2-Negotiated;
-account.6.srtp_encryption =
+account.6.srtp_encryption = {{$.Settings.yealink_srtp_encryption}}
 
 #Configure the RTP packet time. The valid values are 0 (Disabled), 10, 20 (default), 30, 40, 50, 60.
 account.6.ptime =
@@ -3133,14 +3133,14 @@ account.6.picture_info_enable =
 #account.6.codec.Y.priority =
 #account.6.codec.Y.rtpmap =
 
-account.6.codec.1.enable = 1
+account.6.codec.1.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcmu_enable) (truthy $.Settings.yealink_codec_pcmu_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.6.codec.1.payload_type = PCMU
-account.6.codec.1.priority = 1
+account.6.codec.1.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcmu_priority}}{{$.Settings.yealink_codec_pcmu_priority}}{{else}}0{{end}}{{else}}1{{end}}
 account.6.codec.1.rtpmap = 0
 
-account.6.codec.2.enable = 1
+account.6.codec.2.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcma_enable) (truthy $.Settings.yealink_codec_pcma_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.6.codec.2.payload_type = PCMA
-account.6.codec.2.priority = 2
+account.6.codec.2.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcma_priority}}{{$.Settings.yealink_codec_pcma_priority}}{{else}}0{{end}}{{else}}2{{end}}
 account.6.codec.2.rtpmap = 8
 
 account.6.codec.3.enable = 0
@@ -3153,14 +3153,14 @@ account.6.codec.4.payload_type = G723_63
 account.6.codec.4.priority = 0
 account.6.codec.4.rtpmap = 4
 
-account.6.codec.5.enable = 1
+account.6.codec.5.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g729_enable) (truthy $.Settings.yealink_codec_g729_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.6.codec.5.payload_type = G729
-account.6.codec.5.priority = 3
+account.6.codec.5.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g729_priority}}{{$.Settings.yealink_codec_g729_priority}}{{else}}0{{end}}{{else}}3{{end}}
 account.6.codec.5.rtpmap = 18
 
-account.6.codec.6.enable = 1
+account.6.codec.6.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g722_enable) (truthy $.Settings.yealink_codec_g722_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
 account.6.codec.6.payload_type = G722
-account.6.codec.6.priority = 4
+account.6.codec.6.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g722_priority}}{{$.Settings.yealink_codec_g722_priority}}{{else}}0{{end}}{{else}}4{{end}}
 account.6.codec.6.rtpmap = 9
 
 account.6.codec.7.enable =

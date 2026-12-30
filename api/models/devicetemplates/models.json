@@ -22,9 +22,75 @@
      "find": "\\{\\$yealink_firmware_url\\}/\\{\\$(yealink_firmware_\\w+)\\}",
      "replace": "{if isset($yealink_firmware_url)}{$yealink_firmware_url}/{$\\1}{/if}",
      "why": "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.[2-6]\\.codec\\.1\\.enable) = 1$",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_pcmu_enable) && $yealink_codec_pcmu_enable}1{else}0{/if}{else}1{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.[2-6]\\.codec\\.1\\.priority) = 1$",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_pcmu_priority)}{$yealink_codec_pcmu_priority}{else}0{/if}{else}1{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.[2-6]\\.codec\\.2\\.enable) = 1$",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_pcma_enable) && $yealink_codec_pcma_enable}1{else}0{/if}{else}1{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.[2-6]\\.codec\\.2\\.priority) = 2$",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_pcma_priority)}{$yealink_codec_pcma_priority}{else}0{/if}{else}2{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.[2-6]\\.codec\\.5\\.enable) = 1$",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_g729_enable) && $yealink_codec_g729_enable}1{else}0{/if}{else}1{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.[2-6]\\.codec\\.5\\.priority) = 3$",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_g729_priority)}{$yealink_codec_g729_priority}{else}0{/if}{else}3{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.[2-6]\\.codec\\.6\\.enable) = 1$",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_g722_enable) && $yealink_codec_g722_enable}1{else}0{/if}{else}1{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.[2-6]\\.codec\\.6\\.priority) = 4$",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_g722_priority)}{$yealink_codec_g722_priority}{else}0{/if}{else}4{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.[2-6]\\.srtp_encryption) =[ \\t]*$",
+     "replace": "\\1 = {$yealink_srtp_encryption}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "y000000000123.cfg",
+     "find": "(?m)^voice\\.echo_cancellation =[ \\t]*$",
+     "replace": "voice.echo_cancellation = {$yealink_echo_cancellation}",
+     "why": "device profile: echo cancellation"
+    },
+    {
+     "file": "y000000000123.cfg",
+     "find": "(?m)^voice\\.ring_vol=[ \\t]*$",
+     "replace": "voice.ring_vol= {$yealink_force_voice_ring_volume}",
+     "why": "device profile: ringer volume"
     }
    ],
-   "version": 2
+   "version": 3
   },
   {
    "key": "fusionpbx/yealink/t43u",
@@ -48,9 +114,15 @@
      "find": "\\{\\$yealink_firmware_url\\}/\\{\\$(yealink_firmware_\\w+)\\}",
      "replace": "{if isset($yealink_firmware_url)}{$yealink_firmware_url}/{$\\1}{/if}",
      "why": "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")"
+    },
+    {
+     "file": "y000000000107.cfg",
+     "find": "(?m)^voice\\.echo_cancellation =[ \\t]*$",
+     "replace": "voice.echo_cancellation = {$yealink_echo_cancellation}",
+     "why": "device profile: echo cancellation"
     }
    ],
-   "version": 2
+   "version": 3
   },
   {
    "key": "fusionpbx/yealink/t46u",
@@ -138,9 +210,69 @@
      "find": "\\{\\$yealink_firmware_url\\}/\\{\\$(yealink_firmware_\\w+)\\}",
      "replace": "{if isset($yealink_firmware_url)}{$yealink_firmware_url}/{$\\1}{/if}",
      "why": "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.(?:[2-9]|10)\\.codec\\.pcma\\.enable) =[ \\t]+1[ \\t]*$",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_pcma_enable) && $yealink_codec_pcma_enable}1{else}0{/if}{else}1{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.(?:[2-9]|10)\\.codec\\.pcma\\.priority) = \\{\\$yealink_codec_5_priority\\}",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_pcma_priority)}{$yealink_codec_pcma_priority}{else}0{/if}{else}{$yealink_codec_5_priority}{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.(?:[2-9]|10)\\.codec\\.pcmu\\.enable) =[ \\t]+1[ \\t]*$",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_pcmu_enable) && $yealink_codec_pcmu_enable}1{else}0{/if}{else}1{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.(?:[2-9]|10)\\.codec\\.pcmu\\.priority) = \\{\\$yealink_codec_4_priority\\}",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_pcmu_priority)}{$yealink_codec_pcmu_priority}{else}0{/if}{else}{$yealink_codec_4_priority}{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.(?:[2-9]|10)\\.codec\\.opus\\.enable) =[ \\t]+1[ \\t]*$",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_opus_enable) && $yealink_codec_opus_enable}1{else}0{/if}{else}1{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.(?:[2-9]|10)\\.codec\\.opus\\.priority) = \\{\\$yealink_codec_1_priority\\}",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_opus_priority)}{$yealink_codec_opus_priority}{else}0{/if}{else}{$yealink_codec_1_priority}{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.(?:[2-9]|10)\\.codec\\.g729\\.enable) =[ \\t]+1[ \\t]*$",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_g729_enable) && $yealink_codec_g729_enable}1{else}0{/if}{else}1{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.(?:[2-9]|10)\\.codec\\.g729\\.priority) = \\{\\$yealink_codec_3_priority\\}",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_g729_priority)}{$yealink_codec_g729_priority}{else}0{/if}{else}{$yealink_codec_3_priority}{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.(?:[2-9]|10)\\.codec\\.g722\\.enable) =[ \\t]+1[ \\t]*$",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_g722_enable) && $yealink_codec_g722_enable}1{else}0{/if}{else}1{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "file": "{$mac}.cfg",
+     "find": "(?m)^(account\\.(?:[2-9]|10)\\.codec\\.g722\\.priority) = \\{\\$yealink_codec_2_priority\\}",
+     "replace": "\\1 = {if isset($yealink_profile_codecs)}{if isset($yealink_codec_g722_priority)}{$yealink_codec_g722_priority}{else}0{/if}{else}{$yealink_codec_2_priority}{/if}",
+     "why": "device profile: codecs, silence detection and encryption on every line"
     }
    ],
-   "version": 2
+   "version": 3
   },
   {
    "key": "fusionpbx/polycom/vvx450",
@@ -154,7 +286,40 @@
     "{$mac}.cfg"
    ],
    "config_type": "xml",
-   "description": "Poly VVX450, from FusionPBX polycom/vvx450."
+   "description": "Poly VVX450, from FusionPBX polycom/vvx450.",
+   "fixups": [
+    {
+     "find": "(daylightSavings\\.start\\.dayOfWeek)=\"1\"",
+     "replace": "\\1=\"{if isset($polycom_dst_start_weekday)}{$polycom_dst_start_weekday}{else}1{/if}\"",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(daylightSavings\\.start\\.dayOfWeek\\.lastInMonth)=\"0\"",
+     "replace": "\\1=\"{if isset($polycom_dst_start_last)}{$polycom_dst_start_last}{else}0{/if}\"",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(daylightSavings\\.stop\\.dayOfWeek)=\"1\"",
+     "replace": "\\1=\"{if isset($polycom_dst_stop_weekday)}{$polycom_dst_stop_weekday}{else}1{/if}\"",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(daylightSavings\\.stop\\.dayOfWeek\\.lastInMonth)=\"0\"",
+     "replace": "\\1=\"{if isset($polycom_dst_stop_last)}{$polycom_dst_stop_last}{else}0{/if}\"",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(voice\\.aec\\.h[fs]\\.enable)=\"1\"",
+     "replace": "\\1=\"{if isset($polycom_echo_cancellation)}{$polycom_echo_cancellation}{else}1{/if}\"",
+     "why": "device profile: echo cancellation"
+    },
+    {
+     "find": "(([ \\t]*)call\\.callWaiting\\.ring=\"beep\")",
+     "replace": "\\1\\n\\2{if isset($polycom_24_hour)}lcl.datetime.time.24HourClock=\"{$polycom_24_hour}\"{/if}\\n\\2{if isset($polycom_date_format)}lcl.datetime.date.format=\"{$polycom_date_format}\"{/if}\\n\\2{if isset($polycom_vad)}voice.vadEnable=\"{$polycom_vad}\"{/if}\\n\\2{if isset($polycom_profile_codecs)}voice.codecPref.G711_Mu=\"{$polycom_codec_g711mu}\"{/if}\\n\\2{if isset($polycom_profile_codecs)}voice.codecPref.G711_A=\"{$polycom_codec_g711a}\"{/if}\\n\\2{if isset($polycom_profile_codecs)}voice.codecPref.G722=\"{$polycom_codec_g722}\"{/if}\\n\\2{if isset($polycom_profile_codecs)}voice.codecPref.G729_AB=\"{$polycom_codec_g729ab}\"{/if}\\n\\2{if isset($polycom_profile_codecs)}voice.codecPref.Opus=\"{$polycom_codec_opus}\"{/if}",
+     "why": "device profile: clock and date format, silence detection, codecs"
+    }
+   ],
+   "version": 2
   },
   {
    "key": "fusionpbx/polycom/ccx500",
@@ -168,7 +333,40 @@
     "{$mac}.cfg"
    ],
    "config_type": "xml",
-   "description": "Poly CCX500, from FusionPBX polycom/ccx500."
+   "description": "Poly CCX500, from FusionPBX polycom/ccx500.",
+   "fixups": [
+    {
+     "find": "(daylightSavings\\.start\\.dayOfWeek)=\"1\"",
+     "replace": "\\1=\"{if isset($polycom_dst_start_weekday)}{$polycom_dst_start_weekday}{else}1{/if}\"",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(daylightSavings\\.start\\.dayOfWeek\\.lastInMonth)=\"0\"",
+     "replace": "\\1=\"{if isset($polycom_dst_start_last)}{$polycom_dst_start_last}{else}0{/if}\"",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(daylightSavings\\.stop\\.dayOfWeek)=\"1\"",
+     "replace": "\\1=\"{if isset($polycom_dst_stop_weekday)}{$polycom_dst_stop_weekday}{else}1{/if}\"",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(daylightSavings\\.stop\\.dayOfWeek\\.lastInMonth)=\"0\"",
+     "replace": "\\1=\"{if isset($polycom_dst_stop_last)}{$polycom_dst_stop_last}{else}0{/if}\"",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(voice\\.aec\\.h[fs]\\.enable)=\"1\"",
+     "replace": "\\1=\"{if isset($polycom_echo_cancellation)}{$polycom_echo_cancellation}{else}1{/if}\"",
+     "why": "device profile: echo cancellation"
+    },
+    {
+     "find": "(([ \\t]*)call\\.callWaiting\\.ring=\"beep\")",
+     "replace": "\\1\\n\\2{if isset($polycom_24_hour)}lcl.datetime.time.24HourClock=\"{$polycom_24_hour}\"{/if}\\n\\2{if isset($polycom_date_format)}lcl.datetime.date.format=\"{$polycom_date_format}\"{/if}\\n\\2{if isset($polycom_vad)}voice.vadEnable=\"{$polycom_vad}\"{/if}",
+     "why": "device profile: clock and date format, silence detection, codecs"
+    }
+   ],
+   "version": 2
   },
   {
    "key": "fusionpbx/grandstream/gxp21xx",
@@ -193,9 +391,299 @@
      "find": "<P192>\\{\\$domain_name\\}\\{\\$project_path\\}/app/provision</P192>",
      "replace": "<P192></P192>",
      "why": "no firmware server when no firmware is chosen"
+    },
+    {
+     "find": "<P57>0</P57>",
+     "replace": "<P57>{if isset($grandstream_codec_1)}{$grandstream_codec_1}{else}0{/if}</P57>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P58>8</P58>",
+     "replace": "<P58>{if isset($grandstream_codec_2)}{$grandstream_codec_2}{else}8{/if}</P58>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P59>4</P59>",
+     "replace": "<P59>{if isset($grandstream_codec_3)}{$grandstream_codec_3}{else}4{/if}</P59>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P60>18</P60>",
+     "replace": "<P60>{if isset($grandstream_codec_4)}{$grandstream_codec_4}{else}18{/if}</P60>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P61>9</P61>",
+     "replace": "<P61>{if isset($grandstream_codec_5)}{$grandstream_codec_5}{else}9{/if}</P61>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P62>98</P62>",
+     "replace": "<P62>{if isset($grandstream_codec_6)}{$grandstream_codec_6}{else}98{/if}</P62>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P46>2</P46>",
+     "replace": "<P46>{if isset($grandstream_codec_7)}{$grandstream_codec_7}{else}2{/if}</P46>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P451>0</P451>",
+     "replace": "<P451>{if isset($grandstream_codec_1)}{$grandstream_codec_1}{else}0{/if}</P451>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P452>8</P452>",
+     "replace": "<P452>{if isset($grandstream_codec_2)}{$grandstream_codec_2}{else}8{/if}</P452>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P453>4</P453>",
+     "replace": "<P453>{if isset($grandstream_codec_3)}{$grandstream_codec_3}{else}4{/if}</P453>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P454>18</P454>",
+     "replace": "<P454>{if isset($grandstream_codec_4)}{$grandstream_codec_4}{else}18{/if}</P454>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P455>9</P455>",
+     "replace": "<P455>{if isset($grandstream_codec_5)}{$grandstream_codec_5}{else}9{/if}</P455>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P456>98</P456>",
+     "replace": "<P456>{if isset($grandstream_codec_6)}{$grandstream_codec_6}{else}98{/if}</P456>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P457>2</P457>",
+     "replace": "<P457>{if isset($grandstream_codec_7)}{$grandstream_codec_7}{else}2{/if}</P457>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P551>0</P551>",
+     "replace": "<P551>{if isset($grandstream_codec_1)}{$grandstream_codec_1}{else}0{/if}</P551>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P552>8</P552>",
+     "replace": "<P552>{if isset($grandstream_codec_2)}{$grandstream_codec_2}{else}8{/if}</P552>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P553>4</P553>",
+     "replace": "<P553>{if isset($grandstream_codec_3)}{$grandstream_codec_3}{else}4{/if}</P553>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P554>18</P554>",
+     "replace": "<P554>{if isset($grandstream_codec_4)}{$grandstream_codec_4}{else}18{/if}</P554>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P555>9</P555>",
+     "replace": "<P555>{if isset($grandstream_codec_5)}{$grandstream_codec_5}{else}9{/if}</P555>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P556>98</P556>",
+     "replace": "<P556>{if isset($grandstream_codec_6)}{$grandstream_codec_6}{else}98{/if}</P556>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P557>2</P557>",
+     "replace": "<P557>{if isset($grandstream_codec_7)}{$grandstream_codec_7}{else}2{/if}</P557>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P651>0</P651>",
+     "replace": "<P651>{if isset($grandstream_codec_1)}{$grandstream_codec_1}{else}0{/if}</P651>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P652>8</P652>",
+     "replace": "<P652>{if isset($grandstream_codec_2)}{$grandstream_codec_2}{else}8{/if}</P652>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P653>4</P653>",
+     "replace": "<P653>{if isset($grandstream_codec_3)}{$grandstream_codec_3}{else}4{/if}</P653>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P654>18</P654>",
+     "replace": "<P654>{if isset($grandstream_codec_4)}{$grandstream_codec_4}{else}18{/if}</P654>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P655>9</P655>",
+     "replace": "<P655>{if isset($grandstream_codec_5)}{$grandstream_codec_5}{else}9{/if}</P655>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P656>98</P656>",
+     "replace": "<P656>{if isset($grandstream_codec_6)}{$grandstream_codec_6}{else}98{/if}</P656>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P657>2</P657>",
+     "replace": "<P657>{if isset($grandstream_codec_7)}{$grandstream_codec_7}{else}2{/if}</P657>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1751>0</P1751>",
+     "replace": "<P1751>{if isset($grandstream_codec_1)}{$grandstream_codec_1}{else}0{/if}</P1751>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1752>8</P1752>",
+     "replace": "<P1752>{if isset($grandstream_codec_2)}{$grandstream_codec_2}{else}8{/if}</P1752>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1753>4</P1753>",
+     "replace": "<P1753>{if isset($grandstream_codec_3)}{$grandstream_codec_3}{else}4{/if}</P1753>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1754>18</P1754>",
+     "replace": "<P1754>{if isset($grandstream_codec_4)}{$grandstream_codec_4}{else}18{/if}</P1754>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1755>9</P1755>",
+     "replace": "<P1755>{if isset($grandstream_codec_5)}{$grandstream_codec_5}{else}9{/if}</P1755>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1756>98</P1756>",
+     "replace": "<P1756>{if isset($grandstream_codec_6)}{$grandstream_codec_6}{else}98{/if}</P1756>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1757>2</P1757>",
+     "replace": "<P1757>{if isset($grandstream_codec_7)}{$grandstream_codec_7}{else}2{/if}</P1757>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1851>0</P1851>",
+     "replace": "<P1851>{if isset($grandstream_codec_1)}{$grandstream_codec_1}{else}0{/if}</P1851>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1852>8</P1852>",
+     "replace": "<P1852>{if isset($grandstream_codec_2)}{$grandstream_codec_2}{else}8{/if}</P1852>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1853>4</P1853>",
+     "replace": "<P1853>{if isset($grandstream_codec_3)}{$grandstream_codec_3}{else}4{/if}</P1853>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1854>18</P1854>",
+     "replace": "<P1854>{if isset($grandstream_codec_4)}{$grandstream_codec_4}{else}18{/if}</P1854>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1855>9</P1855>",
+     "replace": "<P1855>{if isset($grandstream_codec_5)}{$grandstream_codec_5}{else}9{/if}</P1855>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1856>98</P1856>",
+     "replace": "<P1856>{if isset($grandstream_codec_6)}{$grandstream_codec_6}{else}98{/if}</P1856>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1857>2</P1857>",
+     "replace": "<P1857>{if isset($grandstream_codec_7)}{$grandstream_codec_7}{else}2{/if}</P1857>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P50>0</P50>",
+     "replace": "<P50>{if isset($grandstream_vad)}{$grandstream_vad}{else}0{/if}</P50>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P485>0</P485>",
+     "replace": "<P485>{if isset($grandstream_vad)}{$grandstream_vad}{else}0{/if}</P485>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P585>0</P585>",
+     "replace": "<P585>{if isset($grandstream_vad)}{$grandstream_vad}{else}0{/if}</P585>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P685>0</P685>",
+     "replace": "<P685>{if isset($grandstream_vad)}{$grandstream_vad}{else}0{/if}</P685>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1785>0</P1785>",
+     "replace": "<P1785>{if isset($grandstream_vad)}{$grandstream_vad}{else}0{/if}</P1785>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1885>0</P1885>",
+     "replace": "<P1885>{if isset($grandstream_vad)}{$grandstream_vad}{else}0{/if}</P1885>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P183>0</P183>",
+     "replace": "<P183>{if isset($grandstream_srtp)}{$grandstream_srtp}{else}0{/if}</P183>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P443>0</P443>",
+     "replace": "<P443>{if isset($grandstream_srtp)}{$grandstream_srtp}{else}0{/if}</P443>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P543>0</P543>",
+     "replace": "<P543>{if isset($grandstream_srtp)}{$grandstream_srtp}{else}0{/if}</P543>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P643>0</P643>",
+     "replace": "<P643>{if isset($grandstream_srtp)}{$grandstream_srtp}{else}0{/if}</P643>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1743>0</P1743>",
+     "replace": "<P1743>{if isset($grandstream_srtp)}{$grandstream_srtp}{else}0{/if}</P1743>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P1843>0</P1843>",
+     "replace": "<P1843>{if isset($grandstream_srtp)}{$grandstream_srtp}{else}0{/if}</P1843>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P91>0</P91>",
+     "replace": "<P91>{if isset($grandstream_call_waiting)}{$grandstream_call_waiting}{else}0{/if}</P91>",
+     "why": "device profile: call waiting"
+    },
+    {
+     "find": "<P1362>auto</P1362>",
+     "replace": "<P1362>{if isset($grandstream_language)}{$grandstream_language}{else}auto{/if}</P1362>",
+     "why": "device profile: language"
+    },
+    {
+     "find": "<P102>1</P102>",
+     "replace": "<P102>{if isset($grandstream_date_format)}{$grandstream_date_format}{else}1{/if}</P102>",
+     "why": "device profile: date and time"
+    },
+    {
+     "find": "([ \\t]*)<P144>1</P144>",
+     "replace": "\\g<0>\\n\\1{if isset($grandstream_custom_time_zone)}<P64>{$grandstream_gxp_time_zone}</P64><P143>0</P143><P246>{$grandstream_custom_time_zone}</P246>{/if}\\n\\1{if isset($grandstream_time_format)}<P122>{$grandstream_time_format}</P122>{/if}",
+     "why": "device profile: time zone and time format, which this template left out"
     }
    ],
-   "version": 2
+   "version": 3
   },
   {
    "key": "fusionpbx/grandstream/gxp2100",
@@ -220,9 +708,194 @@
      "find": "<P192>fm\\.grandstream\\.com/gs</P192>",
      "replace": "<P192></P192>",
      "why": "no firmware server when no firmware is chosen (upstream: the maker's, which updates by itself)"
+    },
+    {
+     "find": "<P57>0</P57>",
+     "replace": "<P57>{if isset($grandstream_codec_1)}{$grandstream_codec_1}{else}0{/if}</P57>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P58>8</P58>",
+     "replace": "<P58>{if isset($grandstream_codec_2)}{$grandstream_codec_2}{else}8{/if}</P58>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P59>4</P59>",
+     "replace": "<P59>{if isset($grandstream_codec_3)}{$grandstream_codec_3}{else}4{/if}</P59>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P60>18</P60>",
+     "replace": "<P60>{if isset($grandstream_codec_4)}{$grandstream_codec_4}{else}18{/if}</P60>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P61>9</P61>",
+     "replace": "<P61>{if isset($grandstream_codec_5)}{$grandstream_codec_5}{else}9{/if}</P61>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P62>98</P62>",
+     "replace": "<P62>{if isset($grandstream_codec_6)}{$grandstream_codec_6}{else}98{/if}</P62>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P46>2</P46>",
+     "replace": "<P46>{if isset($grandstream_codec_7)}{$grandstream_codec_7}{else}2{/if}</P46>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P451>0</P451>",
+     "replace": "<P451>{if isset($grandstream_codec_1)}{$grandstream_codec_1}{else}0{/if}</P451>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P452>8</P452>",
+     "replace": "<P452>{if isset($grandstream_codec_2)}{$grandstream_codec_2}{else}8{/if}</P452>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P453>4</P453>",
+     "replace": "<P453>{if isset($grandstream_codec_3)}{$grandstream_codec_3}{else}4{/if}</P453>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P454>18</P454>",
+     "replace": "<P454>{if isset($grandstream_codec_4)}{$grandstream_codec_4}{else}18{/if}</P454>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P455>9</P455>",
+     "replace": "<P455>{if isset($grandstream_codec_5)}{$grandstream_codec_5}{else}9{/if}</P455>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P456>98</P456>",
+     "replace": "<P456>{if isset($grandstream_codec_6)}{$grandstream_codec_6}{else}98{/if}</P456>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P457>2</P457>",
+     "replace": "<P457>{if isset($grandstream_codec_7)}{$grandstream_codec_7}{else}2{/if}</P457>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P551>0</P551>",
+     "replace": "<P551>{if isset($grandstream_codec_1)}{$grandstream_codec_1}{else}0{/if}</P551>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P552>8</P552>",
+     "replace": "<P552>{if isset($grandstream_codec_2)}{$grandstream_codec_2}{else}8{/if}</P552>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P553>4</P553>",
+     "replace": "<P553>{if isset($grandstream_codec_3)}{$grandstream_codec_3}{else}4{/if}</P553>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P554>18</P554>",
+     "replace": "<P554>{if isset($grandstream_codec_4)}{$grandstream_codec_4}{else}18{/if}</P554>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P555>9</P555>",
+     "replace": "<P555>{if isset($grandstream_codec_5)}{$grandstream_codec_5}{else}9{/if}</P555>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P556>98</P556>",
+     "replace": "<P556>{if isset($grandstream_codec_6)}{$grandstream_codec_6}{else}98{/if}</P556>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P557>2</P557>",
+     "replace": "<P557>{if isset($grandstream_codec_7)}{$grandstream_codec_7}{else}2{/if}</P557>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P651>0</P651>",
+     "replace": "<P651>{if isset($grandstream_codec_1)}{$grandstream_codec_1}{else}0{/if}</P651>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P652>8</P652>",
+     "replace": "<P652>{if isset($grandstream_codec_2)}{$grandstream_codec_2}{else}8{/if}</P652>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P653>4</P653>",
+     "replace": "<P653>{if isset($grandstream_codec_3)}{$grandstream_codec_3}{else}4{/if}</P653>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P654>18</P654>",
+     "replace": "<P654>{if isset($grandstream_codec_4)}{$grandstream_codec_4}{else}18{/if}</P654>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P655>9</P655>",
+     "replace": "<P655>{if isset($grandstream_codec_5)}{$grandstream_codec_5}{else}9{/if}</P655>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P656>98</P656>",
+     "replace": "<P656>{if isset($grandstream_codec_6)}{$grandstream_codec_6}{else}98{/if}</P656>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P657>2</P657>",
+     "replace": "<P657>{if isset($grandstream_codec_7)}{$grandstream_codec_7}{else}2{/if}</P657>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P50>0</P50>",
+     "replace": "<P50>{if isset($grandstream_vad)}{$grandstream_vad}{else}0{/if}</P50>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P485>0</P485>",
+     "replace": "<P485>{if isset($grandstream_vad)}{$grandstream_vad}{else}0{/if}</P485>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P585>0</P585>",
+     "replace": "<P585>{if isset($grandstream_vad)}{$grandstream_vad}{else}0{/if}</P585>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P685>0</P685>",
+     "replace": "<P685>{if isset($grandstream_vad)}{$grandstream_vad}{else}0{/if}</P685>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P91>0</P91>",
+     "replace": "<P91>{if isset($grandstream_call_waiting)}{$grandstream_call_waiting}{else}0{/if}</P91>",
+     "why": "device profile: call waiting"
+    },
+    {
+     "find": "<P1362>auto</P1362>",
+     "replace": "<P1362>{if isset($grandstream_language)}{$grandstream_language}{else}auto{/if}</P1362>",
+     "why": "device profile: language"
+    },
+    {
+     "find": "<P102>0</P102>",
+     "replace": "<P102>{if isset($grandstream_date_format)}{$grandstream_date_format}{else}0{/if}</P102>",
+     "why": "device profile: date and time"
+    },
+    {
+     "find": "<P122>0</P122>",
+     "replace": "<P122>{if isset($grandstream_time_format)}{$grandstream_time_format}{else}0{/if}</P122>",
+     "why": "device profile: date and time"
+    },
+    {
+     "find": "<P246>MTZ\\+6MDT\\+5,M4\\.1\\.0,M11\\.1\\.0</P246>",
+     "replace": "<P246>{if isset($grandstream_custom_time_zone)}{$grandstream_custom_time_zone}{else}MTZ+6MDT+5,M4.1.0,M11.1.0{/if}</P246>",
+     "why": "device profile: time zone"
     }
    ],
-   "version": 2
+   "version": 3
   },
   {
    "key": "fusionpbx/grandstream/ht802",
@@ -242,9 +915,99 @@
      "find": "<P192>\\{\\$domain_name\\}\\{\\$project_path\\}/app/provision</P192>",
      "replace": "<P192></P192>",
      "why": "no firmware server when no firmware is chosen"
+    },
+    {
+     "find": "<P57>0</P57>",
+     "replace": "<P57>{if isset($grandstream_codec_1)}{$grandstream_codec_1}{else}0{/if}</P57>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P58>8</P58>",
+     "replace": "<P58>{if isset($grandstream_codec_2)}{$grandstream_codec_2}{else}8{/if}</P58>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P59>4</P59>",
+     "replace": "<P59>{if isset($grandstream_codec_3)}{$grandstream_codec_3}{else}4{/if}</P59>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P60>18</P60>",
+     "replace": "<P60>{if isset($grandstream_codec_4)}{$grandstream_codec_4}{else}18{/if}</P60>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P61>2</P61>",
+     "replace": "<P61>{if isset($grandstream_codec_5)}{$grandstream_codec_5}{else}2{/if}</P61>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P62>97</P62>",
+     "replace": "<P62>{if isset($grandstream_codec_6)}{$grandstream_codec_6}{else}97{/if}</P62>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P46>123</P46>",
+     "replace": "<P46>{if isset($grandstream_codec_7)}{$grandstream_codec_7}{else}123{/if}</P46>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P757>0</P757>",
+     "replace": "<P757>{if isset($grandstream_codec_1)}{$grandstream_codec_1}{else}0{/if}</P757>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P758>8</P758>",
+     "replace": "<P758>{if isset($grandstream_codec_2)}{$grandstream_codec_2}{else}8{/if}</P758>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P759>4</P759>",
+     "replace": "<P759>{if isset($grandstream_codec_3)}{$grandstream_codec_3}{else}4{/if}</P759>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P760>18</P760>",
+     "replace": "<P760>{if isset($grandstream_codec_4)}{$grandstream_codec_4}{else}18{/if}</P760>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P761>2</P761>",
+     "replace": "<P761>{if isset($grandstream_codec_5)}{$grandstream_codec_5}{else}2{/if}</P761>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P762>97</P762>",
+     "replace": "<P762>{if isset($grandstream_codec_6)}{$grandstream_codec_6}{else}97{/if}</P762>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P814>123</P814>",
+     "replace": "<P814>{if isset($grandstream_codec_7)}{$grandstream_codec_7}{else}123{/if}</P814>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P50>0</P50>",
+     "replace": "<P50>{if isset($grandstream_vad)}{$grandstream_vad}{else}0{/if}</P50>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P750>0</P750>",
+     "replace": "<P750>{if isset($grandstream_vad)}{$grandstream_vad}{else}0{/if}</P750>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P443>0</P443>",
+     "replace": "<P443>{if isset($grandstream_srtp)}{$grandstream_srtp}{else}0{/if}</P443>",
+     "why": "device profile: codecs, silence detection and encryption on every line"
+    },
+    {
+     "find": "<P246>MTZ\\+6MDT\\+5,M3\\.2\\.0,M11\\.1\\.0</P246>",
+     "replace": "<P246>{if isset($grandstream_custom_time_zone)}{$grandstream_custom_time_zone}{else}MTZ+6MDT+5,M3.2.0,M11.1.0{/if}</P246>",
+     "why": "device profile: time zone"
     }
    ],
-   "version": 2
+   "version": 3
   },
   {
    "key": "fusionpbx/cisco/spa504g",
@@ -269,9 +1032,49 @@
      "find": "http://\\{\\$domain_name\\}\\{\\$project_path\\}/app/provision/\\?mac=\\$MA",
      "replace": "{if isset($cisco_provision_url)}{$cisco_provision_url}{else}\\g<0>{/if}",
      "why": "the phone comes back to CallSign for its settings"
+    },
+    {
+     "find": "(<Preferred_Codec_\\d+_ [^>]*>)G711u(</)",
+     "replace": "\\1{if isset($spa_codec_1)}{$spa_codec_1}{else}G711u{/if}\\2",
+     "why": "device profile: codecs and silence detection on every line"
+    },
+    {
+     "find": "(<Second_Preferred_Codec_\\d+_ [^>]*>)Unspecified(</)",
+     "replace": "\\1{if isset($spa_codec_2)}{$spa_codec_2}{else}Unspecified{/if}\\2",
+     "why": "device profile: codecs and silence detection on every line"
+    },
+    {
+     "find": "(<Third_Preferred_Codec_\\d+_ [^>]*>)Unspecified(</)",
+     "replace": "\\1{if isset($spa_codec_3)}{$spa_codec_3}{else}Unspecified{/if}\\2",
+     "why": "device profile: codecs and silence detection on every line"
+    },
+    {
+     "find": "(<G729a_Enable_\\d+_ [^>]*>)Yes(</)",
+     "replace": "\\1{if isset($spa_g729_enable)}{$spa_g729_enable}{else}Yes{/if}\\2",
+     "why": "device profile: codecs and silence detection on every line"
+    },
+    {
+     "find": "(<G722_Enable_\\d+_ [^>]*>)Yes(</)",
+     "replace": "\\1{if isset($spa_g722_enable)}{$spa_g722_enable}{else}Yes{/if}\\2",
+     "why": "device profile: codecs and silence detection on every line"
+    },
+    {
+     "find": "(<Silence_Supp_Enable_\\d+_ [^>]*>)No(</)",
+     "replace": "\\1{if isset($spa_vad)}{$spa_vad}{else}No{/if}\\2",
+     "why": "device profile: codecs and silence detection on every line"
+    },
+    {
+     "find": "(<Daylight_Saving_Time_Enable [^>]*>)Yes(</)",
+     "replace": "\\1{if isset($spa_daylight_saving)}{$spa_daylight_saving}{else}Yes{/if}\\2",
+     "why": "device profile: time zones without summer time"
+    },
+    {
+     "find": "(<Ringer_Volume [^>]*>)9(</)",
+     "replace": "\\1{if isset($spa_ringer_volume)}{$spa_ringer_volume}{else}9{/if}\\2",
+     "why": "device profile: ringer volume"
     }
    ],
-   "version": 2
+   "version": 3
   },
   {
    "key": "fusionpbx/cisco/8841",
@@ -291,9 +1094,54 @@
      "find": "http://\\{\\$domain_name\\}\\{\\$project_path\\}/app/provision/\\?mac=\\$MA",
      "replace": "{if isset($cisco_provision_url)}{$cisco_provision_url}{else}\\g<0>{/if}",
      "why": "the phone comes back to CallSign for its settings"
+    },
+    {
+     "find": "(<Preferred_Codec_\\d+_ [^>]*>)G711u(</)",
+     "replace": "\\1{if isset($spa_codec_1)}{$spa_codec_1}{else}G711u{/if}\\2",
+     "why": "device profile: codecs and silence detection on every line"
+    },
+    {
+     "find": "(<Second_Preferred_Codec_\\d+_ [^>]*>)Unspecified(</)",
+     "replace": "\\1{if isset($spa_codec_2)}{$spa_codec_2}{else}Unspecified{/if}\\2",
+     "why": "device profile: codecs and silence detection on every line"
+    },
+    {
+     "find": "(<Third_Preferred_Codec_\\d+_ [^>]*>)Unspecified(</)",
+     "replace": "\\1{if isset($spa_codec_3)}{$spa_codec_3}{else}Unspecified{/if}\\2",
+     "why": "device profile: codecs and silence detection on every line"
+    },
+    {
+     "find": "(<G729a_Enable_\\d+_ [^>]*>)Yes(</)",
+     "replace": "\\1{if isset($spa_g729_enable)}{$spa_g729_enable}{else}Yes{/if}\\2",
+     "why": "device profile: codecs and silence detection on every line"
+    },
+    {
+     "find": "(<G722_Enable_\\d+_ [^>]*>)Yes(</)",
+     "replace": "\\1{if isset($spa_g722_enable)}{$spa_g722_enable}{else}Yes{/if}\\2",
+     "why": "device profile: codecs and silence detection on every line"
+    },
+    {
+     "find": "(<OPUS_Enable_\\d+_ [^>]*>)Yes(</)",
+     "replace": "\\1{if isset($spa_opus_enable)}{$spa_opus_enable}{else}Yes{/if}\\2",
+     "why": "device profile: codecs and silence detection on every line"
+    },
+    {
+     "find": "(<Silence_Supp_Enable_\\d+_ [^>]*>)No(</)",
+     "replace": "\\1{if isset($spa_vad)}{$spa_vad}{else}No{/if}\\2",
+     "why": "device profile: codecs and silence detection on every line"
+    },
+    {
+     "find": "(<Daylight_Saving_Time_Enable [^>]*>)Yes(</)",
+     "replace": "\\1{if isset($spa_daylight_saving)}{$spa_daylight_saving}{else}Yes{/if}\\2",
+     "why": "device profile: time zones without summer time"
+    },
+    {
+     "find": "(<Ringer_Volume [^>]*>)9(</)",
+     "replace": "\\1{if isset($spa_ringer_volume)}{$spa_ringer_volume}{else}9{/if}\\2",
+     "why": "device profile: ringer volume"
     }
    ],
-   "version": 2
+   "version": 3
   },
   {
    "key": "fusionpbx/snom/D785",
@@ -307,7 +1155,20 @@
     "{$mac}.xml"
    ],
    "config_type": "xml",
-   "description": "Snom D785, from FusionPBX snom/D785."
+   "description": "Snom D785, from FusionPBX snom/D785.",
+   "fixups": [
+    {
+     "find": "(?m)^([ \\t]*)<timezone .*$",
+     "replace": "\\g<0>\\n\\1{if isset($snom_time_24_format)}<time_24_format perm=\"\">{$snom_time_24_format}</time_24_format>{/if}\\n\\1{if isset($snom_date_us_format)}<date_us_format perm=\"\">{$snom_date_us_format}</date_us_format>{/if}\\n\\1{if isset($snom_profile_call_waiting)}<call_waiting perm=\"\">{$snom_profile_call_waiting}</call_waiting>{/if}\\n\\1{if isset($snom_ringer_volume)}<vol_ringer perm=\"\">{$snom_ringer_volume}</vol_ringer>{/if}",
+     "why": "device profile: clock and date format, call waiting, ringer volume"
+    },
+    {
+     "find": "([ \\t]*)<user_srtp idx=\"([^\"]*)\" perm=\"([^\"]*)\">off</user_srtp>",
+     "replace": "\\1<user_srtp idx=\"\\2\" perm=\"\\3\">{if isset($snom_srtp)}{$snom_srtp}{else}off{/if}</user_srtp>\\n\\1{if isset($snom_srtp)}<user_savp idx=\"\\2\" perm=\"\\3\">optional</user_savp>{/if}",
+     "why": "device profile: encryption"
+    }
+   ],
+   "version": 2
   },
   {
    "key": "fusionpbx/snom/7xx",
@@ -327,9 +1188,29 @@
      "find": "(?<=<setting_server perm=\"RW\">)https://[^<]+",
      "replace": "{if isset($snom_provision_url)}{$snom_provision_url}{else}\\g<0>{/if}",
      "why": "the phone comes back to CallSign for its settings"
+    },
+    {
+     "find": "(?m)^([ \\t]*)<timezone .*$",
+     "replace": "\\g<0>\\n\\1{if isset($snom_time_24_format)}<time_24_format perm=\"\">{$snom_time_24_format}</time_24_format>{/if}\\n\\1{if isset($snom_date_us_format)}<date_us_format perm=\"\">{$snom_date_us_format}</date_us_format>{/if}\\n\\1{if isset($snom_profile_call_waiting)}<call_waiting perm=\"\">{$snom_profile_call_waiting}</call_waiting>{/if}\\n\\1{if isset($snom_ringer_volume)}<vol_ringer perm=\"\">{$snom_ringer_volume}</vol_ringer>{/if}",
+     "why": "device profile: clock and date format, call waiting, ringer volume"
+    },
+    {
+     "find": "([ \\t]*)<user_srtp idx=\"([^\"]*)\" perm=\"([^\"]*)\">off</user_srtp>",
+     "replace": "\\1<user_srtp idx=\"\\2\" perm=\"\\3\">{if isset($snom_srtp)}{$snom_srtp}{else}off{/if}</user_srtp>\\n\\1{if isset($snom_srtp)}<user_savp idx=\"\\2\" perm=\"\\3\">optional</user_savp>{/if}",
+     "why": "device profile: encryption"
+    },
+    {
+     "find": "<language perm=\"\">English</language>",
+     "replace": "<language perm=\"\">{if isset($snom_language)}{$snom_language}{else}English{/if}</language>",
+     "why": "device profile: language"
+    },
+    {
+     "find": "(<codec_priority_list [^>]*>)([^<]*)(</)",
+     "replace": "\\1{if isset($snom_codec)}{$snom_codec}{else}\\2{/if}\\3",
+     "why": "device profile: codecs"
     }
    ],
-   "version": 2
+   "version": 3
   },
   {
    "key": "fusionpbx/fanvil/x4u",
@@ -343,7 +1224,65 @@
     "{$mac}.cfg"
    ],
    "config_type": "xml",
-   "description": "Fanvil X4U, from FusionPBX fanvil/x4u."
+   "description": "Fanvil X4U, from FusionPBX fanvil/x4u.",
+   "fixups": [
+    {
+     "find": "(<VoiceCodecMap>)([^<]*)(</)",
+     "replace": "\\1{if isset($fanvil_codecs)}{$fanvil_codecs}{else}\\2{/if}\\3",
+     "why": "device profile: codecs"
+    },
+    {
+     "find": "(<VAD>)([^<]*)(</)",
+     "replace": "\\1{if isset($fanvil_vad)}{$fanvil_vad}{else}\\2{/if}\\3",
+     "why": "device profile: silence detection"
+    },
+    {
+     "find": "(<CallWaiting>)1(</)",
+     "replace": "\\1{if isset($fanvil_call_waiting)}{$fanvil_call_waiting}{else}1{/if}\\2",
+     "why": "device profile: call waiting"
+    },
+    {
+     "find": "(<DSTStartMon>)3(</)",
+     "replace": "\\1{if isset($fanvil_dst_start_mon)}{$fanvil_dst_start_mon}{else}3{/if}\\2",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(<DSTStartWeek>)5(</)",
+     "replace": "\\1{if isset($fanvil_dst_start_week)}{$fanvil_dst_start_week}{else}5{/if}\\2",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(<DSTStartWday>)0(</)",
+     "replace": "\\1{if isset($fanvil_dst_start_wday)}{$fanvil_dst_start_wday}{else}0{/if}\\2",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(<DSTStartHour>)2(</)",
+     "replace": "\\1{if isset($fanvil_dst_start_hour)}{$fanvil_dst_start_hour}{else}2{/if}\\2",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(<DSTEndMon>)10(</)",
+     "replace": "\\1{if isset($fanvil_dst_end_mon)}{$fanvil_dst_end_mon}{else}10{/if}\\2",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(<DSTEndWeek>)5(</)",
+     "replace": "\\1{if isset($fanvil_dst_end_week)}{$fanvil_dst_end_week}{else}5{/if}\\2",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(<DSTEndWday>)0(</)",
+     "replace": "\\1{if isset($fanvil_dst_end_wday)}{$fanvil_dst_end_wday}{else}0{/if}\\2",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(<DSTEndHour>)2(</)",
+     "replace": "\\1{if isset($fanvil_dst_end_hour)}{$fanvil_dst_end_hour}{else}2{/if}\\2",
+     "why": "device profile: summer time rules of other countries"
+    }
+   ],
+   "version": 2
   },
   {
    "key": "fusionpbx/fanvil/x3u",
@@ -357,7 +1296,65 @@
     "{$mac}.cfg"
    ],
    "config_type": "xml",
-   "description": "Fanvil X3U, from FusionPBX fanvil/x3u."
+   "description": "Fanvil X3U, from FusionPBX fanvil/x3u.",
+   "fixups": [
+    {
+     "find": "(<VoiceCodecMap>)([^<]*)(</)",
+     "replace": "\\1{if isset($fanvil_codecs)}{$fanvil_codecs}{else}\\2{/if}\\3",
+     "why": "device profile: codecs"
+    },
+    {
+     "find": "(<VAD>)([^<]*)(</)",
+     "replace": "\\1{if isset($fanvil_vad)}{$fanvil_vad}{else}\\2{/if}\\3",
+     "why": "device profile: silence detection"
+    },
+    {
+     "find": "(<CallWaiting>)1(</)",
+     "replace": "\\1{if isset($fanvil_call_waiting)}{$fanvil_call_waiting}{else}1{/if}\\2",
+     "why": "device profile: call waiting"
+    },
+    {
+     "find": "(<DSTStartMon>)3(</)",
+     "replace": "\\1{if isset($fanvil_dst_start_mon)}{$fanvil_dst_start_mon}{else}3{/if}\\2",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(<DSTStartWeek>)5(</)",
+     "replace": "\\1{if isset($fanvil_dst_start_week)}{$fanvil_dst_start_week}{else}5{/if}\\2",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(<DSTStartWday>)0(</)",
+     "replace": "\\1{if isset($fanvil_dst_start_wday)}{$fanvil_dst_start_wday}{else}0{/if}\\2",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(<DSTStartHour>)2(</)",
+     "replace": "\\1{if isset($fanvil_dst_start_hour)}{$fanvil_dst_start_hour}{else}2{/if}\\2",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(<DSTEndMon>)10(</)",
+     "replace": "\\1{if isset($fanvil_dst_end_mon)}{$fanvil_dst_end_mon}{else}10{/if}\\2",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(<DSTEndWeek>)5(</)",
+     "replace": "\\1{if isset($fanvil_dst_end_week)}{$fanvil_dst_end_week}{else}5{/if}\\2",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(<DSTEndWday>)0(</)",
+     "replace": "\\1{if isset($fanvil_dst_end_wday)}{$fanvil_dst_end_wday}{else}0{/if}\\2",
+     "why": "device profile: summer time rules of other countries"
+    },
+    {
+     "find": "(<DSTEndHour>)2(</)",
+     "replace": "\\1{if isset($fanvil_dst_end_hour)}{$fanvil_dst_end_hour}{else}2{/if}\\2",
+     "why": "device profile: summer time rules of other countries"
+    }
+   ],
+   "version": 2
   }
  ]
 }

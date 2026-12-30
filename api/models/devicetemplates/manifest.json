@@ -12,7 +12,7 @@
    "family": "T3x",
    "config_type": "cfg",
    "mac_pattern": "",
-   "version": 2,
+   "version": 3,
    "upstream_paths": [
     "upstream/yealink/t31g/y000000000123.cfg",
     "upstream/yealink/t31g/{$mac}.cfg"
@@ -21,7 +21,7 @@
    "header": "#!version:1.0.0.1",
    "separator_comment": "#",
    "raw_sha256": "cebed09479c04afda45f917a0169218ea2c1f8dce1b075597986d62b79138b75",
-   "converted_sha256": "b3a403d791fb7f892c62cc6e37a56505063ba20f00236a224d54d047eb2da9f6",
+   "converted_sha256": "7641d72d76e40fc5b60259aadab50921b1376ad1580a0afb7be05ecaa7c4da6c",
    "settings_used": [
     "admin_name",
     "admin_password",
@@ -101,9 +101,11 @@
     "yealink_dsskey_transfer_mode",
     "yealink_dst_type",
     "yealink_dtmf_type",
+    "yealink_echo_cancellation",
     "yealink_feature_key_sync",
     "yealink_firmware_t31g",
     "yealink_firmware_url",
+    "yealink_force_voice_ring_volume",
     "yealink_forward_always_off_code",
     "yealink_forward_always_on_code",
     "yealink_inter_digit_time",
@@ -113,6 +115,7 @@
     "yealink_network_vpn_enable",
     "yealink_offset_time",
     "yealink_openvpn_url",
+    "yealink_profile_codecs",
     "yealink_provision_url",
     "yealink_remote_phonebook_1_name",
     "yealink_remote_phonebook_1_url",
@@ -174,7 +177,10 @@
     "yealink_voice_vad"
    ],
    "fixups": [
-    "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")"
+    "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")",
+    "device profile: codecs, silence detection and encryption on every line",
+    "device profile: echo cancellation",
+    "device profile: ringer volume"
    ]
   },
   {
@@ -186,7 +192,7 @@
    "family": "T4x",
    "config_type": "cfg",
    "mac_pattern": "",
-   "version": 2,
+   "version": 3,
    "upstream_paths": [
     "upstream/yealink/t43u/y000000000107.cfg",
     "upstream/yealink/t43u/{$mac}.cfg"
@@ -195,7 +201,7 @@
    "header": "#!version:1.0.0.1",
    "separator_comment": "#",
    "raw_sha256": "3ce29a6d9685071cb7e8d9594044a00ce55235ec3a1056e8462f7b730ffaf054",
-   "converted_sha256": "cb44fb2fd19ef4b8e55a75bb4f0959fbb9ac973fcc6fa9ecd6bf0b1e207d778c",
+   "converted_sha256": "325747868b31f98964871935a2782b4b8096efce2d3b0ee4c640d9475ecec4e8",
    "settings_used": [
     "admin_name",
     "admin_password",
@@ -277,6 +283,7 @@
     "yealink_dst_type",
     "yealink_dtmf_hide",
     "yealink_dtmf_type",
+    "yealink_echo_cancellation",
     "yealink_emergency_number",
     "yealink_feature_key_sync",
     "yealink_firmware_t43u",
@@ -433,7 +440,8 @@
     "yealink_wifi_scan_prompt"
    ],
    "fixups": [
-    "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")"
+    "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")",
+    "device profile: echo cancellation"
    ]
   },
   {
@@ -1052,7 +1060,7 @@
    "family": "T5x",
    "config_type": "cfg",
    "mac_pattern": "",
-   "version": 2,
+   "version": 3,
    "upstream_paths": [
     "upstream/yealink/t57w/y000000000097.cfg",
     "upstream/yealink/t57w/{$mac}.cfg"
@@ -1061,7 +1069,7 @@
    "header": "#!version:1.0.0.1",
    "separator_comment": "#",
    "raw_sha256": "a994e178ec213860d8b9da0b1e8f964b0c7c2ad4e754f6d65a8d6a53595e8ce3",
-   "converted_sha256": "c08418afacaf7fa9976c4942b7feaedc592d2a24ed2619dfa6a161ca9a11c5b7",
+   "converted_sha256": "99726914126a0ecca8360685d3aa3a844875e5c65b6b6ad50fc031fc99f41de3",
    "settings_used": [
     "admin_name",
     "admin_password",
@@ -1232,6 +1240,7 @@
     "yealink_offset_time",
     "yealink_openvpn_url",
     "yealink_outbound_proxy_fallback_interval",
+    "yealink_profile_codecs",
     "yealink_provision_url",
     "yealink_ps_day_friday",
     "yealink_ps_day_monday",
@@ -1367,7 +1376,8 @@
    "fixups": [
     "upstream uses $row outside a foreach in the account 1 block; replaced with line 1",
     "upstream uses $row.server outside a foreach; replaced with $account.1.server",
-    "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")"
+    "no firmware address is sent when no firmware is chosen (upstream sends a bare \"/\")",
+    "device profile: codecs, silence detection and encryption on every line"
    ]
   },
   {
@@ -1379,7 +1389,7 @@
    "family": "VVX4xx",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 1,
+   "version": 2,
    "upstream_paths": [
     "upstream/polycom/vvx450/{$mac}.cfg"
    ],
@@ -1387,7 +1397,7 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "56889f1838d9f3d6f325df84e265b0151ed7a5aeec816ee59095f5a7a8427df9",
-   "converted_sha256": "e1b4897d47b3f9321eee3015cc6e0bb5ff0421d72aab08edfa6a294a2f93ce33",
+   "converted_sha256": "f4cf9f7c64a2eadf42bfa91b295d7c06537eadfc195ed32a2a476d9e0da397e6",
    "settings_used": [
     "admin_password",
     "daylight_savings_enabled",
@@ -1402,6 +1412,7 @@
     "http_auth_password",
     "http_auth_username",
     "ntp_server_primary",
+    "polycom_24_hour",
     "polycom_analog_headset_option",
     "polycom_background_url",
     "polycom_basic_call_management_redundant",
@@ -1411,8 +1422,14 @@
     "polycom_calls_per_line_key",
     "polycom_cdp_enabled",
     "polycom_cert_validation",
+    "polycom_codec_g711a",
+    "polycom_codec_g711mu",
+    "polycom_codec_g722",
+    "polycom_codec_g729ab",
+    "polycom_codec_opus",
     "polycom_contact_list_readonly",
     "polycom_contacts_directory",
+    "polycom_date_format",
     "polycom_default_transfer_method",
     "polycom_dhcp_vlan_discovery",
     "polycom_digitmap",
@@ -1421,6 +1438,11 @@
     "polycom_diversion_header",
     "polycom_dns_alt_server",
     "polycom_dns_server",
+    "polycom_dst_start_last",
+    "polycom_dst_start_weekday",
+    "polycom_dst_stop_last",
+    "polycom_dst_stop_weekday",
+    "polycom_echo_cancellation",
     "polycom_emergency_customized",
     "polycom_emergency_number",
     "polycom_emergency_port",
@@ -1444,6 +1466,7 @@
     "polycom_pickup_enable",
     "polycom_platform_profile_cipher_suite",
     "polycom_power_saving_enable",
+    "polycom_profile_codecs",
     "polycom_provision_cert_validate",
     "polycom_provision_polling_enabled",
     "polycom_provision_polling_mode",
@@ -1476,12 +1499,17 @@
     "polycom_syslog_renderlevel",
     "polycom_syslog_server",
     "polycom_syslog_transport",
+    "polycom_vad",
     "polycom_video_audio_call_mode",
     "polycom_video_audio_toggle",
     "polycom_video_enable",
     "voicemail_number"
    ],
-   "fixups": []
+   "fixups": [
+    "device profile: summer time rules of other countries",
+    "device profile: echo cancellation",
+    "device profile: clock and date format, silence detection, codecs"
+   ]
   },
   {
    "key": "fusionpbx/polycom/ccx500",
@@ -1492,7 +1520,7 @@
    "family": "CCX",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 1,
+   "version": 2,
    "upstream_paths": [
     "upstream/polycom/ccx500/{$mac}.cfg"
    ],
@@ -1500,7 +1528,7 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "a577cebf389ded49cf7298160e99e537c75808644ac14712a8b16f9beede49a0",
-   "converted_sha256": "6cbe39983b1d556fdfa82d38f0720415a35fdc19160445e385267653cb723286",
+   "converted_sha256": "f8bf4e2d3514080c3a3e9956e47f7d6ace62cb86d84fe69ed4965fc4293ed34c",
    "settings_used": [
     "admin_password",
     "daylight_savings_enabled",
@@ -1515,6 +1543,7 @@
     "http_auth_password",
     "http_auth_username",
     "ntp_server_primary",
+    "polycom_24_hour",
     "polycom_analog_headset_option",
     "polycom_background_url",
     "polycom_basic_call_management_redundant",
@@ -1540,6 +1569,7 @@
     "polycom_codec_siren22_64kbps",
     "polycom_contact_list_readonly",
     "polycom_contacts_directory",
+    "polycom_date_format",
     "polycom_default_transfer_method",
     "polycom_dhcp_vlan_discovery",
     "polycom_digitmap",
@@ -1548,6 +1578,11 @@
     "polycom_diversion_header",
     "polycom_dns_alt_server",
     "polycom_dns_server",
+    "polycom_dst_start_last",
+    "polycom_dst_start_weekday",
+    "polycom_dst_stop_last",
+    "polycom_dst_stop_weekday",
+    "polycom_echo_cancellation",
     "polycom_emergency_customized",
     "polycom_emergency_number",
     "polycom_emergency_port",
@@ -1604,12 +1639,17 @@
     "polycom_syslog_renderlevel",
     "polycom_syslog_server",
     "polycom_syslog_transport",
+    "polycom_vad",
     "polycom_video_audio_call_mode",
     "polycom_video_audio_toggle",
     "polycom_video_enable",
     "voicemail_number"
    ],
-   "fixups": []
+   "fixups": [
+    "device profile: summer time rules of other countries",
+    "device profile: echo cancellation",
+    "device profile: clock and date format, silence detection, codecs"
+   ]
   },
   {
    "key": "fusionpbx/grandstream/gxp21xx",
@@ -1620,7 +1660,7 @@
    "family": "GXP21xx",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 2,
+   "version": 3,
    "upstream_paths": [
     "upstream/grandstream/gxp21xx/{$mac}.xml"
    ],
@@ -1628,10 +1668,20 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "a8acb08e1fcf6b7ad7b55a663c9120cf3c3518aea93cc7ca37236de8b42c96f4",
-   "converted_sha256": "333f18c8fcaeeb8ddf0cb2a70db35884b50554fbd2e58c28d2915fe16871be74",
+   "converted_sha256": "542f991d6ac62aec480f01da6a0f94558c45e7bd279b739474edcbb0c9e37131",
    "settings_used": [
     "admin_password",
+    "grandstream_call_waiting",
+    "grandstream_codec_1",
+    "grandstream_codec_2",
+    "grandstream_codec_3",
+    "grandstream_codec_4",
+    "grandstream_codec_5",
+    "grandstream_codec_6",
+    "grandstream_codec_7",
     "grandstream_config_server_path",
+    "grandstream_custom_time_zone",
+    "grandstream_date_format",
     "grandstream_dhcp_option_override",
     "grandstream_dhcp_option_override_sip_server",
     "grandstream_dial_plan",
@@ -1644,6 +1694,7 @@
     "grandstream_feature_key_sync",
     "grandstream_firmware_path",
     "grandstream_firmware_upgrade_protocol",
+    "grandstream_gxp_time_zone",
     "grandstream_headset_key_mode",
     "grandstream_headset_ring",
     "grandstream_headset_rx_gain",
@@ -1651,9 +1702,13 @@
     "grandstream_headset_type",
     "grandstream_idle_mute_function",
     "grandstream_ipv_mode",
+    "grandstream_language",
     "grandstream_public_mode",
+    "grandstream_srtp",
     "grandstream_stun_server",
+    "grandstream_time_format",
     "grandstream_tr069_periodic_inform_enable",
+    "grandstream_vad",
     "http_auth_password",
     "http_auth_username",
     "ntp_server_primary",
@@ -1663,7 +1718,12 @@
    ],
    "fixups": [
     "HTTP or HTTPS follows the server's address (upstream: always HTTPS)",
-    "no firmware server when no firmware is chosen"
+    "no firmware server when no firmware is chosen",
+    "device profile: codecs, silence detection and encryption on every line",
+    "device profile: call waiting",
+    "device profile: language",
+    "device profile: date and time",
+    "device profile: time zone and time format, which this template left out"
    ]
   },
   {
@@ -1675,7 +1735,7 @@
    "family": "GXP21xx",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 2,
+   "version": 3,
    "upstream_paths": [
     "upstream/grandstream/gxp2100/{$mac}.xml"
    ],
@@ -1683,11 +1743,21 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "15581a255a99881d896b968b2b42a5ecc3377c9d4d5872b2b5ec7d538bff244c",
-   "converted_sha256": "6b4264aa6b01e1a5dc3c3e9a22f4658b8bdf66f698ac4641b2a15e74dd3ebecd",
+   "converted_sha256": "4dd3d41ca1149bbbeb856a1ebd4f324bbb4516d93b88c45494b2b5fb38e4406c",
    "settings_used": [
     "admin_password",
+    "grandstream_call_waiting",
     "grandstream_city_code",
+    "grandstream_codec_1",
+    "grandstream_codec_2",
+    "grandstream_codec_3",
+    "grandstream_codec_4",
+    "grandstream_codec_5",
+    "grandstream_codec_6",
+    "grandstream_codec_7",
     "grandstream_config_server_path",
+    "grandstream_custom_time_zone",
+    "grandstream_date_format",
     "grandstream_dhcp_option_override",
     "grandstream_dhcp_option_override_sip_server",
     "grandstream_dhcp_time_zone",
@@ -1713,6 +1783,7 @@
     "grandstream_idle_screen_server_path",
     "grandstream_ipv_mode",
     "grandstream_lan_port_vlan",
+    "grandstream_language",
     "grandstream_lcd_brightness",
     "grandstream_lcd_brightness_idle",
     "grandstream_pc_port_vlan",
@@ -1725,7 +1796,9 @@
     "grandstream_syslog_level",
     "grandstream_syslog_server",
     "grandstream_temp_unit",
+    "grandstream_time_format",
     "grandstream_tr069_periodic_inform_enable",
+    "grandstream_vad",
     "http_auth_password",
     "http_auth_username",
     "ntp_server_primary",
@@ -1735,7 +1808,12 @@
    ],
    "fixups": [
     "HTTP or HTTPS follows the server's address (upstream: always HTTPS)",
-    "no firmware server when no firmware is chosen (upstream: the maker's, which updates by itself)"
+    "no firmware server when no firmware is chosen (upstream: the maker's, which updates by itself)",
+    "device profile: codecs, silence detection and encryption on every line",
+    "device profile: call waiting",
+    "device profile: language",
+    "device profile: date and time",
+    "device profile: time zone"
    ]
   },
   {
@@ -1747,7 +1825,7 @@
    "family": "HT80x",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 2,
+   "version": 3,
    "upstream_paths": [
     "upstream/grandstream/ht802/{$mac}.xml"
    ],
@@ -1755,7 +1833,7 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "1cef32103411047d44041bf149358769ea86000d511e1ab7d2a23be262a8a220",
-   "converted_sha256": "387805e28312eb84c3ff904f54782fa104242024c92d14695b882a284918f539",
+   "converted_sha256": "1ede3340280f52ea71a3e63ae179b637d249a2f014fbaa6637a7266cb3506538",
    "settings_used": [
     "admin_password",
     "grandstream_acs_url",
@@ -1763,7 +1841,15 @@
     "grandstream_auto_dial_number",
     "grandstream_auto_upgrade",
     "grandstream_call_waiting",
+    "grandstream_codec_1",
+    "grandstream_codec_2",
+    "grandstream_codec_3",
+    "grandstream_codec_4",
+    "grandstream_codec_5",
+    "grandstream_codec_6",
+    "grandstream_codec_7",
     "grandstream_config_server_path",
+    "grandstream_custom_time_zone",
     "grandstream_dhcp_option_override",
     "grandstream_dhcp_option_override_sip_server",
     "grandstream_dhcp_time_zone",
@@ -1795,6 +1881,7 @@
     "grandstream_syslog_server",
     "grandstream_tr069_enable",
     "grandstream_tr069_periodic_inform_enable",
+    "grandstream_vad",
     "http_auth_password",
     "http_auth_username",
     "line_1_echo_canceller",
@@ -1809,7 +1896,9 @@
     "subscribe_mwi"
    ],
    "fixups": [
-    "no firmware server when no firmware is chosen"
+    "no firmware server when no firmware is chosen",
+    "device profile: codecs, silence detection and encryption on every line",
+    "device profile: time zone"
    ]
   },
   {
@@ -1821,7 +1910,7 @@
    "family": "SPA5xx",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 2,
+   "version": 3,
    "upstream_paths": [
     "upstream/cisco/spa504g/{$mac}.xml"
    ],
@@ -1829,7 +1918,7 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "a03cd05bbc16d08e8b2d3dc79b46d414eb4b2b4d6846f1b0c0778393ebb05509",
-   "converted_sha256": "b58eb7a5db217ed665f63822f6c000d41af7db09ec173784c5d41e8213850b9f",
+   "converted_sha256": "de924b41c7cd116248cb8ddc68f9c25b54da2ede62fadebbe5b32316c5c21cbe",
    "settings_used": [
     "admin_password",
     "cisco_provision_url",
@@ -1849,22 +1938,33 @@
     "project_path",
     "spa_back_light_timer",
     "spa_call_waiting",
+    "spa_codec_1",
+    "spa_codec_2",
+    "spa_codec_3",
     "spa_date_format",
+    "spa_daylight_saving",
     "spa_dial_plan",
     "spa_dual_registration",
     "spa_feature_key_sync",
+    "spa_g722_enable",
+    "spa_g729_enable",
     "spa_handle_via_rport",
     "spa_insert_via_rport",
     "spa_register_when_failover",
+    "spa_ringer_volume",
     "spa_secure_call_setting",
     "spa_time_format",
     "spa_time_zone",
     "spa_upgrade_enable",
+    "spa_vad",
     "voicemail_number"
    ],
    "fixups": [
     "upstream typo $account.2.$display_name; replaced with $account.2.display_name",
-    "the phone comes back to CallSign for its settings"
+    "the phone comes back to CallSign for its settings",
+    "device profile: codecs and silence detection on every line",
+    "device profile: time zones without summer time",
+    "device profile: ringer volume"
    ]
   },
   {
@@ -1876,7 +1976,7 @@
    "family": "MPP 88xx",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 2,
+   "version": 3,
    "upstream_paths": [
     "upstream/cisco/8841/{$mac}.xml"
    ],
@@ -1884,7 +1984,7 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "e9ed5fb4c4d0fcd0447263e5b251b8821d20626deea53dc2895b89a71eb14df9",
-   "converted_sha256": "fc4dce6ea9637d09047b98ab018a76c1f7ceb8847d1aba07c79b1c9c7fa861c1",
+   "converted_sha256": "fc378a78c0844941182a2098caa43782a78bda7019c1d2cb7219151a98416cb8",
    "settings_used": [
     "admin_password",
     "cisco_custom_ca_rule",
@@ -1903,18 +2003,30 @@
     "ntp_server_secondary",
     "project_path",
     "spa_call_waiting",
+    "spa_codec_1",
+    "spa_codec_2",
+    "spa_codec_3",
     "spa_date_format",
+    "spa_daylight_saving",
     "spa_dial_plan",
     "spa_feature_key_sync",
+    "spa_g722_enable",
+    "spa_g729_enable",
     "spa_handle_via_rport",
     "spa_insert_via_rport",
+    "spa_opus_enable",
+    "spa_ringer_volume",
     "spa_time_format",
     "spa_time_zone",
+    "spa_vad",
     "stun_server",
     "voicemail_number"
    ],
    "fixups": [
-    "the phone comes back to CallSign for its settings"
+    "the phone comes back to CallSign for its settings",
+    "device profile: codecs and silence detection on every line",
+    "device profile: time zones without summer time",
+    "device profile: ringer volume"
    ]
   },
   {
@@ -1926,7 +2038,7 @@
    "family": "D7xx",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 1,
+   "version": 2,
    "upstream_paths": [
     "upstream/snom/D785/{$mac}.xml"
    ],
@@ -1934,7 +2046,7 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "e5203bc6e92f642bad9b9c9d266ba8655528bfe00b1ef75b1cce9d9e7736c671",
-   "converted_sha256": "fc81c9b0e3728b4ca3e0109143e331110ed8fa2b804b1981964f7e3abffbc9fc",
+   "converted_sha256": "54ab4acb2ebb6f17ff8685221b6735deb59e7df5db3f530d942ba99e4fbf292c",
    "settings_used": [
     "admin_name",
     "admin_password",
@@ -1948,6 +2060,7 @@
     "snom_answer_after_policy",
     "snom_codec",
     "snom_colleagues_ring_sound",
+    "snom_date_us_format",
     "snom_dhcp",
     "snom_dialtone_on_hold",
     "snom_emergency_numbers",
@@ -1961,10 +2074,14 @@
     "snom_multicast_address",
     "snom_multicast_listen",
     "snom_ntp_server",
+    "snom_profile_call_waiting",
     "snom_provision_timer_seconds",
     "snom_provision_url",
     "snom_quick_transfer",
+    "snom_ringer_volume",
+    "snom_srtp",
     "snom_stun_interval",
+    "snom_time_24_format",
     "snom_time_zone",
     "snom_tone_scheme",
     "snom_transfer_dialing_on_other",
@@ -1977,7 +2094,10 @@
     "stun_server",
     "voicemail_number"
    ],
-   "fixups": []
+   "fixups": [
+    "device profile: clock and date format, call waiting, ringer volume",
+    "device profile: encryption"
+   ]
   },
   {
    "key": "fusionpbx/snom/7xx",
@@ -1988,7 +2108,7 @@
    "family": "7xx",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 2,
+   "version": 3,
    "upstream_paths": [
     "upstream/snom/7xx/{$mac}.xml"
    ],
@@ -1996,7 +2116,7 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "d9152bdc7db5cba7e66b95d1e3b9df9ef5fd3bc108909c2102ee858a03e652a4",
-   "converted_sha256": "e6ba107de190f42e3cab718169ab2b8ee0449d874c991aabc737a2b579fc0819",
+   "converted_sha256": "0f0516a3b4ab7b41a2d560bdac8903e3c32c66b834ebaf0b79b02052152287c9",
    "settings_used": [
     "admin_name",
     "admin_password",
@@ -2004,14 +2124,25 @@
     "http_auth_username",
     "ntp_server_primary",
     "project_path",
+    "snom_codec",
+    "snom_date_us_format",
     "snom_dhcp",
+    "snom_language",
+    "snom_profile_call_waiting",
     "snom_provision_url",
+    "snom_ringer_volume",
+    "snom_srtp",
+    "snom_time_24_format",
     "snom_time_zone",
     "snom_update_policy",
     "voicemail_number"
    ],
    "fixups": [
-    "the phone comes back to CallSign for its settings"
+    "the phone comes back to CallSign for its settings",
+    "device profile: clock and date format, call waiting, ringer volume",
+    "device profile: encryption",
+    "device profile: language",
+    "device profile: codecs"
    ]
   },
   {
@@ -2023,7 +2154,7 @@
    "family": "X4",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 1,
+   "version": 2,
    "upstream_paths": [
     "upstream/fanvil/x4u/{$mac}.cfg"
    ],
@@ -2031,13 +2162,15 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "1353de9cbb8f56ea567d2a3e2a77fd35d2fd04f37353c1b90f1cee860e8d5967",
-   "converted_sha256": "9e851f84b70a8551a550f0a6a170b00b6df17bbb1aadbdd7c02ab5b2c94fa694",
+   "converted_sha256": "9fedb98ab02aeecee60320ac91449a739a0b4eaed6f9e392c1d8cf4c0f6a5492",
    "settings_used": [
     "admin_name",
     "admin_password",
     "dns_server_primary",
     "dns_server_secondary",
     "fanvil_app_icon_display",
+    "fanvil_call_waiting",
+    "fanvil_codecs",
     "fanvil_country_toneset",
     "fanvil_date_display",
     "fanvil_date_separator",
@@ -2052,8 +2185,16 @@
     "fanvil_dscp_rtp_video",
     "fanvil_dscp_rtp_voice",
     "fanvil_dscp_sip",
+    "fanvil_dst_end_hour",
+    "fanvil_dst_end_mon",
+    "fanvil_dst_end_wday",
+    "fanvil_dst_end_week",
     "fanvil_dst_fixed_type",
     "fanvil_dst_minute_offset",
+    "fanvil_dst_start_hour",
+    "fanvil_dst_start_mon",
+    "fanvil_dst_start_wday",
+    "fanvil_dst_start_week",
     "fanvil_enable_auto_upgrade",
     "fanvil_enable_diffserv",
     "fanvil_enable_dst",
@@ -2101,6 +2242,7 @@
     "fanvil_time_display",
     "fanvil_time_zone",
     "fanvil_time_zone_name",
+    "fanvil_vad",
     "fanvil_video_codec",
     "fanvil_wifi_enable",
     "http_auth_password",
@@ -2109,7 +2251,12 @@
     "ntp_server_secondary",
     "voicemail_number"
    ],
-   "fixups": []
+   "fixups": [
+    "device profile: codecs",
+    "device profile: silence detection",
+    "device profile: call waiting",
+    "device profile: summer time rules of other countries"
+   ]
   },
   {
    "key": "fusionpbx/fanvil/x3u",
@@ -2120,7 +2267,7 @@
    "family": "X3",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 1,
+   "version": 2,
    "upstream_paths": [
     "upstream/fanvil/x3u/{$mac}.cfg"
    ],
@@ -2128,13 +2275,15 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "7595fc29676c0b449e529219cd7137e02346c5c8b8eb1c3e0c814db89caaa8d1",
-   "converted_sha256": "68ebc73a804b0e39b6517189db42227389a031aa607027e01191fbae8e1f5a13",
+   "converted_sha256": "208bb98b692f1fbfc6f1deeaa7fdc772ffebeb89796d4d13ea49ed90a701cf31",
    "settings_used": [
     "admin_name",
     "admin_password",
     "dns_server_primary",
     "dns_server_secondary",
     "fanvil_app_icon_display",
+    "fanvil_call_waiting",
+    "fanvil_codecs",
     "fanvil_country_toneset",
     "fanvil_date_display",
     "fanvil_date_separator",
@@ -2149,8 +2298,16 @@
     "fanvil_dscp_rtp_video",
     "fanvil_dscp_rtp_voice",
     "fanvil_dscp_sip",
+    "fanvil_dst_end_hour",
+    "fanvil_dst_end_mon",
+    "fanvil_dst_end_wday",
+    "fanvil_dst_end_week",
     "fanvil_dst_fixed_type",
     "fanvil_dst_minute_offset",
+    "fanvil_dst_start_hour",
+    "fanvil_dst_start_mon",
+    "fanvil_dst_start_wday",
+    "fanvil_dst_start_week",
     "fanvil_enable_auto_upgrade",
     "fanvil_enable_diffserv",
     "fanvil_enable_dst",
@@ -2192,6 +2349,7 @@
     "fanvil_time_display",
     "fanvil_time_zone",
     "fanvil_time_zone_name",
+    "fanvil_vad",
     "fanvil_video_codec",
     "http_auth_password",
     "http_auth_username",
@@ -2199,7 +2357,12 @@
     "ntp_server_secondary",
     "voicemail_number"
    ],
-   "fixups": []
+   "fixups": [
+    "device profile: codecs",
+    "device profile: silence detection",
+    "device profile: call waiting",
+    "device profile: summer time rules of other countries"
+   ]
   }
  ]
 }

@@ -929,7 +929,7 @@ def main():
             'raw_sha256': sha(raw_all),
             'converted_sha256': sha(conv_all),
             'settings_used': sorted(settings),
-            'fixups': [fx['why'] for fx in m.get('fixups', [])],
+            'fixups': list(dict.fromkeys(fx['why'] for fx in m.get('fixups', []))),
         })
 
     defaults = extract_defaults(root, ['provision', 'yealink', 'polycom', 'poly', 'grandstream', 'cisco', 'snom', 'fanvil'])

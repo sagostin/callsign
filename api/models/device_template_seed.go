@@ -311,6 +311,12 @@ func stripUpstreamPrefix(paths []string) []string {
 // AnnotateDeviceTemplates fills the computed Modified / UpdateAvailable
 // fields of templates that come from a seed.
 func AnnotateDeviceTemplates(db *gorm.DB, templates []DeviceTemplate) {
+	for i := range templates {
+		templates[i].ProfileSettings = ProfileSettingsTaken(templates[i].Manufacturer, templates[i].ConfigTemplate)
+		if phoneMaker(templates[i].Manufacturer) == "snom" {
+			templates[i].ProfileZones = SnomZones()
+		}
+	}
 	keys := []string{}
 	for _, t := range templates {
 		if t.SourceKey != "" {

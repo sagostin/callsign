@@ -333,6 +333,13 @@ func BuildProvisioningVariables(device *Device, tmpl *DeviceTemplate, tenant *Te
 	if p := device.Profile; p != nil {
 		if p.NTPServer != "" {
 			vars.Settings["ntp_server_primary"] = p.NTPServer
+			vars.Settings["snom_ntp_server"] = p.NTPServer
+		}
+		// The template decides how settings are named, whoever made the phone.
+		if tmpl != nil && tmpl.Manufacturer != "" {
+			addProfileSettings(vars.Settings, p, tmpl.Manufacturer, tmpl.ConfigTemplate, now)
+		} else if tmpl != nil {
+			addProfileSettings(vars.Settings, p, manufacturer, tmpl.ConfigTemplate, now)
 		}
 		if p.ConfigOverrides != "" {
 			var overrides map[string]interface{}

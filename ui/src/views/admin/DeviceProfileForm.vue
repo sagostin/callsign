@@ -27,34 +27,34 @@
       </FormField>
     </FormSection>
 
-    <p class="not-sent">
-      The settings below are kept with the profile, but phones aren't sent them yet. To change them on the phones now, edit the
-      template.
+    <p class="about">
+      Phones pick these up the next time they fetch their settings, usually at a restart. A setting the template doesn't take
+      says so; the phone keeps its own.
     </p>
 
     <FormSection title="Time and language">
-      <FormField label="Time zone" for="dp-tz">
+      <FormField label="Time zone" for="dp-tz" :hint="notTaken('timezone')">
         <select id="dp-tz" v-model="form.timezone" class="input-field">
           <option value="">The phone's own</option>
           <option v-if="form.timezone && !timezones.includes(form.timezone)" :value="form.timezone">{{ form.timezone }}</option>
           <option v-for="tz in timezones" :key="tz" :value="tz">{{ tz }}</option>
         </select>
       </FormField>
-      <FormField label="Language" for="dp-lang">
+      <FormField label="Language" for="dp-lang" :hint="notTaken('language')">
         <select id="dp-lang" v-model="form.language" class="input-field">
           <option value="">The phone's own</option>
           <option v-if="form.language && !LANGUAGES[form.language]" :value="form.language">{{ form.language }}</option>
           <option v-for="(name, code) in LANGUAGES" :key="code" :value="code">{{ name }}</option>
         </select>
       </FormField>
-      <FormField label="Date" for="dp-date">
+      <FormField label="Date" for="dp-date" :hint="notTaken('date_format')">
         <select id="dp-date" v-model="form.date_format" class="input-field">
           <option value="YYYY-MM-DD">2026-12-31</option>
           <option value="DD/MM/YYYY">31/12/2026</option>
           <option value="MM/DD/YYYY">12/31/2026</option>
         </select>
       </FormField>
-      <FormField label="Time" for="dp-time">
+      <FormField label="Time" for="dp-time" :hint="notTaken('time_format')">
         <select id="dp-time" v-model="form.time_format" class="input-field">
           <option value="24h">17:30</option>
           <option value="12h">5:30 PM</option>
@@ -67,24 +67,27 @@
         <input v-model="form[f.key]" type="checkbox">
         <span class="form-check-text">
           <span class="form-check-title">{{ f.title }}</span>
-          <span class="form-check-desc">{{ f.desc }}</span>
+          <span class="form-check-desc">{{ f.desc }} {{ notTaken(f.key) }}</span>
         </span>
       </label>
     </FormSection>
 
     <FormSection title="Audio">
-      <FormField label="Volume" for="dp-volume" full>
+      <FormField label="Ringer volume" for="dp-volume" full :hint="notTaken('default_volume')">
         <div class="volume">
-          <input id="dp-volume" v-model.number="form.default_volume" type="range" min="0" max="10">
-          <output for="dp-volume">{{ form.default_volume }}</output>
+          <input id="dp-volume" v-model.number="form.default_volume" type="range" min="0" max="10" :aria-valuetext="form.default_volume ? undefined : 'The phone\'s own'">
+          <output for="dp-volume">{{ form.default_volume || "The phone's own" }}</output>
         </div>
       </FormField>
-      <CodecChoice v-model="form.codecs" />
+      <div class="codec-field">
+        <CodecChoice v-model="form.codecs" />
+        <p class="not-taken">{{ notTaken('supported_codecs') || "A phone skips the ones it doesn't have." }}</p>
+      </div>
       <label v-for="f in AUDIO" :key="f.key" class="form-check">
         <input v-model="form[f.key]" type="checkbox">
         <span class="form-check-text">
           <span class="form-check-title">{{ f.title }}</span>
-          <span class="form-check-desc">{{ f.desc }}</span>
+          <span class="form-check-desc">{{ f.desc }} {{ notTaken(f.key) }}</span>
         </span>
       </label>
     </FormSection>
@@ -113,14 +116,11 @@ const COLORS = [
 const LANGUAGES = { en: 'English', es: 'Spanish', fr: 'French', de: 'German' }
 const FEATURES = [
   { key: 'call_waiting_enabled', title: 'Call waiting', desc: 'A second call rings while someone is talking.' },
-  { key: 'blf_enabled', title: 'Busy lamps', desc: 'Keys light up while other extensions are on a call.' },
-  { key: 'directory_enabled', title: 'Directory', desc: 'The company directory on the phone.' },
 ]
 const AUDIO = [
   { key: 'vad_enabled', title: 'Voice activity detection', desc: 'Sends nothing while nobody speaks.' },
   { key: 'echo_cancellation', title: 'Echo cancellation', desc: 'Keeps callers from hearing themselves.' },
-  { key: 'early_media', title: 'Early media (183)', desc: 'Callers hear audio before the call is answered.' },
-  { key: 'encryption_enabled', title: 'Encrypted audio (SRTP)', desc: 'The phone and the server both have to support it.' },
+  { key: 'encryption_enabled', title: 'Encrypted audio (SRTP)', desc: 'Offered, not required: a call with something that can\'t encrypt still works.' },
   { key: 't38_enabled', title: 'T.38 fax', desc: 'For adapters with a fax machine on them.' },
 ]
 const timezones = (() => {
@@ -140,16 +140,40 @@ const form = ref({
   date_format: 'MM/DD/YYYY',
   time_format: '12h',
   call_waiting_enabled: true,
-  blf_enabled: true,
-  directory_enabled: true,
-  default_volume: 7,
+  default_volume: 0,
   codecs: ['PCMU', 'PCMA'],
-  vad_enabled: true,
+  vad_enabled: false,
   echo_cancellation: true,
-  early_media: false,
   encryption_enabled: false,
   t38_enabled: false,
 })
+
+// Which phones aren't given a setting: the chosen template's, or, with none
+// chosen, every maker whose templates leave it out.
+const notTaken = (key) => {
+  const takes = (t) => (t.profile_settings || []).includes(key)
+  const zone = form.value.timezone
+  const noZone = (t) => key === 'timezone' && zone && t.profile_zones && !t.profile_zones.includes(zone)
+  if (form.value.template_id) {
+    const t = templates.value.find((x) => x.id === form.value.template_id)
+    if (!t) return ''
+    if (!takes(t)) return 'This template doesn\'t take it.'
+    return noZone(t) ? `${t.manufacturer} phones can't be set to this one; they keep their own.` : ''
+  }
+  const makers = {}
+  for (const t of templates.value) {
+    const name = t.manufacturer || t.name
+    makers[name] ??= []
+    makers[name].push(takes(t) && !noZone(t))
+  }
+  const names = Object.keys(makers).sort()
+  const none = names.filter((m) => !makers[m].some(Boolean))
+  const some = names.filter((m) => makers[m].some(Boolean) && !makers[m].every(Boolean)).map((m) => `some ${m}`)
+  const left = [...none, ...some]
+  if (!left.length) return ''
+  const last = left.pop()
+  return `Not sent to ${left.length ? `${left.join(', ')} or ` : ''}${last} phones.`
+}
 
 const { dirty, markClean } = useUnsavedChanges(form)
 const { errors, count: errorCount, validate } = useFormErrors(() => ({
@@ -201,7 +225,9 @@ onMounted(async () => {
 .color input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .color:has(input:checked) { box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--text-primary); }
 .color:has(input:focus-visible) { outline: 2px solid var(--primary-color); outline-offset: 5px; }
-.not-sent { margin: 0; font-size: var(--text-sm); color: var(--text-secondary); line-height: 1.45; }
+.about, .not-taken { margin: 0; font-size: var(--text-sm); color: var(--text-secondary); line-height: 1.45; }
+.not-taken { margin-top: 6px; font-size: var(--text-xs); }
+.codec-field { grid-column: 1 / -1; }
 .volume { display: flex; align-items: center; gap: 12px; }
 .volume input { flex: 1; max-width: 320px; accent-color: var(--primary-color); }
 .volume output { font-size: var(--text-sm); color: var(--text-secondary); min-width: 2ch; }

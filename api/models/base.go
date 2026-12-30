@@ -279,6 +279,9 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := MigrateLocalExtensionDialplan(db); err != nil {
 		return fmt.Errorf("local extension dialplan: %w", err)
 	}
+	if err := MigrateDeviceProfileAudio(db); err != nil {
+		return fmt.Errorf("device profile audio: %w", err)
+	}
 	// A call with no audio could store a MOS of NaN, which no JSON reply
 	// can carry. Postgres keeps NaN (and counts it equal to itself).
 	if db.Dialector.Name() == "postgres" {

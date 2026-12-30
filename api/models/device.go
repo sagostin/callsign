@@ -283,6 +283,12 @@ type DeviceTemplate struct {
 	// Usage count
 	DeviceCount int64 `json:"device_count" gorm:"-"` // Computed field
 
+	// ProfileSettings are the device profile fields this template passes on
+	// to its phones, and ProfileZones the time zones it can name when that
+	// isn't all of them. Computed.
+	ProfileSettings []string `json:"profile_settings" gorm:"-"`
+	ProfileZones    []string `json:"profile_zones,omitempty" gorm:"-"`
+
 	// Status
 	IsSystem bool `json:"is_system" gorm:"default:false"` // System template (read-only for tenants)
 	Enabled  bool `json:"enabled" gorm:"default:true"`
@@ -387,15 +393,15 @@ type DeviceProfile struct {
 	SyslogServer string `json:"syslog_server"`
 
 	// Audio settings
-	DefaultVolume    int  `json:"default_volume" gorm:"default:7"`
-	VADEnabled       bool `json:"vad_enabled" gorm:"default:true"`
+	DefaultVolume    int  `json:"default_volume" gorm:"default:0"` // Ringer, 1 to 10; 0 leaves the phone's own
+	VADEnabled       bool `json:"vad_enabled" gorm:"default:false"`
 	EchoCancellation bool `json:"echo_cancellation" gorm:"default:true"`
 
 	// SIP / Media settings (applied to generic devices in this profile)
 	EarlyMedia        bool   `json:"early_media" gorm:"default:false"`        // Send 183 early media instead of 180
 	SupportedCodecs   string `json:"supported_codecs"`                        // Comma-separated: PCMU,PCMA,G722,G729,opus
 	T38Enabled        bool   `json:"t38_enabled" gorm:"default:false"`        // T.38 fax passthrough
-	EncryptionEnabled bool   `json:"encryption_enabled" gorm:"default:false"` // Require SRTP/TLS
+	EncryptionEnabled bool   `json:"encryption_enabled" gorm:"default:false"` // Offer SRTP
 
 	// Feature toggles
 	DirectoryEnabled   bool `json:"directory_enabled" gorm:"default:true"`
