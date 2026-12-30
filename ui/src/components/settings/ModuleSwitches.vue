@@ -1,6 +1,8 @@
-<!-- A tenant's capability modules, each saved as it is changed. -->
+<!-- A tenant's capability modules, with their Save button. -->
 <template>
-  <div v-for="mod in shown" :key="mod.key" class="module-card">
+<SectionForm :saving="saving" :saved="saved" :dirty="dirty" :error="error" @save="submit" @undo="undo">
+  <FormSection :title="title" :description="description">
+  <div v-for="mod in modules" :key="mod.key" class="module-card">
     <div class="module-row">
       <div>
         <h4>
@@ -12,40 +14,59 @@
       </div>
       <select
         class="module-select"
-        :value="mod.override === null || mod.override === undefined ? 'inherit' : (mod.override ? 'on' : 'off')"
-        :disabled="saving === mod.key"
+        :value="choice(mod)"
+        :disabled="saving"
         :aria-label="`${mod.label} setting`"
-        @change="change(mod, $event.target.value)"
+        @change="pick(mod, $event.target.value)"
       >
         <option value="inherit">Plan default ({{ inherited(mod) ? 'on' : 'off' }})</option>
         <option value="on" :disabled="!mod.allowed_by_plan">On{{ mod.allowed_by_plan ? '' : ' (not in plan)' }}</option>
         <option value="off">Off</option>
       </select>
     </div>
-    <div v-if="!mod.enabled && mod.effects?.length" class="module-effects">
+    <div v-if="!willBeOn(mod) && mod.effects?.length" class="module-effects">
       <span class="effects-title">While it's off:</span>
       <ul>
         <li v-for="e in mod.effects" :key="e">{{ e }}</li>
       </ul>
     </div>
   </div>
+  </FormSection>
+</SectionForm>
 </template>
 
 <script setup>
+import SectionForm from './SectionForm.vue'
+import FormSection from '@/components/forms/FormSection.vue'
+import { useUnsavedChanges } from '@/composables/useForm'
 import { askFirst } from '@/composables/useAsk'
-import { computed, inject, ref } from 'vue'
+import { ref } from 'vue'
 
 const props = defineProps({
+  title: { type: String, required: true },
+  description: { type: String, default: '' },
   modules: { type: Array, required: true },
   save: { type: Function, required: true }, // (key, true | false | null) => response with the new list
 })
-const emit = defineEmits(['update', 'failed'])
-const toast = inject('toast')
+const emit = defineEmits(['update'])
 
-const saving = ref(null)
-const redraw = ref(0)
-// A new array redraws the selects, which puts back a choice not made after all.
-const shown = computed(() => (redraw.value, props.modules.map((m) => ({ ...m }))))
+const saving = ref(false)
+const saved = ref(false)
+const error = ref('')
+const drafts = ref({}) // module → 'inherit', 'on' or 'off', until saved
+
+const stored = (mod) => (mod.override === null || mod.override === undefined ? 'inherit' : mod.override ? 'on' : 'off')
+const choice = (mod) => drafts.value[mod.key] ?? stored(mod)
+const willBeOn = (mod) => {
+  const c = drafts.value[mod.key]
+  return !c ? mod.enabled : c === 'inherit' ? inherited(mod) : c === 'on'
+}
+const { dirty } = useUnsavedChanges(drafts, { sections: true })
+function pick(mod, value) {
+  const { [mod.key]: _, ...rest } = drafts.value
+  drafts.value = value === stored(mod) ? rest : { ...rest, [mod.key]: value }
+}
+const undo = () => { drafts.value = {}; error.value = '' }
 
 // What the module would be without the tenant's own setting.
 const inherited = (mod) => mod.plan_value ?? mod.default
@@ -57,25 +78,32 @@ function sourceText(mod) {
   return 'Following the system default.'
 }
 
-async function change(mod, value) {
-  const enabled = value === 'inherit' ? null : value === 'on'
-  const turningOff = enabled === false || (enabled === null && !inherited(mod))
-  if (mod.enabled && turningOff && !(await askFirst(`Turn off ${mod.label} for this tenant?\n\n${(mod.effects || []).map((e) => '• ' + e).join('\n')}\n\nExisting data (mailboxes, messages) is kept.`, 'Turn off'))) {
-    redraw.value++
-    return
-  }
-  saving.value = mod.key
+async function submit() {
+  if (saving.value) return
+  error.value = ''
+  saved.value = false
+  const todo = props.modules.filter((m) => drafts.value[m.key])
+  const off = todo.filter((m) => m.enabled && !willBeOn(m))
+  const effects = off.flatMap((m) => (m.effects || []).map((e) => '• ' + e)).join('\n')
+  if (off.length && !(await askFirst(`Turn off ${off.map((m) => m.label).join(', ')} for this tenant?\n\n${effects}\n\nExisting data (mailboxes, messages) is kept.`, 'Turn off'))) return
+  saving.value = true
   try {
-    const res = await props.save(mod.key, enabled)
-    const list = Array.isArray(res.data) ? res.data : []
-    emit('update', list)
-    toast?.success(`${mod.label} is now ${list.find((m) => m.key === mod.key)?.enabled ? 'on' : 'off'}`)
-  } catch (error) {
-    toast?.error(error.message || `Failed to update ${mod.label}`)
-    redraw.value++
-    emit('failed')
+    for (const mod of todo) {
+      const c = drafts.value[mod.key]
+      try {
+        const res = await props.save(mod.key, c === 'inherit' ? null : c === 'on')
+        emit('update', Array.isArray(res.data) ? res.data : [])
+      } catch (e) {
+        throw new Error(`${mod.label}: ${e.message || "it couldn't be saved"}`)
+      }
+      const { [mod.key]: _, ...rest } = drafts.value
+      drafts.value = rest
+    }
+    saved.value = true
+  } catch (e) {
+    error.value = e.message
   } finally {
-    saving.value = null
+    saving.value = false
   }
 }
 </script>

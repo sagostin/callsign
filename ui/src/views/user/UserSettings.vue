@@ -34,20 +34,8 @@
           <div class="profile-header">
             <div class="avatar-upload">
               <div class="avatar-preview">
-                <img v-if="profile.avatar" :src="profile.avatar" alt="Avatar">
-                <span v-else class="avatar-initials">{{ userInitials }}</span>
+                <span class="avatar-initials">{{ userInitials }}</span>
               </div>
-              <button class="upload-btn" @click="triggerPhotoUpload">
-                <CameraIcon class="icon-sm" />
-                Change Photo
-              </button>
-              <input 
-                ref="photoInputRef" 
-                type="file" 
-                accept="image/*" 
-                style="display: none" 
-                @change="handlePhotoUpload"
-              >
             </div>
             <div class="profile-status">
               <span class="status-label">Status:</span>
@@ -72,10 +60,6 @@
             <div class="form-group">
               <label for="us-email">Email Address</label>
               <input id="us-email" v-model="profile.email" type="email" class="input-field">
-            </div>
-            <div class="form-group">
-              <label for="us-mobile">Mobile Phone</label>
-              <input id="us-mobile" v-model="profile.mobile" class="input-field" :placeholder="locale.example">
             </div>
             <div class="form-group full-width">
               <label for="us-extension">Extension</label>
@@ -104,143 +88,21 @@
         <!-- VOICEMAIL SECTION -->
         <div v-else-if="activeSection === 'voicemail'" class="section">
           <h3>Voicemail Settings</h3>
-
-          <div class="setting-card">
-            <div class="setting-header">
-              <div class="setting-info">
-                <span class="setting-title">Voicemail PIN</span>
-                <span class="setting-desc">Used to access voicemail by phone</span>
-              </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="us-pin">Voicemail PIN</label>
+              <input id="us-pin" v-model.trim="pin" :type="showPin ? 'text' : 'password'" class="input-field" maxlength="12" inputmode="numeric" autocomplete="off" placeholder="Unchanged">
+              <span class="input-hint">For opening your mailbox from a phone. <button type="button" class="link" @click="showPin = !showPin">{{ showPin ? 'Hide' : 'Show' }}</button></span>
             </div>
-            <div class="setting-body">
-              <div class="form-row">
-                <input v-model="voicemailSettings.pin" type="password" class="input-field" style="max-width: 150px;">
-                <button class="btn-secondary" @click="showPin = !showPin">{{ showPin ? 'Hide' : 'Show' }}</button>
-              </div>
+            <div class="form-group">
+              <label for="us-vm-email">Send new voicemails to</label>
+              <input id="us-vm-email" v-model.trim="profile.email" type="email" class="input-field">
+              <span class="input-hint">The email address in your profile.</span>
             </div>
           </div>
-
-          <div class="setting-card">
-            <div class="setting-header">
-              <div class="setting-info">
-                <span class="setting-title">Voicemail to Email</span>
-                <span class="setting-desc">Receive voicemails as email attachments</span>
-              </div>
-              <label class="toggle">
-                <input type="checkbox" v-model="voicemailSettings.emailEnabled">
-                <span class="toggle-slider"></span>
-              </label>
-            </div>
-          </div>
-
-          <div class="setting-card">
-            <div class="setting-header">
-              <div class="setting-info">
-                <span class="setting-title">Greeting</span>
-                <span class="setting-desc">Your voicemail greeting message</span>
-              </div>
-            </div>
-            <div class="setting-body">
-              <div class="greeting-options">
-                <label class="radio-option">
-                  <input type="radio" v-model="voicemailSettings.greetingType" value="default">
-                  <span>Default System Greeting</span>
-                </label>
-                <label class="radio-option">
-                  <input type="radio" v-model="voicemailSettings.greetingType" value="name">
-                  <span>Name Only ("You've reached John Smith...")</span>
-                </label>
-                <label class="radio-option">
-                  <input type="radio" v-model="voicemailSettings.greetingType" value="custom">
-                  <span>Custom Recording</span>
-                </label>
-              </div>
-              <div class="recording-controls" v-if="voicemailSettings.greetingType === 'custom'">
-                <!-- Record and Upload buttons hidden: backend does not support audio file upload for voicemail greetings. -->
-                <button class="btn-secondary" v-if="voicemailSettings.hasCustomGreeting" @click="playCurrentGreeting"><PlayIcon class="btn-icon" /> Play Current</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- NOTIFICATIONS SECTION -->
-        <div v-else-if="activeSection === 'notifications'" class="section">
-          <h3>Notification Preferences</h3>
-
-          <div class="setting-card">
-            <div class="setting-header">
-              <div class="setting-info">
-                <span class="setting-title">Missed Call Alerts</span>
-                <span class="setting-desc">Get notified of missed calls</span>
-              </div>
-              <label class="toggle">
-                <input type="checkbox" v-model="notifications.missedCalls">
-                <span class="toggle-slider"></span>
-              </label>
-            </div>
-          </div>
-
-          <div class="setting-card">
-            <div class="setting-header">
-              <div class="setting-info">
-                <span class="setting-title">New Voicemail Alerts</span>
-                <span class="setting-desc">Get notified of new voicemails</span>
-              </div>
-              <label class="toggle">
-                <input type="checkbox" v-model="notifications.voicemail">
-                <span class="toggle-slider"></span>
-              </label>
-            </div>
-          </div>
-
-          <div class="setting-card">
-            <div class="setting-header">
-              <div class="setting-info">
-                <span class="setting-title">New Fax Alerts</span>
-                <span class="setting-desc">Get notified of received faxes</span>
-              </div>
-              <label class="toggle">
-                <input type="checkbox" v-model="notifications.fax">
-                <span class="toggle-slider"></span>
-              </label>
-            </div>
-          </div>
-
-          <div class="setting-card">
-            <div class="setting-header">
-              <div class="setting-info">
-                <span class="setting-title">Desktop Notifications</span>
-                <span class="setting-desc">Show browser notifications</span>
-              </div>
-              <label class="toggle">
-                <input type="checkbox" v-model="notifications.desktop">
-                <span class="toggle-slider"></span>
-              </label>
-            </div>
-          </div>
-
-          <div class="setting-card">
-            <div class="setting-header">
-              <div class="setting-info">
-                <span class="setting-title">Sound Alerts</span>
-                <span class="setting-desc">Play sounds for notifications</span>
-              </div>
-              <label class="toggle">
-                <input type="checkbox" v-model="notifications.sounds">
-                <span class="toggle-slider"></span>
-              </label>
-            </div>
-            <div class="setting-body" v-if="notifications.sounds">
-              <div class="form-group">
-                <label for="us-ringtone">Ringtone</label>
-                <select id="us-ringtone" v-model="notifications.ringtone" class="input-field">
-                  <option value="default">Default</option>
-                  <option value="classic">Classic Ring</option>
-                  <option value="digital">Digital</option>
-                  <option value="soft">Soft Chime</option>
-                </select>
-              </div>
-            </div>
+          <p class="setting-desc">What callers hear before the beep is under <router-link to="/greetings">Greetings</router-link>.</p>
+          <div class="section-actions">
+            <button class="btn-primary" :disabled="saving" @click="saveVoicemail">Save Changes</button>
           </div>
         </div>
 
@@ -289,17 +151,13 @@
 <script setup>
 import { moduleOptionVisible } from '@/services/modules'
 import { ref, computed, onMounted, inject } from 'vue'
-import {
-  User as UserIcon, Phone as PhoneIcon, Voicemail as VoicemailIcon, Bell as BellIcon, Shield as ShieldIcon, Camera as CameraIcon, Play as PlayIcon
-} from 'lucide-vue-next'
-import { extensionPortalAPI, portalCallHandlingAPI, userGreetingsAPI } from '../../services/api'
+import { User as UserIcon, Phone as PhoneIcon, Voicemail as VoicemailIcon, Shield as ShieldIcon } from 'lucide-vue-next'
+import { extensionPortalAPI, portalCallHandlingAPI } from '../../services/api'
 import CallHandling from '@/components/calls/CallHandling.vue'
 import TryCall from '@/components/calls/TryCall.vue'
 import SignedInSessions from '@/components/account/SignedInSessions.vue'
 import TwoStepSetup from '@/components/account/TwoStepSetup.vue'
-import { useLocale } from '@/services/locale'
 
-const locale = useLocale()
 
 // Remounts the sign-in list after two-step sign-in signs the others out.
 const sessionsKey = ref(0)
@@ -308,13 +166,11 @@ const activeSection = ref('profile')
 const showPin = ref(false)
 const loading = ref(false)
 const saving = ref(false)
-const photoInputRef = ref(null)
 
 const sections = [
   { id: 'profile', label: 'Profile', icon: UserIcon },
   { id: 'call-handling', label: 'Call Handling', icon: PhoneIcon },
   { id: 'voicemail', label: 'Voicemail', icon: VoicemailIcon },
-  { id: 'notifications', label: 'Notifications', icon: BellIcon },
   { id: 'security', label: 'Security', icon: ShieldIcon },
 ]
 const visibleSections = computed(() =>
@@ -324,10 +180,8 @@ const profile = ref({
   firstName: '',
   lastName: '',
   email: '',
-  mobile: '',
   callerIdName: '',
   extension: '',
-  avatar: null,
   status: 'available'
 })
 
@@ -338,23 +192,7 @@ const userInitials = computed(() => {
 })
 
 const handling = ref(null)
-const userGreetings = ref([])
-
-const voicemailSettings = ref({
-  pin: '',
-  emailEnabled: false,
-  greetingType: 'default',
-  hasCustomGreeting: false
-})
-
-const notifications = ref({
-  missedCalls: true,
-  voicemail: true,
-  fax: true,
-  desktop: true,
-  sounds: true,
-  ringtone: 'default'
-})
+const pin = ref('') // the new one; the stored one isn't sent here
 
 // Password change
 const passwordForm = ref({
@@ -385,21 +223,8 @@ const loadSettings = async () => {
     const cs = data.call_settings || {}
     profile.value.callerIdName = cs.outbound_caller_id_name || ''
 
-    // Voicemail
-    voicemailSettings.value.emailEnabled = !!cs.voicemail_mail_to
   } catch (err) {
     console.error('Failed to load settings:', err)
-  }
-
-  // Load user greetings to determine if a custom greeting exists
-  try {
-    const greetRes = await userGreetingsAPI.list()
-    const greetings = greetRes.data?.data || greetRes.data || []
-    userGreetings.value = greetings
-    voicemailSettings.value.hasCustomGreeting = greetings.some((g) => g.active)
-  } catch {
-    userGreetings.value = []
-    voicemailSettings.value.hasCustomGreeting = false
   }
 
   loading.value = false
@@ -427,10 +252,8 @@ const saveProfile = async () => {
 const saveVoicemail = async () => {
   saving.value = true
   try {
-    await extensionPortalAPI.updateSettings({
-      voicemail_enabled: true,
-      voicemail_mail_to: voicemailSettings.value.emailEnabled ? profile.value.email : ''
-    })
+    await extensionPortalAPI.updateSettings({ voicemail_mail_to: profile.value.email, ...(pin.value ? { voicemail_pin: pin.value } : {}) })
+    pin.value = ''
     toast?.success('Voicemail settings saved')
   } catch (err) {
     toast?.error(err.message || 'Failed to save voicemail settings')
@@ -463,63 +286,10 @@ const changePassword = async () => {
   }
 }
 
-// Photo Upload Handlers
-const triggerPhotoUpload = () => {
-  photoInputRef.value?.click()
-}
-
-const handlePhotoUpload = (event) => {
-  const file = event.target.files?.[0]
-  if (!file) return
-
-  // Early exit: validate file type
-  if (!file.type.startsWith('image/')) {
-    toast?.error('Please select an image file')
-    return
-  }
-
-  // Early exit: validate file size (max 5MB)
-  if (file.size > 5 * 1024 * 1024) {
-    toast?.error('Image must be smaller than 5MB')
-    return
-  }
-
-  const reader = new FileReader()
-  reader.onload = (e) => {
-    profile.value.avatar = e.target?.result
-    toast?.success('Photo updated')
-  }
-  reader.onerror = () => {
-    toast?.error('Failed to read image file')
-  }
-  reader.readAsDataURL(file)
-}
-
-// Voicemail Greeting Handlers
-const playCurrentGreeting = async () => {
-  if (!userGreetings.value.length) {
-    toast?.info('No custom greeting available')
-    return
-  }
-  const greeting = userGreetings.value.find((g) => g.active)
-  try {
-    const token = localStorage.getItem('token')
-    const headers = { 'Authorization': `Bearer ${token}` }
-    const res = await fetch(userGreetingsAPI.streamUrl(greeting.id), { headers })
-    if (!res.ok) throw new Error(`Failed: ${res.status}`)
-    const blob = await res.blob()
-    const url = URL.createObjectURL(blob)
-    const audio = new Audio(url)
-    audio.play().catch(() => {})
-    toast?.info('Playing current greeting')
-    audio.addEventListener('ended', () => { URL.revokeObjectURL(url) })
-  } catch (err) {
-    toast?.error('Failed to play greeting: ' + (err.message || 'Unknown error'))
-  }
-}
 </script>
 
 <style scoped>
+.link { padding: 0; border: none; background: none; font: inherit; color: var(--primary-color); text-decoration: underline; cursor: pointer; }
 .settings-page { padding: 0; }
 
 .view-header { margin-bottom: var(--spacing-lg); }
@@ -573,7 +343,6 @@ const playCurrentGreeting = async () => {
 .avatar-preview { width: 80px; height: 80px; border-radius: 50%; background: linear-gradient(135deg, var(--primary-color), #818cf8); display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .avatar-preview img { width: 100%; height: 100%; object-fit: cover; }
 .avatar-initials { color: white; font-size: 28px; font-weight: 700; }
-.upload-btn { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: white; cursor: pointer; font-size: 12px; font-weight: 500; }
 
 .profile-status { display: flex; align-items: center; gap: 8px; }
 .status-label { font-size: 12px; color: var(--text-muted); }

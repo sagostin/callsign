@@ -40,9 +40,12 @@
       </header>
       <div class="fd-choice" role="radiogroup" aria-label="Email the sender">
         <label v-for="o in senderOptions" :key="o.value" class="fd-radio">
-          <input type="radio" name="notify-sender" :value="o.value" :checked="notifySender === o.value" @change="setSender(o.value)" />
+          <input type="radio" name="notify-sender" :value="o.value" v-model="notifySender" />
           {{ o.label }}
         </label>
+      </div>
+      <div v-if="notifySender !== senderWas" class="fd-save">
+        <button class="btn-primary" :disabled="savingSender" @click="saveSender">Save</button>
       </div>
       <p v-if="notifyEmails.length && emailOnReceive" class="fd-note">
         Received faxes are also always emailed to {{ notifyEmails.join(', ') }} (set on the box's Edit page).
@@ -194,6 +197,7 @@ const toast = inject('toast', null)
 const endpoints = ref([])
 const tenantEndpoints = ref([])
 const notifySender = ref('failure')
+const senderWas = ref('failure') // as stored
 const notifyEmails = ref([])
 const emailOnReceive = ref(true)
 const links = ref(false)
@@ -246,7 +250,7 @@ async function load() {
     if (props.boxId) {
       inbound.value = { mode: data.inbound_mode || 'receive', extension: data.extension || '' }
       inboundSaved.value = { ...inbound.value }
-      notifySender.value = data.notify_sender || 'failure'
+      senderWas.value = notifySender.value = data.notify_sender || 'failure'
       notifyEmails.value = data.notify_emails || []
       emailOnReceive.value = data.email_on_receive !== false
     }
@@ -276,15 +280,17 @@ async function saveInbound() {
   }
 }
 
-async function setSender(value) {
-  const before = notifySender.value
-  notifySender.value = value
+const savingSender = ref(false)
+async function saveSender() {
+  savingSender.value = true
   try {
-    await faxAPI.setNotifySender(props.boxId, value)
+    await faxAPI.setNotifySender(props.boxId, notifySender.value)
+    senderWas.value = notifySender.value
     toast?.success?.('Saved')
   } catch (err) {
-    notifySender.value = before
     toast?.error?.(err.response?.data?.error || 'Could not save')
+  } finally {
+    savingSender.value = false
   }
 }
 

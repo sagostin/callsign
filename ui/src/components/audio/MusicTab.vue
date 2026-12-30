@@ -8,10 +8,11 @@
   <template v-else>
     <div class="panel hold">
       <label for="hold-default">Callers on hold hear</label>
-      <select id="hold-default" class="input-field" :value="chosen" :disabled="def.locked || busyDefault" @change="setDefault($event)">
+      <select id="hold-default" class="input-field" v-model="wanted" :disabled="def.locked || busyDefault">
         <option v-if="!system" value="">{{ `Your provider's choice (${label(def.inherited)})` }}</option>
         <option v-for="o in options" :key="o.value" :value="o.value">{{ o.label }}</option>
       </select>
+      <button v-if="wanted !== chosen" type="button" class="btn-primary" :disabled="busyDefault" @click="setDefault">{{ busyDefault ? 'Saving…' : 'Save' }}</button>
       <p class="text-muted text-sm">
         <template v-if="def.locked">Your provider chose this for everyone.</template>
         <template v-else>Extensions, extension profiles, queues and conferences can have music of their own.</template>
@@ -48,7 +49,7 @@
 </template>
 
 <script setup>
-import { computed, inject, onMounted, reactive, ref } from 'vue'
+import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import AudioDrop from './AudioDrop.vue'
 import { askFirst, askText } from '@/composables/useAsk'
@@ -97,14 +98,14 @@ const chosen = computed(() => {
   return d.own ?? (props.system ? d.inherited : '')
 })
 
-const setDefault = async (e) => {
-  const v = e.target.value
+const wanted = ref('')
+watch(chosen, (v) => { wanted.value = v }, { immediate: true })
+const setDefault = async () => {
   busyDefault.value = true
   try {
-    await props.api.setDefault(v || null)
+    await props.api.setDefault(wanted.value || null)
     toast?.success('Callers on hold hear it from the next call')
   } catch (err) {
-    e.target.value = chosen.value
     toast?.error(err.message, "It couldn't be saved")
   } finally {
     busyDefault.value = false

@@ -49,11 +49,13 @@
       <section>
         <div class="section-head">
           <h3><MonitorIcon class="icon" /> Softphones and apps</h3>
-          <label class="switch" :class="{ disabled: !data.softphone.module_enabled }">
-            <input type="checkbox" :checked="data.softphone.extension_enabled" :disabled="!data.softphone.module_enabled || saving"
-              @change="toggleSoftphone($event.target.checked)" />
-            <span>Allowed</span>
-          </label>
+          <div class="allow">
+            <label class="switch" :class="{ disabled: !data.softphone.module_enabled }">
+              <input type="checkbox" v-model="allowed" :disabled="!data.softphone.module_enabled || saving" />
+              <span>Allowed</span>
+            </label>
+            <button v-if="allowed !== data.softphone.extension_enabled" type="button" class="btn-primary" :disabled="saving" @click="saveSoftphone">Save</button>
+          </div>
         </div>
 
         <p v-if="!data.softphone.module_enabled" class="muted">
@@ -128,6 +130,7 @@ const toast = inject('toast', null)
 const data = ref(null)
 const loading = ref(false)
 const saving = ref(false)
+const allowed = ref(false) // softphones, until saved
 const showAdd = ref(false)
 const devices = ref([])
 const pick = ref({ device_id: null, label: '', line_type: 'line' })
@@ -138,6 +141,7 @@ const load = async () => {
   try {
     const res = await extensionsAPI.endpoints(props.extensionId)
     data.value = res.data
+    allowed.value = !!res.data.softphone.extension_enabled
   } catch (e) {
     toast?.error(e.message || 'Failed to load devices')
   } finally {
@@ -193,12 +197,10 @@ const removeLine = async (d) => {
   }
 }
 
-const toggleSoftphone = async (on) => {
+const saveSoftphone = async () => {
+  const on = allowed.value
   if (!on && data.value.apps.length &&
-      !(await askFirst('Sign this extension out of its softphones and apps? Its desk phones keep ringing.', 'Sign out'))) {
-    await load()
-    return
-  }
+      !(await askFirst('Sign this extension out of its softphones and apps? Its desk phones keep ringing.', 'Sign out'))) return
   saving.value = true
   try {
     await extensionsAPI.update(props.extensionId, { softphone_enabled: on })
@@ -215,6 +217,7 @@ defineExpose({ reload: load })
 </script>
 
 <style scoped>
+.allow { display: flex; align-items: center; gap: 12px; }
 .endpoints { display: flex; flex-direction: column; gap: 24px; }
 .intro { color: var(--text-muted); font-size: var(--text-sm); margin: 0; }
 .warn { color: var(--status-warning, #b45309); font-size: var(--text-sm); margin: 0; }

@@ -255,6 +255,14 @@ Dedicated form views (e.g., `IVRMenuForm.vue`, `QueueForm.vue`, `ExtensionDetail
 - Related sub-resource management (e.g., queue agents, IVR options)
 - Navigation guards for unsaved changes
 
+## Saving
+
+A form saves with its button, never as fields change. Only a control that does one thing by itself (a row's on/off switch, Do not disturb, Delete) acts at once.
+
+- **A settings section:** `SectionForm` with `useSectionForm`.
+- **A page that stays open after saving:** `components/forms/SaveBar.vue` at its foot, with `useUnsavedChanges`. Extension Profile is an example: it sends only what changed.
+- **Inherited settings:** `DefaultsForm` for a whole section. Inside a larger form, `useInheritedSettings` keeps the changes: `changes()` gives them for the form's own request, `submit()` saves them one by one, `undo()` drops them.
+
 ## Questions and messages
 
 Don't use the browser's `confirm()`, `alert()` or `prompt()`.

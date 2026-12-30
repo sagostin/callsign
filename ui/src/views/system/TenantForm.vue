@@ -6,12 +6,12 @@
     <template #default="{ section }">
       <TenantBasics v-if="section === 'general'" :tenant-id="tenantId" @loaded="tenant = $event" />
       <TenantLimits v-else-if="section === 'limits'" :tenant-id="tenantId" />
-      <FormSection v-else-if="section === 'features'" title="Features"
-        description="Turn whole features on or off for this tenant. Each change saves straight away. &quot;Plan default&quot; follows its plan.">
+      <template v-else-if="section === 'features'">
         <p v-if="modulesError" role="alert">{{ modulesError }} <button type="button" class="btn btn-secondary btn-sm" @click="loadModules">Try again</button></p>
         <p v-else-if="!modules.length" role="status">Loading…</p>
-        <ModuleSwitches v-else :modules="modules" :save="saveModule" @update="modules = $event" @failed="loadModules" />
-      </FormSection>
+        <ModuleSwitches v-else title="Features" description="Turn whole features on or off for this tenant. &quot;Plan default&quot; follows its plan."
+          :modules="modules" :save="saveModule" @update="modules = $event" />
+      </template>
       <TenantRouting v-else-if="section === 'routing'" :tenant-id="tenantId" />
       <TenantExports v-else-if="section === 'export'" :tenant-id="tenantId" />
       <template v-else-if="section === 'delete'">
@@ -27,7 +27,6 @@ import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Building, Package, Gauge, Trash2, Download, Split } from 'lucide-vue-next'
 import SettingsLayout from '@/components/settings/SettingsLayout.vue'
-import FormSection from '@/components/forms/FormSection.vue'
 import ModuleSwitches from '@/components/settings/ModuleSwitches.vue'
 import TenantBasics from '@/components/system/TenantBasics.vue'
 import TenantLimits from '@/components/system/TenantLimits.vue'

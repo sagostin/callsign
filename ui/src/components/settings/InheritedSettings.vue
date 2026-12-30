@@ -7,6 +7,7 @@
           <label :for="inputId(s)" class="is-label">{{ s.label }}</label>
           <p class="is-help">{{ s.help }}</p>
           <p class="is-source" :class="sourceClass(s)">{{ sourceText(s) }}</p>
+          <p v-if="s.problem" class="is-problem" role="alert">{{ s.problem }}</p>
         </div>
 
         <div class="is-control">
@@ -15,7 +16,7 @@
               :id="inputId(s)"
               class="is-input"
               :value="s.own === null || s.own === undefined ? 'inherit' : (s.own ? 'on' : 'off')"
-              :disabled="!!s.locked_by || busy === keyOf(s)"
+              :disabled="!!s.locked_by || busy"
               @change="onBool(s, $event.target.value)"
             >
               <option value="inherit">{{ inheritLabel }} ({{ fmt(s, s.inherited) }})</option>
@@ -28,7 +29,7 @@
               :id="inputId(s)"
               class="is-input"
               :value="s.own === null || s.own === undefined ? '' : s.own"
-              :disabled="!!s.locked_by || busy === keyOf(s)"
+              :disabled="!!s.locked_by || busy"
               @change="onChoice(s, $event.target.value)"
             >
               <option value="">{{ inheritLabel }} ({{ fmt(s, s.inherited) }})</option>
@@ -40,7 +41,7 @@
               :id="inputId(s)"
               class="is-input"
               :value="phoneMode(s)"
-              :disabled="!!s.locked_by || busy === keyOf(s)"
+              :disabled="!!s.locked_by || busy"
               @change="onPhoneMode(s, $event.target.value)"
             >
               <option value="inherit">{{ inheritLabel }} ({{ fmt(s, s.inherited) }})</option>
@@ -51,11 +52,11 @@
               v-if="phoneMode(s) === 'number'"
               type="tel"
               class="is-input"
-              :value="s.own || ''"
+              :value="(s.own || '').trimStart()"
               :aria-label="`${s.label}: number`"
               :placeholder="`Extension or ${locale.example}`"
-              :disabled="!!s.locked_by || busy === keyOf(s)"
-              @change="onPhone(s, $event.target)"
+              :disabled="!!s.locked_by || busy"
+              @input="onPhone(s, $event.target)"
             >
           </template>
           <template v-else>
@@ -69,8 +70,8 @@
                 step="1"
                 :value="s.own ?? ''"
                 :placeholder="`${inheritLabel}: ${s.inherited}`"
-                :disabled="!!s.locked_by || busy === keyOf(s)"
-                @change="onNumber(s, $event.target)"
+                :disabled="!!s.locked_by || busy"
+                @input="onNumber(s, $event.target)"
               >
               <span class="is-unit">{{ s.unit }}</span>
             </div>
@@ -79,14 +80,14 @@
 
           <div class="is-actions">
             <label v-if="canLock && s.own !== null && s.own !== undefined" class="is-lock" :title="lockTitle">
-              <input type="checkbox" :checked="s.own_locked" :disabled="busy === keyOf(s)" @change="emitSet(s, s.own, $event.target.checked)">
+              <input type="checkbox" :checked="s.own_locked" :disabled="busy" @change="emitSet(s, s.own, $event.target.checked)">
               Lock
             </label>
             <button
               v-if="s.own !== null && s.own !== undefined && !s.locked_by"
               type="button"
               class="is-reset"
-              :disabled="busy === keyOf(s)"
+              :disabled="busy"
               @click="emitSet(s, null, false)"
             >
               {{ resetLabel }}
@@ -103,8 +104,8 @@
 // One list for every scope's settings (system, plan, tenant, extension).
 // Each row shows the value this scope gets, where it comes from, and lets
 // the scope set its own value, clear it, or (system and plan) lock it.
-// The parent saves: @set(setting, value|null, locked).
-import { computed, ref } from 'vue'
+// The parent keeps each change (@set) until its Save: useInheritedSettings.
+import { computed } from 'vue'
 import { useLocale } from '@/services/locale'
 
 const locale = useLocale()
@@ -112,7 +113,7 @@ const locale = useLocale()
 const props = defineProps({
   settings: { type: Array, default: () => [] },
   scope: { type: String, required: true }, // system | profile | tenant | extension_profile | extension
-  busy: { type: String, default: null }, // "module.key" being saved
+  busy: { type: Boolean, default: false }, // being saved
   hideGroups: { type: Boolean, default: false }, // when the page already titles them
 })
 const emit = defineEmits(['set'])
@@ -166,11 +167,11 @@ function sourceText(s) {
     return `Locked by ${from(s.locked_by, s.source_name)}: ${fmt(s, s.value)}.`
   }
   if (props.scope === 'extension_profile') {
-    return s.own !== null && s.own !== undefined ? 'Set here, unless the extension has its own.' : `Left to the extension. Without its own: ${fmt(s, s.inherited)}, from ${from(s.inherited_source)}.`
+    return s.own !== null && s.own !== undefined ? `${s.changed ? 'Set here once saved' : 'Set here'}, unless the extension has its own.` : `Left to the extension. Without its own: ${fmt(s, s.inherited)}, from ${from(s.inherited_source)}.`
   }
   if (s.own !== null && s.own !== undefined) {
     const lock = s.own_locked ? ' Locked for lower levels.' : ''
-    return `Set here. Without it: ${fmt(s, s.inherited)}, from ${from(s.inherited_source)}.${lock}`
+    return `${s.changed ? 'Set here once saved' : 'Set here'}. Without it: ${fmt(s, s.inherited)}, from ${from(s.inherited_source)}.${lock}`
   }
   const v = fmt(s, s.value)
   return `${v.charAt(0).toUpperCase()}${v.slice(1)}, from ${from(s.source, s.source_name)}.`
@@ -195,35 +196,15 @@ function onChoice(s, v) {
 }
 
 // A number has three states: inherit, off ('') and a number. Picking
-// "Forward to" opens the box; the number is saved once it's typed.
-const typing = ref(null)
-const phoneMode = (s) =>
-  typing.value === keyOf(s) || s.own ? 'number' : s.own === '' ? 'off' : 'inherit'
+// "Forward to" opens the box; until something is typed it holds a space.
+const phoneMode = (s) => (s.own ? 'number' : s.own === '' ? 'off' : 'inherit')
 
 function onPhoneMode(s, mode) {
-  typing.value = mode === 'number' ? keyOf(s) : null
-  if (mode !== 'number') emitSet(s, mode === 'off' ? '' : null, false)
+  emitSet(s, { number: ' ', off: '' }[mode] ?? null, mode !== 'inherit' && s.own_locked)
 }
 
-function onPhone(s, el) {
-  const v = el.value.trim()
-  if (!v) {
-    el.value = s.own || ''
-    return
-  }
-  typing.value = null
-  emitSet(s, v, s.own_locked)
-}
-
-function onNumber(s, el) {
-  if (el.value === '') return emitSet(s, null, false)
-  const n = Number(el.value)
-  if (!Number.isInteger(n)) {
-    el.value = s.own ?? ''
-    return
-  }
-  emitSet(s, n, s.own_locked)
-}
+const onPhone = (s, el) => emitSet(s, el.value.trim() ? el.value : ' ', s.own_locked)
+const onNumber = (s, el) => emitSet(s, el.value === '' ? null : Number(el.value), el.value !== '' && s.own_locked)
 </script>
 
 <style scoped>
@@ -237,6 +218,7 @@ function onNumber(s, el) {
 .is-label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 2px; }
 .is-help { font-size: 12px; color: var(--text-muted); margin: 0; }
 .is-source { font-size: 12px; margin: 6px 0 0; color: var(--text-secondary, #475569); }
+.is-problem { font-size: 12px; margin: 4px 0 0; color: var(--status-bad, #b91c1c); }
 .is-src-own { color: var(--primary-color, #4f46e5); }
 .is-src-locked { color: #b45309; }
 .is-control { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }

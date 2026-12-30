@@ -62,7 +62,7 @@ The newer forms share `FormPage`, `FormSection` and `FormField`: linked labels, 
 Also:
 
 - **Dialog or page.** A form with more than about six fields should be a page. ✔ Trunks, Device Profiles, Add Device, SIP Profiles, Feature Codes, Speed Dials and Paging were dialogs, some taller than the window; they are pages now.
-- **Save.** Some sections save as you change them, others wait for a button, on the same page. One rule: a form saves with its button.
+- **Save.** ✔ A form saves with its button. Settings, modules, a tenant's call routing, an extension profile, an extension's call handling and voicemail, hold music and fax notices saved each change as it was made; now they wait, say "Unsaved changes", and ask before you leave. What still acts at once is one switch or button for one thing: a row's on/off, Do not disturb, moving a rule (see [Frontend](FRONTEND.md#saving)).
 - **Browser pop-ups.** ✔ None are left. Questions use one dialog whose button says what it does; failures are messages in the page (see [Frontend](FRONTEND.md#questions-and-messages)).
 - **Icon buttons.** ✔ All have names now, saying what they act on where there are several. Counting those in dialogs and rows, 98 had none.
 

@@ -100,12 +100,11 @@
         <template v-else>
           <p class="text-muted text-sm module-help">
             Values for every tenant on this plan, over the system's. Tenants can change them unless you lock them.
-            Each change saves straight away.
           </p>
           <InheritedSettings
             scope="profile"
             :settings="planSettings.settings.value"
-            :busy="planSettings.busy.value"
+            :busy="saving"
             @set="planSettings.set"
           />
         </template>
@@ -113,7 +112,7 @@
 
       <div class="modal-actions">
         <button class="btn-secondary" @click="showModal = false">Cancel</button>
-        <button class="btn-primary" @click="saveProfile">{{ isEditing ? 'Save Changes' : 'Create Profile' }}</button>
+        <button class="btn-primary" :disabled="saving" @click="saveProfile">{{ isEditing ? 'Save Changes' : 'Create Profile' }}</button>
       </div>
     </div>
   </div>
@@ -253,7 +252,7 @@ const editProfile = (profile) => {
   isEditing.value = true
   showModal.value = true
   loadProfileModules(profile.id)
-  planSettings.settings.value = []
+  planSettings.clear()
   planSettings.refresh()
 }
 
@@ -274,12 +273,14 @@ const deleteProfile = async (profile) => {
 }
 
 const saveProfile = async () => {
+  if (isEditing.value && planSettings.problems.value) return toast?.error('Look at the marked call and voicemail defaults', "The profile wasn't saved")
   saving.value = true
   try {
     const data = transformForAPI(activeProfile.value)
     if (isEditing.value && activeProfile.value.id) {
       await systemAPI.updateProfile(activeProfile.value.id, data)
       await saveProfileModules(activeProfile.value.id)
+      await planSettings.submit()
     } else {
       await systemAPI.createProfile(data)
     }
