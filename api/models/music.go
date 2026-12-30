@@ -21,7 +21,7 @@ var MusicRoot = MediaStorageRoot + "/music"
 // MusicStream is one local_stream: a folder of music per sample rate.
 // FreeSWITCH plays local_stream://<Name> from <Name>/<rate> when the call's
 // rate has a folder, else from <Name>, so Dirs holds every rate found and
-// the lowest rate also serves as <Name> itself.
+// the highest rate also serves as <Name> itself.
 type MusicStream struct {
 	Name  string         `json:"name"`  // local_stream name, e.g. tenant_3_jazz
 	Label string         `json:"label"` // what pickers show
@@ -65,7 +65,11 @@ func scanMusic(base, name, label string) []MusicStream {
 	if err != nil {
 		return nil
 	}
-	byName := map[string]*MusicStream{}
+	byName, names := map[string]*MusicStream{}, playlistNames(base)
+	if n := names[MainPlaylist]; n != "" && n != label {
+		label += ": " + n
+	}
+	prefix, _, _ := strings.Cut(label, ":")
 	add := func(n, l string, rate int, dir string) {
 		s := byName[n]
 		if s == nil {
@@ -88,11 +92,15 @@ func scanMusic(base, name, label string) []MusicStream {
 			if !f.IsDir() {
 				continue
 			}
-			slug := strings.Trim(musicFolderRe.ReplaceAllString(strings.ToLower(f.Name()), "_"), "_")
+			slug := musicSlug(f.Name())
 			if slug == "" || !hasMusic(filepath.Join(rateDir, f.Name())) {
 				continue
 			}
-			add(name+"_"+slug, label+": "+f.Name(), rate, filepath.Join(rateDir, f.Name()))
+			called := names[slug]
+			if called == "" {
+				called = f.Name()
+			}
+			add(name+"_"+slug, prefix+": "+called, rate, filepath.Join(rateDir, f.Name()))
 		}
 	}
 	out := make([]MusicStream, 0, len(byName))

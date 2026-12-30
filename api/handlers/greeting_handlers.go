@@ -3,13 +3,14 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/audio"
 	"callsign/services/speech"
 	"callsign/services/transcription"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -21,294 +22,16 @@ import (
 )
 
 // =====================
-// Admin Greeting Script Handlers
+// Voices
 // =====================
 
-// ListGreetingScripts returns all greeting scripts for the tenant
-func (h *Handler) ListGreetingScripts(c *fiber.Ctx) error {
-	tenantID := middleware.GetScopedTenantID(c)
-	if tenantID == 0 {
-		h.logWarn("GREETINGS", "ListGreetingScripts: Tenant context required", h.reqFields(c, nil))
-		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Tenant context required"})
-	}
-
-	var scripts []models.GreetingScript
-	query := h.DB.Where("tenant_id = ? AND user_id IS NULL", tenantID)
-
-	// Filters
-	if category := c.Query("category"); category != "" {
-		query = query.Where("category = ?", category)
-	}
-	if status := c.Query("status"); status != "" {
-		query = query.Where("status = ?", status)
-	}
-	if search := c.Query("search"); search != "" {
-		search = "%" + search + "%"
-		query = query.Where("name ILIKE ? OR description ILIKE ?", search, search)
-	}
-
-	if err := query.Order("updated_at DESC").Find(&scripts).Error; err != nil {
-		h.logError("GREETINGS", "ListGreetingScripts: Failed to fetch scripts", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch scripts"})
-	}
-
-	return c.JSON(fiber.Map{"data": scripts})
-}
-
-// GetGreetingScript returns a single greeting script
-func (h *Handler) GetGreetingScript(c *fiber.Ctx) error {
-	tenantID := middleware.GetScopedTenantID(c)
-	if tenantID == 0 {
-		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Tenant context required"})
-	}
-
-	id, _ := strconv.Atoi(c.Params("id"))
-	var script models.GreetingScript
-	if err := h.DB.Where("id = ? AND tenant_id = ? AND user_id IS NULL", id, tenantID).First(&script).Error; err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Script not found"})
-	}
-
-	return c.JSON(fiber.Map{"data": script})
-}
-
-// CreateGreetingScript creates a new greeting script
-func (h *Handler) CreateGreetingScript(c *fiber.Ctx) error {
-	tenantID := middleware.GetScopedTenantID(c)
-	if tenantID == 0 {
-		h.logWarn("GREETINGS", "CreateGreetingScript: Tenant context required", h.reqFields(c, nil))
-		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Tenant context required"})
-	}
-
-	var input struct {
-		Name        string  `json:"name"`
-		Description string  `json:"description"`
-		ScriptText  string  `json:"script_text"`
-		Category    string  `json:"category"`
-		Provider    string  `json:"provider"`
-		VoiceID     string  `json:"voice_id"`
-		Speed       float64 `json:"speed"`
-		Pitch       float64 `json:"pitch"`
-		Language    string  `json:"language"`
-		Generate    bool    `json:"generate"` // If true, generate audio immediately
-	}
-
-	if err := c.BodyParser(&input); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid input"})
-	}
-
-	if input.Name == "" || input.ScriptText == "" {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Name and script text are required"})
-	}
-
-	// Defaults
-	if input.Provider == "" {
-		input.Provider = "flite"
-	}
-	if input.VoiceID == "" {
-		input.VoiceID = "default"
-	}
-	if input.Speed == 0 {
-		input.Speed = 1.0
-	}
-	if input.Pitch == 0 {
-		input.Pitch = 1.0
-	}
-	if input.Language == "" {
-		input.Language = "en-US"
-	}
-	if input.Category == "" {
-		input.Category = "custom"
-	}
-
-	script := models.GreetingScript{
-		TenantID:    &tenantID,
-		Name:        input.Name,
-		Description: input.Description,
-		ScriptText:  input.ScriptText,
-		Category:    input.Category,
-		VoiceID:     input.VoiceID,
-		Speed:       input.Speed,
-		Pitch:       input.Pitch,
-		Language:    input.Language,
-		Status:      models.GreetingStatusDraft,
-	}
-	if msg := greetingTextOK(input.ScriptText); msg != "" {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
-	}
-	if err := h.greetingVoice(&script, tenantID, input.Provider); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	if err := h.DB.Create(&script).Error; err != nil {
-		h.logError("GREETINGS", "CreateGreetingScript: Failed to create", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create script"})
-	}
-
-	// Auto-generate if requested
-	if input.Generate {
-		h.generateGreetingAudio(&script, tenantID)
-		h.DB.Save(&script)
-	}
-
-	h.logInfo("GREETINGS", "CreateGreetingScript: Created successfully", h.reqFields(c, map[string]interface{}{"script_id": script.ID}))
-	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": script})
-}
-
-// UpdateGreetingScript updates an existing greeting script
-func (h *Handler) UpdateGreetingScript(c *fiber.Ctx) error {
-	tenantID := middleware.GetScopedTenantID(c)
-	if tenantID == 0 {
-		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Tenant context required"})
-	}
-
-	id, _ := strconv.Atoi(c.Params("id"))
-	var script models.GreetingScript
-	if err := h.DB.Where("id = ? AND tenant_id = ? AND user_id IS NULL", id, tenantID).First(&script).Error; err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Script not found"})
-	}
-
-	var input struct {
-		Name        string  `json:"name"`
-		Description string  `json:"description"`
-		ScriptText  string  `json:"script_text"`
-		Category    string  `json:"category"`
-		Provider    string  `json:"provider"`
-		VoiceID     string  `json:"voice_id"`
-		Speed       float64 `json:"speed"`
-		Pitch       float64 `json:"pitch"`
-		Language    string  `json:"language"`
-	}
-
-	if err := c.BodyParser(&input); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid input"})
-	}
-
-	if input.Name != "" {
-		script.Name = input.Name
-	}
-	script.Description = input.Description
-	if input.ScriptText != "" {
-		script.ScriptText = input.ScriptText
-	}
-	if input.Category != "" {
-		script.Category = input.Category
-	}
-	if input.Provider != "" {
-		if err := h.greetingVoice(&script, greetingTenant(&script), input.Provider); err != nil {
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
-		}
-	}
-	if msg := greetingTextOK(script.ScriptText); msg != "" {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
-	}
-	if input.VoiceID != "" {
-		script.VoiceID = input.VoiceID
-	}
-	if input.Speed > 0 {
-		script.Speed = input.Speed
-	}
-	if input.Pitch > 0 {
-		script.Pitch = input.Pitch
-	}
-	if input.Language != "" {
-		script.Language = input.Language
-	}
-
-	if err := h.DB.Save(&script).Error; err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update script"})
-	}
-
-	return c.JSON(fiber.Map{"data": script})
-}
-
-// DeleteGreetingScript deletes a greeting script and its generated file
-func (h *Handler) DeleteGreetingScript(c *fiber.Ctx) error {
-	tenantID := middleware.GetScopedTenantID(c)
-	if tenantID == 0 {
-		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Tenant context required"})
-	}
-
-	id, _ := strconv.Atoi(c.Params("id"))
-	var script models.GreetingScript
-	if err := h.DB.Where("id = ? AND tenant_id = ? AND user_id IS NULL", id, tenantID).First(&script).Error; err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Script not found"})
-	}
-
-	// Delete generated file if exists
-	if script.FilePath != "" {
-		os.Remove(script.FilePath)
-	}
-
-	if err := h.DB.Delete(&script).Error; err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete script"})
-	}
-
-	return c.JSON(fiber.Map{"message": "Script deleted successfully"})
-}
-
-// GenerateGreeting triggers audio generation for a greeting script
-func (h *Handler) GenerateGreeting(c *fiber.Ctx) error {
-	tenantID := middleware.GetScopedTenantID(c)
-	if tenantID == 0 {
-		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Tenant context required"})
-	}
-
-	id, _ := strconv.Atoi(c.Params("id"))
-	var script models.GreetingScript
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&script).Error; err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Script not found"})
-	}
-
-	h.generateGreetingAudio(&script, tenantID)
-
-	if err := h.DB.Save(&script).Error; err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save generated file info"})
-	}
-
-	if script.Status == models.GreetingStatusError {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": script.Error, "data": script})
-	}
-
-	return c.JSON(fiber.Map{"message": "Audio generated successfully", "data": script})
-}
-
-// StreamGreeting serves the generated audio file for playback
-func (h *Handler) StreamGreeting(c *fiber.Ctx) error {
-	tenantID := middleware.GetScopedTenantID(c)
-	if tenantID == 0 {
-		// Fallback to JWT tenant
-		tenantID = middleware.GetTenantID(c)
-	}
-	if tenantID == 0 {
-		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Tenant context required"})
-	}
-
-	id, _ := strconv.Atoi(c.Params("id"))
-	var script models.GreetingScript
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&script).Error; err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Script not found"})
-	}
-
-	if script.FilePath == "" || script.Status != models.GreetingStatusReady {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "No audio file generated yet"})
-	}
-
-	if _, err := os.Stat(script.FilePath); os.IsNotExist(err) {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Audio file not found on disk"})
-	}
-
-	c.Set("Content-Type", "audio/wav")
-	c.Set("Content-Disposition", fmt.Sprintf("inline; filename=\"%s\"", script.FileName))
-	return c.SendFile(script.FilePath)
-}
-
-// fliteVoices are the built-in voices, on our servers.
+// fliteVoices are the built-in voices, on our servers. "default", saved in
+// older greetings, is the first.
 var fliteVoices = []fiber.Map{
-	{"provider": "flite", "voice_id": "default", "name": "Default (Flite)", "language": "en-US", "gender": "male"},
-	{"provider": "flite", "voice_id": "kal", "name": "Kal (Flite)", "language": "en-US", "gender": "male"},
-	{"provider": "flite", "voice_id": "slt", "name": "SLT (Flite)", "language": "en-US", "gender": "female"},
-	{"provider": "flite", "voice_id": "rms", "name": "RMS (Flite)", "language": "en-US", "gender": "male"},
-	{"provider": "flite", "voice_id": "awb", "name": "AWB (Flite)", "language": "en-US", "gender": "male"},
+	{"provider": "flite", "voice_id": "slt", "name": "Woman, American", "language": "en-US", "gender": "female"},
+	{"provider": "flite", "voice_id": "rms", "name": "Man, American", "language": "en-US", "gender": "male"},
+	{"provider": "flite", "voice_id": "awb", "name": "Man, Scottish", "language": "en-GB", "gender": "male"},
+	{"provider": "flite", "voice_id": "kal", "name": "Man, robotic", "language": "en-US", "gender": "male"},
 }
 
 // providerKey is how the greeting pages name a voice provider: "flite",
@@ -318,8 +41,8 @@ func providerKey(id uint) string { return "profile:" + strconv.FormatUint(uint64
 // ListTTSVoices: GET /api/greetings/voices: the voices this tenant can
 // use, built-in and from its speech profiles that speak.
 func (h *Handler) ListTTSVoices(c *fiber.Ctx) error {
-	tenantID := middleware.GetScopedTenantID(c)
-	if tenantID == 0 {
+	tenantID, shared := audioOwner(c)
+	if tenantID == 0 && !shared {
 		tenantID = middleware.GetTenantID(c)
 	}
 	voices := append([]fiber.Map{}, fliteVoices...)
@@ -727,19 +450,6 @@ func (h *Handler) generateGreetingAudio(script *models.GreetingScript, tenantID 
 	script.Status = models.GreetingStatusReady
 }
 
-// synthesizeFlite generates audio using the local flite TTS engine
-func synthesizeFlite(text, voice, outPath string) error {
-	args := []string{"-t", text, "-o", outPath}
-	if voice != "" && voice != "default" {
-		args = append([]string{"-voice", voice}, args...)
-	}
-	cmd := exec.Command("flite", args...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("flite synthesis failed: %s: %w", string(out), err)
-	}
-	return nil
-}
-
 // greetingTenant is the tenant a greeting belongs to (0 if none).
 func greetingTenant(g *models.GreetingScript) uint {
 	if g.TenantID != nil {
@@ -758,18 +468,131 @@ func (h *Handler) synthesizeGreeting(script *models.GreetingScript, tenantID uin
 			return err
 		}
 	}
-	if script.ProfileID == nil {
-		return synthesizeFlite(script.ScriptText, script.VoiceID, outPath)
-	}
-	p, err := transcription.SpeakingProfile(h.DB, tenantID, *script.ProfileID)
+	src, err := h.speakToFile(context.Background(), tenantID, script.ProfileID, script.ScriptText, script.VoiceID, script.Speed)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(p.TimeoutSec+5)*time.Second)
+	defer os.Remove(src)
+	secs, err := audio.Convert(context.Background(), src, audio.Out{Path: outPath, Rate: audio.VoiceRate})
+	script.Duration = secs
+	return err
+}
+
+// speakToFile has a voice say text and returns the file it's in, for the
+// caller to convert and remove.
+func (h *Handler) speakToFile(ctx context.Context, tenantID uint, profileID *uint, text, voice string, speed float64) (string, error) {
+	if profileID == nil {
+		return h.switchSpeak(ctx, text, voice)
+	}
+	p, err := transcription.SpeakingProfile(h.DB, tenantID, *profileID)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.TimeoutSec+5)*time.Second)
 	defer cancel()
-	audio, err := speech.Speak(ctx, p, script.ScriptText, script.VoiceID, script.Speed)
+	sound, err := speech.Speak(ctx, p, text, voice, speed)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return os.WriteFile(outPath, audio, 0o644)
+	f, err := os.CreateTemp("", "callsign-spoken-*.wav")
+	if err != nil {
+		return "", err
+	}
+	_, err = f.Write(sound)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
+}
+
+// spokenDir is where FreeSWITCH writes what its voice says. Both have it,
+// and FreeSWITCH may run as another user. A var so tests can move it.
+var spokenDir = "/var/lib/freeswitch/spoken"
+
+// maxSwitchChars is the longest text for the built-in voice, which speaks
+// at the speed it's heard: about a minute and a half.
+const maxSwitchChars = 1200
+
+// spokenPoll is how often switchSpeak looks whether the voice is done.
+var spokenPoll = 300 * time.Millisecond
+
+var switchVoices = map[string]bool{"slt": true, "rms": true, "awb": true, "kal": true}
+
+// switchSpeak has FreeSWITCH's own voice (mod_flite) say text, on a call to
+// nobody that's recorded.
+func (h *Handler) switchSpeak(ctx context.Context, text, voice string) (string, error) {
+	if !switchVoices[voice] {
+		voice = "slt"
+	}
+	// Line ends are pauses, and what's special to FreeSWITCH goes.
+	var lines []string
+	for _, l := range strings.Split(text, "\n") {
+		l = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+			if r < 32 || r == 127 || strings.ContainsRune("|$^{}\\\"`", r) {
+				return ' '
+			}
+			if r == '\u2019' || r == '\u2018' {
+				return '\''
+			}
+			return r
+		}, l)), " ")
+		if l == "" {
+			continue
+		}
+		if !strings.ContainsAny(l[len(l)-1:], ".,;:!?") {
+			l += "."
+		}
+		lines = append(lines, l)
+	}
+	if text = strings.Join(lines, " "); text == "" {
+		return "", errors.New("there's no text to speak")
+	}
+	if len([]rune(text)) > maxSwitchChars+100 {
+		return "", fmt.Errorf("the built-in voice says up to %d characters at a time", maxSwitchChars)
+	}
+	if !fsConnected(h) {
+		return "", errors.New("the phone system isn't connected, and the built-in voice is in it")
+	}
+	if err := os.MkdirAll(spokenDir, 0o777); err != nil {
+		return "", err
+	}
+	os.Chmod(spokenDir, 0o777) // whatever the umask was
+	id := uuid.New().String()
+	file := filepath.Join(spokenDir, id+".wav")
+	failed := func(err error) (string, error) {
+		os.Remove(file)
+		h.sofiaAPI("uuid_kill " + id)
+		return "", err
+	}
+	for _, cmd := range []string{
+		"originate {rate=16000,process_cdr=false,origination_uuid=" + id + "}null/spoken &park()",
+		"uuid_setvar " + id + " spoken_text " + text,
+		"uuid_transfer " + id + " 'm:^:record_session:" + file + "^speak:flite|" + voice + "|${spoken_text}^hangup' inline",
+	} {
+		if _, err := h.sofiaAPI(cmd); err != nil {
+			return failed(errors.New("the built-in voice isn't available: " + err.Error()))
+		}
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return failed(errors.New("the built-in voice took too long"))
+		case <-time.After(spokenPoll):
+		}
+		out, err := h.sofiaAPI("uuid_exists " + id)
+		if err != nil {
+			return failed(err)
+		}
+		if strings.TrimSpace(out) != "true" {
+			break
+		}
+	}
+	if st, err := os.Stat(file); err != nil || st.Size() < 100 {
+		return failed(errors.New("the built-in voice said nothing: is mod_flite loaded in FreeSWITCH?"))
+	}
+	return file, nil
 }

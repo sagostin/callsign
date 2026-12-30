@@ -683,21 +683,9 @@ func (r *Router) Init() {
 	dialPlans.Put("/:id", r.Handler.UpdateDialPlan)
 	dialPlans.Delete("/:id", r.Handler.DeleteDialPlan)
 
-	// Audio Library
-	audioLibrary := tenantScoped.Group("/audio-library")
-	audioLibrary.Get("/", r.Handler.ListMediaFiles)
-	audioLibrary.Post("/", r.Handler.UploadMediaFile)
-	audioLibrary.Put("/:id", r.Handler.UpdateMediaFile)
-	audioLibrary.Delete("/:id", r.Handler.DeleteMediaFile)
-	audioLibrary.Get("/:id/stream", r.Handler.StreamMediaFile)
-
-	// Music on Hold
-	moh := tenantScoped.Group("/music-on-hold")
-	moh.Get("/", r.Handler.ListMOHStreams)
-	moh.Post("/", r.Handler.CreateMOHStream)
-	moh.Get("/:id", r.Handler.GetMOHStream)
-	moh.Put("/:id", r.Handler.UpdateMOHStream)
-	moh.Delete("/:id", r.Handler.DeleteMOHStream)
+	// Audio: recordings, music on hold and built-in prompts. The system
+	// admin's (below, under /system) are the same, for everyone.
+	r.audioRoutes(tenantScoped.Group("/audio-library"), tenantScoped.Group("/media"))
 
 	// Feature Codes
 	featureCodes := tenantScoped.Group("/feature-codes")
@@ -833,27 +821,13 @@ func (r *Router) Init() {
 	provisioning.Put("/:id", r.Handler.UpdateProvisioningTemplate)
 	provisioning.Delete("/:id", r.Handler.DeleteProvisioningTemplate)
 
-	// Tenant Media (Sounds & Music Overrides)
+	// What pickers offer, and a tenant's sounds from outside the Audio page
 	media := tenantScoped.Group("/media")
 	media.Get("/sounds", r.Handler.ListTenantSounds)
-	media.Post("/sounds", r.Handler.UploadTenantSound)
 	media.Delete("/sounds", r.Handler.DeleteTenantSound)
-
-	media.Get("/music", r.Handler.ListTenantMusic)
-	media.Post("/music", r.Handler.UploadTenantMusic)
-	media.Delete("/music", r.Handler.DeleteTenantMusic)
-	media.Get("/music/stream", r.Handler.StreamTenantMusic)
 	media.Get("/music/streams", r.Handler.ListHoldMusicChoices)
 
-	// AI Greeting Scripts (tenant-scoped admin)
 	greetings := tenantScoped.Group("/greetings")
-	greetings.Get("/scripts", r.Handler.ListGreetingScripts)
-	greetings.Get("/scripts/:id", r.Handler.GetGreetingScript)
-	greetings.Post("/scripts", r.Handler.CreateGreetingScript)
-	greetings.Put("/scripts/:id", r.Handler.UpdateGreetingScript)
-	greetings.Delete("/scripts/:id", r.Handler.DeleteGreetingScript)
-	greetings.Post("/scripts/:id/generate", r.Handler.GenerateGreeting)
-	greetings.Get("/scripts/:id/stream", r.Handler.StreamGreeting)
 	greetings.Get("/voices", r.Handler.ListTTSVoices)
 
 	// Fax
@@ -1232,14 +1206,8 @@ func (r *Router) Init() {
 	acls.Put("/:id/nodes/:nodeId", r.Handler.UpdateACLNode)
 	acls.Delete("/:id/nodes/:nodeId", r.Handler.DeleteACLNode)
 
-	// System Media
-	sysMedia := system.Group("/media")
-	sysMedia.Get("/sounds", r.Handler.ListSystemSounds)
-	sysMedia.Post("/sounds", r.Handler.UploadSystemSound)
-	sysMedia.Get("/sounds/stream", r.Handler.StreamSystemSound)
-	sysMedia.Get("/music", r.Handler.ListSystemMusic)
-	sysMedia.Post("/music", r.Handler.UploadSystemMusic)
-	sysMedia.Get("/music/stream", r.Handler.StreamSystemMusic)
+	// Audio every tenant hears or can use
+	r.audioRoutes(system.Group("/audio-library", handlers.SharedAudio), system.Group("/media", handlers.SharedAudio))
 
 	// System status
 	system.Get("/status", r.Handler.GetSystemStatus)
@@ -1356,4 +1324,31 @@ func (r *Router) Listen(addr string) {
 	if err := r.App.Listen(addr); err != nil {
 		log.Fatalf("Failed to start server: %v", err)
 	}
+}
+
+// audioRoutes are the Audio page's: recordings (library), and music on hold
+// and built-in prompts (media).
+func (r *Router) audioRoutes(library, media *group) {
+	library.Get("/", r.Handler.ListMediaFiles)
+	library.Post("/", r.Handler.UploadMediaFile)
+	library.Get("/voices", r.Handler.ListTTSVoices)
+	library.Post("/speak", r.Handler.SpeakMediaFile)
+	library.Put("/:id", r.Handler.UpdateMediaFile)
+	library.Put("/:id/file", r.Handler.ReplaceMediaFile)
+	library.Delete("/:id", r.Handler.DeleteMediaFile)
+	library.Get("/:id/stream", r.Handler.StreamMediaFile)
+
+	media.Get("/playlists", r.Handler.ListPlaylists)
+	media.Post("/playlists", r.Handler.CreatePlaylist)
+	media.Put("/playlists/default", r.Handler.SetDefaultMusic)
+	media.Put("/playlists/:key", r.Handler.RenamePlaylist)
+	media.Delete("/playlists/:key", r.Handler.DeletePlaylist)
+	media.Post("/playlists/:key/tracks", r.Handler.AddTrack)
+	media.Delete("/playlists/:key/tracks", r.Handler.DeleteTrack)
+	media.Get("/playlists/:key/tracks/stream", r.Handler.StreamTrack)
+
+	media.Get("/prompts", r.Handler.ListPrompts)
+	media.Post("/prompts", r.Handler.ReplacePrompt)
+	media.Delete("/prompts", r.Handler.RestorePrompt)
+	media.Get("/prompts/stream", r.Handler.StreamPrompt)
 }

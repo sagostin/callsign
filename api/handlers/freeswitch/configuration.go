@@ -419,7 +419,7 @@ func (h *FSHandler) buildLocalStreamConfig() string {
 	}
 	// A stream's folders as FreeSWITCH sees them: the same tree under
 	// $${sounds_dir}/music. local_stream://<name> plays <name>/<rate> for a call at
-	// that rate, else <name>, which is the lowest rate.
+	// that rate, else <name>, which is the highest rate.
 	emit := func(st models.MusicStream) {
 		rates := st.StreamRates()
 		for i, r := range rates {
@@ -428,7 +428,7 @@ func (h *FSHandler) buildLocalStreamConfig() string {
 				continue
 			}
 			path := "$${sounds_dir}/music/" + filepath.ToSlash(rel)
-			if i == 0 {
+			if i == len(rates)-1 {
 				dir(st.Name, path, r)
 			}
 			dir(fmt.Sprintf("%s/%d", st.Name, r), path, r)

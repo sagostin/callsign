@@ -25,7 +25,7 @@ One `.tar.zst` per backup:
 
 - `manifest.json`, the **last** entry (it lists every other entry's checksum, so it's written once they're in): format version (1), scope (`system`, later `tenant:<domain>`), created at, host, whether recordings are in, the folders taken, and every file with its size and SHA-256. CallSign has no version number or migration table yet, so the manifest can't name a schema version; restore will compare tables instead.
 - `db/`: for a system backup, a `pg_dump --format=custom`; for a tenant export, one JSON file per table with that tenant's rows (so it can be remapped and imported into a newer schema).
-- `files/<folder>/…`: `voicemail`, `fax`, `recordings`, `tenant-audio` (sounds `tenants/`), `greetings` and `tenant-music` (sounds `music/tenants/`), each under its path relative to that folder.
+- `files/<folder>/…`: `voicemail`, `fax`, `recordings`, `tenant-audio` (sounds `tenants/`), `greetings`, `tenant-music` (sounds `music/tenants/`), `shared-audio` (the system admin's recordings, sounds `shared/media/`), `server-music` (the server's hold music, without the pieces that come with FreeSWITCH) and `replaced-prompts` (sounds `replaced/new/`), each under its path relative to that folder.
 
 Off-site copies are encrypted with [age](https://age-encryption.org) (X25519) to public keys the system admin sets, so a copy in the bucket is useless without the private key, which never lives on the server. They are standard `.age` files: `age -d -i backup-key.txt` opens one without CallSign, and the restore command opens it with `--identity`. Local archives aren't encrypted: they sit beside the database they hold.
 

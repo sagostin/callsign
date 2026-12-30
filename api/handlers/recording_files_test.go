@@ -58,7 +58,7 @@ func TestContentDispositionIsSafe(t *testing.T) {
 	}
 }
 
-func TestTenantMediaPath(t *testing.T) {
+func TestMediaPath(t *testing.T) {
 	cases := []struct {
 		tenant uint
 		rel    string
@@ -71,35 +71,18 @@ func TestTenantMediaPath(t *testing.T) {
 		{1, "/usr/share/freeswitch/sounds/tenants/1/media/x.wav", false},
 		{1, "tenants/1/media", false},
 		{1, "", false},
+		{1, "tenants/1/greetings/hello.wav", true},
+		{1, "shared/media/hello.wav", false},
+		{0, "shared/media/hello.wav", true},
+		{0, "tenants/1/media/x.wav", false},
 	}
 	for _, tc := range cases {
-		got, ok := tenantMediaPath(tc.tenant, tc.rel)
+		got, ok := mediaPath(tc.tenant, tc.rel)
 		if ok != tc.ok {
-			t.Errorf("tenantMediaPath(%d, %q) = %q, %v; want ok=%v", tc.tenant, tc.rel, got, ok, tc.ok)
+			t.Errorf("mediaPath(%d, %q) = %q, %v; want ok=%v", tc.tenant, tc.rel, got, ok, tc.ok)
 		}
 		if ok && got != "/usr/share/freeswitch/sounds/"+tc.rel {
-			t.Errorf("tenantMediaPath(%d, %q) = %q", tc.tenant, tc.rel, got)
-		}
-	}
-}
-
-func TestValidMediaType(t *testing.T) {
-	for _, ok := range []string{"greeting", "recording", "music", "queue", "custom"} {
-		if !validMediaType(ok) {
-			t.Errorf("validMediaType(%q) = false", ok)
-		}
-	}
-	for _, bad := range []string{"", "system", "../../../../etc", "greeting/../..", "Music"} {
-		if validMediaType(bad) {
-			t.Errorf("validMediaType(%q) = true", bad)
-		}
-	}
-}
-
-func TestTenantMusicFileRejectsOtherTenants(t *testing.T) {
-	for _, p := range []string{"", "tenants", "tenants/2/8000/song.wav", "../../../etc/passwd", "/tenants/2/8000/x.wav", "8000/../tenants/2/x.wav"} {
-		if got, ok := tenantMusicFile(1, p); ok {
-			t.Errorf("tenantMusicFile(1, %q) = %q; want rejected", p, got)
+			t.Errorf("mediaPath(%d, %q) = %q", tc.tenant, tc.rel, got)
 		}
 	}
 }

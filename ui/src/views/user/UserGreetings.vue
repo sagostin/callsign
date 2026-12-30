@@ -67,7 +67,7 @@
             <select id="ug-voice" v-model="voiceKey" class="input-field">
               <optgroup v-for="p in providers" :key="p.id" :label="p.name">
                 <option v-for="v in voices.filter(x => x.provider === p.id)" :key="p.id + v.voice_id" :value="p.id + '|' + v.voice_id">
-                  {{ v.name.replace(/ \(Flite\)$/, '') }}
+                  {{ v.name }}
                 </option>
               </optgroup>
             </select>
@@ -132,7 +132,7 @@ const form = ref({
   name: 'My Voicemail Greeting',
   script_text: '',
   provider: 'flite',
-  voice_id: 'default',
+  voice_id: 'slt',
   speed: 1.0,
   language: 'en-US'
 })
@@ -163,7 +163,7 @@ const loadVoices = async () => {
     providers.value = res._meta?.providers || providers.value
   } catch (e) {
     // Default voice if API fails
-    voices.value = [{ voice_id: 'default', name: 'Default', provider: 'flite' }]
+    voices.value = [{ voice_id: 'slt', name: 'Woman, American', provider: 'flite' }]
   }
 }
 
@@ -196,14 +196,14 @@ const editGreeting = (g) => {
   form.value = {
     name: g.name, script_text: g.script_text,
     provider: g.profile_id ? `profile:${g.profile_id}` : (providers.value.find(p => p.format === g.provider)?.id || 'flite'),
-    voice_id: g.voice_id,
+    voice_id: g.voice_id === 'default' ? 'slt' : g.voice_id,
     speed: g.speed || 1.0, language: g.language || 'en-US'
   }
 }
 
 const cancelEdit = () => {
   editing.value = null
-  form.value = { name: 'My Voicemail Greeting', script_text: '', provider: 'flite', voice_id: 'default', speed: 1.0, language: 'en-US' }
+  form.value = { name: 'My Voicemail Greeting', script_text: '', provider: 'flite', voice_id: 'slt', speed: 1.0, language: 'en-US' }
 }
 
 const deleteGreeting = async (g) => {

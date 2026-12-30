@@ -1,21 +1,21 @@
-// The sounds an AudioPicker can offer: the Audio Library, older recordings,
+// The sounds an AudioPicker can offer: the Audio page's recordings (its own and shared), older recordings,
 // the tenant's own sounds and the stock ones. Call it in the page that
 // holds the picker; it provides the lists to it.
 import { provide, reactive } from 'vue'
-import { audioLibraryAPI, recordingsAPI, tenantMediaAPI } from '@/services/api'
+import { audioAPI, recordingsAPI, tenantMediaAPI } from '@/services/api'
 
 const SOUNDS_ROOT = '/usr/share/freeswitch/sounds'
 
 const asList = (v) => (Array.isArray(v) ? v : [])
 
-// The absolute path FreeSWITCH plays for an Audio Library file. The API's
+// The absolute path FreeSWITCH plays for a recording. The API's
 // playback_path when it sends one, else media_files.path (relative to the
 // sound directory: tenants/<id>/media/<type>/<file>).
 const libraryPath = (f) => f.playback_path || (String(f.path || '').startsWith('/') ? f.path : `${SOUNDS_ROOT}/${f.path}`)
 
 // Sound tree → stock sounds as the channel's sound prefix sees them
 // ("en/us/callie/ivr/8000/ivr-welcome.wav" → "ivr/ivr-welcome.wav"), and
-// the tenant's own uploads outside the Audio Library (custom:<path>).
+// the tenant's own uploads outside the Audio page (custom:<path>).
 function collectSounds(tree) {
   const system = new Set()
   const custom = new Set()
@@ -24,7 +24,7 @@ function collectSounds(tree) {
       if (n.type === 'directory') { walk(n.children); continue }
       if (!/\.(wav|mp3|ogg)$/i.test(n.name || '')) continue
       if (n.source === 'tenant') {
-        if (!String(n.path).startsWith('media/')) custom.add(n.path) // media/ is the Audio Library
+        if (!String(n.path).startsWith('media/')) custom.add(n.path) // media/ is the Audio page
         continue
       }
       const parts = String(n.path || '').split('/')
@@ -45,15 +45,14 @@ export function usePlayableAudio() {
 
   async function loadAudio() {
     const [lib, rec, sounds] = await Promise.allSettled([
-      audioLibraryAPI.list(),
+      audioAPI.list(),
       recordingsAPI.list(),
       tenantMediaAPI.listSounds(),
     ])
     if (lib.status === 'fulfilled') {
       audio.library = asList(lib.value.data)
         .filter((f) => f.path || f.playback_path)
-        .filter((f) => f.type !== 'music')
-        .map((f) => ({ id: f.id, name: f.name || f.filename, path: libraryPath(f) }))
+        .map((f) => ({ id: f.id, shared: f.shared, name: f.name || f.filename, path: libraryPath(f) }))
         .sort((a, b) => a.name.localeCompare(b.name))
     }
     if (rec.status === 'fulfilled') {
@@ -62,7 +61,8 @@ export function usePlayableAudio() {
     if (sounds.status === 'fulfilled') {
       const { system, custom } = collectSounds(sounds.value.data)
       audio.systemSounds = system
-      audio.customSounds = custom
+      // Greetings made on the old AI Greetings page are recordings now.
+      audio.customSounds = custom.filter((p) => !audio.library.some((f) => f.path.endsWith(`/${p}`)))
     }
     audio.loading = false
   }

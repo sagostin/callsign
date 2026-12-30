@@ -6,6 +6,7 @@ import (
 	"callsign/handlers/freeswitch"
 	"callsign/models"
 	"callsign/router"
+	"callsign/services/audio"
 	"callsign/services/backup"
 	"callsign/services/broadcast"
 	"callsign/services/cdr"
@@ -191,6 +192,13 @@ func main() {
 	}
 	if err := models.RoutesToE164(db); err != nil {
 		log.Errorf("Outbound route E.164 migration failed: %v", err)
+	}
+	audio.Command = cfg.FFmpegPath
+	if err := models.MoveGreetingsToRecordings(db); err != nil {
+		log.Errorf("Greetings made from text weren't moved to the recordings: %v", err)
+	}
+	if err := models.ApplyReplacedPrompts(); err != nil {
+		log.Errorf("Replaced prompts weren't put in place: %v", err)
 	}
 	if err := models.ShareTrunksOfGlobalRules(db); err != nil {
 		log.Errorf("Shared trunk migration failed: %v", err)
@@ -431,6 +439,8 @@ func main() {
 	r.Handler.SetConsole(handlers.NewConsole(logLines, switchLog))
 	r.Handler.SetClickHouse(chClient)
 	r.Handler.WarnTenantDialplans()
+	r.Handler.StopMakingRecordings()
+	go r.Handler.CompleteMusic()
 	r.Handler.SetEmailService(emailService)
 	if r.Handler.MsgManager != nil {
 		r.Handler.MsgManager.Email = emailService // inbound texts to email

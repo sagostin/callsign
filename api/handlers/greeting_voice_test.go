@@ -5,17 +5,19 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"callsign/config"
 	"callsign/models"
+	"callsign/services/audio"
 )
 
 // Greetings speak through the speech profiles a tenant may use.
 func TestGreetingVoices(t *testing.T) {
+	audioRoots(t)
 	var status atomic.Int32
 	status.Store(200)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -31,12 +33,12 @@ func TestGreetingVoices(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "audio/pcm")
-		w.Write(make([]byte, 1600))
+		w.Write(make([]byte, 16000)) // half a second
 	}))
 	defer srv.Close()
 
 	db := newTestDB(t, &models.Tenant{}, &models.TenantProfile{}, &models.ModuleState{}, &models.SettingValue{},
-		&models.SpeechProfile{}, &models.GreetingScript{})
+		&models.SpeechProfile{}, &models.GreetingScript{}, &models.MediaFile{})
 	db.Create(&models.Tenant{ID: 1, Name: "T", Domain: "t.test", Enabled: true})
 	db.Create(&models.Tenant{ID: 2, Name: "U", Domain: "u.test", Enabled: true})
 	sys := models.SpeechProfile{Name: "ElevenLabs", Format: models.SpeechFormatElevenLabs, BaseURL: srv.URL, Enabled: true, Speaks: true, TimeoutSec: 5}
@@ -49,8 +51,8 @@ func TestGreetingVoices(t *testing.T) {
 	h := &Handler{DB: db, Config: &config.Config{MediaBasePath: t.TempDir()}}
 	app := tenantApp(1)
 	app.Get("/voices", h.ListTTSVoices)
-	app.Post("/scripts", h.CreateGreetingScript)
-	app.Post("/scripts/:id/generate", h.GenerateGreeting)
+	app.Post("/speak", h.SpeakMediaFile)
+	app.Put("/:id", h.UpdateMediaFile)
 	key := fmt.Sprintf("profile:%d", sys.ID)
 
 	_, raw := doJSON(t, app, "GET", "/voices", "")
@@ -61,39 +63,51 @@ func TestGreetingVoices(t *testing.T) {
 	}
 
 	// Another tenant's voice can't be used.
-	if st, raw := doJSON(t, app, "POST", "/scripts", fmt.Sprintf(`{"name":"G","script_text":"Hi","provider":"profile:%d"}`, other.ID)); st != 400 {
+	if st, raw := doJSON(t, app, "POST", "/speak", fmt.Sprintf(`{"name":"G","text":"Hi","provider":"profile:%d"}`, other.ID)); st != 400 {
 		t.Errorf("other tenant's profile: %d %s", st, raw)
 	}
 
-	st, raw := doJSON(t, app, "POST", "/scripts", `{"name":"Main","script_text":"Thanks for calling.","provider":"`+key+`","voice_id":"brand","generate":true}`)
-	var out struct{ Data models.GreetingScript }
-	json.Unmarshal(raw, &out)
-	g := out.Data
-	if st != 201 || g.Status != models.GreetingStatusReady || g.ProfileID == nil || *g.ProfileID != sys.ID || g.Provider != "elevenlabs" {
-		t.Fatalf("create: %d %s", st, raw)
+	made := func(raw []byte) models.MediaFile {
+		t.Helper()
+		var out struct{ Data models.MediaFile }
+		json.Unmarshal(raw, &out)
+		var m models.MediaFile
+		for i := 0; i < 200; i++ {
+			m = models.MediaFile{}
+			db.First(&m, out.Data.ID)
+			if m.Status != models.MediaMaking {
+				return m
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("still being made: %s", raw)
+		return m
 	}
-	if b, _ := os.ReadFile(g.FilePath); len(b) != 44+1600 || string(b[:4]) != "RIFF" {
-		t.Errorf("audio file: %d bytes", len(b))
+	st, raw := doJSON(t, app, "POST", "/speak", `{"name":"Main menu","text":"Thanks for calling.","provider":"`+key+`","voice_id":"brand"}`)
+	g := made(raw)
+	if st != 201 || g.Status != "" || g.ProfileID == nil || *g.ProfileID != sys.ID || g.Path != "tenants/1/media/recording/Main_menu.wav" && g.Path != "tenants/1/media/recording/Main-menu.wav" {
+		t.Fatalf("create: %d %s, then %+v", st, raw, g)
+	}
+	if s := audio.Seconds(g.PlaybackPath); s < 0.4 || s > 0.6 {
+		t.Errorf("audio is %.2f s", s)
 	}
 
-	// Saved before profiles: "elevenlabs" takes the tenant's ElevenLabs profile.
-	old := models.GreetingScript{TenantID: ptrUint(1), Name: "Old", ScriptText: "Hello", Provider: "elevenlabs", VoiceID: "brand", Speed: 1}
-	db.Create(&old)
-	st, raw = doJSON(t, app, "POST", fmt.Sprintf("/scripts/%d/generate", old.ID), "")
-	db.First(&old, old.ID)
-	if st != 200 || old.ProfileID == nil || *old.ProfileID != sys.ID {
-		t.Errorf("old greeting: %d %s", st, raw)
+	// Other words go in the same file, so menus that play it say them.
+	st, raw = doJSON(t, app, "PUT", fmt.Sprintf("/%d", g.ID), `{"text":"Thanks for calling us."}`)
+	if again := made(raw); st != 200 || again.Status != "" || again.Path != g.Path || again.Text != "Thanks for calling us." || again.VoiceID != "brand" {
+		t.Errorf("said again: %d %+v", st, again)
+	}
+	// Only a new name doesn't speak again.
+	if st, raw := doJSON(t, app, "PUT", fmt.Sprintf("/%d", g.ID), `{"name":"Welcome"}`); st != 200 || strings.Contains(string(raw), models.MediaMaking) {
+		t.Errorf("rename: %d %s", st, raw)
 	}
 
-	// The provider's refusal is the greeting's error, and leaves no file.
+	// The provider's refusal is the recording's error, and the last good
+	// audio still plays.
 	status.Store(401)
-	st, raw = doJSON(t, app, "POST", fmt.Sprintf("/scripts/%d/generate", g.ID), "")
-	json.Unmarshal(raw, &out)
-	if st != 500 || out.Data.Status != models.GreetingStatusError || !strings.Contains(out.Data.Error, "Invalid API key") {
-		t.Errorf("refused: %d %s", st, raw)
-	}
-	if _, err := os.Stat(out.Data.FilePath); err != nil {
-		t.Errorf("the last good audio was removed: %v", err)
+	_, raw = doJSON(t, app, "PUT", fmt.Sprintf("/%d", g.ID), `{"text":"Hello"}`)
+	if bad := made(raw); bad.Status != models.MediaFailed || !strings.Contains(bad.Error, "Invalid API key") || audio.Seconds(g.PlaybackPath) == 0 {
+		t.Errorf("refused: %+v", bad)
 	}
 	status.Store(200)
 
@@ -106,7 +120,8 @@ func TestGreetingVoices(t *testing.T) {
 	if _, raw := doJSON(t, app, "GET", "/voices", ""); strings.Contains(string(raw), key) {
 		t.Errorf("third party off, voices: %s", raw)
 	}
-	if st, raw := doJSON(t, app, "POST", fmt.Sprintf("/scripts/%d/generate", g.ID), ""); st != 500 || !strings.Contains(string(raw), "isn't available") {
-		t.Errorf("third party off, generate: %d %s", st, raw)
+	_, raw = doJSON(t, app, "PUT", fmt.Sprintf("/%d", g.ID), `{"text":"Hello again"}`)
+	if bad := made(raw); !strings.Contains(bad.Error, "isn't available") {
+		t.Errorf("third party off: %+v", bad)
 	}
 }

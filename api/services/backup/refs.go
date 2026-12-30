@@ -54,6 +54,7 @@ var refColumns = map[string]map[string]string{
 	"greeting_scripts":         {"user_id": "users", "extension_id": "extensions", "profile_id": "speech_profiles"},
 	"ivr_menu_options":         {"ivr_menu_id": "ivr_menus"},
 	"locations":                {"system_number_id": "system_numbers"},
+	"media_files":              {"profile_id": "speech_profiles"},
 	"message_events":           {"chat_message_id": "chat_messages", "connector_id": "connectors", "message_id": "messages"},
 	"message_media":            {"message_id": "messages"},
 	"messages":                 {"conversation_id": "conversations", "extension_id": "extensions", "provider_id": "messaging_providers"},

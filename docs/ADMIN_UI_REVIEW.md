@@ -85,6 +85,7 @@ Also:
 - An empty list says "No data available". Say what the page is for, with its button.
 - Names differ between menu, title and buttons: "Voicemail" and "Voicemail Manager", "Call History" and "Call Detail Records". ✔ "Paging" is now both the menu name and the title.
 - Edit and Delete run together in many tables.
+- ✔ Audio Library, Music on Hold and AI Greetings, and the system admin's Sounds, are one **Audio** page with the same three tabs for both admins. The system admin's items are for everyone, a tenant's for itself, and a tenant sees the shared ones marked.
 - ✔ User portal → Dialer ran off a phone's screen, and its number box and call-back buttons had no name. Faxes, Recordings, Conferences and Voicemail were too wide as well.
 
 ## Extension status

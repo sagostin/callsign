@@ -670,6 +670,12 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 			}
 			for c, v := range r {
 				r[c] = importValue(v, uuids, pathFix)
+				if str, ok := r[c].(string); ok && t == "media_files" && c == "path" {
+					// Relative to the sound folder, so the fix for paths misses it.
+					if rest, ok := strings.CutPrefix(str, "tenants/"+oldID+"/"); ok {
+						r[c] = fmt.Sprintf("tenants/%d/%s", newTenant, rest)
+					}
+				}
 				if secrets[c] {
 					if str, ok := r[c].(string); ok && str != "" {
 						r[c] = models.SealSecret(str)

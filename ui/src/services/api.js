@@ -730,29 +730,45 @@ export const dialPlansAPI = {
 }
 
 // =====================
-// Audio Library API
+// Audio page: recordings, music on hold and system prompts. The same for a
+// tenant's own and, under /system, for what every tenant shares.
 // =====================
-export const audioLibraryAPI = {
-    list: (params) => api.get('/audio-library', { params }),
-    get: (id) => api.get(`/audio-library/${id}`),
-    upload: (formData) => api.post('/audio-library', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-    }),
-    update: (id, data) => api.put(`/audio-library/${id}`, data),
-    delete: (id) => api.delete(`/audio-library/${id}`),
-    stream: (id) => api.get(`/audio-library/${id}/stream`, { responseType: 'blob' }),
-}
+const audioCalls = (base) => {
+    // Converting takes a while for a long file
+    const send = (method, path, file, fields = {}) => {
+        const form = new FormData()
+        for (const [k, v] of Object.entries(fields)) form.append(k, v)
+        form.append('file', file)
+        return api[method](base + path, form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 300000 })
+    }
+    const playlist = (key) => `/media/playlists/${encodeURIComponent(key)}`
+    return {
+        list: () => api.get(`${base}/audio-library`),
+        upload: (file, fields) => send('post', '/audio-library', file, fields),
+        speak: (data) => api.post(`${base}/audio-library/speak`, data),
+        update: (id, data) => api.put(`${base}/audio-library/${id}`, data),
+        replaceFile: (id, file) => send('put', `/audio-library/${id}/file`, file),
+        remove: (id) => api.delete(`${base}/audio-library/${id}`),
+        streamPath: (id) => `${base}/audio-library/${id}/stream`,
+        voices: () => api.get(`${base}/audio-library/voices`),
 
-// =====================
-// Music on Hold API
-// =====================
-export const mohAPI = {
-    list: (params) => api.get('/music-on-hold', { params }),
-    get: (id) => api.get(`/music-on-hold/${id}`),
-    create: (data) => api.post('/music-on-hold', data),
-    update: (id, data) => api.put(`/music-on-hold/${id}`, data),
-    delete: (id) => api.delete(`/music-on-hold/${id}`),
+        playlists: () => api.get(`${base}/media/playlists`),
+        addPlaylist: (name) => api.post(`${base}/media/playlists`, { name }),
+        renamePlaylist: (key, name) => api.put(base + playlist(key), { name }),
+        removePlaylist: (key) => api.delete(base + playlist(key)),
+        setDefault: (value) => api.put(`${base}/media/playlists/default`, { value }),
+        addTrack: (key, file) => send('post', `${playlist(key)}/tracks`, file),
+        removeTrack: (key, name) => api.delete(`${base}${playlist(key)}/tracks`, { params: { name } }),
+        trackPath: (key) => `${base}${playlist(key)}/tracks/stream`,
+
+        prompts: (pack) => api.get(`${base}/media/prompts`, { params: { pack } }),
+        promptPath: `${base}/media/prompts/stream`,
+        replacePrompt: (pack, path, file) => send('post', '/media/prompts', file, { pack, path }),
+        restorePrompt: (pack, path) => api.delete(`${base}/media/prompts`, { params: { pack, path } }),
+    }
 }
+export const audioAPI = audioCalls('')
+export const sharedAudioAPI = audioCalls('/system')
 
 // =====================
 // Recordings API
@@ -1089,16 +1105,6 @@ export const systemAPI = {
     getStats: () => api.get('/system/stats'),
     getLogs: (params) => api.get('/system/logs', { params }),
 
-    // System Media
-    listSounds: () => api.get('/system/media/sounds'),
-    uploadSound: (formData) => api.post('/system/media/sounds', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-    }),
-    listMusic: () => api.get('/system/media/music'),
-    uploadMusic: (formData) => api.post('/system/media/music', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-    }),
-
     // Security - Banned IPs
     getSecurityStatus: () => api.get('/system/security/status'),
     listBannedIPs: (params) => api.get('/system/security/banned-ips', { params }),
@@ -1180,17 +1186,7 @@ export const usersAPI = {
 // =====================
 export const tenantMediaAPI = {
     listSounds: () => api.get('/media/sounds'),
-    uploadSound: (formData) => api.post('/media/sounds', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-    }),
-    deleteSound: (path) => api.delete('/media/sounds', { params: { path } }),
-
-    listMusic: () => api.get('/media/music'),
     holdMusicChoices: () => api.get('/media/music/streams'),
-    uploadMusic: (formData) => api.post('/media/music', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-    }),
-    deleteMusic: (path) => api.delete('/media/music', { params: { path } }),
 }
 
 // =====================
@@ -1336,15 +1332,9 @@ export const emergencyAPI = {
 }
 
 // =====================
-// AI Greetings API (Admin - tenant-scoped)
+// Voices for text read aloud
 // =====================
 export const greetingsAPI = {
-    listScripts: (params) => api.get('/greetings/scripts', { params }),
-    getScript: (id) => api.get(`/greetings/scripts/${id}`),
-    createScript: (data) => api.post('/greetings/scripts', data),
-    updateScript: (id, data) => api.put(`/greetings/scripts/${id}`, data),
-    deleteScript: (id) => api.delete(`/greetings/scripts/${id}`),
-    generateAudio: (id) => api.post(`/greetings/scripts/${id}/generate`),
     listVoices: () => api.get('/greetings/voices'),
 }
 
@@ -1353,8 +1343,8 @@ export const greetingsAPI = {
 // =====================
 export const userGreetingsAPI = {
     list: () => api.get('/user/greetings'),
-    create: (data) => api.post('/user/greetings', data),
-    update: (id, data) => api.put(`/user/greetings/${id}`, data),
+    create: (data) => api.post('/user/greetings', data, { timeout: 180000 }),
+    update: (id, data) => api.put(`/user/greetings/${id}`, data, { timeout: 180000 }),
     delete: (id) => api.delete(`/user/greetings/${id}`),
     activate: (id) => api.post(`/user/greetings/${id}/activate`),
     streamUrl: (id) => `/api/user/greetings/${id}/stream`,

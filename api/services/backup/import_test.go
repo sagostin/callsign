@@ -113,6 +113,7 @@ func exportFrom(t *testing.T) []byte {
 		`INSERT INTO destinations VALUES (40, 1, 'extension', '1001')`,
 		`INSERT INTO system_numbers VALUES (41, 1, '+15550100', 8, 40)`,
 		`INSERT INTO media_files VALUES (50, 1, '`+filepath.Join(dir, "tenants", "1")+`/media/welcome.wav')`,
+		`INSERT INTO media_files VALUES (51, 1, 'tenants/1/media/recording/hours.wav')`,
 		`INSERT INTO ivr_menus VALUES (60, 1, NULL, 'main'), (61, 1, 60, 'sub')`,
 		`INSERT INTO broadcast_campaigns VALUES (70, 1, 'now', 'running', ''), (71, 1, 'soon', 'scheduled', ''), (72, 1, 'done', 'completed', '')`,
 		`INSERT INTO broadcast_recipients VALUES (80, 1, 70, '+15550101'), (81, 1, 71, '+15550102'), (82, 1, 72, '+15550103')`,
@@ -309,7 +310,12 @@ func TestTenantImportRoundTrip(t *testing.T) {
 		t.Fatalf("number: %+v, destination %d", num, destID)
 	}
 	var mediaPath string
-	s.DB.Table("media_files").Where("tenant_id = ?", tid).Pluck("path", &mediaPath)
+	var relative int64
+	s.DB.Table("media_files").Where("tenant_id = ? AND path = ?", tid, "tenants/3/media/recording/hours.wav").Count(&relative)
+	if relative != 1 {
+		t.Fatal("a recording's path still names the old tenant's folder")
+	}
+	s.DB.Table("media_files").Where("tenant_id = ? AND path LIKE ?", tid, "/%").Pluck("path", &mediaPath)
 	// The path keeps the source server's folder, with the new tenant id.
 	if !strings.Contains(mediaPath, "/tenants/3/media/welcome.wav") {
 		t.Fatalf("media path %s", mediaPath)

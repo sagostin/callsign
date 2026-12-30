@@ -5,9 +5,9 @@
       <p class="text-muted text-sm">Auto attendants: what callers hear and where each key sends them.</p>
     </div>
     <div class="header-actions">
-      <router-link to="/admin/audio-library" class="btn-secondary">
+      <router-link to="/admin/audio" class="btn-secondary">
         <MicIcon class="btn-icon-left" />
-        Audio Library
+        Recordings
       </router-link>
       <router-link to="/admin/ivr/menus/new" class="btn-primary">+ New IVR Menu</router-link>
     </div>

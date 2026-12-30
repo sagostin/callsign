@@ -1,67 +1,61 @@
 package handlers
 
 import (
-	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/audio"
+	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 )
 
 // =====================
-// DB-Backed Media Handlers (Audio Library)
+// Recordings (the Audio page's first tab)
 // =====================
 
-// ListMediaFiles returns a list of media files for the tenant
+// ListMediaFiles: GET /audio-library: a tenant's recordings and those the
+// system admin shares, or for the system admin the shared ones.
 func (h *Handler) ListMediaFiles(c *fiber.Ctx) error {
-	tenantID := middleware.GetScopedTenantID(c)
-	if tenantID == 0 {
-		h.logWarn("MEDIA_DB", "ListMediaFiles: Tenant context required", h.reqFields(c, nil))
-		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Tenant context required"})
+	owner, ok := audioOwner(c)
+	if !ok {
+		return noTenant(c)
 	}
-
-	var files []models.MediaFile
-	query := h.DB.Where("tenant_id = ?", tenantID)
-
-	// Filters
-	if mediaType := c.Query("type"); mediaType != "" {
-		query = query.Where("type = ?", mediaType)
+	owners := []uint{owner}
+	if owner != 0 {
+		owners = append(owners, 0)
 	}
-	if category := c.Query("category"); category != "" {
-		query = query.Where("category = ?", category)
-	}
+	query := h.DB.Where("tenant_id IN ?", owners)
 	if search := c.Query("search"); search != "" {
-		search = "%" + search + "%"
-		query = query.Where("name ILIKE ? OR description ILIKE ?", search, search)
+		search = "%" + strings.ToLower(search) + "%"
+		query = query.Where("LOWER(name) LIKE ? OR LOWER(description) LIKE ?", search, search)
 	}
-
-	if err := query.Find(&files).Error; err != nil {
+	files := []models.MediaFile{}
+	if err := query.Order("name, id").Find(&files).Error; err != nil {
 		h.logError("MEDIA_DB", "ListMediaFiles: Failed to fetch files", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch files"})
 	}
-
-	// Auto-Sync: If no files found in DB, check disk for existing files
-	// This helps with migration or manual file placement
-	if len(files) == 0 && c.Query("search") == "" && c.Query("type") == "" {
-		synced, err := h.syncTenantMediaFiles(tenantID)
-		if err == nil && len(synced) > 0 {
-			files = synced
+	// Files put in the folder by hand, on a server that has none listed yet.
+	if len(files) == 0 && owner != 0 && c.Query("search") == "" {
+		if synced, err := h.syncTenantMediaFiles(owner); err == nil {
+			files = append(files, synced...)
 		}
 	}
-
+	for i := range files {
+		files[i].Shared = owner != 0 && files[i].TenantID == 0
+	}
 	return c.JSON(fiber.Map{"data": files})
 }
 
 // syncTenantMediaFiles scans the tenant's media directory and adds missing files to DB
 func (h *Handler) syncTenantMediaFiles(tenantID uint) ([]models.MediaFile, error) {
 	var synced []models.MediaFile
-	storageRoot := mediaStorageRoot
+	storageRoot := models.MediaStorageRoot
 
 	// Define paths to scan based on our convention
 	// We scan both the new convention 'tenants/{id}/media/{type}'
@@ -98,10 +92,6 @@ func (h *Handler) syncTenantMediaFiles(tenantID uint) ([]models.MediaFile, error
 			// Check if exists in DB
 			var count int64
 			filename := entry.Name()
-			h.DB.Model(&models.MediaFile{}).Where("tenant_id = ? AND filename = ? AND start_path = ?", tenantID, filename, relDir).Count(&count)
-			// Actually just checking filename and tenant might be enough if we enforce unique filenames,
-			// but let's check path too to be safe or just filename if we want to be loose.
-			// Let's check filename for now to avoid duplicates if path varies slightly.
 			h.DB.Model(&models.MediaFile{}).Where("tenant_id = ? AND filename = ?", tenantID, filename).Count(&count)
 
 			if count == 0 {
@@ -129,178 +119,275 @@ func (h *Handler) syncTenantMediaFiles(tenantID uint) ([]models.MediaFile, error
 	return synced, nil
 }
 
-// UploadMediaFile handles uploading a new media file
+// mediaFile is the recording a request names, one of the owner's own; nil
+// means it answered.
+func (h *Handler) mediaFile(c *fiber.Ctx) (owner uint, m *models.MediaFile, resp error) {
+	owner, ok := audioOwner(c)
+	if !ok {
+		return 0, nil, noTenant(c)
+	}
+	id, _ := strconv.Atoi(c.Params("id"))
+	m = &models.MediaFile{}
+	if err := h.DB.Where("id = ? AND tenant_id = ?", id, owner).First(m).Error; err != nil {
+		return owner, nil, c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Recording not found"})
+	}
+	return owner, m, nil
+}
+
+// newMediaPath is a free file name in the owner's folder, from the
+// recording's name. FreeSWITCH takes the path as an application argument,
+// so it has safe characters only.
+func newMediaPath(owner uint, name string) string {
+	base := strings.TrimSuffix(safeFileName(name+".wav"), ".wav")
+	if base == "" {
+		base = "recording"
+	}
+	dir := models.MediaDir(owner)
+	for i, n := 2, base; ; i++ {
+		rel := filepath.Join(dir, n+".wav")
+		if _, err := os.Stat(filepath.Join(models.MediaStorageRoot, rel)); os.IsNotExist(err) {
+			return rel
+		}
+		n = fmt.Sprintf("%s-%d", base, i)
+	}
+}
+
+// saveMedia converts src into the recording's file and notes its size and
+// length. One that has a file keeps its place, so whatever plays it plays
+// the new audio.
+func (h *Handler) saveMedia(ctx context.Context, m *models.MediaFile, src string) error {
+	if m.Path == "" {
+		m.Path = newMediaPath(m.TenantID, m.Name)
+	}
+	full, ok := mediaPath(m.TenantID, m.Path)
+	if !ok {
+		return fmt.Errorf("recording %d is outside its folder", m.ID)
+	}
+	secs, err := audio.Convert(ctx, src, audio.Out{Path: full, Rate: audio.VoiceRate})
+	if err != nil {
+		return err
+	}
+	if st, err := os.Stat(full); err == nil {
+		m.Size = st.Size()
+	}
+	m.Filename, m.MimeType, m.Seconds = filepath.Base(full), audioContentType(full), secs
+	return nil
+}
+
+// UploadMediaFile: POST /audio-library (multipart: file, name, description):
+// any common audio format.
 func (h *Handler) UploadMediaFile(c *fiber.Ctx) error {
-	tenantID := middleware.GetScopedTenantID(c)
-	if tenantID == 0 {
-		h.logWarn("MEDIA_DB", "UploadMediaFile: Tenant context required", h.reqFields(c, nil))
-		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Tenant context required"})
+	owner, ok := audioOwner(c)
+	if !ok {
+		return noTenant(c)
 	}
-
-	// Form fields
-	name := c.FormValue("name")
-	description := c.FormValue("description")
-	mediaType := c.FormValue("type")
-	category := c.FormValue("category")
-
-	if name == "" {
-		h.logWarn("MEDIA_DB", "UploadMediaFile: Name is required", h.reqFields(c, nil))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Name is required"})
-	}
-
-	// File upload
-	header, err := c.FormFile("file")
+	src, called, done, err := uploadedFile(c)
 	if err != nil {
-		h.logWarn("MEDIA_DB", "UploadMediaFile: Failed to read file", h.reqFields(c, nil))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Failed to read file"})
+		return badRequest(c, err.Error())
 	}
-	file, err := header.Open()
-	if err != nil {
-		h.logError("MEDIA_DB", "UploadMediaFile: Failed to open file", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to open file"})
+	defer done()
+	m := models.MediaFile{TenantID: owner, Name: strings.TrimSpace(c.FormValue("name", called)),
+		Description: strings.TrimSpace(c.FormValue("description")), Type: models.MediaTypeRecording}
+	if m.Name == "" {
+		return badRequest(c, "Give the recording a name")
 	}
-	defer file.Close()
-
-	// Validate extension
-	ext := strings.ToLower(filepath.Ext(header.Filename))
-	if ext != ".wav" && ext != ".mp3" && ext != ".ogg" {
-		h.logWarn("MEDIA_DB", "UploadMediaFile: Invalid file type. Only .wav, .mp3, .ogg allowed", h.reqFields(c, nil))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid file type. Only .wav, .mp3, .ogg allowed"})
+	if err := h.saveMedia(c.Context(), &m, src); err != nil {
+		return h.audioError(c, "UploadMediaFile", err)
 	}
-
-	// Storage path: tenants/{id}/media/{type}/. The type is a folder name,
-	// so only the known types are accepted.
-	if mediaType == "" {
-		mediaType = string(models.MediaTypeCustom)
-	}
-	if !validMediaType(mediaType) {
-		h.logWarn("MEDIA_DB", "UploadMediaFile: Invalid type", h.reqFields(c, nil))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid type"})
-	}
-
-	relPath := fmt.Sprintf("tenants/%d/media/%s", tenantID, mediaType)
-	fullDir := filepath.Join(mediaStorageRoot, relPath)
-
-	if err := os.MkdirAll(fullDir, 0755); err != nil {
-		h.logError("MEDIA_DB", "UploadMediaFile: Failed to create directory", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create directory"})
-	}
-
-	// FreeSWITCH takes the path as an application argument, so the name is
-	// kept to safe characters (no spaces), and never overwrites another
-	// file: two rows sharing a file would delete it from under each other.
-	safeFilename := safeFileName(header.Filename)
-	if safeFilename == "" || strings.TrimSuffix(safeFilename, ext) == "" {
-		safeFilename = "audio" + ext
-	}
-	safeFilename = generateUniqueFilename(fullDir, safeFilename)
-	dstPath := filepath.Join(fullDir, safeFilename)
-
-	out, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
-	if err != nil {
-		h.logError("MEDIA_DB", "UploadMediaFile: Failed to create destination file", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create destination file"})
-	}
-	written, err := io.Copy(out, file)
-	if cerr := out.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		os.Remove(dstPath)
-		h.logError("MEDIA_DB", "UploadMediaFile: Failed to save file", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save file"})
-	}
-
-	// Create DB record
-	mediaFile := models.MediaFile{
-		TenantID:    tenantID,
-		Name:        name,
-		Description: description,
-		Type:        models.MediaType(mediaType),
-		Category:    category,
-		Filename:    safeFilename,
-		Path:        filepath.Join(relPath, safeFilename),
-		MimeType:    audioContentType(safeFilename),
-		Size:        written,
-	}
-
-	if err := h.DB.Create(&mediaFile).Error; err != nil {
-		os.Remove(dstPath)
+	if err := h.DB.Create(&m).Error; err != nil {
+		if full, ok := mediaPath(owner, m.Path); ok {
+			os.Remove(full)
+		}
 		h.logError("MEDIA_DB", "UploadMediaFile: Failed to create database record", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create database record"})
 	}
-
-	return c.Status(http.StatusCreated).JSON(fiber.Map{"message": "File uploaded successfully", "data": mediaFile})
+	return c.Status(http.StatusCreated).JSON(fiber.Map{"message": "File uploaded successfully", "data": m})
 }
 
-// UpdateMediaFile updates metadata for a media file
-func (h *Handler) UpdateMediaFile(c *fiber.Ctx) error {
-	tenantID := middleware.GetScopedTenantID(c)
-	if tenantID == 0 {
-		h.logWarn("MEDIA_DB", "UpdateMediaFile: Tenant context required", h.reqFields(c, nil))
-		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Tenant context required"})
+// ReplaceMediaFile: PUT /audio-library/:id/file (multipart: file): other
+// audio in the same recording. It's no longer made from text.
+func (h *Handler) ReplaceMediaFile(c *fiber.Ctx) error {
+	_, m, resp := h.mediaFile(c)
+	if m == nil {
+		return resp
 	}
-
-	id, _ := strconv.Atoi(c.Params("id"))
-	var mediaFile models.MediaFile
-
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&mediaFile).Error; err != nil {
-		h.logWarn("MEDIA_DB", "UpdateMediaFile: File not found", h.reqFields(c, nil))
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "File not found"})
+	if m.Status == models.MediaMaking {
+		return badRequest(c, "This recording is still being made")
 	}
-
-	// Update fields
-	var input struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		Category    string `json:"category"`
-		Type        string `json:"type"`
+	src, _, done, err := uploadedFile(c)
+	if err != nil {
+		return badRequest(c, err.Error())
 	}
-
-	if err := c.BodyParser(&input); err != nil {
-		h.logWarn("MEDIA_DB", "UpdateMediaFile: Invalid input", h.reqFields(c, nil))
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid input"})
+	defer done()
+	if err := h.saveMedia(c.Context(), m, src); err != nil {
+		return h.audioError(c, "ReplaceMediaFile", err)
 	}
-
-	mediaFile.Name = input.Name
-	mediaFile.Description = input.Description
-	mediaFile.Category = input.Category
-	if input.Name == "" {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Name is required"})
+	m.Text, m.VoiceID, m.ProfileID, m.Status, m.Error = "", "", nil, "", ""
+	if err := h.DB.Save(m).Error; err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update record"})
 	}
-	// The type only labels the file; it stays in the folder it was uploaded to.
-	if input.Type != "" {
-		if !validMediaType(input.Type) {
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid type"})
+	return c.JSON(fiber.Map{"data": m})
+}
+
+// spokenInput is a recording made from text.
+type spokenInput struct {
+	Name        *string  `json:"name"`
+	Description *string  `json:"description"`
+	Text        *string  `json:"text"`
+	Provider    *string  `json:"provider"` // "flite" or "profile:<id>"
+	VoiceID     *string  `json:"voice_id"`
+	Speed       *float64 `json:"speed"`
+}
+
+// apply puts what was sent on m, and says whether it has to be spoken again.
+func (h *Handler) applySpoken(m *models.MediaFile, in spokenInput) (again bool, err error) {
+	if in.Name != nil {
+		if m.Name = strings.TrimSpace(*in.Name); m.Name == "" {
+			return false, inputError("Give the recording a name")
 		}
-		mediaFile.Type = models.MediaType(input.Type)
 	}
+	if in.Description != nil {
+		m.Description = strings.TrimSpace(*in.Description)
+	}
+	if in.Text != nil && strings.TrimSpace(*in.Text) != "" {
+		if msg := greetingTextOK(*in.Text); msg != "" {
+			return false, inputError(msg)
+		}
+		again = again || m.Text != *in.Text
+		m.Text = *in.Text
+	} else if in.Text != nil && m.Text != "" {
+		return false, inputError("Enter what the recording says")
+	}
+	if m.Text == "" {
+		return false, nil
+	}
+	if in.Provider != nil {
+		g := models.GreetingScript{}
+		if err := h.greetingVoice(&g, m.TenantID, *in.Provider); err != nil {
+			return false, err
+		}
+		again = again || (g.ProfileID == nil) != (m.ProfileID == nil) || g.ProfileID != nil && *g.ProfileID != *m.ProfileID
+		m.ProfileID = g.ProfileID
+	}
+	if in.VoiceID != nil {
+		again = again || m.VoiceID != *in.VoiceID
+		m.VoiceID = *in.VoiceID
+	}
+	if in.Speed != nil {
+		again = again || m.Speed != *in.Speed
+		m.Speed = *in.Speed
+	}
+	if m.ProfileID == nil {
+		if n := len([]rune(m.Text)); n > maxSwitchChars {
+			return false, inputError(fmt.Sprintf("The built-in voice says up to %d characters at a time, and this is %d", maxSwitchChars, n))
+		}
+	}
+	return again || m.Status == models.MediaFailed || m.Path == "", nil
+}
 
-	if err := h.DB.Save(&mediaFile).Error; err != nil {
+// SpeakMediaFile: POST /audio-library/speak: a recording made from text.
+// It answers at once, and the recording is ready when its status is "".
+func (h *Handler) SpeakMediaFile(c *fiber.Ctx) error {
+	owner, ok := audioOwner(c)
+	if !ok {
+		return noTenant(c)
+	}
+	var in spokenInput
+	if err := c.BodyParser(&in); err != nil {
+		return badRequest(c, "Invalid input")
+	}
+	m := models.MediaFile{TenantID: owner, Type: models.MediaTypeRecording}
+	if in.Name == nil {
+		in.Name = new(string)
+	}
+	if _, err := h.applySpoken(&m, in); err != nil {
+		return badRequest(c, err.Error())
+	}
+	if m.Text == "" {
+		return badRequest(c, "Enter what the recording says")
+	}
+	m.Status = models.MediaMaking
+	if err := h.DB.Create(&m).Error; err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create database record"})
+	}
+	go h.makeSpoken(m)
+	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": m})
+}
+
+// makeSpoken speaks a recording's text into its file.
+func (h *Handler) makeSpoken(m models.MediaFile) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	src, err := h.speakToFile(ctx, m.TenantID, m.ProfileID, m.Text, m.VoiceID, m.Speed)
+	if err == nil {
+		err = h.saveMedia(ctx, &m, src)
+		os.Remove(src)
+	}
+	set := map[string]interface{}{"status": "", "error": "", "path": m.Path, "filename": m.Filename, "mime_type": m.MimeType, "size": m.Size, "seconds": m.Seconds}
+	if err != nil {
+		h.logWarn("MEDIA_DB", "A recording couldn't be made from text: "+err.Error(), map[string]interface{}{"id": m.ID})
+		set = map[string]interface{}{"status": models.MediaFailed, "error": err.Error()}
+	}
+	h.DB.Model(&models.MediaFile{}).Where("id = ?", m.ID).Updates(set)
+}
+
+// StopMakingRecordings marks recordings the API was making when it stopped.
+func (h *Handler) StopMakingRecordings() {
+	h.DB.Model(&models.MediaFile{}).Where("status = ?", models.MediaMaking).
+		Updates(map[string]interface{}{"status": models.MediaFailed, "error": "It was interrupted. Edit and save it to make it again"})
+}
+
+// UpdateMediaFile: PUT /audio-library/:id: its name and note, and for one
+// made from text what it says, which makes it again in the same place.
+func (h *Handler) UpdateMediaFile(c *fiber.Ctx) error {
+	_, m, resp := h.mediaFile(c)
+	if m == nil {
+		return resp
+	}
+	var in spokenInput
+	if err := c.BodyParser(&in); err != nil {
+		return badRequest(c, "Invalid input")
+	}
+	making := m.Status == models.MediaMaking
+	if making && in.Text != nil {
+		return badRequest(c, "This recording is still being made")
+	}
+	again, err := h.applySpoken(m, in)
+	if err != nil {
+		return badRequest(c, err.Error())
+	}
+	cols := []string{"name", "description", "text", "voice_id", "profile_id", "speed"}
+	if again && !making {
+		m.Status, m.Error = models.MediaMaking, ""
+		cols = append(cols, "status", "error")
+	}
+	if err := h.DB.Model(m).Select(cols).Updates(m).Error; err != nil {
 		h.logError("MEDIA_DB", "UpdateMediaFile: Failed to update record", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update record"})
 	}
-
-	return c.JSON(fiber.Map{"message": "Updated successfully", "data": mediaFile})
+	if again && !making {
+		go h.makeSpoken(*m)
+	}
+	return c.JSON(fiber.Map{"message": "Updated successfully", "data": m})
 }
 
-// DeleteMediaFile removes a media file
+// DeleteMediaFile: DELETE /audio-library/:id. One that's played somewhere
+// stays until that's changed.
 func (h *Handler) DeleteMediaFile(c *fiber.Ctx) error {
-	tenantID := middleware.GetScopedTenantID(c)
-	if tenantID == 0 {
-		h.logWarn("MEDIA_DB", "DeleteMediaFile: Tenant context required", h.reqFields(c, nil))
-		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Tenant context required"})
+	owner, m, resp := h.mediaFile(c)
+	if m == nil {
+		return resp
 	}
-
-	id, _ := strconv.Atoi(c.Params("id"))
-	var mediaFile models.MediaFile
-
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&mediaFile).Error; err != nil {
-		h.logWarn("MEDIA_DB", "DeleteMediaFile: File not found", h.reqFields(c, nil))
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "File not found"})
+	if m.Path != "" {
+		uses := models.SoundUses(h.DB, m.PlaybackPath)
+		if rel, ok := strings.CutPrefix(m.Path, fmt.Sprintf("tenants/%d/", owner)); ok {
+			uses = append(uses, models.SoundUses(h.DB, models.AudioRefCustom+rel)...)
+		}
+		if by := models.UsedBy(uses); by != "" {
+			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": fmt.Sprintf("%s is played by %s. Choose another recording there first", m.Name, by)})
+		}
 	}
-
-	if err := h.DB.Delete(&mediaFile).Error; err != nil {
+	if err := h.DB.Delete(m).Error; err != nil {
 		h.logError("MEDIA_DB", "DeleteMediaFile: Failed to delete database record", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete database record"})
 	}
@@ -308,40 +395,32 @@ func (h *Handler) DeleteMediaFile(c *fiber.Ctx) error {
 	// Remove the file unless another row still uses it (older uploads could
 	// share a name). A file already gone is fine.
 	var others int64
-	h.DB.Model(&models.MediaFile{}).Where("tenant_id = ? AND path = ?", tenantID, mediaFile.Path).Count(&others)
-	if fullPath, ok := tenantMediaPath(tenantID, mediaFile.Path); ok && others == 0 {
+	h.DB.Model(&models.MediaFile{}).Where("tenant_id = ? AND path = ?", owner, m.Path).Count(&others)
+	if fullPath, ok := mediaPath(owner, m.Path); ok && others == 0 {
 		if err := os.Remove(fullPath); err != nil && !os.IsNotExist(err) {
 			h.logWarn("MEDIA_DB", "DeleteMediaFile: Failed to delete file", h.reqFields(c, map[string]interface{}{"path": fullPath, "error": err.Error()}))
 		}
 	}
-
 	return c.JSON(fiber.Map{"message": "File deleted successfully"})
 }
 
-// StreamMediaFile serves an audio file for playback
+// StreamMediaFile serves a recording for playback: the owner's, or for a
+// tenant a shared one.
 func (h *Handler) StreamMediaFile(c *fiber.Ctx) error {
-	// Try scoped tenant ID first (set by RequireTenant middleware)
-	tenantID := middleware.GetScopedTenantID(c)
-	if tenantID == 0 {
-		// Fallback to direct tenant ID from JWT claims
-		tenantID = middleware.GetTenantID(c)
+	owner, ok := audioOwner(c)
+	if !ok {
+		return noTenant(c)
 	}
-	if tenantID == 0 {
-		h.logWarn("MEDIA_DB", "StreamMediaFile: Tenant context required", h.reqFields(c, nil))
-		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Tenant context required"})
-	}
-
 	id, _ := strconv.Atoi(c.Params("id"))
 	var mediaFile models.MediaFile
-
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&mediaFile).Error; err != nil {
+	if err := h.DB.Where("id = ? AND tenant_id IN ?", id, []uint{owner, 0}).First(&mediaFile).Error; err != nil {
 		h.logWarn("MEDIA_DB", "StreamMediaFile: File not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "File not found"})
 	}
 
-	fullPath, ok := tenantMediaPath(tenantID, mediaFile.Path)
+	fullPath, ok := mediaPath(mediaFile.TenantID, mediaFile.Path)
 	if !ok {
-		h.logWarn("MEDIA_DB", "StreamMediaFile: Path outside tenant media", h.reqFields(c, nil))
+		h.logWarn("MEDIA_DB", "StreamMediaFile: Path outside its folder", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "File not found on disk"})
 	}
 	if st, err := os.Stat(fullPath); err != nil || st.IsDir() {
@@ -364,29 +443,23 @@ func (h *Handler) StreamMediaFile(c *fiber.Ctx) error {
 	return nil
 }
 
-// mediaStorageRoot is FreeSWITCH's sounds directory; library files live
-// under tenants/<id>/media/<type>/ inside it, so FreeSWITCH can play them.
-const mediaStorageRoot = models.MediaStorageRoot
-
-// validMediaType reports whether t is one of the library types, which are
-// also the folder names files are stored under.
-func validMediaType(t string) bool {
-	switch models.MediaType(t) {
-	case models.MediaTypeGreeting, models.MediaTypeRecording, models.MediaTypeMusic,
-		models.MediaTypeQueue, models.MediaTypeCustom:
-		return true
-	}
-	return false
-}
-
-// tenantMediaPath resolves a library file's stored relative path to an
-// absolute one, only when it stays inside the tenant's own media folder.
-func tenantMediaPath(tenantID uint, rel string) (string, bool) {
+// mediaPath resolves a recording's stored relative path to an absolute one,
+// only when it stays inside the owner's own folders: media, and greetings
+// for those made on the old AI Greetings page.
+func mediaPath(owner uint, rel string) (string, bool) {
 	if rel == "" || filepath.IsAbs(rel) {
 		return "", false
 	}
-	root := filepath.Join(mediaStorageRoot, fmt.Sprintf("tenants/%d/media", tenantID))
-	return fileUnder(root, filepath.Join(mediaStorageRoot, rel))
+	dirs := []string{models.SharedMediaDir}
+	if owner != 0 {
+		dirs = []string{fmt.Sprintf("tenants/%d/media", owner), fmt.Sprintf("tenants/%d/greetings", owner)}
+	}
+	for _, d := range dirs {
+		if p, ok := fileUnder(filepath.Join(models.MediaStorageRoot, d), filepath.Join(models.MediaStorageRoot, rel)); ok {
+			return p, true
+		}
+	}
+	return "", false
 }
 
 // audioContentType is the Content-Type for an audio file, by extension.

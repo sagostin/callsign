@@ -198,9 +198,9 @@ The operator's view across every tenant and the FreeSWITCH infrastructure.
 
 ### Devices, media, security and settings
 
-| Provisioning templates | System sounds |
+| Provisioning templates | Audio: system prompts |
 |---|---|
-| ![Provisioning templates](screenshots/system-provisioning-templates.png) | ![System sounds](screenshots/system-sounds.png) |
+| ![Provisioning templates](screenshots/system-provisioning-templates.png) | ![Audio, system prompts](screenshots/system-sounds.png) |
 
 | Security (fail2ban and banned IPs) | Global settings |
 |---|---|
