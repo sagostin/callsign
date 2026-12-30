@@ -7,12 +7,12 @@
       <label>Caller's name<input v-model="f.name" class="ch-input"></label>
       <label>They called
         <select v-model="f.called" class="ch-input">
-          <option value="">This extension's number</option>
+          <option value="">{{ mine ? 'Your' : "This extension's" }} extension</option>
           <option v-for="n in numbers" :key="n" :value="n">{{ n }}</option>
         </select>
       </label>
       <label>When<input v-model="f.at" type="datetime-local" class="ch-input" title="Now, if empty"></label>
-      <label>The phones here
+      <label>{{ mine ? 'Your phones' : 'The phones here' }}
         <select v-model="f.goes" class="ch-input">
           <option value="answered">are answered</option>
           <option value="no_answer">aren't answered</option>
@@ -49,19 +49,20 @@
 <script setup>
 import { onMounted, reactive, ref, computed, watch } from 'vue'
 import { Check, X } from 'lucide-vue-next'
-import { extensionsAPI, numbersAPI } from '@/services/api'
 import { EVENTS, useCallHandlingText } from '@/services/callHandling'
 import './calls.css'
 
 const props = defineProps({
-  extensionId: { type: [Number, String], required: true },
+  api: { type: Object, required: true }, // extensionsAPI or portalCallHandlingAPI
+  ownerId: { type: [Number, String], required: true },
+  mine: { type: Boolean, default: false },
   rowTitle: { type: Function, required: true },
   list: { type: Object, default: null }, // the list shown: a result for an older one is cleared
 })
 const { stepText } = useCallHandlingText()
 const f = reactive({ caller: '', name: '', called: '', at: '', goes: 'no_answer' })
 const numbers = ref([])
-onMounted(() => numbersAPI.list().then((r) => { numbers.value = (r.data || []).map((n) => n.destination_number) }).catch(() => {}))
+onMounted(() => props.api.getCallChoices().then((r) => { numbers.value = r.data.numbers }).catch(() => {}))
 
 const titleOf = (key) => EVENTS.find((e) => e.key === key)?.title || key
 const result = ref(null)
@@ -74,7 +75,7 @@ async function run() {
   busy.value = true
   error.value = ''
   try {
-    result.value = (await extensionsAPI.tryCallHandling(props.extensionId, { ...f })).data
+    result.value = (await props.api.tryCallHandling(props.ownerId, { ...f })).data
   } catch (e) {
     result.value = null
     error.value = e.data?.error || e.message || "Couldn't try the call"

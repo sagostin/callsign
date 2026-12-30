@@ -37,7 +37,7 @@
               <button type="button" class="ch-icon" :disabled="busy" :aria-label="`Delete ${row.rule.name}`" @click="remove(row.rule)"><Trash2 /></button>
             </template>
             <button v-else-if="row.change" type="button" class="ch-link" @click="row.change()">Change</button>
-            <router-link v-else-if="row.from === 'profile'" class="ch-link" to="/admin/extension-profiles">Profile</router-link>
+            <router-link v-else-if="row.from === 'profile' && !mine" class="ch-link" to="/admin/extension-profiles">Profile</router-link>
           </div>
         </li>
         <li v-if="!shown(e.key).length" class="none">{{ profile ? 'Nothing here: the extension or the tenant decides.' : 'Loading…' }}</li>
@@ -45,9 +45,9 @@
       <button v-if="hidden(e.key)" type="button" class="ch-link more" @click="open[e.key] = true">{{ hidden(e.key) }} more, only if the rows above can't take the call</button>
     </section>
 
-    <RuleDialog v-if="editing" :rule="editing.rule" :when="editing.when" :profile="profile" :saver="saveRule" @close="editing = null" />
-    <RingingDialog v-if="ringing" :ext="ext" :settings="settings" :saver="saveFields" @close="ringing = false" />
-    <OtherwiseDialog v-if="otherwise" :event="otherwise" :ext="ext" :settings="settings" :saver="saveFields" @close="otherwise = null" />
+    <RuleDialog v-if="editing" :rule="editing.rule" :when="editing.when" :profile="profile" :mine="mine" :choices-from="api.getCallChoices" :saver="saveRule" @close="editing = null" />
+    <RingingDialog v-if="ringing" :ext="ext" :saver="saveFields" @close="ringing = false" />
+    <OtherwiseDialog v-if="otherwise" :event="otherwise" :ext="ext" :saver="saveFields" @close="otherwise = null" />
   </div>
 </template>
 
@@ -67,7 +67,7 @@ const props = defineProps({
   api: { type: Object, required: true }, // extensionsAPI or extensionProfilesAPI
   ownerId: { type: [Number, String], required: true },
   profile: { type: Boolean, default: false },
-  settings: { type: Array, default: () => [] }, // an extension's inherited settings
+  mine: { type: Boolean, default: false }, // the user's own, in the portal
 })
 const emit = defineEmits(['changed'])
 const toast = inject('toast', null)
@@ -75,7 +75,7 @@ const { stepsText, summary } = useCallHandlingText()
 
 const owner = computed(() => (props.profile ? 'profile' : 'extension'))
 const list = ref(null) // GET call-handling, for an extension
-const ext = ref(null)
+const ext = ref(null) // its settings that make rows
 const rules = ref([])
 const loadError = ref('')
 const busy = ref(false)
@@ -95,11 +95,11 @@ async function load() {
       const res = await props.api.listCallRules(props.ownerId)
       if (mine === latest) rules.value = res.data || []
     } else {
-      const [l, e] = await Promise.all([props.api.getCallHandling(props.ownerId), props.api.get(props.ownerId)])
+      const { data } = await props.api.getCallHandling(props.ownerId)
       if (mine !== latest) return
-      list.value = l.data
-      rules.value = l.data.rules || []
-      ext.value = e.data?.data || e.data
+      list.value = data
+      rules.value = data.rules || []
+      ext.value = data.settings
       Object.assign(fwd, { on: !!ext.value.forward_all_enabled, to: ext.value.forward_all_destination || '' })
     }
     loadError.value = ''
@@ -120,6 +120,7 @@ function rowsOf(when) {
   // The last setting is where the extension's own choice goes.
   const last = added.at(-1)
   if (last && when === 'any_call') {
+    if (ext.value.call_timeout && last.source === 'default') Object.assign(last, { from: owner.value, source: 'ring_time' })
     for (const r of rows) if (r.source === 'follow_me' || r === last) r.change = () => { ringing.value = true }
   } else if (last && when !== 'dnd') {
     const mine = rows.find((r) => r.source === 'forward' || r.source === 'no_answer_action')
@@ -140,11 +141,12 @@ const shown = (when) => table.value[when].filter((r) => open[when] || !folded(r)
 const hidden = (when) => (open[when] ? 0 : table.value[when].filter(folded).length)
 
 const ringsPlainly = (row) => !props.profile && ringTime.value && row.steps?.length === 1 && row.steps[0].do === 'ring' && !row.steps[0].timeout
-const SOURCES = { forward_all: 'Forward everything', follow_me: 'Follow me', forward: "This extension's setting", no_answer_action: "This extension's setting" }
+const own = props.mine ? 'Your setting' : "This extension's setting"
+const SOURCES = { forward_all: 'Forward everything', follow_me: 'Follow me', forward: own, no_answer_action: own, ring_time: own }
 function rowTitle(row) {
-  if (row.source === 'rule') return row.from === 'profile' && !props.profile ? `${row.name} · from its profile` : row.name
+  if (row.source === 'rule') return row.from === 'profile' && !props.profile ? `${row.name} · from ${props.mine ? 'your administrator' : 'its profile'}` : row.name
   if (SOURCES[row.source]) return SOURCES[row.source]
-  return row.from === 'tenant' ? "The tenant's default" : 'Built in'
+  return row.from === 'tenant' ? (props.mine ? 'The company default' : "The tenant's default") : (props.mine ? 'Standard' : 'Built in')
 }
 
 // The line under a row. A name that only repeats the steps is left out.

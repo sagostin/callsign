@@ -11,7 +11,7 @@
 // for it, and refresh() fetches it again.
 
 import { reactive } from 'vue'
-import { destinationsAPI } from './api'
+import { destinationsAPI, extensionPortalAPI } from './api'
 import { getTenantId } from './tenantContext'
 
 const state = reactive({
@@ -25,6 +25,9 @@ const state = reactive({
 let inflight = null
 let inflightKey = null
 
+// Portal users have a list of their own: what they could dial.
+const inPortal = () => !/^\/(t\/|admin|system)/.test(window.location.pathname)
+
 const pageKey = () => `${getTenantId() || ''}|${window.location.pathname}`
 
 const asList = (data) => (Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [])
@@ -37,7 +40,7 @@ export function loadDestinations(force = false) {
   }
   state.loading = true
   inflightKey = key
-  const p = destinationsAPI.list()
+  const p = (inPortal() ? extensionPortalAPI.getDestinations() : destinationsAPI.list())
     .then((res) => {
       if (inflightKey !== key) return state.types // a newer load replaced this one
       state.types = asList(res.data).map((t) => ({ ...t, options: Array.isArray(t.options) ? t.options : [] }))

@@ -14,7 +14,7 @@
     </select>
     <div v-else-if="cond.type === 'called_number'" class="checks">
       <label v-for="n in calledChoices" :key="n" class="ch-check"><input type="checkbox" :checked="called.includes(n)" @change="toggleCalled(n)"> {{ n }}</label>
-      <span v-if="!calledChoices.length" class="ch-hint">This tenant has no phone numbers.</span>
+      <span v-if="!calledChoices.length" class="ch-hint">There are no phone numbers yet.</span>
     </div>
     <div v-else-if="cond.type === 'day_of_week' && days" class="days" role="group" aria-label="Days">
       <button v-for="d in DAY_CHOICES" :key="d.value" type="button" :class="{ on: days.includes(d.value) }" :aria-pressed="days.includes(d.value)" @click="toggleDay(d.value)">{{ d.label }}</button>
@@ -40,7 +40,7 @@ import { X } from 'lucide-vue-next'
 import { CONDITIONS, DAY_CHOICES, conditionType, daysOf } from '@/services/callHandling'
 
 const cond = defineModel({ type: Object, required: true })
-const props = defineProps({ choices: { type: Object, required: true } }) // { timeConditions, numberLists, holidays, numbers }
+const props = defineProps({ choices: { type: Object, required: true } }) // GET call-handling/choices
 const emit = defineEmits(['remove'])
 
 function setType(type) {
@@ -50,9 +50,9 @@ function setType(type) {
 }
 const many = computed(() => ['in', 'not_in'].includes(cond.value.op))
 const picks = computed(() => ({
-  time_condition: { items: props.choices.timeConditions, label: 'Pick a time condition…', none: 'No time conditions yet' },
-  number_list: { items: props.choices.numberLists, label: 'Pick a number list…', none: 'No number lists yet' },
-  holiday_list: { items: props.choices.holidays, label: 'Pick a holiday list…', none: 'No holiday lists yet' },
+  time_condition: { items: props.choices.time_conditions, label: 'Pick a time condition…', none: 'No time conditions yet' },
+  number_list: { items: props.choices.number_lists, label: 'Pick a number list…', none: 'No number lists yet' },
+  holiday_list: { items: props.choices.holiday_lists, label: 'Pick a holiday list…', none: 'No holiday lists yet' },
 })[cond.value.type])
 
 const called = computed(() => (Array.isArray(cond.value.value) ? cond.value.value : String(cond.value.value || '').split(',')).map((x) => String(x).trim()).filter(Boolean))

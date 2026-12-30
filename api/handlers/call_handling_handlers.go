@@ -57,20 +57,79 @@ func (h *Handler) GetCallHandling(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't load the call handling"})
 	}
 	return c.JSON(fiber.Map{"data": fiber.Map{
-		"do_not_disturb": ext.DoNotDisturb,
-		"ring_timeout":   models.RingTimeout(h.DB, ext),
-		"rows":           out,
-		"rules":          h.viewCallRules(rules),
+		"settings":     h.callHandlingSettings(ext),
+		"ring_timeout": models.RingTimeout(h.DB, ext),
+		"rows":         out,
+		"rules":        h.viewCallRules(rules),
 	}})
 }
 
+// callHandlingExtension is the extension a request is about: the portal's
+// own (PortalCallHandling), else the one in the path.
 func (h *Handler) callHandlingExtension(c *fiber.Ctx) *models.Extension {
+	if ext, ok := c.Locals(ownExtension).(*models.Extension); ok {
+		return ext
+	}
 	extID, _ := strconv.Atoi(c.Params("ext"))
 	var ext models.Extension
 	if h.DB.Where("id = ? AND tenant_id = ?", extID, middleware.GetTenantID(c)).First(&ext).Error != nil {
 		return nil
 	}
 	return &ext
+}
+
+// callHandlingSettings are the settings that make rows of their own, as they
+// are saved, and what an extension without its own would have (inherited).
+func (h *Handler) callHandlingSettings(ext *models.Extension) fiber.Map {
+	bare := *ext
+	bare.CallTimeout = nil
+	for _, ev := range []models.RuleEvent{models.RuleOnPhone, models.RuleNoAnswer, models.RuleUnavailable} {
+		bare.SetForward(ev, nil)
+	}
+	return fiber.Map{
+		"do_not_disturb":                          ext.DoNotDisturb,
+		"call_timeout":                            ext.CallTimeout,
+		"forward_all_enabled":                     ext.ForwardAllEnabled,
+		"forward_all_destination":                 ext.ForwardAllDestination,
+		"forward_busy_enabled":                    ext.ForwardBusyEnabled,
+		"forward_busy_destination":                ext.ForwardBusyDestination,
+		"forward_no_answer_enabled":               ext.ForwardNoAnswerEnabled,
+		"forward_no_answer_destination":           ext.ForwardNoAnswerDestination,
+		"forward_user_not_registered_enabled":     ext.ForwardUserNotRegisteredEnabled,
+		"forward_user_not_registered_destination": ext.ForwardUserNotRegisteredDestination,
+		"no_answer_action":                        ext.NoAnswerAction,
+		"no_answer_forward_to":                    ext.NoAnswerForwardTo,
+		"follow_me_enabled":                       ext.FollowMeEnabled,
+		"follow_me_destinations":                  ext.FollowMeList(),
+		"inherited": fiber.Map{
+			"ring_timeout":           models.RingTimeout(h.DB, &bare),
+			"forward_busy":           models.EffectiveForward(h.DB, &bare, models.RuleOnPhone),
+			"forward_no_answer":      models.EffectiveForward(h.DB, &bare, models.RuleNoAnswer),
+			"forward_not_registered": models.EffectiveForward(h.DB, &bare, models.RuleUnavailable),
+		},
+	}
+}
+
+// GetCallHandlingChoices lists what a rule's conditions can name.
+func (h *Handler) GetCallHandlingChoices(c *fiber.Ctx) error {
+	tenantID := middleware.GetTenantID(c)
+	type choice struct {
+		ID   uint   `json:"id"`
+		Name string `json:"name"`
+	}
+	named := func(model interface{}, q string, args ...interface{}) []choice {
+		out := []choice{}
+		h.DB.Model(model).Select("id, name").Where("tenant_id = ?", tenantID).Where(q, args...).Order("name, id").Scan(&out)
+		return out
+	}
+	numbers := []string{}
+	h.DB.Model(&models.Destination{}).Where("tenant_id = ? AND enabled = ?", tenantID, true).Order("destination_number").Pluck("destination_number", &numbers)
+	return c.JSON(fiber.Map{"data": fiber.Map{
+		"time_conditions": named(&models.TimeCondition{}, "enabled = ?", true),
+		"number_lists":    named(&models.NumberList{}, "1 = 1"),
+		"holiday_lists":   named(&models.HolidayList{}, "enabled = ?", true),
+		"numbers":         numbers,
+	}})
 }
 
 // TryCallHandling follows a made-up call through an extension's call
@@ -204,11 +263,13 @@ func (h *Handler) createCallRule(rule *models.CallHandlingRule, owner string, id
 
 // ListCallHandlingRules lists call handling rules for an extension
 func (h *Handler) ListCallHandlingRules(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	extID, _ := strconv.Atoi(c.Params("ext"))
+	ext := h.callHandlingExtension(c)
+	if ext == nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
+	}
 
 	var rules []models.CallHandlingRule
-	if err := h.DB.Where("extension_id = ? AND tenant_id = ?", extID, tenantID).
+	if err := h.DB.Where("extension_id = ? AND tenant_id = ?", ext.ID, ext.TenantID).
 		Order("priority ASC, id ASC").
 		Find(&rules).Error; err != nil {
 		h.logError("CALL", "ListCallHandlingRules: Failed to load call handling rules", h.reqFields(c, nil))
@@ -220,22 +281,17 @@ func (h *Handler) ListCallHandlingRules(c *fiber.Ctx) error {
 
 // CreateCallHandlingRule creates a new call handling rule for an extension
 func (h *Handler) CreateCallHandlingRule(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	extID, _ := strconv.Atoi(c.Params("ext"))
-
-	// Verify extension belongs to tenant
-	var ext models.Extension
-	if err := h.DB.Where("id = ? AND tenant_id = ?", extID, tenantID).First(&ext).Error; err != nil {
+	ext := h.callHandlingExtension(c)
+	if ext == nil {
 		h.logWarn("CALL", "CreateCallHandlingRule: Extension not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
 	}
 
-	id := uint(extID)
-	rule := models.CallHandlingRule{TenantID: tenantID, ExtensionID: &id, Enabled: true}
+	rule := models.CallHandlingRule{TenantID: ext.TenantID, ExtensionID: &ext.ID, Enabled: true}
 	if err := h.readCallRule(c, &rule); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
-	if err := h.createCallRule(&rule, "extension_id", id); err != nil {
+	if err := h.createCallRule(&rule, "extension_id", ext.ID); err != nil {
 		h.logError("CALL", "CreateCallHandlingRule: Failed to create call handling rule", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create call handling rule"})
 	}
@@ -245,11 +301,14 @@ func (h *Handler) CreateCallHandlingRule(c *fiber.Ctx) error {
 
 // UpdateCallHandlingRule updates a call handling rule
 func (h *Handler) UpdateCallHandlingRule(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
+	ext := h.callHandlingExtension(c)
+	if ext == nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
+	}
 	ruleID, _ := strconv.Atoi(c.Params("ruleId"))
 
 	var rule models.CallHandlingRule
-	if err := h.DB.Where("id = ? AND tenant_id = ?", ruleID, tenantID).First(&rule).Error; err != nil {
+	if err := h.DB.Where("id = ? AND extension_id = ? AND tenant_id = ?", ruleID, ext.ID, ext.TenantID).First(&rule).Error; err != nil {
 		h.logWarn("CALL", "UpdateCallHandlingRule: Call handling rule not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Call handling rule not found"})
 	}
@@ -268,10 +327,13 @@ func (h *Handler) UpdateCallHandlingRule(c *fiber.Ctx) error {
 
 // DeleteCallHandlingRule deletes a call handling rule
 func (h *Handler) DeleteCallHandlingRule(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
+	ext := h.callHandlingExtension(c)
+	if ext == nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
+	}
 	ruleID, _ := strconv.Atoi(c.Params("ruleId"))
 
-	if err := h.DB.Where("id = ? AND tenant_id = ?", ruleID, tenantID).
+	if err := h.DB.Where("id = ? AND extension_id = ? AND tenant_id = ?", ruleID, ext.ID, ext.TenantID).
 		Delete(&models.CallHandlingRule{}).Error; err != nil {
 		h.logError("CALL", "DeleteCallHandlingRule: Failed to delete call handling rule", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete call handling rule"})
@@ -282,8 +344,10 @@ func (h *Handler) DeleteCallHandlingRule(c *fiber.Ctx) error {
 
 // ReorderCallHandlingRules updates priorities for drag-drop reordering
 func (h *Handler) ReorderCallHandlingRules(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	extID, _ := strconv.Atoi(c.Params("ext"))
+	ext := h.callHandlingExtension(c)
+	if ext == nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
+	}
 
 	var input struct {
 		RuleIDs []uint `json:"rule_ids"` // Ordered list of rule IDs
@@ -295,7 +359,7 @@ func (h *Handler) ReorderCallHandlingRules(c *fiber.Ctx) error {
 	// Update priorities in order
 	for i, ruleID := range input.RuleIDs {
 		h.DB.Model(&models.CallHandlingRule{}).
-			Where("id = ? AND extension_id = ? AND tenant_id = ?", ruleID, extID, tenantID).
+			Where("id = ? AND extension_id = ? AND tenant_id = ?", ruleID, ext.ID, ext.TenantID).
 			Update("priority", (i+1)*10)
 	}
 
@@ -349,9 +413,10 @@ func (h *Handler) CreateProfileCallHandlingRule(c *fiber.Ctx) error {
 func (h *Handler) UpdateProfileCallHandlingRule(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 	ruleID, _ := strconv.Atoi(c.Params("ruleId"))
+	profileID, _ := strconv.Atoi(c.Params("id"))
 
 	var rule models.CallHandlingRule
-	if err := h.DB.Where("id = ? AND tenant_id = ?", ruleID, tenantID).First(&rule).Error; err != nil {
+	if err := h.DB.Where("id = ? AND profile_id = ? AND tenant_id = ?", ruleID, profileID, tenantID).First(&rule).Error; err != nil {
 		h.logWarn("CALL", "UpdateProfileCallHandlingRule: Call handling rule not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Call handling rule not found"})
 	}
@@ -372,8 +437,9 @@ func (h *Handler) UpdateProfileCallHandlingRule(c *fiber.Ctx) error {
 func (h *Handler) DeleteProfileCallHandlingRule(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 	ruleID, _ := strconv.Atoi(c.Params("ruleId"))
+	profileID, _ := strconv.Atoi(c.Params("id"))
 
-	if err := h.DB.Where("id = ? AND tenant_id = ?", ruleID, tenantID).
+	if err := h.DB.Where("id = ? AND profile_id = ? AND tenant_id = ?", ruleID, profileID, tenantID).
 		Delete(&models.CallHandlingRule{}).Error; err != nil {
 		h.logError("CALL", "DeleteProfileCallHandlingRule: Failed to delete call handling rule", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete call handling rule"})

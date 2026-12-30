@@ -7,7 +7,7 @@
     </label>
     <section>
       <label class="ch-check"><input v-model="on" type="checkbox"> <strong>Ring other numbers as well</strong> (follow me)</label>
-      <p class="ch-hint">Same delay: they ring together. Rising delays: one after another. <strong>*21</strong> turns this on and off. Outside numbers need this extension's permission to call them.</p>
+      <p class="ch-hint">Same delay: they ring together. Rising delays: one after another. <strong>*21</strong> turns this on and off. An outside number is only called if this extension may call it.</p>
       <NumberRows v-if="on" v-model="rows" />
     </section>
   </CallDialog>
@@ -22,12 +22,11 @@ import { numberRows, numbersToSend } from '@/services/callHandling'
 
 const props = defineProps({
   ext: { type: Object, required: true },
-  settings: { type: Array, required: true },
   saver: { type: Function, required: true },
 })
 const emit = defineEmits(['close'])
 const e = props.ext
-const inherited = computed(() => props.settings.find((s) => s.key === 'ring_timeout')?.inherited)
+const inherited = computed(() => props.ext.inherited.ring_timeout)
 const time = ref(e.call_timeout || '')
 const on = ref(!!e.follow_me_enabled)
 const saved = e.follow_me_destinations?.length ? e.follow_me_destinations : e.follow_me_destination ? [{ number: e.follow_me_destination }] : []

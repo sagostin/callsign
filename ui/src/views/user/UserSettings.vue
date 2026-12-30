@@ -15,6 +15,8 @@
           :key="section.id" 
           class="nav-btn"
           :class="{ active: activeSection === section.id }"
+          :aria-label="section.label"
+          :title="section.label"
           @click="activeSection = section.id"
         >
           <component :is="section.icon" class="nav-icon" />
@@ -80,6 +82,10 @@
               <input :value="profile.extension" class="input-field" disabled>
               <span class="input-hint">Contact your administrator to change your extension.</span>
             </div>
+            <div class="form-group full-width">
+              <label for="caller-id-name">Name shown to people you call</label>
+              <input id="caller-id-name" v-model="profile.callerIdName" class="input-field">
+            </div>
           </div>
 
           <div class="section-actions">
@@ -90,165 +96,9 @@
         <!-- CALL HANDLING SECTION -->
         <div v-else-if="activeSection === 'call-handling'" class="section">
           <h3>Call Handling</h3>
-
-          <div class="setting-card">
-            <div class="setting-header">
-              <div class="setting-info">
-                <span class="setting-title">Ring Strategy</span>
-                <span class="setting-desc">Choose how incoming calls ring your devices</span>
-              </div>
-            </div>
-            <div class="setting-body">
-              <div class="ring-strategies">
-                <label class="strategy-option" :class="{ active: callHandling.strategy === 'simultaneous' }">
-                  <input type="radio" v-model="callHandling.strategy" value="simultaneous">
-                  <div class="strategy-icon">
-                    <PhoneCallIcon class="icon" />
-                  </div>
-                  <div class="strategy-info">
-                    <strong>Ring All Simultaneously</strong>
-                    <span>All enabled devices ring at the same time</span>
-                  </div>
-                </label>
-                
-                <label class="strategy-option" :class="{ active: callHandling.strategy === 'sequential' }">
-                  <input type="radio" v-model="callHandling.strategy" value="sequential">
-                  <div class="strategy-icon">
-                    <ListOrderedIcon class="icon" />
-                  </div>
-                  <div class="strategy-info">
-                    <strong>Ring in Order</strong>
-                    <span>Ring devices one at a time in the order below</span>
-                  </div>
-                </label>
-              </div>
-            </div>
-          </div>
-
-          <div class="setting-card">
-            <div class="setting-header">
-              <div class="setting-info">
-                <span class="setting-title">My Devices</span>
-                <span class="setting-desc">Manage devices and ring order</span>
-              </div>
-            </div>
-            <div class="setting-body">
-               <div class="device-ring-list">
-                <div 
-                  class="ring-device-item" 
-                  v-for="(device, index) in callHandling.devices" 
-                  :key="device.id"
-                  draggable="true"
-                  @dragstart="dragStart(index)"
-                  @dragover.prevent
-                  @drop="drop(index)"
-                  :class="{ disabled: !device.enabled, dragging: dragIndex === index }"
-                >
-                  <div class="drag-handle">
-                    <GripVerticalIcon class="icon-sm" />
-                  </div>
-                  <div class="device-order">{{ index + 1 }}</div>
-                  <div class="device-icon-box" :class="device.type">
-                    <MonitorIcon v-if="device.type === 'softphone'" class="icon-sm" />
-                    <PhoneIcon v-else-if="device.type === 'desk'" class="icon-sm" />
-                    <SmartphoneIcon v-else-if="device.type === 'mobile'" class="icon-sm" />
-                    <HeadphonesIcon v-else class="icon-sm" />
-                  </div>
-                  <div class="device-info">
-                    <span class="device-name">{{ device.name }}</span>
-                    <span class="device-details">{{ device.details }}</span>
-                  </div>
-                  <div class="ring-duration" v-if="callHandling.strategy === 'sequential' && device.enabled">
-                    <select v-model="device.ringTime" class="input-field small">
-                      <option value="10">10s</option>
-                      <option value="15">15s</option>
-                      <option value="20">20s</option>
-                      <option value="30">30s</option>
-                    </select>
-                  </div>
-                  <label class="toggle">
-                    <input type="checkbox" v-model="device.enabled">
-                    <span class="toggle-slider"></span>
-                  </label>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="setting-card">
-            <div class="setting-header">
-              <div class="setting-info">
-                <span class="setting-title">No Answer Action</span>
-                <span class="setting-desc">What happens if you don't answer</span>
-              </div>
-            </div>
-            <div class="setting-body">
-              <div class="form-group">
-                <select v-model="callHandling.noAnswerAction" class="input-field">
-                  <option v-if="moduleOptionVisible('voicemail', callHandling.noAnswerAction)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Send to Voicemail') }}</option>
-                  <option value="forward">Forward to Number</option>
-                  <option value="hangup">Hang Up</option>
-                </select>
-              </div>
-              
-              <div class="form-group" v-if="callHandling.noAnswerAction === 'forward'" style="margin-top: 12px;">
-                <label>Forward To</label>
-                <input v-model="callHandling.forwardNumber" class="input-field" placeholder="(555) 555-1234">
-              </div>
-            </div>
-          </div>
-
-          <div class="setting-card">
-             <div class="setting-header">
-              <div class="setting-info">
-                <span class="setting-title">Other Preferences</span>
-              </div>
-            </div>
-            <div class="setting-body">
-              <div class="pref-row">
-                 <div class="pref-info">
-                    <div class="pref-label">Do Not Disturb</div>
-                    <div class="pref-desc">Send all calls directly to voicemail</div>
-                 </div>
-                 <label class="toggle">
-                    <input type="checkbox" v-model="phoneSettings.dndEnabled">
-                    <span class="toggle-slider"></span>
-                  </label>
-              </div>
-              <div class="divider"></div>
-               <div class="pref-row">
-                 <div class="pref-info">
-                    <div class="pref-label">Follow Me</div>
-                    <div class="pref-desc">Also ring other numbers, such as your mobile. Same delay rings together; rising delays ring one after another. Dial *21 to switch it on or off.</div>
-                 </div>
-                 <label class="toggle">
-                    <input type="checkbox" v-model="phoneSettings.followMe">
-                    <span class="toggle-slider"></span>
-                  </label>
-              </div>
-              <div class="fm-list">
-                <div class="fm-row fm-head" v-if="phoneSettings.followMeList.length">
-                  <span>Number</span><span>Start after (s)</span><span>Ring for (s)</span><span></span>
-                </div>
-                <div class="fm-row" v-for="(t, i) in phoneSettings.followMeList" :key="i">
-                  <input v-model="t.number" class="input-field" placeholder="Mobile or extension">
-                  <input type="number" min="0" max="300" v-model.number="t.delay" class="input-field">
-                  <input type="number" min="5" max="300" v-model.number="t.timeout" class="input-field">
-                  <button class="btn-link" @click="phoneSettings.followMeList.splice(i, 1)">Remove</button>
-                </div>
-                <button class="btn-link" v-if="phoneSettings.followMeList.length < 10" @click="phoneSettings.followMeList.push({ number: '', delay: 0, timeout: 30 })">+ Add number</button>
-              </div>
-              <div class="divider"></div>
-              <div class="form-group" style="margin-top: 12px;">
-                <label>Outbound Caller ID Name</label>
-                <input v-model="phoneSettings.callerIdName" class="input-field">
-              </div>
-            </div>
-          </div>
-
-          <div class="section-actions">
-            <button class="btn-primary" @click="saveCallHandling">Save Changes</button>
-          </div>
+          <p class="setting-desc ch-intro">What happens when someone calls you. Read each part from the top: the first row that's for the call takes it. If it runs out of steps, the part for how the call went is next.</p>
+          <CallHandling ref="handling" mine :api="portalCallHandlingAPI" owner-id="me" />
+          <TryCall class="try-call" mine :api="portalCallHandlingAPI" owner-id="me" :list="handling?.list" :row-title="(row) => handling?.rowTitle(row) || ''" />
         </div>
 
         <!-- VOICEMAIL SECTION -->
@@ -437,18 +287,14 @@
 </template>
 
 <script setup>
-import { moduleOptionVisible, moduleOptionLabel, defaultDestType } from '@/services/modules'
+import { moduleOptionVisible } from '@/services/modules'
 import { ref, computed, onMounted, inject } from 'vue'
-import { 
-  User as UserIcon, Phone as PhoneIcon, Voicemail as VoicemailIcon,
-  Bell as BellIcon, Shield as ShieldIcon, Camera as CameraIcon,
-  Mic as MicIcon, Upload as UploadIcon, Play as PlayIcon,
-  Monitor as MonitorIcon, Smartphone as SmartphoneIcon,
-  ListOrdered as ListOrderedIcon, GripVertical as GripVerticalIcon,
-  PhoneCall as PhoneCallIcon, Headphones as HeadphonesIcon,
-  Check as CheckIcon, X as XIcon
+import {
+  User as UserIcon, Phone as PhoneIcon, Voicemail as VoicemailIcon, Bell as BellIcon, Shield as ShieldIcon, Camera as CameraIcon, Play as PlayIcon
 } from 'lucide-vue-next'
-import { extensionPortalAPI, userGreetingsAPI } from '../../services/api'
+import { extensionPortalAPI, portalCallHandlingAPI, userGreetingsAPI } from '../../services/api'
+import CallHandling from '@/components/calls/CallHandling.vue'
+import TryCall from '@/components/calls/TryCall.vue'
 import SignedInSessions from '@/components/account/SignedInSessions.vue'
 import TwoStepSetup from '@/components/account/TwoStepSetup.vue'
 
@@ -476,6 +322,7 @@ const profile = ref({
   lastName: '',
   email: '',
   mobile: '',
+  callerIdName: '',
   extension: '',
   avatar: null,
   status: 'available'
@@ -487,30 +334,7 @@ const userInitials = computed(() => {
   return (f + l).toUpperCase() || '??'
 })
 
-const phoneSettings = ref({
-  dndEnabled: false,
-  followMe: false,
-  followMeList: [],
-  callerIdName: ''
-})
-
-// Call Handling
-const dragIndex = ref(null)
-const callHandling = ref({
-  strategy: 'simultaneous',
-  noAnswerAction: defaultDestType('voicemail', 'hangup'),
-  forwardNumber: '',
-  devices: []
-})
-
-const dragStart = (index) => { dragIndex.value = index }
-const drop = (index) => {
-  const items = callHandling.value.devices
-  const item = items.splice(dragIndex.value, 1)[0]
-  items.splice(index, 0, item)
-  dragIndex.value = null
-}
-
+const handling = ref(null)
 const userGreetings = ref([])
 
 const voicemailSettings = ref({
@@ -556,42 +380,12 @@ const loadSettings = async () => {
 
     // Call settings
     const cs = data.call_settings || {}
-    phoneSettings.value.dndEnabled = cs.do_not_disturb || false
-    phoneSettings.value.followMe = cs.follow_me_enabled || false
-    phoneSettings.value.followMeList = (cs.follow_me_destinations || []).map(t => ({ ...t, delay: t.delay || 0, timeout: t.timeout || 30 }))
-    phoneSettings.value.callerIdName = cs.outbound_caller_id_name || ''
-    callHandling.value.strategy = cs.ring_strategy || 'simultaneous'
-    callHandling.value.noAnswerAction = cs.no_answer_action || 'voicemail'
-    callHandling.value.forwardNumber = cs.no_answer_forward_to || ''
+    profile.value.callerIdName = cs.outbound_caller_id_name || ''
 
     // Voicemail
     voicemailSettings.value.emailEnabled = !!cs.voicemail_mail_to
   } catch (err) {
     console.error('Failed to load settings:', err)
-  }
-
-  // Load devices
-  try {
-    const devRes = await extensionPortalAPI.getDevices()
-    const devs = devRes.data || []
-    callHandling.value.devices = devs.map((d, i) => ({
-      id: d.registration_id || d.device_uuid || i,
-      type: d.device_type || 'softphone',
-      name: d.name || d.user_agent || 'Device',
-      details: d.user_agent || d.device_uuid || '',
-      enabled: true,
-      ringTime: '20'
-    }))
-    // Always include browser softphone if not present
-    if (!callHandling.value.devices.some(d => d.type === 'softphone' || d.type === 'webrtc')) {
-      callHandling.value.devices.unshift({
-        id: 'softphone', type: 'softphone', name: 'Web Softphone', details: 'Browser / Desktop App', enabled: true, ringTime: '20'
-      })
-    }
-  } catch {
-    callHandling.value.devices = [
-      { id: 'softphone', type: 'softphone', name: 'Web Softphone', details: 'Browser / Desktop App', enabled: true, ringTime: '20' }
-    ]
   }
 
   // Load user greetings to determine if a custom greeting exists
@@ -617,33 +411,11 @@ const saveProfile = async () => {
       first_name: profile.value.firstName,
       last_name: profile.value.lastName,
       email: profile.value.email,
-      outbound_caller_id_name: phoneSettings.value.callerIdName
+      outbound_caller_id_name: profile.value.callerIdName
     })
     toast?.success('Profile saved')
   } catch (err) {
     toast?.error(err.message || 'Failed to save profile')
-  } finally {
-    saving.value = false
-  }
-}
-
-const saveCallHandling = async () => {
-  saving.value = true
-  try {
-    await extensionPortalAPI.updateSettings({
-      do_not_disturb: phoneSettings.value.dndEnabled,
-      follow_me_enabled: phoneSettings.value.followMe,
-      follow_me_destinations: phoneSettings.value.followMeList
-        .filter(t => String(t.number || '').trim())
-        .map(t => ({ number: String(t.number).trim(), delay: t.delay || 0, timeout: t.timeout || 30, ...(t.confirm !== undefined ? { confirm: t.confirm } : {}) })),
-      ring_strategy: callHandling.value.strategy,
-      no_answer_action: callHandling.value.noAnswerAction,
-      no_answer_forward_to: callHandling.value.forwardNumber,
-      outbound_caller_id_name: phoneSettings.value.callerIdName
-    })
-    toast?.success('Call handling settings saved')
-  } catch (err) {
-    toast?.error(err.response?.data?.error || err.message || 'Failed to save call handling')
   } finally {
     saving.value = false
   }
@@ -841,78 +613,13 @@ const playCurrentGreeting = async () => {
 .recording-controls { display: flex; gap: 12px; }
 
 /* Session List */
-.session-list { display: flex; flex-direction: column; gap: 12px; }
-.session-item { display: flex; align-items: center; gap: 12px; padding: 12px; background: var(--bg-app); border-radius: var(--radius-sm); }
-.session-icon { width: 24px; height: 24px; color: var(--text-muted); }
-.session-info { flex: 1; display: flex; flex-direction: column; }
-.session-name { font-weight: 600; font-size: 13px; }
-.session-meta { font-size: 11px; color: var(--text-muted); }
-.session-badge { font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 4px; }
-.session-badge.current { background: #dcfce7; color: #16a34a; }
-
 /* Buttons */
 .btn-primary { display: flex; align-items: center; gap: 6px; background-color: var(--primary-color); color: white; border: none; padding: 10px 20px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; }
 .btn-secondary { display: flex; align-items: center; gap: 6px; background: white; border: 1px solid var(--border-color); padding: 10px 16px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; font-size: 13px; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-weight: 600; cursor: pointer; font-size: 12px; }
-.btn-link.text-danger { color: #dc2626; }
 .btn-icon { width: 16px; height: 16px; }
 
 /* Call Handling */
-.ring-strategies { display: flex; gap: 16px; margin-bottom: 8px; }
-.strategy-option {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px;
-  border: 2px solid var(--border-color);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: all 0.15s;
-}
-.strategy-option:hover { border-color: var(--primary-color); }
-.strategy-option.active { border-color: var(--primary-color); background: var(--primary-light); }
-.strategy-option input { display: none; }
-.strategy-icon { width: 40px; height: 40px; border-radius: 10px; background: var(--bg-app); display: flex; align-items: center; justify-content: center; }
-.strategy-option.active .strategy-icon { background: var(--primary-color); color: white; }
-.strategy-info { display: flex; flex-direction: column; gap: 2px; }
-.strategy-info strong { font-size: 14px; }
-.strategy-info span { font-size: 12px; color: var(--text-muted); }
-
-.device-ring-list { display: flex; flex-direction: column; gap: 8px; }
-.ring-device-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  background: white;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  transition: all 0.15s;
-}
-.ring-device-item:hover { background: var(--bg-app); }
-.ring-device-item.disabled { opacity: 0.6; }
-.ring-device-item.dragging { opacity: 0.5; background: var(--primary-light); }
-
-.drag-handle { cursor: grab; color: var(--text-muted); margin-right: 4px; }
-.drag-handle:active { cursor: grabbing; }
-.device-order { width: 24px; height: 24px; background: var(--bg-app); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: var(--text-muted); }
-.device-icon-box { width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
-.device-icon-box.softphone { background: #dbeafe; color: #2563eb; }
-.device-icon-box.desk { background: #dcfce7; color: #16a34a; }
-.device-icon-box.mobile { background: #f3e8ff; color: #7c3aed; }
-.device-info { flex: 1; display: flex; flex-direction: column; }
-.device-name { font-weight: 600; font-size: 14px; }
-.device-details { font-size: 12px; color: var(--text-muted); }
-.ring-duration select { width: 80px; }
-
 /* Preferences Row */
-.pref-row { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; }
-.pref-info { display: flex; flex-direction: column; }
-.pref-label { font-size: 14px; font-weight: 600; }
-.pref-desc { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
-.divider { height: 1px; background: var(--border-color); margin: 16px 0; }
-
 .icon { width: 20px; height: 20px; }
 .icon-sm { width: 16px; height: 16px; }
 
@@ -1011,77 +718,20 @@ const playCurrentGreeting = async () => {
     font-size: 11px;
   }
   
-  .ring-strategies {
-    flex-direction: column;
-    gap: 8px;
-  }
   
-  .strategy-option {
-    padding: 12px;
-  }
   
-  .strategy-icon {
-    width: 32px;
-    height: 32px;
-  }
   
-  .strategy-info strong {
-    font-size: 13px;
-  }
   
-  .strategy-info span {
-    font-size: 11px;
-  }
   
-  .ring-device-item {
-    padding: 10px 12px;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
   
-  .device-order {
-    width: 20px;
-    height: 20px;
-    font-size: 10px;
-  }
   
-  .device-icon-box {
-    width: 32px;
-    height: 32px;
-  }
   
-  .device-name {
-    font-size: 13px;
-  }
   
-  .device-details {
-    font-size: 11px;
-  }
   
-  .ring-duration {
-    width: 100%;
-    margin-top: 8px;
-    order: 3;
-  }
   
-  .ring-duration select {
-    width: 100%;
-  }
   
-  .pref-row {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-    padding: 8px 0;
-  }
   
-  .pref-label {
-    font-size: 13px;
-  }
   
-  .pref-desc {
-    font-size: 11px;
-  }
   
   .section-actions {
     margin-top: 16px;
@@ -1107,22 +757,9 @@ const playCurrentGreeting = async () => {
     gap: 8px;
   }
   
-  .session-item {
-    padding: 10px;
-  }
   
-  .session-icon {
-    width: 20px;
-    height: 20px;
-  }
   
-  .session-name {
-    font-size: 12px;
-  }
   
-  .session-meta {
-    font-size: 10px;
-  }
 }
 
 /* Small Mobile (max-width: 480px) */
@@ -1213,47 +850,14 @@ const playCurrentGreeting = async () => {
     padding-top: 0;
   }
   
-  .strategy-option {
-    padding: 10px;
-    gap: 10px;
-  }
   
-  .strategy-icon {
-    width: 28px;
-    height: 28px;
-  }
   
-  .strategy-icon .icon {
-    width: 16px;
-    height: 16px;
-  }
   
-  .ring-device-item {
-    padding: 8px 10px;
-  }
   
-  .device-icon-box {
-    width: 28px;
-    height: 28px;
-  }
   
-  .device-icon-box .icon-sm {
-    width: 14px;
-    height: 14px;
-  }
   
-  .drag-handle {
-    margin-right: 0;
-  }
   
-  .drag-handle .icon-sm {
-    width: 14px;
-    height: 14px;
-  }
   
-  .device-order {
-    display: none;
-  }
   
   .toggle {
     width: 40px;
@@ -1277,13 +881,8 @@ const playCurrentGreeting = async () => {
     gap: 8px;
   }
   
-  .divider {
-    margin: 12px 0;
-  }
 }
-.fm-list { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; }
-.fm-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px 110px auto; gap: 8px; align-items: center; }
-.fm-row .input-field { width: 100%; min-width: 0; }
-.fm-head { font-size: 11px; font-weight: 600; color: var(--text-muted); }
 .fm-row .btn-link, .fm-list > .btn-link { justify-self: start; padding: 4px 0; }
+.ch-intro { margin: -12px 0 16px; line-height: 1.5; }
+.try-call { margin-top: 8px; padding-top: 20px; border-top: 1px solid var(--border-color); }
 </style>
