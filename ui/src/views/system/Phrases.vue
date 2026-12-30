@@ -87,7 +87,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>Upload Phrase</h3>
-          <button class="close-btn" @click="showUploadModal = false">×</button>
+          <button aria-label="Close" class="close-btn" @click="showUploadModal = false">×</button>
         </div>
         <div class="modal-body">
           <div class="form-group">
@@ -141,7 +141,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>Record New Phrase</h3>
-          <button class="close-btn" @click="showRecordModal = false">×</button>
+          <button aria-label="Close" class="close-btn" @click="showRecordModal = false">×</button>
         </div>
         <div class="modal-body">
           <div class="form-group">
@@ -166,7 +166,7 @@
           </div>
           <div class="recorder">
             <div class="recorder-controls">
-              <button class="record-btn" :class="{ recording: isRecording }" @click="toggleRecording">
+              <button :aria-label="isRecording ? 'Stop recording' : 'Record'" class="record-btn" :class="{ recording: isRecording }" @click="toggleRecording">
                 <MicIcon v-if="!isRecording" />
                 <StopIcon v-else />
               </button>

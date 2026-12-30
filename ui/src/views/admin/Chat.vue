@@ -112,7 +112,7 @@
                 v-model="newMessage"
                 @keydown.enter="sendMessage"
               >
-              <button class="btn-primary send-btn" @click="sendMessage" :disabled="!newMessage.trim()">
+              <button aria-label="Send" class="btn-primary send-btn" @click="sendMessage" :disabled="!newMessage.trim()">
                 <SendIcon class="icon-sm" />
               </button>
             </div>
@@ -193,7 +193,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>New Thread</h3>
-          <button class="close-btn" @click="showThreadModal = false">×</button>
+          <button aria-label="Close" class="close-btn" @click="showThreadModal = false">×</button>
         </div>
         <div class="modal-body">
           <div class="form-group">
@@ -217,7 +217,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>New Room</h3>
-          <button class="close-btn" @click="showRoomModal = false">×</button>
+          <button aria-label="Close" class="close-btn" @click="showRoomModal = false">×</button>
         </div>
         <div class="modal-body">
           <div class="form-group">
@@ -241,7 +241,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>New Chat Queue</h3>
-          <button class="close-btn" @click="showQueueModal = false">×</button>
+          <button aria-label="Close" class="close-btn" @click="showQueueModal = false">×</button>
         </div>
         <div class="modal-body">
           <div class="form-group">

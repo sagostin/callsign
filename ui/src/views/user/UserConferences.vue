@@ -109,7 +109,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>{{ editingConference ? 'Room settings' : 'New room' }}</h3>
-          <button class="btn-icon" @click="showCreateModal = false"><XIcon class="icon-sm" /></button>
+          <button aria-label="Close" class="btn-icon" @click="showCreateModal = false"><XIcon class="icon-sm" /></button>
         </div>
         
         <div class="modal-body">
@@ -172,7 +172,7 @@
       <div class="modal-card small">
         <div class="modal-header">
           <h3>Share Conference</h3>
-          <button class="btn-icon" @click="showShareModal = false"><XIcon class="icon-sm" /></button>
+          <button aria-label="Close" class="btn-icon" @click="showShareModal = false"><XIcon class="icon-sm" /></button>
         </div>
         
         <div class="modal-body">
@@ -188,14 +188,14 @@
               <span class="share-label">From a phone here</span>
               <div class="share-value">
                 <span>{{ sharingConference?.extension }}</span>
-                <button class="btn-icon" @click="copy(sharingConference?.extension)"><CopyIcon class="icon-xs" /></button>
+                <button aria-label="Copy the number" class="btn-icon" @click="copy(sharingConference?.extension)"><CopyIcon class="icon-xs" /></button>
               </div>
             </div>
             <div class="share-item" v-if="sharingConference?.pin">
               <span class="share-label">PIN</span>
               <div class="share-value">
                 <span>{{ sharingConference?.pin }}</span>
-                <button class="btn-icon" @click="copy(sharingConference?.pin)"><CopyIcon class="icon-xs" /></button>
+                <button aria-label="Copy the PIN" class="btn-icon" @click="copy(sharingConference?.pin)"><CopyIcon class="icon-xs" /></button>
               </div>
             </div>
           </div>
@@ -210,7 +210,7 @@
       <div class="modal-card small">
         <div class="modal-header">
           <h3>Session Details</h3>
-          <button class="btn-icon" @click="showDetailsModal = false"><XIcon class="icon-sm" /></button>
+          <button aria-label="Close" class="btn-icon" @click="showDetailsModal = false"><XIcon class="icon-sm" /></button>
         </div>
         <div class="modal-body">
           <div v-if="sessionDetailsLoading" class="empty-state">
@@ -480,7 +480,7 @@ const copy = (text) => {
 .tab-content { background: white; border: 1px solid var(--border-color); border-top: none; padding: 20px; border-radius: 0 0 var(--radius-md) var(--radius-md); }
 
 /* Rooms Grid */
-.rooms-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+.rooms-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 16px; }
 
 .room-card { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .room-card.active { border-color: #22c55e; background: #f0fdf4; }
@@ -490,11 +490,11 @@ const copy = (text) => {
 .add-icon { width: 48px; height: 48px; background: var(--bg-app); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-bottom: 8px; }
 
 .room-header { display: flex; align-items: flex-start; gap: 12px; }
-.room-icon { width: 40px; height: 40px; background: var(--primary-light); border-radius: 10px; display: flex; align-items: center; justify-content: center; color: var(--primary-color); }
+.room-icon { flex-shrink: 0; width: 40px; height: 40px; background: var(--primary-light); border-radius: 10px; display: flex; align-items: center; justify-content: center; color: var(--primary-color); }
 .room-icon.active { background: #dcfce7; color: #16a34a; }
-.room-info { flex: 1; }
+.room-info { flex: 1; min-width: 0; }
 .room-info h4 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
-.room-meta { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); font-family: monospace; }
+.room-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); font-family: monospace; }
 .meta-dot { width: 3px; height: 3px; background: var(--text-muted); border-radius: 50%; }
 
 .room-status { font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 4px; background: var(--bg-app); color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
@@ -513,7 +513,7 @@ const copy = (text) => {
 .btn-action { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; border: 1px solid var(--border-color); background: white; cursor: pointer; }
 .btn-action.join { background: var(--primary-color); color: white; border-color: var(--primary-color); }
 .btn-action.share { background: var(--bg-app); }
-.btn-action.settings { flex: none; width: 36px; }
+.btn-action.settings { flex: none; width: 36px; padding: 8px 0; }
 
 /* Scheduled */
 .scheduled-list { display: flex; flex-direction: column; gap: 12px; }
@@ -598,5 +598,11 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 @keyframes pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.5; }
+}
+
+@media (max-width: 768px) {
+  .stats-row { grid-template-columns: 1fr 1fr; gap: 12px; }
+  .stat-card { padding: 12px; }
+  .tab-content { padding: 12px; }
 }
 </style>

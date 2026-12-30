@@ -44,7 +44,7 @@
         <!-- Breadcrumb -->
         <div class="breadcrumb-bar">
           <div class="breadcrumb">
-            <button class="crumb" @click="selectFolder('')">
+            <button aria-label="All sounds" class="crumb" @click="selectFolder('')">
               <HomeIcon class="crumb-icon" />
             </button>
             <template v-for="(part, idx) in breadcrumbParts" :key="idx">
@@ -190,7 +190,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>Upload System Sound</h3>
-          <button class="close-btn" @click="showUploadModal = false">×</button>
+          <button aria-label="Close" class="close-btn" @click="showUploadModal = false">×</button>
         </div>
         <div class="modal-body">
           <div class="form-group">

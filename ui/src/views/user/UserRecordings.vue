@@ -43,14 +43,14 @@
     <div class="filter-bar">
       <div class="search-box">
         <SearchIcon class="search-icon" />
-        <input v-model="searchQuery" class="search-input" placeholder="Search by name, number, or date...">
+        <input v-model="searchQuery" class="search-input" type="search" aria-label="Search recordings" placeholder="Search by name, number, or date...">
       </div>
-      <select v-model="filterType" class="filter-select">
+      <select v-model="filterType" aria-label="Which recordings" class="filter-select">
         <option value="">All Recordings</option>
         <option value="personal">Personal Only</option>
         <option value="group">Group/Queue Only</option>
       </select>
-      <select v-model="filterDateRange" class="filter-select">
+      <select v-model="filterDateRange" aria-label="When" class="filter-select">
         <option value="">All Time</option>
         <option value="today">Today</option>
         <option value="week">This Week</option>
@@ -78,13 +78,13 @@
         </div>
       </div>
       <div class="player-actions">
-        <button class="player-btn" @click="seekBackward"><SkipBackIcon class="icon-sm" /></button>
-        <button class="player-btn play" @click="togglePlayback">
+        <button aria-label="Back" class="player-btn" @click="seekBackward"><SkipBackIcon class="icon-sm" /></button>
+        <button :aria-label="isPlaying ? 'Pause' : 'Play'" class="player-btn play" @click="togglePlayback">
           <PauseIcon v-if="isPlaying" class="icon" />
           <PlayIcon v-else class="icon" />
         </button>
-        <button class="player-btn" @click="seekForward"><SkipForwardIcon class="icon-sm" /></button>
-        <button class="player-btn" @click="stopPlayback"><XIcon class="icon-sm" /></button>
+        <button aria-label="Forward" class="player-btn" @click="seekForward"><SkipForwardIcon class="icon-sm" /></button>
+        <button aria-label="Close player" class="player-btn" @click="stopPlayback"><XIcon class="icon-sm" /></button>
       </div>
     </div>
 
@@ -429,6 +429,7 @@ const seekIn = async (rec, sec) => {
 .recording-item.playing { background: var(--primary-light); }
 
 .recording-icon {
+  flex-shrink: 0;
   width: 40px;
   height: 40px;
   border-radius: 10px;
@@ -493,4 +494,17 @@ const seekIn = async (rec, sec) => {
 
 .icon-sm { width: 16px; height: 16px; }
 .icon { width: 20px; height: 20px; }
+
+@media (max-width: 768px) {
+  .stats-row { grid-template-columns: 1fr 1fr; gap: 12px; }
+  .stat-card { padding: 12px; min-width: 0; }
+  .audio-player { flex-wrap: wrap; gap: 12px; padding: 12px; }
+  .player-controls { flex-basis: 100%; min-width: 0; }
+  .waveform { min-width: 0; overflow: hidden; }
+  .recording-item { flex-wrap: wrap; gap: 12px; padding: 12px; }
+  .recording-main { min-width: 0; flex: 1 1 calc(100% - 60px); }
+  .recording-parties, .recording-meta { flex-wrap: wrap; gap: 4px 10px; }
+  .recording-actions { margin-left: auto; gap: 8px; }
+  .action-btn { width: 40px; height: 40px; }
+}
 </style>

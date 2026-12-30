@@ -91,7 +91,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>Upload Recording</h3>
-          <button class="close-btn" @click="showUploadModal = false">×</button>
+          <button aria-label="Close" class="close-btn" @click="showUploadModal = false">×</button>
         </div>
         <div class="modal-body">
           <div class="form-group">
@@ -136,7 +136,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>Record via Phone</h3>
-          <button class="close-btn" @click="showRecordModal = false">×</button>
+          <button aria-label="Close" class="close-btn" @click="showRecordModal = false">×</button>
         </div>
         <div class="modal-body">
           <div class="record-info">
@@ -176,7 +176,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>Edit Recording</h3>
-          <button class="close-btn" @click="showEditModal = false">×</button>
+          <button aria-label="Close" class="close-btn" @click="showEditModal = false">×</button>
         </div>
         <div class="modal-body">
           <div class="form-group">

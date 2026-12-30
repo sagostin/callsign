@@ -78,7 +78,7 @@
       <div class="modal-card large">
         <div class="modal-header">
           <h3>{{ editingPhrase?.id ? 'Edit Phrase' : 'New Phrase' }}</h3>
-          <button class="close-btn" @click="closeModal">×</button>
+          <button aria-label="Close" class="close-btn" @click="closeModal">×</button>
         </div>
         <div class="modal-body">
           <div class="form-row">
@@ -130,7 +130,7 @@
                   <input v-else v-model="item.action" class="input-field" placeholder="Text to speak...">
                 </div>
                 <input v-model="item.order" class="input-field order-input" type="number">
-                <button class="btn-icon danger" @click="removeStructureItem(idx)"><TrashIcon /></button>
+                <button :aria-label="`Remove step ${idx + 1}`" class="btn-icon danger" @click="removeStructureItem(idx)"><TrashIcon /></button>
               </div>
               
               <div class="add-row">

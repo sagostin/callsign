@@ -62,11 +62,11 @@
 
       <div class="route-controls">
         <label class="switch small">
-          <input type="checkbox" v-model="rule.enabled" @change="toggleRule(rule)">
+          <input type="checkbox" v-model="rule.enabled" :aria-label="`${rule.dialplan_name} is on`" @change="toggleRule(rule)">
           <span class="slider round"></span>
         </label>
-        <button class="btn-icon" @click="editRule(rule)"><EditIcon class="icon-sm" /></button>
-        <button class="btn-icon" @click="deleteRule(rule)"><TrashIcon class="icon-sm text-bad" /></button>
+        <button :aria-label="`Edit ${rule.dialplan_name}`" class="btn-icon" @click="editRule(rule)"><EditIcon class="icon-sm" /></button>
+        <button :aria-label="`Delete ${rule.dialplan_name}`" class="btn-icon" @click="deleteRule(rule)"><TrashIcon class="icon-sm text-bad" /></button>
       </div>
     </div>
   </div>
@@ -81,7 +81,7 @@
     <div class="modal-card large">
       <div class="modal-header">
         <h3>{{ isEditing ? 'Edit Global Rule' : 'New Global Rule' }}</h3>
-        <button class="btn-icon" @click="showModal = false"><XIcon class="icon-sm" /></button>
+        <button aria-label="Close" class="btn-icon" @click="showModal = false"><XIcon class="icon-sm" /></button>
       </div>
       
       <div class="modal-body">
@@ -139,7 +139,7 @@
                 <option value="network_addr">network_addr</option>
               </select>
               <input v-model="cond.condition_expression" class="input-field code flex-2" placeholder="^\\+?1?(\\d{10})$">
-              <button class="btn-icon" @click="removeCondition(i)"><XIcon class="icon-sm" /></button>
+              <button :aria-label="`Remove condition ${i + 1}`" class="btn-icon" @click="removeCondition(i)"><XIcon class="icon-sm" /></button>
             </div>
           </div>
         </div>
@@ -176,7 +176,7 @@
                 </optgroup>
               </select>
               <input v-model="act.action_data" class="input-field flex-2" placeholder="application data">
-              <button class="btn-icon" @click="removeAction(i)"><XIcon class="icon-sm" /></button>
+              <button :aria-label="`Remove action ${i + 1}`" class="btn-icon" @click="removeAction(i)"><XIcon class="icon-sm" /></button>
             </div>
           </div>
         </div>

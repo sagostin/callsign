@@ -91,7 +91,7 @@
           <tbody>
             <tr v-for="file in currentFolderFiles" :key="file.path" :class="{ playing: currentlyPlaying === file.path }">
               <td>
-                <button class="play-btn" @click.stop="togglePlay(file)">
+                <button :aria-label="`${currentlyPlaying === file.path ? 'Stop' : 'Play'} ${file.name}`" class="play-btn" @click.stop="togglePlay(file)">
                   <StopCircleIcon v-if="currentlyPlaying === file.path" />
                   <PlayCircleIcon v-else />
                 </button>
@@ -144,7 +144,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>Upload Music ({{ activeRate }} Hz)</h3>
-          <button class="close-btn" @click="showUploadModal = false">×</button>
+          <button aria-label="Close" class="close-btn" @click="showUploadModal = false">×</button>
         </div>
         <div class="modal-body">
           <div class="form-group">
@@ -178,7 +178,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>Create Music Folder</h3>
-          <button class="close-btn" @click="showCreateFolderModal = false">×</button>
+          <button aria-label="Close" class="close-btn" @click="showCreateFolderModal = false">×</button>
         </div>
         <div class="modal-body">
           <div class="form-group">

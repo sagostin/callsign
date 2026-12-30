@@ -64,7 +64,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3>Add Phone Number</h3>
-        <button class="btn-icon" @click="showAddNumberModal = false"><XIcon class="icon-sm" /></button>
+        <button aria-label="Close" class="btn-icon" @click="showAddNumberModal = false"><XIcon class="icon-sm" /></button>
       </div>
       
       <div class="modal-body">

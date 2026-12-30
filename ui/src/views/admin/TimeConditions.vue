@@ -82,7 +82,7 @@
             </div>
           </div>
           <label class="switch">
-            <input type="checkbox" v-model="tc.enabled">
+            <input type="checkbox" v-model="tc.enabled" :aria-label="`${tc.name} is on`" @change="toggleCondition(tc)">
             <span class="slider round"></span>
           </label>
         </div>
@@ -167,7 +167,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3>{{ editingHoliday ? 'Edit Holiday List' : 'New Holiday List' }}</h3>
-        <button class="btn-icon" @click="showHolidayModal = false"><XIcon class="icon-sm" /></button>
+        <button aria-label="Close" class="btn-icon" @click="showHolidayModal = false"><XIcon class="icon-sm" /></button>
       </div>
       
       <div class="modal-body">
@@ -194,7 +194,7 @@
           <div class="date-row" v-for="(date, i) in holidayForm.dates" :key="i">
             <input type="date" v-model="date.date" class="input-field">
             <input type="text" v-model="date.name" class="input-field flex-1" placeholder="Holiday name">
-            <button class="btn-icon" @click="removeHolidayDate(i)"><XIcon class="icon-sm" /></button>
+            <button :aria-label="`Remove date ${i + 1}`" class="btn-icon" @click="removeHolidayDate(i)"><XIcon class="icon-sm" /></button>
           </div>
           <button class="btn-secondary small" @click="addHolidayDate">+ Add Date</button>
         </div>
@@ -334,10 +334,10 @@ const getTimeBlockStyle = (rule) => {
 
 const toggleCondition = async (tc) => {
   try {
-    await timeConditionsAPI.update(tc.id, { enabled: !tc.enabled })
-    tc.enabled = !tc.enabled
+    await timeConditionsAPI.update(tc.id, { enabled: tc.enabled })
     toast?.success(`Time condition ${tc.enabled ? 'enabled' : 'disabled'}`)
   } catch (error) {
+    tc.enabled = !tc.enabled
     toast?.error(error.message, 'Failed to update time condition')
   }
 }

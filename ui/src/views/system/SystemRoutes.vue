@@ -153,11 +153,11 @@
           </div>
           <div class="route-controls">
             <label class="switch small">
-              <input type="checkbox" v-model="group.enabled">
+              <input type="checkbox" v-model="group.enabled" :aria-label="`${group.name} is on`" @change="switchOn(group, () => systemAPI.updateNumberGroup(group.id, { enabled: group.enabled }))">
               <span class="slider round"></span>
             </label>
-            <button class="btn-icon" @click="editGroup(group)"><EditIcon class="icon-sm" /></button>
-            <button class="btn-icon" @click="deleteGroup(group)"><TrashIcon class="icon-sm text-bad" /></button>
+            <button :aria-label="`Edit ${group.name}`" class="btn-icon" @click="editGroup(group)"><EditIcon class="icon-sm" /></button>
+            <button :aria-label="`Delete ${group.name}`" class="btn-icon" @click="deleteGroup(group)"><TrashIcon class="icon-sm text-bad" /></button>
           </div>
         </div>
       </div>
@@ -217,11 +217,11 @@
 
         <div class="route-controls">
           <label class="switch small">
-            <input type="checkbox" v-model="route.enabled">
+            <input type="checkbox" v-model="route.enabled" :aria-label="`${route.name} is on`" @change="switchOn(route, () => systemAPI.updateDialplan(route.id, { enabled: route.enabled }))">
             <span class="slider round"></span>
           </label>
-          <button class="btn-icon" @click="editInboundRoute(route)"><EditIcon class="icon-sm" /></button>
-          <button class="btn-icon" @click="deleteInboundRoute(route)"><TrashIcon class="icon-sm text-bad" /></button>
+          <button :aria-label="`Edit ${route.name}`" class="btn-icon" @click="editInboundRoute(route)"><EditIcon class="icon-sm" /></button>
+          <button :aria-label="`Delete ${route.name}`" class="btn-icon" @click="deleteInboundRoute(route)"><TrashIcon class="icon-sm text-bad" /></button>
         </div>
       </div>
     </div>
@@ -280,11 +280,11 @@
 
         <div class="route-controls">
           <label class="switch small">
-            <input type="checkbox" v-model="route.enabled">
+            <input type="checkbox" v-model="route.enabled" :aria-label="`${route.name} is on`" @change="switchOn(route, () => systemAPI.updateDialplan(route.id, { enabled: route.enabled }))">
             <span class="slider round"></span>
           </label>
-          <button class="btn-icon" @click="editOutboundRoute(route)"><EditIcon class="icon-sm" /></button>
-          <button class="btn-icon" @click="deleteOutboundRoute(route)"><TrashIcon class="icon-sm text-bad" /></button>
+          <button :aria-label="`Edit ${route.name}`" class="btn-icon" @click="editOutboundRoute(route)"><EditIcon class="icon-sm" /></button>
+          <button :aria-label="`Delete ${route.name}`" class="btn-icon" @click="deleteOutboundRoute(route)"><TrashIcon class="icon-sm text-bad" /></button>
         </div>
       </div>
     </div>
@@ -296,7 +296,7 @@
     <div class="modal-card large">
       <div class="modal-header">
         <h3>{{ editingInbound ? 'Edit Global Inbound Route' : 'New Global Inbound Route' }}</h3>
-        <button class="btn-icon" @click="showInboundModal = false"><XIcon class="icon-sm" /></button>
+        <button aria-label="Close" class="btn-icon" @click="showInboundModal = false"><XIcon class="icon-sm" /></button>
       </div>
       
       <div class="modal-body">
@@ -333,7 +333,7 @@
                 <option value="!=">not equals</option>
               </select>
               <input v-model="cond.value" class="input-field code" placeholder="^\\+?1?(\\d{10})$">
-              <button class="btn-icon" @click="removeInboundCondition(i)"><XIcon class="icon-sm" /></button>
+              <button :aria-label="`Remove condition ${i + 1}`" class="btn-icon" @click="removeInboundCondition(i)"><XIcon class="icon-sm" /></button>
             </div>
           </div>
         </div>
@@ -360,7 +360,7 @@
                 </optgroup>
               </select>
               <input v-model="act.data" class="input-field flex-2" placeholder="application data">
-              <button class="btn-icon" @click="removeInboundAction(i)"><XIcon class="icon-sm" /></button>
+              <button :aria-label="`Remove action ${i + 1}`" class="btn-icon" @click="removeInboundAction(i)"><XIcon class="icon-sm" /></button>
             </div>
           </div>
         </div>
@@ -378,7 +378,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3>{{ editingOutbound ? 'Edit Global Outbound Route' : 'New Global Outbound Route' }}</h3>
-        <button class="btn-icon" @click="showOutboundModal = false"><XIcon class="icon-sm" /></button>
+        <button aria-label="Close" class="btn-icon" @click="showOutboundModal = false"><XIcon class="icon-sm" /></button>
       </div>
       
       <div class="modal-body">
@@ -432,7 +432,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3>{{ editingNumber ? 'Edit System Number' : 'Add System Number' }}</h3>
-        <button class="btn-icon" @click="showNumberModal = false"><XIcon class="icon-sm" /></button>
+        <button aria-label="Close" class="btn-icon" @click="showNumberModal = false"><XIcon class="icon-sm" /></button>
       </div>
 
       <div class="modal-body">
@@ -500,7 +500,7 @@
     <div class="modal-card small">
       <div class="modal-header">
         <h3>Assign to Tenant</h3>
-        <button class="btn-icon" @click="showAssignModal = false"><XIcon class="icon-sm" /></button>
+        <button aria-label="Close" class="btn-icon" @click="showAssignModal = false"><XIcon class="icon-sm" /></button>
       </div>
       <div class="modal-body">
         <p class="text-sm">Assign <strong>{{ formatPhoneNumber(assigningNumber?.phone_number) }}</strong> to:</p>
@@ -523,7 +523,7 @@
     <div class="modal-card large">
       <div class="modal-header">
         <h3>{{ editingGroup ? 'Edit Number Group' : 'New Number Group' }}</h3>
-        <button class="btn-icon" @click="showGroupModal = false"><XIcon class="icon-sm" /></button>
+        <button aria-label="Close" class="btn-icon" @click="showGroupModal = false"><XIcon class="icon-sm" /></button>
       </div>
 
       <!-- Group Modal Tabs -->
@@ -587,7 +587,7 @@
                 </select>
                 <input type="number" v-model.number="gp.priority" class="input-field small" placeholder="Priority">
                 <input type="number" v-model.number="gp.weight" class="input-field small" placeholder="Weight">
-                <button class="btn-icon" @click="groupForm.gateway_priorities.splice(i, 1)"><XIcon class="icon-sm" /></button>
+                <button :aria-label="`Remove trunk ${i + 1}`" class="btn-icon" @click="groupForm.gateway_priorities.splice(i, 1)"><XIcon class="icon-sm" /></button>
               </div>
             </div>
           </div>
@@ -633,11 +633,11 @@
               </div>
               <div class="route-controls">
                 <label class="switch small">
-                  <input type="checkbox" v-model="rule.enabled">
+                  <input type="checkbox" v-model="rule.enabled" :aria-label="`${rule.name} is on`" @change="switchOn(rule, () => systemAPI.updateRoutingRule(groupForm.id, rule.id, { enabled: rule.enabled }))">
                   <span class="slider round"></span>
                 </label>
-                <button class="btn-icon" @click="editRoutingRule(rule)"><EditIcon class="icon-sm" /></button>
-                <button class="btn-icon" @click="deleteRoutingRule(rule)"><TrashIcon class="icon-sm text-bad" /></button>
+                <button :aria-label="`Edit ${rule.name}`" class="btn-icon" @click="editRoutingRule(rule)"><EditIcon class="icon-sm" /></button>
+                <button :aria-label="`Delete ${rule.name}`" class="btn-icon" @click="deleteRoutingRule(rule)"><TrashIcon class="icon-sm text-bad" /></button>
               </div>
             </div>
           </div>
@@ -991,6 +991,16 @@ const saveGroup = async () => {
     await loadNumberGroups()
   } catch (e) {
     toast?.error(e.message, "The number group couldn't be saved")
+  }
+}
+
+// An on/off switch in a list saves at once, and goes back if that fails.
+const switchOn = async (item, save) => {
+  try {
+    await save()
+  } catch (e) {
+    item.enabled = !item.enabled
+    toast?.error(e.message, `${item.name} couldn't be turned ${item.enabled ? 'off' : 'on'}`)
   }
 }
 

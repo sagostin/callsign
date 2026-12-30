@@ -44,11 +44,11 @@
 
       <div class="acl-controls">
         <label class="switch small">
-          <input type="checkbox" v-model="acl.enabled" @change="toggleACL(acl)">
+          <input type="checkbox" v-model="acl.enabled" :aria-label="`${acl.name} is on`" @change="toggleACL(acl)">
           <span class="slider round"></span>
         </label>
-        <button class="btn-icon" @click="editACL(acl)"><EditIcon class="icon-sm" /></button>
-        <button class="btn-icon" @click="deleteACL(acl)"><TrashIcon class="icon-sm text-bad" /></button>
+        <button :aria-label="`Edit ${acl.name}`" class="btn-icon" @click="editACL(acl)"><EditIcon class="icon-sm" /></button>
+        <button :aria-label="`Delete ${acl.name}`" class="btn-icon" @click="deleteACL(acl)"><TrashIcon class="icon-sm text-bad" /></button>
       </div>
     </div>
   </div>
@@ -64,7 +64,7 @@
     <div class="modal-card large">
       <div class="modal-header">
         <h3>{{ isEditing ? 'Edit ACL' : 'New Access Control List' }}</h3>
-        <button class="btn-icon" @click="showModal = false"><XIcon class="icon-sm" /></button>
+        <button aria-label="Close" class="btn-icon" @click="showModal = false"><XIcon class="icon-sm" /></button>
       </div>
       
       <div class="modal-body">
@@ -105,7 +105,7 @@
               <input v-model="node.cidr" class="input-field code flex-2" placeholder="192.168.1.0/24 or IP">
               <input v-model="node.description" class="input-field" placeholder="Description (optional)">
               <input v-model.number="node.priority" type="number" class="input-field tiny" placeholder="100" title="Priority">
-              <button class="btn-icon" @click="removeNode(i)"><XIcon class="icon-sm" /></button>
+              <button :aria-label="`Remove entry ${i + 1}`" class="btn-icon" @click="removeNode(i)"><XIcon class="icon-sm" /></button>
             </div>
           </div>
         </div>
@@ -216,6 +216,7 @@ const toggleACL = async (acl) => {
   try {
     await systemAPI.updateACL(acl.id, { enabled: acl.enabled })
   } catch (e) {
+    acl.enabled = !acl.enabled
     toast?.error(e.message, "The access list couldn't be updated")
   }
 }

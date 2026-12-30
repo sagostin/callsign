@@ -92,7 +92,7 @@
         <span>{{ currentAudio.name }}</span>
       </div>
       <div class="player-controls">
-        <button class="btn-icon" @click="togglePlay">
+        <button :aria-label="playing ? 'Pause' : 'Play'" class="btn-icon" @click="togglePlay">
           <PlayIcon v-if="!playing" class="icon-sm" />
           <PauseIcon v-else class="icon-sm" />
         </button>
@@ -100,7 +100,7 @@
           <div class="progress-fill" :style="{ width: progress + '%' }"></div>
         </div>
         <span class="time-display">{{ formatTime(currentTime) }} / {{ formatTime(duration) }}</span>
-        <button class="btn-icon" @click="stopAudio">
+        <button aria-label="Close player" class="btn-icon" @click="stopAudio">
           <XIcon class="icon-sm" />
         </button>
       </div>
@@ -112,7 +112,7 @@
     <div class="modal-card modal-lg">
       <div class="modal-header">
         <h3>{{ showEditModal ? 'Edit Script' : 'New Greeting Script' }}</h3>
-        <button class="close-btn" @click="closeModal">×</button>
+        <button aria-label="Close" class="close-btn" @click="closeModal">×</button>
       </div>
       <div class="modal-body">
         <div class="form-row">

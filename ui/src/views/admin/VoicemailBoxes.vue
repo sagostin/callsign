@@ -132,7 +132,7 @@
       <div class="modal-card modal-wide">
         <div class="modal-header">
           <h3>Voicemail Settings</h3>
-          <button class="btn-icon" @click="showSettingsModal = false"><XIcon class="icon-sm" /></button>
+          <button aria-label="Close" class="btn-icon" @click="showSettingsModal = false"><XIcon class="icon-sm" /></button>
         </div>
         <div class="modal-body">
           <p class="settings-intro">
@@ -159,7 +159,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>{{ editingBox ? 'Edit Voicemail Box' : 'Add Voicemail Box' }}</h3>
-          <button class="btn-icon" @click="closeModal"><XIcon class="icon-sm" /></button>
+          <button aria-label="Close" class="btn-icon" @click="closeModal"><XIcon class="icon-sm" /></button>
         </div>
         <div class="modal-body">
           <div class="form-row">

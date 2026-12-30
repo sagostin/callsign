@@ -62,7 +62,7 @@
             @ask="summarize(msg)" />
         </div>
         <div class="vm-actions">
-          <button 
+          <button :aria-label="currentPlaying === msg.id ? 'Stop' : 'Play'"
             class="btn-icon circle" 
             @click="playMessage(msg)"
             :class="{ playing: currentPlaying === msg.id }"
@@ -112,7 +112,7 @@
           </div>
         </div>
         <div class="player-controls">
-          <button class="ctrl-btn" @click="togglePause">
+          <button :aria-label="isPaused ? 'Play' : 'Pause'" class="ctrl-btn" @click="togglePause">
             <Play v-if="isPaused" class="ctrl-icon" />
             <Pause v-else class="ctrl-icon" />
           </button>
@@ -124,7 +124,7 @@
             <span class="time-display">{{ formatTime(duration) }}</span>
           </div>
         </div>
-        <button class="close-player" @click="stopPlayback">
+        <button aria-label="Close player" class="close-player" @click="stopPlayback">
           <X />
         </button>
       </div>
@@ -420,7 +420,7 @@ onUnmounted(() => {
 .vm-item.urgent { border-left: 3px solid #dc2626; }
 .vm-item.urgent .caller { font-weight: 700; }
 .vm-icon {
-  width: 40px; height: 40px; background: #e2e8f0; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #64748b;
+  flex-shrink: 0; width: 40px; height: 40px; background: #e2e8f0; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #64748b;
 }
 .vm-item.unread .vm-icon { background: var(--primary-light); color: var(--primary-color); }
 
@@ -471,4 +471,13 @@ onUnmounted(() => {
 /* Transitions */
 .slide-up-enter-active, .slide-up-leave-active { transition: transform 0.3s ease; }
 .slide-up-enter-from, .slide-up-leave-to { transform: translateY(100%); }
+
+@media (max-width: 768px) {
+  .page-header { flex-wrap: wrap; gap: 12px; }
+  .vm-item { flex-wrap: wrap; gap: 12px; padding: 12px; }
+  .vm-details { min-width: 0; flex: 1 1 0; }
+  .vm-actions { flex-basis: 100%; flex-wrap: wrap; justify-content: flex-end; }
+  .audio-player-bar { padding: 0 12px; gap: 10px; }
+  .player-info { min-width: 0; }
+}
 </style>

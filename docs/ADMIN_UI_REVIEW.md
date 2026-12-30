@@ -63,7 +63,7 @@ Also:
 - **Dialog or page.** A form with more than about six fields should be a page. ✔ Trunks, Device Profiles, Add Device, SIP Profiles, Feature Codes, Speed Dials and Paging were dialogs, some taller than the window; they are pages now.
 - **Save.** Some sections save as you change them, others wait for a button, on the same page. One rule: a form saves with its button.
 - **Browser pop-ups.** ✔ None are left. Questions use one dialog whose button says what it does; failures are messages in the page (see [Frontend](FRONTEND.md#questions-and-messages)).
-- **Icon buttons.** 31 on 24 screens have no name.
+- **Icon buttons.** ✔ All have names now, saying what they act on where there are several. Counting those in dialogs and rows, 98 had none.
 
 ### 4. Not tied to North America
 
@@ -84,7 +84,7 @@ Also:
 - An empty list says "No data available". Say what the page is for, with its button.
 - Names differ between menu, title and buttons: "Voicemail" and "Voicemail Manager", "Call History" and "Call Detail Records". ✔ "Paging" is now both the menu name and the title.
 - Edit and Delete run together in many tables.
-- User portal → Dialer runs off a phone's screen, and its number box and call-back buttons have no name.
+- ✔ User portal → Dialer ran off a phone's screen, and its number box and call-back buttons had no name. Faxes, Recordings, Conferences and Voicemail were too wide as well.
 
 ## Extension status
 

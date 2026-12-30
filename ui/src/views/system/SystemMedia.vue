@@ -161,11 +161,11 @@
                       <span class="size">{{ formatSize(file.size) }}</span>
                    </div>
                    <div class="file-actions">
-                      <button class="btn-icon small" @click.stop="togglePlayMusic(file)">
+                      <button :aria-label="`${isFilePlaying(file) && isPlaying ? 'Pause' : 'Play'} ${file.name}`" class="btn-icon small" @click.stop="togglePlayMusic(file)">
                         <PauseIcon v-if="isFilePlaying(file) && isPlaying" class="icon-sm" />
                         <PlayIcon v-else class="icon-sm" />
                       </button>
-                      <button class="btn-icon small danger" @click.stop="deleteMusic(file)"><Trash2Icon class="icon-sm" /></button>
+                      <button :aria-label="`Delete ${file.name}`" class="btn-icon small danger" @click.stop="deleteMusic(file)"><Trash2Icon class="icon-sm" /></button>
                    </div>
                 </div>
              </div>
@@ -188,7 +188,7 @@
         <div class="modal-card">
             <div class="modal-header">
                 <h3>Upload / Import</h3>
-                <button class="close-btn" @click="closeModals">×</button>
+                <button aria-label="Close" class="close-btn" @click="closeModals">×</button>
             </div>
             <div class="modal-body">
                 <p>Upload functionality implementation pending.</p>

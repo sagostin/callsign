@@ -29,7 +29,7 @@
               <span class="module-label">{{ mod.label }}</span>
               <span class="module-count">{{ mod.code_count }} code{{ mod.code_count !== 1 ? 's' : '' }}</span>
             </div>
-            <button class="module-toggle" :class="{ on: mod.enabled }" @click="toggleModule(mod)" :disabled="togglingModule === mod.module">
+            <button :aria-label="`${mod.label} codes`" class="module-toggle" role="switch" :aria-checked="mod.enabled" :class="{ on: mod.enabled }" @click="toggleModule(mod)" :disabled="togglingModule === mod.module">
               <ToggleRightIcon v-if="mod.enabled" />
               <ToggleLeftIcon v-else />
             </button>
