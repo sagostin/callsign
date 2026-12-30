@@ -33,7 +33,7 @@ func (h *Handler) inboxViewer(c *fiber.Ctx) messaging.Viewer {
 		return v
 	}
 	v := messaging.Viewer{}
-	if r := middleware.GetRole(c); r == models.RoleTenantAdmin || r == models.RoleSystemAdmin {
+	if middleware.CanAdmin(c, models.AreaMessages, models.AccessView) {
 		v.Admin = true
 	}
 	if ext := middleware.GetExtensionID(c); ext != 0 {

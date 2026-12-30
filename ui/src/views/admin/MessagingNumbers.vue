@@ -126,6 +126,7 @@
 </template>
 
 <script setup>
+import { hasFullAccess } from '@/services/access'
 import { ref, computed, onMounted } from 'vue'
 import { MessageSquare as MessageSquareIcon } from 'lucide-vue-next'
 import { messagingNumbersAPI, extensionsAPI, tenantSettingsAPI } from '@/services/api'
@@ -181,7 +182,7 @@ onMounted(async () => {
     const { data } = await extensionsAPI.list()
     extensions.value = Array.isArray(data) ? data : (data?.extensions || [])
   } catch { /* the picker stays empty */ }
-  try {
+  if (hasFullAccess()) try {
     const { data } = await tenantSettingsAPI.listSubscriptions()
     subscriptions.value = data || []
   } catch { /* no integrations to check */ }

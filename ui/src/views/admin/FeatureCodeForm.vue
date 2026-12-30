@@ -64,6 +64,7 @@
           <FormField v-else :label="p.label" :for="'p-' + p.key" :full="p.type !== 'digits'" :hint="paramHint(p)">
             <select v-if="p.type === 'connector'" :id="'p-' + p.key" v-model="form.params[p.key]" class="input-field">
               <option value="" disabled>Choose a connector</option>
+              <option v-if="!hasFullAccess() && form.params[p.key]" :value="form.params[p.key]">The one chosen already</option>
               <option v-for="c in connectors" :key="c.id" :value="String(c.id)">{{ c.name }}{{ c.enabled ? '' : ' (off)' }} · {{ connectorHost(c) }}</option>
             </select>
             <select v-else-if="p.type === 'own_number'" :id="'p-' + p.key" v-model="form.params[p.key]" class="input-field">
@@ -119,6 +120,7 @@
 </template>
 
 <script setup>
+import { hasFullAccess } from '@/services/access'
 import { ref, computed, watch, onMounted, onBeforeUnmount, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { featureCodesAPI, dialCodesAPI, tenantSettingsAPI, numbersAPI } from '@/services/api'
@@ -264,6 +266,7 @@ const connectors = ref([])
 const connectorsLoaded = ref(false)
 const connectorHost = (c) => { try { return new URL(c.url).host } catch { return c.url } }
 const loadConnectors = async () => {
+  if (!hasFullAccess()) return // the saved choice stays as it is
   try {
     const res = await tenantSettingsAPI.listConnectors()
     connectors.value = Array.isArray(res.data) ? res.data : []
@@ -289,6 +292,7 @@ const textPlaceholders = {
 }
 
 const paramHint = (p) => {
+  if (p.type === 'connector' && !hasFullAccess()) return form.value.params[p.key] ? '' : 'Only an admin with full access can choose a connector.'
   if (p.type === 'connector' && connectorsLoaded.value && !connectors.value.length) return 'This tenant has no connectors yet: add one under Integrations, then come back.'
   if (p.type === 'own_number' && numbersLoaded.value && !numbers.value.length) return 'This tenant has no phone numbers yet.'
   return p.help || ''

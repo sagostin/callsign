@@ -9,6 +9,7 @@ import AdminLogin from './views/auth/AdminLogin.vue'
 import { getTenantId, setTenant, tenantFromPath, isTenantAdminPath, scopedAdminPath } from './services/tenantContext'
 import { loadModules } from './services/modules'
 import { loadLocale } from './services/locale'
+import { insteadOf } from './services/access'
 
 // Old addresses of what is now a tab of the Audio page
 const audioTab = (tab, more = {}) => (to) => ({ path: to.path.replace(/\/(audio-library|ai-greetings|music-on-hold)(\/.*)?$/, '/audio'), query: { tab, ...more } })
@@ -166,6 +167,12 @@ const routes = [
       { path: 'locations', component: () => import('./views/admin/LocationManager.vue'), name: 'LocationManager' },
       { path: 'reports', component: () => import('./views/admin/Reports.vue'), name: 'Reports' },
       { path: 'audit-log', component: () => import('./views/admin/AuditLog.vue'), name: 'AuditLog' },
+      { path: 'users', component: () => import('./views/admin/Users.vue'), name: 'AdminUsers' },
+      { path: 'users/new', component: () => import('./views/admin/UserForm.vue'), name: 'AdminUserNew' },
+      { path: 'users/:id', component: () => import('./views/admin/UserForm.vue'), name: 'AdminUserEdit' },
+      { path: 'permission-groups', component: () => import('./views/admin/PermissionGroups.vue'), name: 'PermissionGroups' },
+      { path: 'permission-groups/new', component: () => import('./views/admin/PermissionGroupForm.vue'), name: 'PermissionGroupNew' },
+      { path: 'permission-groups/:id', component: () => import('./views/admin/PermissionGroupForm.vue'), name: 'PermissionGroupEdit' },
       { path: 'settings', component: () => import('./views/admin/TenantSettings.vue'), name: 'TenantSettings' },
       { path: 'sip-profiles', redirect: providerPage('/system/sip-profiles', '') },
 
@@ -345,6 +352,12 @@ router.beforeEach((to, from, next) => {
 
   if (isTenantAdminPath(to.path) && !['system_admin', 'tenant_admin'].includes(user?.role)) {
     return next('/dialer')
+  }
+
+  // Pages outside an admin's permission group: the first one they have
+  if (isTenantAdminPath(to.path)) {
+    const other = insteadOf(to.path, user)
+    if (other) return next(scopedAdminPath(other, to.params.tenantId))
   }
 
   next()

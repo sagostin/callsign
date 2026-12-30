@@ -6,7 +6,7 @@
         <p class="text-muted text-sm intro">Codes people enter to make certain outside calls. The caller hears a prompt, enters their code and #, and the call goes out. The account code goes on the call record, so calls can be billed to a client or project. Emergency calls never ask for one.</p>
       </div>
       <div class="head-actions">
-        <button class="btn-secondary" @click="openImport"><UploadIcon class="btn-icon" /> Import</button>
+        <button class="btn-secondary for-managers" @click="openImport"><UploadIcon class="btn-icon" /> Import</button>
         <button class="btn-primary" @click="openNew"><PlusIcon class="btn-icon" /> New Code</button>
       </div>
     </div>
@@ -63,14 +63,15 @@
       <template v-if="check">
         <p>
           <template v-if="checkWorks">Codes that aren't on this list are checked with <strong>{{ connectorName }}</strong>.</template>
-          <span v-else class="warn">{{ check.enabled ? `The connector ${connectorName} is off, so only the codes on this list work.` : 'Turned off. Only the codes on this list work.' }}</span>
+          <span v-else class="warn">{{ check.enabled ? `The connector to ${connectorName} is off, so only the codes on this list work.` : 'Turned off. Only the codes on this list work.' }}</span>
         </p>
-        <button class="btn-secondary" @click="openCheck">Change</button>
+        <button v-if="hasFullAccess()" class="btn-secondary" @click="openCheck">Change</button>
         <button class="btn-secondary" @click="openTry">Try a code</button>
       </template>
       <template v-else>
         <p>Billing or practice software can decide on codes that aren't on this list. CallSign asks it during the call.</p>
-        <button class="btn-secondary" @click="openCheck">Set up</button>
+        <button v-if="hasFullAccess()" class="btn-secondary" @click="openCheck">Set up</button>
+        <p v-else>An admin with full access can set it up.</p>
       </template>
     </section>
 
@@ -133,7 +134,7 @@
           </div>
           <div class="modal-actions">
             <button type="button" class="btn-secondary" @click="close">Close</button>
-            <button type="submit" class="btn-primary" :disabled="saving || !trying.pin.trim()">{{ saving ? 'Asking…' : 'Ask' }}</button>
+            <button type="submit" class="btn-primary for-viewers" :disabled="saving || !trying.pin.trim()">{{ saving ? 'Asking…' : 'Ask' }}</button>
           </div>
         </form>
       </div>
@@ -201,6 +202,7 @@
 </template>
 
 <script setup>
+import { hasFullAccess } from '@/services/access'
 import { askFirst } from '@/composables/useAsk'
 import { ref, computed, inject, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { Plus as PlusIcon, Upload as UploadIcon } from 'lucide-vue-next'
@@ -221,7 +223,7 @@ const busyId = ref(null)
 
 const load = async () => {
   try {
-    const [res, conns] = await Promise.all([accountCodesAPI.list(), tenantSettingsAPI.listConnectors()])
+    const [res, conns] = await Promise.all([accountCodesAPI.list(), hasFullAccess() ? tenantSettingsAPI.listConnectors() : { data: [] }])
     connectors.value = conns.data || []
     check.value = res._meta?.check || null
     checkWorks.value = !!res._meta?.check_works

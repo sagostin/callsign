@@ -139,6 +139,10 @@ The Vue Router has a `beforeEach` guard that enforces authentication:
    - Non-admins are blocked from `/system` routes
    - Non-admin/non-system-admin users are blocked from `/admin` routes
 
+### Limited admins (`services/access.js`)
+
+A tenant admin in a permission group has some areas only. `can('hours')` says whether they may see an area and `can('hours', 'manage')` whether they may change it; `hasFullAccess()` is for what no group opens. In `menus.js` each tenant page names its `area`; the sidebar, page search and router guard follow it, and a page of an area they only view gets a note and loses its add, save and delete buttons (`.can-only-look` in `layout.css`; `for-managers` hides another button, `for-viewers` keeps one). Give a new page an `area`, and don't request what the area doesn't cover.
+
 ### Auth State
 
 Authentication state is stored in `localStorage`:

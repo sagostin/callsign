@@ -102,7 +102,7 @@
         <p class="ch-hint under">With forwarding, follow me and rules, to numbers the extension may call.</p>
       </section>
 
-      <section class="card">
+      <section v-if="can('outbound')" class="card">
         <header><h3>Routing rules</h3><span class="who">{{ rules.length ? 'By tag' : 'None for this profile' }}</span></header>
         <p class="ch-hint">Where these extensions' outside calls go. Rules for everyone count too, and the first match in the <router-link to="/admin/routing-rules">whole table</router-link> decides.</p>
         <p v-if="rulesError" class="ch-error" role="alert">{{ rulesError }}</p>
@@ -114,10 +114,10 @@
               <span class="sub">Number {{ r.place }} in the table, for {{ r.tags.join(' or ') }}{{ r.enabled ? '' : '. Off' }}</span>
               <span v-if="r.enabled && r.problem" class="sub warn">Calls skip this rule: {{ problemText(r.problem) }}.</span>
             </span>
-            <button type="button" class="ch-link" :aria-label="`Edit ${r.name}`" @click="editing = r">Edit</button>
+            <button v-if="can('outbound', 'manage')" type="button" class="ch-link" :aria-label="`Edit ${r.name}`" @click="editing = r">Edit</button>
           </li>
         </ul>
-        <button v-if="!rulesError" type="button" class="ch-btn add" @click="newRule">Add a rule</button>
+        <button v-if="!rulesError && can('outbound', 'manage')" type="button" class="ch-btn add" @click="newRule">Add a rule</button>
       </section>
 
       <section class="card">
@@ -222,6 +222,7 @@ import { useInheritedSettings } from '@/composables/useInheritedSettings'
 import { showProblem, useUnsavedChanges } from '@/composables/useForm'
 import { ringToneError } from '@/utils/ringTone'
 import { EVENTS } from '@/services/callHandling'
+import { can } from '@/services/access'
 import { classesOfServiceAPI, extensionProfilesAPI, featureCodesAPI, locationAPI, numbersAPI, routingRulesAPI } from '@/services/api'
 import { classChoice, tagList } from './classText'
 import { PROFILE_COLOURS, limitOK, limitValue } from './extensionProfileText'
@@ -383,6 +384,7 @@ const rules = computed(() => {
 })
 const newRuleNote = computed(() => `This rule is for extensions tagged ${ownTag.value}, which this profile gives its own. It goes last in the table: if a rule above it takes the same numbers, move it up on Routing Rules.`)
 async function loadRules() {
+  if (!can('outbound')) return
   try {
     const res = await routingRulesAPI.list()
     allRules.value = res.data || []

@@ -157,6 +157,10 @@ func (h *Handler) GetTenantSettingValues(c *fiber.Ctx) error {
 // SetTenantSettingValue sets or clears the tenant's value. A value locked by
 // the plan or system can't be changed (403 setting_locked).
 func (h *Handler) SetTenantSettingValue(c *fiber.Ctx) error {
+	// How people sign in is for admins with full access.
+	if models.ModuleKey(c.Params("module")) == models.SettingsSignIn && !middleware.FullAdmin(c) {
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Only admins with full access can change how people sign in", "code": "no_access"})
+	}
 	tenantID := middleware.GetTenantID(c)
 	if ok, resp := h.writeSetting(c, models.SettingScopeTenant, tenantID); !ok {
 		return resp

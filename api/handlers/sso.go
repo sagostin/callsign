@@ -289,7 +289,7 @@ func (h *Handler) ssoAccount(p *models.IdentityProvider, claims oidc.Claims) (*m
 		if deleted > 0 {
 			return nil, "The account for " + email + " was deleted. Ask your administrator to add you again."
 		}
-		user = models.User{Username: email, Email: email, Role: role, TenantID: p.TenantID, Enabled: true,
+		user = models.User{Username: email, Email: email, Role: role, TenantID: p.TenantID, PermissionGroupID: p.PermissionGroupID, Enabled: true,
 			FirstName: claims.String("given_name"), LastName: claims.String("family_name")}
 		user.SetPassword(oidc.Random(32)) // signs in through the provider; a reset can set a real one
 		if err := h.DB.Create(&user).Error; err != nil {
@@ -374,6 +374,8 @@ type idpInput struct {
 	NewUsers       string `json:"new_users"`
 	GroupsClaim    string `json:"groups_claim"`
 	AdminGroups    string `json:"admin_groups"`
+	// PermissionGroupID: 0 is full access
+	PermissionGroupID *uint `json:"permission_group_id"`
 }
 
 func idpView(p *models.IdentityProvider) fiber.Map {
@@ -382,6 +384,7 @@ func idpView(p *models.IdentityProvider) fiber.Map {
 		"client_id": p.ClientID, "has_secret": p.ClientSecretEncrypted != "",
 		"allowed_domains": p.AllowedDomains, "new_users": p.NewUsers,
 		"groups_claim": p.GroupsClaim, "admin_groups": p.AdminGroups, "system": p.TenantID == nil,
+		"permission_group_id": p.PermissionGroupID,
 	}
 }
 
@@ -459,6 +462,12 @@ var oidcHTTPAllowed = false
 func (in idpInput) apply(p *models.IdentityProvider) {
 	p.Name, p.Type, p.Issuer, p.ClientID = in.Name, in.Type, in.Issuer, in.ClientID
 	p.AllowedDomains, p.NewUsers, p.GroupsClaim, p.AdminGroups = in.AllowedDomains, in.NewUsers, strings.TrimSpace(in.GroupsClaim), in.AdminGroups
+	if in.PermissionGroupID != nil {
+		p.PermissionGroupID = in.PermissionGroupID
+		if *in.PermissionGroupID == 0 {
+			p.PermissionGroupID = nil
+		}
+	}
 	if in.Enabled != nil {
 		p.Enabled = *in.Enabled
 	}
@@ -477,6 +486,9 @@ func (h *Handler) CreateIdentityProvider(c *fiber.Ctx) error {
 	in.apply(&p)
 	if in.ClientSecret == "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "The client secret is needed"})
+	}
+	if msg := h.checkPermissionGroup(p.TenantID, p.PermissionGroupID); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 	if msg := checkIdP(c.Context(), &p); msg != "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
@@ -499,6 +511,9 @@ func (h *Handler) UpdateIdentityProvider(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
 	}
 	in.apply(&p)
+	if msg := h.checkPermissionGroup(p.TenantID, p.PermissionGroupID); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
+	}
 	if msg := checkIdP(c.Context(), &p); msg != "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}

@@ -55,6 +55,7 @@ func NewRouter(db *gorm.DB, cfg *config.Config) *Router {
 	if h.NotificationManager == nil {
 		h.NotificationManager = handlers.NewNotificationManager(cfg)
 		h.NotificationManager.SetVerifier(h.Auth.VerifyToken)
+		h.NotificationManager.SetAccess(h.Auth.AccessOf)
 		go h.NotificationManager.Run()
 	}
 	msgManager.Inbox = h.NotificationManager
@@ -350,6 +351,8 @@ func (r *Router) Init() {
 	tenantScoped := protected.Group("")
 	tenantScoped.Use(r.Tenant.RequireTenant())
 	tenantScoped.Use(r.Auth.RequireTenantAdminExcept(portalRoutes))
+	// Admins with a permission group: only their areas (admin_areas.go)
+	tenantScoped.Use(r.Auth.LimitAdmins(adminRule, portalRoutes))
 
 	// Tenant Settings
 	tenant := tenantScoped.Group("/tenant")
@@ -946,6 +949,7 @@ func (r *Router) Init() {
 	tenantAdmin := protected.Group("")
 	tenantAdmin.Use(r.Auth.RequireTenantAdmin())
 	tenantAdmin.Use(r.Tenant.RequireTenant())
+	tenantAdmin.Use(r.Auth.LimitAdmins(adminRule, nil))
 	tenantAdmin.Post("/classes-of-service", r.Handler.CreateClassOfService)
 	tenantAdmin.Put("/classes-of-service/:id", r.Handler.UpdateClassOfService)
 	tenantAdmin.Delete("/classes-of-service/:id", r.Handler.DeleteClassOfService)
@@ -995,6 +999,13 @@ func (r *Router) Init() {
 	users.Delete("/:id", r.Handler.DeleteUser)
 	users.Post("/:id/sessions/end", r.Handler.EndUserSessions)
 	users.Post("/:id/mfa/reset", r.Handler.ResetUserMFA)
+
+	// What the tenant's admins may see and change
+	permissionGroups := tenantAdmin.Group("/permission-groups")
+	permissionGroups.Get("/", r.Handler.ListPermissionGroups)
+	permissionGroups.Post("/", r.Handler.CreatePermissionGroup)
+	permissionGroups.Put("/:id", r.Handler.UpdatePermissionGroup)
+	permissionGroups.Delete("/:id", r.Handler.DeletePermissionGroup)
 
 	// System admin routes
 	system := protected.Group("/system")
@@ -1295,6 +1306,8 @@ func (r *Router) Init() {
 	// Extension portal routes (for extension panel / web client)
 	extPortal := protected.Group("/extension/portal")
 	extPortal.Use(r.Tenant.RequireTenant())
+	// Open to every admin with an extension; counts follow their group.
+	extPortal.Use(r.Auth.LimitAdmins(func(*fiber.Ctx) (middleware.AdminRule, bool) { return middleware.AdminRule{Any: true}, true }, nil))
 	extPortal.Get("/devices", r.Handler.GetExtensionDevices)
 	extPortal.Get("/call-history", r.Handler.GetExtensionCallHistory)
 	extPortal.Get("/voicemail", r.Handler.RequireModule(models.ModuleVoicemail), r.Handler.GetExtensionVoicemail)

@@ -381,7 +381,7 @@
             <input id="vm-email" type="email" v-model.trim="vm.email" class="input-field" placeholder="jane@example.com">
           </div>
           
-          <div class="form-group full-span">
+          <div v-if="can('voicemail')" class="form-group full-span">
             <span class="group-label">Greeting</span>
             <div class="greeting-row">
               <span>{{ greeting.own ? 'Its own greeting' : 'The standard greeting' }}</span>
@@ -396,7 +396,7 @@
           </div>
         </div>
         
-        <div v-if="hasVoicemail && mailboxSettings.length" class="mailbox-settings">
+        <div v-if="hasVoicemail && mailboxSettings.length && can('voicemail', 'manage')" class="mailbox-settings">
           <h4>Mailbox settings</h4>
           <p class="help-text">Each one follows its profile or the tenant unless set here.</p>
           <InheritedSettings
@@ -486,6 +486,7 @@ import { useRoute, useRouter } from 'vue-router'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { loadExtensionStatus, presenceOf } from '@/composables/extensionStatus'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
+import { can } from '@/services/access'
 import { settingId, useInheritedSettings } from '@/composables/useInheritedSettings'
 import ExtensionEndpoints from '../../components/features/ExtensionEndpoints.vue'
 import { classChoice, describeCalls, tagList } from './classText'
@@ -700,6 +701,7 @@ const vm = ref({
 const greeting = ref({ own: false, playing: false, busy: false })
 const greetingFile = ref(null)
 async function loadGreeting() {
+  if (!can('voicemail')) return
   try {
     const res = await voicemailAPI.getBox(extension.value.ext)
     greeting.value.own = !!res.data?.greeting_path
@@ -935,7 +937,7 @@ async function saveExtension() {
     } else {
       await extensionsAPI.update(extension.value.id, payload)
       const box = leftSettings.value?.box || {}
-      if (Object.keys(box).length && (payload.voicemail_enabled ?? vmStored.enabled)) await voicemailAPI.updateBox(extension.value.ext, box)
+      if (Object.keys(box).length && can('voicemail', 'manage') && (payload.voicemail_enabled ?? vmStored.enabled)) await voicemailAPI.updateBox(extension.value.ext, box)
       toast?.success('Extension updated successfully')
     }
     general.markClean()

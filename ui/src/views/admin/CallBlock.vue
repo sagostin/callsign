@@ -7,7 +7,7 @@
         <p v-else class="text-muted text-sm intro">Refuse calls from numbers you don't want, and stop calls to numbers nobody should dial.<template v-if="providerBlocks"> Your provider also blocks some numbers for everyone. Call history says when it stopped a call.</template></p>
       </div>
       <div class="header-actions">
-        <button class="btn-secondary" @click="openImport"><UploadIcon class="btn-icon" /> Import</button>
+        <button class="btn-secondary for-managers" @click="openImport"><UploadIcon class="btn-icon" /> Import</button>
         <button class="btn-primary" @click="openRule()"><PlusIcon class="btn-icon" /> Block Number</button>
       </div>
     </div>

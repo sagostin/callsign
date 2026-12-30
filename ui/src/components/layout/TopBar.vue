@@ -107,7 +107,7 @@
       </div>
 
       <!-- Tenant admins move between their own phone portal and the admin portal -->
-      <div class="portal-links" v-if="auth.permissions.isTenantAdmin() && !auth.permissions.isSystemAdmin()">
+      <div class="portal-links" v-if="auth.permissions.isTenantAdmin() && !auth.permissions.isSystemAdmin() && (!groupName() || auth.state.user?.extension)">
         <button
           type="button"
           class="portal-btn"
@@ -232,6 +232,7 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../../services/auth'
+import { can, groupName } from '../../services/access'
 import {
   Search as SearchIcon, Globe as GlobeIcon, Building2 as BuildingIcon,
   ChevronDown as ChevronDownIcon, Keyboard as KeyboardIcon,
@@ -414,7 +415,7 @@ const userInitials = computed(() => {
 const userRole = computed(() => {
   const role = auth.state.user?.role
   if (role === 'system_admin') return 'System admin'
-  if (role === 'tenant_admin') return 'Tenant admin'
+  if (role === 'tenant_admin') return groupName() || 'Tenant admin'
   return 'User'
 })
 
@@ -441,13 +442,13 @@ const showQuickAddPanel = ref(false)
 const quickAddItems = computed(() => {
   if (mode.value !== 'admin') return []
   return [
-    { label: 'Extension', route: '/admin/extensions/new', icon: PhoneIcon },
-    { label: 'Device', route: '/admin/devices/new', icon: SmartphoneIcon },
-    { label: 'Ring group', route: '/admin/ring-groups/new', icon: BellIcon },
-    { label: 'Queue', route: '/admin/queues/new', icon: UsersIcon },
-    { label: 'IVR menu', route: '/admin/ivr/menus/new', icon: MenuIcon },
-    { label: 'Recording', route: '/admin/audio?add=1', icon: MicIcon },
-  ]
+    { label: 'Extension', route: '/admin/extensions/new', area: 'extensions', icon: PhoneIcon },
+    { label: 'Device', route: '/admin/devices/new', area: 'devices', icon: SmartphoneIcon },
+    { label: 'Ring group', route: '/admin/ring-groups/new', area: 'inbound', icon: BellIcon },
+    { label: 'Queue', route: '/admin/queues/new', area: 'inbound', icon: UsersIcon },
+    { label: 'IVR menu', route: '/admin/ivr/menus/new', area: 'inbound', icon: MenuIcon },
+    { label: 'Recording', route: '/admin/audio?add=1', area: 'audio', icon: MicIcon },
+  ].filter((i) => can(i.area, 'manage'))
 })
 
 const handleQuickAdd = (item) => {

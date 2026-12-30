@@ -93,6 +93,7 @@
 import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import { can } from '../../services/access'
 import { numbersAPI, faxAPI } from '../../services/api.js'
 import DestinationPicker from '../../components/common/DestinationPicker.vue'
 import CallerRules from '../../components/routing/CallerRules.vue'
@@ -157,6 +158,7 @@ const load = async () => {
     loading.value = false
   }
   // Fax boxes for fax detection; none (or fax turned off) hides it.
+  if (!can('fax')) return
   try {
     const { data } = await faxAPI.listBoxes()
     faxBoxes.value = (data || []).filter(b => b.enabled !== false)

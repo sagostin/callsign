@@ -16,6 +16,7 @@ import SectionForm from './SectionForm.vue'
 import InheritedSettings from './InheritedSettings.vue'
 import FormSection from '@/components/forms/FormSection.vue'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'
+import { hasFullAccess } from '@/services/access'
 import { showProblem, useUnsavedChanges } from '@/composables/useForm'
 
 const props = defineProps({
@@ -44,7 +45,8 @@ const s = useInheritedSettings(async () => {
   }
 }, props.save)
 const { busy, dirty, problems, set } = s
-const shown = computed(() => (props.only ? s.settings.value.filter((x) => x.module === props.only) : s.settings.value))
+// How people sign in is for admins with full access.
+const shown = computed(() => s.settings.value.filter((x) => (!props.only || x.module === props.only) && (x.module !== 'sign_in' || hasFullAccess())))
 useUnsavedChanges(() => (dirty.value ? s.changes() : {}), { sections: true })
 
 async function start() {

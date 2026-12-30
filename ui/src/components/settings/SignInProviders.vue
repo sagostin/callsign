@@ -92,6 +92,14 @@
               </span>
             </label>
           </fieldset>
+          <label v-if="form.new_users === 'create' && form.admin_groups.trim() && groups.length" class="ff">
+            <span class="ff-label">Access of accounts it creates</span>
+            <select v-model.number="form.permission_group_id" class="input-field">
+              <option :value="0">Full access</option>
+              <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
+            </select>
+            <span class="ff-help">Change it for each person under Admin Users.</span>
+          </label>
         </template>
         <p v-else class="ff ff--full ff-help">It signs in existing system admins, matched by email the first time.</p>
 
@@ -159,6 +167,7 @@
               <span class="form-check-title">{{ a.name || a.username }} <span class="sp-meta-inline">{{ a.email }}</span></span>
               <span class="form-check-desc">
                 <template v-if="!a.enabled">Turned off. </template>
+                <template v-if="!a.full_access">Limited by a permission group, so choose someone with full access too. </template>
                 {{ a.linked_sso ? 'Has signed in with single sign-on.' : "Hasn't signed in with single sign-on yet." }}
               </span>
             </span>
@@ -180,7 +189,7 @@
 import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import { Plus as PlusIcon } from 'lucide-vue-next'
-import { tenantSettingsAPI, systemAPI } from '@/services/api'
+import { tenantSettingsAPI, systemAPI, permissionGroupsAPI } from '@/services/api'
 
 const props = defineProps({ scope: { type: String, default: 'tenant' } })
 const system = computed(() => props.scope === 'system')
@@ -204,6 +213,7 @@ const typeInfo = computed(() => types.find(t => t.id === form.value?.type) || ty
 const typeLabel = (id) => types.find(t => t.id === id)?.label || id
 
 const providers = ref([])
+const groups = ref([]) // permission groups
 const callbackUrl = ref(`${window.location.origin}/api/auth/sso/callback`)
 const loading = ref(true)
 const form = ref(null)
@@ -250,6 +260,7 @@ async function savePolicy() {
 
 async function load() {
   loadPolicy()
+  if (!system.value) permissionGroupsAPI.list().then((r) => { groups.value = r.data || [] }).catch(() => {})
   loading.value = true
   try {
     const res = await apiFor().list()
@@ -265,14 +276,14 @@ onMounted(load)
 
 function blank() {
   return { id: null, originalName: '', type: 'entra', name: '', issuer: '', client_id: '', client_secret: '', has_secret: false,
-    allowed_domains: '', groups_claim: '', admin_groups: '', new_users: 'match_only', enabled: true }
+    allowed_domains: '', groups_claim: '', admin_groups: '', new_users: 'match_only', permission_group_id: 0, enabled: true }
 }
 function startCreate() {
   form.value = blank()
   error.value = ''
 }
 function edit(p) {
-  form.value = { ...blank(), ...p, originalName: p.name, client_secret: '', admin_groups: p.admin_groups || '', groups_claim: p.groups_claim || '' }
+  form.value = { ...blank(), ...p, originalName: p.name, permission_group_id: p.permission_group_id || 0, client_secret: '', admin_groups: p.admin_groups || '', groups_claim: p.groups_claim || '' }
   error.value = ''
 }
 function typeChanged() {
@@ -286,7 +297,7 @@ async function save() {
   const f = form.value
   const body = { name: f.name, type: f.type, issuer: f.issuer, client_id: f.client_id, client_secret: f.client_secret,
     allowed_domains: f.allowed_domains, groups_claim: f.groups_claim, admin_groups: f.admin_groups,
-    new_users: f.admin_groups.trim() ? f.new_users : 'match_only', enabled: f.enabled }
+    new_users: f.admin_groups.trim() ? f.new_users : 'match_only', permission_group_id: f.permission_group_id, enabled: f.enabled }
   try {
     if (f.id) await apiFor().update(f.id, body)
     else await apiFor().create(body)

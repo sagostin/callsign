@@ -516,7 +516,8 @@ type userInput struct {
 	ExtensionID *uint            `json:"extension_id"`
 	Role        *models.UserRole `json:"role"`
 	TenantID    *uint            `json:"tenant_id"`
-	Permissions *string          `json:"permissions"`
+	// PermissionGroupID limits a tenant admin to a group; 0 is full access.
+	PermissionGroupID *uint `json:"permission_group_id"`
 	// Enabled off stops the account signing in and ends its sessions.
 	Enabled *bool `json:"enabled"`
 }
@@ -578,6 +579,9 @@ func applyUserInput(c *fiber.Ctx, user *models.User, in *userInput) error {
 	}
 	if in.ExtensionID != nil {
 		user.ExtensionID = in.ExtensionID
+		if *in.ExtensionID == 0 {
+			user.ExtensionID = nil
+		}
 	}
 	if in.Role != nil {
 		switch *in.Role {
@@ -591,11 +595,15 @@ func applyUserInput(c *fiber.Ctx, user *models.User, in *userInput) error {
 		}
 		user.Role = *in.Role
 	}
-	if in.Permissions != nil {
-		if !sysAdmin {
-			return fmt.Errorf("only a system admin can set permissions")
+	if in.PermissionGroupID != nil {
+		var group *uint
+		if *in.PermissionGroupID != 0 {
+			group = in.PermissionGroupID
 		}
-		user.Permissions = *in.Permissions
+		if user.ID != 0 && user.ID == middleware.GetUserID(c) && !sameID(group, user.PermissionGroupID) {
+			return fmt.Errorf("you can't change your own access: ask another admin")
+		}
+		user.PermissionGroupID = group
 	}
 	switch {
 	case tenant != nil:
@@ -639,6 +647,9 @@ func (h *Handler) CreateUser(c *fiber.Ctx) error {
 	if err := applyUserInput(c, &user, &in); err != nil {
 		h.logWarn("USER", "CreateUser: rejected", h.reqFields(c, map[string]interface{}{"error": err.Error()}))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if msg := h.checkPermissionGroup(user.TenantID, user.PermissionGroupID); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 	if user.TenantID != nil {
 		if resp, blocked := enforceLimit(c, h.DB, *user.TenantID, models.LimitUsers, 1); blocked {
@@ -706,6 +717,9 @@ func (h *Handler) UpdateUser(c *fiber.Ctx) error {
 		h.logWarn("USER", "UpdateUser: rejected", h.reqFields(c, map[string]interface{}{"error": err.Error(), "user_id": id}))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
+	if msg := h.checkPermissionGroup(user.TenantID, user.PermissionGroupID); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
+	}
 	// Moving a user into another tenant counts against that tenant's plan.
 	if user.TenantID != nil && *user.TenantID != prevTenant {
 		if resp, blocked := enforceLimit(c, h.DB, *user.TenantID, models.LimitUsers, 1); blocked {
@@ -725,6 +739,9 @@ func (h *Handler) UpdateUser(c *fiber.Ctx) error {
 	// changes, or the account is turned off.
 	if reason := sessionEndingChange(&before, user); reason != "" {
 		models.RevokeUserSessions(h.DB, user.ID, "", reason)
+	}
+	if !sameID(before.PermissionGroupID, user.PermissionGroupID) {
+		h.NotificationManager.Reconnect(user.ID)
 	}
 
 	h.logInfo("USER", "UpdateUser: user updated successfully", h.reqFields(c, map[string]interface{}{"user_id": id, "username": user.Username}))
@@ -3169,7 +3186,7 @@ func sessionEndingChange(before, after *models.User) string {
 		return models.RevokedAccountOff
 	case before.Password != after.Password:
 		return models.RevokedPassword
-	case before.Role != after.Role || before.Permissions != after.Permissions ||
+	case before.Role != after.Role ||
 		(before.TenantID == nil) != (after.TenantID == nil) ||
 		before.TenantID != nil && after.TenantID != nil && *before.TenantID != *after.TenantID:
 		return models.RevokedAccountChanged

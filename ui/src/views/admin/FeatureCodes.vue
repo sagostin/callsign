@@ -150,6 +150,7 @@
 </template>
 
 <script setup>
+import { hasFullAccess } from '@/services/access'
 import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import {
@@ -194,7 +195,7 @@ const paramSummary = (code) => {
     .map(p => {
       const v = code.params[p.key]
       if (p.type === 'enum') return p.options.find(o => o.value === v)?.label || v
-      if (p.type === 'connector') return `To ${connectors.value.find(c => String(c.id) === v)?.name || 'connector ' + v}`
+      if (p.type === 'connector') return `To ${connectors.value.find(c => String(c.id) === v)?.name || 'a connector'}`
       if (p.type === 'own_number') return `Shows ${formatPhoneNumber(v)}`
       if (p.type === 'collect') {
         try { return 'Asks for ' + JSON.parse(v).map(f => f.name).join(', ') } catch { return '' }
@@ -233,6 +234,7 @@ const filteredCodes = computed(() => {
 // The tenant's connectors, to name the ones codes use.
 const connectors = ref([])
 const loadConnectors = async () => {
+  if (!hasFullAccess()) return
   try {
     const res = await tenantSettingsAPI.listConnectors()
     connectors.value = Array.isArray(res.data) ? res.data : []

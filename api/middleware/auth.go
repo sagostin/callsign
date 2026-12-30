@@ -225,68 +225,6 @@ func GetRole(c *fiber.Ctx) models.UserRole {
 	return models.RoleUser
 }
 
-// RequirePermission is middleware that requires specific permissions
-func (a *AuthMiddleware) RequirePermission(perms ...models.Permission) fiber.Handler {
-	return func(c *fiber.Ctx) error {
-		claims, ok := c.Locals("claims").(*Claims)
-		if !ok {
-			return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Authentication required"})
-		}
-
-		// System admin has all permissions
-		if claims.Role == models.RoleSystemAdmin {
-			return c.Next()
-		}
-
-		// Get user from database to check permissions
-		var user models.User
-		if err := a.DB.First(&user, claims.UserID).Error; err != nil {
-			return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "User not found"})
-		}
-
-		// Check if user has any of the required permissions
-		if user.HasAnyPermission(perms...) {
-			return c.Next()
-		}
-
-		return c.Status(http.StatusForbidden).JSON(fiber.Map{
-			"error":    "Insufficient permissions",
-			"required": perms,
-		})
-	}
-}
-
-// RequireAllPermissions is middleware that requires ALL specified permissions
-func (a *AuthMiddleware) RequireAllPermissions(perms ...models.Permission) fiber.Handler {
-	return func(c *fiber.Ctx) error {
-		claims, ok := c.Locals("claims").(*Claims)
-		if !ok {
-			return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Authentication required"})
-		}
-
-		// System admin has all permissions
-		if claims.Role == models.RoleSystemAdmin {
-			return c.Next()
-		}
-
-		// Get user to check permissions
-		var user models.User
-		if err := a.DB.First(&user, claims.UserID).Error; err != nil {
-			return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "User not found"})
-		}
-
-		// Check if user has ALL required permissions
-		if user.HasAllPermissions(perms...) {
-			return c.Next()
-		}
-
-		return c.Status(http.StatusForbidden).JSON(fiber.Map{
-			"error":    "Insufficient permissions",
-			"required": perms,
-		})
-	}
-}
-
 // RequireTenantAdminExcept lets system and tenant admins through, and lets a
 // plain user through only on the routes listed in allowed ("METHOD /path" as
 // registered, e.g. "GET /api/recordings/:id"). Unlisted routes are admin-only,

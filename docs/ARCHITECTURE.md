@@ -96,12 +96,12 @@ api/
 │   │   └── ...
 │   └── ...               # 31 handler files total
 ├── middleware/
-│   ├── auth.go           # JWT auth, role checks, permissions
+│   ├── auth.go           # JWT auth, role checks
 │   ├── tenant.go         # X-Tenant-ID scoping for system admins
 │   ├── cors.go           # CORS configuration
 │   ├── audit.go          # Audit log middleware
 │   ├── logging.go        # Request logging (recovery, etc.)
-│   └── permissions.go    # Permission-based access control
+│   └── admin_access.go   # Permission groups: what a limited tenant admin may see and change
 ├── models/               # 42 GORM model files (PostgreSQL)
 │   ├── base.go           # DB init, AutoMigrate, seeds
 │   ├── extension.go      # SIP extensions

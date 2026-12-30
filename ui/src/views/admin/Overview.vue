@@ -79,7 +79,7 @@
     <!-- Dashboard Panels -->
     <div class="dashboard-panels">
       <!-- Recent Alerts Panel -->
-      <div class="panel">
+      <div v-if="hasFullAccess()" class="panel">
         <div class="panel-header">
           <div class="panel-header-content">
             <AlertTriangleIcon class="panel-icon" />
@@ -166,6 +166,7 @@
 <script setup>
 import { ref, reactive, onMounted, onUnmounted, computed } from 'vue'
 import { useRoute } from 'vue-router'
+import { can, hasFullAccess } from '../../services/access'
 import StatCard from '../../components/features/StatCard.vue'
 import { dashboardAPI, auditLogAPI, tenantSettingsAPI } from '../../services/api'
 import { 
@@ -195,6 +196,7 @@ const tenantLink = (link) => {
   return { path: `/t/${route.params.tenantId}/admin/${path}`, query: Object.fromEntries(new URLSearchParams(query || '')) }
 }
 const fetchChecklist = async () => {
+  if (!can('settings', 'manage')) return
   try {
     const res = await tenantSettingsAPI.setupChecklist()
     checklist.value = Array.isArray(res.data) ? res.data : (res.data?.data || [])
@@ -249,6 +251,7 @@ const fetchOverview = async () => {
 }
 
 const fetchAlerts = async () => {
+  if (!hasFullAccess()) return // from the audit log
   try {
     const res = await auditLogAPI.list({ limit: 5, severity: 'warning,critical' })
     // The response interceptor unwraps { data: [...] }; accept either shape.

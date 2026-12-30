@@ -128,7 +128,10 @@ func (f *fakeIdP) sign(t *testing.T, c jwt.MapClaims) string {
 }
 
 // ssoApp is the sign-in app with the SSO routes and a provider stand-in.
-func ssoApp(t *testing.T) (*fiber.App, *Handler, *fakeIdP) {
+func ssoApp(t *testing.T) (*fiber.App, *Handler, *fakeIdP) { return ssoAppWith(t, nil) }
+
+// ssoAppWith also mounts more signed-in routes.
+func ssoAppWith(t *testing.T, more func(h *Handler, p fiber.Router)) (*fiber.App, *Handler, *fakeIdP) {
 	t.Helper()
 	idp := newFakeIdP(t)
 	prevDo, prevHTTP := oidc.Do, oidcHTTPAllowed
@@ -153,8 +156,11 @@ func ssoApp(t *testing.T) (*fiber.App, *Handler, *fakeIdP) {
 		p.Post("/system/sso-providers", h.CreateIdentityProvider)
 		p.Post("/auth/mfa/totp", h.StartTOTP)
 		p.Post("/auth/mfa/totp/:id/confirm", h.ConfirmTOTP)
+		if more != nil {
+			more(h, p)
+		}
 	})
-	h.DB.AutoMigrate(&models.IdentityProvider{}, &models.UserIdentity{}, &models.SSOSignIn{},
+	h.DB.AutoMigrate(&models.PermissionGroup{}, &models.IdentityProvider{}, &models.UserIdentity{}, &models.SSOSignIn{},
 		&models.MFAFactor{}, &models.MFARecoveryCode{}, &models.PasswordResetToken{})
 	return app, h, idp
 }

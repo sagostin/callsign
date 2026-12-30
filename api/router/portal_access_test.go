@@ -121,7 +121,7 @@ func seedPortal(t *testing.T) *gorm.DB {
 		&models.FaxBox{}, &models.FaxJob{}, &models.FaxAttempt{}, &models.FaxPrepared{}, &models.FaxEndpoint{},
 		&models.Device{}, &models.AuditLog{}, &models.Destination{}, &models.SMSNumberAssignment{}, &models.ChatThread{}, &models.ChatMessage{},
 		&models.ChatAttachment{}, &models.ChatThreadRead{}, &models.MessageQueueItem{}, &models.MessagingProvider{}, &models.MessagingOptOut{},
-		&models.MessagingSettings{}, &models.MessageEvent{}); err != nil {
+		&models.MessagingSettings{}, &models.MessageEvent{}, &models.PermissionGroup{}); err != nil {
 		t.Fatal(err)
 	}
 	must := func(v interface{}) {
@@ -158,6 +158,7 @@ func seedPortal(t *testing.T) *gorm.DB {
 	must(&models.FaxPrepared{ID: 1, UUID: uuid.MustParse("22222222-2222-2222-2222-222222222222"), TenantID: 1, UserID: 99, Pages: 1, ExpiresAt: time.Now().Add(time.Hour)})
 	must(&models.FaxEndpoint{TenantID: &one, Type: "tenant", TypeID: 1, EndpointType: models.FaxEndpointWebhook, Endpoint: "https://SECRET.test", Enabled: true})
 	must(&models.Device{TenantID: 1, MAC: "AABBCCDDEEFF"})
+	must(&models.User{ID: 5, TenantID: ptr(uint(1)), Username: "admin", Email: "admin@one.test", Password: "x", Role: models.RoleTenantAdmin, Enabled: true})
 	// A shared texting number that only 1001 works.
 	must(&models.Destination{ID: 1, TenantID: 1, DestinationNumber: "+15125550100", Description: "SECRET", SMSEnabled: true, SMSMode: "shared", Enabled: true})
 	must(&models.SMSNumberAssignment{TenantID: 1, DestinationID: 1, ExtensionID: 11, Enabled: true})

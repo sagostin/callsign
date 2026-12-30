@@ -47,6 +47,14 @@ func (h *Handler) ListExtensions(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch extensions"})
 	}
 
+	// The other areas' forms pick from this list: names and numbers do.
+	if !middleware.CanAdmin(c, models.AreaExtensions, models.AccessView) {
+		for i, e := range extensions {
+			extensions[i] = models.Extension{ID: e.ID, UUID: e.UUID, TenantID: e.TenantID, Extension: e.Extension, Enabled: e.Enabled,
+				EffectiveCallerIDName: e.EffectiveCallerIDName, DirectoryFirstName: e.DirectoryFirstName, DirectoryLastName: e.DirectoryLastName}
+		}
+	}
+
 	return c.JSON(fiber.Map{"data": extensions})
 }
 

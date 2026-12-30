@@ -357,6 +357,19 @@ The first rule that is for the call and can act decides. **Try a call** under th
 - A user can optionally be linked to an extension
 - Extensions can also log in directly using extension-based auth (for the user portal)
 
+### Admins who manage only some things
+
+A tenant's admins have full access unless they are in a permission group. To let a receptionist change the hours but not the trunks:
+
+1. **Settings → Permission Groups → New Group.** Start from one of the examples, such as Front desk, then choose **No access**, **View** or **Manage** for each area.
+2. **Settings → Admin Users**, open the person, or add them, and choose the group under **Access**.
+
+They see only the pages of those areas, and on a page they may only view, a note says so. A change to a group counts from the next click; nobody has to sign in again. Admin users, permission groups, sign-in settings, API keys, integrations, the email server, email wording and the audit log always need full access.
+
+- You can't change your own access, so someone with full access always remains.
+- When only single sign-on is allowed, at least one emergency access admin needs full access.
+- A sign-in provider that creates admins can put them in a group: **Tenant Settings → Single sign-on**.
+
 ---
 
 ## Call Routing

@@ -1,7 +1,6 @@
 package models
 
 import (
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -32,8 +31,10 @@ type User struct {
 	Password string `json:"-" gorm:"not null"` // Never expose password in JSON
 
 	// Role and permissions
-	Role        UserRole `json:"role" gorm:"type:varchar(50);default:'user'"`
-	Permissions string   `json:"permissions,omitempty" gorm:"type:text"` // Comma-separated permissions
+	Role UserRole `json:"role" gorm:"type:varchar(50);default:'user'"`
+	// PermissionGroupID limits a tenant admin to the areas of a group; null
+	// is full access.
+	PermissionGroupID *uint `json:"permission_group_id" gorm:"index"`
 
 	// Tenant association (null for system admins)
 	TenantID *uint   `json:"tenant_id" gorm:"index"`
@@ -101,19 +102,4 @@ func (u *User) CanAccessTenant(tenantID uint) bool {
 		return true
 	}
 	return u.TenantID != nil && *u.TenantID == tenantID
-}
-
-// HasCustomPermission checks if user has a permission in their custom Permissions field
-// This is for user-specific permission overrides, not role-based permissions
-func (u *User) HasCustomPermission(permission string) bool {
-	if u.Permissions == "" {
-		return false
-	}
-	perms := strings.Split(u.Permissions, ",")
-	for _, p := range perms {
-		if strings.TrimSpace(p) == permission || strings.TrimSpace(p) == "*" {
-			return true
-		}
-	}
-	return false
 }
