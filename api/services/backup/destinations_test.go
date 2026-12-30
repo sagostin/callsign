@@ -326,3 +326,14 @@ func TestDestinationIDs(t *testing.T) {
 		}
 	}
 }
+
+func TestRenumberConditions(t *testing.T) {
+	r := map[string]interface{}{"conditions": `[{"type":"time_condition","op":"in","value":"7"},{"type":"number_list","op":"in","value":9},` +
+		`{"type":"holiday_list","op":"in","value":"Office"},{"type":"caller_id","op":"equals","value":"7"}]`}
+	renumberConditions(r, map[string]map[uint64]uint64{"time_conditions": {7: 70}})
+	want := `[{"op":"in","type":"time_condition","value":"70"},{"op":"in","type":"number_list","value":"0"},` +
+		`{"op":"in","type":"holiday_list","value":"Office"},{"op":"equals","type":"caller_id","value":"7"}]`
+	if r["conditions"] != want {
+		t.Errorf("%v", r["conditions"])
+	}
+}

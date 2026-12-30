@@ -23,7 +23,7 @@ func (s *Service) loadHandling(ctx *callContext, ext *models.Extension) *handlin
 	return &handling{
 		ext:  ext,
 		list: models.LoadCallHandling(ctx.db, ext),
-		call: models.RuleCall{CallerNumber: ctx.callerID, CallerName: ctx.callerName,
+		call: models.RuleCall{CallerNumber: ctx.callerID, CallerName: ctx.callerName, Called: ctx.inboundNumber,
 			At: models.SwitchNow().In(models.TenantLocation(ctx.db, ext.TenantID))},
 	}
 }
@@ -356,28 +356,8 @@ func (s *Service) ringNumbers(ctx *callContext, ext *models.Extension, st *model
 }
 
 // deviceDial rings only some kinds of device.
-// The extension's own SIP login counts as a desk phone.
 func (s *Service) deviceDial(ctx *callContext, ext *models.Extension, kinds []string) string {
-	want := map[string]bool{}
-	for _, k := range kinds {
-		want[k] = true
-	}
-	var users []string
-	if want[models.DeviceDesk] {
-		users = append(users, ext.Extension)
-	}
-	eps, _ := models.ExtensionEndpoints(ctx.db, ext)
-	for _, e := range eps {
-		if e.RegistrationUser == "" {
-			continue
-		}
-		switch {
-		case e.Kind == models.EndpointKindDesk && want[models.DeviceDesk],
-			e.Kind == models.EndpointKindSoftphone && want[models.DeviceSoftphone],
-			e.Kind == models.EndpointKindMobile && want[models.DeviceMobile]:
-			users = append(users, e.RegistrationUser)
-		}
-	}
+	users := models.DeviceUsers(ctx.db, ext, kinds)
 	if len(users) == 0 {
 		return ""
 	}

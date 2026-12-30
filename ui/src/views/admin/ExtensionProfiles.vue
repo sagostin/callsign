@@ -157,12 +157,9 @@
 
           <!-- Call Handling Rules (only when editing) -->
           <div class="form-section" v-if="isEditing && form.id">
-            <h4>Call Handling Rules</h4>
-            <p class="help-text">Defaults for every extension using this profile. An extension's own rules and its own forwarding settings come first; these apply where they don't, before voicemail.</p>
-            <CallHandlingRules
-              :profileId="form.id"
-              :api="extensionProfilesAPI"
-            />
+            <h4>Call handling</h4>
+            <p class="help-text">For every extension with this profile. An extension's own rules and settings come first. Changes here save straight away.</p>
+            <CallHandling profile :api="extensionProfilesAPI" :owner-id="form.id" />
           </div>
         </div>
         <div class="modal-footer">
@@ -179,7 +176,7 @@
 <script setup>
 import { ref, computed, onMounted, inject } from 'vue'
 import { Plus as PlusIcon, Users as UsersIcon, Check as CheckIcon } from 'lucide-vue-next'
-import CallHandlingRules from '../../components/common/CallHandlingRules.vue'
+import CallHandling from '@/components/calls/CallHandling.vue'
 import { extensionProfilesAPI, featureCodesAPI } from '@/services/api'
 
 const toast = inject('toast')

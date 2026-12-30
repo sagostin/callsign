@@ -324,6 +324,11 @@ func (h *Handler) DeleteNumberList(c *fiber.Ctx) error {
 	if used > 0 {
 		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Routing rules use this list. Take it off them first."})
 	}
+	if l.TenantID != nil {
+		if used := models.CallRulesUsing(h.DB, *l.TenantID, models.CondNumberList, l.ID); len(used) > 0 {
+			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Call handling rules use this list (" + strings.Join(used, ", ") + "). Change them first."})
+		}
+	}
 	err = h.DB.Transaction(func(tx *gorm.DB) error {
 		return errors.Join(tx.Where("list_id = ?", l.ID).Delete(&models.NumberListEntry{}).Error,
 			tx.Where("kind = ? AND target_id = ?", models.GrantList, l.ID).Delete(&models.RoutingGrant{}).Error,

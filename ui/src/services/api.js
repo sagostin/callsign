@@ -212,6 +212,8 @@ export const extensionsAPI = {
     addToDevice: (id, data) => api.post(`/extensions/${id}/device-lines`, data),
     removeFromDevice: (id, lineId) => api.delete(`/extensions/${id}/device-lines/${lineId}`),
     // Call Handling Rules
+    getCallHandling: (extId) => api.get(`/extensions/${extId}/call-handling`),
+    tryCallHandling: (extId, call) => api.post(`/extensions/${extId}/call-handling/try`, call),
     listCallRules: (extId) => api.get(`/extensions/${extId}/call-rules`),
     createCallRule: (extId, data) => api.post(`/extensions/${extId}/call-rules`, data),
     updateCallRule: (extId, ruleId, data) => api.put(`/extensions/${extId}/call-rules/${ruleId}`, data),

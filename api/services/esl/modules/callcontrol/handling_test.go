@@ -471,3 +471,101 @@ func TestCallHandlingSteps(t *testing.T) {
 		})
 	}
 }
+
+// "Try a call" must say what a call would do: the same rings, in the same
+// order, and the same end.
+func TestTryMatchesCalls(t *testing.T) {
+	ends := map[models.RuleEvent]string{models.TryAnswered: "SUCCESS", models.RuleOnPhone: "USER_BUSY",
+		models.RuleNoAnswer: "NO_ANSWER", models.RuleOffline: "USER_NOT_REGISTERED"}
+	for part := 0; part < 4; part++ {
+		t.Run(strconv.Itoa(part), func(t *testing.T) {
+			t.Parallel()
+			b := newBench(t)
+			seen := map[string]int{}
+			for i := 0; i < mixes(); i++ {
+				seed := int64(part)*1_000_000 + int64(i)
+				r := rand.New(rand.NewSource(seed))
+				how := b.mix(r)
+				id := uint(1)
+				for k := r.Intn(4); k > 0; k-- {
+					x := models.CallHandlingRule{TenantID: 1, ExtensionID: &id, Name: "s", Priority: r.Intn(30), Enabled: true, ActionType: models.RuleActionSteps,
+						Events: pick(r, models.CallHandlingEvents{AnyCall: true}, models.CallHandlingEvents{OnPhone: true, NoAnswer: true},
+							models.CallHandlingEvents{Offline: true}, models.CallHandlingEvents{DND: true, NoAnswer: true})}
+					for n := 1 + r.Intn(3); n > 0; n-- {
+						s := pick(r, models.HandlingStep{Do: "send", To: pick(r, "1002", "1004", "2000", "+447700900123", "+33142685300")},
+							models.HandlingStep{Do: "numbers", Numbers: models.FollowMeTargets{{Number: pick(r, "1003", "+33142685300")}}},
+							models.HandlingStep{Do: "voicemail", To: pick(r, "", "1003")}, models.HandlingStep{Do: "refuse"})
+						if x.Events.AnyCall && r.Intn(2) == 0 {
+							s = pick(r, models.HandlingStep{Do: "ring"}, models.HandlingStep{Do: "ring", Devices: []string{pick(r, "softphone", "mobile")}})
+						}
+						x.Steps = append(x.Steps, s)
+					}
+					if r.Intn(4) == 0 {
+						x.Conditions = models.CallHandlingConditions{{Type: "caller_id", Op: "equals", Value: "1002"}}
+					}
+					b.must(b.db.Create(&x).Error)
+					how += fmt.Sprintf("\n  steps@%d %+v %s if %v", x.Priority, x.Events, x.Steps.Summary(), x.Conditions)
+				}
+				from := pick(r, "1002", "1003", "+447700900999")
+				goes := pick(r, models.TryAnswered, models.RuleOnPhone, models.RuleNoAnswer, models.RuleOffline)
+				var ext models.Extension
+				b.must(b.db.First(&ext, 1).Error)
+				own := ""
+				if from[0] != '+' {
+					own = from
+				}
+				var want, results []string
+				for _, st := range models.TryCall(b.db, &ext, models.RuleCall{CallerNumber: from, CallerName: "Caller", At: models.SwitchNow()}, own, goes) {
+					for _, row := range st.Rows {
+						for _, s := range row.Tried {
+							if !s.Did {
+								continue
+							}
+							switch s.Do {
+							case models.StepDoRing:
+								want, results = append(want, "ring"), append(results, ends[goes])
+							case models.StepDoNumbers, models.StepDoSend:
+								want, results = append(want, "bridge"), append(results, "NO_ANSWER")
+							case models.StepDoVoicemail:
+								want = append(want, "VOICEMAIL "+map[bool]string{true: "1001", false: s.To}[s.To == ""])
+							case models.StepDoRefuse:
+								want = append(want, "respond")
+							case models.StepDoEnd:
+								want = append(want, "hangup")
+							}
+						}
+					}
+				}
+				var got []string
+				n := 0
+				for _, a := range b.call(strconv.Itoa(i), from, false, results, b.svc.handleExtensionCall) {
+					app, _, _ := strings.Cut(a, " ")
+					switch app {
+					case "bridge":
+						if n < len(results) && len(got) < len(want) && want[len(got)] == "ring" && strings.Contains(a, "1001") {
+							app = "ring"
+						}
+						n++
+						got = append(got, app)
+					case "VOICEMAIL":
+						got = append(got, a)
+					case "respond", "hangup":
+						got = append(got, app)
+					}
+				}
+				if strings.Join(got, ", ") != strings.Join(want, ", ") {
+					t.Fatalf("seed %d, from %s, goes %s\n  %s\ntry said: %v\nthe call: %v", seed, from, goes, how, want, got)
+				}
+				for _, w := range got {
+					seen[strings.Fields(w)[0]]++
+				}
+			}
+			for _, app := range []string{"ring", "bridge", "VOICEMAIL", "respond", "hangup"} {
+				if seen[app] == 0 {
+					t.Errorf("no mix used %s", app)
+				}
+			}
+			t.Logf("%v", seen)
+		})
+	}
+}

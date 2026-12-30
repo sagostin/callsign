@@ -599,7 +599,7 @@ The IVR service (`api/services/esl/modules/ivr/service.go`) executes flows by:
 ### Frontend Components
 - `Extensions.vue` - List view with search/filter
 - `ExtensionDetail.vue` - Full editing with tabs:
-  - General, Call Handling, Voicemail, Devices, Forwarding, Phone Numbers
+  - General, Call Handling, Voicemail, Devices, Phone Numbers
 
 ---
 

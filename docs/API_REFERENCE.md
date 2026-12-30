@@ -38,9 +38,10 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | DELETE | `/api/extensions/:ext` | Delete extension |
 | GET | `/api/extensions/:ext/status` | Get extension registration status |
 | GET | `/api/extensions/:ext/call-handling` | Everything that decides the extension's calls, as one list: at each point (`any_call`, `on_phone`, `no_answer`, `offline`, `dnd`) the rows tried in order, and where each comes from |
+| POST | `/api/extensions/:ext/call-handling/try` | What a call would do, without ringing anything: `caller`, `name`, `called`, `at` (`2026-12-29T20:00`, in the tenant's time zone; now if empty) and `goes` (`answered`, `no_answer`, `on_phone`, `offline`, `dnd`). Each row says whether it `runs`, `why` not, and the steps `tried` |
 | GET | `/api/extensions/:ext/call-rules` | List call handling rules |
-| POST | `/api/extensions/:ext/call-rules` | Create call handling rule. With `"action_type": "steps"`, `steps` lists what to do in order: `{"do": "ring"\|"numbers"\|"send"\|"voicemail"\|"refuse"\|"end"}` with `to`, `timeout`, `devices`, `numbers`, `in_turn`, `reason` |
-| PUT | `/api/extensions/:ext/call-rules/:ruleId` | Update call handling rule |
+| POST | `/api/extensions/:ext/call-rules` | Create call handling rule. With `"action_type": "steps"`, `steps` lists what to do in order: `{"do": "ring"\|"numbers"\|"send"\|"voicemail"\|"refuse"\|"end"}` with `to`, `timeout`, `devices`, `numbers`, `in_turn`, `reason`. `conditions` are `{"type", "op", "value"}`; besides the caller, time, day and date, `type` can be `time_condition`, `number_list` or `holiday_list` (an id) or `called_number` |
+| PUT | `/api/extensions/:ext/call-rules/:ruleId` | Update call handling rule. Fields left out keep their value |
 | DELETE | `/api/extensions/:ext/call-rules/:ruleId` | Delete call handling rule |
 | POST | `/api/extensions/:ext/call-rules/reorder` | Reorder call handling rules |
 

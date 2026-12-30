@@ -773,6 +773,9 @@ func (h *Handler) DeleteTimeCondition(c *fiber.Ctx) error {
 	if used := models.RulesUsingTimeCondition(h.DB, tenantID, condition.ID); len(used) > 0 {
 		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Routing rules use its hours (" + strings.Join(used, ", ") + "). Change them first."})
 	}
+	if used := models.CallRulesUsing(h.DB, tenantID, models.CondTimeCondition, condition.ID); len(used) > 0 {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Call handling rules use its hours (" + strings.Join(used, ", ") + "). Change them first."})
+	}
 	h.DB.Delete(&condition)
 	h.reloadXML()
 	c.Status(http.StatusNoContent)
@@ -851,6 +854,9 @@ func (h *Handler) DeleteHolidayList(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Holiday list not found"})
 	}
 
+	if used := models.CallRulesUsing(h.DB, tenantID, models.CondHolidayList, list.ID); len(used) > 0 {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Call handling rules use this list (" + strings.Join(used, ", ") + "). Change them first."})
+	}
 	h.DB.Delete(&list)
 	h.reloadXML() // time conditions' dialplans and routing rules hold the dates
 	c.Status(http.StatusNoContent)

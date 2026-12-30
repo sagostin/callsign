@@ -40,6 +40,7 @@ const (
 type RuleCall struct {
 	CallerNumber string
 	CallerName   string
+	Called       string    // the tenant's number they rang, "" for a colleague's call
 	At           time.Time // in the tenant's time zone
 }
 
@@ -118,6 +119,8 @@ func (c CallHandlingCondition) Matches(call RuleCall, tenantID uint, holidays Ho
 		return textMatches(op, call.CallerNumber, val, true)
 	case "caller_name":
 		return textMatches(op, call.CallerName, val, false)
+	case CondCalledNumber:
+		return textMatches(op, call.Called, val, true)
 	case "time_of_day":
 		in, ok := inTimeRange(call.At, val)
 		return ok && negate(op, in)
