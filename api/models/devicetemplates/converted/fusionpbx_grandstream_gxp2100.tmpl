@@ -390,37 +390,37 @@
 <!--# choice 1. Default is 0-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P57>0</P57>
+    <P57>{{if isset $.Settings.grandstream_codec_1}}{{$.Settings.grandstream_codec_1}}{{else}}0{{end}}</P57>
 
 <!--# choice 2. Default is 8-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P58>8</P58>
+    <P58>{{if isset $.Settings.grandstream_codec_2}}{{$.Settings.grandstream_codec_2}}{{else}}8{{end}}</P58>
 
 <!--# choice 3. Default is 4-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P59>4</P59>
+    <P59>{{if isset $.Settings.grandstream_codec_3}}{{$.Settings.grandstream_codec_3}}{{else}}4{{end}}</P59>
 
 <!--# choice 4. Default is 18-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P60>18</P60>
+    <P60>{{if isset $.Settings.grandstream_codec_4}}{{$.Settings.grandstream_codec_4}}{{else}}18{{end}}</P60>
 
 <!--# choice 5. Default is 9-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P61>9</P61>
+    <P61>{{if isset $.Settings.grandstream_codec_5}}{{$.Settings.grandstream_codec_5}}{{else}}9{{end}}</P61>
 
 <!--# choice 6. Default is 98-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P62>98</P62>
+    <P62>{{if isset $.Settings.grandstream_codec_6}}{{$.Settings.grandstream_codec_6}}{{else}}98{{end}}</P62>
 
 <!--# choice 7. Default is 2-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P46>2</P46>
+    <P46>{{if isset $.Settings.grandstream_codec_7}}{{$.Settings.grandstream_codec_7}}{{else}}2{{end}}</P46>
 
 <!--# Use First Matching Vocoder in 200OK SDP. 0 - No, 1 - Yes. Default is 0-->
 <!--# Number: 0, 1-->
@@ -453,7 +453,7 @@
 <!--# Silence Suppression. 0 - No, 1 - Yes. Default is 0-->
 <!--# Number: 0, 1-->
 <!--# Mandatory-->
-    <P50>0</P50>
+    <P50>{{if isset $.Settings.grandstream_vad}}{{$.Settings.grandstream_vad}}{{else}}0{{end}}</P50>
 
 <!--# Voice Frames per TX (up to 10/20/32/64 frames for G711/G726/G723/other codecs respectively). Default is 2-->
 <!--# Number: 1 - 64-->
@@ -1010,37 +1010,37 @@
 <!--# choice 1. Default is 0-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P451>0</P451>
+    <P451>{{if isset $.Settings.grandstream_codec_1}}{{$.Settings.grandstream_codec_1}}{{else}}0{{end}}</P451>
 
 <!--# choice 2. Default is 8-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P452>8</P452>
+    <P452>{{if isset $.Settings.grandstream_codec_2}}{{$.Settings.grandstream_codec_2}}{{else}}8{{end}}</P452>
 
 <!--# choice 3. Default is 4-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P453>4</P453>
+    <P453>{{if isset $.Settings.grandstream_codec_3}}{{$.Settings.grandstream_codec_3}}{{else}}4{{end}}</P453>
 
 <!--# choice 4. Default is 18-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P454>18</P454>
+    <P454>{{if isset $.Settings.grandstream_codec_4}}{{$.Settings.grandstream_codec_4}}{{else}}18{{end}}</P454>
 
 <!--# choice 5. Default is 9-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P455>9</P455>
+    <P455>{{if isset $.Settings.grandstream_codec_5}}{{$.Settings.grandstream_codec_5}}{{else}}9{{end}}</P455>
 
 <!--# choice 6. Default is 98-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P456>98</P456>
+    <P456>{{if isset $.Settings.grandstream_codec_6}}{{$.Settings.grandstream_codec_6}}{{else}}98{{end}}</P456>
 
 <!--# choice 7. Default is 2-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P457>2</P457>
+    <P457>{{if isset $.Settings.grandstream_codec_7}}{{$.Settings.grandstream_codec_7}}{{else}}2{{end}}</P457>
 
 <!--# Use First Matching Vocoder in 200OK SDP. 0 - No, 1 - Yes. Default is 0-->
 <!--# Number: 0, 1-->
@@ -1073,7 +1073,7 @@
 <!--# Silence Suppression 0 - No, 1 - Yes. Default is 0-->
 <!--# Number: 0, 1-->
 <!--# Mandatory-->
-    <P485>0</P485>
+    <P485>{{if isset $.Settings.grandstream_vad}}{{$.Settings.grandstream_vad}}{{else}}0{{end}}</P485>
 
 <!--# Voice Frames per TX (up to 10/20/32/64 frames for G711/G726/G723/other codecs respectively). Default is 2-->
 <!--# Number: 1 - 64-->
@@ -1632,37 +1632,37 @@
 <!--# choice 1. Default is 0-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P551>0</P551>
+    <P551>{{if isset $.Settings.grandstream_codec_1}}{{$.Settings.grandstream_codec_1}}{{else}}0{{end}}</P551>
 
 <!--# choice 2. Default is 8-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P552>8</P552>
+    <P552>{{if isset $.Settings.grandstream_codec_2}}{{$.Settings.grandstream_codec_2}}{{else}}8{{end}}</P552>
 
 <!--# choice 3. Default is 4-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P553>4</P553>
+    <P553>{{if isset $.Settings.grandstream_codec_3}}{{$.Settings.grandstream_codec_3}}{{else}}4{{end}}</P553>
 
 <!--# choice 4. Default is 18-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P554>18</P554>
+    <P554>{{if isset $.Settings.grandstream_codec_4}}{{$.Settings.grandstream_codec_4}}{{else}}18{{end}}</P554>
 
 <!--# choice 5. Default is 9-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P555>9</P555>
+    <P555>{{if isset $.Settings.grandstream_codec_5}}{{$.Settings.grandstream_codec_5}}{{else}}9{{end}}</P555>
 
 <!--# choice 6. Default is 98-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P556>98</P556>
+    <P556>{{if isset $.Settings.grandstream_codec_6}}{{$.Settings.grandstream_codec_6}}{{else}}98{{end}}</P556>
 
 <!--# choice 7. Default is 2-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
 <!--# Mandatory-->
-    <P557>2</P557>
+    <P557>{{if isset $.Settings.grandstream_codec_7}}{{$.Settings.grandstream_codec_7}}{{else}}2{{end}}</P557>
 
 <!--# Use First Matching Vocoder in 200OK SDP. 0 - No, 1 - Yes. Default is 0-->
 <!--# Number: 0, 1-->
@@ -1695,7 +1695,7 @@
 <!--# Silence Suppression 0 - No, 1 - Yes. Default is 0-->
 <!--# Number: 0, 1-->
 <!--# Mandatory-->
-    <P585>0</P585>
+    <P585>{{if isset $.Settings.grandstream_vad}}{{$.Settings.grandstream_vad}}{{else}}0{{end}}</P585>
 
 <!--# Voice Frames per TX (up to 10/20/32/64 frames for G711/G726/G723/other codecs respectively). Default is 2-->
 <!--# Number: 1 - 64-->
@@ -2254,31 +2254,31 @@
 <!--# 0 - PCMU, 2 - G.726-32, 4 - G.723.1, 8 - PCMA, 9 - G.722, 18 - G.729A/B, 98 - iLBC-->
 <!--# choice 1. Default is 0-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
-    <P651>0</P651>
+    <P651>{{if isset $.Settings.grandstream_codec_1}}{{$.Settings.grandstream_codec_1}}{{else}}0{{end}}</P651>
 
 <!--# choice 2. Default is 8-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
-    <P652>8</P652>
+    <P652>{{if isset $.Settings.grandstream_codec_2}}{{$.Settings.grandstream_codec_2}}{{else}}8{{end}}</P652>
 
 <!--# choice 3. Default is 4-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
-    <P653>4</P653>
+    <P653>{{if isset $.Settings.grandstream_codec_3}}{{$.Settings.grandstream_codec_3}}{{else}}4{{end}}</P653>
 
 <!--# choice 4. Default is 18-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
-    <P654>18</P654>
+    <P654>{{if isset $.Settings.grandstream_codec_4}}{{$.Settings.grandstream_codec_4}}{{else}}18{{end}}</P654>
 
 <!--# choice 5. Default is 9-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
-    <P655>9</P655>
+    <P655>{{if isset $.Settings.grandstream_codec_5}}{{$.Settings.grandstream_codec_5}}{{else}}9{{end}}</P655>
 
 <!--# choice 6. Default is 98-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
-    <P656>98</P656>
+    <P656>{{if isset $.Settings.grandstream_codec_6}}{{$.Settings.grandstream_codec_6}}{{else}}98{{end}}</P656>
 
 <!--# choice 7. Default is 2-->
 <!--# Number: 0, 2, 4, 8, 9, 18, 98-->
-    <P657>2</P657>
+    <P657>{{if isset $.Settings.grandstream_codec_7}}{{$.Settings.grandstream_codec_7}}{{else}}2{{end}}</P657>
 
 <!--# Use First Matching Vocoder in 200OK SDP. 0 - No, 1 - Yes. Default is 0-->
 <!--# Number: 0, 1-->
@@ -2311,7 +2311,7 @@
 <!--# Silence Suppression 0 - No, 1 - Yes. Default is 0-->
 <!--# Number: 0, 1-->
 <!--# Mandatory-->
-    <P685>0</P685>
+    <P685>{{if isset $.Settings.grandstream_vad}}{{$.Settings.grandstream_vad}}{{else}}0{{end}}</P685>
 
 <!--# Voice Frames per TX (up to 10/20/32/64 frames for G711/G726/G723/other codecs respectively). Default is 2-->
 <!--# Number: 1 - 64-->
@@ -2880,7 +2880,7 @@
 <!--# gxp - Downloaded Language-->
 <!--# String-->
 <!--# Mandatory-->
-    <P1362>auto</P1362>
+    <P1362>{{if isset $.Settings.grandstream_language}}{{$.Settings.grandstream_language}}{{else}}auto{{end}}</P1362>
 
 <!--# Language File Postfix (for Downloaded Language)-->
 <!--# String-->
@@ -3162,7 +3162,7 @@
 <!--# Disable Call Waiting. 0 - No, 1 - Yes. Default is 0-->
 <!--# Number: 0, 1-->
 <!--# Mandatory-->
-    <P91>0</P91>
+    <P91>{{if isset $.Settings.grandstream_call_waiting}}{{$.Settings.grandstream_call_waiting}}{{else}}0{{end}}</P91>
 
 <!--# Disable Call-Waiting Tone. 0 - No, 1 - Yes. Default is 0-->
 <!--# Number: 0, 1-->
@@ -3551,7 +3551,7 @@
 <!--# Self Defined Time zone. Max length allowed is 64 characters-->
 <!--# String-->
 <!--# Mandatory-->
-    <P246>MTZ+6MDT+5,M4.1.0,M11.1.0</P246>
+    <P246>{{if isset $.Settings.grandstream_custom_time_zone}}{{$.Settings.grandstream_custom_time_zone}}{{else}}MTZ+6MDT+5,M4.1.0,M11.1.0{{end}}</P246>
 
 <!--# Date Display Format-->
 <!--# 0: yyyy-mm-dd      eg. 2011-10-31-->
@@ -3561,12 +3561,12 @@
 <!--# 4: MMMM dd, dddd   eg. October 31, Monday-->
 <!--# Number: 0, 1, 2, 3, 4-->
 <!--# Mandatory-->
-    <P102>0</P102>
+    <P102>{{if isset $.Settings.grandstream_date_format}}{{$.Settings.grandstream_date_format}}{{else}}0{{end}}</P102>
 
 <!--# Time Display Format. 0 - 12 Hour, 1 - 24 Hour-->
 <!--# Number: 0, 1-->
 <!--# Mandatory-->
-    <P122>0</P122>
+    <P122>{{if isset $.Settings.grandstream_time_format}}{{$.Settings.grandstream_time_format}}{{else}}0{{end}}</P122>
 
 <!--##############################################################################-->
 <!--##  Settings/Web Service-->

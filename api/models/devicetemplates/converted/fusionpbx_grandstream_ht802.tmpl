@@ -1088,37 +1088,37 @@
     <!-- # Choice 1. -->
     <!-- # Number: 0, 2, 4, 8, 18, 97， 123 -->
     <!-- # Mandatory  -->
-    <P57>0</P57>
+    <P57>{{if isset $.Settings.grandstream_codec_1}}{{$.Settings.grandstream_codec_1}}{{else}}0{{end}}</P57>
 
     <!-- # Choice 2. -->
     <!-- # Number: 0, 2, 4, 8, 18, 97， 123 -->
     <!-- # Mandatory -->
-    <P58>8</P58>
+    <P58>{{if isset $.Settings.grandstream_codec_2}}{{$.Settings.grandstream_codec_2}}{{else}}8{{end}}</P58>
 
     <!-- # Choice 3.  -->
     <!-- # Number: 0, 2, 4, 8, 18, 97， 123 -->
     <!-- # Mandatory -->
-    <P59>4</P59>
+    <P59>{{if isset $.Settings.grandstream_codec_3}}{{$.Settings.grandstream_codec_3}}{{else}}4{{end}}</P59>
 
     <!-- # Choice 4.  -->
     <!-- # Number: 0, 2, 4, 8, 18, 97， 123 -->
     <!-- # Mandatory -->
-    <P60>18</P60>
+    <P60>{{if isset $.Settings.grandstream_codec_4}}{{$.Settings.grandstream_codec_4}}{{else}}18{{end}}</P60>
 
     <!-- # Choice 5.  -->
     <!-- # Number: 0, 2, 4, 8, 18, 97， 123 -->
     <!-- # Mandatory -->
-    <P61>2</P61>
+    <P61>{{if isset $.Settings.grandstream_codec_5}}{{$.Settings.grandstream_codec_5}}{{else}}2{{end}}</P61>
 
     <!-- # Choice 6.  -->
     <!-- # Number: 0, 2, 4, 8, 18, 97， 123 -->
     <!-- # Mandatory -->
-    <P62>97</P62>
+    <P62>{{if isset $.Settings.grandstream_codec_6}}{{$.Settings.grandstream_codec_6}}{{else}}97{{end}}</P62>
 
     <!-- # Choice 7.  -->
     <!-- # Number: 0, 2, 4, 8, 18, 97, 123 -->
     <!-- # Mandatory -->
-    <P46>123</P46>
+    <P46>{{if isset $.Settings.grandstream_codec_7}}{{$.Settings.grandstream_codec_7}}{{else}}123{{end}}</P46>
 
     <!-- # Voice Frames per TX -->
     <!-- # Number: 1-9 -->
@@ -1148,7 +1148,7 @@
     <!-- # VAD. 0 - No, 1 - Yes -->
     <!-- # Number: 0, 1 -->
     <!-- # Mandatory -->
-    <P50>0</P50>
+    <P50>{{if isset $.Settings.grandstream_vad}}{{$.Settings.grandstream_vad}}{{else}}0{{end}}</P50>
 
     <!-- # Symmetric RTP. 0 - No, 1 - Yes -->
     <!-- # Number: 0, 1 -->
@@ -1955,37 +1955,37 @@
     <!-- # Choice 1.  -->
     <!-- # Number: 0, 2, 4, 8, 18, 98 -->
     <!-- # Mandatory -->
-    <P757>0</P757>
+    <P757>{{if isset $.Settings.grandstream_codec_1}}{{$.Settings.grandstream_codec_1}}{{else}}0{{end}}</P757>
 
     <!-- # Choice 2.  -->
     <!-- # Number: 0, 2, 4, 8, 18, 98 -->
     <!-- # Mandatory -->
-    <P758>8</P758>
+    <P758>{{if isset $.Settings.grandstream_codec_2}}{{$.Settings.grandstream_codec_2}}{{else}}8{{end}}</P758>
 
     <!-- # Choice 3.  -->
     <!-- # Number: 0, 2, 4, 8, 18, 98 -->
     <!-- # Mandatory -->
-    <P759>4</P759>
+    <P759>{{if isset $.Settings.grandstream_codec_3}}{{$.Settings.grandstream_codec_3}}{{else}}4{{end}}</P759>
 
     <!-- # Choice 4.  -->
     <!-- # Number: 0, 2, 4, 8, 18, 98 -->
     <!-- # Mandatory -->
-    <P760>18</P760>
+    <P760>{{if isset $.Settings.grandstream_codec_4}}{{$.Settings.grandstream_codec_4}}{{else}}18{{end}}</P760>
 
     <!-- # Choice 5.  -->
     <!-- # Number: 0, 2, 4, 8, 18, 98 -->
     <!-- # Mandatory -->
-    <P761>2</P761>
+    <P761>{{if isset $.Settings.grandstream_codec_5}}{{$.Settings.grandstream_codec_5}}{{else}}2{{end}}</P761>
 
     <!-- # Choice 6.  -->
     <!-- # Number: 0, 2, 4, 8, 18, 98 -->
     <!-- # Mandatory -->
-    <P762>97</P762>
+    <P762>{{if isset $.Settings.grandstream_codec_6}}{{$.Settings.grandstream_codec_6}}{{else}}97{{end}}</P762>
 
     <!-- # Choice 7.  -->
     <!-- # Number: 0, 2, 4, 8, 18, 98, 125 -->
     <!-- # Mandatory -->
-    <P814>123</P814>
+    <P814>{{if isset $.Settings.grandstream_codec_7}}{{$.Settings.grandstream_codec_7}}{{else}}123{{end}}</P814>
 
     <!-- # Voice Frames per TX -->
     <!-- # Number: 1-9 -->
@@ -2015,7 +2015,7 @@
     <!-- # VAD. 0 - No, 1 - Yes  -->
     <!-- # Number: 0, 1 -->
     <!-- # Mandatory -->
-    <P750>0</P750>
+    <P750>{{if isset $.Settings.grandstream_vad}}{{$.Settings.grandstream_vad}}{{else}}0{{end}}</P750>
 
     <!-- # Symmetric RTP. 0 - No, 1 - Yes -->
     <!-- # Number: 0, 1 -->
@@ -2048,7 +2048,7 @@
     <!-- # 2=Enabled and forced -->
     <!-- # Number: 0, 1, 2 -->
     <!-- # Mandatory -->
-    <P443>0</P443>
+    <P443>{{if isset $.Settings.grandstream_srtp}}{{$.Settings.grandstream_srtp}}{{else}}0{{end}}</P443>
 
     <!-- # Crypto Life Time -->
     <!-- # 0=Disabled -->
@@ -2517,7 +2517,7 @@
 
     <!-- # Self-Defined Time Zone -->
     <!-- # String -->
-    <P246>MTZ+6MDT+5,M3.2.0,M11.1.0</P246>
+    <P246>{{if isset $.Settings.grandstream_custom_time_zone}}{{$.Settings.grandstream_custom_time_zone}}{{else}}MTZ+6MDT+5,M3.2.0,M11.1.0{{end}}</P246>
 
     <!-- # Allow DHCP server to set Time Zone. 0 - No, 1 - Yes -->
     <!-- # Number: 0, 1 -->

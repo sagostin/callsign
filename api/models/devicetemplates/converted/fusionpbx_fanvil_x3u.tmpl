@@ -43,7 +43,7 @@
         <DtmfPayloadType></DtmfPayloadType>
         <OpusPayloadType></OpusPayloadType>
         <OpusSampleRate></OpusSampleRate>
-        <VAD></VAD>
+        <VAD>{{if isset $.Settings.fanvil_vad}}{{$.Settings.fanvil_vad}}{{else}}{{end}}</VAD>
         <ResvAudioBand></ResvAudioBand>
         <RTPInitialPort></RTPInitialPort>
         <RTPPortQuantity></RTPPortQuantity>
@@ -205,7 +205,7 @@
             <SendANOffCode></SendANOffCode>
             <CWOnCode></CWOnCode>
             <CWOffCode></CWOffCode>
-            <VoiceCodecMap>PCMU,PCMA,G726-32,G729,iLBC,G722</VoiceCodecMap>
+            <VoiceCodecMap>{{if isset $.Settings.fanvil_codecs}}{{$.Settings.fanvil_codecs}}{{else}}PCMU,PCMA,G726-32,G729,iLBC,G722{{end}}</VoiceCodecMap>
             <VideoCodecMap>{{if isset $.Settings.fanvil_video_codec}}{{$.Settings.fanvil_video_codec}}{{else}}{{end}}</VideoCodecMap>
             <BLFListUri></BLFListUri>
             <BLFServer></BLFServer>
@@ -369,7 +369,7 @@
             <SendANOffCode></SendANOffCode>
             <CWOnCode></CWOnCode>
             <CWOffCode></CWOffCode>
-            <VoiceCodecMap>PCMU,PCMA,G726-32,G729,iLBC,G722</VoiceCodecMap>
+            <VoiceCodecMap>{{if isset $.Settings.fanvil_codecs}}{{$.Settings.fanvil_codecs}}{{else}}PCMU,PCMA,G726-32,G729,iLBC,G722{{end}}</VoiceCodecMap>
             <VideoCodecMap>{{if isset $.Settings.fanvil_video_codec}}{{$.Settings.fanvil_video_codec}}{{else}}{{end}}</VideoCodecMap>
             <BLFListUri></BLFListUri>
             <BLFServer></BLFServer>
@@ -533,7 +533,7 @@
             <SendANOffCode></SendANOffCode>
             <CWOnCode></CWOnCode>
             <CWOffCode></CWOffCode>
-            <VoiceCodecMap>PCMU,PCMA,G726-32,G729,iLBC,G722</VoiceCodecMap>
+            <VoiceCodecMap>{{if isset $.Settings.fanvil_codecs}}{{$.Settings.fanvil_codecs}}{{else}}PCMU,PCMA,G726-32,G729,iLBC,G722{{end}}</VoiceCodecMap>
             <VideoCodecMap>{{if isset $.Settings.fanvil_video_codec}}{{$.Settings.fanvil_video_codec}}{{else}}{{end}}</VideoCodecMap>
             <BLFListUri></BLFListUri>
             <BLFServer></BLFServer>
@@ -697,7 +697,7 @@
             <SendANOffCode></SendANOffCode>
             <CWOnCode></CWOnCode>
             <CWOffCode></CWOffCode>
-            <VoiceCodecMap>PCMU,PCMA,G726-32,G729,iLBC,G722</VoiceCodecMap>
+            <VoiceCodecMap>{{if isset $.Settings.fanvil_codecs}}{{$.Settings.fanvil_codecs}}{{else}}PCMU,PCMA,G726-32,G729,iLBC,G722{{end}}</VoiceCodecMap>
             <VideoCodecMap>{{if isset $.Settings.fanvil_video_codec}}{{$.Settings.fanvil_video_codec}}{{else}}{{end}}</VideoCodecMap>
             <BLFListUri></BLFListUri>
             <BLFServer></BLFServer>
@@ -861,7 +861,7 @@
             <SendANOffCode></SendANOffCode>
             <CWOnCode></CWOnCode>
             <CWOffCode></CWOffCode>
-            <VoiceCodecMap>PCMU,PCMA,G726-32,G729,iLBC,G722</VoiceCodecMap>
+            <VoiceCodecMap>{{if isset $.Settings.fanvil_codecs}}{{$.Settings.fanvil_codecs}}{{else}}PCMU,PCMA,G726-32,G729,iLBC,G722{{end}}</VoiceCodecMap>
             <VideoCodecMap>{{if isset $.Settings.fanvil_video_codec}}{{$.Settings.fanvil_video_codec}}{{else}}{{end}}</VideoCodecMap>
             <BLFListUri></BLFListUri>
             <BLFServer></BLFServer>
@@ -1025,7 +1025,7 @@
             <SendANOffCode></SendANOffCode>
             <CWOnCode></CWOnCode>
             <CWOffCode></CWOffCode>
-            <VoiceCodecMap>PCMU,PCMA,G726-32,G729,iLBC,G722</VoiceCodecMap>
+            <VoiceCodecMap>{{if isset $.Settings.fanvil_codecs}}{{$.Settings.fanvil_codecs}}{{else}}PCMU,PCMA,G726-32,G729,iLBC,G722{{end}}</VoiceCodecMap>
             <VideoCodecMap>{{if isset $.Settings.fanvil_video_codec}}{{$.Settings.fanvil_video_codec}}{{else}}{{end}}</VideoCodecMap>
             <BLFListUri></BLFListUri>
             <BLFServer></BLFServer>
@@ -1102,7 +1102,7 @@
             <BanDialOut>0</BanDialOut>
             <BanEmptyCID>0</BanEmptyCID>
             <EnableCLIP>1</EnableCLIP>
-            <CallWaiting>1</CallWaiting>
+            <CallWaiting>{{if isset $.Settings.fanvil_call_waiting}}{{$.Settings.fanvil_call_waiting}}{{else}}1{{end}}</CallWaiting>
             <CallTransfer>1</CallTransfer>
             <CallSemiXfer>1</CallSemiXfer>
             <CallConference>1</CallConference>
@@ -1323,14 +1323,14 @@
             <DSTLocation>{{if isset $.Settings.fanvil_location}}{{$.Settings.fanvil_location}}{{else}}4{{end}}</DSTLocation>
             <DSTRuleMode>0</DSTRuleMode>
             <DSTMinOffset>{{if isset $.Settings.fanvil_dst_minute_offset}}{{$.Settings.fanvil_dst_minute_offset}}{{else}}60{{end}}</DSTMinOffset>
-            <DSTStartMon>3</DSTStartMon>
-            <DSTStartWeek>5</DSTStartWeek>
-            <DSTStartWday>0</DSTStartWday>
-            <DSTStartHour>2</DSTStartHour>
-            <DSTEndMon>10</DSTEndMon>
-            <DSTEndWeek>5</DSTEndWeek>
-            <DSTEndWday>0</DSTEndWday>
-            <DSTEndHour>2</DSTEndHour>
+            <DSTStartMon>{{if isset $.Settings.fanvil_dst_start_mon}}{{$.Settings.fanvil_dst_start_mon}}{{else}}3{{end}}</DSTStartMon>
+            <DSTStartWeek>{{if isset $.Settings.fanvil_dst_start_week}}{{$.Settings.fanvil_dst_start_week}}{{else}}5{{end}}</DSTStartWeek>
+            <DSTStartWday>{{if isset $.Settings.fanvil_dst_start_wday}}{{$.Settings.fanvil_dst_start_wday}}{{else}}0{{end}}</DSTStartWday>
+            <DSTStartHour>{{if isset $.Settings.fanvil_dst_start_hour}}{{$.Settings.fanvil_dst_start_hour}}{{else}}2{{end}}</DSTStartHour>
+            <DSTEndMon>{{if isset $.Settings.fanvil_dst_end_mon}}{{$.Settings.fanvil_dst_end_mon}}{{else}}10{{end}}</DSTEndMon>
+            <DSTEndWeek>{{if isset $.Settings.fanvil_dst_end_week}}{{$.Settings.fanvil_dst_end_week}}{{else}}5{{end}}</DSTEndWeek>
+            <DSTEndWday>{{if isset $.Settings.fanvil_dst_end_wday}}{{$.Settings.fanvil_dst_end_wday}}{{else}}0{{end}}</DSTEndWday>
+            <DSTEndHour>{{if isset $.Settings.fanvil_dst_end_hour}}{{$.Settings.fanvil_dst_end_hour}}{{else}}2{{end}}</DSTEndHour>
         </date>
         <timeDisplay>
             <EnableTimeDisplay>0</EnableTimeDisplay>

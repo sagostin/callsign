@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <settings>
 <phone-settings e="2">
-<language perm="">English</language>
+<language perm="">{{if isset $.Settings.snom_language}}{{$.Settings.snom_language}}{{else}}English{{end}}</language>
 <update_policy perm="">{{if isset $.Settings.snom_update_policy}}{{$.Settings.snom_update_policy}}{{else}}auto_update{{end}}</update_policy>
 <setting_server perm="RW">{{if isset $.Settings.snom_provision_url}}{{$.Settings.snom_provision_url}}{{else}}https://{{$.Domain}}{{$.Settings.project_path}}/app/provision/{mac}.xml{{end}}</setting_server>
 {{if isset $.Settings.snom_dhcp}}<dhcp perm="R">{{$.Settings.snom_dhcp}}</dhcp>{{end}}
 <ntp_server perm="">{{$.Settings.ntp_server_primary}}</ntp_server>
 <ntp_refresh_timer perm="">3600</ntp_refresh_timer>
 <timezone perm="">{{$.Settings.snom_time_zone}}</timezone>
+{{if isset $.Settings.snom_time_24_format}}<time_24_format perm="">{{$.Settings.snom_time_24_format}}</time_24_format>{{end}}
+{{if isset $.Settings.snom_date_us_format}}<date_us_format perm="">{{$.Settings.snom_date_us_format}}</date_us_format>{{end}}
+{{if isset $.Settings.snom_profile_call_waiting}}<call_waiting perm="">{{$.Settings.snom_profile_call_waiting}}</call_waiting>{{end}}
+{{if isset $.Settings.snom_ringer_volume}}<vol_ringer perm="">{{$.Settings.snom_ringer_volume}}</vol_ringer>{{end}}
 <firmware_status perm="R">https://{{$.Domain}}{{$.Settings.project_path}}/app/provision/firmware.xml</firmware_status>
 {{if isset $.Settings.admin_password -}}<http_user perm="">{{$.Settings.admin_name}}</http_user>
 <http_pass perm="">{{$.Settings.admin_password}}</http_pass>
@@ -36,7 +40,8 @@
 <user_host idx="1" perm="">{{(index $.Lines 1).Server}}:{{(index $.Lines 1).Port}};transport={{(index $.Lines 1).Transport}}</user_host>
 <user_expiry idx="1" perm="">{{(index $.Lines 1).RegisterExpires}}</user_expiry>
 <user_server_type idx="1" perm="">Default</user_server_type>
-<user_srtp idx="1" perm="">off</user_srtp>
+<user_srtp idx="1" perm="">{{if isset $.Settings.snom_srtp}}{{$.Settings.snom_srtp}}{{else}}off{{end}}</user_srtp>
+{{if isset $.Settings.snom_srtp}}<user_savp idx="1" perm="">optional</user_savp>{{end}}
 <user_mailbox idx="1" perm="">{{$.Settings.voicemail_number}}</user_mailbox>
 <user_realname idx="2" perm="">{{(index $.Lines 2).DisplayName}}</user_realname>
 <user_name idx="2" perm="">{{(index $.Lines 2).UserID}}</user_name>
@@ -44,7 +49,8 @@
 <user_host idx="2" perm="">{{(index $.Lines 2).Server}}:{{(index $.Lines 1).Port}};transport={{(index $.Lines 2).Transport}}</user_host>
 <user_expiry idx="2" perm="">{{(index $.Lines 2).RegisterExpires}}</user_expiry>
 <user_server_type idx="2" perm="">Default</user_server_type>
-<user_srtp idx="2" perm="">off</user_srtp>
+<user_srtp idx="2" perm="">{{if isset $.Settings.snom_srtp}}{{$.Settings.snom_srtp}}{{else}}off{{end}}</user_srtp>
+{{if isset $.Settings.snom_srtp}}<user_savp idx="2" perm="">optional</user_savp>{{end}}
 <user_mailbox idx="2" perm="">{{$.Settings.voicemail_number}}</user_mailbox>
 <user_realname idx="3" perm="">{{(index $.Lines 3).DisplayName}}</user_realname>
 <user_name idx="3" perm="">{{(index $.Lines 3).UserID}}</user_name>
@@ -52,7 +58,8 @@
 <user_host idx="3" perm="">{{(index $.Lines 3).Server}}:{{(index $.Lines 3).Port}};transport={{(index $.Lines 3).Transport}}</user_host>
 <user_expiry idx="3" perm="">{{(index $.Lines 3).RegisterExpires}}</user_expiry>
 <user_server_type idx="3" perm="">Default</user_server_type>
-<user_srtp idx="3" perm="">off</user_srtp>
+<user_srtp idx="3" perm="">{{if isset $.Settings.snom_srtp}}{{$.Settings.snom_srtp}}{{else}}off{{end}}</user_srtp>
+{{if isset $.Settings.snom_srtp}}<user_savp idx="3" perm="">optional</user_savp>{{end}}
 <user_mailbox idx="3" perm="">{{$.Settings.voicemail_number}}</user_mailbox>
 <user_realname idx="4" perm="">{{(index $.Lines 4).DisplayName}}</user_realname>
 <user_name idx="4" perm="">{{(index $.Lines 4).UserID}}</user_name>
@@ -60,7 +67,8 @@
 <user_host idx="4" perm="">{{(index $.Lines 4).Server}}:{{(index $.Lines 4).Port}};transport={{(index $.Lines 4).Transport}}</user_host>
 <user_expiry idx="4" perm="">{{(index $.Lines 4).RegisterExpires}}</user_expiry>
 <user_server_type idx="4" perm="">Default</user_server_type>
-<user_srtp idx="4" perm="">off</user_srtp>
+<user_srtp idx="4" perm="">{{if isset $.Settings.snom_srtp}}{{$.Settings.snom_srtp}}{{else}}off{{end}}</user_srtp>
+{{if isset $.Settings.snom_srtp}}<user_savp idx="4" perm="">optional</user_savp>{{end}}
 <user_mailbox idx="4" perm="">{{$.Settings.voicemail_number}}</user_mailbox>
 <user_realname idx="5" perm="">{{(index $.Lines 5).DisplayName}}</user_realname>
 <user_name idx="5" perm="">{{(index $.Lines 5).UserID}}</user_name>
@@ -68,23 +76,24 @@
 <user_host idx="5" perm="">{{(index $.Lines 5).Server}}:{{(index $.Lines 5).Port}};transport={{(index $.Lines 5).Transport}}</user_host>
 <user_expiry idx="5" perm="">{{(index $.Lines 5).RegisterExpires}}</user_expiry>
 <user_server_type idx="5" perm="">Default</user_server_type>
-<user_srtp idx="5" perm="">off</user_srtp>
+<user_srtp idx="5" perm="">{{if isset $.Settings.snom_srtp}}{{$.Settings.snom_srtp}}{{else}}off{{end}}</user_srtp>
+{{if isset $.Settings.snom_srtp}}<user_savp idx="5" perm="">optional</user_savp>{{end}}
 <user_mailbox idx="5" perm="">{{$.Settings.voicemail_number}}</user_mailbox>
 <user_symmetrical_rtp idx="1" perm="">on</user_symmetrical_rtp>
 <user_ice idx="1" perm="">off</user_ice>
 <stun_server idx="1" perm=""></stun_server>
-<codec_priority_list idx="1" perm="">g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event</codec_priority_list>
-<codec_priority_list idx="2" perm="">g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event</codec_priority_list>
-<codec_priority_list idx="3" perm="">g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event</codec_priority_list>
-<codec_priority_list idx="4" perm="">g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event</codec_priority_list>
-<codec_priority_list idx="5" perm="">g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event</codec_priority_list>
-<codec_priority_list idx="6" perm="">g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event</codec_priority_list>
-<codec_priority_list idx="7" perm="">g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event</codec_priority_list>
-<codec_priority_list idx="8" perm="">g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event</codec_priority_list>
-<codec_priority_list idx="9" perm="">g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event</codec_priority_list>
-<codec_priority_list idx="10" perm="">g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event</codec_priority_list>
-<codec_priority_list idx="11" perm="">g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event</codec_priority_list>
-<codec_priority_list idx="12" perm="">g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event</codec_priority_list>
+<codec_priority_list idx="1" perm="">{{if isset $.Settings.snom_codec}}{{$.Settings.snom_codec}}{{else}}g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event{{end}}</codec_priority_list>
+<codec_priority_list idx="2" perm="">{{if isset $.Settings.snom_codec}}{{$.Settings.snom_codec}}{{else}}g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event{{end}}</codec_priority_list>
+<codec_priority_list idx="3" perm="">{{if isset $.Settings.snom_codec}}{{$.Settings.snom_codec}}{{else}}g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event{{end}}</codec_priority_list>
+<codec_priority_list idx="4" perm="">{{if isset $.Settings.snom_codec}}{{$.Settings.snom_codec}}{{else}}g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event{{end}}</codec_priority_list>
+<codec_priority_list idx="5" perm="">{{if isset $.Settings.snom_codec}}{{$.Settings.snom_codec}}{{else}}g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event{{end}}</codec_priority_list>
+<codec_priority_list idx="6" perm="">{{if isset $.Settings.snom_codec}}{{$.Settings.snom_codec}}{{else}}g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event{{end}}</codec_priority_list>
+<codec_priority_list idx="7" perm="">{{if isset $.Settings.snom_codec}}{{$.Settings.snom_codec}}{{else}}g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event{{end}}</codec_priority_list>
+<codec_priority_list idx="8" perm="">{{if isset $.Settings.snom_codec}}{{$.Settings.snom_codec}}{{else}}g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event{{end}}</codec_priority_list>
+<codec_priority_list idx="9" perm="">{{if isset $.Settings.snom_codec}}{{$.Settings.snom_codec}}{{else}}g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event{{end}}</codec_priority_list>
+<codec_priority_list idx="10" perm="">{{if isset $.Settings.snom_codec}}{{$.Settings.snom_codec}}{{else}}g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event{{end}}</codec_priority_list>
+<codec_priority_list idx="11" perm="">{{if isset $.Settings.snom_codec}}{{$.Settings.snom_codec}}{{else}}g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event{{end}}</codec_priority_list>
+<codec_priority_list idx="12" perm="">{{if isset $.Settings.snom_codec}}{{$.Settings.snom_codec}}{{else}}g722,pcmu,pcma,gsm,g726-32,aal2-g726-32,g723,g729,telephone-event{{end}}</codec_priority_list>
 </phone-settings>
 <functionKeys e="2">
 {{range $i1, $row := (index $.Keys "line") -}}{{if eqs $row.Line "" -}}    <fkey idx="{{sub $row.ID 1}}" context="active" label="{{$row.Label}}" perm="">{{$row.Type}} {{$row.Value}} {{$row.Extension}}</fkey>

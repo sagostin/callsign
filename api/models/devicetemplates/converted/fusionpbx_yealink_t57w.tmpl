@@ -2573,14 +2573,14 @@ account.2.codec.ilbc_15_2kbps.priority=
 account.2.codec.ilbc_15_2kbps.enable=
 account.2.codec.ilbc_13_33kbps.priority=
 account.2.codec.ilbc_13_33kbps.enable =
-account.2.codec.pcma.enable =  1
-account.2.codec.pcma.priority = {{$.Settings.yealink_codec_5_priority}}
+account.2.codec.pcma.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcma_enable) (truthy $.Settings.yealink_codec_pcma_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.2.codec.pcma.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcma_priority}}{{$.Settings.yealink_codec_pcma_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_5_priority}}{{end}}
 
-account.2.codec.pcmu.enable = 1
-account.2.codec.pcmu.priority = {{$.Settings.yealink_codec_4_priority}}
+account.2.codec.pcmu.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcmu_enable) (truthy $.Settings.yealink_codec_pcmu_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.2.codec.pcmu.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcmu_priority}}{{$.Settings.yealink_codec_pcmu_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_4_priority}}{{end}}
 
-account.2.codec.opus.enable = 1
-account.2.codec.opus.priority = {{$.Settings.yealink_codec_1_priority}}
+account.2.codec.opus.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_opus_enable) (truthy $.Settings.yealink_codec_opus_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.2.codec.opus.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_opus_priority}}{{$.Settings.yealink_codec_opus_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_1_priority}}{{end}}
 account.2.codec.opus.para=
 account.2.codec.g726_40.enable=
 account.2.codec.g726_40.priority=
@@ -2594,11 +2594,11 @@ account.2.codec.g723_63.priority=
 account.2.codec.g723_63.enable=
 account.2.codec.g723_53.priority=
 account.2.codec.g723_53.enable=
-account.2.codec.g729.enable = 1
-account.2.codec.g729.priority = {{$.Settings.yealink_codec_3_priority}}
+account.2.codec.g729.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g729_enable) (truthy $.Settings.yealink_codec_g729_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.2.codec.g729.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g729_priority}}{{$.Settings.yealink_codec_g729_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_3_priority}}{{end}}
 
-account.2.codec.g722.enable = 1
-account.2.codec.g722.priority = {{$.Settings.yealink_codec_2_priority}}
+account.2.codec.g722.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g722_enable) (truthy $.Settings.yealink_codec_g722_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.2.codec.g722.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g722_priority}}{{$.Settings.yealink_codec_g722_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_2_priority}}{{end}}
 
 account.2.codec.G722_1_24kpbs.priority=
 account.2.codec.G722_1_24kpbs.enable=
@@ -3084,14 +3084,14 @@ account.3.codec.ilbc_15_2kbps.priority=
 account.3.codec.ilbc_15_2kbps.enable=
 account.3.codec.ilbc_13_33kbps.priority=
 account.3.codec.ilbc_13_33kbps.enable =
-account.3.codec.pcma.enable =  1
-account.3.codec.pcma.priority = {{$.Settings.yealink_codec_5_priority}}
+account.3.codec.pcma.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcma_enable) (truthy $.Settings.yealink_codec_pcma_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.3.codec.pcma.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcma_priority}}{{$.Settings.yealink_codec_pcma_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_5_priority}}{{end}}
 
-account.3.codec.pcmu.enable = 1
-account.3.codec.pcmu.priority = {{$.Settings.yealink_codec_4_priority}}
+account.3.codec.pcmu.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcmu_enable) (truthy $.Settings.yealink_codec_pcmu_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.3.codec.pcmu.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcmu_priority}}{{$.Settings.yealink_codec_pcmu_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_4_priority}}{{end}}
 
-account.3.codec.opus.enable = 1
-account.3.codec.opus.priority = {{$.Settings.yealink_codec_1_priority}}
+account.3.codec.opus.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_opus_enable) (truthy $.Settings.yealink_codec_opus_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.3.codec.opus.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_opus_priority}}{{$.Settings.yealink_codec_opus_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_1_priority}}{{end}}
 account.3.codec.opus.para=
 account.3.codec.g726_40.enable=
 account.3.codec.g726_40.priority=
@@ -3105,11 +3105,11 @@ account.3.codec.g723_63.priority=
 account.3.codec.g723_63.enable=
 account.3.codec.g723_53.priority=
 account.3.codec.g723_53.enable=
-account.3.codec.g729.enable = 1
-account.3.codec.g729.priority = {{$.Settings.yealink_codec_3_priority}}
+account.3.codec.g729.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g729_enable) (truthy $.Settings.yealink_codec_g729_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.3.codec.g729.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g729_priority}}{{$.Settings.yealink_codec_g729_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_3_priority}}{{end}}
 
-account.3.codec.g722.enable = 1
-account.3.codec.g722.priority = {{$.Settings.yealink_codec_2_priority}}
+account.3.codec.g722.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g722_enable) (truthy $.Settings.yealink_codec_g722_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.3.codec.g722.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g722_priority}}{{$.Settings.yealink_codec_g722_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_2_priority}}{{end}}
 
 account.3.codec.G722_1_24kpbs.priority=
 account.3.codec.G722_1_24kpbs.enable=
@@ -3596,14 +3596,14 @@ account.4.codec.ilbc_15_2kbps.priority=
 account.4.codec.ilbc_15_2kbps.enable=
 account.4.codec.ilbc_13_33kbps.priority=
 account.4.codec.ilbc_13_33kbps.enable =
-account.4.codec.pcma.enable =  1
-account.4.codec.pcma.priority = {{$.Settings.yealink_codec_5_priority}}
+account.4.codec.pcma.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcma_enable) (truthy $.Settings.yealink_codec_pcma_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.4.codec.pcma.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcma_priority}}{{$.Settings.yealink_codec_pcma_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_5_priority}}{{end}}
 
-account.4.codec.pcmu.enable = 1
-account.4.codec.pcmu.priority = {{$.Settings.yealink_codec_4_priority}}
+account.4.codec.pcmu.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcmu_enable) (truthy $.Settings.yealink_codec_pcmu_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.4.codec.pcmu.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcmu_priority}}{{$.Settings.yealink_codec_pcmu_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_4_priority}}{{end}}
 
-account.4.codec.opus.enable = 1
-account.4.codec.opus.priority = {{$.Settings.yealink_codec_1_priority}}
+account.4.codec.opus.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_opus_enable) (truthy $.Settings.yealink_codec_opus_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.4.codec.opus.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_opus_priority}}{{$.Settings.yealink_codec_opus_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_1_priority}}{{end}}
 account.4.codec.opus.para=
 account.4.codec.g726_40.enable=
 account.4.codec.g726_40.priority=
@@ -3617,11 +3617,11 @@ account.4.codec.g723_63.priority=
 account.4.codec.g723_63.enable=
 account.4.codec.g723_53.priority=
 account.4.codec.g723_53.enable=
-account.4.codec.g729.enable = 1
-account.4.codec.g729.priority = {{$.Settings.yealink_codec_3_priority}}
+account.4.codec.g729.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g729_enable) (truthy $.Settings.yealink_codec_g729_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.4.codec.g729.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g729_priority}}{{$.Settings.yealink_codec_g729_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_3_priority}}{{end}}
 
-account.4.codec.g722.enable = 1
-account.4.codec.g722.priority = {{$.Settings.yealink_codec_2_priority}}
+account.4.codec.g722.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g722_enable) (truthy $.Settings.yealink_codec_g722_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.4.codec.g722.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g722_priority}}{{$.Settings.yealink_codec_g722_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_2_priority}}{{end}}
 
 account.4.codec.G722_1_24kpbs.priority=
 account.4.codec.G722_1_24kpbs.enable=
@@ -4107,14 +4107,14 @@ account.5.codec.ilbc_15_2kbps.priority=
 account.5.codec.ilbc_15_2kbps.enable=
 account.5.codec.ilbc_13_33kbps.priority=
 account.5.codec.ilbc_13_33kbps.enable =
-account.5.codec.pcma.enable =  1
-account.5.codec.pcma.priority = {{$.Settings.yealink_codec_5_priority}}
+account.5.codec.pcma.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcma_enable) (truthy $.Settings.yealink_codec_pcma_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.5.codec.pcma.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcma_priority}}{{$.Settings.yealink_codec_pcma_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_5_priority}}{{end}}
 
-account.5.codec.pcmu.enable = 1
-account.5.codec.pcmu.priority = {{$.Settings.yealink_codec_4_priority}}
+account.5.codec.pcmu.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcmu_enable) (truthy $.Settings.yealink_codec_pcmu_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.5.codec.pcmu.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcmu_priority}}{{$.Settings.yealink_codec_pcmu_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_4_priority}}{{end}}
 
-account.5.codec.opus.enable = 1
-account.5.codec.opus.priority = {{$.Settings.yealink_codec_1_priority}}
+account.5.codec.opus.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_opus_enable) (truthy $.Settings.yealink_codec_opus_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.5.codec.opus.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_opus_priority}}{{$.Settings.yealink_codec_opus_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_1_priority}}{{end}}
 account.5.codec.opus.para=
 account.5.codec.g726_40.enable=
 account.5.codec.g726_40.priority=
@@ -4128,11 +4128,11 @@ account.5.codec.g723_63.priority=
 account.5.codec.g723_63.enable=
 account.5.codec.g723_53.priority=
 account.5.codec.g723_53.enable=
-account.5.codec.g729.enable = 1
-account.5.codec.g729.priority = {{$.Settings.yealink_codec_3_priority}}
+account.5.codec.g729.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g729_enable) (truthy $.Settings.yealink_codec_g729_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.5.codec.g729.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g729_priority}}{{$.Settings.yealink_codec_g729_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_3_priority}}{{end}}
 
-account.5.codec.g722.enable = 1
-account.5.codec.g722.priority = {{$.Settings.yealink_codec_2_priority}}
+account.5.codec.g722.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g722_enable) (truthy $.Settings.yealink_codec_g722_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.5.codec.g722.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g722_priority}}{{$.Settings.yealink_codec_g722_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_2_priority}}{{end}}
 
 account.5.codec.G722_1_24kpbs.priority=
 account.5.codec.G722_1_24kpbs.enable=
@@ -4632,14 +4632,14 @@ account.6.codec.ilbc_15_2kbps.priority=
 account.6.codec.ilbc_15_2kbps.enable=
 account.6.codec.ilbc_13_33kbps.priority=
 account.6.codec.ilbc_13_33kbps.enable =
-account.6.codec.pcma.enable =  1
-account.6.codec.pcma.priority = {{$.Settings.yealink_codec_5_priority}}
+account.6.codec.pcma.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcma_enable) (truthy $.Settings.yealink_codec_pcma_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.6.codec.pcma.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcma_priority}}{{$.Settings.yealink_codec_pcma_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_5_priority}}{{end}}
 
-account.6.codec.pcmu.enable = 1
-account.6.codec.pcmu.priority = {{$.Settings.yealink_codec_4_priority}}
+account.6.codec.pcmu.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcmu_enable) (truthy $.Settings.yealink_codec_pcmu_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.6.codec.pcmu.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcmu_priority}}{{$.Settings.yealink_codec_pcmu_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_4_priority}}{{end}}
 
-account.6.codec.opus.enable = 1
-account.6.codec.opus.priority = {{$.Settings.yealink_codec_1_priority}}
+account.6.codec.opus.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_opus_enable) (truthy $.Settings.yealink_codec_opus_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.6.codec.opus.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_opus_priority}}{{$.Settings.yealink_codec_opus_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_1_priority}}{{end}}
 account.6.codec.opus.para=
 account.6.codec.g726_40.enable=
 account.6.codec.g726_40.priority=
@@ -4653,11 +4653,11 @@ account.6.codec.g723_63.priority=
 account.6.codec.g723_63.enable=
 account.6.codec.g723_53.priority=
 account.6.codec.g723_53.enable=
-account.6.codec.g729.enable = 1
-account.6.codec.g729.priority = {{$.Settings.yealink_codec_3_priority}}
+account.6.codec.g729.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g729_enable) (truthy $.Settings.yealink_codec_g729_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.6.codec.g729.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g729_priority}}{{$.Settings.yealink_codec_g729_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_3_priority}}{{end}}
 
-account.6.codec.g722.enable = 1
-account.6.codec.g722.priority = {{$.Settings.yealink_codec_2_priority}}
+account.6.codec.g722.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g722_enable) (truthy $.Settings.yealink_codec_g722_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.6.codec.g722.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g722_priority}}{{$.Settings.yealink_codec_g722_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_2_priority}}{{end}}
 
 account.6.codec.G722_1_24kpbs.priority=
 account.6.codec.G722_1_24kpbs.enable=
@@ -5144,14 +5144,14 @@ account.7.codec.ilbc_15_2kbps.priority=
 account.7.codec.ilbc_15_2kbps.enable=
 account.7.codec.ilbc_13_33kbps.priority=
 account.7.codec.ilbc_13_33kbps.enable =
-account.7.codec.pcma.enable =  1
-account.7.codec.pcma.priority = {{$.Settings.yealink_codec_5_priority}}
+account.7.codec.pcma.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcma_enable) (truthy $.Settings.yealink_codec_pcma_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.7.codec.pcma.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcma_priority}}{{$.Settings.yealink_codec_pcma_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_5_priority}}{{end}}
 
-account.7.codec.pcmu.enable = 1
-account.7.codec.pcmu.priority = {{$.Settings.yealink_codec_4_priority}}
+account.7.codec.pcmu.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcmu_enable) (truthy $.Settings.yealink_codec_pcmu_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.7.codec.pcmu.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcmu_priority}}{{$.Settings.yealink_codec_pcmu_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_4_priority}}{{end}}
 
-account.7.codec.opus.enable = 1
-account.7.codec.opus.priority = {{$.Settings.yealink_codec_1_priority}}
+account.7.codec.opus.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_opus_enable) (truthy $.Settings.yealink_codec_opus_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.7.codec.opus.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_opus_priority}}{{$.Settings.yealink_codec_opus_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_1_priority}}{{end}}
 account.7.codec.opus.para=
 account.7.codec.g726_40.enable=
 account.7.codec.g726_40.priority=
@@ -5165,11 +5165,11 @@ account.7.codec.g723_63.priority=
 account.7.codec.g723_63.enable=
 account.7.codec.g723_53.priority=
 account.7.codec.g723_53.enable=
-account.7.codec.g729.enable = 1
-account.7.codec.g729.priority = {{$.Settings.yealink_codec_3_priority}}
+account.7.codec.g729.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g729_enable) (truthy $.Settings.yealink_codec_g729_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.7.codec.g729.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g729_priority}}{{$.Settings.yealink_codec_g729_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_3_priority}}{{end}}
 
-account.7.codec.g722.enable = 1
-account.7.codec.g722.priority = {{$.Settings.yealink_codec_2_priority}}
+account.7.codec.g722.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g722_enable) (truthy $.Settings.yealink_codec_g722_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.7.codec.g722.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g722_priority}}{{$.Settings.yealink_codec_g722_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_2_priority}}{{end}}
 
 account.7.codec.G722_1_24kpbs.priority=
 account.7.codec.G722_1_24kpbs.enable=
@@ -5656,14 +5656,14 @@ account.8.codec.ilbc_15_2kbps.priority=
 account.8.codec.ilbc_15_2kbps.enable=
 account.8.codec.ilbc_13_33kbps.priority=
 account.8.codec.ilbc_13_33kbps.enable =
-account.8.codec.pcma.enable =  1
-account.8.codec.pcma.priority = {{$.Settings.yealink_codec_5_priority}}
+account.8.codec.pcma.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcma_enable) (truthy $.Settings.yealink_codec_pcma_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.8.codec.pcma.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcma_priority}}{{$.Settings.yealink_codec_pcma_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_5_priority}}{{end}}
 
-account.8.codec.pcmu.enable = 1
-account.8.codec.pcmu.priority = {{$.Settings.yealink_codec_4_priority}}
+account.8.codec.pcmu.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcmu_enable) (truthy $.Settings.yealink_codec_pcmu_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.8.codec.pcmu.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcmu_priority}}{{$.Settings.yealink_codec_pcmu_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_4_priority}}{{end}}
 
-account.8.codec.opus.enable = 1
-account.8.codec.opus.priority = {{$.Settings.yealink_codec_1_priority}}
+account.8.codec.opus.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_opus_enable) (truthy $.Settings.yealink_codec_opus_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.8.codec.opus.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_opus_priority}}{{$.Settings.yealink_codec_opus_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_1_priority}}{{end}}
 account.8.codec.opus.para=
 account.8.codec.g726_40.enable=
 account.8.codec.g726_40.priority=
@@ -5677,11 +5677,11 @@ account.8.codec.g723_63.priority=
 account.8.codec.g723_63.enable=
 account.8.codec.g723_53.priority=
 account.8.codec.g723_53.enable=
-account.8.codec.g729.enable = 1
-account.8.codec.g729.priority = {{$.Settings.yealink_codec_3_priority}}
+account.8.codec.g729.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g729_enable) (truthy $.Settings.yealink_codec_g729_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.8.codec.g729.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g729_priority}}{{$.Settings.yealink_codec_g729_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_3_priority}}{{end}}
 
-account.8.codec.g722.enable = 1
-account.8.codec.g722.priority = {{$.Settings.yealink_codec_2_priority}}
+account.8.codec.g722.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g722_enable) (truthy $.Settings.yealink_codec_g722_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.8.codec.g722.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g722_priority}}{{$.Settings.yealink_codec_g722_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_2_priority}}{{end}}
 
 account.8.codec.G722_1_24kpbs.priority=
 account.8.codec.G722_1_24kpbs.enable=
@@ -6168,14 +6168,14 @@ account.9.codec.ilbc_15_2kbps.priority=
 account.9.codec.ilbc_15_2kbps.enable=
 account.9.codec.ilbc_13_33kbps.priority=
 account.9.codec.ilbc_13_33kbps.enable =
-account.9.codec.pcma.enable =  1
-account.9.codec.pcma.priority = {{$.Settings.yealink_codec_5_priority}}
+account.9.codec.pcma.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcma_enable) (truthy $.Settings.yealink_codec_pcma_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.9.codec.pcma.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcma_priority}}{{$.Settings.yealink_codec_pcma_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_5_priority}}{{end}}
 
-account.9.codec.pcmu.enable = 1
-account.9.codec.pcmu.priority = {{$.Settings.yealink_codec_4_priority}}
+account.9.codec.pcmu.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcmu_enable) (truthy $.Settings.yealink_codec_pcmu_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.9.codec.pcmu.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcmu_priority}}{{$.Settings.yealink_codec_pcmu_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_4_priority}}{{end}}
 
-account.9.codec.opus.enable = 1
-account.9.codec.opus.priority = {{$.Settings.yealink_codec_1_priority}}
+account.9.codec.opus.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_opus_enable) (truthy $.Settings.yealink_codec_opus_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.9.codec.opus.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_opus_priority}}{{$.Settings.yealink_codec_opus_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_1_priority}}{{end}}
 account.9.codec.opus.para=
 account.9.codec.g726_40.enable=
 account.9.codec.g726_40.priority=
@@ -6189,11 +6189,11 @@ account.9.codec.g723_63.priority=
 account.9.codec.g723_63.enable=
 account.9.codec.g723_53.priority=
 account.9.codec.g723_53.enable=
-account.9.codec.g729.enable = 1
-account.9.codec.g729.priority = {{$.Settings.yealink_codec_3_priority}}
+account.9.codec.g729.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g729_enable) (truthy $.Settings.yealink_codec_g729_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.9.codec.g729.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g729_priority}}{{$.Settings.yealink_codec_g729_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_3_priority}}{{end}}
 
-account.9.codec.g722.enable = 1
-account.9.codec.g722.priority = {{$.Settings.yealink_codec_2_priority}}
+account.9.codec.g722.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g722_enable) (truthy $.Settings.yealink_codec_g722_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.9.codec.g722.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g722_priority}}{{$.Settings.yealink_codec_g722_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_2_priority}}{{end}}
 
 account.9.codec.G722_1_24kpbs.priority=
 account.9.codec.G722_1_24kpbs.enable=
@@ -6680,14 +6680,14 @@ account.10.codec.ilbc_15_2kbps.priority=
 account.10.codec.ilbc_15_2kbps.enable=
 account.10.codec.ilbc_13_33kbps.priority=
 account.10.codec.ilbc_13_33kbps.enable =
-account.10.codec.pcma.enable =  1
-account.10.codec.pcma.priority = {{$.Settings.yealink_codec_5_priority}}
+account.10.codec.pcma.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcma_enable) (truthy $.Settings.yealink_codec_pcma_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.10.codec.pcma.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcma_priority}}{{$.Settings.yealink_codec_pcma_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_5_priority}}{{end}}
 
-account.10.codec.pcmu.enable = 1
-account.10.codec.pcmu.priority = {{$.Settings.yealink_codec_4_priority}}
+account.10.codec.pcmu.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_pcmu_enable) (truthy $.Settings.yealink_codec_pcmu_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.10.codec.pcmu.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_pcmu_priority}}{{$.Settings.yealink_codec_pcmu_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_4_priority}}{{end}}
 
-account.10.codec.opus.enable = 1
-account.10.codec.opus.priority = {{$.Settings.yealink_codec_1_priority}}
+account.10.codec.opus.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_opus_enable) (truthy $.Settings.yealink_codec_opus_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.10.codec.opus.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_opus_priority}}{{$.Settings.yealink_codec_opus_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_1_priority}}{{end}}
 account.10.codec.opus.para=
 account.10.codec.g726_40.enable=
 account.10.codec.g726_40.priority=
@@ -6701,11 +6701,11 @@ account.10.codec.g723_63.priority=
 account.10.codec.g723_63.enable=
 account.10.codec.g723_53.priority=
 account.10.codec.g723_53.enable=
-account.10.codec.g729.enable = 1
-account.10.codec.g729.priority = {{$.Settings.yealink_codec_3_priority}}
+account.10.codec.g729.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g729_enable) (truthy $.Settings.yealink_codec_g729_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.10.codec.g729.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g729_priority}}{{$.Settings.yealink_codec_g729_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_3_priority}}{{end}}
 
-account.10.codec.g722.enable = 1
-account.10.codec.g722.priority = {{$.Settings.yealink_codec_2_priority}}
+account.10.codec.g722.enable = {{if isset $.Settings.yealink_profile_codecs}}{{if and (isset $.Settings.yealink_codec_g722_enable) (truthy $.Settings.yealink_codec_g722_enable)}}1{{else}}0{{end}}{{else}}1{{end}}
+account.10.codec.g722.priority = {{if isset $.Settings.yealink_profile_codecs}}{{if isset $.Settings.yealink_codec_g722_priority}}{{$.Settings.yealink_codec_g722_priority}}{{else}}0{{end}}{{else}}{{$.Settings.yealink_codec_2_priority}}{{end}}
 
 account.10.codec.G722_1_24kpbs.priority=
 account.10.codec.G722_1_24kpbs.enable=

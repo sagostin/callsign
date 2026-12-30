@@ -27,35 +27,21 @@
       
       <div class="profile-settings">
         <div class="setting-row">
-          <span class="setting-label">Timezone</span>
-          <span class="setting-value">{{ profile.timezone || 'Default' }}</span>
+          <span class="setting-label">Time zone</span>
+          <span class="setting-value">{{ profile.timezone || 'The phone\'s own' }}</span>
         </div>
         <div class="setting-row">
           <span class="setting-label">Language</span>
-          <span class="setting-value">{{ profile.language || 'Default' }}</span>
+          <span class="setting-value">{{ profile.language || 'The phone\'s own' }}</span>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">Call waiting</span>
+          <span class="setting-value">{{ profile.callWaiting ? 'On' : 'Off' }}</span>
         </div>
         <div class="setting-row" v-if="profile.templateName">
           <span class="setting-label">Template</span>
           <span class="setting-value template-tag">{{ profile.templateName }}</span>
         </div>
-      </div>
-
-      <div class="profile-features">
-        <span class="feature-tag" :class="{ enabled: profile.callWaiting }">
-          <CheckIcon v-if="profile.callWaiting" class="icon-xs" />
-          <XIcon v-else class="icon-xs" />
-          Call Waiting
-        </span>
-        <span class="feature-tag" :class="{ enabled: profile.blf }">
-          <CheckIcon v-if="profile.blf" class="icon-xs" />
-          <XIcon v-else class="icon-xs" />
-          BLF
-        </span>
-        <span class="feature-tag" :class="{ enabled: profile.directory }">
-          <CheckIcon v-if="profile.directory" class="icon-xs" />
-          <XIcon v-else class="icon-xs" />
-          Directory
-        </span>
       </div>
     </div>
 
@@ -68,7 +54,7 @@
 
 <script setup>
 import { ref, onMounted, inject } from 'vue'
-import { Edit as EditIcon, Trash2 as TrashIcon, X as XIcon, Check as CheckIcon, Plus as PlusIcon } from 'lucide-vue-next'
+import { Edit as EditIcon, Trash2 as TrashIcon, Plus as PlusIcon } from 'lucide-vue-next'
 import { deviceProfilesAPI } from '@/services/api'
 
 const toast = inject('toast')
@@ -86,8 +72,6 @@ async function fetchProfiles() {
       timezone: p.timezone,
       language: p.language,
       callWaiting: p.call_waiting_enabled !== false,
-      blf: p.blf_enabled !== false,
-      directory: p.directory_enabled !== false,
       templateName: p.template?.name,
       deviceCount: p.device_count || 0
     }))

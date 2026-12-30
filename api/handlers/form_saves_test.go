@@ -48,17 +48,17 @@ func TestDeviceProfileSavesWhatIsTurnedOff(t *testing.T) {
 	if p.CallWaitingEnabled || p.BLFEnabled || p.Timezone != "" {
 		t.Errorf("turned off or empty, saved as the default: %+v", p)
 	}
-	if !p.VADEnabled || !p.Enabled || !p.DirectoryEnabled {
+	if !p.EchoCancellation || !p.Enabled || !p.DirectoryEnabled {
 		t.Errorf("left out, should have the default: %+v", p)
 	}
 	f.db.Model(&p).Updates(map[string]interface{}{"ntp_server": "ntp.example.test", "config_overrides": `{"a":"b"}`, "is_default": true})
 	path := "/t/device-profiles/" + strconv.Itoa(int(p.ID))
-	if st, raw := f.as(t, f.a, "PUT", path, `{"name":"Lobby 2","vad_enabled":false}`); st != 200 {
+	if st, raw := f.as(t, f.a, "PUT", path, `{"name":"Lobby 2","echo_cancellation":false}`); st != 200 {
 		t.Fatalf("%d %s", st, raw)
 	}
 	var got models.DeviceProfile
 	f.db.First(&got, p.ID)
-	if got.Name != "Lobby 2" || got.VADEnabled {
+	if got.Name != "Lobby 2" || got.EchoCancellation {
 		t.Errorf("not saved: %+v", got)
 	}
 	if got.NTPServer == "" || got.ConfigOverrides == "" || !got.IsDefault || !got.Enabled {

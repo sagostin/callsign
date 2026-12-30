@@ -598,7 +598,23 @@ Physical phones, softphones, and generic devices. Managed at **Admin → Devices
 
 ### Device Profiles
 
-A profile groups phones (**Devices → Device Profiles**). It gives them a provisioning template, unless a phone has one of its own. Time zone, language, features, volume and codecs are kept with the profile but aren't sent to phones yet; set those in the template.
+A profile groups phones (**Devices → Device Profiles**). It gives them a provisioning template, unless a phone has one of its own. It also sets their time zone, language, date and time, call waiting, ringer volume, codecs, silence detection, echo cancellation, encryption and T.38. A phone picks up a change the next time it fetches its settings, usually at a restart.
+
+Phones differ in what they can be told, so the page says under each setting which phones aren't given it:
+
+| | Time zone | Language | Date | Time | Call waiting | Ringer volume | Codecs | Silence detection | Echo cancellation | Encryption |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Yealink | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| Poly | ✔ | | ✔ | ✔ | ✔ | | ✔ | ✔ | ✔ | ✔ |
+| Grandstream GXP | ✔ | ✔ | ✔ | ✔ | ✔ | | ✔ | ✔ | | ✔ |
+| Grandstream HT802 | ✔ | | | | ✔ | | ✔ | ✔ | ✔ | ✔ |
+| Cisco | ✔ | | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | | |
+| Snom | some | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | | | ✔ |
+| Fanvil | ✔ | | | ✔ | ✔ | | ✔ | ✔ | | |
+
+T.38 is for the HT802. Encryption is offered, not required, so a call with something that can't encrypt still works. Summer time follows the place's own rules; a place with none, or with unusual ones, gets its offset of the day the phone asks. Snom phones know only the countries built into them.
+
+A template you write or edit takes a setting when it reads the maker's name for it (`yealink_time_zone`, say); the names are in `api/models/device_profile_settings.go`. A template with a fixed value keeps it. **Config overrides** in a profile win over all of these.
 
 Saving a device or a profile through the API changes only the fields you send.
 

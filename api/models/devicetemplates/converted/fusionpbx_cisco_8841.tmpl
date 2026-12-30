@@ -286,7 +286,7 @@
 <Time_Offset__HH_mm_ ua="na"/>
 <Ignore_DHCP_Time_Offset ua="na">Yes</Ignore_DHCP_Time_Offset>
 <Daylight_Saving_Time_Rule ua="na">start={{$.Settings.daylight_savings_start_month}}/{{$.Settings.daylight_savings_start_day}}/{{$.Settings.daylight_savings_start_weekday}}/{{$.Settings.daylight_savings_start_time}}:0:0;end={{$.Settings.daylight_savings_stop_month}}/{{$.Settings.daylight_savings_stop_day}}/{{$.Settings.daylight_savings_stop_weekday}}/{{$.Settings.daylight_savings_stop_time}}:0:0;save=1</Daylight_Saving_Time_Rule>
-<Daylight_Saving_Time_Enable ua="na">Yes</Daylight_Saving_Time_Enable>
+<Daylight_Saving_Time_Enable ua="na">{{if isset $.Settings.spa_daylight_saving}}{{$.Settings.spa_daylight_saving}}{{else}}Yes{{end}}</Daylight_Saving_Time_Enable>
 <!-- Language -->
 <Dictionary_Server_Script ua="na"/>
 <Language_Selection ua="na">English-US</Language_Selection>
@@ -492,17 +492,17 @@
 <Reversed_Auth_Realm_1_ ua="na">{{(index $.Lines 1).Server}}</Reversed_Auth_Realm_1_>
 <SIP_URI_1_ ua="na"/>
 <!-- Audio Configuration -->
-<Preferred_Codec_1_ ua="na">G711u</Preferred_Codec_1_>
+<Preferred_Codec_1_ ua="na">{{if isset $.Settings.spa_codec_1}}{{$.Settings.spa_codec_1}}{{else}}G711u{{end}}</Preferred_Codec_1_>
 <Use_Pref_Codec_Only_1_ ua="na">No</Use_Pref_Codec_Only_1_>
-<Second_Preferred_Codec_1_ ua="na">Unspecified</Second_Preferred_Codec_1_>
-<Third_Preferred_Codec_1_ ua="na">Unspecified</Third_Preferred_Codec_1_>
-<G729a_Enable_1_ ua="na">Yes</G729a_Enable_1_>
-<G722_Enable_1_ ua="na">Yes</G722_Enable_1_>
+<Second_Preferred_Codec_1_ ua="na">{{if isset $.Settings.spa_codec_2}}{{$.Settings.spa_codec_2}}{{else}}Unspecified{{end}}</Second_Preferred_Codec_1_>
+<Third_Preferred_Codec_1_ ua="na">{{if isset $.Settings.spa_codec_3}}{{$.Settings.spa_codec_3}}{{else}}Unspecified{{end}}</Third_Preferred_Codec_1_>
+<G729a_Enable_1_ ua="na">{{if isset $.Settings.spa_g729_enable}}{{$.Settings.spa_g729_enable}}{{else}}Yes{{end}}</G729a_Enable_1_>
+<G722_Enable_1_ ua="na">{{if isset $.Settings.spa_g722_enable}}{{$.Settings.spa_g722_enable}}{{else}}Yes{{end}}</G722_Enable_1_>
 <G722.2_Enable_1_ ua="na">Yes</G722.2_Enable_1_>
 <iLBC_Enable_1_ ua="na">Yes</iLBC_Enable_1_>
 <iSAC_Enable_1_ ua="na">No</iSAC_Enable_1_>
-<OPUS_Enable_1_ ua="na">Yes</OPUS_Enable_1_>
-<Silence_Supp_Enable_1_ ua="na">No</Silence_Supp_Enable_1_>
+<OPUS_Enable_1_ ua="na">{{if isset $.Settings.spa_opus_enable}}{{$.Settings.spa_opus_enable}}{{else}}Yes{{end}}</OPUS_Enable_1_>
+<Silence_Supp_Enable_1_ ua="na">{{if isset $.Settings.spa_vad}}{{$.Settings.spa_vad}}{{else}}No{{end}}</Silence_Supp_Enable_1_>
 <DTMF_Tx_Method_1_ ua="na">Auto</DTMF_Tx_Method_1_>
 <Codec_Negotiation_1_ ua="na">Default</Codec_Negotiation_1_>
 <Encryption_Method_1_ ua="na">AES 128</Encryption_Method_1_>
@@ -586,17 +586,17 @@
 <Reversed_Auth_Realm_2_ ua="na">{{(index $.Lines 2).Server}}</Reversed_Auth_Realm_2_>
 <SIP_URI_2_ ua="na"/>
 <!-- Audio Configuration -->
-<Preferred_Codec_2_ ua="na">G711u</Preferred_Codec_2_>
+<Preferred_Codec_2_ ua="na">{{if isset $.Settings.spa_codec_1}}{{$.Settings.spa_codec_1}}{{else}}G711u{{end}}</Preferred_Codec_2_>
 <Use_Pref_Codec_Only_2_ ua="na">No</Use_Pref_Codec_Only_2_>
-<Second_Preferred_Codec_2_ ua="na">Unspecified</Second_Preferred_Codec_2_>
-<Third_Preferred_Codec_2_ ua="na">Unspecified</Third_Preferred_Codec_2_>
-<G729a_Enable_2_ ua="na">Yes</G729a_Enable_2_>
-<G722_Enable_2_ ua="na">Yes</G722_Enable_2_>
+<Second_Preferred_Codec_2_ ua="na">{{if isset $.Settings.spa_codec_2}}{{$.Settings.spa_codec_2}}{{else}}Unspecified{{end}}</Second_Preferred_Codec_2_>
+<Third_Preferred_Codec_2_ ua="na">{{if isset $.Settings.spa_codec_3}}{{$.Settings.spa_codec_3}}{{else}}Unspecified{{end}}</Third_Preferred_Codec_2_>
+<G729a_Enable_2_ ua="na">{{if isset $.Settings.spa_g729_enable}}{{$.Settings.spa_g729_enable}}{{else}}Yes{{end}}</G729a_Enable_2_>
+<G722_Enable_2_ ua="na">{{if isset $.Settings.spa_g722_enable}}{{$.Settings.spa_g722_enable}}{{else}}Yes{{end}}</G722_Enable_2_>
 <G722.2_Enable_2_ ua="na">Yes</G722.2_Enable_2_>
 <iLBC_Enable_2_ ua="na">Yes</iLBC_Enable_2_>
 <iSAC_Enable_2_ ua="na">No</iSAC_Enable_2_>
-<OPUS_Enable_2_ ua="na">Yes</OPUS_Enable_2_>
-<Silence_Supp_Enable_2_ ua="na">No</Silence_Supp_Enable_2_>
+<OPUS_Enable_2_ ua="na">{{if isset $.Settings.spa_opus_enable}}{{$.Settings.spa_opus_enable}}{{else}}Yes{{end}}</OPUS_Enable_2_>
+<Silence_Supp_Enable_2_ ua="na">{{if isset $.Settings.spa_vad}}{{$.Settings.spa_vad}}{{else}}No{{end}}</Silence_Supp_Enable_2_>
 <DTMF_Tx_Method_2_ ua="na">Auto</DTMF_Tx_Method_2_>
 <Codec_Negotiation_2_ ua="na">Default</Codec_Negotiation_2_>
 <Encryption_Method_2_ ua="na">AES 128</Encryption_Method_2_>
@@ -680,17 +680,17 @@
 <Reversed_Auth_Realm_3_ ua="na">{{(index $.Lines 3).Server}}</Reversed_Auth_Realm_3_>
 <SIP_URI_3_ ua="na"/>
 <!-- Audio Configuration -->
-<Preferred_Codec_3_ ua="na">G711u</Preferred_Codec_3_>
+<Preferred_Codec_3_ ua="na">{{if isset $.Settings.spa_codec_1}}{{$.Settings.spa_codec_1}}{{else}}G711u{{end}}</Preferred_Codec_3_>
 <Use_Pref_Codec_Only_3_ ua="na">No</Use_Pref_Codec_Only_3_>
-<Second_Preferred_Codec_3_ ua="na">Unspecified</Second_Preferred_Codec_3_>
-<Third_Preferred_Codec_3_ ua="na">Unspecified</Third_Preferred_Codec_3_>
-<G729a_Enable_3_ ua="na">Yes</G729a_Enable_3_>
-<G722_Enable_3_ ua="na">Yes</G722_Enable_3_>
+<Second_Preferred_Codec_3_ ua="na">{{if isset $.Settings.spa_codec_2}}{{$.Settings.spa_codec_2}}{{else}}Unspecified{{end}}</Second_Preferred_Codec_3_>
+<Third_Preferred_Codec_3_ ua="na">{{if isset $.Settings.spa_codec_3}}{{$.Settings.spa_codec_3}}{{else}}Unspecified{{end}}</Third_Preferred_Codec_3_>
+<G729a_Enable_3_ ua="na">{{if isset $.Settings.spa_g729_enable}}{{$.Settings.spa_g729_enable}}{{else}}Yes{{end}}</G729a_Enable_3_>
+<G722_Enable_3_ ua="na">{{if isset $.Settings.spa_g722_enable}}{{$.Settings.spa_g722_enable}}{{else}}Yes{{end}}</G722_Enable_3_>
 <G722.2_Enable_3_ ua="na">Yes</G722.2_Enable_3_>
 <iLBC_Enable_3_ ua="na">Yes</iLBC_Enable_3_>
 <iSAC_Enable_3_ ua="na">No</iSAC_Enable_3_>
-<OPUS_Enable_3_ ua="na">Yes</OPUS_Enable_3_>
-<Silence_Supp_Enable_3_ ua="na">No</Silence_Supp_Enable_3_>
+<OPUS_Enable_3_ ua="na">{{if isset $.Settings.spa_opus_enable}}{{$.Settings.spa_opus_enable}}{{else}}Yes{{end}}</OPUS_Enable_3_>
+<Silence_Supp_Enable_3_ ua="na">{{if isset $.Settings.spa_vad}}{{$.Settings.spa_vad}}{{else}}No{{end}}</Silence_Supp_Enable_3_>
 <DTMF_Tx_Method_3_ ua="na">Auto</DTMF_Tx_Method_3_>
 <Codec_Negotiation_3_ ua="na">Default</Codec_Negotiation_3_>
 <Encryption_Method_3_ ua="na">AES 128</Encryption_Method_3_>
@@ -774,17 +774,17 @@
 <Reversed_Auth_Realm_4_ ua="na">{{(index $.Lines 4).Server}}</Reversed_Auth_Realm_4_>
 <SIP_URI_4_ ua="na"/>
 <!-- Audio Configuration -->
-<Preferred_Codec_4_ ua="na">G711u</Preferred_Codec_4_>
+<Preferred_Codec_4_ ua="na">{{if isset $.Settings.spa_codec_1}}{{$.Settings.spa_codec_1}}{{else}}G711u{{end}}</Preferred_Codec_4_>
 <Use_Pref_Codec_Only_4_ ua="na">No</Use_Pref_Codec_Only_4_>
-<Second_Preferred_Codec_4_ ua="na">Unspecified</Second_Preferred_Codec_4_>
-<Third_Preferred_Codec_4_ ua="na">Unspecified</Third_Preferred_Codec_4_>
-<G729a_Enable_4_ ua="na">Yes</G729a_Enable_4_>
-<G722_Enable_4_ ua="na">Yes</G722_Enable_4_>
+<Second_Preferred_Codec_4_ ua="na">{{if isset $.Settings.spa_codec_2}}{{$.Settings.spa_codec_2}}{{else}}Unspecified{{end}}</Second_Preferred_Codec_4_>
+<Third_Preferred_Codec_4_ ua="na">{{if isset $.Settings.spa_codec_3}}{{$.Settings.spa_codec_3}}{{else}}Unspecified{{end}}</Third_Preferred_Codec_4_>
+<G729a_Enable_4_ ua="na">{{if isset $.Settings.spa_g729_enable}}{{$.Settings.spa_g729_enable}}{{else}}Yes{{end}}</G729a_Enable_4_>
+<G722_Enable_4_ ua="na">{{if isset $.Settings.spa_g722_enable}}{{$.Settings.spa_g722_enable}}{{else}}Yes{{end}}</G722_Enable_4_>
 <G722.2_Enable_4_ ua="na">Yes</G722.2_Enable_4_>
 <iLBC_Enable_4_ ua="na">Yes</iLBC_Enable_4_>
 <iSAC_Enable_4_ ua="na">No</iSAC_Enable_4_>
-<OPUS_Enable_4_ ua="na">Yes</OPUS_Enable_4_>
-<Silence_Supp_Enable_4_ ua="na">No</Silence_Supp_Enable_4_>
+<OPUS_Enable_4_ ua="na">{{if isset $.Settings.spa_opus_enable}}{{$.Settings.spa_opus_enable}}{{else}}Yes{{end}}</OPUS_Enable_4_>
+<Silence_Supp_Enable_4_ ua="na">{{if isset $.Settings.spa_vad}}{{$.Settings.spa_vad}}{{else}}No{{end}}</Silence_Supp_Enable_4_>
 <DTMF_Tx_Method_4_ ua="na">Auto</DTMF_Tx_Method_4_>
 <Codec_Negotiation_4_ ua="na">Default</Codec_Negotiation_4_>
 <Encryption_Method_4_ ua="na">AES 128</Encryption_Method_4_>
@@ -868,17 +868,17 @@
 <Reversed_Auth_Realm_5_ ua="na">{{(index $.Lines 5).Server}}</Reversed_Auth_Realm_5_>
 <SIP_URI_5_ ua="na"/>
 <!-- Audio Configuration -->
-<Preferred_Codec_5_ ua="na">G711u</Preferred_Codec_5_>
+<Preferred_Codec_5_ ua="na">{{if isset $.Settings.spa_codec_1}}{{$.Settings.spa_codec_1}}{{else}}G711u{{end}}</Preferred_Codec_5_>
 <Use_Pref_Codec_Only_5_ ua="na">No</Use_Pref_Codec_Only_5_>
-<Second_Preferred_Codec_5_ ua="na">Unspecified</Second_Preferred_Codec_5_>
-<Third_Preferred_Codec_5_ ua="na">Unspecified</Third_Preferred_Codec_5_>
-<G729a_Enable_5_ ua="na">Yes</G729a_Enable_5_>
-<G722_Enable_5_ ua="na">Yes</G722_Enable_5_>
+<Second_Preferred_Codec_5_ ua="na">{{if isset $.Settings.spa_codec_2}}{{$.Settings.spa_codec_2}}{{else}}Unspecified{{end}}</Second_Preferred_Codec_5_>
+<Third_Preferred_Codec_5_ ua="na">{{if isset $.Settings.spa_codec_3}}{{$.Settings.spa_codec_3}}{{else}}Unspecified{{end}}</Third_Preferred_Codec_5_>
+<G729a_Enable_5_ ua="na">{{if isset $.Settings.spa_g729_enable}}{{$.Settings.spa_g729_enable}}{{else}}Yes{{end}}</G729a_Enable_5_>
+<G722_Enable_5_ ua="na">{{if isset $.Settings.spa_g722_enable}}{{$.Settings.spa_g722_enable}}{{else}}Yes{{end}}</G722_Enable_5_>
 <G722.2_Enable_5_ ua="na">Yes</G722.2_Enable_5_>
 <iLBC_Enable_5_ ua="na">Yes</iLBC_Enable_5_>
 <iSAC_Enable_5_ ua="na">No</iSAC_Enable_5_>
-<OPUS_Enable_5_ ua="na">Yes</OPUS_Enable_5_>
-<Silence_Supp_Enable_5_ ua="na">No</Silence_Supp_Enable_5_>
+<OPUS_Enable_5_ ua="na">{{if isset $.Settings.spa_opus_enable}}{{$.Settings.spa_opus_enable}}{{else}}Yes{{end}}</OPUS_Enable_5_>
+<Silence_Supp_Enable_5_ ua="na">{{if isset $.Settings.spa_vad}}{{$.Settings.spa_vad}}{{else}}No{{end}}</Silence_Supp_Enable_5_>
 <DTMF_Tx_Method_5_ ua="na">Auto</DTMF_Tx_Method_5_>
 <Codec_Negotiation_5_ ua="na">Default</Codec_Negotiation_5_>
 <Encryption_Method_5_ ua="na">AES 128</Encryption_Method_5_>
@@ -962,17 +962,17 @@
 <Reversed_Auth_Realm_6_ ua="na">{{(index $.Lines 6).Server}}</Reversed_Auth_Realm_6_>
 <SIP_URI_6_ ua="na"/>
 <!-- Audio Configuration -->
-<Preferred_Codec_6_ ua="na">G711u</Preferred_Codec_6_>
+<Preferred_Codec_6_ ua="na">{{if isset $.Settings.spa_codec_1}}{{$.Settings.spa_codec_1}}{{else}}G711u{{end}}</Preferred_Codec_6_>
 <Use_Pref_Codec_Only_6_ ua="na">No</Use_Pref_Codec_Only_6_>
-<Second_Preferred_Codec_6_ ua="na">Unspecified</Second_Preferred_Codec_6_>
-<Third_Preferred_Codec_6_ ua="na">Unspecified</Third_Preferred_Codec_6_>
-<G729a_Enable_6_ ua="na">Yes</G729a_Enable_6_>
-<G722_Enable_6_ ua="na">Yes</G722_Enable_6_>
+<Second_Preferred_Codec_6_ ua="na">{{if isset $.Settings.spa_codec_2}}{{$.Settings.spa_codec_2}}{{else}}Unspecified{{end}}</Second_Preferred_Codec_6_>
+<Third_Preferred_Codec_6_ ua="na">{{if isset $.Settings.spa_codec_3}}{{$.Settings.spa_codec_3}}{{else}}Unspecified{{end}}</Third_Preferred_Codec_6_>
+<G729a_Enable_6_ ua="na">{{if isset $.Settings.spa_g729_enable}}{{$.Settings.spa_g729_enable}}{{else}}Yes{{end}}</G729a_Enable_6_>
+<G722_Enable_6_ ua="na">{{if isset $.Settings.spa_g722_enable}}{{$.Settings.spa_g722_enable}}{{else}}Yes{{end}}</G722_Enable_6_>
 <G722.2_Enable_6_ ua="na">Yes</G722.2_Enable_6_>
 <iLBC_Enable_6_ ua="na">Yes</iLBC_Enable_6_>
 <iSAC_Enable_6_ ua="na">No</iSAC_Enable_6_>
-<OPUS_Enable_6_ ua="na">Yes</OPUS_Enable_6_>
-<Silence_Supp_Enable_6_ ua="na">No</Silence_Supp_Enable_6_>
+<OPUS_Enable_6_ ua="na">{{if isset $.Settings.spa_opus_enable}}{{$.Settings.spa_opus_enable}}{{else}}Yes{{end}}</OPUS_Enable_6_>
+<Silence_Supp_Enable_6_ ua="na">{{if isset $.Settings.spa_vad}}{{$.Settings.spa_vad}}{{else}}No{{end}}</Silence_Supp_Enable_6_>
 <DTMF_Tx_Method_6_ ua="na">Auto</DTMF_Tx_Method_6_>
 <Codec_Negotiation_6_ ua="na">Default</Codec_Negotiation_6_>
 <Encryption_Method_6_ ua="na">AES 128</Encryption_Method_6_>
@@ -1055,17 +1055,17 @@
 <Reversed_Auth_Realm_7_ ua="na">{{(index $.Lines 7).Server}}</Reversed_Auth_Realm_7_>
 <SIP_URI_7_ ua="na"/>
 <!-- Audio Configuration -->
-<Preferred_Codec_7_ ua="na">G711u</Preferred_Codec_7_>
+<Preferred_Codec_7_ ua="na">{{if isset $.Settings.spa_codec_1}}{{$.Settings.spa_codec_1}}{{else}}G711u{{end}}</Preferred_Codec_7_>
 <Use_Pref_Codec_Only_7_ ua="na">No</Use_Pref_Codec_Only_7_>
-<Second_Preferred_Codec_7_ ua="na">Unspecified</Second_Preferred_Codec_7_>
-<Third_Preferred_Codec_7_ ua="na">Unspecified</Third_Preferred_Codec_7_>
-<G729a_Enable_7_ ua="na">Yes</G729a_Enable_7_>
-<G722_Enable_7_ ua="na">Yes</G722_Enable_7_>
+<Second_Preferred_Codec_7_ ua="na">{{if isset $.Settings.spa_codec_2}}{{$.Settings.spa_codec_2}}{{else}}Unspecified{{end}}</Second_Preferred_Codec_7_>
+<Third_Preferred_Codec_7_ ua="na">{{if isset $.Settings.spa_codec_3}}{{$.Settings.spa_codec_3}}{{else}}Unspecified{{end}}</Third_Preferred_Codec_7_>
+<G729a_Enable_7_ ua="na">{{if isset $.Settings.spa_g729_enable}}{{$.Settings.spa_g729_enable}}{{else}}Yes{{end}}</G729a_Enable_7_>
+<G722_Enable_7_ ua="na">{{if isset $.Settings.spa_g722_enable}}{{$.Settings.spa_g722_enable}}{{else}}Yes{{end}}</G722_Enable_7_>
 <G722.2_Enable_7_ ua="na">Yes</G722.2_Enable_7_>
 <iLBC_Enable_7_ ua="na">Yes</iLBC_Enable_7_>
 <iSAC_Enable_7_ ua="na">No</iSAC_Enable_7_>
-<OPUS_Enable_7_ ua="na">Yes</OPUS_Enable_7_>
-<Silence_Supp_Enable_7_ ua="na">No</Silence_Supp_Enable_7_>
+<OPUS_Enable_7_ ua="na">{{if isset $.Settings.spa_opus_enable}}{{$.Settings.spa_opus_enable}}{{else}}Yes{{end}}</OPUS_Enable_7_>
+<Silence_Supp_Enable_7_ ua="na">{{if isset $.Settings.spa_vad}}{{$.Settings.spa_vad}}{{else}}No{{end}}</Silence_Supp_Enable_7_>
 <DTMF_Tx_Method_7_ ua="na">Auto</DTMF_Tx_Method_7_>
 <Codec_Negotiation_7_ ua="na">Default</Codec_Negotiation_7_>
 <Encryption_Method_7_ ua="na">AES 128</Encryption_Method_7_>
@@ -1149,17 +1149,17 @@
 <Reversed_Auth_Realm_8_ ua="na">{{(index $.Lines 8).Server}}</Reversed_Auth_Realm_8_>
 <SIP_URI_8_ ua="na"/>
 <!-- Audio Configuration -->
-<Preferred_Codec_8_ ua="na">G711u</Preferred_Codec_8_>
+<Preferred_Codec_8_ ua="na">{{if isset $.Settings.spa_codec_1}}{{$.Settings.spa_codec_1}}{{else}}G711u{{end}}</Preferred_Codec_8_>
 <Use_Pref_Codec_Only_8_ ua="na">No</Use_Pref_Codec_Only_8_>
-<Second_Preferred_Codec_8_ ua="na">Unspecified</Second_Preferred_Codec_8_>
-<Third_Preferred_Codec_8_ ua="na">Unspecified</Third_Preferred_Codec_8_>
-<G729a_Enable_8_ ua="na">Yes</G729a_Enable_8_>
-<G722_Enable_8_ ua="na">Yes</G722_Enable_8_>
+<Second_Preferred_Codec_8_ ua="na">{{if isset $.Settings.spa_codec_2}}{{$.Settings.spa_codec_2}}{{else}}Unspecified{{end}}</Second_Preferred_Codec_8_>
+<Third_Preferred_Codec_8_ ua="na">{{if isset $.Settings.spa_codec_3}}{{$.Settings.spa_codec_3}}{{else}}Unspecified{{end}}</Third_Preferred_Codec_8_>
+<G729a_Enable_8_ ua="na">{{if isset $.Settings.spa_g729_enable}}{{$.Settings.spa_g729_enable}}{{else}}Yes{{end}}</G729a_Enable_8_>
+<G722_Enable_8_ ua="na">{{if isset $.Settings.spa_g722_enable}}{{$.Settings.spa_g722_enable}}{{else}}Yes{{end}}</G722_Enable_8_>
 <G722.2_Enable_8_ ua="na">Yes</G722.2_Enable_8_>
 <iLBC_Enable_8_ ua="na">Yes</iLBC_Enable_8_>
 <iSAC_Enable_8_ ua="na">No</iSAC_Enable_8_>
-<OPUS_Enable_8_ ua="na">Yes</OPUS_Enable_8_>
-<Silence_Supp_Enable_8_ ua="na">No</Silence_Supp_Enable_8_>
+<OPUS_Enable_8_ ua="na">{{if isset $.Settings.spa_opus_enable}}{{$.Settings.spa_opus_enable}}{{else}}Yes{{end}}</OPUS_Enable_8_>
+<Silence_Supp_Enable_8_ ua="na">{{if isset $.Settings.spa_vad}}{{$.Settings.spa_vad}}{{else}}No{{end}}</Silence_Supp_Enable_8_>
 <DTMF_Tx_Method_8_ ua="na">Auto</DTMF_Tx_Method_8_>
 <Codec_Negotiation_8_ ua="na">Default</Codec_Negotiation_8_>
 <Encryption_Method_8_ ua="na">AES 128</Encryption_Method_8_>
@@ -1243,17 +1243,17 @@
 <Reversed_Auth_Realm_9_ ua="na">{{(index $.Lines 9).Server}}</Reversed_Auth_Realm_9_>
 <SIP_URI_9_ ua="na"/>
 <!-- Audio Configuration -->
-<Preferred_Codec_9_ ua="na">G711u</Preferred_Codec_9_>
+<Preferred_Codec_9_ ua="na">{{if isset $.Settings.spa_codec_1}}{{$.Settings.spa_codec_1}}{{else}}G711u{{end}}</Preferred_Codec_9_>
 <Use_Pref_Codec_Only_9_ ua="na">No</Use_Pref_Codec_Only_9_>
-<Second_Preferred_Codec_9_ ua="na">Unspecified</Second_Preferred_Codec_9_>
-<Third_Preferred_Codec_9_ ua="na">Unspecified</Third_Preferred_Codec_9_>
-<G729a_Enable_9_ ua="na">Yes</G729a_Enable_9_>
-<G722_Enable_9_ ua="na">Yes</G722_Enable_9_>
+<Second_Preferred_Codec_9_ ua="na">{{if isset $.Settings.spa_codec_2}}{{$.Settings.spa_codec_2}}{{else}}Unspecified{{end}}</Second_Preferred_Codec_9_>
+<Third_Preferred_Codec_9_ ua="na">{{if isset $.Settings.spa_codec_3}}{{$.Settings.spa_codec_3}}{{else}}Unspecified{{end}}</Third_Preferred_Codec_9_>
+<G729a_Enable_9_ ua="na">{{if isset $.Settings.spa_g729_enable}}{{$.Settings.spa_g729_enable}}{{else}}Yes{{end}}</G729a_Enable_9_>
+<G722_Enable_9_ ua="na">{{if isset $.Settings.spa_g722_enable}}{{$.Settings.spa_g722_enable}}{{else}}Yes{{end}}</G722_Enable_9_>
 <G722.2_Enable_9_ ua="na">Yes</G722.2_Enable_9_>
 <iLBC_Enable_9_ ua="na">Yes</iLBC_Enable_9_>
 <iSAC_Enable_9_ ua="na">No</iSAC_Enable_9_>
-<OPUS_Enable_9_ ua="na">Yes</OPUS_Enable_9_>
-<Silence_Supp_Enable_9_ ua="na">No</Silence_Supp_Enable_9_>
+<OPUS_Enable_9_ ua="na">{{if isset $.Settings.spa_opus_enable}}{{$.Settings.spa_opus_enable}}{{else}}Yes{{end}}</OPUS_Enable_9_>
+<Silence_Supp_Enable_9_ ua="na">{{if isset $.Settings.spa_vad}}{{$.Settings.spa_vad}}{{else}}No{{end}}</Silence_Supp_Enable_9_>
 <DTMF_Tx_Method_9_ ua="na">Auto</DTMF_Tx_Method_9_>
 <Codec_Negotiation_9_ ua="na">Default</Codec_Negotiation_9_>
 <Encryption_Method_9_ ua="na">AES 128</Encryption_Method_9_>
@@ -1337,17 +1337,17 @@
 <Reversed_Auth_Realm_10_ ua="na">{{(index $.Lines 10).Server}}</Reversed_Auth_Realm_10_>
 <SIP_URI_10_ ua="na"/>
 <!-- Audio Configuration -->
-<Preferred_Codec_10_ ua="na">G711u</Preferred_Codec_10_>
+<Preferred_Codec_10_ ua="na">{{if isset $.Settings.spa_codec_1}}{{$.Settings.spa_codec_1}}{{else}}G711u{{end}}</Preferred_Codec_10_>
 <Use_Pref_Codec_Only_10_ ua="na">No</Use_Pref_Codec_Only_10_>
-<Second_Preferred_Codec_10_ ua="na">Unspecified</Second_Preferred_Codec_10_>
-<Third_Preferred_Codec_10_ ua="na">Unspecified</Third_Preferred_Codec_10_>
-<G729a_Enable_10_ ua="na">Yes</G729a_Enable_10_>
-<G722_Enable_10_ ua="na">Yes</G722_Enable_10_>
+<Second_Preferred_Codec_10_ ua="na">{{if isset $.Settings.spa_codec_2}}{{$.Settings.spa_codec_2}}{{else}}Unspecified{{end}}</Second_Preferred_Codec_10_>
+<Third_Preferred_Codec_10_ ua="na">{{if isset $.Settings.spa_codec_3}}{{$.Settings.spa_codec_3}}{{else}}Unspecified{{end}}</Third_Preferred_Codec_10_>
+<G729a_Enable_10_ ua="na">{{if isset $.Settings.spa_g729_enable}}{{$.Settings.spa_g729_enable}}{{else}}Yes{{end}}</G729a_Enable_10_>
+<G722_Enable_10_ ua="na">{{if isset $.Settings.spa_g722_enable}}{{$.Settings.spa_g722_enable}}{{else}}Yes{{end}}</G722_Enable_10_>
 <G722.2_Enable_10_ ua="na">Yes</G722.2_Enable_10_>
 <iLBC_Enable_10_ ua="na">Yes</iLBC_Enable_10_>
 <iSAC_Enable_10_ ua="na">No</iSAC_Enable_10_>
-<OPUS_Enable_10_ ua="na">Yes</OPUS_Enable_10_>
-<Silence_Supp_Enable_10_ ua="na">No</Silence_Supp_Enable_10_>
+<OPUS_Enable_10_ ua="na">{{if isset $.Settings.spa_opus_enable}}{{$.Settings.spa_opus_enable}}{{else}}Yes{{end}}</OPUS_Enable_10_>
+<Silence_Supp_Enable_10_ ua="na">{{if isset $.Settings.spa_vad}}{{$.Settings.spa_vad}}{{else}}No{{end}}</Silence_Supp_Enable_10_>
 <DTMF_Tx_Method_10_ ua="na">Auto</DTMF_Tx_Method_10_>
 <Codec_Negotiation_10_ ua="na">Default</Codec_Negotiation_10_>
 <Encryption_Method_10_ ua="na">AES 128</Encryption_Method_10_>
@@ -1411,7 +1411,7 @@
 <!-- Camera Profile 3 -->
 <!-- Camera Profile 4 -->
 <!-- Audio Volume -->
-<Ringer_Volume ua="rw">9</Ringer_Volume>
+<Ringer_Volume ua="rw">{{if isset $.Settings.spa_ringer_volume}}{{$.Settings.spa_ringer_volume}}{{else}}9{{end}}</Ringer_Volume>
 <Speaker_Volume ua="rw">11</Speaker_Volume>
 <Handset_Volume ua="rw">9</Handset_Volume>
 <Headset_Volume ua="rw">9</Headset_Volume>

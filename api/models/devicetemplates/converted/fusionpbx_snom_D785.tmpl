@@ -8,6 +8,10 @@
     <ntp_server perm="">{{if isset $.Settings.snom_ntp_server}}{{$.Settings.snom_ntp_server}}{{else}}0.pool.ntp.org{{end}}</ntp_server>
     <ntp_refresh_timer perm="">3600</ntp_refresh_timer>
     <timezone perm="">{{$.Settings.snom_time_zone}}</timezone>
+    {{if isset $.Settings.snom_time_24_format}}<time_24_format perm="">{{$.Settings.snom_time_24_format}}</time_24_format>{{end}}
+    {{if isset $.Settings.snom_date_us_format}}<date_us_format perm="">{{$.Settings.snom_date_us_format}}</date_us_format>{{end}}
+    {{if isset $.Settings.snom_profile_call_waiting}}<call_waiting perm="">{{$.Settings.snom_profile_call_waiting}}</call_waiting>{{end}}
+    {{if isset $.Settings.snom_ringer_volume}}<vol_ringer perm="">{{$.Settings.snom_ringer_volume}}</vol_ringer>{{end}}
     {{if isset $.Settings.snom_dhcp}}<dhcp perm="RW">{{$.Settings.snom_dhcp}}</dhcp>{{end}}
     <phone_name perm="RW">snomD785-{{substr $.MAC -6}}</phone_name>
     <dim_timer perm="">20</dim_timer>
@@ -75,7 +79,8 @@
     <user_expiry idx="{{$row.LineNumber}}" perm="RW">{{$row.RegisterExpires}}</user_expiry>
     <user_shared_line idx="{{$row.LineNumber}}" perm="RW">{{if eqs $row.SharedLine "on"}}on{{else}}off{{end}}</user_shared_line>
     <user_server_type idx="{{$row.LineNumber}}" perm="RW">Default</user_server_type>
-    <user_srtp idx="{{$row.LineNumber}}" perm="RW">off</user_srtp>
+    <user_srtp idx="{{$row.LineNumber}}" perm="RW">{{if isset $.Settings.snom_srtp}}{{$.Settings.snom_srtp}}{{else}}off{{end}}</user_srtp>
+    {{if isset $.Settings.snom_srtp}}<user_savp idx="{{$row.LineNumber}}" perm="RW">optional</user_savp>{{end}}
     <user_mailbox idx="{{$row.LineNumber}}" perm="RW">{{$.Settings.voicemail_number}}</user_mailbox>
     <user_symmetrical_rtp idx="{{$row.LineNumber}}" perm="">on</user_symmetrical_rtp>
     <user_ice idx="{{$row.LineNumber}}" perm="">off</user_ice>

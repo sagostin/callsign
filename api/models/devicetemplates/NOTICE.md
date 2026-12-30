@@ -111,8 +111,8 @@ refer to it as `$` so the same expressions work inside `range` blocks.
 | any other `$name` (vendor settings such as `$yealink_codec_pcmu_enable`, `$ntp_server_primary`, `$voicemail_number`) | `$.Settings.name` |
 
 `$.Settings` starts from `fusionpbx_defaults.json`, then the device
-profile's NTP server (`ntp_server_primary`) and its `config_overrides`
-JSON (any key, e.g. `{"yealink_time_format": "1"}`) are applied on top.
+profile's NTP server (`ntp_server_primary`), its other settings (below)
+and its `config_overrides` JSON (any key, e.g. `{"yealink_time_format": "1"}`) are applied on top.
 
 Keys come from device lines whose type is `blf` (type "blf", value = BLF
 extension) or `speed_dial` (type "speed dial", value = number), category
@@ -141,6 +141,15 @@ Smarty constructs become helper functions (`models.ProvisioningFuncs`):
 Lines that held only Smarty control tags are removed from the output
 (`-}}` trims the newline), so rendered configs have fewer blank lines
 than FusionPBX output; no setting lines change.
+
+## Device profile settings
+
+A device profile's time zone, language, codecs and so on are turned into
+these settings by `models/device_profile_settings.go`. Upstream fixes many
+of them in the text, so the fixups marked "device profile" in `models.json`
+make those places read a setting and keep upstream's value when it is unset.
+Some of the names are CallSign's own (`polycom_dst_start_weekday`,
+`grandstream_codec_1`, `spa_vad`, `snom_ringer_volume`, `fanvil_codecs`, ...).
 
 ## What does not map
 
