@@ -51,7 +51,7 @@ export function useCallHandlingText() {
       }
       case 'numbers': return s.numbers?.length ? `Ring ${numbers(s.numbers)}${s.numbers.length > 1 ? (s.in_turn ? ', one after another' : ', together') : ''}${time}` : 'Ring no numbers'
       case 'send': return s.to ? `Send to ${who(s.to)}${time}` : 'Send nowhere'
-      case 'voicemail': return s.to ? `Voicemail of ${who(s.to)}` : 'Voicemail'
+      case 'voicemail': return (s.to ? `Voicemail of ${who(s.to)}` : 'Voicemail') + (s.greeting_name ? ` with ${s.greeting_name}` : '')
       case 'refuse': return `Refuse: the caller hears ${s.reason || 'unavailable'}`
       case 'end': return 'End the call'
     }
@@ -95,6 +95,11 @@ export const CONDITIONS = [
   { type: 'caller_id', label: "Caller's number", ops: TEXT },
   { type: 'caller_name', label: "Caller's name", ops: TEXT },
   { type: 'number_list', label: 'Number list', ops: YES_NO('caller is on', "caller isn't on") },
+  { type: 'contact', label: 'Contacts', ops: YES_NO('caller is in', "caller isn't in") },
+  { type: 'availability', label: 'Availability', ops: [
+    { value: 'free', label: 'is free' }, { value: 'not_free', label: "isn't free" }, { value: 'on_call', label: 'is on a call' },
+    { value: 'offline', label: "isn't signed in" }, { value: 'dnd', label: 'is on do not disturb' },
+  ] },
   { type: 'called_number', label: 'Number they called', ops: YES_NO('is', "isn't") },
   { type: 'time_condition', label: 'Time condition', ops: YES_NO('during', 'outside') },
   { type: 'holiday_list', label: 'Holiday', ops: YES_NO('is one in', "isn't one in") },

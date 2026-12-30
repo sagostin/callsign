@@ -35,6 +35,20 @@ const TryAnswered = "answered"
 // Elsewhere nobody answers, so every step shows. from is the caller's own
 // extension, if they have one.
 func TryCall(db *gorm.DB, ext *Extension, call RuleCall, from string, goes RuleEvent) []TriedStage {
+	line := call.Line
+	call.Line = func(e *Extension) (signedIn, onCall, ok bool) {
+		if e.ID == ext.ID { // its own phones go as asked
+			return goes != RuleOffline, goes == RuleOnPhone, true
+		}
+		if line == nil {
+			return false, false, false
+		}
+		return line(e)
+	}
+	if goes == RuleDND && !ext.DoNotDisturb {
+		on := *ext
+		on.DoNotDisturb, ext = true, &on
+	}
 	t := &trier{db: db, ext: ext, call: call, from: from, goes: goes, list: LoadCallHandling(db, ext), holidays: DBHolidays(db)}
 	if goes == RuleDND || ext.DoNotDisturb {
 		s, _ := t.stage(RuleDND)
@@ -98,7 +112,7 @@ func (t *trier) run(r *TriedRow) (acted bool, next RuleEvent) {
 		}
 		why := t.cannot(r.When, &step)
 		if step.Do != StepDoEnd || !acted {
-			r.Tried = append(r.Tried, TriedStep{HandlingStep: step, Did: why == "", Why: why})
+			r.Tried = append(r.Tried, TriedStep{HandlingStep: HandlingSteps{step}.NameGreetings(t.db, t.ext.TenantID, t.ext)[0], Did: why == "", Why: why})
 		}
 		if why != "" {
 			couldNot = true

@@ -62,6 +62,11 @@ type HandlingStep struct {
 	InTurn bool `json:"in_turn,omitempty"`
 	// Reason is what a refused caller hears: busy, declined or unavailable.
 	Reason string `json:"reason,omitempty"`
+	// Greeting is what callers hear before the beep, when it isn't the
+	// mailbox's own (call_greeting.go).
+	Greeting string `json:"greeting,omitempty"`
+	// GreetingName is it in words. It's worked out, not stored.
+	GreetingName string `json:"greeting_name,omitempty"`
 }
 
 // Last reports whether a step always ends the row.
@@ -111,6 +116,10 @@ func (s HandlingSteps) Clean(events CallHandlingEvents) (HandlingSteps, error) {
 		}
 		if x.Do != StepDoRing && x.Do != StepDoNumbers && len(x.Numbers) > 0 {
 			return nil, fmt.Errorf("step %d: only ringing takes a list of numbers", n)
+		}
+		x.Greeting, x.GreetingName = strings.TrimSpace(x.Greeting), ""
+		if kind, _ := GreetingRef(x.Greeting); x.Greeting != "" && (x.Do != StepDoVoicemail || kind == "" && x.Greeting != GreetingStandard) {
+			return nil, fmt.Errorf("step %d: that isn't a voicemail greeting", n)
 		}
 		var err error
 		if x.Numbers, err = x.Numbers.Clean(); err != nil {
@@ -286,6 +295,7 @@ type HandlingRow struct {
 
 	db       *gorm.DB
 	tenantID uint
+	ext      *Extension
 	// set joins rules without steps: once one of them applies but can't
 	// act, the others aren't tried. That is how they have always worked.
 	set string
@@ -311,6 +321,8 @@ func (r *HandlingRow) unmet(call RuleCall, holidays HolidayLookup) *CallHandling
 		switch c.Type {
 		case CondTimeCondition, CondNumberList:
 			ok = c.matchesSaved(r.db, call, r.tenantID)
+		case CondContact, CondAvailability:
+			ok = c.matchesPerson(r.db, call, r.tenantID, r.ext)
 		default:
 			ok = c.Matches(call, r.tenantID, holidays)
 		}
@@ -349,7 +361,7 @@ func (h *CallHandling) Rows(when RuleEvent) []HandlingRow {
 	e := h.ext
 	var rows []HandlingRow
 	add := func(from, source string, steps HandlingSteps) {
-		rows = append(rows, HandlingRow{When: when, From: from, Source: source, Steps: steps, Summary: steps.Summary(), db: h.db, tenantID: e.TenantID})
+		rows = append(rows, HandlingRow{When: when, From: from, Source: source, Steps: steps, Summary: steps.Summary(), db: h.db, tenantID: e.TenantID, ext: h.ext})
 	}
 	rules := func(from string, list []CallHandlingRule) {
 		for i := range list {
@@ -358,7 +370,7 @@ func (h *CallHandling) Rows(when RuleEvent) []HandlingRow {
 				continue
 			}
 			row := HandlingRow{When: when, From: from, Source: SourceRule, RuleID: r.ID, Name: r.Name,
-				Conditions: r.Conditions, Steps: r.StepsOf(), Summary: RuleSummary(r), db: h.db, tenantID: r.TenantID}
+				Conditions: r.Conditions, Steps: r.StepsOf(), Summary: RuleSummary(r), db: h.db, tenantID: r.TenantID, ext: h.ext}
 			if r.ActionType != RuleActionSteps {
 				row.set = from
 			}

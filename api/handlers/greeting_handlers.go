@@ -312,6 +312,9 @@ func (h *Handler) DeleteUserGreeting(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Greeting not found"})
 	}
 
+	if by := models.UsedBy(models.RulesPlaying(h.DB, greetingTenant(&script), fmt.Sprintf("greeting:%d", script.ID))); by != "" {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": fmt.Sprintf("%s is played by %s. Choose another greeting there first", script.Name, by)})
+	}
 	if err := h.DB.Delete(&script).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete greeting"})
 	}

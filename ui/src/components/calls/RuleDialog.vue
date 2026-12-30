@@ -9,7 +9,7 @@
 
     <section>
       <h4>Only if <span class="opt">leave empty for every call; all of them must be true</span></h4>
-      <ConditionRow v-for="(c, i) in form.conditions" :key="c.key" v-model="form.conditions[i]" :choices="choices" @remove="form.conditions.splice(i, 1)" />
+      <ConditionRow v-for="(c, i) in form.conditions" :key="c.key" v-model="form.conditions[i]" :choices="choices" :profile="profile" :mine="mine" @remove="form.conditions.splice(i, 1)" />
       <button type="button" class="ch-link" @click="form.conditions.push({ key: ++keys, type: 'caller_id', op: 'equals', value: '' })">+ Add a condition</button>
     </section>
 
@@ -44,6 +44,16 @@
               <option v-if="s.to && !boxes.some((b) => String(b.value) === s.to)" :value="s.to">{{ s.to }}</option>
               <option v-for="b in boxes" :key="b.value" :value="String(b.value)">{{ b.label }}</option>
             </select>
+            <label v-if="s.do === 'voicemail'" class="line">Callers hear
+              <select v-model="s.greeting" class="ch-input greeting">
+                <option value="">the mailbox's usual greeting</option>
+                <option value="standard">the standard greeting</option>
+                <option v-if="s.greeting && s.greeting !== 'standard' && !choices.greetings.some((g) => g.value === s.greeting)" :value="s.greeting">{{ loaded ? '(no longer available)' : '…' }}</option>
+                <optgroup v-for="g in greetingGroups" :key="g.label" :label="g.label">
+                  <option v-for="x in g.items" :key="x.value" :value="x.value">{{ x.name }}</option>
+                </optgroup>
+              </select>
+            </label>
             <label v-if="s.do === 'refuse'" class="line">The caller hears
               <select v-model="s.reason" class="ch-input narrow">
                 <option value="busy">busy</option><option value="declined">declined</option><option value="unavailable">unavailable</option>
@@ -96,7 +106,7 @@ const boxes = computed(() => findType('voicemail')?.options || [])
 let keys = 0
 const blankNumber = () => ({ number: '', delay: 0, timeout: 30, confirm: false })
 const newStep = (kind, from = {}) => ({
-  key: ++keys, do: kind, to: from.to || '', timeout: from.timeout || '', in_turn: !!from.in_turn, reason: from.reason || 'busy',
+  key: ++keys, do: kind, to: from.to || '', greeting: from.greeting || '', timeout: from.timeout || '', in_turn: !!from.in_turn, reason: from.reason || 'busy',
   devices: (from.devices || []).filter((d) => DEVICES[d]), numbers: numberRows(from.numbers),
 })
 const r = props.rule
@@ -127,6 +137,7 @@ const move = (i, by) => form.steps.splice(i + by, 0, form.steps.splice(i, 1)[0])
 const sending = computed(() => form.steps.map((s) => {
   const out = { do: s.do }
   if (['send', 'voicemail'].includes(s.do) && s.to) out.to = s.to.trim()
+  if (s.do === 'voicemail' && s.greeting) out.greeting = s.greeting
   if (['ring', 'send'].includes(s.do) && s.timeout) out.timeout = s.timeout
   if (s.do === 'ring' && s.devices.length) out.devices = s.devices
   if (['ring', 'numbers'].includes(s.do) && s.numbers.length) out.numbers = numbersToSend(s.numbers)
@@ -135,7 +146,9 @@ const sending = computed(() => form.steps.map((s) => {
   return out
 }))
 const ready = computed(() => sending.value.every((s) => s.do !== 'send' || s.to))
-const suggested = computed(() => summary(sending.value))
+const suggested = computed(() => summary(sending.value.map((s) => ({
+  ...s, greeting_name: s.greeting === 'standard' ? 'the standard greeting' : choices.greetings.find((g) => g.value === s.greeting)?.name,
+}))))
 
 const error = ref('')
 const saving = ref(false)
@@ -161,8 +174,13 @@ async function save() {
 }
 
 // What conditions can name. If it doesn't load, the pickers are empty.
-const choices = reactive({ time_conditions: [], number_lists: [], holiday_lists: [], numbers: [] })
-onMounted(() => props.choicesFrom().then((res) => Object.assign(choices, res.data)).catch(() => {}))
+const choices = reactive({ time_conditions: [], number_lists: [], holiday_lists: [], numbers: [], greetings: [] })
+const loaded = ref(false)
+onMounted(() => props.choicesFrom().then((res) => { Object.assign(choices, res.data); loaded.value = true }).catch(() => {}))
+const greetingGroups = computed(() => [
+  { label: props.mine ? 'Your greetings' : "This user's greetings", items: choices.greetings.filter((g) => g.own) },
+  { label: 'Recordings', items: choices.greetings.filter((g) => !g.own) },
+].filter((g) => g.items.length))
 </script>
 
 <style scoped>
@@ -181,6 +199,7 @@ h4 { margin: 0 0 10px; font-size: 14px; }
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: 14px; }
 label.line { gap: 8px; }
 .line .narrow { width: 140px; }
+.line .greeting { flex: 0 1 300px; }
 .line .secs { width: 84px; }
 .name { display: block; font-size: 14px; font-weight: 600; }
 .name .ch-input { margin-top: 6px; font-weight: 400; }

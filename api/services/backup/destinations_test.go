@@ -327,6 +327,17 @@ func TestDestinationIDs(t *testing.T) {
 	}
 }
 
+func TestRenumberGreetings(t *testing.T) {
+	r := map[string]interface{}{"steps": `[{"do":"ring"},{"do":"voicemail","greeting":"recording:7"},{"do":"voicemail","greeting":"greeting:7"},` +
+		`{"do":"voicemail","greeting":"recording:9"},{"do":"voicemail","greeting":"standard"}]`}
+	renumberGreetings(r, map[string]map[uint64]uint64{"media_files": {7: 70}, "greeting_scripts": {7: 71}})
+	want := `[{"do":"ring"},{"do":"voicemail","greeting":"recording:70"},{"do":"voicemail","greeting":"greeting:71"},` +
+		`{"do":"voicemail"},{"do":"voicemail","greeting":"standard"}]`
+	if r["steps"] != want {
+		t.Errorf("%v", r["steps"])
+	}
+}
+
 func TestRenumberConditions(t *testing.T) {
 	r := map[string]interface{}{"conditions": `[{"type":"time_condition","op":"in","value":"7"},{"type":"number_list","op":"in","value":9},` +
 		`{"type":"holiday_list","op":"in","value":"Office"},{"type":"caller_id","op":"equals","value":"7"}]`}

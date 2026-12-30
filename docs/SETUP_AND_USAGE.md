@@ -308,30 +308,25 @@ Extension profiles are reusable templates that set defaults for extensions. They
 
 ### Call Handling Rules
 
-Advanced call routing rules that override default behavior based on events and conditions:
+Rules decide what happens to a call to an extension. Set them on the extension's **Call Handling** tab, on an extension profile, or let people set their own in the user portal.
 
-**Events** (triggers):
-- `Any Call` — evaluate for every incoming call
-- `On Phone` — caller is busy on another line
-- `No Answer` — ring timeout was reached
-- `Unavailable` — DND, offline, or unregistered
+**When** a rule applies: a call comes in, the extension is on another call, nobody answers, nothing is signed in, or do not disturb is on.
 
-**Conditions** (optional filters):
-- Caller ID match (equals, contains, regex)
-- Time of day (between hours)
-- Day of week
-- Date range
-- Holiday list membership
-- Presence state
+**Only if** (optional; all must be true):
+- The caller's number or name, or whether the number is on a number list
+- Whether the caller is in the shared contacts, or the extension's own
+- Whether the extension, or a colleague, is free, on a call, not signed in or on do not disturb
+- The number they called
+- A time condition, a holiday list, or hours, days and dates
 
-**Actions**:
-- `forward` — Forward to number with ring timeout
-- `voicemail` — Send to voicemail with optional greeting selection
-- `find_me` — Ring multiple numbers (simultaneous or sequential)
-- `ring_devices` — Override which device types ring (softphone, desk, mobile)
-- `reject` — Reject with reason (busy, unavailable, declined)
+**Do**, step by step; the next step follows when nobody takes the call:
+- Ring the phones and apps, or only some kinds of device
+- Ring other numbers, together or one after another
+- Send the call to an extension, ring group, queue, menu or outside number
+- Voicemail, with the mailbox's usual greeting or another: a recording from **Audio → Recordings**, or one the user made in the portal
+- Refuse or end the call
 
-Rules are evaluated in priority order (lower number = higher priority). First matching rule wins.
+The first rule that is for the call and can act decides. **Try a call** under the list shows what a call would do, and why each rule above was passed over.
 
 ### Users vs. Extensions
 

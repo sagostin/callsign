@@ -42,6 +42,7 @@ type RuleCall struct {
 	CallerName   string
 	Called       string    // the tenant's number they rang, "" for a colleague's call
 	At           time.Time // in the tenant's time zone
+	Line         LineState // who is signed in and on a call; nil if it can't be asked
 }
 
 // ExtensionRules are the rules that apply to one extension.

@@ -637,6 +637,7 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 			dests.renumber(t, r, ids)
 			if t == "call_handling_rules" {
 				renumberConditions(r, ids)
+				renumberGreetings(r, ids)
 			}
 			renumberSounds(t, r, ids["recordings"], func(col string) { silenced[t+"."+col]++ })
 			for c := range deferred[t] {

@@ -243,6 +243,30 @@ func renumberConditions(r map[string]interface{}, ids map[string]map[uint64]uint
 	})
 }
 
+// renumberGreetings moves the greetings a rule's voicemail steps play to the
+// new ids. One that didn't come along (a shared recording is this server's
+// own) goes, and the mailbox's own greeting plays.
+func renumberGreetings(r map[string]interface{}, ids map[string]map[uint64]uint64) {
+	editJSON(r, "steps", func(v interface{}) bool {
+		changed := false
+		for _, m := range objects(v) {
+			ref, _ := m["greeting"].(string)
+			kind, old := models.GreetingRef(ref)
+			table := map[string]string{"recording": "media_files", "greeting": "greeting_scripts"}[kind]
+			if table == "" {
+				continue
+			}
+			if id := ids[table][old]; id != 0 {
+				m["greeting"] = fmt.Sprintf("%s:%d", kind, id)
+			} else {
+				delete(m, "greeting")
+			}
+			changed = true
+		}
+		return changed
+	})
+}
+
 // objects are the objects in a JSON list.
 func objects(v interface{}) []map[string]interface{} {
 	list, _ := v.([]interface{})

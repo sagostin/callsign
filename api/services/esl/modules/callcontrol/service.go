@@ -782,6 +782,12 @@ func (s *Service) handleRingGroupTimeout(ctx *callContext, rg *models.RingGroup)
 // toVoicemail hands the call to CallSign's voicemail module for mailbox.
 // The module runs in this process, so the call stays on this socket.
 func (s *Service) toVoicemail(ctx *callContext, mailbox string) {
+	s.toVoicemailWith(ctx, mailbox, "", "")
+}
+
+// toVoicemailWith is toVoicemail with a greeting other than the mailbox's:
+// a file, or models.GreetingStandard.
+func (s *Service) toVoicemailWith(ctx *callContext, mailbox, greeting, name string) {
 	vm := ctx.manager.Voicemail()
 	if vm == nil {
 		ctx.logger.Error("Voicemail module not registered")
@@ -790,6 +796,7 @@ func (s *Service) toVoicemail(ctx *callContext, mailbox string) {
 	vm.Deposit(ctx.conn, esl.VoicemailCall{
 		UUID: ctx.uuid, Domain: ctx.domain, Mailbox: mailbox,
 		CallerID: ctx.callerID, CallerName: ctx.callerName,
+		Greeting: greeting, GreetingName: name,
 	})
 }
 
