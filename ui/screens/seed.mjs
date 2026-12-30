@@ -53,7 +53,7 @@ const hol = await make('/holidays', { name: 'Bank holidays', enabled: true, date
 await make('/time-conditions', { name: 'Office hours', extension: '701', weekdays: [1, 2, 3, 4, 5], start_time: '09:00', end_time: '17:30', holiday_list_id: hol, match_dest_type: 'extension', match_dest_value: '201', nomatch_dest_type: 'voicemail', nomatch_dest_value: '201', enabled: true })
 await make('/call-flows', { name: 'Day and night', extension: '702', enabled: true, destinations: [{ label: 'Day', dest_type: 'extension', dest_value: '201' }, { label: 'Night', dest_type: 'voicemail', dest_value: '201' }] })
 await make('/page-groups', { name: 'All desks', extension: '801', enabled: true, destinations: [{ destination: '201' }, { destination: '204' }] })
-await make('/speed-dials', { name: 'Suppliers', prefix: '*0', enabled: true, entries: [{ code: '1', label: 'Courier', destination: '+442079460199' }] })
+await make('/speed-dials', { name: 'Suppliers', prefix: '*0', enabled: true, entries: [{ slot: 1, label: 'Courier', destination: '+442079460199' }] })
 await make('/bridges', { name: 'Door intercom', extension: '901', address: 'door@192.0.2.10', enabled: true })
 await make('/account-codes', { name: 'Project Alpha', account_code: '441000', pin: '4410', enabled: true })
 await make('/number-lists', { name: 'Local numbers', country: 'GB', numbers: '+4420\n+44161' })

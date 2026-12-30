@@ -83,6 +83,8 @@ const routes = [
       { path: 'routing/viewer', component: () => import('./views/admin/DialPlanViewer.vue'), name: 'DialPlanViewer' },
       { path: 'routing/debug', redirect: (to) => to.path.replace(/debug$/, 'viewer') }, // its old name
       { path: 'feature-codes', component: () => import('./views/admin/FeatureCodes.vue'), name: 'TenantFeatureCodes' },
+      { path: 'feature-codes/new', component: () => import('./views/admin/FeatureCodeForm.vue'), name: 'FeatureCodeNew' },
+      { path: 'feature-codes/:id', component: () => import('./views/admin/FeatureCodeForm.vue'), name: 'FeatureCodeEdit' },
       // Legacy routes kept for form access
       { path: 'numbers/new', component: () => import('./views/admin/NumberForm.vue'), name: 'NumberForm' },
       { path: 'numbers/:id', component: () => import('./views/admin/NumberDetail.vue'), name: 'NumberDetail' },
@@ -121,11 +123,15 @@ const routes = [
       { path: 'call-broadcast/:id/edit', component: () => import('./views/admin/CallBroadcastForm.vue'), name: 'CallBroadcastFormEdit' },
 
       { path: 'speed-dials', component: () => import('./views/admin/SpeedDials.vue'), name: 'SpeedDials' },
+      { path: 'speed-dials/new', component: () => import('./views/admin/SpeedDialForm.vue'), name: 'SpeedDialNew' },
+      { path: 'speed-dials/:id', component: () => import('./views/admin/SpeedDialForm.vue'), name: 'SpeedDialEdit' },
       { path: 'extension-profiles', component: () => import('./views/admin/ExtensionProfiles.vue'), name: 'ExtensionProfiles' },
       { path: 'extension-profiles/:id', component: () => import('./views/admin/ExtensionProfile.vue'), name: 'ExtensionProfile' },
       { path: 'classes-of-service', component: () => import('./views/admin/ClassesOfService.vue'), name: 'ClassesOfService' },
 
       { path: 'paging', component: () => import('./views/admin/Paging.vue'), name: 'Paging' },
+      { path: 'paging/new', component: () => import('./views/admin/PagingForm.vue'), name: 'PageGroupNew' },
+      { path: 'paging/:id', component: () => import('./views/admin/PagingForm.vue'), name: 'PageGroupEdit' },
 
       { path: 'ring-groups', component: () => import('./views/admin/RingGroups.vue'), name: 'RingGroups' },
       { path: 'ring-groups/new', component: () => import('./views/admin/RingGroupForm.vue'), name: 'RingGroupFormNew' },
@@ -209,6 +215,7 @@ const routes = [
       { path: 'trunks/:id', component: () => import('./views/system/TrunkForm.vue'), name: 'SystemTrunkEdit' },
       { path: 'gateways', redirect: '/system/trunks' }, // legacy redirect
       { path: 'sip-profiles', component: () => import('./views/system/SipProfiles.vue'), name: 'SipProfiles' },
+      { path: 'sip-profiles/:id', component: () => import('./views/system/SipProfileForm.vue'), name: 'SipProfileEdit' },
       { path: 'acls', component: () => import('./views/system/ACLProfiles.vue'), name: 'ACLProfiles' },
       { path: 'routing', component: () => import('./views/system/SystemRoutes.vue'), name: 'SystemRoutes' },
       { path: 'call-blocks', component: () => import('./views/admin/CallBlock.vue'), name: 'SystemCallBlocks', props: { provider: true } },
