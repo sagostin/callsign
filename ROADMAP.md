@@ -16,7 +16,7 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 - **Devices:** tenant-safe device actions, phone status, a Lines & Keys editor, per-tenant provisioning secrets.
 - **Routing:** ordered rules for system and tenant, tenants' own trunks, account codes, emergency routes, block lists, imported number lists, a view of the generated dial plan.
 - **Domains:** a certificate for each tenant's domain, the browser phone and TLS phones on a standard install.
-- **Operations:** nightly encrypted backups, off-site copies, a checked restore, per-tenant export and import; call quality and queue reports.
+- **Operations:** nightly encrypted backups, off-site copies, a checked restore, per-tenant export and import; reports on calls, extensions, numbers, queues and call quality.
 
 ## Deferred
 
@@ -31,7 +31,6 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 
 From the recheck of the matrix on 2026-12-30:
 
-- **Reports page:** use per extension and number, and days in the tenant's time zone.
 - **Permission groups:** admins who can manage only some things.
 - **Extension limits:** calls at once and number of sign-ins.
 - **Registrations:** a list for tenants, and signing a phone out.

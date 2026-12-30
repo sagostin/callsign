@@ -368,28 +368,6 @@ type HourlyStats struct {
 	TotalCost     float64   `json:"total_cost"`
 }
 
-// ExtensionStats represents per-extension aggregated stats
-type ExtensionStats struct {
-	Extension     string  `json:"extension"`
-	CallCount     uint64  `json:"call_count"`
-	AnsweredCount uint64  `json:"answered_count"`
-	TotalDuration uint64  `json:"total_duration"`
-	AvgDuration   float64 `json:"avg_duration"`
-	TotalCost     float64 `json:"total_cost"`
-}
-
-// KPIResult represents key performance indicators
-type KPIResult struct {
-	TotalCalls    uint64  `json:"total_calls"`
-	AnsweredCalls uint64  `json:"answered_calls"`
-	AnswerRate    float64 `json:"answer_rate"`
-	AvgHandleTime float64 `json:"avg_handle_time"`
-	TotalDuration uint64  `json:"total_duration"`
-	TotalCost     float64 `json:"total_cost"`
-	InboundCalls  uint64  `json:"inbound_calls"`
-	OutboundCalls uint64  `json:"outbound_calls"`
-}
-
 // QueryCDR returns paginated CDR records from ClickHouse
 func (c *ClickHouseClient) QueryCDR(tenantID uint, filters map[string]string, page, limit int) ([]CDRRow, int64, error) {
 	if !c.enabled || c.conn == nil {
@@ -493,73 +471,4 @@ func (c *ClickHouseClient) QueryHourlyStats(tenantID uint, from, to time.Time) (
 		results = append(results, s)
 	}
 	return results, nil
-}
-
-// QueryExtensionStats returns per-extension aggregated stats
-func (c *ClickHouseClient) QueryExtensionStats(tenantID uint, from, to time.Time) ([]ExtensionStats, error) {
-	if !c.enabled || c.conn == nil {
-		return nil, fmt.Errorf("ClickHouse not available")
-	}
-
-	ctx := context.Background()
-	query := `
-		SELECT extension,
-			count() AS call_count,
-			countIf(answer_time IS NOT NULL) AS answered_count,
-			sum(billable_sec) AS total_duration,
-			avg(billable_sec) AS avg_duration,
-			sum(cost) AS total_cost
-		FROM cdr
-		WHERE tenant_id = ? AND start_time >= ? AND start_time <= ? AND extension != ''
-		GROUP BY extension
-		ORDER BY call_count DESC
-	`
-
-	rows, err := c.conn.Query(ctx, query, uint32(tenantID), from, to)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var results []ExtensionStats
-	for rows.Next() {
-		var s ExtensionStats
-		if err := rows.Scan(&s.Extension, &s.CallCount, &s.AnsweredCount,
-			&s.TotalDuration, &s.AvgDuration, &s.TotalCost); err != nil {
-			return nil, err
-		}
-		results = append(results, s)
-	}
-	return results, nil
-}
-
-// QueryKPI returns overall KPI metrics
-func (c *ClickHouseClient) QueryKPI(tenantID uint, from, to time.Time) (*KPIResult, error) {
-	if !c.enabled || c.conn == nil {
-		return nil, fmt.Errorf("ClickHouse not available")
-	}
-
-	ctx := context.Background()
-	query := `
-		SELECT
-			count() AS total_calls,
-			countIf(answer_time IS NOT NULL) AS answered_calls,
-			if(count() > 0, countIf(answer_time IS NOT NULL) * 100.0 / count(), 0) AS answer_rate,
-			avgIf(billable_sec, answer_time IS NOT NULL) AS avg_handle_time,
-			sum(billable_sec) AS total_duration,
-			sum(cost) AS total_cost,
-			countIf(direction = 'inbound') AS inbound_calls,
-			countIf(direction = 'outbound') AS outbound_calls
-		FROM cdr
-		WHERE tenant_id = ? AND start_time >= ? AND start_time <= ?
-	`
-
-	var r KPIResult
-	if err := c.conn.QueryRow(ctx, query, uint32(tenantID), from, to).Scan(
-		&r.TotalCalls, &r.AnsweredCalls, &r.AnswerRate, &r.AvgHandleTime,
-		&r.TotalDuration, &r.TotalCost, &r.InboundCalls, &r.OutboundCalls,
-	); err != nil {
-		return nil, err
-	}
-	return &r, nil
 }

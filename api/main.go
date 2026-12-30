@@ -209,6 +209,9 @@ func main() {
 	if err := models.RepairCallRecords(db); err != nil {
 		log.Errorf("Call record repair failed: %v", err)
 	}
+	if err := models.FillAnsweredBy(db); err != nil {
+		log.Errorf("Who answered older calls wasn't filled in: %v", err)
+	}
 	if err := models.RoutesToE164(db); err != nil {
 		log.Errorf("Outbound route E.164 migration failed: %v", err)
 	}

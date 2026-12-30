@@ -24,20 +24,20 @@ import (
 var likeEscaper = strings.NewReplacer(`!`, `!!`, `%`, `!%`, `_`, `!_`)
 
 // cdrFilters applies the list/export query filters. A date-only end_date
-// (YYYY-MM-DD) includes that whole day.
-func cdrFilters(query *gorm.DB, c *fiber.Ctx) *gorm.DB {
+// (YYYY-MM-DD) includes that whole day, and days are the tenant's (loc).
+func cdrFilters(query *gorm.DB, c *fiber.Ctx, loc *time.Location) *gorm.DB {
 	if ext := c.Query("extension"); ext != "" {
-		query = query.Where("(caller_id_number = ? OR destination_number = ? OR extension = ?)", ext, ext, ext)
+		query = query.Where("(caller_id_number = ? OR destination_number = ? OR extension = ? OR answered_by = ?)", ext, ext, ext, ext)
 	}
 	if startDate := c.Query("start_date"); startDate != "" {
-		if t, err := time.ParseInLocation("2006-01-02", startDate, time.Local); err == nil {
+		if t, err := time.ParseInLocation("2006-01-02", startDate, loc); err == nil {
 			query = query.Where("start_time >= ?", t)
 		} else {
 			query = query.Where("start_time >= ?", startDate)
 		}
 	}
 	if endDate := c.Query("end_date"); endDate != "" {
-		if t, err := time.ParseInLocation("2006-01-02", endDate, time.Local); err == nil {
+		if t, err := time.ParseInLocation("2006-01-02", endDate, loc); err == nil {
 			query = query.Where("start_time < ?", t.AddDate(0, 0, 1))
 		} else {
 			query = query.Where("start_time <= ?", endDate)
@@ -97,7 +97,7 @@ func (h *Handler) ListCDR(c *fiber.Ctx) error {
 		limit = 50
 	}
 
-	query := cdrFilters(h.DB.Model(&models.CallRecord{}).Where("tenant_id = ?", tenantID), c).Session(&gorm.Session{})
+	query := cdrFilters(h.DB.Model(&models.CallRecord{}).Where("tenant_id = ?", tenantID), c, models.TenantLocation(h.DB, tenantID)).Session(&gorm.Session{})
 	failed := func(err error) error {
 		h.logError("CDR", "ListCDR: failed", h.reqFields(c, map[string]interface{}{"error": err.Error()}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to read the call records"})
@@ -227,7 +227,8 @@ func (h *Handler) liveTranscriptOf(tenantID uint, uuids ...string) *liveTranscri
 func (h *Handler) ExportCDR(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
-	query := cdrFilters(h.DB.Where("tenant_id = ?", tenantID), c)
+	loc := models.TenantLocation(h.DB, tenantID)
+	query := cdrFilters(h.DB.Where("tenant_id = ?", tenantID), c, loc)
 
 	var records []models.CallRecord
 	query.Order("start_time DESC").Limit(10000).Find(&records)
@@ -237,7 +238,7 @@ func (h *Handler) ExportCDR(c *fiber.Ctx) error {
 	_ = w.Write([]string{"Date", "Direction", "Caller ID", "Destination", "Duration (s)", "Billable (s)", "Hangup Cause", "Recording"})
 	for _, r := range records {
 		_ = w.Write([]string{
-			r.StartTime.Format("2006-01-02 15:04:05"), string(r.Direction), csvNumber(r.CallerIDNumber), csvNumber(r.DestinationNumber),
+			r.StartTime.In(loc).Format("2006-01-02 15:04:05"), string(r.Direction), csvNumber(r.CallerIDNumber), csvNumber(r.DestinationNumber),
 			strconv.Itoa(r.Duration), strconv.Itoa(r.BillableSec), r.HangupCause, csvCell(r.RecordingPath),
 		})
 	}

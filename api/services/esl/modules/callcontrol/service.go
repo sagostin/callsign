@@ -179,7 +179,7 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 		return
 	}
 
-	ctx.step(models.StepExtension, "Extension "+ctx.who(ext.Extension), "")
+	models.SaveCallSteps(ctx.db, models.ReachedExtension(ctx.tenantID, ctx.uuid, ext.Extension, "Extension "+ctx.who(ext.Extension)))
 
 	// Call return (*69) dials whoever called last, even if DND sent them
 	// elsewhere.

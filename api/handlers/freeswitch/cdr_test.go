@@ -14,6 +14,7 @@ import (
 	"callsign/models"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -565,5 +566,62 @@ func TestCDRLinksRecordingsOnDemand(t *testing.T) {
 	}
 	if recs[2].Trigger != models.RecordingAutomatic {
 		t.Errorf("dialplan's: %+v", recs[2])
+	}
+}
+
+// Who picked the call up, whether they were rung as their extension, on a
+// phone with its own sign-in, or as a queue's agent.
+func TestCDRAnsweredBy(t *testing.T) {
+	for name, tc := range map[string]struct{ vars, want string }{
+		"extension":         {"<dialed_user>1002</dialed_user>", "1002"},
+		"app":               {"<dialed_user>app_1002_x</dialed_user>", "1002"},
+		"outside number":    {"<dialed_user>nobody</dialed_user>", ""},
+		"queue":             {"<cc_agent>1002%40acme.example.com</cc_agent><cc_queue_answered_epoch>1700000000</cc_queue_answered_epoch>", "1002"},
+		"queue, unanswered": {"<cc_agent>1002%40acme.example.com</cc_agent>", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newCDRTestHandler(t)
+			if err := h.DB.AutoMigrate(&models.Extension{}, &models.Device{}, &models.DeviceLine{}, &models.ClientRegistration{}); err != nil {
+				t.Fatal(err)
+			}
+			acme := models.Tenant{Name: "Acme", Domain: "acme.example.com"}
+			h.DB.Create(&acme)
+			ext := models.Extension{TenantID: acme.ID, Extension: "1002", Enabled: true}
+			h.DB.Create(&ext)
+			h.DB.Create(&models.ClientRegistration{TenantID: acme.ID, ExtensionID: &ext.ID, RegistrationUser: "app_1002_x", EndpointType: models.EndpointTypeDevice, Enabled: true})
+			xml := strings.Replace(sampleCDR, "<rtp_audio_in_mos>", tc.vars+"<rtp_audio_in_mos>", 1)
+			if code := postCDR(t, h, "cdr="+url.QueryEscape(xml), "application/x-www-form-urlencoded"); code != http.StatusOK {
+				t.Fatalf("status = %d", code)
+			}
+			var r models.CallRecord
+			h.DB.First(&r)
+			if r.BridgeTime == nil || r.AnsweredBy != tc.want {
+				t.Fatalf("answered by %q, want %q (picked up: %v)", r.AnsweredBy, tc.want, r.BridgeTime)
+			}
+		})
+	}
+}
+
+// A call placed on request belongs to the extension that asked for it.
+func TestCDRCallOnRequest(t *testing.T) {
+	h := newCDRTestHandler(t)
+	if err := h.DB.AutoMigrate(&models.Extension{}, &models.CallRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	acme := models.Tenant{Name: "Acme", Domain: "acme.example.com"}
+	h.DB.Create(&acme)
+	x, err := parseXMLCDR(sampleCDR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := x.Variables.UUID
+	h.DB.Create(&models.CallRequest{UUID: uuid.MustParse(id), TenantID: acme.ID, FromExtension: "1001"})
+	xml := strings.Replace(sampleCDR, "<user_name>1001</user_name>", "<callsign_call_id>"+id+"</callsign_call_id>", 1)
+	if code := postCDR(t, h, "cdr="+url.QueryEscape(xml), "application/x-www-form-urlencoded"); code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	var r models.CallRecord
+	if h.DB.First(&r); r.Extension != "1001" {
+		t.Fatalf("extension = %q, want 1001", r.Extension)
 	}
 }

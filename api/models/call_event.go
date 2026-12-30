@@ -34,7 +34,8 @@ type CallEvent struct {
 	// FromSwitch: added from the call record (what FreeSWITCH saw), not
 	// by a module. Such a step may repeat a module's (see CallJourney).
 	FromSwitch bool `json:"-"`
-	// Number is the number a FromSwitch transfer dialled.
+	// Number is the number a FromSwitch transfer dialled, or the extension
+	// a StepExtension reached.
 	Number string `gorm:"size:64" json:"-"`
 }
 
@@ -97,6 +98,14 @@ func SwitchNow() time.Time {
 func NewCallStep(tenantID uint, callUUID, kind, label, detail string) CallEvent {
 	return CallEvent{TenantID: tenantID, CallUUID: callUUID, At: SwitchNow(),
 		Seq: callStepSeq.Add(1), Kind: kind, Label: truncate(label, 255), Detail: truncate(detail, 255)}
+}
+
+// ReachedExtension is the step of a call reaching an extension; label names
+// it. The reports count these for the calls an extension missed.
+func ReachedExtension(tenantID uint, callUUID, number, label string) CallEvent {
+	s := NewCallStep(tenantID, callUUID, StepExtension, label, "")
+	s.Number = truncate(number, 64)
+	return s
 }
 
 // LogCallStep records a step of a call in the background: the call never

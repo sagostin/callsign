@@ -234,13 +234,13 @@ A tenant's own. The same paths under `/api/system` (system admin) are for what e
 | GET | `/api/cdr/export` | Export CDR as file, with the list's filters |
 | GET | `/api/audit-logs` | List audit logs. Filters: `q` (every word, in the user, action, resource or address), `category` (`security`, `user`, `telephony`, `configuration`), `severity`, `since` (RFC 3339), `action`, `user_id`; `page` and `limit`. `total` counts every match, and each entry says its `category` |
 | GET | `/api/audit-logs/export` | The same entries as a CSV file, with the list's filters |
-| GET | `/api/reports/call-volume` | Call volume report |
+| GET | `/api/reports/call-volume` | Calls by `interval` (`hour`, `day`, `week`). `period` is on the tenant's clock: `2026-12-30`, or `2026-12-30T14:00` by the hour. Reports take `start` and `end` (`YYYY-MM-DD`, days in the tenant's time zone, `end` included) or `last` (days up to today); without them, the last 30 days |
 | GET | `/api/reports/agent-performance` | Agent performance report |
 | GET | `/api/reports/queues` | What became of queue callers: `start`, `end`, `by` (`queue`, `day`, `hour`), `queue` (an id), `within` (seconds). Also as CSV: `/api/reports/export?type=queues`, where `by` can be `agent` |
-| GET | `/api/reports/extension-usage` | Extension usage report |
-| GET | `/api/reports/kpi` | KPI dashboard report |
-| GET | `/api/reports/number-usage` | Number usage report |
-| GET | `/api/reports/export` | Export report data |
+| GET | `/api/reports/extension-usage` | Each extension: `made_outside`, `made_inside`, `answered`, `missed`, `talk_sec` |
+| GET | `/api/reports/kpi` | Totals: calls, answered, missed, answer rate, average length |
+| GET | `/api/reports/number-usage` | Calls in to each number: `calls`, `answered` (menus and voicemail too), `spoke` (put through to someone), `talk_sec`, `last_call`; `own` is false for a number the tenant no longer has |
+| GET | `/api/reports/export` | CSV: `type` is `call-volume`, `extensions`, `numbers`, `queues` or `call-quality` |
 
 ### Messaging, Chat, Contacts, Fax
 

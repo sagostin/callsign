@@ -4,9 +4,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"strconv"
-	"time"
 
-	"callsign/middleware"
 	"callsign/models"
 
 	"github.com/gofiber/fiber/v2"
@@ -67,31 +65,15 @@ type QueueAgentRow struct {
 
 // queueReport is one request's range and filters.
 type queueReport struct {
-	h          *Handler
-	tenant     uint
-	loc        *time.Location
-	start, end string
-	from, to   time.Time
-	queue      uint
-	within     int
+	reportRange
+	h      *Handler
+	queue  uint
+	within int
 }
 
 func (h *Handler) queueReport(c *fiber.Ctx) queueReport {
-	r := queueReport{h: h, tenant: middleware.GetTenantID(c), queue: uint(max(c.QueryInt("queue"), 0)),
+	return queueReport{h: h, reportRange: h.reportRange(c), queue: uint(max(c.QueryInt("queue"), 0)),
 		within: min(max(c.QueryInt("within", defaultAnswerWithin), 1), maxAnswerWithin)}
-	r.loc = models.TenantLocation(h.DB, r.tenant)
-	const layout = "2006-01-02"
-	day := func(name string, ago int) time.Time {
-		if t, err := time.ParseInLocation(layout, c.Query(name), r.loc); err == nil {
-			return t
-		}
-		y, m, d := time.Now().In(r.loc).Date()
-		return time.Date(y, m, d-ago, 0, 0, 0, 0, r.loc)
-	}
-	from, last := day("start", 29), day("end", 0)
-	r.start, r.end = from.Format(layout), last.Format(layout)
-	r.from, r.to = from.UTC(), last.AddDate(0, 0, 1).UTC()
-	return r
 }
 
 // ended is the visits that ended in the range.
@@ -106,18 +88,10 @@ func (r queueReport) ended() *gorm.DB {
 
 func (r queueReport) rows(by string) ([]QueueReportRow, error) {
 	key, args := "''", []interface{}{}
-	sqlite := r.h.DB.Dialector.Name() == "sqlite"
-	switch {
-	case by == "queue":
+	if by == "queue" {
 		key = "CAST(queue_id AS TEXT)"
-	case by == "day" && sqlite:
-		key = "strftime('%Y-%m-%d', joined_at)"
-	case by == "hour" && sqlite:
-		key = "strftime('%H', joined_at)"
-	case by == "day":
-		key, args = "to_char(joined_at AT TIME ZONE ?, 'YYYY-MM-DD')", append(args, r.loc.String())
-	case by == "hour":
-		key, args = "to_char(joined_at AT TIME ZONE ?, 'HH24')", append(args, r.loc.String())
+	} else if by != "" {
+		key, args = r.key(r.h.DB, "joined_at", by)
 	}
 	args = append(args, models.VisitAnswered, models.VisitAbandoned, models.VisitAnswered, models.VisitAbandoned,
 		models.VisitAnswered, r.within, models.VisitAnswered, models.VisitAbandoned)
