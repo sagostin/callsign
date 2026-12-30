@@ -77,9 +77,8 @@ func (g *GatewayPriorityList) Scan(value interface{}) error {
 	return json.Unmarshal(b, g)
 }
 
-// SystemNumber represents a phone number in the central system pool.
-// System admin adds numbers here and assigns them to tenants.
-// Tenants cannot add their own numbers.
+// SystemNumber is a number in the provider's register, which has every
+// number on the server (numbers.go).
 type SystemNumber struct {
 	ID        uint           `json:"id" gorm:"primaryKey"`
 	UUID      uuid.UUID      `json:"uuid" gorm:"type:uuid;uniqueIndex;not null"`
@@ -102,7 +101,19 @@ type SystemNumber struct {
 	TenantID *uint   `json:"tenant_id" gorm:"index"`
 	Tenant   *Tenant `json:"tenant,omitempty" gorm:"foreignKey:TenantID"`
 
-	// Auto-created Destination when assigned to a tenant
+	// ByTenant is set for a number the tenant added on its own trunk.
+	ByTenant bool `json:"by_tenant" gorm:"default:false"`
+
+	// GatewayID is the provider's trunk the number arrives on, as a note:
+	// calls to it are taken from any of them.
+	GatewayID *uint `json:"gateway_id" gorm:"index"`
+
+	// Trunk is the name of the trunk it arrives on, and Also the other
+	// tenants with an entry for it, which its calls never reach.
+	Trunk string   `json:"trunk" gorm:"-"`
+	Also  []string `json:"also,omitempty" gorm:"-"`
+
+	// The tenant's entry for it
 	DestinationID *uint        `json:"destination_id" gorm:"index"`
 	Destination   *Destination `json:"destination,omitempty" gorm:"foreignKey:DestinationID"`
 

@@ -97,18 +97,20 @@ Each gateway defines:
 
 After creating a trunk, run **Sofia Rescan** to activate it without restarting the profile.
 
-### 3. System Numbers (DID Pool)
+### 3. Numbers
 
-![System routing and number pool](screenshots/system-routing.png)
+**System → Numbers** lists every phone number on the server. A tenant sees its own under **Numbers**.
 
-System numbers are the central pool of phone numbers (DIDs). Managed at **System → Routing → Numbers**.
+| | System admin | Tenant admin |
+|---|---|---|
+| Sees | Every number, with its tenant and trunk | The tenant's own numbers |
+| Numbers on the system's trunks | Adds, gives out, moves, takes back and deletes them | Chooses where they ring |
+| Numbers on the tenant's own trunks | Sees them, marked as the tenant's; can move or delete them | Adds and removes them, and chooses where they ring |
 
-- System admin adds numbers in E.164 format (e.g., `+14155551234`)
-- Numbers have capability flags: SMS, MMS, Fax, E911
-- Numbers are assigned to **tenants** — tenants cannot add their own numbers
-- Numbers can be grouped into **Number Groups** for outbound routing
-
-**Number Groups** define which trunk(s) to use for outbound calls on numbers in that group, with priority/weight for failover and load balancing.
+- Write numbers with + and the country code, such as `+442079460958`.
+- A number given to a tenant rings nowhere until its admin chooses where.
+- Moving a number to another tenant clears where it rang. Its texts move with it.
+- To let a tenant add and remove numbers on your trunks itself, open it under **Tenants → Call Routing** and tick the box under **Numbers**.
 
 ### 4. Tenant Profiles
 

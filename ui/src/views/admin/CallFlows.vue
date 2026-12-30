@@ -50,7 +50,7 @@
     <div v-else-if="!map" class="state" role="status">Working out the call flow…</div>
     <div v-else-if="!map.nodes.length" class="state">
       <h3>No numbers yet</h3>
-      <p>Add a number and choose where its calls go. The diagram builds itself from there.</p>
+      <p>Once you have a number, choose where its calls go. The diagram builds itself from there.</p>
       <button class="btn-primary" @click="$router.push('/admin/numbers/new')">Add a number</button>
     </div>
 

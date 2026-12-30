@@ -69,7 +69,8 @@ func TestOnCallList(t *testing.T) {
 
 // A shared mailbox has no extension, and a number can still go to it.
 func TestNumberToSharedMailbox(t *testing.T) {
-	db := newTestDB(t, &models.Tenant{}, &models.Extension{}, &models.VoicemailBox{}, &models.Destination{})
+	db := numbersDB(t, &models.VoicemailBox{})
+	db.Create(&models.RoutingGrant{TenantID: 61, Kind: models.GrantNumbers, TargetID: 1})
 	db.Create(&models.Extension{TenantID: 61, Extension: "1001", Enabled: true})
 	db.Create(&models.VoicemailBox{TenantID: 61, Extension: "9000"})
 	db.Create(&models.VoicemailBox{TenantID: 62, Extension: "9100"})

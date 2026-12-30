@@ -13,7 +13,8 @@ import (
 // Fax detection must point at an enabled fax box of the tenant; it is
 // dropped for a number that already goes to a fax box, and null clears it.
 func TestNumberFaxDetect(t *testing.T) {
-	db := newTestDB(t, &models.Tenant{}, &models.Extension{}, &models.FaxBox{}, &models.Destination{})
+	db := numbersDB(t, &models.FaxBox{})
+	db.Create(&models.RoutingGrant{TenantID: 1, Kind: models.GrantNumbers, TargetID: 1})
 	db.Create(&models.Extension{TenantID: 1, Extension: "1001", Enabled: true})
 	box := models.FaxBox{TenantID: 1, Name: "Office", DID: "1", Enabled: true}
 	theirs := models.FaxBox{TenantID: 2, Name: "Theirs", DID: "2", Enabled: true}

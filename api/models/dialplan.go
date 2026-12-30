@@ -132,6 +132,10 @@ type Destination struct {
 	// Account code
 	AccountCode string `json:"account_code"`
 
+	// OwnTrunkID is the tenant's own trunk the number arrives on. Not set,
+	// the number is the provider's (numbers.go).
+	OwnTrunkID *uint `json:"own_trunk_id" gorm:"index"`
+
 	// Order
 	DestinationOrder int `json:"destination_order" gorm:"default:100"`
 

@@ -157,7 +157,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 
 | Method | Path | Description |
 |---|---|---|
-| CRUD | `/api/numbers[/:id]` | DID number management |
+| CRUD | `/api/numbers[/:id]` | The tenant's numbers and where they ring. A tenant admin adds and removes those on its own trunks (`own_trunk_id`), and others only with `add_numbers` (below). A GET also says what may be added: `may_add`, `own_trunks` |
 | POST | `/api/numbers/:id/location` | Assign number to E911 location |
 | DELETE | `/api/numbers/:id/location` | Unassign from location |
 
@@ -304,10 +304,11 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 
 | Method | Path | Description |
 |---|---|---|
-| CRUD | `/api/system/numbers[/:id]` | System number pool (DIDs) |
-| POST | `/api/system/numbers/:id/assign` | Assign number to tenant |
-| POST | `/api/system/numbers/:id/unassign` | Unassign number |
-| CRUD | `/api/system/number-groups[/:id]` | Number groups for outbound routing |
+| CRUD | `/api/system/numbers[/:id]` | Every number on the server, the tenants' and the spare ones, each with its `trunk` and its `destination`. Filters: `tenant_id`, `status`. A `tenant_id` in POST or PUT gives the number to that tenant, and `null` takes it back; the number itself can't be changed. `by_tenant` marks one a tenant added on its own trunk; `also` names other tenants with an entry for the number, which get no calls to it |
+| POST | `/api/system/numbers/:id/assign` | Give the number to a tenant (`tenant_id`). One that had it loses it, with where it rang |
+| POST | `/api/system/numbers/:id/unassign` | Take the number back from its tenant |
+| PUT | `/api/system/tenants/:id/routing` | Among what a tenant may use: `add_numbers` lets its admins add and remove numbers on your trunks |
+| CRUD | `/api/system/number-groups[/:id]` | Number groups. Neither calls nor texts use them, and the UI no longer shows them |
 | POST | `/api/system/number-groups/:id/reorder-gateways` | Reorder gateway priority |
 
 ### SIP Infrastructure

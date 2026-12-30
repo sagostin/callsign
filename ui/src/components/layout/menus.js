@@ -84,6 +84,7 @@ export const SYSTEM_MENU = [
   { title: 'Tenants', items: [
     { label: 'Tenants', to: '/system/tenants', icon: Building },
     { label: 'Tenant Profiles', to: '/system/profiles', icon: Layers },
+    { label: 'Numbers', to: '/system/numbers', icon: PhoneIncoming, also: 'dids phone numbers' },
   ] },
   { title: 'Media', items: [
     { label: 'Sounds', to: '/system/sounds', icon: Volume2 },

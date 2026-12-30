@@ -2,24 +2,18 @@
   <div class="view-header">
     <div class="header-content">
       <h2>System Routing</h2>
-      <p class="text-muted text-sm">Manage global inbound/outbound routing and dialplan logic.</p>
+      <p class="text-muted text-sm">How calls go out to your carriers, for every tenant, and what happens to calls no number takes. The numbers themselves are under <router-link to="/system/numbers">Numbers</router-link>.</p>
     </div>
     <div class="header-actions">
       <button class="btn-secondary" @click="recalculateOrder" v-if="activeTab === 'inbound'">
         <RefreshCwIcon class="btn-icon" /> Recalculate Order
       </button>
-      <button class="btn-primary" v-if="activeTab === 'numbers' && numbersSubTab === 'numbers'" @click="openAddNumber">+ Add Number</button>
-      <button class="btn-primary" v-if="activeTab === 'numbers' && numbersSubTab === 'groups'" @click="openAddGroup">+ New Group</button>
       <button class="btn-primary" v-if="activeTab === 'inbound'" @click="showInboundModal = true">+ Global Inbound</button>
     </div>
   </div>
 
   <!-- Stats Row -->
   <div class="stats-row">
-    <div class="stat-card">
-      <div class="stat-value">{{ allNumbers.length }}</div>
-      <div class="stat-label">Total Numbers</div>
-    </div>
     <div class="stat-card">
       <div class="stat-value">{{ inboundRoutes.length }}</div>
       <div class="stat-label">Inbound Routes</div>
@@ -35,7 +29,6 @@
   </div>
 
   <div class="tabs">
-    <button class="tab" :class="{ active: activeTab === 'numbers' }" @click="activeTab = 'numbers'">All Numbers</button>
     <button class="tab" :class="{ active: activeTab === 'inbound' }" @click="activeTab = 'inbound'">Global Inbound</button>
     <button class="tab" :class="{ active: activeTab === 'outbound' }" @click="activeTab = 'outbound'">Outbound</button>
     <button class="tab" :class="{ active: activeTab === 'emergency' }" @click="activeTab = 'emergency'">Emergency</button>
@@ -43,129 +36,6 @@
   </div>
 
   <div v-if="activeTab === 'lists'" class="tab-content"><NumberLists provider /></div>
-
-  <!-- NUMBERS TAB (System Number Pool) -->
-  <div class="tab-content" v-if="activeTab === 'numbers'">
-    <div class="sub-tabs">
-      <button class="sub-tab" :class="{ active: numbersSubTab === 'numbers' }" @click="numbersSubTab = 'numbers'">All Numbers</button>
-      <button class="sub-tab" :class="{ active: numbersSubTab === 'groups' }" @click="numbersSubTab = 'groups'">Number Groups</button>
-    </div>
-
-    <!-- Numbers Sub-Tab -->
-    <div v-if="numbersSubTab === 'numbers'">
-      <div class="route-help">
-        <InfoIcon class="help-icon" />
-        <span>System-managed phone numbers. Add numbers here and assign them to tenants. Tenants cannot add their own.</span>
-      </div>
-
-      <div class="filter-bar">
-        <div class="search-box">
-          <SearchIcon class="search-icon" />
-          <input type="text" v-model="numberSearch" placeholder="Search numbers..." class="search-input">
-        </div>
-        <select v-model="statusFilter" class="filter-dropdown">
-          <option value="">All Statuses</option>
-          <option value="available">Available</option>
-          <option value="assigned">Assigned</option>
-          <option value="reserved">Reserved</option>
-          <option value="porting">Porting</option>
-        </select>
-        <select v-model="tenantFilter" class="filter-dropdown">
-          <option value="">All Tenants</option>
-          <option v-for="t in tenants" :key="t.id" :value="t.id">{{ t.name }}</option>
-        </select>
-        <select v-model="groupFilter" class="filter-dropdown">
-          <option value="">All Groups</option>
-          <option v-for="g in numberGroups" :key="g.id" :value="g.id">{{ g.name }}</option>
-        </select>
-      </div>
-
-      <DataTable :columns="numberColumns" :data="filteredNumbers" actions>
-        <template #phone_number="{ value }">
-          <span class="font-mono font-semibold">{{ formatPhoneNumber(value) }}</span>
-        </template>
-        <template #status="{ value }">
-          <StatusBadge :status="value === 'assigned' ? 'Active' : value === 'available' ? 'Available' : value" />
-        </template>
-        <template #tenant="{ row }">
-          <span class="tenant-badge" v-if="row.tenant">{{ row.tenant.name }}</span>
-          <span class="text-muted" v-else>—</span>
-        </template>
-        <template #number_group="{ row }">
-          <span class="badge gateway" v-if="row.number_group">{{ row.number_group.name }}</span>
-          <span class="text-muted" v-else>—</span>
-        </template>
-        <template #capabilities="{ row }">
-          <div class="cap-badges">
-            <span class="cap-badge voice">Voice</span>
-            <span class="cap-badge sms" v-if="row.sms_enabled">SMS</span>
-            <span class="cap-badge mms" v-if="row.mms_enabled">MMS</span>
-            <span class="cap-badge fax" v-if="row.fax_enabled">Fax</span>
-            <span class="cap-badge e911" v-if="row.e911_eligible">E911</span>
-          </div>
-        </template>
-        <template #actions="{ row }">
-          <div class="action-buttons">
-            <button class="btn-icon" @click="editNumber(row)" title="Edit number">
-              <EditIcon class="icon-sm" />
-            </button>
-            <button class="btn-icon" v-if="!row.tenant_id" @click="openAssign(row)" title="Assign to tenant">
-              <UserPlusIcon class="icon-sm" />
-            </button>
-            <button class="btn-icon" v-if="row.tenant_id" @click="unassignNum(row)" title="Unassign from tenant">
-              <UserMinusIcon class="icon-sm" />
-            </button>
-            <button class="btn-icon" @click="deleteNumber(row)" title="Delete number">
-              <TrashIcon class="icon-sm text-bad" />
-            </button>
-          </div>
-        </template>
-      </DataTable>
-    </div>
-
-    <!-- Number Groups Sub-Tab -->
-    <div v-if="numbersSubTab === 'groups'">
-      <div class="route-help">
-        <InfoIcon class="help-icon" />
-        <span>Number groups collect numbers and set their SMS provider. Outside calls go out by the carrier routes on the Outbound tab.</span>
-      </div>
-
-      <div class="routes-list" v-if="numberGroups.length">
-        <div class="route-card" v-for="group in numberGroups" :key="group.id">
-          <div class="route-main">
-            <div class="route-name-row">
-              <h4>{{ group.name }}</h4>
-              <div class="route-badges">
-                <span class="badge context">{{ group.number_count || 0 }} numbers</span>
-                <span class="badge gateway" v-if="groupCallRouting && group.default_gateway">{{ group.default_gateway.name || group.default_gateway.gateway_name }}</span>
-              </div>
-            </div>
-            <p class="text-muted text-sm" v-if="group.description">{{ group.description }}</p>
-            <div class="gw-priority-list" v-if="groupCallRouting && group.gateway_priorities && group.gateway_priorities.length">
-              <span class="gw-priority-item" v-for="(gp, i) in group.gateway_priorities" :key="i">
-                {{ i + 1 }}. {{ gp.gateway_name }} (P{{ gp.priority }}, W{{ gp.weight }})
-              </span>
-            </div>
-            <div class="route-badges" style="margin-top: 4px">
-              <span class="badge context" v-if="groupCallRouting && group.routing_rules && group.routing_rules.length">{{ group.routing_rules.length }} routing rules</span>
-              <span class="badge gateway" v-if="group.messaging_provider">SMS: {{ group.messaging_provider.name }}</span>
-            </div>
-          </div>
-          <div class="route-controls">
-            <label class="switch small">
-              <input type="checkbox" v-model="group.enabled" :aria-label="`${group.name} is on`" @change="switchOn(group, () => systemAPI.updateNumberGroup(group.id, { enabled: group.enabled }))">
-              <span class="slider round"></span>
-            </label>
-            <button :aria-label="`Edit ${group.name}`" class="btn-icon" @click="editGroup(group)"><EditIcon class="icon-sm" /></button>
-            <button :aria-label="`Delete ${group.name}`" class="btn-icon" @click="deleteGroup(group)"><TrashIcon class="icon-sm text-bad" /></button>
-          </div>
-        </div>
-      </div>
-      <div class="empty-state" v-else>
-        <p>No number groups configured. Create one to organize outbound routing.</p>
-      </div>
-    </div>
-  </div>
 
   <!-- INBOUND ROUTES TAB -->
   <div class="tab-content" v-if="activeTab === 'inbound'">
@@ -426,308 +296,6 @@
       </div>
     </div>
   </div>
-
-  <!-- ADD/EDIT NUMBER MODAL -->
-  <div v-if="showNumberModal" class="modal-overlay" @click.self="showNumberModal = false">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h3>{{ editingNumber ? 'Edit System Number' : 'Add System Number' }}</h3>
-        <button aria-label="Close" class="btn-icon" @click="showNumberModal = false"><XIcon class="icon-sm" /></button>
-      </div>
-
-      <div class="modal-body">
-        <div class="form-group">
-          <label>Phone Number (E.164)</label>
-          <input v-model="numberForm.phone_number" class="input-field code" placeholder="+14155551234" :disabled="editingNumber">
-        </div>
-
-        <div class="form-row">
-          <div class="form-group">
-            <label>Caller ID Name</label>
-            <input v-model="numberForm.caller_id_name" class="input-field" placeholder="Company Name">
-          </div>
-          <div class="form-group">
-            <label>Status</label>
-            <select v-model="numberForm.status" class="input-field">
-              <option value="available">Available</option>
-              <option value="assigned">Assigned</option>
-              <option value="reserved">Reserved</option>
-              <option value="porting">Porting</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="form-row">
-          <div class="form-group">
-            <label>Number Group</label>
-            <select v-model="numberForm.number_group_id" class="input-field">
-              <option :value="null">None</option>
-              <option v-for="g in numberGroups" :key="g.id" :value="g.id">{{ g.name }}</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label>Assign to Tenant</label>
-            <select v-model="numberForm.tenant_id" class="input-field">
-              <option :value="null">Unassigned</option>
-              <option v-for="t in tenants" :key="t.id" :value="t.id">{{ t.name }}</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="form-group">
-          <label>Description</label>
-          <input v-model="numberForm.description" class="input-field" placeholder="Main office line">
-        </div>
-
-        <div class="checkbox-group">
-          <label class="checkbox-row"><input type="checkbox" v-model="numberForm.sms_enabled"><span>SMS Capable</span></label>
-          <label class="checkbox-row"><input type="checkbox" v-model="numberForm.mms_enabled"><span>MMS Capable</span></label>
-          <label class="checkbox-row"><input type="checkbox" v-model="numberForm.fax_enabled"><span>Fax Capable</span></label>
-          <label class="checkbox-row"><input type="checkbox" v-model="numberForm.e911_eligible"><span>E911 Eligible</span></label>
-          <label class="checkbox-row"><input type="checkbox" v-model="numberForm.enabled"><span>Enabled</span></label>
-        </div>
-      </div>
-
-      <div class="modal-actions">
-        <button class="btn-secondary" @click="showNumberModal = false">Cancel</button>
-        <button class="btn-primary" @click="saveNumber" :disabled="!numberForm.phone_number">{{ editingNumber ? 'Update' : 'Add Number' }}</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ASSIGN TENANT MODAL -->
-  <div v-if="showAssignModal" class="modal-overlay" @click.self="showAssignModal = false">
-    <div class="modal-card small">
-      <div class="modal-header">
-        <h3>Assign to Tenant</h3>
-        <button aria-label="Close" class="btn-icon" @click="showAssignModal = false"><XIcon class="icon-sm" /></button>
-      </div>
-      <div class="modal-body">
-        <p class="text-sm">Assign <strong>{{ formatPhoneNumber(assigningNumber?.phone_number) }}</strong> to:</p>
-        <div class="form-group">
-          <label>Tenant</label>
-          <select v-model="assignTenantId" class="input-field">
-            <option v-for="t in tenants" :key="t.id" :value="t.id">{{ t.name }}</option>
-          </select>
-        </div>
-      </div>
-      <div class="modal-actions">
-        <button class="btn-secondary" @click="showAssignModal = false">Cancel</button>
-        <button class="btn-primary" @click="confirmAssign" :disabled="!assignTenantId">Assign</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- NUMBER GROUP MODAL (expanded with tabs) -->
-  <div v-if="showGroupModal" class="modal-overlay" @click.self="showGroupModal = false">
-    <div class="modal-card large">
-      <div class="modal-header">
-        <h3>{{ editingGroup ? 'Edit Number Group' : 'New Number Group' }}</h3>
-        <button aria-label="Close" class="btn-icon" @click="showGroupModal = false"><XIcon class="icon-sm" /></button>
-      </div>
-
-      <!-- Group Modal Tabs -->
-      <div class="sub-tabs" style="padding: 0 1.5rem">
-        <button class="sub-tab" :class="{ active: groupModalTab === 'general' }" @click="groupModalTab = 'general'">General</button>
-        <template v-if="groupCallRouting">
-          <button class="sub-tab" :class="{ active: groupModalTab === 'gateways' }" @click="groupModalTab = 'gateways'">Trunk Priorities</button>
-          <button class="sub-tab" :class="{ active: groupModalTab === 'rules' }" @click="groupModalTab = 'rules'">Routing Rules</button>
-        </template>
-      </div>
-
-      <div class="modal-body">
-        <!-- GENERAL TAB -->
-        <div v-if="groupModalTab === 'general'">
-          <p v-if="!groupCallRouting" class="help-text" style="margin: 0 0 12px">Outside calls go out by the carrier routes on the Outbound tab, not by number group.</p>
-          <div class="form-row">
-            <div class="form-group flex-2">
-              <label>Group Name</label>
-              <input v-model="groupForm.name" class="input-field" placeholder="e.g. US Domestic">
-            </div>
-            <div class="form-group" v-if="groupCallRouting">
-              <label>Default Trunk</label>
-              <select v-model="groupForm.default_gateway_id" class="input-field">
-                <option :value="null">None</option>
-                <option v-for="gw in gateways" :key="gw.id" :value="gw.id">{{ gw.name || gw.gateway_name }}</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label>Description</label>
-            <input v-model="groupForm.description" class="input-field" placeholder="Routes for domestic calls">
-          </div>
-
-          <div class="form-group">
-            <label>SMS / Messaging Provider</label>
-            <select v-model="groupForm.messaging_provider_id" class="input-field">
-              <option :value="null">None</option>
-              <option v-for="mp in messagingProviders" :key="mp.id" :value="mp.id">{{ mp.name }}</option>
-            </select>
-            <span class="help-text">Default messaging provider for all numbers in this group. Individual numbers can override.</span>
-          </div>
-
-          <div class="checkbox-group">
-            <label class="checkbox-row"><input type="checkbox" v-model="groupForm.enabled"><span>Enabled</span></label>
-          </div>
-        </div>
-
-        <!-- GATEWAY PRIORITIES TAB -->
-        <div v-if="groupModalTab === 'gateways'">
-          <div class="form-section">
-            <div class="section-header">
-              <h4>Trunk Priorities (failover order)</h4>
-              <button class="btn-small" @click="addGatewayPriority">+ Add Trunk</button>
-            </div>
-            <div class="gw-editor">
-              <div class="gw-row" v-for="(gp, i) in groupForm.gateway_priorities" :key="i">
-                <span class="gw-order">{{ i + 1 }}</span>
-                <select v-model="gp.gateway_id" class="input-field" @change="updateGatewayName(gp)">
-                  <option v-for="gw in gateways" :key="gw.id" :value="gw.id">{{ gw.name || gw.gateway_name }}</option>
-                </select>
-                <input type="number" v-model.number="gp.priority" class="input-field small" placeholder="Priority">
-                <input type="number" v-model.number="gp.weight" class="input-field small" placeholder="Weight">
-                <button :aria-label="`Remove trunk ${i + 1}`" class="btn-icon" @click="groupForm.gateway_priorities.splice(i, 1)"><XIcon class="icon-sm" /></button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- ROUTING RULES TAB -->
-        <div v-if="groupModalTab === 'rules'">
-          <div class="route-help" style="margin-bottom: 12px">
-            <InfoIcon class="help-icon" />
-            <span>Regex-based routing rules control how outbound calls are processed. Lower priority = evaluated first.</span>
-          </div>
-
-          <!-- Preset Buttons -->
-          <div class="preset-bar" v-if="!editingRule">
-            <button class="btn-small" @click="addRulePreset('us_domestic')">+ US Domestic</button>
-            <button class="btn-small" @click="addRulePreset('international')">+ International</button>
-            <button class="btn-small" @click="addRulePreset('emergency')">+ Emergency</button>
-            <button class="btn-small" @click="addRulePreset('toll_free')">+ Toll Free</button>
-            <button class="btn-small" @click="addRulePreset('custom')">+ Custom Rule</button>
-          </div>
-
-          <!-- Rules List -->
-          <div class="routes-list" v-if="groupRoutingRules.length && !editingRule" style="margin-top: 12px">
-            <div class="route-card compact" v-for="rule in groupRoutingRules" :key="rule.id" :class="{ disabled: !rule.enabled }">
-              <div class="route-main">
-                <div class="route-name-row">
-                  <h4>{{ rule.name }}</h4>
-                  <div class="route-badges">
-                    <span class="badge context">P{{ rule.priority }}</span>
-                    <span class="badge gateway" v-if="rule.gateway_name">{{ rule.gateway_name }}</span>
-                    <span class="badge intl" v-if="rule.dial_format !== 'e164'">{{ rule.dial_format }}</span>
-                  </div>
-                </div>
-                <div class="route-pattern">
-                  <span class="pattern-label">Pattern:</span>
-                  <code class="pattern-regex">{{ rule.pattern }}</code>
-                </div>
-                <div class="route-transforms" v-if="rule.prepend || rule.strip_digits">
-                  <span class="transform" v-if="rule.strip_digits">Strip: {{ rule.strip_digits }}</span>
-                  <span class="transform" v-if="rule.prepend">Prepend: {{ rule.prepend }}</span>
-                  <span class="transform" v-if="rule.prefix">Prefix: {{ rule.prefix }}</span>
-                </div>
-              </div>
-              <div class="route-controls">
-                <label class="switch small">
-                  <input type="checkbox" v-model="rule.enabled" :aria-label="`${rule.name} is on`" @change="switchOn(rule, () => systemAPI.updateRoutingRule(groupForm.id, rule.id, { enabled: rule.enabled }))">
-                  <span class="slider round"></span>
-                </label>
-                <button :aria-label="`Edit ${rule.name}`" class="btn-icon" @click="editRoutingRule(rule)"><EditIcon class="icon-sm" /></button>
-                <button :aria-label="`Delete ${rule.name}`" class="btn-icon" @click="deleteRoutingRule(rule)"><TrashIcon class="icon-sm text-bad" /></button>
-              </div>
-            </div>
-          </div>
-
-          <div class="empty-state" v-if="!groupRoutingRules.length && !editingRule">
-            <p>No routing rules. Add one using the presets above or create a custom rule.</p>
-          </div>
-
-          <!-- Rule Editor (inline) -->
-          <div class="rule-editor" v-if="editingRule">
-            <h4 style="margin-bottom: 12px">{{ ruleForm.id ? 'Edit Rule' : 'New Rule' }}</h4>
-            <div class="form-row">
-              <div class="form-group flex-2">
-                <label>Rule Name</label>
-                <input v-model="ruleForm.name" class="input-field" placeholder="e.g. US Domestic 10-digit">
-              </div>
-              <div class="form-group">
-                <label>Priority</label>
-                <input type="number" v-model.number="ruleForm.priority" class="input-field" placeholder="100">
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label>Pattern (Regex)</label>
-              <input v-model="ruleForm.pattern" class="input-field code" placeholder="^\\+?1?(\\d{10})$">
-              <span class="help-text">Regex matched against the dialed number. Use capture groups for transforms.</span>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label>Match Field</label>
-                <select v-model="ruleForm.match_field" class="input-field">
-                  <option value="destination_number">Destination Number</option>
-                  <option value="caller_id_number">Caller ID Number</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label>Dial Format</label>
-                <select v-model="ruleForm.dial_format" class="input-field">
-                  <option value="e164">E.164 (+1NXXXXXXXXX)</option>
-                  <option value="11d">11 Digit (1NXXXXXXXXX)</option>
-                  <option value="10d">10 Digit (NXXXXXXXXX)</option>
-                  <option value="custom">Custom</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label>Strip Leading Digits</label>
-                <input type="number" v-model.number="ruleForm.strip_digits" class="input-field" min="0">
-              </div>
-              <div class="form-group">
-                <label>Prepend</label>
-                <input v-model="ruleForm.prepend" class="input-field code" placeholder="">
-              </div>
-              <div class="form-group">
-                <label>Prefix</label>
-                <input v-model="ruleForm.prefix" class="input-field code" placeholder="e.g. 011">
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label>Trunk</label>
-              <select v-model="ruleForm.gateway_id" class="input-field" @change="updateRuleGatewayName">
-                <option :value="null">Use Group Default</option>
-                <option v-for="gw in gateways" :key="gw.id" :value="gw.id">{{ gw.name || gw.gateway_name }}</option>
-              </select>
-            </div>
-
-            <div class="checkbox-group">
-              <label class="checkbox-row"><input type="checkbox" v-model="ruleForm.continue_on_fail"><span>Continue to next rule on failure</span></label>
-              <label class="checkbox-row"><input type="checkbox" v-model="ruleForm.enabled"><span>Enabled</span></label>
-            </div>
-
-            <div class="form-actions" style="margin-top: 12px">
-              <button class="btn-secondary" @click="editingRule = false">Cancel</button>
-              <button class="btn-primary" @click="saveRoutingRule" :disabled="!ruleForm.name || !ruleForm.pattern">{{ ruleForm.id ? 'Update Rule' : 'Add Rule' }}</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="modal-actions" v-if="!editingRule">
-        <button class="btn-secondary" @click="showGroupModal = false">Cancel</button>
-        <button class="btn-primary" @click="saveGroup" :disabled="!groupForm.name">{{ editingGroup ? 'Update' : 'Create Group' }}</button>
-      </div>
-    </div>
-  </div>
-
 </template>
 
 <script setup>
@@ -735,18 +303,11 @@ import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 const rawOpen = ref(false)
 const carrierCount = ref(null)
-// Number groups don't pick the gateway for calls yet (carrier routes do), so
-// their gateway and routing-rule fields stay hidden until they're wired in.
-const groupCallRouting = false
 import { 
-  Search as SearchIcon, Info as InfoIcon, GripVertical as GripVerticalIcon,
+  Info as InfoIcon, GripVertical as GripVerticalIcon,
   ArrowRight as ArrowRightIcon, Edit as EditIcon,
-  Trash2 as TrashIcon, X as XIcon, RefreshCw as RefreshCwIcon,
-  UserPlus as UserPlusIcon, UserMinus as UserMinusIcon
+  Trash2 as TrashIcon, X as XIcon, RefreshCw as RefreshCwIcon
 } from 'lucide-vue-next'
-import DataTable from '../../components/common/DataTable.vue'
-import StatusBadge from '../../components/common/StatusBadge.vue'
-import { formatPhoneNumber } from '../../utils/formatters'
 import { systemAPI } from '../../services/api'
 import CarrierRoutes from '../../components/system/CarrierRoutes.vue'
 import NumberLists from '@/components/routing/NumberLists.vue'
@@ -754,7 +315,7 @@ import EmergencyRoutes from '../../components/system/EmergencyRoutes.vue'
 
 const toast = inject('toast', null)
 
-const activeTab = ref('numbers')
+const activeTab = ref('inbound')
 
 // Drag and Drop State
 const dragIndex = ref(null)
@@ -800,200 +361,6 @@ const onDragEnd = () => {
   dragType.value = null
 }
 
-// =====================
-// System Numbers
-// =====================
-const allNumbers = ref([])
-const numberSearch = ref('')
-const statusFilter = ref('')
-const tenantFilter = ref('')
-const groupFilter = ref('')
-const numbersSubTab = ref('numbers')
-const tenants = ref([])
-const numberGroups = ref([])
-
-const numberColumns = [
-  { key: 'phone_number', label: 'Number', width: '160px' },
-  { key: 'tenant', label: 'Tenant', width: '140px' },
-  { key: 'number_group', label: 'Group', width: '120px' },
-  { key: 'capabilities', label: 'Capabilities', width: '180px' },
-  { key: 'status', label: 'Status', width: '100px' },
-  { key: 'caller_id_name', label: 'Caller ID', width: '140px' },
-]
-
-const filteredNumbers = computed(() => {
-  return allNumbers.value.filter(n => {
-    const matchesSearch = !numberSearch.value || (n.phone_number || '').includes(numberSearch.value)
-    const matchesTenant = !tenantFilter.value || n.tenant_id === parseInt(tenantFilter.value)
-    const matchesStatus = !statusFilter.value || n.status === statusFilter.value
-    const matchesGroup = !groupFilter.value || n.number_group_id === parseInt(groupFilter.value)
-    return matchesSearch && matchesTenant && matchesStatus && matchesGroup
-  })
-})
-
-const loadNumbers = async () => {
-  try {
-    const response = await systemAPI.listSystemNumbers()
-    allNumbers.value = response.data?.data || response.data || []
-  } catch (e) {
-    console.error('Failed to load system numbers', e)
-  }
-}
-
-const loadTenants = async () => {
-  try {
-    const response = await systemAPI.listTenants()
-    tenants.value = response.data?.data || response.data || []
-  } catch (e) {
-    console.error('Failed to load tenants', e)
-  }
-}
-
-const loadNumberGroups = async () => {
-  try {
-    const response = await systemAPI.listNumberGroups()
-    numberGroups.value = response.data?.data || response.data || []
-  } catch (e) {
-    console.error('Failed to load number groups', e)
-  }
-}
-
-// Number CRUD
-const showNumberModal = ref(false)
-const editingNumber = ref(false)
-const numberForm = ref({
-  phone_number: '', caller_id_name: '', description: '',
-  number_group_id: null, tenant_id: null,
-  sms_enabled: false, mms_enabled: false, fax_enabled: false,
-  e911_eligible: true, enabled: true, status: 'available'
-})
-
-const openAddNumber = () => {
-  numberForm.value = {
-    phone_number: '', caller_id_name: '', description: '',
-    number_group_id: null, tenant_id: null,
-    sms_enabled: false, mms_enabled: false, fax_enabled: false,
-    e911_eligible: true, enabled: true, status: 'available'
-  }
-  editingNumber.value = false
-  showNumberModal.value = true
-}
-
-const editNumber = (row) => {
-  numberForm.value = { ...row }
-  editingNumber.value = true
-  showNumberModal.value = true
-}
-
-const saveNumber = async () => {
-  try {
-    if (editingNumber.value) {
-      await systemAPI.updateSystemNumber(numberForm.value.id, numberForm.value)
-    } else {
-      await systemAPI.createSystemNumber(numberForm.value)
-    }
-    showNumberModal.value = false
-    await loadNumbers()
-  } catch (e) {
-    toast?.error(e.message, "The number couldn't be saved")
-  }
-}
-
-const deleteNumber = async (row) => {
-  if (await askFirst(`Delete number ${row.phone_number}? This cannot be undone.`, 'Delete')) {
-    try {
-      await systemAPI.deleteSystemNumber(row.id)
-      await loadNumbers()
-    } catch (e) {
-      toast?.error(e.message, "The number couldn't be deleted")
-    }
-  }
-}
-
-// Assignment
-const showAssignModal = ref(false)
-const assigningNumber = ref(null)
-const assignTenantId = ref(null)
-
-const openAssign = (row) => {
-  assigningNumber.value = row
-  assignTenantId.value = null
-  showAssignModal.value = true
-}
-
-const confirmAssign = async () => {
-  try {
-    await systemAPI.assignNumber(assigningNumber.value.id, { tenant_id: assignTenantId.value })
-    showAssignModal.value = false
-    await loadNumbers()
-  } catch (e) {
-    toast?.error(e.message, "The number couldn't be assigned")
-  }
-}
-
-const unassignNum = async (row) => {
-  if (await askFirst(`Unassign ${row.phone_number} from ${row.tenant?.name || 'tenant'}?`, 'Unassign')) {
-    try {
-      await systemAPI.unassignNumber(row.id)
-      await loadNumbers()
-    } catch (e) {
-      toast?.error(e.message, "The number couldn't be unassigned")
-    }
-  }
-}
-
-// Number Groups
-const showGroupModal = ref(false)
-const editingGroup = ref(false)
-const groupForm = ref({
-  name: '', description: '', enabled: true,
-  default_gateway_id: null, gateway_priorities: [],
-  messaging_provider_id: null
-})
-const groupModalTab = ref('general')
-const messagingProviders = ref([])
-const groupRoutingRules = ref([])
-const editingRule = ref(false)
-const ruleForm = ref({
-  name: '', pattern: '', match_field: 'destination_number',
-  priority: 100, weight: 1, strip_digits: 0, prepend: '', prefix: '',
-  dial_format: 'e164', gateway_id: null, gateway_name: '',
-  continue_on_fail: true, enabled: true
-})
-
-const openAddGroup = () => {
-  groupForm.value = { name: '', description: '', enabled: true, default_gateway_id: null, gateway_priorities: [], messaging_provider_id: null }
-  groupModalTab.value = 'general'
-  groupRoutingRules.value = []
-  editingRule.value = false
-  editingGroup.value = false
-  showGroupModal.value = true
-}
-
-const editGroup = async (group) => {
-  groupForm.value = { ...group, gateway_priorities: [...(group.gateway_priorities || [])] }
-  groupModalTab.value = 'general'
-  editingRule.value = false
-  editingGroup.value = true
-  showGroupModal.value = true
-  // Load routing rules for this group
-  await loadGroupRoutingRules(group.id)
-}
-
-const saveGroup = async () => {
-  try {
-    if (editingGroup.value) {
-      await systemAPI.updateNumberGroup(groupForm.value.id, groupForm.value)
-    } else {
-      await systemAPI.createNumberGroup(groupForm.value)
-    }
-    showGroupModal.value = false
-    await loadNumberGroups()
-  } catch (e) {
-    toast?.error(e.message, "The number group couldn't be saved")
-  }
-}
-
 // An on/off switch in a list saves at once, and goes back if that fails.
 const switchOn = async (item, save) => {
   try {
@@ -1001,104 +368,6 @@ const switchOn = async (item, save) => {
   } catch (e) {
     item.enabled = !item.enabled
     toast?.error(e.message, `${item.name} couldn't be turned ${item.enabled ? 'off' : 'on'}`)
-  }
-}
-
-const deleteGroup = async (group) => {
-  if (await askFirst(`Delete group "${group.name}"?`, 'Delete')) {
-    try {
-      await systemAPI.deleteNumberGroup(group.id)
-      await loadNumberGroups()
-    } catch (e) {
-      toast?.error(e.message, "The number group couldn't be deleted")
-    }
-  }
-}
-
-const addGatewayPriority = () => {
-  groupForm.value.gateway_priorities.push({ gateway_id: null, gateway_name: '', priority: (groupForm.value.gateway_priorities.length + 1) * 10, weight: 1 })
-}
-
-const updateGatewayName = (gp) => {
-  const gw = gateways.value.find(g => g.id === gp.gateway_id)
-  if (gw) gp.gateway_name = gw.name || gw.gateway_name
-}
-
-// Messaging Providers
-const loadMessagingProviders = async () => {
-  try {
-    const response = await systemAPI.listMessagingProviders()
-    messagingProviders.value = response.data?.data || response.data || []
-  } catch (e) {
-    console.error('Failed to load messaging providers', e)
-  }
-}
-
-// Routing Rules
-const loadGroupRoutingRules = async (groupId) => {
-  try {
-    const response = await systemAPI.listRoutingRules(groupId)
-    groupRoutingRules.value = response.data?.data || response.data || []
-  } catch (e) {
-    console.error('Failed to load routing rules', e)
-    groupRoutingRules.value = []
-  }
-}
-
-const rulePresets = {
-  us_domestic: { name: 'US Domestic', pattern: '^\\+?1?(\\d{10})$', dial_format: 'e164', priority: 100, strip_digits: 0, prepend: '+1' },
-  international: { name: 'International', pattern: '^\\+(?!1)(\\d+)$', dial_format: 'e164', priority: 200, strip_digits: 0, prepend: '' },
-  emergency: { name: 'Emergency', pattern: '^(911|933)$', dial_format: 'e164', priority: 10, strip_digits: 0, prepend: '' },
-  toll_free: { name: 'Toll Free', pattern: '^\\+?1?(8[0-9]{2}\\d{7})$', dial_format: 'e164', priority: 90, strip_digits: 0, prepend: '+1' },
-  custom: { name: '', pattern: '', dial_format: 'e164', priority: 100, strip_digits: 0, prepend: '' }
-}
-
-const addRulePreset = (presetKey) => {
-  const preset = rulePresets[presetKey]
-  ruleForm.value = {
-    name: preset.name, pattern: preset.pattern, match_field: 'destination_number',
-    priority: preset.priority, weight: 1, strip_digits: preset.strip_digits,
-    prepend: preset.prepend, prefix: '', dial_format: preset.dial_format,
-    gateway_id: null, gateway_name: '', continue_on_fail: true, enabled: true
-  }
-  editingRule.value = true
-}
-
-const editRoutingRule = (rule) => {
-  ruleForm.value = { ...rule }
-  editingRule.value = true
-}
-
-const updateRuleGatewayName = () => {
-  const gw = gateways.value.find(g => g.id === ruleForm.value.gateway_id)
-  ruleForm.value.gateway_name = gw ? (gw.name || gw.gateway_name) : ''
-}
-
-const saveRoutingRule = async () => {
-  try {
-    const groupId = groupForm.value.id
-    if (ruleForm.value.id) {
-      await systemAPI.updateRoutingRule(groupId, ruleForm.value.id, ruleForm.value)
-    } else {
-      await systemAPI.createRoutingRule(groupId, ruleForm.value)
-    }
-    editingRule.value = false
-    await loadGroupRoutingRules(groupId)
-    await loadNumberGroups()
-  } catch (e) {
-    toast?.error(e.message, "The routing rule couldn't be saved")
-  }
-}
-
-const deleteRoutingRule = async (rule) => {
-  if (await askFirst(`Delete rule "${rule.name}"?`, 'Delete')) {
-    try {
-      await systemAPI.deleteRoutingRule(groupForm.value.id, rule.id)
-      await loadGroupRoutingRules(groupForm.value.id)
-      await loadNumberGroups()
-    } catch (e) {
-      toast?.error(e.message, "The routing rule couldn't be deleted")
-    }
   }
 }
 
@@ -1139,10 +408,6 @@ const recalculateOrder = async () => {
   } catch (e) {
     console.error('Failed to persist route order', e)
   }
-}
-
-const loadAllNumbers = async () => {
-  await Promise.all([loadNumbers(), loadTenants(), loadNumberGroups()])
 }
 
 // Inbound Routes (Global)
@@ -1437,10 +702,8 @@ const saveOutboundRoute = async () => {
 
 // Initial Load
 onMounted(() => {
-  loadAllNumbers()
   loadRoutes()
   loadGateways()
-  loadMessagingProviders()
   systemAPI.listOutboundRoutes()
     .then((res) => { const d = res.data?.data ?? res.data; if (Array.isArray(d)) carrierCount.value = d.length })
     .catch(() => {})
@@ -1460,13 +723,6 @@ onMounted(() => {
 /* Route Help */
 .route-help { display: flex; align-items: center; gap: 8px; padding: 12px; background: #eff6ff; border-radius: var(--radius-sm); margin-bottom: 16px; color: #1e40af; font-size: 13px; }
 .help-icon { width: 16px; height: 16px; }
-
-/* Filter Bar */
-.filter-bar { display: flex; gap: 12px; margin-bottom: 16px; align-items: center; }
-.search-box { display: flex; align-items: center; gap: 8px; flex: 1; background: var(--bg-app); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 8px 12px; }
-.search-icon { width: 16px; height: 16px; color: var(--text-muted); }
-.search-input { border: none; background: transparent; flex: 1; font-size: 14px; outline: none; }
-.filter-dropdown { padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; min-width: 180px; background: white; cursor: pointer; }
 
 /* Routes List */
 .routes-list { display: flex; flex-direction: column; gap: 12px; }
@@ -1604,32 +860,6 @@ onMounted(() => {
   .view-header { flex-direction: column; gap: 12px; align-items: flex-start; }
   .header-actions { width: 100%; flex-wrap: wrap; }
 }
-
-/* Sub-tabs */
-.sub-tabs { display: flex; gap: 4px; margin-bottom: 16px; }
-.sub-tab { padding: 6px 14px; background: var(--bg-app); border: 1px solid var(--border-color); border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; color: var(--text-muted); }
-.sub-tab.active { background: var(--primary-color); color: white; border-color: var(--primary-color); }
-
-/* Capability badges */
-.cap-badges { display: flex; flex-wrap: wrap; gap: 4px; }
-.cap-badge { font-size: 10px; padding: 2px 6px; border-radius: 3px; font-weight: 600; }
-.cap-badge.voice { background: #dbeafe; color: #1d4ed8; }
-.cap-badge.sms { background: #d1fae5; color: #059669; }
-.cap-badge.mms { background: #fce7f3; color: #db2777; }
-.cap-badge.fax { background: #e0e7ff; color: #4338ca; }
-.cap-badge.e911 { background: #fee2e2; color: #dc2626; }
-
-/* Tenant badge */
-.tenant-badge { font-size: 12px; padding: 2px 8px; background: #f3e8ff; color: #7c3aed; border-radius: 4px; font-weight: 500; }
-
-/* Gateway priority list */
-.gw-priority-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.gw-priority-item { font-size: 11px; background: var(--bg-app); padding: 4px 8px; border-radius: 4px; color: var(--text-main); }
-
-/* Gateway editor in modals */
-.gw-editor { display: flex; flex-direction: column; gap: 8px; }
-.gw-row { display: flex; gap: 8px; align-items: center; }
-.gw-order { font-size: 12px; font-weight: 700; color: var(--text-muted); min-width: 20px; text-align: center; }
 
 /* Empty state */
 .empty-state { text-align: center; padding: 40px 20px; color: var(--text-muted); }

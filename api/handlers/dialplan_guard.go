@@ -121,22 +121,6 @@ func (h *Handler) guardDestinationAction(c *fiber.Ctx, action string, tenantID u
 	return checkDialplanAction(app, data, h.tenantDomain(tenantID), tenantID)
 }
 
-// guardNumberOwnership stops a tenant claiming a number another tenant
-// already has: inbound calls to it would reach whichever row matched first.
-func (h *Handler) guardNumberOwnership(c *fiber.Ctx, number string, tenantID, selfID uint) error {
-	if isSystemAdmin(c) || number == "" {
-		return nil
-	}
-	var n int64
-	h.DB.Model(&models.Destination{}).
-		Where("destination_number = ? AND tenant_id <> ? AND id <> ?", number, tenantID, selfID).
-		Count(&n)
-	if n > 0 {
-		return fmt.Errorf("number %s belongs to another tenant", number)
-	}
-	return nil
-}
-
 // bodyDetails reads "details" from the request body. bindRecord keeps the
 // loaded associations, so handlers that replace details read them here.
 func bodyDetails(c *fiber.Ctx) ([]models.DialplanDetail, error) {

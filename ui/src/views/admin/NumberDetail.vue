@@ -1,12 +1,12 @@
 <template>
   <div class="view-header">
     <div class="header-left">
-      <button class="back-link" @click="$router.push('/admin/routing')">← Back to Routing</button>
+      <button class="back-link" @click="$router.push('/admin/routing')">← Numbers</button>
       <h2>{{ number ? formatPhoneNumber(number.destination_number) : 'Edit number' }}</h2>
     </div>
     <div class="header-actions" v-if="number">
       <router-link class="flow-link" :to="{ path: '/admin/call-flows', query: { from: `number:${number.id}` } }">See its call flow</router-link>
-      <button class="btn-danger" @click="releaseNumber">Release number</button>
+      <button v-if="number.own_trunk_id || mayAdd" class="btn-danger" @click="removeNumber">Remove number</button>
     </div>
   </div>
 
@@ -15,8 +15,15 @@
     <div v-else-if="error" class="error-state">{{ error }}</div>
 
     <template v-else>
+      <p v-if="!number.own_trunk_id && !mayAdd" class="field-help">Your provider manages this number. You choose where it rings; ask them to change or remove it.</p>
       <div class="form-section">
         <h3>Calls to this number</h3>
+        <div v-if="number.own_trunk_id && ownTrunks.length > 1" class="form-group">
+          <label for="num-trunk">Arrives on</label>
+          <select id="num-trunk" v-model="form.ownTrunkId" class="input-field">
+            <option v-for="t in ownTrunks" :key="t.id" :value="t.id">{{ t.name }}</option>
+          </select>
+        </div>
         <div class="form-group">
           <label>Send calls to</label>
           <DestinationPicker
@@ -106,6 +113,8 @@ const loading = ref(true)
 const saving = ref(false)
 const error = ref(null)
 const number = ref(null)
+const mayAdd = ref(false)
+const ownTrunks = ref([])
 const faxBoxes = ref([])
 const faxAvailable = ref(false)
 
@@ -119,14 +128,17 @@ const form = ref({
   enabled: true,
   faxDetectBoxId: null,
   callerRules: [],
+  ownTrunkId: null,
 })
 
 const errText = (err) => err.response?.data?.error || err.message || 'Unknown error'
 
 const load = async () => {
   try {
-    const { data: n } = await numbersAPI.get(route.params.id)
+    const { data: n, _meta } = await numbersAPI.get(route.params.id)
     number.value = n
+    mayAdd.value = !!_meta?.may_add
+    ownTrunks.value = _meta?.own_trunks || []
     form.value = {
       destinationType: n.destination_type || 'extension',
       destinationTarget: String(n.destination_target || ''),
@@ -137,6 +149,7 @@ const load = async () => {
       enabled: n.enabled !== false,
       faxDetectBoxId: n.fax_detect_box_id || null,
       callerRules: rulesFromServer(n.caller_rules),
+      ownTrunkId: n.own_trunk_id,
     }
   } catch (err) {
     error.value = `Couldn't load the number: ${errText(err)}`
@@ -153,13 +166,13 @@ const load = async () => {
   }
 }
 
-const releaseNumber = async () => {
-  if (!(await askFirst(`Release ${formatPhoneNumber(number.value.destination_number)}? Calls to it will no longer reach you.`, 'Release'))) return
+const removeNumber = async () => {
+  if (!(await askFirst(`Remove ${formatPhoneNumber(number.value.destination_number)}? Calls to it will no longer reach you.`, 'Remove'))) return
   try {
     await numbersAPI.delete(route.params.id)
     router.push('/admin/routing')
   } catch (err) {
-    toast?.error(`Couldn't release the number: ${errText(err)}`)
+    toast?.error(`Couldn't remove the number: ${errText(err)}`)
   }
 }
 
@@ -186,6 +199,7 @@ const saveChanges = async () => {
       enabled: f.enabled,
       fax_detect_box_id: f.destinationType === 'fax_box' ? null : f.faxDetectBoxId,
       caller_rules: rulesToServer(f.callerRules),
+      own_trunk_id: f.ownTrunkId,
     })
     toast?.success('Number saved')
     router.push('/admin/routing')

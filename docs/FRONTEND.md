@@ -111,7 +111,8 @@ Layout: `LayoutShell.vue` — Same shell as admin but with system-level navigati
 | `/system/trunks/new`, `/system/trunks/:id` | `TrunkForm.vue` | Add or edit a trunk |
 | `/system/sip-profiles` | `SipProfiles.vue` | SIP profile management with sofia control |
 | `/system/acls` | `ACLProfiles.vue` | Access control lists |
-| `/system/routing` | `SystemRoutes.vue` | System-level routing (numbers, groups) |
+| `/system/numbers[/new\|:id]` | `SystemNumbers.vue`, `SystemNumberForm.vue` | Every number on the server, and which tenant has it |
+| `/system/routing` | `SystemRoutes.vue` | Carrier, emergency and global inbound routes, and number lists |
 | `/system/sounds` | `SystemSounds.vue` | System sounds, music, phrases |
 | `/system/firmware` | `FirmwareUpdates.vue` | Firmware management |
 | `/system/provisioning-templates` | `ProvisioningTemplates.vue` | Device provisioning templates |

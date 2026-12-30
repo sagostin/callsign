@@ -1,15 +1,17 @@
 <template>
   <FormPage
-    title="Add New Number"
+    title="Add Number"
     subtitle="A phone number from your carrier, and where its incoming calls go first."
     back-to="/admin/routing"
-    back-label="Back to Routing"
+    back-label="Numbers"
+    :loading="loading"
+    :disabled="!trunkChoices.length"
     :saving="isSaving"
-    saving-label="Creating…"
+    saving-label="Adding…"
     :dirty="dirty"
-    :error="errorMessage"
+    :error="errorMessage || notAllowed"
     :error-count="errorCount"
-    save-label="Create Number"
+    save-label="Add Number"
     @save="saveNumber"
   >
     <FormSection title="Number">
@@ -19,6 +21,11 @@
       </FormField>
       <FormField label="Description" for="num-desc" optional>
         <input id="num-desc" type="text" v-model="form.description" class="input-field" placeholder="Main line, Support, etc.">
+      </FormField>
+      <FormField v-if="trunkChoices.length" label="Arrives on" for="num-trunk" full :hint="form.ownTrunkId === 0 ? '' : 'The trunk of your own that brings its calls.'">
+        <select id="num-trunk" v-model="form.ownTrunkId" class="input-field">
+          <option v-for="t in trunkChoices" :key="t.id" :value="t.id">{{ t.name }}</option>
+        </select>
       </FormField>
     </FormSection>
 
@@ -35,7 +42,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { numbersAPI } from '@/services/api'
 import DestinationPicker from '@/components/common/DestinationPicker.vue'
@@ -52,7 +59,26 @@ const form = ref({
   destinationNumber: '',
   description: '',
   destinationType: 'extension',
-  destinationTarget: ''
+  destinationTarget: '',
+  ownTrunkId: null // 0 is the provider's trunks
+})
+
+const loading = ref(true)
+const notAllowed = ref('')
+const trunkChoices = ref([])
+onMounted(async () => {
+  try {
+    const { _meta } = await numbersAPI.list()
+    trunkChoices.value = [...(_meta?.own_trunks || []), ...(_meta?.may_add ? [{ id: 0, name: "Your provider's trunks" }] : [])]
+    if (trunkChoices.value.length) {
+      form.value.ownTrunkId = _meta?.may_add ? 0 : trunkChoices.value[0].id
+      markClean()
+    } else notAllowed.value = 'Your provider adds your numbers. Ask them for a new one.'
+  } catch (e) {
+    notAllowed.value = e.message || "What you may add couldn't be loaded."
+  } finally {
+    loading.value = false
+  }
 })
 
 const isSaving = ref(false)
@@ -85,6 +111,7 @@ const saveNumber = async () => {
       description: form.value.description.trim(),
       destination_type: form.value.destinationType,
       destination_target: form.value.destinationTarget,
+      own_trunk_id: form.value.ownTrunkId || null,
       enabled: true
     }
 

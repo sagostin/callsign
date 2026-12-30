@@ -16,6 +16,7 @@
 | Holiday lists | Dates showed a day early west of Greenwich |
 | Servers | The switch's status ran off the page |
 | Buttons on My Account, Classes of Service, AI summaries and others | No padding or corners |
+| Numbers | Tenants and the provider kept separate lists that didn't match. ✔ One list now: the provider sees every number, a tenant its own, and each page says who adds what (see [Setup](SETUP_AND_USAGE.md#3-numbers)) |
 | Extension → Call Handling, system numbers | Paragraphs in capitals, cards touching |
 | Extension → Voicemail, greetings | Play, Upload and Reset always failed: the server had nothing behind them, and no "busy" greeting exists. One greeting now, which can be uploaded, played and put back to the standard one |
 | Extension → General | No field had a linked label, and it ran off a phone's screen. "Reset" on the portal password filled in one nobody could read; "Generate" shows it. Mistakes are shown by the field |

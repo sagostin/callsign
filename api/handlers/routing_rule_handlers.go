@@ -446,7 +446,7 @@ func (h *Handler) GetTenantRouting(c *fiber.Ctx) error {
 	if err = errors.Join(err, h.DB.Model(&models.Gateway{}).Where("tenant_id = ? AND by_tenant = ?", id, true).Count(&added).Error); err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't load the trunks and routes"})
 	}
-	return c.JSON(fiber.Map{"data": fiber.Map{"trunks": trunks, "global_routes": rules, "lists": lists, "rules": len(used), "own_trunks": limit, "trunks_added": added, "max_own_trunks": models.MaxOwnTrunks}})
+	return c.JSON(fiber.Map{"data": fiber.Map{"trunks": trunks, "global_routes": rules, "lists": lists, "rules": len(used), "own_trunks": limit, "add_numbers": models.MayAddNumbers(h.DB, id), "trunks_added": added, "max_own_trunks": models.MaxOwnTrunks}})
 }
 
 func (h *Handler) routingTenant(c *fiber.Ctx) (uint, bool) {
@@ -469,6 +469,7 @@ func (h *Handler) SetTenantRouting(c *fiber.Ctx) error {
 		GlobalRoutes *[]uint `json:"global_routes"`
 		Lists        *[]uint `json:"lists"` // left as they are when missing
 		OwnTrunks    *int    `json:"own_trunks"`
+		AddNumbers   *bool   `json:"add_numbers"` // left as it is when missing
 	}
 	if err := c.BodyParser(&in); err != nil || in.Trunks == nil || in.GlobalRoutes == nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Send the trunks and the global routes to allow"})
@@ -491,6 +492,12 @@ func (h *Handler) SetTenantRouting(c *fiber.Ctx) error {
 		kinds = append(kinds, models.GrantOwnTrunks)
 		if *in.OwnTrunks > 0 {
 			grants = append(grants, models.RoutingGrant{TenantID: id, Kind: models.GrantOwnTrunks, TargetID: uint(*in.OwnTrunks)})
+		}
+	}
+	if in.AddNumbers != nil {
+		kinds = append(kinds, models.GrantNumbers)
+		if *in.AddNumbers {
+			grants = append(grants, models.RoutingGrant{TenantID: id, Kind: models.GrantNumbers, TargetID: 1})
 		}
 	}
 	for _, set := range sets {

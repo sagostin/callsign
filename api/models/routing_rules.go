@@ -62,7 +62,7 @@ type RoutingGrant struct {
 	ID        uint      `json:"id" gorm:"primaryKey"`
 	CreatedAt time.Time `json:"created_at"`
 	TenantID  uint      `json:"tenant_id" gorm:"uniqueIndex:idx_routing_grant;not null"`
-	Kind      string    `json:"kind" gorm:"uniqueIndex:idx_routing_grant;size:16;not null"` // GrantTrunk, GrantRule, GrantList, GrantOwnTrunks
+	Kind      string    `json:"kind" gorm:"uniqueIndex:idx_routing_grant;size:16;not null"` // GrantTrunk, GrantRule, GrantList, GrantOwnTrunks, GrantNumbers
 	TargetID  uint      `json:"target_id" gorm:"uniqueIndex:idx_routing_grant;not null"`
 }
 
