@@ -103,17 +103,17 @@
           <div class="form-grid">
             <div class="form-group">
               <label for="cid-name">Outbound name</label>
-              <input id="cid-name" type="text" v-model="extension.outboundName" class="input-field" maxlength="40" placeholder="Company or person">
+              <input id="cid-name" type="text" v-model="extension.outboundName" class="input-field" :placeholder="fromProfile.name ? `From its profile: ${fromProfile.name}` : 'Company or person'" maxlength="40">
             </div>
             <div class="form-group">
               <label for="cid-number">Outbound number</label>
               <input id="cid-number" type="text" list="cid-numbers" v-model="extension.outboundNumber" class="input-field code" inputmode="tel"
-                :placeholder="fallbackCallerId ? `Tenant fallback: ${fallbackCallerId}` : 'e.g. +14155550100'">
+                :placeholder="fromProfile.number ? `From its profile: ${fromProfile.number}` : fallbackCallerId ? `Tenant fallback: ${fallbackCallerId}` : 'e.g. +14155550100'">
             </div>
             <div v-if="locations.length" class="form-group full-span">
               <label for="ext-location">Location</label>
               <select id="ext-location" v-model="extension.locationId" class="input-field">
-                <option :value="0">Default{{ defaultLocation ? ` (${defaultLocation})` : '' }}</option>
+                <option :value="0">{{ fromProfile.location ? `From its profile: ${fromProfile.location}` : `Default${defaultLocation ? ` (${defaultLocation})` : ''}` }}</option>
                 <option v-for="l in locations" :key="l.id" :value="l.id">{{ l.name }}</option>
               </select>
               <span class="help-text">Where this phone is. People alerted to an emergency call are told this address.</span>
@@ -121,10 +121,10 @@
             <div class="form-group full-span">
               <label for="cid-emergency">Emergency callback number</label>
               <input id="cid-emergency" type="text" list="cid-numbers" v-model="extension.emergencyNumber" class="input-field code" inputmode="tel"
-                placeholder="Leave empty to use the location's E911 number, then the outbound number">
+                :placeholder="fromProfile.emergency ? `From its profile: ${fromProfile.emergency}` : `Leave empty to use the location's E911 number, then the outbound number`">
               <span class="help-text">Sent on emergency calls so responders can call back.</span>
             </div>
-            <p v-if="!extension.outboundNumber.trim() && !fallbackCallerId" class="help-text cid-warning full-span">
+            <p v-if="!extension.outboundNumber.trim() && !fromProfile.number && !fallbackCallerId" class="help-text cid-warning full-span">
               No outbound number here and no tenant fallback caller ID: outside calls show the extension number, and carriers may reject them.
             </p>
           </div>
@@ -162,7 +162,7 @@
             <div class="form-group">
               <label for="ext-account">Account code</label>
               <input id="ext-account" type="text" v-model.trim="extension.accountCode" class="input-field code" maxlength="40"
-                spellcheck="false" aria-describedby="ext-account-hint">
+                :placeholder="fromProfile.account ? `From its profile: ${fromProfile.account}` : ''" spellcheck="false" aria-describedby="ext-account-hint">
               <span id="ext-account-hint" class="help-text">Put on this extension's call records and in call record events, so a billing system can charge the right account (a room or department, say).</span>
             </div>
           </div>
@@ -575,6 +575,19 @@ const currentProfile = computed(() => {
   return profiles.value.find(p => p.id === extension.value.profileId)
 })
 
+// What its profile gives it where its own is empty. With a location of its
+// own it's somewhere else, so the profile's emergency number isn't for it.
+const fromProfile = computed(() => {
+  const p = currentProfile.value
+  if (!p) return {}
+  const elsewhere = !!extension.value.locationId
+  return {
+    name: p.outbound_caller_id_name, number: p.outbound_caller_id_number, account: p.account_code,
+    location: locations.value.find((l) => l.id === p.location_id)?.name,
+    emergency: elsewhere ? '' : p.emergency_caller_id_number,
+  }
+})
+
 // What it may do besides calling out, when it has no profile.
 const permissionsFrom = (ext) => ({ portal: !ext.portal_disabled, monitor: !!ext.monitor_calls })
 function permissionPayload() {
@@ -591,6 +604,14 @@ function permissionPayload() {
 // plan or system decides anyway.
 const leftRecording = ref(null)
 let leftCalls = null // the class and tags taken over, until a profile is chosen again
+let leftOwn = {} // and the caller ID, location and account code
+function takeOver(prev) {
+  const e = extension.value
+  const own = { outboundName: prev.outbound_caller_id_name, outboundNumber: prev.outbound_caller_id_number, accountCode: prev.account_code }
+  if (!e.locationId) Object.assign(own, { emergencyNumber: prev.emergency_caller_id_number, locationId: prev.location_id })
+  leftOwn = Object.fromEntries(Object.entries(own).filter(([k, v]) => v && !e[k]))
+  Object.assign(e, leftOwn)
+}
 watch(() => extension.value.profileId, (now, before) => {
   leftRecording.value = null
   if (now && leftCalls) {
@@ -598,6 +619,10 @@ watch(() => extension.value.profileId, (now, before) => {
     if (extension.value.tagsText === leftCalls.tags) extension.value.tagsText = leftCalls.hadTags
   }
   leftCalls = null
+  if (now) {
+    for (const [k, v] of Object.entries(leftOwn)) if (extension.value[k] === v) extension.value[k] = k === 'locationId' ? 0 : ''
+  }
+  leftOwn = {}
   if (now || !before) return
   const prev = profiles.value.find(p => p.id === before)
   const locked = recordSettings.value[0]?.locked_by
@@ -605,6 +630,7 @@ watch(() => extension.value.profileId, (now, before) => {
     leftRecording.value = prev.permissions.recording ? 'all' : 'off'
   }
   if (prev?.permissions) {
+    takeOver(prev)
     extension.value.permissions = {
       portal: !!prev.permissions.portal,
       monitor: !!prev.permissions.monitor
@@ -673,7 +699,13 @@ async function fetchProfiles() {
       rule_count: p.rule_count,
       class_of_service_id: p.class_of_service_id,
       class_of_service_name: p.class_of_service_name,
-      tags: p.tags || []
+      tags: p.tags || [],
+      outbound_caller_id_name: p.outbound_caller_id_name || '',
+      outbound_caller_id_number: p.outbound_caller_id_number || '',
+      emergency_caller_id_number: p.emergency_caller_id_number || '',
+      location_id: p.location_id || 0,
+      location_name: p.location_name,
+      account_code: p.account_code || ''
     }))
   } catch (error) {
     console.error('Failed to load profiles', error)

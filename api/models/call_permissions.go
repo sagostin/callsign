@@ -63,8 +63,8 @@ type EffectivePermissions struct {
 func EffectivePermissionsOf(db *gorm.DB, ext *Extension) EffectivePermissions {
 	p := permissionsOf(db, ext)
 	p.Tags = append([]string{}, ext.Tags...)
-	if ext.LocationID != nil {
-		p.Location = *ext.LocationID
+	if e := WithProfile(db, ext); e.LocationID != nil {
+		p.Location = *e.LocationID
 	}
 	class := ext.ClassOfServiceID
 	if class == nil {

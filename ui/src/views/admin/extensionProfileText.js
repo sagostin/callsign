@@ -17,6 +17,9 @@ export function profileSummary(p) {
     ['Ringing', ch.ring_timeout ? `${ch.ring_timeout} s${ch.lock_ring_time ? ', locked' : ''}` : ch.lock_ring_time ? "the tenant's time, locked" : 'not set'],
     ['Recording', perms.recording === true ? 'always' : perms.recording === false ? 'never' : 'not set'],
     ['Calling out', [p.class_of_service_name || 'not set', p.tags?.length && `tagged ${p.tags.join(', ')}`, perms.forward_outside === false && 'no forwarding outside'].filter(Boolean).join(', ')],
+    ['Caller ID', [p.outbound_caller_id_name, p.outbound_caller_id_number].filter(Boolean).join(', ') || 'not set'],
+    ['Emergency calls', [p.location_name || (p.location_id && 'a location is set'), p.emergency_caller_id_number && `call back on ${p.emergency_caller_id_number}`].filter(Boolean).join(', ') || 'not set'],
+    ...(p.account_code ? [['Account code', p.account_code]] : []),
     ['Features', features.join(', ') || 'no portal'],
   ].map(([label, text]) => [label, text[0].toUpperCase() + text.slice(1)])
 }

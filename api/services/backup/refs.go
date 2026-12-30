@@ -41,7 +41,7 @@ var refColumns = map[string]map[string]string{
 	"device_templates":         {"firmware_id": "firmwares", "parent_id": "device_templates"},
 	"devices":                  {"firmware_id": "firmwares", "profile_id": "device_profiles", "template_id": "device_templates", "user_id": "users", "location_id": "locations"},
 	"event_subscriptions":      {"connector_id": "connectors"},
-	"extension_profiles":       {"class_of_service_id": "classes_of_service"},
+	"extension_profiles":       {"class_of_service_id": "classes_of_service", "location_id": "locations"},
 	"extensions":               {"location_id": "locations", "user_id": "users", "class_of_service_id": "classes_of_service", "profile_id": "extension_profiles"},
 	"fax_attempts":             {"fax_job_id": "fax_jobs"},
 	"fax_deliveries":           {"endpoint_id": "fax_endpoints", "fax_job_id": "fax_jobs"},

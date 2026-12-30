@@ -615,8 +615,8 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 	}
 
 	// Account code
-	if ext.AccountCode != "" {
-		b.WriteString(fmt.Sprintf(`                <variable name="accountcode" value="%s"/>`, xmlEscape(ext.AccountCode)))
+	if code := models.WithProfile(h.DB, ext).AccountCode; code != "" {
+		b.WriteString(fmt.Sprintf(`                <variable name="accountcode" value="%s"/>`, xmlEscape(code)))
 		b.WriteString("\n")
 	}
 

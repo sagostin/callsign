@@ -154,7 +154,8 @@ func TenantChecklist(db *gorm.DB, tenantID uint, in ChecklistInputs) ([]Checklis
 	}
 	json.Unmarshal([]byte(tenant.Settings), &settings)
 	var noCID int64
-	db.Model(&Extension{}).Where("tenant_id = ? AND enabled = ? AND COALESCE(outbound_caller_id_number, '') = ''", tenantID, true).Count(&noCID)
+	db.Model(&Extension{}).Where("tenant_id = ? AND enabled = ? AND COALESCE(outbound_caller_id_number, '') = ''", tenantID, true).
+		Where("profile_id IS NULL OR profile_id NOT IN (?)", db.Model(&ExtensionProfile{}).Select("id").Where("tenant_id = ? AND outbound_caller_id_number <> ''", tenantID)).Count(&noCID)
 	out := ChecklistItem{ID: "outbound", Title: "Make outside calls", Link: "settings?section=general", LinkLabel: "Caller ID settings"}
 	switch {
 	case routes == 0:

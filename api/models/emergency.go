@@ -81,8 +81,8 @@ type EmergencyDelivery struct {
 	Error  string `json:"error,omitempty"`
 }
 
-// ExtensionLocation is where an extension is: its own location, else the
-// tenant's default one, else nil. ext may be nil.
+// ExtensionLocation is where an extension is: its own location, else its
+// profile's, else the tenant's default one, else nil. ext may be nil.
 func ExtensionLocation(db *gorm.DB, tenantID uint, ext *Extension) *Location {
 	find := func(q *gorm.DB) *Location {
 		var loc Location
@@ -91,7 +91,7 @@ func ExtensionLocation(db *gorm.DB, tenantID uint, ext *Extension) *Location {
 		}
 		return &loc
 	}
-	if ext != nil && ext.LocationID != nil {
+	if ext = WithProfile(db, ext); ext != nil && ext.LocationID != nil {
 		if loc := find(db.Where("id = ?", *ext.LocationID)); loc != nil {
 			return loc
 		}

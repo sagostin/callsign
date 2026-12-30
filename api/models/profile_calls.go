@@ -131,7 +131,7 @@ func MigrateClassesOfService(db *gorm.DB) error {
 }
 
 // KeepProfileSettings gives a profile's extensions, as their own, what it
-// decided about calls out, the portal, monitoring and recording, and takes
+// decided about calls out, caller ID, location, account code, the portal, monitoring and recording, and takes
 // the profile off them. Its call handling isn't kept.
 func KeepProfileSettings(db *gorm.DB, profile *ExtensionProfile) error {
 	p := profile.Permissions
@@ -147,6 +147,9 @@ func KeepProfileSettings(db *gorm.DB, profile *ExtensionProfile) error {
 		} else if e.ClassOfServiceID == nil && profile.ClassOfServiceID != nil {
 			own["class_of_service_id"] = *profile.ClassOfServiceID
 		}
+		with := profile.fill(e)
+		own["outbound_caller_id_name"], own["outbound_caller_id_number"] = with.OutboundCallerIDName, with.OutboundCallerIDNumber
+		own["emergency_caller_id_number"], own["location_id"], own["account_code"] = with.EmergencyCallerIDNumber, with.LocationID, with.AccountCode
 		if p.Recording != nil {
 			own["record_inbound"], own["record_outbound"] = *p.Recording, *p.Recording
 		}

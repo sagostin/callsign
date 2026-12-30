@@ -3254,8 +3254,10 @@ func (h *Handler) ListExtensionProfiles(c *fiber.Ctx) error {
 		models.ExtensionProfile
 		ExtensionCount int64 `json:"extension_count"`
 		RuleCount      int64 `json:"rule_count"`
-		// ClassName is its class of service's, for lists.
+		// ClassName and PlaceName are its class of service's and location's,
+		// for lists.
 		ClassName string `json:"class_of_service_name"`
+		PlaceName string `json:"location_name"`
 	}
 	var classes []models.ClassOfService
 	h.DB.Select("id", "name").Where("tenant_id = ?", tenantID).Find(&classes)
@@ -3263,9 +3265,15 @@ func (h *Handler) ListExtensionProfiles(c *fiber.Ctx) error {
 	for _, cl := range classes {
 		className[cl.ID] = cl.Name
 	}
+	var places []models.Location
+	h.DB.Select("id", "name").Where("tenant_id = ?", tenantID).Find(&places)
+	placeName := map[uint]string{}
+	for _, l := range places {
+		placeName[l.ID] = l.Name
+	}
 	response := []profileView{}
 	for _, p := range profiles {
-		response = append(response, profileView{p, extensions[p.ID], rules[p.ID], className[derefOr(p.ClassOfServiceID, 0)]})
+		response = append(response, profileView{p, extensions[p.ID], rules[p.ID], className[derefOr(p.ClassOfServiceID, 0)], placeName[derefOr(p.LocationID, 0)]})
 	}
 
 	return c.JSON(fiber.Map{"data": response})
@@ -3282,6 +3290,12 @@ func (h *Handler) readProfile(c *fiber.Ctx, p *models.ExtensionProfile) error {
 		// ClassOfService: null (or 0) leaves calls to the extension.
 		ClassOfService json.RawMessage `json:"class_of_service_id"`
 		Tags           *[]string       `json:"tags"`
+		CallerIDName   *string         `json:"outbound_caller_id_name"`
+		CallerIDNumber *string         `json:"outbound_caller_id_number"`
+		Emergency      *string         `json:"emergency_caller_id_number"`
+		AccountCode    *string         `json:"account_code"`
+		// Location: null (or 0) leaves it to the extension.
+		Location json.RawMessage `json:"location_id"`
 	}
 	bad := errors.New("That profile can't be read")
 	if json.Unmarshal(c.Body(), &in) != nil {
@@ -3298,13 +3312,16 @@ func (h *Handler) readProfile(c *fiber.Ctx, p *models.ExtensionProfile) error {
 	if p.Permissions.OldOutbound != nil || p.Permissions.OldInternational != nil {
 		return errors.New("The outbound and international switches are gone: send class_of_service_id for the calls a profile allows")
 	}
-	if len(in.ClassOfService) > 0 {
-		var id *uint
-		if json.Unmarshal(in.ClassOfService, &id) != nil {
-			return bad
-		}
-		if id != nil && *id == 0 {
+	readID := func(raw json.RawMessage) (id *uint, err error) {
+		if err = json.Unmarshal(raw, &id); id != nil && *id == 0 {
 			id = nil
+		}
+		return id, err
+	}
+	if len(in.ClassOfService) > 0 {
+		id, err := readID(in.ClassOfService)
+		if err != nil {
+			return bad
 		}
 		if msg := h.checkClassOfService(p.TenantID, id); msg != "" {
 			return errors.New(msg)
@@ -3317,6 +3334,23 @@ func (h *Handler) readProfile(c *fiber.Ctx, p *models.ExtensionProfile) error {
 			return errors.New(sentence(err))
 		}
 		p.Tags = tags
+	}
+	set(&p.OutboundCallerIDName, in.CallerIDName)
+	set(&p.OutboundCallerIDNumber, in.CallerIDNumber)
+	set(&p.EmergencyCallerIDNumber, in.Emergency)
+	set(&p.AccountCode, in.AccountCode)
+	if err := p.CleanIdentity(); err != nil {
+		return errors.New(sentence(err))
+	}
+	if len(in.Location) > 0 {
+		id, err := readID(in.Location)
+		if err != nil {
+			return bad
+		}
+		if !h.tenantRow(&models.Location{}, id, p.TenantID, false) {
+			return errors.New("That location doesn't exist")
+		}
+		p.LocationID = id
 	}
 	if p.Name = strings.TrimSpace(p.Name); p.Name == "" {
 		return errors.New("Give the profile a name")
@@ -3350,7 +3384,9 @@ func (h *Handler) DuplicateExtensionProfile(c *fiber.Ctx) error {
 	}
 	dup := models.ExtensionProfile{TenantID: tenantID, Name: profile.Name + " (copy)", Color: profile.Color,
 		Permissions: profile.Permissions, CallHandling: profile.CallHandling,
-		ClassOfServiceID: profile.ClassOfServiceID, Tags: profile.Tags}
+		ClassOfServiceID: profile.ClassOfServiceID, Tags: profile.Tags,
+		OutboundCallerIDName: profile.OutboundCallerIDName, OutboundCallerIDNumber: profile.OutboundCallerIDNumber,
+		EmergencyCallerIDNumber: profile.EmergencyCallerIDNumber, LocationID: profile.LocationID, AccountCode: profile.AccountCode}
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
 		var rules []models.CallHandlingRule
 		if err := tx.Where("profile_id = ? AND tenant_id = ?", profile.ID, tenantID).Order("priority, id").Find(&rules).Error; err != nil {

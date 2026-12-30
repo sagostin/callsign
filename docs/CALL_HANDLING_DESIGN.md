@@ -1,6 +1,6 @@
 # Call handling and extension profiles
 
-**Status, 2026-12-29:** steps 1 to 4 are built. Step 5 is next.
+**Status, 2026-12-29:** steps 1 to 4 are built, and the first half of step 5.
 
 One ordered list decides what happens to a call for an extension. A profile can hold the same list, and everything else a group of extensions shares.
 
@@ -115,7 +115,16 @@ Each is one pull request and works alone.
 - **Deleting a profile** leaves its class and tags on its extensions as their own, so no restriction is lifted.
 - **API:** `class_of_service_id` and `tags` on `/api/extension-profiles`. `permissions.outbound` and `permissions.international` are refused with a message, rather than ignored. A new profile that names no class leaves calls to the extension.
 - **Going back a version:** the older version finds no switches and allows only internal and emergency calls for extensions with a profile, until the boxes are ticked again.
-- **Later:** an account code in profiles (step 5).
+
+## Step 5, first half, as built
+
+- **A profile can set** the outbound caller ID (name and number), the location, the emergency callback number and the account code. An extension's own value comes first, then its profile's, then the tenant's. One function decides (`models.WithProfile`), and calls, emergency routes, alerts and call records all go through it.
+- **Location and emergency number go together.** An extension with a location of its own is somewhere else than its profile says, so it takes neither from the profile. Otherwise responders could be given the profile's address for a phone that isn't there. The page says to set them only if every phone with the profile is in one place.
+- **Emergency callback number, in order:** the extension's own; without a location of its own, its profile's; its location's (its own, or else its profile's); the default location's; the outbound number.
+- **Deleting a profile** leaves all of these on its extensions as their own. Deleting a location clears it from profiles too, and their extensions go back to the default one.
+- **Routing rules on the profile page:** the page lists the rules that apply by the profile's tags, or its class of service's, with their place in the table. "Add a rule" opens the same form as Routing Rules, filled in with a tag that no other profile has. The profile is given that tag when the rule is saved. The rule goes last in the table, and the form says so.
+- **API:** `outbound_caller_id_name`, `outbound_caller_id_number`, `emergency_caller_id_number`, `location_id` and `account_code` on `/api/extension-profiles`.
+- **Second half, not built:** hold music, language and ring tone; recording on demand and transcripts; voicemail; pickup groups.
 
 ## Decided
 
