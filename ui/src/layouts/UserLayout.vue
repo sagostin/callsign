@@ -104,6 +104,7 @@
            </div>
         </div>
       </header>
+      <CallBar />
       <div class="content-body">
         <router-view></router-view>
       </div>
@@ -112,12 +113,14 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth } from '../services/auth'
 import { queuesAPI, messagingAPI } from '../services/api'
 import { useModules } from '../services/modules'
 import StatusPicker from '../components/portal/StatusPicker.vue'
+import CallBar from '../components/portal/CallBar.vue'
+import { startPhone, stopPhone } from '../services/phone'
 import { unread, watchUnread, badgeText } from '../services/unread'
 import { 
   Phone, MessageSquare, Users, UsersRound, Clock, Headphones,
@@ -208,10 +211,17 @@ const loadTexting = async () => {
   } catch { hasTexting.value = false }
 }
 
-onMounted(() => {
-  loadModules()
+const toast = inject('toast')
+let left = false
+onMounted(async () => {
   loadQueues()
   loadTexting()
+  await loadModules()
+  if (!left && isModuleEnabled('softphone')) startPhone(router, toast)
+})
+onUnmounted(() => {
+  left = true
+  stopPhone()
 })
 
 const closeDropdowns = () => {

@@ -50,7 +50,7 @@ ui/
 
 ![User portal softphone](screenshots/portal-softphone.png)
 
-Layout: `UserLayout.vue` — A softphone-centric layout with a sidebar navigation and integrated WebRTC dialer.
+Layout: `UserLayout.vue` — A softphone-centric layout with a sidebar navigation and integrated WebRTC dialer. It runs the phone (`services/phone.js`), so calls ring on every page; `CallBar.vue` shows the call outside the dialer.
 
 | Route | View | Description |
 |---|---|---|

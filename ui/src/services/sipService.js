@@ -54,7 +54,11 @@ export function useSipService() {
     error: null,
     // Why the last call failed or ended early, for the dialer to show;
     // it clears it once shown.
-    callError: null
+    callError: null,
+    // The last call that stopped ringing here unanswered: { name, number }.
+    missed: null,
+    // The softphone is turned off here: connecting again won't help.
+    refused: false
   })
 
   // Current call info
@@ -66,7 +70,8 @@ export function useSipService() {
     startTime: null,
     duration: 0,
     muted: false,
-    onHold: false
+    onHold: false,
+    answering: false // Answer pressed, not connected yet
   })
 
   // The second call of an attended transfer: the person consulted while the
@@ -92,12 +97,12 @@ export function useSipService() {
 
   // SIP.js objects (not reactive — these are complex objects)
   let remoteAudio = null
-  let ringtoneAudio = null
   let userAgent = null
   let registerer = null
   let session = null
   let consultSession = null
   let durationInterval = null
+  let attempts = 0
 
   // ============================================
   // INITIALIZATION
@@ -159,20 +164,6 @@ export function useSipService() {
   function setupAudioElements() {
     if (!remoteAudio) {
       remoteAudio = new Audio()
-      remoteAudio.autoplay = true
-    }
-    if (!ringtoneAudio) {
-      ringtoneAudio = new Audio()
-      ringtoneAudio.loop = true
-    }
-  }
-
-  /**
-   * Set the remote audio element (from a <audio ref> in the component)
-   */
-  function setRemoteAudioElement(el) {
-    if (el) {
-      remoteAudio = el
       remoteAudio.autoplay = true
     }
   }
@@ -280,6 +271,7 @@ export function useSipService() {
         // Softphone turned off for this extension or tenant: say so.
         if (err.code === 'softphone_disabled' || err.code === 'module_disabled') {
           state.error = err.error
+          state.refused = true
         }
         return null
       }
@@ -350,6 +342,13 @@ export function useSipService() {
     }
   }
 
+  // drop lets go of a connection that no longer works.
+  function drop() {
+    attempts++
+    retire()
+    state.connectionState = SipState.DISCONNECTED
+  }
+
   /**
    * Connect to SIP server and register
    */
@@ -358,9 +357,12 @@ export function useSipService() {
       console.log('[SIP] Already connected')
       return true
     }
+    if (state.connectionState === SipState.CONNECTING) return false
 
     state.connectionState = SipState.CONNECTING
     state.error = null
+    // disconnect() while this is on its way calls it off.
+    const attempt = ++attempts
 
     try {
       // Fetch WebRTC config from backend if not already set
@@ -395,6 +397,8 @@ export function useSipService() {
         return false
       }
 
+      if (attempt !== attempts) return false
+
       // Build ICE server configuration
       const iceServers = []
       if (config.stunServers?.length) {
@@ -427,6 +431,9 @@ export function useSipService() {
           server: config.server
         },
         sessionDescriptionHandlerFactoryOptions: {
+          // A network that never answers (a VPN, often) would hold up every
+          // call for 5 s.
+          iceGatheringTimeout: 2000,
           peerConnectionConfiguration: {
             iceServers: iceServers.length > 0 ? iceServers : undefined
           }
@@ -454,19 +461,12 @@ export function useSipService() {
         if (state.connectionState !== SipState.CONNECTING) {
           state.connectionState = SipState.DISCONNECTED
         }
-        // Attempt reconnect after delay
-        if (error) {
-          setTimeout(() => {
-            if (state.connectionState === SipState.DISCONNECTED) {
-              console.log('[SIP] Attempting reconnect...')
-              connect()
-            }
-          }, 5000)
-        }
+        // phone.js connects again.
       }
 
       // Start the UserAgent (establishes WebSocket connection)
-      await userAgent.start()
+      await ua.start()
+      if (attempt !== attempts) return false
 
       // Register with FreeSWITCH
       const reg = new Registerer(userAgent, {
@@ -500,6 +500,7 @@ export function useSipService() {
       return true
 
     } catch (error) {
+      if (attempt !== attempts) return false
       console.error('[SIP] Connection failed:', error)
       state.connectionState = SipState.FAILED
       state.error = error.message || 'Connection failed'
@@ -511,6 +512,7 @@ export function useSipService() {
    * Disconnect from SIP server
    */
   async function disconnect() {
+    attempts++
     try {
       if (session) {
         await hangup()
@@ -648,7 +650,6 @@ export function useSipService() {
           startDurationTimer()
           attachRemoteMedia(currentSession)
           watchMedia(currentSession)
-          stopRingtone()
           break
 
         case SessionState.Terminating:
@@ -672,7 +673,6 @@ export function useSipService() {
           }
           stopDurationTimer()
           detachRemoteMedia()
-          stopRingtone()
           state.callState = CallState.TERMINATED
           session = null
           setTimeout(() => {
@@ -765,6 +765,8 @@ export function useSipService() {
       return false
     }
 
+    if (currentCall.answering) return true
+    currentCall.answering = true
     console.log('[SIP] Answering call')
 
     try {
@@ -776,6 +778,7 @@ export function useSipService() {
       return true
     } catch (error) {
       console.error('[SIP] Answer failed:', error)
+      currentCall.answering = false
       state.error = mediaError(error)
       return false
     }
@@ -794,7 +797,6 @@ export function useSipService() {
     console.log('[SIP] Rejecting call')
     try {
       session.reject()
-      stopRingtone()
       session = null
       state.callState = CallState.IDLE
       resetCallInfo()
@@ -819,7 +821,6 @@ export function useSipService() {
       // No active session — just reset state
       stopDurationTimer()
       detachRemoteMedia()
-      stopRingtone()
       state.callState = CallState.IDLE
       resetCallInfo()
       return true
@@ -855,7 +856,6 @@ export function useSipService() {
     // but force cleanup if needed
     stopDurationTimer()
     detachRemoteMedia()
-    stopRingtone()
 
     return true
   }
@@ -1220,44 +1220,25 @@ export function useSipService() {
     }
 
     session = invitation
-    state.callState = CallState.RINGING
+    resetCallInfo()
 
     currentCall.id = Date.now().toString()
     currentCall.remoteNumber = invitation.remoteIdentity?.uri?.user || 'Unknown'
     currentCall.remoteName = invitation.remoteIdentity?.displayName || ''
     currentCall.direction = 'inbound'
 
+    state.callState = CallState.RINGING // phone.js rings
+
+    invitation.delegate = {
+      onCancel: ({ request }) => {
+        // Answered on another phone, the switch says so: not missed.
+        if (/cause=200\b/.test(request.getHeader('Reason') || '')) return
+        state.missed = { name: currentCall.remoteName, number: currentCall.remoteNumber }
+      }
+    }
+
     // Listen for session state changes
     setupSessionStateListener(invitation)
-
-    // Play ringtone
-    playRingtone()
-  }
-
-  // ============================================
-  // RINGTONE
-  // ============================================
-
-  function playRingtone() {
-    if (!ringtoneAudio) return
-    try {
-      // Use a simple oscillator-based ringtone if no audio file is set
-      // Alternatively, set ringtoneAudio.src = '/sounds/ringtone.wav'
-      ringtoneAudio.src = '' // Will be silent — implement actual ringtone as needed
-      // For now, rely on browser notification API instead
-    } catch (e) {
-      // Ringtone is best-effort
-    }
-  }
-
-  function stopRingtone() {
-    if (!ringtoneAudio) return
-    try {
-      ringtoneAudio.pause()
-      ringtoneAudio.currentTime = 0
-    } catch (e) {
-      // Best-effort
-    }
   }
 
   // ============================================
@@ -1288,12 +1269,19 @@ export function useSipService() {
     currentCall.duration = 0
     currentCall.muted = false
     currentCall.onHold = false
+    currentCall.answering = false
   }
 
   function formatDuration(seconds) {
     const mins = Math.floor(seconds / 60)
     const secs = seconds % 60
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
+  }
+
+  // forget clears the signed-in person's details, for the next one.
+  function forget() {
+    Object.assign(config, { server: '', domain: '', extension: '', password: '', displayName: '', authToken: '', userId: null, extensionId: null })
+    Object.assign(state, { boundDevice: null, audioMode: AudioMode.SOFTPHONE, registeredDevices: [], error: null, callError: null, missed: null, refused: false })
   }
 
   // The SIP Call-ID of the connected call, by which the server finds it.
@@ -1344,10 +1332,10 @@ export function useSipService() {
     fetchWebRTCConfig,
     connect,
     disconnect,
+    drop,
     bindToDevice,
     unbindDevice,
     provisionWebClient,
-    setRemoteAudioElement,
     call,
     answer,
     reject,
@@ -1360,6 +1348,7 @@ export function useSipService() {
     cancelConsult,
     completeConsult,
     sipCallId,
+    forget,
     formatDuration
   }
 }
