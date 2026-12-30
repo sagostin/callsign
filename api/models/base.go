@@ -279,6 +279,9 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := MigrateLocalWebSocket(db); err != nil {
 		return err
 	}
+	if err := MigrateSeveralPhones(db); err != nil {
+		return fmt.Errorf("several phones per extension: %w", err)
+	}
 	if err := MigrateCandidateACL(db); err != nil {
 		return fmt.Errorf("SIP candidate ACL: %w", err)
 	}

@@ -212,6 +212,7 @@ func DefaultInternalProfileSettings() []SIPProfileSetting {
 		{SettingName: "inbound-codec-negotiation", SettingValue: "generous", Enabled: true},
 		{SettingName: "inbound-codec-prefs", SettingValue: "$${global_codec_prefs}", Enabled: true},
 		{SettingName: "inbound-reg-force-matching-username", SettingValue: "true", Enabled: true},
+		{SettingName: "multiple-registrations", SettingValue: "contact", Enabled: true}, // see MigrateSeveralPhones
 		{SettingName: "local-network-acl", SettingValue: "localnet.auto", Enabled: true},
 		{SettingName: "manage-presence", SettingValue: "true", Enabled: true},
 		{SettingName: "media_hold_timeout", SettingValue: "1800", Enabled: true},
@@ -290,6 +291,33 @@ func MigrateLocalWebSocket(db *gorm.DB) error {
 		return tx.Model(&SIPProfileSetting{}).
 			Where("setting_name = ? AND setting_value = ? AND enabled = ?", "ws-binding", ":5066", false).
 			Updates(map[string]interface{}{"setting_value": "127.0.0.1:5066", "enabled": true}).Error
+	})
+}
+
+// MigrateSeveralPhones lets several phones be signed in with one extension's
+// password, on profiles phones use that don't say. Without it FreeSWITCH
+// drops the one before without a word, and only the last one rings. By
+// contact, so a phone that restarts replaces itself. Runs once.
+func MigrateSeveralPhones(db *gorm.DB) error {
+	return RunOnce(db, "sip_multiple_registrations_v1", func(tx *gorm.DB) error {
+		var profiles []SIPProfile
+		if err := tx.Where("usage_type <> ?", "trunks").Find(&profiles).Error; err != nil {
+			return err
+		}
+		for _, p := range profiles {
+			var n int64
+			if err := tx.Model(&SIPProfileSetting{}).Where(&SIPProfileSetting{SIPProfileUUID: p.UUID, SettingName: "multiple-registrations"}).Count(&n).Error; err != nil {
+				return err
+			}
+			if n > 0 {
+				continue
+			}
+			add := SIPProfileSetting{SIPProfileUUID: p.UUID, SettingName: "multiple-registrations", SettingValue: "contact", Enabled: true}
+			if err := tx.Create(&add).Error; err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

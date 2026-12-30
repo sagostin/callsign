@@ -297,8 +297,13 @@ An extension represents a phone line (SIP endpoint). Each extension lives within
 | Toll Allow | Allowed call types: `domestic`, `local`, `emergency`, `international` | — |
 | Ring Strategy | `simultaneous` (all devices at once) or `sequential` (ordered) | simultaneous |
 | No-Answer Action | `voicemail`, `forward`, `hangup`, `queue` | voicemail |
-| Max Registrations | Simultaneous device registrations | 5 |
-| Max Concurrent Calls | Per-extension concurrent call limit | 5 |
+
+**Limits** (on the extension, or on its profile for all its extensions; none unless set):
+
+- **Calls at once.** At the limit the extension is busy to callers, wherever the call comes from, and what you set for a busy extension applies. It can't call out either, except to emergency numbers. Star codes keep working. A call to it counts from when it's answered. Allow 2 or more for transfers and call waiting. A limit also caps what someone can do with a leaked phone password.
+- **Phones signed in.** How many phones can be signed in with the SIP password. Any more are refused until another signs out or its sign-in runs out. The portal and apps have sign-ins of their own and don't count. A phone that restarts takes its own place back, on its second try. A sign-in limit alone doesn't stop calls made with a leaked password: change the password.
+
+After upgrading a server from before 2026-12-30, restart FreeSWITCH once. Until then only the last phone to sign in with an extension's password rings.
 
 **Call Forwarding**:
 

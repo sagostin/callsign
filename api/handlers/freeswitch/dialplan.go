@@ -278,6 +278,7 @@ func (h *FSHandler) dialplanParts(req *XMLCurlRequest) []planPart {
 		add(planPermission, 0, h.tenantOffGuard(domain))
 		add(planBlock, 0, h.outboundCallBlocks(domain))
 		add(planPermission, 0, callClassGuard(country))
+		add(planPermission, 0, models.CallLimitGuard(country))
 		add(planCallerID, 0, callerIDStep(country))
 		add(planLanguage, 0, h.languageStep(domain))
 	}

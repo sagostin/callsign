@@ -89,6 +89,9 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		Tags             []string `json:"tags"`
 		ClassOfServiceID *uint    `json:"class_of_service_id"`
 		LocationID       *uint    `json:"location_id"`
+
+		MaxCalls  json.RawMessage `json:"max_calls"`
+		MaxPhones json.RawMessage `json:"max_phones"`
 	}
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "CreateExtension: Invalid request payload", h.reqFields(c, nil))
@@ -223,6 +226,9 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		}
 	}
 
+	if err := readLimits(input.MaxCalls, input.MaxPhones, &ext.MaxCalls, &ext.MaxPhones); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": sentence(err)})
+	}
 	if err := h.freeMailboxNumber(tenantID, ext.Extension, 0); err != nil {
 		h.logError("API", "CreateExtension: old mailbox: "+err.Error(), h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't remove the mailbox a previous extension left on this number"})
@@ -351,6 +357,10 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		ClassOfServiceID *uint `json:"class_of_service_id"`
 		// Where it is, for emergency calls: 0 for the default location.
 		LocationID *uint `json:"location_id"`
+
+		// Limits: null for the profile's, 0 for none.
+		MaxCalls  json.RawMessage `json:"max_calls"`
+		MaxPhones json.RawMessage `json:"max_phones"`
 
 		// Follow me: on/off and the numbers it rings.
 		FollowMeEnabled      *bool                   `json:"follow_me_enabled"`
@@ -518,6 +528,9 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	}
 	if input.AccountCode != nil {
 		ext.AccountCode = strings.TrimSpace(*input.AccountCode)
+	}
+	if err := readLimits(input.MaxCalls, input.MaxPhones, &ext.MaxCalls, &ext.MaxPhones); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": sentence(err)})
 	}
 	if input.RingTone != nil {
 		if ext.RingTone = strings.TrimSpace(*input.RingTone); models.CheckRingTone(ext.RingTone) != nil {
@@ -3254,6 +3267,19 @@ func (h *Handler) ListExtensionProfiles(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": response})
 }
 
+// readLimits reads the limits a request has onto an extension's or profile's.
+func readLimits(calls, phones json.RawMessage, maxCalls, maxPhones **int) (err error) {
+	if len(calls) > 0 {
+		if *maxCalls, err = models.ReadExtensionLimit(calls, "calls at once"); err != nil {
+			return err
+		}
+	}
+	if len(phones) > 0 {
+		*maxPhones, err = models.ReadExtensionLimit(phones, "phones signed in")
+	}
+	return err
+}
+
 // readProfile reads a profile from the request onto p. What the request
 // leaves out keeps its value.
 func (h *Handler) readProfile(c *fiber.Ctx, p *models.ExtensionProfile) error {
@@ -3274,6 +3300,9 @@ func (h *Handler) readProfile(c *fiber.Ctx, p *models.ExtensionProfile) error {
 		RingTone    *string         `json:"ring_tone"`
 		CallGroup   *string         `json:"call_group"`
 		PickupGroup *string         `json:"pickup_group"`
+		// Limits: null for not set.
+		MaxCalls  json.RawMessage `json:"max_calls"`
+		MaxPhones json.RawMessage `json:"max_phones"`
 		// Settings by "module.key"; null leaves one to the extension.
 		Settings map[string]json.RawMessage `json:"settings"`
 	}
@@ -3328,6 +3357,9 @@ func (h *Handler) readProfile(c *fiber.Ctx, p *models.ExtensionProfile) error {
 	if err := p.CleanGroups(); err != nil {
 		return errors.New(sentence(err))
 	}
+	if err := readLimits(in.MaxCalls, in.MaxPhones, &p.MaxCalls, &p.MaxPhones); err != nil {
+		return errors.New(sentence(err))
+	}
 	if err := p.SetSettings(h.DB, in.Settings); err != nil {
 		return errors.New(sentence(err))
 	}
@@ -3376,7 +3408,8 @@ func (h *Handler) DuplicateExtensionProfile(c *fiber.Ctx) error {
 		ClassOfServiceID: profile.ClassOfServiceID, Tags: profile.Tags,
 		OutboundCallerIDName: profile.OutboundCallerIDName, OutboundCallerIDNumber: profile.OutboundCallerIDNumber,
 		EmergencyCallerIDNumber: profile.EmergencyCallerIDNumber, LocationID: profile.LocationID, AccountCode: profile.AccountCode,
-		RingTone: profile.RingTone, CallGroup: profile.CallGroup, PickupGroup: profile.PickupGroup, Settings: profile.Settings}
+		RingTone: profile.RingTone, CallGroup: profile.CallGroup, PickupGroup: profile.PickupGroup, Settings: profile.Settings,
+		MaxCalls: profile.MaxCalls, MaxPhones: profile.MaxPhones}
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
 		var rules []models.CallHandlingRule
 		if err := tx.Where("profile_id = ? AND tenant_id = ?", profile.ID, tenantID).Order("priority, id").Find(&rules).Error; err != nil {

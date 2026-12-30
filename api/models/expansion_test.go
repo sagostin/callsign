@@ -1,9 +1,13 @@
 package models
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestSafeExpansion(t *testing.T) {
 	const phones = "{presence_id=${dialed_user}@${dialed_domain}}${sofia_contact(${dialed_user}@${dialed_domain})}"
+	const limit = "${cond(${limit_usage(hash callsign_calls 1_2)} >= 3 ? hangup USER_BUSY : set callsign_ring=1)}"
 	for in, want := range map[string]string{
 		"Sales: ":              "Sales: ",
 		"costs $5 {net}":       "costs $5 {net}",
@@ -22,6 +26,9 @@ func TestSafeExpansion(t *testing.T) {
 		phones:                                 phones,
 		"/r/${strftime(%Y/%m/%d)}/${uuid}.wav": "/r/${strftime(%Y/%m/%d)}/${uuid}.wav",
 		"${sofia_contact(${create_uuid()})}":   "%{sofia_contact(%{create_uuid()})}",
+		limit:                                  limit,
+		strings.Replace(limit, "hangup USER_BUSY", "system x", 1):                              strings.Replace(strings.Replace(limit, "${cond", "%{cond", 1), "hangup USER_BUSY", "system x", 1),
+		strings.Replace(limit, "limit_usage(hash callsign_calls", "limit_usage(hash other", 1): "%{cond(%{limit_usage(hash other 1_2)} >= 3 ? hangup USER_BUSY : set callsign_ring=1)}",
 	} {
 		if got := SafeExpansion(in); got != want {
 			t.Errorf("SafeExpansion(%q) = %q, want %q", in, got, want)

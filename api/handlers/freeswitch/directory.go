@@ -448,7 +448,7 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 	}
 	if err != nil {
 		log.Warnf("Endpoints for %s@%s: %v", ext.Extension, req.Domain, err)
-	} else if inCall := models.InCallVars(h.DB, ext, req.Domain); len(endpoints) > 0 || len(inCall) > 0 {
+	} else if inCall := models.LegVars(h.DB, ext, req.Domain); len(endpoints) > 0 || len(inCall) > 0 {
 		b.WriteString(fmt.Sprintf(`                <param name="dial-string" value="%s"/>`,
 			xmlEscape(models.ExtensionDialString(ext.Extension, req.Domain, endpoints, inCall...))))
 		b.WriteString("\n")
@@ -474,9 +474,9 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 		b.WriteString("\n")
 	}
 
-	// Max registrations
-	if ext.MaxRegistrations > 0 {
-		b.WriteString(fmt.Sprintf(`                <param name="max-registrations-per-extension" value="%d"/>`, ext.MaxRegistrations))
+	// How many phones may be signed in with its password
+	if n := models.ExtensionLimit(models.WithProfile(h.DB, ext).MaxPhones); n > 0 {
+		b.WriteString(fmt.Sprintf(`                <param name="max-registrations-per-extension" value="%d"/>`, n))
 		b.WriteString("\n")
 	}
 
@@ -639,14 +639,6 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 	}
 	if ext.DirectoryExtenVisible {
 		b.WriteString(`                <variable name="directory-exten-visible" value="true"/>`)
-		b.WriteString("\n")
-	}
-
-	// Limit (max concurrent calls)
-	b.WriteString(fmt.Sprintf(`                <variable name="limit_max" value="%d"/>`, ext.LimitMax))
-	b.WriteString("\n")
-	if ext.LimitDestination != "" {
-		b.WriteString(fmt.Sprintf(`                <variable name="limit_destination" value="%s"/>`, xmlEscape(ext.LimitDestination)))
 		b.WriteString("\n")
 	}
 
@@ -931,10 +923,10 @@ func (h *FSHandler) writeTollAllow(b *strings.Builder, ext *models.Extension) {
 }
 
 // writeInCallCodes lets the calls an extension places use the tenant's
-// in-call codes (models.InCallVars). Legs that ring it get them from its
+// in-call codes (models.InCallVars) and limit on calls. Legs that ring it get them from its
 // dial string.
 func (h *FSHandler) writeInCallCodes(b *strings.Builder, ext *models.Extension, domain string) {
-	for _, v := range models.InCallVars(h.DB, ext, domain) {
+	for _, v := range append(models.InCallVars(h.DB, ext, domain), models.CallLimitVars(models.WithProfile(h.DB, ext))...) {
 		b.WriteString(fmt.Sprintf(`                <variable name="%s" value="%s"/>`, v[0], xmlEscape(v[1])))
 		b.WriteString("\n")
 	}

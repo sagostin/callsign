@@ -355,6 +355,18 @@ func main() {
 			})
 			eslManager.AddConnectHook(liveMedia.Recover)
 
+			// A phone that restarts at its extension's limit gets its place back.
+			if err := eslManager.SubscribeEvents("CUSTOM", handlers.RegisterAttempt); err != nil {
+				log.Debugf("Sign-in ESL subscribe deferred until connected: %v", err)
+			}
+			signIns := &handlers.Handler{DB: db}
+			signIns.SetESLManager(eslManager)
+			eslManager.Processor.On("CUSTOM", func(event *eventsocket.Event, _ *esl.CallSession) {
+				if event.Get("Event-Subclass") == handlers.RegisterAttempt {
+					go signIns.PhoneRefused(event.Get)
+				}
+			})
+
 			// Parked calls: the switch says who is in which slot.
 			if err := eslManager.SubscribeEvents("CUSTOM", parking.Subclass); err != nil {
 				log.Debugf("Parking ESL subscribe deferred until connected: %v", err)

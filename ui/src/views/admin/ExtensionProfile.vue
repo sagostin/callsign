@@ -150,6 +150,22 @@
       </section>
 
       <section class="card">
+        <header><h3>Limits</h3><span class="who">{{ who(limitValue(d.max_calls) !== null || limitValue(d.max_phones) !== null) }}</span></header>
+        <p class="ch-hint">For each extension by itself. 0 is no limit.</p>
+        <div class="pair">
+          <label class="field">Calls at once
+            <input v-model="d.max_calls" type="number" min="0" max="1000" class="ch-input" placeholder="Not set" :aria-invalid="!!problems.limits">
+          </label>
+          <label class="field">Phones signed in
+            <input v-model="d.max_phones" type="number" min="0" max="1000" class="ch-input" placeholder="Not set" :aria-invalid="!!problems.limits">
+          </label>
+        </div>
+        <p v-if="problems.limits" class="ch-error" role="alert">{{ problems.limits }}</p>
+        <p class="ch-hint">At its limit of calls an extension is busy to callers and can't call out. Emergency calls always go through. Allow 2 or more for transfers and call waiting.</p>
+        <p class="ch-hint">Phones count when they sign in with the extension's SIP password, and any more are refused. The portal and apps don't count.</p>
+      </section>
+
+      <section class="card">
         <header><h3>Billing</h3><span class="who">{{ who(d.account_code) }}</span></header>
         <label class="field">Account code
           <input v-model="d.account_code" class="ch-input" maxlength="40" spellcheck="false" placeholder="Not set">
@@ -208,7 +224,7 @@ import { ringToneError } from '@/utils/ringTone'
 import { EVENTS } from '@/services/callHandling'
 import { classesOfServiceAPI, extensionProfilesAPI, featureCodesAPI, locationAPI, numbersAPI, routingRulesAPI } from '@/services/api'
 import { classChoice, tagList } from './classText'
-import { PROFILE_COLOURS } from './extensionProfileText'
+import { PROFILE_COLOURS, limitOK, limitValue } from './extensionProfileText'
 import '@/components/calls/calls.css'
 
 const toast = inject('toast', null)
@@ -240,6 +256,7 @@ function editable(p) {
     outbound_caller_id_name: p.outbound_caller_id_name || '', outbound_caller_id_number: p.outbound_caller_id_number || '',
     emergency_caller_id_number: p.emergency_caller_id_number || '', account_code: p.account_code || '',
     ring_tone: p.ring_tone || '', call_group: p.call_group || '', pickup_group: p.pickup_group || '',
+    max_calls: p.max_calls ?? '', max_phones: p.max_phones ?? '',
   }
 }
 function show(p) {
@@ -290,6 +307,7 @@ const problems = computed(() => {
   return {
     ...(d.value.name?.trim() ? {} : { name: 'Give the profile a name' }),
     ...(n === '' || (Number.isInteger(n) && n >= 5 && n <= 300) ? {} : { ring: 'Use 5 to 300 seconds, or leave it empty.' }),
+    ...(limitOK(d.value.max_calls) && limitOK(d.value.max_phones) ? {} : { limits: 'Use whole numbers up to 1000, or leave them empty.' }),
     ...(ringToneError((d.value.ring_tone || '').trim()) ? { tone: ringToneError(d.value.ring_tone.trim()) } : {}),
   }
 })
@@ -307,6 +325,7 @@ function changes() {
     if (IN_HANDLING.includes(key)) put('call_handling', key, v === '' ? null : v)
     else if (IN_PERMISSIONS.includes(key)) put('permissions', key === 'codes_off' ? 'disabled_feature_codes' : key, v)
     else if (key === 'tags') out.tags = tagList(v)
+    else if (key.startsWith('max_')) out[key] = limitValue(v)
     else if (key.endsWith('_id')) out[key] = v || null
     else out[key] = key.endsWith('_number') ? phone(v) : v.trim()
   }

@@ -34,7 +34,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | POST | `/api/extensions` | Create extension |
 | GET | `/api/extensions/status` | Presence, the note its user set, signed-in softphones and phones of every extension, by ID; `?last_call=1` adds the last call |
 | GET | `/api/extensions/:ext` | Get extension details |
-| PUT | `/api/extensions/:ext` | Update extension |
+| PUT | `/api/extensions/:ext` | Update extension. `max_calls` and `max_phones` are its limits, here and when creating one: null for its profile's, 0 for none |
 | DELETE | `/api/extensions/:ext` | Delete extension |
 | GET | `/api/extensions/:ext/status` | Get extension registration status |
 | GET | `/api/extensions/:ext/call-handling` | Everything that decides the extension's calls, as one list: at each point (`any_call`, `on_phone`, `no_answer`, `offline`, `dnd`) the rows tried in order, and where each comes from |
@@ -53,7 +53,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | GET | `/api/extension-profiles` | List extension profiles |
 | POST | `/api/extension-profiles` | Create profile |
 | GET | `/api/extension-profiles/:id` | Get profile |
-| PUT | `/api/extension-profiles/:id` | Update profile; what isn't sent stays as it is. `class_of_service_id` (null: left to the extension) and `tags` decide calls out. `outbound_caller_id_name`, `outbound_caller_id_number`, `emergency_caller_id_number`, `location_id`, `account_code`, `ring_tone`, `call_group` and `pickup_group` are for extensions that have none of their own. `permissions.voicemail` (true, false or null) turns voicemail on or off for all of them. `settings` holds inherited settings by name, such as `{"voicemail.email_notify": false}`; null clears one |
+| PUT | `/api/extension-profiles/:id` | Update profile; what isn't sent stays as it is. `class_of_service_id` (null: left to the extension) and `tags` decide calls out. `outbound_caller_id_name`, `outbound_caller_id_number`, `emergency_caller_id_number`, `location_id`, `account_code`, `ring_tone`, `call_group`, `pickup_group`, `max_calls` and `max_phones` (limits; null: not set) are for extensions that have none of their own. `permissions.voicemail` (true, false or null) turns voicemail on or off for all of them. `settings` holds inherited settings by name, such as `{"voicemail.email_notify": false}`; null clears one |
 | GET | `/api/extension-profiles/:id/settings` | The inherited settings a profile can set, with its values and what applies without them |
 | POST | `/api/extension-profiles/:id/duplicate` | Copy a profile with its call handling rules |
 | DELETE | `/api/extension-profiles/:id` | Delete profile |

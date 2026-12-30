@@ -160,6 +160,24 @@
         </div>
 
         <div class="card">
+          <h3>Limits</h3>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="ext-max-calls">Calls at once</label>
+              <input id="ext-max-calls" type="number" min="0" max="1000" v-model="extension.maxCalls" class="input-field" :placeholder="limitPlaceholder(fromProfile.maxCalls)" aria-describedby="ext-max-calls-hint">
+              <span id="ext-max-calls-hint" class="help-text">At the limit it's busy to callers and can't call out. Emergency calls always go through. Allow 2 or more for transfers and call waiting.</span>
+            </div>
+            <div class="form-group">
+              <label for="ext-max-phones">Phones signed in</label>
+              <input id="ext-max-phones" type="number" min="0" max="1000" v-model="extension.maxPhones" class="input-field" :placeholder="limitPlaceholder(fromProfile.maxPhones)" aria-describedby="ext-max-phones-hint">
+              <span id="ext-max-phones-hint" class="help-text">With the SIP password. Any more are refused. The portal and apps don't count. <router-link to="/admin/signed-in">See what's signed in</router-link></span>
+            </div>
+            <p v-if="limitsWrong" class="help-text text-bad full-span" role="alert">Use whole numbers up to 1000, or leave them empty.</p>
+            <p class="help-text full-span">Leave empty for {{ currentProfile ? "its profile's limit, or type 0 for no limit" : 'no limit' }}.</p>
+          </div>
+        </div>
+
+        <div class="card">
           <h3>Billing</h3>
           <div class="form-grid">
             <div class="form-group">
@@ -473,6 +491,7 @@ import ExtensionEndpoints from '../../components/features/ExtensionEndpoints.vue
 import { classChoice, describeCalls, tagList } from './classText'
 import { profileSummary } from './extensionProfileText'
 import { ringToneError } from '@/utils/ringTone'
+import { limitOK, limitValue } from './extensionProfileText'
 import CallHandling from '@/components/calls/CallHandling.vue'
 import TryCall from '@/components/calls/TryCall.vue'
 import { extensionsAPI, extensionProfilesAPI, classesOfServiceAPI, usersAPI, numbersAPI, locationAPI, voicemailAPI, tenantSettingsAPI } from '@/services/api'
@@ -539,6 +558,8 @@ const extension = ref({
   emergencyNumber: '',
   locationId: 0,
   accountCode: '',
+  maxCalls: '',
+  maxPhones: '',
   tagsText: '',
   classOfServiceId: null,
   enabled: true,
@@ -547,6 +568,7 @@ const extension = ref({
 const { errors, validate } = useFormErrors(() => ({
   ext: !isNew.value || /^\d+$/.test(extension.value.ext) ? '' : extension.value.ext ? 'Use digits only' : 'Give it a number, such as 1000',
   email: !extension.value.email || /^\S+@\S+\.\S+$/.test(extension.value.email) ? '' : 'Enter an address such as jane@example.com',
+  limits: limitsWrong.value ? 'Use whole numbers up to 1000' : '',
 }))
 
 const classesOfService = ref([])
@@ -580,9 +602,13 @@ const fromProfile = computed(() => {
     location: locations.value.find((l) => l.id === p.location_id)?.name,
     emergency: elsewhere ? '' : p.emergency_caller_id_number,
     ringTone: p.ring_tone, callGroup: p.call_group, pickupGroup: p.pickup_group,
+    maxCalls: p.max_calls, maxPhones: p.max_phones,
     voicemail: p.permissions.voicemail ?? undefined,
   }
 })
+
+const limitPlaceholder = (n) => (n > 0 ? `From its profile: ${n}` : 'No limit')
+const limitsWrong = computed(() => [extension.value.maxCalls, extension.value.maxPhones].some((n) => !limitOK(n)))
 
 // What it may do besides calling out, when it has no profile.
 const permissionsFrom = (ext) => ({ portal: !ext.portal_disabled, monitor: !!ext.monitor_calls })
@@ -622,6 +648,7 @@ let leftOwn = {} // and the caller ID, location and account code
 function takeOver(prev) {
   const e = extension.value
   const own = { outboundName: prev.outbound_caller_id_name, outboundNumber: prev.outbound_caller_id_number, accountCode: prev.account_code }
+  for (const [k, v] of [['maxCalls', prev.max_calls], ['maxPhones', prev.max_phones]]) if (limitValue(e[k]) === null) own[k] = v
   if (!e.locationId) Object.assign(own, { emergencyNumber: prev.emergency_caller_id_number, locationId: prev.location_id })
   leftOwn = Object.fromEntries(Object.entries(own).filter(([k, v]) => v && !e[k]))
   Object.assign(e, leftOwn)
@@ -731,6 +758,8 @@ async function fetchProfiles() {
       ring_tone: p.ring_tone || '',
       call_group: p.call_group || '',
       pickup_group: p.pickup_group || '',
+      max_calls: p.max_calls ?? null,
+      max_phones: p.max_phones ?? null,
       settings: p.settings || {}
     }))
   } catch (error) {
@@ -792,6 +821,8 @@ async function fetchExtension() {
       emergencyNumber: ext.emergency_caller_id_number || '',
       locationId: ext.location_id || 0,
       accountCode: ext.account_code || '',
+      maxCalls: ext.max_calls ?? '',
+      maxPhones: ext.max_phones ?? '',
       tagsText: (ext.tags || []).join(', '),
       classOfServiceId: ext.class_of_service_id || null,
 
@@ -878,6 +909,8 @@ async function saveExtension() {
       emergency_caller_id_number: extension.value.emergencyNumber.replace(/[\s().-]/g, ''),
       location_id: extension.value.locationId,
       account_code: extension.value.accountCode,
+      max_calls: limitValue(extension.value.maxCalls),
+      max_phones: limitValue(extension.value.maxPhones),
       tags: tagList(extension.value.tagsText),
       class_of_service_id: extension.value.classOfServiceId || null,
       // A profile decides permissions; the extension's own apply without one.

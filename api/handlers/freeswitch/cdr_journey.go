@@ -38,8 +38,14 @@ func (h *FSHandler) recordCallJourney(rec *models.CallRecord, x *XMLCDRData) {
 	models.SaveCallSteps(h.DB, steps...)
 }
 
-// noLineStep is the step for a call that found no outside line free.
+// noLineStep is the step for a call that found no outside line free, or
+// whose caller was on as many calls as it may be.
 func (h *FSHandler) noLineStep(rec *models.CallRecord, x *XMLCDRData) (models.CallEvent, bool) {
+	if x.Variables.CallsFull == "true" {
+		s := models.NewCallStep(rec.TenantID, rec.UUID.String(), models.StepBlocked, "The extension was on all the calls it may have", "its limit is "+x.Variables.MaxCalls+" at once")
+		s.FromSwitch = true
+		return s, true
+	}
 	label := ""
 	if x.Variables.LinesFull == "true" {
 		label = "All outside lines were in use"

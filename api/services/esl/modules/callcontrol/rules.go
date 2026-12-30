@@ -381,5 +381,5 @@ func (s *Service) deviceDial(ctx *callContext, ext *models.Extension, kinds []st
 	if len(users) == 0 {
 		return ""
 	}
-	return models.UsersDialString(ext.Extension, ctx.domain, users, models.InCallVars(ctx.db, ext, ctx.domain))
+	return models.UsersDialString(ext.Extension, ctx.domain, users, models.LegVars(ctx.db, ext, ctx.domain))
 }
