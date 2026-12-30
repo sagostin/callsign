@@ -111,3 +111,41 @@ func TestUpdateTenantKeepsOtherSettings(t *testing.T) {
 		t.Errorf("a save without settings: %d, %v", st, stored())
 	}
 }
+
+// The system admin's tenant form: mistakes are named by their field, and a
+// plan can be taken away again.
+func TestUpdateTenantBasics(t *testing.T) {
+	db := newTestDB(t, &models.TenantProfile{}, &models.Tenant{})
+	plan := models.TenantProfile{Name: "Gold"}
+	db.Create(&plan)
+	db.Create(&models.Tenant{ID: 1, Name: "T", Domain: "Old_Name", Enabled: true, ProfileID: &plan.ID, Settings: `{"max_extensions":5}`})
+	db.Create(&models.Tenant{ID: 2, Name: "U", Domain: "u.test", Enabled: true})
+	h := &Handler{DB: db}
+	app := tenantApp(1)
+	app.Put("/tenants/:id", h.UpdateTenant)
+	app.Post("/tenants", h.CreateTenant)
+	for body, field := range map[string]string{
+		`{"name":" "}`:         "name",
+		`{"domain":""}`:        "domain",
+		`{"domain":"u.test"}`:  "domain",
+		`{"domain":"no dots"}`: "domain",
+		`{"profile_id":99}`:    "profile_id",
+	} {
+		st, raw := doJSON(t, app, "PUT", "/tenants/1", body)
+		if st != 400 || !strings.Contains(string(raw), `"field":"`+field+`"`) {
+			t.Errorf("%s: %d %s", body, st, raw)
+		}
+	}
+	if st, raw := doJSON(t, app, "POST", "/tenants", `{"name":"V","domain":"u.test"}`); st != 400 {
+		t.Errorf("create with a used domain: %d %s", st, raw)
+	}
+	// A domain from before the rule stays, and the plan goes.
+	if st, raw := doJSON(t, app, "PUT", "/tenants/1", `{"name":" New ","domain":"Old_Name","description":"d","profile_id":null}`); st != 200 {
+		t.Fatalf("save: %d %s", st, raw)
+	}
+	var tn models.Tenant
+	db.First(&tn, 1)
+	if tn.Name != "New" || tn.Domain != "Old_Name" || tn.Description != "d" || tn.ProfileID != nil || !strings.Contains(tn.Settings, "max_extensions") {
+		t.Fatalf("stored %q %q %q plan %v %s", tn.Name, tn.Domain, tn.Description, tn.ProfileID, tn.Settings)
+	}
+}

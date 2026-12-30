@@ -26,6 +26,11 @@
 | Email server settings from `configure.sh` | Never used: the server read other names, and Docker Compose didn't pass them on. Both work now |
 | Tenant Settings → General | Four time zones to choose from, a domain a tenant admin could type over but not save, and blanks to save if loading failed |
 | Tenant Settings → Portal domain, Operator extension, White Label | Saved, but nothing reads them. Gone from the page |
+| Tenants → a tenant, Admin Email | Never saved. Gone |
+| Tenants → a tenant, Portal domain, Internal URLs, Operator extension, Fallback caller ID, Branding | Saved under names nothing reads, or made up. Gone; the working fallback caller ID is in Tenant Settings |
+| Tenants → a tenant, Time zone | Five US zones, and any save could put Los Angeles in place of the tenant's own. Now only in Tenant Settings, with every zone |
+| Tenants → a tenant, Service Profile | A plan couldn't be taken away again |
+| Tenants → a tenant, "Suspended" | Said the tenant can't make calls. It stops sign-in to its pages and calls to its numbers, but its phones still register and call out. The form now says so |
 | "Gateway" | Now "trunk" wherever it means one. API and database names are unchanged. "SMS gateway" stays |
 
 ## What is left, by priority
@@ -51,6 +56,7 @@ The newer forms share `FormPage`, `FormSection` and `FormField`: linked labels, 
 2. ✔ Trunk, Device, Device Profile, Fax Box
 3. ✔ SIP Profile, Feature Code, Speed Dial, Paging (its phones are picked from a list, or given as ranges)
 4. ✔ Tenant Settings, Global Settings. Each section has its own address, and General and Email server each have their own Save
+5. ✔ A tenant's form under System → Tenants, on the same layout
 
 Also:
 
@@ -72,6 +78,7 @@ Also:
 
 ### 5. Smaller things
 
+- Suspending a tenant doesn't stop its phones: they still register and call out.
 - Device → Edit shows an empty model when the saved one isn't in the list.
 - System → Device Templates lists variables in an older form than templates use.
 - The list of Classes of Service says "Every call" for a class with nothing chosen, which reads as a mistake when it is named "Internal only".
