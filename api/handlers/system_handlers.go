@@ -761,6 +761,13 @@ func (h *Handler) CreateGateway(c *fiber.Ctx) error {
 	tenantID := middleware.GetScopedTenantID(c)
 	if tenantID > 0 {
 		gateway.TenantID = &tenantID
+	} else if gateway.TenantID != nil {
+		// The provider can add one that carries a single tenant's calls.
+		if *gateway.TenantID == 0 {
+			gateway.TenantID = nil
+		} else if h.DB.Select("id").First(&models.Tenant{}, *gateway.TenantID).Error != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "That tenant doesn't exist"})
+		}
 	}
 
 	if err := checkInboundFrom(&gateway); err != nil {

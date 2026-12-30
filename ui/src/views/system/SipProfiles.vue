@@ -743,8 +743,8 @@ async function deleteProfile(profile) {
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
-.header-actions { display: flex; gap: 8px; }
+.view-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
+.header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .section-header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
 .section-header h3 { font-size: 14px; font-weight: 600; margin: 0; }
 

@@ -1,4 +1,4 @@
-// Shared by the Toggles modal and the Call Flow page (same /call-flows record).
+// The call flow form: what a new one starts with, and what is checked.
 import { defaultDestType } from '@/services/modules'
 
 export const defaultCallFlowStates = () => [

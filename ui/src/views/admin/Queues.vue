@@ -2,15 +2,12 @@
   <div class="queues-page">
     <div class="view-header">
       <div class="header-content">
-        <h2>Queues & Groups</h2>
-        <p class="text-muted text-sm">Manage call queues and ring groups for agent distribution.</p>
+        <h2>Queues</h2>
+        <p class="text-muted text-sm">Callers wait in line here until an agent is free. To ring several phones at once without a line, use a <router-link to="/admin/ring-groups">ring group</router-link>.</p>
       </div>
       <div class="header-actions">
-        <button class="btn-secondary" @click="$router.push('/admin/queues/new')">
+        <button class="btn-primary" @click="$router.push('/admin/queues/new')">
           <PlusIcon class="btn-icon" /> New Queue
-        </button>
-        <button class="btn-primary" @click="$router.push('/admin/ring-groups/new')">
-          <UsersIcon class="btn-icon" /> New Ring Group
         </button>
       </div>
     </div>
@@ -20,10 +17,6 @@
       <div class="stat-card">
         <div class="stat-value">{{ queues.length }}</div>
         <div class="stat-label">Call Queues</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-value">{{ groups.length }}</div>
-        <div class="stat-label">Ring Groups</div>
       </div>
       <div class="stat-card highlight">
         <div class="stat-value">{{ totalAgents }}</div>
@@ -35,18 +28,8 @@
       </div>
     </div>
 
-    <!-- Tabs -->
-    <div class="tabs">
-      <button class="tab" :class="{ active: activeTab === 'queues' }" @click="activeTab = 'queues'">
-        <PhoneIncomingIcon class="tab-icon" /> Call Queues
-      </button>
-      <button class="tab" :class="{ active: activeTab === 'groups' }" @click="activeTab = 'groups'">
-        <UsersIcon class="tab-icon" /> Ring Groups
-      </button>
-    </div>
-
-    <!-- Queues Tab -->
-    <div class="tab-content" v-if="activeTab === 'queues'">
+    <p v-if="!isLoading && !queues.length" class="empty">No queues yet.</p>
+    <div v-else class="queue-list">
       <div class="queue-grid">
         <div v-for="queue in queues" :key="queue.id" class="queue-card" :class="{ 'has-waiting': queue.waiting > 0 }">
           <div class="queue-header">
@@ -73,7 +56,7 @@
           <div class="queue-footer">
             <span class="strategy-badge">{{ queueStrategyLabel(queue.strategy) }}</span>
             <div class="queue-actions">
-              <button class="btn-icon-sm" @click="$router.push(`/admin/queues/${queue.id}`)" title="Edit">
+              <button class="btn-icon-sm" @click="$router.push(`/admin/queues/${queue.id}`)" :title="`Edit ${queue.name}`">
                 <EditIcon />
               </button>
               <button class="btn-icon-sm" title="Open on the wallboard" @click="$router.push(`/admin/queues/wallboard?queue=${queue.id}`)">
@@ -85,43 +68,6 @@
       </div>
     </div>
 
-    <!-- Ring Groups Tab -->
-    <div class="tab-content" v-if="activeTab === 'groups'">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Extension</th>
-            <th>Strategy</th>
-            <th>Members</th>
-            <th>Status</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="group in groups" :key="group.id" :class="{ 'protected-row': group.protected }">
-            <td class="name-cell">
-              <strong>{{ group.name }}</strong>
-              <span v-if="group.protected" class="protected-badge">System</span>
-            </td>
-            <td class="mono">{{ group.extension }}</td>
-            <td><span class="strategy-pill">{{ ringStrategyLabel(group.strategy) }}</span></td>
-            <td>
-              <span class="member-count">{{ group.members }} members</span>
-            </td>
-            <td>
-              <span class="status-dot" :class="group.enabled ? 'active' : 'inactive'"></span>
-              {{ group.enabled ? 'Active' : 'Inactive' }}
-            </td>
-            <td class="actions-cell">
-              <button class="btn-link" @click="$router.push(`/admin/ring-groups/${group.id}`)">Edit</button>
-              <button class="btn-link danger" @click="deleteGroup(group)" :disabled="group.protected">Delete</button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
   </div>
 </template>
 
@@ -129,25 +75,18 @@
 import { ref, computed, onMounted, inject } from 'vue'
 import { 
   Plus as PlusIcon, 
-  Users as UsersIcon, 
-  PhoneIncoming as PhoneIncomingIcon,
   Edit as EditIcon,
   BarChart2 as BarChartIcon
 } from 'lucide-vue-next'
-import { queuesAPI, ringGroupsAPI, liveAPI } from '@/services/api'
-import { usedByText } from '@/services/destinations'
+import { queuesAPI, liveAPI } from '@/services/api'
 
 const toast = inject('toast')
 
 const isLoading = ref(false)
-const activeTab = ref('queues')
 
 const queues = ref([])
-const groups = ref([])
 
-onMounted(async () => {
-  await Promise.all([fetchQueues(), fetchRingGroups()])
-})
+onMounted(fetchQueues)
 
 async function fetchQueues() {
   isLoading.value = true
@@ -177,24 +116,6 @@ async function fetchQueues() {
   }
 }
 
-async function fetchRingGroups() {
-  try {
-    const response = await ringGroupsAPI.list()
-    groups.value = (response.data || []).map(g => ({
-      id: g.id,
-      name: g.name,
-      extension: g.extension,
-      strategy: g.strategy || 'simultaneous',
-      members: g.destinations?.length || 0,
-      enabled: g.enabled,
-      protected: g.is_system
-    }))
-  } catch (error) {
-    toast?.error(error.message, 'Failed to load ring groups')
-    groups.value = []
-  }
-}
-
 function formatWaitTime(seconds) {
   if (!seconds) return '0:00'
   const mins = Math.floor(seconds / 60)
@@ -217,24 +138,6 @@ const queueStrategyLabel = (s) => ({
   'ring-progressively': 'Ring Progressively', random: 'Random'
 }[s] || s)
 
-const ringStrategyLabel = (s) => ({
-  simultaneous: 'Ring All', sequence: 'Sequential', enterprise: 'Enterprise',
-  rollover: 'Rollover', 'round-robin': 'Round Robin', random: 'Random'
-}[s] || s)
-
-const deleteGroup = async (group) => {
-  if (group.protected) return
-  const usage = await usedByText('ring_group', group.extension || group.id)
-  if (confirm(`Delete ring group "${group.name}"?${usage ? `\n\n${usage}` : ''}`)) {
-    try {
-      await ringGroupsAPI.delete(group.id)
-      toast?.success(`Ring group "${group.name}" deleted`)
-      await fetchRingGroups()
-    } catch (error) {
-      toast?.error(error.message, 'Failed to delete ring group')
-    }
-  }
-}
 </script>
 
 <style scoped>
@@ -280,32 +183,7 @@ const deleteGroup = async (group) => {
 .stat-value { font-size: 28px; font-weight: 700; color: var(--text-primary); }
 .stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
 
-/* Tabs */
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-color); margin-bottom: 0; }
-.tab {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 16px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-bottom: none;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-muted);
-  border-radius: 6px 6px 0 0;
-}
-.tab.active { background: white; border-color: var(--border-color); color: var(--primary-color); margin-bottom: -1px; }
-.tab-icon { width: 14px; height: 14px; }
-
-.tab-content {
-  background: white;
-  border: 1px solid var(--border-color);
-  border-top: none;
-  padding: 20px;
-  border-radius: 0 0 8px 8px;
-}
+.empty { padding: 40px 16px; margin: 0; text-align: center; color: var(--text-muted); background: white; border: 1px dashed var(--border-color); border-radius: 8px; }
 
 /* Queue Grid */
 .queue-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
@@ -381,64 +259,9 @@ const deleteGroup = async (group) => {
 .btn-icon-sm:hover { color: var(--primary-color); border-color: var(--primary-color); }
 .btn-icon-sm svg { width: 14px; height: 14px; }
 
-/* Data Table */
-.data-table {
-  width: 100%;
-  border-collapse: collapse;
+@media (max-width: 640px) {
+  .view-header { flex-wrap: wrap; gap: 12px; }
+  .stats-row { flex-wrap: wrap; }
+  .stat-card { flex: 1 1 90px; }
 }
-.data-table th {
-  text-align: left;
-  padding: 10px 12px;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  border-bottom: 1px solid var(--border-color);
-}
-.data-table td {
-  padding: 12px;
-  border-bottom: 1px solid var(--border-color);
-  font-size: 13px;
-}
-.data-table tr:hover { background: #f8fafc; }
-.protected-row { opacity: 0.7; }
-
-.name-cell { display: flex; align-items: center; gap: 8px; }
-.protected-badge { font-size: 9px; background: #f1f5f9; color: #64748b; padding: 2px 6px; border-radius: 3px; }
-.mono { font-family: monospace; }
-.strategy-pill { font-size: 11px; background: #f1f5f9; padding: 3px 8px; border-radius: 4px; }
-.member-count { font-size: 12px; color: var(--text-muted); }
-.status-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
-.status-dot.active { background: #22c55e; }
-.status-dot.inactive { background: #94a3b8; }
-
-.actions-cell { display: flex; gap: 8px; }
-.btn-link {
-  background: none;
-  border: none;
-  color: var(--primary-color);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.btn-link.danger { color: #ef4444; }
-.btn-link:disabled { color: #cbd5e1; cursor: not-allowed; }
-
-/* Modal */
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 100; display: flex; align-items: center; justify-content: center; }
-.modal-card { background: white; border-radius: 12px; width: 90%; max-width: 500px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { margin: 0; font-size: 16px; }
-.close-btn { width: 28px; height: 28px; border: none; background: #f1f5f9; border-radius: 6px; font-size: 18px; cursor: pointer; }
-.modal-body { padding: 20px; }
-.modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
-
-.form-group { margin-bottom: 16px; }
-.form-group label { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); margin-bottom: 6px; }
-.form-row { display: flex; gap: 12px; }
-.form-row .form-group { flex: 1; }
-.input-field { width: 100%; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px; box-sizing: border-box; }
-.input-field:focus { border-color: var(--primary-color); outline: none; }
-.help-text { font-size: 10px; color: var(--text-muted); margin-top: 4px; }
-.checkbox-label { display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer; text-transform: none !important; }
 </style>

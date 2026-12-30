@@ -364,11 +364,11 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
 
 **The same thing is managed in several places:**
 - Inbound DIDs: 4 screens.
-- Day/night: Toggles, Call Flows and Time Conditions.
+- Day/night: ✔ Toggles is now part of Call Flows (2026-12-29). Time Conditions remain a page of their own.
 - Holidays: 3 lists.
 - Voicemail settings: 4 places, and the PIN appears twice on ExtensionDetail.
 - Tenant core settings: `TenantForm` (system) and `TenantSettings` (tenant).
-- Star codes: defined in Feature Codes, Hospitality, Toggles and Call Flows, with no conflict check.
+- Star codes: defined in Feature Codes, Hospitality and Call Flows, with no conflict check.
 
 **Feature codes UI** (`FeatureCodes.vue`):
 - `action_data` is only shown for 5 actions, so `*97` and `*98` both read "Voicemail", and the difference can't be seen or edited.
@@ -383,7 +383,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
 **Nav hygiene:**
 - Orphaned views: FeatureCodeForm, SpeedDialForm, admin `Users` (so tenant admins have no Users page), 8 System* views, ConferenceProfiles and Phrases.
 - ✔ Fixed 2026-12-28: Sidebar.vue held a dead user menu with fake badges "3"/"5". It is gone; the portal menu now shows the real unread texts and voicemails.
-- Confusing names: Toggles / Call Flows / Time Conditions / Schedules; Messaging / Messaging Numbers / Chat; Bridges / Trunks; "DIDs & Routing" also holds outbound routes.
+- Confusing names: Call Flows / Time Conditions / Schedules; Messaging / Messaging Numbers / Chat; Bridges / Trunks; "DIDs & Routing" also holds outbound routes.
 
 ### 6.2 Improvements, ranked
 
@@ -393,7 +393,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
 4. **Feature-code form rendered from the function schema** (2.3): pick a function ("Check voicemail"), and its options appear as controls. Also show conflicts live, keep a "differs from default" badge with reset, and confirm before removing.
 5. **Tenant wizard + Overview setup checklist** (section 4), with "create and continue" between steps.
 6. **One "Numbers" screen** for DIDs: a friendly destination mode, with "advanced dialplan" behind a toggle (system admin only, validated by `dialplan_guard.go`).
-7. **One "Business hours & overrides" area** that merges Time Conditions, Schedules, Holidays, Toggles and Call Flows, with a single holiday list and a "what happens right now / at time X" preview.
+7. **One "Business hours & overrides" area** that merges Time Conditions, Schedules, Holidays and Call Flows, with a single holiday list and a "what happens right now / at time X" preview.
 8. **"Used by" panels and delete protection** on extensions, ring groups, queues, IVRs, recordings, MOH and time conditions.
 9. **IVR table mode** (digit → destination, timeout, invalid, max failures) beside the canvas; remove the duplicate property panel.
 10. **ExtensionDetail:**

@@ -9,6 +9,13 @@ import AdminLogin from './views/auth/AdminLogin.vue'
 import { getTenantId, setTenant, tenantFromPath, isTenantAdminPath, scopedAdminPath } from './services/tenantContext'
 import { loadModules } from './services/modules'
 
+// An old tenant address of a page that is the provider's: system admins go
+// to the System page, others to a page of the tenant's.
+const providerPage = (systemPath, tenantPage) => (to) => {
+  const role = JSON.parse(localStorage.getItem('user') || 'null')?.role
+  return role === 'system_admin' ? systemPath : to.path.replace(/\/admin\/.*$/, `/admin/${tenantPage}`).replace(/\/$/, '')
+}
+
 const routes = [
   // Auth Routes
   { path: '/login', component: Login, name: 'Login' },
@@ -67,7 +74,8 @@ const routes = [
 
       { path: 'chat', component: () => import('./views/admin/Chat.vue'), name: 'Chat' },
 
-      { path: 'toggles', component: () => import('./views/admin/Toggles.vue'), name: 'Toggles' },
+      // Its flows are switched on the Call Flows page
+      { path: 'toggles', redirect: (to) => ({ path: to.path.replace(/toggles$/, 'call-flows'), query: { view: 'switches' } }) },
 
       { path: 'cdr', component: () => import('./views/admin/CDR.vue'), name: 'CDR' },
 
@@ -99,10 +107,9 @@ const routes = [
 
       { path: 'bridges', component: () => import('./views/admin/Bridges.vue'), name: 'Bridges' },
 
-      { path: 'trunks', component: () => import('./views/admin/Gateways.vue'), name: 'Trunks', meta: { systemAdminOnly: true } },
-      { path: 'trunks/new', component: () => import('./views/admin/GatewayForm.vue'), name: 'TrunkFormNew', meta: { systemAdminOnly: true } },
-      { path: 'trunks/:id', component: () => import('./views/admin/GatewayForm.vue'), name: 'TrunkFormEdit', meta: { systemAdminOnly: true } },
-      { path: 'gateways', redirect: '/admin/trunks' }, // legacy redirect
+      // The provider's trunks are under System; a tenant has its own ones
+      { path: 'trunks/:id?', redirect: providerPage('/system/trunks', 'own-trunks') },
+      { path: 'gateways', redirect: providerPage('/system/trunks', 'own-trunks') },
 
       { path: 'call-block', component: () => import('./views/admin/CallBlock.vue'), name: 'CallBlock' },
 
@@ -150,7 +157,7 @@ const routes = [
       { path: 'reports', component: () => import('./views/admin/Reports.vue'), name: 'Reports' },
       { path: 'audit-log', component: () => import('./views/admin/AuditLog.vue'), name: 'AuditLog' },
       { path: 'settings', component: () => import('./views/admin/TenantSettings.vue'), name: 'TenantSettings' },
-      { path: 'sip-profiles', component: () => import('./views/admin/SipProfiles.vue'), name: 'TenantSipProfiles', meta: { systemAdminOnly: true } },
+      { path: 'sip-profiles', redirect: providerPage('/system/sip-profiles', '') },
 
       { path: 'time-conditions', component: () => import('./views/admin/TimeConditions.vue'), name: 'TimeConditions' },
       { path: 'time-conditions/new', component: () => import('./views/admin/TimeConditionForm.vue'), name: 'TimeConditionFormNew' },
@@ -317,11 +324,6 @@ router.beforeEach((to, from, next) => {
 
   // Check role permissions for admin/system routes
   if (to.path.startsWith('/system') && user?.role !== 'system_admin') {
-    return next(user?.role === 'tenant_admin' ? tenantAdminHome(user) : '/dialer')
-  }
-
-  // Trunks and SIP profiles are shared by every tenant
-  if (to.meta.systemAdminOnly && user?.role !== 'system_admin') {
     return next(user?.role === 'tenant_admin' ? tenantAdminHome(user) : '/dialer')
   }
 

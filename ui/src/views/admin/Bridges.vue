@@ -53,7 +53,7 @@
           <div class="form-group">
             <label for="br-address">SIP address</label>
             <input id="br-address" v-model="form.address" class="input-field" placeholder="door@sip.example.com:5060">
-            <span class="help-text">If the other side asks for a sign-in, <template v-if="canEdit">add it as a <router-link to="/admin/trunks">trunk</router-link> instead</template><template v-else>it needs a trunk: ask your provider</template>.</span>
+            <span class="help-text">If the other side asks for a sign-in, <template v-if="canEdit">add it as a <router-link to="/system/trunks">trunk</router-link> instead</template><template v-else>it needs a trunk: ask your provider</template>.</span>
           </div>
           <div class="form-group">
             <label for="br-backup">Backup address</label>

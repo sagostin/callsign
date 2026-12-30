@@ -32,7 +32,7 @@
     <div class="toolbar">
       <div class="search-box">
         <SearchIcon class="search-icon" />
-        <input v-model="searchQuery" placeholder="Search ring groups..." class="search-input" />
+        <input v-model="searchQuery" aria-label="Search ring groups" placeholder="Search ring groups..." class="search-input" />
       </div>
     </div>
 

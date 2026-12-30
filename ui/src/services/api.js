@@ -457,18 +457,6 @@ export const holidaysAPI = {
 }
 
 // =====================
-// Toggles (Call Flows) API
-// =====================
-export const togglesAPI = {
-    list: () => api.get('/call-flows'),
-    get: (id) => api.get(`/call-flows/${id}`),
-    create: (data) => api.post('/call-flows', data),
-    update: (id, data) => api.put(`/call-flows/${id}`, data),
-    delete: (id) => api.delete(`/call-flows/${id}`),
-    toggle: (id) => api.post(`/call-flows/${id}/toggle`),
-}
-
-// =====================
 // Dial Code Check Utility
 // =====================
 export const checkDialCode = (code, type, excludeId = 0) =>
