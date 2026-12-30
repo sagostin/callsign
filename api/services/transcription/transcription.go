@@ -61,20 +61,20 @@ type Availability struct {
 	Destination string `json:"destination,omitempty"`
 }
 
-// VoicemailAvailability reports what the tenant's voicemail can do.
-func VoicemailAvailability(db *gorm.DB, tenantID uint) Availability {
+// VoicemailAvailability reports what a mailbox's messages can do.
+func VoicemailAvailability(db *gorm.DB, tenantID, boxID uint) Availability {
 	if !models.ModuleEnabled(db, tenantID, models.ModuleTranscription) {
 		return Availability{Mode: models.TranscribeOff, Reason: ErrModuleOff.Error()}
 	}
-	set := models.TranscriptionSettingsFor(db, tenantID)
-	if set.VoicemailMode == models.TranscribeOff {
-		return Availability{Mode: set.VoicemailMode, Reason: ErrModeOff.Error()}
+	mode := models.VoicemailTranscribeMode(db, tenantID, boxID)
+	if mode == models.TranscribeOff {
+		return Availability{Mode: mode, Reason: ErrModeOff.Error()}
 	}
 	p, err := SpeechProfileFor(db, tenantID)
 	if err != nil {
-		return Availability{Mode: set.VoicemailMode, Reason: err.Error()}
+		return Availability{Mode: mode, Reason: err.Error()}
 	}
-	return Availability{Available: true, Mode: set.VoicemailMode, Provider: p.Name, Destination: speech.Host(p)}
+	return Availability{Available: true, Mode: mode, Provider: p.Name, Destination: speech.Host(p)}
 }
 
 // RecordingAvailability reports what the tenant's call recordings can do.

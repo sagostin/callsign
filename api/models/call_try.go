@@ -139,8 +139,10 @@ func (t *trier) cannot(when RuleEvent, s *HandlingStep) string {
 		if !ModuleEnabled(t.db, t.ext.TenantID, ModuleVoicemail) {
 			return "voicemail is turned off for this tenant"
 		}
-		if (s.To == "" || s.To == t.ext.Extension) && !t.ext.VoicemailEnabled {
-			return "this extension's voicemail is off"
+		if s.To == "" || s.To == t.ext.Extension {
+			if on, _ := VoicemailOn(t.db, t.ext); !on {
+				return "this extension's voicemail is off"
+			}
 		}
 	}
 	return ""

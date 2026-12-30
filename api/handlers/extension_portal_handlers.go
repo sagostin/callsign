@@ -141,6 +141,7 @@ func (h *Handler) GetExtensionSettings(c *fiber.Ctx) error {
 	}
 
 	perms := models.EffectivePermissionsOf(h.DB, ext)
+	voicemail, _ := models.VoicemailOn(h.DB, ext)
 	return c.JSON(fiber.Map{
 		"extension": map[string]interface{}{
 			"id":        ext.ID,
@@ -162,7 +163,7 @@ func (h *Handler) GetExtensionSettings(c *fiber.Ctx) error {
 			"forward_busy_dest":         models.EffectiveForward(h.DB, ext, models.RuleOnPhone),
 			"forward_no_answer_enabled": models.EffectiveForward(h.DB, ext, models.RuleNoAnswer) != "",
 			"forward_no_answer_dest":    models.EffectiveForward(h.DB, ext, models.RuleNoAnswer),
-			"voicemail_enabled":         ext.VoicemailEnabled,
+			"voicemail_enabled":         voicemail,
 			"voicemail_mail_to":         ext.VoicemailMailTo,
 			"follow_me_enabled":         ext.FollowMeEnabled,
 			"follow_me_destinations":    ext.FollowMeList(),
@@ -252,8 +253,8 @@ func (h *Handler) UpdateExtensionSettings(c *fiber.Ctx) error {
 	}
 	setForward(h.DB, ext, models.RuleOnPhone, req.ForwardBusyEnabled, req.ForwardBusyDestination)
 	setForward(h.DB, ext, models.RuleNoAnswer, req.ForwardNoAnswerEnabled, req.ForwardNoAnswerDest)
-	if req.VoicemailEnabled != nil {
-		ext.VoicemailEnabled = *req.VoicemailEnabled
+	if err := h.setVoicemail(ext, req.VoicemailEnabled); err != nil {
+		return settingError(c, err)
 	}
 	if req.VoicemailMailTo != nil {
 		ext.VoicemailMailTo = *req.VoicemailMailTo

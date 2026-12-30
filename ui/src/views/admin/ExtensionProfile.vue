@@ -45,6 +45,16 @@
       </section>
 
       <section class="card">
+        <header><h3>Audio</h3></header>
+        <InheritedSettings hide-groups scope="extension_profile" :settings="pick('call_handling.hold_music', 'call_handling.language')" :busy="settings.busy.value" @set="settings.set" />
+        <label class="field narrow">Ring tone name
+          <input v-model="own.ring_tone" class="ch-input" maxlength="40" spellcheck="false" placeholder="Not set" :aria-invalid="!!toneError" @change="saveTone">
+        </label>
+        <p v-if="toneError" class="ch-error" role="alert">{{ toneError }}</p>
+        <p class="ch-hint">Phones that have a ring set up for this name play it for calls to the extension itself. A ring tone from the number or ring group comes first. {{ who(profile.ring_tone) }}.</p>
+      </section>
+
+      <section class="card">
         <header><h3>Recording</h3><span class="who">{{ typeof perms.recording === 'boolean' ? 'Set here' : 'Left to the extension' }}</span></header>
         <label class="field">Record these extensions' calls
           <select class="ch-input" :value="String(perms.recording ?? null)" @change="save({ permissions: { recording: JSON.parse($event.target.value) } })">
@@ -53,6 +63,24 @@
             <option value="false">Never</option>
           </select>
         </label>
+        <template v-if="recordCodes.length">
+          <label class="ch-check"><input type="checkbox" :checked="recordCodes.some((f) => !codesOff.includes(f.id))" @change="setRecordCodes($event.target.checked)"> <span>Record a call themselves by dialling <code>{{ recordCodes.map((f) => f.code).join(', ') }}</code> during it</span></label>
+          <p class="ch-hint under">The same switch as this code under Features.</p>
+        </template>
+        <InheritedSettings v-if="transcripts.length" hide-groups scope="extension_profile" :settings="transcripts" :busy="settings.busy.value" @set="settings.set" />
+      </section>
+
+      <section class="card">
+        <header><h3>Voicemail</h3><span class="who">{{ typeof perms.voicemail === 'boolean' ? 'Set here' : 'Left to the extension' }}</span></header>
+        <label class="field">Voicemail
+          <select class="ch-input" :value="String(perms.voicemail ?? null)" @change="save({ permissions: { voicemail: JSON.parse($event.target.value) } })">
+            <option value="null">Up to each extension</option>
+            <option value="true">Always on</option>
+            <option value="false">Always off</option>
+          </select>
+        </label>
+        <p v-if="perms.voicemail === false" class="ch-hint">Calls nobody answers aren't sent to these extensions' own mailboxes. Messages already there are kept.</p>
+        <InheritedSettings hide-groups scope="extension_profile" :settings="mailbox" :busy="settings.busy.value" @set="settings.set" />
       </section>
 
       <section class="card">
@@ -131,6 +159,16 @@
         <header><h3>Features</h3><span class="who">Set here</span></header>
         <label class="ch-check"><input type="checkbox" :checked="!!perms.portal" @change="allow('portal', $event)"> Sign in to the user portal</label>
         <label class="ch-check"><input type="checkbox" :checked="!!perms.monitor" @change="allow('monitor', $event)"> Listen to, whisper on and barge into other extensions' calls</label>
+        <h4>Call pickup</h4>
+        <div class="pair">
+          <label class="field">Pickup groups they are in
+            <input v-model="own.call_group" class="ch-input" spellcheck="false" placeholder="Not set" @change="saveOwn('call_group')">
+          </label>
+          <label class="field">Groups they pick up from
+            <input v-model="own.pickup_group" class="ch-input" spellcheck="false" :placeholder="own.call_group ? 'The same groups' : 'Not set'" @change="saveOwn('pickup_group')">
+          </label>
+        </div>
+        <p class="ch-hint">Separated by commas. Members can answer each other's ringing calls. An extension with groups of its own uses those instead.</p>
         <div class="codes-head">
           <h4>Star codes they may dial</h4>
           <span v-if="featureCodes.length">
@@ -156,8 +194,11 @@ import { computed, inject, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowLeft, Check } from 'lucide-vue-next'
 import CallHandling from '@/components/calls/CallHandling.vue'
+import InheritedSettings from '@/components/settings/InheritedSettings.vue'
 import RuleForm from '@/components/routing/RuleForm.vue'
 import { NO_CHOICES, choicesFrom, matchText, problemText, thenText } from '@/components/routing/ruleText'
+import { useInheritedSettings } from '@/composables/useInheritedSettings'
+import { ringToneError } from '@/utils/ringTone'
 import { EVENTS } from '@/services/callHandling'
 import { classesOfServiceAPI, extensionProfilesAPI, featureCodesAPI, locationAPI, numbersAPI, routingRulesAPI } from '@/services/api'
 import { classChoice, tagList } from './classText'
@@ -194,7 +235,9 @@ function show(p) {
   own.value = {
     outbound_caller_id_name: p.outbound_caller_id_name, outbound_caller_id_number: p.outbound_caller_id_number,
     emergency_caller_id_number: p.emergency_caller_id_number, location_id: p.location_id || 0, account_code: p.account_code,
+    ring_tone: p.ring_tone, call_group: p.call_group, pickup_group: p.pickup_group,
   }
+  toneError.value = ''
 }
 const who = (set) => (set ? 'Set here, unless the extension has its own' : 'Left to the extension')
 const placeText = (l) => [l.name, [l.address1, l.city].filter(Boolean).join(', ')].filter(Boolean).join(' – ')
@@ -209,6 +252,7 @@ onMounted(async () => {
     return
   }
   loadRules()
+  settings.refresh()
   const [nums, locs] = await Promise.allSettled([numbersAPI.list(), locationAPI.list()])
   if (nums.status === 'fulfilled') numbers.value = (nums.value.data?.data || nums.value.data || []).filter((n) => n.destination_number)
   if (locs.status === 'fulfilled') locations.value = locs.value.data || []
@@ -241,6 +285,26 @@ function save(change, ev) {
 }
 const phone = (s) => s.replace(/[\s().-]/g, '')
 const saveOwn = (key, clean = (s) => s) => save({ [key]: clean(own.value[key].trim()) })
+// Settings the tenant or plan can set too: each saves by itself.
+const settings = useInheritedSettings(() => extensionProfilesAPI.settings(id), async (module, key, value) => {
+  await queue
+  show((await extensionProfilesAPI.update(id, { settings: { [`${module}.${key}`]: value } })).data)
+  return extensionProfilesAPI.settings(id)
+}, toast)
+const pick = (...ids) => ids.map((x) => settings.settings.value.find((s) => `${s.module}.${s.key}` === x)).filter(Boolean)
+const transcripts = computed(() => pick('transcription.recording_auto', 'transcription.live_auto'))
+const mailbox = computed(() => pick('voicemail.email_notify', 'voicemail.email_attach_audio', 'voicemail.email_delete_after', 'transcription.voicemail_mode'))
+const toneError = ref('')
+function saveTone() {
+  toneError.value = ringToneError(own.value.ring_tone.trim()) || ''
+  if (!toneError.value) saveOwn('ring_tone')
+}
+const recordCodes = computed(() => featureCodes.value.filter((f) => f.function === 'recording.call'))
+function setRecordCodes(on) {
+  const ids = recordCodes.value.map((f) => f.id)
+  const others = codesOff.value.filter((x) => !ids.includes(x))
+  setCodes(on ? others : [...others, ...ids])
+}
 const allow = (key, ev) => save({ permissions: { [key]: ev.target.checked } }, ev)
 const setCodes = (off) => save({ permissions: { disabled_feature_codes: off } })
 function saveName() {

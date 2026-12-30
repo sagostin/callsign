@@ -149,7 +149,11 @@ func (s *Service) runRow(ctx *callContext, ext *models.Extension, row *models.Ha
 			if box == "" {
 				box = ext.Extension
 			}
-			if vmModuleOn(ctx, ext.TenantID) && (box != ext.Extension || ext.VoicemailEnabled) {
+			on := box != ext.Extension
+			if !on {
+				on, _ = models.VoicemailOn(ctx.db, ext)
+			}
+			if on && vmModuleOn(ctx, ext.TenantID) {
 				ctx.conn.Execute("answer", "", true)
 				s.toVoicemail(ctx, box)
 				return true, ""
@@ -221,6 +225,15 @@ func (s *Service) ringExtension(ctx *callContext, ext *models.Extension, st *mod
 
 	// Set diversion header for call routing visibility
 	ctx.conn.Execute("set", fmt.Sprintf("sip_h_Diversion=<sip:%s@%s>", ext.Extension, ctx.domain), true)
+	// The extension's own ring, unless the number or ring group sent one.
+	if tone := models.AlertInfoHeader(models.WithProfile(ctx.db, ext).RingTone); tone != "" && !ctx.alertSet {
+		ctx.conn.Execute("set", "sip_h_Alert-Info="+tone, true)
+		defer func() {
+			if !ctx.conn.HungUp() { // it isn't for wherever the call goes next
+				ctx.conn.Execute("unset", "sip_h_Alert-Info", true)
+			}
+		}()
+	}
 	s.bridge(ctx, dial)
 	return true
 }

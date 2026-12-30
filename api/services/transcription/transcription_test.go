@@ -132,7 +132,7 @@ func TestEnqueueRules(t *testing.T) {
 	if _, err := Enqueue(f.db, onDemand(m.ID)); !errors.Is(err, ErrModuleOff) {
 		t.Fatalf("module off, on demand: %v", err)
 	}
-	if a := VoicemailAvailability(f.db, 1); a.Available || a.Reason != ErrModuleOff.Error() {
+	if a := VoicemailAvailability(f.db, 1, 0); a.Available || a.Reason != ErrModuleOff.Error() {
 		t.Fatalf("availability: %+v", a)
 	}
 
@@ -149,7 +149,7 @@ func TestEnqueueRules(t *testing.T) {
 	}
 
 	p := f.provider()
-	if a := VoicemailAvailability(f.db, 1); !a.Available || a.Mode != models.TranscribeAutomatic || a.Provider != "Stand-in" {
+	if a := VoicemailAvailability(f.db, 1, 0); !a.Available || a.Mode != models.TranscribeAutomatic || a.Provider != "Stand-in" {
 		t.Fatalf("availability: %+v", a)
 	}
 	j, err := Enqueue(f.db, auto(m.ID))

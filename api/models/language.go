@@ -132,10 +132,7 @@ func languageAvailable(v string, tenantID uint) bool {
 // tenant's callers: "" for the server's own. An extension whose pack was
 // removed gets the tenant's.
 func Language(db *gorm.DB, tenantID uint, ext *Extension) string {
-	l := tenantLayers(db, tenantID)
-	if ext != nil {
-		l = l.WithExtension(ExtensionOverrides(ext))
-	}
+	l := extensionLayers(db, tenantID, ext)
 	v := settingString(l, SettingsCallHandling, SetCHLanguage)
 	if v == LanguageAuto || v == "" {
 		return ""

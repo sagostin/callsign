@@ -78,7 +78,7 @@ func TestCallBlockRules(t *testing.T) {
 	other := fmt.Sprintf("/blocks/%d", theirs.ID)
 	do("PUT", other, m{"enabled": false}, 404)
 	do("DELETE", other, nil, 404)
-	if strings.Contains(do("GET", "/blocks", nil, 200), "0133") {
+	if strings.Contains(do("GET", "/blocks", nil, 200), "4155550133") {
 		t.Error("another tenant's rule is listed")
 	}
 	do("DELETE", path, nil, 200)

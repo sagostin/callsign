@@ -100,7 +100,7 @@ func fileTrack(path string, secs float64) ([]track, error) {
 type voicemailSource struct{ m *models.VoicemailMessage }
 
 func (v *voicemailSource) mode(db *gorm.DB) string {
-	return models.TranscriptionSettingsFor(db, v.m.TenantID).VoicemailMode
+	return models.VoicemailTranscribeMode(db, v.m.TenantID, v.m.BoxID)
 }
 func (v *voicemailSource) offErr() error          { return ErrModeOff }
 func (v *voicemailSource) autoOK(*gorm.DB) bool   { return true }

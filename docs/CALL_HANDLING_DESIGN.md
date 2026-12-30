@@ -1,6 +1,6 @@
 # Call handling and extension profiles
 
-**Status, 2026-12-29:** steps 1 to 4 are built, and the first half of step 5.
+**Status, 2026-12-29:** all five steps are built.
 
 One ordered list decides what happens to a call for an extension. A profile can hold the same list, and everything else a group of extensions shares.
 
@@ -70,7 +70,7 @@ Each is one pull request and works alone.
 2. **The Call handling tab** and the portal's page, with "Try a call", and the new conditions (time condition, number list, number called). The Forwarding tab goes. ✔ See below.
 3. **Profiles in sections**, with inheritance and locks. Unused profile fields go. ✔ See below.
 4. **Calling out:** class of service and tags in profiles; the two boxes go. ✔ See below.
-5. **The rest of the sections**, and rules from the profile page.
+5. **The rest of the sections**, and rules from the profile page. ✔ See below.
 
 ## Step 1, as built
 
@@ -124,7 +124,18 @@ Each is one pull request and works alone.
 - **Deleting a profile** leaves all of these on its extensions as their own. Deleting a location clears it from profiles too, and their extensions go back to the default one.
 - **Routing rules on the profile page:** the page lists the rules that apply by the profile's tags, or its class of service's, with their place in the table. "Add a rule" opens the same form as Routing Rules, filled in with a tag that no other profile has. The profile is given that tag when the rule is saved. The rule goes last in the table, and the form says so.
 - **API:** `outbound_caller_id_name`, `outbound_caller_id_number`, `emergency_caller_id_number`, `location_id` and `account_code` on `/api/extension-profiles`.
-- **Second half, not built:** hold music, language and ring tone; recording on demand and transcripts; voicemail; pickup groups.
+
+## Step 5, second half, as built
+
+- **Audio, transcripts and voicemail email** are the same settings the tenant, plan and system have: hold music, language, which recordings and live calls are transcribed, whether voicemail is emailed, with the recording, deleted afterwards, and when it is transcribed. A profile's value sits between the tenant's and the extension's own (`models/profile_settings.go`). A value the plan or system locks still wins. The extension page says "from the extension profile …".
+- **A mailbox can now set** whether it's emailed, whether messages are deleted afterwards, and when they are transcribed. Before, only the tenant could. Without that, deleting a profile would have changed those for its extensions.
+- **Voicemail on or off** is "up to each extension", always or never, as recording is. Always and never decide over the extension's own switch, because every extension has that switch either on or off, so there is no "not set" to fill in. Always makes the missing mailboxes, within the plan's limit. Never keeps the mailbox and its messages, and other places can still send calls to it. The portal can't change it while a profile decides.
+- **Ring tone** is a name sent to the phones, as numbers and ring groups have. It is new on extensions too. It counts for calls to the extension itself, and a tone from the number or ring group comes first. It isn't passed on when the call is forwarded.
+- **Pickup groups:** the groups an extension is in and those it picks up from are each its own, or else its profile's.
+- **Recording on demand** is the star code pressed during a call (`*3`), so the Recording section has the same switch as that code under Features, not a second one.
+- **Deleting a profile**, or taking an extension off it on the extension's page, leaves all of these with the extension as its own. A test compares before and after on random mixes. Star codes turned off are the exception, as before: extensions have nowhere to keep them.
+- **API:** `ring_tone`, `call_group`, `pickup_group`, `permissions.voicemail` and `settings` on `/api/extension-profiles`; `GET /api/extension-profiles/:id/settings`.
+- **Not in profiles:** the softphone switch, and AI summaries.
 
 ## Decided
 

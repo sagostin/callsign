@@ -59,7 +59,7 @@ func TestBYOKRouting(t *testing.T) {
 	if p, _ := SpeechProfileFor(f.db, 2); p == nil || p.ID != sys.ID {
 		t.Errorf("tenant 2 uses the system's: %+v", p)
 	}
-	if a := VoicemailAvailability(f.db, 1); a.Provider != "Acme Deepgram" || a.Destination != "api.deepgram.com" {
+	if a := VoicemailAvailability(f.db, 1, 0); a.Provider != "Acme Deepgram" || a.Destination != "api.deepgram.com" {
 		t.Errorf("availability: %+v", a)
 	}
 

@@ -174,7 +174,7 @@ func TestThirdPartyRouting(t *testing.T) {
 	if a := SummaryAvailability(f.db, 1, models.AISourceVoicemail); a.Available || a.Reason != ErrNoOnPremModel.Error() {
 		t.Errorf("summary availability, outside off: %+v", a)
 	}
-	if a := VoicemailAvailability(f.db, 1); a.Available || a.Reason != ErrNoOnPremProvider.Error() {
+	if a := VoicemailAvailability(f.db, 1, 0); a.Available || a.Reason != ErrNoOnPremProvider.Error() {
 		t.Errorf("voicemail availability, outside off: %+v", a)
 	}
 	if _, err := Enqueue(f.db, Request{TenantID: 1, SourceType: models.AISourceVoicemail, SourceID: m.ID, Trigger: models.AITriggerOnDemand}); !errors.Is(err, ErrNoOnPremProvider) {

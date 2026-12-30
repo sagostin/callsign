@@ -56,21 +56,31 @@ func PickupTargets(db *gorm.DB, tenantID uint, callerExt string) []string {
 		return nil
 	}
 	groups := map[string]bool{}
-	for _, g := range PickupGroupsOf(&caller) {
+	for _, g := range PickupGroupsOf(WithProfile(db, &caller)) {
 		groups[g] = true
 	}
 	if len(groups) == 0 {
 		return nil
 	}
 	var exts []Extension
-	db.Select("extension", "call_group").
-		Where("tenant_id = ? AND enabled = ? AND call_group <> ''", tenantID, true).Find(&exts)
+	db.Select("extension", "call_group", "profile_id").
+		Where("tenant_id = ? AND enabled = ? AND (call_group <> '' OR profile_id IS NOT NULL)", tenantID, true).Find(&exts)
+	var profiles []ExtensionProfile
+	db.Select("id", "call_group").Where("tenant_id = ? AND call_group <> ''", tenantID).Find(&profiles)
+	groupOf := map[uint]string{}
+	for _, p := range profiles {
+		groupOf[p.ID] = p.CallGroup
+	}
 	var out []string
 	for _, e := range exts {
 		if e.Extension == callerExt {
 			continue
 		}
-		for _, g := range SplitGroups(e.CallGroup) {
+		in := SplitGroups(e.CallGroup)
+		if len(in) == 0 && e.ProfileID != nil {
+			in = SplitGroups(groupOf[*e.ProfileID])
+		}
+		for _, g := range in {
 			if groups[g] {
 				out = append(out, e.Extension)
 				break
