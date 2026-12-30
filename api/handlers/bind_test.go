@@ -87,3 +87,27 @@ func TestBindRecordReplacesLists(t *testing.T) {
 		t.Fatalf("lost: %+v", got.CallerRules)
 	}
 }
+
+// A pointer that is set is written through, so what it pointed at must not be
+// shared with the saved identity or the caller's copy.
+func TestBindRecordKeepsPointers(t *testing.T) {
+	app := fiber.New()
+	tenant, trunk := uint(1), uint(10)
+	var got, before models.SystemNumber
+	app.Put("/", func(c *fiber.Ctx) error {
+		got = models.SystemNumber{TenantID: &tenant, GatewayID: &trunk}
+		before = got
+		return bindRecord(c, &got)
+	})
+	req := httptest.NewRequest("PUT", "/", strings.NewReader(`{"tenant_id":2,"gateway_id":20}`))
+	req.Header.Set("Content-Type", "application/json")
+	if _, err := app.Test(req); err != nil {
+		t.Fatal(err)
+	}
+	if *got.TenantID != 1 {
+		t.Errorf("the body moved the record to tenant %d", *got.TenantID)
+	}
+	if *got.GatewayID != 20 || *before.GatewayID != 10 {
+		t.Errorf("gateway %d, before %d; want 20 and 10", *got.GatewayID, *before.GatewayID)
+	}
+}

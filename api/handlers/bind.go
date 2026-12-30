@@ -40,6 +40,19 @@ func bindRecord(c *fiber.Ctx, record interface{}) error {
 		saved[i] = reflect.New(f.Type()).Elem()
 		saved[i].Set(f)
 	}
+	// Decoding into a pointer that is set writes to what it points at, which
+	// the saved fields above and any copy the caller made share. Give the
+	// record its own.
+	for _, sf := range reflect.VisibleFields(v.Type()) {
+		if !sf.IsExported() || sf.Anonymous || sf.Type.Kind() != reflect.Pointer {
+			continue
+		}
+		if f := v.FieldByIndex(sf.Index); !f.IsNil() {
+			own := reflect.New(sf.Type.Elem())
+			own.Elem().Set(f.Elem())
+			f.Set(own)
+		}
+	}
 	// JSON decoding into a map that already holds values merges the keys,
 	// so a body that drops a key (e.g. a feature code's params) would keep
 	// the old value. A map named in the body replaces the stored one. The
