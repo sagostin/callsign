@@ -125,6 +125,9 @@ type Config struct {
 	// without it the document is sent inline.
 	PublicURL string
 
+	// ProxyDataPath is the web proxy's data folder, where its certificates are.
+	ProxyDataPath string
+
 	// LiveMediaURL is where FreeSWITCH opens a call's audio stream (live
 	// transcription), without the token: ws://<api>/api/live-media.
 	// Default: this API on 127.0.0.1, as FreeSWITCH reaches it for xml_curl.
@@ -232,11 +235,12 @@ func Load() *Config {
 		TTSDefaultEngine: getEnv("TTS_DEFAULT_ENGINE", "flite"),
 
 		// WebRTC / Softphone
-		SIPWssURL:   getEnv("SIP_WSS_URL", ""),
-		SIPDomain:   getEnv("SIP_DOMAIN", ""),
-		STUNServers: getEnv("STUN_SERVERS", "stun:stun.l.google.com:19302"),
-		TURNServers: getEnv("TURN_SERVERS", ""),
-		PublicURL:   strings.TrimRight(getEnv("PUBLIC_URL", ""), "/"),
+		SIPWssURL:     ownAddress("SIP_WSS_URL"),
+		SIPDomain:     ownAddress("SIP_DOMAIN"),
+		STUNServers:   getEnv("STUN_SERVERS", "stun:stun.l.google.com:19302"),
+		TURNServers:   getEnv("TURN_SERVERS", ""),
+		PublicURL:     strings.TrimRight(ownAddress("PUBLIC_URL"), "/"),
+		ProxyDataPath: getEnv("PROXY_DATA_PATH", "/caddy"),
 
 		LiveMediaURL:   strings.TrimRight(getEnv("LIVE_MEDIA_URL", "ws://127.0.0.1:"+getEnv("API_PORT", "8080")+"/api/live-media"), "/"),
 		LiveMaxStreams: getEnvAsInt("LIVE_TRANSCRIPTION_MAX_STREAMS", 50),
@@ -249,6 +253,16 @@ func getEnv(key, defaultValue string) string {
 		return value
 	}
 	return defaultValue
+}
+
+// ownAddress is an address setting, unless it's still a placeholder from
+// .env.example: example.com is nobody's.
+func ownAddress(key string) string {
+	v := os.Getenv(key)
+	if strings.Contains(strings.ToLower(v), ".example.com") {
+		return ""
+	}
+	return v
 }
 
 // getEnvAsInt retrieves an environment variable as integer or returns a default

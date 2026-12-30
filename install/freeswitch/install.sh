@@ -42,16 +42,31 @@ log_info "Detected OS: $ID $VERSION_ID"
 # Configuration
 # ============================================================================
 
-CALLSIGN_API_URL="${CALLSIGN_API_URL:-http://127.0.0.1:8080}"
-ESL_PASSWORD="${ESL_PASSWORD:-ClueCon}"
-ESL_LISTEN_IP="${ESL_LISTEN_IP:-127.0.0.1}"
+# From the environment, else from CallSign's .env, which the API uses too.
+# --configure-only sets up a FreeSWITCH that is already installed.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ENV_FILE="${ENV_FILE:-$HERE/../../.env}"
+from_env() { [ -f "$ENV_FILE" ] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -1 || true; }
 
-echo ""
-echo "Configuration:"
-echo "  CallSign API URL: $CALLSIGN_API_URL"
-echo "  ESL Password: $ESL_PASSWORD"
-echo "  ESL Listen IP: $ESL_LISTEN_IP"
-echo ""
+CALLSIGN_API_URL="${CALLSIGN_API_URL:-http://127.0.0.1:8080}"
+ESL_PASSWORD="${ESL_PASSWORD:-$(from_env FREESWITCH_ESL_PASSWORD)}"
+ESL_LISTEN_IP="${ESL_LISTEN_IP:-127.0.0.1}"
+ESL_PORT="${ESL_PORT:-$(from_env FREESWITCH_ESL_PORT)}"
+ESL_PORT="${ESL_PORT:-8021}"
+FREESWITCH_API_KEY="${FREESWITCH_API_KEY:-$(from_env FREESWITCH_API_KEY)}"
+FREESWITCH_PUBLIC_IP="${FREESWITCH_PUBLIC_IP:-$(from_env FREESWITCH_PUBLIC_IP)}"
+
+if [ -z "$FREESWITCH_API_KEY" ] || [ -z "$ESL_PASSWORD" ]; then
+    log_error "FREESWITCH_API_KEY and FREESWITCH_ESL_PASSWORD aren't in $ENV_FILE: run configure.sh first"
+    log_error "The API refuses FreeSWITCH without the key, so no phone could sign in"
+    exit 1
+fi
+if [ -n "$FREESWITCH_PUBLIC_IP" ] && [[ ! "$FREESWITCH_PUBLIC_IP" =~ ^[0-9a-fA-F.:]+$ ]]; then
+    log_error "FREESWITCH_PUBLIC_IP isn't an IP address"
+    exit 1
+fi
+
+if [ "${1:-}" != "--configure-only" ]; then
 
 # ============================================================================
 # Install Dependencies
@@ -125,11 +140,15 @@ else
         freeswitch-mod-verto freeswitch-mod-rtc freeswitch-mod-callcenter \
         freeswitch-mod-voicemail freeswitch-mod-directory \
         freeswitch-mod-flite freeswitch-mod-tts-commandline \
+        freeswitch-mod-spandsp freeswitch-mod-sms freeswitch-mod-shout \
+        freeswitch-mod-esf freeswitch-mod-enum freeswitch-mod-opus \
         freeswitch-meta-codecs freeswitch-mod-pgsql \
         freeswitch-music-default
 fi
 
 log_success "FreeSWITCH installed"
+
+fi # not --configure-only
 
 # ============================================================================
 # Configure FreeSWITCH for CallSign
@@ -137,8 +156,29 @@ log_success "FreeSWITCH installed"
 
 log_info "Configuring FreeSWITCH..."
 
-# Backup original config
-[ -d /etc/freeswitch.orig ] || cp -r /etc/freeswitch /etc/freeswitch.orig
+# Keep what was there
+BACKUP="/etc/freeswitch.before-callsign-$(date +%Y%m%d-%H%M%S)"
+cp -a /etc/freeswitch "$BACKUP"
+log_info "The settings so far are in $BACKUP"
+
+# CallSign's own files. The dialplan, directory and SIP profiles come from
+# the API, so the demo ones go.
+for d in dialplan directory sip_profiles chatplan; do
+    rm -rf "/etc/freeswitch/${d:?}"
+    mkdir -p "/etc/freeswitch/$d"
+done
+cp -a "$HERE/etc/freeswitch/." /etc/freeswitch/
+if [ -d /etc/freeswitch/lang ] && [ ! -e /etc/freeswitch/languages ]; then
+    ln -s lang /etc/freeswitch/languages
+fi
+for l in $(sed -n 's|.*data="languages/\([a-z]*\)/\*\.xml".*|\1|p' /etc/freeswitch/freeswitch.xml); do
+    mkdir -p "/etc/freeswitch/languages/$l"
+done
+if [ -n "$FREESWITCH_PUBLIC_IP" ]; then
+    sed -i -E "s#(data=\"external_(rtp|sip)_ip=)[^\"]*\"#\1$FREESWITCH_PUBLIC_IP\"#" /etc/freeswitch/vars.xml
+fi
+
+xml_escape() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g'; }
 
 # Configure Event Socket
 cat > /etc/freeswitch/autoload_configs/event_socket.conf.xml << EOF
@@ -146,38 +186,37 @@ cat > /etc/freeswitch/autoload_configs/event_socket.conf.xml << EOF
   <settings>
     <param name="nat-map" value="false"/>
     <param name="listen-ip" value="$ESL_LISTEN_IP"/>
-    <param name="listen-port" value="8021"/>
-    <param name="password" value="$ESL_PASSWORD"/>
+    <param name="listen-port" value="$ESL_PORT"/>
+    <param name="password" value="$(xml_escape "$ESL_PASSWORD")"/>
   </settings>
 </configuration>
 EOF
 
 # Configure XML CURL for CallSign API
-cat > /etc/freeswitch/autoload_configs/xml_curl.conf.xml << EOF
-<configuration name="xml_curl.conf" description="cURL XML Gateway">
-  <bindings>
-    <binding name="directory">
-      <param name="gateway-url" value="$CALLSIGN_API_URL/api/freeswitch/directory" bindings="directory"/>
+{
+    echo '<configuration name="xml_curl.conf" description="cURL XML Gateway">'
+    echo '  <bindings>'
+    for section in directory dialplan configuration; do
+        cat << EOF
+    <binding name="$section">
+      <param name="gateway-url" value="$CALLSIGN_API_URL/api/freeswitch/$section" bindings="$section"/>
+      <param name="gateway-credentials" value="freeswitch:$(xml_escape "$FREESWITCH_API_KEY")"/>
+      <param name="auth-scheme" value="basic"/>
       <param name="method" value="POST"/>
       <param name="timeout" value="10"/>
     </binding>
-    <binding name="dialplan">
-      <param name="gateway-url" value="$CALLSIGN_API_URL/api/freeswitch/dialplan" bindings="dialplan"/>
-      <param name="method" value="POST"/>
-      <param name="timeout" value="10"/>
-    </binding>
-    <binding name="configuration">
-      <param name="gateway-url" value="$CALLSIGN_API_URL/api/freeswitch/configuration" bindings="configuration"/>
-      <param name="method" value="POST"/>
-      <param name="timeout" value="10"/>
-    </binding>
-  </bindings>
-</configuration>
 EOF
+    done
+    echo '  </bindings>'
+    echo '</configuration>'
+} > /etc/freeswitch/autoload_configs/xml_curl.conf.xml
 
 # Set permissions
 chown -R freeswitch:freeswitch /etc/freeswitch
 chmod -R 755 /etc/freeswitch
+# These hold passwords and keys. The API runs as root, so it can still write here.
+chmod 640 /etc/freeswitch/autoload_configs/{event_socket,xml_curl}.conf.xml
+find /etc/freeswitch/tls -name '*.pem' -exec chmod 600 {} + 2>/dev/null || true
 
 # Create storage directories
 mkdir -p /var/lib/freeswitch/{recordings,voicemail,fax}
@@ -191,10 +230,25 @@ log_success "FreeSWITCH configured"
 
 log_info "Starting FreeSWITCH..."
 
+# It gets its settings from the API as it starts, so it waits for it: after a
+# reboot Docker may take longer. Three minutes at most.
+mkdir -p /etc/systemd/system/freeswitch.service.d
+cat > /etc/systemd/system/freeswitch.service.d/callsign.conf << EOF
+[Service]
+TimeoutStartSec=300
+ExecStartPre=-/bin/sh -c 'n=0; until curl -fs -o /dev/null --max-time 3 $CALLSIGN_API_URL/api/health || [ \$\$n -ge 60 ]; do n=\$\$((n+1)); sleep 3; done'
+EOF
 systemctl daemon-reload
 systemctl enable freeswitch
-systemctl restart freeswitch
 
+if ! curl -fs -o /dev/null --max-time 3 "$CALLSIGN_API_URL/api/health"; then
+    systemctl stop freeswitch || true
+    log_success "FreeSWITCH is set up"
+    log_info "CallSign isn't running yet. Start it, then: sudo systemctl start freeswitch"
+    exit 0
+fi
+
+systemctl restart freeswitch
 sleep 3
 
 if systemctl is-active --quiet freeswitch; then
@@ -215,8 +269,7 @@ echo -e "${GREEN}FreeSWITCH Installation Complete!${NC}"
 echo -e "${GREEN}============================================${NC}"
 echo ""
 echo "Configuration:"
-echo "  ESL Port: 8021"
-echo "  ESL Password: $ESL_PASSWORD"
+echo "  ESL Port: $ESL_PORT"
 echo "  API URL: $CALLSIGN_API_URL"
 echo ""
 echo "Useful commands:"

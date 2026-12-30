@@ -222,6 +222,16 @@ func RenderDeviceTemplate(text string, vars ProvisioningVariables) (string, erro
 	return buf.String(), nil
 }
 
+// ConnectingVia is the device as its settings file should describe it. Over
+// TLS everyone gets the PBX's own certificate, so the phone connects to the
+// PBX's name, and still signs in to its tenant's domain.
+func (d Device) ConnectingVia(pbx string) *Device {
+	if strings.EqualFold(d.SIPTransport, "tls") && d.SIPProxy == "" && d.SIPServer == "" {
+		d.SIPProxy = pbx
+	}
+	return &d
+}
+
 // BuildProvisioningVariables assembles the template data for a device. The
 // device must have Lines (with Extension) and Profile preloaded.
 func BuildProvisioningVariables(device *Device, tmpl *DeviceTemplate, tenant *Tenant, now time.Time) ProvisioningVariables {
@@ -236,6 +246,9 @@ func BuildProvisioningVariables(device *Device, tmpl *DeviceTemplate, tenant *Te
 	transport := strings.ToLower(device.SIPTransport)
 	if transport == "" {
 		transport = "udp"
+	}
+	if transport == "tls" && port == 5060 {
+		port = 5061 // 5060 is what every device starts with
 	}
 	manufacturer := device.Manufacturer
 	if manufacturer == "" && tmpl != nil {

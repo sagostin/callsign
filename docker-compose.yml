@@ -80,6 +80,24 @@ services:
       - ENCRYPTION_SALT=${ENCRYPTION_SALT}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
       - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
+      - PUBLIC_URL=${PUBLIC_URL:-}
+      - CORS_ORIGINS=${CORS_ORIGINS:-}
+      - SIP_WSS_URL=${SIP_WSS_URL:-}
+      - SIP_DOMAIN=${SIP_DOMAIN:-}
+      - STUN_SERVERS=${STUN_SERVERS:-}
+      - TURN_SERVERS=${TURN_SERVERS:-}
+      - LIVE_MEDIA_URL=${LIVE_MEDIA_URL:-}
+      - LIVE_TRANSCRIPTION_MAX_STREAMS=${LIVE_TRANSCRIPTION_MAX_STREAMS:-}
+      - EGRESS_ALLOWED_CIDRS=${EGRESS_ALLOWED_CIDRS:-}
+      - CLICKHOUSE_DB=${CLICKHOUSE_DB:-}
+      - CLICKHOUSE_USER=${CLICKHOUSE_USER:-}
+      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:-}
+      - ELEVENLABS_API_KEY=${ELEVENLABS_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - TELNYX_API_KEY=${TELNYX_API_KEY:-}
+      - TELNYX_MESSAGING_PROFILE_ID=${TELNYX_MESSAGING_PROFILE_ID:-}
+      - TELNYX_PUBLIC_KEY=${TELNYX_PUBLIC_KEY:-}
+      - MESSAGING_INSECURE_WEBHOOKS=${MESSAGING_INSECURE_WEBHOOKS:-}
       - FREESWITCH_HOST=${FREESWITCH_HOST:-127.0.0.1}
       - FREESWITCH_ESL_PORT=${FREESWITCH_ESL_PORT:-8021}
       - FREESWITCH_ESL_PASSWORD=${FREESWITCH_ESL_PASSWORD:-ClueCon}
@@ -115,6 +133,8 @@ services:
       - /var/lib/freeswitch:/var/lib/freeswitch
       - /var/log/freeswitch:/var/log/freeswitch:ro
       - /etc/freeswitch:/etc/freeswitch
+      # The website's certificate, which FreeSWITCH uses too
+      - caddy_data:/caddy:ro
     healthcheck:
       test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:${API_PORT:-8080}/api/health" ]
       interval: 30s
@@ -156,6 +176,7 @@ services:
       - FREESWITCH_ESL_PORT=${FREESWITCH_ESL_PORT:-8021}
       - FREESWITCH_ESL_LISTEN_IP=${FREESWITCH_ESL_LISTEN_IP:-127.0.0.1}
       - FREESWITCH_API_KEY=${FREESWITCH_API_KEY:-}
+      - FREESWITCH_PUBLIC_IP=${FREESWITCH_PUBLIC_IP:-}
       - FREESWITCH_WAIT_FOR_API=${FREESWITCH_WAIT_FOR_API:-180}
       - FREESWITCH_XML_CURL_URL=${FREESWITCH_XML_CURL_URL:-http://127.0.0.1:${API_PORT:-8080}/api/freeswitch}
     volumes:

@@ -275,6 +275,9 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := MigrateLiveNames(db); err != nil {
 		return fmt.Errorf("names of deleted records: %w", err)
 	}
+	if err := MigrateLocalWebSocket(db); err != nil {
+		return err
+	}
 	if err := MigrateCandidateACL(db); err != nil {
 		return fmt.Errorf("SIP candidate ACL: %w", err)
 	}

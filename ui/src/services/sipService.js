@@ -1,17 +1,23 @@
 /**
  * SIP.js Service for WebRTC calling
- * Integrates SIP.js with the Callsign dialer via FreeSWITCH's wss-binding.
+ * Integrates SIP.js with the Callsign dialer through the website's /sip.
  *
  * Architecture:
- *   Browser (SIP.js) → wss:// → FreeSWITCH mod_sofia → PBX dialplan
+ *   Browser (SIP.js) → wss://<site>/sip → proxy → FreeSWITCH mod_sofia → PBX dialplan
  *
  * The browser provisions itself as a web_client endpoint via /api/registrations/provision,
  * receives SIP credentials, then connects directly to FreeSWITCH over WebSocket.
  */
 
 import { ref, reactive, computed } from 'vue'
-import { UserAgent, Registerer, Inviter, SessionState, RegistererState } from 'sip.js'
+import { UserAgent, Registerer, Inviter, SessionState, RegistererState, Web } from 'sip.js'
 import { extensionPortalAPI } from './api'
+
+// Through the website, the proxy takes the encryption off and FreeSWITCH gets
+// a plain WebSocket. It leaves messages that say WSS there unanswered.
+class ThroughWebsite extends Web.Transport {
+  get protocol() { return 'WS' }
+}
 
 // SIP Connection States
 export const SipState = {
@@ -84,6 +90,7 @@ export function useSipService() {
   // Configuration (populated from server + provisioning)
   const config = reactive({
     server: '',      // e.g., 'wss://sip.callsign.io:7443'
+    throughWebsite: false, // server is this site's /sip
     domain: '',      // e.g., 'sip.callsign.io'
     extension: '',
     password: '',
@@ -144,7 +151,9 @@ export function useSipService() {
       const res = await extensionPortalAPI.getWebRTCConfig()
       const data = res.data || res.data?.data || {}
 
-      if (data.wss_url) config.server = data.wss_url
+      // A path is on this site.
+      config.throughWebsite = !!data.wss_url?.startsWith('/')
+      if (data.wss_url) config.server = new URL(data.wss_url, location.origin.replace(/^http/, 'ws')).href
       // Keep the domain from sign-in: it's the extension's tenant's.
       if (data.sip_domain && !config.domain) config.domain = data.sip_domain
       if (data.stun_servers?.length) config.stunServers = data.stun_servers
@@ -371,7 +380,7 @@ export function useSipService() {
         if (!enabled || !config.server || !config.domain) {
           console.warn('[SIP] WebRTC not configured on server')
           state.connectionState = SipState.FAILED
-          state.error = 'WebRTC not configured. Check SIP_WSS_URL and SIP_DOMAIN in server settings.'
+          state.error = "The phone system didn't say where to connect. Ask your administrator."
           return false
         }
       }
@@ -427,6 +436,7 @@ export function useSipService() {
         uri: uri,
         authorizationUsername: sipUser,
         authorizationPassword: sipPassword,
+        ...(config.throughWebsite && { transportConstructor: ThroughWebsite }),
         transportOptions: {
           server: config.server
         },

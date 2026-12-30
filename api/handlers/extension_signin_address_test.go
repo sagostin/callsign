@@ -55,4 +55,9 @@ func TestExtensionSignInAddress(t *testing.T) {
 		out["sip_domain"] != "acme.test" || out["enabled"] != true {
 		t.Fatalf("webrtc config: %d %v", code, out)
 	}
+	// With no address of its own set, it's the website's.
+	h.Config.SIPWssURL = ""
+	if _, out := call(t, app, "GET", "/api/extension/portal/webrtc-config", tok, ""); out["wss_url"] != "/sip" || out["enabled"] != true {
+		t.Fatalf("webrtc config by default: %v", out)
+	}
 }

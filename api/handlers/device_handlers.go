@@ -3,6 +3,7 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/certs"
 	"crypto/subtle"
 	"fmt"
 	"gorm.io/gorm"
@@ -713,7 +714,11 @@ func (h *Handler) findDeviceTemplate(device *models.Device) models.DeviceTemplat
 
 // renderDeviceConfig renders the provisioning template
 func (h *Handler) renderDeviceConfig(c *fiber.Ctx, device *models.Device, tmpl *models.DeviceTemplate, tenant *models.Tenant) error {
-	vars := models.BuildProvisioningVariables(device, tmpl, tenant, time.Now())
+	pbx := ""
+	if h.Config != nil {
+		pbx = certs.Host(h.Config.PublicURL)
+	}
+	vars := models.BuildProvisioningVariables(device.ConnectingVia(pbx), tmpl, tenant, time.Now())
 	vars.SetPhoneURLs(device, tmpl, h.phoneBaseURL(c), "/api/provision/"+tenant.UUID.String()+"/"+tenant.ProvisioningSecret+"/",
 		models.ChooseFirmware(h.DB, device, tmpl))
 	out, err := models.RenderDeviceTemplate(tmpl.ConfigTemplate, vars)
