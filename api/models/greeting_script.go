@@ -29,6 +29,9 @@ type GreetingScript struct {
 	// Ownership
 	TenantID *uint `json:"tenant_id" gorm:"index"` // null = system-level script
 	UserID   *uint `json:"user_id" gorm:"index"`   // null = admin-created (not user-owned)
+	// ExtensionID owns a greeting made by someone who signs in with their
+	// extension. UserID is then 0.
+	ExtensionID *uint `json:"extension_id,omitempty" gorm:"index"`
 
 	// Script content
 	Name        string `json:"name" gorm:"not null"`

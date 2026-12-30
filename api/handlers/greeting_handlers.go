@@ -17,6 +17,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // =====================
@@ -388,16 +389,49 @@ func (h *Handler) ListUserGreetings(c *fiber.Ctx) error {
 	}
 
 	var scripts []models.GreetingScript
-	query := h.DB.Where("user_id = ?", claims.UserID)
-	if claims.TenantID != nil {
-		query = query.Where("tenant_id = ?", *claims.TenantID)
-	}
-
-	if err := query.Order("updated_at DESC").Find(&scripts).Error; err != nil {
+	if err := h.ownGreetings(claims).Order("updated_at DESC").Find(&scripts).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch greetings"})
 	}
 
-	return c.JSON(fiber.Map{"data": scripts})
+	type greeting struct {
+		models.GreetingScript
+		Active bool `json:"active"` // callers hear it
+	}
+	box := h.greetingBox(claims)
+	list := make([]greeting, len(scripts))
+	for i, g := range scripts {
+		list[i] = greeting{g, box != nil && g.FilePath != "" && g.FilePath == box.GreetingPath}
+	}
+	return c.JSON(fiber.Map{"data": list})
+}
+
+// ownGreetings are the greetings of whoever is signed in. People who sign in
+// with their extension have no user, so theirs go by the extension.
+func (h *Handler) ownGreetings(claims *middleware.Claims) *gorm.DB {
+	q := h.DB.Where("extension_id IS NULL AND user_id = ? AND user_id <> 0", claims.UserID)
+	if claims.ExtensionID != nil {
+		q = h.DB.Where("extension_id = ?", *claims.ExtensionID)
+	}
+	if claims.TenantID != nil {
+		q = q.Where("tenant_id = ?", *claims.TenantID)
+	}
+	return q
+}
+
+// greetingBox is the voicemail box of whoever is signed in, nil if none.
+func (h *Handler) greetingBox(claims *middleware.Claims) *models.VoicemailBox {
+	if claims.TenantID == nil {
+		return nil
+	}
+	number := h.ownMailbox(claims, *claims.TenantID)
+	if number == "" {
+		return nil
+	}
+	var box models.VoicemailBox
+	if h.DB.Where("extension = ? AND tenant_id = ?", number, *claims.TenantID).First(&box).Error != nil {
+		return nil
+	}
+	return &box
 }
 
 // CreateUserGreeting creates a user's voicemail greeting
@@ -442,16 +476,17 @@ func (h *Handler) CreateUserGreeting(c *fiber.Ctx) error {
 
 	userID := claims.UserID
 	script := models.GreetingScript{
-		TenantID:   claims.TenantID,
-		UserID:     &userID,
-		Name:       input.Name,
-		ScriptText: input.ScriptText,
-		Category:   "voicemail",
-		VoiceID:    input.VoiceID,
-		Speed:      input.Speed,
-		Pitch:      1.0,
-		Language:   input.Language,
-		Status:     models.GreetingStatusDraft,
+		TenantID:    claims.TenantID,
+		UserID:      &userID,
+		ExtensionID: claims.ExtensionID,
+		Name:        input.Name,
+		ScriptText:  input.ScriptText,
+		Category:    "voicemail",
+		VoiceID:     input.VoiceID,
+		Speed:       input.Speed,
+		Pitch:       1.0,
+		Language:    input.Language,
+		Status:      models.GreetingStatusDraft,
 	}
 	if msg := greetingTextOK(input.ScriptText); msg != "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
@@ -484,7 +519,7 @@ func (h *Handler) UpdateUserGreeting(c *fiber.Ctx) error {
 
 	id, _ := strconv.Atoi(c.Params("id"))
 	var script models.GreetingScript
-	if err := h.DB.Where("id = ? AND user_id = ?", id, claims.UserID).First(&script).Error; err != nil {
+	if err := h.ownGreetings(claims).Where("id = ?", id).First(&script).Error; err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Greeting not found"})
 	}
 
@@ -550,16 +585,19 @@ func (h *Handler) DeleteUserGreeting(c *fiber.Ctx) error {
 
 	id, _ := strconv.Atoi(c.Params("id"))
 	var script models.GreetingScript
-	if err := h.DB.Where("id = ? AND user_id = ?", id, claims.UserID).First(&script).Error; err != nil {
+	if err := h.ownGreetings(claims).Where("id = ?", id).First(&script).Error; err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Greeting not found"})
-	}
-
-	if script.FilePath != "" {
-		os.Remove(script.FilePath)
 	}
 
 	if err := h.DB.Delete(&script).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete greeting"})
+	}
+	// A mailbox that played it goes back to the standard greeting.
+	if script.FilePath != "" {
+		if box := h.greetingBox(claims); box != nil && box.GreetingPath == script.FilePath {
+			h.resetGreeting(box)
+		}
+		os.Remove(script.FilePath)
 	}
 
 	return c.JSON(fiber.Map{"message": "Greeting deleted successfully"})
@@ -574,7 +612,7 @@ func (h *Handler) ActivateUserGreeting(c *fiber.Ctx) error {
 
 	id, _ := strconv.Atoi(c.Params("id"))
 	var script models.GreetingScript
-	if err := h.DB.Where("id = ? AND user_id = ?", id, claims.UserID).First(&script).Error; err != nil {
+	if err := h.ownGreetings(claims).Where("id = ?", id).First(&script).Error; err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Greeting not found"})
 	}
 
@@ -582,20 +620,17 @@ func (h *Handler) ActivateUserGreeting(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Greeting audio is not ready"})
 	}
 
-	// Find the user's voicemail box and update greeting path
-	var user models.User
-	if err := h.DB.First(&user, claims.UserID).Error; err != nil {
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "User not found"})
+	box := h.greetingBox(claims)
+	if box == nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "You have no voicemail box"})
 	}
-
-	// Update voicemail box greeting if it exists
-	if user.Extension != "" && claims.TenantID != nil {
-		h.DB.Model(&models.VoicemailBox{}).
-			Where("extension = ? AND tenant_id = ?", user.Extension, *claims.TenantID).
-			Updates(map[string]interface{}{
-				"greeting_path": script.FilePath,
-				"greeting_type": "custom",
-			})
+	old := box.GreetingPath
+	if err := h.DB.Model(box).Updates(map[string]interface{}{"greeting_path": script.FilePath, "greeting_type": "custom"}).Error; err != nil {
+		h.logError("GREETINGS", "ActivateUserGreeting: "+err.Error(), h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "The greeting couldn't be used"})
+	}
+	if old != script.FilePath {
+		models.DropGreetingFile(h.DB, old)
 	}
 
 	return c.JSON(fiber.Map{
@@ -613,7 +648,7 @@ func (h *Handler) StreamUserGreeting(c *fiber.Ctx) error {
 
 	id, _ := strconv.Atoi(c.Params("id"))
 	var script models.GreetingScript
-	if err := h.DB.Where("id = ? AND user_id = ?", id, claims.UserID).First(&script).Error; err != nil {
+	if err := h.ownGreetings(claims).Where("id = ?", id).First(&script).Error; err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Greeting not found"})
 	}
 
@@ -678,8 +713,9 @@ func (h *Handler) generateGreetingAudio(script *models.GreetingScript, tenantID 
 		return
 	}
 
-	// Remove old file if different path
+	// Mailboxes that play it follow it to its new file.
 	if script.FilePath != "" && script.FilePath != outPath {
+		h.DB.Model(&models.VoicemailBox{}).Where("tenant_id = ? AND greeting_path = ?", tenantID, script.FilePath).Update("greeting_path", outPath)
 		os.Remove(script.FilePath)
 	}
 

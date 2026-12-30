@@ -62,24 +62,24 @@
 
           <div class="form-grid">
             <div class="form-group">
-              <label>First Name</label>
-              <input v-model="profile.firstName" class="input-field">
+              <label for="us-firstname">First Name</label>
+              <input id="us-firstname" v-model="profile.firstName" class="input-field">
             </div>
             <div class="form-group">
-              <label>Last Name</label>
-              <input v-model="profile.lastName" class="input-field">
+              <label for="us-lastname">Last Name</label>
+              <input id="us-lastname" v-model="profile.lastName" class="input-field">
             </div>
             <div class="form-group">
-              <label>Email Address</label>
-              <input v-model="profile.email" type="email" class="input-field">
+              <label for="us-email">Email Address</label>
+              <input id="us-email" v-model="profile.email" type="email" class="input-field">
             </div>
             <div class="form-group">
-              <label>Mobile Phone</label>
-              <input v-model="profile.mobile" class="input-field" placeholder="(555) 555-5555">
+              <label for="us-mobile">Mobile Phone</label>
+              <input id="us-mobile" v-model="profile.mobile" class="input-field" placeholder="(555) 555-5555">
             </div>
             <div class="form-group full-width">
-              <label>Extension</label>
-              <input :value="profile.extension" class="input-field" disabled>
+              <label for="us-extension">Extension</label>
+              <input id="us-extension" :value="profile.extension" class="input-field" disabled>
               <span class="input-hint">Contact your administrator to change your extension.</span>
             </div>
             <div class="form-group full-width">
@@ -232,8 +232,8 @@
             </div>
             <div class="setting-body" v-if="notifications.sounds">
               <div class="form-group">
-                <label>Ringtone</label>
-                <select v-model="notifications.ringtone" class="input-field">
+                <label for="us-ringtone">Ringtone</label>
+                <select id="us-ringtone" v-model="notifications.ringtone" class="input-field">
                   <option value="default">Default</option>
                   <option value="classic">Classic Ring</option>
                   <option value="digital">Digital</option>
@@ -257,16 +257,16 @@
             </div>
             <div class="setting-body">
               <div class="form-group">
-                <label>Current Password</label>
-                <input type="password" v-model="passwordForm.current" class="input-field" placeholder="Enter current password">
+                <label for="us-current">Current Password</label>
+                <input id="us-current" type="password" v-model="passwordForm.current" class="input-field" placeholder="Enter current password">
               </div>
               <div class="form-group">
-                <label>New Password</label>
-                <input type="password" v-model="passwordForm.newPassword" class="input-field" placeholder="Enter new password">
+                <label for="us-newpassword">New Password</label>
+                <input id="us-newpassword" type="password" v-model="passwordForm.newPassword" class="input-field" placeholder="Enter new password">
               </div>
               <div class="form-group">
-                <label>Confirm New Password</label>
-                <input type="password" v-model="passwordForm.confirmPassword" class="input-field" placeholder="Confirm new password">
+                <label for="us-confirmpassword">Confirm New Password</label>
+                <input id="us-confirmpassword" type="password" v-model="passwordForm.confirmPassword" class="input-field" placeholder="Confirm new password">
               </div>
               <button class="btn-primary" @click="changePassword" :disabled="saving">{{ saving ? 'Updating...' : 'Update Password' }}</button>
             </div>
@@ -393,7 +393,7 @@ const loadSettings = async () => {
     const greetRes = await userGreetingsAPI.list()
     const greetings = greetRes.data?.data || greetRes.data || []
     userGreetings.value = greetings
-    voicemailSettings.value.hasCustomGreeting = greetings.length > 0
+    voicemailSettings.value.hasCustomGreeting = greetings.some((g) => g.active)
   } catch {
     userGreetings.value = []
     voicemailSettings.value.hasCustomGreeting = false
@@ -498,7 +498,7 @@ const playCurrentGreeting = async () => {
     toast?.info('No custom greeting available')
     return
   }
-  const greeting = userGreetings.value[0]
+  const greeting = userGreetings.value.find((g) => g.active)
   try {
     const token = localStorage.getItem('token')
     const headers = { 'Authorization': `Bearer ${token}` }
