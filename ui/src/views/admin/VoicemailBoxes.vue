@@ -128,26 +128,18 @@
     </div>
 
     <!-- SETTINGS MODAL -->
-    <div v-if="showSettingsModal" class="modal-overlay" @click.self="showSettingsModal = false">
+    <div v-if="showSettingsModal" class="modal-overlay" @click.self="closeSettings">
       <div class="modal-card modal-wide">
         <div class="modal-header">
           <h3>Voicemail Settings</h3>
-          <button aria-label="Close" class="btn-icon" @click="showSettingsModal = false"><XIcon class="icon-sm" /></button>
+          <button aria-label="Close" class="btn-icon" @click="closeSettings"><XIcon class="icon-sm" /></button>
         </div>
         <div class="modal-body">
           <p class="settings-intro">
             Defaults for every mailbox in this tenant. A mailbox can set its own where shown in its edit form.
-            Changes save straight away; values locked by the plan or system can't be changed here.
+            Values locked by the plan or system can't be changed here.
           </p>
-          <InheritedSettings
-            scope="tenant"
-            :settings="vmDefaults"
-            :busy="inherited.busy.value"
-            @set="onDefaultSet"
-          />
-        </div>
-        <div class="modal-actions">
-          <button class="btn-primary" @click="showSettingsModal = false">Done</button>
+          <DefaultsForm ref="defaults" scope="tenant" only="voicemail" :load="tenantSettingsAPI.listSettingValues" :save="tenantSettingsAPI.setSettingValue" @saved="fetchVoicemailBoxes" />
         </div>
       </div>
     </div>
@@ -204,7 +196,7 @@
 </template>
 
 <script setup>
-import { askFirst } from '@/composables/useAsk'
+import { askFirst, askLeave } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import {
   Inbox as InboxIcon, Mail as MailIcon, CheckCircle as CheckCircleIcon, 
@@ -213,11 +205,10 @@ import {
   Settings as SettingsIcon, Plus as PlusIcon, BellRing as BellRingIcon
 } from 'lucide-vue-next'
 import { voicemailAPI, tenantSettingsAPI } from '@/services/api'
-import InheritedSettings from '@/components/settings/InheritedSettings.vue'
+import DefaultsForm from '@/components/settings/DefaultsForm.vue'
 import OnCallList from '@/components/voicemail/OnCallList.vue'
 import VoicemailEmails from '@/components/voicemail/VoicemailEmails.vue'
 import OnCallAlerts from '@/components/voicemail/OnCallAlerts.vue'
-import { useInheritedSettings } from '@/composables/useInheritedSettings'
 
 const toast = inject('toast')
 const isLoading = ref(false)
@@ -230,21 +221,12 @@ const showAddModal = ref(false)
 const editingBox = ref(null)
 const onCallBox = ref(null) // whose on-call list is open
 
-// Tenant voicemail defaults (inherited settings), edited in the Settings modal.
-const inherited = useInheritedSettings(
-  () => tenantSettingsAPI.listSettingValues(),
-  (module, key, value, locked) => tenantSettingsAPI.setSettingValue(module, key, value, locked),
-  toast,
-)
-const vmDefaults = computed(() => inherited.settings.value.filter(s => s.module === 'voicemail'))
-const openSettings = () => {
-  showSettingsModal.value = true
-  inherited.refresh()
-}
-// A changed default changes what mailboxes show as their limit.
-const onDefaultSet = async (...args) => {
-  await inherited.set(...args)
-  fetchVoicemailBoxes()
+// Tenant voicemail defaults, in the Settings dialog.
+const defaults = ref(null)
+const openSettings = () => { showSettingsModal.value = true }
+const closeSettings = async () => {
+  if (defaults.value?.dirty && !(await askLeave())) return
+  showSettingsModal.value = false
 }
 
 // maxMessages '' and attachFile 'inherit' leave the mailbox on the tenant's

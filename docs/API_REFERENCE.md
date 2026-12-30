@@ -394,7 +394,7 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | GET | `/api/extension/portal/devices` | Extension's devices |
 | GET | `/api/extension/portal/call-history` | Call history |
 | GET | `/api/extension/portal/voicemail` | Voicemail |
-| GET/PUT | `/api/extension/portal/settings` | Extension settings |
+| GET/PUT | `/api/extension/portal/settings` | Extension settings. `voicemail_pin` sets a new PIN; empty or missing keeps it, and it is never returned |
 | GET/PUT | `/api/extension/portal/call-handling` | The user's own call handling, as `/api/extensions/:ext/call-handling`. PUT saves only do not disturb, ring time, forwarding, the no-answer action and follow me |
 | POST | `/api/extension/portal/call-handling/try` | Try a call on it |
 | GET | `/api/extension/portal/call-handling/choices` | What a rule's conditions can name |

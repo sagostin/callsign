@@ -248,36 +248,36 @@
 
       <div class="card" v-if="musicSettings.length">
         <h3>Hold music</h3>
-        <p class="help-text" style="margin-bottom: 16px;">What people hear when this extension puts them on hold. Upload music on the Music on Hold page. Changes save straight away.</p>
+        <p class="help-text" style="margin-bottom: 16px;">What people hear when this extension puts them on hold. Upload music on the Audio page.</p>
         <InheritedSettings
           hide-groups
           scope="extension"
           :settings="musicSettings"
-          :busy="extSettings.busy.value"
+          :busy="tabSaving"
           @set="extSettings.set"
         />
       </div>
 
       <div class="card" v-if="languageSettings.length">
         <h3>Language</h3>
-        <p class="help-text" style="margin-bottom: 16px;">The voice this extension hears for voicemail, phone codes and other built-in prompts. Callers who reach its voicemail hear it too. Changes save straight away.</p>
+        <p class="help-text" style="margin-bottom: 16px;">The voice this extension hears for voicemail, phone codes and other built-in prompts. Callers who reach its voicemail hear it too.</p>
         <InheritedSettings
           hide-groups
           scope="extension"
           :settings="languageSettings"
-          :busy="extSettings.busy.value"
+          :busy="tabSaving"
           @set="extSettings.set"
         />
       </div>
 
       <div class="card" v-if="recordSettings.length">
         <h3>Call recording</h3>
-        <p class="help-text" style="margin-bottom: 16px;">Which of this extension's calls are recorded. Changes save straight away.</p>
+        <p class="help-text" style="margin-bottom: 16px;">Which of this extension's calls are recorded.</p>
         <InheritedSettings
           hide-groups
           scope="extension"
           :settings="recordSettings"
-          :busy="extSettings.busy.value"
+          :busy="tabSaving"
           @set="extSettings.set"
         />
       </div>
@@ -289,7 +289,7 @@
           hide-groups
           scope="extension"
           :settings="transcriptSettings"
-          :busy="extSettings.busy.value"
+          :busy="tabSaving"
           @set="extSettings.set"
         />
       </div>
@@ -302,7 +302,6 @@
           <span v-if="ringToneError(ringTone.trim())" class="help-text text-bad" role="alert">{{ ringToneError(ringTone.trim()) }}</span>
           <span class="help-text">Its phones that have a ring set up for this name play it for calls to this extension. A ring tone from the number or ring group comes first.</span>
         </div>
-        <button class="btn-primary" :disabled="!!ringToneError(ringTone.trim())" @click="saveRingTone">Save ring tone</button>
       </div>
 
       <div class="card">
@@ -321,13 +320,12 @@
           <input id="pickup-from" v-model="pickup.pickupGroup" class="input-field" :placeholder="fromProfile.pickupGroup ? `From its profile: ${fromProfile.pickupGroup}` : pickup.callGroup || fromProfile.callGroup ? 'Same as its own groups' : 'e.g. sales'">
           <span class="help-text">Only needed when it should answer for groups it isn't in, such as a receptionist.</span>
         </div>
-        <button class="btn-primary" @click="savePickup">Save pickup groups</button>
       </div>
 
       <div class="card">
         <h3>Fax machine</h3>
         <label class="fax-line-toggle">
-          <input type="checkbox" :checked="faxLine" :disabled="savingFaxLine" @change="saveFaxLine($event.target.checked)">
+          <input type="checkbox" v-model="faxLine" :disabled="tabSaving">
           <span>
             <strong>This extension is a fax machine</strong>
             <span class="help-text">For a fax machine on an ATA port. Its calls to outside numbers are passed through to the carrier with T.38, so faxes go through reliably. To have faxes to a number ring it, set a fax box to pass calls through to this extension.</span>
@@ -335,6 +333,7 @@
         </label>
       </div>
 
+      <SaveBar :saving="tabSaving" :saved="tabSaved" :dirty="handlingDirty" :error="tabError" :error-count="tabTried ? handlingProblems : 0" @save="saveHandling" @undo="undoHandling" />
     </div>
 
     <!-- VOICEMAIL TAB -->
@@ -377,12 +376,12 @@
         
         <div v-if="hasVoicemail && mailboxSettings.length" class="mailbox-settings">
           <h4>Mailbox settings</h4>
-          <p class="help-text">Each one follows its profile or the tenant unless set here. Changes save straight away.</p>
+          <p class="help-text">Each one follows its profile or the tenant unless set here.</p>
           <InheritedSettings
             hide-groups
             scope="extension"
             :settings="mailboxSettings"
-            :busy="extSettings.busy.value"
+            :busy="tabSaving"
             @set="extSettings.set"
           />
         </div>
@@ -392,9 +391,7 @@
         </div>
       </div>
       
-      <div class="form-actions">
-        <button class="btn-primary" @click="saveVoicemail">Save Voicemail Settings</button>
-      </div>
+      <SaveBar :saving="tabSaving" :saved="tabSaved" :dirty="voicemailDirty" :error="tabError" :error-count="tabTried ? voicemailProblems : 0" @save="saveVoicemail" @undo="undoVoicemail" />
     </div>
 
     <div v-else-if="activeTab === 'devices'" class="form-single">
@@ -460,13 +457,14 @@
 import { askFirst } from '@/composables/useAsk'
 import { moduleOptionVisible } from '@/services/modules'
 import { loadDestinations, describeDestination } from '@/services/destinations'
-import { ref, computed, onMounted, onBeforeUnmount, inject, watch } from 'vue'
-import { useFormErrors } from '@/composables/useForm'
+import { ref, computed, onMounted, onBeforeUnmount, inject, nextTick, watch } from 'vue'
+import { showProblem, useFormErrors, useUnsavedChanges } from '@/composables/useForm'
+import SaveBar from '@/components/forms/SaveBar.vue'
 import { useRoute, useRouter } from 'vue-router'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { loadExtensionStatus, presenceOf } from '@/composables/extensionStatus'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
-import { useInheritedSettings } from '@/composables/useInheritedSettings'
+import { settingId, useInheritedSettings } from '@/composables/useInheritedSettings'
 import ExtensionEndpoints from '../../components/features/ExtensionEndpoints.vue'
 import { classChoice, describeCalls, tagList } from './classText'
 import { profileSummary } from './extensionProfileText'
@@ -501,16 +499,7 @@ const MAILBOX_FIELDS = {
   'transcription.voicemail_mode': 'transcribe_mode',
   'voicemail.pin_from_own_endpoint': 'pin_from_own_endpoint',
 }
-const extSettings = useInheritedSettings(
-  () => tenantSettingsAPI.extensionSettings(extension.value.ext),
-  async (module, key, value) => {
-    const field = `${module}.${key}`
-    if (EXTENSION_FIELDS[field]) await extensionsAPI.update(extension.value.id, { [EXTENSION_FIELDS[field]]: value })
-    else if (MAILBOX_FIELDS[field]) await voicemailAPI.updateBox(extension.value.ext, { [MAILBOX_FIELDS[field]]: value })
-    return tenantSettingsAPI.extensionSettings(extension.value.ext)
-  },
-  toast,
-)
+const extSettings = useInheritedSettings(() => tenantSettingsAPI.extensionSettings(extension.value.ext), null, toast)
 const handling = ref(null)
 const musicSettings = computed(() => extSettings.settings.value.filter(s => s.key === 'hold_music'))
 const languageSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling' && s.key === 'language'))
@@ -519,19 +508,6 @@ const transcriptSettings = computed(() => extSettings.settings.value.filter(s =>
 const mailboxSettings = computed(() => extSettings.settings.value.filter(s => MAILBOX_FIELDS[`${s.module}.${s.key}`]))
 const isLoading = ref(false)
 const faxLine = ref(false)
-const savingFaxLine = ref(false)
-async function saveFaxLine(on) {
-  savingFaxLine.value = true
-  try {
-    await extensionsAPI.update(extension.value.id, { fax_line: on })
-    faxLine.value = on
-    toast?.success?.(on ? 'Marked as a fax machine' : 'No longer a fax machine')
-  } catch (err) {
-    toast?.error?.(err.response?.data?.error || 'Could not save')
-  } finally {
-    savingFaxLine.value = false
-  }
-}
 // /admin/extensions/new has its own route (no :id param), so check the route name too
 const isNew = computed(() => route.name === 'ExtensionDetailNew' || route.params.id === 'new')
 const activeTab = ref('general')
@@ -725,6 +701,7 @@ onMounted(async () => {
   } else {
     // Generate random SIP password for new extension
     extension.value.sipPassword = generatePassword(16)
+    general.markClean()
   }
 })
 
@@ -820,11 +797,16 @@ async function fetchExtension() {
     vm.value.email = ext.voicemail_mail_to || ''
     vm.value.pin = ''
     vm.value.enabled = ext.voicemail_enabled !== false
+    vmStored = { ...vm.value }
     extSettings.refresh()
     loadGreeting()
     
     ringTone.value = ext.ring_tone || ''
     pickup.value = { callGroup: ext.call_group || '', pickupGroup: ext.pickup_group || '' }
+    keepCalls()
+    await nextTick() // the profile watcher
+    general.markClean()
+    box.markClean()
   } catch (error) {
     toast?.error('Failed to load extension', error.message)
     router.push('/admin/extensions')
@@ -885,7 +867,7 @@ async function saveExtension() {
       // Ensure profile_id is null if not set
       profile_id: extension.value.profileId || null,
       enabled: extension.value.enabled,
-      voicemail_enabled: vm.value.enabled,
+      ...(isNew.value ? { voicemail_enabled: vm.value.enabled } : {}),
       voicemail_pin: extension.value.vmPin || undefined,
       outbound_caller_id_name: extension.value.outboundName.trim(),
       outbound_caller_id_number: extension.value.outboundNumber.replace(/[\s().-]/g, ''),
@@ -916,9 +898,10 @@ async function saveExtension() {
     } else {
       await extensionsAPI.update(extension.value.id, payload)
       const box = leftSettings.value?.box || {}
-      if (Object.keys(box).length && (payload.voicemail_enabled ?? vm.value.enabled)) await voicemailAPI.updateBox(extension.value.ext, box)
+      if (Object.keys(box).length && (payload.voicemail_enabled ?? vmStored.enabled)) await voicemailAPI.updateBox(extension.value.ext, box)
       toast?.success('Extension updated successfully')
     }
+    general.markClean()
     router.push('/admin/extensions')
   } catch (error) {
     console.error(error)
@@ -928,44 +911,96 @@ async function saveExtension() {
   }
 }
 
-const saveVoicemail = async () => {
+// The Call Handling and Voicemail tabs each save what changed on them.
+const calls = useUnsavedChanges(() => [ringTone.value, pickup.value, faxLine.value])
+const box = useUnsavedChanges(vm)
+const general = useUnsavedChanges(extension)
+useUnsavedChanges(() => (extSettings.dirty.value ? extSettings.changes() : {}))
+let callsStored = {}
+let vmStored = {}
+const keepCalls = () => {
+  callsStored = { ringTone: ringTone.value, pickup: { ...pickup.value }, faxLine: faxLine.value }
+  calls.markClean()
+}
+const inBox = (s) => !!MAILBOX_FIELDS[settingId(s)]
+const changedIn = (mailbox) => extSettings.settings.value.filter((s) => s.changed && inBox(s) === mailbox)
+const handlingDirty = computed(() => calls.dirty.value || changedIn(false).length > 0)
+const voicemailDirty = computed(() => box.dirty.value || changedIn(true).length > 0)
+const handlingProblems = computed(() => changedIn(false).filter((s) => s.problem).length + (ringToneError(ringTone.value.trim()) ? 1 : 0))
+const voicemailProblems = computed(() => changedIn(true).filter((s) => s.problem).length)
+const tabSaving = ref(false)
+const tabSaved = ref(false)
+const tabError = ref('')
+const tabTried = ref(false)
+const resetTab = () => { tabSaved.value = false; tabError.value = ''; tabTried.value = false }
+watch(activeTab, resetTab)
+const undoSettings = (mailbox) => { for (const s of changedIn(mailbox)) extSettings.drop(settingId(s)) }
+// The settings changed on a tab, under the names their request uses.
+const settingFields = (mailbox) => {
+  const all = extSettings.changes()
+  const names = mailbox ? MAILBOX_FIELDS : EXTENSION_FIELDS
+  return Object.fromEntries(changedIn(mailbox).filter((s) => names[settingId(s)]).map((s) => [names[settingId(s)], all[settingId(s)]]))
+}
+async function saveTab(problems, work) {
+  if (tabSaving.value) return
+  resetTab()
+  tabTried.value = true
+  if (problems.value) return showProblem()
+  tabSaving.value = true
   try {
+    await work()
+    tabTried.value = false
+    tabSaved.value = true
+    await extSettings.refresh()
+  } catch (error) {
+    tabError.value = error.data?.error || error.message || "Couldn't save"
+  } finally {
+    tabSaving.value = false
+  }
+}
+
+const saveHandling = () => saveTab(handlingProblems, async () => {
+  const change = settingFields(false)
+  if (calls.dirty.value) {
+    Object.assign(change, { ring_tone: ringTone.value.trim(), call_group: pickup.value.callGroup, pickup_group: pickup.value.pickupGroup, fax_line: faxLine.value })
+  }
+  const stored = (await extensionsAPI.update(extension.value.id, change)).data || {}
+  ringTone.value = ringTone.value.trim()
+  pickup.value = { callGroup: stored.call_group ?? pickup.value.callGroup, pickupGroup: stored.pickup_group ?? pickup.value.pickupGroup }
+  keepCalls()
+  undoSettings(false)
+})
+function undoHandling() {
+  ringTone.value = callsStored.ringTone
+  pickup.value = { ...callsStored.pickup }
+  faxLine.value = callsStored.faxLine
+  undoSettings(false)
+  resetTab()
+}
+
+const saveVoicemail = () => saveTab(voicemailProblems, async () => {
+  if (box.dirty.value) {
     // The PIN field starts empty: send it only when one was typed, so
     // saving doesn't remove the mailbox's PIN.
-    const payload = {
-      voicemail_enabled: vm.value.enabled,
-      voicemail_mail_to: vm.value.email,
-    }
-    if (vm.value.pin) payload.voicemail_pin = vm.value.pin
-    await extensionsAPI.update(extension.value.id, payload)
+    const change = { voicemail_enabled: vm.value.enabled, voicemail_mail_to: vm.value.email }
+    if (vm.value.pin) change.voicemail_pin = vm.value.pin
+    await extensionsAPI.update(extension.value.id, change)
+    // The General tab has the same address.
+    const clean = !general.dirty.value
+    if (extension.value.email === vmStored.email) extension.value.email = vm.value.email
+    if (clean) general.markClean()
     vm.value.pin = ''
-    toast?.success('Voicemail settings saved')
-    extSettings.refresh()
-  } catch (error) {
-    toast?.error(error.response?.data?.error || error.message || 'Failed to save voicemail settings')
+    vmStored = { ...vm.value }
+    box.markClean()
   }
-}
-
-const saveRingTone = async () => {
-  try {
-    ringTone.value = ringTone.value.trim()
-    await extensionsAPI.update(extension.value.id, { ring_tone: ringTone.value })
-    toast?.success('Ring tone saved')
-  } catch (error) {
-    toast?.error(error.data?.error || error.message || "Couldn't save the ring tone")
-  }
-}
-
-const savePickup = async () => {
-  try {
-    const res = await extensionsAPI.update(extension.value.id, { call_group: pickup.value.callGroup, pickup_group: pickup.value.pickupGroup })
-    const saved = res?.data || {}
-    if (saved.call_group !== undefined) pickup.value.callGroup = saved.call_group
-    if (saved.pickup_group !== undefined) pickup.value.pickupGroup = saved.pickup_group
-    toast?.success('Pickup groups saved')
-  } catch (error) {
-    toast?.error(error.data?.error || error.message || "Couldn't save the pickup groups")
-  }
+  const change = settingFields(true)
+  if (Object.keys(change).length) await voicemailAPI.updateBox(extension.value.ext, change)
+  undoSettings(true)
+})
+function undoVoicemail() {
+  vm.value = { ...vmStored }
+  undoSettings(true)
+  resetTab()
 }
 
 const assignDID = async () => {
@@ -1014,6 +1049,8 @@ const confirmDelete = async () => {
   try {
     await extensionsAPI.delete(extension.value.id)
     toast?.success('Extension deleted')
+    for (const f of [general, calls, box]) f.markClean()
+    extSettings.undo()
     showDeleteModal.value = false
     router.push('/admin/extensions')
   } catch (error) {

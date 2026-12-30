@@ -202,6 +202,7 @@ func (h *Handler) UpdateExtensionSettings(c *fiber.Ctx) error {
 		ForwardNoAnswerDest    *string                 `json:"forward_no_answer_dest"`
 		VoicemailEnabled       *bool                   `json:"voicemail_enabled"`
 		VoicemailMailTo        *string                 `json:"voicemail_mail_to"`
+		VoicemailPin           *string                 `json:"voicemail_pin"`
 		RecordInbound          *bool                   `json:"record_inbound"`
 		RecordOutbound         *bool                   `json:"record_outbound"`
 		RingStrategy           *string                 `json:"ring_strategy"`
@@ -258,6 +259,15 @@ func (h *Handler) UpdateExtensionSettings(c *fiber.Ctx) error {
 	}
 	if req.VoicemailMailTo != nil {
 		ext.VoicemailMailTo = *req.VoicemailMailTo
+	}
+	if req.VoicemailPin != nil && *req.VoicemailPin != "" { // empty keeps the current one
+		if strings.Trim(*req.VoicemailPin, "0123456789") != "" {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "The PIN can only have digits"})
+		}
+		if err := models.CheckVoicemailPIN(h.DB, ext.TenantID, *req.VoicemailPin); err != nil {
+			return settingError(c, err)
+		}
+		ext.VoicemailPassword = *req.VoicemailPin
 	}
 	if err := h.setRecordFlags(ext, req.RecordInbound, req.RecordOutbound); err != nil {
 		return settingError(c, err)

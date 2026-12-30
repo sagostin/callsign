@@ -6,22 +6,13 @@
   </div>
   <form v-else class="cs-form sf" novalidate @submit.prevent="emit('save')">
     <slot />
-    <footer class="form-page-footer">
-      <div class="form-page-status" aria-live="polite">
-        <span v-if="error" class="form-page-error" role="alert">{{ error }}</span>
-        <span v-else-if="errorCount" class="form-page-error">
-          {{ errorCount === 1 ? '1 field needs attention' : `${errorCount} fields need attention` }}
-        </span>
-        <span v-else-if="dirty" class="form-page-dirty">Unsaved changes</span>
-        <span v-else-if="saved" class="form-page-dirty">Saved</span>
-      </div>
-      <button v-if="dirty" type="button" class="btn btn-secondary" :disabled="saving" @click="emit('undo')">Undo changes</button>
-      <button type="submit" class="btn btn-primary" :disabled="saving || !dirty">{{ saving ? 'Saving…' : 'Save changes' }}</button>
-    </footer>
+    <SaveBar :saving="saving" :saved="saved" :dirty="dirty" :error="error" :error-count="errorCount" @undo="emit('undo')" />
   </form>
 </template>
 
 <script setup>
+import SaveBar from '@/components/forms/SaveBar.vue'
+
 // One settings section with its own Save, inside a SettingsLayout. Until its
 // values have loaded there is nothing to save, so a failed load can't
 // overwrite them with blanks.

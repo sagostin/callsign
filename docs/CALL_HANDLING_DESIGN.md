@@ -94,7 +94,7 @@ Each is one pull request and works alone.
 
 ## Step 3, as built
 
-- **A page per profile**, one card per section: call handling, ringing, recording, calling out, features. Each says whether it is set here, locked, or left to the extension. A change saves straight away and sends only itself; `PUT /api/extension-profiles/:id` keeps what isn't sent.
+- **A page per profile**, one card per section: call handling, ringing, recording, calling out, features. Each says whether it is set here, locked, or left to the extension. The page saves with one button and sends only what changed; `PUT /api/extension-profiles/:id` keeps what isn't sent. Rules save in their own dialogs.
 - **Locks are per point of a call**, off by default, and there is one for the ring time (`models/call_locks.go`). Where a point is locked, the extension's own rules, forwarding, follow me and no-answer action are left out, and the profile's rules, the tenant's default and what is built in decide. What the extension had is kept and comes back when the lock goes. Calls, "Try a call", the call map, ring groups, lamps and the phone directory all follow it. A test checks that a locked extension's calls go exactly as if it had nothing of its own there.
 - **"Users may change their own call handling"** is on by default. Off, the portal shows the list without its controls, and the server refuses changes from the portal and star codes (`*72`, `*73`, `*21`). An admin can still set the extension up. Do not disturb is always the user's; a lock can decide what it does.
 - **Refused, not ignored:** setting something a lock would pass over is refused, for admins too, and the message names the profile. Clearing it is allowed.

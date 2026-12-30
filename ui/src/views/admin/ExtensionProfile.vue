@@ -8,19 +8,20 @@
         <span class="mark" :style="{ background: profile.color }" aria-hidden="true">{{ profile.name.charAt(0) }}</span>
         <h2>{{ profile.name }}</h2>
       </div>
-      <p class="lead">Each part below is set here for every extension with this profile, or left to the extension and the tenant. Changes save straight away.</p>
+      <p class="lead">Each part below is set here for every extension with this profile, or left to the extension and the tenant. Rules, for calls and for routing, save in their own windows; the rest with the button at the bottom.</p>
 
       <section class="card">
         <header><h3>Name and colour</h3></header>
+        <p v-if="problems.name" class="ch-error" role="alert">{{ problems.name }}</p>
         <div class="pair">
           <label class="field">Name
-            <input v-model="name" class="ch-input" maxlength="80" @change="saveName">
+            <input v-model="d.name" class="ch-input" maxlength="80" :aria-invalid="!!problems.name">
           </label>
           <fieldset class="field">
             <legend>Colour</legend>
             <div class="swatches">
-              <button v-for="(label, c) in PROFILE_COLOURS" :key="c" type="button" :aria-label="label" :title="label" :aria-pressed="profile.color === c" :style="{ background: c }" @click="save({ color: c })">
-                <Check v-if="profile.color === c" />
+              <button v-for="(label, c) in PROFILE_COLOURS" :key="c" type="button" :aria-label="label" :title="label" :aria-pressed="d.color === c" :style="{ background: c }" @click="d.color = c">
+                <Check v-if="d.color === c" />
               </button>
             </div>
           </fieldset>
@@ -29,74 +30,75 @@
 
       <section class="card">
         <header><h3>Call handling</h3><span class="who">{{ handlingWho }}</span></header>
-        <label class="ch-check"><input type="checkbox" :checked="ch.users_edit !== false" @change="save({ call_handling: { users_edit: $event.target.checked } }, $event)"> Users may change their own call handling</label>
+        <label class="ch-check"><input type="checkbox" v-model="d.users_edit"> Users may change their own call handling</label>
         <p class="ch-hint under">In the portal and with star codes: forwarding, follow me, ring time and rules. Do not disturb is always theirs.</p>
         <p class="intro">An extension's own rules and settings come first, then these. Lock a part and its extensions follow this profile there: what they have set themselves is kept, but not used.</p>
-        <CallHandling profile :api="extensionProfilesAPI" :owner-id="profile.id" :locked="ch.locked || []" @lock="setLock" />
+        <CallHandling profile :api="extensionProfilesAPI" :owner-id="profile.id" :locked="d.locked" @lock="setLock" />
       </section>
 
       <section class="card">
         <header><h3>Ringing</h3><span class="who">{{ ringWho }}</span></header>
         <label class="field narrow">Ring for
-          <span class="unit"><input v-model="ring" type="number" min="5" max="300" class="ch-input" placeholder="Not set" @change="saveRing"> seconds</span>
+          <span class="unit"><input v-model="d.ring_timeout" type="number" min="5" max="300" class="ch-input" placeholder="Not set" :aria-invalid="!!problems.ring"> seconds</span>
         </label>
+        <p v-if="problems.ring" class="ch-error" role="alert">{{ problems.ring }}</p>
         <p class="ch-hint">Then the call goes on to “Nobody answers”. Leave empty to use the tenant's time.</p>
-        <label class="ch-check"><input type="checkbox" :checked="!!ch.lock_ring_time" @change="save({ call_handling: { lock_ring_time: $event.target.checked } }, $event)"> Lock: extensions can't have a time of their own</label>
+        <label class="ch-check"><input type="checkbox" v-model="d.lock_ring_time"> Lock: extensions can't have a time of their own</label>
       </section>
 
       <section class="card">
         <header><h3>Audio</h3></header>
-        <InheritedSettings hide-groups scope="extension_profile" :settings="pick('call_handling.hold_music', 'call_handling.language')" :busy="settings.busy.value" @set="settings.set" />
+        <InheritedSettings hide-groups scope="extension_profile" :settings="pick('call_handling.hold_music', 'call_handling.language')" :busy="saving" @set="settings.set" />
         <label class="field narrow">Ring tone name
-          <input v-model="own.ring_tone" class="ch-input" maxlength="40" spellcheck="false" placeholder="Not set" :aria-invalid="!!toneError" @change="saveTone">
+          <input v-model="d.ring_tone" class="ch-input" maxlength="40" spellcheck="false" placeholder="Not set" :aria-invalid="!!problems.tone">
         </label>
-        <p v-if="toneError" class="ch-error" role="alert">{{ toneError }}</p>
-        <p class="ch-hint">Phones that have a ring set up for this name play it for calls to the extension itself. A ring tone from the number or ring group comes first. {{ who(profile.ring_tone) }}.</p>
+        <p v-if="problems.tone" class="ch-error" role="alert">{{ problems.tone }}</p>
+        <p class="ch-hint">Phones that have a ring set up for this name play it for calls to the extension itself. A ring tone from the number or ring group comes first. {{ who(d.ring_tone) }}.</p>
       </section>
 
       <section class="card">
-        <header><h3>Recording</h3><span class="who">{{ typeof perms.recording === 'boolean' ? 'Set here' : 'Left to the extension' }}</span></header>
+        <header><h3>Recording</h3><span class="who">{{ d.recording !== null ? 'Set here' : 'Left to the extension' }}</span></header>
         <label class="field">Record these extensions' calls
-          <select class="ch-input" :value="String(perms.recording ?? null)" @change="save({ permissions: { recording: JSON.parse($event.target.value) } })">
-            <option value="null">Up to each extension, or the tenant's default</option>
-            <option value="true">Always, every call</option>
-            <option value="false">Never</option>
+          <select class="ch-input" v-model="d.recording">
+            <option :value="null">Up to each extension, or the tenant's default</option>
+            <option :value="true">Always, every call</option>
+            <option :value="false">Never</option>
           </select>
         </label>
         <template v-if="recordCodes.length">
-          <label class="ch-check"><input type="checkbox" :checked="recordCodes.some((f) => !codesOff.includes(f.id))" @change="setRecordCodes($event.target.checked)"> <span>Record a call themselves by dialling <code>{{ recordCodes.map((f) => f.code).join(', ') }}</code> during it</span></label>
+          <label class="ch-check"><input type="checkbox" :checked="recordCodes.some((f) => !d.codes_off.includes(f.id))" @change="setRecordCodes($event.target.checked)"> <span>Record a call themselves by dialling <code>{{ recordCodes.map((f) => f.code).join(', ') }}</code> during it</span></label>
           <p class="ch-hint under">The same switch as this code under Features.</p>
         </template>
-        <InheritedSettings v-if="transcripts.length" hide-groups scope="extension_profile" :settings="transcripts" :busy="settings.busy.value" @set="settings.set" />
+        <InheritedSettings v-if="transcripts.length" hide-groups scope="extension_profile" :settings="transcripts" :busy="saving" @set="settings.set" />
       </section>
 
       <section class="card">
-        <header><h3>Voicemail</h3><span class="who">{{ typeof perms.voicemail === 'boolean' ? 'Set here' : 'Left to the extension' }}</span></header>
+        <header><h3>Voicemail</h3><span class="who">{{ d.voicemail !== null ? 'Set here' : 'Left to the extension' }}</span></header>
         <label class="field">Voicemail
-          <select class="ch-input" :value="String(perms.voicemail ?? null)" @change="save({ permissions: { voicemail: JSON.parse($event.target.value) } })">
-            <option value="null">Up to each extension</option>
-            <option value="true">Always on</option>
-            <option value="false">Always off</option>
+          <select class="ch-input" v-model="d.voicemail">
+            <option :value="null">Up to each extension</option>
+            <option :value="true">Always on</option>
+            <option :value="false">Always off</option>
           </select>
         </label>
-        <p v-if="perms.voicemail === false" class="ch-hint">Calls nobody answers aren't sent to these extensions' own mailboxes. Messages already there are kept.</p>
-        <InheritedSettings hide-groups scope="extension_profile" :settings="mailbox" :busy="settings.busy.value" @set="settings.set" />
+        <p v-if="d.voicemail === false" class="ch-hint">Calls nobody answers aren't sent to these extensions' own mailboxes. Messages already there are kept.</p>
+        <InheritedSettings hide-groups scope="extension_profile" :settings="mailbox" :busy="saving" @set="settings.set" />
       </section>
 
       <section class="card">
-        <header><h3>Calling out</h3><span class="who">{{ profile.class_of_service_id ? 'Set here, unless the extension has its own' : 'Left to the extension' }}</span></header>
+        <header><h3>Calling out</h3><span class="who">{{ d.class_of_service_id ? 'Set here, unless the extension has its own' : 'Left to the extension' }}</span></header>
         <label class="field">Class of service
-          <select class="ch-input" :value="profile.class_of_service_id || 0" @change="save({ class_of_service_id: Number($event.target.value) || null }, $event)">
+          <select class="ch-input" v-model="d.class_of_service_id">
             <option :value="0">Left to the extension</option>
             <option v-for="c in classes" :key="c.id" :value="c.id">{{ classChoice(c) }}</option>
           </select>
         </label>
         <p class="ch-hint">The outside calls these extensions may make. Emergency numbers always work. <router-link to="/admin/classes-of-service">Manage classes of service</router-link></p>
         <label class="field">Tags
-          <input v-model="tags" class="ch-input" placeholder="sales, floor-2" spellcheck="false" @change="save({ tags: tagList(tags) })">
+          <input v-model="d.tags" class="ch-input" placeholder="sales, floor-2" spellcheck="false">
         </label>
         <p class="ch-hint">Separated by commas. These extensions count as having them in <router-link to="/admin/routing-rules">routing rules</router-link>. API keys go by an extension's own tags only.</p>
-        <label class="ch-check"><input type="checkbox" :checked="perms.forward_outside !== false" @change="allow('forward_outside', $event)"> Forward calls outside the PBX</label>
+        <label class="ch-check"><input type="checkbox" v-model="d.forward_outside"> Forward calls outside the PBX</label>
         <p class="ch-hint under">With forwarding, follow me and rules, to numbers the extension may call.</p>
       </section>
 
@@ -119,53 +121,53 @@
       </section>
 
       <section class="card">
-        <header><h3>Caller ID</h3><span class="who">{{ who(profile.outbound_caller_id_name || profile.outbound_caller_id_number) }}</span></header>
+        <header><h3>Caller ID</h3><span class="who">{{ who(d.outbound_caller_id_name || d.outbound_caller_id_number) }}</span></header>
         <p class="ch-hint">What people outside see when these extensions call them.</p>
         <div class="pair">
           <label class="field">Name
-            <input v-model="own.outbound_caller_id_name" class="ch-input" maxlength="40" placeholder="Not set" @change="saveOwn('outbound_caller_id_name')">
+            <input v-model="d.outbound_caller_id_name" class="ch-input" maxlength="40" placeholder="Not set">
           </label>
           <label class="field">Number
-            <input v-model="own.outbound_caller_id_number" class="ch-input" inputmode="tel" list="profile-numbers" placeholder="Not set" @change="saveOwn('outbound_caller_id_number', phone)">
+            <input v-model="d.outbound_caller_id_number" class="ch-input" inputmode="tel" list="profile-numbers" placeholder="Not set">
           </label>
         </div>
         <datalist id="profile-numbers"><option v-for="n in numbers" :key="n.id" :value="n.destination_number">{{ n.description || '' }}</option></datalist>
       </section>
 
       <section class="card">
-        <header><h3>Emergency calls</h3><span class="who">{{ who(profile.location_id || profile.emergency_caller_id_number) }}</span></header>
+        <header><h3>Emergency calls</h3><span class="who">{{ who(d.location_id || d.emergency_caller_id_number) }}</span></header>
         <p class="ch-hint">Set these only if every phone with this profile is in the same place. Responders and the people alerted are told where that is.</p>
         <label class="field">Location
-          <select v-model="own.location_id" class="ch-input" @change="save({ location_id: own.location_id || null })">
+          <select v-model="d.location_id" class="ch-input">
             <option :value="0">Left to the extension, or the default location</option>
             <option v-for="l in locations" :key="l.id" :value="l.id">{{ placeText(l) }}</option>
           </select>
         </label>
         <label class="field">Callback number
-          <input v-model="own.emergency_caller_id_number" class="ch-input" inputmode="tel" list="profile-numbers" placeholder="The location's own number" @change="saveOwn('emergency_caller_id_number', phone)">
+          <input v-model="d.emergency_caller_id_number" class="ch-input" inputmode="tel" list="profile-numbers" placeholder="The location's own number">
         </label>
         <p class="ch-hint">Shown on emergency calls so responders can call back. An extension with a location of its own is somewhere else, so it uses neither of these.</p>
       </section>
 
       <section class="card">
-        <header><h3>Billing</h3><span class="who">{{ who(profile.account_code) }}</span></header>
+        <header><h3>Billing</h3><span class="who">{{ who(d.account_code) }}</span></header>
         <label class="field">Account code
-          <input v-model="own.account_code" class="ch-input" maxlength="40" spellcheck="false" placeholder="Not set" @change="saveOwn('account_code')">
+          <input v-model="d.account_code" class="ch-input" maxlength="40" spellcheck="false" placeholder="Not set">
         </label>
         <p class="ch-hint">Put on these extensions' call records, so a billing system can charge the right account.</p>
       </section>
 
       <section class="card">
         <header><h3>Features</h3><span class="who">Set here</span></header>
-        <label class="ch-check"><input type="checkbox" :checked="!!perms.portal" @change="allow('portal', $event)"> Sign in to the user portal</label>
-        <label class="ch-check"><input type="checkbox" :checked="!!perms.monitor" @change="allow('monitor', $event)"> Listen to, whisper on and barge into other extensions' calls</label>
+        <label class="ch-check"><input type="checkbox" v-model="d.portal"> Sign in to the user portal</label>
+        <label class="ch-check"><input type="checkbox" v-model="d.monitor"> Listen to, whisper on and barge into other extensions' calls</label>
         <h4>Call pickup</h4>
         <div class="pair">
           <label class="field">Pickup groups they are in
-            <input v-model="own.call_group" class="ch-input" spellcheck="false" placeholder="Not set" @change="saveOwn('call_group')">
+            <input v-model="d.call_group" class="ch-input" spellcheck="false" placeholder="Not set">
           </label>
           <label class="field">Groups they pick up from
-            <input v-model="own.pickup_group" class="ch-input" spellcheck="false" :placeholder="own.call_group ? 'The same groups' : 'Not set'" @change="saveOwn('pickup_group')">
+            <input v-model="d.pickup_group" class="ch-input" spellcheck="false" :placeholder="d.call_group ? 'The same groups' : 'Not set'">
           </label>
         </div>
         <p class="ch-hint">Separated by commas. Members can answer each other's ringing calls. An extension with groups of its own uses those instead.</p>
@@ -176,11 +178,13 @@
             <button type="button" class="ch-link" @click="setCodes(featureCodes.map((f) => f.id))">Allow none</button>
           </span>
         </div>
-        <p class="ch-hint">{{ featureCodes.length ? `A code that's off plays "not authorized". ${featureCodes.filter((f) => codesOff.includes(f.id)).length} of ${featureCodes.length} off.` : 'This tenant has no star codes.' }}</p>
+        <p class="ch-hint">{{ featureCodes.length ? `A code that's off plays "not authorized". ${featureCodes.filter((f) => d.codes_off.includes(f.id)).length} of ${featureCodes.length} off.` : 'This tenant has no star codes.' }}</p>
         <div class="codes">
-          <label v-for="f in featureCodes" :key="f.id" class="ch-check"><input type="checkbox" :checked="!codesOff.includes(f.id)" @change="setCodes($event.target.checked ? codesOff.filter((x) => x !== f.id) : [...codesOff, f.id])"> <code>{{ f.code }}</code> {{ f.name }}</label>
+          <label v-for="f in featureCodes" :key="f.id" class="ch-check"><input type="checkbox" :checked="!d.codes_off.includes(f.id)" @change="setCodes($event.target.checked ? d.codes_off.filter((x) => x !== f.id) : [...d.codes_off, f.id])"> <code>{{ f.code }}</code> {{ f.name }}</label>
         </div>
       </section>
+
+      <SaveBar :saving="saving" :saved="saved" :dirty="dirty" :error="error" :error-count="tried ? problemCount : 0" @save="submit" @undo="undo" />
 
       <RuleForm v-if="editing" :rule="editing" :choices="choices" :note="editing.id ? '' : newRuleNote" :prepare="giveTag" @close="editing = null" @saved="ruleSaved" />
     </template>
@@ -188,16 +192,18 @@
 </template>
 
 <script setup>
-// One extension profile, in sections. Every control saves its own part; the
-// server keeps what isn't sent.
+// One extension profile, in sections, saved together: only what changed is
+// sent. Rules have dialogs of their own.
 import { computed, inject, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowLeft, Check } from 'lucide-vue-next'
 import CallHandling from '@/components/calls/CallHandling.vue'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
+import SaveBar from '@/components/forms/SaveBar.vue'
 import RuleForm from '@/components/routing/RuleForm.vue'
 import { NO_CHOICES, choicesFrom, matchText, problemText, thenText } from '@/components/routing/ruleText'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'
+import { showProblem, useUnsavedChanges } from '@/composables/useForm'
 import { ringToneError } from '@/utils/ringTone'
 import { EVENTS } from '@/services/callHandling'
 import { classesOfServiceAPI, extensionProfilesAPI, featureCodesAPI, locationAPI, numbersAPI, routingRulesAPI } from '@/services/api'
@@ -209,35 +215,37 @@ const toast = inject('toast', null)
 const id = useRoute().params.id
 const profile = ref(null)
 const loadError = ref('')
-const name = ref('')
-const ring = ref('')
-const tags = ref('')
 const classes = ref([])
 const featureCodes = ref([])
 const numbers = ref([])
 const locations = ref([])
-const own = ref({}) // the text and choices being typed, until they're saved
-const perms = computed(() => profile.value.permissions || {})
-const ch = computed(() => profile.value.call_handling || {})
-const codesOff = computed(() => perms.value.disabled_feature_codes || [])
+const d = ref({}) // the profile as edited, until it's saved
 
 const handlingWho = computed(() => {
-  const n = (ch.value.locked || []).length
+  const n = d.value.locked.length
   return n === EVENTS.length ? 'Locked' : n ? 'Partly locked' : 'The extension comes first'
 })
-const ringWho = computed(() => (ch.value.lock_ring_time ? 'Locked' : ch.value.ring_timeout ? 'Set here, unless the extension has its own' : 'Left to the extension'))
+const ringWho = computed(() => (d.value.lock_ring_time ? 'Locked' : d.value.ring_timeout ? 'Set here, unless the extension has its own' : 'Left to the extension'))
 
+const sorted = (list) => [...(list || [])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+function editable(p) {
+  const ch = p.call_handling || {}
+  const perms = p.permissions || {}
+  return {
+    name: p.name, color: p.color,
+    users_edit: ch.users_edit !== false, locked: sorted(ch.locked), ring_timeout: ch.ring_timeout ?? '', lock_ring_time: !!ch.lock_ring_time,
+    recording: perms.recording ?? null, voicemail: perms.voicemail ?? null, forward_outside: perms.forward_outside !== false,
+    portal: !!perms.portal, monitor: !!perms.monitor, codes_off: sorted(perms.disabled_feature_codes),
+    class_of_service_id: p.class_of_service_id || 0, location_id: p.location_id || 0, tags: (p.tags || []).join(', '),
+    outbound_caller_id_name: p.outbound_caller_id_name || '', outbound_caller_id_number: p.outbound_caller_id_number || '',
+    emergency_caller_id_number: p.emergency_caller_id_number || '', account_code: p.account_code || '',
+    ring_tone: p.ring_tone || '', call_group: p.call_group || '', pickup_group: p.pickup_group || '',
+  }
+}
 function show(p) {
   profile.value = p
-  name.value = p.name
-  ring.value = p.call_handling?.ring_timeout ?? ''
-  tags.value = (p.tags || []).join(', ')
-  own.value = {
-    outbound_caller_id_name: p.outbound_caller_id_name, outbound_caller_id_number: p.outbound_caller_id_number,
-    emergency_caller_id_number: p.emergency_caller_id_number, location_id: p.location_id || 0, account_code: p.account_code,
-    ring_tone: p.ring_tone, call_group: p.call_group, pickup_group: p.pickup_group,
-  }
-  toneError.value = ''
+  d.value = editable(p)
+  markClean()
 }
 const who = (set) => (set ? 'Set here, unless the extension has its own' : 'Left to the extension')
 const placeText = (l) => [l.name, [l.address1, l.city].filter(Boolean).join(', ')].filter(Boolean).join(' – ')
@@ -266,55 +274,81 @@ onMounted(async () => {
   }
 })
 
-// One save at a time, in order, so a later answer never shows an older state.
-let queue = Promise.resolve()
-function save(change, ev) {
-  const box = ev?.target
-  queue = queue.then(async () => {
-    try {
-      show((await extensionProfilesAPI.update(id, change)).data)
-      toast?.success?.('Saved')
-    } catch (e) {
-      toast?.error?.(e.data?.error || e.message || "Couldn't save")
-      if (box?.type === 'checkbox') box.checked = !box.checked
-      else if (box) box.value = profile.value.class_of_service_id || 0
-      show(profile.value)
-    }
-  })
-  return queue
-}
-const phone = (s) => s.replace(/[\s().-]/g, '')
-const saveOwn = (key, clean = (s) => s) => save({ [key]: clean(own.value[key].trim()) })
-// Settings the tenant or plan can set too: each saves by itself.
-const settings = useInheritedSettings(() => extensionProfilesAPI.settings(id), async (module, key, value) => {
-  await queue
-  show((await extensionProfilesAPI.update(id, { settings: { [`${module}.${key}`]: value } })).data)
-  return extensionProfilesAPI.settings(id)
-}, toast)
+// Settings the tenant or plan can set too: sent with the rest.
+const settings = useInheritedSettings(() => extensionProfilesAPI.settings(id), null, toast)
 const pick = (...ids) => ids.map((x) => settings.settings.value.find((s) => `${s.module}.${s.key}` === x)).filter(Boolean)
 const transcripts = computed(() => pick('transcription.recording_auto', 'transcription.live_auto'))
 const mailbox = computed(() => pick('voicemail.email_notify', 'voicemail.email_attach_audio', 'voicemail.email_delete_after', 'transcription.voicemail_mode'))
-const toneError = ref('')
-function saveTone() {
-  toneError.value = ringToneError(own.value.ring_tone.trim()) || ''
-  if (!toneError.value) saveOwn('ring_tone')
+
+const { dirty, markClean } = useUnsavedChanges(() => ({ ...d.value, settings: settings.dirty.value ? settings.changes() : {} }))
+const saving = ref(false)
+const saved = ref(false)
+const error = ref('')
+const tried = ref(false)
+const problems = computed(() => {
+  const n = d.value.ring_timeout
+  return {
+    ...(d.value.name?.trim() ? {} : { name: 'Give the profile a name' }),
+    ...(n === '' || (Number.isInteger(n) && n >= 5 && n <= 300) ? {} : { ring: 'Use 5 to 300 seconds, or leave it empty.' }),
+    ...(ringToneError((d.value.ring_tone || '').trim()) ? { tone: ringToneError(d.value.ring_tone.trim()) } : {}),
+  }
+})
+const problemCount = computed(() => Object.keys(problems.value).length + settings.problems.value)
+
+const phone = (s) => s.replace(/[\s().-]/g, '')
+const IN_HANDLING = ['users_edit', 'locked', 'ring_timeout', 'lock_ring_time']
+const IN_PERMISSIONS = ['recording', 'voicemail', 'forward_outside', 'portal', 'monitor', 'codes_off']
+function changes() {
+  const was = editable(profile.value)
+  const out = {}
+  const put = (group, key, v) => { out[group] = { ...out[group], [key]: v } }
+  for (const [key, v] of Object.entries(d.value)) {
+    if (JSON.stringify(v) === JSON.stringify(was[key])) continue
+    if (IN_HANDLING.includes(key)) put('call_handling', key, v === '' ? null : v)
+    else if (IN_PERMISSIONS.includes(key)) put('permissions', key === 'codes_off' ? 'disabled_feature_codes' : key, v)
+    else if (key === 'tags') out.tags = tagList(v)
+    else if (key.endsWith('_id')) out[key] = v || null
+    else out[key] = key.endsWith('_number') ? phone(v) : v.trim()
+  }
+  if (settings.dirty.value) out.settings = settings.changes()
+  return out
+}
+async function submit() {
+  if (saving.value) return
+  error.value = ''
+  saved.value = false
+  tried.value = true
+  if (problemCount.value) return showProblem()
+  saving.value = true
+  try {
+    const p = (await extensionProfilesAPI.update(id, changes())).data
+    settings.undo()
+    show(p)
+    tried.value = false
+    saved.value = true
+    await settings.refresh()
+  } catch (e) {
+    error.value = e.data?.error || e.message || "Couldn't save"
+  } finally {
+    saving.value = false
+  }
+}
+function undo() {
+  settings.undo()
+  show(profile.value)
+  error.value = ''
+  saved.value = false
+  tried.value = false
 }
 const recordCodes = computed(() => featureCodes.value.filter((f) => f.function === 'recording.call'))
 function setRecordCodes(on) {
   const ids = recordCodes.value.map((f) => f.id)
-  const others = codesOff.value.filter((x) => !ids.includes(x))
+  const others = d.value.codes_off.filter((x) => !ids.includes(x))
   setCodes(on ? others : [...others, ...ids])
 }
-const allow = (key, ev) => save({ permissions: { [key]: ev.target.checked } }, ev)
-const setCodes = (off) => save({ permissions: { disabled_feature_codes: off } })
-function saveName() {
-  if (!name.value.trim()) { name.value = profile.value.name; return }
-  save({ name: name.value })
-}
-const saveRing = () => save({ call_handling: { ring_timeout: ring.value === '' ? null : Number(ring.value) } })
-function setLock(when, on, ev) {
-  const others = (ch.value.locked || []).filter((x) => x !== when)
-  save({ call_handling: { locked: on ? [...others, when] : others } }, ev)
+const setCodes = (off) => { d.value.codes_off = sorted(off) }
+function setLock(when, on) {
+  d.value.locked = sorted([...d.value.locked.filter((x) => x !== when), ...(on ? [when] : [])])
 }
 
 // Routing rules are for a profile by a tag: one it has, or that the class of
@@ -358,7 +392,11 @@ async function newRule() {
 async function giveTag(rule) {
   const mine = profile.value.tags || []
   if (editing.value.id || !rule.tags.includes(ownTag.value) || mine.includes(ownTag.value)) return
-  show((await extensionProfilesAPI.update(id, { tags: [...mine, ownTag.value] })).data)
+  const p = (await extensionProfilesAPI.update(id, { tags: [...mine, ownTag.value] })).data
+  const edits = { ...d.value, tags: tagList(d.value.tags).includes(ownTag.value) ? d.value.tags : [d.value.tags, ownTag.value].filter(Boolean).join(', ') }
+  const changed = dirty.value
+  show(p)
+  if (changed) d.value = edits // the rest is still unsaved
 }
 async function ruleSaved() {
   editing.value = null

@@ -18,6 +18,7 @@ func TestPortalCallHandling(t *testing.T) {
 		api.Post("/auth/extension/login", h.ExtensionLogin)
 	}, func(h *Handler, p fiber.Router) {
 		own, edit := h.PortalCallHandling, h.PortalCallEdit
+		p.Put("/settings", h.UpdateExtensionSettings)
 		p.Get("/call-handling", own(h.GetCallHandling))
 		p.Put("/call-handling", own(h.UpdatePortalCallHandling))
 		p.Post("/call-handling/try", own(h.TryCallHandling))
@@ -69,6 +70,20 @@ func TestPortalCallHandling(t *testing.T) {
 	h.DB.First(&me, me.ID)
 	if !me.DoNotDisturb || me.CallTimeout == nil || *me.CallTimeout != 17 || models.EffectiveForward(h.DB, &me, models.RuleOnPhone) != "1002" {
 		t.Errorf("not saved: %+v", me)
+	}
+	pin := func() string {
+		var e models.Extension
+		h.DB.First(&e, me.ID)
+		return e.VoicemailPassword
+	}
+	for _, c := range []struct {
+		body, want string
+		status     int
+	}{{`{"voicemail_pin":"482913"}`, "482913", 200}, {`{"voicemail_pin":""}`, "482913", 200}, {`{"voicemail_mail_to":"a@b.test"}`, "482913", 200},
+		{`{"voicemail_pin":"48a913"}`, "482913", 400}, {`{"voicemail_pin":"1"}`, "482913", 400}} {
+		if st, b := do("PUT", "/settings", c.body); st != c.status || pin() != c.want {
+			t.Errorf("PIN %s: %d %s", c.body, st, b)
+		}
 	}
 	if me.Password != before.Password || me.TollAllow != before.TollAllow || me.Extension != "1001" || me.PortalDisabled || me.ProfileID != nil {
 		t.Error("a user changed what only an admin may")

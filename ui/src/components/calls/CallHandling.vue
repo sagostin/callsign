@@ -7,11 +7,11 @@
     <div v-if="ext" class="switches">
       <label class="ch-check"><input type="checkbox" :checked="ext.do_not_disturb" :disabled="busy" @change="quick({ do_not_disturb: $event.target.checked })"> <strong>Do not disturb</strong></label>
       <div v-if="!readOnly && !isLocked('any_call')" class="forward-all">
-        <label class="ch-check"><input v-model="fwd.on" type="checkbox" :disabled="busy" @change="toggleForward"> <strong>Forward everything{{ fwd.on ? ' to' : '' }}</strong></label>
+        <label class="ch-check"><input v-model="fwd.on" type="checkbox" :disabled="busy"> <strong>Forward everything{{ fwd.on ? ' to' : '' }}</strong></label>
         <template v-if="fwd.on">
           <SendTo v-model="fwd.to" label="Forward everything to" />
-          <button v-if="fwd.to !== savedForward" type="button" class="ch-btn primary" :disabled="busy || !fwd.to" @click="quick({ forward_all_enabled: true, forward_all_destination: fwd.to })">Save</button>
         </template>
+        <button v-if="(fwd.on ? fwd.to : '') !== savedForward || (fwd.on && !savedForward)" type="button" class="ch-btn primary" :disabled="busy || (fwd.on && !fwd.to)" @click="saveForward">Save</button>
       </div>
     </div>
 
@@ -190,9 +190,7 @@ async function change(what, done) {
   }
 }
 const quick = (fields) => change(() => props.api.update(props.ownerId, fields), 'Saved')
-function toggleForward() {
-  if (!fwd.on && savedForward.value) quick({ forward_all_enabled: false })
-}
+const saveForward = () => quick(fwd.on ? { forward_all_enabled: true, forward_all_destination: fwd.to } : { forward_all_enabled: false })
 // The dialogs show their own errors.
 async function saveFields(fields) {
   await props.api.update(props.ownerId, fields)

@@ -4,17 +4,13 @@
 
     <FormSection v-else-if="section === 'locations'"><LocationManager /></FormSection>
 
-    <FormSection v-else-if="section === 'modules'" title="Modules"
-      description="Turn whole features on or off for this tenant. Changes apply straight away, on phones and in the portal. &quot;Plan default&quot; follows the tenant's plan, or the system default when the plan doesn't set it.">
-      <p v-if="!moduleState.loaded" role="status">Loading…</p>
-      <ModuleSwitches v-else :modules="moduleState.modules" :save="tenantSettingsAPI.setModule" @update="setModules" @failed="loadModules(true)" />
-    </FormSection>
+    <p v-else-if="section === 'modules' && !moduleState.loaded" role="status">Loading…</p>
+    <ModuleSwitches v-else-if="section === 'modules'" title="Modules"
+      description="Turn whole features on or off for this tenant, on phones and in the portal. &quot;Plan default&quot; follows the tenant's plan, or the system default when the plan doesn't set it."
+      :modules="moduleState.modules" :save="tenantSettingsAPI.setModule" @update="setModules" />
 
-    <FormSection v-else-if="section === 'defaults'" title="Call and voicemail defaults"
-      description="Defaults for this tenant's extensions, forwarding, mailboxes, hold music, parking, recordings, faxes, scheduled calls and sign-in. Each follows the plan or the system unless you set it here, and some can be set closer still, on an extension, mailbox or fax box. Values locked by the plan or system can't be changed. Changes save as you make them.">
-      <p v-if="inherited.loading.value && !inherited.settings.value.length" role="status">Loading…</p>
-      <InheritedSettings v-else scope="tenant" :settings="inherited.settings.value" :busy="inherited.busy.value" @set="inherited.set" />
-    </FormSection>
+    <DefaultsForm v-else-if="section === 'defaults'" scope="tenant" :load="tenantSettingsAPI.listSettingValues" :save="tenantSettingsAPI.setSettingValue" title="Call and voicemail defaults"
+      description="Defaults for this tenant's extensions, forwarding, mailboxes, hold music, parking, recordings, faxes, scheduled calls and sign-in. Each follows the plan or the system unless you set it here, and some can be set closer still, on an extension, mailbox or fax box. Values locked by the plan or system can't be changed." />
 
     <FormSection v-else-if="section === 'messaging'" title="Texting"
       description="Opt-outs, automatic replies and how many texts you've sent. Your provider sets up the carrier.">
@@ -64,7 +60,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import {
   Settings, MapPin, MessageSquare, Gauge, Mail, Blocks, SlidersHorizontal, FileText, KeyRound, LogIn, Webhook, Sparkles, Bot,
 } from 'lucide-vue-next'
@@ -74,7 +70,7 @@ import TenantGeneral from '@/components/settings/TenantGeneral.vue'
 import EmailServer from '@/components/settings/EmailServer.vue'
 import UsageLimits from '@/components/settings/UsageLimits.vue'
 import LocationManager from './LocationManager.vue'
-import InheritedSettings from '@/components/settings/InheritedSettings.vue'
+import DefaultsForm from '@/components/settings/DefaultsForm.vue'
 import EmailTemplates from '@/components/settings/EmailTemplates.vue'
 import SummaryTemplates from '@/components/settings/SummaryTemplates.vue'
 import SpeechProviders from '@/views/system/SpeechProviders.vue'
@@ -84,7 +80,6 @@ import SignInProviders from '@/components/settings/SignInProviders.vue'
 import Integrations from '@/components/settings/Integrations.vue'
 import ModuleSwitches from '@/components/settings/ModuleSwitches.vue'
 import Texting from '@/components/settings/Texting.vue'
-import { useInheritedSettings } from '@/composables/useInheritedSettings'
 import { tenantSettingsAPI } from '@/services/api'
 import { useModules } from '@/services/modules'
 
@@ -92,12 +87,6 @@ const { moduleState, loadModules, setModules, isModuleEnabled } = useModules()
 // The tenant's own provider lists, for their Add buttons.
 const ownSpeech = ref(null)
 const ownModels = ref(null)
-
-const inherited = useInheritedSettings(
-  () => tenantSettingsAPI.listSettingValues(),
-  (module, key, value, locked) => tenantSettingsAPI.setSettingValue(module, key, value, locked),
-  inject('toast'),
-)
 
 const groups = computed(() => [
   { title: 'General', items: [
@@ -125,7 +114,6 @@ const groups = computed(() => [
 
 onMounted(() => {
   loadModules(true)
-  inherited.refresh()
 })
 </script>
 

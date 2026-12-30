@@ -87,3 +87,9 @@ export function useRefusals(form) {
   }
   return { refuse, refusal }
 }
+
+// Brings the first message about a field into view, on a page whose Save is
+// far from it.
+export function showProblem() {
+  requestAnimationFrame(() => document.querySelector('.is-problem, .ch-error, .text-bad[role=alert]')?.scrollIntoView({ block: 'center' }))
+}

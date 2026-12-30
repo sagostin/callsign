@@ -38,7 +38,7 @@
 <script setup>
 // A settings page: a list of sections beside the open one, which the address
 // names (?section=email-templates), so links and Back work. A section with
-// fields to save is a SectionForm; the others save each change themselves.
+// fields to save is a SectionForm, with a Save button of its own.
 //
 //   <SettingsLayout title="Tenant Settings" :groups="[{ title, items: [{ id, label, icon }] }]" v-slot="{ section }">
 import { computed } from 'vue'
