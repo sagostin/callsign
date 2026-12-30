@@ -235,11 +235,11 @@ collect_email_config() {
         prompt_password "SMTP password" SMTP_PASSWORD
         prompt "From email address" "noreply@$DOMAIN" SMTP_FROM
     else
-        SMTP_HOST="smtp.example.com"
+        SMTP_HOST=""
         SMTP_PORT="587"
         SMTP_USER=""
         SMTP_PASSWORD=""
-        SMTP_FROM="noreply@example.com"
+        SMTP_FROM=""
     fi
 }
 
@@ -443,7 +443,6 @@ SMTP_PORT=$SMTP_PORT
 SMTP_USER=$SMTP_USER
 SMTP_PASSWORD=$SMTP_PASSWORD
 SMTP_FROM=$SMTP_FROM
-SMTP_TLS=true
 
 # ===================================
 # Transcription

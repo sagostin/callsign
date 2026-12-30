@@ -94,7 +94,7 @@ The Call Flows page (`/admin/call-flows`) draws `GET /api/call-map`: every numbe
 
 **Reports & Audit**: CDR Viewer, Reports/Analytics, Audit Log
 
-**Settings**: Tenant Settings (general, branding, SMTP, messaging), Classes of Service, E911 Locations
+**Settings**: Tenant Settings (general, email server, texting, sign-in and more; `SettingsLayout.vue` with a section per `?section=`), Classes of Service, E911 Locations
 
 ### System Admin Portal (`/system`)
 
@@ -118,7 +118,7 @@ Layout: `LayoutShell.vue` — Same shell as admin but with system-level navigati
 | `/system/messaging` | `MessagingProviders.vue` | SMS/MMS provider management |
 | `/system/logs` | `SystemLogs.vue` | FreeSWITCH console & API logs |
 | `/system/security` | `SystemSecurity.vue` | Banned IP management |
-| `/system/settings` | `SystemSettings.vue` | Global system settings |
+| `/system/settings` | `SystemSettings.vue` | Email server and templates, defaults for every tenant, single sign-on |
 | `/system/config-inspector` | `ConfigInspector.vue` | FreeSWITCH config file browser |
 
 ---

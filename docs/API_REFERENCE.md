@@ -272,7 +272,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | GET/PUT | `/api/tenant/settings` | General tenant settings |
 | GET/PUT | `/api/tenant/branding` | Tenant branding |
 | GET/PUT | `/api/tenant/smtp` | SMTP configuration |
-| POST | `/api/tenant/smtp/test` | Test SMTP |
+| POST | `/api/tenant/smtp/test` | Send yourself a test with the saved settings |
 | GET/PUT | `/api/tenant/messaging` | Messaging settings |
 | GET | `/api/classes-of-service` | Classes of service, with how many extensions and profiles use each |
 | POST/PUT/DELETE | `/api/classes-of-service[/:id]` | Create, change, delete (409 while in use); tenant admins |
@@ -352,7 +352,8 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | POST | `/api/system/firmware/:id/tell` | Ask the waiting phones that are signed in to update now, 3 seconds apart |
 | GET | `/api/firmware/:uuid/:file` | The file, for phones (no sign-in; the UUID is random) |
 | GET/DELETE | `/api/system/security/banned-ips[/:ip]` | IP ban management |
-| GET/PUT | `/api/system/settings` | System settings |
+| GET/PUT | `/api/system/email` | The email server for the whole system. The password is never returned; `using` says which server is in use |
+| POST | `/api/system/email/test` | Send yourself a test through it |
 | GET | `/api/system/status` | System status |
 | GET | `/api/system/stats` | System statistics |
 | GET | `/api/system/logs` | The latest log lines, oldest first: `?source=freeswitch\|api`, `?level=` (that level and worse), `?search=`, `?limit=` (500, at most 5000) |

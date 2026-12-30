@@ -124,7 +124,8 @@
 }
 .cs-form .input-field:hover:not(:disabled) { border-color: var(--border-hover); }
 .cs-form .input-field:focus { border-color: var(--border-focus); box-shadow: 0 0 0 3px var(--primary-light); }
-.cs-form .input-field:disabled { background: var(--bg-hover); color: var(--text-muted); cursor: not-allowed; }
+.cs-form .input-field:disabled,
+.cs-form input.input-field[readonly] { background: var(--bg-hover); color: var(--text-muted); cursor: not-allowed; }
 .cs-form textarea.input-field { resize: vertical; min-height: 64px; font-family: inherit; }
 .cs-form .input-field.mono { font-family: var(--font-mono); }
 

@@ -1552,19 +1552,6 @@ func (h *Handler) ReloadSofiaXML(c *fiber.Ctx) error {
 // System Settings & Status
 // =====================
 
-func (h *Handler) GetSystemSettings(c *fiber.Ctx) error {
-	return c.JSON(fiber.Map{
-		"server_host":     h.Config.ServerHost,
-		"server_port":     h.Config.ServerPort,
-		"db_host":         h.Config.DBHost,
-		"freeswitch_host": h.Config.FreeSwitchHost,
-	})
-}
-
-func (h *Handler) UpdateSystemSettings(c *fiber.Ctx) error {
-	return c.Status(http.StatusNotImplemented).JSON(fiber.Map{"error": "Not implemented"})
-}
-
 func (h *Handler) GetSystemStatus(c *fiber.Ctx) error {
 	status := fiber.Map{
 		"status":   "operational",

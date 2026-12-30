@@ -68,10 +68,10 @@ func (s *Service) ForTenant(settingsJSON string) *Service {
 
 // Source says which server a service sends through, for logs.
 func (s *Service) Source() string {
-	if s == nil || s.config == nil {
+	if s == nil || s.config.Load() == nil {
 		return "none"
 	}
-	return s.config.SMTPHost
+	return s.config.Load().SMTPHost
 }
 
 // deliver sends one message, honouring the configured encryption:

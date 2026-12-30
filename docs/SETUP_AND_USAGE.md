@@ -58,6 +58,7 @@ Key variables that must be set for production:
 | `FREESWITCH_ESL_PASSWORD` | **Yes** | ESL authentication password (must match FreeSWITCH) |
 | `FREESWITCH_API_KEY` | Recommended | API key for XML CURL authentication |
 | `DEFAULT_ADMIN_PASSWORD` | Recommended | Override default admin password |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | No | The email server for the whole system. **System → Global Settings → Email server** can set one instead, without a restart, and takes precedence |
 
 See `docs/ARCHITECTURE.md` for the full configuration reference.
 
@@ -230,9 +231,8 @@ Tenant admins are `User` records with role `tenant_admin` and a `tenant_id`. Cre
 
 Within the admin portal, tenant-level settings include:
 
-- **General Settings**: Timezone, country code, area code, caller ID defaults
-- **Branding**: Whitelabel logo, name, primary color (for custom-branded portals)
-- **SMTP**: Per-tenant email settings for voicemail-to-email and notifications
+- **General**: Name, time zone, country, fallback caller ID. Only a system admin can change the SIP domain
+- **Email server**: The tenant's own mail server for voicemail, fax and missed-call email, used while the system has none
 - **Messaging**: SMS/MMS configuration (number assignment, messaging provider)
 - **Hospitality**: Enable hotel/hospitality mode (room management, wake-up calls)
 - **E911 Locations**: Physical locations linked to system numbers for emergency caller ID

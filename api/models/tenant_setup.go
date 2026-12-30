@@ -155,17 +155,8 @@ func PlanTenantSetup(db *gorm.DB, spec TenantSetupSpec) (*TenantSetupPlan, []Set
 	if spec.Name == "" {
 		add("name", "Enter a name")
 	}
-	switch {
-	case spec.Domain == "":
-		add("domain", "Enter the tenant's SIP domain")
-	case !setupDomainRe.MatchString(spec.Domain):
-		add("domain", "Use a domain name such as acme.example.com")
-	default:
-		var n int64
-		db.Unscoped().Model(&Tenant{}).Where("domain = ?", spec.Domain).Count(&n)
-		if n > 0 {
-			add("domain", "Another tenant already uses %s", spec.Domain)
-		}
+	if msg := TenantDomainProblem(db, spec.Domain, 0); msg != "" {
+		add("domain", "%s", msg)
 	}
 	if spec.Timezone == "" {
 		add("timezone", "Choose a time zone")
@@ -481,4 +472,21 @@ func ApplyTenantSetup(db *gorm.DB, plan *TenantSetupPlan) (*TenantSetupResult, e
 		return nil, err
 	}
 	return res, nil
+}
+
+// TenantDomainProblem says why a tenant can't have this SIP domain, or ""
+// if it can. exceptID is the tenant itself when it is changing.
+func TenantDomainProblem(db *gorm.DB, domain string, exceptID uint) string {
+	switch {
+	case domain == "":
+		return "Enter the tenant's SIP domain"
+	case !setupDomainRe.MatchString(domain):
+		return "Use a domain name such as acme.example.com"
+	}
+	var n int64
+	db.Unscoped().Model(&Tenant{}).Where("domain = ? AND id <> ?", domain, exceptID).Count(&n)
+	if n > 0 {
+		return "Another tenant already uses " + domain
+	}
+	return ""
 }

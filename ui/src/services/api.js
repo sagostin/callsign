@@ -1069,8 +1069,10 @@ export const systemAPI = {
     deleteACLNode: (aclId, nodeId) => api.delete(`/system/acls/${aclId}/nodes/${nodeId}`),
 
     // Settings
-    getSettings: () => api.get('/system/settings'),
-    updateSettings: (data) => api.put('/system/settings', data),
+    // The email server (its password is never sent back)
+    getEmail: () => api.get('/system/email'),
+    updateEmail: (data) => api.put('/system/email', data),
+    testEmail: () => api.post('/system/email/test'),
     // Inherited settings: system-wide values (null = built-in default)
     getSettingValues: () => api.get('/system/settings/values'),
     // System-wide email templates (tenants inherit them)
@@ -1080,7 +1082,6 @@ export const systemAPI = {
     testEmailTemplate: (kind, data) => api.post(`/system/email-templates/${kind}/test`, data),
     setSettingValue: (module, key, value, locked = false) =>
       api.put(`/system/settings/values/${module}/${key}`, { value, locked }),
-    testSmtp: (data) => api.post('/tenant/smtp/test', data),
     testTts: (data) => api.post('/system/tts/test', data),
 
     // Status

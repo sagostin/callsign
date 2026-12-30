@@ -136,8 +136,8 @@ func TenantChecklist(db *gorm.DB, tenantID uint, in ChecklistInputs) ([]Checklis
 			Count(&noAddr)
 		switch {
 		case !in.EmailReady:
-			vm.Status, vm.Detail = CheckTodo, "No mail server is set up, so voicemail can't be emailed. Set one in Settings → SMTP / Email."
-			vm.Link, vm.LinkLabel = "settings?section=smtp", "SMTP settings"
+			vm.Status, vm.Detail = CheckTodo, "No mail server is set up, so voicemail can't be emailed. Set one in Tenant Settings → Email server."
+			vm.Link, vm.LinkLabel = "settings?section=smtp", "Email server"
 		case noAddr > 0:
 			vm.Status, vm.Detail = CheckWarning, plural(noAddr, "mailbox has", "mailboxes have")+" no email address and no user with one."
 		default:
