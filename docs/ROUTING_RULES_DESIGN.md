@@ -115,7 +115,7 @@ and dial plan files with lines such as `Pattern_1,236338XXXX,itsp.carrier-a:XXXX
 
 Exports carry a tenant's lists with their numbers. A provider's list is matched by name on the other server.
 
-Not built: working out local calling areas in CallSign, and a different list for each caller's location (use tags and a rule for each).
+Deferred (2026-12-30), not needed now: working out local calling areas in CallSign, and a different list for each caller's location (use tags and a rule for each).
 
 ## Codes (step 4)
 

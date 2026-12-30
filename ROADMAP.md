@@ -1,6 +1,6 @@
 # CallSign roadmap
 
-**Updated 2026-12-26.** The source of truth for what works is the feature matrix in [docs/FEATURE_PARITY_PLAN.md](docs/FEATURE_PARITY_PLAN.md) §3: each feature is marked ✅ works end to end, 🟡 partial, 🔲 UI or model only, or ❌ missing, with what is left. The order of work is §7 of the same file. This page is a summary; when the two disagree, the matrix wins.
+**Updated 2026-12-30.** The source of truth for what works is the feature matrix in [docs/FEATURE_PARITY_PLAN.md](docs/FEATURE_PARITY_PLAN.md) §3: each feature is marked ✅ works end to end, 🟡 partial, 🔲 UI or model only, or ❌ missing, with what is left. The order of work is §7 of the same file. This page is a summary; when the two disagree, the matrix wins.
 
 The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked many things done that weren't, as `docs/REVIEW_2026-12-21.md` found. They are kept in `docs/old/` for history only.
 
@@ -20,6 +20,10 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 
 - **Reseller tier, partner white-labelling and enforced licensing** (2026-12-25): not a priority now.
 - **Screen pops to a CRM** (2026-12-25): after the softphone and portal were checked end to end; still not scheduled.
+- **Outbound routing extras** (2026-12-30): not needed now.
+  - Working out a tenant's local calling area in CallSign. Imported number lists do this today.
+  - A different number list for each caller's location. Tags and a rule for each do this today.
+  - A tenant's own recording that asks for a file number. The question itself works: a rule that takes any code puts what the caller keys in on the call record, unchecked.
 
 ## Next candidates
 
