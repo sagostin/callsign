@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -114,6 +115,73 @@ func TestListAuditLogsSeverityList(t *testing.T) {
 		if out.Total != want {
 			t.Errorf("%q: total %d, want %d", q, out.Total, want)
 		}
+	}
+}
+
+// Every entry is in one category, the one its row says, and search and dates
+// cover the whole log, not one page.
+func TestListAuditLogsFilters(t *testing.T) {
+	db := newTestDB(t, &models.AuditLog{})
+	at := time.Now().Add(-time.Minute)
+	for _, l := range []models.AuditLog{
+		{Username: "ann", Action: models.AuditActionLogin, Resource: "sign_in"},
+		{Username: "ann", Action: models.AuditActionCreate, Resource: "users", ResourceID: "7"},
+		{Username: "bob", Action: models.AuditActionDelete, Resource: "system/gateways"},
+		{Username: "bob", Action: models.AuditActionUpdate, Resource: "routing/plan"},
+		{Username: "b_b", Action: models.AuditActionUpdate, Resource: "tenant/settings"},
+		{Username: "bob", Action: models.AuditActionUpdate, CreatedAt: at.AddDate(0, 0, -10)},
+	} {
+		l := l
+		l.TenantID, l.Success = 1, true
+		if l.CreatedAt.IsZero() {
+			l.CreatedAt = at
+		}
+		if err := db.Create(&l).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	app := tenantApp(1)
+	app.Get("/audit", (&Handler{DB: db}).ListAuditLogs)
+	list := func(q url.Values) (int, []string) {
+		st, raw := doJSON(t, app, "GET", "/audit?"+q.Encode(), "")
+		if st != 200 {
+			t.Fatalf("%v: %d %s", q, st, raw)
+		}
+		var out struct {
+			Total int
+			Data  []struct{ Category string }
+		}
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		var categories []string
+		for _, e := range out.Data {
+			categories = append(categories, e.Category)
+		}
+		return out.Total, categories
+	}
+
+	for category, want := range map[string]int{"security": 1, "user": 1, "telephony": 2, "configuration": 2, "bogus": 6} {
+		total, got := list(url.Values{"category": {category}})
+		if total != want || len(got) != want {
+			t.Errorf("%s: %d entries, want %d", category, total, want)
+		}
+		for _, c := range got {
+			if category != "bogus" && c != category {
+				t.Errorf("%s lists an entry shown as %s", category, c)
+			}
+		}
+	}
+	for q, want := range map[string]int{"ANN": 2, "deleted trunks": 1, "bob updated": 2, "b_b": 1, "%": 0, "users 7": 1, "ann trunk": 0} {
+		if total, _ := list(url.Values{"q": {q}}); total != want {
+			t.Errorf("search %q: %d entries, want %d", q, total, want)
+		}
+	}
+	if total, _ := list(url.Values{"since": {at.AddDate(0, 0, -7).Format(time.RFC3339)}}); total != 5 {
+		t.Errorf("last 7 days: %d entries, want 5", total)
+	}
+	if total, page := list(url.Values{"limit": {"4"}, "page": {"2"}}); total != 6 || len(page) != 2 {
+		t.Errorf("page 2 of 4 each: %d entries of %d, want 2 of 6", len(page), total)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"callsign/services/messaging"
 	"encoding/csv"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,9 @@ import (
 // =====================
 // CDR / Call Records
 // =====================
+
+// likeEscaper makes typed text literal in LIKE … ESCAPE '!'.
+var likeEscaper = strings.NewReplacer(`!`, `!!`, `%`, `!%`, `_`, `!_`)
 
 // cdrFilters applies the list/export query filters. A date-only end_date
 // (YYYY-MM-DD) includes that whole day.
@@ -51,7 +55,7 @@ func cdrFilters(query *gorm.DB, c *fiber.Ctx) *gorm.DB {
 		query = query.Where(callStatus+" = ?", status)
 	}
 	if q := strings.ToLower(strings.TrimSpace(c.Query("search"))); q != "" {
-		like := "%" + strings.NewReplacer(`!`, `!!`, `%`, `!%`, `_`, `!_`).Replace(q) + "%"
+		like := "%" + likeEscaper.Replace(q) + "%"
 		query = query.Where("(LOWER(caller_id_name) LIKE ? ESCAPE '!' OR caller_id_number LIKE ? ESCAPE '!' OR destination_number LIKE ? ESCAPE '!' OR extension LIKE ? ESCAPE '!')", like, like, like, like)
 	}
 	return query
@@ -289,6 +293,81 @@ func auditSeverityFilter(severity string) (string, []interface{}) {
 	return "(" + strings.Join(conds, " OR ") + ")", args
 }
 
+// auditResources are the resources, with or without "system/" in front, that
+// put an entry in a category. A sign-in is "security" whatever it is about, and
+// everything else is "configuration".
+var auditResources = map[string][]string{
+	"user": {"user", "extension"},
+	"telephony": {"account-code", "bridge", "call", "conference", "dial", "emergency-route", "feature-code", "gateway",
+		"inbound-route", "ivr", "number", "outbound-route", "paging", "queue", "ring-group", "rout", "speed-dial", "time-condition", "trunk"},
+}
+
+var auditSignIns = []string{"login", "logout"}
+
+// auditCategory is the category an entry is listed under.
+func auditCategory(l *models.AuditLog) string {
+	if slices.Contains(auditSignIns, string(l.Action)) {
+		return "security"
+	}
+	resource := strings.TrimPrefix(l.Resource, "system/")
+	for _, category := range []string{"user", "telephony"} {
+		for _, prefix := range auditResources[category] {
+			if strings.HasPrefix(resource, prefix) {
+				return category
+			}
+		}
+	}
+	return "configuration"
+}
+
+// auditCategoryFilter is auditCategory as a WHERE clause. An unknown category
+// is ignored.
+func auditCategoryFilter(category string) (string, []interface{}) {
+	about := func(category string) (string, []interface{}) {
+		var conds []string
+		var args []interface{}
+		for _, prefix := range auditResources[category] {
+			conds = append(conds, "COALESCE(resource, '') LIKE ?", "COALESCE(resource, '') LIKE ?")
+			args = append(args, prefix+"%", "system/"+prefix+"%")
+		}
+		return "(" + strings.Join(conds, " OR ") + ")", args
+	}
+	switch category {
+	case "security":
+		return "action IN ?", []interface{}{auditSignIns}
+	case "user", "telephony":
+		cond, args := about(category)
+		return "action NOT IN ? AND " + cond, append([]interface{}{auditSignIns}, args...)
+	case "configuration":
+		user, args := about("user")
+		telephony, more := about("telephony")
+		return "action NOT IN ? AND NOT " + user + " AND NOT " + telephony, append(append([]interface{}{auditSignIns}, args...), more...)
+	}
+	return "", nil
+}
+
+// auditSearch finds one lower-case word of a search. The page says "Deleted"
+// and "trunks" for what is stored as "delete" and "gateways".
+func auditSearch(word string) (string, []interface{}) {
+	words := []string{word}
+	if strings.Contains(word, "trunk") {
+		words = append(words, strings.ReplaceAll(word, "trunk", "gateway"))
+	}
+	if stored, ok := map[string]string{"created": "create", "updated": "update", "deleted": "delete", "imported": "import", "exported": "export", "logged": "log"}[word]; ok {
+		words = append(words, stored)
+	}
+	var conds []string
+	var args []interface{}
+	for _, w := range words {
+		like := "%" + likeEscaper.Replace(w) + "%"
+		for _, column := range []string{"username", "action", "resource", "resource_id", "ip_address"} {
+			conds = append(conds, "LOWER(COALESCE("+column+", '')) LIKE ? ESCAPE '!'")
+			args = append(args, like)
+		}
+	}
+	return "(" + strings.Join(conds, " OR ") + ")", args
+}
+
 // auditQuery is the audit log query with the page's filters applied.
 // System admins with no tenant see every tenant's entries.
 func (h *Handler) auditQuery(c *fiber.Ctx) *gorm.DB {
@@ -304,17 +383,16 @@ func (h *Handler) auditQuery(c *fiber.Ctx) *gorm.DB {
 		query = query.Where("user_id = ?", userID)
 	}
 	if category := c.Query("category"); category != "" {
-		// Map UI categories to action types
-		switch category {
-		case "security":
-			query = query.Where("action IN ?", []string{"login", "logout"})
-		case "configuration":
-			query = query.Where("action IN ?", []string{"create", "update", "delete", "config", "import", "export"})
-		case "user":
-			query = query.Where("resource IN ?", []string{"user", "extension"})
-		case "telephony":
-			query = query.Where("resource IN ?", []string{"call", "gateway", "trunk", "route", "ivr", "queue"})
+		if cond, args := auditCategoryFilter(category); cond != "" {
+			query = query.Where(cond, args...)
 		}
+	}
+	if since, err := time.Parse(time.RFC3339, c.Query("since")); err == nil {
+		query = query.Where("created_at >= ?", since)
+	}
+	for _, word := range strings.Fields(strings.ToLower(c.Query("q"))) {
+		cond, args := auditSearch(word)
+		query = query.Where(cond, args...)
 	}
 	if severity := c.Query("severity"); severity != "" {
 		if cond, args := auditSeverityFilter(severity); cond != "" {
@@ -340,10 +418,19 @@ func (h *Handler) ListAuditLogs(c *fiber.Ctx) error {
 	query.Count(&total)
 
 	var logs []models.AuditLog
-	query.Order("created_at DESC").Offset(offset).Limit(limit).Find(&logs)
+	query.Order("created_at DESC, id DESC").Offset(offset).Limit(limit).Find(&logs)
+
+	type entry struct {
+		models.AuditLog
+		Category string `json:"category"`
+	}
+	entries := make([]entry, len(logs))
+	for i := range logs {
+		entries[i] = entry{logs[i], auditCategory(&logs[i])}
+	}
 
 	return c.JSON(fiber.Map{
-		"data":  logs,
+		"data":  entries,
 		"total": total,
 		"page":  page,
 		"limit": limit,
