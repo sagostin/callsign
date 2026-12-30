@@ -12,8 +12,10 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 - **Speech and AI:** speech and language model profiles, voicemail and call recording transcripts, summaries, greetings that speak, live transcription with captions in the operator panel.
 - **Integrations:** API keys and `/api/v1`, connectors, an event outbox with push and pull subscriptions, live call events (started, ringing, answered, held, resumed, transferred, ended), transfer and record codes pressed during a call, feature codes that call connectors, click-to-call, scheduled wake-up and reminder calls.
 - **Sign-in:** sessions that can be ended, limits on guessing, two-step sign-in, single sign-on with OpenID Connect, SSO-only with emergency access admins.
-- **Portal:** user sign-in with the full address, the web softphone (hold, transfer, decline), personal contacts, a directory, own statuses with notes that colleagues see, call history.
+- **Portal:** user sign-in with the full address, the web softphone (hold, transfer, decline, record), installable as an app and ringing on every page, personal contacts, a directory, own statuses with notes that colleagues see, call history.
 - **Devices:** tenant-safe device actions, phone status, a Lines & Keys editor, per-tenant provisioning secrets.
+- **Routing:** ordered rules for system and tenant, tenants' own trunks, account codes, emergency routes, block lists, imported number lists, a view of the generated dial plan.
+- **Domains:** a certificate for each tenant's domain, the browser phone and TLS phones on a standard install.
 - **Operations:** nightly encrypted backups, off-site copies, a checked restore, per-tenant export and import; call quality reports.
 
 ## Deferred
@@ -27,8 +29,21 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 
 ## Next candidates
 
-- Rows still 🔲 in the matrix: multi-server.
+From the recheck of the matrix on 2026-12-30:
+
+- **Call centre reports:** waits, abandoned calls and calls per agent over time. The queue figures in the API are wrong today.
+- **Operator panel:** transfer, park, record and listen in.
+- **Reports page:** use per extension, agent and number.
+- **Permission groups:** admins who can manage only some things.
+- **Extension limits:** calls at once and number of sign-ins.
+- **Registrations:** a list for tenants, and signing a phone out.
+- **Phones:** keys for a whole device profile.
+- **Audio:** a phrase editor, and menus that speak with the chosen speech provider.
+- **Ringing while the app is closed**, and multi-server.
+
+Before any of these, a trial with a real carrier and real phones: [docs/TRIAL_CHECKLIST.md](docs/TRIAL_CHECKLIST.md).
 
 ## Known open issues
 
-- Emergency numbers are one list for every country, and incoming caller IDs aren't rewritten to E.164 yet.
+- Incoming caller IDs aren't rewritten to E.164 yet.
+- SIP bans are recorded but not enforced until `SENTRY_BACKEND` is set to `nft` or `ipset`.
