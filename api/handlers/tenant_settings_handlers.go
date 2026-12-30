@@ -73,6 +73,16 @@ func (h *Handler) GetTenantSettings(c *fiber.Ctx) error {
 	if settings.Country == "" {
 		settings.Country = models.DefaultCountry
 	}
+	// Every admin page reads this, for the time zone and the country. The
+	// provisioning secret opens every phone's settings, and is for those who
+	// set phones up; the rest of the settings, for those who may see them.
+	secret := tenant.ProvisioningSecret
+	if !middleware.CanAdmin(c, models.AreaDevices, models.AccessManage) {
+		secret = ""
+	}
+	if !middleware.CanAdmin(c, models.AreaSettings, models.AccessView) {
+		settings = TenantSettings{SIPDomain: settings.SIPDomain, Timezone: settings.Timezone, Country: settings.Country, OperatorExt: settings.OperatorExt}
+	}
 	return c.JSON(fiber.Map{
 		"data": fiber.Map{
 			"countries":                models.KnownCountries(),
@@ -85,7 +95,7 @@ func (h *Handler) GetTenantSettings(c *fiber.Ctx) error {
 			"settings":                 settings,
 			"ssl_enabled":              tenant.SSLEnabled,
 			"ssl_domain":               tenant.SSLDomain,
-			"provisioning_secret":      tenant.ProvisioningSecret,
+			"provisioning_secret":      secret,
 			"provisioning_enabled":     tenant.ProvisioningEnabled,
 		},
 	})
@@ -157,6 +167,13 @@ func (h *Handler) UpdateTenantSettings(c *fiber.Ctx) error {
 	}
 
 	// Update top-level tenant fields if provided
+	// The email server is where this tenant's sign-in emails go out.
+	if !middleware.FullAdmin(c) {
+		s := &req.TenantSettings
+		s.SMTPOverride, s.SMTPHost, s.SMTPPort, s.SMTPUsername = current.SMTPOverride, current.SMTPHost, current.SMTPPort, current.SMTPUsername
+		s.SMTPPassword, s.SMTPFromEmail, s.SMTPEncryption = current.SMTPPassword, current.SMTPFromEmail, current.SMTPEncryption
+	}
+
 	if req.TenantName != nil {
 		tenant.Name = strings.TrimSpace(*req.TenantName)
 	}

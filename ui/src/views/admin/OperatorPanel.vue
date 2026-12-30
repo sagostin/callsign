@@ -61,15 +61,15 @@
                 <span v-if="call.recording" class="call-note recording">Recording</span>
               </td>
               <td class="actions-col">
-                <button v-if="call.parties.length && !call.listeningTo" class="btn-icon-sm" title="Transfer" aria-label="Transfer" @click="openCallDialog('transfer', call)">
+                <button v-if="call.parties.length && !call.listeningTo" class="for-managers btn-icon-sm" title="Transfer" aria-label="Transfer" @click="openCallDialog('transfer', call)">
                   <PhoneForwardedIcon class="icon-xs" />
                 </button>
-                <button v-if="canPark(call)" class="btn-icon-sm" title="Park" aria-label="Park" :disabled="callBusy === call.uuid" @click="parkCall(call)">
+                <button v-if="canPark(call)" class="for-managers btn-icon-sm" title="Park" aria-label="Park" :disabled="callBusy === call.uuid" @click="parkCall(call)">
                   <ParkIcon class="icon-xs" />
                 </button>
                 <button
                   v-if="isUp(call) || call.recording"
-                  class="btn-icon-sm"
+                  class="for-managers btn-icon-sm"
                   :class="{ active: call.recording }"
                   :title="call.recording ? 'Stop recording' : 'Record'"
                   :aria-label="call.recording ? 'Stop recording' : 'Record'"
@@ -78,12 +78,12 @@
                 >
                   <DiscIcon class="icon-xs" />
                 </button>
-                <button v-if="canListen(call)" class="btn-icon-sm" title="Listen in" aria-label="Listen in" @click="openCallDialog('listen', call)">
+                <button v-if="canListen(call)" class="for-managers btn-icon-sm" title="Listen in" aria-label="Listen in" @click="openCallDialog('listen', call)">
                   <HeadphonesIcon class="icon-xs" />
                 </button>
                 <button
                   v-if="liveMode !== 'off'"
-                  class="btn-icon-sm"
+                  class="for-managers btn-icon-sm"
                   :class="{ active: captionCall === call.uuid, streaming: liveState(call.uuid) === 'streaming' }"
                   :title="liveState(call.uuid) === 'streaming' ? 'Captions (live)' : 'Captions'"
                   :aria-pressed="captionCall === call.uuid"
@@ -91,7 +91,7 @@
                 >
                   <CaptionsIcon class="icon-xs" />
                 </button>
-                <button class="btn-icon-sm danger" title="Hangup" @click="hangupCall(call.uuid)">
+                <button class="for-managers btn-icon-sm danger" title="Hangup" @click="hangupCall(call.uuid)">
                   <PhoneOffIcon class="icon-xs" />
                 </button>
               </td>
@@ -212,7 +212,7 @@
           <span class="call-duration">{{ ext.activeCall.duration }}</span>
         </div>
         <div class="ext-actions">
-          <button class="btn-icon-sm" title="Dial" @click="openDialModal(ext)">
+          <button class="for-managers btn-icon-sm" title="Dial" @click="openDialModal(ext)">
             <PhoneIcon class="icon-xs" />
           </button>
           <button

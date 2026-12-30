@@ -38,7 +38,7 @@
           <option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }}</option>
         </select>
       </FormField>
-      <FormField label="Issued to" for="dev-user" optional hint="For your records only. What rings on this device is set by its lines.">
+      <FormField v-if="hasFullAccess()" label="Issued to" for="dev-user" optional hint="For your records only. What rings on this device is set by its lines.">
         <select id="dev-user" v-model="form.user_id" class="input-field">
           <option :value="null">Nobody (shared or spare)</option>
           <option v-for="u in users" :key="u.id" :value="u.id">{{ u.name }}</option>
@@ -152,6 +152,7 @@
 </template>
 
 <script setup>
+import { hasFullAccess } from '@/services/access'
 import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -355,7 +356,7 @@ const copy = async (text) => {
 const loadLists = async () => {
   const rows = (r) => (r.status === 'fulfilled' ? r.value.data?.data || r.value.data || [] : [])
   const [p, t, u, e, s] = await Promise.allSettled([
-    deviceProfilesAPI.list(), deviceTemplatesAPI.list(), usersAPI.list(), extensionsAPI.list(), tenantSettingsAPI.get(),
+    deviceProfilesAPI.list(), deviceTemplatesAPI.list(), hasFullAccess() ? usersAPI.list() : { data: [] }, extensionsAPI.list(), tenantSettingsAPI.get(),
   ])
   profiles.value = rows(p)
   templates.value = rows(t)

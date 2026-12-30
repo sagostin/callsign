@@ -161,5 +161,5 @@ func callAudience(c *NotificationClient, tenantID uint, extensions []uint) bool 
 	if c.role == string(models.RoleSystemAdmin) && c.tenantID == 0 {
 		return true
 	}
-	return inboxAudience(c, tenantID, extensions)
+	return audience(c, tenantID, extensions, models.AreaLive)
 }

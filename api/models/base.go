@@ -46,6 +46,7 @@ func AutoMigrate(db *gorm.DB) error {
 	err := db.AutoMigrate(
 		// Core models
 		&User{},
+		&PermissionGroup{},
 		&Tenant{},
 		&TenantProfile{},
 		&ModuleState{},

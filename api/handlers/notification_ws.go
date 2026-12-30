@@ -35,7 +35,8 @@ type NotificationClient struct {
 	userID        uint
 	tenantID      uint
 	role          string
-	extensionID   uint // the extension the user is, if any
+	access        *models.AdminAccess // a tenant admin's; nil is not limited
+	extensionID   uint                // the extension the user is, if any
 	session       string
 	mu            sync.Mutex
 }
@@ -51,6 +52,54 @@ type NotificationManager struct {
 	// verify checks tokens (the auth middleware's VerifyToken, which also
 	// checks the session).
 	verify func(string) (*middleware.Claims, error)
+	// access reads what a tenant admin may see.
+	access func(*middleware.Claims) *models.AdminAccess
+}
+
+// SetAccess makes the manager keep a tenant admin to their permission group.
+func (m *NotificationManager) SetAccess(access func(*middleware.Claims) *models.AdminAccess) {
+	m.access = access
+}
+
+// Reconnect closes the connections of users whose access changed; their
+// pages open new ones.
+func (m *NotificationManager) Reconnect(users ...uint) {
+	if m == nil || len(users) == 0 {
+		return
+	}
+	changed := map[uint]bool{}
+	for _, id := range users {
+		changed[id] = true
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for c := range m.clients {
+		c.mu.Lock()
+		drop := c.userID != 0 && changed[c.userID]
+		c.mu.Unlock()
+		if drop && c.conn != nil {
+			c.conn.Close()
+		}
+	}
+}
+
+// accessOf is the access a connection starts with.
+func (m *NotificationManager) accessOf(claims *middleware.Claims) *models.AdminAccess {
+	if m.access == nil || claims.Role != models.RoleTenantAdmin {
+		return nil
+	}
+	return m.access(claims)
+}
+
+// adminOf reports whether the connection is an admin who may see area.
+func (c *NotificationClient) adminOf(area models.AdminArea) bool {
+	switch c.role {
+	case string(models.RoleSystemAdmin):
+		return true
+	case string(models.RoleTenantAdmin):
+		return c.access == nil || c.access.Can(area, models.AccessView)
+	}
+	return false
 }
 
 // SetVerifier makes the manager check tokens with verify, and close a
@@ -187,10 +236,16 @@ func (m *NotificationManager) NotifyInbox(tenantID uint, members []uint, kind st
 }
 
 func inboxAudience(c *NotificationClient, tenantID uint, members []uint) bool {
+	return audience(c, tenantID, members, models.AreaMessages)
+}
+
+// audience is the tenant's admins who may see area, and the extensions
+// named.
+func audience(c *NotificationClient, tenantID uint, members []uint, area models.AdminArea) bool {
 	if !c.authenticated || c.tenantID != tenantID {
 		return false
 	}
-	if c.role == string(models.RoleTenantAdmin) || c.role == string(models.RoleSystemAdmin) {
+	if c.adminOf(area) {
 		return true
 	}
 	for _, id := range members {
@@ -229,6 +284,7 @@ func (h *Handler) NotificationWebSocket(c *fiber.Ctx) error {
 		if h.NotificationManager == nil {
 			h.NotificationManager = NewNotificationManager(h.Config)
 			h.NotificationManager.SetVerifier(h.Auth.VerifyToken)
+			h.NotificationManager.SetAccess(h.Auth.AccessOf)
 			go h.NotificationManager.Run()
 		}
 
@@ -252,6 +308,7 @@ func (h *Handler) NotificationWebSocket(c *fiber.Ctx) error {
 					client.tenantID = *claims.TenantID
 				}
 				client.role = string(claims.Role)
+				client.access = h.NotificationManager.accessOf(claims)
 				if claims.ExtensionID != nil {
 					client.extensionID = *claims.ExtensionID
 				}
@@ -372,6 +429,7 @@ func (c *NotificationClient) notificationReadPump() {
 				c.tenantID = *claims.TenantID
 			}
 			c.role = string(claims.Role)
+			c.access = c.manager.accessOf(claims)
 			if claims.ExtensionID != nil {
 				c.extensionID = *claims.ExtensionID
 			}

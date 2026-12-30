@@ -33,6 +33,7 @@ type policyAdmin struct {
 	Enabled    bool   `json:"enabled"`
 	BreakGlass bool   `json:"break_glass"`
 	LinkedSSO  bool   `json:"linked_sso"`
+	FullAccess bool   `json:"full_access"`
 }
 
 func (h *Handler) tenantAdmins(tenantID uint) []policyAdmin {
@@ -47,7 +48,7 @@ func (h *Handler) tenantAdmins(tenantID uint) []policyAdmin {
 			name += " " + u.LastName
 		}
 		out = append(out, policyAdmin{ID: u.ID, Username: u.Username, Email: u.Email, Name: name,
-			Enabled: u.Enabled, BreakGlass: u.BreakGlass, LinkedSSO: linked > 0})
+			Enabled: u.Enabled, BreakGlass: u.BreakGlass, LinkedSSO: linked > 0, FullAccess: u.PermissionGroupID == nil})
 	}
 	return out
 }
@@ -98,7 +99,8 @@ func (h *Handler) UpdateSignInPolicy(c *fiber.Ctx) error {
 		for _, a := range admins {
 			if a.ID == id {
 				found = true
-				if a.Enabled {
+				// One who could turn the policy off again
+				if a.Enabled && a.FullAccess {
 					usable++
 				}
 			}
@@ -114,7 +116,7 @@ func (h *Handler) UpdateSignInPolicy(c *fiber.Ctx) error {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Set up a single sign-on provider, and turn it on, first"})
 		}
 		if usable == 0 {
-			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Choose at least one emergency access admin whose account is on, so someone can sign in if the provider is down"})
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Choose at least one emergency access admin with full access whose account is on, so someone can sign in and change this if the provider is down"})
 		}
 	}
 

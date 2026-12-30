@@ -73,6 +73,9 @@ type IdentityProvider struct {
 
 	// NewUsers is match_only or create. The system's provider only matches.
 	NewUsers string `json:"new_users" gorm:"size:16;not null;default:'match_only'"`
+	// PermissionGroupID is the group admins created here start in; null is
+	// full access.
+	PermissionGroupID *uint `json:"permission_group_id"`
 
 	// Roles from groups, off while AdminGroups is empty. With it set, a
 	// member of any of these groups (comma-separated, as the provider names

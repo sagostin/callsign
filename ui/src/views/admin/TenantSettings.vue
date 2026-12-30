@@ -82,6 +82,7 @@ import ModuleSwitches from '@/components/settings/ModuleSwitches.vue'
 import Texting from '@/components/settings/Texting.vue'
 import { tenantSettingsAPI } from '@/services/api'
 import { useModules } from '@/services/modules'
+import { FULL, can } from '@/services/access'
 
 const { moduleState, loadModules, setModules, isModuleEnabled } = useModules()
 // The tenant's own provider lists, for their Add buttons.
@@ -97,8 +98,8 @@ const groups = computed(() => [
     { id: 'limits', label: 'Usage and limits', icon: Gauge },
   ] },
   { title: 'Email and texting', items: [
-    { id: 'smtp', label: 'Email server', icon: Mail },
-    { id: 'email-templates', label: 'Email templates', icon: FileText },
+    { id: 'smtp', area: FULL, label: 'Email server', icon: Mail },
+    { id: 'email-templates', area: FULL, label: 'Email templates', icon: FileText },
     { id: 'messaging', label: 'Texting', icon: MessageSquare, module: 'texting' },
   ] },
   { title: 'AI', items: [
@@ -106,11 +107,11 @@ const groups = computed(() => [
     { id: 'ai-summaries', label: 'AI summaries', icon: Sparkles, module: 'transcription' },
   ] },
   { title: 'Access and integrations', items: [
-    { id: 'sso', label: 'Single sign-on', icon: LogIn },
-    { id: 'api-keys', label: 'API keys', icon: KeyRound },
-    { id: 'integrations', label: 'Integrations', icon: Webhook },
+    { id: 'sso', area: FULL, label: 'Single sign-on', icon: LogIn },
+    { id: 'api-keys', area: FULL, label: 'API keys', icon: KeyRound },
+    { id: 'integrations', area: FULL, label: 'Integrations', icon: Webhook },
   ] },
-].map((g) => ({ ...g, items: g.items.filter((s) => !s.module || isModuleEnabled(s.module)) })).filter((g) => g.items.length))
+].map((g) => ({ ...g, items: g.items.filter((s) => can(s.area) && (!s.module || isModuleEnabled(s.module))) })).filter((g) => g.items.length))
 
 onMounted(() => {
   loadModules(true)

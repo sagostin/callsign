@@ -134,6 +134,12 @@ api.interceptors.response.use(
             }
         }
 
+        // Outside the admin's permission group: their access may have changed
+        // since the pages last read it.
+        if (error.response?.status === 403 && error.response?.data?.code === 'no_access') {
+            window.dispatchEvent(new Event('access-refused'))
+        }
+
         // Transform error for UI
         const errorMessage = error.response?.data?.error
             || error.response?.data?.message
@@ -230,6 +236,14 @@ export const classesOfServiceAPI = {
     create: (data) => api.post('/classes-of-service', data),
     update: (id, data) => api.put(`/classes-of-service/${id}`, data),
     delete: (id) => api.delete(`/classes-of-service/${id}`),
+}
+
+// What the tenant's admins may see and change
+export const permissionGroupsAPI = {
+    list: () => api.get('/permission-groups'),
+    create: (data) => api.post('/permission-groups', data),
+    update: (id, data) => api.put(`/permission-groups/${id}`, data),
+    delete: (id) => api.delete(`/permission-groups/${id}`),
 }
 
 export const extensionProfilesAPI = {
@@ -785,9 +799,9 @@ export const recordingsAPI = {
     get: (id) => api.get(`/recordings/${id}`),
     delete: (id) => api.delete(`/recordings/${id}`),
     // Stream & download
-    streamUrl: (id) => `/api/recordings/${id}/stream`,
+    streamUrl: (id) => `/api/recordings/${id}/stream?kind=library`,
     downloadUrl: (id) => `/api/recordings/${id}/download`,
-    stream: (id) => api.get(`/recordings/${id}/stream`, { responseType: 'blob' }),
+    stream: (id) => api.get(`/recordings/${id}/stream`, { params: { kind: 'library' }, responseType: 'blob' }),
     download: (id) => api.get(`/recordings/${id}/download`, { responseType: 'blob' }),
     // Notes & transcription
     updateNotes: (id, data) => api.put(`/recordings/${id}/notes`, data),

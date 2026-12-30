@@ -48,7 +48,7 @@
       </div>
 
       <div class="nav-spacer"></div>
-      <div v-if="mode === 'admin' && !auth.permissions.isSystemAdmin()" class="nav-section bottom">
+      <div v-if="mode === 'admin' && !auth.permissions.isSystemAdmin() && (!groupName() || auth.state.user?.extension)" class="nav-section bottom">
         <router-link to="/" class="nav-item portal-link" :title="isCollapsed ? 'User Portal' : ''">
           <ArrowLeftIcon class="nav-icon" />
           <span class="nav-label">User Portal</span>
@@ -64,6 +64,7 @@ import { isTenantAdminPath, isSystemPath, tenantFromPath } from '../../services/
 import { useModules } from '../../services/modules'
 import { useRoute } from 'vue-router'
 import { useAuth } from '../../services/auth'
+import { can, groupName } from '../../services/access'
 import { SYSTEM_MENU, TENANT_MENU } from './menus'
 import {
   LayoutDashboard, Phone, ArrowLeft as ArrowLeftIcon, ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon, ServerCog as ServerCogIcon
@@ -102,7 +103,7 @@ const groups = computed(() => {
   if (mode.value === 'system') return SYSTEM_MENU
   if (mode.value !== 'admin') return []
   return TENANT_MENU
-    .map((g) => ({ ...g, items: g.items.filter((i) => !i.module || isModuleEnabled(i.module)) }))
+    .map((g) => ({ ...g, items: g.items.filter((i) => can(i.area) && (!i.module || isModuleEnabled(i.module))) }))
     .filter((g) => g.items.length)
 })
 

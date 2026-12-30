@@ -39,7 +39,7 @@
                 <span v-if="now(r).detail" class="sub">{{ now(r).detail }}</span>
               </td>
               <td class="right">
-                <router-link v-if="live[r.id]" :to="`/admin/conferences/${r.id}/live`" class="btn btn-primary btn-small">Manage live</router-link>
+                <router-link v-if="live[r.id]" :to="`/admin/conferences/${r.id}/live`" class="btn btn-primary btn-small for-viewers">Manage live</router-link>
                 <router-link :to="`/admin/conferences/${r.id}`" class="btn btn-secondary btn-small" :aria-label="`Edit ${r.name}`">Edit</router-link>
                 <button class="btn btn-secondary btn-small" :aria-label="`Delete ${r.name}`" @click="remove(r)">Delete</button>
               </td>

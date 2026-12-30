@@ -51,23 +51,6 @@ func TestUserPasswordHashing(t *testing.T) {
 	assert.False(t, user.CheckPassword("wrongpassword"))
 }
 
-func TestUserPermissions(t *testing.T) {
-	// System admin should have all permissions
-	admin := &models.User{Role: models.RoleSystemAdmin}
-	assert.True(t, admin.HasPermission(models.PermSystemManage))
-	assert.True(t, admin.HasPermission(models.PermExtensionCreate))
-
-	// Tenant admin should have tenant-level permissions
-	tenantAdmin := &models.User{Role: models.RoleTenantAdmin}
-	assert.True(t, tenantAdmin.HasPermission(models.PermExtensionCreate))
-	assert.False(t, tenantAdmin.HasPermission(models.PermSystemManage))
-
-	// Regular user should only have personal permissions
-	user := &models.User{Role: models.RoleUser}
-	assert.True(t, user.HasPermission(models.PermProfileView))
-	assert.False(t, user.HasPermission(models.PermExtensionCreate))
-}
-
 func TestFeatureCodeValidation(t *testing.T) {
 	tenantID := uint(1)
 

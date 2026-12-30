@@ -288,6 +288,17 @@ A tenant's own. The same paths under `/api/system` (system admin) are for what e
 | GET | `/api/dashboard` | A tenant's dashboard figures: active calls, extensions online, failed calls in the last hour |
 | GET | `/api/operator-panel` | Operator panel data |
 
+### Admin Users and Permission Groups
+
+| Method | Path | Description |
+|---|---|---|
+| GET/POST/PUT/DELETE | `/api/users[/:id]` | Sign-in accounts. `permission_group_id` limits a `tenant_admin` to a group; `0` is full access. Nobody can change their own |
+| GET | `/api/permission-groups` | The tenant's groups, with `users` and `providers` counts, and `areas`: every area a group can open |
+| POST/PUT | `/api/permission-groups[/:id]` | `{name, description, areas}`, where `areas` is `{"hours": "manage", "live": "view"}`. An area left out is closed |
+| DELETE | `/api/permission-groups/:id` | 409 while a user or a sign-in provider has it |
+
+These need full access. A limited admin's request outside their group is answered 403 with `code: "no_access"` and the `area` it needs. `GET /api/auth/me` has their own `access`: `{full, group, areas}`. Which route is in which area is in `api/router/admin_areas.go`: a new tenant route has to be added there (a test checks), and is refused to limited admins until it is.
+
 ### Tenant Settings
 
 | Method | Path | Description |

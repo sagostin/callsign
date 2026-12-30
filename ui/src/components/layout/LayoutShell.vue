@@ -42,7 +42,11 @@
     ></div>
 
     <!-- Main Content -->
-    <main id="main-content" class="layout-content" tabindex="-1">
+    <main id="main-content" class="layout-content" :class="{ 'can-only-look': viewOnly }" tabindex="-1">
+      <p v-if="viewOnly" class="view-only" role="note">
+        <EyeIcon :size="16" aria-hidden="true" />
+        <span>You can look at this page but not change anything<template v-if="groupName()">, as a member of {{ groupName() }}</template>.</span>
+      </p>
       <!-- Keyed on the tenant so every view reloads its data when the tab switches tenant -->
       <router-view :key="route.params.tenantId || 'system'" />
     </main>
@@ -50,12 +54,14 @@
 </template>
 
 <script setup>
-import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../../services/auth'
 import Sidebar from './Sidebar.vue'
 import TopBar from './TopBar.vue'
-import { Menu as MenuIcon, X as XIcon } from 'lucide-vue-next'
+import { can, insteadOf, menuItemOf, groupName } from '../../services/access'
+import { isTenantAdminPath } from '../../services/tenantContext'
+import { Eye as EyeIcon, Menu as MenuIcon, X as XIcon } from 'lucide-vue-next'
 
 // Mobile menu state
 const isMobileOpen = ref(false)
@@ -90,6 +96,31 @@ const setTitle = () => {
 // Keep the shared auth state on the tenant in the URL.
 const auth = useAuth()
 watch(() => route.params.tenantId, id => auth.setCurrentTenant(id || null), { immediate: true })
+
+// What an admin with a permission group may do can change while they work.
+// Read it when the pages open, and when the server refuses something.
+const router = useRouter()
+const viewOnly = computed(() => {
+  const item = isTenantAdminPath(route.path) && menuItemOf(route.path)
+  return !!item && !item.look && !can(item.area, 'manage')
+})
+let readAt = 0
+let later = null
+const readAccess = async () => {
+  if (auth.state.user?.role !== 'tenant_admin') return
+  clearTimeout(later)
+  const wait = readAt + 3000 - Date.now() // several refusals at once are one read
+  if (wait > 0) {
+    later = setTimeout(readAccess, wait)
+    return
+  }
+  readAt = Date.now()
+  await auth.refreshProfile()
+  const other = isTenantAdminPath(route.path) && insteadOf(route.path, auth.state.user)
+  if (other) router.replace(other)
+}
+onMounted(() => { readAccess(); window.addEventListener('access-refused', readAccess) })
+onUnmounted(() => { clearTimeout(later); window.removeEventListener('access-refused', readAccess) })
 
 watch(() => route.fullPath, async () => {
   handleNavigated()
@@ -160,6 +191,19 @@ onMounted(() => {
 /* Ensure smooth scrolling */
 .layout-content {
   scroll-behavior: smooth;
+}
+
+.view-only {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 var(--spacing-4);
+  padding: 8px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
 }
 
 /* Focus visible styles for accessibility */

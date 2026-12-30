@@ -104,6 +104,21 @@
   }
 }
 
+/* A page its viewer may see but not change (permission groups): what adds,
+   saves or removes is left out. The API refuses it anyway. A button that
+   only looks something up stays with the class for-viewers. */
+.can-only-look .btn-primary:not(.for-viewers),
+.can-only-look .btn-danger,
+.can-only-look .btn-danger-outline,
+.can-only-look .form-page-footer,
+.can-only-look button.danger,
+.can-only-look button.text-bad,
+.can-only-look button.delete-btn,
+.can-only-look .for-managers,
+.can-only-look .form-add-btn { display: none; }
+.can-only-look [role="switch"],
+.can-only-look .switch { pointer-events: none; opacity: 0.6; }
+
 /* Tablets (768px and below) */
 @media (max-width: 768px) {
   .app-layout {

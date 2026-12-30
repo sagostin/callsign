@@ -32,7 +32,7 @@
           <input v-model="dry.renegotiated" type="checkbox" :disabled="!dry.failed_attempts" />
           One renegotiated
         </label>
-        <button class="btn btn-primary" type="submit" :disabled="dryBusy">Check</button>
+        <button class="btn btn-primary for-viewers" type="submit" :disabled="dryBusy">Check</button>
       </form>
       <ul v-if="dryResult" class="fp-result">
         <li v-for="r in dryResult.decision.reasons" :key="r.setting">
