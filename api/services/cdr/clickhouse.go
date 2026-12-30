@@ -329,7 +329,7 @@ func (s *SyncJob) CleanupOldRecords(retentionDays int) error {
 	if err := s.db.Where("at < ?", cutoff).Delete(&models.CallEvent{}).Error; err != nil {
 		return err
 	}
-	return nil
+	return models.ForgetQueueCallers(s.db, cutoff)
 }
 
 // =====================

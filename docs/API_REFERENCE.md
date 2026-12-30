@@ -232,7 +232,7 @@ A tenant's own. The same paths under `/api/system` (system admin) are for what e
 | GET | `/api/audit-logs/export` | The same entries as a CSV file, with the list's filters |
 | GET | `/api/reports/call-volume` | Call volume report |
 | GET | `/api/reports/agent-performance` | Agent performance report |
-| GET | `/api/reports/queue-stats` | Queue statistics report |
+| GET | `/api/reports/queues` | What became of queue callers: `start`, `end`, `by` (`queue`, `day`, `hour`), `queue` (an id), `within` (seconds). Also as CSV: `/api/reports/export?type=queues`, where `by` can be `agent` |
 | GET | `/api/reports/extension-usage` | Extension usage report |
 | GET | `/api/reports/kpi` | KPI dashboard report |
 | GET | `/api/reports/number-usage` | Number usage report |

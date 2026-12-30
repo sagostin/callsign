@@ -112,34 +112,6 @@ func (h *Handler) GetAgentPerformanceReport(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": metrics, "start": startDate, "end": endDate})
 }
 
-// GetQueueStatsReport returns queue-level statistics
-func (h *Handler) GetQueueStatsReport(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
-	type QueueStats struct {
-		QueueID      uint    `json:"queue_id"`
-		QueueName    string  `json:"queue_name"`
-		TotalAgents  int64   `json:"total_agents"`
-		ActiveAgents int64   `json:"active_agents"`
-		PausedAgents int64   `json:"paused_agents"`
-		AvgWaitTime  float64 `json:"avg_wait_time_seconds"`
-	}
-
-	var stats []QueueStats
-	h.DB.Table("queues").
-		Select("queues.id as queue_id, queues.name as queue_name, "+
-			"COUNT(queue_agents.id) as total_agents, "+
-			"COALESCE(SUM(CASE WHEN queue_agents.status = 'active' THEN 1 ELSE 0 END), 0) as active_agents, "+
-			"COALESCE(SUM(CASE WHEN queue_agents.status = 'paused' THEN 1 ELSE 0 END), 0) as paused_agents").
-		Joins("LEFT JOIN queue_agents ON queues.id = queue_agents.queue_id").
-		Where("queues.tenant_id = ?", tenantID).
-		Group("queues.id, queues.name").
-		Order("queues.name").
-		Find(&stats)
-
-	return c.JSON(fiber.Map{"data": stats})
-}
-
 // GetExtensionUsageReport returns per-extension call usage statistics
 func (h *Handler) GetExtensionUsageReport(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
@@ -267,6 +239,8 @@ func (h *Handler) ExportReport(c *fiber.Ctx) error {
 	switch reportType {
 	case "call-quality":
 		return h.writeQualityCSV(c)
+	case "queues":
+		return h.writeQueueCSV(c)
 	case "call-volume":
 		c.WriteString("Date,Total Calls,Answered,Missed,Avg Duration\n")
 		type Row struct {
