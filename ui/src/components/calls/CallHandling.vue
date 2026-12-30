@@ -56,7 +56,7 @@
       <button v-if="hidden(e.key)" type="button" class="ch-link more" @click="open[e.key] = true">{{ hidden(e.key) }} more, only if the rows above can't take the call</button>
     </section>
 
-    <RuleDialog v-if="editing" :rule="editing.rule" :when="editing.when" :profile="profile" :mine="mine" :locked="profile ? [] : lockedKeys" :choices-from="api.getCallChoices" :saver="saveRule" @close="editing = null" />
+    <RuleDialog v-if="editing" :rule="editing.rule" :when="editing.when" :profile="profile" :mine="mine" :locked="profile ? [] : lockedKeys" :choices-from="() => api.getCallChoices(ownerId)" :saver="saveRule" @close="editing = null" />
     <RingingDialog v-if="ringing" :ext="ext" :time-locked="locks.ring_time" :numbers-locked="isLocked('any_call')" :saver="saveFields" @close="ringing = false" />
     <OtherwiseDialog v-if="otherwise" :event="otherwise" :ext="ext" :saver="saveFields" @close="otherwise = null" />
   </div>

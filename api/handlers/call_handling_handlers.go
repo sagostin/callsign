@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -25,7 +26,14 @@ func (h *Handler) viewCallRules(rules []models.CallHandlingRule) []callRuleView 
 	out := make([]callRuleView, 0, len(rules))
 	for i := range rules {
 		r := &rules[i]
-		out = append(out, callRuleView{*r, r.StepsOf(), r.Conditions.Describe(h.DB, r.TenantID)})
+		var owner *models.Extension
+		if r.ExtensionID != nil {
+			var ext models.Extension
+			if h.DB.Limit(1).Find(&ext, *r.ExtensionID).Error == nil && ext.ID != 0 {
+				owner = &ext
+			}
+		}
+		out = append(out, callRuleView{*r, r.StepsOf().NameGreetings(h.DB, r.TenantID, owner), r.Conditions.Describe(h.DB, r.TenantID)})
 	}
 	return out
 }
@@ -48,6 +56,7 @@ func (h *Handler) GetCallHandling(c *fiber.Ctx) error {
 	for _, when := range models.HandlingEvents {
 		rows := []row{}
 		for _, r := range list.Rows(when) {
+			r.Steps = r.Steps.NameGreetings(h.DB, ext.TenantID, ext)
 			rows = append(rows, row{r, r.Conditions.Describe(h.DB, ext.TenantID)})
 		}
 		out[string(when)] = rows
@@ -123,6 +132,16 @@ func (h *Handler) GetCallHandlingChoices(c *fiber.Ctx) error {
 		h.DB.Model(model).Select("id, name").Where("tenant_id = ?", tenantID).Where(q, args...).Order("name, id").Scan(&out)
 		return out
 	}
+	// The greetings include the extension's own when the request names one.
+	var ext *models.Extension
+	if own, ok := c.Locals(ownExtension).(*models.Extension); ok {
+		ext = own
+	} else if id := c.QueryInt("extension"); id > 0 {
+		var e models.Extension
+		if h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).Limit(1).Find(&e).Error == nil && e.ID != 0 {
+			ext = &e
+		}
+	}
 	numbers := []string{}
 	h.DB.Model(&models.Destination{}).Where("tenant_id = ? AND enabled = ?", tenantID, true).Order("destination_number").Pluck("destination_number", &numbers)
 	return c.JSON(fiber.Map{"data": fiber.Map{
@@ -130,6 +149,7 @@ func (h *Handler) GetCallHandlingChoices(c *fiber.Ctx) error {
 		"number_lists":    named(&models.NumberList{}, "1 = 1"),
 		"holiday_lists":   named(&models.HolidayList{}, "enabled = ?", true),
 		"numbers":         numbers,
+		"greetings":       models.GreetingChoices(h.DB, tenantID, ext),
 	}})
 }
 
@@ -159,7 +179,8 @@ func (h *Handler) TryCallHandling(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Choose how the call goes: answered, on_phone, no_answer, offline or dnd"})
 	}
 	loc := models.TenantLocation(h.DB, ext.TenantID)
-	call := models.RuleCall{CallerNumber: strings.TrimSpace(in.Caller), CallerName: strings.TrimSpace(in.Name), Called: strings.TrimSpace(in.Called), At: models.SwitchNow().In(loc)}
+	call := models.RuleCall{CallerNumber: strings.TrimSpace(in.Caller), CallerName: strings.TrimSpace(in.Name), Called: strings.TrimSpace(in.Called), At: models.SwitchNow().In(loc),
+		Line: h.ESLManager.LineState(h.tenantDomain(ext.TenantID))}
 	if in.At != "" {
 		at, err := time.ParseInLocation("2006-01-02T15:04", in.At, loc)
 		if err != nil {
@@ -200,6 +221,7 @@ func (h *Handler) readCallRule(c *fiber.Ctx, rule *models.CallHandlingRule) erro
 	set(&rule.Description, in.Description)
 	set(&rule.Enabled, in.Enabled)
 	set(&rule.Events, in.Events)
+	had := rule.Conditions
 	set(&rule.Conditions, in.Conditions)
 	set(&rule.ActionType, in.ActionType)
 	set(&rule.ActionTarget, in.ActionTarget)
@@ -225,6 +247,9 @@ func (h *Handler) readCallRule(c *fiber.Ctx, rule *models.CallHandlingRule) erro
 			if err := cond.Check(h.DB, rule.TenantID); err != nil {
 				return errors.New(sentence(err))
 			}
+			if h.hiddenFromUser(c, cond, had) {
+				return errors.New("Choose whose availability to check")
+			}
 		}
 	}
 	if rule.ActionType == models.RuleActionSteps {
@@ -232,9 +257,39 @@ func (h *Handler) readCallRule(c *fiber.Ctx, rule *models.CallHandlingRule) erro
 		if err != nil {
 			return errors.New(sentence(err))
 		}
+		var owner *models.Extension
+		if rule.ExtensionID != nil {
+			owner = &models.Extension{}
+			if err := h.DB.Where("id = ? AND tenant_id = ?", *rule.ExtensionID, rule.TenantID).First(owner).Error; err != nil {
+				return errors.New("Extension not found")
+			}
+		}
+		if in.Steps != nil {
+			if err := steps.CheckGreetings(h.DB, rule.TenantID, owner); err != nil {
+				return errors.New(sentence(err))
+			}
+		}
 		rule.Steps = steps
 	}
 	return nil
+}
+
+// hiddenFromUser reports whether a portal user's rule would watch someone
+// left out of the directory. A condition an admin put there may stay.
+func (h *Handler) hiddenFromUser(c *fiber.Ctx, cond models.CallHandlingCondition, had models.CallHandlingConditions) bool {
+	own, ok := c.Locals(ownExtension).(*models.Extension)
+	who := strings.TrimSpace(fmt.Sprint(cond.Value))
+	if !ok || cond.Type != models.CondAvailability || who == models.AvailabilityOwn || who == own.Extension {
+		return false
+	}
+	for _, x := range had {
+		if x.Type == cond.Type && strings.TrimSpace(fmt.Sprint(x.Value)) == who {
+			return false
+		}
+	}
+	var hidden int64
+	h.DB.Model(&models.Extension{}).Where("tenant_id = ? AND extension = ? AND directory_visible = ?", own.TenantID, who, false).Count(&hidden)
+	return hidden > 0
 }
 
 func set[T any](to *T, from *T) {

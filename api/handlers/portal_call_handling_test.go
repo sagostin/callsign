@@ -30,7 +30,7 @@ func TestPortalCallHandling(t *testing.T) {
 		p.Delete("/call-rules/:ruleId", edit(h.DeleteCallHandlingRule))
 	})
 	if err := h.DB.AutoMigrate(&models.ClientRegistration{}, &models.ModuleState{}, &models.TenantProfile{}, &models.ExtensionProfile{},
-		&models.CallHandlingRule{}, &models.SettingValue{}, &models.NumberList{}, &models.HolidayList{}, &models.TimeCondition{},
+		&models.CallHandlingRule{}, &models.GreetingScript{}, &models.MediaFile{}, &models.Contact{}, &models.PersonalContact{}, &models.SettingValue{}, &models.NumberList{}, &models.HolidayList{}, &models.TimeCondition{},
 		&models.ClassOfService{}, &models.VoicemailBox{}, &models.Destination{}, &models.RingGroup{}, &models.Queue{}, &models.IVRMenu{},
 		&models.CallFlow{}, &models.Conference{}, &models.Bridge{}, &models.Device{}, &models.DeviceLine{}, &models.FaxBox{}); err != nil {
 		t.Fatal(err)
@@ -123,6 +123,43 @@ func TestPortalCallHandling(t *testing.T) {
 	if _, b := do("GET", "/destinations", ""); !strings.Contains(b, "1002") || strings.Contains(b, "1003") || strings.Contains(b, "1004") {
 		t.Errorf("destinations: %s", b)
 	}
+	// Greetings and whose availability a user's rules may name.
+	g := models.GreetingScript{TenantID: &me.TenantID, ExtensionID: &me.ID, Name: "Away", FilePath: "/x/away.wav", Status: models.GreetingStatusReady}
+	other := models.GreetingScript{TenantID: &me.TenantID, ExtensionID: &colleague.ID, Name: "NOT MINE", FilePath: "/x/other.wav", Status: models.GreetingStatusReady}
+	h.DB.Create(&g)
+	h.DB.Create(&other)
+	h.DB.Create(&models.MediaFile{TenantID: 1, Name: "Closed", Filename: "c.wav", Path: "tenants/1/media/recording/c.wav"})
+	h.DB.Create(&models.MediaFile{TenantID: 2, Name: "SECRET", Filename: "s.wav", Path: "tenants/2/media/recording/s.wav"})
+	if _, b := do("GET", "/call-handling/choices", ""); !strings.Contains(b, "Away") || !strings.Contains(b, "Closed") || strings.Contains(b, "SECRET") || strings.Contains(b, "NOT MINE") {
+		t.Errorf("greetings: %s", b)
+	}
+	for body, want := range map[string]int{
+		`"steps":[{"do":"voicemail","greeting":"recording:1"}]`:                                           201,
+		fmt.Sprintf(`"steps":[{"do":"voicemail","greeting":"greeting:%d"}]`, g.ID):                        201,
+		`"steps":[{"do":"voicemail","greeting":"standard"}]`:                                              201,
+		fmt.Sprintf(`"steps":[{"do":"voicemail","greeting":"greeting:%d"}]`, other.ID):                    400,
+		`"steps":[{"do":"voicemail","greeting":"recording:2"}]`:                                           400,
+		`"steps":[{"do":"voicemail","greeting":"/etc/passwd"}]`:                                           400,
+		`"steps":[{"do":"refuse","greeting":"standard"}]`:                                                 400,
+		`"steps":[{"do":"voicemail"}],"conditions":[{"type":"availability","op":"free","value":"1002"}]`:  201,
+		`"steps":[{"do":"voicemail"}],"conditions":[{"type":"availability","op":"dnd","value":"own"}]`:    201,
+		`"steps":[{"do":"voicemail"}],"conditions":[{"type":"availability","op":"free","value":"1003"}]`:  400, // not in the directory
+		`"steps":[{"do":"voicemail"}],"conditions":[{"type":"availability","op":"free","value":"1004"}]`:  400, // another tenant's
+		`"steps":[{"do":"voicemail"}],"conditions":[{"type":"availability","op":"asleep","value":"own"}]`: 400,
+		`"steps":[{"do":"voicemail"}],"conditions":[{"type":"contact","op":"in","value":"own"}]`:          201,
+		`"steps":[{"do":"voicemail"}],"conditions":[{"type":"contact","op":"in","value":"theirs"}]`:       400,
+	} {
+		if st, b := do("POST", "/call-rules", `{"name":"G","events":{"on_phone":true},"action_type":"steps",`+body+`}`); st != want {
+			t.Errorf("%s: %d, want %d: %s", body, st, want, b)
+		}
+	}
+	if uses := models.RulesPlaying(h.DB, 1, "recording:1"); len(uses) != 1 {
+		t.Errorf("recording 1 is played by %v", uses)
+	}
+	if _, b := do("GET", "/call-handling", ""); !strings.Contains(b, "“Away”") || !strings.Contains(b, "“Closed”") {
+		t.Errorf("greetings aren't named: %s", b)
+	}
+	h.DB.Where("name = ?", "G").Delete(&models.CallHandlingRule{})
 	if st, _ := do("POST", "/call-handling/try", `{"caller":"1002"}`); st != 200 {
 		t.Errorf("try: %d", st)
 	}

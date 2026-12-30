@@ -383,6 +383,7 @@ func (h *Handler) DeleteMediaFile(c *fiber.Ctx) error {
 		if rel, ok := strings.CutPrefix(m.Path, fmt.Sprintf("tenants/%d/", owner)); ok {
 			uses = append(uses, models.SoundUses(h.DB, models.AudioRefCustom+rel)...)
 		}
+		uses = append(uses, models.RulesPlaying(h.DB, owner, fmt.Sprintf("recording:%d", m.ID))...)
 		if by := models.UsedBy(uses); by != "" {
 			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": fmt.Sprintf("%s is played by %s. Choose another recording there first", m.Name, by)})
 		}

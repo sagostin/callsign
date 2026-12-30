@@ -90,7 +90,7 @@ Each is one pull request and works alone.
 - **Try a call** (`POST /api/extensions/:ext/call-handling/try`) says what a call would do and why each row was passed over. It uses the same list, conditions and permissions as calls; a test compares it with the engine on random mixes.
 - **Dropped:** the Ring Strategy and Device Ring Order cards. Nothing read them when a call rang. Which devices ring is now a choice in a rule's "ring" step.
 - **Fixed on the way:** switching a rule on or off erased the rest of it, and a rule created switched off was saved as on.
-- **Later:** voicemail with a chosen greeting, and conditions on contacts and presence.
+- **Later:** voicemail with a chosen greeting, and conditions on contacts and presence. ✔ See “More choices, as built”.
 
 ## Step 3, as built
 
@@ -136,6 +136,16 @@ Each is one pull request and works alone.
 - **Deleting a profile**, or taking an extension off it on the extension's page, leaves all of these with the extension as its own. A test compares before and after on random mixes. Star codes turned off are the exception, as before: extensions have nowhere to keep them.
 - **API:** `ring_tone`, `call_group`, `pickup_group`, `permissions.voicemail` and `settings` on `/api/extension-profiles`; `GET /api/extension-profiles/:id/settings`.
 - **Not in profiles:** the softphone switch, and AI summaries.
+
+## More choices, as built
+
+- **A greeting per voicemail step** (`models/call_greeting.go`): the mailbox's usual one, the standard one, a recording from Audio → Recordings (the provider's shared ones too) or one the extension's user made in the portal. A profile's rules can't use a user's own. The step names the row, not the file, so a recording that's made again keeps playing. A greeting in use can't be deleted. If its file has gone anyway, callers hear the mailbox's usual greeting.
+- **Contacts** (`models/call_people.go`): whether the caller is in the tenant's shared contacts, the extension's own from the portal, or either. Numbers are compared in international format for the tenant's country, however they were typed. A withheld number is nobody's contact. Archived contacts don't count.
+- **Availability** of the extension itself or a colleague: free, not free, on a call, not signed in, or on do not disturb. Free means signed in, not on a call, and no do not disturb. The switch is asked when the rule is reached, once per point of the call (`services/esl/line_state.go`). If it doesn't answer, no availability condition matches, except where do not disturb decides it.
+- **What a person types as their status isn't used:** nothing stores one that they keep up themselves.
+- **In the portal** a user can't pick someone who is left out of the directory.
+- **"Try a call"** takes the extension's own state from "Your phones" and asks the switch about colleagues.
+- **Tenant import** moves greetings to the new ids. A shared recording belongs to the old server, so that step goes back to the mailbox's usual greeting.
 
 ## Decided
 

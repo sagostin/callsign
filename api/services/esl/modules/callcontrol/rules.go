@@ -34,6 +34,7 @@ func (s *Service) loadHandling(ctx *callContext, ext *models.Extension) *handlin
 // row ran out of steps with nobody taking the call, or "".
 func (s *Service) runHandling(ctx *callContext, h *handling, when models.RuleEvent) (next models.RuleEvent) {
 	holidays := models.DBHolidays(ctx.db)
+	h.call.Line = ctx.manager.LineState(ctx.domain) // asked afresh at each point
 	rows := h.list.Rows(when)
 	skip := map[string]bool{}
 	for i := range rows {
@@ -155,7 +156,13 @@ func (s *Service) runRow(ctx *callContext, ext *models.Extension, row *models.Ha
 			}
 			if on && vmModuleOn(ctx, ext.TenantID) {
 				ctx.conn.Execute("answer", "", true)
-				s.toVoicemail(ctx, box)
+				greeting, name := "", ""
+				if g := models.FindGreeting(ctx.db, ext.TenantID, ext, st.Greeting); g != nil {
+					greeting, name = g.Path(), "“"+g.Name+"”"
+				} else if st.Greeting == models.GreetingStandard {
+					greeting, name = models.GreetingStandard, "the standard one"
+				}
+				s.toVoicemailWith(ctx, box, greeting, name)
 				return true, ""
 			}
 			tried = false

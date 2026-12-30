@@ -178,7 +178,16 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 	if boxName == "" {
 		boxName = box.Extension
 	}
-	step("Voicemail "+boxName, "")
+	greeting, heard := box.GreetingPath, ""
+	if vc.Greeting == models.GreetingStandard || (vc.Greeting != "" && fileExists(vc.Greeting)) {
+		greeting = vc.Greeting
+	} else {
+		vc.GreetingName = "" // its file is gone, so the mailbox's own plays
+	}
+	if vc.GreetingName != "" {
+		heard = "greeting: " + vc.GreetingName
+	}
+	step("Voicemail "+boxName, heard)
 
 	// Check if box is full
 	if set.MaxMessages > 0 && (box.NewMessages+box.SavedMessages) >= set.MaxMessages {
@@ -192,8 +201,8 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 	// Play greeting
 	if vc.SkipGreeting {
 		// The feature code asked to go straight to the beep.
-	} else if box.GreetingPath != "" && fileExists(box.GreetingPath) {
-		conn.Execute("playback", box.GreetingPath, true)
+	} else if greeting != "" && fileExists(greeting) {
+		conn.Execute("playback", greeting, true)
 	} else {
 		conn.Execute("playback", "voicemail/vm-person.wav", true)
 		conn.Execute("say", fmt.Sprintf("en number iterated %s", extension), true)

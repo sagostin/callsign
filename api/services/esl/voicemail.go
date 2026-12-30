@@ -21,6 +21,9 @@ type VoicemailCall struct {
 	// one of the tenant's phones or apps. It, not CallerID, decides whether
 	// the caller is the mailbox's owner: caller ID can be set to anything.
 	AuthExtension string
+	// Greeting is a file to play instead of the mailbox's greeting, or
+	// models.GreetingStandard. GreetingName is it in words.
+	Greeting, GreetingName string
 
 	// Options set by the feature code that started the call (typed params
 	// of voicemail.check / voicemail.deposit). Zero values keep the

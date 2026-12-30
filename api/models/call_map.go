@@ -896,6 +896,9 @@ func (b *callMapBuilder) handlingRow(n *CallMapNode, e *Extension, row *Handling
 				couldNot = true
 				continue
 			}
+			if g := (HandlingSteps{st}).NameGreetings(b.db, e.TenantID, e)[0].GreetingName; g != "" {
+				n.detail("%s: voicemail plays %s", label, g)
+			}
 			b.voicemail(n, box, label, nil)
 			return true, true
 		case StepDoRefuse:

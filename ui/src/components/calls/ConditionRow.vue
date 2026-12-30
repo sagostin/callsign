@@ -1,9 +1,10 @@
 <template>
-  <div class="cond">
+  <div class="cond" :class="{ someone }">
     <select class="ch-input" :value="cond.type" aria-label="What to check" @change="setType($event.target.value)">
       <option v-for="c in CONDITIONS" :key="c.type" :value="c.type">{{ c.label }}</option>
     </select>
-    <select v-model="cond.op" class="ch-input" aria-label="How to compare">
+    <!-- Who comes before what they are: "Ann is free". -->
+    <select v-if="!someone" v-model="cond.op" class="ch-input" aria-label="How to compare">
       <option v-for="o in conditionType(cond.type)?.ops || []" :key="o.value" :value="o.value">{{ o.label }}</option>
     </select>
 
@@ -30,6 +31,9 @@
     <input v-else v-model="cond.value" class="ch-input" aria-label="Value"
       :placeholder="cond.type === 'caller_name' ? 'Name' : cond.type === 'caller_id' ? (many ? `1002, ${locale.example}` : `Extension or ${locale.example}`) : ''">
 
+    <select v-if="someone" v-model="cond.op" class="ch-input" aria-label="How they are">
+      <option v-for="o in conditionType(cond.type).ops" :key="o.value" :value="o.value">{{ o.label }}</option>
+    </select>
     <button type="button" class="ch-icon" aria-label="Remove this condition" @click="emit('remove')"><X /></button>
   </div>
 </template>
@@ -38,21 +42,35 @@
 import { computed } from 'vue'
 import { X } from 'lucide-vue-next'
 import { CONDITIONS, DAY_CHOICES, conditionType, daysOf } from '@/services/callHandling'
+import { useDestinations } from '@/services/destinations'
 import { useLocale } from '@/services/locale'
 
 const locale = useLocale()
 
 const cond = defineModel({ type: Object, required: true })
-const props = defineProps({ choices: { type: Object, required: true } }) // GET call-handling/choices
+const props = defineProps({
+  choices: { type: Object, required: true }, // GET call-handling/choices
+  profile: { type: Boolean, default: false },
+  mine: { type: Boolean, default: false },
+})
 const emit = defineEmits(['remove'])
 
 function setType(type) {
   cond.value.type = type
   cond.value.op = conditionType(type).ops[0].value
-  cond.value.value = type === 'called_number' ? [] : type === 'time_of_day' ? '09:00-17:00' : ''
+  cond.value.value = type === 'called_number' ? [] : type === 'time_of_day' ? '09:00-17:00' : type === 'contact' ? 'any' : type === 'availability' ? 'own' : ''
 }
 const many = computed(() => ['in', 'not_in'].includes(cond.value.op))
+const { findType } = useDestinations()
+const someone = computed(() => cond.value.type === 'availability')
+const ours = computed(() => (props.mine ? 'my own contacts' : props.profile ? "the extension's own contacts" : "this extension's own contacts"))
+const people = computed(() => [
+  { id: 'own', name: props.mine ? 'Me' : props.profile ? 'The extension itself' : 'This extension' },
+  ...(findType('extension')?.options || []).map((o) => ({ id: o.value, name: o.label })),
+])
 const picks = computed(() => ({
+  contact: { items: [{ id: 'any', name: 'any contacts' }, { id: 'shared', name: 'the shared contacts' }, { id: 'own', name: ours.value }], label: 'Whose contacts' },
+  availability: { items: people.value, label: 'Whose availability' },
   time_condition: { items: props.choices.time_conditions, label: 'Pick a time condition…', none: 'No time conditions yet' },
   number_list: { items: props.choices.number_lists, label: 'Pick a number list…', none: 'No number lists yet' },
   holiday_list: { items: props.choices.holiday_lists, label: 'Pick a holiday list…', none: 'No holiday lists yet' },
@@ -88,11 +106,12 @@ function setRange(i, v, sep) {
 
 <style scoped>
 .cond { display: grid; grid-template-columns: 170px 130px minmax(0, 1fr) 28px; gap: 8px; align-items: start; margin-bottom: 8px; }
+.cond.someone { grid-template-columns: 170px minmax(0, 1fr) 170px 28px; }
 .cond > .ch-icon { margin-top: 5px; }
 .checks { display: flex; flex-direction: column; gap: 4px; max-height: 132px; padding: 7px 0; overflow-y: auto; }
 .days { display: flex; flex-wrap: wrap; gap: 4px; }
 .days button { padding: 7px 9px; border: 1px solid var(--border-color); border-radius: 6px; background: #fff; font: inherit; font-size: 13px; cursor: pointer; }
 .days button.on { border-color: var(--primary-color); background: #eef2ff; color: #3730a3; font-weight: 600; }
 .range { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); }
-@media (max-width: 640px) { .cond { grid-template-columns: 1fr 1fr 28px; } .cond > :nth-child(3) { grid-row: 2; grid-column: 1 / 3; } }
+@media (max-width: 640px) { .cond, .cond.someone { grid-template-columns: 1fr 1fr 28px; } .cond > :nth-child(3) { grid-row: 2; grid-column: 1 / 3; } }
 </style>

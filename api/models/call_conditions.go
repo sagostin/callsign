@@ -128,6 +128,20 @@ func (c CallHandlingCondition) Check(db *gorm.DB, tenantID uint) error {
 		if c.numberList(db, tenantID) == nil {
 			return fmt.Errorf("choose a number list")
 		}
+	case CondContact:
+		if val != ContactsAny && val != ContactsShared && val != ContactsOwn {
+			return fmt.Errorf("choose whose contacts to look in: any, shared or own")
+		}
+		if op := strings.ToLower(c.Op); op != "in" && op != "not_in" {
+			return fmt.Errorf("choose whether the caller is or isn't a contact")
+		}
+	case CondAvailability:
+		if val != AvailabilityOwn && availabilityExtension(db, tenantID, nil, val) == nil {
+			return fmt.Errorf("choose whose availability to check")
+		}
+		if availabilityText[strings.ToLower(c.Op)] == "" {
+			return fmt.Errorf("%q isn't something a person can be", c.Op)
+		}
 	default:
 		return fmt.Errorf("%q isn't something a rule can check", c.Type)
 	}
@@ -205,6 +219,9 @@ func (c CallHandlingCondition) Describe(db *gorm.DB, tenantID uint) string {
 			name = l.Name
 		}
 		return either("the caller is on ", "the caller isn't on ") + named(name)
+	}
+	if c.Type == CondContact || c.Type == CondAvailability {
+		return c.describePerson(db, tenantID)
 	}
 	return c.Type + " " + c.Op + " " + val
 }

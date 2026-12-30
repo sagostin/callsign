@@ -31,6 +31,9 @@ type fakeMailbox struct {
 
 func (f *fakeMailbox) Handle(*esl.Call, *eventsocket.Event) {}
 func (f *fakeMailbox) Deposit(_ *esl.Call, vc esl.VoicemailCall) {
+	if vc.Greeting != "" {
+		f.got("GREETING " + vc.Greeting)
+	}
 	f.got("VOICEMAIL " + vc.Mailbox)
 }
 func (f *fakeMailbox) Check(*esl.Call, esl.VoicemailCall) {}
@@ -65,7 +68,8 @@ func newBench(t *testing.T) *bench {
 		&models.Extension{}, &models.ExtensionProfile{}, &models.CallHandlingRule{}, &models.HolidayList{}, &models.CallRecording{},
 		&models.CallEvent{}, &models.DefaultOutboundRoute{}, &models.Gateway{}, &models.RoutingGrant{}, &models.CallBlock{},
 		&models.Device{}, &models.DeviceLine{}, &models.ClientRegistration{}, &models.ClassOfService{}, &models.Location{},
-		&models.TimeCondition{}, &models.FeatureCode{}, &models.EmergencyRoute{}); err != nil {
+		&models.TimeCondition{}, &models.FeatureCode{}, &models.EmergencyRoute{},
+		&models.Contact{}, &models.PersonalContact{}, &models.MediaFile{}, &models.GreetingScript{}, &models.User{}); err != nil {
 		t.Fatal(err)
 	}
 	b := &bench{t: t, db: db, run: make(chan func(*eventsocket.Connection), 1)}
@@ -583,6 +587,23 @@ func TestCallHandlingSteps(t *testing.T) {
 	}
 }
 
+// A voicemail step plays its greeting; one that's gone leaves the mailbox's.
+func TestVoicemailGreeting(t *testing.T) {
+	b := newBench(t)
+	b.must(b.db.Create(&models.MediaFile{TenantID: 1, Name: "Closed", Filename: "c.wav", Path: "c.wav"}).Error)
+	b.must(b.db.Create(&models.MediaFile{TenantID: 2, Name: "Theirs", Filename: "d.wav", Path: "d.wav"}).Error)
+	id := uint(1)
+	rule := models.CallHandlingRule{TenantID: 1, ExtensionID: &id, Name: "s", Enabled: true, ActionType: "steps", Events: models.CallHandlingEvents{AnyCall: true}}
+	b.must(b.db.Create(&rule).Error)
+	for ref, want := range map[string]string{"": "", "recording:1": "GREETING " + models.MediaStorageRoot + "/c.wav", "standard": "GREETING standard", "recording:2": "", "recording:9": "", "greeting:1": ""} {
+		b.must(b.db.Model(&rule).Update("steps", models.HandlingSteps{{Do: "voicemail", Greeting: ref}}).Error)
+		got := strings.Join(b.call("g"+ref, "1002", false, nil, b.svc.handleExtensionCall), "|")
+		if !strings.Contains(got, "VOICEMAIL 1001") || (want != "" && !strings.Contains(got, want)) || strings.Contains(got, "GREETING") != (want != "") {
+			t.Errorf("%q: %s", ref, got)
+		}
+	}
+}
+
 // "Try a call" must say what a call would do: the same rings, in the same
 // order, and the same end.
 func TestTryMatchesCalls(t *testing.T) {
@@ -592,6 +613,8 @@ func TestTryMatchesCalls(t *testing.T) {
 		t.Run(strconv.Itoa(part), func(t *testing.T) {
 			t.Parallel()
 			b := newBench(t)
+			b.must(b.db.Create(&models.Contact{TenantID: 1, FirstName: "A", MobilePhone: "07700 900999"}).Error)
+			b.must(b.db.Create(&models.PersonalContact{TenantID: 1, ExtensionID: 1, Name: "B", Phone: "1002"}).Error)
 			seen := map[string]int{}
 			for i := 0; i < mixes(); i++ {
 				seed := int64(part)*1_000_000 + int64(i)
@@ -612,7 +635,9 @@ func TestTryMatchesCalls(t *testing.T) {
 						x.Steps = append(x.Steps, s)
 					}
 					if r.Intn(4) == 0 {
-						x.Conditions = models.CallHandlingConditions{{Type: "caller_id", Op: "equals", Value: "1002"}}
+						x.Conditions = models.CallHandlingConditions{pick(r, models.CallHandlingCondition{Type: "caller_id", Op: "equals", Value: "1002"},
+							models.CallHandlingCondition{Type: "contact", Op: pick(r, "in", "not_in"), Value: pick(r, "any", "shared", "own")},
+							models.CallHandlingCondition{Type: "availability", Op: "dnd", Value: pick(r, "own", "1002")})}
 					}
 					b.must(b.db.Create(&x).Error)
 					how += fmt.Sprintf("\n  steps@%d %+v %s if %v", x.Priority, x.Events, x.Steps.Summary(), x.Conditions)
