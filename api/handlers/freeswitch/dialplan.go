@@ -1273,6 +1273,7 @@ func (h *FSHandler) buildBridgeDialplans(req *XMLCurlRequest) string {
 	if h.DB.Where("domain = ?", domain).First(&tenant).Error != nil || !tenant.Enabled { // they lead outside
 		return ""
 	}
+	ring := models.CountryOfSettings(tenant.Settings).Ring
 	var bridges []models.Bridge
 	h.DB.Where("tenant_id = ? AND enabled = ?", tenant.ID, true).Order("id").Find(&bridges)
 	var b strings.Builder
@@ -1287,12 +1288,12 @@ func (h *FSHandler) buildBridgeDialplans(req *XMLCurlRequest) string {
           <action application="set" data="tenant_id=%d"/>
           <action application="set" data="hangup_after_bridge=true"/>
           <action application="set" data="continue_on_fail=false"/>
-          <action application="set" data="ringback=${us-ring}"/>
-          <action application="set" data="transfer_ringback=${us-ring}"/>
+          <action application="set" data="ringback=%s"/>
+          <action application="set" data="transfer_ringback=%s"/>
           <action application="bridge" data="%s"/>
         </condition>
       </extension>
-`, bridges[i].ID, bridges[i].Extension, xmlEscape(tenant.Domain), tenant.ID, xmlEscape(dial))
+`, bridges[i].ID, bridges[i].Extension, xmlEscape(tenant.Domain), tenant.ID, xmlEscape(ring), xmlEscape(ring), xmlEscape(dial))
 	}
 	return b.String()
 }

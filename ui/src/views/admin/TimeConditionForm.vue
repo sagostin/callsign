@@ -191,6 +191,7 @@ import FormSection from '../../components/forms/FormSection.vue'
 import FormField from '../../components/forms/FormField.vue'
 import { useDestinations } from '../../services/destinations'
 import { useUnsavedChanges, useFormErrors } from '../../composables/useForm'
+import { loadLocale } from '@/services/locale'
 
 // "Continue" isn't a place to send the call, so the server list doesn't have it.
 
@@ -207,13 +208,14 @@ const loadedName = ref('')
 const { findType } = useDestinations()
 
 const timezones = (() => {
-  try { return Intl.supportedValuesOf('timeZone') } catch { return ['UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London'] }
+  try { return Intl.supportedValuesOf('timeZone') } catch { return ['UTC'] }
 })()
 
 const allDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const dayToNumber = { 'Sun': 0, 'Mon': 1, 'Tue': 2, 'Wed': 3, 'Thu': 4, 'Fri': 5, 'Sat': 6 }
 const numberToDay = { 0: 'Sun', 1: 'Mon', 2: 'Tue', 3: 'Wed', 4: 'Thu', 5: 'Fri', 6: 'Sat' }
 
+const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 const form = ref({
   name: '',
   rules: [
@@ -226,7 +228,7 @@ const form = ref({
   matchTarget: '',
   noMatchType: defaultDestType('voicemail', 'extension'),
   noMatchTarget: '',
-  timezone: 'America/New_York',
+  timezone: browserZone,
   extension: '',
   enabled: true
 })
@@ -277,6 +279,10 @@ const matchesNow = computed(() => {
 const nowLabel = computed(() => nowInZone.value ? `${nowInZone.value.day} ${nowInZone.value.time} in ${form.value.timezone}` : '')
 
 onMounted(async () => {
+  if (isNew.value) {
+    const { timezone } = await loadLocale()
+    if (timezone && !dirty.value) { form.value.timezone = timezone; markClean() }
+  }
   await loadHolidayLists()
   if (!isNew.value && route.params.id) {
     await loadCondition(route.params.id)
@@ -328,7 +334,7 @@ const loadCondition = async (id) => {
       matchTarget: tc.match_dest_value || '',
       noMatchType: tc.nomatch_dest_type || 'voicemail',
       noMatchTarget: tc.nomatch_dest_value || '',
-      timezone: tc.timezone || 'America/New_York',
+      timezone: tc.timezone || 'UTC',
       extension: tc.extension || '',
       enabled: tc.enabled !== false
     }

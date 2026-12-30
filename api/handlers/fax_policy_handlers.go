@@ -38,9 +38,9 @@ var faxEffects = map[string]bool{
 }
 
 // apply checks the input and copies it onto a rule.
-func (in faxRuleInput) apply(r *models.FaxPolicyRule) error {
+func (in faxRuleInput) apply(r *models.FaxPolicyRule, country models.Country) error {
 	r.Scope = strings.TrimSpace(in.Scope)
-	r.Src, r.Dst = policy.Normalize(in.Src), policy.Normalize(in.Dst)
+	r.Src, r.Dst = country.Number(in.Src), country.Number(in.Dst)
 	switch r.Scope {
 	case models.FaxScopePair:
 		if r.Src == "" || r.Dst == "" {
@@ -162,7 +162,7 @@ func (fh *FaxHandler) CreateFaxPolicyRule(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request"})
 	}
 	var r models.FaxPolicyRule
-	if err := in.apply(&r); err != nil {
+	if err := in.apply(&r, models.TenantCountry(fh.Handler.DB, middleware.GetTenantID(c))); err != nil {
 		return faxPolicyError(c, err)
 	}
 	if in.System {
@@ -189,7 +189,7 @@ func (fh *FaxHandler) UpdateFaxPolicyRule(c *fiber.Ctx) error {
 	if err := c.BodyParser(&in); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request"})
 	}
-	if err := in.apply(r); err != nil {
+	if err := in.apply(r, models.TenantCountry(fh.Handler.DB, middleware.GetTenantID(c))); err != nil {
 		return faxPolicyError(c, err)
 	}
 	if err := fh.Handler.DB.Save(r).Error; err != nil {
@@ -243,7 +243,8 @@ func (fh *FaxHandler) DryRunFaxPolicy(c *fiber.Ctx) error {
 	if err := c.BodyParser(&in); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request"})
 	}
-	if policy.Normalize(in.From) == "" || policy.Normalize(in.To) == "" {
+	country := models.TenantCountry(fh.Handler.DB, middleware.GetTenantID(c))
+	if country.Number(in.From) == "" || country.Number(in.To) == "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Enter both numbers"})
 	}
 	if in.CallType != policy.Bridge {
@@ -262,6 +263,6 @@ func (fh *FaxHandler) DryRunFaxPolicy(c *fiber.Ctx) error {
 		prior = append(prior, p)
 	}
 	policy.Escalate(&d, prior)
-	return c.JSON(fiber.Map{"from": policy.Normalize(in.From), "to": policy.Normalize(in.To), "call_type": in.CallType,
+	return c.JSON(fiber.Map{"from": country.Number(in.From), "to": country.Number(in.To), "call_type": in.CallType,
 		"decision": d, "summary": d.Summary(), "channel_vars": d.ChannelVars(true)})
 }

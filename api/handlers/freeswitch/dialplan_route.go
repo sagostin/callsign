@@ -197,8 +197,9 @@ func (h *FSHandler) outboundRouteXML(req *XMLCurlRequest, set outboundRules, pic
 	coded := len(pick.CodeTags) > 0 || pick.AnyCode != nil
 	if coded {
 		action("set", "ignore_early_media=true")
-		action("set", "ringback=${us-ring}")
-		action("set", "transfer_ringback=${us-ring}")
+		ring := models.TenantCountry(h.DB, set.TenantID).Ring
+		action("set", "ringback="+ring)
+		action("set", "transfer_ringback="+ring)
 	}
 	end()
 

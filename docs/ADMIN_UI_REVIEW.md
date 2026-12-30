@@ -68,14 +68,16 @@ Also:
 
 ### 4. Not tied to North America
 
+> **Done 2026-12-30.** What a country decides is in one list, `Countries` in `api/models/country.go`: how it dials, an example number, the ring, time zones and date and time formats. A tenant's forms read its own from `GET /api/locale` (`ui/src/services/locale.js`). `DEFAULT_COUNTRY` in `.env` is the provider's country: new tenants and the provider's own numbers start with it, and a new install gets its usual carrier routes. *System Routing → Outbound → Add usual routes* adds any country's. Tenants that never picked a country are written down as US on upgrade, so nothing changes for them. Dates on the pages follow the reader's browser. The list has 19 countries; each new one needs its number pattern and emergency numbers checked.
+
 | Where | Now | Suggest |
 |---|---|---|
-| New tenant | Time zone and country start as US | Ask for the country first, and start the time zone from it |
-| Carrier routes on a new install | 911, 7 to 11 digits, +1, 011 | Offer a set for the country chosen at setup |
-| Numbers, emergency | "E911 eligible". ✔ "DIDs & Routing" is now "Numbers" | "Emergency calls" |
-| Device profiles | MM/DD/YYYY and 12 hour | From the tenant's country |
-| Examples in fields | (555) 555-1234, +1415… | From the tenant's country |
-| Ringback | "Default (US ring)" | The country's ring |
+| ✔ New tenant | Time zone and country start as US | Ask for the country first, and start the time zone from it |
+| ✔ Carrier routes on a new install | 911, 7 to 11 digits, +1, 011 | Offer a set for the country chosen at setup |
+| ✔ Numbers, emergency | "E911 eligible". ✔ "DIDs & Routing" is now "Numbers" | "Emergency calls" |
+| ✔ Device profiles | MM/DD/YYYY and 12 hour | From the tenant's country |
+| ✔ Examples in fields | (555) 555-1234, +1415… | From the tenant's country |
+| ✔ Ringback | "Default (US ring)" | The country's ring |
 
 ### 5. Smaller things
 

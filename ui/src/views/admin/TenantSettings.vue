@@ -102,7 +102,7 @@ const inherited = useInheritedSettings(
 const groups = computed(() => [
   { title: 'General', items: [
     { id: 'general', label: 'General', icon: Settings },
-    { id: 'locations', label: 'Locations (E911)', icon: MapPin },
+    { id: 'locations', label: 'Locations', icon: MapPin },
     { id: 'modules', label: 'Modules', icon: Blocks },
     { id: 'defaults', label: 'Call and voicemail defaults', icon: SlidersHorizontal },
     { id: 'limits', label: 'Usage and limits', icon: Gauge },

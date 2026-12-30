@@ -42,7 +42,7 @@ func RecordPair(db *gorm.DB, tenantID uint, src, dst, callType string, o Outcome
 	if !o.reachedFax() {
 		return
 	}
-	ps := models.FaxPairState{TenantID: tenantID, Src: Normalize(src), Dst: Normalize(dst), CallType: callType,
+	ps := models.FaxPairState{TenantID: tenantID, Src: Normalize(db, tenantID, src), Dst: Normalize(db, tenantID, dst), CallType: callType,
 		LastUsedT38: o.UsedT38, LastFailed: !o.Success, UpdatedAt: time.Now()}
 	db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "src"}, {Name: "dst"}, {Name: "call_type"}},
@@ -60,7 +60,7 @@ func RecordPair(db *gorm.DB, tenantID uint, src, dst, callType string, o Outcome
 //
 // It returns what changed, for the logs ("" when nothing did).
 func Learn(db *gorm.DB, tenantID uint, remote string, o Outcome, now time.Time) string {
-	remote = Normalize(remote)
+	remote = Normalize(db, tenantID, remote)
 	if remote == "" || tenantID == 0 {
 		return ""
 	}
@@ -143,7 +143,7 @@ var bridgeT38Causes = map[string]bool{
 // a bridged call that offered T.38 failed for a media reason. It reports
 // whether it did.
 func LearnBridgeFailure(db *gorm.DB, tenantID uint, number, hangupCause string, offeredT38 bool, now time.Time) bool {
-	number = Normalize(number)
+	number = Normalize(db, tenantID, number)
 	if !offeredT38 || !bridgeT38Causes[hangupCause] || number == "" || tenantID == 0 {
 		return false
 	}
@@ -173,7 +173,7 @@ func Cleanup(db *gorm.DB, now time.Time) {
 // Forget clears what was learned about a number: its health and learned
 // rules.
 func Forget(db *gorm.DB, tenantID uint, number string) {
-	number = Normalize(number)
+	number = Normalize(db, tenantID, number)
 	db.Where("tenant_id = ? AND number = ?", tenantID, number).Delete(&models.FaxNumberHealth{})
 	db.Where("tenant_id = ? AND origin = ? AND dst = ?", tenantID, models.FaxOriginAuto, number).Delete(&models.FaxPolicyRule{})
 }

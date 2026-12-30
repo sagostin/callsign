@@ -250,9 +250,9 @@ const loadCounts = () => Promise.all(Object.entries({ all: {}, today: { since: d
 const formatTime = (dateStr) => {
   if (!dateStr) return ''
   const date = new Date(dateStr)
-  return date.toLocaleString('en-US', {
+  return date.toLocaleString([], {
     month: 'short', day: 'numeric', year: 'numeric',
-    hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true
+    hour: 'numeric', minute: '2-digit', second: '2-digit'
   })
 }
 

@@ -173,7 +173,7 @@
       <div class="modal-body">
         <div class="form-group">
           <label>List Name</label>
-          <input v-model="holidayForm.name" class="input-field" placeholder="e.g. US Federal Holidays 2025">
+          <input v-model="holidayForm.name" class="input-field" placeholder="e.g. Public holidays">
         </div>
 
         <div class="form-group">
@@ -247,7 +247,7 @@ async function fetchTimeConditions() {
         name: tc.name,
         extension: tc.extension || '',
         enabled: tc.enabled !== false,
-        timezone: tc.timezone || 'America/New_York',
+        timezone: tc.timezone || 'UTC',
         currentMatch: isCurrentlyMatching(schedule, tc.timezone),
         rules: schedule,
         matchDestType: tc.match_dest_type,
@@ -402,7 +402,7 @@ function getUpcomingDates(dates) {
     .slice(0, 3)
     .map(d => ({
       name: d.name,
-      date: d.dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+      date: d.dateObj.toLocaleDateString([], { month: 'short', day: 'numeric' })
     }))
 }
 

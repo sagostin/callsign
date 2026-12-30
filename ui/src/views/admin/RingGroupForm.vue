@@ -72,7 +72,7 @@
             <option v-if="mem.destination && !extensions.some(e => e.extension === mem.destination)" :value="mem.destination">{{ mem.destination }}</option>
             <option v-for="e in extensions" :key="e.id" :value="e.extension">{{ e.extension }}{{ e.name ? ' - ' + e.name : '' }}</option>
           </select>
-          <input v-else v-model="mem.destination" class="input-field member-target" type="tel" placeholder="+15551234567" :aria-label="`Member ${idx + 1} number`">
+          <input v-else v-model="mem.destination" class="input-field member-target" type="tel" :placeholder="locale.example" :aria-label="`Member ${idx + 1} number`">
           <button type="button" class="row-btn" :disabled="idx === 0" title="Move up" :aria-label="`Move member ${idx + 1} up`" @click="moveMember(idx, -1)">↑</button>
           <button type="button" class="row-btn" :disabled="idx === form.destinations.length - 1" title="Move down" :aria-label="`Move member ${idx + 1} down`" @click="moveMember(idx, 1)">↓</button>
           <button type="button" class="row-btn row-btn--danger" title="Remove" :aria-label="`Remove member ${idx + 1}`" @click="removeMember(idx)">×</button>
@@ -105,6 +105,9 @@ import FormSection from '../../components/forms/FormSection.vue'
 import FormField from '../../components/forms/FormField.vue'
 import { useUnsavedChanges, useFormErrors } from '../../composables/useForm'
 import { ringToneError } from '../../utils/ringTone'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const toast = inject('toast')
 const route = useRoute()
@@ -127,9 +130,11 @@ const strategies = [
    { value: 'random', label: 'Random', hint: 'Members ring one at a time in a random order.' },
 ]
 
-// Values are FreeSWITCH ringback settings; empty uses the US ring tone.
+// Values are FreeSWITCH ringback settings; empty is the ring of the
+// tenant's country.
 const ringbackOptions = ref([
-   { value: '', label: 'Default (US ring)' },
+   { value: '', label: "Your country's ring" },
+   { value: '${us-ring}', label: 'North American ring' },
    { value: '${uk-ring}', label: 'UK ring' },
    { value: 'local_stream://default', label: 'Music on hold' },
    { value: 'silence_stream://-1', label: 'Silence' },

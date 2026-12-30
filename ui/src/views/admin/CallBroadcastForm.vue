@@ -25,7 +25,7 @@
 
       <div class="form-group">
         <label for="bf-list">Who to call</label>
-        <textarea id="bf-list" v-model="form.recipients" class="input-field" rows="7" placeholder="+1 512 555 0101"></textarea>
+        <textarea id="bf-list" v-model="form.recipients" class="input-field" rows="7" :placeholder="locale.example"></textarea>
         <span class="help-text">One number or extension per line. {{ count }} {{ count === 1 ? 'line' : 'lines' }}.
           <button type="button" class="btn-link" @click="picker.click()">Read from a file</button></span>
         <input ref="picker" type="file" accept=".txt,.csv,text/plain,text/csv" hidden @change="readFile">
@@ -95,6 +95,9 @@ import { useRoute, useRouter } from 'vue-router'
 import AudioPicker from '../../components/flow/AudioPicker.vue'
 import { broadcastAPI, numbersAPI } from '../../services/api'
 import { usePlayableAudio } from '../../composables/usePlayableAudio'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const route = useRoute()
 const router = useRouter()

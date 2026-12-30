@@ -38,6 +38,7 @@ import FormField from '@/components/forms/FormField.vue'
 import { useSectionForm } from '@/composables/useSectionForm'
 import { timeZones } from '@/composables/useTimeZones'
 import { tenantSettingsAPI } from '@/services/api'
+import { forgetLocale } from '@/services/locale'
 import { useAuth } from '@/services/auth'
 
 const canMove = useAuth().permissions.isSystemAdmin()
@@ -61,6 +62,7 @@ const { form, loading, loadError, saving, saved, error, dirty, errors, errorCoun
   save: async (f) => {
     const { domain, ...rest } = f
     await tenantSettingsAPI.update(canMove ? f : rest)
+    forgetLocale()
     return load()
   },
   rules: (f) => ({

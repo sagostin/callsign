@@ -20,7 +20,7 @@ import (
 // import has to follow.
 var importSchema = []string{
 	`CREATE TABLE tenant_profiles (id integer primary key, uuid text, name text, deleted_at datetime)`,
-	`CREATE TABLE tenants (id integer primary key, uuid text, name text, domain text, profile_id integer REFERENCES tenant_profiles(id), created_at datetime, updated_at datetime, deleted_at datetime)`,
+	`CREATE TABLE tenants (id integer primary key, uuid text, name text, domain text, settings text DEFAULT '{}', profile_id integer REFERENCES tenant_profiles(id), created_at datetime, updated_at datetime, deleted_at datetime)`,
 	`CREATE UNIQUE INDEX idx_tenants_domain ON tenants(domain)`,
 	`CREATE TABLE extensions (id integer primary key, uuid text, tenant_id integer REFERENCES tenants(id), extension text, password text, deleted_at datetime)`,
 	`CREATE TABLE extension_settings (id integer primary key, extension_uuid text, setting_name text)`,
@@ -254,6 +254,10 @@ func TestTenantImportRoundTrip(t *testing.T) {
 	if tenant.Domain != "harbour.example" || tenant.ProfileID != 2 || tenant.UUID == uTenant {
 		t.Fatalf("tenant: %+v (profile matched by name, UUID renewed)", tenant)
 	}
+	// Exported before countries were written down: it worked as in the US.
+	if c := models.TenantCountry(s.DB, tid).Code; c != "US" || !strings.Contains(settingsOf(s.DB, tid), `"country":"US"`) {
+		t.Fatalf("country: %s, %s", c, settingsOf(s.DB, tid))
+	}
 	var ext struct {
 		ID       uint
 		UUID     string
@@ -431,4 +435,10 @@ func waitImport(t *testing.T, s *Service) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatal("the import didn't finish")
+}
+
+func settingsOf(db *gorm.DB, tenantID uint) string {
+	var settings string
+	db.Table("tenants").Select("settings").Where("id = ?", tenantID).Scan(&settings)
+	return settings
 }

@@ -33,6 +33,9 @@ type Config struct {
 	// (webhooks, contact sync, IVR web requests…) may reach anyway, e.g. an
 	// on-premises server on a site's LAN. Everything private is blocked
 	// otherwise. EGRESS_ALLOWED_CIDRS, comma-separated.
+	// DefaultCountry is where the provider is (models.DefaultCountry), as GB
+	DefaultCountry string
+
 	EgressAllowedCIDRs []string
 
 	// FreeSWITCH settings
@@ -151,6 +154,8 @@ func Load() *Config {
 
 		// CORS
 		CORSOrigins: splitList(getEnv("CORS_ORIGINS", "")),
+
+		DefaultCountry: getEnv("DEFAULT_COUNTRY", ""),
 
 		EgressAllowedCIDRs: splitList(getEnv("EGRESS_ALLOWED_CIDRS", "")),
 

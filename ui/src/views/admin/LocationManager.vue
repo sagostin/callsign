@@ -65,7 +65,7 @@
           </div>
           <div class="form-group">
             <label for="loc-callback">Callback number</label>
-            <input id="loc-callback" v-model="form.caller_id" list="loc-numbers" class="input-field" inputmode="tel" placeholder="+14155550100">
+            <input id="loc-callback" v-model="form.caller_id" list="loc-numbers" class="input-field" inputmode="tel" :placeholder="locale.example">
             <datalist id="loc-numbers">
               <option v-for="n in numbers" :key="n.id" :value="n.destination_number">{{ n.description || '' }}</option>
             </datalist>
@@ -88,6 +88,9 @@ import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, inject } from 'vue'
 import { locationAPI, numbersAPI, emergencyAPI } from '../../services/api'
 import EmergencyAlerts from '../../components/settings/EmergencyAlerts.vue'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const toast = inject('toast')
 const locations = ref([])

@@ -285,7 +285,7 @@ func (s *Service) handleRingGroupCall(ctx *callContext, ringGroupUUID string) {
 	if rg.RingbackTone != "" {
 		ctx.conn.Execute("set", fmt.Sprintf("ringback=%s", rg.RingbackTone), true)
 	} else {
-		ctx.conn.Execute("set", "ringback=${us-ring}", true)
+		ctx.conn.Execute("set", "ringback="+models.TenantCountry(ctx.db, ctx.tenantID).Ring, true)
 	}
 
 	// --- Diversion header ---

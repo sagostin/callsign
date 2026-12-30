@@ -33,7 +33,7 @@
       inputmode="tel"
       :value="target"
       :disabled="disabled"
-      :placeholder="placeholder || '+15551234567'"
+      :placeholder="placeholder || locale.example"
       :aria-label="targetAriaLabel"
       @input="onNumber"
     />
@@ -64,6 +64,9 @@
 // a raw "custom" dialplan action...): [{ type, label, target: 'none'|'text'|'number', placeholder }].
 import { computed } from 'vue'
 import { useDestinations } from '@/services/destinations'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const props = defineProps({
   type: { type: String, default: '' },

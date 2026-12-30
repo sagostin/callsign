@@ -1,33 +1,18 @@
+import { locale } from '@/services/locale'
+
+// A phone number to read. North American ones are grouped; others are shown
+// as they are, since each country groups its own way.
 export const formatPhoneNumber = (phoneNumber) => {
     if (!phoneNumber) return ''
+    const number = String(phoneNumber).trim()
+    const digits = number.replace(/\D/g, '')
+    const grouped = (n) => `(${n.slice(0, 3)}) ${n.slice(3, 6)}-${n.slice(6)}`
 
-    // Basic cleaning
-    const cleaned = ('' + phoneNumber).replace(/\D/g, '')
-
-    // US/CA Format (+1 or just 10 digits)
-    // Check if it starts with 1 and is 11 digits
-    if (cleaned.length === 11 && cleaned.startsWith('1')) {
-        const match = cleaned.match(/^1(\d{3})(\d{3})(\d{4})$/)
-        if (match) {
-            return `+1 (${match[1]}) ${match[2]}-${match[3]}`
-        }
-    }
-
-    // Check if it is 10 digits (assume US)
-    if (cleaned.length === 10) {
-        const match = cleaned.match(/^(\d{3})(\d{3})(\d{4})$/)
-        if (match) {
-            return `(${match[1]}) ${match[2]}-${match[3]}`
-        }
-    }
-
-    // International or other fallback
-    // If provided as +..., keep it, else add +
-    if (phoneNumber.startsWith('+')) {
-        return phoneNumber
-    }
-
-    return `+${cleaned}`
+    if (digits.length === 11 && digits.startsWith('1')) return `+1 ${grouped(digits.slice(1))}`
+    if (number.startsWith('+')) return number
+    if (digits.length === 10 && locale.calling_code === '1') return grouped(digits)
+    // Eleven digits or more that don't start with 0 have a country code
+    return digits.length >= 11 && !digits.startsWith('0') ? `+${digits}` : number
 }
 
 export const formatTime = (seconds) => {

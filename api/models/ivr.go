@@ -166,7 +166,7 @@ type TimeCondition struct {
 	// destination when any rule matches. Weekdays/StartTime/EndTime are the
 	// older single-window form, used only when Rules is empty.
 	Rules     TimeRules     `json:"rules" gorm:"type:jsonb;default:'[]'"`
-	Timezone  string        `json:"timezone" gorm:"default:'America/New_York'"`
+	Timezone  string        `json:"timezone"`
 	Weekdays  pq.Int32Array `json:"weekdays" gorm:"type:integer[]"` // 0=Sun, 1=Mon, etc.
 	StartTime string        `json:"start_time"`                     // HH:MM
 	EndTime   string        `json:"end_time"`                       // HH:MM

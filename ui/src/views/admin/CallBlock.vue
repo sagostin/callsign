@@ -123,7 +123,7 @@
         <div class="modal-body">
           <div class="form-group">
             <label for="cb-import">Numbers, one per line</label>
-            <textarea id="cb-import" v-model="imported.text" class="input-field" rows="8" placeholder="+14155550100&#10;+1900*"></textarea>
+            <textarea id="cb-import" v-model="imported.text" class="input-field" rows="8" :placeholder="`${locale.example}\n${locale.example.slice(0, -4)}*`"></textarea>
             <span class="help-text">{{ provider ? 'Write each with + and the country code. ' : '' }}End a line with * to block every number that starts that way. Up to 1000 at a time.</span>
           </div>
           <div class="form-row">
@@ -164,6 +164,9 @@ import { ref, computed, onMounted, inject } from 'vue'
 import { Plus as PlusIcon, Upload as UploadIcon } from 'lucide-vue-next'
 import DataTable from '../../components/common/DataTable.vue'
 import { routingAPI, systemAPI } from '../../services/api'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 // The provider's list, for every tenant, or the tenant's own.
 const props = defineProps({ provider: Boolean })
@@ -226,9 +229,9 @@ const formError = ref('')
 const form = ref({})
 
 const numberHelp = computed(() => ({
-  prefix: { placeholder: '+1900', text: 'Start with + and the country code. +1900 blocks every number that begins that way.' },
-  regex: { placeholder: '^\\+?1900\\d{7}$', text: 'Matched against the number as the carrier sends it, so allow for a missing +.' }
-}[form.value.match_type] || { placeholder: '+14155550100', text: props.provider ? 'With + and the country code.' : 'Written as you would dial it, or with + and the country code.' }))
+  prefix: { placeholder: locale.example.slice(0, -4), text: `Start with + and the country code. ${locale.example.slice(0, -4)} blocks every number that begins that way.` },
+  regex: { placeholder: `^\\+?${locale.example.slice(1, -4)}\\d{4}$`, text: 'Matched against the number as the carrier sends it, so allow for a missing +.' }
+}[form.value.match_type] || { placeholder: locale.example, text: props.provider ? 'With + and the country code.' : 'Written as you would dial it, or with + and the country code.' }))
 
 const openRule = (rule) => {
   form.value = rule

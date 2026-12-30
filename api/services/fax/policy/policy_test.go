@@ -303,7 +303,7 @@ func TestValidateVarAndNormalize(t *testing.T) {
 			t.Errorf("ValidateVar(%q, %q) = %v", c.name, c.value, err)
 		}
 	}
-	if got := Normalize(" +1 (555) 555-0200 "); got != them {
+	if got := models.CountryByCode("US").Number(" +1 (555) 555-0200 "); got != them {
 		t.Errorf("Normalize = %q", got)
 	}
 }

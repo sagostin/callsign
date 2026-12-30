@@ -31,6 +31,7 @@ type TenantSetupSpec struct {
 	Name        string `json:"name"`
 	Domain      string `json:"domain"`
 	Description string `json:"description"`
+	Country     string `json:"country"` // empty: the provider's
 	Timezone    string `json:"timezone"`
 	ProfileID   *uint  `json:"profile_id"`
 	// Modules overrides the plan per module: true/false; missing or null
@@ -62,6 +63,7 @@ type TenantSetupPlan struct {
 	Spec       TenantSetupSpec `json:"-"`
 	Name       string          `json:"name"`
 	Domain     string          `json:"domain"`
+	Country    string          `json:"country"` // its name
 	Timezone   string          `json:"timezone"`
 	PlanName   string          `json:"plan_name,omitempty"`
 	Modules    []ModuleStatus  `json:"modules"`
@@ -86,26 +88,6 @@ var (
 
 // Maximum extensions the wizard creates in one go.
 const setupMaxExtensions = 500
-
-// NormalizeDID turns a dialled form of a phone number into E.164: digits
-// only, 10 digits get +1 (NANP), otherwise a leading +.
-func NormalizeDID(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if r >= '0' && r <= '9' {
-			b.WriteRune(r)
-		}
-	}
-	d := b.String()
-	switch {
-	case d == "":
-		return ""
-	case len(d) == 10:
-		return "+1" + d
-	default:
-		return "+" + d
-	}
-}
 
 const passwordAlphabet = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
@@ -146,10 +128,17 @@ func PlanTenantSetup(db *gorm.DB, spec TenantSetupSpec) (*TenantSetupPlan, []Set
 	spec.Name = strings.TrimSpace(spec.Name)
 	spec.Domain = strings.ToLower(strings.TrimSpace(spec.Domain))
 	spec.Timezone = strings.TrimSpace(spec.Timezone)
+	if spec.Country == "" {
+		spec.Country = DefaultCountry
+	} else if !KnownCountry(spec.Country) {
+		add("country", "Pick a country from the list")
+	}
+	country := CountryByCode(spec.Country)
+	spec.Country = country.Code
 	if spec.Template == "" {
 		spec.Template = SetupTemplateBlank
 	}
-	plan := &TenantSetupPlan{Name: spec.Name, Domain: spec.Domain, Timezone: spec.Timezone}
+	plan := &TenantSetupPlan{Name: spec.Name, Domain: spec.Domain, Country: country.Name, Timezone: spec.Timezone}
 
 	// Basics
 	if spec.Name == "" {
@@ -276,7 +265,7 @@ func PlanTenantSetup(db *gorm.DB, spec TenantSetupSpec) (*TenantSetupPlan, []Set
 		if strings.TrimSpace(raw) == "" {
 			continue
 		}
-		n := NormalizeDID(raw)
+		n := country.Number(raw)
 		if len(n) < 8 || len(n) > 16 {
 			add("numbers", "%q isn't a phone number", raw)
 			continue
@@ -347,7 +336,7 @@ func ApplyTenantSetup(db *gorm.DB, plan *TenantSetupPlan) (*TenantSetupResult, e
 	spec := plan.Spec
 	res := &TenantSetupResult{}
 	err := db.Transaction(func(tx *gorm.DB) error {
-		settings, _ := json.Marshal(map[string]string{"timezone": spec.Timezone})
+		settings, _ := json.Marshal(map[string]string{"country": spec.Country, "timezone": spec.Timezone})
 		tenant := Tenant{
 			Name: spec.Name, Domain: spec.Domain, Description: spec.Description,
 			Enabled: true, ProfileID: spec.ProfileID, Settings: string(settings),

@@ -381,10 +381,10 @@ type DeviceProfile struct {
 	ConfigOverrides string `json:"config_overrides" gorm:"type:text"` // JSON key-value pairs
 
 	// Common settings
-	Timezone      string `json:"timezone" gorm:"default:'America/New_York'"`
+	Timezone      string `json:"timezone"`
 	Language      string `json:"language" gorm:"default:'en'"`
-	DateFormat    string `json:"date_format" gorm:"default:'MM/DD/YYYY'"`
-	TimeFormat    string `json:"time_format" gorm:"default:'12hour'"` // 12hour, 24hour
+	DateFormat    string `json:"date_format"`
+	TimeFormat    string `json:"time_format"` // 12hour, 24hour
 	RingtoneURL   string `json:"ringtone_url"`
 	BackgroundURL string `json:"background_url"`
 

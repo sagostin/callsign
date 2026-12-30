@@ -183,7 +183,7 @@ function formatPeriod(periodStr, interval) {
   const d = new Date(periodStr)
   if (isNaN(d)) return periodStr
   if (interval === 'hour') {
-    return d.toLocaleTimeString(undefined, { hour: '2-digit', hour12: true })
+    return d.toLocaleTimeString(undefined, { hour: 'numeric' })
   }
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }

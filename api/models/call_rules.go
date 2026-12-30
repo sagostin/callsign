@@ -313,18 +313,27 @@ func inDateRange(at time.Time, val string) (in, ok bool) {
 // TenantLocation is the tenant's time zone, for time conditions; UTC if
 // it has none.
 func TenantLocation(db *gorm.DB, tenantID uint) *time.Location {
+	if loc, err := time.LoadLocation(TenantZone(db, tenantID)); err == nil {
+		return loc
+	}
+	return time.UTC
+}
+
+// TenantZone is the name of the tenant's time zone, "" when it has none set
+// or one that isn't known.
+func TenantZone(db *gorm.DB, tenantID uint) string {
 	var t Tenant
 	if tenantID == 0 || db.Select("id", "settings").First(&t, tenantID).Error != nil {
-		return time.UTC
+		return ""
 	}
 	var s struct {
 		Timezone string `json:"timezone"`
 	}
 	_ = json.Unmarshal([]byte(t.Settings), &s)
-	if loc, err := time.LoadLocation(s.Timezone); err == nil && s.Timezone != "" {
-		return loc
+	if _, err := time.LoadLocation(s.Timezone); err != nil {
+		return ""
 	}
-	return time.UTC
+	return s.Timezone
 }
 
 // FeatureCodeAllowed reports whether an extension may use a feature code:

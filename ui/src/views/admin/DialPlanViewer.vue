@@ -14,7 +14,7 @@
         <label><input type="radio" :value="true" :checked="incoming" name="dv-dir" @change="turn(true)"> Coming in</label>
       </fieldset>
       <FormField :label="incoming ? 'Your number' : 'Number, as someone would dial it'" for="dv-number">
-        <input id="dv-number" v-model="ask.number" class="input-field code" inputmode="tel" autocomplete="off" :placeholder="incoming ? '+15125550142' : '4155550100'">
+        <input id="dv-number" v-model="ask.number" class="input-field code" inputmode="tel" autocomplete="off" :placeholder="incoming ? locale.example : locale.example_dialled">
       </FormField>
       <FormField v-if="incoming" label="Caller's number" for="dv-from" optional>
         <input id="dv-from" v-model="ask.from" class="input-field code" inputmode="tel" autocomplete="off" placeholder="hidden">
@@ -91,6 +91,9 @@ import { ChevronRight } from 'lucide-vue-next'
 import { routingAPI } from '@/services/api'
 import { useAuth } from '@/services/auth'
 import FormField from '@/components/forms/FormField.vue'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const toast = inject('toast', null)
 const isProvider = useAuth().permissions.isSystemAdmin()

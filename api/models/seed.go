@@ -192,7 +192,8 @@ func RunSeeds(db *gorm.DB) error {
 	return nil
 }
 
-// SeedDefaultOutboundRoutes creates default outbound routing rules
+// SeedDefaultOutboundRoutes creates the usual carrier routes for the
+// provider's country
 func SeedDefaultOutboundRoutes(db *gorm.DB) error {
 	var count int64
 	if err := db.Model(&DefaultOutboundRoute{}).Where("tenant_id IS NULL").Count(&count).Error; err != nil {
@@ -205,51 +206,7 @@ func SeedDefaultOutboundRoutes(db *gorm.DB) error {
 
 	log.Info("Creating default outbound routes...")
 
-	routes := []DefaultOutboundRoute{
-		{
-			Name:        "Local/Toll-Free",
-			TollAllow:   "local",
-			Description: "7-11 digit local and toll-free calls",
-			DigitPrefix: "",
-			DigitMin:    7,
-			DigitMax:    11,
-			Order:       10,
-			Enabled:     true,
-		},
-		{
-			Name:        "Long Distance",
-			TollAllow:   "domestic",
-			Description: "1+ domestic long distance",
-			DigitPrefix: "1",
-			DigitMin:    11,
-			DigitMax:    11,
-			StripDigits: 0,
-			Order:       20,
-			Enabled:     true,
-		},
-		{
-			Name:        "International",
-			TollAllow:   TollInternational,
-			Description: "011+ international calls",
-			DigitPrefix: "011",
-			DigitMin:    10,
-			DigitMax:    20,
-			StripDigits: 0,
-			Order:       30,
-			Enabled:     true,
-		},
-		{
-			Name:        "Emergency",
-			TollAllow:   TollEmergency,
-			Description: "911 emergency calls",
-			DigitPrefix: "911",
-			DigitMin:    3,
-			DigitMax:    3,
-			Order:       1,
-			Enabled:     true,
-		},
-	}
-
+	routes := CountryByCode(DefaultCountry).CarrierRoutes()
 	for _, route := range routes {
 		if err := db.Create(&route).Error; err != nil {
 			return err

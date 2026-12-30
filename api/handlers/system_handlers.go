@@ -73,13 +73,18 @@ func (h *Handler) CreateTenant(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg, "field": field})
 	}
 
+	settings, err := models.CountrySettings(input.Settings, models.DefaultCountry)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "The settings aren't valid JSON", "field": "settings"})
+	}
+
 	tenant := models.Tenant{
 		Name:        input.Name,
 		Domain:      input.Domain,
 		Description: input.Description,
 		Enabled:     input.Enabled,
 		ProfileID:   input.ProfileID,
-		Settings:    input.Settings,
+		Settings:    settings,
 	}
 
 	if err := h.DB.Create(&tenant).Error; err != nil {

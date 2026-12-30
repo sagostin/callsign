@@ -17,7 +17,7 @@
 
           <FormField label="Match" for="rr-on" :hint="form.match_on === 'dialled'
             ? 'The digits as typed: 9 for an outside line, or a branch\'s short numbers.'
-            : 'What people dial becomes + and the country code first, so 4155550100 is matched as +14155550100.'">
+            : `What people dial becomes + and the country code first, so ${locale.example_dialled || 'a local number'} is matched as ${locale.example}.`">
             <select id="rr-on" v-model="form.match_on" class="input-field">
               <option value="e164">The number in international format</option>
               <option value="dialled">Exactly what was dialled</option>
@@ -161,6 +161,9 @@ import CodeKind from '@/components/forms/CodeKind.vue'
 import ListMatch from '@/components/forms/ListMatch.vue'
 import DestinationPicker from '@/components/common/DestinationPicker.vue'
 import { routingRulesAPI } from '@/services/api'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const props = defineProps({
   rule: { type: Object, required: true }, // without an id it's a new one, and what it holds is filled in

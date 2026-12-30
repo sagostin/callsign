@@ -13,8 +13,8 @@
         </div>
         <div class="group">
           <label :for="`cr-callers-${r.key}`">Callers</label>
-          <textarea :id="`cr-callers-${r.key}`" v-model="r.callers" class="input-field" rows="3" placeholder="+15125550188&#10;+1512*" :aria-describedby="`cr-help-${r.key}`"></textarea>
-          <span :id="`cr-help-${r.key}`" class="hint">One number per line. End with * for every number that starts that way: +1512* is area code 512.</span>
+          <textarea :id="`cr-callers-${r.key}`" v-model="r.callers" class="input-field" rows="3" :placeholder="`${locale.example}\n${start}*`" :aria-describedby="`cr-help-${r.key}`"></textarea>
+          <span :id="`cr-help-${r.key}`" class="hint">One number per line. End with * for every number that starts that way, such as {{ start }}*.</span>
           <label class="check"><input v-model="r.hidden" type="checkbox"> Callers who hide their number</label>
         </div>
         <div class="group">
@@ -34,9 +34,15 @@
 <script setup>
 // The caller rules of a number. The parent holds the list, made by
 // rulesFromServer and sent back with rulesToServer (services/callerRules.js).
+import { computed } from 'vue'
 import { ArrowUp, ArrowDown, Trash2 } from 'lucide-vue-next'
 import DestinationPicker from '../common/DestinationPicker.vue'
 import { newRule } from '../../services/callerRules'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
+// The country code and the digits after it: an area in most countries.
+const start = computed(() => locale.example.slice(0, locale.calling_code.length + 4))
 
 const rules = defineModel({ type: Array, required: true })
 

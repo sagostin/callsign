@@ -1,6 +1,7 @@
 import { reactive, readonly } from 'vue'
 import { authAPI, systemAPI } from './api'
 import { getTenantId, setTenant, forgetTenant } from './tenantContext'
+import { forgetLocale } from './locale'
 
 // Auth state
 const state = reactive({
@@ -143,6 +144,7 @@ function clearAuth() {
     localStorage.removeItem('token')
     localStorage.removeItem('user')
     forgetTenant()
+    forgetLocale()
     localStorage.removeItem('refreshToken')
     localStorage.removeItem('sipCredentials')
 }

@@ -267,8 +267,8 @@
         <div class="modal-body">
           <div class="ff">
             <label class="ff-label" for="mc-num">Number</label>
-            <input id="mc-num" v-model.trim="numberForm.phone_number" class="input-field" placeholder="+1 555 123 4567" aria-describedby="mc-num-hint" />
-            <p id="mc-num-hint" class="ff-hint">With + and the country code. North American numbers may leave them out.</p>
+            <input id="mc-num" v-model.trim="numberForm.phone_number" class="input-field" :placeholder="locale.example" aria-describedby="mc-num-hint" />
+            <p id="mc-num-hint" class="ff-hint">With + and the country code.</p>
           </div>
           <div class="ff">
             <label class="ff-label" for="mc-nconn">Connector</label>
@@ -308,6 +308,9 @@ import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import { Plus as PlusIcon, Server as ServerIcon, Hash as HashIcon, X as XIcon } from 'lucide-vue-next'
 import { systemAPI } from '../../services/api'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const toast = inject('toast', null)
 

@@ -837,7 +837,9 @@ func profileColumns(body []byte, in models.DeviceProfile) map[string]interface{}
 func (h *Handler) CreateDeviceProfile(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
-	var profile models.DeviceProfile
+	country := models.TenantCountry(h.DB, tenantID)
+	profile := models.DeviceProfile{Timezone: models.TenantZone(h.DB, tenantID),
+		DateFormat: country.DateFormat(), TimeFormat: country.TimeFormat()}
 	if err := c.BodyParser(&profile); err != nil {
 		h.logWarn("DEVICE", "CreateDeviceProfile: Invalid request body", h.reqFields(c, nil))
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
