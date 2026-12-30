@@ -105,8 +105,13 @@ type XMLVariables struct {
 	// leg only), and the number a queue callback rang.
 	QueueJoinedEpoch   string `xml:"cc_queue_joined_epoch"`
 	QueueAnsweredEpoch string `xml:"cc_queue_answered_epoch"`
-	QueueCallback      string `xml:"queue_callback"`       // models.CallbackVar
-	CallerRule         string `xml:"callsign_caller_rule"` // models.CallerRuleVar
+	// How the caller left it, and with whom.
+	QueueTerminatedEpoch string `xml:"cc_queue_terminated_epoch"`
+	QueueCanceledEpoch   string `xml:"cc_queue_canceled_epoch"`
+	QueueCancelReason    string `xml:"cc_cancel_reason"`
+	QueueAgent           string `xml:"cc_agent"`
+	QueueCallback        string `xml:"queue_callback"`       // models.CallbackVar
+	CallerRule           string `xml:"callsign_caller_rule"` // models.CallerRuleVar
 	// The call block rule that refused the call (models.CallBlockVar).
 	CallBlock       string `xml:"callsign_call_block"`
 	LinesFull       string `xml:"callsign_lines_full"` // models.LinesFullVar
@@ -202,6 +207,7 @@ func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
 		"duration": record.Duration,
 		"hangup":   record.HangupCause,
 	}).Info("CDR: received and stored")
+	models.CloseQueueVisit(h.DB, record.TenantID, record.UUID.String(), queueVisitEnd(xmlCDR.Variables))
 
 	completeCallRecordings(h.DB, record)
 	if ref := xmlCDR.Variables.CallBlock; ref != "" && record.TenantID != 0 {
@@ -504,6 +510,18 @@ func queueWait(vars XMLVariables) (sec int, ok bool) {
 		return 0, false
 	}
 	return answered - joined, true
+}
+
+// queueVisitEnd is how the caller's time in the last queue ended.
+func queueVisitEnd(vars XMLVariables) models.QueueVisitEnd {
+	agent, _, _ := strings.Cut(urlDecode(vars.QueueAgent), "@")
+	e := models.QueueVisitEnd{Reason: vars.QueueCancelReason, Agent: agent,
+		Joined: parseInt(vars.QueueJoinedEpoch), Answered: parseInt(vars.QueueAnsweredEpoch),
+		Terminated: parseInt(vars.QueueTerminatedEpoch), Ended: parseInt(vars.EndEpoch)}
+	if left := parseInt(vars.QueueCanceledEpoch); left >= e.Joined && e.Answered < e.Joined {
+		e.Ended = left
+	}
+	return e
 }
 
 // queueWaited is queueWait for the call record. Someone rung back waited on

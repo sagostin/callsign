@@ -2,7 +2,7 @@
   <div class="view-header">
     <div class="header-content">
       <h2>Reports</h2>
-      <p class="text-muted text-sm">Call volume, agent performance, and system usage.</p>
+      <p class="text-muted text-sm">Call volume, queues and agents, and call quality.</p>
     </div>
     <div class="date-filter">
       <button
@@ -57,9 +57,8 @@
       <div class="kpi-trend bad" v-if="kpis.missedPct">{{ kpis.missedPct }}</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">SLA Breached</div>
-      <div class="kpi-value">{{ kpis.slaBreach }}</div>
-      <div class="kpi-trend good" v-if="kpis.slaBreachPct">{{ kpis.slaBreachPct }}</div>
+      <div class="kpi-label">Answer Rate</div>
+      <div class="kpi-value">{{ kpis.answerRate }}</div>
     </div>
   </div>
 
@@ -93,6 +92,7 @@
     </div>
   </div>
 
+  <QueueReport :start="range.start" :end="range.end" />
   <CallQuality :start="range.start" :end="range.end" />
 </template>
 
@@ -110,6 +110,7 @@ import {
   Legend,
 } from 'chart.js'
 import { reportsAPI } from '../../services/api'
+import QueueReport from '@/components/reports/QueueReport.vue'
 import CallQuality from '@/components/reports/CallQuality.vue'
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, ArcElement, Title, Tooltip, Legend)
@@ -121,8 +122,7 @@ const kpis = reactive({
   avgHandleTrend: '',
   missed: '—',
   missedPct: '',
-  slaBreach: '—',
-  slaBreachPct: ''
+  answerRate: '—',
 })
 
 const volumeRows = ref([])
@@ -324,8 +324,7 @@ const fetchData = async () => {
     kpis.missed = String(missed)
     kpis.missedPct = total > 0 ? `${Math.round((missed / total) * 100)}% of total` : ''
 
-    kpis.slaBreach = '—'
-    kpis.slaBreachPct = ''
+    kpis.answerRate = total > 0 ? `${Math.round(((kpi.answered_calls || 0) / total) * 100)}%` : '—'
 
     const totalAnswered = rows.reduce((s, r) => s + (r.answered || 0), 0)
     const totalMissed = rows.reduce((s, r) => s + (r.missed || 0), 0)

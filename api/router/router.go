@@ -887,7 +887,7 @@ func (r *Router) Init() {
 	reports := tenantScoped.Group("/reports")
 	reports.Get("/call-volume", r.Handler.GetCallVolumeReport)
 	reports.Get("/agent-performance", r.Handler.GetAgentPerformanceReport)
-	reports.Get("/queue-stats", r.Handler.GetQueueStatsReport)
+	reports.Get("/queues", r.Handler.GetQueueReport)
 	reports.Get("/extension-usage", r.Handler.GetExtensionUsageReport)
 	reports.Get("/kpi", r.Handler.GetKPIReport)
 	reports.Get("/number-usage", r.Handler.GetNumberUsageReport)

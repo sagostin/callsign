@@ -65,6 +65,7 @@ var refColumns = map[string]map[string]string{
 	"provisioning_variables":   {"device_id": "devices"},
 	"queue_agents":             {"queue_id": "queues", "extension_id": "extensions"},
 	"queue_callbacks":          {"queue_id": "queues"},
+	"queue_visits":             {"queue_id": "queues"},
 	"ring_group_destinations":  {"ring_group_id": "ring_groups", "extension_id": "extensions"},
 	"sms_number_assignments":   {"destination_id": "destinations", "extension_id": "extensions"},
 	"system_numbers":           {"destination_id": "destinations", "messaging_number_id": "messaging_numbers", "number_group_id": "number_groups", "gateway_id": "gateways"},

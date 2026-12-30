@@ -210,6 +210,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&MissedCallRecord{},
 		&EmailTemplate{},
 		&QueueCallback{},
+		&QueueVisit{},
 		&TTSVoice{},
 		&TTSConfig{},
 		&TTSAudioFile{},

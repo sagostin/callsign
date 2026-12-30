@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -220,7 +221,8 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		// Caller declined or timed out — continue to queue
 	}
 
-	if s.join(conn, call, &queue, tenant.ID, uuid, domain, logger) != "" {
+	visit := models.QueueVisit{CallUUID: uuid, CallerNumber: callerID, CallerName: callerName}
+	if s.join(conn, call, &queue, tenant.ID, visit, domain, logger) != "" {
 		queuecallback.Served(db, &queue, who)
 	}
 }
@@ -241,7 +243,8 @@ func (s *Service) handleCallback(conn *esl.Call, call *eventsocket.Event, queue 
 	conn.Execute("set", fmt.Sprintf("cc_base_score=%d", max(int(time.Since(cb.RequestedAt).Seconds()), 0)), true)
 	conn.Execute("sleep", "500", true) // time to say hello
 	conn.Execute("playback", "ivr/ivr-hold_connect_call.wav", true)
-	if agent := s.join(conn, call, queue, tenantID, cb.CallUUID, domain, logger); agent != "" {
+	visit := models.QueueVisit{CallUUID: cb.CallUUID, CallerNumber: cb.CallerNumber, CallerName: cb.CallerName, Callback: true}
+	if agent := s.join(conn, call, queue, tenantID, visit, domain, logger); agent != "" {
 		queuecallback.Finish(db, cb.CallUUID, true, "Spoke to agent "+agent)
 		return
 	}
@@ -251,9 +254,10 @@ func (s *Service) handleCallback(conn *esl.Call, call *eventsocket.Event, queue 
 // join puts the caller in the queue until they leave it: answered by an
 // agent, sent to the queue's exit destination, or gone. It returns the agent
 // who answered, or "".
-func (s *Service) join(conn *esl.Call, call *eventsocket.Event, queue *models.Queue, tenantID uint, uuid, domain string, logger *log.Entry) (answeredBy string) {
+func (s *Service) join(conn *esl.Call, call *eventsocket.Event, queue *models.Queue, tenantID uint, visit models.QueueVisit, domain string, logger *log.Entry) (answeredBy string) {
 	manager := s.Manager()
 	db := manager.DB
+	uuid := visit.CallUUID
 	ccQueue := models.SwitchQueueName(queue.Name, domain)
 
 	logger.Infof("Joining caller to queue: %s", ccQueue)
@@ -271,6 +275,15 @@ func (s *Service) join(conn *esl.Call, call *eventsocket.Event, queue *models.Qu
 
 	// Join the queue; returns when the caller leaves it (answered by an
 	// agent and the call ended, timed out, or hung up).
+	visit.TenantID, visit.QueueID, visit.JoinedAt = tenantID, queue.ID, time.Now()
+	before := visitEnd(call, switchAgent(call.Get("Variable_cc_agent")))
+	if before.Answered > 0 {
+		// Set when that agent's side ends, just after the call gets here.
+		if out, err := manager.API("uuid_getvar " + uuid + " cc_queue_terminated_epoch"); err == nil {
+			before.Terminated, _ = strconv.Atoi(strings.TrimSpace(out))
+		}
+	}
+	visitID := models.StartQueueVisit(db, visit, before)
 	ev, err := conn.Execute("callcenter", ccQueue, true)
 	result := ""
 	if ev != nil {
@@ -296,10 +309,7 @@ func (s *Service) join(conn *esl.Call, call *eventsocket.Event, queue *models.Qu
 				}
 				time.Sleep(100 * time.Millisecond)
 			}
-			if a, err := url.QueryUnescape(agent); err == nil {
-				agent = a
-			}
-			if agent = strings.SplitN(agent, "@", 2)[0]; agent == "" {
+			if agent = switchAgent(agent); agent == "" {
 				answeredBy = "unknown"
 			} else {
 				answeredBy = agent
@@ -316,6 +326,8 @@ func (s *Service) join(conn *esl.Call, call *eventsocket.Event, queue *models.Qu
 			}
 		}
 	}
+
+	models.FinishQueueVisit(db, visitID, visitEnd(ev, answeredBy))
 
 	// The caller waited too long (max_wait_time) or there were no agents
 	// (max_wait_time_with_no_agent): send them to the queue's exit
@@ -336,6 +348,29 @@ func (s *Service) join(conn *esl.Call, call *eventsocket.Event, queue *models.Qu
 	}
 	conn.Execute(app, data, false)
 	return answeredBy
+}
+
+// switchAgent is the extension in FreeSWITCH's name for an agent, "1001@domain".
+func switchAgent(name string) string {
+	if n, err := url.QueryUnescape(name); err == nil {
+		name = n
+	}
+	name, _, _ = strings.Cut(name, "@")
+	return name
+}
+
+// visitEnd is how a visit ended, from the variables when the caller left the
+// queue.
+func visitEnd(ev *eventsocket.Event, agent string) models.QueueVisitEnd {
+	epoch := func(name string) int {
+		n, _ := strconv.Atoi(ev.Get("Variable_cc_queue_" + name + "_epoch"))
+		return n
+	}
+	if agent == "unknown" {
+		agent = "" // the call record will have it
+	}
+	return models.QueueVisitEnd{Reason: ev.Get("Variable_cc_cancel_reason"), Agent: agent,
+		Joined: epoch("joined"), Answered: epoch("answered"), Terminated: epoch("terminated"), Ended: epoch("canceled")}
 }
 
 var dialable = regexp.MustCompile(`^[0-9*#+]+$`)

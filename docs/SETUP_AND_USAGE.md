@@ -738,16 +738,13 @@ Call history with searchable/filterable views. Managed at **Admin → CDR**.
 
 Pre-built reports at **Admin → Reports**:
 
-| Report | Description |
+| Section | What it shows |
 |---|---|
-| Call Volume | Calls per hour/day/month with trends |
-| Agent Performance | Queue agent metrics (answer rate, talk time, hold time) |
-| Queue Statistics | Queue wait times, abandonment rates, service levels |
-| Extension Usage | Per-extension call counts and durations |
-| KPI Dashboard | Key performance indicators summary |
-| Number Usage | DID utilization metrics |
+| Totals and call volume | Calls, answer rate, missed calls and handle time, by hour or day |
+| Queues | Callers answered, answered within a time you pick, hung up and sent on, with waits, by queue, day or hour of the day; each agent's calls and talk time; the last callers who hung up waiting |
+| Call quality | MOS, packet loss and post-dial delay, by day, extension, carrier or codec, and the worst calls |
 
-All reports support date range filtering and CSV export.
+Every section follows the dates at the top and has a CSV export. A caller who goes from one queue to another counts once in each. Someone who asks to be rung back never joins the queue: they are counted apart, and their call counts for the agent who spoke to them. Queue figures start from the upgrade that added them (2026-12-30).
 
 ### Operator Panel
 

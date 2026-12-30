@@ -100,6 +100,9 @@ func (h *Handler) qualityRows(c *fiber.Ctx, by string) ([]QualityRow, error) {
 	err := q.Select(g.col + " AS key, " + qualitySelect).Group(g.col).Order(order).Limit(400).Scan(&rows).Error
 	for i := range rows {
 		rows[i].finish()
+		if by == "day" && len(rows[i].Key) > 10 {
+			rows[i].Key = rows[i].Key[:10] // Postgres gives a time
+		}
 	}
 	return rows, err
 }

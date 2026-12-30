@@ -1256,7 +1256,8 @@ export const extensionPortalAPI = {
 export const reportsAPI = {
     callVolume: (params) => api.get('/reports/call-volume', { params }),
     agentPerformance: (params) => api.get('/reports/agent-performance', { params }),
-    queueStats: () => api.get('/reports/queue-stats'),
+    // callers of the queues: ?by=queue|day|hour, ?queue=<id>, ?within=<seconds>
+    queues: (params) => api.get('/reports/queues', { params }),
     extensionUsage: (params) => api.get('/reports/extension-usage', { params }),
     kpi: (params) => api.get('/reports/kpi', { params }),
     numberUsage: (params) => api.get('/reports/number-usage', { params }),
