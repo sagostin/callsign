@@ -18,7 +18,10 @@ var (
 	// ErrRuleTags is an ErrNumberBarred: the rule that takes the number is
 	// only for extensions with certain tags.
 	ErrRuleTags = fmt.Errorf("a routing rule is for other extensions: %w", ErrNumberBarred)
-	ErrNoRoute  = errors.New("no outbound route matches this number")
+	// ErrTenantOff is an ErrNumberBarred: the tenant is turned off, and only
+	// its emergency calls go out.
+	ErrTenantOff = fmt.Errorf("the tenant is turned off: %w", ErrNumberBarred)
+	ErrNoRoute   = errors.New("no outbound route matches this number")
 )
 
 // OutboundPick is the route chosen for an outside number: the gateways to
@@ -48,6 +51,13 @@ type OutboundPick struct {
 	// SkippedRoutes is the route that matched, when the call classes refused it.
 	SkippedRoutes []DefaultOutboundRoute
 	Block         *CallBlock // the rule behind ErrNumberBlocked
+}
+
+// TenantOff reports whether a system admin turned the tenant off. Calls go
+// on when the database can't say.
+func TenantOff(db *gorm.DB, tenantID uint) bool {
+	var n int64
+	return db.Model(&Tenant{}).Where("id = ? AND enabled = ?", tenantID, false).Count(&n).Error == nil && n > 0
 }
 
 // PickOutboundRoute finds how a number leaves (PickRoute), for calls where

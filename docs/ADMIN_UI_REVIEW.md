@@ -30,7 +30,7 @@
 | Tenants → a tenant, Portal domain, Internal URLs, Operator extension, Fallback caller ID, Branding | Saved under names nothing reads, or made up. Gone; the working fallback caller ID is in Tenant Settings |
 | Tenants → a tenant, Time zone | Five US zones, and any save could put Los Angeles in place of the tenant's own. Now only in Tenant Settings, with every zone |
 | Tenants → a tenant, Service Profile | A plan couldn't be taken away again |
-| Tenants → a tenant, "Suspended" | Said the tenant can't make calls. It stops sign-in to its pages and calls to its numbers, but its phones still register and call out. The form now says so |
+| Tenants → a tenant, "Suspended" | Said the tenant can't make calls. Its phones still could. Now only emergency calls go out, and emergency services can call back for an hour |
 | "Gateway" | Now "trunk" wherever it means one. API and database names are unchanged. "SMS gateway" stays |
 
 ## What is left, by priority
@@ -78,7 +78,6 @@ Also:
 
 ### 5. Smaller things
 
-- Suspending a tenant doesn't stop its phones: they still register and call out.
 - Device → Edit shows an empty model when the saved one isn't in the list.
 - System → Device Templates lists variables in an older form than templates use.
 - The list of Classes of Service says "Every call" for a class with nothing chosen, which reads as a mistake when it is named "Internal only".

@@ -455,3 +455,21 @@ func TestEmergencyCalls(t *testing.T) {
 		})
 	}
 }
+
+// A domain given to a new tenant takes its calls along; they used to stay
+// with the old one, emergency alerts included, until a restart.
+func TestCallEventsDomainChangesTenant(t *testing.T) {
+	tr, _ := trackerForTest(t)
+	e := legEvent{Domain: "PBX.test"}
+	if id := tr.tenantOf(e); id != 1 {
+		t.Fatalf("tenant %d", id)
+	}
+	tr.db.Unscoped().Delete(&models.Tenant{}, 1)
+	next := models.Tenant{Name: "Next", Domain: "pbx.test"}
+	if err := tr.db.Create(&next).Error; err != nil {
+		t.Fatal(err)
+	}
+	if id := tr.tenantOf(e); id != next.ID {
+		t.Errorf("tenant %d, want %d", id, next.ID)
+	}
+}

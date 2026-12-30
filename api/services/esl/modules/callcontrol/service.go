@@ -600,10 +600,15 @@ func (s *Service) buildDialString(ctx *callContext, d models.RingGroupDestinatio
 		return fmt.Sprintf("user/%s@%s", d.Destination, domain)
 	case "external":
 		return fmt.Sprintf("loopback/%s/%s", d.Destination, domain)
-	case "gateway":
+	case "gateway", "sip_uri":
+		// These go straight out, past the routing rules.
+		if models.TenantOff(ctx.db, ctx.tenantID) {
+			return ""
+		}
+		if d.DestinationType == "sip_uri" {
+			return d.Destination
+		}
 		return models.WithLegVars(models.LineVars(ctx.db, ctx.tenantID, false), fmt.Sprintf("sofia/gateway/%s/%s", d.Destination, d.Destination))
-	case "sip_uri":
-		return d.Destination
 	default:
 		if d.Destination != "" {
 			return fmt.Sprintf("user/%s@%s", d.Destination, domain)
@@ -687,6 +692,9 @@ func (s *Service) pickRoute(ctx *callContext, number, tollAllow string, tags []s
 		ctx.logger.Infof("Call barred: toll_allow=%s route %s (class=%s)", tollAllow, r.Name, r.TollAllow)
 	}
 	switch {
+	case errors.Is(err, models.ErrTenantOff):
+		ctx.step(models.StepBlocked, "The tenant is turned off", "only emergency calls go out")
+		return routePick{}, outsideBarred
 	case errors.Is(err, models.ErrNumberBlocked):
 		ctx.logger.Infof("Call block %s stops the call to %s", p.Block.Ref(), p.Number)
 		models.CountCallBlock(ctx.db, ctx.tenantID, p.Block.Ref(), time.Now())

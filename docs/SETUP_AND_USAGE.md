@@ -217,7 +217,7 @@ From **System → Tenants → Add Tenant**, provide:
 | **Name** | Yes | Organization/company name |
 | **Domain** | Yes | SIP domain (e.g., `acme.callsign.io`) — must be unique |
 | **Profile** | Recommended | Assign a tenant profile for resource limits |
-| **Enabled** | Yes | Enable/disable the tenant |
+| **Enabled** | Yes | Turned off, nobody can sign in to its pages, calls to its numbers are refused, and its phones can only call each other and emergency numbers. For an hour after an emergency call, calls to its numbers get in, so emergency services can call back |
 
 After creation, assign system numbers to the tenant and create a tenant admin user.
 

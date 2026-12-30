@@ -81,8 +81,14 @@ func (h *FSHandler) buildSingleDialplan(req *XMLCurlRequest) string {
 		return h.findDialplanByPattern(req)
 	}
 	var tenant models.Tenant
-	if err := h.DB.First(&tenant, dest.TenantID).Error; err != nil || !tenant.Enabled {
-		log.Warnf("Inbound %s: tenant %d missing or disabled", req.DestinationNumber, dest.TenantID)
+	if err := h.DB.First(&tenant, dest.TenantID).Error; err != nil {
+		log.Warnf("Inbound %s: tenant %d missing", req.DestinationNumber, dest.TenantID)
+		return ""
+	}
+	// Turned off, its emergency calls still go out, so for a while after one
+	// emergency services can call back.
+	if !tenant.Enabled && !models.RecentEmergency(h.DB, tenant.ID, time.Now()) {
+		log.Warnf("Inbound %s: tenant %d is turned off", req.DestinationNumber, dest.TenantID)
 		return ""
 	}
 	return h.buildDestinationXML(dest, &tenant, req)
@@ -267,6 +273,7 @@ func (h *FSHandler) dialplanParts(req *XMLCurlRequest) []planPart {
 		country := models.TenantCountryByDomain(h.DB, domain)
 		add(planNumberFormat, 0, numberTranslation(country, req.Context))
 		add(planProviderBlock, 0, blockMark+"\n")
+		add(planPermission, 0, h.tenantOffGuard(domain))
 		add(planBlock, 0, h.outboundCallBlocks(domain))
 		add(planPermission, 0, callClassGuard(country))
 		add(planCallerID, 0, callerIDStep())
@@ -1261,7 +1268,7 @@ func (h *FSHandler) buildBridgeDialplans(req *XMLCurlRequest) string {
 		domain = req.Domain
 	}
 	var tenant models.Tenant
-	if h.DB.Where("domain = ?", domain).First(&tenant).Error != nil {
+	if h.DB.Where("domain = ?", domain).First(&tenant).Error != nil || !tenant.Enabled { // they lead outside
 		return ""
 	}
 	var bridges []models.Bridge
@@ -1661,6 +1668,23 @@ func numberTranslation(c models.Country, context string) string {
 		b.WriteString(`      </extension>` + "\n")
 	}
 	return b.String()
+}
+
+// tenantOffGuard refuses outside numbers when the tenant is turned off,
+// before a stored dial plan can send them out. The routing rules refuse
+// them too, shorter ones included (models.PickRule). Emergency numbers are
+// shorter than this, and still go through.
+func (h *FSHandler) tenantOffGuard(domain string) string {
+	var tenant models.Tenant
+	if h.DB.Select("id", "enabled").Where("domain = ?", domain).First(&tenant).Error != nil || tenant.Enabled {
+		return ""
+	}
+	return `      <extension name="tenant_off_guard">
+        <condition field="destination_number" expression="^\+?\d{7,}$">
+          <action application="hangup" data="OUTGOING_CALL_BARRED"/>
+        </condition>
+      </extension>
+`
 }
 
 // callClassGuard refuses numbers an extension's permissions rule out,
