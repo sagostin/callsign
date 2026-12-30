@@ -35,7 +35,7 @@ func (h *Handler) ListTenants(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve tenants"})
 	}
 	if !c.QueryBool("usage") {
-		return c.JSON(fiber.Map{"data": tenants})
+		return c.JSON(fiber.Map{"data": withoutSecrets(tenants)})
 	}
 	usage, err := models.TenantSummaries(h.DB, tenants)
 	if err != nil {
@@ -47,7 +47,7 @@ func (h *Handler) ListTenants(c *fiber.Ctx) error {
 		Usage models.TenantSummary `json:"usage"`
 	}
 	out := make([]withUsage, len(tenants))
-	for i, t := range tenants {
+	for i, t := range withoutSecrets(tenants) {
 		out[i] = withUsage{t, usage[t.ID]}
 	}
 	return c.JSON(fiber.Map{"data": out})
@@ -84,7 +84,7 @@ func (h *Handler) CreateTenant(c *fiber.Ctx) error {
 		Description: input.Description,
 		Enabled:     input.Enabled,
 		ProfileID:   input.ProfileID,
-		Settings:    settings,
+		Settings:    models.SealTenantSettings(settings),
 	}
 
 	if err := h.DB.Create(&tenant).Error; err != nil {
@@ -103,7 +103,7 @@ func (h *Handler) CreateTenant(c *fiber.Ctx) error {
 	h.refreshDomainAliases()
 
 	h.logInfo("TENANT", "CreateTenant: tenant created successfully", h.reqFields(c, map[string]interface{}{"tenant_id": tenant.ID, "name": tenant.Name, "domain": tenant.Domain}))
-	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": tenant})
+	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": withoutSecrets([]models.Tenant{tenant})[0]})
 }
 
 func (h *Handler) GetTenant(c *fiber.Ctx) error {
@@ -119,7 +119,7 @@ func (h *Handler) GetTenant(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Tenant not found"})
 	}
 
-	return c.JSON(tenant)
+	return c.JSON(withoutSecrets([]models.Tenant{tenant})[0])
 }
 
 // mergeSettings puts the settings sent over the stored ones. The tenant form
@@ -138,6 +138,15 @@ func mergeSettings(stored, sent string) (string, error) {
 	}
 	out, err := json.Marshal(all)
 	return string(out), err
+}
+
+// withoutSecrets is tenants as an answer shows them: without the passwords
+// in their settings. A save that doesn't name those keeps them.
+func withoutSecrets(tenants []models.Tenant) []models.Tenant {
+	for i := range tenants {
+		tenants[i].Settings = models.HideTenantSecrets(tenants[i].Settings)
+	}
+	return tenants
 }
 
 // badTenant says what is wrong with a tenant's basics, and with which field.
@@ -183,7 +192,7 @@ func (h *Handler) UpdateTenant(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid settings"})
 	}
-	tenant.Settings = merged
+	tenant.Settings = models.SealTenantSettings(merged)
 
 	tenant.ID = uint(id)
 	oldDomain, oldEnabled := "", false
@@ -212,7 +221,7 @@ func (h *Handler) UpdateTenant(c *fiber.Ctx) error {
 		models.RevokeTenantSessions(h.DB, tenant.ID, models.RevokedTenantOff)
 	}
 	h.logInfo("TENANT", "UpdateTenant: tenant updated successfully", h.reqFields(c, map[string]interface{}{"tenant_id": id, "name": tenant.Name}))
-	return c.JSON(tenant)
+	return c.JSON(withoutSecrets([]models.Tenant{tenant})[0])
 }
 
 func (h *Handler) DeleteTenant(c *fiber.Ctx) error {

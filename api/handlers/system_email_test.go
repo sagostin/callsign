@@ -85,6 +85,55 @@ func TestSystemEmailSettings(t *testing.T) {
 	}
 }
 
+// Passwords in a tenant's settings are stored sealed, work, and are never
+// in an answer.
+func TestTenantPasswordsSealed(t *testing.T) {
+	t.Setenv("ENCRYPTION_KEY", "test-key-for-tenant-settings-ok!")
+	t.Setenv("ENCRYPTION_SALT", "test-salt-for-settings")
+	db := newTestDB(t, &models.TenantProfile{}, &models.Tenant{}, &models.Extension{}, &models.ModuleState{})
+	db.Create(&models.Tenant{ID: 1, Name: "T", Domain: "t.test", Settings: `{"country":"US"}`})
+	h := &Handler{DB: db}
+	app := tenantApp(1)
+	app.Put("/smtp", h.UpdateTenantSMTP)
+	app.Put("/settings", h.UpdateTenantSettings)
+	app.Get("/tenants", h.ListTenants)
+	app.Get("/tenants/:id", h.GetTenant)
+	app.Put("/tenants/:id", h.UpdateTenant)
+	check := func(step, want string) {
+		t.Helper()
+		var tn models.Tenant
+		db.First(&tn, 1)
+		if strings.Contains(tn.Settings, want) || !strings.Contains(tn.Settings, `"smtp_password":"enc:`) {
+			t.Errorf("%s: not stored sealed", step)
+		}
+		if got := emailsvc.TenantConfig(tn.Settings).SMTPPass; got != want {
+			t.Errorf("%s: mail would use %q", step, got)
+		}
+	}
+	send := func(method, path, body string) string {
+		t.Helper()
+		st, raw := doJSON(t, app, method, path, body)
+		if st != 200 {
+			t.Fatalf("%s %s: %d %s", method, path, st, raw)
+		}
+		if s := string(raw); strings.Contains(s, "hunter") || strings.Contains(s, "enc:") {
+			t.Errorf("%s %s shows the password: %s", method, path, s)
+		}
+		return string(raw)
+	}
+	send("PUT", "/smtp", `{"override":true,"host":"mail.t.test","port":"587","username":"u","password":"hunter2","from_email":"a@t.test"}`)
+	check("set", "hunter2")
+	send("PUT", "/smtp", `{"port":"2525"}`)
+	check("another field", "hunter2")
+	send("PUT", "/settings", `{"operator_ext":"1001"}`)
+	check("the settings page", "hunter2")
+	send("PUT", "/settings", `{"smtp_password":"hunter3"}`)
+	check("changed", "hunter3")
+	send("GET", "/tenants", "")
+	send("PUT", "/tenants/1", send("GET", "/tenants/1", ""))
+	check("a system admin's save", "hunter3")
+}
+
 func TestTenantSMTPSaves(t *testing.T) {
 	db := newTestDB(t, &models.TenantProfile{}, &models.Tenant{})
 	stored, _ := json.Marshal(TenantSettings{SMTPOverride: true, SMTPHost: "mail.t.test", SMTPUsername: "u", SMTPPassword: "hunter2", SMTPFromEmail: "a@t.test", Timezone: "UTC"})

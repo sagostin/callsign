@@ -92,7 +92,7 @@ func RequireAPIKey(db *gorm.DB, limiter *RateLimiter) fiber.Handler {
 		case key.ExpiresAt != nil && now.After(*key.ExpiresAt):
 			return Problem(c, 401, "key_expired", "The API key has expired")
 		}
-		ip := apikeys.ClientIP(c.IP(), c.Get("X-Forwarded-For"))
+		ip := c.IP()
 		if !apikeys.IPAllowed(ip, key.AllowedIPs) {
 			return Problem(c, 403, "ip_not_allowed", "The API key can't be used from "+ip)
 		}

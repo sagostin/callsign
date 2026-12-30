@@ -13,17 +13,7 @@ func RequestLogger() fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		start := time.Now()
 
-		// Get the real client IP
-		clientIP := c.Get("X-Forwarded-For")
-		if clientIP == "" {
-			clientIP = c.Get("X-Real-IP")
-		}
-		if clientIP == "" {
-			clientIP = c.IP()
-		}
-
-		// Store client IP in context for other handlers
-		c.Locals("client_ip", clientIP)
+		clientIP := c.IP() // ClientAddress has seen to proxies
 
 		// Process request
 		err := c.Next()

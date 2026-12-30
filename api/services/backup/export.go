@@ -496,6 +496,8 @@ func (s *Service) dumpTable(path, table, where string, args []interface{}, seen 
 				}
 				row[k] = plain
 				opened[k] = true
+			} else if ok && table == "tenants" && k == "settings" {
+				row[k] = models.OpenTenantSettings(str)
 			}
 		}
 		if seen != nil {

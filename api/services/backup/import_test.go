@@ -103,7 +103,7 @@ func exportFrom(t *testing.T) []byte {
 	run(t, db,
 		`INSERT INTO tenant_profiles VALUES (5, '`+uProfile+`', 'Small office', NULL)`,
 		`INSERT INTO number_groups VALUES (8, 'Main carrier', NULL)`,
-		`INSERT INTO tenants (id, uuid, name, domain, profile_id) VALUES (1, '`+uTenant+`', 'Harbour Dental', 'harbour.example', 5)`,
+		`INSERT INTO tenants (id, uuid, name, domain, profile_id, settings) VALUES (1, '`+uTenant+`', 'Harbour Dental', 'harbour.example', 5, '`+models.SealTenantSettings(`{"smtp_password":"hunter2"}`)+`')`,
 		`INSERT INTO extensions VALUES (10, '`+uExt+`', 1, '1001', '`+models.SealSecret("sip-pass")+`', NULL)`,
 		`INSERT INTO extension_settings VALUES (11, '`+uExt+`', 'ring')`,
 		`INSERT INTO voicemail_boxes VALUES (12, 1, 10, '1001')`,
@@ -257,6 +257,10 @@ func TestTenantImportRoundTrip(t *testing.T) {
 	// Exported before countries were written down: it worked as in the US.
 	if c := models.TenantCountry(s.DB, tid).Code; c != "US" || !strings.Contains(settingsOf(s.DB, tid), `"country":"US"`) {
 		t.Fatalf("country: %s, %s", c, settingsOf(s.DB, tid))
+	}
+	// Its mail server's password, sealed with this server's key now.
+	if st := settingsOf(s.DB, tid); !strings.Contains(st, `"smtp_password":"enc:`) || !strings.Contains(models.OpenTenantSettings(st), `"smtp_password":"hunter2"`) {
+		t.Fatal("the mail server's password didn't come along sealed")
 	}
 	var ext struct {
 		ID       uint

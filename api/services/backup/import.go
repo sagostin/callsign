@@ -677,6 +677,9 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 						r[c] = fmt.Sprintf("tenants/%d/%s", newTenant, rest)
 					}
 				}
+				if str, ok := r[c].(string); ok && t == "tenants" && c == "settings" {
+					r[c] = models.SealTenantSettings(str)
+				}
 				if secrets[c] {
 					if str, ok := r[c].(string); ok && str != "" {
 						r[c] = models.SealSecret(str)

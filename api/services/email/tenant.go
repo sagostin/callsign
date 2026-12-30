@@ -8,6 +8,8 @@ import (
 	"net/smtp"
 	"strings"
 	"time"
+
+	"callsign/models"
 )
 
 // tenantSMTP is the SMTP part of a tenant's settings JSON (tenants.settings,
@@ -34,7 +36,7 @@ func TenantConfig(settingsJSON string) *Config {
 		SMTPHost:    strings.TrimSpace(t.Host),
 		SMTPPort:    strings.TrimSpace(t.Port),
 		SMTPUser:    t.Username,
-		SMTPPass:    t.Password,
+		SMTPPass:    models.OpenSecret(t.Password),
 		FromAddress: strings.TrimSpace(t.FromEmail),
 		FromName:    "CallSign PBX",
 		Encryption:  strings.ToLower(strings.TrimSpace(t.Encryption)),

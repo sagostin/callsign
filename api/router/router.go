@@ -182,6 +182,7 @@ var portalRoutes = []string{
 func (r *Router) Init() {
 	// Global middleware
 	r.App.Use(middleware.Recovery())
+	r.App.Use(middleware.ClientAddress())
 	r.App.Use(middleware.RequestLogger())
 	r.App.Use(middleware.CORS(r.Config))
 
