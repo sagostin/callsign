@@ -57,6 +57,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { Plus as PlusIcon } from 'lucide-vue-next'
@@ -116,7 +117,7 @@ onMounted(() => {
 onUnmounted(() => clearInterval(timer))
 
 const remove = async (row) => {
-  if (!confirm(`Delete "${row.name}" and its results?`)) return
+  if (!(await askFirst(`Delete "${row.name}" and its results?`, 'Delete'))) return
   try {
     await broadcastAPI.delete(row.id)
     toast?.success('Broadcast deleted')
@@ -139,7 +140,7 @@ const addOptOut = async () => {
 }
 
 const removeOptOut = async (row) => {
-  if (!confirm(`Let broadcasts call ${row.number} again?`)) return
+  if (!(await askFirst(`Let broadcasts call ${row.number} again?`, 'Allow calls', { danger: false }))) return
   try {
     await broadcastAPI.removeOptOut(row.id)
     optOuts.value = optOuts.value.filter((o) => o.id !== row.id)

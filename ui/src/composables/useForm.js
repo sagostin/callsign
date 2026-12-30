@@ -1,6 +1,7 @@
 // Shared state for create/edit forms: unsaved-change tracking and inline
 // validation. Used with components/forms/FormPage, FormSection and FormField.
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { askLeave } from './useAsk'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 
 const snapshot = (value) => JSON.stringify(value ?? null)
@@ -10,7 +11,7 @@ const snapshot = (value) => JSON.stringify(value ?? null)
 // successful save. With `guard` on (the default) leaving the page — by route
 // change or closing the tab — asks first while there are unsaved changes.
 // `sections` also asks when only ?section= changes (a SettingsLayout page).
-export function useUnsavedChanges(source, { guard = true, sections = false, message = 'You have unsaved changes. Leave without saving?' } = {}) {
+export function useUnsavedChanges(source, { guard = true, sections = false } = {}) {
   const read = typeof source === 'function' ? source : () => source.value
   const baseline = ref(snapshot(read()))
   const dirty = computed(() => snapshot(read()) !== baseline.value)
@@ -20,12 +21,12 @@ export function useUnsavedChanges(source, { guard = true, sections = false, mess
   if (guard) {
     onBeforeRouteLeave(() => {
       if (!dirty.value) return true
-      return window.confirm(message)
+      return askLeave()
     })
     if (sections) {
       onBeforeRouteUpdate((to, from) => {
         if (!dirty.value || to.query.section === from.query.section) return true
-        return window.confirm(message)
+        return askLeave()
       })
     }
     const onUnload = (e) => {
@@ -37,10 +38,7 @@ export function useUnsavedChanges(source, { guard = true, sections = false, mess
     onBeforeUnmount(() => window.removeEventListener('beforeunload', onUnload))
   }
 
-  // For modals: ask before throwing away edits. Returns true when it is OK to close.
-  const confirmDiscard = () => !dirty.value || window.confirm(message)
-
-  return { dirty, markClean, confirmDiscard }
+  return { dirty, markClean }
 }
 
 // Inline validation. `rules` returns { field: 'message' | '' }. Errors stay

@@ -58,6 +58,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { Download as DownloadIcon, Trash2 as Trash2Icon } from 'lucide-vue-next'
 import FormSection from '@/components/forms/FormSection.vue'
@@ -137,7 +138,7 @@ const download = async (row) => {
 }
 
 const remove = async (row) => {
-  if (!confirm(`Delete the export from ${when(row.created_at)}?`)) return
+  if (!(await askFirst(`Delete the export from ${when(row.created_at)}?`, 'Delete'))) return
   try {
     await systemAPI.deleteTenantExport(row.id)
   } catch (e) {

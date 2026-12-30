@@ -59,6 +59,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { faxAPI } from '@/services/api'
 
@@ -122,7 +123,7 @@ const since = (f) => {
 
 const canCancel = (f) => f.direction === 'outbound' && f.source_type !== 'fax_line' && ['queued', 'retry', 'sending'].includes(f.status)
 const cancel = async (f) => {
-  if (!confirm(`Stop sending the fax to ${f.callee_number}?`)) return
+  if (!(await askFirst(`Stop sending the fax to ${f.callee_number}?`, 'Stop'))) return
   cancelling.value = f.id
   try {
     await faxAPI.cancel(f.id)

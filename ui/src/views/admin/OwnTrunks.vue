@@ -110,6 +110,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 // The trunks a tenant adds itself, and the provider's that are its own.
 import { ref, computed, inject, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import FormField from '@/components/forms/FormField.vue'
@@ -140,7 +141,7 @@ const load = async () => {
 }
 
 const remove = async (t) => {
-  if (!confirm(`Delete the trunk "${t.name}"?`)) return
+  if (!(await askFirst(`Delete the trunk "${t.name}"?`, 'Delete'))) return
   try {
     await tenantTrunksAPI.delete(t.id)
     toast?.success('Trunk deleted')

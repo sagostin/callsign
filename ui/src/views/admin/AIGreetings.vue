@@ -213,6 +213,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import DataTable from '../../components/common/DataTable.vue'
 import { 
@@ -359,7 +360,7 @@ const editScript = (row) => {
 }
 
 const deleteScript = async (row) => {
-  if (!confirm(`Delete "${row.name}"? This will also remove any generated audio.`)) return
+  if (!(await askFirst(`Delete "${row.name}"? This will also remove any generated audio.`, 'Delete'))) return
   try {
     await greetingsAPI.deleteScript(row.id)
     loadScripts()

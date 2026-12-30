@@ -107,6 +107,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Search as SearchIcon, Info as InfoIcon, X as XIcon } from 'lucide-vue-next'
@@ -166,7 +167,7 @@ const toggleBlock = async (block) => {
 }
 
 const deleteBlock = async (block) => {
-  if (!confirm(`Remove block on ${block.number}?`)) return
+  if (!(await askFirst(`Remove block on ${block.number}?`, 'Remove'))) return
   try {
     await routingAPI.deleteBlock(block.id)
     await loadCallBlocks()

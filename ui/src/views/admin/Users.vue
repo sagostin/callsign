@@ -153,6 +153,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import {
   Plus as PlusIcon,
@@ -281,7 +282,7 @@ async function signOutEverywhere(row) {
 
 // For someone who lost their phone and their recovery codes.
 async function resetTwoStep(row) {
-  if (!confirm(`Turn off two-step sign-in for ${row.name}? They'll be signed out, then sign in with their password alone until they set it up again.`)) return
+  if (!(await askFirst(`Turn off two-step sign-in for ${row.name}? They'll be signed out, then sign in with their password alone until they set it up again.`, 'Turn off'))) return
   try {
     await usersAPI.resetTwoStep(row.id)
     toast?.success(`Two-step sign-in is off for ${row.name}`)

@@ -83,6 +83,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { numbersAPI, faxAPI } from '../../services/api.js'
@@ -153,7 +154,7 @@ const load = async () => {
 }
 
 const releaseNumber = async () => {
-  if (!confirm(`Release ${formatPhoneNumber(number.value.destination_number)}? Calls to it will no longer reach you.`)) return
+  if (!(await askFirst(`Release ${formatPhoneNumber(number.value.destination_number)}? Calls to it will no longer reach you.`, 'Release'))) return
   try {
     await numbersAPI.delete(route.params.id)
     router.push('/admin/routing')

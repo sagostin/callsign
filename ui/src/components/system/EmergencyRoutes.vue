@@ -105,6 +105,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, watch, onMounted, onBeforeUnmount, inject } from 'vue'
 import { systemAPI } from '@/services/api'
 import FormField from '@/components/forms/FormField.vue'
@@ -218,7 +219,7 @@ async function save() {
   }
 }
 async function remove(r) {
-  if (!confirm(`Delete the emergency route for ${scopeName(r)}? Its calls take the next wider route, or the carrier routes.`)) return
+  if (!(await askFirst(`Delete the emergency route for ${scopeName(r)}? Its calls take the next wider route, or the carrier routes.`, 'Delete'))) return
   try {
     await systemAPI.deleteEmergencyRoute(r.id)
     toast?.success('Emergency route deleted')

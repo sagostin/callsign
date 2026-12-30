@@ -89,6 +89,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, inject } from 'vue'
 import { Plus as PlusIcon } from 'lucide-vue-next'
 import DataTable from '../../components/common/DataTable.vue'
@@ -163,7 +164,7 @@ const toggle = async (b) => {
 
 const remove = async (b) => {
   const usage = await usedByText('bridge', b.extension)
-  if (!confirm(`Delete the bridge "${b.name}" (${b.extension})?${usage ? `\n\n${usage}` : ''}`)) return
+  if (!(await askFirst(`Delete the bridge "${b.name}" (${b.extension})?${usage ? `\n\n${usage}` : ''}`, 'Delete'))) return
   try {
     await bridgesAPI.delete(b.id)
     toast?.success('Bridge deleted')

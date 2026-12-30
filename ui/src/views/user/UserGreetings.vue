@@ -111,13 +111,16 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { askFirst } from '@/composables/useAsk'
+import { ref, computed, onMounted, inject } from 'vue'
 import { 
   Mic as MicIcon, Play as PlayIcon, Pause as PauseIcon,
   Edit as EditIcon, Trash2 as TrashIcon, X as XIcon,
   Check as CheckIcon, RefreshCw as RefreshCwIcon
 } from 'lucide-vue-next'
 import { userGreetingsAPI, greetingsAPI } from '../../services/api'
+
+const toast = inject('toast', null)
 
 const greetings = ref([])
 const voices = ref([])
@@ -183,7 +186,7 @@ const saveGreeting = async () => {
     loadGreetings()
   } catch (e) {
     console.error('Save failed', e)
-    alert('Failed to generate greeting: ' + (e.response?.data?.error || e.message || 'Unknown error'))
+    toast?.error(e.message, "The greeting couldn't be made")
   } finally {
     isSaving.value = false
   }
@@ -205,12 +208,12 @@ const cancelEdit = () => {
 }
 
 const deleteGreeting = async (g) => {
-  if (!confirm(`Delete "${g.name}"?`)) return
+  if (!(await askFirst(`Delete "${g.name}"?`, 'Delete'))) return
   try {
     await userGreetingsAPI.delete(g.id)
     loadGreetings()
   } catch (e) {
-    alert('Failed to delete')
+    toast?.error(e.message, "The greeting couldn't be deleted")
   }
 }
 
@@ -218,10 +221,10 @@ const activateGreeting = async (g) => {
   try {
     await userGreetingsAPI.activate(g.id)
     activeGreetingPath.value = g.file_path
-    alert('Greeting set as your active voicemail greeting!')
+    toast?.success(`Callers now hear "${g.name}"`)
     loadGreetings()
   } catch (e) {
-    alert('Failed to activate: ' + (e.message || 'Unknown error'))
+    toast?.error(e.message, "The greeting couldn't be used")
   }
 }
 
@@ -259,7 +262,7 @@ const playGreeting = async (g) => {
     previewPlaying.value = true
     previewAudio.value = true
   } catch (e) {
-    alert('Playback failed: ' + e.message)
+    toast?.error(e.message, "The greeting couldn't be played")
   }
 }
 

@@ -133,6 +133,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import { 
   Link as LinkIcon, Copy as CopyIcon, RefreshCw as RefreshCwIcon,
@@ -247,9 +248,7 @@ const copyUrl = async () => {
 // Generate (or rotate) the provisioning secret. Rotating breaks the URL
 // every phone is using, so ask first.
 const regenerateSecret = async () => {
-  if (hasExistingSecret.value && !confirm(
-    'Issue a new provisioning secret?\n\nPhones configured with the current URL will no longer be able to fetch their configuration until they are given the new URL.'
-  )) return
+  if (hasExistingSecret.value && !(await askFirst('Issue a new provisioning secret?\n\nPhones configured with the current URL will no longer be able to fetch their configuration until they are given the new URL.', 'New secret'))) return
   regenerating.value = true
   try {
     const res = await tenantSettingsAPI.regenerateProvisioningSecret()

@@ -104,6 +104,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import DataTable from '../../components/common/DataTable.vue'
 import { classesOfServiceAPI } from '../../services/api'
@@ -186,7 +187,7 @@ const save = async () => {
 }
 
 const remove = async (row) => {
-  if (!confirm(`Delete ${row.name}?`)) return
+  if (!(await askFirst(`Delete ${row.name}?`, 'Delete'))) return
   try {
     await classesOfServiceAPI.delete(row.id)
     toast?.success('Deleted')

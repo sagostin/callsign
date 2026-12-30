@@ -136,6 +136,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, nextTick, onMounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { Phone, PhoneForwarded, MessageSquare, Bot, Zap, Pencil, X } from 'lucide-vue-next'
@@ -274,7 +275,7 @@ async function saveContact() {
 }
 
 async function deleteContact() {
-  if (!window.confirm(`Delete ${form.value.name}?`)) return
+  if (!(await askFirst(`Delete ${form.value.name}?`, 'Delete'))) return
   saving.value = true
   try {
     await extensionPortalAPI.deleteContact(form.value.id)

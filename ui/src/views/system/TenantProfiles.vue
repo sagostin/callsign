@@ -120,11 +120,14 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, inject } from 'vue'
 import DataTable from '../../components/common/DataTable.vue'
 import { systemAPI } from '../../services/api'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'
+
+const toast = inject('toast', null)
 
 const columns = [
   { key: 'name', label: 'Profile Name' },
@@ -261,12 +264,12 @@ const duplicateProfile = (profile) => {
 }
 
 const deleteProfile = async (profile) => {
-  if (!confirm(`Delete profile "${profile.name}"?`)) return
+  if (!(await askFirst(`Delete profile "${profile.name}"?`, 'Delete'))) return
   try {
     await systemAPI.deleteProfile(profile.id)
     await loadProfiles()
   } catch (e) {
-    alert('Failed to delete profile: ' + e.message)
+    toast?.error(e.message, "The profile couldn't be deleted")
   }
 }
 
@@ -285,7 +288,7 @@ const saveProfile = async () => {
     activeProfile.value = defaultProfile()
     isEditing.value = false
   } catch (e) {
-    alert('Failed to save profile: ' + e.message)
+    toast?.error(e.message, "The profile couldn't be saved")
   } finally {
     saving.value = false
   }

@@ -170,6 +170,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed } from 'vue'
 import { 
   Plus as PlusIcon, Search as SearchIcon, Edit as EditIcon, 
@@ -261,8 +262,8 @@ const duplicatePhrase = (phrase) => {
   phrases.value.push(newPhrase)
 }
 
-const deletePhrase = (phrase) => {
-  if (confirm(`Delete phrase "${phrase.name}"?`)) {
+const deletePhrase = async (phrase) => {
+  if (await askFirst(`Delete phrase "${phrase.name}"?`, 'Delete')) {
     phrases.value = phrases.value.filter(p => p.id !== phrase.id)
     closeModal()
   }

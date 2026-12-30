@@ -164,6 +164,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { Archive as ArchiveIcon, Download as DownloadIcon, Trash2 as Trash2Icon } from 'lucide-vue-next'
 import DataTable from '../../components/common/DataTable.vue'
@@ -315,7 +316,7 @@ const remove = async (row) => {
   const msg = row.status === 'offsite_only'
     ? `Forget the backup from ${when(row.created_at)}? Its off-site copy stays in the bucket until it's pruned there.`
     : `Delete the backup from ${when(row.created_at)}? Its archive is removed from this server and can't be recovered here${row.offsite_status === 'uploaded' ? ' (its off-site copy stays)' : ''}.`
-  if (!confirm(msg)) return
+  if (!(await askFirst(msg, row.status === 'offsite_only' ? 'Forget' : 'Delete'))) return
   try {
     await systemAPI.deleteBackup(row.id)
     load()

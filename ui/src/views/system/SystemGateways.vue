@@ -47,6 +47,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, onUnmounted, inject } from 'vue'
 import { RefreshCw as RefreshCwIcon } from 'lucide-vue-next'
 import StatusBadge from '../../components/common/StatusBadge.vue'
@@ -146,17 +147,17 @@ onUnmounted(() => {
 })
 
 const deleteGateway = async (gw) => {
-  if (!confirm(`Delete trunk "${gw.name}"?`)) return
+  if (!(await askFirst(`Delete trunk "${gw.name}"?`, 'Delete'))) return
   try {
     await systemAPI.deleteGateway(gw.id)
     await loadGateways()
   } catch (e) {
-    alert('Failed to delete trunk: ' + e.message)
+    toast?.error(e.message, "The trunk couldn't be deleted")
   }
 }
 
 const restartGateway = async (gw) => {
-  if (!confirm(`Restart trunk "${gw.name}"? This will temporarily interrupt connections.`)) return
+  if (!(await askFirst(`Restart trunk "${gw.name}"? This will temporarily interrupt connections.`, 'Restart'))) return
   restarting.value = gw.id
   try {
     await systemAPI.restartGateway(gw.id)

@@ -124,6 +124,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { 
   Search as SearchIcon, 
@@ -306,7 +307,7 @@ async function signal(row, kind) {
   } catch (error) {
     if (error.data?.code === 'ambiguous_registration') {
       const n = error.data.on_lines
-      if (!confirm(`${error.message}\n\n${verb} all ${n} of them? Other phones or apps on the same extension will ${kind === 'reboot' ? 'restart or sign in again' : 'fetch their settings too'}.`)) return
+      if (!(await askFirst(`${verb} all ${n} of them?\n\n${error.message} Other phones or apps on the same extension will ${kind === 'reboot' ? 'restart or sign in again' : 'fetch their settings too'}.`, `${verb} all`))) return
       try {
         const r = await call(row.id, { all_on_lines: true })
         toast?.success(r._meta?.message || r.data?.message || `${verb} sent`)
@@ -321,7 +322,7 @@ async function signal(row, kind) {
 
 const rebootDevice = async (row) => {
   activeDropdown.value = null
-  if (!confirm(`Reboot the phone ${row.mac}? Any call on it ends.`)) return
+  if (!(await askFirst(`Reboot the phone ${row.mac}? Any call on it ends.`, 'Reboot'))) return
   await signal(row, 'reboot')
 }
 
@@ -329,7 +330,7 @@ const reprovision = (row) => signal(row, 'resync')
 
 const deleteDevice = async (row) => {
   activeDropdown.value = null
-  if (confirm(`Delete device ${row.mac}?`)) {
+  if (await askFirst(`Delete device ${row.mac}?`, 'Delete')) {
     try {
       await devicesAPI.delete(row.id)
       toast?.success(`Device ${row.mac} deleted`)

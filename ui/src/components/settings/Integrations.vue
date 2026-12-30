@@ -349,6 +349,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, nextTick } from 'vue'
 import { KeyRound as KeyRoundIcon, Plus as PlusIcon } from 'lucide-vue-next'
 import { tenantSettingsAPI, messagingNumbersAPI } from '@/services/api'
@@ -497,7 +498,7 @@ const copySecret = async () => {
 }
 
 const rotate = async (c) => {
-  if (!confirm(`Make a new signing secret for ${c.name}? The old one keeps working for 24 hours.`)) return
+  if (!(await askFirst(`Make a new signing secret for ${c.name}? The old one keeps working for 24 hours.`, 'New secret'))) return
   try {
     const { data } = await tenantSettingsAPI.rotateConnectorSecret(c.id)
     showSecret(c.name, data.signing_secret, true)
@@ -518,7 +519,7 @@ const testConnector = async (c) => {
 }
 
 const removeConnector = async (c) => {
-  if (!confirm(`Delete ${c.name}?`)) return
+  if (!(await askFirst(`Delete ${c.name}?`, 'Delete'))) return
   try {
     await tenantSettingsAPI.deleteConnector(c.id)
     await load()
@@ -578,7 +579,7 @@ const saveSubscription = async () => {
 }
 
 const removeSubscription = async (s) => {
-  if (!confirm(`Delete this subscription? Events waiting to go to it are dropped.`)) return
+  if (!(await askFirst(`Delete this subscription? Events waiting to go to it are dropped.`, 'Delete'))) return
   try {
     await tenantSettingsAPI.deleteSubscription(s.id)
     await load()

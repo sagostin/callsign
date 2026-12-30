@@ -159,6 +159,7 @@
 </template>
 
 <script setup>
+import { askText } from '@/composables/useAsk'
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { 
@@ -296,7 +297,7 @@ const selectCall = (call) => { selectedCall.value = call }
 const makeCall = (number) => router.push({ path: '/dialer', query: { dial: number } })
 const sendMessage = (number) => router.push({ path: '/messages', query: { to: number } })
 const addToContacts = async (call) => {
-  const name = prompt(`Name for ${call.number}:`)
+  const name = await askText('Add to contacts', `Name for ${call.number}`, 'Add')
   if (!name) return
   try {
     await contactsAPI.create({ name, phone: call.number })

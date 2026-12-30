@@ -62,7 +62,7 @@ Also:
 
 - **Dialog or page.** A form with more than about six fields should be a page. ✔ Trunks, Device Profiles, Add Device, SIP Profiles, Feature Codes, Speed Dials and Paging were dialogs, some taller than the window; they are pages now.
 - **Save.** Some sections save as you change them, others wait for a button, on the same page. One rule: a form saves with its button.
-- **Browser pop-ups.** 63 `confirm()` and 11 `alert()` calls. Use one dialog, and messages in the page.
+- **Browser pop-ups.** ✔ None are left. Questions use one dialog whose button says what it does; failures are messages in the page (see [Frontend](FRONTEND.md#questions-and-messages)).
 - **Icon buttons.** 31 on 24 screens have no name.
 
 ### 4. Not tied to North America

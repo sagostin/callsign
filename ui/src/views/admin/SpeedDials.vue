@@ -63,6 +63,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, inject } from 'vue'
 import { PlusIcon, ZapIcon, EditIcon, TrashIcon, PhoneIcon, RefreshCw } from 'lucide-vue-next'
 import { speedDialsAPI } from '../../services/api'
@@ -102,7 +103,7 @@ async function toggle(group) {
 }
 
 async function deleteGroup(group) {
-  if (!confirm(`Delete the speed dial list "${group.name}"? Its codes will stop working.`)) return
+  if (!(await askFirst(`Delete the speed dial list "${group.name}"? Its codes will stop working.`, 'Delete'))) return
   try {
     await speedDialsAPI.delete(group.id)
     await loadGroups()

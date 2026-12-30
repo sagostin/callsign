@@ -134,6 +134,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted } from 'vue'
 import { Plus as PlusIcon, X as XIcon, Sparkles as SparklesIcon } from 'lucide-vue-next'
 import { tenantSettingsAPI, systemAPI } from '@/services/api'
@@ -269,9 +270,9 @@ const replaceView = (v) => {
   load(v)
 }
 
-const pick = (k) => {
+const pick = async (k) => {
   if (k === kind.value) return
-  if (dirty.value && !window.confirm('Discard your changes to this template?')) return
+  if (dirty.value && !(await askFirst('Discard your changes to this template?', 'Discard', { keep: 'Keep editing' }))) return
   kind.value = k
   load(current.value)
 }
@@ -291,7 +292,7 @@ const save = async () => {
 const discard = () => load(current.value)
 const reset = async () => {
   const to = props.scope === 'system' ? 'the built-in template' : 'the system template'
-  if (!window.confirm(`Go back to ${to}? Summaries already made keep the fields they were made with.`)) return
+  if (!(await askFirst(`Go back to ${to}? Summaries already made keep the fields they were made with.`, 'Reset'))) return
   saving.value = true
   saveError.value = ''
   try {

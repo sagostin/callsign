@@ -238,6 +238,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { operatorPanelAPI, liveAPI } from '../../services/api'
 import StatusBadge from '../../components/common/StatusBadge.vue'
@@ -510,7 +511,7 @@ const stopCaptions = async (uuid) => {
 
 const hangupCall = async (uuid) => {
   if (!uuid) return
-  if (!confirm('Hang up this call?')) return
+  if (!(await askFirst('Hang up this call?', 'Hang up'))) return
   try {
     await liveAPI.hangupCall(uuid)
     toast?.success('Hangup command sent')

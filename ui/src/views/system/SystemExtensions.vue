@@ -38,6 +38,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
@@ -123,7 +124,7 @@ async function handleDebug(row) {
   try {
     const response = await extensionsAPI.getStatus(row.id)
     const status = response.data
-    alert(`Extension ${row.ext} Status:\n${JSON.stringify(status, null, 2)}`)
+    toast?.info(JSON.stringify(status), `Extension ${row.ext}`)
   } catch (error) {
     console.error('Debug failed:', error)
     toast?.error(`Failed to get status for ${row.ext}`)
@@ -131,7 +132,7 @@ async function handleDebug(row) {
 }
 
 async function handleUnreg(row) {
-  if (!confirm(`Unregister extension ${row.ext}?`)) return
+  if (!(await askFirst(`Unregister extension ${row.ext}?`, 'Unregister'))) return
   try {
     // Extension unregistration would call a DELETE or POST endpoint
     // Currently no API exists; report not supported

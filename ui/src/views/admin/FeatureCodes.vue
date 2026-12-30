@@ -150,6 +150,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import {
   Plus as PlusIcon, RefreshCw as RefreshCwIcon, Search as SearchIcon,
@@ -263,9 +264,7 @@ const loadData = async () => {
 
 const toggleModule = async (mod) => {
   togglingModule.value = mod.module
-  if (mod.enabled && !window.confirm(
-    `Remove the ${mod.label} codes? Any digits or options you changed on them are lost; turning the group back on restores the defaults.`
-  )) {
+  if (mod.enabled && !(await askFirst(`Remove the ${mod.label} codes? Any digits or options you changed on them are lost; turning the group back on restores the defaults.`, 'Remove'))) {
     togglingModule.value = null
     return
   }

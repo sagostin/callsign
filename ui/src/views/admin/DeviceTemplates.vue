@@ -114,6 +114,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { FileCode, MoreVertical, Phone as PhoneIcon, Settings as SettingsIcon, X as XIcon } from 'lucide-vue-next'
@@ -222,7 +223,7 @@ const openCompare = (t) => {
 
 const deleteTemplate = async (t) => {
   activeDropdown.value = null
-  if (confirm(`Delete "${t.name}"?`)) {
+  if (await askFirst(`Delete "${t.name}"?`, 'Delete')) {
     try {
       await deviceTemplatesAPI.delete(t.id)
       toast?.success(`Template "${t.name}" deleted`)

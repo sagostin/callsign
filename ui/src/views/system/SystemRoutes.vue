@@ -731,7 +731,8 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { askFirst } from '@/composables/useAsk'
+import { ref, computed, onMounted, inject } from 'vue'
 const rawOpen = ref(false)
 const carrierCount = ref(null)
 // Number groups don't pick the gateway for calls yet (carrier routes do), so
@@ -750,6 +751,8 @@ import { systemAPI } from '../../services/api'
 import CarrierRoutes from '../../components/system/CarrierRoutes.vue'
 import NumberLists from '@/components/routing/NumberLists.vue'
 import EmergencyRoutes from '../../components/system/EmergencyRoutes.vue'
+
+const toast = inject('toast', null)
 
 const activeTab = ref('numbers')
 
@@ -892,17 +895,17 @@ const saveNumber = async () => {
     showNumberModal.value = false
     await loadNumbers()
   } catch (e) {
-    alert('Failed to save number: ' + (e.message || 'Unknown error'))
+    toast?.error(e.message, "The number couldn't be saved")
   }
 }
 
 const deleteNumber = async (row) => {
-  if (confirm(`Delete number ${row.phone_number}? This cannot be undone.`)) {
+  if (await askFirst(`Delete number ${row.phone_number}? This cannot be undone.`, 'Delete')) {
     try {
       await systemAPI.deleteSystemNumber(row.id)
       await loadNumbers()
     } catch (e) {
-      alert('Failed to delete number')
+      toast?.error(e.message, "The number couldn't be deleted")
     }
   }
 }
@@ -924,17 +927,17 @@ const confirmAssign = async () => {
     showAssignModal.value = false
     await loadNumbers()
   } catch (e) {
-    alert('Failed to assign number: ' + (e.message || 'Unknown error'))
+    toast?.error(e.message, "The number couldn't be assigned")
   }
 }
 
 const unassignNum = async (row) => {
-  if (confirm(`Unassign ${row.phone_number} from ${row.tenant?.name || 'tenant'}?`)) {
+  if (await askFirst(`Unassign ${row.phone_number} from ${row.tenant?.name || 'tenant'}?`, 'Unassign')) {
     try {
       await systemAPI.unassignNumber(row.id)
       await loadNumbers()
     } catch (e) {
-      alert('Failed to unassign number')
+      toast?.error(e.message, "The number couldn't be unassigned")
     }
   }
 }
@@ -987,17 +990,17 @@ const saveGroup = async () => {
     showGroupModal.value = false
     await loadNumberGroups()
   } catch (e) {
-    alert('Failed to save group: ' + (e.message || 'Unknown error'))
+    toast?.error(e.message, "The number group couldn't be saved")
   }
 }
 
 const deleteGroup = async (group) => {
-  if (confirm(`Delete group "${group.name}"?`)) {
+  if (await askFirst(`Delete group "${group.name}"?`, 'Delete')) {
     try {
       await systemAPI.deleteNumberGroup(group.id)
       await loadNumberGroups()
     } catch (e) {
-      alert('Failed to delete group')
+      toast?.error(e.message, "The number group couldn't be deleted")
     }
   }
 }
@@ -1073,18 +1076,18 @@ const saveRoutingRule = async () => {
     await loadGroupRoutingRules(groupId)
     await loadNumberGroups()
   } catch (e) {
-    alert('Failed to save routing rule: ' + (e.message || 'Unknown error'))
+    toast?.error(e.message, "The routing rule couldn't be saved")
   }
 }
 
 const deleteRoutingRule = async (rule) => {
-  if (confirm(`Delete rule "${rule.name}"?`)) {
+  if (await askFirst(`Delete rule "${rule.name}"?`, 'Delete')) {
     try {
       await systemAPI.deleteRoutingRule(groupForm.value.id, rule.id)
       await loadGroupRoutingRules(groupForm.value.id)
       await loadNumberGroups()
     } catch (e) {
-      alert('Failed to delete routing rule')
+      toast?.error(e.message, "The routing rule couldn't be deleted")
     }
   }
 }
@@ -1233,13 +1236,13 @@ const editInboundRoute = (route) => {
 }
 
 const deleteInboundRoute = async (route) => {
-  if (confirm(`Delete global route "${route.name}"?`)) {
+  if (await askFirst(`Delete global route "${route.name}"?`, 'Delete')) {
     try {
       await systemAPI.deleteDialplan(route.id)
       await loadRoutes()
     } catch (e) {
       console.error(e)
-      alert('Failed to delete route')
+      toast?.error(e.message, "The route couldn't be deleted")
     }
   }
 }
@@ -1264,7 +1267,7 @@ const saveInboundRoute = async () => {
         inboundForm.value = { dialplan_name: '', dialplan_context: 'public', enabled: true, details: [{ detail_type: 'condition', condition_field: 'destination_number', condition_expression: '', condition_expression_type: 'regex', condition_break: 'on-false' }, { detail_type: 'action', action_application: 'transfer', action_data: '' }] }
     } catch (e) {
         console.error(e)
-        alert('Failed to save route')
+        toast?.error(e.message, "The route couldn't be saved")
     }
 }
 
@@ -1340,7 +1343,7 @@ const editOutboundRoute = (route) => {
 }
 
 const deleteOutboundRoute = async (route) => {
-    if (confirm(`Delete global route "${route.name}"?`)) {
+    if (await askFirst(`Delete global route "${route.name}"?`, 'Delete')) {
         try {
             await systemAPI.deleteDialplan(route.id)
             await loadRoutes()
@@ -1418,7 +1421,7 @@ const saveOutboundRoute = async () => {
         outboundForm.value = { name: '', pattern: '', strip: 0, prepend: '', gateway: '', continue: true, enabled: true }
     } catch (e) {
         console.error(e)
-        alert('Failed to save outbound route: ' + (e.message || 'Unknown error'))
+        toast?.error(e.message, "The outbound route couldn't be saved")
     }
 }
 

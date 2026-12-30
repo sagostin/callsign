@@ -152,6 +152,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Trash2 as TrashIcon } from 'lucide-vue-next'
@@ -324,7 +325,7 @@ const save = async () => {
 }
 
 const remove = async () => {
-  if (!window.confirm(`Delete ${form.value.name || showMac(form.value.mac)}? This can't be undone.`)) return
+  if (!(await askFirst(`Delete ${form.value.name || showMac(form.value.mac)}? This can't be undone.`, 'Delete'))) return
   try {
     await devicesAPI.delete(route.params.id)
     toast?.success('Device deleted')

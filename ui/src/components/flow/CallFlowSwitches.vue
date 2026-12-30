@@ -33,6 +33,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 // The tenant's call flows: which state each is in, and the switch.
 import { inject, onMounted, ref } from 'vue'
 import { callFlowsAPI } from '@/services/api'
@@ -83,7 +84,7 @@ async function flip(f) {
 
 async function remove(f) {
   const usage = await usedByText('call_flow', f.extension || f.id)
-  if (!confirm(`Delete "${f.name}"?${usage ? `\n\n${usage}` : ''}`)) return
+  if (!(await askFirst(`Delete "${f.name}"?${usage ? `\n\n${usage}` : ''}`, 'Delete'))) return
   try {
     await callFlowsAPI.delete(f.id)
     toast?.success(`${f.name} deleted`)

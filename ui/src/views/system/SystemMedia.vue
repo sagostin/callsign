@@ -200,7 +200,8 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed, watch } from 'vue'
+import { askFirst } from '@/composables/useAsk'
+import { ref, onMounted, computed, watch, inject } from 'vue'
 import { 
   Volume2, Music as MusicIcon, MessageSquare, Download as DownloadIcon, 
   Upload as UploadIcon, Plus as PlusIcon, Folder as FolderIcon,
@@ -208,6 +209,8 @@ import {
   Search as SearchIcon, Edit as EditIcon
 } from 'lucide-vue-next'
 import { systemAPI } from '../../services/api'
+
+const toast = inject('toast', null)
 
 const activeTab = ref('sounds')
 const isLoading = ref(false)
@@ -459,7 +462,7 @@ const playFile = async (type, file) => {
         console.error('Failed to play', e)
         currentlyPlayingFile.value = null
         isPlaying.value = false
-        alert('Failed to play file')
+        toast?.error(e.message, "The file couldn't be played")
     }
 }
 
@@ -479,13 +482,13 @@ const onAudioError = (e) => {
 }
 
 const deleteMusic = async (file) => {
-    if (!confirm(`Delete ${file.name}?`)) return
+    if (!(await askFirst(`Delete ${file.name}?`, 'Delete'))) return
     try {
         await systemAPI.deleteMusic({ path: file.path })
         loadData()
     } catch (e) {
         console.error('Failed to delete music', e)
-        alert('Failed to delete')
+        toast?.error(e.message, "The file couldn't be deleted")
     }
 }
 

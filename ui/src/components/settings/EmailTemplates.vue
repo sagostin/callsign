@@ -88,6 +88,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject, nextTick } from 'vue'
 import { tenantSettingsAPI, systemAPI } from '@/services/api'
 
@@ -145,8 +146,8 @@ const preview = computed(() => ({
   body: fill(draft.value.body)
 }))
 
-const pick = (kind) => {
-  if (dirty.value && !window.confirm('Discard your unsaved changes to this template?')) return
+const pick = async (kind) => {
+  if (dirty.value && !(await askFirst('Discard your unsaved changes to this template?', 'Discard', { keep: 'Keep editing' }))) return
   activeKind.value = kind
   discard()
 }
@@ -190,7 +191,7 @@ const save = async () => {
 }
 
 const resetToDefault = async () => {
-  if (!window.confirm(`Drop this wording and use ${inheritedName.value}?`)) return
+  if (!(await askFirst(`Drop this wording and use ${inheritedName.value}?`, 'Reset'))) return
   try {
     const res = await api.resetEmailTemplate(activeKind.value)
     replace(res.data)

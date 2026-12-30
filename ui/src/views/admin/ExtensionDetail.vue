@@ -457,6 +457,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { moduleOptionVisible } from '@/services/modules'
 import { loadDestinations, describeDestination } from '@/services/destinations'
 import { ref, computed, onMounted, onBeforeUnmount, inject, watch } from 'vue'
@@ -982,7 +983,7 @@ const assignDID = async () => {
 const twoStep = ref(false)
 const resettingTwoStep = ref(false)
 async function resetTwoStep() {
-  if (!confirm(`Turn off two-step sign-in for extension ${extension.value.ext}? They'll be signed out, then sign in with the password alone until they set it up again.`)) return
+  if (!(await askFirst(`Turn off two-step sign-in for extension ${extension.value.ext}? They'll be signed out, then sign in with the password alone until they set it up again.`, 'Turn off'))) return
   resettingTwoStep.value = true
   try {
     await extensionsAPI.resetTwoStep(extension.value.id)

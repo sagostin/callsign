@@ -84,6 +84,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, inject, onMounted } from 'vue'
 import { Plus as PlusIcon, ChevronUp, ChevronDown } from 'lucide-vue-next'
 import FormField from '@/components/forms/FormField.vue'
@@ -146,7 +147,7 @@ const move = async (i, by) => {
 }
 
 const remove = async (r) => {
-  if (!confirm(`Delete the rule "${r.name}"? Calls it matched go to the next rule that matches them.`)) return
+  if (!(await askFirst(`Delete the rule "${r.name}"? Calls it matched go to the next rule that matches them.`, 'Delete'))) return
   try {
     await routingRulesAPI.delete(r.id)
     toast?.success('Rule deleted')

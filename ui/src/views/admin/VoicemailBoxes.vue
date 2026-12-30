@@ -204,6 +204,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import {
   Inbox as InboxIcon, Mail as MailIcon, CheckCircle as CheckCircleIcon, 
@@ -340,7 +341,7 @@ const editBox = (box) => {
 }
 
 const deleteBox = async (box) => {
-  if (confirm(`Delete voicemail box ${box.ext} and its messages? This can't be undone.`)) {
+  if (await askFirst(`Delete voicemail box ${box.ext} and its messages? This can't be undone.`, 'Delete')) {
     try {
       await voicemailAPI.deleteBox(box.ext)
       toast?.success(`Voicemail box ${box.ext} deleted`)

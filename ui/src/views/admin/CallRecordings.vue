@@ -196,6 +196,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onBeforeUnmount, inject, watch } from 'vue'
 import {
   Filter as FilterIcon, Download as DownloadIcon, Play as PlayIcon,
@@ -409,7 +410,7 @@ const downloadRecording = async (rec) => {
 
 const deleteRecording = async (rec) => {
   if (!rec?.id) return
-  if (!confirm(`Delete the recording of ${rec.from} → ${rec.to} on ${rec.date} ${rec.time}? This removes the audio file and cannot be undone.`)) return
+  if (!(await askFirst(`Delete the recording of ${rec.from} → ${rec.to} on ${rec.date} ${rec.time}? This removes the audio file and cannot be undone.`, 'Delete'))) return
   try {
     await callRecordingsAPI.delete(rec.id)
     recordings.value = recordings.value.filter(r => r.id !== rec.id)

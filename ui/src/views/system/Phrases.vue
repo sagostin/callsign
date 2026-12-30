@@ -187,6 +187,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed } from 'vue'
 import { 
   Search as SearchIcon, Upload as UploadIcon, Mic as MicIcon, 
@@ -247,7 +248,7 @@ const editPhrase = (phrase) => {
 }
 
 const downloadPhrase = (phrase) => { console.log('Download', phrase.name) }
-const deletePhrase = (phrase) => { if (!phrase.isSystem && confirm(`Delete phrase "${phrase.name}"?`)) phrases.value = phrases.value.filter(p => p.id !== phrase.id) }
+const deletePhrase = async (phrase) => { if (!phrase.isSystem && (await askFirst(`Delete phrase "${phrase.name}"?`, 'Delete'))) phrases.value = phrases.value.filter(p => p.id !== phrase.id) }
 
 const toggleRecording = () => {
   isRecording.value = !isRecording.value

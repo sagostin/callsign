@@ -73,6 +73,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, inject } from 'vue'
 import {
   Menu as MenuIcon,
@@ -156,7 +157,7 @@ async function fetchRecordings() {
 
 const deleteMenu = async (menu) => {
   const usage = await usedByText('ivr', menu.extension || menu.id)
-  if (confirm(`Delete IVR "${menu.name}"?${usage ? `\n\n${usage}` : ''}`)) {
+  if (await askFirst(`Delete IVR "${menu.name}"?${usage ? `\n\n${usage}` : ''}`, 'Delete')) {
     try {
       await ivrAPI.deleteMenu(menu.id)
       refreshDestinations()

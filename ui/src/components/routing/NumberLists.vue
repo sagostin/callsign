@@ -153,6 +153,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 // Manages number lists: a tenant's own, or the provider's.
 import { ref, inject, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import FormField from '@/components/forms/FormField.vue'
@@ -200,7 +201,7 @@ const refresh = async (l, accept) => {
   }
 }
 const remove = async (l) => {
-  if (!confirm(`Delete the list "${l.name}"?`)) return
+  if (!(await askFirst(`Delete the list "${l.name}"?`, 'Delete'))) return
   try {
     await api.delete(l.id)
     toast?.success('Number list deleted')

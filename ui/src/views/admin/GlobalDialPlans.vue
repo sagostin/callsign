@@ -193,6 +193,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import { 
   Info as InfoIcon, GripVertical as GripVerticalIcon,
@@ -294,7 +295,7 @@ const saveRule = async () => {
 }
 
 const deleteRule = async (rule) => {
-  if (!confirm(`Delete dial plan "${rule.dialplan_name}"?`)) return
+  if (!(await askFirst(`Delete dial plan "${rule.dialplan_name}"?`, 'Delete'))) return
   try {
     await systemAPI.deleteDialplan(rule.id)
     await loadDialplans()

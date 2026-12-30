@@ -159,6 +159,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import { Plus as PlusIcon, Upload as UploadIcon } from 'lucide-vue-next'
 import DataTable from '../../components/common/DataTable.vue'
@@ -270,7 +271,7 @@ const toggle = async (rule) => {
 }
 
 const remove = async (rule) => {
-  if (!confirm(`Delete the rule for ${numberText(rule)}? Calls will go through again${props.provider ? ' for every tenant, unless a tenant blocks it too' : ''}.`)) return
+  if (!(await askFirst(`Delete the rule for ${numberText(rule)}? Calls will go through again${props.provider ? ' for every tenant, unless a tenant blocks it too' : ''}.`, 'Delete'))) return
   try {
     await blocksAPI.deleteBlock(rule.id)
     toast?.success('Rule deleted')

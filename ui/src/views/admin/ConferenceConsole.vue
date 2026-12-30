@@ -58,6 +58,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, inject } from 'vue'
 import { useRoute } from 'vue-router'
 import {
@@ -104,9 +105,10 @@ const toggleMute = (m) => act(m.id,
   () => m.muted ? conferencesAPI.unmuteMember(info.value.name, m.id) : conferencesAPI.muteMember(info.value.name, m.id),
   `${title(m)} is ${m.muted ? 'unmuted' : 'muted'}`)
 
-const remove = (m) => {
-  if (!confirm(`Remove ${title(m)} from the conference? Their call ends.`)) return
-  return act(m.id, () => conferencesAPI.kickMember(info.value.name, m.id), `${title(m)} was removed`)
+const remove = async (m) => {
+  const room = info.value.name
+  if (!(await askFirst(`Remove ${title(m)} from the conference? Their call ends.`, 'Remove'))) return
+  return act(m.id, () => conferencesAPI.kickMember(room, m.id), `${title(m)} was removed`)
 }
 
 const toggleLock = () => act('lock',
