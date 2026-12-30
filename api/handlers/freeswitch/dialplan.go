@@ -155,6 +155,8 @@ func inboundNumberVariants(n string, countries []models.Country) []string {
 
 // lookupInboundNumber finds the enabled number a call was sent to: an exact
 // match in any of the number's forms first, then numbers defined by regex.
+// The provider's numbers come before what a tenant says is on its own trunk:
+// both may use one carrier, so the caller's address doesn't tell them apart.
 func (h *FSHandler) lookupInboundNumber(number string) *models.Destination {
 	if number == "" {
 		return nil
@@ -162,7 +164,7 @@ func (h *FSHandler) lookupInboundNumber(number string) *models.Destination {
 	variants := inboundNumberVariants(number, models.CountriesInUse(h.DB))
 	var dest models.Destination
 	if err := h.DB.Where("destination_number IN ? AND enabled = ?", variants, true).
-		Order("destination_order ASC, id ASC").First(&dest).Error; err == nil {
+		Order(models.NumberOrder).First(&dest).Error; err == nil {
 		return &dest
 	}
 	var withRegex []models.Destination

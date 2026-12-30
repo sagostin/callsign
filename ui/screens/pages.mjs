@@ -57,6 +57,7 @@ export const PAGES = [
   { area: 'System', group: 'Infrastructure', name: 'SIP Profiles', path: '/system/sip-profiles' },
   { area: 'System', group: 'Infrastructure', name: 'Access Control', path: '/system/acls' },
   { area: 'System', group: 'Infrastructure', name: 'Trunks', path: '/system/trunks' },
+  { area: 'System', group: 'Tenants', name: 'Numbers', path: '/system/numbers' },
   { area: 'System', group: 'Infrastructure', name: 'System Routing', path: '/system/routing' },
   { area: 'System', group: 'Infrastructure', name: 'Block List', path: '/system/call-blocks' },
   { area: 'System', group: 'Infrastructure', name: 'Global Dial Plans', path: '/system/global-dial-plans' },

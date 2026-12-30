@@ -1099,7 +1099,77 @@ func (h *Handler) ListNumbers(c *fiber.Ctx) error {
 		h.logError("ROUTING", "ListNumbers: Failed to retrieve numbers", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve numbers"})
 	}
-	return c.JSON(fiber.Map{"data": numbers})
+	return c.JSON(h.withNumberChoices(c, tenantID, numbers))
+}
+
+// withNumberChoices answers with data and what may be added: numbers on the
+// provider's trunks, and on which trunks of the tenant's own.
+func (h *Handler) withNumberChoices(c *fiber.Ctx, tenantID uint, data interface{}) fiber.Map {
+	trunks := []models.Gateway{}
+	if limit, _ := models.OwnTrunkLimit(h.DB, tenantID); limit > 0 {
+		h.DB.Select("id", "gateway_name").Where("tenant_id = ? AND by_tenant = ?", tenantID, true).Order("gateway_name").Find(&trunks)
+	}
+	own := make([]fiber.Map, len(trunks))
+	for i, t := range trunks {
+		own[i] = fiber.Map{"id": t.ID, "name": t.GatewayName}
+	}
+	return fiber.Map{"data": data, "may_add": h.mayAddNumbers(c, tenantID), "own_trunks": own}
+}
+
+// mayAddNumbers reports whether whoever asks may add and remove a tenant's
+// numbers on the provider's trunks.
+func (h *Handler) mayAddNumbers(c *fiber.Ctx, tenantID uint) bool {
+	return isSystemAdmin(c) || models.MayAddNumbers(h.DB, tenantID)
+}
+
+// A pattern takes every number it matches, whoever they are for.
+const errNumberPattern = "Only your provider can set a pattern of numbers"
+
+// checkNewNumber says why a tenant can't have a number it adds, with the
+// status to answer; "" when it can.
+func (h *Handler) checkNewNumber(c *fiber.Ctx, d *models.Destination, tenantID uint) (int, string) {
+	if d.OwnTrunkID != nil {
+		if code, msg := h.checkOwnTrunk(*d.OwnTrunkID, tenantID); msg != "" {
+			return code, msg
+		}
+	} else if !h.mayAddNumbers(c, tenantID) {
+		return http.StatusForbidden, "Your provider adds the numbers on its trunks. Ask them for this one, or pick the trunk of your own it arrives on."
+	}
+	held, err := models.NumberHolders(h.DB, d.DestinationNumber)
+	if err != nil {
+		return http.StatusInternalServerError, "Couldn't check the number"
+	}
+	for _, o := range held {
+		switch {
+		case o.ID == d.ID:
+		case o.TenantID == tenantID:
+			return http.StatusConflict, "You already have this number"
+		default:
+			return http.StatusConflict, "number " + d.DestinationNumber + " belongs to another tenant"
+		}
+	}
+	if isSystemAdmin(c) && d.OwnTrunkID == nil {
+		return 0, ""
+	}
+	spare, err := models.SpareNumber(h.DB, d.DestinationNumber)
+	if err != nil {
+		return http.StatusInternalServerError, "Couldn't check the number"
+	}
+	if spare {
+		return http.StatusConflict, "This is one of your provider's numbers. Ask them to give it to you."
+	}
+	return 0, ""
+}
+
+func (h *Handler) checkOwnTrunk(id, tenantID uint) (int, string) {
+	var n int64
+	if err := h.DB.Model(&models.Gateway{}).Where("id = ? AND tenant_id = ? AND by_tenant = ?", id, tenantID, true).Count(&n).Error; err != nil {
+		return http.StatusInternalServerError, "Couldn't check the trunk"
+	}
+	if limit, err := models.OwnTrunkLimit(h.DB, tenantID); err != nil || limit == 0 || n == 0 {
+		return http.StatusBadRequest, "Pick one of your own trunks"
+	}
+	return 0, ""
 }
 
 func (h *Handler) CreateNumber(c *fiber.Ctx) error {
@@ -1119,11 +1189,14 @@ func (h *Handler) CreateNumber(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Enter the phone number, with + and the country code"})
 	}
 	number.ID = 0
+	if number.DestinationNumberRegex != "" && !isSystemAdmin(c) {
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": errNumberPattern})
+	}
 	if err := h.checkNumberDestination(c, &number, tenantID); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
-	if err := h.guardNumberOwnership(c, number.DestinationNumber, tenantID, 0); err != nil {
-		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": err.Error()})
+	if code, msg := h.checkNewNumber(c, &number, tenantID); msg != "" {
+		return c.Status(code).JSON(fiber.Map{"error": msg})
 	}
 
 	if err := h.DB.Create(&number).Error; err != nil {
@@ -1131,6 +1204,7 @@ func (h *Handler) CreateNumber(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create number"})
 	}
 
+	h.syncNumbers(c)
 	h.reloadXML()
 	return c.Status(http.StatusCreated).JSON(number)
 }
@@ -1145,7 +1219,7 @@ func (h *Handler) GetNumber(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Number not found"})
 	}
 
-	return c.JSON(fiber.Map{"data": number})
+	return c.JSON(h.withNumberChoices(c, tenantID, number))
 }
 
 func (h *Handler) UpdateNumber(c *fiber.Ctx) error {
@@ -1158,7 +1232,7 @@ func (h *Handler) UpdateNumber(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Number not found"})
 	}
 
-	before := number.DestinationNumber
+	before, wasTrunk, wasPattern := number.DestinationNumber, number.OwnTrunkID, number.DestinationNumberRegex
 	if err := bindRecord(c, &number); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -1172,6 +1246,10 @@ func (h *Handler) UpdateNumber(c *fiber.Ctx) error {
 		}
 	}
 
+	if number.DestinationNumberRegex != wasPattern && !isSystemAdmin(c) {
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": errNumberPattern})
+	}
+
 	number.TenantID = tenantID
 	// An older screen that sends only an action string replaces the target.
 	if body := c.Body(); strings.Contains(string(body), `"destination_action"`) && !strings.Contains(string(body), `"destination_target"`) {
@@ -1180,10 +1258,28 @@ func (h *Handler) UpdateNumber(c *fiber.Ctx) error {
 	if err := h.checkNumberDestination(c, &number, tenantID); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
-	if err := h.guardNumberOwnership(c, number.DestinationNumber, tenantID, number.ID); err != nil {
-		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": err.Error()})
+	// Another number is a new one. A number of the provider's can't become
+	// one of the tenant's own trunk, or the other way round, by the tenant.
+	ownBefore, ownNow := wasTrunk != nil, number.OwnTrunkID != nil
+	switch {
+	case number.DestinationNumber != before && !ownBefore && !h.mayAddNumbers(c, tenantID):
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Your provider manages this number, so it can't be changed to another"})
+	case number.DestinationNumber != before:
+		if code, msg := h.checkNewNumber(c, &number, tenantID); msg != "" {
+			return c.Status(code).JSON(fiber.Map{"error": msg})
+		}
+	case ownBefore != ownNow && !h.mayAddNumbers(c, tenantID):
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Ask your provider to change whose trunk this number arrives on"})
+	case ownNow && (!ownBefore || *wasTrunk != *number.OwnTrunkID):
+		if code, msg := h.checkOwnTrunk(*number.OwnTrunkID, tenantID); msg != "" {
+			return c.Status(code).JSON(fiber.Map{"error": msg})
+		}
 	}
-	h.DB.Save(&number)
+	if err := h.DB.Save(&number).Error; err != nil {
+		h.logError("ROUTING", "UpdateNumber: "+err.Error(), h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save the number"})
+	}
+	h.syncNumbers(c)
 	h.reloadXML()
 	return c.JSON(number)
 }
@@ -1198,7 +1294,13 @@ func (h *Handler) DeleteNumber(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Number not found"})
 	}
 
-	h.DB.Delete(&number)
+	if number.OwnTrunkID == nil && !h.mayAddNumbers(c, tenantID) {
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Your provider manages this number. Ask them to take it back."})
+	}
+	if err := h.DB.Delete(&number).Error; err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to remove the number"})
+	}
+	h.syncNumbers(c)
 	h.reloadXML()
 	c.Status(http.StatusNoContent)
 	return nil

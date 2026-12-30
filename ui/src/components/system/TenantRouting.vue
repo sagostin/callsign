@@ -15,8 +15,16 @@
         </label>
       </fieldset>
       <fieldset>
+        <legend>Numbers</legend>
+        <p class="text-muted text-sm">You give the tenant its numbers under <router-link to="/system/numbers">Numbers</router-link>. Its admins choose where they ring.</p>
+        <label class="tr-check">
+          <input v-model="addNumbers" type="checkbox" :disabled="saving" @change="save" />
+          <span>Its admins may also add and remove numbers on your trunks themselves</span>
+        </label>
+      </fieldset>
+      <fieldset>
         <legend>Trunks of its own</legend>
-        <p class="text-muted text-sm">Its admins can connect carriers themselves. Such a trunk carries only this tenant's calls: incoming ones reach just the numbers you gave it, and emergency calls stay on your routes. At 0, the ones it added stop working.</p>
+        <p class="text-muted text-sm">Its admins can connect carriers themselves. Such a trunk carries only this tenant's calls: its admins add the numbers that arrive on it, and incoming calls reach just this tenant's numbers. Emergency calls stay on your routes. At 0, the ones it added stop working.</p>
         <label class="tr-own">Up to <input v-model.number="ownTrunks" type="number" min="0" :max="maxOwn" :disabled="saving" @change="save" /> trunks<span class="text-muted">{{ added ? ` (it has ${added})` : '' }}</span></label>
       </fieldset>
       <fieldset>
@@ -55,6 +63,7 @@ const rules = ref(0)
 const ownTrunks = ref(0)
 const maxOwn = ref(50)
 const added = ref(0)
+const addNumbers = ref(false)
 const picked = ref({ trunks: [], routes: [], lists: [] })
 const loading = ref(true)
 const loadError = ref('')
@@ -70,6 +79,7 @@ const show = (res) => {
   ownTrunks.value = d.own_trunks || 0
   maxOwn.value = d.max_own_trunks || 50
   added.value = d.trunks_added || 0
+  addNumbers.value = !!d.add_numbers
   const ids = (list) => list.filter((x) => x.allowed).map((x) => x.id)
   picked.value = { trunks: ids(trunks.value), routes: ids(routes.value), lists: ids(lists.value) }
 }
@@ -95,6 +105,7 @@ const save = async () => {
       global_routes: picked.value.routes,
       lists: picked.value.lists,
       own_trunks: Number(ownTrunks.value) || 0,
+      add_numbers: addNumbers.value,
     }))
     toast?.success('Call routing saved')
   } catch (e) {

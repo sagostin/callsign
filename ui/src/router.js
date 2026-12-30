@@ -210,6 +210,9 @@ const routes = [
       { path: 'phrases', redirect: '/system/sounds' },// legacy redirect
 
       { path: 'infrastructure', component: () => import('./views/system/Infrastructure.vue'), name: 'Infrastructure' },
+      { path: 'numbers', component: () => import('./views/system/SystemNumbers.vue'), name: 'SystemNumbers' },
+      { path: 'numbers/new', component: () => import('./views/system/SystemNumberForm.vue'), name: 'SystemNumberNew' },
+      { path: 'numbers/:id', component: () => import('./views/system/SystemNumberForm.vue'), name: 'SystemNumberEdit' },
       { path: 'trunks', component: () => import('./views/system/SystemGateways.vue'), name: 'SystemTrunks' },
       { path: 'trunks/new', component: () => import('./views/system/TrunkForm.vue'), name: 'SystemTrunkNew' },
       { path: 'trunks/:id', component: () => import('./views/system/TrunkForm.vue'), name: 'SystemTrunkEdit' },

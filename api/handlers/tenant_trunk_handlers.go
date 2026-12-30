@@ -383,6 +383,13 @@ func (h *Handler) DeleteTenantTrunk(c *fiber.Ctx) error {
 	if names := used[g.ID]; len(names) > 0 {
 		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "These rules use it: " + strings.Join(names, ", ") + ". Change them first."})
 	}
+	var numbers []string
+	if err := h.DB.Model(&models.Destination{}).Where("tenant_id = ? AND own_trunk_id = ?", *g.TenantID, g.ID).Order("destination_number").Pluck("destination_number", &numbers).Error; err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't delete the trunk"})
+	}
+	if len(numbers) > 0 {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "These numbers arrive on it: " + strings.Join(numbers, ", ") + ". Move or remove them first."})
+	}
 	if err := h.DB.Delete(g).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't delete the trunk"})
 	}

@@ -20,9 +20,10 @@ func TestNumberCountry(t *testing.T) {
 		{"US", "front desk", ""},
 	} {
 		t.Run(c.country+" "+c.typed, func(t *testing.T) {
-			db := newTestDB(t, &models.Tenant{}, &models.Destination{}, &models.SystemNumber{})
+			db := numbersDB(t)
 			h := &Handler{DB: db}
 			db.Create(&models.Tenant{ID: 1, Name: "One", Domain: "one.test", Settings: `{"country":"` + c.country + `"}`})
+			db.Create(&models.RoutingGrant{TenantID: 1, Kind: models.GrantNumbers, TargetID: 1})
 			app := tenantApp(1)
 			app.Post("/numbers", h.CreateNumber)
 			app.Put("/numbers/:id", h.UpdateNumber)
@@ -48,6 +49,7 @@ func TestNumberCountry(t *testing.T) {
 			if db.First(&d, d.ID); d.DestinationNumber != "5551234" {
 				t.Errorf("untouched number became %q", d.DestinationNumber)
 			}
+			db.Where("1 = 1").Delete(&models.SystemNumber{}) // or it's spare, and not the tenant's to take
 			if st, raw = doJSON(t, app, "PUT", "/numbers/"+itoa(d.ID), string(body)); st != 200 {
 				t.Fatalf("%d %s", st, raw)
 			}

@@ -33,6 +33,7 @@ func (h *Handler) SetupTenant(c *fiber.Ctx) error {
 		h.logError("TENANT", "SetupTenant: failed", h.reqFields(c, map[string]interface{}{"error": err.Error(), "domain": plan.Domain}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't create the tenant: " + err.Error()})
 	}
+	h.syncNumbers(c)
 	h.reloadXML()
 	h.refreshDomainAliases()
 	h.logInfo("TENANT", "SetupTenant: tenant created", h.reqFields(c, map[string]interface{}{

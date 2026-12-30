@@ -285,9 +285,7 @@ func PlanTenantSetup(db *gorm.DB, spec TenantSetupSpec) (*TenantSetupPlan, []Set
 			continue
 		}
 		seen[n] = true
-		var owned int64
-		db.Model(&Destination{}).Where("destination_number = ?", n).Count(&owned)
-		if owned > 0 {
+		if held, _ := NumberHolders(db, n); len(held) > 0 {
 			add("numbers", "%s already belongs to a tenant", n)
 			continue
 		}
