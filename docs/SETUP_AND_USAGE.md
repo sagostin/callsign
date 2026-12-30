@@ -234,7 +234,7 @@ Tenant admins are `User` records with role `tenant_admin` and a `tenant_id`. Cre
 
 Within the admin portal, tenant-level settings include:
 
-- **General**: Name, time zone, country, fallback caller ID. Only a system admin can change the SIP domain
+- **General**: Name, time zone, country, fallback caller ID. Only a system admin can change the SIP domain. If the country isn't listed, a system admin adds it under **System → Global Settings → Countries**: how people dial there, an example number that checks it, and its emergency numbers. Built-in countries can be given more emergency numbers there too
 - **Email server**: The tenant's own mail server for voicemail, fax and missed-call email, used while the system has none
 - **Messaging**: SMS/MMS configuration (number assignment, messaging provider)
 - **Hospitality**: Enable hotel/hospitality mode (room management, wake-up calls)

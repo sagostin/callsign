@@ -34,6 +34,9 @@ type Country struct {
 	Ring string `json:"-"`
 	// TimeZones are the country's, the most used first.
 	TimeZones []string `json:"time_zones"`
+	// Emergency are its emergency numbers, when not the usual ones for its
+	// code (EmergencyNumbersDialled).
+	Emergency []string `json:"-"`
 }
 
 // DefaultCountry is where the provider is (DEFAULT_COUNTRY): new tenants and
@@ -55,31 +58,32 @@ func SetDefaultCountry(code string) error {
 
 const nanpNational = `^1?([2-9]\d{2}[2-9]\d{6})$`
 
-// Countries are the countries a tenant can be in.
+// Countries are the built-in countries. KnownCountries has the ones a
+// system admin added too.
 var Countries = []Country{
 	{"US", "United States", "1", "011", nanpNational, "+14155550100", "${us-ring}",
-		[]string{"America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"}},
+		[]string{"America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"}, nil},
 	{"CA", "Canada", "1", "011", nanpNational, "+16045550100", "${ca-ring}",
-		[]string{"America/Toronto", "America/Winnipeg", "America/Regina", "America/Edmonton", "America/Vancouver", "America/Halifax", "America/St_Johns"}},
+		[]string{"America/Toronto", "America/Winnipeg", "America/Regina", "America/Edmonton", "America/Vancouver", "America/Halifax", "America/St_Johns"}, nil},
 	{"MX", "Mexico", "52", "00", `^([1-9]\d{9})$`, "+525512345678", "%(1000,4000,425)",
-		[]string{"America/Mexico_City", "America/Cancun", "America/Hermosillo", "America/Tijuana"}},
-	{"GB", "United Kingdom", "44", "00", `^0([1-9]\d{8,9})$`, "+442079460958", "${uk-ring}", []string{"Europe/London"}},
-	{"IE", "Ireland", "353", "00", `^0([1-9]\d{6,9})$`, "+35312345678", "${uk-ring}", []string{"Europe/Dublin"}},
-	{"FR", "France", "33", "00", `^0([1-9]\d{8})$`, "+33199001234", "${fr-ring}", []string{"Europe/Paris"}},
-	{"DE", "Germany", "49", "00", `^0([1-9]\d{5,12})$`, "+493023125123", "${de-ring}", []string{"Europe/Berlin"}},
-	{"NL", "Netherlands", "31", "00", `^0([1-9]\d{8})$`, "+31201234567", "%(1000,4000,425)", []string{"Europe/Amsterdam"}},
-	{"BE", "Belgium", "32", "00", `^0([1-9]\d{7,8})$`, "+3221234567", "${be-ring}", []string{"Europe/Brussels"}},
-	{"CH", "Switzerland", "41", "00", `^0([1-9]\d{8})$`, "+41441234567", "%(1000,4000,425)", []string{"Europe/Zurich"}},
-	{"AT", "Austria", "43", "00", `^0([1-9]\d{3,12})$`, "+4311234567", "%(1000,5000,420)", []string{"Europe/Vienna"}},
-	{"SE", "Sweden", "46", "00", `^0([1-9]\d{6,9})$`, "+46846500401", "%(1000,5000,425)", []string{"Europe/Stockholm"}},
-	{"DK", "Denmark", "45", "00", `^([2-9]\d{7})$`, "+4532123456", "${dk-ring}", []string{"Europe/Copenhagen"}},
-	{"NO", "Norway", "47", "00", `^([2-9]\d{7})$`, "+4721234567", "%(1000,4000,425)", []string{"Europe/Oslo"}},
-	{"ES", "Spain", "34", "00", `^([6-9]\d{8})$`, "+34910123456", "%(1500,3000,425)", []string{"Europe/Madrid", "Atlantic/Canary"}},
-	{"IT", "Italy", "39", "00", `^(0\d{5,10}|3\d{8,9})$`, "+390612345678", "${it-ring}", []string{"Europe/Rome"}},
-	{"ZA", "South Africa", "27", "00", `^0([1-9]\d{8})$`, "+27111234567", "${uk-ring}", []string{"Africa/Johannesburg"}},
+		[]string{"America/Mexico_City", "America/Cancun", "America/Hermosillo", "America/Tijuana"}, nil},
+	{"GB", "United Kingdom", "44", "00", `^0([1-9]\d{8,9})$`, "+442079460958", "${uk-ring}", []string{"Europe/London"}, nil},
+	{"IE", "Ireland", "353", "00", `^0([1-9]\d{6,9})$`, "+35312345678", "${uk-ring}", []string{"Europe/Dublin"}, nil},
+	{"FR", "France", "33", "00", `^0([1-9]\d{8})$`, "+33199001234", "${fr-ring}", []string{"Europe/Paris"}, nil},
+	{"DE", "Germany", "49", "00", `^0([1-9]\d{5,12})$`, "+493023125123", "${de-ring}", []string{"Europe/Berlin"}, nil},
+	{"NL", "Netherlands", "31", "00", `^0([1-9]\d{8})$`, "+31201234567", "%(1000,4000,425)", []string{"Europe/Amsterdam"}, nil},
+	{"BE", "Belgium", "32", "00", `^0([1-9]\d{7,8})$`, "+3221234567", "${be-ring}", []string{"Europe/Brussels"}, nil},
+	{"CH", "Switzerland", "41", "00", `^0([1-9]\d{8})$`, "+41441234567", "%(1000,4000,425)", []string{"Europe/Zurich"}, nil},
+	{"AT", "Austria", "43", "00", `^0([1-9]\d{3,12})$`, "+4311234567", "%(1000,5000,420)", []string{"Europe/Vienna"}, nil},
+	{"SE", "Sweden", "46", "00", `^0([1-9]\d{6,9})$`, "+46846500401", "%(1000,5000,425)", []string{"Europe/Stockholm"}, nil},
+	{"DK", "Denmark", "45", "00", `^([2-9]\d{7})$`, "+4532123456", "${dk-ring}", []string{"Europe/Copenhagen"}, nil},
+	{"NO", "Norway", "47", "00", `^([2-9]\d{7})$`, "+4721234567", "%(1000,4000,425)", []string{"Europe/Oslo"}, nil},
+	{"ES", "Spain", "34", "00", `^([6-9]\d{8})$`, "+34910123456", "%(1500,3000,425)", []string{"Europe/Madrid", "Atlantic/Canary"}, nil},
+	{"IT", "Italy", "39", "00", `^(0\d{5,10}|3\d{8,9})$`, "+390612345678", "${it-ring}", []string{"Europe/Rome"}, nil},
+	{"ZA", "South Africa", "27", "00", `^0([1-9]\d{8})$`, "+27111234567", "${uk-ring}", []string{"Africa/Johannesburg"}, nil},
 	{"AU", "Australia", "61", "0011", `^0([2-478]\d{8})$`, "+61255500100", "${au-ring}",
-		[]string{"Australia/Sydney", "Australia/Brisbane", "Australia/Adelaide", "Australia/Darwin", "Australia/Perth", "Australia/Hobart"}},
-	{"NZ", "New Zealand", "64", "00", `^0([2-9]\d{6,9})$`, "+6491234567", "${uk-ring}", []string{"Pacific/Auckland"}},
+		[]string{"Australia/Sydney", "Australia/Brisbane", "Australia/Adelaide", "Australia/Darwin", "Australia/Perth", "Australia/Hobart"}, nil},
+	{"NZ", "New Zealand", "64", "00", `^0([2-9]\d{6,9})$`, "+6491234567", "${uk-ring}", []string{"Pacific/Auckland"}, nil},
 }
 
 // NANP reports whether the country is in the North American numbering plan.
@@ -88,8 +92,8 @@ func (c Country) NANP() bool { return c.CallingCode == "1" }
 // ExampleDialled is Example as people there dial it.
 func (c Country) ExampleDialled() string {
 	n := strings.TrimPrefix(c.Example, "+"+c.CallingCode)
-	if zero := "0" + n; c.ToE164(zero) == c.Example {
-		return zero
+	if m := trunkOf.FindStringSubmatch(c.National); m != nil {
+		return m[1] + n
 	}
 	return n
 }
@@ -204,12 +208,13 @@ func KeepTenantCountries(db *gorm.DB) error {
 // CountryByCode returns the country with that code, or the default.
 func CountryByCode(code string) Country {
 	code = strings.ToUpper(strings.TrimSpace(code))
-	for _, c := range Countries {
+	all := KnownCountries()
+	for _, c := range all {
 		if c.Code == code {
 			return c
 		}
 	}
-	for _, c := range Countries {
+	for _, c := range all {
 		if c.Code == DefaultCountry {
 			return c
 		}
@@ -217,10 +222,10 @@ func CountryByCode(code string) Country {
 	return Countries[0]
 }
 
-// KnownCountry reports whether code is one of Countries.
+// KnownCountry reports whether code is one of KnownCountries.
 func KnownCountry(code string) bool {
 	code = strings.ToUpper(strings.TrimSpace(code))
-	for _, c := range Countries {
+	for _, c := range KnownCountries() {
 		if c.Code == code {
 			return true
 		}

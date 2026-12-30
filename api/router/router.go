@@ -1086,6 +1086,12 @@ func (r *Router) Init() {
 	providerBlocks.Put("/:id", r.Handler.SaveProviderBlock)
 	providerBlocks.Delete("/:id", r.Handler.DeleteProviderBlock)
 
+	countries := system.Group("/countries")
+	countries.Get("/", r.Handler.ListCountries)
+	countries.Post("/", r.Handler.SaveCountry)
+	countries.Put("/:code", r.Handler.SaveCountry)
+	countries.Delete("/:code", r.Handler.DeleteCountry)
+
 	// Gateways
 	emergencyRoutes := system.Group("/emergency-routes")
 	emergencyRoutes.Get("/", r.Handler.ListEmergencyRoutes)

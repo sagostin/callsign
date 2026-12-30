@@ -119,7 +119,8 @@ Layout: `LayoutShell.vue` — Same shell as admin but with system-level navigati
 | `/system/messaging` | `MessagingProviders.vue` | SMS/MMS provider management |
 | `/system/logs` | `SystemLogs.vue` | FreeSWITCH console & API logs |
 | `/system/security` | `SystemSecurity.vue` | Banned IP management |
-| `/system/settings` | `SystemSettings.vue` | Email server and templates, defaults for every tenant, single sign-on |
+| `/system/settings` | `SystemSettings.vue` | Email server and templates, defaults for every tenant, countries, single sign-on |
+| `/system/settings/countries/new`, `/system/settings/countries/:code` | `CountryForm.vue` | Add a country, or emergency numbers to a built-in one |
 | `/system/config-inspector` | `ConfigInspector.vue` | FreeSWITCH config file browser |
 
 ---

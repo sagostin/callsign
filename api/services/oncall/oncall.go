@@ -349,7 +349,7 @@ func PickRoute(db *gorm.DB, tenantID uint, number string) (models.OutboundPick, 
 		return pick, errors.New("on-call alerts can't call international or premium numbers")
 	case err != nil:
 		return pick, errors.New("no outbound route matches this number")
-	case pick.Emergency || models.IsEmergencyNumber(pick.Sent):
+	case pick.Emergency || pick.Country.IsEmergency(pick.Sent):
 		return pick, errors.New("emergency numbers are never called")
 	case !dialNumberRE.MatchString(pick.Sent):
 		return pick, errors.New("the route makes this number undiallable")

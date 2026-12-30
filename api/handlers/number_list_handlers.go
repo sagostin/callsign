@@ -139,7 +139,7 @@ func (h *Handler) ListNumberLists(c *fiber.Ctx) error {
 	if errors.Join(err, err2) != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't load the number lists"})
 	}
-	return c.JSON(fiber.Map{"data": views, "countries": models.Countries})
+	return c.JSON(fiber.Map{"data": views, "countries": models.KnownCountries()})
 }
 
 var headerNameRE = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)

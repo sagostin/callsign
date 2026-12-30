@@ -66,6 +66,8 @@ export const PAGES = [
   { area: 'System', group: 'Infrastructure', name: 'Config Inspector', path: '/system/config-inspector', look: true },
   { area: 'System', group: 'System', name: 'Audit Log', path: '/system/audit-log', look: true },
   { area: 'System', group: 'System', name: 'Global Settings', path: '/system/settings' },
+  { area: 'System', group: 'System', name: 'Countries', path: '/system/settings?section=countries' },
+  { area: 'System', group: 'System', name: 'Country form', path: '/system/settings/countries/new' },
   { area: 'System', group: 'System', name: 'Security', path: '/system/security' },
   { area: 'System', group: 'System', name: 'Backups', path: '/system/backups' },
   { area: 'Tenant', group: 'Account', name: 'My Account', path: '/t/:t/admin/account' },

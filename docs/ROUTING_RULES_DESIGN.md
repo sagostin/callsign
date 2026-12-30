@@ -35,13 +35,15 @@ Translation to international format makes one rule work for tenants in every cou
 - Call permissions and blocks are checked against the number left after removing digits. `9 011 44…` is an international call.
 - `911` is never read as `9` and then `11`. `9911` is a call to 911, with everything that brings (caller ID, location, alerts, no line limit).
 
+- The countries themselves are a list system admins can add to (Global Settings → Countries, `models/custom_country.go`): calling code, international prefix, what is dialled before national numbers, how long those are, and emergency numbers. `KnownCountries()` is the built-in list with the added ones.
+
 ## Emergency routes
 
 Calls to emergency numbers have their own routes (System Routing → Emergency, `models/emergency_routes.go`), so 911 doesn't depend on how the ordinary rules are set up.
 
 - A route is a list of trunks, tried in order, for everyone, a country, a tenant, or one of its locations. **The closest one to the caller is used.** The wider ones are its spares, then any carrier route that sends the number the same way. With none set, emergency calls take the carrier routes, as before.
 - Where a caller is comes from their extension (its location, else the tenant's default one), on the channel as `callsign_location`. It follows in-call transfers.
-- The number is sent as dialled. What is an emergency number is one list for every country (`EmergencyNumbers`). A number on it that isn't one in the tenant's country rings the tenant's own extension if there is one: 110 is the police in Germany and may be a desk in the US.
+- The number is sent as dialled. `EmergencyNumbers` are emergency numbers for every tenant. Those a system admin adds to a country (15, 17 and 18 in France, say) count only for its tenants, and can't be added while one of them uses the number (`Country.IsEmergency`). A number on the shared list that isn't one in the tenant's country rings the tenant's own extension if there is one: 110 is the police in Germany and may be a desk in the US.
 - Only the provider can set them. Tenants see, for each location, whether the numbers people dial in their country go anywhere; so does the setup checklist. The check is of routes and trunks that are on. It doesn't ask the carrier.
 - A trunk that an emergency route uses can't be deleted. A location's route goes with the location.
 - For an hour after an emergency call, call blocks and the line limit don't stop incoming calls: emergency services may be calling back.

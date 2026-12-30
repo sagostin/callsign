@@ -239,14 +239,16 @@ func callerForms(digits, end string, country Country) []callerForm {
 }
 
 // callerNational is how a carrier writes a whole national number, and the
-// digit it starts with that isn't part of the E.164 number.
+// digits it starts with that aren't part of the E.164 number.
 func callerNational(country Country) (national, trunk string) {
 	national = strings.TrimPrefix(country.National, "^")
 	switch {
 	case country.CallingCode == "1":
 		national = `\d{10}$`
-	case strings.HasPrefix(national, "0"):
-		trunk = "0"
+	default:
+		if m := trunkOf.FindStringSubmatch(national); m != nil {
+			trunk = m[1]
+		}
 	}
 	return national, trunk
 }

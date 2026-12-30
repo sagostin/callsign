@@ -305,7 +305,7 @@ type taken struct {
 // takes reports whether the rule matches a call.
 func (rule *RoutingRule) takes(country Country, number, dialled string, lists *listLookup) (t taken, ok bool) {
 	r := &rule.Route
-	emergency := IsEmergencyNumber(number)
+	emergency := country.IsEmergency(number)
 	if rule.Emergency != nil {
 		n := strings.TrimPrefix(number, "+")
 		return taken{asked: n, sent: n}, emergency
@@ -357,7 +357,7 @@ func (rule *RoutingRule) takes(country Country, number, dialled string, lists *l
 		return taken{}, false
 	}
 	// 911 isn't 9 for an outside line and then 11.
-	if emergency && r.MatchOn == MatchDialled && !IsEmergencyNumber(strings.TrimPrefix(asked, r.PrependDigits)) {
+	if emergency && r.MatchOn == MatchDialled && !country.IsEmergency(strings.TrimPrefix(asked, r.PrependDigits)) {
 		return taken{}, false
 	}
 	t.asked, t.sent = asked, sent
@@ -396,7 +396,7 @@ func PickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, 
 }
 
 func pickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, call RouteCall) (OutboundPick, error) {
-	pick := OutboundPick{Country: country, Emergency: IsEmergencyNumber(call.Number)}
+	pick := OutboundPick{Country: country, Emergency: country.IsEmergency(call.Number)}
 	pick.Number = country.ToE164(call.Number)
 	pick.Translated = pick.Number != call.Number
 	dialled := call.Dialled
@@ -425,7 +425,7 @@ func pickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, 
 	if rule == nil {
 		return pick, ErrNoRoute
 	}
-	if rule.Route.TenantID != nil && endsInEmergency(dialled) {
+	if rule.Route.TenantID != nil && endsInEmergency(country, dialled) {
 		// No rule of a tenant's stops 9911, where a later one makes it 911.
 		for i := range rules {
 			if &rules[i] == rule {
@@ -454,7 +454,7 @@ func pickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, 
 	}
 	if !pick.Emergency {
 		for _, n := range append(reached, asked) {
-			if IsEmergencyNumber(n) {
+			if country.IsEmergency(n) {
 				pick.Number = strings.TrimPrefix(n, "+")
 				return pick, errEmergencyInstead
 			}
@@ -524,8 +524,8 @@ func pickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, 
 
 // endsInEmergency reports whether a number could be an emergency one behind
 // a prefix.
-func endsInEmergency(number string) bool {
-	for _, n := range EmergencyNumbers {
+func endsInEmergency(country Country, number string) bool {
+	for _, n := range country.allEmergencyNumbers() {
 		if strings.HasSuffix(number, n) && number != n {
 			return true
 		}

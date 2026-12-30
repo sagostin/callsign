@@ -19,7 +19,8 @@ const (
 	TollNoInternational = "local,domestic,emergency"
 )
 
-// EmergencyNumbers are numbers no call restriction ever blocks.
+// EmergencyNumbers are numbers no call restriction ever blocks, for tenants
+// in every country. A country can have more (Country.IsEmergency).
 var EmergencyNumbers = []string{"911", "933", "112", "999", "000", "110", "119", "111"}
 
 // TollAllowFor turns the two switches profiles used to have into a

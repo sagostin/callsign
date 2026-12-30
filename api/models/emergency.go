@@ -11,7 +11,8 @@ import (
 // EmergencyTestNumber reads back the address on file. It isn't an emergency.
 const EmergencyTestNumber = "933"
 
-// IsEmergencyNumber reports whether n is one of the emergency numbers.
+// IsEmergencyNumber reports whether n is an emergency number everywhere.
+// Country.IsEmergency knows the country's own as well.
 func IsEmergencyNumber(n string) bool {
 	return slices.Contains(EmergencyNumbers, strings.TrimPrefix(n, "+"))
 }
@@ -20,7 +21,7 @@ func IsEmergencyNumber(n string) bool {
 // services: n is an emergency number and none of the tenant's own (an
 // extension 110).
 func ReachesEmergency(db *gorm.DB, tenantID uint, n string) bool {
-	return IsEmergencyNumber(n) && DialTargetLabel(db, tenantID, n) == ""
+	return tenantEmergency(db, tenantID, n) && DialTargetLabel(db, tenantID, n) == ""
 }
 
 // EmergencyAlerts is who a tenant tells when someone dials an emergency

@@ -295,6 +295,7 @@ A tenant's own. The same paths under `/api/system` (system admin) are for what e
 | GET | `/api/tenant/emergency-routing` | Whether emergency numbers can be called from each location |
 | GET/POST/PUT/DELETE | `/api/system/call-blocks[/:id]` | Numbers blocked for every tenant (system admins) |
 | POST | `/api/system/call-blocks/import` | Block a list of numbers for every tenant; returns the ones it skipped and why |
+| GET/POST/PUT/DELETE | `/api/system/countries[/:code]` | Countries tenants can be in. Built-in ones take only `emergency_numbers`, added to their own; an added one can't be deleted while in use (system admins) |
 | GET/POST/PUT/DELETE | `/api/system/emergency-routes[/:id]` | Trunks for emergency calls: everyone, a country, a tenant or a location (system admins) |
 | GET | `/api/system/emergency-routes/check` | Where each tenant's emergency calls would go (system admins) |
 

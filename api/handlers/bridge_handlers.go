@@ -58,6 +58,9 @@ func (h *Handler) CreateBridge(c *fiber.Ctx) error {
 	if err := bridge.Clean(); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": sentence(err)})
 	}
+	if models.TenantCountry(h.DB, tenantID).IsEmergency(bridge.Extension) {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": bridge.Extension + " is an emergency number"})
+	}
 	if resp, blocked := rejectNumberConflict(c, h.DB, tenantID, models.LiteralCandidate(models.NumberKindBridge, 0, bridge.Extension)); blocked {
 		return resp
 	}
@@ -100,6 +103,9 @@ func (h *Handler) UpdateBridge(c *fiber.Ctx) error {
 	in.apply(&bridge)
 	if err := bridge.Clean(); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": sentence(err)})
+	}
+	if models.TenantCountry(h.DB, *bridge.TenantID).IsEmergency(bridge.Extension) {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": bridge.Extension + " is an emergency number"})
 	}
 	if resp, blocked := h.rejectChangedNumbers(c, *bridge.TenantID, models.NumberKindBridge, bridge.ID,
 		[]string{before.Extension}, []string{bridge.Extension}, before.Enabled, bridge.Enabled); blocked {

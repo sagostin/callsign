@@ -119,7 +119,7 @@ var (
 	sendFormRE   = regexp.MustCompile(`^\+?\d*X{7,}$`)
 	listPunct    = strings.NewReplacer(" ", "", "-", "", "(", "", ")", "", ".", "", "\u00a0", "")
 	// nationalLead is what a country's numbers start with at home.
-	nationalLead = regexp.MustCompile(`^\^(\d?)(\??)`)
+	nationalLead = regexp.MustCompile(`^\^(\d*)(\??)`)
 )
 
 // ParseListNumber reads a number or the start of some: "+1236338",

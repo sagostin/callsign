@@ -53,7 +53,7 @@ func (h *Handler) ListEmergencyRoutes(c *fiber.Ctx) error {
 		id := l.TenantID
 		locList = append(locList, named{l.ID, l.Name, &id, true})
 	}
-	return c.JSON(fiber.Map{"data": routes, "trunks": trunkList, "tenants": tenantList, "locations": locList, "countries": models.Countries})
+	return c.JSON(fiber.Map{"data": routes, "trunks": trunkList, "tenants": tenantList, "locations": locList, "countries": models.KnownCountries()})
 }
 
 // CheckEmergencyRoutes: GET /api/system/emergency-routes/check. Where each

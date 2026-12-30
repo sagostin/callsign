@@ -59,7 +59,7 @@ func TryRoute(db *gorm.DB, tenantID uint, call RouteCall) (RouteTrial, error) {
 	}
 	all = WithoutEmergencyFor(db, tenantID, country, all, number)
 	// What the tenant's dialplan has before the rules.
-	if !IsEmergencyNumber(number) {
+	if !country.IsEmergency(number) {
 		if t.Reason = featureCodeLabel(db, tenantID, number); t.Reason == "" {
 			t.Reason = DialTargetLabel(db, tenantID, number)
 		}
