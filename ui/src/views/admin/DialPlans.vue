@@ -16,7 +16,7 @@
         <span class="name">{{ row.dialplan_name || '(no name)' }}</span>
         <span v-if="row.description" class="sub">{{ row.description }}</span>
         <span v-if="row.dialplan_context === 'public' && row.dialplan_xml" class="sub">For calls from outside, to numbers that aren't in your list</span>
-        <span v-else-if="row.dialplan_context === 'public'" class="sub warn">Calls don't use this old inbound route. Set where the number goes under <router-link to="/admin/routing">DIDs &amp; Routing</router-link>, then delete it.</span>
+        <span v-else-if="row.dialplan_context === 'public'" class="sub warn">Calls don't use this old inbound route. Set where the number goes under <router-link to="/admin/routing">Numbers</router-link>, then delete it.</span>
         <span v-else-if="row.dialplan_context === 'default'" class="sub warn">Calls don't use this one. To use it, open it and save it.</span>
         <span v-else-if="!row.dialplan_xml && !row.details?.length" class="sub warn">Does nothing yet: it has no pattern or actions.</span>
       </template>

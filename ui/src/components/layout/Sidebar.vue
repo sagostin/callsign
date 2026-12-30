@@ -29,364 +29,44 @@
     
     <!-- Navigation Menu -->
     <nav class="nav-menu" aria-label="Main navigation">
-      
-      <!-- TENANT ADMIN MENU -->
-      <template v-if="mode === 'admin'">
-        <div class="nav-section">
-          <div class="nav-header" v-if="!isCollapsed">Overview</div>
-          <router-link to="/admin" class="nav-item" data-root :title="isCollapsed ? 'Dashboard' : ''">
-            <LayoutDashboard class="nav-icon" />
-            <span class="nav-label">Dashboard</span>
-          </router-link>
-          <router-link to="/admin/cdr" class="nav-item" :title="isCollapsed ? 'Call History' : ''">
-            <PhoneCallIcon class="nav-icon" />
-            <span class="nav-label">Call History</span>
-          </router-link>
-          <router-link to="/admin/reports" class="nav-item" :title="isCollapsed ? 'Reports' : ''">
-            <BarChart3 class="nav-icon" />
-            <span class="nav-label">Reports</span>
-          </router-link>
-          <router-link to="/admin/operator-panel" class="nav-item" :title="isCollapsed ? 'Operator Panel' : ''">
-            <Activity class="nav-icon" />
-            <span class="nav-label">Operator Panel</span>
+      <div v-for="(group, i) in groups" :key="group.title" class="nav-section">
+        <template v-if="!isCollapsed">
+          <button v-if="group.folds" type="button" class="nav-header fold" :aria-expanded="isOpen(group)" :aria-controls="`nav-group-${i}`" @click="toggle(group)">
+            {{ group.title }}
+            <ChevronRightIcon class="fold-icon" aria-hidden="true" />
+          </button>
+          <div v-else class="nav-header">{{ group.title }}</div>
+        </template>
+        <!-- Folded entries stay in the page: "Go to page" reads them from here -->
+        <div v-show="isCollapsed || isOpen(group)" :id="`nav-group-${i}`">
+          <router-link v-for="item in group.items" :key="item.to" :to="item.to" class="nav-item"
+            :class="{ 'sub-item': item.sub, 'is-current': item === current }" :title="isCollapsed ? item.label : ''" :data-also="item.also">
+            <component :is="item.icon" class="nav-icon" />
+            <span class="nav-label">{{ item.label }}</span>
           </router-link>
         </div>
+      </div>
 
-        <div class="nav-section">
-          <div class="nav-header" v-if="!isCollapsed">Extensions & Devices</div>
-          <router-link to="/admin/extensions" class="nav-item" :title="isCollapsed ? 'Extensions' : ''">
-            <Phone class="nav-icon" />
-            <span class="nav-label">Extensions</span>
-          </router-link>
-          <router-link to="/admin/devices" class="nav-item" :title="isCollapsed ? 'Devices' : ''">
-            <MonitorSmartphone class="nav-icon" />
-            <span class="nav-label">Devices</span>
-          </router-link>
-          <router-link to="/admin/device-profiles" class="nav-item sub-item" :title="isCollapsed ? 'Device Profiles' : ''">
-            <LayersIcon class="nav-icon" />
-            <span class="nav-label">Device Profiles</span>
-          </router-link>
-          <router-link to="/admin/devices/templates" class="nav-item sub-item" :title="isCollapsed ? 'Templates' : ''">
-            <FileCodeIcon class="nav-icon" />
-            <span class="nav-label">Device Templates</span>
-          </router-link>
-          <router-link to="/admin/provisioning" class="nav-item sub-item" :title="isCollapsed ? 'Provisioning' : ''">
-            <SettingsIcon class="nav-icon" />
-            <span class="nav-label">Provisioning</span>
-          </router-link>
-          <router-link to="/admin/extension-profiles" class="nav-item sub-item" :title="isCollapsed ? 'Extension Profiles' : ''">
-            <UsersIcon class="nav-icon" />
-            <span class="nav-label">Extension Profiles</span>
-          </router-link>
-          <router-link to="/admin/classes-of-service" class="nav-item sub-item" :title="isCollapsed ? 'Classes of Service' : ''">
-            <PhoneOutgoingIcon class="nav-icon" />
-            <span class="nav-label">Classes of Service</span>
-          </router-link>
-        </div>
-
-        <div class="nav-section">
-          <div class="nav-header" v-if="!isCollapsed">Call Routing</div>
-          <router-link to="/admin/routing" class="nav-item" :title="isCollapsed ? 'DIDs & Routing' : ''">
-            <GitMerge class="nav-icon" />
-            <span class="nav-label">DIDs & Routing</span>
-          </router-link>
-          <router-link to="/admin/routing/viewer" class="nav-item sub-item" :title="isCollapsed ? 'Dial Plan Viewer' : ''">
-            <SearchIcon class="nav-icon" />
-            <span class="nav-label">Dial Plan Viewer</span>
-          </router-link>
-          <router-link to="/admin/routing-rules" class="nav-item sub-item" :title="isCollapsed ? 'Routing Rules' : ''">
-            <SplitIcon class="nav-icon" />
-            <span class="nav-label">Routing Rules</span>
-          </router-link>
-          <router-link to="/admin/own-trunks" class="nav-item sub-item" :title="isCollapsed ? 'Own Trunks' : ''">
-            <SplitIcon class="nav-icon" />
-            <span class="nav-label">Own Trunks</span>
-          </router-link>
-          <router-link to="/admin/number-lists" class="nav-item sub-item" :title="isCollapsed ? 'Number Lists' : ''">
-            <SplitIcon class="nav-icon" />
-            <span class="nav-label">Number Lists</span>
-          </router-link>
-          <router-link to="/admin/account-codes" class="nav-item sub-item" :title="isCollapsed ? 'Account Codes' : ''">
-            <SplitIcon class="nav-icon" />
-            <span class="nav-label">Account Codes</span>
-          </router-link>
-          <router-link to="/admin/dial-plans" class="nav-item sub-item" :title="isCollapsed ? 'Dial Plans' : ''">
-            <FileCodeIcon class="nav-icon" />
-            <span class="nav-label">Dial Plans</span>
-          </router-link>
-          <router-link to="/admin/time-conditions" class="nav-item" :title="isCollapsed ? 'Time Conditions' : ''">
-            <ClockIcon class="nav-icon" />
-            <span class="nav-label">Time Conditions</span>
-          </router-link>
-          <router-link to="/admin/call-block" class="nav-item" :title="isCollapsed ? 'Call Block' : ''">
-            <Shield class="nav-icon" />
-            <span class="nav-label">Call Block</span>
-          </router-link>
-          <router-link to="/admin/feature-codes" class="nav-item" :title="isCollapsed ? 'Feature Codes' : ''">
-            <Hash class="nav-icon" />
-            <span class="nav-label">Feature Codes</span>
-          </router-link>
-        </div>
-
-        <div class="nav-section">
-          <div class="nav-header" v-if="!isCollapsed">Call Handling</div>
-          <router-link to="/admin/call-flows" class="nav-item" :title="isCollapsed ? 'Call Flows' : ''">
-            <GitMerge class="nav-icon" />
-            <span class="nav-label">Call Flows</span>
-          </router-link>
-          <router-link to="/admin/ivr" class="nav-item" :title="isCollapsed ? 'IVR Menus' : ''">
-            <MenuIcon class="nav-icon" />
-            <span class="nav-label">IVR Menus</span>
-          </router-link>
-          <router-link to="/admin/ring-groups" class="nav-item" :title="isCollapsed ? 'Ring Groups' : ''">
-            <PhoneCallIcon class="nav-icon" />
-            <span class="nav-label">Ring Groups</span>
-          </router-link>
-          <router-link v-if="isModuleEnabled('call_center')" to="/admin/queues" class="nav-item" :title="isCollapsed ? 'Queues' : ''">
-            <GalleryVerticalEnd class="nav-icon" />
-            <span class="nav-label">Queues</span>
-          </router-link>
-          <router-link v-if="isModuleEnabled('call_center')" to="/admin/queues/wallboard" class="nav-item sub-item" :title="isCollapsed ? 'Wallboard' : ''">
-            <Activity class="nav-icon" />
-            <span class="nav-label">Wallboard</span>
-          </router-link>
-          <router-link to="/admin/speed-dials" class="nav-item" :title="isCollapsed ? 'Speed Dials' : ''">
-            <ZapIcon class="nav-icon" />
-            <span class="nav-label">Speed Dials</span>
-          </router-link>
-          <router-link to="/admin/paging" class="nav-item" :title="isCollapsed ? 'Paging' : ''">
-            <VolumeIcon class="nav-icon" />
-            <span class="nav-label">Paging</span>
-          </router-link>
-        </div>
-
-        <div class="nav-section">
-          <div class="nav-header" v-if="!isCollapsed">Communications</div>
-          <router-link v-if="isModuleEnabled('conference')" to="/admin/conferences" class="nav-item" :title="isCollapsed ? 'Conferences' : ''">
-            <UsersIcon class="nav-icon" />
-            <span class="nav-label">Conferences</span>
-          </router-link>
-          <router-link to="/admin/chat" class="nav-item" :title="isCollapsed ? 'Chat' : ''">
-            <MessageCircleIcon class="nav-icon" />
-            <span class="nav-label">Chat</span>
-          </router-link>
-          <router-link v-if="isModuleEnabled('texting')" to="/admin/messaging-numbers" class="nav-item" :title="isCollapsed ? 'Messaging Numbers' : ''">
-            <SmartphoneIcon class="nav-icon" />
-            <span class="nav-label">Messaging Numbers</span>
-          </router-link>
-          <router-link v-if="isModuleEnabled('voicemail')" to="/admin/voicemail-manager" class="nav-item" :title="isCollapsed ? 'Voicemail' : ''">
-            <Voicemail class="nav-icon" />
-            <span class="nav-label">Voicemail</span>
-          </router-link>
-          <router-link v-if="isModuleEnabled('fax')" to="/admin/fax" class="nav-item" :title="isCollapsed ? 'Fax' : ''">
-            <PrinterIcon class="nav-icon" />
-            <span class="nav-label">Fax Server</span>
-          </router-link>
-          <router-link v-if="isModuleEnabled('texting')" to="/admin/messaging" class="nav-item" :title="isCollapsed ? 'Messaging' : ''">
-            <MessageSquare class="nav-icon" />
-            <span class="nav-label">Messaging</span>
-          </router-link>
-          <router-link v-if="isModuleEnabled('call_broadcast')" to="/admin/call-broadcast" class="nav-item" :title="isCollapsed ? 'Call Broadcast' : ''">
-            <VolumeIcon class="nav-icon" />
-            <span class="nav-label">Call Broadcast</span>
-          </router-link>
-        </div>
-
-        <div class="nav-section">
-          <div class="nav-header" v-if="!isCollapsed">Media & Recordings</div>
-          <router-link v-if="isModuleEnabled('recording')" to="/admin/call-recordings" class="nav-item" :title="isCollapsed ? 'Call Recordings' : ''">
-            <PlayCircle class="nav-icon" />
-            <span class="nav-label">Call Recordings</span>
-          </router-link>
-          <router-link to="/admin/audio-library" class="nav-item" :title="isCollapsed ? 'Audio Library' : ''">
-            <Mic class="nav-icon" />
-            <span class="nav-label">Audio Library</span>
-          </router-link>
-          <router-link to="/admin/music-on-hold" class="nav-item" :title="isCollapsed ? 'Music on Hold' : ''">
-            <Music class="nav-icon" />
-            <span class="nav-label">Music on Hold</span>
-          </router-link>
-          <router-link to="/admin/ai-greetings" class="nav-item" :title="isCollapsed ? 'AI Greetings' : ''">
-            <Sparkles class="nav-icon" />
-            <span class="nav-label">AI Greetings</span>
-          </router-link>
-        </div>
-
-        <div class="nav-section">
-          <div class="nav-header" v-if="!isCollapsed">Connectivity</div>
-          <router-link to="/admin/bridges" class="nav-item" :title="isCollapsed ? 'Bridges' : ''">
-            <NetworkIcon class="nav-icon" />
-            <span class="nav-label">Bridges</span>
-          </router-link>
-          <router-link to="/admin/locations" class="nav-item" :title="isCollapsed ? 'Locations' : ''">
-            <MapPinIcon class="nav-icon" />
-            <span class="nav-label">Locations</span>
-          </router-link>
-        </div>
-
-        <div class="nav-section">
-          <div class="nav-header" v-if="!isCollapsed">Settings</div>
-          <router-link to="/admin/settings" class="nav-item" :title="isCollapsed ? 'Tenant Settings' : ''">
-            <Settings class="nav-icon" />
-            <span class="nav-label">Tenant Settings</span>
-          </router-link>
-          <router-link to="/admin/wake-up-calls" class="nav-item" :title="isCollapsed ? 'Scheduled Calls' : ''">
-            <AlarmClock class="nav-icon" />
-            <span class="nav-label">Scheduled Calls</span>
-          </router-link>
-          <router-link to="/admin/audit-log" class="nav-item" :title="isCollapsed ? 'Audit Log' : ''">
-            <ClipboardList class="nav-icon" />
-            <span class="nav-label">Audit Log</span>
-          </router-link>
-        </div>
-
-        <div class="nav-spacer"></div>
-        <div class="nav-section bottom">
-          <router-link to="/" class="nav-item portal-link" v-if="!auth.permissions.isSystemAdmin()" :title="isCollapsed ? 'User Portal' : ''">
-            <ArrowLeftIcon class="nav-icon" />
-            <span class="nav-label">User Portal</span>
-          </router-link>
-        </div>
-      </template>
-
-      <!-- SYSTEM ADMIN MENU -->
-      <template v-else-if="mode === 'system'">
-        <div class="nav-section">
-          <div class="nav-header" v-if="!isCollapsed">Overview</div>
-          <router-link to="/system" class="nav-item" data-root :title="isCollapsed ? 'Dashboard' : ''">
-            <LayoutDashboard class="nav-icon" />
-            <span class="nav-label">Dashboard</span>
-          </router-link>
-          <router-link to="/system/logs" class="nav-item" :title="isCollapsed ? 'System Logs' : ''">
-            <TerminalIcon class="nav-icon" />
-            <span class="nav-label">System Logs</span>
-          </router-link>
-        </div>
-
-        <div class="nav-section">
-          <div class="nav-header" v-if="!isCollapsed">Tenants</div>
-          <router-link to="/system/tenants" class="nav-item" :title="isCollapsed ? 'Tenants' : ''">
-            <Building class="nav-icon" />
-            <span class="nav-label">Tenants</span>
-          </router-link>
-          <router-link to="/system/profiles" class="nav-item" :title="isCollapsed ? 'Tenant Profiles' : ''">
-            <LayersIcon class="nav-icon" />
-            <span class="nav-label">Tenant Profiles</span>
-          </router-link>
-        </div>
-
-        <div class="nav-section">
-          <div class="nav-header" v-if="!isCollapsed">Media</div>
-          <router-link to="/system/sounds" class="nav-item" :title="isCollapsed ? 'Sounds' : ''">
-            <VolumeIcon class="nav-icon" />
-            <span class="nav-label">Sounds</span>
-          </router-link>
-        </div>
-
-        <div class="nav-section">
-          <div class="nav-header" v-if="!isCollapsed">Devices</div>
-          <router-link to="/system/provisioning-templates" class="nav-item" :title="isCollapsed ? 'Templates' : ''">
-            <FileCodeIcon class="nav-icon" />
-            <span class="nav-label">Device Templates</span>
-          </router-link>
-          <router-link to="/system/firmware" class="nav-item" :title="isCollapsed ? 'Firmware' : ''">
-            <DownloadIcon class="nav-icon" />
-            <span class="nav-label">Firmware Updates</span>
-          </router-link>
-        </div>
-
-        <div class="nav-section">
-          <div class="nav-header" v-if="!isCollapsed">Infrastructure</div>
-          <router-link to="/system/infrastructure" class="nav-item" :title="isCollapsed ? 'Servers' : ''">
-            <Server class="nav-icon" />
-            <span class="nav-label">Servers</span>
-          </router-link>
-          <router-link to="/system/sip-profiles" class="nav-item" :title="isCollapsed ? 'SIP Profiles' : ''">
-            <NetworkIcon class="nav-icon" />
-            <span class="nav-label">SIP Profiles</span>
-          </router-link>
-          <router-link to="/system/acls" class="nav-item" :title="isCollapsed ? 'Access Control' : ''">
-            <Shield class="nav-icon" />
-            <span class="nav-label">Access Control</span>
-          </router-link>
-          <router-link to="/system/trunks" class="nav-item" :title="isCollapsed ? 'Trunks' : ''">
-            <GlobeIcon class="nav-icon" />
-            <span class="nav-label">Trunks</span>
-          </router-link>
-          <router-link to="/system/routing" class="nav-item" :title="isCollapsed ? 'System Routing' : ''">
-            <GitMerge class="nav-icon" />
-            <span class="nav-label">System Routing</span>
-          </router-link>
-          <router-link to="/system/call-blocks" class="nav-item" :title="isCollapsed ? 'Block List' : ''">
-            <ShieldIcon class="nav-icon" />
-            <span class="nav-label">Block List</span>
-          </router-link>
-          <router-link to="/system/global-dial-plans" class="nav-item" :title="isCollapsed ? 'Global Dial Plans' : ''">
-            <GlobeIcon class="nav-icon" />
-            <span class="nav-label">Global Dial Plans</span>
-          </router-link>
-          <router-link to="/system/messaging" class="nav-item" :title="isCollapsed ? 'Messaging' : ''">
-            <MessageSquare class="nav-icon" />
-            <span class="nav-label">Messaging</span>
-          </router-link>
-          <router-link to="/system/ai" class="nav-item" :title="isCollapsed ? 'AI Providers' : ''">
-            <AudioLinesIcon class="nav-icon" />
-            <span class="nav-label">AI Providers</span>
-          </router-link>
-          <router-link to="/system/config-inspector" class="nav-item" :title="isCollapsed ? 'Config Inspector' : ''">
-            <ContainerIcon class="nav-icon" />
-            <span class="nav-label">Config Inspector</span>
-          </router-link>
-        </div>
-
-        <div class="nav-section">
-          <div class="nav-header" v-if="!isCollapsed">System</div>
-          <router-link to="/system/audit-log" class="nav-item" :title="isCollapsed ? 'Audit Log' : ''">
-            <Shield class="nav-icon" />
-            <span class="nav-label">Audit Log</span>
-          </router-link>
-          <router-link to="/system/settings" class="nav-item" :title="isCollapsed ? 'Global Settings' : ''">
-            <Settings class="nav-icon" />
-            <span class="nav-label">Global Settings</span>
-          </router-link>
-          <router-link to="/system/security" class="nav-item" :title="isCollapsed ? 'Security' : ''">
-            <ShieldIcon class="nav-icon" />
-            <span class="nav-label">Security</span>
-          </router-link>
-          <router-link to="/system/backups" class="nav-item" :title="isCollapsed ? 'Backups' : ''">
-            <ArchiveIcon class="nav-icon" />
-            <span class="nav-label">Backups</span>
-          </router-link>
-        </div>
-
-        <div class="nav-spacer"></div>
-      </template>
-
+      <div class="nav-spacer"></div>
+      <div v-if="mode === 'admin' && !auth.permissions.isSystemAdmin()" class="nav-section bottom">
+        <router-link to="/" class="nav-item portal-link" :title="isCollapsed ? 'User Portal' : ''">
+          <ArrowLeftIcon class="nav-icon" />
+          <span class="nav-label">User Portal</span>
+        </router-link>
+      </div>
     </nav>
   </aside>
 </template>
 
 <script setup>
-import { computed, watch, nextTick, onMounted } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { isTenantAdminPath, isSystemPath, tenantFromPath } from '../../services/tenantContext'
 import { useModules } from '../../services/modules'
 import { useRoute } from 'vue-router'
 import { useAuth } from '../../services/auth'
-import { 
-  LayoutDashboard, Phone, GitMerge, Hash, MonitorSmartphone, 
-  Users, 
-  Users as UsersIcon, MessageSquare, AudioLines as AudioLinesIcon, BarChart3, Settings, Server, Shield, Voicemail, Printer as PrinterIcon,
-  Clock as ClockIcon, Music, Mic, GalleryVerticalEnd, Building, PlayCircle,
-  ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon,
-  ArrowLeft as ArrowLeftIcon,
-  Menu as MenuIcon, Network as NetworkIcon, ServerCog as ServerCogIcon,
-  Terminal as TerminalIcon, Layers as LayersIcon, FileCode as FileCodeIcon,
-  Globe as GlobeIcon, Zap as ZapIcon, PhoneCall as PhoneCallIcon,
-  Download as DownloadIcon, Volume2 as VolumeIcon, FileAudio as FileAudioIcon,
-  Shield as ShieldIcon, Settings as SettingsIcon, Search as SearchIcon, Container as ContainerIcon,
-  AlarmClock, Sparkles, Activity, ClipboardList,
-  MessageCircle as MessageCircleIcon, MapPin as MapPinIcon, Smartphone as SmartphoneIcon,
-  PhoneOutgoing as PhoneOutgoingIcon, Archive as ArchiveIcon, Split as SplitIcon
+import { SYSTEM_MENU, TENANT_MENU } from './menus'
+import {
+  LayoutDashboard, Phone, ArrowLeft as ArrowLeftIcon, ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon, ServerCog as ServerCogIcon
 } from 'lucide-vue-next'
 
 const props = defineProps({
@@ -410,25 +90,6 @@ watch(() => tenantFromPath(route.path), () => {
   if (!isSystemPath(route.path)) loadModules()
 }, { immediate: true })
 
-// The routes are flat children of /admin and /system, so the router never marks
-// the Extensions link active on /admin/extensions/12. When no link matches the
-// page exactly, mark the link whose path is the longest prefix of it, so a record
-// page shows the list it belongs to.
-function markCurrentSection() {
-  const links = [...document.querySelectorAll('.sidebar a.nav-item')]
-  links.forEach(a => a.classList.remove('is-section-current'))
-  if (links.some(a => a.classList.contains('router-link-exact-active'))) return
-  let best = null
-  for (const a of links) {
-    const href = a.getAttribute('href')
-    if (!href || a.hasAttribute('data-root') || href === '/') continue
-    if (route.path.startsWith(href + '/') && (!best || href.length > best.getAttribute('href').length)) best = a
-  }
-  best?.classList.add('is-section-current')
-}
-watch(() => route.path, () => nextTick(markCurrentSection))
-watch(isCollapsed, () => nextTick(markCurrentSection))
-onMounted(markCurrentSection)
 const isMobile = computed(() => window.innerWidth <= 768)
 
 const mode = computed(() => {
@@ -436,6 +97,42 @@ const mode = computed(() => {
   if (isTenantAdminPath(route.path)) return 'admin'
   return 'user'
 })
+
+const groups = computed(() => {
+  if (mode.value === 'system') return SYSTEM_MENU
+  if (mode.value !== 'admin') return []
+  return TENANT_MENU
+    .map((g) => ({ ...g, items: g.items.filter((i) => !i.module || isModuleEnabled(i.module)) }))
+    .filter((g) => g.items.length)
+})
+
+// The entry of the page you are on. A record's page, such as
+// /admin/extensions/12, belongs to the entry with the longest path before it.
+const current = computed(() => {
+  const path = route.path.replace(/^\/t\/\d+/, '').replace(/(.)\/$/, '$1')
+  const isRoot = (i) => i.to === '/admin' || i.to === '/system'
+  return groups.value.flatMap((g) => g.items)
+    .filter((i) => path === i.to || (!isRoot(i) && path.startsWith(i.to + '/')))
+    .sort((a, b) => b.to.length - a.to.length)[0]
+})
+
+// Which groups are open is kept in this browser. The group of the page you
+// are on is open too, until you fold it or leave.
+const STORE = 'menuGroups'
+const saved = () => {
+  try { return JSON.parse(localStorage.getItem(STORE)) || {} } catch { return {} }
+}
+const choices = ref(saved())
+const foldedHere = ref('')
+const holdsCurrent = (g) => g.items.includes(current.value)
+const isOpen = (g) => !g.folds || (choices.value[g.title] ?? !!g.open) || (holdsCurrent(g) && foldedHere.value !== g.title)
+function toggle(g) {
+  const open = !isOpen(g)
+  if (holdsCurrent(g)) foldedHere.value = open ? '' : g.title
+  choices.value = { ...choices.value, [g.title]: open }
+  localStorage.setItem(STORE, JSON.stringify(choices.value))
+}
+watch(() => route.path, () => { foldedHere.value = '' })
 
 const modeLabel = computed(() => {
   if (mode.value === 'system') return 'System Admin'
@@ -628,6 +325,29 @@ const modeIcon = computed(() => {
   text-transform: uppercase;
 }
 
+.nav-header.fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 36px;
+  padding: var(--spacing-1-5) var(--spacing-3);
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nav-header.fold:hover { background: var(--bg-hover); color: var(--text-primary); }
+.nav-header.fold:focus-visible, .nav-item:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+.fold-icon { width: 14px; height: 14px; flex-shrink: 0; transition: transform var(--transition-fast); }
+.nav-header.fold[aria-expanded="true"] .fold-icon { transform: rotate(90deg); }
+
+/* As icons only, groups are told apart by a line */
+.sidebar.collapsed .nav-item.sub-item { padding-left: var(--spacing-3); }
+.sidebar.collapsed .nav-section + .nav-section { padding-top: var(--spacing-1); border-top: 1px solid var(--border-color); }
+
 .nav-item {
   display: flex;
   align-items: center;
@@ -648,10 +368,8 @@ const modeIcon = computed(() => {
   color: var(--text-primary);
 }
 
-/* Highlight the page you are on, or on a record page the list it belongs to
-   (see markCurrentSection). The scope dashboard is never highlighted as a parent. */
-.nav-item.router-link-exact-active,
-.nav-item.is-section-current {
+/* The page you are on, or on a record's page the list it belongs to */
+.nav-item.is-current {
   background-color: var(--primary-subtle);
   color: var(--primary-color);
   font-weight: var(--font-semibold);

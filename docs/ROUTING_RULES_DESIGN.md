@@ -49,7 +49,7 @@ Calls to emergency numbers have their own routes (System Routing → Emergency, 
 
 ## Dial Plan Viewer
 
-Call Routing → Dial Plan Viewer (`handlers/freeswitch/plan_view.go`) shows every step of a tenant's generated dial plan in order, what each does and where to edit it. With a number it marks the way a call goes, from an extension or from outside, now or at another time.
+Outbound Calls → Dial Plan Viewer (`handlers/freeswitch/plan_view.go`) shows every step of a tenant's generated dial plan in order, what each does and where to edit it. With a number it marks the way a call goes, from an extension or from outside, now or at another time.
 
 - **It reads the generated XML back**, the same parts the switch is sent (`dialplanParts`), so it can't drift from what calls get. `services/planwalk` follows the switch's rules: a step that only partly matches still runs what it had collected, and what a step sets isn't seen by later conditions unless it's inline.
 - A phone's call starts with the variables the directory gives that extension. Routing rules are picked by the same code as a real call.

@@ -383,7 +383,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
 **Nav hygiene:**
 - Orphaned views: FeatureCodeForm, SpeedDialForm, admin `Users` (so tenant admins have no Users page), 8 System* views, ConferenceProfiles and Phrases.
 - ✔ Fixed 2026-12-28: Sidebar.vue held a dead user menu with fake badges "3"/"5". It is gone; the portal menu now shows the real unread texts and voicemails.
-- Confusing names: Call Flows / Time Conditions / Schedules; Messaging / Messaging Numbers / Chat; Bridges / Trunks; "DIDs & Routing" also holds outbound routes.
+- Confusing names: Call Flows / Time Conditions / Schedules; Messaging / Messaging Numbers / Chat; Bridges / Trunks. ✔ "DIDs & Routing" is now Numbers and holds only those.
 
 ### 6.2 Improvements, ranked
 

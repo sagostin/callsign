@@ -310,7 +310,7 @@ function buildPageIndex() {
     if (!path || !label || seen.has(path)) return
     seen.add(path)
     const group = a.closest('.nav-section')?.querySelector('.nav-header')?.textContent?.trim() || ''
-    pages.push({ key: `page:${path}`, label, group, path })
+    pages.push({ key: `page:${path}`, label, group, path, also: a.dataset.also || '' })
   })
   return pages
 }
@@ -327,7 +327,7 @@ const searchResults = computed(() => {
   const scored = []
   for (const c of candidates) {
     const label = c.label.toLowerCase()
-    const hay = `${label} ${c.group.toLowerCase()}`
+    const hay = `${label} ${c.group.toLowerCase()} ${c.also || ''}`
     let score = -1
     if (label.startsWith(q)) score = 0
     else if (label.split(/[\s&-]+/).some(w => w.startsWith(q))) score = 1
