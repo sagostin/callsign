@@ -172,9 +172,9 @@ func (h *Handler) TestEmailTemplate(c *fiber.Ctx) error {
 		}
 	}
 	if !mailer.IsEnabled() {
-		msg := "No email server is set up for this tenant (SMTP / Email)"
+		msg := "No email server is set up for this tenant (Tenant Settings → Email server)"
 		if owner == models.SystemEmailTenantID {
-			msg = "The global SMTP server isn't set up"
+			msg = "No email server is set up (Global Settings → Email server)"
 		}
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}

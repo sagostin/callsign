@@ -1026,6 +1026,11 @@ func (r *Router) Init() {
 	sysEmail.Delete("/:kind", r.Handler.ResetEmailTemplate)
 	sysEmail.Post("/:kind/test", r.Handler.TestEmailTemplate)
 
+	// The email server for system mail
+	system.Get("/email", r.Handler.GetSystemEmail)
+	system.Put("/email", r.Handler.UpdateSystemEmail)
+	system.Post("/email/test", r.Handler.TestSystemEmail)
+
 	// System backups
 	system.Get("/backups", r.Handler.ListBackups)
 	system.Post("/backups", r.Handler.RunBackup)
@@ -1158,8 +1163,6 @@ func (r *Router) Init() {
 
 	// System settings
 	settings := system.Group("/settings")
-	settings.Get("/", r.Handler.GetSystemSettings)
-	settings.Put("/", r.Handler.UpdateSystemSettings)
 	// Inherited settings: system-wide values, which plans and tenants override
 	settings.Get("/values", r.Handler.GetSystemSettingValues)
 	settings.Put("/values/:module/:key", r.Handler.SetSystemSettingValue)

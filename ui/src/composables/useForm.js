@@ -1,7 +1,7 @@
 // Shared state for create/edit forms: unsaved-change tracking and inline
 // validation. Used with components/forms/FormPage, FormSection and FormField.
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
-import { onBeforeRouteLeave } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 
 const snapshot = (value) => JSON.stringify(value ?? null)
 
@@ -9,7 +9,8 @@ const snapshot = (value) => JSON.stringify(value ?? null)
 // markClean(). Call markClean() once the record has loaded and again after a
 // successful save. With `guard` on (the default) leaving the page — by route
 // change or closing the tab — asks first while there are unsaved changes.
-export function useUnsavedChanges(source, { guard = true, message = 'You have unsaved changes. Leave without saving?' } = {}) {
+// `sections` also asks when only ?section= changes (a SettingsLayout page).
+export function useUnsavedChanges(source, { guard = true, sections = false, message = 'You have unsaved changes. Leave without saving?' } = {}) {
   const read = typeof source === 'function' ? source : () => source.value
   const baseline = ref(snapshot(read()))
   const dirty = computed(() => snapshot(read()) !== baseline.value)
@@ -21,6 +22,12 @@ export function useUnsavedChanges(source, { guard = true, message = 'You have un
       if (!dirty.value) return true
       return window.confirm(message)
     })
+    if (sections) {
+      onBeforeRouteUpdate((to, from) => {
+        if (!dirty.value || to.query.section === from.query.section) return true
+        return window.confirm(message)
+      })
+    }
     const onUnload = (e) => {
       if (!dirty.value) return
       e.preventDefault()

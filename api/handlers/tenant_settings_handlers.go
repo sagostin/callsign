@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"gorm.io/gorm"
@@ -129,11 +130,21 @@ func (h *Handler) UpdateTenantSettings(c *fiber.Ctx) error {
 	}
 	req.TenantSettings.FallbackCallerID = strings.TrimSpace(req.TenantSettings.FallbackCallerID)
 	if !models.ValidCallerIDNumber(req.TenantSettings.FallbackCallerID) {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Fallback caller ID must be digits, optionally starting with +"})
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Fallback caller ID must be digits, optionally starting with +", "field": "fallback_caller_id"})
 	}
 	req.TenantSettings.Country = strings.ToUpper(strings.TrimSpace(req.TenantSettings.Country))
 	if req.TenantSettings.Country != "" && !models.KnownCountry(req.TenantSettings.Country) {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Unknown country"})
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Unknown country", "field": "country"})
+	}
+
+	req.TenantSettings.Timezone = strings.TrimSpace(req.TenantSettings.Timezone)
+	if tz := req.TenantSettings.Timezone; tz != "" && tz != current.Timezone {
+		if _, err := time.LoadLocation(tz); err != nil || tz == "Local" {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Unknown time zone", "field": "timezone"})
+		}
+	}
+	if req.TenantName != nil && strings.TrimSpace(*req.TenantName) == "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Enter a name", "field": "name"})
 	}
 
 	// Keep stored secrets when the form sends them back empty (GET never
@@ -147,13 +158,20 @@ func (h *Handler) UpdateTenantSettings(c *fiber.Ctx) error {
 
 	// Update top-level tenant fields if provided
 	if req.TenantName != nil {
-		tenant.Name = *req.TenantName
+		tenant.Name = strings.TrimSpace(*req.TenantName)
 	}
 	// The domain is the tenant's SIP realm and dialplan context; changing it
 	// re-homes every phone and route, so only a system admin may.
-	if req.Domain != nil && *req.Domain != tenant.Domain {
+	if req.Domain != nil {
+		*req.Domain = strings.ToLower(strings.TrimSpace(*req.Domain))
+	}
+	domainChanged := req.Domain != nil && *req.Domain != tenant.Domain
+	if domainChanged {
 		if middleware.GetRole(c) != models.RoleSystemAdmin {
 			return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Only a system admin can change the tenant domain"})
+		}
+		if msg := models.TenantDomainProblem(h.DB, *req.Domain, tenant.ID); msg != "" {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg, "field": "domain"})
 		}
 		tenant.Domain = *req.Domain
 	}
@@ -181,6 +199,9 @@ func (h *Handler) UpdateTenantSettings(c *fiber.Ctx) error {
 	// country is in the tenant's dialplan (number translation).
 	h.flushTenantDirectory(tenant.ID)
 	h.flushXMLCache()
+	if domainChanged {
+		h.refreshDomainAliases()
+	}
 
 	// Never echo stored secrets back (GET doesn't either).
 	req.TenantSettings.SMTPPassword = ""
@@ -308,6 +329,10 @@ func (h *Handler) GetTenantSMTP(c *fiber.Ctx) error {
 			"username":   settings.SMTPUsername,
 			"from_email": settings.SMTPFromEmail,
 			"encryption": settings.SMTPEncryption,
+			// Never the password itself.
+			"password_set": settings.SMTPPassword != "",
+			// The system's server sends this tenant's mail while there is one.
+			"system_ready": h.EmailService.IsEnabled(),
 		},
 	})
 }
@@ -341,9 +366,28 @@ func (h *Handler) UpdateTenantSMTP(c *fiber.Ctx) error {
 		FromEmail  string `json:"from_email"`
 		Encryption string `json:"encryption"`
 	}
+	// What the request leaves out stays as it is.
+	req.Override, req.Host, req.Port, req.Username = settings.SMTPOverride, settings.SMTPHost, settings.SMTPPort, settings.SMTPUsername
+	req.FromEmail, req.Encryption = settings.SMTPFromEmail, settings.SMTPEncryption
 	if err := c.BodyParser(&req); err != nil {
 		h.logWarn("SETTINGS", "UpdateTenantSMTP: Invalid request body", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+
+	for _, v := range []*string{&req.Host, &req.Port, &req.Username, &req.FromEmail} {
+		*v = strings.TrimSpace(*v)
+	}
+	if req.Encryption == "" {
+		req.Encryption = "tls"
+	}
+	if req.Override {
+		from := req.FromEmail
+		if from == "" && strings.Contains(req.Username, "@") {
+			from = req.Username // as emailsvc.TenantConfig does
+		}
+		if field, msg := badMailServer(req.Host, req.Port, req.Username, from, req.Encryption); msg != "" {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg, "field": field})
+		}
 	}
 
 	settings.SMTPOverride = req.Override
@@ -352,6 +396,8 @@ func (h *Handler) UpdateTenantSMTP(c *fiber.Ctx) error {
 	settings.SMTPUsername = req.Username
 	if req.Password != "" {
 		settings.SMTPPassword = req.Password
+	} else if req.Username == "" {
+		settings.SMTPPassword = ""
 	}
 	settings.SMTPFromEmail = req.FromEmail
 	settings.SMTPEncryption = req.Encryption
@@ -367,7 +413,6 @@ func (h *Handler) UpdateTenantSMTP(c *fiber.Ctx) error {
 // TestTenantSMTP sends a test email
 func (h *Handler) TestTenantSMTP(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
-	claims := middleware.GetClaims(c)
 
 	// Get tenant SMTP settings
 	var tenant models.Tenant
@@ -384,26 +429,13 @@ func (h *Handler) TestTenantSMTP(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "SMTP host and from email are required"})
 	}
 
-	// Recipient: the current user's email, else the sender address
-	recipient := cfg.FromAddress
-	if claims != nil && claims.Email != "" {
-		recipient = claims.Email
-	}
-
-	if err := emailsvc.New(cfg).SendTest(recipient); err != nil {
-		return c.Status(http.StatusBadGateway).JSON(fiber.Map{
-			"error":   "SMTP test failed",
-			"details": err.Error(),
-		})
-	}
-
-	resp := fiber.Map{"message": "Test email sent successfully", "recipient": recipient}
+	note := ""
 	if h.EmailService.IsEnabled() {
-		resp["note"] = "The server's global SMTP is configured, so voicemail email uses it, not this one."
+		note = "The system's email server is set up, so this tenant's email goes through it, not this one."
 	} else if !cfg.Enabled {
-		resp["note"] = "Turn on SMTP override to use this server for voicemail email."
+		note = "Turn this server on to use it for this tenant's email."
 	}
-	return c.JSON(resp)
+	return sendTestMail(c, cfg, note)
 }
 
 // GetTenantMessaging returns messaging/SMS settings

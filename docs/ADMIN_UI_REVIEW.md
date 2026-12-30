@@ -22,6 +22,10 @@
 | User portal, top bar | A search box that did nothing pushed "Queues" off a phone's screen. Gone |
 | Connectivity → SIP Profiles, New Profile | The address and port typed in were dropped, and the new profile got the standard port. The page is gone |
 | System → Trunks, Edit | Every save left out whether the trunk is on. The form has that setting now |
+| Global Settings | "Save All Changes" always failed, so the email server on it was never set up, and its test used a tenant's server. The FreeSWITCH, Database and Cluster tabs showed made-up values. The email server works now; the other tabs are gone |
+| Email server settings from `configure.sh` | Never used: the server read other names, and Docker Compose didn't pass them on. Both work now |
+| Tenant Settings → General | Four time zones to choose from, a domain a tenant admin could type over but not save, and blanks to save if loading failed |
+| Tenant Settings → Portal domain, Operator extension, White Label | Saved, but nothing reads them. Gone from the page |
 | "Gateway" | Now "trunk" wherever it means one. API and database names are unchanged. "SMS gateway" stays |
 
 ## What is left, by priority
@@ -46,7 +50,7 @@ The newer forms share `FormPage`, `FormSection` and `FormField`: linked labels, 
 1. ✔ Extension, Extension Profiles: labels, errors by the field and phone width are done, in their own layout
 2. ✔ Trunk, Device, Device Profile, Fax Box
 3. ✔ SIP Profile, Feature Code, Speed Dial, Paging (its phones are picked from a list, or given as ranges)
-4. Tenant Settings, Global Settings
+4. ✔ Tenant Settings, Global Settings. Each section has its own address, and General and Email server each have their own Save
 
 Also:
 

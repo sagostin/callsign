@@ -232,7 +232,7 @@ onMounted(async () => {
 .help { margin: 12px 0 4px; }
 .source { font-size: 12px; color: var(--text-muted); margin: 0 0 16px; }
 .source.own { color: var(--primary-color); }
-.kind-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border-color); }
+.kind-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border-color); }
 .kind-tab {
   background: none; border: none; border-bottom: 2px solid transparent;
   padding: 8px 14px; font-size: 13px; font-weight: 500; color: var(--text-muted);

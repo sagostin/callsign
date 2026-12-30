@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -32,12 +33,19 @@ func LoadFromEnv() *Config {
 		SMTPHost:    os.Getenv("SMTP_HOST"),
 		SMTPPort:    os.Getenv("SMTP_PORT"),
 		SMTPUser:    os.Getenv("SMTP_USER"),
-		SMTPPass:    os.Getenv("SMTP_PASS"),
-		FromAddress: os.Getenv("SMTP_FROM_ADDRESS"),
+		SMTPPass:    firstEnv("SMTP_PASS", "SMTP_PASSWORD"),
+		FromAddress: firstEnv("SMTP_FROM_ADDRESS", "SMTP_FROM"),
 		FromName:    os.Getenv("SMTP_FROM_NAME"),
+	}
+	// The placeholder older .env files were made with, not a server.
+	if cfg.SMTPHost == "smtp.example.com" {
+		cfg.SMTPHost = ""
 	}
 	if cfg.SMTPPort == "" {
 		cfg.SMTPPort = "587"
+	}
+	if cfg.SMTPPort == "465" { // TLS from the first byte
+		cfg.Encryption = "ssl"
 	}
 	if cfg.FromName == "" {
 		cfg.FromName = "CallSign PBX"
@@ -46,19 +54,57 @@ func LoadFromEnv() *Config {
 	return cfg
 }
 
-// Service provides email sending capabilities
+// firstEnv is the first of these variables that is set. configure.sh and
+// .env.example long wrote SMTP_PASSWORD and SMTP_FROM.
+func firstEnv(names ...string) string {
+	for _, n := range names {
+		if v := os.Getenv(n); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// FromSettings is the config for a server set up in the admin pages.
+func FromSettings(host, port, user, pass, from, fromName, encryption string) *Config {
+	cfg := &Config{SMTPHost: host, SMTPPort: port, SMTPUser: user, SMTPPass: pass,
+		FromAddress: from, FromName: fromName, Encryption: encryption}
+	if cfg.FromName == "" {
+		cfg.FromName = "CallSign PBX"
+	}
+	if cfg.SMTPPort == "" {
+		cfg.SMTPPort = "587"
+		if encryption == "ssl" {
+			cfg.SMTPPort = "465"
+		}
+	}
+	cfg.Enabled = host != "" && from != ""
+	return cfg
+}
+
+// Service provides email sending capabilities. Its server can change while
+// it runs (Use).
 type Service struct {
-	config *Config
+	config atomic.Pointer[Config]
 }
 
 // New creates a new email service
 func New(cfg *Config) *Service {
-	return &Service{config: cfg}
+	s := &Service{}
+	s.config.Store(cfg)
+	return s
 }
+
+// Use switches to another server.
+func (s *Service) Use(cfg *Config) { s.config.Store(cfg) }
 
 // IsEnabled returns whether the email service is configured
 func (s *Service) IsEnabled() bool {
-	return s != nil && s.config != nil && s.config.Enabled
+	if s == nil {
+		return false
+	}
+	cfg := s.config.Load()
+	return cfg != nil && cfg.Enabled
 }
 
 // Send sends a notification. With an attachment path the file goes with
@@ -94,7 +140,7 @@ func (s *Service) SendPasswordResetEmail(to, resetToken string) error {
 
 // send sends a plain text email
 func (s *Service) send(to, subject, body string) error {
-	cfg := s.config
+	cfg := s.config.Load()
 	from := fmt.Sprintf("%s <%s>", cfg.FromName, cfg.FromAddress)
 
 	msg := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s",
@@ -142,7 +188,7 @@ func (s *Service) sendWithAttachment(to, subject, body, attachmentPath string) e
 
 // sendMultipart sends a text body with attachments.
 func (s *Service) sendMultipart(to, subject, body string, files []File) error {
-	cfg := s.config
+	cfg := s.config.Load()
 	from := fmt.Sprintf("%s <%s>", cfg.FromName, cfg.FromAddress)
 
 	var buf bytes.Buffer

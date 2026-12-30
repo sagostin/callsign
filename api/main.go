@@ -342,7 +342,7 @@ func main() {
 	}
 
 	// Initialize email service for voicemail notifications
-	emailCfg := emailsvc.LoadFromEnv()
+	emailCfg := handlers.SystemEmailConfig(db)
 	// Always created: tenant mail (voicemail, missed calls) uses the global
 	// server when it is configured, else the tenant's own SMTP if enabled.
 	emailService := emailsvc.New(emailCfg)
@@ -350,7 +350,7 @@ func main() {
 	if emailCfg.Enabled {
 		logManager.Info("STARTUP", "Email service initialized (SMTP: "+emailCfg.SMTPHost+")", nil)
 	} else {
-		logManager.Info("STARTUP", "Global SMTP not configured (SMTP_HOST + SMTP_FROM_ADDRESS); tenants with their own SMTP enabled can still send", nil)
+		logManager.Info("STARTUP", "No system email server (Global Settings, or SMTP_HOST + SMTP_FROM_ADDRESS); tenants with their own SMTP enabled can still send", nil)
 	}
 
 	// Initialize ClickHouse CDR storage
