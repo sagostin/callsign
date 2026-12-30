@@ -60,3 +60,33 @@ func RepairCallRecords(db *gorm.DB) error {
 		return nil
 	})
 }
+
+// FillAnsweredBy works out, once, who answered the calls stored before
+// CallRecord.AnsweredBy, and which extensions they reached, from the call
+// history's text ("Answered by Alice (1001)"). Calls placed on request get the
+// extension they were placed for.
+func FillAnsweredBy(db *gorm.DB) error {
+	if db.Dialector.Name() != "postgres" {
+		return nil
+	}
+	return RunOnce(db, "call_records_answered_by_v1", func(tx *gorm.DB) error {
+		for _, q := range []string{
+			`UPDATE call_events SET number = substring(label from '\(([0-9]+)\)$')
+				WHERE kind = 'extension' AND COALESCE(number, '') = '' AND label ~ '\([0-9]+\)$'`,
+			`UPDATE call_records r SET answered_by = a.ext FROM (
+				SELECT DISTINCT ON (call_uuid) tenant_id, call_uuid, COALESCE(substring(label from '\(([0-9]+)\)$'),
+					substring(label from '^Answered by agent ([0-9]+)$'), substring(label from '^Answered by ([0-9]+)''s ')) AS ext
+				FROM call_events WHERE kind = 'answered' AND NOT COALESCE(from_switch, false)
+				ORDER BY call_uuid, at DESC, id DESC) a
+				WHERE a.ext IS NOT NULL AND r.aleg_uuid = a.call_uuid AND r.tenant_id = a.tenant_id
+					AND r.bridge_time IS NOT NULL AND COALESCE(r.answered_by, '') = ''`,
+			`UPDATE call_records r SET extension = q.from_extension FROM call_requests q
+				WHERE q.uuid = r.uuid AND q.tenant_id = r.tenant_id AND COALESCE(r.extension, '') = '' AND q.from_extension <> ''`,
+		} {
+			if err := tx.Exec(q).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

@@ -6,7 +6,6 @@ import (
 	"math"
 	"time"
 
-	"callsign/middleware"
 	"callsign/models"
 
 	"github.com/gofiber/fiber/v2"
@@ -28,7 +27,7 @@ const (
 // qualityGroups are the ways a report can be grouped: the column, and its
 // label in a CSV.
 var qualityGroups = map[string]struct{ col, label string }{
-	"day":       {"DATE(start_time)", "Date"},
+	"day":       {"", "Date"},
 	"extension": {"extension", "Extension"},
 	"gateway":   {"gateway_name", "Carrier"},
 	"codec":     {"codec", "Codec"},
@@ -74,35 +73,31 @@ func round(v float64, places int) float64 {
 
 // qualityScope is the tenant's measured calls in the range, optionally in
 // one direction.
-func (h *Handler) qualityScope(c *fiber.Ctx) (*gorm.DB, string, string) {
-	start := c.Query("start", time.Now().AddDate(0, 0, -30).Format("2006-01-02"))
-	end := c.Query("end", time.Now().Format("2006-01-02"))
-	from, to := reportRange(start, end)
-	q := h.DB.Model(&models.CallRecord{}).
-		Where("tenant_id = ? AND start_time >= ? AND start_time < ? AND mos > 0", middleware.GetTenantID(c), from, to)
+func (h *Handler) qualityScope(c *fiber.Ctx) (*gorm.DB, reportRange) {
+	r := h.reportRange(c)
+	q := r.calls(h.DB).Where("mos > 0")
 	switch d := c.Query("direction"); d {
 	case string(models.CallDirectionInbound), string(models.CallDirectionOutbound), string(models.CallDirectionLocal):
 		q = q.Where("direction = ?", d)
 	}
-	return q, start, end
+	return q, r
 }
 
 // qualityRows groups the tenant's measured calls.
 func (h *Handler) qualityRows(c *fiber.Ctx, by string) ([]QualityRow, error) {
 	g := qualityGroups[by]
-	q, _, _ := h.qualityScope(c)
+	q, r := h.qualityScope(c)
 	// Days in order; anything else worst first.
 	order := "avg_mos ASC, calls DESC"
+	col, args := g.col, []interface{}{}
 	if by == "day" {
 		order = "key ASC"
+		col, args = r.key(h.DB, "start_time", by)
 	}
 	var rows []QualityRow
-	err := q.Select(g.col + " AS key, " + qualitySelect).Group(g.col).Order(order).Limit(400).Scan(&rows).Error
+	err := q.Select(col+" AS key, "+qualitySelect, args...).Group("key").Order(order).Limit(400).Scan(&rows).Error
 	for i := range rows {
 		rows[i].finish()
-		if by == "day" && len(rows[i].Key) > 10 {
-			rows[i].Key = rows[i].Key[:10] // Postgres gives a time
-		}
 	}
 	return rows, err
 }
@@ -114,7 +109,7 @@ func (h *Handler) GetCallQualityReport(c *fiber.Ctx) error {
 	if _, ok := qualityGroups[by]; !ok {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Group by day, extension, gateway, codec or remote_ip"})
 	}
-	q, start, end := h.qualityScope(c)
+	q, r := h.qualityScope(c)
 
 	var total QualityRow
 	q.Session(&gorm.Session{}).Select(qualitySelect).Scan(&total)
@@ -174,7 +169,7 @@ func (h *Handler) GetCallQualityReport(c *fiber.Ctx) error {
 		"rows":         rows,
 		"worst":        worst,
 		"thresholds":   fiber.Map{"good": mosGood, "fair": mosFair},
-	}, "start": start, "end": end})
+	}, "start": r.start, "end": r.end})
 }
 
 // writeQualityCSV is the call-quality CSV export.

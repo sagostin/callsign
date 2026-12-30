@@ -102,6 +102,9 @@ type CallRecord struct {
 	ExtensionID uint   `json:"extension_id,omitempty"`
 	Extension   string `json:"extension"`
 	UserID      uint   `json:"user_id,omitempty"`
+	// AnsweredBy is the extension that picked the call up (the last one, if
+	// it was sent on); "" for an outside number, a menu or voicemail.
+	AnsweredBy string `json:"answered_by,omitempty" gorm:"size:64;index"`
 
 	// Sync status
 	SyncedToClickHouse bool       `json:"synced" gorm:"default:false;index"`

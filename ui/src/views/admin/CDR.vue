@@ -225,9 +225,9 @@ const expandedId = ref(null)
 
 const filters = ref({
   number: String(route.query.number || ''),
-  startDate: '',
-  endDate: '',
-  extension: '',
+  startDate: String(route.query.start || ''),
+  endDate: String(route.query.end || ''),
+  extension: String(route.query.extension || ''),
   status: '',
   direction: ''
 })
@@ -242,7 +242,9 @@ onMounted(async () => {
 const loadExtensions = async () => {
   try {
     const res = await extensionsAPI.list()
-    extensions.value = (res.data || []).map(e => e.extension).filter(Boolean).sort()
+    const all = new Set((res.data || []).map(e => e.extension).filter(Boolean))
+    if (filters.value.extension) all.add(filters.value.extension) // asked for by a report, and deleted since
+    extensions.value = [...all].sort()
   } catch {
     extensions.value = []
   }

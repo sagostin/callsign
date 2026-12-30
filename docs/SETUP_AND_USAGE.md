@@ -740,11 +740,16 @@ Pre-built reports at **Admin → Reports**:
 
 | Section | What it shows |
 |---|---|
-| Totals and call volume | Calls, answer rate, missed calls and handle time, by hour or day |
+| Totals and call volume | Calls, answer rate, missed calls and handle time, by hour, day or week |
+| By extension and number | Calls each extension made (outside and inside), answered and missed, and its talk time; calls in to each phone number, how many were answered and put through to someone, and the last one. A row opens its call records |
 | Queues | Callers answered, answered within a time you pick, hung up and sent on, with waits, by queue, day or hour of the day; each agent's calls and talk time; the last callers who hung up waiting |
 | Call quality | MOS, packet loss and post-dial delay, by day, extension, carrier or codec, and the worst calls |
 
-Every section follows the dates at the top and has a CSV export. A caller who goes from one queue to another counts once in each. Someone who asks to be rung back never joins the queue: they are counted apart, and their call counts for the agent who spoke to them. Queue figures start from the upgrade that added them (2026-12-30).
+Every section follows the dates at the top and has a CSV export. Days and hours are in the tenant's time zone (**Settings**), also in the date filter of the call records.
+
+A call to a ring group or queue counts for the extension that answered it, and isn't missed by the others. If a call was sent on, it counts for the last extension that picked it up. Calls from before the upgrade that added this (2026-12-30) are filled in from their call history, where they have one.
+
+A caller who goes from one queue to another counts once in each. Someone who asks to be rung back never joins the queue: they are counted apart, and their call counts for the agent who spoke to them. Queue figures start from the upgrade that added them (2026-12-30).
 
 ### Operator Panel
 

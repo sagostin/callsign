@@ -2,54 +2,44 @@
   <div class="view-header">
     <div class="header-content">
       <h2>Reports</h2>
-      <p class="text-muted text-sm">Call volume, queues and agents, and call quality.</p>
+      <p class="text-muted text-sm">
+        Calls, who made and took them, queues and call quality.<template v-if="zone"> Days and hours are in {{ zone.replace(/_/g, ' ') }} time.</template>
+      </p>
     </div>
     <div class="date-filter">
       <button
+        v-for="p in presets"
+        :key="p.days"
+        type="button"
         class="filter-btn"
-        :class="{ active: activeFilter === 'last24h' }"
-        @click="setFilter('last24h')"
-      >Last 24h</button>
-      <button
-        class="filter-btn"
-        :class="{ active: activeFilter === 'last7days' }"
-        @click="setFilter('last7days')"
-      >Last 7 Days</button>
-      <button
-        class="filter-btn"
-        :class="{ active: activeFilter === 'last30days' }"
-        @click="setFilter('last30days')"
-      >Last 30 Days</button>
-      <button
-        class="filter-btn"
-        :class="{ active: activeFilter === 'custom' }"
-        @click="setFilter('custom')"
-      >Custom</button>
-      <button class="btn-primary" @click="exportCsv">Export CSV</button>
+        :class="{ active: days === p.days }"
+        :aria-pressed="days === p.days"
+        @click="setDays(p.days)"
+      >{{ p.label }}</button>
+      <button class="btn-primary" type="button" @click="exportCsv">Export CSV</button>
     </div>
   </div>
 
-  <div v-if="activeFilter === 'custom'" class="custom-range">
+  <div v-if="!days" class="custom-range">
     <label>
       From
-      <input type="date" v-model="customStart" @change="fetchData" />
+      <input type="date" v-model="customStart" :max="customEnd" @change="fetchData" />
     </label>
     <label>
       To
-      <input type="date" v-model="customEnd" @change="fetchData" />
+      <input type="date" v-model="customEnd" :min="customStart" @change="fetchData" />
     </label>
   </div>
+  <p v-if="error" class="load-error" role="alert">{{ error }}</p>
 
   <div class="kpi-grid">
     <div class="kpi-card">
       <div class="kpi-label">Total Calls</div>
       <div class="kpi-value">{{ kpis.totalCalls }}</div>
-      <div class="kpi-trend up" v-if="kpis.totalCallsTrend">{{ kpis.totalCallsTrend }}</div>
     </div>
     <div class="kpi-card">
       <div class="kpi-label">Avg Handle Time</div>
       <div class="kpi-value">{{ kpis.avgHandle }}</div>
-      <div class="kpi-trend down" v-if="kpis.avgHandleTrend">{{ kpis.avgHandleTrend }}</div>
     </div>
     <div class="kpi-card">
       <div class="kpi-label">Missed Calls</div>
@@ -64,9 +54,9 @@
 
   <div class="charts-section">
     <div class="chart-container main">
-      <h3>Call Volume ({{ volumeMeta.interval === 'hour' ? 'Hourly' : 'Daily' }})</h3>
+      <h3>Call Volume ({{ { hour: 'Hourly', day: 'Daily', week: 'Weekly' }[interval] }})</h3>
       <div class="chart-wrapper">
-        <Bar v-if="barChartData.labels.length" :data="barChartData" :options="barChartOptions" />
+        <Bar v-if="donutTotal > 0" :data="barChartData" :options="barChartOptions" />
         <div v-else class="chart-empty">No calls in this period</div>
       </div>
     </div>
@@ -92,6 +82,7 @@
     </div>
   </div>
 
+  <UsageReport :start="range.start" :end="range.end" />
   <QueueReport :start="range.start" :end="range.end" />
   <CallQuality :start="range.start" :end="range.end" />
 </template>
@@ -110,86 +101,47 @@ import {
   Legend,
 } from 'chart.js'
 import { reportsAPI } from '../../services/api'
+import UsageReport from '@/components/reports/UsageReport.vue'
 import QueueReport from '@/components/reports/QueueReport.vue'
 import CallQuality from '@/components/reports/CallQuality.vue'
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, ArcElement, Title, Tooltip, Legend)
 
-const kpis = reactive({
-  totalCalls: '—',
-  totalCallsTrend: '',
-  avgHandle: '—',
-  avgHandleTrend: '',
-  missed: '—',
-  missedPct: '',
-  answerRate: '—',
-})
+const kpis = reactive({ totalCalls: '—', avgHandle: '—', missed: '—', missedPct: '', answerRate: '—' })
 
-const volumeRows = ref([])
-const volumeMeta = reactive({ interval: 'hour', start: '', end: '' })
-const activeFilter = ref('last7days')
+const presets = [
+  { days: 1, label: 'Today' },
+  { days: 7, label: 'Last 7 days' },
+  { days: 30, label: 'Last 30 days' },
+  { days: 0, label: 'Custom' },
+]
+const days = ref(7) // 0: the dates below
 const customStart = ref('')
 const customEnd = ref('')
 
+const volumeRows = ref([])
+const interval = ref('hour')
 const dispositions = reactive({ answered: 0, missed: 0 })
+const zone = ref('')
+const error = ref('')
 
-function formatDateInput(d) {
-  const iso = d.toISOString().split('T')[0]
-  return iso
-}
+// The period every section shows, as the server worked it out: today is the
+// company's, wherever the browser is.
+const range = reactive({ start: '', end: '' })
 
-function getFilterConfig(filter) {
-  const today = new Date()
-  const end = formatDateInput(today)
-  let start, interval
-
-  if (filter === 'last24h') {
-    const yesterday = new Date(today)
-    yesterday.setDate(yesterday.getDate() - 1)
-    start = formatDateInput(yesterday)
-    interval = 'hour'
-  } else if (filter === 'last7days') {
-    const weekAgo = new Date(today)
-    weekAgo.setDate(weekAgo.getDate() - 6)
-    start = formatDateInput(weekAgo)
-    interval = 'hour'
-  } else if (filter === 'last30days') {
-    const monthAgo = new Date(today)
-    monthAgo.setDate(monthAgo.getDate() - 29)
-    start = formatDateInput(monthAgo)
-    interval = 'day'
-  } else if (filter === 'custom') {
-    const s = customStart.value
-    const e = customEnd.value
-    if (s && e) {
-      const startDate = new Date(s)
-      const endDate = new Date(e)
-      const diffDays = (endDate - startDate) / (1000 * 60 * 60 * 24)
-      interval = diffDays <= 3 ? 'hour' : 'day'
-      return { start: s, end: e, interval }
-    }
-    // Fallback when custom dates not yet set
-    const weekAgo = new Date(today)
-    weekAgo.setDate(weekAgo.getDate() - 6)
-    start = formatDateInput(weekAgo)
-    interval = 'day'
-  }
-
-  return { start, end, interval }
-}
-
-function formatPeriod(periodStr, interval) {
-  if (!periodStr) return ''
-  const d = new Date(periodStr)
-  if (isNaN(d)) return periodStr
-  if (interval === 'hour') {
-    return d.toLocaleTimeString(undefined, { hour: 'numeric' })
-  }
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+// Periods come on the company's clock ("2026-12-30T14:00"), so they're
+// written as they are, not moved to the browser's time zone.
+function periodLabel(period) {
+  const [day, time] = period.split('T')
+  const at = new Date(`${day}T${time || '00:00'}Z`)
+  const date = at.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  if (!time) return date
+  const hour = at.toLocaleTimeString(undefined, { hour: 'numeric', timeZone: 'UTC' })
+  return range.start === range.end ? hour : `${date}, ${hour}`
 }
 
 const barChartData = computed(() => {
-  const labels = volumeRows.value.map((r) => formatPeriod(r.period, volumeMeta.interval))
+  const labels = volumeRows.value.map((r) => periodLabel(r.period))
   const data = volumeRows.value.map((r) => r.total_calls ?? 0)
   return {
     labels,
@@ -219,7 +171,7 @@ const barChartOptions = {
       cornerRadius: 6,
       callbacks: {
         title: (items) => items[0]?.label || '',
-        label: (item) => `${item.raw} calls`,
+        label: (item) => `${item.raw} call${item.raw === 1 ? '' : 's'}`,
       },
     },
   },
@@ -227,7 +179,7 @@ const barChartOptions = {
     y: {
       beginAtZero: true,
       grid: { color: '#f1f5f9' },
-      ticks: { color: '#94a3b8', font: { size: 10 } },
+      ticks: { color: '#94a3b8', font: { size: 10 }, precision: 0 },
       border: { display: false },
     },
     x: {
@@ -281,81 +233,65 @@ const donutChartOptions = {
   },
 }
 
-const setFilter = (filter) => {
-  activeFilter.value = filter
+function setDays(n) {
+  if (!n) {
+    customStart.value = range.start
+    customEnd.value = range.end
+  }
+  days.value = n
   fetchData()
 }
 
-// The period every section shows.
-const range = reactive({ start: '', end: '' })
+const dayCount = () => (Date.parse(customEnd.value) - Date.parse(customStart.value)) / 86400000 + 1
 
-const fetchData = async () => {
-  const { start, end, interval } = getFilterConfig(activeFilter.value)
-  range.start = start
-  range.end = end
+let asked = 0
+async function fetchData() {
+  if (!days.value && !(dayCount() > 0)) return // a date is missing, or they're the wrong way round
+  const n = days.value || dayCount()
+  const params = days.value ? { last: days.value } : { start: customStart.value, end: customEnd.value }
+  const mine = ++asked
   try {
-    const [volRes, kpiRes] = await Promise.all([
-      reportsAPI.callVolume({ start, end, interval }),
-      reportsAPI.kpi({ start, end }),
+    const [vol, totals] = await Promise.all([
+      reportsAPI.callVolume({ ...params, interval: n <= 7 ? 'hour' : n <= 120 ? 'day' : 'week' }),
+      reportsAPI.kpi(params),
     ])
+    if (mine !== asked) return
+    error.value = ''
+    range.start = vol._meta.start
+    range.end = vol._meta.end
+    zone.value = vol._meta.time_zone
+    interval.value = vol._meta.interval
+    volumeRows.value = vol.data
 
-    const rows = volRes.data || []
-    volumeRows.value = rows
-    if (volRes._meta) {
-      volumeMeta.interval = volRes._meta.interval || interval
-      volumeMeta.start = volRes._meta.start
-      volumeMeta.end = volRes._meta.end
-    } else {
-      volumeMeta.interval = interval
-      volumeMeta.start = start
-      volumeMeta.end = end
-    }
-
-    const kpi = kpiRes.data || {}
-    const total = kpi.total_calls || 0
+    const kpi = totals.data
+    const total = kpi.total_calls
     kpis.totalCalls = total.toLocaleString()
-    kpis.totalCallsTrend = ''
-
-    const acdSec = Math.round(kpi.acd_seconds || 0)
-    kpis.avgHandle = acdSec > 60 ? `${Math.floor(acdSec / 60)}m ${acdSec % 60}s` : `${acdSec}s`
-    kpis.avgHandleTrend = ''
-
-    const missed = kpi.missed_calls || 0
-    kpis.missed = String(missed)
-    kpis.missedPct = total > 0 ? `${Math.round((missed / total) * 100)}% of total` : ''
-
-    kpis.answerRate = total > 0 ? `${Math.round(((kpi.answered_calls || 0) / total) * 100)}%` : '—'
-
-    const totalAnswered = rows.reduce((s, r) => s + (r.answered || 0), 0)
-    const totalMissed = rows.reduce((s, r) => s + (r.missed || 0), 0)
-    dispositions.answered = totalAnswered
-    dispositions.missed = totalMissed
+    const acd = Math.round(kpi.acd_seconds)
+    kpis.avgHandle = acd > 60 ? `${Math.floor(acd / 60)}m ${acd % 60}s` : `${acd}s`
+    kpis.missed = kpi.missed_calls.toLocaleString()
+    kpis.missedPct = total ? `${Math.round((kpi.missed_calls / total) * 100)}% of total` : ''
+    kpis.answerRate = total ? `${Math.round((kpi.answered_calls / total) * 100)}%` : '—'
+    dispositions.answered = kpi.answered_calls
+    dispositions.missed = kpi.missed_calls
   } catch (err) {
-    console.error('Failed to load report data:', err)
+    if (mine === asked) error.value = err.message || "Couldn't load the reports"
   }
 }
 
-onMounted(() => {
-  const today = formatDateInput(new Date())
-  const weekAgo = formatDateInput(new Date(Date.now() - 6 * 24 * 60 * 60 * 1000))
-  customStart.value = weekAgo
-  customEnd.value = today
-  fetchData()
-})
+onMounted(fetchData)
 
-const exportCsv = async () => {
+async function exportCsv() {
   try {
-    const { start, end } = getFilterConfig(activeFilter.value)
+    const { start, end } = range
     const res = await reportsAPI.export({ type: 'call-volume', start, end })
-    const blob = new Blob([res.data], { type: 'text/csv' })
-    const url = URL.createObjectURL(blob)
+    const url = URL.createObjectURL(new Blob([res.data], { type: 'text/csv' }))
     const link = document.createElement('a')
     link.href = url
     link.download = `report-${start}-to-${end}.csv`
     link.click()
     URL.revokeObjectURL(url)
   } catch (err) {
-    console.error('Failed to export report:', err)
+    error.value = err.message || "Couldn't export"
   }
 }
 </script>
@@ -365,10 +301,13 @@ const exportCsv = async () => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: var(--spacing-md);
   margin-bottom: var(--spacing-lg);
 }
 
 .date-filter {
+  flex-shrink: 0;
+  max-width: 100%;
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
@@ -438,6 +377,12 @@ const exportCsv = async () => {
   font-family: inherit;
 }
 
+.load-error {
+  color: var(--status-bad);
+  font-size: var(--text-sm);
+  margin-bottom: var(--spacing-md);
+}
+
 /* KPIs */
 .kpi-grid {
   display: grid;
@@ -471,17 +416,8 @@ const exportCsv = async () => {
   font-size: 11px;
   font-weight: 600;
 }
-.kpi-trend.up {
-  color: var(--status-good);
-}
-.kpi-trend.down {
-  color: var(--status-good);
-}
 .kpi-trend.bad {
   color: var(--status-bad);
-}
-.kpi-trend.good {
-  color: var(--status-good);
 }
 
 /* CHARTS */
@@ -574,7 +510,7 @@ const exportCsv = async () => {
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 900px) {
   .kpi-grid {
     grid-template-columns: 1fr;
   }

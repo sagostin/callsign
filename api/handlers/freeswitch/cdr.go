@@ -93,6 +93,7 @@ type XMLVariables struct {
 	RouteSentAs  string `xml:"callsign_route_dest"`
 	RouteClass   string `xml:"callsign_route_class"`
 	Called       string `xml:"callsign_called"`
+	DialedUser   string `xml:"dialed_user"`         // who was rung, once they answer
 	CodeAsked    string `xml:"callsign_code_asked"` // models.CodeAskedVar
 	// Billing: the extension's or number's account code, and the time
 	// this side had the call on hold.
@@ -176,12 +177,19 @@ func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
 
 	// Convert to CallRecord
 	record := h.xmlToCallRecord(xmlCDR)
+	if id := urlDecode(xmlCDR.Variables.CallRequestID); record.Extension == "" && id != "" && id == record.UUID.String() {
+		// The PBX rang their phone for them, so it signed in to nothing.
+		h.DB.Model(&models.CallRequest{}).Where("tenant_id = ? AND uuid = ?", record.TenantID, id).
+			Limit(1).Pluck("from_extension", &record.Extension)
+	}
 	if record.TenantID != 0 && record.Extension != "" {
 		var ext models.Extension
 		if h.DB.Select("id").Where("tenant_id = ? AND extension = ?", record.TenantID, record.Extension).First(&ext).Error == nil {
 			record.ExtensionID = ext.ID
 		}
 	}
+
+	record.AnsweredBy = h.answeredBy(record, xmlCDR.Variables)
 
 	// mod_xml_cdr retries when a post fails or times out, so the same call
 	// can arrive twice: acknowledge a duplicate instead of failing on the
@@ -532,6 +540,19 @@ func queueWaited(vars XMLVariables) *int {
 		return nil
 	}
 	return &sec
+}
+
+// answeredBy is the extension that picked the call up. FreeSWITCH copies who
+// it rang onto the caller's leg when they answer; a queue names its agent.
+func (h *FSHandler) answeredBy(r *models.CallRecord, vars XMLVariables) string {
+	if r.BridgeTime == nil || r.TenantID == 0 {
+		return ""
+	}
+	user := urlDecode(vars.DialedUser)
+	if user == "" && parseInt(vars.QueueAnsweredEpoch) > 0 {
+		user, _, _ = strings.Cut(urlDecode(vars.QueueAgent), "@")
+	}
+	return models.AuthenticatedExtension(h.DB, r.TenantID, user)
 }
 
 // recordExtension is the extension the call belongs to. A browser or app
