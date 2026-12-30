@@ -97,6 +97,12 @@
           </div>
         </div>
 
+        <!-- APP SECTION -->
+        <div v-else-if="activeSection === 'app'" class="section">
+          <h3>App &amp; Notifications</h3>
+          <AppSettings />
+        </div>
+
         <!-- SECURITY SECTION -->
         <div v-else-if="activeSection === 'security'" class="section">
           <h3>Security Settings</h3>
@@ -142,11 +148,13 @@
 <script setup>
 import { moduleOptionVisible } from '@/services/modules'
 import { ref, computed, onMounted, inject, watch } from 'vue'
-import { User as UserIcon, Phone as PhoneIcon, Voicemail as VoicemailIcon, Shield as ShieldIcon } from 'lucide-vue-next'
+import { useRoute } from 'vue-router'
+import { User as UserIcon, Phone as PhoneIcon, Voicemail as VoicemailIcon, Shield as ShieldIcon, MonitorSmartphone as AppIcon } from 'lucide-vue-next'
 import { extensionPortalAPI, portalCallHandlingAPI } from '../../services/api'
 import { myStatus, refreshMyStatus } from '@/services/myStatus'
 import CallHandling from '@/components/calls/CallHandling.vue'
 import TryCall from '@/components/calls/TryCall.vue'
+import AppSettings from '@/components/portal/AppSettings.vue'
 import SignedInSessions from '@/components/account/SignedInSessions.vue'
 import TwoStepSetup from '@/components/account/TwoStepSetup.vue'
 
@@ -154,7 +162,7 @@ import TwoStepSetup from '@/components/account/TwoStepSetup.vue'
 // Remounts the sign-in list after two-step sign-in signs the others out.
 const sessionsKey = ref(0)
 const toast = inject('toast')
-const activeSection = ref('profile')
+const activeSection = ref(useRoute().query.section === 'app' ? 'app' : 'profile')
 const showPin = ref(false)
 const loading = ref(false)
 const saving = ref(false)
@@ -163,6 +171,7 @@ const sections = [
   { id: 'profile', label: 'Profile', icon: UserIcon },
   { id: 'call-handling', label: 'Call Handling', icon: PhoneIcon },
   { id: 'voicemail', label: 'Voicemail', icon: VoicemailIcon },
+  { id: 'app', label: 'App & Notifications', icon: AppIcon },
   { id: 'security', label: 'Security', icon: ShieldIcon },
 ]
 const visibleSections = computed(() =>

@@ -45,6 +45,8 @@
       </div>
     </div>
 
+    <AppPrompt />
+
     <div class="dialer-main">
       <!-- Dialer Panel -->
       <div class="dialer-panel">
@@ -53,6 +55,10 @@
           <div class="status-dot"></div>
           <span>{{ sipStateLabel }}</span>
         </div>
+        <p v-if="phone.elsewhere" class="elsewhere" role="status">
+          {{ phone.busyThere ? "There's a call in the other window. Try again when it's over." : 'Calls ring in the window that has the phone.' }}
+          <button type="button" class="btn-link" @click="useHere">Use it here</button>
+        </p>
 
         <!-- Call Display -->
         <div class="display">
@@ -244,14 +250,11 @@
 
     <!-- Device Menu Backdrop -->
     <div class="menu-backdrop" v-if="showDeviceMenu" @click="showDeviceMenu = false"></div>
-
-    <!-- Hidden audio element for WebRTC remote media -->
-    <audio ref="remoteAudioRef" autoplay style="display: none;"></audio>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch, inject, nextTick } from 'vue'
+import { ref, computed, onMounted, toRef, watch, inject } from 'vue'
 import { 
   Phone as PhoneIcon, PhoneOff as PhoneOffIcon, PhoneCall as PhoneCallIcon,
   PhoneMissed as PhoneMissedIcon, PhoneOutgoing as PhoneOutgoingIcon, PhoneIncoming as PhoneIncomingIcon,
@@ -262,7 +265,9 @@ import {
   Disc as DiscIcon, CircleStop as CircleStopIcon
 } from 'lucide-vue-next'
 import { extensionPortalAPI, devicesAPI, liveAPI } from '../../services/api'
-import { useSipService, SipState, CallState, AudioMode } from '../../services/sipService'
+import { SipState, CallState } from '../../services/sipService'
+import { sip, phone, useHere } from '@/services/phone'
+import AppPrompt from '@/components/portal/AppPrompt.vue'
 import ColleagueStatus from '@/components/portal/ColleagueStatus.vue'
 import { watchColleagues } from '@/services/myStatus'
 import { useAuth } from '@/services/auth'
@@ -270,12 +275,6 @@ import { useModules } from '@/services/modules'
 import { useRoute, useRouter } from 'vue-router'
 
 const toast = inject('toast')
-
-// Initialize SIP service composable
-const sip = useSipService()
-
-// Template ref for the audio element
-const remoteAudioRef = ref(null)
 
 // ============================================
 // DEVICE BINDING
@@ -350,6 +349,7 @@ const takeCallControl = () => {
 
 const sipState = computed(() => sip.state.connectionState)
 const sipStateLabel = computed(() => {
+  if (phone.elsewhere) return 'Open in another window'
   const labels = {
     [SipState.DISCONNECTED]: 'Disconnected',
     [SipState.CONNECTING]: 'Connecting...',
@@ -382,9 +382,8 @@ const formattedDuration = computed(() => sip.formattedDuration.value)
 // ============================================
 
 const { isModuleEnabled } = useModules()
-const isRecording = ref(false)
+const isRecording = toRef(phone, 'recording')
 const recordingBusy = ref(false)
-let recordingCall = '' // the SIP Call-ID being recorded
 
 const toggleRecording = async () => {
   if (recordingBusy.value) return
@@ -392,11 +391,11 @@ const toggleRecording = async () => {
   const callId = currentCallId()
   try {
     if (isRecording.value) {
-      await liveAPI.stopRecording(recordingCall)
+      await liveAPI.stopRecording(phone.recordingCall)
       isRecording.value = false
     } else {
-      recordingCall = sip.sipCallId()
-      await liveAPI.startRecording(recordingCall)
+      phone.recordingCall = sip.sipCallId()
+      await liveAPI.startRecording(phone.recordingCall)
       // The call may have ended while this was on its way.
       isRecording.value = callId === currentCallId()
     }
@@ -410,7 +409,6 @@ const toggleRecording = async () => {
 }
 
 const currentCallId = () => (onCall.value ? sip.currentCall.id : null)
-watch(currentCallId, () => { isRecording.value = false })
 
 const callStatusText = computed(() => {
   const statusMap = {
@@ -477,20 +475,12 @@ const answerCall = async () => {
   }
 }
 
-// A call refused by the far end, or ended because its audio couldn't get
-// through, says why.
 // The call just ended shows in Recent Calls once its record is in (it's
 // posted as the call hangs up).
 watch(() => sip.state.callState, (now, before) => {
   if (now === CallState.IDLE && before && before !== CallState.IDLE) {
     setTimeout(fetchRecentCalls, 1500)
   }
-})
-
-watch(() => sip.state.callError, (why) => {
-  if (!why) return
-  toast?.error(why)
-  sip.state.callError = null
 })
 
 const hangupCall = async () => {
@@ -643,42 +633,10 @@ onMounted(async () => {
   }
   await fetchDevices()
 
-  // Default to softphone device
+  // The softphone, unless another was picked before
   const softphone = userDevices.value.find(d => d.type === 'softphone')
-  if (softphone) {
+  if (softphone && !sip.state.boundDevice) {
     sip.bindToDevice(softphone)
-  }
-
-  // Wire the audio element after DOM is ready
-  await nextTick()
-  if (remoteAudioRef.value) {
-    sip.setRemoteAudioElement(remoteAudioRef.value)
-  }
-
-  // Get auth token from localStorage for SIP provisioning
-  const token = localStorage.getItem('token') || ''
-  const profile = JSON.parse(localStorage.getItem('user_profile') || '{}')
-  // Extension login already provisioned a web client for this extension and
-  // returned its SIP credentials; admins have none and provision on connect.
-  const sipCreds = JSON.parse(localStorage.getItem('sipCredentials') || 'null')
-
-  // Initialize SIP service
-  await sip.initialize({
-    extension: sipCreds?.sip_user,
-    password: sipCreds?.sip_password,
-    // The extension's own tenant domain, which it registers under.
-    domain: sipCreds?.sip_domain,
-    authToken: token,
-    userId: profile.user_id || profile.id,
-    extensionId: profile.extension_id,
-    displayName: profile.display_name || profile.name || profile.extension || ''
-  })
-
-  // Connect to FreeSWITCH via WebSocket
-  const connected = await sip.connect()
-  if (!connected && sip.state.error) {
-    console.warn('[Softphone] SIP connection failed:', sip.state.error)
-    // Not showing toast here — the connection status pill in the UI is sufficient
   }
 
   fetchRecentCalls()
@@ -693,9 +651,6 @@ onMounted(async () => {
   } catch { /* optional */ }
 })
 
-onUnmounted(() => {
-  sip.disconnect()
-})
 </script>
 
 <style scoped>
@@ -1067,4 +1022,5 @@ onUnmounted(() => {
   .recent-calls { flex: none; padding: 16px; }
   .call-back-btn { width: 40px; height: 40px; opacity: 1; }
 }
+.elsewhere { margin: 0 0 12px; font-size: 13px; color: var(--text-muted); text-align: center; }
 </style>

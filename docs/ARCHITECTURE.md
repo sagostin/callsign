@@ -256,7 +256,9 @@ The file exports 30+ named API modules (e.g., `extensionsAPI`, `routingAPI`, `sy
 
 - **WebSocket Hub** (`services/websocket/hub.go`): Server-side pub/sub hub that broadcasts events to connected clients. Events include call state changes, voicemail MWI, conference join/leave, and queue events.
 - **Notification Service** (`services/notifications.js`): Client-side WebSocket consumer that connects to `/api/ws/notifications` and dispatches events to Vue components.
-- **SIP Service** (`services/sipService.js`): WebRTC softphone client using JsSIP for the user portal dialer.
+- **SIP Service** (`services/sipService.js`): WebRTC softphone client using SIP.js.
+- **Phone** (`services/phone.js`): the portal's one instance of it, for every page: which window has it, reconnecting, ringing and notifications. `UserLayout.vue` starts and stops it.
+- **App** (`services/appInstall.js`, `public/manifest.webmanifest`, `public/sw.js`): installing the portal, and its notifications. The service worker keeps no pages, so an update shows at once.
 
 ---
 

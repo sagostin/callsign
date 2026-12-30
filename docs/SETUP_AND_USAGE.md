@@ -633,6 +633,14 @@ Devices can auto-provision using the provisioning URL. The system generates devi
 - Tenant branding
 - Feature keys / BLF subscriptions
 
+### The Portal as an App
+
+People can install the portal from **Settings → App & Notifications**, and turn on notifications for incoming and missed calls there or on the dialer. Both need the site on HTTPS.
+
+- Calls ring on every page of the portal, and while its window is behind others or minimised. It has to be open: closed, or on a phone soon after the screen locks, it doesn't ring. Set call handling to ring another number as well.
+- With the portal open in several windows, one has the phone. **Use it here** on the dialer moves it.
+- iPhone and iPad: Share, then Add to Home Screen. Safari on a Mac: File, then Add to Dock.
+
 ### Client Registrations
 
 WebRTC and softphone clients register through client registration records. These track:

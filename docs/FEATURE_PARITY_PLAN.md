@@ -232,7 +232,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Device line keys / BLF keys | Lines & Keys editor | ✅ | BLF keys watch an extension, a park slot, DND, forward or a call flow, and the lamps follow (step 8). Per-profile keys are still missing |
 | Softphone / apps per extension | `softphone` module + extension switch | ✅ | Built (2.5): apps ring with the extension, can be turned off per extension or tenant |
 | Contacts / phonebook | Contacts | ✅ | Lookup by phone number works (2026-12-24) |
-| WebRTC softphone | Softphone | 🟡 | Records a call in progress, and its keypad works during a call (2026-12-26; before, the button did nothing and the switch ignored the keys). Attended transfers place a second call, then join the two (2026-12-25) |
+| WebRTC softphone | Softphone | 🟡 | Records a call in progress, and its keypad works during a call (2026-12-26; before, the button did nothing and the switch ignored the keys). Attended transfers place a second call, then join the two (2026-12-25). It rings aloud and on every portal page, carries on a call when the page changes, reconnects by itself, and runs in one window at a time (2026-12-30; before, only the open dialer page rang, and in silence) |
 | Firmware | FirmwareUpdates | ✅ | Uploaded in pieces, tried on one phone, then used for every phone of its models; phones are told and fetch it themselves. Built-in templates for Yealink, Grandstream, Cisco SPA504G and Snom D785. Not Poly, Cisco 8841, Fanvil or Snom 7xx. Checked with a stand-in phone, not real ones |
 
 ### System and administration
@@ -263,8 +263,8 @@ Status here is from a quick code search, so treat "?" as *verify*:
 |---|---|---|
 | Self-hosting, multi-tenant per server | ✅ | Core design |
 | Geographic redundancy | 🔲 | Multi-server UI only; also needs the API-down static fallback from the review |
-| Mobile app (+ PSTN transfer/callback) | ❌ | WebRTC softphone only; a PWA with push would be the cheap first step |
-| Desktop app | 🟡 | Browser softphone; could ship as a desktop wrapper |
+| Mobile app (+ PSTN transfer/callback) | 🟡 | The portal installs on a phone, but rings only while it is open: ringing it while closed needs push, which isn't built |
+| Desktop app | ✅ | The portal installs as an app (Chrome, Edge, Safari) and shows incoming and missed calls as notifications, with Answer and Decline where the browser has buttons (2026-12-30). It has to be open |
 | Third-party phone provisioning | 🟡 | Line-key editor built; every tenant has a provisioning secret |
 | SMS/MMS, SMS group messaging | 🟡 | Telnyx only; no group threads. Shared inboxes with members, and personal numbers ([SHARED_INBOX_DESIGN.md](SHARED_INBOX_DESIGN.md)): who sees what, one thread per person, pictures both ways, unread per person, claim/assign, resolve, the phone portal inbox, and `/v1/threads` with thread and sender in `message.*` events, tried end to end. Still to do: pictures through the API, `thread.*` events. **Blocked: group SMS/MMS** (several outside people in one conversation): a group text that arrives is kept one-to-one with the sender, with a note that replies reach only them (`SHARED_INBOX_DESIGN.md` §4) |
 | Fax to desktop (T.38) | 🟡 | T.38 per number or pair of numbers by rule, learned from failures, with fallback to audio (F2a); passing faxes through to a machine (bridging) is F2c |
