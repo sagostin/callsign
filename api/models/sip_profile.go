@@ -64,6 +64,16 @@ type SIPProfileDomain struct {
 	Parse          bool      `json:"parse"`
 }
 
+// DeleteSIPProfileRows deletes a profile's settings and domains. By field,
+// not column: the columns are named s_ip_profile_uuid.
+func DeleteSIPProfileRows(db *gorm.DB, profile uuid.UUID) {
+	if profile == uuid.Nil {
+		return // a zero field would match every profile's rows
+	}
+	db.Where(&SIPProfileSetting{SIPProfileUUID: profile}).Delete(&SIPProfileSetting{})
+	db.Where(&SIPProfileDomain{SIPProfileUUID: profile}).Delete(&SIPProfileDomain{})
+}
+
 // SofiaGlobalSetting represents global Sofia settings
 type SofiaGlobalSetting struct {
 	ID           uint   `json:"id" gorm:"primaryKey"`
@@ -309,8 +319,7 @@ func EnsureDefaultProfiles(db *gorm.DB) error {
 		// Also check for soft-deleted profile and permanently remove it
 		var softDeleted SIPProfile
 		if err := db.Unscoped().Where("profile_name = ? AND deleted_at IS NOT NULL", p.Name).First(&softDeleted).Error; err == nil {
-			db.Unscoped().Where("sip_profile_uuid = ?", softDeleted.UUID).Delete(&SIPProfileSetting{})
-			db.Unscoped().Where("sip_profile_uuid = ?", softDeleted.UUID).Delete(&SIPProfileDomain{})
+			DeleteSIPProfileRows(db, softDeleted.UUID)
 			db.Unscoped().Delete(&softDeleted)
 		}
 

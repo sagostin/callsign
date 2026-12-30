@@ -45,12 +45,12 @@ The newer forms share `FormPage`, `FormSection` and `FormField`: linked labels, 
 
 1. ✔ Extension, Extension Profiles: labels, errors by the field and phone width are done, in their own layout
 2. ✔ Trunk, Device, Device Profile, Fax Box
-3. SIP Profile, Feature Code, Speed Dial, Paging (members are typed as text; use a picker)
+3. ✔ SIP Profile, Feature Code, Speed Dial, Paging (its phones are picked from a list, or given as ranges)
 4. Tenant Settings, Global Settings
 
 Also:
 
-- **Dialog or page.** A form with more than about six fields should be a page. ✔ Trunks, Device Profiles and Add Device were dialogs, the first taller than the window; they are pages now.
+- **Dialog or page.** A form with more than about six fields should be a page. ✔ Trunks, Device Profiles, Add Device, SIP Profiles, Feature Codes, Speed Dials and Paging were dialogs, some taller than the window; they are pages now.
 - **Save.** Some sections save as you change them, others wait for a button, on the same page. One rule: a form saves with its button.
 - **Browser pop-ups.** 63 `confirm()` and 11 `alert()` calls. Use one dialog, and messages in the page.
 - **Icon buttons.** 31 on 24 screens have no name.
@@ -72,7 +72,7 @@ Also:
 - System → Device Templates lists variables in an older form than templates use.
 - The list of Classes of Service says "Every call" for a class with nothing chosen, which reads as a mistake when it is named "Internal only".
 - An empty list says "No data available". Say what the page is for, with its button.
-- Names differ between menu, title and buttons: "Voicemail" and "Voicemail Manager", "Paging" and "Page Groups", "Call History" and "Call Detail Records".
+- Names differ between menu, title and buttons: "Voicemail" and "Voicemail Manager", "Call History" and "Call Detail Records". ✔ "Paging" is now both the menu name and the title.
 - Edit and Delete run together in many tables.
 - User portal → Dialer runs off a phone's screen, and its number box and call-back buttons have no name.
 

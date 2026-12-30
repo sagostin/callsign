@@ -553,13 +553,13 @@ Can be synced from external sources. Linked to time conditions for automatic hol
 
 ### Speed Dials
 
-Speed dial groups with assigned extensions/numbers. Dialed via feature code (e.g., `*801`, `*802`).
+Lists of short codes for phone numbers and extensions, at **Admin → Speed Dials**. Each list has a prefix and each number a slot: with the prefix `*0`, slot 1 is dialed as `*01`.
 
-### Paging Groups
+### Paging
 
 ![Paging groups](screenshots/tenant-paging.png)
 
-Broadcast audio to multiple extensions simultaneously (intercom). Managed at **Admin → Paging Groups**.
+Speak to several phones at once: they answer by themselves, on speaker. Managed at **Admin → Paging**. Pick the extensions, or give a range such as 1100 to 1199, which also covers extensions added later.
 
 ### Call Broadcasts
 

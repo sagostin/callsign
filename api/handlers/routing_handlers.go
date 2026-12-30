@@ -546,7 +546,8 @@ func (h *Handler) CreateFeatureCode(c *fiber.Ctx) error {
 		return resp
 	}
 
-	if err := h.DB.Create(&code).Error; err != nil {
+	off := turnedOff(c.Body(), map[string]bool{"enabled": code.Enabled, "park_announce": code.ParkAnnounce})
+	if err := createWithOff(h.DB, &code, off); err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 

@@ -1043,8 +1043,7 @@ func (h *Handler) purgeDeletedSIPProfile(name string) {
 	if err := h.DB.Unscoped().Where("profile_name = ? AND deleted_at IS NOT NULL", name).First(&old).Error; err != nil {
 		return
 	}
-	h.DB.Unscoped().Where("sip_profile_uuid = ?", old.UUID).Delete(&models.SIPProfileSetting{})
-	h.DB.Unscoped().Where("sip_profile_uuid = ?", old.UUID).Delete(&models.SIPProfileDomain{})
+	models.DeleteSIPProfileRows(h.DB, old.UUID)
 	h.DB.Unscoped().Delete(&old)
 }
 
@@ -1070,29 +1069,19 @@ func (h *Handler) writeSIPProfileToDisk(profile *models.SIPProfile) error {
 	if len(profile.Settings) > 0 {
 		settings = profile.Settings
 	} else {
-		h.DB.Where("sip_profile_uuid = ?", profile.UUID).Find(&settings)
+		h.DB.Where(&models.SIPProfileSetting{SIPProfileUUID: profile.UUID}).Find(&settings)
 	}
 
 	if len(profile.Domains) > 0 {
 		domains = profile.Domains
 	} else {
-		h.DB.Where("sip_profile_uuid = ?", profile.UUID).Find(&domains)
+		h.DB.Where(&models.SIPProfileDomain{SIPProfileUUID: profile.UUID}).Find(&domains)
 	}
 
 	return writer.WriteProfile(profile, settings, domains)
 }
 
 func (h *Handler) ListSIPProfiles(c *fiber.Ctx) error {
-	// Dedup cleanup: remove duplicate settings (same profile + setting_name)
-	// This fixes any historical duplication from GORM auto-cascade creates
-	h.DB.Exec(`
-		DELETE FROM sip_profile_settings
-		WHERE id NOT IN (
-			SELECT MIN(id) FROM sip_profile_settings
-			GROUP BY sip_profile_uuid, setting_name
-		)
-	`)
-
 	var profiles []models.SIPProfile
 	if err := h.DB.Preload("Settings").Preload("Domains").Order("profile_name").Find(&profiles).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to retrieve SIP profiles"})
@@ -1124,7 +1113,7 @@ func (h *Handler) SyncSIPProfiles(c *fiber.Ctx) error {
 	h.DB.Preload("Settings").Preload("Domains").Order("profile_name").Find(&profiles)
 
 	return c.JSON(fiber.Map{
-		"message": fmt.Sprintf("Sync complete. Found %d profiles in database.", len(profiles)),
+		"message": fmt.Sprintf("Profile files written (%d profiles).", len(profiles)),
 		"data":    profiles,
 		"path":    profilesPath,
 	})
@@ -1228,10 +1217,12 @@ func (h *Handler) UpdateSIPProfile(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "SIP profile not found"})
 	}
 
-	var input models.SIPProfile
+	// What the request leaves out stays as it is.
+	input := profile
 	if err := c.BodyParser(&input); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
+	input.CreatedAt = profile.CreatedAt
 	if err := validSofiaName("profile", input.ProfileName); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -1363,8 +1354,7 @@ func (h *Handler) DeleteSIPProfile(c *fiber.Ctx) error {
 	}
 
 	// Delete the profile's settings and domain entries
-	h.DB.Where("sip_profile_uuid = ?", profile.UUID).Delete(&models.SIPProfileSetting{})
-	h.DB.Where("sip_profile_uuid = ?", profile.UUID).Delete(&models.SIPProfileDomain{})
+	models.DeleteSIPProfileRows(h.DB, profile.UUID)
 
 	if err := h.DB.Delete(&profile).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete SIP profile"})

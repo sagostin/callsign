@@ -55,8 +55,9 @@ func pageGroupDestinations(in pageMembersInput, tenantID uint) ([]models.PageGro
 }
 
 // savePageGroup writes group and, if the body carried a member list,
-// replaces its members (saves used to drop or duplicate them).
-func (h *Handler) savePageGroup(group *models.PageGroup, in pageMembersInput, create bool) error {
+// replaces its members (saves used to drop or duplicate them). off: what a
+// new group turns off, see turnedOff.
+func (h *Handler) savePageGroup(group *models.PageGroup, in pageMembersInput, create bool, off map[string]interface{}) error {
 	var rows []models.PageGroupDestination
 	if in.Destinations != nil {
 		var err error
@@ -68,7 +69,7 @@ func (h *Handler) savePageGroup(group *models.PageGroup, in pageMembersInput, cr
 	return h.DB.Transaction(func(tx *gorm.DB) error {
 		var err error
 		if create {
-			err = tx.Omit("Destinations").Create(group).Error
+			err = createWithOff(tx.Omit("Destinations"), group, off)
 		} else {
 			err = tx.Omit("Destinations").Save(group).Error
 		}
@@ -88,6 +89,21 @@ func (h *Handler) savePageGroup(group *models.PageGroup, in pageMembersInput, cr
 	})
 }
 
+var pageNumberRE = regexp.MustCompile(`^[0-9*#]+$`)
+
+// cleanPageGroup trims a group's name and number and says what is wrong
+// with them.
+func cleanPageGroup(g *models.PageGroup) string {
+	g.Name, g.Extension = strings.TrimSpace(g.Name), strings.TrimSpace(g.Extension)
+	if g.Name == "" {
+		return "Enter a name"
+	}
+	if !pageNumberRE.MatchString(g.Extension) {
+		return "The number to dial can have digits, * and # only"
+	}
+	return ""
+}
+
 func (h *Handler) CreatePageGroup(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 
@@ -100,11 +116,16 @@ func (h *Handler) CreatePageGroup(c *fiber.Ctx) error {
 
 	group.ID = 0
 	group.TenantID = tenantID
+	if msg := cleanPageGroup(&group); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
+	}
+	off := turnedOff(c.Body(), map[string]bool{"enabled": group.Enabled, "check_busy": group.CheckBusy,
+		"is_moderator": group.IsModerator, "end_conf_on_leave": group.EndConfOnLeave})
 	if resp, blocked := rejectNumberConflict(c, h.DB, tenantID, models.LiteralCandidate(models.NumberKindPageGroup, 0, group.Extension)); blocked {
 		return resp
 	}
 
-	if err := h.savePageGroup(&group, members, true); err != nil {
+	if err := h.savePageGroup(&group, members, true, off); err != nil {
 		return h.pageGroupError(c, err)
 	}
 	h.DB.Preload("Destinations").First(&group, group.ID)
@@ -151,13 +172,16 @@ func (h *Handler) UpdatePageGroup(c *fiber.Ctx) error {
 	}
 
 	group.TenantID = tenantID
+	if msg := cleanPageGroup(&group); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
+	}
 	if resp, blocked := h.rejectChangedNumbers(c, tenantID, models.NumberKindPageGroup, group.ID,
 		[]string{beforeExt}, []string{group.Extension}, wasEnabled, group.Enabled); blocked {
 		return resp
 	}
 	var members pageMembersInput
 	_ = c.BodyParser(&members)
-	if err := h.savePageGroup(&group, members, false); err != nil {
+	if err := h.savePageGroup(&group, members, false, nil); err != nil {
 		return h.pageGroupError(c, err)
 	}
 	h.DB.Preload("Destinations").First(&group, group.ID)

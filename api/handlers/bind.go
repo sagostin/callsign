@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm"
 )
 
 // identityFields are never taken from a request body when updating a record
@@ -97,4 +98,31 @@ func onlyNamed(body []byte, cols map[string]interface{}) map[string]interface{} 
 		}
 	}
 	return out
+}
+
+// turnedOff picks the switches a request turns off, by column. A new row
+// takes the column's default for false, so on-by-default ones need
+// createWithOff.
+func turnedOff(body []byte, switches map[string]bool) map[string]interface{} {
+	out := map[string]interface{}{}
+	for name, on := range switches {
+		if !on && jsonHasKey(body, name) {
+			out[name] = false
+		}
+	}
+	return out
+}
+
+// createWithOff creates a row, then turns off what turnedOff found.
+func createWithOff(db *gorm.DB, row interface{}, off map[string]interface{}) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(row).Error; err != nil || len(off) == 0 {
+			return err
+		}
+		// Without hooks: they check the row, not this change.
+		if err := tx.Model(row).UpdateColumns(off).Error; err != nil {
+			return err
+		}
+		return tx.First(row).Error
+	})
 }
