@@ -614,4 +614,8 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 
 .dates-editor { display: flex; flex-direction: column; gap: 8px; }
 .date-row { display: flex; gap: 8px; align-items: center; }
+
+@media (max-width: 768px) {
+  .stats-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 </style>

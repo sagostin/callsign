@@ -313,4 +313,11 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 .switch input:checked + .slider { background-color: var(--primary-color); }
 .switch input:checked + .slider:before { transform: translateX(14px); }
 .switch.small input:checked + .slider:before { transform: translateX(12px); }
+
+@media (max-width: 768px) {
+  .modal-overlay { padding: 12px; }
+  .form-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .node-row { flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--border-color); }
+  .node-row .input-field:not(.small, .tiny) { flex: 1 1 150px; min-width: 0; }
+}
 </style>

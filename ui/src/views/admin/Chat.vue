@@ -31,7 +31,7 @@
 
     <!-- Threads Tab -->
     <div class="tab-content" v-if="activeTab === 'threads'">
-      <div class="threads-layout">
+      <div class="threads-layout" :class="{ reading: selectedThread }">
         <!-- Thread List -->
         <div class="thread-list-panel">
           <div class="panel-header">
@@ -72,6 +72,7 @@
         <div class="thread-detail-panel">
           <template v-if="selectedThread">
             <div class="detail-header">
+              <button type="button" class="back-to-threads" @click="selectedThread = null">Back</button>
               <div class="user-details">
                 <h3>{{ selectedThread.name }}</h3>
                 <span class="status-text">{{ selectedThread.status || 'Active' }}</span>
@@ -959,4 +960,15 @@ button.btn-icon:hover { background: var(--bg-app); color: var(--text-primary); }
 .icon-xs { width: 14px; height: 14px; }
 .icon-sm { width: 18px; height: 18px; }
 .muted { color: var(--text-muted); }
+.back-to-threads { display: none; }
+
+@media (max-width: 768px) {
+  .view-header { align-items: flex-start; }
+  .tab-content { padding: 12px; }
+  /* The list, or the open thread: there is no room for both. */
+  .thread-list-panel { width: 100%; }
+  .threads-layout:not(.reading) .thread-detail-panel, .threads-layout.reading .thread-list-panel { display: none; }
+  .detail-header .user-details { flex: 1; min-width: 0; }
+  .back-to-threads { display: block; margin-right: 12px; padding: 4px 0; border: none; background: none; color: var(--primary-color); font-size: 13px; font-weight: 500; cursor: pointer; }
+}
 </style>

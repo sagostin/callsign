@@ -522,4 +522,12 @@ const ariaSort = (by) => (sort.value.by === by ? (sort.value.order === 'asc' ? '
 .btn-icon.small { padding: 4px; }
 .btn-icon-left { width: 14px; height: 14px; }
 .icon-sm { width: 16px; height: 16px; }
+
+@media (max-width: 768px) {
+  .view-header { align-items: flex-start; }
+  .stats-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filter-group { flex-wrap: wrap; }
+  .filter-group label { flex-basis: 100%; }
+  .filter-input { flex: 1 1 110px; min-width: 0; }
+}
 </style>

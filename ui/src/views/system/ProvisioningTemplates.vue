@@ -725,4 +725,18 @@ const deleteTemplate = async (template) => {
   border-color: var(--primary-color);
   color: white;
 }
+
+@media (max-width: 768px) {
+  .header-actions { flex-wrap: wrap; }
+  .manufacturer-tabs { flex-wrap: wrap; overflow-x: visible; }
+  .stats-row { gap: 8px; }
+  .stat-card { flex-direction: column; gap: 2px; padding: 12px 6px; min-width: 0; }
+  .stat-label { font-size: 10px; margin: 0; }
+  .single-manufacturer { padding: 12px; }
+  .model-grid, .model-grid.large { grid-template-columns: 1fr; }
+  .editor-layout { grid-template-columns: minmax(0, 1fr); }
+  .mfg-add-row { flex-wrap: wrap; }
+  .mfg-add-row .input-field:not(.color-input) { flex: 1 1 100%; }
+  .mfg-name-input { min-width: 0; }
+}
 </style>

@@ -460,4 +460,8 @@ onMounted(() => {
 .modal-header h3 { margin: 0; font-size: 16px; }
 .modal-body { padding: 20px; max-height: 60vh; overflow-y: auto; }
 .modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
+
+@media (max-width: 768px) {
+  .stats-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 </style>
