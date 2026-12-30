@@ -462,6 +462,7 @@ func (r *Router) Init() {
 	extensions.Delete("/:ext/device-lines/:lineId", r.Handler.RemoveExtensionFromDevice)
 
 	// Call Handling Rules for Extension
+	extensions.Get("/:ext/call-handling", r.Handler.GetCallHandling)
 	extensions.Get("/:ext/call-rules", r.Handler.ListCallHandlingRules)
 	extensions.Post("/:ext/call-rules", r.Handler.CreateCallHandlingRule)
 	extensions.Put("/:ext/call-rules/:ruleId", r.Handler.UpdateCallHandlingRule)

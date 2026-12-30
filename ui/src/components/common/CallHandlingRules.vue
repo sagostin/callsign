@@ -343,7 +343,8 @@ const form = ref(defaultForm())
 
 const hasAnyEvent = computed(() => 
   form.value.events.on_phone || form.value.events.no_answer || 
-  form.value.events.any_call || form.value.events.unavailable
+  form.value.events.any_call || form.value.events.unavailable ||
+  form.value.events.offline || form.value.events.dnd
 )
 
 // Drag and drop state
@@ -451,11 +452,13 @@ const getActiveEvents = (rule) => {
   if (rule.events?.on_phone) events.push('Busy')
   if (rule.events?.no_answer) events.push('No Answer')
   if (rule.events?.unavailable) events.push('Unavailable')
+  if (rule.events?.offline) events.push('Offline')
+  if (rule.events?.dnd) events.push('Do not disturb')
   return events
 }
 
 const formatAction = (rule) => {
-  const actions = { forward: 'Forward', voicemail: 'Voicemail', find_me: 'Find Me', reject: 'Reject', ring_devices: 'Ring Devices' }
+  const actions = { forward: 'Forward', voicemail: 'Voicemail', find_me: 'Find Me', reject: 'Reject', ring_devices: 'Ring Devices', steps: 'Steps' }
   return actions[rule.action_type] || rule.action_type
 }
 

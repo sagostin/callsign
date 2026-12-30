@@ -1,12 +1,12 @@
 # Call handling and extension profiles
 
-**Status, 2026-12-29: proposed, not built.**
+**Status, 2026-12-29:** step 1 is built. The screens are as before until step 2.
 
 One ordered list decides what happens to a call for an extension. A profile can hold the same list, and everything else a group of extensions shares.
 
-## Today
+## Before
 
-An extension's calls are decided by six things over two tabs: ring strategy, always forward, forward on busy / no answer / not signed in, follow me, the no-answer action, and rules. They overlap ("find me" in a rule is follow me again), and the order they run in isn't shown anywhere:
+An extension's calls were decided by six things over two tabs: ring strategy, always forward, forward on busy / no answer / not signed in, follow me, the no-answer action, and rules. They overlap ("find me" in a rule is follow me again), and the order they run in isn't shown anywhere:
 
 > own rules → own forwarding, follow me, do not disturb → profile's rules → no-answer action → tenant's forwarding → voicemail
 
@@ -30,18 +30,19 @@ An extension's **Call handling** tab reads top to bottom, like the call:
 - **Only if:** who is calling (number, prefix, name, number list, contact), a time condition or holiday list by name, which number was called, presence. Hours typed into a rule keep working.
 - **Do:** one or more steps in order. Ring (which devices, how long, together or in turn), ring other numbers (delay, press 1), send to any destination the rest of the system offers (extension, queue, ring group, menu, voicemail with a greeting), or refuse.
 - **First match decides.** If its last step isn't answered, the "nobody answers" rows run once.
+- **A step that can't be done** (a number the extension may not call, voicemail switched off) is passed over. A row that could reach nobody leaves the call to the next row.
 
 Quick switches stay on top for what people change every day: **do not disturb** and **forward everything to…**. They, `*72`, `*73`, `*78`, `*21` and the user portal write the same rows.
 
 ## Where a row comes from
 
-Each "when" uses the first level that has rows for it:
+Each "when" tries the extension's rows, then the next level's if none of them is for this call:
 
-> extension → profile → tenant → built in (ring 25 s, then voicemail)
+> extension → profile → tenant → built in (ring for the usual time, then voicemail)
 
 Inherited rows are shown in grey with where they come from, and a button to change them for this extension. A profile can **lock** a "when", so its extensions follow it; the tab says so. A **Try a call** box (caller, time, state) shows which row runs and why.
 
-This is one change in order: today a profile's rules run after the extension's forwarding even when the extension has rules of its own. Moving existing settings over keeps what each extension does now.
+Existing settings keep doing what they did.
 
 ## Profiles in sections
 
@@ -65,13 +66,23 @@ Where a call goes stays in the tenant's [routing rules](ROUTING_RULES_DESIGN.md)
 
 Each is one pull request and works alone.
 
-1. **One list behind the scenes.** Store and run rows with steps; copy existing settings into them; keep the old fields readable by the API. Test old against new, for every mix of settings.
-2. **The Call handling tab** and the portal's page, with "Try a call". The Forwarding tab goes.
+1. **One list behind the scenes.** ✔ See below.
+2. **The Call handling tab** and the portal's page, with "Try a call", and the new conditions (time condition, number list, number called). The Forwarding tab goes.
 3. **Profiles in sections**, with inheritance and locks. Unused profile fields go.
 4. **Calling out:** class of service and tags in profiles; the two boxes go.
 5. **The rest of the sections**, and rules from the profile page.
 
-## To decide
+## Step 1, as built
+
+- `models/call_list.go` puts an extension's rows in order. Call control runs that list and nothing else, and the call map draws it.
+- **Rules are the stored rows.** A rule can have steps (`action_type: "steps"`), and can be for "nothing signed in" or "do not disturb" alone. Rules saved before run as steps too.
+- **Forwarding, follow me and the no-answer action aren't copied.** They are rows made from their own fields on each call. A copy would have to be kept in step with the star codes, the portal, the API and the phone lamps, which all change those fields. It also means there is nothing to migrate, and going back a version loses only rules with steps.
+- `GET /api/extensions/:ext/call-handling` returns the whole list with where each row comes from.
+- **Same as before:** a test runs the old engine beside the new one on random mixes of settings, profiles, permissions, rules and ring results, and compares every command to the switch and every line of the journey. 2,000 mixes run with the tests; `CALL_MIXES=12000` tries 48,000.
+
+## Decided
+
+The suggestions below were taken on 2026-12-29.
 
 1. Should a profile be able to lock call handling, or only suggest it? Suggested: lock, off by default.
 2. Should users be able to edit the whole list in the portal, or only the switches and "nobody answers"? Suggested: the whole list, with a switch in the profile.

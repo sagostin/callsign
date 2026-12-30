@@ -38,17 +38,22 @@ type CallHandlingRule struct {
 	Conditions CallHandlingConditions `json:"conditions" gorm:"type:jsonb;default:'[]'"`
 
 	// Action - what to do when rule matches
-	ActionType   string                   `json:"action_type" gorm:"not null"`                  // forward, voicemail, find_me, reject, ring_devices
+	ActionType   string                   `json:"action_type" gorm:"not null"`                  // steps; or forward, voicemail, find_me, reject, ring_devices
 	ActionTarget string                   `json:"action_target"`                                // Forward number, voicemail box, etc.
 	ActionParams CallHandlingActionParams `json:"action_params" gorm:"type:jsonb;default:'{}'"` // Additional settings
+
+	// Steps is what the rule does when ActionType is "steps" (call_list.go).
+	Steps HandlingSteps `json:"steps" gorm:"type:jsonb;default:'[]'"`
 }
 
 // CallHandlingEvents defines when a rule should be evaluated
 type CallHandlingEvents struct {
-	OnPhone     bool `json:"on_phone"`    // User is currently on another call (busy)
-	NoAnswer    bool `json:"no_answer"`   // Ring timeout reached with no answer
-	AnyCall     bool `json:"any_call"`    // Any incoming call (always evaluate)
-	Unavailable bool `json:"unavailable"` // DND mode, offline, or unregistered
+	OnPhone     bool `json:"on_phone"`          // User is currently on another call (busy)
+	NoAnswer    bool `json:"no_answer"`         // Ring timeout reached with no answer
+	AnyCall     bool `json:"any_call"`          // Any incoming call (always evaluate)
+	Unavailable bool `json:"unavailable"`       // DND mode, offline, or unregistered
+	Offline     bool `json:"offline,omitempty"` // No phone or app is signed in
+	DND         bool `json:"dnd,omitempty"`     // Do not disturb is on
 }
 
 // CallHandlingCondition defines a single condition to match

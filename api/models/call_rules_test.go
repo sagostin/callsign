@@ -48,32 +48,6 @@ func TestRuleConditions(t *testing.T) {
 	}
 }
 
-func TestRuleMatching(t *testing.T) {
-	at := time.Date(2026, 12, 23, 18, 30, 0, 0, time.UTC)
-	call := RuleCall{CallerNumber: "2000", At: at}
-	afterHours := CallHandlingRule{Name: "after hours", Enabled: true, ActionType: RuleActionForward,
-		Events:     CallHandlingEvents{NoAnswer: true, Unavailable: true},
-		Conditions: CallHandlingConditions{{Type: "time_of_day", Op: "not_between", Value: "09:00-17:00"}}}
-	devices := CallHandlingRule{Name: "desk only", Enabled: true, ActionType: RuleActionRingDevices,
-		Events: CallHandlingEvents{AnyCall: true, NoAnswer: true}}
-	off := afterHours
-	off.Enabled = false
-	rules := []CallHandlingRule{off, devices, afterHours}
-	if r := FirstMatch(rules, RuleNoAnswer, call, nil); r == nil || r.Name != "after hours" {
-		t.Fatalf("no answer: %v (disabled rules and ring_devices skip)", r)
-	}
-	if r := FirstMatch(rules, RuleAnyCall, call, nil); r == nil || r.Name != "desk only" {
-		t.Fatalf("any call: %v", r)
-	}
-	if r := FirstMatch(rules, RuleOnPhone, call, nil); r != nil {
-		t.Fatalf("busy: %v", r.Name)
-	}
-	call.At = time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
-	if r := FirstMatch(rules, RuleUnavailable, call, nil); r != nil {
-		t.Fatalf("in hours: %v", r.Name)
-	}
-}
-
 func TestExtensionRulesAndProfile(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {

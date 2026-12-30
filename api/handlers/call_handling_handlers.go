@@ -10,6 +10,37 @@ import (
 	"github.com/gofiber/fiber/v2"
 )
 
+// GetCallHandling returns an extension's whole call handling as one list:
+// at each point of a call, the rows that are tried, in order, and where each
+// comes from. It is what calls to the extension do (models/call_list.go).
+func (h *Handler) GetCallHandling(c *fiber.Ctx) error {
+	extID, _ := strconv.Atoi(c.Params("ext"))
+	var ext models.Extension
+	if err := h.DB.Where("id = ? AND tenant_id = ?", extID, middleware.GetTenantID(c)).First(&ext).Error; err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
+	}
+	list := models.LoadCallHandling(h.DB, &ext)
+	out := fiber.Map{}
+	for _, when := range models.HandlingEvents {
+		out[string(when)] = list.Rows(when)
+	}
+	return c.JSON(fiber.Map{"data": fiber.Map{
+		"do_not_disturb": ext.DoNotDisturb,
+		"ring_timeout":   models.RingTimeout(h.DB, &ext),
+		"rows":           out,
+	}})
+}
+
+// cleanRuleSteps checks the steps of a rule that has them, before saving.
+func cleanRuleSteps(r *models.CallHandlingRule) (err error) {
+	if r.ActionType != models.RuleActionSteps {
+		r.Steps = nil
+		return nil
+	}
+	r.Steps, err = r.Steps.Clean(r.Events)
+	return err
+}
+
 // ListCallHandlingRules lists call handling rules for an extension
 func (h *Handler) ListCallHandlingRules(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
@@ -43,6 +74,9 @@ func (h *Handler) CreateCallHandlingRule(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	if err := cleanRuleSteps(&rule); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 	rule.TenantID = tenantID
 	extIDUint := uint(extID)
 	rule.ExtensionID = &extIDUint
@@ -91,6 +125,10 @@ func (h *Handler) UpdateCallHandlingRule(c *fiber.Ctx) error {
 	rule.ActionType = input.ActionType
 	rule.ActionTarget = input.ActionTarget
 	rule.ActionParams = input.ActionParams
+	rule.Steps = input.Steps
+	if err := cleanRuleSteps(&rule); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 
 	if err := h.DB.Save(&rule).Error; err != nil {
 		h.logError("CALL", "UpdateCallHandlingRule: Failed to update call handling rule", h.reqFields(c, nil))
@@ -171,6 +209,9 @@ func (h *Handler) CreateProfileCallHandlingRule(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	if err := cleanRuleSteps(&rule); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 	rule.TenantID = tenantID
 	profileIDUint := uint(profileID)
 	rule.ProfileID = &profileIDUint
@@ -218,6 +259,10 @@ func (h *Handler) UpdateProfileCallHandlingRule(c *fiber.Ctx) error {
 	rule.ActionType = input.ActionType
 	rule.ActionTarget = input.ActionTarget
 	rule.ActionParams = input.ActionParams
+	rule.Steps = input.Steps
+	if err := cleanRuleSteps(&rule); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 
 	if err := h.DB.Save(&rule).Error; err != nil {
 		h.logError("CALL", "UpdateProfileCallHandlingRule: Failed to update call handling rule", h.reqFields(c, nil))
