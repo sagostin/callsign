@@ -30,10 +30,11 @@ func (h *Handler) checkClassOfService(tenantID uint, id *uint) string {
 type classOfServiceView struct {
 	models.ClassOfService
 	Extensions int64 `json:"extensions"`
+	Profiles   int64 `json:"profiles"`
 }
 
 // ListClassesOfService lists the tenant's classes with how many extensions
-// use each, and the call classes one can allow.
+// and profiles use each, and the call classes one can allow.
 func (h *Handler) ListClassesOfService(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 	var list []models.ClassOfService
@@ -42,16 +43,20 @@ func (h *Handler) ListClassesOfService(c *fiber.Ctx) error {
 		ClassOfServiceID uint
 		N                int64
 	}
-	var counts []count
-	h.DB.Model(&models.Extension{}).Select("class_of_service_id, count(*) as n").
-		Where("tenant_id = ? AND class_of_service_id IS NOT NULL", tenantID).Group("class_of_service_id").Scan(&counts)
-	used := map[uint]int64{}
-	for _, x := range counts {
-		used[x.ClassOfServiceID] = x.N
+	uses := func(model interface{}) map[uint]int64 {
+		var counts []count
+		h.DB.Model(model).Select("class_of_service_id, count(*) as n").
+			Where("tenant_id = ? AND class_of_service_id IS NOT NULL", tenantID).Group("class_of_service_id").Scan(&counts)
+		used := map[uint]int64{}
+		for _, x := range counts {
+			used[x.ClassOfServiceID] = x.N
+		}
+		return used
 	}
+	extensions, profiles := uses(&models.Extension{}), uses(&models.ExtensionProfile{})
 	out := make([]classOfServiceView, len(list))
 	for i, cos := range list {
-		out[i] = classOfServiceView{cos, used[cos.ID]}
+		out[i] = classOfServiceView{cos, extensions[cos.ID], profiles[cos.ID]}
 	}
 	return c.JSON(fiber.Map{"data": out, "call_classes": models.CallClassChoices(h.DB, tenantID)})
 }
@@ -120,7 +125,8 @@ func (h *Handler) UpdateClassOfService(c *fiber.Ctx) error {
 	return h.saveClassOfService(c, cos)
 }
 
-// DeleteClassOfService refuses while extensions use it, naming a few.
+// DeleteClassOfService refuses while extensions or profiles use it, naming
+// a few.
 func (h *Handler) DeleteClassOfService(c *fiber.Ctx) error {
 	cos, err := h.classOfService(c)
 	if err != nil {
@@ -131,6 +137,13 @@ func (h *Handler) DeleteClassOfService(c *fiber.Ctx) error {
 		Order("extension").Limit(5).Pluck("extension", &exts)
 	if len(exts) > 0 {
 		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Extensions use it (" + strings.Join(exts, ", ") +
+			"). Give them another class of service first."})
+	}
+	var profiles []string
+	h.DB.Model(&models.ExtensionProfile{}).Where("tenant_id = ? AND class_of_service_id = ?", cos.TenantID, cos.ID).
+		Order("name").Limit(5).Pluck("name", &profiles)
+	if len(profiles) > 0 {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Extension profiles use it (" + strings.Join(profiles, ", ") +
 			"). Give them another class of service first."})
 	}
 	h.DB.Delete(cos)

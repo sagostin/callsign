@@ -32,14 +32,24 @@ type ExtensionProfile struct {
 	// Call handling overrides
 	CallHandling CallHandlingOverride `json:"call_handling" gorm:"type:jsonb;default:'{}'"`
 
+	// ClassOfServiceID names the calls its extensions may make, unless an
+	// extension has a class of its own. Nil leaves it to the extension.
+	ClassOfServiceID *uint `json:"class_of_service_id" gorm:"index"`
+	// Tags count as tags of its extensions in routing rules.
+	Tags []string `json:"tags" gorm:"serializer:json;type:text"`
+
 	// Extension count is computed, not stored
 }
 
 // ExtensionPermissions defines what an extension can do
 type ExtensionPermissions struct {
-	Outbound      bool `json:"outbound"`
-	International bool `json:"international"`
-	Portal        bool `json:"portal"`
+	// OldOutbound and OldInternational are the switches profiles had before
+	// they named a class of service. They count until ConvertProfileCalls
+	// has turned them into one.
+	OldOutbound      *bool `json:"outbound,omitempty"`
+	OldInternational *bool `json:"international,omitempty"`
+
+	Portal bool `json:"portal"`
 	// Recording: whether its extensions' calls are recorded, both ways,
 	// whatever they or the tenant set. Unset leaves it to them.
 	Recording *bool `json:"recording,omitempty"`

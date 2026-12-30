@@ -689,6 +689,15 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 			return 0, fmt.Errorf("%s: %w", u.table, err)
 		}
 	}
+	// An older server's profiles have switches in place of a class of service.
+	if len(rows["extension_profiles"]) > 0 {
+		if err := models.AddStandardClasses(tx, uint(newTenant)); err != nil {
+			return 0, fmt.Errorf("classes of service: %w", err)
+		}
+		if err := models.ConvertProfileCalls(tx, uint(newTenant)); err != nil {
+			return 0, fmt.Errorf("extension profiles: %w", err)
+		}
+	}
 	var keys []string
 	for k := range cleared {
 		keys = append(keys, k)

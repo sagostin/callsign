@@ -145,8 +145,8 @@ func RulesUsingTimeCondition(db *gorm.DB, tenantID, id uint) []string {
 	return names
 }
 
-// TenantTags are the tags in use in a tenant, on extensions, classes of
-// service and account codes.
+// TenantTags are the tags in use in a tenant, on extensions, their
+// profiles, classes of service and account codes.
 func TenantTags(db *gorm.DB, tenantID uint) ([]string, error) {
 	var exts []Extension
 	var classes []ClassOfService
@@ -160,7 +160,14 @@ func TenantTags(db *gorm.DB, tenantID uint) ([]string, error) {
 	if err := db.Select("id", "tags").Where("tenant_id = ? AND tags LIKE ?", tenantID, `%"%`).Find(&codes).Error; err != nil {
 		return nil, fmt.Errorf("load tags: %w", err)
 	}
+	var profiles []ExtensionProfile
+	if err := db.Select("id", "tags").Where("tenant_id = ? AND tags LIKE ?", tenantID, `%"%`).Find(&profiles).Error; err != nil {
+		return nil, fmt.Errorf("load tags: %w", err)
+	}
 	out := []string{}
+	for _, p := range profiles {
+		out = append(out, p.Tags...)
+	}
 	for _, c := range codes {
 		out = append(out, c.Tags...)
 	}

@@ -3,7 +3,6 @@ package models
 import (
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -23,7 +22,8 @@ const (
 // EmergencyNumbers are numbers no call restriction ever blocks.
 var EmergencyNumbers = []string{"911", "933", "112", "999", "000", "110", "119", "111"}
 
-// TollAllowFor turns the two permission switches into a toll_allow list.
+// TollAllowFor turns the two switches profiles used to have into a
+// toll_allow list.
 func TollAllowFor(outbound, international bool) string {
 	switch {
 	case !outbound:
@@ -38,7 +38,7 @@ func TollAllowFor(outbound, international bool) string {
 // it has one, otherwise from its own settings.
 type EffectivePermissions struct {
 	TollAllow      string   // "" = every class
-	Tags           []string // its own and its class of service's, for routing rules
+	Tags           []string // its own, its class of service's and its profile's, for routing rules
 	Location       uint     // where it is (Location.ID), 0 for the tenant's default
 	Portal         bool
 	RecordInbound  bool
@@ -53,30 +53,33 @@ type EffectivePermissions struct {
 	DisabledFeatureCodes []uint
 	RingTimeout          *int
 	profileRecording     *bool
+	profileClass         *uint
+	profileTags          []string
 }
 
-// EffectivePermissionsOf resolves an extension's permissions. Its class
-// of service, when it has one, decides the calls it may make, over its
-// profile and its own toll_allow.
+// EffectivePermissionsOf resolves an extension's permissions. A class of
+// service decides the calls it may make, over its own toll_allow: its own
+// class, or else its profile's.
 func EffectivePermissionsOf(db *gorm.DB, ext *Extension) EffectivePermissions {
 	p := permissionsOf(db, ext)
 	p.Tags = append([]string{}, ext.Tags...)
 	if ext.LocationID != nil {
 		p.Location = *ext.LocationID
 	}
-	if ext.ClassOfServiceID != nil {
+	class := ext.ClassOfServiceID
+	if class == nil {
+		class = p.profileClass
+	}
+	if class != nil {
 		var cos ClassOfService
-		if db.Select("toll_allow", "tags").Where("id = ? AND tenant_id = ?", *ext.ClassOfServiceID, ext.TenantID).First(&cos).Error == nil {
+		if db.Select("toll_allow", "tags").Where("id = ? AND tenant_id = ?", *class, ext.TenantID).First(&cos).Error == nil {
 			p.TollAllow = cos.TollAllow
-			for _, t := range cos.Tags {
-				if !slices.Contains(p.Tags, t) {
-					p.Tags = append(p.Tags, t)
-				}
-			}
+			p.Tags = addTags(p.Tags, cos.Tags)
 		} else {
 			p.TollAllow = TollNone // it was deleted: fail closed
 		}
 	}
+	p.Tags = addTags(p.Tags, p.profileTags)
 	d, _ := LookupSetting(ModuleRecording, SetRCAutomatic)
 	rec := tenantLayers(db, ext.TenantID).WithExtension(ExtensionOverrides(ext)).Resolve(d, SettingScopeExtension)
 	if v, _ := rec.Value.(string); rec.LockedBy != "" || p.profileRecording == nil {
@@ -91,9 +94,13 @@ func EffectivePermissionsOf(db *gorm.DB, ext *Extension) EffectivePermissions {
 func permissionsOf(db *gorm.DB, ext *Extension) EffectivePermissions {
 	if ext.ProfileID != nil {
 		var p ExtensionProfile
-		if db.Select("id", "permissions", "call_handling").First(&p, *ext.ProfileID).Error == nil {
+		if db.Select("id", "permissions", "call_handling", "class_of_service_id", "tags").First(&p, *ext.ProfileID).Error == nil {
+			tollAllow := strings.TrimSpace(ext.TollAllow)
+			if t := p.Permissions.oldTollAllow(); t != nil {
+				tollAllow = *t
+			}
 			return EffectivePermissions{
-				TollAllow:      TollAllowFor(p.Permissions.Outbound, p.Permissions.International),
+				TollAllow:      tollAllow,
 				Portal:         p.Permissions.Portal,
 				Monitor:        p.Permissions.Monitor,
 				ForwardOutside: p.Permissions.ForwardOutside == nil || *p.Permissions.ForwardOutside,
@@ -102,6 +109,8 @@ func permissionsOf(db *gorm.DB, ext *Extension) EffectivePermissions {
 				DisabledFeatureCodes: p.Permissions.DisabledFeatureCodes,
 				RingTimeout:          p.CallHandling.RingTimeout,
 				profileRecording:     p.Permissions.Recording,
+				profileClass:         p.ClassOfServiceID,
+				profileTags:          p.Tags,
 			}
 		}
 	}

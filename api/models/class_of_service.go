@@ -10,7 +10,7 @@ import (
 )
 
 // ClassOfService is a named set of the calls an extension may make: its
-// toll_allow. Extensions point at one (e.g. "internal_only" when a room is
+// toll_allow. Extensions and their profiles point at one (e.g. "internal_only" when a room is
 // empty, "local" once a guest checks in), so changing what a group may
 // call is one edit, and the reset action can switch a phone by key.
 type ClassOfService struct {

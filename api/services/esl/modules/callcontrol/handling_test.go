@@ -228,7 +228,12 @@ func (b *bench) mix(r *rand.Rand) string {
 	e.ProfileID, e.CallTimeout = nil, nil
 	if r.Intn(4) > 0 {
 		e.ProfileID = &prof
-		p := models.ExtensionProfile{ID: prof, TenantID: 1, Name: "P", Permissions: models.ExtensionPermissions{Outbound: true, International: r.Intn(3) == 0}}
+		p := models.ExtensionProfile{ID: prof, TenantID: 1, Name: "P"}
+		if r.Intn(3) > 0 { // or it leaves calls to the extension
+			class := models.ClassOfService{TenantID: 1, Key: "national", Name: "National", TollAllow: models.TollNoInternational}
+			b.must(b.db.Where("tenant_id = 1 AND key = 'national'").FirstOrCreate(&class).Error)
+			p.ClassOfServiceID = &class.ID
+		}
 		if r.Intn(4) == 0 {
 			no := false
 			p.Permissions.ForwardOutside = &no

@@ -28,7 +28,7 @@
 | Toggles, and Call Flows | One page, **Call Flows**: Toggles is a second form for the same records |
 | Ring Groups, and the Ring Groups tab in Queues | Keep the page, drop the tab |
 | Trunks and SIP Profiles, under both Connectivity and System | Keep System's. The tenant copies are for system admins only, and the SIP Profiles copy shows no address, port or status |
-| Extension Profiles and Classes of Service | One idea in two places: see the [design](CALL_HANDLING_DESIGN.md) |
+| Extension Profiles and Classes of Service | ✔ One idea in two places: profiles now name a class, see the [design](CALL_HANDLING_DESIGN.md) |
 
 ### 2. The menu
 

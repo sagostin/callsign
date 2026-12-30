@@ -31,7 +31,7 @@ func TestMigrateRecordingDefaults(t *testing.T) {
 	std, short := FaxBox{TenantID: 1, Name: "std", DID: "1", RetentionDays: &ninety}, FaxBox{TenantID: 1, Name: "short", DID: "2", RetentionDays: &week}
 	db.Create(&std)
 	db.Create(&short)
-	pOff, pOn := ExtensionProfile{TenantID: 1, Name: "off", Permissions: ExtensionPermissions{Outbound: true, Recording: boolp(false)}},
+	pOff, pOn := ExtensionProfile{TenantID: 1, Name: "off", Permissions: ExtensionPermissions{Monitor: true, Recording: boolp(false)}},
 		ExtensionProfile{TenantID: 1, Name: "on", Permissions: ExtensionPermissions{Recording: boolp(true)}}
 	db.Create(&pOff)
 	db.Create(&pOn)
@@ -60,7 +60,7 @@ func TestMigrateRecordingDefaults(t *testing.T) {
 	var p1, p2 ExtensionProfile
 	db.First(&p1, pOff.ID)
 	db.First(&p2, pOn.ID)
-	if p1.Permissions.Recording != nil || !p1.Permissions.Outbound || p2.Permissions.Recording == nil || !*p2.Permissions.Recording {
+	if p1.Permissions.Recording != nil || !p1.Permissions.Monitor || p2.Permissions.Recording == nil || !*p2.Permissions.Recording {
 		t.Fatalf("profiles: %+v %+v", p1.Permissions, p2.Permissions)
 	}
 }

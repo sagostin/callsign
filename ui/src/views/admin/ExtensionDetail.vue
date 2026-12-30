@@ -134,24 +134,24 @@
         </div>
 
         <div class="card">
-          <h3>Tags and class of service</h3>
+          <h3>Calling out</h3>
           <div class="form-grid">
+            <div class="form-group">
+              <label for="ext-cos">Class of service</label>
+              <select id="ext-cos" v-model="extension.classOfServiceId" class="input-field" aria-describedby="ext-cos-hint">
+                <option :value="null">{{ withoutClass }}</option>
+                <option v-for="c in classesOfService" :key="c.id" :value="c.id">{{ classChoice(c) }}</option>
+              </select>
+              <span id="ext-cos-hint" class="help-text">
+                The outside calls this extension may make. One chosen here comes before its profile's. Emergency numbers always work.
+                <router-link to="/admin/classes-of-service">Manage classes of service</router-link>
+              </span>
+            </div>
             <div class="form-group">
               <label for="ext-tags">Tags</label>
               <input id="ext-tags" type="text" v-model="extension.tagsText" class="input-field" placeholder="room, floor-2"
                 spellcheck="false" aria-describedby="ext-tags-hint">
-              <span id="ext-tags-hint" class="help-text">Labels you choose, separated by commas. Routing rules can be for extensions with a tag, API keys can be limited to extensions with a tag, and the extension list filters by them.</span>
-            </div>
-            <div class="form-group">
-              <label for="ext-cos">Class of service</label>
-              <select id="ext-cos" v-model="extension.classOfServiceId" class="input-field" aria-describedby="ext-cos-hint">
-                <option :value="null">None: use the call permissions</option>
-                <option v-for="c in classesOfService" :key="c.id" :value="c.id">{{ c.name }}</option>
-              </select>
-              <span id="ext-cos-hint" class="help-text">
-                Decides the outside calls this extension may make, over its profile and its own call permissions.
-                <router-link to="/admin/classes-of-service">Manage classes of service</router-link>
-              </span>
+              <span id="ext-tags-hint" class="help-text">Labels you choose, separated by commas. Routing rules can be for extensions with a tag, API keys can be limited to extensions with a tag, and the extension list filters by them.<template v-if="currentProfile?.tags.length"> For routing rules, its profile adds: {{ currentProfile.tags.join(', ') }}.</template></span>
             </div>
           </div>
         </div>
@@ -177,9 +177,6 @@
             <option v-for="p in profiles" :key="p.id" :value="p.id">{{ p.name }}</option>
           </select>
           
-          <p v-if="currentClass" class="help-text cos-note">
-            Outside calls follow the class of service <strong>{{ currentClass.name }}</strong>, not the settings below.
-          </p>
           <div class="profile-preview" v-if="currentProfile">
             <div class="profile-icon" :style="{ background: currentProfile.color }">
               {{ currentProfile.name.charAt(0) }}
@@ -193,14 +190,6 @@
           <div class="manual-perms" v-if="!currentProfile">
             <p class="help-text">Configure permissions manually:</p>
             <label class="perm-toggle">
-              <input type="checkbox" v-model="extension.permissions.outbound">
-              <span>Outbound Calls</span>
-            </label>
-            <label class="perm-toggle highlight-intl">
-              <input type="checkbox" v-model="extension.permissions.international" :disabled="!extension.permissions.outbound">
-              <span>International Calls</span>
-            </label>
-            <label class="perm-toggle">
               <input type="checkbox" v-model="extension.permissions.portal">
               <span>Portal Access</span>
             </label>
@@ -208,7 +197,7 @@
               <input type="checkbox" v-model="extension.permissions.monitor">
               <span>Monitor Calls</span>
             </label>
-            <p class="help-text">Without outbound calls, only internal and emergency numbers can be dialled. International means numbers outside the tenant's country. Monitor calls lets this extension listen to, whisper on and barge into other extensions' calls (*33, *34, *35); each use shows in call history.</p>
+            <p class="help-text">Monitor calls lets this extension listen to, whisper on and barge into other extensions' calls (*33, *34, *35); each use shows in call history.</p>
           </div>
         </div>
 
@@ -474,6 +463,7 @@ import { loadExtensionStatus, presenceOf } from '@/composables/extensionStatus'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'
 import ExtensionEndpoints from '../../components/features/ExtensionEndpoints.vue'
+import { classChoice, describeCalls, tagList } from './classText'
 import { profileSummary } from './extensionProfileText'
 import CallHandling from '@/components/calls/CallHandling.vue'
 import TryCall from '@/components/calls/TryCall.vue'
@@ -553,8 +543,8 @@ const extension = ref({
   vmPin: '',
   sipPassword: '',
   profileId: null,
-  permissions: { outbound: true, international: false, portal: true, monitor: false },
-  tollAllow: '',
+  permissions: { portal: true, monitor: false },
+  tollAllow: 'local,domestic,emergency', // a new extension's, until a class of service decides
   outboundName: '',
   outboundNumber: '',
   emergencyNumber: '',
@@ -566,7 +556,12 @@ const extension = ref({
 })
 
 const classesOfService = ref([])
-const currentClass = computed(() => classesOfService.value.find(c => c.id === extension.value.classOfServiceId))
+// What it may call with no class of service of its own: its profile's, or
+// its own older setting.
+const withoutClass = computed(() => {
+  const cls = classesOfService.value.find(c => c.id === currentProfile.value?.class_of_service_id)
+  return cls ? `From its profile: ${classChoice(cls)}` : `None: ${describeCalls(extension.value.tollAllow).toLowerCase()}`
+})
 async function fetchClassesOfService() {
   try {
     const res = await classesOfServiceAPI.list()
@@ -575,34 +570,16 @@ async function fetchClassesOfService() {
     console.error('Failed to load classes of service', error)
   }
 }
-const tagList = (text) => (text || '').split(',').map(t => t.trim().toLowerCase().replace(/\s+/g, '-')).filter(Boolean)
 
 const currentProfile = computed(() => {
   return profiles.value.find(p => p.id === extension.value.profileId)
 })
 
-// Call permissions: toll_allow lists the call classes the extension may
-// dial ("" = any, "none" = emergency only).
-function permissionsFrom(ext) {
-  const t = (ext.toll_allow || '').toLowerCase()
-  return {
-    outbound: t !== 'none',
-    international: t === '' || /\b(international|all)\b/.test(t),
-    portal: !ext.portal_disabled,
-    monitor: !!ext.monitor_calls
-  }
-}
-function tollAllowFrom(p, original) {
-  if (!p.outbound) return 'none'
-  if (p.international) return ''
-  // Keep a hand-made list that already leaves international out.
-  if (original && original !== 'none' && !/\b(international|all)\b/.test(original)) return original
-  return 'local,domestic,emergency'
-}
+// What it may do besides calling out, when it has no profile.
+const permissionsFrom = (ext) => ({ portal: !ext.portal_disabled, monitor: !!ext.monitor_calls })
 function permissionPayload() {
   const p = extension.value.permissions
   return {
-    toll_allow: tollAllowFrom(p, extension.value.tollAllow),
     ...(leftRecording.value ? { auto_record: leftRecording.value } : {}),
     portal_disabled: !p.portal,
     monitor_calls: !!p.monitor
@@ -613,8 +590,14 @@ function permissionPayload() {
 // leftRecording: the recording choice of the profile being left, unless the
 // plan or system decides anyway.
 const leftRecording = ref(null)
+let leftCalls = null // the class and tags taken over, until a profile is chosen again
 watch(() => extension.value.profileId, (now, before) => {
   leftRecording.value = null
+  if (now && leftCalls) {
+    if (extension.value.classOfServiceId === leftCalls.classId) extension.value.classOfServiceId = leftCalls.hadClass
+    if (extension.value.tagsText === leftCalls.tags) extension.value.tagsText = leftCalls.hadTags
+  }
+  leftCalls = null
   if (now || !before) return
   const prev = profiles.value.find(p => p.id === before)
   const locked = recordSettings.value[0]?.locked_by
@@ -623,11 +606,14 @@ watch(() => extension.value.profileId, (now, before) => {
   }
   if (prev?.permissions) {
     extension.value.permissions = {
-      outbound: !!prev.permissions.outbound,
-      international: !!prev.permissions.international,
       portal: !!prev.permissions.portal,
       monitor: !!prev.permissions.monitor
     }
+    const e = extension.value
+    leftCalls = { hadClass: e.classOfServiceId, hadTags: e.tagsText }
+    e.classOfServiceId = e.classOfServiceId || prev.class_of_service_id || null
+    if (prev.tags.length) e.tagsText = [...new Set([...tagList(e.tagsText), ...prev.tags])].join(', ')
+    leftCalls = { ...leftCalls, classId: e.classOfServiceId, tags: e.tagsText }
   }
 })
 
@@ -684,7 +670,10 @@ async function fetchProfiles() {
       color: p.color || '#6366f1',
       permissions: p.permissions || {},
       call_handling: p.call_handling || {},
-      rule_count: p.rule_count
+      rule_count: p.rule_count,
+      class_of_service_id: p.class_of_service_id,
+      class_of_service_name: p.class_of_service_name,
+      tags: p.tags || []
     }))
   } catch (error) {
     console.error('Failed to load profiles', error)
@@ -826,7 +815,8 @@ async function saveExtension() {
       tags: tagList(extension.value.tagsText),
       class_of_service_id: extension.value.classOfServiceId || null,
       // A profile decides permissions; the extension's own apply without one.
-      ...(extension.value.profileId ? {} : permissionPayload())
+      ...(extension.value.profileId ? {} : permissionPayload()),
+      ...(isNew.value ? { toll_allow: extension.value.tollAllow } : {})
     }
     
     // Only include SIP password if it's set (for new extensions or regeneration)
@@ -1152,7 +1142,6 @@ const resetGreeting = async (type) => {
 }
 
 /* Profile Card */
-.cos-note { margin: 8px 0 0; }
 .profile-card select {
   margin-bottom: var(--spacing-md);
 }
@@ -1201,12 +1190,6 @@ const resetGreeting = async (type) => {
   color: var(--text-main);
 }
 
-.perm-toggle.highlight-intl {
-  background: #fef3c7;
-  padding: 6px 8px;
-  margin: 0 -8px;
-  border-radius: 4px;
-}
 
 /* Status Card */
 .status-card {

@@ -37,7 +37,7 @@
       <label class="name">Name
         <input v-model="name" class="ch-input" maxlength="80" placeholder="Sales team" @keydown.enter.prevent="create">
       </label>
-      <p class="ch-hint">It starts by allowing calls within the country, forwarding outside and the portal, and leaves the rest to each extension. You choose what it sets on the next page.</p>
+      <p class="ch-hint">It starts by allowing forwarding outside and the portal, and leaves the rest to each extension. You choose what it sets on the next page.</p>
     </CallDialog>
   </div>
 </template>
@@ -86,7 +86,7 @@ async function create() {
     const colours = Object.keys(PROFILE_COLOURS)
     const { data } = await extensionProfilesAPI.create({
       name: name.value, color: colours.find((c) => !profiles.value.some((p) => p.color === c)) || colours[0],
-      permissions: { outbound: true, portal: true },
+      permissions: { portal: true },
     })
     router.push(`/admin/extension-profiles/${data.id}`)
   } catch (e) {
@@ -110,7 +110,7 @@ async function act(what, done) {
 const duplicate = (p) => act(() => extensionProfilesAPI.duplicate(p.id), 'Profile copied')
 function remove(p) {
   const n = p.extension_count
-  const after = n ? ` ${n === 1 ? 'The extension using it keeps' : `The ${n} extensions using it keep`} the calls, portal, monitoring and recording it set. Its call handling, ring time, locks and limits on forwarding and star codes go.` : ''
+  const after = n ? ` ${n === 1 ? 'The extension using it keeps' : `The ${n} extensions using it keep`} the class of service, tags, portal, monitoring and recording it set. Its call handling, ring time, locks and limits on forwarding and star codes go.` : ''
   if (confirm(`Delete the profile "${p.name}"?${after}`)) act(() => extensionProfilesAPI.delete(p.id), 'Profile deleted')
 }
 </script>

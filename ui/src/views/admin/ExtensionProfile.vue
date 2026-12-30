@@ -56,11 +56,20 @@
       </section>
 
       <section class="card">
-        <header><h3>Calling out</h3><span class="who">Set here</span></header>
-        <label class="ch-check"><input type="checkbox" :checked="!!perms.outbound" @change="allow('outbound', $event)"> Call numbers outside the PBX</label>
-        <label class="ch-check"><input type="checkbox" :checked="!!perms.international" :disabled="!perms.outbound" @change="allow('international', $event)"> Call other countries</label>
+        <header><h3>Calling out</h3><span class="who">{{ profile.class_of_service_id ? 'Set here, unless the extension has its own' : 'Left to the extension' }}</span></header>
+        <label class="field">Class of service
+          <select class="ch-input" :value="profile.class_of_service_id || 0" @change="save({ class_of_service_id: Number($event.target.value) || null }, $event)">
+            <option :value="0">Left to the extension</option>
+            <option v-for="c in classes" :key="c.id" :value="c.id">{{ classChoice(c) }}</option>
+          </select>
+        </label>
+        <p class="ch-hint">The outside calls these extensions may make. Emergency numbers always work. <router-link to="/admin/classes-of-service">Manage classes of service</router-link></p>
+        <label class="field">Tags
+          <input v-model="tags" class="ch-input" placeholder="sales, floor-2" spellcheck="false" @change="save({ tags: tagList(tags) })">
+        </label>
+        <p class="ch-hint">Separated by commas. These extensions count as having them in <router-link to="/admin/routing-rules">routing rules</router-link>. API keys go by an extension's own tags only.</p>
         <label class="ch-check"><input type="checkbox" :checked="perms.forward_outside !== false" @change="allow('forward_outside', $event)"> Forward calls outside the PBX</label>
-        <p class="ch-hint">Forwarding covers follow me and rules too, and only reaches numbers the extension may call. An extension with a class of service follows that for the calls it may make, not the first two boxes.</p>
+        <p class="ch-hint under">With forwarding, follow me and rules, to numbers the extension may call.</p>
       </section>
 
       <section class="card">
@@ -91,7 +100,8 @@ import { useRoute } from 'vue-router'
 import { ArrowLeft, Check } from 'lucide-vue-next'
 import CallHandling from '@/components/calls/CallHandling.vue'
 import { EVENTS } from '@/services/callHandling'
-import { extensionProfilesAPI, featureCodesAPI } from '@/services/api'
+import { classesOfServiceAPI, extensionProfilesAPI, featureCodesAPI } from '@/services/api'
+import { classChoice, tagList } from './classText'
 import { PROFILE_COLOURS } from './extensionProfileText'
 import '@/components/calls/calls.css'
 
@@ -101,6 +111,8 @@ const profile = ref(null)
 const loadError = ref('')
 const name = ref('')
 const ring = ref('')
+const tags = ref('')
+const classes = ref([])
 const featureCodes = ref([])
 const perms = computed(() => profile.value.permissions || {})
 const ch = computed(() => profile.value.call_handling || {})
@@ -116,10 +128,13 @@ function show(p) {
   profile.value = p
   name.value = p.name
   ring.value = p.call_handling?.ring_timeout ?? ''
+  tags.value = (p.tags || []).join(', ')
 }
 onMounted(async () => {
   try {
-    show((await extensionProfilesAPI.get(id)).data)
+    const [p, c] = await Promise.all([extensionProfilesAPI.get(id), classesOfServiceAPI.list()])
+    classes.value = c.data || []
+    show(p.data)
   } catch (e) {
     loadError.value = e.data?.error || e.message || "Couldn't load the profile"
     return
@@ -143,7 +158,8 @@ function save(change, ev) {
       toast?.success?.('Saved')
     } catch (e) {
       toast?.error?.(e.data?.error || e.message || "Couldn't save")
-      if (box) box.checked = !box.checked
+      if (box?.type === 'checkbox') box.checked = !box.checked
+      else if (box) box.value = profile.value.class_of_service_id || 0
       show(profile.value)
     }
   })

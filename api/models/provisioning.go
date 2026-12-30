@@ -39,6 +39,11 @@ func ProvisionTenant(db *gorm.DB, tenant *Tenant) error {
 			return fmt.Errorf("create voicemail dialplan: %w", err)
 		}
 
+		// 5. Classes of service to choose from
+		if err := AddStandardClasses(tx, tenant.ID); err != nil {
+			return fmt.Errorf("create classes of service: %w", err)
+		}
+
 		log.WithField("tenant_id", tenant.ID).Info("Tenant provisioning completed")
 		return nil
 	})

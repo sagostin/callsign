@@ -40,6 +40,8 @@ var importSchema = []string{
 	`CREATE TABLE default_outbound_routes (id integer primary key, tenant_id integer, name text, gateway_id integer, gateway2_id integer, global_route_id integer, time_condition_id integer, number_list_id integer)`,
 	`CREATE TABLE number_lists (id integer primary key, tenant_id integer, name text)`,
 	`CREATE TABLE number_list_entries (id integer primary key, list_id integer, prefix text)`,
+	`CREATE TABLE classes_of_service (id integer primary key, created_at datetime, updated_at datetime, tenant_id integer, key text, name text, description text, toll_allow text, tags text)`,
+	`CREATE TABLE extension_profiles (id integer primary key, uuid text, created_at datetime, updated_at datetime, tenant_id integer, name text, color text, permissions text, call_handling text, class_of_service_id integer, tags text, deleted_at datetime)`,
 	`CREATE TABLE routing_grants (id integer primary key, tenant_id integer, kind text, target_id integer)`,
 }
 
@@ -119,6 +121,8 @@ func exportFrom(t *testing.T) []byte {
 		`INSERT INTO number_lists VALUES (80, 1, 'Local'), (81, NULL, 'Tollfree'), (82, NULL, 'Only there')`,
 		`INSERT INTO number_list_entries VALUES (1, 80, '+1236338'), (2, 81, '+1800')`,
 		`INSERT INTO routing_grants VALUES (1, 1, 'trunk', 90), (2, 1, 'rule', 95)`,
+		`INSERT INTO classes_of_service (id, tenant_id, key, name, toll_allow, tags) VALUES (100, 1, 'sales', 'Sales', 'local,premium', '[]')`,
+		`INSERT INTO extension_profiles (id, uuid, tenant_id, name, permissions, call_handling, class_of_service_id, tags) VALUES (110, '6f1c0d2e-8a4b-4c1e-9d3a-000000000110', 1, 'Sales', '{"portal":true}', '{}', 100, '[]'), (111, '6f1c0d2e-8a4b-4c1e-9d3a-000000000111', 1, 'Old lobby', '{"portal":true,"outbound":false,"international":true}', '{}', NULL, NULL)`,
 	)
 	write(t, filepath.Join(dir, "tenants/1/media/welcome.wav"), "welcome")
 	write(t, filepath.Join(dir, "fax/1/"+uExt+"/inbox/f.tif"), "fax")
@@ -258,6 +262,13 @@ func TestTenantImportRoundTrip(t *testing.T) {
 	s.DB.Table("extensions").Where("extension = ?", "1001").Scan(&ext)
 	if ext.ID != 4 || ext.TenantID != tid || ext.UUID == uExt || ext.Password == "sip-pass" || models.OpenSecret(ext.Password) != "sip-pass" {
 		t.Fatalf("extension: %+v (resealed with this server's key)", ext)
+	}
+	// A profile's class of service comes along; one from before classes gets
+	// the class that allows the same.
+	var calls []string
+	s.DB.Raw(`SELECT p.name || ':' || c.toll_allow || ':' || (p.permissions LIKE '%outbound%') FROM extension_profiles p JOIN classes_of_service c ON c.id = p.class_of_service_id AND c.tenant_id = p.tenant_id WHERE p.tenant_id = ? ORDER BY p.id`, tid).Scan(&calls)
+	if strings.Join(calls, " ") != "Sales:local,premium:0 Old lobby:none:0" {
+		t.Fatalf("profiles: %q", calls)
 	}
 	var settingUUID string
 	s.DB.Table("extension_settings").Select("extension_uuid").Scan(&settingUUID)

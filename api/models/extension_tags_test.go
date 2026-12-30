@@ -65,7 +65,7 @@ func TestWhereTagAndClassOfService(t *testing.T) {
 	}
 
 	// The class decides over the extension's own toll_allow and its profile.
-	p := ExtensionProfile{TenantID: 1, Name: "All", Permissions: ExtensionPermissions{Outbound: true, International: true, Portal: true}}
+	p := ExtensionProfile{TenantID: 1, Name: "All", Permissions: ExtensionPermissions{Portal: true}}
 	db.Create(&p)
 	e := Extension{TenantID: 1, TollAllow: "", ProfileID: &p.ID, ClassOfServiceID: &cos.ID}
 	if got := EffectivePermissionsOf(db, &e); got.TollAllow != "local,domestic" || !got.Portal {

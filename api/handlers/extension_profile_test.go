@@ -12,7 +12,7 @@ import (
 func TestExtensionProfiles(t *testing.T) {
 	withFakeFS(t)
 	db := newTestDB(t, &models.Tenant{}, &models.TenantProfile{}, &models.ModuleState{}, &models.SettingValue{}, &models.Extension{},
-		&models.ExtensionProfile{}, &models.CallHandlingRule{}, &models.VoicemailBox{}, &models.HolidayList{})
+		&models.ExtensionProfile{}, &models.CallHandlingRule{}, &models.VoicemailBox{}, &models.HolidayList{}, &models.ClassOfService{})
 	h := &Handler{DB: db}
 	app := tenantApp(1)
 	app.Post("/profiles", h.CreateExtensionProfile)
@@ -42,7 +42,7 @@ func TestExtensionProfiles(t *testing.T) {
 	for _, bad := range []string{`{}`, `{"name":"  "}`, `{"name":"x","call_handling":{"ring_timeout":2}}`, `{"name":"x","call_handling":{"locked":["lunch"]}}`, `[`} {
 		do("POST", "/profiles", bad, 400)
 	}
-	do("POST", "/profiles", `{"name":"Desk","color":"#123456","permissions":{"outbound":true,"portal":true,"monitor":true,"recording":true,"disabled_feature_codes":[3,4]},
+	do("POST", "/profiles", `{"name":"Desk","color":"#123456","permissions":{"portal":true,"monitor":true,"recording":true,"disabled_feature_codes":[3,4]},
 		"call_handling":{"ring_timeout":25,"locked":["dnd","no_answer","no_answer"],"users_edit":false,"strategy":"sequential"}}`, 201)
 	p := get(1)
 	if fmt.Sprint(p.CallHandling.Locked) != "[no_answer dnd]" || p.CallHandling.UsersEdit == nil || *p.CallHandling.UsersEdit {
@@ -52,7 +52,7 @@ func TestExtensionProfiles(t *testing.T) {
 	// Only what is sent changes.
 	do("PUT", "/profiles/1", `{"permissions":{"recording":null,"disabled_feature_codes":[4]},"call_handling":{"lock_ring_time":true}}`, 200)
 	p = get(1)
-	if p.Name != "Desk" || p.Color != "#123456" || !p.Permissions.Outbound || !p.Permissions.Monitor || p.Permissions.Recording != nil ||
+	if p.Name != "Desk" || p.Color != "#123456" || !p.Permissions.Monitor || p.Permissions.Recording != nil ||
 		fmt.Sprint(p.Permissions.DisabledFeatureCodes) != "[4]" || *p.CallHandling.RingTimeout != 25 || len(p.CallHandling.Locked) != 2 || !p.CallHandling.LockRingTime {
 		t.Errorf("after a partial change: %+v", p)
 	}
@@ -60,6 +60,27 @@ func TestExtensionProfiles(t *testing.T) {
 	if p = get(1); p.CallHandling.RingTimeout != nil || len(p.CallHandling.Locked) != 0 || !p.CallHandling.LockRingTime {
 		t.Errorf("cleared: %+v", p.CallHandling)
 	}
+
+	// The calls its extensions may make, and tags.
+	db.Create(&models.ClassOfService{TenantID: 1, Key: "local", Name: "Local", TollAllow: "local"})
+	db.Create(&models.ClassOfService{TenantID: 2, Key: "all", Name: "All"})
+	for _, bad := range []string{`{"class_of_service_id":2}`, `{"class_of_service_id":"x"}`, `{"tags":["a b!"]}`, `{"permissions":{"outbound":true}}`, `{"permissions":{"international":false}}`} {
+		do("PUT", "/profiles/1", bad, 400)
+	}
+	do("PUT", "/profiles/1", `{"class_of_service_id":1,"tags":["Sales","sales"]}`, 200)
+	do("PUT", "/profiles/1", `{"color":"#123456"}`, 200)
+	if p = get(1); p.ClassOfServiceID == nil || *p.ClassOfServiceID != 1 || fmt.Sprint(p.Tags) != "[sales]" {
+		t.Errorf("calls: %+v", p)
+	}
+	app.Delete("/cos/:id", h.DeleteClassOfService)
+	if b := do("DELETE", "/cos/1", "", 409); !strings.Contains(b, "Desk") {
+		t.Errorf("deleting a class a profile uses: %s", b)
+	}
+	do("PUT", "/profiles/1", `{"class_of_service_id":null}`, 200)
+	if p = get(1); p.ClassOfServiceID != nil || len(p.Tags) != 1 {
+		t.Errorf("class removed: %+v", p)
+	}
+	do("PUT", "/profiles/1", `{"class_of_service_id":1}`, 200)
 
 	// A copy has its own copies of the rules.
 	id := uint(1)
@@ -71,7 +92,7 @@ func TestExtensionProfiles(t *testing.T) {
 	do("POST", "/profiles/99/duplicate", "", 404)
 	var rules []models.CallHandlingRule
 	db.Where("profile_id = 2").Order("priority").Find(&rules)
-	if c := get(2); c.Name != "Desk (copy)" || c.UUID == p.UUID || !c.CallHandling.LockRingTime || len(rules) != 2 || !rules[0].Enabled || rules[1].Enabled || rules[0].Priority != 10 {
+	if c := get(2); c.Name != "Desk (copy)" || c.ClassOfServiceID == nil || len(c.Tags) != 1 || c.UUID == p.UUID || !c.CallHandling.LockRingTime || len(rules) != 2 || !rules[0].Enabled || rules[1].Enabled || rules[0].Priority != 10 {
 		t.Errorf("the copy: %+v %+v", c, rules)
 	}
 
