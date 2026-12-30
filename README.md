@@ -85,6 +85,7 @@ Access:
 - **[Frontend Guide](docs/FRONTEND.md)** - UI development patterns
 - **[API Reference](docs/API_REFERENCE.md)** - REST API documentation
 - **[Setup Guide](docs/SETUP_AND_USAGE.md)** - Detailed installation instructions
+- **[Trial Checklist](docs/TRIAL_CHECKLIST.md)** - What to try with a real carrier and real phones first
 - **[FreeSWITCH Integration](docs/FREESWITCH_INTEGRATION.md)** - Telephony integration
 
 ## Project Structure
