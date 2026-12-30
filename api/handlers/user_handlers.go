@@ -190,15 +190,12 @@ func (h *Handler) UpdateUserSettings(c *fiber.Ctx) error {
 		user.PhoneNumber = req.PhoneNumber
 	}
 
-	if err := h.DB.Save(&user).Error; err != nil {
-		h.logError("USER_PORTAL", "UpdateUserSettings: Failed to update user", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update user"})
-	}
-
-	// Update extension settings if user has one
+	// Their extension's settings, if they have one. Checked before anything
+	// is saved.
 	var ext models.Extension
-	if err := h.DB.Where("user_id = ? AND tenant_id = ?", claims.UserID, middleware.GetTenantID(c)).First(&ext).Error; err == nil {
-		before := ext
+	hasExt := h.DB.Where("user_id = ? AND tenant_id = ?", claims.UserID, middleware.GetTenantID(c)).First(&ext).Error == nil
+	before := ext
+	if hasExt {
 		if req.DoNotDisturb != nil {
 			ext.DoNotDisturb = *req.DoNotDisturb
 		}
@@ -209,9 +206,20 @@ func (h *Handler) UpdateUserSettings(c *fiber.Ctx) error {
 			ext.ForwardAllDestination = *req.ForwardAllDestination
 		}
 		setForward(h.DB, &ext, models.RuleOnPhone, req.ForwardBusyEnabled, req.ForwardBusyDestination)
+		if why := models.CallLocksOf(h.DB, &ext).CheckChange(&before, &ext, true); why != "" {
+			return callLocked(c, why)
+		}
 		if req.VoicemailEnabled != nil {
 			ext.VoicemailEnabled = *req.VoicemailEnabled
 		}
+	}
+
+	if err := h.DB.Save(&user).Error; err != nil {
+		h.logError("USER_PORTAL", "UpdateUserSettings: Failed to update user", h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update user"})
+	}
+
+	if hasExt {
 		h.DB.Save(&ext)
 		h.extensionLamps(&before, &ext)
 	}

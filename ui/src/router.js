@@ -113,6 +113,7 @@ const routes = [
 
       { path: 'speed-dials', component: () => import('./views/admin/SpeedDials.vue'), name: 'SpeedDials' },
       { path: 'extension-profiles', component: () => import('./views/admin/ExtensionProfiles.vue'), name: 'ExtensionProfiles' },
+      { path: 'extension-profiles/:id', component: () => import('./views/admin/ExtensionProfile.vue'), name: 'ExtensionProfile' },
       { path: 'classes-of-service', component: () => import('./views/admin/ClassesOfService.vue'), name: 'ClassesOfService' },
 
       { path: 'paging', component: () => import('./views/admin/Paging.vue'), name: 'Paging' },

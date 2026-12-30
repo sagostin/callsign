@@ -176,7 +176,7 @@ func (t *trier) cannotSend(owner *Extension, to string, depth int) string {
 	var e Extension
 	t.db.Where("tenant_id = ? AND extension = ? AND enabled = ?", t.ext.TenantID, to, true).Limit(1).Find(&e)
 	switch {
-	case e.ID != 0 && e.ForwardAllEnabled && e.ForwardAllDestination != "" && e.ID != owner.ID:
+	case e.ID != 0 && WithLocks(t.db, &e).ForwardAllEnabled && e.ForwardAllDestination != "" && e.ID != owner.ID:
 		return t.cannotSend(&e, e.ForwardAllDestination, depth+1)
 	case e.ID == 0 && outsideNumberRE.MatchString(to):
 		return t.cannotCall(owner, to, true)

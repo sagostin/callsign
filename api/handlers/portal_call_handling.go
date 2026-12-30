@@ -25,6 +25,22 @@ func (h *Handler) PortalCallHandling(next fiber.Handler) fiber.Handler {
 	}
 }
 
+// PortalCallEdit is PortalCallHandling for a handler that changes something:
+// the user's profile must leave their call handling to them.
+func (h *Handler) PortalCallEdit(next fiber.Handler) fiber.Handler {
+	return h.PortalCallHandling(func(c *fiber.Ctx) error {
+		if l := models.CallLocksOf(h.DB, h.callHandlingExtension(c)); !l.UsersEdit {
+			return callLocked(c, l.Refuses(models.RuleAnyCall))
+		}
+		return next(c)
+	})
+}
+
+// callLocked refuses a change to call handling that a profile decides.
+func callLocked(c *fiber.Ctx, why string) error {
+	return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": why, "code": "setting_locked"})
+}
+
 // portalCallSettings are the fields of their extension a user may set as
 // part of their call handling. Anything else sent is ignored.
 var portalCallSettings = []string{

@@ -271,6 +271,10 @@ func (h *Handler) UpdateExtensionSettings(c *fiber.Ctx) error {
 		ext.NoAnswerForwardTo = *req.NoAnswerForwardTo
 	}
 
+	if why := models.CallLocksOf(h.DB, ext).CheckChange(&before, ext, true); why != "" {
+		return callLocked(c, why)
+	}
+
 	if err := h.DB.Save(ext).Error; err != nil {
 		h.logError("EXT_PORTAL", "UpdateExtensionSettings: Failed to update settings", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update settings"})

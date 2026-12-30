@@ -482,6 +482,7 @@ func (r *Router) Init() {
 	extProfiles.Delete("/:id", r.Handler.DeleteExtensionProfile)
 
 	// Call Handling Rules for Profile
+	extProfiles.Post("/:id/duplicate", r.Handler.DuplicateExtensionProfile)
 	extProfiles.Get("/:id/call-rules", r.Handler.ListProfileCallHandlingRules)
 	extProfiles.Post("/:id/call-rules", r.Handler.CreateProfileCallHandlingRule)
 	extProfiles.Put("/:id/call-rules/:ruleId", r.Handler.UpdateProfileCallHandlingRule)
@@ -1304,16 +1305,18 @@ func (r *Router) Init() {
 	extPortal.Get("/unread", r.Handler.GetUnread)
 	extPortal.Get("/settings", r.Handler.GetExtensionSettings)
 	extPortal.Put("/settings", r.Handler.UpdateExtensionSettings)
-	own := r.Handler.PortalCallHandling // the signed-in user's extension only
+	// The signed-in user's extension only. edit is for changes, which its
+	// profile may not allow.
+	own, edit := r.Handler.PortalCallHandling, r.Handler.PortalCallEdit
 	extPortal.Get("/call-handling", own(r.Handler.GetCallHandling))
 	extPortal.Put("/call-handling", own(r.Handler.UpdatePortalCallHandling))
 	extPortal.Post("/call-handling/try", own(r.Handler.TryCallHandling))
 	extPortal.Get("/call-handling/choices", own(r.Handler.GetCallHandlingChoices))
 	extPortal.Get("/destinations", own(r.Handler.GetPortalDestinations))
-	extPortal.Post("/call-rules", own(r.Handler.CreateCallHandlingRule))
-	extPortal.Post("/call-rules/reorder", own(r.Handler.ReorderCallHandlingRules))
-	extPortal.Put("/call-rules/:ruleId", own(r.Handler.UpdateCallHandlingRule))
-	extPortal.Delete("/call-rules/:ruleId", own(r.Handler.DeleteCallHandlingRule))
+	extPortal.Post("/call-rules", edit(r.Handler.CreateCallHandlingRule))
+	extPortal.Post("/call-rules/reorder", edit(r.Handler.ReorderCallHandlingRules))
+	extPortal.Put("/call-rules/:ruleId", edit(r.Handler.UpdateCallHandlingRule))
+	extPortal.Delete("/call-rules/:ruleId", edit(r.Handler.DeleteCallHandlingRule))
 	extPortal.Put("/password", r.Handler.ChangeExtensionPassword)
 	extPortal.Get("/contacts", r.Handler.GetExtensionContacts)
 	extPortal.Get("/directory", r.Handler.GetExtensionDirectory)

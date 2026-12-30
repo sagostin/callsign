@@ -401,7 +401,7 @@ func (s *Service) filterDestinations(ctx *callContext, rg *models.RingGroup) []m
 				}
 
 				// Add the member's follow me numbers after its own phones.
-				if list := ext.FollowMeList(); rg.FollowMeEnabled && ext.FollowMeEnabled && len(list) > 0 {
+				if list := ext.FollowMeList(); rg.FollowMeEnabled && len(list) > 0 && models.WithLocks(ctx.db, &ext).FollowMeEnabled {
 					filtered = append(filtered, d)
 					for i, t := range list {
 						if t.Number == ext.Extension {

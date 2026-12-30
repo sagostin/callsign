@@ -259,7 +259,7 @@ func (s *Service) forwardTo(ctx *callContext, owner *models.Extension, dest stri
 	if ctx.db.Joins("JOIN tenants ON tenants.id = extensions.tenant_id").
 		Where("tenants.domain = ? AND extensions.extension = ? AND extensions.enabled = ?", ctx.domain, dest, true).
 		First(&fwdExt).Error == nil {
-		if fwdExt.ForwardAllEnabled && fwdExt.ForwardAllDestination != "" && fwdExt.ID != owner.ID {
+		if models.WithLocks(ctx.db, &fwdExt).ForwardAllEnabled && fwdExt.ForwardAllDestination != "" && fwdExt.ID != owner.ID {
 			ctx.logger.Infof("Following forward chain: %s -> %s", dest, fwdExt.ForwardAllDestination)
 			ctx.step(models.StepForward, ctx.who(dest)+" forwards to "+ctx.who(fwdExt.ForwardAllDestination), "forward all calls")
 			return s.forwardTo(ctx, &fwdExt, fwdExt.ForwardAllDestination, timeout, depth+1)

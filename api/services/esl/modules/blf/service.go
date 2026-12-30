@@ -123,7 +123,7 @@ func (s *Service) handleForwardProbe(conn *eventsocket.Connection, user, domain,
 		return nil
 	}
 
-	isForwarded := ext.ForwardAllEnabled
+	isForwarded := models.WithLocks(s.DB, &ext).ForwardAllEnabled
 	if isForwarded && targetNumber != "" {
 		// Check if forward destination matches
 		isForwarded = ext.ForwardAllDestination == targetNumber

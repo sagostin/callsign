@@ -564,26 +564,27 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 		b.WriteString("\n")
 	}
 
-	// Call forwarding
-	if ext.ForwardAllEnabled {
+	// Call forwarding, as far as its profile leaves it to the extension
+	own := models.WithLocks(h.DB, ext)
+	if own.ForwardAllEnabled {
 		b.WriteString(`                <variable name="forward_all_enabled" value="true"/>`)
 		b.WriteString("\n")
-		b.WriteString(fmt.Sprintf(`                <variable name="forward_all_destination" value="%s"/>`, xmlEscape(ext.ForwardAllDestination)))
+		b.WriteString(fmt.Sprintf(`                <variable name="forward_all_destination" value="%s"/>`, xmlEscape(own.ForwardAllDestination)))
 		b.WriteString("\n")
 	}
-	if to, _ := ext.OwnForward(models.RuleOnPhone); to != "" {
+	if to, _ := own.OwnForward(models.RuleOnPhone); to != "" {
 		b.WriteString(`                <variable name="forward_busy_enabled" value="true"/>`)
 		b.WriteString("\n")
 		b.WriteString(fmt.Sprintf(`                <variable name="forward_busy_destination" value="%s"/>`, xmlEscape(to)))
 		b.WriteString("\n")
 	}
-	if to, _ := ext.OwnForward(models.RuleNoAnswer); to != "" {
+	if to, _ := own.OwnForward(models.RuleNoAnswer); to != "" {
 		b.WriteString(`                <variable name="forward_no_answer_enabled" value="true"/>`)
 		b.WriteString("\n")
 		b.WriteString(fmt.Sprintf(`                <variable name="forward_no_answer_destination" value="%s"/>`, xmlEscape(to)))
 		b.WriteString("\n")
 	}
-	if to, _ := ext.OwnForward(models.RuleUnavailable); to != "" {
+	if to, _ := own.OwnForward(models.RuleUnavailable); to != "" {
 		b.WriteString(`                <variable name="forward_user_not_registered_enabled" value="true"/>`)
 		b.WriteString("\n")
 		b.WriteString(fmt.Sprintf(`                <variable name="forward_user_not_registered_destination" value="%s"/>`, xmlEscape(to)))
@@ -597,7 +598,7 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 	}
 
 	// Follow me
-	if ext.FollowMeEnabled {
+	if own.FollowMeEnabled {
 		b.WriteString(`                <variable name="follow_me_enabled" value="true"/>`)
 		b.WriteString("\n")
 	}

@@ -321,6 +321,112 @@ func (b *bench) mix(r *rand.Rand) string {
 	return strings.Join(said, "\n  ")
 }
 
+// lock gives extension 1001's profile, if it has one, locks at random, and
+// says which.
+func (b *bench) lock(r *rand.Rand) (models.CallHandlingOverride, string) {
+	var p models.ExtensionProfile
+	if b.db.Limit(1).Find(&p); p.ID == 0 {
+		return p.CallHandling, ""
+	}
+	for _, ev := range models.HandlingEvents {
+		if r.Intn(2) == 0 {
+			p.CallHandling.Locked = append(p.CallHandling.Locked, ev)
+		}
+	}
+	p.CallHandling.LockRingTime = r.Intn(2) == 0
+	b.must(b.db.Save(&p).Error)
+	return p.CallHandling, fmt.Sprintf("locked: %v, ring time %v", p.CallHandling.Locked, p.CallHandling.LockRingTime)
+}
+
+// A locked point must go exactly as if the extension had nothing of its own
+// there.
+func TestLockedCallHandling(t *testing.T) {
+	results := []string{"USER_BUSY", "NO_ANSWER", "USER_NOT_REGISTERED", "SUCCESS"}
+	for part := 0; part < 4; part++ {
+		t.Run(strconv.Itoa(part), func(t *testing.T) {
+			t.Parallel()
+			b := newBench(t)
+			differ := 0
+			for i := 0; i < mixes(); i++ {
+				seed := int64(part)*1_000_000 + int64(i)
+				r := rand.New(rand.NewSource(seed))
+				how := b.mix(r)
+				ends := []string{pick(r, results...), pick(r, results...), pick(r, results...)}
+				run := func(name string) string {
+					b.must(b.db.Exec("DELETE FROM call_recordings").Error)
+					id := name + "-" + strconv.Itoa(i)
+					return strings.ReplaceAll(strings.ReplaceAll(strings.Join(b.call(id, "1002", false, ends, b.svc.handleExtensionCall), "\n  "), id, "UUID"), "][", ",")
+				}
+				free := run("free")
+				ch, locked := b.lock(r)
+				if locked == "" {
+					continue
+				}
+				got := run("locked")
+
+				// The same, by taking the extension's own away instead.
+				var p models.ExtensionProfile
+				b.must(b.db.First(&p).Error)
+				p.CallHandling.Locked, p.CallHandling.LockRingTime = nil, false
+				b.must(b.db.Save(&p).Error)
+				var e models.Extension
+				b.must(b.db.First(&e, 1).Error)
+				var own []models.CallHandlingRule
+				b.must(b.db.Where("extension_id = 1").Find(&own).Error)
+				for k := range own {
+					ev := &own[k].Events
+					ev.Offline, ev.DND, ev.Unavailable = ev.Offline || ev.Unavailable, ev.DND || ev.Unavailable, false
+				}
+				for _, at := range ch.Locked {
+					switch at {
+					case models.RuleAnyCall:
+						e.ForwardAllEnabled, e.FollowMeEnabled = false, false
+					case models.RuleOnPhone:
+						e.SetForward(models.RuleOnPhone, nil)
+					case models.RuleNoAnswer:
+						e.SetForward(models.RuleNoAnswer, nil)
+						e.NoAnswerAction = "voicemail"
+					case models.RuleOffline:
+						e.SetForward(models.RuleUnavailable, nil)
+					}
+					for k := range own {
+						ev := &own[k].Events
+						switch at {
+						case models.RuleAnyCall:
+							ev.AnyCall = false
+						case models.RuleOnPhone:
+							ev.OnPhone = false
+						case models.RuleNoAnswer:
+							ev.NoAnswer = false
+						case models.RuleOffline:
+							ev.Offline = false
+						case models.RuleDND:
+							ev.DND = false
+						}
+					}
+				}
+				if ch.LockRingTime {
+					e.CallTimeout = nil
+				}
+				b.must(b.db.Save(&e).Error)
+				for k := range own {
+					b.must(b.db.Save(&own[k]).Error)
+				}
+				if want := run("bare"); got != want {
+					t.Fatalf("seed %d\n  %s\n  %s\nlocked:\n  %s\nwithout its own:\n  %s", seed, how, locked, got, want)
+				}
+				if got != free {
+					differ++
+				}
+			}
+			if differ < mixes()/10 {
+				t.Errorf("the locks changed only %d calls", differ)
+			}
+			t.Logf("the locks changed %d calls", differ)
+		})
+	}
+}
+
 // mixes is how many random set-ups each part of the comparison tries.
 // CALL_MIXES raises it for a longer look.
 func mixes() int {
@@ -505,6 +611,9 @@ func TestTryMatchesCalls(t *testing.T) {
 					}
 					b.must(b.db.Create(&x).Error)
 					how += fmt.Sprintf("\n  steps@%d %+v %s if %v", x.Priority, x.Events, x.Steps.Summary(), x.Conditions)
+				}
+				if _, locked := b.lock(r); locked != "" {
+					how += "\n  " + locked
 				}
 				from := pick(r, "1002", "1003", "+447700900999")
 				goes := pick(r, models.TryAnswered, models.RuleOnPhone, models.RuleNoAnswer, models.RuleOffline)

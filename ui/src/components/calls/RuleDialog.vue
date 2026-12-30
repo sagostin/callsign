@@ -3,7 +3,7 @@
     <section>
       <h4>When</h4>
       <div class="whens">
-        <label v-for="e in EVENTS" :key="e.key" class="ch-check"><input v-model="form.events[e.key]" type="checkbox"> {{ e.title }}</label>
+        <label v-for="e in EVENTS" :key="e.key" class="ch-check"><input v-model="form.events[e.key]" type="checkbox" :disabled="locked.includes(e.key) && !form.events[e.key]"> {{ e.title }}{{ locked.includes(e.key) ? ' (locked)' : '' }}</label>
       </div>
     </section>
 
@@ -84,6 +84,7 @@ const props = defineProps({
   when: { type: String, default: 'any_call' },
   profile: { type: Boolean, default: false },
   mine: { type: Boolean, default: false },
+  locked: { type: Array, default: () => [] }, // the points its profile decides
   choicesFrom: { type: Function, required: true }, // () => Promise of what conditions can name
   saver: { type: Function, required: true }, // (rule) => Promise
 })

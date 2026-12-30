@@ -61,6 +61,7 @@ func (h *Handler) GetCallHandling(c *fiber.Ctx) error {
 		"ring_timeout": models.RingTimeout(h.DB, ext),
 		"rows":         out,
 		"rules":        h.viewCallRules(rules),
+		"locks":        list.Locks(),
 	}})
 }
 
@@ -291,6 +292,9 @@ func (h *Handler) CreateCallHandlingRule(c *fiber.Ctx) error {
 	if err := h.readCallRule(c, &rule); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
+	if why := models.CallLocksOf(h.DB, ext).RefusesRule(&rule); why != "" {
+		return callLocked(c, why)
+	}
 	if err := h.createCallRule(&rule, "extension_id", ext.ID); err != nil {
 		h.logError("CALL", "CreateCallHandlingRule: Failed to create call handling rule", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create call handling rule"})
@@ -315,6 +319,9 @@ func (h *Handler) UpdateCallHandlingRule(c *fiber.Ctx) error {
 
 	if err := h.readCallRule(c, &rule); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if why := models.CallLocksOf(h.DB, ext).RefusesRule(&rule); why != "" {
+		return callLocked(c, why)
 	}
 
 	if err := h.DB.Save(&rule).Error; err != nil {
