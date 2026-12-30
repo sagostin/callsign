@@ -104,6 +104,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, inject, onMounted } from 'vue'
 import { X, ArrowUp, ArrowDown, Trash2 } from 'lucide-vue-next'
 import { voicemailAPI, numbersAPI, messagingNumbersAPI } from '../../services/api'
@@ -168,8 +169,8 @@ const startToday = () => {
   form.value.rotate_hour = 9
 }
 
-const close = () => {
-  if (dirty.value && !confirm('Close without saving your changes?')) return
+const close = async () => {
+  if (dirty.value && !(await askFirst('Close without saving? Your changes will be lost.', 'Close'))) return
   emit('close')
 }
 

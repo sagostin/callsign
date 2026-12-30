@@ -65,6 +65,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DataTable from '../../components/common/DataTable.vue'
@@ -159,10 +160,10 @@ const act = async (fn, done, failed) => {
   }
 }
 
-const start = (when) => {
+const start = async (when) => {
   const n = b.value.counts.pending
   const people = `${n} ${n === 1 ? 'person' : 'people'}`
-  if (!confirm(when ? `Call ${people} from ${localTime(when)}?` : `Call ${people} now?`)) return
+  if (!(await askFirst(when ? `Call ${people} from ${localTime(when)}?` : `Call ${people} now?`, 'Start calling', { danger: false }))) return
   act(() => broadcastAPI.start(id, when), when ? 'Broadcast scheduled' : 'Broadcast started', "The broadcast couldn't be started.")
 }
 const stop = () => act(() => broadcastAPI.stop(id), 'Broadcast paused', "The broadcast couldn't be paused.")

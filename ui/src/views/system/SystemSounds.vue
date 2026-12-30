@@ -293,7 +293,8 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, defineComponent, h } from 'vue'
+import { askFirst } from '@/composables/useAsk'
+import { ref, computed, onMounted, onUnmounted, defineComponent, h, inject } from 'vue'
 import {
   Upload as UploadIcon, ChevronDown as ChevronDownIcon, ChevronRight as ChevronRightIcon,
   PlayCircle as PlayCircleIcon, StopCircle as StopCircleIcon, Check as CheckIcon, X as XIcon,
@@ -304,6 +305,8 @@ import {
 import { systemAPI, tenantMediaAPI } from '../../services/api'
 import AudioRecorder from '../../components/common/AudioRecorder.vue'
 import { activeTenantId } from '../../services/tenantContext'
+
+const toast = inject('toast', null)
 
 // Recursive FolderNode component
 const FolderNode = defineComponent({
@@ -634,19 +637,19 @@ const submitUpload = async () => {
     loadSounds()
   } catch (e) {
     console.error('Upload failed', e)
-    alert('Upload failed: ' + (e.response?.data?.error || e.message))
+    toast?.error(e.message, "The sound couldn't be uploaded")
   }
 }
 
 const deleteOverride = async (item) => {
-  if (!confirm(`Revert override for ${item.name}?`)) return
+  if (!(await askFirst(`Revert override for ${item.name}?`, 'Revert'))) return
   
   try {
     await tenantMediaAPI.deleteSound(item.path)
     loadSounds()
   } catch (e) {
     console.error('Delete failed', e)
-    alert('Failed to delete override')
+    toast?.error(e.message, "The original couldn't be put back")
   }
 }
 

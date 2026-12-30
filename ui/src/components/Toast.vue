@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <div class="toast-container">
+    <div class="toast-container" role="status" aria-live="polite">
       <TransitionGroup name="toast">
         <div
           v-for="toast in toasts"
@@ -17,7 +17,7 @@
             <div v-if="toast.title" class="toast-title">{{ toast.title }}</div>
             <div class="toast-message">{{ toast.message }}</div>
           </div>
-          <button class="toast-close" @click="remove(toast.id)">×</button>
+          <button class="toast-close" aria-label="Dismiss" @click="remove(toast.id)">×</button>
         </div>
       </TransitionGroup>
     </div>

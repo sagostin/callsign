@@ -174,6 +174,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted } from 'vue'
 
 // scope "tenant" is a tenant's own providers (Tenant Settings → AI
@@ -284,7 +285,7 @@ const toggle = async (p) => {
 }
 const remove = async (p) => {
   const note = tenant.value ? (p.is_default ? " This tenant's calls go back to the system's." : '') : p.is_default && profiles.value.length > 1 ? ' The oldest other model becomes the default.' : ''
-  if (!confirm(`Delete the language model "${p.name}"?${note}`)) return
+  if (!(await askFirst(`Delete the language model "${p.name}"?${note}`, 'Delete'))) return
   try { await api.value.deleteLLMProfile(p.id); await load() } catch (e) { loadError.value = errText(e) }
 }
 

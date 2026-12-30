@@ -32,6 +32,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { computed, inject, ref } from 'vue'
 
 const props = defineProps({
@@ -59,9 +60,7 @@ function sourceText(mod) {
 async function change(mod, value) {
   const enabled = value === 'inherit' ? null : value === 'on'
   const turningOff = enabled === false || (enabled === null && !inherited(mod))
-  if (mod.enabled && turningOff && !window.confirm(
-    `Turn off ${mod.label} for this tenant?\n\n${(mod.effects || []).map((e) => '• ' + e).join('\n')}\n\nExisting data (mailboxes, messages) is kept.`
-  )) {
+  if (mod.enabled && turningOff && !(await askFirst(`Turn off ${mod.label} for this tenant?\n\n${(mod.effects || []).map((e) => '• ' + e).join('\n')}\n\nExisting data (mailboxes, messages) is kept.`, 'Turn off'))) {
     redraw.value++
     return
   }

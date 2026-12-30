@@ -48,6 +48,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, inject } from 'vue'
 import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
@@ -104,7 +105,7 @@ const setFilter = (key) => { filter.value = key; load() }
 onMounted(load)
 
 const cancelCall = async (row) => {
-  if (!confirm(`Cancel the ${(PURPOSES[row.purpose] || 'call').toLowerCase()} for ${row.extension}?`)) return
+  if (!(await askFirst(`Cancel the ${(PURPOSES[row.purpose] || 'call').toLowerCase()} for ${row.extension}?`, 'Cancel it', { keep: 'Keep it' }))) return
   try {
     await wakeupCallsAPI.cancel(row.id)
     await load()

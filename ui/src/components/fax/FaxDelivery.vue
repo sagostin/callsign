@@ -182,6 +182,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, watch, inject, onMounted } from 'vue'
 import { Plus as PlusIcon, Pencil as PencilIcon, Trash2 as TrashIcon, X as XIcon, Send as SendIcon, Key as KeyIcon,
   Copy as CopyIcon, Mail as MailIcon, Webhook as WebhookIcon, Printer as PrinterIcon } from 'lucide-vue-next'
@@ -316,7 +317,7 @@ async function save() {
 }
 
 async function remove(ep) {
-  if (!confirm(`Delete the endpoint ${targetText(ep)}?`)) return
+  if (!(await askFirst(`Delete the endpoint ${targetText(ep)}?`, 'Delete'))) return
   try {
     await faxAPI.deleteEndpoint(ep.id)
     await load()
@@ -326,7 +327,7 @@ async function remove(ep) {
 }
 
 async function rotate(ep) {
-  if (!confirm('Make a new signing secret? The current one stops working at once.')) return
+  if (!(await askFirst('Make a new signing secret? The current one stops working at once.', 'New secret'))) return
   try {
     const { data } = await faxAPI.rotateEndpointSecret(ep.id)
     secret.value = data.secret

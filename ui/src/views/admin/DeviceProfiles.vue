@@ -53,6 +53,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, inject } from 'vue'
 import { Edit as EditIcon, Trash2 as TrashIcon, Plus as PlusIcon } from 'lucide-vue-next'
 import { deviceProfilesAPI } from '@/services/api'
@@ -85,7 +86,7 @@ async function deleteProfile(profile) {
     toast?.error(`Move its ${profile.deviceCount === 1 ? 'device' : `${profile.deviceCount} devices`} to another profile first`, `"${profile.name}" is in use`)
     return
   }
-  if (confirm(`Delete profile "${profile.name}"?`)) {
+  if (await askFirst(`Delete profile "${profile.name}"?`, 'Delete')) {
     try {
       await deviceProfilesAPI.delete(profile.id)
       toast?.success(`Profile "${profile.name}" deleted`)

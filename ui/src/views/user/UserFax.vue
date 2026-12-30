@@ -159,6 +159,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onBeforeUnmount, inject } from 'vue'
 import {
   Send as SendIcon, Inbox as InboxIcon, Clock as ClockIcon, Phone as PhoneIcon,
@@ -290,7 +291,7 @@ const downloadFax = async (fax) => {
 }
 
 const deleteFax = async (fax) => {
-  if (!confirm('Delete this fax?')) return
+  if (!(await askFirst('Delete this fax?', 'Delete'))) return
   try {
     await faxAPI.delete(fax.id)
     inboxData.value = inboxData.value.filter(f => f.id !== fax.id)
@@ -313,7 +314,7 @@ const resendFax = async (fax) => {
 }
 
 const cancelFax = async (fax) => {
-  if (!confirm(`Stop sending the fax to ${fax.to}?`)) return
+  if (!(await askFirst(`Stop sending the fax to ${fax.to}?`, 'Stop'))) return
   try {
     await faxAPI.cancel(fax.id)
     toast?.success('Fax cancelled')

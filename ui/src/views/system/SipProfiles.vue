@@ -119,6 +119,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import { 
   RefreshCw as RefreshCwIcon, Server as ServerIcon, X as XIcon,
@@ -213,7 +214,7 @@ async function loadRegistrations(profile) {
 }
 
 async function restartProfile(profile) {
-  if (!confirm(`Restart profile ${profile.profile_name}? Its active calls and registrations will be dropped.`)) return
+  if (!(await askFirst(`Restart profile ${profile.profile_name}? Its active calls and registrations will be dropped.`, 'Restart'))) return
   toast?.info(`Restarting ${profile.profile_name}…`)
   try {
     const response = await systemAPI.restartSofiaProfile(profile.profile_name)
@@ -239,7 +240,7 @@ async function startProfile(profile) {
 }
 
 async function stopProfile(profile) {
-  if (!confirm(`Stop profile ${profile.profile_name}? Active calls may be dropped.`)) return
+  if (!(await askFirst(`Stop profile ${profile.profile_name}? Active calls may be dropped.`, 'Stop'))) return
   try {
     const response = await systemAPI.stopSofiaProfile(profile.profile_name)
     showCommandOutput(response.data)

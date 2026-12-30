@@ -209,6 +209,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import { 
   Clock as ClockIcon, CheckCircle as CheckCircleIcon, XCircle as XCircleIcon,
@@ -358,7 +359,7 @@ const duplicateCondition = async (tc) => {
 
 const deleteCondition = async (tc) => {
   const usage = await usedByText('time_condition', tc.extension || tc.id)
-  if (!confirm(`Delete "${tc.name}"?${usage ? `\n\n${usage}` : ''}`)) return
+  if (!(await askFirst(`Delete "${tc.name}"?${usage ? `\n\n${usage}` : ''}`, 'Delete'))) return
   try {
     await timeConditionsAPI.delete(tc.id)
     timeConditions.value = timeConditions.value.filter(t => t.id !== tc.id)
@@ -466,7 +467,7 @@ const saveHolidayList = async () => {
 }
 
 const deleteHolidayList = async (list) => {
-  if (!confirm(`Delete "${list.name}"?`)) return
+  if (!(await askFirst(`Delete "${list.name}"?`, 'Delete'))) return
   try {
     await holidaysAPI.delete(list.id)
     holidayLists.value = holidayLists.value.filter(l => l.id !== list.id)

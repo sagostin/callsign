@@ -185,6 +185,7 @@
 
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onBeforeUnmount, inject } from 'vue'
 import DataTable from '../../components/common/DataTable.vue'
 import { 
@@ -348,7 +349,7 @@ const submitEdit = async () => {
 }
 
 const deleteRecording = async (row) => {
-  if (!confirm(`Delete "${row.name}"? The audio file is removed and anything still set to play it (an IVR greeting, say) will play silence. This cannot be undone.`)) return
+  if (!(await askFirst(`Delete "${row.name}"? The audio file is removed and anything still set to play it (an IVR greeting, say) will play silence. This cannot be undone.`, 'Delete'))) return
 
   try {
     await audioLibraryAPI.delete(row.id)

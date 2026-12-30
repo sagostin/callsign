@@ -204,7 +204,8 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { askFirst } from '@/composables/useAsk'
+import { ref, computed, onMounted, inject } from 'vue'
 import {
   Users as UsersIcon, CheckCircle as CheckCircleIcon, Shield as ShieldIcon,
   Activity as ActivityIcon, Search as SearchIcon, Plus as PlusIcon,
@@ -213,6 +214,8 @@ import {
 } from 'lucide-vue-next'
 import { usersAPI } from '@/services/api'
 import api from '@/services/api'
+
+const toast = inject('toast', null)
 
 const searchQuery = ref('')
 const roleFilter = ref('')
@@ -286,12 +289,12 @@ const editUser = (user) => {
 }
 
 const resetPassword = async (user) => {
-  if (!confirm(`Send password reset email to ${user.email}?`)) return
+  if (!(await askFirst(`Send password reset email to ${user.email}?`, 'Send', { danger: false }))) return
   try {
     await api.post(`/users/${user.id}/reset-password`)
-    alert(`Password reset email sent to ${user.email}`)
+    toast?.success(`Password reset email sent to ${user.email}`)
   } catch (err) {
-    alert(`Failed to send reset email: ${err.message}`)
+    toast?.error(err.message, "The email couldn't be sent")
   }
 }
 
@@ -300,23 +303,23 @@ const viewActivity = async (user) => {
     const response = await api.get(`/users/${user.id}/activity`)
     const activity = response.data || []
     if (activity.length === 0) {
-      alert(`No recent activity for ${user.name}`)
+      toast?.info(`No recent activity for ${user.name}`)
       return
     }
     const summary = activity.slice(0, 5).map(a => `${a.action} - ${a.timestamp}`).join('\n')
-    alert(`Recent activity for ${user.name}:\n\n${summary}`)
+    toast?.info(summary, `Recent activity for ${user.name}`)
   } catch (err) {
-    alert(`Failed to load activity: ${err.message}`)
+    toast?.error(err.message, "The activity couldn't be loaded")
   }
 }
 
 const deleteUser = async (user) => {
-  if (!confirm(`Delete system admin ${user.name}?`)) return
+  if (!(await askFirst(`Delete system admin ${user.name}?`, 'Delete'))) return
   try {
     await usersAPI.delete(user.id)
     users.value = users.value.filter(u => u.id !== user.id)
   } catch (err) {
-    alert(`Failed to delete user: ${err.message}`)
+    toast?.error(err.message, "The user couldn't be deleted")
   }
 }
 
@@ -343,7 +346,7 @@ const saveUser = async () => {
     }
     closeModal()
   } catch (err) {
-    alert(`Failed to save user: ${err.message}`)
+    toast?.error(err.message, "The user couldn't be saved")
   }
 }
 

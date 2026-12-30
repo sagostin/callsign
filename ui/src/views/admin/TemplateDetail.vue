@@ -131,6 +131,7 @@
 </template>
 
 <script setup>
+import { askFirst, askLeave } from '@/composables/useAsk'
 import { ref, computed, watch, inject, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { deviceTemplatesAPI } from '@/services/api'
@@ -214,7 +215,7 @@ async function saveTemplate() {
 }
 
 async function makeCopy() {
-  if (dirty.value && !readOnly.value && !confirm('Copy the saved version? Your unsaved changes are not included.')) return
+  if (dirty.value && !readOnly.value && !(await askFirst('Copy the saved version? Your unsaved changes are not included.', 'Copy', { danger: false }))) return
   copying.value = true
   try {
     const res = await deviceTemplatesAPI.create({ clone_from_id: template.value.id, name: `${template.value.name} (copy)` })
@@ -241,9 +242,9 @@ const beforeUnload = (e) => {
 }
 onMounted(() => window.addEventListener('beforeunload', beforeUnload))
 onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
-onBeforeRouteLeave(() => {
+onBeforeRouteLeave(async () => {
   if (dirty.value && !readOnly.value && !saving.value) {
-    return confirm('Leave without saving your changes?')
+    return (await askLeave())
   }
 })
 

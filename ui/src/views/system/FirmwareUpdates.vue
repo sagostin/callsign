@@ -114,6 +114,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, inject, onMounted, onUnmounted } from 'vue'
 import { Upload as UploadIcon } from 'lucide-vue-next'
 import { systemAPI } from '../../services/api'
@@ -204,27 +205,27 @@ const act = async (fn) => {
   }
 }
 
-const setInUse = (v, inUse) => {
+const setInUse = async (v, inUse) => {
   const due = v.counts.waiting + v.counts.not_sent
   const ask = inUse
     ? `Use ${v.manufacturer} ${v.version} for ${v.models.join(', ')}?\n\n${due ? `${phonesText(due)} will install it and restart the next time ${due === 1 ? 'it fetches' : 'they fetch'} settings, which can be at any time.` : 'New phones of these models will get it.'}`
     : `Stop using ${v.manufacturer} ${v.version}? Phones that have it keep it.`
-  if (!confirm(ask)) return
+  if (!(await askFirst(ask, inUse ? 'Use it' : 'Stop using it', { danger: false }))) return
   act(async () => {
     await systemAPI.setFirmwareInUse(v.id, inUse)
     say(inUse ? 'Version in use' : 'No longer in use')
   })
 }
-const tell = (v) => {
-  if (!confirm(`Update ${phonesText(v.counts.waiting)} now?\n\nEach one that's signed in is told, a few seconds apart, and restarts to install the version. The others update when they next fetch their settings.`)) return
+const tell = async (v) => {
+  if (!(await askFirst(`Update ${phonesText(v.counts.waiting)} now?\n\nEach one that's signed in is told, a few seconds apart, and restarts to install the version. The others update when they next fetch their settings.`, 'Update', { danger: false }))) return
   act(async () => {
     const res = await systemAPI.tellFirmwarePhones(v.id)
     const n = res.data?.phones ?? v.counts.waiting
     say(`Telling ${phonesText(n)}. They show as up to date once they're back.`)
   })
 }
-const tryOn = (v, p) => {
-  if (!confirm(`Try ${v.version} on ${p.name || p.mac}? The phone restarts to install it.`)) return
+const tryOn = async (v, p) => {
+  if (!(await askFirst(`Try ${v.version} on ${p.name || p.mac}? The phone restarts to install it.`, 'Try it', { danger: false }))) return
   act(async () => {
     const res = await systemAPI.tryFirmware(v.id, p.id)
     say(res.data?.told ? 'The phone was told to update' : "Saved. The phone isn't signed in, so it updates when it next fetches its settings.")
@@ -234,8 +235,8 @@ const untry = (v, p) => act(async () => {
   await systemAPI.untryFirmware(v.id, p.id)
   say('Trial ended. The phone keeps the version if it has already installed it.')
 })
-const remove = (v) => {
-  if (!confirm(`Delete ${v.manufacturer} ${v.version} and its file? Phones that have it keep it.`)) return
+const remove = async (v) => {
+  if (!(await askFirst(`Delete ${v.manufacturer} ${v.version} and its file? Phones that have it keep it.`, 'Delete'))) return
   act(async () => {
     await systemAPI.deleteFirmware(v.id)
     if (open.value === v.id) open.value = null

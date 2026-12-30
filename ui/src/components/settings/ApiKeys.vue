@@ -157,6 +157,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted } from 'vue'
 import { KeyRound as KeyRoundIcon, Plus as PlusIcon } from 'lucide-vue-next'
 import { tenantSettingsAPI, faxAPI } from '@/services/api'
@@ -290,7 +291,7 @@ const copyToken = async () => {
 }
 
 const revoke = async (k) => {
-  if (!confirm(`Revoke ${k.name}? Systems using it stop working at once. This can't be undone.`)) return
+  if (!(await askFirst(`Revoke ${k.name}? Systems using it stop working at once. This can't be undone.`, 'Revoke'))) return
   try {
     await tenantSettingsAPI.revokeApiKey(k.id)
     await load()

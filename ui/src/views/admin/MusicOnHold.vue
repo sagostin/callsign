@@ -237,6 +237,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { systemAPI, tenantMediaAPI } from '../../services/api'
 import { mediaObjectUrl, revokeMediaUrl } from '../../services/media'
@@ -513,7 +514,7 @@ const createFolder = async () => {
 }
 
 const deleteFile = async (file) => {
-  if (!confirm(`Delete/Revert ${file.name}?`)) return
+  if (!(await askFirst(`Delete ${file.name}?`, 'Delete'))) return
   try {
     await tenantMediaAPI.deleteMusic(file.path)
     loadMusic()

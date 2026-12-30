@@ -254,3 +254,12 @@ Dedicated form views (e.g., `IVRMenuForm.vue`, `QueueForm.vue`, `ExtensionDetail
 - Validation
 - Related sub-resource management (e.g., queue agents, IVR options)
 - Navigation guards for unsaved changes
+
+## Questions and messages
+
+Don't use the browser's `confirm()`, `alert()` or `prompt()`.
+
+- **Before something that can't be undone:** `if (!(await askFirst('Delete "Sales"? Its number stops working.', 'Delete'))) return`, from `composables/useAsk.js`. The first question is the heading, the rest goes below it, and the button says what happens. It is red with Cancel in focus; pass `{ danger: false }` for something harmless. The page keeps running meanwhile, so read what you need from it before asking.
+- **For one line of text:** `askText(title, label, button)`.
+- **Leaving a form with changes:** `useUnsavedChanges` asks by itself. A page with its own check uses `askLeave()`.
+- **Results and failures:** `inject('toast', null)`, or an error in the form itself.

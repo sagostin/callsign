@@ -204,6 +204,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, inject } from 'vue'
 import {
   Plus as PlusIcon, PlusCircle as PlusCircleIcon, Music as MusicIcon,
@@ -277,7 +278,7 @@ const editStream = (stream) => {
 }
 
 const deleteStream = async (stream) => {
-  if (!confirm(`Delete stream "${stream.name}"?`)) return
+  if (!(await askFirst(`Delete stream "${stream.name}"?`, 'Delete'))) return
   try {
     await mohAPI.delete(stream.id)
     mohStreams.value = mohStreams.value.filter(s => s.id !== stream.id)
@@ -331,7 +332,7 @@ const downloadRecording = (rec) => {
 }
 
 const deleteRecording = async (rec) => {
-  if (!confirm(`Delete recording "${rec.name}"?`)) return
+  if (!(await askFirst(`Delete recording "${rec.name}"?`, 'Delete'))) return
   try {
     await recordingsAPI.delete(rec.id)
     recordings.value = recordings.value.filter(r => r.id !== rec.id)

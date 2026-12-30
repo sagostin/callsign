@@ -114,6 +114,7 @@
 </template>
 
 <script setup>
+import { askFirst, askLeave } from '@/composables/useAsk'
 import { computed, inject, onMounted, provide, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { Play as PlayIcon, Trash2 as TrashIcon } from 'lucide-vue-next'
@@ -353,8 +354,8 @@ async function runTest() {
 // ----- Canvas -----
 const zoomIn = () => { zoom.value = Math.min(2, +(zoom.value + 0.1).toFixed(1)) }
 const zoomOut = () => { zoom.value = Math.max(0.5, +(zoom.value - 0.1).toFixed(1)) }
-function clearCanvas() {
-  if (!confirm('Remove every step except Start?')) return
+async function clearCanvas() {
+  if (!(await askFirst('Remove every step except Start?', 'Remove'))) return
   const start = flowData.value.nodes.find((n) => n.type === 'ivr_start') || starterFlow().nodes[0]
   flowData.value = { nodes: [start], connections: [] }
 }
@@ -363,10 +364,10 @@ function goBack() {
   router.push(route.params.tenantId ? { name: 'IVR', params: { tenantId: route.params.tenantId } } : '/admin/ivr')
 }
 
-onBeforeRouteLeave((to) => {
+onBeforeRouteLeave(async (to) => {
   // Replacing new → saved id isn't leaving.
   if (to.name === 'IVRMenuForm' && String(to.params.id) === String(loadedMenu.id)) return true
-  if (dirty.value && !confirm('Leave without saving your changes?')) return false
+  if (dirty.value && !(await askLeave())) return false
   return true
 })
 

@@ -191,6 +191,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import { 
@@ -243,7 +244,7 @@ const sentStatus = (f) => {
 }
 const onSent = () => { activeTab.value = 'sent'; loadSent() }
 const handleCancelFax = async (fax) => {
-  if (!confirm(`Stop sending the fax to ${fax.callee_number}?`)) return
+  if (!(await askFirst(`Stop sending the fax to ${fax.callee_number}?`, 'Stop'))) return
   await faxAPI.cancel(fax.id)
   await loadSent()
 }
@@ -296,7 +297,7 @@ const handleDownloadPdf = async (faxId) => {
 }
 
 const handleTrashFax = async (faxId, direction) => {
-  if (!confirm('Delete this fax?')) return
+  if (!(await askFirst('Delete this fax?', 'Delete'))) return
   await faxAPI.delete(faxId)
   if (direction === 'inbound') {
     inboxData.value = inboxData.value.filter(f => f.id !== faxId)

@@ -177,6 +177,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import { Plus as PlusIcon } from 'lucide-vue-next'
 import { tenantSettingsAPI, systemAPI } from '@/services/api'
@@ -233,7 +234,7 @@ async function savePolicy() {
   policyError.value = ''
   const mode = policy.value.password_sign_in
   if (mode === 'sso_only' && savedMode.value !== 'sso_only' &&
-      !confirm('Turn password sign-in off? Admins who signed in with a password, other than the emergency access admins, are signed out now. Your own sign-in stays until it ends.')) return
+      !(await askFirst('Turn password sign-in off? Admins who signed in with a password, other than the emergency access admins, are signed out now. Your own sign-in stays until it ends.', 'Turn off'))) return
   policySaving.value = true
   try {
     const res = await tenantSettingsAPI.updateSignInPolicy({ password_sign_in: mode, break_glass_user_ids: breakGlass.value })
@@ -300,7 +301,7 @@ async function save() {
 }
 
 async function remove(p) {
-  if (!confirm(`Remove ${p.name}? People can no longer sign in with it; anyone signed in through it stays signed in until their session ends.`)) return
+  if (!(await askFirst(`Remove ${p.name}? People can no longer sign in with it; anyone signed in through it stays signed in until their session ends.`, 'Remove'))) return
   try {
     await apiFor().remove(p.id)
     toast?.success(`${p.name} removed`)

@@ -45,6 +45,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { Plus as PlusIcon } from 'lucide-vue-next'
@@ -97,7 +98,7 @@ const toggle = async (p) => {
 }
 
 const remove = async (p) => {
-  if (!confirm(`Delete the dial plan "${p.dialplan_name || '(no name)'}"?`)) return
+  if (!(await askFirst(`Delete the dial plan "${p.dialplan_name || '(no name)'}"?`, 'Delete'))) return
   try {
     await dialPlansAPI.delete(p.id)
     toast?.success('Dial plan deleted')

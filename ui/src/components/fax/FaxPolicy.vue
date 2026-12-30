@@ -213,6 +213,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, inject, onMounted } from 'vue'
 import { Plus as PlusIcon, Pencil as PencilIcon, Trash2 as TrashIcon, RotateCcw as RotateIcon, X as XIcon } from 'lucide-vue-next'
 import { faxAPI } from '@/services/api'
@@ -316,7 +317,7 @@ const saveRule = async () => {
   }
 }
 const removeRule = async (r) => {
-  if (!confirm(`Delete the rule for ${scopeText(r)}?`)) return
+  if (!(await askFirst(`Delete the rule for ${scopeText(r)}?`, 'Delete'))) return
   try {
     await faxAPI.deletePolicyRule(r.id)
     await load()
@@ -326,7 +327,7 @@ const removeRule = async (r) => {
 }
 
 const forget = async (h) => {
-  if (!confirm(`Forget what was learned about ${h.number}? Its learned rules are removed too.`)) return
+  if (!(await askFirst(`Forget what was learned about ${h.number}? Its learned rules are removed too.`, 'Forget'))) return
   try {
     await faxAPI.forgetPolicyNumber(h.id)
     await load()

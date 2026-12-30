@@ -135,7 +135,8 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { askFirst } from '@/composables/useAsk'
+import { ref, reactive, computed, onMounted, inject } from 'vue'
 import {
   RefreshCw as RefreshCwIcon,
   ShieldAlert as ShieldAlertIcon,
@@ -146,6 +147,8 @@ import {
 import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { systemAPI } from '../../services/api'
+
+const toast = inject('toast', null)
 
 const loading = ref(false)
 const bannedIPs = ref([])
@@ -223,21 +226,21 @@ const banIP = async () => {
     banForm.reason = ''
     await loadAll()
   } catch (error) {
-    alert('Failed to ban IP: ' + apiError(error))
+    toast?.error(apiError(error), "The address couldn't be banned")
   } finally {
     banning.value = false
   }
 }
 
 const unbanIP = async (ip) => {
-  if (!confirm(`Unban IP ${ip.ip}? This will allow traffic from this IP again.`)) return
+  if (!(await askFirst(`Unban IP ${ip.ip}? This will allow traffic from this IP again.`, 'Unban', { danger: false }))) return
 
   try {
     await systemAPI.unbanIP(ip.ip)
     await loadAll()
   } catch (error) {
     console.error('Failed to unban IP:', error)
-    alert('Failed to unban IP: ' + apiError(error))
+    toast?.error(apiError(error), "The address couldn't be unbanned")
   }
 }
 

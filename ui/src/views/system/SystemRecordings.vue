@@ -208,6 +208,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, inject } from 'vue'
 import { 
   Upload as UploadIcon, Mic as MicIcon, Search as SearchIcon,
@@ -277,8 +278,8 @@ const saveEdit = () => {
   showEditModal.value = false
 }
 
-const deleteRecording = (rec) => {
-  if (confirm(`Delete recording "${rec.name}"?`)) {
+const deleteRecording = async (rec) => {
+  if (await askFirst(`Delete recording "${rec.name}"?`, 'Delete')) {
     recordings.value = recordings.value.filter(r => r.id !== rec.id)
   }
 }

@@ -304,9 +304,12 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { askFirst } from '@/composables/useAsk'
+import { ref, computed, onMounted, inject } from 'vue'
 import { Plus as PlusIcon, Server as ServerIcon, Hash as HashIcon, X as XIcon } from 'lucide-vue-next'
 import { systemAPI } from '../../services/api'
+
+const toast = inject('toast', null)
 
 const tab = ref('connectors')
 const loaded = ref(false)
@@ -365,7 +368,7 @@ const copy = async (text) => {
     copied.value = text
     setTimeout(() => { if (copied.value === text) copied.value = '' }, 2000)
   } catch {
-    window.prompt('Copy this URL', text)
+    toast?.error('Select it on the page and copy it from there.', "It couldn't be copied")
   }
 }
 
@@ -416,7 +419,7 @@ const makeDefault = async (c) => {
 }
 
 const removeConnector = async (c) => {
-  if (!confirm(`Delete the connector "${c.name}"? Its webhook URLs stop working.`)) return
+  if (!(await askFirst(`Delete the connector "${c.name}"? Its webhook URLs stop working.`, 'Delete'))) return
   try {
     await systemAPI.deleteMessagingProvider(c.id)
     await load()
@@ -474,7 +477,7 @@ const saveNumber = async () => {
 }
 
 const removeNumber = async (n) => {
-  if (!confirm(`Delete ${n.phone_number}? Texting stops on the tenant's DID.`)) return
+  if (!(await askFirst(`Delete ${n.phone_number}? Texting stops on the tenant's DID.`, 'Delete'))) return
   try {
     await systemAPI.deleteMessagingNumber(n.id)
     await load()

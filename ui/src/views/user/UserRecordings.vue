@@ -165,6 +165,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onBeforeUnmount, inject } from 'vue'
 import { 
   Mic as MicIcon, MicOff as MicOffIcon, User as UserIcon, Users as UsersIcon,
@@ -192,7 +193,7 @@ const audioEl = ref(null)
 
 const recordings = ref([])
 const toast = inject('toast', null)
-const showError = (msg) => (toast ? toast.error(msg) : alert(msg))
+const showError = (msg) => toast?.error(msg)
 
 const formatRecording = (r) => {
   const dt = new Date(r.start_time || r.created_at)
@@ -336,7 +337,7 @@ const downloadRecording = async (rec) => {
 }
 
 const deleteRecording = async (rec) => {
-  if (!confirm('Delete this recording?')) return
+  if (!(await askFirst('Delete this recording?', 'Delete'))) return
   try {
     await callRecordingsAPI.delete(rec.id)
     recordings.value = recordings.value.filter(r => r.id !== rec.id)

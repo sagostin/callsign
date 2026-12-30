@@ -201,6 +201,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, inject, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { Plus as PlusIcon, Upload as UploadIcon } from 'lucide-vue-next'
 import FormField from '@/components/forms/FormField.vue'
@@ -257,7 +258,7 @@ const toggle = async (c) => {
   }
 }
 const remove = async (c) => {
-  if (!confirm(`Delete the code for "${c.name}"? It stops working at once. Past call records keep its account code.`)) return
+  if (!(await askFirst(`Delete the code for "${c.name}"? It stops working at once. Past call records keep its account code.`, 'Delete'))) return
   try {
     await accountCodesAPI.delete(c.id)
     toast?.success('Code deleted')

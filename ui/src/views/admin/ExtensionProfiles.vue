@@ -43,6 +43,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { inject, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import CallDialog from '@/components/calls/CallDialog.vue'
@@ -108,10 +109,10 @@ async function act(what, done) {
   }
 }
 const duplicate = (p) => act(() => extensionProfilesAPI.duplicate(p.id), 'Profile copied')
-function remove(p) {
+async function remove(p) {
   const n = p.extension_count
   const after = n ? ` ${n === 1 ? 'The extension using it keeps' : `The ${n} extensions using it keep`} the class of service, tags, portal, monitoring and recording it set. Its call handling, ring time, locks and limits on forwarding and star codes go.` : ''
-  if (confirm(`Delete the profile "${p.name}"?${after}`)) act(() => extensionProfilesAPI.delete(p.id), 'Profile deleted')
+  if (await askFirst(`Delete the profile "${p.name}"?${after}`, 'Delete')) act(() => extensionProfilesAPI.delete(p.id), 'Profile deleted')
 }
 </script>
 

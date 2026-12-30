@@ -63,6 +63,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 // The call handling of an extension, or the part a profile adds: at each
 // point of a call, the rows that are tried, top to bottom.
 import { computed, inject, reactive, ref, watch } from 'vue'
@@ -207,8 +208,8 @@ async function saveRule(data) {
   emit('changed')
 }
 const toggle = (rule, ev) => change(() => props.api.updateCallRule(props.ownerId, rule.id, { enabled: ev.target.checked }))
-function remove(rule) {
-  if (confirm(`Delete the rule "${rule.name}"?`)) change(() => props.api.deleteCallRule(props.ownerId, rule.id), 'Rule deleted')
+async function remove(rule) {
+  if (await askFirst(`Delete the rule "${rule.name}"?`, 'Delete')) change(() => props.api.deleteCallRule(props.ownerId, rule.id), 'Rule deleted')
 }
 function neighbour(when, row, by) {
   const own = table.value[when].filter((r) => r.rule)

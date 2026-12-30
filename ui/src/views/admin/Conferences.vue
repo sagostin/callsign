@@ -89,6 +89,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, inject, onMounted } from 'vue'
 import { Plus as PlusIcon, TriangleAlert as AlertIcon } from 'lucide-vue-next'
 import { conferencesAPI } from '@/services/api'
@@ -141,7 +142,7 @@ const settings = (r) => [
 
 const remove = async (r) => {
   const usage = await usedByText('conference', r.extension || r.id)
-  if (!confirm(`Delete conference "${r.name}"?${usage ? `\n\n${usage}` : ''}`)) return
+  if (!(await askFirst(`Delete conference "${r.name}"?${usage ? `\n\n${usage}` : ''}`, 'Delete'))) return
   try {
     await conferencesAPI.delete(r.id)
     toast?.success(`Conference "${r.name}" deleted`)

@@ -238,6 +238,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { 
@@ -435,7 +436,7 @@ const createRoom = async () => {
 
 const deleteRoom = async () => {
   const conf = editingConference.value
-  if (!conf || !confirm(`Delete the room "${conf.name}"? Its number stops working.`)) return
+  if (!conf || !(await askFirst(`Delete the room "${conf.name}"? Its number stops working.`, 'Delete'))) return
   try {
     await conferencesAPI.delete(conf.id)
     toast?.success('Room deleted')

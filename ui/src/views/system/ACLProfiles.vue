@@ -122,12 +122,15 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { askFirst } from '@/composables/useAsk'
+import { ref, onMounted, inject } from 'vue'
 import { 
   Info as InfoIcon, Shield as ShieldIcon, Edit as EditIcon,
   Trash2 as TrashIcon, X as XIcon
 } from 'lucide-vue-next'
 import { systemAPI } from '../../services/api'
+
+const toast = inject('toast', null)
 
 const acls = ref([])
 const loading = ref(true)
@@ -193,19 +196,19 @@ const saveACL = async () => {
     await loadACLs()
     showModal.value = false
   } catch (e) {
-    alert('Failed to save ACL: ' + e.message)
+    toast?.error(e.message, "The access list couldn't be saved")
   } finally {
     saving.value = false
   }
 }
 
 const deleteACL = async (acl) => {
-  if (!confirm(`Delete ACL "${acl.name}"? This cannot be undone.`)) return
+  if (!(await askFirst(`Delete ACL "${acl.name}"? This cannot be undone.`, 'Delete'))) return
   try {
     await systemAPI.deleteACL(acl.id)
     await loadACLs()
   } catch (e) {
-    alert('Failed to delete ACL: ' + e.message)
+    toast?.error(e.message, "The access list couldn't be deleted")
   }
 }
 
@@ -213,7 +216,7 @@ const toggleACL = async (acl) => {
   try {
     await systemAPI.updateACL(acl.id, { enabled: acl.enabled })
   } catch (e) {
-    alert('Failed to update ACL: ' + e.message)
+    toast?.error(e.message, "The access list couldn't be updated")
   }
 }
 

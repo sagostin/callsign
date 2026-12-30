@@ -117,6 +117,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, inject, watch } from 'vue'
 import { Phone as PhoneIcon, Monitor as MonitorIcon, Smartphone as SmartphoneIcon } from 'lucide-vue-next'
 import { extensionsAPI, devicesAPI } from '@/services/api'
@@ -182,7 +183,7 @@ const addLine = async () => {
 
 const removeLine = async (d) => {
   const name = d.device_name || d.mac
-  if (!confirm(`Remove ${data.value.extension} from ${name}? The device keeps its other lines.`)) return
+  if (!(await askFirst(`Remove ${data.value.extension} from ${name}? The device keeps its other lines.`, 'Remove'))) return
   try {
     await extensionsAPI.removeFromDevice(props.extensionId, d.device_line_id)
     toast?.success('Removed from device')
@@ -194,7 +195,7 @@ const removeLine = async (d) => {
 
 const toggleSoftphone = async (on) => {
   if (!on && data.value.apps.length &&
-      !confirm('Sign this extension out of its softphones and apps? Its desk phones keep ringing.')) {
+      !(await askFirst('Sign this extension out of its softphones and apps? Its desk phones keep ringing.', 'Sign out'))) {
     await load()
     return
   }

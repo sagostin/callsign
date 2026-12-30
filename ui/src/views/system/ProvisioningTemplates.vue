@@ -275,6 +275,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import { 
   Plus as PlusIcon, Code as CodeIcon, Search as SearchIcon,
@@ -438,7 +439,7 @@ const saveMfg = async () => {
 }
 
 const deleteMfg = async (mfg) => {
-  if (!confirm(`Delete manufacturer "${mfg.name}"? This cannot be undone.`)) return
+  if (!(await askFirst(`Delete manufacturer "${mfg.name}"? This cannot be undone.`, 'Delete'))) return
   try {
     const id = mfg.id || mfg.code
     await systemAPI.deleteDeviceManufacturer(id)
@@ -568,7 +569,7 @@ const saveTemplate = async () => {
 }
 
 const deleteTemplate = async (template) => {
-  if (!confirm(`Delete template "${template.name}"?`)) return
+  if (!(await askFirst(`Delete template "${template.name}"?`, 'Delete'))) return
   try {
     await systemAPI.deleteDeviceTemplate(template.id)
     toast?.success('Template deleted')

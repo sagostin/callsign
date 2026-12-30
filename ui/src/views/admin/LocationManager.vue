@@ -84,6 +84,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, inject } from 'vue'
 import { locationAPI, numbersAPI, emergencyAPI } from '../../services/api'
 import EmergencyAlerts from '../../components/settings/EmergencyAlerts.vue'
@@ -153,7 +154,7 @@ const save = async () => {
 }
 
 const remove = async (l) => {
-  if (!confirm(`Delete "${l.name}"? Extensions there go back to the default location.`)) return
+  if (!(await askFirst(`Delete "${l.name}"? Extensions there go back to the default location.`, 'Delete'))) return
   try {
     await locationAPI.delete(l.id)
     toast?.success('Location deleted')

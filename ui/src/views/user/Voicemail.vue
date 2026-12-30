@@ -133,11 +133,14 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { askFirst } from '@/composables/useAsk'
+import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { Voicemail, Play, Pause, StopCircle, Trash, RefreshCw, X, FileText, Sparkles } from 'lucide-vue-next'
 import { voicemailAPI, authAPI, extensionPortalAPI } from '../../services/api'
 import { refreshUnread } from '../../services/unread'
 import AISummary from '../../components/ai/AISummary.vue'
+
+const toast = inject('toast', null)
 
 const messages = ref([])
 const loading = ref(false)
@@ -347,7 +350,7 @@ const markRead = async (msg) => {
 }
 
 const deleteMessage = async (msg) => {
-  if (!confirm('Delete this voicemail message?')) return
+  if (!(await askFirst('Delete this voicemail message?', 'Delete'))) return
   try {
     await voicemailAPI.deleteMessage(msg.id)
     messages.value = messages.value.filter(m => m.id !== msg.id)
@@ -357,7 +360,7 @@ const deleteMessage = async (msg) => {
     }
   } catch (error) {
     console.error('Failed to delete message:', error)
-    alert('Failed to delete message')
+    toast?.error(error.message, "The message couldn't be deleted")
   }
 }
 

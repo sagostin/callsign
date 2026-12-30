@@ -143,6 +143,7 @@
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, inject, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { TriangleAlert as AlertIcon, Maximize2 as MaximizeIcon, Minimize2 as MinimizeIcon } from 'lucide-vue-next'
@@ -312,8 +313,8 @@ const togglePause = (q, a) => act(`agent-${a.id}`,
   `${a.name || a.extension} is ${a.paused ? 'taking calls again' : 'on break'}`,
   `Couldn't ${a.paused ? 'resume' : 'pause'} them`)
 
-const cancelCallback = cb => {
-  if (!confirm(`Cancel the callback to ${phone(cb.callback_number)}? They were told they'd be called, and won't be.`)) return
+const cancelCallback = async (cb) => {
+  if (!(await askFirst(`Cancel the callback to ${phone(cb.callback_number)}? They were told they'd be called, and won't be.`, 'Cancel it', { keep: 'Keep it' }))) return
   return act(`cb-${cb.id}`, () => queuesAPI.cancelCallback(cb.queue_id, cb.id), 'Callback cancelled', "Couldn't cancel the callback")
 }
 
