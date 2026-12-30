@@ -6,7 +6,7 @@
         <p class="text-muted text-sm">Track all administrative actions and system changes.</p>
       </div>
       <div class="header-actions">
-        <button class="btn-secondary" @click="exportLogs">
+        <button class="btn-secondary" :disabled="exporting || !total" @click="exportLogs">
           <DownloadIcon class="btn-icon" /> Export
         </button>
       </div>
@@ -17,28 +17,28 @@
       <div class="stat-card">
         <div class="stat-icon total"><ActivityIcon class="icon" /></div>
         <div class="stat-info">
-          <span class="stat-value">{{ logs.length }}</span>
+          <span class="stat-value">{{ counts.all ?? '–' }}</span>
           <span class="stat-label">Total Events</span>
         </div>
       </div>
       <div class="stat-card">
         <div class="stat-icon today"><ClockIcon class="icon" /></div>
         <div class="stat-info">
-          <span class="stat-value">{{ todayCount }}</span>
+          <span class="stat-value">{{ counts.today ?? '–' }}</span>
           <span class="stat-label">Today</span>
         </div>
       </div>
       <div class="stat-card">
         <div class="stat-icon security"><ShieldIcon class="icon" /></div>
         <div class="stat-info">
-          <span class="stat-value">{{ securityCount }}</span>
+          <span class="stat-value">{{ counts.security ?? '–' }}</span>
           <span class="stat-label">Security Events</span>
         </div>
       </div>
       <div class="stat-card">
         <div class="stat-icon config"><SettingsIcon class="icon" /></div>
         <div class="stat-info">
-          <span class="stat-value">{{ configCount }}</span>
+          <span class="stat-value">{{ counts.configuration ?? '–' }}</span>
           <span class="stat-label">Config Changes</span>
         </div>
       </div>
@@ -48,26 +48,26 @@
     <div class="filter-bar">
       <div class="search-box">
         <SearchIcon class="search-icon" />
-        <input v-model="searchQuery" class="search-input" placeholder="Search by user, action, or resource...">
+        <input v-model="searchQuery" class="search-input" type="search" aria-label="Search the audit log" placeholder="Search by user, action, or resource...">
       </div>
-      <select v-model="categoryFilter" class="filter-select">
+      <select v-model="categoryFilter" class="filter-select" aria-label="Category">
         <option value="">All Categories</option>
         <option value="security">Security</option>
         <option value="configuration">Configuration</option>
         <option value="user">User Management</option>
         <option value="telephony">Telephony</option>
       </select>
-      <select v-model="severityFilter" class="filter-select">
+      <select v-model="severityFilter" class="filter-select" aria-label="Severity">
         <option value="">All Severity</option>
         <option value="info">Info</option>
         <option value="warning">Warning</option>
         <option value="critical">Critical</option>
       </select>
-      <select v-model="dateFilter" class="filter-select">
+      <select v-model="dateFilter" class="filter-select" aria-label="When">
         <option value="today">Today</option>
-        <option value="week">This Week</option>
-        <option value="month">This Month</option>
-        <option value="all">All Time</option>
+        <option value="week">Last 7 days</option>
+        <option value="month">Last 30 days</option>
+        <option value="all">All time</option>
       </select>
     </div>
 
@@ -76,7 +76,7 @@
       <div class="logs-timeline">
         <div 
           class="log-entry" 
-          v-for="log in filteredLogs" 
+          v-for="log in logs"
           :key="log.id"
           :class="log.severity"
         >
@@ -130,26 +130,26 @@
         </div>
       </div>
 
-      <div class="empty-state" v-if="filteredLogs.length === 0">
+      <div class="empty-state" v-if="!logs.length">
         <ActivityIcon class="empty-icon" />
-        <p>No audit logs found</p>
+        <p>{{ loading ? 'Loading…' : loadError || 'No entries match.' }}</p>
       </div>
     </div>
 
     <!-- Pagination -->
-    <div class="pagination" v-if="filteredLogs.length > 0">
-      <span class="page-info">Showing {{ filteredLogs.length }} of {{ logs.length }} entries</span>
+    <div class="pagination" v-if="total">
+      <span class="page-info">{{ (page - 1) * limit + 1 }} to {{ (page - 1) * limit + logs.length }} of {{ total }}</span>
       <div class="page-controls">
-        <button class="page-btn" disabled><ChevronLeftIcon class="icon-sm" /></button>
-        <span class="page-number">1</span>
-        <button class="page-btn"><ChevronRightIcon class="icon-sm" /></button>
+        <button class="page-btn" aria-label="Newer entries" title="Newer" :disabled="page === 1 || loading" @click="goTo(page - 1)"><ChevronLeftIcon class="icon-sm" /></button>
+        <span class="page-number">Page {{ page }} of {{ pages }}</span>
+        <button class="page-btn" aria-label="Older entries" title="Older" :disabled="page >= pages || loading" @click="goTo(page + 1)"><ChevronRightIcon class="icon-sm" /></button>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, onMounted, inject, watch, onBeforeUnmount } from 'vue'
 import {
   Activity as ActivityIcon, Clock as ClockIcon, Shield as ShieldIcon, 
   Settings as SettingsIcon, Search as SearchIcon, Download as DownloadIcon,
@@ -171,22 +171,36 @@ const total = ref(0)
 const limit = 50
 
 const logs = ref([])
+const loadError = ref('')
+const pages = computed(() => Math.max(1, Math.ceil(total.value / limit)))
+
+const daysAgo = (n) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return d.toISOString() }
+const DAYS = { today: 0, week: 7, month: 30 }
+
+// The server does the filtering, so it covers every entry and not one page.
+const filters = () => {
+  const params = {}
+  if (searchQuery.value.trim()) params.q = searchQuery.value.trim()
+  if (categoryFilter.value) params.category = categoryFilter.value
+  if (severityFilter.value) params.severity = severityFilter.value
+  if (dateFilter.value in DAYS) params.since = daysAgo(DAYS[dateFilter.value])
+  return params
+}
+
+let asked = 0 // only the last request counts: an earlier one may answer later
 
 // Load audit logs from API
 const loadAuditLogs = async () => {
+  const mine = ++asked
   loading.value = true
+  loadError.value = ''
   try {
-    const params = { page: page.value, limit }
-    if (categoryFilter.value) params.category = categoryFilter.value
-    if (severityFilter.value) params.severity = severityFilter.value
-    
-    const response = await auditLogAPI.list(params)
+    const response = await auditLogAPI.list({ ...filters(), page: page.value, limit })
+    if (mine !== asked) return
     const data = response.data
     
     const items = data?.data || data || []
     logs.value = items.map(log => {
-      // Map action to UI category
-      const category = mapCategory(log.action, log.resource)
       // Map severity
       const severity = log.success === false ? 'critical' : (['delete', 'config'].includes(log.action) ? 'warning' : 'info')
       // Build verbose description from action + resource
@@ -198,10 +212,9 @@ const loadAuditLogs = async () => {
         id: log.id,
         action: formatAction(log.action, log.resource),
         user: log.username || `User #${log.user_id}`,
-        category,
+        category: log.category,
         severity,
         time: formatTime(log.created_at),
-        date: getDateCategory(log.created_at),
         ip: log.ip_address || '',
         userAgent: log.user_agent || '',
         resource: log.resource ? `${log.resource}${log.resource_id ? ' #' + log.resource_id : ''}` : '',
@@ -210,14 +223,29 @@ const loadAuditLogs = async () => {
         expanded: false
       }
     })
-    total.value = data.total || logs.value.length
+    total.value = response._meta?.total ?? logs.value.length
   } catch (e) {
-    console.error('Failed to load audit logs:', e)
+    if (mine !== asked) return
     logs.value = []
+    total.value = 0
+    loadError.value = `The audit log couldn't be loaded: ${e.message}`
   } finally {
-    loading.value = false
+    if (mine === asked) loading.value = false
   }
 }
+
+const goTo = (n) => { page.value = n; loadAuditLogs() }
+
+let typing
+watch([categoryFilter, severityFilter, dateFilter], () => goTo(1))
+watch(searchQuery, () => { clearTimeout(typing); typing = setTimeout(() => goTo(1), 300) })
+onBeforeUnmount(() => clearTimeout(typing))
+
+const counts = ref({})
+const loadCounts = () => Promise.all(Object.entries({ all: {}, today: { since: daysAgo(0) }, security: { category: 'security' }, configuration: { category: 'configuration' } })
+  .map(async ([name, params]) => {
+    try { counts.value[name] = (await auditLogAPI.list({ ...params, limit: 1 }))._meta.total } catch { /* stays "–" */ }
+  }))
 
 const formatTime = (dateStr) => {
   if (!dateStr) return ''
@@ -228,54 +256,15 @@ const formatTime = (dateStr) => {
   })
 }
 
-const getDateCategory = (dateStr) => {
-  if (!dateStr) return 'all'
-  const date = new Date(dateStr)
-  const today = new Date()
-  const diffDays = Math.floor((today - date) / (1000 * 60 * 60 * 24))
-  if (diffDays === 0) return 'today'
-  if (diffDays <= 7) return 'week'
-  if (diffDays <= 30) return 'month'
-  return 'all'
-}
-
-onMounted(loadAuditLogs)
-
-const todayCount = computed(() => logs.value.filter(l => l.date === 'today').length)
-const securityCount = computed(() => logs.value.filter(l => l.category === 'security').length)
-const configCount = computed(() => logs.value.filter(l => l.category === 'configuration').length)
-
-const filteredLogs = computed(() => {
-  return logs.value.filter(log => {
-    const matchesSearch = !searchQuery.value || 
-      log.action.toLowerCase().includes(searchQuery.value.toLowerCase()) ||
-      log.user.toLowerCase().includes(searchQuery.value.toLowerCase()) ||
-      (log.resource && log.resource.toLowerCase().includes(searchQuery.value.toLowerCase()))
-    
-    const matchesCategory = !categoryFilter.value || log.category === categoryFilter.value
-    const matchesSeverity = !severityFilter.value || log.severity === severityFilter.value
-    const matchesDate = dateFilter.value === 'all' || 
-      (dateFilter.value === 'today' && log.date === 'today') ||
-      (dateFilter.value === 'week' && ['today', 'week'].includes(log.date)) ||
-      (dateFilter.value === 'month')
-    
-    return matchesSearch && matchesCategory && matchesSeverity && matchesDate
-  })
-})
+onMounted(() => { loadAuditLogs(); loadCounts() })
 
 const exporting = ref(false)
 
 const exportLogs = async () => {
   if (exporting.value) return
-  if (logs.value.length === 0) {
-    toast?.warning('No logs available to export')
-    return
-  }
-
   exporting.value = true
   try {
-    const params = { ...buildExportParams() }
-    const response = await auditLogAPI.export(params)
+    const response = await auditLogAPI.export(filters())
     const blob = response.data
     downloadFile(blob, buildExportFilename())
     toast?.success('Audit logs exported successfully')
@@ -285,13 +274,6 @@ const exportLogs = async () => {
   } finally {
     exporting.value = false
   }
-}
-
-function buildExportParams() {
-  const params = { format: 'csv' }
-  if (categoryFilter.value) params.category = categoryFilter.value
-  if (severityFilter.value) params.severity = severityFilter.value
-  return params
 }
 
 function buildExportFilename() {
@@ -311,13 +293,6 @@ function downloadFile(blob, filename) {
 }
 
 // --- Helper functions for verbose audit data ---
-
-function mapCategory(action, resource) {
-  if (['login', 'logout'].includes(action)) return 'security'
-  if (['call'].includes(action) || ['gateway', 'trunk', 'route', 'ivr', 'queue'].includes(resource)) return 'telephony'
-  if (['user', 'extension'].includes(resource)) return 'user'
-  return 'configuration'
-}
 
 function formatAction(action, resource) {
   const actionLabels = {
