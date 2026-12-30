@@ -106,7 +106,7 @@
             <input v-model.number="activeRule.dialplan_order" type="number" class="input-field" placeholder="100">
           </div>
           <div class="form-group">
-            <label class="checkbox-row" style="margin-top: 24px;">
+            <label class="checkbox-row beside-field">
               <input type="checkbox" v-model="activeRule.continue">
               <span>Continue (Fallthrough)</span>
             </label>
@@ -407,6 +407,7 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 .divider { height: 1px; background: var(--border-color); margin: 16px 0; }
 
 .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; text-transform: none; font-weight: 500; color: var(--text-main); }
+.beside-field { margin-top: 24px; }
 
 .form-section { margin-bottom: 16px; }
 .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
@@ -436,4 +437,13 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 .switch input:checked + .slider { background-color: var(--primary-color); }
 .switch input:checked + .slider:before { transform: translateX(14px); }
 .switch.small input:checked + .slider:before { transform: translateX(12px); }
+
+@media (max-width: 768px) {
+  .modal-overlay { padding: 12px; }
+  .form-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .beside-field { margin-top: 0; }
+  .condition-row, .action-row { flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--border-color); }
+  .condition-row .input-field, .action-row .input-field { min-width: 0; }
+  .condition-row select.input-field, .action-row select.input-field { flex-basis: 100%; }
+}
 </style>

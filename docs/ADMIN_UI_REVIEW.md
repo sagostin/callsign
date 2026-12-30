@@ -89,6 +89,7 @@ Also:
 - ✔ Edit and Delete ran together in many tables.
 - ✔ Audio Library, Music on Hold and AI Greetings, and the system admin's Sounds, are one **Audio** page with the same three tabs for both admins. The system admin's items are for everyone, a tenant's for itself, and a tenant sees the shared ones marked.
 - ✔ User portal → Dialer ran off a phone's screen, and its number box and call-back buttons had no name. Faxes, Recordings, Conferences and Voicemail were too wide as well.
+- ✔ On a phone, some admin pages and forms ran off the screen: Device Templates, tenant profiles, access control, global dial plans, voicemail boxes, Call History, and Feature Codes and Time Conditions' number cards. Chat now shows the list or the open thread, not both.
 
 ## Extension status
 

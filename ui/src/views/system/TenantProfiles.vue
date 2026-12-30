@@ -503,4 +503,13 @@ label {
   gap: 12px;
   margin-top: 24px;
 }
+
+@media (max-width: 768px) {
+  .modal-overlay { padding: 12px; }
+  .modal-card { padding: 16px; max-height: calc(100vh - 24px); }
+  .form-row { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .form-row.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .form-row .input-field { min-width: 0; }
+  .module-row { gap: 6px; }
+}
 </style>

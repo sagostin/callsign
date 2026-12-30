@@ -30,9 +30,10 @@ export const audit = () => {
     if (bare && Math.abs(p.top - q.top) < 6 && q.left - p.right < 10) add('actions run together', `${name(a)} ${name(b)}`)
   })
   const edge = innerWidth + 1
-  for (const e of root.querySelectorAll('button, input, select, h1, h2, h3, h4, p')) {
-    if (seen(e) && e.getBoundingClientRect().right > edge && !e.closest('[style*=overflow], table, [class*=scroll], [class*=table], [class*=list]')) add('runs off the page', name(e))
+  for (const e of root.querySelectorAll('button, input, select, h1, h2, h3, h4, p, [class*=stat-]')) {
+    if (seen(e) && e.getBoundingClientRect().right > edge && !e.closest('[style*=overflow], table, [class*=scroll], [class*=table], [class*=list], [class*=tabs], .cmap-view')) add('runs off the page', name(e))
   }
+  for (const e of root.querySelectorAll('[class*=stat-card]')) if (seen(e) && e.scrollWidth > e.clientWidth + 2) add('card too narrow', name(e))
   const words = root.innerText || ''
   for (const m of words.match(/\b(undefined|NaN|\[object Object\]|Invalid Date|null)\b/g) || []) add('raw value shown', m)
   for (const line of words.split('\n')) if (/\bgateways?\b/i.test(line)) add('says gateway', line.trim().slice(0, 80))

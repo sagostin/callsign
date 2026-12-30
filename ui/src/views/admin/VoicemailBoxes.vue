@@ -480,4 +480,9 @@ const closeModal = () => {
 }
 .modal-card.modal-wide { max-width: 680px; }
 .settings-intro { font-size: 13px; color: var(--text-muted); margin: 0 0 16px; }
+
+@media (max-width: 768px) {
+  .modal-overlay { padding: 12px; }
+  .form-row { flex-direction: column; gap: 0; }
+}
 </style>
