@@ -50,21 +50,21 @@
       <div class="section-title">{{ editing ? 'Edit Greeting' : 'Create New Greeting' }}</div>
       <div class="create-card">
         <div class="form-group">
-          <label>Greeting Name</label>
-          <input v-model="form.name" class="input-field" placeholder="E.g., My Voicemail Greeting">
+          <label for="ug-name">Greeting Name</label>
+          <input id="ug-name" v-model="form.name" class="input-field" placeholder="E.g., My Voicemail Greeting">
         </div>
 
         <div class="form-group">
-          <label>What should your greeting say?</label>
-          <textarea v-model="form.script_text" class="input-field script-input" rows="5"
+          <label for="ug-text">What should your greeting say?</label>
+          <textarea id="ug-text" v-model="form.script_text" class="input-field script-input" rows="5"
             placeholder="Hi, you've reached [Your Name]. I'm unable to take your call right now. Please leave a message after the tone and I'll get back to you as soon as possible. Thank you!"></textarea>
           <span class="char-count">{{ (form.script_text || '').length }} characters</span>
         </div>
 
         <div class="voice-row">
           <div class="form-group flex-1">
-            <label>Voice</label>
-            <select v-model="voiceKey" class="input-field">
+            <label for="ug-voice">Voice</label>
+            <select id="ug-voice" v-model="voiceKey" class="input-field">
               <optgroup v-for="p in providers" :key="p.id" :label="p.name">
                 <option v-for="v in voices.filter(x => x.provider === p.id)" :key="p.id + v.voice_id" :value="p.id + '|' + v.voice_id">
                   {{ v.name.replace(/ \(Flite\)$/, '') }}
@@ -73,8 +73,8 @@
             </select>
           </div>
           <div class="form-group" style="width: 140px;">
-            <label>Speed ({{ (form.speed || 1.0).toFixed(1) }}x)</label>
-            <input type="range" v-model.number="form.speed" min="0.5" max="2.0" step="0.1" class="slider">
+            <label for="ug-speed">Speed ({{ (form.speed || 1.0).toFixed(1) }}x)</label>
+            <input id="ug-speed" type="range" v-model.number="form.speed" min="0.5" max="2.0" step="0.1" class="slider">
           </div>
         </div>
 
@@ -85,14 +85,14 @@
             <span>Preview</span>
           </div>
           <div class="preview-controls">
-            <button class="btn-icon" @click="togglePreview">
+            <button :aria-label="previewPlaying ? 'Pause' : 'Play'" class="btn-icon" @click="togglePreview">
               <PlayIcon v-if="!previewPlaying" class="icon-sm" />
               <PauseIcon v-else class="icon-sm" />
             </button>
             <div class="progress-bar">
               <div class="progress-fill" :style="{ width: previewProgress + '%' }"></div>
             </div>
-            <button class="btn-icon" @click="stopPreview">
+            <button aria-label="Close player" class="btn-icon" @click="stopPreview">
               <XIcon class="icon-sm" />
             </button>
           </div>
@@ -127,7 +127,6 @@ const voices = ref([])
 const providers = ref([{ id: 'flite', name: 'Built-in voice' }])
 const editing = ref(null)
 const isSaving = ref(false)
-const activeGreetingPath = ref('')
 
 const form = ref({
   name: 'My Voicemail Greeting',
@@ -220,7 +219,6 @@ const deleteGreeting = async (g) => {
 const activateGreeting = async (g) => {
   try {
     await userGreetingsAPI.activate(g.id)
-    activeGreetingPath.value = g.file_path
     toast?.success(`Callers now hear "${g.name}"`)
     loadGreetings()
   } catch (e) {
@@ -228,7 +226,7 @@ const activateGreeting = async (g) => {
   }
 }
 
-const isActive = (g) => activeGreetingPath.value && g.file_path === activeGreetingPath.value
+const isActive = (g) => g.active
 
 const truncate = (text, len) => text && text.length > len ? text.slice(0, len) + '...' : text
 
