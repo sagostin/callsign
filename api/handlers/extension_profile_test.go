@@ -12,7 +12,7 @@ import (
 func TestExtensionProfiles(t *testing.T) {
 	withFakeFS(t)
 	db := newTestDB(t, &models.Tenant{}, &models.TenantProfile{}, &models.ModuleState{}, &models.SettingValue{}, &models.Extension{},
-		&models.ExtensionProfile{}, &models.CallHandlingRule{}, &models.VoicemailBox{}, &models.HolidayList{}, &models.ClassOfService{})
+		&models.ExtensionProfile{}, &models.CallHandlingRule{}, &models.VoicemailBox{}, &models.HolidayList{}, &models.ClassOfService{}, &models.Location{}, &models.EmergencyRoute{})
 	h := &Handler{DB: db}
 	app := tenantApp(1)
 	app.Post("/profiles", h.CreateExtensionProfile)
@@ -82,6 +82,18 @@ func TestExtensionProfiles(t *testing.T) {
 	}
 	do("PUT", "/profiles/1", `{"class_of_service_id":1}`, 200)
 
+	// Caller ID, location and account code.
+	db.Create(&models.Location{TenantID: 1, Name: "Shop"})
+	db.Create(&models.Location{TenantID: 2, Name: "Theirs"})
+	for _, bad := range []string{`{"location_id":2}`, `{"outbound_caller_id_number":"call me"}`, `{"emergency_caller_id_number":"+1 555"}`, `{"account_code":"a\nb"}`} {
+		do("PUT", "/profiles/1", bad, 400)
+	}
+	do("PUT", "/profiles/1", `{"location_id":1,"outbound_caller_id_name":" Sales ","outbound_caller_id_number":"+15550100100","emergency_caller_id_number":"+15550100101","account_code":"S1"}`, 200)
+	do("PUT", "/profiles/1", `{"color":"#123456"}`, 200)
+	if p = get(1); p.LocationID == nil || p.OutboundCallerIDName != "Sales" || p.EmergencyCallerIDNumber != "+15550100101" || p.AccountCode != "S1" {
+		t.Errorf("caller ID and place: %+v", p)
+	}
+
 	// A copy has its own copies of the rules.
 	id := uint(1)
 	db.Create(&models.CallHandlingRule{TenantID: 1, ProfileID: &id, Name: "On", Priority: 10, Enabled: true, Events: models.CallHandlingEvents{NoAnswer: true}, ActionType: models.RuleActionVoicemail})
@@ -92,7 +104,7 @@ func TestExtensionProfiles(t *testing.T) {
 	do("POST", "/profiles/99/duplicate", "", 404)
 	var rules []models.CallHandlingRule
 	db.Where("profile_id = 2").Order("priority").Find(&rules)
-	if c := get(2); c.Name != "Desk (copy)" || c.ClassOfServiceID == nil || len(c.Tags) != 1 || c.UUID == p.UUID || !c.CallHandling.LockRingTime || len(rules) != 2 || !rules[0].Enabled || rules[1].Enabled || rules[0].Priority != 10 {
+	if c := get(2); c.Name != "Desk (copy)" || c.ClassOfServiceID == nil || c.LocationID == nil || c.OutboundCallerIDNumber != "+15550100100" || c.AccountCode != "S1" || len(c.Tags) != 1 || c.UUID == p.UUID || !c.CallHandling.LockRingTime || len(rules) != 2 || !rules[0].Enabled || rules[1].Enabled || rules[0].Priority != 10 {
 		t.Errorf("the copy: %+v %+v", c, rules)
 	}
 
@@ -129,6 +141,11 @@ func TestExtensionProfiles(t *testing.T) {
 	}
 	if seen != 2 {
 		t.Errorf("%d locked settings shown", seen)
+	}
+	app.Delete("/locations/:id", h.DeleteLocation)
+	do("DELETE", "/locations/1", "", 200)
+	if p = get(1); p.LocationID != nil {
+		t.Error("a profile still has a deleted location")
 	}
 	do("PUT", "/extensions/1", `{"call_timeout":null,"forward_no_answer":null}`, 200)
 	if strings.Contains(do("PUT", "/profiles/1", `{"name":"Desk"}`, 200), "strategy") {

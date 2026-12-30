@@ -15,10 +15,14 @@ type CallerID struct {
 }
 
 // OutboundCallerIDOf is what an extension presents on outside calls: its
-// own outbound caller ID, otherwise the tenant's fallback caller ID; the
+// own outbound caller ID or its profile's, otherwise the tenant's fallback caller ID; the
 // name falls back to the tenant's name. An empty Number means nothing is
 // set and the extension number would leak.
 func OutboundCallerIDOf(db *gorm.DB, ext *Extension) CallerID {
+	return outboundCallerID(db, WithProfile(db, ext))
+}
+
+func outboundCallerID(db *gorm.DB, ext *Extension) CallerID {
 	id := CallerID{Name: strings.TrimSpace(ext.OutboundCallerIDName), Number: strings.TrimSpace(ext.OutboundCallerIDNumber)}
 	if id.Number == "" {
 		id.Number = TenantFallbackCallerID(db, ext.TenantID)
@@ -36,8 +40,10 @@ func OutboundCallerIDOf(db *gorm.DB, ext *Extension) CallerID {
 // EmergencyCallerIDOf is what an extension presents on emergency calls,
 // the callback number: its own emergency caller ID, then its location's
 // E911 number, then the tenant's default location's, then its outbound
-// caller ID.
+// caller ID. Without a location of its own, its profile's number and
+// location count as its own.
 func EmergencyCallerIDOf(db *gorm.DB, ext *Extension) CallerID {
+	ext = WithProfile(db, ext)
 	id := CallerID{Name: strings.TrimSpace(ext.EmergencyCallerIDName), Number: strings.TrimSpace(ext.EmergencyCallerIDNumber)}
 	if id.Number == "" && ext.LocationID != nil {
 		id.Number = locationE911Number(db, db.Where("id = ? AND tenant_id = ?", *ext.LocationID, ext.TenantID))
@@ -45,7 +51,7 @@ func EmergencyCallerIDOf(db *gorm.DB, ext *Extension) CallerID {
 	if id.Number == "" {
 		id.Number = locationE911Number(db, db.Where("tenant_id = ? AND is_default = ?", ext.TenantID, true))
 	}
-	out := OutboundCallerIDOf(db, ext)
+	out := outboundCallerID(db, ext)
 	if id.Number == "" {
 		id.Number = out.Number
 	}

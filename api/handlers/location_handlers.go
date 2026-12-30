@@ -175,7 +175,8 @@ func (h *Handler) DeleteLocation(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Location not found"})
 	}
 
-	// Its extensions go back to the default location.
+	// Its extensions and profiles go back to the default location.
+	h.DB.Model(&models.ExtensionProfile{}).Where("tenant_id = ? AND location_id = ?", tenantID, id).Update("location_id", nil)
 	h.DB.Model(&models.Extension{}).Where("tenant_id = ? AND location_id = ?", tenantID, id).Update("location_id", nil)
 	h.DB.Where("location_id = ?", id).Delete(&models.EmergencyRoute{})
 	h.flushTenantDirectory(middleware.GetTenantID(c)) // E911 callback numbers

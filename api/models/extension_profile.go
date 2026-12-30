@@ -38,6 +38,14 @@ type ExtensionProfile struct {
 	// Tags count as tags of its extensions in routing rules.
 	Tags []string `json:"tags" gorm:"serializer:json;type:text"`
 
+	// What its extensions show outside, where they are and the account their
+	// calls go on, for those that don't say themselves (WithProfile).
+	OutboundCallerIDName    string `json:"outbound_caller_id_name"`
+	OutboundCallerIDNumber  string `json:"outbound_caller_id_number"`
+	EmergencyCallerIDNumber string `json:"emergency_caller_id_number"`
+	LocationID              *uint  `json:"location_id" gorm:"index"`
+	AccountCode             string `json:"account_code"`
+
 	// Extension count is computed, not stored
 }
 

@@ -53,7 +53,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | GET | `/api/extension-profiles` | List extension profiles |
 | POST | `/api/extension-profiles` | Create profile |
 | GET | `/api/extension-profiles/:id` | Get profile |
-| PUT | `/api/extension-profiles/:id` | Update profile; what isn't sent stays as it is. `class_of_service_id` (null: left to the extension) and `tags` decide calls out |
+| PUT | `/api/extension-profiles/:id` | Update profile; what isn't sent stays as it is. `class_of_service_id` (null: left to the extension) and `tags` decide calls out. `outbound_caller_id_name`, `outbound_caller_id_number`, `emergency_caller_id_number`, `location_id` and `account_code` are for extensions that have none of their own |
 | POST | `/api/extension-profiles/:id/duplicate` | Copy a profile with its call handling rules |
 | DELETE | `/api/extension-profiles/:id` | Delete profile |
 | GET/POST/PUT/DELETE | `/api/extension-profiles/:id/call-rules[/:ruleId]` | Profile call handling rules |
