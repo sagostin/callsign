@@ -3,6 +3,7 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"fmt"
 	"net/http"
 
 	"github.com/gofiber/fiber/v2"
@@ -222,8 +223,12 @@ func (h *Handler) DeleteClientRegistration(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete registration"})
 	}
 
-	// Trigger FreeSWITCH XML reload for directory changes
-	h.reloadXML()
+	// Its credentials are gone; end the sign-in it has with them too.
+	domain := h.tenantDomain(tenantID)
+	h.flushDirectoryUsers(domain, []string{reg.RegistrationUser})
+	if fsConnected(h) && domain != "" {
+		h.sofiaAPI(fmt.Sprintf("sofia profile internal flush_inbound_reg %s@%s", reg.RegistrationUser, domain))
+	}
 
 	return c.JSON(fiber.Map{"message": "Registration removed"})
 }

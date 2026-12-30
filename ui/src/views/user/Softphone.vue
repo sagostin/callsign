@@ -353,9 +353,9 @@ const sipStateLabel = computed(() => {
   const labels = {
     [SipState.DISCONNECTED]: 'Disconnected',
     [SipState.CONNECTING]: 'Connecting...',
-    [SipState.CONNECTED]: 'Connected',
+    [SipState.CONNECTED]: 'Signing in...',
     [SipState.REGISTERED]: 'Ready',
-    [SipState.FAILED]: 'Failed'
+    [SipState.FAILED]: 'Not signed in'
   }
   return labels[sip.state.connectionState] || 'Unknown'
 })

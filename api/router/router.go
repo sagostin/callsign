@@ -510,6 +510,10 @@ func (r *Router) Init() {
 	devices.Post("/:id/reboot", r.Handler.RebootDevice)
 	devices.Put("/:id/lines", r.Handler.UpdateDeviceLines)
 
+	// What's signed in now, and signing it out
+	tenantScoped.Get("/signed-in", r.Handler.ListSignedIn)
+	tenantScoped.Post("/signed-in/sign-out", r.Handler.SignOutPhone)
+
 	// Client Registrations (apps, web clients, device registrations)
 	registrations := tenantScoped.Group("/registrations")
 	registrations.Get("/", r.Handler.ListClientRegistrations)

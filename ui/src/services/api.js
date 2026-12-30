@@ -273,6 +273,13 @@ export const speedDialsAPI = {
 // =====================
 // Devices API
 // =====================
+// The phones and apps signed in now
+export const signedInAPI = {
+    list: () => api.get('/signed-in'),
+    // keepOut: stop it from signing in again too, where can_keep_out says so
+    signOut: (callId, keepOut = false) => api.post('/signed-in/sign-out', { call_id: callId, keep_out: keepOut }),
+}
+
 export const devicesAPI = {
     list: (params) => api.get('/devices', { params }),
     get: (id) => api.get(`/devices/${id}`),

@@ -4,6 +4,8 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"callsign/middleware"
@@ -18,12 +20,40 @@ import (
 // sofia_contact (and so ringing) reads. FreeSWITCH's core "show registrations"
 // table can keep rows that sofia has already flushed, so it isn't used here.
 type liveRegistration struct {
-	User      string `xml:"user"` // user@realm
-	Contact   string `xml:"contact"`
-	NetworkIP string `xml:"network-ip"`
-	Agent     string `xml:"agent"`
-	CallID    string `xml:"call-id"`
+	User        string `xml:"user"` // user@realm
+	Contact     string `xml:"contact"`
+	NetworkIP   string `xml:"network-ip"`
+	NetworkPort string `xml:"network-port"`
+	Agent       string `xml:"agent"`
+	CallID      string `xml:"call-id"`
+	Status      string `xml:"status"` // Registered(UDP)(unknown) exp(2026-12-30 10:06:57) expsecs(47)
 }
+
+var regStatusRe = regexp.MustCompile(`^\w+\((\w+)[^)]*\).*expsecs\((-?\d+)\)`)
+
+var contactTransportRe = regexp.MustCompile(`(?i);transport=(\w+)`)
+
+// status is how it's connected (UDP, TCP, TLS, WS, WSS), and in how many
+// seconds it ends unless it's renewed.
+func (r *liveRegistration) status() (transport string, expires int, ok bool) {
+	m := regStatusRe.FindStringSubmatch(r.Status)
+	if m == nil {
+		return "", 0, false
+	}
+	expires, err := strconv.Atoi(m[2])
+	transport = m[1]
+	// A browser that came through the website's proxy says AUTO here.
+	if t := contactTransportRe.FindStringSubmatch(r.Contact); t != nil {
+		if t := strings.ToUpper(t[1]); transport == "AUTO" || transport == "WS" && t == "WSS" {
+			transport = t
+		}
+	}
+	return transport, expires, err == nil
+}
+
+// regGrace is how long after it ended FreeSWITCH may still be clearing a
+// registration up.
+const regGrace = 120
 
 // liveRegistrations returns the domain's current registrations on the internal
 // profile, keyed by registration user. Empty (not an error) when FreeSWITCH
@@ -37,10 +67,10 @@ func (h *Handler) liveRegistrations(domain string) map[string][]liveRegistration
 // FreeSWITCH answered.
 func (h *Handler) readRegistrations(domain string) (map[string][]liveRegistration, bool) {
 	out := map[string][]liveRegistration{}
-	if h.ESLManager == nil || !h.ESLManager.IsConnected() {
+	if !fsConnected(h) {
 		return out, false
 	}
-	raw, err := h.ESLManager.API("sofia xmlstatus profile internal reg")
+	raw, err := fsAPIFunc(h, "sofia xmlstatus profile internal reg")
 	if err != nil {
 		return out, false
 	}
@@ -55,6 +85,11 @@ func (h *Handler) readRegistrations(domain string) (map[string][]liveRegistratio
 		return out, false
 	}
 	for _, r := range res.Regs {
+		// FreeSWITCH only clears up its own host name's: after a rename the
+		// old ones stay in the table for good.
+		if _, left, ok := r.status(); ok && left < -regGrace {
+			continue
+		}
 		user, realm, ok := strings.Cut(r.User, "@")
 		if ok && strings.EqualFold(realm, domain) {
 			out[user] = append(out[user], r)

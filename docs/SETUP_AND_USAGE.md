@@ -657,6 +657,16 @@ People can install the portal from **Settings → App & Notifications**, and tur
 - With the portal open in several windows, one has the phone. **Use it here** on the dialer moves it.
 - iPhone and iPad: Share, then Add to Home Screen. Safari on a Mac: File, then Add to Dock.
 
+### What's Signed In
+
+**Admin → Devices → Signed In** lists the phones and apps that are signed in now: the extension, which phone or app it is, its software, address and connection, and when it renews. A phone that isn't on the list can't ring. Browser phones come through the website, so theirs can be the address of the server or its proxy.
+
+**Sign out** ends one of them. A call it's on goes on. What's still on, with the right password, signs in again by itself within a few minutes. To stop that, choose **Sign out and keep it out**:
+
+- For a softphone or app, it also ends the person's portal sign-ins everywhere, so they need their password again. If someone else knows that password, change it too.
+- For a phone set up by hand, it also changes the extension's phone password. Desk phones that get their settings from here fetch the new one; for others, generate a password on the extension's page (**Regenerate**) and type it into the phone.
+- A desk phone that gets its settings from here would fetch the new password, so it isn't offered there. Remove its line, or the device.
+
 ### Client Registrations
 
 WebRTC and softphone clients register through client registration records. These track:

@@ -102,6 +102,7 @@ const routes = [
       { path: 'dial-plans/:id', component: () => import('./views/admin/DialPlanForm.vue'), name: 'DialPlanFormEdit' },
 
       { path: 'devices', component: () => import('./views/admin/Devices.vue'), name: 'Devices' },
+      { path: 'signed-in', component: () => import('./views/admin/SignedIn.vue'), name: 'SignedIn' },
       { path: 'devices/templates', component: () => import('./views/admin/DeviceTemplates.vue'), name: 'DeviceTemplates' },
       { path: 'devices/templates/:id', component: TemplateDetail, name: 'TemplateDetail' },
       { path: 'devices/:id', component: () => import('./views/admin/DeviceForm.vue'), name: 'DeviceForm' },

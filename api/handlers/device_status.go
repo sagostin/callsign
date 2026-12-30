@@ -180,7 +180,7 @@ func (h *Handler) signalRegistrations(regs []liveRegistration, reboot bool) (sen
 			// the phone to reboot; it registers again when it's back.
 			cmd = "sofia profile internal flush_inbound_reg " + r.CallID + " reboot"
 		}
-		if _, err := h.ESLManager.API(cmd); err == nil {
+		if _, err := fsAPIFunc(h, cmd); err == nil {
 			sent++
 		}
 	}
