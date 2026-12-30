@@ -166,6 +166,40 @@ func TestOneNumberList(t *testing.T) {
 	do(t1, "POST", "/numbers", add(a, 0), 409, "provider's numbers")
 	do(sys, "PUT", "/tenants/1/routing", `{"trunks":[],"global_routes":[],"add_numbers":false}`, 200, `"add_numbers":false`)
 
+	// Handed to the tenant's own trunk and back, it rings where it did.
+	do(sys, "PUT", path, `{"own_trunk_id":`+itoa(mine.ID)+`}`, 400, "Pick the tenant")
+	do(sys, "PUT", path, `{"tenant_id":1,"gateway_id":`+itoa(provider.ID)+`}`, 200, `"trunk":"carrier"`)
+	was := holder(a, 1)
+	do(t1, "PUT", "/numbers/"+itoa(was.ID), `{"destination_type":"hangup"}`, 200, "")
+	db.Create(&models.Location{TenantID: 1, Name: "Shop", SystemNumberID: &id})
+	do(sys, "PUT", path, `{"own_trunk_id":`+itoa(theirs.ID)+`}`, 400, "isn't this tenant's")
+	do(sys, "PUT", path, `{"own_trunk_id":`+itoa(provider.ID)+`}`, 400, "isn't this tenant's")
+	db.Create(&models.Destination{TenantID: 2, DestinationNumber: a, Enabled: true, OwnTrunkID: &theirs.ID}) // gets no calls, and mustn't start to
+	do(sys, "PUT", path, `{"own_trunk_id":`+itoa(mine.ID)+`}`, 200, `"trunk":"mine"`)
+	if d, n := holder(a, 1), row(id); d.ID != was.ID || d.DestinationType != "hangup" || d.OwnTrunkID == nil || *d.OwnTrunkID != mine.ID || !n.ByTenant || n.GatewayID != nil {
+		t.Errorf("handed over: %+v, %+v", d, n)
+	}
+	do(sys, "PUT", path, `{"description":"Shop"}`, 200, `"own_trunk_id":`+itoa(mine.ID)) // leaves the trunk alone
+	do(sys, "PUT", path, `{"tenant_id":2,"own_trunk_id":`+itoa(theirs.ID)+`}`, 400, "isn't allowed trunks")
+	do(sys, "PUT", path, `{"own_trunk_id":null,"gateway_id":`+itoa(provider.ID)+`}`, 200, `"trunk":"carrier"`)
+	if d, n := holder(a, 1), row(id); d.ID != was.ID || d.OwnTrunkID != nil || n.ByTenant {
+		t.Errorf("brought back: %+v, %+v", d, n)
+	}
+	var shop models.Location
+	if db.First(&shop, "name = ?", "Shop"); shop.SystemNumberID == nil {
+		t.Error("the location lost its number")
+	}
+	do(t1, "DELETE", "/numbers/"+itoa(was.ID), "", 403, "provider")
+	do(sys, "PUT", path, `{"own_trunk_id":`+itoa(mine.ID)+`}`, 200, "")
+	do(t1, "PUT", "/numbers/"+itoa(was.ID), `{"own_trunk_id":`+itoa(theirs.ID)+`}`, 400, "own trunks")
+	do(sys, "PUT", path, `{"tenant_id":2}`, 200, `"by_tenant":false`) // moved, it's off the first one's trunk
+	holder(a, 2)
+	do(sys, "PUT", path, `{"tenant_id":null}`, 200, `"status":"available"`)
+	const e = "+15125550105"
+	do(sys, "POST", "/numbers", `{"phone_number":"`+e+`","tenant_id":2,"own_trunk_id":`+itoa(theirs.ID)+`}`, 400, "isn't allowed trunks")
+	made := do(sys, "POST", "/numbers", `{"phone_number":"`+e+`","tenant_id":1,"own_trunk_id":`+itoa(mine.ID)+`}`, 201, `"by_tenant":true`)
+	do(sys, "DELETE", "/numbers/"+itoa(made), "", 200, "")
+
 	// Texts go with the number, and deleting it takes it from the tenant.
 	provs := models.MessagingProvider{Name: "Texts"}
 	db.Create(&provs)

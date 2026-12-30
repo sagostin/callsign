@@ -101,12 +101,17 @@ type SystemNumber struct {
 	TenantID *uint   `json:"tenant_id" gorm:"index"`
 	Tenant   *Tenant `json:"tenant,omitempty" gorm:"foreignKey:TenantID"`
 
-	// ByTenant is set for a number the tenant added on its own trunk.
+	// ByTenant is set for a number on the tenant's own trunk: one it added, or
+	// one the provider handed over to that trunk.
 	ByTenant bool `json:"by_tenant" gorm:"default:false"`
 
 	// GatewayID is the provider's trunk the number arrives on, as a note:
 	// calls to it are taken from any of them.
 	GatewayID *uint `json:"gateway_id" gorm:"index"`
+
+	// OwnTrunkID is the tenant's own trunk it arrives on, kept in the tenant's
+	// entry (Destination.OwnTrunkID).
+	OwnTrunkID *uint `json:"own_trunk_id" gorm:"-"`
 
 	// Trunk is the name of the trunk it arrives on, and Also the other
 	// tenants with an entry for it, which its calls never reach.
