@@ -97,6 +97,23 @@ var forwardColumns = map[string][2]string{
 	"not_registered": {"forward_user_not_registered_enabled", "forward_user_not_registered_destination"},
 }
 
+// forwardPoints are the points of a call each forward acts at.
+var forwardPoints = map[string]models.RuleEvent{
+	"all": models.RuleAnyCall, "busy": models.RuleOnPhone, "no_answer": models.RuleNoAnswer, "not_registered": models.RuleOffline,
+}
+
+// callChangeRefused plays "not authorised" when the extension's profile
+// doesn't leave this part of its call handling to the user.
+func callChangeRefused(ctx *ExecutionContext, ext *models.Extension, at models.RuleEvent) bool {
+	why := models.CallLocksOf(ctx.DB, ext).Refuses(at)
+	if why == "" {
+		return false
+	}
+	models.LogCallStep(ctx.DB, ctx.TenantID, ctx.UUID, models.StepBlocked, "Call handling not changed", why)
+	ctx.Conn.Execute("playback", promptNotAuthorized, true)
+	return true
+}
+
 // handleCallForward turns one of the caller's forwards on or off.
 func handleCallForward(ctx *ExecutionContext) {
 	ext, ok := callerExtension(ctx)
@@ -107,6 +124,9 @@ func handleCallForward(ctx *ExecutionContext) {
 	cols, ok := forwardColumns[kind]
 	if !ok {
 		kind, cols = "all", forwardColumns["all"]
+	}
+	if callChangeRefused(ctx, ext, forwardPoints[kind]) {
+		return
 	}
 	var current bool
 	var saved string
@@ -194,6 +214,9 @@ func handleDND(ctx *ExecutionContext) {
 func handleFollowMe(ctx *ExecutionContext) {
 	ext, ok := callerExtension(ctx)
 	if !ok {
+		return
+	}
+	if callChangeRefused(ctx, ext, models.RuleAnyCall) {
 		return
 	}
 	enable := setMode(ctx.Params["mode"], ext.FollowMeEnabled)

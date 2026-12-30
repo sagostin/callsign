@@ -32,7 +32,7 @@ const id = await make('/system/tenants', { name: NAME, domain: `screens-${Date.n
 if (!id) process.exit(1)
 tenant = id
 const london = await make('/tenant/locations', { name: 'London office', address1: '1 Example Street', city: 'London', zip_code: 'EC1A 1AA', country: 'GB', is_default: true })
-const sales = await make('/extension-profiles', { name: 'Sales', color: '#22c55e', permissions: { outbound: true, international: true, portal: true, voicemail: true, forward_outside: true }, call_handling: { ring_timeout: 25 } })
+const sales = await make('/extension-profiles', { name: 'Sales', color: '#22c55e', permissions: { outbound: true, international: true, portal: true, forward_outside: true }, call_handling: { ring_timeout: 25 } })
 await make('/extension-profiles', { name: 'Lobby phones', color: '#f59e0b', permissions: { outbound: false, portal: false } })
 await make('/classes-of-service', { name: 'Internal only', key: 'internal', toll_allow: '' })
 const people = [['201', 'Priya', 'Raman'], ['202', 'Tomás', 'Oliveira'], ['203', 'Ingrid', 'Solheim'], ['204', 'Front', 'Desk'], ['205', 'Meeting', 'Room']]

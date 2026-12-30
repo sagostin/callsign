@@ -184,41 +184,13 @@
             <div class="profile-icon" :style="{ background: currentProfile.color }">
               {{ currentProfile.name.charAt(0) }}
             </div>
-            <div class="profile-perms">
-              <div class="perm-item" :class="{ enabled: currentProfile.permissions.outbound }">
-                <CheckIcon v-if="currentProfile.permissions.outbound" class="icon-xs" />
-                <XIcon v-else class="icon-xs" />
-                Outbound Calls
-              </div>
-              <div class="perm-item highlight" :class="{ enabled: currentProfile.permissions.international }">
-                <CheckIcon v-if="currentProfile.permissions.international" class="icon-xs" />
-                <XIcon v-else class="icon-xs" />
-                International
-              </div>
-              <div v-if="typeof currentProfile.permissions.recording === 'boolean'" class="perm-item" :class="{ enabled: currentProfile.permissions.recording }">
-                <CheckIcon v-if="currentProfile.permissions.recording" class="icon-xs" />
-                <XIcon v-else class="icon-xs" />
-                Records All Calls
-              </div>
-              <div class="perm-item" :class="{ enabled: currentProfile.permissions.portal }">
-                <CheckIcon v-if="currentProfile.permissions.portal" class="icon-xs" />
-                <XIcon v-else class="icon-xs" />
-                Portal Access
-              </div>
-              <div class="perm-item" :class="{ enabled: currentProfile.permissions.forward_outside !== false }">
-                <CheckIcon v-if="currentProfile.permissions.forward_outside !== false" class="icon-xs" />
-                <XIcon v-else class="icon-xs" />
-                Forward Outside
-              </div>
-              <div class="perm-item" :class="{ enabled: currentProfile.permissions.monitor }">
-                <CheckIcon v-if="currentProfile.permissions.monitor" class="icon-xs" />
-                <XIcon v-else class="icon-xs" />
-                Monitor Calls
-              </div>
-            </div>
+            <dl class="profile-sums">
+              <div v-for="[label, text] in profileSummary(currentProfile)" :key="label"><dt>{{ label }}</dt><dd>{{ text }}</dd></div>
+            </dl>
           </div>
-          
-          <div class="manual-perms" v-else>
+          <router-link v-if="currentProfile" class="profile-link" :to="`/admin/extension-profiles/${currentProfile.id}`">Open this profile</router-link>
+
+          <div class="manual-perms" v-if="!currentProfile">
             <p class="help-text">Configure permissions manually:</p>
             <label class="perm-toggle">
               <input type="checkbox" v-model="extension.permissions.outbound">
@@ -497,12 +469,12 @@ import { moduleOptionVisible } from '@/services/modules'
 import { loadDestinations, describeDestination } from '@/services/destinations'
 import { ref, computed, onMounted, inject, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Check as CheckIcon, X as XIcon } from 'lucide-vue-next'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { loadExtensionStatus, presenceOf } from '@/composables/extensionStatus'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'
 import ExtensionEndpoints from '../../components/features/ExtensionEndpoints.vue'
+import { profileSummary } from './extensionProfileText'
 import CallHandling from '@/components/calls/CallHandling.vue'
 import TryCall from '@/components/calls/TryCall.vue'
 import { extensionsAPI, extensionProfilesAPI, classesOfServiceAPI, usersAPI, numbersAPI, locationAPI, voicemailAPI, tenantSettingsAPI } from '@/services/api'
@@ -710,7 +682,9 @@ async function fetchProfiles() {
       id: p.id,
       name: p.name,
       color: p.color || '#6366f1',
-      permissions: p.permissions || {}
+      permissions: p.permissions || {},
+      call_handling: p.call_handling || {},
+      rule_count: p.rule_count
     }))
   } catch (error) {
     console.error('Failed to load profiles', error)
@@ -1192,6 +1166,7 @@ const resetGreeting = async (type) => {
 }
 
 .profile-icon {
+  flex: 0 0 auto;
   width: 36px;
   height: 36px;
   border-radius: 6px;
@@ -1203,22 +1178,11 @@ const resetGreeting = async (type) => {
   font-size: 16px;
 }
 
-.profile-perms {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1;
-}
-
-.perm-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.perm-item.enabled { color: #16a34a; }
-.perm-item.highlight { font-weight: 600; }
+.profile-sums { flex: 1; min-width: 0; margin: 0; font-size: 13px; }
+.profile-sums div + div { margin-top: 6px; }
+.profile-sums dt { font-size: 12px; color: var(--text-muted); }
+.profile-sums dd { margin: 0; }
+.profile-link { display: inline-block; margin-top: 10px; font-size: 13px; }
 
 .manual-perms {
   display: flex;

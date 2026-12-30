@@ -1,6 +1,6 @@
 # Call handling and extension profiles
 
-**Status, 2026-12-29:** steps 1 and 2 are built. Step 3 is next.
+**Status, 2026-12-29:** steps 1 to 3 are built. Step 4 is next.
 
 One ordered list decides what happens to a call for an extension. A profile can hold the same list, and everything else a group of extensions shares.
 
@@ -68,7 +68,7 @@ Each is one pull request and works alone.
 
 1. **One list behind the scenes.** ✔ See below.
 2. **The Call handling tab** and the portal's page, with "Try a call", and the new conditions (time condition, number list, number called). The Forwarding tab goes. ✔ See below.
-3. **Profiles in sections**, with inheritance and locks. Unused profile fields go.
+3. **Profiles in sections**, with inheritance and locks. Unused profile fields go. ✔ See below.
 4. **Calling out:** class of service and tags in profiles; the two boxes go.
 5. **The rest of the sections**, and rules from the profile page.
 
@@ -90,7 +90,19 @@ Each is one pull request and works alone.
 - **Try a call** (`POST /api/extensions/:ext/call-handling/try`) says what a call would do and why each row was passed over. It uses the same list, conditions and permissions as calls; a test compares it with the engine on random mixes.
 - **Dropped:** the Ring Strategy and Device Ring Order cards. Nothing read them when a call rang. Which devices ring is now a choice in a rule's "ring" step.
 - **Fixed on the way:** switching a rule on or off erased the rest of it, and a rule created switched off was saved as on.
-- **Later:** voicemail with a chosen greeting, conditions on contacts and presence, and locks (step 3).
+- **Later:** voicemail with a chosen greeting, and conditions on contacts and presence.
+
+## Step 3, as built
+
+- **A page per profile**, one card per section: call handling, ringing, recording, calling out, features. Each says whether it is set here, locked, or left to the extension. A change saves straight away and sends only itself; `PUT /api/extension-profiles/:id` keeps what isn't sent.
+- **Locks are per point of a call**, off by default, and there is one for the ring time (`models/call_locks.go`). Where a point is locked, the extension's own rules, forwarding, follow me and no-answer action are left out, and the profile's rules, the tenant's default and what is built in decide. What the extension had is kept and comes back when the lock goes. Calls, "Try a call", the call map, ring groups, lamps and the phone directory all follow it. A test checks that a locked extension's calls go exactly as if it had nothing of its own there.
+- **"Users may change their own call handling"** is on by default. Off, the portal shows the list without its controls, and the server refuses changes from the portal and star codes (`*72`, `*73`, `*21`). An admin can still set the extension up. Do not disturb is always the user's; a lock can decide what it does.
+- **Refused, not ignored:** setting something a lock would pass over is refused, for admins too, and the message names the profile. Clearing it is allowed.
+- **Recording** already worked this way: "always" or "never" in a profile decides, and "up to each extension" leaves it.
+- **Dropped:** a profile's ring strategy, device choice, routing override and "voicemail" permission, which nothing read.
+- **Duplicate** copies the call handling rules too; it used to leave them out.
+- **Deleting a profile** keeps the calls, portal, monitoring and recording it set on its extensions, as before. Its rules, ring time, locks and limits on forwarding and star codes go, so an extension's own settings under a lock apply again.
+- **Later:** class of service and tags (step 4); caller ID, hold music, language, voicemail and the rest (step 5).
 
 ## Decided
 

@@ -640,6 +640,13 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		}
 	}
 
+	// What its profile decides isn't changed here, nor by its user if they
+	// may not.
+	_, byUser := c.Locals(ownExtension).(*models.Extension)
+	if why := models.CallLocksOf(h.DB, &ext).CheckChange(&before, &ext, byUser); why != "" {
+		return callLocked(c, why)
+	}
+
 	renumbered := ext.Extension != before.Extension
 	if renumbered {
 		if err := h.freeMailboxNumber(ext.TenantID, ext.Extension, ext.ID); err != nil {
@@ -3227,48 +3234,70 @@ func (h *Handler) ListExtensionProfiles(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch extension profiles"})
 	}
 
-	// Count extensions per profile
-	type ProfileCount struct {
-		ProfileID uint
-		Count     int64
+	// How many extensions and call handling rules each has.
+	count := func(model interface{}) map[uint]int64 {
+		var rows []struct {
+			ProfileID uint
+			Count     int64
+		}
+		h.DB.Model(model).Select("profile_id, count(*) as count").
+			Where("tenant_id = ? AND profile_id IS NOT NULL", tenantID).Group("profile_id").Scan(&rows)
+		out := map[uint]int64{}
+		for _, r := range rows {
+			out[r.ProfileID] = r.Count
+		}
+		return out
 	}
-	var counts []ProfileCount
-	h.DB.Model(&models.Extension{}).
-		Select("profile_id, count(*) as count").
-		Where("tenant_id = ? AND profile_id IS NOT NULL", tenantID).
-		Group("profile_id").
-		Scan(&counts)
+	extensions, rules := count(&models.Extension{}), count(&models.CallHandlingRule{})
 
-	countMap := make(map[uint]int64)
-	for _, c := range counts {
-		countMap[c.ProfileID] = c.Count
-	}
-
-	// Build response with counts
-	type ProfileResponse struct {
+	type profileView struct {
 		models.ExtensionProfile
 		ExtensionCount int64 `json:"extension_count"`
+		RuleCount      int64 `json:"rule_count"`
 	}
-	var response []ProfileResponse
+	response := []profileView{}
 	for _, p := range profiles {
-		response = append(response, ProfileResponse{
-			ExtensionProfile: p,
-			ExtensionCount:   countMap[p.ID],
-		})
+		response = append(response, profileView{p, extensions[p.ID], rules[p.ID]})
 	}
 
 	return c.JSON(fiber.Map{"data": response})
 }
 
-func (h *Handler) CreateExtensionProfile(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
+// readProfile reads a profile from the request onto p. What the request
+// leaves out keeps its value.
+func readProfile(c *fiber.Ctx, p *models.ExtensionProfile) error {
+	var in struct {
+		Name         *string         `json:"name"`
+		Color        *string         `json:"color"`
+		Permissions  json.RawMessage `json:"permissions"`
+		CallHandling json.RawMessage `json:"call_handling"`
+	}
+	bad := errors.New("That profile can't be read")
+	if json.Unmarshal(c.Body(), &in) != nil {
+		return bad
+	}
+	set(&p.Name, in.Name)
+	set(&p.Color, in.Color)
+	if len(in.Permissions) > 0 && json.Unmarshal(in.Permissions, &p.Permissions) != nil {
+		return bad
+	}
+	if len(in.CallHandling) > 0 && json.Unmarshal(in.CallHandling, &p.CallHandling) != nil {
+		return bad
+	}
+	if p.Name = strings.TrimSpace(p.Name); p.Name == "" {
+		return errors.New("Give the profile a name")
+	}
+	if err := p.CallHandling.Clean(); err != nil {
+		return errors.New(sentence(err))
+	}
+	return nil
+}
 
-	var profile models.ExtensionProfile
-	if err := c.BodyParser(&profile); err != nil {
+func (h *Handler) CreateExtensionProfile(c *fiber.Ctx) error {
+	profile := models.ExtensionProfile{TenantID: middleware.GetTenantID(c)}
+	if err := readProfile(c, &profile); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
-
-	profile.TenantID = tenantID
 
 	if err := h.DB.Create(&profile).Error; err != nil {
 		h.logError("API", "CreateExtensionProfile: Failed to create extension profile", h.reqFields(c, nil))
@@ -3276,6 +3305,40 @@ func (h *Handler) CreateExtensionProfile(c *fiber.Ctx) error {
 	}
 
 	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": profile, "message": "Extension profile created"})
+}
+
+// DuplicateExtensionProfile copies a profile with its call handling rules.
+func (h *Handler) DuplicateExtensionProfile(c *fiber.Ctx) error {
+	tenantID := middleware.GetTenantID(c)
+	var profile models.ExtensionProfile
+	if err := h.DB.Where("id = ? AND tenant_id = ?", c.Params("id"), tenantID).First(&profile).Error; err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension profile not found"})
+	}
+	dup := models.ExtensionProfile{TenantID: tenantID, Name: profile.Name + " (copy)", Color: profile.Color,
+		Permissions: profile.Permissions, CallHandling: profile.CallHandling}
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		var rules []models.CallHandlingRule
+		if err := tx.Where("profile_id = ? AND tenant_id = ?", profile.ID, tenantID).Order("priority, id").Find(&rules).Error; err != nil {
+			return err
+		}
+		if err := tx.Create(&dup).Error; err != nil {
+			return err
+		}
+		for _, r := range rules {
+			n := models.CallHandlingRule{TenantID: tenantID, ProfileID: &dup.ID, Name: r.Name, Description: r.Description,
+				Priority: r.Priority, Enabled: r.Enabled, Events: r.Events, Conditions: r.Conditions, ActionType: r.ActionType,
+				ActionTarget: r.ActionTarget, ActionParams: r.ActionParams, Steps: r.Steps}
+			if err := (&Handler{DB: tx}).createCallRule(&n, "profile_id", dup.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		h.logError("API", "DuplicateExtensionProfile: "+err.Error(), h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't copy the profile"})
+	}
+	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": dup, "message": "Extension profile copied"})
 }
 
 func (h *Handler) GetExtensionProfile(c *fiber.Ctx) error {
@@ -3301,16 +3364,9 @@ func (h *Handler) UpdateExtensionProfile(c *fiber.Ctx) error {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension profile not found"})
 	}
 
-	var input models.ExtensionProfile
-	if err := c.BodyParser(&input); err != nil {
+	if err := readProfile(c, &profile); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
-
-	profile.Name = input.Name
-	profile.Color = input.Color
-	profile.Permissions = input.Permissions
-	profile.CallHandling = input.CallHandling
-	profile.RoutingOverride = input.RoutingOverride
 
 	if err := h.DB.Save(&profile).Error; err != nil {
 		h.logError("API", "UpdateExtensionProfile: Failed to update extension profile", h.reqFields(c, nil))

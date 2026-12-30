@@ -20,7 +20,8 @@ import (
 // The order at each point of a call: the extension's rules, its own
 // settings, its profile's rules, its no-answer action, the tenant's
 // default, and what is built in. The first row that applies and can act
-// decides.
+// decides. Where the profile has a lock, the extension's own rows are left
+// out (call_locks.go).
 
 // RuleActionSteps is a rule that runs its Steps. The other actions are kept
 // for rules saved before there were steps.
@@ -331,12 +332,17 @@ type CallHandling struct {
 	db    *gorm.DB
 	ext   *Extension
 	rules ExtensionRules
+	locks CallLocks
 }
 
 // LoadCallHandling loads what an extension's list is made from.
 func LoadCallHandling(db *gorm.DB, ext *Extension) *CallHandling {
-	return &CallHandling{db: db, ext: ext, rules: LoadExtensionRules(db, ext)}
+	l := CallLocksOf(db, ext)
+	return &CallHandling{db: db, ext: l.apply(ext), rules: LoadExtensionRules(db, ext), locks: l}
 }
+
+// Locks is what the extension's profile decides for it.
+func (h *CallHandling) Locks() CallLocks { return h.locks }
 
 // Rows are the list's rows at one point of a call, in order.
 func (h *CallHandling) Rows(when RuleEvent) []HandlingRow {
@@ -360,7 +366,9 @@ func (h *CallHandling) Rows(when RuleEvent) []HandlingRow {
 		}
 	}
 
-	rules(FromExtension, h.rules.Own)
+	if !h.locks.Events[when] {
+		rules(FromExtension, h.rules.Own)
+	}
 	switch when {
 	case RuleAnyCall:
 		if e.ForwardAllEnabled && e.ForwardAllDestination != "" {

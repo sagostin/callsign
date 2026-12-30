@@ -92,9 +92,10 @@ func (h *Handler) v1ExtensionOf(e *models.Extension, cos map[uint]string) V1Exte
 	if tags == nil {
 		tags = []string{}
 	}
+	acts := models.WithLocks(h.DB, e)
 	v := V1Extension{Extension: e.Extension, DisplayName: strings.TrimSpace(e.DirectoryFirstName + " " + e.DirectoryLastName),
 		CallerIDName: e.EffectiveCallerIDName, Enabled: e.Enabled, Tags: tags, DoNotDisturb: e.DoNotDisturb,
-		Forwarding: e.OwnForwards() || e.FollowMeEnabled,
+		Forwarding: acts.OwnForwards() || acts.FollowMeEnabled,
 		Voicemail:  e.VoicemailEnabled}
 	if e.ClassOfServiceID != nil {
 		if k, ok := cos[*e.ClassOfServiceID]; ok {

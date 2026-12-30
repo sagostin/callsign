@@ -17,16 +17,16 @@ func TestPortalCallHandling(t *testing.T) {
 	app, h := signInAppWith(t, func(h *Handler, api fiber.Router) {
 		api.Post("/auth/extension/login", h.ExtensionLogin)
 	}, func(h *Handler, p fiber.Router) {
-		own := h.PortalCallHandling
+		own, edit := h.PortalCallHandling, h.PortalCallEdit
 		p.Get("/call-handling", own(h.GetCallHandling))
 		p.Put("/call-handling", own(h.UpdatePortalCallHandling))
 		p.Post("/call-handling/try", own(h.TryCallHandling))
 		p.Get("/call-handling/choices", own(h.GetCallHandlingChoices))
 		p.Get("/destinations", own(h.GetPortalDestinations))
-		p.Post("/call-rules", own(h.CreateCallHandlingRule))
-		p.Post("/call-rules/reorder", own(h.ReorderCallHandlingRules))
-		p.Put("/call-rules/:ruleId", own(h.UpdateCallHandlingRule))
-		p.Delete("/call-rules/:ruleId", own(h.DeleteCallHandlingRule))
+		p.Post("/call-rules", edit(h.CreateCallHandlingRule))
+		p.Post("/call-rules/reorder", edit(h.ReorderCallHandlingRules))
+		p.Put("/call-rules/:ruleId", edit(h.UpdateCallHandlingRule))
+		p.Delete("/call-rules/:ruleId", edit(h.DeleteCallHandlingRule))
 	})
 	if err := h.DB.AutoMigrate(&models.ClientRegistration{}, &models.ModuleState{}, &models.TenantProfile{}, &models.ExtensionProfile{},
 		&models.CallHandlingRule{}, &models.SettingValue{}, &models.NumberList{}, &models.HolidayList{}, &models.TimeCondition{},
@@ -113,5 +113,46 @@ func TestPortalCallHandling(t *testing.T) {
 	}
 	if st, _ := do("DELETE", fmt.Sprintf("/call-rules/%d", mine.ID), ""); st != 200 {
 		t.Errorf("delete own rule: %d", st)
+	}
+
+	// What the user's profile decides.
+	profile := models.ExtensionProfile{TenantID: 1, Name: "Desk", Permissions: models.ExtensionPermissions{Portal: true},
+		CallHandling: models.CallHandlingOverride{Locked: []models.RuleEvent{models.RuleNoAnswer}, LockRingTime: true}}
+	h.DB.Create(&profile)
+	h.DB.Model(&models.Extension{}).Where("id = ?", me.ID).Updates(map[string]any{"profile_id": profile.ID, "call_timeout": nil, "do_not_disturb": false})
+	try := func(method, path, body string, want int) {
+		t.Helper()
+		if st, b := do(method, path, body); st != want {
+			t.Errorf("%s %s %s: %d, want %d: %s", method, path, body, st, want, b)
+		}
+	}
+	atNoAnswer := `{"name":"Late","events":{"no_answer":true},"action_type":"steps","steps":[{"do":"voicemail"}]}`
+	try("PUT", "/call-handling", `{"forward_no_answer":"1002"}`, 403)
+	try("PUT", "/call-handling", `{"no_answer_action":"hangup"}`, 403)
+	try("PUT", "/call-handling", `{"call_timeout":40}`, 403)
+	try("POST", "/call-rules", atNoAnswer, 403)
+	try("PUT", "/call-handling", `{"forward_busy":"1003"}`, 200)
+	try("POST", "/call-rules", rule, 201)
+	h.DB.Where("name = ?", "Mine").First(&mine)
+	if _, b := do("GET", "/call-handling", ""); !strings.Contains(b, "Desk") {
+		t.Errorf("the list doesn't say what is locked: %s", b)
+	}
+
+	no := false
+	profile.CallHandling = models.CallHandlingOverride{UsersEdit: &no}
+	h.DB.Save(&profile)
+	try("PUT", "/call-handling", `{"forward_busy":"1002"}`, 403)
+	try("PUT", "/call-handling", `{"forward_all_enabled":true,"forward_all_destination":"1002"}`, 403)
+	try("PUT", "/call-handling", `{"follow_me_enabled":true,"follow_me_destinations":[{"number":"1002"}]}`, 403)
+	try("PUT", "/call-handling", `{"call_timeout":40}`, 403)
+	try("POST", "/call-rules", rule, 403)
+	try("POST", "/call-rules/reorder", `{"rule_ids":[1]}`, 403)
+	try("PUT", fmt.Sprintf("/call-rules/%d", mine.ID), `{"enabled":false}`, 403)
+	try("DELETE", fmt.Sprintf("/call-rules/%d", mine.ID), "", 403)
+	try("PUT", "/call-handling", `{"do_not_disturb":true}`, 200) // always the user's
+	try("GET", "/call-handling", "", 200)
+	h.DB.First(&me, me.ID)
+	if !me.DoNotDisturb || me.ForwardAllEnabled || me.FollowMeEnabled || models.EffectiveForward(h.DB, &me, models.RuleOnPhone) != "1003" {
+		t.Errorf("after the refusals: %+v", me)
 	}
 }

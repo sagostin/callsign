@@ -773,7 +773,7 @@ func (b *callMapBuilder) forward(from *CallMapNode, owner *Extension, dest, labe
 	var e Extension
 	b.db.Where("tenant_id = ? AND extension = ? AND enabled = ?", b.tenantID, dest, true).Limit(1).Find(&e)
 	if e.ID != 0 {
-		if e.ForwardAllEnabled && e.ForwardAllDestination != "" && e.ID != owner.ID {
+		if WithLocks(b.db, &e).ForwardAllEnabled && e.ForwardAllDestination != "" && e.ID != owner.ID {
 			return b.forward(from, &e, e.ForwardAllDestination, label+", via "+dest, depth+1)
 		}
 		b.phone(from, &e, label)

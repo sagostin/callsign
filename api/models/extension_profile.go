@@ -32,9 +32,6 @@ type ExtensionProfile struct {
 	// Call handling overrides
 	CallHandling CallHandlingOverride `json:"call_handling" gorm:"type:jsonb;default:'{}'"`
 
-	// Custom routing override (description)
-	RoutingOverride string `json:"routing_override"`
-
 	// Extension count is computed, not stored
 }
 
@@ -43,7 +40,6 @@ type ExtensionPermissions struct {
 	Outbound      bool `json:"outbound"`
 	International bool `json:"international"`
 	Portal        bool `json:"portal"`
-	Voicemail     bool `json:"voicemail"`
 	// Recording: whether its extensions' calls are recorded, both ways,
 	// whatever they or the tenant set. Unset leaves it to them.
 	Recording *bool `json:"recording,omitempty"`
@@ -59,21 +55,20 @@ type ExtensionPermissions struct {
 	DisabledFeatureCodes []uint `json:"disabled_feature_codes,omitempty"`
 }
 
-// CallHandlingOverride holds call handling defaults for the profile's
-// extensions. Only RingTimeout is applied today.
+// CallHandlingOverride is what a profile decides about its extensions' call
+// handling, besides its rules (see call_locks.go).
 type CallHandlingOverride struct {
 	// RingTimeout: how long the profile's extensions ring before no-answer
 	// handling, unless the extension sets its own. Nil: the tenant's.
 	RingTimeout *int `json:"ring_timeout,omitempty"`
-
-	OverrideStrategy bool   `json:"override_strategy"`
-	Strategy         string `json:"strategy"` // simultaneous, sequential
-	OverrideDevices  bool   `json:"override_devices"`
-	Devices          struct {
-		Softphone bool `json:"softphone"`
-		DeskPhone bool `json:"desk_phone"`
-		Mobile    bool `json:"mobile"`
-	} `json:"devices"`
+	// LockRingTime: the extension's own ring time doesn't count.
+	LockRingTime bool `json:"lock_ring_time,omitempty"`
+	// Locked are the points of a call at which the extension's own rules and
+	// settings are passed over.
+	Locked []RuleEvent `json:"locked,omitempty"`
+	// UsersEdit: users may change their call handling in the portal and with
+	// star codes. Unset means yes.
+	UsersEdit *bool `json:"users_edit,omitempty"`
 }
 
 // GORM Value/Scan for ExtensionPermissions

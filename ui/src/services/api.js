@@ -238,6 +238,7 @@ export const extensionProfilesAPI = {
     create: (data) => api.post('/extension-profiles', data),
     update: (id, data) => api.put(`/extension-profiles/${id}`, data),
     delete: (id) => api.delete(`/extension-profiles/${id}`),
+    duplicate: (id) => api.post(`/extension-profiles/${id}/duplicate`),
     // Call Handling Rules
     getCallChoices: () => api.get('/call-handling/choices'),
     listCallRules: (profileId) => api.get(`/extension-profiles/${profileId}/call-rules`),

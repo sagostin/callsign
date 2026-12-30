@@ -87,6 +87,7 @@ func (e *Extension) SavedForward(ev RuleEvent) string {
 
 // EffectiveForward is where an extension's calls go at ev, whoever set it.
 func EffectiveForward(db *gorm.DB, e *Extension, ev RuleEvent) string {
+	e = WithLocks(db, e)
 	if to, set := e.OwnForward(ev); set {
 		return to
 	}

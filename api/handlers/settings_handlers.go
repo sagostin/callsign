@@ -206,6 +206,7 @@ func (h *Handler) GetExtensionInheritedSettings(c *fiber.Ctx) error {
 	if found {
 		applyProfileRingTime(h.DB, &ext, all)
 		applyProfileRecording(h.DB, &ext, all)
+		applyForwardLocks(h.DB, &ext, all)
 	}
 	addFileOptions(all, tenantID)
 	return c.JSON(fiber.Map{"data": all})
@@ -221,18 +222,36 @@ func applyProfileRingTime(db *gorm.DB, ext *models.Extension, all []models.Effec
 	if db.Select("id", "name", "call_handling").First(&p, *ext.ProfileID).Error != nil {
 		return
 	}
-	rt := p.CallHandling.RingTimeout
-	if rt == nil || *rt < 5 || *rt > 300 {
-		return
+	rt, locked := p.CallHandling.RingTimeout, p.CallHandling.LockRingTime
+	if rt != nil && (*rt < 5 || *rt > 300) {
+		rt = nil
 	}
 	for i := range all {
 		s := &all[i]
 		if s.Module != models.SettingsCallHandling || s.Key != models.SetCHRingTimeout || s.LockedBy != "" {
 			continue
 		}
-		s.Inherited, s.InheritedSource = *rt, "extension_profile"
-		if s.Own == nil {
+		if rt != nil {
+			s.Inherited, s.InheritedSource = *rt, "extension_profile"
+		}
+		if locked {
+			s.Own, s.Value, s.Source, s.LockedBy, s.SourceName = nil, s.Inherited, s.InheritedSource, "extension_profile", p.Name
+		} else if s.Own == nil && rt != nil {
 			s.Value, s.Source, s.SourceName = *rt, "extension_profile", p.Name
+		}
+	}
+}
+
+// applyForwardLocks shows the forwards an extension's profile keeps it from
+// setting as the tenant's.
+func applyForwardLocks(db *gorm.DB, ext *models.Extension, all []models.EffectiveSetting) {
+	l := models.CallLocksOf(db, ext)
+	at := map[string]models.RuleEvent{models.SetCHForwardBusy: models.RuleOnPhone,
+		models.SetCHForwardNoAnswer: models.RuleNoAnswer, models.SetCHForwardOffline: models.RuleOffline}
+	for i := range all {
+		s := &all[i]
+		if ev, ok := at[s.Key]; ok && s.Module == models.SettingsCallHandling && l.Events[ev] {
+			s.Own, s.Value, s.Source, s.LockedBy, s.SourceName = nil, s.Inherited, s.InheritedSource, "extension_profile", l.Profile
 		}
 	}
 }
