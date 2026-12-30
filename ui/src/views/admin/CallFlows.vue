@@ -3,10 +3,10 @@
     <div class="view-header">
       <div class="header-content">
         <h2>Call Flows</h2>
-        <p class="text-muted text-sm">Where calls to each number go, drawn from your current settings.</p>
+        <p class="text-muted text-sm">Where calls to each number go, and the flows you can switch, such as day and night.</p>
       </div>
       <div class="header-actions">
-        <button class="btn-secondary" :disabled="loading" @click="load">
+        <button class="btn-secondary" :disabled="loading" @click="refresh">
           <RefreshCw :size="14" aria-hidden="true" /> Refresh
         </button>
         <button class="btn-primary" @click="$router.push('/admin/call-flows/new')">+ New Call Flow</button>
@@ -14,7 +14,7 @@
     </div>
 
     <div class="toolbar">
-      <div class="tool">
+      <div v-if="view !== 'switches'" class="tool">
         <label for="cf-from">Show</label>
         <select id="cf-from" :value="from" class="input-field" @change="setFrom($event.target.value)">
           <option value="">All numbers</option>
@@ -27,8 +27,9 @@
         </select>
       </div>
       <div class="view-toggle" role="group" aria-label="View">
-        <button type="button" :aria-pressed="view === 'diagram'" @click="view = 'diagram'">Diagram</button>
-        <button type="button" :aria-pressed="view === 'list'" @click="view = 'list'">List</button>
+        <button type="button" :aria-pressed="view === 'diagram'" @click="setView('diagram')">Diagram</button>
+        <button type="button" :aria-pressed="view === 'list'" @click="setView('list')">Numbers</button>
+        <button type="button" :aria-pressed="view === 'switches'" @click="setView('switches')">Switches</button>
       </div>
       <template v-if="view === 'diagram'">
         <label class="check"><input type="checkbox" :checked="showPersonal" @change="personalChoice = $event.target.checked" /> Extension forwarding and voicemail</label>
@@ -36,12 +37,13 @@
           <input v-model="unreachedChoice" type="checkbox" /> Items no number reaches ({{ unreachedItems.length }})
         </label>
       </template>
-      <button v-if="problems.length" type="button" class="problems-btn" :aria-expanded="problemsOpen" @click="openProblems">
+      <button v-if="problems.length && view !== 'switches'" type="button" class="problems-btn" :aria-expanded="problemsOpen" @click="openProblems">
         <TriangleAlert :size="14" aria-hidden="true" /> {{ problemCount }} {{ problemCount === 1 ? 'problem' : 'problems' }}
       </button>
     </div>
 
-    <div v-if="error" class="state" role="alert">
+    <CallFlowSwitches v-if="view === 'switches'" ref="switches" @changed="load" />
+    <div v-else-if="error" class="state" role="alert">
       <p>{{ error }}</p>
       <button class="btn-secondary" @click="load">Try again</button>
     </div>
@@ -151,6 +153,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { RefreshCw, TriangleAlert, X } from 'lucide-vue-next'
 import { callMapAPI } from '../../services/api'
 import CallMap from '../../components/flow/CallMap.vue'
+import CallFlowSwitches from '../../components/flow/CallFlowSwitches.vue'
 import { MAP_TYPES, editPath, mapType } from '../../components/flow/callMapTypes'
 import { nodeSub, nodeTitle } from '../../components/flow/callMapText'
 
@@ -160,12 +163,12 @@ const router = useRouter()
 const map = ref(null)
 const loading = ref(false)
 const error = ref('')
-const view = ref('diagram')
 const selected = ref('')
 const problemsOpen = ref(false)
 const personalChoice = ref(null) // null: on for one number, off for all
 const unreachedChoice = ref(false)
 const diagram = ref(null)
+const switches = ref(null)
 
 const load = async () => {
   loading.value = true
@@ -182,11 +185,14 @@ const load = async () => {
   }
 }
 onMounted(load)
+const refresh = () => Promise.all([load(), switches.value?.load()])
 
 const byId = computed(() => new Map((map.value?.nodes || []).map((n) => [n.id, n])))
 const entries = computed(() => (map.value?.entries || []).map((id) => byId.value.get(id)))
 
-// What to start from lives in the address, so a view can be linked to.
+// The view and what to start from live in the address, so they can be linked to.
+const view = computed(() => (['list', 'switches'].includes(route.query.view) ? route.query.view : 'diagram'))
+const setView = (v) => router.replace({ query: { ...route.query, view: v === 'diagram' ? undefined : v } })
 const from = computed(() => (byId.value.has(route.query.from) ? route.query.from : ''))
 const setFrom = (id) => {
   selected.value = ''
@@ -267,7 +273,7 @@ const problems = computed(() => {
 })
 const problemCount = computed(() => problems.value.reduce((n, p) => n + p.node.problems.length, 0))
 const openProblems = () => {
-  view.value = 'diagram'
+  if (view.value !== 'diagram') setView('diagram')
   problemsOpen.value = !problemsOpen.value
 }
 
@@ -284,8 +290,8 @@ const goTo = (n) => {
   diagram.value?.show(n.id)
 }
 const openRow = (n) => {
-  view.value = 'diagram'
-  setFrom(n.id)
+  selected.value = ''
+  router.push({ query: { ...route.query, view: undefined, from: n.id } })
 }
 watch(from, () => { selected.value = ''; problemsOpen.value = false; personalChoice.value = null })
 

@@ -167,3 +167,69 @@ func TestGatewayStatus(t *testing.T) {
 		}
 	}
 }
+
+// The provider adds a trunk for everyone, or for one tenant that exists. A
+// tenant's scope decides over what the request says.
+func TestProviderAddsTrunkForOneTenant(t *testing.T) { // no switch: nothing to reload
+	db := newTestDB(t, &models.Tenant{}, &models.Gateway{}, &models.DefaultOutboundRoute{}, &models.EmergencyRoute{})
+	db.Create(&models.Tenant{ID: 71, Name: "a", Domain: "a.test", Enabled: true})
+	db.Create(&models.Tenant{ID: 72, Name: "b", Domain: "b.test", Enabled: true})
+	h := &Handler{DB: db}
+	provider, tenant := tenantApp(0), tenantApp(71)
+	provider.Post("/gateways", h.CreateGateway)
+	provider.Put("/gateways/:id", h.UpdateGateway)
+	tenant.Post("/gateways", h.CreateGateway)
+
+	for i, c := range []struct {
+		scoped bool
+		extra  string
+		status int
+		owner  uint // 0: every tenant's
+	}{
+		{false, ``, 201, 0},
+		{false, `,"tenant_id":null`, 201, 0},
+		{false, `,"tenant_id":0`, 201, 0},
+		{false, `,"tenant_id":71`, 201, 71},
+		{false, `,"tenant_id":99`, 400, 0},
+		{true, `,"tenant_id":72`, 201, 71},
+	} {
+		app, name := provider, fmt.Sprintf("trunk-%d", i)
+		if c.scoped {
+			app = tenant
+		}
+		st, raw := doJSON(t, app, "POST", "/gateways", fmt.Sprintf(`{"gateway_name":%q,"proxy":"x.example"%s}`, name, c.extra))
+		if st != c.status {
+			t.Errorf("%s: %d %s, want %d", c.extra, st, raw, c.status)
+			continue
+		}
+		if st != 201 {
+			continue
+		}
+		owner := func() (id uint) {
+			var g models.Gateway
+			db.Where("gateway_name = ?", name).First(&g)
+			if g.ByTenant {
+				t.Errorf("%s: marked as added by the tenant", c.extra)
+			}
+			if g.TenantID != nil {
+				id = *g.TenantID
+			}
+			return id
+		}
+		if got := owner(); got != c.owner {
+			t.Errorf("%s: belongs to %d, want %d", c.extra, got, c.owner)
+		}
+		if c.scoped || c.owner == 0 {
+			continue
+		}
+		// Editing it without naming the tenant leaves it that tenant's.
+		var g models.Gateway
+		db.Where("gateway_name = ?", name).First(&g)
+		if st, raw := doJSON(t, provider, "PUT", fmt.Sprintf("/gateways/%d", g.ID), fmt.Sprintf(`{"gateway_name":%q,"proxy":"y.example"}`, name)); st != 200 {
+			t.Errorf("edit: %d %s", st, raw)
+		}
+		if got := owner(); got != c.owner {
+			t.Errorf("after an edit it belongs to %d, want %d", got, c.owner)
+		}
+	}
+}

@@ -72,11 +72,11 @@ Layout: `LayoutShell.vue` — Full admin layout with sidebar navigation, topbar 
 
 The admin portal provides management for a single tenant's telephony configuration. Key views organized by function:
 
-**Call Management**: Extensions, Extension Profiles, Ring Groups, Queues, Speed Dials, Paging Groups, Call Flows/Toggles, Call Block, Call Broadcast
+**Call Management**: Extensions, Extension Profiles, Ring Groups, Queues, Speed Dials, Paging Groups, Call Flows, Call Block, Call Broadcast
 
 **Routing & Dialplan**: Routing (inbound + outbound), Dial Plans, Feature Codes, Dial Plan Viewer
 
-The Call Flows page (`/admin/call-flows`) draws `GET /api/call-map`: every number at once, or one number or item with `?from=number:3`. The graph is built by `models/call_map.go`, which has to follow the same rules as the dialplan, call control and the IVR engine; change it when they change. The browser only lays it out (`utils/flowLayout.js`).
+The Call Flows page (`/admin/call-flows`) draws `GET /api/call-map`: every number at once, or one number or item with `?from=number:3`. The graph is built by `models/call_map.go`, which has to follow the same rules as the dialplan, call control and the IVR engine; change it when they change. The browser only lays it out (`utils/flowLayout.js`). `?view=switches` shows the call flows themselves, with the state each is in and a button to switch it (`components/flow/CallFlowSwitches.vue`).
 
 **Conferencing**: Conference Rooms, Live Conference Console
 
@@ -178,7 +178,7 @@ The file exports 30+ named API modules. Each module is an object with methods li
 | `featureCodesAPI` | `/feature-codes` | Feature codes + modules |
 | `timeConditionsAPI` | `/time-conditions` | Time conditions |
 | `holidaysAPI` | `/holidays` | Holiday lists |
-| `togglesAPI` / `callFlowsAPI` | `/call-flows` | Call flows |
+| `callFlowsAPI` | `/call-flows` | Call flows |
 | `voicemailAPI` | `/voicemail` | Voicemail boxes + messages |
 | `cdrAPI` | `/cdr` | CDR records |
 | `messagingAPI` | `/messaging` | SMS/MMS conversations |

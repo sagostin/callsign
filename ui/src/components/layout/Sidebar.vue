@@ -118,10 +118,6 @@
             <ClockIcon class="nav-icon" />
             <span class="nav-label">Time Conditions</span>
           </router-link>
-          <router-link to="/admin/toggles" class="nav-item" :title="isCollapsed ? 'Toggles' : ''">
-            <ToggleIcon class="nav-icon" />
-            <span class="nav-label">Toggles</span>
-          </router-link>
           <router-link to="/admin/call-block" class="nav-item" :title="isCollapsed ? 'Call Block' : ''">
             <Shield class="nav-icon" />
             <span class="nav-label">Call Block</span>
@@ -218,17 +214,9 @@
 
         <div class="nav-section">
           <div class="nav-header" v-if="!isCollapsed">Connectivity</div>
-          <router-link v-if="auth.permissions.isSystemAdmin()" to="/admin/trunks" class="nav-item" :title="isCollapsed ? 'Trunks' : ''">
-            <Server class="nav-icon" />
-            <span class="nav-label">Trunks</span>
-          </router-link>
           <router-link to="/admin/bridges" class="nav-item" :title="isCollapsed ? 'Bridges' : ''">
             <NetworkIcon class="nav-icon" />
             <span class="nav-label">Bridges</span>
-          </router-link>
-          <router-link v-if="auth.permissions.isSystemAdmin()" to="/admin/sip-profiles" class="nav-item" :title="isCollapsed ? 'SIP Profiles' : ''">
-            <NetworkIcon class="nav-icon" />
-            <span class="nav-label">SIP Profiles</span>
           </router-link>
           <router-link to="/admin/locations" class="nav-item" :title="isCollapsed ? 'Locations' : ''">
             <MapPinIcon class="nav-icon" />
@@ -393,7 +381,7 @@ import {
   ArrowLeft as ArrowLeftIcon,
   Menu as MenuIcon, Network as NetworkIcon, ServerCog as ServerCogIcon,
   Terminal as TerminalIcon, Layers as LayersIcon, FileCode as FileCodeIcon,
-  Globe as GlobeIcon, Zap as ZapIcon, ToggleLeft as ToggleIcon, PhoneCall as PhoneCallIcon,
+  Globe as GlobeIcon, Zap as ZapIcon, PhoneCall as PhoneCallIcon,
   Download as DownloadIcon, Volume2 as VolumeIcon, FileAudio as FileAudioIcon,
   Shield as ShieldIcon, Settings as SettingsIcon, Search as SearchIcon, Container as ContainerIcon,
   AlarmClock, Sparkles, Activity, ClipboardList,

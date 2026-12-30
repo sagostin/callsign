@@ -20,6 +20,8 @@
 | Extension → Voicemail, greetings | Play, Upload and Reset always failed: the server had nothing behind them, and no "busy" greeting exists. One greeting now, which can be uploaded, played and put back to the standard one |
 | Extension → General | No field had a linked label, and it ran off a phone's screen. "Reset" on the portal password filled in one nobody could read; "Generate" shows it. Mistakes are shown by the field |
 | User portal, top bar | A search box that did nothing pushed "Queues" off a phone's screen. Gone |
+| Connectivity → SIP Profiles, New Profile | The address and port typed in were dropped, and the new profile got the standard port. The page is gone |
+| System → Trunks, Edit | Every save left out whether the trunk is on. The form has that setting now |
 | "Gateway" | Now "trunk" wherever it means one. API and database names are unchanged. "SMS gateway" stays |
 
 ## What is left, by priority
@@ -28,9 +30,9 @@
 
 | Pages | Suggest |
 |---|---|
-| Toggles, and Call Flows | One page, **Call Flows**: Toggles is a second form for the same records |
-| Ring Groups, and the Ring Groups tab in Queues | Keep the page, drop the tab |
-| Trunks and SIP Profiles, under both Connectivity and System | Keep System's. The tenant copies are for system admins only, and the SIP Profiles copy shows no address, port or status |
+| Toggles, and Call Flows | ✔ One page, **Call Flows**. Its Switches view shows the state each flow is in, switches it, and leads to the form |
+| Ring Groups, and the Ring Groups tab in Queues | ✔ The page stays, the tab is gone |
+| Trunks and SIP Profiles, under both Connectivity and System | ✔ Only System's are left. A trunk for one tenant's calls is now added there, under Tenant Access |
 | Extension Profiles and Classes of Service | ✔ One idea in two places: profiles now name a class, see the [design](CALL_HANDLING_DESIGN.md) |
 
 ### 2. The menu
@@ -43,12 +45,12 @@ The newer forms share `FormPage`, `FormSection` and `FormField`: linked labels, 
 
 1. ✔ Extension, Extension Profiles: labels, errors by the field and phone width are done, in their own layout
 2. Trunk, Device, Device Profile, Fax Box
-3. SIP Profile (tenant copy goes), Feature Code, Speed Dial, Paging (members are typed as text; use a picker)
+3. SIP Profile, Feature Code, Speed Dial, Paging (members are typed as text; use a picker)
 4. Tenant Settings, Global Settings
 
 Also:
 
-- **Dialog or page.** A form with more than about six fields should be a page. System → Trunks is a dialog taller than the window; the tenant's trunk form is a page with fewer settings.
+- **Dialog or page.** A form with more than about six fields should be a page. System → Trunks is a dialog taller than the window.
 - **Save.** Some sections save as you change them, others wait for a button, on the same page. One rule: a form saves with its button.
 - **Browser pop-ups.** 63 `confirm()` and 11 `alert()` calls. Use one dialog, and messages in the page.
 - **Icon buttons.** 31 on 24 screens have no name.

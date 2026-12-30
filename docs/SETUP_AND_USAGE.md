@@ -89,6 +89,7 @@ Trunks connect CallSign to PSTN carriers. Configure at **System → Trunks**.
 Each gateway defines:
 - **Connection**: Proxy address, transport (UDP/TCP/TLS), registration
 - **Authentication**: Username, password, realm
+- **Tenant Access**: every tenant, through carrier routes, or only one tenant, whose routing rules then send calls out on it
 - **Caller ID**: whether the caller's number goes in the From header, for carriers that only read that. New trunks have it on unless they register. From-user and from-domain can be set through the API
 - **Dial Format**: E.164, 10-digit, 11-digit, or custom number formatting
 - **Routing**: Priority/weight for LCR (Least Cost Routing), route tags
@@ -526,13 +527,12 @@ Custom feature codes can be created with actions:
 - **Lua**: Execute a Lua script
 - **Custom**: Arbitrary FreeSWITCH dialplan application
 
-### Call Flows / Toggles
+### Call Flows
 
 Call flows are multi-state routing switches (e.g., Day/Night mode). Managed at **Admin → Call Flows**.
 
 - Define 2+ states, each with a destination (IVR, queue, extension, voicemail, etc.)
-- Toggle between states via feature code or API
-- Current state is displayed in the admin UI
+- Switch between states by dialing a code, through the API, or on the page under **Switches**, which also shows the state each flow is in
 - Use in routing: inbound routes can target a call flow
 
 ### Time Conditions

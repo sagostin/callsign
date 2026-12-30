@@ -1,8 +1,8 @@
 <template>
   <FormPage
     :title="isNew ? 'New Call Flow' : 'Edit Call Flow'"
-    subtitle="A number whose calls go to one of two or more destinations, switched by dialing a code."
-    back-to="/admin/call-flows"
+    subtitle="A number whose calls go to one of two or more destinations, switched by dialing a code or on the Call Flows page."
+    back-to="/admin/call-flows?view=switches"
     back-label="Back to Call Flows"
     :loading="loading"
     :saving="saving"
@@ -109,7 +109,7 @@ const save = async () => {
     }
 
     markClean()
-    router.push('/admin/call-flows')
+    router.push('/admin/call-flows?view=switches')
   } catch (err) {
     console.error('Failed to save call flow:', err)
     saveError.value = err.message || 'Failed to save call flow'

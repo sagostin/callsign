@@ -25,7 +25,7 @@
       <span class="gw-col actions-col">Actions</span>
     </div>
     <div v-for="gw in gateways" :key="gw.id" class="gw-row">
-      <span class="gw-col name-col font-semibold">{{ gw.name }}</span>
+      <span class="gw-col name-col font-semibold">{{ gw.name }}<span v-if="gw.tenant_id" class="only">Only {{ tenantName(gw.tenant_id) }}</span></span>
       <span class="gw-col host-col text-muted">{{ gw.hostname }}</span>
       <span class="gw-col profile-col">
         <span class="badge profile">{{ gw.profile_name || 'external' }}</span>
@@ -50,26 +50,26 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3>{{ isEditing ? 'Edit Trunk' : 'Add Trunk' }}</h3>
-        <button class="btn-icon" @click="showModal = false"><XIcon class="icon-sm" /></button>
+        <button class="btn-icon" aria-label="Close" @click="showModal = false"><XIcon class="icon-sm" /></button>
       </div>
       
       <div class="modal-body">
         <div class="form-section">
           <h4>Connection</h4>
           <div class="form-group">
-            <label>Trunk Name</label>
-            <input type="text" v-model="form.name" class="input-field" placeholder="e.g. Flowroute Primary">
+            <label for="gwName">Trunk Name</label>
+            <input id="gwName" type="text" v-model="form.name" class="input-field" placeholder="e.g. Flowroute Primary">
           </div>
           
           <div class="form-group">
-            <label>Proxy Address / Domain</label>
-            <input type="text" v-model="form.hostname" class="input-field" placeholder="sip.provider.com">
+            <label for="gwHost">Proxy Address / Domain</label>
+            <input id="gwHost" type="text" v-model="form.hostname" class="input-field" placeholder="sip.provider.com">
           </div>
 
           <div class="form-row">
             <div class="form-group">
-              <label>Protocol</label>
-              <select v-model="form.protocol" class="input-field">
+              <label for="gwProto">Protocol</label>
+              <select id="gwProto" v-model="form.protocol" class="input-field">
                 <option value="udp">UDP</option>
                 <option value="tcp">TCP</option>
                 <option value="tls">TLS</option>
@@ -82,8 +82,8 @@
           </div>
 
           <div class="form-group">
-            <label>Type</label>
-            <select v-model="form.type" class="input-field">
+            <label for="gwType">Type</label>
+            <select id="gwType" v-model="form.type" class="input-field">
               <option value="Public">Public (Cloud Provider)</option>
               <option value="Local">Local (On-Premise PRI/FXO)</option>
               <option value="Peering">Peering (Direct Interconnect)</option>
@@ -91,8 +91,8 @@
           </div>
 
           <div class="form-group">
-            <label>SIP Profile</label>
-            <select v-model="form.profile_name" class="input-field">
+            <label for="gwProfile">SIP Profile</label>
+            <select id="gwProfile" v-model="form.profile_name" class="input-field">
               <option v-for="p in sipProfiles" :key="p.profile_name" :value="p.profile_name">
                 {{ p.profile_name }}{{ p.description ? ` — ${p.description}` : '' }}
               </option>
@@ -114,16 +114,16 @@
           
           <div v-if="form.register" class="auth-fields">
             <div class="form-group">
-              <label>Username</label>
-              <input type="text" v-model="form.username" class="input-field">
+              <label for="gwUser">Username</label>
+              <input id="gwUser" type="text" v-model="form.username" class="input-field">
             </div>
             <div class="form-group">
-              <label>Password</label>
-              <input type="password" v-model="form.password" class="input-field">
+              <label for="gwPass">Password</label>
+              <input id="gwPass" autocomplete="new-password" type="password" v-model="form.password" class="input-field">
             </div>
             <div class="form-group">
-              <label>Realm (Optional)</label>
-              <input type="text" v-model="form.realm" class="input-field" placeholder="Leave blank to auto-detect">
+              <label for="gwRealm">Realm (Optional)</label>
+              <input id="gwRealm" type="text" v-model="form.realm" class="input-field" placeholder="Leave blank to auto-detect">
             </div>
           </div>
         </div>
@@ -163,7 +163,22 @@
 
         <div class="form-section">
           <h4>Tenant Access</h4>
-          <p class="help-text">Carrier routes on this trunk carry every tenant's calls. To let a tenant's own routing rules use the trunk directly, allow it under Tenants → the tenant → Call Routing.</p>
+          <div v-if="!isEditing" class="form-group">
+            <label for="gwTenant">Used by</label>
+            <select id="gwTenant" v-model="form.tenant_id" class="input-field">
+              <option :value="null">Every tenant, through carrier routes</option>
+              <option v-for="t in tenants" :key="t.id" :value="t.id">Only {{ t.name }}</option>
+            </select>
+          </div>
+          <p v-if="form.tenant_id" class="help-text">This trunk carries only {{ tenantName(form.tenant_id) }}'s calls, sent by its routing rules. It can't be moved to another tenant later.</p>
+          <p v-else class="help-text">Carrier routes on this trunk carry every tenant's calls. To let a tenant's own routing rules use the trunk directly, allow it under Tenants → the tenant → Call Routing.</p>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="form-check">
+          <input id="gwOn" v-model="form.enabled" type="checkbox">
+          <label for="gwOn" class="check-label">This trunk is on</label>
         </div>
 
       </div>
@@ -198,6 +213,7 @@ let statusInterval = null
 
 const defaultForm = () => ({
   id: null,
+  tenant_id: null,
   name: '',
   hostname: '',
   protocol: 'udp',
@@ -215,6 +231,16 @@ const defaultForm = () => ({
 })
 
 const sipProfiles = ref([])
+const tenants = ref([])
+const tenantName = (id) => tenants.value.find((t) => t.id === id)?.name || `tenant ${id}`
+const loadTenants = async () => {
+  try {
+    const { data } = await systemAPI.listTenants()
+    tenants.value = (data || []).sort((a, b) => a.name.localeCompare(b.name))
+  } catch (e) {
+    console.error('Failed to load tenants', e)
+  }
+}
 
 const form = ref(defaultForm())
 // A new trunk sends the caller's number in From, unless it signs in to the
@@ -234,6 +260,8 @@ const loadGateways = async () => {
       profile_name: g.profile_name || 'external',
       tenants: g.tenant_count || 0,
       by_tenant: !!g.by_tenant,
+      tenant_id: g.tenant_id || null,
+      enabled: g.enabled !== false,
       status: g.enabled ? 'unknown' : 'off', // until the switch answers
       protocol: g.transport || g.protocol || 'udp',
       register: g.register || false,
@@ -304,7 +332,7 @@ const loadSipProfiles = async () => {
 }
 
 onMounted(async () => {
-  await loadSipProfiles()
+  await Promise.all([loadSipProfiles(), loadTenants()])
   await loadGateways()
   await loadGatewayStatus()
   // Auto-refresh every 30 seconds
@@ -364,7 +392,7 @@ const saveGateway = async () => {
     if (isEditing.value && form.value.id) {
       await systemAPI.updateGateway(form.value.id, data)
     } else {
-      await systemAPI.createGateway(data)
+      await systemAPI.createGateway({ ...data, tenant_id: form.value.tenant_id })
     }
     await loadGateways()
     loadGatewayStatus()
@@ -406,6 +434,7 @@ const restartGateway = async (gw) => {
 
 <style scoped>
 .calls-in-warn { color: #b45309; }
+.only { display: block; font-size: 12px; font-weight: 400; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; }
 .view-header {
   display: flex;
   justify-content: space-between;
