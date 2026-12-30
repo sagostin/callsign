@@ -1,0 +1,24 @@
+/* Shared by the call handling components (this app styles controls per page). */
+.ch-input { width: 100%; height: 38px; min-width: 0; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: var(--radius-sm, 6px); font: inherit; font-size: 14px; background: #fff; color: var(--text-primary); }
+.ch-input:focus { outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 3px rgba(79, 70, 229, .12); }
+.ch-btn { padding: 8px 16px; border: 1px solid var(--border-color); border-radius: var(--radius-sm, 6px); background: #fff; color: var(--text-main); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.ch-btn.primary { border-color: var(--primary-color); background: var(--primary-color); color: #fff; }
+.ch-btn:disabled { opacity: .5; cursor: not-allowed; }
+.ch-link { padding: 4px 2px; border: none; background: none; color: var(--primary-color); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.ch-link:hover { text-decoration: underline; }
+.ch-icon { display: inline-flex; padding: 5px; border: none; border-radius: 6px; background: none; color: var(--text-muted); cursor: pointer; }
+.ch-icon:hover:not(:disabled) { background: var(--bg-app); color: var(--text-primary); }
+.ch-icon:disabled { opacity: .3; cursor: not-allowed; }
+.ch-icon svg { width: 16px; height: 16px; }
+.ch-hint { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+.ch-error { margin: 0; font-size: 13px; color: #b91c1c; }
+.ch-overlay { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .5); }
+.ch-dialog { display: flex; flex-direction: column; width: 720px; max-width: 100%; max-height: 90vh; border-radius: var(--radius-md, 8px); background: #fff; box-shadow: 0 20px 60px rgba(0, 0, 0, .15); }
+.ch-dialog:focus, .ch-dialog:focus-visible { outline: none; }
+.ch-dialog.small { width: 560px; }
+.ch-dialog > header { display: flex; justify-content: space-between; align-items: center; padding: 16px 22px 12px; border-bottom: 1px solid var(--border-color); }
+.ch-dialog > header h3 { margin: 0; font-size: 16px; }
+.ch-dialog > .body { display: flex; flex-direction: column; gap: 20px; padding: 18px 22px; overflow-y: auto; }
+.ch-dialog > footer { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--border-color); }
+.ch-dialog > footer .ch-error { margin-right: auto; }
+.ch-check { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }

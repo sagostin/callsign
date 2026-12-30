@@ -14,7 +14,6 @@
     <button class="tab" :class="{ active: activeTab === 'general' }" @click="activeTab = 'general'">General</button>
     <button class="tab" :class="{ active: activeTab === 'call-handling' }" @click="activeTab = 'call-handling'" v-if="!isNew">Call Handling</button>
     <button class="tab" :class="{ active: activeTab === 'voicemail' }" @click="activeTab = 'voicemail'" v-if="!isNew && moduleOptionVisible('voicemail')">Voicemail</button>
-    <button class="tab" :class="{ active: activeTab === 'forwarding' }" @click="activeTab = 'forwarding'" v-if="!isNew">Forwarding</button>
     <button class="tab" :class="{ active: activeTab === 'devices' }" @click="activeTab = 'devices'" v-if="!isNew">Devices &amp; apps</button>
     <button class="tab" :class="{ active: activeTab === 'dids' }" @click="activeTab = 'dids'; loadDIDs()" v-if="!isNew">Phone Numbers</button>
   </div>
@@ -268,100 +267,20 @@
     <!-- CALL HANDLING TAB -->
     <div v-else-if="activeTab === 'call-handling'" class="form-single">
       <div class="card">
-        <h3>Fax machine</h3>
-        <label class="fax-line-toggle">
-          <input type="checkbox" :checked="faxLine" :disabled="savingFaxLine" @change="saveFaxLine($event.target.checked)">
-          <span>
-            <strong>This extension is a fax machine</strong>
-            <span class="help-text">For a fax machine on an ATA port. Its calls to outside numbers are passed through to the carrier with T.38, so faxes go through reliably. To have faxes to a number ring it, set a fax box to pass calls through to this extension.</span>
-          </span>
-        </label>
-      </div>
-
-      <div class="card">
-        <h3>Ring Strategy</h3>
-        <p class="help-text" style="margin-bottom: 16px;">Choose how incoming calls ring your devices.</p>
-        
-        <div class="ring-strategies">
-          <label class="strategy-option" :class="{ active: callHandling.strategy === 'simultaneous' }">
-            <input type="radio" v-model="callHandling.strategy" value="simultaneous">
-            <div class="strategy-icon">
-              <PhoneCallIcon class="icon" />
-            </div>
-            <div class="strategy-info">
-              <strong>Ring All Simultaneously</strong>
-              <span>All enabled devices ring at the same time</span>
-            </div>
-          </label>
-          
-          <label class="strategy-option" :class="{ active: callHandling.strategy === 'sequential' }">
-            <input type="radio" v-model="callHandling.strategy" value="sequential">
-            <div class="strategy-icon">
-              <ListOrderedIcon class="icon" />
-            </div>
-            <div class="strategy-info">
-              <strong>Ring in Order</strong>
-              <span>Ring devices one at a time in the order below</span>
-            </div>
-          </label>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>Device Ring Order</h3>
-        <p class="help-text" style="margin-bottom: 16px;">Drag to reorder. Toggle to enable/disable ringing for each device.</p>
-        
-        <div class="device-ring-list">
-          <div 
-            class="ring-device-item" 
-            v-for="(device, index) in callHandling.devices" 
-            :key="device.id"
-            draggable="true"
-            @dragstart="dragStart(index)"
-            @dragover.prevent
-            @drop="drop(index)"
-            :class="{ disabled: !device.enabled, dragging: dragIndex === index }"
-          >
-            <div class="drag-handle">
-              <GripVerticalIcon class="icon-sm" />
-            </div>
-            <div class="device-order">{{ index + 1 }}</div>
-            <div class="device-icon-box" :class="device.type">
-              <MonitorIcon v-if="device.type === 'softphone'" class="icon-sm" />
-              <PhoneIcon v-else-if="device.type === 'desk'" class="icon-sm" />
-              <SmartphoneIcon v-else-if="device.type === 'mobile'" class="icon-sm" />
-              <HeadphonesIcon v-else class="icon-sm" />
-            </div>
-            <div class="device-info">
-              <span class="device-name">{{ device.name }}</span>
-              <span class="device-details">{{ device.details }}</span>
-            </div>
-            <div class="ring-duration" v-if="callHandling.strategy === 'sequential'">
-              <select v-model="device.ringTime" class="input-field small">
-                <option value="10">10 sec</option>
-                <option value="15">15 sec</option>
-                <option value="20">20 sec</option>
-                <option value="30">30 sec</option>
-              </select>
-            </div>
-            <label class="switch">
-              <input type="checkbox" v-model="device.enabled">
-              <span class="slider round"></span>
-            </label>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>Ringing</h3>
-        <p class="help-text" style="margin-bottom: 16px;">Leave empty to use the tenant's default.</p>
-        <InheritedSettings
-          hide-groups
-          scope="extension"
-          :settings="ringSettings"
-          :busy="extSettings.busy.value"
-          @set="extSettings.set"
+        <h3>What happens to a call</h3>
+        <p class="help-text ch-intro">Read each part from the top: the first row that's for the call takes it. If it runs out of steps, the part for how the call went is next.</p>
+        <CallHandling
+          v-if="extension.id"
+          ref="handling"
+          :api="extensionsAPI"
+          :owner-id="extension.id"
+          :settings="callSettings"
+          @changed="extSettings.refresh()"
         />
+      </div>
+
+      <div class="card" v-if="extension.id">
+        <TryCall :extension-id="extension.id" :list="handling?.list" :row-title="(row) => handling?.rowTitle(row) || ''" />
       </div>
 
       <div class="card" v-if="musicSettings.length">
@@ -413,59 +332,36 @@
       </div>
 
       <div class="card">
-        <h3>No Answer Action</h3>
-        <p class="help-text" style="margin-bottom: 16px;">What happens when nobody answers, if no rule and no "forward on no answer" (Forwarding tab) takes the call first.</p>
-        
-        <div class="form-group">
-          <select v-model="callHandling.noAnswerAction" class="input-field">
-            <option v-if="moduleOptionVisible('voicemail', callHandling.noAnswerAction)" value="voicemail">{{ moduleOptionLabel('voicemail', 'Send to Voicemail') }}</option>
-            <option value="forward">Forward to Number</option>
-            <option value="hangup">Hang Up</option>
-            <option v-if="moduleOptionVisible('queue', callHandling.noAnswerAction)" value="queue">{{ moduleOptionLabel('queue', 'Send to Queue') }}</option>
-          </select>
-        </div>
-        
-        <div class="form-group" v-if="callHandling.noAnswerAction === 'forward' || callHandling.noAnswerAction === 'queue'">
-          <label>{{ callHandling.noAnswerAction === 'queue' ? 'Queue extension' : 'Forward To' }}</label>
-          <input v-model="callHandling.forwardNumber" class="input-field" placeholder="(555) 555-1234">
-        </div>
-      </div>
-
-      <div class="card">
         <h3>Call Pickup</h3>
         <p class="help-text" style="margin-bottom: 16px;">
           Colleagues in the same group can answer this extension's ringing calls by dialling <strong>*8</strong>.
           Anyone can answer a call ringing here by dialling <strong>**{{ extension.ext }}</strong>.
         </p>
         <div class="form-group">
-          <label>Pickup groups this extension is in</label>
-          <input v-model="callHandling.callGroup" class="input-field" placeholder="e.g. sales, support">
+          <label for="pickup-in">Pickup groups this extension is in</label>
+          <input id="pickup-in" v-model="pickup.callGroup" class="input-field" placeholder="e.g. sales, support">
           <span class="help-text">Separate groups with commas. Leave empty to keep its calls out of group pickup.</span>
         </div>
         <div class="form-group">
-          <label>Groups it picks up from</label>
-          <input v-model="callHandling.pickupGroup" class="input-field" :placeholder="callHandling.callGroup ? 'Same as its own groups' : 'e.g. sales'">
+          <label for="pickup-from">Groups it picks up from</label>
+          <input id="pickup-from" v-model="pickup.pickupGroup" class="input-field" :placeholder="pickup.callGroup ? 'Same as its own groups' : 'e.g. sales'">
           <span class="help-text">Only needed when it should answer for groups it isn't in, such as a receptionist.</span>
         </div>
+        <button class="btn-primary" @click="savePickup">Save pickup groups</button>
       </div>
 
-      <!-- Advanced Call Handling Rules -->
-      <p class="help-text rules-order">
-        How a call is handled, first match wins: this extension's rules below, then its own forwarding and follow me,
-        <template v-if="currentProfile">then the rules of its profile <strong>{{ currentProfile.name }}</strong>,</template>
-        then the no-answer action, the tenant's forwarding defaults and voicemail.
-      </p>
-      <CallHandlingRules 
-        v-if="extension.id"
-        :extensionId="extension.id" 
-        :api="extensionsAPI" 
-      />
-      
-      <div class="form-actions">
-        <button class="btn-primary" @click="saveCallHandling">Save Call Handling</button>
+      <div class="card">
+        <h3>Fax machine</h3>
+        <label class="fax-line-toggle">
+          <input type="checkbox" :checked="faxLine" :disabled="savingFaxLine" @change="saveFaxLine($event.target.checked)">
+          <span>
+            <strong>This extension is a fax machine</strong>
+            <span class="help-text">For a fax machine on an ATA port. Its calls to outside numbers are passed through to the carrier with T.38, so faxes go through reliably. To have faxes to a number ring it, set a fax box to pass calls through to this extension.</span>
+          </span>
+        </label>
       </div>
+
     </div>
-
 
     <!-- VOICEMAIL TAB -->
     <div v-else-if="activeTab === 'voicemail'" class="form-single">
@@ -538,79 +434,6 @@
       </div>
     </div>
 
-    <!-- FORWARDING TAB -->
-    <div v-else-if="activeTab === 'forwarding'" class="form-single">
-      <div class="card">
-        <h3>Call Forwarding</h3>
-        
-        <div class="forward-option">
-          <div class="forward-header">
-            <label class="switch">
-              <input type="checkbox" v-model="forwarding.always">
-              <span class="slider round"></span>
-            </label>
-            <div class="forward-info">
-              <strong>Always Forward</strong>
-              <span class="help-text">Immediately forward all calls. If nobody answers there, the caller goes to voicemail</span>
-            </div>
-          </div>
-          <input v-if="forwarding.always" type="text" v-model="forwarding.alwaysNumber" 
-            class="input-field" placeholder="Enter destination number">
-        </div>
-      </div>
-
-      <div class="card" v-if="forwardSettings.length">
-        <h3>When This Extension Can't Answer</h3>
-        <p class="help-text" style="margin-bottom: 16px;">Each one follows the tenant's default unless set here. Numbers outside the PBX need this extension's permission to call them. Changes save straight away.</p>
-        <InheritedSettings
-          hide-groups
-          scope="extension"
-          :settings="forwardSettings"
-          :busy="extSettings.busy.value"
-          @set="extSettings.set"
-        />
-      </div>
-
-      <div class="card">
-        <div class="forward-header">
-          <label class="switch">
-            <input type="checkbox" v-model="followMe.enabled">
-            <span class="slider round"></span>
-          </label>
-          <div class="forward-info">
-            <strong>Follow Me</strong>
-            <span class="help-text">
-              Ring other numbers as well as this extension's phones, such as a mobile.
-              Give numbers the same delay to ring them together, or rising delays to ring them one after another.
-              Dial <strong>*21</strong> to turn it on or off.
-            </span>
-          </div>
-        </div>
-        <div class="fm-list">
-          <div class="fm-row fm-head" v-if="followMe.list.length">
-            <span>Number</span><span>Start after</span><span>Ring for</span><span title="Whoever answers presses 1 to take the call, so a mobile's voicemail can't answer it">Press 1</span><span></span>
-          </div>
-          <div class="fm-row fm-own">
-            <span>This extension's phones</span><span>0 s</span><span>{{ extension.call_timeout ? extension.call_timeout + ' s' : 'its ring time' }}</span><span></span><span></span>
-          </div>
-          <div class="fm-row" v-for="(t, i) in followMe.list" :key="i">
-            <input v-model="t.number" class="input-field" placeholder="Extension or +447700900123">
-            <div class="fm-num"><input type="number" min="0" max="300" v-model.number="t.delay" class="input-field"><span>s</span></div>
-            <div class="fm-num"><input type="number" min="5" max="300" v-model.number="t.timeout" class="input-field"><span>s</span></div>
-            <input type="checkbox" v-model="t.confirm" :title="'Press 1 to take the call'">
-            <button class="btn-icon" @click="followMe.list.splice(i, 1)" title="Remove"><XIcon class="icon-sm" /></button>
-          </div>
-          <button class="btn-secondary small" v-if="followMe.list.length < 10" @click="addFollowMe">+ Add number</button>
-          <p class="help-text">Numbers outside the PBX ring only if this extension's permissions allow calling them.</p>
-        </div>
-      </div>
-
-      <div class="form-actions">
-        <button class="btn-primary" @click="saveForwarding">Save Forwarding &amp; Follow Me</button>
-      </div>
-    </div>
-
-    <!-- DEVICES & APPS TAB -->
     <div v-else-if="activeTab === 'devices'" class="form-single">
       <ExtensionEndpoints :extension-id="extension.id" />
     </div>
@@ -671,17 +494,18 @@
 </template>
 
 <script setup>
-import { moduleOptionVisible, moduleOptionLabel, defaultDestType } from '@/services/modules'
+import { moduleOptionVisible } from '@/services/modules'
 import { loadDestinations, describeDestination } from '@/services/destinations'
 import { ref, computed, onMounted, inject, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Check as CheckIcon, X as XIcon, Phone as PhoneIcon, PhoneCall as PhoneCallIcon, ListOrdered as ListOrderedIcon, GripVertical as GripVerticalIcon, Monitor as MonitorIcon, Smartphone as SmartphoneIcon, Headphones as HeadphonesIcon } from 'lucide-vue-next'
+import { Check as CheckIcon, X as XIcon } from 'lucide-vue-next'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { loadExtensionStatus, presenceOf } from '@/composables/extensionStatus'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
 import { useInheritedSettings } from '@/composables/useInheritedSettings'
 import ExtensionEndpoints from '../../components/features/ExtensionEndpoints.vue'
-import CallHandlingRules from '../../components/common/CallHandlingRules.vue'
+import CallHandling from '@/components/calls/CallHandling.vue'
+import TryCall from '@/components/calls/TryCall.vue'
 import { extensionsAPI, extensionProfilesAPI, classesOfServiceAPI, usersAPI, numbersAPI, locationAPI, voicemailAPI, tenantSettingsAPI } from '@/services/api'
 
 const route = useRoute()
@@ -697,18 +521,13 @@ const MAILBOX_FIELDS = {
   email_attach_audio: 'attach_file',
   pin_from_own_endpoint: 'pin_from_own_endpoint',
 }
-const FORWARD_KEYS = ['forward_busy', 'forward_no_answer', 'forward_not_registered']
 const extSettings = useInheritedSettings(
   () => tenantSettingsAPI.extensionSettings(extension.value.ext),
   async (module, key, value) => {
-    if (module === 'call_handling' && key === 'ring_timeout') {
-      await extensionsAPI.update(extension.value.id, { call_timeout: value })
-    } else if (module === 'call_handling' && key === 'hold_music') {
+    if (module === 'call_handling' && key === 'hold_music') {
       await extensionsAPI.update(extension.value.id, { hold_music: value })
     } else if (module === 'call_handling' && key === 'language') {
       await extensionsAPI.update(extension.value.id, { language: value })
-    } else if (module === 'call_handling' && FORWARD_KEYS.includes(key)) {
-      await extensionsAPI.update(extension.value.id, { [key]: value })
     } else if (module === 'recording' && key === 'automatic') {
       await extensionsAPI.update(extension.value.id, { auto_record: value })
     } else if (module === 'transcription' && key === 'recording_auto') {
@@ -722,10 +541,10 @@ const extSettings = useInheritedSettings(
   },
   toast,
 )
-const ringSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling' && s.key === 'ring_timeout'))
+const handling = ref(null)
+const callSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling'))
 const musicSettings = computed(() => extSettings.settings.value.filter(s => s.key === 'hold_music'))
 const languageSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling' && s.key === 'language'))
-const forwardSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling' && FORWARD_KEYS.includes(s.key)))
 const recordSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'recording'))
 const transcriptSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'transcription' && (s.key === 'recording_auto' || s.key === 'live_auto')))
 const mailboxSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'voicemail' && MAILBOX_FIELDS[s.key]))
@@ -850,11 +669,6 @@ const vm = ref({
   email: ''
 })
 
-const forwarding = ref({
-  always: false,
-  alwaysNumber: '',
-})
-
 
 // Greetings state
 const greetingState = ref({
@@ -873,25 +687,8 @@ const selectedDID = computed(() => availableDIDs.value.find(d => d.id === select
 const routeLabel = (d) => describeDestination(d.destination_type, d.destination_target) || 'not routed'
 const ringsHere = (d) => d.destination_type === 'extension' && String(d.destination_target) === String(extension.value.ext)
 
-// Call Handling
-const dragIndex = ref(null)
-const callHandling = ref({
-  strategy: 'simultaneous',
-  noAnswerAction: defaultDestType('voicemail', 'hangup'),
-  forwardNumber: '',
-  devices: [],
-  callGroup: '',
-  pickupGroup: ''
-})
-
-const dragStart = (index) => { dragIndex.value = index }
-const drop = (index) => {
-  const items = callHandling.value.devices
-  const item = items.splice(dragIndex.value, 1)[0]
-  items.splice(index, 0, item)
-  dragIndex.value = null
-}
-
+// Who may pick up its calls, and whose it may
+const pickup = ref({ callGroup: '', pickupGroup: '' })
 
 // Fetch data on mount
 onMounted(async () => {
@@ -987,44 +784,13 @@ async function fetchExtension() {
     vm.value.enabled = ext.voicemail_enabled !== false
     extSettings.refresh()
     
-    // Load call handling settings
-    callHandling.value.strategy = ext.ring_strategy || 'simultaneous'
-    callHandling.value.noAnswerAction = ext.no_answer_action || 'voicemail'
-    callHandling.value.forwardNumber = ext.no_answer_forward_to || ''
-    callHandling.value.callGroup = ext.call_group || ''
-    callHandling.value.pickupGroup = ext.pickup_group || ''
-    
-    // Load forwarding settings
-    forwarding.value = {
-      always: ext.forward_all_enabled || false,
-      alwaysNumber: ext.forward_all_destination || '',
-    }
-    followMe.value = followMeFrom(ext)
-    
-    // Parse device order if available
-    if (ext.ring_device_order) {
-      try {
-        callHandling.value.devices = JSON.parse(ext.ring_device_order)
-      } catch (e) {
-        callHandling.value.devices = getDefaultDevices()
-      }
-    } else {
-      callHandling.value.devices = getDefaultDevices()
-    }
+    pickup.value = { callGroup: ext.call_group || '', pickupGroup: ext.pickup_group || '' }
   } catch (error) {
     toast?.error('Failed to load extension', error.message)
     router.push('/admin/extensions')
   } finally {
     isLoading.value = false
   }
-}
-
-function getDefaultDevices() {
-  return [
-    { id: 'softphone', name: 'Softphone', type: 'softphone', details: 'Web/Desktop App', enabled: true, ringTime: 20 },
-    { id: 'desk_phone', name: 'Desk Phone', type: 'desk', details: 'Assigned Device', enabled: true, ringTime: 20 },
-    { id: 'mobile', name: 'Mobile App', type: 'mobile', details: 'iOS/Android App', enabled: true, ringTime: 20 }
-  ]
 }
 
 // What the extension is doing now, and on which phones and apps
@@ -1135,61 +901,15 @@ const saveVoicemail = async () => {
   }
 }
 
-// Follow me: the extension's own phones ring first; each number joins after
-// its delay. Outside numbers default to "press 1" (models/follow_me.go).
-const followMe = ref({ enabled: false, list: [] })
-const isOutside = (n) => /^\+?\d{7,}$/.test(String(n || '').trim())
-function followMeFrom(ext) {
-  let list = Array.isArray(ext.follow_me_destinations) ? ext.follow_me_destinations : []
-  if (!list.length && ext.follow_me_destination) list = [{ number: ext.follow_me_destination, delay: 0, timeout: 30 }]
-  return {
-    enabled: !!ext.follow_me_enabled,
-    list: list.map(t => ({ number: t.number, delay: t.delay || 0, timeout: t.timeout || 30, confirm: t.confirm ?? isOutside(t.number) }))
-  }
-}
-function addFollowMe() {
-  const last = followMe.value.list[followMe.value.list.length - 1]
-  followMe.value.list.push({ number: '', delay: last ? last.delay : 0, timeout: 30, confirm: true })
-}
-
-const saveForwarding = async () => {
+const savePickup = async () => {
   try {
-    const formData = {
-      forward_all_enabled: forwarding.value.always,
-      forward_all_destination: forwarding.value.alwaysNumber,
-      follow_me_enabled: followMe.value.enabled,
-      follow_me_destinations: followMe.value.list
-        .filter(t => String(t.number || '').trim())
-        .map(t => ({ number: String(t.number).trim(), delay: t.delay || 0, timeout: t.timeout || 30, confirm: !!t.confirm })),
-    }
-
-    const res = await extensionsAPI.update(extension.value.id, formData)
-    const saved = res?.data?.data || res?.data
-    if (saved && saved.follow_me_destinations) followMe.value = followMeFrom(saved)
-    toast?.success('Forwarding and follow me saved')
-  } catch (err) {
-    console.error('Failed to save forwarding:', err)
-    toast?.error(err.response?.data?.error || 'Failed to save forwarding rules')
-  }
-}
-
-const saveCallHandling = async () => {
-  try {
-    const payload = {
-      ring_strategy: callHandling.value.strategy,
-      ring_device_order: JSON.stringify(callHandling.value.devices),
-      no_answer_action: callHandling.value.noAnswerAction,
-      no_answer_forward_to: callHandling.value.noAnswerAction === 'forward' ? callHandling.value.forwardNumber : '',
-      call_group: callHandling.value.callGroup,
-      pickup_group: callHandling.value.pickupGroup
-    }
-    const res = await extensionsAPI.update(extension.value.id, payload)
+    const res = await extensionsAPI.update(extension.value.id, { call_group: pickup.value.callGroup, pickup_group: pickup.value.pickupGroup })
     const saved = res?.data || {}
-    if (saved.call_group !== undefined) callHandling.value.callGroup = saved.call_group
-    if (saved.pickup_group !== undefined) callHandling.value.pickupGroup = saved.pickup_group
-    toast?.success('Call handling settings saved')
+    if (saved.call_group !== undefined) pickup.value.callGroup = saved.call_group
+    if (saved.pickup_group !== undefined) pickup.value.pickupGroup = saved.pickup_group
+    toast?.success('Pickup groups saved')
   } catch (error) {
-    toast?.error(error.data?.error || error.message || 'Failed to save call handling settings')
+    toast?.error(error.data?.error || error.message || "Couldn't save the pickup groups")
   }
 }
 
@@ -1543,25 +1263,6 @@ const resetGreeting = async (type) => {
 .status-row .value.muted { font-weight: 400; color: var(--text-muted); }
 
 /* Forwarding */
-.forward-option {
-  padding: 16px 0;
-  border-bottom: 1px solid var(--border-color);
-}
-.forward-option:last-child { border-bottom: none; }
-
-.forward-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-
-.forward-info {
-  display: flex;
-  flex-direction: column;
-}
-.forward-info strong { font-size: 14px; }
-
 /* Greetings */
 .greeting-box {
   border: 1px solid var(--border-color);
@@ -1585,13 +1286,6 @@ const resetGreeting = async (type) => {
 }
 
 /* Panel Header */
-.panel-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--spacing-md);
-}
-
 /* Buttons */
 .btn-primary {
   background-color: var(--primary-color);
@@ -1634,17 +1328,7 @@ const resetGreeting = async (type) => {
   cursor: pointer;
 }
 
-.btn-link {
-  background: none;
-  border: none;
-  color: var(--primary-color);
-  font-size: var(--text-xs);
-  cursor: pointer;
-  font-weight: 600;
-}
-
 .text-bad { color: var(--status-bad); }
-.font-mono { font-family: monospace; }
 .icon-xs { width: 12px; height: 12px; }
 
 /* Switch */
@@ -1684,57 +1368,6 @@ input:checked + .slider:before { transform: translateX(18px); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 
 /* Call Handling Tab */
-.ring-strategies { display: flex; gap: 16px; }
-.strategy-option {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px;
-  border: 2px solid var(--border-color);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: all 0.15s;
-}
-.strategy-option:hover { border-color: var(--primary-color); }
-.strategy-option.active { border-color: var(--primary-color); background: var(--primary-light); }
-.strategy-option input { display: none; }
-.strategy-icon { width: 40px; height: 40px; border-radius: 10px; background: var(--bg-app); display: flex; align-items: center; justify-content: center; }
-.strategy-option.active .strategy-icon { background: var(--primary-color); color: white; }
-.strategy-info { display: flex; flex-direction: column; gap: 2px; }
-.strategy-info strong { font-size: 14px; }
-.strategy-info span { font-size: 12px; color: var(--text-muted); }
-
-.device-ring-list { display: flex; flex-direction: column; gap: 8px; }
-.ring-device-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  background: white;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  transition: all 0.15s;
-}
-.ring-device-item:hover { background: var(--bg-app); }
-.ring-device-item.disabled { opacity: 0.5; }
-.ring-device-item.dragging { opacity: 0.5; background: var(--primary-light); }
-
-.drag-handle { cursor: grab; color: var(--text-muted); }
-.drag-handle:active { cursor: grabbing; }
-.device-order { width: 24px; height: 24px; background: var(--bg-app); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
-.device-icon-box { width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
-.device-icon-box.softphone { background: #dbeafe; color: #2563eb; }
-.device-icon-box.desk { background: #dcfce7; color: #16a34a; }
-.device-icon-box.mobile { background: #f3e8ff; color: #7c3aed; }
-.device-info { flex: 1; display: flex; flex-direction: column; }
-.device-name { font-weight: 600; font-size: 14px; }
-.device-details { font-size: 12px; color: var(--text-muted); }
-.ring-duration select { width: 90px; }
-
-.icon { width: 20px; height: 20px; }
-.icon-sm { width: 16px; height: 16px; }
-
 /* DID Section */
 .did-section {
   padding: 1rem;
@@ -1768,19 +1401,10 @@ input:checked + .slider:before { transform: translateX(18px); }
 .mailbox-settings .help-text { margin-bottom: 12px; }
 .did-info { display: flex; gap: 10px; align-items: baseline; }
 .cid-warning { color: var(--warning, #b45309); margin: 0; }
-.rules-order { margin: 8px 0 4px; }
 /* Follow me */
-.forward-header .switch { flex-shrink: 0; }
-.fm-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-.fm-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 96px 56px 32px; gap: 8px; align-items: center; }
-.fm-head { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
-.fm-own { font-size: 13px; color: var(--text-muted); padding: 4px 0; }
-.fm-num { display: flex; align-items: center; gap: 4px; }
-.fm-num .input-field { width: 100%; min-width: 0; }
-.fm-num span { font-size: 12px; color: var(--text-muted); }
-.fm-row input[type=checkbox] { justify-self: center; }
 .fax-line-toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
 .fax-line-toggle input { margin-top: 3px; }
 .fax-line-toggle strong { display: block; font-size: 14px; }
 .fax-line-toggle .help-text { display: block; margin-top: 2px; }
+.ch-intro { margin: 4px 0 14px; }
 </style>

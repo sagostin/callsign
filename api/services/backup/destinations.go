@@ -2,6 +2,7 @@ package backup
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -218,6 +219,25 @@ func eachDestination(t string, r map[string]interface{}, visit func(table, targe
 					changed = one(config, d[0], d[1], kind == models.IVRNodeTimeCondition) || changed
 				}
 			}
+		}
+		return changed
+	})
+}
+
+// renumberConditions moves what a call handling rule's conditions name (a time
+// condition, number list or holiday list) to the new ids. One that didn't
+// come along becomes 0, which no call matches.
+func renumberConditions(r map[string]interface{}, ids map[string]map[uint64]uint64) {
+	editJSON(r, "conditions", func(v interface{}) bool {
+		changed := false
+		for _, m := range objects(v) {
+			typ, _ := m["type"].(string)
+			table := models.SavedConditionTable(typ)
+			old, err := strconv.ParseUint(strings.TrimSpace(fmt.Sprint(m["value"])), 10, 64)
+			if table == "" || err != nil { // or a holiday list by name
+				continue
+			}
+			m["value"], changed = strconv.FormatUint(ids[table][old], 10), true
 		}
 		return changed
 	})

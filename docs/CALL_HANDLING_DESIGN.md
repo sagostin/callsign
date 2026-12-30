@@ -1,6 +1,6 @@
 # Call handling and extension profiles
 
-**Status, 2026-12-29:** step 1 is built. The screens are as before until step 2.
+**Status, 2026-12-29:** step 1 and the admin side of step 2 are built. The portal's page is next.
 
 One ordered list decides what happens to a call for an extension. A profile can hold the same list, and everything else a group of extensions shares.
 
@@ -67,7 +67,7 @@ Where a call goes stays in the tenant's [routing rules](ROUTING_RULES_DESIGN.md)
 Each is one pull request and works alone.
 
 1. **One list behind the scenes.** ✔ See below.
-2. **The Call handling tab** and the portal's page, with "Try a call", and the new conditions (time condition, number list, number called). The Forwarding tab goes.
+2. **The Call handling tab** and the portal's page, with "Try a call", and the new conditions (time condition, number list, number called). The Forwarding tab goes. ✔ for admins, see below; the portal's page follows.
 3. **Profiles in sections**, with inheritance and locks. Unused profile fields go.
 4. **Calling out:** class of service and tags in profiles; the two boxes go.
 5. **The rest of the sections**, and rules from the profile page.
@@ -79,6 +79,17 @@ Each is one pull request and works alone.
 - **Forwarding, follow me and the no-answer action aren't copied.** They are rows made from their own fields on each call. A copy would have to be kept in step with the star codes, the portal, the API and the phone lamps, which all change those fields. It also means there is nothing to migrate, and going back a version loses only rules with steps.
 - `GET /api/extensions/:ext/call-handling` returns the whole list with where each row comes from.
 - **Same as before:** a test runs the old engine beside the new one on random mixes of settings, profiles, permissions, rules and ring results, and compares every command to the switch and every line of the journey. 2,000 mixes run with the tests; `CALL_MIXES=12000` tries 48,000.
+
+## Step 2, as built (admin side)
+
+- **One tab.** Extension → Call Handling shows each point of a call with the rows tried there, top to bottom. An extension's rules can be added, changed, moved, switched off and deleted in place. Rows from the profile, the tenant or built in are grey and say where they come from. Rows that only matter when the ones above can't take the call are folded away. The Forwarding tab is gone.
+- **Settings are rows too.** "Change" on a row that isn't a rule sets the extension's ring time, follow me, or what happens when it's busy, not answered or not signed in. These are the same fields the star codes change.
+- **Rules have steps.** The editor makes rules with steps only. Rules of the older kinds open as steps and are saved that way. Profiles use the same editor.
+- **New conditions:** a time condition, a number list or a holiday list by name, and the number that was called. A saved item that a rule uses can't be deleted; the message says which rule. Importing a tenant gives these conditions their new ids. Number lists hold outside numbers, so an extension's own number is never on one.
+- **Try a call** (`POST /api/extensions/:ext/call-handling/try`) says what a call would do and why each row was passed over. It uses the same list, conditions and permissions as calls; a test compares it with the engine on random mixes.
+- **Dropped:** the Ring Strategy and Device Ring Order cards. Nothing read them when a call rang. Which devices ring is now a choice in a rule's "ring" step.
+- **Fixed on the way:** switching a rule on or off erased the rest of it, and a rule created switched off was saved as on.
+- **Later:** voicemail with a chosen greeting, conditions on contacts and presence, and locks (step 3).
 
 ## Decided
 

@@ -283,6 +283,7 @@ type HandlingRow struct {
 	// Summary says what the steps do, in words.
 	Summary string `json:"summary"`
 
+	db       *gorm.DB
 	tenantID uint
 	// set joins rules without steps: once one of them applies but can't
 	// act, the others aren't tried. That is how they have always worked.
@@ -291,12 +292,32 @@ type HandlingRow struct {
 
 // Applies reports whether the row is for this call.
 func (r *HandlingRow) Applies(call RuleCall, holidays HolidayLookup) bool {
-	for _, c := range r.Conditions {
-		if !c.Matches(call, r.tenantID, holidays) {
-			return false
+	return r.unmet(call, holidays) == nil
+}
+
+// WhyNot is the first condition the call doesn't meet, in words, or "".
+func (r *HandlingRow) WhyNot(call RuleCall, holidays HolidayLookup) string {
+	if c := r.unmet(call, holidays); c != nil {
+		return c.Describe(r.db, r.tenantID)
+	}
+	return ""
+}
+
+func (r *HandlingRow) unmet(call RuleCall, holidays HolidayLookup) *CallHandlingCondition {
+	for i := range r.Conditions {
+		c := &r.Conditions[i]
+		ok := false
+		switch c.Type {
+		case CondTimeCondition, CondNumberList:
+			ok = c.matchesSaved(r.db, call, r.tenantID)
+		default:
+			ok = c.Matches(call, r.tenantID, holidays)
+		}
+		if !ok {
+			return c
 		}
 	}
-	return true
+	return nil
 }
 
 // Set names the rows that are skipped once this one can't act, or "".
@@ -322,7 +343,7 @@ func (h *CallHandling) Rows(when RuleEvent) []HandlingRow {
 	e := h.ext
 	var rows []HandlingRow
 	add := func(from, source string, steps HandlingSteps) {
-		rows = append(rows, HandlingRow{When: when, From: from, Source: source, Steps: steps, Summary: steps.Summary(), tenantID: e.TenantID})
+		rows = append(rows, HandlingRow{When: when, From: from, Source: source, Steps: steps, Summary: steps.Summary(), db: h.db, tenantID: e.TenantID})
 	}
 	rules := func(from string, list []CallHandlingRule) {
 		for i := range list {
@@ -331,7 +352,7 @@ func (h *CallHandling) Rows(when RuleEvent) []HandlingRow {
 				continue
 			}
 			row := HandlingRow{When: when, From: from, Source: SourceRule, RuleID: r.ID, Name: r.Name,
-				Conditions: r.Conditions, Steps: r.StepsOf(), Summary: RuleSummary(r), tenantID: r.TenantID}
+				Conditions: r.Conditions, Steps: r.StepsOf(), Summary: RuleSummary(r), db: h.db, tenantID: r.TenantID}
 			if r.ActionType != RuleActionSteps {
 				row.set = from
 			}

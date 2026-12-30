@@ -58,7 +58,7 @@ type CallHandlingEvents struct {
 
 // CallHandlingCondition defines a single condition to match
 type CallHandlingCondition struct {
-	Type  string `json:"type"`  // presence, caller_id, caller_name, date_range, time_of_day, day_of_week, holiday_list
+	Type  string `json:"type"`  // caller_id, caller_name, number_list, called_number, time_condition, holiday_list, time_of_day, day_of_week, date_range
 	Op    string `json:"op"`    // equals, not_equals, contains, starts_with, ends_with, regex, in, not_in, between
 	Value any    `json:"value"` // The value(s) to match against
 }

@@ -60,6 +60,7 @@ type callContext struct {
 	// For automatic recording (see recording.go).
 	userName      string // authenticated caller (directory user), if any
 	callDirection string // "inbound" for calls from an inbound number
+	inboundNumber string // the tenant\'s number they rang, if any
 	groupCaller   string // the caller's name before any ring group's prefix
 	recordSession bool   // record_session=true set by the dialplan
 	callerExt     *models.Extension
@@ -126,6 +127,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 
 		userName:      ev.Get("Variable_user_name"),
 		callDirection: ev.Get("Variable_call_direction"),
+		inboundNumber: ev.Get("Variable_inbound_number"),
 		groupCaller:   groupCallerName(ev.Get("Variable_"+groupCallerVar), ev.Get("Variable_call_direction"), ev.Get("Variable_effective_caller_id_name"), callerName),
 		recordSession: ev.Get("Variable_record_session") == "true",
 		tollAllow:     ev.Get("Variable_toll_allow"),

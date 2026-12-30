@@ -1,0 +1,192 @@
+<template>
+  <CallDialog :title="rule?.id ? 'Change this rule' : 'New rule'" :error="error" :saving="saving" @close="emit('close')" @save="save">
+    <section>
+      <h4>When</h4>
+      <div class="whens">
+        <label v-for="e in EVENTS" :key="e.key" class="ch-check"><input v-model="form.events[e.key]" type="checkbox"> {{ e.title }}</label>
+      </div>
+    </section>
+
+    <section>
+      <h4>Only if <span class="opt">leave empty for every call; all of them must be true</span></h4>
+      <ConditionRow v-for="(c, i) in form.conditions" :key="c.key" v-model="form.conditions[i]" :choices="choices" @remove="form.conditions.splice(i, 1)" />
+      <button type="button" class="ch-link" @click="form.conditions.push({ key: ++keys, type: 'caller_id', op: 'equals', value: '' })">+ Add a condition</button>
+    </section>
+
+    <section>
+      <h4>Do <span class="opt">the next step follows when nobody takes the call</span></h4>
+      <ol class="steps">
+        <li v-for="(s, i) in form.steps" :key="s.key">
+          <div class="step-head">
+            <span class="n">{{ i + 1 }}</span>
+            <select class="ch-input" :value="s.do" :aria-label="`Step ${i + 1}`" @change="setDo(s, $event.target.value)">
+              <option v-for="d in doChoices(s)" :key="d.value" :value="d.value">{{ d.label }}</option>
+            </select>
+            <button type="button" class="ch-icon" :disabled="i === 0" :aria-label="`Move step ${i + 1} up`" @click="move(i, -1)"><ArrowUp /></button>
+            <button type="button" class="ch-icon" :disabled="i === form.steps.length - 1" :aria-label="`Move step ${i + 1} down`" @click="move(i, 1)"><ArrowDown /></button>
+            <button type="button" class="ch-icon" :disabled="form.steps.length === 1" :aria-label="`Remove step ${i + 1}`" @click="form.steps.splice(i, 1)"><Trash2 /></button>
+          </div>
+          <div class="step-body">
+            <template v-if="s.do === 'ring'">
+              <div class="line">
+                <label v-for="(label, key) in DEVICES" :key="key" class="ch-check"><input v-model="s.devices" type="checkbox" :value="key"> {{ label }}</label>
+              </div>
+              <button v-if="!s.devices.length && !s.numbers.length" type="button" class="ch-link start" @click="s.numbers.push(blankNumber())">+ Ring other numbers as well</button>
+              <p class="ch-hint">Tick none to ring every phone and app. The extension's own sign-in counts as a desk phone.</p>
+            </template>
+            <template v-if="s.do === 'numbers' || (s.do === 'ring' && s.numbers.length)">
+              <NumberRows v-model="s.numbers" :in-turn="s.in_turn" />
+              <label v-if="s.do === 'numbers' && s.numbers.length > 1" class="ch-check"><input v-model="s.in_turn" type="checkbox"> Ring them one after another</label>
+            </template>
+            <SendTo v-if="s.do === 'send'" v-model="s.to" :label="`Where step ${i + 1} sends the call`" />
+            <select v-if="s.do === 'voicemail'" v-model="s.to" class="ch-input" :aria-label="`Mailbox for step ${i + 1}`">
+              <option value="">{{ profile ? "The extension's own mailbox" : "This extension's mailbox" }}</option>
+              <option v-if="s.to && !boxes.some((b) => String(b.value) === s.to)" :value="s.to">{{ s.to }}</option>
+              <option v-for="b in boxes" :key="b.value" :value="String(b.value)">{{ b.label }}</option>
+            </select>
+            <label v-if="s.do === 'refuse'" class="line">The caller hears
+              <select v-model="s.reason" class="ch-input narrow">
+                <option value="busy">busy</option><option value="declined">declined</option><option value="unavailable">unavailable</option>
+              </select>
+            </label>
+            <label v-if="['ring', 'send'].includes(s.do)" class="line">Ring for
+              <input v-model.number="s.timeout" type="number" min="5" max="300" class="ch-input secs" :placeholder="s.do === 'ring' ? 'usual' : '30'"> seconds
+            </label>
+          </div>
+        </li>
+      </ol>
+      <button v-if="form.steps.length < 10" type="button" class="ch-link" @click="form.steps.push(newStep(form.steps.length ? 'voicemail' : 'send'))">+ Then…</button>
+    </section>
+
+    <section>
+      <label class="name">Name <span class="opt">shown in call records</span>
+        <input v-model="form.name" class="ch-input" maxlength="80" :placeholder="ready ? suggested : ''">
+      </label>
+    </section>
+  </CallDialog>
+</template>
+
+<script setup>
+// Makes or changes a rule of an extension or a profile. The rule is saved
+// with steps, whatever kind it was.
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ArrowDown, ArrowUp, Trash2 } from 'lucide-vue-next'
+import CallDialog from './CallDialog.vue'
+import ConditionRow from './ConditionRow.vue'
+import NumberRows from './NumberRows.vue'
+import SendTo from './SendTo.vue'
+import { DEVICES, EVENTS, hasEvent, numberRows, numbersToSend, useCallHandlingText } from '@/services/callHandling'
+import { useDestinations } from '@/services/destinations'
+import { moduleOptionVisible } from '@/services/modules'
+import { holidaysAPI, numberListsAPI, numbersAPI, timeConditionsAPI } from '@/services/api'
+
+const props = defineProps({
+  rule: { type: Object, default: null }, // null or without an id: a new one
+  when: { type: String, default: 'any_call' },
+  profile: { type: Boolean, default: false },
+  saver: { type: Function, required: true }, // (rule) => Promise
+})
+const emit = defineEmits(['close'])
+const { findType } = useDestinations()
+const { summary } = useCallHandlingText()
+const boxes = computed(() => findType('voicemail')?.options || [])
+
+let keys = 0
+const blankNumber = () => ({ number: '', delay: 0, timeout: 30, confirm: false })
+const newStep = (kind, from = {}) => ({
+  key: ++keys, do: kind, to: from.to || '', timeout: from.timeout || '', in_turn: !!from.in_turn, reason: from.reason || 'busy',
+  devices: (from.devices || []).filter((d) => DEVICES[d]), numbers: numberRows(from.numbers),
+})
+const r = props.rule
+const form = reactive({
+  name: r?.name || '',
+  events: Object.fromEntries(EVENTS.map((e) => [e.key, r ? hasEvent(r.events, e.key) : e.key === props.when])),
+  conditions: JSON.parse(JSON.stringify(r?.conditions || [])).map((c) => ({ ...c, op: c.op || 'equals', key: ++keys })),
+  steps: r?.steps?.length ? r.steps.map((s) => newStep(s.do, s)) : [newStep(props.when === 'any_call' ? 'ring' : 'send')],
+})
+
+const DO = [
+  { value: 'ring', label: 'Ring the phones and apps' },
+  { value: 'numbers', label: 'Ring other numbers' },
+  { value: 'send', label: 'Send the call to…' },
+  { value: 'voicemail', label: 'Voicemail' },
+  { value: 'refuse', label: 'Refuse the call' },
+  { value: 'end', label: 'End the call' },
+]
+const onlyComesIn = computed(() => EVENTS.every((e) => form.events[e.key] === (e.key === 'any_call')))
+const doChoices = (s) => DO.filter((d) => d.value === s.do ||
+  (d.value === 'ring' ? onlyComesIn.value : d.value !== 'voicemail' || moduleOptionVisible('voicemail', s.do)))
+function setDo(s, kind) {
+  Object.assign(s, newStep(kind), { key: s.key })
+  if (kind === 'numbers') s.numbers = [blankNumber()]
+}
+const move = (i, by) => form.steps.splice(i + by, 0, form.steps.splice(i, 1)[0])
+
+const sending = computed(() => form.steps.map((s) => {
+  const out = { do: s.do }
+  if (['send', 'voicemail'].includes(s.do) && s.to) out.to = s.to.trim()
+  if (['ring', 'send'].includes(s.do) && s.timeout) out.timeout = s.timeout
+  if (s.do === 'ring' && s.devices.length) out.devices = s.devices
+  if (['ring', 'numbers'].includes(s.do) && s.numbers.length) out.numbers = numbersToSend(s.numbers)
+  if (s.do === 'numbers' && s.in_turn) out.in_turn = true
+  if (s.do === 'refuse') out.reason = s.reason
+  return out
+}))
+const ready = computed(() => sending.value.every((s) => s.do !== 'send' || s.to))
+const suggested = computed(() => summary(sending.value))
+
+const error = ref('')
+const saving = ref(false)
+async function save() {
+  error.value = ''
+  if (!EVENTS.some((e) => form.events[e.key])) { error.value = 'Choose when the rule applies'; return }
+  saving.value = true
+  try {
+    await props.saver({
+      name: form.name.trim() || suggested.value,
+      enabled: r?.enabled ?? true,
+      events: { ...form.events },
+      conditions: form.conditions.map(({ type, op, value }) => ({ type, op, value })),
+      action_type: 'steps',
+      steps: sending.value,
+    })
+    emit('close')
+  } catch (e) {
+    error.value = e.data?.error || e.message || "Couldn't save the rule"
+  } finally {
+    saving.value = false
+  }
+}
+
+// What conditions can name. One that doesn't load leaves its picker empty.
+const choices = reactive({ timeConditions: [], numberLists: [], holidays: [], numbers: [] })
+const listOf = (res) => (Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [])
+onMounted(() => {
+  const load = (key, api, map = (x) => x) => api.list().then((res) => { choices[key] = listOf(res).map(map) }).catch(() => {})
+  load('timeConditions', timeConditionsAPI)
+  load('numberLists', numberListsAPI)
+  load('holidays', holidaysAPI)
+  load('numbers', numbersAPI, (n) => n.destination_number)
+})
+</script>
+
+<style scoped>
+h4 { margin: 0 0 10px; font-size: 14px; }
+.opt { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--text-muted); }
+.whens { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.steps { margin: 0 0 6px; padding: 0; list-style: none; }
+.steps li { padding: 10px 0; border-top: 1px solid var(--border-color); }
+.steps li:first-child { padding-top: 0; border-top: none; }
+.step-head { display: flex; align-items: center; gap: 4px; }
+.step-head .ch-input { width: 240px; margin-right: auto; }
+.step-head .n { flex: 0 0 24px; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.step-body { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0 28px; }
+.step-body:empty { display: none; }
+.start { align-self: flex-start; }
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: 14px; }
+label.line { gap: 8px; }
+.line .narrow { width: 140px; }
+.line .secs { width: 84px; }
+.name { display: block; font-size: 14px; font-weight: 600; }
+.name .ch-input { margin-top: 6px; font-weight: 400; }
+</style>
