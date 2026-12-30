@@ -4,8 +4,8 @@
       <select class="ap-control" :value="selectValue" :aria-label="label" @change="onSelect($event.target.value)">
         <option value="">{{ emptyLabel }}</option>
         <option v-if="unknown" :value="modelValue">{{ modelValue }} (not found)</option>
-        <optgroup v-if="audio.library.length" label="Audio Library">
-          <option v-for="f in audio.library" :key="'l' + f.id" :value="f.path">{{ f.name }}</option>
+        <optgroup v-if="audio.library.length" label="Recordings">
+          <option v-for="f in audio.library" :key="'l' + f.id" :value="f.path">{{ f.name }}{{ f.shared ? ' (shared)' : '' }}</option>
         </optgroup>
         <optgroup v-if="audio.recordings.length" label="Older recordings">
           <option v-for="r in audio.recordings" :key="'r' + r.id" :value="`recording:${r.id}`">{{ r.name }}</option>
@@ -43,20 +43,21 @@
       </span>
     </template>
     <span v-if="!audio.library.length && !audio.loading" class="ap-hint">
-      Upload greetings in the <router-link to="/admin/audio-library">Audio Library</router-link>.
+      Add greetings under <router-link to="/admin/audio">Audio</router-link>.
     </span>
   </div>
 </template>
 
 <script setup>
-// Pick something an IVR can play: an Audio Library file (stored as the
+// Pick something an IVR can play: a recording of the Audio page (stored as the
 // absolute path FreeSWITCH plays, /usr/share/freeswitch/sounds/tenants/<id>/
-// media/<type>/<file>), one of the tenant's uploaded sounds (custom:<path>), a
+// media/recording/<file>, or sounds/shared/media/<file> for a shared one), one of the tenant's uploaded sounds (custom:<path>), a
 // stock FreeSWITCH sound (ivr/ivr-welcome.wav, played in the caller's
 // language) or a tone. The lists come from the IVR editor (inject
 // 'flowAudio'), loaded once per page.
 import { computed, inject, onBeforeUnmount, reactive, ref } from 'vue'
-import { audioLibraryAPI, recordingsAPI } from '@/services/api'
+import { audioAPI, recordingsAPI } from '@/services/api'
+import { fetchMediaBlob } from '@/services/media'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -78,7 +79,7 @@ const systemMode = ref(false)
 
 const isRecording = computed(() => props.modelValue.startsWith('recording:'))
 const libraryFile = computed(() => audio.library.find((f) => f.path === props.modelValue) || null)
-const isLibrary = computed(() => !!libraryFile.value || /^\/usr\/share\/freeswitch\/sounds\/tenants\/\d+\/media\//.test(props.modelValue))
+const isLibrary = computed(() => !!libraryFile.value || /^\/usr\/share\/freeswitch\/sounds\/(tenants\/\d+\/(media|greetings)|shared\/media)\//.test(props.modelValue))
 const isCustom = computed(() => props.modelValue.startsWith('custom:'))
 const isTone = computed(() => TONES.some((t) => t.value === props.modelValue) || /^(tone|silence)_stream:\/\//.test(props.modelValue))
 const isSystem = computed(() => systemMode.value || (!!props.modelValue && !isLibrary.value && !isRecording.value && !isCustom.value && !isTone.value))
@@ -110,7 +111,7 @@ function onSystem(v) {
   emit('update:modelValue', String(v || '').trim())
 }
 
-// Preview Audio Library files and older recordings (what the API streams
+// Preview recordings and older recordings (what the API streams
 // to tenant admins).
 const playing = ref(false)
 let player = null
@@ -120,10 +121,10 @@ const canPreview = computed(() => (libraryFile.value || isRecording.value) && !u
 async function togglePreview() {
   if (playing.value) return stopPreview()
   try {
-    const res = libraryFile.value
-      ? await audioLibraryAPI.stream(libraryFile.value.id)
-      : await recordingsAPI.stream(props.modelValue.slice('recording:'.length))
-    objectUrl = URL.createObjectURL(res.data)
+    const blob = libraryFile.value
+      ? await fetchMediaBlob(audioAPI.streamPath(libraryFile.value.id))
+      : (await recordingsAPI.stream(props.modelValue.slice('recording:'.length))).data
+    objectUrl = URL.createObjectURL(blob)
     player = new Audio(objectUrl)
     player.onended = stopPreview
     playing.value = true

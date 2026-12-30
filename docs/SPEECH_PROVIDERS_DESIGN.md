@@ -377,7 +377,7 @@ Real-time transcripts for agent assist, live captions in the operator panel, and
    >   - Text over the format's limit (2,000 to 5,000 characters) isn't sent.
    > - **Voices:** fixed lists for OpenAI and Deepgram. ElevenLabs is asked for the account's voices, its own and cloned ones included, kept for 10 minutes. The profile's own voice is always in the list, and any voice ID can be typed.
    > - **Which profiles a tenant can use:** its own that speak, when its plan allows its own (step 7), then the system's that speak, ours always and outside ones when its calls may go outside. This is checked again when the audio is made.
-   > - **Greetings** (AI Greetings and the portal's voicemail greetings) pick a provider (Built-in, or a profile, `profile_id`) and its voice.
+   > - **Greetings** (Audio → Recordings and the portal's voicemail greetings) pick a provider (Built-in, or a profile, `profile_id`) and its voice.
    >   - The old `curl` calls are gone. Before, a provider's error was saved as the "audio", and ElevenLabs MP3 was saved under a `.wav` name.
    >   - Greetings saved before profiles (`elevenlabs`, `openai`) take the tenant's first profile in that format.
    >   - Greeting text is limited to 5,000 characters.

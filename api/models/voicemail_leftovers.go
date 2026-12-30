@@ -2,6 +2,7 @@ package models
 
 import (
 	"os"
+	"strings"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -89,6 +90,12 @@ func DropGreetingFile(db *gorm.DB, path string) {
 		return
 	}
 	var saved int64
+	if rel, ok := strings.CutPrefix(path, MediaStorageRoot+"/"); ok && db.Migrator().HasTable(&MediaFile{}) {
+		db.Model(&MediaFile{}).Where("path = ?", rel).Count(&saved)
+		if saved > 0 {
+			return
+		}
+	}
 	if db.Model(&GreetingScript{}).Where("file_path = ?", path).Count(&saved).Error == nil && saved == 0 {
 		os.Remove(path)
 	}

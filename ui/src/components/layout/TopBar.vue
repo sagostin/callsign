@@ -446,7 +446,7 @@ const quickAddItems = computed(() => {
     { label: 'Ring group', route: '/admin/ring-groups/new', icon: BellIcon },
     { label: 'Queue', route: '/admin/queues/new', icon: UsersIcon },
     { label: 'IVR menu', route: '/admin/ivr/menus/new', icon: MenuIcon },
-    { label: 'Recording', route: '/admin/audio-library/new', icon: MicIcon },
+    { label: 'Recording', route: '/admin/audio?add=1', icon: MicIcon },
   ]
 })
 

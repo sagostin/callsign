@@ -82,7 +82,7 @@ The Call Flows page (`/admin/call-flows`) draws `GET /api/call-map`: every numbe
 
 **IVR & Scheduling**: IVR Menu Builder, Time Conditions, Holiday Lists
 
-**Media**: Audio Library, Music on Hold, Call Recordings
+**Media**: Audio (recordings, music on hold, system prompts), Call Recordings
 
 **Voicemail & Fax**: Voicemail Box Manager, Fax Server (boxes, endpoints, jobs)
 
@@ -113,7 +113,7 @@ Layout: `LayoutShell.vue` — Same shell as admin but with system-level navigati
 | `/system/acls` | `ACLProfiles.vue` | Access control lists |
 | `/system/numbers[/new\|:id]` | `SystemNumbers.vue`, `SystemNumberForm.vue` | Every number on the server, and which tenant has it |
 | `/system/routing` | `SystemRoutes.vue` | Carrier, emergency and global inbound routes, and number lists |
-| `/system/sounds` | `SystemSounds.vue` | System sounds, music, phrases |
+| `/system/audio` | `admin/Audio.vue` | Recordings, music on hold and prompts for every tenant. The tenant page `/admin/audio` is the same component |
 | `/system/firmware` | `FirmwareUpdates.vue` | Firmware management |
 | `/system/provisioning-templates` | `ProvisioningTemplates.vue` | Device provisioning templates |
 | `/system/messaging` | `MessagingProviders.vue` | SMS/MMS provider management |
@@ -191,14 +191,13 @@ The file exports 30+ named API modules. Each module is an object with methods li
 | `numbersAPI` | `/numbers` | DIDs/numbers |
 | `routingAPI` | `/routing` | Call blocks |
 | `dialPlansAPI` | `/dial-plans` | Dial plans |
-| `audioLibraryAPI` | `/audio-library` | Audio files |
-| `mohAPI` | `/music-on-hold` | Music on hold |
+| `audioAPI`, `sharedAudioAPI` | `/audio-library`, `/media`, and the same under `/system` | Recordings, hold music and prompts: a tenant's, and the shared ones |
 | `recordingsAPI` | `/recordings` | Recordings + transcription |
 | `provisioningAPI` | `/provisioning-templates` | Provisioning templates |
 | `tenantSettingsAPI` | `/tenant` | Tenant settings (all sub-resources) |
 | `systemAPI` | `/system` | All system admin operations |
 | `usersAPI` | `/users` | Tenant user management |
-| `tenantMediaAPI` | `/media` | Tenant sound/music overrides |
+| `tenantMediaAPI` | `/media` | What sound and music pickers offer |
 | `userPortalAPI` | `/user` | User-scoped portal data |
 | `extensionPortalAPI` | `/extension/portal` | Extension-scoped portal data |
 | `reportsAPI` | `/reports` | Reports & analytics |

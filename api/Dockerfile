@@ -26,9 +26,10 @@ FROM alpine:3.22
 # nftables/ipset/iptables: the IP sentry programs the host firewall
 # (needs cap_add: NET_ADMIN and SENTRY_BACKEND=nft or ipset)
 # ghostscript (+ fonts): renders documents into faxes and their previews
+# ffmpeg: turns uploaded music, recordings and prompts into what calls play
 # postgresql17-client: pg_dump for system backups (dumps older servers too)
 RUN apk add --no-cache ca-certificates tzdata wget nftables ipset iptables ip6tables \
-    ghostscript ghostscript-fonts postgresql17-client
+    ghostscript ghostscript-fonts ffmpeg postgresql17-client
 
 WORKDIR /app
 

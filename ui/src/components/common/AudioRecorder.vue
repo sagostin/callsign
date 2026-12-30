@@ -1,23 +1,25 @@
 <template>
   <div class="audio-recorder">
     <div class="recorder-controls">
-      <button 
+      <button
+        type="button"
         class="record-btn" 
         :class="{ recording: isRecording }"
         @click="toggleRecording"
         :disabled="isPlaying"
       >
         <div class="record-icon"></div>
-        <span>{{ isRecording ? formatTime(recordingTime) : (audioBlob ? 'Rerecord' : 'Record') }}</span>
+        <span>{{ isRecording ? formatTime(recordingTime) : (audioBlob ? 'Record again' : 'Record') }}</span>
       </button>
 
       <button 
-        v-if="audioBlob && !isRecording" 
+        v-if="audioBlob && !isRecording"
+        type="button"
         class="play-btn"
         @click="togglePlayback"
       >
         <span v-if="isPlaying">Stop</span>
-        <span v-else>Play Review</span>
+        <span v-else>Play it</span>
       </button>
       
       <span v-if="audioBlob && !isRecording" class="duration">{{ formatTime(duration) }}</span>
@@ -25,7 +27,7 @@
     
     <div v-if="error" class="error-msg">{{ error }}</div>
     
-    <canvas ref="visualizer" class="visualizer" width="300" height="40"></canvas>
+    <canvas v-show="isRecording" ref="visualizer" class="visualizer" width="300" height="40"></canvas>
   </div>
 </template>
 
@@ -71,16 +73,14 @@ const startRecording = async () => {
         mediaRecorder.ondataavailable = (e) => chunks.push(e.data)
         
         mediaRecorder.onstop = () => {
-            const blob = new Blob(chunks, { type: 'audio/wav' }) // Chrome records as webm usually, but we label as wav for simplicity or conversion needs?
-            // Actually, we should probably output what the browser gives and let backend handle or user know.
-            // Using 'audio/webm' or 'audio/ogg' depending on browser. 
-            // Ideally we'd use a library for wav encoding if strictly needed, but let's try raw blob.
+            // What the browser records in (webm, ogg, mp4). The server converts it.
+            const blob = new Blob(chunks, { type: mediaRecorder.mimeType })
+            duration.value = recordingTime.value
             audioBlob.value = blob
             audioUrl = URL.createObjectURL(blob)
             audio = new Audio(audioUrl)
             
             audio.onended = () => { isPlaying.value = false }
-            audio.loadedmetadata = () => { duration.value = audio.duration }
             
             emit('record-complete', blob)
             

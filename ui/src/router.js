@@ -9,6 +9,9 @@ import AdminLogin from './views/auth/AdminLogin.vue'
 import { getTenantId, setTenant, tenantFromPath, isTenantAdminPath, scopedAdminPath } from './services/tenantContext'
 import { loadModules } from './services/modules'
 
+// Old addresses of what is now a tab of the Audio page
+const audioTab = (tab, more = {}) => (to) => ({ path: to.path.replace(/\/(audio-library|ai-greetings|music-on-hold)(\/.*)?$/, '/audio'), query: { tab, ...more } })
+
 // An old tenant address of a page that is the provider's: system admins go
 // to the System page, others to a page of the tenant's.
 const providerPage = (systemPath, tenantPage) => (to) => {
@@ -137,19 +140,16 @@ const routes = [
       { path: 'ring-groups/new', component: () => import('./views/admin/RingGroupForm.vue'), name: 'RingGroupFormNew' },
       { path: 'ring-groups/:id', component: () => import('./views/admin/RingGroupForm.vue'), name: 'RingGroupFormEdit' },
 
-      { path: 'music-on-hold', component: () => import('./views/admin/MusicOnHold.vue'), name: 'MusicOnHold' },
-      { path: 'music-on-hold/new', component: () => import('./views/admin/StreamForm.vue'), name: 'StreamFormNew' },
-      { path: 'music-on-hold/:id', component: () => import('./views/admin/StreamForm.vue'), name: 'StreamFormEdit' },
-
       { path: 'queues/wallboard', component: () => import('./views/admin/QueueWallboard.vue'), name: 'QueueWallboard' },
 
       { path: 'operator-panel', component: () => import('./views/admin/OperatorPanel.vue'), name: 'OperatorPanel' },
 
       { path: 'call-recordings', component: () => import('./views/admin/CallRecordings.vue'), name: 'CallRecordings' },
-      { path: 'audio-library', component: () => import('./views/admin/Recordings.vue'), name: 'AudioLibrary' },
-      { path: 'audio-library/new', component: () => import('./views/admin/RecordingForm.vue'), name: 'RecordingFormNew' },
-
-      { path: 'ai-greetings', component: () => import('./views/admin/AIGreetings.vue'), name: 'AIGreetings' },
+      { path: 'audio', component: () => import('./views/admin/Audio.vue'), name: 'Audio' },
+      { path: 'audio-library', redirect: audioTab('recordings') },
+      { path: 'audio-library/new', redirect: audioTab('recordings', { add: 1 }) },
+      { path: 'ai-greetings', redirect: audioTab('recordings') },
+      { path: 'music-on-hold/:rest(.*)*', redirect: audioTab('music') },
 
       { path: 'fax', component: () => import('./views/admin/FaxServer.vue'), name: 'FaxServer' },
       { path: 'fax/new', component: () => import('./views/admin/FaxBoxForm.vue'), name: 'FaxBoxFormNew' },
@@ -204,10 +204,11 @@ const routes = [
 
       { path: 'provisioning-templates', component: () => import('./views/system/ProvisioningTemplates.vue'), name: 'ProvisioningTemplates' },
       { path: 'firmware', component: () => import('./views/system/FirmwareUpdates.vue'), name: 'FirmwareUpdates' },
-      { path: 'sounds', component: () => import('./views/system/SystemSounds.vue'), name: 'SystemSounds' },
-      { path: 'media', redirect: '/system/sounds' }, // legacy redirect
-      { path: 'moh', redirect: '/system/sounds' },    // legacy redirect
-      { path: 'phrases', redirect: '/system/sounds' },// legacy redirect
+      { path: 'audio', component: () => import('./views/admin/Audio.vue'), props: { system: true }, name: 'SystemAudio' },
+      { path: 'sounds', redirect: '/system/audio?tab=prompts' },
+      { path: 'media', redirect: '/system/audio' },
+      { path: 'moh', redirect: '/system/audio?tab=music' },
+      { path: 'phrases', redirect: '/system/audio?tab=prompts' },
 
       { path: 'infrastructure', component: () => import('./views/system/Infrastructure.vue'), name: 'Infrastructure' },
       { path: 'numbers', component: () => import('./views/system/SystemNumbers.vue'), name: 'SystemNumbers' },
@@ -225,9 +226,6 @@ const routes = [
       { path: 'global-dial-plans', component: () => import('./views/admin/GlobalDialPlans.vue'), name: 'GlobalDialPlans' },
       { path: 'dial-plans', redirect: '/system/routing' }, // legacy redirect
       // Temporarily disabled phrases routes
-      // { path: 'phrases', component: () => import('./views/system/Phrases.vue'), name: 'SystemPhrases' },
-      // { path: 'phrases/new', component: () => import('./views/admin/PhraseForm.vue'), name: 'SystemPhraseFormNew' },
-      // { path: 'phrases/:id', component: () => import('./views/admin/PhraseForm.vue'), name: 'SystemPhraseFormEdit' },
       { path: 'logs', component: () => import('./views/system/SystemLogs.vue'), name: 'SystemLogs' },
       { path: 'messaging', component: () => import('./views/system/MessagingProviders.vue'), name: 'MessagingProviders' },
       { path: 'ai', component: () => import('./views/system/AIProviders.vue'), name: 'AIProviders' },

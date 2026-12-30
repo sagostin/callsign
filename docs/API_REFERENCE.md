@@ -200,15 +200,26 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | CRUD | `/api/call-flows[/:id]` | Call flow management |
 | POST | `/api/call-flows/:id/toggle` | Toggle call flow state |
 
-### Audio Library, Music on Hold, Tenant Media
+### Audio: recordings, music on hold, system prompts
+
+A tenant's own. The same paths under `/api/system` (system admin) are for what every tenant shares. Uploads are multipart with `file`, in any common audio format up to 25 MB, and are converted.
 
 | Method | Path | Description |
 |---|---|---|
-| CRUD | `/api/audio-library[/:id]` | Audio file library |
-| GET | `/api/audio-library/:id/stream` | Stream audio file |
-| CRUD | `/api/music-on-hold[/:id]` | Music on hold streams |
-| GET/POST/DELETE | `/api/media/sounds` | Tenant sound overrides |
-| GET/POST/DELETE | `/api/media/music` | Tenant music overrides |
+| GET/POST/PUT/DELETE | `/api/audio-library[/:id]` | Recordings. The list includes shared ones (`shared: true`), which a tenant can't change. One that is played somewhere can't be deleted (409 says where) |
+| POST | `/api/audio-library/speak` | A recording a voice reads from `text`. Ready when `status` is empty; `PUT /:id` with other text makes it again in the same place |
+| PUT | `/api/audio-library/:id/file` | Other audio in the same recording |
+| GET | `/api/audio-library/:id/stream` | Play it |
+| GET | `/api/audio-library/voices` | Voices for `speak` |
+| GET/POST | `/api/media/playlists` | Hold music playlists with their tracks, and what callers hear by default |
+| PUT | `/api/media/playlists/default` | What callers on hold hear: `{"value": "local_stream://…"}`, or null for what's above |
+| PUT/DELETE | `/api/media/playlists/:key` | Rename or delete a playlist |
+| POST/DELETE | `/api/media/playlists/:key/tracks` | Add a track, or delete one (`?name=`) |
+| GET | `/api/media/playlists/:key/tracks/stream` | Play a track (`?name=`, and `shared=1` for a shared playlist) |
+| GET/POST/DELETE | `/api/media/prompts` | Built-in prompts of a voice (`pack`), replace one (`path`, `file`), restore the original (`?path=`) |
+| GET | `/api/media/prompts/stream` | Play a prompt (`?pack=&path=`) |
+| GET | `/api/media/sounds`, `/api/media/music/streams` | What sound and music pickers offer (tenant only) |
+| DELETE | `/api/media/sounds` | Delete a tenant's sound from outside the Audio page |
 
 ### CDR, Audit, Reports
 
@@ -343,8 +354,7 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | PUT | `/api/system/dialplans/order` | Put them in order: `{"ids":[3,1,2]}`, all of them |
 | CRUD | `/api/system/acls[/:id]` | Access control lists |
 | CRUD | `/api/system/acls/:id/nodes[/:nodeId]` | ACL nodes/entries |
-| GET/POST | `/api/system/media/sounds` | System sound management |
-| GET/POST | `/api/system/media/music` | System music management |
+| | `/api/system/audio-library`, `/api/system/media/…` | Shared recordings, hold music and prompts: see Audio above |
 | CRUD | `/api/system/device-templates[/:id]` | System device templates |
 | CRUD | `/api/system/device-manufacturers[/:id]` | Device manufacturers |
 | CRUD | `/api/system/firmware[/:id]` | Phone firmware versions; `GET /:id` also lists the phones each is for |

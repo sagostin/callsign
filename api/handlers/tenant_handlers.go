@@ -3196,45 +3196,6 @@ func (h *Handler) DeleteAudioFile(c *fiber.Ctx) error {
 }
 
 // =====================
-// Music on Hold
-// =====================
-
-func (h *Handler) ListMOHStreams(c *fiber.Ctx) error {
-	claims := middleware.GetClaims(c)
-	if claims == nil {
-		h.logWarn("API", "ListMOHStreams: Not authenticated", h.reqFields(c, nil))
-		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
-	}
-
-	var streams []models.Recording
-	if err := h.DB.Where("tenant_id = ? AND category = ?", middleware.GetTenantID(c), "moh").Find(&streams).Error; err != nil {
-		h.logError("API", "ListMOHStreams: Failed to fetch MOH streams", h.reqFields(c, nil))
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch MOH streams"})
-	}
-
-	return c.JSON(fiber.Map{"data": streams})
-}
-
-func (h *Handler) CreateMOHStream(c *fiber.Ctx) error {
-	return c.Status(http.StatusCreated).JSON(fiber.Map{"message": "MOH stream created"})
-}
-
-func (h *Handler) GetMOHStream(c *fiber.Ctx) error {
-	id := c.Params("id")
-	return c.JSON(fiber.Map{"data": map[string]interface{}{"id": id}})
-}
-
-func (h *Handler) UpdateMOHStream(c *fiber.Ctx) error {
-	id := c.Params("id")
-	return c.JSON(fiber.Map{"message": "MOH stream updated", "id": id})
-}
-
-func (h *Handler) DeleteMOHStream(c *fiber.Ctx) error {
-	id := c.Params("id")
-	return c.JSON(fiber.Map{"message": "MOH stream deleted", "id": id})
-}
-
-// =====================
 // Extension Profiles
 // =====================
 

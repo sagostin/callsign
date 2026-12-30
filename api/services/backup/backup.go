@@ -38,6 +38,8 @@ type Root struct {
 	Name       string `json:"name"`
 	Path       string `json:"path"`
 	Recordings bool   `json:"-"` // left out when recordings are switched off
+	// Skip leaves out files, by their path in the folder.
+	Skip func(rel string) bool `json:"-"`
 }
 
 // DefaultRoots are the folders CallSign writes to. Stock sound packs and
@@ -50,7 +52,27 @@ func DefaultRoots() []Root {
 		{Name: "tenant-audio", Path: models.MediaStorageRoot + "/tenants"},
 		{Name: "greetings", Path: models.MediaStorageRoot + "/greetings"},
 		{Name: "tenant-music", Path: models.MediaStorageRoot + "/music/tenants"},
+		{Name: "shared-audio", Path: models.MediaStorageRoot + "/" + models.SharedMediaDir},
+		{Name: "server-music", Path: models.MusicRoot, Skip: stockMusic},
+		{Name: "replaced-prompts", Path: models.ReplacedPromptsRoot()},
 	}
+}
+
+// stockMusicNames start the names of the music that comes with FreeSWITCH.
+var stockMusicNames = []string{"danza-espanola-op-37", "partita-no-3-in-e-major", "ponce-preludio-in-e-major", "suite-espanola-op-47"}
+
+// stockMusic says which of the server's music isn't taken: what comes with
+// FreeSWITCH, and tenants' (that's tenant-music).
+func stockMusic(rel string) bool {
+	if strings.HasPrefix(rel, "tenants/") {
+		return true
+	}
+	for _, n := range stockMusicNames {
+		if strings.HasPrefix(filepath.Base(rel), n) {
+			return true
+		}
+	}
+	return false
 }
 
 // Manifest describes an archive; it's the last entry, manifest.json.
@@ -290,6 +312,9 @@ func (s *Service) write(b *models.Backup) (err error) {
 				return nil
 			}
 			rel, _ := filepath.Rel(r.Path, p)
+			if r.Skip != nil && r.Skip(filepath.ToSlash(rel)) {
+				return nil
+			}
 			if err := addFile(tw, &man, "files/"+r.Name+"/"+filepath.ToSlash(rel), p); err != nil {
 				if errors.Is(err, fs.ErrNotExist) {
 					return nil // removed while we walked

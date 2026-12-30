@@ -5,10 +5,10 @@
 //   folds:  the group can be folded away; `open` starts it unfolded
 import {
   Activity, AlarmClock, Archive, AudioLines, BarChart3, BookKey, Building, Cable, ClipboardList, Clock, Container, Download,
-  FileCode, GalleryVerticalEnd, Gauge, GitMerge, Globe, Hash, IdCard, Layers, LayoutDashboard, ListOrdered, MapPin, Megaphone,
-  Menu, MessageCircle, MessageSquare, Mic, MonitorSmartphone, Music, Network, Phone, PhoneCall, PhoneForwarded, PhoneIncoming,
-  PlayCircle, Printer, Search, Server, Settings, Shield, ShieldBan, SlidersHorizontal, Smartphone, Sparkles, Split, Terminal, Users,
-  Video, Voicemail, Volume2, Zap,
+  FileCode, GalleryVerticalEnd, Gauge, GitMerge, Globe, Hash, IdCard, Layers, LayoutDashboard, ListOrdered, MapPin,
+  Megaphone, Menu, MessageCircle, MessageSquare, MonitorSmartphone, Network, Phone, PhoneCall, PhoneForwarded,
+  PhoneIncoming, PlayCircle, Printer, Search, Server, Settings, Shield, ShieldBan, SlidersHorizontal, Smartphone, Split,
+  Terminal, Users, Video, Voicemail, Volume2, Zap,
 } from 'lucide-vue-next'
 
 export const TENANT_MENU = [
@@ -65,9 +65,7 @@ export const TENANT_MENU = [
   ] },
   { title: 'Media & Recordings', folds: true, items: [
     { label: 'Call Recordings', to: '/admin/call-recordings', icon: PlayCircle, module: 'recording' },
-    { label: 'Audio Library', to: '/admin/audio-library', icon: Mic, also: 'prompts announcements' },
-    { label: 'Music on Hold', to: '/admin/music-on-hold', icon: Music, also: 'moh streams' },
-    { label: 'AI Greetings', to: '/admin/ai-greetings', icon: Sparkles },
+    { label: 'Audio', to: '/admin/audio', icon: Volume2, also: 'recordings audio library music on hold moh streams prompts sounds announcements ai greetings' },
   ] },
   { title: 'Settings', folds: true, items: [
     { label: 'Tenant Settings', to: '/admin/settings', icon: Settings },
@@ -87,7 +85,7 @@ export const SYSTEM_MENU = [
     { label: 'Numbers', to: '/system/numbers', icon: PhoneIncoming, also: 'dids phone numbers' },
   ] },
   { title: 'Media', items: [
-    { label: 'Sounds', to: '/system/sounds', icon: Volume2 },
+    { label: 'Audio', to: '/system/audio', icon: Volume2, also: 'sounds recordings music on hold moh prompts phrases media' },
   ] },
   { title: 'Devices', items: [
     { label: 'Device Templates', to: '/system/provisioning-templates', icon: FileCode },

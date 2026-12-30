@@ -34,6 +34,8 @@ For each prompt, the first that exists:
 
 So a pack with gaps still works, and a tenant can replace a single prompt.
 
+Both admins do that under **Audio → System prompts**. A tenant's replacement goes in its own folder. The system admin's goes into the pack, for everyone: the pack's own file is kept in `replaced/original` and a copy of the new one in `replaced/new`, which is put back at startup if the pack is installed again.
+
 ## Numbers and dates
 
 Numbers need the language's grammar, which comes from a FreeSWITCH module, `mod_say_<language>`, and an entry for the language in FreeSWITCH's `languages` section. The image has every module and adds the entries when it starts. A FreeSWITCH installed another way may have only some; an entry can be as short as `<language name="nl" say-module="nl"><phrases><macros/></phrases></language>`.
