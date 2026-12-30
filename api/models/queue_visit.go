@@ -37,6 +37,7 @@ const (
 	VisitTimeout   = "timeout"   // waited the queue's maximum time
 	VisitNoAgents  = "no_agents" // nobody was signed in
 	VisitLeft      = "left"      // pressed a key to leave
+	VisitMoved     = "moved"     // sent on or parked from the operator panel
 )
 
 // QueueVisitEnd is what FreeSWITCH says of a caller's time in a queue
@@ -104,6 +105,22 @@ func FinishQueueVisit(db *gorm.DB, id uint, e QueueVisitEnd) {
 	}
 	if err := db.Model(&QueueVisit{}).Where("id = ? AND outcome = ''", id).Updates(set).Error; err != nil {
 		log.WithError(err).WithField("visit", id).Warn("Queue visit's end not saved")
+	}
+}
+
+// MoveQueueCaller records that a caller waiting in a queue is being sent on
+// from the operator panel, before the queue module sees them leave and takes
+// it that they hung up. undo is for when they couldn't be moved.
+func MoveQueueCaller(db *gorm.DB, tenantID uint, callUUID string) (undo func()) {
+	var v QueueVisit
+	if db.Where("tenant_id = ? AND call_uuid = ? AND outcome = ''", tenantID, callUUID).
+		Order("id DESC").Limit(1).Find(&v).RowsAffected == 0 {
+		return func() {}
+	}
+	db.Model(&QueueVisit{}).Where("id = ? AND outcome = ''", v.ID).
+		Updates(map[string]interface{}{"outcome": VisitMoved, "wait_sec": max(int(time.Since(v.JoinedAt).Seconds()), 0)})
+	return func() {
+		db.Model(&QueueVisit{}).Where("id = ? AND outcome = ?", v.ID, VisitMoved).Updates(map[string]interface{}{"outcome": "", "wait_sec": 0})
 	}
 }
 

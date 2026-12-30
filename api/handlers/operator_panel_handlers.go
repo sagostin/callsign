@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -45,6 +46,24 @@ type panelCall struct {
 	Direction    string `json:"direction"` // inbound, outbound, internal
 	State        string `json:"state"`     // ringing, active, onhold
 	Seconds      int64  `json:"seconds"`   // since it started
+	// Parties are the people on it, the one it began with first. Moving,
+	// parking, recording and listening in go by a party's leg.
+	Parties []panelParty `json:"parties"`
+	// Recording is the leg a recording someone asked for belongs to.
+	Recording string `json:"recording,omitempty"`
+	// ParkedSlot is the parking slot it waits in, PickupCode what to dial.
+	ParkedSlot int    `json:"parked_slot,omitempty"`
+	PickupCode string `json:"pickup_code,omitempty"`
+	// ListeningTo is whose call this is someone listening in on.
+	ListeningTo string `json:"listening_to,omitempty"`
+}
+
+type panelParty struct {
+	UUID      string `json:"uuid"`
+	Name      string `json:"name,omitempty"`
+	Number    string `json:"number"`
+	Extension string `json:"extension,omitempty"` // "" for someone outside
+	Up        bool   `json:"up"`                  // answered
 }
 
 // GetOperatorPanelData returns the tenant's extensions, with who is signed
@@ -113,7 +132,51 @@ func (h *Handler) panelNow(tenantID uint) (exts []panelExtension, calls []panelC
 		}
 	}
 	exts, calls = operatorPanel(extensions, users, regs, legs, domain, time.Now(), live)
+	h.recordedAndParked(tenantID, calls)
 	return exts, calls, live, nil
+}
+
+// recordedAndParked marks the calls being recorded on demand and those
+// waiting in a parking slot.
+func (h *Handler) recordedAndParked(tenantID uint, calls []panelCall) {
+	at := map[string]int{}
+	var ids []string
+	for i, c := range calls {
+		for _, p := range c.Parties {
+			at[p.UUID] = i
+			ids = append(ids, p.UUID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	var recorded []string
+	h.DB.Model(&models.CallRecording{}).Where("tenant_id = ? AND in_progress = ? AND leg_uuid IN ?", tenantID, true, ids).Pluck("leg_uuid", &recorded)
+	for _, id := range recorded {
+		calls[at[id]].Recording = id
+	}
+	var slots []models.ParkSlot
+	h.DB.Where("tenant_id = ? AND is_occupied = ? AND self_parked = ? AND call_uuid IN ?", tenantID, true, false, ids).Find(&slots)
+	for _, s := range slots {
+		c := &calls[at[s.CallUUID]]
+		c.ParkedSlot, c.PickupCode = s.SlotNumber, h.pickupCode(tenantID, &s)
+	}
+}
+
+// pickupCode is what to dial for a parked call, "" when the tenant has no
+// code for it.
+func (h *Handler) pickupCode(tenantID uint, s *models.ParkSlot) string {
+	codes, _ := models.ListFeatureCodes(h.DB, tenantID)
+	for _, c := range codes {
+		lot := c.Params["lot"]
+		if lot == "" {
+			lot = "default"
+		}
+		if c.Enabled && c.Function == models.FnParkRetrieve && lot == s.LotName && c.Params["slot"] == "from_digits" {
+			return fmt.Sprintf("%s%02d", c.Code, s.SlotNumber)
+		}
+	}
+	return ""
 }
 
 // registrationUsers maps the SIP users phones and apps sign in as to the
@@ -176,6 +239,8 @@ type panelLeg struct {
 	CallState   string `json:"callstate"`
 	PresenceID  string `json:"presence_id"`
 	Context     string `json:"context"`
+	App         string `json:"application"`
+	AppData     string `json:"application_data"`
 }
 
 func parsePanelLegs(raw string) ([]panelLeg, bool) {
@@ -231,6 +296,25 @@ func operatorPanel(extensions []models.Extension, users map[string][]uint, regs 
 		}
 	}
 
+	byID := map[uint]models.Extension{}
+	for _, e := range extensions {
+		byID[e.ID] = e
+	}
+	// whose is the extension a leg is, 0 for anyone else.
+	whose := func(l panelLeg) uint {
+		user, dom, _ := strings.Cut(l.PresenceID, "@")
+		if l.loopback() || !strings.EqualFold(dom, domain) {
+			return 0
+		}
+		if id, ok := byNumber[strings.ToLower(user)]; ok {
+			return id
+		}
+		if ids := users[user]; len(ids) > 0 {
+			return ids[0]
+		}
+		return 0
+	}
+
 	calls := []panelCall{}
 	type using struct {
 		state models.PresenceState
@@ -240,17 +324,41 @@ func operatorPanel(extensions []models.Extension, users map[string][]uint, regs 
 	inUse := map[uint]using{}
 	for _, group := range tenantCalls(legs, domain) {
 		call := newPanelCall(group, now)
-		calls = append(calls, call)
+		if l := group[0]; l.App == "eavesdrop" || l.App == "three_way" {
+			for _, o := range legs {
+				if o.UUID != l.AppData {
+					continue
+				}
+				if e, ok := byID[whose(o)]; ok {
+					call.ListeningTo = e.Extension
+				}
+			}
+		}
 		for _, l := range group {
-			user, dom, _ := strings.Cut(l.PresenceID, "@")
-			if l.loopback() || l.state() == "" || !strings.EqualFold(dom, domain) {
+			if l.loopback() || l.state() == "" {
 				continue
 			}
-			id, ok := byNumber[strings.ToLower(user)]
-			if !ok && len(users[user]) > 0 {
-				id, ok = users[user][0], true
+			p := panelParty{UUID: l.UUID, Name: l.CIDName, Number: l.CIDNum, Up: l.state() != "ringing"}
+			if l.Direction == "outbound" { // called: the caller ID is the caller's
+				p.Name, p.Number = "", l.Dest
 			}
-			if !ok {
+			if e, ok := byID[whose(l)]; ok {
+				p.Extension, p.Number, p.Name = e.Extension, e.Extension, e.EffectiveCallerIDName
+			}
+			call.Parties = append(call.Parties, p)
+		}
+		// A call the panel or the API placed rings its caller first, so the
+		// first leg's caller ID and number aren't who called whom.
+		if group[0].Direction == "outbound" && len(call.Parties) > 0 && call.Parties[0].UUID == group[0].UUID {
+			call.CallerName, call.CallerNumber = call.Parties[0].Name, call.Parties[0].Number
+			if len(call.Parties) > 1 {
+				call.Destination = call.Parties[1].Number
+			}
+		}
+		calls = append(calls, call)
+		for _, l := range group {
+			id := whose(l)
+			if id == 0 || l.state() == "" {
 				continue
 			}
 			// Someone on a call who is also being rung is on a call.
@@ -335,7 +443,7 @@ func tenantCalls(legs []panelLeg, domain string) [][]panelLeg {
 func newPanelCall(group []panelLeg, now time.Time) panelCall {
 	first := group[0]
 	c := panelCall{UUID: first.UUID, CallerName: first.CIDName, CallerNumber: first.CIDNum, Destination: first.InitialDest,
-		Direction: "internal", State: "ringing"}
+		Direction: "internal", State: "ringing", Parties: []panelParty{}}
 	if c.Destination == "" {
 		c.Destination = first.Dest
 	}

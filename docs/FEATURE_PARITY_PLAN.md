@@ -247,7 +247,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Gateways / SIP profiles / ACLs | Gateways, SipProfiles, ACLProfiles | ✅ | Restart reloads one gateway, and the page shows each gateway's real state (2026-12-24) |
 | Registrations / SIP status | Devices, SIP Profiles | 🟡 | System admins see live sign-ins per SIP profile; tenants see the state of each phone and extension. Still open (rechecked 2026-12-30): tenants have no list of sign-ins with address and app, and nobody can sign a phone out |
 | CDR + statistics | CDR, Reports | 🟡 | CDR posting fixed; `+`, direction and call journeys done (2026-12-22); post-dial delay and MOS are stored from each call (2026-12-24) Reports shows call volume, totals and call quality. Still open (rechecked 2026-12-30): use per extension and number is in the API but not on the page. Except for queues, days are cut in the server's time zone, not the tenant's |
-| Operator panel | OperatorPanel | 🟡 | Live calls, extensions and queues, dial, hang up and live captions. Still open (rechecked 2026-12-30): no transfer, park, record or listen-in from the panel (listening in is by feature code) |
+| Operator panel | OperatorPanel | ✅ | Live calls, extensions and queues, dial, hang up and live captions; transfer, park, record, listen in, whisper and join in (2026-12-30) |
 | Audit log | AuditLog | ✅ | Export downloads the filtered log as CSV (2026-12-24) |
 | Log viewer | SystemLogs | ✅ | Live lines from FreeSWITCH (over the event socket, so it can run elsewhere) and the API, filtered by source, level, text or call; debug lines only while someone asks. Its FreeSWITCH commands are in the audit log. The latest 5,000 lines are kept in memory, not on disk (2026-12-25) |
 | Event guard (fail2ban) | security / banned IPs | 🟡 | SIP bans use FreeSWITCH's source address, which is right. Behind a web proxy, the audit log, sessions, sign-in and provisioning limits, API keys and the request log all go by the client's own address, from a trusted proxy only (`TRUSTED_PROXIES`; empty trusts one on the same server) (2026-12-30) Still open: by default bans are only recorded, not enforced (`SENTRY_BACKEND=log-only`; `nft` or `ipset` blocks). The Security page says so |
@@ -895,8 +895,9 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - **Tested live:** 1005 called 1002; 1001 dialled each code.
    >   - Without the permission, the code was refused.
    >   - With it, FreeSWITCH ran eavesdrop (with DTMF), eavesdrop as whisper, and three-way. The monitor stayed until the call ended. Both journeys were right.
-   >   - Not checked: the audio itself, since the test phones don't analyse media.
-   > - **Not covered:** a phone-free "listen" button on the live calls page; a "beep" so the monitored people know.
+   >   - The audio was checked on 2026-12-30: `*34` was heard by the person the extension was talking to, not by the extension. Fixed. `*33` and its keys were right.
+   > - **From the operator panel (2026-12-30):** Listen in rings an extension with the same permission, then listens, whispers or joins in. Both journeys also name the admin.
+   > - **Not covered:** listening in the browser without a phone; a "beep" so the monitored people know.
    >
    > **Call records and call journeys (2026-12-22): done.**
    > - **Fixed:**

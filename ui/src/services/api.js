@@ -1304,6 +1304,13 @@ export const liveAPI = {
     stopRecording: (sipCallId) => api.post('/live/recording/stop', { sip_call_id: sipCallId }),
     getActiveCalls: () => api.get('/live/calls'),
     hangupCall: (uuid) => api.post(`/live/calls/${uuid}/hangup`),
+    // The operator panel's: uuid is the leg of the person it's about.
+    transferCall: (uuid, to, anyway) => api.post(`/live/calls/${uuid}/transfer`, { to, anyway }),
+    parkCall: (uuid) => api.post(`/live/calls/${uuid}/park`),
+    getListeners: () => api.get('/live/listeners'),
+    listenToCall: (uuid, mode, from) => api.post(`/live/calls/${uuid}/listen`, { mode, from }),
+    startCallRecording: (uuid) => api.post('/live/recording/start', { uuid }),
+    stopCallRecording: (uuid) => api.post('/live/recording/stop', { uuid }),
     originate: (fromExtension, toNumber) => api.post('/live/originate', { from_extension: fromExtension, to_number: toNumber }),
     getQueueStats: () => api.get('/live/queue-stats'),
     // Live transcription: the tenant's mode and each call's stream

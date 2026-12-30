@@ -39,7 +39,7 @@
 // an extension, voicemail) and what happened at each step, from
 // GET /cdr/:id/journey (models.CallEvent).
 import { ref, watch } from 'vue'
-import {
+import { ParkingCircle,
   PhoneCall, PhoneIncoming, CornerDownRight, ListTree, Hash, Clock, Users, User,
   BellRing, PhoneMissed, BellOff, Forward, Voicemail, ListOrdered, Asterisk, Route,
   Ban, PhoneOff, Headphones, LogIn, ListChecks, Megaphone, Disc
@@ -80,7 +80,7 @@ const icons = {
   answered: PhoneCall, no_answer: PhoneMissed, dnd: BellOff, forward: Forward,
   voicemail: Voicemail, queue: ListOrdered, feature_code: Asterisk, route: Route,
   blocked: Ban, hangup: PhoneOff, monitor: Headphones, hot_desk: LogIn, rule: ListChecks, page: Megaphone,
-  recording: Disc
+  recording: Disc, park: ParkingCircle, park_returned: ParkingCircle
 }
 const iconOf = (kind) => icons[kind] || CornerDownRight
 
