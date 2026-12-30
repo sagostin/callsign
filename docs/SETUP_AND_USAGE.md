@@ -84,7 +84,7 @@ Profiles are imported from disk on first boot and then managed via the UI at **S
 
 ![System trunks](screenshots/system-trunks.png)
 
-Trunks connect CallSign to PSTN carriers. Configure at **System → Trunks**.
+Trunks connect CallSign to PSTN carriers. Add one under **System → Trunks → + Add Trunk**.
 
 Each gateway defines:
 - **Connection**: Proxy address, transport (UDP/TCP/TLS), registration
@@ -598,7 +598,9 @@ Physical phones, softphones, and generic devices. Managed at **Admin → Devices
 
 ### Device Profiles
 
-Templates for device settings applied to multiple devices. Include early media, codec preferences, and other SIP parameters.
+A profile groups phones (**Devices → Device Profiles**). It gives them a provisioning template, unless a phone has one of its own. Time zone, language, features, volume and codecs are kept with the profile but aren't sent to phones yet; set those in the template.
+
+Saving a device or a profile through the API changes only the fields you send.
 
 ### Device Templates
 
@@ -659,7 +661,7 @@ Two-way SMS/MMS messaging. Managed at **Admin → Messaging**.
 
 Send and receive faxes via T.38. Managed at **Admin → Fax Server**.
 
-- **Fax Boxes**: Inbound fax destinations (linked to extension or DID)
+- **Fax Boxes**: receive and keep faxes, and send from the box's number. The person on the box's extension sees its faxes in their portal. A box can email received faxes to a list of addresses, and has its own number of days to keep them
 - **Fax Endpoints**: Devices/extensions that can send faxes
 - **Send Fax**: Upload document, enter destination, send
 - **Job Tracking**: View pending, completed, and failed fax jobs with retry

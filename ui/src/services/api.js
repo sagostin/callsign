@@ -970,6 +970,7 @@ export const systemAPI = {
 
     // Gateways
     listGateways: () => api.get('/system/gateways'),
+    getGateway: (id) => api.get(`/system/gateways/${id}`),
     // Carrier (outbound) routes: numbers -> gateway, with a call class
     // Numbers blocked for every tenant
     listBlocks: () => api.get('/system/call-blocks'),

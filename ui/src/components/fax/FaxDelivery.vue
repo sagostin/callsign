@@ -45,7 +45,7 @@
         </label>
       </div>
       <p v-if="notifyEmails.length && emailOnReceive" class="fd-note">
-        Received faxes are also always emailed to {{ notifyEmails.join(', ') }} (set in Settings).
+        Received faxes are also always emailed to {{ notifyEmails.join(', ') }} (set on the box's Edit page).
       </p>
     </section>
 

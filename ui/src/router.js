@@ -100,6 +100,8 @@ const routes = [
       { path: 'devices/templates/:id', component: TemplateDetail, name: 'TemplateDetail' },
       { path: 'devices/:id', component: () => import('./views/admin/DeviceForm.vue'), name: 'DeviceForm' },
       { path: 'device-profiles', component: () => import('./views/admin/DeviceProfiles.vue'), name: 'DeviceProfiles' },
+      { path: 'device-profiles/new', component: () => import('./views/admin/DeviceProfileForm.vue'), name: 'DeviceProfileNew' },
+      { path: 'device-profiles/:id', component: () => import('./views/admin/DeviceProfileForm.vue'), name: 'DeviceProfileEdit' },
       { path: 'provisioning', component: () => import('./views/admin/TenantProvisioning.vue'), name: 'TenantProvisioning' },
       { path: 'queues', component: () => import('./views/admin/Queues.vue'), name: 'Queues' },
       { path: 'queues/new', component: () => import('./views/admin/QueueForm.vue'), name: 'QueueFormNew' },
@@ -203,6 +205,8 @@ const routes = [
 
       { path: 'infrastructure', component: () => import('./views/system/Infrastructure.vue'), name: 'Infrastructure' },
       { path: 'trunks', component: () => import('./views/system/SystemGateways.vue'), name: 'SystemTrunks' },
+      { path: 'trunks/new', component: () => import('./views/system/TrunkForm.vue'), name: 'SystemTrunkNew' },
+      { path: 'trunks/:id', component: () => import('./views/system/TrunkForm.vue'), name: 'SystemTrunkEdit' },
       { path: 'gateways', redirect: '/system/trunks' }, // legacy redirect
       { path: 'sip-profiles', component: () => import('./views/system/SipProfiles.vue'), name: 'SipProfiles' },
       { path: 'acls', component: () => import('./views/system/ACLProfiles.vue'), name: 'ACLProfiles' },

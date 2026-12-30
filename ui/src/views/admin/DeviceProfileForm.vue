@@ -1,0 +1,208 @@
+<template>
+  <FormPage
+    :title="isNew ? 'New Device Profile' : 'Edit Device Profile'"
+    subtitle="Settings shared by a group of phones."
+    back-to="/admin/device-profiles" back-label="Device Profiles"
+    :loading="loading" :saving="saving" :dirty="dirty" :error="saveError" :error-count="errorCount"
+    :save-label="isNew ? 'Create Profile' : 'Save Changes'" @save="save"
+  >
+    <FormSection title="Details">
+      <FormField label="Name" for="dp-name" name="name" required :error="errors.name">
+        <input id="dp-name" v-model="form.name" type="text" class="input-field" placeholder="Sales floor phones">
+      </FormField>
+      <div class="ff" role="radiogroup" aria-label="Color">
+        <span class="ff-label">Color</span>
+        <div class="colors">
+          <label v-for="c in COLORS" :key="c.value" class="color" :style="{ background: c.value }" :title="c.name">
+            <input v-model="form.color" type="radio" name="dp-color" :value="c.value" :aria-label="c.name">
+          </label>
+        </div>
+      </div>
+      <FormField label="Template" for="dp-template" full
+        hint="The settings file phones in this profile are given, unless a phone has a template of its own.">
+        <select id="dp-template" v-model="form.template_id" class="input-field">
+          <option :value="null">The usual one for each phone's model</option>
+          <option v-for="t in templates" :key="t.id" :value="t.id">{{ t.name }}</option>
+        </select>
+      </FormField>
+    </FormSection>
+
+    <p class="not-sent">
+      The settings below are kept with the profile, but phones aren't sent them yet. To change them on the phones now, edit the
+      template.
+    </p>
+
+    <FormSection title="Time and language">
+      <FormField label="Time zone" for="dp-tz">
+        <select id="dp-tz" v-model="form.timezone" class="input-field">
+          <option value="">The phone's own</option>
+          <option v-if="form.timezone && !timezones.includes(form.timezone)" :value="form.timezone">{{ form.timezone }}</option>
+          <option v-for="tz in timezones" :key="tz" :value="tz">{{ tz }}</option>
+        </select>
+      </FormField>
+      <FormField label="Language" for="dp-lang">
+        <select id="dp-lang" v-model="form.language" class="input-field">
+          <option value="">The phone's own</option>
+          <option v-if="form.language && !LANGUAGES[form.language]" :value="form.language">{{ form.language }}</option>
+          <option v-for="(name, code) in LANGUAGES" :key="code" :value="code">{{ name }}</option>
+        </select>
+      </FormField>
+      <FormField label="Date" for="dp-date">
+        <select id="dp-date" v-model="form.date_format" class="input-field">
+          <option value="YYYY-MM-DD">2026-12-31</option>
+          <option value="DD/MM/YYYY">31/12/2026</option>
+          <option value="MM/DD/YYYY">12/31/2026</option>
+        </select>
+      </FormField>
+      <FormField label="Time" for="dp-time">
+        <select id="dp-time" v-model="form.time_format" class="input-field">
+          <option value="24h">17:30</option>
+          <option value="12h">5:30 PM</option>
+        </select>
+      </FormField>
+    </FormSection>
+
+    <FormSection title="Features">
+      <label v-for="f in FEATURES" :key="f.key" class="form-check">
+        <input v-model="form[f.key]" type="checkbox">
+        <span class="form-check-text">
+          <span class="form-check-title">{{ f.title }}</span>
+          <span class="form-check-desc">{{ f.desc }}</span>
+        </span>
+      </label>
+    </FormSection>
+
+    <FormSection title="Audio">
+      <FormField label="Volume" for="dp-volume" full>
+        <div class="volume">
+          <input id="dp-volume" v-model.number="form.default_volume" type="range" min="0" max="10">
+          <output for="dp-volume">{{ form.default_volume }}</output>
+        </div>
+      </FormField>
+      <CodecChoice v-model="form.codecs" />
+      <label v-for="f in AUDIO" :key="f.key" class="form-check">
+        <input v-model="form[f.key]" type="checkbox">
+        <span class="form-check-text">
+          <span class="form-check-title">{{ f.title }}</span>
+          <span class="form-check-desc">{{ f.desc }}</span>
+        </span>
+      </label>
+    </FormSection>
+  </FormPage>
+</template>
+
+<script setup>
+import { ref, computed, onMounted, inject } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { deviceProfilesAPI, deviceTemplatesAPI } from '@/services/api'
+import FormPage from '@/components/forms/FormPage.vue'
+import FormSection from '@/components/forms/FormSection.vue'
+import FormField from '@/components/forms/FormField.vue'
+import CodecChoice from '@/components/forms/CodecChoice.vue'
+import { useUnsavedChanges, useFormErrors } from '@/composables/useForm'
+
+const toast = inject('toast')
+const route = useRoute()
+const router = useRouter()
+const isNew = computed(() => !route.params.id)
+
+const COLORS = [
+  { value: '#6366f1', name: 'Indigo' }, { value: '#22c55e', name: 'Green' }, { value: '#f59e0b', name: 'Amber' }, { value: '#ef4444', name: 'Red' },
+  { value: '#8b5cf6', name: 'Violet' }, { value: '#06b6d4', name: 'Cyan' }, { value: '#ec4899', name: 'Pink' }, { value: '#64748b', name: 'Gray' },
+]
+const LANGUAGES = { en: 'English', es: 'Spanish', fr: 'French', de: 'German' }
+const FEATURES = [
+  { key: 'call_waiting_enabled', title: 'Call waiting', desc: 'A second call rings while someone is talking.' },
+  { key: 'blf_enabled', title: 'Busy lamps', desc: 'Keys light up while other extensions are on a call.' },
+  { key: 'directory_enabled', title: 'Directory', desc: 'The company directory on the phone.' },
+]
+const AUDIO = [
+  { key: 'vad_enabled', title: 'Voice activity detection', desc: 'Sends nothing while nobody speaks.' },
+  { key: 'echo_cancellation', title: 'Echo cancellation', desc: 'Keeps callers from hearing themselves.' },
+  { key: 'early_media', title: 'Early media (183)', desc: 'Callers hear audio before the call is answered.' },
+  { key: 'encryption_enabled', title: 'Encrypted audio (SRTP)', desc: 'The phone and the server both have to support it.' },
+  { key: 't38_enabled', title: 'T.38 fax', desc: 'For adapters with a fax machine on them.' },
+]
+const timezones = (() => {
+  try { return Intl.supportedValuesOf('timeZone') } catch { return ['UTC'] }
+})()
+
+const loading = ref(!!route.params.id)
+const saving = ref(false)
+const saveError = ref('')
+const templates = ref([])
+const form = ref({
+  name: '',
+  color: '#6366f1',
+  template_id: null,
+  timezone: '',
+  language: '',
+  date_format: 'MM/DD/YYYY',
+  time_format: '12h',
+  call_waiting_enabled: true,
+  blf_enabled: true,
+  directory_enabled: true,
+  default_volume: 7,
+  codecs: ['PCMU', 'PCMA'],
+  vad_enabled: true,
+  echo_cancellation: true,
+  early_media: false,
+  encryption_enabled: false,
+  t38_enabled: false,
+})
+
+const { dirty, markClean } = useUnsavedChanges(form)
+const { errors, count: errorCount, validate } = useFormErrors(() => ({
+  name: form.value.name.trim() ? '' : 'Give the profile a name',
+}))
+
+const save = async () => {
+  saveError.value = ''
+  if (!validate()) return
+  saving.value = true
+  const { codecs, ...data } = form.value
+  data.name = data.name.trim()
+  data.supported_codecs = codecs.join(',')
+  try {
+    if (isNew.value) await deviceProfilesAPI.create(data)
+    else await deviceProfilesAPI.update(route.params.id, data)
+    toast?.success(`Profile "${data.name}" ${isNew.value ? 'created' : 'saved'}`)
+    markClean()
+    router.push('/admin/device-profiles')
+  } catch (e) {
+    saveError.value = e.message || "Couldn't save the profile"
+  } finally {
+    saving.value = false
+  }
+}
+
+onMounted(async () => {
+  deviceTemplatesAPI.list().then((r) => { templates.value = r.data || [] }).catch(() => {})
+  if (isNew.value) return
+  try {
+    const { data: p } = await deviceProfilesAPI.get(route.params.id)
+    const next = { ...form.value }
+    for (const k of Object.keys(next)) if (p[k] !== undefined && p[k] !== null) next[k] = p[k]
+    next.time_format = String(p.time_format).startsWith('24') ? '24h' : '12h'
+    next.codecs = p.supported_codecs ? p.supported_codecs.split(',').map((c) => c.trim()).filter(Boolean) : []
+    form.value = next
+    markClean()
+    loading.value = false
+  } catch (e) {
+    toast?.error(e.message || "Couldn't load the profile")
+    router.replace('/admin/device-profiles')
+  }
+})
+</script>
+
+<style scoped>
+.colors { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
+.color { position: relative; width: 28px; height: 28px; border-radius: var(--radius-sm); cursor: pointer; }
+.color input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.color:has(input:checked) { box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--text-primary); }
+.color:has(input:focus-visible) { outline: 2px solid var(--primary-color); outline-offset: 5px; }
+.not-sent { margin: 0; font-size: var(--text-sm); color: var(--text-secondary); line-height: 1.45; }
+.volume { display: flex; align-items: center; gap: 12px; }
+.volume input { flex: 1; max-width: 320px; accent-color: var(--primary-color); }
+.volume output { font-size: var(--text-sm); color: var(--text-secondary); min-width: 2ch; }
+</style>

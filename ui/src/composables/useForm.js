@@ -69,3 +69,16 @@ export function useFormErrors(rules) {
 
   return { errors, count, isValid, validate, reset }
 }
+
+// What the server refused about one field ("another trunk has that name"),
+// shown by the field until its value changes. Use refusal('name') in the
+// rules given to useFormErrors, and refuse('name', message) after a save.
+export function useRefusals(form) {
+  const refused = ref({})
+  const refuse = (field, message) => { refused.value = { ...refused.value, [field]: { value: form.value[field], message } } }
+  const refusal = (field) => {
+    const r = refused.value[field]
+    return r && r.value === form.value[field] ? r.message : ''
+  }
+  return { refuse, refusal }
+}

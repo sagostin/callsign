@@ -83,7 +83,7 @@
               <span v-if="activeServer.notify_emails?.length"><MailIcon /> {{ activeServer.notify_emails.join(', ') }}</span>
             </div>
           </div>
-          <button class="btn-icon-sm" @click="editServer(activeServer)" title="Edit">
+          <button class="btn-icon-sm" @click="$router.push(`/admin/fax/${activeServer.id}`)" title="Edit" :aria-label="`Edit ${activeServer.name}`">
             <SettingsIcon />
           </button>
         </div>
@@ -101,9 +101,6 @@
           </button>
           <button class="tab" :class="{ active: activeTab === 'email' }" @click="activeTab = 'email'">
             <MailIcon class="tab-icon" /> Email to fax
-          </button>
-          <button class="tab" :class="{ active: activeTab === 'settings' }" @click="activeTab = 'settings'">
-            <SettingsIcon class="tab-icon" /> Settings
           </button>
         </div>
 
@@ -184,42 +181,6 @@
         <div class="tab-content" v-if="activeTab === 'email'">
           <FaxMailbox :box-id="activeServer.id" :key="activeServer.id" />
         </div>
-
-        <!-- Settings Tab -->
-        <div class="tab-content" v-if="activeTab === 'settings'">
-          <div class="settings-grid">
-            <div class="form-group">
-              <label>Fax Box Name</label>
-              <input v-model="activeServer.name" class="input-field">
-            </div>
-            <div class="form-group">
-              <label>Assigned DID</label>
-              <input v-model="activeServer.did" class="input-field">
-            </div>
-            <div class="form-group">
-              <label>Extension</label>
-              <input v-model="activeServer.ext" class="input-field">
-            </div>
-            <div class="form-group">
-              <label>Email Notification</label>
-              <input v-model="activeServer.email" class="input-field">
-            </div>
-            <div class="form-group">
-              <label>Keep faxes for (days)</label>
-              <input type="number" min="0" max="3650" v-model.number="activeServer.retention_days" class="input-field" :placeholder="tenantRetention === null ? 'Tenant default' : `Tenant default: ${tenantRetention}`">
-              <span class="field-help">Older faxes are deleted, with their documents. 0 keeps them for good; blank follows the tenant's setting.</span>
-            </div>
-            <div class="form-group">
-              <label class="checkbox-label">
-                <input type="checkbox" v-model="activeServer.emailOnReceive">
-                Email on Receive
-              </label>
-            </div>
-          </div>
-          <div class="settings-footer">
-            <button class="btn-primary" @click="handleSaveSettings">Save Settings</button>
-          </div>
-        </div>
       </div>
     </div>
     </template>
@@ -231,13 +192,14 @@
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { useRoute } from 'vue-router'
 import { 
   Plus as PlusIcon, Send as SendIcon, Printer as PrinterIcon, Phone as PhoneIcon,
   Mail as MailIcon, Settings as SettingsIcon, Inbox as InboxIcon, Eye as EyeIcon,
   Download as DownloadIcon, Trash2 as TrashIcon, RefreshCw as RefreshIcon, X as XIcon,
   Forward as ForwardIcon,
 } from 'lucide-vue-next'
-import { faxAPI, tenantSettingsAPI } from '@/services/api'
+import { faxAPI } from '@/services/api'
 import FaxViewer from '@/components/fax/FaxViewer.vue'
 import SendFaxDialog from '@/components/fax/SendFaxDialog.vue'
 import FaxPolicy from '@/components/fax/FaxPolicy.vue'
@@ -245,6 +207,7 @@ import FaxDelivery from '@/components/fax/FaxDelivery.vue'
 import FaxMailbox from '@/components/fax/FaxMailbox.vue'
 import FaxLive from '@/components/fax/FaxLive.vue'
 
+const route = useRoute()
 const activeTab = ref('inbox')
 const pageView = ref('boxes')
 const showComposeModal = ref(false)
@@ -296,23 +259,13 @@ const onViewerChanged = (job) => {
   if (row) row.read_at = job.read_at
 }
 
-// Each box's stored retention, and what a box without its own gets.
-let savedRetention = {}
-const tenantRetention = ref(null)
-const loadTenantRetention = async () => {
-  try {
-    const { data } = await tenantSettingsAPI.listSettingValues()
-    tenantRetention.value = data.find(s => s.module === 'fax' && s.key === 'retention_days')?.value ?? null
-  } catch { /* the placeholder just doesn't say */ }
-}
-
 // Data loading - atomic, predictable, fail loud
 const loadServers = async () => {
   const { data } = await faxAPI.listBoxes()
   servers.value = data
-  savedRetention = Object.fromEntries(data.map(b => [b.id, b.retention_days ?? null]))
   if (!activeServer.value && servers.value.length > 0) {
-    activeServer.value = servers.value[0]
+    // The box just added or edited, else the first
+    activeServer.value = servers.value.find(b => b.id === Number(route.query.box)) || servers.value[0]
   }
 }
 
@@ -327,26 +280,10 @@ const loadSent = async () => {
 }
 
 onMounted(async () => {
-  loadTenantRetention()
   await Promise.all([loadServers(), loadInbox(), loadSent()])
 })
 
 // Button handlers - each is a pure async operation with early exit
-const handleSaveSettings = async () => {
-  if (!activeServer.value) return
-  try {
-    const { retention_days, ...box } = activeServer.value
-    const days = retention_days === '' || retention_days === undefined ? null : retention_days
-    // Only when it changed: a locked value refuses any write.
-    if (days !== savedRetention[box.id]) box.retention_days = days
-    await faxAPI.updateBox(box.id, box)
-    savedRetention[box.id] = days
-  } catch (e) {
-    alert(e.response?.data?.error || "Couldn't save the fax box.")
-  }
-}
-
-
 const handleViewFax = (faxId) => { viewingId.value = faxId }
 
 const handleDownloadPdf = async (faxId) => {
@@ -372,8 +309,6 @@ const handleRetryFax = async (faxId) => {
   await faxAPI.resend(faxId)
   await loadSent()
 }
-
-const editServer = (server) => { /* open edit modal */ }
 </script>
 
 <style scoped>
@@ -403,7 +338,6 @@ const editServer = (server) => { /* open edit modal */ }
 .stat-card.alert { border-color: #f59e0b; background: #fffbeb; }
 .stat-link { font: inherit; cursor: pointer; }
 .stat-link:hover { border-color: var(--primary-color); }
-.field-help { display: block; font-size: 12px; color: var(--text-muted); margin-top: 4px; }
 .stat-value { font-size: 28px; font-weight: 700; color: var(--text-primary); }
 .stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
 
@@ -455,12 +389,6 @@ const editServer = (server) => { /* open edit modal */ }
 .fax-table .nowrap { white-space: nowrap; }
 .fax-table .status-cell { min-width: 120px; }
 
-.settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 600px; }
-.form-group { margin-bottom: 0; }
-.form-group label { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); margin-bottom: 6px; }
-.input-field { width: 100%; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px; box-sizing: border-box; }
-.checkbox-label { display: flex !important; align-items: center; gap: 8px; font-size: 12px !important; cursor: pointer; text-transform: none !important; }
-.settings-footer { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-color); }
 
 /* Modal */
 .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 100; display: flex; align-items: center; justify-content: center; }
@@ -469,9 +397,19 @@ const editServer = (server) => { /* open edit modal */ }
 .modal-header h3 { margin: 0; font-size: 16px; }
 .close-btn { width: 28px; height: 28px; border: none; background: #f1f5f9; border-radius: 6px; font-size: 18px; cursor: pointer; }
 .modal-body { padding: 20px; }
-.modal-body .form-group { margin-bottom: 16px; }
 .modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
 .file-upload { border: 2px dashed var(--border-color); border-radius: 8px; padding: 24px; text-align: center; }
 .file-upload input { display: none; }
 .file-label { color: var(--text-muted); cursor: pointer; font-size: 13px; }
+
+@media (max-width: 760px) {
+  .view-header { flex-wrap: wrap; gap: 12px; }
+  .stats-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .fax-layout { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .server-header { gap: 12px; }
+  .server-meta { flex-wrap: wrap; gap: 4px 16px; }
+  .btn-icon-sm { flex-shrink: 0; }
+  .tabs { overflow-x: auto; }
+  .tab { flex-shrink: 0; padding: 10px 12px; }
+}
 </style>

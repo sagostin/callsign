@@ -84,3 +84,17 @@ func jsonName(sf reflect.StructField) string {
 	}
 	return name
 }
+
+// onlyNamed keeps the columns the request body names, so a save that leaves
+// a field out doesn't reset it. cols is keyed by the fields' JSON names.
+func onlyNamed(body []byte, cols map[string]interface{}) map[string]interface{} {
+	var named map[string]json.RawMessage
+	_ = json.Unmarshal(body, &named)
+	out := map[string]interface{}{}
+	for k, v := range cols {
+		if _, ok := named[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
+}
