@@ -1,10 +1,6 @@
 <template>
-  <div class="settings-panel">
-    <div class="panel-header"><h3>Call Routing</h3></div>
-    <p class="tr-desc">
-      What this tenant's own routing rules may use. Its calls already use your carrier routes; this adds choices for its
-      admins to pick in their rules. {{ rules ? `It has ${rules} ${rules === 1 ? 'rule' : 'rules'} now. ` : '' }}Taking one away stops the rules that use it. Changes apply from the next call.
-    </p>
+  <FormSection title="Call routing"
+    :description="`What this tenant's own routing rules may use. Its calls already use your carrier routes; this adds choices for its admins to pick in their rules. ${rules ? `It has ${rules} ${rules === 1 ? 'rule' : 'rules'} now. ` : ''}Taking one away stops the rules that use it. Changes save as you make them and apply from the next call.`">
 
     <p v-if="loadError" class="tr-error" role="alert">{{ loadError }} <button type="button" class="btn-link" @click="load">Try again</button></p>
     <p v-else-if="loading" class="text-muted text-sm" role="status">Loading…</p>
@@ -42,11 +38,12 @@
       </fieldset>
       <p v-if="saveError" class="tr-error" role="alert">{{ saveError }}</p>
     </template>
-  </div>
+  </FormSection>
 </template>
 
 <script setup>
 import { ref, inject, onMounted } from 'vue'
+import FormSection from '@/components/forms/FormSection.vue'
 import { systemAPI } from '@/services/api'
 
 const props = defineProps({ tenantId: { type: [String, Number], required: true } })
@@ -110,8 +107,7 @@ const save = async () => {
 </script>
 
 <style scoped>
-.tr-desc { margin: 0 0 16px; font-size: 13px; color: var(--text-muted); max-width: 72ch; }
-fieldset { border: 1px solid var(--border-color); border-radius: 8px; padding: 12px 16px 14px; margin: 0 0 16px; }
+fieldset { border: 1px solid var(--border-color); border-radius: 8px; padding: 12px 16px 14px; margin: 0; min-width: 0; }
 legend { font-size: 14px; font-weight: 600; padding: 0 6px; }
 fieldset p { margin: 0 0 8px; max-width: 72ch; }
 .tr-check { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 14px; }

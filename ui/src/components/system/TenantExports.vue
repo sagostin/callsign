@@ -1,12 +1,6 @@
 <template>
-  <div class="settings-panel">
-    <div class="panel-header">
-      <h3>Export</h3>
-    </div>
-    <p class="te-desc">
-      One file with this tenant's setup — extensions, numbers, call routing, devices, audio and settings — for moving it to
-      another server or keeping a copy before a big change. Exports stay here for {{ keepLabel }}.
-    </p>
+  <FormSection title="Export"
+    :description="`One file with this tenant's setup (extensions, numbers, call routing, devices, audio and settings), for moving it to another server or keeping a copy before a big change. Exports stay here for ${keepLabel}.`">
 
     <form class="te-form" @submit.prevent="start">
       <label class="te-check">
@@ -60,12 +54,13 @@
         </tr>
       </tbody>
     </table>
-  </div>
+  </FormSection>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { Download as DownloadIcon, Trash2 as Trash2Icon } from 'lucide-vue-next'
+import FormSection from '@/components/forms/FormSection.vue'
 import StatusBadge from '../common/StatusBadge.vue'
 import { systemAPI } from '../../services/api'
 
@@ -156,7 +151,6 @@ onUnmounted(() => clearTimeout(timer))
 </script>
 
 <style scoped>
-.te-desc { font-size: 13px; color: var(--text-muted); margin: 0 0 20px; max-width: 72ch; line-height: 1.5; }
 .te-contents { min-width: 180px; }
 .te-sub { display: block; margin-top: 2px; }
 .te-form { display: flex; flex-direction: column; gap: 12px; max-width: 640px; }

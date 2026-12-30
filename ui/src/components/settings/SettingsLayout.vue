@@ -1,8 +1,12 @@
 <template>
   <div class="sl">
-    <header class="form-page-heading">
-      <h2 class="form-page-title">{{ title }}</h2>
-      <p v-if="subtitle" class="form-page-subtitle">{{ subtitle }}</p>
+    <header class="form-page-head">
+      <div class="form-page-heading">
+        <router-link v-if="backTo" :to="backTo" class="form-page-back">← {{ backLabel }}</router-link>
+        <h2 class="form-page-title">{{ title }}</h2>
+        <p v-if="subtitle" class="form-page-subtitle">{{ subtitle }}</p>
+      </div>
+      <div v-if="$slots.actions" class="form-page-head-actions"><slot name="actions" /></div>
     </header>
 
     <div class="sl-body">
@@ -43,6 +47,8 @@ import { useRoute, useRouter } from 'vue-router'
 const props = defineProps({
   title: { type: String, required: true },
   subtitle: { type: String, default: '' },
+  backTo: { type: String, default: '' },
+  backLabel: { type: String, default: 'Back' },
   groups: { type: Array, required: true },
 })
 const route = useRoute()
@@ -80,6 +86,7 @@ async function pick(e) {
 .sl-icon { width: 16px; height: 16px; flex-shrink: 0; }
 .sl-main { flex: 1; min-width: 0; max-width: 820px; }
 .sl-pick { display: none; }
+.form-page-back { text-decoration: none; }
 
 @media (max-width: 900px) {
   .sl-body { flex-direction: column; align-items: stretch; gap: var(--spacing-4); }

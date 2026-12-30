@@ -105,7 +105,7 @@ Layout: `LayoutShell.vue` — Same shell as admin but with system-level navigati
 | Route | View | Description |
 |---|---|---|
 | `/system` | `Admin.vue` | System dashboard (status, stats) |
-| `/system/tenants[/new\|:id]` | `Tenants.vue`, `TenantForm.vue` | Tenant management |
+| `/system/tenants[/new\|:id]` | `Tenants.vue`, `TenantSetupWizard.vue`, `TenantForm.vue` | Tenant management. A tenant's page is on `SettingsLayout.vue`, a section per `?section=` |
 | `/system/profiles` | `TenantProfiles.vue` | Tenant feature profiles |
 | `/system/trunks` | `SystemGateways.vue` | SIP trunk management |
 | `/system/trunks/new`, `/system/trunks/:id` | `TrunkForm.vue` | Add or edit a trunk |

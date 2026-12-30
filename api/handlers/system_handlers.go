@@ -60,12 +60,17 @@ func (h *Handler) CreateTenant(c *fiber.Ctx) error {
 		Description string `json:"description"`
 		Enabled     bool   `json:"enabled"`
 		ProfileID   *uint  `json:"profile_id"`
-		AdminEmail  string `json:"admin_email"`
 		Settings    string `json:"settings"`
 	}
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("TENANT", "CreateTenant: invalid request payload", h.reqFields(c, map[string]interface{}{"error": err.Error()}))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+
+	input.Name = strings.TrimSpace(input.Name)
+	input.Domain = strings.ToLower(strings.TrimSpace(input.Domain))
+	if field, msg := h.badTenant(input.Name, input.Domain, true, 0, input.ProfileID, true); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg, "field": field})
 	}
 
 	tenant := models.Tenant{
@@ -130,6 +135,26 @@ func mergeSettings(stored, sent string) (string, error) {
 	return string(out), err
 }
 
+// badTenant says what is wrong with a tenant's basics, and with which field.
+// A domain or plan it already has isn't checked again.
+func (h *Handler) badTenant(name, domain string, newDomain bool, id uint, planID *uint, newPlan bool) (field, msg string) {
+	if name == "" {
+		return "name", "Enter a name"
+	}
+	if newDomain {
+		if msg := models.TenantDomainProblem(h.DB, domain, id); msg != "" {
+			return "domain", msg
+		}
+	}
+	if newPlan && planID != nil {
+		var n int64
+		if h.DB.Model(&models.TenantProfile{}).Where("id = ?", *planID).Count(&n); n == 0 {
+			return "profile_id", "That plan doesn't exist any more"
+		}
+	}
+	return "", ""
+}
+
 func (h *Handler) UpdateTenant(c *fiber.Ctx) error {
 	id, err := strconv.Atoi(c.Params("id"))
 	if err != nil {
@@ -158,8 +183,16 @@ func (h *Handler) UpdateTenant(c *fiber.Ctx) error {
 	tenant.ID = uint(id)
 	oldDomain, oldEnabled := "", false
 	var prev models.Tenant
-	if h.DB.Select("domain", "enabled").First(&prev, id).Error == nil {
+	if h.DB.Select("domain", "enabled", "profile_id").First(&prev, id).Error == nil {
 		oldDomain, oldEnabled = prev.Domain, prev.Enabled
+	}
+	tenant.Name = strings.TrimSpace(tenant.Name)
+	if tenant.Domain != oldDomain {
+		tenant.Domain = strings.ToLower(strings.TrimSpace(tenant.Domain))
+	}
+	newPlan := tenant.ProfileID != nil && (prev.ProfileID == nil || *tenant.ProfileID != *prev.ProfileID)
+	if field, msg := h.badTenant(tenant.Name, tenant.Domain, tenant.Domain != oldDomain, tenant.ID, tenant.ProfileID, newPlan); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg, "field": field})
 	}
 	if err := h.DB.Save(&tenant).Error; err != nil {
 		h.logError("TENANT", "UpdateTenant: failed to save tenant", h.reqFields(c, map[string]interface{}{"error": err.Error(), "tenant_id": id}))
