@@ -40,7 +40,7 @@
             </template>
             <SendTo v-if="s.do === 'send'" v-model="s.to" :label="`Where step ${i + 1} sends the call`" />
             <select v-if="s.do === 'voicemail'" v-model="s.to" class="ch-input" :aria-label="`Mailbox for step ${i + 1}`">
-              <option value="">{{ profile ? "The extension's own mailbox" : "This extension's mailbox" }}</option>
+              <option value="">{{ profile ? "The extension's own mailbox" : mine ? 'Your mailbox' : "This extension's mailbox" }}</option>
               <option v-if="s.to && !boxes.some((b) => String(b.value) === s.to)" :value="s.to">{{ s.to }}</option>
               <option v-for="b in boxes" :key="b.value" :value="String(b.value)">{{ b.label }}</option>
             </select>
@@ -78,12 +78,13 @@ import SendTo from './SendTo.vue'
 import { DEVICES, EVENTS, hasEvent, numberRows, numbersToSend, useCallHandlingText } from '@/services/callHandling'
 import { useDestinations } from '@/services/destinations'
 import { moduleOptionVisible } from '@/services/modules'
-import { holidaysAPI, numberListsAPI, numbersAPI, timeConditionsAPI } from '@/services/api'
 
 const props = defineProps({
   rule: { type: Object, default: null }, // null or without an id: a new one
   when: { type: String, default: 'any_call' },
   profile: { type: Boolean, default: false },
+  mine: { type: Boolean, default: false },
+  choicesFrom: { type: Function, required: true }, // () => Promise of what conditions can name
   saver: { type: Function, required: true }, // (rule) => Promise
 })
 const emit = defineEmits(['close'])
@@ -158,16 +159,9 @@ async function save() {
   }
 }
 
-// What conditions can name. One that doesn't load leaves its picker empty.
-const choices = reactive({ timeConditions: [], numberLists: [], holidays: [], numbers: [] })
-const listOf = (res) => (Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [])
-onMounted(() => {
-  const load = (key, api, map = (x) => x) => api.list().then((res) => { choices[key] = listOf(res).map(map) }).catch(() => {})
-  load('timeConditions', timeConditionsAPI)
-  load('numberLists', numberListsAPI)
-  load('holidays', holidaysAPI)
-  load('numbers', numbersAPI, (n) => n.destination_number)
-})
+// What conditions can name. If it doesn't load, the pickers are empty.
+const choices = reactive({ time_conditions: [], number_lists: [], holiday_lists: [], numbers: [] })
+onMounted(() => props.choicesFrom().then((res) => Object.assign(choices, res.data)).catch(() => {}))
 </script>
 
 <style scoped>

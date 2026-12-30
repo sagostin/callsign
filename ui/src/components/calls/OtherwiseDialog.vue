@@ -2,12 +2,12 @@
   <CallDialog small :title="`${event.title}: what happens`" :error="error" :saving="saving" @close="emit('close')" @save="save">
     <p class="ch-hint">For calls that none of the rules above it take.</p>
     <div class="choices">
-      <label class="ch-check"><input v-model="choice" type="radio" value="follow"> The tenant's default{{ inherited ? ` (send to ${who(inherited)})` : ' (voicemail)' }}</label>
+      <label class="ch-check"><input v-model="choice" type="radio" value="follow"> The usual{{ inherited ? ` (send to ${who(inherited)})` : ' (voicemail)' }}</label>
       <label class="ch-check"><input v-model="choice" type="radio" value="voicemail"> Voicemail</label>
       <label class="ch-check"><input v-model="choice" type="radio" value="send"> Send the call to…</label>
       <div v-if="choice === 'send'" class="under">
         <SendTo v-model="to" />
-        <p class="ch-hint">Voicemail follows if nobody answers there. Outside numbers need this extension's permission to call them.</p>
+        <p class="ch-hint">Voicemail follows if nobody answers there. An outside number is only called if this extension may call it.</p>
       </div>
       <label v-if="event.key === 'no_answer'" class="ch-check"><input v-model="choice" type="radio" value="end"> End the call</label>
     </div>
@@ -24,8 +24,7 @@ import { useCallHandlingText } from '@/services/callHandling'
 
 const props = defineProps({
   event: { type: Object, required: true },
-  ext: { type: Object, required: true }, // as the API has it
-  settings: { type: Array, required: true }, // its inherited settings
+  ext: { type: Object, required: true }, // its settings, from GET call-handling
   saver: { type: Function, required: true }, // (fields) => Promise
 })
 const emit = defineEmits(['close'])
@@ -37,7 +36,7 @@ const FIELDS = {
   offline: ['forward_not_registered', 'forward_user_not_registered_enabled', 'forward_user_not_registered_destination'],
 }
 const [key, onField, destField] = FIELDS[props.event.key]
-const inherited = computed(() => props.settings.find((s) => s.key === key)?.inherited || '')
+const inherited = computed(() => props.ext.inherited[key] || '')
 
 const now = (() => {
   const e = props.ext

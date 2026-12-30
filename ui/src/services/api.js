@@ -213,6 +213,7 @@ export const extensionsAPI = {
     removeFromDevice: (id, lineId) => api.delete(`/extensions/${id}/device-lines/${lineId}`),
     // Call Handling Rules
     getCallHandling: (extId) => api.get(`/extensions/${extId}/call-handling`),
+    getCallChoices: () => api.get('/call-handling/choices'),
     tryCallHandling: (extId, call) => api.post(`/extensions/${extId}/call-handling/try`, call),
     listCallRules: (extId) => api.get(`/extensions/${extId}/call-rules`),
     createCallRule: (extId, data) => api.post(`/extensions/${extId}/call-rules`, data),
@@ -238,6 +239,7 @@ export const extensionProfilesAPI = {
     update: (id, data) => api.put(`/extension-profiles/${id}`, data),
     delete: (id) => api.delete(`/extension-profiles/${id}`),
     // Call Handling Rules
+    getCallChoices: () => api.get('/call-handling/choices'),
     listCallRules: (profileId) => api.get(`/extension-profiles/${profileId}/call-rules`),
     createCallRule: (profileId, data) => api.post(`/extension-profiles/${profileId}/call-rules`, data),
     updateCallRule: (profileId, ruleId, data) => api.put(`/extension-profiles/${profileId}/call-rules/${ruleId}`, data),
@@ -1212,12 +1214,26 @@ export const userPortalAPI = {
 // =====================
 // Extension Portal API (extension-scoped, preferred for web client / extension panel)
 // =====================
+// A portal user's own call handling, called the way the admin's is. The
+// server knows whose it is; the owner's id isn't used.
+export const portalCallHandlingAPI = {
+    getCallHandling: () => api.get('/extension/portal/call-handling'),
+    update: (_, data) => api.put('/extension/portal/call-handling', data),
+    getCallChoices: () => api.get('/extension/portal/call-handling/choices'),
+    tryCallHandling: (_, call) => api.post('/extension/portal/call-handling/try', call),
+    createCallRule: (_, data) => api.post('/extension/portal/call-rules', data),
+    updateCallRule: (_, id, data) => api.put(`/extension/portal/call-rules/${id}`, data),
+    deleteCallRule: (_, id) => api.delete(`/extension/portal/call-rules/${id}`),
+    reorderCallRules: (_, ids) => api.post('/extension/portal/call-rules/reorder', { rule_ids: ids }),
+}
+
 export const extensionPortalAPI = {
     getDevices: () => api.get('/extension/portal/devices'),
     getCallHistory: (params) => api.get('/extension/portal/call-history', { params }),
     getVoicemail: () => api.get('/extension/portal/voicemail'),
     // How many texts and voicemails are unread: { messages, voicemail }
     getUnread: () => api.get('/extension/portal/unread'),
+    getDestinations: () => api.get('/extension/portal/destinations'),
     getSettings: () => api.get('/extension/portal/settings'),
     updateSettings: (data) => api.put('/extension/portal/settings', data),
     changePassword: (current, newPass) => api.put('/extension/portal/password', { current_password: current, new_password: newPass }),

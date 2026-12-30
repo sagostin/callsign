@@ -286,13 +286,12 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Not authenticated"})
 	}
 
-	id, _ := strconv.Atoi(c.Params("ext"))
-	var ext models.Extension
-
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, middleware.GetTenantID(c)).First(&ext).Error; err != nil {
+	found := h.callHandlingExtension(c)
+	if found == nil {
 		h.logWarn("API", "UpdateExtension: Extension not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
 	}
+	ext := *found
 
 	// Use input struct to handle fields that may not be in the model's JSON tags
 	// Use pointers to distinguish between missing fields (nil) and explicit zero values

@@ -274,13 +274,12 @@
           ref="handling"
           :api="extensionsAPI"
           :owner-id="extension.id"
-          :settings="callSettings"
           @changed="extSettings.refresh()"
         />
       </div>
 
       <div class="card" v-if="extension.id">
-        <TryCall :extension-id="extension.id" :list="handling?.list" :row-title="(row) => handling?.rowTitle(row) || ''" />
+        <TryCall :api="extensionsAPI" :owner-id="extension.id" :list="handling?.list" :row-title="(row) => handling?.rowTitle(row) || ''" />
       </div>
 
       <div class="card" v-if="musicSettings.length">
@@ -542,7 +541,6 @@ const extSettings = useInheritedSettings(
   toast,
 )
 const handling = ref(null)
-const callSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling'))
 const musicSettings = computed(() => extSettings.settings.value.filter(s => s.key === 'hold_music'))
 const languageSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling' && s.key === 'language'))
 const recordSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'recording'))

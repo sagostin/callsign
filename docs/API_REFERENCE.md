@@ -39,6 +39,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | GET | `/api/extensions/:ext/status` | Get extension registration status |
 | GET | `/api/extensions/:ext/call-handling` | Everything that decides the extension's calls, as one list: at each point (`any_call`, `on_phone`, `no_answer`, `offline`, `dnd`) the rows tried in order, and where each comes from |
 | POST | `/api/extensions/:ext/call-handling/try` | What a call would do, without ringing anything: `caller`, `name`, `called`, `at` (`2026-12-29T20:00`, in the tenant's time zone; now if empty) and `goes` (`answered`, `no_answer`, `on_phone`, `offline`, `dnd`). Each row says whether it `runs`, `why` not, and the steps `tried` |
+| GET | `/api/call-handling/choices` | What a rule's conditions can name: time conditions, number lists, holiday lists and the tenant's numbers |
 | GET | `/api/extensions/:ext/call-rules` | List call handling rules |
 | POST | `/api/extensions/:ext/call-rules` | Create call handling rule. With `"action_type": "steps"`, `steps` lists what to do in order: `{"do": "ring"\|"numbers"\|"send"\|"voicemail"\|"refuse"\|"end"}` with `to`, `timeout`, `devices`, `numbers`, `in_turn`, `reason`. `conditions` are `{"type", "op", "value"}`; besides the caller, time, day and date, `type` can be `time_condition`, `number_list` or `holiday_list` (an id) or `called_number` |
 | PUT | `/api/extensions/:ext/call-rules/:ruleId` | Update call handling rule. Fields left out keep their value |
@@ -378,6 +379,11 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | GET | `/api/extension/portal/call-history` | Call history |
 | GET | `/api/extension/portal/voicemail` | Voicemail |
 | GET/PUT | `/api/extension/portal/settings` | Extension settings |
+| GET/PUT | `/api/extension/portal/call-handling` | The user's own call handling, as `/api/extensions/:ext/call-handling`. PUT saves only do not disturb, ring time, forwarding, the no-answer action and follow me |
+| POST | `/api/extension/portal/call-handling/try` | Try a call on it |
+| GET | `/api/extension/portal/call-handling/choices` | What a rule's conditions can name |
+| GET | `/api/extension/portal/destinations` | Where a rule can send a call |
+| POST/PUT/DELETE | `/api/extension/portal/call-rules[/:ruleId]` | The user's own rules, and `/reorder` |
 | PUT | `/api/extension/portal/password` | Change extension password |
 | GET/POST | `/api/extension/portal/contacts` | Contacts |
 
