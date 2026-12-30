@@ -1,7 +1,7 @@
 <template>
   <div class="view-header">
     <div class="header-content">
-      <h2>Call Detail Records</h2>
+      <h2>Call History</h2>
       <p class="text-muted text-sm">Search and analyze call history with detailed records.</p>
     </div>
     <div class="header-actions">

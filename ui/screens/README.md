@@ -19,6 +19,6 @@ Pictures, `index.html` (a gallery by menu group) and `report.json` go to `SCREEN
 | File | |
 |---|---|
 | `pages.mjs` | the pages, by menu group. Add a page here when you add it to `src/components/layout/menus.js` |
-| `audit.mjs` | what is measured: fields without a linked label, buttons without a name, text cut off, sideways scrolling, raw values, "gateway" for a trunk |
+| `audit.mjs` | what is measured: fields without a linked label, buttons without a name, text cut off, sideways scrolling, raw values, actions that run together, "gateway" for a trunk |
 | `run.mjs` | signs in, opens each page in four tabs, takes the pictures |
 | `seed.mjs` | the sample tenant |

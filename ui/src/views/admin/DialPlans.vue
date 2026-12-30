@@ -11,7 +11,8 @@
     <p v-if="loadError" class="form-error" role="alert">{{ loadError }} <button class="btn-link" @click="load">Try again</button></p>
     <p v-else-if="loading" class="text-muted text-sm" role="status">Loading…</p>
 
-    <DataTable v-else :columns="columns" :data="plans" actions>
+    <DataTable v-else :columns="columns" :data="plans" actions
+      empty="A dial plan says what happens to a number people dial, when nothing else here covers it." add="New Dial Plan" @add="router.push('/admin/dial-plans/new')">
       <template #dialplan_name="{ row }">
         <span class="name">{{ row.dialplan_name || '(no name)' }}</span>
         <span v-if="row.description" class="sub">{{ row.description }}</span>

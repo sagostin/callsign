@@ -21,6 +21,14 @@ export const audit = () => {
     if (!e.children.length && e.scrollWidth > e.clientWidth + 2 && s.overflowX === 'hidden' && s.textOverflow !== 'ellipsis' && !/INPUT|SELECT|TEXTAREA/.test(e.tagName)) add('text cut off', name(e))
     if (e.scrollWidth > e.clientWidth + 8 && /auto|scroll/.test(s.overflowX)) add('scrolls sideways', e.className || e.tagName)
   }
+  const links = [...root.querySelectorAll('button, a')].filter((e) => seen(e) && e.innerText.trim())
+  links.forEach((a, i) => {
+    const b = links[i + 1]
+    if (!b || a.parentElement !== b.parentElement) return
+    const [p, q] = [a, b].map((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect() })
+    const bare = [a, b].every((e) => { const s = getComputedStyle(e); return s.borderTopWidth === '0px' && s.backgroundColor === 'rgba(0, 0, 0, 0)' })
+    if (bare && Math.abs(p.top - q.top) < 6 && q.left - p.right < 10) add('actions run together', `${name(a)} ${name(b)}`)
+  })
   const edge = innerWidth + 1
   for (const e of root.querySelectorAll('button, input, select, h1, h2, h3, h4, p')) {
     if (seen(e) && e.getBoundingClientRect().right > edge && !e.closest('[style*=overflow], table, [class*=scroll], [class*=table], [class*=list]')) add('runs off the page', name(e))

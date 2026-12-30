@@ -287,7 +287,7 @@ A tenant's own. The same paths under `/api/system` (system admin) are for what e
 | POST | `/api/tenant/smtp/test` | Send yourself a test with the saved settings |
 | GET/PUT | `/api/tenant/messaging` | Messaging settings |
 | GET | `/api/classes-of-service` | Classes of service, with how many extensions and profiles use each |
-| POST/PUT/DELETE | `/api/classes-of-service[/:id]` | Create, change, delete (409 while in use); tenant admins |
+| POST/PUT/DELETE | `/api/classes-of-service[/:id]` | Create, change, delete (409 while in use); tenant admins. A new class must send `toll_allow`: `none`, a list such as `local,domestic`, or an empty string for every call |
 | CRUD | `/api/tenant/locations[/:id]` | E911 locations |
 | GET/PUT | `/api/tenant/emergency-alerts` | Who is told when someone dials an emergency number |
 | POST | `/api/tenant/emergency-alerts/test` | Send them a test |

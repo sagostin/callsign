@@ -48,6 +48,11 @@
     <DataTable 
       :columns="columns" 
       :data="filteredExtensions" 
+      :loading="isLoading"
+      :filtered="extensions.length > 0"
+      empty="Each person or phone gets an extension: a number to call them on, with voicemail and a sign-in of their own."
+      add="New Extension"
+      @add="$router.push('/admin/extensions/new')"
       actions
       :pagination="true"
       :page-size="15"

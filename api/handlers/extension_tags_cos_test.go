@@ -29,6 +29,12 @@ func TestClassesOfServiceAndTags(t *testing.T) {
 	if st, body = ivrRequest(t, app, "POST", "/cos", map[string]interface{}{"name": "Again", "key": "INTERNAL_ONLY"}); st != 409 {
 		t.Fatalf("duplicate key: %d %s", st, body)
 	}
+	if st, body = ivrRequest(t, app, "POST", "/cos", map[string]interface{}{"name": "Unsaid", "key": "unsaid"}); st != 400 {
+		t.Errorf("a class that doesn't say what it allows: %d %v", st, body)
+	}
+	if st, body = ivrRequest(t, app, "POST", "/cos", map[string]interface{}{"name": "Everything", "key": "everything", "toll_allow": ""}); st != 201 {
+		t.Errorf("a class that allows every call: %d %v", st, body)
+	}
 	if st, body = ivrRequest(t, app, "POST", "/cos", map[string]interface{}{"name": "Bad", "key": "bad", "toll_allow": "a;b"}); st != 400 {
 		t.Fatalf("bad classes: %d %s", st, body)
 	}

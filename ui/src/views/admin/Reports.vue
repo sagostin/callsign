@@ -1,7 +1,7 @@
 <template>
   <div class="view-header">
     <div class="header-content">
-      <h2>Reports &amp; Analytics</h2>
+      <h2>Reports</h2>
       <p class="text-muted text-sm">Call volume, agent performance, and system usage.</p>
     </div>
     <div class="date-filter">
@@ -68,7 +68,7 @@
       <h3>Call Volume ({{ volumeMeta.interval === 'hour' ? 'Hourly' : 'Daily' }})</h3>
       <div class="chart-wrapper">
         <Bar v-if="barChartData.labels.length" :data="barChartData" :options="barChartOptions" />
-        <div v-else class="chart-empty">No data available</div>
+        <div v-else class="chart-empty">No calls in this period</div>
       </div>
     </div>
 
@@ -76,7 +76,7 @@
       <h3>Disposition</h3>
       <div class="chart-wrapper donut-wrapper">
         <Doughnut v-if="donutTotal > 0" :data="donutChartData" :options="donutChartOptions" />
-        <div v-else class="chart-empty">No data available</div>
+        <div v-else class="chart-empty">No calls in this period</div>
         <div v-if="donutTotal > 0" class="donut-center">
           <span class="total">{{ donutTotal }}</span>
           <span class="label">Calls</span>

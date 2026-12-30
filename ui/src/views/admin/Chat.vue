@@ -3,7 +3,7 @@
     <!-- Header -->
     <div class="view-header">
       <div class="header-content">
-        <h2>Chat Management</h2>
+        <h2>Chat</h2>
         <p class="text-muted text-sm">Manage chat threads, rooms, and queues.</p>
       </div>
       <div class="header-actions">

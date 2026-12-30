@@ -212,7 +212,7 @@ onMounted(async () => {
 
 .ivr-footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-top: 1px solid var(--border-color); background: var(--bg-app); }
 .ivr-meta { font-size: 11px; color: var(--text-muted); }
-.ivr-actions { display: flex; gap: 8px; }
+.ivr-actions { display: flex; gap: 12px; }
 
 .btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 500; font-size: var(--text-sm); cursor: pointer; text-decoration: none; }
 .btn-secondary { background: var(--bg-card); border: 1px solid var(--border-color); padding: 8px 16px; border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 500; color: var(--text-main); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }

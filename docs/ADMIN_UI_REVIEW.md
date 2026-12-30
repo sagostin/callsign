@@ -81,12 +81,12 @@ Also:
 
 ### 5. Smaller things
 
-- Device → Edit shows an empty model when the saved one isn't in the list.
-- System → Device Templates lists variables in an older form than templates use.
-- The list of Classes of Service says "Every call" for a class with nothing chosen, which reads as a mistake when it is named "Internal only".
-- An empty list says "No data available". Say what the page is for, with its button.
-- Names differ between menu, title and buttons: "Voicemail" and "Voicemail Manager", "Call History" and "Call Detail Records". ✔ "Paging" is now both the menu name and the title.
-- Edit and Delete run together in many tables.
+- ✔ Device → Edit showed an empty model when the saved one wasn't in the list.
+- ✔ System → Device Templates listed variables in an older form than templates use. Both admins' pages now show one list.
+- ✔ A class of service made through the API without `toll_allow` allowed every call, whatever its name said. The API now asks for it.
+- ✔ An empty list said "No data available". It now says what the page is for, with its button, and "Nothing matches" after a search.
+- ✔ Names differed between menu and title: "Voicemail" and "Voicemail Manager", "Call History" and "Call Detail Records". Titles are now the menu's names.
+- ✔ Edit and Delete ran together in many tables.
 - ✔ Audio Library, Music on Hold and AI Greetings, and the system admin's Sounds, are one **Audio** page with the same three tabs for both admins. The system admin's items are for everyone, a tenant's for itself, and a tenant sees the shared ones marked.
 - ✔ User portal → Dialer ran off a phone's screen, and its number box and call-back buttons had no name. Faxes, Recordings, Conferences and Voicemail were too wide as well.
 

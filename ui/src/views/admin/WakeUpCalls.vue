@@ -1,7 +1,7 @@
 <template>
   <div class="view-header">
     <div class="header-content">
-      <h2>Wake-up and reminder calls</h2>
+      <h2>Scheduled Calls</h2>
       <p class="text-muted text-sm">
         Calls that ring an extension at a set time, set here, through the API or from the phone with the wake-up feature code.
       </p>
@@ -17,7 +17,8 @@
     </button>
   </div>
 
-  <DataTable :columns="columns" :data="calls" actions>
+  <DataTable :columns="columns" :data="calls" actions
+      :loading="!loaded" :empty="filter === 'waiting' ? 'No calls are waiting. Schedule one to wake or remind someone.' : 'No scheduled calls yet.'" add="Schedule a call" @add="$router.push('/admin/wake-up-calls/new')">
     <template #extension="{ row }">
       <span class="ext">{{ row.extension }}</span>
       <span class="purpose">{{ PURPOSES[row.purpose] || 'Wake-up call' }}</span>
@@ -42,9 +43,6 @@
       <button v-if="isWaiting(row)" class="btn-link text-bad" @click="cancelCall(row)">Cancel</button>
     </template>
   </DataTable>
-  <p v-if="loaded && !calls.length" class="empty">
-    {{ filter === 'waiting' ? 'Nothing scheduled.' : 'No scheduled calls yet.' }}
-  </p>
 </template>
 
 <script setup>
@@ -131,5 +129,4 @@ const cancelCall = async (row) => {
 .purpose, .muted { font-size: 12px; color: var(--text-muted); }
 .source { display: block; }
 .result { display: block; max-width: 34ch; }
-.empty { color: var(--text-muted); font-size: 13px; padding: 16px 0; }
 </style>

@@ -124,13 +124,11 @@
         </button>
         <span v-else class="text-muted text-sm">—</span>
       </template>
+      <template #empty>
+        <ShieldCheckIcon class="empty-icon" />
+        <p>{{ statusFilter === 'banned' ? 'No addresses are banned now.' : 'No address has been banned.' }}</p>
+      </template>
     </DataTable>
-
-    <div v-if="!loading && filteredIPs.length === 0" class="empty-state">
-      <ShieldCheckIcon class="empty-icon" />
-      <h3>No Banned IPs</h3>
-      <p>Your system is clean. No threats have been detected.</p>
-    </div>
   </div>
 </template>
 
@@ -414,14 +412,7 @@ onMounted(() => {
 .btn-danger:hover { background: #fee2e2; }
 .icon-xs { width: 12px; height: 12px; }
 
-.empty-state {
-  text-align: center;
-  padding: 60px 20px;
-  color: var(--text-muted);
-}
-.empty-icon { width: 48px; height: 48px; margin-bottom: 16px; color: #22c55e; }
-.empty-state h3 { margin: 0 0 8px 0; color: var(--text-primary); }
-.empty-state p { margin: 0; }
+.empty-icon { width: 48px; height: 48px; color: #22c55e; }
 
 @media (max-width: 768px) {
   .stats-row { flex-direction: column; }

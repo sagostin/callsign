@@ -1,6 +1,6 @@
 <template>
   <div class="view-header">
-    <h2>Infrastructure</h2>
+    <h2>Servers</h2>
     <p class="text-muted text-sm">Cluster health, node status, and capacity planning.</p>
   </div>
 

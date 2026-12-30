@@ -3,7 +3,7 @@
     <!-- View Header -->
     <div class="view-header">
       <div class="view-header-content">
-        <h1 class="view-header-title">System Dashboard</h1>
+        <h1 class="view-header-title">Dashboard</h1>
         <p class="view-header-subtitle">Cluster overview and infrastructure status</p>
       </div>
       <div class="view-header-actions">

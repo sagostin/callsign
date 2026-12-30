@@ -1,7 +1,7 @@
 <template>
   <div class="view-header">
     <div class="header-content">
-      <h2>Access Control Lists</h2>
+      <h2>Access Control</h2>
       <p class="text-muted text-sm">Network-based access control for SIP profiles and trunks (FreeSWITCH ACLs).</p>
     </div>
     <div class="header-actions">

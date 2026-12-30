@@ -40,6 +40,11 @@
     <DataTable 
       :columns="columns" 
       :data="filteredTenants" 
+      :loading="loading"
+      :filtered="tenants.length > 0"
+      empty="A tenant is one customer or company, with its own extensions, numbers and admins."
+      add="New Tenant"
+      @add="$router.push('/system/tenants/new')"
       actions
       :pagination="true"
       :page-size="10"

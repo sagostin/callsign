@@ -2,7 +2,7 @@
   <div class="voicemail-manager">
     <div class="view-header">
       <div class="header-content">
-        <h2>Voicemail Manager</h2>
+        <h2>Voicemail</h2>
         <p class="text-muted text-sm">Mailboxes, who is told about new messages, and the emails they send.</p>
       </div>
       <div class="header-actions">

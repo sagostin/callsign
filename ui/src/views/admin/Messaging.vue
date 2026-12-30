@@ -3,7 +3,7 @@
     <!-- Conversations -->
     <aside class="inbox-side" aria-label="Conversations">
       <div class="side-head">
-        <h2>Messages</h2>
+        <h2>Messaging</h2>
         <button class="btn btn-primary btn-sm" type="button" :disabled="!numbers.length" @click="openNew">
           <MessageSquarePlus class="icon-sm" aria-hidden="true" /> New
         </button>

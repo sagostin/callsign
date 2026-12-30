@@ -43,7 +43,8 @@
         </button>
       </div>
 
-      <DataTable :columns="columns" :data="people">
+      <DataTable :columns="columns" :data="people"
+      :filtered="!!filter" empty="Nobody is on this broadcast's list.">
         <template #status="{ row }">
           {{ LABELS[row.status] || row.status }}
           <span v-if="row.opted_out" class="sub">Asked not to be called again</span>

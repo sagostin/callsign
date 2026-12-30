@@ -2,7 +2,7 @@
   <div class="aip">
     <div class="view-header">
       <div class="header-content">
-        <h2>AI providers</h2>
+        <h2>AI Providers</h2>
         <p class="text-muted text-sm">The services CallSign uses to transcribe and summarize calls and voicemail.</p>
       </div>
       <div v-if="tab !== 'templates'" class="header-actions">

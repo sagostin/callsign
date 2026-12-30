@@ -43,7 +43,8 @@
 
     <!-- Users Table -->
     <div class="table-container">
-      <DataTable :columns="columns" :data="filteredUsers" actions>
+      <DataTable :columns="columns" :data="filteredUsers" actions
+      :loading="loading" :filtered="users.length > 0" empty="No users yet." add="Add User" @add="openCreateModal">
         <template #name="{ value, row }">
           <div class="user-cell">
             <div class="user-avatar">{{ getInitials(value) }}</div>

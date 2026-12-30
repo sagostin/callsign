@@ -209,7 +209,8 @@ const restartGateway = async (gw) => {
   border: none;
   color: var(--primary-color);
   font-size: var(--text-xs);
-  margin-left: 8px;
+  margin-left: 12px;
+  padding: 4px 0;
   cursor: pointer;
   font-weight: 500;
 }

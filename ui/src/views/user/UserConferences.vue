@@ -90,7 +90,8 @@
 
     <!-- HISTORY TAB -->
     <div class="tab-content" v-else-if="activeTab === 'history'">
-      <DataTable :columns="historyColumns" :data="meetingHistory" actions>
+      <DataTable :columns="historyColumns" :data="meetingHistory" actions
+      empty="No meetings yet. Ones held in your rooms are listed here.">
         <template #duration="{ value }">
           <span class="mono">{{ value }}</span>
         </template>

@@ -297,7 +297,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .btn-primary:disabled, .btn-secondary:disabled { opacity: .5; cursor: not-allowed; }
 .btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; }
 .btn-link.danger { color: #dc2626; }
-.actions .btn-link + .btn-link { margin-left: 6px; }
+.actions .btn-link { padding: 4px 0; }
+.actions .btn-link + .btn-link { margin-left: 12px; }
 .btn-close { background: none; border: none; font-size: 14px; cursor: pointer; color: var(--text-muted); }
 .note { padding: 12px 14px; border-radius: 8px; font-size: 13px; background: #fffbeb; color: #92400e; margin: 0 0 12px; }
 .note.plain { background: #f8fafc; color: var(--text-muted); }

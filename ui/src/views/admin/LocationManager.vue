@@ -181,7 +181,7 @@ const remove = async (l) => {
 .sub { font-size: 12px; color: var(--text-muted); }
 .warn { color: #b45309; }
 .tag { margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #f1f5f9; color: #475569; font-size: 11px; font-weight: 600; }
-.row-actions { display: flex; align-items: flex-start; gap: 8px; white-space: nowrap; }
+.row-actions { display: flex; align-items: flex-start; gap: 12px; white-space: nowrap; }
 .btn-primary, .btn-secondary { padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; white-space: nowrap; }
 .btn-primary { background: var(--primary-color); color: white; }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }

@@ -228,7 +228,8 @@ onBeforeUnmount(() => { clearTimeout(later); window.removeEventListener('keydown
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .help summary { cursor: pointer; margin-bottom: 6px; }
 @media (max-width: 640px) { .row2 { grid-template-columns: 1fr; } }
-.actions .btn-link + .btn-link { margin-left: 6px; }
+.actions .btn-link { padding: 4px 0; }
+.actions .btn-link + .btn-link { margin-left: 12px; }
 .row3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; }
 @media (max-width: 640px) { .row3 { grid-template-columns: 1fr; } }
 .check { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; }
