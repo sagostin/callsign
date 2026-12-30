@@ -101,6 +101,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | Method | Path | Description |
 |---|---|---|
 | CRUD | `/api/voicemail/boxes[/:ext]` | Voicemail box management. `email_notify`, `attach_file`, `delete_after_email` and `transcribe_mode` (`automatic`, `on_demand`, `off`) are the box's own; null inherits |
+| GET / POST / DELETE | `/api/voicemail/boxes/:ext/greeting` | The box's own greeting: play it, upload one (`file`, WAV or MP3, up to 10 MB), or go back to the standard one. `greeting_path` on the box is read-only |
 | GET | `/api/voicemail/boxes/:ext/messages` | List messages in box |
 | GET | `/api/voicemail/messages/:id` | Get message details |
 | DELETE | `/api/voicemail/messages/:id` | Delete message |

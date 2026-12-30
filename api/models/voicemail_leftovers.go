@@ -81,3 +81,15 @@ func olderFile(path string, than time.Time) bool {
 	st, err := os.Stat(path)
 	return err == nil && st.ModTime().Before(than)
 }
+
+// DropGreetingFile deletes a greeting that a mailbox no longer uses, unless
+// it's one of the saved greetings, which can be chosen again.
+func DropGreetingFile(db *gorm.DB, path string) {
+	if path == "" {
+		return
+	}
+	var saved int64
+	if db.Model(&GreetingScript{}).Where("file_path = ?", path).Count(&saved).Error == nil && saved == 0 {
+		os.Remove(path)
+	}
+}

@@ -52,7 +52,7 @@ func (m *Manager) Voicemail() Voicemail {
 // (storage/voicemail/default/<domain>/<mailbox>/), as FusionPBX does, and
 // sits in /var/lib/freeswitch, which the FreeSWITCH and API containers
 // share: FreeSWITCH records the file, the API serves it to the portal.
-const VoicemailRoot = "/var/lib/freeswitch/storage/voicemail/default"
+var VoicemailRoot = "/var/lib/freeswitch/storage/voicemail/default"
 
 // MailboxDir is the folder for one mailbox's messages and greetings.
 // domain and mailbox must already be validated (no path separators).

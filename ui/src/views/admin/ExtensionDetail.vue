@@ -6,7 +6,7 @@
       <span v-if="!isNew" class="ext-badge">Ext {{ extension.ext }}</span>
     </div>
     <div class="header-actions" v-if="!isNew">
-      <button class="btn-danger" @click="showDeleteModal = true">Delete Extension</button>
+      <button class="btn-danger" @click="showDeleteModal = true">Delete extension</button>
     </div>
   </div>
 
@@ -24,26 +24,28 @@
     <div v-if="activeTab === 'general'" class="form-layout">
       <div class="form-main">
         <div class="card">
-          <h3>Basic Information</h3>
+          <h3>Name and number</h3>
           <div class="form-grid">
             <div class="form-group">
-              <label>Extension Number</label>
-              <input type="text" v-model="extension.ext" :disabled="!isNew" class="input-field" placeholder="1000">
+              <label for="ext-number">Extension number</label>
+              <input id="ext-number" data-field="ext" type="text" v-model.trim="extension.ext" :disabled="!isNew" class="input-field" placeholder="1000" inputmode="numeric" :aria-invalid="!!errors.ext" aria-describedby="ext-number-error">
+              <span v-if="errors.ext" id="ext-number-error" class="help-text text-bad" role="alert">{{ errors.ext }}</span>
             </div>
             
             <div class="form-group">
-              <label>Email Address</label>
-              <input type="email" v-model="extension.email" class="input-field" placeholder="user@company.com">
+              <label for="ext-email">Email address</label>
+              <input id="ext-email" data-field="email" type="email" v-model.trim="extension.email" class="input-field" placeholder="jane@example.com" :aria-invalid="!!errors.email" aria-describedby="ext-email-hint">
+              <span id="ext-email-hint" class="help-text" :class="{ 'text-bad': errors.email }" :role="errors.email ? 'alert' : undefined">{{ errors.email || 'New voicemails are sent here.' }}</span>
             </div>
             
             <div class="form-group">
-              <label>First Name</label>
-              <input type="text" v-model="extension.firstName" class="input-field" placeholder="Jane">
+              <label for="ext-first">First name</label>
+              <input id="ext-first" type="text" v-model="extension.firstName" class="input-field" placeholder="Jane">
             </div>
             
             <div class="form-group">
-              <label>Last Name</label>
-              <input type="text" v-model="extension.lastName" class="input-field" placeholder="Doe">
+              <label for="ext-last">Last name</label>
+              <input id="ext-last" type="text" v-model="extension.lastName" class="input-field" placeholder="Doe">
             </div>
 
             <div class="form-group full-span">
@@ -61,18 +63,19 @@
         </div>
 
         <div class="card">
-          <h3>Security & Authentication</h3>
+          <h3>Passwords and PIN</h3>
           <div class="form-grid">
             <div class="form-group">
-              <label>Web Portal Password</label>
+              <label for="ext-web-pw">Portal password</label>
               <div class="input-group">
-                <input type="password" v-model="extension.webPassword" class="input-field" placeholder="••••••••">
-                <button class="btn-secondary small" @click="resetWebPassword">Reset</button>
+                <input id="ext-web-pw" :type="webPasswordMade ? 'text' : 'password'" v-model="extension.webPassword" class="input-field" :class="{ code: webPasswordMade }" autocomplete="new-password" :placeholder="isNew ? '' : 'Unchanged'" aria-describedby="ext-web-pw-hint">
+                <button type="button" class="btn-secondary small" @click="resetWebPassword">Generate</button>
               </div>
+              <span id="ext-web-pw-hint" class="help-text">{{ webPasswordMade ? "Copy it now: it isn't shown again after you save." : 'For signing in to the user portal.' }}</span>
             </div>
 
             <div v-if="!isNew" class="form-group">
-              <label>Two-step sign-in</label>
+              <span class="group-label">Two-step sign-in</span>
               <div class="input-group two-step-row">
                 <span class="text-sm" :class="twoStep ? '' : 'text-muted'">
                   {{ twoStep ? 'On: signing in needs a code from their app' : 'Off' }}
@@ -82,24 +85,24 @@
             </div>
             
             <div class="form-group">
-              <label>Voicemail PIN</label>
-              <input type="text" v-model="extension.vmPin" class="input-field code" maxlength="12" inputmode="numeric" :placeholder="isNew ? '1234' : 'Leave empty to keep the current PIN'">
+              <label for="ext-pin">Voicemail PIN</label>
+              <input id="ext-pin" type="text" v-model="extension.vmPin" class="input-field code" maxlength="12" inputmode="numeric" :placeholder="isNew ? '1234' : 'Unchanged'">
             </div>
             
             <div class="form-group full-span">
-              <label>SIP Password</label>
+              <label for="ext-sip-pw">SIP password</label>
               <div class="input-group">
-                <input type="text" v-model="extension.sipPassword" readonly class="input-field code">
-                <button class="btn-secondary small" @click="regenerateSipPassword">Regenerate</button>
+                <input id="ext-sip-pw" type="text" v-model="extension.sipPassword" readonly class="input-field code" :placeholder="isNew ? '' : 'Not shown'" aria-describedby="ext-sip-pw-hint">
+                <button type="button" class="btn-secondary small" @click="regenerateSipPassword">Regenerate</button>
               </div>
-              <span class="help-text">Used for IP phone and softphone registration.</span>
+              <span id="ext-sip-pw-hint" class="help-text">What desk phones and other SIP apps sign in with.{{ isNew ? '' : ' After a new one is saved, phones set up by hand need it typed in.' }}</span>
             </div>
           </div>
         </div>
 
         <div class="card">
           <h3>Caller ID</h3>
-          <p class="help-text">What people outside see when this extension calls them.</p>
+          <p class="help-text card-intro">What people outside see when this extension calls them.</p>
           <div class="form-grid">
             <div class="form-group">
               <label for="cid-name">Outbound name</label>
@@ -121,8 +124,8 @@
             <div class="form-group full-span">
               <label for="cid-emergency">Emergency callback number</label>
               <input id="cid-emergency" type="text" list="cid-numbers" v-model="extension.emergencyNumber" class="input-field code" inputmode="tel"
-                :placeholder="fromProfile.emergency ? `From its profile: ${fromProfile.emergency}` : `Leave empty to use the location's E911 number, then the outbound number`">
-              <span class="help-text">Sent on emergency calls so responders can call back.</span>
+                :placeholder="fromProfile.emergency ? `From its profile: ${fromProfile.emergency}` : 'Not set'">
+              <span class="help-text">Sent on emergency calls so responders can call back. Without one, it's the location's own number, then the outbound number.</span>
             </div>
             <p v-if="!extension.outboundNumber.trim() && !fromProfile.number && !fallbackCallerId" class="help-text cid-warning full-span">
               No outbound number here and no tenant fallback caller ID: outside calls show the extension number, and carriers may reject them.
@@ -171,8 +174,8 @@
 
       <div class="form-sidebar">
         <div class="card profile-card">
-          <h3>Extension Profile</h3>
-          <select v-model="extension.profileId" class="input-field">
+          <h3>Extension profile</h3>
+          <select v-model="extension.profileId" class="input-field" aria-label="Extension profile">
             <option :value="null">No Profile (Manual)</option>
             <option v-for="p in profiles" :key="p.id" :value="p.id">{{ p.name }}</option>
           </select>
@@ -348,39 +351,27 @@
         
         <div class="form-grid" v-if="hasVoicemail">
           <div class="form-group">
-            <label>Voicemail PIN</label>
-            <input type="text" v-model="vm.pin" class="input-field code" maxlength="12" inputmode="numeric" placeholder="Leave empty to keep the current PIN">
+            <label for="vm-pin">Voicemail PIN</label>
+            <input id="vm-pin" type="text" v-model="vm.pin" class="input-field code" maxlength="12" inputmode="numeric" placeholder="Unchanged">
           </div>
           
           <div class="form-group">
-            <label>Email Notification</label>
-            <input type="email" v-model="vm.email" class="input-field" placeholder="user@company.com">
+            <label for="vm-email">Send new messages to</label>
+            <input id="vm-email" type="email" v-model.trim="vm.email" class="input-field" placeholder="jane@example.com">
           </div>
           
           <div class="form-group full-span">
-            <label>Greetings</label>
-            <div class="greeting-box">
-              <div class="greeting-row">
-                <span>Unavailable Message</span>
-                <div class="greeting-actions">
-                  <button class="btn-small" @click="playGreeting('unavailable')" :disabled="greetingState.unavailable.loading">
-                    {{ greetingState.unavailable.loading ? '...' : 'Play' }}
-                  </button>
-                  <button class="btn-small" @click="uploadGreeting('unavailable')">Upload</button>
-                  <button class="btn-small text-bad" @click="resetGreeting('unavailable')">Reset</button>
-                </div>
+            <span class="group-label">Greeting</span>
+            <div class="greeting-row">
+              <span>{{ greeting.own ? 'Its own greeting' : 'The standard greeting' }}</span>
+              <div class="greeting-actions">
+                <button v-if="greeting.own" type="button" class="btn-secondary small" :disabled="greeting.busy" @click="playGreeting">{{ greeting.playing ? 'Stop' : 'Play' }}</button>
+                <button type="button" class="btn-secondary small" :disabled="greeting.busy" @click="greetingFile.click()">{{ greeting.own ? 'Replace' : 'Upload' }}</button>
+                <button v-if="greeting.own" type="button" class="btn-secondary small text-bad" :disabled="greeting.busy" @click="resetGreeting">Use the standard one</button>
               </div>
-              <div class="greeting-row">
-                <span>Busy Message</span>
-                <div class="greeting-actions">
-                  <button class="btn-small" @click="playGreeting('busy')" :disabled="greetingState.busy.loading">
-                    {{ greetingState.busy.loading ? '...' : 'Play' }}
-                  </button>
-                  <button class="btn-small" @click="uploadGreeting('busy')">Upload</button>
-                  <button class="btn-small text-bad" @click="resetGreeting('busy')">Reset</button>
-                </div>
-              </div>
+              <input ref="greetingFile" type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" hidden @change="uploadGreeting">
             </div>
+            <span class="help-text">What callers hear before the beep. A WAV or MP3 file, up to 10 MB. It can also be recorded from the phone (*97).</span>
           </div>
         </div>
         
@@ -452,13 +443,13 @@
     </div>
 
     <!-- DELETE MODAL -->
-    <div class="modal-overlay" v-if="showDeleteModal">
-      <div class="modal">
+    <div class="modal-overlay" v-if="showDeleteModal" @keydown.esc="showDeleteModal = false">
+      <div class="modal" role="dialog" aria-modal="true" aria-label="Delete extension">
         <h3>Delete Extension?</h3>
         <p>Are you sure you want to delete <strong>{{ extension.firstName }} {{ extension.lastName }}</strong> (Ext {{ extension.ext }})? Their mailbox and voicemails are deleted too. This cannot be undone.</p>
         <div class="modal-actions">
           <button class="btn-secondary" @click="showDeleteModal = false">Cancel</button>
-          <button class="btn-danger" @click="confirmDelete">Delete Forever</button>
+          <button class="btn-danger" @click="confirmDelete">Delete extension</button>
         </div>
       </div>
     </div>
@@ -468,7 +459,8 @@
 <script setup>
 import { moduleOptionVisible } from '@/services/modules'
 import { loadDestinations, describeDestination } from '@/services/destinations'
-import { ref, computed, onMounted, inject, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, inject, watch } from 'vue'
+import { useFormErrors } from '@/composables/useForm'
 import { useRoute, useRouter } from 'vue-router'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { loadExtensionStatus, presenceOf } from '@/composables/extensionStatus'
@@ -567,6 +559,11 @@ const extension = ref({
   classOfServiceId: null,
   enabled: true,
 })
+
+const { errors, validate } = useFormErrors(() => ({
+  ext: !isNew.value || /^\d+$/.test(extension.value.ext) ? '' : extension.value.ext ? 'Use digits only' : 'Give it a number, such as 1000',
+  email: !extension.value.email || /^\S+@\S+\.\S+$/.test(extension.value.email) ? '' : 'Enter an address such as jane@example.com',
+}))
 
 const classesOfService = ref([])
 // What it may call with no class of service of its own: its profile's, or
@@ -688,12 +685,15 @@ const vm = ref({
 })
 
 
-// Greetings state
-const greetingState = ref({
-  unavailable: { hasRecording: false, loading: false },
-  busy: { hasRecording: false, loading: false }
-})
-const deviceToUnassign = ref(null)
+// The mailbox's greeting: its own file, or the standard one
+const greeting = ref({ own: false, playing: false, busy: false })
+const greetingFile = ref(null)
+async function loadGreeting() {
+  try {
+    const res = await voicemailAPI.getBox(extension.value.ext)
+    greeting.value.own = !!res.data?.greeting_path
+  } catch { /* no mailbox yet */ }
+}
 
 // DID (Phone Number) Assignment
 // Phone numbers: one rings this extension when its destination is
@@ -817,6 +817,7 @@ async function fetchExtension() {
     vm.value.pin = ''
     vm.value.enabled = ext.voicemail_enabled !== false
     extSettings.refresh()
+    loadGreeting()
     
     ringTone.value = ext.ring_tone || ''
     pickup.value = { callGroup: ext.call_group || '', pickupGroup: ext.pickup_group || '' }
@@ -865,6 +866,7 @@ function generatePassword(length = 16) {
 }
 
 async function saveExtension() {
+  if (!validate()) return
   isLoading.value = true
   try {
     // Construct clean payload with explicit fields
@@ -993,13 +995,15 @@ async function resetTwoStep() {
   }
 }
 
+// A generated password is shown, so it can be passed on.
+const webPasswordMade = ref(false)
 const resetWebPassword = () => {
   extension.value.webPassword = generatePassword(12)
-  toast?.success('Web password generated — remember to save changes')
+  webPasswordMade.value = true
 }
 const regenerateSipPassword = () => {
   extension.value.sipPassword = generatePassword(16)
-  toast?.success('SIP password regenerated - remember to save changes')
+  toast?.success('New SIP password made. It applies once you save.')
 }
 
 const confirmDelete = async () => {
@@ -1013,50 +1017,60 @@ const confirmDelete = async () => {
   }
 }
 
-// Greeting handlers
-const playGreeting = async (type) => {
-  if (!extension.value.ext) return
-  greetingState.value[type].loading = true
+let player = null
+let playerUrl = null
+function stopGreeting() {
+  player?.pause()
+  player = null
+  if (playerUrl) URL.revokeObjectURL(playerUrl)
+  playerUrl = null
+  greeting.value.playing = false
+}
+onBeforeUnmount(stopGreeting)
+
+async function playGreeting() {
+  if (greeting.value.playing) return stopGreeting()
   try {
-    const streamUrl = `/api/voicemail/boxes/${extension.value.ext}/greetings/${type}/stream`
-    window.open(streamUrl, '_blank')
+    const res = await voicemailAPI.greeting(extension.value.ext)
+    playerUrl = URL.createObjectURL(res.data)
+    player = new Audio(playerUrl)
+    player.onended = stopGreeting
+    greeting.value.playing = true
+    await player.play()
+  } catch {
+    stopGreeting()
+    toast?.error("Couldn't play the greeting")
+  }
+}
+
+async function uploadGreeting(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  stopGreeting()
+  greeting.value.busy = true
+  try {
+    await voicemailAPI.uploadGreeting(extension.value.ext, file)
+    greeting.value.own = true
+    toast?.success('Greeting saved')
   } catch (err) {
-    toast?.error('Failed to play greeting')
+    toast?.error(err.response?.data?.error || err.message || "Couldn't save the greeting")
   } finally {
-    greetingState.value[type].loading = false
+    greeting.value.busy = false
   }
 }
 
-const uploadGreeting = async (type) => {
-  if (!extension.value.ext) return
-  const input = document.createElement('input')
-  input.type = 'file'
-  input.accept = 'audio/*'
-  input.onchange = async (e) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    try {
-      const formData = new FormData()
-      formData.append('audio', file)
-      formData.append('type', type)
-      await voicemailAPI.uploadGreeting(extension.value.ext, formData)
-      toast?.success('Greeting uploaded successfully')
-      greetingState.value[type].hasRecording = true
-    } catch (err) {
-      toast?.error('Failed to upload greeting')
-    }
-  }
-  input.click()
-}
-
-const resetGreeting = async (type) => {
-  if (!extension.value.ext) return
+async function resetGreeting() {
+  stopGreeting()
+  greeting.value.busy = true
   try {
-    await voicemailAPI.resetGreeting(extension.value.ext, type)
-    toast?.success('Greeting reset to default')
-    greetingState.value[type].hasRecording = false
+    await voicemailAPI.resetGreeting(extension.value.ext)
+    greeting.value.own = false
+    toast?.success('Callers hear the standard greeting')
   } catch (err) {
-    toast?.error('Failed to reset greeting')
+    toast?.error(err.response?.data?.error || err.message || "Couldn't change the greeting")
+  } finally {
+    greeting.value.busy = false
   }
 }
 
@@ -1128,7 +1142,7 @@ const resetGreeting = async (type) => {
 /* Form Layouts */
 .form-layout {
   display: grid;
-  grid-template-columns: 1fr 300px;
+  grid-template-columns: minmax(0, 1fr) 300px;
   gap: var(--spacing-lg);
   grid-template-rows: auto 1fr auto;
 }
@@ -1199,11 +1213,11 @@ const resetGreeting = async (type) => {
   grid-column: span 2;
 }
 
-.form-group > label:not(.switch) {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--text-muted);
+.form-group > label:not(.switch):not(.perm-toggle),
+.group-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
 }
 
 .input-field {
@@ -1212,7 +1226,8 @@ const resetGreeting = async (type) => {
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
 }
-.input-field.code { font-family: monospace; background: var(--bg-app); }
+.input-field.code { font-family: monospace; }
+.input-field[readonly] { background: var(--bg-app); }
 .input-field.small { width: 100px; }
 .input-field:focus { outline: none; border-color: var(--primary-color); }
 
@@ -1230,6 +1245,7 @@ const resetGreeting = async (type) => {
 
 /* Profile Card */
 .profile-card select {
+  width: 100%;
   margin-bottom: var(--spacing-md);
 }
 
@@ -1294,22 +1310,19 @@ const resetGreeting = async (type) => {
 .status-row .value { font-weight: 500; }
 .status-row .value.muted { font-weight: 400; color: var(--text-muted); }
 
-/* Forwarding */
-/* Greetings */
-.greeting-box {
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-}
+/* Greeting */
 .greeting-row {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  padding: 12px;
-  border-bottom: 1px solid var(--border-color);
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
   font-size: 13px;
 }
-.greeting-row:last-child { border-bottom: none; }
-.greeting-actions { display: flex; gap: 6px; }
+.greeting-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 .disabled-notice {
   padding: 24px;
@@ -1351,15 +1364,6 @@ const resetGreeting = async (type) => {
   cursor: pointer;
 }
 
-.btn-small {
-  font-size: 11px;
-  padding: 4px 8px;
-  border: 1px solid var(--border-color);
-  background: white;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
 .text-bad { color: var(--status-bad); }
 .icon-xs { width: 12px; height: 12px; }
 
@@ -1393,7 +1397,7 @@ input:checked + .slider:before { transform: translateX(18px); }
   background: white;
   padding: 24px;
   border-radius: var(--radius-md);
-  width: 400px;
+  width: min(400px, calc(100vw - 32px));
   box-shadow: var(--shadow-lg);
 }
 .modal h3 { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
@@ -1433,10 +1437,24 @@ input:checked + .slider:before { transform: translateX(18px); }
 .mailbox-settings .help-text { margin-bottom: 12px; }
 .did-info { display: flex; gap: 10px; align-items: baseline; }
 .cid-warning { color: var(--warning, #b45309); margin: 0; }
+p.cid-warning { max-width: none; }
+.card-intro { margin-bottom: var(--spacing-md); }
 /* Follow me */
 .fax-line-toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
 .fax-line-toggle input { margin-top: 3px; }
 .fax-line-toggle strong { display: block; font-size: 14px; }
 .fax-line-toggle .help-text { display: block; margin-top: 2px; }
 .ch-intro { margin: 4px 0 14px; }
+.input-group .input-field { min-width: 0; }
+
+@media (max-width: 900px) {
+  .form-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .tabs { flex-wrap: wrap; }
+  .tab-content { padding: var(--spacing-md); }
+  .card { padding: var(--spacing-md); }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .form-group.full-span { grid-column: auto; }
+}
 </style>

@@ -17,6 +17,9 @@
 | Servers | The switch's status ran off the page |
 | Buttons on My Account, Classes of Service, AI summaries and others | No padding or corners |
 | Extension → Call Handling, system numbers | Paragraphs in capitals, cards touching |
+| Extension → Voicemail, greetings | Play, Upload and Reset always failed: the server had nothing behind them, and no "busy" greeting exists. One greeting now, which can be uploaded, played and put back to the standard one |
+| Extension → General | No field had a linked label, and it ran off a phone's screen. "Reset" on the portal password filled in one nobody could read; "Generate" shows it. Mistakes are shown by the field |
+| User portal, top bar | A search box that did nothing pushed "Queues" off a phone's screen. Gone |
 | "Gateway" | Now "trunk" wherever it means one. API and database names are unchanged. "SMS gateway" stays |
 
 ## What is left, by priority
@@ -38,7 +41,7 @@ The tenant menu has about 50 entries, 11 of them under Call Routing. Suggested g
 
 The newer forms share `FormPage`, `FormSection` and `FormField`: linked labels, errors by the field, one width, one place for Save. The older ones don't, and that is where most of the poor formatting is: 361 fields on 67 screens have no linked label, so a screen reader can't name them and clicking the label does nothing. Move them over in this order:
 
-1. Extension (with the call handling redesign), Extension Profiles
+1. ✔ Extension, Extension Profiles: labels, errors by the field and phone width are done, in their own layout
 2. Trunk, Device, Device Profile, Fax Box
 3. SIP Profile (tenant copy goes), Feature Code, Speed Dial, Paging (members are typed as text; use a picker)
 4. Tenant Settings, Global Settings
@@ -69,6 +72,7 @@ Also:
 - An empty list says "No data available". Say what the page is for, with its button.
 - Names differ between menu, title and buttons: "Voicemail" and "Voicemail Manager", "Paging" and "Page Groups", "Call History" and "Call Detail Records".
 - Edit and Delete run together in many tables.
+- User portal → Dialer runs off a phone's screen, and its number box and call-back buttons have no name.
 
 ## Extension status
 

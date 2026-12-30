@@ -539,6 +539,10 @@ func (r *Router) Init() {
 	voicemail.Get("/boxes/:ext", r.Handler.GetVoicemailBox)
 	voicemail.Put("/boxes/:ext", r.Handler.UpdateVoicemailBox)
 	voicemail.Delete("/boxes/:ext", r.Handler.DeleteVoicemailBox)
+	// What callers hear before the beep, when it isn't the standard greeting
+	voicemail.Get("/boxes/:ext/greeting", r.Handler.StreamMailboxGreeting)
+	voicemail.Post("/boxes/:ext/greeting", r.Handler.UploadMailboxGreeting)
+	voicemail.Delete("/boxes/:ext/greeting", r.Handler.ResetMailboxGreeting)
 	// Who is told about a new message, and how it went
 	voicemail.Get("/boxes/:ext/on-call", r.Handler.GetOnCallList)
 	voicemail.Put("/boxes/:ext/on-call", r.Handler.UpdateOnCallList)

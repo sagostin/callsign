@@ -899,6 +899,7 @@ func (h *Handler) CreateVoicemailBox(c *fiber.Ctx) error {
 
 	box.TenantID = middleware.GetTenantID(c)
 	box.ID = 0
+	box.GreetingPath, box.GreetingType = "", ""
 	box.Extension = strings.TrimSpace(box.Extension)
 	if box.Extension == "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Extension is required"})
@@ -986,12 +987,15 @@ func (h *Handler) UpdateVoicemailBox(c *fiber.Ctx) error {
 	// bindRecord decodes into the box's pointers in place, so keep copies
 	// of its own settings; only checked values replace them below.
 	own := models.BoxOverrides(&box)
+	greeting, greetingType := box.GreetingPath, box.GreetingType
 	if err := bindRecord(c, &box); err != nil {
 		h.logWarn("API", "UpdateVoicemailBox: Invalid request payload", h.reqFields(c, nil))
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
 	// The mailbox number is its key (and the route): it is not renamed here.
 	box.Extension = number
+	// Nor is its greeting, which has its own requests.
+	box.GreetingPath, box.GreetingType = greeting, greetingType
 	pin, hasPin, err := voicemailPinFromBody(c)
 	if err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
