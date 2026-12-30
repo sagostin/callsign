@@ -150,6 +150,13 @@ func KeepProfileSettings(db *gorm.DB, profile *ExtensionProfile) error {
 		with := profile.fill(e)
 		own["outbound_caller_id_name"], own["outbound_caller_id_number"] = with.OutboundCallerIDName, with.OutboundCallerIDNumber
 		own["emergency_caller_id_number"], own["location_id"], own["account_code"] = with.EmergencyCallerIDNumber, with.LocationID, with.AccountCode
+		own["ring_tone"], own["call_group"], own["pickup_group"] = with.RingTone, with.CallGroup, with.PickupGroup
+		if p.Voicemail != nil {
+			own["voicemail_enabled"] = *p.Voicemail
+		}
+		if err := profile.keepSettings(db, e, own); err != nil {
+			return err
+		}
 		if p.Recording != nil {
 			own["record_inbound"], own["record_outbound"] = *p.Recording, *p.Recording
 		}

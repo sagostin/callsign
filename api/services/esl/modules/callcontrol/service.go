@@ -78,6 +78,8 @@ type callContext struct {
 	// models.OutboundCallerIDOf and models.EmergencyCallerIDOf).
 	outboundCID, emergencyCID models.CallerID
 
+	// alertSet: a number or ring group chose the ring tone.
+	alertSet bool
 	// defaultForward: the call has been sent on by a tenant's forwarding
 	// default already. It isn't again, so two of them can't pass it round.
 	defaultForward bool
@@ -139,6 +141,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 			Number: ev.Get("Variable_outbound_caller_id_number")},
 		emergencyCID: models.CallerID{Name: ev.Get("Variable_emergency_caller_id_name"),
 			Number: ev.Get("Variable_emergency_caller_id_number")},
+		alertSet:       ev.Get("Variable_sip_h_Alert-Info") != "",
 		defaultForward: ev.Get("Variable_"+defaultForwardVar) == "true",
 	}
 

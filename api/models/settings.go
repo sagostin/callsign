@@ -241,11 +241,11 @@ var settingRegistry = []SettingDef{
 		Type: SettingChoice, Default: PinFromOwnRequired, Lowest: SettingScopeExtension,
 		Options: []SettingOption{{PinFromOwnRequired, "Always ask"}, {PinFromOwnSkip, "Skip"}}},
 	{Module: ModuleVoicemail, Key: SetVMEmailNotify, Group: "Email", Label: "Email new messages",
-		Help: "Send an email for each new message to the mailbox's address, or its user's.", Type: SettingBool, Default: true, Lowest: SettingScopeTenant},
+		Help: "Send an email for each new message to the mailbox's address, or its user's.", Type: SettingBool, Default: true, Lowest: SettingScopeExtension},
 	{Module: ModuleVoicemail, Key: SetVMEmailAttach, Group: "Email", Label: "Attach the recording",
 		Help: "Attach the audio file to the email.", Type: SettingBool, Default: true, Lowest: SettingScopeExtension},
 	{Module: ModuleVoicemail, Key: SetVMDeleteAfterMail, Group: "Email", Label: "Delete after emailing",
-		Help: "Remove the message from the mailbox once the email with the recording is sent.", Type: SettingBool, Default: false, Lowest: SettingScopeTenant},
+		Help: "Remove the message from the mailbox once the email with the recording is sent.", Type: SettingBool, Default: false, Lowest: SettingScopeExtension},
 	{Module: ModuleRecording, Key: SetRCAutomatic, Group: "Automatic recording", Label: "Record calls automatically",
 		Help: "Whose calls: the ones an extension receives, the ones it makes, or both. Ring group and queue calls follow the tenant's value. An extension can set its own, and an extension profile that turns recording on or off decides for its extensions. Many places require telling callers they're recorded.",
 		Type: SettingChoice, Default: RecordOff, Lowest: SettingScopeExtension,
@@ -270,7 +270,7 @@ var settingRegistry = []SettingDef{
 		Type: SettingInt, Default: 5, Min: intp(1), Max: intp(60), Unit: "minutes", Lowest: SettingScopeTenant},
 	{Module: ModuleTranscription, Key: SetTRVoicemailMode, Group: "Voicemail", Label: "Transcribe voicemail",
 		Help: "Every message as it arrives, only when someone presses Transcribe (or asks through the API), or never.",
-		Type: SettingChoice, Default: TranscribeAutomatic, Options: transcribeModes, Lowest: SettingScopeTenant},
+		Type: SettingChoice, Default: TranscribeAutomatic, Options: transcribeModes, Lowest: SettingScopeExtension},
 	{Module: ModuleTranscription, Key: SetTREmailWaitSecs, Group: "Voicemail", Label: "Hold the email for the transcript",
 		Help: "How long a new-voicemail email waits for its transcript. After that it goes without one. 0 sends it straight away.",
 		Type: SettingInt, Default: 30, Min: intp(0), Max: intp(120), Unit: "seconds", Lowest: SettingScopeTenant},
@@ -489,6 +489,9 @@ type SettingLayers struct {
 	profileName             string
 	// extension values come from columns.
 	extension map[string]interface{}
+	// extProfile are the values of the extension's profile, under its own.
+	extProfile     map[string]interface{}
+	extProfileName string
 }
 
 func loadScopeValues(db *gorm.DB, scope SettingScope, id uint) (map[string]SettingValue, error) {
@@ -573,6 +576,13 @@ func (l *SettingLayers) Resolve(d SettingDef, view SettingScope) EffectiveSettin
 				locked = row.Locked && s != SettingScopeTenant
 			}
 		case SettingScopeExtension:
+			if raw, has := l.extProfile[id]; has {
+				b, _ := json.Marshal(raw)
+				if v, fits := d.decode(string(b)); fits {
+					e.Value, e.Source = v, SourceExtensionProfile
+					e.Inherited, e.InheritedSource = v, SourceExtensionProfile
+				}
+			}
 			if raw, has := l.extension[id]; has {
 				b, _ := json.Marshal(raw)
 				val, ok = d.decode(string(b))
@@ -599,7 +609,11 @@ func (l *SettingLayers) Resolve(d SettingDef, view SettingScope) EffectiveSettin
 			break
 		}
 	}
-	if e.Source != string(SettingScopeProfile) {
+	switch e.Source {
+	case string(SettingScopeProfile):
+	case SourceExtensionProfile:
+		e.SourceName = l.extProfileName
+	default:
 		e.SourceName = ""
 	}
 	return e
@@ -762,10 +776,7 @@ func TranscriptionSettingsFor(db *gorm.DB, tenantID uint) TranscriptionSettings 
 // calls is part of automatic transcription: the extension's own switch,
 // else the tenant's. ext may be nil (a call with no extension of ours).
 func RecordingAutoTranscribe(db *gorm.DB, tenantID uint, ext *Extension) bool {
-	l := tenantLayers(db, tenantID)
-	if ext != nil {
-		l = l.WithExtension(ExtensionOverrides(ext))
-	}
+	l := extensionLayers(db, tenantID, ext)
 	d, _ := LookupSetting(ModuleTranscription, SetTRRecordingAuto)
 	v, _ := l.Resolve(d, SettingScopeExtension).Value.(bool)
 	return v
@@ -775,10 +786,7 @@ func RecordingAutoTranscribe(db *gorm.DB, tenantID uint, ext *Extension) bool {
 // the extension's calls: the extension's own switch, else the tenant's.
 // ext may be nil (a party with no extension of ours).
 func LiveAutoTranscribe(db *gorm.DB, tenantID uint, ext *Extension) bool {
-	l := tenantLayers(db, tenantID)
-	if ext != nil {
-		l = l.WithExtension(ExtensionOverrides(ext))
-	}
+	l := extensionLayers(db, tenantID, ext)
 	d, _ := LookupSetting(ModuleTranscription, SetTRLiveAuto)
 	v, _ := l.Resolve(d, SettingScopeExtension).Value.(bool)
 	return v
@@ -884,6 +892,15 @@ func BoxOverrides(b *VoicemailBox) map[string]interface{} {
 	if b.AttachFile != nil {
 		m[v+SetVMEmailAttach] = *b.AttachFile
 	}
+	if b.EmailNotify != nil {
+		m[v+SetVMEmailNotify] = *b.EmailNotify
+	}
+	if b.DeleteAfterEmail != nil {
+		m[v+SetVMDeleteAfterMail] = *b.DeleteAfterEmail
+	}
+	if b.TranscribeMode != nil {
+		m[string(ModuleTranscription)+"."+SetTRVoicemailMode] = *b.TranscribeMode
+	}
 	if b.PinFromOwnEndpoint != nil {
 		m[v+SetVMPinFromOwn] = *b.PinFromOwnEndpoint
 	}
@@ -892,7 +909,8 @@ func BoxOverrides(b *VoicemailBox) map[string]interface{} {
 
 // VoicemailSettingsFor resolves a mailbox's settings.
 func VoicemailSettingsFor(db *gorm.DB, b *VoicemailBox) VoicemailSettings {
-	return TenantSettingLayers(db, b.TenantID).Voicemail(b)
+	p := MailboxProfiles(db, b.TenantID, b.Extension)[b.Extension]
+	return TenantSettingLayers(db, b.TenantID).WithExtensionProfile(p).Voicemail(b)
 }
 
 // TenantSettingLayers loads a tenant's settings for resolving many

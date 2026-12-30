@@ -198,6 +198,9 @@ func (h *Handler) GetExtensionInheritedSettings(c *fiber.Ctx) error {
 		hide[m] = !models.ModuleEnabled(h.DB, tenantID, m)
 	}
 	all := []models.EffectiveSetting{}
+	if p := models.MailboxProfiles(h.DB, tenantID, number)[number]; found && p != nil {
+		layers = layers.WithExtensionProfile(p)
+	}
 	for _, s := range layers.WithExtension(own).All(models.SettingScopeExtension) {
 		if !hide[s.Module] {
 			all = append(all, s)
@@ -207,6 +210,29 @@ func (h *Handler) GetExtensionInheritedSettings(c *fiber.Ctx) error {
 		applyProfileRingTime(h.DB, &ext, all)
 		applyProfileRecording(h.DB, &ext, all)
 		applyForwardLocks(h.DB, &ext, all)
+	}
+	addFileOptions(all, tenantID)
+	return c.JSON(fiber.Map{"data": all})
+}
+
+// GetExtensionProfileSettings lists the inherited settings an extension
+// profile can set: its own values, and what its extensions get without them.
+func (h *Handler) GetExtensionProfileSettings(c *fiber.Ctx) error {
+	tenantID := middleware.GetTenantID(c)
+	var p models.ExtensionProfile
+	if h.DB.Where("id = ? AND tenant_id = ?", c.Params("id"), tenantID).First(&p).Error != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension profile not found"})
+	}
+	layers, err := models.LoadSettingLayers(h.DB, tenantID, nil)
+	if err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
+	}
+	transcribes := models.ModuleEnabled(h.DB, tenantID, models.ModuleTranscription)
+	all := []models.EffectiveSetting{}
+	for _, s := range layers.WithExtension(p.Settings).All(models.SettingScopeExtension) {
+		if models.IsProfileSetting(s.ID()) && (transcribes || s.Module != models.ModuleTranscription) {
+			all = append(all, s)
+		}
 	}
 	addFileOptions(all, tenantID)
 	return c.JSON(fiber.Map{"data": all})
@@ -294,6 +320,20 @@ func (h *Handler) setRecordFlags(ext *models.Extension, in, out *bool) error {
 	return nil
 }
 
+// setVoicemail applies voicemail on or off from a portal. A request that
+// repeats what's in force changes nothing.
+func (h *Handler) setVoicemail(ext *models.Extension, want *bool) error {
+	now, fixed := models.VoicemailOn(h.DB, ext)
+	if want == nil || *want == now {
+		return nil
+	}
+	if fixed != "" {
+		return fmt.Errorf("%w: the extension profile \"%s\" decides whether there is voicemail", models.ErrSettingLocked, fixed)
+	}
+	ext.VoicemailEnabled = *want
+	return nil
+}
+
 // setForward applies the on/off and number of one of an extension's
 // forwards, as the portals send them. A request that repeats what's in force
 // leaves a forward that follows the tenant's default alone.
@@ -340,6 +380,9 @@ var (
 		{"max_message_secs", models.ModuleVoicemail, models.SetVMMaxMessageSecs},
 		{"skip_instructions", models.ModuleVoicemail, models.SetVMSkipInstruction},
 		{"attach_file", models.ModuleVoicemail, models.SetVMEmailAttach},
+		{"email_notify", models.ModuleVoicemail, models.SetVMEmailNotify},
+		{"delete_after_email", models.ModuleVoicemail, models.SetVMDeleteAfterMail},
+		{"transcribe_mode", models.ModuleTranscription, models.SetTRVoicemailMode},
 		{"pin_from_own_endpoint", models.ModuleVoicemail, models.SetVMPinFromOwn},
 	}
 )
@@ -401,6 +444,12 @@ func applyMailboxSettings(box *models.VoicemailBox, vals map[string]interface{})
 			box.SkipInstructions = boolOrNil(v)
 		case "attach_file":
 			box.AttachFile = boolOrNil(v)
+		case "email_notify":
+			box.EmailNotify = boolOrNil(v)
+		case "delete_after_email":
+			box.DeleteAfterEmail = boolOrNil(v)
+		case "transcribe_mode":
+			box.TranscribeMode = stringOrNil(v)
 		case "pin_from_own_endpoint":
 			box.PinFromOwnEndpoint = stringOrNil(v)
 		}
@@ -411,6 +460,7 @@ func applyMailboxSettings(box *models.VoicemailBox, vals map[string]interface{})
 // models.BoxOverrides.
 func restoreMailboxSettings(box *models.VoicemailBox, own map[string]interface{}) {
 	box.MaxMessages, box.MaxMessageSecs, box.SkipInstructions, box.AttachFile, box.PinFromOwnEndpoint = nil, nil, nil, nil, nil
+	box.EmailNotify, box.DeleteAfterEmail, box.TranscribeMode = nil, nil, nil
 	vals := map[string]interface{}{}
 	for _, f := range mailboxSettingFields {
 		if v, ok := own[string(f.module)+"."+f.key]; ok {

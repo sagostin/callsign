@@ -28,8 +28,12 @@ type VoicemailBox struct {
 	Email string `json:"email"`
 	// Per-mailbox values below are this mailbox's own settings; nil inherits
 	// the tenant, plan or system value (settings.go).
-	AttachFile         *bool `json:"attach_file"`
-	TranscriptionEmail bool  `json:"transcription_email" gorm:"default:false"`
+	AttachFile       *bool `json:"attach_file"`
+	EmailNotify      *bool `json:"email_notify"`
+	DeleteAfterEmail *bool `json:"delete_after_email"`
+	// TranscribeMode is transcription.voicemail_mode for this box.
+	TranscribeMode     *string `json:"transcribe_mode" gorm:"size:16"`
+	TranscriptionEmail bool    `json:"transcription_email" gorm:"default:false"`
 
 	// Settings
 	Enabled          bool   `json:"enabled" gorm:"default:true"`

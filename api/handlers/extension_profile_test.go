@@ -152,3 +152,80 @@ func TestExtensionProfiles(t *testing.T) {
 		t.Error("an unused field is still there")
 	}
 }
+
+// Audio, voicemail and pickup groups in a profile.
+func TestExtensionProfileSettings(t *testing.T) {
+	withFakeFS(t)
+	db := newTestDB(t, &models.Tenant{}, &models.TenantProfile{}, &models.ModuleState{}, &models.SettingValue{}, &models.Extension{},
+		&models.ExtensionProfile{}, &models.CallHandlingRule{}, &models.VoicemailBox{}, &models.ClassOfService{}, &models.Location{})
+	h := &Handler{DB: db}
+	app := tenantApp(1)
+	app.Post("/profiles", h.CreateExtensionProfile)
+	app.Put("/profiles/:id", h.UpdateExtensionProfile)
+	app.Post("/profiles/:id/duplicate", h.DuplicateExtensionProfile)
+	db.Create(&models.Tenant{Name: "A", Domain: "a.test", Enabled: true})
+	do := func(method, path, body string, want int) string {
+		t.Helper()
+		st, b := doJSON(t, app, method, path, body)
+		if st != want {
+			t.Fatalf("%s %s %s: %d, want %d: %s", method, path, body, st, want, b)
+		}
+		return string(b)
+	}
+	get := func(id uint) (p models.ExtensionProfile) {
+		t.Helper()
+		if err := db.First(&p, id).Error; err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	do("POST", "/profiles", `{"name":"Desk"}`, 201)
+	p := get(1)
+	db.Create(&models.TenantProfile{Name: "Plan"})
+	db.Model(&models.Tenant{}).Where("id = 1").Update("profile_id", 1)
+	db.Create(&models.SettingValue{Scope: models.SettingScopeProfile, ScopeID: 1, Module: models.ModuleVoicemail, Key: models.SetVMDeleteAfterMail, Value: "false", Locked: true})
+	for _, bad := range []string{`{"ring_tone":"auto-answer"}`, `{"call_group":"a b"}`, `{"settings":{"voicemail.max_messages":5}}`, `{"settings":{"voicemail.email_notify":"yes"}}`,
+		`{"settings":{"voicemail.email_delete_after":true}}`, `{"settings":{"call_handling.hold_music":"/etc/passwd"}}`, `{"settings":[]}`} {
+		do("PUT", "/profiles/1", bad, 400)
+	}
+	db.Create(&models.Extension{TenantID: 1, Extension: "77", ProfileID: &p.ID, VoicemailEnabled: true, VoicemailMailTo: "x@a.test"})
+	do("PUT", "/profiles/1", `{"ring_tone":"shop","call_group":"Sales,floor","settings":{"voicemail.email_notify":false,"transcription.voicemail_mode":"off"}}`, 200)
+	do("PUT", "/profiles/1", `{"permissions":{"voicemail":false},"settings":{"transcription.voicemail_mode":null}}`, 200)
+	if p = get(1); p.RingTone != "shop" || p.CallGroup != "sales, floor" || fmt.Sprint(p.Settings) != "map[voicemail.email_notify:false]" {
+		t.Errorf("audio and voicemail: %+v", p)
+	}
+	boxes := func() (list []models.VoicemailBox) { db.Where("extension = '77'").Find(&list); return }
+	if n := len(boxes()); n != 0 {
+		t.Errorf("voicemail off made %d mailboxes", n)
+	}
+	do("PUT", "/profiles/1", `{"permissions":{"voicemail":true}}`, 200)
+	if b := boxes(); len(b) != 1 || !b[0].Enabled || b[0].Email != "x@a.test" {
+		t.Errorf("voicemail on: %+v", b)
+	}
+	do("PUT", "/profiles/1", `{"permissions":{"voicemail":false}}`, 200)
+	if b := boxes(); len(b) != 1 || b[0].Enabled {
+		t.Errorf("voicemail off: %+v", b)
+	}
+	do("PUT", "/profiles/1", `{"permissions":{"voicemail":null}}`, 200)
+	if b := boxes(); !b[0].Enabled {
+		t.Errorf("left to the extension: %+v", b)
+	}
+	app.Get("/profiles/:id/settings", h.GetExtensionProfileSettings)
+	if b := do("GET", "/profiles/1/settings", "", 200); !strings.Contains(b, `"key":"email_notify"`) || strings.Contains(b, "max_messages") {
+		t.Errorf("a profile's settings: %s", b)
+	}
+	do("GET", "/profiles/99/settings", "", 404)
+	do("POST", "/profiles/1/duplicate", "", 201)
+	if c := get(2); c.RingTone != "shop" || c.CallGroup != "sales, floor" || len(c.Settings) != 1 {
+		t.Errorf("the copy: %+v", c)
+	}
+
+	// A portal can't change what the profile decides, but may repeat it.
+	do("PUT", "/profiles/1", `{"permissions":{"voicemail":false}}`, 200)
+	var e models.Extension
+	db.First(&e, "extension = '77'")
+	yes, no := true, false
+	if h.setVoicemail(&e, &yes) == nil || h.setVoicemail(&e, &no) != nil || !e.VoicemailEnabled {
+		t.Error("the portal changed voicemail the profile decides")
+	}
+}

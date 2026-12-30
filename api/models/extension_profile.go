@@ -46,6 +46,16 @@ type ExtensionProfile struct {
 	LocationID              *uint  `json:"location_id" gorm:"index"`
 	AccountCode             string `json:"account_code"`
 
+	// The ring their phones play, and whose calls they may pick up, for those
+	// that don't say themselves (WithProfile). See Extension.
+	RingTone    string `json:"ring_tone"`
+	CallGroup   string `json:"call_group"`
+	PickupGroup string `json:"pickup_group"`
+
+	// Settings are values of inherited settings by "module.key", under the
+	// extension's own and over the tenant's (profile_settings.go).
+	Settings map[string]interface{} `json:"settings" gorm:"serializer:json;type:text"`
+
 	// Extension count is computed, not stored
 }
 
@@ -61,6 +71,9 @@ type ExtensionPermissions struct {
 	// Recording: whether its extensions' calls are recorded, both ways,
 	// whatever they or the tenant set. Unset leaves it to them.
 	Recording *bool `json:"recording,omitempty"`
+	// Voicemail: whether its extensions have voicemail, whatever they set.
+	// Unset leaves it to them.
+	Voicemail *bool `json:"voicemail,omitempty"`
 	// Monitor: may listen to, whisper on and barge into other extensions'
 	// calls (*33, *34, *35). Off unless given.
 	Monitor bool `json:"monitor"`

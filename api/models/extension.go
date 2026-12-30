@@ -132,6 +132,9 @@ type Extension struct {
 	MaxRegistrations int    `json:"max_registrations" gorm:"default:5"` // Max simultaneous registrations
 
 	// Call groups
+	// RingTone is a ring tone name (ring_tone.go) sent with calls to this
+	// extension that don't come with one from a number or ring group.
+	RingTone    string `json:"ring_tone"`
 	CallGroup   string `json:"call_group"`   // Group for pickup
 	PickupGroup string `json:"pickup_group"` // Group to pickup from
 

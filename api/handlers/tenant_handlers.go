@@ -337,6 +337,7 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		EmergencyCallerIDNumber *string `json:"emergency_caller_id_number"`
 		// For billing: on the extension's call records (accountcode).
 		AccountCode *string `json:"account_code"`
+		RingTone    *string `json:"ring_tone"`
 
 		// Call permissions, used when the extension has no profile.
 		TollAllow      *string `json:"toll_allow"`
@@ -516,6 +517,11 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	}
 	if input.AccountCode != nil {
 		ext.AccountCode = strings.TrimSpace(*input.AccountCode)
+	}
+	if input.RingTone != nil {
+		if ext.RingTone = strings.TrimSpace(*input.RingTone); models.CheckRingTone(ext.RingTone) != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": sentence(models.CheckRingTone(ext.RingTone))})
+		}
 	}
 	if input.EmergencyCallerIDName != nil {
 		ext.EmergencyCallerIDName = strings.TrimSpace(*input.EmergencyCallerIDName)
@@ -800,7 +806,7 @@ func (h *Handler) ListVoicemailBoxes(c *fiber.Ctx) error {
 		}
 	}
 	layers := models.TenantSettingLayers(h.DB, tenantID)
-	inherited := mailboxEffectiveView(layers.Voicemail(nil))
+	profiles := models.MailboxProfiles(h.DB, tenantID)
 	onCall := map[uint]bool{}
 	var lists []models.OnCallList
 	h.DB.Select("box_id").Where("tenant_id = ? AND enabled = ?", tenantID, true).Find(&lists)
@@ -809,6 +815,8 @@ func (h *Handler) ListVoicemailBoxes(c *fiber.Ctx) error {
 	}
 	out := make([]voicemailBoxView, 0, len(boxes))
 	for i, b := range boxes {
+		layers := layers.WithExtensionProfile(profiles[b.Extension])
+		inherited := mailboxEffectiveView(layers.Voicemail(nil))
 		out = append(out, voicemailBoxView{
 			VoicemailBox: b, OwnerName: owners[b.Extension], HasPin: b.Password != "", OnCall: onCall[b.ID],
 			Effective: mailboxEffectiveView(layers.Voicemail(&boxes[i])), Inherited: inherited,
@@ -907,7 +915,7 @@ func (h *Handler) CreateVoicemailBox(c *fiber.Ctx) error {
 	}
 	// The mailbox's own settings are checked like any other value; unset
 	// ones inherit.
-	box.MaxMessages, box.MaxMessageSecs, box.SkipInstructions, box.AttachFile = nil, nil, nil, nil
+	restoreMailboxSettings(&box, nil)
 	vals, err := h.extensionSettingsFromBody(c, box.TenantID, mailboxSettingFields)
 	if err != nil {
 		return settingError(c, err)
@@ -1053,7 +1061,7 @@ func (h *Handler) ListVoicemailMessages(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to fetch messages"})
 	}
 
-	return c.JSON(fiber.Map{"data": messages, "box": box, "transcription": h.mailboxTranscription(tenantID),
+	return c.JSON(fiber.Map{"data": messages, "box": box, "transcription": h.mailboxTranscription(tenantID, box.ID),
 		"summary": transcription.SummaryAvailability(h.DB, tenantID, models.AISourceVoicemail), "summaries": h.voicemailSummaries(messages)})
 }
 
@@ -1133,10 +1141,11 @@ func (h *Handler) MarkVoicemailRead(c *fiber.Ctx) error {
 // voicemail settings (PIN, email, on/off), creating it when voicemail is
 // first turned on. The PIN is what callers enter on the phone.
 func (h *Handler) syncExtensionMailbox(ext *models.Extension) {
+	on, _ := models.VoicemailOn(h.DB, ext)
 	var box models.VoicemailBox
 	err := h.DB.Where("tenant_id = ? AND extension = ?", ext.TenantID, ext.Extension).First(&box).Error
 	if err != nil {
-		if !ext.VoicemailEnabled {
+		if !on {
 			return
 		}
 		if !h.voicemailBoxAllowed(ext.TenantID, ext.Extension) {
@@ -1149,7 +1158,7 @@ func (h *Handler) syncExtensionMailbox(ext *models.Extension) {
 	box.ExtensionID = ext.ID
 	box.Password = ext.VoicemailPassword
 	box.Email = ext.VoicemailMailTo
-	box.Enabled = ext.VoicemailEnabled
+	box.Enabled = on
 	if box.ID == 0 {
 		h.DB.Create(&box)
 		if !box.Enabled { // default:true on Create ignores false
@@ -3295,7 +3304,12 @@ func (h *Handler) readProfile(c *fiber.Ctx, p *models.ExtensionProfile) error {
 		Emergency      *string         `json:"emergency_caller_id_number"`
 		AccountCode    *string         `json:"account_code"`
 		// Location: null (or 0) leaves it to the extension.
-		Location json.RawMessage `json:"location_id"`
+		Location    json.RawMessage `json:"location_id"`
+		RingTone    *string         `json:"ring_tone"`
+		CallGroup   *string         `json:"call_group"`
+		PickupGroup *string         `json:"pickup_group"`
+		// Settings by "module.key"; null leaves one to the extension.
+		Settings map[string]json.RawMessage `json:"settings"`
 	}
 	bad := errors.New("That profile can't be read")
 	if json.Unmarshal(c.Body(), &in) != nil {
@@ -3342,6 +3356,15 @@ func (h *Handler) readProfile(c *fiber.Ctx, p *models.ExtensionProfile) error {
 	if err := p.CleanIdentity(); err != nil {
 		return errors.New(sentence(err))
 	}
+	set(&p.RingTone, in.RingTone)
+	set(&p.CallGroup, in.CallGroup)
+	set(&p.PickupGroup, in.PickupGroup)
+	if err := p.CleanGroups(); err != nil {
+		return errors.New(sentence(err))
+	}
+	if err := p.SetSettings(h.DB, in.Settings); err != nil {
+		return errors.New(sentence(err))
+	}
 	if len(in.Location) > 0 {
 		id, err := readID(in.Location)
 		if err != nil {
@@ -3386,7 +3409,8 @@ func (h *Handler) DuplicateExtensionProfile(c *fiber.Ctx) error {
 		Permissions: profile.Permissions, CallHandling: profile.CallHandling,
 		ClassOfServiceID: profile.ClassOfServiceID, Tags: profile.Tags,
 		OutboundCallerIDName: profile.OutboundCallerIDName, OutboundCallerIDNumber: profile.OutboundCallerIDNumber,
-		EmergencyCallerIDNumber: profile.EmergencyCallerIDNumber, LocationID: profile.LocationID, AccountCode: profile.AccountCode}
+		EmergencyCallerIDNumber: profile.EmergencyCallerIDNumber, LocationID: profile.LocationID, AccountCode: profile.AccountCode,
+		RingTone: profile.RingTone, CallGroup: profile.CallGroup, PickupGroup: profile.PickupGroup, Settings: profile.Settings}
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
 		var rules []models.CallHandlingRule
 		if err := tx.Where("profile_id = ? AND tenant_id = ?", profile.ID, tenantID).Order("priority, id").Find(&rules).Error; err != nil {
@@ -3434,6 +3458,11 @@ func (h *Handler) UpdateExtensionProfile(c *fiber.Ctx) error {
 		h.logWarn("API", "UpdateExtensionProfile: Extension profile not found", h.reqFields(c, nil))
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension profile not found"})
 	}
+	voicemail := profile.Permissions.Voicemail
+	if voicemail != nil {
+		v := *voicemail // readProfile writes through the pointer
+		voicemail = &v
+	}
 
 	if err := h.readProfile(c, &profile); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
@@ -3442,6 +3471,13 @@ func (h *Handler) UpdateExtensionProfile(c *fiber.Ctx) error {
 	if err := h.DB.Save(&profile).Error; err != nil {
 		h.logError("API", "UpdateExtensionProfile: Failed to update extension profile", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update extension profile"})
+	}
+	if !sameBool(voicemail, profile.Permissions.Voicemail) {
+		var exts []models.Extension
+		h.DB.Where("tenant_id = ? AND profile_id = ?", tenantID, profile.ID).Find(&exts)
+		for i := range exts {
+			h.syncExtensionMailbox(&exts[i])
+		}
 	}
 
 	// Its extensions' call classes and recording are in cached directory

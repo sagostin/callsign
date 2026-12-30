@@ -61,7 +61,8 @@ func separateMailbox(tx *gorm.DB, ext *Extension) error {
 			return err
 		}
 	}
-	set := map[string]interface{}{"extension_id": ext.ID, "password": ext.VoicemailPassword, "email": ext.VoicemailMailTo, "enabled": ext.VoicemailEnabled}
+	on, _ := VoicemailOn(tx, ext)
+	set := map[string]interface{}{"extension_id": ext.ID, "password": ext.VoicemailPassword, "email": ext.VoicemailMailTo, "enabled": on}
 	if olderFile(used.GreetingPath, ext.CreatedAt) {
 		set["greeting_path"], set["greeting_type"] = "", ""
 	}

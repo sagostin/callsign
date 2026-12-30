@@ -233,6 +233,11 @@ func (n *CallMapNode) detail(format string, args ...interface{}) {
 	n.Details = append(n.Details, fmt.Sprintf(format, args...))
 }
 
+func (b *callMapBuilder) hasVoicemail(e *Extension) bool {
+	on, _ := VoicemailOn(b.db, e)
+	return on
+}
+
 func (b *callMapBuilder) moduleOn(k ModuleKey) bool {
 	on, seen := b.modules[k]
 	if !seen {
@@ -887,7 +892,7 @@ func (b *callMapBuilder) handlingRow(n *CallMapNode, e *Extension, row *Handling
 			if box == "" {
 				box = e.Extension
 			}
-			if !b.moduleOn(ModuleVoicemail) || (box == e.Extension && !e.VoicemailEnabled) {
+			if !b.moduleOn(ModuleVoicemail) || (box == e.Extension && !b.hasVoicemail(e)) {
 				couldNot = true
 				continue
 			}

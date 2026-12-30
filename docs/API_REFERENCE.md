@@ -53,7 +53,8 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | GET | `/api/extension-profiles` | List extension profiles |
 | POST | `/api/extension-profiles` | Create profile |
 | GET | `/api/extension-profiles/:id` | Get profile |
-| PUT | `/api/extension-profiles/:id` | Update profile; what isn't sent stays as it is. `class_of_service_id` (null: left to the extension) and `tags` decide calls out. `outbound_caller_id_name`, `outbound_caller_id_number`, `emergency_caller_id_number`, `location_id` and `account_code` are for extensions that have none of their own |
+| PUT | `/api/extension-profiles/:id` | Update profile; what isn't sent stays as it is. `class_of_service_id` (null: left to the extension) and `tags` decide calls out. `outbound_caller_id_name`, `outbound_caller_id_number`, `emergency_caller_id_number`, `location_id`, `account_code`, `ring_tone`, `call_group` and `pickup_group` are for extensions that have none of their own. `permissions.voicemail` (true, false or null) turns voicemail on or off for all of them. `settings` holds inherited settings by name, such as `{"voicemail.email_notify": false}`; null clears one |
+| GET | `/api/extension-profiles/:id/settings` | The inherited settings a profile can set, with its values and what applies without them |
 | POST | `/api/extension-profiles/:id/duplicate` | Copy a profile with its call handling rules |
 | DELETE | `/api/extension-profiles/:id` | Delete profile |
 | GET/POST/PUT/DELETE | `/api/extension-profiles/:id/call-rules[/:ruleId]` | Profile call handling rules |
@@ -99,7 +100,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 
 | Method | Path | Description |
 |---|---|---|
-| CRUD | `/api/voicemail/boxes[/:ext]` | Voicemail box management |
+| CRUD | `/api/voicemail/boxes[/:ext]` | Voicemail box management. `email_notify`, `attach_file`, `delete_after_email` and `transcribe_mode` (`automatic`, `on_demand`, `off`) are the box's own; null inherits |
 | GET | `/api/voicemail/boxes/:ext/messages` | List messages in box |
 | GET | `/api/voicemail/messages/:id` | Get message details |
 | DELETE | `/api/voicemail/messages/:id` | Delete message |

@@ -186,10 +186,7 @@ func holdMusicAvailable(v string, tenantID uint) bool {
 // HoldMusic is what an extension's calls hold to, or with ext nil the
 // tenant's: "" for the server's default.
 func HoldMusic(db *gorm.DB, tenantID uint, ext *Extension) string {
-	l := tenantLayers(db, tenantID)
-	if ext != nil {
-		l = l.WithExtension(ExtensionOverrides(ext))
-	}
+	l := extensionLayers(db, tenantID, ext)
 	v := settingString(l, SettingsCallHandling, SetCHHoldMusic)
 	if v == HoldMusicAuto || !holdMusicAvailable(v, tenantID) {
 		return tenantUploadedMusic(tenantID)

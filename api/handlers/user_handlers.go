@@ -117,6 +117,7 @@ func (h *Handler) GetUserSettings(c *fiber.Ctx) error {
 	var ext models.Extension
 	h.DB.Where("user_id = ? AND tenant_id = ?", claims.UserID, middleware.GetTenantID(c)).First(&ext)
 	perms := models.EffectivePermissionsOf(h.DB, &ext)
+	voicemail, _ := models.VoicemailOn(h.DB, &ext)
 
 	return c.JSON(fiber.Map{
 		"user": map[string]interface{}{
@@ -136,7 +137,7 @@ func (h *Handler) GetUserSettings(c *fiber.Ctx) error {
 			"forward_busy_dest":      models.EffectiveForward(h.DB, &ext, models.RuleOnPhone),
 			"forward_no_answer":      models.EffectiveForward(h.DB, &ext, models.RuleNoAnswer) != "",
 			"forward_no_answer_dest": models.EffectiveForward(h.DB, &ext, models.RuleNoAnswer),
-			"voicemail_enabled":      ext.VoicemailEnabled,
+			"voicemail_enabled":      voicemail,
 			"follow_me_enabled":      ext.FollowMeEnabled,
 			"record_inbound":         perms.RecordInbound,
 			"record_outbound":        perms.RecordOutbound,
@@ -209,8 +210,8 @@ func (h *Handler) UpdateUserSettings(c *fiber.Ctx) error {
 		if why := models.CallLocksOf(h.DB, &ext).CheckChange(&before, &ext, true); why != "" {
 			return callLocked(c, why)
 		}
-		if req.VoicemailEnabled != nil {
-			ext.VoicemailEnabled = *req.VoicemailEnabled
+		if err := h.setVoicemail(&ext, req.VoicemailEnabled); err != nil {
+			return settingError(c, err)
 		}
 	}
 

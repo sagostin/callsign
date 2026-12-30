@@ -108,7 +108,7 @@ import { computed, ref } from 'vue'
 
 const props = defineProps({
   settings: { type: Array, default: () => [] },
-  scope: { type: String, required: true }, // system | profile | tenant | extension
+  scope: { type: String, required: true }, // system | profile | tenant | extension_profile | extension
   busy: { type: String, default: null }, // "module.key" being saved
   hideGroups: { type: Boolean, default: false }, // when the page already titles them
 })
@@ -118,8 +118,8 @@ const MODULE_TITLES = { voicemail: 'Voicemail', call_handling: 'Call handling', 
 const SCOPE_NAMES = { system: 'the system', profile: 'the plan', tenant: 'the tenant', extension: 'this extension' }
 
 const canLock = computed(() => props.scope === 'system' || props.scope === 'profile')
-const inheritLabel = computed(() => (props.scope === 'system' ? 'Default' : 'Inherit'))
-const resetLabel = computed(() => (props.scope === 'system' ? 'Use default' : 'Inherit'))
+const inheritLabel = computed(() => ({ system: 'Default', extension_profile: 'Not set' }[props.scope] || 'Inherit'))
+const resetLabel = computed(() => ({ system: 'Use default', extension_profile: 'Don’t set' }[props.scope] || 'Inherit'))
 const lockTitle = computed(() =>
   props.scope === 'system'
     ? 'Plans, tenants and extensions can’t change a locked value'
@@ -161,6 +161,9 @@ function from(source, name) {
 function sourceText(s) {
   if (s.locked_by) {
     return `Locked by ${from(s.locked_by, s.source_name)}: ${fmt(s, s.value)}.`
+  }
+  if (props.scope === 'extension_profile') {
+    return s.own !== null && s.own !== undefined ? 'Set here, unless the extension has its own.' : `Left to the extension. Without its own: ${fmt(s, s.inherited)}, from ${from(s.inherited_source)}.`
   }
   if (s.own !== null && s.own !== undefined) {
     const lock = s.own_locked ? ' Locked for lower levels.' : ''

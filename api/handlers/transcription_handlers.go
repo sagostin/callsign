@@ -152,6 +152,6 @@ func (h *Handler) summaryUsage(tenantID uint) *models.LimitUsage {
 
 // mailboxTranscription is what a mailbox's message list says about
 // transcripts, for the Transcribe button.
-func (h *Handler) mailboxTranscription(tenantID uint) transcription.Availability {
-	return transcription.VoicemailAvailability(h.DB, tenantID)
+func (h *Handler) mailboxTranscription(tenantID, boxID uint) transcription.Availability {
+	return transcription.VoicemailAvailability(h.DB, tenantID, boxID)
 }

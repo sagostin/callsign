@@ -292,6 +292,17 @@
       </div>
 
       <div class="card">
+        <h3>Ring tone</h3>
+        <div class="form-group">
+          <label for="ext-tone">Ring tone name</label>
+          <input id="ext-tone" v-model="ringTone" class="input-field" maxlength="40" spellcheck="false" :placeholder="fromProfile.ringTone ? `From its profile: ${fromProfile.ringTone}` : 'e.g. front-desk'">
+          <span v-if="ringToneError(ringTone.trim())" class="help-text text-bad" role="alert">{{ ringToneError(ringTone.trim()) }}</span>
+          <span class="help-text">Its phones that have a ring set up for this name play it for calls to this extension. A ring tone from the number or ring group comes first.</span>
+        </div>
+        <button class="btn-primary" :disabled="!!ringToneError(ringTone.trim())" @click="saveRingTone">Save ring tone</button>
+      </div>
+
+      <div class="card">
         <h3>Call Pickup</h3>
         <p class="help-text" style="margin-bottom: 16px;">
           Colleagues in the same group can answer this extension's ringing calls by dialling <strong>*8</strong>.
@@ -299,12 +310,12 @@
         </p>
         <div class="form-group">
           <label for="pickup-in">Pickup groups this extension is in</label>
-          <input id="pickup-in" v-model="pickup.callGroup" class="input-field" placeholder="e.g. sales, support">
+          <input id="pickup-in" v-model="pickup.callGroup" class="input-field" :placeholder="fromProfile.callGroup ? `From its profile: ${fromProfile.callGroup}` : 'e.g. sales, support'">
           <span class="help-text">Separate groups with commas. Leave empty to keep its calls out of group pickup.</span>
         </div>
         <div class="form-group">
           <label for="pickup-from">Groups it picks up from</label>
-          <input id="pickup-from" v-model="pickup.pickupGroup" class="input-field" :placeholder="pickup.callGroup ? 'Same as its own groups' : 'e.g. sales'">
+          <input id="pickup-from" v-model="pickup.pickupGroup" class="input-field" :placeholder="fromProfile.pickupGroup ? `From its profile: ${fromProfile.pickupGroup}` : pickup.callGroup || fromProfile.callGroup ? 'Same as its own groups' : 'e.g. sales'">
           <span class="help-text">Only needed when it should answer for groups it isn't in, such as a receptionist.</span>
         </div>
         <button class="btn-primary" @click="savePickup">Save pickup groups</button>
@@ -328,13 +339,14 @@
       <div class="card">
         <div class="card-header-row">
           <h3>Voicemail Settings</h3>
-          <label class="switch">
-            <input type="checkbox" v-model="vm.enabled">
+          <label v-if="fromProfile.voicemail === undefined" class="switch">
+            <input type="checkbox" v-model="vm.enabled" aria-label="Voicemail">
             <span class="slider round"></span>
           </label>
         </div>
+        <p v-if="fromProfile.voicemail !== undefined" class="help-text" style="margin-bottom: 16px;">Turned {{ fromProfile.voicemail ? 'on' : 'off' }} by the extension profile <router-link :to="`/admin/extension-profiles/${currentProfile.id}`">{{ currentProfile.name }}</router-link>.</p>
         
-        <div class="form-grid" v-if="vm.enabled">
+        <div class="form-grid" v-if="hasVoicemail">
           <div class="form-group">
             <label>Voicemail PIN</label>
             <input type="text" v-model="vm.pin" class="input-field code" maxlength="12" inputmode="numeric" placeholder="Leave empty to keep the current PIN">
@@ -372,9 +384,9 @@
           </div>
         </div>
         
-        <div v-if="vm.enabled && mailboxSettings.length" class="mailbox-settings">
+        <div v-if="hasVoicemail && mailboxSettings.length" class="mailbox-settings">
           <h4>Mailbox settings</h4>
-          <p class="help-text">Each one follows the tenant's default unless set here. Changes save straight away.</p>
+          <p class="help-text">Each one follows its profile or the tenant unless set here. Changes save straight away.</p>
           <InheritedSettings
             hide-groups
             scope="extension"
@@ -384,7 +396,7 @@
           />
         </div>
 
-        <div class="disabled-notice" v-else-if="!vm.enabled">
+        <div class="disabled-notice" v-else-if="!hasVoicemail">
           <p>Voicemail is disabled for this extension.</p>
         </div>
       </div>
@@ -465,6 +477,7 @@ import { useInheritedSettings } from '@/composables/useInheritedSettings'
 import ExtensionEndpoints from '../../components/features/ExtensionEndpoints.vue'
 import { classChoice, describeCalls, tagList } from './classText'
 import { profileSummary } from './extensionProfileText'
+import { ringToneError } from '@/utils/ringTone'
 import CallHandling from '@/components/calls/CallHandling.vue'
 import TryCall from '@/components/calls/TryCall.vue'
 import { extensionsAPI, extensionProfilesAPI, classesOfServiceAPI, usersAPI, numbersAPI, locationAPI, voicemailAPI, tenantSettingsAPI } from '@/services/api'
@@ -475,29 +488,29 @@ const toast = inject('toast')
 
 // The extension's own values of inherited settings: ring time lives on the
 // extension, the voicemail ones on its mailbox. null returns to inheriting.
+const EXTENSION_FIELDS = {
+  'call_handling.hold_music': 'hold_music',
+  'call_handling.language': 'language',
+  'recording.automatic': 'auto_record',
+  'transcription.recording_auto': 'transcribe_recordings',
+  'transcription.live_auto': 'transcribe_live',
+}
 const MAILBOX_FIELDS = {
-  max_messages: 'max_messages',
-  max_message_secs: 'max_message_secs',
-  skip_instructions: 'skip_instructions',
-  email_attach_audio: 'attach_file',
-  pin_from_own_endpoint: 'pin_from_own_endpoint',
+  'voicemail.max_messages': 'max_messages',
+  'voicemail.max_message_secs': 'max_message_secs',
+  'voicemail.skip_instructions': 'skip_instructions',
+  'voicemail.email_notify': 'email_notify',
+  'voicemail.email_attach_audio': 'attach_file',
+  'voicemail.email_delete_after': 'delete_after_email',
+  'transcription.voicemail_mode': 'transcribe_mode',
+  'voicemail.pin_from_own_endpoint': 'pin_from_own_endpoint',
 }
 const extSettings = useInheritedSettings(
   () => tenantSettingsAPI.extensionSettings(extension.value.ext),
   async (module, key, value) => {
-    if (module === 'call_handling' && key === 'hold_music') {
-      await extensionsAPI.update(extension.value.id, { hold_music: value })
-    } else if (module === 'call_handling' && key === 'language') {
-      await extensionsAPI.update(extension.value.id, { language: value })
-    } else if (module === 'recording' && key === 'automatic') {
-      await extensionsAPI.update(extension.value.id, { auto_record: value })
-    } else if (module === 'transcription' && key === 'recording_auto') {
-      await extensionsAPI.update(extension.value.id, { transcribe_recordings: value })
-    } else if (module === 'transcription' && key === 'live_auto') {
-      await extensionsAPI.update(extension.value.id, { transcribe_live: value })
-    } else if (module === 'voicemail' && MAILBOX_FIELDS[key]) {
-      await voicemailAPI.updateBox(extension.value.ext, { [MAILBOX_FIELDS[key]]: value })
-    }
+    const field = `${module}.${key}`
+    if (EXTENSION_FIELDS[field]) await extensionsAPI.update(extension.value.id, { [EXTENSION_FIELDS[field]]: value })
+    else if (MAILBOX_FIELDS[field]) await voicemailAPI.updateBox(extension.value.ext, { [MAILBOX_FIELDS[field]]: value })
     return tenantSettingsAPI.extensionSettings(extension.value.ext)
   },
   toast,
@@ -507,7 +520,7 @@ const musicSettings = computed(() => extSettings.settings.value.filter(s => s.ke
 const languageSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'call_handling' && s.key === 'language'))
 const recordSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'recording'))
 const transcriptSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'transcription' && (s.key === 'recording_auto' || s.key === 'live_auto')))
-const mailboxSettings = computed(() => extSettings.settings.value.filter(s => s.module === 'voicemail' && MAILBOX_FIELDS[s.key]))
+const mailboxSettings = computed(() => extSettings.settings.value.filter(s => MAILBOX_FIELDS[`${s.module}.${s.key}`]))
 const isLoading = ref(false)
 const faxLine = ref(false)
 const savingFaxLine = ref(false)
@@ -585,6 +598,8 @@ const fromProfile = computed(() => {
     name: p.outbound_caller_id_name, number: p.outbound_caller_id_number, account: p.account_code,
     location: locations.value.find((l) => l.id === p.location_id)?.name,
     emergency: elsewhere ? '' : p.emergency_caller_id_number,
+    ringTone: p.ring_tone, callGroup: p.call_group, pickupGroup: p.pickup_group,
+    voicemail: p.permissions.voicemail ?? undefined,
   }
 })
 
@@ -603,6 +618,24 @@ function permissionPayload() {
 // leftRecording: the recording choice of the profile being left, unless the
 // plan or system decides anyway.
 const leftRecording = ref(null)
+// leftSettings: what the profile gave it for audio, voicemail and pickup
+// where it has none of its own.
+const leftSettings = ref(null)
+function settingsLeft(prev) {
+  const ext = {}
+  const box = {}
+  for (const [id, value] of Object.entries(prev.settings)) {
+    const s = extSettings.settings.value.find((x) => `${x.module}.${x.key}` === id)
+    if (!s || s.locked_by || (s.own !== null && s.own !== undefined)) continue
+    if (EXTENSION_FIELDS[id]) ext[EXTENSION_FIELDS[id]] = value
+    else if (MAILBOX_FIELDS[id]) box[MAILBOX_FIELDS[id]] = value
+  }
+  if (!ringTone.value) ext.ring_tone = prev.ring_tone
+  if (!pickup.value.callGroup) ext.call_group = prev.call_group
+  if (!pickup.value.pickupGroup) ext.pickup_group = prev.pickup_group
+  if (typeof prev.permissions.voicemail === 'boolean') ext.voicemail_enabled = prev.permissions.voicemail
+  return { ext, box }
+}
 let leftCalls = null // the class and tags taken over, until a profile is chosen again
 let leftOwn = {} // and the caller ID, location and account code
 function takeOver(prev) {
@@ -623,8 +656,10 @@ watch(() => extension.value.profileId, (now, before) => {
     for (const [k, v] of Object.entries(leftOwn)) if (extension.value[k] === v) extension.value[k] = k === 'locationId' ? 0 : ''
   }
   leftOwn = {}
+  leftSettings.value = null
   if (now || !before) return
   const prev = profiles.value.find(p => p.id === before)
+  if (prev) leftSettings.value = settingsLeft(prev)
   const locked = recordSettings.value[0]?.locked_by
   if (typeof prev?.permissions?.recording === 'boolean' && (!locked || locked === 'extension_profile')) {
     leftRecording.value = prev.permissions.recording ? 'all' : 'off'
@@ -643,6 +678,7 @@ watch(() => extension.value.profileId, (now, before) => {
   }
 })
 
+const hasVoicemail = computed(() => fromProfile.value.voicemail ?? vm.value.enabled)
 const extensionId = computed(() => extension.value.id)
 
 const vm = ref({
@@ -671,6 +707,7 @@ const ringsHere = (d) => d.destination_type === 'extension' && String(d.destinat
 
 // Who may pick up its calls, and whose it may
 const pickup = ref({ callGroup: '', pickupGroup: '' })
+const ringTone = ref('')
 
 // Fetch data on mount
 onMounted(async () => {
@@ -705,7 +742,11 @@ async function fetchProfiles() {
       emergency_caller_id_number: p.emergency_caller_id_number || '',
       location_id: p.location_id || 0,
       location_name: p.location_name,
-      account_code: p.account_code || ''
+      account_code: p.account_code || '',
+      ring_tone: p.ring_tone || '',
+      call_group: p.call_group || '',
+      pickup_group: p.pickup_group || '',
+      settings: p.settings || {}
     }))
   } catch (error) {
     console.error('Failed to load profiles', error)
@@ -777,6 +818,7 @@ async function fetchExtension() {
     vm.value.enabled = ext.voicemail_enabled !== false
     extSettings.refresh()
     
+    ringTone.value = ext.ring_tone || ''
     pickup.value = { callGroup: ext.call_group || '', pickupGroup: ext.pickup_group || '' }
   } catch (error) {
     toast?.error('Failed to load extension', error.message)
@@ -848,6 +890,7 @@ async function saveExtension() {
       class_of_service_id: extension.value.classOfServiceId || null,
       // A profile decides permissions; the extension's own apply without one.
       ...(extension.value.profileId ? {} : permissionPayload()),
+      ...(leftSettings.value?.ext || {}),
       ...(isNew.value ? { toll_allow: extension.value.tollAllow } : {})
     }
     
@@ -866,6 +909,8 @@ async function saveExtension() {
       toast?.success('Extension created successfully')
     } else {
       await extensionsAPI.update(extension.value.id, payload)
+      const box = leftSettings.value?.box || {}
+      if (Object.keys(box).length && (payload.voicemail_enabled ?? vm.value.enabled)) await voicemailAPI.updateBox(extension.value.ext, box)
       toast?.success('Extension updated successfully')
     }
     router.push('/admin/extensions')
@@ -892,6 +937,16 @@ const saveVoicemail = async () => {
     extSettings.refresh()
   } catch (error) {
     toast?.error(error.response?.data?.error || error.message || 'Failed to save voicemail settings')
+  }
+}
+
+const saveRingTone = async () => {
+  try {
+    ringTone.value = ringTone.value.trim()
+    await extensionsAPI.update(extension.value.id, { ring_tone: ringTone.value })
+    toast?.success('Ring tone saved')
+  } catch (error) {
+    toast?.error(error.data?.error || error.message || "Couldn't save the ring tone")
   }
 }
 

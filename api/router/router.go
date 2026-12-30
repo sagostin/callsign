@@ -478,6 +478,7 @@ func (r *Router) Init() {
 	extProfiles.Get("/", r.Handler.ListExtensionProfiles)
 	extProfiles.Post("/", r.Handler.CreateExtensionProfile)
 	extProfiles.Get("/:id", r.Handler.GetExtensionProfile)
+	extProfiles.Get("/:id/settings", r.Handler.GetExtensionProfileSettings)
 	extProfiles.Put("/:id", r.Handler.UpdateExtensionProfile)
 	extProfiles.Delete("/:id", r.Handler.DeleteExtensionProfile)
 

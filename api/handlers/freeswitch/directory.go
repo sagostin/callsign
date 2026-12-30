@@ -455,7 +455,7 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 	}
 
 	// Voicemail settings
-	if ext.VoicemailEnabled {
+	if on, _ := models.VoicemailOn(h.DB, ext); on {
 		b.WriteString(`                <param name="vm-enabled" value="true"/>`)
 		b.WriteString("\n")
 	}
@@ -532,12 +532,13 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 	}
 
 	// Call groups
-	if ext.CallGroup != "" {
-		b.WriteString(fmt.Sprintf(`                <variable name="call_group" value="%s"/>`, xmlEscape(ext.CallGroup)))
+	groups := models.WithProfile(h.DB, ext)
+	if groups.CallGroup != "" {
+		b.WriteString(fmt.Sprintf(`                <variable name="call_group" value="%s"/>`, xmlEscape(groups.CallGroup)))
 		b.WriteString("\n")
 	}
-	if ext.PickupGroup != "" {
-		b.WriteString(fmt.Sprintf(`                <variable name="pickup_group" value="%s"/>`, xmlEscape(ext.PickupGroup)))
+	if groups.PickupGroup != "" {
+		b.WriteString(fmt.Sprintf(`                <variable name="pickup_group" value="%s"/>`, xmlEscape(groups.PickupGroup)))
 		b.WriteString("\n")
 	}
 
