@@ -103,6 +103,7 @@ import FormSection from '@/components/forms/FormSection.vue'
 import FormField from '@/components/forms/FormField.vue'
 import CodecChoice from '@/components/forms/CodecChoice.vue'
 import { useUnsavedChanges, useFormErrors } from '@/composables/useForm'
+import { loadLocale } from '@/services/locale'
 
 const toast = inject('toast')
 const route = useRoute()
@@ -137,8 +138,8 @@ const form = ref({
   template_id: null,
   timezone: '',
   language: '',
-  date_format: 'MM/DD/YYYY',
-  time_format: '12h',
+  date_format: 'YYYY-MM-DD',
+  time_format: '24h',
   call_waiting_enabled: true,
   default_volume: 0,
   codecs: ['PCMU', 'PCMA'],
@@ -202,7 +203,11 @@ const save = async () => {
 
 onMounted(async () => {
   deviceTemplatesAPI.list().then((r) => { templates.value = r.data || [] }).catch(() => {})
-  if (isNew.value) return
+  if (isNew.value) {
+    const { date_format, time_format } = await loadLocale()
+    if (!dirty.value) { Object.assign(form.value, { date_format, time_format }); markClean() }
+    return
+  }
   try {
     const { data: p } = await deviceProfilesAPI.get(route.params.id)
     const next = { ...form.value }

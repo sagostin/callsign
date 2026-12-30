@@ -16,8 +16,8 @@
   >
     <FormSection title="Number">
       <FormField label="Phone number" for="num-number" name="destinationNumber" required :error="errors.destinationNumber"
-        hint="With + and the country code, such as +442079460958. Without +, it's read the way your country writes numbers.">
-        <input id="num-number" type="tel" v-model="form.destinationNumber" class="input-field mono" placeholder="+14155550101">
+        hint="With + and the country code. Without +, it's read the way your country writes numbers.">
+        <input id="num-number" type="tel" v-model="form.destinationNumber" class="input-field mono" :placeholder="locale.example">
       </FormField>
       <FormField label="Description" for="num-desc" optional>
         <input id="num-desc" type="text" v-model="form.description" class="input-field" placeholder="Main line, Support, etc.">
@@ -51,6 +51,9 @@ import FormSection from '@/components/forms/FormSection.vue'
 import FormField from '@/components/forms/FormField.vue'
 import { useUnsavedChanges, useFormErrors } from '@/composables/useForm'
 import { useDestinations } from '@/services/destinations'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const router = useRouter()
 const { findType } = useDestinations()

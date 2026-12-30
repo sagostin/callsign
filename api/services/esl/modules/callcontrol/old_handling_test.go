@@ -287,7 +287,8 @@ func (s *Service) oldHandleExtensionCall(ctx *callContext) {
 	ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", ringTime), true)
 	ctx.conn.Execute("set", "hangup_after_bridge=true", true)
 	ctx.conn.Execute("set", "continue_on_fail=true", true)
-	ctx.conn.Execute("set", "ringback=${us-ring}", true)
+	// It was the US ring everywhere; now it's the tenant's country's, here the UK.
+	ctx.conn.Execute("set", "ringback=${uk-ring}", true)
 
 	// Set diversion header for call routing visibility
 	ctx.conn.Execute("set", fmt.Sprintf("sip_h_Diversion=<sip:%s@%s>", ctx.dest, ctx.domain), true)

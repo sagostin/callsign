@@ -158,6 +158,9 @@ import { askFirst } from '@/composables/useAsk'
 import { ref, inject, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import FormField from '@/components/forms/FormField.vue'
 import { numberListsAPI, systemNumberListsAPI } from '@/services/api'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const props = defineProps({ provider: { type: Boolean, default: false } })
 const api = props.provider ? systemNumberListsAPI : numberListsAPI
@@ -224,7 +227,7 @@ const open = async (f) => {
   await nextTick()
   nameInput.value?.focus()
 }
-const openNew = () => open({ name: '', description: '', country: 'US', from: 'upload', source_url: '', every_minutes: 1440, header_name: '', header_value: '', numbers: '' })
+const openNew = () => open({ name: '', description: '', country: locale.country || 'US', from: 'upload', source_url: '', every_minutes: 1440, header_name: '', header_value: '', numbers: '' })
 const openEdit = (l) => open({ ...l, from: l.source_url ? 'url' : 'upload', every_minutes: l.every_minutes || 1440, header_value: '', numbers: '' })
 const readFile = async (e) => {
   const file = e.target.files[0]

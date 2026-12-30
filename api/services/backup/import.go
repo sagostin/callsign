@@ -704,6 +704,17 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 			return 0, fmt.Errorf("extension profiles: %w", err)
 		}
 	}
+	// A tenant exported before countries were written down worked as in the
+	// US, whatever this server's country is.
+	var made models.Tenant
+	if err := tx.Select("id", "settings").First(&made, newTenant).Error; err != nil {
+		return 0, fmt.Errorf("tenant settings: %w", err)
+	}
+	if with, err := models.CountrySettings(made.Settings, "US"); err == nil && with != made.Settings {
+		if err := tx.Model(&models.Tenant{}).Where("id = ?", newTenant).UpdateColumn("settings", with).Error; err != nil {
+			return 0, fmt.Errorf("tenant country: %w", err)
+		}
+	}
 	var keys []string
 	for k := range cleared {
 		keys = append(keys, k)

@@ -5,7 +5,10 @@
         <h3>Carrier routes</h3>
         <p class="text-muted text-sm">Which outside numbers go to which trunk. Every tenant uses these, tried top to bottom, after any routing rules of its own. The first one that matches takes the call. A route matches the number in international format (+1415…, +4420…, worked out from the tenant's country) or exactly the digits dialled. Emergency numbers try the Emergency tab's routes first.</p>
       </div>
-      <button class="btn-primary" @click="openNew">+ Add route</button>
+      <div class="cr-buttons">
+        <button class="btn-secondary" @click="openUsual">Add usual routes</button>
+        <button class="btn-primary" @click="openNew">+ Add route</button>
+      </div>
     </div>
 
     <div v-if="loadError" class="cr-error">{{ loadError }}</div>
@@ -68,8 +71,8 @@
             <label><input type="radio" value="pattern" v-model="mode"> Pattern</label>
           </div>
           <div v-if="mode === 'digits'" class="cr-row3">
-            <FormField label="Starts with" for="cr-prefix" :hint="form.match_on === 'dialled' ? 'The first digits typed. Empty: any.' : form.number_list_id ? '+1 for North America, + for anywhere. Empty: any number on the list.' : '+1 for North America, + for anywhere. Empty: short numbers without +.'">
-              <input id="cr-prefix" v-model="form.digit_prefix" class="input-field code" inputmode="tel" :placeholder="form.match_on === 'dialled' ? '9' : '+1'">
+            <FormField label="Starts with" for="cr-prefix" :hint="form.match_on === 'dialled' ? 'The first digits typed. Empty: any.' : form.number_list_id ? `+${locale.calling_code || '44'} for one country, + for anywhere. Empty: any number on the list.` : `+${locale.calling_code || '44'} for one country, + for anywhere. Empty: short numbers without +.`">
+              <input id="cr-prefix" v-model="form.digit_prefix" class="input-field code" inputmode="tel" :placeholder="form.match_on === 'dialled' ? '9' : `+${locale.calling_code || '44'}`">
             </FormField>
             <FormField label="Shortest" for="cr-min" hint="Digits, prefix included; the + doesn't count.">
               <input id="cr-min" type="number" min="1" max="20" v-model.number="form.digit_min" class="input-field">
@@ -79,7 +82,7 @@
             </FormField>
           </div>
           <FormField v-else label="Pattern" for="cr-pattern" hint="A regular expression on the dialled number; the first (group) is what gets sent.">
-            <input id="cr-pattern" v-model="form.dial_string" class="input-field code" placeholder="^\+(1[2-9]\d{9})$">
+            <input id="cr-pattern" v-model="form.dial_string" class="input-field code" :placeholder="`^\\+(${locale.calling_code || '44'}\\d+)$`">
           </FormField>
 
           <ListMatch v-model:list="form.number_list_id" v-model:not="form.not_on_list" v-model:trunks="form.list_trunks" :lists="lists" />
@@ -150,6 +153,34 @@
 
     </Teleport>
 
+    <!-- Usual routes -->
+    <Teleport to="body">
+    <div v-if="usual" class="modal-overlay" @click.self="usual = null">
+      <div class="modal-card small" role="dialog" aria-modal="true" aria-label="Add usual routes">
+        <div class="modal-header"><h3>Add usual routes</h3></div>
+        <div class="modal-body">
+          <p class="text-sm">Emergency, national and international calls for one country, all on one trunk. Routes you have already stay; those with no trunk get this one.</p>
+          <FormField label="Country" for="cu-country">
+            <select id="cu-country" v-model="usual.country" class="input-field">
+              <option v-for="c in countries" :key="c.code" :value="c.code">{{ c.name }} (+{{ c.calling_code }})</option>
+            </select>
+          </FormField>
+          <FormField label="Trunk" for="cu-gw">
+            <select id="cu-gw" v-model.number="usual.gateway_id" class="input-field">
+              <option :value="0" disabled>{{ gateways.length ? 'Pick a trunk…' : 'Add a trunk first' }}</option>
+              <option v-for="g in gateways" :key="g.id" :value="g.id">{{ g.gateway_name }}{{ g.enabled === false ? ' (off)' : '' }}</option>
+            </select>
+          </FormField>
+          <p v-if="usual.error" class="cr-error" role="alert">{{ usual.error }}</p>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-secondary" @click="usual = null">Cancel</button>
+          <button class="btn-primary" :disabled="saving || !usual.gateway_id" @click="addUsual">{{ saving ? 'Adding…' : 'Add routes' }}</button>
+        </div>
+      </div>
+    </div>
+    </Teleport>
+
     <!-- Delete dialog -->
     <Teleport to="body">
     <div v-if="deleting" class="modal-overlay" @click.self="deleting = null">
@@ -172,6 +203,9 @@ import { systemAPI, systemNumberListsAPI } from '@/services/api'
 import FormField from '@/components/forms/FormField.vue'
 import CodeKind from '@/components/forms/CodeKind.vue'
 import ListMatch from '@/components/forms/ListMatch.vue'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const emit = defineEmits(['count'])
 const toast = inject('toast', null)
@@ -186,6 +220,25 @@ const mode = ref('digits')
 const formError = ref('')
 const saving = ref(false)
 const deleting = ref(null)
+const countries = ref([])
+const home = ref('')
+const usual = ref(null)
+const openUsual = () => { usual.value = { country: home.value, gateway_id: gateways.value.length === 1 ? gateways.value[0].id : 0, error: '' } }
+async function addUsual() {
+  saving.value = true
+  try {
+    const { country, gateway_id } = usual.value
+    const { added, changed } = (await systemAPI.addUsualRoutes({ country, gateway_id })).data
+    usual.value = null
+    const said = [added && `${added} added`, changed && `${changed} given the trunk`].filter(Boolean).join(', ')
+    toast?.success(said ? `Routes: ${said}` : 'You have all of them already')
+    await load()
+  } catch (e) {
+    usual.value.error = e.message || "The routes couldn't be added"
+  } finally {
+    saving.value = false
+  }
+}
 
 const asList = (d) => (Array.isArray(d) ? d : Array.isArray(d?.data) ? d.data : [])
 
@@ -196,6 +249,8 @@ async function load() {
     lists.value = (l.data || []).map((x) => ({ id: x.id, name: x.name, enabled: x.entries > 0, names_trunks: x.trunk_names?.length > 0 }))
     routes.value = asList(r.data ?? r)
     emit('count', routes.value.length)
+    countries.value = r._meta?.countries || []
+    home.value = r._meta?.country || ''
     if (Array.isArray(r.data?.classes ?? r.classes)) classes.value = r.data?.classes ?? r.classes
     gateways.value = asList(g.data ?? g).filter((x) => !x.tenant_id) // a tenant's trunk carries only its own calls
   } catch (e) {
@@ -206,6 +261,7 @@ async function load() {
 const onKey = (e) => {
   if (e.key !== 'Escape') return
   if (deleting.value) deleting.value = null
+  else if (usual.value && !saving.value) usual.value = null
   else if (form.value && !saving.value) form.value = null
 }
 onMounted(() => { load(); window.addEventListener('keydown', onKey) })
@@ -236,7 +292,7 @@ const example = computed(() => {
   const plus = prefix.startsWith('+') ? '+' : ''
   const digits = prefix.slice(plus.length)
   const len = Math.max(Number(f.digit_max) || 0, digits.length)
-  return plus + (digits + '4155550100123456789').slice(0, len)
+  return plus + (digits + (locale.example.slice(1).startsWith(digits) ? locale.example.slice(1 + digits.length) : '') + '0123456789012345').slice(0, len)
 })
 const exampleSent = computed(() => {
   const f = form.value
@@ -248,7 +304,7 @@ function openNew() {
   formError.value = ''
   mode.value = 'digits'
   const next = routes.value.reduce((m, r) => Math.max(m, r.order || 0), 0) + 10
-  form.value = { name: '', description: '', match_on: 'e164', digit_prefix: '+1', digit_min: 11, digit_max: 11, dial_string: '', strip_digits: 0,
+  form.value = { name: '', description: '', match_on: 'e164', digit_prefix: `+${locale.calling_code}`, digit_min: locale.calling_code === '1' ? 11 : 7, digit_max: locale.calling_code === '1' ? 11 : 15, dial_string: '', strip_digits: 0,
     prepend_digits: '', gateway_id: gateways.value[0]?.id || 0, gateway_2_id: 0, toll_allow: '', order: next, enabled: true, only_picked: false, needs_code: false, any_code: false, code_min: 0, code_max: 0, tagsText: '',
     number_list_id: 0, not_on_list: false, list_trunks: false }
 }
@@ -319,6 +375,7 @@ async function remove() {
 .btn-danger { background: #dc2626; color: #fff; border: none; }
 .cr-on { display: inline-flex; width: 16px; height: 16px; accent-color: var(--primary-color); cursor: pointer; }
 .cr-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 12px; }
+.cr-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .cr-head h3 { margin: 0 0 4px; }
 .cr-head p { margin: 0; max-width: 62ch; }
 .cr-table { width: 100%; border-collapse: collapse; background: var(--bg-card, #fff); border: 1px solid var(--border-color); border-radius: var(--radius-md, 8px); overflow: hidden; }

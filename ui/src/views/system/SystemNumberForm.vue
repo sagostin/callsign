@@ -8,8 +8,8 @@
   >
     <FormSection title="Number">
       <FormField v-if="isNew" label="Phone number" for="sn-number" name="phone_number" required full :error="errors.phone_number"
-        hint="With + and the country code, such as +442079460958.">
-        <input id="sn-number" v-model="form.phone_number" type="tel" class="input-field" placeholder="+442079460958">
+        hint="With + and the country code.">
+        <input id="sn-number" v-model="form.phone_number" type="tel" class="input-field" :placeholder="locale.example">
       </FormField>
       <FormField label="Description" for="sn-desc" optional full hint="For your own use. A tenant you give the number to starts with it.">
         <input id="sn-desc" v-model="form.description" type="text" class="input-field" placeholder="Main line">
@@ -55,6 +55,9 @@ import { useUnsavedChanges, useFormErrors } from '@/composables/useForm'
 import { askFirst } from '@/composables/useAsk'
 import { systemAPI } from '@/services/api'
 import { formatPhoneNumber } from '@/utils/formatters'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const route = useRoute()
 const router = useRouter()

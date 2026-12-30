@@ -53,7 +53,7 @@
           <div class="form-row">
             <div class="form-group">
               <label for="cf-phone">Phone</label>
-              <input id="cf-phone" v-model="form.phone" class="input-field" type="tel" maxlength="40" placeholder="+1 604 555 0100">
+              <input id="cf-phone" v-model="form.phone" class="input-field" type="tel" maxlength="40" :placeholder="locale.example">
             </div>
             <div class="form-group">
               <label for="cf-email">Email</label>
@@ -142,6 +142,9 @@ import { useRouter } from 'vue-router'
 import { Phone, PhoneForwarded, MessageSquare, Bot, Zap, Pencil, X } from 'lucide-vue-next'
 import { useClickToCall } from '../../composables/useClickToCall'
 import { extensionPortalAPI, speedDialsAPI } from '../../services/api'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const router = useRouter()
 const toast = inject('toast')

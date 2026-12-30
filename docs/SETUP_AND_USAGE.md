@@ -35,7 +35,7 @@ The following must be installed on the host server:
      - Password: `changeme123` (non-production only; **production requires `DEFAULT_ADMIN_PASSWORD` to be set**)
    - Override defaults via `DEFAULT_ADMIN_USERNAME`, `DEFAULT_ADMIN_PASSWORD`, `DEFAULT_ADMIN_EMAIL` environment variables
    - Seeds **3 default tenant profiles** (Starter, Professional, Enterprise)
-   - Seeds **default outbound routes** (Local/Toll-Free, Long Distance, International, Emergency)
+   - Seeds the **usual outbound routes** for your country, `DEFAULT_COUNTRY` in `.env` (US if not set). They need a trunk before calls use them
    - Seeds **default system sounds** (silence, ring, beep, IVR greeting, voicemail greeting)
    - Seeds **default chatplans** for SMS routing
    - Imports existing **SIP profiles** from `/etc/freeswitch/sip_profiles/` into the database

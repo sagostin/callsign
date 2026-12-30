@@ -128,7 +128,7 @@
           </label>
           <label class="ff">
             <span class="ff-label">To</span>
-            <input v-model="newForm.to" class="input-field mono" type="tel" inputmode="tel" autocomplete="off" placeholder="(512) 555-0123" required />
+            <input v-model="newForm.to" class="input-field mono" type="tel" inputmode="tel" autocomplete="off" :placeholder="locale.example" required />
           </label>
           <label class="ff">
             <span class="ff-label">Message</span>
@@ -150,6 +150,9 @@ import { ref, computed, onMounted, onBeforeUnmount, inject, nextTick } from 'vue
 import { MessageSquarePlus, MessageSquare, Search, Paperclip, Send, X, Check } from 'lucide-vue-next'
 import { messagingAPI, messagingNumbersAPI, extensionsAPI } from '../../services/api'
 import { refreshUnread } from '../../services/unread'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const toast = inject('toast')
 // Who the caller is to the inbox comes from the server (an extension

@@ -53,7 +53,7 @@
               class="is-input"
               :value="s.own || ''"
               :aria-label="`${s.label}: number`"
-              placeholder="Extension or +447700900123"
+              :placeholder="`Extension or ${locale.example}`"
               :disabled="!!s.locked_by || busy === keyOf(s)"
               @change="onPhone(s, $event.target)"
             >
@@ -105,6 +105,9 @@
 // the scope set its own value, clear it, or (system and plan) lock it.
 // The parent saves: @set(setting, value|null, locked).
 import { computed, ref } from 'vue'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const props = defineProps({
   settings: { type: Array, default: () => [] },

@@ -52,9 +52,22 @@
             <span v-if="err('domain')" class="form-error">{{ err('domain') }}</span>
           </div>
           <div class="form-group">
+            <label class="form-label" for="ws-country">Country</label>
+            <select id="ws-country" v-model="spec.country" class="select" @change="followCountry">
+              <option v-for="c in countries" :key="c.code" :value="c.code">{{ c.name }} (+{{ c.calling_code }})</option>
+            </select>
+            <span class="form-hint">How its people dial, what callers hear while a phone rings, and how phones show the date.</span>
+            <span v-if="err('country')" class="form-error">{{ err('country') }}</span>
+          </div>
+          <div class="form-group">
             <label class="form-label" for="ws-tz">Time zone</label>
             <select id="ws-tz" v-model="spec.timezone" class="select">
-              <option v-for="tz in timezones" :key="tz" :value="tz">{{ tz.replace(/_/g, ' ') }}</option>
+              <optgroup v-if="zonesThere.length" :label="country.name">
+                <option v-for="tz in zonesThere" :key="tz" :value="tz">{{ tz.replace(/_/g, ' ') }}</option>
+              </optgroup>
+              <optgroup label="Others">
+                <option v-for="tz in otherZones" :key="tz" :value="tz">{{ tz.replace(/_/g, ' ') }}</option>
+              </optgroup>
             </select>
             <span class="form-hint">Business hours, call logs and voicemail times use this.</span>
             <span v-if="err('timezone')" class="form-error">{{ err('timezone') }}</span>
@@ -133,7 +146,7 @@
           </fieldset>
           <div class="form-group">
             <label class="form-label" for="ws-numbers">Phone numbers <span class="optional">optional</span></label>
-            <textarea id="ws-numbers" v-model="numbersText" class="textarea mono" rows="3" placeholder="+1 604 555 0100"></textarea>
+            <textarea id="ws-numbers" v-model="numbersText" class="textarea mono" rows="3" :placeholder="country?.example"></textarea>
             <span class="form-hint">One per line. Numbers your carrier already sends to this system; they'll ring {{ spec.template === 'small_office' ? 'the business-hours rule' : 'the first extension' }}.</span>
             <span v-if="err('numbers')" class="form-error">{{ errs('numbers').join(' · ') }}</span>
           </div>
@@ -181,6 +194,7 @@
           </div>
           <dl v-if="plan" class="review-list">
             <dt>Tenant</dt><dd>{{ plan.name }} <span class="mono muted">{{ plan.domain }}</span></dd>
+            <dt>Country</dt><dd>{{ plan.country }}</dd>
             <dt>Time zone</dt><dd>{{ plan.timezone }}</dd>
             <dt>Plan</dt><dd>{{ plan.plan_name || 'None' }}</dd>
             <dt>Modules</dt>
@@ -235,7 +249,7 @@ import { useAuth } from '@/services/auth'
 const toast = inject('toast', null)
 
 const steps = [
-  { id: 'basics', label: 'Basics', title: 'Name and domain', help: 'Who this tenant is and where its phones sign in.', fields: ['name', 'domain', 'timezone'] },
+  { id: 'basics', label: 'Basics', title: 'Name and domain', help: 'Who this tenant is and where its phones sign in.', fields: ['name', 'domain', 'country', 'timezone'] },
   { id: 'plan', label: 'Plan', title: 'Plan and modules', help: 'The plan sets limits and which modules the tenant can use.', fields: ['profile_id', 'modules'] },
   { id: 'extensions', label: 'Extensions', title: 'Extensions', help: 'Create a block of extensions now, or skip and add them later.', fields: ['extensions.'] },
   { id: 'calls', label: 'Calls', title: 'Incoming calls', help: 'Where outside calls go. Everything here can be changed afterwards.', fields: ['template', 'numbers'] },
@@ -252,19 +266,29 @@ const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 const timezones = (() => {
   let list = []
   try { list = Intl.supportedValuesOf('timeZone') } catch { /* older browsers */ }
-  if (!list.length) list = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London', 'UTC']
+  if (!list.length) list = ['UTC']
   if (!list.includes('UTC')) list = ['UTC', ...list]
   if (!list.includes(browserTz)) list = [browserTz, ...list]
   return list
 })()
 
 const spec = reactive({
-  name: '', domain: '', description: '', timezone: browserTz, profile_id: null,
+  name: '', domain: '', description: '', country: '', timezone: browserTz, profile_id: null,
   modules: {},
   extensions: { start: '101', count: 5, voicemail: true },
   template: 'small_office'
 })
 const numbersText = ref('')
+
+// The country comes first: the time zone follows it.
+const countries = ref([])
+const country = computed(() => countries.value.find((c) => c.code === spec.country))
+const zonesThere = computed(() => country.value?.time_zones || [])
+const otherZones = computed(() => timezones.filter((z) => !zonesThere.value.includes(z)))
+const followCountry = () => {
+  if (zonesThere.value.includes(spec.timezone)) return
+  spec.timezone = zonesThere.value.includes(browserTz) ? browserTz : zonesThere.value[0] || spec.timezone
+}
 const withAdmin = ref(false)
 const admin = reactive({ username: '', email: '', password: '' })
 const showPass = ref(false)
@@ -387,6 +411,11 @@ const generatePassword = () => {
 }
 
 onMounted(async () => {
+  systemAPI.listOutboundRoutes().then((r) => {
+    countries.value = r._meta?.countries || []
+    spec.country ||= r._meta?.country || ''
+    followCountry()
+  }).catch(() => { /* the server uses its own */ })
   try {
     const res = await systemAPI.listProfiles()
     const d = res.data

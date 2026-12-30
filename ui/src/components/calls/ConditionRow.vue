@@ -28,7 +28,7 @@
       <input type="date" class="ch-input" :value="range[1]" aria-label="Last day" @change="setRange(1, $event.target.value, ' to ')">
     </div>
     <input v-else v-model="cond.value" class="ch-input" aria-label="Value"
-      :placeholder="cond.type === 'caller_name' ? 'Name' : cond.type === 'caller_id' ? (many ? '1002, +447700900123' : 'Extension or +447700900123') : ''">
+      :placeholder="cond.type === 'caller_name' ? 'Name' : cond.type === 'caller_id' ? (many ? `1002, ${locale.example}` : `Extension or ${locale.example}`) : ''">
 
     <button type="button" class="ch-icon" aria-label="Remove this condition" @click="emit('remove')"><X /></button>
   </div>
@@ -38,6 +38,9 @@
 import { computed } from 'vue'
 import { X } from 'lucide-vue-next'
 import { CONDITIONS, DAY_CHOICES, conditionType, daysOf } from '@/services/callHandling'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const cond = defineModel({ type: Object, required: true })
 const props = defineProps({ choices: { type: Object, required: true } }) // GET call-handling/choices

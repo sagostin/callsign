@@ -7,9 +7,11 @@ import (
 	"strconv"
 	"strings"
 
+	"callsign/middleware"
 	"callsign/models"
 
 	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm"
 )
 
 // System outbound routes: which numbers go to which carrier gateway. Every
@@ -220,7 +222,7 @@ func (h *Handler) ListSystemOutboundRoutes(c *fiber.Ctx) error {
 	if err := h.DB.Where("tenant_id IS NULL").Order(`"order" ASC, id ASC`).Find(&routes).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to load outbound routes"})
 	}
-	return c.JSON(fiber.Map{"data": routes, "classes": OutboundRouteClasses})
+	return c.JSON(fiber.Map{"data": routes, "classes": OutboundRouteClasses, "countries": models.Countries, "country": models.DefaultCountry})
 }
 
 func (h *Handler) CreateSystemOutboundRoute(c *fiber.Ctx) error {
@@ -242,6 +244,83 @@ func (h *Handler) CreateSystemOutboundRoute(c *fiber.Ctx) error {
 	}
 	h.flushXMLCache()
 	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": route})
+}
+
+// AddUsualRoutes: POST /api/system/outbound-routes/usual. The usual routes
+// for a country, on one trunk. A route there already for the same numbers
+// stays, and gets the trunk if it has none.
+func (h *Handler) AddUsualRoutes(c *fiber.Ctx) error {
+	var in struct {
+		Country   string `json:"country"`
+		GatewayID uint   `json:"gateway_id"`
+	}
+	if err := c.BodyParser(&in); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
+	}
+	if !models.KnownCountry(in.Country) {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Pick a country"})
+	}
+	var trunks int64
+	if h.DB.Model(&models.Gateway{}).Where("id = ? AND tenant_id IS NULL", in.GatewayID).Count(&trunks); trunks == 0 {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Pick one of your trunks"})
+	}
+	added, changed := 0, 0
+	err := h.DB.Transaction(func(tx *gorm.DB) error {
+		var have []models.DefaultOutboundRoute
+		if err := tx.Where("tenant_id IS NULL").Find(&have).Error; err != nil {
+			return err
+		}
+		for _, r := range models.CountryByCode(in.Country).CarrierRoutes() {
+			// The same numbers: carried already, or by a route that only
+			// lacks a trunk. One that sends them another way (011 first,
+			// say) isn't used without a trunk, and is left alone.
+			carried, waiting := false, uint(0)
+			for _, o := range have {
+				if o.DigitPrefix != r.DigitPrefix || o.DigitMin != r.DigitMin || o.DigitMax != r.DigitMax ||
+					o.DialString != "" || o.MatchOn == models.MatchDialled || o.NumberListID != nil || o.OnlyPicked {
+					continue
+				}
+				if o.GatewayID != 0 {
+					carried = true
+				} else if o.StripDigits == r.StripDigits && o.PrependDigits == r.PrependDigits {
+					waiting = o.ID
+				}
+			}
+			switch {
+			case carried:
+			case waiting != 0:
+				if err := tx.Model(&models.DefaultOutboundRoute{}).Where("id = ?", waiting).Update("gateway_id", in.GatewayID).Error; err != nil {
+					return err
+				}
+				changed++
+			default:
+				r.GatewayID = in.GatewayID
+				if err := tx.Create(&r).Error; err != nil {
+					return err
+				}
+				added++
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		h.logError("ROUTING", "AddUsualRoutes: "+err.Error(), h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "The routes couldn't be added"})
+	}
+	h.flushXMLCache()
+	return c.JSON(fiber.Map{"data": fiber.Map{"added": added, "changed": changed}})
+}
+
+// GetLocale: GET /api/locale. What the tenant's country and time zone are,
+// for forms to start with; on system pages, the provider's.
+func (h *Handler) GetLocale(c *fiber.Ctx) error {
+	tenantID := middleware.GetTenantID(c)
+	country := models.TenantCountry(h.DB, tenantID)
+	return c.JSON(fiber.Map{"data": fiber.Map{
+		"country": country.Code, "calling_code": country.CallingCode, "timezone": models.TenantZone(h.DB, tenantID),
+		"example": country.Example, "example_dialled": country.ExampleDialled(),
+		"date_format": country.DateFormat(), "time_format": country.TimeFormat(),
+	}})
 }
 
 func (h *Handler) UpdateSystemOutboundRoute(c *fiber.Ctx) error {

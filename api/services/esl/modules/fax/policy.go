@@ -22,6 +22,6 @@ func (s *Service) learn(db *gorm.DB, logger *log.Entry, tenantID uint, src, dst,
 	}
 	policy.RecordPair(db, tenantID, src, dst, policy.Softmodem, o)
 	if what := policy.Learn(db, tenantID, remote, o, time.Now()); what != "" {
-		logger.WithFields(log.Fields{"number": policy.Normalize(remote), "policy": what}).Info("Fax: negotiation policy updated")
+		logger.WithFields(log.Fields{"number": policy.Normalize(db, tenantID, remote), "policy": what}).Info("Fax: negotiation policy updated")
 	}
 }

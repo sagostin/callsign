@@ -75,7 +75,7 @@
             </div>
             <div class="form-group">
               <label for="us-mobile">Mobile Phone</label>
-              <input id="us-mobile" v-model="profile.mobile" class="input-field" placeholder="(555) 555-5555">
+              <input id="us-mobile" v-model="profile.mobile" class="input-field" :placeholder="locale.example">
             </div>
             <div class="form-group full-width">
               <label for="us-extension">Extension</label>
@@ -297,6 +297,9 @@ import CallHandling from '@/components/calls/CallHandling.vue'
 import TryCall from '@/components/calls/TryCall.vue'
 import SignedInSessions from '@/components/account/SignedInSessions.vue'
 import TwoStepSetup from '@/components/account/TwoStepSetup.vue'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 // Remounts the sign-in list after two-step sign-in signs the others out.
 const sessionsKey = ref(0)

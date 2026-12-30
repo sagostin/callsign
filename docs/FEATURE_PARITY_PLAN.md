@@ -967,7 +967,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - **Not covered:**
    >   - Emergency numbers are one list for every country (911, 112, 999, 000…), not per country.
    >   - The new-tenant wizard doesn't ask for a country (it's in Tenant Settings).
-   >   - System numbers are read as North American.
+   >   - ✔ System numbers are read as North American. 2026-12-30: as the provider's country (`DEFAULT_COUNTRY`).
    >   - Incoming caller IDs aren't rewritten to E.164 yet.
    >
    > **Outbound caller ID (2026-12-21): done.** Calls to outside numbers went out with the extension number (`1005`) as caller ID. The directory set `outbound_caller_id_number`, but no route used it; emergency caller ID and the tenant's "Fallback caller ID" were unused too. Checked live by looping calls out through a test gateway and reading the INVITE.

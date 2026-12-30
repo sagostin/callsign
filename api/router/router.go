@@ -323,6 +323,8 @@ func (r *Router) Init() {
 	protected.Use(r.Auth.RequireAuth())
 	protected.Use(middleware.AuditMiddleware(r.DB))
 
+	protected.Get("/locale", r.Tenant.RequireTenant(), r.Handler.GetLocale)
+
 	// Auth routes (authenticated)
 	protectedAuth := protected.Group("/auth")
 	protectedAuth.Get("/me", r.Handler.GetProfile)
@@ -1103,6 +1105,7 @@ func (r *Router) Init() {
 	outboundRoutes := system.Group("/outbound-routes")
 	outboundRoutes.Get("/", r.Handler.ListSystemOutboundRoutes)
 	outboundRoutes.Post("/", r.Handler.CreateSystemOutboundRoute)
+	outboundRoutes.Post("/usual", r.Handler.AddUsualRoutes)
 	outboundRoutes.Put("/:id", r.Handler.UpdateSystemOutboundRoute)
 	outboundRoutes.Delete("/:id", r.Handler.DeleteSystemOutboundRoute)
 

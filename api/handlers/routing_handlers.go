@@ -26,26 +26,10 @@ type ReorderItem struct {
 // normalizeToE164In converts a phone number to E.164, reading national
 // formats as the country dials them (020… in the UK is +4420…).
 func normalizeToE164In(number string, country models.Country) string {
-	// Remove all non-digit characters except leading +
-	hasPlus := strings.HasPrefix(number, "+")
-	digits := regexp.MustCompile(`\D`).ReplaceAllString(number, "")
-
-	if digits == "" {
-		return number // Return original if no digits
+	if e := country.Number(number); e != "" {
+		return e
 	}
-	if !hasPlus {
-		if e := country.ToE164(digits); e != digits {
-			return e
-		}
-	}
-
-	// If already has country code prefix
-	if hasPlus {
-		return "+" + digits
-	}
-
-	// Not a national format there: the country code was typed without its +
-	return "+" + digits
+	return number
 }
 
 // =====================
@@ -703,6 +687,9 @@ func (h *Handler) CreateTimeCondition(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	if condition.Timezone == "" {
+		condition.Timezone = models.TenantLocation(h.DB, tenantID).String()
+	}
 	condition.TenantID = tenantID
 	if err := checkDestinations(h.DB, tenantID, timeConditionDestinations(&condition)...); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "" + err.Error()})

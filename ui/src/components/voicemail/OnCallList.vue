@@ -18,7 +18,7 @@
           <ol v-if="form.contacts.length" class="people">
             <li v-for="(p, i) in form.contacts" :key="p.key">
               <input v-model="p.name" class="input-field" :aria-label="`Name of person ${i + 1}`" placeholder="Name" maxlength="60">
-              <input v-model="p.number" class="input-field" :aria-label="`Number of person ${i + 1}`" placeholder="Extension or +14155550100" inputmode="tel">
+              <input v-model="p.number" class="input-field" :aria-label="`Number of person ${i + 1}`" :placeholder="`Extension or ${locale.example}`" inputmode="tel">
               <select v-model="p.by" class="input-field" :aria-label="`How person ${i + 1} is told`">
                 <option value="call">Call</option>
                 <option value="text">Text</option>
@@ -108,6 +108,9 @@ import { askFirst } from '@/composables/useAsk'
 import { ref, computed, inject, onMounted } from 'vue'
 import { X, ArrowUp, ArrowDown, Trash2 } from 'lucide-vue-next'
 import { voicemailAPI, numbersAPI, messagingNumbersAPI } from '../../services/api'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const props = defineProps({ box: { type: Object, required: true } })
 const emit = defineEmits(['close', 'saved'])

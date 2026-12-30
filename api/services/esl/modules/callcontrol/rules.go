@@ -221,7 +221,7 @@ func (s *Service) ringExtension(ctx *callContext, ext *models.Extension, st *mod
 	ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", ringTime), true)
 	ctx.conn.Execute("set", "hangup_after_bridge=true", true)
 	ctx.conn.Execute("set", "continue_on_fail=true", true)
-	ctx.conn.Execute("set", "ringback=${us-ring}", true)
+	ctx.conn.Execute("set", "ringback="+models.TenantCountry(ctx.db, ctx.tenantID).Ring, true)
 
 	// Set diversion header for call routing visibility
 	ctx.conn.Execute("set", fmt.Sprintf("sip_h_Diversion=<sip:%s@%s>", ext.Extension, ctx.domain), true)

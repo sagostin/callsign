@@ -250,7 +250,7 @@ const summarize = async (msg) => {
 const formatDate = (dateStr) => {
   if (!dateStr) return ''
   const date = new Date(dateStr)
-  return date.toLocaleDateString('en-US', { 
+  return date.toLocaleDateString([], { 
     month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' 
   })
 }

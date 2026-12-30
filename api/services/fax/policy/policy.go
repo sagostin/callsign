@@ -110,11 +110,10 @@ func (d Decision) RuleIDList() string {
 	return strings.Join(ids, ",")
 }
 
-// Normalize reduces a number to what rules compare: the PBX's E.164 form
-// (models.NormalizeDID), so "+1 (555) 555-0200", "15555550200" and
-// "5555550200" are the same number.
-func Normalize(n string) string {
-	return models.NormalizeDID(n)
+// Normalize reduces a number to what rules compare: E.164, read as the
+// tenant's country writes numbers (0 is the provider's).
+func Normalize(db *gorm.DB, tenantID uint, n string) string {
+	return models.TenantCountry(db, tenantID).Number(n)
 }
 
 // defaults: FAX_T38=off keeps faxes on audio, "accept" takes T.38 but
@@ -230,7 +229,8 @@ func describe(r models.FaxPolicyRule) string {
 
 // Resolve decides how a call from src to dst negotiates.
 func Resolve(db *gorm.DB, tenantID uint, src, dst, callType string, now time.Time) Decision {
-	src, dst = Normalize(src), Normalize(dst)
+	country := models.TenantCountry(db, tenantID)
+	src, dst = country.Number(src), country.Number(dst)
 	d := defaults()
 	decided := map[string]Reason{}
 	for _, r := range rules(db, tenantID, src, dst, callType, now) {

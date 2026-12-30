@@ -1001,6 +1001,7 @@ export const systemAPI = {
     updateEmergencyRoute: (id, data) => api.put(`/system/emergency-routes/${id}`, data),
     deleteEmergencyRoute: (id) => api.delete(`/system/emergency-routes/${id}`),
     listOutboundRoutes: () => api.get('/system/outbound-routes'),
+    addUsualRoutes: (data) => api.post('/system/outbound-routes/usual', data), // {country, gateway_id}
     createOutboundRoute: (data) => api.post('/system/outbound-routes', data),
     updateOutboundRoute: (id, data) => api.put(`/system/outbound-routes/${id}`, data),
     deleteOutboundRoute: (id) => api.delete(`/system/outbound-routes/${id}`),

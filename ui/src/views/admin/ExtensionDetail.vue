@@ -111,7 +111,7 @@
             <div class="form-group">
               <label for="cid-number">Outbound number</label>
               <input id="cid-number" type="text" list="cid-numbers" v-model="extension.outboundNumber" class="input-field code" inputmode="tel"
-                :placeholder="fromProfile.number ? `From its profile: ${fromProfile.number}` : fallbackCallerId ? `Tenant fallback: ${fallbackCallerId}` : 'e.g. +14155550100'">
+                :placeholder="fromProfile.number ? `From its profile: ${fromProfile.number}` : fallbackCallerId ? `Tenant fallback: ${fallbackCallerId}` : `e.g. ${locale.example}`">
             </div>
             <div v-if="locations.length" class="form-group full-span">
               <label for="ext-location">Location</label>
@@ -474,6 +474,9 @@ import { ringToneError } from '@/utils/ringTone'
 import CallHandling from '@/components/calls/CallHandling.vue'
 import TryCall from '@/components/calls/TryCall.vue'
 import { extensionsAPI, extensionProfilesAPI, classesOfServiceAPI, usersAPI, numbersAPI, locationAPI, voicemailAPI, tenantSettingsAPI } from '@/services/api'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const route = useRoute()
 const router = useRouter()

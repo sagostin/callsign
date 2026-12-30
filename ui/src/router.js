@@ -8,6 +8,7 @@ import Login from './views/auth/Login.vue'
 import AdminLogin from './views/auth/AdminLogin.vue'
 import { getTenantId, setTenant, tenantFromPath, isTenantAdminPath, scopedAdminPath } from './services/tenantContext'
 import { loadModules } from './services/modules'
+import { loadLocale } from './services/locale'
 
 // Old addresses of what is now a tab of the Audio page
 const audioTab = (tab, more = {}) => (to) => ({ path: to.path.replace(/\/(audio-library|ai-greetings|music-on-hold)(\/.*)?$/, '/audio'), query: { tab, ...more } })
@@ -349,6 +350,7 @@ router.beforeEach((to, from, next) => {
 // Remember the tenant of the page just opened, so an old-style /admin link and a
 // new tab without a tenant in its URL land on the tenant used last.
 router.afterEach((to) => {
+  if (localStorage.getItem('token') && !to.name?.toString().endsWith('Login')) loadLocale()
   if (to.params.tenantId) setTenant(to.params.tenantId)
 })
 

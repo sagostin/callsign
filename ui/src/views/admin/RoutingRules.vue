@@ -56,7 +56,7 @@
         <p class="text-muted text-sm">See which rule a call would take. No call is placed.</p>
         <form class="try-form" @submit.prevent="tryNumber">
           <FormField label="Number, as someone would dial it" for="rr-try">
-            <input id="rr-try" v-model="trial.number" class="input-field code" inputmode="tel" autocomplete="off" placeholder="4155550100">
+            <input id="rr-try" v-model="trial.number" class="input-field code" inputmode="tel" autocomplete="off" :placeholder="locale.example_dialled">
           </FormField>
           <FormField label="From extension" for="rr-ext" optional>
             <input id="rr-ext" v-model="trial.extension" class="input-field code" inputmode="numeric" autocomplete="off" placeholder="1001">
@@ -91,6 +91,9 @@ import FormField from '@/components/forms/FormField.vue'
 import RuleForm from '@/components/routing/RuleForm.vue'
 import { NO_CHOICES, changeText, choicesFrom, matchText, nameOf, problemText, thenText as describeThen } from '@/components/routing/ruleText'
 import { routingRulesAPI } from '@/services/api'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const toast = inject('toast', null)
 const rules = ref([])

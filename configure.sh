@@ -148,6 +148,8 @@ collect_domain_config() {
         SSL_ENABLED=false
         log_info "SSL disabled for localhost"
     fi
+
+    prompt "Your country's two-letter code, such as US, CA, GB, DE or AU" "US" DEFAULT_COUNTRY
 }
 
 collect_database_config() {
@@ -331,6 +333,9 @@ generate_env_file() {
 DOMAIN=$DOMAIN
 SSL_ENABLED=$SSL_ENABLED
 ADMIN_PANEL_URL=http${SSL_ENABLED:+s}://$DOMAIN/admin
+
+# New tenants and your own numbers start with it
+DEFAULT_COUNTRY=${DEFAULT_COUNTRY:-US}
 
 # ===================================
 # Database (PostgreSQL)

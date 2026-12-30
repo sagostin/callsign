@@ -12,7 +12,7 @@
       </div>
       <div class="form-group">
         <label for="ea-phones">Text message</label>
-        <textarea id="ea-phones" v-model="form.phones" class="input-field" rows="2" placeholder="+14155550100" inputmode="tel" :disabled="!numbers.length && !form.phones" />
+        <textarea id="ea-phones" v-model="form.phones" class="input-field" rows="2" :placeholder="locale.example" inputmode="tel" :disabled="!numbers.length && !form.phones" />
         <span class="hint">{{ numbers.length || form.phones ? 'One mobile number a line.' : 'You need a number with texting turned on to send texts.' }}</span>
       </div>
       <div v-if="form.phones.trim()" class="form-group">
@@ -54,6 +54,9 @@
 <script setup>
 import { ref, computed, onMounted, inject } from 'vue'
 import { emergencyAPI, messagingNumbersAPI } from '../../services/api'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const toast = inject('toast')
 const form = ref(null)

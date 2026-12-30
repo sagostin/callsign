@@ -6,8 +6,8 @@
           <h3>Email to fax</h3>
           <p class="fm-sub">
             People on the allowed list email a document to this mailbox and it's faxed from this box. The fax number goes
-            at the start of the subject, for example <code>555-123-4567 Contract</code>, or in the address as
-            <code>name+5551234567@…</code> where the mail server supports it. Attachments are faxed: PDF, Word, PNG, JPEG or TIFF.
+            at the start of the subject, for example <code>{{ locale.example }} Contract</code>, or in the address as
+            <code>name{{ locale.example }}@…</code> where the mail server supports it. Attachments are faxed: PDF, Word, PNG, JPEG or TIFF.
           </p>
         </div>
         <label class="fm-switch">
@@ -99,6 +99,9 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { faxAPI } from '@/services/api'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const props = defineProps({ boxId: { type: Number, required: true } })
 

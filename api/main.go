@@ -171,6 +171,13 @@ func main() {
 		log.Errorf("IVR menu migration failed: %v", err)
 	}
 
+	if err := models.KeepTenantCountries(db); err != nil {
+		log.Errorf("Tenants' countries weren't written down: %v", err)
+	}
+	if err := models.SetDefaultCountry(cfg.DefaultCountry); err != nil {
+		log.Errorf("DEFAULT_COUNTRY: %v; using %s", err, models.DefaultCountry)
+	}
+
 	// Run database seeds (creates default admin if no users exist)
 	if err := models.RunSeeds(db); err != nil {
 		logManager.Error("STARTUP", "Failed to run database seeds: "+err.Error(), nil)

@@ -3,7 +3,7 @@
     <h3>Try a call</h3>
     <p class="ch-hint">See what a call would do. Nothing rings.</p>
     <form class="form" @submit.prevent="run">
-      <label>From<input v-model="f.caller" class="ch-input" placeholder="Extension or +447700900123"></label>
+      <label>From<input v-model="f.caller" class="ch-input" :placeholder="`Extension or ${locale.example}`"></label>
       <label>Caller's name<input v-model="f.name" class="ch-input"></label>
       <label>They called
         <select v-model="f.called" class="ch-input">
@@ -51,6 +51,9 @@ import { onMounted, reactive, ref, computed, watch } from 'vue'
 import { Check, X } from 'lucide-vue-next'
 import { EVENTS, useCallHandlingText } from '@/services/callHandling'
 import './calls.css'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const props = defineProps({
   api: { type: Object, required: true }, // extensionsAPI or portalCallHandlingAPI

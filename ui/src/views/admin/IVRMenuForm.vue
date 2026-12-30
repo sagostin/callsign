@@ -136,8 +136,8 @@ const { usedByText, refresh: refreshDestinations, findOption, findType } = useDe
 
 // Ringback tones the engine plays while it transfers (models.IVRRingbacks).
 const RINGBACKS = [
-  { value: '', label: 'System default' },
-  { value: 'us-ring', label: 'US ring' },
+  { value: '', label: "Your country's ring" },
+  { value: 'us-ring', label: 'North American ring' },
   { value: 'uk-ring', label: 'UK ring' },
   { value: 'fr-ring', label: 'French ring' },
   { value: 'it-ring', label: 'Italian ring' },

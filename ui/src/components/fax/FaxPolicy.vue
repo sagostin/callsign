@@ -11,11 +11,11 @@
       <form class="fp-try" @submit.prevent="runDry">
         <label class="fp-field">
           <span>From</span>
-          <input v-model="dry.from" class="input" placeholder="+15555550100" required />
+          <input v-model="dry.from" class="input" :placeholder="locale.example" required />
         </label>
         <label class="fp-field">
           <span>To</span>
-          <input v-model="dry.to" class="input" placeholder="+15555550200" required />
+          <input v-model="dry.to" class="input" required />
         </label>
         <label class="fp-field">
           <span>Call</span>
@@ -165,11 +165,11 @@
             </label>
             <label v-if="editing.scope !== 'dst'" class="fp-field">
               <span>{{ editing.scope === 'pair' ? 'From' : 'Caller' }}</span>
-              <input v-model="editing.src" class="input" placeholder="+15555550100" />
+              <input v-model="editing.src" class="input" :placeholder="locale.example" />
             </label>
             <label v-if="editing.scope !== 'src'" class="fp-field">
               <span>{{ editing.scope === 'pair' ? 'To' : 'Fax number' }}</span>
-              <input v-model="editing.dst" class="input" placeholder="+15555550200" />
+              <input v-model="editing.dst" class="input" />
             </label>
             <label class="fp-field">
               <span>Setting</span>
@@ -217,6 +217,9 @@ import { askFirst } from '@/composables/useAsk'
 import { ref, inject, onMounted } from 'vue'
 import { Plus as PlusIcon, Pencil as PencilIcon, Trash2 as TrashIcon, RotateCcw as RotateIcon, X as XIcon } from 'lucide-vue-next'
 import { faxAPI } from '@/services/api'
+import { useLocale } from '@/services/locale'
+
+const locale = useLocale()
 
 const toast = inject('toast')
 
