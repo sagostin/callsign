@@ -108,9 +108,11 @@ type Extension struct {
 	// inherits the tenant's.
 	TranscribeLive *bool `json:"transcribe_live"`
 
-	// Limit/Concurrent calls
-	LimitMax         int    `json:"limit_max" gorm:"default:5"`
-	LimitDestination string `json:"limit_destination"`
+	// How many calls it may be on at once, and how many phones may sign in
+	// with its password. Nil is the profile's, 0 no limit
+	// (extension_limits.go).
+	MaxCalls  *int `json:"max_calls"`
+	MaxPhones *int `json:"max_phones"`
 
 	// Account code for billing
 	AccountCode string `json:"account_code"`
@@ -135,9 +137,8 @@ type Extension struct {
 	SIPForceExpires int    `json:"sip_force_expires"` // Force re-registration interval
 
 	// Security
-	AuthACL          string `json:"auth_acl"`                           // ACL for this extension
-	CIDR             string `json:"cidr"`                               // IP-based auth (e.g., "192.168.1.0/24")
-	MaxRegistrations int    `json:"max_registrations" gorm:"default:5"` // Max simultaneous registrations
+	AuthACL string `json:"auth_acl"` // ACL for this extension
+	CIDR    string `json:"cidr"`     // IP-based auth (e.g., "192.168.1.0/24")
 
 	// Call groups
 	// RingTone is a ring tone name (ring_tone.go) sent with calls to this

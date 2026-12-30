@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -66,6 +67,27 @@ func (h *Handler) liveRegistrations(domain string) map[string][]liveRegistration
 // readRegistrations is liveRegistrations that also reports whether
 // FreeSWITCH answered.
 func (h *Handler) readRegistrations(domain string) (map[string][]liveRegistration, bool) {
+	regs, live := h.allRegistrations(domain)
+	for user, rs := range regs {
+		// FreeSWITCH only clears up its own host name's: after a rename the
+		// old ones stay in the table for good.
+		if rs = slices.DeleteFunc(rs, func(r liveRegistration) bool { return r.over(regGrace) }); len(rs) > 0 {
+			regs[user] = rs
+		} else {
+			delete(regs, user)
+		}
+	}
+	return regs, live
+}
+
+// over reports a registration that ended more than grace seconds ago.
+func (r *liveRegistration) over(grace int) bool {
+	_, left, ok := r.status()
+	return ok && left < -grace
+}
+
+// allRegistrations is readRegistrations with those that ended.
+func (h *Handler) allRegistrations(domain string) (map[string][]liveRegistration, bool) {
 	out := map[string][]liveRegistration{}
 	if !fsConnected(h) {
 		return out, false
@@ -85,11 +107,6 @@ func (h *Handler) readRegistrations(domain string) (map[string][]liveRegistratio
 		return out, false
 	}
 	for _, r := range res.Regs {
-		// FreeSWITCH only clears up its own host name's: after a rename the
-		// old ones stay in the table for good.
-		if _, left, ok := r.status(); ok && left < -regGrace {
-			continue
-		}
 		user, realm, ok := strings.Cut(r.User, "@")
 		if ok && strings.EqualFold(realm, domain) {
 			out[user] = append(out[user], r)

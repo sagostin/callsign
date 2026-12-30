@@ -4,6 +4,10 @@ export const PROFILE_COLOURS = {
   '#8b5cf6': 'Violet', '#06b6d4': 'Cyan', '#ec4899': 'Pink', '#64748b': 'Grey',
 }
 
+// A limit on calls or phones as typed: empty isn't set, 0 is none.
+export const limitValue = (n) => (n === '' || n === null || n === undefined ? null : n)
+export const limitOK = (n) => limitValue(n) === null || (Number.isInteger(n) && n >= 0 && n <= 1000)
+
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
 
 // What a profile decides, section by section: [label, text] pairs.
@@ -19,6 +23,7 @@ export function profileSummary(p) {
     ...Object.entries(mail).map(([k, [yes, no]]) => k in set && (set[k] ? yes : no)),
     { automatic: 'transcribed', on_demand: 'transcribed when asked', off: 'no transcripts' }[set['transcription.voicemail_mode']]].filter(Boolean)
   const features = [perms.portal && 'portal', perms.monitor && 'monitoring', perms.disabled_feature_codes?.length && `${plural(perms.disabled_feature_codes.length, 'star code')} off`, p.call_group && `in pickup groups ${p.call_group}`, p.pickup_group && `picks up from ${p.pickup_group}`].filter(Boolean)
+  const limits = [['max_calls', 'call'], ['max_phones', 'phone']].map(([k, one]) => (p[k] === 0 ? `any number of ${one}s` : p[k] && plural(p[k], one))).filter(Boolean)
   return [
     ['Call handling', [p.rule_count ? plural(p.rule_count, 'rule') : 'no rules', locked && `${locked === 5 ? 'all' : `${locked} of 5`} parts locked`, ch.users_edit === false && "users can't change it"].filter(Boolean).join(', ')],
     ['Ringing', ch.ring_timeout ? `${ch.ring_timeout} s${ch.lock_ring_time ? ', locked' : ''}` : ch.lock_ring_time ? "the tenant's time, locked" : 'not set'],
@@ -28,6 +33,7 @@ export function profileSummary(p) {
     ['Calling out', [p.class_of_service_name || 'not set', p.tags?.length && `tagged ${p.tags.join(', ')}`, perms.forward_outside === false && 'no forwarding outside'].filter(Boolean).join(', ')],
     ['Caller ID', [p.outbound_caller_id_name, p.outbound_caller_id_number].filter(Boolean).join(', ') || 'not set'],
     ['Emergency calls', [p.location_name || (p.location_id && 'a location is set'), p.emergency_caller_id_number && `call back on ${p.emergency_caller_id_number}`].filter(Boolean).join(', ') || 'not set'],
+    ...(limits.length ? [['Limits', limits.join(', ')]] : []),
     ...(p.account_code ? [['Account code', p.account_code]] : []),
     ['Features', features.join(', ') || 'no portal'],
   ].map(([label, text]) => [label, text[0].toUpperCase() + text.slice(1)])

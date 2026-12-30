@@ -51,6 +51,9 @@ type ExtensionProfile struct {
 	RingTone    string `json:"ring_tone"`
 	CallGroup   string `json:"call_group"`
 	PickupGroup string `json:"pickup_group"`
+	// Calls at once and phones signed in, likewise. Nil isn't set.
+	MaxCalls  *int `json:"max_calls"`
+	MaxPhones *int `json:"max_phones"`
 
 	// Settings are values of inherited settings by "module.key", under the
 	// extension's own and over the tenant's (profile_settings.go).

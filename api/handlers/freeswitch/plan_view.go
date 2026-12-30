@@ -465,6 +465,9 @@ func (v *planView) step(kind string, id uint, e *planwalk.Extension) planStep {
 	case planPermission:
 		if e.Name == "tenant_off_guard" {
 			s.Name, s.Match = "Tenant turned off", "Outside numbers. Emergency calls still go out"
+		} else if e.Name == "call_limit" {
+			s.Name, s.Match = "Calls at once", "Calls from extensions with a limit. Emergency calls and star codes always work"
+			s.Does = "Counts the call, and refuses it with a busy signal at the limit"
 		} else if e.Name == "call_class_guard_outbound" {
 			s.Name, s.Match = "Outside calls turned off", "Outside numbers, from extensions that may not call out"
 		} else {

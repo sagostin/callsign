@@ -14,9 +14,12 @@ const expansionVar = `\$\{[A-Za-z0-9_.:\[\]-]+\}`
 var (
 	// A variable: its value, or part of it (${name:0:3}).
 	plainExpansion = regexp.MustCompile(`^` + expansionVar)
-	// The commands CallSign writes itself: where a phone is registered, and
-	// the date in a recording's path.
-	ownExpansion = regexp.MustCompile(`^\$\{(?:sofia_contact\((?:[\w.+*#@/-]|` + expansionVar + `)+\)|strftime\([%\w/:.-]+\))\}`)
+	// The commands CallSign writes itself: where a phone is registered, the
+	// date in a recording's path, and whether an extension is at its limit
+	// of calls (LegVars), which only reads a count.
+	ownExpansion = regexp.MustCompile(`^\$\{(?:sofia_contact\((?:[\w.+*#@/-]|` + expansionVar + `)+\)|strftime\([%\w/:.-]+\)|` +
+		`cond\(\$\{limit_usage\(hash ` + extensionCallsRealm + ` \d+_\d+\)\} >= \d+ \? hangup USER_BUSY : set callsign_ring=1\)|` +
+		`limit_usage\(hash ` + extensionCallsRealm + ` \d+_\d+\))\}`)
 )
 
 // SafeExpansion returns s with every ${...} that could run a command turned

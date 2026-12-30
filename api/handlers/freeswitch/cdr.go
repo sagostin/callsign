@@ -116,6 +116,8 @@ type XMLVariables struct {
 	// The call block rule that refused the call (models.CallBlockVar).
 	CallBlock       string `xml:"callsign_call_block"`
 	LinesFull       string `xml:"callsign_lines_full"` // models.LinesFullVar
+	CallsFull       string `xml:"callsign_calls_full"` // models.CallsFullVar
+	MaxCalls        string `xml:"callsign_max_calls"`  // models.MaxCallsVar
 	SIPResponseCode string `xml:"sip_term_status"`
 	// Who ended the call: recv_bye (the caller), send_bye, recv_cancel...
 	HangupDisposition string `xml:"sip_hangup_disposition"`
