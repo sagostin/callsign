@@ -45,7 +45,7 @@
             <input v-model="draftLabel" class="title-input" :placeholder="meta.label" aria-label="Step name">
             <span class="editor-kind">{{ meta.label }}</span>
           </div>
-          <button class="close-btn" @click="closeEditor">×</button>
+          <button aria-label="Close" class="close-btn" @click="closeEditor">×</button>
         </div>
 
         <div class="editor-body">

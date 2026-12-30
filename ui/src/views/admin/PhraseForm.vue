@@ -39,7 +39,7 @@
                      <option value="rec_1">welcome.wav</option>
                      <option value="rec_2">options.wav</option>
                  </select>
-                 <button class="btn-icon-danger" @click="removeFile(idx)">×</button>
+                 <button :aria-label="`Remove file ${idx + 1}`" class="btn-icon-danger" @click="removeFile(idx)">×</button>
              </div>
         </div>
         

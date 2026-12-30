@@ -106,9 +106,9 @@
               <td class="mono">{{ rec.format }}</td>
               <td>{{ rec.usedBy }} tenants</td>
               <td class="actions-cell">
-                <button class="action-btn" @click="playRecording(rec)"><PlayIcon class="icon-sm" /></button>
-                <button class="action-btn" @click="downloadRecording(rec)"><DownloadIcon class="icon-sm" /></button>
-                <button class="action-btn danger" @click="deleteRecording(rec)"><TrashIcon class="icon-sm" /></button>
+                <button :aria-label="`Play ${rec.name}`" class="action-btn" @click="playRecording(rec)"><PlayIcon class="icon-sm" /></button>
+                <button :aria-label="`Download ${rec.name}`" class="action-btn" @click="downloadRecording(rec)"><DownloadIcon class="icon-sm" /></button>
+                <button :aria-label="`Delete ${rec.name}`" class="action-btn danger" @click="deleteRecording(rec)"><TrashIcon class="icon-sm" /></button>
               </td>
             </tr>
           </tbody>
@@ -167,7 +167,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>Add MOH Stream</h3>
-          <button class="btn-icon" @click="showAddModal = false"><XIcon class="icon-sm" /></button>
+          <button aria-label="Close" class="btn-icon" @click="showAddModal = false"><XIcon class="icon-sm" /></button>
         </div>
         <div class="modal-body">
           <div class="form-group">

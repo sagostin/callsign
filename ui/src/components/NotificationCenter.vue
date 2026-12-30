@@ -44,7 +44,7 @@
               <div class="notification-message">{{ notification.message }}</div>
               <div class="notification-time">{{ formatTime(notification.timestamp) }}</div>
             </div>
-            <button class="dismiss-btn" @click.stop="removeNotification(notification.id)">
+            <button aria-label="Dismiss" class="dismiss-btn" @click.stop="removeNotification(notification.id)">
               <XIcon class="icon-xs" />
             </button>
           </div>

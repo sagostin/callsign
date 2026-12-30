@@ -132,7 +132,7 @@
                 <td class="actions-cell">
                   <button class="btn-link" @click="handleViewFax(fax.id)" :disabled="['receiving', 'bridging'].includes(fax.status)"><EyeIcon /> View</button>
                   <button class="btn-link" @click="handleDownloadPdf(fax.id)" :disabled="!fax.pages"><DownloadIcon /> PDF</button>
-                  <button class="btn-link danger" @click="handleTrashFax(fax.id, 'inbound')"><TrashIcon /></button>
+                  <button :aria-label="`Delete the fax from ${fax.caller_number || 'an unknown number'}`" class="btn-link danger" @click="handleTrashFax(fax.id, 'inbound')"><TrashIcon /></button>
                 </td>
               </tr>
             </tbody>
@@ -166,7 +166,7 @@
                   <button class="btn-link" @click="handleViewFax(fax.id)"><EyeIcon /> View</button>
                   <button v-if="['queued', 'sending', 'retry'].includes(fax.status)" class="btn-link" @click="handleCancelFax(fax)"><XIcon /> Cancel</button>
                   <button v-if="['failed', 'cancelled'].includes(fax.status) && fax.phase !== 'BRIDGED'" class="btn-link" @click="handleRetryFax(fax.id)"><RefreshIcon /> Resend</button>
-                  <button class="btn-link danger" @click="handleTrashFax(fax.id, 'outbound')"><TrashIcon /></button>
+                  <button :aria-label="`Delete the fax to ${fax.callee_number || 'an unknown number'}`" class="btn-link danger" @click="handleTrashFax(fax.id, 'outbound')"><TrashIcon /></button>
                 </td>
               </tr>
             </tbody>

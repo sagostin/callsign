@@ -128,7 +128,7 @@
            <div class="ext">{{ c.type }} • Ext. {{ c.ext }}</div>
         </div>
         <div class="actions">
-           <button class="btn-icon" @click="dialContact(c.ext)"><Phone class="icon-sm" /></button>
+           <button :aria-label="`Call ${c.name}`" class="btn-icon" @click="dialContact(c.ext)"><Phone class="icon-sm" /></button>
         </div>
       </div>
     </div>
@@ -342,5 +342,9 @@ async function deleteContact() {
 .group-header h3 { font-size: 14px; font-weight: 700; color: var(--text-primary); margin: 0; }
 .prefix-badge { font-size: 11px; font-family: monospace; font-weight: 600; background: #fef3c7; color: #b45309; padding: 3px 8px; border-radius: 4px; }
 .contact-card.speed-dial { border-left: 3px solid #f59e0b; }
+
+@media (max-width: 768px) {
+  .tabs { flex-wrap: wrap; gap: 4px 16px; }
+}
 </style>
 

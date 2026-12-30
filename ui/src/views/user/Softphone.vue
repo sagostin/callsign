@@ -3,33 +3,36 @@
     <!-- Device Binding Bar -->
     <div class="device-bar">
       <div class="device-selector">
-        <span class="selector-label">Active Device:</span>
-        <div class="device-dropdown" @click="showDeviceMenu = !showDeviceMenu">
-          <div class="current-device">
+        <span class="selector-label" id="sp-device">Active Device:</span>
+        <button type="button" class="device-dropdown" aria-describedby="sp-device" :aria-expanded="showDeviceMenu" @click="showDeviceMenu = !showDeviceMenu" @keydown.esc="showDeviceMenu = false">
+          <span class="current-device">
             <component :is="getDeviceIcon(boundDevice)" class="device-icon" />
             <span class="device-name">{{ boundDevice?.name || 'Select Device' }}</span>
             <span class="device-status" :class="boundDevice?.status">{{ boundDevice?.status }}</span>
-          </div>
+          </span>
           <ChevronDownIcon class="chevron" />
-        </div>
+        </button>
         
         <!-- Device Menu -->
-        <div class="device-menu" v-if="showDeviceMenu">
+        <div class="device-menu" v-if="showDeviceMenu" @keydown.esc="showDeviceMenu = false">
           <div class="menu-header">Your Devices</div>
-          <div 
+          <button
+            type="button"
             class="device-option" 
             v-for="device in userDevices" 
             :key="device.id"
             :class="{ active: boundDevice?.id === device.id, disabled: device.status === 'offline' }"
+            :aria-pressed="boundDevice?.id === device.id"
+            :disabled="device.status === 'offline'"
             @click="bindDevice(device)"
           >
             <component :is="getDeviceIcon(device)" class="option-icon" />
-            <div class="option-info">
+            <span class="option-info">
               <span class="option-name">{{ device.name }}</span>
               <span class="option-meta">{{ device.meta }}</span>
-            </div>
+            </span>
             <span class="option-status" :class="device.status"></span>
-          </div>
+          </button>
         </div>
       </div>
 
@@ -63,6 +66,8 @@
           <input 
             v-else
             type="text" 
+            inputmode="tel"
+            aria-label="Number or extension to call"
             v-model="number" 
             class="number-display" 
             placeholder="Number or extension"
@@ -162,6 +167,7 @@
           <h3>Recent Calls</h3>
           <button class="btn-link" @click="$router.push('/history')">View All</button>
         </div>
+        <p v-if="!recentCalls.length" class="no-calls">No calls yet.</p>
         <div class="call-list">
           <div class="call-item" v-for="call in recentCalls" :key="call.id" @click="dialRecent(call)">
             <div class="call-icon" :class="call.type">
@@ -173,7 +179,7 @@
               <span class="caller">{{ call.name || call.number }}</span>
               <span class="meta">{{ call.duration ? call.duration + ' - ' : '' }}{{ call.time }}</span>
             </div>
-            <button class="call-back-btn" @click.stop="dialNumber(call.number)">
+            <button :aria-label="`Call ${call.name || call.number}`" class="call-back-btn" @click.stop="dialNumber(call.number)">
               <PhoneIcon class="icon-xs" />
             </button>
           </div>
@@ -186,7 +192,7 @@
       <div class="modal-card small">
         <div class="modal-header">
           <h3>Transfer Call</h3>
-          <button class="btn-icon" @click="showTransferModal = false"><XIcon class="icon-sm" /></button>
+          <button aria-label="Close" class="btn-icon" @click="showTransferModal = false"><XIcon class="icon-sm" /></button>
         </div>
         <div class="modal-body">
           <!-- A desk phone makes attended transfers with its own keys -->
@@ -198,8 +204,8 @@
             <p class="transfer-help">{{ transferType === 'attended' ? 'Speak to them first. The caller waits on hold until you complete the transfer.' : 'Send the caller straight there.' }}</p>
           </template>
           <div class="form-group">
-            <label>Transfer To</label>
-            <input v-model="transferTarget" class="input-field" placeholder="Extension or number">
+            <label for="sp-transfer">Transfer To</label>
+            <input id="sp-transfer" v-model="transferTarget" class="input-field" placeholder="Extension or number">
           </div>
           <div class="quick-transfer">
             <span class="quick-label">Quick:</span>
@@ -672,9 +678,11 @@ onUnmounted(() => {
   border-radius: var(--radius-md);
 }
 
-.device-selector { position: relative; }
+.device-selector { position: relative; max-width: 100%; }
 .selector-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; font-weight: 600; margin-right: 12px; }
 
+.device-dropdown, .device-option { font: inherit; color: inherit; text-align: left; }
+.device-option { width: 100%; border: none; background: none; }
 .device-dropdown {
   display: inline-flex;
   align-items: center;
@@ -812,6 +820,10 @@ onUnmounted(() => {
   outline: none;
   font-family: monospace;
 }
+
+.number-display:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; border-radius: var(--radius-sm); }
+.number-display::placeholder { font-size: 16px; font-family: inherit; }
+.no-calls { font-size: 13px; color: var(--text-muted); margin: 0; }
 
 /* Keypad */
 .keypad { display: flex; flex-direction: column; gap: 12px; margin-bottom: 24px; }
@@ -954,7 +966,8 @@ onUnmounted(() => {
   opacity: 0;
   transition: all 0.15s;
 }
-.call-item:hover .call-back-btn { opacity: 1; }
+.call-item:hover .call-back-btn, .call-back-btn:focus-visible { opacity: 1; }
+@media (hover: none) { .call-back-btn { opacity: 1; } }
 .call-back-btn:hover { background: var(--primary-color); color: white; border-color: var(--primary-color); }
 
 /* Modal */
@@ -1002,5 +1015,14 @@ onUnmounted(() => {
 @keyframes pulse {
   0%, 100% { transform: scale(1); opacity: 1; }
   50% { transform: scale(1.5); opacity: 0.5; }
+}
+
+@media (max-width: 768px) {
+  .softphone-container { height: auto; }
+  .device-bar { flex-wrap: wrap; gap: 12px; }
+  .dialer-main { flex-direction: column; gap: 16px; }
+  .dialer-panel { width: 100%; padding: 16px; }
+  .recent-calls { flex: none; padding: 16px; }
+  .call-back-btn { width: 40px; height: 40px; opacity: 1; }
 }
 </style>

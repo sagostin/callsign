@@ -29,7 +29,7 @@
       <div class="help-modal">
         <div class="help-header">
           <h3>Steps</h3>
-          <button class="close-btn" @click="showHelp = false">×</button>
+          <button aria-label="Close" class="close-btn" @click="showHelp = false">×</button>
         </div>
         <div class="help-content">
           <p class="help-note">

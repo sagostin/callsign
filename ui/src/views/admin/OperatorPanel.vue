@@ -152,7 +152,7 @@
           placeholder="Search by name, number, or status..."
           class="search-input"
         />
-        <button v-if="searchQuery" class="clear-btn" @click="searchQuery = ''">
+        <button aria-label="Clear search" v-if="searchQuery" class="clear-btn" @click="searchQuery = ''">
           <XIcon class="icon-xs" />
         </button>
       </div>
@@ -214,7 +214,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>Click-to-Dial</h3>
-          <button class="close-btn" @click="dialModalOpen = false">×</button>
+          <button aria-label="Close" class="close-btn" @click="dialModalOpen = false">×</button>
         </div>
         <div class="modal-body">
           <div class="form-group">

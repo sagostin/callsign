@@ -43,7 +43,7 @@
     <div class="filter-bar">
       <div class="search-box">
         <SearchIcon class="search-icon" />
-        <input v-model="searchQuery" class="search-input" placeholder="Search by name or number...">
+        <input aria-label="Search calls" v-model="searchQuery" class="search-input" placeholder="Search by name or number...">
       </div>
       <div class="filter-group">
         <button class="filter-btn" :class="{ active: activeFilter === 'all' }" @click="activeFilter = 'all'">All</button>
@@ -51,7 +51,7 @@
         <button class="filter-btn" :class="{ active: activeFilter === 'outbound' }" @click="activeFilter = 'outbound'">Outbound</button>
         <button class="filter-btn" :class="{ active: activeFilter === 'missed' }" @click="activeFilter = 'missed'">Missed</button>
       </div>
-      <select v-model="dateFilter" class="filter-select">
+      <select aria-label="When" v-model="dateFilter" class="filter-select">
         <option value="">All Time</option>
         <option value="today">Today</option>
         <option value="week">This Week</option>
@@ -113,7 +113,7 @@
     <!-- Call Detail Panel -->
     <div class="detail-panel" v-if="selectedCall" @click.self="selectedCall = null">
       <div class="detail-card">
-        <button class="close-btn" @click="selectedCall = null"><XIcon class="icon-sm" /></button>
+        <button aria-label="Close" class="close-btn" @click="selectedCall = null"><XIcon class="icon-sm" /></button>
         
         <div class="detail-header">
           <div class="detail-avatar" :class="selectedCall.type">
@@ -160,7 +160,7 @@
 
 <script setup>
 import { askText } from '@/composables/useAsk'
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { 
   Phone as PhoneIcon, PhoneIncoming as PhoneIncomingIcon, 
@@ -169,9 +169,11 @@ import {
   MessageSquare as MessageSquareIcon, UserPlus as UserPlusIcon,
   X as XIcon, Play as PlayIcon, PhoneForwarded as PhoneForwardedIcon
 } from 'lucide-vue-next'
-import { extensionPortalAPI, contactsAPI, recordingsAPI } from '../../services/api'
+import { extensionPortalAPI, recordingsAPI } from '../../services/api'
 import { useClickToCall } from '../../composables/useClickToCall'
 import { useAuth } from '@/services/auth'
+
+const toast = inject('toast', null)
 
 const router = useRouter()
 const { ringMyPhone, ringing } = useClickToCall()
@@ -300,10 +302,11 @@ const addToContacts = async (call) => {
   const name = await askText('Add to contacts', `Name for ${call.number}`, 'Add')
   if (!name) return
   try {
-    await contactsAPI.create({ name, phone: call.number })
+    await extensionPortalAPI.createContact({ name, phone: call.number })
     call.name = name
+    toast?.success(`${name} is in your contacts`)
   } catch (err) {
-    console.error('Failed to add contact:', err)
+    toast?.error(err.message, "The contact couldn't be saved")
   }
 }
 </script>

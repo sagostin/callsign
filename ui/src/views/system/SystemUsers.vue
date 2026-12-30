@@ -149,7 +149,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>{{ editingUser ? 'Edit System Admin' : 'Add System Admin' }}</h3>
-          <button class="btn-icon" @click="closeModal"><XIcon class="icon-sm" /></button>
+          <button aria-label="Close" class="btn-icon" @click="closeModal"><XIcon class="icon-sm" /></button>
         </div>
         
         <div class="modal-body">

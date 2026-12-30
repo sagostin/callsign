@@ -87,7 +87,7 @@
                   <div class="card-actions">
                     <button class="btn-sm" @click="editTemplate(template)"><EditIcon /> Edit</button>
                     <button class="btn-sm" @click="duplicateTemplate(template)"><CopyIcon /> Clone</button>
-                    <button class="btn-sm danger" @click="deleteTemplate(template)"><TrashIcon /></button>
+                    <button :aria-label="`Delete ${template.name}`" class="btn-sm danger" @click="deleteTemplate(template)"><TrashIcon /></button>
                   </div>
                 </div>
               </div>
@@ -118,7 +118,7 @@
             <div class="card-actions">
               <button class="btn-sm" @click="editTemplate(template)"><EditIcon /> Edit</button>
               <button class="btn-sm" @click="duplicateTemplate(template)"><CopyIcon /> Clone</button>
-              <button class="btn-sm danger" @click="deleteTemplate(template)"><TrashIcon /></button>
+              <button :aria-label="`Delete ${template.name}`" class="btn-sm danger" @click="deleteTemplate(template)"><TrashIcon /></button>
             </div>
           </div>
         </div>
@@ -130,7 +130,7 @@
       <div class="modal-card large">
         <div class="modal-header">
           <h3>{{ editingTemplate ? 'Edit Template' : 'New Device Template' }}</h3>
-          <button class="close-btn" @click="showCreateModal = false">×</button>
+          <button aria-label="Close" class="close-btn" @click="showCreateModal = false">×</button>
         </div>
         <div class="modal-body">
           <div class="editor-layout">
@@ -190,7 +190,7 @@
       <div class="modal-card">
         <div class="modal-header">
           <h3>Provisioning Variables</h3>
-          <button class="close-btn" @click="showVarsModal = false">×</button>
+          <button aria-label="Close" class="close-btn" @click="showVarsModal = false">×</button>
         </div>
         <div class="modal-body">
           <div class="vars-grid">
@@ -214,7 +214,7 @@
       <div class="modal-card mfg-modal">
         <div class="modal-header">
           <h3>Manage Manufacturers</h3>
-          <button class="close-btn" @click="showMfgModal = false">×</button>
+          <button aria-label="Close" class="close-btn" @click="showMfgModal = false">×</button>
         </div>
         <div class="modal-body">
           <!-- Add New -->

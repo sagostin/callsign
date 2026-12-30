@@ -105,7 +105,7 @@
         <div class="modal modal-sm">
           <div class="modal-header">
             <h3 class="modal-title">Change Profile: {{ selectedExt?.name }}</h3>
-            <button class="btn-icon" @click="showQuickProfile = false">
+            <button aria-label="Close" class="btn-icon" @click="showQuickProfile = false">
               <XIcon class="icon-sm" />
             </button>
           </div>

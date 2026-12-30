@@ -43,7 +43,7 @@
       <div class="bottom-actions">
         <!-- PROFILE DROPDOWN TRIGGER -->
         <div class="user-avatar-container" @click.stop="toggleProfileMenu">
-            <div class="user-avatar">{{ userInitials }}</div>
+            <button type="button" class="user-avatar" :aria-label="`${userName}: your account`" :aria-expanded="showProfileMenu">{{ userInitials }}</button>
             <div v-if="showProfileMenu" class="dropdown-menu profile-menu">
                 <div class="menu-header">
                     <div class="user-name">{{ userName }}</div>
@@ -70,30 +70,30 @@
         
         <!-- STATUS SELECTOR -->
         <div class="status-container" @click.stop="toggleStatusMenu">
-             <div class="status-pill" :class="currentStatus">
-                <div class="status-dot"></div>
+             <button type="button" class="status-pill" :class="currentStatus" :aria-expanded="showStatusMenu" :aria-label="`Your status: ${statusLabel}`">
+                <span class="status-dot"></span>
                 <span class="status-text">{{ statusLabel }}</span>
                 <ChevronDown class="icon-xs chevron" />
-             </div>
+             </button>
              
              <div v-if="showStatusMenu" class="dropdown-menu status-menu">
                  <div class="menu-section-header">Set Status</div>
-                 <div class="menu-item" @click="setStatus('available')" :class="{ active: currentStatus === 'available' }">
-                     <div class="dot available"></div> Available
+                 <button type="button" class="menu-item" @click="setStatus('available')" :class="{ active: currentStatus === 'available' }">
+                     <span class="dot available"></span> Available
                      <CheckIcon v-if="currentStatus === 'available'" class="check-icon" />
-                 </div>
-                 <div class="menu-item" @click="setStatus('away')" :class="{ active: currentStatus === 'away' }">
-                     <div class="dot away"></div> Away
+                 </button>
+                 <button type="button" class="menu-item" @click="setStatus('away')" :class="{ active: currentStatus === 'away' }">
+                     <span class="dot away"></span> Away
                      <CheckIcon v-if="currentStatus === 'away'" class="check-icon" />
-                 </div>
-                 <div class="menu-item" @click="setStatus('dnd')" :class="{ active: currentStatus === 'dnd' }">
-                     <div class="dot dnd"></div> Do Not Disturb
+                 </button>
+                 <button type="button" class="menu-item" @click="setStatus('dnd')" :class="{ active: currentStatus === 'dnd' }">
+                     <span class="dot dnd"></span> Do Not Disturb
                      <CheckIcon v-if="currentStatus === 'dnd'" class="check-icon" />
-                 </div>
+                 </button>
                  <div class="menu-divider"></div>
                  <div class="menu-section-header">Custom Status</div>
                  <div class="custom-status-input">
-                   <input v-model="customStatusText" placeholder="What's your status?" @keyup.enter="setCustomStatus">
+                   <input v-model="customStatusText" aria-label="Custom status" placeholder="What's your status?" @keyup.enter="setCustomStatus">
                    <button class="custom-status-btn" @click="setCustomStatus" :disabled="!customStatusText">Set</button>
                  </div>
                  <div class="preset-statuses">
@@ -343,7 +343,7 @@ const closeDropdowns = () => {
 .user-avatar {
   width: 36px; height: 36px; background: linear-gradient(135deg, var(--primary-color), #818cf8); border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  font-size: 12px; font-weight: 700; color: white; cursor: pointer;
+  font-size: 12px; font-weight: 700; color: white; cursor: pointer; border: none;
 }
 
 .main-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
@@ -380,7 +380,7 @@ const closeDropdowns = () => {
 
 .custom-status-input { display: flex; gap: 8px; padding: 8px 12px; }
 .custom-status-input input { 
-  flex: 1; padding: 8px 10px; border: 1px solid var(--border-color); 
+  flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-color);
   border-radius: 6px; font-size: 12px; 
 }
 .custom-status-btn { 
@@ -463,7 +463,7 @@ const closeDropdowns = () => {
     display: flex; align-items: center; gap: 10px;
     padding: 8px 10px; font-size: 13px; color: var(--text-main);
     border-radius: var(--radius-sm); cursor: pointer; text-decoration: none;
-    background: transparent; border: none; font: inherit; width: 100%; text-align: left;
+    background: transparent; border: none; font-family: inherit; width: 100%; text-align: left;
 }
 .menu-item:hover { background: var(--bg-app); }
 

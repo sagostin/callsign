@@ -375,7 +375,7 @@ const cancelFax = async (fax) => {
 .inbox-filter label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .inbox-empty { padding: 32px; text-align: center; color: var(--text-muted); font-size: 13px; }
 
-.fax-icon { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
+.fax-icon { flex-shrink: 0; width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
 .fax-icon.incoming { background: #dcfce7; color: #16a34a; }
 .fax-icon.outgoing { background: #dbeafe; color: #2563eb; }
 .fax-icon.processing { background: #fef3c7; color: #b45309; }
@@ -488,4 +488,19 @@ const cancelFax = async (fax) => {
 
 .spinning { animation: spin 1s linear infinite; }
 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+@media (max-width: 768px) {
+  .stats-row { grid-template-columns: 1fr 1fr; gap: 12px; }
+  .stat-card { padding: 12px; min-width: 0; }
+  .stat-info { min-width: 0; }
+  .stat-value { overflow-wrap: anywhere; }
+  .tab { padding: 10px 8px; }
+  .tab-icon { display: none; }
+  .tab-content { padding: 12px; }
+  .fax-item { flex-wrap: wrap; gap: 12px; padding: 12px; }
+  .fax-main { min-width: 0; flex: 1 1 0; }
+  .fax-header, .fax-meta { flex-wrap: wrap; gap: 4px 12px; }
+  .fax-actions { flex-basis: 100%; justify-content: flex-end; gap: 8px; }
+  .action-btn { width: 40px; height: 40px; }
+}
 </style>
