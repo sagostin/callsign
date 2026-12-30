@@ -517,11 +517,14 @@ export const voicemailAPI = {
     transcribe: (id) => api.post(`/voicemail/messages/${id}/transcribe`),
     summarize: (id) => api.post(`/voicemail/messages/${id}/summarize`),
     streamUrl: (id) => `/api/voicemail/messages/${id}/stream`,
-    // Greetings
-    uploadGreeting: (ext, formData) => api.post(`/voicemail/boxes/${ext}/greetings`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-    }),
-    resetGreeting: (ext, type) => api.delete(`/voicemail/boxes/${ext}/greetings/${type}`),
+    // The greeting callers hear, when it isn't the standard one
+    greeting: (ext) => api.get(`/voicemail/boxes/${ext}/greeting`, { responseType: 'blob' }),
+    uploadGreeting: (ext, file) => {
+        const data = new FormData()
+        data.append('file', file)
+        return api.post(`/voicemail/boxes/${ext}/greeting`, data, { headers: { 'Content-Type': 'multipart/form-data' } })
+    },
+    resetGreeting: (ext) => api.delete(`/voicemail/boxes/${ext}/greeting`),
 }
 
 // =====================

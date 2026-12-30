@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math/big"
-	"os"
 	"strings"
 
 	"callsign/middleware"
@@ -276,11 +275,7 @@ func (h *Handler) resetGreeting(box *models.VoicemailBox) bool {
 	if box.GreetingPath == "" {
 		return false
 	}
-	var saved int64
-	h.DB.Model(&models.GreetingScript{}).Where("file_path = ?", box.GreetingPath).Count(&saved)
-	if saved == 0 {
-		os.Remove(box.GreetingPath)
-	}
+	models.DropGreetingFile(h.DB, box.GreetingPath)
 	h.DB.Model(box).Updates(map[string]interface{}{"greeting_path": "", "greeting_type": ""})
 	h.DB.Model(&models.Extension{}).Where("tenant_id = ? AND extension = ?", box.TenantID, box.Extension).Update("voicemail_file", "")
 	box.GreetingPath = ""

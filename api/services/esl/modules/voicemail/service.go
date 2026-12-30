@@ -576,7 +576,7 @@ func (s *Service) greetingMenu(conn *esl.Call, manager *esl.Manager,
 
 		case "3": // Delete greeting (use default)
 			if box.GreetingPath != "" {
-				os.Remove(box.GreetingPath)
+				models.DropGreetingFile(db, box.GreetingPath)
 				db.Model(box).Update("greeting_path", "")
 				conn.Execute("playback", "voicemail/vm-deleted.wav", true)
 			}
@@ -629,6 +629,9 @@ func (s *Service) recordGreeting(conn *esl.Call, db *gorm.DB, uuid string,
 			if err := os.Rename(tmp, final); err != nil {
 				logger.Errorf("Saving greeting: %v", err)
 				return
+			}
+			if box.GreetingPath != final {
+				models.DropGreetingFile(db, box.GreetingPath)
 			}
 			db.Model(box).Update("greeting_path", final)
 			conn.Execute("playback", "voicemail/vm-saved.wav", true)

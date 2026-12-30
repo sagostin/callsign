@@ -109,11 +109,6 @@
              </div>
         </div>
 
-        <div class="search-bar">
-          <Search class="icon-sm" />
-          <input type="text" placeholder="Search contacts or dial..." />
-        </div>
-        
         <!-- QUEUE LOGIN DROPDOWN -->
         <div class="queue-login-container" @click.stop="toggleQueueMenu">
            <button class="queue-trigger" :class="{ 'has-active': queuesLoggedIn }">
@@ -163,7 +158,7 @@ import { queuesAPI, messagingAPI } from '../services/api'
 import { useModules } from '../services/modules'
 import { unread, watchUnread, badgeText } from '../services/unread'
 import { 
-  Phone, MessageSquare, Users, UsersRound, Clock, Search, Headphones, 
+  Phone, MessageSquare, Users, UsersRound, Clock, Headphones,
   ChevronDown, Voicemail, User, Settings as SettingsIcon, LogOut, Printer, 
   Mic as MicIcon, Check as CheckIcon
 } from 'lucide-vue-next'
@@ -447,12 +442,6 @@ const closeDropdowns = () => {
 .queue-hint { margin: 10px 0 0; font-size: 12px; color: var(--text-muted); }
 
 /* SEARCH BAR */
-.search-bar {
-  display: flex; align-items: center; gap: 8px; background: var(--bg-app);
-  padding: 8px 16px; border-radius: 20px; width: 300px;
-}
-.search-bar input { border: none; background: transparent; outline: none; width: 100%; font-size: var(--text-sm); }
-
 .content-body { flex: 1; padding: 24px; overflow-y: auto; }
 
 /* DROPDOWN COMMON */
