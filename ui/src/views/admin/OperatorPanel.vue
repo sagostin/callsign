@@ -182,6 +182,7 @@
           <StatusBadge v-if="!['offline', 'unknown'].includes(ext.status)" :status="ext.status" :show-dot="true" />
         </div>
         <div class="ext-name">{{ ext.name }}</div>
+        <div v-if="ext.note" class="ext-note">{{ ext.note }}</div>
         <div class="ext-call-info" v-if="ext.activeCall">
           <PhoneIcon class="icon-xs" />
           <span class="call-detail">{{ ext.activeCall.callerNumber }} → {{ ext.activeCall.destination }}</span>
@@ -310,6 +311,7 @@ const fetchData = async () => {
       number: e.extension,
       name: e.name || `Ext ${e.extension}`,
       status: e.presence || 'unknown',
+      note: e.status_note || '',
       enabled: e.enabled,
       activeCall: e.call ? parseCall(e.call) : null
     }))
@@ -1272,4 +1274,5 @@ onUnmounted(() => {
     padding: 8px 10px;
   }
 }
+.ext-note { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
 </style>

@@ -64,6 +64,14 @@ type Extension struct {
 	// Do Not Disturb
 	DoNotDisturb bool `json:"do_not_disturb" gorm:"default:false"`
 
+	// The status its user picked in the portal, their note with it and when
+	// they end (user_status.go).
+	UserStatus  string     `json:"user_status"`
+	StatusNote  string     `json:"status_note"`
+	StatusUntil *time.Time `json:"status_until" gorm:"index"`
+	// SavedStatuses are those they keep to pick again. Theirs alone.
+	SavedStatuses SavedStatuses `json:"-" gorm:"type:jsonb;default:'[]'"`
+
 	// FaxLine marks an extension that is a fax machine (on an ATA port):
 	// its calls to outside numbers go through the fax module, which
 	// bridges them to the carrier with T.38 gatewaying.

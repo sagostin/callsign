@@ -232,6 +232,7 @@ func (h *Handler) UpdateExtensionSettings(c *fiber.Ctx) error {
 	// Call settings
 	if req.DoNotDisturb != nil {
 		ext.DoNotDisturb = *req.DoNotDisturb
+		ext.DNDSetElsewhere(before.DoNotDisturb)
 	}
 	if req.FollowMeDestinations != nil {
 		list, err := req.FollowMeDestinations.Clean()

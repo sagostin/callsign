@@ -211,6 +211,10 @@
             <StatusBadge v-if="presence" :status="presence.label" :type="presence.type" />
             <span v-else class="value muted">{{ statusLive ? 'Nothing signed in' : 'Not known right now' }}</span>
           </div>
+          <div v-if="liveStatus?.note" class="status-row">
+            <span>Their note</span>
+            <span class="value">{{ liveStatus.note }}</span>
+          </div>
           <div class="status-row" v-for="(d, i) in reach" :key="i">
             <span>{{ d.name }}</span>
             <span class="value" :class="{ muted: !d.online }">{{ d.online ? 'Signed in' : 'Not signed in' }}</span>

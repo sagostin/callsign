@@ -1238,6 +1238,12 @@ export const extensionPortalAPI = {
     getContacts: () => api.get('/extension/portal/contacts'),
     // Names and numbers of the company's extensions, queues and ring groups
     getDirectory: () => api.get('/extension/portal/directory'),
+    // How they are now, by extension number: { presence, note }
+    getDirectoryStatus: () => api.get('/extension/portal/directory/status'),
+    // One's own status: { state, note, until, saved }
+    getStatus: () => api.get('/extension/portal/status'),
+    setStatus: (data) => api.put('/extension/portal/status', data),
+    saveStatuses: (saved) => api.put('/extension/portal/status/saved', { saved }),
     createContact: (data) => api.post('/extension/portal/contacts', data),
     updateContact: (id, data) => api.put(`/extension/portal/contacts/${id}`, data),
     deleteContact: (id) => api.delete(`/extension/portal/contacts/${id}`),

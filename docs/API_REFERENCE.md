@@ -32,7 +32,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 |---|---|---|
 | GET | `/api/extensions` | List extensions (with pagination) |
 | POST | `/api/extensions` | Create extension |
-| GET | `/api/extensions/status` | Presence, signed-in softphones and phones of every extension, by ID; `?last_call=1` adds the last call |
+| GET | `/api/extensions/status` | Presence, the note its user set, signed-in softphones and phones of every extension, by ID; `?last_call=1` adds the last call |
 | GET | `/api/extensions/:ext` | Get extension details |
 | PUT | `/api/extensions/:ext` | Update extension |
 | DELETE | `/api/extensions/:ext` | Delete extension |
@@ -41,7 +41,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | POST | `/api/extensions/:ext/call-handling/try` | What a call would do, without ringing anything: `caller`, `name`, `called`, `at` (`2026-12-29T20:00`, in the tenant's time zone; now if empty) and `goes` (`answered`, `no_answer`, `on_phone`, `offline`, `dnd`). Each row says whether it `runs`, `why` not, and the steps `tried` |
 | GET | `/api/call-handling/choices` | What a rule can name: time conditions, number lists, holiday lists, the tenant's numbers and `greetings`. `?extension=<id>` adds the greetings that extension's user made |
 | GET | `/api/extensions/:ext/call-rules` | List call handling rules |
-| POST | `/api/extensions/:ext/call-rules` | Create call handling rule. With `"action_type": "steps"`, `steps` lists what to do in order: `{"do": "ring"\|"numbers"\|"send"\|"voicemail"\|"refuse"\|"end"}` with `to`, `timeout`, `devices`, `numbers`, `in_turn`, `reason`, and for voicemail `greeting` (`recording:<id>`, `greeting:<id>` or `standard`; left out, the mailbox's own). `conditions` are `{"type", "op", "value"}`; besides the caller, time, day and date, `type` can be `time_condition`, `number_list` or `holiday_list` (an id), `called_number`, `contact` (`op` `in`/`not_in`, `value` `any`, `shared` or `own`) or `availability` (`op` `free`, `not_free`, `on_call`, `offline` or `dnd`, `value` an extension number or `own`) |
+| POST | `/api/extensions/:ext/call-rules` | Create call handling rule. With `"action_type": "steps"`, `steps` lists what to do in order: `{"do": "ring"\|"numbers"\|"send"\|"voicemail"\|"refuse"\|"end"}` with `to`, `timeout`, `devices`, `numbers`, `in_turn`, `reason`, and for voicemail `greeting` (`recording:<id>`, `greeting:<id>` or `standard`; left out, the mailbox's own). `conditions` are `{"type", "op", "value"}`; besides the caller, time, day and date, `type` can be `time_condition`, `number_list` or `holiday_list` (an id), `called_number`, `contact` (`op` `in`/`not_in`, `value` `any`, `shared` or `own`) or `availability` (`op` `free`, `not_free`, `on_call`, `offline`, `dnd`, `away` or `busy`, `value` an extension number or `own`) |
 | PUT | `/api/extensions/:ext/call-rules/:ruleId` | Update call handling rule. Fields left out keep their value |
 | DELETE | `/api/extensions/:ext/call-rules/:ruleId` | Delete call handling rule |
 | POST | `/api/extensions/:ext/call-rules/reorder` | Reorder call handling rules |
@@ -401,6 +401,9 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | GET | `/api/extension/portal/call-handling/choices` | What a rule can name, the user's own greetings included |
 | GET | `/api/extension/portal/destinations` | Where a rule can send a call |
 | POST/PUT/DELETE | `/api/extension/portal/call-rules[/:ruleId]` | The user's own rules, and `/reorder` |
+| GET/PUT | `/api/extension/portal/status` | The user's own status: `state` (`available`, `busy`, `away` or `dnd`, which is do not disturb itself) and `note` (up to 60 characters). PUT also takes `after`, when it ends: `30m`, `4h`, `today`, empty (until changed) or `keep` |
+| PUT | `/api/extension/portal/status/saved` | The statuses they keep to pick again: `{"saved": [{"state", "note"}]}`, up to 12 |
+| GET | `/api/extension/portal/directory/status` | How the people in the company directory are now, by extension number: `presence` and `note`. Someone with neither is left out |
 | PUT | `/api/extension/portal/password` | Change extension password |
 | GET/POST | `/api/extension/portal/contacts` | Contacts |
 

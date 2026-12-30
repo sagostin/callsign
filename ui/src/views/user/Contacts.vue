@@ -83,6 +83,7 @@
         <div class="info">
            <div class="name">{{ c.name }}</div>
            <div class="ext">Ext. {{ c.ext }}</div>
+           <ColleagueStatus :ext="c.ext" />
         </div>
         <div class="actions">
            <button class="btn-icon" @click="dialContact(c.ext)" title="Call from this browser" aria-label="Call from this browser"><Phone class="icon-sm" /></button>
@@ -142,6 +143,8 @@ import { useRouter } from 'vue-router'
 import { Phone, PhoneForwarded, MessageSquare, Bot, Zap, Pencil, X } from 'lucide-vue-next'
 import { useClickToCall } from '../../composables/useClickToCall'
 import { extensionPortalAPI, speedDialsAPI } from '../../services/api'
+import ColleagueStatus from '@/components/portal/ColleagueStatus.vue'
+import { watchColleagues } from '@/services/myStatus'
 import { useLocale } from '@/services/locale'
 
 const locale = useLocale()
@@ -213,6 +216,7 @@ const fetchContacts = async () => {
 }
 
 onMounted(fetchContacts)
+watchColleagues()
 
 const dialSpeedDial = (prefix, code) => {
   router.push({ path: '/dialer', query: { dial: `${prefix}${code}` } })
@@ -303,7 +307,7 @@ async function deleteContact() {
 .tab { background: none; border: none; padding-bottom: 12px; cursor: pointer; color: var(--text-muted); font-weight: 500; font-size: 14px; border-bottom: 2px solid transparent; }
 .tab.active { color: var(--primary-color); border-bottom-color: var(--primary-color); }
 
-.contact-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.contact-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; }
 .search { width: 100%; max-width: 320px; margin-bottom: 16px; }
 .shared-tag { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); background: var(--bg-app); border-radius: 4px; padding: 1px 6px; margin-left: 4px; vertical-align: middle; }
 .form-error { color: var(--status-bad, #b91c1c); font-size: 13px; margin: 0 0 12px; }

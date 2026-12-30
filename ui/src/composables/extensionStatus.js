@@ -2,7 +2,7 @@
 // Nothing signed in means there's no status to show, not "offline".
 import { extensionsAPI } from '@/services/api'
 
-const LABELS = { available: 'Available', idle: 'Available', busy: 'On a call', ringing: 'Ringing', onhold: 'On hold', dnd: 'Do not disturb', parked: 'Parked' }
+const LABELS = { available: 'Available', idle: 'Available', busy: 'On a call', ringing: 'Ringing', onhold: 'On hold', dnd: 'Do not disturb', away: 'Away', engaged: 'Busy', parked: 'Parked' }
 const TYPES = { available: 'success', idle: 'success' }
 
 // presenceOf returns { label, type } for a StatusBadge, or null when nothing

@@ -435,6 +435,7 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 			*b.out = *b.in
 		}
 	}
+	ext.DNDSetElsewhere(before.DoNotDisturb)
 	for _, b := range []struct {
 		in  *bool
 		out **bool

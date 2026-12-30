@@ -18,7 +18,7 @@ func TestPeopleConditions(t *testing.T) {
 	db.Create(&Tenant{Name: "A", Domain: "a.test", Settings: `{"country":"GB"}`})
 	db.Create(&Tenant{Name: "B", Domain: "b.test", Settings: `{"country":"US"}`})
 	for _, e := range []Extension{{TenantID: 1, Extension: "1001", EffectiveCallerIDName: "Ann", Enabled: true}, {TenantID: 1, Extension: "1002", Enabled: true},
-		{TenantID: 1, Extension: "1003", Enabled: true, DoNotDisturb: true}, {TenantID: 2, Extension: "1009", Enabled: true}} {
+		{TenantID: 1, Extension: "1003", Enabled: true, DoNotDisturb: true}, {TenantID: 1, Extension: "1005", Enabled: true, UserStatus: "away"}, {TenantID: 1, Extension: "1006", Enabled: true, UserStatus: "busy"}, {TenantID: 2, Extension: "1009", Enabled: true}} {
 		if err := db.Create(&e).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -64,11 +64,11 @@ func TestPeopleConditions(t *testing.T) {
 		want string // the operators that match
 	}{
 		{"own", line(true, false, true), "free"}, {"1002", line(true, true, true), "not_free on_call"}, {"1002", line(false, false, true), "not_free offline"},
-		{"1003", line(true, false, true), "not_free dnd"}, {"1003", nil, "not_free dnd"},
+		{"1003", line(true, false, true), "not_free dnd"}, {"1003", nil, "not_free dnd"}, {"1005", line(true, false, true), "not_free away"}, {"1005", line(true, true, true), "not_free on_call away"}, {"1005", nil, "not_free away"}, {"1006", line(true, false, true), "not_free busy"},
 		{"1002", line(false, false, false), ""}, {"1002", nil, ""}, {"1009", line(true, false, true), ""}, {"", line(true, false, true), ""},
 	} {
 		got := ""
-		for _, op := range []string{"free", "not_free", "on_call", "offline", "dnd"} {
+		for _, op := range []string{"free", "not_free", "on_call", "offline", "dnd", "away", "busy"} {
 			if is(1, "availability", op, c.who, RuleCall{Line: c.line}) {
 				if got != "" {
 					got += " "

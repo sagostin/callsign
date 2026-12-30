@@ -199,6 +199,7 @@ func (h *Handler) UpdateUserSettings(c *fiber.Ctx) error {
 	if hasExt {
 		if req.DoNotDisturb != nil {
 			ext.DoNotDisturb = *req.DoNotDisturb
+			ext.DNDSetElsewhere(before.DoNotDisturb)
 		}
 		if req.ForwardAllEnabled != nil {
 			ext.ForwardAllEnabled = *req.ForwardAllEnabled

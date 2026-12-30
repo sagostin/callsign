@@ -24,17 +24,19 @@ const (
 // An availability condition's operators. Its value is an extension number,
 // or AvailabilityOwn for the extension the call is for.
 const (
-	AvailFree    = "free" // signed in, not on a call, no do not disturb
+	AvailFree    = "free" // signed in, not on a call, and their status is available
 	AvailNotFree = "not_free"
 	AvailOnCall  = "on_call"
 	AvailOffline = "offline"
 	AvailDND     = "dnd"
+	AvailAway    = "away" // the status they set in the portal
+	AvailBusy    = "busy" // the same
 
 	AvailabilityOwn = "own"
 )
 
 var availabilityText = map[string]string{AvailFree: "is free", AvailNotFree: "isn't free", AvailOnCall: "is on a call",
-	AvailOffline: "isn't signed in anywhere", AvailDND: "has do not disturb on"}
+	AvailOffline: "isn't signed in anywhere", AvailDND: "has do not disturb on", AvailAway: "is marked as away", AvailBusy: "is marked as busy"}
 
 // LineState says how an extension is on the switch now. ok is false when it
 // can't be told.
@@ -116,10 +118,18 @@ func (c CallHandlingCondition) matchesPerson(db *gorm.DB, call RuleCall, tenantI
 	if who == nil {
 		return false
 	}
-	if who.DoNotDisturb && (op == AvailDND || op == AvailNotFree) {
-		return true
-	}
-	if op == AvailDND || (op == AvailFree && who.DoNotDisturb) || call.Line == nil {
+	// What they set themselves needs no asking.
+	status := who.StatusNow()
+	switch {
+	case op == AvailDND:
+		return status == StatusDND
+	case op == AvailAway:
+		return status == StatusAway
+	case op == AvailBusy:
+		return status == StatusBusy
+	case status != StatusAvailable && (op == AvailFree || op == AvailNotFree):
+		return op == AvailNotFree
+	case call.Line == nil:
 		return false
 	}
 	signedIn, onCall, ok := call.Line(who)

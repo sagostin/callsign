@@ -514,6 +514,8 @@ func main() {
 
 	// Wake-up calls: due calls are rung every few seconds.
 	go (&wakeup.Scheduler{DB: db, Dialer: eslManager}).Run(stopMail)
+	// People's statuses end at the time they chose.
+	go r.Handler.EndStatuses(stopMail)
 	go broadcast.New(db, eslManager).Run(stopMail)
 	// People on call are told about new voice messages.
 	go (&oncall.Worker{DB: db, Dialer: eslManager, SendEmail: sos.SendEmail, Lamp: eslManager.SendMWI,
