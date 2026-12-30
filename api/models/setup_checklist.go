@@ -83,7 +83,7 @@ func TenantChecklist(db *gorm.DB, tenantID uint, in ChecklistInputs) ([]Checklis
 	// Inbound numbers and where they go
 	var numbers []Destination
 	db.Where("tenant_id = ?", tenantID).Find(&numbers)
-	num := ChecklistItem{ID: "numbers", Title: "Route your phone numbers", Link: "routing", LinkLabel: "DIDs & Routing"}
+	num := ChecklistItem{ID: "numbers", Title: "Route your phone numbers", Link: "routing", LinkLabel: "Numbers"}
 	var broken []string
 	enabled := 0
 	for _, n := range numbers {

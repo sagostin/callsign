@@ -1,7 +1,7 @@
 <template>
   <div class="view-header">
     <div class="header-content">
-      <h2>DIDs &amp; Routing</h2>
+      <h2>Numbers</h2>
       <p class="text-muted text-sm">Where calls to your phone numbers go. Outside calls use your provider's routes; for special cases there are <router-link to="/admin/dial-plans">dial plans</router-link>.</p>
       <p class="text-muted text-sm">Who may call abroad is set by each extension's permissions or its <router-link to="/admin/classes-of-service">class of service</router-link>. How numbers are dialled follows the country in <router-link to="/admin/settings">Settings</router-link>.</p>
     </div>

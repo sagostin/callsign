@@ -37,7 +37,7 @@
 
 ### 2. The menu
 
-The tenant menu has about 50 entries, 11 of them under Call Routing. Suggested groups: **Numbers** (numbers, number lists, call block), **Outbound** (routing rules, own trunks, account codes, viewer, dial plans), **Inbound** (call flows, IVR menus, time conditions, ring groups, queues), with feature codes and speed dials under Extensions.
+✔ Done for tenants. The menu has nine groups: Overview, Extensions, Devices, Numbers, Inbound Calls, Outbound Calls, Communications, Media & Recordings, and Settings. All but Overview fold; only Extensions starts open, the group of the page you are on opens by itself, and the browser remembers the rest. "Go to page" also finds pages by older or other names, such as "toggles", "DID" or "star codes".
 
 ### 3. Forms
 
@@ -61,7 +61,7 @@ Also:
 |---|---|---|
 | New tenant | Time zone and country start as US | Ask for the country first, and start the time zone from it |
 | Carrier routes on a new install | 911, 7 to 11 digits, +1, 011 | Offer a set for the country chosen at setup |
-| Numbers, emergency | "E911 eligible", "DIDs & Routing" | "Emergency calls", "Numbers" |
+| Numbers, emergency | "E911 eligible". ✔ "DIDs & Routing" is now "Numbers" | "Emergency calls" |
 | Device profiles | MM/DD/YYYY and 12 hour | From the tenant's country |
 | Examples in fields | (555) 555-1234, +1415… | From the tenant's country |
 | Ringback | "Default (US ring)" | The country's ring |

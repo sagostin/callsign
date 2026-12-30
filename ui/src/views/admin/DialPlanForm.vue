@@ -148,7 +148,7 @@ const form = ref({
 const savedContext = ref('')
 const subtitle = computed(() => savedContext.value !== 'public' ? ''
   : form.value.useXml ? "For calls from outside, to numbers that aren't in your list."
-    : "An old inbound route, which calls don't use. Set where the number goes under DIDs & Routing.")
+    : "An old inbound route, which calls don't use. Set where the number goes under Numbers.")
 // Rows this form can't show without changing what they do.
 const keptRows = ref([])
 

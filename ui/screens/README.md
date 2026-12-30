@@ -10,7 +10,7 @@ export SCREENS_URL=http://127.0.0.1:5173 SCREENS_USER=... SCREENS_PASS=...   # a
 
 node screens/seed.mjs up            # makes a sample tenant and prints its id
 SCREENS_TENANT=<id> node screens/run.mjs
-SCREENS_TENANT=<id> node screens/run.mjs 'Call Routing'   # one area, group or page
+SCREENS_TENANT=<id> node screens/run.mjs 'Inbound Calls'  # one area, group or page
 node screens/seed.mjs down <id>     # deletes the sample tenant
 ```
 
@@ -18,7 +18,7 @@ Pictures, `index.html` (a gallery by menu group) and `report.json` go to `SCREEN
 
 | File | |
 |---|---|
-| `pages.mjs` | the pages, by menu group. Add a page here when you add it to the sidebar |
+| `pages.mjs` | the pages, by menu group. Add a page here when you add it to `src/components/layout/menus.js` |
 | `audit.mjs` | what is measured: fields without a linked label, buttons without a name, text cut off, sideways scrolling, raw values, "gateway" for a trunk |
 | `run.mjs` | signs in, opens each page in four tabs, takes the pictures |
 | `seed.mjs` | the sample tenant |
