@@ -37,8 +37,9 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | PUT | `/api/extensions/:ext` | Update extension |
 | DELETE | `/api/extensions/:ext` | Delete extension |
 | GET | `/api/extensions/:ext/status` | Get extension registration status |
+| GET | `/api/extensions/:ext/call-handling` | Everything that decides the extension's calls, as one list: at each point (`any_call`, `on_phone`, `no_answer`, `offline`, `dnd`) the rows tried in order, and where each comes from |
 | GET | `/api/extensions/:ext/call-rules` | List call handling rules |
-| POST | `/api/extensions/:ext/call-rules` | Create call handling rule |
+| POST | `/api/extensions/:ext/call-rules` | Create call handling rule. With `"action_type": "steps"`, `steps` lists what to do in order: `{"do": "ring"\|"numbers"\|"send"\|"voicemail"\|"refuse"\|"end"}` with `to`, `timeout`, `devices`, `numbers`, `in_turn`, `reason` |
 | PUT | `/api/extensions/:ext/call-rules/:ruleId` | Update call handling rule |
 | DELETE | `/api/extensions/:ext/call-rules/:ruleId` | Delete call handling rule |
 | POST | `/api/extensions/:ext/call-rules/reorder` | Reorder call handling rules |

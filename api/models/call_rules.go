@@ -11,15 +11,9 @@ import (
 	"gorm.io/gorm"
 )
 
-// Call handling rules: an extension's own rules and its profile's. Call
-// control checks them at four points of a call (RuleEvent); the first
-// enabled rule, by priority, whose event and conditions all match decides
-// what happens.
-//
-// Precedence at each point: the extension's own rules, then its own
-// settings (forwarding, follow me, DND), then its profile's rules, then
-// the default (voicemail). A profile sets defaults; an extension can
-// override them.
+// Call handling rules: an extension's own rules and its profile's, with the
+// conditions they check. They are rows of the extension's call handling,
+// which call_list.go puts in order.
 
 // RuleEvent is a point in a call where rules are checked.
 type RuleEvent string
@@ -29,6 +23,8 @@ const (
 	RuleOnPhone     RuleEvent = "on_phone"    // the extension is busy
 	RuleNoAnswer    RuleEvent = "no_answer"   // it rang out
 	RuleUnavailable RuleEvent = "unavailable" // DND, or no phone signed in
+	RuleOffline     RuleEvent = "offline"     // no phone signed in
+	RuleDND         RuleEvent = "dnd"         // do not disturb is on
 )
 
 // Rule actions.
@@ -65,35 +61,6 @@ func LoadExtensionRules(db *gorm.DB, ext *Extension) ExtensionRules {
 	return r
 }
 
-// FirstMatch returns the first rule that applies at event, or nil.
-// holidays looks up whether a date is in a holiday list.
-func FirstMatch(rules []CallHandlingRule, event RuleEvent, call RuleCall, holidays HolidayLookup) *CallHandlingRule {
-	for i := range rules {
-		if rules[i].Applies(event, call, holidays) {
-			return &rules[i]
-		}
-	}
-	return nil
-}
-
-// Applies reports whether the rule handles event for call.
-func (r *CallHandlingRule) Applies(event RuleEvent, call RuleCall, holidays HolidayLookup) bool {
-	if !r.Enabled || !r.Events.Has(event) {
-		return false
-	}
-	// Ringing only some devices is a way of ringing; it means nothing once
-	// the extension has already rung.
-	if r.ActionType == RuleActionRingDevices && event != RuleAnyCall {
-		return false
-	}
-	for _, c := range r.Conditions {
-		if !c.Matches(call, r.TenantID, holidays) {
-			return false
-		}
-	}
-	return true
-}
-
 // Has reports whether the events include e.
 func (e CallHandlingEvents) Has(ev RuleEvent) bool {
 	switch ev {
@@ -105,6 +72,10 @@ func (e CallHandlingEvents) Has(ev RuleEvent) bool {
 		return e.NoAnswer
 	case RuleUnavailable:
 		return e.Unavailable
+	case RuleOffline:
+		return e.Unavailable || e.Offline
+	case RuleDND:
+		return e.Unavailable || e.DND
 	}
 	return false
 }
@@ -367,6 +338,8 @@ func FeatureCodeAllowed(db *gorm.DB, ext *Extension, featureCodeID uint) bool {
 // RuleSummary describes a rule's action for a call journey.
 func RuleSummary(r *CallHandlingRule) string {
 	switch r.ActionType {
+	case RuleActionSteps:
+		return r.Steps.Summary()
 	case RuleActionForward:
 		return "forward to " + r.ActionTarget
 	case RuleActionVoicemail:

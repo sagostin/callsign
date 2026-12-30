@@ -159,8 +159,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 
 // ========== Extension Call Routing ==========
 
-// handleExtensionCall routes a call to an internal extension with DND,
-// forwarding, and voicemail fallback.
+// handleExtensionCall runs an internal extension's call handling.
 func (s *Service) handleExtensionCall(ctx *callContext) {
 	var ext models.Extension
 	err := ctx.db.
@@ -183,29 +182,12 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 		ctx.logger.Warnf("Last caller not recorded: %v", err)
 	}
 
-	// Call rules: the extension's own, then its settings, then its
-	// profile's, then the default (see models/call_rules.go).
-	er := s.loadRules(ctx, &ext)
-	own, prof := er.rules.Own, er.rules.Profile
-	const ownRule, profileRule = "this extension's rule", "its profile's rule"
-
-	// --- DND ---
+	// What happens next is the extension's call handling (models/call_list.go).
+	h := s.loadHandling(ctx, &ext)
 	if ext.DoNotDisturb {
 		ctx.logger.Info("DND active")
 		ctx.step(models.StepDND, "Do not disturb is on", "")
-		if done, _ := s.applyRule(ctx, er, own, models.RuleUnavailable, ownRule); done {
-			return
-		}
-		if done, _ := s.applyRule(ctx, er, prof, models.RuleUnavailable, profileRule); done {
-			return
-		}
-		if ext.VoicemailEnabled && vmModuleOn(ctx, ext.TenantID) {
-			ctx.conn.Execute("answer", "", true)
-			s.toVoicemail(ctx, ctx.dest)
-		} else {
-			ctx.step(models.StepBlocked, "Caller hears busy", "do not disturb")
-			ctx.conn.Execute("respond", "486 Busy Here", false)
-		}
+		s.runHandling(ctx, h, models.RuleDND)
 		return
 	}
 
@@ -214,101 +196,8 @@ func (s *Service) handleExtensionCall(ctx *callContext) {
 	// recording of their own in forwardTo.
 	s.recordIfNeeded(ctx, &ext, ctx.dest)
 
-	// --- Any call: own rules, forward all, follow me, profile rules ---
-	dialString := fmt.Sprintf("user/%s@%s", ctx.dest, ctx.domain)
-	ringTime := models.RingTimeout(ctx.db, &ext)
-	done, devices := s.applyRule(ctx, er, own, models.RuleAnyCall, ownRule)
-	if done {
-		return
-	}
-	if devices == "" {
-		if ext.ForwardAllEnabled && ext.ForwardAllDestination != "" {
-			ctx.logger.Infof("Forward all to %s", ext.ForwardAllDestination)
-			ctx.step(models.StepForward, "Forwarded to "+ctx.who(ext.ForwardAllDestination), "forward all calls")
-			if s.forwardOrVoicemail(ctx, &ext, ext.ForwardAllDestination, 0) {
-				return
-			}
-		}
-		followMe := ""
-		if ext.FollowMeEnabled {
-			followMe, ringTime = s.followMeDial(ctx, &ext)
-		}
-		if followMe != "" {
-			dialString = followMe
-		} else {
-			ringTime = models.RingTimeout(ctx.db, &ext)
-			if done, devices = s.applyRule(ctx, er, prof, models.RuleAnyCall, profileRule); done {
-				return
-			}
-		}
-	}
-	if devices != "" {
-		dialString = devices
-	}
-
-	// --- Ring the extension ---
-	ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", ringTime), true)
-	ctx.conn.Execute("set", "hangup_after_bridge=true", true)
-	ctx.conn.Execute("set", "continue_on_fail=true", true)
-	ctx.conn.Execute("set", "ringback=${us-ring}", true)
-
-	// Set diversion header for call routing visibility
-	ctx.conn.Execute("set", fmt.Sprintf("sip_h_Diversion=<sip:%s@%s>", ctx.dest, ctx.domain), true)
-
-	s.bridge(ctx, dialString)
-	if ctx.conn.HungUp() {
-		return
-	}
-
-	// --- What happened: own rules, the extension's forward, profile
-	// rules, the no-answer action, the tenant's default forward, voicemail ---
-	var event models.RuleEvent
-	var why string
-	switch s.getBridgeResult(ctx) {
-	case "USER_BUSY":
-		event, why = models.RuleOnPhone, "when busy"
-	case "NO_ANSWER", "ALLOTTED_TIMEOUT", "NO_USER_RESPONSE":
-		event, why = models.RuleNoAnswer, "on no answer"
-	case "USER_NOT_REGISTERED", "SUBSCRIBER_ABSENT":
-		event, why = models.RuleUnavailable, "when the phone is offline"
-	default:
-		return // answered, picked up, or refused by the callee
-	}
-	if done, _ := s.applyRule(ctx, er, own, event, ownRule); done {
-		return
-	}
-	if fwdTo, _ := ext.OwnForward(event); fwdTo != "" {
-		ctx.logger.Infof("Forward %s to %s", why, fwdTo)
-		ctx.step(models.StepForward, "Forwarded to "+ctx.who(fwdTo), why)
-		if s.forwardOrVoicemail(ctx, &ext, fwdTo, 0) {
-			return
-		}
-	}
-	if done, _ := s.applyRule(ctx, er, prof, event, profileRule); done {
-		return
-	}
-	// The extension's no-answer action: voicemail unless it says otherwise.
-	if event == models.RuleNoAnswer {
-		switch ext.NoAnswerAction {
-		case "hangup":
-			ctx.step(models.StepBlocked, "Call ended", "the extension's no-answer action")
-			ctx.conn.Execute("hangup", "NO_ANSWER", false)
-			return
-		case "forward", "queue":
-			if ext.NoAnswerForwardTo != "" {
-				ctx.step(models.StepForward, "Sent to "+ctx.who(ext.NoAnswerForwardTo), "the extension's no-answer action")
-				if s.forwardOrVoicemail(ctx, &ext, ext.NoAnswerForwardTo, 0) {
-					return
-				}
-			}
-		}
-	}
-	if s.forwardByDefault(ctx, &ext, event, why) {
-		return
-	}
-	if ext.VoicemailEnabled && vmModuleOn(ctx, ext.TenantID) {
-		ctx.conn.Execute("answer", "", true)
-		s.toVoicemail(ctx, ctx.dest)
+	if next := s.runHandling(ctx, h, models.RuleAnyCall); next != "" && !ctx.conn.HungUp() {
+		s.runHandling(ctx, h, next)
 	}
 }
 
@@ -951,17 +840,16 @@ func parseTenantID(s string) uint {
 // ========== Follow-Me ==========
 
 // followMeDial builds one dial string for follow me: the extension's own
-// phones ring at once for its ring time, and each follow me number joins
+// phones ring at once for own seconds, and each number in list joins
 // after its delay for its own ring time. Numbers outside the PBX go out
 // through the outbound routes, only if the extension may call them, and ask
 // for a key press first unless that is turned off. It returns the dial
 // string and how long the whole attempt lasts, or "" if nothing can ring.
-func (s *Service) followMeDial(ctx *callContext, ext *models.Extension) (string, int) {
-	own := models.RingTimeout(ctx.db, ext)
+func (s *Service) followMeDial(ctx *callContext, ext *models.Extension, list models.FollowMeTargets, own int) (string, int) {
 	legs := []string{fmt.Sprintf("[leg_timeout=%d]user/%s@%s", own, ext.Extension, ctx.domain)}
 	total := own
 	var rung []string
-	for _, t := range ext.FollowMeList() {
+	for _, t := range list {
 		n := t.Number
 		if n == ext.Extension {
 			continue

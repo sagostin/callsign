@@ -12,75 +12,217 @@ import (
 // records use for "outbound".
 var outsideNumber = regexp.MustCompile(`^\+?\d{7,}$`)
 
-// extRules is what the rules need about the extension being called.
-type extRules struct {
-	ext   *models.Extension
-	perms models.EffectivePermissions
-	rules models.ExtensionRules
-	call  models.RuleCall
+// handling is what running an extension's call handling needs.
+type handling struct {
+	ext  *models.Extension
+	list *models.CallHandling
+	call models.RuleCall
 }
 
-func (s *Service) loadRules(ctx *callContext, ext *models.Extension) *extRules {
-	return &extRules{
-		ext:   ext,
-		perms: models.EffectivePermissionsOf(ctx.db, ext),
-		rules: models.LoadExtensionRules(ctx.db, ext),
+func (s *Service) loadHandling(ctx *callContext, ext *models.Extension) *handling {
+	return &handling{
+		ext:  ext,
+		list: models.LoadCallHandling(ctx.db, ext),
 		call: models.RuleCall{CallerNumber: ctx.callerID, CallerName: ctx.callerName,
 			At: models.SwitchNow().In(models.TenantLocation(ctx.db, ext.TenantID))},
 	}
 }
 
-// applyRule runs the first of rules that applies at event. done means the
-// rule dealt with the call; dial, for a ring_devices rule, is what to ring
-// instead of every device. A rule that can't act (forwarding not allowed,
-// voicemail off) leaves the call to whatever comes next.
-func (s *Service) applyRule(ctx *callContext, er *extRules, rules []models.CallHandlingRule, event models.RuleEvent, whose string) (done bool, dial string) {
-	r := models.FirstMatch(rules, event, er.call, models.DBHolidays(ctx.db))
-	if r == nil {
-		return false, ""
+// runHandling runs the list at one point of a call: the first row that is
+// for this call and can act. A row that can't (forwarding not allowed,
+// voicemail off) leaves the call to the next. next is what happened if the
+// row ran out of steps with nobody taking the call, or "".
+func (s *Service) runHandling(ctx *callContext, h *handling, when models.RuleEvent) (next models.RuleEvent) {
+	holidays := models.DBHolidays(ctx.db)
+	rows := h.list.Rows(when)
+	skip := map[string]bool{}
+	for i := range rows {
+		row := &rows[i]
+		if (row.Set() != "" && skip[row.Set()]) || !row.Applies(h.call, holidays) || !s.announce(ctx, h.ext, row) {
+			continue
+		}
+		acted, next := s.runRow(ctx, h.ext, row)
+		if acted {
+			return next
+		}
+		if row.Set() != "" {
+			skip[row.Set()] = true
+		}
 	}
-	ctx.logger.Infof("Call rule %q (%s) matched at %s", r.Name, whose, event)
-	ctx.step(models.StepRule, "Rule \""+r.Name+"\"", whose+": "+models.RuleSummary(r))
-	ext := er.ext
-	switch r.ActionType {
-	case models.RuleActionForward:
-		if r.ActionTarget == "" {
+	return ""
+}
+
+// whyForwarded says when a forward applies, for the journey.
+var whyForwarded = map[models.RuleEvent]string{
+	models.RuleOnPhone:  "when busy",
+	models.RuleNoAnswer: "on no answer",
+	models.RuleOffline:  "when the phone is offline",
+}
+
+// announce logs that a row has been chosen. It returns false for a row that
+// must be passed over: the tenant's default, if it has sent this call on
+// already or would send it back to whoever is calling.
+func (s *Service) announce(ctx *callContext, ext *models.Extension, row *models.HandlingRow) bool {
+	to, why := row.Steps.FirstTo(), whyForwarded[row.When]
+	switch {
+	case row.Source == models.SourceRule:
+		whose := "this extension's rule"
+		if row.From == models.FromProfile {
+			whose = "its profile's rule"
+		}
+		ctx.logger.Infof("Call rule %q (%s) matched at %s", row.Name, whose, row.When)
+		ctx.step(models.StepRule, "Rule \""+row.Name+"\"", whose+": "+row.Summary)
+	case row.Source == models.SourceForwardAll:
+		ctx.logger.Infof("Forward all to %s", to)
+		ctx.step(models.StepForward, "Forwarded to "+ctx.who(to), "forward all calls")
+	case row.Source == models.SourceForward:
+		ctx.logger.Infof("Forward %s to %s", why, to)
+		ctx.step(models.StepForward, "Forwarded to "+ctx.who(to), why)
+	case row.Source == models.SourceNoAnswer:
+		if to == "" {
+			ctx.step(models.StepBlocked, "Call ended", "the extension's no-answer action")
+			break
+		}
+		ctx.step(models.StepForward, "Sent to "+ctx.who(to), "the extension's no-answer action")
+	case row.From == models.FromTenant:
+		if to == ctx.userName {
+			return false
+		}
+		if ctx.defaultForward {
+			ctx.step(models.StepBlocked, "Not forwarded to "+ctx.who(to), "the tenant's default has sent this call on already")
+			return false
+		}
+		ctx.defaultForward = true
+		ctx.logger.Infof("Tenant default: forward %s to %s", why, to)
+		ctx.step(models.StepForward, "Forwarded to "+ctx.who(to), why+", the tenant's default")
+	case row.When == models.RuleDND && row.Steps[0].Do == models.StepDoRefuse:
+		ctx.step(models.StepBlocked, "Caller hears busy", "do not disturb")
+	}
+	return true
+}
+
+// runRow does a row's steps until someone takes the call or a step ends it.
+// acted is false if none of them could do anything with the call. A last
+// step (voicemail, refuse, end) is for a call nobody took: when the steps
+// before it couldn't even try, the row hasn't acted.
+func (s *Service) runRow(ctx *callContext, ext *models.Extension, row *models.HandlingRow) (acted bool, next models.RuleEvent) {
+	couldNot := false
+	for i := range row.Steps {
+		st := &row.Steps[i]
+		if st.Last() && couldNot && !acted {
 			return false, ""
 		}
-		return s.forwardOrVoicemail(ctx, ext, r.ActionTarget, r.ActionParams.RingTimeout), ""
-
-	case models.RuleActionVoicemail:
-		box := r.ActionTarget
-		if box == "" {
-			box = ext.Extension
+		if acted && ctx.conn.HungUp() {
+			return true, ""
 		}
-		if !vmModuleOn(ctx, ext.TenantID) || (box == ext.Extension && !ext.VoicemailEnabled) {
-			ctx.step(models.StepBlocked, "Voicemail is off", "")
-			return false, ""
+		tried := true
+		switch st.Do {
+		case models.StepDoRing:
+			tried = row.When == models.RuleAnyCall && s.ringExtension(ctx, ext, st)
+			if tried {
+				if ctx.conn.HungUp() {
+					return true, ""
+				}
+				if next = ringResult(s.getBridgeResult(ctx)); next == "" {
+					return true, "" // answered, picked up, or refused by the callee
+				}
+			}
+		case models.StepDoNumbers, models.StepDoSend:
+			if st.Do == models.StepDoNumbers {
+				tried = s.ringNumbers(ctx, ext, st)
+			} else if tried = st.To != ""; tried {
+				// Without this FreeSWITCH hangs up on the caller when it fails.
+				ctx.conn.Execute("set", "continue_on_fail=true", true)
+				tried = s.forwardTo(ctx, ext, st.To, st.Timeout, 1)
+			}
+			if tried {
+				res := s.getBridgeResult(ctx)
+				if res == "SUCCESS" || res == "PICKED_OFF" {
+					return true, ""
+				}
+				if next = ringResult(res); next == "" {
+					next = models.RuleNoAnswer
+				}
+			}
+		case models.StepDoVoicemail:
+			box := st.To
+			if box == "" {
+				box = ext.Extension
+			}
+			if vmModuleOn(ctx, ext.TenantID) && (box != ext.Extension || ext.VoicemailEnabled) {
+				ctx.conn.Execute("answer", "", true)
+				s.toVoicemail(ctx, box)
+				return true, ""
+			}
+			tried = false
+			if row.Source == models.SourceRule && !acted {
+				ctx.step(models.StepBlocked, "Voicemail is off", "")
+			}
+		case models.StepDoRefuse:
+			code := map[string]string{"busy": "486 Busy Here", "declined": "603 Decline"}[st.Reason]
+			if code == "" {
+				code = "480 Temporarily Unavailable"
+			}
+			ctx.conn.Execute("respond", code, false)
+			return true, ""
+		case models.StepDoEnd:
+			if !acted {
+				ctx.conn.Execute("hangup", "NO_ANSWER", false)
+			}
+			// Otherwise the last attempt is why the call ends.
+			return true, ""
 		}
-		ctx.conn.Execute("answer", "", true)
-		s.toVoicemail(ctx, box)
-		return true, ""
-
-	case models.RuleActionReject:
-		code := map[string]string{"busy": "486 Busy Here", "declined": "603 Decline"}[r.ActionParams.RejectReason]
-		if code == "" {
-			code = "480 Temporarily Unavailable"
+		if tried {
+			acted = true
+		} else {
+			couldNot = true
 		}
-		ctx.conn.Execute("respond", code, false)
-		return true, ""
+	}
+	return acted, next
+}
 
-	case models.RuleActionFindMe:
-		return s.findMe(ctx, er, r), ""
+// ringResult is where a ring attempt leaves the call, or "" if it is over.
+func ringResult(result string) models.RuleEvent {
+	switch result {
+	case "USER_BUSY":
+		return models.RuleOnPhone
+	case "NO_ANSWER", "ALLOTTED_TIMEOUT", "NO_USER_RESPONSE":
+		return models.RuleNoAnswer
+	case "USER_NOT_REGISTERED", "SUBSCRIBER_ABSENT":
+		return models.RuleOffline
+	}
+	return ""
+}
 
-	case models.RuleActionRingDevices:
-		d := s.deviceDial(ctx, ext, r)
-		if d == "" {
+// ringExtension rings the extension's own phones and apps: all of them,
+// some kinds, or all of them with other numbers (follow me). It returns
+// false if the step names devices or numbers and none of them can ring.
+func (s *Service) ringExtension(ctx *callContext, ext *models.Extension, st *models.HandlingStep) bool {
+	dial := fmt.Sprintf("user/%s@%s", ext.Extension, ctx.domain)
+	ringTime := st.Timeout
+	if ringTime <= 0 {
+		ringTime = models.RingTimeout(ctx.db, ext)
+	}
+	switch {
+	case len(st.Devices) > 0:
+		if dial = s.deviceDial(ctx, ext, st.Devices); dial == "" {
 			ctx.step(models.StepBlocked, "None of the chosen devices", "ringing every device")
+			return false
 		}
-		return false, d
+	case len(st.Numbers) > 0:
+		if dial, ringTime = s.followMeDial(ctx, ext, st.Numbers, ringTime); dial == "" {
+			return false
+		}
 	}
-	return false, ""
+	ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", ringTime), true)
+	ctx.conn.Execute("set", "hangup_after_bridge=true", true)
+	ctx.conn.Execute("set", "continue_on_fail=true", true)
+	ctx.conn.Execute("set", "ringback=${us-ring}", true)
+
+	// Set diversion header for call routing visibility
+	ctx.conn.Execute("set", fmt.Sprintf("sip_h_Diversion=<sip:%s@%s>", ext.Extension, ctx.domain), true)
+	s.bridge(ctx, dial)
+	return true
 }
 
 // outsideAllowed reports whether owner may send a call to number outside
@@ -148,76 +290,46 @@ func (s *Service) forwardTo(ctx *callContext, owner *models.Extension, dest stri
 	return true
 }
 
-// forwardOrVoicemail sends the call to dest for ext, and to ext's voicemail
-// if nobody takes it there. It returns false, like forwardTo, if the call
-// couldn't be sent to dest at all.
-func (s *Service) forwardOrVoicemail(ctx *callContext, ext *models.Extension, dest string, timeout int) bool {
-	// Without this FreeSWITCH hangs up on the caller when the forward fails.
-	ctx.conn.Execute("set", "continue_on_fail=true", true)
-	if !s.forwardTo(ctx, ext, dest, timeout, 1) {
-		return false
-	}
-	switch s.getBridgeResult(ctx) {
-	case "SUCCESS", "PICKED_OFF":
-		return true
-	}
-	if !ctx.conn.HungUp() && ext.VoicemailEnabled && vmModuleOn(ctx, ext.TenantID) {
-		ctx.conn.Execute("answer", "", true)
-		s.toVoicemail(ctx, ext.Extension)
-	}
-	return true
-}
-
 // defaultForwardVar marks a call a tenant's forwarding default has sent on.
 const defaultForwardVar = "callsign_default_forward"
 
-// forwardByDefault sends the call where the tenant's default says, for an
-// extension with no forward of its own. It returns false if the call
-// hasn't been sent on.
-func (s *Service) forwardByDefault(ctx *callContext, ext *models.Extension, event models.RuleEvent, why string) bool {
-	to := models.DefaultForward(ctx.db, ext, event)
-	if to == "" || to == ctx.userName { // or back to whoever is calling
-		return false
-	}
-	if ctx.defaultForward {
-		ctx.step(models.StepBlocked, "Not forwarded to "+ctx.who(to), "the tenant's default has sent this call on already")
-		return false
-	}
-	ctx.defaultForward = true
-	ctx.logger.Infof("Tenant default: forward %s to %s", why, to)
-	ctx.step(models.StepForward, "Forwarded to "+ctx.who(to), why+", the tenant's default")
-	return s.forwardOrVoicemail(ctx, ext, to, 0)
-}
-
-// findMe rings a rule's numbers, together or one after another, then
-// sends an unanswered call to voicemail.
-func (s *Service) findMe(ctx *callContext, er *extRules, r *models.CallHandlingRule) bool {
-	delay := r.ActionParams.FindMeDelay
-	if delay <= 0 {
-		delay = 15
-	}
-	sequential := r.ActionParams.FindMeMode == "sequential"
+// ringNumbers rings a step's numbers, together or one after another. It
+// returns false if none of them can ring.
+func (s *Service) ringNumbers(ctx *callContext, ext *models.Extension, st *models.HandlingStep) bool {
 	var legs []string
-	for _, n := range r.ActionParams.FindMeNumbers {
-		n = strings.TrimSpace(n)
-		if n == "" {
-			continue
+	for _, t := range st.Numbers {
+		n := t.Number
+		var vars []string
+		if st.InTurn {
+			each := t.Timeout
+			if each <= 0 {
+				each = 15
+			}
+			vars = append(vars, fmt.Sprintf("leg_timeout=%d", each))
+		} else {
+			if t.Timeout > 0 {
+				vars = append(vars, fmt.Sprintf("leg_timeout=%d", t.Timeout))
+			}
+			if t.Delay > 0 {
+				vars = append(vars, fmt.Sprintf("leg_delay_start=%d", t.Delay))
+			}
 		}
-		var leg string
+		leg, outside := fmt.Sprintf("loopback/%s/%s", n, ctx.domain), false
 		switch {
 		case models.ExtensionDisplayName(ctx.db, ctx.tenantID, n) != "":
 			leg = fmt.Sprintf("user/%s@%s", n, ctx.domain)
 		case outsideNumber.MatchString(n):
-			if _, ok := s.outsideAllowed(ctx, er.ext, n); !ok {
+			if _, ok := s.outsideAllowed(ctx, ext, n); !ok {
 				continue
 			}
-			// Press 1 to take it, so an outside voicemail can't answer.
-			leg = fmt.Sprintf("[group_confirm_key=1,group_confirm_file=ivr/ivr-to_accept_press_one.wav,confirm_timeout=5]loopback/%s/%s", n, ctx.domain)
-		default:
-			leg = fmt.Sprintf("loopback/%s/%s", n, ctx.domain)
+			outside = true
 		}
-		if sequential {
-			leg = fmt.Sprintf("[leg_timeout=%d]", delay) + leg
+		if t.Confirms(outside) {
+			// Press 1 to take it, so an outside voicemail can't answer.
+			vars = append(vars, "group_confirm_key=1", "group_confirm_file=ivr/ivr-to_accept_press_one.wav", "confirm_timeout=5")
+		}
+		if len(vars) > 0 {
+			leg = "[" + strings.Join(vars, ",") + "]" + leg
 		}
 		legs = append(legs, leg)
 	}
@@ -225,28 +337,33 @@ func (s *Service) findMe(ctx *callContext, er *extRules, r *models.CallHandlingR
 		return false
 	}
 	sep := ","
-	if sequential {
+	if st.InTurn {
 		sep = "|"
 	} else {
-		ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", models.RingTimeout(ctx.db, er.ext)), true)
+		ringTime := st.Timeout
+		if ringTime <= 0 {
+			ringTime = models.RingTimeout(ctx.db, ext)
+			for _, t := range st.Numbers {
+				ringTime = max(ringTime, t.Delay+t.Timeout)
+			}
+		}
+		ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", ringTime), true)
 	}
 	ctx.conn.Execute("set", "continue_on_fail=true", true)
-	s.recordIfNeeded(ctx, er.ext, er.ext.Extension)
-	if res := s.bridge(ctx, strings.Join(legs, sep)); res != "SUCCESS" && res != "PICKED_OFF" && !ctx.conn.HungUp() {
-		if er.ext.VoicemailEnabled && vmModuleOn(ctx, er.ext.TenantID) {
-			ctx.conn.Execute("answer", "", true)
-			s.toVoicemail(ctx, er.ext.Extension)
-		}
-	}
+	s.recordIfNeeded(ctx, ext, ext.Extension)
+	s.bridge(ctx, strings.Join(legs, sep))
 	return true
 }
 
-// deviceDial rings only the kinds of device a ring_devices rule picks.
+// deviceDial rings only some kinds of device.
 // The extension's own SIP login counts as a desk phone.
-func (s *Service) deviceDial(ctx *callContext, ext *models.Extension, r *models.CallHandlingRule) string {
-	want := r.ActionParams.RingDevices
+func (s *Service) deviceDial(ctx *callContext, ext *models.Extension, kinds []string) string {
+	want := map[string]bool{}
+	for _, k := range kinds {
+		want[k] = true
+	}
 	var users []string
-	if want.DeskPhone {
+	if want[models.DeviceDesk] {
 		users = append(users, ext.Extension)
 	}
 	eps, _ := models.ExtensionEndpoints(ctx.db, ext)
@@ -255,9 +372,9 @@ func (s *Service) deviceDial(ctx *callContext, ext *models.Extension, r *models.
 			continue
 		}
 		switch {
-		case e.Kind == models.EndpointKindDesk && want.DeskPhone,
-			e.Kind == models.EndpointKindSoftphone && want.Softphone,
-			e.Kind == models.EndpointKindMobile && want.Mobile:
+		case e.Kind == models.EndpointKindDesk && want[models.DeviceDesk],
+			e.Kind == models.EndpointKindSoftphone && want[models.DeviceSoftphone],
+			e.Kind == models.EndpointKindMobile && want[models.DeviceMobile]:
 			users = append(users, e.RegistrationUser)
 		}
 	}

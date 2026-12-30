@@ -790,136 +790,123 @@ func (b *callMapBuilder) forward(from *CallMapNode, owner *Extension, dest, labe
 	return true
 }
 
+// extension draws an extension's call handling (call_list.go).
 func (b *callMapBuilder) extension(n *CallMapNode, e *Extension) {
-	rules := LoadExtensionRules(b.db, e)
-	vm := e.VoicemailEnabled && b.moduleOn(ModuleVoicemail)
-
-	// apply draws the rules for an event. It reports whether one of them
-	// takes every call, so nothing after it runs.
-	apply := func(list []CallHandlingRule, ev RuleEvent, when string) bool {
-		for i := range list {
-			r := &list[i]
-			if !r.Events.Has(ev) {
-				continue
-			}
-			label := when + ", rule “" + r.Name + "”"
-			acts := false
-			switch r.ActionType {
-			case RuleActionForward:
-				if acts = b.forward(n, e, r.ActionTarget, label, 1); acts && vm {
-					b.voicemail(n, e.Extension, label+", not answered", nil)
-				}
-			case RuleActionVoicemail:
-				box := r.ActionTarget
-				if box == "" {
-					box = e.Extension
-				}
-				if b.moduleOn(ModuleVoicemail) && (box != e.Extension || e.VoicemailEnabled) {
-					b.voicemail(n, box, label, nil)
-					acts = true
-				}
-			case RuleActionReject:
-				b.hangup(n, label, nil)
-				acts = true
-			case RuleActionFindMe:
-				var nums []string
-				for _, x := range r.ActionParams.FindMeNumbers {
-					if x = strings.TrimSpace(x); x != "" {
-						nums = append(nums, x)
-					}
-				}
-				if len(nums) > 0 {
-					n.detail("Rule “%s” rings %s", r.Name, strings.Join(nums, ", "))
-					if vm {
-						b.voicemail(n, e.Extension, label+", no answer", nil)
-					}
-					acts = true
-				}
-			}
-			if acts && len(r.Conditions) == 0 {
-				return true
-			}
-		}
-		return false
-	}
-
+	list := LoadCallHandling(b.db, e)
 	if e.DoNotDisturb {
 		n.detail("Do not disturb is on")
-		const when = "Do not disturb"
-		if apply(rules.Own, RuleUnavailable, when) || apply(rules.Profile, RuleUnavailable, when) {
-			return
-		}
-		if vm {
-			b.voicemail(n, e.Extension, when, nil)
-		} else {
-			b.hangup(n, when+", busy", nil)
-		}
+		b.handling(n, e, list.Rows(RuleDND), "Do not disturb")
 		return
 	}
+	if b.handling(n, e, list.Rows(RuleAnyCall), "All calls") {
+		return
+	}
+	b.handling(n, e, list.Rows(RuleNoAnswer), "No answer")
+	b.handling(n, e, list.Rows(RuleOnPhone), "Busy")
+	b.handling(n, e, list.Rows(RuleOffline), "Phone offline")
+}
 
-	if apply(rules.Own, RuleAnyCall, "All calls") {
-		return
-	}
-	if e.ForwardAllEnabled && b.forward(n, e, e.ForwardAllDestination, "All calls forwarded", 1) {
-		if vm {
-			b.voicemail(n, e.Extension, "All calls forwarded, not answered", nil)
+// handling draws the rows for one point of a call, up to the first that
+// takes every call. It reports whether the call always ends there.
+func (b *callMapBuilder) handling(n *CallMapNode, e *Extension, rows []HandlingRow, when string) (ends bool) {
+	skip := map[string]bool{}
+	for i := range rows {
+		row := &rows[i]
+		if row.Set() != "" && skip[row.Set()] {
+			continue
 		}
-		return
+		acts, ends := b.handlingRow(n, e, row, when)
+		switch {
+		case len(row.Conditions) > 0:
+		case acts:
+			return ends
+		case row.Set() != "":
+			skip[row.Set()] = true
+		}
 	}
-	if list := e.FollowMeList(); e.FollowMeEnabled && len(list) > 0 {
+	b.hangup(n, when, nil)
+	return true
+}
+
+func (b *callMapBuilder) handlingRow(n *CallMapNode, e *Extension, row *HandlingRow, when string) (acts, ends bool) {
+	// How the row, and what follows if nobody answers, is labelled.
+	label, who := when, ""
+	then := when + " forward"
+	switch {
+	case row.Source == SourceRule:
+		who = "Rule “" + row.Name + "”"
+		label = when + ", rule “" + row.Name + "”"
+		then = label
+	case row.Source == SourceForwardAll:
+		label = "All calls forwarded"
+		then = label
+	case row.From == FromTenant:
+		label = when + ", tenant default"
+		then = label + " forward"
+	}
+	couldNot := false
+	for _, st := range row.Steps {
+		if st.Last() && couldNot && !acts {
+			return false, false // nothing before it could act
+		}
 		var nums []string
-		for _, t := range list {
+		for _, t := range st.Numbers {
 			nums = append(nums, t.Number)
 		}
-		n.detail("Follow me also rings %s", strings.Join(nums, ", "))
-	} else if apply(rules.Profile, RuleAnyCall, "All calls") {
-		return
-	}
-
-	// Voicemail takes a forwarded call nobody answers.
-	unanswered := func(when string) {
-		if vm {
-			b.voicemail(n, e.Extension, when+" forward, not answered", nil)
-		}
-	}
-	for _, ev := range []struct {
-		event RuleEvent
-		when  string
-	}{
-		{RuleNoAnswer, "No answer"},
-		{RuleOnPhone, "Busy"},
-		{RuleUnavailable, "Phone offline"},
-	} {
-		if apply(rules.Own, ev.event, ev.when) {
-			continue
-		}
-		if to, _ := e.OwnForward(ev.event); b.forward(n, e, to, ev.when, 1) {
-			unanswered(ev.when)
-			continue
-		}
-		if apply(rules.Profile, ev.event, ev.when) {
-			continue
-		}
-		if ev.event == RuleNoAnswer {
-			if e.NoAnswerAction == "hangup" {
-				b.hangup(n, ev.when, nil)
+		switch st.Do {
+		case StepDoRing:
+			if row.When != RuleAnyCall || (len(st.Devices) > 0 && st.Devices[0] == DeviceNone) {
+				couldNot = true
 				continue
 			}
-			if (e.NoAnswerAction == "forward" || e.NoAnswerAction == "queue") && b.forward(n, e, e.NoAnswerForwardTo, ev.when, 1) {
-				unanswered(ev.when)
+			if who == "" {
+				who = "Follow me"
+			}
+			if len(st.Devices) > 0 {
+				n.detail("%s rings only some devices", who)
+			}
+			if len(nums) > 0 {
+				n.detail("%s also rings %s", who, strings.Join(nums, ", "))
+			}
+			acts = true
+		case StepDoNumbers:
+			if len(nums) == 0 {
+				couldNot = true
 				continue
 			}
-		}
-		if b.forward(n, e, DefaultForward(b.db, e, ev.event), ev.when+", tenant default", 1) {
-			unanswered(ev.when + ", tenant default")
-			continue
-		}
-		if vm {
-			b.voicemail(n, e.Extension, ev.when, nil)
-		} else {
-			b.hangup(n, ev.when, nil)
+			n.detail("%s rings %s", who, strings.Join(nums, ", "))
+			acts, label = true, then+", no answer"
+		case StepDoSend:
+			if !b.forward(n, e, st.To, label, 1) {
+				couldNot = true
+				continue
+			}
+			acts, label = true, then+", not answered"
+		case StepDoVoicemail:
+			box := st.To
+			if box == "" {
+				box = e.Extension
+			}
+			if !b.moduleOn(ModuleVoicemail) || (box == e.Extension && !e.VoicemailEnabled) {
+				couldNot = true
+				continue
+			}
+			b.voicemail(n, box, label, nil)
+			return true, true
+		case StepDoRefuse:
+			if row.Source == SourceDefault {
+				label += ", busy"
+			}
+			b.hangup(n, label, nil)
+			return true, true
+		case StepDoEnd:
+			if !acts {
+				b.hangup(n, label, nil)
+			}
+			return true, true
 		}
 	}
+	return acts, false
 }
 
 // =====================
