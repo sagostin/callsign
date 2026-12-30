@@ -233,6 +233,8 @@ const routes = [
       { path: 'speech', redirect: '/system/ai' },
       { path: 'audit-log', component: () => import('./views/admin/AuditLog.vue'), name: 'SystemAuditLog' },
       { path: 'settings', component: () => import('./views/system/SystemSettings.vue'), name: 'SystemSettings' },
+      { path: 'settings/countries/new', component: () => import('./views/system/CountryForm.vue'), name: 'CountryNew' },
+      { path: 'settings/countries/:code', component: () => import('./views/system/CountryForm.vue'), name: 'CountryEdit' },
       { path: 'security', component: () => import('./views/system/SystemSecurity.vue'), name: 'SystemSecurity' },
       { path: 'backups', component: () => import('./views/system/Backups.vue'), name: 'SystemBackups' },
       { path: 'config-inspector', component: () => import('./views/system/ConfigInspector.vue'), name: 'ConfigInspector' },

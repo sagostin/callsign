@@ -222,7 +222,7 @@ func (h *Handler) ListSystemOutboundRoutes(c *fiber.Ctx) error {
 	if err := h.DB.Where("tenant_id IS NULL").Order(`"order" ASC, id ASC`).Find(&routes).Error; err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to load outbound routes"})
 	}
-	return c.JSON(fiber.Map{"data": routes, "classes": OutboundRouteClasses, "countries": models.Countries, "country": models.DefaultCountry})
+	return c.JSON(fiber.Map{"data": routes, "classes": OutboundRouteClasses, "countries": models.KnownCountries(), "country": models.DefaultCountry})
 }
 
 func (h *Handler) CreateSystemOutboundRoute(c *fiber.Ctx) error {

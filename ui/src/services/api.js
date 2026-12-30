@@ -994,6 +994,11 @@ export const systemAPI = {
     importBlocks: (data) => api.post('/system/call-blocks/import', data),
     updateBlock: (id, data) => api.put(`/system/call-blocks/${id}`, data),
     deleteBlock: (id) => api.delete(`/system/call-blocks/${id}`),
+    // Countries tenants can be in, and emergency numbers added to them
+    listCountries: () => api.get('/system/countries'),
+    createCountry: (data) => api.post('/system/countries', data),
+    updateCountry: (code, data) => api.put(`/system/countries/${code}`, data),
+    deleteCountry: (code) => api.delete(`/system/countries/${code}`),
     // Trunks for emergency numbers, and where each tenant's calls would go
     listEmergencyRoutes: () => api.get('/system/emergency-routes'),
     checkEmergencyRoutes: () => api.get('/system/emergency-routes/check'),

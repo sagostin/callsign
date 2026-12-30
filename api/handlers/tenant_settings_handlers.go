@@ -75,7 +75,7 @@ func (h *Handler) GetTenantSettings(c *fiber.Ctx) error {
 	}
 	return c.JSON(fiber.Map{
 		"data": fiber.Map{
-			"countries":                models.Countries,
+			"countries":                models.KnownCountries(),
 			"smtp_password_set":        smtpSet,
 			"messaging_auth_token_set": tokenSet,
 			"id":                       tenant.ID,

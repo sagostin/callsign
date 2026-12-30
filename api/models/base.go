@@ -129,6 +129,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&AccountCode{},
 		&AccountCodeCheck{},
 		&EmergencyRoute{},
+		&CustomCountry{},
 
 		// Unified Chat System
 		&ChatRoom{},

@@ -231,7 +231,7 @@ func BroadcastNumbers(db *gorm.DB, tenantID uint, entries []string, internationa
 			if !isExt[n] {
 				n = country.ToE164(punctuation.Replace(entry))
 				switch {
-				case IsEmergencyNumber(n) || IsEmergencyNumber(punctuation.Replace(entry)):
+				case country.IsEmergency(n) || country.IsEmergency(punctuation.Replace(entry)):
 					refuse(entry, "is an emergency number")
 					continue
 				case !IsE164(n):

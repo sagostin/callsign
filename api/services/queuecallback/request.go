@@ -69,7 +69,7 @@ func Allowed(db *gorm.DB, q *models.Queue, number, inbound string) error {
 // route picks how to call an outside number for q.
 func route(db *gorm.DB, q *models.Queue, number string) (models.OutboundPick, error) {
 	pick, err := models.PickOutboundRoute(db, q.TenantID, number, classes(q))
-	if err == nil && (pick.Emergency || models.IsEmergencyNumber(pick.Sent)) {
+	if err == nil && (pick.Emergency || pick.Country.IsEmergency(pick.Sent)) {
 		err = errEmergency
 	}
 	return pick, err

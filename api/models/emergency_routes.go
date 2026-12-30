@@ -150,8 +150,11 @@ func spareTrunks(country Country, first []Gateway, later []RoutingRule, sent str
 }
 
 // EmergencyNumbersDialled are the emergency numbers people in the country
-// dial, out of EmergencyNumbers.
+// dial: the usual ones, with any a system admin added.
 func (c Country) EmergencyNumbersDialled() []string {
+	if len(c.Emergency) > 0 {
+		return c.Emergency
+	}
 	switch c.Code {
 	case "US", "CA", "MX":
 		return []string{"911"}
@@ -178,7 +181,7 @@ func (c Country) emergencyHere(number string) bool {
 // WithoutEmergencyFor leaves the emergency routes out for a number that is
 // one of the tenant's own and not an emergency number in its country.
 func WithoutEmergencyFor(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, number string) []RoutingRule {
-	if !IsEmergencyNumber(number) || country.emergencyHere(number) ||
+	if !country.IsEmergency(number) || country.emergencyHere(number) ||
 		!slices.ContainsFunc(rules, func(r RoutingRule) bool { return r.Emergency != nil }) || DialTargetLabel(db, tenantID, number) == "" {
 		return rules
 	}

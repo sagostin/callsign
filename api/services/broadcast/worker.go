@@ -311,7 +311,7 @@ func (w *Worker) call(c *models.BroadcastCampaign, tenant *models.Tenant, r *mod
 	case err != nil:
 		w.finish(c, r, outcome{status: models.BroadcastFailed, result: "No outbound route matches this number", fault: true})
 		return
-	case pick.Emergency || models.IsEmergencyNumber(pick.Sent):
+	case pick.Emergency || pick.Country.IsEmergency(pick.Sent):
 		w.finish(c, r, outcome{status: models.BroadcastFailed, result: "Emergency numbers are never called", final: true})
 		return
 	case !dialNumberRE.MatchString(pick.Sent):

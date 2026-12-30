@@ -174,6 +174,9 @@ func main() {
 	if err := models.KeepTenantCountries(db); err != nil {
 		log.Errorf("Tenants' countries weren't written down: %v", err)
 	}
+	if err := models.LoadCountries(db); err != nil {
+		log.Errorf("Only the built-in countries and emergency numbers are in use: %v", err)
+	}
 	if err := models.SetDefaultCountry(cfg.DefaultCountry); err != nil {
 		log.Errorf("DEFAULT_COUNTRY: %v; using %s", err, models.DefaultCountry)
 	}

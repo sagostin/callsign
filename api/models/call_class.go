@@ -28,7 +28,7 @@ func CallClassOf(country Country, direction CallDirection, routeClass, dest stri
 	case CallDirectionInbound:
 		return CallClassInbound
 	}
-	if slices.Contains(EmergencyNumbers, strings.TrimPrefix(dest, "+")) {
+	if country.IsEmergency(dest) {
 		return CallClassEmergency
 	}
 	intl := country.IsInternational(dest)

@@ -206,7 +206,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | DISA | — | ❌ | Low priority, permission-gated |
 | Echo / MOH / tone tests | `*43`, `*44`, `*45` | ✅ | Hear yourself back, your own hold music, or a 1004 Hz tone (2026-12-27). A test ends after 10 minutes if nobody hangs up. Every tenant gets the codes once, unless it already uses them |
 | Emergency (E911) notification | Locations, Tenant Settings | ✅ | When a call goes to an emergency number (dialled, forwarded or transferred there), the people on the tenant's list get an email or text at once with who called, the location and the callback number, and `call.emergency` goes to webhooks. Each call is recorded with who was told; the call record raises the alert if the live event was missed. Extensions have a location, else the tenant's default. 933 is marked as an address check (2026-12-25). The provider can set the trunks emergency calls use for everyone, a country, a tenant or a location, and sees which tenants have a number that goes nowhere; call blocks lift for an hour after such a call (2026-12-29). Registering addresses with the carrier is still done with the carrier |
-| Number translations | — | ✅ | Tenant country; dialled numbers to E.164; inbound national formats (2026-12-21) |
+| Number translations | — | ✅ | Tenant country; dialled numbers to E.164; inbound national formats (2026-12-21). System admins can add countries and emergency numbers (2026-12-30) |
 
 ### Media, messaging and fax
 
@@ -965,7 +965,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - After switching the tenant to the UK from the settings page: 020… went out as national, +1 and 00 1… were barred, and 4155550199 found no route.
    >   - Incoming 02071234567, 442071234567 and +442071234567 reached the extension that number rings.
    > - **Not covered:**
-   >   - Emergency numbers are one list for every country (911, 112, 999, 000…), not per country.
+   >   - ✔ Emergency numbers are one list for every country (911, 112, 999, 000…), not per country. 2026-12-30: system admins add a country's own, and countries that aren't built in (Global Settings → Countries).
    >   - The new-tenant wizard doesn't ask for a country (it's in Tenant Settings).
    >   - ✔ System numbers are read as North American. 2026-12-30: as the provider's country (`DEFAULT_COUNTRY`).
    >   - Incoming caller IDs aren't rewritten to E.164 yet.

@@ -278,7 +278,7 @@ func (h *FSHandler) dialplanParts(req *XMLCurlRequest) []planPart {
 		add(planPermission, 0, h.tenantOffGuard(domain))
 		add(planBlock, 0, h.outboundCallBlocks(domain))
 		add(planPermission, 0, callClassGuard(country))
-		add(planCallerID, 0, callerIDStep())
+		add(planCallerID, 0, callerIDStep(country))
 		add(planLanguage, 0, h.languageStep(domain))
 	}
 
@@ -1719,8 +1719,8 @@ func callClassGuard(c models.Country) string {
 // emergency calls, instead of the extension number. The directory resolves
 // both (models.OutboundCallerIDOf, models.EmergencyCallerIDOf); callers
 // without them (calls the PBX forwards) keep their caller ID.
-func callerIDStep() string {
-	emergency := "^(" + strings.Join(models.EmergencyNumbers, "|") + ")$"
+func callerIDStep(country models.Country) string {
+	emergency := country.EmergencyExpression()
 	var b strings.Builder
 	step := func(name, varName, dest, target string) {
 		b.WriteString(fmt.Sprintf(`      <extension name="%s" continue="true">`+"\n", name))
