@@ -525,6 +525,10 @@ func (h *Handler) saveTenantSettingsChanges(tenantID uint, before, after TenantS
 	changed := map[string]interface{}{}
 	for k, v := range a {
 		if !reflect.DeepEqual(b[k], v) {
+			// before holds the stored passwords sealed, so a changed one is new.
+			if s, ok := v.(string); ok && models.IsTenantSecret(k) {
+				v = models.SealSecret(s)
+			}
 			changed[k] = v
 		}
 	}

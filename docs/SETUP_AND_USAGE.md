@@ -59,6 +59,7 @@ Key variables that must be set for production:
 | `FREESWITCH_API_KEY` | Recommended | API key for XML CURL authentication |
 | `DEFAULT_ADMIN_PASSWORD` | Recommended | Override default admin password |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | No | The email server for the whole system. **System → Global Settings → Email server** can set one instead, without a restart, and takes precedence |
+| `TRUSTED_PROXIES` | No | Reverse proxies whose `X-Forwarded-For` is believed (addresses or CIDRs), for the client's address in the audit log, sign-in and provisioning limits, and API keys. Empty trusts a proxy on the same server, as the bundled Caddy is. With another proxy or load balancer in front, list it too, with `127.0.0.1`, and set `trusted_proxies` in the Caddyfile. `none` trusts nobody |
 
 See `docs/ARCHITECTURE.md` for the full configuration reference.
 

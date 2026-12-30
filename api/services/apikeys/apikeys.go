@@ -166,12 +166,25 @@ func IPAllowed(ip string, allowed []string) bool {
 	return false
 }
 
+// TrustedProxies are the reverse proxies whose X-Forwarded-For is believed:
+// TRUSTED_PROXIES (addresses or CIDRs), "none", or, when it's empty, one on
+// this server, as the bundled one is.
+func TrustedProxies() ([]string, error) {
+	switch v := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")); v {
+	case "":
+		return []string{"127.0.0.0/8", "::1"}, nil
+	case "none":
+		return nil, nil
+	default:
+		return NormalizeIPs([]string{v})
+	}
+}
+
 // ClientIP is the caller's address: the connection's, or, when that is a
-// trusted proxy (TRUSTED_PROXIES, addresses or CIDRs), the nearest
-// untrusted address in X-Forwarded-For. An untrusted caller can't choose
-// its address by sending the header.
+// trusted proxy, the nearest untrusted address in X-Forwarded-For. An
+// untrusted caller can't choose its address by sending the header.
 func ClientIP(peer, forwardedFor string) string {
-	trusted, _ := NormalizeIPs([]string{os.Getenv("TRUSTED_PROXIES")})
+	trusted, _ := TrustedProxies()
 	if len(trusted) == 0 || !IPAllowed(peer, trusted) || forwardedFor == "" {
 		return peer
 	}

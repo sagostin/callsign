@@ -6,6 +6,7 @@ import (
 	"callsign/handlers/freeswitch"
 	"callsign/models"
 	"callsign/router"
+	"callsign/services/apikeys"
 	"callsign/services/audio"
 	"callsign/services/backup"
 	"callsign/services/broadcast"
@@ -73,6 +74,10 @@ func main() {
 	// callsign-api restore <archive>: put a system backup back, then exit.
 	if restoreRequested() {
 		os.Exit(restoreMain(cfg, os.Args[2:], os.Stdin, os.Stdout))
+	}
+
+	if _, err := apikeys.TrustedProxies(); err != nil {
+		log.Errorf("TRUSTED_PROXIES: %v. No proxy is trusted, so everyone seems to come from the proxy's address", err)
 	}
 
 	// Private ranges tenant-configured URLs may still reach (validated above).
@@ -173,6 +178,9 @@ func main() {
 
 	if err := models.KeepTenantCountries(db); err != nil {
 		log.Errorf("Tenants' countries weren't written down: %v", err)
+	}
+	if err := models.SealStoredTenantSettings(db); err != nil {
+		log.Errorf("Passwords in tenants' settings weren't encrypted: %v", err)
 	}
 	if err := models.LoadCountries(db); err != nil {
 		log.Errorf("Only the built-in countries and emergency numbers are in use: %v", err)

@@ -61,6 +61,13 @@ func TestClientIP(t *testing.T) {
 	if ClientIP("10.0.0.2", "1.2.3.4") != "10.0.0.2" {
 		t.Fatal("trusted the header with no proxies set")
 	}
+	if ClientIP("127.0.0.1", "1.2.3.4") != "1.2.3.4" || ClientIP("::1", "1.2.3.4") != "1.2.3.4" {
+		t.Fatal("a proxy on this server isn't trusted")
+	}
+	t.Setenv("TRUSTED_PROXIES", "none")
+	if ClientIP("127.0.0.1", "1.2.3.4") != "127.0.0.1" {
+		t.Fatal("none trusted one")
+	}
 	t.Setenv("TRUSTED_PROXIES", "10.0.0.0/8")
 	cases := map[[2]string]string{
 		{"10.0.0.2", "1.2.3.4"}:            "1.2.3.4",

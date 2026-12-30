@@ -31,6 +31,9 @@ services:
     container_name: callsign-ui
     restart: unless-stopped
     network_mode: "host"
+    # Only the proxy on this server reaches it: it passes /api on too, without
+    # saying who the client is.
+    command: [ "npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", "5173" ]
     environment:
       - VITE_API_URL=/api
     healthcheck:
