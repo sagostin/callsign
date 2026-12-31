@@ -120,13 +120,17 @@ func paramTenant(c *fiber.Ctx) uint {
 }
 
 // GetTenantMove: GET /api/system/tenants/:id/move is the tenant's last move,
-// null when it never moved.
+// null when it never moved, and the copies of its files on other servers.
 func (h *Handler) GetTenantMove(c *fiber.Ctx) error {
 	mv, err := moving.Last(h.DB, paramTenant(c))
 	if err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "The move couldn't be read"})
 	}
-	return c.JSON(fiber.Map{"data": mv})
+	copies, err := moving.CopiesOf(h.DB, paramTenant(c))
+	if err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "The copies of its files couldn't be read"})
+	}
+	return c.JSON(fiber.Map{"data": mv, "copies": copies})
 }
 
 // PreviewTenantMove: GET /api/system/tenants/:id/move/preview says what the

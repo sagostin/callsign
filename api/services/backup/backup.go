@@ -24,6 +24,7 @@ import (
 
 	"callsign/config"
 	"callsign/models"
+	"callsign/services/peer"
 
 	"github.com/klauspost/compress/zstd"
 	log "github.com/sirupsen/logrus"
@@ -106,6 +107,8 @@ type Service struct {
 	Roots []Root
 	Dump  func(ctx context.Context, w io.Writer) error
 	Now   func() time.Time
+	// Copies are files, by folder, that belong to tenants on another server.
+	Copies func() map[string]map[string]bool
 
 	mu        sync.Mutex
 	running   bool
@@ -295,6 +298,10 @@ func (s *Service) write(b *models.Backup) (err error) {
 	if err := addFile(tw, &man, man.Database, dump); err != nil {
 		return err
 	}
+	var copies map[string]map[string]bool
+	if s.Copies != nil {
+		copies = s.Copies() // another server's, which backs them up
+	}
 	for _, r := range s.Roots {
 		if r.Recordings && !b.IncludesRecordings {
 			continue
@@ -312,7 +319,7 @@ func (s *Service) write(b *models.Backup) (err error) {
 				return nil
 			}
 			rel, _ := filepath.Rel(r.Path, p)
-			if r.Skip != nil && r.Skip(filepath.ToSlash(rel)) {
+			if d.Name() == peer.DiskMark || copies[r.Name][filepath.ToSlash(rel)] || r.Skip != nil && r.Skip(filepath.ToSlash(rel)) {
 				return nil
 			}
 			if err := addFile(tw, &man, "files/"+r.Name+"/"+filepath.ToSlash(rel), p); err != nil {

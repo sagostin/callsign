@@ -2,7 +2,7 @@
 
 Two or more CallSign servers that work at once, on one database. Each tenant lives on one of them: its phones, calls, queues, trunks and files are all there. Why it works this way: [MULTI_SERVER_DESIGN.md](../MULTI_SERVER_DESIGN.md).
 
-Use it when one server isn't enough. To carry on when a server is lost, use a [standby](STANDBY.md) instead: a server that shares the load can't have one yet, and **when one of these is lost, its tenants can't call until it's back or you [move them](#when-a-server-is-lost)**. The others go on.
+Use it when one server isn't enough. To carry on when a server is lost, use a [standby](STANDBY.md) instead: a server that shares the load can't have one yet, and **when one of these is lost, its tenants can't call until it's back or you [move them](#when-a-server-is-lost)**. The others go on, and one of them has [copies](#copies-of-each-others-files) of their files.
 
 It is off until you set `SERVER_ADDRESS`.
 
@@ -10,6 +10,7 @@ It is off until you set `SERVER_ADDRESS`.
 
 - Servers with Docker and FreeSWITCH installed the same way, and the same CallSign version.
 - One PostgreSQL that all of them reach. It can be the first server's, but then nothing works while that server is down; a machine of its own is better.
+- Disk space for each other's files: every server holds its own tenants' and, as copies, those of the server before it.
 - A private network or VPN between them, with these open to **the other servers only**:
 
 | Port | For |
@@ -52,7 +53,7 @@ Start it as usual. **System → Servers** then shows both working.
 
 1. Its files are copied while it goes on working. Until the next step you can cancel.
 2. It moves as soon as nobody is on a call, or right after the copy, which cuts calls off. The new server takes its calls from then on, and the old one signs its phones out.
-3. What its last calls left on the old server is fetched, and its files there are deleted.
+3. What its last calls left on the old server is fetched. Its files there are deleted, unless that server now keeps the copies.
 
 What you do:
 
@@ -61,6 +62,18 @@ What you do:
 - Have your carriers send its numbers' calls to the new server.
 
 A move goes on by itself after a restart of either server.
+
+## Copies of each other's files
+
+Each server keeps copies of another one's tenant files: voicemail, recordings, faxes, greetings and music. It is the next one by name, and the last one's are on the first. With two servers, each has the other's. **System → Servers** says where a server's copies are and when they were last checked.
+
+- They are brought up to date about every minute. What is deleted is deleted from the copies too.
+- They leave 2 GB free on the disk. When there isn't room, the Servers page says so.
+- A server that is down keeps its role. Remove it from the list if it won't come back, and the next one takes over.
+- **A server whose disk was replaced** gets its files back from the copies by itself. This doesn't work for a disk put back to an earlier state, such as a virtual machine's snapshot: files made since then count as deleted. Take the API down on the server with the copies first, and save them.
+- `KEEP_COPIES=false` in a server's `.env` keeps it from holding any. The next one does instead.
+
+They aren't backups: a file deleted by mistake is gone from them within a minute.
 
 ## Trunks
 
@@ -73,32 +86,33 @@ A move goes on by itself after a restart of either server.
 | | |
 |---|---|
 | Settings, users, tenants, call history | the database, the same everywhere |
-| Voicemail, recordings, faxes, a tenant's audio | its server only |
+| Voicemail, recordings, faxes, a tenant's audio | its server, with copies on the next one |
 | Shared audio, replaced prompts, phone firmware | every server, copied within a minute or so |
 | Done once for all servers (number lists, webhooks, ClickHouse) | the server that leads, shown on the Servers page. Another takes over within half a minute when it is lost |
 | Blocked addresses, limits on sign-in attempts | counted by each server |
 
-**Backups:** every server makes its own at the hour you set, of the whole database and its own files. Off-site copies go to a folder with the server's name. The Backups page lists all of them, and "Back up now" backs up the server you are on.
+**Backups:** every server makes its own at the hour you set, of the whole database and its own tenants' files, without the copies. Off-site copies go to a folder with the server's name. The Backups page lists all of them, and "Back up now" backs up the server you are on.
 
 ## When a server is lost
 
 Its tenants can't call, and their pages say which server isn't running. Everything else goes on. First make sure that it is really down: one that runs but can't reach the database still has its phones.
 
-**Move its tenants**, with **Move its tenants…** on the Servers page. They work on the other server at once, and their domains have to point there. Voicemail, recordings, greetings and music that were only on the lost server are missing until it is back. Then they are fetched by themselves. If it never comes back, remove it from the list, which gives them up. To have them from its last backup, copy that to the new server and run this there:
+**Move its tenants**, with **Move its tenants…** on the Servers page. It suggests the server that has copies of their files. They work there at once, with their files as of the last copy, and their domains have to point there. On another server they work at once too, and their files are fetched from the copies.
+
+What came in after the last copy, usually less than a minute, follows by itself when the lost server is back. If it never comes back, remove it from the list, which gives that up.
+
+**Or bring the server back** on another machine:
+
+1. Set it up as above, with the lost server's `SERVER_NAME` and its own `SERVER_ADDRESS`.
+2. Start it, and point the tenants' domains at it. Its files come back from the copies within a few minutes, or longer when there are many.
+
+**Without copies** (`KEEP_COPIES=false`, or no room for them), files come from the lost server's last backup. Copy it to the server that has the tenants now, and run this there:
 
 ```bash
 docker compose run --rm api ./callsign-api restore --files-only /var/lib/callsign/backups/callsign-20261224-020000.tar.zst
 ```
 
-`--files-only` leaves the database alone, which the others are using.
-
-**Or bring the server back** on another machine:
-
-1. Set it up as above, with the lost server's `SERVER_NAME` and its own `SERVER_ADDRESS`. Don't start the API yet.
-2. Copy the lost server's last backup to it and put its files back with the command above.
-3. Start it, and point the tenants' domains at it.
-
-Voicemail and recordings made since that backup are listed but can't be played.
+`--files-only` leaves the database alone, which the others are using. Voicemail and recordings made since that backup are listed but can't be played.
 
 Restoring the **database** from a backup affects all servers: stop the API on all of them first.
 

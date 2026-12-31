@@ -78,7 +78,7 @@ func shareLoad(m *servers.Member, cfg *config.Config) error {
 		return err
 	}
 	models.ShareLoad(m.Name())
-	return m.Share(withPort(cfg.ServerAddress), link)
+	return m.Share(withPort(cfg.ServerAddress), link, cfg.KeepCopies)
 }
 
 // ownAPI is where this API answers, from this machine.

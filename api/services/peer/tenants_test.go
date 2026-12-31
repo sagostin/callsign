@@ -25,6 +25,23 @@ func (o *one) Calls(uint) (int, error) { return o.calls, nil }
 func (o *one) LetGo(uint) error        { o.let++; return nil }
 func (o *one) Elsewhere(uint) bool     { return !o.home }
 
+// serve answers for a server's tenants, and links to it.
+func serve(t *testing.T, o *one, c *Copies) *Link {
+	t.Helper()
+	l, err := New("", "secret", "salt", nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	l.SetTenants(o, c)
+	go l.serve(ln)
+	return l.At(ln.Addr().String())
+}
+
 func takingPair(t *testing.T) (*Taking, *one, *one) {
 	t.Helper()
 	from, to := &one{path: filepath.Join(t.TempDir(), "r"), home: true}, &one{path: filepath.Join(t.TempDir(), "r")}
@@ -46,7 +63,7 @@ func takingPair(t *testing.T) (*Taking, *one, *one) {
 	if _, err := taking.Calls(context.Background()); err == nil {
 		t.Fatal("it answered before it had started")
 	}
-	source.SetTenants(from)
+	source.SetTenants(from, nil)
 	return taking, from, to
 }
 

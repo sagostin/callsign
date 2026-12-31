@@ -38,6 +38,7 @@ import (
 	"callsign/services/oncall"
 	"callsign/services/parking"
 	"callsign/services/passon"
+	"callsign/services/peer"
 	"callsign/services/push"
 	"callsign/services/queuecallback"
 	"callsign/services/recordingstorage"
@@ -609,10 +610,10 @@ func main() {
 	stopMail := make(chan struct{})
 	go (&emailfax.Poller{DB: db, Mailer: emailService, Render: render.New()}).Run(stopMail)
 
-	// System backups: nightly, at the hour set on the Backups page.
+	// System backups. They start at the end, nightly at the hour set on the
+	// Backups page.
 	backups := backup.New(db, cfg)
 	r.Handler.Backups = backups
-	go backups.Schedule(stopMail)
 
 	// Wake-up calls: due calls are rung every few seconds.
 	go (&wakeup.Scheduler{DB: db, Dialer: eslManager}).Run(stopMail)
@@ -649,12 +650,21 @@ func main() {
 
 	if cfg.ServerAddress != "" {
 		here := r.Handler.TenantsHere()
-		member.SetTenants(here)
-		r.Handler.Moves = &moving.Mover{DB: db, Me: member.Name(), Reach: moving.Reaching(member.LinkTo, here, backup.FreeBytes),
+		// Even a server that keeps no copies may still have some.
+		kept := &peer.Copies{Dir: cfg.CopiesPath, Tenants: here, Free: backup.FreeBytes}
+		for _, root := range backups.Roots {
+			kept.Roots = append(kept.Roots, peer.Root{Name: root.Name, Path: root.Path})
+		}
+		r.Handler.Moves = &moving.Mover{DB: db, Me: member.Name(), Reach: moving.Reaching(member.LinkTo, here, backup.FreeBytes, kept),
 			Arrived: r.Handler.TenantArrived, Files: r.Handler.TenantFilesCame}
+		copying := &moving.Copying{DB: db, Me: member.Name(), Link: member.LinkTo, Here: here, Free: backup.FreeBytes, Copies: kept, Mover: r.Handler.Moves}
+		kept.Keeps, r.Handler.Moves.Copies, backups.Copies = copying.Keeps, copying, kept.Paths
+		member.SetTenants(here, kept)
 		r.Handler.Moves.Run(eventsCtx)
+		go copying.Run(eventsCtx)
 		go member.Follow(eventsCtx, r.Handler.Refresh, r.Handler.CopyShared)
 	}
+	go backups.Schedule(stopMail)
 
 	// Graceful shutdown handling
 	quit := make(chan os.Signal, 1)

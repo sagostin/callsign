@@ -14,7 +14,7 @@ import (
 )
 
 func TestATenantMovesAway(t *testing.T) {
-	db := newTestDB(t, &models.Tenant{}, &models.TenantMove{}, &models.TenantExport{}, &models.Server{}, &models.Gateway{}, &models.Extension{},
+	db := newTestDB(t, &models.Tenant{}, &models.TenantMove{}, &models.TenantCopy{}, &models.TenantExport{}, &models.Server{}, &models.Gateway{}, &models.Extension{},
 		&models.Device{}, &models.ClientRegistration{}, &models.Queue{}, &models.QueueAgent{}, &models.RoutingGrant{}, &models.TenantProfile{})
 	t.Cleanup(func() { models.ShareLoad("") })
 	models.ShareLoad("a")

@@ -22,6 +22,9 @@ func open(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := db.AutoMigrate(&models.TenantCopy{}); err != nil {
+		t.Fatal(err)
+	}
 	return db
 }
 

@@ -28,12 +28,12 @@
         <label class="sv-to">
           <span class="form-label">Move {{ s.tenants === 1 ? 'its tenant' : `all ${s.tenants.toLocaleString()} tenants` }} to</span>
           <select v-model="to" class="input-field">
-            <option v-for="o in targets(s)" :key="o.name" :value="o.name">{{ o.name }}</option>
+            <option v-for="o in targets(s)" :key="o.name" :value="o.name">{{ o.name }}{{ s.files_copied?.at && o.name === s.files_copied.on ? ' (has copies of their files)' : '' }}</option>
           </select>
         </label>
         <p class="text-sm sv-about">
           <template v-if="s.state === 'working'">Their files are copied first, and each moves as soon as none of its people is on a call.</template>
-          <template v-else>They work there at once. Voicemail, recordings, greetings and music that are only on {{ s.name }} follow when it's back.</template>
+          <template v-else>They work there at once. {{ filesThen(s) }}</template>
           Then point their domains at {{ to }} in DNS. For one tenant, use Server on its page.
         </p>
         <div class="sv-buttons">
@@ -45,7 +45,9 @@
     <p v-if="moved[s.name]" class="sv-about" role="status">{{ moved[s.name] }}</p>
     <p v-if="s.note" class="sv-bad sv-about" role="alert">{{ s.note }}</p>
 
-    <template v-else-if="s.standby">
+    <p v-if="s.files_copied" :class="['sv-about', 'text-sm', copies(s).bad ? 'sv-bad' : 'text-muted']">{{ copies(s).text }}</p>
+
+    <template v-if="s.standby && !s.note">
       <dl class="sv-facts">
         <div><dt>Database</dt><dd :class="{ 'sv-bad': !s.database?.connected }">{{ database(s.database) }}</dd></div>
         <div class="sv-wide"><dt>Files last copied</dt><dd :class="{ 'sv-bad': s.files_problem }">{{ s.files_at ? when(s.files_at) : 'Not yet' }}</dd></div>
@@ -107,6 +109,25 @@ const database = (c) => {
   if (!c?.connected) return 'Not following'
   return c.behind < 1024 * 1024 ? 'Up to date' : `${(c.behind / 1024 / 1024).toLocaleString(undefined, { maximumFractionDigits: 0 })} MB behind`
 }
+// How the copies of its tenants' files on another server are.
+const copies = (s) => {
+  const c = s.files_copied
+  const on = servers.value.find((o) => o.name === c.on)
+  if (!c.on) return { text: "No other server keeps copies of its tenants' files.", bad: true }
+  const at = c.at ? when(c.at) : ''
+  if (s.state !== 'working') return at ? { text: `${c.on} has copies of its tenants' files, as they were ${at}.` } : { text: `${c.on} has no complete copies of its tenants' files.`, bad: true }
+  if (on?.state !== 'working') return { text: `${c.on} keeps copies of its tenants' files, but isn't running.${at ? ` They are from ${at}.` : ''}`, bad: true }
+  if (c.problem) return { text: `Some of its tenants' files can't be copied to ${c.on}: ${c.problem}.`, bad: true }
+  if (c.tenants < s.tenants) return { text: `Its tenants' files are being copied to ${c.on}: ${c.tenants.toLocaleString()} of ${s.tenants.toLocaleString()} tenants done.` }
+  return { text: `${c.on} has copies of its tenants' files (${c.files.toLocaleString()}, ${size(c.bytes)}), last checked ${at}.`, bad: Date.now() - new Date(c.at) > 30 * 60 * 1000 }
+}
+const size = (n) => (n >= 2 ** 30 ? `${(n / 2 ** 30).toFixed(1)} GB` : `${(n / 2 ** 20).toFixed(1)} MB`)
+// What a lost server's tenants have of their files elsewhere.
+const filesThen = (s) => {
+  const c = s.files_copied
+  if (!c?.at) return `Voicemail, recordings, greetings and music that are only on ${s.name} follow when it's back.`
+  return `${to.value === c.on ? 'It has' : `It gets`} their files as they were ${when(c.at)}${to.value === c.on ? '' : `, from ${c.on}`}. What came in later follows when ${s.name} is back.`
+}
 const about = (s) => ({
   working: `Started ${when(s.started_at)}.${sharing.value && s.leads ? ' It leads: what is done once for all servers, it does.' : ''}`,
   waiting: `Waiting since ${when(s.started_at)}.`,
@@ -140,12 +161,12 @@ async function load() {
 
 function askMove(s) {
   moving.value = s.name
-  to.value = targets(s)[0].name
+  to.value = (targets(s).find((o) => o.name === s.files_copied?.on) || targets(s)[0]).name
 }
 
 async function moveAll(s) {
   const lost = s.state !== 'working'
-  if (lost && !(await askFirst(`Move the tenants of "${s.name}" without their files? Do this only if it's really down. If it still runs, but can't reach the database, phones there go on until it's stopped.`, 'Move them'))) return
+  if (lost && !(await askFirst(`Move the tenants of "${s.name}" to ${to.value} now? Do this only if it's really down. If it still runs, but can't reach the database, phones there go on until it's stopped.`, 'Move them'))) return
   busy.value = true
   try {
     const { started, problems } = (await systemAPI.moveServersTenants(s.name, to.value, { when_idle: !lost, even_lost: lost })).data

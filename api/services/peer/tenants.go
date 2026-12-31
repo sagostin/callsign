@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	log "github.com/sirupsen/logrus"
 )
 
 // A tenant that moves to another server: the new one asks the old one for its
@@ -34,8 +36,12 @@ type Tenants interface {
 	Elsewhere(tenant uint) bool
 }
 
-// SetTenants gives the link what answers for this server's tenants.
-func (l *Link) SetTenants(t Tenants) { l.tenants.Store(&t) }
+// SetTenants gives the link what answers for this server's tenants, and the
+// copies it keeps of others', if it does.
+func (l *Link) SetTenants(t Tenants, c *Copies) {
+	l.copies.Store(c)
+	l.tenants.Store(&t)
+}
 
 func (l *Link) answerTenants(mux *http.ServeMux) {
 	on := func(pattern string, do func(w http.ResponseWriter, r *http.Request, t Tenants, id uint)) {
@@ -93,12 +99,20 @@ func (l *Link) answerTenants(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		theirs, _, err := readList(bufio.NewReader(r.Body))
+		theirs, end, err := readList(bufio.NewReader(r.Body))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		left, err := root.erase(theirs)
+		// The files may be wanted here as copies.
+		copies, home, keep := l.copies.Load(), "", false
+		if copies != nil {
+			home, keep = copies.Keeps(id)
+		}
+		left, still, err := root.erase(theirs, keep)
+		if err == nil && keep {
+			err = copies.adopt(id, home, root, still, end.Disk)
+		}
 		if err != nil {
 			http.Error(w, plainPath(err).Error(), http.StatusInternalServerError)
 			return
@@ -139,46 +153,45 @@ func (r *Root) holds(p string) bool {
 }
 
 // erase deletes the files that are still as in the list, which another server
-// has now, and the folders that leaves empty. left is how many aren't.
-func (r *Root) erase(theirs map[string]entry) (left int, err error) {
+// has now, and the folders that leaves empty. left is how many aren't. With
+// keep they stay, but for those the other server deleted, and are returned.
+func (r *Root) erase(theirs map[string]entry, keep bool) (left int, kept map[string]entry, err error) {
+	kept = map[string]entry{}
 	dir, err := os.OpenRoot(r.Path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return 0, nil
+		return 0, kept, nil
 	}
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	defer dir.Close()
 	var done []string
 	err = r.walk(func(e entry) error {
-		if t, ok := theirs[e.Path]; !ok || t.Size != e.Size || t.Changed != e.Changed {
+		t, ok := theirs[e.Path]
+		switch {
+		case !ok || !same(t, e):
 			left++
-			return nil
+		case keep && !t.Missing:
+			kept[e.Path] = e
+		default:
+			done = append(done, e.Path)
 		}
-		done = append(done, e.Path)
 		return nil
 	})
 	if err != nil {
-		return left, err
+		return left, nil, err
 	}
 	folders := map[string]bool{}
 	for _, p := range done {
 		if err := dir.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return left, err
+			return left, nil, err
 		}
 		for d := path.Dir(p); r.holds(d); d = path.Dir(d) {
 			folders[d] = true
 		}
 	}
-	deepest := make([]string, 0, len(folders))
-	for d := range folders {
-		deepest = append(deepest, d)
-	}
-	slices.SortFunc(deepest, func(a, b string) int { return len(b) - len(a) })
-	for _, d := range deepest {
-		_ = dir.Remove(d) // one that still has something in it stays
-	}
-	return left, nil
+	prune(dir, folders)
+	return left, kept, nil
 }
 
 // plainPath is an error without the file's path.
@@ -200,7 +213,14 @@ type Taking struct {
 	Tenants Tenants // this server's
 	// Free is how much room there is at a path, -1 when that can't be told.
 	Free func(path string) int64
+	// Copies are those this server keeps of others' tenants. From is the old
+	// server's name.
+	Copies *Copies
+	From   string
+	// Only are the folders to copy, all when it's nil.
+	Only map[string]bool
 
+	gone map[string]map[string]bool  // by folder: what was deleted here since it came
 	seen map[string]map[string]entry // by folder: what the old server had
 	// erasing: from now on what is gone there was deleted by Erase, so it
 	// says nothing about what is here.
@@ -217,17 +237,33 @@ func (t *Taking) q(more ...string) url.Values {
 
 // Copy brings over what is new or changed since the last time. A file that
 // this server has a newer one of is left. One deleted there since the last
-// time is deleted here, if it is still as it was copied.
+// time is deleted here, if it is still as it was copied. Once the tenant lives
+// here, one that had come and was deleted here since doesn't come again.
 func (t *Taking) Copy(ctx context.Context) (copied int, err error) {
 	roots, err := t.Tenants.Folders(t.Tenant)
 	if err != nil {
 		return 0, err
 	}
 	if t.seen == nil {
-		t.seen = map[string]map[string]entry{}
+		t.seen, t.gone = map[string]map[string]entry{}, map[string]map[string]bool{}
+	}
+	var had *kept
+	home := !t.Tenants.Elsewhere(t.Tenant)
+	if home {
+		if had, err = t.Copies.load(t.Tenant); err != nil {
+			log.Warnf("Tenant %d: files deleted here may come back from %s: %v", t.Tenant, t.From, err)
+		}
 	}
 	for i := range roots {
-		n, err := t.copyRoot(ctx, narrow(roots[i]))
+		if t.Only != nil && !t.Only[roots[i].Name] {
+			continue
+		}
+		// Only what was really here, on this disk, can have been deleted.
+		var came map[string]entry
+		if mark := had.here(roots[i].Name); mark != "" && had.From == t.From && mark == roots[i].Disk() {
+			came = had.Folders[roots[i].Name]
+		}
+		n, err := t.copyRoot(ctx, narrow(roots[i]), came)
 		copied += n
 		if err != nil {
 			return copied, fmt.Errorf("%s: %w", roots[i].Name, plainPath(err))
@@ -236,7 +272,7 @@ func (t *Taking) Copy(ctx context.Context) (copied int, err error) {
 	return copied, nil
 }
 
-func (t *Taking) copyRoot(ctx context.Context, root *Root) (int, error) {
+func (t *Taking) copyRoot(ctx context.Context, root *Root, came map[string]entry) (int, error) {
 	theirs, _, err := t.Link.listing(ctx, "/tenant/files", t.q("root", root.Name))
 	if err != nil {
 		return 0, err
@@ -261,7 +297,7 @@ func (t *Taking) copyRoot(ctx context.Context, root *Root) (int, error) {
 			_ = dir.Remove(p)
 		}
 	}
-	need := map[string]entry{}
+	need, gone := map[string]entry{}, map[string]bool{}
 	var bytes int64
 	for p, e := range theirs {
 		if !fs.ValidPath(p) {
@@ -269,6 +305,10 @@ func (t *Taking) copyRoot(ctx context.Context, root *Root) (int, error) {
 		}
 		info, err := dir.Stat(p)
 		if err == nil && (same(entryOf(p, info), e) || info.ModTime().UnixNano() > e.Changed) {
+			continue
+		}
+		if was, ok := came[p]; ok && errors.Is(err, fs.ErrNotExist) && same(was, e) {
+			gone[p] = true
 			continue
 		}
 		need[p] = e
@@ -279,7 +319,7 @@ func (t *Taking) copyRoot(ctx context.Context, root *Root) (int, error) {
 			return 0, ErrNoRoom
 		}
 	}
-	t.seen[root.Name] = theirs
+	t.seen[root.Name], t.gone[root.Name] = theirs, gone
 	return t.Link.fetchAll(ctx, "/tenant/file", t.q(), root, dir, need)
 }
 
@@ -289,6 +329,9 @@ func same(a, b entry) bool { return a.Size == b.Size && a.Changed == b.Changed }
 func (t *Taking) Undo(ctx context.Context) error {
 	if t.erasing {
 		return errors.New("its files were already deleted there")
+	}
+	if had, err := t.Copies.load(t.Tenant); err == nil && had != nil && had.From == t.From {
+		return nil // they are this server's copies
 	}
 	roots, err := t.Tenants.Folders(t.Tenant)
 	if err != nil {
@@ -302,7 +345,7 @@ func (t *Taking) Undo(ctx context.Context) error {
 				return err
 			}
 		}
-		if _, err := root.erase(had); err != nil {
+		if _, _, err := root.erase(had, false); err != nil {
 			return plainPath(err)
 		}
 	}
@@ -326,20 +369,23 @@ func (t *Taking) Erase(ctx context.Context) (left int, err error) {
 		if err != nil {
 			return left, plainPath(err)
 		}
+		mark := roots[i].Disk()
 		r, w := io.Pipe()
 		go func() {
 			defer dir.Close()
 			enc := json.NewEncoder(w)
 			for p, e := range files {
 				// Only what is really here, whole or newer.
-				if info, err := dir.Stat(p); err != nil || !same(entryOf(p, info), e) && info.ModTime().UnixNano() <= e.Changed {
+				if t.gone[name][p] {
+					e.Missing = true
+				} else if info, err := dir.Stat(p); err != nil || !same(entryOf(p, info), e) && info.ModTime().UnixNano() <= e.Changed {
 					continue
 				}
 				if enc.Encode(e) != nil {
 					return
 				}
 			}
-			w.CloseWithError(enc.Encode(entry{End: true}))
+			w.CloseWithError(enc.Encode(entry{End: true, Disk: mark}))
 		}()
 		n, err := t.ask(ctx, "POST", "/tenant/erase", t.q("root", name), r)
 		r.Close()
@@ -349,6 +395,35 @@ func (t *Taking) Erase(ctx context.Context) (left int, err error) {
 		left += n
 	}
 	return left, nil
+}
+
+// Keep notes what came as copies of the old server's, so that what is deleted
+// here doesn't come again when that is back.
+func (t *Taking) Keep() error {
+	roots, err := t.Tenants.Folders(t.Tenant)
+	if err != nil {
+		return err
+	}
+	for i := range roots {
+		dir, err := os.OpenRoot(roots[i].Path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return plainPath(err)
+		}
+		came := map[string]entry{}
+		for p, e := range t.seen[roots[i].Name] {
+			if info, err := dir.Stat(p); err == nil && same(entryOf(p, info), e) {
+				came[p] = e
+			}
+		}
+		dir.Close()
+		if err := t.Copies.adopt(t.Tenant, t.From, &roots[i], came, ""); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Calls is how many calls the tenant has on its old server.

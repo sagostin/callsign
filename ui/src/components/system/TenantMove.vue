@@ -3,7 +3,7 @@
     <p v-if="error" class="tm-bad" role="alert">{{ error }}</p>
     <p v-if="!home" role="status">Loading…</p>
     <template v-else>
-      <p class="tm-line">It lives on <strong>{{ home }}</strong><template v-if="!homeRuns">, which <span class="tm-bad">isn't running</span></template>.</p>
+      <p class="tm-line">It lives on <strong>{{ home }}</strong><template v-if="!homeRuns">, which <span class="tm-bad">isn't running</span></template>.<template v-if="copy">{{ ' ' }}{{ copy.server }} has copies of its files, from {{ when(copy.copied_at) }}.</template></p>
 
       <div v-if="open" class="tm-now" role="status">
         <p class="tm-line"><strong>{{ stage.title }}</strong></p>
@@ -32,6 +32,7 @@
           </fieldset>
           <ul class="tm-know">
             <li v-if="homeRuns">Its files are copied first{{ has ? ` (${count(has.files, 'file')}, ${size(has.file_bytes)})` : '' }}. It keeps working meanwhile.</li>
+            <li v-else-if="copy">It works on {{ to }} at once{{ to === copy.server ? ', with its files' : `, and gets its files from ${copy.server}` }} as they were {{ when(copy.copied_at) }}. What came in later follows when {{ home }} is back.</li>
             <li v-else>It works on {{ to }} at once, but without the files that are only on {{ home }}: voicemail, recordings, greetings and music. They follow when {{ home }} is back.</li>
             <li>Point <strong>{{ tenant.domain }}</strong> at {{ to }} in DNS as soon as it has moved. Until then its phones can't sign in. Shorten the record's TTL beforehand, so that they notice quickly.</li>
             <li>Have your carriers send its numbers' calls to {{ to }}.</li>
@@ -56,6 +57,7 @@ const props = defineProps({ tenant: { type: Object, required: true } })
 const servers = ref([])
 const home = ref('')
 const move = ref(null)
+const copies = ref([]) // of its files, on other servers
 const has = ref(null) // what it has on its server now
 const to = ref('')
 const whenIdle = ref(true)
@@ -71,13 +73,14 @@ const running = computed(() => servers.value.filter((s) => s.address && s.state 
 const homeRuns = computed(() => running.value.some((s) => s.name === home.value))
 const others = computed(() => running.value.filter((s) => s.name !== home.value))
 const open = computed(() => ['copying', 'waiting', 'finishing'].includes(move.value?.status))
+const copy = computed(() => copies.value.find((c) => c.copied_at && c.from === home.value && c.server !== home.value))
 const stage = computed(() => {
   const m = move.value
   const files = m.files ? ` ${count(m.files, 'file')} so far.` : ''
   return {
     copying: { title: `Copying its files to ${m.to}`, text: `It still works on ${m.from}.${files}` },
     waiting: { title: `Waiting until nobody is on a call`, text: `It still works on ${m.from}. Its files are copied, and it moves to ${m.to} by itself.` },
-    finishing: { title: `It works on ${m.to} now`, text: `Point ${props.tenant.domain} at ${m.to} in DNS. The last files from ${m.from} are being fetched.` },
+    finishing: { title: `It works on ${m.to} now`, text: `Point ${props.tenant.domain} at ${m.to} in DNS. The last files from ${m.from} are still to come.` },
   }[m.status]
 })
 
@@ -87,6 +90,7 @@ async function load() {
     const [t, m, s] = await Promise.all([systemAPI.getTenant(props.tenant.id), systemAPI.getTenantMove(props.tenant.id), systemAPI.listServers()])
     servers.value = s.data || []
     move.value = m.data
+    copies.value = m._meta?.copies || []
     if (home.value !== t.data.server) {
       home.value = t.data.server
       to.value = ''
@@ -104,7 +108,7 @@ async function load() {
 
 async function start() {
   const lost = !homeRuns.value
-  if (lost && !(await askFirst(`Move "${props.tenant.name}" to ${to.value} without its files? Do this only if ${home.value} is really down. If it still runs, but can't reach the database, phones there go on until it's stopped.`, 'Move it'))) return
+  if (lost && !(await askFirst(`Move "${props.tenant.name}" to ${to.value}${copy.value ? '' : ' without its files'}? Do this only if ${home.value} is really down. If it still runs, but can't reach the database, phones there go on until it's stopped.`, 'Move it'))) return
   busy.value = true
   try {
     move.value = (await systemAPI.moveTenant(props.tenant.id, to.value, { when_idle: !lost && whenIdle.value, even_lost: lost })).data

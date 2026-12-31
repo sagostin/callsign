@@ -186,3 +186,23 @@ func TestSchedule(t *testing.T) {
 		t.Fatalf("recover: %d running, %v", n, left)
 	}
 }
+
+// Copies of another server's tenants' files are in that one's backup.
+func TestBackupLeavesOutCopies(t *testing.T) {
+	db, root := testDB(t), t.TempDir()
+	write(t, root+"/mine/one.wav", "one")
+	write(t, root+"/theirs/two.wav", "two")
+	write(t, root+"/.callsign-disk", "mark")
+	s := &Service{DB: db, Dir: t.TempDir(), Roots: []Root{{Name: "recordings", Path: root}},
+		Dump: func(_ context.Context, w io.Writer) error { _, err := w.Write([]byte("db")); return err }}
+	s.Copies = func() map[string]map[string]bool {
+		return map[string]map[string]bool{"recordings": {"theirs/two.wav": true}}
+	}
+	b := &models.Backup{CreatedAt: time.Now()}
+	if err := s.write(b); err != nil {
+		t.Fatal(err)
+	}
+	if b.Files != 1 {
+		t.Fatalf("%d files, want its own one", b.Files)
+	}
+}
