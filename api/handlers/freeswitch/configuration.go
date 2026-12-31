@@ -452,7 +452,7 @@ func (h *FSHandler) buildLocalStreamConfig() string {
 
 	// Each tenant's uploaded music (Music on Hold page).
 	var tenantIDs []uint
-	h.DB.Model(&models.Tenant{}).Order("id").Pluck("id", &tenantIDs)
+	models.Here(h.DB, "id").Model(&models.Tenant{}).Order("id").Pluck("id", &tenantIDs)
 	for _, id := range tenantIDs {
 		for _, st := range models.TenantMusicStreams(id) {
 			emit(st)
@@ -510,7 +510,7 @@ func (h *FSHandler) buildCallcenterConfig() string {
 	}
 
 	var allQueues, queues []models.Queue
-	h.DB.Where("enabled = ?", true).Preload("Agents").Find(&allQueues)
+	models.Here(h.DB, "tenant_id").Where("enabled = ?", true).Preload("Agents").Find(&allQueues)
 	for _, q := range allQueues {
 		if !callCenterOff[q.TenantID] {
 			queues = append(queues, q)

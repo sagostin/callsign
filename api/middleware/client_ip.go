@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"callsign/services/apikeys"
+	"callsign/services/passon"
 
 	"github.com/gofiber/fiber/v2"
 )
@@ -18,6 +19,12 @@ func ClientAddress() fiber.Handler {
 		ctx := c.Context()
 		// The connection's own: a kept-alive one carries several clients.
 		ctx.SetRemoteAddr(nil)
+		if client, ok := passon.Accept(c); ok { // by way of another server
+			if ip := net.ParseIP(client); ip != nil {
+				ctx.SetRemoteAddr(&net.TCPAddr{IP: ip})
+			}
+			return c.Next()
+		}
 		peer := ctx.RemoteIP().String()
 		// A proxy may add a line of its own instead of extending the first.
 		var forwarded []string

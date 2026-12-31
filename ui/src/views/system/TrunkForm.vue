@@ -60,6 +60,12 @@
         <FormField label="Realm" for="tr-realm" optional hint="Only if the carrier gave you one.">
           <input id="tr-realm" v-model="form.realm" type="text" class="input-field" spellcheck="false">
         </FormField>
+        <FormField v-if="servers.length" label="Signs in from" for="tr-server" full
+          hint="Only tenants on this server can use the trunk: signed in from several, the carrier would ring one or the other. A trunk that is known by your address works from every server.">
+          <select id="tr-server" v-model="form.server" class="input-field">
+            <option v-for="s in servers" :key="s.name" :value="s.name">{{ s.name }}{{ s.state === 'working' ? '' : ' (not running)' }}</option>
+          </select>
+        </FormField>
       </template>
     </FormSection>
 
@@ -112,6 +118,7 @@ import { systemAPI } from '@/services/api'
 import FormPage from '@/components/forms/FormPage.vue'
 import FormSection from '@/components/forms/FormSection.vue'
 import FormField from '@/components/forms/FormField.vue'
+import { useServers } from '@/composables/useServers'
 import { useUnsavedChanges, useFormErrors, useRefusals } from '@/composables/useForm'
 import { splitAddress, joinAddress, portError } from '@/utils/trunkAddress'
 
@@ -126,6 +133,7 @@ const saveError = ref('')
 const sipProfiles = ref([])
 const tenants = ref([])
 const live = ref({ addresses: [], problem: '' })
+const { servers, loadServers } = useServers()
 
 const form = ref({
   tenant_id: null,
@@ -138,6 +146,7 @@ const form = ref({
   username: '',
   password: '',
   realm: '',
+  server: '', // which one signs in, when several share the load
   calls_in: true,
   inbound_from: '',
   caller_id_in_from: null, // not chosen yet, see callerIdInFrom
@@ -181,6 +190,7 @@ const save = async () => {
     username: f.username,
     password: f.password,
     realm: f.realm,
+    ...(f.server && { server: f.server }),
     caller_id_in_from: callerIdInFrom.value,
     outbound_only: !f.calls_in,
     inbound_from: f.inbound_from,
@@ -234,6 +244,7 @@ const loadTrunk = async () => {
       username: g.username || '',
       password: '',
       realm: g.realm || '',
+      server: g.server || '',
       calls_in: !g.outbound_only,
       inbound_from: g.inbound_from || '',
       caller_id_in_from: !!g.caller_id_in_from,
@@ -257,9 +268,15 @@ const loadLive = async (name) => {
   } catch { /* the form just doesn't say */ }
 }
 
-onMounted(() => {
+onMounted(async () => {
   loadLists()
-  if (!isNew.value) loadTrunk()
+  const known = loadServers()
+  if (!isNew.value) return loadTrunk()
+  await known
+  if (servers.value.length && !form.value.server) {
+    form.value.server = servers.value.find((s) => s.leads)?.name || servers.value[0].name
+    markClean()
+  }
 })
 </script>
 

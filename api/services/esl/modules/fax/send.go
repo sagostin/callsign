@@ -189,7 +189,7 @@ func (s *Service) claimAndRun() {
 	now := time.Now()
 	due := []string{models.FaxStatusQueued, models.FaxStatusRetry, models.FaxStatusSending}
 	var jobs []models.FaxJob
-	db.Where("direction = ? AND status IN ? AND (next_retry_at IS NULL OR next_retry_at <= ?) AND (claimed_until IS NULL OR claimed_until < ?)",
+	models.Here(db, "tenant_id").Where("direction = ? AND status IN ? AND (next_retry_at IS NULL OR next_retry_at <= ?) AND (claimed_until IS NULL OR claimed_until < ?)",
 		"outbound", due, now, now).Order("created_at").Limit(free * 4).Find(&jobs)
 	for _, job := range jobs {
 		s.send.mu.Lock()
@@ -513,7 +513,7 @@ func capitalize(s string) string {
 // CleanupPrepared deletes prepared documents nobody sent in time.
 func CleanupPrepared(db *gorm.DB) {
 	var old []models.FaxPrepared
-	db.Where("expires_at < ?", time.Now()).Find(&old)
+	models.Here(db, "tenant_id").Where("expires_at < ?", time.Now()).Find(&old)
 	for _, p := range old {
 		if p.Dir != "" && strings.HasPrefix(filepath.Clean(p.Dir), esl.FaxRoot+"/") {
 			os.RemoveAll(p.Dir)
@@ -531,7 +531,7 @@ var processStart = time.Now()
 // and faxes being received before the restart are marked failed.
 func recoverInterrupted(db *gorm.DB, before time.Time) {
 	now := time.Now()
-	res := db.Model(&models.FaxJob{}).
+	res := models.Here(db, "tenant_id").Model(&models.FaxJob{}).
 		Where("direction = ? AND status = ? AND created_at < ?", "inbound", "receiving", before).
 		Updates(map[string]interface{}{"status": models.FaxStatusFailed, "phase": "DONE", "completed_at": now,
 			"last_error": "Interrupted by a restart", "result_text": "Interrupted by a restart"})
@@ -539,7 +539,7 @@ func recoverInterrupted(db *gorm.DB, before time.Time) {
 		log.Infof("Fax: marked %d interrupted receptions as failed", res.RowsAffected)
 	}
 	// A bridge can't be resumed either; its call ended with the process.
-	res = db.Model(&models.FaxJob{}).Where("status = ? AND created_at < ?", "bridging", before).
+	res = models.Here(db, "tenant_id").Model(&models.FaxJob{}).Where("status = ? AND created_at < ?", "bridging", before).
 		Updates(map[string]interface{}{"status": models.FaxStatusFailed, "completed_at": now,
 			"last_error": "Interrupted by a restart", "result_text": "Interrupted by a restart"})
 	if res.RowsAffected > 0 {
@@ -547,7 +547,7 @@ func recoverInterrupted(db *gorm.DB, before time.Time) {
 	}
 
 	var ids []uint
-	db.Model(&models.FaxJob{}).Where("direction = ? AND status = ?", "outbound", models.FaxStatusSending).Pluck("id", &ids)
+	models.Here(db, "tenant_id").Model(&models.FaxJob{}).Where("direction = ? AND status = ?", "outbound", models.FaxStatusSending).Pluck("id", &ids)
 	if len(ids) == 0 {
 		return
 	}

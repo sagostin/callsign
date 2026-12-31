@@ -185,6 +185,17 @@ func (m *Manager) HandleInbound(conn *models.MessagingProvider, in *InboundMessa
 	return false, nil
 }
 
+// InboundTenant is whose number a text came in on, 0 if it's nobody's.
+func (m *Manager) InboundTenant(conn *models.MessagingProvider, in *InboundMessage) uint {
+	to := in.To
+	if len(in.Recipients) > 1 {
+		to = m.ourRecipient(conn, in.Recipients, in.To)
+	}
+	var dest models.Destination
+	m.DB.Select("tenant_id").Where("destination_number IN ? AND sms_enabled = true", NumberCandidates(to)).Limit(1).Find(&dest)
+	return dest.TenantID
+}
+
 // ourRecipient picks, from a group text's recipients, the number of
 // ours it reached (the connector's tenant's, for a tenant connector).
 func (m *Manager) ourRecipient(conn *models.MessagingProvider, recipients []string, fallback string) string {

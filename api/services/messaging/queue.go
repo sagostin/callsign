@@ -99,7 +99,7 @@ func (w *QueueWorker) processBatch(ctx context.Context) {
 	w.failAbandoned(now)
 	w.purgeEvents(now)
 	var items []models.MessageQueueItem
-	result := w.db.Where(dueItems, models.MsgStatusPending, models.MsgStatusRetry, now, models.MsgStatusProcessing, now).
+	result := models.Here(w.db, "tenant_id").Where(dueItems, models.MsgStatusPending, models.MsgStatusRetry, now, models.MsgStatusProcessing, now).
 		Order("id ASC").Limit(10).Find(&items)
 	if result.Error != nil {
 		log.Errorf("Queue worker: failed to fetch items: %v", result.Error)

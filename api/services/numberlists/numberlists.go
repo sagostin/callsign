@@ -139,6 +139,8 @@ type Worker struct {
 	// Changed is called when a list has new numbers, so rules that were
 	// passed over for an empty one are used.
 	Changed func()
+	// Active is whether this server is the one that fetches lists. Nil: it is.
+	Active func() bool
 }
 
 // Run looks after the lists until stop closes.
@@ -153,7 +155,9 @@ func (w *Worker) Run(stop <-chan struct{}) {
 		case <-stop:
 			return
 		case <-t.C:
-			w.Tick(ctx)
+			if w.Active == nil || w.Active() {
+				w.Tick(ctx)
+			}
 		}
 	}
 }

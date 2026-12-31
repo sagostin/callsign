@@ -94,6 +94,9 @@ func (h *Handler) GetSystemLogs(c *fiber.Ctx) error {
 // FreeSwitchConsole is the page's socket. The first message carries the
 // token, so it never shows in a URL.
 func (h *Handler) FreeSwitchConsole(c *fiber.Ctx) error {
+	if sent, err := h.Pass.To(c, c.Query("server")); sent {
+		return err
+	}
 	if !fiberws.IsWebSocketUpgrade(c) {
 		return c.Status(fiber.StatusUpgradeRequired).JSON(fiber.Map{"error": "WebSocket upgrade required"})
 	}

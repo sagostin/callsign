@@ -33,6 +33,9 @@ type Router struct {
 	WebhookHandler    *handlers.WebhookHandler
 	MsgManager        *messaging.Manager
 	WSHub             *websocket.Hub
+	// Changed tells the other servers of a system admin's change, when several
+	// share the load.
+	Changed func()
 }
 
 // NewRouter creates a new Router instance
@@ -245,7 +248,7 @@ func (r *Router) Init() {
 	// portal login, so keys can't reach the portal's routes.
 	v1 := newGroup(api).Group("/v1")
 	v1.Get("/openapi.json", r.Handler.V1OpenAPI)
-	keyed := v1.Group("", middleware.RequireAPIKey(r.DB, middleware.NewRateLimiter(10, 50)),
+	keyed := v1.Group("", middleware.RequireAPIKey(r.DB, middleware.NewRateLimiter(10, 50)), r.home,
 		middleware.AuditMiddleware(r.DB), middleware.Idempotent(r.DB))
 	faxV1 := keyed.Group("", r.Handler.V1RequireModule(models.ModuleFax))
 	faxV1.Get("/fax-boxes", middleware.RequireScope("faxes:read", "faxes:send"), r.FaxHandler.V1ListFaxBoxes)
@@ -351,7 +354,7 @@ func (r *Router) Init() {
 	// routes the phone portal needs (portalRoutes); anything added here is
 	// admin-only unless it is listed there.
 	tenantScoped := protected.Group("")
-	tenantScoped.Use(r.Tenant.RequireTenant())
+	tenantScoped.Use(r.Tenant.RequireTenant(), r.home)
 	tenantScoped.Use(r.Auth.RequireTenantAdminExcept(portalRoutes))
 	// Admins with a permission group: only their areas (admin_areas.go)
 	tenantScoped.Use(r.Auth.LimitAdmins(adminRule, portalRoutes))
@@ -950,7 +953,7 @@ func (r *Router) Init() {
 	// Tenant admin routes
 	tenantAdmin := protected.Group("")
 	tenantAdmin.Use(r.Auth.RequireTenantAdmin())
-	tenantAdmin.Use(r.Tenant.RequireTenant())
+	tenantAdmin.Use(r.Tenant.RequireTenant(), r.home)
 	tenantAdmin.Use(r.Auth.LimitAdmins(adminRule, nil))
 	tenantAdmin.Post("/classes-of-service", r.Handler.CreateClassOfService)
 	tenantAdmin.Put("/classes-of-service/:id", r.Handler.UpdateClassOfService)
@@ -1011,7 +1014,7 @@ func (r *Router) Init() {
 
 	// System admin routes
 	system := protected.Group("/system")
-	system.Use(r.Auth.RequireSystemAdmin())
+	system.Use(r.Auth.RequireSystemAdmin(), r.chosen, r.Handler.TellOthers(r.Changed))
 
 	// The system's single sign-on provider, for system admins
 	system.Get("/sso-providers", r.Handler.ListIdentityProviders)
@@ -1031,39 +1034,43 @@ func (r *Router) Init() {
 	system.Put("/email", r.Handler.UpdateSystemEmail)
 	system.Post("/email/test", r.Handler.TestSystemEmail)
 
+	// With several servers: the one that has the file, or the tenant.
+	ofBackup, ofExport, ofImport := r.has(&models.Backup{}), r.has(&models.TenantExport{}), r.has(&models.TenantImport{})
+	ofTenant := r.has(&models.Tenant{})
+
 	// System backups
 	system.Get("/backups", r.Handler.ListBackups)
 	system.Post("/backups", r.Handler.RunBackup)
 	system.Put("/backups/settings", r.Handler.UpdateBackupSettings)
 	system.Post("/backups/offsite/test", r.Handler.TestBackupOffsite)
-	system.Post("/backups/:id/upload", r.Handler.UploadBackup)
-	system.Post("/backups/:id/link", r.Handler.BackupDownloadLink)
-	system.Delete("/backups/:id", r.Handler.DeleteBackup)
+	system.Post("/backups/:id/upload", ofBackup, r.Handler.UploadBackup)
+	system.Post("/backups/:id/link", ofBackup, r.Handler.BackupDownloadLink)
+	system.Delete("/backups/:id", ofBackup, r.Handler.DeleteBackup)
 	system.Get("/tenants/:id/exports", r.Handler.ListTenantExports)
-	system.Post("/tenants/:id/exports", r.Handler.ExportTenant)
-	system.Post("/tenant-exports/:id/link", r.Handler.TenantExportLink)
-	system.Delete("/tenant-exports/:id", r.Handler.DeleteTenantExport)
+	system.Post("/tenants/:id/exports", ofTenant, r.Handler.ExportTenant)
+	system.Post("/tenant-exports/:id/link", ofExport, r.Handler.TenantExportLink)
+	system.Delete("/tenant-exports/:id", ofExport, r.Handler.DeleteTenantExport)
 	system.Post("/tenant-imports", r.Handler.NewTenantImport)
-	system.Get("/tenant-imports/:id", r.Handler.GetTenantImport)
-	system.Put("/tenant-imports/:id/upload", r.Handler.UploadTenantImport)
-	system.Post("/tenant-imports/:id/preview", r.Handler.PreviewTenantImport)
-	system.Post("/tenant-imports/:id/import", r.Handler.RunTenantImport)
-	system.Delete("/tenant-imports/:id", r.Handler.DeleteTenantImport)
+	system.Get("/tenant-imports/:id", ofImport, r.Handler.GetTenantImport)
+	system.Put("/tenant-imports/:id/upload", ofImport, r.Handler.UploadTenantImport)
+	system.Post("/tenant-imports/:id/preview", ofImport, r.Handler.PreviewTenantImport)
+	system.Post("/tenant-imports/:id/import", ofImport, r.Handler.RunTenantImport)
+	system.Delete("/tenant-imports/:id", ofImport, r.Handler.DeleteTenantImport)
 
 	// Tenants management
 	tenants := system.Group("/tenants")
 	tenants.Get("/", r.Handler.ListTenants)
-	tenants.Post("/", r.Handler.CreateTenant)
+	tenants.Post("/", r.roomiest, r.Handler.CreateTenant)
 	// New-tenant wizard: checks the spec (?dry_run=true) or creates it all
-	tenants.Post("/setup", r.Handler.SetupTenant)
+	tenants.Post("/setup", r.roomiest, r.Handler.SetupTenant)
 	tenants.Get("/:id", r.Handler.GetTenant)
-	tenants.Put("/:id", r.Handler.UpdateTenant)
+	tenants.Put("/:id", ofTenant, r.Handler.UpdateTenant)
 	tenants.Get("/:id/routing", r.Handler.GetTenantRouting)
-	tenants.Put("/:id/routing", r.Handler.SetTenantRouting)
+	tenants.Put("/:id/routing", ofTenant, r.Handler.SetTenantRouting)
 	tenants.Get("/:id/modules", r.Handler.ListTenantModulesByID)
-	tenants.Put("/:id/modules/:key", r.Handler.SetTenantModuleByID)
-	tenants.Delete("/:id", r.Handler.DeleteTenant)
-	tenants.Get("/:id/deletion-preview", r.Handler.PreviewTenantDeletion)
+	tenants.Put("/:id/modules/:key", ofTenant, r.Handler.SetTenantModuleByID)
+	tenants.Delete("/:id", ofTenant, r.Handler.DeleteTenant)
+	tenants.Get("/:id/deletion-preview", ofTenant, r.Handler.PreviewTenantDeletion)
 
 	// System Numbers (centralized pool)
 	sysNumbers := system.Group("/numbers")
@@ -1144,7 +1151,7 @@ func (r *Router) Init() {
 	gateways.Post("/", r.Handler.CreateGateway)
 	gateways.Get("/status", r.Handler.GetGatewayStatus) // Must be before /:id
 	gateways.Get("/:id", r.Handler.GetGateway)
-	gateways.Post("/:id/restart", r.Handler.RestartGateway)
+	gateways.Post("/:id/restart", r.signsIn, r.Handler.RestartGateway)
 	gateways.Put("/:id", r.Handler.UpdateGateway)
 	gateways.Delete("/:id", r.Handler.DeleteGateway)
 
@@ -1240,7 +1247,7 @@ func (r *Router) Init() {
 	acls.Delete("/:id/nodes/:nodeId", r.Handler.DeleteACLNode)
 
 	// Audio every tenant hears or can use
-	r.audioRoutes(system.Group("/audio-library", handlers.SharedAudio), system.Group("/media", handlers.SharedAudio))
+	r.audioRoutes(system.Group("/audio-library", r.leader, handlers.SharedAudio), system.Group("/media", r.leader, handlers.SharedAudio))
 
 	// System status
 	system.Get("/status", r.Handler.GetSystemStatus)
@@ -1273,16 +1280,16 @@ func (r *Router) Init() {
 
 	// Firmware Management
 	firmware := system.Group("/firmware")
-	firmware.Get("/", r.Handler.ListFirmware)
-	firmware.Post("/", r.Handler.CreateFirmware)
-	firmware.Get("/:id", r.Handler.GetFirmware)
-	firmware.Put("/:id", r.Handler.UpdateFirmware)
-	firmware.Delete("/:id", r.Handler.DeleteFirmware)
-	firmware.Put("/:id/upload", r.Handler.UploadFirmware)
-	firmware.Post("/:id/set-default", r.Handler.SetDefaultFirmware)
+	firmware.Get("/", r.leader, r.Handler.ListFirmware)
+	firmware.Post("/", r.leader, r.Handler.CreateFirmware)
+	firmware.Get("/:id", r.leader, r.Handler.GetFirmware)
+	firmware.Put("/:id", r.leader, r.Handler.UpdateFirmware)
+	firmware.Delete("/:id", r.leader, r.Handler.DeleteFirmware)
+	firmware.Put("/:id/upload", r.leader, r.Handler.UploadFirmware)
+	firmware.Post("/:id/set-default", r.leader, r.Handler.SetDefaultFirmware)
 	firmware.Post("/:id/tell", r.Handler.TellFirmwarePhones)
-	firmware.Post("/:id/phones/:device", r.Handler.TryFirmware)
-	firmware.Delete("/:id/phones/:device", r.Handler.UntryFirmware)
+	firmware.Post("/:id/phones/:device", r.phone, r.Handler.TryFirmware)
+	firmware.Delete("/:id/phones/:device", r.phone, r.Handler.UntryFirmware)
 
 	// Config Inspector (System)
 	system.Get("/xml/debug", r.FSHandler.DebugXML)
@@ -1290,7 +1297,7 @@ func (r *Router) Init() {
 	system.Get("/config/file", r.FSHandler.ReadConfigFile)
 
 	// User portal routes
-	user := protected.Group("/user")
+	user := protected.Group("/user", r.home)
 	user.Get("/devices", r.Handler.GetUserDevices)
 	user.Get("/call-history", r.Handler.GetUserCallHistory)
 	user.Get("/voicemail", r.Handler.RequireModule(models.ModuleVoicemail), r.Handler.GetUserVoicemail)
@@ -1309,7 +1316,7 @@ func (r *Router) Init() {
 
 	// Extension portal routes (for extension panel / web client)
 	extPortal := protected.Group("/extension/portal")
-	extPortal.Use(r.Tenant.RequireTenant())
+	extPortal.Use(r.Tenant.RequireTenant(), r.home)
 	// Open to every admin with an extension; counts follow their group.
 	extPortal.Use(r.Auth.LimitAdmins(func(*fiber.Ctx) (middleware.AdminRule, bool) { return middleware.AdminRule{Any: true}, true }, nil))
 	extPortal.Get("/devices", r.Handler.GetExtensionDevices)

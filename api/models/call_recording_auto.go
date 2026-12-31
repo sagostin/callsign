@@ -31,7 +31,7 @@ func CallRecordingPath(domain, name string, at time.Time) string {
 // ones) and archived rows are kept. It returns how many it deleted.
 func PurgeExpiredRecordings(db *gorm.DB, root string, now time.Time, limit int) (int, error) {
 	var recs []CallRecording
-	if err := db.Select("id", "file_path").
+	if err := Here(db, "tenant_id").Select("id", "file_path").
 		Where("expires_at > ? AND expires_at < ? AND archived = ?", time.Unix(0, 0), now, false).
 		Order("expires_at").Limit(limit).Find(&recs).Error; err != nil {
 		return 0, err

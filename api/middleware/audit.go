@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"callsign/models"
+	"callsign/services/passon"
 	"encoding/json"
 	"regexp"
 	"strconv"
@@ -82,6 +83,9 @@ func AuditMiddleware(db *gorm.DB) fiber.Handler {
 
 		// Process request
 		err := c.Next()
+		if passon.Sent(c) {
+			return err // the other server logs it
+		}
 
 		// Tenant scoping (a system admin working inside a tenant) is
 		// resolved by middleware that runs after this one, so read the

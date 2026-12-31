@@ -238,6 +238,8 @@ type SyncJob struct {
 	db    *gorm.DB
 	ch    *ClickHouseClient
 	batch int
+	// Active is whether this server is the one that copies. Nil: it is.
+	Active func() bool
 }
 
 // NewSyncJob creates a new sync job
@@ -305,6 +307,9 @@ func (s *SyncJob) StartPeriodicSync(interval time.Duration) {
 		defer ticker.Stop()
 
 		for range ticker.C {
+			if s.Active != nil && !s.Active() {
+				continue
+			}
 			if err := s.Run(); err != nil {
 				log.Errorf("CDR sync job failed: %v", err)
 			}

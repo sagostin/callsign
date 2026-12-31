@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"gorm.io/gorm"
+)
 
 // BackupSettings is the system backup schedule (one row, id 1). With no
 // row the defaults apply (DefaultBackupSettings).
@@ -44,7 +48,9 @@ const (
 // Backup is one system backup: the database and files in one archive in
 // the backup folder.
 type Backup struct {
-	ID                 uint       `json:"id" gorm:"primaryKey"`
+	ID uint `json:"id" gorm:"primaryKey"`
+	// Server has the file, when several share the load.
+	Server             string     `json:"server" gorm:"size:255;not null;default:''"`
 	CreatedAt          time.Time  `json:"created_at"`
 	FinishedAt         *time.Time `json:"finished_at"`
 	Status             string     `json:"status" gorm:"size:16;index;not null"` // running, done, failed
@@ -68,7 +74,9 @@ type Backup struct {
 // it to another server or keeping a copy. Exports are removed after a
 // few days.
 type TenantExport struct {
-	ID         uint       `json:"id" gorm:"primaryKey"`
+	ID uint `json:"id" gorm:"primaryKey"`
+	// Server has the file, when several share the load.
+	Server     string     `json:"server" gorm:"size:255;not null;default:''"`
 	CreatedAt  time.Time  `json:"created_at"`
 	FinishedAt *time.Time `json:"finished_at"`
 	TenantID   uint       `json:"tenant_id" gorm:"index;not null"`
@@ -87,7 +95,9 @@ type TenantExport struct {
 // uploading (in pieces), uploaded, ready or blocked (after a preview),
 // running, done or failed. The file is removed a day after upload.
 type TenantImport struct {
-	ID         uint       `json:"id" gorm:"primaryKey"`
+	ID uint `json:"id" gorm:"primaryKey"`
+	// Server has the file, when several share the load.
+	Server     string     `json:"server" gorm:"size:255;not null;default:''"`
 	CreatedAt  time.Time  `json:"created_at"`
 	FinishedAt *time.Time `json:"finished_at"`
 	CreatedBy  uint       `json:"created_by"`
@@ -101,3 +111,7 @@ type TenantImport struct {
 	TenantID   *uint      `json:"tenant_id"`          // the tenant it created
 	Error      string     `json:"error,omitempty" gorm:"type:text"`
 }
+
+func (b *Backup) BeforeCreate(*gorm.DB) error       { b.Server = thisServer; return nil }
+func (e *TenantExport) BeforeCreate(*gorm.DB) error { e.Server = thisServer; return nil }
+func (i *TenantImport) BeforeCreate(*gorm.DB) error { i.Server = thisServer; return nil }

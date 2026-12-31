@@ -30,7 +30,7 @@ type Watcher struct {
 // last told, and reports changes.
 func (w *Watcher) Check() {
 	var tenants []models.Tenant
-	if err := w.DB.Select("id", "name", "settings", "recording_alert").Where("enabled = ?", true).Find(&tenants).Error; err != nil {
+	if err := models.Here(w.DB, "id").Select("id", "name", "settings", "recording_alert").Where("enabled = ?", true).Find(&tenants).Error; err != nil {
 		log.WithError(err).Error("Recording storage: couldn't list tenants")
 		return
 	}

@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"callsign/models"
+
 	log "github.com/sirupsen/logrus"
 )
 
@@ -91,6 +93,9 @@ func (h *Handler) eslReady(what string) bool {
 // update, or delete (new == nil).
 func (h *Handler) applyGatewayChange(old, new *gatewayRef) {
 	h.trunksChanged()
+	if models.ThisServer() != "" && old != new {
+		return // each server brings its own switch up to date (trunks.Sync)
+	}
 	if !h.eslReady("gateway change") {
 		return
 	}

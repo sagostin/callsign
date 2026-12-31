@@ -52,13 +52,16 @@ type Link struct {
 	roots   []Root
 	mine    func() Status
 	heard   func(Status)
+	// API answers what other servers send on, when several share the load.
+	API http.Handler
+	api *http.Transport
 }
 
 // New makes the end of the link that talks to address. Both servers prove
 // themselves with a key made from the secrets they share, so there is no
 // certificate to look after.
 func New(address, key, salt string, roots []Root, mine func() Status, heard func(Status)) (*Link, error) {
-	if _, _, err := net.SplitHostPort(address); err != nil {
+	if _, _, err := net.SplitHostPort(address); err != nil && address != "" {
 		return nil, fmt.Errorf("PEER_ADDRESS: %w", err)
 	}
 	conf, err := identity(key, salt)
@@ -72,7 +75,9 @@ func New(address, key, salt string, roots []Root, mine func() Status, heard func
 			IdleConnTimeout: time.Minute, MaxIdleConnsPerHost: workers,
 		}
 	}
-	return &Link{address: address, tls: conf, roots: roots, mine: mine, heard: heard,
+	api := transport(10 * time.Minute) // some things take their time
+	api.DisableCompression = true      // passed on as it is
+	return &Link{address: address, tls: conf, api: api, roots: roots, mine: mine, heard: heard,
 		http:  &http.Client{Transport: transport(5 * time.Second), Timeout: 8 * time.Second},
 		files: &http.Client{Transport: transport(time.Minute)},
 	}, nil
@@ -124,10 +129,17 @@ func (l *Link) Listen(addr string) error {
 
 func (l *Link) serve(ln net.Listener) {
 	mux := http.NewServeMux()
+	if l.API != nil {
+		mux.Handle("/api/", l.API)
+	}
 	mux.HandleFunc("POST /status", func(w http.ResponseWriter, r *http.Request) {
 		var theirs Status
 		if json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&theirs) != nil {
 			http.Error(w, "bad status", http.StatusBadRequest)
+			return
+		}
+		if l.mine == nil { // not one of a standby pair
+			http.NotFound(w, r)
 			return
 		}
 		l.heard(theirs)
@@ -139,6 +151,30 @@ func (l *Link) serve(ln net.Listener) {
 	if err := s.Serve(tls.NewListener(ln, l.tls)); err != nil {
 		log.Errorf("The other server can't reach this one any more: %v", err)
 	}
+}
+
+// At is the same link to another address.
+func (l *Link) At(address string) *Link {
+	to := *l
+	to.address = address
+	return &to
+}
+
+// Do sends a request on to the other server's API.
+func (l *Link) Do(req *http.Request) (*http.Response, error) {
+	req.URL.Scheme, req.URL.Host = "https", l.address
+	resp, err := l.api.RoundTrip(req)
+	if err != nil {
+		return nil, plain(err)
+	}
+	return resp, nil
+}
+
+// Dial opens a connection of its own to the other server, for a socket.
+func (l *Link) Dial(ctx context.Context) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return (&tls.Dialer{Config: l.tls}).DialContext(ctx, "tcp", l.address)
 }
 
 // Ask tells the other server how this one is, and returns how it is.

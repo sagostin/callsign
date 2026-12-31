@@ -137,7 +137,7 @@ func (s *Service) sweep(now time.Time) {
 		return
 	}
 	var rows []models.ParkSlot
-	if err := s.db.Where("is_occupied = ?", true).Find(&rows).Error; err != nil {
+	if err := models.Here(s.db, "tenant_id").Where("is_occupied = ?", true).Find(&rows).Error; err != nil {
 		log.WithError(err).Warn("Parking: slots not read")
 		return
 	}

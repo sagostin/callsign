@@ -356,6 +356,9 @@ func (fh *FaxHandler) FaxDocument(c *fiber.Ctx) error {
 	if fh.Handler.DB.First(&job, d.FaxJobID).Error != nil {
 		return c.SendStatus(fiber.StatusNotFound)
 	}
+	if sent, err := fh.Handler.Pass.Home(c, job.TenantID); sent {
+		return err
+	}
 	path := delivery.Document(&job)
 	if path == "" {
 		return c.SendStatus(fiber.StatusNotFound)

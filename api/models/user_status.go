@@ -186,7 +186,7 @@ func StatusEnds(after string, now time.Time) (*time.Time, error) {
 // extensions whose do not disturb it turned off, as they were before.
 func EndStatuses(db *gorm.DB, now time.Time) ([]Extension, error) {
 	var due []Extension
-	if err := db.Where("status_until IS NOT NULL AND status_until <= ?", now.UTC()).Limit(500).Find(&due).Error; err != nil {
+	if err := Here(db, "tenant_id").Where("status_until IS NOT NULL AND status_until <= ?", now.UTC()).Limit(500).Find(&due).Error; err != nil {
 		return nil, err
 	}
 	var off []Extension

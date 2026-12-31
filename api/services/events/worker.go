@@ -30,6 +30,8 @@ type Worker struct {
 	DB        *gorm.DB
 	Now       func() time.Time
 	lastPurge time.Time
+	// Active is whether this server is the one that delivers. Nil: it is.
+	Active func() bool
 }
 
 // NewWorker makes a worker.
@@ -45,7 +47,9 @@ func (w *Worker) Start(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				w.Tick(ctx)
+				if w.Active == nil || w.Active() {
+					w.Tick(ctx)
+				}
 			}
 		}
 	}()

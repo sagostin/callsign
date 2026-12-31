@@ -24,6 +24,7 @@
           <span class="form-check-desc">Off, nobody can sign in to its pages, calls to its numbers are refused, and its phones can only call each other and emergency numbers. Calls already in progress go on.</span>
         </span>
       </label>
+      <p v-if="servers.length" class="tb-note">It lives on <strong>{{ home }}</strong>: its phones, calls and files are there, and its SIP domain has to point at that server.</p>
       <p class="tb-note">Its time zone, country, fallback caller ID and email server are in
         <router-link :to="`/t/${tenantId}/admin/settings`">Tenant Settings</router-link>.</p>
     </FormSection>
@@ -36,16 +37,21 @@ import SectionForm from '@/components/settings/SectionForm.vue'
 import FormSection from '@/components/forms/FormSection.vue'
 import FormField from '@/components/forms/FormField.vue'
 import { useSectionForm } from '@/composables/useSectionForm'
+import { useServers } from '@/composables/useServers'
 import { systemAPI } from '@/services/api'
 
 const props = defineProps({ tenantId: { type: [String, Number], required: true } })
 const emit = defineEmits(['loaded'])
 const plans = ref([])
 const savedDomain = ref('')
+const home = ref('') // its server, when several share the load
+const { servers, loadServers } = useServers()
+loadServers()
 
 function show(t) {
   emit('loaded', t)
   savedDomain.value = t.domain
+  home.value = t.server
   return { name: t.name, domain: t.domain, description: t.description || '', profile_id: t.profile_id || null, enabled: !!t.enabled }
 }
 const { form, loading, loadError, saving, saved, error, dirty, errors, errorCount, refresh, submit, undo } = useSectionForm({

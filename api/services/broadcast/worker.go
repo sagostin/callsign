@@ -136,7 +136,7 @@ func (w *Worker) Tick() {
 	now := w.now()
 
 	var due []models.BroadcastCampaign
-	w.DB.Where("status = ? AND scheduled_at <= ?", models.BroadcastStatusScheduled, now).Find(&due)
+	models.Here(w.DB, "tenant_id").Where("status = ? AND scheduled_at <= ?", models.BroadcastStatusScheduled, now).Find(&due)
 	for i := range due {
 		c := &due[i]
 		if now.Sub(*c.ScheduledAt) > LateAfter {
@@ -153,7 +153,7 @@ func (w *Worker) Tick() {
 
 	// Nothing reported back in time: this API went away mid-call. They may
 	// have heard the message, so they aren't called again.
-	w.DB.Model(&models.BroadcastRecipient{}).Where("status = ? AND next_at <= ?", models.BroadcastCalling, now).
+	models.Here(w.DB, "tenant_id").Model(&models.BroadcastRecipient{}).Where("status = ? AND next_at <= ?", models.BroadcastCalling, now).
 		Updates(map[string]interface{}{"status": models.BroadcastFailed, "next_at": nil, "ended_at": now,
 			"result": "The call was lost before its result was known"})
 
@@ -161,7 +161,7 @@ func (w *Worker) Tick() {
 		return
 	}
 	var running []models.BroadcastCampaign
-	w.DB.Where("status = ?", models.BroadcastStatusRunning).Order("started_at").Find(&running)
+	models.Here(w.DB, "tenant_id").Where("status = ?", models.BroadcastStatusRunning).Order("started_at").Find(&running)
 	if len(running) == 0 {
 		return
 	}

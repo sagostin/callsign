@@ -39,7 +39,7 @@ func (h *Handler) ListBackups(c *fiber.Ctx) error {
 	list := make([]listed, len(rows))
 	for i, b := range rows {
 		list[i].Backup = b
-		if b.Status == models.BackupDone {
+		if b.Status == models.BackupDone && (b.Server == models.ThisServer() || models.ThisServer() == "") {
 			p := h.Backups.Path(&b)
 			_, err := os.Stat(p)
 			list[i].Missing = p == "" || err != nil
@@ -206,6 +206,9 @@ func (h *Handler) DownloadBackup(c *fiber.Ctx) error {
 	if !ok {
 		return c.SendStatus(http.StatusNotFound)
 	}
+	if sent, err := h.Pass.Row(c, &models.Backup{}, id); sent {
+		return err
+	}
 	b, p, ok := h.finishedBackup(id)
 	if !ok {
 		return c.SendStatus(http.StatusNotFound)
@@ -310,6 +313,9 @@ func (h *Handler) DownloadTenantExport(c *fiber.Ctx) error {
 	id, ok := backup.ParseExportToken(secret, c.Params("token"), backupNow())
 	if !ok {
 		return c.SendStatus(http.StatusNotFound)
+	}
+	if sent, err := h.Pass.Row(c, &models.TenantExport{}, id); sent {
+		return err
 	}
 	e, p, ok := h.finishedExport(id)
 	if !ok {

@@ -25,6 +25,10 @@ type Tenant struct {
 	// Status
 	Enabled bool `json:"enabled" gorm:"default:true"`
 
+	// Server is the one its phones, calls and files are on, when several
+	// share the load (home.go).
+	Server string `json:"server" gorm:"size:255;not null;default:'';index"`
+
 	// Service plan
 	ProfileID *uint          `json:"profile_id"`
 	Profile   *TenantProfile `json:"profile,omitempty" gorm:"foreignKey:ProfileID"`
@@ -69,6 +73,7 @@ type Tenant struct {
 // the tenant's phone provisioning URL.
 func (t *Tenant) BeforeCreate(tx *gorm.DB) error {
 	t.UUID = uuid.New()
+	t.Server = thisServer
 	if t.ProvisioningSecret == "" {
 		s, err := NewProvisioningSecret()
 		if err != nil {

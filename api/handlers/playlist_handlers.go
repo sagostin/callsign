@@ -371,7 +371,7 @@ func (h *Handler) musicChanged(owner uint, before []models.MusicStream) {
 func (h *Handler) CompleteMusic() {
 	owners := []uint{0}
 	var tenants []uint
-	h.DB.Model(&models.Tenant{}).Pluck("id", &tenants)
+	models.Here(h.DB, "id").Model(&models.Tenant{}).Pluck("id", &tenants)
 	for _, owner := range append(owners, tenants...) {
 		before, made := models.OwnMusicStreams(owner), 0
 		for _, p := range models.Playlists(owner) {

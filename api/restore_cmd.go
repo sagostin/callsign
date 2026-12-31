@@ -16,7 +16,7 @@ import (
 	"filippo.io/age"
 )
 
-const restoreUsage = `Usage: callsign-api restore [--dry-run] [--yes] [--force] [--identity <file>] <archive>
+const restoreUsage = `Usage: callsign-api restore [--dry-run] [--yes] [--force] [--files-only] [--identity <file>] <archive>
 
 Checks a system backup (every file against its checksum, the database
 dump, and that this server's ENCRYPTION_KEY and ENCRYPTION_SALT open its
@@ -27,6 +27,8 @@ with the backed-up server's .env secrets.
   --dry-run  check only; change nothing
   --yes      don't ask before restoring
   --force    restore even while something else is connected to the database
+  --files-only  write the files back and leave the database alone: for one of
+             several servers on a database, that has lost its files
   --identity an age private key file, for an encrypted off-site copy (.age)
 `
 
@@ -38,6 +40,7 @@ func restoreMain(cfg *config.Config, args []string, in io.Reader, out io.Writer)
 	dry := fs.Bool("dry-run", false, "")
 	yes := fs.Bool("yes", false, "")
 	force := fs.Bool("force", false, "")
+	files := fs.Bool("files-only", false, "")
 	identity := fs.String("identity", "", "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 1 {
 		if err == nil {
@@ -46,6 +49,7 @@ func restoreMain(cfg *config.Config, args []string, in io.Reader, out io.Writer)
 		return 2
 	}
 	rs := backup.NewRestorer(cfg)
+	rs.FilesOnly = *files
 	if *identity != "" {
 		f, err := os.Open(*identity)
 		if err != nil {
@@ -110,7 +114,11 @@ func runRestore(rs *backup.Restorer, archive string, dry, yes, force bool, in io
 	}
 
 	if !yes {
-		fmt.Fprint(out, "This replaces this server's whole database and writes the backup's files over its own. Type RESTORE to go on: ")
+		what := "This replaces this server's whole database and writes the backup's files over its own."
+		if rs.FilesOnly {
+			what = "This writes the backup's files over this server's own. The database stays as it is."
+		}
+		fmt.Fprint(out, what+" Type RESTORE to go on: ")
 		line, _ := bufio.NewReader(in).ReadString('\n')
 		if strings.TrimSpace(line) != "RESTORE" {
 			fmt.Fprintln(out, "Stopped: nothing was changed.")
@@ -121,6 +129,10 @@ func runRestore(rs *backup.Restorer, archive string, dry, yes, force bool, in io
 	if err != nil {
 		fmt.Fprintf(out, "Restore failed: %v\n", err)
 		return 1
+	}
+	if rs.FilesOnly {
+		fmt.Fprintf(out, "Restored %d files. Start the API.\n", n)
+		return 0
 	}
 	fmt.Fprintf(out, "Restored the database and %d files. Start the API: it rewrites FreeSWITCH's configuration from the restored database.\n", n)
 	return 0

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"callsign/models"
 	"callsign/services/messaging"
+	"callsign/services/passon"
 	"errors"
 	"net/http"
 	"strings"
@@ -16,6 +17,7 @@ import (
 // WebhookHandler handles inbound carrier webhooks
 type WebhookHandler struct {
 	MsgManager *messaging.Manager
+	Pass       *passon.Sender // nil unless several servers share the load
 }
 
 // NewWebhookHandler creates a new webhook handler
@@ -153,6 +155,17 @@ func (h *WebhookHandler) inbound(c *fiber.Ctx, conn *models.MessagingProvider, p
 	}
 	entry.From, entry.To, entry.ExternalID = inbound.From, inbound.To, inbound.MessageID
 	fields := log.Fields{"connector_id": conn.ID, "from": inbound.From, "to": inbound.To, "message_id": inbound.MessageID}
+	// The tenant's own server tells its people. Without it, the text is at
+	// least kept.
+	if h.Pass != nil {
+		if home := models.Elsewhere(h.MsgManager.DB, h.MsgManager.InboundTenant(conn, inbound)); home != "" && h.Pass.Reachable(home) {
+			if sent, err := h.Pass.To(c, home); sent && c.Response().StatusCode() != http.StatusServiceUnavailable {
+				entry.Detail = "passed on to " + home
+				return err
+			}
+			c.Response().Reset()
+		}
+	}
 	dup, err := h.MsgManager.HandleInbound(conn, inbound)
 	switch {
 	case errors.Is(err, messaging.ErrNoDestination):

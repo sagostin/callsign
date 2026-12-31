@@ -20,7 +20,7 @@ import (
 // import has to follow.
 var importSchema = []string{
 	`CREATE TABLE tenant_profiles (id integer primary key, uuid text, name text, deleted_at datetime)`,
-	`CREATE TABLE tenants (id integer primary key, uuid text, name text, domain text, settings text DEFAULT '{}', profile_id integer REFERENCES tenant_profiles(id), created_at datetime, updated_at datetime, deleted_at datetime)`,
+	`CREATE TABLE tenants (id integer primary key, uuid text, name text, domain text, settings text DEFAULT '{}', server text not null default '', profile_id integer REFERENCES tenant_profiles(id), created_at datetime, updated_at datetime, deleted_at datetime)`,
 	`CREATE UNIQUE INDEX idx_tenants_domain ON tenants(domain)`,
 	`CREATE TABLE extensions (id integer primary key, uuid text, tenant_id integer REFERENCES tenants(id), extension text, password text, deleted_at datetime)`,
 	`CREATE TABLE extension_settings (id integer primary key, extension_uuid text, setting_name text)`,
@@ -36,7 +36,7 @@ var importSchema = []string{
 	`CREATE TABLE broadcast_campaigns (id integer primary key, tenant_id integer, name text, status text, note text)`,
 	`CREATE TABLE broadcast_recipients (id integer primary key, tenant_id integer, campaign_id integer, number text)`,
 	`CREATE TABLE ivr_menus (id integer primary key, tenant_id integer, parent_id integer REFERENCES ivr_menus(id), name text)`,
-	`CREATE TABLE gateways (id integer primary key, tenant_id integer, gateway_name text, username text)`,
+	`CREATE TABLE gateways (id integer primary key, tenant_id integer, gateway_name text, username text, server text not null default '')`,
 	`CREATE TABLE default_outbound_routes (id integer primary key, tenant_id integer, name text, gateway_id integer, gateway2_id integer, global_route_id integer, time_condition_id integer, number_list_id integer)`,
 	`CREATE TABLE number_lists (id integer primary key, tenant_id integer, name text)`,
 	`CREATE TABLE number_list_entries (id integer primary key, list_id integer, prefix text)`,
@@ -117,7 +117,7 @@ func exportFrom(t *testing.T) []byte {
 		`INSERT INTO ivr_menus VALUES (60, 1, NULL, 'main'), (61, 1, 60, 'sub')`,
 		`INSERT INTO broadcast_campaigns VALUES (70, 1, 'now', 'running', ''), (71, 1, 'soon', 'scheduled', ''), (72, 1, 'done', 'completed', '')`,
 		`INSERT INTO broadcast_recipients VALUES (80, 1, 70, '+15550101'), (81, 1, 71, '+15550102'), (82, 1, 72, '+15550103')`,
-		`INSERT INTO gateways VALUES (90, NULL, 'carrier', 'same'), (91, 1, 'theirs', 'same'), (92, NULL, 'only here', 'same')`,
+		`INSERT INTO gateways (id, tenant_id, gateway_name, username) VALUES (90, NULL, 'carrier', 'same'), (91, 1, 'theirs', 'same'), (92, NULL, 'only here', 'same')`,
 		`INSERT INTO default_outbound_routes VALUES (95, NULL, 'World', 90, NULL, NULL, NULL, NULL), (96, 1, 'Out', 90, 91, NULL, NULL, 80), (97, 1, 'Via', 0, NULL, 95, NULL, 81), (98, 1, 'Lost', 92, NULL, NULL, NULL, 82)`,
 		`INSERT INTO number_lists VALUES (80, 1, 'Local'), (81, NULL, 'Tollfree'), (82, NULL, 'Only there')`,
 		`INSERT INTO number_list_entries VALUES (1, 80, '+1236338'), (2, 81, '+1800')`,
@@ -153,7 +153,7 @@ func target(t *testing.T) (*Service, string) {
 		`INSERT INTO extensions VALUES (1, 'e1', 1, '100', 'x', NULL), (2, 'e2', 1, '101', 'x', NULL), (3, 'e3', 2, '200', 'x', NULL)`,
 		`INSERT INTO dialplans VALUES (1, 'd1', 1, 'theirs', '')`,
 		`INSERT INTO destinations VALUES (1, 1, 'extension', '100')`,
-		`INSERT INTO gateways VALUES (1, 2, 'carrier', 'same'), (2, NULL, 'other', 'same'), (3, NULL, 'carrier', 'same'), (4, 2, 'Theirs', 'same')`,
+		`INSERT INTO gateways (id, tenant_id, gateway_name, username) VALUES (1, 2, 'carrier', 'same'), (2, NULL, 'other', 'same'), (3, NULL, 'carrier', 'same'), (4, 2, 'Theirs', 'same')`,
 		`INSERT INTO default_outbound_routes VALUES (1, 2, 'World', 1, NULL, NULL, NULL, NULL), (2, NULL, 'World', 3, NULL, NULL, NULL, NULL)`,
 		`INSERT INTO number_lists VALUES (5, NULL, 'Tollfree')`,
 	)
@@ -210,6 +210,8 @@ func upload(t *testing.T, s *Service, file []byte) *models.TenantImport {
 }
 
 func TestTenantImportRoundTrip(t *testing.T) {
+	models.ShareLoad("here")
+	t.Cleanup(func() { models.ShareLoad("") })
 	file := exportFrom(t)
 	t.Setenv("ENCRYPTION_KEY", "target-server-key")
 	t.Setenv("ENCRYPTION_SALT", "target-salt")
@@ -348,6 +350,10 @@ func TestTenantImportRoundTrip(t *testing.T) {
 	s.DB.Table("gateways").Where("tenant_id = ?", tid).Pluck("id", &trunk)
 	var trunkName string
 	s.DB.Table("gateways").Where("tenant_id = ?", tid).Pluck("gateway_name", &trunkName)
+	var on []string
+	if s.DB.Table("gateways").Where("tenant_id = ?", tid).Pluck("server", &on); len(on) != 1 || on[0] != "here" {
+		t.Errorf("the trunk is this server's now, not %q", on)
+	}
 	if trunkName != "theirs-2" { // the switch knows trunks by name
 		t.Errorf("the tenant's trunk is named %q", trunkName)
 	}

@@ -65,9 +65,15 @@ func CheckOffsite(set models.BackupSettings) error {
 }
 
 // objectPrefix is the folder copies go in ("" or "folder/").
+var notPlain = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+
 func objectPrefix(set models.BackupSettings) string {
 	p := strings.Trim(set.S3Prefix, "/ ")
-	if p == "" {
+	if name := models.ThisServer(); name != "" {
+		// Each server keeps its own number of copies.
+		p += "/" + strings.Trim(notPlain.ReplaceAllString(name, "-"), ".")
+	}
+	if p = strings.Trim(p, "/"); p == "" {
 		return ""
 	}
 	return path.Clean(p) + "/"

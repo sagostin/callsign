@@ -1,6 +1,6 @@
 # More than one server
 
-**Status, 2026-12-31:** steps 1 and 2 of 5 are built: the base, and the standby server ([how to use it](guides/STANDBY.md)).
+**Status, 2026-12-31:** steps 1 to 3 of 5 are built: the base, the standby server ([how to use it](guides/STANDBY.md)), and tenants on several servers ([how to use it](guides/SHARED_LOAD.md)).
 
 Two things people mean by "multi-server", as two setups. An install uses neither, either or both.
 
@@ -65,26 +65,33 @@ System → Servers lists them, by `SERVER_NAME` or the machine's name.
 - **The old server coming back** still has a database that says it is the main one. PostgreSQL counts up a number, the timeline, each time a copy is made a database of its own. The two servers compare it, when they start and every 5 seconds: the lower one stops, signs its FreeSWITCH out of the trunks, and waits until its database has been made a copy again. An old server that can't reach the new one can't know, and works until it can.
 - **By an admin, not by itself.** Two servers that can't see each other can't tell a lost server from a lost link, and two that both work ring phones twice and split the data. Doing it automatically needs a third machine to vote (step 5).
 
-## Shared load (steps 3 and 4)
+## Shared load (step 3)
 
-- **Each tenant has a home server**, chosen on the tenant's page. New ones go to the server with the fewest extensions. With one server there is nothing to choose.
+- **Off by default.** A server shares when it has a `SERVER_ADDRESS`. One without never works beside others, and they wait for it, so a server set up wrong can't take tenants that aren't its own.
+- **Each tenant has a home server**, chosen when it is made, or else the one with the fewest extensions. When sharing is turned on, the server that worked alone puts its name on every tenant, trunk and backup it has; others wait until it has.
 - **Every server works, on its own tenants.** Each job is one of two kinds:
-  - for a tenant, done by its home server: wake-up calls, broadcasts, callbacks, on-call alerts, faxes, transcription, parking, conferences, retention of recordings;
-  - for the system, done by the server with the lease: call record sync, webhooks, texts, number lists, database backups.
-- **Each server gets only its tenants' configuration:** queues, trunks and phones' sign-ins. A phone that asks the wrong server is refused, and the page says which phones do.
+  - for a tenant, done by its home server: wake-up calls, broadcasts, callbacks, on-call alerts, texts, faxes, transcription, parking, conferences, retention of recordings;
+  - for the system, done by the server with the lease, which leads: call record sync, event webhooks, number lists, tidying up.
+- **Each server gets only its tenants' configuration:** queues, trunks and phones' sign-ins. A phone that asks the wrong server is refused.
 - **Phones find their server by the tenant's domain**, which points at it. The browser phone and the phone settings use the domain too.
-- **One admin site.** What it asks FreeSWITCH (live calls, hang up, sign-ins, trunk status, recordings and other files) is passed on to the tenant's server, over HTTPS with a key the servers share. This is the largest part: about 50 files talk to FreeSWITCH today, through one client, so that is where it's passed on.
-- **Changes** are told to the other servers, which keep parts of the configuration in memory.
-- **Calls from carriers** may reach any server. One that isn't the number's home sends the call on to the one that is, with the caller and the trunk it came from, and drops out of the audio where the carrier allows it. A carrier that lets numbers be pointed at different addresses needs none of that.
-- **Provider trunks that sign in** do so from one server, chosen on the trunk; the other servers' calls go out through it. Trunks known by address work from every server the carrier has on file.
+- **One admin site.** A request about a tenant is passed on whole to its server, which answers it as if it had been asked, so live calls, files and sockets need nothing of their own. The first idea, passing on only what goes to FreeSWITCH, would have touched about 50 files and still left the files on disk. It goes over the standby's link; each server is known by a key made from the shared secrets, and a request that was passed on isn't passed on again.
+- **Changes** to the system's settings raise a number in the lease, which every server reads every 5 seconds; one that sees it change brings its SIP profiles, trunks and access lists up to date.
+- **Shared files** (audio, prompts, firmware) are changed on the leading server and copied by the others. A server that hasn't copied them yet doesn't lead.
+- **Backups:** each server its own, of the database and its files.
+
+## Calls between servers (step 4)
+
+- **Calls from carriers** may reach any server. Today one that isn't the number's home answers 503 and leaves it to the carrier to try another. It should send the call on to the one that is, with the caller and the trunk it came from, and drop out of the audio where the carrier allows it.
+- **Provider trunks that sign in** do so from one server, chosen on the trunk. Today only its tenants can use them; the other servers' calls should go out through it. Trunks known by address work from every server the carrier has on file.
 - **Moving a tenant:** its calls are allowed to end, files are copied, the home is changed, and phones are told to sign in again after the DNS change.
+- **Live system pages** (console, SIP status) show the server that was asked. They need a choice of server.
 
 ## Steps
 
 1. ✔ **The base** (2026-12-30): the lease, waiting servers, the Servers page.
 2. ✔ **Standby** (2026-12-31): `standby.sh`, the link, copying files, the takeover, the old server staying out, the state on the Servers page, and the guide. Tried with two full servers: the main one killed during a call (24 seconds until FreeSWITCH took calls; a wait that was 15 of them has gone since), a planned move back (4 seconds), a forced takeover, both starting at once, and an old server cut off and linked again. Not tried: two real machines, DNS and certificates moving, real phones and carriers, and a lot of data. Open: telling admins by email when the standby stops copying.
-3. **Tenants on servers:** the home server, jobs and configuration by server, the admin site reaching each server.
-4. **Calls between servers:** carrier calls passed on, trunks that sign in from one server, moving a tenant.
+3. ✔ **Tenants on servers** (2026-12-31): the home server, jobs and configuration by server, the admin site reaching each server. Tried with two full servers on one database: calls on both, a phone and a carrier call at the wrong one, a file and live sockets through the other one, and the leading server killed and started again (the other led after 20 seconds). Not tried: real machines and networks between them, DNS, real phones and carriers.
+4. **Calls between servers:** carrier calls passed on, trunks that sign in used from every server, moving a tenant, choosing the server on live system pages.
 5. **Both together:** a lost server's tenants moved to the others at once, and takeover without an admin, with a third machine.
 
 ## Still to check

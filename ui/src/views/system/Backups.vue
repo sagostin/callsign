@@ -191,14 +191,15 @@ const settingKeys = ['enabled', 'hour', 'keep', 'include_recordings', 'offsite_e
 const form = reactive({ enabled: true, hour: 2, keep: 7, include_recordings: true, offsite_enabled: false, s3_endpoint: '', s3_region: 'us-east-1',
   s3_bucket: '', s3_prefix: '', s3_path_style: true, s3_access_key: '', offsite_keep: 30, age_recipient: '' })
 
-const columns = [
+const columns = computed(() => [
   { key: 'created_at', label: 'Started' },
+  ...(backups.value.some((b) => b.server) ? [{ key: 'server', label: 'Server' }] : []),
   { key: 'status', label: 'Status' },
   { key: 'size', label: 'Size', align: 'right' },
   { key: 'contents', label: 'Contains' },
   { key: 'offsite', label: 'Off-site' },
   { key: 'actions', label: '', align: 'right' },
-]
+])
 
 const dirty = computed(() => !!saved.value && (secretKey.value !== '' || settingKeys.some(k => form[k] !== saved.value[k])))
 const canUpload = (row) => saved.value?.offsite_enabled && row.status === 'done' && !row.missing && ['', 'failed', undefined].includes(row.offsite_status)

@@ -842,6 +842,9 @@ func (h *Handler) CreateGateway(c *fiber.Ctx) error {
 		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "Another trunk has that name"})
 	}
 
+	if why := h.signInServer(&gateway); why != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": why})
+	}
 	if err := h.DB.Create(&gateway).Error; err != nil {
 		h.logError("GATEWAY", "CreateGateway: failed to create gateway", h.reqFields(c, map[string]interface{}{"error": err.Error(), "gateway_name": gateway.GatewayName}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create trunk"})
@@ -941,6 +944,9 @@ func (h *Handler) UpdateGateway(c *fiber.Ctx) error {
 
 	gateway.ID = uint(id)
 	gateway.ByTenant = false
+	if why := h.signInServer(&gateway); why != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": why})
+	}
 	if err := checkInboundFrom(&gateway); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -1072,6 +1078,7 @@ func (h *Handler) GetGatewayStatus(c *fiber.Ctx) error {
 			"problem":       problem,
 		}
 	}
+	h.statusElsewhere(c, gateways, statusMap)
 	return c.JSON(fiber.Map{"data": statusMap, "esl_connected": connected})
 }
 

@@ -409,7 +409,7 @@ func (s *Service) Prune() {
 		keep = 1
 	}
 	var done []models.Backup
-	s.DB.Where("status = ?", models.BackupDone).Order("created_at DESC, id DESC").Find(&done)
+	models.OnThisServer(s.DB).Where("status = ?", models.BackupDone).Order("created_at DESC, id DESC").Find(&done)
 	if len(done) <= keep {
 		return
 	}
@@ -431,7 +431,7 @@ func (s *Service) Prune() {
 		}
 	}
 	var failed []models.Backup
-	s.DB.Where("status = ? AND created_at < ?", models.BackupFailed, done[keep-1].CreatedAt).Find(&failed)
+	models.OnThisServer(s.DB).Where("status = ? AND created_at < ?", models.BackupFailed, done[keep-1].CreatedAt).Find(&failed)
 	for i := range failed {
 		s.DB.Delete(&failed[i])
 	}
@@ -441,9 +441,9 @@ func (s *Service) Prune() {
 // their partial files.
 func (s *Service) Recover() {
 	now := s.now()
-	s.DB.Model(&models.Backup{}).Where("status = ?", models.BackupRunning).
+	models.OnThisServer(s.DB).Model(&models.Backup{}).Where("status = ?", models.BackupRunning).
 		Updates(map[string]interface{}{"status": models.BackupFailed, "error": "didn't finish: the API restarted while it ran (or this database was restored from a backup taken while it ran)", "finished_at": now})
-	s.DB.Model(&models.Backup{}).Where("offsite_status = ?", "uploading").
+	models.OnThisServer(s.DB).Model(&models.Backup{}).Where("offsite_status = ?", "uploading").
 		Updates(map[string]interface{}{"offsite_status": "failed", "offsite_error": "the upload stopped: the API restarted while it ran"})
 	matches, _ := filepath.Glob(filepath.Join(s.Dir, ".callsign-*"))
 	for _, m := range matches {
@@ -483,7 +483,7 @@ func (s *Service) Due() bool {
 	}
 	start := time.Date(now.Year(), now.Month(), now.Day(), set.Hour, 0, 0, 0, now.Location())
 	var n int64
-	s.DB.Model(&models.Backup{}).Where("started_by = ? AND created_at >= ?", "schedule", start).Count(&n)
+	models.OnThisServer(s.DB).Model(&models.Backup{}).Where("started_by = ? AND created_at >= ?", "schedule", start).Count(&n)
 	if n > 0 {
 		return false
 	}

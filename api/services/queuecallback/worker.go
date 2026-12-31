@@ -79,7 +79,7 @@ func (w *Worker) Wait() { w.wg.Wait() }
 func (w *Worker) Tick() {
 	now := w.now()
 	var rows []models.QueueCallback
-	if err := w.DB.Where("status IN ?", open).Order("requested_at, id").Find(&rows).Error; err != nil {
+	if err := models.Here(w.DB, "tenant_id").Where("status IN ?", open).Order("requested_at, id").Find(&rows).Error; err != nil {
 		log.WithError(err).Warn("Queue callback: couldn't read the requests")
 		return
 	}

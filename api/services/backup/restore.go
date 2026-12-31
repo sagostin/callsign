@@ -32,6 +32,9 @@ import (
 type Restorer struct {
 	Roots []Root // where each folder in the archive goes, by name
 	Tmp   string // where the database dump is unpacked for the checks
+	// FilesOnly leaves the database as it is: for a server that shares one
+	// with others and has lost its files.
+	FilesOnly bool
 
 	// The database steps; by default pg_restore with the API's settings.
 	ListDump    func(ctx context.Context, dump string) error                                // the dump reads
@@ -465,7 +468,7 @@ func (rs *Restorer) Restore(ctx context.Context, rep *Report, force bool, progre
 	if !rep.OK() {
 		return 0, errors.New("the archive didn't pass its check")
 	}
-	if !force {
+	if !force && !rs.FilesOnly {
 		n, err := rs.OtherUsers(ctx)
 		if err != nil {
 			return 0, fmt.Errorf("couldn't see who's using the database: %w", err)
@@ -474,11 +477,17 @@ func (rs *Restorer) Restore(ctx context.Context, rep *Report, force bool, progre
 			return 0, fmt.Errorf("%w (%d other connections): stop the API first, or pass --force", ErrInUse, n)
 		}
 	}
-	progress("Restoring the database (one transaction: on an error nothing changes)…")
-	if err := rs.LoadDump(ctx, rep.dump); err != nil {
-		return 0, fmt.Errorf("the database wasn't restored: %w", err)
+	stopped := "writing files stopped: %w"
+	if rs.FilesOnly {
+		progress("Writing files…")
+	} else {
+		progress("Restoring the database (one transaction: on an error nothing changes)…")
+		if err := rs.LoadDump(ctx, rep.dump); err != nil {
+			return 0, fmt.Errorf("the database wasn't restored: %w", err)
+		}
+		progress("Database restored. Writing files…")
+		stopped = "the database is restored, but " + stopped
 	}
-	progress("Database restored. Writing files…")
 	sums := map[string]FileEntry{}
 	for _, f := range rep.man.Files {
 		sums[f.Path] = f
@@ -503,7 +512,7 @@ func (rs *Restorer) Restore(ctx context.Context, rep *Report, force bool, progre
 		return nil
 	})
 	if err != nil {
-		return written, fmt.Errorf("the database is restored, but writing files stopped: %w", err)
+		return written, fmt.Errorf(stopped, err)
 	}
 	return written, nil
 }

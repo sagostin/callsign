@@ -72,6 +72,13 @@ func (h *FSHandler) handleDirectoryUser(req *XMLCurlRequest) string {
 		return cached
 	}
 
+	// A phone that asks the wrong server is refused: nothing that rings it
+	// would know that it's here.
+	if models.DomainElsewhere(h.DB, req.Domain) {
+		log.WithFields(log.Fields{"user": req.User, "domain": req.Domain}).Debug("Refused: the tenant is on another server")
+		return ""
+	}
+
 	// Check if this is a device registration (starts with configurable prefix, default "d_")
 	if strings.HasPrefix(req.User, "d_") || strings.HasPrefix(req.User, "dev_") {
 		xml := h.handleDeviceRegistration(req)
@@ -840,7 +847,7 @@ func (h *FSHandler) handleDirectoryGateways(req *XMLCurlRequest) string {
 // so none is loaded twice.
 func (h *FSHandler) withTenantDomains(doc, have string) string {
 	var tenants []models.Tenant
-	h.DB.Select("domain").Where("enabled = ? AND domain <> ''", true).Order("domain").Find(&tenants)
+	models.Here(h.DB, "id").Select("domain").Where("enabled = ? AND domain <> ''", true).Order("domain").Find(&tenants)
 	var b strings.Builder
 	for _, t := range tenants {
 		if strings.EqualFold(t.Domain, have) {

@@ -5,6 +5,7 @@ import (
 
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/passon"
 
 	"github.com/gofiber/fiber/v2"
 )
@@ -25,6 +26,9 @@ func (h *Handler) GetWebRTCConfig(c *fiber.Ctx) error {
 		var t models.Tenant
 		if h.DB.Select("domain").First(&t, tid).Error == nil && t.Domain != "" {
 			sipDomain = t.Domain
+			if h.Config.SIPWssURL == "" && passon.Received(c) {
+				wssURL = "wss://" + t.Domain + "/sip" // the page is another server's
+			}
 		}
 	}
 

@@ -596,7 +596,29 @@ func (h *Handler) TellFirmwarePhones(c *fiber.Ctx) error {
 			ids = append(ids, p.ID)
 		}
 	}
+	elsewhere := 0
+	if h.Pass != nil && len(ids) > 0 { // each server tells its own tenants' phones
+		var here []uint
+		models.Here(h.DB, "tenant_id").Model(&models.Device{}).Where("id IN ?", ids).Pluck("id", &here)
+		ids = here
+		var told []*struct {
+			Phones int `json:"phones"`
+		}
+		h.Pass.Ask(c, fiber.MethodPost, c.OriginalURL(), func(string) any {
+			told = append(told, new(struct {
+				Phones int `json:"phones"`
+			}))
+			return told[len(told)-1]
+		})
+		for _, t := range told {
+			elsewhere += t.Phones
+		}
+	}
 	if len(ids) == 0 {
+		if elsewhere > 0 {
+			return c.Status(http.StatusAccepted).JSON(fiber.Map{"message": "Telling the phones", "phones": elsewhere,
+				"seconds": int(time.Duration(elsewhere-1) * firmwareSpacing / time.Second)})
+		}
 		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "No phones are waiting for this version"})
 	}
 	if _, busy := firmwareTelling.LoadOrStore(f.ID, true); busy {
@@ -607,8 +629,8 @@ func (h *Handler) TellFirmwarePhones(c *fiber.Ctx) error {
 		told := h.tellPhones(id, ids)
 		log.WithFields(log.Fields{"type": "FIRMWARE", "firmware_id": id, "phones": len(ids), "told": told}).Info("Told phones to fetch their firmware")
 	}(f.ID)
-	return c.Status(http.StatusAccepted).JSON(fiber.Map{"message": "Telling the phones", "phones": len(ids),
-		"seconds": int(time.Duration(len(ids)-1) * firmwareSpacing / time.Second)})
+	return c.Status(http.StatusAccepted).JSON(fiber.Map{"message": "Telling the phones", "phones": len(ids) + elsewhere,
+		"seconds": int(time.Duration(max(len(ids), elsewhere)-1) * firmwareSpacing / time.Second)})
 }
 
 // tellPhones resyncs the phones still due the version, spaced out.
