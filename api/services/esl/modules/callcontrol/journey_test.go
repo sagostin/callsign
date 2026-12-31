@@ -27,3 +27,20 @@ func TestGroupCallerName(t *testing.T) {
 		}
 	}
 }
+
+func TestAnsweredExtension(t *testing.T) {
+	const own = "{presence_id=1001@d,execute_on_answer_calls=limit hash x -1}${sofia_contact(web_1001_a@d)},[callsign_app=wake]loopback/socket:127.0.0.1:9001 async full/default/inline"
+	for _, c := range []struct{ dial, dialed, want string }{
+		{"user/1001@d", "1001", "1001"},
+		{"user/1001@d", "", "1001"},
+		{own, "", "1001"},
+		{own, "1002", "1001"}, // left over from an earlier bridge
+		{"[leg_timeout=5]user/1001@d,user/1002@d,user/1003@d", "1002", "1002"},
+		{"[leg_timeout=5]user/1001@d,user/1002@d,user/1001@d", "", ""},
+		{"sofia/gateway/c/+15125550100", "1001", ""},
+	} {
+		if got := answeredExtension(c.dial, c.dialed); got != c.want {
+			t.Errorf("%s, %q: %q, want %q", c.dial, c.dialed, got, c.want)
+		}
+	}
+}

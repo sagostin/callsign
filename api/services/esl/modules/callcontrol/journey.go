@@ -85,19 +85,57 @@ func splitLegs(dial string) []string {
 	return append(legs, dial[start:])
 }
 
+var (
+	dialedExtension = regexp.MustCompile(`(?:\buser/|\bpresence_id=)([^@,\]}]+)@`)
+	numberish       = regexp.MustCompile(`^\+?[0-9*#]+$`)
+)
+
+// answeredExtension is the extension that answered a bridge to dial, "" if
+// that isn't clear. dialed is who FreeSWITCH says it rang, which may be left
+// over from an earlier bridge of the call.
+func answeredExtension(dial, dialed string) string {
+	rung := map[string]bool{}
+	for _, m := range dialedExtension.FindAllStringSubmatch(dial, -1) {
+		rung[m[1]] = true
+	}
+	if rung[dialed] {
+		return dialed
+	}
+	if len(rung) == 1 {
+		for ext := range rung {
+			return ext
+		}
+	}
+	return ""
+}
+
+// answerer names who answered at the address who. A browser phone's address
+// is a random code, so the extension it was rung for says more.
+func (ctx *callContext) answerer(dial, dialed, who string) string {
+	name := ctx.who(who)
+	if who != "" && (name != who || numberish.MatchString(who)) {
+		return name
+	}
+	if ext := answeredExtension(dial, dialed); ext != "" {
+		return ctx.who(ext)
+	}
+	return name
+}
+
 // bridgeSteps logs how a ring attempt (a bridge) ended: who answered and
 // when, or why nobody did. A caller hanging up is left to the call
 // record's last step.
-func (ctx *callContext) bridgeSteps(ev *eventsocket.Event, result string, rangFor time.Duration) {
+func (ctx *callContext) bridgeSteps(dial string, ev *eventsocket.Event, result string, rangFor time.Duration) {
 	switch result {
 	case "SUCCESS":
-		who := ""
+		who, dialed := "", ""
 		at := time.Time{}
 		if ev != nil {
 			who = firstNonEmpty(ev.Get("Other-Leg-Destination-Number"), ev.Get("Other-Leg-Callee-Id-Number"), ev.Get("Variable_callee_id_number"))
+			dialed = ev.Get("Variable_dialed_user")
 			at = microsTime(firstNonEmpty(ev.Get("Other-Leg-Channel-Answered-Time"), ev.Get("Caller-Channel-Bridged-Time")))
 		}
-		s := models.NewCallStep(ctx.tenantID, ctx.uuid, models.StepAnswered, "Answered by "+ctx.who(who), "")
+		s := models.NewCallStep(ctx.tenantID, ctx.uuid, models.StepAnswered, "Answered by "+ctx.answerer(dial, dialed, who), "")
 		if !at.IsZero() {
 			s.At = at
 		}
