@@ -51,7 +51,7 @@ type Restorer struct {
 func NewRestorer(cfg *config.Config) *Restorer {
 	r := &Restorer{Roots: DefaultRoots(), Tmp: os.TempDir()}
 	pgEnv := append(os.Environ(), "PGPASSWORD="+cfg.DBPassword, "PGSSLMODE="+cfg.DBSSLMode)
-	conn := []string{"-h", cfg.DBHost, "-p", cfg.DBPort, "-U", cfg.DBUser}
+	conn := []string{"-h", cfg.DatabaseHost(), "-p", cfg.DBPort, "-U", cfg.DBUser}
 	run := func(ctx context.Context, name string, stdout io.Writer, args ...string) error {
 		cmd := exec.CommandContext(ctx, name, args...)
 		cmd.Env = pgEnv

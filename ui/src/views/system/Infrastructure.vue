@@ -12,6 +12,21 @@
   <p v-if="error" class="sv-error" role="alert">{{ error }}</p>
   <p v-if="loading" class="text-muted">Loading…</p>
 
+  <section v-if="shared" class="sv-panel" aria-labelledby="sv-database">
+    <div class="sv-head">
+      <h3 id="sv-database" class="sv-name">Database</h3>
+      <StatusBadge :status="shared.label" :type="shared.type" />
+    </div>
+    <p class="text-muted text-sm sv-about">{{ shared.about }}</p>
+    <p v-for="p in shared.problems" :key="p" class="sv-bad sv-about" role="alert">{{ p }}</p>
+    <dl v-if="shared.hosts.length" class="sv-facts">
+      <div v-for="h in shared.hosts" :key="h.host">
+        <dt>{{ h.host }}</dt>
+        <dd :class="{ 'sv-bad': h.bad }">{{ h.text }}</dd>
+      </div>
+    </dl>
+  </section>
+
   <section v-for="s in servers" :key="s.name" class="sv-panel" :aria-labelledby="`sv-${s.name}`">
     <div class="sv-head">
       <h3 :id="`sv-${s.name}`" class="sv-name">{{ s.name }}</h3>
@@ -92,6 +107,30 @@ const states = {
 const servers = ref([])
 const now = ref({}) // by server: its stats and what its FreeSWITCH says, or the problem
 const sharing = computed(() => servers.value.filter((s) => s.address).length > 1)
+const databases = ref(null)
+// The database all of them use, and the copy that can take its place.
+const shared = computed(() => {
+  const d = databases.value
+  if (!d || !sharing.value) return null
+  const problems = []
+  const hosts = d.hosts.map((h) => ({
+    host: h.host,
+    text: { main: 'In use', copy: d.copy ? database(d.copy) : 'Not following', outdated: 'Out of date, not used', other: 'Not a copy yet', lost: "Doesn't answer" }[h.state],
+    bad: h.state !== 'main' && h.state !== 'copy' || (h.state === 'copy' && !d.copy?.connected),
+  }))
+  if (d.copy?.broken) problems.push('The copy was away too long and can\'t catch up. Set it up again with ./standby.sh allow-database and join-database.')
+  else if (hosts.some((h) => h.text === 'Not a copy yet')) problems.push('Run ./standby.sh join-database on the server that gets the copy.')
+  else if (d.copy && !d.copy.connected) problems.push("The copy isn't following, so it gets older. Is its server up?")
+  // They would stay without a database when the copy takes over.
+  const unaware = d.copy ? servers.value.filter((s) => s.address && s.state === 'working' && !s.databases.includes(',')).map((s) => s.name) : []
+  if (unaware.length) problems.push(`${unaware.join(', ')} can't go over to the copy: set POSTGRES_HOST there to both addresses.`)
+  const outdated = d.hosts.filter((h) => h.state === 'outdated').map((h) => h.host)
+  if (outdated.length) problems.push(`Another took the place of ${outdated.join(', ')}. Make it a copy with ./standby.sh allow-database and join-database.`)
+  if (!d.copy) {
+    return { label: 'No copy', type: 'warning', hosts, problems, about: 'All servers use one database. When it is lost, none of them can work until it is back. Give it a copy on another server with ./standby.sh allow-database.' }
+  }
+  return { label: d.copy.connected ? 'Has a copy' : 'Copy missing', type: d.copy.connected && !problems.length ? 'success' : 'error', hosts, problems, about: 'All servers use one database. When it is lost, run ./standby.sh takeover-database on another server: the copy takes its place.' }
+})
 const targets = (from) => servers.value.filter((s) => s.address && s.state === 'working' && s.name !== from.name)
 const moving = ref('') // the server whose tenants are to be moved
 const moved = ref({}) // by server: what came of it
@@ -138,7 +177,8 @@ const about = (s) => ({
 async function load() {
   clearTimeout(timer)
   try {
-    const list = (await systemAPI.listServers()).data || []
+    const answer = await systemAPI.listServers()
+    const list = answer.data || []
     const answers = await Promise.all(list.filter((s) => s.state === 'working').map(async (s) => {
       const of = s.address ? s.name : undefined
       try {
@@ -150,6 +190,7 @@ async function load() {
     }))
     now.value = Object.fromEntries(answers)
     servers.value = list
+    databases.value = answer._meta?.database || null
     error.value = ''
   } catch (e) {
     error.value = "Couldn't load the servers: " + e.message

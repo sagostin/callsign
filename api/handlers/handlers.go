@@ -19,6 +19,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -905,6 +906,9 @@ func (h *Handler) Logout(c *fiber.Ctx) error {
 // its session hasn't (a laptop that slept keeps its sign-in).
 func (h *Handler) RefreshToken(c *fiber.Ctx) error {
 	token, _, err := h.Auth.Refresh(bearer(c))
+	if errors.Is(err, middleware.ErrNotNow) {
+		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "The database can't be reached. Try again in a moment"})
+	}
 	if err != nil {
 		return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Your sign-in has ended. Sign in again."})
 	}

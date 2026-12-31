@@ -1,6 +1,6 @@
 # More than one server
 
-**Status, 2026-12-31:** steps 1 to 3 of 5 are built: the base, the standby server ([how to use it](guides/STANDBY.md)), and tenants on several servers ([how to use it](guides/SHARED_LOAD.md)). Of step 4, moving a tenant is, and of step 5, servers that keep copies of each other's files.
+**Status, 2026-12-31:** steps 1 to 3 of 5 are built: the base, the standby server ([how to use it](guides/STANDBY.md)), and tenants on several servers ([how to use it](guides/SHARED_LOAD.md)). Of step 4, moving a tenant is, and of step 5, servers that keep copies of each other's files and a copy of the database they share.
 
 Two things people mean by "multi-server", as two setups. An install uses neither, either or both.
 
@@ -96,13 +96,22 @@ System → Servers lists them, by `SERVER_NAME` or the machine's name.
   When the old server is lost, the move starts at 2, and 3 follows when that server is back. Its files are on the server that keeps the copies, or are fetched from it. A tenant's server can't be changed any other way.
 - **Live system pages** (console, SIP status) show the server that was asked. They need a choice of server.
 
+## A copy of the shared database (step 5)
+
+- **The same replication as a standby's**, from the main PostgreSQL to the one on another server, set up by the same script.
+- **Every server has both addresses** in `POSTGRES_HOST` and finds the main one itself, so a takeover changes no setting. Each asks both every 3 seconds.
+- **The highest timeline wins.** An old main database that comes back also says it is the main one, so the timeline decides, as between a standby pair. Each server writes down the highest it has seen (`/var/lib/callsign/database.json`), and with only an older one in reach it waits. Before anything is written down, a database that never was a copy isn't taken for the main one unless it is listed first.
+- **Going over** closes all connections to the old one: one to a machine that vanished would otherwise hang for minutes. Nothing is restarted, so calls and open pages stay.
+- **The clock** changes with the machine, so the takeover sets the times by which servers know each other to be running.
+- **By an admin.** A server that still reaches only the old one can't know of the takeover. Without an admin it needs a third machine, as for a standby.
+
 ## Steps
 
 1. ✔ **The base** (2026-12-30): the lease, waiting servers, the Servers page.
 2. ✔ **Standby** (2026-12-31): `standby.sh`, the link, copying files, the takeover, the old server staying out, the state on the Servers page, and the guide. Tried with two full servers: the main one killed during a call (24 seconds until FreeSWITCH took calls; a wait that was 15 of them has gone since), a planned move back (4 seconds), a forced takeover, both starting at once, and an old server cut off and linked again. Not tried: two real machines, DNS and certificates moving, real phones and carriers, and a lot of data. Open: telling admins by email when the standby stops copying.
 3. ✔ **Tenants on servers** (2026-12-31): the home server, jobs and configuration by server, the admin site reaching each server. Tried with two full servers on one database: calls on both, a phone and a carrier call at the wrong one, a file and live sockets through the other one, and the leading server killed and started again (the other led after 20 seconds). Not tried: real machines and networks between them, DNS, real phones and carriers.
 4. **Calls between servers:** ✔ moving a tenant (2026-12-31), tried with two full servers: waiting for a call, cutting one off, cancelling, the new server restarted meanwhile, and the old one killed. To do: carrier calls passed on, trunks that sign in used from every server, choosing the server on live system pages.
-5. **Both together:** ✔ servers that keep copies of each other's files, so that a lost server's tenants have theirs at once (2026-12-31). To do: a standby for the shared database; and takeover without an admin, with a third machine.
+5. **Both together:** ✔ servers that keep copies of each other's files, so that a lost server's tenants have theirs at once (2026-12-31). ✔ A copy of the shared database (2026-12-31), tried with two full servers: its machine cut off the network, the old one back, both ways round, and a planned change during a call. The servers were back 3 to 9 seconds after the takeover. Not tried: real machines, and a lot of data. To do: takeover without an admin, with a third machine.
 
 ## Still to check
 

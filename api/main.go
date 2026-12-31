@@ -2,6 +2,7 @@ package main
 
 import (
 	"callsign/config"
+	"callsign/database"
 	"callsign/handlers"
 	"callsign/handlers/freeswitch"
 	"callsign/models"
@@ -83,6 +84,12 @@ func main() {
 		os.Exit(restoreMain(cfg, os.Args[2:], os.Stdin, os.Stdout))
 	}
 
+	// callsign-api takeover-database: make the copy of the database that several
+	// servers share the main one.
+	if len(os.Args) > 1 && os.Args[1] == "takeover-database" {
+		os.Exit(takeoverDatabaseMain(cfg, os.Args[2:], os.Stdin, os.Stdout))
+	}
+
 	// callsign-api takeover: make this standby the working server.
 	if len(os.Args) > 1 && os.Args[1] == "takeover" {
 		os.Exit(takeoverMain(cfg, os.Args[2:], os.Stdin, os.Stdout))
@@ -119,6 +126,21 @@ func main() {
 
 	// Initialize database connection
 	db, err := models.InitDB(cfg)
+	for said := ""; err != nil && cfg.Databases != nil; {
+		// One of several: an admin makes the copy the main one.
+		if err.Error() != said {
+			said = err.Error()
+			log.Errorf("Waiting for the database: %v", err)
+		}
+		time.Sleep(database.Every)
+		if err = cfg.Databases.Look(context.Background()); err == nil {
+			db, err = models.InitDB(cfg)
+		}
+	}
+	if cfg.Databases != nil {
+		log.Infof("The database is on %s", cfg.Databases.Current())
+		go cfg.Databases.Watch(context.Background())
+	}
 	if err != nil {
 		logManager.Error("STARTUP", "Failed to connect to database: "+err.Error(), nil)
 		log.Fatalf("Failed to connect to database: %v", err)
@@ -127,6 +149,7 @@ func main() {
 	// One server at a time works against a database. This waits, before anything
 	// is changed, until it is this one.
 	member := servers.New(db, servers.Name(cfg.ServerName))
+	member.Databases = strings.Join(database.Split(cfg.DBHost), ",")
 	if cfg.PeerAddress != "" {
 		if err := pairUp(member, cfg); err != nil {
 			log.Fatalf("The other server can't be reached or answered: %v", err)

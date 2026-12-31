@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"callsign/config"
+	"callsign/models"
 	"callsign/services/backup"
 
 	"filippo.io/age"
@@ -47,6 +48,10 @@ func restoreMain(cfg *config.Config, args []string, in io.Reader, out io.Writer)
 			fs.Usage()
 		}
 		return 2
+	}
+	if err := models.FindDatabase(cfg); err != nil && !*files {
+		fmt.Fprintln(out, err)
+		return 1
 	}
 	rs := backup.NewRestorer(cfg)
 	rs.FilesOnly = *files

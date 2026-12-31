@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,10 @@ const sessionCheck = 30 * time.Second
 
 // ErrSessionEnded: the token's session was ended, or ran out.
 var ErrSessionEnded = errors.New("this sign-in has ended; sign in again")
+
+// ErrNotNow: the database can't be asked, so nobody knows whether the session
+// is alive. It isn't ended: whoever asks should try again.
+var ErrNotNow = errors.New("sign-ins can't be checked at the moment")
 
 // ErrSetupOnly: the session can only set up two-step sign-in.
 var ErrSetupOnly = errors.New("set up two-step sign-in first")
@@ -131,6 +136,9 @@ func (a *AuthMiddleware) sessionLive(claims *Claims) error {
 		return nil
 	}
 	s, err := a.loadSession(claims.SessionID)
+	if errors.Is(err, ErrNotNow) {
+		return err
+	}
 	if err != nil || !owns(s, claims) || !s.Live(now) {
 		a.sessions.put(claims.SessionID, false, now)
 		return ErrSessionEnded
@@ -143,6 +151,9 @@ func (a *AuthMiddleware) sessionLive(claims *Claims) error {
 func (a *AuthMiddleware) loadSession(key string) (*models.AuthSession, error) {
 	var s models.AuthSession
 	if err := a.DB.Where("key = ?", key).First(&s).Error; err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, fmt.Errorf("%w: %v", ErrNotNow, err)
+		}
 		return nil, err
 	}
 	return &s, nil
@@ -181,6 +192,9 @@ func (a *AuthMiddleware) Refresh(tokenString string) (string, *Claims, error) {
 	}
 	now := a.now()
 	s, err := a.loadSession(claims.SessionID)
+	if errors.Is(err, ErrNotNow) {
+		return "", nil, err
+	}
 	if err != nil || !owns(s, claims) || !s.Live(now) {
 		return "", nil, ErrSessionEnded
 	}
@@ -188,14 +202,22 @@ func (a *AuthMiddleware) Refresh(tokenString string) (string, *Claims, error) {
 	var ext *models.Extension
 	if s.UserID != nil {
 		var u models.User
-		if a.DB.First(&u, *s.UserID).Error != nil || !u.Enabled {
+		err := a.DB.First(&u, *s.UserID).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", nil, fmt.Errorf("%w: %v", ErrNotNow, err)
+		}
+		if err != nil || !u.Enabled {
 			models.RevokeSessions(a.DB, keyIs(s.Key), models.RevokedAccountOff)
 			return "", nil, ErrSessionEnded
 		}
 		user = &u
 	} else {
 		var e models.Extension
-		if a.DB.Where("id = ? AND enabled = true", *s.ExtensionID).First(&e).Error != nil ||
+		err := a.DB.Where("id = ? AND enabled = true", *s.ExtensionID).First(&e).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", nil, fmt.Errorf("%w: %v", ErrNotNow, err)
+		}
+		if err != nil ||
 			!models.EffectivePermissionsOf(a.DB, &e).Portal {
 			models.RevokeSessions(a.DB, keyIs(s.Key), models.RevokedAccountOff)
 			return "", nil, ErrSessionEnded

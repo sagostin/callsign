@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -268,5 +269,31 @@ func TestSignInLimiter(t *testing.T) {
 	}
 	if !strings.Contains(WaitMessage(90*time.Second), "2 minutes") || !strings.Contains(WaitMessage(10*time.Second), "11 seconds") {
 		t.Fatal(WaitMessage(90 * time.Second))
+	}
+}
+
+// A database that can't be asked doesn't end sign-ins, nor is that remembered.
+func TestDatabaseAwayKeepsSessions(t *testing.T) {
+	a, db, _ := newAuth(t)
+	u := user(t, db, models.RoleTenantAdmin)
+	_, tok, err := a.StartSession(nil, u, nil, models.SessionPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("ALTER TABLE auth_sessions RENAME TO away").Error; err != nil {
+		t.Fatal(err)
+	}
+	a.sessions = newSessionCache()
+	if _, err := a.VerifyToken(tok); !errors.Is(err, ErrNotNow) {
+		t.Fatalf("verify: %v", err)
+	}
+	if _, _, err := a.Refresh(tok); !errors.Is(err, ErrNotNow) {
+		t.Fatalf("refresh: %v", err)
+	}
+	if err := db.Exec("ALTER TABLE away RENAME TO auth_sessions").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.VerifyToken(tok); err != nil {
+		t.Fatalf("back again: %v", err)
 	}
 }

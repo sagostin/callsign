@@ -8,8 +8,8 @@ It is off until you set `SERVER_ADDRESS`.
 
 ## What you need
 
-- Servers with Docker and FreeSWITCH installed the same way, and the same CallSign version.
-- One PostgreSQL that all of them reach. It can be the first server's, but then nothing works while that server is down; a machine of its own is better.
+- Servers with Docker and FreeSWITCH installed the same way, the same CallSign version, and for a copy of the database the same kind of processor.
+- One PostgreSQL that all of them reach. It can be the first server's. Nothing works while it is down, so give it [a copy](#a-copy-of-the-database) on another server.
 - Disk space for each other's files: every server holds its own tenants' and, as copies, those of the server before it.
 - A private network or VPN between them, with these open to **the other servers only**:
 
@@ -74,6 +74,57 @@ Each server keeps copies of another one's tenant files: voicemail, recordings, f
 - `KEEP_COPIES=false` in a server's `.env` keeps it from holding any. The next one does instead.
 
 They aren't backups: a file deleted by mistake is gone from them within a minute.
+
+## A copy of the database
+
+All servers use one database. A copy on another of them is brought up to date all the time, and can take its place.
+
+1. **On the server with the database**, with the other's address and then its own:
+
+   ```bash
+   ./standby.sh allow-database 10.0.0.12 10.0.0.11
+   ```
+
+   The API starts again: calls in progress go on, but for some seconds new ones can't start.
+2. Let all the servers reach port 5432 on both, and nobody else.
+3. **On the server for the copy**, with the `callsign-database.tar` the first one made, copied there in a safe way (`scp`):
+
+   ```bash
+   ./standby.sh join-database callsign-database.tar
+   ```
+
+   The PostgreSQL that came with that server becomes the copy. What was in it is kept in a Docker volume named `callsign_database_before_…`. Delete the file on both servers.
+4. **On every other server**, put both addresses in `.env`, then run `docker compose up -d api`:
+
+   ```
+   POSTGRES_HOST=10.0.0.11,10.0.0.12
+   ```
+
+**System → Servers** shows whether the copy is up to date, and names a server that doesn't have both addresses. It isn't a backup: what is deleted is deleted there too.
+
+The database now takes encrypted connections, so you can also set `POSTGRES_SSLMODE=require` on every server.
+
+This is for a database that runs beside a CallSign server, from its `docker-compose.yml`. For one elsewhere, set up PostgreSQL's streaming replication yourself and list both addresses. `takeover-database` works with it if `POSTGRES_USER` may promote.
+
+### When the database is lost
+
+Nobody can sign in or start a call, but calls in progress go on. **On any server that still runs:**
+
+```bash
+./standby.sh takeover-database
+```
+
+It says how old the copy is, and asks first. All servers go over to it by themselves, within about 10 seconds. What was saved in the last moments before the loss can be missing, usually less than a second's worth. If the machine is gone with its tenants, [move those](#when-a-server-is-lost) next.
+
+**The old database** isn't used when it comes back: each server remembers which was the latest, and waits rather than use an older one. Make it the copy, the same way as above: `allow-database` on the server that has the database now, `join-database` on the old one.
+
+**To change on purpose,** stop the main one first with `docker compose stop postgres` there, then take over. Nothing is lost.
+
+If the main one still runs and can't be stopped, `--force` takes over anyway. Servers that reach only the old one go on using it, and what they save is lost, so stop their APIs.
+
+If the latest database is gone for good and only an older one is left, the API's log says it is out of date. To use it anyway, delete `/var/lib/callsign/database.json` in the API container of every server and start them again.
+
+To stop having a copy, run `./standby.sh remove-database` where the main one is.
 
 ## Trunks
 
