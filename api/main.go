@@ -33,6 +33,7 @@ import (
 	"callsign/services/logging"
 	"callsign/services/logstream"
 	"callsign/services/messaging"
+	"callsign/services/moving"
 	"callsign/services/numberlists"
 	"callsign/services/oncall"
 	"callsign/services/parking"
@@ -647,6 +648,11 @@ func main() {
 	transcription.NewWorker(db, cfg.PublicURL).Start(eventsCtx)
 
 	if cfg.ServerAddress != "" {
+		here := r.Handler.TenantsHere()
+		member.SetTenants(here)
+		r.Handler.Moves = &moving.Mover{DB: db, Me: member.Name(), Reach: moving.Reaching(member.LinkTo, here, backup.FreeBytes),
+			Arrived: r.Handler.TenantArrived, Files: r.Handler.TenantFilesCame}
+		r.Handler.Moves.Run(eventsCtx)
 		go member.Follow(eventsCtx, r.Handler.Refresh, r.Handler.CopyShared)
 	}
 

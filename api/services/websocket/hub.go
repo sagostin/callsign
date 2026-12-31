@@ -181,6 +181,18 @@ func (h *Hub) BroadcastToTenant(tenantID uint, eventType EventType, action strin
 	})
 }
 
+// DropTenant closes the connections of a tenant's pages, which connect again:
+// to its new server, once it has moved there.
+func (h *Hub) DropTenant(tenantID uint) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, client := range h.tenants[tenantID] {
+		if client.Conn != nil {
+			client.Conn.Close()
+		}
+	}
+}
+
 // NotifyPresenceChange notifies about BLF/presence updates
 func (h *Hub) NotifyPresenceChange(tenantID uint, extension, state string) {
 	h.BroadcastToTenant(tenantID, EventPresence, "update", map[string]interface{}{

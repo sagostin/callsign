@@ -975,6 +975,12 @@ export const systemAPI = {
     getTenantRouting: (id) => api.get(`/system/tenants/${id}/routing`),
     setTenantRouting: (id, data) => api.put(`/system/tenants/${id}/routing`, data),
     deleteTenant: (id) => api.delete(`/system/tenants/${id}`, { timeout: 600000 }),
+    // To another server, when several share the load
+    getTenantMove: (id) => api.get(`/system/tenants/${id}/move`),
+    previewTenantMove: (id) => api.get(`/system/tenants/${id}/move/preview`, { timeout: 120000 }),
+    moveTenant: (id, server, how) => api.post(`/system/tenants/${id}/move`, how, { params: { server } }),
+    cancelTenantMove: (id) => api.delete(`/system/tenants/${id}/move`),
+    moveServersTenants: (from, server, how) => api.post(`/system/servers/${encodeURIComponent(from)}/move-tenants`, how, { params: { server } }),
     previewTenantDeletion: (id) => api.get(`/system/tenants/${id}/deletion-preview`, { timeout: 120000 }),
 
     // System Numbers (centralized pool)

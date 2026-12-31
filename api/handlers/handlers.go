@@ -12,6 +12,7 @@ import (
 	"callsign/services/livemedia"
 	"callsign/services/logging"
 	"callsign/services/messaging"
+	"callsign/services/moving"
 	"callsign/services/websocket"
 	"callsign/services/xmlcache"
 	"crypto/rand"
@@ -53,6 +54,7 @@ type Handler struct {
 	Sentry              *security.Sentry // nil when the IP sentry is disabled
 	Trunks              *trunks.Directory
 	Backups             *backup.Service
+	Moves               *moving.Mover      // nil on a server that works alone
 	LiveMedia           *livemedia.Manager // nil until main sets it
 	Push                *push.Service
 	Wake                Decliner       // nil until main sets it

@@ -20,8 +20,29 @@
     </div>
     <p class="text-muted text-sm sv-about">{{ about(s) }}</p>
     <p v-if="s.state !== 'working' && s.state !== 'waiting' && s.address && s.tenants" class="sv-bad sv-about" role="alert">
-      {{ s.tenants === 1 ? 'The tenant' : `The ${s.tenants.toLocaleString()} tenants` }} on it can't call until it's back.
+      {{ s.tenants === 1 ? 'The tenant' : `The ${s.tenants.toLocaleString()} tenants` }} on it can't call until it's back, or until you move them.
     </p>
+    <template v-if="sharing && s.address && s.tenants && targets(s).length">
+      <button v-if="moving !== s.name" class="btn btn-secondary btn-sm sv-move" @click="askMove(s)">Move its tenants…</button>
+      <form v-else class="cs-form sv-moving" @submit.prevent="moveAll(s)">
+        <label class="sv-to">
+          <span class="form-label">Move {{ s.tenants === 1 ? 'its tenant' : `all ${s.tenants.toLocaleString()} tenants` }} to</span>
+          <select v-model="to" class="input-field">
+            <option v-for="o in targets(s)" :key="o.name" :value="o.name">{{ o.name }}</option>
+          </select>
+        </label>
+        <p class="text-sm sv-about">
+          <template v-if="s.state === 'working'">Their files are copied first, and each moves as soon as none of its people is on a call.</template>
+          <template v-else>They work there at once. Voicemail, recordings, greetings and music that are only on {{ s.name }} follow when it's back.</template>
+          Then point their domains at {{ to }} in DNS. For one tenant, use Server on its page.
+        </p>
+        <div class="sv-buttons">
+          <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="moving = ''">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm" :disabled="busy">{{ busy ? 'Starting…' : 'Move them' }}</button>
+        </div>
+      </form>
+    </template>
+    <p v-if="moved[s.name]" class="sv-about" role="status">{{ moved[s.name] }}</p>
     <p v-if="s.note" class="sv-bad sv-about" role="alert">{{ s.note }}</p>
 
     <template v-else-if="s.standby">
@@ -69,6 +90,11 @@ const states = {
 const servers = ref([])
 const now = ref({}) // by server: its stats and what its FreeSWITCH says, or the problem
 const sharing = computed(() => servers.value.filter((s) => s.address).length > 1)
+const targets = (from) => servers.value.filter((s) => s.address && s.state === 'working' && s.name !== from.name)
+const moving = ref('') // the server whose tenants are to be moved
+const moved = ref({}) // by server: what came of it
+const to = ref('')
+const busy = ref(false)
 const loading = ref(true)
 const error = ref('')
 let timer = null
@@ -112,8 +138,29 @@ async function load() {
   if (!gone) timer = setTimeout(load, 10000)
 }
 
+function askMove(s) {
+  moving.value = s.name
+  to.value = targets(s)[0].name
+}
+
+async function moveAll(s) {
+  const lost = s.state !== 'working'
+  if (lost && !(await askFirst(`Move the tenants of "${s.name}" without their files? Do this only if it's really down. If it still runs, but can't reach the database, phones there go on until it's stopped.`, 'Move them'))) return
+  busy.value = true
+  try {
+    const { started, problems } = (await systemAPI.moveServersTenants(s.name, to.value, { when_idle: !lost, even_lost: lost })).data
+    moved.value = { ...moved.value, [s.name]: [`${started.toLocaleString()} on the way to ${to.value}.`, ...problems].join(' ') }
+    moving.value = ''
+    await load()
+  } catch (e) {
+    error.value = `The tenants of "${s.name}" couldn't be moved: ` + e.message
+  } finally {
+    busy.value = false
+  }
+}
+
 async function forget(s) {
-  if (!(await askFirst(`Remove "${s.name}" from the list? It comes back if it starts again.`, 'Remove'))) return
+  if (!(await askFirst(`Remove "${s.name}" from the list? It comes back if it starts again. Files of tenants that moved off it, and weren't copied yet, are given up.`, 'Remove'))) return
   try {
     await systemAPI.forgetServer(s.name)
     await load()
@@ -135,6 +182,10 @@ onUnmounted(() => { gone = true; clearTimeout(timer) })
 .sv-name { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
 .sv-remove { margin-left: auto; }
 .sv-about { margin: 6px 0 0; }
+.sv-move { margin-top: 10px; }
+.sv-moving { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; max-width: 520px; }
+.sv-to { display: flex; flex-direction: column; gap: 4px; }
+.sv-buttons { display: flex; gap: 10px; }
 .sv-error, .sv-bad { color: var(--color-danger, #b42318); }
 .sv-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px 20px; margin: 16px 0 0; }
 .sv-wide { grid-column: span 2; }

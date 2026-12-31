@@ -32,6 +32,8 @@ type Root struct {
 	Name string
 	Path string
 	Skip func(rel string) bool
+	// Under, when it isn't nil, are the only folders and files in it that count.
+	Under []string
 }
 
 // entry is one file in a listing. The last line is only End.
@@ -55,7 +57,20 @@ func (l *Link) root(name string) *Root {
 
 // walk calls each for every file in the folder.
 func (r *Root) walk(each func(entry) error) error {
-	return fs.WalkDir(os.DirFS(r.Path), ".", func(p string, d fs.DirEntry, err error) error {
+	from := r.Under
+	if from == nil {
+		from = []string{"."}
+	}
+	for _, start := range from {
+		if err := r.walkIn(start, each); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Root) walkIn(start string, each func(entry) error) error {
+	return fs.WalkDir(os.DirFS(r.Path), start, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if p != "." && errors.Is(err, fs.ErrNotExist) {
 				return nil // gone meanwhile
@@ -69,12 +84,19 @@ func (r *Root) walk(each func(entry) error) error {
 		if err != nil {
 			return nil
 		}
-		return each(entry{Path: p, Size: info.Size(), Changed: info.ModTime().UnixNano(), Mode: uint32(info.Mode().Perm())})
+		return each(entryOf(p, info))
 	})
 }
 
+func entryOf(p string, info fs.FileInfo) entry {
+	return entry{Path: p, Size: info.Size(), Changed: info.ModTime().UnixNano(), Mode: uint32(info.Mode().Perm())}
+}
+
 func (l *Link) list(w http.ResponseWriter, r *http.Request) {
-	root := l.root(r.URL.Query().Get("root"))
+	sendList(w, r, l.root(r.URL.Query().Get("root")))
+}
+
+func sendList(w http.ResponseWriter, r *http.Request, root *Root) {
 	if root == nil {
 		http.NotFound(w, r)
 		return
@@ -89,7 +111,7 @@ func (l *Link) list(w http.ResponseWriter, r *http.Request) {
 		}
 		last.Missing = true
 	} else if err := root.walk(func(e entry) error { return enc.Encode(e) }); err != nil {
-		log.Warnf("Listing %s for the standby: %v", root.Name, err)
+		log.Warnf("Listing %s for another server: %v", root.Name, err)
 		return // without End, so it isn't taken for the whole list
 	}
 	_ = enc.Encode(last)
@@ -97,7 +119,10 @@ func (l *Link) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (l *Link) send(w http.ResponseWriter, r *http.Request) {
-	root := l.root(r.URL.Query().Get("root"))
+	sendFile(w, r, l.root(r.URL.Query().Get("root")))
+}
+
+func sendFile(w http.ResponseWriter, r *http.Request, root *Root) {
 	if root == nil {
 		http.NotFound(w, r)
 		return
@@ -109,6 +134,10 @@ func (l *Link) send(w http.ResponseWriter, r *http.Request) {
 	}
 	defer dir.Close()
 	f, err := dir.Open(r.URL.Query().Get("path"))
+	if errors.Is(err, fs.ErrPermission) { // there, so not to be taken for deleted
+		http.Error(w, "a file can't be read", http.StatusInternalServerError)
+		return
+	}
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -142,27 +171,9 @@ func (l *Link) Copy(ctx context.Context) (copied int, err error) {
 }
 
 func (l *Link) copyRoot(ctx context.Context, root *Root) (int, error) {
-	resp, err := l.get(ctx, "/files", url.Values{"root": {root.Name}})
-	if err != nil {
+	theirs, missing, err := l.listing(ctx, "/files", url.Values{"root": {root.Name}})
+	if err != nil || missing { // nothing to copy, and nothing says it was deleted
 		return 0, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("it answered %s", resp.Status)
-	}
-	theirs := map[string]entry{}
-	var last entry
-	for dec := json.NewDecoder(resp.Body); !last.End; {
-		last = entry{}
-		if err := dec.Decode(&last); err != nil {
-			return 0, fmt.Errorf("the list was cut short: %w", err)
-		}
-		if !last.End {
-			theirs[last.Path] = last
-		}
-	}
-	if last.Missing {
-		return 0, nil // nothing to copy, and nothing says it was deleted
 	}
 	if err := os.MkdirAll(root.Path, 0o755); err != nil {
 		return 0, err
@@ -185,7 +196,7 @@ func (l *Link) copyRoot(ctx context.Context, root *Root) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	kept := len(theirs) == 0 && last.End && len(gone) > many && l.empty(gone, root)
+	kept := len(theirs) == 0 && len(gone) > many && l.empty(gone, root)
 	if !kept {
 		for _, p := range gone {
 			if err := dir.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -194,15 +205,53 @@ func (l *Link) copyRoot(ctx context.Context, root *Root) (int, error) {
 		}
 	}
 
+	copied, err := l.fetchAll(ctx, "/file", url.Values{}, root, dir, theirs)
+	if err == nil && kept {
+		err = fmt.Errorf("the working server has no files here any more, so this server's %d were kept", len(gone))
+	}
+	return copied, err
+}
+
+// listing is the other server's files in a folder. missing means the folder
+// isn't there.
+func (l *Link) listing(ctx context.Context, path string, q url.Values) (all map[string]entry, missing bool, err error) {
+	resp, err := l.get(ctx, path, q)
+	if err != nil {
+		return nil, false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusServiceUnavailable {
+		return nil, false, errors.New("the other server is starting")
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, false, fmt.Errorf("it answered %s", resp.Status)
+	}
+	return readList(resp.Body)
+}
+
+func readList(from io.Reader) (all map[string]entry, missing bool, err error) {
+	all = map[string]entry{}
+	for dec := json.NewDecoder(from); ; {
+		var e entry
+		if err := dec.Decode(&e); err != nil {
+			return nil, false, fmt.Errorf("the list was cut short: %w", err)
+		}
+		if e.End {
+			return all, e.Missing, nil
+		}
+		all[e.Path] = e
+	}
+}
+
+// fetchAll copies files, a few at a time. One that is gone by then is left out.
+func (l *Link) fetchAll(ctx context.Context, at string, q url.Values, root *Root, dir *os.Root, files map[string]entry) (copied int, first error) {
 	todo := make(chan entry)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	var first error
-	copied := 0
 	for range workers {
 		wg.Go(func() {
 			for e := range todo {
-				err := l.fetch(ctx, root, dir, e)
+				err := l.fetchFrom(ctx, at, q, root, dir, e)
 				mu.Lock()
 				if err == nil {
 					copied++
@@ -213,7 +262,7 @@ func (l *Link) copyRoot(ctx context.Context, root *Root) (int, error) {
 			}
 		})
 	}
-	for _, e := range theirs {
+	for _, e := range files {
 		if ctx.Err() != nil {
 			break
 		}
@@ -221,8 +270,8 @@ func (l *Link) copyRoot(ctx context.Context, root *Root) (int, error) {
 	}
 	close(todo)
 	wg.Wait()
-	if first == nil && kept {
-		first = fmt.Errorf("the working server has no files here any more, so this server's %d were kept", len(gone))
+	if first == nil {
+		first = ctx.Err()
 	}
 	return copied, first
 }
@@ -236,7 +285,15 @@ func (l *Link) empty(gone []string, root *Root) bool {
 
 // fetch copies one file. It appears under its name once it is complete.
 func (l *Link) fetch(ctx context.Context, root *Root, dir *os.Root, e entry) error {
-	resp, err := l.get(ctx, "/file", url.Values{"root": {root.Name}, "path": {e.Path}})
+	return l.fetchFrom(ctx, "/file", url.Values{}, root, dir, e)
+}
+
+func (l *Link) fetchFrom(ctx context.Context, at string, more url.Values, root *Root, dir *os.Root, e entry) error {
+	q := url.Values{"root": {root.Name}, "path": {e.Path}}
+	for k, v := range more {
+		q[k] = v
+	}
+	resp, err := l.get(ctx, at, q)
 	if err != nil {
 		return err
 	}

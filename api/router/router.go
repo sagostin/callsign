@@ -1071,6 +1071,11 @@ func (r *Router) Init() {
 	tenants.Put("/:id/modules/:key", ofTenant, r.Handler.SetTenantModuleByID)
 	tenants.Delete("/:id", ofTenant, r.Handler.DeleteTenant)
 	tenants.Get("/:id/deletion-preview", ofTenant, r.Handler.PreviewTenantDeletion)
+	// To another server, which does it
+	tenants.Get("/:id/move", r.Handler.GetTenantMove)
+	tenants.Get("/:id/move/preview", ofTenant, r.Handler.PreviewTenantMove)
+	tenants.Post("/:id/move", r.chosen, r.Handler.MoveTenant)
+	tenants.Delete("/:id/move", r.Handler.CancelTenantMove)
 
 	// System Numbers (centralized pool)
 	sysNumbers := system.Group("/numbers")
@@ -1254,6 +1259,7 @@ func (r *Router) Init() {
 	system.Get("/stats", r.Handler.GetSystemStats)
 	system.Get("/servers", r.Handler.ListServers)
 	system.Delete("/servers/:name", r.Handler.ForgetServer)
+	system.Post("/servers/:name/move-tenants", r.chosen, r.Handler.MoveServersTenants)
 
 	// Security - Banned IPs
 	security := system.Group("/security")

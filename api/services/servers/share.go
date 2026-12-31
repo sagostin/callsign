@@ -342,6 +342,18 @@ func (m *Member) Do(address string, req *http.Request) (*http.Response, error) {
 	return m.shared.link.At(address).Do(req)
 }
 
+// LinkTo is the link to another server that runs, for its tenants' files.
+func (m *Member) LinkTo(name string) (*peer.Link, bool) {
+	address, ok := m.Address(name)
+	if !ok {
+		return nil, false
+	}
+	return m.shared.link.At(address), true
+}
+
+// SetTenants gives the other servers what answers for this one's tenants.
+func (m *Member) SetTenants(t peer.Tenants) { m.shared.link.SetTenants(t) }
+
 // Dial opens a connection to another server's API, for a socket.
 func (m *Member) Dial(ctx context.Context, address string) (net.Conn, error) {
 	return m.shared.link.At(address).Dial(ctx)

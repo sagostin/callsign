@@ -396,6 +396,10 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | GET | `/api/system/stats` | System statistics |
 | GET | `/api/system/servers` | The servers that use this database: `state` is `working`, `waiting`, `stopped` or `lost`. With several that [share the load](guides/SHARED_LOAD.md): `address`, `tenants` on it, and whether it `leads`. Any `/api/system` request takes `?server=NAME` to ask that server, and `POST /api/system/tenants` and `/setup` to create the tenant there. A tenant's requests go to its server by themselves, or answer 503 while it isn't running. The WebSocket `/api/ws/notifications` takes `?tenant=ID` for that |
 | DELETE | `/api/system/servers/:name` | Take a server that no longer runs off the list |
+| POST | `/api/system/servers/:name/move-tenants?server=NAME` | Move all of a server's tenants to another one. Body as for one tenant. Answers how many moves `started`, and `problems` |
+| POST | `/api/system/tenants/:id/move?server=NAME` | Move a tenant to that server. `when_idle` waits until nobody is on a call; without it calls are cut off. `even_lost` moves one whose server isn't running: its files follow when that is back |
+| GET | `/api/system/tenants/:id/move` | Its last move, or null: `status` is `copying`, `waiting`, `finishing` (it works on the new server, files still follow), `done`, `failed` or `cancelled`. `/move/preview` counts its calls and files and names the trunks that only its server can use |
+| DELETE | `/api/system/tenants/:id/move` | Cancel a move that is `copying` or `waiting` |
 | GET | `/api/system/logs` | The latest log lines, oldest first: `?source=freeswitch\|api`, `?level=` (that level and worse), `?search=`, `?limit=` (500, at most 5000) |
 | GET | `/api/system/xml/debug` | XML debug output |
 | GET | `/api/system/config/files` | Config file browser |
