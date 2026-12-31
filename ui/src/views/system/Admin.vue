@@ -14,6 +14,8 @@
       </div>
     </div>
 
+    <p v-if="missing.length" class="missing" role="alert">Without {{ missing.join(', ') }}, which can't be asked: its calls and signed-in phones aren't counted here.</p>
+
     <!-- Stats Grid -->
     <div class="stats-grid">
       <StatCard 
@@ -200,6 +202,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import StatCard from '../../components/features/StatCard.vue'
 import { systemAPI } from '../../services/api'
+import { useServers } from '@/composables/useServers'
 import { 
   Monitor as MonitorIcon, 
   Smartphone as SmartphoneIcon, 
@@ -232,14 +235,29 @@ const formattedUsers = computed(() => {
   return stats.value.users.toLocaleString()
 })
 
+const { servers, here, loadServers } = useServers()
+const missing = ref([]) // servers that didn't answer
+
 const loading = ref(true)
 const error = ref(null)
 let refreshInterval = null
 
 async function loadStats() {
   try {
+    await loadServers()
     const response = await systemAPI.getStats()
-    stats.value = { ...stats.value, ...response.data }
+    const all = { ...stats.value, ...response.data }
+    // What is live is counted by each server.
+    const others = servers.value.filter((s) => s.name !== here.value)
+    const theirs = await Promise.all(others.map((s) => systemAPI.getStats(s.name).then((r) => r.data, () => null)))
+    missing.value = others.filter((_, i) => !theirs[i]).map((s) => s.name)
+    for (const one of theirs) {
+      if (!one) continue
+      all.active_channels += one.active_channels || 0
+      all.registrations += one.registrations || 0
+      for (const kind of Object.keys(all.devices)) all.devices[kind].online += one.devices?.[kind]?.online || 0
+    }
+    stats.value = all
     error.value = null
   } catch (e) {
     error.value = e.message
@@ -261,6 +279,7 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.missing { margin: 0 0 var(--spacing-4); color: var(--color-danger, #b42318); font-size: var(--text-sm); }
 /* Status Indicator */
 .status-indicator {
   display: flex;

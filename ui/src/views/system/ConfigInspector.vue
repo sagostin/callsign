@@ -3,6 +3,7 @@
     <div class="view-header">
       <h2>Config Inspector</h2>
       <p class="text-muted">Debug and inspect generated FreeSWITCH XML configuration.</p>
+      <ServerPicker v-model="server" :servers="servers" />
     </div>
 
     <!-- Tab Navigation -->
@@ -27,7 +28,7 @@
 
     <!-- Debug Tab -->
     <div v-if="activeTab === 'debug'" class="tab-content">
-      <ConfigDebugger />
+      <ConfigDebugger :key="server" :server="server" />
     </div>
 
     <!-- Files Tab -->
@@ -147,6 +148,8 @@ import {
 import ConfigDebugger from '@/components/ConfigDebugger.vue'
 import { systemAPI } from '@/services/api'
 import api from '@/services/api'
+import ServerPicker from '@/components/system/ServerPicker.vue'
+import { useServerChoice } from '@/composables/useServerChoice'
 
 const toast = inject('toast')
 const activeTab = ref('debug')
@@ -156,6 +159,9 @@ const loadingFiles = ref(false)
 const selectedFile = ref(null)
 const fileContent = ref('')
 const loadingContent = ref(false)
+const { servers, server } = useServerChoice(() => {
+  if (activeTab.value === 'files') navigateTo('')
+})
 
 // Dynamic/generated configuration endpoints
 const dynamicConfigs = [
@@ -264,15 +270,19 @@ const navigateTo = (path) => {
 
 const loadDirectory = async () => {
   loadingFiles.value = true
+  const asked = `${server.value}:${currentPath.value}`
+  const current = () => asked === `${server.value}:${currentPath.value}`
   try {
-    const response = await systemAPI.listConfigFiles(currentPath.value)
+    const response = await systemAPI.listConfigFiles(currentPath.value, server.value || undefined)
+    if (!current()) return
     files.value = response.data?.files || []
   } catch (e) {
+    if (!current()) return
     console.error('Failed to load directory:', e)
-    toast?.error('Failed to load directory')
+    toast?.error('Failed to load directory', e.message)
     files.value = []
   } finally {
-    loadingFiles.value = false
+    if (current()) loadingFiles.value = false
   }
 }
 
@@ -305,7 +315,8 @@ const loadDynamicContent = async (config) => {
   try {
     const params = {
       section: config.section,
-      ...config.params
+      ...config.params,
+      server: server.value || undefined
     }
     const response = await api.get('/system/xml/debug', { params })
     const xml = response.data?.xml || '<no-result/>'
@@ -313,7 +324,7 @@ const loadDynamicContent = async (config) => {
     fileContent.value = formatXml(xml)
   } catch (e) {
     console.error('Failed to load dynamic config:', e)
-    toast?.error('Failed to generate configuration')
+    toast?.error('Failed to generate configuration', e.message)
     fileContent.value = '<!-- Failed to generate configuration -->'
   } finally {
     loadingContent.value = false
@@ -323,11 +334,11 @@ const loadDynamicContent = async (config) => {
 const loadFileContent = async (path) => {
   loadingContent.value = true
   try {
-    const response = await systemAPI.readConfigFile(path)
+    const response = await systemAPI.readConfigFile(path, server.value || undefined)
     fileContent.value = response.data?.content || ''
   } catch (e) {
     console.error('Failed to read file:', e)
-    toast?.error('Failed to read file')
+    toast?.error('Failed to read file', e.message)
     fileContent.value = 'Failed to load file content'
   } finally {
     loadingContent.value = false

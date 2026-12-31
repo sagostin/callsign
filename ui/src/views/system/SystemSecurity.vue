@@ -12,8 +12,10 @@
   </div>
 
   <!-- Sentry status -->
-  <div class="sentry-status" :class="sentryClass">
+  <div v-for="[name, sentry] in sentries" :key="name" class="sentry-status" :class="sentryClass(sentry)">
+    <strong v-if="name">{{ name }}: </strong>
     <template v-if="!sentry">Loading IP sentry status…</template>
+    <template v-else-if="sentry.problem">{{ sentry.problem }}</template>
     <template v-else-if="!sentry.enabled">
       The IP sentry is off (<code>SENTRY_ENABLED=false</code>). Only fail2ban bans reported from the host are shown.
     </template>
@@ -30,7 +32,7 @@
   </div>
 
   <!-- Manual ban -->
-  <form v-if="sentry && sentry.enabled" class="ban-form" @submit.prevent="banIP">
+  <form v-if="canBan" class="ban-form" @submit.prevent="banIP">
     <h2 class="ban-form-title">Ban an address</h2>
     <label class="field field-ip">
       <span class="form-label">IP address</span>
@@ -145,20 +147,26 @@ import {
 import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { systemAPI } from '../../services/api'
+import { useServers } from '@/composables/useServers'
 
 const toast = inject('toast', null)
 
 const loading = ref(false)
 const bannedIPs = ref([])
 const statusFilter = ref('banned')
-const sentry = ref(null)
+// By server, with a name when several share the load: they have the same bans,
+// but each blocks them itself.
+const sentries = ref([['', null]])
+const { servers, loadServers } = useServers()
+const canBan = computed(() => sentries.value.some(([, s]) => s?.enabled))
 const banning = ref(false)
 const banForm = reactive({ ip: '', reason: '', duration: '24h' })
 
-const sentryClass = computed(() => {
-  if (!sentry.value || !sentry.value.enabled) return 'is-off'
-  return sentry.value.enforcing ? 'is-on' : 'is-warn'
-})
+const sentryClass = (sentry) => {
+  if (sentry?.problem) return 'is-warn'
+  if (!sentry?.enabled) return 'is-off'
+  return sentry.enforcing ? 'is-on' : 'is-warn'
+}
 
 const columns = [
   { key: 'ip', label: 'IP Address', width: '150px' },
@@ -202,13 +210,16 @@ const loadBannedIPs = async () => {
 }
 
 const loadStatus = async () => {
-  try {
-    const response = await systemAPI.getSecurityStatus()
-    sentry.value = response.data || { enabled: false }
-  } catch (error) {
-    console.error('Failed to load sentry status:', error)
-    sentry.value = { enabled: false }
-  }
+  await loadServers()
+  const names = servers.value.length ? servers.value.map((s) => s.name) : ['']
+  sentries.value = await Promise.all(names.map(async (name) => {
+    try {
+      const response = await systemAPI.getSecurityStatus(name || undefined)
+      return [name, response.data || { enabled: false }]
+    } catch (error) {
+      return [name, { problem: `Its state couldn't be read: ${apiError(error)}` }]
+    }
+  }))
 }
 
 const loadAll = () => Promise.all([loadStatus(), loadBannedIPs()])

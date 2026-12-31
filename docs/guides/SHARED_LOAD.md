@@ -49,7 +49,7 @@ Servers send each other calls at the address FreeSWITCH's external SIP profile i
 
 - **A new tenant** goes to the server you choose in the setup wizard, or to the one with the fewest extensions. It can be [moved](#moving-a-tenant) later.
 - **Its SIP domain has to point at its server** in DNS. Phones, the browser phone and phone settings use it. A phone that asks the wrong server is refused.
-- **The admin site** works from any server and reaches the others. Point its own domain at any of them.
+- **The admin site** works from any server and reaches the others. Point its own domain at any of them. System Logs, SIP Profiles and Config Inspector show one server at a time: choose it at the top, or open them from the Servers page.
 - **Carriers** can send a number's calls to any server. One that gets a call for another's tenant passes it on, and stays in the call. So send them to the tenant's own server where you can: then the call doesn't depend on a second one.
 - If the tenant's server can't be reached, the answer is "503 Service Unavailable", at which most carriers try the next address you gave them.
 

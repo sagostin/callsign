@@ -83,6 +83,9 @@
         <div><dt>Tenants</dt><dd>{{ (s.address ? s.tenants : now[s.name].stats.tenants || 0).toLocaleString() }}</dd></div>
         <div v-if="!sharing"><dt>Extensions</dt><dd>{{ (now[s.name].stats.extensions || 0).toLocaleString() }}</dd></div>
       </dl>
+      <p v-if="sharing && s.address" class="sv-links text-sm">
+        <router-link v-for="[path, label] in pages" :key="path" :to="{ path, query: { server: s.name } }" :aria-label="`${label} of ${s.name}`">{{ label }}</router-link>
+      </p>
       <details v-if="now[s.name].fs?.freeswitch_status || now[s.name].fs?.sofia_status" class="sv-details">
         <summary>What FreeSWITCH says</summary>
         <pre v-if="now[s.name].fs.freeswitch_status">{{ now[s.name].fs.freeswitch_status }}</pre>
@@ -104,6 +107,9 @@ const states = {
   stopped: { label: 'Stopped', type: 'neutral' },
   lost: { label: 'Not heard from', type: 'error' },
 }
+
+// Pages that show one server
+const pages = [['/system/logs', 'Logs'], ['/system/sip-profiles', 'SIP profiles'], ['/system/config-inspector', 'Configuration']]
 
 const servers = ref([])
 const now = ref({}) // by server: its stats and what its FreeSWITCH says, or the problem
@@ -254,6 +260,7 @@ onUnmounted(() => { gone = true; clearTimeout(timer) })
 .sv-wide { grid-column: span 2; }
 .sv-facts dt { font-size: 12px; color: var(--text-muted); }
 .sv-facts dd { margin: 2px 0 0; font-weight: 600; }
+.sv-links { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 14px 0 0; }
 .sv-details { margin-top: 16px; font-size: 13px; }
 .sv-details summary { cursor: pointer; }
 .sv-details pre {

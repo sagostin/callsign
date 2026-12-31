@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"callsign/database"
+	"callsign/models"
 	"callsign/services/servers"
 	"errors"
 	"net/url"
@@ -20,7 +21,8 @@ func (h *Handler) ListServers(c *fiber.Ctx) error {
 	if h.Config != nil {
 		set = h.Config.Databases
 	}
-	return c.JSON(fiber.Map{"data": list, "database": servers.Databases(c.Context(), h.DB, set)})
+	return c.JSON(fiber.Map{"data": list, "database": servers.Databases(c.Context(), h.DB, set),
+		"here": models.ThisServer()})
 }
 
 // ForgetServer takes a server that is gone off the list.

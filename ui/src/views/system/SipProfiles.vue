@@ -2,9 +2,10 @@
   <div class="view-header">
     <div class="header-content">
       <h2>SIP Profiles</h2>
-      <p class="text-muted text-sm">Manage SIP endpoints, ports, and view live registrations.</p>
+      <p class="text-muted text-sm">Manage SIP endpoints, ports, and view live registrations.<template v-if="server"> The profiles are the same on every server; their state is that of {{ server }}.</template></p>
     </div>
     <div class="header-actions">
+      <ServerPicker v-model="server" :servers="servers" />
       <button class="btn-secondary" @click="writeFiles" :disabled="syncing">
         <RefreshCwIcon class="btn-icon" :class="{ spinning: syncing }" />
         Write Files
@@ -43,6 +44,7 @@
     <span v-if="eslConnected" class="status-badge connected">ESL Connected</span>
     <span v-else class="status-badge disconnected">ESL Disconnected</span>
   </div>
+  <p v-if="problem" class="live-problem" role="alert">{{ problem }}</p>
 
   <div class="profiles-grid">
     <div 
@@ -120,12 +122,14 @@
 
 <script setup>
 import { askFirst } from '@/composables/useAsk'
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, inject } from 'vue'
 import { 
   RefreshCw as RefreshCwIcon, Server as ServerIcon, X as XIcon,
   Edit as EditIcon, StopCircle as StopCircleIcon, PlayCircle as PlayCircleIcon
 } from 'lucide-vue-next'
 import { systemAPI } from '@/services/api'
+import ServerPicker from '@/components/system/ServerPicker.vue'
+import { useServerChoice } from '@/composables/useServerChoice'
 
 const toast = inject('toast')
 const profiles = ref([])
@@ -144,29 +148,39 @@ function showCommandOutput(output) {
   showOutputModal.value = true
 }
 
-onMounted(async () => {
-  await refreshAll()
+const problem = ref('') // why there is no live state
+const { servers, server } = useServerChoice(() => {
+  selectedProfile.value = null
+  profiles.value = []
+  return refreshAll()
 })
+const on = () => (server.value ? ` on ${server.value}` : '')
 
 async function refreshAll() {
+  const of = server.value
   refreshing.value = true
   try {
     // Load profiles from DB
     const response = await systemAPI.listSIPProfiles()
+    if (of !== server.value) return // another was chosen meanwhile
     profiles.value = response.data || []
 
     // Load live status from FreeSWITCH
     try {
-      const statusResp = await systemAPI.getSofiaStatus()
+      const statusResp = await systemAPI.getSofiaStatus(of || undefined)
+      if (of !== server.value) return
       eslConnected.value = true
+      problem.value = ''
       parseSofiaStatus(statusResp.data || '')
-    } catch {
+    } catch (error) {
+      if (of !== server.value) return
       eslConnected.value = false
+      problem.value = of ? error.message : ''
     }
   } catch (error) {
     toast?.error('Failed to load profiles', error.message)
   } finally {
-    refreshing.value = false
+    if (of === server.value) refreshing.value = false
   }
 }
 
@@ -202,22 +216,25 @@ async function selectProfile(profile) {
 }
 
 async function loadRegistrations(profile) {
+  const of = server.value
+  const current = () => of === server.value && profile.id === selectedProfile.value?.id
   loadingRegistrations.value = true
   try {
-    const resp = await systemAPI.getSofiaProfileRegistrations(profile.profile_name)
-    registrations.value = resp.data || 'No registrations found'
+    const resp = await systemAPI.getSofiaProfileRegistrations(profile.profile_name, of || undefined)
+    if (current()) registrations.value = resp.data || 'No registrations found'
   } catch (error) {
-    registrations.value = 'Failed to load registrations: ' + error.message
+    if (current()) registrations.value = 'Failed to load registrations: ' + error.message
   } finally {
-    loadingRegistrations.value = false
+    if (current()) loadingRegistrations.value = false
   }
 }
 
 async function restartProfile(profile) {
-  if (!(await askFirst(`Restart profile ${profile.profile_name}? Its active calls and registrations will be dropped.`, 'Restart'))) return
-  toast?.info(`Restarting ${profile.profile_name}…`)
+  const of = server.value
+  if (!(await askFirst(`Restart profile ${profile.profile_name}${on()}? Its active calls and registrations will be dropped.`, 'Restart'))) return
+  toast?.info(`Restarting ${profile.profile_name}${on()}…`)
   try {
-    const response = await systemAPI.restartSofiaProfile(profile.profile_name)
+    const response = await systemAPI.restartSofiaProfile(profile.profile_name, of || undefined)
     showCommandOutput(response.data)
     toast?.success(`Profile ${profile.profile_name} restarted and running`)
   } catch (error) {
@@ -227,8 +244,9 @@ async function restartProfile(profile) {
 }
 
 async function startProfile(profile) {
+  const of = server.value
   try {
-    const response = await systemAPI.startSofiaProfile(profile.profile_name)
+    const response = await systemAPI.startSofiaProfile(profile.profile_name, of || undefined)
     showCommandOutput(response.data)
     toast?.success(`Profile ${profile.profile_name} start command sent — refreshing in 3s...`)
     // Delay refresh to let FreeSWITCH finish starting the profile
@@ -240,9 +258,10 @@ async function startProfile(profile) {
 }
 
 async function stopProfile(profile) {
-  if (!(await askFirst(`Stop profile ${profile.profile_name}? Active calls may be dropped.`, 'Stop'))) return
+  const of = server.value
+  if (!(await askFirst(`Stop profile ${profile.profile_name}${on()}? Active calls may be dropped.`, 'Stop'))) return
   try {
-    const response = await systemAPI.stopSofiaProfile(profile.profile_name)
+    const response = await systemAPI.stopSofiaProfile(profile.profile_name, of || undefined)
     showCommandOutput(response.data)
     toast?.success(`Profile ${profile.profile_name} stop command sent — refreshing in 3s...`)
     // Delay refresh to let FreeSWITCH finish stopping the profile
@@ -256,7 +275,7 @@ async function stopProfile(profile) {
 async function reloadXML() {
   reloadingXML.value = true
   try {
-    const response = await systemAPI.reloadSofiaXML()
+    const response = await systemAPI.reloadSofiaXML(server.value || undefined)
     // reloadSofiaXML returns just a message usually, but let's check if it returns data
     if (response.data) {
         showCommandOutput(response.data)
@@ -275,7 +294,7 @@ async function reloadXML() {
 async function writeFiles() {
   syncing.value = true
   try {
-    const response = await systemAPI.syncSIPProfiles()
+    const response = await systemAPI.syncSIPProfiles(server.value || undefined)
     toast?.success(response.data?.message || 'Profile files written')
     await refreshAll()
   } catch (error) {
@@ -291,6 +310,7 @@ async function writeFiles() {
 .view-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
 .header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .section-header { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.live-problem { margin: 0 0 16px; color: var(--color-danger, #b42318); }
 .section-header h3 { font-size: 14px; font-weight: 600; margin: 0; }
 
 .status-badge { font-size: 11px; padding: 4px 10px; border-radius: 99px; font-weight: 600; }

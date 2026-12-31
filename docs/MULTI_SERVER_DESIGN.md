@@ -1,6 +1,6 @@
 # More than one server
 
-**Status, 2026-12-31:** steps 1 to 3 of 5 are built: the base, the standby server ([how to use it](guides/STANDBY.md)), and tenants on several servers ([how to use it](guides/SHARED_LOAD.md)). Step 4 is built except for the live system pages. Of step 5, servers that keep copies of each other's files and a copy of the database they share.
+**Status, 2026-12-31:** steps 1 to 4 of 5 are built: the base, the standby server ([how to use it](guides/STANDBY.md)), and tenants on several servers ([how to use it](guides/SHARED_LOAD.md)). In step 4, servers pass calls on to each other. Of step 5, servers that keep copies of each other's files and a copy of the database they share.
 
 Two things people mean by "multi-server", as two setups. An install uses neither, either or both.
 
@@ -97,7 +97,7 @@ System → Servers lists them, by `SERVER_NAME` or the machine's name.
   3. It copies what came in meanwhile, keeping its own newer files. The old server deletes only files that are still as they were copied, and the two repeat this until none is left.
 
   When the old server is lost, the move starts at 2, and 3 follows when that server is back. Its files are on the server that keeps the copies, or are fetched from it. A tenant's server can't be changed any other way.
-- **Live system pages** (console, SIP status) show the server that was asked. They need a choice of server.
+- **Live system pages.** System Logs, SIP Profiles and the Config Inspector show one server, which the admin chooses; it is in the page's address (`?server=`). The request goes to that server like any other. Security shows each server's own blocking, and the dashboard adds up what is live on all of them.
 
 ## A copy of the shared database (step 5)
 
@@ -113,7 +113,7 @@ System → Servers lists them, by `SERVER_NAME` or the machine's name.
 1. ✔ **The base** (2026-12-30): the lease, waiting servers, the Servers page.
 2. ✔ **Standby** (2026-12-31): `standby.sh`, the link, copying files, the takeover, the old server staying out, the state on the Servers page, and the guide. Tried with two full servers: the main one killed during a call (24 seconds until FreeSWITCH took calls; a wait that was 15 of them has gone since), a planned move back (4 seconds), a forced takeover, both starting at once, and an old server cut off and linked again. Not tried: two real machines, DNS and certificates moving, real phones and carriers, and a lot of data. Open: telling admins by email when the standby stops copying.
 3. ✔ **Tenants on servers** (2026-12-31): the home server, jobs and configuration by server, the admin site reaching each server. Tried with two full servers on one database: calls on both, a phone and a carrier call at the wrong one, a file and live sockets through the other one, and the leading server killed and started again (the other led after 20 seconds). Not tried: real machines and networks between them, DNS, real phones and carriers.
-4. **Calls between servers:** ✔ moving a tenant (2026-12-31), tried with two full servers: waiting for a call, cutting one off, cancelling, the new server restarted meanwhile, and the old one killed. ✔ Calls between servers (2026-12-31), tried with two full servers and a stand-in for the carrier: in and out both ways, a trunk signed in on one, hidden callers, forwarding, a broadcast, and one server's FreeSWITCH stopped and started. Not tried: a real carrier, fax. To do: choosing the server on live system pages.
+4. ✔ **Calls between servers:** ✔ moving a tenant (2026-12-31), tried with two full servers: waiting for a call, cutting one off, cancelling, the new server restarted meanwhile, and the old one killed. ✔ Calls between servers (2026-12-31), tried with two full servers and a stand-in for the carrier: in and out both ways, a trunk signed in on one, hidden callers, forwarding, a broadcast, and one server's FreeSWITCH stopped and started. Not tried: a real carrier, fax. ✔ Choosing the server on live system pages (2026-12-31), tried with two full servers, one of them stopped and started again.
 5. **Both together:** ✔ servers that keep copies of each other's files, so that a lost server's tenants have theirs at once (2026-12-31). ✔ A copy of the shared database (2026-12-31), tried with two full servers: its machine cut off the network, the old one back, both ways round, and a planned change during a call. The servers were back 3 to 9 seconds after the takeover. Not tried: real machines, and a lot of data. To do: takeover without an admin, with a third machine.
 
 ## Still to check

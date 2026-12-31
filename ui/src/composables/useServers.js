@@ -5,12 +5,14 @@ import { systemAPI } from '@/services/api'
 // nothing asks which server something is on.
 export function useServers() {
   const servers = ref([])
+  const here = ref('') // the one that answers this page
   const load = async () => {
     try {
-      const { data } = await systemAPI.listServers()
+      const { data, _meta } = await systemAPI.listServers()
       const sharing = (data || []).filter((s) => s.address)
+      here.value = _meta?.here || ''
       servers.value = sharing.length > 1 ? sharing : []
     } catch { /* the page just doesn't say */ }
   }
-  return { servers, loadServers: load }
+  return { servers, here, loadServers: load }
 }
