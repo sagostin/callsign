@@ -615,8 +615,8 @@ func validateIVRNode(db *gorm.DB, tenantID uint, n *IVRFlowNode) error {
 			if err := audio("audioFile", "prompt"); err != nil {
 				return err
 			}
-		} else if IVRConfigString(c, "ttsVoice") != "" && !IVRFliteVoices[IVRConfigString(c, "ttsVoice")] {
-			return fmt.Errorf("unknown voice %q", IVRConfigString(c, "ttsVoice"))
+		} else if err := checkStepVoice(db, tenantID, IVRConfigString(c, "ttsVoice")); err != nil {
+			return err
 		}
 		for _, k := range [][2]string{{"retryAudioFile", "retry prompt"}, {"invalidSound", "invalid sound"}, {"timeoutSound", "timeout sound"}} {
 			if err := audio(k[0], k[1]); err != nil {
@@ -679,6 +679,8 @@ func validateIVRNode(db *gorm.DB, tenantID uint, n *IVRFlowNode) error {
 			if err := audio("audioFile", "prompt"); err != nil {
 				return err
 			}
+		} else if err := checkStepVoice(db, tenantID, IVRConfigString(c, "ttsVoice")); err != nil {
+			return err
 		}
 		if _, err := intRange(c, "timeout", "timeout", 10, 1, 60); err != nil {
 			return err
@@ -696,11 +698,9 @@ func validateIVRNode(db *gorm.DB, tenantID uint, n *IVRFlowNode) error {
 			return errors.New("enter the text to speak")
 		}
 		if e := IVRConfigString(c, "engine"); e != "" && e != "flite" {
-			return fmt.Errorf("text-to-speech engine %q isn't available; use flite", e)
+			return fmt.Errorf("text-to-speech engine %q isn't available: set voice instead", e)
 		}
-		if !IVRFliteVoices[IVRConfigString(c, "voice")] {
-			return fmt.Errorf("unknown voice %q", IVRConfigString(c, "voice"))
-		}
+		return checkStepVoice(db, tenantID, IVRConfigString(c, "voice"))
 	case IVRNodeSayDigits:
 		if strings.TrimSpace(IVRConfigString(c, "value")) == "" {
 			return errors.New("enter a value to say")

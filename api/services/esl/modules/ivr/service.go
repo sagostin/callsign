@@ -4,6 +4,7 @@ import (
 	"callsign/models"
 	"callsign/services/esl"
 	"callsign/services/messaging"
+	"callsign/services/tts"
 	"callsign/utils/egress"
 	"encoding/json"
 	"fmt"
@@ -132,6 +133,10 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	ctx.variables["destination"] = dest
 	ctx.variables["domain"] = domain
 	ctx.variables["ivr_name"] = menu.Name
+	// FreeSWITCH's names for the same, which spoken text could use.
+	ctx.variables["caller_id_number"] = callerID
+	ctx.variables["caller_id_name"] = callerName
+	ctx.variables["destination_number"] = dest
 
 	// Every menu runs as a flow graph. A menu still saved as a key list
 	// (not yet migrated) is converted to the same graph the editor shows.
@@ -426,7 +431,7 @@ func (s *Service) routeGatherInput(ctx *flowContext, options []models.IVRGatherO
 }
 
 // gatherPrompt is the file a gather node plays: its recording, or its text
-// spoken by Flite. retry picks the retry prompt when there is one.
+// spoken. retry picks the retry prompt when there is one.
 func (s *Service) gatherPrompt(ctx *flowContext, config map[string]interface{}, retry bool) string {
 	if retry {
 		if f := s.audio(ctx, getConfigStr(config, "retryAudioFile", "")); f != "" {
@@ -440,20 +445,16 @@ func (s *Service) gatherPrompt(ctx *flowContext, config map[string]interface{}, 
 		return "silence_stream://250"
 	}
 	text := s.resolveVars(ctx, getConfigStr(config, "ttsText", "Please make your selection"))
-	return s.ttsFile(ctx, text, getConfigStr(config, "ttsVoice", "kal"))
+	return s.say(ctx, text, getConfigStr(config, "ttsVoice", "")).File()
 }
 
 // collectDigits plays file and reads digits. An empty result is a timeout.
 func (s *Service) collectDigits(ctx *flowContext, file string, minDigits, maxDigits, timeout, interDigit int, terminator string) (string, error) {
 	// play_and_get_digits splits its arguments on spaces, so a prompt that
 	// can't be passed as one argument is played first.
-	if file == "" || strings.ContainsAny(file, " \t") {
+	if file == "" || strings.ContainsAny(file, " \t") && !strings.HasPrefix(file, "'tts:") {
 		if file != "" {
-			if strings.HasPrefix(file, "say:") {
-				ctx.conn.Execute("speak", "flite|kal|"+strings.TrimPrefix(file, "say:"), true)
-			} else {
-				ctx.conn.Execute("playback", file, true)
-			}
+			ctx.conn.Execute("playback", file, true)
 		}
 		file = "silence_stream://250"
 	}
@@ -470,18 +471,9 @@ func (s *Service) collectDigits(ctx *flowContext, file string, minDigits, maxDig
 	return digits, nil
 }
 
-// ttsFile is a playable file for text: Flite's cached rendering, or a
-// say: prompt when it can't be rendered.
-func (s *Service) ttsFile(ctx *flowContext, text, voice string) string {
-	if voice == "" || voice == "default" {
-		voice = "kal"
-	}
-	if ctx.manager.TTS != nil {
-		if cached := ctx.manager.TTS.PlaybackCommand(text, "flite", voice); cached != "" {
-			return cached
-		}
-	}
-	return "say:" + text
+// say is text in a step's voice, or the tenant's.
+func (s *Service) say(ctx *flowContext, text, voice string) tts.Prompt {
+	return ctx.manager.TTS.Say(ctx.menu.TenantID, models.StepVoice(voice), text)
 }
 
 // audio resolves an audio reference (recording:<id>, custom:<path>, a
@@ -513,21 +505,14 @@ func (s *Service) nodePlayAudio(ctx *flowContext, config map[string]interface{})
 	return "next"
 }
 
-// nodePlayTTS speaks text with the local Flite engine
+// nodePlayTTS speaks text
 func (s *Service) nodePlayTTS(ctx *flowContext, config map[string]interface{}) string {
 	text := s.resolveVars(ctx, getConfigStr(config, "text", ""))
 	if text == "" {
 		return "next"
 	}
-	voice := getConfigStr(config, "voice", "kal")
-	if voice == "" || voice == "default" {
-		voice = "kal"
-	}
-	if f := s.ttsFile(ctx, text, voice); !strings.HasPrefix(f, "say:") {
-		ctx.conn.Execute("playback", f, true)
-		return "next"
-	}
-	ctx.conn.Execute("speak", fmt.Sprintf("flite|%s|%s", voice, text), true)
+	app, arg := s.say(ctx, text, getConfigStr(config, "voice", "")).App()
+	ctx.conn.Execute(app, arg, true)
 	return "next"
 }
 
@@ -940,17 +925,14 @@ func (s *Service) nodeSpeech(ctx *flowContext, config map[string]interface{}) st
 		"variable": variable,
 	}).Info("IVR: speech recognition started")
 
-	// Play the prompt: a recording, or text spoken by Flite.
+	// Play the prompt: a recording, or spoken text.
 	if getConfigStr(config, "promptType", "tts") == "audio" {
 		if f := s.audio(ctx, getConfigStr(config, "audioFile", "")); f != "" {
 			ctx.conn.Execute("playback", f, true)
 		}
 	} else if text := s.resolveVars(ctx, getConfigStr(config, "ttsText", getConfigStr(config, "prompt", ""))); text != "" {
-		if f := s.ttsFile(ctx, text, getConfigStr(config, "ttsVoice", "kal")); !strings.HasPrefix(f, "say:") {
-			ctx.conn.Execute("playback", f, true)
-		} else {
-			ctx.conn.Execute("speak", "flite|kal|"+text, true)
-		}
+		app, arg := s.say(ctx, text, getConfigStr(config, "ttsVoice", "")).App()
+		ctx.conn.Execute(app, arg, true)
 	}
 
 	// detect_speech is a dialplan application (it starts recognition in the

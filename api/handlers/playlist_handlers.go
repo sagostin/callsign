@@ -105,7 +105,7 @@ func (h *Handler) ListPlaylists(c *fiber.Ctx) error {
 	}
 	def, _ := models.LookupSetting(models.SettingsCallHandling, models.SetCHHoldMusic)
 	all := []models.EffectiveSetting{layers.Resolve(def, scope)}
-	addFileOptions(all, owner)
+	h.addFileOptions(all, owner)
 	set := all[0]
 
 	plays, _ := set.Value.(string)

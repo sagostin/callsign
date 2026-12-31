@@ -772,6 +772,7 @@ const audioCalls = (base) => {
         remove: (id) => api.delete(`${base}/audio-library/${id}`),
         streamPath: (id) => `${base}/audio-library/${id}/stream`,
         voices: () => api.get(`${base}/audio-library/voices`),
+        listen: (voice, text) => api.post(`${base}/audio-library/voices/listen`, { voice, text }, { responseType: 'blob', timeout: 90000 }),
 
         playlists: () => api.get(`${base}/media/playlists`),
         addPlaylist: (name) => api.post(`${base}/media/playlists`, { name }),

@@ -1,116 +1,274 @@
+// Package tts reads text to callers: in the tenant's voice, or the one a
+// menu step picked. A speech provider's audio is kept, so it's asked once
+// for each text; FreeSWITCH's own voices speak live.
 package tts
 
 import (
+	"context"
+	"crypto/sha256"
+	"errors"
 	"fmt"
-	"os/exec"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
 
 	log "github.com/sirupsen/logrus"
 	"gorm.io/gorm"
 
 	"callsign/config"
+	"callsign/models"
+	"callsign/services/audio"
+	"callsign/services/speech"
+	"callsign/services/transcription"
 )
 
-// Service orchestrates TTS synthesis with caching.
-// On first request for a given text+engine+voice, it synthesizes the audio
-// and stores the WAV on disk. Subsequent requests return the cached file.
+const (
+	// atOnce is how many texts are read at the same time.
+	atOnce = 4
+	// keepUnused is how long audio nobody hears is kept.
+	keepUnused = 60 * 24 * time.Hour
+)
+
+// Service reads text to callers.
 type Service struct {
-	Cache  *TTSCache
-	Config *config.Config
-	DB     *gorm.DB
+	DB  *gorm.DB
+	dir string // FreeSWITCH plays from here too
+
+	// Wait is how long a caller waits for new audio before the built-in
+	// voice speaks; the audio is then there for the next call.
+	Wait time.Duration
+	// Rest is how long a provider that failed isn't asked again.
+	Rest time.Duration
+
+	slots  chan struct{}
+	mu     sync.Mutex
+	making map[string]*job
+	failed map[uint]time.Time // by profile
 }
 
-// NewService creates and initialises the TTS service.
+type job struct {
+	done chan struct{}
+	err  error
+}
+
+// NewService makes the service and its folder.
 func NewService(cfg *config.Config, db *gorm.DB) (*Service, error) {
-	cache, err := NewCache(cfg.TTSCachePath, db)
-	if err != nil {
+	if err := os.MkdirAll(cfg.TTSCachePath, 0o755); err != nil {
 		return nil, fmt.Errorf("tts service: %w", err)
 	}
-
-	s := &Service{
-		Cache:  cache,
-		Config: cfg,
-		DB:     db,
-	}
-
-	return s, nil
+	return &Service{DB: db, dir: cfg.TTSCachePath, Wait: 5 * time.Second, Rest: time.Minute,
+		slots: make(chan struct{}, atOnce), making: map[string]*job{}, failed: map[uint]time.Time{}}, nil
 }
 
-// Init pre-warms the cache with all system phrase translations.
-// Call this after the DB is fully migrated / seeded.
-func (s *Service) Init() {
-	log.Info("tts service: warming system phrase cache")
-	s.Cache.WarmSystemPhrases(s.SynthesizeToFile)
-	log.WithFields(log.Fields(s.Cache.Stats())).Info("tts service: cache ready")
+// Prompt is text ready to be played: a file, or one of FreeSWITCH's own
+// voices.
+type Prompt struct {
+	Path  string // "" = the built-in voice
+	Voice string // the built-in voice's name
+	Text  string // made safe for FreeSWITCH
 }
 
-// SynthesizeToFile generates (or retrieves from cache) a WAV file for the
-// given text, engine, and voice.  Returns the absolute file path.
-func (s *Service) SynthesizeToFile(text, engine, voice string) (string, error) {
-	key := CacheKey(text, engine, voice)
-
-	// Cache hit?
-	if path, ok := s.Cache.Get(key); ok {
-		return path, nil
+// File is the prompt as one argument of an application that reads digits
+// (play_and_get_digits, read): a key pressed while it plays is kept, which
+// it isn't with speak. These split their arguments on spaces, so text is
+// quoted.
+func (p Prompt) File() string {
+	if p.Text == "" {
+		return "silence_stream://250"
 	}
-
-	// Cache miss — synthesize
-	outPath := s.Cache.FilePath(key)
-
-	if err := synthesizeWAV(text, engine, voice, outPath); err != nil {
-		return "", fmt.Errorf("tts synthesize: %w", err)
+	if p.Path != "" {
+		return p.Path
 	}
-
-	s.Cache.Put(key, outPath)
-	log.WithFields(log.Fields{
-		"engine": engine,
-		"voice":  voice,
-		"file":   outPath,
-	}).Debug("tts: synthesized and cached")
-
-	return outPath, nil
+	return "'tts://flite|" + p.Voice + "|" + strings.ReplaceAll(p.Text, "'", "") + "'"
 }
 
-// PlaybackCommand returns either a cached file path (to use with the
-// FreeSWITCH "playback" app) or falls back to the inline speak/say
-// command string if synthesis is unavailable.
-func (s *Service) PlaybackCommand(text, engine, voice string) string {
-	path, err := s.SynthesizeToFile(text, engine, voice)
+// App is the application that says the prompt, and its argument.
+func (p Prompt) App() (app, arg string) {
+	if p.Path != "" {
+		return "playback", p.Path
+	}
+	return "speak", "flite|" + p.Voice + "|" + p.Text
+}
+
+// Say is text for a tenant's caller, in voice ("" = the tenant's). A nil
+// service speaks in the built-in voice.
+func (s *Service) Say(tenantID uint, voice, text string) Prompt {
+	p := Prompt{Voice: "kal", Text: Clean(text)}
+	if s == nil || p.Text == "" {
+		return p
+	}
+	if voice == "" {
+		voice = models.SpokenVoice(s.DB, tenantID)
+	}
+	profile, name, ok := models.SplitVoice(voice)
+	if ok && profile == 0 {
+		p.Voice = name
+	}
+	if profile == 0 {
+		return p
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), s.Wait)
+	defer cancel()
+	path, err := s.Render(ctx, tenantID, voice, text)
 	if err != nil {
-		log.Warnf("tts: cache miss fallback to speak: %v", err)
-		// Fallback to inline TTS
-		return ""
+		if !errors.Is(err, errResting) {
+			log.WithFields(log.Fields{"tenant_id": tenantID, "voice": voice}).Warn("The built-in voice speaks instead of the chosen one: ", err)
+		}
+		return p
 	}
-	return path
-}
-
-// PhraseFile returns the cached audio file for a system phrase, or "".
-func (s *Service) PhraseFile(phraseKey, language string) string {
-	p, ok := s.Cache.PhraseAudioPath(phraseKey, language)
-	if !ok {
-		return ""
-	}
+	p.Path = path
 	return p
 }
 
-// synthesizeWAV shells out to the TTS engine binary to produce a WAV file.
-// Currently supports flite; extend for other engines as needed.
-func synthesizeWAV(text, engine, voice, outPath string) error {
-	switch engine {
-	case "flite":
-		// flite -voice <voice> -t "<text>" -o <outPath>
-		args := []string{"-t", text, "-o", outPath}
-		if voice != "" && voice != "default" {
-			args = append([]string{"-voice", voice}, args...)
-		}
-		cmd := exec.Command("flite", args...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("flite: %s: %w", string(out), err)
-		}
-		return nil
+var errResting = errors.New("the voice provider failed a moment ago")
 
-	default:
-		// For other engines (ElevenLabs, OpenAI, Google, etc.)
-		// an API-based synthesize call would go here.
-		return fmt.Errorf("unsupported TTS engine for offline synthesis: %s", engine)
+// Render is the file of text in a speech provider's voice, made if it
+// isn't there. When ctx ends first, the file is still finished.
+func (s *Service) Render(ctx context.Context, tenantID uint, voice, text string) (string, error) {
+	id, name, ok := models.SplitVoice(voice)
+	if !ok || id == 0 {
+		return "", errors.New("not a speech provider's voice")
 	}
+	// Asked each time: the tenant's rules may have changed.
+	profile, err := transcription.SpeakingProfile(s.DB, tenantID, id)
+	if err != nil {
+		return "", err
+	}
+	text = oneLine(text)
+	name = speech.VoiceFor(profile, name)
+	sum := sha256.Sum256([]byte(strings.Join([]string{fmt.Sprint(profile.ID), profile.Format, profile.BaseURL, profile.SpeakModel, name, text}, "\x00")))
+	path := filepath.Join(s.dir, fmt.Sprintf("v%x.wav", sum))
+	if st, err := os.Stat(path); err == nil {
+		if time.Since(st.ModTime()) > 24*time.Hour { // still used
+			now := time.Now()
+			os.Chtimes(path, now, now)
+		}
+		return path, nil
+	}
+
+	s.mu.Lock()
+	j := s.making[path]
+	if j == nil {
+		if time.Since(s.failed[id]) < s.Rest {
+			s.mu.Unlock()
+			return "", errResting
+		}
+		j = &job{done: make(chan struct{})}
+		s.making[path] = j
+		go s.make(j, profile, name, text, path)
+	}
+	s.mu.Unlock()
+	select {
+	case <-j.done:
+		if j.err != nil {
+			return "", j.err
+		}
+		return path, nil
+	case <-ctx.Done():
+		return "", errors.New("the voice provider is taking too long")
+	}
+}
+
+func (s *Service) make(j *job, p *models.SpeechProfile, voice, text, path string) {
+	s.slots <- struct{}{}
+	defer func() { <-s.slots }()
+	j.err = func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(p.TimeoutSec+30)*time.Second)
+		defer cancel()
+		sound, err := speech.Speak(ctx, p, text, voice, 1)
+		if err != nil {
+			return err
+		}
+		f, err := os.CreateTemp("", "callsign-spoken-*.wav")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(f.Name())
+		_, err = f.Write(sound)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			return err
+		}
+		_, err = audio.Convert(ctx, f.Name(), audio.Out{Path: path, Rate: audio.VoiceRate})
+		return err
+	}()
+	s.mu.Lock()
+	delete(s.making, path)
+	var refused *speech.Error
+	if errors.As(j.err, &refused) {
+		s.failed[p.ID] = time.Now()
+	} else if j.err == nil {
+		delete(s.failed, p.ID)
+	}
+	s.mu.Unlock()
+	close(j.done)
+}
+
+// Prepare makes the audio of texts callers will hear, so the first one
+// doesn't wait for it.
+func (s *Service) Prepare(tenantID uint, texts []models.SpokenText) {
+	if s == nil || len(texts) == 0 {
+		return
+	}
+	go func() {
+		own := models.SpokenVoice(s.DB, tenantID)
+		for _, t := range texts {
+			voice := t.Voice
+			if voice == "" {
+				voice = own
+			}
+			if id, _, ok := models.SplitVoice(voice); !ok || id == 0 {
+				continue
+			}
+			if _, err := s.Render(context.Background(), tenantID, voice, t.Text); err != nil && !errors.Is(err, errResting) {
+				log.WithFields(log.Fields{"tenant_id": tenantID, "voice": voice}).Warn("A spoken text couldn't be prepared: ", err)
+			}
+		}
+	}()
+}
+
+// Run removes audio nobody has heard for a while, once a day.
+func (s *Service) Run(ctx context.Context) {
+	for {
+		s.sweep(time.Now())
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(24 * time.Hour):
+		}
+	}
+}
+
+func (s *Service) sweep(now time.Time) {
+	files, _ := filepath.Glob(filepath.Join(s.dir, "*.wav"))
+	for _, f := range files {
+		if st, err := os.Stat(f); err == nil && now.Sub(st.ModTime()) > keepUnused {
+			os.Remove(f)
+		}
+	}
+}
+
+// oneLine is text without line ends and control characters.
+func oneLine(text string) string {
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 {
+			return ' '
+		}
+		return r
+	}, text)), " ")
+}
+
+// Clean makes text safe in an application's argument: one line, without
+// "|", which separates speak's arguments, or "${", which FreeSWITCH would
+// fill in (another system's answer can be spoken).
+func Clean(text string) string {
+	text = strings.ReplaceAll(text, "|", " ")
+	for strings.Contains(text, "${") {
+		text = strings.ReplaceAll(text, "${", "{")
+	}
+	return oneLine(text)
 }

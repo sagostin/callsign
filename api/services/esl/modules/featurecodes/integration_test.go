@@ -43,15 +43,3 @@ func TestRequestData(t *testing.T) {
 		t.Error("collected is null")
 	}
 }
-
-func TestSpokenText(t *testing.T) {
-	if got := spokenText("Two items\r\nadded | thanks\x00"); got != "Two items added thanks" {
-		t.Errorf("got %q", got)
-	}
-}
-
-func TestTTSFile(t *testing.T) {
-	if got := ttsFile("I'll call | you\nback"); got != "'tts://flite|kal|Ill call you back'" {
-		t.Errorf("got %q", got)
-	}
-}

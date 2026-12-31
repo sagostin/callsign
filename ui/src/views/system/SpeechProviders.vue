@@ -23,7 +23,7 @@
           <span v-if="p.is_default" class="badge badge-info">{{ tenant ? 'In use' : 'Default' }}</span>
           <span v-if="tenant && p.fallback_to_system" class="badge badge-neutral">Falls back to the system's</span>
           <span v-if="p.on_prem" class="badge badge-neutral">On our servers</span>
-          <span v-if="p.speaks" class="badge badge-neutral">Speaks greetings</span>
+          <span v-if="p.speaks" class="badge badge-neutral">Reads text aloud</span>
           <span v-if="p.live_streaming" class="badge badge-neutral">Streams live calls</span>
           <span v-if="!p.enabled" class="badge badge-neutral">Off</span>
           <span v-else-if="!p.last_tested_at" class="badge badge-neutral">Not tested</span>
@@ -147,9 +147,9 @@
           <label class="form-check">
             <input v-model="form.speaks" type="checkbox" />
             <span class="form-check-text">
-              <span class="form-check-title">Also speaks greetings</span>
+              <span class="form-check-title">Also reads text aloud</span>
               <span class="form-check-desc">
-                Greetings typed in CallSign are turned into audio with this account, in the voice each greeting picks.
+                Greetings, recordings, menus and other spoken text can use its voices. The text is sent to this provider. Menus use it once a voice is picked under Call and voicemail defaults, or on a menu step.
               </span>
             </span>
           </label>

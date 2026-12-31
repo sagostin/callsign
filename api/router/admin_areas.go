@@ -83,8 +83,10 @@ var routeAreas = map[string][]models.AdminArea{
 	"/api/wakeup-calls": {models.AreaBroadcasts},
 
 	"/api/audio-library": {models.AreaAudio},
-	"/api/media":         {models.AreaAudio},
-	"/api/greetings":     {models.AreaAudio},
+	// Hears a voice, from the menus and settings that pick one
+	"/api/audio-library/voices/listen": {models.AreaAudio, models.AreaInbound, models.AreaBroadcasts, models.AreaSettings},
+	"/api/media":                       {models.AreaAudio},
+	"/api/greetings":                   {models.AreaAudio},
 
 	"/api/usage":                     {models.AreaSettings},
 	"/api/tenant/settings":           {models.AreaSettings},

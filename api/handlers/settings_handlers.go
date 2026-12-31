@@ -40,14 +40,14 @@ func (h *Handler) settingsResponse(c *fiber.Ctx, tenantID uint, profileID *uint,
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
 	}
 	all := layers.All(view)
-	addFileOptions(all, tenantID)
+	h.addFileOptions(all, tenantID)
 	return c.JSON(fiber.Map{"data": all})
 }
 
-// addFileOptions fills in what hold music and languages can be picked: that
-// depends on the files there are. A value whose files are gone is still
-// named.
-func addFileOptions(all []models.EffectiveSetting, tenantID uint) {
+// addFileOptions fills in what hold music, languages and voices can be
+// picked: that depends on the files and speech providers there are. A value
+// that's gone is still named.
+func (h *Handler) addFileOptions(all []models.EffectiveSetting, tenantID uint) {
 	for i := range all {
 		s := &all[i]
 		gone := ""
@@ -56,6 +56,8 @@ func addFileOptions(all []models.EffectiveSetting, tenantID uint) {
 			s.Options, gone = models.HoldMusicOptions(tenantID), "Deleted music (automatic plays instead)"
 		case models.SettingLanguage:
 			s.Options, gone = models.LanguageOptions(tenantID), "Removed language (no longer installed)"
+		case models.SettingVoice:
+			s.Options, gone = h.voiceOptions(tenantID), "A voice that isn't available any more (the built-in one speaks instead)"
 		default:
 			continue
 		}
@@ -79,6 +81,11 @@ func (h *Handler) writeSetting(c *fiber.Ctx, scope models.SettingScope, id uint)
 	if err := json.Unmarshal(c.Body(), &req); err != nil {
 		return false, c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
 	}
+	var text string
+	json.Unmarshal(req.Value, &text)
+	if err := h.settingVoiceOK(c, scope, id, text); err != nil {
+		return false, settingError(c, err)
+	}
 	if err := models.SetSettingValue(h.DB, scope, id, models.ModuleKey(c.Params("module")), c.Params("key"), req); err != nil {
 		return false, settingError(c, err)
 	}
@@ -91,6 +98,9 @@ func (h *Handler) writeSetting(c *fiber.Ctx, scope models.SettingScope, id uint)
 		if _, err := h.ESLManager.API("xml_flush_cache"); err != nil {
 			h.logWarn("API", "writeSetting: xml_flush_cache failed: "+err.Error(), h.reqFields(c, nil))
 		}
+	}
+	if c.Params("key") == models.SetCHSpokenVoice && scope == models.SettingScopeTenant {
+		h.prepareTenant(id)
 	}
 	if c.Params("key") == models.SetCHHoldMusic {
 		tenant := uint(0)
@@ -215,7 +225,7 @@ func (h *Handler) GetExtensionInheritedSettings(c *fiber.Ctx) error {
 		applyProfileRecording(h.DB, &ext, all)
 		applyForwardLocks(h.DB, &ext, all)
 	}
-	addFileOptions(all, tenantID)
+	h.addFileOptions(all, tenantID)
 	return c.JSON(fiber.Map{"data": all})
 }
 
@@ -238,7 +248,7 @@ func (h *Handler) GetExtensionProfileSettings(c *fiber.Ctx) error {
 			all = append(all, s)
 		}
 	}
-	addFileOptions(all, tenantID)
+	h.addFileOptions(all, tenantID)
 	return c.JSON(fiber.Map{"data": all})
 }
 

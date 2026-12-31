@@ -119,7 +119,7 @@ import { computed, inject, onMounted, provide, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { Play as PlayIcon, Trash2 as TrashIcon } from 'lucide-vue-next'
 import {
-  ivrAPI, timeConditionsAPI, messagingNumbersAPI, greetingsAPI,
+  ivrAPI, timeConditionsAPI, messagingNumbersAPI, audioAPI,
 } from '../../services/api.js'
 import { useDestinations } from '@/services/destinations'
 import { usePlayableAudio } from '@/composables/usePlayableAudio'
@@ -169,7 +169,7 @@ const flowData = ref(starterFlow())
 const { audio, loadAudio } = usePlayableAudio()
 const timeConditions = ref([])
 const smsNumbers = ref([])
-const voices = ref([])
+const voices = ref({ voices: [], providers: [], default: '' })
 const selfMenu = computed(() => (isNew.value ? null : { id: route.params.id, extension: form.value.extension }))
 
 provide('flowTimeConditions', timeConditions)
@@ -184,14 +184,13 @@ async function loadLists() {
     loadAudio(),
     timeConditionsAPI.list(),
     messagingNumbersAPI.list(),
-    greetingsAPI.listVoices(),
+    audioAPI.voices(),
   ])
   if (tcs.status === 'fulfilled') timeConditions.value = asList(tcs.value.data)
   if (sms.status === 'fulfilled') smsNumbers.value = asList(sms.value.data).map((d) => d.destination_number).filter(Boolean)
   if (vox.status === 'fulfilled') {
-    voices.value = asList(vox.value.data)
-      .filter((v) => v.provider === 'flite' && v.voice_id !== 'default')
-      .map((v) => ({ value: v.voice_id, label: `${String(v.name).replace(/ \(Flite\)$/, '')} (${v.gender})` }))
+    const { data, _meta } = vox.value
+    voices.value = { voices: asList(data), providers: asList(_meta?.providers), default: _meta?.default || '' }
   }
 }
 

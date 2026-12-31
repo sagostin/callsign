@@ -1369,6 +1369,7 @@ func (r *Router) audioRoutes(library, media *group) {
 	library.Get("/", r.Handler.ListMediaFiles)
 	library.Post("/", r.Handler.UploadMediaFile)
 	library.Get("/voices", r.Handler.ListTTSVoices)
+	library.Post("/voices/listen", r.Handler.ListenToVoice)
 	library.Post("/speak", r.Handler.SpeakMediaFile)
 	library.Put("/:id", r.Handler.UpdateMediaFile)
 	library.Put("/:id/file", r.Handler.ReplaceMediaFile)
