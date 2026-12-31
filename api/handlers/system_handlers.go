@@ -1636,6 +1636,33 @@ func (h *Handler) GetSystemStatus(c *fiber.Ctx) error {
 	return c.JSON(status)
 }
 
+// signedIn counts the phones and apps signed in now: all of them, and those
+// with a sign-in of their own by endpoint type.
+func (h *Handler) signedIn() (total int, byType map[models.EndpointType]int) {
+	byType = map[models.EndpointType]int{}
+	regs, _ := h.everyRegistration()
+	users := map[string]bool{}
+	for _, r := range regs {
+		if r.over(regGrace) {
+			continue
+		}
+		total++
+		user, _, _ := strings.Cut(r.User, "@")
+		users[user] = true
+	}
+	if total == 0 {
+		return total, byType
+	}
+	var clients []models.ClientRegistration
+	h.DB.Select("registration_user", "endpoint_type").Where("enabled = ?", true).Find(&clients)
+	for _, c := range clients {
+		if users[c.RegistrationUser] {
+			byType[c.EndpointType]++
+		}
+	}
+	return total, byType
+}
+
 func (h *Handler) GetSystemStats(c *fiber.Ctx) error {
 	// Get database counts
 	var tenantCount, userCount, extensionCount, gatewayCount int64
@@ -1649,7 +1676,7 @@ func (h *Handler) GetSystemStats(c *fiber.Ctx) error {
 	eslConnected := h.ESLManager != nil && h.ESLManager.IsConnected()
 
 	// Registration counters
-	totalRegs := int64(0)
+	totalRegs, signedIn := h.signedIn()
 	trunkOnline := int64(0)
 	trunkTotal := gatewayCount
 
@@ -1672,27 +1699,6 @@ func (h *Handler) GetSystemStats(c *fiber.Ctx) error {
 			}
 		}
 
-		// Get registration counts from sofia status
-		if result, err := h.ESLManager.API("sofia status"); err == nil {
-			lines := strings.Split(result, "\n")
-			for _, line := range lines {
-				// Sofia status lines contain RUNNING and registration count
-				if strings.Contains(line, "RUNNING") {
-					fields := strings.Fields(line)
-					// Typical line: "internal-ipv4  sip:mod_sofia@... RUNNING (0)"
-					// The last field in parens is the registration count
-					for _, f := range fields {
-						if strings.HasPrefix(f, "(") && strings.HasSuffix(f, ")") {
-							numStr := strings.Trim(f, "()")
-							if n, err := strconv.ParseInt(numStr, 10, 64); err == nil {
-								totalRegs += n
-							}
-						}
-					}
-				}
-			}
-		}
-
 		// Get gateway status
 		if result, err := h.ESLManager.API("sofia status gateway"); err == nil {
 			lines := strings.Split(result, "\n")
@@ -1709,26 +1715,15 @@ func (h *Handler) GetSystemStats(c *fiber.Ctx) error {
 
 	// Count devices from DB (registered client registrations)
 	var deskPhones, softphones, mobileApps int64
-	h.DB.Model(&models.ClientRegistration{}).Where("endpoint_type = ? AND enabled = true", "desk_phone").Count(&deskPhones)
+	h.DB.Model(&models.ClientRegistration{}).Where("endpoint_type = ? AND enabled = true", models.EndpointTypeDevice).Count(&deskPhones)
 	h.DB.Model(&models.ClientRegistration{}).Where("endpoint_type = ? AND enabled = true", "web_client").Count(&softphones)
 	h.DB.Model(&models.ClientRegistration{}).Where("endpoint_type = ? AND enabled = true", "mobile_app").Count(&mobileApps)
 
 	deviceStats := fiber.Map{
-		"desk_phones": fiber.Map{"total": deskPhones, "online": 0},
-		"softphones":  fiber.Map{"total": softphones, "online": 0},
-		"mobile":      fiber.Map{"total": mobileApps, "online": 0},
+		"desk_phones": fiber.Map{"total": deskPhones, "online": signedIn[models.EndpointTypeDevice]},
+		"softphones":  fiber.Map{"total": softphones, "online": signedIn[models.EndpointTypeWebClient]},
+		"mobile":      fiber.Map{"total": mobileApps, "online": signedIn[models.EndpointTypeMobileApp]},
 		"trunks":      fiber.Map{"total": trunkTotal, "online": trunkOnline},
-	}
-
-	// If ESL connected, set online counts from total registrations (best-effort split)
-	if eslConnected && totalRegs > 0 {
-		totalDevices := deskPhones + softphones + mobileApps
-		if totalDevices > 0 {
-			// Proportional split of actual registrations across device types
-			deviceStats["desk_phones"] = fiber.Map{"total": deskPhones, "online": totalRegs * deskPhones / totalDevices}
-			deviceStats["softphones"] = fiber.Map{"total": softphones, "online": totalRegs * softphones / totalDevices}
-			deviceStats["mobile"] = fiber.Map{"total": mobileApps, "online": totalRegs * mobileApps / totalDevices}
-		}
 	}
 
 	// System alerts — count recent error-level log entries

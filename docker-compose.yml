@@ -59,6 +59,7 @@ services:
     cap_add:
       - NET_ADMIN
     environment:
+      - SERVER_NAME=${SERVER_NAME:-}
       - POSTGRES_HOST=${POSTGRES_HOST:-127.0.0.1}
       - POSTGRES_PORT=${POSTGRES_PORT:-5432}
       - POSTGRES_USER=${POSTGRES_USER:-callsign}

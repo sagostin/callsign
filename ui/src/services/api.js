@@ -1137,6 +1137,8 @@ export const systemAPI = {
     // Status
     getStatus: () => api.get('/system/status'),
     getStats: () => api.get('/system/stats'),
+    listServers: () => api.get('/system/servers'),
+    forgetServer: (name) => api.delete(`/system/servers/${encodeURIComponent(name)}`),
     getLogs: (params) => api.get('/system/logs', { params }),
 
     // Security - Banned IPs

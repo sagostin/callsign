@@ -1245,6 +1245,8 @@ func (r *Router) Init() {
 	// System status
 	system.Get("/status", r.Handler.GetSystemStatus)
 	system.Get("/stats", r.Handler.GetSystemStats)
+	system.Get("/servers", r.Handler.ListServers)
+	system.Delete("/servers/:name", r.Handler.ForgetServer)
 
 	// Security - Banned IPs
 	security := system.Group("/security")
