@@ -687,6 +687,14 @@ Devices can auto-provision using the provisioning URL. The system generates devi
 
 People can install the portal from **Settings → App & Notifications**, and turn on notifications for incoming and missed calls there or on the dialer. Both need the site on HTTPS.
 
+**Calls while the app is closed.** With notifications on, a call also shows on a device whose app is closed. **Answer** opens the app and connects the call, which takes a few seconds; **Decline** needs no app. People can turn it off for a device on the same page.
+
+- The server has to reach the browser makers' push services over HTTPS, and `PUBLIC_URL` should be the site's https address. There's no account to set up.
+- On an iPhone or iPad the portal has to be on the Home Screen (iOS 16.4 or later).
+- These sign-ins don't end when unused, only after the most days a sign-in lasts (7 unless changed), or a closed app would stop ringing overnight. The device then says to sign in again. It applies to extensions, never to administrators: to have the usual limit, turn it off in the system settings, under sign-in.
+- An extension with such a device rings for its full ring time, even if no phone is signed in.
+- After changing `ENCRYPTION_KEY`, each device has to open the app once.
+
 - Calls ring on every page of the portal, and while its window is behind others or minimised. It has to be open: closed, or on a phone soon after the screen locks, it doesn't ring. Set call handling to ring another number as well.
 - With the portal open in several windows, one has the phone. **Use it here** on the dialer moves it.
 - iPhone and iPad: Share, then Add to Home Screen. Safari on a Mac: File, then Add to Dock.

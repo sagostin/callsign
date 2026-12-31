@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"callsign/services/push"
 	"callsign/services/security"
 	"callsign/services/trunks"
 	"github.com/gofiber/fiber/v2"
@@ -52,10 +53,15 @@ type Handler struct {
 	Trunks              *trunks.Directory
 	Backups             *backup.Service
 	LiveMedia           *livemedia.Manager // nil until main sets it
+	Push                *push.Service
+	Wake                Decliner // nil until main sets it
 	// ProvisionLimits turns away an address refused too often by the
 	// provisioning fetch (nil: no limit, for tests).
 	ProvisionLimits *middleware.ProvisionLimiter
 }
+
+// Decliner ends a ring shown on a closed app (the wake module).
+type Decliner interface{ Decline(id string) bool }
 
 // NewHandler creates a new Handler instance
 func NewHandler(db *gorm.DB, cfg *config.Config) *Handler {
@@ -65,6 +71,7 @@ func NewHandler(db *gorm.DB, cfg *config.Config) *Handler {
 		Auth:   middleware.NewAuthMiddleware(cfg, db),
 
 		ProvisionLimits: middleware.NewProvisionLimiter(),
+		Push:            push.New(db, cfg.PublicURL),
 	}
 }
 

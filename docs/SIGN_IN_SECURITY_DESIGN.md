@@ -156,6 +156,7 @@ The recommendation is option 1, in the API, so the secret never needs to reach a
    >   - Expiry is required, and checked against the middleware's clock.
    > - **Sessions:**
    >   - A session ends after 12 hours unused and 7 days at most: `sign_in.session_idle_hours` and `sign_in.session_max_days`, set at system scope on the system Settings page.
+   >   - An extension's session on a device that rings while the app is closed has only the limit in days (2026-12-30), unless `sign_in.keep_for_closed_calls` is off. Administrators' always end when unused.
    >   - Use counts at most once a minute, when the 30-second cache is refilled from the database.
    >   - An end takes effect at once on the instance that made it (listeners on `models.OnSessionsRevoked`, which also close that session's notification and console sockets). Elsewhere it takes effect within 30 seconds.
    >   - Ended sessions are purged hourly once they are 30 days old.

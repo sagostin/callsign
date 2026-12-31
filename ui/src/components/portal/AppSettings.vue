@@ -1,6 +1,7 @@
 <!-- Installing the portal as an app, and call notifications, on this device. -->
 <script setup>
 import { app, install, allowNotifications, notify } from '@/services/appInstall'
+import { closedCalls, setClosedCalls, syncClosedCalls } from '@/services/push'
 
 const test = () => notify('Notifications are on', { tag: 'test', body: 'Incoming calls will show like this.', data: { path: '/dialer' } })
 const allow = async () => {
@@ -36,7 +37,24 @@ const allow = async () => {
       <button v-if="app.notifications === 'granted'" type="button" class="btn-secondary" @click="test">Send a test</button>
       <button v-else-if="app.notifications === 'default'" type="button" class="btn-primary" @click="allow">Turn on</button>
     </section>
-    <p class="intro">Keep the app open for calls to ring here; it can be behind other windows or minimised. A phone stops it soon after the screen locks, so set your call handling to ring another number too.</p>
+    <section class="row">
+      <div>
+        <h4>Calls while the app is closed</h4>
+        <p v-if="app.notifications !== 'granted'">Turn on call notifications first.</p>
+        <p v-else-if="!closedCalls.able">This browser can't be woken for a call, so keep the app open.</p>
+        <p v-else-if="closedCalls.error" class="error">Not set up. {{ closedCalls.error }}</p>
+        <p v-else-if="!closedCalls.wanted">Off. Calls only ring here while the app is open.</p>
+        <p v-else-if="closedCalls.on">On. A notification shows who's calling; tap it to open the app and answer.</p>
+        <p v-else-if="closedCalls.busy">Setting up…</p>
+        <p v-else>Starts once your phone here is connected.</p>
+      </div>
+      <template v-if="app.notifications === 'granted' && closedCalls.able">
+        <button v-if="closedCalls.error && closedCalls.wanted" type="button" class="btn-secondary" :disabled="closedCalls.busy" @click="syncClosedCalls()">Try again</button>
+        <button v-else-if="closedCalls.wanted" type="button" class="btn-secondary" :disabled="closedCalls.busy" @click="setClosedCalls(false)">Turn off</button>
+        <button v-else type="button" class="btn-primary" :disabled="closedCalls.busy" @click="setClosedCalls(true)">Turn on</button>
+      </template>
+    </section>
+    <p class="intro">A closed app takes a few seconds to open, and your device's own settings can hold notifications back (battery saving, focus). For calls you can't miss, set your call handling to ring another number too.</p>
   </div>
 </template>
 
@@ -50,4 +68,5 @@ const allow = async () => {
 .row:last-of-type { border-bottom: 1px solid var(--border-color); margin-bottom: 16px; }
 h4 { margin: 0 0 4px; font-size: 14px; }
 .row p { margin: 0; font-size: 13px; color: var(--text-muted); }
+.row p.error { color: var(--status-bad); }
 </style>

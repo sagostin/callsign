@@ -1276,6 +1276,10 @@ export const extensionPortalAPI = {
     updateContact: (id, data) => api.put(`/extension/portal/contacts/${id}`, data),
     deleteContact: (id) => api.delete(`/extension/portal/contacts/${id}`),
     getWebRTCConfig: () => api.get('/extension/portal/webrtc-config'),
+    // Ringing while the app is closed. user is the softphone's SIP sign-in.
+    getPushKey: () => api.get('/extension/portal/push'),
+    subscribePush: (user, subscription) => api.put(`/extension/portal/push/${encodeURIComponent(user)}`, subscription),
+    unsubscribePush: (user) => api.delete(`/extension/portal/push/${encodeURIComponent(user)}`),
 }
 
 // =====================

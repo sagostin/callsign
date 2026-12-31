@@ -77,7 +77,8 @@ export function useSipService() {
     duration: 0,
     muted: false,
     onHold: false,
-    answering: false // Answer pressed, not connected yet
+    answering: false, // Answer pressed, not connected yet
+    wake: '' // the push that woke the app for this call
   })
 
   // The second call of an attended transfer: the person consulted while the
@@ -1244,6 +1245,8 @@ export function useSipService() {
     currentCall.remoteNumber = invitation.remoteIdentity?.uri?.user || 'Unknown'
     currentCall.remoteName = invitation.remoteIdentity?.displayName || ''
     currentCall.direction = 'inbound'
+    // Set when a push woke this app for the call (sw.js).
+    currentCall.wake = invitation.request?.getHeader('X-Callsign-Wake') || ''
 
     state.callState = CallState.RINGING // phone.js rings
 
@@ -1288,6 +1291,7 @@ export function useSipService() {
     currentCall.muted = false
     currentCall.onHold = false
     currentCall.answering = false
+    currentCall.wake = ''
   }
 
   function formatDuration(seconds) {

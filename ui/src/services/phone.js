@@ -3,7 +3,8 @@
 import { effectScope, reactive, watch } from 'vue'
 import { getSipService, SipState, CallState } from './sipService'
 import { startRing, stopRing, readyRinger } from './ringer'
-import { notify, closeNotifications, startWorker } from './appInstall'
+import { app, notify, closeNotifications, startWorker } from './appInstall'
+import { syncClosedCalls } from './push'
 
 export const sip = getSipService()
 
@@ -118,7 +119,10 @@ function connect() {
 function watchConnection(state) {
   clearTimeout(retry)
   retry = null
-  if (state === SipState.REGISTERED) failures = 0
+  if (state === SipState.REGISTERED) {
+    failures = 0
+    syncClosedCalls(sip.config.extension)
+  }
   if (!wanted || sip.state.refused) return
   if (state === SipState.DISCONNECTED || state === SipState.FAILED) {
     retry = setTimeout(connect, Math.min(60000, 5000 * 2 ** failures++))
@@ -148,8 +152,13 @@ const unseen = () => document.visibilityState !== 'visible' || !document.hasFocu
 
 function ringing(on) {
   if (on) {
+    if (woken && (woken.wake === sip.currentCall.wake || woken.number === sip.currentCall.remoteNumber)) {
+      const { act } = woken
+      woken = null
+      if (act) return act()
+    }
     startRing()
-    if (!unseen()) return
+    if (!unseen()) return closeNotifications('call')
     const number = sip.currentCall.remoteNumber
     notify(caller(), {
       tag: 'call',
@@ -164,14 +173,49 @@ function ringing(on) {
   }
 }
 
+// A push says a call is on its way here: { wake, number, act }, act being
+// what to do when it comes.
+let woken = null
+
+// expect gets ready for a call that a push announced. A connection that looks
+// fine may have died while the device slept: if the call doesn't come over
+// it, make a new one. The server rings that.
+function expect(call) {
+  woken = call
+  tryNow()
+  setTimeout(() => {
+    if (sip.isOnCall.value || !wanted || sip.state.connectionState !== SipState.REGISTERED || woken !== call) return
+    sip.drop()
+    connect()
+  }, 2500)
+  setTimeout(() => { if (woken === call) woken = null }, 30000)
+}
+
+const isThis = (data) => isRinging() && (data.wake
+  ? data.wake === sip.currentCall.wake || data.number === sip.currentCall.remoteNumber
+  : data.call === sip.currentCall.id)
+
 // A button on a notification, from the service worker. Only a click on
 // Answer answers: a click on the notification itself brings the call up.
 function pressed(toast) {
   return ({ data, ports }) => {
-    if (data?.type !== 'notification' || (navigator.locks && !release)) return
+    if (navigator.locks && !release) return
+    if (data?.type === 'wake') {
+      if (sip.isOnCall.value) closeNotifications('call') // it has it already
+      else if (woken?.wake !== data.wake) expect({ wake: data.wake })
+      return
+    }
+    if (data?.type !== 'notification') return
+    if (data.wake && !isThis(data)) {
+      if (data.action === 'decline') return // the service worker does it
+      ports[0]?.postMessage('mine')
+      router?.push('/dialer')
+      expect({ wake: data.wake, number: data.number, act: data.action === 'answer' ? () => answer(toast) : null })
+      return
+    }
     ports[0]?.postMessage('mine')
     if (data.missed) router?.push('/history')
-    else if (data.call !== sip.currentCall.id || !isRinging()) return
+    else if (!isThis(data)) return
     else if (data.action === 'answer') answer(toast)
     else if (data.action === 'decline') sip.reject()
     else router?.push('/dialer')
@@ -193,6 +237,7 @@ export function startPhone(withRouter, toast) {
   scope.run(() => {
     watch(() => sip.state.connectionState, watchConnection)
     watch(isRinging, ringing)
+    watch(() => app.notifications, () => { if (sip.state.connectionState === SipState.REGISTERED) syncClosedCalls() })
     // A call refused by the far end, or ended because its audio couldn't get
     // through, says why.
     watch(() => sip.state.callError, (why) => {
@@ -222,6 +267,13 @@ export function startPhone(withRouter, toast) {
     window.removeEventListener('online', tryNow)
     document.removeEventListener('visibilitychange', tryNow)
     window.removeEventListener('beforeunload', warnOnCall)
+  }
+  // Opened from a call's notification.
+  const { wake, answer: pick, ...rest } = router.currentRoute.value.query
+  if (wake) {
+    woken = { wake, act: pick ? () => answer(toast) : null }
+    setTimeout(() => { woken = null }, 30000)
+    router.replace({ query: rest })
   }
   stopping.then(takeTurn)
 }

@@ -16,7 +16,7 @@ const hide = () => {
 
 <template>
   <div v-if="shown" class="app-prompt">
-    <span>Get a notification when a call comes in while you're in another window.</span>
+    <span>Get a notification when a call comes in, even while the app is closed.</span>
     <div>
       <button type="button" class="btn-secondary" @click="hide">Not now</button>
       <button type="button" class="btn-primary" @click="allowNotifications">Turn on</button>

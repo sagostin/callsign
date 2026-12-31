@@ -66,7 +66,8 @@ var exportSkip = map[string]bool{
 	"fax_number_healths": true, "conference_sessions": true, "conference_participants": true,
 	"call_requests": true, "ai_jobs": true, "last_callers": true, "live_streams": true,
 	"routing_grants": true, "emergency_routes": true, // the provider's trunks, on each server
-	"tenant_exports": true, "tenant_imports": true, // the exports and imports themselves
+	"push_subscriptions": true,                         // tied to this server's key and sign-ins
+	"tenant_exports":     true, "tenant_imports": true, // the exports and imports themselves
 }
 
 // Tables with a tenant_id that are history, exported only when asked.

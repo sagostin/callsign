@@ -139,7 +139,7 @@ func (t *trier) cannot(when RuleEvent, s *HandlingStep) string {
 		case when != RuleAnyCall:
 			return "the extension's own phones only ring when a call comes in"
 		case len(s.Devices) > 0:
-			if len(DeviceUsers(t.db, t.ext, s.Devices)) == 0 {
+			if users, _ := DeviceUsers(t.db, t.ext, s.Devices); len(users) == 0 {
 				return "the extension has none of these devices"
 			}
 		case len(s.Numbers) > 0:
@@ -217,14 +217,13 @@ func (t *trier) cannotCall(owner *Extension, number string, route bool) string {
 	return ""
 }
 
-// DeviceUsers are the sign-in names of an extension's devices of some kinds.
-// The extension's own SIP login counts as a desk phone.
-func DeviceUsers(db *gorm.DB, ext *Extension, kinds []string) []string {
+// DeviceUsers are the sign-ins of an extension's devices of some kinds, and
+// WakeLegs for those kinds.
+func DeviceUsers(db *gorm.DB, ext *Extension, kinds []string) (users, wakes []string) {
 	want := map[string]bool{}
 	for _, k := range kinds {
 		want[k] = true
 	}
-	var users []string
 	if want[DeviceDesk] {
 		users = append(users, ext.Extension)
 	}
@@ -238,7 +237,8 @@ func DeviceUsers(db *gorm.DB, ext *Extension, kinds []string) []string {
 			e.Kind == EndpointKindSoftphone && want[DeviceSoftphone],
 			e.Kind == EndpointKindMobile && want[DeviceMobile]:
 			users = append(users, e.RegistrationUser)
+			wakes = append(wakes, WakeLegs([]Endpoint{e})...)
 		}
 	}
-	return users
+	return users, wakes
 }

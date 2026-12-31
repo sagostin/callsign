@@ -39,6 +39,9 @@ type AuthSession struct {
 	// SetupOnly: two-step sign-in is required and the account has none
 	// yet, so the session can only set it up (step S3).
 	SetupOnly bool `json:"setup_only" gorm:"not null;default:false"`
+	// RingsClosed: its app rings while closed, so not being used doesn't
+	// end it (SetSIRingClosed).
+	RingsClosed bool `json:"-" gorm:"not null;default:false"`
 }
 
 // Session methods.

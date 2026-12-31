@@ -44,7 +44,7 @@ func limitedApp(t *testing.T, areas models.PermissionAreas) (call func(route, bo
 // notTenantRoutes start the paths of routes no permission group is about:
 // the system's, one's own account and portal, API keys', and links that
 // carry their own token.
-var notTenantRoutes = regexp.MustCompile(`^/api/(system|auth|v1|internal|freeswitch|user|extension/portal|ws|health|webhooks|locale|provision|` +
+var notTenantRoutes = regexp.MustCompile(`^/api/(system|auth|v1|internal|freeswitch|user|extension/portal|ws|health|webhooks|locale|provision|push|` +
 	`tls|live-media|fax/documents|media/m|backups|tenant-exports|firmware)(/|$)`)
 
 func tenantRoutes(r *Router) []string {

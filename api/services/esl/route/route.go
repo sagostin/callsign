@@ -32,6 +32,7 @@ const (
 	IVR          = "ivr"
 	Fax          = "fax"
 	AccountCode  = "accountcode"
+	Wake         = "wake"
 )
 
 // CodeTagsVar tells the account code module which codes to take: lists of
