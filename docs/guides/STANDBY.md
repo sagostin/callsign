@@ -37,6 +37,15 @@ This replaces what that server had; a database it had is kept in a Docker volume
 
 **System → Servers** on the working server then shows the standby, whether its database is up to date, and when the files were last copied. Look there now and then: a standby that has stopped copying is no standby.
 
+## Being told
+
+System admins with an email address get an email when something is wrong for more than 5 minutes, and another when it has been over for 5:
+
+- **From the working server:** the standby is silent, its database doesn't follow or is far behind, or files can't be copied.
+- **From the standby:** the working server doesn't answer. The email says how to take over, and when not to.
+
+This needs an email server under **System → Global Settings**, or `SMTP_HOST` in `.env`, that both servers can reach: a mail server that runs on the working server is gone with it. The Servers page says when nobody would be told. If both servers are gone, or the internet connection they share, no email can be sent: have something outside watch the site too.
+
 ## Take over
 
 When the working server is lost, on the standby:

@@ -160,6 +160,9 @@ func main() {
 			log.Fatalf("The load can't be shared: %v", err)
 		}
 	}
+	member.Tell = func(subject, body string) error {
+		return servers.TellAdmins(db, systemEmail(emailsvc.New(handlers.SystemEmailConfig(db))), subject, body)
+	}
 	if err := member.Wait(context.Background(), cfg.ServerHost+":"+cfg.ServerPort); err != nil {
 		log.Fatal(err)
 	}
@@ -609,6 +612,16 @@ func main() {
 		}
 	}()
 
+	// System admins are told when a server or a copy is in trouble.
+	alerts := &servers.Alerts{DB: db, Set: cfg.Databases, URL: cfg.PublicURL, Send: systemEmail(emailService)}
+	go func() {
+		for range time.Tick(time.Minute) {
+			if member.Leading() {
+				alerts.Check(context.Background())
+			}
+		}
+	}()
+
 	// Emergency calls: the tenant's people are told as the call starts, or
 	// from its call record if the live event was missed.
 	sos := emergency.New(db, emailService, r.MsgManager)
@@ -753,4 +766,14 @@ func (e eslAPI) API(cmd string) (string, error) {
 		return "", fmt.Errorf("FreeSWITCH isn't connected")
 	}
 	return e.m.Client.API(cmd)
+}
+
+// systemEmail sends through svc, and says so when no server is set up.
+func systemEmail(svc *emailsvc.Service) func(to, subject, body string) error {
+	return func(to, subject, body string) error {
+		if !svc.IsEnabled() {
+			return servers.ErrNoEmail
+		}
+		return svc.Send(to, subject, body, "")
+	}
 }
