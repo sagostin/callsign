@@ -25,8 +25,8 @@ type recordingBackend struct {
 
 func newRecording() *recordingBackend { return &recordingBackend{banned: map[string]*time.Time{}} }
 
-func (b *recordingBackend) Name() string     { return "test" }
-func (b *recordingBackend) Bootstrap() error { return nil }
+func (b *recordingBackend) Name() string          { return "test" }
+func (b *recordingBackend) Bootstrap([]int) error { return nil }
 func (b *recordingBackend) Ban(ip string, until *time.Time) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -41,7 +41,12 @@ func (b *recordingBackend) Unban(ip string) error {
 	b.ops = append(b.ops, "unban "+ip)
 	return nil
 }
-func (b *recordingBackend) Sync(active []ActiveBan) int { return 0 }
+func (b *recordingBackend) Sync(active []ActiveBan) error {
+	for _, a := range active {
+		b.Ban(a.IP, a.ExpiresAt)
+	}
+	return nil
+}
 func (b *recordingBackend) isBanned(ip string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -63,7 +68,7 @@ func testDB(t *testing.T) *gorm.DB {
 	if sqlDB, err := db.DB(); err == nil {
 		t.Cleanup(func() { sqlDB.Close() })
 	}
-	if err := db.AutoMigrate(&models.BannedIP{}, &models.ACL{}, &models.ACLNode{}, &models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{}, &models.ClientRegistration{}); err != nil {
+	if err := db.AutoMigrate(&models.BannedIP{}, &models.ACL{}, &models.ACLNode{}, &models.Gateway{}, &models.Tenant{}, &models.RoutingGrant{}, &models.ClientRegistration{}, &models.SIPProfileSetting{}); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -135,7 +140,8 @@ func TestBansAtThresholdAndEscalates(t *testing.T) {
 		t.Fatalf("second ban should be ~1h, got %+v", row)
 	}
 
-	// Third offence is past the ladder: permanent.
+	// Third offence is past the ladder: permanent, when that's set.
+	s.cfg.Permanent = true
 	s.Unban("203.0.113.5", "test")
 	fail(s, "203.0.113.5", 3)
 	var third models.BannedIP

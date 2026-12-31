@@ -15,14 +15,18 @@ var ESLEvents = []string{
 // Header getter, e.g. (*eventsocket.Event).Get.
 type Getter func(string) string
 
-// HandleRegisterFailure counts a failed SIP REGISTER (wrong password or
-// unknown user). Fired by FreeSWITCH as CUSTOM sofia::register_failure.
+// HandleRegisterFailure counts a wrong password or unknown user, in a SIP
+// REGISTER or a call: FreeSWITCH fires CUSTOM sofia::register_failure for both.
 func (s *Sentry) HandleRegisterFailure(get Getter) {
+	user := get("From-User") // in a call, To is who is called
+	if user == "" {
+		user = get("To-User")
+	}
 	s.RecordFailure(Failure{
 		IP:        get("Network-Ip"),
-		Reason:    "SIP REGISTER auth failure",
+		Reason:    "wrong SIP password or user",
 		Domain:    get("To-Host"),
-		User:      get("To-User"),
+		User:      user,
 		UserAgent: get("User-Agent"),
 	})
 }
@@ -49,17 +53,25 @@ func (s *Sentry) HandleHangup(get Getter) {
 	if !s.cfg.CountUnrouted {
 		return
 	}
-	if get("Call-Direction") != "inbound" || !scannerCauses[get("Hangup-Cause")] {
+	if get("Call-Direction") != "inbound" || get("Variable_sip_authorized") == "true" {
 		return
 	}
-	if get("Variable_sip_authorized") == "true" {
+	ip := get("Variable_sip_network_ip")
+	if !scannerCauses[get("Hangup-Cause")] {
+		if id := get("Variable_tenant_id"); id != "" && id != "0" {
+			s.trust.NoteCaller(ip)
+		}
 		return
 	}
-	if known := s.tenantTrunk.Load(); known != nil && (*known)(get("Variable_sip_network_ip")) {
+	if s.trust.Caller(ip) { // a carrier, with a number that isn't set up here
+		s.trustedSkipped.Add(1)
+		return
+	}
+	if known := s.tenantTrunk.Load(); known != nil && (*known)(ip) {
 		return
 	}
 	s.RecordFailure(Failure{
-		IP:        get("Variable_sip_network_ip"),
+		IP:        ip,
 		Reason:    "unauthenticated call with no route (" + get("Caller-Destination-Number") + ")",
 		Domain:    get("Variable_sip_to_host"),
 		User:      get("Caller-Caller-Id-Number"),

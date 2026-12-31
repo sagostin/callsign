@@ -15,7 +15,7 @@ import (
 
 // Trust decides which source IPs must never be banned: configured whitelist
 // entries, loopback, allow entries in the FreeSWITCH ACLs, the provider's
-// SIP trunks (gateways), and IPs with a current successful registration. The
+// SIP trunks (gateways), and IPs that a phone signed in from in the last day. The
 // last one keeps a single phone with a wrong password from locking out every
 // device behind the same office NAT.
 type Trust struct {
@@ -23,11 +23,15 @@ type Trust struct {
 	static   []*net.IPNet
 	regTTL   time.Duration
 	resolver func(ctx context.Context, host string) ([]string, error)
+	srv      func(ctx context.Context, service, proto, name string) (string, []*net.SRV, error)
+
+	found map[string][]string // by gateway host, when DNS last knew; Refresh only
 
 	mu         sync.RWMutex
 	aclNets    []*net.IPNet
 	hostIPs    map[string]string    // ip -> reason (gateways, app clients)
 	registered map[string]time.Time // ip -> last successful REGISTER
+	callers    map[string]time.Time // ip -> last call that reached a tenant
 }
 
 // NewTrust builds the trust list. whitelist holds IPs or CIDRs; loopback is
@@ -35,16 +39,27 @@ type Trust struct {
 func NewTrust(db *gorm.DB, whitelist []string) *Trust {
 	t := &Trust{
 		db:         db,
-		regTTL:     time.Hour,
+		regTTL:     24 * time.Hour, // through an outage in which no phone can sign in
 		resolver:   net.DefaultResolver.LookupHost,
+		srv:        net.DefaultResolver.LookupSRV,
+		found:      map[string][]string{},
 		hostIPs:    map[string]string{},
 		registered: map[string]time.Time{},
+		callers:    map[string]time.Time{},
 	}
 	for _, w := range append([]string{"127.0.0.0/8", "::1/128"}, whitelist...) {
 		if n := parseNet(w); n != nil {
 			t.static = append(t.static, n)
 		} else if strings.TrimSpace(w) != "" {
 			log.Warnf("Sentry: ignoring invalid whitelist entry %q", w)
+		}
+	}
+	// This server's own.
+	if addrs, err := net.InterfaceAddrs(); err == nil {
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok {
+				t.static = append(t.static, parseNet(n.IP.String()))
+			}
 		}
 	}
 	return t
@@ -109,8 +124,64 @@ func (t *Trust) NoteRegistered(ipStr string) {
 	t.mu.Unlock()
 }
 
+// here reports whether host, FreeSWITCH's, is this machine.
+func (t *Trust) here(host string) bool {
+	if host == "" || host == "localhost" {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	addrs, err := t.resolver(ctx, host)
+	if err != nil {
+		return false
+	}
+	own := t.static[:2] // loopback
+	if local, err := net.InterfaceAddrs(); err == nil {
+		for _, a := range local {
+			if n, ok := a.(*net.IPNet); ok {
+				own = append(own[:len(own):len(own)], parseNet(n.IP.String()))
+			}
+		}
+	}
+	for _, a := range addrs {
+		for _, n := range own {
+			if ip := net.ParseIP(a); ip != nil && n.Contains(ip) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// NoteCaller records a call from ip that reached a tenant's number: a carrier
+// whose addresses aren't all known here.
+func (t *Trust) NoteCaller(ipStr string) {
+	if ip := net.ParseIP(ipStr); ip != nil {
+		t.mu.Lock()
+		t.callers[ip.String()] = time.Now()
+		t.mu.Unlock()
+	}
+}
+
+// Caller reports whether calls from ip have reached a tenant lately.
+func (t *Trust) Caller(ip string) bool {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	seen, ok := t.callers[ip]
+	return ok && time.Since(seen) < t.regTTL
+}
+
+// near reports an address of a private network: a phone in the same building,
+// or a router that hides everyone behind it. Attacks come from elsewhere, so
+// these are only banned by hand.
+func near(ipStr string) bool {
+	ip := net.ParseIP(ipStr)
+	return ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast())
+}
+
 // Refresh reloads ACL entries, gateway hosts and app-client registrations
-// from the database, and forgets registrations older than the TTL.
+// from the database, and forgets registrations older than the TTL. What was
+// known stays when the database doesn't answer.
 func (t *Trust) Refresh() {
 	var aclNets []*net.IPNet
 	hostIPs := map[string]string{}
@@ -123,6 +194,7 @@ func (t *Trust) Refresh() {
 		// Filter CIDR in Go: GORM names the CIDR column "c_id_r"
 		if err := t.db.Where("enabled = ? AND type = ?", true, "allow").Find(&nodes).Error; err != nil {
 			log.Warnf("Sentry: loading ACL nodes: %v", err)
+			return
 		}
 		for _, n := range nodes {
 			ipn := parseNet(n.CIDR)
@@ -142,6 +214,7 @@ func (t *Trust) Refresh() {
 		// Not the ones tenants add: naming a host mustn't stop bans on it.
 		if err := t.db.Where("enabled = ? AND by_tenant = ?", true, false).Find(&gateways).Error; err != nil {
 			log.Warnf("Sentry: loading gateways: %v", err)
+			return
 		}
 		for _, g := range gateways {
 			for _, a := range strings.Fields(strings.ReplaceAll(g.InboundFrom, ",", " ")) {
@@ -160,6 +233,7 @@ func (t *Trust) Refresh() {
 		if err := t.db.Where("status = ? AND contact_ip <> '' AND expires_at > ?", "registered", time.Now()).
 			Find(&clients).Error; err != nil {
 			log.Warnf("Sentry: loading client registrations: %v", err)
+			return
 		}
 		for _, c := range clients {
 			if ip := net.ParseIP(c.ContactIP); ip != nil {
@@ -176,19 +250,27 @@ func (t *Trust) Refresh() {
 			delete(t.registered, ip)
 		}
 	}
+	for ip, seen := range t.callers {
+		if time.Since(seen) >= t.regTTL {
+			delete(t.callers, ip)
+		}
+	}
 	t.mu.Unlock()
 }
 
 // resolve turns a gateway proxy value ("sip:host:5060", "host;transport=tcp",
-// "1.2.3.4") into IP addresses.
+// "1.2.3.4") into IP addresses. Without a port the host may be a name whose SRV
+// records list the carrier's servers. While DNS doesn't answer they are those
+// it gave last.
 func (t *Trust) resolve(hostport string) []string {
 	h := strings.TrimSpace(hostport)
 	h = strings.TrimPrefix(strings.TrimPrefix(h, "sips:"), "sip:")
 	if i := strings.IndexAny(h, ";?"); i >= 0 {
 		h = h[:i]
 	}
+	port := false
 	if host, _, err := net.SplitHostPort(h); err == nil {
-		h = host
+		h, port = host, true
 	}
 	h = strings.Trim(h, "[]")
 	if h == "" {
@@ -199,16 +281,32 @@ func (t *Trust) resolve(hostport string) []string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	addrs, err := t.resolver(ctx, h)
-	if err != nil {
-		log.Debugf("Sentry: resolving gateway host %q: %v", h, err)
-		return nil
-	}
-	out := make([]string, 0, len(addrs))
-	for _, a := range addrs {
-		if ip := net.ParseIP(a); ip != nil {
-			out = append(out, ip.String())
+	hosts := []string{h}
+	if !port {
+		for _, s := range [][2]string{{"sip", "udp"}, {"sip", "tcp"}, {"sips", "tcp"}} {
+			if _, records, err := t.srv(ctx, s[0], s[1], h); err == nil {
+				for _, r := range records {
+					hosts = append(hosts, strings.TrimSuffix(r.Target, "."))
+				}
+			}
 		}
 	}
+	var out []string
+	for _, host := range hosts {
+		addrs, err := t.resolver(ctx, host)
+		if err != nil {
+			log.Debugf("Sentry: resolving gateway host %q: %v", host, err)
+			continue
+		}
+		for _, a := range addrs {
+			if ip := net.ParseIP(a); ip != nil {
+				out = append(out, ip.String())
+			}
+		}
+	}
+	if len(out) == 0 {
+		return t.found[h]
+	}
+	t.found[h] = out
 	return out
 }

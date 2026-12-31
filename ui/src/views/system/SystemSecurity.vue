@@ -2,7 +2,7 @@
   <div class="view-header">
     <div class="header-content">
       <h2>Security</h2>
-      <p class="text-muted text-sm">IPs blocked after repeated SIP authentication failures or scanner calls.</p>
+      <p class="text-muted text-sm">Addresses that keep trying wrong SIP passwords, or numbers that don't exist, are blocked for a while.</p>
     </div>
     <div class="header-actions">
       <button class="btn-secondary" @click="loadAll">
@@ -15,19 +15,20 @@
   <div v-for="[name, sentry] in sentries" :key="name" class="sentry-status" :class="sentryClass(sentry)">
     <strong v-if="name">{{ name }}: </strong>
     <template v-if="!sentry">Loading IP sentry status…</template>
-    <template v-else-if="sentry.problem">{{ sentry.problem }}</template>
+    <template v-else-if="sentry.unread">{{ sentry.unread }}</template>
     <template v-else-if="!sentry.enabled">
       The IP sentry is off (<code>SENTRY_ENABLED=false</code>). Only fail2ban bans reported from the host are shown.
     </template>
+    <template v-else-if="sentry.problem">
+      <strong>Attackers aren't blocked.</strong> Bans are only written down: {{ sentry.problem }}
+    </template>
     <template v-else-if="!sentry.enforcing">
-      Detection only: the sentry records bans but does not block traffic
-      (<code>SENTRY_BACKEND=log-only</code>). Set it to <code>nft</code> or <code>ipset</code> to enforce.
+      <strong>Attackers aren't blocked.</strong> Bans are only written down, as <code>SENTRY_BACKEND=log-only</code> says in <code>.env</code>.
+      Change it to <code>auto</code> and run <code>docker compose up -d api</code>.
     </template>
     <template v-else>
-      Enforcing with <strong>{{ sentry.backend }}</strong>:
-      {{ sentry.fail_threshold }} failures within {{ sentry.fail_window }} bans an IP for
-      {{ (sentry.ban_durations || []).join(', then ') }}, then permanently.
-      <span v-if="sentry.enforce_errors > 0" class="text-bad"> {{ sentry.enforce_errors }} firewall error(s) — check the API logs.</span>
+      <strong>Attackers are blocked.</strong> {{ sentry.fail_threshold }} failures within {{ time(sentry.fail_window) }} close the SIP ports
+      ({{ (sentry.ports || []).join(', ') }}) to an address for {{ ladder(sentry) }}. The website stays open to it.
     </template>
   </div>
 
@@ -102,10 +103,10 @@
         <span class="ip-badge font-mono">{{ value }}</span>
       </template>
       <template #source="{ value }">
-        <span class="source-badge">{{ value || 'fail2ban' }}</span>
+        <span class="source-badge">{{ { sentry: 'Automatic', manual: 'By hand' }[value] || value || 'fail2ban' }}</span>
       </template>
-      <template #failures="{ value }">
-        <span class="failures-count">{{ value || 0 }}</span>
+      <template #extension="{ value, row }">
+        <span class="text-muted">{{ [value, row.domain].filter(Boolean).join('@') || '—' }}</span>
       </template>
       <template #banned_at="{ value }">
         <span class="text-muted">{{ formatDate(value) }}</span>
@@ -162,8 +163,21 @@ const canBan = computed(() => sentries.value.some(([, s]) => s?.enabled))
 const banning = ref(false)
 const banForm = reactive({ ip: '', reason: '', duration: '24h' })
 
+// "1h0m0s" as Go writes it
+const time = (duration) => {
+  const [, h, m, s] = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(duration || '') || []
+  const parts = [[h, 'hour'], [m, 'minute'], [s, 'second']].filter(([n]) => Number(n))
+  return parts.map(([n, unit]) => `${n} ${unit}${Number(n) === 1 ? '' : 's'}`).join(' ') || duration
+}
+
+const ladder = (sentry) => {
+  const steps = (sentry.ban_durations || []).map(time)
+  if (sentry.permanent) return [...steps, 'good'].join(', then ')
+  return steps.length > 1 ? `${steps.join(', then ')} each time after that` : steps[0]
+}
+
 const sentryClass = (sentry) => {
-  if (sentry?.problem) return 'is-warn'
+  if (sentry?.unread) return 'is-warn'
   if (!sentry?.enabled) return 'is-off'
   return sentry.enforcing ? 'is-on' : 'is-warn'
 }
@@ -172,7 +186,7 @@ const columns = [
   { key: 'ip', label: 'IP Address', width: '150px' },
   { key: 'source', label: 'Source', width: '120px' },
   { key: 'reason', label: 'Reason', width: '200px' },
-  { key: 'failures', label: 'Failures', width: '80px' },
+  { key: 'extension', label: 'Tried as', width: '160px' },
   { key: 'banned_at', label: 'Banned At', width: '180px' },
   { key: 'expires_at', label: 'Expires', width: '180px' },
   { key: 'status', label: 'Status', width: '100px' },
@@ -217,7 +231,7 @@ const loadStatus = async () => {
       const response = await systemAPI.getSecurityStatus(name || undefined)
       return [name, response.data || { enabled: false }]
     } catch (error) {
-      return [name, { problem: `Its state couldn't be read: ${apiError(error)}` }]
+      return [name, { unread: `Its state couldn't be read: ${apiError(error)}` }]
     }
   }))
 }
@@ -256,7 +270,7 @@ const unbanIP = async (ip) => {
 const formatDate = (dateStr) => {
   if (!dateStr) return '—'
   const date = new Date(dateStr)
-  return date.toLocaleString()
+  return date.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
 }
 
 onMounted(() => {
@@ -388,10 +402,6 @@ onMounted(() => {
   padding: 4px 8px;
   border-radius: 4px;
   font-size: 12px;
-}
-.failures-count {
-  font-weight: 600;
-  color: #ef4444;
 }
 
 .btn-secondary {

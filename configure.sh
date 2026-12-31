@@ -439,10 +439,10 @@ ENCRYPTION_SALT=$ENCRYPTION_SALT
 # ===================================
 INTERNAL_API_KEY=$INTERNAL_API_KEY
 
-# IP sentry: bans IPs after repeated SIP auth failures / scanner calls.
-# log-only records bans without blocking; set nft (or ipset) to enforce.
+# IP sentry: closes the SIP ports to IPs with repeated SIP auth failures or
+# scanner calls. log-only records bans without blocking.
 SENTRY_ENABLED=true
-SENTRY_BACKEND=log-only
+SENTRY_BACKEND=auto
 SENTRY_FAIL_THRESHOLD=5
 SENTRY_FAIL_WINDOW=60s
 SENTRY_BAN_DURATIONS=10m,1h,24h

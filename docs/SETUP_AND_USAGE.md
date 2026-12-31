@@ -174,7 +174,7 @@ ACLs restrict SIP traffic by IP address. Managed at **System → ACLs**. Each AC
   It works with the built-in templates for Yealink, Grandstream, Cisco SPA504G and Snom D785 phones. Phones are given `PUBLIC_URL` as the server's address, so set it to one they can reach; without it they get the address they last used. Templates you edited or copied before this aren't changed: for those makes, start again from the current built-in template, or the phones may not get the firmware's address. Files are kept in `FIRMWARE_PATH` and aren't in the backups.
 - **Device Templates**: Create system-level provisioning templates. System → Provisioning Templates.
 - **Config Inspector**: Browse FreeSWITCH configuration files. System → Config Inspector.
-- **Security**: View and manage banned IPs (from fail2ban integration). System → Security.
+- **Security**: Addresses that keep trying wrong SIP passwords are blocked: the page shows which, what they tried, and lifts or adds a ban. A ban closes the SIP ports only, so whoever is banned by mistake can still open the website. Put your office's address in `SENTRY_WHITELIST` (`.env`) to never ban it. System → Security.
 - **Backups**: Nightly system backups of the database and files, kept on the server. System → Backups. See [Backups and restore](#7-backups-and-restore).
 
 ### 7. Backups and restore

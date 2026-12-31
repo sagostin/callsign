@@ -586,6 +586,7 @@ func main() {
 	r.Handler.SetSentry(sentry)
 	if sentry != nil {
 		sentry.SetTenantTrunk(r.Handler.Trunks.OnlyTenants)
+		sentry.SetRegistered(r.Handler.RegisteredFrom)
 	}
 
 	// Wire the conference service into its handler
