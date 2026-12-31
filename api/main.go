@@ -685,6 +685,12 @@ func main() {
 		member.SetTenants(here, kept)
 		r.Handler.Moves.Run(eventsCtx)
 		go copying.Run(eventsCtx)
+		go member.Calls(eventsCtx, eslManager.API, cfg.ServerSIP, func() {
+			if err := r.Handler.Trunks.Sync(); err != nil {
+				log.WithError(err).Warn("The other servers' addresses aren't in the access list yet")
+			}
+			r.Handler.Sentry.Reload()
+		})
 		go member.Follow(eventsCtx, r.Handler.Refresh, r.Handler.CopyShared)
 	}
 	go backups.Schedule(stopMail)

@@ -17,8 +17,11 @@ It is off until you set `SERVER_ADDRESS`.
 |---|---|
 | 5432/tcp | the database. The bundled one isn't encrypted; for one that is, set `POSTGRES_SSLMODE=require` |
 | 8090/tcp | requests and files between the servers (encrypted; each proves it has the same secrets) |
+| 5080/udp | calls passed from one server to another. FreeSWITCH's audio ports have to be open between them too |
 
 - Carriers that know your address: give them every server's.
+- Calls between servers aren't encrypted, so use a private network or a VPN if their connection isn't yours.
+- The servers' clocks have to agree within a few minutes. Any time service does.
 
 ## Set it up
 
@@ -38,14 +41,17 @@ SERVER_ADDRESS=10.0.0.11
 - `FREESWITCH_PUBLIC_IP` to its own, if it is behind NAT
 - `CLICKHOUSE_HOST` to the first server's, if you use ClickHouse
 
-Start it as usual. **System → Servers** then shows both working.
+Start it as usual. **System → Servers** then shows both working, and says so if one can't send calls to the other.
+
+Servers send each other calls at the address FreeSWITCH's external SIP profile is on. If the others can't reach that one, for example behind NAT, set `SERVER_SIP_ADDRESS` to one they can (an address, or `address:port`).
 
 ## Tenants and their servers
 
 - **A new tenant** goes to the server you choose in the setup wizard, or to the one with the fewest extensions. It can be [moved](#moving-a-tenant) later.
 - **Its SIP domain has to point at its server** in DNS. Phones, the browser phone and phone settings use it. A phone that asks the wrong server is refused.
 - **The admin site** works from any server and reaches the others. Point its own domain at any of them.
-- **Carriers** should send a number's calls to its tenant's server. A server that gets a call for another's tenant answers "503 Service Unavailable", at which most carriers try the next address you gave them.
+- **Carriers** can send a number's calls to any server. One that gets a call for another's tenant passes it on, and stays in the call. So send them to the tenant's own server where you can: then the call doesn't depend on a second one.
+- If the tenant's server can't be reached, the answer is "503 Service Unavailable", at which most carriers try the next address you gave them.
 
 ## Moving a tenant
 
@@ -57,9 +63,9 @@ Start it as usual. **System → Servers** then shows both working.
 
 What you do:
 
-- **Before:** shorten the TTL of its SIP domain's DNS record, a day ahead. If it calls out through a trunk that signs in from its old server, give it another one.
+- **Before:** shorten the TTL of its SIP domain's DNS record, a day ahead.
 - **Right after:** point the domain at the new server. Phones come back once they see the change and sign in again.
-- Have your carriers send its numbers' calls to the new server.
+- Have your carriers send its numbers' calls to the new server when it suits you. Until then the old one passes them on.
 
 A move goes on by itself after a restart of either server.
 
@@ -129,7 +135,7 @@ To stop having a copy, run `./standby.sh remove-database` where the main one is.
 ## Trunks
 
 - **Known by your address:** works from every server.
-- **Signs in with a username:** does so from one server, "Signs in from" on the trunk. Only tenants on that server can use it, for calls out and in. For other servers, ask the carrier for another account, or for a trunk by address.
+- **Signs in with a username:** does so from one server, "Signs in from" on the trunk. Tenants on all servers use it, for calls out and in, through that server. While it is down, their calls take the route's second trunk, so make that one that signs in from another server or is known by your address. You can also have the trunk sign in from another server.
 - **A tenant's own trunks** are on its server.
 
 ## What is where
@@ -146,7 +152,7 @@ To stop having a copy, run `./standby.sh remove-database` where the main one is.
 
 ## When a server is lost
 
-Its tenants can't call, and their pages say which server isn't running. Everything else goes on. First make sure that it is really down: one that runs but can't reach the database still has its phones.
+Its tenants can't call, trunks that sign in from it don't work, and their pages say which server isn't running. Everything else goes on. First make sure that it is really down: one that runs but can't reach the database still has its phones.
 
 **Move its tenants**, with **Move its tenants…** on the Servers page. It suggests the server that has copies of their files. They work there at once, with their files as of the last copy, and their domains have to point there. On another server they work at once too, and their files are fetched from the copies.
 

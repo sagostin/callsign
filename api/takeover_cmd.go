@@ -77,6 +77,9 @@ func shareLoad(m *servers.Member, cfg *config.Config) error {
 	if err := link.Listen(cfg.PeerListen); err != nil {
 		return err
 	}
+	if err := models.SignCalls(cfg.EncryptionKey, cfg.EncryptionSalt); err != nil {
+		return err
+	}
 	models.ShareLoad(m.Name())
 	return m.Share(withPort(cfg.ServerAddress), link, cfg.KeepCopies)
 }

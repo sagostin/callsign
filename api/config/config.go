@@ -23,6 +23,9 @@ type Config struct {
 	// ServerAddress is where other servers reach this one, when several share
 	// the load (host or host:port). Empty, it works alone.
 	ServerAddress string
+	// ServerSIP is where they send it calls, when that isn't the address its
+	// external SIP profile is on.
+	ServerSIP string
 	// KeepCopies: a server that shares the load keeps copies of another one's
 	// tenant files. CopiesPath has the lists of what they are.
 	KeepCopies bool
@@ -163,6 +166,7 @@ func Load() *Config {
 		ServerName:    getEnv("SERVER_NAME", ""),
 		PeerAddress:   getEnv("PEER_ADDRESS", ""),
 		ServerAddress: strings.TrimSpace(getEnv("SERVER_ADDRESS", "")),
+		ServerSIP:     strings.TrimSpace(getEnv("SERVER_SIP_ADDRESS", "")),
 		KeepCopies:    getEnvAsBool("KEEP_COPIES", true),
 		CopiesPath:    getEnv("COPIES_PATH", "/var/lib/callsign/copies"),
 		PeerListen:    getEnv("PEER_LISTEN", ":8090"),

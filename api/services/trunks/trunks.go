@@ -202,6 +202,10 @@ func (d *Directory) Sync() error {
 	isDenied := func(ip netip.Addr) bool {
 		return slices.ContainsFunc(denied, func(p netip.Prefix) bool { return p.Contains(ip) })
 	}
+	// Other servers that share the load pass calls on.
+	for _, ip := range models.CallPeerAddresses() {
+		next.trunks = append(next.trunks, netip.PrefixFrom(ip, ip.BitLen()))
+	}
 	for i := range live {
 		g := &live[i]
 		var ips []netip.Addr

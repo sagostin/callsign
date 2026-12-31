@@ -532,6 +532,8 @@ type Listed struct {
 	Tenants int64 `json:"tenants"`
 	// Safe is how the copies of its tenants' files on another server are.
 	Safe *Safe `json:"files_copied,omitempty"`
+	// NoCalls are the servers it can't pass calls on to.
+	NoCalls []string `json:"no_calls_to,omitempty"`
 	// Database is how a standby's copy of the database is.
 	Database *Copy `json:"database,omitempty"`
 }
@@ -638,6 +640,7 @@ func List(db *gorm.DB) ([]Listed, error) {
 			l.Leads = lease.Holder != "" && lease.Server == s.Name && now.Sub(lease.RenewedAt) < Lease
 			if live(&s, now) {
 				l.State = "working"
+				l.NoCalls = strings.FieldsFunc(s.SIPProblems, func(r rune) bool { return r == '\n' })
 				out = append(out, l)
 				continue
 			}

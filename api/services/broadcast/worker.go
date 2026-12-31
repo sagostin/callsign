@@ -332,7 +332,7 @@ func (w *Worker) call(c *models.BroadcastCampaign, tenant *models.Tenant, r *mod
 			}
 			r.CallUUID = id
 		}
-		o = w.dial(c, command(c, tenant, r, "sofia/gateway/"+gw.GatewayName+"/"+pick.Sent, []string{
+		o = w.dial(c, command(c, tenant, r, gw.Leg(pick.Sent), []string{
 			"callsign_route=" + varValue(pick.Route.Name), "callsign_gateway=" + gw.GatewayName,
 			"callsign_route_dest=" + pick.Sent, "callsign_route_class=" + varValue(models.RouteOwnClass(pick.Route.TollAllow)),
 			models.LineVars(w.DB, c.TenantID, false)}))

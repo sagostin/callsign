@@ -394,7 +394,7 @@ func (w *Worker) call(q *models.Queue, tenant *models.Tenant, cb *models.QueueCa
 			return // it was written off meanwhile
 		}
 		about()
-		o = w.dial(command(q, tenant, cb, from, "sofia/gateway/"+gw.GatewayName+"/"+pick.Sent, []string{
+		o = w.dial(command(q, tenant, cb, from, gw.Leg(pick.Sent), []string{
 			"callsign_route=" + varValue(pick.Route.Name), "callsign_gateway=" + gw.GatewayName,
 			"callsign_route_dest=" + pick.Sent, "callsign_route_class=" + varValue(models.RouteOwnClass(pick.Route.TollAllow)),
 			models.LineVars(w.DB, cb.TenantID, false)}))

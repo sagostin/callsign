@@ -25,6 +25,19 @@ func (h *FSHandler) handleDialplan(req *XMLCurlRequest) string {
 		context = "default"
 	}
 
+	pass, passed := models.CallPass{}, false
+	if req.Pass != "" && req.CameIn && context == "public" && req.InTenant == "" {
+		var err error
+		if pass, err = models.ReadPass(req.Pass, req.DestinationNumber); err != nil {
+			log.WithField("from", req.SourceIP).Warnf("Call to %s: %v. Do the servers' clocks agree?", req.DestinationNumber, err)
+			return refuseXML(context)
+		}
+		if pass.Out {
+			return h.passOut(req, pass)
+		}
+		passed = true
+	}
+
 	if h.wrongTenant(req, context) {
 		return refuseXML(context)
 	}
@@ -52,7 +65,7 @@ func (h *FSHandler) handleDialplan(req *XMLCurlRequest) string {
 	if cached, ok := h.Cache.Get(cacheKey); ok {
 		log.Debugf("Dialplan cache hit for context=%s", context)
 		if mode == "single" {
-			return h.withCaller(req, cached)
+			return h.passOn(req, pass, passed, h.withCaller(req, cached))
 		}
 		return h.withRoute(req, cached)
 	}
@@ -68,7 +81,7 @@ func (h *FSHandler) handleDialplan(req *XMLCurlRequest) string {
 		h.Cache.Set(cacheKey, xml, CacheTTL.Dialplan)
 	}
 	if mode == "single" {
-		return h.withCaller(req, xml)
+		return h.passOn(req, pass, passed, h.withCaller(req, xml))
 	}
 	return h.withRoute(req, xml)
 }
@@ -90,8 +103,7 @@ func (h *FSHandler) buildSingleDialplan(req *XMLCurlRequest) string {
 		return ""
 	}
 	if home := models.Elsewhere(h.DB, tenant.ID); home != "" {
-		log.Warnf("Inbound %s: its tenant is on %s. The carrier should send it there", req.DestinationNumber, home)
-		return elsewhereXML(req.Context)
+		return elsewhereXML(req.Context) + fmt.Sprintf(passMark, home)
 	}
 	// Turned off, its emergency calls still go out, so for a while after one
 	// emergency services can call back.

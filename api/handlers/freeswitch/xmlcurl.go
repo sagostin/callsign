@@ -87,6 +87,9 @@ type XMLCurlRequest struct {
 	Authorized string    `form:"variable_sip_authorized"`
 	InTenant   string    `form:"variable_tenant_id"`
 	AnyCaller  bool      // shown to someone, for no caller in particular
+	Pass       string    `form:"variable_sip_h_X-CallSign-Pass"` // from another server
+	PassHidden bool      // it says the caller hides their number
+	Live       bool      // a real call, not one shown to someone
 	At         time.Time // when, now if zero: only the dial plan page sets it
 
 	// FreeSWITCH info
@@ -168,6 +171,9 @@ func (h *FSHandler) HandleXMLCurl(c *fiber.Ctx) error {
 		Gateway:           c.FormValue("variable_sip_gateway"),
 		Authorized:        c.FormValue("variable_sip_authorized"),
 		InTenant:          c.FormValue("variable_tenant_id"),
+		Pass:              c.FormValue("variable_" + models.PassVar),
+		PassHidden:        c.FormValue("variable_"+models.PassHiddenVar) == "true",
+		Live:              true,
 		CameIn:            c.FormValue("Call-Direction") == "inbound",
 		CIDChosen:         c.FormValue("variable_"+models.CIDChosenVar) == "true",
 		CIDHidden:         c.FormValue("variable_callsign_cid_hidden") == "true",
