@@ -253,7 +253,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 | Event guard (fail2ban) | security / banned IPs | 🟡 | SIP bans use FreeSWITCH's source address, which is right. Behind a web proxy, the audit log, sessions, sign-in and provisioning limits, API keys and the request log all go by the client's own address, from a trusted proxy only (`TRUSTED_PROXIES`; empty trusts one on the same server) (2026-12-30) Still open: by default bans are only recorded, not enforced (`SENTRY_BACKEND=log-only`; `nft` or `ipset` blocks). The Security page says so |
 | Backup / restore | — | ✅ | Nightly system backups (database and files) to local disk, kept N, with a Backups page and downloads; a restore command that checks the archive and the encryption key first; encrypted (age) off-site copies to S3-compatible storage; one tenant exported to an encrypted file from its page, and imported on another server with a preview first (`BACKUP_DESIGN.md`) |
 | Hospitality | Hospitality, `HotelRoom` | ✅ | No hotel mode: replaced by generic capabilities each tenant configures separately (scoped API keys, event webhooks, request feature codes, scheduled calls, rename/reset endpoints; `INTEGRATIONS_DESIGN.md` §9). Example setup in `guides/HOSPITALITY.md`. The old `HotelRoom` page was removed on 2026-12-24; its guest names and links moved to extension names and the tag `room` |
-| Multi-server | Servers | 🟡 | One server at a time works against a database; others wait, and take over when it stops. The Servers page lists them (2026-12-30). Next: a standby with a copy of the database and files, then tenants spread over several servers ([MULTI_SERVER_DESIGN.md](MULTI_SERVER_DESIGN.md)) |
+| Multi-server | Servers | 🟡 | A standby server with a live copy of the database and files, that an admin tells to take over; an old server stays out when it comes back ([STANDBY.md](guides/STANDBY.md), 2026-12-31). Not tried on real machines. Next: tenants spread over several servers ([MULTI_SERVER_DESIGN.md](MULTI_SERVER_DESIGN.md)) |
 
 ### Commercial UC requirements (`docs/reference/UC Platform Comparison.xlsx`)
 
@@ -264,7 +264,7 @@ Status here is from a quick code search, so treat "?" as *verify*:
 | Requirement | CallSign | Note |
 |---|---|---|
 | Self-hosting, multi-tenant per server | ✅ | Core design |
-| Geographic redundancy | 🔲 | Step 2 of [MULTI_SERVER_DESIGN.md](MULTI_SERVER_DESIGN.md); also needs the API-down static fallback from the review |
+| Geographic redundancy | 🟡 | A standby server in another place ([STANDBY.md](guides/STANDBY.md)); phones and carriers are moved by DNS and by hand. Also needs the API-down static fallback from the review |
 | Mobile app (+ PSTN transfer/callback) | 🟡 | The portal installs on a phone, and shows calls as notifications while it's closed: tapping one opens it and answers (2026-12-30, not yet tried on real phones). An iPhone needs it on the Home Screen, iOS 16.4 or later. No native app, so no full-screen ringing |
 | Desktop app | ✅ | The portal installs as an app (Chrome, Edge, Safari) and shows incoming and missed calls as notifications, with Answer and Decline where the browser has buttons (2026-12-30). It has to be open |
 | Third-party phone provisioning | 🟡 | Line-key editor built; every tenant has a provisioning secret 16 built-in templates from six makers. Still open: trying them on real phones |

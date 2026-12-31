@@ -60,6 +60,8 @@ services:
       - NET_ADMIN
     environment:
       - SERVER_NAME=${SERVER_NAME:-}
+      - PEER_ADDRESS=${PEER_ADDRESS:-}
+      - PEER_LISTEN=${PEER_LISTEN:-:8090}
       - POSTGRES_HOST=${POSTGRES_HOST:-127.0.0.1}
       - POSTGRES_PORT=${POSTGRES_PORT:-5432}
       - POSTGRES_USER=${POSTGRES_USER:-callsign}
@@ -137,7 +139,7 @@ services:
       # The website's certificate, which FreeSWITCH uses too
       - caddy_data:/caddy:ro
     healthcheck:
-      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:${API_PORT:-8080}/api/health" ]
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:${API_PORT:-8080}/api/health?waiting=ok" ]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -2,6 +2,7 @@ package servers
 
 import (
 	"callsign/models"
+	"callsign/services/peer"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,8 +33,8 @@ func member(db *gorm.DB, name string, at *time.Time) *Member {
 
 func try(t *testing.T, m *Member) string {
 	t.Helper()
-	migrated := false
-	why, err := m.try(&migrated)
+	migrated, tries := false, 0
+	why, err := m.try(&migrated, &tries)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,4 +166,68 @@ func TestWaitingAnswers(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.Close()
+}
+
+func TestReplaced(t *testing.T) {
+	mine := peer.Status{System: "1", Timeline: 1}
+	for name, c := range map[string]struct {
+		theirs peer.Status
+		want   bool
+	}{
+		"took over":            {peer.Status{Working: true, System: "1", Timeline: 2}, true},
+		"starting again":       {peer.Status{System: "1", Timeline: 2}, true},
+		"a copy":               {peer.Status{Following: true, System: "1", Timeline: 2}, false},
+		"can't say yet":        {peer.Status{}, false},
+		"the one from before":  {peer.Status{Working: true, System: "1", Timeline: 1}, false},
+		"another installation": {peer.Status{Working: true, System: "2", Timeline: 9}, false},
+	} {
+		if got := replaced(mine, c.theirs) != ""; got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// A standby can't write its own line; the working server keeps it.
+func TestStandbyIsListed(t *testing.T) {
+	db, now := open(t), time.Now()
+	a := member(db, "a", &now)
+	try(t, a)
+	a.heard(peer.Status{Name: "b"}) // not working yet, as far as it knows
+	a.tell(func(s *peer.Status) { s.Working = true })
+	at := now.Add(-time.Minute)
+	a.heard(peer.Status{Name: "b", StartedAt: now, Files: &at, FilesProblem: "disk full"})
+	a.heard(peer.Status{Name: "a"})
+	all, err := List(db)
+	if err != nil || len(all) != 2 || all[0].Name != "a" || all[0].State != "working" {
+		t.Fatalf("%+v %v", all, err)
+	}
+	if b := all[1]; b.State != "waiting" || !b.Standby || b.FilesProblem != "disk full" || !b.FilesAt.Equal(at) {
+		t.Fatalf("%+v", b)
+	}
+	// Working, it is an ordinary line again.
+	now = now.Add(time.Hour)
+	b := member(db, "b", &now)
+	if why := try(t, b); why != "" {
+		t.Fatal(why)
+	}
+	if all, _ = List(db); all[0].Name != "b" || all[0].Standby || all[0].FilesAt != nil {
+		t.Fatalf("%+v", all)
+	}
+}
+
+// A promoted copy still has the lost server's lease, which nobody renews.
+func TestTakingOverDoesntWaitForTheOldLease(t *testing.T) {
+	db, now := open(t), time.Now()
+	a, b := member(db, "a", &now), member(db, "b", &now)
+	try(t, a)
+	b.took, b.before = true, a.run
+	if why := try(t, b); why != "" {
+		t.Fatal(why)
+	}
+	// Another one on the same copy waits for the one that was first.
+	c := member(db, "c", &now)
+	c.took, c.before = true, a.run
+	if try(t, c) == "" {
+		t.Fatal("two servers work")
+	}
 }

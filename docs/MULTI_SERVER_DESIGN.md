@@ -1,6 +1,6 @@
 # More than one server
 
-**Status, 2026-12-30:** step 1 of 5 is built. Until step 2, a second server on the same database only waits; it has no copy of the files or phones pointed at it.
+**Status, 2026-12-31:** steps 1 and 2 of 5 are built: the base, and the standby server ([how to use it](guides/STANDBY.md)).
 
 Two things people mean by "multi-server", as two setups. An install uses neither, either or both.
 
@@ -57,11 +57,12 @@ System → Servers lists them, by `SERVER_NAME` or the machine's name.
 ## Standby server (step 2)
 
 - **Database:** PostgreSQL's own streaming replication. The Servers page shows whether the copy is connected and how far behind it is.
-- **Files:** voicemail, faxes, recordings and tenants' audio are copied every few minutes from the main server. What was made since the last copy is lost with it, and the page says how old the copy is.
-- **Secrets:** the same `ENCRYPTION_KEY`, `ENCRYPTION_SALT` and `JWT_SECRET`, and the website's certificates.
-- **Takeover:** one command on the standby. It makes the database writable, and the waiting API starts working and gives FreeSWITCH its profiles and trunks.
+- **Files:** the folders a backup takes are copied every minute, new, changed and deleted ones. If the working server suddenly has none in a folder, the standby keeps its own: that looks like a disk that isn't mounted.
+- **The link:** each server answers the other on a port of its own (8090), over TLS with a key both make from `ENCRYPTION_KEY`. A server with other secrets, or without a key, isn't answered. There is no certificate to renew, and it doesn't depend on a domain.
+- **Secrets:** the working server's `.env`, but for what is the standby's own. The website's certificate is requested again when the domain moves.
+- **Takeover:** one command on the standby. It makes the database writable, and the waiting API starts working. FreeSWITCH starts then, or starts again if it was running, so that it reads its profiles and trunks.
 - **Phones and carriers** follow the tenants' domains: change the DNS records, or move the address where both servers are on one network. Phones come back at their next sign-in, so its length decides how long that takes. Carriers that send calls to an address need the second one on file.
-- **The old server coming back** still has a database that says it is the main one. Before it works, each server asks the other; whichever took over later is right, and the other waits until its database has been made a copy again.
+- **The old server coming back** still has a database that says it is the main one. PostgreSQL counts up a number, the timeline, each time a copy is made a database of its own. The two servers compare it, when they start and every 5 seconds: the lower one stops, signs its FreeSWITCH out of the trunks, and waits until its database has been made a copy again. An old server that can't reach the new one can't know, and works until it can.
 - **By an admin, not by itself.** Two servers that can't see each other can't tell a lost server from a lost link, and two that both work ring phones twice and split the data. Doing it automatically needs a third machine to vote (step 5).
 
 ## Shared load (steps 3 and 4)
@@ -81,7 +82,7 @@ System → Servers lists them, by `SERVER_NAME` or the machine's name.
 ## Steps
 
 1. ✔ **The base** (2026-12-30): the lease, waiting servers, the Servers page.
-2. **Standby:** the database copy and its state on the page, copying files, the takeover command, the old server staying out, and a guide. Tried by stopping the main server during calls.
+2. ✔ **Standby** (2026-12-31): `standby.sh`, the link, copying files, the takeover, the old server staying out, the state on the Servers page, and the guide. Tried with two full servers: the main one killed during a call (24 seconds until FreeSWITCH took calls; a wait that was 15 of them has gone since), a planned move back (4 seconds), a forced takeover, both starting at once, and an old server cut off and linked again. Not tried: two real machines, DNS and certificates moving, real phones and carriers, and a lot of data. Open: telling admins by email when the standby stops copying.
 3. **Tenants on servers:** the home server, jobs and configuration by server, the admin site reaching each server.
 4. **Calls between servers:** carrier calls passed on, trunks that sign in from one server, moving a tenant.
 5. **Both together:** a lost server's tenants moved to the others at once, and takeover without an admin, with a third machine.

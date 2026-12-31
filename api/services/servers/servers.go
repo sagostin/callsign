@@ -4,6 +4,7 @@ package servers
 
 import (
 	"callsign/models"
+	"callsign/services/peer"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -33,15 +35,28 @@ const (
 // ErrLost means another server has taken over.
 var ErrLost = errors.New("another server has taken over")
 
+// ErrReplaced means the standby has: with a database and a FreeSWITCH of its
+// own, so this one's has to let go of the trunks.
+var ErrReplaced = errors.New("the standby has taken over")
+
 // Member is this server among those that use the database.
 type Member struct {
 	db      *gorm.DB
 	name    string
 	run     string
 	started time.Time
-	stop    chan struct{}
-	done    chan struct{}
-	now     func(*gorm.DB) (time.Time, error)
+	// The other server of a standby pair, if there is one.
+	link *peer.Link
+	mu   sync.Mutex
+	told peer.Status // what this one tells it
+	took bool        // this server was a copy and took over
+	// before held the lease in the database this one is a copy of. It can't
+	// renew it here, so there is no need to wait for it.
+	before string
+
+	stop chan struct{}
+	done chan struct{}
+	now  func(*gorm.DB) (time.Time, error)
 }
 
 // Name is what this server is called: SERVER_NAME, or the machine's name.
@@ -60,6 +75,149 @@ func New(db *gorm.DB, name string) *Member {
 	// Asked every few seconds: only its errors are worth a line.
 	quiet := db.Session(&gorm.Session{NewDB: true, Logger: logger.Default.LogMode(logger.Error)})
 	return &Member{db: quiet, name: name, run: uuid.NewString(), stop: make(chan struct{}), done: make(chan struct{}), now: databaseTime}
+}
+
+// Pair links this server with the other of a standby pair, at address, and
+// answers it on listen.
+func (m *Member) Pair(address, listen, key, salt string, roots []peer.Root) error {
+	m.told = peer.Status{Name: m.name, StartedAt: time.Now()}
+	link, err := peer.New(address, key, salt, roots, m.status, m.heard)
+	if err != nil {
+		return err
+	}
+	if err := link.Listen(listen); err != nil {
+		return err
+	}
+	m.link = link
+	return nil
+}
+
+// TookOver is whether this server was the standby until Wait returned.
+func (m *Member) TookOver() bool { return m.took }
+
+func (m *Member) status() peer.Status {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.told
+}
+
+func (m *Member) tell(change func(*peer.Status)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	change(&m.told)
+}
+
+// heard keeps the line of the other server, which can't write one itself:
+// its database is a copy of this one.
+func (m *Member) heard(s peer.Status) {
+	if me := m.status(); !me.Working || s.Working || s.Name == "" {
+		return
+	}
+	if s.Name == m.name {
+		log.Warnf("The other server is called %q too: give each its own SERVER_NAME", s.Name)
+		return
+	}
+	now, err := m.now(m.db)
+	if err == nil {
+		err = m.db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&models.Server{Name: s.Name, StartedAt: s.StartedAt, LastSeen: now,
+			Standby: true, Note: s.Note, FilesAt: s.Files, FilesProblem: s.FilesProblem}).Error
+	}
+	if err != nil {
+		log.Warnf("Couldn't note how the standby is: %v", err)
+	}
+}
+
+// look reads which database this is: a copy keeps its id, and its timeline
+// goes up when it is made a database of its own.
+func (m *Member) look(following bool) error {
+	q := `SELECT (pg_control_system()).system_identifier::text AS system, `
+	if following {
+		q += `(pg_control_checkpoint()).timeline_id::bigint AS timeline`
+	} else {
+		q += `('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::bigint AS timeline`
+	}
+	var is struct {
+		System   string
+		Timeline int64
+	}
+	if m.db.Dialector.Name() == "postgres" {
+		if err := m.db.Raw(q).Scan(&is).Error; err != nil {
+			return err
+		}
+	}
+	m.tell(func(s *peer.Status) { s.Following, s.System, s.Timeline = following, is.System, is.Timeline })
+	return nil
+}
+
+// replaced says why this server's database is out of date: the other server
+// has a copy of it that took over. Whether that one works at this moment makes
+// no difference: both may be starting.
+func replaced(mine, theirs peer.Status) string {
+	if theirs.Following || theirs.System != mine.System || theirs.Timeline <= mine.Timeline {
+		return ""
+	}
+	return fmt.Sprintf("%s took over, so this server's database is out of date. Make it a copy again: ./standby.sh join", theirs.Name)
+}
+
+// patience is how often a starting server asks one that doesn't answer,
+// before it works without knowing.
+const patience = 5
+
+// askFirst returns why this server must wait for the other one.
+func (m *Member) askFirst(tries *int) string {
+	theirs, err := m.link.Ask(context.Background())
+	if err == nil && theirs.System == "" {
+		err = errors.New("it is starting")
+	}
+	if err != nil {
+		if *tries++; m.took || *tries >= patience {
+			return ""
+		}
+		return "The other server can't say how it is: " + err.Error() + ". Asking a few more times."
+	}
+	*tries = 0
+	mine := m.status()
+	why := replaced(mine, theirs)
+	if why == "" && theirs.Working && theirs.System != mine.System {
+		log.Warnf("%s works with a database of its own, not a copy of this one", theirs.Name)
+	}
+	m.tell(func(s *peer.Status) { s.Note = why })
+	return why
+}
+
+// copyEvery is the pause between two copies of the files.
+const copyEvery = time.Minute
+
+// copyFiles keeps this standby's files up to date until ctx ends.
+func (m *Member) copyFiles(ctx context.Context) {
+	for {
+		pause := renew
+		if theirs, err := m.link.Ask(ctx); err == nil && theirs.Working && theirs.System == m.status().System {
+			pause = copyEvery
+			began := time.Now()
+			n, err := m.link.Copy(ctx)
+			if ctx.Err() != nil {
+				return
+			}
+			m.tell(func(s *peer.Status) {
+				if s.FilesProblem = ""; err != nil {
+					s.FilesProblem = err.Error()
+				} else {
+					s.Files = &began
+				}
+			})
+			if err != nil {
+				log.Warnf("Copying files: %v", err)
+			} else if n > 0 {
+				log.Infof("Copied %d files from %s", n, theirs.Name)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(pause):
+		}
+	}
 }
 
 // databaseTime is the database's clock, the one every server shares.
@@ -90,10 +248,21 @@ func (m *Member) Wait(ctx context.Context, addr string) error {
 			web.Close()
 		}
 	}()
-	migrated, said := false, ""
+	copying, stopCopying := context.WithCancel(ctx)
+	var copies sync.WaitGroup
+	defer func() { stopCopying(); copies.Wait() }()
+	migrated, said, tries, started := false, "", 0, false
 	for {
-		why, err := m.try(&migrated)
+		why, err := m.try(&migrated, &tries)
+		if m.link != nil && m.status().Following && !started {
+			started = true
+			copies.Go(func() { m.copyFiles(copying) })
+			copies.Go(func() { m.greet(copying) })
+		}
 		if err == nil && why == "" {
+			m.tell(func(s *peer.Status) {
+				s.Working, s.Following, s.Note, s.Files, s.FilesProblem = true, false, "", nil, ""
+			})
 			log.Infof("This server (%s) is the one that works", m.name)
 			return nil
 		}
@@ -116,13 +285,28 @@ func (m *Member) Wait(ctx context.Context, addr string) error {
 }
 
 // try takes the lease, or says why it can't.
-func (m *Member) try(migrated *bool) (why string, err error) {
+func (m *Member) try(migrated *bool, tries *int) (why string, err error) {
 	following, err := m.readOnly()
 	if err != nil {
 		return "", err
 	}
+	if m.link != nil {
+		if err := m.look(following); err != nil {
+			return "", err
+		}
+	}
 	if following {
+		m.took = true // when this ends
+		var l models.ServerLease
+		if m.db.Limit(1).Find(&l, row).Error == nil {
+			m.before = l.Holder
+		}
 		return "The database here is a copy of another server's.", nil
+	}
+	if m.link != nil {
+		if why := m.askFirst(tries); why != "" {
+			return why, nil
+		}
 	}
 	if !*migrated {
 		// Only these: the rest is for the server that works.
@@ -161,11 +345,12 @@ func (m *Member) take() (holder string, err error) {
 		if err != nil {
 			return err
 		}
-		if l.Holder != "" && l.Holder != m.run && now.Sub(l.RenewedAt) < Lease {
+		left := l.Holder == "" || l.Holder == m.before
+		if !left && l.Holder != m.run && now.Sub(l.RenewedAt) < Lease {
 			holder = l.Server
 			return nil
 		}
-		if l.Holder != "" && l.Holder != m.run {
+		if !left && l.Holder != m.run {
 			log.Warnf("%s hasn't been heard from since %s: this server takes its place", l.Server, l.RenewedAt.Format(time.RFC3339))
 		}
 		return tx.Model(&l).Select("Holder", "Server", "Epoch", "RenewedAt").
@@ -195,6 +380,9 @@ func (m *Member) seen() error {
 // can take the lease there either.
 func (m *Member) Keep(lost func(error)) {
 	defer close(m.done)
+	if m.link != nil {
+		go m.watch(lost)
+	}
 	t := time.NewTicker(renew)
 	defer t.Stop()
 	for {
@@ -210,6 +398,43 @@ func (m *Member) Keep(lost func(error)) {
 		}
 		if err != nil {
 			log.Warnf("The database didn't hear from this server: %v", err)
+		}
+	}
+}
+
+// watch stops this server when the other one has taken over: this one was cut
+// off, not gone, and there would be two.
+func (m *Member) watch(lost func(error)) {
+	t := time.NewTicker(renew)
+	defer t.Stop()
+	for {
+		if theirs, err := m.link.Ask(context.Background()); err == nil {
+			if why := replaced(m.status(), theirs); why != "" {
+				lost(fmt.Errorf("%w: %s", ErrReplaced, why))
+				return
+			}
+		}
+		select {
+		case <-m.stop:
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// greet tells the working server that this standby is there.
+func (m *Member) greet(ctx context.Context) {
+	for said := false; ; {
+		if _, err := m.link.Ask(ctx); err != nil && !said && ctx.Err() == nil {
+			log.Warnf("The other server doesn't answer: %v", err)
+			said = true
+		} else if err == nil {
+			said = false
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(renew):
 		}
 	}
 }
@@ -257,8 +482,11 @@ func (m *Member) Release() {
 func answerWaiting(addr string) *http.Server {
 	s := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Retry-After", "5")
-		w.WriteHeader(http.StatusServiceUnavailable)
+		// Waiting is no fault: whoever only asks whether this runs is told so.
+		if !(r.URL.Path == "/api/health" && r.URL.Query().Get("waiting") == "ok") {
+			w.Header().Set("Retry-After", "5")
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "standby", "error": "This server is waiting; another one works"})
 	})}
 	l, err := net.Listen("tcp", addr)
@@ -276,6 +504,36 @@ func answerWaiting(addr string) *http.Server {
 type Listed struct {
 	models.Server
 	State string `json:"state"` // working, waiting, stopped or lost
+	// Database is how a standby's copy of the database is.
+	Database *Copy `json:"database,omitempty"`
+}
+
+// Copy is a copy of the database that follows this one.
+type Copy struct {
+	Connected bool  `json:"connected"`
+	Behind    int64 `json:"behind"` // bytes of changes it hasn't got yet
+	// Broken is a copy so far behind that what it misses is gone: it has to
+	// be made again.
+	Broken bool `json:"broken"`
+}
+
+// Slot is the place in the database's log that standby.sh keeps for the standby.
+const Slot = "callsign_standby"
+
+func databaseCopy(db *gorm.DB, name string) *Copy {
+	if db.Dialector.Name() != "postgres" {
+		return nil
+	}
+	var c Copy
+	if err := db.Raw(`SELECT
+		EXISTS (SELECT 1 FROM pg_stat_replication WHERE application_name = @name AND state = 'streaming') AS connected,
+		COALESCE((SELECT max(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)) FROM pg_stat_replication WHERE application_name = @name), 0)::bigint AS behind,
+		EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name = @slot AND wal_status = 'lost') AS broken`,
+		map[string]any{"name": name, "slot": Slot}).Scan(&c).Error; err != nil {
+		log.Warnf("Couldn't read how the standby's database is: %v", err)
+		return nil
+	}
+	return &c
 }
 
 // List is every server that has used the database, the working one first.
@@ -296,6 +554,9 @@ func List(db *gorm.DB) ([]Listed, error) {
 	var rest []Listed
 	for _, s := range all {
 		l := Listed{Server: s}
+		if s.Standby {
+			l.Database = databaseCopy(db, s.Name)
+		}
 		switch {
 		case lease.Holder != "" && lease.Server == s.Name && now.Sub(lease.RenewedAt) < Lease:
 			l.State = "working"
