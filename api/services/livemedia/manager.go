@@ -455,7 +455,7 @@ func (m *Manager) Recover() {
 		return
 	}
 	var rows []models.LiveStream
-	m.cfg.DB.Where("state <> ?", models.LiveStreamFailed).Find(&rows)
+	models.Here(m.cfg.DB, "tenant_id").Where("state <> ?", models.LiveStreamFailed).Find(&rows)
 	for _, r := range rows {
 		alive, err := m.callExists(r.CallUUID)
 		if err != nil {

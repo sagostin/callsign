@@ -27,10 +27,15 @@ func OwnTrunkLimit(db *gorm.DB, tenantID uint) (int, error) {
 	return int(g.TargetID), err
 }
 
-// LiveTrunks narrows a query to the trunks that work now: those that are on,
-// and of the ones tenants added, those of tenants that may have them.
+// LiveTrunks narrows a query to the trunks that work now, on this server:
+// those that are on, and of the ones tenants added, those of its tenants that
+// may have them.
 func LiveTrunks(db *gorm.DB) *gorm.DB {
 	fresh := db.Session(&gorm.Session{NewDB: true})
+	if thisServer != "" {
+		db = db.Where("(by_tenant = ? AND (register = ? OR server = ?)) OR tenant_id IN (?)", false, false, thisServer,
+			fresh.Model(&Tenant{}).Select("id").Where("server = ?", thisServer))
+	}
 	return db.Where("enabled = ? AND (by_tenant = ? OR (tenant_id IN (?) AND tenant_id IN (?)))", true, false,
 		fresh.Model(&RoutingGrant{}).Select("tenant_id").Where("kind = ?", GrantOwnTrunks),
 		fresh.Model(&Tenant{}).Select("id").Where("enabled = ?", true))

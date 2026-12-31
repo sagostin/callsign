@@ -4,8 +4,10 @@
 package trunks
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -38,7 +40,8 @@ type Directory struct {
 
 	sync    sync.Mutex              // one Sync at a time
 	known   map[string][]netip.Addr // the last answer for each host
-	loaded  map[string]string       // tenants' trunks the switch has: name to settings
+	loaded  map[string]string       // tenants' trunks the switch has: name to settings; with several servers, the provider's too
+	profile map[string]string       // the SIP profile each of those is on
 	allowed string                  // the addresses the switch lets in
 
 	mu  sync.RWMutex
@@ -137,6 +140,14 @@ func settings(g *models.Gateway) string {
 		g.AuthUsername, g.Realm, g.FromUser, g.FromDomain, g.CallerIDInFrom, g.Ping}))))
 }
 
+// everything is everything about a provider's trunk, to see that it changed.
+func everything(g *models.Gateway) string {
+	is := *g
+	is.CreatedAt, is.UpdatedAt = time.Time{}, time.Time{}
+	b, _ := json.Marshal(&is)
+	return fmt.Sprintf("%x", sha256.Sum256(append(b, g.Password...)))
+}
+
 // Sync looks trunks up again and makes the switch match: their addresses let
 // in, and tenants' trunks loaded or removed.
 func (d *Directory) Sync() error {
@@ -153,6 +164,19 @@ func (d *Directory) Sync() error {
 	var acl models.ACL
 	if err := d.DB.Where("name = ? AND enabled = ?", ProvidersACL, true).Preload("Nodes", "enabled = ?", true).Limit(1).Find(&acl).Error; err != nil {
 		return err
+	}
+	want := map[string]string{}
+	d.profile = map[string]string{}
+	if models.ThisServer() != "" {
+		// Another server may have been the one asked to change them.
+		for i := range live {
+			if g := &live[i]; !g.ByTenant {
+				want[g.GatewayName] = everything(g)
+			}
+		}
+	}
+	for i := range all {
+		d.profile[all[i].GatewayName] = cmp.Or(all[i].ProfileName, "external")
 	}
 	live = slices.DeleteFunc(live, func(g models.Gateway) bool { return !g.ByTenant && g.OutboundOnly })
 	hosts := map[string]bool{}
@@ -178,7 +202,6 @@ func (d *Directory) Sync() error {
 	isDenied := func(ip netip.Addr) bool {
 		return slices.ContainsFunc(denied, func(p netip.Prefix) bool { return p.Contains(ip) })
 	}
-	want := map[string]string{}
 	for i := range live {
 		g := &live[i]
 		var ips []netip.Addr
@@ -296,23 +319,21 @@ func (d *Directory) apply(all []models.Gateway, want map[string]string) error {
 	if d.loaded == nil { // first run: what the switch has is as it was
 		d.loaded = map[string]string{}
 		for i := range all {
-			if g := &all[i]; g.ByTenant {
+			if g := &all[i]; g.ByTenant || models.ThisServer() != "" {
 				d.loaded[g.GatewayName] = want[g.GatewayName]
 			}
 		}
-		if len(want) > 0 {
-			if _, err := d.FS("sofia profile external rescan"); err != nil {
-				d.loaded = nil
-				return err
-			}
+		if err := d.rescan(slices.Collect(maps.Keys(want))); err != nil {
+			d.loaded = nil
+			return err
 		}
 	}
-	rescan := false
+	var missing []string
 	for name, had := range maps.Clone(d.loaded) {
 		if now, ok := want[name]; ok && now == had {
 			continue
 		}
-		if _, err := d.FS("sofia profile external killgw " + name); err != nil {
+		if _, err := d.FS("sofia profile " + d.on(name) + " killgw " + name); err != nil && !strings.Contains(err.Error(), "no such gateway") {
 			return err
 		}
 		delete(d.loaded, name)
@@ -322,14 +343,32 @@ func (d *Directory) apply(all []models.Gateway, want map[string]string) error {
 	}
 	for name := range want {
 		if _, ok := d.loaded[name]; !ok {
-			rescan = true
+			missing = append(missing, name)
 		}
 	}
-	if rescan {
-		if _, err := d.FS("sofia profile external rescan"); err != nil {
+	if len(missing) > 0 {
+		if err := d.rescan(missing); err != nil {
 			return err
 		}
 		d.loaded = want
+	}
+	return nil
+}
+
+// on is the SIP profile a trunk is on. One that was deleted may have been on
+// any; the switch finds it by its name.
+func (d *Directory) on(name string) string { return cmp.Or(d.profile[name], "external") }
+
+// rescan makes the switch load trunks that are new to it.
+func (d *Directory) rescan(names []string) error {
+	profiles := map[string]bool{}
+	for _, n := range names {
+		profiles[d.on(n)] = true
+	}
+	for _, p := range slices.Sorted(maps.Keys(profiles)) {
+		if _, err := d.FS("sofia profile " + p + " rescan"); err != nil {
+			return err
+		}
 	}
 	return nil
 }

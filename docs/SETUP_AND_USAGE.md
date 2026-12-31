@@ -76,8 +76,10 @@ Key variables that must be set for production:
 | `DEFAULT_ADMIN_PASSWORD` | Recommended | Override default admin password |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | No | The email server for the whole system. **System → Global Settings → Email server** can set one instead, without a restart, and takes precedence |
 | `TRUSTED_PROXIES` | No | Reverse proxies whose `X-Forwarded-For` is believed (addresses or CIDRs), for the client's address in the audit log, sign-in and provisioning limits, and API keys. Empty trusts a proxy on the same server, as the bundled Caddy is. With another proxy or load balancer in front, list it too, with `127.0.0.1`, and set `trusted_proxies` in the Caddyfile. `none` trusts nobody |
-| `SERVER_NAME` | No | What this server is called on **System → Servers**. Default: the machine's name. A standby pair needs different names |
+| `SERVER_NAME` | No | What this server is called on **System → Servers**. Default: the machine's name. Servers that use one database, and a standby pair, need different names. With several servers, tenants are assigned to it: don't change it |
 | `PEER_ADDRESS` | No | The other server of a standby pair; `./standby.sh` sets it ([STANDBY.md](guides/STANDBY.md)). `PEER_LISTEN` is where this one answers it (`:8090`) |
+| `SERVER_ADDRESS` | No | Where the other servers reach this one, when several share the load ([SHARED_LOAD.md](guides/SHARED_LOAD.md)). Empty, it works alone. Not together with `PEER_ADDRESS` |
+| `POSTGRES_SSLMODE` | No | `require` for a database on another machine that takes encrypted connections. Default: `disable` |
 
 See `docs/ARCHITECTURE.md` for the full configuration reference.
 
@@ -222,7 +224,7 @@ To restore from a copy, download it from the bucket (`aws s3 cp`, `mc cp`, or th
 
 5. Start the API (`docker compose start api`). It rewrites FreeSWITCH's configuration from the restored database.
 
-The restore refuses while anything else is connected to the database (stop the API first; `--force` overrides). It replaces every table the backup has; a table the backup doesn't know is left, which is why a fresh install is the clean target. Files already on the server that the backup doesn't have are left too. Backups listed on the page whose archive isn't on this server say so.
+The restore refuses while anything else is connected to the database (stop the API first; `--force` overrides). It replaces every table the backup has; a table the backup doesn't know is left, which is why a fresh install is the clean target. Files already on the server that the backup doesn't have are left too. Backups listed on the page whose archive isn't on this server say so. `--files-only` writes the files back and leaves the database alone, for one of several servers that [share the load](guides/SHARED_LOAD.md).
 
 ---
 
@@ -842,7 +844,7 @@ Full audit trail of administrative actions. Every create, update, and delete ope
 
 ![Infrastructure](screenshots/system-infrastructure.png)
 
-- **Servers**: which server works and which wait. A [standby server](guides/STANDBY.md) has a copy of the database and files, and the page says whether both are up to date. One server works at a time; a waiting one answers `/api/health` with 503
+- **Servers**: which server works and which wait. A [standby server](guides/STANDBY.md) has a copy of the database and files, and the page says whether both are up to date. One server works at a time, and a waiting one answers `/api/health` with 503, unless several [share the load](guides/SHARED_LOAD.md): then the page shows each one's calls, sign-ins and tenants
 - **System Status**: FreeSWITCH status, ESL connection, database health
 - **System Stats**: Active calls, registrations, uptime
 - **System Logs**: live log lines from FreeSWITCH and CallSign, with a box for FreeSWITCH commands (each one is recorded in the audit log)

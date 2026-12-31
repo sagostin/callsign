@@ -36,6 +36,7 @@ import (
 	"callsign/services/numberlists"
 	"callsign/services/oncall"
 	"callsign/services/parking"
+	"callsign/services/passon"
 	"callsign/services/push"
 	"callsign/services/queuecallback"
 	"callsign/services/recordingstorage"
@@ -129,6 +130,11 @@ func main() {
 			log.Fatalf("The other server can't be reached or answered: %v", err)
 		}
 	}
+	if cfg.ServerAddress != "" {
+		if err := shareLoad(member, cfg); err != nil {
+			log.Fatalf("The load can't be shared: %v", err)
+		}
+	}
 	if err := member.Wait(context.Background(), cfg.ServerHost+":"+cfg.ServerPort); err != nil {
 		log.Fatal(err)
 	}
@@ -148,7 +154,11 @@ func main() {
 		go restartSwitch(cfg)
 	}
 
-	// Run database migrations
+	// Run database migrations, one server after the other
+	migrated, err := member.Alone(context.Background())
+	if err != nil {
+		log.Fatalf("Couldn't tell whether another server changes the database: %v", err)
+	}
 	if err := models.AutoMigrate(db); err != nil {
 		logManager.Error("STARTUP", "Failed to run database migrations: "+err.Error(), nil)
 		log.Fatalf("Failed to run database migrations: %v", err)
@@ -267,6 +277,11 @@ func main() {
 		logManager.Warn("STARTUP", "Failed to seed default SIP profiles: "+err.Error(), nil)
 		log.Warnf("Failed to seed default SIP profiles: %v", err)
 	}
+
+	if err := member.Adopt(); err != nil {
+		log.Fatalf("The tenants couldn't be put on this server: %v", err)
+	}
+	migrated()
 
 	// Sync DB profiles to disk (sofia.conf loads profiles via X-PRE-PROCESS from sip_profiles/*.xml)
 	profileSyncer := freeswitch.NewProfileSyncer(cfg.SIPProfilesPath, db)
@@ -459,6 +474,7 @@ func main() {
 
 		// Start periodic PG → ClickHouse sync (every 5 minutes)
 		syncJob := cdr.NewSyncJob(db, chClient)
+		syncJob.Active = member.Leading
 		syncJob.StartPeriodicSync(5 * time.Minute)
 
 		// Start daily PG cleanup (remove synced records older than 90 days)
@@ -466,6 +482,9 @@ func main() {
 			ticker := time.NewTicker(24 * time.Hour)
 			defer ticker.Stop()
 			for range ticker.C {
+				if !member.Leading() {
+					continue
+				}
 				if err := syncJob.CleanupOldRecords(90); err != nil {
 					log.Errorf("CDR cleanup failed: %v", err)
 				}
@@ -482,6 +501,9 @@ func main() {
 				log.Errorf("Recording retention: %v", err)
 			} else if n > 0 {
 				log.Infof("Recording retention: deleted %d expired recordings", n)
+			}
+			if !member.Leading() {
+				return
 			}
 			// Live transcripts of calls with no recording keep as long.
 			if n, err := models.PurgeExpiredLiveTranscripts(db, time.Now()); err != nil {
@@ -508,6 +530,9 @@ func main() {
 
 	// Initialize router with ESL manager reference
 	r := router.NewRouter(db, cfg)
+	if cfg.ServerAddress != "" {
+		r.Share(&passon.Sender{DB: db, Servers: member}, member.Changed)
+	}
 	// IVR "Send SMS" steps send through the tenant's messaging providers.
 	ivrService.SetMessagingManager(r.MsgManager)
 	r.Init()
@@ -603,17 +628,27 @@ func main() {
 	// Tenants' own trunks: their addresses, and the switch having them.
 	go r.Handler.Trunks.Run(stopMail)
 	// Number lists that come from an address.
-	go (&numberlists.Worker{DB: db, Changed: r.Handler.RoutingChanged}).Run(stopMail)
+	go (&numberlists.Worker{DB: db, Active: member.Leading, Changed: func() {
+		r.Handler.RoutingChanged()
+		member.Changed()
+	}}).Run(stopMail)
 	go switchLog.Run(stopMail)
 
 	// Event webhooks: the outbox is fanned out and delivered every few seconds.
 	eventsCtx, stopEvents := context.WithCancel(context.Background())
 	defer stopEvents()
-	events.NewWorker(db).Start(eventsCtx)
+	delivery := events.NewWorker(db)
+	delivery.Active = member.Leading
+	delivery.Start(eventsCtx)
+	pushes.Active = member.Leading
 	go pushes.Run(eventsCtx)
 
 	// Transcription: voicemail (and later recordings) sent to the speech provider.
 	transcription.NewWorker(db, cfg.PublicURL).Start(eventsCtx)
+
+	if cfg.ServerAddress != "" {
+		go member.Follow(eventsCtx, r.Handler.Refresh, r.Handler.CopyShared)
+	}
 
 	// Graceful shutdown handling
 	quit := make(chan os.Signal, 1)

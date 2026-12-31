@@ -353,7 +353,7 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | Method | Path | Description |
 |---|---|---|
 | CRUD | `/api/system/gateways[/:id]` | SIP trunk/gateway management |
-| GET | `/api/system/gateways/status` | Live gateway status |
+| GET | `/api/system/gateways/status` | Live gateway status. With several servers, `server` is the one a trunk is on, when it is on just one |
 | CRUD | `/api/system/sip-profiles[/:id]` | SIP profile management |
 | POST | `/api/system/sip-profiles/sync` | Import profiles from disk |
 
@@ -394,7 +394,7 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | POST | `/api/system/email/test` | Send yourself a test through it |
 | GET | `/api/system/status` | System status |
 | GET | `/api/system/stats` | System statistics |
-| GET | `/api/system/servers` | The servers that use this database: `state` is `working`, `waiting`, `stopped` or `lost` |
+| GET | `/api/system/servers` | The servers that use this database: `state` is `working`, `waiting`, `stopped` or `lost`. With several that [share the load](guides/SHARED_LOAD.md): `address`, `tenants` on it, and whether it `leads`. Any `/api/system` request takes `?server=NAME` to ask that server, and `POST /api/system/tenants` and `/setup` to create the tenant there. A tenant's requests go to its server by themselves, or answer 503 while it isn't running. The WebSocket `/api/ws/notifications` takes `?tenant=ID` for that |
 | DELETE | `/api/system/servers/:name` | Take a server that no longer runs off the list |
 | GET | `/api/system/logs` | The latest log lines, oldest first: `?source=freeswitch\|api`, `?level=` (that level and worse), `?search=`, `?limit=` (500, at most 5000) |
 | GET | `/api/system/xml/debug` | XML debug output |

@@ -1,5 +1,5 @@
-// Package servers makes sure one server at a time works against a database.
-// The others wait. See docs/MULTI_SERVER_DESIGN.md.
+// Package servers makes sure one server at a time works against a database, or
+// that several share the work. See docs/MULTI_SERVER_DESIGN.md.
 package servers
 
 import (
@@ -53,6 +53,8 @@ type Member struct {
 	// before held the lease in the database this one is a copy of. It can't
 	// renew it here, so there is no need to wait for it.
 	before string
+
+	shared *sharing // set when it is one of several that work
 
 	stop chan struct{}
 	done chan struct{}
@@ -263,7 +265,11 @@ func (m *Member) Wait(ctx context.Context, addr string) error {
 			m.tell(func(s *peer.Status) {
 				s.Working, s.Following, s.Note, s.Files, s.FilesProblem = true, false, "", nil, ""
 			})
-			log.Infof("This server (%s) is the one that works", m.name)
+			if m.shared != nil {
+				log.Infof("This server (%s) shares the load", m.name)
+			} else {
+				log.Infof("This server (%s) is the one that works", m.name)
+			}
 			return nil
 		}
 		if err != nil {
@@ -315,7 +321,13 @@ func (m *Member) try(migrated *bool, tries *int) (why string, err error) {
 		}
 		*migrated = true
 	}
+	if m.shared != nil {
+		return m.join()
+	}
 	holder, err := m.take()
+	if errors.Is(err, errAlone) {
+		return err.Error(), nil
+	}
 	if err != nil {
 		return "", err
 	}
@@ -344,6 +356,11 @@ func (m *Member) take() (holder string, err error) {
 		now, err := m.now(tx)
 		if err != nil {
 			return err
+		}
+		if others, err := m.sharedByOthers(tx, now); err != nil {
+			return err
+		} else if others {
+			return errAlone
 		}
 		left := l.Holder == "" || l.Holder == m.before
 		if !left && l.Holder != m.run && now.Sub(l.RenewedAt) < Lease {
@@ -440,6 +457,9 @@ func (m *Member) greet(ctx context.Context) {
 }
 
 func (m *Member) renew() error {
+	if m.shared != nil {
+		return m.tick()
+	}
 	now, err := m.now(m.db)
 	if err != nil {
 		return err
@@ -472,7 +492,7 @@ func (m *Member) Release() {
 		log.Warnf("Couldn't tell the other servers that this one stops: %v", res.Error)
 		return
 	}
-	if now, err := m.now(m.db); err == nil && res.RowsAffected > 0 {
+	if now, err := m.now(m.db); err == nil && (res.RowsAffected > 0 || m.shared != nil) {
 		m.db.Model(&models.Server{}).Where("name = ?", m.name).Updates(map[string]any{"last_seen": now, "stopped_at": now})
 	}
 }
@@ -504,6 +524,9 @@ func answerWaiting(addr string) *http.Server {
 type Listed struct {
 	models.Server
 	State string `json:"state"` // working, waiting, stopped or lost
+	Leads bool   `json:"leads"` // of several that work
+	// Tenants live on it, when several share the load.
+	Tenants int64 `json:"tenants"`
 	// Database is how a standby's copy of the database is.
 	Database *Copy `json:"database,omitempty"`
 }
@@ -557,8 +580,19 @@ func List(db *gorm.DB) ([]Listed, error) {
 		if s.Standby {
 			l.Database = databaseCopy(db, s.Name)
 		}
+		if s.Address != "" {
+			if err := db.Model(&models.Tenant{}).Where("server = ?", s.Name).Count(&l.Tenants).Error; err != nil {
+				return nil, err
+			}
+			l.Leads = lease.Holder != "" && lease.Server == s.Name && now.Sub(lease.RenewedAt) < Lease
+			if live(&s, now) {
+				l.State = "working"
+				out = append(out, l)
+				continue
+			}
+		}
 		switch {
-		case lease.Holder != "" && lease.Server == s.Name && now.Sub(lease.RenewedAt) < Lease:
+		case s.Address == "" && lease.Holder != "" && lease.Server == s.Name && now.Sub(lease.RenewedAt) < Lease:
 			l.State = "working"
 			out = append(out, l)
 			continue
@@ -577,6 +611,9 @@ func List(db *gorm.DB) ([]Listed, error) {
 // ErrInUse means the server still runs.
 var ErrInUse = errors.New("this server is running")
 
+// ErrHasTenants means tenants still live on the server.
+var ErrHasTenants = errors.New("tenants live on this server")
+
 // Forget takes a server that no longer runs off the list.
 func Forget(db *gorm.DB, name string) error {
 	all, err := List(db)
@@ -589,6 +626,9 @@ func Forget(db *gorm.DB, name string) error {
 		}
 		if s.State == "working" || s.State == "waiting" {
 			return ErrInUse
+		}
+		if s.Tenants > 0 {
+			return ErrHasTenants
 		}
 		return db.Where("name = ?", name).Delete(&models.Server{}).Error
 	}

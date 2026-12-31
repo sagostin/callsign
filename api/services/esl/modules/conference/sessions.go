@@ -120,7 +120,7 @@ func (s *Service) sweepLoop() {
 // the API restarted while they were in a room.
 func (s *Service) sweep(now time.Time) {
 	var open []models.ConferenceSession
-	if s.db.Where("end_time IS NULL").Find(&open).Error != nil || len(open) == 0 {
+	if models.Here(s.db, "tenant_id").Where("end_time IS NULL").Find(&open).Error != nil || len(open) == 0 {
 		return
 	}
 	rooms, err := s.ListLive()

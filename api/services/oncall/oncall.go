@@ -141,7 +141,7 @@ func (w *Worker) Tick() {
 	w.deleteHeld()
 
 	var open []models.OnCallAlert
-	if err := w.DB.Where("status IN ?", models.OnCallOpen).Order("id").Find(&open).Error; err != nil {
+	if err := models.Here(w.DB, "tenant_id").Where("status IN ?", models.OnCallOpen).Order("id").Find(&open).Error; err != nil {
 		log.WithError(err).Warn("On call: couldn't read the alerts")
 		return
 	}
@@ -499,7 +499,7 @@ func (w *Worker) missed(a *models.OnCallAlert, why string) {
 // their alert, which is now over.
 func (w *Worker) deleteHeld() {
 	var rows []models.OnCallAlert
-	w.DB.Where("delete_message = ? AND status NOT IN ?", true, models.OnCallOpen).Find(&rows)
+	models.Here(w.DB, "tenant_id").Where("delete_message = ? AND status NOT IN ?", true, models.OnCallOpen).Find(&rows)
 	for _, a := range rows {
 		if w.DB.Model(&models.OnCallAlert{}).Where("id = ? AND delete_message = ?", a.ID, true).Update("delete_message", false).RowsAffected != 1 {
 			continue

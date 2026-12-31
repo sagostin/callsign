@@ -606,7 +606,7 @@ func (s *Service) DeleteExport(e *models.TenantExport) error {
 // PruneExports removes exports older than ExportTTL.
 func (s *Service) PruneExports() {
 	var old []models.TenantExport
-	s.DB.Where("status <> ? AND created_at < ?", models.BackupRunning, s.now().Add(-ExportTTL)).Find(&old)
+	models.OnThisServer(s.DB).Where("status <> ? AND created_at < ?", models.BackupRunning, s.now().Add(-ExportTTL)).Find(&old)
 	for i := range old {
 		if err := s.DeleteExport(&old[i]); err != nil {
 			log.WithError(err).Warn("tenant export: couldn't remove an old export")
@@ -615,7 +615,7 @@ func (s *Service) PruneExports() {
 }
 
 func (s *Service) recoverExports() {
-	s.DB.Model(&models.TenantExport{}).Where("status = ?", models.BackupRunning).
+	models.OnThisServer(s.DB).Model(&models.TenantExport{}).Where("status = ?", models.BackupRunning).
 		Updates(map[string]interface{}{"status": models.BackupFailed, "error": "didn't finish: the API restarted while it ran", "finished_at": s.now()})
 	for _, pat := range []string{".tenant-*", ".work-*"} {
 		matches, _ := filepath.Glob(filepath.Join(s.ExportDir(), pat))

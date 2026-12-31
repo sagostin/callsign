@@ -29,6 +29,10 @@ func (h *FSHandler) handleDialplan(req *XMLCurlRequest) string {
 		return refuseXML(context)
 	}
 
+	if context != "public" && models.DomainElsewhere(h.DB, context) {
+		return elsewhereXML(context)
+	}
+
 	// Determine dialplan mode
 	// "single" mode: lookup specific destination (inbound routes)
 	// "multiple" mode: get all dialplans for context (internal calls)
@@ -85,6 +89,10 @@ func (h *FSHandler) buildSingleDialplan(req *XMLCurlRequest) string {
 		log.Warnf("Inbound %s: tenant %d missing", req.DestinationNumber, dest.TenantID)
 		return ""
 	}
+	if home := models.Elsewhere(h.DB, tenant.ID); home != "" {
+		log.Warnf("Inbound %s: its tenant is on %s. The carrier should send it there", req.DestinationNumber, home)
+		return elsewhereXML(req.Context)
+	}
 	// Turned off, its emergency calls still go out, so for a while after one
 	// emergency services can call back.
 	if !tenant.Enabled && !models.RecentEmergency(h.DB, tenant.ID, time.Now()) {
@@ -115,14 +123,20 @@ func (h *FSHandler) wrongTenant(req *XMLCurlRequest, context string) bool {
 }
 
 // refuseXML answers a call as for a number that doesn't exist.
-func refuseXML(context string) string {
+func refuseXML(context string) string { return respondXML(context, "404 Not Found") }
+
+// elsewhereXML answers a call for a tenant on another server so that a carrier
+// with several addresses tries the next one.
+func elsewhereXML(context string) string { return respondXML(context, "503 Service Unavailable") }
+
+func respondXML(context, answer string) string {
 	return `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <document type="freeswitch/xml">
   <section name="dialplan" description="Dialplan">
     <context name="` + xmlEscape(context) + `">
       <extension name="not_a_number_here">
         <condition>
-          <action application="respond" data="404 Not Found"/>
+          <action application="respond" data="` + answer + `"/>
         </condition>
       </extension>
     </context>

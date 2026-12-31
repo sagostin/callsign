@@ -17,6 +17,7 @@ import (
 	"callsign/config"
 	"callsign/models"
 	"callsign/services/backup"
+	"callsign/services/passon"
 	"callsign/services/peer"
 	"callsign/services/servers"
 
@@ -35,12 +36,13 @@ other server is lost or was stopped.
   --force  even though the other server still works
 `
 
-// peerAddress is PEER_ADDRESS with the usual port when it has none.
-func peerAddress(cfg *config.Config) string {
-	if _, _, err := net.SplitHostPort(cfg.PeerAddress); err == nil {
-		return cfg.PeerAddress
+// withPort is the address of a server's link, with the usual port when it has
+// none.
+func withPort(address string) string {
+	if _, _, err := net.SplitHostPort(address); err == nil {
+		return address
 	}
-	return net.JoinHostPort(strings.Trim(cfg.PeerAddress, "[]"), "8090")
+	return net.JoinHostPort(strings.Trim(address, "[]"), "8090")
 }
 
 // sharedFolders are the folders a standby copies: those a backup takes.
@@ -54,7 +56,38 @@ func sharedFolders() []peer.Root {
 
 // pairUp links this server with the other one of a standby pair.
 func pairUp(m *servers.Member, cfg *config.Config) error {
-	return m.Pair(peerAddress(cfg), cfg.PeerListen, cfg.EncryptionKey, cfg.EncryptionSalt, sharedFolders())
+	return m.Pair(withPort(cfg.PeerAddress), cfg.PeerListen, cfg.EncryptionKey, cfg.EncryptionSalt, sharedFolders())
+}
+
+// shareLoad makes this one of several servers that work at once.
+func shareLoad(m *servers.Member, cfg *config.Config) error {
+	var shared []peer.Root
+	for _, r := range sharedFolders() {
+		switch r.Name { // the others are tenants', on their own server
+		case "shared-audio", "server-music", "replaced-prompts":
+			shared = append(shared, r)
+		}
+	}
+	shared = append(shared, peer.Root{Name: "firmware", Path: cfg.FirmwarePath})
+	link, err := peer.New("", cfg.EncryptionKey, cfg.EncryptionSalt, shared, nil, nil)
+	if err != nil {
+		return err
+	}
+	link.API = passon.Receiver(ownAPI(cfg))
+	if err := link.Listen(cfg.PeerListen); err != nil {
+		return err
+	}
+	models.ShareLoad(m.Name())
+	return m.Share(withPort(cfg.ServerAddress), link)
+}
+
+// ownAPI is where this API answers, from this machine.
+func ownAPI(cfg *config.Config) string {
+	host := cfg.ServerHost
+	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, cfg.ServerPort)
 }
 
 func switchAddress(cfg *config.Config) string {
@@ -75,12 +108,8 @@ func switchRuns(cfg *config.Config) bool {
 // while this server waited, so it has read none of its settings; and it has no
 // calls yet.
 func restartSwitch(cfg *config.Config) {
-	host := cfg.ServerHost
-	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
-		host = "127.0.0.1"
-	}
 	for {
-		resp, err := http.Get("http://" + net.JoinHostPort(host, cfg.ServerPort) + "/api/health")
+		resp, err := http.Get("http://" + ownAPI(cfg) + "/api/health")
 		if err == nil {
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
@@ -144,7 +173,7 @@ func takeoverMain(cfg *config.Config, args []string, in io.Reader, out io.Writer
 	}
 	var other *peer.Status
 	if cfg.PeerAddress != "" {
-		link, err := peer.New(peerAddress(cfg), cfg.EncryptionKey, cfg.EncryptionSalt, nil,
+		link, err := peer.New(withPort(cfg.PeerAddress), cfg.EncryptionKey, cfg.EncryptionSalt, nil,
 			func() peer.Status { return peer.Status{} }, func(peer.Status) {})
 		if err != nil {
 			fmt.Fprintln(out, err)

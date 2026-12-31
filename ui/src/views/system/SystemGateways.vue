@@ -36,6 +36,7 @@
       </span>
       <span class="gw-col status-col">
         <StatusBadge :status="statusOf(gw)[0]" :type="statusOf(gw)[1]" :title="statusOf(gw)[2]" />
+        <span v-if="gw.server" class="only">On {{ gw.server }}</span>
       </span>
       <span class="gw-col actions-col">
         <button v-if="!gw.by_tenant" class="btn-link" @click="$router.push(`/system/trunks/${gw.id}`)">Edit</button>
@@ -120,6 +121,7 @@ const loadGatewayStatus = async () => {
       if (status) {
         gw.liveProblem = status.problem || ''
         gw.status = status.status
+        gw.server = status.server || ''
       }
     })
   } catch (e) {

@@ -19,7 +19,10 @@ type Config struct {
 	// PeerAddress is the other server of a standby pair (host or host:port),
 	// and PeerListen where this one answers it.
 	PeerAddress string
-	PeerListen  string
+	// ServerAddress is where other servers reach this one, when several share
+	// the load (host or host:port). Empty, it works alone.
+	ServerAddress string
+	PeerListen    string
 
 	// Database settings
 	DBHost     string
@@ -147,11 +150,12 @@ type Config struct {
 func Load() *Config {
 	return &Config{
 		// Server - matches API_HOST, API_PORT from docker-compose
-		ServerHost:  getEnv("API_HOST", "0.0.0.0"),
-		ServerPort:  getEnv("API_PORT", "8080"),
-		ServerName:  getEnv("SERVER_NAME", ""),
-		PeerAddress: getEnv("PEER_ADDRESS", ""),
-		PeerListen:  getEnv("PEER_LISTEN", ":8090"),
+		ServerHost:    getEnv("API_HOST", "0.0.0.0"),
+		ServerPort:    getEnv("API_PORT", "8080"),
+		ServerName:    getEnv("SERVER_NAME", ""),
+		PeerAddress:   getEnv("PEER_ADDRESS", ""),
+		ServerAddress: strings.TrimSpace(getEnv("SERVER_ADDRESS", "")),
+		PeerListen:    getEnv("PEER_LISTEN", ":8090"),
 
 		// Database - matches POSTGRES_* from docker-compose
 		DBHost:     getEnv("POSTGRES_HOST", "localhost"),
@@ -330,6 +334,12 @@ func (c *Config) Validate() error {
 				problems = append(problems, fmt.Sprintf("EGRESS_ALLOWED_CIDRS: %q is not a CIDR or IP address", cidr))
 			}
 		}
+	}
+	if c.ServerAddress != "" && c.PeerAddress != "" {
+		problems = append(problems, "SERVER_ADDRESS and PEER_ADDRESS can't both be set: a server that shares the load can't have a standby yet")
+	}
+	if c.ServerAddress != "" && c.EncryptionKey == "" {
+		problems = append(problems, "SERVER_ADDRESS needs ENCRYPTION_KEY, the same on every server")
 	}
 	for _, o := range c.CORSOrigins {
 		if o == "*" {

@@ -93,14 +93,18 @@ import {
   Eye as EyeIcon
 } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
+import { useServers } from '@/composables/useServers'
 import { setTenant } from '../../services/tenantContext'
 
-const columns = [
+const { servers, loadServers } = useServers()
+loadServers()
+const columns = computed(() => [
   { key: 'name', label: 'Tenant Name', sortable: true },
   { key: 'domain', label: 'SIP Domain', sortable: true },
+  ...(servers.value.length ? [{ key: 'server', label: 'Server', sortable: true }] : []),
   { key: 'usage', label: 'Resource Usage' },
   { key: 'status', label: 'Status', width: '120px', sortable: true }
-]
+])
 
 const toast = inject('toast')
 const tenants = ref([])
@@ -135,6 +139,7 @@ const loadTenants = async () => {
       id: t.id,
       name: t.name,
       domain: t.domain || '',
+      server: t.server || '',
       usage: t.usage,
       status: t.enabled !== false ? 'Active' : 'Suspended'
     }))

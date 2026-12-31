@@ -8,6 +8,9 @@ type Server struct {
 	StartedAt time.Time  `json:"started_at"`
 	LastSeen  time.Time  `json:"last_seen"`
 	StoppedAt *time.Time `json:"stopped_at"` // stopped properly, not lost
+	// Address is where the other servers reach it, when it shares the load.
+	Address string `json:"address" gorm:"size:255;not null;default:''"`
+	Run     string `json:"-" gorm:"size:64;not null;default:''"` // that run of the API
 	// A standby's, as it tells the working server.
 	Standby      bool       `json:"standby" gorm:"not null;default:false"`
 	Note         string     `json:"note"`     // why it waits, when that needs someone
@@ -24,4 +27,6 @@ type ServerLease struct {
 	Server    string `gorm:"size:255"`
 	Epoch     int64  // goes up each time another run takes it
 	RenewedAt time.Time
+	// Changes goes up when something changes that every server uses.
+	Changes int64 `gorm:"not null;default:0"`
 }

@@ -57,7 +57,7 @@ func (s *Service) syncAgentsToFreeSWITCH() {
 
 	db := manager.DB
 	var agents []models.QueueAgent
-	db.Find(&agents)
+	models.Here(db, "tenant_id").Find(&agents)
 	domains := map[uint]string{}
 	var tenants []models.Tenant
 	db.Select("id", "domain").Find(&tenants)
@@ -66,7 +66,7 @@ func (s *Service) syncAgentsToFreeSWITCH() {
 	}
 
 	var queues []models.Queue
-	db.Preload("Agents").Where("enabled = ?", true).Find(&queues)
+	models.Here(db, "tenant_id").Preload("Agents").Where("enabled = ?", true).Find(&queues)
 	timings := models.TimingsByAgent(queues)
 
 	for _, agent := range agents {

@@ -86,7 +86,7 @@ func (s *Scheduler) RunDue() {
 	}
 	now := s.now()
 	var due []models.WakeupCall
-	if err := s.DB.Where("status IN ? AND next_run_at IS NOT NULL AND next_run_at <= ?",
+	if err := models.Here(s.DB, "tenant_id").Where("status IN ? AND next_run_at IS NOT NULL AND next_run_at <= ?",
 		[]string{models.WakeupPending, models.WakeupActive, models.WakeupRinging}, now).
 		Order("next_run_at").Limit(200).Find(&due).Error; err != nil {
 		log.WithError(err).Warn("wakeup: listing due calls failed")

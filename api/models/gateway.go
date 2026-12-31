@@ -21,7 +21,10 @@ type Gateway struct {
 
 	// ByTenant: the tenant added it itself (tenant_trunk.go). Calls are let
 	// in from the trunk's address and InboundFrom, unless it's OutboundOnly.
-	ByTenant     bool   `json:"by_tenant" gorm:"not null;default:false"`
+	ByTenant bool `json:"by_tenant" gorm:"not null;default:false"`
+	// Server is the one that signs in to a provider's trunk, when several
+	// share the load: signed in twice, the carrier rings one or the other.
+	Server       string `json:"server" gorm:"size:255;not null;default:''"`
 	InboundFrom  string `json:"inbound_from" gorm:"type:text"`
 	OutboundOnly bool   `json:"outbound_only" gorm:"not null;default:false"`
 

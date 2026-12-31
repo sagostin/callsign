@@ -50,7 +50,7 @@ func TestTakeover(t *testing.T) {
 
 func TestPeerAddress(t *testing.T) {
 	for in, want := range map[string]string{"192.0.2.7": "192.0.2.7:8090", "pbx2.example.com:9443": "pbx2.example.com:9443", "2001:db8::7": "[2001:db8::7]:8090", "[2001:db8::7]": "[2001:db8::7]:8090"} {
-		if got := peerAddress(&config.Config{PeerAddress: in}); got != want {
+		if got := withPort(in); got != want {
 			t.Errorf("%s: %s", in, got)
 		}
 	}

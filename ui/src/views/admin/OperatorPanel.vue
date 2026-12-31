@@ -264,6 +264,7 @@
 </template>
 
 <script setup>
+import { activeTenantId } from '@/services/tenantContext'
 import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { operatorPanelAPI, liveAPI } from '../../services/api'
@@ -397,7 +398,7 @@ const connectWebSocket = () => {
   const apiUrl = import.meta.env.VITE_API_URL || ''
   const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   const wsHost = apiUrl ? new URL(apiUrl).host : window.location.host
-  const wsUrl = `${wsProtocol}//${wsHost}/api/ws/notifications?token=${token}`
+  const wsUrl = `${wsProtocol}//${wsHost}/api/ws/notifications?token=${token}&tenant=${activeTenantId() || ''}`
 
   try {
     ws.value = new WebSocket(wsUrl)

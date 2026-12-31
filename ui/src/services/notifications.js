@@ -1,4 +1,5 @@
 import { ref, reactive } from 'vue'
+import { activeTenantId } from './tenantContext'
 
 // Notification types with specific icons and colors
 export const NotificationType = {
@@ -118,7 +119,7 @@ export function connectWebSocket(token) {
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const host = window.location.host
-    const wsUrl = `${protocol}//${host}/api/ws/notifications?token=${token}`
+    const wsUrl = `${protocol}//${host}/api/ws/notifications?token=${token}&tenant=${activeTenantId() || ''}`
 
     try {
         ws = new WebSocket(wsUrl)

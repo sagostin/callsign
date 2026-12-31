@@ -664,6 +664,9 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 					r["gateway_name"] = free
 				}
 			}
+			if t == "tenants" || t == "gateways" {
+				r["server"] = models.ThisServer() // it lives here now
+			}
 			// A broadcast under way or waiting to start would call the same
 			// people from both servers.
 			if st, _ := r["status"].(string); t == "broadcast_campaigns" && (st == "running" || st == "scheduled") {
@@ -1009,7 +1012,7 @@ func (s *Service) DeleteImport(imp *models.TenantImport) error {
 // PruneImports removes uploads older than ImportTTL.
 func (s *Service) PruneImports() {
 	var old []models.TenantImport
-	s.DB.Where("status <> ? AND created_at < ?", "running", s.now().Add(-ImportTTL)).Find(&old)
+	models.OnThisServer(s.DB).Where("status <> ? AND created_at < ?", "running", s.now().Add(-ImportTTL)).Find(&old)
 	for i := range old {
 		if err := s.DeleteImport(&old[i]); err != nil {
 			log.WithError(err).Warn("tenant import: couldn't remove an old upload")
@@ -1018,7 +1021,7 @@ func (s *Service) PruneImports() {
 }
 
 func (s *Service) recoverImports() {
-	s.DB.Model(&models.TenantImport{}).Where("status = ?", "running").
+	models.OnThisServer(s.DB).Model(&models.TenantImport{}).Where("status = ?", "running").
 		Updates(map[string]interface{}{"status": "failed", "error": "didn't finish: the API restarted while it ran. If the tenant was created, its files may be missing", "finished_at": s.now()})
 	matches, _ := filepath.Glob(filepath.Join(s.ImportDir(), ".work-*"))
 	for _, m := range matches {

@@ -170,7 +170,7 @@ func (h *Handler) reloadQueueMusic(tenantID uint) {
 		Domain   string
 		TenantID uint
 	}
-	q := h.DB.Model(&models.Queue{}).Select("queues.name, tenants.domain, queues.tenant_id").
+	q := models.Here(h.DB, "queues.tenant_id").Model(&models.Queue{}).Select("queues.name, tenants.domain, queues.tenant_id").
 		Joins("JOIN tenants ON tenants.id = queues.tenant_id AND tenants.deleted_at IS NULL").
 		Where("queues.enabled = ? AND COALESCE(queues.moh_sound, '') = ''", true)
 	if tenantID != 0 {

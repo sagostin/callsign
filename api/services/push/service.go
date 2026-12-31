@@ -38,6 +38,8 @@ type Service struct {
 	db      *gorm.DB
 	contact string
 	client  *http.Client
+	// Active is whether this server is the one that tidies up. Nil: it is.
+	Active func() bool
 
 	mu     sync.Mutex
 	key    *ecdsa.PrivateKey
@@ -116,7 +118,9 @@ func (s *Service) Run(ctx context.Context) {
 	t := time.NewTicker(5 * time.Minute)
 	defer t.Stop()
 	for {
-		s.tidy(time.Now())
+		if s.Active == nil || s.Active() {
+			s.tidy(time.Now())
+		}
 		select {
 		case <-ctx.Done():
 			return

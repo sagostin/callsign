@@ -333,7 +333,11 @@ func (h *Handler) makeSpoken(m models.MediaFile) {
 
 // StopMakingRecordings marks recordings the API was making when it stopped.
 func (h *Handler) StopMakingRecordings() {
-	h.DB.Model(&models.MediaFile{}).Where("status = ?", models.MediaMaking).
+	db := h.DB
+	if models.ThisServer() != "" { // others may be making theirs
+		db = models.Here(db, "tenant_id")
+	}
+	db.Model(&models.MediaFile{}).Where("status = ?", models.MediaMaking).
 		Updates(map[string]interface{}{"status": models.MediaFailed, "error": "It was interrupted. Edit and save it to make it again"})
 }
 

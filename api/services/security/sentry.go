@@ -179,6 +179,42 @@ func newWithBackend(db *gorm.DB, cfg Config, backend Backend, trust *Trust) *Sen
 	return s
 }
 
+// Reload takes over bans that another server made or lifted.
+func (s *Sentry) Reload() {
+	if s == nil || s.db == nil {
+		return
+	}
+	s.mu.Lock()
+	had := make([]string, 0, len(s.banned))
+	for ip := range s.banned {
+		had = append(had, ip)
+	}
+	s.mu.Unlock()
+	var rows []models.BannedIP
+	if err := s.db.Where("status = ? AND source IN ?", "banned", []string{SourceSentry, SourceManual}).Find(&rows).Error; err != nil {
+		log.Errorf("Sentry: loading active bans: %v", err)
+		return
+	}
+	now, banned := time.Now(), map[string]bool{}
+	s.mu.Lock()
+	for i := range rows {
+		banned[rows[i].IP] = true
+		if _, ok := s.banned[rows[i].IP]; !ok && (rows[i].ExpiresAt == nil || rows[i].ExpiresAt.After(now)) {
+			s.banned[rows[i].IP] = &rows[i]
+		}
+	}
+	active := s.activeBans()
+	s.mu.Unlock()
+	if errs := s.backend.Sync(active); errs > 0 {
+		s.enforceErrors.Add(int64(errs))
+	}
+	for _, ip := range had {
+		if !banned[ip] {
+			s.unban(ip, "lifted on another server")
+		}
+	}
+}
+
 // Start launches the janitor (expiry, firewall self-heal, trust refresh).
 func (s *Sentry) Start() {
 	s.wg.Add(1)

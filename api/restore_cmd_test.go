@@ -51,6 +51,15 @@ func TestRestoreCommand(t *testing.T) {
 	if code, out := run(false, false, ""); code != 1 || loads != 1 {
 		t.Fatalf("no answer: %d %s", code, out)
 	}
+	os.Remove(filepath.Join(dst, "vm/msg.wav"))
+	rs.FilesOnly = true
+	rs.OtherUsers = func(ctx context.Context) (int, error) { return 3, nil } // the other servers
+	if code, out := run(false, false, "RESTORE\n"); code != 0 || !strings.Contains(out, "The database stays") || !strings.Contains(out, "Restored 1 files") || loads != 1 {
+		t.Fatalf("files only: %d %s", code, out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dst, "vm/msg.wav")); string(b) != "voicemail" {
+		t.Fatalf("files only: %q", b)
+	}
 	var out strings.Builder
 	if code := runRestore(rs, filepath.Join(src, "nope.tar.zst"), true, false, false, nil, &out); code != 1 || !strings.Contains(out.String(), "Can't restore") {
 		t.Fatalf("missing archive: %d %s", code, out.String())

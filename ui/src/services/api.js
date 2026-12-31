@@ -968,7 +968,7 @@ export const systemAPI = {
     getTenant: (id) => api.get(`/system/tenants/${id}`),
     createTenant: (data) => api.post('/system/tenants', data),
     // New-tenant wizard: dryRun checks the spec and returns the plan
-    setupTenant: (spec, dryRun = false) => api.post(`/system/tenants/setup${dryRun ? '?dry_run=true' : ''}`, spec),
+    setupTenant: (spec, dryRun = false, server = '') => api.post('/system/tenants/setup', spec, { params: { dry_run: dryRun || undefined, server: server || undefined } }),
     updateTenant: (id, data) => api.put(`/system/tenants/${id}`, data),
     getTenantModules: (id) => api.get(`/system/tenants/${id}/modules`),
     setTenantModule: (id, key, enabled) => api.put(`/system/tenants/${id}/modules/${key}`, { enabled }),
@@ -1135,8 +1135,9 @@ export const systemAPI = {
     testTts: (data) => api.post('/system/tts/test', data),
 
     // Status
-    getStatus: () => api.get('/system/status'),
-    getStats: () => api.get('/system/stats'),
+    // With several servers, server says whose; without it, the one asked.
+    getStatus: (server) => api.get('/system/status', { params: { server } }),
+    getStats: (server) => api.get('/system/stats', { params: { server } }),
     listServers: () => api.get('/system/servers'),
     forgetServer: (name) => api.delete(`/system/servers/${encodeURIComponent(name)}`),
     getLogs: (params) => api.get('/system/logs', { params }),

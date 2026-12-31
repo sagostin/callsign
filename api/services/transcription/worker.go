@@ -63,13 +63,13 @@ func (w *Worker) Tick(ctx context.Context) {
 	now := w.Now()
 	// A node that died mid-job leaves it running past its claim: queue it
 	// again (the attempt it used still counts).
-	w.DB.Model(&models.AIJob{}).Where("state = ? AND claimed_until < ?", models.AIJobRunning, now).
+	models.Here(w.DB, "tenant_id").Model(&models.AIJob{}).Where("state = ? AND claimed_until < ?", models.AIJobRunning, now).
 		Updates(map[string]interface{}{"state": models.AIJobQueued, "claimed_until": nil, "next_run_at": now})
 
 	free := maxRunning - int(w.running.Load())
 	if free > 0 {
 		var due []models.AIJob
-		w.DB.Where("kind IN ? AND state = ? AND (next_run_at IS NULL OR next_run_at <= ?)",
+		models.Here(w.DB, "tenant_id").Where("kind IN ? AND state = ? AND (next_run_at IS NULL OR next_run_at <= ?)",
 			[]string{models.AIJobTranscribe, models.AIJobSummarize}, models.AIJobQueued, now).Order("id").Limit(free).Find(&due)
 		for i := range due {
 			job := due[i]

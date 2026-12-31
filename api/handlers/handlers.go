@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"callsign/services/passon"
 	"callsign/services/push"
 	"callsign/services/security"
 	"callsign/services/trunks"
@@ -54,7 +55,8 @@ type Handler struct {
 	Backups             *backup.Service
 	LiveMedia           *livemedia.Manager // nil until main sets it
 	Push                *push.Service
-	Wake                Decliner // nil until main sets it
+	Wake                Decliner       // nil until main sets it
+	Pass                *passon.Sender // nil unless several servers share the load
 	// ProvisionLimits turns away an address refused too often by the
 	// provisioning fetch (nil: no limit, for tests).
 	ProvisionLimits *middleware.ProvisionLimiter
@@ -212,6 +214,9 @@ func getLocalsString(c *fiber.Ctx, key string, defaultVal string) string {
 
 // HandleWebSocket handles the general-purpose real-time event WebSocket endpoint
 func (h *Handler) HandleWebSocket(c *fiber.Ctx) error {
+	if sent, err := h.passSocket(c); sent {
+		return err
+	}
 	return fiberws.New(func(conn *fiberws.Conn) {
 		// Extract token from query param for authentication
 		token := conn.Query("token")

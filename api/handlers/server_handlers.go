@@ -29,6 +29,8 @@ func (h *Handler) ForgetServer(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "There is no such server"})
 	case errors.Is(err, servers.ErrInUse):
 		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "This server is running. Stop it first"})
+	case errors.Is(err, servers.ErrHasTenants):
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "Tenants live on this server, so it stays on the list. To bring them back, start a server with the same name and its files"})
 	case err != nil:
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "The server couldn't be removed"})
 	}

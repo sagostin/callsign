@@ -167,6 +167,58 @@ func TestDirectory(t *testing.T) {
 	caller("8.8.1.1", "", "false []")
 }
 
+// With several servers each brings its own switch up to date with the
+// provider's trunks, whichever was asked to change them.
+func TestProviderTrunksOfSeveralServers(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:several?mode=memory&cache=shared"), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&models.Tenant{}, &models.Gateway{}, &models.RoutingGrant{}, &models.ACL{}, &models.ACLNode{}); err != nil {
+		t.Fatal(err)
+	}
+	models.ShareLoad("b")
+	t.Cleanup(func() { models.ShareLoad("") })
+	add := func(name, profile, server string, register bool) *models.Gateway {
+		g := &models.Gateway{GatewayName: name, Proxy: "192.0.2.1", ProfileName: profile, Server: server, Register: register, Enabled: true}
+		if err := db.Create(g).Error; err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	all := add("all", "external", "a", false)
+	theirs := add("theirs", "external", "a", true)
+	add("ours", "special", "b", true)
+	var cmds []string
+	d := New(db, func(cmd string) (string, error) {
+		if !strings.HasPrefix(cmd, "reloadacl") && !strings.HasPrefix(cmd, "sofia status") {
+			cmds = append(cmds, cmd)
+		}
+		if strings.HasSuffix(cmd, "killgw theirs") { // never loaded here
+			return "", errors.New("no such gateway.\n")
+		}
+		return "Invalid Gateway!", nil
+	}, nil)
+	step := func(what string, want ...string) {
+		t.Helper()
+		cmds = nil
+		if err := d.Sync(); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(cmds, want) {
+			t.Errorf("%s: %q, want %q", what, cmds, want)
+		}
+	}
+	step("the start", "sofia profile external rescan", "sofia profile special rescan", "sofia profile external killgw theirs")
+	step("nothing new")
+	db.Model(all).Update("password", "new")
+	step("a new password", "sofia profile external killgw all", "sofia profile external rescan")
+	db.Model(theirs).Update("server", "b")
+	step("it signs in from here now", "sofia profile external rescan")
+	db.Delete(all)
+	step("deleted", "sofia profile external killgw all")
+}
+
 func TestHost(t *testing.T) {
 	for in, want := range map[string]string{"sip.a.example": "sip.a.example", "SIP.a.example:5080": "sip.a.example", "sip:a.example;transport=tcp": "a.example", "[2001:db8::1]:5060": "2001:db8::1", "8.8.8.8:5060": "8.8.8.8", "": ""} {
 		if got := Host(in); got != want {

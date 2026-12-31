@@ -17,6 +17,7 @@
         and {{ count(created.numbers, 'number') }} were created.
         The tenant's dashboard has a checklist of what's left to set up.
       </p>
+      <p v-if="servers.length">It lives on {{ created.tenant.server }}: point <span class="mono">{{ created.tenant.domain }}</span> there.</p>
       <div class="done-actions">
         <button class="btn btn-primary" @click="$router.push(`/t/${created.tenant.id}/admin`)">Open the tenant's dashboard</button>
         <button class="btn btn-secondary" @click="$router.push(`/system/tenants/${created.tenant.id}`)">Tenant settings</button>
@@ -75,6 +76,14 @@
           <div class="form-group">
             <label class="form-label" for="ws-desc">Description <span class="optional">optional</span></label>
             <input id="ws-desc" v-model="spec.description" class="input">
+          </div>
+          <div v-if="servers.length" class="form-group">
+            <label class="form-label" for="ws-server">Server</label>
+            <select id="ws-server" v-model="server" class="select">
+              <option value="">The one with the fewest extensions</option>
+              <option v-for="s in servers" :key="s.name" :value="s.name" :disabled="s.state !== 'working'">{{ s.name }}{{ s.state === 'working' ? '' : ' (not running)' }}</option>
+            </select>
+            <span class="form-hint">Its phones, calls and files are all there. The SIP domain has to point at it.</span>
           </div>
         </div>
 
@@ -245,6 +254,7 @@ import { ref, reactive, computed, onMounted, inject } from 'vue'
 import { CheckCircle as CheckCircleIcon } from 'lucide-vue-next'
 import { systemAPI } from '@/services/api'
 import { useAuth } from '@/services/auth'
+import { useServers } from '@/composables/useServers'
 
 const toast = inject('toast', null)
 
@@ -279,6 +289,8 @@ const spec = reactive({
   template: 'small_office'
 })
 const numbersText = ref('')
+const { servers, loadServers } = useServers()
+const server = ref('') // where it will live, when several share the load
 
 // The country comes first: the time zone follows it.
 const countries = ref([])
@@ -324,7 +336,7 @@ const allErrors = computed(() => errors.value)
 const check = async () => {
   checking.value = true
   try {
-    const res = await systemAPI.setupTenant(payload(), true)
+    const res = await systemAPI.setupTenant(payload(), true, server.value)
     plan.value = res.data?.plan || res.data
     errors.value = []
   } catch (e) {
@@ -356,7 +368,7 @@ const next = async () => {
 const create = async () => {
   creating.value = true
   try {
-    const res = await systemAPI.setupTenant(payload(), false)
+    const res = await systemAPI.setupTenant(payload(), false, server.value)
     created.value = res.data?.result
     // The tenant picker caches the list; add the new tenant to it.
     useAuth().fetchAvailableTenants()
@@ -411,6 +423,7 @@ const generatePassword = () => {
 }
 
 onMounted(async () => {
+  loadServers()
   systemAPI.listOutboundRoutes().then((r) => {
     countries.value = r._meta?.countries || []
     spec.country ||= r._meta?.country || ''

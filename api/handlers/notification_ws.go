@@ -276,6 +276,9 @@ func NotificationWebSocketUpgrade() fiber.Handler {
 
 // NotificationWebSocket handles WebSocket connections for real-time notifications
 func (h *Handler) NotificationWebSocket(c *fiber.Ctx) error {
+	if sent, err := h.passSocket(c); sent {
+		return err
+	}
 	return fiberws.New(func(conn *fiberws.Conn) {
 		// Check for token in query param (fallback for initial connection)
 		token := conn.Query("token")

@@ -55,7 +55,7 @@ func (p *Poller) Run(stop <-chan struct{}) {
 // CheckAll checks each enabled mailbox once.
 func (p *Poller) CheckAll(stop <-chan struct{}) {
 	var boxes []models.FaxMailbox
-	p.DB.Where("enabled = ?", true).Find(&boxes)
+	models.Here(p.DB, "tenant_id").Where("enabled = ?", true).Find(&boxes)
 	for i := range boxes {
 		select {
 		case <-stop:
