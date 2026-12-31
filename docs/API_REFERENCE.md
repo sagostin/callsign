@@ -221,7 +221,8 @@ A tenant's own. The same paths under `/api/system` (system admin) are for what e
 | POST | `/api/audio-library/speak` | A recording a voice reads from `text`. Ready when `status` is empty; `PUT /:id` with other text makes it again in the same place |
 | PUT | `/api/audio-library/:id/file` | Other audio in the same recording |
 | GET | `/api/audio-library/:id/stream` | Play it |
-| GET | `/api/audio-library/voices` | Voices for `speak` |
+| GET | `/api/audio-library/voices` | Voices for `speak` and for menus; `default` is the tenant's voice for spoken text |
+| POST | `/api/audio-library/voices/listen` | WAV of `{voice, text}` as callers will hear it. `voice` is `flite\|slt` or `profile:3\|alloy`; without it the tenant's, and without `text` a sample |
 | GET/POST | `/api/media/playlists` | Hold music playlists with their tracks, and what callers hear by default |
 | PUT | `/api/media/playlists/default` | What callers on hold hear: `{"value": "local_stream://…"}`, or null for what's above |
 | PUT/DELETE | `/api/media/playlists/:key` | Rename or delete a playlist |

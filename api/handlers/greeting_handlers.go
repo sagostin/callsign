@@ -58,7 +58,7 @@ func (h *Handler) ListTTSVoices(c *fiber.Ctx) error {
 			voices = append(voices, fiber.Map{"provider": key, "voice_id": v.ID, "name": v.Name, "gender": v.Gender})
 		}
 	}
-	return c.JSON(fiber.Map{"data": voices, "providers": providers})
+	return c.JSON(fiber.Map{"data": voices, "providers": providers, "default": models.SpokenVoice(h.DB, tenantID)})
 }
 
 // greetingVoice checks a greeting's voice provider: "flite" (or empty),

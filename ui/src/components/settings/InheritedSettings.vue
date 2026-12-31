@@ -24,7 +24,7 @@
               <option value="off">Off</option>
             </select>
           </template>
-          <template v-else-if="['choice', 'music', 'language'].includes(s.type)">
+          <template v-else-if="['choice', 'music', 'language', 'voice'].includes(s.type)">
             <select
               :id="inputId(s)"
               class="is-input"
@@ -35,6 +35,7 @@
               <option value="">{{ inheritLabel }} ({{ fmt(s, s.inherited) }})</option>
               <option v-for="o in s.options" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
+            <ListenButton v-if="s.type === 'voice'" :voice="s.own || s.inherited" :system="scope !== 'tenant'" />
           </template>
           <template v-else-if="s.type === 'phone_number'">
             <select
@@ -107,6 +108,7 @@
 // The parent keeps each change (@set) until its Save: useInheritedSettings.
 import { computed } from 'vue'
 import { useLocale } from '@/services/locale'
+import ListenButton from '@/components/audio/ListenButton.vue'
 
 const locale = useLocale()
 
@@ -148,8 +150,8 @@ const inputId = (s) => `setting-${props.scope}-${s.module}-${s.key}`
 
 function fmt(s, v) {
   if (s.type === 'bool') return v ? 'on' : 'off'
-  // Music folders and languages keep the name they were given.
-  if (s.type === 'music' || s.type === 'language') return (s.options || []).find(o => o.value === v)?.label ?? String(v)
+  // Music folders, languages and voices keep the name they were given.
+  if (['music', 'language', 'voice'].includes(s.type)) return (s.options || []).find(o => o.value === v)?.label ?? String(v)
   if (s.type === 'choice') return (s.options || []).find(o => o.value === v)?.label?.toLowerCase() ?? String(v)
   if (s.type === 'phone_number') return v ? `forward to ${v}` : 'don’t forward'
   return s.unit ? `${v} ${s.unit}` : String(v)

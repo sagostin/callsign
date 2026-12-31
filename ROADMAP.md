@@ -9,7 +9,7 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 - **Calls:** outbound and emergency caller ID on every route; routes send the dialled number less their strip digits; calls to an extension ring all its devices and apps; unknown internal numbers get "doesn't exist"; call flow diagrams drawn from the tenant's configuration.
 - **Fax:** receive into fax boxes, send with preview and retries, email to fax, fax detection on voice numbers, T.38 policy that learns, bridging to fax machines.
 - **Messaging:** hardened webhooks and send queue, connectors with their own credentials, opt-outs and text limits, pictures and files, shared inboxes with members, personal numbers.
-- **Speech and AI:** speech and language model profiles, voicemail and call recording transcripts, summaries, greetings that speak, live transcription with captions in the operator panel.
+- **Speech and AI:** speech and language model profiles, voicemail and call recording transcripts, summaries, greetings and menus that speak in a chosen voice, live transcription with captions in the operator panel.
 - **Integrations:** API keys and `/api/v1`, connectors, an event outbox with push and pull subscriptions, live call events (started, ringing, answered, held, resumed, transferred, ended), transfer and record codes pressed during a call, feature codes that call connectors, click-to-call, scheduled wake-up and reminder calls.
 - **Sign-in:** sessions that can be ended, limits on guessing, two-step sign-in, single sign-on with OpenID Connect, SSO-only with emergency access admins.
 - **Portal:** user sign-in with the full address, the web softphone (hold, transfer, decline, record), installable as an app and ringing on every page, personal contacts, a directory, own statuses with notes that colleagues see, call history.
@@ -31,7 +31,7 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 
 From the recheck of the matrix on 2026-12-30:
 
-- **Audio:** a phrase editor, and menus that speak with the chosen speech provider.
+- **Audio:** a phrase editor.
 - **Ringing while the app is closed**, and multi-server.
 
 Before any of these, a trial with a real carrier and real phones: [docs/TRIAL_CHECKLIST.md](docs/TRIAL_CHECKLIST.md).

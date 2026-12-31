@@ -1505,6 +1505,7 @@ func (h *Handler) CreateIVRMenu(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create IVR menu"})
 	}
 
+	h.prepareMenu(&menu)
 	h.reloadXML()
 	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": menu, "message": "IVR menu created"})
 }
@@ -1567,6 +1568,7 @@ func (h *Handler) UpdateIVRMenu(c *fiber.Ctx) error {
 	// The flow replaces any older key list.
 	h.DB.Where("ivr_menu_id = ?", menu.ID).Delete(&models.IVRMenuOption{})
 
+	h.prepareMenu(&menu)
 	h.reloadXML()
 	return c.JSON(fiber.Map{"data": menu, "message": "IVR menu updated"})
 }

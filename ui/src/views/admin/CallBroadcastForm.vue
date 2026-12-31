@@ -20,6 +20,7 @@
         </div>
         <textarea v-if="kind === 'say'" v-model="form.say" class="input-field" rows="3" maxlength="500" aria-label="Text to speak"
           placeholder="This is Harbour Dental. We are closed on Monday."></textarea>
+        <ListenButton v-if="kind === 'say' && form.say.trim()" :text="form.say" />
         <AudioPicker v-else v-model="form.play" label="Recording" empty-label="Choose a recording" />
       </fieldset>
 
@@ -93,6 +94,7 @@
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AudioPicker from '../../components/flow/AudioPicker.vue'
+import ListenButton from '@/components/audio/ListenButton.vue'
 import { broadcastAPI, numbersAPI } from '../../services/api'
 import { usePlayableAudio } from '../../composables/usePlayableAudio'
 import { useLocale } from '@/services/locale'

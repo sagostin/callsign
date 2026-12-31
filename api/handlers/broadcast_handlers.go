@@ -230,6 +230,9 @@ func (h *Handler) saveBroadcast(c *fiber.Ctx, b *models.BroadcastCampaign, statu
 	if err != nil {
 		return h.broadcastFailed(c, "Couldn't save the broadcast", err)
 	}
+	if b.Say != "" {
+		h.speaker().Prepare(b.TenantID, []models.SpokenText{{Text: b.Say}})
+	}
 	return h.sendBroadcast(c, status, b.ID, true)
 }
 

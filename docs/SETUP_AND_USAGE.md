@@ -468,6 +468,12 @@ Features:
 - Visual flow editor for building IVR trees
 - 9 option actions: transfer to extension, send to IVR, voicemail, queue, ring group, playback, hangup, repeat, exit
 
+**The voice that reads text.** Set it once under **Tenant Settings → Call and voicemail defaults → Voice for spoken text**, and press **Listen** to hear it. Menus, phone codes, reminder calls and broadcasts all use it. A menu step can pick another voice. A system admin can set it for a plan or for everyone.
+
+- Built-in voices are always there. For natural ones, a system admin adds a provider under **System → AI Providers** and ticks **Also reads text aloud**.
+- A provider's voice is asked for each text once. The audio is made when you save a menu, so callers don't wait for it. Text that's filled in during a call, such as the caller's name, is made on that call and may take a moment.
+- If the provider is slow or down, callers hear the built-in voice.
+
 ### Queues (Call Center)
 
 ![Queues](screenshots/tenant-queues.png)

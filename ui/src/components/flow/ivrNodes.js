@@ -21,7 +21,7 @@ export const NODE_TYPES = {
     label: 'Menu', icon: Keyboard, color: 'purple', group: 'input',
     help: 'Plays a prompt and reads keys. Each key can go straight to a destination or out of its own port.',
     defaults: () => ({
-      promptType: 'tts', audioFile: '', ttsText: 'Please make your selection.', ttsVoice: 'kal',
+      promptType: 'tts', audioFile: '', ttsText: 'Please make your selection.', ttsVoice: '',
       retryAudioFile: '', options: [],
       minDigits: 1, maxDigits: 1, timeout: 5, interDigitTimeout: 2000, terminator: '#', validPattern: '',
       maxRetries: 3, maxTimeouts: 3, invalidSound: '', timeoutSound: '', loopPrompt: true, directDial: false,
@@ -30,7 +30,7 @@ export const NODE_TYPES = {
   speech: {
     label: 'Speech Input', icon: Mic, color: 'purple', group: null, // needs an ASR module; kept for saved flows
     help: 'Listens for speech. Needs a speech recognition module in FreeSWITCH (e.g. mod_unimrcp).',
-    defaults: () => ({ promptType: 'tts', audioFile: '', ttsText: '', language: 'en-US', hints: '', timeout: 10, variable: 'speech_text' }),
+    defaults: () => ({ promptType: 'tts', audioFile: '', ttsText: '', ttsVoice: '', language: 'en-US', hints: '', timeout: 10, variable: 'speech_text' }),
   },
 
   play_audio: {
@@ -40,8 +40,8 @@ export const NODE_TYPES = {
   },
   play_tts: {
     label: 'Speak Text', icon: MessageSquare, color: 'pink', group: 'audio',
-    help: 'Speaks text with the local Flite voice. ${variables} are filled in.',
-    defaults: () => ({ text: '', engine: 'flite', voice: 'kal' }),
+    help: 'Speaks text. ${variables} are filled in.',
+    defaults: () => ({ text: '', voice: '' }),
   },
   say_digits: {
     label: 'Say Value', icon: Hash, color: 'pink', group: 'audio',
@@ -132,6 +132,10 @@ const LEGACY_PORTS = {
   web_request: { timeout: 'error' },
 }
 
+// Voices were saved by name alone. "kal" was what a new step had, so it
+// means the company's voice (models.StepVoice).
+const stepVoice = (v) => (!v || v === 'kal' || v === 'default' ? '' : v.includes('|') ? v : `flite|${v}`)
+
 // normalizeFlow fixes a loaded flow for the current editor: fills in
 // missing settings, renames old ports, and drops connections to ports or
 // nodes that don't exist (or a second connection from one port). It
@@ -140,6 +144,7 @@ export function normalizeFlow(flow) {
   const nodes = Array.isArray(flow?.nodes) ? flow.nodes : []
   for (const n of nodes) {
     n.config = { ...newNodeConfig(n.type), ...(n.config || {}) }
+    for (const k of ['ttsVoice', 'voice']) if (k in n.config) n.config[k] = stepVoice(n.config[k])
     if (n.type === 'gather' && !Array.isArray(n.config.options)) n.config.options = []
   }
   const byId = Object.fromEntries(nodes.map((n) => [n.id, n]))

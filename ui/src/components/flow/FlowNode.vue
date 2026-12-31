@@ -67,12 +67,7 @@
                 <label>Text</label>
                 <textarea v-model="d.ttsText" rows="2" placeholder="For sales press 1, for support press 2."></textarea>
               </div>
-              <div class="field-group">
-                <label>Voice</label>
-                <select v-model="d.ttsVoice">
-                  <option v-for="v in voices" :key="v.value" :value="v.value">{{ v.label }}</option>
-                </select>
-              </div>
+              <VoicePicker :id="`voice-${data.id}`" v-model="d.ttsVoice" :text="d.ttsText" />
             </template>
             <div class="field-group">
               <label>Prompt on retry</label>
@@ -186,10 +181,13 @@
               <label>Prompt</label>
               <AudioPicker v-model="d.audioFile" />
             </div>
-            <div v-else class="field-group">
-              <label>Prompt text</label>
-              <textarea v-model="d.ttsText" rows="2"></textarea>
-            </div>
+            <template v-else>
+              <div class="field-group">
+                <label>Prompt text</label>
+                <textarea v-model="d.ttsText" rows="2"></textarea>
+              </div>
+              <VoicePicker :id="`voice-${data.id}`" v-model="d.ttsVoice" :text="d.ttsText" />
+            </template>
             <div class="field-row">
               <div class="field-group">
                 <label>Language</label>
@@ -234,12 +232,7 @@
                 <button v-for="v in variables" :key="v.name" type="button" :title="v.label" @click="d.text = (d.text || '') + '${' + v.name + '}'">{{ v.name }}</button>
               </div>
             </div>
-            <div class="field-group">
-              <label>Voice</label>
-              <select v-model="d.voice">
-                <option v-for="v in voices" :key="v.value" :value="v.value">{{ v.label }}</option>
-              </select>
-            </div>
+            <VoicePicker :id="`voice-${data.id}`" v-model="d.voice" :text="d.text" />
           </template>
 
           <!-- ===== Say value ===== -->
@@ -442,6 +435,7 @@ import { isModuleEnabled } from '@/services/modules'
 import { useDestinations } from '@/services/destinations'
 import DestinationPicker from '../common/DestinationPicker.vue'
 import AudioPicker from './AudioPicker.vue'
+import VoicePicker from '@/components/audio/VoicePicker.vue'
 import { NODE_TYPES, nodeOutputs, nodeProblems, flowVariables } from './ivrNodes'
 
 const props = defineProps({
@@ -474,12 +468,10 @@ const { describeDestination, findOption, findType } = useDestinations()
 const audio = inject('flowAudio', reactive({ recordings: [], customSounds: [], systemSounds: [] }))
 const timeConditionsRef = inject('flowTimeConditions', ref([]))
 const smsNumbersRef = inject('flowSmsNumbers', ref([]))
-const voicesRef = inject('flowVoices', ref([]))
 const selfMenu = inject('flowSelfMenu', ref(null))
 
 const timeConditions = computed(() => timeConditionsRef.value || [])
 const smsNumbers = computed(() => smsNumbersRef.value || [])
-const voices = computed(() => (voicesRef.value?.length ? voicesRef.value : [{ value: 'kal', label: 'Kal (male)' }]))
 const selfExclude = computed(() => (selfMenu.value ? { type: 'ivr', value: selfMenu.value.extension, id: selfMenu.value.id } : null))
 
 const meta = computed(() => NODE_TYPES[props.data.type] || { label: props.data.type, color: 'slate' })

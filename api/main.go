@@ -392,13 +392,11 @@ func main() {
 	// Initialize TTS caching service
 	ttsService, err := tts.NewService(cfg, db)
 	if err != nil {
-		logManager.Warn("STARTUP", "Failed to init TTS cache (inline TTS will be used): "+err.Error(), nil)
-		log.Warnf("TTS cache init failed: %v", err)
+		logManager.Warn("STARTUP", "Text is only spoken in the built-in voice: "+err.Error(), nil)
+		log.Warnf("Text is only spoken in the built-in voice: %v", err)
 	} else {
 		eslManager.TTS = ttsService
-		// Warm the cache with system phrases in background
-		go ttsService.Init()
-		logManager.Info("STARTUP", "TTS cache service initialized", nil)
+		go ttsService.Run(context.Background())
 	}
 
 	// Initialize email service for voicemail notifications

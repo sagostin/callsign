@@ -458,9 +458,9 @@ BLF is not a socket module: it handles `PRESENCE_PROBE` events from the inbound 
 - WebSocket integration for real-time message delivery
 
 ### TTS Service (`services/tts/`)
-- Text-to-speech caching for IVR prompts and system phrases
-- Pre-warms cache with system phrases on startup
-- Cache stored at `TTS_CACHE_PATH`
+- Reads text to callers in the tenant's voice, or a menu step's: menus, phone codes, reminder calls, broadcasts
+- Keeps a speech provider's audio in `TTS_CACHE_PATH`, which FreeSWITCH must also see; made when a menu is saved, removed after 60 days unused
+- FreeSWITCH's built-in voice speaks when the provider is slow or fails
 
 ### WebSocket Hub (`services/websocket/`)
 - Pub/sub hub for real-time event broadcasting

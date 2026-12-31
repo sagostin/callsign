@@ -17,6 +17,9 @@ async function mediaError(err) {
     return { status: err?.status, message: err?.message, code: data?.code }
 }
 
+// What the API said about a failed request for a file.
+export const mediaMessage = async (err) => (await mediaError(err)).message
+
 export async function fetchMediaBlob(path, params) {
     try {
         const res = await api.get(path, { params, responseType: 'blob' })

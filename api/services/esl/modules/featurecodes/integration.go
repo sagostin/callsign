@@ -11,6 +11,7 @@ import (
 
 	"callsign/models"
 	"callsign/services/events"
+	"callsign/services/tts"
 )
 
 // Request feature codes (integration.request): tell another system
@@ -82,23 +83,17 @@ func requestData(ctx *ExecutionContext, collected map[string]string) RequestData
 		Caller: RequestCaller{Extension: ctx.AuthExt, Name: ctx.CallerName, CallerID: ctx.CallerID}}
 }
 
-// spokenFile is a playable file of text, for prompts that read digits:
-// the speech cache's rendering, or FreeSWITCH's own tts:// file, which a
-// keypress interrupts like any recording (speak can't be interrupted, so
-// digits pressed while it talks were lost). Quoted, since read splits its
-// arguments on spaces.
-func (ctx *ExecutionContext) spokenFile(text string) string {
-	if m := ctx.Service.Manager(); m != nil && m.TTS != nil {
-		if f := m.TTS.PlaybackCommand(text, "flite", "kal"); f != "" {
-			return f
-		}
+// say is text in the tenant's voice.
+func (ctx *ExecutionContext) say(text string) tts.Prompt {
+	var speaker *tts.Service
+	if m := ctx.Service.Manager(); m != nil {
+		speaker = m.TTS
 	}
-	return ttsFile(text)
+	return speaker.Say(ctx.TenantID, "", text)
 }
 
-func ttsFile(text string) string {
-	return "'tts://flite|kal|" + strings.ReplaceAll(spokenText(text), "'", "") + "'"
-}
+// spokenFile is text as the prompt of read.
+func (ctx *ExecutionContext) spokenFile(text string) string { return ctx.say(text).File() }
 
 // finishRequest tells the caller how it went: the code's text, or a tone.
 func (ctx *ExecutionContext) finishRequest(ok bool) {

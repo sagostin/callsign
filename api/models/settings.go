@@ -62,6 +62,9 @@ const (
 	// SettingLanguage is a sound pack: LanguageAuto or one of those
 	// installed (LanguageOptions).
 	SettingLanguage SettingType = "language"
+	// SettingVoice is a voice that reads text aloud (SplitVoice). What can
+	// be picked depends on the speech providers there are.
+	SettingVoice SettingType = "voice"
 	// SettingNumber is a number to dial, inside or outside; "" is off.
 	SettingNumber SettingType = "phone_number"
 )
@@ -148,6 +151,7 @@ const (
 	SetCHRingTimeout     = "ring_timeout"
 	SetCHHoldMusic       = "hold_music"
 	SetCHLanguage        = "language"
+	SetCHSpokenVoice     = "spoken_voice"
 	SetCHForwardBusy     = "forward_busy"
 	SetCHForwardNoAnswer = "forward_no_answer"
 	SetCHForwardOffline  = "forward_not_registered"
@@ -325,6 +329,9 @@ var settingRegistry = []SettingDef{
 	{Module: SettingsCallHandling, Key: SetCHLanguage, Group: "Language", Label: "Language of prompts",
 		Help: "The voice for built-in prompts: voicemail, menus' built-in messages, phone codes, queue positions and numbers read aloud. An extension hears its own; callers from outside hear the tenant's. Your own greetings and recordings aren't changed. Prompts a voice doesn't have play in English.",
 		Type: SettingLanguage, Default: LanguageAuto, Lowest: SettingScopeExtension},
+	{Module: SettingsCallHandling, Key: SetCHSpokenVoice, Group: "Language", Label: "Voice for spoken text",
+		Help: "Reads the text in menus, broadcasts, reminder calls and phone codes. A menu step can use another voice. With a speech provider's voice, the text goes to that provider, including names or details it's filled in with. If the provider doesn't answer, the built-in voice speaks.",
+		Type: SettingVoice, Default: BuiltinVoice, Lowest: SettingScopeTenant},
 	{Module: SettingsCallHandling, Key: SetCHParkReturn, Group: "Parking", Label: "Send a parked call back after",
 		Help: "A call nobody has picked up by then rings the extension that parked it, then goes to that extension's voicemail or other no-answer handling. 0 leaves it parked until someone picks it up or the caller hangs up. A park code can have its own time.",
 		Type: SettingInt, Default: 0, Min: intp(0), Max: intp(3600), Unit: "seconds", Lowest: SettingScopeTenant},
@@ -435,6 +442,12 @@ func (d SettingDef) Normalize(raw json.RawMessage) (interface{}, error) {
 			return v, nil
 		}
 		return nil, &SettingInvalidError{d.Label + " must be one of the listed languages"}
+	case SettingVoice:
+		var v string
+		if err := json.Unmarshal(raw, &v); err == nil && spokenVoiceValue.MatchString(v) {
+			return v, nil
+		}
+		return nil, &SettingInvalidError{d.Label + " must be one of the listed voices"}
 	case SettingChoice:
 		var v string
 		if err := json.Unmarshal(raw, &v); err == nil {

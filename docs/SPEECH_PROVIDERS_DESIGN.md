@@ -385,7 +385,11 @@ Real-time transcripts for agent assist, live captions in the operator panel, and
    > - **Hear its voice:** `POST …/speech-profiles/:id/speak` returns a sample sentence as WAV, and `GET …/:id/voices` lists the voices, for system and tenant profiles.
    > - **Environment keys:** `ELEVENLABS_API_KEY` and `OPENAI_API_KEY` seed a system profile that speaks, once per format. One isn't made when the format has, or has had, a system profile, so deleting it sticks.
    > - **Not built:**
-   >   - IVR and dial-by-name text is still spoken by Flite through the cache (they're on the call path).
+   >   - ~~IVR and dial-by-name text is still spoken by Flite through the cache (they're on the call path).~~ **Built (2026-12-30).**
+   >     - `call_handling.spoken_voice` (system, plan, tenant) is `flite|slt` or `profile:3|alloy`. A menu step can name another; a step saved with "kal", the old starting value, follows the tenant's.
+   >     - Audio is made once per text and voice in `TTS_CACHE_PATH`, ahead of the calls when a menu, broadcast or the setting is saved, and removed after 60 days without a listener. Text filled in during a call is made then.
+   >     - A caller waits at most 5 seconds, then the built-in voice speaks and the audio is ready for the next call. A provider that fails isn't asked again for a minute.
+   >     - The rules for a tenant's calls going outside apply each time.
    >   - No quota on characters spoken; the old `tts_configs` usage columns are unused.
    >   - A tenant's own speaking profiles are managed under AI providers, which needs the transcription module.
    > - **Tested live** on the test stack against a stand-in that answers like OpenAI with streaming WAV sizes:
