@@ -1059,19 +1059,19 @@ export const systemAPI = {
     createSIPProfile: (data) => api.post('/system/sip-profiles', data),
     updateSIPProfile: (id, data) => api.put(`/system/sip-profiles/${id}`, data),
     deleteSIPProfile: (id) => api.delete(`/system/sip-profiles/${id}`),
-    syncSIPProfiles: () => api.post('/system/sip-profiles/sync'), // Import from disk
+    syncSIPProfiles: (server) => api.post('/system/sip-profiles/sync', null, { params: { server } }), // Import from disk
 
     // Sofia Control (live FreeSWITCH commands)
-    getSofiaStatus: () => api.get('/system/sofia/status'),
+    getSofiaStatus: (server) => api.get('/system/sofia/status', { params: { server } }),
     getSofiaProfileStatus: (name) => api.get(`/system/sofia/profiles/${name}/status`),
-    getSofiaProfileRegistrations: (name) => api.get(`/system/sofia/profiles/${name}/registrations`),
+    getSofiaProfileRegistrations: (name, server) => api.get(`/system/sofia/profiles/${name}/registrations`, { params: { server } }),
     getSofiaProfileGateways: (name) => api.get(`/system/sofia/profiles/${name}/gateways`),
     // The API requires confirm=true: a restart drops the profile's calls
     // Waits for the profile to stop and start again: up to about a minute
-    restartSofiaProfile: (name) => api.post(`/system/sofia/profiles/${encodeURIComponent(name)}/restart?confirm=true`, null, { timeout: 90000 }),
-    startSofiaProfile: (name) => api.post(`/system/sofia/profiles/${name}/start`),
-    stopSofiaProfile: (name) => api.post(`/system/sofia/profiles/${name}/stop`),
-    reloadSofiaXML: () => api.post('/system/sofia/reload-xml'),
+    restartSofiaProfile: (name, server) => api.post(`/system/sofia/profiles/${encodeURIComponent(name)}/restart?confirm=true`, null, { params: { server }, timeout: 90000 }),
+    startSofiaProfile: (name, server) => api.post(`/system/sofia/profiles/${name}/start`, null, { params: { server } }),
+    stopSofiaProfile: (name, server) => api.post(`/system/sofia/profiles/${name}/stop`, null, { params: { server } }),
+    reloadSofiaXML: (server) => api.post('/system/sofia/reload-xml', null, { params: { server } }),
 
     // Speech providers (transcription)
     listSpeechProfiles: () => api.get('/system/speech-profiles'),
@@ -1152,7 +1152,7 @@ export const systemAPI = {
     getLogs: (params) => api.get('/system/logs', { params }),
 
     // Security - Banned IPs
-    getSecurityStatus: () => api.get('/system/security/status'),
+    getSecurityStatus: (server) => api.get('/system/security/status', { params: { server } }),
     listBannedIPs: (params) => api.get('/system/security/banned-ips', { params }),
 
     // System backups
@@ -1209,8 +1209,8 @@ export const systemAPI = {
     untryFirmware: (id, deviceId) => api.delete(`/system/firmware/${id}/phones/${deviceId}`),
 
     // FreeSWITCH Config Files (for Config Inspector)
-    listConfigFiles: (path = '') => api.get('/system/config/files', { params: { path } }),
-    readConfigFile: (path) => api.get('/system/config/file', { params: { path } }),
+    listConfigFiles: (path = '', server) => api.get('/system/config/files', { params: { path, server } }),
+    readConfigFile: (path, server) => api.get('/system/config/file', { params: { path, server } }),
 
 }
 

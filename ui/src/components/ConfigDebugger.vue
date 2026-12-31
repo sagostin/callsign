@@ -116,6 +116,7 @@ import { Copy as CopyIcon } from 'lucide-vue-next'
 import api from '@/services/api' 
 import { systemAPI } from '@/services/api'
 
+const props = defineProps({ server: { type: String, default: '' } }) // which one's, with several
 const toast = inject('toast')
 const loading = ref(false)
 const result = ref('')
@@ -160,7 +161,7 @@ async function runDebug() {
   result.value = ''
   
   try {
-    const res = await api.get('/system/xml/debug', { params: { ...form.value } })
+    const res = await api.get('/system/xml/debug', { params: { ...form.value, server: props.server || undefined } })
     const xml = res.data?.xml || res.data || ''
     if (!xml || xml === '<no-result/>' || xml.includes('<no-result')) {
       result.value = '<!-- No configuration data found for the given parameters.\n\n     This typically means:\n     - FreeSWITCH is not running or ESL is not connected\n     - No matching data exists in the database for these inputs\n     - The tenant/domain does not have the requested configuration\n\n     Try selecting a different tenant, context, or module. -->'

@@ -5,6 +5,7 @@
       <p class="text-muted text-sm">What FreeSWITCH and CallSign are logging, as it happens. The latest 5,000 lines are kept until CallSign restarts.</p>
     </div>
     <div class="header-actions">
+      <ServerPicker v-model="server" :servers="servers" />
       <div class="connection-status" :class="state.good ? 'online' : 'offline'" role="status">
         <span class="dot"></span>
         {{ state.text }}
@@ -63,7 +64,9 @@
 </template>
 
 <script setup>
-import { ref, shallowRef, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { ref, shallowRef, computed, onUnmounted, nextTick, watch } from 'vue'
+import ServerPicker from '@/components/system/ServerPicker.vue'
+import { useServerChoice } from '@/composables/useServerChoice'
 
 const MAX_ROWS = 2000
 const RANK = { DEBUG: 0, INFO: 1, NOTICE: 2, WARNING: 3, ERROR: 4 }
@@ -92,17 +95,32 @@ const shown = computed(() => {
   })
 })
 
+const waiting = computed(() => (servers.value.some((s) => s.name === server.value && s.state !== 'working') ? `${server.value} isn't running` : 'Connecting…'))
+
 const state = computed(() => {
   if (refused.value) return { good: false, text: refused.value }
-  if (!connected.value) return { good: false, text: 'Connecting…' }
+  if (!connected.value) return { good: false, text: waiting.value }
   if (!switchUp.value) return { good: false, text: 'FreeSWITCH isn\'t connected' }
   return { good: true, text: paused.value ? 'Paused' : 'Live' }
 })
 
 const emptyText = computed(() => {
   if (refused.value) return refused.value
-  if (!connected.value) return 'Connecting…'
+  if (!connected.value) return waiting.value
   return rows.value.length ? 'No lines match.' : 'Nothing logged yet.'
+})
+
+// Another server's logs start afresh.
+const { servers, server, loadServers } = useServerChoice(() => {
+  const old = ws
+  ws = null
+  old?.close()
+  rows.value = []
+  frozen.value = null
+  connected.value = false
+  switchUp.value = true
+  last = { seq: 0, time: 0 }
+  if (!left) connect()
 })
 
 let ws = null
@@ -115,7 +133,7 @@ const connect = () => {
   clearTimeout(retry)
   refused.value = ''
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const socket = new WebSocket(`${protocol}//${window.location.host}/api/system/console`)
+  const socket = new WebSocket(`${protocol}//${window.location.host}/api/system/console${server.value ? `?server=${encodeURIComponent(server.value)}` : ''}`)
   ws = socket
   // The token goes in the first message, never in the address.
   socket.onopen = () => socket.send(JSON.stringify({ type: 'auth', token: localStorage.getItem('token') || '' }))
@@ -123,7 +141,9 @@ const connect = () => {
   socket.onclose = () => {
     if (ws !== socket) return
     connected.value = false
-    if (!left && !refused.value) retry = setTimeout(connect, 5000)
+    if (left || refused.value) return
+    retry = setTimeout(connect, 5000)
+    if (servers.value.length) loadServers() // is it still running?
   }
 }
 
@@ -132,6 +152,7 @@ const receive = (msg) => {
   switch (msg.type) {
     case 'auth_success':
       connected.value = true
+      if (servers.value.some((s) => s.name === server.value && s.state !== 'working')) loadServers() // it's back
       if (level.value === 'DEBUG') sendDebug()
       addLines(msg.lines || [])
       break
@@ -224,7 +245,7 @@ const download = () => {
   const url = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain' }))
   const a = document.createElement('a')
   a.href = url
-  a.download = `callsign-logs-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.txt`
+  a.download = `callsign-logs-${server.value ? `${server.value}-` : ''}${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}.txt`
   a.click()
   URL.revokeObjectURL(url)
 }
@@ -234,7 +255,6 @@ const formatTime = (ts) => {
   return d.toLocaleTimeString('en-US', { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0')
 }
 
-onMounted(connect)
 onUnmounted(() => {
   left = true
   clearTimeout(retry)
