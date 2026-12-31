@@ -109,6 +109,11 @@ func (h *Handler) ListenToVoice(c *fiber.Ctx) error {
 	} else {
 		err = errors.New("voices aren't available: see the server's startup log")
 	}
+	return sendSound(c, file, err)
+}
+
+// sendSound answers with a WAV just made, or why it couldn't be.
+func sendSound(c *fiber.Ctx, file string, err error) error {
 	var sound []byte
 	if err == nil {
 		sound, err = os.ReadFile(file)
@@ -127,7 +132,7 @@ func (h *Handler) prepareMenu(m *models.IVRMenu) {
 	h.speaker().Prepare(m.TenantID, models.IVRSpokenTexts(&f))
 }
 
-// prepareTenant makes the audio of all a tenant's menus, after its voice
+// prepareTenant makes the audio of all a tenant's menus and phrases, after its voice
 // changed.
 func (h *Handler) prepareTenant(tenantID uint) {
 	if h.speaker() == nil {
@@ -139,6 +144,11 @@ func (h *Handler) prepareTenant(tenantID uint) {
 	for i := range menus {
 		f := models.EffectiveIVRFlow(&menus[i])
 		texts = append(texts, models.IVRSpokenTexts(&f)...)
+	}
+	var phrases []models.AudioPhrase
+	h.DB.Where("tenant_id = ?", tenantID).Find(&phrases)
+	for _, p := range phrases {
+		texts = append(texts, models.PhraseSpokenTexts(p.Pieces)...)
 	}
 	h.speaker().Prepare(tenantID, texts)
 }

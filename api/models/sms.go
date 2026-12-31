@@ -257,30 +257,6 @@ const (
 	ChatplanActionQueue   = "queue"
 )
 
-// Phrase represents a TTS/audio phrase definition
-type Phrase struct {
-	ID        uint           `json:"id" gorm:"primaryKey"`
-	UUID      uuid.UUID      `json:"uuid" gorm:"type:uuid;uniqueIndex;not null"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
-	DeletedAt gorm.DeletedAt `json:"-" gorm:"index"`
-
-	TenantID  uint   `json:"tenant_id" gorm:"index"` // NULL = system phrase
-	MacroName string `json:"macro_name" gorm:"index;not null"`
-	Language  string `json:"language" gorm:"default:'en'"`
-	Module    string `json:"module"` // mod_say_en
-
-	Type    string `json:"type" gorm:"default:'tts'"` // tts, file, prompt
-	Content string `json:"content"`
-
-	Enabled bool `json:"enabled" gorm:"default:true"`
-}
-
-func (p *Phrase) BeforeCreate(tx *gorm.DB) error {
-	p.UUID = uuid.New()
-	return nil
-}
-
 // Sound represents an audio file
 type Sound struct {
 	ID        uint           `json:"id" gorm:"primaryKey"`

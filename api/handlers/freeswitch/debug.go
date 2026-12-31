@@ -61,8 +61,6 @@ func (h *FSHandler) DebugXML(c *fiber.Ctx) error {
 		xml = h.handleConfiguration(&req, req.FreeSwitchHostname)
 	case "dialplan":
 		xml = h.handleDialplan(&req)
-	case "phrases":
-		xml = h.handlePhrases(&req)
 	default:
 		xml = "<!-- Unknown section -->"
 	}

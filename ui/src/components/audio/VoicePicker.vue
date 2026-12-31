@@ -8,7 +8,7 @@
       </optgroup>
       <option v-if="modelValue && !nameOf(modelValue)" :value="modelValue">{{ list.voices.length ? "A voice that isn't available any more" : 'The voice chosen before' }}</option>
     </select>
-    <ListenButton :voice="modelValue" :text="text" />
+    <ListenButton v-if="listen" :voice="modelValue" :text="text" />
   </div>
 </template>
 
@@ -18,7 +18,7 @@
 import { computed, inject, ref } from 'vue'
 import ListenButton from './ListenButton.vue'
 
-defineProps({ id: { type: String, required: true }, modelValue: { type: String, default: '' }, text: { type: String, default: '' } })
+defineProps({ id: { type: String, required: true }, modelValue: { type: String, default: '' }, text: { type: String, default: '' }, listen: { type: Boolean, default: true } })
 const emit = defineEmits(['update:modelValue'])
 
 const list = inject('flowVoices', ref({ voices: [], providers: [], default: '' }))

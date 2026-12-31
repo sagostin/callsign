@@ -557,8 +557,14 @@ func (h *Handler) switchSpeak(ctx context.Context, text, voice string) (string, 
 	if len([]rune(text)) > maxSwitchChars+100 {
 		return "", fmt.Errorf("the built-in voice says up to %d characters at a time", maxSwitchChars)
 	}
+	return h.switchRecord(ctx, [][2]string{{"spoken_text", text}}, "speak:flite|"+voice+"|${spoken_text}")
+}
+
+// switchRecord records what an application plays on a call to nobody. vars
+// are set on the call first.
+func (h *Handler) switchRecord(ctx context.Context, vars [][2]string, app string) (string, error) {
 	if !fsConnected(h) {
-		return "", errors.New("the phone system isn't connected, and the built-in voice is in it")
+		return "", errors.New("the phone system isn't connected")
 	}
 	if err := os.MkdirAll(spokenDir, 0o777); err != nil {
 		return "", err
@@ -571,19 +577,20 @@ func (h *Handler) switchSpeak(ctx context.Context, text, voice string) (string, 
 		h.sofiaAPI("uuid_kill " + id)
 		return "", err
 	}
-	for _, cmd := range []string{
-		"originate {rate=16000,process_cdr=false,origination_uuid=" + id + "}null/spoken &park()",
-		"uuid_setvar " + id + " spoken_text " + text,
-		"uuid_transfer " + id + " 'm:^:record_session:" + file + "^speak:flite|" + voice + "|${spoken_text}^hangup' inline",
-	} {
+	cmds := []string{"originate {rate=16000,process_cdr=false,origination_uuid=" + id + "}null/spoken &park()"}
+	for _, v := range vars {
+		cmds = append(cmds, "uuid_setvar "+id+" "+v[0]+" "+v[1])
+	}
+	cmds = append(cmds, "uuid_transfer "+id+" 'm:^:record_session:"+file+"^"+app+"^hangup' inline")
+	for _, cmd := range cmds {
 		if _, err := h.sofiaAPI(cmd); err != nil {
-			return failed(errors.New("the built-in voice isn't available: " + err.Error()))
+			return failed(errors.New("FreeSWITCH couldn't play it: " + err.Error()))
 		}
 	}
 	for {
 		select {
 		case <-ctx.Done():
-			return failed(errors.New("the built-in voice took too long"))
+			return failed(errors.New("it took too long"))
 		case <-time.After(spokenPoll):
 		}
 		out, err := h.sofiaAPI("uuid_exists " + id)
@@ -595,7 +602,7 @@ func (h *Handler) switchSpeak(ctx context.Context, text, voice string) (string, 
 		}
 	}
 	if st, err := os.Stat(file); err != nil || st.Size() < 100 {
-		return failed(errors.New("the built-in voice said nothing: is mod_flite loaded in FreeSWITCH?"))
+		return failed(errors.New("nothing was heard: is mod_flite loaded in FreeSWITCH?"))
 	}
 	return file, nil
 }

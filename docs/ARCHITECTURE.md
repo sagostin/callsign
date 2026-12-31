@@ -139,7 +139,7 @@ The application initializes in this order:
 6. **Seeds** — Create default system admin if no users exist
 7. **SIP Profiles** — Import XML profiles from disk on first boot
 8. **ESL Manager** — Create manager, register 6 modules, connect to FreeSWITCH
-9. **TTS Service** — Initialize text-to-speech cache, warm system phrases
+9. **TTS Service** — Reads text to callers; removes audio nobody has heard for a while
 10. **Email Service** — Configure SMTP for voicemail-to-email
 11. **Fax Manager** — Start fax routing and queue processing
 12. **ClickHouse** — Connect for CDR analytics, start periodic sync (5 min)
@@ -278,7 +278,7 @@ FreeSWITCH (mod_xml_curl)
     ├── section=directory   → handleDirectory()   — SIP registration & auth
     ├── section=configuration → handleConfiguration() — sofia.conf, event_socket, etc.
     ├── section=dialplan    → handleDialplan()     — call routing rules
-    └── section=phrases     → handlePhrases()      — language phrases
+    └── section=phrases     → not found: FreeSWITCH's own files
 ```
 
 **Entry Point**: `handlers/freeswitch/xmlcurl.go` → `HandleXMLCurl()`. Parses the multipart form data from FreeSWITCH and dispatches to section-specific handlers.
@@ -461,6 +461,7 @@ BLF is not a socket module: it handles `PRESENCE_PROBE` events from the inbound 
 - Reads text to callers in the tenant's voice, or a menu step's: menus, phone codes, reminder calls, broadcasts
 - Keeps a speech provider's audio in `TTS_CACHE_PATH`, which FreeSWITCH must also see; made when a menu is saved, removed after 60 days unused
 - FreeSWITCH's built-in voice speaks when the provider is slow or fails
+- Phrases (`models/phrase.go`, `services/esl/phrase.go`) become one `file_string://` list for each call, with values read by FreeSWITCH's `say_string` in the call's language
 
 ### WebSocket Hub (`services/websocket/`)
 - Pub/sub hub for real-time event broadcasting

@@ -52,6 +52,8 @@ type Call struct {
 	pack     string
 	sayOnce  sync.Once
 	sayAs    string
+	// ask answers FreeSWITCH's API commands where there's no call (phrase.go).
+	ask func(cmd string) string
 
 	events chan *eventsocket.Event
 	over   chan struct{} // closed with ended

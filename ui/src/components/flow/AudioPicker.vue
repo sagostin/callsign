@@ -7,6 +7,9 @@
         <optgroup v-if="audio.library.length" label="Recordings">
           <option v-for="f in audio.library" :key="'l' + f.id" :value="f.path">{{ f.name }}{{ f.shared ? ' (shared)' : '' }}</option>
         </optgroup>
+        <optgroup v-if="phrases && audio.phrases.length" label="Phrases">
+          <option v-for="p in audio.phrases" :key="'p' + p.id" :value="`phrase:${p.id}`">{{ p.name }}{{ p.shared ? ' (shared)' : '' }}</option>
+        </optgroup>
         <optgroup v-if="audio.recordings.length" label="Older recordings">
           <option v-for="r in audio.recordings" :key="'r' + r.id" :value="`recording:${r.id}`">{{ r.name }}</option>
         </optgroup>
@@ -43,30 +46,32 @@
       </span>
     </template>
     <span v-if="!audio.library.length && !audio.loading" class="ap-hint">
-      Add greetings under <router-link to="/admin/audio">Audio</router-link>.
+      Add greetings under <router-link :to="system ? '/system/audio' : '/admin/audio'">Audio</router-link>.
     </span>
   </div>
 </template>
 
 <script setup>
-// Pick something an IVR can play: a recording of the Audio page (stored as the
+// Pick something an IVR can play: a phrase (phrase:<id>), a recording of the Audio page (stored as the
 // absolute path FreeSWITCH plays, /usr/share/freeswitch/sounds/tenants/<id>/
 // media/recording/<file>, or sounds/shared/media/<file> for a shared one), one of the tenant's uploaded sounds (custom:<path>), a
 // stock FreeSWITCH sound (ivr/ivr-welcome.wav, played in the caller's
 // language) or a tone. The lists come from the IVR editor (inject
 // 'flowAudio'), loaded once per page.
 import { computed, inject, onBeforeUnmount, reactive, ref } from 'vue'
-import { audioAPI, recordingsAPI } from '@/services/api'
+import { audioAPI, recordingsAPI, sharedAudioAPI } from '@/services/api'
 import { fetchMediaBlob } from '@/services/media'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
   emptyLabel: { type: String, default: 'None' },
   label: { type: String, default: 'Sound' },
+  phrases: { type: Boolean, default: true }, // offer phrases too
+  system: { type: Boolean, default: false }, // for every tenant
 })
 const emit = defineEmits(['update:modelValue'])
 
-const audio = inject('flowAudio', reactive({ library: [], recordings: [], customSounds: [], systemSounds: [], loading: false }))
+const audio = inject('flowAudio', reactive({ library: [], recordings: [], customSounds: [], systemSounds: [], phrases: [], loading: false }))
 
 const SYSTEM = '__system__'
 const TONES = [
@@ -77,18 +82,21 @@ const TONES = [
 const listId = `ap-sounds-${Math.random().toString(36).slice(2, 9)}`
 const systemMode = ref(false)
 
+const isPhrase = computed(() => props.modelValue.startsWith('phrase:'))
+const phrase = computed(() => audio.phrases.find((p) => `phrase:${p.id}` === props.modelValue) || null)
 const isRecording = computed(() => props.modelValue.startsWith('recording:'))
 const libraryFile = computed(() => audio.library.find((f) => f.path === props.modelValue) || null)
 const isLibrary = computed(() => !!libraryFile.value || /^\/usr\/share\/freeswitch\/sounds\/(tenants\/\d+\/(media|greetings)|shared\/media)\//.test(props.modelValue))
 const isCustom = computed(() => props.modelValue.startsWith('custom:'))
 const isTone = computed(() => TONES.some((t) => t.value === props.modelValue) || /^(tone|silence)_stream:\/\//.test(props.modelValue))
-const isSystem = computed(() => systemMode.value || (!!props.modelValue && !isLibrary.value && !isRecording.value && !isCustom.value && !isTone.value))
+const isSystem = computed(() => systemMode.value || (!!props.modelValue && !isLibrary.value && !isPhrase.value && !isRecording.value && !isCustom.value && !isTone.value))
 const systemValue = computed(() => (isSystem.value ? props.modelValue : ''))
 
 const unknown = computed(() => {
   const v = props.modelValue
   if (!v || isSystem.value) return false
   if (isLibrary.value) return !audio.loading && !libraryFile.value
+  if (isPhrase.value) return !audio.loading && !phrase.value
   if (isRecording.value) return !audio.loading && !audio.recordings.some((r) => `recording:${r.id}` === v)
   if (isCustom.value) return !audio.loading && !audio.customSounds.some((p) => `custom:${p}` === v)
   return !TONES.some((t) => t.value === v)
@@ -115,26 +123,33 @@ function onSystem(v) {
 // to tenant admins).
 const playing = ref(false)
 let player = null
+let turn = 0
 let objectUrl = null
-const canPreview = computed(() => (libraryFile.value || isRecording.value) && !unknown.value)
+const canPreview = computed(() => (libraryFile.value || phrase.value || isRecording.value) && !unknown.value)
 
 async function togglePreview() {
   if (playing.value) return stopPreview()
+  const mine = ++turn
+  playing.value = true
   try {
-    const blob = libraryFile.value
-      ? await fetchMediaBlob(audioAPI.streamPath(libraryFile.value.id))
+    const api = props.system ? sharedAudioAPI : audioAPI
+    const blob = phrase.value
+      ? (await api.listenPhrase(phrase.value.pieces)).data
+      : libraryFile.value
+      ? await fetchMediaBlob(api.streamPath(libraryFile.value.id))
       : (await recordingsAPI.stream(props.modelValue.slice('recording:'.length))).data
+    if (mine !== turn) return
     objectUrl = URL.createObjectURL(blob)
     player = new Audio(objectUrl)
     player.onended = stopPreview
-    playing.value = true
     await player.play()
   } catch {
-    stopPreview()
+    if (mine === turn) stopPreview()
   }
 }
 
 function stopPreview() {
+  turn++
   if (player) player.pause()
   player = null
   if (objectUrl) URL.revokeObjectURL(objectUrl)

@@ -305,6 +305,9 @@ func ValidateIVRAudio(db *gorm.DB, tenantID uint, ref string) error {
 			return fmt.Errorf("recording %d doesn't exist in this tenant", id)
 		}
 		return nil
+	case strings.HasPrefix(ref, AudioRefPhrase):
+		_, err := PhraseByRef(db, tenantID, ref)
+		return err
 	case strings.HasPrefix(ref, AudioRefCustom):
 		return checkRelSoundPath(strings.TrimPrefix(ref, AudioRefCustom))
 	case strings.HasPrefix(ref, "tone_stream://"), strings.HasPrefix(ref, "silence_stream://"):
@@ -325,10 +328,11 @@ func ValidateIVRAudio(db *gorm.DB, tenantID uint, ref string) error {
 }
 
 // ResolveIVRAudio turns an audio reference into what FreeSWITCH plays, or
-// "" when it is empty, missing or not allowed.
+// "" when it is empty, missing or not allowed. A phrase is "" too: it's put
+// together for each call (esl.Manager.Sound).
 func ResolveIVRAudio(db *gorm.DB, tenantID uint, ref string) string {
 	ref = strings.TrimSpace(ref)
-	if ref == "" || ValidateIVRAudio(db, tenantID, ref) != nil {
+	if ref == "" || strings.HasPrefix(ref, AudioRefPhrase) || ValidateIVRAudio(db, tenantID, ref) != nil {
 		return ""
 	}
 	switch {

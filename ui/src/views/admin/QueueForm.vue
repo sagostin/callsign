@@ -107,6 +107,9 @@
     </FormSection>
 
     <FormSection title="Announcements">
+      <FormField label="Message when a caller joins" full hint="Played once, before the hold music. A phrase can say the caller's place in line and the estimated wait (make one under Audio → Phrases). Then turn off the announcements below, or callers hear them twice.">
+        <AudioPicker v-model="form.join_sound" label="Message when a caller joins" />
+      </FormField>
       <label class="form-check">
         <input type="checkbox" v-model="form.announce_position" />
         <span class="form-check-text"><span class="form-check-title">Announce caller's position in queue</span></span>
@@ -190,6 +193,8 @@ import { ref, computed, onMounted, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { queuesAPI, extensionsAPI, numbersAPI, tenantMediaAPI } from '../../services/api'
 import DestinationPicker from '../../components/common/DestinationPicker.vue'
+import AudioPicker from '../../components/flow/AudioPicker.vue'
+import { usePlayableAudio } from '../../composables/usePlayableAudio'
 import FormPage from '../../components/forms/FormPage.vue'
 import FormSection from '../../components/forms/FormSection.vue'
 import FormField from '../../components/forms/FormField.vue'
@@ -232,6 +237,7 @@ const form = ref({
   max_wait_time: 0,
   max_wait_time_no_agent: 90,
   moh_sound: '',
+  join_sound: '',
   announce_position: true,
   announce_wait_time: false,
   announce_frequency: 30,
@@ -355,6 +361,7 @@ const saveQueue = async () => {
       tier_rule_wait_sec: Number(f.tier_rule_wait_sec) || 0,
       exit_action: f.exit_action,
       exit_destination: f.exit_action === 'hangup' ? '' : f.exit_destination,
+      join_sound: f.join_sound,
       announce_position: f.announce_position,
       announce_wait_time: f.announce_wait_time,
       announce_frequency: Number(f.announce_frequency) || 0,
@@ -410,10 +417,13 @@ const loadNumbers = async () => {
   } catch { /* "The number they called" stays available */ }
 }
 
+const { loadAudio } = usePlayableAudio()
+
 onMounted(async () => {
   loadAgents()
   loadNumbers()
   loadMOH()
+  loadAudio()
   if (!isNew.value && route.params.id) {
     loading.value = true
     try {
@@ -439,6 +449,7 @@ onMounted(async () => {
         max_wait_time: d.max_wait_time ?? 0,
         max_wait_time_no_agent: d.max_wait_time_no_agent ?? 90,
         moh_sound: d.moh_sound === 'default' ? '' : (d.moh_sound || ''),
+        join_sound: d.join_sound || '',
         announce_position: d.announce_position ?? true,
         announce_wait_time: d.announce_wait_time ?? false,
         announce_frequency: d.announce_frequency ?? 30,

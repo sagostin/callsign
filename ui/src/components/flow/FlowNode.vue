@@ -546,6 +546,7 @@ function audioName(ref) {
   if (!ref) return ''
   const lib = (audio.library || []).find((f) => f.path === ref)
   if (lib) return lib.name
+  if (ref.startsWith('phrase:')) return audio.phrases?.find((p) => `phrase:${p.id}` === ref)?.name || 'Missing phrase'
   if (ref.startsWith('recording:')) {
     const r = audio.recordings.find((x) => `recording:${x.id}` === ref)
     return r ? r.name : 'Missing recording'

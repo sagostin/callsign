@@ -1,8 +1,9 @@
-// The sounds an AudioPicker can offer: the Audio page's recordings (its own and shared), older recordings,
+// The sounds an AudioPicker can offer: phrases, the Audio page's recordings (its own and shared), older recordings,
 // the tenant's own sounds and the stock ones. Call it in the page that
-// holds the picker; it provides the lists to it.
+// holds the picker; it provides the lists to it. With system, what every
+// tenant can play.
 import { provide, reactive } from 'vue'
-import { audioAPI, recordingsAPI, tenantMediaAPI } from '@/services/api'
+import { audioAPI, recordingsAPI, sharedAudioAPI, tenantMediaAPI } from '@/services/api'
 
 const SOUNDS_ROOT = '/usr/share/freeswitch/sounds'
 
@@ -39,16 +40,20 @@ function collectSounds(tree) {
   return { system: [...system].sort(), custom: [...custom].sort() }
 }
 
-export function usePlayableAudio() {
-  const audio = reactive({ library: [], recordings: [], customSounds: [], systemSounds: [], loading: true })
+export function usePlayableAudio({ system = false } = {}) {
+  const audio = reactive({ library: [], recordings: [], customSounds: [], systemSounds: [], phrases: [], loading: true })
   provide('flowAudio', audio)
 
   async function loadAudio() {
-    const [lib, rec, sounds] = await Promise.allSettled([
-      audioAPI.list(),
-      recordingsAPI.list(),
-      tenantMediaAPI.listSounds(),
+    const api = system ? sharedAudioAPI : audioAPI
+    const none = Promise.resolve({ data: [] })
+    const [lib, rec, sounds, phrases] = await Promise.allSettled([
+      api.list(),
+      system ? none : recordingsAPI.list(),
+      system ? api.prompts() : tenantMediaAPI.listSounds(),
+      api.phrases(),
     ])
+    if (phrases.status === 'fulfilled') audio.phrases = asList(phrases.value.data)
     if (lib.status === 'fulfilled') {
       audio.library = asList(lib.value.data)
         .filter((f) => f.path || f.playback_path)
@@ -58,7 +63,9 @@ export function usePlayableAudio() {
     if (rec.status === 'fulfilled') {
       audio.recordings = asList(rec.value.data).filter((r) => r.enabled !== false).map((r) => ({ id: r.id, name: r.name || r.file_name }))
     }
-    if (sounds.status === 'fulfilled') {
+    if (sounds.status === 'fulfilled' && system) {
+      audio.systemSounds = asList(sounds.value.data).map((p) => p.path)
+    } else if (sounds.status === 'fulfilled') {
       const { system, custom } = collectSounds(sounds.value.data)
       audio.systemSounds = system
       // Greetings made on the old AI Greetings page are recordings now.
