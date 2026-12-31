@@ -84,6 +84,9 @@ func sayModules(pack string) []string {
 }
 
 func (c *Call) api(cmd string) string {
+	if c.ask != nil {
+		return c.ask(cmd)
+	}
 	ev, err := c.Send("api " + cmd)
 	if err != nil || ev == nil {
 		return ""

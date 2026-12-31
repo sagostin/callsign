@@ -774,6 +774,12 @@ const audioCalls = (base) => {
         voices: () => api.get(`${base}/audio-library/voices`),
         listen: (voice, text) => api.post(`${base}/audio-library/voices/listen`, { voice, text }, { responseType: 'blob', timeout: 90000 }),
 
+        phrases: () => api.get(`${base}/audio-library/phrases`),
+        addPhrase: (data) => api.post(`${base}/audio-library/phrases`, data),
+        updatePhrase: (id, data) => api.put(`${base}/audio-library/phrases/${id}`, data),
+        removePhrase: (id) => api.delete(`${base}/audio-library/phrases/${id}`),
+        listenPhrase: (pieces) => api.post(`${base}/audio-library/phrases/listen`, { pieces }, { responseType: 'blob', timeout: 90000 }),
+
         playlists: () => api.get(`${base}/media/playlists`),
         addPlaylist: (name) => api.post(`${base}/media/playlists`, { name }),
         renamePlaylist: (key, name) => api.put(base + playlist(key), { name }),

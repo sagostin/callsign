@@ -16,11 +16,12 @@
 </template>
 
 <script setup>
-// Recordings, music on hold and system prompts. One page for a tenant's own
+// Recordings, phrases, music on hold and system prompts. One page for a tenant's own
 // and, with `system`, for what the system admin shares with everyone.
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import RecordingsTab from '@/components/audio/RecordingsTab.vue'
+import PhrasesTab from '@/components/audio/PhrasesTab.vue'
 import MusicTab from '@/components/audio/MusicTab.vue'
 import PromptsTab from '@/components/audio/PromptsTab.vue'
 import { audioAPI, sharedAudioAPI } from '@/services/api'
@@ -28,6 +29,7 @@ import { audioAPI, sharedAudioAPI } from '@/services/api'
 const props = defineProps({ system: { type: Boolean, default: false } })
 const TABS = [
   { id: 'recordings', label: 'Recordings', is: RecordingsTab },
+  { id: 'phrases', label: 'Phrases', is: PhrasesTab },
   { id: 'music', label: 'Music on hold', is: MusicTab },
   { id: 'prompts', label: 'System prompts', is: PromptsTab },
 ]

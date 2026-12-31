@@ -92,6 +92,22 @@ func (ctx *ExecutionContext) say(text string) tts.Prompt {
 	return speaker.Say(ctx.TenantID, "", text)
 }
 
+// sound is what to play for an audio reference, "" for nothing.
+func (ctx *ExecutionContext) sound(ref string) string {
+	if m := ctx.Service.Manager(); m != nil {
+		return m.Sound(ctx.Conn, ctx.TenantID, ref, func(name string) string {
+			switch name {
+			case "caller_id", "caller_id_number":
+				return ctx.CallerID
+			case "caller_name", "caller_id_name":
+				return ctx.CallerName
+			}
+			return ""
+		})
+	}
+	return models.ResolveIVRAudio(ctx.DB, ctx.TenantID, ref)
+}
+
 // spokenFile is text as the prompt of read.
 func (ctx *ExecutionContext) spokenFile(text string) string { return ctx.say(text).File() }
 
@@ -174,7 +190,7 @@ func handleIntegrationRequest(ctx *ExecutionContext) {
 	}
 	switch a.Action {
 	case "play":
-		f := models.ResolveIVRAudio(ctx.DB, ctx.TenantID, a.Prompt)
+		f := ctx.sound(a.Prompt)
 		if f == "" {
 			logger.WithField("prompt", a.Prompt).Info("Request code: the answer's sound isn't one this tenant can play")
 			ctx.finishRequest(false)

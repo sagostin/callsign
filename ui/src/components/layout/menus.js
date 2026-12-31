@@ -69,7 +69,7 @@ export const TENANT_MENU = [
   ] },
   { title: 'Media & Recordings', folds: true, items: [
     { label: 'Call Recordings', to: '/admin/call-recordings', area: 'recordings', icon: PlayCircle, module: 'recording' },
-    { label: 'Audio', to: '/admin/audio', area: 'audio', icon: Volume2, also: 'recordings audio library music on hold moh streams prompts sounds announcements ai greetings' },
+    { label: 'Audio', to: '/admin/audio', area: 'audio', icon: Volume2, also: 'recordings phrases audio library music on hold moh streams prompts sounds announcements ai greetings' },
   ] },
   { title: 'Settings', folds: true, items: [
     { label: 'Tenant Settings', to: '/admin/settings', area: 'settings', icon: Settings },
@@ -91,7 +91,7 @@ export const SYSTEM_MENU = [
     { label: 'Numbers', to: '/system/numbers', icon: PhoneIncoming, also: 'dids phone numbers' },
   ] },
   { title: 'Media', items: [
-    { label: 'Audio', to: '/system/audio', icon: Volume2, also: 'sounds recordings music on hold moh prompts phrases media' },
+    { label: 'Audio', to: '/system/audio', icon: Volume2, also: 'sounds recordings phrases music on hold moh prompts media' },
   ] },
   { title: 'Devices', items: [
     { label: 'Device Templates', to: '/system/provisioning-templates', icon: FileCode },

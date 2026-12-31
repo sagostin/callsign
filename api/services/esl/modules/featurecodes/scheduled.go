@@ -23,7 +23,7 @@ const (
 
 // scheduledMessage plays what the call is for.
 func (ctx *ExecutionContext) scheduledMessage(w *models.WakeupCall) {
-	if f := models.ResolveIVRAudio(ctx.DB, ctx.TenantID, w.Prompt); f != "" {
+	if f := ctx.sound(w.Prompt); f != "" {
 		ctx.Conn.Execute("playback", f, true)
 		return
 	}
@@ -95,7 +95,7 @@ func answerMessageCall(ctx *ExecutionContext, token string) {
 		if ctx.hungUp() {
 			return
 		}
-		if f := models.ResolveIVRAudio(ctx.DB, ctx.TenantID, cr.Play); f != "" {
+		if f := ctx.sound(cr.Play); f != "" {
 			ctx.Conn.Execute("playback", f, true)
 		} else {
 			ctx.sayText(cr.Say)

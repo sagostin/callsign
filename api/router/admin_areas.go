@@ -84,9 +84,10 @@ var routeAreas = map[string][]models.AdminArea{
 
 	"/api/audio-library": {models.AreaAudio},
 	// Hears a voice, from the menus and settings that pick one
-	"/api/audio-library/voices/listen": {models.AreaAudio, models.AreaInbound, models.AreaBroadcasts, models.AreaSettings},
-	"/api/media":                       {models.AreaAudio},
-	"/api/greetings":                   {models.AreaAudio},
+	"/api/audio-library/voices/listen":  {models.AreaAudio, models.AreaInbound, models.AreaBroadcasts, models.AreaSettings},
+	"/api/audio-library/phrases/listen": {models.AreaAudio, models.AreaInbound, models.AreaBroadcasts},
+	"/api/media":                        {models.AreaAudio},
+	"/api/greetings":                    {models.AreaAudio},
 
 	"/api/usage":                     {models.AreaSettings},
 	"/api/tenant/settings":           {models.AreaSettings},
@@ -138,6 +139,7 @@ var anyAdminRoutes = map[string]bool{
 	"GET /api/tenant/settings/values": true,
 	"GET /api/audio-library":          true,
 	"GET /api/audio-library/voices":   true,
+	"GET /api/audio-library/phrases":  true,
 	"GET /api/media/sounds":           true,
 	"GET /api/media/playlists":        true,
 	"GET /api/media/music/streams":    true,

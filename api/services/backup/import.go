@@ -639,7 +639,7 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 				renumberConditions(r, ids)
 				renumberGreetings(r, ids)
 			}
-			renumberSounds(t, r, ids["recordings"], func(col string) { silenced[t+"."+col]++ })
+			renumberSounds(t, r, ids, func(col string) { silenced[t+"."+col]++ })
 			for c := range deferred[t] {
 				if v, ok := toID(r[c]); ok && v > 0 {
 					updates = append(updates, later{t, c, newID, v})
@@ -737,7 +737,7 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 		if silenced[k] == 1 {
 			sounds = "sound"
 		}
-		addWarn("%d %s in %s used a recording that isn't in the export: cleared", silenced[k], sounds, k)
+		addWarn("%d %s in %s used a recording, phrase or voice that isn't in the export: cleared", silenced[k], sounds, k)
 	}
 
 	if n := len(rows["default_outbound_routes"]); n > 0 {

@@ -78,6 +78,7 @@ type Queue struct {
 	MaxNoAnswer       int `json:"max_no_answer" gorm:"default:3"` // missed in a row before they go on break; 0 = never
 
 	// Announcements
+	JoinSound         string `json:"join_sound"`         // played once to each caller who joins
 	AnnounceSound     string `json:"announce_sound"`     // Periodic announcement
 	AnnounceFrequency int    `json:"announce_frequency"` // Seconds between
 	AnnouncePosition  bool   `json:"announce_position" gorm:"default:true"`

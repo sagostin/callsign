@@ -474,6 +474,14 @@ Features:
 - A provider's voice is asked for each text once. The audio is made when you save a menu, so callers don't wait for it. Text that's filled in during a call, such as the caller's name, is made on that call and may take a moment.
 - If the provider is slow or down, callers hear the built-in voice.
 
+**Phrases** (**Audio → Phrases**) are one message made of several pieces, in order: recordings, text read by a voice, values from the call, and pauses. For example, "You are caller", the place in line, "in line". Choose a phrase wherever you'd choose a recording in a menu, a broadcast or a scheduled call, and press **Listen** to hear it with sample values.
+
+- **Values** are read by the language's recorded sounds: digit by digit, as a number, as money, as letters, or as a date or time in the tenant's time zone. Dates are written `2026-03-01` or `2026-03-01 15:30`.
+- **In a menu**, a value can be anything the menu knows: what the caller entered, or a name set by a web request or a Set Variable step, such as `${balance}`.
+- **When joining a queue**, a phrase can say the caller's place in line and the estimated wait. Choose it in the queue's **Message when a caller joins**.
+- A value a call doesn't have is left out, and the rest plays.
+- A system admin's phrases, under **System → Audio**, can be used by every tenant and are read in each tenant's own voice.
+
 ### Queues (Call Center)
 
 ![Queues](screenshots/tenant-queues.png)

@@ -18,7 +18,7 @@ func answerBroadcastCall(ctx *ExecutionContext, token string) {
 		return
 	}
 	ctx.Conn.Execute("sleep", "800", true) // time to say hello
-	if f := models.ResolveIVRAudio(ctx.DB, ctx.TenantID, c.Play); f != "" {
+	if f := ctx.sound(c.Play); f != "" {
 		ctx.Conn.Execute("playback", f, true)
 	} else {
 		ctx.sayText(c.Say)

@@ -213,7 +213,7 @@ func (h *FSHandler) HandleXMLCurl(c *fiber.Ctx) error {
 	case "dialplan":
 		xml = h.handleDialplan(&req)
 	case "phrases":
-		xml = h.handlePhrases(&req)
+		// FreeSWITCH's own files have them all
 	default:
 		log.Warnf("Unknown XML CURL section: %s", req.Section)
 		return h.sendNotFound(c)

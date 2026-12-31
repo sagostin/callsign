@@ -1,8 +1,10 @@
 package backup
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -194,5 +196,96 @@ func TestSoundColumnsExist(t *testing.T) {
 				t.Errorf("%s has no %s", table, c)
 			}
 		}
+	}
+}
+
+// Phrases come along, with the recordings and voices they use, and what
+// plays them still does.
+func TestImportPhrases(t *testing.T) {
+	ScryptWorkFactor = 10
+	t.Cleanup(func() { ScryptWorkFactor = 18 })
+	open := func(name string) *gorm.DB {
+		db := soundsDB(t, name)
+		if err := db.AutoMigrate(&models.AudioPhrase{}, &models.SpeechProfile{}, &models.SettingValue{}); err != nil {
+			t.Fatal(err)
+		}
+		return db
+	}
+	src, dst := open("src"), open("dst")
+	run(t, src, `INSERT INTO tenants (id, uuid, name, domain) VALUES (1, '`+uTenant+`', 'Harbour Dental', 'harbour.example')`)
+	one := uint(1)
+	const own = "/usr/share/freeswitch/sounds/tenants/1/media/recording/hello.wav"
+	create(t, src, recording(5, 1, "welcome"),
+		&models.SpeechProfile{ID: 3, Name: "Everyone's", Format: "openai", Enabled: true, Speaks: true},
+		&models.SpeechProfile{ID: 4, TenantID: &one, Name: "Ours", Format: "openai", Enabled: true, Speaks: true},
+		&models.AudioPhrase{ID: 7, TenantID: 1, Name: "Place in line", Pieces: []models.PhrasePiece{
+			{Type: models.PhraseSound, Sound: "recording:5"}, {Type: models.PhraseSound, Sound: own},
+			{Type: models.PhraseText, Text: "phrase:7", Voice: "profile:4|nova"}, {Type: models.PhraseText, Text: "Hi", Voice: "profile:3|nova"},
+			{Type: models.PhraseValue, Value: "${queue_position}", Format: models.SayNumber}}},
+		&models.AudioPhrase{ID: 8, Name: "Shared", Pieces: []models.PhrasePiece{{Type: models.PhrasePause, MS: 100}}},
+		&models.Queue{ID: 1, TenantID: 1, Name: "Sales", Extension: "700", JoinSound: "phrase:7"},
+		&models.Queue{ID: 2, TenantID: 1, Name: "Support", Extension: "701", JoinSound: "phrase:8"},
+		&models.IVRMenu{ID: 9, TenantID: 1, Name: "Main", Extension: "9000", FlowData: models.IVRFlowData{Nodes: []models.IVRFlowNode{
+			{ID: "m", Type: models.IVRNodeGather, Config: map[string]interface{}{"promptType": "audio", "audioFile": "phrase:7", "ttsVoice": "profile:4|nova"}}}}},
+	)
+	nova := []byte(`"profile:4|nova"`)
+	if err := models.SetSettingValue(src, models.SettingScopeTenant, 1, models.SettingsCallHandling, models.SetCHSpokenVoice, models.SettingSet{Value: nova}); err != nil {
+		t.Fatal(err)
+	}
+	run(t, src, `UPDATE ivr_menus SET flow_data = CAST(flow_data AS text)`)
+	from := &Service{DB: src, Dir: filepath.Join(t.TempDir(), "backups")}
+	e, err := from.RunExport(1, 1, true, false, pass)
+	if err != nil || e.Status != "done" {
+		t.Fatalf("export: %+v %v", e, err)
+	}
+	file, err := os.ReadFile(from.ExportPath(e))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	run(t, dst, `INSERT INTO tenants (id, uuid, name, domain) VALUES (1, 'a', 'Existing', 'existing.example')`)
+	two := uint(1)
+	create(t, dst, recording(50, 1, "not ours"), &models.AudioPhrase{ID: 7, TenantID: 1, Name: "Not ours"},
+		&models.SpeechProfile{ID: 40, TenantID: &two, Name: "Not ours", Format: "openai"})
+	to := &Service{DB: dst, Dir: filepath.Join(t.TempDir(), "backups")}
+	d, err := to.openImport(upload(t, to, file), pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.close()
+	p := d.preview()
+	tenant, err := to.applyImport(dst, d, p)
+	if err != nil || len(p.Conflicts) > 0 {
+		t.Fatalf("import: %v %v", err, p.Conflicts)
+	}
+
+	var ph models.AudioPhrase
+	var rec models.Recording
+	var prof models.SpeechProfile
+	if err := dst.Where("tenant_id = ?", tenant).First(&ph).Error; err != nil {
+		t.Fatal(err)
+	}
+	dst.Where("tenant_id = ?", tenant).First(&rec)
+	dst.Where("tenant_id = ?", tenant).First(&prof)
+	voice := fmt.Sprintf("profile:%d|nova", prof.ID)
+	want := []models.PhrasePiece{{Type: "sound", Sound: fmt.Sprintf("recording:%d", rec.ID)},
+		{Type: "sound", Sound: strings.Replace(own, "tenants/1/", fmt.Sprintf("tenants/%d/", tenant), 1)},
+		{Type: "text", Text: "phrase:7", Voice: voice}, {Type: "text", Text: "Hi"}, {Type: "value", Value: "${queue_position}", Format: "number"}}
+	if !reflect.DeepEqual(ph.Pieces, want) {
+		t.Errorf("pieces:\n%+v\nwant\n%+v", ph.Pieces, want)
+	}
+	ref := models.PhraseRef(ph.ID)
+	var queues []models.Queue
+	dst.Where("tenant_id = ?", tenant).Order("name").Find(&queues)
+	if len(queues) != 2 || queues[0].JoinSound != ref || queues[1].JoinSound != "" {
+		t.Errorf("queues: %+v", queues)
+	}
+	var menu models.IVRMenu
+	dst.Where("tenant_id = ?", tenant).First(&menu)
+	if c := menu.FlowData.Nodes[0].Config; c["audioFile"] != ref || c["ttsVoice"] != voice {
+		t.Errorf("menu: %v, want %s and %s", c, ref, voice)
+	}
+	if v := models.SpokenVoice(dst, tenant); v != voice {
+		t.Errorf("the tenant's voice: %q, want %q", v, voice)
 	}
 }

@@ -5,6 +5,7 @@
 .search { flex: 1 1 200px; max-width: 320px; }
 .bar .btn-primary { margin-left: auto; }
 .stack { display: flex; flex-direction: column; min-width: 0; }
+@media (max-width: 768px) { .stack { padding-left: 12px; } }
 .name { font-weight: 600; overflow-wrap: anywhere; }
 .btn-link { background: none; border: none; padding: 4px 0; color: var(--primary-color); font-size: var(--text-xs); margin-left: 10px; cursor: pointer; font-weight: 500; white-space: nowrap; }
 .btn-link:first-child { margin-left: 0; }

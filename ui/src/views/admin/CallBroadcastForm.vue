@@ -16,7 +16,7 @@
         <legend>Message</legend>
         <div class="choices">
           <label><input v-model="kind" type="radio" value="say"> Speak text</label>
-          <label><input v-model="kind" type="radio" value="play"> Play a recording</label>
+          <label><input v-model="kind" type="radio" value="play"> Play a recording or phrase</label>
         </div>
         <textarea v-if="kind === 'say'" v-model="form.say" class="input-field" rows="3" maxlength="500" aria-label="Text to speak"
           placeholder="This is Harbour Dental. We are closed on Monday."></textarea>

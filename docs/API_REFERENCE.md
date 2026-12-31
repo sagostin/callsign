@@ -223,6 +223,8 @@ A tenant's own. The same paths under `/api/system` (system admin) are for what e
 | GET | `/api/audio-library/:id/stream` | Play it |
 | GET | `/api/audio-library/voices` | Voices for `speak` and for menus; `default` is the tenant's voice for spoken text |
 | POST | `/api/audio-library/voices/listen` | WAV of `{voice, text}` as callers will hear it. `voice` is `flite\|slt` or `profile:3\|alloy`; without it the tenant's, and without `text` a sample |
+| GET/POST/PUT/DELETE | `/api/audio-library/phrases[/:id]` | Phrases: `{name, description, pieces}`. A piece is `{type: "sound", sound}`, `{type: "text", text, voice}`, `{type: "value", value, format}` (`digits`, `number`, `spelled`, `currency`, `date`, `time`, `datetime`) or `{type: "pause", ms}`. Played as `phrase:<id>` where a menu, queue (`join_sound`), broadcast or reminder call takes a sound. One that is played somewhere can't be deleted (409) |
+| POST | `/api/audio-library/phrases/listen` | WAV of `{pieces}`, with samples for what a call fills in |
 | GET/POST | `/api/media/playlists` | Hold music playlists with their tracks, and what callers hear by default |
 | PUT | `/api/media/playlists/default` | What callers on hold hear: `{"value": "local_stream://…"}`, or null for what's above |
 | PUT/DELETE | `/api/media/playlists/:key` | Rename or delete a playlist |

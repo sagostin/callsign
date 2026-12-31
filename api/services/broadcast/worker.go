@@ -90,7 +90,7 @@ func Ready(db *gorm.DB, c *models.BroadcastCampaign) error {
 	if !models.ModuleEnabled(db, c.TenantID, models.ModuleCallBroadcast) {
 		return errors.New("call broadcast is turned off for this tenant (Tenant Settings → Modules)")
 	}
-	if c.Say == "" && models.ResolveIVRAudio(db, c.TenantID, c.Play) == "" {
+	if c.Say == "" && (c.Play == "" || models.ValidateIVRAudio(db, c.TenantID, c.Play) != nil) {
 		return errors.New("choose a message to play")
 	}
 	var pending int64

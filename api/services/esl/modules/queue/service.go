@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fiorix/go-eventsocket/eventsocket"
@@ -190,11 +191,38 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		}
 	}
 
+	// ---------- Message when joining ----------
+	// In minutes, to the nearest; under half a minute isn't worth saying.
+	waitMinutes := sync.OnceValue(func() int {
+		return int(models.EstimatedQueueWait(db, tenant.ID, queue.Name, domain, time.Now()).Round(time.Minute).Minutes())
+	})
+	if queue.JoinSound != "" {
+		if f := manager.Sound(conn, tenant.ID, queue.JoinSound, func(name string) string {
+			switch name {
+			case "queue_position":
+				if positionCount >= 0 {
+					return strconv.Itoa(positionCount + 1)
+				}
+			case "queue_wait":
+				if n := waitMinutes(); n > 0 {
+					return strconv.Itoa(n)
+				}
+			case "queue_name":
+				return queue.Name
+			case "caller_id", "caller_id_number":
+				return callerID
+			case "caller_name", "caller_id_name":
+				return callerName
+			}
+			return ""
+		}); f != "" {
+			conn.Execute("playback", f, true)
+		}
+	}
+
 	// ---------- Estimated Wait Time ----------
 	if queue.AnnounceWaitTime {
-		// To the nearest minute; under half a minute isn't worth saying.
-		wait := models.EstimatedQueueWait(db, tenant.ID, queue.Name, domain, time.Now())
-		if minutes := int(wait.Round(time.Minute).Minutes()); minutes > 0 {
+		if minutes := waitMinutes(); minutes > 0 {
 			conn.Execute("playback", "ivr/ivr-estimated_hold_time.wav", true)
 			conn.Execute("say", fmt.Sprintf("en number pronounced %d", minutes), true)
 			unit := "time/minutes.wav"

@@ -14,6 +14,7 @@ const props = defineProps({
   voice: { type: String, default: '' }, // '' = the company's
   text: { type: String, default: '' }, // '' = a sample sentence
   system: { type: Boolean, default: false }, // for every tenant
+  make: { type: Function, default: null }, // gets other audio to play
 })
 const toast = inject('toast', null)
 const state = ref('') // making | playing
@@ -35,7 +36,7 @@ const toggle = async () => {
   const mine = ++turn
   state.value = 'making'
   try {
-    const { data } = await (props.system ? sharedAudioAPI : audioAPI).listen(props.voice, props.text)
+    const { data } = await (props.make ? props.make() : (props.system ? sharedAudioAPI : audioAPI).listen(props.voice, props.text))
     if (mine !== turn) return
     url = URL.createObjectURL(data)
     player = new Audio(url)
@@ -45,7 +46,7 @@ const toggle = async () => {
   } catch (e) {
     if (mine !== turn) return
     stop()
-    toast?.error((await mediaMessage(e)) || 'Try again in a moment', "The voice couldn't be played")
+    toast?.error((await mediaMessage(e)) || 'Try again in a moment', "It couldn't be played")
   }
 }
 

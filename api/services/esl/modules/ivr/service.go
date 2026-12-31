@@ -452,7 +452,10 @@ func (s *Service) gatherPrompt(ctx *flowContext, config map[string]interface{}, 
 func (s *Service) collectDigits(ctx *flowContext, file string, minDigits, maxDigits, timeout, interDigit int, terminator string) (string, error) {
 	// play_and_get_digits splits its arguments on spaces, so a prompt that
 	// can't be passed as one argument is played first.
-	if file == "" || strings.ContainsAny(file, " \t") && !strings.HasPrefix(file, "'tts:") {
+	if strings.HasPrefix(file, "file_string://") && strings.Contains(file, " ") {
+		file = "'" + file + "'" // a phrase, which has no quotes in it
+	}
+	if file == "" || strings.ContainsAny(file, " \t") && !strings.HasPrefix(file, "'file_string:") && !strings.HasPrefix(file, "'tts:") {
 		if file != "" {
 			ctx.conn.Execute("playback", file, true)
 		}
@@ -476,13 +479,13 @@ func (s *Service) say(ctx *flowContext, text, voice string) tts.Prompt {
 	return ctx.manager.TTS.Say(ctx.menu.TenantID, models.StepVoice(voice), text)
 }
 
-// audio resolves an audio reference (recording:<id>, custom:<path>, a
-// sound path or a tone) to what FreeSWITCH plays; "" if it can't be.
+// audio resolves an audio reference (recording:<id>, custom:<path>,
+// phrase:<id>, a sound path or a tone) to what FreeSWITCH plays; "" if it can't be.
 func (s *Service) audio(ctx *flowContext, ref string) string {
 	if ref == "" {
 		return ""
 	}
-	f := models.ResolveIVRAudio(ctx.manager.DB, ctx.menu.TenantID, ref)
+	f := ctx.manager.Sound(ctx.conn, ctx.menu.TenantID, ref, func(name string) string { return ctx.variables[name] })
 	if f == "" {
 		ctx.logger.WithField("audio", ref).Warn("IVR: sound not found or not allowed")
 	}

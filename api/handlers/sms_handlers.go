@@ -77,44 +77,6 @@ func (h *SoundHandler) DeleteSound(c *fiber.Ctx) error {
 	return nil
 }
 
-// PhraseHandler handles phrase API requests
-type PhraseHandler struct {
-	DB *gorm.DB
-}
-
-// NewPhraseHandler creates a new phrase handler
-func NewPhraseHandler(db *gorm.DB) *PhraseHandler {
-	return &PhraseHandler{DB: db}
-}
-
-// ListPhrases returns all phrases
-func (h *PhraseHandler) ListPhrases(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
-	var phrases []models.Phrase
-	h.DB.Where("tenant_id = ? OR tenant_id = 0 OR tenant_id IS NULL", tenantID).
-		Order("macro_name").Find(&phrases)
-
-	return c.JSON(phrases)
-}
-
-// CreatePhrase creates a new phrase
-func (h *PhraseHandler) CreatePhrase(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
-	var phrase models.Phrase
-	if err := c.BodyParser(&phrase); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	phrase.TenantID = tenantID
-	if err := h.DB.Create(&phrase).Error; err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	return c.Status(http.StatusCreated).JSON(phrase)
-}
-
 // ChatplanHandler handles chatplan API requests
 type ChatplanHandler struct {
 	DB *gorm.DB

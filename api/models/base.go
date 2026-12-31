@@ -121,7 +121,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&SummaryTemplate{},
 		&MessagingNumber{},
 		&Chatplan{},
-		&Phrase{},
+		&AudioPhrase{},
 		&Sound{},
 		&DefaultOutboundRoute{},
 		&RoutingGrant{},

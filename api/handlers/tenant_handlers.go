@@ -1697,6 +1697,7 @@ type queueInput struct {
 	MaxWaitTimeNoAgent *int    `json:"max_wait_time_no_agent"`
 	TierRulesApply     *bool   `json:"tier_rules_apply"`
 	TierRuleWaitSec    *int    `json:"tier_rule_wait_sec"`
+	JoinSound          *string `json:"join_sound"`
 	AnnounceSound      *string `json:"announce_sound"`
 	AnnounceFrequency  *int    `json:"announce_frequency"`
 	AnnouncePosition   *bool   `json:"announce_position"`
@@ -1867,6 +1868,10 @@ func (in *queueInput) apply(q *models.Queue) ([]string, error) {
 	if in.CallbackCallerID != nil {
 		q.CallbackCallerID = strings.TrimSpace(*in.CallbackCallerID)
 		cols = append(cols, "callback_caller_id")
+	}
+	if in.JoinSound != nil {
+		q.JoinSound = strings.TrimSpace(*in.JoinSound)
+		cols = append(cols, "join_sound")
 	}
 	if in.AnnounceSound != nil {
 		q.AnnounceSound = strings.TrimSpace(*in.AnnounceSound)
@@ -2052,7 +2057,7 @@ func (h *Handler) CreateQueue(c *fiber.Ctx) error {
 
 	queue := models.Queue{TenantID: tenantID}
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
-		wasMusic, wasAnnounce := queue.MohSound, queue.AnnounceSound
+		wasMusic, wasAnnounce, wasJoin := queue.MohSound, queue.AnnounceSound, queue.JoinSound
 		cols, err := input.apply(&queue)
 		if err != nil {
 			return err
@@ -2062,6 +2067,11 @@ func (h *Handler) CreateQueue(c *fiber.Ctx) error {
 		}
 		if err := h.checkChangedSound(tenantID, "Announcement", wasAnnounce, queue.AnnounceSound); err != nil {
 			return err
+		}
+		if queue.JoinSound != "" && queue.JoinSound != wasJoin {
+			if err := models.ValidateIVRAudio(tx, tenantID, queue.JoinSound); err != nil {
+				return inputError("Message when a caller joins: " + err.Error())
+			}
 		}
 		if err := checkDestinations(tx, tenantID, [2]string{queue.ExitAction, queue.ExitDestination}); err != nil {
 			return inputError("Exit destination: " + err.Error())
@@ -2143,7 +2153,7 @@ func (h *Handler) UpdateQueue(c *fiber.Ctx) error {
 
 	savedCallerID := queue.CallbackCallerID
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
-		wasMusic, wasAnnounce := queue.MohSound, queue.AnnounceSound
+		wasMusic, wasAnnounce, wasJoin := queue.MohSound, queue.AnnounceSound, queue.JoinSound
 		cols, err := input.apply(&queue)
 		if err != nil {
 			return err
@@ -2153,6 +2163,11 @@ func (h *Handler) UpdateQueue(c *fiber.Ctx) error {
 		}
 		if err := h.checkChangedSound(tenantID, "Announcement", wasAnnounce, queue.AnnounceSound); err != nil {
 			return err
+		}
+		if queue.JoinSound != "" && queue.JoinSound != wasJoin {
+			if err := models.ValidateIVRAudio(tx, tenantID, queue.JoinSound); err != nil {
+				return inputError("Message when a caller joins: " + err.Error())
+			}
 		}
 		if err := checkDestinations(tx, tenantID, [2]string{queue.ExitAction, queue.ExitDestination}); err != nil {
 			return inputError("Exit destination: " + err.Error())
