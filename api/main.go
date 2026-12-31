@@ -80,6 +80,11 @@ func main() {
 		os.Exit(restoreMain(cfg, os.Args[2:], os.Stdin, os.Stdout))
 	}
 
+	// callsign-api takeover: make this standby the working server.
+	if len(os.Args) > 1 && os.Args[1] == "takeover" {
+		os.Exit(takeoverMain(cfg, os.Args[2:], os.Stdin, os.Stdout))
+	}
+
 	if _, err := apikeys.TrustedProxies(); err != nil {
 		log.Errorf("TRUSTED_PROXIES: %v. No proxy is trusted, so everyone seems to come from the proxy's address", err)
 	}
@@ -119,14 +124,29 @@ func main() {
 	// One server at a time works against a database. This waits, before anything
 	// is changed, until it is this one.
 	member := servers.New(db, servers.Name(cfg.ServerName))
+	if cfg.PeerAddress != "" {
+		if err := pairUp(member, cfg); err != nil {
+			log.Fatalf("The other server can't be reached or answered: %v", err)
+		}
+	}
 	if err := member.Wait(context.Background(), cfg.ServerHost+":"+cfg.ServerPort); err != nil {
 		log.Fatal(err)
 	}
 	go member.Keep(func(err error) {
 		// Everything here assumes it is the only one: start again, and wait.
 		log.Errorf("Stopping: %v", err)
+		if errors.Is(err, servers.ErrReplaced) {
+			// Signs out of carriers' trunks, which the other server uses now.
+			if err := sendSwitch(cfg, "fsctl shutdown now restart"); err != nil {
+				log.Errorf("FreeSWITCH couldn't be told (%v). Stop it: it may still take carriers' calls", err)
+			}
+		}
 		os.Exit(1)
 	})
+
+	if member.TookOver() && switchRuns(cfg) {
+		go restartSwitch(cfg)
+	}
 
 	// Run database migrations
 	if err := models.AutoMigrate(db); err != nil {

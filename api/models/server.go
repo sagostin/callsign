@@ -8,6 +8,11 @@ type Server struct {
 	StartedAt time.Time  `json:"started_at"`
 	LastSeen  time.Time  `json:"last_seen"`
 	StoppedAt *time.Time `json:"stopped_at"` // stopped properly, not lost
+	// A standby's, as it tells the working server.
+	Standby      bool       `json:"standby" gorm:"not null;default:false"`
+	Note         string     `json:"note"`     // why it waits, when that needs someone
+	FilesAt      *time.Time `json:"files_at"` // last complete copy of the files
+	FilesProblem string     `json:"files_problem"`
 }
 
 // ServerLease is the one row that says which server works; see

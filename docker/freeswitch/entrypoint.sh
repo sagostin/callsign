@@ -165,6 +165,12 @@ if [ "$FREESWITCH_WAIT_FOR_API" -gt 0 ] 2>/dev/null; then
     health="${health%/freeswitch}/health"
     waited=0
     until curl -fs -o /dev/null --max-time 3 "$health"; do
+        # A standby: its phones come when it takes over, however long that is
+        if curl -s --max-time 3 "$health" | grep -q '"status":"standby"'; then
+            [ "$waited" -ge 0 ] && echo "callsign-freeswitch: this server is a standby; starting when it takes over"
+            waited=-1; sleep 2; continue
+        fi
+        [ "$waited" -lt 0 ] && waited=0
         if [ "$waited" -ge "$FREESWITCH_WAIT_FOR_API" ]; then
             echo "callsign-freeswitch: WARNING API not ready at $health after ${waited}s; starting anyway" >&2
             break

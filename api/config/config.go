@@ -16,6 +16,10 @@ type Config struct {
 	// ServerName is what this server is called among those that use the
 	// database (default: the machine's name).
 	ServerName string
+	// PeerAddress is the other server of a standby pair (host or host:port),
+	// and PeerListen where this one answers it.
+	PeerAddress string
+	PeerListen  string
 
 	// Database settings
 	DBHost     string
@@ -143,9 +147,11 @@ type Config struct {
 func Load() *Config {
 	return &Config{
 		// Server - matches API_HOST, API_PORT from docker-compose
-		ServerHost: getEnv("API_HOST", "0.0.0.0"),
-		ServerPort: getEnv("API_PORT", "8080"),
-		ServerName: getEnv("SERVER_NAME", ""),
+		ServerHost:  getEnv("API_HOST", "0.0.0.0"),
+		ServerPort:  getEnv("API_PORT", "8080"),
+		ServerName:  getEnv("SERVER_NAME", ""),
+		PeerAddress: getEnv("PEER_ADDRESS", ""),
+		PeerListen:  getEnv("PEER_LISTEN", ":8090"),
 
 		// Database - matches POSTGRES_* from docker-compose
 		DBHost:     getEnv("POSTGRES_HOST", "localhost"),

@@ -42,3 +42,7 @@ tmp/
 
 # Local reference spreadsheets (not for the repo)
 docs/reference/*.xlsx
+
+# Holds a server's secrets (standby.sh)
+callsign-standby.tar
+.env.before-standby
