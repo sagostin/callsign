@@ -127,6 +127,18 @@ func (h *Handler) registrationsOn(profile string) ([]liveRegistration, bool) {
 	return res.Regs, true
 }
 
+// RegisteredFrom lists the addresses phones are signed in from now, and
+// whether FreeSWITCH answered.
+func (h *Handler) RegisteredFrom() (ips []string, live bool) {
+	regs, live := h.everyRegistration()
+	for _, r := range regs {
+		if !r.over(0) {
+			ips = append(ips, r.NetworkIP)
+		}
+	}
+	return ips, live
+}
+
 // flushDirectoryUsers drops cached directory entries so FreeSWITCH picks up a
 // changed endpoint set on the next call rather than after its cache expires.
 func (h *Handler) flushDirectoryUsers(domain string, users []string) {

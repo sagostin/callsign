@@ -94,10 +94,10 @@ type Config struct {
 
 	// IP sentry: bans source IPs after repeated SIP auth failures / scans
 	SentryEnabled         bool
-	SentryBackend         string // nft, ipset or log-only
+	SentryBackend         string // auto, nft, ipset or log-only
 	SentryFailThreshold   int
 	SentryFailWindow      string // Go duration
-	SentryBanDurations    string // comma-separated Go durations; past the end = permanent
+	SentryBanDurations    string // comma-separated Go durations; past the end the last again, or "permanent"
 	SentryWhitelist       string // comma-separated IPs/CIDRs that are never banned
 	SentryJanitorInterval string // Go duration
 	SentryCountUnrouted   bool   // count unauthenticated inbound calls with no route as failures
@@ -224,7 +224,7 @@ func Load() *Config {
 		InternalAPIKey: getEnv("INTERNAL_API_KEY", ""),
 
 		SentryEnabled:         getEnvAsBool("SENTRY_ENABLED", true),
-		SentryBackend:         getEnv("SENTRY_BACKEND", "log-only"),
+		SentryBackend:         getEnv("SENTRY_BACKEND", "auto"),
 		SentryFailThreshold:   getEnvAsInt("SENTRY_FAIL_THRESHOLD", 5),
 		SentryFailWindow:      getEnv("SENTRY_FAIL_WINDOW", "60s"),
 		SentryBanDurations:    getEnv("SENTRY_BAN_DURATIONS", "10m,1h,24h"),

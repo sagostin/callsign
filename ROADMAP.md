@@ -16,7 +16,7 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 - **Devices:** tenant-safe device actions, phone status, a Lines & Keys editor, per-tenant provisioning secrets.
 - **Routing:** ordered rules for system and tenant, tenants' own trunks, account codes, emergency routes, block lists, imported number lists, a view of the generated dial plan.
 - **Domains:** a certificate for each tenant's domain, the browser phone and TLS phones on a standard install.
-- **Operations:** nightly encrypted backups, off-site copies, a checked restore, per-tenant export and import; reports on calls, extensions, numbers, queues and call quality.
+- **Operations:** SIP attackers blocked in the firewall; nightly encrypted backups, off-site copies, a checked restore, per-tenant export and import; reports on calls, extensions, numbers, queues and call quality.
 
 ## Deferred
 
@@ -38,4 +38,3 @@ Before any of these, a trial with a real carrier and real phones: [docs/TRIAL_CH
 ## Known open issues
 
 - Incoming caller IDs aren't rewritten to E.164 yet.
-- SIP bans are recorded but not enforced until `SENTRY_BACKEND` is set to `nft` or `ipset`.

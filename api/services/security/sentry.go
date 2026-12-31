@@ -11,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -37,11 +39,20 @@ type Config struct {
 	Backend         string
 	Threshold       int
 	Window          time.Duration
-	Durations       []time.Duration // past the end of the ladder = permanent
+	Durations       []time.Duration // for the 1st, 2nd... ban of an address
+	Permanent       bool            // after those; otherwise the last one again
 	Whitelist       []string
 	JanitorInterval time.Duration
 	CountUnrouted   bool
+	FreeSwitch      string // its host; a firewall here is no use for one elsewhere
 }
+
+// offences are forgotten after this long: addresses change hands.
+const remember = 30 * 24 * time.Hour
+
+// settle is how long after the start nothing is counted: phones sign in again
+// after an outage, maybe before everything is ready for them.
+const settle = 2 * time.Minute
 
 // ConfigFrom reads the sentry settings from the app config, with defaults
 // for missing or invalid values.
@@ -53,16 +64,21 @@ func ConfigFrom(c *config.Config) Config {
 		Window:          parseDuration(c.SentryFailWindow, time.Minute),
 		JanitorInterval: parseDuration(c.SentryJanitorInterval, time.Minute),
 		CountUnrouted:   c.SentryCountUnrouted,
+		FreeSwitch:      c.FreeSwitchHost,
 	}
 	if out.Threshold <= 0 {
 		out.Threshold = 5
 	}
 	for _, d := range strings.Split(c.SentryBanDurations, ",") {
+		if strings.TrimSpace(d) == "permanent" {
+			out.Permanent = true
+			break
+		}
 		if v := parseDuration(d, 0); v > 0 {
 			out.Durations = append(out.Durations, v)
 		}
 	}
-	if len(out.Durations) == 0 {
+	if len(out.Durations) == 0 && !out.Permanent {
 		out.Durations = []time.Duration{10 * time.Minute, time.Hour, 24 * time.Hour}
 	}
 	for _, w := range strings.Split(c.SentryWhitelist, ",") {
@@ -101,6 +117,17 @@ type Sentry struct {
 	// wrong passwords from it still count.
 	tenantTrunk atomic.Pointer[func(ip string) bool]
 
+	// registered lists the addresses phones are signed in from now, once.
+	registered atomic.Pointer[func() ([]string, bool)]
+	// from is when counting starts, in Unix time; 0 until phones are known.
+	from    atomic.Int64
+	started time.Time
+
+	fw      sync.Mutex // one at a time in the firewall
+	ports   []int      // blocked there
+	away    bool       // FreeSWITCH is on another machine
+	problem string     // why it can't be used; "" when it can
+
 	mu       sync.Mutex
 	failures map[string]*failureInfo
 	banned   map[string]*models.BannedIP // active sentry/manual bans
@@ -128,11 +155,21 @@ func New(db *gorm.DB, cfg Config) (*Sentry, error) {
 	if !cfg.Enabled {
 		return nil, nil
 	}
+	trust := NewTrust(db, cfg.Whitelist)
 	backend, err := NewBackend(cfg.Backend)
 	if err != nil {
 		return nil, err
 	}
-	return newWithBackend(db, cfg, backend, NewTrust(db, cfg.Whitelist)), nil
+	away := (cfg.Backend == "auto" || cfg.Backend == "") && !trust.here(cfg.FreeSwitch)
+	if away {
+		backend = &logOnlyBackend{}
+	}
+	s := newWithBackend(db, cfg, backend, trust)
+	s.from.Store(0) // until SetRegistered's list is there
+	if s.away = away; away {
+		s.problem = "FreeSWITCH runs on another machine (" + cfg.FreeSwitch + "), and this one's firewall doesn't protect it"
+	}
+	return s, nil
 }
 
 func newWithBackend(db *gorm.DB, cfg Config, backend Backend, trust *Trust) *Sentry {
@@ -144,13 +181,11 @@ func newWithBackend(db *gorm.DB, cfg Config, backend Backend, trust *Trust) *Sen
 		failures: map[string]*failureInfo{},
 		banned:   map[string]*models.BannedIP{},
 		stopCh:   make(chan struct{}),
+		started:  time.Now(),
 	}
 
-	if err := backend.Bootstrap(); err != nil {
-		// Detection and records still work; the janitor keeps retrying.
-		s.enforceErrors.Add(1)
-		log.Errorf("Sentry: firewall setup failed (bans are recorded but not enforced until fixed): %v", err)
-	}
+	s.from.Store(1)
+	s.enforce(nil, true) // detection and records work without; the janitor retries
 	trust.Refresh()
 
 	// Re-apply stored bans after a restart.
@@ -170,9 +205,7 @@ func newWithBackend(db *gorm.DB, cfg Config, backend Backend, trust *Trust) *Sen
 			s.banned[row.IP] = &row
 		}
 		if len(s.banned) > 0 {
-			if errs := backend.Sync(s.activeBans()); errs > 0 {
-				s.enforceErrors.Add(int64(errs))
-			}
+			s.enforce(s.activeBans(), false)
 			log.Infof("Sentry: re-applied %d stored ban(s)", len(s.banned))
 		}
 	}
@@ -186,8 +219,10 @@ func (s *Sentry) Reload() {
 	}
 	s.mu.Lock()
 	had := make([]string, 0, len(s.banned))
-	for ip := range s.banned {
-		had = append(had, ip)
+	for ip, b := range s.banned {
+		if time.Since(b.BannedAt) > 30*time.Second { // a newer one may not be saved yet
+			had = append(had, ip)
+		}
 	}
 	s.mu.Unlock()
 	var rows []models.BannedIP
@@ -205,14 +240,109 @@ func (s *Sentry) Reload() {
 	}
 	active := s.activeBans()
 	s.mu.Unlock()
-	if errs := s.backend.Sync(active); errs > 0 {
-		s.enforceErrors.Add(int64(errs))
-	}
+	s.enforce(active, false)
 	for _, ip := range had {
 		if !banned[ip] {
 			s.unban(ip, "lifted on another server")
 		}
 	}
+	s.liftTrusted() // a phone here may have tried the wrong server first
+}
+
+// enforce brings the firewall in line with active, or only its rules.
+func (s *Sentry) enforce(active []ActiveBan, rulesOnly bool) {
+	ports := s.sipPorts()
+	s.fw.Lock()
+	defer s.fw.Unlock()
+	if s.away || s.backend.Name() == "log-only" && s.problem == "" && s.ports != nil {
+		return // it only records
+	}
+	var err error
+	if s.ports == nil || s.problem != "" || !slices.Equal(ports, s.ports) {
+		err = s.backend.Bootstrap(ports)
+	}
+	if err == nil && !rulesOnly {
+		err = s.backend.Sync(active)
+	}
+	s.ports = ports
+	if err == nil {
+		if s.problem != "" {
+			log.Infof("Sentry: the firewall can be used now (%s)", s.backend.Name())
+		}
+		s.problem = ""
+		return
+	}
+	s.enforceErrors.Add(1)
+	if problem := plain(err); s.problem != problem {
+		s.problem = problem
+		log.Errorf("Sentry: bans are recorded but NOT enforced, the firewall can't be used: %v", err)
+	}
+}
+
+// plain is what to do about a firewall that can't be used; the log has the rest.
+func plain(err error) string {
+	switch text := strings.ToLower(err.Error()); {
+	case strings.Contains(text, "not permitted"), strings.Contains(text, "permission denied"):
+		return "the API may not change the firewall. Its container needs NET_ADMIN (cap_add), as in the docker-compose.yml that comes with this version"
+	case strings.Contains(text, "executable file not found"):
+		return "neither nftables nor ipset is installed where the API runs"
+	}
+	return "the firewall refuses the rules; System Logs has the details"
+}
+
+// sipPorts are those SIP profiles listen on, and the usual ones.
+func (s *Sentry) sipPorts() []int {
+	ports := []int{5060, 5061, 5080, 5081}
+	if s.db != nil {
+		var values []string
+		if err := s.db.Model(&models.SIPProfileSetting{}).
+			Where("setting_name IN ? AND enabled = ?", []string{"sip-port", "tls-sip-port", "ws-binding", "wss-binding"}, true).
+			Pluck("setting_value", &values).Error; err != nil && s.ports != nil {
+			return s.ports
+		}
+		for _, v := range values {
+			if p, err := strconv.Atoi(strings.TrimSpace(v[strings.LastIndex(v, ":")+1:])); err == nil && p > 0 && p < 65536 {
+				ports = append(ports, p)
+			}
+		}
+	}
+	slices.Sort(ports)
+	return slices.Compact(ports)
+}
+
+// SetRegistered sets what lists the addresses phones are signed in from (and
+// whether FreeSWITCH answered). Nothing is counted until it did, and then
+// phones get a moment to sign in.
+func (s *Sentry) SetRegistered(list func() ([]string, bool)) {
+	s.from.Store(0)
+	s.registered.Store(&list)
+}
+
+// noteRegistered asks for them, until there is an answer.
+func (s *Sentry) noteRegistered() {
+	list := s.registered.Load()
+	if list == nil || s.from.Load() != 0 {
+		return
+	}
+	ips, ok := (*list)()
+	if ok || time.Since(s.started) > 10*time.Minute { // events come all the same
+		for _, ip := range ips {
+			s.trust.NoteRegistered(ip)
+		}
+		s.from.Store(time.Now().Add(settle).Unix())
+		log.Infof("Sentry: %d address(es) with phones signed in are trusted; counting starts in %s", len(ips), settle)
+	}
+}
+
+// excused reports a domain whose phones are refused for no fault of theirs:
+// its tenant is switched off, or on another server.
+func (s *Sentry) excused(domain string) bool {
+	if s.db == nil || domain == "" {
+		return false
+	}
+	var off int64
+	s.db.Model(&models.Tenant{}).Where("domain = ? AND enabled = ?", domain, false).Count(&off)
+	return off > 0 || models.DomainElsewhere(s.db, domain)
 }
 
 // Start launches the janitor (expiry, firewall self-heal, trust refresh).
@@ -222,10 +352,16 @@ func (s *Sentry) Start() {
 		defer s.wg.Done()
 		t := time.NewTicker(s.cfg.JanitorInterval)
 		defer t.Stop()
+		first := time.NewTimer(5 * time.Second)
+		defer first.Stop()
 		for {
 			select {
 			case <-s.stopCh:
 				return
+			case <-first.C:
+				if s.noteRegistered(); s.from.Load() == 0 {
+					first.Reset(5 * time.Second)
+				}
 			case <-t.C:
 				s.janitorTick()
 			}
@@ -242,7 +378,7 @@ func (s *Sentry) Stop() {
 }
 
 // Backend returns the firewall backend name.
-func (s *Sentry) Backend() string { return s.backend.Name() }
+func (s *Sentry) Backend() string { return s.Metrics().Backend }
 
 // Trust returns the trust list (for registration events).
 func (s *Sentry) Trust() *Trust { return s.trust }
@@ -277,7 +413,14 @@ func (s *Sentry) RecordFailure(f Failure) {
 	ip := parsed.String()
 	s.failuresSeen.Add(1)
 
-	if ok, why := s.trust.Check(ip); ok {
+	if from := s.from.Load(); from == 0 || time.Now().Unix() < from {
+		return
+	}
+	ok, why := s.trust.Check(ip)
+	if !ok && near(ip) {
+		ok, why = true, "private network"
+	}
+	if ok {
 		s.trustedSkipped.Add(1)
 		log.WithFields(log.Fields{"ip": ip, "trusted": why, "reason": f.Reason, "user": f.User}).
 			Debug("Sentry: failure from trusted IP not counted")
@@ -306,8 +449,23 @@ func (s *Sentry) RecordFailure(f Failure) {
 	s.mu.Unlock()
 
 	if count >= s.cfg.Threshold {
-		s.ban(ip, SourceSentry, fmt.Sprintf("%d× %s within %s", count, f.Reason, s.cfg.Window), count, nil, false)
+		if s.excused(f.Domain) {
+			s.trustedSkipped.Add(1)
+			return
+		}
+		s.ban(ip, SourceSentry, fmt.Sprintf("%d× %s", count, f.Reason), count, nil, false)
 	}
+}
+
+// trusted reports whether a ban from source can't stand on ip, and why. An
+// admin may ban an address that phones sign in from: a password may be known
+// to someone else.
+func (s *Sentry) trusted(ip, source string) (bool, string) {
+	ok, why := s.trust.Check(ip)
+	if ok && why == "registered" && source == SourceManual {
+		return false, ""
+	}
+	return ok, why
 }
 
 // BanManual bans ip from the admin API. A nil duration bans permanently.
@@ -317,7 +475,7 @@ func (s *Sentry) BanManual(ipStr, reason string, duration *time.Duration) error 
 		return fmt.Errorf("invalid IP address %q", ipStr)
 	}
 	ip := parsed.String()
-	if ok, why := s.trust.Check(ip); ok {
+	if ok, why := s.trusted(ip, SourceManual); ok {
 		return fmt.Errorf("%s is trusted (%s) and cannot be banned", ip, why)
 	}
 	if s.IsBanned(ip) {
@@ -334,7 +492,7 @@ func (s *Sentry) BanManual(ipStr, reason string, duration *time.Duration) error 
 // ban records and enforces a ban. For automatic bans the duration comes from
 // the escalation ladder; manual bans pass an explicit duration or permanent.
 func (s *Sentry) ban(ip, source, reason string, failCount int, duration *time.Duration, permanent bool) {
-	if ok, why := s.trust.Check(ip); ok {
+	if ok, why := s.trusted(ip, source); ok {
 		s.trustedSkipped.Add(1)
 		log.Warnf("Sentry: refusing to ban %s: trusted (%s)", ip, why)
 		return
@@ -344,7 +502,7 @@ func (s *Sentry) ban(ip, source, reason string, failCount int, duration *time.Du
 	if s.db != nil {
 		var prior int64
 		s.db.Model(&models.BannedIP{}).
-			Where("ip = ? AND source IN ?", ip, []string{SourceSentry, SourceManual}).
+			Where("ip = ? AND source = ? AND banned_at > ?", ip, SourceSentry, time.Now().Add(-remember)).
 			Count(&prior)
 		offense = int(prior) + 1
 	}
@@ -356,8 +514,8 @@ func (s *Sentry) ban(ip, source, reason string, failCount int, duration *time.Du
 		t := now.Add(*duration)
 		expires = &t
 	case permanent:
-	case offense <= len(s.cfg.Durations):
-		t := now.Add(s.cfg.Durations[offense-1])
+	case offense <= len(s.cfg.Durations) || !s.cfg.Permanent:
+		t := now.Add(s.cfg.Durations[min(offense, len(s.cfg.Durations))-1])
 		expires = &t
 	}
 
@@ -384,7 +542,10 @@ func (s *Sentry) ban(ip, source, reason string, failCount int, duration *time.Du
 	delete(s.failures, ip)
 	s.mu.Unlock()
 
-	if err := s.backend.Ban(ip, expires); err != nil {
+	s.fw.Lock()
+	err := s.backend.Ban(ip, expires)
+	s.fw.Unlock()
+	if err != nil {
 		s.enforceErrors.Add(1)
 		log.Errorf("Sentry: firewall ban of %s failed (recorded; janitor will retry): %v", ip, err)
 	}
@@ -424,7 +585,10 @@ func (s *Sentry) Unban(ipStr, reason string) error {
 }
 
 func (s *Sentry) unban(ip, reason string) {
-	if err := s.backend.Unban(ip); err != nil {
+	s.fw.Lock()
+	err := s.backend.Unban(ip)
+	s.fw.Unlock()
+	if err != nil {
 		s.enforceErrors.Add(1)
 		log.Errorf("Sentry: firewall unban of %s failed: %v", ip, err)
 	}
@@ -458,13 +622,15 @@ func (s *Sentry) activeBans() []ActiveBan {
 // became trusted, re-asserts active bans in the firewall and forgets stale
 // failure counters.
 func (s *Sentry) janitorTick() {
+	if models.ThisServer() != "" {
+		s.Reload() // the other servers' bans
+	}
 	now := time.Now()
 	s.trust.Refresh()
 
 	s.mu.Lock()
-	var expired, all []string
+	var expired []string
 	for ip, b := range s.banned {
-		all = append(all, ip)
 		if b.ExpiresAt != nil && b.ExpiresAt.Before(now) {
 			expired = append(expired, ip)
 		}
@@ -480,18 +646,27 @@ func (s *Sentry) janitorTick() {
 		s.bansExpired.Add(1)
 		s.unban(ip, "expired")
 	}
-	for _, ip := range all {
-		if ok, why := s.trust.Check(ip); ok && s.IsBanned(ip) {
-			s.reconcileUnbans.Add(1)
-			s.unban(ip, "now trusted ("+why+")")
-		}
-	}
+	s.liftTrusted()
 
 	s.mu.Lock()
 	active := s.activeBans()
 	s.mu.Unlock()
-	if errs := s.backend.Sync(active); errs > 0 {
-		s.enforceErrors.Add(int64(errs))
+	s.enforce(active, false)
+}
+
+// liftTrusted lifts the bans on addresses that are trusted now.
+func (s *Sentry) liftTrusted() {
+	for _, ip := range s.ActiveIPs() {
+		s.mu.Lock()
+		b, banned := s.banned[ip]
+		s.mu.Unlock()
+		if !banned {
+			continue
+		}
+		if ok, why := s.trusted(ip, b.Source); ok {
+			s.reconcileUnbans.Add(1)
+			s.unban(ip, "now trusted ("+why+")")
+		}
 	}
 }
 
@@ -500,6 +675,9 @@ type Metrics struct {
 	Enabled         bool     `json:"enabled"`
 	Backend         string   `json:"backend"`
 	Enforcing       bool     `json:"enforcing"`
+	Problem         string   `json:"problem"`   // why it isn't, when it should be
+	Ports           []int    `json:"ports"`     // closed to banned addresses
+	Permanent       bool     `json:"permanent"` // after the last of ban_durations
 	FailThreshold   int      `json:"fail_threshold"`
 	FailWindow      string   `json:"fail_window"`
 	BanDurations    []string `json:"ban_durations"`
@@ -524,10 +702,16 @@ func (s *Sentry) Metrics() Metrics {
 	for i, d := range s.cfg.Durations {
 		durs[i] = d.String()
 	}
+	s.fw.Lock()
+	backend, problem, ports := s.backend.Name(), s.problem, s.ports
+	s.fw.Unlock()
 	return Metrics{
 		Enabled:         true,
-		Backend:         s.backend.Name(),
-		Enforcing:       s.backend.Name() != "log-only",
+		Backend:         backend,
+		Enforcing:       backend != "log-only" && problem == "",
+		Problem:         problem,
+		Ports:           ports,
+		Permanent:       s.cfg.Permanent,
 		FailThreshold:   s.cfg.Threshold,
 		FailWindow:      s.cfg.Window.String(),
 		BanDurations:    durs,
