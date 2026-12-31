@@ -43,7 +43,10 @@ type entry struct {
 	Changed int64  `json:"m,omitempty"` // nanoseconds
 	Mode    uint32 `json:"x,omitempty"`
 	End     bool   `json:"end,omitempty"`
-	Missing bool   `json:"missing,omitempty"` // the folder isn't there
+	// Missing on the last line: the folder isn't there. On a file: the server
+	// that asks had it, and it was deleted there.
+	Missing bool   `json:"missing,omitempty"`
+	Disk    string `json:"disk,omitempty"` // on the last line, of a tenant's folder
 }
 
 func (l *Link) root(name string) *Root {
@@ -53,6 +56,14 @@ func (l *Link) root(name string) *Root {
 		}
 	}
 	return nil
+}
+
+// marked adds the disk's mark to the last line, for a tenant's folder.
+func (r *Root) marked(last *entry) *Root {
+	if r.Under != nil {
+		last.Disk = r.Disk()
+	}
+	return r
 }
 
 // walk calls each for every file in the folder.
@@ -77,7 +88,7 @@ func (r *Root) walkIn(start string, each func(entry) error) error {
 			}
 			return err
 		}
-		if !d.Type().IsRegular() || strings.HasSuffix(p, partial) || r.Skip != nil && r.Skip(p) {
+		if !d.Type().IsRegular() || strings.HasSuffix(p, partial) || path.Base(p) == DiskMark || r.Skip != nil && r.Skip(p) {
 			return nil
 		}
 		info, err := d.Info()
@@ -110,7 +121,7 @@ func sendList(w http.ResponseWriter, r *http.Request, root *Root) {
 			return
 		}
 		last.Missing = true
-	} else if err := root.walk(func(e entry) error { return enc.Encode(e) }); err != nil {
+	} else if err := root.marked(&last).walk(func(e entry) error { return enc.Encode(e) }); err != nil {
 		log.Warnf("Listing %s for another server: %v", root.Name, err)
 		return // without End, so it isn't taken for the whole list
 	}
@@ -171,8 +182,8 @@ func (l *Link) Copy(ctx context.Context) (copied int, err error) {
 }
 
 func (l *Link) copyRoot(ctx context.Context, root *Root) (int, error) {
-	theirs, missing, err := l.listing(ctx, "/files", url.Values{"root": {root.Name}})
-	if err != nil || missing { // nothing to copy, and nothing says it was deleted
+	theirs, end, err := l.listing(ctx, "/files", url.Values{"root": {root.Name}})
+	if err != nil || end.Missing { // nothing to copy, and nothing says it was deleted
 		return 0, err
 	}
 	if err := os.MkdirAll(root.Path, 0o755); err != nil {
@@ -212,32 +223,31 @@ func (l *Link) copyRoot(ctx context.Context, root *Root) (int, error) {
 	return copied, err
 }
 
-// listing is the other server's files in a folder. missing means the folder
-// isn't there.
-func (l *Link) listing(ctx context.Context, path string, q url.Values) (all map[string]entry, missing bool, err error) {
+// listing is the other server's files in a folder, and the list's last line.
+func (l *Link) listing(ctx context.Context, path string, q url.Values) (all map[string]entry, end entry, err error) {
 	resp, err := l.get(ctx, path, q)
 	if err != nil {
-		return nil, false, err
+		return nil, end, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusServiceUnavailable {
-		return nil, false, errors.New("the other server is starting")
+		return nil, end, errors.New("the other server is starting")
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, false, fmt.Errorf("it answered %s", resp.Status)
+		return nil, end, fmt.Errorf("it answered %s", resp.Status)
 	}
 	return readList(resp.Body)
 }
 
-func readList(from io.Reader) (all map[string]entry, missing bool, err error) {
+func readList(from io.Reader) (all map[string]entry, end entry, err error) {
 	all = map[string]entry{}
 	for dec := json.NewDecoder(from); ; {
 		var e entry
 		if err := dec.Decode(&e); err != nil {
-			return nil, false, fmt.Errorf("the list was cut short: %w", err)
+			return nil, end, fmt.Errorf("the list was cut short: %w", err)
 		}
 		if e.End {
-			return all, e.Missing, nil
+			return all, e, nil
 		}
 		all[e.Path] = e
 	}

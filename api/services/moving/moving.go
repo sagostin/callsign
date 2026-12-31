@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"callsign/models"
@@ -40,6 +41,13 @@ type Old interface {
 	Erase(ctx context.Context) (left int, err error)
 }
 
+// Copied is what another server has of a lost one's tenant.
+type Copied interface {
+	Copy(ctx context.Context) (int, error)
+	// Keep notes what came as copies of the lost server's.
+	Keep() error
+}
+
 // Mover does the moves to this server.
 type Mover struct {
 	DB *gorm.DB
@@ -50,23 +58,28 @@ type Mover struct {
 	// once more of its files came.
 	Arrived func(tenant uint)
 	Files   func(tenant uint, copy func())
+	// Copies are those of tenants' files that servers keep for each other, nil
+	// when they don't.
+	Copies *Copying
 
 	// Pauses; tests shorten them.
 	Poll, Retry, Settle, Again time.Duration
 
 	ctx    context.Context
 	copies chan struct{} // one tenant's files at a time
-	wg     sync.WaitGroup
+	// wanting is how many moves wait for that.
+	wanting atomic.Int32
+	wg      sync.WaitGroup
 }
 
 // Reaching makes Reach from a link to the others.
-func Reaching(link func(server string) (*peer.Link, bool), here peer.Tenants, free func(string) int64) func(string, uint) (Old, bool) {
+func Reaching(link func(server string) (*peer.Link, bool), here peer.Tenants, free func(string) int64, copies *peer.Copies) func(string, uint) (Old, bool) {
 	return func(server string, tenant uint) (Old, bool) {
 		l, ok := link(server)
 		if !ok {
 			return nil, false
 		}
-		return &peer.Taking{Link: l, Tenant: tenant, Tenants: here, Free: free}, true
+		return &peer.Taking{Link: l, Tenant: tenant, Tenants: here, Free: free, Copies: copies, From: server}, true
 	}
 }
 
@@ -308,10 +321,15 @@ func (m *Mover) copyFirst(mv *models.TenantMove, old Old) error {
 }
 
 // copy fetches files, one tenant's at a time. Cancelling the move ends it.
-func (m *Mover) copy(mv *models.TenantMove, old Old) error {
+func (m *Mover) copy(mv *models.TenantMove, old interface {
+	Copy(ctx context.Context) (int, error)
+}) error {
+	m.wanting.Add(1)
 	select {
 	case m.copies <- struct{}{}:
+		m.wanting.Add(-1)
 	case <-m.ctx.Done():
+		m.wanting.Add(-1)
 		return m.ctx.Err()
 	}
 	defer func() { <-m.copies }()
@@ -387,7 +405,11 @@ func (m *Mover) after(mv *models.TenantMove, old Old) {
 	err := release() // first, so that no trunk signs in from both
 	log.Infof("Tenant %d moved here from %s", mv.TenantID, mv.From)
 	m.Arrived(mv.TenantID)
+	copied := old != nil || m.Copies == nil || m.Copies.Has(mv.TenantID, mv.From)
 	for {
+		if old == nil && !copied {
+			copied = m.fromCopies(mv)
+		}
 		if err == nil && old != nil {
 			// Its last calls write their recordings and voicemail.
 			if m.sleep(m.Settle) != nil {
@@ -437,6 +459,26 @@ func (m *Mover) after(mv *models.TenantMove, old Old) {
 		}
 		err = release()
 	}
+}
+
+// fromCopies fetches a lost server's files from the server that keeps copies.
+func (m *Mover) fromCopies(mv *models.TenantMove) bool {
+	src, ok := m.Copies.From(mv.TenantID, mv.From)
+	if !ok {
+		return false
+	}
+	var err error
+	m.Files(mv.TenantID, func() { err = m.copy(mv, src) })
+	if err == nil {
+		err = src.Keep()
+	}
+	if err != nil {
+		if m.ctx.Err() == nil {
+			log.Warnf("Tenant %d: the copies of its files don't come yet: %v", mv.TenantID, err)
+		}
+		return false
+	}
+	return true
 }
 
 func (m *Mover) finish(mv *models.TenantMove, problem string) {

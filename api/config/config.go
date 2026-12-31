@@ -22,7 +22,11 @@ type Config struct {
 	// ServerAddress is where other servers reach this one, when several share
 	// the load (host or host:port). Empty, it works alone.
 	ServerAddress string
-	PeerListen    string
+	// KeepCopies: a server that shares the load keeps copies of another one's
+	// tenant files. CopiesPath has the lists of what they are.
+	KeepCopies bool
+	CopiesPath string
+	PeerListen string
 
 	// Database settings
 	DBHost     string
@@ -155,6 +159,8 @@ func Load() *Config {
 		ServerName:    getEnv("SERVER_NAME", ""),
 		PeerAddress:   getEnv("PEER_ADDRESS", ""),
 		ServerAddress: strings.TrimSpace(getEnv("SERVER_ADDRESS", "")),
+		KeepCopies:    getEnvAsBool("KEEP_COPIES", true),
+		CopiesPath:    getEnv("COPIES_PATH", "/var/lib/callsign/copies"),
 		PeerListen:    getEnv("PEER_LISTEN", ":8090"),
 
 		// Database - matches POSTGRES_* from docker-compose

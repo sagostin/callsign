@@ -13,7 +13,7 @@ import (
 func sharingMember(t *testing.T, db *gorm.DB, name string, at *time.Time) *Member {
 	t.Helper()
 	m := member(db, name, at)
-	if err := m.Share(name+".test:8090", nil); err != nil {
+	if err := m.Share(name+".test:8090", nil, true); err != nil {
 		t.Fatal(err)
 	}
 	return m
@@ -35,7 +35,7 @@ func leads(t *testing.T, db *gorm.DB) (who string) {
 
 func TestSeveralShareTheLoad(t *testing.T) {
 	db, now := open(t), time.Now()
-	if err := db.AutoMigrate(&models.Tenant{}, &models.Extension{}, &models.Gateway{}, &models.Backup{}, &models.TenantExport{}, &models.TenantImport{}); err != nil {
+	if err := db.AutoMigrate(&models.Tenant{}, &models.TenantCopy{}, &models.Extension{}, &models.Gateway{}, &models.Backup{}, &models.TenantExport{}, &models.TenantImport{}); err != nil {
 		t.Fatal(err)
 	}
 	// Tenants from when a worked alone.

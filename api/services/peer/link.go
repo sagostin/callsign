@@ -58,6 +58,7 @@ type Link struct {
 	api *http.Transport
 
 	tenants *atomic.Pointer[Tenants] // this server's, once it has started
+	copies  *atomic.Pointer[Copies]  // those it keeps of others'
 }
 
 // New makes the end of the link that talks to address. Both servers prove
@@ -80,7 +81,7 @@ func New(address, key, salt string, roots []Root, mine func() Status, heard func
 	}
 	api := transport(10 * time.Minute) // some things take their time
 	api.DisableCompression = true      // passed on as it is
-	return &Link{address: address, tls: conf, api: api, tenants: new(atomic.Pointer[Tenants]), roots: roots, mine: mine, heard: heard,
+	return &Link{address: address, tls: conf, api: api, tenants: new(atomic.Pointer[Tenants]), copies: new(atomic.Pointer[Copies]), roots: roots, mine: mine, heard: heard,
 		http:  &http.Client{Transport: transport(5 * time.Second), Timeout: 8 * time.Second},
 		files: &http.Client{Transport: transport(time.Minute)},
 	}, nil

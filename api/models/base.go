@@ -247,6 +247,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&TenantExport{},
 		&TenantImport{},
 		&TenantMove{},
+		&TenantCopy{},
 		&MessagingConnectorLog{},
 		&Connector{},
 		&EventSubscription{},

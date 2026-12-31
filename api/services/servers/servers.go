@@ -527,8 +527,47 @@ type Listed struct {
 	Leads bool   `json:"leads"` // of several that work
 	// Tenants live on it, when several share the load.
 	Tenants int64 `json:"tenants"`
+	// Safe is how the copies of its tenants' files on another server are.
+	Safe *Safe `json:"files_copied,omitempty"`
 	// Database is how a standby's copy of the database is.
 	Database *Copy `json:"database,omitempty"`
+}
+
+// Safe is how far the copies of a server's tenant files are.
+type Safe struct {
+	On      string     `json:"on"`      // the server that keeps them, "" when none does
+	Tenants int64      `json:"tenants"` // those copied completely at least once
+	At      *time.Time `json:"at"`      // since when all of them are, at least
+	Files   int64      `json:"files"`
+	Bytes   int64      `json:"bytes"`
+	Problem string     `json:"problem"`
+}
+
+func safe(db *gorm.DB, home, keeper string) (*Safe, error) {
+	out := &Safe{On: keeper}
+	if keeper == "" {
+		return out, nil
+	}
+	var rows []models.TenantCopy
+	if err := db.Where("server = ? AND from_server = ? AND tenant_id IN (?)", keeper, home,
+		db.Model(&models.Tenant{}).Select("id").Where("server = ?", home)).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out.Files += int64(r.Files)
+		out.Bytes += r.Bytes
+		if out.Problem == "" {
+			out.Problem = r.Problem
+		}
+		if r.CopiedAt == nil {
+			continue
+		}
+		out.Tenants++
+		if out.At == nil || r.CopiedAt.Before(*out.At) {
+			out.At = r.CopiedAt
+		}
+	}
+	return out, nil
 }
 
 // Copy is a copy of the database that follows this one.
@@ -573,6 +612,10 @@ func List(db *gorm.DB) ([]Listed, error) {
 	if err := db.Order("name").Find(&all).Error; err != nil {
 		return nil, err
 	}
+	keepers, err := models.CopyKeepers(db)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Listed, 0, len(all))
 	var rest []Listed
 	for _, s := range all {
@@ -583,6 +626,11 @@ func List(db *gorm.DB) ([]Listed, error) {
 		if s.Address != "" {
 			if err := db.Model(&models.Tenant{}).Where("server = ?", s.Name).Count(&l.Tenants).Error; err != nil {
 				return nil, err
+			}
+			if l.Tenants > 0 && len(all) > 1 {
+				if l.Safe, err = safe(db, s.Name, keepers[s.Name]); err != nil {
+					return nil, err
+				}
 			}
 			l.Leads = lease.Holder != "" && lease.Server == s.Name && now.Sub(lease.RenewedAt) < Lease
 			if live(&s, now) {
@@ -629,6 +677,9 @@ func Forget(db *gorm.DB, name string) error {
 		}
 		if s.Tenants > 0 {
 			return ErrHasTenants
+		}
+		if err := db.Where("server = ?", name).Delete(&models.TenantCopy{}).Error; err != nil {
+			return err
 		}
 		return db.Where("name = ?", name).Delete(&models.Server{}).Error
 	}

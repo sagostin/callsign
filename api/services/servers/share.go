@@ -24,6 +24,7 @@ import (
 type sharing struct {
 	address string // where the others reach this one
 	link    *peer.Link
+	copies  bool // it keeps copies of another's tenant files
 
 	mu      sync.Mutex
 	led     time.Time // when the lease was last renewed
@@ -33,12 +34,13 @@ type sharing struct {
 }
 
 // Share makes this member one of several that work at once. The others reach
-// it at address; link answers them.
-func (m *Member) Share(address string, link *peer.Link) error {
+// it at address; link answers them. With copies it keeps those of another's
+// tenant files.
+func (m *Member) Share(address string, link *peer.Link, copies bool) error {
 	if _, _, err := net.SplitHostPort(address); err != nil {
 		return fmt.Errorf("SERVER_ADDRESS: %w", err)
 	}
-	m.shared = &sharing{address: address, link: link, changed: make(chan struct{}, 1)}
+	m.shared = &sharing{address: address, link: link, copies: copies, changed: make(chan struct{}, 1)}
 	return nil
 }
 
@@ -152,7 +154,7 @@ func (m *Member) Adopt() error {
 
 func (m *Member) write(tx *gorm.DB, now time.Time) error {
 	return tx.Clauses(clause.OnConflict{UpdateAll: true}).
-		Create(&models.Server{Name: m.name, StartedAt: m.started, LastSeen: now, Address: m.shared.address, Run: m.run}).Error
+		Create(&models.Server{Name: m.name, StartedAt: m.started, LastSeen: now, Address: m.shared.address, Copies: m.shared.copies, Run: m.run}).Error
 }
 
 // lead renews the lease, or takes it when nobody has it.
@@ -351,8 +353,9 @@ func (m *Member) LinkTo(name string) (*peer.Link, bool) {
 	return m.shared.link.At(address), true
 }
 
-// SetTenants gives the other servers what answers for this one's tenants.
-func (m *Member) SetTenants(t peer.Tenants) { m.shared.link.SetTenants(t) }
+// SetTenants gives the other servers what answers for this one's tenants, and
+// the copies it keeps, nil when it keeps none.
+func (m *Member) SetTenants(t peer.Tenants, c *peer.Copies) { m.shared.link.SetTenants(t, c) }
 
 // Dial opens a connection to another server's API, for a socket.
 func (m *Member) Dial(ctx context.Context, address string) (net.Conn, error) {

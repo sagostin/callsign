@@ -79,6 +79,7 @@ Key variables that must be set for production:
 | `SERVER_NAME` | No | What this server is called on **System → Servers**. Default: the machine's name. Servers that use one database, and a standby pair, need different names. With several servers, tenants are assigned to it: don't change it |
 | `PEER_ADDRESS` | No | The other server of a standby pair; `./standby.sh` sets it ([STANDBY.md](guides/STANDBY.md)). `PEER_LISTEN` is where this one answers it (`:8090`) |
 | `SERVER_ADDRESS` | No | Where the other servers reach this one, when several share the load ([SHARED_LOAD.md](guides/SHARED_LOAD.md)). Empty, it works alone. Not together with `PEER_ADDRESS` |
+| `KEEP_COPIES` | No | Whether a server that shares the load keeps copies of another one's tenant files (`true`). They need as much disk space as the files. `COPIES_PATH` is where the lists of them are (`/var/lib/callsign/copies`) |
 | `POSTGRES_SSLMODE` | No | `require` for a database on another machine that takes encrypted connections. Default: `disable` |
 
 See `docs/ARCHITECTURE.md` for the full configuration reference.
