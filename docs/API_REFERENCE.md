@@ -394,6 +394,8 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | POST | `/api/system/email/test` | Send yourself a test through it |
 | GET | `/api/system/status` | System status |
 | GET | `/api/system/stats` | System statistics |
+| GET | `/api/system/servers` | The servers that use this database: `state` is `working`, `waiting`, `stopped` or `lost` |
+| DELETE | `/api/system/servers/:name` | Take a server that no longer runs off the list |
 | GET | `/api/system/logs` | The latest log lines, oldest first: `?source=freeswitch\|api`, `?level=` (that level and worse), `?search=`, `?limit=` (500, at most 5000) |
 | GET | `/api/system/xml/debug` | XML debug output |
 | GET | `/api/system/config/files` | Config file browser |

@@ -1,0 +1,36 @@
+package handlers
+
+import (
+	"callsign/services/servers"
+	"errors"
+	"net/url"
+
+	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm"
+)
+
+// ListServers is every server that has used the database, and what each does.
+func (h *Handler) ListServers(c *fiber.Ctx) error {
+	list, err := servers.List(h.DB)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "The servers couldn't be listed"})
+	}
+	return c.JSON(fiber.Map{"data": list})
+}
+
+// ForgetServer takes a server that is gone off the list.
+func (h *Handler) ForgetServer(c *fiber.Ctx) error {
+	name, err := url.PathUnescape(c.Params("name"))
+	if err != nil {
+		name = c.Params("name")
+	}
+	switch err := servers.Forget(h.DB, name); {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "There is no such server"})
+	case errors.Is(err, servers.ErrInUse):
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "This server is running. Stop it first"})
+	case err != nil:
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "The server couldn't be removed"})
+	}
+	return c.JSON(fiber.Map{"message": "Removed"})
+}

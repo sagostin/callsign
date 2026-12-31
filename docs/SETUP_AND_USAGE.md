@@ -76,6 +76,7 @@ Key variables that must be set for production:
 | `DEFAULT_ADMIN_PASSWORD` | Recommended | Override default admin password |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | No | The email server for the whole system. **System → Global Settings → Email server** can set one instead, without a restart, and takes precedence |
 | `TRUSTED_PROXIES` | No | Reverse proxies whose `X-Forwarded-For` is believed (addresses or CIDRs), for the client's address in the audit log, sign-in and provisioning limits, and API keys. Empty trusts a proxy on the same server, as the bundled Caddy is. With another proxy or load balancer in front, list it too, with `127.0.0.1`, and set `trusted_proxies` in the Caddyfile. `none` trusts nobody |
+| `SERVER_NAME` | No | What this server is called on **System → Servers**. Default: the machine's name. Two servers on one database need different names |
 
 See `docs/ARCHITECTURE.md` for the full configuration reference.
 
@@ -840,6 +841,7 @@ Full audit trail of administrative actions. Every create, update, and delete ope
 
 ![Infrastructure](screenshots/system-infrastructure.png)
 
+- **Servers**: which server works and which wait. One works against a database at a time; another one started on it waits (`/api/health` answers 503) and takes over when the first stops, or 20 seconds after it was last heard from. It isn't a standby server yet: files aren't copied and phones aren't pointed at it ([MULTI_SERVER_DESIGN.md](MULTI_SERVER_DESIGN.md))
 - **System Status**: FreeSWITCH status, ESL connection, database health
 - **System Stats**: Active calls, registrations, uptime
 - **System Logs**: live log lines from FreeSWITCH and CallSign, with a box for FreeSWITCH commands (each one is recorded in the audit log)

@@ -89,12 +89,25 @@ func (r *liveRegistration) over(grace int) bool {
 // allRegistrations is readRegistrations with those that ended.
 func (h *Handler) allRegistrations(domain string) (map[string][]liveRegistration, bool) {
 	out := map[string][]liveRegistration{}
+	regs, live := h.everyRegistration()
+	for _, r := range regs {
+		user, realm, ok := strings.Cut(r.User, "@")
+		if ok && strings.EqualFold(realm, domain) {
+			out[user] = append(out[user], r)
+		}
+	}
+	return out, live
+}
+
+// everyRegistration is every tenant's, with those that ended, and whether
+// FreeSWITCH answered.
+func (h *Handler) everyRegistration() ([]liveRegistration, bool) {
 	if !fsConnected(h) {
-		return out, false
+		return nil, false
 	}
 	raw, err := fsAPIFunc(h, "sofia xmlstatus profile internal reg")
 	if err != nil {
-		return out, false
+		return nil, false
 	}
 	// The status is declared ISO-8859-1; registration users and IPs are ASCII.
 	if i := strings.Index(raw, "?>"); i >= 0 && strings.HasPrefix(strings.TrimSpace(raw), "<?xml") {
@@ -104,15 +117,9 @@ func (h *Handler) allRegistrations(domain string) (map[string][]liveRegistration
 		Regs []liveRegistration `xml:"registrations>registration"`
 	}
 	if xml.Unmarshal([]byte(raw), &res) != nil {
-		return out, false
+		return nil, false
 	}
-	for _, r := range res.Regs {
-		user, realm, ok := strings.Cut(r.User, "@")
-		if ok && strings.EqualFold(realm, domain) {
-			out[user] = append(out[user], r)
-		}
-	}
-	return out, true
+	return res.Regs, true
 }
 
 // flushDirectoryUsers drops cached directory entries so FreeSWITCH picks up a

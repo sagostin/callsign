@@ -1,0 +1,22 @@
+package models
+
+import "time"
+
+// Server is one CallSign server that uses this database.
+type Server struct {
+	Name      string     `json:"name" gorm:"primaryKey;size:255"`
+	StartedAt time.Time  `json:"started_at"`
+	LastSeen  time.Time  `json:"last_seen"`
+	StoppedAt *time.Time `json:"stopped_at"` // stopped properly, not lost
+}
+
+// ServerLease is the one row that says which server works; see
+// services/servers. Holder is that run of the API, not the server: a server
+// started twice, or copied, must wait for itself like for any other.
+type ServerLease struct {
+	ID        uint   `gorm:"primaryKey;autoIncrement:false"`
+	Holder    string `gorm:"size:64"`
+	Server    string `gorm:"size:255"`
+	Epoch     int64  // goes up each time another run takes it
+	RenewedAt time.Time
+}

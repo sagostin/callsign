@@ -31,7 +31,7 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 
 From the recheck of the matrix on 2026-12-30:
 
-- **Multi-server.**
+- **Multi-server** ([design](docs/MULTI_SERVER_DESIGN.md)): a standby server, and tenants spread over several, each on its own or together. The base is built: one server works, others on its database wait. Next is the standby.
 
 Before any of these, a trial with a real carrier and real phones: [docs/TRIAL_CHECKLIST.md](docs/TRIAL_CHECKLIST.md).
 

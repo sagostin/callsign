@@ -13,6 +13,9 @@ type Config struct {
 	// Server settings
 	ServerHost string
 	ServerPort string
+	// ServerName is what this server is called among those that use the
+	// database (default: the machine's name).
+	ServerName string
 
 	// Database settings
 	DBHost     string
@@ -142,6 +145,7 @@ func Load() *Config {
 		// Server - matches API_HOST, API_PORT from docker-compose
 		ServerHost: getEnv("API_HOST", "0.0.0.0"),
 		ServerPort: getEnv("API_PORT", "8080"),
+		ServerName: getEnv("SERVER_NAME", ""),
 
 		// Database - matches POSTGRES_* from docker-compose
 		DBHost:     getEnv("POSTGRES_HOST", "localhost"),

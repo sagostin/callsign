@@ -40,6 +40,7 @@ import (
 	"callsign/services/queuecallback"
 	"callsign/services/recordingstorage"
 	"callsign/services/security"
+	"callsign/services/servers"
 	"callsign/services/speech"
 	"callsign/services/transcription"
 	"callsign/services/tts"
@@ -114,6 +115,18 @@ func main() {
 		logManager.Error("STARTUP", "Failed to connect to database: "+err.Error(), nil)
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
+
+	// One server at a time works against a database. This waits, before anything
+	// is changed, until it is this one.
+	member := servers.New(db, servers.Name(cfg.ServerName))
+	if err := member.Wait(context.Background(), cfg.ServerHost+":"+cfg.ServerPort); err != nil {
+		log.Fatal(err)
+	}
+	go member.Keep(func(err error) {
+		// Everything here assumes it is the only one: start again, and wait.
+		log.Errorf("Stopping: %v", err)
+		os.Exit(1)
+	})
 
 	// Run database migrations
 	if err := models.AutoMigrate(db); err != nil {
@@ -601,6 +614,7 @@ func main() {
 		}
 		eslManager.Stop()
 		chClient.Close()
+		member.Release()
 		logManager.Close() // Ensure logs are flushed to Loki
 		os.Exit(0)
 	}()
