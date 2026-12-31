@@ -811,7 +811,7 @@ func (s *Service) bridge(ctx *callContext, dial string) string {
 	start := time.Now()
 	ev, err := ctx.conn.Execute("bridge", dial, true)
 	ctx.lastBridge = esl.BridgeResult(ev, err)
-	ctx.bridgeSteps(ev, ctx.lastBridge, time.Since(start))
+	ctx.bridgeSteps(dial, ev, ctx.lastBridge, time.Since(start))
 	ctx.logger.Debugf("bridge %s -> %s", dial, ctx.lastBridge)
 	if ctx.lastBridge == "PICKED_OFF" {
 		// Someone picked the call up (*8, **ext): FreeSWITCH has bridged the
