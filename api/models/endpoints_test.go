@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -132,5 +133,46 @@ func TestDevicePrimaryExtension(t *testing.T) {
 	ext, err = DevicePrimaryExtension(f.db, &f.spare)
 	if err != nil || ext.Extension != "1002" {
 		t.Fatalf("owned spare = %v, %v; want 1002", ext, err)
+	}
+}
+
+// A closed app rings through a leg of its own, for as long as its sign-in
+// lasts.
+func TestWakeLegs(t *testing.T) {
+	db := modulesDB(t, "wakes")
+	if err := db.AutoMigrate(&User{}, &Extension{}, &Device{}, &DeviceLine{}, &ClientRegistration{}, &PushSubscription{}, &AuthSession{}); err != nil {
+		t.Fatal(err)
+	}
+	ext := &Extension{TenantID: 1, Extension: "1001", Enabled: true}
+	db.Create(ext)
+	reg := &ClientRegistration{TenantID: 1, ExtensionID: &ext.ID, EndpointType: EndpointTypeWebClient, RegistrationUser: "web_1001_a", Enabled: true}
+	db.Create(reg)
+	now := time.Now().UTC()
+	ses := &AuthSession{Key: "k", ExpiresAt: now.Add(time.Hour), IdleUntil: now.Add(time.Hour)}
+	db.Create(ses)
+	sub := &PushSubscription{TenantID: 1, ExtensionID: ext.ID, ClientRegistrationID: reg.ID, SessionKey: "k", Endpoint: "x", P256dh: "x", Auth: "x"}
+	db.Create(sub)
+	const leg = ",[callsign_app=wake,callsign_wake=1,process_cdr=false]loopback/socket:127.0.0.1:9001 async full/default/inline"
+
+	eps, err := ExtensionEndpoints(db, ext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ds := ExtensionDialString("1001", "a.test", eps); !strings.HasSuffix(ds, "${sofia_contact(web_1001_a@a.test)}"+leg) {
+		t.Errorf("dial string: %s", ds)
+	}
+	if _, wakes := DeviceUsers(db, ext, []string{DeviceSoftphone}); len(wakes) != 1 {
+		t.Errorf("ringing softphones: %v", wakes)
+	}
+	if _, wakes := DeviceUsers(db, ext, []string{DeviceDesk}); len(wakes) != 0 {
+		t.Errorf("ringing desk phones only: %v", wakes)
+	}
+	if s, r, e := LivePushSubscription(db, sub.ID); s == nil || r.ID != reg.ID || e.ID != ext.ID {
+		t.Error("the subscription isn't found")
+	}
+	db.Model(ses).Update("revoked_at", now)
+	eps, _ = ExtensionEndpoints(db, ext)
+	if s, _, _ := LivePushSubscription(db, sub.ID); s != nil || len(WakeLegs(eps)) != 0 {
+		t.Error("it still rings after signing out")
 	}
 }

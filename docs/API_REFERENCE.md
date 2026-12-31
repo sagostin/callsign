@@ -429,6 +429,9 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | GET/PUT | `/api/extension/portal/status` | The user's own status: `state` (`available`, `busy`, `away` or `dnd`, which is do not disturb itself) and `note` (up to 60 characters). PUT also takes `after`, when it ends: `30m`, `4h`, `today`, empty (until changed) or `keep` |
 | PUT | `/api/extension/portal/status/saved` | The statuses they keep to pick again: `{"saved": [{"state", "note"}]}`, up to 12 |
 | GET | `/api/extension/portal/directory/status` | How the people in the company directory are now, by extension number: `presence` and `note`. Someone with neither is left out |
+| GET | `/api/extension/portal/push` | The server's public key (VAPID), for a browser's push subscription |
+| PUT/DELETE | `/api/extension/portal/push/:user` | Ring this browser while the app is closed, or stop. `:user` is its own softphone sign-in; the body is the browser's `PushSubscription` (`endpoint`, `keys`). The endpoint has to be a public https address |
+| POST | `/api/push/decline/:id` | Declines a call from its notification. No sign-in: `id` is random, sent only to that device, and works while it rings |
 | PUT | `/api/extension/portal/password` | Change extension password |
 | GET/POST | `/api/extension/portal/contacts` | Contacts |
 

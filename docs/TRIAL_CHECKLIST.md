@@ -87,6 +87,9 @@ People sign in at `https://pbx.example.com` with their extension, such as `101@`
 | ☐ | Call your mobile with a headset, and be called back | Sound clear both ways |
 | ☐ | Install it from **Settings → App & Notifications** and turn notifications on | Open in its own window |
 | ☐ | Minimise it and call 101 | Ring aloud and show a notification; **Answer** on it connects the call |
+| ☐ | Close the app and call 101, on a computer, an Android phone and an iPhone (Home Screen) | Show the call within a few seconds; **Answer** opens the app and connects it, with sound both ways |
+| ☐ | The same with the phone locked for an hour, and the next morning | Still ring |
+| ☐ | Close the app and press **Decline**; then let one ring out | Stop the ringing; then show a missed call |
 | ☐ | Answer a call on the desk phone while the app rings too | Stop ringing, with no missed call notification |
 | ☐ | Move the computer from Wi-Fi to cable, or put it to sleep and wake it | Show **Ready** again within a minute |
 | ☐ | Install it on the iPhone and on the Android phone, and make a call each way | Work with the app on screen |

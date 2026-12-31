@@ -13,7 +13,7 @@ func (m *Manager) LineState(domain string) models.LineState {
 	if m == nil || domain == "" {
 		return nil
 	}
-	return lineState(m.API, domain, func(e *models.Extension) ([]string, error) {
+	state := lineState(m.API, domain, func(e *models.Extension) ([]string, error) {
 		eps, err := models.ExtensionEndpoints(m.DB, e)
 		users := []string{e.Extension}
 		for _, x := range eps {
@@ -23,6 +23,14 @@ func (m *Manager) LineState(domain string) models.LineState {
 		}
 		return users, err
 	})
+	return func(e *models.Extension) (signedIn, onCall, ok bool) {
+		signedIn, onCall, ok = state(e)
+		if ok && !signedIn { // an app that rings while it's closed can be reached
+			eps, err := models.ExtensionEndpoints(m.DB, e)
+			signedIn = err == nil && len(models.WakeLegs(eps)) > 0
+		}
+		return signedIn, onCall, ok
+	}
 }
 
 func lineState(api func(string) (string, error), domain string, usersOf func(*models.Extension) ([]string, error)) models.LineState {

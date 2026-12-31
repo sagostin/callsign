@@ -49,6 +49,7 @@ type Endpoint struct {
 	DeviceLineID         *uint `json:"device_line_id,omitempty"`
 	LineNumber           int   `json:"line_number,omitempty"`
 	ClientRegistrationID *uint `json:"client_registration_id,omitempty"`
+	wake                 uint  // its PushSubscription, if it can be woken
 }
 
 // line types that make the device ring for the line's extension; BLF and speed
@@ -136,6 +137,9 @@ func ExtensionEndpoints(db *gorm.DB, ext *Extension) ([]Endpoint, error) {
 				ClientRegistrationID: &r.ID,
 			})
 		}
+		if len(regs) > 0 {
+			markWakes(db, ext, out)
+		}
 	}
 	return out, nil
 }
@@ -154,20 +158,30 @@ func ExtensionDialString(extension, domain string, endpoints []Endpoint, vars ..
 		seen[e.RegistrationUser] = true
 		users = append(users, e.RegistrationUser)
 	}
-	return UsersDialString(extension, domain, users, vars)
+	return UsersDialString(extension, domain, users, vars, WakeLegs(endpoints)...)
 }
 
-// UsersDialString rings some of an extension's registrations together.
-func UsersDialString(extension, domain string, users []string, vars [][2]string) string {
+// UsersDialString rings some of an extension's registrations together, and
+// any other legs with them.
+func UsersDialString(extension, domain string, users []string, vars [][2]string, more ...string) string {
 	parts := make([]string, len(users))
 	for i, u := range users {
 		parts[i] = "${sofia_contact(" + u + "@" + domain + ")}"
 	}
-	lead := "{presence_id=" + extension + "@" + domain + "}"
+	return legLead(extension, domain, vars) + strings.Join(append(parts, more...), ",")
+}
+
+// ContactDialString rings one address an extension is signed in from.
+func ContactDialString(extension, domain, contact string, vars [][2]string) string {
+	return legLead(extension, domain, vars) + contact
+}
+
+// legLead sets the variables of every leg after it.
+func legLead(extension, domain string, vars [][2]string) string {
 	if len(vars) > 0 {
-		lead = dialVars(append([][2]string{{"presence_id", extension + "@" + domain}}, vars...))
+		return dialVars(append([][2]string{{"presence_id", extension + "@" + domain}}, vars...))
 	}
-	return lead + strings.Join(parts, ",")
+	return "{presence_id=" + extension + "@" + domain + "}"
 }
 
 // DevicePrimaryExtension returns the extension a device that registers with its

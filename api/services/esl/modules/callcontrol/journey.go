@@ -44,7 +44,7 @@ func (ctx *callContext) dialTargets(dial string) string {
 		leg = legVars.ReplaceAllString(strings.TrimSpace(leg), "")
 		parts := strings.Split(leg, "/")
 		switch {
-		case leg == "":
+		case leg == "", strings.HasPrefix(leg, models.WakeLeg): // a closed app, named already
 			continue
 		case strings.HasPrefix(leg, "${sofia_contact(") && strings.HasSuffix(leg, ")}"):
 			// One registration: an extension's own login, a device, an app.

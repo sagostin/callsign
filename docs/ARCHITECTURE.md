@@ -442,6 +442,13 @@ BLF is not a socket module: it handles `PRESENCE_PROBE` events from the inbound 
 - SMTP-based email delivery for voicemail-to-email notifications
 - Configurable per tenant via SMTP settings
 
+### Push Service (`services/push/`)
+
+- Shows calls on devices whose app is closed: Web Push (RFC 8291 encryption, VAPID signatures), with no outside account
+- The server's key pair is made at first use and kept sealed in `push_keys`; a subscription belongs to one softphone sign-in and one session (`push_subscriptions`), and goes with either
+- The `wake` ESL module rings them. `models.WakeLegs` adds a leg for each to an extension's dial string, so calls, ring groups and queues all work. The leg only rings: it sends the push, waits for the app to sign in, then bridges to it
+- The app knows the call by its `X-Callsign-Wake` header, and answers if that's what was tapped
+
 ### Encryption Service (`services/encryption/`)
 - AES-based data-at-rest encryption for sensitive fields (passwords, API keys)
 - Key derivation from `ENCRYPTION_KEY` and `ENCRYPTION_SALT` environment variables

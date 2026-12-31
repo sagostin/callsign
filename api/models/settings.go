@@ -117,6 +117,8 @@ const SettingsSignIn ModuleKey = "sign_in"
 const (
 	SetSISessionIdleHours = "session_idle_hours"
 	SetSISessionMaxDays   = "session_max_days"
+	// SetSIRingClosed keeps extensions' sign-ins whose app rings while closed.
+	SetSIRingClosed = "keep_for_closed_calls"
 	// Requiring two-step sign-in (step S3): off, admins or everyone in a
 	// tenant; and on or off for system admins.
 	SetSIRequireTwoStep             = "require_two_step"
@@ -135,6 +137,17 @@ func SessionLifetimes(db *gorm.DB) (idle, max time.Duration) {
 	l := tenantLayers(db, 0)
 	return time.Duration(settingInt(l, SettingsSignIn, SetSISessionIdleHours)) * time.Hour,
 		time.Duration(settingInt(l, SettingsSignIn, SetSISessionMaxDays)) * 24 * time.Hour
+}
+
+// IdleLimit is when a sign-in used at now ends if it isn't used again.
+func (s *AuthSession) IdleLimit(db *gorm.DB, now time.Time) time.Time {
+	idle, _ := SessionLifetimes(db)
+	until := now.Add(idle)
+	if until.After(s.ExpiresAt) || s.RingsClosed && s.ExtensionID != nil &&
+		settingBool(tenantLayers(db, 0), SettingsSignIn, SetSIRingClosed) {
+		return s.ExpiresAt
+	}
+	return until
 }
 
 // Setting keys used in code.
@@ -344,6 +357,9 @@ var settingRegistry = []SettingDef{
 	{Module: SettingsSignIn, Key: SetSISessionMaxDays, Group: "Sessions", Label: "Sign out after at most",
 		Help: "However much it's used, a sign-in ends this long after it started.",
 		Type: SettingInt, Default: 7, Min: intp(1), Max: intp(90), Unit: "days", Lowest: SettingScopeSystem},
+	{Module: SettingsSignIn, Key: SetSIRingClosed, Group: "Sessions", Label: "Keep people signed in on devices that ring while the app is closed",
+		Help: "A closed app makes no requests, so the unused limit would sign it out and calls would stop showing there. With this on, only the limit in days applies to those devices. It covers extensions' own sign-ins, not administrators'.",
+		Type: SettingBool, Default: true, Lowest: SettingScopeSystem},
 	{Module: SettingsSignIn, Key: SetSIRequireTwoStep, Group: "Two-step sign-in", Label: "Require two-step sign-in for",
 		Help: "Who must sign in with a code from an authenticator app as well as their password. Anyone who hasn't set one up can only set it up after signing in.",
 		Type: SettingChoice, Default: TwoStepOff, Options: []SettingOption{

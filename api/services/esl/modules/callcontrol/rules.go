@@ -377,9 +377,9 @@ func (s *Service) ringNumbers(ctx *callContext, ext *models.Extension, st *model
 
 // deviceDial rings only some kinds of device.
 func (s *Service) deviceDial(ctx *callContext, ext *models.Extension, kinds []string) string {
-	users := models.DeviceUsers(ctx.db, ext, kinds)
+	users, wakes := models.DeviceUsers(ctx.db, ext, kinds)
 	if len(users) == 0 {
 		return ""
 	}
-	return models.UsersDialString(ext.Extension, ctx.domain, users, models.LegVars(ctx.db, ext, ctx.domain))
+	return models.UsersDialString(ext.Extension, ctx.domain, users, models.LegVars(ctx.db, ext, ctx.domain), wakes...)
 }

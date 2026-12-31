@@ -24,6 +24,7 @@ import (
 	"callsign/services/esl/modules/ivr"
 	"callsign/services/esl/modules/queue"
 	"callsign/services/esl/modules/voicemail"
+	"callsign/services/esl/modules/wake"
 	"callsign/services/esl/route"
 	"callsign/services/events"
 	"callsign/services/fax/emailfax"
@@ -35,6 +36,7 @@ import (
 	"callsign/services/numberlists"
 	"callsign/services/oncall"
 	"callsign/services/parking"
+	"callsign/services/push"
 	"callsign/services/queuecallback"
 	"callsign/services/recordingstorage"
 	"callsign/services/security"
@@ -259,6 +261,9 @@ func main() {
 	eslManager.RegisterModule(accountcode.New())
 	faxService := faxmodule.New()
 	eslManager.RegisterModule(faxService)
+	pushes := push.New(db, cfg.PublicURL)
+	wakes := wake.New(pushes)
+	eslManager.RegisterModule(wakes)
 
 	// Initialize BLF/Presence service — handles PRESENCE_PROBE events from FreeSWITCH
 	// to update BLF lamp states (DND, forward, voicemail, call flow, agent, extension presence)
@@ -526,6 +531,7 @@ func main() {
 	sos := emergency.New(db, emailService, r.MsgManager)
 	sos.Recorded = r.FSHandler.Cache.Flush
 	r.Handler.Emergency = sos
+	r.Handler.Push, r.Handler.Wake = pushes, wakes
 	eslManager.OnEmergency = func(tenantID uint, callID, number, from string, at time.Time) {
 		sos.Raise(emergency.Call{TenantID: tenantID, CallID: callID, Number: number, Extension: from, At: at})
 	}
@@ -571,6 +577,7 @@ func main() {
 	eventsCtx, stopEvents := context.WithCancel(context.Background())
 	defer stopEvents()
 	events.NewWorker(db).Start(eventsCtx)
+	go pushes.Run(eventsCtx)
 
 	// Transcription: voicemail (and later recordings) sent to the speech provider.
 	transcription.NewWorker(db, cfg.PublicURL).Start(eventsCtx)

@@ -271,7 +271,36 @@ func (l panelLeg) state() string {
 	return ""
 }
 
-func (l panelLeg) loopback() bool { return strings.HasPrefix(l.Name, "loopback/") }
+func (l panelLeg) loopback() bool { return strings.HasPrefix(l.Name, "loopback/") && !l.wake() }
+
+// wake reports whether the leg stands for an extension's closed app.
+func (l panelLeg) wake() bool { return strings.HasPrefix(l.Name, models.WakeLeg) }
+
+// withoutWakes leaves one leg for a closed app that's being rung: the one in
+// the caller's call, unless the extension's own phone is ringing there too.
+// The far side of it is a call by itself, which rings the app once it's open.
+func withoutWakes(legs []panelLeg) []panelLeg {
+	far, own := map[string]bool{}, map[string]bool{}
+	for _, l := range legs {
+		if l.wake() && l.Direction == "inbound" {
+			far[l.UUID] = true
+		} else if !l.wake() {
+			own[l.CallUUID+" "+strings.ToLower(l.PresenceID)] = true
+		}
+	}
+	var out []panelLeg
+	for _, l := range legs {
+		if far[l.UUID] || far[l.CallUUID] || l.wake() && own[l.CallUUID+" "+strings.ToLower(l.PresenceID)] {
+			continue
+		}
+		if l.wake() { // its number is the server's address
+			l.Dest, _, _ = strings.Cut(l.PresenceID, "@")
+			l.InitialDest = l.Dest
+		}
+		out = append(out, l)
+	}
+	return out
+}
 
 // trunk reports whether the leg goes over a trunk rather than to a phone.
 func (l panelLeg) trunk() bool {
@@ -322,6 +351,7 @@ func operatorPanel(extensions []models.Extension, users map[string][]uint, regs 
 		rank  int
 	}
 	inUse := map[uint]using{}
+	legs = withoutWakes(legs)
 	for _, group := range tenantCalls(legs, domain) {
 		call := newPanelCall(group, now)
 		if l := group[0]; l.App == "eavesdrop" || l.App == "three_way" {

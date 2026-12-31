@@ -194,6 +194,8 @@ func (r *Router) Init() {
 	api.Get("/health", r.Handler.Health)
 	// The web proxy asks before it gets a certificate for a domain
 	api.Get("/tls/allowed", r.Handler.CertificateAllowed)
+	// Decline on a call notification, with the app closed
+	api.Post("/push/decline/:id", r.Handler.DeclineWake)
 
 	// Public authentication routes
 	auth := api.Group("/auth")
@@ -1337,6 +1339,9 @@ func (r *Router) Init() {
 	extPortal.Put("/contacts/:id", r.Handler.UpdateExtensionContact)
 	extPortal.Delete("/contacts/:id", r.Handler.DeleteExtensionContact)
 	extPortal.Get("/webrtc-config", r.Handler.GetWebRTCConfig)
+	extPortal.Get("/push", r.Handler.GetPushKey)
+	extPortal.Put("/push/:user", r.Handler.SubscribePush)
+	extPortal.Delete("/push/:user", r.Handler.UnsubscribePush)
 
 	// WebSocket endpoint for real-time events
 	r.App.Get("/api/ws", r.Handler.HandleWebSocket)

@@ -161,11 +161,7 @@ func (a *AuthMiddleware) touch(s *models.AuthSession, now time.Time) {
 	if now.Sub(s.LastSeenAt) < time.Minute {
 		return
 	}
-	idle, _ := models.SessionLifetimes(a.DB)
-	until := now.Add(idle)
-	if until.After(s.ExpiresAt) {
-		until = s.ExpiresAt
-	}
+	until := s.IdleLimit(a.DB, now)
 	a.DB.Model(&models.AuthSession{}).Where("id = ? AND revoked_at IS NULL", s.ID).
 		Updates(map[string]interface{}{"last_seen_at": now, "idle_until": until})
 	s.LastSeenAt, s.IdleUntil = now, until
