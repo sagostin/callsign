@@ -1,6 +1,7 @@
 package config
 
 import (
+	"callsign/database"
 	"fmt"
 	"net/netip"
 	"os"
@@ -35,6 +36,9 @@ type Config struct {
 	DBPassword string
 	DBName     string
 	DBSSLMode  string
+	// Several databases, of which one is the main one: DBHost is then a list.
+	DBSeenPath string        // keeps which was the latest
+	Databases  *database.Set // set by models.FindDatabase; nil for a single one
 
 	// JWT settings
 	JWTSecret     string
@@ -170,6 +174,7 @@ func Load() *Config {
 		DBPassword: getEnv("POSTGRES_PASSWORD", ""),
 		DBName:     getEnv("POSTGRES_DB", "callsign"),
 		DBSSLMode:  getEnv("POSTGRES_SSLMODE", "disable"),
+		DBSeenPath: getEnv("DATABASE_SEEN_PATH", "/var/lib/callsign/database.json"),
 
 		// JWT
 		JWTSecret:     getEnv("JWT_SECRET", ""),
@@ -356,4 +361,22 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("unsafe configuration: %s; run ./configure.sh or set them in .env", strings.Join(problems, "; "))
 	}
 	return nil
+}
+
+// DatabaseHost is the address of the database in use.
+func (c *Config) DatabaseHost() string {
+	if c.Databases != nil {
+		return c.Databases.Current()
+	}
+	return c.DBHost
+}
+
+// OpenDatabases is the databases POSTGRES_HOST lists, nil when it's only one.
+func (c *Config) OpenDatabases() (*database.Set, error) {
+	hosts := database.Split(c.DBHost)
+	if len(hosts) < 2 {
+		return nil, nil
+	}
+	return database.New(database.Settings{Hosts: hosts, Port: c.DBPort, User: c.DBUser, Password: c.DBPassword,
+		Name: c.DBName, SSL: c.DBSSLMode, Seen: c.DBSeenPath})
 }

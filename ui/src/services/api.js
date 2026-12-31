@@ -113,6 +113,9 @@ api.interceptors.response.use(
                 originalRequest.headers.Authorization = `Bearer ${token}`
                 return api(originalRequest)
             } catch (refreshError) {
+                // The server can't tell at the moment: still signed in.
+                const status = refreshError.response?.status
+                if (refreshError.isAxiosError && (!status || status === 429 || status >= 500)) return Promise.reject(refreshError)
                 // The session has ended: sign in again
                 localStorage.removeItem('token')
                 localStorage.removeItem('user')

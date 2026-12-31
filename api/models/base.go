@@ -2,6 +2,7 @@ package models
 
 import (
 	"callsign/config"
+	"context"
 	"fmt"
 
 	log "github.com/sirupsen/logrus"
@@ -10,8 +11,34 @@ import (
 	"gorm.io/gorm/logger"
 )
 
+// FindDatabase looks which of several databases is the main one, when
+// POSTGRES_HOST lists more than one.
+func FindDatabase(cfg *config.Config) error {
+	if cfg.Databases != nil && cfg.Databases.Current() != "" {
+		return nil
+	}
+	set, err := cfg.OpenDatabases()
+	if err != nil || set == nil {
+		return err
+	}
+	cfg.Databases = set
+	return set.Find(context.Background())
+}
+
 // InitDB initializes the database connection
 func InitDB(cfg *config.Config) (*gorm.DB, error) {
+	if err := FindDatabase(cfg); err != nil {
+		return nil, err
+	}
+	if cfg.Databases != nil {
+		pool, err := cfg.Databases.Open()
+		if err != nil {
+			return nil, err
+		}
+		return gorm.Open(postgres.New(postgres.Config{Conn: pool}), &gorm.Config{
+			Logger: logger.Default.LogMode(logger.Info),
+		})
+	}
 	dsn := fmt.Sprintf(
 		"host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
 		cfg.DBHost,

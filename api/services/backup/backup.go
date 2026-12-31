@@ -134,7 +134,7 @@ func (s *Service) now() time.Time {
 func PGDump(cfg *config.Config) func(ctx context.Context, w io.Writer) error {
 	return func(ctx context.Context, w io.Writer) error {
 		cmd := exec.CommandContext(ctx, "pg_dump", "--format=custom", "--no-owner", "--no-privileges",
-			"-h", cfg.DBHost, "-p", cfg.DBPort, "-U", cfg.DBUser, cfg.DBName)
+			"-h", cfg.DatabaseHost(), "-p", cfg.DBPort, "-U", cfg.DBUser, cfg.DBName)
 		cmd.Env = append(os.Environ(), "PGPASSWORD="+cfg.DBPassword, "PGSSLMODE="+cfg.DBSSLMode)
 		cmd.Stdout = w
 		var stderr strings.Builder

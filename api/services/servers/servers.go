@@ -59,6 +59,9 @@ type Member struct {
 	stop chan struct{}
 	done chan struct{}
 	now  func(*gorm.DB) (time.Time, error)
+
+	// Databases are the addresses this server knows databases at.
+	Databases string
 }
 
 // Name is what this server is called: SERVER_NAME, or the machine's name.

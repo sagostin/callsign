@@ -154,7 +154,7 @@ func (m *Member) Adopt() error {
 
 func (m *Member) write(tx *gorm.DB, now time.Time) error {
 	return tx.Clauses(clause.OnConflict{UpdateAll: true}).
-		Create(&models.Server{Name: m.name, StartedAt: m.started, LastSeen: now, Address: m.shared.address, Copies: m.shared.copies, Run: m.run}).Error
+		Create(&models.Server{Name: m.name, StartedAt: m.started, LastSeen: now, Address: m.shared.address, Copies: m.shared.copies, Databases: m.Databases, Run: m.run}).Error
 }
 
 // lead renews the lease, or takes it when nobody has it.

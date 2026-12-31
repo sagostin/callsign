@@ -2,10 +2,13 @@
 # Sets up a standby server: a second CallSign server with a copy of this one's
 # database and files, that an admin can tell to take over.
 # See docs/guides/STANDBY.md.
+# The …-database commands do so for only the database that several servers
+# share. See docs/guides/SHARED_LOAD.md.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 BUNDLE=callsign-standby.tar
+DATABASE_BUNDLE=callsign-database.tar
 ROLE=callsign_standby # the database user, and its place in the log
 KEEP=10GB             # changes kept for a standby that is away
 
@@ -23,6 +26,16 @@ On the standby:
       Copies the database and starts this server, waiting.
   ./standby.sh takeover [--force]
       Makes this the server that works.
+
+For servers that share the load, a copy of only their database:
+  ./standby.sh allow-database <copy's address> <this server's address>
+      On the server with the database. Writes callsign-database.tar.
+  ./standby.sh join-database callsign-database.tar
+      On the server for the copy: makes it.
+  ./standby.sh takeover-database [--force]
+      On any of them: makes the copy the main database, for all servers.
+  ./standby.sh remove-database
+      On the server with the database: stops expecting a copy.
 USAGE
 }
 
@@ -65,34 +78,22 @@ confirm() { # WORD QUESTION
     [ "$typed" = "$1" ] || die "nothing was changed"
 }
 
-allow() {
-    [ $# -eq 2 ] || { usage; exit 2; }
-    address "$1"; address "$2"
-    [ -f .env ] || die "there is no .env here"
-    [ "$(printf 'SELECT pg_is_in_recovery();' | sql)" = f ] || die "this server is a standby itself"
-    local range="$1/32"
+# let_copy ADDRESS TMP: lets a server there copy the database, with $password
+let_copy() {
+    local f range="$1/32"
     case "$1" in
         *:*) range="$1/128" ;;
         *[!0-9.]*) range="$1" ;; # a name
     esac
-    say "The API starts again at the end. Calls in progress go on; for some seconds new ones can't start."
-    confirm ALLOW "$1 will be able to copy the whole database."
-
-    local tmp password
-    tmp=$(mktemp -d)
-    # shellcheck disable=SC2064
-    trap "rm -rf '$tmp'" EXIT
-    umask 077
     password=$(openssl rand -hex 32)
 
     # Encrypts the copy on its way. The standby knows this server by the
     # password both have, not by the certificate's name.
     if [ "$(printf 'SHOW ssl;' | sql)" = off ]; then
         openssl req -x509 -newkey rsa:2048 -nodes -days 36500 -subj /CN=callsign-database \
-            -keyout "$tmp/key.pem" -out "$tmp/cert.pem" 2>/dev/null
-        local f
+            -keyout "$2/key.pem" -out "$2/cert.pem" 2>/dev/null
         for f in key cert; do
-            compose exec -T -u postgres postgres sh -c "umask 077; cat > \"\$PGDATA/callsign-$f.pem\"" < "$tmp/$f.pem"
+            compose exec -T -u postgres postgres sh -c "umask 077; cat > \"\$PGDATA/callsign-$f.pem\"" < "$2/$f.pem"
         done
         sql <<'SQL'
 ALTER SYSTEM SET ssl_cert_file = 'callsign-cert.pem';
@@ -119,6 +120,23 @@ SQL
         sed -i '/ $ROLE /d' \"\$PGDATA/pg_hba.conf\"
         echo 'hostssl replication $ROLE $range scram-sha-256' >> \"\$PGDATA/pg_hba.conf\""
     printf 'SELECT pg_reload_conf() IS NULL \\g /dev/null\n' | sql
+}
+
+allow() {
+    [ $# -eq 2 ] || { usage; exit 2; }
+    address "$1"; address "$2"
+    [ -f .env ] || die "there is no .env here"
+    case "$(setting POSTGRES_HOST)" in *,*) die "POSTGRES_HOST lists several databases. A server that shares the load can't have a standby; see allow-database" ;; esac
+    [ "$(printf 'SELECT pg_is_in_recovery();' | sql)" = f ] || die "this server is a standby itself"
+    say "The API starts again at the end. Calls in progress go on; for some seconds new ones can't start."
+    confirm ALLOW "$1 will be able to copy the whole database."
+
+    local tmp password
+    tmp=$(mktemp -d)
+    # shellcheck disable=SC2064
+    trap "rm -rf '$tmp'" EXIT
+    umask 077
+    let_copy "$1" "$tmp"
 
     put PEER_ADDRESS "$1" .env
     mkdir "$tmp/standby"
@@ -138,9 +156,7 @@ SQL
     say "  4. Delete the file on both."
 }
 
-remove() {
-    [ $# -eq 0 ] || { usage; exit 2; }
-    confirm REMOVE "The standby can't follow this server any more."
+stop_copy() {
     sql <<SQL
 SELECT pg_terminate_backend(active_pid) IS NULL FROM pg_replication_slots WHERE slot_name = '$ROLE' AND active \g /dev/null
 SELECT pg_sleep(1) FROM pg_replication_slots WHERE slot_name = '$ROLE' \g /dev/null
@@ -149,9 +165,36 @@ DROP ROLE IF EXISTS $ROLE;
 SQL
     compose exec -T -u postgres postgres sh -c "sed -i '/ $ROLE /d' \"\$PGDATA/pg_hba.conf\""
     printf 'SELECT pg_reload_conf() IS NULL \\g /dev/null\n' | sql
+}
+
+remove() {
+    [ $# -eq 0 ] || { usage; exit 2; }
+    confirm REMOVE "The standby can't follow this server any more."
+    stop_copy
     put PEER_ADDRESS "" .env
     compose up -d --no-deps api
     say "Done. Take the standby off the list on System > Servers once it is stopped."
+}
+
+# copy_database MAIN PASSWORD NAME FROM: replaces the one here, which is kept
+copy_database() {
+    local old there main=$1 password=$2 mine=$3
+    old="callsign_database_before_$(date +%Y%m%d%H%M%S)"
+    there=$(compose run --rm --no-deps -T --entrypoint sh postgres -c 'if [ -s "$PGDATA/PG_VERSION" ]; then echo yes; else echo no; fi' </dev/null) \
+        || die "PostgreSQL's container doesn't start here"
+    case "$there" in *yes*|*no*) ;; *) die "can't tell whether there is a database here already" ;; esac
+    if [ "${there%yes*}" != "$there" ]; then
+        say "Keeping the old database in the volume $old"
+        docker volume create "$old" >/dev/null
+        compose run --rm --no-deps -T -v "$old:/old" --entrypoint sh postgres -c 'cp -a "$PGDATA/." /old/' </dev/null
+    fi
+    say "Copying the database from $4. This can take a while."
+    printf '%s\n' "$password" | compose run --rm --no-deps -T --entrypoint sh postgres -c "
+        read -r PGPASSWORD; export PGPASSWORD
+        find \"\$PGDATA\" -mindepth 1 -delete
+        chown postgres \"\$PGDATA\" && chmod 700 \"\$PGDATA\"
+        exec su postgres -s /bin/sh -c 'exec pg_basebackup -D \"\$PGDATA\" -R -X stream -S $ROLE -c fast -d \"host=$main port=5432 user=$ROLE application_name=$mine sslmode=require channel_binding=require connect_timeout=10\"'" \
+        || die "the database couldn't be copied. Check that this server reaches port 5432 of $main, then run this again"
 }
 
 join() {
@@ -193,31 +236,113 @@ join() {
     [ -f "$tmp/Caddyfile" ] && cat "$tmp/Caddyfile" > docker/caddy/Caddyfile
     compose --profile '*' stop
 
-    local old there
-    old="callsign_database_before_$(date +%Y%m%d%H%M%S)"
-    there=$(compose run --rm --no-deps -T --entrypoint sh postgres -c 'if [ -s "$PGDATA/PG_VERSION" ]; then echo yes; else echo no; fi' </dev/null) \
-        || die "PostgreSQL's container doesn't start here"
-    case "$there" in *yes*|*no*) ;; *) die "can't tell whether there is a database here already" ;; esac
-    if [ "${there%yes*}" != "$there" ]; then
-        say "Keeping the old database in the volume $old"
-        docker volume create "$old" >/dev/null
-        compose run --rm --no-deps -T -v "$old:/old" --entrypoint sh postgres -c 'cp -a "$PGDATA/." /old/' </dev/null
-    fi
-    say "Copying the database from $theirs. This can take a while."
-    printf '%s\n' "$password" | compose run --rm --no-deps -T --entrypoint sh postgres -c "
-        read -r PGPASSWORD; export PGPASSWORD
-        find \"\$PGDATA\" -mindepth 1 -delete
-        chown postgres \"\$PGDATA\" && chmod 700 \"\$PGDATA\"
-        exec su postgres -s /bin/sh -c 'exec pg_basebackup -D \"\$PGDATA\" -R -X stream -S $ROLE -c fast -d \"host=$main port=5432 user=$ROLE application_name=$mine sslmode=require channel_binding=require connect_timeout=10\"'" \
-        || die "the database couldn't be copied. Check that this server reaches port 5432 of $main, then run this again"
+    copy_database "$main" "$password" "$mine" "$theirs"
     compose up -d
     say ""
     say "Done: this server waits, and follows $theirs. System > Servers there shows it within a minute."
     say "Delete $1 here and on $theirs."
 }
 
+allow_database() {
+    [ $# -eq 2 ] || { usage; exit 2; }
+    address "$1"; address "$2"
+    [ -f .env ] || die "there is no .env here"
+    [ -n "$(setting SERVER_ADDRESS)" ] || die "this server works alone (SERVER_ADDRESS is empty). Use ./standby.sh allow, for a standby with everything"
+    [ "$1" != "$2" ] || die "the copy needs another server"
+    [ "$(printf 'SELECT pg_is_in_recovery();' | sql)" = f ] || die "the database here is a copy itself"
+    say "The API here starts again at the end. Calls in progress go on; for some seconds new ones can't start."
+    confirm ALLOW "$1 will be able to copy the whole database."
+
+    local tmp password hosts
+    tmp=$(mktemp -d)
+    # shellcheck disable=SC2064
+    trap "rm -rf '$tmp'" EXIT
+    umask 077
+    let_copy "$1" "$tmp"
+
+    hosts="$2,$1"
+    mkdir "$tmp/copy"
+    printf 'MAIN=%s\nPASSWORD=%s\nHOSTS=%s\nFROM=%s\n' "$2" "$password" "$hosts" "$(server_name)" > "$tmp/copy/database"
+    tar -cf "$DATABASE_BUNDLE" -C "$tmp/copy" .
+    chmod 600 "$DATABASE_BUNDLE"
+
+    put POSTGRES_HOST "$hosts" .env
+    compose up -d --no-deps api
+    say ""
+    say "Done. Now:"
+    say "  1. Let the servers that share the load reach port 5432 here and on $1, and nobody else."
+    say "  2. Copy $DATABASE_BUNDLE to the CallSign folder on $1, over a safe way: with it, the whole database can be copied."
+    say "  3. There: ./standby.sh join-database $DATABASE_BUNDLE"
+    say "  4. On every other server, set this in .env, then run: docker compose up -d api"
+    say "       POSTGRES_HOST=$hosts"
+    say "  5. Delete the file on both."
+}
+
+join_database() {
+    [ $# -eq 1 ] || { usage; exit 2; }
+    [ -f "$1" ] || die "there is no $1"
+    [ -f .env ] || die "there is no .env here. Set this server up first: docs/guides/SHARED_LOAD.md"
+    local tmp main password hosts from theirs ours
+    tmp=$(mktemp -d)
+    # shellcheck disable=SC2064
+    trap "rm -rf '$tmp'" EXIT
+    umask 077
+    tar -xf "$1" -C "$tmp" ./database
+    main=$(setting MAIN "$tmp/database")
+    password=$(setting PASSWORD "$tmp/database")
+    hosts=$(setting HOSTS "$tmp/database")
+    from=$(setting FROM "$tmp/database")
+    address "$main"
+    address "${hosts#*,}"
+    [ -n "$password" ] && [ "$hosts" = "$main,${hosts#*,}" ] || die "$1 isn't a file that ./standby.sh allow-database made"
+    [ "$(server_name)" != "$from" ] || die "this is $from, where the main database is"
+    case "$(server_name)" in *[!0-9A-Za-z._-]*) die "set SERVER_NAME in .env to letters, digits, dots and dashes" ;; esac
+    [ -n "$(setting SERVER_ADDRESS)" ] || die "this server doesn't share the load: SERVER_ADDRESS is empty. Its own database would be replaced"
+    case ",$(setting POSTGRES_HOST)," in
+        *",$main,"*) ;;
+        *) die "this server uses another database (POSTGRES_HOST in .env isn't $main). Set it up to share the load first" ;;
+    esac
+
+    # Never over the one that is in use: this can be run on the wrong server,
+    # or with an old file.
+    theirs=$(printf '%s\n' "$password" | compose run --rm --no-deps -T --entrypoint sh postgres -c "
+        read -r PGPASSWORD; export PGPASSWORD
+        exec psql -At -F ' ' -d 'host=$main port=5432 user=$ROLE replication=true sslmode=require channel_binding=require connect_timeout=10' -c IDENTIFY_SYSTEM" | cut -d ' ' -f 1,2) || true
+    case "$theirs" in [0-9]*' '[0-9]*) ;; *) die "the database on $main can't be reached. Check that this server reaches its port 5432, and that the file is the latest one" ;; esac
+    if [ -n "$(compose ps -q --status running postgres)" ]; then
+        ours=$(printf "SELECT system_identifier, ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::bigint FROM pg_control_system() WHERE NOT pg_is_in_recovery();" | sql | tr '|' ' ') || true
+        if [ "${ours% *}" = "${theirs% *}" ] && [ -n "$ours" ] && [ "${ours#* }" -ge "${theirs#* }" ]; then
+            die "the database here is the main one, or as recent as the one on $main. Nothing was changed"
+        fi
+    fi
+
+    say "The database on this server becomes a copy of the one on $from, which all servers use."
+    confirm JOIN "What the database here has now is replaced; it is kept in a volume of its own."
+    compose stop postgres
+    copy_database "$main" "$password" "$(server_name)" "$from"
+    put POSTGRES_HOST "$hosts" .env
+    compose up -d --no-deps postgres api
+    say ""
+    say "Done: the database here follows the one on $from. System > Servers shows it."
+    say "Delete $1 here and on $from."
+}
+
+remove_database() {
+    [ $# -eq 0 ] || { usage; exit 2; }
+    [ "$(printf 'SELECT pg_is_in_recovery();' | sql)" = f ] || die "the database here is a copy. Run this on the server with the main one"
+    confirm REMOVE "The copy can't follow the database here any more."
+    stop_copy
+    say "Done. Leave only this server's address in POSTGRES_HOST, in .env on every server, and run there: docker compose up -d api"
+    say "Stop the copy, or delete its data: it has the whole database."
+}
+
 case "${1:-}" in
     allow|join|remove) "$@" ;;
     takeover) shift; compose exec api ./callsign-api takeover "$@" ;;
+    allow-database) shift; allow_database "$@" ;;
+    join-database) shift; join_database "$@" ;;
+    remove-database) shift; remove_database "$@" ;;
+    # In a container of its own: the API's may be starting again and again.
+    takeover-database) shift; compose run --rm --no-deps api ./callsign-api takeover-database "$@" ;;
     *) usage; [ $# -eq 0 ] || exit 2 ;;
 esac

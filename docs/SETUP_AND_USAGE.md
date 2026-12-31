@@ -80,6 +80,7 @@ Key variables that must be set for production:
 | `PEER_ADDRESS` | No | The other server of a standby pair; `./standby.sh` sets it ([STANDBY.md](guides/STANDBY.md)). `PEER_LISTEN` is where this one answers it (`:8090`) |
 | `SERVER_ADDRESS` | No | Where the other servers reach this one, when several share the load ([SHARED_LOAD.md](guides/SHARED_LOAD.md)). Empty, it works alone. Not together with `PEER_ADDRESS` |
 | `KEEP_COPIES` | No | Whether a server that shares the load keeps copies of another one's tenant files (`true`). They need as much disk space as the files. `COPIES_PATH` is where the lists of them are (`/var/lib/callsign/copies`) |
+| `POSTGRES_HOST` | No | The database's address (`127.0.0.1`). Servers that share the load can have [a copy](guides/SHARED_LOAD.md#a-copy-of-the-database): both addresses, with a comma |
 | `POSTGRES_SSLMODE` | No | `require` for a database on another machine that takes encrypted connections. Default: `disable` |
 
 See `docs/ARCHITECTURE.md` for the full configuration reference.

@@ -3,6 +3,7 @@ package middleware
 import (
 	"callsign/config"
 	"callsign/models"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -123,6 +124,9 @@ func (a *AuthMiddleware) RequireAuth() fiber.Handler {
 		claims, err := a.verify(tokenString)
 		if err != nil {
 			log.Warnf("Token verification failed: %v", err)
+			if errors.Is(err, ErrNotNow) {
+				return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "The database can't be reached. Try again in a moment"})
+			}
 			return c.Status(http.StatusUnauthorized).JSON(fiber.Map{"error": "Invalid or expired token"})
 		}
 		if claims.Setup && !setupRoute(c) {
