@@ -20,6 +20,14 @@ func recordingDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// One connection: the call's steps are stored in the background, and with
+	// more, sqlite refuses other writes meanwhile.
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { pool.Close() })
 	if err := db.AutoMigrate(&models.Tenant{}, &models.TenantProfile{}, &models.ModuleState{}, &models.SettingValue{}, &models.Extension{},
 		&models.CallRecording{}, &models.CallEvent{}); err != nil {
 		t.Fatal(err)
