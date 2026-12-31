@@ -102,10 +102,15 @@ func (h *Handler) allRegistrations(domain string) (map[string][]liveRegistration
 // everyRegistration is every tenant's, with those that ended, and whether
 // FreeSWITCH answered.
 func (h *Handler) everyRegistration() ([]liveRegistration, bool) {
+	return h.registrationsOn("internal")
+}
+
+// registrationsOn is everyRegistration for one SIP profile.
+func (h *Handler) registrationsOn(profile string) ([]liveRegistration, bool) {
 	if !fsConnected(h) {
 		return nil, false
 	}
-	raw, err := fsAPIFunc(h, "sofia xmlstatus profile internal reg")
+	raw, err := fsAPIFunc(h, "sofia xmlstatus profile "+profile+" reg")
 	if err != nil {
 		return nil, false
 	}

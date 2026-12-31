@@ -1470,7 +1470,7 @@ func (h *Handler) GetSofiaStatus(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to get sofia status: " + err.Error()})
 	}
 
-	return c.JSON(fiber.Map{"data": result})
+	return c.JSON(fiber.Map{"data": result, "profiles": h.countProfiles(result)})
 }
 
 // GetSofiaProfileStatus returns the status of a specific Sofia profile

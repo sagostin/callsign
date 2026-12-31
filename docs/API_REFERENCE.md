@@ -361,7 +361,7 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/system/sofia/status` | Overall sofia status |
+| GET | `/api/system/sofia/status` | `data` is what FreeSWITCH says; `profiles` has for each running profile its `registrations`, `trunks` and `calls`. A number that can't be read is left out |
 | GET | `/api/system/sofia/profiles/:name/status` | Profile status |
 | GET | `/api/system/sofia/profiles/:name/registrations` | Profile registrations |
 | GET | `/api/system/sofia/profiles/:name/gateways` | Profile gateways |

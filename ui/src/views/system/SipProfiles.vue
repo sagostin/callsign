@@ -73,15 +73,15 @@
 
       <div class="profile-stats">
         <div class="stat">
-          <span class="stat-value">{{ profile.registrations || 0 }}</span>
+          <span class="stat-value">{{ profile.registrations ?? '–' }}</span>
           <span class="stat-label">Registrations</span>
         </div>
         <div class="stat">
-          <span class="stat-value">{{ profile.gateways || 0 }}</span>
+          <span class="stat-value">{{ profile.trunks ?? '–' }}</span>
           <span class="stat-label">Trunks</span>
         </div>
         <div class="stat">
-          <span class="stat-value">{{ profile.calls || 0 }}</span>
+          <span class="stat-value">{{ profile.calls ?? '–' }}</span>
           <span class="stat-label">Active Calls</span>
         </div>
       </div>
@@ -171,7 +171,7 @@ async function refreshAll() {
       if (of !== server.value) return
       eslConnected.value = true
       problem.value = ''
-      parseSofiaStatus(statusResp.data || '')
+      parseSofiaStatus(statusResp.data || '', statusResp._meta?.profiles || {})
     } catch (error) {
       if (of !== server.value) return
       eslConnected.value = false
@@ -188,7 +188,7 @@ async function refreshAll() {
 //   Name <tab> Type <tab> Data <tab> State
 // Match on the Name and Type columns: a substring match picks up alias rows
 // ("all  alias  internal  ALIASED") and gateway rows ("internal::gw1").
-function parseSofiaStatus(statusText) {
+function parseSofiaStatus(statusText, counts) {
   const rows = new Map()
   for (const line of String(statusText).split('\n')) {
     const cols = line.split('\t').map(c => c.trim())
@@ -198,6 +198,8 @@ function parseSofiaStatus(statusText) {
     const row = rows.get(p.profile_name)
     // not listed = not loaded in FreeSWITCH
     p.liveStatus = row ? (row[3].startsWith('RUNNING') ? 'RUNNING' : row[3].split(' ')[0]) : 'STOPPED'
+    const { registrations, trunks, calls } = counts[p.profile_name] || {} // none unless it's running
+    Object.assign(p, { registrations, trunks, calls })
     // the address FreeSWITCH actually bound, e.g. sip:mod_sofia@10.0.0.5:5060
     const bound = row?.[2].match(/@([^:]+):(\d+)/)
     p.boundIp = bound?.[1] || ''
