@@ -804,6 +804,7 @@ func (h *Handler) checkProfileRefs(tenantID uint, templateID, firmwareID *uint) 
 
 // profileColumns are the profile's columns the request body names.
 func profileColumns(body []byte, in models.DeviceProfile) map[string]interface{} {
+	keys, _ := models.DeviceKeysColumn(in.Keys)
 	return onlyNamed(body, map[string]interface{}{
 		"name":                 in.Name,
 		"description":          in.Description,
@@ -812,6 +813,7 @@ func profileColumns(body []byte, in models.DeviceProfile) map[string]interface{}
 		"model":                in.Model,
 		"template_id":          in.TemplateID,
 		"config_overrides":     in.ConfigOverrides,
+		"keys":                 keys,
 		"timezone":             in.Timezone,
 		"language":             in.Language,
 		"date_format":          in.DateFormat,
@@ -865,8 +867,13 @@ func (h *Handler) CreateDeviceProfile(c *fiber.Ctx) error {
 	if strings.TrimSpace(profile.Name) == "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Give the profile a name"})
 	}
+	keys, err := models.CleanDeviceKeys(profile.Keys)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	profile.Keys = keys
 	cols := profileColumns(c.Body(), profile)
-	err := h.DB.Transaction(func(tx *gorm.DB) error {
+	err = h.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit(clause.Associations).Create(&profile).Error; err != nil {
 			return err
 		}
@@ -919,6 +926,11 @@ func (h *Handler) UpdateDeviceProfile(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 
+	keys, err := models.CleanDeviceKeys(input.Keys)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	input.Keys = keys
 	updates := profileColumns(c.Body(), input)
 	if _, named := updates["name"]; named && strings.TrimSpace(input.Name) == "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Give the profile a name"})

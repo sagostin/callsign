@@ -32,6 +32,36 @@
       says so; the phone keeps its own.
     </p>
 
+    <FormSection title="Keys"
+      description="Busy lamps and speed dials for every phone in this profile. They come after the phone's own lines and keys, in this order. A phone with fewer keys leaves out the last ones.">
+      <div class="form-repeat">
+        <div v-if="!form.keys.length" class="form-repeat-empty">No shared keys.</div>
+        <div v-for="(key, i) in form.keys" :key="i" class="form-repeat-item" role="group" :aria-label="`Shared key ${i + 1}`">
+          <div class="key-head">
+            <strong>Shared key {{ i + 1 }}</strong>
+            <span class="key-tools">
+              <button type="button" :disabled="i === 0" :aria-label="`Move shared key ${i + 1} up`" title="Move up" @click="move(i, -1)"><ArrowUp class="icon-sm" /></button>
+              <button type="button" :disabled="i === form.keys.length - 1" :aria-label="`Move shared key ${i + 1} down`" title="Move down" @click="move(i, 1)"><ArrowDown class="icon-sm" /></button>
+              <button type="button" class="key-remove" :aria-label="`Remove shared key ${i + 1}`" title="Remove" @click="form.keys.splice(i, 1)"><Trash2 class="icon-sm" /></button>
+            </span>
+          </div>
+          <div class="key-fields">
+            <FormField label="What it does" :for="`key-${i}-type`">
+              <select :id="`key-${i}-type`" v-model="key.line_type" class="input-field">
+                <option value="blf">Busy lamp</option>
+                <option value="speed_dial">Speed dial</option>
+              </select>
+            </FormField>
+            <PhoneKeyFields :id="`key-${i}`" :line="key" :name="`key-${i}`" :error="errors[`key-${i}`]" shared />
+            <FormField label="Label" :for="`key-${i}-label`" optional hint="Shown on the phone.">
+              <input :id="`key-${i}-label`" v-model="key.label" type="text" class="input-field">
+            </FormField>
+          </div>
+        </div>
+        <button type="button" class="form-add-btn" @click="form.keys.push({ line_type: 'blf', blf_extension: '', speed_dial: '', label: '' })">+ Add a shared key</button>
+      </div>
+    </FormSection>
+
     <FormSection title="Time and language">
       <FormField label="Time zone" for="dp-tz" :hint="notTaken('timezone')">
         <select id="dp-tz" v-model="form.timezone" class="input-field">
@@ -102,6 +132,9 @@ import FormPage from '@/components/forms/FormPage.vue'
 import FormSection from '@/components/forms/FormSection.vue'
 import FormField from '@/components/forms/FormField.vue'
 import CodecChoice from '@/components/forms/CodecChoice.vue'
+import PhoneKeyFields from '@/components/devices/PhoneKeyFields.vue'
+import { keyProblem } from '@/services/phoneKeys'
+import { ArrowUp, ArrowDown, Trash2 } from 'lucide-vue-next'
 import { useUnsavedChanges, useFormErrors } from '@/composables/useForm'
 import { loadLocale } from '@/services/locale'
 
@@ -136,6 +169,7 @@ const form = ref({
   name: '',
   color: '#6366f1',
   template_id: null,
+  keys: [],
   timezone: '',
   language: '',
   date_format: 'YYYY-MM-DD',
@@ -179,7 +213,13 @@ const notTaken = (key) => {
 const { dirty, markClean } = useUnsavedChanges(form)
 const { errors, count: errorCount, validate } = useFormErrors(() => ({
   name: form.value.name.trim() ? '' : 'Give the profile a name',
+  ...Object.fromEntries(form.value.keys.map((k, i) => [`key-${i}`, keyProblem(k, true)])),
 }))
+
+const move = (i, by) => {
+  const keys = form.value.keys
+  keys.splice(i + by, 0, ...keys.splice(i, 1))
+}
 
 const save = async () => {
   saveError.value = ''
@@ -225,6 +265,15 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.icon-sm { width: 16px; height: 16px; }
+.key-head { display: flex; align-items: center; margin-bottom: 12px; font-size: var(--text-sm); }
+.key-tools { margin-left: auto; display: flex; gap: 4px; }
+.key-tools button { padding: 4px; border: none; background: none; color: var(--text-muted); cursor: pointer; line-height: 0; }
+.key-tools button:hover:not(:disabled) { color: var(--text-primary); }
+.key-tools button:disabled { opacity: 0.35; cursor: default; }
+.key-tools .key-remove:hover { color: var(--status-bad); }
+.key-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-4) var(--spacing-5); }
+@media (max-width: 640px) { .key-fields { grid-template-columns: minmax(0, 1fr); } }
 .colors { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
 .color { position: relative; width: 28px; height: 28px; border-radius: var(--radius-sm); cursor: pointer; }
 .color input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }

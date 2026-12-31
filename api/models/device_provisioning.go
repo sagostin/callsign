@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"html"
 	"math"
 	"reflect"
 	"sort"
@@ -282,24 +283,23 @@ func BuildProvisioningVariables(device *Device, tmpl *DeviceTemplate, tenant *Te
 		expires = int(math.Round(float64(expires) / 60))
 	}
 
-	for _, line := range device.Lines {
-		if !line.Enabled {
-			continue
-		}
+	// The template decides how things are named, whoever made the phone.
+	maker := manufacturer
+	if tmpl != nil && tmpl.Manufacturer != "" {
+		maker = tmpl.Manufacturer
+	}
+	// A name such as "Tom & Jerry" must not break a phone's XML file.
+	text := func(s string) string { return s }
+	if tmpl != nil && tmpl.ConfigType == "xml" {
+		text = html.EscapeString
+	}
+	keysOf := map[string]int{}
+	for _, line := range linesWithProfileKeys(device) {
 		switch line.LineType {
 		case "blf", "speed_dial":
-			key := KeyVariables{
-				ID:       line.LineNumber,
-				Category: "line",
-				Type:     "blf",
-				Line:     "1",
-				Value:    line.BLFExtension,
-				Label:    line.Label,
-			}
-			if line.LineType == "speed_dial" {
-				key.Type = "speed dial"
-				key.Value = line.SpeedDial
-			}
+			keysOf[line.LineType]++
+			key := phoneKey(maker, tenant.Domain, line, keysOf[line.LineType])
+			key.Label, key.Value = text(key.Label), text(key.Value)
 			vars.Keys["line"] = append(vars.Keys["line"], key)
 			continue
 		}
@@ -323,8 +323,8 @@ func BuildProvisioningVariables(device *Device, tmpl *DeviceTemplate, tenant *Te
 		vars.Lines[line.LineNumber] = LineVariables{
 			LineNumber:      line.LineNumber,
 			Extension:       userID,
-			DisplayName:     displayName,
-			Label:           label,
+			DisplayName:     text(displayName),
+			Label:           text(label),
 			UserID:          userID,
 			AuthUser:        authUser,
 			Password:        password,
@@ -348,11 +348,8 @@ func BuildProvisioningVariables(device *Device, tmpl *DeviceTemplate, tenant *Te
 			vars.Settings["ntp_server_primary"] = p.NTPServer
 			vars.Settings["snom_ntp_server"] = p.NTPServer
 		}
-		// The template decides how settings are named, whoever made the phone.
-		if tmpl != nil && tmpl.Manufacturer != "" {
-			addProfileSettings(vars.Settings, p, tmpl.Manufacturer, tmpl.ConfigTemplate, now)
-		} else if tmpl != nil {
-			addProfileSettings(vars.Settings, p, manufacturer, tmpl.ConfigTemplate, now)
+		if tmpl != nil {
+			addProfileSettings(vars.Settings, p, maker, tmpl.ConfigTemplate, now)
 		}
 		if p.ConfigOverrides != "" {
 			var overrides map[string]interface{}

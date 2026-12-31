@@ -70,6 +70,7 @@ Afterwards, open some of them under **Call History**. The numbers, times and **C
 - [ ] The name, time zone and date on its screen are right.
 - [ ] Calls between two desk phones sound clear both ways.
 - [ ] A blind transfer and an attended transfer of an outside caller both work with the phone's own keys.
+- [ ] On **Device Profiles**, give the phones' profile four keys: a busy lamp for 102, parking slot 1, do not disturb with the extension left empty, and a speed dial to your mobile. Restart the phones. Each key shows its label, its lamp follows, and pressing it works.
 - [ ] A lamp key for a colleague lights when they're on a call, and goes out after.
 - [ ] The message lamp lights for a new voicemail, and goes out once it's heard.
 - [ ] Unplug the phone for 10 minutes, then plug it in. It comes back by itself and rings.

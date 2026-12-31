@@ -84,26 +84,24 @@
                 <option v-for="e in extensions" :key="e.id" :value="e.id">{{ e.extension }}{{ e.name ? ` (${e.name})` : '' }}</option>
               </select>
             </FormField>
-            <template v-else-if="line.line_type === 'blf'">
-              <FormField label="Lamp shows" :for="`line-${i}-lamp`">
-                <select :id="`line-${i}-lamp`" :value="blfKind(line)" class="input-field" @change="setBlf(line, $event.target.value, '')">
-                  <option v-for="k in BLF_KINDS" :key="k.value" :value="k.value">{{ k.label }}</option>
-                </select>
-              </FormField>
-              <FormField :label="blfKindInfo(line).target" :for="`line-${i}-watch`" :name="`line-${i}`" :error="errors[`line-${i}`]" :hint="blfKindInfo(line).hint">
-                <input :id="`line-${i}-watch`" :value="blfTarget(line)" type="text" class="input-field" :placeholder="blfKindInfo(line).placeholder"
-                  @input="setBlf(line, blfKind(line), $event.target.value)">
-              </FormField>
-            </template>
-            <FormField v-else label="Number to dial" :for="`line-${i}-dial`" :name="`line-${i}`" :error="errors[`line-${i}`]">
-              <input :id="`line-${i}-dial`" v-model.trim="line.speed_dial" type="text" class="input-field" placeholder="102">
-            </FormField>
+            <PhoneKeyFields v-else :id="`line-${i}`" :line="line" :name="`line-${i}`" :error="errors[`line-${i}`]" />
             <FormField label="Label" :for="`line-${i}-label`" optional :hint="isLine(line) ? 'Shown on the phone. Leave empty for the extension\'s own name.' : 'Shown on the phone.'">
               <input :id="`line-${i}-label`" v-model="line.label" type="text" class="input-field">
             </FormField>
           </div>
         </div>
         <button type="button" class="form-add-btn" @click="addLine">+ Add a line or key</button>
+      </div>
+
+      <div v-if="profileKeys.length" class="shared-keys">
+        <h4>From the profile</h4>
+        <ul>
+          <li v-for="k in profileKeys" :key="k.number">
+            <span class="shared-number">Key {{ k.number }}</span>
+            <span>{{ describeKey(k) }}<template v-if="k.label"> ({{ k.label }})</template></span>
+          </li>
+        </ul>
+        <p class="note">These come after the phone's own. <router-link :to="`/admin/device-profiles/${form.profile_id}`">Change them on the profile</router-link>.</p>
       </div>
     </FormSection>
 
@@ -162,6 +160,8 @@ import FormPage from '@/components/forms/FormPage.vue'
 import FormSection from '@/components/forms/FormSection.vue'
 import FormField from '@/components/forms/FormField.vue'
 import CodecChoice from '@/components/forms/CodecChoice.vue'
+import PhoneKeyFields from '@/components/devices/PhoneKeyFields.vue'
+import { isLine, keyProblem, describeKey, keysFromProfile } from '@/services/phoneKeys'
 import { useUnsavedChanges, useFormErrors, useRefusals } from '@/composables/useForm'
 
 const toast = inject('toast')
@@ -221,41 +221,15 @@ const modelHint = computed(() => {
 const cleanMac = (mac) => mac.replace(/[:\-.\s]/g, '').toLowerCase()
 const showMac = (mac) => cleanMac(mac || '').toUpperCase().replace(/(..)(?=.)/g, '$1:')
 
-const isLine = (l) => l.line_type !== 'blf' && l.line_type !== 'speed_dial'
-
-// BLF keys watch an extension (the phone's own call presence) or a PBX
-// feature lamp, stored as "<kind>+<target>" the way FusionPBX writes them.
-const BLF_KINDS = [
-  { value: 'ext', label: 'An extension (busy or ringing)', target: 'Extension', placeholder: '102', hint: 'Lit while the extension is on a call or ringing.' },
-  { value: 'park', label: 'A parking slot', target: 'Slot number', placeholder: '1', hint: 'Lit while a call is parked there; press to pick it up.' },
-  { value: 'dnd', label: 'Do not disturb', target: 'Extension', placeholder: '102', hint: "Lit while the extension's do not disturb is on." },
-  { value: 'forward', label: 'Forward all calls', target: 'Extension', placeholder: '102', hint: 'Lit while the extension forwards all its calls.' },
-  { value: 'flow', label: 'A call flow (day or night)', target: 'Call flow code or number', placeholder: '*30', hint: 'Lit while the call flow is in any mode but its first.' },
-]
-const blfKind = (line) => {
-  const v = line.blf_extension || ''
-  const i = v.indexOf('+')
-  return i > 0 ? v.slice(0, i) : 'ext'
-}
-const blfKindInfo = (line) => BLF_KINDS.find((k) => k.value === blfKind(line)) || BLF_KINDS[0]
-const blfTarget = (line) => {
-  const v = line.blf_extension || ''
-  const kind = blfKind(line)
-  if (kind === 'ext') return v
-  const t = v.slice(kind.length + 1)
-  if (kind === 'park') return t.startsWith('*57') && t.length > 3 ? String(Number(t.slice(3))) : ''
-  return t
-}
-const setBlf = (line, kind, target) => {
-  target = (target || '').trim()
-  if (kind === 'ext') { line.blf_extension = target; return }
-  if (kind === 'park') {
-    const n = target.replace(/\D/g, '')
-    line.blf_extension = 'park+' + (n ? '*57' + n.padStart(2, '0') : '')
-    return
-  }
-  line.blf_extension = kind + '+' + target
-}
+// What the profile adds after this phone's own keys.
+const profileKeys = computed(() => {
+  const f = form.value
+  const p = profiles.value.find((x) => x.id === f.profile_id)
+  const lines = f.lines.filter((l) => !isLine(l) || l.extension_id)
+  const first = lines.find((l) => isLine(l) && l.enabled !== false)
+  const own = extensions.value.find((e) => e.id === first?.extension_id)?.extension
+  return p && !generic.value ? keysFromProfile(lines, p.keys, own) : []
+})
 
 const addLine = () => form.value.lines.push(newLine())
 
@@ -270,8 +244,7 @@ const { errors, count: errorCount, validate } = useFormErrors(() => {
     model: f.model ? '' : 'Choose a model',
   }
   f.lines.forEach((l, i) => {
-    if (l.line_type === 'blf') out[`line-${i}`] = blfTarget(l) ? '' : 'Say what the lamp watches, or remove this key'
-    else if (l.line_type === 'speed_dial') out[`line-${i}`] = l.speed_dial ? '' : 'Enter a number, or remove this key'
+    if (!isLine(l)) out[`line-${i}`] = keyProblem(l)
     // One line with no extension is a spare device.
     else out[`line-${i}`] = l.extension_id || f.lines.length === 1 ? '' : 'Choose an extension, or remove this key'
   })
@@ -416,6 +389,11 @@ onMounted(async () => {
 .line-remove { margin-left: auto; padding: 4px; border: none; background: none; color: var(--text-muted); cursor: pointer; line-height: 0; }
 .line-remove:hover { color: var(--status-bad); }
 .hot-desk { font-size: var(--text-xs); font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--primary-light); color: var(--primary-color); }
+.shared-keys { grid-column: 1 / -1; font-size: var(--text-sm); }
+.shared-keys h4 { margin: 0 0 8px; font-size: var(--text-sm); font-weight: 600; }
+.shared-keys ul { list-style: none; margin: 0 0 8px; padding: 0; }
+.shared-keys li { display: flex; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border-color); overflow-wrap: anywhere; }
+.shared-number { flex: 0 0 56px; color: var(--text-muted); }
 .line-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-4) var(--spacing-5); }
 .copy-row { display: flex; gap: 8px; align-items: center; }
 .address {

@@ -38,6 +38,10 @@
           <span class="setting-label">Call waiting</span>
           <span class="setting-value">{{ profile.callWaiting ? 'On' : 'Off' }}</span>
         </div>
+        <div class="setting-row">
+          <span class="setting-label">Shared keys</span>
+          <span class="setting-value">{{ profile.keys || 'None' }}</span>
+        </div>
         <div class="setting-row" v-if="profile.templateName">
           <span class="setting-label">Template</span>
           <span class="setting-value template-tag">{{ profile.templateName }}</span>
@@ -74,6 +78,7 @@ async function fetchProfiles() {
       language: p.language,
       callWaiting: p.call_waiting_enabled !== false,
       templateName: p.template?.name,
+      keys: (p.keys || []).length,
       deviceCount: p.device_count || 0
     }))
   } catch (error) {

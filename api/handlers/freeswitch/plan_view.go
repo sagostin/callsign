@@ -493,6 +493,8 @@ func (v *planView) step(kind string, id uint, e *planwalk.Extension) planStep {
 			if v.h.DB.Select("name").First(&g, s.ID).Error == nil {
 				s.Name = g.Name
 			}
+		} else if e.Name == "lamp_keys" {
+			s.Name, s.Match, s.Does = "Phone keys with a lamp", "What a key for parking, do not disturb, forwarding or a call flow dials", "Uses the feature"
 		} else {
 			named(set["feature_code_uuid"], "Feature code")
 		}

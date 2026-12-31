@@ -114,10 +114,12 @@ refer to it as `$` so the same expressions work inside `range` blocks.
 profile's NTP server (`ntp_server_primary`), its other settings (below)
 and its `config_overrides` JSON (any key, e.g. `{"yealink_time_format": "1"}`) are applied on top.
 
-Keys come from device lines whose type is `blf` (type "blf", value = BLF
-extension) or `speed_dial` (type "speed dial", value = number), category
-"line", id = line number. Such lines are no longer emitted as SIP
-accounts.
+Keys come from device lines whose type is `blf` or `speed_dial`, then from
+the device profile's shared keys, category "line", id = line number (on
+Poly, the count of that kind). The type and value are already in the maker's
+own form, such as `16` for a Yealink busy lamp (`models/device_keys.go`);
+makers it doesn't know get "blf" and "speed dial". Such lines are no longer
+emitted as SIP accounts.
 
 Smarty constructs become helper functions (`models.ProvisioningFuncs`):
 
