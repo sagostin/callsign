@@ -633,6 +633,8 @@ Physical phones, softphones, and generic devices. Managed at **Admin → Devices
 
 A profile groups phones (**Devices → Device Profiles**). It gives them a provisioning template, unless a phone has one of its own. It also sets their time zone, language, date and time, call waiting, ringer volume, codecs, silence detection, echo cancellation, encryption and T.38. A phone picks up a change the next time it fetches its settings, usually at a restart.
 
+**Shared keys.** Under **Keys**, add the busy lamps and speed dials every phone in the profile should have. They come after the phone's own lines and keys, in the order shown, so nothing already on a phone moves; one the phone has itself isn't added twice. The device's page lists what it gets from its profile. A key can watch an extension, a parking slot, a call flow, do not disturb or call forwarding. For the last two, leave the extension empty for each phone's own. Pressing one uses it: call the extension, park or pick up, switch the call flow, or turn your own do not disturb or forwarding on and off.
+
 Phones differ in what they can be told, so the page says under each setting which phones aren't given it:
 
 | | Time zone | Language | Date | Time | Call waiting | Ringer volume | Codecs | Silence detection | Echo cancellation | Encryption |

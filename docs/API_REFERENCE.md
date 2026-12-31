@@ -82,7 +82,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 
 | Method | Path | Description |
 |---|---|---|
-| CRUD | `/api/device-profiles[/:id]` | Tenant-level device profiles |
+| CRUD | `/api/device-profiles[/:id]` | Tenant-level device profiles. `keys` is the ordered list every phone in the profile gets after its own: `{"line_type": "blf", "blf_extension": "102", "label": "Sam"}` or `{"line_type": "speed_dial", "speed_dial": "5551234"}`. `blf_extension` may also be `park+*5701`, `flow+*30`, `dnd+102` or `forward+102`; `dnd+` and `forward+` alone mean the phone's own extension. Sending `keys` replaces the list |
 | GET/POST | `/api/device-templates` | Tenant-level device templates |
 
 ### Signed In

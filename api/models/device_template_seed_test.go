@@ -209,7 +209,7 @@ func TestBuildProvisioningVariables(t *testing.T) {
 	if _, ok := vars.Lines[3]; ok {
 		t.Errorf("disabled line rendered")
 	}
-	if k := vars.Key("line", 2); k.Type != "blf" || k.Value != "1005" {
+	if k := vars.Key("line", 2); k.Type != "11" || k.Value != "1005" {
 		t.Errorf("BLF key = %+v", k)
 	}
 	if vars.Settings["ntp_server_primary"] != "ntp.example.test" || vars.Settings["grandstream_lcd_backlight"] != "3" || vars.Settings["n"] != "5" {

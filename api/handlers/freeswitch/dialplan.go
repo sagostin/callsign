@@ -787,6 +787,13 @@ func (h *FSHandler) buildFeatureCodeDialplans(req *XMLCurlRequest) string {
 		b.WriteString("        </condition>\n      </extension>\n")
 	}
 
+	// A phone key with a feature's lamp dials the lamp's name.
+	fmt.Fprintf(&b, `      <extension name="lamp_keys" continue="false">
+        <condition field="destination_number" expression="%s">
+`, xmlEscape(models.LampKeyExpression))
+	b.WriteString(route.SocketActions(route.FeatureCodes, "          "))
+	b.WriteString("        </condition>\n      </extension>\n")
+
 	// Add comment for clarity
 	b.WriteString(`      <!-- Feature Codes -->`)
 	b.WriteString("\n")

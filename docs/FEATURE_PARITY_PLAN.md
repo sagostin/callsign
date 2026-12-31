@@ -231,7 +231,7 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 |---|---|---|---|
 | Devices + provisioning templates | Devices, DeviceProfiles, DeviceTemplates | 🟡 | Templates can be edited, and phones have a Lines & Keys editor. Every tenant gets a provisioning secret when created, and older tenants were given one (2026-12-24) Tenant and device profiles set phone options. Still open: keys can't be set for a whole profile, only phone by phone, and settings haven't been tried on real phones (rechecked 2026-12-30) |
 | Device lines (one device, many extensions; one extension, many devices) | Device lines + extension endpoints | ✅ | Built (2.5): lines ring, shared phones, spare devices, Devices & apps tab |
-| Device line keys / BLF keys | Lines & Keys editor | ✅ | BLF keys watch an extension, a park slot, DND, forward or a call flow, and the lamps follow (step 8). Per-profile keys are still missing |
+| Device line keys / BLF keys | Lines & Keys editor | ✅ | BLF keys watch an extension, a park slot, DND, forward or a call flow, and the lamps follow (step 8). Device profiles add keys to all their phones, and every maker gets its own key codes (2026-12-30). Not yet tried on real phones |
 | Softphone / apps per extension | `softphone` module + extension switch | ✅ | Built (2.5): apps ring with the extension, can be turned off per extension or tenant |
 | Contacts / phonebook | Contacts | ✅ | Lookup by phone number works (2026-12-24) |
 | WebRTC softphone | Softphone | ✅ | Records a call in progress, and its keypad works during a call (2026-12-26; before, the button did nothing and the switch ignored the keys). Attended transfers place a second call, then join the two (2026-12-25). It rings aloud and on every portal page, carries on a call when the page changes, reconnects by itself, and runs in one window at a time (2026-12-30; before, only the open dialer page rang, and in silence) Ringing while the app is closed is in the mobile row below |
@@ -857,7 +857,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    > - **Not covered:**
    >   - Ringing only some devices was not tested live, and neither were find-me rules.
    >   - Rules aren't applied to calls reaching an extension through a ring group or queue.
-   >   - Per-profile BLF keys.
+   >   - ✔ Per-profile BLF keys: on device profiles since 2026-12-30.
    >   - The `presence` condition.
    >   - Modals on ~35 pages open behind the sidebar in windows narrower than about 1140 px (z-index 100 against the sidebar's 1020). This predates the change.
    >
@@ -987,7 +987,10 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
    >   - ✔ Fixed the same day: the extension page's Phone Numbers tab read fields the numbers API doesn't have (`number`, `extension_id`), so it showed nothing assigned and its Assign did nothing. It now lists the numbers whose destination is this extension, links each to its routing, and sends a number here after showing where its calls go now.
    >
    > **Left open in this step:**
-   > - Per-profile keys.
+   > - ~~Per-profile keys~~ **Done (2026-12-30).** A device profile has busy lamps and speed dials for all its phones, numbered after each phone's own lines and keys (`models/device_keys.go`). A do not disturb or forward key can mean the phone's own extension. Found on the way, and fixed for keys set on a single phone too:
+   >   - Phones were sent the key types as words (`blf`, `speed dial`), which their makers don't use. Each maker now gets its own codes. The formats come from the makers' guides and open-source templates, and need a try on real phones, Poly speed dials above all.
+   >   - Pressing a key for a parking slot, do not disturb, forward or call flow did nothing: the phone dials the lamp's name, such as `park+*5701`, which no route answered. It now runs the feature. Checked with live calls.
+   >   - A name with `&` or `<` made a phone's XML settings file invalid.
    > - ~~Directory~~, ~~email templates~~ (both done 2026-12-22), fax receive, backups.
    > - ~~Restarting a SIP profile from FreeSWITCH (`sofia profile internal restart`) left it stopped on the test stack, because the port was still held. This needs a look before the UI's profile-restart button is trusted.~~ **Fixed (2026-12-25).** FreeSWITCH lists a started profile only once it has bound its ports, tries 3 times 5 seconds apart, then gives up silently, and answers "started successfully" regardless. The restart button and profile saves now stop the profile, wait until it has gone, start it, wait up to 15 seconds for it to appear and start it again if it doesn't (3 starts at most). The restart button reports the outcome. Checked live by holding the profile's port from another process for 9 and 20 seconds, with a double click, and straight after another restart.
 9. **Integrations, messaging and speech** — designs: `INTEGRATIONS_DESIGN.md` §10, `MESSAGING_CONNECTORS_DESIGN.md` §6, `SPEECH_PROVIDERS_DESIGN.md` §9. ✔ The two security fixes are done (2026-12-21; details in `INTEGRATIONS_DESIGN.md` §10 step 1). What they were:

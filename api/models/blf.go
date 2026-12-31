@@ -45,3 +45,19 @@ func CallFlowLampTargets(f *CallFlow) []string {
 	}
 	return out
 }
+
+// SplitLamp splits a feature lamp's key value ("park+*5701", or with the
+// domain after it) into its kind and target.
+func SplitLamp(value string) (kind, target string, ok bool) {
+	value, _, _ = strings.Cut(value, "@")
+	kind, target, ok = strings.Cut(value, "+")
+	switch kind {
+	case LampDND, LampForward, LampFlow, LampPark:
+		return kind, target, ok
+	}
+	return "", "", false
+}
+
+// LampKeyExpression matches what a phone dials when a feature lamp's key is
+// pressed: the lamp's own name.
+const LampKeyExpression = `^(?:dnd|forward|flow|park)\+.+$`

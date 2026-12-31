@@ -31,7 +31,6 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 
 From the recheck of the matrix on 2026-12-30:
 
-- **Phones:** keys for a whole device profile.
 - **Audio:** a phrase editor, and menus that speak with the chosen speech provider.
 - **Ringing while the app is closed**, and multi-server.
 

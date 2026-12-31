@@ -317,9 +317,19 @@
      "find": "(([ \\t]*)call\\.callWaiting\\.ring=\"beep\")",
      "replace": "\\1\\n\\2{if isset($polycom_24_hour)}lcl.datetime.time.24HourClock=\"{$polycom_24_hour}\"{/if}\\n\\2{if isset($polycom_date_format)}lcl.datetime.date.format=\"{$polycom_date_format}\"{/if}\\n\\2{if isset($polycom_vad)}voice.vadEnable=\"{$polycom_vad}\"{/if}\\n\\2{if isset($polycom_profile_codecs)}voice.codecPref.G711_Mu=\"{$polycom_codec_g711mu}\"{/if}\\n\\2{if isset($polycom_profile_codecs)}voice.codecPref.G711_A=\"{$polycom_codec_g711a}\"{/if}\\n\\2{if isset($polycom_profile_codecs)}voice.codecPref.G722=\"{$polycom_codec_g722}\"{/if}\\n\\2{if isset($polycom_profile_codecs)}voice.codecPref.G729_AB=\"{$polycom_codec_g729ab}\"{/if}\\n\\2{if isset($polycom_profile_codecs)}voice.codecPref.Opus=\"{$polycom_codec_opus}\"{/if}",
      "why": "device profile: clock and date format, silence detection, codecs"
+    },
+    {
+     "find": "feature\\.enhancedFeatureKeys\\.enabled=\"1\"",
+     "replace": "feature.enhancedFeatureKeys.enabled=\"1\" feature.EFKLineKey.enabled=\"1\"",
+     "why": "phone keys: speed dials as line keys"
+    },
+    {
+     "find": "\\{if \\$row\\.device_key_type == \"URL\"\\}",
+     "replace": "{if $row.device_key_type == \"speed dial\"}\n\t\t\t\t\t\tefk.efklist.{$row.device_key_id}.mname=\"speed{$row.device_key_id}\"\n\t\t\t\t\t\tefk.efklist.{$row.device_key_id}.status=\"1\"\n\t\t\t\t\t\tefk.efklist.{$row.device_key_id}.action.string=\"{$row.device_key_value}$Tinvite$\"\n\t\t\t\t\t\tefk.efklist.{$row.device_key_id}.lineLabel=\"{$row.device_key_label}\"\n\t\t\t\t\t{elseif $row.device_key_type == \"URL\"}",
+     "why": "phone keys: speed dials as line keys"
     }
    ],
-   "version": 2
+   "version": 3
   },
   {
    "key": "fusionpbx/polycom/ccx500",
@@ -364,9 +374,19 @@
      "find": "(([ \\t]*)call\\.callWaiting\\.ring=\"beep\")",
      "replace": "\\1\\n\\2{if isset($polycom_24_hour)}lcl.datetime.time.24HourClock=\"{$polycom_24_hour}\"{/if}\\n\\2{if isset($polycom_date_format)}lcl.datetime.date.format=\"{$polycom_date_format}\"{/if}\\n\\2{if isset($polycom_vad)}voice.vadEnable=\"{$polycom_vad}\"{/if}",
      "why": "device profile: clock and date format, silence detection, codecs"
+    },
+    {
+     "find": "feature\\.enhancedFeatureKeys\\.enabled=\"1\"",
+     "replace": "feature.enhancedFeatureKeys.enabled=\"1\" feature.EFKLineKey.enabled=\"1\"",
+     "why": "phone keys: speed dials as line keys"
+    },
+    {
+     "find": "\\{if \\$row\\.device_key_type == \"URL\"\\}",
+     "replace": "{if $row.device_key_type == \"speed dial\"}\n\t\t\t\t\t\tefk.efklist.{$row.device_key_id}.mname=\"speed{$row.device_key_id}\"\n\t\t\t\t\t\tefk.efklist.{$row.device_key_id}.status=\"1\"\n\t\t\t\t\t\tefk.efklist.{$row.device_key_id}.action.string=\"{$row.device_key_value}$Tinvite$\"\n\t\t\t\t\t\tefk.efklist.{$row.device_key_id}.lineLabel=\"{$row.device_key_label}\"\n\t\t\t\t\t{elseif $row.device_key_type == \"URL\"}",
+     "why": "phone keys: speed dials as line keys"
     }
    ],
-   "version": 2
+   "version": 3
   },
   {
    "key": "fusionpbx/grandstream/gxp21xx",
@@ -1166,9 +1186,14 @@
      "find": "([ \\t]*)<user_srtp idx=\"([^\"]*)\" perm=\"([^\"]*)\">off</user_srtp>",
      "replace": "\\1<user_srtp idx=\"\\2\" perm=\"\\3\">{if isset($snom_srtp)}{$snom_srtp}{else}off{/if}</user_srtp>\\n\\1{if isset($snom_srtp)}<user_savp idx=\"\\2\" perm=\"\\3\">optional</user_savp>{/if}",
      "why": "device profile: encryption"
+    },
+    {
+     "find": "idx=\"\\{\\$row\\.device_key_id-1\\+count\\(\\$lines\\)\\}\"",
+     "replace": "idx=\"{$row.device_key_id-1}\"",
+     "why": "phone keys: CallSign numbers a phone's lines and keys together"
     }
    ],
-   "version": 2
+   "version": 3
   },
   {
    "key": "fusionpbx/snom/7xx",

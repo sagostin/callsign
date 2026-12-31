@@ -93,7 +93,7 @@
   <!-- Function Keys. View Key Types here: https://service.snom.com/display/wiki/Function+Key+Types -->
   <functionKeys e="2"> {{$maxKeys := sub 77 (len $.LineList)}}
 {{range $i2, $row := $.LineList -}}      <fkey idx="{{sub $row.LineNumber 1}}" context="{{$row.LineNumber}}" label="" perm="RW">line</fkey>
-{{if eqs $i2 11}}{{break}}{{end -}}{{end -}}{{range $i3, $row := (index $.Keys "line") -}}      <fkey idx="{{add (sub $row.ID 1) (len $.LineList)}}" context="{{if eqs $row.Line ""}}active{{else}}{{$row.Line}}{{end}}" label="{{$row.Label}}" perm="RW">{{$row.Type}} {{$row.Value}}</fkey>
+{{if eqs $i2 11}}{{break}}{{end -}}{{end -}}{{range $i3, $row := (index $.Keys "line") -}}      <fkey idx="{{sub $row.ID 1}}" context="{{if eqs $row.Line ""}}active{{else}}{{$row.Line}}{{end}}" label="{{$row.Label}}" perm="RW">{{$row.Type}} {{$row.Value}}</fkey>
 {{if eqs $i3 $maxKeys}}{{break}}{{end -}}{{end -}}  </functionKeys>
 
   <tbook e="2" complete="true">

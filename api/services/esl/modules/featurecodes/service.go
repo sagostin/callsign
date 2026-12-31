@@ -154,13 +154,28 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	}
 
 	// Look up feature code (supports regex matching)
+	var key *lampKey
+	if _, _, isKey := models.SplitLamp(destNumber); isKey && !inCall {
+		if key = pressedLampKey(s.db, tenantID, destNumber, authExt); key == nil {
+			logger.Info("Lamp key pressed: nothing to do for this caller")
+			refuse(promptCannotComplete)
+			return
+		}
+		if key.Dial != "" {
+			conn.HandOff("transfer", fmt.Sprintf("%s XML %s", key.Dial, domain))
+			return
+		}
+	}
+
 	speedPrefix, speedDial := "", (*models.SpeedDialEntry)(nil)
-	if !inCall {
+	if !inCall && key == nil {
 		speedPrefix, speedDial = models.SpeedDialFor(s.db, tenantID, destNumber)
 	}
 	var fc *models.FeatureCode
 	var err error
-	if speedDial != nil {
+	if key != nil {
+		fc = key.Code
+	} else if speedDial != nil {
 		fc = speedDialCode(s.db, tenantID, speedPrefix)
 	} else if inCall {
 		// The leg still has the number of its call, not the code.
@@ -177,6 +192,9 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 
 	// Codes saved before typed functions are read as their typed form.
 	fnKey, params := fc.TypedFunction()
+	if key != nil {
+		fnKey, params = key.Function, key.Params
+	}
 	if speedDial != nil {
 		fnKey, params = models.FnSpeedDial, models.FeatureParams{"target": "slot"}
 	}

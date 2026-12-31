@@ -1389,7 +1389,7 @@
    "family": "VVX4xx",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 2,
+   "version": 3,
    "upstream_paths": [
     "upstream/polycom/vvx450/{$mac}.cfg"
    ],
@@ -1397,7 +1397,7 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "56889f1838d9f3d6f325df84e265b0151ed7a5aeec816ee59095f5a7a8427df9",
-   "converted_sha256": "f4cf9f7c64a2eadf42bfa91b295d7c06537eadfc195ed32a2a476d9e0da397e6",
+   "converted_sha256": "1fe74ed9972bf5625daab5c9b916baa172c6920a2b676a355f63c0594feab287",
    "settings_used": [
     "admin_password",
     "daylight_savings_enabled",
@@ -1508,7 +1508,8 @@
    "fixups": [
     "device profile: summer time rules of other countries",
     "device profile: echo cancellation",
-    "device profile: clock and date format, silence detection, codecs"
+    "device profile: clock and date format, silence detection, codecs",
+    "phone keys: speed dials as line keys"
    ]
   },
   {
@@ -1520,7 +1521,7 @@
    "family": "CCX",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 2,
+   "version": 3,
    "upstream_paths": [
     "upstream/polycom/ccx500/{$mac}.cfg"
    ],
@@ -1528,7 +1529,7 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "a577cebf389ded49cf7298160e99e537c75808644ac14712a8b16f9beede49a0",
-   "converted_sha256": "f8bf4e2d3514080c3a3e9956e47f7d6ace62cb86d84fe69ed4965fc4293ed34c",
+   "converted_sha256": "427f95d71da12d93dea21b2c21b2aca507f49ef2b1ff649de1e73e34415908a4",
    "settings_used": [
     "admin_password",
     "daylight_savings_enabled",
@@ -1648,7 +1649,8 @@
    "fixups": [
     "device profile: summer time rules of other countries",
     "device profile: echo cancellation",
-    "device profile: clock and date format, silence detection, codecs"
+    "device profile: clock and date format, silence detection, codecs",
+    "phone keys: speed dials as line keys"
    ]
   },
   {
@@ -2038,7 +2040,7 @@
    "family": "D7xx",
    "config_type": "xml",
    "mac_pattern": "",
-   "version": 2,
+   "version": 3,
    "upstream_paths": [
     "upstream/snom/D785/{$mac}.xml"
    ],
@@ -2046,7 +2048,7 @@
    "header": "",
    "separator_comment": "",
    "raw_sha256": "e5203bc6e92f642bad9b9c9d266ba8655528bfe00b1ef75b1cce9d9e7736c671",
-   "converted_sha256": "54ab4acb2ebb6f17ff8685221b6735deb59e7df5db3f530d942ba99e4fbf292c",
+   "converted_sha256": "6287c80f84983bf5b17c004c6a43e688138343bda326a99b7c558716c9866962",
    "settings_used": [
     "admin_name",
     "admin_password",
@@ -2096,7 +2098,8 @@
    ],
    "fixups": [
     "device profile: clock and date format, call waiting, ringer volume",
-    "device profile: encryption"
+    "device profile: encryption",
+    "phone keys: CallSign numbers a phone's lines and keys together"
    ]
   },
   {

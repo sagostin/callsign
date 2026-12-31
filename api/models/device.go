@@ -380,6 +380,9 @@ type DeviceProfile struct {
 	// These settings override the template defaults
 	ConfigOverrides string `json:"config_overrides" gorm:"type:text"` // JSON key-value pairs
 
+	// Keys every phone in the profile gets, after its own lines and keys.
+	Keys []DeviceKey `json:"keys" gorm:"serializer:json;type:text"`
+
 	// Common settings
 	Timezone      string `json:"timezone"`
 	Language      string `json:"language" gorm:"default:'en'"`
