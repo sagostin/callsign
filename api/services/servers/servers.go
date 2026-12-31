@@ -62,6 +62,9 @@ type Member struct {
 
 	// Databases are the addresses this server knows databases at.
 	Databases string
+	// Tell emails the system admins, for a standby; nil when it shouldn't.
+	Tell       func(subject, body string) error
+	alertAfter time.Duration
 }
 
 // Name is what this server is called: SERVER_NAME, or the machine's name.
@@ -79,7 +82,7 @@ func Name(set string) string {
 func New(db *gorm.DB, name string) *Member {
 	// Asked every few seconds: only its errors are worth a line.
 	quiet := db.Session(&gorm.Session{NewDB: true, Logger: logger.Default.LogMode(logger.Error)})
-	return &Member{db: quiet, name: name, run: uuid.NewString(), stop: make(chan struct{}), done: make(chan struct{}), now: databaseTime}
+	return &Member{db: quiet, name: name, run: uuid.NewString(), stop: make(chan struct{}), done: make(chan struct{}), now: databaseTime, alertAfter: AlertAfter}
 }
 
 // Pair links this server with the other of a standby pair, at address, and
@@ -263,6 +266,14 @@ func (m *Member) Wait(ctx context.Context, addr string) error {
 			started = true
 			copies.Go(func() { m.copyFiles(copying) })
 			copies.Go(func() { m.greet(copying) })
+			if m.Tell != nil {
+				copies.Go(func() {
+					m.watchWorking(copying, 30*time.Second, func(ctx context.Context) (string, bool) {
+						s, err := m.link.Ask(ctx)
+						return s.Name, err == nil && s.Working
+					})
+				})
+			}
 		}
 		if err == nil && why == "" {
 			m.tell(func(s *peer.Status) {

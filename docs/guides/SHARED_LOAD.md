@@ -53,6 +53,10 @@ Servers send each other calls at the address FreeSWITCH's external SIP profile i
 - **Carriers** can send a number's calls to any server. One that gets a call for another's tenant passes it on, and stays in the call. So send them to the tenant's own server where you can: then the call doesn't depend on a second one.
 - If the tenant's server can't be reached, the answer is "503 Service Unavailable", at which most carriers try the next address you gave them.
 
+## Being told
+
+System admins with an email address get an email when something is wrong for more than 5 minutes, and another when it has been over for 5: a server is down, can't send calls to another, or can't copy its tenants' files, or the copy of the database doesn't follow. This needs an email server under **System → Global Settings**. While the database itself is down, no server can send any: have something outside watch the site too.
+
 ## Moving a tenant
 
 **System → Tenants → the tenant → Server**, and choose where to. To empty a server, use **Move its tenants…** on the Servers page.

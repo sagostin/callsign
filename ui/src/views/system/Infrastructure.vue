@@ -6,6 +6,11 @@
         <template v-if="sharing">These servers share the load: each tenant's phones, calls and files are on one of them.</template>
         <template v-else>One server works at a time. A standby has a copy of its database and files, and takes over when you tell it to.</template>
       </p>
+      <p v-if="alerts && (sharing || servers.some((s) => s.standby))" class="text-muted text-sm sv-alerts">
+        <template v-if="alerts.email && alerts.to">System admins get an email when one of them, or a copy, is in trouble for more than 5 minutes, and when it is over.</template>
+        <span v-else class="sv-bad">Nobody is told by email when one of them is in trouble: {{ alerts.email ? 'no system admin has an email address.' : 'no email server is set up.' }}
+          <router-link v-if="!alerts.email" to="/system/settings?section=smtp">Set one up</router-link></span>
+      </p>
     </div>
   </div>
 
@@ -114,6 +119,7 @@ const pages = [['/system/logs', 'Logs'], ['/system/sip-profiles', 'SIP profiles'
 const servers = ref([])
 const now = ref({}) // by server: its stats and what its FreeSWITCH says, or the problem
 const sharing = computed(() => servers.value.filter((s) => s.address).length > 1)
+const alerts = ref(null) // who gets an email when something is wrong
 const databases = ref(null)
 // The database all of them use, and the copy that can take its place.
 const shared = computed(() => {
@@ -197,6 +203,7 @@ async function load() {
     }))
     now.value = Object.fromEntries(answers)
     servers.value = list
+    alerts.value = answer._meta?.alerts || null
     databases.value = answer._meta?.database || null
     error.value = ''
   } catch (e) {
@@ -250,6 +257,7 @@ onUnmounted(() => { gone = true; clearTimeout(timer) })
 .sv-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .sv-name { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
 .sv-remove { margin-left: auto; }
+.sv-alerts { margin: 4px 0 0; }
 .sv-about { margin: 6px 0 0; }
 .sv-move { margin-top: 10px; }
 .sv-moving { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; max-width: 520px; }

@@ -68,7 +68,7 @@ var exportSkip = map[string]bool{
 	"routing_grants": true, "emergency_routes": true, // the provider's trunks, on each server
 	"push_subscriptions": true,                         // tied to this server's key and sign-ins
 	"tenant_exports":     true, "tenant_imports": true, // the exports and imports themselves
-	"tenant_moves": true, "tenant_copies": true, // between this install's servers
+	"tenant_moves": true, "tenant_copies": true, "server_alerts": true, // between this install's servers
 }
 
 // Tables with a tenant_id that are history, exported only when asked.
