@@ -60,6 +60,7 @@
     <p v-if="moved[s.name]" class="sv-about" role="status">{{ moved[s.name] }}</p>
     <p v-if="s.note" class="sv-bad sv-about" role="alert">{{ s.note }}</p>
 
+    <p v-if="s.no_calls_to?.length" class="sv-bad sv-about" role="alert">Calls can't be sent from here to {{ s.no_calls_to.join(', ') }}. Is FreeSWITCH up there, and SIP (port 5080) open between the servers?</p>
     <p v-if="s.files_copied" :class="['sv-about', 'text-sm', copies(s).bad ? 'sv-bad' : 'text-muted']">{{ copies(s).text }}</p>
 
     <template v-if="s.standby && !s.note">

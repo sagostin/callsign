@@ -72,6 +72,11 @@ func TestCallsByTenantTrunk(t *testing.T) {
 			t.Errorf("gateways: %d of %s, want %d in\n%s", got, want, n, xml)
 		}
 	}
+	// A provider's trunk that signs in is called at its username too.
+	h.DB.Model(&models.Gateway{}).Where("gateway_name = ?", "house").UpdateColumn("register", true)
+	if xml := h.handleDirectoryGateways(&XMLCurlRequest{Profile: "external"}); strings.Count(xml, `value="auto_to_user"`) != 2 {
+		t.Errorf("the number called on a trunk that signs in:\n%s", xml)
+	}
 	// The access list has the trunk, whether or not the provider keeps one.
 	acl := func() string { return h.buildACLConfig() }
 	if x := acl(); strings.Count(x, `name="providers"`) != 1 || !strings.Contains(x, `cidr="8.8.1.1/32"`) || !strings.Contains(x, `cidr="203.0.113.0/28"`) || strings.Contains(x, "8.8.2.2") {

@@ -114,6 +114,9 @@ func (t *Trust) NoteRegistered(ipStr string) {
 func (t *Trust) Refresh() {
 	var aclNets []*net.IPNet
 	hostIPs := map[string]string{}
+	for _, ip := range models.CallPeerAddresses() {
+		hostIPs[ip.String()] = "server"
+	}
 
 	if t.db != nil {
 		var nodes []models.ACLNode

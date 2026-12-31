@@ -61,7 +61,7 @@
           <input id="tr-realm" v-model="form.realm" type="text" class="input-field" spellcheck="false">
         </FormField>
         <FormField v-if="servers.length" label="Signs in from" for="tr-server" full
-          hint="Only tenants on this server can use the trunk: signed in from several, the carrier would ring one or the other. A trunk that is known by your address works from every server.">
+          hint="Tenants on every server can use the trunk; their calls go through this one. While it's down, the trunk doesn't work for any of them.">
           <select id="tr-server" v-model="form.server" class="input-field">
             <option v-for="s in servers" :key="s.name" :value="s.name">{{ s.name }}{{ s.state === 'working' ? '' : ' (not running)' }}</option>
           </select>

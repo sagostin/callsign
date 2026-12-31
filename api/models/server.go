@@ -14,7 +14,12 @@ type Server struct {
 	Copies bool `json:"copies" gorm:"not null;default:false"`
 	// Databases is its POSTGRES_HOST: the databases it can go over to.
 	Databases string `json:"databases" gorm:"size:1000;not null;default:''"`
-	Run       string `json:"-" gorm:"size:64;not null;default:''"` // that run of the API
+	// SIP is where other servers send it calls (host:port), and SIPFrom where
+	// its own come from. SIPProblems are the servers it can't send calls to.
+	SIP         string `json:"sip" gorm:"column:sip;size:255;not null;default:''"`
+	SIPFrom     string `json:"-" gorm:"column:sip_from;size:1000;not null;default:''"`
+	SIPProblems string `json:"-" gorm:"column:sip_problems;size:1000;not null;default:''"`
+	Run         string `json:"-" gorm:"size:64;not null;default:''"` // that run of the API
 	// A standby's, as it tells the working server.
 	Standby      bool       `json:"standby" gorm:"not null;default:false"`
 	Note         string     `json:"note"`     // why it waits, when that needs someone

@@ -243,6 +243,9 @@ func (h *FSHandler) outboundRouteXML(req *XMLCurlRequest, set outboundRules, pic
 	legs := make([]string, len(pick.Gateways))
 	for i := range pick.Gateways {
 		legs[i] = pick.Gateways[i].DialString(pick.Sent)
+		if !req.Live { // to look at: without what lets it into another server
+			legs[i] = pick.Gateways[i].ShownDialString(pick.Sent)
+		}
 		if lines != "" {
 			legs[i] = models.WithLegVars(lines, legs[i])
 		}

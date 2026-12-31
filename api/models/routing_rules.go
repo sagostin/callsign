@@ -147,7 +147,7 @@ func AllRoutingRules(db *gorm.DB, tenantID uint) ([]RoutingRule, error) {
 	}
 	// A trunk that belongs to a tenant carries only its calls.
 	var gateways []Gateway
-	if err := LiveTrunks(db).Where("tenant_id IS NULL OR tenant_id = ?", tenantID).Find(&gateways).Error; err != nil {
+	if err := UsableTrunks(db).Where("tenant_id IS NULL OR tenant_id = ?", tenantID).Find(&gateways).Error; err != nil {
 		return nil, fmt.Errorf("load gateways: %w", err)
 	}
 	byID := make(map[uint]Gateway, len(gateways))

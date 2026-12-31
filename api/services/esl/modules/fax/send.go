@@ -319,7 +319,7 @@ func (s *Service) runJob(m *esl.Manager, job models.FaxJob) {
 		vars = append(vars, kv[0]+"="+varValue(kv[1]))
 	}
 	vars = append(vars, models.LineVars(db, job.TenantID, false))
-	cmd := originateCommand(vars, "sofia/gateway/"+gw.GatewayName+"/"+pick.Sent, route.Address())
+	cmd := originateCommand(vars, gw.Leg(pick.Sent), route.Address())
 	logger.WithFields(log.Fields{"gateway": gw.GatewayName, "attempt": leg.Attempt}).Info("Fax: sending")
 	models.LogCallStep(db, job.TenantID, callUUID.String(), models.StepFax,
 		fmt.Sprintf("Sending a %d-page fax from %s", job.Pages, box.Name), "attempt "+strconv.Itoa(leg.Attempt))

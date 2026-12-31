@@ -1,6 +1,6 @@
 # More than one server
 
-**Status, 2026-12-31:** steps 1 to 3 of 5 are built: the base, the standby server ([how to use it](guides/STANDBY.md)), and tenants on several servers ([how to use it](guides/SHARED_LOAD.md)). Of step 4, moving a tenant is, and of step 5, servers that keep copies of each other's files and a copy of the database they share.
+**Status, 2026-12-31:** steps 1 to 3 of 5 are built: the base, the standby server ([how to use it](guides/STANDBY.md)), and tenants on several servers ([how to use it](guides/SHARED_LOAD.md)). Step 4 is built except for the live system pages. Of step 5, servers that keep copies of each other's files and a copy of the database they share.
 
 Two things people mean by "multi-server", as two setups. An install uses neither, either or both.
 
@@ -81,8 +81,11 @@ System → Servers lists them, by `SERVER_NAME` or the machine's name.
 
 ## Calls between servers (step 4)
 
-- **Calls from carriers** may reach any server. Today one that isn't the number's home answers 503 and leaves it to the carrier to try another. It should send the call on to the one that is, with the caller and the trunk it came from, and drop out of the audio where the carrier allows it.
-- **Provider trunks that sign in** do so from one server, chosen on the trunk. Today only its tenants can use them; the other servers' calls should go out through it. Trunks known by address work from every server the carrier has on file.
+- ✔ **Calls from carriers** may reach any server. One that isn't the number's home passes the call on to the one that is, with the caller and the name of the trunk. It answers 503 when that server can't be reached. A call passed on is never passed on again.
+- ✔ **Provider trunks that sign in** do so from one server, chosen on the trunk. Calls of tenants elsewhere go out through it. A route's next trunk is tried at once when that server is known to be down. Trunks known by address work from every server the carrier has on file.
+- ✔ **How they trust each other.** The calls are plain SIP between the external profiles. Each carries a pass: what the call may do (reach a tenant, or go out by one trunk), the number, the server it is for and the time, signed with a key made from the shared secrets. It is good for 5 minutes and only for that number and server. The address a call comes from isn't enough to use a trunk.
+- **Who does what.** The tenant's server decides everything (rules, blocks, limits, caller ID, recording) and keeps the only call record. The other one only connects. It stays in the audio, so that no carrier has to accept audio from an address it doesn't know.
+- **Whether a server can be reached** is asked every 5 seconds with a SIP OPTIONS request to the address it gives in its line in the database.
 - ✔ **Copies of files.** The next server by name keeps a copy of each tenant's files, in the folders they would be in if the tenant lived there, so that taking over needs no copying.
   - A list per tenant (`COPIES_PATH`) says which files are copies. Only those are ever deleted, and only when they are unchanged, the tenant isn't being moved, and its server's disk is the one they came from.
   - Each folder has a mark, `.callsign-disk`. With another mark, files that are missing were lost, not deleted: the copies stay, and the tenant's server fetches them first.
@@ -110,7 +113,7 @@ System → Servers lists them, by `SERVER_NAME` or the machine's name.
 1. ✔ **The base** (2026-12-30): the lease, waiting servers, the Servers page.
 2. ✔ **Standby** (2026-12-31): `standby.sh`, the link, copying files, the takeover, the old server staying out, the state on the Servers page, and the guide. Tried with two full servers: the main one killed during a call (24 seconds until FreeSWITCH took calls; a wait that was 15 of them has gone since), a planned move back (4 seconds), a forced takeover, both starting at once, and an old server cut off and linked again. Not tried: two real machines, DNS and certificates moving, real phones and carriers, and a lot of data. Open: telling admins by email when the standby stops copying.
 3. ✔ **Tenants on servers** (2026-12-31): the home server, jobs and configuration by server, the admin site reaching each server. Tried with two full servers on one database: calls on both, a phone and a carrier call at the wrong one, a file and live sockets through the other one, and the leading server killed and started again (the other led after 20 seconds). Not tried: real machines and networks between them, DNS, real phones and carriers.
-4. **Calls between servers:** ✔ moving a tenant (2026-12-31), tried with two full servers: waiting for a call, cutting one off, cancelling, the new server restarted meanwhile, and the old one killed. To do: carrier calls passed on, trunks that sign in used from every server, choosing the server on live system pages.
+4. **Calls between servers:** ✔ moving a tenant (2026-12-31), tried with two full servers: waiting for a call, cutting one off, cancelling, the new server restarted meanwhile, and the old one killed. ✔ Calls between servers (2026-12-31), tried with two full servers and a stand-in for the carrier: in and out both ways, a trunk signed in on one, hidden callers, forwarding, a broadcast, and one server's FreeSWITCH stopped and started. Not tried: a real carrier, fax. To do: choosing the server on live system pages.
 5. **Both together:** ✔ servers that keep copies of each other's files, so that a lost server's tenants have theirs at once (2026-12-31). ✔ A copy of the shared database (2026-12-31), tried with two full servers: its machine cut off the network, the old one back, both ways round, and a planned change during a call. The servers were back 3 to 9 seconds after the takeover. Not tried: real machines, and a lot of data. To do: takeover without an admin, with a third machine.
 
 ## Still to check

@@ -110,6 +110,19 @@ const HiddenFrom = "sip:anonymous@anonymous.invalid"
 // sends the caller's number in From must not on a hidden call: the switch
 // hides only the name there.
 func (g *Gateway) DialString(number string) string {
+	if g.elsewhere() == "" {
+		return g.ShownDialString(number)
+	}
+	leg := g.Leg(number)
+	if leg != noWay {
+		leg = WithLegVars(PassHiddenVar+"=${callsign_cid_hidden}", leg)
+	}
+	return leg
+}
+
+// ShownDialString is DialString for people to read: without the way to the
+// server that is signed in to the trunk, and what lets a call in there.
+func (g *Gateway) ShownDialString(number string) string {
 	leg := "sofia/gateway/" + g.GatewayName + "/" + number
 	if g.CallerIDInFrom {
 		leg = WithLegVars("sip_invite_from_uri=${"+HiddenFromVar+"}", leg)

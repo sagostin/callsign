@@ -72,6 +72,17 @@ func TestSeveralShareTheLoad(t *testing.T) {
 	if got := states(t, db); got["a"] != "working" || got["b"] != "working" {
 		t.Fatal(got)
 	}
+	// Each says where its switch takes calls.
+	status := "SIP-IP           \t127.0.0.1\nBIND-URL         \tsip:mod_sofia@127.0.0.1:1;maddr=127.0.0.1\n"
+	for sip, want := range map[string]string{"": "127.0.0.1:1", "192.0.2.9": "192.0.2.9:1", "192.0.2.9:5090": "192.0.2.9:5090"} {
+		if err := b.publishSIP(status, sip); err != nil {
+			t.Fatal(err)
+		}
+		peers, ok := a.callPeers(t.Context())
+		if p := peers["b"]; !ok || len(peers) != 1 || p.Address != want || p.Open {
+			t.Fatalf("%q: %+v %v", sip, peers, ok)
+		}
+	}
 	var homes []string
 	db.Model(&models.Tenant{}).Order("id").Pluck("server", &homes)
 	if len(homes) != 2 || homes[0] != "a" || homes[1] != "a" {
