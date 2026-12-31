@@ -2,7 +2,7 @@
 
 Two or more CallSign servers that work at once, on one database. Each tenant lives on one of them: its phones, calls, queues, trunks and files are all there. Why it works this way: [MULTI_SERVER_DESIGN.md](../MULTI_SERVER_DESIGN.md).
 
-Use it when one server isn't enough. To carry on when a server is lost, use a [standby](STANDBY.md) instead: a server that shares the load can't have one yet, and **when one of these is lost, its tenants can't call until it's back**. The others go on.
+Use it when one server isn't enough. To carry on when a server is lost, use a [standby](STANDBY.md) instead: a server that shares the load can't have one yet, and **when one of these is lost, its tenants can't call until it's back or you [move them](#when-a-server-is-lost)**. The others go on.
 
 It is off until you set `SERVER_ADDRESS`.
 
@@ -41,10 +41,26 @@ Start it as usual. **System → Servers** then shows both working.
 
 ## Tenants and their servers
 
-- **A new tenant** goes to the server you choose in the setup wizard, or to the one with the fewest extensions. It can't be moved to another one yet.
+- **A new tenant** goes to the server you choose in the setup wizard, or to the one with the fewest extensions. It can be [moved](#moving-a-tenant) later.
 - **Its SIP domain has to point at its server** in DNS. Phones, the browser phone and phone settings use it. A phone that asks the wrong server is refused.
 - **The admin site** works from any server and reaches the others. Point its own domain at any of them.
 - **Carriers** should send a number's calls to its tenant's server. A server that gets a call for another's tenant answers "503 Service Unavailable", at which most carriers try the next address you gave them.
+
+## Moving a tenant
+
+**System → Tenants → the tenant → Server**, and choose where to. To empty a server, use **Move its tenants…** on the Servers page.
+
+1. Its files are copied while it goes on working. Until the next step you can cancel.
+2. It moves as soon as nobody is on a call, or right after the copy, which cuts calls off. The new server takes its calls from then on, and the old one signs its phones out.
+3. What its last calls left on the old server is fetched, and its files there are deleted.
+
+What you do:
+
+- **Before:** shorten the TTL of its SIP domain's DNS record, a day ahead. If it calls out through a trunk that signs in from its old server, give it another one.
+- **Right after:** point the domain at the new server. Phones come back once they see the change and sign in again.
+- Have your carriers send its numbers' calls to the new server.
+
+A move goes on by itself after a restart of either server.
 
 ## Trunks
 
@@ -66,15 +82,20 @@ Start it as usual. **System → Servers** then shows both working.
 
 ## When a server is lost
 
-Its tenants can't call, and their pages say which server isn't running. Everything else goes on. To bring them back:
+Its tenants can't call, and their pages say which server isn't running. Everything else goes on. First make sure that it is really down: one that runs but can't reach the database still has its phones.
 
-1. Set up a machine as above, with the lost server's `SERVER_NAME` and its own `SERVER_ADDRESS`. Don't start the API yet.
-2. Copy the lost server's last backup to it, and put back its files. `--files-only` leaves the database alone, which the others are using:
+**Move its tenants**, with **Move its tenants…** on the Servers page. They work on the other server at once, and their domains have to point there. Voicemail, recordings, greetings and music that were only on the lost server are missing until it is back. Then they are fetched by themselves. If it never comes back, remove it from the list, which gives them up. To have them from its last backup, copy that to the new server and run this there:
 
-   ```bash
-   docker compose run --rm api ./callsign-api restore --files-only /var/lib/callsign/backups/callsign-20261224-020000.tar.zst
-   ```
+```bash
+docker compose run --rm api ./callsign-api restore --files-only /var/lib/callsign/backups/callsign-20261224-020000.tar.zst
+```
 
+`--files-only` leaves the database alone, which the others are using.
+
+**Or bring the server back** on another machine:
+
+1. Set it up as above, with the lost server's `SERVER_NAME` and its own `SERVER_ADDRESS`. Don't start the API yet.
+2. Copy the lost server's last backup to it and put its files back with the command above.
 3. Start it, and point the tenants' domains at it.
 
 Voicemail and recordings made since that backup are listed but can't be played.
@@ -83,4 +104,4 @@ Restoring the **database** from a backup affects all servers: stop the API on al
 
 ## Going back to one server
 
-Delete the tenants on the other servers, or [export and import](../SETUP_AND_USAGE.md#7-backups-and-restore) them. Stop those servers and remove them on the Servers page, then empty `SERVER_ADDRESS`. A server that works alone takes every tenant in the database, also those whose files it doesn't have.
+Move all tenants to the server that stays, and wait until the moves are complete. Stop the other servers and remove them on the Servers page, then empty `SERVER_ADDRESS`. A server that works alone takes every tenant in the database, also those whose files it doesn't have.

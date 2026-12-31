@@ -336,20 +336,7 @@ func (h *Handler) musicChanged(owner uint, before []models.MusicStream) {
 	if !fsConnected(h) {
 		return
 	}
-	names := func(streams []models.MusicStream) map[string]bool {
-		out := map[string]bool{}
-		for _, st := range streams {
-			if len(st.Dirs) == 0 {
-				continue
-			}
-			out[st.Name] = true
-			for _, r := range st.StreamRates() {
-				out[fmt.Sprintf("%s/%d", st.Name, r)] = true
-			}
-		}
-		return out
-	}
-	old, now := names(before), names(models.OwnMusicStreams(owner))
+	old, now := streamNames(before), streamNames(models.OwnMusicStreams(owner))
 	go func() {
 		h.sofiaAPI("xml_flush_cache")
 		for n := range now {
@@ -395,4 +382,19 @@ func (h *Handler) CompleteMusic() {
 			h.musicChanged(owner, before)
 		}
 	}
+}
+
+// streamNames are the names the switch knows streams with music by.
+func streamNames(streams []models.MusicStream) map[string]bool {
+	out := map[string]bool{}
+	for _, st := range streams {
+		if len(st.Dirs) == 0 {
+			continue
+		}
+		out[st.Name] = true
+		for _, r := range st.StreamRates() {
+			out[fmt.Sprintf("%s/%d", st.Name, r)] = true
+		}
+	}
+	return out
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"callsign/models"
+	"callsign/services/peer"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -308,6 +309,40 @@ func (s *Service) SweepTenant(t models.Tenant) error {
 		errs = append(errs, os.RemoveAll(dir))
 	}
 	return errors.Join(errs...)
+}
+
+// TenantFolders are where a tenant's files are on this server, by the folders
+// a backup takes: its own folders, and what it has under an earlier domain.
+func (s *Service) TenantFolders(t models.Tenant) ([]peer.Root, error) {
+	if t.ID == 0 {
+		return nil, ErrNoTenant
+	}
+	if !safeDomain.MatchString(t.Domain) || strings.Contains(t.Domain, "..") {
+		return nil, fmt.Errorf("its files can't be told from others': %q isn't a folder name", t.Domain)
+	}
+	stray, err := s.strayFiles(t)
+	if err != nil {
+		return nil, err
+	}
+	own := map[string]string{}
+	for _, r := range tenantRoots(s.Roots, t, true, true) {
+		own[r.Name] = r.Path
+	}
+	var out []peer.Root
+	for _, r := range s.Roots {
+		dir, ok := own[r.Name]
+		if !ok {
+			continue
+		}
+		f := peer.Root{Name: r.Name, Path: r.Path}
+		for _, p := range append([]string{dir}, stray...) {
+			if rel, err := filepath.Rel(r.Path, p); err == nil && rel != "." && filepath.IsLocal(rel) {
+				f.Under = append(f.Under, filepath.ToSlash(rel))
+			}
+		}
+		out = append(out, f)
+	}
+	return out, nil
 }
 
 // strayFiles are the tenant's recordings and voicemail outside its folders:

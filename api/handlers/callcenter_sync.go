@@ -65,7 +65,7 @@ func (h *Handler) syncTenantQueue(tenant models.Tenant, queueID uint, oldName st
 	// An agent left in no queue is removed from mod_callcenter too.
 	dropIdleAgent := func(agent string) {
 		var n int64
-		h.DB.Model(&models.QueueAgent{}).Where("agent_name = ?", agent).Count(&n)
+		models.Here(h.DB, "tenant_id").Model(&models.QueueAgent{}).Where("agent_name = ?", agent).Count(&n)
 		if n == 0 {
 			api("callcenter_config agent del " + agent)
 		}
@@ -76,7 +76,8 @@ func (h *Handler) syncTenantQueue(tenant models.Tenant, queueID uint, oldName st
 	defer h.syncAgentTimings(&tenant, api)
 
 	var q models.Queue
-	found := h.DB.Preload("Agents").Where("id = ? AND tenant_id = ?", queueID, tenantID).First(&q).Error == nil
+	found := h.DB.Preload("Agents").Where("id = ? AND tenant_id = ?", queueID, tenantID).First(&q).Error == nil &&
+		models.Elsewhere(h.DB, tenantID) == "" // it moved to another server
 	if models.ValidQueueName(oldName) && (!found || oldName != q.Name) {
 		old, listed := models.SwitchQueueName(oldName, tenant.Domain), oldName+"@"+tenant.Domain
 		api("callcenter_config queue unload " + old)

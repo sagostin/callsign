@@ -7,6 +7,7 @@ import (
 	"callsign/services/backup"
 	"callsign/services/events"
 	"callsign/services/messaging"
+	"callsign/services/moving"
 	"callsign/services/security"
 	"encoding/json"
 	"errors"
@@ -197,8 +198,9 @@ func (h *Handler) UpdateTenant(c *fiber.Ctx) error {
 	tenant.ID = uint(id)
 	oldDomain, oldEnabled := "", false
 	var prev models.Tenant
-	if h.DB.Select("domain", "enabled", "profile_id").First(&prev, id).Error == nil {
+	if h.DB.Select("server", "domain", "enabled", "profile_id").First(&prev, id).Error == nil {
 		oldDomain, oldEnabled = prev.Domain, prev.Enabled
+		tenant.Server = prev.Server
 	}
 	tenant.Name = strings.TrimSpace(tenant.Name)
 	if tenant.Domain != oldDomain {
@@ -208,7 +210,8 @@ func (h *Handler) UpdateTenant(c *fiber.Ctx) error {
 	if field, msg := h.badTenant(tenant.Name, tenant.Domain, tenant.Domain != oldDomain, tenant.ID, tenant.ProfileID, newPlan); msg != "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg, "field": field})
 	}
-	if err := h.DB.Save(&tenant).Error; err != nil {
+	// Its server only changes by moving it there.
+	if err := h.DB.Omit("Server").Save(&tenant).Error; err != nil {
 		h.logError("TENANT", "UpdateTenant: failed to save tenant", h.reqFields(c, map[string]interface{}{"error": err.Error(), "tenant_id": id}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update tenant"})
 	}
@@ -240,6 +243,9 @@ func (h *Handler) DeleteTenant(c *fiber.Ctx) error {
 
 	if h.Backups == nil {
 		return c.Status(http.StatusServiceUnavailable).JSON(fiber.Map{"error": "The server isn't ready to delete tenants"})
+	}
+	if moving.Moving(h.DB, tenant.ID) {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "The tenant is being moved to another server. Cancel that, or wait until all its files are there"})
 	}
 	live := h.tenantOnSwitch(tenant)
 	done, err := h.Backups.DeleteTenant(tenant)
@@ -304,16 +310,7 @@ func (h *Handler) takeTenantOffSwitch(t models.Tenant, o onSwitch) {
 		return
 	}
 	go func() {
-		if !strings.ContainsAny(t.Domain, " \t\r\n'\"") && t.Domain != "" {
-			h.sofiaAPI("hupall NORMAL_CLEARING domain_name " + t.Domain)
-			h.flushDirectoryUsers(t.Domain, o.sipUsers)
-			for _, u := range o.sipUsers {
-				h.sofiaAPI(fmt.Sprintf("sofia profile internal flush_inbound_reg %s@%s", u, t.Domain))
-			}
-		}
-		for _, q := range o.queues {
-			h.syncTenantQueue(t, q.ID, q.Name)
-		}
+		h.endOnSwitch(t, o)
 		for i := range o.trunks {
 			h.applyGatewayChange(&o.trunks[i], nil)
 		}
@@ -323,6 +320,21 @@ func (h *Handler) takeTenantOffSwitch(t models.Tenant, o onSwitch) {
 			log.WithError(err).WithField("tenant_id", t.ID).Warn("Deleted tenant: couldn't erase all its last calls wrote")
 		}
 	}()
+}
+
+// endOnSwitch ends the calls of a tenant that isn't on this server any more,
+// signs its phones out and drops its queues.
+func (h *Handler) endOnSwitch(t models.Tenant, o onSwitch) {
+	if !strings.ContainsAny(t.Domain, " \t\r\n'\"") && t.Domain != "" {
+		h.sofiaAPI("hupall NORMAL_CLEARING domain_name " + t.Domain)
+		h.flushDirectoryUsers(t.Domain, o.sipUsers)
+		for _, u := range o.sipUsers {
+			h.sofiaAPI(fmt.Sprintf("sofia profile internal flush_inbound_reg %s@%s", u, t.Domain))
+		}
+	}
+	for _, q := range o.queues {
+		h.syncTenantQueue(t, q.ID, q.Name)
+	}
 }
 
 // lastCallsEnd is how long calls that were hung up take to write their

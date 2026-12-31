@@ -13,6 +13,10 @@
           :modules="modules" :save="saveModule" @update="modules = $event" />
       </template>
       <TenantRouting v-else-if="section === 'routing'" :tenant-id="tenantId" />
+      <template v-else-if="section === 'server'">
+        <TenantMove v-if="tenant" :key="tenant.id" :tenant="tenant" />
+        <p v-else role="status">{{ loadError || 'Loading…' }}</p>
+      </template>
       <TenantExports v-else-if="section === 'export'" :tenant-id="tenantId" />
       <template v-else-if="section === 'delete'">
         <TenantDelete v-if="tenant" :tenant="tenant" />
@@ -23,16 +27,18 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Building, Package, Gauge, Trash2, Download, Split } from 'lucide-vue-next'
+import { Building, Package, Gauge, Trash2, Download, Split, Server } from 'lucide-vue-next'
 import SettingsLayout from '@/components/settings/SettingsLayout.vue'
 import ModuleSwitches from '@/components/settings/ModuleSwitches.vue'
 import TenantBasics from '@/components/system/TenantBasics.vue'
 import TenantLimits from '@/components/system/TenantLimits.vue'
 import TenantRouting from '@/components/system/TenantRouting.vue'
+import TenantMove from '@/components/system/TenantMove.vue'
 import TenantExports from '@/components/system/TenantExports.vue'
 import TenantDelete from '@/components/system/TenantDelete.vue'
+import { useServers } from '@/composables/useServers'
 import { systemAPI } from '@/services/api'
 
 // One tenant, for the system admin. New ones come from the setup wizard.
@@ -42,18 +48,21 @@ watch(() => route.params.id, (id) => { if (id) tenantId.value = id }) // gone wh
 const tenant = ref(null) // as saved: the title, and what Delete names
 const loadError = ref('')
 
-const groups = [
+const { servers, loadServers } = useServers()
+loadServers()
+const groups = computed(() => [
   { title: 'Tenant', items: [
     { id: 'general', label: 'General', icon: Building },
     { id: 'limits', label: 'Limits', icon: Gauge },
     { id: 'features', label: 'Features', icon: Package },
     { id: 'routing', label: 'Call routing', icon: Split },
+    ...(servers.value.length ? [{ id: 'server', label: 'Server', icon: Server }] : []),
   ] },
   { title: 'Data', items: [
     { id: 'export', label: 'Export', icon: Download },
     { id: 'delete', label: 'Delete', icon: Trash2 },
   ] },
-]
+])
 
 const modules = ref([])
 const modulesError = ref('')

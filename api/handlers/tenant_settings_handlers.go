@@ -203,7 +203,7 @@ func (h *Handler) UpdateTenantSettings(c *fiber.Ctx) error {
 
 	// The row's own columns, then only the settings this save changed (the
 	// page saves its other sections at the same time).
-	if err := h.DB.Omit("settings").Save(&tenant).Error; err != nil {
+	if err := h.DB.Omit("settings", "Server").Save(&tenant).Error; err != nil {
 		h.logError("SETTINGS", "UpdateTenantSettings: Failed to save settings", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save settings"})
 	}
@@ -311,7 +311,7 @@ func (h *Handler) UpdateTenantBranding(c *fiber.Ctx) error {
 	tenant.WhitelabelLogo = req.LogoURL
 	tenant.WhitelabelPrimary = req.PrimaryColor
 
-	if err := h.DB.Save(&tenant).Error; err != nil {
+	if err := h.DB.Omit("Server").Save(&tenant).Error; err != nil {
 		h.logError("SETTINGS", "UpdateTenantBranding: Failed to save branding", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save branding"})
 	}
