@@ -25,6 +25,8 @@ const routes = [
   // Auth Routes
   { path: '/login', component: Login, name: 'Login' },
   { path: '/admin/login', component: AdminLogin, name: 'AdminLogin' },
+  { path: '/forgot-password', component: () => import('./views/auth/ForgotPassword.vue'), name: 'ForgotPassword' },
+  { path: '/reset-password', component: () => import('./views/auth/ResetPassword.vue'), name: 'ResetPassword' },
   // Two-step sign-in is required and not set up yet: the only page there is
   { path: '/setup-two-step', component: () => import('./views/auth/SetupTwoStep.vue'), name: 'SetupTwoStep' },
 
@@ -278,7 +280,7 @@ for (const method of ['resolve', 'push', 'replace']) {
 // page opens. It's cached per tenant; a failure leaves every module on.
 router.beforeResolve(async (to) => {
   if (!localStorage.getItem('token') || to.path === '/system' || to.path.startsWith('/system/')) return
-  if (['Login', 'AdminLogin'].includes(to.name)) return
+  if (['Login', 'AdminLogin', 'ForgotPassword', 'ResetPassword'].includes(to.name)) return
   if (!getTenantId()) return
   await loadModules()
 })
@@ -291,6 +293,9 @@ router.beforeEach((to, from, next) => {
   const token = localStorage.getItem('token')
   const userStr = localStorage.getItem('user')
   const user = userStr ? JSON.parse(userStr) : null
+
+  // Open to anyone, signed in or not: the link in a reset email
+  if (['ForgotPassword', 'ResetPassword'].includes(to.name)) return next()
 
   // Public routes that don't need auth
   const publicRoutes = ['Login', 'AdminLogin']

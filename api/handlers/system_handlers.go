@@ -752,6 +752,11 @@ func (h *Handler) UpdateUser(c *fiber.Ctx) error {
 	if reason := sessionEndingChange(&before, user); reason != "" {
 		models.RevokeUserSessions(h.DB, user.ID, "", reason)
 	}
+	// A reset link sent before counts only for the address and password it
+	// was asked for.
+	if before.Email != user.Email || before.Password != user.Password {
+		models.VoidPasswordResets(h.DB, user.ID)
+	}
 	if !sameID(before.PermissionGroupID, user.PermissionGroupID) {
 		h.NotificationManager.Reconnect(user.ID)
 	}

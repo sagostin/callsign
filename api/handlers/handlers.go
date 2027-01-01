@@ -16,9 +16,7 @@ import (
 	"callsign/services/websocket"
 	"callsign/services/xmlcache"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -708,75 +706,6 @@ func (h *Handler) finishExtensionLogin(c *fiber.Ctx, req ExtensionLoginRequest, 
 	})
 }
 
-// RequestPasswordReset initiates a password reset
-func (h *Handler) RequestPasswordReset(c *fiber.Ctx) error {
-	var req struct {
-		Email string `json:"email"`
-	}
-	if err := c.BodyParser(&req); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request payload"})
-	}
-
-	// Fail fast: validate email presence
-	if strings.TrimSpace(req.Email) == "" {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Email is required"})
-	}
-
-	// Normalize and validate email format
-	email := strings.ToLower(strings.TrimSpace(req.Email))
-	if !isValidEmail(email) {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid email format"})
-	}
-
-	// Look up user by email (silently fail to prevent email enumeration)
-	var user models.User
-	if err := h.DB.Where("email = ?", email).First(&user).Error; err != nil {
-		return c.JSON(fiber.Map{"message": "If an account exists, a reset link has been sent"})
-	}
-	// With SSO only, a reset would be a way around the provider. The answer
-	// is the same, so it doesn't tell who signs in how.
-	if models.PasswordRefused(h.DB, &user) {
-		h.logInfo("Auth", "PasswordReset refused: SSO only", map[string]interface{}{"user_id": user.ID})
-		return c.JSON(fiber.Map{"message": "If an account exists, a reset link has been sent"})
-	}
-
-	// Generate cryptographically secure reset token
-	token, err := generateSecureToken(32)
-	if err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to generate reset token"})
-	}
-
-	// Store only a SHA-256 hash, so a database or log reader can't use it.
-	// The step that consumes the token must hash what the user presents and
-	// compare against this.
-	sum := sha256.Sum256([]byte(token))
-	resetToken := &models.PasswordResetToken{
-		Token:     hex.EncodeToString(sum[:]),
-		UserID:    user.ID,
-		ExpiresAt: time.Now().Add(time.Hour),
-	}
-	if err := h.DB.Create(resetToken).Error; err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to store reset token"})
-	}
-
-	h.logInfo("Auth", "PasswordReset", map[string]interface{}{"user_id": user.ID})
-
-	// Send reset email via email service
-	if h.EmailService != nil {
-		if err := h.EmailService.SendPasswordResetEmail(email, token); err != nil {
-			h.logInfo("Auth", "PasswordResetEmailFailed", map[string]interface{}{
-				"user_id": user.ID,
-				"email":   email,
-				"error":   err.Error(),
-			})
-		}
-	}
-
-	return c.JSON(fiber.Map{
-		"message": "If an account exists, a reset link has been sent",
-	})
-}
-
 // generateSecureToken creates a cryptographically secure random token
 func generateSecureToken(length int) (string, error) {
 	bytes := make([]byte, length)
@@ -889,6 +818,7 @@ func (h *Handler) ChangePassword(c *fiber.Ctx) error {
 	}
 	// Anyone else signed in as this user is signed out; this session stays.
 	models.RevokeUserSessions(h.DB, user.ID, middleware.GetSessionID(c), models.RevokedPassword)
+	models.VoidPasswordResets(h.DB, user.ID)
 
 	return c.JSON(fiber.Map{"message": "Password updated successfully"})
 }

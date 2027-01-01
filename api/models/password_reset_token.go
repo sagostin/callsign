@@ -33,3 +33,8 @@ func (p *PasswordResetToken) IsExpired() bool {
 func (p *PasswordResetToken) IsUsed() bool {
 	return p.UsedAt != nil
 }
+
+// VoidPasswordResets ends the reset links a user was sent and hasn't used.
+func VoidPasswordResets(db *gorm.DB, userID uint) {
+	db.Model(&PasswordResetToken{}).Where("user_id = ? AND used_at IS NULL", userID).Update("used_at", time.Now())
+}
