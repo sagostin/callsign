@@ -13,10 +13,12 @@ const OUT = resolve(env.SCREENS_OUT || join(tmpdir(), 'callsign-screens'))
 const TENANT = env.SCREENS_TENANT || '1'
 const WIDTH = Number(env.SCREENS_WIDTH || 1440)
 const HEIGHT = WIDTH < 768 ? 812 : 900
+const PORTAL = env.SCREENS_PORTAL // an extension's sign-in, as 201@example.test: the user portal instead
 const ONLY = new RegExp(process.argv[2] || '.', 'i')
 const local = /^(localhost|127\.0\.0\.1|\[::1\]|.*\.(localhost|test))$/
 if (!local.test(new URL(BASE).hostname)) fail('SCREENS_URL must be on this machine: the run opens forms on every page')
-if (!env.SCREENS_USER || !env.SCREENS_PASS) fail('Set SCREENS_USER and SCREENS_PASS to a system admin of a test server')
+const [USER, PASS] = PORTAL ? [PORTAL, env.SCREENS_PORTAL_PASS] : [env.SCREENS_USER, env.SCREENS_PASS]
+if (!USER || !PASS) fail('Set SCREENS_USER and SCREENS_PASS to a system admin of a test server, or SCREENS_PORTAL and SCREENS_PORTAL_PASS to an extension')
 
 function fail(text) { console.error(text); process.exit(1) }
 
@@ -178,19 +180,19 @@ try {
   rmSync(OUT, { recursive: true, force: true })
   mkdirSync(OUT, { recursive: true })
   const first = await Tab.open()
-  await first.go('/admin/login')
+  await first.go(PORTAL ? '/login' : '/admin/login')
   await first.until(() => !!document.querySelector('input[type=password]'))
   await first.run((u, p) => {
     const [user, pass] = [document.querySelector('input:not([type=password]):not([type=checkbox])'), document.querySelector('input[type=password]')]
     for (const [e, v] of [[user, u], [pass, p]]) { e.value = v; e.dispatchEvent(new Event('input')) }
     setTimeout(() => pass.form.requestSubmit(), 50)
-  }, env.SCREENS_USER, env.SCREENS_PASS)
+  }, USER, PASS)
   if (!(await first.until(() => !location.pathname.includes('login')))) {
     await first.picture('sign-in.jpg')
     throw new Error('The sign-in was refused: see sign-in.jpg')
   }
 
-  const queue = PAGES.filter((p) => ONLY.test(`${p.area} ${p.group} ${p.name}`))
+  const queue = PAGES.filter((p) => (p.area === 'Portal') === !!PORTAL).filter((p) => ONLY.test(`${p.area} ${p.group} ${p.name}`))
   const order = new Map(queue.map((p, i) => [p.path, i]))
   const work = async (tab) => {
     for (let p; (p = queue.shift());) {

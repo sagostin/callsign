@@ -375,6 +375,7 @@ async function remove() {
 .btn-danger { background: #dc2626; color: #fff; border: none; }
 .cr-on { display: inline-flex; width: 16px; height: 16px; accent-color: var(--primary-color); cursor: pointer; }
 .cr-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 12px; }
+@media (max-width: 768px) { .cr-head { flex-direction: column; } }
 .cr-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .cr-head h3 { margin: 0 0 4px; }
 .cr-head p { margin: 0; max-width: 62ch; }

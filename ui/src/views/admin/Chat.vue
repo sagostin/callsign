@@ -42,7 +42,7 @@
           </div>
           <div class="search-box">
             <Search class="icon-xs muted" />
-            <input type="text" placeholder="Search threads..." v-model="threadSearch" class="search-input">
+            <input aria-label="Search threads" type="text" placeholder="Search threads..." v-model="threadSearch" class="search-input">
           </div>
           <div class="thread-list">
             <div v-if="filteredThreads.length === 0" class="empty-state">
@@ -198,12 +198,12 @@
         </div>
         <div class="modal-body">
           <div class="form-group">
-            <label>Subject</label>
-            <input v-model="threadForm.subject" class="input-field" placeholder="Enter thread subject">
+            <label for="chat-subject">Subject</label>
+            <input id="chat-subject" v-model="threadForm.subject" class="input-field" placeholder="Enter thread subject">
           </div>
           <div class="form-group">
-            <label>Participant</label>
-            <input v-model="threadForm.participant" class="input-field" placeholder="Enter participant ID or name">
+            <label for="chat-participant">Participant</label>
+            <input id="chat-participant" v-model="threadForm.participant" class="input-field" placeholder="Enter participant ID or name">
           </div>
         </div>
         <div class="modal-footer">
@@ -222,12 +222,12 @@
         </div>
         <div class="modal-body">
           <div class="form-group">
-            <label>Name</label>
-            <input v-model="roomForm.name" class="input-field" placeholder="Room name">
+            <label for="chat-name">Name</label>
+            <input id="chat-name" v-model="roomForm.name" class="input-field" placeholder="Room name">
           </div>
           <div class="form-group">
-            <label>Topic</label>
-            <input v-model="roomForm.topic" class="input-field" placeholder="Room topic (optional)">
+            <label for="chat-topic">Topic</label>
+            <input id="chat-topic" v-model="roomForm.topic" class="input-field" placeholder="Room topic (optional)">
           </div>
         </div>
         <div class="modal-footer">
@@ -246,17 +246,17 @@
         </div>
         <div class="modal-body">
           <div class="form-group">
-            <label>Name</label>
-            <input v-model="queueForm.name" class="input-field" placeholder="Queue name">
+            <label for="chat-name-2">Name</label>
+            <input id="chat-name-2" v-model="queueForm.name" class="input-field" placeholder="Queue name">
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label>Extension</label>
-              <input v-model="queueForm.extension" class="input-field" placeholder="600">
+              <label for="chat-extension">Extension</label>
+              <input id="chat-extension" v-model="queueForm.extension" class="input-field" placeholder="600">
             </div>
             <div class="form-group">
-              <label>Strategy</label>
-              <select v-model="queueForm.strategy" class="input-field">
+              <label for="chat-strategy">Strategy</label>
+              <select id="chat-strategy" v-model="queueForm.strategy" class="input-field">
                 <option value="round_robin">Round Robin</option>
                 <option value="least_busy">Least Busy</option>
                 <option value="fewest_calls">Fewest Calls</option>

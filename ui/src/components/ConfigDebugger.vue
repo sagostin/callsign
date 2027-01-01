@@ -6,16 +6,16 @@
 
       <div class="form-grid">
         <div class="form-group full-width">
-          <label>Tenant</label>
-          <select v-model="selectedTenantId" class="input-field" @change="onTenantChange">
+          <label for="config-debugger-tenant">Tenant</label>
+          <select id="config-debugger-tenant" v-model="selectedTenantId" class="input-field" @change="onTenantChange">
             <option :value="null">— No Tenant (system-wide) —</option>
             <option v-for="t in tenants" :key="t.id" :value="t.id">{{ t.name }} ({{ t.domain }})</option>
           </select>
         </div>
 
         <div class="form-group full-width">
-          <label>Section</label>
-          <select v-model="form.section" class="input-field">
+          <label for="config-debugger-section">Section</label>
+          <select id="config-debugger-section" v-model="form.section" class="input-field">
             <option value="dialplan">Dialplan (Routing)</option>
             <option value="directory">Directory (Users/Auth)</option>
             <option value="configuration">Configuration (Modules)</option>
@@ -24,15 +24,15 @@
 
         <!-- Common Fields -->
         <div class="form-group">
-          <label>Domain</label>
-          <input v-model="form.domain" class="input-field" placeholder="customer.domain.com" />
+          <label for="config-debugger-domain">Domain</label>
+          <input id="config-debugger-domain" v-model="form.domain" class="input-field" placeholder="customer.domain.com" />
         </div>
 
         <!-- Dialplan Specific -->
         <template v-if="form.section === 'dialplan'">
           <div class="form-group">
-            <label>Context</label>
-            <select v-model="form.context" class="input-field">
+            <label for="config-debugger-context">Context</label>
+            <select id="config-debugger-context" v-model="form.context" class="input-field">
               <option value="public">Public (Inbound)</option>
               <option value="default">Default (Internal/Outbound)</option>
               <option v-if="form.domain" :value="form.domain">Domain Specific ({{ form.domain }})</option>
@@ -49,12 +49,12 @@
         <!-- Directory Specific -->
         <template v-if="form.section === 'directory'">
            <div class="form-group">
-             <label>User (Extension)</label>
-             <input v-model="form.user" class="input-field" placeholder="e.g. 1001" @keyup.enter="runDebug" />
+             <label for="config-debugger-user">User (Extension)</label>
+             <input id="config-debugger-user" v-model="form.user" class="input-field" placeholder="e.g. 1001" @keyup.enter="runDebug" />
            </div>
            <div class="form-group">
-             <label>Action</label>
-             <select v-model="form.action" class="input-field">
+             <label for="config-debugger-action">Action</label>
+             <select id="config-debugger-action" v-model="form.action" class="input-field">
                <option value="sip_auth">SIP Auth</option>
                <option value="message-count">Message Count</option>
                <option value="user_call">User Call</option>
@@ -65,8 +65,8 @@
         <!-- Configuration Specific -->
         <template v-if="form.section === 'configuration'">
            <div class="form-group full-width">
-             <label>Config Name</label>
-             <select v-model="form.config_name" class="input-field">
+             <label for="config-debugger-config-name">Config Name</label>
+             <select id="config-debugger-config-name" v-model="form.config_name" class="input-field">
                <optgroup label="Core">
                  <option value="sofia.conf">Sofia (SIP Profiles)</option>
                  <option value="acl.conf">ACL (Access Control)</option>

@@ -6,7 +6,7 @@
         <p class="text-muted text-sm">Browse, play and download recorded calls.</p>
       </div>
       <div class="header-actions">
-        <input type="text" v-model="search" class="search-input" placeholder="Search by name or number...">
+        <input aria-label="Search by name or number" type="text" v-model="search" class="search-input" placeholder="Search by name or number...">
         <button class="btn-secondary" :class="{ active: showFilters }" @click="showFilters = !showFilters">
           <FilterIcon class="btn-icon" /> Filters
         </button>
@@ -494,7 +494,9 @@ const exportRecordings = () => {
 
 .mono { font-family: monospace; font-size: 12px; }
 
-.actions-cell { display: flex; gap: 4px; }
+.actions-cell { white-space: nowrap; }
+.actions-cell > * { display: inline-flex !important; vertical-align: middle; }
+.actions-cell > * + * { margin-left: 4px; }
 .action-btn { width: 28px; height: 28px; border-radius: 4px; border: 1px solid var(--border-color); background: white; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--text-muted); }
 .action-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
 .action-btn.danger:hover { border-color: #ef4444; color: #ef4444; }

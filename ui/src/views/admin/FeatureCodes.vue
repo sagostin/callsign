@@ -49,7 +49,7 @@
         <div class="stat-value">{{ customCodes.length }}</div>
         <div class="stat-label">Custom</div>
       </div>
-      <div class="stat-card highlight">
+      <div class="stat-card">
         <div class="stat-value">{{ enabledCodes.length }}</div>
         <div class="stat-label">Enabled</div>
       </div>
@@ -388,7 +388,6 @@ onMounted(() => {
 
 .stats-row { display: flex; gap: 16px; margin-bottom: 20px; }
 .stat-card { flex: 1; background: white; border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; text-align: center; }
-.stat-card.highlight { border-color: var(--primary-color); background: #f0f9ff; }
 .stat-value { font-size: 28px; font-weight: 700; color: var(--text-primary); }
 .stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
 
@@ -441,7 +440,9 @@ onMounted(() => {
 .status-badge.enabled { background: #dcfce7; color: #16a34a; }
 .status-badge.disabled { background: #f1f5f9; color: #94a3b8; }
 
-.actions-cell { display: flex; gap: 4px; }
+.actions-cell { white-space: nowrap; }
+.actions-cell > * { display: inline-flex !important; vertical-align: middle; }
+.actions-cell > * + * { margin-left: 4px; }
 .actions-cell .btn-icon { width: 32px; height: 32px; background: white; border: 1px solid var(--border-color); border-radius: 6px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text-muted); transition: all 0.15s ease; }
 .actions-cell .btn-icon:hover { color: var(--primary-color); border-color: var(--primary-color); background: #f0f9ff; }
 .actions-cell .btn-icon.danger:hover { color: #dc2626; border-color: #dc2626; background: #fef2f2; }

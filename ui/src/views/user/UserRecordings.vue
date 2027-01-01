@@ -139,8 +139,8 @@
 
       <div class="empty-state" v-if="filteredRecordings.length === 0">
         <MicOffIcon class="empty-icon" />
-        <p>No recordings found</p>
-        <span class="text-muted text-sm">Try adjusting your filters</span>
+        <p>{{ recordings.length ? 'No recordings match' : 'No recordings yet' }}</p>
+        <span class="text-muted text-sm">{{ recordings.length ? 'Try other filters.' : 'Your recorded calls show here.' }}</span>
       </div>
     </div>
 

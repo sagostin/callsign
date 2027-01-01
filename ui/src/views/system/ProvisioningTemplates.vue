@@ -28,7 +28,7 @@
         <div class="stat-value">{{ allTemplates.length }}</div>
         <div class="stat-label">Templates</div>
       </div>
-      <div class="stat-card highlight">
+      <div class="stat-card">
         <div class="stat-value">{{ totalModels }}</div>
         <div class="stat-label">Device Models</div>
       </div>
@@ -100,7 +100,7 @@
       <div v-else class="single-manufacturer">
         <div class="search-bar">
           <SearchIcon class="search-icon" />
-          <input v-model="searchQuery" placeholder="Search models..." class="search-input">
+          <input aria-label="Search models" v-model="searchQuery" placeholder="Search models..." class="search-input">
         </div>
         
         <div class="model-grid large">
@@ -136,18 +136,18 @@
           <div class="editor-layout">
             <div class="editor-sidebar">
               <div class="form-group">
-                <label>Manufacturer</label>
-                <select v-model="form.manufacturer" class="input-field">
+                <label for="provisioning-templates-manufacturer">Manufacturer</label>
+                <select id="provisioning-templates-manufacturer" v-model="form.manufacturer" class="input-field">
                   <option v-for="mfg in manufacturers" :key="mfg.id" :value="mfg.id">{{ mfg.name }}</option>
                 </select>
               </div>
               <div class="form-group">
-                <label>Model</label>
-                <input v-model="form.model" class="input-field" placeholder="T54W, T57W">
+                <label for="provisioning-templates-model">Model</label>
+                <input id="provisioning-templates-model" v-model="form.model" class="input-field" placeholder="T54W, T57W">
               </div>
               <div class="form-group">
-                <label>Template Name</label>
-                <input v-model="form.name" class="input-field" placeholder="Yealink T5 Series Default">
+                <label for="provisioning-templates-template-name">Template Name</label>
+                <input id="provisioning-templates-template-name" v-model="form.name" class="input-field" placeholder="Yealink T5 Series Default">
               </div>
               
               <div class="divider"></div>
@@ -565,7 +565,6 @@ const deleteTemplate = async (template) => {
 
 .stats-row { display: flex; gap: 16px; margin-bottom: 20px; }
 .stat-card { flex: 1; background: white; border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; text-align: center; }
-.stat-card.highlight { border-color: var(--primary-color); background: #f0f9ff; }
 .stat-value { font-size: 28px; font-weight: 700; color: var(--text-primary); }
 .stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
 

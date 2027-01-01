@@ -421,8 +421,8 @@ const changePassword = async () => {
   
   .settings-nav {
     width: 100%;
-    flex-direction: row;
-    overflow-x: auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
     gap: 4px;
     padding: 4px;
     background: var(--bg-app);
@@ -549,10 +549,6 @@ const changePassword = async () => {
     padding: 8px 10px;
     font-size: 11px;
     gap: 6px;
-  }
-  
-  .nav-btn span {
-    display: none;
   }
   
   .nav-icon {

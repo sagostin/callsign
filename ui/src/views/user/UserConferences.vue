@@ -115,24 +115,24 @@
         
         <div class="modal-body">
           <div class="form-group">
-            <label>Room Name</label>
-            <input v-model="newRoom.name" class="input-field" placeholder="e.g. Team Standup">
+            <label for="user-conferences-room-name">Room Name</label>
+            <input id="user-conferences-room-name" v-model="newRoom.name" class="input-field" placeholder="e.g. Team Standup">
           </div>
 
           <div class="form-row">
             <div class="form-group">
-              <label>Number to dial</label>
-              <input v-model="newRoom.extension" class="input-field code" inputmode="numeric" placeholder="3050">
+              <label for="user-conferences-number-to-dial">Number to dial</label>
+              <input id="user-conferences-number-to-dial" v-model="newRoom.extension" class="input-field code" inputmode="numeric" placeholder="3050">
             </div>
             <div class="form-group">
-              <label>PIN (Optional)</label>
-              <input v-model="newRoom.pin" class="input-field code" inputmode="numeric" placeholder="1234">
+              <label for="user-conferences-pin">PIN (Optional)</label>
+              <input id="user-conferences-pin" v-model="newRoom.pin" class="input-field code" inputmode="numeric" placeholder="1234">
             </div>
           </div>
 
           <div class="form-group">
-            <label>Max Participants</label>
-            <select v-model="newRoom.maxParticipants" class="input-field">
+            <label for="user-conferences-max-participants">Max Participants</label>
+            <select id="user-conferences-max-participants" v-model="newRoom.maxParticipants" class="input-field">
               <option value="0">No limit</option>
               <option value="10">10 participants</option>
               <option value="25">25 participants</option>
@@ -567,7 +567,7 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 .input-field { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; }
 .input-field.code { font-family: monospace; }
 .checkbox-group { display: flex; flex-direction: column; gap: 8px; }
-.checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.checkbox-group .checkbox-row { text-transform: none; letter-spacing: normal; font-weight: 400; color: var(--text-primary); display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
 
 /* Modal */
 .modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); backdrop-filter: blur(4px); }
@@ -605,5 +605,6 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
   .stats-row { grid-template-columns: 1fr 1fr; gap: 12px; }
   .stat-card { padding: 12px; }
   .tab-content { padding: 12px; }
+  .form-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 </style>

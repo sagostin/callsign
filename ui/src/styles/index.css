@@ -1003,7 +1003,8 @@ svg.btn-icon:hover {
   /* Stack view header */
   .view-header {
     flex-direction: column;
-    align-items: flex-start;
+    /* pages centre it for the wide layout, which centres the title here */
+    align-items: flex-start !important;
     gap: var(--spacing-3);
   }
 

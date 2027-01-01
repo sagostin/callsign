@@ -44,6 +44,7 @@ function finishExtensionSignIn(data) {
         id: extension.id,
         uuid: extension.uuid,
         username: extension.extension,
+        name: extension.caller_id || '',
         extension: extension.extension,
         tenant_id: extension.tenant_id,
         role: 'user',

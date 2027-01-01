@@ -33,7 +33,7 @@
         <div class="stat-value">{{ servers.length }}</div>
         <div class="stat-label">Fax Boxes</div>
       </div>
-      <div class="stat-card highlight">
+      <div class="stat-card">
         <div class="stat-value">{{ totalInbox }}</div>
         <div class="stat-label">Inbox</div>
       </div>
@@ -335,7 +335,6 @@ const handleRetryFax = async (faxId) => {
 
 .stats-row { display: flex; gap: 16px; margin-bottom: 20px; }
 .stat-card { flex: 1; background: white; border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; text-align: center; }
-.stat-card.highlight { border-color: var(--primary-color); background: #f0f9ff; }
 .stat-card.alert { border-color: #f59e0b; background: #fffbeb; }
 .stat-link { font: inherit; cursor: pointer; }
 .stat-link:hover { border-color: var(--primary-color); }

@@ -56,9 +56,9 @@
     <div class="filter-bar">
       <div class="search-box">
         <SearchIcon class="search-icon" />
-        <input type="text" v-model="searchQuery" placeholder="Search time conditions..." class="search-input">
+        <input aria-label="Search time conditions" type="text" v-model="searchQuery" placeholder="Search time conditions..." class="search-input">
       </div>
-      <select v-model="filterStatus" class="filter-select">
+      <select aria-label="Status" v-model="filterStatus" class="filter-select">
         <option value="">All Statuses</option>
         <option value="active">Currently Active</option>
         <option value="inactive">Not Active</option>
@@ -172,8 +172,8 @@
       
       <div class="modal-body">
         <div class="form-group">
-          <label>List Name</label>
-          <input v-model="holidayForm.name" class="input-field" placeholder="e.g. Public holidays">
+          <label for="time-conditions-list-name">List Name</label>
+          <input id="time-conditions-list-name" v-model="holidayForm.name" class="input-field" placeholder="e.g. Public holidays">
         </div>
 
         <div class="form-group">
@@ -185,8 +185,8 @@
         </div>
 
         <div v-if="holidayForm.source === 'url'" class="form-group">
-          <label>ICS/URL</label>
-          <input v-model="holidayForm.url" class="input-field" placeholder="https://example.com/holidays.ics">
+          <label for="time-conditions-ics-url">ICS/URL</label>
+          <input id="time-conditions-ics-url" v-model="holidayForm.url" class="input-field" placeholder="https://example.com/holidays.ics">
           <span class="help-text">Supports iCal (.ics) format</span>
         </div>
 

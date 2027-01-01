@@ -22,9 +22,9 @@
       <div class="stat-value">{{ carrierCount ?? '–' }}</div>
       <div class="stat-label">Carrier Routes</div>
     </div>
-    <div class="stat-card accent">
+    <div class="stat-card">
       <div class="stat-value">{{ enabledRoutesCount }}</div>
-      <div class="stat-label">Active Routes</div>
+      <div class="stat-label">Own entries switched on</div>
     </div>
   </div>
 
@@ -41,7 +41,7 @@
   <div class="tab-content" v-if="activeTab === 'inbound'">
     <div class="route-help">
       <InfoIcon class="help-icon" />
-      <span>Global inbound routes process calls that don't match specific tenant routes. First matching route wins.</span>
+      <span>These take calls to numbers no tenant has. The first one that matches is used.</span>
     </div>
 
     <div class="routes-list">
@@ -94,6 +94,7 @@
           <button :aria-label="`Delete ${route.name}`" class="btn-icon" @click="deleteInboundRoute(route)"><TrashIcon class="icon-sm text-bad" /></button>
         </div>
       </div>
+      <p v-if="!inboundRoutes.length" class="no-routes">No global inbound routes. Most servers need none: a number under Numbers already takes its calls to its tenant.</p>
     </div>
   </div>
 
@@ -172,12 +173,12 @@
       <div class="modal-body">
         <div class="form-row">
           <div class="form-group flex-2">
-            <label>Route Name</label>
-            <input v-model="inboundForm.name" class="input-field" placeholder="e.g. Carrier Handover">
+            <label for="system-routes-route-name">Route Name</label>
+            <input id="system-routes-route-name" v-model="inboundForm.name" class="input-field" placeholder="e.g. Carrier Handover">
           </div>
           <div class="form-group">
-            <label>Context</label>
-            <input v-model="inboundForm.context" class="input-field code" placeholder="public">
+            <label for="system-routes-context">Context</label>
+            <input id="system-routes-context" v-model="inboundForm.context" class="input-field code" placeholder="public">
           </div>
         </div>
 
@@ -253,30 +254,30 @@
       
       <div class="modal-body">
         <div class="form-group">
-          <label>Route Name</label>
-          <input v-model="outboundForm.name" class="input-field" placeholder="e.g. Emergency Override">
+          <label for="system-routes-route-name-2">Route Name</label>
+          <input id="system-routes-route-name-2" v-model="outboundForm.name" class="input-field" placeholder="e.g. Emergency Override">
         </div>
 
         <div class="form-group">
-          <label>Pattern (Regex)</label>
-          <input v-model="outboundForm.pattern" class="input-field code" placeholder="^911$">
+          <label for="system-routes-pattern">Pattern (Regex)</label>
+          <input id="system-routes-pattern" v-model="outboundForm.pattern" class="input-field code" placeholder="^911$">
           <span class="help-text">Global regex match on dialed digits.</span>
         </div>
 
         <div class="form-row">
           <div class="form-group">
-            <label>Strip Digits</label>
-            <input type="number" v-model="outboundForm.strip" class="input-field" placeholder="0">
+            <label for="system-routes-strip-digits">Strip Digits</label>
+            <input id="system-routes-strip-digits" type="number" v-model="outboundForm.strip" class="input-field" placeholder="0">
           </div>
           <div class="form-group">
-            <label>Prepend</label>
-            <input v-model="outboundForm.prepend" class="input-field code" placeholder="">
+            <label for="system-routes-prepend">Prepend</label>
+            <input id="system-routes-prepend" v-model="outboundForm.prepend" class="input-field code" placeholder="">
           </div>
         </div>
 
         <div class="form-group">
-          <label>Trunk</label>
-          <select v-model="outboundForm.gateway" class="input-field">
+          <label for="system-routes-trunk">Trunk</label>
+          <select id="system-routes-trunk" v-model="outboundForm.gateway" class="input-field">
             <option value="">Choose a trunk…</option>
             <option v-for="gw in gateways" :key="gw.id" :value="gw.gateway_name">{{ gw.name || gw.gateway_name }}</option>
           </select>
@@ -711,6 +712,7 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.no-routes { margin: 0; padding: 32px 20px; text-align: center; font-size: 13px; color: var(--text-muted); }
 .view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-lg); }
 .header-actions { display: flex; gap: 8px; }
 
@@ -820,10 +822,6 @@ onMounted(() => {
   border-radius: 8px;
   padding: 16px;
   text-align: center;
-}
-.stat-card.accent {
-  border-color: var(--primary-color);
-  background: linear-gradient(135deg, #f8faff 0%, #eef4ff 100%);
 }
 .stat-value {
   font-size: 28px;

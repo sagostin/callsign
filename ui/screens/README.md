@@ -1,6 +1,6 @@
 # Screens
 
-Takes a picture of every tenant admin and system admin page, its tabs, its "New" form and its first "Edit" form, and measures common faults on each. Use it before and after a UI change, or to review a whole area at once.
+Takes a picture of every tenant admin, system admin and user portal page, its tabs, its "New" form and its first "Edit" form, and measures common faults on each. Use it before and after a UI change, or to review a whole area at once.
 
 It needs Node 22 or later and Chrome or Chromium, and nothing from npm. It opens forms and never saves one.
 
@@ -11,6 +11,9 @@ export SCREENS_URL=http://127.0.0.1:5173 SCREENS_USER=... SCREENS_PASS=...   # a
 node screens/seed.mjs up            # makes a sample tenant and prints its id
 SCREENS_TENANT=<id> node screens/run.mjs
 SCREENS_TENANT=<id> node screens/run.mjs 'Inbound Calls'  # one area, group or page
+
+# the user portal, as an extension. Set SCREENS_PORTAL_PASS before "seed.mjs up"
+SCREENS_PORTAL=201@<the tenant's domain> SCREENS_PORTAL_PASS=... node screens/run.mjs
 node screens/seed.mjs down <id>     # deletes the sample tenant
 ```
 

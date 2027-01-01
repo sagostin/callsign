@@ -105,8 +105,8 @@
 
       <div class="empty-state" v-if="filteredCalls.length === 0">
         <PhoneOffIcon class="empty-icon" />
-        <p>No calls found</p>
-        <span class="text-muted text-sm">Try adjusting your filters</span>
+        <p>{{ callHistory.length ? 'No calls match' : 'No calls yet' }}</p>
+        <span class="text-muted text-sm">{{ callHistory.length ? 'Try other filters.' : 'Calls you make and take show here.' }}</span>
       </div>
     </div>
 
@@ -337,7 +337,7 @@ const addToContacts = async (call) => {
 .search-input { width: 100%; padding: 10px 12px 10px 38px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 13px; }
 
 .filter-group { display: flex; gap: 2px; background: var(--bg-app); padding: 3px; border-radius: 8px; }
-.filter-btn { padding: 8px 14px; border: none; background: transparent; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; color: var(--text-muted); }
+.filter-btn { flex: 1; padding: 8px 10px; white-space: nowrap; border: none; background: transparent; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; color: var(--text-muted); }
 .filter-btn.active { background: white; color: var(--text-primary); box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
 
 .filter-select { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 13px; background: white; }

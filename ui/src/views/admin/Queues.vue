@@ -18,7 +18,7 @@
         <div class="stat-value">{{ queues.length }}</div>
         <div class="stat-label">Call Queues</div>
       </div>
-      <div class="stat-card highlight">
+      <div class="stat-card">
         <div class="stat-value">{{ totalAgents }}</div>
         <div class="stat-label">Total Agents</div>
       </div>
@@ -178,7 +178,6 @@ const queueStrategyLabel = (s) => ({
   padding: 16px;
   text-align: center;
 }
-.stat-card.highlight { border-color: var(--primary-color); background: #f0f9ff; }
 .stat-card.alert { border-color: #f59e0b; background: #fffbeb; }
 .stat-value { font-size: 28px; font-weight: 700; color: var(--text-primary); }
 .stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }

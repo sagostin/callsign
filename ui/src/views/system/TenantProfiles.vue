@@ -38,8 +38,8 @@
       <div class="form-section">
         <div class="form-row">
           <div class="form-group">
-            <label>Profile Name</label>
-            <input v-model="activeProfile.name" class="input-field" placeholder="e.g. Enterprise" />
+            <label for="tenant-profiles-profile-name">Profile Name</label>
+            <input id="tenant-profiles-profile-name" v-model="activeProfile.name" class="input-field" placeholder="e.g. Enterprise" />
           </div>
         </div>
       </div>

@@ -87,8 +87,8 @@
       <div class="modal-body">
         <div class="form-row">
           <div class="form-group flex-2">
-            <label>Rule Name</label>
-            <input v-model="activeRule.dialplan_name" class="input-field" placeholder="e.g. intercept_all">
+            <label for="global-dial-plans-rule-name">Rule Name</label>
+            <input id="global-dial-plans-rule-name" v-model="activeRule.dialplan_name" class="input-field" placeholder="e.g. intercept_all">
           </div>
           <div class="form-group">
             <label for="gdpContext">Which calls</label>
@@ -102,8 +102,8 @@
 
         <div class="form-row">
           <div class="form-group">
-            <label>Order / Priority</label>
-            <input v-model.number="activeRule.dialplan_order" type="number" class="input-field" placeholder="100">
+            <label for="global-dial-plans-order-priority">Order / Priority</label>
+            <input id="global-dial-plans-order-priority" v-model.number="activeRule.dialplan_order" type="number" class="input-field" placeholder="100">
           </div>
           <div class="form-group">
             <label class="checkbox-row beside-field">
@@ -116,8 +116,8 @@
         <p v-if="activeRule.dialplan_xml" class="help-text">This plan runs its own XML, so the conditions and actions below aren't used.</p>
 
         <div class="form-group">
-          <label>Description</label>
-          <input v-model="activeRule.description" class="input-field" placeholder="What does this rule do?">
+          <label for="global-dial-plans-description">Description</label>
+          <input id="global-dial-plans-description" v-model="activeRule.description" class="input-field" placeholder="What does this rule do?">
         </div>
 
         <div class="divider"></div>

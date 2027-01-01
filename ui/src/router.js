@@ -21,6 +21,8 @@ const providerPage = (systemPath, tenantPage) => (to) => {
   return role === 'system_admin' ? systemPath : to.path.replace(/\/admin\/.*$/, `/admin/${tenantPage}`).replace(/\/$/, '')
 }
 
+const NotFound = () => import('./views/NotFound.vue')
+
 const routes = [
   // Auth Routes
   { path: '/login', component: Login, name: 'Login' },
@@ -38,14 +40,13 @@ const routes = [
       { path: 'messages', component: () => import('./views/admin/Messaging.vue'), name: 'PortalMessages' },
       { path: 'voicemail', component: UserVoicemail, name: 'PortalVoicemail' },
       { path: 'conferences', component: () => import('./views/user/UserConferences.vue'), name: 'PortalConferences' },
-      { path: 'conferences/schedule', component: () => import('./views/user/ScheduleMeeting.vue'), name: 'PortalScheduleMeeting' },
-      { path: 'conferences/recordings', component: () => import('./views/user/ConferenceRecordings.vue'), name: 'PortalConferenceRecordings' },
       { path: 'fax', component: () => import('./views/user/UserFax.vue'), name: 'PortalFax' },
       { path: 'contacts', component: UserContacts, name: 'PortalContacts' },
       { path: 'recordings', component: () => import('./views/user/UserRecordings.vue'), name: 'PortalRecordings' },
       { path: 'greetings', component: () => import('./views/user/UserGreetings.vue'), name: 'PortalGreetings' },
       { path: 'history', component: UserHistory, name: 'PortalHistory' },
       { path: 'settings', component: () => import('./views/user/UserSettings.vue'), name: 'PortalSettings' },
+      { path: ':pathMatch(.*)*', component: NotFound, name: 'PortalNotFound' },
     ]
   },
 
@@ -184,6 +185,7 @@ const routes = [
       { path: 'schedules', redirect: '/admin/time-conditions' },
       { path: 'schedules/new', redirect: '/admin/time-conditions/new' },
       { path: 'schedules/:id', redirect: to => `/admin/time-conditions/${to.params.id}` },
+      { path: ':pathMatch(.*)*', component: NotFound, name: 'TenantNotFound' },
     ]
   },
 
@@ -246,6 +248,7 @@ const routes = [
       { path: 'security', component: () => import('./views/system/SystemSecurity.vue'), name: 'SystemSecurity' },
       { path: 'backups', component: () => import('./views/system/Backups.vue'), name: 'SystemBackups' },
       { path: 'config-inspector', component: () => import('./views/system/ConfigInspector.vue'), name: 'ConfigInspector' },
+      { path: ':pathMatch(.*)*', component: NotFound, name: 'SystemNotFound' },
     ]
   }
 ]

@@ -36,13 +36,6 @@
         </div>
       </div>
 
-      <!-- Active Call on Device Indicator -->
-      <div class="active-call-indicator" v-if="deviceHasActiveCall">
-        <div class="pulse-ring"></div>
-        <PhoneCallIcon class="call-icon" />
-        <span>Call on {{ boundDevice?.name }}</span>
-        <button class="btn-take-control" @click="takeCallControl">Take Control</button>
-      </div>
     </div>
 
     <AppPrompt />
@@ -256,7 +249,7 @@
 <script setup>
 import { ref, computed, onMounted, toRef, watch, inject } from 'vue'
 import { 
-  Phone as PhoneIcon, PhoneOff as PhoneOffIcon, PhoneCall as PhoneCallIcon,
+  Phone as PhoneIcon, PhoneOff as PhoneOffIcon,
   PhoneMissed as PhoneMissedIcon, PhoneOutgoing as PhoneOutgoingIcon, PhoneIncoming as PhoneIncomingIcon,
   Mic as MicIcon, MicOff as MicOffIcon, Pause as PauseIcon,
   ArrowRightLeft as ArrowRightLeftIcon, Grid3x3 as GridIcon,
@@ -281,8 +274,6 @@ const toast = inject('toast')
 // ============================================
 
 const showDeviceMenu = ref(false)
-const deviceHasActiveCall = ref(false)
-
 // Colleagues in the company directory, and how they are now
 const people = ref([])
 const side = ref('recent')
@@ -337,10 +328,6 @@ const bindDevice = (device) => {
   if (device.status === 'offline') return
   sip.bindToDevice(device)
   showDeviceMenu.value = false
-}
-
-const takeCallControl = () => {
-  toast?.info('Call control transfer requires active SIP.js session')
 }
 
 // ============================================
@@ -731,32 +718,6 @@ onMounted(async () => {
 .menu-backdrop { position: fixed; inset: 0; z-index: 99; }
 
 /* Active Call Indicator */
-.active-call-indicator {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 16px;
-  background: #dcfce7;
-  border: 1px solid #22c55e;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 500;
-  color: #16a34a;
-}
-.call-icon { width: 16px; height: 16px; }
-.pulse-ring { width: 8px; height: 8px; background: #22c55e; border-radius: 50%; animation: pulse 1.5s infinite; }
-.btn-take-control {
-  margin-left: auto;
-  padding: 4px 12px;
-  background: #22c55e;
-  color: white;
-  border: none;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
 /* Dialer Main */
 .dialer-main { display: flex; gap: 24px; flex: 1; max-width: 900px; margin: 0 auto; width: 100%; }
 

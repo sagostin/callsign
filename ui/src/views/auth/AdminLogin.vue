@@ -22,8 +22,8 @@
         </div>
 
         <div class="form-group">
-          <label>Username</label>
-          <input 
+          <label for="admin-login-username">Username</label>
+          <input id="admin-login-username"
             v-model="username"
             type="text" 
             class="input-field" 
@@ -34,8 +34,8 @@
         </div>
 
         <div class="form-group">
-          <label>Password</label>
-          <input 
+          <label for="admin-login-password">Password</label>
+          <input id="admin-login-password"
             v-model="password"
             type="password" 
             class="input-field" 

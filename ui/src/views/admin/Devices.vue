@@ -42,22 +42,22 @@
   <div class="filter-bar">
     <div class="search-box">
       <SearchIcon class="search-icon" />
-      <input type="text" v-model="searchQuery" placeholder="Search by MAC, model, extension..." class="search-input">
+      <input aria-label="Search by MAC, model, extension" type="text" v-model="searchQuery" placeholder="Search by MAC, model, extension..." class="search-input">
     </div>
-    <select v-model="filterStatus" class="filter-select">
+    <select aria-label="Status" v-model="filterStatus" class="filter-select">
       <option value="">All Statuses</option>
       <option value="Registered">Registered</option>
       <option value="Offline">Not signed in</option>
     </select>
-    <select v-model="filterLocation" class="filter-select">
+    <select aria-label="Location" v-model="filterLocation" class="filter-select">
       <option value="">All Locations</option>
       <option v-for="loc in locations" :key="loc" :value="loc">{{ loc }}</option>
     </select>
-    <select v-model="filterModel" class="filter-select">
+    <select aria-label="Model" v-model="filterModel" class="filter-select">
       <option value="">All Models</option>
       <option v-for="m in models" :key="m" :value="m">{{ m }}</option>
     </select>
-    <select v-model="filterProfile" class="filter-select">
+    <select aria-label="Profile" v-model="filterProfile" class="filter-select">
       <option value="">All Profiles</option>
       <option v-for="p in deviceProfiles" :key="p.id" :value="p.id">{{ p.name }}</option>
     </select>
