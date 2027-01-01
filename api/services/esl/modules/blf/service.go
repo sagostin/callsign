@@ -138,12 +138,15 @@ func (s *Service) handleVoicemailProbe(conn *eventsocket.Connection, user, domai
 
 	// Count unread voicemails for this extension
 	var count int64
-	s.DB.Table("voicemail_messages").
-		Joins("JOIN voicemail_boxes ON voicemail_messages.voicemail_box_id = voicemail_boxes.id").
+	if err := s.DB.Model(&models.VoicemailMessage{}).
+		Joins("JOIN voicemail_boxes ON voicemail_messages.box_id = voicemail_boxes.id").
 		Joins("JOIN tenants ON voicemail_boxes.tenant_id = tenants.id").
-		Where("tenants.domain = ? AND voicemail_boxes.extension = ? AND voicemail_messages.read = false",
-			domain, user).
-		Count(&count)
+		Where("tenants.domain = ? AND voicemail_boxes.extension = ? AND voicemail_messages.is_new = ?",
+			domain, user, true).
+		Count(&count).Error; err != nil {
+		log.WithError(err).Error("BLF: couldn't count a mailbox's new messages")
+		return err
+	}
 
 	hasUnread := count > 0
 	return s.turnLamp(conn, hasUnread, fullUser, "voicemail")

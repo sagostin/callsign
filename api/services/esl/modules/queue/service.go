@@ -349,7 +349,7 @@ func (s *Service) join(conn *esl.Call, call *eventsocket.Event, queue *models.Qu
 				qstep(models.StepNoAnswer, "Waited the queue's maximum time", "")
 			case "NO_AGENT_TIMEOUT":
 				qstep(models.StepNoAnswer, "No agents available", "")
-			case "BREAK_OUT":
+			case "BREAK_OUT", "EXIT_WITH_KEY":
 				qstep(models.StepKey, "Caller left the queue", "")
 			}
 		}

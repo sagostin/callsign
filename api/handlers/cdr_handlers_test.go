@@ -29,7 +29,7 @@ func TestListAndExportCDRUseStartTime(t *testing.T) {
 	if err := db.AutoMigrate(&models.CallRecord{}); err != nil {
 		t.Fatal(err)
 	}
-	day := time.Date(2026, 12, 20, 0, 0, 0, 0, time.Local)
+	day := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC) // days are the tenant's, UTC with none set
 	db.Create(&models.CallRecord{TenantID: 7, CallerIDNumber: "1001", StartTime: day.Add(-2 * time.Hour), BillableSec: 1})
 	db.Create(&models.CallRecord{TenantID: 7, CallerIDNumber: "1001", StartTime: day.Add(15 * time.Hour), BillableSec: 2})
 	db.Create(&models.CallRecord{TenantID: 7, CallerIDNumber: "1001", StartTime: day.Add(30 * time.Hour), BillableSec: 3})
