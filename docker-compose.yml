@@ -71,8 +71,6 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
       - POSTGRES_DB=${POSTGRES_DB:-callsign}
       - POSTGRES_SSLMODE=${POSTGRES_SSLMODE:-disable}
-      - REDIS_HOST=${REDIS_HOST:-127.0.0.1}
-      - REDIS_PORT=${REDIS_PORT:-6379}
       - CLICKHOUSE_HOST=${CLICKHOUSE_HOST:-127.0.0.1}
       - CLICKHOUSE_PORT=${CLICKHOUSE_PORT:-9000}
       - CLICKHOUSE_ENABLED=${CLICKHOUSE_ENABLED:-false}
@@ -218,23 +216,6 @@ services:
       retries: 5
 
   # ========================
-  # Redis
-  # ========================
-  redis:
-    image: redis:7-alpine
-    container_name: callsign-redis
-    restart: unless-stopped
-    network_mode: "host"
-    command: redis-server --appendonly yes
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: [ "CMD", "redis-cli", "ping" ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # ========================
   # ClickHouse (Analytics)
   # ========================
   clickhouse:
@@ -293,7 +274,6 @@ services:
 
 volumes:
   postgres_data:
-  redis_data:
   clickhouse_data:
   clickhouse_logs:
   loki_data:

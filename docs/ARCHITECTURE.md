@@ -58,7 +58,6 @@ CallSign is a multi-tenant cloud PBX platform built on FreeSWITCH. It has three 
 | `api` | callsign-api | 8080 | The Go binary |
 | `freeswitch` | callsign-freeswitch | 5060, 5080, 8021… | Optional, built from source |
 | `postgres` | callsign-postgres | 5432 | Persistent volume |
-| `redis` | callsign-redis | 6379 | The API doesn't use it |
 | `clickhouse` | callsign-clickhouse | 9000, 8123 | Call records for analytics (optional) |
 | `loki` | callsign-loki | 3100 | Logs |
 | `grafana` | callsign-grafana | 3000 | Dashboards |
