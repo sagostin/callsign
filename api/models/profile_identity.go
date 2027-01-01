@@ -9,7 +9,7 @@ import (
 )
 
 // WithProfile returns ext with the caller ID, emergency number, location,
-// account code, ring tone, pickup groups and limits its profile sets, where it has none of its own.
+// account code, ring tone, pickup groups, limits and allowed addresses its profile sets, where it has none of its own.
 //
 // An extension with a location of its own is somewhere else than its
 // profile says, so it doesn't take the profile's emergency number either:
@@ -20,7 +20,7 @@ func WithProfile(db *gorm.DB, ext *Extension) *Extension {
 	}
 	var p ExtensionProfile
 	if db.Select("id", "outbound_caller_id_name", "outbound_caller_id_number", "emergency_caller_id_number", "location_id", "account_code",
-		"ring_tone", "call_group", "pickup_group", "max_calls", "max_phones").
+		"ring_tone", "call_group", "pickup_group", "max_calls", "max_phones", "allowed_addresses").
 		Where("id = ? AND tenant_id = ?", *ext.ProfileID, ext.TenantID).Limit(1).Find(&p).RowsAffected == 0 {
 		return ext
 	}
@@ -40,6 +40,7 @@ func (p *ExtensionProfile) fill(ext *Extension) *Extension {
 	or(&e.RingTone, p.RingTone)
 	or(&e.CallGroup, p.CallGroup)
 	or(&e.PickupGroup, p.PickupGroup)
+	or(&e.AllowedAddresses, p.AllowedAddresses)
 	if e.MaxCalls == nil {
 		e.MaxCalls = p.MaxCalls
 	}

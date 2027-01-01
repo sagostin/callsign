@@ -11,6 +11,7 @@ import (
 	"callsign/models"
 
 	"github.com/gofiber/fiber/v2"
+	log "github.com/sirupsen/logrus"
 )
 
 // The phones and apps signed in to the phone system now, as FreeSWITCH has
@@ -85,6 +86,11 @@ func (h *Handler) signedInNow(tenantID uint) ([]signedIn, bool, error) {
 	byID, byNumber := map[uint]*models.Extension{}, map[string]*models.Extension{}
 	for i := range exts {
 		byID[exts[i].ID], byNumber[exts[i].Extension] = &exts[i], &exts[i]
+	}
+	for i := range exts { // a phone can sign in with the number alias too
+		if a := strings.TrimSpace(exts[i].NumberAlias); a != "" && byNumber[a] == nil {
+			byNumber[a] = &exts[i]
+		}
 	}
 
 	out := []signedIn{}
@@ -222,4 +228,24 @@ func (h *Handler) SignOutPhone(c *fiber.Ctx) error {
 		return fail(err)
 	}
 	return c.JSON(fiber.Map{"message": message})
+}
+
+// signOutDisallowed ends the sign-ins of a tenant's phones at addresses their
+// extensions don't allow (any more). FreeSWITCH refuses them from now on, but
+// would ring them until they ran out.
+func (h *Handler) signOutDisallowed(tenantID uint) {
+	list, _, err := h.signedInNow(tenantID)
+	if err != nil {
+		log.Warnf("Couldn't check where phones are signed in from: %v", err)
+		return
+	}
+	for _, s := range list {
+		if s.app != nil || s.ext == nil || strings.ContainsAny(s.CallID, " \t\r\n") ||
+			models.AddressAllowed(models.WithProfile(h.DB, s.ext).AllowedAddresses, s.IP) {
+			continue
+		}
+		if _, err := h.sofiaAPI("sofia profile internal flush_inbound_reg " + s.CallID); err != nil {
+			log.Warnf("Couldn't sign out a phone of extension %s at %s: %v", s.Extension, s.IP, err)
+		}
+	}
 }

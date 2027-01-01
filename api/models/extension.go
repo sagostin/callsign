@@ -136,9 +136,9 @@ type Extension struct {
 	SIPForceContact string `json:"sip_force_contact"` // NDLB-connectile-dysfunction, etc.
 	SIPForceExpires int    `json:"sip_force_expires"` // Force re-registration interval
 
-	// Security
-	AuthACL string `json:"auth_acl"` // ACL for this extension
-	CIDR    string `json:"cidr"`     // IP-based auth (e.g., "192.168.1.0/24")
+	// AllowedAddresses are where its phones may be: "" for its profile's
+	// (allowed_addresses.go).
+	AllowedAddresses string `json:"allowed_addresses"`
 
 	// Call groups
 	// RingTone is a ring tone name (ring_tone.go) sent with calls to this
@@ -146,9 +146,6 @@ type Extension struct {
 	RingTone    string `json:"ring_tone"`
 	CallGroup   string `json:"call_group"`   // Group for pickup
 	PickupGroup string `json:"pickup_group"` // Group to pickup from
-
-	// Media bypass
-	BypassMedia string `json:"bypass_media"` // bypass-media, bypass-media-after-bridge, proxy-media
 
 	// Directory
 	DirectoryFirstName    string `json:"directory_first_name"`
