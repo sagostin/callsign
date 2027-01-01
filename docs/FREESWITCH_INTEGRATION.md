@@ -2,12 +2,14 @@
 
 ## Overview
 
-CallSign interfaces with FreeSWITCH through two complementary communication channels. Together, they replace static configuration files with a fully dynamic, database-driven system.
+CallSign and FreeSWITCH talk over two channels. Together they replace most of FreeSWITCH's static configuration with what is in the database.
 
 | Channel | Direction | Protocol | Purpose |
 |---|---|---|---|
-| **XML CURL** | FreeSWITCH → CallSign | HTTP POST | Dynamic configuration (directory, dialplan, sofia config) |
-| **ESL (Event Socket)** | CallSign → FreeSWITCH | TCP socket | Command execution, event subscription, call control |
+| **XML CURL** | FreeSWITCH → CallSign | HTTP POST | Users, dialplan and module configuration, when FreeSWITCH needs them |
+| **CDR** | FreeSWITCH → CallSign | HTTP POST | A record of each finished call |
+| **ESL inbound** | CallSign → FreeSWITCH | TCP, port 8021 | Commands and the event stream |
+| **ESL outbound** | FreeSWITCH → CallSign | TCP, port 9001 | Calls that CallSign handles itself |
 
 ---
 
@@ -15,53 +17,44 @@ CallSign interfaces with FreeSWITCH through two complementary communication chan
 
 ### How It Works
 
-FreeSWITCH's `mod_xml_curl` module replaces static XML file lookups with HTTP requests. Whenever FreeSWITCH needs to resolve a user, generate a dialplan, or load module configuration, it POSTs a request to the CallSign API.
+FreeSWITCH's `mod_xml_curl` asks over HTTP where it would otherwise read a static XML file. Each time FreeSWITCH looks up a user, needs a dialplan or loads a module's configuration, it POSTs to the API. The handlers are in `api/handlers/freeswitch`.
 
 ### FreeSWITCH Configuration
 
-FreeSWITCH must be configured to use XML CURL. The relevant configuration files:
+The file is `install/freeswitch/etc/freeswitch/autoload_configs/xml_curl.conf.xml`. It has one binding per section, all alike:
 
-**`/etc/freeswitch/autoload_configs/xml_curl.conf.xml`**:
 ```xml
-<configuration name="xml_curl.conf" description="cURL XML Gateway">
-  <bindings>
-    <binding name="callsign">
-      <param name="gateway-url" value="http://127.0.0.1:8080/api/freeswitch/xmlapi"/>
-      <param name="bindings" value="directory|dialplan|configuration"/>
-      <param name="method" value="POST"/>
-    </binding>
-  </bindings>
-</configuration>
+<binding name="directory">
+  <param name="gateway-url" value="http://127.0.0.1:8080/api/freeswitch/directory" bindings="directory"/>
+  <param name="method" value="POST"/>
+  <param name="timeout" value="10"/>
+  <param name="gateway-credentials" value="freeswitch:REPLACE_WITH_FREESWITCH_API_KEY"/>
+  <param name="auth-scheme" value="basic"/>
+</binding>
 ```
 
 ### API Endpoint
 
-All XML CURL requests hit **`POST /api/freeswitch/xmlapi`** (or the section-specific routes `/api/freeswitch/directory`, `/api/freeswitch/dialplan`, `/api/freeswitch/configuration`).
+`POST /api/freeswitch/directory`, `/dialplan` and `/configuration` each answer one section. `/xmlapi` answers them all and is kept for older installs.
 
-**Authentication**: Requests from localhost (`127.0.0.1`, `::1`) are allowed without authentication. Non-local requests require HTTP Basic Auth where the password matches `FREESWITCH_API_KEY`.
+**Authentication**: every request to `/api/freeswitch/*` needs HTTP Basic authentication with `FREESWITCH_API_KEY` as the password, including requests from the same machine. The user name isn't checked; `freeswitch` is used by convention. The API doesn't start without the key.
 
 ### Request Format
 
-FreeSWITCH sends multipart form data with 100+ fields. The `XMLCurlRequest` struct in `xmlcurl.go` extracts the relevant ones:
+FreeSWITCH sends form data with 100 or more fields. `XMLCurlRequest` in `xmlcurl.go` holds the ones that are used:
 
 | Field | Used In | Description |
 |---|---|---|
-| `section` | All | Which section: `directory`, `dialplan`, `configuration`, `phrases` |
-| `tag_name` | Configuration | e.g., `configuration` |
-| `key_name` | Configuration | e.g., `name` |
-| `key_value` | Configuration | e.g., `sofia.conf` |
-| `user` | Directory | SIP username being looked up |
-| `domain` | Directory | SIP domain / tenant domain |
-| `action` | Directory | `sip_auth`, `reverse-auth`, `message-count` |
-| `purpose` | Directory | `gateways`, `network-list` |
-| `sip_profile` | Directory | Which SIP profile is requesting |
-| `context` | Dialplan | Dialplan context (e.g., `default`, `public`) |
-| `destination_number` | Dialplan | The dialed number |
-| `caller_id_number` | Dialplan | Caller's number |
+| `section` | All | `directory`, `dialplan`, `configuration` or `phrases` |
+| `key_value` | Configuration | The file asked for, such as `acl.conf` |
+| `user`, `domain` | Directory | Who is looked up, and the tenant's domain |
+| `action` | Directory | `sip_auth`, `reverse-auth-lookup`, `message-count` and others; all look up the user |
+| `purpose` | Directory | `gateways` or `network-list` |
+| `profile` | Directory | The SIP profile, when `purpose` is `gateways` |
+| `Hunt-Context`, `Hunt-Destination-Number`, … | Dialplan | Where the call is going. `Caller-*` is used when there is no `Hunt-*` |
+| `variable_*` | Dialplan | Variables of the call |
 
 ### Response Format
-
-All responses are XML documents in FreeSWITCH's expected format:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -72,7 +65,7 @@ All responses are XML documents in FreeSWITCH's expected format:
 </document>
 ```
 
-If no data is found, a "not found" result is returned, which tells FreeSWITCH to fall back to static files:
+When CallSign has nothing to say it answers "not found", and FreeSWITCH uses its static files:
 
 ```xml
 <document type="freeswitch/xml">
@@ -82,319 +75,209 @@ If no data is found, a "not found" result is returned, which tells FreeSWITCH to
 </document>
 ```
 
+`phrases` is always answered this way.
+
 ---
 
 ## Section: Directory (`directory.go`)
 
-Handles SIP user registration, authentication, and presence.
-
 ### When Called
 
-- SIP REGISTER request arrives
-- SIP INVITE needs authentication
-- Voicemail message count query
-- BLF/presence subscription
+- A phone registers or places a call, and has to prove who it is
+- FreeSWITCH dials `user/<extension>@<domain>`
+- A message count is looked up
+- A SIP profile starts or is rescanned (`purpose=gateways`): the answer holds the profile's trunks, and every enabled tenant's domain as an alias
 
 ### What It Does
 
-1. Looks up the **tenant** by domain name
-2. Finds the **extension** by the `user` field within that tenant
-3. Generates XML with:
-   - SIP authentication credentials (password from DB)
-   - Extension parameters (CID, effective CID, voicemail settings)
-   - Extension variables (tenant_id, domain_name, user_context, etc.)
-   - Call handling chain variables (call forwarding, DND, etc.)
+1. Finds the **tenant** by the domain. A tenant assigned to another server is refused here.
+2. Finds who the `user` is within that tenant:
+   - an extension, by its number or number alias
+   - a device's own sign-in (`d_…`, `dev_…`)
+   - a browser phone's or app's sign-in (`web_…`, `app_…`), if the tenant has the softphone module and the extension may use it
+3. Answers with a hash of the credentials (`a1-hash`), not the password, and with the user's parameters and variables.
 
 ### Key Variables Set
 
 | Variable | Purpose |
 |---|---|
-| `tenant_id` | Multi-tenant isolation in dialplan |
-| `domain_name` | Tenant's SIP domain |
-| `user_context` | Dialplan context for this user (typically `default`) |
-| `effective_caller_id_name/number` | Outbound caller ID |
-| `callgroup` | Extension's call group |
-| `voicemail_enabled` | Whether voicemail is active |
-| `call_forward_*` | Call forwarding settings (busy, no-answer, unconditional) |
+| `domain_name`, `domain_uuid` | The tenant |
+| `extension`, `extension_uuid` | The extension |
+| `user_context` | Dialplan context of its calls: the tenant's domain |
+| `effective_caller_id_name/number` | Caller ID shown to colleagues |
+| `outbound_caller_id_name/number` | Caller ID on outside calls |
+| `emergency_caller_id_name/number` | Caller ID on emergency calls |
+| `toll_allow` | What it may call |
+| `call_timeout`, `hold_music`, `call_group`, `pickup_group` | Call settings |
+| `forward_all_*`, `forward_busy_*`, `forward_no_answer_*`, `forward_user_not_registered_*` | Forwarding |
+| `do_not_disturb`, `follow_me_enabled` | Do not disturb, follow me |
+
+The full list is in `directory.go`.
 
 ---
 
 ## Section: Dialplan (`dialplan.go`)
 
-Generates dynamic dialplan XML based on the request context and destination number.
-
 ### Contexts
 
-The dialplan generates rules for different contexts:
-
-| Context | Triggered By | Purpose |
+| Context | Used By | Contents |
 |---|---|---|
-| `default` | Internal extension calls | Extension-to-extension dialing, feature codes, outbound |
-| `public` | Inbound calls from trunks | DID → routing destination mapping |
-| `features` | Feature code execution | Star-code handling (*67, *72, *98, etc.) |
+| `public` | Calls from trunks | The number that was called, and where it goes |
+| The tenant's domain, such as `acme.example.com` | Calls by the tenant's phones, and calls sent on from `public` | Everything that can be dialed in that tenant |
 
-### Dialplan Priority Order (Default Context)
-
-1. **Emergency numbers** (911, 112) — Highest priority
-2. **Feature codes** — Star codes (*67, *72, *98, etc.)
-3. **Internal extensions** — Direct extension dialing
-4. **Ring groups** — Group dialing patterns
-5. **Conference bridges** — Conference access numbers
-6. **Queue access** — Call center queue numbers
-7. **IVR menus** — Auto-attendant access
-8. **Outbound routes** — PSTN dialing via gateways (pattern-matched)
-9. **Call blocks** — Block specific patterns
+Hand-written dial plans with the context `global` are added to every tenant's context.
 
 ### Inbound Route Matching (Public Context)
 
-For incoming calls, the dialplan matches the `destination_number` (DID) against configured inbound routes and generates actions based on the route's destination:
+1. The number that was called is looked up, in the forms carriers send it (with and without `+` or the country code). Numbers with a regular expression come after exact ones.
+2. The provider's block list, the tenant's own, and the number's caller rules are applied.
+3. The call gets its tenant's variables: `tenant_id`, `domain_name`, `call_direction=inbound`, recording, language, line limit.
+4. It is sent to its destination in the tenant's context.
 
-| Destination Type | Dialplan Action |
-|---|---|
-| Extension | `bridge` to extension's endpoints |
-| Ring Group | `bridge` with ring strategy |
-| Queue | `callcenter` application |
-| IVR Menu | `socket` to IVR module |
-| Voicemail | `socket` to voicemail module |
-| External Number | `bridge` via gateway |
-| Time Condition | Conditional branching |
-| Call Flow | Toggle-based routing |
+Destinations of every kind (extension, ring group, queue, menu, mailbox, fax box and so on) are resolved in one place, `models.ResolveDestination`; the kinds are in `api/models/destination_registry.go`.
+
+A call that comes in on a tenant's own trunk reaches only that tenant's numbers. Calls to a tenant that is turned off are refused, except for an hour after someone there called an emergency number. When several servers share the load, a call for a tenant on another server is passed on to it.
+
+### Dialplan Order (Tenant Context)
+
+`dialplanParts` in `dialplan.go` builds the context in this order:
+
+1. Number format: what was dialed becomes a full number, by the tenant's country
+2. The provider's block list, the check that the tenant is turned on, and the tenant's own blocks for outgoing calls
+3. What the caller's class of service allows, and its limit on calls at once
+4. Caller ID and language
+5. Global dial plans that go first
+6. Feature codes, speed dials and lamp keys
+7. Mailboxes and fax boxes
+8. Time conditions and call flows
+9. Ring groups, paging groups, bridges, conferences, queues and IVR menus
+10. Outside calls
+11. Extensions
+12. The tenant's own dial plans, and global ones that go last
+
+The route for an outside call is chosen for each call, by the tenant's routing rules and then the system's routes, and added to the cached dialplan. See [ROUTING_RULES_DESIGN.md](ROUTING_RULES_DESIGN.md).
 
 ### Generated Dialplan Structure
 
+Most entries set a few variables, name the module that handles the call, and connect it to CallSign:
+
 ```xml
-<document type="freeswitch/xml">
-  <section name="dialplan">
-    <context name="default">
-      <!-- Feature codes -->
-      <extension name="feature-dnd-toggle">
-        <condition field="destination_number" expression="^*78$">
-          <action application="socket" data="127.0.0.1:9001 async full"/>
-        </condition>
-      </extension>
-      
-      <!-- Internal dialing -->
-      <extension name="ext-1001">
-        <condition field="destination_number" expression="^1001$">
-          <action application="set" data="tenant_id=1"/>
-          <action application="socket" data="127.0.0.1:9001 async full"/>
-        </condition>
-      </extension>
-      
-      <!-- Outbound routes -->
-      <extension name="outbound-us-domestic">
-        <condition field="destination_number" expression="^1?(\d{10})$">
-          <action application="bridge" data="sofia/gateway/main-trunk/$1"/>
-        </condition>
-      </extension>
-    </context>
-  </section>
-</document>
+<extension name="ext-1001">
+  <condition field="destination_number" expression="^1001$">
+    <action application="set" data="callsign_app=callcontrol"/>
+    <action application="socket" data="127.0.0.1:9001 async full"/>
+  </condition>
+</extension>
 ```
+
+To see the real one, open **Dial Plan Viewer** in a tenant's admin pages.
 
 ---
 
 ## Section: Configuration (`configuration.go`)
 
-Provides dynamic module configuration to FreeSWITCH.
-
 ### Handled Configurations
 
 | `key_value` | What It Returns |
 |---|---|
-| `sofia.conf` | SIP profile definitions (internal, external, WebRTC, custom) |
-| `event_socket.conf` | ESL connection settings (port 8021, password) |
-| `callcenter.conf` | Queue definitions, tier/agent assignments |
-| `acl.conf` | Access control list rules |
-| `conference.conf` | Conference profile definitions |
-| `local_stream.conf` | Music-on-hold stream definitions |
-| `xml_cdr.conf` | CDR logging URL (→ `/api/freeswitch/cdr`) |
+| `acl.conf` | Access control lists, with the addresses of trunks |
+| `callcenter.conf` | Queues, agents and tiers |
+| `conference.conf` | Conference profiles: a default, and one per room |
+| `local_stream.conf` | Music on hold |
+| `voicemail.conf` | For installs that load `mod_voicemail`. CallSign's voicemail doesn't use it |
+| `xml_cdr.conf` | Where to send call records, with the credentials |
 
-### Sofia Profile Generation
+Everything else, `sofia.conf` and `event_socket.conf` included, comes from FreeSWITCH's static files.
 
-For `sofia.conf`, the handler generates complete SIP profile XML from database records:
+---
 
-1. Queries all `SIPProfile` records with their `SIPProfileSetting` values
-2. For each profile, generates `<profile>` with:
-   - Settings (SIP port, RTP range, codecs, TLS, etc.)
-   - Gateways attached to the profile
-   - Domains served by the profile
+## SIP Profile Management
 
-### Gateway Generation
+SIP profiles are kept in the database and written to files, as `sofia.conf` is static and includes `sip_profiles/*.xml`.
 
-Gateways (`Gateway` model) are rendered as Sofia gateway XML within their assigned SIP profile:
+1. **At startup**, the profiles `internal` and `external` are created from built-in defaults if they're missing, and every enabled profile is written to `SIP_PROFILES_PATH`. Files there are never read back: change a profile in **System → SIP Profiles**, not on disk.
+2. **On a change**, the profile's file is written again. Turning a profile off or deleting it removes its file.
+3. **To apply it**, CallSign starts a new profile, stops one that was removed, and restarts a renamed one. Changed settings need a restart of the profile, which ends its calls, so the page asks for that.
 
-```xml
-<gateway name="trunk-provider">
-  <param name="username" value="user"/>
-  <param name="password" value="pass"/>
-  <param name="realm" value="sip.provider.com"/>
-  <param name="proxy" value="sip.provider.com"/>
-  <param name="register" value="true"/>
-</gateway>
-```
+`internal` and `external` can't be deleted, nor can a profile that has trunks.
+
+Trunks aren't in the profile's file. FreeSWITCH gets them from the directory (`purpose=gateways`), and a changed trunk is taken down and added again with a rescan, without touching the others.
 
 ---
 
 ## Section: CDR (`cdr.go`)
 
-Receives call detail records from `mod_xml_cdr` via HTTP POST.
-
-### FreeSWITCH Configuration
-
-```xml
-<!-- autoload_configs/xml_cdr.conf.xml -->
-<configuration name="xml_cdr.conf">
-  <settings>
-    <param name="url" value="http://127.0.0.1:8080/api/freeswitch/cdr"/>
-    <param name="encode" value="true"/>
-    <param name="retries" value="3"/>
-  </settings>
-</configuration>
-```
+`mod_xml_cdr` posts each finished call to `POST /api/freeswitch/cdr`. Its configuration comes from the API (`xml_cdr.conf` above), so there is nothing to set by hand. Records that can't be delivered are kept in `/var/log/freeswitch/xml_cdr`.
 
 ### What It Does
 
-1. Parses the XML CDR payload
-2. Extracts call details (caller, destination, duration, hangup cause, timestamps)
-3. Resolves tenant from domain/variables
-4. Stores as `CallRecord` in PostgreSQL
-5. Triggers CDR sync to ClickHouse (if enabled, via periodic job)
+1. Parses the record. One that was already stored is accepted and ignored.
+2. Finds the tenant from the call's `tenant_id`, or else its domain.
+3. Stores it as a `CallRecord` in PostgreSQL, with the call's journey.
+4. Finishes what depends on the call: its queue visit, its recording, block counters, emergency alerts, scheduled calls, broadcasts and callbacks.
+5. Publishes an event for integrations.
+
+If ClickHouse is enabled, records are copied to it every five minutes, and copied records older than 90 days are removed from PostgreSQL.
 
 ---
 
 ## ESL — Event Socket Layer
 
-### Architecture Summary
-
-The ESL integration has two modes:
-
-**Inbound Mode** (CallSign connects TO FreeSWITCH):
-- Single persistent TCP connection to port 8021
-- Used for: sending API commands, subscribing to events
-- Managed by `esl.Client`
-
-**Outbound Mode** (FreeSWITCH connects TO CallSign):
-- Multiple TCP servers on loopback addresses
-- FreeSWITCH connects when dialplan action is `socket`
-- Each module (call control, voicemail, queue, etc.) runs its own server
-
 ### Inbound Client
 
-The inbound client (`services/esl/client.go`) manages a single connection:
+`services/esl/client.go` keeps one connection to FreeSWITCH, for commands and events. If it drops, it reconnects for as long as it takes, waiting 1 to 10 seconds between tries, and subscribes again.
 
-```
-CallSign API ─── TCP ───► FreeSWITCH ESL (:8021)
-                          Authenticate with password
-                          Subscribe to events
-                          Send api/bgapi commands
-                          Receive event stream
-```
-
-**Connection lifecycle**:
-1. `Connect()` — Dial FreeSWITCH ESL, authenticate
-2. `Subscribe(events...)` — Subscribe to event types
-3. `StartEventLoop()` — Begin reading events into buffered channel
-4. Events flow to `EventProcessor` for dispatch
-5. Auto-reconnect on connection loss (10 attempts with backoff)
-
-**API Commands**:
-- `API(command)` — Synchronous: blocks until result. E.g., `api status`, `api sofia status`
-- `BgAPI(command)` — Asynchronous: returns job UUID. Used for long-running commands like `sofia profile restart` that would otherwise block the connection.
+- `API(command)` waits for the answer.
+- `BgAPI(command)` returns a job's id at once. It is for commands that take long, such as a profile restart.
 
 ### Event Processing
 
-The `EventProcessor` (`events.go`) reads from the client's event channel and dispatches to handlers:
+`EventProcessor` (`events.go`) reads events from a buffer of 1,000 and hands them to whoever asked for that event with `Processor.On`. Events are dropped when the buffer is full, so handlers must be quick. It also keeps track of calls:
 
-```
-Event Channel (1000 buffer)
-    │
-    ▼
-EventProcessor.processEvents()
-    │
-    ├── Lookup channel UUID → find CallSession
-    ├── Dispatch to registered handlers by event name
-    └── Dispatch to wildcard (*) handlers
-```
-
-**Default Handlers** track call sessions through their lifecycle:
-
-| Event | Handler Action |
+| Event | Effect |
 |---|---|
-| `CHANNEL_CREATE` | Creates `CallSession`, sets A-leg, state → `ringing` |
-| `CHANNEL_ANSWER` | Records answer time, state → `answered` |
-| `CHANNEL_BRIDGE` | Registers B-leg, state → `bridged` |
-| `CHANNEL_HANGUP_COMPLETE` | Records hangup cause, removes session from tracker |
+| `CHANNEL_CREATE` | A `CallSession` starts, as `ringing` |
+| `CHANNEL_ANSWER` | `answered`, with the time |
+| `CHANNEL_BRIDGE` | `bridged`, with the other leg |
+| `CHANNEL_HANGUP_COMPLETE` | The session ends, with the hangup cause |
+
+The events subscribed to are listed in `client.go` and `api/main.go`.
 
 ### Outbound Modules
 
-Each module implements the `Service` interface and runs an ESL server on a unique loopback address. FreeSWITCH connects to these when the dialplan routes via `<action application="socket" data="address async full"/>`.
-
-**Module handler flow**:
+All modules share one listener, `ESL_OUTBOUND_ADDR` (default `127.0.0.1:9001`). The dialplan sets `callsign_app` to the module's name before the `socket` action, and the dispatcher (`server.go`) gives the connection to that module:
 
 ```
-FreeSWITCH ──── TCP connect ────► Module Server (127.0.0.x:9001)
-                                      │
-                                      ▼
-                                  module.Handle(conn)
-                                      │
-                                  conn.Execute("answer")
-                                  conn.Execute("playback", "greeting.wav")
-                                  conn.Execute("bridge", "user/1001@domain")
-                                      │
-                                  conn closes when call ends
+FreeSWITCH ── TCP connect ──► 127.0.0.1:9001
+                                  │
+                                  ▼
+                       Dispatcher reads callsign_app
+                                  │
+                                  ▼
+                       module.Handle(call, event)
+                         call.Execute("answer", …)
+                         call.Execute("playback", …)
 ```
 
-Each connection represents a single call session. The module has full control over the call, including:
-- Reading channel variables
-- Executing applications (answer, bridge, playback, record, etc.)
-- Collecting DTMF input
-- Transferring to other modules
-- Setting variables that persist across the call
+Each connection is one call. Build the dialplan actions with `route.SocketActions`, or `route.InCallSocketActions` for a code pressed during a call, rather than writing the address yourself.
 
 ### Module Details
 
-**Call Control** (`modules/callcontrol/`):
-- Handles general extension-to-extension bridging
-- Implements call handling rules (find-me/follow-me, DND, forwarding)
-- Manages SIP endpoint bridging with failover
-- Bridge timeout/no-answer handling with voicemail fallback
+Modules are in `api/services/esl/modules` and registered in `api/main.go`.
 
-**Voicemail** (`modules/voicemail/`):
-- Records voicemail messages
-- Plays greeting (personal or default)
-- Stores messages in DB as `VoicemailMessage`
-- Sends MWI (Message Waiting Indicator) events
-- Triggers email notification (voicemail-to-email)
+| Module | `callsign_app` | What it does |
+|---|---|---|
+| Call control | `callcontrol` | Calls to extensions and ring groups: call handling rules, forwarding, do not disturb, follow me, voicemail when nobody answers |
+| Voicemail | `voicemail` | Leaving and checking messages, message lamps, email |
+| Queue | `queue` | Waiting callers, with `mod_callcenter`; announcements, callbacks, statistics |
+| IVR | `ivr` | Runs the flow drawn in the menu editor |
+| Conference | `conference` | PINs, limits and live control of rooms |
+| Feature codes | `featurecodes` | Star codes, before and during a call |
+| Account codes | `accountcode` | Asks for a code before an outside call |
+| Fax | `fax` | Sends and receives faxes |
+| Wake | `wake` | Rings a closed app through a push notification |
 
-**Queue** (`modules/queue/`):
-- ACD queue handling via mod_callcenter integration
-- Agent status management
-- Queue statistics tracking
-- Hold music during wait
-
-**IVR** (`modules/ivr/`):
-- Multi-level IVR menu traversal
-- DTMF collection and option routing
-- Timeout and invalid input handling
-- Dynamic prompt playback (TTS or recorded)
-
-**Conference** (`modules/conference/`):
-- Conference room management
-- Live participant control (mute, deaf, kick)
-- Recording control
-- Session and participant tracking via DB
-- Uses the ESL Manager for API commands
-
-**Feature Codes** (`modules/featurecodes/`):
-- Star-code handling (*67, *72, *78, *98, etc.)
-- DB lookup of feature code definitions per tenant
-- Executes the mapped action (toggle DND, check voicemail, speed dial, etc.)
-- Supports dynamic feature code creation
-
-**BLF** (`modules/blf/`):
-- Busy Lamp Field subscriptions
-- Extension presence state updates
+`blf` is also there, but takes no calls: it answers phones that ask for the state of a lamp key.
 
 ---
 
@@ -403,97 +286,60 @@ Each connection represents a single call session. The module has full control ov
 ### Inbound PSTN Call → Extension
 
 ```
-PSTN ──► SIP Trunk ──► FreeSWITCH
+PSTN ──► SIP trunk ──► FreeSWITCH
                           │
-                          ├─ POST /freeswitch/dialplan (context=public)
-                          │   └─ API returns: match DID → route to extension 1001
+                          ├─ POST /api/freeswitch/dialplan (context=public)
+                          │   └─ the number belongs to acme.example.com, goes to 1001
                           │
-                          ├─ POST /freeswitch/directory (user=1001, domain=tenant.com)
-                          │   └─ API returns: auth credentials, extension settings
+                          ├─ POST /api/freeswitch/dialplan (context=acme.example.com)
+                          │   └─ 1001: callsign_app=callcontrol, socket
                           │
-                          ├─ Dialplan: <action application="socket" data="127.0.0.1:9001"/>
-                          │
-                          └─► Call Control module handles bridging
-                                │
-                                ├─ Query call handling rules
-                                ├─ Ring extension endpoints
-                                ├─ If no answer → transfer to voicemail module
-                                └─ ESL events → WebSocket → UI
+                          └─► Call control module
+                                ├─ call handling rules
+                                ├─ rings the extension's phones and apps
+                                └─ no answer: voicemail, or what the extension says
 ```
 
 ### Extension → Outbound PSTN Call
 
 ```
-Extension ──► SIP REGISTER + INVITE ──► FreeSWITCH
-                                            │
-                                            ├─ POST /freeswitch/directory (authentication)
-                                            │
-                                            ├─ POST /freeswitch/dialplan (context=default)
-                                            │   └─ API returns: match outbound pattern → gateway route
-                                            │
-                                            └─► Bridge via gateway to PSTN
-```
-
-### Feature Code (*98 Check Voicemail)
-
-```
-Extension dials *98 ──► FreeSWITCH
-                           │
-                           ├─ POST /freeswitch/dialplan (dest=*98, context=default)
-                           │   └─ API returns: route to feature codes module
-                           │
-                           ├─ <action application="socket" data="featurecodes_addr"/>
-                           │
-                           └─► Feature Codes module
-                                 │
-                                 ├─ Look up *98 = "check voicemail" action
-                                 ├─ Transfer call to voicemail module
-                                 └─ Voicemail plays messages, handles DTMF
+Phone ── INVITE ──► FreeSWITCH
+                      │
+                      ├─ POST /api/freeswitch/directory (who is it?)
+                      │
+                      ├─ POST /api/freeswitch/dialplan (context=acme.example.com)
+                      │   └─ allowed? which routing rule? which trunks?
+                      │
+                      └─► Bridge to the trunk
 ```
 
 ### Configuration Change Propagation
 
 ```
-Admin changes extension password in UI
+Admin saves an extension
     │
-    ├─ PUT /api/extensions/1001 → API updates PostgreSQL
-    │
-    ├─ API calls eslManager.ReloadXML()
-    │   └─ ESL Client sends: "api reloadxml" to FreeSWITCH
-    │
-    ├─ XML cache is flushed for affected patterns
-    │
-    └─ Next SIP REGISTER → FreeSWITCH re-fetches directory via XML CURL
-         └─ New password is returned
+    ├─ the API updates PostgreSQL
+    ├─ the XML cache is flushed
+    └─ the next lookup by FreeSWITCH gets the new data
 ```
+
+FreeSWITCH isn't told to reload for such changes, as it asks each time. Access lists are the exception: FreeSWITCH keeps those, so CallSign sends `reloadacl`.
 
 ---
 
 ## Cache Management
 
-XML CURL responses are cached with configurable TTLs to reduce database load:
+Answers to XML CURL are kept in the API's memory (`services/xmlcache`):
 
-| Section | Default TTL | Invalidation |
-|---|---|---|
-| Configuration | 1 hour | Manual flush or API change triggers |
-| Directory | 5 minutes | Extension/user updates |
-| Dialplan | 30 minutes | Route/feature code changes |
+| Section | Kept for |
+|---|---|
+| Configuration | 1 hour (`acl.conf` isn't kept) |
+| Directory | 5 minutes |
+| Dialplan | 30 minutes |
 
-**Cache endpoints**:
-- `GET /api/freeswitch/cache/flush` — Flush all or by pattern
-- `GET /api/freeswitch/cache/stats` — Cache hit/miss statistics
+Saving something in the admin pages flushes the cache, so changes apply to the next call. What differs from call to call, such as the route of an outside call, is worked out after the cache.
 
-The API automatically flushes relevant cache entries when data is modified through the admin interface (e.g., creating an extension flushes directory cache for that tenant's domain).
+**Cache endpoints**, with the same authentication as above:
 
----
-
-## SIP Profile Management
-
-SIP profiles are managed through a hybrid approach:
-
-1. **First boot**: `SIPProfileImporter` scans `/etc/freeswitch/sip_profiles/` for existing XML files and imports them into the database
-2. **After import**: Profiles are managed exclusively via the database and admin UI
-3. **On change**: `SIPProfileWriter` syncs DB profiles back to XML files (FreeSWITCH reads these for `sofia.conf`)
-4. **Reload**: `SofiaRescan` or `SofiaRestart` commands are sent via ESL to apply changes
-
-Protected system profiles (`internal`, `external`) cannot be deleted but can be modified.
+- `GET /api/freeswitch/cache/flush`: everything, one `?key=`, or a `?pattern=` with `*`
+- `GET /api/freeswitch/cache/stats`: how many entries are kept, expired and active

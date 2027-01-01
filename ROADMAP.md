@@ -1,6 +1,6 @@
 # CallSign roadmap
 
-**Updated 2026-12-30.** The source of truth for what works is the feature matrix in [docs/FEATURE_PARITY_PLAN.md](docs/FEATURE_PARITY_PLAN.md) §3: each feature is marked ✅ works end to end, 🟡 partial, 🔲 UI or model only, or ❌ missing, with what is left. The order of work is §7 of the same file. This page is a summary; when the two disagree, the matrix wins.
+**Updated 2026-12-31.** The source of truth for what works is the feature matrix in [docs/FEATURE_PARITY_PLAN.md](docs/FEATURE_PARITY_PLAN.md) §3: each feature is marked ✅ works end to end, 🟡 partial, 🔲 UI or model only, or ❌ missing, with what is left. The order of work is §7 of the same file. This page is a summary; when the two disagree, the matrix wins.
 
 The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked many things done that weren't, as `docs/REVIEW_2026-12-21.md` found. They are kept in `docs/old/` for history only.
 
@@ -18,8 +18,11 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
 - **Domains:** a certificate for each tenant's domain, the browser phone and TLS phones on a standard install.
 - **Operations:** SIP attackers blocked in the firewall; nightly encrypted backups, off-site copies, a checked restore, per-tenant export and import; reports on calls, extensions, numbers, queues and call quality.
 
+- **Limits:** extensions, calls at once, recording storage, and the text speech providers speak in a month, each from a plan or a tenant's own; the addresses an extension's phones may be at.
+
 ## Deferred
 
+- **DISA** (2026-12-31): calling in and entering a PIN to dial out. Shelved: not needed, and a common way in for toll fraud.
 - **Reseller tier, partner white-labelling and enforced licensing** (2026-12-25): not a priority now.
 - **Screen pops to a CRM** (2026-12-25): after the softphone and portal were checked end to end; still not scheduled.
 - **Outbound routing extras** (2026-12-30): not needed now.
@@ -28,8 +31,6 @@ The status pages this replaces (`GAP_STATUS.md` and the April roadmap) marked ma
   - A tenant's own recording that asks for a file number. The question itself works: a rule that takes any code puts what the caller keys in on the call record, unchecked.
 
 ## Next candidates
-
-From the recheck of the matrix on 2026-12-30:
 
 - **Multi-server** ([design](docs/MULTI_SERVER_DESIGN.md)): a standby server ([guide](docs/guides/STANDBY.md)) and tenants spread over several working servers ([guide](docs/guides/SHARED_LOAD.md)) are built, a tenant can be moved from one to another, servers pass calls on to each other, keep copies of each other's files, and the shared database can have a copy that takes over. System admins are told by email when one is in trouble. Next is takeover without an admin.
 

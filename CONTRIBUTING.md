@@ -12,7 +12,7 @@ Thank you for your interest in contributing to CallSign PBX! This document provi
 
 1. Fork the repository
 2. Clone your fork: `git clone https://github.com/yourname/callsign.git`
-3. Add upstream: `git remote add upstream https://github.com/original/callsign.git`
+3. Add upstream: `git remote add upstream https://github.com/sagostin/callsign.git`
 4. Create a branch: `git checkout -b feature/your-feature`
 
 ## Development Workflow
@@ -25,7 +25,7 @@ cp .env.example .env
 cp api/.env.example api/.env
 
 # Start infrastructure
-docker-compose up -d postgres redis
+docker compose up -d postgres
 
 # Install dependencies
 cd api && go mod download
@@ -44,12 +44,12 @@ cd ../ui && npm install
 ```bash
 # Backend tests
 cd api
+go vet ./...
+gofmt -l .
 go test ./...
-golangci-lint run
 
 # Frontend tests
 cd ui
-npm run lint
 npm test
 
 # Build verification
@@ -72,7 +72,7 @@ chore: update dependencies
 ### 5. Submit Pull Request
 
 1. Push to your fork: `git push origin feature/your-feature`
-2. Create PR against `main` branch
+2. Create PR against `master`
 3. Fill out PR template
 4. Link related issues: `Fixes #123`
 5. Request review from maintainers
@@ -83,7 +83,6 @@ chore: update dependencies
 
 - Follow [Effective Go](https://golang.org/doc/effective_go)
 - Use `gofmt` for formatting
-- Use `golint` for linting
 - Document exported functions
 - Handle all errors explicitly
 
@@ -175,23 +174,8 @@ func TestCreateWidget(t *testing.T) {
 
 ### Frontend
 
-- Unit tests for components
-- Tests for composables
-- E2E tests for critical paths
-
-```javascript
-import { mount } from '@vue/test-utils'
-import WidgetForm from './WidgetForm.vue'
-
-describe('WidgetForm', () => {
-  it('emits submit with form data', async () => {
-    const wrapper = mount(WidgetForm)
-    await wrapper.find('input').setValue('Test')
-    await wrapper.find('form').trigger('submit')
-    expect(wrapper.emitted('submit')).toBeTruthy()
-  })
-})
-```
+- Plain logic in `ui/src/services`, `ui/src/utils` and the `*Text.js` files has tests in `ui/tests`, run with Node's own test runner (`npm test`)
+- For pages, run [`ui/screens`](ui/screens/README.md) before and after a change
 
 ## Documentation
 

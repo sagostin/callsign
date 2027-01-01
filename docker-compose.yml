@@ -129,10 +129,6 @@ services:
       - DEFAULT_ADMIN_USERNAME=${DEFAULT_ADMIN_USERNAME:-admin}
       - DEFAULT_ADMIN_EMAIL=${DEFAULT_ADMIN_EMAIL:-}
       - DEFAULT_ADMIN_PASSWORD=${DEFAULT_ADMIN_PASSWORD:-}
-      - ENABLE_TRANSCRIPTION=${ENABLE_TRANSCRIPTION:-false}
-      - TRANSCRIPTION_PROVIDER=${TRANSCRIPTION_PROVIDER:-whisper}
-      - ENABLE_TTS=${ENABLE_TTS:-false}
-      - TTS_PROVIDER=${TTS_PROVIDER:-edge}
     volumes:
       - storage_data:/var/lib/callsign
       # FreeSWITCH shared paths - bind mount from host system

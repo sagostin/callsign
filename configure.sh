@@ -265,69 +265,6 @@ collect_email_config() {
     fi
 }
 
-collect_transcription_config() {
-    echo ""
-    echo -e "${CYAN}=== Transcription Configuration (Optional) ===${NC}"
-    echo ""
-    
-    prompt_yes_no "Enable voicemail/recording transcription?" "n" ENABLE_TRANSCRIPTION
-    
-    if [ "$ENABLE_TRANSCRIPTION" = "true" ]; then
-        echo ""
-        echo "Available providers:"
-        echo "  1) whisper  - Local Whisper or OpenAI API"
-        echo "  2) deepgram - Deepgram (cloud)"
-        echo "  3) assemblyai - AssemblyAI (cloud)"
-        echo "  4) custom - Custom API endpoint"
-        echo ""
-        prompt "Select provider (1-4)" "1" TRANSCRIPTION_CHOICE
-        
-        case $TRANSCRIPTION_CHOICE in
-            1) TRANSCRIPTION_PROVIDER="whisper";;
-            2) TRANSCRIPTION_PROVIDER="deepgram"
-               prompt "Deepgram API key" "" DEEPGRAM_API_KEY;;
-            3) TRANSCRIPTION_PROVIDER="assemblyai"
-               prompt "AssemblyAI API key" "" ASSEMBLYAI_API_KEY;;
-            4) TRANSCRIPTION_PROVIDER="custom"
-               prompt "Custom transcription API URL" "" CUSTOM_TRANSCRIPTION_URL;;
-            *) TRANSCRIPTION_PROVIDER="whisper";;
-        esac
-    else
-        TRANSCRIPTION_PROVIDER="whisper"
-    fi
-}
-
-collect_tts_config() {
-    echo ""
-    echo -e "${CYAN}=== Text-to-Speech Configuration (Optional) ===${NC}"
-    echo ""
-    
-    prompt_yes_no "Enable Text-to-Speech for IVR/announcements?" "n" ENABLE_TTS
-    
-    if [ "$ENABLE_TTS" = "true" ]; then
-        echo ""
-        echo "Available providers:"
-        echo "  1) edge    - Microsoft Edge TTS (free)"
-        echo "  2) openai  - OpenAI TTS"
-        echo "  3) elevenlabs - ElevenLabs"
-        echo "  4) piper   - Piper TTS (local)"
-        echo ""
-        prompt "Select provider (1-4)" "1" TTS_CHOICE
-        
-        case $TTS_CHOICE in
-            1) TTS_PROVIDER="edge";;
-            2) TTS_PROVIDER="openai"
-               prompt "OpenAI API key" "" OPENAI_API_KEY;;
-            3) TTS_PROVIDER="elevenlabs"
-               prompt "ElevenLabs API key" "" ELEVENLABS_API_KEY;;
-            4) TTS_PROVIDER="piper";;
-            *) TTS_PROVIDER="edge";;
-        esac
-    else
-        TTS_PROVIDER="edge"
-    fi
-}
-
 # ============================================================================
 # Generate Configuration Files
 # ============================================================================
@@ -355,8 +292,6 @@ generate_env_file() {
 # Domain & SSL
 # ===================================
 DOMAIN=$DOMAIN
-SSL_ENABLED=$SSL_ENABLED
-ADMIN_PANEL_URL=$site_url/admin
 # Where phones get their settings, and links in texts and webhooks point
 PUBLIC_URL=$public_url
 
@@ -373,18 +308,10 @@ POSTGRES_HOST=127.0.0.1
 POSTGRES_PORT=5432
 
 # ===================================
-# Redis
-# ===================================
-REDIS_HOST=127.0.0.1
-REDIS_PORT=6379
-REDIS_PASSWORD=
-
-# ===================================
 # ClickHouse (Analytics)
 # ===================================
 CLICKHOUSE_HOST=127.0.0.1
 CLICKHOUSE_PORT=9000
-CLICKHOUSE_HTTP_PORT=8123
 CLICKHOUSE_DB=callsign
 CLICKHOUSE_USER=default
 CLICKHOUSE_PASSWORD=
@@ -397,7 +324,6 @@ API_PORT=8080
 # Only the proxy and FreeSWITCH on this server reach it
 API_HOST=127.0.0.1
 API_ENV=production
-API_DEBUG=false
 
 # Initial system admin (only used when the database has no users yet)
 DEFAULT_ADMIN_USERNAME=admin
@@ -410,8 +336,6 @@ LOG_LEVEL=info
 
 # JWT Settings
 JWT_SECRET=$JWT_SECRET
-JWT_EXPIRY=24h
-JWT_REFRESH_EXPIRY=168h
 
 # ===================================
 # FreeSWITCH
@@ -462,15 +386,6 @@ LOKI_ENABLED=false
 CORS_ORIGINS=$site_url
 
 # ===================================
-# File Storage
-# ===================================
-STORAGE_PATH=/var/lib/callsign
-RECORDINGS_PATH=/var/lib/callsign/recordings
-VOICEMAIL_PATH=/var/lib/callsign/voicemail
-FAX_PATH=/var/lib/callsign/fax
-TRANSCRIPTIONS_PATH=/var/lib/callsign/transcriptions
-
-# ===================================
 # Email (SMTP)
 # ===================================
 SMTP_HOST=$SMTP_HOST
@@ -480,34 +395,12 @@ SMTP_PASSWORD=$SMTP_PASSWORD
 SMTP_FROM=$SMTP_FROM
 
 # ===================================
-# Transcription
+# Speech and AI
 # ===================================
-ENABLE_TRANSCRIPTION=$ENABLE_TRANSCRIPTION
-TRANSCRIPTION_PROVIDER=$TRANSCRIPTION_PROVIDER
-TRANSCRIPTION_MODE=simple
-WHISPER_MODEL=base
-DEEPGRAM_API_KEY=${DEEPGRAM_API_KEY:-}
-ASSEMBLYAI_API_KEY=${ASSEMBLYAI_API_KEY:-}
-CUSTOM_TRANSCRIPTION_URL=${CUSTOM_TRANSCRIPTION_URL:-}
-
-# ===================================
-# Text-to-Speech
-# ===================================
-ENABLE_TTS=$ENABLE_TTS
-TTS_PROVIDER=$TTS_PROVIDER
-TTS_DEFAULT_VOICE=en-US-JennyNeural
-TTS_DEFAULT_LANGUAGE=en-US
+# Set providers up under System > AI Providers. A key here makes a speech
+# profile for it once.
 OPENAI_API_KEY=${OPENAI_API_KEY:-}
 ELEVENLABS_API_KEY=${ELEVENLABS_API_KEY:-}
-
-# ===================================
-# Feature Flags
-# ===================================
-ENABLE_FAX=true
-ENABLE_SMS=true
-ENABLE_WEBRTC=true
-ENABLE_CALL_RECORDING=true
-ENABLE_VOICEMAIL_TRANSCRIPTION=${ENABLE_TRANSCRIPTION}
 EOF
 
     log_success ".env file generated"
@@ -632,8 +525,6 @@ main() {
     collect_security_config
     collect_freeswitch_config
     collect_email_config
-    collect_transcription_config
-    collect_tts_config
     
     # Generate files
     echo ""

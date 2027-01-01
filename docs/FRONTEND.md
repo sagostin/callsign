@@ -2,7 +2,7 @@
 
 ## Overview
 
-The CallSign frontend is a **Vue 3 Single-Page Application** built with Vite. It uses vanilla CSS (no Tailwind or component library), Axios for HTTP, and JsSIP for WebRTC. The UI provides three distinct portals with role-based routing.
+The CallSign frontend is a **Vue 3 Single-Page Application** built with Vite. It uses vanilla CSS (no Tailwind or component library), Axios for HTTP, and SIP.js for browser calls. It has three portals, and a person's role decides which they can open.
 
 ---
 
@@ -11,35 +11,30 @@ The CallSign frontend is a **Vue 3 Single-Page Application** built with Vite. It
 ```
 ui/
 ├── index.html            # HTML shell
-├── vite.config.js        # Vite configuration (proxy /api → localhost:8080)
-├── package.json          # Dependencies: vue, vue-router, axios, jssip
+├── vite.config.js        # Vite configuration (proxies /api to localhost:8080)
+├── public/               # Web app manifest, service worker, icons
+├── screens/              # Takes the screenshots for the docs
 └── src/
     ├── main.js            # Vue app bootstrap
-    ├── App.vue            # Root component (<router-view>)
-    ├── router.js          # Route definitions with auth guard
-    ├── style.css          # Global base styles
-    ├── styles/            # Additional CSS modules
-    ├── services/
-    │   ├── api.js          # Axios client (30+ API modules, ~870 lines)
-    │   ├── auth.js         # Auth state management (login/logout/token)
-    │   ├── notifications.js # WebSocket notification consumer
-    │   └── sipService.js   # WebRTC SIP client (JsSIP)
-    ├── components/
-    │   ├── layout/
-    │   │   └── LayoutShell.vue   # Admin/system portal layout (sidebar + topbar)
-    │   ├── common/              # Reusable UI components
-    │   ├── features/            # Feature-specific components
-    │   ├── flow/                # Visual call flow builder
-    │   └── ivr/                 # IVR menu visual editor
+    ├── App.vue            # Root component
+    ├── router.js          # Every page, and the guards
+    ├── style.css, styles/ # Variables, layout, forms
+    ├── services/          # State and logic without a page: api, auth, access, phone, …
+    ├── composables/       # use… functions that pages share
+    ├── utils/             # Small helpers
     ├── layouts/
-    │   └── UserLayout.vue       # User portal layout (softphone-focused)
-    ├── utils/                   # Utility functions
-    ├── assets/                  # Static assets (images, icons)
+    │   └── UserLayout.vue # User portal layout
+    ├── components/
+    │   ├── layout/        # LayoutShell, Sidebar, TopBar, and menus.js (both admin menus)
+    │   ├── common/        # DataTable, DestinationPicker, AskDialog, …
+    │   ├── forms/         # FormPage, FormSection, FormField, SaveBar, …
+    │   ├── flow/          # The IVR editor and the call map
+    │   └── …              # One folder per feature
     └── views/
-        ├── auth/                # 2 views
-        ├── admin/               # 64 views
-        ├── system/              # 26 views
-        └── user/                # 8 views
+        ├── auth/          # Signing in
+        ├── admin/         # Tenant admin pages
+        ├── system/        # System admin pages
+        └── user/          # User portal pages
 ```
 
 ---
@@ -61,40 +56,35 @@ Layout: `UserLayout.vue` — A softphone-centric layout with a sidebar navigatio
 | `/fax` | `UserFax.vue` | Fax inbox/outbox with send |
 | `/contacts` | `Contacts.vue` | Personal contact directory |
 | `/recordings` | `UserRecordings.vue` | Call recordings |
+| `/greetings` | `UserGreetings.vue` | Greetings the person made |
 | `/history` | `History.vue` | Call history / CDR |
 | `/settings` | `UserSettings.vue` | Extension and user settings |
 
-### Tenant Admin Portal (`/admin`)
+### Tenant Admin Portal (`/t/<tenant id>/admin`)
 
 ![Tenant admin dashboard](screenshots/tenant-overview.png)
 
-Layout: `LayoutShell.vue` — Full admin layout with sidebar navigation, topbar with tenant context, and notification center.
+Layout: `LayoutShell.vue` — sidebar, top bar with the tenant's name and page search, and notifications.
 
-The admin portal provides management for a single tenant's telephony configuration. Key views organized by function:
+The address says which tenant a page is about, so links can be shared and two tabs can show two tenants. Links in the code are written as `/admin/…`, and the router adds the tenant (`services/tenantContext.js`). An `/admin/…` address without one opens the tenant used last.
 
-**Call Management**: Extensions, Extension Profiles, Ring Groups, Queues, Speed Dials, Paging Groups, Call Flows, Call Block, Call Broadcast
+The menu is `TENANT_MENU` in `components/layout/menus.js`:
 
-**Routing & Dialplan**: Routing (inbound + outbound), Dial Plans, Feature Codes, Dial Plan Viewer
+| Group | Pages |
+|---|---|
+| Overview | Dashboard, Operator Panel, Call History, Reports |
+| Extensions | Extensions, Extension Profiles, Classes of Service, Voicemail, Feature Codes, Speed Dials, Paging |
+| Devices | Devices, Signed In, Device Profiles, Device Templates, Provisioning |
+| Numbers | Numbers, Number Lists, Call Block |
+| Inbound Calls | Call Flows, Time Conditions (with holiday lists), IVR Menus, Ring Groups, Queues, Wallboard, Bridges |
+| Outbound Calls | Routing Rules, Account Codes, Own Trunks, Dial Plans, Dial Plan Viewer |
+| Communications | Messaging, Messaging Numbers, Chat, Conferences, Fax Server, Call Broadcast, Scheduled Calls |
+| Media & Recordings | Call Recordings, Audio |
+| Settings | Tenant Settings, Locations, Admin Users, Permission Groups, Audit Log |
+
+A page whose module is turned off for the tenant isn't shown. Tenant Settings is on `SettingsLayout.vue`, a section per `?section=`.
 
 The Call Flows page (`/admin/call-flows`) draws `GET /api/call-map`: every number at once, or one number or item with `?from=number:3`. The graph is built by `models/call_map.go`, which has to follow the same rules as the dialplan, call control and the IVR engine; change it when they change. The browser only lays it out (`utils/flowLayout.js`). `?view=switches` shows the call flows themselves, with the state each is in and a button to switch it (`components/flow/CallFlowSwitches.vue`).
-
-**Conferencing**: Conference Rooms, Live Conference Console
-
-**IVR & Scheduling**: IVR Menu Builder, Time Conditions, Holiday Lists
-
-**Media**: Audio (recordings, music on hold, system prompts), Call Recordings
-
-**Voicemail & Fax**: Voicemail, Fax Server (boxes, endpoints, jobs)
-
-**Devices**: Device Manager, Device Profiles, Device Templates, Provisioning
-
-**Communication**: Messaging (SMS/MMS), Contacts
-
-**Scheduling**: Scheduled Calls (wake-up, reminder, check-in)
-
-**Reports & Audit**: CDR Viewer, Reports/Analytics, Audit Log
-
-**Settings**: Tenant Settings (general, email server, texting, sign-in and more; `SettingsLayout.vue` with a section per `?section=`), Classes of Service, E911 Locations
 
 ### System Admin Portal (`/system`)
 
@@ -105,23 +95,31 @@ Layout: `LayoutShell.vue` — Same shell as admin but with system-level navigati
 | Route | View | Description |
 |---|---|---|
 | `/system` | `Admin.vue` | System dashboard (status, stats) |
-| `/system/tenants[/new\|:id]` | `Tenants.vue`, `TenantSetupWizard.vue`, `TenantForm.vue` | Tenant management. A tenant's page is on `SettingsLayout.vue`, a section per `?section=` |
-| `/system/profiles` | `TenantProfiles.vue` | Tenant feature profiles |
+| `/system/tenants[/new\|/:id]` | `Tenants.vue`, `TenantSetupWizard.vue`, `TenantForm.vue` | Tenant management. A tenant's page is on `SettingsLayout.vue`, a section per `?section=` |
+| `/system/tenants/import` | `TenantImport.vue` | Create a tenant from an export file |
+| `/system/profiles` | `TenantProfiles.vue` | Plans: limits, features and settings |
 | `/system/trunks` | `SystemGateways.vue` | SIP trunk management |
 | `/system/trunks/new`, `/system/trunks/:id` | `TrunkForm.vue` | Add or edit a trunk |
-| `/system/sip-profiles` | `SipProfiles.vue` | SIP profile management with sofia control |
+| `/system/infrastructure` | `Infrastructure.vue` | Servers and the state of each service |
+| `/system/sip-profiles[/:id]` | `SipProfiles.vue`, `SipProfileForm.vue` | SIP profiles: settings, start, stop, restart |
 | `/system/acls` | `ACLProfiles.vue` | Access control lists |
-| `/system/numbers[/new\|:id]` | `SystemNumbers.vue`, `SystemNumberForm.vue` | Every number on the server, and which tenant has it |
+| `/system/numbers[/new\|/:id]` | `SystemNumbers.vue`, `SystemNumberForm.vue` | Every number on the server, and which tenant has it |
 | `/system/routing` | `SystemRoutes.vue` | Carrier, emergency and global inbound routes, and number lists |
-| `/system/audio` | `admin/Audio.vue` | Recordings, music on hold and prompts for every tenant. The tenant page `/admin/audio` is the same component |
+| `/system/call-blocks` | `admin/CallBlock.vue` | Numbers blocked for every tenant |
+| `/system/global-dial-plans` | `admin/GlobalDialPlans.vue` | Dial plans for every tenant |
+| `/system/audio` | `admin/Audio.vue` | Recordings, music on hold and prompts for every tenant. The tenant's Audio page is the same component |
 | `/system/firmware` | `FirmwareUpdates.vue` | Firmware management |
 | `/system/provisioning-templates` | `ProvisioningTemplates.vue` | Device provisioning templates |
-| `/system/messaging` | `MessagingProviders.vue` | SMS/MMS provider management |
-| `/system/logs` | `SystemLogs.vue` | FreeSWITCH console & API logs |
-| `/system/security` | `SystemSecurity.vue` | Banned IP management |
+| `/system/messaging` | `MessagingProviders.vue` | Texting connectors and numbers |
+| `/system/ai` | `AIProviders.vue` | Speech providers and language models |
+| `/system/logs` | `SystemLogs.vue` | Live logs of FreeSWITCH and the API, and FreeSWITCH commands |
+| `/system/audit-log` | `admin/AuditLog.vue` | Who changed what |
+| `/system/security` | `SystemSecurity.vue` | Blocked addresses |
+| `/system/backups` | `Backups.vue` | Backups and off-site copies |
 | `/system/settings` | `SystemSettings.vue` | Email server and templates, defaults for every tenant, countries, single sign-on |
 | `/system/settings/countries/new`, `/system/settings/countries/:code` | `CountryForm.vue` | Add a country, or emergency numbers to a built-in one |
 | `/system/config-inspector` | `ConfigInspector.vue` | FreeSWITCH config file browser |
+| `/system/account` | `admin/MyAccount.vue` | The admin's own password, two-step sign-in and sessions. Tenant admins have it too |
 
 ---
 
@@ -131,13 +129,15 @@ Layout: `LayoutShell.vue` — Same shell as admin but with system-level navigati
 
 The Vue Router has a `beforeEach` guard that enforces authentication:
 
-1. **Public routes** (`Login`, `AdminLogin`): Redirects authenticated users to their portal based on role.
-2. **Protected routes**: Redirects unauthenticated users to the appropriate login page.
-3. **Role enforcement**:
-   - `system_admin` is blocked from user portal routes and redirected to `/system`
-   - `system_admin` accessing `/admin` requires a tenant selected (stored in `localStorage.tenantId`)
-   - Non-admins are blocked from `/system` routes
-   - Non-admin/non-system-admin users are blocked from `/admin` routes
+1. **Sign-in pages**: someone signed in already goes to their portal.
+2. **Other pages**: someone who isn't signed in goes to the sign-in page for that portal. An admin who has to set up two-step sign-in goes to `/setup-two-step` first.
+3. **Roles**:
+   - A system admin can't open the user portal, and goes to `/system`
+   - A tenant admin can open only their own tenant
+   - Others can't open admin or system pages
+4. **Permission groups**: a page that isn't open to this admin goes to the first one that is.
+
+Before a tenant page opens, the tenant's modules are loaded (`services/modules.js`).
 
 ### Limited admins (`services/access.js`)
 
@@ -145,11 +145,12 @@ A tenant admin in a permission group has some areas only. `can('hours')` says wh
 
 ### Auth State
 
-Authentication state is stored in `localStorage`:
-- `token` — JWT access token
-- `refreshToken` — JWT refresh token
-- `user` — Serialized user object (`{ role, username, ... }`)
-- `tenantId` — Selected tenant ID (for system admins operating on a specific tenant)
+In `localStorage`:
+- `token` — the access token, good for 15 minutes
+- `user` — who is signed in (`{ role, username, ... }`)
+- `tenantId`, `tenantName` — the tenant used last. `sessionStorage` has each tab's own
+
+There is no separate refresh token: `services/auth.js` renews the access token shortly before it ends, for as long as the session lives.
 
 ---
 
@@ -159,54 +160,17 @@ The API client is an Axios instance with the following features:
 
 ### Request Interceptor
 - Adds `Authorization: Bearer <token>` header from localStorage
-- Adds `X-Tenant-ID` header for system admins scoping to a tenant
+- Adds `X-Tenant-ID` with the tenant in the address, except on system pages
 
 ### Response Interceptor
 - **Auto-unwrap**: Backend responses wrap data in `{ data: [...] }`. The interceptor extracts `response.data = body.data` so views receive the payload directly.
 - **Null guard**: Go nil slices serialize as JSON `null`. The interceptor converts `null`/`undefined` to `[]`.
 - **Meta preservation**: Sibling fields (e.g., `message`, `box`, `interval`) are stored in `response._meta`.
-- **Token refresh**: 401 responses trigger a token refresh attempt; on failure, redirects to login.
+- **Token refresh**: A 401 renews the token and sends the request again; if that fails, the sign-in page opens.
 
 ### API Modules
 
-The file exports 30+ named API modules. Each module is an object with methods like `list()`, `get(id)`, `create(data)`, `update(id, data)`, `delete(id)`:
-
-| Module | Prefix | Description |
-|---|---|---|
-| `authAPI` | `/auth` | Login, logout, profile, password |
-| `extensionsAPI` | `/extensions` | Extension CRUD + call rules |
-| `extensionProfilesAPI` | `/extension-profiles` | Extension profiles + call rules |
-| `devicesAPI` | `/devices` | Devices, lines, call control |
-| `deviceProfilesAPI` | `/device-profiles` | Device profiles |
-| `deviceTemplatesAPI` | `/device-templates` | Device templates |
-| `queuesAPI` | `/queues` | Queues + agent management |
-| `conferencesAPI` | `/conferences` | Conferences + live control |
-| `ivrAPI` | `/ivr/menus` | IVR menus |
-| `featureCodesAPI` | `/feature-codes` | Feature codes + modules |
-| `timeConditionsAPI` | `/time-conditions` | Time conditions |
-| `holidaysAPI` | `/holidays` | Holiday lists |
-| `callFlowsAPI` | `/call-flows` | Call flows |
-| `voicemailAPI` | `/voicemail` | Voicemail boxes + messages |
-| `cdrAPI` | `/cdr` | CDR records |
-| `messagingAPI` | `/messaging` | SMS/MMS conversations |
-| `faxAPI` | `/fax` | Fax boxes, jobs, endpoints |
-| `contactsAPI` | `/contacts` | Contacts |
-| `pagingAPI` | `/page-groups` | Paging groups |
-| `ringGroupsAPI` | `/ring-groups` | Ring groups |
-| `numbersAPI` | `/numbers` | DIDs/numbers |
-| `routingAPI` | `/routing` | Call blocks |
-| `dialPlansAPI` | `/dial-plans` | Dial plans |
-| `audioAPI`, `sharedAudioAPI` | `/audio-library`, `/media`, and the same under `/system` | Recordings, hold music and prompts: a tenant's, and the shared ones |
-| `recordingsAPI` | `/recordings` | Recordings + transcription |
-| `provisioningAPI` | `/provisioning-templates` | Provisioning templates |
-| `tenantSettingsAPI` | `/tenant` | Tenant settings (all sub-resources) |
-| `systemAPI` | `/system` | All system admin operations |
-| `usersAPI` | `/users` | Tenant user management |
-| `tenantMediaAPI` | `/media` | What sound and music pickers offer |
-| `userPortalAPI` | `/user` | User-scoped portal data |
-| `extensionPortalAPI` | `/extension/portal` | Extension-scoped portal data |
-| `reportsAPI` | `/reports` | Reports & analytics |
-| `liveOpsAPI` | `/live` | Live call/queue/recording ops |
+The file exports an object per area, such as `extensionsAPI`, `queuesAPI`, `liveAPI` or `systemAPI`, with methods like `list()`, `get(id)`, `create(data)`, `update(id, data)` and `delete(id)`. Pages use these rather than calling Axios themselves. The routes behind them are in [API_REFERENCE.md](API_REFERENCE.md).
 
 ---
 
@@ -214,19 +178,14 @@ The file exports 30+ named API modules. Each module is an object with methods li
 
 ### Notification Service (`services/notifications.js`)
 
-Connects to `/api/ws/notifications` via WebSocket. Handles:
-- Call event notifications (ringing, answered, ended)
-- Voicemail MWI (Message Waiting Indicator) updates
-- Conference join/leave events
-- Queue agent events
-- Chat/messaging notifications
+Keeps the list shown in the notification center. It can fill it from `/api/ws/notifications` (`connectWebSocket`), but no page opens that connection yet.
 
-Authentication is handled within the WebSocket by sending the JWT token as the first message.
+The Operator Panel and Messaging open connections of their own to the same address. After connecting, send the token as the first message: `{"type": "auth", "token": …}`.
 
 ### SIP Service (`services/sipService.js`)
 
-WebRTC softphone client built on JsSIP. Used by the user portal's Softphone view for:
-- SIP registration via WebSocket transport
+The browser phone, built on SIP.js. `services/phone.js` has the portal's one instance of it. It does:
+- Registration, over a WebSocket through the website (`/sip`)
 - Making and receiving calls
 - DTMF tone generation
 - Call hold, transfer, mute
@@ -241,24 +200,22 @@ WebRTC softphone client built on JsSIP. Used by the user portal's Softphone view
 Most admin/system views follow a consistent pattern:
 1. `onMounted()` → Fetch data via API module
 2. Table/list display with search/filter
-3. Modal dialogs for create/edit forms
-4. Delete confirmation dialogs
-5. Toast notifications for success/error feedback
+3. A page of its own for create and edit, or a dialog for something small
+4. A question before deleting (see [Questions and messages](#questions-and-messages))
+5. A toast for success or failure
 
 ### Layout Shell
 `LayoutShell.vue` provides:
-- Collapsible sidebar navigation (contextual to admin vs system portal)
-- Top navigation bar with user profile dropdown
-- Notification center (WebSocket-driven)
-- Content area with `<router-view>` slot
-- CSS-based responsive layout
+- The sidebar, with the menu of the tenant or system pages (`Sidebar.vue`)
+- The top bar, with page search, notifications and the account menu (`TopBar.vue`)
+- The page itself, and a responsive layout
 
 ### Form Components
 Dedicated form views (e.g., `IVRMenuForm.vue`, `QueueForm.vue`, `ExtensionDetail.vue`) handle:
 - Both create and edit modes (detected by route params)
 - Validation
-- Related sub-resource management (e.g., queue agents, IVR options)
-- Navigation guards for unsaved changes
+- What belongs to the item (e.g., queue agents)
+- Asking before leaving with unsaved changes
 
 ## Saving
 
