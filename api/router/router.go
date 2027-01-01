@@ -207,7 +207,9 @@ func (r *Router) Init() {
 	auth.Post("/extension/login", r.Handler.ExtensionLogin)
 	// No public /auth/register: it created tenantless accounts and nothing in
 	// the UI used it. Admins create users through /api/users.
+	auth.Get("/password/reset", r.Handler.PasswordResetOptions)
 	auth.Post("/password/reset", r.Handler.RequestPasswordReset)
+	auth.Post("/password/reset/confirm", r.Handler.ConfirmPasswordReset)
 	// Refresh checks its own token: it may have expired while its session
 	// lives.
 	auth.Post("/refresh", r.Handler.RefreshToken)

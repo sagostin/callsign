@@ -177,6 +177,12 @@ export const authAPI = {
 
     logout: () => api.post('/auth/logout'),
 
+    // A forgotten password: whether the server can email a link, asking for
+    // one, and setting the password with the token from it.
+    passwordResetOptions: () => api.get('/auth/password/reset'),
+    requestPasswordReset: (email) => api.post('/auth/password/reset', { email }),
+    confirmPasswordReset: (token, password) => api.post('/auth/password/reset/confirm', { token, password }),
+
     getProfile: () => api.get('/auth/me'),
 
     changePassword: (currentPassword, newPassword) =>

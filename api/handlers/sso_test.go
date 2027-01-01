@@ -145,7 +145,9 @@ func ssoAppWith(t *testing.T, more func(h *Handler, p fiber.Router)) (*fiber.App
 		api.Get("/auth/sso/callback", h.SSOCallback)
 		api.Get("/auth/sso/:id/start", h.StartSSO)
 		api.Post("/auth/sso/exchange", h.ExchangeSSO)
+		api.Get("/auth/password/reset", h.PasswordResetOptions)
 		api.Post("/auth/password/reset", h.RequestPasswordReset)
+		api.Post("/auth/password/reset/confirm", h.ConfirmPasswordReset)
 	}, func(h *Handler, p fiber.Router) {
 		p.Get("/tenant/sign-in-policy", h.GetSignInPolicy)
 		p.Put("/tenant/sign-in-policy", h.UpdateSignInPolicy)
@@ -604,6 +606,7 @@ func TestSSOOnly(t *testing.T) {
 		t.Fatalf("admin2 by SSO: %+v", r)
 	}
 
+	canMail(t, h)
 	// No reset token for admin2; the emergency admin still gets one. The
 	// answer is the same.
 	reset := func(email string) int64 {

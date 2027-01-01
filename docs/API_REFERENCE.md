@@ -19,6 +19,8 @@ These routes serve CallSign's own pages and can change. Other systems use [`/api
 | POST | `/api/auth/extension/login` | Public | Extension-based login (extension + password + domain) |
 | POST | `/api/auth/password/reset` | Public | Ask for a password reset email |
 | GET | `/api/auth/me` | JWT | Get current user profile |
+| GET | `/api/auth/password/reset` | Public | `available`: whether this server can email reset links |
+| POST | `/api/auth/password/reset/confirm` | Public | Set a new password: `token` from the email's link, and `password` |
 | PUT | `/api/auth/password` | JWT | Change password |
 | POST | `/api/auth/logout` | JWT | Logout |
 | POST | `/api/auth/refresh` | The current token, even expired | A new token, while the session lives |

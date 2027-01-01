@@ -67,6 +67,7 @@
       </form>
       
       <div class="footer-links">
+        <router-link v-if="!challenge" to="/forgot-password">Forgot password?</router-link>
         <router-link to="/login">Switch to User Portal</router-link>
       </div>
     </div>
@@ -359,6 +360,8 @@ label {
   text-align: center;
   font-size: 13px;
 }
+
+.footer-links a + a::before { content: '·'; margin: 0 8px; }
 
 .footer-links a { 
   color: #94a3b8; 

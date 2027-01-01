@@ -120,22 +120,16 @@ func (s *Service) Send(to, subject, body, attachmentPath string) error {
 	return s.sendWithAttachment(to, subject, body, attachmentPath)
 }
 
-// SendPasswordResetEmail sends a password reset email
-func (s *Service) SendPasswordResetEmail(to, resetToken string) error {
+// SendPasswordResetEmail sends a user the link to choose a new password.
+func (s *Service) SendPasswordResetEmail(to, username, link string) error {
 	if !s.IsEnabled() {
 		return nil
 	}
-
-	subject := "Password Reset Request - CallSign PBX"
-
-	body := fmt.Sprintf(
-		"You requested a password reset for your CallSign PBX account.\n\n"+
-			"Your reset token is: %s\n\n"+
-			"If you did not request this, please ignore this email.\n",
-		resetToken,
-	)
-
-	return s.send(to, subject, body)
+	return s.send(to, "Reset your CallSign password", fmt.Sprintf(
+		"Someone asked to reset the password of your CallSign account, %s.\n\n"+
+			"To choose a new password, open this link within an hour:\n\n%s\n\n"+
+			"The link works once. If you didn't ask for this, ignore this email: your password stays as it is.\n",
+		headerSafe(username), link))
 }
 
 // send sends a plain text email

@@ -368,6 +368,14 @@ The first rule that is for the call and can act decides. **Try a call** under th
 - A user can optionally be linked to an extension
 - Extensions can also log in directly using extension-based auth (for the user portal)
 
+### A forgotten admin password
+
+**Forgot password?** on the admin sign-in page emails a link to choose a new one. The link works once, for an hour, and the person is then signed out everywhere. Two-step sign-in stays on. The page answers the same whether or not there's an account with that address.
+
+It needs the system's own email server (**System → Global Settings → Email server**, or `SMTP_HOST`) and `PUBLIC_URL`. A tenant's own email server isn't used. Without them the page says so, and another admin can set the password: **Settings → Admin Users** in a tenant.
+
+Admins who sign in only through single sign-on get no link. Neither do extensions: their portal password is set on the extension's page.
+
 ### Admins who manage only some things
 
 A tenant's admins have full access unless they are in a permission group. To let a receptionist change the hours but not the trunks:
