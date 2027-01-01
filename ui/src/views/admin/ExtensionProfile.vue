@@ -150,7 +150,7 @@
       </section>
 
       <section class="card">
-        <header><h3>Limits</h3><span class="who">{{ who(limitValue(d.max_calls) !== null || limitValue(d.max_phones) !== null) }}</span></header>
+        <header><h3>Limits</h3><span class="who">{{ who(limitValue(d.max_calls) !== null || limitValue(d.max_phones) !== null || d.allowed_addresses.trim()) }}</span></header>
         <p class="ch-hint">For each extension by itself. 0 is no limit.</p>
         <div class="pair">
           <label class="field">Calls at once
@@ -163,6 +163,11 @@
         <p v-if="problems.limits" class="ch-error" role="alert">{{ problems.limits }}</p>
         <p class="ch-hint">At its limit of calls an extension is busy to callers and can't call out. Emergency calls always go through. Allow 2 or more for transfers and call waiting.</p>
         <p class="ch-hint">Phones count when they sign in with the extension's SIP password, and any more are refused. The portal and apps don't count.</p>
+        <label class="field">Allowed addresses
+          <input v-model="d.allowed_addresses" class="ch-input" spellcheck="false" autocapitalize="off" placeholder="Anywhere" :aria-invalid="!!problems.addresses">
+        </label>
+        <p v-if="problems.addresses" class="ch-error" role="alert">{{ problems.addresses }}</p>
+        <p class="ch-hint">Where phones with the SIP password may sign in and call from, such as 203.0.113.7 or 203.0.113.0/24, separated by commas. Anywhere else a phone can't call at all, not even emergency numbers, and saving signs it out. An extension that may be anywhere says “any”. The portal and apps work from everywhere.</p>
       </section>
 
       <section class="card">
@@ -225,7 +230,7 @@ import { EVENTS } from '@/services/callHandling'
 import { can } from '@/services/access'
 import { classesOfServiceAPI, extensionProfilesAPI, featureCodesAPI, locationAPI, numbersAPI, routingRulesAPI } from '@/services/api'
 import { classChoice, tagList } from './classText'
-import { PROFILE_COLOURS, limitOK, limitValue } from './extensionProfileText'
+import { PROFILE_COLOURS, addressesOK, limitOK, limitValue } from './extensionProfileText'
 import '@/components/calls/calls.css'
 
 const toast = inject('toast', null)
@@ -258,6 +263,7 @@ function editable(p) {
     emergency_caller_id_number: p.emergency_caller_id_number || '', account_code: p.account_code || '',
     ring_tone: p.ring_tone || '', call_group: p.call_group || '', pickup_group: p.pickup_group || '',
     max_calls: p.max_calls ?? '', max_phones: p.max_phones ?? '',
+    allowed_addresses: p.allowed_addresses || '',
   }
 }
 function show(p) {
@@ -309,6 +315,7 @@ const problems = computed(() => {
     ...(d.value.name?.trim() ? {} : { name: 'Give the profile a name' }),
     ...(n === '' || (Number.isInteger(n) && n >= 5 && n <= 300) ? {} : { ring: 'Use 5 to 300 seconds, or leave it empty.' }),
     ...(limitOK(d.value.max_calls) && limitOK(d.value.max_phones) ? {} : { limits: 'Use whole numbers up to 1000, or leave them empty.' }),
+    ...(addressesOK(d.value.allowed_addresses) ? {} : { addresses: 'Use IP addresses or ranges, such as 203.0.113.7 or 203.0.113.0/24.' }),
     ...(ringToneError((d.value.ring_tone || '').trim()) ? { tone: ringToneError(d.value.ring_tone.trim()) } : {}),
   }
 })

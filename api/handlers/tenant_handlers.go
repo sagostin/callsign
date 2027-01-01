@@ -98,8 +98,9 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 		ClassOfServiceID *uint    `json:"class_of_service_id"`
 		LocationID       *uint    `json:"location_id"`
 
-		MaxCalls  json.RawMessage `json:"max_calls"`
-		MaxPhones json.RawMessage `json:"max_phones"`
+		MaxCalls         json.RawMessage `json:"max_calls"`
+		MaxPhones        json.RawMessage `json:"max_phones"`
+		AllowedAddresses *string         `json:"allowed_addresses"`
 	}
 	if err := c.BodyParser(&input); err != nil {
 		h.logWarn("API", "CreateExtension: Invalid request payload", h.reqFields(c, nil))
@@ -237,6 +238,9 @@ func (h *Handler) CreateExtension(c *fiber.Ctx) error {
 	if err := readLimits(input.MaxCalls, input.MaxPhones, &ext.MaxCalls, &ext.MaxPhones); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": sentence(err)})
 	}
+	if err := readAddresses(input.AllowedAddresses, &ext.AllowedAddresses); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": sentence(err)})
+	}
 	if err := h.freeMailboxNumber(tenantID, ext.Extension, 0); err != nil {
 		h.logError("API", "CreateExtension: old mailbox: "+err.Error(), h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't remove the mailbox a previous extension left on this number"})
@@ -367,8 +371,9 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		LocationID *uint `json:"location_id"`
 
 		// Limits: null for the profile's, 0 for none.
-		MaxCalls  json.RawMessage `json:"max_calls"`
-		MaxPhones json.RawMessage `json:"max_phones"`
+		MaxCalls         json.RawMessage `json:"max_calls"`
+		MaxPhones        json.RawMessage `json:"max_phones"`
+		AllowedAddresses *string         `json:"allowed_addresses"`
 
 		// Follow me: on/off and the numbers it rings.
 		FollowMeEnabled      *bool                   `json:"follow_me_enabled"`
@@ -540,6 +545,9 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 	if err := readLimits(input.MaxCalls, input.MaxPhones, &ext.MaxCalls, &ext.MaxPhones); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": sentence(err)})
 	}
+	if err := readAddresses(input.AllowedAddresses, &ext.AllowedAddresses); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": sentence(err)})
+	}
 	if input.RingTone != nil {
 		if ext.RingTone = strings.TrimSpace(*input.RingTone); models.CheckRingTone(ext.RingTone) != nil {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": sentence(models.CheckRingTone(ext.RingTone))})
@@ -709,6 +717,7 @@ func (h *Handler) UpdateExtension(c *fiber.Ctx) error {
 		// Devices registered with their own credentials carry the
 		// extension's call classes too.
 		h.flushTenantDirectory(ext.TenantID)
+		h.signOutDisallowed(ext.TenantID)
 	}
 
 	return c.JSON(fiber.Map{"data": ext, "message": "Extension updated"})
@@ -3305,6 +3314,13 @@ func readLimits(calls, phones json.RawMessage, maxCalls, maxPhones **int) (err e
 	return err
 }
 
+func readAddresses(in *string, list *string) (err error) {
+	if in != nil {
+		*list, err = models.CleanAllowedAddresses(*in)
+	}
+	return err
+}
+
 // readProfile reads a profile from the request onto p. What the request
 // leaves out keeps its value.
 func (h *Handler) readProfile(c *fiber.Ctx, p *models.ExtensionProfile) error {
@@ -3326,8 +3342,9 @@ func (h *Handler) readProfile(c *fiber.Ctx, p *models.ExtensionProfile) error {
 		CallGroup   *string         `json:"call_group"`
 		PickupGroup *string         `json:"pickup_group"`
 		// Limits: null for not set.
-		MaxCalls  json.RawMessage `json:"max_calls"`
-		MaxPhones json.RawMessage `json:"max_phones"`
+		MaxCalls         json.RawMessage `json:"max_calls"`
+		MaxPhones        json.RawMessage `json:"max_phones"`
+		AllowedAddresses *string         `json:"allowed_addresses"`
 		// Settings by "module.key"; null leaves one to the extension.
 		Settings map[string]json.RawMessage `json:"settings"`
 	}
@@ -3385,6 +3402,9 @@ func (h *Handler) readProfile(c *fiber.Ctx, p *models.ExtensionProfile) error {
 	if err := readLimits(in.MaxCalls, in.MaxPhones, &p.MaxCalls, &p.MaxPhones); err != nil {
 		return errors.New(sentence(err))
 	}
+	if err := readAddresses(in.AllowedAddresses, &p.AllowedAddresses); err != nil {
+		return errors.New(sentence(err))
+	}
 	if err := p.SetSettings(h.DB, in.Settings); err != nil {
 		return errors.New(sentence(err))
 	}
@@ -3434,7 +3454,7 @@ func (h *Handler) DuplicateExtensionProfile(c *fiber.Ctx) error {
 		OutboundCallerIDName: profile.OutboundCallerIDName, OutboundCallerIDNumber: profile.OutboundCallerIDNumber,
 		EmergencyCallerIDNumber: profile.EmergencyCallerIDNumber, LocationID: profile.LocationID, AccountCode: profile.AccountCode,
 		RingTone: profile.RingTone, CallGroup: profile.CallGroup, PickupGroup: profile.PickupGroup, Settings: profile.Settings,
-		MaxCalls: profile.MaxCalls, MaxPhones: profile.MaxPhones}
+		MaxCalls: profile.MaxCalls, MaxPhones: profile.MaxPhones, AllowedAddresses: profile.AllowedAddresses}
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
 		var rules []models.CallHandlingRule
 		if err := tx.Where("profile_id = ? AND tenant_id = ?", profile.ID, tenantID).Order("priority, id").Find(&rules).Error; err != nil {
@@ -3507,6 +3527,7 @@ func (h *Handler) UpdateExtensionProfile(c *fiber.Ctx) error {
 	// Its extensions' call classes and recording are in cached directory
 	// entries.
 	h.flushTenantDirectory(profile.TenantID)
+	h.signOutDisallowed(profile.TenantID)
 	return c.JSON(fiber.Map{"data": profile, "message": "Extension profile updated"})
 }
 

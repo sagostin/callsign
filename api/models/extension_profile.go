@@ -54,6 +54,8 @@ type ExtensionProfile struct {
 	// Calls at once and phones signed in, likewise. Nil isn't set.
 	MaxCalls  *int `json:"max_calls"`
 	MaxPhones *int `json:"max_phones"`
+	// Where their phones may be, likewise (allowed_addresses.go).
+	AllowedAddresses string `json:"allowed_addresses"`
 
 	// Settings are values of inherited settings by "module.key", under the
 	// extension's own and over the tenant's (profile_settings.go).

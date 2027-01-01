@@ -174,6 +174,20 @@
             </div>
             <p v-if="limitsWrong" class="help-text text-bad full-span" role="alert">Use whole numbers up to 1000, or leave them empty.</p>
             <p class="help-text full-span">Leave empty for {{ currentProfile ? "its profile's limit, or type 0 for no limit" : 'no limit' }}.</p>
+            <div class="form-group full-span">
+              <label for="ext-addresses">Allowed addresses</label>
+              <input id="ext-addresses" type="text" v-model="extension.allowedAddresses" class="input-field" spellcheck="false" autocapitalize="off"
+                :placeholder="fromProfile.allowedAddresses && !anyAddress(fromProfile.allowedAddresses) ? `From its profile: ${fromProfile.allowedAddresses}` : 'Anywhere'" aria-describedby="ext-addresses-hint">
+              <span id="ext-addresses-hint" class="help-text">Where phones with its SIP password may sign in and call from, such as 203.0.113.7 or 203.0.113.0/24, separated by commas. Anywhere else a phone can't call at all, not even emergency numbers. {{ currentProfile ? "Leave empty for its profile's, or type any for everywhere." : 'Leave empty for everywhere.' }} The portal and apps work from everywhere.</span>
+              <p v-if="!addressesOK(extension.allowedAddresses)" class="help-text text-bad" role="alert">Use IP addresses or ranges, such as 203.0.113.7 or 203.0.113.0/24.</p>
+              <div v-else-if="phonesAt.length" class="phones-at">
+                <span>Phones signed in now:</span>
+                <span v-for="p in phonesAt" :key="p.ip" class="phone-at" :class="{ out: p.allowed === false }">
+                  {{ p.ip }}<template v-if="p.allowed === false"> – saving signs it out</template>
+                  <button v-if="p.allowed === false || !addressList(extension.allowedAddresses).length" type="button" :aria-label="`Allow ${p.ip}`" @click="allow(p.ip)">{{ p.allowed === false ? 'Allow' : 'Allow only this' }}</button>
+                </span>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -492,10 +506,10 @@ import ExtensionEndpoints from '../../components/features/ExtensionEndpoints.vue
 import { classChoice, describeCalls, tagList } from './classText'
 import { profileSummary } from './extensionProfileText'
 import { ringToneError } from '@/utils/ringTone'
-import { limitOK, limitValue } from './extensionProfileText'
+import { addressAllowed, addressList, addressesOK, anyAddress, limitOK, limitValue } from './extensionProfileText'
 import CallHandling from '@/components/calls/CallHandling.vue'
 import TryCall from '@/components/calls/TryCall.vue'
-import { extensionsAPI, extensionProfilesAPI, classesOfServiceAPI, usersAPI, numbersAPI, locationAPI, voicemailAPI, tenantSettingsAPI } from '@/services/api'
+import { extensionsAPI, extensionProfilesAPI, classesOfServiceAPI, usersAPI, numbersAPI, locationAPI, signedInAPI, voicemailAPI, tenantSettingsAPI } from '@/services/api'
 import { useLocale } from '@/services/locale'
 
 const locale = useLocale()
@@ -561,6 +575,7 @@ const extension = ref({
   accountCode: '',
   maxCalls: '',
   maxPhones: '',
+  allowedAddresses: '',
   tagsText: '',
   classOfServiceId: null,
   enabled: true,
@@ -570,6 +585,7 @@ const { errors, validate } = useFormErrors(() => ({
   ext: !isNew.value || /^\d+$/.test(extension.value.ext) ? '' : extension.value.ext ? 'Use digits only' : 'Give it a number, such as 1000',
   email: !extension.value.email || /^\S+@\S+\.\S+$/.test(extension.value.email) ? '' : 'Enter an address such as jane@example.com',
   limits: limitsWrong.value ? 'Use whole numbers up to 1000' : '',
+  addresses: addressesOK(extension.value.allowedAddresses) ? '' : 'Use IP addresses or ranges for the allowed addresses',
 }))
 
 const classesOfService = ref([])
@@ -603,13 +619,32 @@ const fromProfile = computed(() => {
     location: locations.value.find((l) => l.id === p.location_id)?.name,
     emergency: elsewhere ? '' : p.emergency_caller_id_number,
     ringTone: p.ring_tone, callGroup: p.call_group, pickupGroup: p.pickup_group,
-    maxCalls: p.max_calls, maxPhones: p.max_phones,
+    maxCalls: p.max_calls, maxPhones: p.max_phones, allowedAddresses: p.allowed_addresses,
     voicemail: p.permissions.voicemail ?? undefined,
   }
 })
 
 const limitPlaceholder = (n) => (n > 0 ? `From its profile: ${n}` : 'No limit')
 const limitsWrong = computed(() => [extension.value.maxCalls, extension.value.maxPhones].some((n) => !limitOK(n)))
+
+// Where its phones are now, and whether the list as typed lets them stay.
+const phoneIPs = ref([])
+async function loadPhoneIPs() {
+  try {
+    const list = (await signedInAPI.list()).data || []
+    const ours = list.filter((s) => s.extension === extension.value.ext && !['softphone', 'mobile'].includes(s.kind))
+    phoneIPs.value = [...new Set(ours.map((s) => s.ip))]
+  } catch { /* an admin without Devices can't see them */ }
+}
+const phonesAt = computed(() => {
+  const list = extension.value.allowedAddresses.trim() || fromProfile.value.allowedAddresses || ''
+  return phoneIPs.value.map((ip) => ({ ip, allowed: addressAllowed(list, ip) }))
+})
+function allow(ip) {
+  const own = addressList(extension.value.allowedAddresses)
+  const list = own.length ? own : addressList(fromProfile.value.allowedAddresses).filter((a) => !anyAddress(a))
+  extension.value.allowedAddresses = [...list, ip].join(', ')
+}
 
 // What it may do besides calling out, when it has no profile.
 const permissionsFrom = (ext) => ({ portal: !ext.portal_disabled, monitor: !!ext.monitor_calls })
@@ -648,7 +683,7 @@ let leftCalls = null // the class and tags taken over, until a profile is chosen
 let leftOwn = {} // and the caller ID, location and account code
 function takeOver(prev) {
   const e = extension.value
-  const own = { outboundName: prev.outbound_caller_id_name, outboundNumber: prev.outbound_caller_id_number, accountCode: prev.account_code }
+  const own = { outboundName: prev.outbound_caller_id_name, outboundNumber: prev.outbound_caller_id_number, accountCode: prev.account_code, allowedAddresses: prev.allowed_addresses }
   for (const [k, v] of [['maxCalls', prev.max_calls], ['maxPhones', prev.max_phones]]) if (limitValue(e[k]) === null) own[k] = v
   if (!e.locationId) Object.assign(own, { emergencyNumber: prev.emergency_caller_id_number, locationId: prev.location_id })
   leftOwn = Object.fromEntries(Object.entries(own).filter(([k, v]) => v && !e[k]))
@@ -730,6 +765,7 @@ onMounted(async () => {
   if (!isNew.value) {
     loadStatus(route.params.id)
     await fetchExtension()
+    loadPhoneIPs()
     await loadDIDs()
   } else {
     // Generate random SIP password for new extension
@@ -762,6 +798,7 @@ async function fetchProfiles() {
       pickup_group: p.pickup_group || '',
       max_calls: p.max_calls ?? null,
       max_phones: p.max_phones ?? null,
+      allowed_addresses: p.allowed_addresses || '',
       settings: p.settings || {}
     }))
   } catch (error) {
@@ -825,6 +862,7 @@ async function fetchExtension() {
       accountCode: ext.account_code || '',
       maxCalls: ext.max_calls ?? '',
       maxPhones: ext.max_phones ?? '',
+      allowedAddresses: ext.allowed_addresses || '',
       tagsText: (ext.tags || []).join(', '),
       classOfServiceId: ext.class_of_service_id || null,
 
@@ -913,6 +951,7 @@ async function saveExtension() {
       account_code: extension.value.accountCode,
       max_calls: limitValue(extension.value.maxCalls),
       max_phones: limitValue(extension.value.maxPhones),
+      allowed_addresses: extension.value.allowedAddresses.trim(),
       tags: tagList(extension.value.tagsText),
       class_of_service_id: extension.value.classOfServiceId || null,
       // A profile decides permissions; the extension's own apply without one.
@@ -1445,6 +1484,10 @@ async function resetGreeting() {
 }
 
 .text-bad { color: var(--status-bad); }
+.phones-at { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 13px; color: var(--text-muted); }
+.phone-at.out { color: var(--status-bad); }
+.phone-at button { margin-left: 4px; padding: 2px 6px; border: 0; background: none; color: var(--primary-color); font: inherit; font-weight: 600; cursor: pointer; }
+.phone-at button:hover { text-decoration: underline; }
 .icon-xs { width: 12px; height: 12px; }
 
 /* Switch */

@@ -151,7 +151,7 @@ func KeepProfileSettings(db *gorm.DB, profile *ExtensionProfile) error {
 		own["outbound_caller_id_name"], own["outbound_caller_id_number"] = with.OutboundCallerIDName, with.OutboundCallerIDNumber
 		own["emergency_caller_id_number"], own["location_id"], own["account_code"] = with.EmergencyCallerIDNumber, with.LocationID, with.AccountCode
 		own["ring_tone"], own["call_group"], own["pickup_group"] = with.RingTone, with.CallGroup, with.PickupGroup
-		own["max_calls"], own["max_phones"] = with.MaxCalls, with.MaxPhones
+		own["max_calls"], own["max_phones"], own["allowed_addresses"] = with.MaxCalls, with.MaxPhones, with.AllowedAddresses
 		if p.Voicemail != nil {
 			own["voicemail_enabled"] = *p.Voicemail
 		}

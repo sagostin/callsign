@@ -173,6 +173,10 @@ func (h *FSHandler) buildDeviceDirectoryXML(device *models.Device, req *XMLCurlR
 	a1Hash := generateA1Hash(device.RegistrationUser, req.Domain, device.RegistrationPass)
 	b.WriteString(fmt.Sprintf(`                <param name="a1-hash" value="%s"/>`, a1Hash))
 	b.WriteString("\n")
+	ext, extErr := models.DevicePrimaryExtension(h.DB, device)
+	if extErr == nil {
+		h.writeAllowedAddresses(&b, ext)
+	}
 
 	b.WriteString(`              </params>`)
 	b.WriteString("\n")
@@ -195,7 +199,7 @@ func (h *FSHandler) buildDeviceDirectoryXML(device *models.Device, req *XMLCurlR
 
 	// A device that registers with its own credentials calls out as the
 	// extension on its first line (or, with no lines, its owner's extension).
-	if ext, err := models.DevicePrimaryExtension(h.DB, device); err == nil {
+	if extErr == nil {
 		b.WriteString(fmt.Sprintf(`                <variable name="linked_extension" value="%s"/>`, xmlEscape(ext.Extension)))
 		b.WriteString("\n")
 		b.WriteString(fmt.Sprintf(`                <variable name="linked_extension_uuid" value="%s"/>`, ext.UUID.String()))
@@ -389,6 +393,14 @@ func (h *FSHandler) buildClientDirectoryXML(reg *models.ClientRegistration, req 
 	return b.String()
 }
 
+// writeAllowedAddresses limits where a phone of ext may sign in and call from.
+func (h *FSHandler) writeAllowedAddresses(b *strings.Builder, ext *models.Extension) {
+	if acl := models.AddressACL(models.WithProfile(h.DB, ext).AllowedAddresses); acl != "" {
+		b.WriteString(fmt.Sprintf(`                <param name="auth-acl" value="%s"/>`, xmlEscape(acl)))
+		b.WriteString("\n")
+	}
+}
+
 // buildDirectoryXML generates the directory XML for an extension
 func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest) string {
 	var b strings.Builder
@@ -475,11 +487,7 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 	b.WriteString(fmt.Sprintf(`                <param name="MWI-Account" value="%s"/>`, xmlEscape(mwiAccount)))
 	b.WriteString("\n")
 
-	// Auth ACL
-	if ext.AuthACL != "" {
-		b.WriteString(fmt.Sprintf(`                <param name="auth-acl" value="%s"/>`, xmlEscape(ext.AuthACL)))
-		b.WriteString("\n")
-	}
+	h.writeAllowedAddresses(&b, ext)
 
 	// How many phones may be signed in with its password
 	if n := models.ExtensionLimit(models.WithProfile(h.DB, ext).MaxPhones); n > 0 {
@@ -556,19 +564,6 @@ func (h *FSHandler) buildDirectoryXML(ext *models.Extension, req *XMLCurlRequest
 	}
 	if ext.SIPForceExpires > 0 {
 		b.WriteString(fmt.Sprintf(`                <variable name="sip-force-expires" value="%d"/>`, ext.SIPForceExpires))
-		b.WriteString("\n")
-	}
-
-	// Media bypass
-	if ext.BypassMedia != "" {
-		switch ext.BypassMedia {
-		case "bypass-media":
-			b.WriteString(`                <variable name="bypass_media" value="true"/>`)
-		case "bypass-media-after-bridge":
-			b.WriteString(`                <variable name="bypass_media_after_bridge" value="true"/>`)
-		case "proxy-media":
-			b.WriteString(`                <variable name="proxy_media" value="true"/>`)
-		}
 		b.WriteString("\n")
 	}
 

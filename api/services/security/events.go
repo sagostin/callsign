@@ -15,8 +15,9 @@ var ESLEvents = []string{
 // Header getter, e.g. (*eventsocket.Event).Get.
 type Getter func(string) string
 
-// HandleRegisterFailure counts a wrong password or unknown user, in a SIP
-// REGISTER or a call: FreeSWITCH fires CUSTOM sofia::register_failure for both.
+// HandleRegisterFailure counts a wrong password, an unknown user or an
+// address the extension doesn't allow, in a SIP REGISTER or a call: FreeSWITCH
+// fires CUSTOM sofia::register_failure for them all.
 func (s *Sentry) HandleRegisterFailure(get Getter) {
 	user := get("From-User") // in a call, To is who is called
 	if user == "" {
@@ -24,7 +25,7 @@ func (s *Sentry) HandleRegisterFailure(get Getter) {
 	}
 	s.RecordFailure(Failure{
 		IP:        get("Network-Ip"),
-		Reason:    "wrong SIP password or user",
+		Reason:    "wrong SIP password, user or address",
 		Domain:    get("To-Host"),
 		User:      user,
 		UserAgent: get("User-Agent"),

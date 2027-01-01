@@ -59,7 +59,7 @@ func permissionsChanged(before, after *models.Extension) bool {
 		!sameBool(before.RecordInbound, after.RecordInbound) || !sameBool(before.RecordOutbound, after.RecordOutbound) ||
 		before.OutboundCallerIDName != after.OutboundCallerIDName || before.OutboundCallerIDNumber != after.OutboundCallerIDNumber ||
 		before.EmergencyCallerIDName != after.EmergencyCallerIDName || before.EmergencyCallerIDNumber != after.EmergencyCallerIDNumber ||
-		before.AccountCode != after.AccountCode
+		before.AccountCode != after.AccountCode || before.AllowedAddresses != after.AllowedAddresses
 }
 
 // flushTenantDirectory drops every cached directory entry of a tenant

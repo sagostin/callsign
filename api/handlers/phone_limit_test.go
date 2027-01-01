@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -110,4 +111,61 @@ func TestSavingLimits(t *testing.T) {
 	is(1, "- 0 ")
 	do("DELETE", "/profiles/1", ``, 200)
 	is(1, "2 0 ") // the profile's last word, and its own
+}
+
+// Saving allowed addresses signs out the phones that are elsewhere: not the
+// portal's, nor those of an extension that may be anywhere.
+func TestSavingAllowedAddresses(t *testing.T) {
+	db := newTestDB(t, append(models.NumberModels(), &models.TenantProfile{}, &models.Tenant{}, &models.Extension{}, &models.VoicemailBox{},
+		&models.SettingValue{}, &models.ClassOfService{}, &models.ExtensionProfile{}, &models.Location{}, &models.Device{}, &models.DeviceLine{},
+		&models.ClientRegistration{}, &models.ModuleState{}, &models.CallHandlingRule{}, &models.HolidayList{}, &models.EmergencyRoute{})...)
+	db.Create(&models.Tenant{ID: 1, Name: "A", Domain: "a.test", Enabled: true})
+	db.Create(&models.ExtensionProfile{ID: 1, TenantID: 1, Name: "Desks"})
+	one := uint(1)
+	db.Create(&models.Extension{ID: 1, TenantID: 1, Extension: "1001", NumberAlias: "55", ProfileID: &one, Enabled: true})
+	db.Create(&models.Extension{ID: 2, TenantID: 1, Extension: "1002", ProfileID: &one, AllowedAddresses: "any", Enabled: true})
+	db.Create(&models.ClientRegistration{TenantID: 1, ExtensionID: &one, RegistrationUser: "web_1001", EndpointType: models.EndpointTypeWebClient, Enabled: true})
+
+	reg := func(id, user, ip string) string {
+		return "<registration><call-id>" + id + "</call-id><user>" + user + "@a.test</user><contact>&lt;sip:" + user + "@" + ip +
+			"&gt;</contact><status>Registered(UDP)(unknown) exp(x) expsecs(900)</status><network-ip>" + ip + "</network-ip></registration>"
+	}
+	table := "<profile><registrations>" + reg("office", "1001", "203.0.113.5") + reg("thief", "1001", "198.51.100.9") + reg("alias", "55", "198.51.100.9") +
+		reg("portal", "web_1001", "127.0.0.1") + reg("free", "1002", "198.51.100.9") + "</registrations></profile>"
+	var out []string
+	connected, api := fsConnected, fsAPIFunc
+	t.Cleanup(func() { fsConnected, fsAPIFunc = connected, api })
+	fsConnected = func(*Handler) bool { return true }
+	fsAPIFunc = func(_ *Handler, cmd string) (string, error) {
+		if strings.Contains(cmd, "xmlstatus") {
+			return table, nil
+		}
+		if id, ok := strings.CutPrefix(cmd, "sofia profile internal flush_inbound_reg "); ok {
+			out = append(out, id)
+		}
+		return "+OK", nil
+	}
+	h := &Handler{DB: db, ESLManager: &esl.Manager{}}
+	app := tenantApp(1)
+	app.Put("/profiles/:id", h.UpdateExtensionProfile)
+	app.Put("/extensions/:ext", h.UpdateExtension)
+	do := func(path, body string, want int, signedOut ...string) {
+		t.Helper()
+		out = nil
+		if st, b := doJSON(t, app, "PUT", path, body); st != want {
+			t.Fatalf("%s %s: %d, want %d: %s", path, body, st, want, b)
+		}
+		slices.Sort(out)
+		eq(t, out, signedOut)
+	}
+	do("/profiles/1", `{"allowed_addresses":"the office"}`, 400)
+	do("/profiles/1", `{"allowed_addresses":"203.0.113.9/24"}`, 200, "alias", "thief")
+	var p models.ExtensionProfile
+	db.First(&p, 1)
+	eq(t, []string{p.AllowedAddresses}, []string{"203.0.113.0/24"})
+	do("/extensions/1", `{"account_code":"7"}`, 200, "alias", "thief")
+	do("/extensions/1", `{"allowed_addresses":"198.51.100.9"}`, 200, "office")
+	do("/extensions/1", `{"allowed_addresses":"any"}`, 200)
+	do("/extensions/1", `{"allowed_addresses":"nowhere"}`, 400)
+	do("/extensions/1", `{"allowed_addresses":""}`, 200, "alias", "thief")
 }
