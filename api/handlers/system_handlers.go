@@ -635,8 +635,8 @@ func applyUserInput(c *fiber.Ctx, user *models.User, in *userInput) error {
 		user.Enabled = *in.Enabled
 	}
 	if in.Password != nil && *in.Password != "" {
-		if len(*in.Password) < 8 {
-			return fmt.Errorf("password must be at least 8 characters")
+		if msg := models.PasswordProblem(*in.Password); msg != "" {
+			return errors.New(msg)
 		}
 		if err := user.SetPassword(*in.Password); err != nil {
 			return fmt.Errorf("failed to set password")

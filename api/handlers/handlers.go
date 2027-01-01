@@ -809,6 +809,10 @@ func (h *Handler) ChangePassword(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Current password is incorrect"})
 	}
 
+	if msg := models.PasswordProblem(req.NewPassword); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
+	}
+
 	if err := user.SetPassword(req.NewPassword); err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to set password"})
 	}
