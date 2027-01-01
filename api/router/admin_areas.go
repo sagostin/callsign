@@ -124,6 +124,8 @@ var fullAdminRoutes = map[string]bool{
 // outside their area: the extension list (names and numbers) and the tenant
 // settings (nothing secret).
 var anyAdminRoutes = map[string]bool{
+	"GET /api/bell":                   true, // the alerts of their own areas
+	"PUT /api/bell/seen":              true,
 	"GET /api/destinations":           true,
 	"GET /api/destinations/usage":     true,
 	"GET /api/call-handling/choices":  true,

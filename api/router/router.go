@@ -458,6 +458,9 @@ func (r *Router) Init() {
 	// Extensions
 	// Plan usage: each limited resource with its count and the plan's limit
 	tenantScoped.Get("/usage", r.Handler.GetTenantUsage)
+	// The bell: what went wrong lately, in the areas the admin may see
+	tenantScoped.Get("/bell", r.Handler.GetBell)
+	tenantScoped.Put("/bell/seen", r.Handler.SeeBell)
 	tenantScoped.Get("/dial-codes/check", r.Handler.CheckNumber)
 	tenantScoped.Get("/call-handling/choices", r.Handler.GetCallHandlingChoices)
 	tenantScoped.Get("/destinations", r.Handler.GetDestinations)
@@ -1017,6 +1020,9 @@ func (r *Router) Init() {
 	// System admin routes
 	system := protected.Group("/system")
 	system.Use(r.Auth.RequireSystemAdmin(), r.chosen, r.Handler.TellOthers(r.Changed))
+
+	system.Get("/bell", r.Handler.GetBell)
+	system.Put("/bell/seen", r.Handler.SeeBell)
 
 	// The system's single sign-on provider, for system admins
 	system.Get("/sso-providers", r.Handler.ListIdentityProviders)

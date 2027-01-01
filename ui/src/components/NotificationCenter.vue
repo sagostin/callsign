@@ -1,150 +1,127 @@
 <template>
   <div class="notification-center">
-    <!-- Trigger Button -->
-    <button class="notification-btn" type="button" @click="isOpen = !isOpen" :class="{ 'has-unread': unreadCount > 0 }" :aria-label="unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'" :aria-expanded="isOpen" title="Notifications">
+    <button class="notification-btn" type="button" @click="toggle" :class="{ 'has-unread': unread > 0 }" :aria-label="unread > 0 ? `Alerts, ${unread} new` : 'Alerts'" :aria-expanded="isOpen" title="Alerts">
       <BellIcon class="bell-icon" />
-      <span v-if="unreadCount > 0" class="badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
+      <span v-if="unread > 0" class="badge" aria-hidden="true">{{ unread }}</span>
     </button>
 
-    <!-- Dropdown Panel -->
     <Transition name="panel">
-      <div v-if="isOpen" class="notification-panel" @click.stop>
+      <div v-if="isOpen" class="notification-panel">
         <div class="panel-header">
-          <h4>Notifications</h4>
-          <div class="header-actions">
-            <button v-if="unreadCount > 0" class="mark-all-btn" @click="markAllAsRead">
-              Mark all read
-            </button>
-            <button class="close-btn" type="button" @click="isOpen = false" aria-label="Close notifications">
-              <XIcon class="icon-sm" />
-            </button>
-          </div>
+          <h4>Alerts</h4>
+          <button class="close-btn" type="button" @click="isOpen = false" aria-label="Close alerts">
+            <XIcon class="icon-sm" />
+          </button>
         </div>
 
-        <div class="notification-list" v-if="notifications.length > 0">
-          <div
-            v-for="notification in notifications"
-            :key="notification.id"
-            class="notification-item"
-            :class="{ unread: !notification.read, [notification.type]: true }"
-            @click="handleClick(notification)"
-          >
-            <div class="notification-icon">
-              <PhoneIncoming v-if="notification.type === 'call'" />
-              <Voicemail v-else-if="notification.type === 'voicemail'" />
-              <MessageSquare v-else-if="notification.type === 'message'" />
-              <AlertCircle v-else-if="notification.type === 'system'" />
-              <CheckCircle v-else-if="notification.type === 'success'" />
-              <XCircle v-else-if="notification.type === 'error'" />
-              <AlertTriangle v-else-if="notification.type === 'warning'" />
-              <Info v-else />
-            </div>
-            <div class="notification-content">
-              <div class="notification-title">{{ notification.title }}</div>
-              <div class="notification-message">{{ notification.message }}</div>
-              <div class="notification-time">{{ formatTime(notification.timestamp) }}</div>
-            </div>
-            <button aria-label="Dismiss" class="dismiss-btn" @click.stop="removeNotification(notification.id)">
-              <XIcon class="icon-xs" />
-            </button>
-          </div>
+        <div class="notification-list" v-if="alerts.length">
+          <router-link v-for="a in alerts" :key="a.id" :to="a.link" class="notification-item" :class="[a.kind, { unread: a.new }]" @click="isOpen = false">
+            <span class="notification-icon" aria-hidden="true"><component :is="ICONS[a.kind] || AlertTriangle" /></span>
+            <span class="notification-content">
+              <span class="notification-title">{{ a.title }}<span v-if="a.new" class="sr-only"> (new)</span></span>
+              <span class="notification-message">{{ a.message }}</span>
+              <time class="notification-time" :datetime="a.at" :title="new Date(a.at).toLocaleString()">{{ ago(a.at, now) }}</time>
+            </span>
+          </router-link>
         </div>
 
         <div v-else class="empty-state">
           <BellOff class="empty-icon" />
-          <p>No notifications</p>
-        </div>
-
-        <div v-if="notifications.length > 0" class="panel-footer">
-          <button class="clear-btn" @click="clearNotifications">Clear All</button>
+          <p v-if="failed">The alerts can't be read at the moment.</p>
+          <p v-else-if="system">Nothing wrong. Trouble with the servers and failed backups show up here.</p>
+          <p v-else>Nothing in the last 7 days. Emergency calls, faxes that weren't sent and voicemails nobody on call took show up here.</p>
         </div>
       </div>
     </Transition>
 
-    <!-- Click outside to close -->
     <div v-if="isOpen" class="overlay" @click="isOpen = false"></div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
-import { 
-  Bell as BellIcon, 
-  BellOff, 
-  X as XIcon,
-  PhoneIncoming,
-  Voicemail,
-  MessageSquare,
-  AlertCircle,
-  CheckCircle,
-  XCircle,
-  AlertTriangle,
-  Info
-} from 'lucide-vue-next'
-import { useNotifications } from '@/services/notifications'
+import { ref, computed, inject, watch, onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
+import { Bell as BellIcon, BellOff, X as XIcon, PhoneCall, Voicemail, Printer, Server, DatabaseBackup, AlertTriangle } from 'lucide-vue-next'
+import { bellAPI } from '@/services/api'
+import { isSystemPath, activeTenantId } from '@/services/tenantContext'
+import { ago, arrivals } from '@/services/bell'
 
-const { 
-  notifications, 
-  unreadCount, 
-  markAsRead, 
-  markAllAsRead, 
-  clearNotifications,
-  removeNotification 
-} = useNotifications()
+const ICONS = { emergency: PhoneCall, voicemail: Voicemail, fax: Printer, server: Server, backup: DatabaseBackup }
+const EVERY = 20000
 
+const route = useRoute()
+const toast = inject('toast', null)
+const alerts = ref([])
 const isOpen = ref(false)
+const failed = ref(false)
+const now = ref(Date.now())
+const system = computed(() => isSystemPath(route.path))
+// Whose alerts these are: a tenant's, or the system's.
+const scope = computed(() => (system.value ? 'system' : activeTenantId(route.path)))
+const unread = computed(() => alerts.value.filter((a) => a.new).length)
 
-function handleClick(notification) {
-  markAsRead(notification.id)
-  
-  // Handle action if defined
-  if (notification.action) {
-    notification.action()
-    isOpen.value = false
+let shown = null // the ids listed before, null before the first answer
+let timer = null
+
+async function load() {
+  clearTimeout(timer)
+  const of = scope.value
+  if (!of) return
+  try {
+    const list = (await bellAPI.list(of === 'system')).data || []
+    if (scope.value !== of) return // another tenant's page by now
+    for (const a of arrivals(shown, list)) {
+      toast?.[a.kind === 'emergency' ? 'error' : 'warning'](a.message, a.title)
+    }
+    shown = list.map((a) => a.id)
+    alerts.value = list
+    failed.value = false
+    now.value = Date.now()
+    if (isOpen.value) markSeen()
+  } catch {
+    failed.value = true
+  }
+  if (scope.value === of && timer !== 'off') {
+    clearTimeout(timer)
+    timer = setTimeout(load, EVERY)
   }
 }
 
-function formatTime(timestamp) {
-  const date = new Date(timestamp)
-  const now = new Date()
-  const diff = now - date
-  
-  // Less than 1 minute
-  if (diff < 60000) return 'Just now'
-  
-  // Less than 1 hour
-  if (diff < 3600000) {
-    const mins = Math.floor(diff / 60000)
-    return `${mins}m ago`
-  }
-  
-  // Less than 24 hours
-  if (diff < 86400000) {
-    const hours = Math.floor(diff / 3600000)
-    return `${hours}h ago`
-  }
-  
-  // Same year
-  if (date.getFullYear() === now.getFullYear()) {
-    return date.toLocaleDateString([], { month: 'short', day: 'numeric' })
-  }
-  
-  return date.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
+// What was new stays marked while the panel is open.
+function markSeen() {
+  if (unread.value) bellAPI.seen(system.value, alerts.value[0].at).catch(() => {})
 }
 
-// Close on escape key
-function handleKeydown(e) {
-  if (e.key === 'Escape' && isOpen.value) {
-    isOpen.value = false
-  }
+function toggle() {
+  isOpen.value = !isOpen.value
+  now.value = Date.now()
+  if (isOpen.value) markSeen()
 }
 
-onMounted(() => {
-  document.addEventListener('keydown', handleKeydown)
+watch(isOpen, (open) => {
+  if (!open) alerts.value = alerts.value.map((a) => ({ ...a, new: false }))
 })
 
+watch(scope, () => {
+  isOpen.value = false
+  alerts.value = []
+  shown = null
+  load()
+})
+
+const onKey = (e) => { if (e.key === 'Escape') isOpen.value = false }
+const onShow = () => { if (!document.hidden) load() }
+
+onMounted(() => {
+  document.addEventListener('keydown', onKey)
+  document.addEventListener('visibilitychange', onShow)
+  load()
+})
 onUnmounted(() => {
-  document.removeEventListener('keydown', handleKeydown)
+  document.removeEventListener('keydown', onKey)
+  document.removeEventListener('visibilitychange', onShow)
+  clearTimeout(timer)
+  timer = 'off'
 })
 </script>
 
@@ -233,21 +210,6 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.mark-all-btn {
-  font-size: 11px;
-  color: var(--primary-color);
-  background: none;
-  border: none;
-  cursor: pointer;
-  font-weight: 500;
-}
-
 .close-btn {
   background: none;
   border: none;
@@ -267,7 +229,8 @@ onUnmounted(() => {
   gap: 12px;
   padding: 12px 16px;
   border-bottom: 1px solid var(--border-color);
-  cursor: pointer;
+  color: inherit;
+  text-decoration: none;
   transition: background 0.2s;
 }
 
@@ -300,18 +263,15 @@ onUnmounted(() => {
   height: 16px;
 }
 
-.notification-item.call .notification-icon { background: #dcfce7; color: #16a34a; }
-.notification-item.voicemail .notification-icon { background: #fef3c7; color: #b45309; }
-.notification-item.message .notification-icon { background: #dbeafe; color: #2563eb; }
-.notification-item.system .notification-icon { background: #fae8ff; color: #a21caf; }
-.notification-item.success .notification-icon { background: #dcfce7; color: #16a34a; }
-.notification-item.error .notification-icon { background: #fee2e2; color: #dc2626; }
-.notification-item.warning .notification-icon { background: #fef3c7; color: #b45309; }
+.notification-item.emergency .notification-icon { background: #fee2e2; color: #dc2626; }
+.notification-item.fax .notification-icon, .notification-item.server .notification-icon, .notification-item.backup .notification-icon, .notification-item.voicemail .notification-icon { background: #fef3c7; color: #b45309; }
 
 .notification-content {
   flex: 1;
   min-width: 0;
 }
+
+.notification-title, .notification-message, .notification-time { display: block; }
 
 .notification-title {
   font-size: 13px;
@@ -323,33 +283,13 @@ onUnmounted(() => {
 .notification-message {
   font-size: 12px;
   color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .notification-time {
   font-size: 10px;
   color: var(--text-muted);
   margin-top: 4px;
-}
-
-.dismiss-btn {
-  flex-shrink: 0;
-  opacity: 0;
-  background: none;
-  border: none;
-  cursor: pointer;
-  color: var(--text-muted);
-  padding: 4px;
-}
-
-.notification-item:hover .dismiss-btn {
-  opacity: 1;
-}
-
-.dismiss-btn:hover {
-  color: #ef4444;
 }
 
 .empty-state {
@@ -373,27 +313,7 @@ onUnmounted(() => {
   font-size: 13px;
 }
 
-.panel-footer {
-  padding: 10px 16px;
-  border-top: 1px solid var(--border-color);
-  text-align: center;
-}
-
-.clear-btn {
-  font-size: 12px;
-  color: var(--text-muted);
-  background: none;
-  border: none;
-  cursor: pointer;
-  font-weight: 500;
-}
-
-.clear-btn:hover {
-  color: #ef4444;
-}
-
 .icon-sm { width: 16px; height: 16px; }
-.icon-xs { width: 14px; height: 14px; }
 
 /* Transitions */
 .panel-enter-active,
@@ -405,5 +325,9 @@ onUnmounted(() => {
 .panel-leave-to {
   opacity: 0;
   transform: translateY(-10px);
+}
+
+@media (max-width: 480px) {
+  .notification-panel { position: fixed; top: 60px; left: 8px; right: 8px; width: auto; max-height: calc(100dvh - 80px); }
 }
 </style>

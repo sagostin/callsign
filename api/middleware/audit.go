@@ -133,6 +133,8 @@ func shouldSkipAudit(path string) bool {
 		"/metrics",
 		"/swagger",
 		"/favicon",
+		"/api/bell/seen", // looking at the alerts changes nothing
+		"/api/system/bell/seen",
 	}
 
 	for _, skip := range skipPaths {

@@ -1167,7 +1167,8 @@ button.user-menu {
     padding: var(--spacing-1);
   }
   
-  .quick-actions {
+  /* the bell stays */
+  .quick-actions .action-btn {
     display: none;
   }
   
