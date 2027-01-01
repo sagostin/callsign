@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -118,6 +120,9 @@ func sendSound(c *fiber.Ctx, file string, err error) error {
 	if err == nil {
 		sound, err = os.ReadFile(file)
 	}
+	if errors.Is(err, models.ErrSpokenLimit) {
+		return c.Status(http.StatusTooManyRequests).JSON(fiber.Map{"error": err.Error()})
+	}
 	if err != nil {
 		return c.Status(http.StatusBadGateway).JSON(fiber.Map{"error": sentence(err)})
 	}
@@ -167,4 +172,31 @@ func (h *Handler) settingVoiceOK(c *fiber.Ctx, scope models.SettingScope, id uin
 		return &models.SettingInvalidError{Msg: err.Error()}
 	}
 	return nil
+}
+
+// spokenUsage is what the system's speech providers spoke for the tenant this
+// month, for Usage & Limits; nil when it has none to use and used none.
+func (h *Handler) spokenUsage(tenantID uint) *models.LimitUsage {
+	used, err := models.SpokenCharacters(h.DB, tenantID, time.Now())
+	if err != nil {
+		return nil
+	}
+	if used == 0 && !slices.ContainsFunc(transcription.SpeakingProfiles(h.DB, tenantID), func(p models.SpeechProfile) bool { return p.TenantID == nil }) {
+		return nil
+	}
+	u := &models.LimitUsage{Resource: "spoken_characters", Label: "spoken characters this month", Used: int(used), Limit: -1, Text: thousands(used)}
+	if limit := models.SpokenLimit(h.DB, tenantID); limit > 0 {
+		u.Limit = int(limit)
+		u.Text += " of " + thousands(limit)
+	}
+	return u
+}
+
+// thousands is a number with commas: 1,250,000.
+func thousands(n int64) string {
+	s := strconv.FormatInt(n, 10)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }

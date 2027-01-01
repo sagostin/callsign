@@ -165,6 +165,7 @@ const (
 	SetCHHoldMusic       = "hold_music"
 	SetCHLanguage        = "language"
 	SetCHSpokenVoice     = "spoken_voice"
+	SetCHSpokenPerMonth  = "spoken_chars_per_month"
 	SetCHForwardBusy     = "forward_busy"
 	SetCHForwardNoAnswer = "forward_no_answer"
 	SetCHForwardOffline  = "forward_not_registered"
@@ -345,6 +346,9 @@ var settingRegistry = []SettingDef{
 	{Module: SettingsCallHandling, Key: SetCHSpokenVoice, Group: "Language", Label: "Voice for spoken text",
 		Help: "Reads the text in menus, broadcasts, reminder calls and phone codes. A menu step can use another voice. With a speech provider's voice, the text goes to that provider, including names or details it's filled in with. If the provider doesn't answer, the built-in voice speaks.",
 		Type: SettingVoice, Default: BuiltinVoice, Lowest: SettingScopeTenant},
+	{Module: SettingsCallHandling, Key: SetCHSpokenPerMonth, Group: "Language", Label: "Spoken characters a month",
+		Help: "How much new text the system's speech providers speak for a tenant each calendar month (UTC), in calls and recordings. Past it the built-in voice speaks; audio already made still plays. A tenant can have its own number under its limits. 0 means no limit.",
+		Type: SettingInt, Default: 0, Min: intp(0), Max: intp(1000000000), Unit: "characters", Lowest: SettingScopeProfile},
 	{Module: SettingsCallHandling, Key: SetCHParkReturn, Group: "Parking", Label: "Send a parked call back after",
 		Help: "A call nobody has picked up by then rings the extension that parked it, then goes to that extension's voicemail or other no-answer handling. 0 leaves it parked until someone picks it up or the caller hangs up. A park code can have its own time.",
 		Type: SettingInt, Default: 0, Min: intp(0), Max: intp(3600), Unit: "seconds", Lowest: SettingScopeTenant},
