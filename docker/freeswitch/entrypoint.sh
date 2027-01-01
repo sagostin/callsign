@@ -24,13 +24,16 @@ if [ ! -f "$CONF/freeswitch.xml" ]; then
     # Vanilla gives lang/ phrases, tls/ and the stock autoload_configs;
     # CallSign's files replace freeswitch.xml, vars.xml and the configs it owns.
     if [ -d "$VANILLA" ]; then
-        cp -a "$VANILLA/." "$CONF/"
-        # Served by the API (xml_curl) or written by it: drop the demo copies
-        # (emptied, not removed: stock autoload configs still include them)
-        for d in dialplan directory sip_profiles chatplan jingle_profiles \
-                 skinny_profiles mrcp_profiles ivr_menus; do
-            rm -rf "${CONF:?}/$d"
-            mkdir -p "$CONF/$d"
+        # The API serves (xml_curl) or writes the folders left out here, and
+        # wrote its SIP profiles before this ran: leave what's in them. They
+        # exist even if empty: stock autoload configs still include them.
+        ours="dialplan directory sip_profiles chatplan jingle_profiles skinny_profiles mrcp_profiles ivr_menus"
+        for d in $ours; do mkdir -p "$CONF/$d"; done
+        for f in "$VANILLA"/*; do
+            case " $ours " in
+                *" $(basename "$f") "*) ;;
+                *) cp -a "$f" "$CONF/" ;;
+            esac
         done
         # Vanilla module list loads modules this image does not ship
         rm -f "$CONF/autoload_configs/modules.conf.xml"
