@@ -86,6 +86,23 @@ func phoneRegistrations(d *models.Device, lineUsers []string, live map[string][]
 			}
 		}
 	}
+	// A gateway signs in once for each port, all from its one address: a
+	// port is the only one from there with its extension.
+	if d.Ports > 0 && len(byIP) > 0 {
+		here := map[string]int{}
+		for _, r := range byIP {
+			here[r.User]++
+		}
+		var rest []liveRegistration
+		for _, r := range shared {
+			if r.NetworkIP == d.RegistrationIP && here[r.User] == 1 {
+				exact = append(exact, r)
+			} else {
+				rest = append(rest, r)
+			}
+		}
+		return exact, rest
+	}
 	// The address it last fetched its config from picks it out only if
 	// nothing else on its lines signs in from there (phones behind one NAT
 	// share an address).
@@ -119,6 +136,14 @@ func (h *Handler) ListDeviceStatus(c *fiber.Ctx) error {
 			if len(exact) > 0 {
 				v["network_ip"], v["agent"] = exact[0].NetworkIP, exact[0].Agent
 			}
+			if d.Ports > 0 {
+				on := []string{} // the extensions whose ports are signed in
+				for _, r := range exact {
+					user, _, _ := strings.Cut(r.User, "@")
+					on = append(on, user)
+				}
+				v["signed_in"] = on
+			}
 			out[fmt.Sprint(d.ID)] = v
 		}
 	}
@@ -145,6 +170,9 @@ func (h *Handler) signalPhone(c *fiber.Ctx, reboot bool) error {
 
 	exact, shared := phoneRegistrations(d, h.deviceLineUsers(d), h.liveRegistrations(h.tenantDomain(tenantID)))
 	targets := exact
+	if d.Ports > 0 && len(targets) > 1 {
+		targets = targets[:1] // one box, signed in once for each port
+	}
 	if len(targets) == 0 {
 		if len(shared) == 0 {
 			return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "This phone isn't signed in, so it can't be reached. Check it's powered on and has fetched its settings."})

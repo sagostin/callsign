@@ -67,6 +67,7 @@ Afterwards, open some of them under **Call History**. The numbers, times and **C
 
 - [ ] **Devices → Add Device** with the phone's MAC address, model and extension.
 - [ ] Put the address from **Provisioning** into the phone's web page and restart it. It fetches its settings and shows as registered under **Devices**. **Devices → Signed In** shows the address and connection it uses.
+- [ ] If the site has an analog gateway, set it up as in [Gateways with many ports](SETUP_AND_USAGE.md#gateways-with-many-ports) with two or three ports first. Compare the preview with a file exported from the gateway, then call in and out on each port.
 - [ ] The name, time zone and date on its screen are right.
 - [ ] Calls between two desk phones sound clear both ways.
 - [ ] A blind transfer and an attended transfer of an outside caller both work with the phone's own keys.

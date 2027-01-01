@@ -676,6 +676,52 @@ Physical phones, softphones, and generic devices. Managed at **Admin → Devices
 - Line configuration (which extensions appear on which buttons)
 - Remote call control via API: hangup, transfer, hold, dial
 
+### Gateways with many ports
+
+A gateway lets ordinary analog phones use the PBX, such as the phones in hotel rooms. Each of its ports is one extension.
+
+1. Make the extensions, say 101 to 148.
+2. Make a **device profile** for your gateways, and under **Extra settings**, **For each port or line**, say how a port signs in, with the names the maker uses (see below).
+3. Add the device: its MAC address, its model, the profile, and 48 under **Ports**. Grandstream has a blank **Gateway** model for this, which holds only what you add. For other makers, make a template first.
+4. Under **Ports**, put extensions 101 to 148 from port 1 and press **Fill ports**, or type an extension on a port.
+5. Press **Preview the settings file** to see what the gateway will be given, then save.
+
+A port keeps its number whatever changes on the others. One with no extension is sent empty, so a gateway forgets who was there. Once the gateway has fetched its settings, the table shows which ports are signed in. An extension's own page, on **Devices & apps**, shows its port, and can move it to another.
+
+A gateway has no keys and no hot desking. It can have up to 500 ports.
+
+### Extra settings
+
+Add settings a template doesn't have, or change the ones it does, without editing the template. Write one on each line, with the maker's own names:
+
+```
+# on every port
+P{{add 1000 .Port}} = {{.UserID}}
+P{{add 2000 .Port}} = {{.Password}}
+```
+
+These numbers are only an example. Take the real ones from the maker's list of settings or from a file exported by the gateway.
+
+| You write | It becomes |
+|---|---|
+| `{{.Port}}`, `{{.Index}}` | The port or line, counted from 1 or from 0. `{{add 1000 .Port}}` adds to it |
+| `{{.UserID}}`, `{{.AuthUser}}`, `{{.Password}}` | How the extension there signs in |
+| `{{.Extension}}`, `{{.DisplayName}}`, `{{.Label}}` | Its number, its name, and the label of the port or line |
+| `{{if .Used}}…{{end}}` | Only on a port with an extension |
+| `{{.Server}}`, `{{.ServerPort}}`, `{{.Transport}}`, `{{.Domain}}`, `{{.OutboundProxy}}` | Where the device connects |
+| `{{.MAC}}`, `{{.Model}}`, `{{.DeviceName}}`, `{{.Ports}}` | The device |
+
+They can be set in four places. When two set the same name, the one further down wins:
+
+1. The device profile, for the whole device and for each port or line.
+2. The device, for the whole device and for each port or line.
+3. The extension, for a type of device: any, one maker, or one model. These follow it to whichever device it's put on.
+4. The extension's own port or line on that device. Edit it on the device, or on the extension's **Devices & apps** tab.
+
+The preview lists every extra setting with where it came from. A name that can't be right, or a field that doesn't exist, is refused when you save.
+
+Settings inside groups of other settings, as in Fanvil's files, can't be reached this way: edit the template for those.
+
 ### Device Profiles
 
 A profile groups phones (**Devices → Device Profiles**). It gives them a provisioning template, unless a phone has one of its own. It also sets their time zone, language, date and time, call waiting, ringer volume, codecs, silence detection, echo cancellation, encryption and T.38. A phone picks up a change the next time it fetches its settings, usually at a restart.

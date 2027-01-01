@@ -165,6 +165,8 @@ Every path that bridges `user/<ext>@<domain>` (call control, ring groups, queues
 - `POST /api/extensions/:id/device-lines` and `DELETE …/:lineId` put the extension on a device, or take it off.
 - In the UI: Extension → Devices & apps, and Device → Lines & Keys.
 
+**Gateways (built).** `Device.Ports` above 0 makes a device a gateway: a line's number is its port, ports may be empty, and removing one leaves the others alone. Its settings come from additions (`models/device_additions.go`), lines of `name = value` put into the rendered file whatever its format. Later ones win: profile, device, extension by type of device, then the port itself.
+
 **Hot desking (built).** A device with "Allow hot desking" on is a shared phone. Anyone dials `*50` (or `*50<ext>`) on it, then their voicemail PIN. The phone gets a line for their extension, marked as a hot-desk login, as line 1, so it rings for them and calls out as them. `*51`, or the next person logging in, removes it. A person is logged in at one desk at a time.
 
 **Still to do.** Per-endpoint ring order and delays (`ring_device_order` and the call-handling `ring_devices` override are stored but not used), and live device status in the device list.
@@ -229,8 +231,8 @@ Legend: ✅ works end to end · 🟡 exists but partial / broken (see review) ·
 
 | FusionPBX app | CallSign | Status | Gap |
 |---|---|---|---|
-| Devices + provisioning templates | Devices, DeviceProfiles, DeviceTemplates | 🟡 | Templates can be edited, and phones have a Lines & Keys editor. Every tenant gets a provisioning secret when created, and older tenants were given one (2026-12-24) Tenant and device profiles set phone options. A device profile can set keys for all its phones (2026-12-30). Still open: settings haven't been tried on real phones |
-| Device lines (one device, many extensions; one extension, many devices) | Device lines + extension endpoints | ✅ | Built (2.5): lines ring, shared phones, spare devices, Devices & apps tab |
+| Devices + provisioning templates | Devices, DeviceProfiles, DeviceTemplates | 🟡 | Templates can be edited, and phones have a Lines & Keys editor. Every tenant gets a provisioning secret when created, and older tenants were given one (2026-12-24) Tenant and device profiles set phone options. A device profile can set keys for all its phones (2026-12-30). Profiles, devices, extensions and single ports can add settings of their own, with a preview (2026-12-31). Still open: settings haven't been tried on real phones |
+| Device lines (one device, many extensions; one extension, many devices) | Device lines + extension endpoints | ✅ | Built (2.5): lines ring, shared phones, spare devices, Devices & apps tab. Gateways have numbered ports, filled from a range of extensions, with a status for each (2026-12-31). Not yet tried on a real gateway |
 | Device line keys / BLF keys | Lines & Keys editor | ✅ | BLF keys watch an extension, a park slot, DND, forward or a call flow, and the lamps follow (step 8). Device profiles add keys to all their phones, and every maker gets its own key codes (2026-12-30). Not yet tried on real phones |
 | Softphone / apps per extension | `softphone` module + extension switch | ✅ | Built (2.5): apps ring with the extension, can be turned off per extension or tenant |
 | Contacts / phonebook | Contacts | ✅ | Lookup by phone number works (2026-12-24) |

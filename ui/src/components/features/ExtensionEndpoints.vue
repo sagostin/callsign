@@ -22,13 +22,24 @@
             <div class="main">
               <router-link :to="{ name: 'DeviceForm', params: { id: d.device_id } }" class="name">{{ d.device_name || d.mac }}</router-link>
               <span class="sub">
-                Line {{ d.line_number }}<template v-if="d.label"> · “{{ d.label }}”</template>
+                {{ d.ports ? 'Port' : 'Line' }} {{ d.line_number }}<template v-if="d.label"> · “{{ d.label }}”</template>
                 <template v-if="d.model"> · {{ d.model }}</template>
                 <template v-if="d.other_lines"> · shared with {{ d.other_lines }} other line{{ d.other_lines === 1 ? '' : 's' }}</template>
               </span>
             </div>
             <span class="state">{{ d.registered ? d.network_ip : 'Offline' }}</span>
-            <button class="btn-link text-bad" @click="removeLine(d)">Remove</button>
+            <span class="row-tools">
+              <button v-if="manage" type="button" class="btn-link" :aria-expanded="!!edits[d.device_line_id]" @click="toggleEdit(d)">Settings</button>
+              <button class="btn-link text-bad" @click="removeLine(d)">Remove</button>
+            </span>
+            <div v-if="edits[d.device_line_id]" class="edit cs-form">
+              <FormField v-if="d.ports" label="Port" :for="`ee-port-${d.device_line_id}`" :hint="`1 to ${d.ports}`">
+                <input :id="`ee-port-${d.device_line_id}`" v-model.number="edits[d.device_line_id].port" type="number" min="1" :max="d.ports" class="input-field port">
+              </FormField>
+              <AdditionsField :id="`ee-add-${d.device_line_id}`" v-model="edits[d.device_line_id].config_additions" each
+                :label="`Extra settings on ${d.device_name || d.mac}`" :hint="`For this ${d.ports ? 'port' : 'line'} alone. They win over all the others.`" />
+              <div><button type="button" class="btn-primary" :disabled="saving" @click="saveEdit(d)">Save</button></div>
+            </div>
           </li>
           <li v-for="(r, i) in data.direct" :key="'r' + i" class="row">
             <span class="dot on" title="Registered"></span>
@@ -43,6 +54,26 @@
             No desk phones. Add this extension to a device, or sign a phone in with the extension's SIP login.
           </li>
         </ul>
+      </section>
+
+      <!-- Settings it adds to devices by type -->
+      <section v-if="manage">
+        <div class="section-head">
+          <h3><SlidersIcon class="icon" /> Extra settings by device type</h3>
+          <button type="button" class="btn-secondary small" @click="configs.push({ type: '', additions: '' })">+ Add a type</button>
+        </div>
+        <p class="muted">These follow {{ data.extension }} to any device of the type it's put on, and apply to its port or line there. An exact model wins over its maker.</p>
+        <div v-for="(c, i) in configs" :key="i" class="config cs-form">
+          <FormField label="Device type" :for="`ee-type-${i}`">
+            <select :id="`ee-type-${i}`" v-model="c.type" class="input-field">
+              <option value="">Any device</option>
+              <option v-for="t in typeChoices(c.type)" :key="t.value" :value="t.value">{{ t.label }}</option>
+            </select>
+          </FormField>
+          <AdditionsField :id="`ee-config-${i}`" v-model="c.additions" each label="Extra settings" />
+          <div><button type="button" class="btn-link text-bad" @click="configs.splice(i, 1)">Remove this type</button></div>
+        </div>
+        <div v-if="configsChanged"><button type="button" class="btn-primary" :disabled="saving" @click="saveConfigs">Save</button></div>
       </section>
 
       <!-- Softphones and apps -->
@@ -86,7 +117,7 @@
 
     <!-- Add to device -->
     <div class="modal-overlay" v-if="showAdd" @click.self="showAdd = false">
-      <div class="modal">
+      <div class="modal cs-form">
         <h3>Add {{ data?.extension }} to a device</h3>
         <p class="help-text">The extension becomes a new line on the device. Lines already on the device stay.</p>
         <div class="form-group">
@@ -98,11 +129,18 @@
             </option>
           </select>
         </div>
+        <div v-if="picked?.ports" class="form-group">
+          <label for="extension-endpoints-port">Port</label>
+          <select id="extension-endpoints-port" v-model="pick.port" class="input-field">
+            <option :value="0">The first free one</option>
+            <option v-for="n in picked.free" :key="n" :value="n">{{ n }}</option>
+          </select>
+        </div>
         <div class="form-group">
           <label for="extension-endpoints-line-label">Line label (optional)</label>
           <input id="extension-endpoints-line-label" v-model="pick.label" class="input-field" placeholder="Shown on the phone's line key" />
         </div>
-        <div class="form-group">
+        <div v-if="!picked?.ports" class="form-group">
           <label for="extension-endpoints-line-type">Line type</label>
           <select id="extension-endpoints-line-type" v-model="pick.line_type" class="input-field">
             <option value="line">Line: this extension rings here</option>
@@ -121,8 +159,11 @@
 <script setup>
 import { askFirst } from '@/composables/useAsk'
 import { ref, computed, inject, watch } from 'vue'
-import { Phone as PhoneIcon, Monitor as MonitorIcon, Smartphone as SmartphoneIcon } from 'lucide-vue-next'
-import { extensionsAPI, devicesAPI } from '@/services/api'
+import FormField from '@/components/forms/FormField.vue'
+import AdditionsField from '@/components/devices/AdditionsField.vue'
+import { can } from '@/services/access'
+import { SlidersHorizontal as SlidersIcon, Phone as PhoneIcon, Monitor as MonitorIcon, Smartphone as SmartphoneIcon } from 'lucide-vue-next'
+import { extensionsAPI, devicesAPI, deviceTemplatesAPI } from '@/services/api'
 
 const props = defineProps({ extensionId: { type: [Number, String], required: true } })
 const toast = inject('toast', null)
@@ -133,7 +174,70 @@ const saving = ref(false)
 const allowed = ref(false) // softphones, until saved
 const showAdd = ref(false)
 const devices = ref([])
-const pick = ref({ device_id: null, label: '', line_type: 'line' })
+const pick = ref({ device_id: null, port: 0, label: '', line_type: 'line' })
+
+const manage = can('extensions', 'manage')
+
+// The port and settings of its lines being changed, by line.
+const edits = ref({})
+const startEdit = (d) => ({ port: d.line_number, config_additions: d.config_additions || '' })
+const toggleEdit = (d) => {
+  const { [d.device_line_id]: open, ...rest } = edits.value
+  edits.value = open ? rest : { ...rest, [d.device_line_id]: startEdit(d) }
+}
+const saveEdit = async (d) => {
+  const { port, config_additions } = edits.value[d.device_line_id]
+  saving.value = true
+  try {
+    await extensionsAPI.updateDeviceLine(props.extensionId, d.device_line_id, d.ports ? { port, config_additions } : { config_additions })
+    toast?.success('Saved. The device gets it the next time it fetches its settings')
+    await load()
+  } catch (e) {
+    toast?.error(e.message || "Couldn't save")
+  } finally {
+    saving.value = false
+  }
+}
+
+// What it adds to devices by type. A type is "maker|model".
+const configs = ref([])
+const savedConfigs = ref('[]')
+const configsChanged = computed(() => JSON.stringify(configs.value) !== savedConfigs.value)
+const showConfigs = (list) => {
+  configs.value = (list || []).map((c) => ({ type: c.manufacturer ? `${c.manufacturer}|${c.model || ''}` : '', additions: c.additions }))
+  savedConfigs.value = JSON.stringify(configs.value)
+}
+const types = ref([])
+if (manage) {
+  deviceTemplatesAPI.list().then((r) => {
+    const all = new Set()
+    for (const t of r.data || []) {
+      if (!t.manufacturer) continue
+      all.add(`${t.manufacturer}|`)
+      if (t.model) all.add(`${t.manufacturer}|${t.model}`)
+    }
+    types.value = [...all].sort()
+  }).catch(() => {})
+}
+const typeChoices = (own) => [...new Set([...types.value, own].filter(Boolean))].map((value) => {
+  const [maker, model] = value.split('|')
+  return { value, label: model ? `${maker} ${model}` : `Any ${maker}` }
+})
+const saveConfigs = async () => {
+  saving.value = true
+  try {
+    const r = await extensionsAPI.updateDeviceConfigs(props.extensionId, configs.value.map((c) => {
+      const [manufacturer, model] = c.type.split('|')
+      return { manufacturer, model: model || '', additions: c.additions }
+    }))
+    showConfigs(r.data)
+    toast?.success('Saved. Devices get it the next time they fetch their settings')
+  } catch (e) {
+    toast?.error(e.message || "Couldn't save")
+  } finally {
+    saving.value = false
+  }
+}
 
 const load = async () => {
   if (!props.extensionId) return
@@ -142,6 +246,10 @@ const load = async () => {
     const res = await extensionsAPI.endpoints(props.extensionId)
     data.value = res.data
     allowed.value = !!res.data.softphone.extension_enabled
+    if (!configsChanged.value) showConfigs(res.data.device_configs)
+    // With one device its settings are open at once.
+    const only = res.data.devices.length === 1 && res.data.devices[0]
+    edits.value = manage && only ? { [only.device_line_id]: startEdit(only) } : {}
   } catch (e) {
     toast?.error(e.message || 'Failed to load devices')
   } finally {
@@ -154,14 +262,17 @@ const candidates = computed(() => devices.value.map(d => {
   const lines = (d.lines || []).filter(l => l.extension_id && (l.line_type === 'line' || l.line_type === 'shared' || !l.line_type))
   const exts = lines.map(l => l.extension?.extension).filter(Boolean)
   return {
-    id: d.id, name: d.name, mac: d.mac,
+    id: d.id, name: d.name, mac: d.mac, ports: d.ports,
+    free: d.ports ? Array.from({ length: d.ports }, (_, i) => i + 1).filter(n => !(d.lines || []).some(l => l.line_number === n)) : [],
     has: lines.some(l => l.extension_id === Number(props.extensionId)),
-    summary: exts.length ? `lines: ${exts.join(', ')}` : 'unassigned',
+    summary: d.ports ? `gateway, ${exts.length} of ${d.ports} ports in use` : exts.length ? `lines: ${exts.join(', ')}` : 'unassigned',
   }
 }))
+const picked = computed(() => candidates.value.find(d => d.id === pick.value.device_id))
+watch(() => pick.value.device_id, () => { pick.value.port = 0 })
 
 const openAdd = async () => {
-  pick.value = { device_id: null, label: '', line_type: 'line' }
+  pick.value = { device_id: null, port: 0, label: '', line_type: 'line' }
   try {
     const res = await devicesAPI.list()
     devices.value = res.data || []
@@ -217,6 +328,13 @@ defineExpose({ reload: load })
 </script>
 
 <style scoped>
+.row-tools { display: flex; gap: 12px; }
+.edit, .config { display: flex; flex-direction: column; gap: 12px; }
+.edit { grid-column: 1 / -1; padding: 4px 0 6px; }
+.config { padding: 14px; border: 1px solid var(--border-color); border-radius: 8px; }
+.edit .port { max-width: 120px; }
+.btn-link { background: none; border: none; padding: 0; color: var(--primary-color); cursor: pointer; font-size: var(--text-sm); }
+.btn-link.text-bad { color: var(--status-bad); }
 .allow { display: flex; align-items: center; gap: 12px; }
 .endpoints { display: flex; flex-direction: column; gap: 24px; }
 .intro { color: var(--text-muted); font-size: var(--text-sm); margin: 0; }

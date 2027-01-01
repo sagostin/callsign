@@ -225,6 +225,8 @@ export const extensionsAPI = {
     // Everything that rings for the extension: desk phones, softphones, apps
     endpoints: (id) => api.get(`/extensions/${id}/endpoints`),
     addToDevice: (id, data) => api.post(`/extensions/${id}/device-lines`, data),
+    updateDeviceLine: (id, lineId, data) => api.put(`/extensions/${id}/device-lines/${lineId}`, data),
+    updateDeviceConfigs: (id, list) => api.put(`/extensions/${id}/device-configs`, list),
     removeFromDevice: (id, lineId) => api.delete(`/extensions/${id}/device-lines/${lineId}`),
     // Call Handling Rules
     getCallHandling: (extId) => api.get(`/extensions/${extId}/call-handling`),
@@ -322,6 +324,8 @@ export const devicesAPI = {
 
     // Lines
     updateLines: (id, lines) => api.put(`/devices/${id}/lines`, lines),
+    // The settings file a device would be given, saved or not
+    preview: (data) => api.post('/devices/preview', data),
 
     // Call control
     hangup: (id) => api.post(`/devices/${id}/hangup`),

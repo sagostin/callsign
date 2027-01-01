@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -174,6 +175,11 @@ type endpointView struct {
 	Registered  bool   `json:"registered"`
 	NetworkIP   string `json:"network_ip,omitempty"`
 	EndpointRaw string `json:"endpoint_type,omitempty"`
+
+	// On a gateway, LineNumber is the port.
+	Manufacturer    string `json:"manufacturer,omitempty"`
+	Ports           int    `json:"ports,omitempty"`
+	ConfigAdditions string `json:"config_additions,omitempty"`
 }
 
 // GetExtensionEndpoints lists everything that rings for an extension: phones
@@ -243,10 +249,18 @@ func (h *Handler) GetExtensionEndpoints(c *fiber.Ctx) error {
 			MAC:        d.MAC,
 			Model:      d.Model,
 			OtherLines: int(lineCounts[d.ID]),
+
+			Manufacturer:    d.Manufacturer,
+			Ports:           d.Ports,
+			ConfigAdditions: l.ConfigAdditions,
 		}
 		// Its own registration, under its own identity or picked out of
 		// the extension's by MAC or address.
-		if exact, _ := phoneRegistrations(&d, h.deviceLineUsers(&d), live); len(exact) > 0 {
+		users := []string{ext.Extension} // a gateway's ports sign in one by one
+		if d.Ports == 0 {
+			users = h.deviceLineUsers(&d)
+		}
+		if exact, _ := phoneRegistrations(&d, users, live); len(exact) > 0 {
 			v.Registered, v.NetworkIP = true, exact[0].NetworkIP
 			for _, r := range exact {
 				claimed[r.CallID] = true
@@ -281,6 +295,8 @@ func (h *Handler) GetExtensionEndpoints(c *fiber.Ctx) error {
 		"direct":    direct,
 		"devices":   nonNil(deviceViews),
 		"apps":      nonNil(apps),
+		// What it adds to the settings of devices it's on, by type.
+		"device_configs": ext.DeviceConfigs,
 		"softphone": fiber.Map{
 			"allowed":           models.SoftphoneAllowed(h.DB, ext),
 			"module_enabled":    moduleOn,
@@ -299,7 +315,8 @@ func nonNil(v []endpointView) []endpointView {
 
 // AddExtensionToDevice puts the extension on a device as a new line, after the
 // device's existing lines. A device can carry lines for several extensions.
-// POST /api/extensions/:id/device-lines  {device_id, label?, line_type?}
+// On a gateway it gets the port asked for, else the first free one.
+// POST /api/extensions/:id/device-lines  {device_id, port?, label?, line_type?}
 func (h *Handler) AddExtensionToDevice(c *fiber.Ctx) error {
 	ext, err := h.loadTenantExtension(c)
 	if err != nil {
@@ -307,6 +324,7 @@ func (h *Handler) AddExtensionToDevice(c *fiber.Ctx) error {
 	}
 	var in struct {
 		DeviceID uint   `json:"device_id"`
+		Port     int    `json:"port"`
 		Label    string `json:"label"`
 		LineType string `json:"line_type"`
 	}
@@ -336,6 +354,12 @@ func (h *Handler) AddExtensionToDevice(c *fiber.Ctx) error {
 		var maxLine int
 		tx.Model(&models.DeviceLine{}).Where("device_id = ?", device.ID).
 			Select("COALESCE(MAX(line_number), 0)").Scan(&maxLine)
+		number := maxLine + 1
+		if device.Ports > 0 {
+			if number, err = freePort(tx, &device, in.Port, 0); err != nil {
+				return err
+			}
+		}
 		label := in.Label
 		if label == "" {
 			label = ext.Extension
@@ -346,7 +370,7 @@ func (h *Handler) AddExtensionToDevice(c *fiber.Ctx) error {
 		extID := ext.ID
 		line = models.DeviceLine{
 			DeviceID:    device.ID,
-			LineNumber:  maxLine + 1,
+			LineNumber:  number,
 			ExtensionID: &extID,
 			Label:       label,
 			LineType:    in.LineType,
@@ -357,6 +381,10 @@ func (h *Handler) AddExtensionToDevice(c *fiber.Ctx) error {
 	if err == errDuplicateLine {
 		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": "This extension already has a line on that device"})
 	}
+	var port portError
+	if errors.As(err, &port) {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": string(port)})
+	}
 	if err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to add line"})
 	}
@@ -366,6 +394,125 @@ func (h *Handler) AddExtensionToDevice(c *fiber.Ctx) error {
 
 var errDuplicateLine = fmt.Errorf("duplicate line")
 
+// portError says why an extension can't go on a gateway's port.
+type portError string
+
+func (e portError) Error() string { return string(e) }
+
+// freePort is the gateway's port want, or with 0 its first free one. line is
+// the line being moved, whose own port counts as free.
+func freePort(tx *gorm.DB, d *models.Device, want int, line uint) (int, error) {
+	if want < 0 || want > d.Ports {
+		return 0, portError(fmt.Sprintf("Port %d doesn't exist: the gateway has %d", want, d.Ports))
+	}
+	var used []int
+	if err := tx.Model(&models.DeviceLine{}).Where("device_id = ? AND id <> ?", d.ID, line).Pluck("line_number", &used).Error; err != nil {
+		return 0, err
+	}
+	taken := map[int]bool{}
+	for _, n := range used {
+		taken[n] = true
+	}
+	if want > 0 {
+		if taken[want] {
+			return 0, portError(fmt.Sprintf("Port %d is in use", want))
+		}
+		return want, nil
+	}
+	for n := 1; n <= d.Ports; n++ {
+		if !taken[n] {
+			return n, nil
+		}
+	}
+	return 0, portError("Every port of this gateway is in use")
+}
+
+// tenantLine is the extension's line the request names, and its device.
+func (h *Handler) tenantLine(c *fiber.Ctx, ext *models.Extension) (line models.DeviceLine, device models.Device, err error) {
+	if err = h.DB.Joins("JOIN devices ON devices.id = device_lines.device_id AND devices.deleted_at IS NULL").
+		Where("device_lines.id = ? AND device_lines.extension_id = ? AND devices.tenant_id = ?",
+			c.Params("lineId"), ext.ID, ext.TenantID).
+		First(&line).Error; err != nil {
+		return
+	}
+	err = h.DB.First(&device, line.DeviceID).Error
+	return
+}
+
+// UpdateExtensionLine changes the extension's line on a device: the port of
+// a gateway it's on, and the settings it has there.
+// PUT /api/extensions/:id/device-lines/:lineId  {port?, config_additions?}
+func (h *Handler) UpdateExtensionLine(c *fiber.Ctx) error {
+	ext, err := h.loadTenantExtension(c)
+	if err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
+	}
+	line, device, err := h.tenantLine(c, ext)
+	if err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Line not found"})
+	}
+	var in struct {
+		Port            *int    `json:"port"`
+		ConfigAdditions *string `json:"config_additions"`
+	}
+	if err := c.BodyParser(&in); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+	updates := map[string]interface{}{}
+	if in.ConfigAdditions != nil {
+		if err := models.CheckConfigAdditions(*in.ConfigAdditions, true); err != nil {
+			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
+		updates["config_additions"] = *in.ConfigAdditions
+	}
+	err = h.DB.Transaction(func(tx *gorm.DB) error {
+		if in.Port != nil && *in.Port != line.LineNumber {
+			if device.Ports == 0 || *in.Port < 1 {
+				return portError("Choose one of a gateway's ports")
+			}
+			n, err := freePort(tx, &device, *in.Port, line.ID)
+			if err != nil {
+				return err
+			}
+			updates["line_number"] = n
+		}
+		if len(updates) == 0 {
+			return nil
+		}
+		return tx.Model(&line).Updates(updates).Error
+	})
+	var port portError
+	if errors.As(err, &port) {
+		return c.Status(http.StatusConflict).JSON(fiber.Map{"error": string(port)})
+	}
+	if err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save"})
+	}
+	return c.JSON(fiber.Map{"message": "Saved"})
+}
+
+// UpdateExtensionDeviceConfigs saves what the extension adds to the settings
+// of devices it's on, by type.
+// PUT /api/extensions/:id/device-configs  [{manufacturer, model, additions}]
+func (h *Handler) UpdateExtensionDeviceConfigs(c *fiber.Ctx) error {
+	ext, err := h.loadTenantExtension(c)
+	if err != nil {
+		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
+	}
+	var in []models.DeviceConfig
+	if err := c.BodyParser(&in); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+	list, err := models.CleanDeviceConfigs(in)
+	if err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err := h.DB.Model(ext).Select("DeviceConfigs").Updates(&models.Extension{DeviceConfigs: list}).Error; err != nil {
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save"})
+	}
+	return c.JSON(fiber.Map{"data": list, "message": "Saved"})
+}
+
 // RemoveExtensionFromDevice deletes one of the extension's device lines. The
 // device keeps its other lines; with none left it is unassigned.
 // DELETE /api/extensions/:id/device-lines/:lineId
@@ -374,19 +521,17 @@ func (h *Handler) RemoveExtensionFromDevice(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Extension not found"})
 	}
-	var line models.DeviceLine
-	if err := h.DB.Joins("JOIN devices ON devices.id = device_lines.device_id").
-		Where("device_lines.id = ? AND device_lines.extension_id = ? AND devices.tenant_id = ?",
-			c.Params("lineId"), ext.ID, ext.TenantID).
-		First(&line).Error; err != nil {
+	line, device, err := h.tenantLine(c, ext)
+	if err != nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Line not found"})
 	}
-	var device models.Device
-	h.DB.Select("id, registration_user").First(&device, line.DeviceID)
 
 	err = h.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Delete(&models.DeviceLine{}, line.ID).Error; err != nil {
 			return err
+		}
+		if device.Ports > 0 {
+			return nil // the other ports stay where they are
 		}
 		// Close the gap so line keys stay contiguous on the phone.
 		return tx.Model(&models.DeviceLine{}).
