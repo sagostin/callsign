@@ -138,7 +138,28 @@ func loadSeedTemplates() ([]SeedTemplate, error) {
 			License:                    m.License,
 		})
 	}
-	return out, nil
+	return append(out, blankGateway()), nil
+}
+
+// blankGateway is an empty settings file for the maker's big gateways:
+// their settings have numbers that differ by model, so the device profile
+// says what goes in.
+func blankGateway() SeedTemplate {
+	text := `<?xml version="1.0" encoding="UTF-8" ?>
+<gs_provision version="1">
+<mac>{{$.MAC}}</mac>
+  <config version="1">
+  </config>
+</gs_provision>
+`
+	return SeedTemplate{
+		deviceTemplateManifestItem: deviceTemplateManifestItem{
+			Key: "callsign/grandstream/gateway", Name: "Grandstream gateway (blank)", Manufacturer: "Grandstream", Model: "Gateway",
+			Description: "An empty settings file. What goes in it is set on the device profile, for each port.",
+			ConfigType:  "xml", Version: 1, ConvertedSHA256: sha256Hex(text), RawSHA256: sha256Hex(text),
+		},
+		ConvertedText: text, RawText: text,
+	}
 }
 
 // assembleRaw rebuilds the upstream text the converter worked on: the file

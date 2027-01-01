@@ -121,6 +121,13 @@
         </span>
       </label>
     </FormSection>
+
+    <FormSection title="Extra settings"
+      description="Settings of your own, on top of the template. A device, and the extension on a port or line, can add to them or change them.">
+      <AdditionsField id="dp-add" v-model="form.config_additions" label="For the whole device" />
+      <AdditionsField id="dp-each" v-model="form.port_additions" each label="For each port or line" :rows="6"
+        hint="Repeated for every port of a gateway, the empty ones too, or every line of a phone." />
+    </FormSection>
   </FormPage>
 </template>
 
@@ -129,6 +136,7 @@ import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { deviceProfilesAPI, deviceTemplatesAPI } from '@/services/api'
 import FormPage from '@/components/forms/FormPage.vue'
+import AdditionsField from '@/components/devices/AdditionsField.vue'
 import FormSection from '@/components/forms/FormSection.vue'
 import FormField from '@/components/forms/FormField.vue'
 import CodecChoice from '@/components/forms/CodecChoice.vue'
@@ -181,6 +189,8 @@ const form = ref({
   echo_cancellation: true,
   encryption_enabled: false,
   t38_enabled: false,
+  config_additions: '',
+  port_additions: '',
 })
 
 // Which phones aren't given a setting: the chosen template's, or, with none
@@ -197,6 +207,7 @@ const notTaken = (key) => {
   }
   const makers = {}
   for (const t of templates.value) {
+    if (!t.profile_settings?.length) continue // blank, or all its own
     const name = t.manufacturer || t.name
     makers[name] ??= []
     makers[name].push(takes(t) && !noZone(t))

@@ -140,6 +140,10 @@ type Extension struct {
 	// (allowed_addresses.go).
 	AllowedAddresses string `json:"allowed_addresses"`
 
+	// DeviceConfigs are settings it adds to devices it's on, by type
+	// (device_additions.go). They're for those who manage devices.
+	DeviceConfigs []DeviceConfig `json:"-" gorm:"serializer:json;type:text"`
+
 	// Call groups
 	// RingTone is a ring tone name (ring_tone.go) sent with calls to this
 	// extension that don't come with one from a number or ring group.

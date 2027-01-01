@@ -83,6 +83,9 @@ type deviceInput struct {
 	T38Enabled        bool              `json:"t38_enabled"`
 	EncryptionEnabled bool              `json:"encryption_enabled"`
 	HotDesking        bool              `json:"hot_desking"`
+	Ports             int               `json:"ports"`
+	ConfigAdditions   string            `json:"config_additions"`
+	PortAdditions     string            `json:"port_additions"`
 	Enabled           *bool             `json:"enabled"`
 	ProvisionToken    string            `json:"provision_token"`
 	Lines             []deviceLineInput `json:"lines"`
@@ -100,6 +103,48 @@ type deviceLineInput struct {
 	SpeedDial    string `json:"speed_dial"`
 	HotDesk      bool   `json:"hot_desk"`
 	Enabled      *bool  `json:"enabled"`
+
+	ConfigAdditions string `json:"config_additions"`
+}
+
+// linesProblem says what is wrong with a device's lines, or "". ports is how
+// many a gateway has, 0 for a phone.
+func linesProblem(lines []deviceLineInput, ports int) string {
+	what := "Line"
+	if ports > 0 {
+		what = "Port"
+	}
+	seen := map[int]bool{}
+	for i, in := range lines {
+		l := in.line(0, i+1)
+		switch {
+		case l.LineNumber < 1:
+			return fmt.Sprintf("%s numbers start at 1", what)
+		case ports > 0 && l.LineNumber > ports:
+			return fmt.Sprintf("Port %d doesn't exist: the gateway has %d", l.LineNumber, ports)
+		case ports > 0 && (l.LineType == "blf" || l.LineType == "speed_dial"):
+			return "A gateway's ports have no keys, only extensions"
+		case seen[l.LineNumber]:
+			return fmt.Sprintf("%s %d is there twice", what, l.LineNumber)
+		}
+		seen[l.LineNumber] = true
+		if err := models.CheckConfigAdditions(in.ConfigAdditions, true); err != nil {
+			return fmt.Sprintf("%s %d's settings: %s", what, l.LineNumber, err)
+		}
+	}
+	return ""
+}
+
+// additionsProblem says what is wrong with the settings a device or profile
+// adds, or "".
+func additionsProblem(whole, each string) string {
+	if err := models.CheckConfigAdditions(whole, false); err != nil {
+		return "Extra settings: " + err.Error()
+	}
+	if err := models.CheckConfigAdditions(each, true); err != nil {
+		return "Extra settings for each port: " + err.Error()
+	}
+	return ""
 }
 
 func (in deviceLineInput) line(deviceID uint, n int) models.DeviceLine {
@@ -115,6 +160,8 @@ func (in deviceLineInput) line(deviceID uint, n int) models.DeviceLine {
 		SpeedDial:    in.SpeedDial,
 		HotDesk:      in.HotDesk,
 		Enabled:      in.Enabled == nil || *in.Enabled,
+
+		ConfigAdditions: in.ConfigAdditions,
 	}
 	if l.LineNumber == 0 {
 		l.LineNumber = n
@@ -197,8 +244,10 @@ func (h *Handler) checkDeviceRefs(tenantID uint, in *deviceInput) string {
 		return "Location not found"
 	case !h.ownExtensions(tenantID, lineExtensionIDs(in.Lines)):
 		return "A line points at an extension that doesn't exist"
+	case in.Ports < 0 || in.Ports > models.MaxDevicePorts:
+		return fmt.Sprintf("A gateway can have 1 to %d ports", models.MaxDevicePorts)
 	}
-	return ""
+	return additionsProblem(in.ConfigAdditions, in.PortAdditions)
 }
 
 // CreateDevice creates a new device
@@ -218,7 +267,11 @@ func (h *Handler) CreateDevice(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "MAC address is required"})
 	}
 
-	if msg := h.checkDeviceRefs(tenantID, &in); msg != "" {
+	msg := h.checkDeviceRefs(tenantID, &in)
+	if msg == "" {
+		msg = linesProblem(in.Lines, in.Ports)
+	}
+	if msg != "" {
 		h.logWarn("DEVICE", "CreateDevice: "+msg, h.reqFields(c, nil))
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
@@ -253,7 +306,10 @@ func (h *Handler) CreateDevice(c *fiber.Ctx) error {
 		SupportedCodecs:   in.SupportedCodecs,
 		T38Enabled:        in.T38Enabled,
 		EncryptionEnabled: in.EncryptionEnabled,
-		HotDesking:        in.HotDesking,
+		HotDesking:        in.HotDesking && in.Ports == 0,
+		Ports:             in.Ports,
+		ConfigAdditions:   in.ConfigAdditions,
+		PortAdditions:     in.PortAdditions,
 		Enabled:           in.Enabled == nil || *in.Enabled,
 		ProvisionToken:    in.ProvisionToken,
 	}
@@ -268,7 +324,7 @@ func (h *Handler) CreateDevice(c *fiber.Ctx) error {
 	}
 
 	lines := in.Lines
-	if len(lines) == 0 {
+	if len(lines) == 0 && in.Ports == 0 {
 		// A default, unassigned Line 1.
 		lines = []deviceLineInput{{LineNumber: 1}}
 	}
@@ -356,6 +412,9 @@ func (h *Handler) GetDevice(c *fiber.Ctx) error {
 			"t38_enabled":        device.T38Enabled,
 			"encryption_enabled": device.EncryptionEnabled,
 			"hot_desking":        device.HotDesking,
+			"ports":              device.Ports,
+			"config_additions":   device.ConfigAdditions,
+			"port_additions":     device.PortAdditions,
 		},
 	})
 }
@@ -403,7 +462,27 @@ func (h *Handler) UpdateDevice(c *fiber.Ctx) error {
 		"encryption_enabled": input.EncryptionEnabled,
 		"location_id":        input.LocationID,
 		"hot_desking":        input.HotDesking,
+		"ports":              input.Ports,
+		"config_additions":   input.ConfigAdditions,
+		"port_additions":     input.PortAdditions,
 	})
+	if _, named := updates["ports"]; !named {
+		input.Ports = device.Ports
+	}
+	if input.Ports > 0 {
+		updates["hot_desking"] = false // it moves every line along
+		if input.Ports != device.Ports {
+			var odd models.DeviceLine
+			if h.DB.Where("device_id = ? AND (line_number > ? OR line_type IN ? OR hot_desk = ?)", device.ID, input.Ports, []string{"blf", "speed_dial"}, true).
+				Order("line_number DESC").Limit(1).Find(&odd).RowsAffected > 0 {
+				msg := fmt.Sprintf("Port %d is in use: take its extension off first", odd.LineNumber)
+				if odd.LineNumber <= input.Ports {
+					msg = "Remove its keys and hot desk login first: a gateway's ports have only extensions"
+				}
+				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
+			}
+		}
+	}
 	// The SIP ones are saved by field: gorm names their columns s_ip_*, and
 	// "sip_port" made every save fail.
 	for col, field := range map[string]string{"sip_server": "SIPServer", "sip_proxy": "SIPProxy", "sip_transport": "SIPTransport", "sip_port": "SIPPort"} {
@@ -512,6 +591,10 @@ func (h *Handler) UpdateDeviceLines(c *fiber.Ctx) error {
 	extIDs := lineExtensionIDs(input)
 	if !h.ownExtensions(tenantID, extIDs) {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "A line points at an extension that doesn't exist"})
+	}
+
+	if msg := linesProblem(input, device.Ports); msg != "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 
 	// Extensions whose endpoint set changes: the old lines' and the new ones'.
@@ -712,8 +795,8 @@ func (h *Handler) findDeviceTemplate(device *models.Device) models.DeviceTemplat
 	return tmpl
 }
 
-// renderDeviceConfig renders the provisioning template
-func (h *Handler) renderDeviceConfig(c *fiber.Ctx, device *models.Device, tmpl *models.DeviceTemplate, tenant *models.Tenant) error {
+// provisioningVariables is what a device's template is filled with.
+func (h *Handler) provisioningVariables(c *fiber.Ctx, device *models.Device, tmpl *models.DeviceTemplate, tenant *models.Tenant) models.ProvisioningVariables {
 	pbx := ""
 	if h.Config != nil {
 		pbx = certs.Host(h.Config.PublicURL)
@@ -721,7 +804,13 @@ func (h *Handler) renderDeviceConfig(c *fiber.Ctx, device *models.Device, tmpl *
 	vars := models.BuildProvisioningVariables(device.ConnectingVia(pbx), tmpl, tenant, time.Now())
 	vars.SetPhoneURLs(device, tmpl, h.phoneBaseURL(c), "/api/provision/"+tenant.UUID.String()+"/"+tenant.ProvisioningSecret+"/",
 		models.ChooseFirmware(h.DB, device, tmpl))
-	out, err := models.RenderDeviceTemplate(tmpl.ConfigTemplate, vars)
+	return vars
+}
+
+// renderDeviceConfig renders the provisioning template
+func (h *Handler) renderDeviceConfig(c *fiber.Ctx, device *models.Device, tmpl *models.DeviceTemplate, tenant *models.Tenant) error {
+	vars := h.provisioningVariables(c, device, tmpl, tenant)
+	out, _, err := models.RenderDevice(device, tmpl, vars)
 	if err != nil {
 		h.logError("DEVICE", "renderDeviceConfig: "+err.Error(), map[string]interface{}{"template_id": tmpl.ID})
 		c.Status(fiber.StatusInternalServerError)
@@ -750,6 +839,69 @@ func (h *Handler) renderDeviceConfig(c *fiber.Ctx, device *models.Device, tmpl *
 	})
 
 	return c.SendString(out)
+}
+
+// PreviewDevice shows the settings file a device would be given, saved or
+// not, with its passwords left out, and which settings were added to it.
+// POST /devices/preview, with what a device is saved with
+func (h *Handler) PreviewDevice(c *fiber.Ctx) error {
+	tenantID := middleware.GetTenantID(c)
+	var in deviceInput
+	if err := c.BodyParser(&in); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request body"})
+	}
+	msg := h.checkDeviceRefs(tenantID, &in)
+	if msg == "" {
+		msg = linesProblem(in.Lines, in.Ports)
+	}
+	if msg != "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
+	}
+	const hidden = "••••••••"
+	device := models.Device{TenantID: tenantID, MAC: strings.ToLower(models.NormalizeMAC(in.MAC)), Name: in.Name,
+		Manufacturer: in.Manufacturer, Model: in.Model, TemplateID: in.TemplateID, ProfileID: in.ProfileID,
+		SIPServer: in.SIPServer, SIPProxy: in.SIPProxy, SIPTransport: in.SIPTransport, SIPPort: in.SIPPort,
+		Ports: in.Ports, ConfigAdditions: in.ConfigAdditions, PortAdditions: in.PortAdditions}
+	if in.ProfileID != nil {
+		var p models.DeviceProfile
+		if h.DB.Where("id = ? AND tenant_id = ?", *in.ProfileID, tenantID).First(&p).Error == nil {
+			device.Profile = &p
+		}
+	}
+	exts := map[uint]*models.Extension{}
+	if ids := lineExtensionIDs(in.Lines); len(ids) > 0 {
+		var rows []models.Extension
+		h.DB.Where("id IN ? AND tenant_id = ?", ids, tenantID).Find(&rows)
+		for i := range rows {
+			rows[i].Password = hidden
+			exts[rows[i].ID] = &rows[i]
+		}
+	}
+	for i, l := range in.Lines {
+		line := l.line(0, i+1)
+		if line.ExtensionID != nil {
+			line.Extension = exts[*line.ExtensionID]
+		}
+		device.Lines = append(device.Lines, line)
+	}
+	tmpl := h.findDeviceTemplate(&device)
+	if tmpl.ID == 0 || tmpl.ConfigTemplate == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "No template goes with this model, so there is no settings file"})
+	}
+	var tenant models.Tenant
+	if err := h.DB.First(&tenant, tenantID).Error; err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Tenant not found"})
+	}
+	tenant.ProvisioningSecret = hidden
+	vars := h.provisioningVariables(c, &device, &tmpl, &tenant)
+	out, added, err := models.RenderDevice(&device, &tmpl, vars)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "The settings file can't be made: " + err.Error()})
+	}
+	if added == nil {
+		added = []models.ConfigAddition{}
+	}
+	return c.JSON(fiber.Map{"data": fiber.Map{"config": out, "template": tmpl.Name, "added": added}})
 }
 
 // ReprovisionDevice triggers a re-provision (SIP NOTIFY)
@@ -814,6 +966,8 @@ func profileColumns(body []byte, in models.DeviceProfile) map[string]interface{}
 		"template_id":          in.TemplateID,
 		"config_overrides":     in.ConfigOverrides,
 		"keys":                 keys,
+		"config_additions":     in.ConfigAdditions,
+		"port_additions":       in.PortAdditions,
 		"timezone":             in.Timezone,
 		"language":             in.Language,
 		"date_format":          in.DateFormat,
@@ -866,6 +1020,9 @@ func (h *Handler) CreateDeviceProfile(c *fiber.Ctx) error {
 
 	if strings.TrimSpace(profile.Name) == "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Give the profile a name"})
+	}
+	if msg := additionsProblem(profile.ConfigAdditions, profile.PortAdditions); msg != "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 	keys, err := models.CleanDeviceKeys(profile.Keys)
 	if err != nil {
@@ -926,6 +1083,9 @@ func (h *Handler) UpdateDeviceProfile(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 
+	if msg := additionsProblem(input.ConfigAdditions, input.PortAdditions); msg != "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
+	}
 	keys, err := models.CleanDeviceKeys(input.Keys)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})

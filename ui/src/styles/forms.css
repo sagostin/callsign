@@ -127,7 +127,8 @@
 .cs-form .input-field:disabled,
 .cs-form input.input-field[readonly] { background: var(--bg-hover); color: var(--text-muted); cursor: not-allowed; }
 .cs-form textarea.input-field { resize: vertical; min-height: 64px; font-family: inherit; }
-.cs-form .input-field.mono { font-family: var(--font-mono); }
+.cs-form .input-field.mono,
+.cs-form textarea.input-field.mono { font-family: var(--font-mono); }
 
 .ff.ff--invalid :is(.input-field, .dp-control) { border-color: var(--status-bad); }
 .ff.ff--invalid :is(.input-field, .dp-control):focus { box-shadow: 0 0 0 3px var(--status-bad-bg); }

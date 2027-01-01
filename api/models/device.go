@@ -133,6 +133,16 @@ type Device struct {
 	// (hot desking, *50 / *51). Meant for shared and common-area phones.
 	HotDesking bool `json:"hot_desking" gorm:"default:false"`
 
+	// Ports is how many ports a gateway has, each with an extension of its
+	// own or none. 0 is a phone. A gateway's ports keep their numbers
+	// whatever is on the others.
+	Ports int `json:"ports" gorm:"default:0"`
+
+	// ConfigAdditions go into the settings file once, PortAdditions for each
+	// port or line (device_additions.go).
+	ConfigAdditions string `json:"config_additions" gorm:"type:text"`
+	PortAdditions   string `json:"port_additions" gorm:"type:text"`
+
 	// Settings
 	Enabled bool `json:"enabled" gorm:"default:true"`
 }
@@ -214,6 +224,10 @@ type DeviceLine struct {
 	// HotDesk marks the line someone logged in with (*50). It is line 1
 	// while they're logged in and is removed when they log out.
 	HotDesk bool `json:"hot_desk" gorm:"default:false"`
+
+	// ConfigAdditions go into the settings file for this line alone
+	// (device_additions.go).
+	ConfigAdditions string `json:"config_additions" gorm:"type:text"`
 
 	Enabled bool `json:"enabled" gorm:"default:true"`
 }
@@ -379,6 +393,11 @@ type DeviceProfile struct {
 	// Configuration overrides (JSON)
 	// These settings override the template defaults
 	ConfigOverrides string `json:"config_overrides" gorm:"type:text"` // JSON key-value pairs
+
+	// ConfigAdditions go into the settings file once, PortAdditions for each
+	// port or line (device_additions.go).
+	ConfigAdditions string `json:"config_additions" gorm:"type:text"`
+	PortAdditions   string `json:"port_additions" gorm:"type:text"`
 
 	// Keys every phone in the profile gets, after its own lines and keys.
 	Keys []DeviceKey `json:"keys" gorm:"serializer:json;type:text"`

@@ -74,7 +74,7 @@ func linesWithProfileKeys(d *Device) []DeviceLine {
 	last, own, ownAt, has := 0, "", 0, map[string]bool{}
 	id := func(l DeviceLine) string { return l.LineType + " " + l.BLFExtension + l.SpeedDial }
 	for _, l := range d.Lines {
-		if !l.Enabled {
+		if !l.Enabled || d.Ports > 0 && l.LineNumber > d.Ports {
 			continue
 		}
 		out = append(out, l)
@@ -85,8 +85,8 @@ func linesWithProfileKeys(d *Device) []DeviceLine {
 			own, ownAt = l.Extension.Extension, l.LineNumber
 		}
 	}
-	if d.Profile == nil {
-		return out
+	if d.Profile == nil || d.Ports > 0 {
+		return out // a gateway's ports have no keys
 	}
 	for _, k := range d.Profile.Keys {
 		l := DeviceLine{LineType: k.LineType, BLFExtension: k.BLFExtension, SpeedDial: k.SpeedDial, Label: k.Label, Enabled: true}

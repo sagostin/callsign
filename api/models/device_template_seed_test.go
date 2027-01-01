@@ -57,6 +57,9 @@ func TestSeedTemplatesRender(t *testing.T) {
 		t.Fatalf("expected the FusionPBX templates to be embedded, got %d", len(items))
 	}
 	for _, it := range items {
+		if it.UpstreamPaths == nil {
+			continue // CallSign's own: empty until a profile fills it
+		}
 		t.Run(it.Key, func(t *testing.T) {
 			out, err := RenderDeviceTemplate(it.ConvertedText, sampleVars(it.Manufacturer))
 			if err != nil {

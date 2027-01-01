@@ -142,6 +142,9 @@ func TestProfileSettingsTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, it := range items {
+		if it.UpstreamPaths == nil {
+			continue // blank, for an admin's own settings
+		}
 		taken := strings.Join(ProfileSettingsTaken(it.Manufacturer, it.ConvertedText), " ")
 		for _, always := range []string{"timezone", "supported_codecs", "call_waiting_enabled"} {
 			if !strings.Contains(taken, always) {

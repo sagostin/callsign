@@ -82,8 +82,8 @@
       </template>
 
       <template #ext="{ value, row }">
-        <div class="ext-cell" v-if="value || row.userName || row.hotDesking">
-          <span class="ext-number">{{ value || (row.hotDesking ? 'Nobody logged in' : 'No lines') }}</span>
+        <div class="ext-cell" v-if="row.ports || value || row.userName || row.hotDesking">
+          <span class="ext-number">{{ row.ports ? `${row.portsUsed} of ${row.ports} ports in use` : value || (row.hotDesking ? 'Nobody logged in' : 'No lines') }}</span>
           <span class="ext-name" v-if="row.hotDesk">Hot desk login</span>
           <span class="ext-name" v-else-if="row.hotDesking">Hot desk</span>
           <span class="ext-name" v-if="row.userName">Issued to {{ row.userName }}</span>
@@ -199,6 +199,8 @@ async function fetchDevices() {
       ext: [...new Set((d.lines || []).filter(l => l.line_type === 'line' || l.line_type === 'shared' || !l.line_type)
         .map(l => l.extension?.extension).filter(Boolean))].join(', ') || null,
       hotDesking: !!d.hot_desking,
+      ports: d.ports || 0,
+      portsUsed: (d.lines || []).filter(l => l.extension_id).length,
       hotDesk: (d.lines || []).find(l => l.hot_desk)?.extension?.extension || null,
       userName: d.user?.first_name ? `${d.user.first_name} ${d.user.last_name || ''}`.trim() : null,
       userId: d.user_id || null,

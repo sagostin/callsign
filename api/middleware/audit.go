@@ -135,6 +135,7 @@ func shouldSkipAudit(path string) bool {
 		"/favicon",
 		"/api/bell/seen", // looking at the alerts changes nothing
 		"/api/system/bell/seen",
+		"/api/devices/preview", // nor does seeing a settings file
 	}
 
 	for _, skip := range skipPaths {

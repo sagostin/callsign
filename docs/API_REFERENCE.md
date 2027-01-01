@@ -72,7 +72,9 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | DELETE | `/api/extensions/:ext/call-rules/:ruleId` | Delete call handling rule |
 | POST | `/api/extensions/:ext/call-rules/reorder` | Reorder call handling rules |
 | GET | `/api/extensions/:ext/endpoints` | Everything that rings for the extension: phones, device lines, softphones and apps, and whether each is signed in |
-| POST | `/api/extensions/:ext/device-lines` | Add the extension to a device as a new line: `device_id`, `label`, `line_type` |
+| POST | `/api/extensions/:ext/device-lines` | Add the extension to a device as a new line: `device_id`, `label`, `line_type`. On a gateway, `port` picks the port; without it, the first free one. 409 if it's in use or none is free |
+| PUT | `/api/extensions/:ext/device-lines/:lineId` | Change its line there: `port` (gateways), `config_additions` |
+| PUT | `/api/extensions/:ext/device-configs` | Replace the settings it adds by type of device: `[{"manufacturer": "Grandstream", "model": "", "additions": "name = value"}]`. An empty model is all of the maker's, an empty manufacturer any device |
 | DELETE | `/api/extensions/:ext/device-lines/:lineId` | Take it off |
 | POST | `/api/extensions/:ext/mfa/reset` | Remove the portal's two-step sign-in and sign the person out everywhere |
 
@@ -95,8 +97,9 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/devices` | List devices |
-| POST | `/api/devices` | Create device |
-| GET | `/api/devices/status` | Which phones are signed in |
+| POST | `/api/devices` | Create device. `ports` makes it a gateway: each line's `line_number` is then its port. `config_additions` and `port_additions` are extra settings for the whole device and for each port or line; a line has `config_additions` of its own |
+| POST | `/api/devices/preview` | The settings file a device would be given, with passwords hidden. Takes what saving a device takes; saves nothing. Gives `config`, `template`, and `added`, each extra setting with where it came from |
+| GET | `/api/devices/status` | Which phones are signed in. For a gateway, `signed_in` lists the extensions whose ports are |
 | GET | `/api/devices/:id` | Get device |
 | PUT | `/api/devices/:id` | Update device |
 | DELETE | `/api/devices/:id` | Delete device |
@@ -115,7 +118,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 
 | Method | Path | Description |
 |---|---|---|
-| CRUD | `/api/device-profiles[/:id]` | Tenant-level device profiles. `keys` is the ordered list every phone in the profile gets after its own: `{"line_type": "blf", "blf_extension": "102", "label": "Sam"}` or `{"line_type": "speed_dial", "speed_dial": "5551234"}`. `blf_extension` may also be `park+*5701`, `flow+*30`, `dnd+102` or `forward+102`; `dnd+` and `forward+` alone mean the phone's own extension. Sending `keys` replaces the list |
+| CRUD | `/api/device-profiles[/:id]` | Tenant-level device profiles. `keys` is the ordered list every phone in the profile gets after its own: `{"line_type": "blf", "blf_extension": "102", "label": "Sam"}` or `{"line_type": "speed_dial", "speed_dial": "5551234"}`. `blf_extension` may also be `park+*5701`, `flow+*30`, `dnd+102` or `forward+102`; `dnd+` and `forward+` alone mean the phone's own extension. Sending `keys` replaces the list. `config_additions` and `port_additions` are as on a device |
 | CRUD | `/api/device-templates[/:id]` | Tenant-level device templates |
 | GET | `/api/device-templates/:id/diff` | What was changed in a template: `?against=original` (default), or `parent`, the one it was copied from |
 | GET | `/api/device-templates/:id/export` | Download a template as JSON |

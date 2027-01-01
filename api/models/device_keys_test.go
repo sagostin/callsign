@@ -95,7 +95,7 @@ func TestKeysReachPhones(t *testing.T) {
 		if err != nil {
 			t.Fatal(it.Key, err)
 		}
-		if it.Model != "HT802" { // an adapter: no keys
+		if it.Model != "HT802" && it.Model != "Gateway" { // adapters: no keys
 			for _, w := range want[phoneMaker(it.Manufacturer)] {
 				if !strings.Contains(out, w) {
 					t.Errorf("%s: missing %s", it.Key, w)

@@ -478,6 +478,8 @@ func (r *Router) Init() {
 	extensions.Get("/:ext/status", r.Handler.GetExtensionStatus)
 	extensions.Get("/:ext/endpoints", r.Handler.GetExtensionEndpoints)
 	extensions.Post("/:ext/device-lines", r.Handler.AddExtensionToDevice)
+	extensions.Put("/:ext/device-lines/:lineId", r.Handler.UpdateExtensionLine)
+	extensions.Put("/:ext/device-configs", r.Handler.UpdateExtensionDeviceConfigs)
 	extensions.Delete("/:ext/device-lines/:lineId", r.Handler.RemoveExtensionFromDevice)
 
 	// Call Handling Rules for Extension
@@ -514,6 +516,7 @@ func (r *Router) Init() {
 	// Which phones are signed in (before /:id, which would take "status")
 	devices.Get("/status", r.Handler.ListDeviceStatus)
 	devices.Post("/", r.Handler.CreateDevice)
+	devices.Post("/preview", r.Handler.PreviewDevice)
 	devices.Get("/:id", r.Handler.GetDevice)
 	devices.Put("/:id", r.Handler.UpdateDevice)
 	devices.Delete("/:id", r.Handler.DeleteDevice)

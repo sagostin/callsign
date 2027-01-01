@@ -44,9 +44,18 @@
           <option v-for="u in users" :key="u.id" :value="u.id">{{ u.name }}</option>
         </select>
       </FormField>
+      <FormField v-if="!generic" label="Ports" for="dev-ports" name="ports" optional :error="errors.ports"
+        hint="For a gateway with phones plugged in to it: how many it has. Leave empty for a phone.">
+        <input id="dev-ports" v-model.number="form.ports" type="number" min="1" max="500" class="input-field" placeholder="48">
+      </FormField>
     </FormSection>
 
-    <FormSection title="Lines and keys"
+    <FormSection v-if="gateway" title="Ports"
+      description="Which extension is on each port. The phone plugged in there rings and calls out as it. A port keeps its number whatever you change on the others.">
+      <GatewayPorts v-model:lines="form.lines" :ports="form.ports" :extensions="extensions" :errors="errors" :signed-in="signedIn" @typed="typedPorts = $event" />
+    </FormSection>
+
+    <FormSection v-else title="Lines and keys"
       description="Each line puts an extension on this phone, and calls to it ring here. Several phones can have the same extension.">
       <label class="form-check">
         <input v-model="form.hot_desking" type="checkbox">
@@ -88,6 +97,10 @@
             <FormField label="Label" :for="`line-${i}-label`" optional :hint="isLine(line) ? 'Shown on the phone. Leave empty for the extension\'s own name.' : 'Shown on the phone.'">
               <input :id="`line-${i}-label`" v-model="line.label" type="text" class="input-field">
             </FormField>
+            <details v-if="isLine(line) && !generic" class="line-more" :open="!!line.config_additions">
+              <summary>Extra settings for this line</summary>
+              <AdditionsField :id="`line-${i}-add`" v-model="line.config_additions" each label="Extra settings" hint="For this line alone. They win over all the others." />
+            </details>
           </div>
         </div>
         <button type="button" class="form-add-btn" @click="addLine">+ Add a line or key</button>
@@ -146,17 +159,32 @@
         </div>
       </template>
     </FormSection>
+
+    <FormSection v-if="!generic" title="Extra settings"
+      description="Settings of your own, on top of the template and the profile's. An extension can add some too, on its Devices &amp; apps tab.">
+      <AdditionsField id="dev-add" v-model="form.config_additions" label="For the whole device" />
+      <AdditionsField id="dev-each" v-model="form.port_additions" each :label="gateway ? 'For each port' : 'For each line'"
+        :hint="gateway ? 'Repeated for every port, the empty ones too.' : 'Repeated for every line.'" />
+      <div>
+        <button type="button" class="btn btn-secondary" :disabled="previewing" @click="showPreview">{{ previewing ? 'Making it…' : 'Preview the settings file' }}</button>
+      </div>
+    </FormSection>
+    <ConfigPreview v-if="preview" :preview="preview" :gateway="gateway" @close="preview = null" />
   </FormPage>
 </template>
 
 <script setup>
 import { hasFullAccess } from '@/services/access'
 import { askFirst } from '@/composables/useAsk'
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, watch, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Trash2 as TrashIcon } from 'lucide-vue-next'
 import { devicesAPI, deviceProfilesAPI, deviceTemplatesAPI, usersAPI, extensionsAPI, tenantSettingsAPI } from '@/services/api'
 import FormPage from '@/components/forms/FormPage.vue'
+import GatewayPorts from '@/components/devices/GatewayPorts.vue'
+import AdditionsField from '@/components/devices/AdditionsField.vue'
+import ConfigPreview from '@/components/devices/ConfigPreview.vue'
+import { gatewayLines } from '@/services/gatewayPorts'
 import FormSection from '@/components/forms/FormSection.vue'
 import FormField from '@/components/forms/FormField.vue'
 import CodecChoice from '@/components/forms/CodecChoice.vue'
@@ -180,7 +208,7 @@ const templates = ref([])
 const users = ref([])
 const extensions = ref([])
 
-const newLine = () => ({ line_type: 'line', label: '', extension_id: null })
+const newLine = () => ({ line_type: 'line', label: '', extension_id: null, config_additions: '' })
 const form = ref({
   mac: '',
   name: '',
@@ -195,10 +223,17 @@ const form = ref({
   t38_enabled: false,
   codecs: ['PCMU', 'PCMA'],
   lines: [newLine()],
+  ports: null,
+  config_additions: '',
+  port_additions: '',
 })
+const savedPorts = ref(0)
+const typedPorts = ref({}) // on ports, what isn't an extension
+const signedIn = ref(null)
 const savedModel = ref('')
 
 const generic = computed(() => form.value.model === GENERIC)
+const gateway = computed(() => !generic.value && form.value.ports >= 1 && form.value.ports <= 500)
 const modelLabel = (key) => key.split('|').filter(Boolean).join(' ')
 // The phone models are the ones a template exists for.
 const models = computed(() => {
@@ -231,6 +266,12 @@ const profileKeys = computed(() => {
   return p && !generic.value ? keysFromProfile(lines, p.keys, own) : []
 })
 
+// A phone's lines have no numbers of their own until they become ports.
+watch(gateway, (on) => {
+  if (on) form.value.lines = form.value.lines.filter((l) => isLine(l) && l.extension_id).map((l, i) => ({ ...l, line_number: l.line_number || i + 1 }))
+  else if (!form.value.lines.length) form.value.lines = [newLine()]
+})
+
 const addLine = () => form.value.lines.push(newLine())
 
 const { dirty, markClean } = useUnsavedChanges(form)
@@ -242,6 +283,11 @@ const { errors, count: errorCount, validate } = useFormErrors(() => {
       : !/^[0-9a-f]{12}$/.test(cleanMac(f.mac)) ? 'A MAC address is 12 characters, 0 to 9 and A to F'
       : refusal('mac'),
     model: f.model ? '' : 'Choose a model',
+    ports: generic.value || !f.ports || gateway.value && Number.isInteger(f.ports) ? '' : 'A gateway has 1 to 500 ports',
+  }
+  if (gateway.value) {
+    for (const [n, text] of Object.entries(typedPorts.value)) if (n <= f.ports) out[`port-${n}`] = `There is no extension ${text.trim()}`
+    return out
   }
   f.lines.forEach((l, i) => {
     if (!isLine(l)) out[`line-${i}`] = keyProblem(l)
@@ -251,16 +297,13 @@ const { errors, count: errorCount, validate } = useFormErrors(() => {
   return out
 })
 
-const linesToSave = () => form.value.lines
+const linesToSave = () => gateway.value ? gatewayLines(form.value.lines, form.value.ports) : form.value.lines
   .filter((l) => !isLine(l) || l.extension_id)
   .map((l, i) => ({ ...l, line_number: i + 1, enabled: l.enabled !== false }))
 
-const save = async () => {
-  saveError.value = ''
-  if (!validate()) return
-  saving.value = true
+const formData = () => {
   const f = form.value
-  const data = {
+  return {
     name: f.name,
     profile_id: f.profile_id,
     template_id: f.template_id,
@@ -271,7 +314,34 @@ const save = async () => {
     encryption_enabled: f.encryption_enabled,
     t38_enabled: f.t38_enabled,
     supported_codecs: f.codecs.join(','),
+    ports: gateway.value ? f.ports : 0,
+    config_additions: f.config_additions,
+    port_additions: f.port_additions,
   }
+}
+
+const preview = ref(null)
+const previewing = ref(false)
+const showPreview = async () => {
+  saveError.value = ''
+  if (!validate()) return
+  previewing.value = true
+  const [manufacturer, model] = form.value.model.split('|')
+  try {
+    preview.value = (await devicesAPI.preview({ ...formData(), manufacturer, model, mac: cleanMac(form.value.mac), lines: linesToSave() })).data
+  } catch (e) {
+    toast?.error(e.message || "Couldn't make the settings file")
+  } finally {
+    previewing.value = false
+  }
+}
+
+const save = async () => {
+  saveError.value = ''
+  if (!validate()) return
+  saving.value = true
+  const f = form.value
+  const data = formData()
   if (f.model !== savedModel.value) {
     const [manufacturer, model] = f.model.split('|')
     Object.assign(data, { manufacturer, model, device_type: generic.value ? 'generic_sip' : 'provisioned' })
@@ -280,8 +350,11 @@ const save = async () => {
     if (isNew.value) {
       await devicesAPI.create({ ...data, mac: cleanMac(f.mac), lines: linesToSave() })
     } else {
-      await devicesAPI.update(route.params.id, data)
-      await devicesAPI.updateLines(route.params.id, linesToSave())
+      const update = () => devicesAPI.update(route.params.id, data)
+      const updateLines = () => devicesAPI.updateLines(route.params.id, linesToSave())
+      // Ports that go must be empty first, and new ones exist first.
+      const fewer = data.ports > 0 && (!savedPorts.value || data.ports < savedPorts.value)
+      for (const step of fewer ? [updateLines, update] : [update, updateLines]) await step()
     }
     toast?.success(isNew.value ? 'Device added' : 'Device saved')
     markClean()
@@ -351,6 +424,10 @@ const loadLists = async () => {
 const loadDevice = async () => {
   const res = await devicesAPI.get(route.params.id)
   const d = res.data?.data || res.data
+  savedPorts.value = d.ports || 0
+  if (d.ports) {
+    devicesAPI.status().then((r) => { if (r._meta?.live !== false) signedIn.value = r.data?.[d.id]?.signed_in || [] }).catch(() => {})
+  }
   savedModel.value = `${d.manufacturer || ''}|${d.model || ''}`
   form.value = {
     mac: d.mac || '',
@@ -366,7 +443,10 @@ const loadDevice = async () => {
     t38_enabled: !!d.t38_enabled,
     codecs: d.supported_codecs ? d.supported_codecs.split(',').map((c) => c.trim()).filter(Boolean) : [],
     lines: (d.lines || []).slice().sort((a, b) => a.line_number - b.line_number)
-      .map((l) => ({ ...l, line_type: l.line_type || 'line', extension_id: l.extension_id || null })),
+      .map((l) => ({ ...l, line_type: l.line_type || 'line', extension_id: l.extension_id || null, config_additions: l.config_additions || '' })),
+    ports: d.ports || null,
+    config_additions: d.config_additions || '',
+    port_additions: d.port_additions || '',
   }
   markClean()
 }
@@ -395,6 +475,9 @@ onMounted(async () => {
 .shared-keys li { display: flex; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border-color); overflow-wrap: anywhere; }
 .shared-number { flex: 0 0 56px; color: var(--text-muted); }
 .line-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-4) var(--spacing-5); }
+.line-more { grid-column: 1 / -1; font-size: var(--text-sm); }
+.line-more > summary { cursor: pointer; color: var(--primary-color); width: fit-content; }
+.line-more[open] > summary { margin-bottom: 12px; }
 .copy-row { display: flex; gap: 8px; align-items: center; }
 .address {
   flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; padding: 9px 11px;
