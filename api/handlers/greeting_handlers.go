@@ -6,6 +6,7 @@ import (
 	"callsign/services/audio"
 	"callsign/services/speech"
 	"callsign/services/transcription"
+	"callsign/services/tts"
 	"context"
 	"errors"
 	"fmt"
@@ -493,7 +494,7 @@ func (h *Handler) speakToFile(ctx context.Context, tenantID uint, profileID *uin
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.TimeoutSec+5)*time.Second)
 	defer cancel()
-	sound, err := speech.Speak(ctx, p, text, voice, speed)
+	sound, err := tts.Speak(ctx, h.DB, tenantID, p, text, voice, speed)
 	if err != nil {
 		return "", err
 	}

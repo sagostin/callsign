@@ -113,7 +113,7 @@ func (s *Service) Say(tenantID uint, voice, text string) Prompt {
 	defer cancel()
 	path, err := s.Render(ctx, tenantID, voice, text)
 	if err != nil {
-		if !errors.Is(err, errResting) {
+		if !quiet(err) {
 			log.WithFields(log.Fields{"tenant_id": tenantID, "voice": voice}).Warn("The built-in voice speaks instead of the chosen one: ", err)
 		}
 		return p
@@ -123,6 +123,11 @@ func (s *Service) Say(tenantID uint, voice, text string) Prompt {
 }
 
 var errResting = errors.New("the voice provider failed a moment ago")
+
+// quiet reports an error that was logged when it began.
+func quiet(err error) bool {
+	return errors.Is(err, errResting) || errors.Is(err, models.ErrSpokenLimit)
+}
 
 // Render is the file of text in a speech provider's voice, made if it
 // isn't there. When ctx ends first, the file is still finished.
@@ -157,7 +162,7 @@ func (s *Service) Render(ctx context.Context, tenantID uint, voice, text string)
 		}
 		j = &job{done: make(chan struct{})}
 		s.making[path] = j
-		go s.make(j, profile, name, text, path)
+		go s.make(j, tenantID, profile, name, text, path)
 	}
 	s.mu.Unlock()
 	select {
@@ -171,13 +176,13 @@ func (s *Service) Render(ctx context.Context, tenantID uint, voice, text string)
 	}
 }
 
-func (s *Service) make(j *job, p *models.SpeechProfile, voice, text, path string) {
+func (s *Service) make(j *job, tenantID uint, p *models.SpeechProfile, voice, text, path string) {
 	s.slots <- struct{}{}
 	defer func() { <-s.slots }()
 	j.err = func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(p.TimeoutSec+30)*time.Second)
 		defer cancel()
-		sound, err := speech.Speak(ctx, p, text, voice, 1)
+		sound, err := Speak(ctx, s.DB, tenantID, p, text, voice, 1)
 		if err != nil {
 			return err
 		}
@@ -224,7 +229,7 @@ func (s *Service) Prepare(tenantID uint, texts []models.SpokenText) {
 			if id, _, ok := models.SplitVoice(voice); !ok || id == 0 {
 				continue
 			}
-			if _, err := s.Render(context.Background(), tenantID, voice, t.Text); err != nil && !errors.Is(err, errResting) {
+			if _, err := s.Render(context.Background(), tenantID, voice, t.Text); err != nil && !quiet(err) {
 				log.WithFields(log.Fields{"tenant_id": tenantID, "voice": voice}).Warn("A spoken text couldn't be prepared: ", err)
 			}
 		}

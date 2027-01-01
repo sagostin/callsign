@@ -55,7 +55,7 @@ func TestSpokenVoice(t *testing.T) {
 		}
 	}
 
-	db := newTestDB(t, &models.Tenant{}, &models.TenantProfile{}, &models.ModuleState{}, &models.SettingValue{}, &models.SpeechProfile{},
+	db := newTestDB(t, &models.Tenant{}, &models.TenantProfile{}, &models.ModuleState{}, &models.SettingValue{}, &models.SpeechProfile{}, &models.SpeechUsage{},
 		&models.IVRMenu{}, &models.IVRMenuOption{})
 	db.Create(&models.Tenant{ID: 1, Name: "T", Domain: "t.test", Enabled: true})
 	db.Create(&models.SpeechProfile{Name: "Cloud", Format: models.SpeechFormatElevenLabs, BaseURL: srv.URL, Enabled: true, Speaks: true, TimeoutSec: 5})
@@ -103,6 +103,16 @@ func TestSpokenVoice(t *testing.T) {
 	waitFor("Hi caller id name")
 	if st, _ := doJSON(t, app, "POST", "/listen", `{"voice":"profile:2|brand"}`); st != 400 {
 		t.Errorf("another tenant's voice: %d", st)
+	}
+	app.Get("/usage", h.GetTenantUsage)
+	db.AutoMigrate(&models.Extension{}, &models.Device{}, &models.Queue{}, &models.Conference{}, &models.RingGroup{}, &models.VoicemailBox{}, &models.FaxBox{}, &models.User{}, &models.CallRecording{})
+	db.Model(&models.Tenant{}).Where("id = 1").Update("settings", `{"spoken_characters":1030}`)
+	db.Model(&models.SpeechUsage{}).Where("tenant_id = 1").Update("characters", 1027)
+	if st, raw := doJSON(t, app, "GET", "/usage", ""); st != 200 || !strings.Contains(string(raw), `"used":1027,"limit":1030,"text":"1,027 of 1,030"`) {
+		t.Errorf("usage: %d %s", st, raw)
+	}
+	if st, _ := doJSON(t, app, "POST", "/listen", `{"text":"Past the limit"}`); st != 429 {
+		t.Errorf("listening past the limit: %d", st)
 	}
 	mu.Lock()
 	defer mu.Unlock()

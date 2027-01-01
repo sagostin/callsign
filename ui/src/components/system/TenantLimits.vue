@@ -7,7 +7,8 @@
         <input :id="`tl-${l.key}`" v-model="form[l.key]" class="input-field" inputmode="decimal" />
       </FormField>
       <p class="tl-note">Mailbox size and how long recordings and faxes are kept come from the plan's defaults, or
-        <router-link :to="`/t/${tenantId}/admin/settings?section=defaults`">the tenant's own</router-link>.</p>
+        <router-link :to="`/t/${tenantId}/admin/settings?section=defaults`">the tenant's own</router-link>.
+        What it uses now is under <router-link :to="`/t/${tenantId}/admin/settings?section=limits`">its usage and limits</router-link>.</p>
     </FormSection>
   </SectionForm>
 </template>
@@ -24,6 +25,7 @@ const LIMITS = [
   { key: 'max_extensions', label: 'Extensions', hint: 'Adding more is refused.' },
   { key: 'max_channels', label: 'Outside calls at once', hint: 'In and out together; over it, callers hear busy and calls out are refused. A call forwarded back out counts twice. Emergency calls always go out.' },
   { key: 'recording_storage_gb', label: 'Recording storage (GB)', part: true, hint: 'When full, new calls aren’t recorded; nothing is deleted.' },
+  { key: 'spoken_characters', label: 'Spoken characters a month', inherits: 'Empty follows the plan’s defaults, or else the system’s.', hint: 'New text the system’s speech providers say in calls and recordings. Past it the built-in voice speaks; audio already made still plays. The tenant’s own providers don’t count.' },
 ]
 const props = defineProps({ tenantId: { type: [String, Number], required: true } })
 const plan = ref(null)
@@ -51,6 +53,7 @@ const { form, loading, loadError, saving, saved, error, dirty, errors, errorCoun
   })),
 })
 const fromPlan = (l) => {
+  if (l.inherits) return l.inherits
   if (!plan.value) return 'It has no plan, so empty is no limit.'
   const n = plan.value[l.key]
   return `The plan allows ${n > 0 ? n : 'any number'}.`.replace('any number', l.part ? 'any amount' : 'any number')

@@ -38,7 +38,7 @@ func TestGreetingVoices(t *testing.T) {
 	defer srv.Close()
 
 	db := newTestDB(t, &models.Tenant{}, &models.TenantProfile{}, &models.ModuleState{}, &models.SettingValue{},
-		&models.SpeechProfile{}, &models.GreetingScript{}, &models.MediaFile{})
+		&models.SpeechProfile{}, &models.SpeechUsage{}, &models.GreetingScript{}, &models.MediaFile{})
 	db.Create(&models.Tenant{ID: 1, Name: "T", Domain: "t.test", Enabled: true})
 	db.Create(&models.Tenant{ID: 2, Name: "U", Domain: "u.test", Enabled: true})
 	sys := models.SpeechProfile{Name: "ElevenLabs", Format: models.SpeechFormatElevenLabs, BaseURL: srv.URL, Enabled: true, Speaks: true, TimeoutSec: 5}
