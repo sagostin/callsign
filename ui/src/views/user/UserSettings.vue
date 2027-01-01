@@ -121,7 +121,7 @@
               </div>
               <div class="form-group">
                 <label for="us-newpassword">New Password</label>
-                <input id="us-newpassword" type="password" v-model="passwordForm.newPassword" class="input-field" placeholder="Enter new password">
+                <input id="us-newpassword" type="password" v-model="passwordForm.newPassword" class="input-field" placeholder="At least 8 characters" autocomplete="new-password">
               </div>
               <div class="form-group">
                 <label for="us-confirmpassword">Confirm New Password</label>
@@ -266,6 +266,10 @@ const saveVoicemail = async () => {
 const changePassword = async () => {
   if (!passwordForm.value.newPassword) {
     toast?.error('New password is required')
+    return
+  }
+  if (passwordForm.value.newPassword.length < 8) {
+    toast?.error('Use at least 8 characters for the new password')
     return
   }
   if (passwordForm.value.newPassword !== passwordForm.value.confirmPassword) {

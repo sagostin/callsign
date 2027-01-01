@@ -326,6 +326,10 @@ func (h *Handler) ChangeExtensionPassword(c *fiber.Ctx) error {
 		}
 	}
 
+	if msg := models.PasswordProblem(req.NewPassword); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
+	}
+
 	if err := ext.SetWebPassword(req.NewPassword); err != nil {
 		h.logError("EXT_PORTAL", "ChangeExtensionPassword: Failed to hash password", h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to hash password"})

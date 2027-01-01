@@ -70,6 +70,18 @@ func (u *User) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
+// PasswordProblem says what's wrong with a password someone chose, for an
+// account or the user portal ("" when it's fine).
+func PasswordProblem(password string) string {
+	switch {
+	case len(password) < 8:
+		return "Password must be at least 8 characters"
+	case len(password) > 72: // what bcrypt takes, in bytes
+		return "Password is too long: use at most 72 characters"
+	}
+	return ""
+}
+
 // SetPassword hashes and sets the user's password
 func (u *User) SetPassword(password string) error {
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)

@@ -171,11 +171,8 @@ func (h *Handler) ConfirmPasswordReset(c *fiber.Ctx) error {
 	if models.PasswordRefused(h.DB, &user) {
 		return h.passwordRefused(c, &user)
 	}
-	if len(req.Password) < 8 {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Password must be at least 8 characters"})
-	}
-	if len(req.Password) > 72 { // what bcrypt takes
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Password is too long: use at most 72 characters"})
+	if msg := models.PasswordProblem(req.Password); msg != "" {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg})
 	}
 	if err := user.SetPassword(req.Password); err != nil {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to set password"})

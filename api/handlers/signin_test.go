@@ -242,3 +242,37 @@ func jsonNum(v float64) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+// People changing their own password follow the same rule as new ones do.
+func TestOwnPasswordLength(t *testing.T) {
+	app, h := signInAppWith(t, nil, func(h *Handler, p fiber.Router) {
+		p.Put("/extension/portal/password", h.ChangeExtensionPassword)
+	})
+	var pat models.User
+	h.DB.Where("username = ?", "pat").First(&pat)
+	ext := models.Extension{Extension: "101", TenantID: *pat.TenantID, UserID: &pat.ID, Enabled: true}
+	ext.SetWebPassword("correct horse")
+	if err := h.DB.Create(&ext).Error; err != nil {
+		t.Fatal(err)
+	}
+	tok := signIn(t, app, "/api/auth/login", "pat")
+	for _, path := range []string{"/api/auth/password", "/api/extension/portal/password"} {
+		put := func(pw string) int {
+			code, _ := call(t, app, "PUT", path, tok, `{"current_password":"correct horse","new_password":"`+pw+`"}`)
+			return code
+		}
+		for _, pw := range []string{"", "seven77", strings.Repeat("x", 73)} {
+			if code := put(pw); code != 400 {
+				t.Errorf("%s with %d characters: %d", path, len(pw), code)
+			}
+		}
+		if code := put("eight888"); code != 200 {
+			t.Errorf("%s with 8 characters: %d", path, code)
+		}
+	}
+	h.DB.First(&pat, pat.ID)
+	h.DB.First(&ext, ext.ID)
+	if !pat.CheckPassword("eight888") || !ext.CheckWebPassword("eight888") {
+		t.Error("the new passwords don't work")
+	}
+}
