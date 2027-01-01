@@ -64,7 +64,7 @@ Layout: `UserLayout.vue` — A softphone-centric layout with a sidebar navigatio
 
 ![Tenant admin dashboard](screenshots/tenant-overview.png)
 
-Layout: `LayoutShell.vue` — sidebar, top bar with the tenant's name and page search, and notifications.
+Layout: `LayoutShell.vue` — sidebar, top bar with the tenant's name, page search and the bell.
 
 The address says which tenant a page is about, so links can be shared and two tabs can show two tenants. Links in the code are written as `/admin/…`, and the router adds the tenant (`services/tenantContext.js`). An `/admin/…` address without one opens the tenant used last.
 
@@ -176,11 +176,11 @@ The file exports an object per area, such as `extensionsAPI`, `queuesAPI`, `live
 
 ## Real-Time Services
 
-### Notification Service (`services/notifications.js`)
+### The bell (`components/NotificationCenter.vue`, `services/bell.js`)
 
-Keeps the list shown in the notification center. It can fill it from `/api/ws/notifications` (`connectWebSocket`), but no page opens that connection yet.
+Lists what went wrong lately, from `/api/bell` on a tenant's pages and `/api/system/bell` on the system's. It asks every 20 seconds, so a reload or another server shows the same. What comes in while the page is open also pops up. Opening it marks the alerts as seen.
 
-The Operator Panel and Messaging open connections of their own to the same address. After connecting, send the token as the first message: `{"type": "auth", "token": …}`.
+The Operator Panel and Messaging get their events over connections of their own to `/api/ws/notifications`. After connecting, send the token as the first message: `{"type": "auth", "token": …}`.
 
 ### SIP Service (`services/sipService.js`)
 
@@ -207,7 +207,7 @@ Most admin/system views follow a consistent pattern:
 ### Layout Shell
 `LayoutShell.vue` provides:
 - The sidebar, with the menu of the tenant or system pages (`Sidebar.vue`)
-- The top bar, with page search, notifications and the account menu (`TopBar.vue`)
+- The top bar, with page search, the bell and the account menu (`TopBar.vue`)
 - The page itself, and a responsive layout
 
 ### Form Components

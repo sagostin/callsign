@@ -355,6 +355,8 @@ A tenant's own. The same paths under `/api/system` (system admin) are for what e
 | POST/DELETE | `/api/live/calls/:uuid/transcription` | Start or stop live transcription; `GET /api/live/transcriptions` lists them |
 | POST | `/api/live/originate` | Place a call |
 | GET | `/api/dashboard` | A tenant's dashboard figures: active calls, extensions online, failed calls in the last hour |
+| GET | `/api/bell` | The alerts of the last 7 days: emergency calls, voicemails nobody on call took, and faxes that weren't sent. An admin of only some areas gets those of theirs. Each has `kind`, `title`, `message`, `at`, `link` and `new` |
+| PUT | `/api/bell/seen` | Marks those up to `at` as seen by the caller |
 | GET | `/api/operator-panel` | Operator panel data |
 
 ### Admin Users and Permission Groups
@@ -523,6 +525,8 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | POST | `/api/system/backups/:id/upload` | Send a backup's off-site copy again |
 | POST | `/api/system/backups/:id/link` | A download link for a few minutes |
 | DELETE | `/api/system/backups/:id` | Delete a backup |
+| GET | `/api/system/bell` | The alerts for system admins: trouble with the servers, and backups that failed in the last 7 days. Each has `kind`, `title`, `message`, `at`, `link` and `new` |
+| PUT | `/api/system/bell/seen` | Marks those up to `at` as seen by the caller |
 | GET/PUT | `/api/system/email` | The email server for the whole system. The password is never returned; `using` says which server is in use |
 | POST | `/api/system/email/test` | Send yourself a test through it |
 | GET | `/api/system/status` | System status |

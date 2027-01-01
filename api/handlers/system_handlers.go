@@ -1750,16 +1750,19 @@ func (h *Handler) GetSystemStats(c *fiber.Ctx) error {
 		"trunks":      fiber.Map{"total": trunkTotal, "online": trunkOnline},
 	}
 
-	// System alerts — count recent error-level log entries
-	var alertCount int64
-	h.DB.Model(&models.AuditLog{}).Where("action = 'error' AND created_at > NOW() - INTERVAL '24 hours'").Count(&alertCount)
+	// The alerts behind the bell
+	now := time.Now()
+	alerts, err := systemBell(h.DB, now.AddDate(0, 0, -bellDays), now)
+	if err != nil {
+		h.logError("SYSTEM", "GetSystemStats: failed to read alerts", h.reqFields(c, map[string]interface{}{"error": err.Error()}))
+	}
 
 	return c.JSON(fiber.Map{
 		"tenants":         tenantCount,
 		"users":           userCount,
 		"extensions":      extensionCount,
 		"active_channels": activeChannels,
-		"alerts":          alertCount,
+		"alerts":          len(alerts),
 		"gateways":        gatewayCount,
 		"devices":         deviceStats,
 		"esl_connected":   eslConnected,

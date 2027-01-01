@@ -1392,6 +1392,12 @@ export const locationAPI = {
     delete: (id) => api.delete(`/tenant/locations/${id}`),
 }
 
+// The bell's alerts: the system's own on system pages, else the tenant's.
+export const bellAPI = {
+    list: (system) => api.get(system ? '/system/bell' : '/bell'),
+    seen: (system, at) => api.put(system ? '/system/bell/seen' : '/bell/seen', { at }),
+}
+
 // Who is told when someone dials an emergency number, and the calls made.
 export const emergencyAPI = {
     getAlerts: () => api.get('/tenant/emergency-alerts'),

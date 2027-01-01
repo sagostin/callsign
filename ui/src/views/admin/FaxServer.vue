@@ -192,7 +192,7 @@
 
 <script setup>
 import { askFirst } from '@/composables/useAsk'
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute } from 'vue-router'
 import { 
   Plus as PlusIcon, Send as SendIcon, Printer as PrinterIcon, Phone as PhoneIcon,
@@ -216,6 +216,14 @@ const showComposeModal = ref(false)
 // Server state - loaded from API
 const servers = ref([])
 const activeServer = ref(null)
+// The bell links to a box's sent faxes, also from this page.
+watch(() => route.query, (q) => {
+  if (q.tab === 'sent') {
+    pageView.value = 'boxes'
+    activeTab.value = 'sent'
+  }
+  activeServer.value = servers.value.find((b) => b.id === Number(q.box)) || activeServer.value
+}, { immediate: true })
 
 // Fax data - loaded from API
 const inboxData = ref([])

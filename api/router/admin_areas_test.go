@@ -82,7 +82,7 @@ func TestEveryAdminRouteHasAnArea(t *testing.T) {
 			continue
 		}
 		if rule.Any {
-			if method != "GET" && route != "POST /api/check-dial-code" {
+			if method != "GET" && route != "POST /api/check-dial-code" && route != "PUT /api/bell/seen" { // what they have seen themselves
 				t.Errorf("%s changes something and is open to every admin", route)
 			}
 			continue

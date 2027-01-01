@@ -185,40 +185,6 @@ func (m *NotificationManager) Broadcast(msg NotificationMessage) {
 	}
 }
 
-// BroadcastToTenant sends a notification to all clients of a specific tenant
-func (m *NotificationManager) BroadcastToTenant(tenantID uint, msg NotificationMessage) {
-	msg.Timestamp = time.Now().Format(time.RFC3339)
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	for client := range m.clients {
-		if client.authenticated && client.tenantID == tenantID {
-			select {
-			case client.send <- msg:
-			default:
-				// Skip slow clients
-			}
-		}
-	}
-}
-
-// BroadcastToUser sends a notification to a specific user
-func (m *NotificationManager) BroadcastToUser(userID uint, msg NotificationMessage) {
-	msg.Timestamp = time.Now().Format(time.RFC3339)
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	for client := range m.clients {
-		if client.authenticated && client.userID == userID {
-			select {
-			case client.send <- msg:
-			default:
-				// Skip slow clients
-			}
-		}
-	}
-}
-
 // NotifyInbox sends a texting inbox update to the tenant's admins and to
 // the given extensions (a number's members), and to no one else.
 func (m *NotificationManager) NotifyInbox(tenantID uint, members []uint, kind string, data map[string]interface{}) {
@@ -456,53 +422,4 @@ func (c *NotificationClient) notificationReadPump() {
 			}
 		}
 	}
-}
-
-// SendCallNotification sends a call notification to relevant users
-func (m *NotificationManager) SendCallNotification(tenantID uint, callType, callerID, callerNumber, callID string) {
-	msg := NotificationMessage{
-		Type:       callType, // call_incoming, call_missed
-		Title:      "Incoming Call",
-		Message:    "From: " + callerID,
-		Persistent: true,
-		Data: map[string]string{
-			"call_id":       callID,
-			"caller_id":     callerID,
-			"caller_number": callerNumber,
-		},
-	}
-
-	if callType == "call_missed" {
-		msg.Title = "Missed Call"
-	}
-
-	m.BroadcastToTenant(tenantID, msg)
-}
-
-// SendVoicemailNotification sends a voicemail notification
-func (m *NotificationManager) SendVoicemailNotification(userID, tenantID uint, callerID string, duration int, vmID, boxID uint) {
-	msg := NotificationMessage{
-		Type:       "voicemail_new",
-		Title:      "New Voicemail",
-		Message:    "From: " + callerID + " (" + string(rune(duration)) + "s)",
-		Persistent: true,
-		Data: map[string]interface{}{
-			"voicemail_id": vmID,
-			"box_id":       boxID,
-			"caller_id":    callerID,
-			"duration":     duration,
-		},
-	}
-	m.BroadcastToUser(userID, msg)
-}
-
-// SendSystemAlert sends a system-wide alert
-func (m *NotificationManager) SendSystemAlert(title, message string, persistent bool) {
-	msg := NotificationMessage{
-		Type:       "system_alert",
-		Title:      title,
-		Message:    message,
-		Persistent: persistent,
-	}
-	m.Broadcast(msg)
 }

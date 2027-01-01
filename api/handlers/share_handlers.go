@@ -160,7 +160,7 @@ func (h *Handler) CopyShared(copy func()) {
 
 // changesNothing are the parts of system requests that aren't GET but change
 // nothing other servers have to know of.
-var changesNothing = []string{"/test", "/link", "/preview", "/listen", "/restart"}
+var changesNothing = []string{"/test", "/link", "/preview", "/listen", "/restart", "/bell/seen"}
 
 // TellOthers has the other servers refresh after a system admin's change.
 func (h *Handler) TellOthers(changed func()) fiber.Handler {

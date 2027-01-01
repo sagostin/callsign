@@ -376,6 +376,15 @@ It needs the system's own email server (**System → Global Settings → Email s
 
 Admins who sign in only through single sign-on get no link. Neither do extensions: their portal password is set on the extension's page.
 
+### The bell
+
+The bell at the top of the admin pages lists what went wrong lately and may need someone. What comes in while a page is open also pops up, within about 20 seconds.
+
+- **On a tenant's pages**, for 7 days: emergency calls (not address checks), voicemails nobody on call took, and faxes that weren't sent after every try. Admins who manage only some things see the alerts of those.
+- **On the system's pages**: trouble with the servers for as long as it lasts, and backups that failed, or couldn't be copied off the server, in the last 7 days. The dashboard's System Alerts counts the same.
+
+The number is how many you haven't seen; opening the bell marks them as seen, for you only. Ordinary calls, voicemails and texts aren't listed.
+
 ### Admins who manage only some things
 
 A tenant's admins have full access unless they are in a permission group. To let a receptionist change the hours but not the trunks:

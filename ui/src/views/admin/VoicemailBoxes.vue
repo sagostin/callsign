@@ -197,7 +197,8 @@
 
 <script setup>
 import { askFirst, askLeave } from '@/composables/useAsk'
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, watch, onMounted, inject } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   Inbox as InboxIcon, Mail as MailIcon, CheckCircle as CheckCircleIcon, 
   AlertCircle as AlertCircleIcon, Send as SendIcon,
@@ -214,6 +215,9 @@ const toast = inject('toast')
 const isLoading = ref(false)
 
 const activeTab = ref('boxes')
+// The bell links to the on-call alerts.
+const route = useRoute()
+watch(() => route.query.tab, (t) => { if (t === 'oncall') activeTab.value = t }, { immediate: true })
 const searchQuery = ref('')
 const typeFilter = ref('')
 const showSettingsModal = ref(false)
