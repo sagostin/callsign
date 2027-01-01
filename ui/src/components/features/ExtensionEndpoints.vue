@@ -90,8 +90,8 @@
         <h3>Add {{ data?.extension }} to a device</h3>
         <p class="help-text">The extension becomes a new line on the device. Lines already on the device stay.</p>
         <div class="form-group">
-          <label>Device</label>
-          <select v-model="pick.device_id" class="input-field">
+          <label for="extension-endpoints-device">Device</label>
+          <select id="extension-endpoints-device" v-model="pick.device_id" class="input-field">
             <option :value="null">Choose a device…</option>
             <option v-for="d in candidates" :key="d.id" :value="d.id" :disabled="d.has">
               {{ d.name || d.mac }} — {{ d.summary }}{{ d.has ? ' (already has this extension)' : '' }}
@@ -99,12 +99,12 @@
           </select>
         </div>
         <div class="form-group">
-          <label>Line label (optional)</label>
-          <input v-model="pick.label" class="input-field" placeholder="Shown on the phone's line key" />
+          <label for="extension-endpoints-line-label">Line label (optional)</label>
+          <input id="extension-endpoints-line-label" v-model="pick.label" class="input-field" placeholder="Shown on the phone's line key" />
         </div>
         <div class="form-group">
-          <label>Line type</label>
-          <select v-model="pick.line_type" class="input-field">
+          <label for="extension-endpoints-line-type">Line type</label>
+          <select id="extension-endpoints-line-type" v-model="pick.line_type" class="input-field">
             <option value="line">Line: this extension rings here</option>
             <option value="shared">Shared line: same, shown as a shared appearance</option>
           </select>

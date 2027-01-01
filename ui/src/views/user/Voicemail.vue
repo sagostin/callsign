@@ -13,6 +13,7 @@
           All
         </button>
       </div>
+      <router-link to="/greetings" class="greet-link">Greetings</router-link>
     </div>
 
     <!-- Loading -->
@@ -400,7 +401,8 @@ onUnmounted(() => {
 .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
 .page-header h2 { font-size: 20px; font-weight: 700; color: var(--text-primary); }
 
-.filters { display: flex; gap: 8px; background: #f1f5f9; padding: 4px; border-radius: 8px; }
+.greet-link { padding: 6px 12px; font-size: 13px; font-weight: 600; color: var(--primary-color); text-decoration: none; white-space: nowrap; }
+.filters { display: flex; align-items: center; gap: 4px; background: #f1f5f9; padding: 4px; border-radius: 8px; }
 .filter-btn { padding: 6px 12px; border: none; background: none; font-size: 13px; font-weight: 600; color: #64748b; cursor: pointer; border-radius: 6px; }
 .filter-btn.active { background: white; color: var(--primary-color); box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
 

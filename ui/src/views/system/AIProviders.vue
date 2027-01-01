@@ -57,6 +57,8 @@ const go = (t) => router.replace({ query: t === 'speech' ? {} : { tab: t } })
 </script>
 
 <style scoped>
+.tab { display: inline-flex; align-items: center; gap: 6px; }
+.tab-icon { width: 16px; height: 16px; flex-shrink: 0; }
 .aip { display: flex; flex-direction: column; gap: var(--spacing-4); }
 .aip .view-header { margin-bottom: 0; }
 .aip .tabs { margin-bottom: 0; }

@@ -9,7 +9,7 @@
       <button class="tab" :class="{ active: activeTab === 'added' }" @click="activeTab = 'added'">My Contacts</button>
       <button class="tab" :class="{ active: activeTab === 'local' }" @click="activeTab = 'local'">Company Directory</button>
       <button class="tab" :class="{ active: activeTab === 'speed-dials' }" @click="activeTab = 'speed-dials'">Speed Dials</button>
-      <button class="tab" :class="{ active: activeTab === 'system' }" @click="activeTab = 'system'">System Resources</button>
+      <button class="tab" :class="{ active: activeTab === 'system' }" @click="activeTab = 'system'">Groups and Queues</button>
     </div>
 
     <div v-if="activeTab === 'added'">
@@ -78,6 +78,7 @@
     </div>
 
     <div class="contact-list" v-if="activeTab === 'local'">
+      <div v-if="!contacts.local.length && !loading" class="empty-state">Nobody else has an extension here yet.</div>
       <div class="contact-card" v-for="c in contacts.local" :key="c.id">
         <div class="avatar">{{ c.initials }}</div>
         <div class="info">
@@ -121,7 +122,7 @@
     </div>
 
     <div class="contact-list" v-if="activeTab === 'system'">
-      <div v-if="contacts.system.length === 0" class="empty-state">No system resources available.</div>
+      <div v-if="contacts.system.length === 0" class="empty-state">There are no ring groups, queues or meeting rooms yet.</div>
       <div class="contact-card" v-for="c in contacts.system" :key="c.id">
         <div class="avatar bg-purple-100 text-purple-600"><Bot class="icon-sm" /></div>
         <div class="info">
@@ -167,7 +168,7 @@ const fetchContacts = async () => {
   loading.value = true
   try {
     // Company directory: names and numbers only. Queues and ring groups
-    // come with it, for the System Resources tab.
+    // come with it, for the Groups and Queues tab.
     const dirRes = await extensionPortalAPI.getDirectory()
     const dir = dirRes.data || {}
     contacts.value.local = (dir.extensions || []).map(e => ({
@@ -351,7 +352,8 @@ async function deleteContact() {
 .contact-card.speed-dial { border-left: 3px solid #f59e0b; }
 
 @media (max-width: 768px) {
-  .tabs { flex-wrap: wrap; gap: 4px 16px; }
+  .tabs { overflow-x: auto; }
+  .tab { flex-shrink: 0; white-space: nowrap; }
 }
 </style>
 

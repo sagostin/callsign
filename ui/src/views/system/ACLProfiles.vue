@@ -70,12 +70,12 @@
       <div class="modal-body">
         <div class="form-row">
           <div class="form-group flex-2">
-            <label>Name</label>
-            <input v-model="form.name" class="input-field" placeholder="e.g. trunks, domains">
+            <label for="acl-name">Name</label>
+            <input id="acl-name" v-model="form.name" class="input-field" placeholder="e.g. trunks, domains">
           </div>
           <div class="form-group">
-            <label>Default Action</label>
-            <select v-model="form.default" class="input-field">
+            <label for="acl-default-action">Default Action</label>
+            <select id="acl-default-action" v-model="form.default" class="input-field">
               <option value="deny">Deny</option>
               <option value="allow">Allow</option>
             </select>
@@ -83,8 +83,8 @@
         </div>
 
         <div class="form-group">
-          <label>Description</label>
-          <input v-model="form.description" class="input-field" placeholder="What is this ACL for?">
+          <label for="acl-description">Description</label>
+          <input id="acl-description" v-model="form.description" class="input-field" placeholder="What is this ACL for?">
         </div>
 
         <div class="divider"></div>

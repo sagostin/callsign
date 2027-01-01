@@ -5,11 +5,13 @@
         <h2>My Faxes</h2>
         <p class="text-muted text-sm">Send and receive faxes from your assigned fax number.</p>
       </div>
-      <button class="btn-primary" @click="openSend()">
+      <button v-if="boxes.length" class="btn-primary" @click="openSend()">
         <SendIcon class="btn-icon" />
         Send New Fax
       </button>
     </div>
+
+    <p v-if="loaded && !boxes.length" class="no-box">You have no fax box yet. An administrator can give your extension one under Fax Server.</p>
 
     <!-- Stats Row -->
     <div class="stats-row">
@@ -178,6 +180,7 @@ const sendOpen = ref(false)
 const forwarding = ref(null)
 
 const boxes = ref([])
+const loaded = ref(false)
 const myFaxNumbers = computed(() => boxes.value.map(b => b.did).filter(Boolean).join(', '))
 
 const inboxData = ref([])
@@ -246,6 +249,7 @@ const fetchBoxes = async () => {
   try {
     const res = await faxAPI.listBoxes()
     boxes.value = res.data || []
+    loaded.value = true
   } catch { boxes.value = [] }
 }
 
@@ -488,6 +492,8 @@ const cancelFax = async (fax) => {
 
 .spinning { animation: spin 1s linear infinite; }
 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+.no-box { margin: 0 0 16px; padding: 12px 16px; background: white; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 13px; color: var(--text-muted); }
 
 @media (max-width: 768px) {
   .stats-row { grid-template-columns: 1fr 1fr; gap: 12px; }

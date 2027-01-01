@@ -169,7 +169,7 @@
       </div>
       <div class="search-bar">
         <SearchIcon class="icon-sm search-icon" />
-        <input
+        <input aria-label="Search by name, number, or status"
           v-model="searchQuery"
           type="text"
           placeholder="Search by name, number, or status..."
@@ -244,12 +244,12 @@
         </div>
         <div class="modal-body">
           <div class="form-group">
-            <label>From Extension</label>
-            <input :value="dialForm.fromExtension" class="input-field" readonly />
+            <label for="operator-panel-from-extension">From Extension</label>
+            <input id="operator-panel-from-extension" :value="dialForm.fromExtension" class="input-field" readonly />
           </div>
           <div class="form-group">
-            <label>Destination Number</label>
-            <input v-model="dialForm.toNumber" class="input-field" placeholder="Enter number..." @keyup.enter="executeDial" />
+            <label for="operator-panel-destination-number">Destination Number</label>
+            <input id="operator-panel-destination-number" v-model="dialForm.toNumber" class="input-field" placeholder="Enter number..." @keyup.enter="executeDial" />
           </div>
         </div>
         <div class="modal-footer">

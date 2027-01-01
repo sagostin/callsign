@@ -52,10 +52,18 @@
         <input id="fb-days" v-model="form.retention_days" type="text" inputmode="numeric" class="input-field" :disabled="!!retention?.locked_by">
       </FormField>
     </FormSection>
+
+    <FormSection v-if="!isNew" title="Delete">
+      <div class="ff-full">
+        <p class="text-muted text-sm del-text">Numbers and menus that send faxes to this box stop receiving them. Faxes already here stay in the log.</p>
+        <button type="button" class="btn-secondary danger" :disabled="deleting" @click="remove">Delete fax box</button>
+      </div>
+    </FormSection>
   </FormPage>
 </template>
 
 <script setup>
+import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { numbersAPI, extensionsAPI, faxAPI, tenantSettingsAPI } from '@/services/api'
@@ -137,6 +145,22 @@ const save = async () => {
     saveError.value = e.message || "Couldn't save the fax box"
   } finally {
     saving.value = false
+  }
+}
+
+const deleting = ref(false)
+const remove = async () => {
+  if (!(await askFirst(`Delete the fax box "${form.value.name}"? Faxes sent to it are refused from now on.`, 'Delete'))) return
+  deleting.value = true
+  try {
+    await faxAPI.deleteBox(route.params.id)
+    markClean()
+    toast?.success('Fax box deleted')
+    router.push('/admin/fax')
+  } catch (e) {
+    toast?.error(e.message || "Couldn't delete the fax box")
+  } finally {
+    deleting.value = false
   }
 }
 

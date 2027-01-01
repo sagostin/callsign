@@ -18,7 +18,7 @@
         <div class="stat-value">{{ ringGroups.length }}</div>
         <div class="stat-label">Total Groups</div>
       </div>
-      <div class="stat-card highlight">
+      <div class="stat-card">
         <div class="stat-value">{{ totalMembers }}</div>
         <div class="stat-label">Total Members</div>
       </div>
@@ -224,7 +224,6 @@ async function deleteGroup() {
 
 .stats-row { display: flex; gap: 16px; margin-bottom: 20px; }
 .stat-card { flex: 1; background: white; border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; text-align: center; }
-.stat-card.highlight { border-color: var(--primary-color); background: #f0f9ff; }
 .stat-value { font-size: 28px; font-weight: 700; color: var(--text-primary); }
 .stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
 

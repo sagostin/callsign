@@ -2,43 +2,33 @@
   <div class="user-layout" @click="closeDropdowns">
     <aside class="mini-sidebar">
       <div class="brand-mark">C</div>
-      <nav class="user-nav">
-        <router-link v-if="isModuleEnabled('softphone')" to="/dialer" class="nav-icon" title="Dialer">
-          <Phone class="icon" />
+      <nav class="user-nav" aria-label="Main">
+        <router-link v-for="(item, i) in navItems" :key="item.to" :to="item.to" class="nav-icon" :class="{ 'in-more': i >= 4 }"
+          :aria-label="withUnread(item.label, item.unread)">
+          <component :is="item.icon" class="icon" aria-hidden="true" />
+          <span class="nav-text" aria-hidden="true">{{ item.label }}</span>
+          <span v-if="item.unread" class="nav-badge" aria-hidden="true">{{ badgeText(item.unread) }}</span>
         </router-link>
-        <router-link v-if="hasTexting && isModuleEnabled('texting')" to="/messages" class="nav-icon" title="Messages" :aria-label="withUnread('Messages', unread.messages)">
-          <MessageSquare class="icon" />
-          <span v-if="unread.messages" class="nav-badge" aria-hidden="true">{{ badgeText(unread.messages) }}</span>
-        </router-link>
-        
-        <router-link v-if="isModuleEnabled('voicemail')" to="/voicemail" class="nav-icon" title="Voicemail" :aria-label="withUnread('Voicemail', unread.voicemail)">
-          <Voicemail class="icon" />
-          <span v-if="unread.voicemail" class="nav-badge" aria-hidden="true">{{ badgeText(unread.voicemail) }}</span>
-        </router-link>
-
-        <router-link v-if="isModuleEnabled('conference')" to="/conferences" class="nav-icon" title="Conferences">
-          <UsersRound class="icon" />
-        </router-link>
-
-        <router-link v-if="isModuleEnabled('fax')" to="/fax" class="nav-icon" title="My Faxes">
-          <Printer class="icon" />
-        </router-link>
-
-        <router-link to="/contacts" class="nav-icon" title="Contacts">
-          <Users class="icon" />
-        </router-link>
-
-        <router-link v-if="isModuleEnabled('recording')" to="/recordings" class="nav-icon" title="My Recordings">
-          <MicIcon class="icon" />
-        </router-link>
-
-        <router-link to="/history" class="nav-icon" title="Call History">
-          <Clock class="icon" />
-        </router-link>
-
-        <router-link to="/settings" class="nav-icon" title="Settings">
-          <SettingsIcon class="icon" />
-        </router-link>
+        <!-- On a phone the bar at the bottom has four pages, and this has the rest -->
+        <div class="more-nav" @click.stop @keydown.esc="showMore = false">
+          <button type="button" class="nav-icon" :class="{ 'router-link-active': moreHasPage }" :aria-expanded="showMore" @click="toggleMore">
+            <MoreIcon class="icon" aria-hidden="true" />
+            <span class="nav-text">More</span>
+            <span v-if="moreUnread" class="nav-badge" aria-hidden="true">{{ badgeText(moreUnread) }}</span>
+          </button>
+          <div v-if="showMore" class="dropdown-menu more-menu">
+            <div class="menu-header">
+              <div class="user-name">{{ userName }}</div>
+              <div class="user-ext">{{ userExtLabel }}</div>
+            </div>
+            <div class="menu-divider"></div>
+            <router-link v-for="item in navItems.slice(4)" :key="item.to" :to="item.to" class="menu-item" @click="showMore = false">
+              <component :is="item.icon" class="icon-xs" aria-hidden="true" /> {{ withUnread(item.label, item.unread) }}
+            </router-link>
+            <div class="menu-divider"></div>
+            <button type="button" class="menu-item text-bad" @click="logout"><LogOut class="icon-xs" aria-hidden="true" /> Log Out</button>
+          </div>
+        </div>
       </nav>
       <div class="bottom-actions">
         <!-- PROFILE DROPDOWN TRIGGER -->
@@ -50,9 +40,6 @@
                     <div class="user-ext">{{ userExtLabel }}</div>
                 </div>
                 <div class="menu-divider"></div>
-                <router-link to="/settings" class="menu-item" @click="showProfileMenu = false">
-                    <User class="icon-xs" /> Profile
-                </router-link>
                 <router-link to="/settings" class="menu-item" @click="showProfileMenu = false">
                     <SettingsIcon class="icon-xs" /> Settings
                 </router-link>
@@ -114,7 +101,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch, inject } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../services/auth'
 import { queuesAPI, messagingAPI } from '../services/api'
 import { useModules } from '../services/modules'
@@ -123,12 +110,13 @@ import CallBar from '../components/portal/CallBar.vue'
 import { startPhone, stopPhone } from '../services/phone'
 import { unread, watchUnread, badgeText } from '../services/unread'
 import { 
-  Phone, MessageSquare, Users, UsersRound, Clock, Headphones,
-  ChevronDown, Voicemail, User, Settings as SettingsIcon, LogOut, Printer, 
-  Mic as MicIcon
+  Phone, MessageSquare, BookUser, UsersRound, Clock, Headphones,
+  ChevronDown, Voicemail, Settings as SettingsIcon, LogOut, Printer,
+  Mic as MicIcon, Ellipsis as MoreIcon
 } from 'lucide-vue-next'
 
 const router = useRouter()
+const route = useRoute()
 const auth = useAuth()
 
 // The unread badges on Messages and Voicemail
@@ -138,7 +126,7 @@ const withUnread = (label, n) => (n ? `${label}, ${n} unread` : label)
 // --- STATUS LOGIC ---
 const showStatusMenu = ref(false)
 watch(showStatusMenu, (open) => {
-    if (open) showProfileMenu.value = showQueueMenu.value = false
+    if (open) showProfileMenu.value = showQueueMenu.value = showMore.value = false
 })
 
 // --- PROFILE LOGIC ---
@@ -211,6 +199,28 @@ const loadTexting = async () => {
   } catch { hasTexting.value = false }
 }
 
+// The pages, most used first: a phone shows the first four and has the rest
+// under More.
+const navItems = computed(() => [
+  { to: '/dialer', label: 'Phone', icon: Phone, module: 'softphone' },
+  { to: '/messages', label: 'Messages', icon: MessageSquare, module: 'texting', hide: !hasTexting.value, unread: unread.messages },
+  { to: '/voicemail', label: 'Voicemail', icon: Voicemail, module: 'voicemail', unread: unread.voicemail },
+  { to: '/contacts', label: 'Contacts', icon: BookUser },
+  { to: '/history', label: 'History', icon: Clock },
+  { to: '/conferences', label: 'Conferences', icon: UsersRound, module: 'conference' },
+  { to: '/fax', label: 'Fax', icon: Printer, module: 'fax' },
+  { to: '/recordings', label: 'Recordings', icon: MicIcon, module: 'recording' },
+  { to: '/settings', label: 'Settings', icon: SettingsIcon },
+].filter((i) => !i.hide && (!i.module || isModuleEnabled(i.module))))
+const moreHasPage = computed(() => navItems.value.slice(4).some((i) => route.path.startsWith(i.to)))
+const moreUnread = computed(() => navItems.value.slice(4).reduce((n, i) => n + (i.unread || 0), 0))
+const showMore = ref(false)
+const toggleMore = () => {
+  const open = !showMore.value
+  closeDropdowns()
+  showMore.value = open
+}
+
 const toast = inject('toast')
 let left = false
 onMounted(async () => {
@@ -228,6 +238,7 @@ const closeDropdowns = () => {
     showStatusMenu.value = false
     showProfileMenu.value = false
     showQueueMenu.value = false
+    showMore.value = false
 }
 </script>
 
@@ -240,7 +251,8 @@ const closeDropdowns = () => {
 }
 
 .mini-sidebar {
-  width: 64px;
+  width: 80px;
+  flex-shrink: 0;
   background: white;
   border-right: 1px solid var(--border-color);
   display: flex;
@@ -256,15 +268,18 @@ const closeDropdowns = () => {
   justify-content: center; font-weight: bold; margin-bottom: 32px;
 }
 
-.user-nav { display: flex; flex-direction: column; gap: 8px; flex: 1; }
+.user-nav { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; overflow-y: auto; }
 
 .nav-icon {
   position: relative;
-  width: 40px; height: 40px; display: flex; align-items: center; justify-content: center;
+  width: 68px; height: 50px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  border: none; background: none; font-family: inherit; cursor: pointer; text-decoration: none;
   border-radius: 8px; color: var(--text-muted); transition: all var(--transition-fast);
 }
+.nav-text { font-size: 11px; font-weight: 500; line-height: 1.2; }
+.more-nav { display: none; }
 .nav-badge {
-  position: absolute; top: 2px; right: 0; min-width: 16px; padding: 0 4px;
+  position: absolute; top: 3px; right: 12px; min-width: 16px; padding: 0 4px;
   border-radius: 8px; background: var(--status-bad); color: white;
   font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; pointer-events: none;
 }
@@ -350,9 +365,27 @@ const closeDropdowns = () => {
 }
 .menu-item:hover { background: var(--bg-app); }
 
-.icon { width: 24px; height: 24px; }
+.icon { width: 20px; height: 20px; }
 .icon-sm { width: 16px; height: 16px; color: var(--text-muted); }
 .icon-xs { width: 14px; height: 14px; color: var(--text-main); }
 .text-bad { color: var(--status-bad); }
 .btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; cursor: pointer; font-weight: 500; }
+
+@media (max-width: 768px) {
+  .user-layout { flex-direction: column-reverse; height: 100dvh; }
+  .main-content { min-height: 0; }
+  .mini-sidebar {
+    width: 100%; padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    border-right: none; border-top: 1px solid var(--border-color);
+  }
+  .brand-mark, .bottom-actions, .nav-icon.in-more { display: none; }
+  .user-nav { flex-direction: row; width: 100%; gap: 0; overflow: visible; }
+  .nav-icon { flex: 1 1 0; width: auto; min-width: 0; }
+  .nav-badge { right: calc(50% - 20px); }
+  .more-nav { display: flex; flex: 1 1 0; position: relative; }
+  .more-menu { top: auto; bottom: calc(100% + 8px); left: auto; right: 0; width: 220px; }
+  .more-menu .menu-item { padding: 11px 10px; font-size: 14px; }
+  .user-header { height: 56px; padding: 0 16px; }
+  .content-body { padding: 16px; }
+}
 </style>

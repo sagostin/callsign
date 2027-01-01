@@ -18,14 +18,14 @@
     <div class="filter-bar">
       <div class="search-box">
         <SearchIcon class="search-box-icon" />
-        <input 
+        <input aria-label="Search extensions"
           type="text" 
           v-model="searchQuery" 
           placeholder="Search extensions..." 
           class="search-box-input"
         >
       </div>
-      <select v-model="filterProfile" class="filter-select">
+      <select aria-label="Profile" v-model="filterProfile" class="filter-select">
         <option value="">All Profiles</option>
         <option v-for="p in profiles" :key="p.id" :value="p.id">{{ p.name }}</option>
       </select>
@@ -33,7 +33,7 @@
         <option value="">All Tags</option>
         <option v-for="t in allTags" :key="t" :value="t">{{ t }}</option>
       </select>
-      <select v-model="filterStatus" class="filter-select">
+      <select aria-label="Status" v-model="filterStatus" class="filter-select">
         <option value="">All Statuses</option>
         <option v-for="s in ['Available', 'On a call', 'Ringing', 'On hold', 'Busy', 'Away', 'Do not disturb']" :key="s" :value="s">{{ s }}</option>
         <option value="none">Nothing signed in</option>
@@ -117,8 +117,8 @@
           </div>
           <div class="modal-body">
             <div class="form-group">
-              <label class="form-label">Select Profile</label>
-              <select v-model="selectedProfileId" class="input">
+              <label for="extensions-select-profile" class="form-label">Select Profile</label>
+              <select id="extensions-select-profile" v-model="selectedProfileId" class="input">
                 <option value="">No Profile</option>
                 <option v-for="p in profiles" :key="p.id" :value="p.id">{{ p.name }}</option>
               </select>

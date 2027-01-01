@@ -22,14 +22,14 @@
     <div class="filter-bar">
       <div class="search-box">
         <SearchIcon class="search-box-icon" />
-        <input 
+        <input aria-label="Search tenants"
           type="text" 
           v-model="searchQuery" 
           placeholder="Search tenants..." 
           class="search-box-input"
         >
       </div>
-      <select v-model="filterStatus" class="filter-select">
+      <select aria-label="Status" v-model="filterStatus" class="filter-select">
         <option value="">All Statuses</option>
         <option value="active">Active</option>
         <option value="suspended">Suspended</option>

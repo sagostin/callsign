@@ -38,7 +38,7 @@ await make('/extension-profiles', { name: 'Lobby phones', color: '#f59e0b', clas
 const people = [['201', 'Priya', 'Raman'], ['202', 'Tomás', 'Oliveira'], ['203', 'Ingrid', 'Solheim'], ['204', 'Front', 'Desk'], ['205', 'Meeting', 'Room']]
 const ext = []
 for (const [n, first, last] of people) {
-  ext.push(await make('/extensions', { extension: n, enabled: true, directory_first_name: first, directory_last_name: last, effective_caller_id_name: `${first} ${last}`, voicemail_enabled: true, tags: n === '205' ? ['room'] : [], profile_id: n < '203' ? sales : null }))
+  ext.push(await make('/extensions', { extension: n, enabled: true, directory_first_name: first, directory_last_name: last, effective_caller_id_name: `${first} ${last}`, voicemail_enabled: true, web_password: process.env.SCREENS_PORTAL_PASS, tags: n === '205' ? ['room'] : [], profile_id: n < '203' ? sales : null }))
 }
 await make(`/extensions/${ext[0]}/call-rules`, { name: 'After hours', enabled: true, events: { any_call: true }, conditions: [{ type: 'time_of_day', op: 'not_between', value: '09:00-17:30' }], action_type: 'voicemail' })
 await make('/devices', { mac: '00155D0A0B01', name: 'Front desk phone', manufacturer: 'yealink', model: 'T54W', enabled: true })

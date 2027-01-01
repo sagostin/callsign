@@ -103,24 +103,24 @@
       
       <div class="form-grid">
         <div class="form-group">
-          <label>Syslog Server</label>
-          <input v-model="syslogSettings.server" class="input-field" placeholder="syslog.example.com">
+          <label for="tenant-provisioning-syslog-server">Syslog Server</label>
+          <input id="tenant-provisioning-syslog-server" v-model="syslogSettings.server" class="input-field" placeholder="syslog.example.com">
         </div>
         <div class="form-group">
-          <label>Port</label>
-          <input v-model="syslogSettings.port" class="input-field" type="number" placeholder="514">
+          <label for="tenant-provisioning-port">Port</label>
+          <input id="tenant-provisioning-port" v-model="syslogSettings.port" class="input-field" type="number" placeholder="514">
         </div>
         <div class="form-group">
-          <label>Protocol</label>
-          <select v-model="syslogSettings.protocol" class="input-field">
+          <label for="tenant-provisioning-protocol">Protocol</label>
+          <select id="tenant-provisioning-protocol" v-model="syslogSettings.protocol" class="input-field">
             <option value="udp">UDP</option>
             <option value="tcp">TCP</option>
             <option value="tls">TLS</option>
           </select>
         </div>
         <div class="form-group">
-          <label>Log Level</label>
-          <select v-model="syslogSettings.level" class="input-field">
+          <label for="tenant-provisioning-log-level">Log Level</label>
+          <select id="tenant-provisioning-log-level" v-model="syslogSettings.level" class="input-field">
             <option value="error">Error</option>
             <option value="warning">Warning</option>
             <option value="info">Info</option>

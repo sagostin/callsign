@@ -64,8 +64,8 @@
             </div>
             <template v-else>
               <div class="field-group">
-                <label>Text</label>
-                <textarea v-model="d.ttsText" rows="2" placeholder="For sales press 1, for support press 2."></textarea>
+                <label :for="`${uid}-text`">Text</label>
+                <textarea :id="`${uid}-text`" v-model="d.ttsText" rows="2" placeholder="For sales press 1, for support press 2."></textarea>
               </div>
               <VoicePicker :id="`voice-${data.id}`" v-model="d.ttsVoice" :text="d.ttsText" />
             </template>
@@ -114,16 +114,16 @@
             <div class="field-divider">Input</div>
             <div class="field-row">
               <div class="field-group">
-                <label>Min digits</label>
-                <input v-model.number="d.minDigits" type="number" min="1" max="20">
+                <label :for="`${uid}-min-digits`">Min digits</label>
+                <input :id="`${uid}-min-digits`" v-model.number="d.minDigits" type="number" min="1" max="20">
               </div>
               <div class="field-group">
-                <label>Max digits</label>
-                <input v-model.number="d.maxDigits" type="number" min="1" max="20">
+                <label :for="`${uid}-max-digits`">Max digits</label>
+                <input :id="`${uid}-max-digits`" v-model.number="d.maxDigits" type="number" min="1" max="20">
               </div>
               <div class="field-group">
-                <label>End key</label>
-                <select v-model="d.terminator">
+                <label :for="`${uid}-end-key`">End key</label>
+                <select :id="`${uid}-end-key`" v-model="d.terminator">
                   <option value="#"># ends input</option>
                   <option value="*">* ends input</option>
                   <option value="none">None</option>
@@ -132,12 +132,12 @@
             </div>
             <div class="field-row">
               <div class="field-group">
-                <label>Wait for first key (s)</label>
-                <input v-model.number="d.timeout" type="number" min="1" max="60">
+                <label :for="`${uid}-wait-for-first`">Wait for first key (s)</label>
+                <input :id="`${uid}-wait-for-first`" v-model.number="d.timeout" type="number" min="1" max="60">
               </div>
               <div class="field-group">
-                <label>Between keys (ms)</label>
-                <input v-model.number="d.interDigitTimeout" type="number" min="500" max="10000" step="250">
+                <label :for="`${uid}-between-keys-ms`">Between keys (ms)</label>
+                <input :id="`${uid}-between-keys-ms`" v-model.number="d.interDigitTimeout" type="number" min="500" max="10000" step="250">
               </div>
             </div>
             <p v-if="d.directDial && d.maxDigits < 2" class="help-note warn">
@@ -147,12 +147,12 @@
             <div class="field-divider">When nothing or something wrong is pressed</div>
             <div class="field-row">
               <div class="field-group">
-                <label>Tries on no input</label>
-                <input v-model.number="d.maxTimeouts" type="number" min="1" max="10">
+                <label :for="`${uid}-tries-on-no`">Tries on no input</label>
+                <input :id="`${uid}-tries-on-no`" v-model.number="d.maxTimeouts" type="number" min="1" max="10">
               </div>
               <div class="field-group">
-                <label>Tries on invalid key</label>
-                <input v-model.number="d.maxRetries" type="number" min="1" max="10">
+                <label :for="`${uid}-tries-on-invalid`">Tries on invalid key</label>
+                <input :id="`${uid}-tries-on-invalid`" v-model.number="d.maxRetries" type="number" min="1" max="10">
               </div>
             </div>
             <div class="field-group">
@@ -165,8 +165,8 @@
             </div>
             <p class="help-note">After the last try the call follows <em>No input</em> or <em>Invalid</em>; if those aren't connected it hangs up.</p>
             <div v-if="!d.options.length" class="field-group">
-              <label>Accept only (regular expression)</label>
-              <input v-model="d.validPattern" type="text" placeholder="^[1-5]$">
+              <label :for="`${uid}-accept-only-regular`">Accept only (regular expression)</label>
+              <input :id="`${uid}-accept-only-regular`" v-model="d.validPattern" type="text" placeholder="^[1-5]$">
             </div>
           </template>
 
@@ -183,29 +183,29 @@
             </div>
             <template v-else>
               <div class="field-group">
-                <label>Prompt text</label>
-                <textarea v-model="d.ttsText" rows="2"></textarea>
+                <label :for="`${uid}-prompt-text`">Prompt text</label>
+                <textarea :id="`${uid}-prompt-text`" v-model="d.ttsText" rows="2"></textarea>
               </div>
               <VoicePicker :id="`voice-${data.id}`" v-model="d.ttsVoice" :text="d.ttsText" />
             </template>
             <div class="field-row">
               <div class="field-group">
-                <label>Language</label>
-                <input v-model="d.language" type="text" placeholder="en-US">
+                <label :for="`${uid}-language`">Language</label>
+                <input :id="`${uid}-language`" v-model="d.language" type="text" placeholder="en-US">
               </div>
               <div class="field-group">
-                <label>Timeout (s)</label>
-                <input v-model.number="d.timeout" type="number" min="1" max="60">
+                <label :for="`${uid}-timeout-s`">Timeout (s)</label>
+                <input :id="`${uid}-timeout-s`" v-model.number="d.timeout" type="number" min="1" max="60">
               </div>
             </div>
             <div class="field-row">
               <div class="field-group">
-                <label>Hints</label>
-                <input v-model="d.hints" type="text" placeholder="sales, support">
+                <label :for="`${uid}-hints`">Hints</label>
+                <input :id="`${uid}-hints`" v-model="d.hints" type="text" placeholder="sales, support">
               </div>
               <div class="field-group">
-                <label>Store text in</label>
-                <input v-model="d.variable" type="text" placeholder="speech_text">
+                <label :for="`${uid}-store-text-in`">Store text in</label>
+                <input :id="`${uid}-store-text-in`" v-model="d.variable" type="text" placeholder="speech_text">
               </div>
             </div>
           </template>
@@ -225,8 +225,8 @@
           <!-- ===== Speak text ===== -->
           <template v-else-if="data.type === 'play_tts'">
             <div class="field-group">
-              <label>Text</label>
-              <textarea v-model="d.text" rows="3" placeholder="Thanks for calling. Our office is closed."></textarea>
+              <label :for="`${uid}-text-2`">Text</label>
+              <textarea :id="`${uid}-text-2`" v-model="d.text" rows="3" placeholder="Thanks for calling. Our office is closed."></textarea>
               <div class="var-chips">
                 <span>Insert:</span>
                 <button v-for="v in variables" :key="v.name" type="button" :title="v.label" @click="d.text = (d.text || '') + '${' + v.name + '}'">{{ v.name }}</button>
@@ -238,15 +238,15 @@
           <!-- ===== Say value ===== -->
           <template v-else-if="data.type === 'say_digits'">
             <div class="field-group">
-              <label>Value</label>
-              <input v-model="d.value" type="text" :list="`vars-${data.id}`" placeholder="${caller_input}">
+              <label :for="`${uid}-value`">Value</label>
+              <input :id="`${uid}-value`" v-model="d.value" type="text" :list="`vars-${data.id}`" placeholder="${caller_input}">
               <datalist :id="`vars-${data.id}`">
                 <option v-for="v in variables" :key="v.name" :value="'${' + v.name + '}'">{{ v.label }}</option>
               </datalist>
             </div>
             <div class="field-group">
-              <label>Read it</label>
-              <select v-model="d.format">
+              <label :for="`${uid}-read-it`">Read it</label>
+              <select :id="`${uid}-read-it`" v-model="d.format">
                 <option value="digits">Digit by digit (1-2-3)</option>
                 <option value="number">As a number (one hundred twenty-three)</option>
                 <option value="currency">As money</option>
@@ -257,8 +257,8 @@
           <!-- ===== Time condition ===== -->
           <template v-else-if="data.type === 'time_condition'">
             <div class="field-group">
-              <label>Time condition</label>
-              <select v-model="d.timeConditionId">
+              <label :for="`${uid}-time-condition`">Time condition</label>
+              <select :id="`${uid}-time-condition`" v-model="d.timeConditionId">
                 <option value="">Choose…</option>
                 <option v-if="d.timeConditionId && !selectedTimeCondition" :value="d.timeConditionId">#{{ d.timeConditionId }} (not found)</option>
                 <option v-for="tc in timeConditions" :key="tc.id" :value="tc.id">{{ tc.name }}{{ tc.extension ? ` (${tc.extension})` : '' }}</option>
@@ -272,22 +272,22 @@
           <!-- ===== Condition ===== -->
           <template v-else-if="data.type === 'condition'">
             <div class="field-group">
-              <label>Variable</label>
-              <input v-model="d.variable" type="text" :list="`vars-${data.id}`" placeholder="caller_input">
+              <label :for="`${uid}-variable`">Variable</label>
+              <input :id="`${uid}-variable`" v-model="d.variable" type="text" :list="`vars-${data.id}`" placeholder="caller_input">
               <datalist :id="`vars-${data.id}`">
                 <option v-for="v in variables" :key="v.name" :value="v.name">{{ v.label }}</option>
               </datalist>
             </div>
             <div class="field-row">
               <div class="field-group">
-                <label>Is</label>
-                <select v-model="d.operator">
+                <label :for="`${uid}-is`">Is</label>
+                <select :id="`${uid}-is`" v-model="d.operator">
                   <option v-for="op in OPERATORS" :key="op.value" :value="op.value">{{ op.label }}</option>
                 </select>
               </div>
               <div v-if="!['is_empty', 'is_not_empty'].includes(d.operator)" class="field-group">
-                <label>{{ d.operator === 'regex' ? 'Pattern' : 'Value' }}</label>
-                <input v-model="d.value" type="text" :placeholder="d.operator === 'regex' ? '^9\\d+$' : '1'">
+                <label :for="`${uid}-field`">{{ d.operator === 'regex' ? 'Pattern' : 'Value' }}</label>
+                <input :id="`${uid}-field`" v-model="d.value" type="text" :placeholder="d.operator === 'regex' ? '^9\\d+$' : '1'">
               </div>
             </div>
           </template>
@@ -296,12 +296,12 @@
           <template v-else-if="data.type === 'set_variable'">
             <div class="field-row">
               <div class="field-group">
-                <label>Name</label>
-                <input v-model.trim="d.name" type="text" placeholder="customer_name">
+                <label :for="`${uid}-name`">Name</label>
+                <input :id="`${uid}-name`" v-model.trim="d.name" type="text" placeholder="customer_name">
               </div>
               <div class="field-group">
-                <label>Value</label>
-                <input v-model="d.value" type="text" placeholder="${api_response}">
+                <label :for="`${uid}-value-2`">Value</label>
+                <input :id="`${uid}-value-2`" v-model="d.value" type="text" placeholder="${api_response}">
               </div>
             </div>
           </template>
@@ -310,43 +310,43 @@
           <template v-else-if="data.type === 'web_request'">
             <div class="field-row">
               <div class="field-group narrow">
-                <label>Method</label>
-                <select v-model="d.method">
+                <label :for="`${uid}-method`">Method</label>
+                <select :id="`${uid}-method`" v-model="d.method">
                   <option v-for="m in ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']" :key="m" :value="m">{{ m }}</option>
                 </select>
               </div>
               <div class="field-group grow">
-                <label>URL</label>
-                <input v-model.trim="d.url" type="url" placeholder="https://crm.example.com/lookup?phone=${caller_id}">
+                <label :for="`${uid}-url`">URL</label>
+                <input :id="`${uid}-url`" v-model.trim="d.url" type="url" placeholder="https://crm.example.com/lookup?phone=${caller_id}">
               </div>
             </div>
             <p class="help-note">Private, local and cloud-metadata addresses are blocked.</p>
             <div class="field-group">
-              <label>Headers (JSON)</label>
-              <textarea v-model="d.headers" rows="2" placeholder='{"Authorization": "Bearer …"}'></textarea>
+              <label :for="`${uid}-headers-json`">Headers (JSON)</label>
+              <textarea :id="`${uid}-headers-json`" v-model="d.headers" rows="2" placeholder='{"Authorization": "Bearer …"}'></textarea>
             </div>
             <div v-if="d.method !== 'GET'" class="field-group">
-              <label>Body (JSON)</label>
-              <textarea v-model="d.body" rows="3" placeholder='{"phone": "${caller_id}"}'></textarea>
+              <label :for="`${uid}-body-json`">Body (JSON)</label>
+              <textarea :id="`${uid}-body-json`" v-model="d.body" rows="3" placeholder='{"phone": "${caller_id}"}'></textarea>
             </div>
             <div class="field-row">
               <div class="field-group">
-                <label>Timeout (s)</label>
-                <input v-model.number="d.timeout" type="number" min="1" max="30">
+                <label :for="`${uid}-timeout-s-2`">Timeout (s)</label>
+                <input :id="`${uid}-timeout-s-2`" v-model.number="d.timeout" type="number" min="1" max="30">
               </div>
               <div class="field-group">
-                <label>Store response in</label>
-                <input v-model.trim="d.responseVar" type="text" placeholder="api_response">
+                <label :for="`${uid}-store-response-in`">Store response in</label>
+                <input :id="`${uid}-store-response-in`" v-model.trim="d.responseVar" type="text" placeholder="api_response">
               </div>
             </div>
             <div class="field-row">
               <div class="field-group">
-                <label>Pick a JSON field</label>
-                <input v-model.trim="d.jsonPath" type="text" placeholder="customer.name">
+                <label :for="`${uid}-pick-a-json`">Pick a JSON field</label>
+                <input :id="`${uid}-pick-a-json`" v-model.trim="d.jsonPath" type="text" placeholder="customer.name">
               </div>
               <div class="field-group">
-                <label>Store it in</label>
-                <input v-model.trim="d.extractedVar" type="text" placeholder="customer_name">
+                <label :for="`${uid}-store-it-in`">Store it in</label>
+                <input :id="`${uid}-store-it-in`" v-model.trim="d.extractedVar" type="text" placeholder="customer_name">
               </div>
             </div>
             <p class="help-note">2xx responses follow <em>Success</em>; anything else, including timeouts, follows <em>Error</em>.</p>
@@ -355,21 +355,21 @@
           <!-- ===== Send SMS ===== -->
           <template v-else-if="data.type === 'send_sms'">
             <div class="field-group">
-              <label>From</label>
-              <select v-model="d.from">
+              <label :for="`${uid}-from`">From</label>
+              <select :id="`${uid}-from`" v-model="d.from">
                 <option value="">{{ smsNumbers.length ? 'First SMS number' : 'No SMS numbers on this tenant' }}</option>
                 <option v-if="d.from && !smsNumbers.includes(d.from)" :value="d.from">{{ d.from }} (not an SMS number)</option>
                 <option v-for="n in smsNumbers" :key="n" :value="n">{{ n }}</option>
               </select>
             </div>
             <div class="field-group">
-              <label>To</label>
-              <input v-model.trim="d.to" type="text" placeholder="${caller_id}">
+              <label :for="`${uid}-to`">To</label>
+              <input :id="`${uid}-to`" v-model.trim="d.to" type="text" placeholder="${caller_id}">
             </div>
             <div class="field-group">
               <p v-if="!isModuleEnabled('texting')" class="help-note warn">Texting is turned off for this tenant: nothing is sent, and the call goes on from Error.</p>
-              <label>Message</label>
-              <textarea v-model="d.body" rows="3" placeholder="Thanks for calling! Book online at …"></textarea>
+              <label :for="`${uid}-message`">Message</label>
+              <textarea :id="`${uid}-message`" v-model="d.body" rows="3" placeholder="Thanks for calling! Book online at …"></textarea>
             </div>
           </template>
 
@@ -430,7 +430,7 @@
 </template>
 
 <script setup>
-import { computed, inject, reactive, ref } from 'vue'
+import { computed, inject, reactive, ref, useId } from 'vue'
 import { isModuleEnabled } from '@/services/modules'
 import { useDestinations } from '@/services/destinations'
 import DestinationPicker from '../common/DestinationPicker.vue'
@@ -448,6 +448,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['drag-start', 'select', 'delete', 'connector-drag', 'changed'])
 
+const uid = useId() // the fields' ids: a canvas has many of these
 const PORT = '__port__'
 const OPERATORS = [
   { value: '==', label: 'equal to' },

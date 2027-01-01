@@ -48,22 +48,22 @@
   <div class="filter-bar">
     <div class="search-box">
       <SearchIcon class="search-icon" />
-      <input type="text" v-model="searchQuery" placeholder="Search by name, number, extension..." class="search-input">
+      <input aria-label="Search by name, number, extension" type="text" v-model="searchQuery" placeholder="Search by name, number, extension..." class="search-input">
     </div>
     
     <div class="filter-group">
-      <label>Date Range</label>
-      <input type="date" v-model="filters.startDate" class="filter-input">
+      <label for="cdr-date-range">Date Range</label>
+      <input id="cdr-date-range" type="date" v-model="filters.startDate" class="filter-input">
       <span class="filter-sep">to</span>
-      <input type="date" v-model="filters.endDate" class="filter-input">
+      <input type="date" aria-label="Date range, to" v-model="filters.endDate" class="filter-input">
     </div>
 
-    <select v-model="filters.extension" class="filter-select">
+    <select aria-label="Extension" v-model="filters.extension" class="filter-select">
       <option value="">All Extensions</option>
       <option v-for="ext in extensions" :key="ext" :value="ext">{{ ext }}</option>
     </select>
 
-    <select v-model="filters.status" class="filter-select">
+    <select aria-label="Status" v-model="filters.status" class="filter-select">
       <option value="">All Statuses</option>
       <option value="Answered">Answered</option>
       <option value="Missed">Missed</option>
@@ -74,7 +74,7 @@
       <option value="Failed">Failed</option>
     </select>
 
-    <select v-model="filters.direction" class="filter-select">
+    <select aria-label="Direction" v-model="filters.direction" class="filter-select">
       <option value="">All Directions</option>
       <option value="inbound">Inbound</option>
       <option value="outbound">Outbound</option>
@@ -177,7 +177,7 @@
           </td>
         </tr>
         </template>
-        <tr v-if="!records.length"><td colspan="12" class="empty">{{ isLoading ? 'Loading…' : 'No calls match.' }}</td></tr>
+        <tr v-if="!records.length"><td colspan="12" class="empty">{{ isLoading ? 'Loading…' : 'No calls here. Clear the filters to see them all.' }}</td></tr>
       </tbody>
     </table>
   </div>

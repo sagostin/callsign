@@ -44,6 +44,7 @@
         <button class="btn-link text-bad" @click="deleteGateway(gw)">Delete</button>
       </span>
     </div>
+    <p v-if="!loading && !gateways.length" class="gw-empty">No trunks yet. Add one to connect a carrier, then send calls to it with a route under <router-link to="/system/routing">System Routing</router-link>.</p>
   </div>
 </template>
 
@@ -175,6 +176,7 @@ const restartGateway = async (gw) => {
 </script>
 
 <style scoped>
+.gw-empty { margin: 0; padding: 40px 20px; text-align: center; font-size: 13px; color: var(--text-muted); }
 .only { display: block; font-size: 12px; font-weight: 400; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; }
 .view-header {
   display: flex;

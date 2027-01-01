@@ -66,9 +66,9 @@
       <div class="filter-bar">
         <div class="search-box">
           <SearchIcon class="search-icon" />
-          <input v-model="searchQuery" class="search-input" placeholder="Search by extension or owner...">
+          <input aria-label="Search by extension or owner" v-model="searchQuery" class="search-input" placeholder="Search by extension or owner...">
         </div>
-        <select v-model="typeFilter" class="filter-select">
+        <select aria-label="Status" v-model="typeFilter" class="filter-select">
           <option value="">All Statuses</option>
           <option value="active">Active</option>
           <option value="full">Full</option>
@@ -156,27 +156,27 @@
         <div class="modal-body">
           <div class="form-row">
             <div class="form-group">
-              <label>Extension *</label>
-              <input v-model="boxForm.ext" class="input-field mono" placeholder="101" :disabled="!!editingBox">
+              <label for="voicemail-boxes-extension">Extension *</label>
+              <input id="voicemail-boxes-extension" v-model="boxForm.ext" class="input-field mono" placeholder="101" :disabled="!!editingBox">
             </div>
             <div class="form-group">
-              <label>Max Messages</label>
-              <input v-model="boxForm.maxMessages" type="number" min="1" class="input-field"
+              <label for="voicemail-boxes-max-messages">Max Messages</label>
+              <input id="voicemail-boxes-max-messages" v-model="boxForm.maxMessages" type="number" min="1" class="input-field"
                 :placeholder="`Tenant default: ${inheritedFor(editingBox).max_messages ?? '…'}`">
             </div>
           </div>
           <div class="form-group">
-            <label>Notification Email</label>
-            <input v-model="boxForm.email" type="email" class="input-field" placeholder="user@company.com">
+            <label for="voicemail-boxes-notification-email">Notification Email</label>
+            <input id="voicemail-boxes-notification-email" v-model="boxForm.email" type="email" class="input-field" placeholder="user@company.com">
           </div>
           <div class="form-group">
-            <label>PIN</label>
-            <input v-model="boxForm.pin" type="password" inputmode="numeric" autocomplete="new-password" class="input-field"
+            <label for="voicemail-boxes-pin">PIN</label>
+            <input id="voicemail-boxes-pin" v-model="boxForm.pin" type="password" inputmode="numeric" autocomplete="new-password" class="input-field"
               :placeholder="editingBox ? (editingBox.hasPin ? 'Leave blank to keep the current PIN' : 'No PIN set') : 'Digits only'">
           </div>
           <div class="form-group">
-            <label>Attach the recording to notification emails</label>
-            <select v-model="boxForm.attachFile" class="input-field">
+            <label for="voicemail-boxes-attach-the-recording">Attach the recording to notification emails</label>
+            <select id="voicemail-boxes-attach-the-recording" v-model="boxForm.attachFile" class="input-field">
               <option value="inherit">Tenant default ({{ inheritedFor(editingBox).attach_file === false ? 'no' : 'yes' }})</option>
               <option value="on">Yes</option>
               <option value="off">No</option>
@@ -442,7 +442,9 @@ const closeModal = () => {
 .status-badge.on-call { margin-left: 6px; background: #dbeafe; color: #1d4ed8; }
 .status-badge.disabled { background: var(--bg-app); color: var(--text-muted); }
 
-.actions-cell { display: flex; gap: 4px; }
+.actions-cell { white-space: nowrap; }
+.actions-cell > * { display: inline-flex !important; vertical-align: middle; }
+.actions-cell > * + * { margin-left: 4px; }
 .action-btn { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border-color); background: white; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--text-muted); transition: all 0.15s; }
 .action-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
 .action-btn.danger:hover { border-color: #ef4444; color: #ef4444; }
