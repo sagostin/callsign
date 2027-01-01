@@ -2,7 +2,8 @@
 
 A walk through the three portals. Every screen below was captured from a
 development build with a fictional demo tenant ("Harbour Dental Group"), so
-names, numbers and call records are sample data.
+names, numbers and call records are sample data. Menus and a few pages have
+moved on since some of them were taken.
 
 - [Sign in](#sign-in)
 - [User portal](#user-portal)
@@ -21,8 +22,8 @@ names, numbers and call records are sample data.
 
 ## Sign in
 
-Users sign in with their extension (or email) and PIN; admins use a separate
-portal.
+Users sign in with their extension and its portal password, or through the
+company's single sign-on; admins use a separate page.
 
 | User portal | Admin portal |
 |---|---|

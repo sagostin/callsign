@@ -18,15 +18,12 @@
 
 ### Prerequisites
 
-The following must be installed on the host server:
-
-- **FreeSWITCH** (installed directly on the host, not in Docker)
-- **Docker** and **Docker Compose** (for all other services)
-- FreeSWITCH `mod_xml_curl`, `mod_event_socket`, `mod_xml_cdr`, `mod_callcenter`, `mod_conference` modules loaded
+- **Docker** and **Docker Compose**
+- **FreeSWITCH**: `configure.sh` can run it in Docker, built with the modules CallSign uses. Or install it on the host with at least `mod_xml_curl`, `mod_xml_cdr`, `mod_event_socket`, `mod_callcenter`, `mod_conference`, `mod_valet_parking`, `mod_local_stream`, `mod_spandsp` and `mod_flite`
 
 ### First Boot Process
 
-1. **Start services**: `docker compose up -d`
+1. **Set up and start**: run `./configure.sh`. It asks for the domain and the rest, writes `.env` with new secrets, and starts the services. To start them yourself later: `docker compose up -d`
 2. The API container automatically:
    - Connects to PostgreSQL and runs all database migrations
    - Seeds a **default system admin** with the following fallback defaults (if environment variables are not set):
@@ -36,14 +33,13 @@ The following must be installed on the host server:
    - Override defaults via `DEFAULT_ADMIN_USERNAME`, `DEFAULT_ADMIN_PASSWORD`, `DEFAULT_ADMIN_EMAIL` environment variables
    - Seeds **3 default tenant profiles** (Starter, Professional, Enterprise)
    - Seeds the **usual outbound routes** for your country, `DEFAULT_COUNTRY` in `.env` (US if not set). They need a trunk before calls use them
-   - Seeds **default system sounds** (silence, ring, beep, IVR greeting, voicemail greeting)
-   - Seeds **default chatplans** for SMS routing
-   - Imports existing **SIP profiles** from `/etc/freeswitch/sip_profiles/` into the database
+   - Seeds the built-in **device templates**
+   - Creates the **SIP profiles** `internal` and `external` and writes them to `/etc/freeswitch/sip_profiles/`. Files already there aren't read
    - Connects to FreeSWITCH via ESL (:8021) and starts all call handling modules
 
-3. **FreeSWITCH configuration**: Point `mod_xml_curl` to `http://127.0.0.1:8080/api/freeswitch/xmlapi` for `directory|dialplan|configuration` bindings. Point `mod_xml_cdr` to `http://127.0.0.1:8080/api/freeswitch/cdr`.
+3. **FreeSWITCH configuration**, only for one you installed yourself: copy the files from `install/freeswitch/etc/freeswitch` and put your `FREESWITCH_API_KEY` in `xml_curl.conf.xml`. [FREESWITCH_INTEGRATION.md](FREESWITCH_INTEGRATION.md) explains how the two work together.
 
-4. **Access the UI**: Navigate to the server's hostname. Log in at `/admin/login` with the default admin credentials.
+4. **Access the UI**: Navigate to the server's hostname. Log in at `/admin/login` with the default admin credentials. On a new install the first sign-in also sets up two-step sign-in.
 
 ### Domains, certificates and phone connections
 
@@ -67,13 +63,14 @@ Key variables that must be set for production:
 
 | Variable | Required | Description |
 |---|---|---|
-| `JWT_SECRET` | **Yes** | Secret for JWT signing — must not be default |
+| `JWT_SECRET` | **Yes** | Secret for signing sign-in tokens, 32 characters or more |
 | `ENCRYPTION_KEY` | **Yes** | AES key for data-at-rest encryption |
 | `ENCRYPTION_SALT` | **Yes** | Salt for key derivation |
 | `POSTGRES_PASSWORD` | **Yes** | Database password |
 | `FREESWITCH_ESL_PASSWORD` | **Yes** | ESL authentication password (must match FreeSWITCH) |
-| `FREESWITCH_API_KEY` | Recommended | API key for XML CURL authentication |
-| `DEFAULT_ADMIN_PASSWORD` | Recommended | Override default admin password |
+| `FREESWITCH_API_KEY` | **Yes** | What FreeSWITCH signs in to the API with, 16 characters or more |
+| `INTERNAL_API_KEY` | **Yes** | For services on the server, such as fail2ban; 16 characters or more |
+| `DEFAULT_ADMIN_PASSWORD` | **Yes**, for the first start | The first system admin's password |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME` | No | The email server for the whole system. **System → Global Settings → Email server** can set one instead, without a restart, and takes precedence |
 | `TRUSTED_PROXIES` | No | Reverse proxies whose `X-Forwarded-For` is believed (addresses or CIDRs), for the client's address in the audit log, sign-in and provisioning limits, and API keys. Empty trusts a proxy on the same server, as the bundled Caddy is. With another proxy or load balancer in front, list it too, with `127.0.0.1`, and set `trusted_proxies` in the Caddyfile. `none` trusts nobody |
 | `SERVER_NAME` | No | What this server is called on **System → Servers**. Default: the machine's name. Servers that use one database, and a standby pair, need different names. With several servers, tenants are assigned to it: don't change it |
@@ -84,7 +81,7 @@ Key variables that must be set for production:
 | `POSTGRES_HOST` | No | The database's address (`127.0.0.1`). Servers that share the load can have [a copy](guides/SHARED_LOAD.md#a-copy-of-the-database): both addresses, with a comma |
 | `POSTGRES_SSLMODE` | No | `require` for a database on another machine that takes encrypted connections. Default: `disable` |
 
-See `docs/ARCHITECTURE.md` for the full configuration reference.
+`.env.example` describes them all.
 
 ---
 
@@ -103,7 +100,7 @@ SIP profiles define how FreeSWITCH listens for SIP traffic. Two are typically ne
 | **Internal** | 5060 | Extension registrations, WebRTC | Required (SIP digest) |
 | **External** | 5080 | Trunk connections (inbound from carriers) | Not required |
 
-Profiles are imported from disk on first boot and then managed via the UI at **System → SIP Profiles**. Settings include codec preferences, NAT handling, TLS, RTP ranges, and more. Changes require a profile rescan or restart to take effect.
+Both are there from the first start. Change them at **System → SIP Profiles**, not in their files: codecs, NAT handling, TLS, RTP ranges and more. Changed settings apply after the profile is restarted, which ends its calls; the page says when.
 
 ### 2. SIP Trunks (Gateways)
 
@@ -111,15 +108,16 @@ Profiles are imported from disk on first boot and then managed via the UI at **S
 
 Trunks connect CallSign to PSTN carriers. Add one under **System → Trunks → + Add Trunk**.
 
-Each gateway defines:
-- **Connection**: Proxy address, transport (UDP/TCP/TLS), registration
-- **Authentication**: Username, password, realm
-- **Tenant Access**: every tenant, through carrier routes, or only one tenant, whose routing rules then send calls out on it
+Each trunk has:
+- **Connection**: Address, protocol (UDP/TCP/TLS), port, SIP profile
+- **Signing in**: Username, password, realm, if the carrier wants them
+- **Calls in**: The addresses the carrier calls from
+- **Tenants**: every tenant, through carrier routes, or only one tenant, whose routing rules then send calls out on it
 - **Caller ID**: whether the caller's number goes in the From header, for carriers that only read that. New trunks have it on unless they register. From-user and from-domain can be set through the API
-- **Dial Format**: E.164, 10-digit, 11-digit, or custom number formatting
-- **Routing**: Priority/weight for LCR (Least Cost Routing), route tags
 
-After creating a trunk, run **Sofia Rescan** to activate it without restarting the profile.
+How numbers are written for a carrier, and which trunk is tried first, is set on the routes (**System → System Routing → Outbound**).
+
+A new trunk works as soon as it's saved. The list shows whether it's connected; **Restart** loads one again.
 
 ### 3. Numbers
 
@@ -135,7 +133,7 @@ After creating a trunk, run **Sofia Rescan** to activate it without restarting t
 - A number given to a tenant rings nowhere until its admin chooses where.
 - Moving a number to another tenant clears where it rang. Its texts move with it.
 - When a tenant takes a number to its own carrier, open the number and pick the tenant's trunk under **Arrives on**. It keeps ringing where it does. From then on the tenant's admins can remove it themselves; pick one of your trunks to bring it back.
-- To let a tenant add and remove numbers on your trunks itself, open it under **Tenants → Call Routing** and tick the box under **Numbers**.
+- To let a tenant add and remove numbers on your trunks itself, open it under **Tenants → (tenant) → Call routing** and tick the box under **Numbers**.
 
 ### 4. Tenant Profiles
 
@@ -143,36 +141,37 @@ After creating a trunk, run **Sofia Rescan** to activate it without restarting t
 
 Tenant profiles define resource limits and feature access. Three are seeded by default:
 
-| Profile | Extensions | Queues | Conferences | Recording | Fax | SMS | WebRTC |
-|---|---|---|---|---|---|---|---|
-| **Starter** | 10 | 2 | 2 | ❌ | ❌ | ❌ | ✅ |
-| **Professional** | 50 | 10 | 10 | ✅ | ✅ | ❌ | ✅ |
-| **Enterprise** | Unlimited | Unlimited | Unlimited | ✅ | ✅ | ✅ | ✅ |
+| Profile | Extensions | Devices | Queues | Ring groups | IVR menus | Conferences | Recording | Fax |
+|---|---|---|---|---|---|---|---|---|
+| **Starter** | 10 | 15 | 2 | 5 | 3 | 2 | ❌ | ❌ |
+| **Professional** | 50 | 75 | 10 | 20 | 15 | 10 | ✅ | ✅ |
+| **Enterprise** | Unlimited | Unlimited | Unlimited | Unlimited | Unlimited | Unlimited | ✅ | ✅ |
 
 Custom profiles can be created. Limits are enforced at the API level — attempts to exceed a limit return an error.
 
-Limits available: extensions, devices, queues, conferences, ring groups, IVR menus, voicemail boxes, fax servers, users. Feature flags: recording, fax, SMS, WebRTC, conferencing, call broadcast.
+A profile can also limit voicemail boxes, fax boxes, users, outside lines in use at once, texts, and storage for recordings. It turns modules on or off and sets defaults, which it can lock.
 
 ### 5. Access Control Lists (ACLs)
 
-ACLs restrict SIP traffic by IP address. Managed at **System → ACLs**. Each ACL has nodes (CIDR rules) that allow or deny traffic. Used for:
+ACLs restrict SIP traffic by IP address. Managed at **System → Access Control**. Each ACL has nodes (CIDR rules) that allow or deny traffic. Used for:
 - Restricting which IPs can register
-- Trusted carrier IPs (bypass auth)
+- Carriers that call from addresses their trunk doesn't list (`providers`)
 - Blocking known bad actors
 
 ### 6. Additional System Configuration
 
-- **Messaging Providers**: Configure SMS/MMS gateways (Telnyx integration). System → Messaging.
-- **Messaging Numbers**: Assign phone numbers to messaging providers. System → Messaging → Numbers.
+- **Texting connectors**: The providers that carry texts. System → Messaging → Connectors.
+- **Texting numbers**: Which numbers send texts, on which connector. System → Messaging → Numbers.
+- **AI providers**: Speech and language models for voices, transcripts and summaries. System → AI Providers.
 - **Global Dial Plans**: Your own rules for every tenant's calls (before anything else, or after the tenant's own), and for calls in to numbers no tenant has. System → Global Dial Plans.
-- **Sounds & Media**: Upload system-wide sound files, music on hold. System → Sounds.
+- **Audio**: Recordings, music on hold and prompts for every tenant. System → Audio.
 - **Firmware**: Update desk phones. System → Firmware Updates.
   1. Add the maker's file (unzipped) with its version and every model it's for. No phone gets it yet.
   2. Open **Phones** and try it on one. The phone restarts to install it, and shows as up to date once it has fetched its settings again.
   3. **Use for all phones** sends it to every phone of those models the next time each fetches its settings; **Update phones now** tells the signed-in ones, a few seconds apart.
 
   It works with the built-in templates for Yealink, Grandstream, Cisco SPA504G and Snom D785 phones. Phones are given `PUBLIC_URL` as the server's address, so set it to one they can reach; without it they get the address they last used. Templates you edited or copied before this aren't changed: for those makes, start again from the current built-in template, or the phones may not get the firmware's address. Files are kept in `FIRMWARE_PATH` and aren't in the backups.
-- **Device Templates**: Create system-level provisioning templates. System → Provisioning Templates.
+- **Device Templates**: System-level provisioning templates. System → Device Templates.
 - **Config Inspector**: Browse FreeSWITCH configuration files. System → Config Inspector.
 - **Security**: Addresses that keep trying wrong SIP passwords are blocked: the page shows which, what they tried, and lifts or adds a ban. A ban closes the SIP ports only, so whoever is banned by mistake can still open the website. Put your office's address in `SENTRY_WHITELIST` (`.env`) to never ban it. System → Security.
 - **Backups**: Nightly system backups of the database and files, kept on the server. System → Backups. See [Backups and restore](#7-backups-and-restore).
@@ -237,32 +236,38 @@ The restore refuses while anything else is connected to the database (stop the A
 
 ![New tenant wizard](screenshots/system-tenant-wizard.png)
 
-From **System → Tenants → Add Tenant**, provide:
+**System → Tenants → Create Tenant** sets up a tenant step by step, with its extensions, numbers and administrator, and creates nothing until the last step. The main fields:
 
 | Field | Required | Description |
 |---|---|---|
 | **Name** | Yes | Organization/company name |
 | **Domain** | Yes | SIP domain (e.g., `acme.callsign.io`) — must be unique |
-| **Profile** | Recommended | Assign a tenant profile for resource limits |
-| **Enabled** | Yes | Turned off, nobody can sign in to its pages, calls to its numbers are refused, and its phones can only call each other and emergency numbers. For an hour after an emergency call, calls to its numbers get in, so emergency services can call back |
+| **Plan** | Recommended | The tenant profile, for its limits, features and defaults |
+| **Active** | Yes | Turned off, nobody can sign in to its pages, calls to its numbers are refused, and its phones can only call each other and emergency numbers. For an hour after an emergency call, calls to its numbers get in, so emergency services can call back |
 
-After creation, assign system numbers to the tenant and create a tenant admin user.
+The tenant's dashboard then lists what is left to set up.
 
 ### Creating a Tenant Admin
 
-Tenant admins are `User` records with role `tenant_admin` and a `tenant_id`. Create one from the system admin panel or bulk-provision. The admin can then log in at `/admin/login` and manage the tenant.
+Tenant admins are `User` records with role `tenant_admin` and a `tenant_id`. The wizard makes the first one; add more at **Settings → Admin Users** in the tenant. They log in at `/admin/login`.
 
 ### Tenant Settings
 
 ![Tenant settings](screenshots/tenant-settings.png)
 
-Within the admin portal, tenant-level settings include:
+At **Settings → Tenant Settings**:
 
 - **General**: Name, time zone, country, fallback caller ID. Only a system admin can change the SIP domain. If the country isn't listed, a system admin adds it under **System → Global Settings → Countries**: how people dial there, an example number that checks it, and its emergency numbers. Built-in countries can be given more emergency numbers there too
 - **Email server**: The tenant's own mail server for voicemail, fax and missed-call email, used while the system has none
-- **Messaging**: SMS/MMS configuration (number assignment, messaging provider)
-- **Hospitality**: Enable hotel/hospitality mode (room management, wake-up calls)
-- **E911 Locations**: Physical locations linked to system numbers for emergency caller ID
+- **Email templates**: The wording of emails
+- **Modules**: Which features the tenant has
+- **Call and voicemail defaults**: Recording, voicemail, parking and more, for everyone who has no setting of their own
+- **Usage and limits**: What is used of the plan
+- **Texting**: The tenant's texting settings
+- **AI providers**, **AI summaries**: The tenant's own providers, and what summaries say
+- **Single sign-on**, **API keys**, **Integrations**: Signing in with another system, and connecting others
+
+Addresses for emergency calls are at **Settings → Locations**. For hotels, see [HOSPITALITY.md](guides/HOSPITALITY.md).
 
 ### Provisioning
 
@@ -285,7 +290,7 @@ Provisioning templates define the XML/config format for different phone models (
 
 An extension represents a phone line (SIP endpoint). Each extension lives within a single tenant.
 
-**Creating an Extension** (Admin Portal → Extensions → Add):
+**Creating an Extension** (**Extensions**, then the button at the top):
 
 | Field | Description | Default |
 |---|---|---|
@@ -329,7 +334,6 @@ After upgrading a server from before 2026-12-30, restart FreeSWITCH once. Until 
 - Hold Music (follows the tenant unless the extension picks its own)
 - Call/Pickup Groups (answered elsewhere)
 - E911 Location assignment
-- Bypass Media (direct RTP between endpoints)
 
 ### Extension Profiles
 
@@ -381,42 +385,43 @@ They see only the pages of those areas, and on a page they may only view, a note
 
 ## Call Routing
 
-### Inbound Routes
+### Calls In
 
 ![Phone numbers and routing](screenshots/tenant-routing.png)
 
-Inbound routes map incoming DID numbers to destinations. Managed at **Admin → Routing → Inbound**.
+**Admin → Numbers** lists the tenant's phone numbers. Open one to choose where it rings:
+
+- **Calls to this number**: an extension, ring group, queue, IVR menu, voicemail, time condition, call flow, outside number and so on.
+- **Caller rules**: send some callers elsewhere, by their number.
+- **Fax detection**: send faxes to a fax box.
+
+**See its call flow** draws the whole way a call to it takes.
+
+Calls to numbers that no tenant has can be handled at **System → System Routing → Global Inbound**.
+
+### Calls Out
+
+**Routes** say which trunk takes which numbers. A system admin sets them at **System → System Routing → Outbound**:
 
 | Field | Description |
 |---|---|
-| DID Number/Pattern | The incoming number to match (exact or regex) |
-| Caller ID Pattern | Optional: filter by caller number |
-| Destination Type | Extension, Ring Group, Queue, IVR, Voicemail, External, Time Condition, Call Flow |
-| Destination Value | The specific target (extension number, queue ID, etc.) |
-| Priority | Order of evaluation (lower = first) |
+| Match | The full number, or the digits as dialed |
+| Prefix and length, or pattern | Which numbers it is for |
+| Remove first digits, Add in front | How the carrier wants the number |
+| Trunk, and another if it fails | Where the call goes |
+| Call class | What an extension must be allowed to call |
+| Order | Lower is tried first |
+| Used by | Every tenant, or only those it's allowed to |
 
-Routes are reorderable via drag-and-drop. First matching route wins.
+The usual routes for your country are there from the first start; **Add usual routes** adds another country's. For North America:
+1. **Emergency** (911)
+2. **Local/Toll-Free**: 7 to 11 digits, as dialed
+3. **Long Distance**: sent as 11 digits
+4. **International**: sent with 011
 
-### Outbound Routes
+Trunks for emergency calls can be set apart, on the **Emergency** tab.
 
-Outbound routes match dialed patterns and send calls out through trunks. Managed at **Admin → Routing → Outbound**.
-
-| Field | Description |
-|---|---|
-| Name | Route name |
-| Digit Pattern | Regex to match (e.g., `^1?(\d{10})$` for US/CAN) |
-| Digit Prefix | Required prefix (e.g., `1` for long distance) |
-| Min/Max Digits | Digit length range |
-| Strip Digits | Remove N leading digits before sending to trunk |
-| Prepend | Add prefix before sending |
-| Gateway | Which trunk to use |
-| Priority | Route evaluation order |
-
-Default outbound routes are seeded on first boot:
-1. **Emergency** (911) — highest priority
-2. **Local/Toll-Free** — 7-11 digits
-3. **Long Distance** — 1 + 10 digits
-4. **International** — 011 + variable
+**Routing rules** are the tenant's own, at **Admin → Routing Rules**, and come before the system's routes. A rule can go by the number, the extension's tags or a schedule, and send the call to a trunk or another place, or refuse it. See [ROUTING_RULES_DESIGN.md](ROUTING_RULES_DESIGN.md).
 
 ### Call Blocks
 
@@ -443,17 +448,17 @@ Ask callers for a code before certain outside calls, to limit who makes them or 
 
 The caller hears a prompt, enters the code and presses `#`. They have three tries. Ten wrong codes in 15 minutes lock the extension out for the rest of that time. The account code goes on the call record; without one, the code's name does.
 
-**Number lists:** a rule can go by a list of numbers, such as those local to an office. Under **Routing Rules → Number Lists**, upload a list or give the address CallSign should fetch it from (every 15 minutes to every week). Then pick it in a rule: only numbers on it, or only those not on it. To send local calls straight out and ask for a file number on the rest, put a rule for the list first, and below it one for any number that asks for a code. A list can also name the trunks for each number. Providers keep their own under **System Routing → Number Lists** and allow them to a tenant under **Tenants → Call Routing**. If a list can't be fetched, can't be read, is empty or has lost more than half its numbers, the numbers from before stay in use and the page says why. The format is in [Routing rules](ROUTING_RULES_DESIGN.md#number-lists).
+**Number lists:** a rule can go by a list of numbers, such as those local to an office. Under **Admin → Number Lists**, upload a list or give the address CallSign should fetch it from (every 15 minutes to every week). Then pick it in a rule: only numbers on it, or only those not on it. To send local calls straight out and ask for a file number on the rest, put a rule for the list first, and below it one for any number that asks for a code. A list can also name the trunks for each number. Providers keep their own under **System → System Routing → Number Lists** and allow them to a tenant under **Tenants → (tenant) → Call routing**. If a list can't be fetched, can't be read, is empty or has lost more than half its numbers, the numbers from before stay in use and the page says why. The format is in [Routing rules](ROUTING_RULES_DESIGN.md#number-lists).
 
-**Own trunks:** a tenant can connect its own carrier. First set how many it may have under **Tenants → (tenant) → Call Routing → Trunks of its own**. Its admins then add the carrier under **Numbers → Own Trunks** and pick it in a routing rule. Calls that come in on it reach only the numbers you've given that tenant, and emergency calls stay on your routes. Its addresses are let in automatically.
+**Own trunks:** a tenant can connect its own carrier. First set how many it may have under **Tenants → (tenant) → Call routing → Trunks of its own**. Its admins then add the carrier under **Outbound Calls → Own Trunks** and pick it in a routing rule. Calls that come in on it reach only the numbers you've given that tenant, and emergency calls stay on your routes. Its addresses are let in automatically.
 
 **Calls in from your trunks:** the switch refuses calls from addresses it doesn't know. The address of each of your trunks is let in automatically and looked up again every minute (**System → Trunks → (trunk) → Calls In**). If the carrier calls from other addresses too, list them there. For a trunk that only takes calls out, turn it off. Entries you make on the `providers` list under **Access Control** still count, and an address denied there stays out.
 
 **Any code, for the call record:** to have callers enter a file or client number that CallSign doesn't know, set **Which code** on the rule to *Any number, for the call record*. You can limit how many digits it has. Whatever they enter goes on the call record; entering nothing refuses the call.
 
-**Codes from your own system:** billing or practice software can decide on codes that aren't on the list. Add a connector at **Settings → Integrations**, then pick it under **Codes from your own system** on the Account Codes page and check it with **Try a code**. If it doesn't answer in time, the call is refused; codes on the list go on working. [ROUTING_RULES_DESIGN.md](ROUTING_RULES_DESIGN.md) has the request and the answer.
+**Codes from your own system:** billing or practice software can decide on codes that aren't on the list. Add a connector at **Tenant Settings → Integrations**, then pick it under **Codes from your own system** on the Account Codes page and check it with **Try a code**. If it doesn't answer in time, the call is refused; codes on the list go on working. [ROUTING_RULES_DESIGN.md](ROUTING_RULES_DESIGN.md) has the request and the answer.
 
-System admins can set the same on a carrier route (**System → Routing → Outbound**). Each tenant then needs its own codes to use that route.
+System admins can set the same on a carrier route (**System → System Routing → Outbound**). Each tenant then needs its own codes to use that route.
 
 Emergency calls never ask for a code. Faxes, broadcasts, callbacks and forwards can't enter one, so they are refused unless the extension has the rule's tag. While the far end rings, the caller hears a plain ringing tone instead of the carrier's.
 
@@ -465,15 +470,15 @@ Emergency calls never ask for a code. Faxes, broadcasts, callbacks and forwards 
 
 ![IVR editor](screenshots/tenant-ivr-form.png)
 
-Interactive Voice Response menus allow callers to navigate options via DTMF. Managed at **Admin → IVR**.
+Menus callers use by pressing keys. Managed at **Admin → IVR Menus**.
 
 Features:
-- Multi-level menus (IVR can lead to another IVR)
-- Custom greetings (upload or TTS)
-- Direct extension dialing within IVR
-- Configurable timeout, max failures, max timeouts
-- Visual flow editor for building IVR trees
-- 9 option actions: transfer to extension, send to IVR, voicemail, queue, ring group, playback, hangup, repeat, exit
+- Drawn as a flow: steps on a canvas, joined by lines
+- Prompts from a recording, a phrase, or text read by a voice
+- Each key goes straight to a destination or on to another step; menus can lead to menus
+- Callers can dial an extension directly, if the menu allows it
+- Steps for no input and wrong input, with a number of tries
+- Steps that branch by time or by a value, ask another system, or send a text
 
 **The voice that reads text.** Set it once under **Tenant Settings → Call and voicemail defaults → Voice for spoken text**, and press **Listen** to hear it. Menus, phone codes, reminder calls and broadcasts all use it. A menu step can pick another voice. A system admin can set it for a plan or for everyone.
 
@@ -496,18 +501,19 @@ Features:
 ACD (Automatic Call Distribution) queues route calls to agents. Managed at **Admin → Queues**.
 
 **Queue Settings**:
-- **Strategy**: Ring All, Longest Idle, Round Robin, Top Down, Least Talk Time, Random
+- **Strategy**: Ring All, Longest Idle Agent, Round Robin, Top Down, Least Talk Time, Fewest Calls, Sequential by Agent Order, Ring Progressively, Random
 - **Timeouts**: Max wait time, max wait with no agents
 - **Agent Settings**: Wrap-up time, reject/busy/no-answer delays
 - **Announcements**: Position in queue, estimated wait time, periodic announcements
 - **Callbacks**: Callers can request a callback instead of waiting
-- **Exit Action**: What happens when queue times out (hangup, transfer)
+- **Exit Action**: Where callers go when nobody takes the call in time
 
 **Agent Management**:
 - Agents are extensions assigned to a queue with a tier level and position
 - States: Logged Out, Available, Available (On Demand), On Break
-- Agent login/logout via feature codes (*51/*52)
-- Pause/unpause via API or feature codes
+- Agents log in and out with `*90` and `*91`, or `*22` for either
+- Admins can pause an agent
+- **Admin → Wallboard** shows who is waiting and what each agent is doing
 
 ### Conferences
 
@@ -524,14 +530,13 @@ Features:
 - Recording (per-session)
 - Live control (mute/unmute/deaf/kick/lock individual or all participants)
 - Session history with participant tracking
-- Member permissions (mute others, kick, lock/unlock, barge, set floor)
 - Conference statistics (total sessions, participants, peak concurrent, durations)
 
 Users can make their own rooms in the portal (**Conferences → New Room**): a name, the number to dial, an optional PIN, a size limit, and whether people join muted. They can change or delete only rooms they made, and they see the PINs only of their own rooms. A room's **Share** lists the tenant's phone numbers that ring it; point a number at a room under **Numbers** to give it one.
 
-**Music on hold.** Upload music at **Admin → Music on Hold**. Files directly in a rate folder are the tenant's music; each folder you make is a separate choice (for example "Holiday"). Once a tenant has music, its extensions, queues and conferences hold to it unless one is set to something else, and the queue form lists every choice. Changes take effect without restarting anything.
+**Music on hold.** Upload music at **Admin → Audio → Music on hold**. Each playlist you make is a separate choice (for example "Holiday"). Once a tenant has music, its extensions, queues and conferences hold to it unless one is set to something else, and the queue form lists every choice. Changes take effect without restarting anything.
 
-**Automatic recording.** Set which calls are recorded once, under **Tenant Settings → Call & voicemail defaults**: calls received, calls made, or all. A plan or the whole system can set it too, and lock it. An extension can choose differently on its **Call Handling** tab, or with `*82` and `*83`, and an extension profile can say always or never for everyone on it. Ring group and queue calls follow the tenant's choice; a queue call is recorded from when an agent answers. Many places require telling callers they're recorded.
+**Automatic recording.** Set which calls are recorded once, under **Tenant Settings → Call and voicemail defaults**: calls received, calls made, or all. A plan or the whole system can set it too, and lock it. An extension can choose differently on its **Call Handling** tab, or with `*82` and `*83`, and an extension profile can say always or never for everyone on it. Ring group and queue calls follow the tenant's choice; a queue call is recorded from when an agent answers. Many places require telling callers they're recorded.
 
 **Recording retention.** Call recordings are kept for 90 days unless the tenant, its plan or the system says otherwise (same page), then deleted along with their transcripts and summaries. A change applies to calls recorded from then on. The check runs hourly.
 
@@ -541,8 +546,8 @@ Users can make their own rooms in the portal (**Conferences → New Room**): a n
 
 Ring groups ring multiple extensions for incoming calls. Managed at **Admin → Ring Groups**.
 
-- **Ring strategy**: Simultaneous, sequential, random
-- **Destinations**: List of extensions with individual timeouts
+- **Ring strategy**: Ring All, Sequential, Enterprise, Rollover, Round Robin, Random
+- **Members**: Extensions and outside numbers, with individual timeouts
 - **Timeout action**: What to do if no one answers
 
 ### Feature Codes (Star Codes)
@@ -551,35 +556,40 @@ Ring groups ring multiple extensions for incoming calls. Managed at **Admin → 
 
 Feature codes are dialed star codes that trigger PBX actions. Managed at **Admin → Feature Codes**.
 
-Feature codes are provisioned **per-tenant** — each tenant gets their own set. Codes start with `*` or `#` and can use regex for variable capture (e.g., `*57(\d{2})` for parking to a specific slot).
+Each tenant has its own set, added in groups and changed freely. Codes start with `*` or `#` and can use regex for variable capture (e.g., `*57(\d{2})` for parking to a specific slot).
 
-**Built-in Feature Code Actions**:
+**Usual codes** (a tenant can change them):
 
 | Code | Action | Description |
 |---|---|---|
-| `*78` | DND Toggle | Toggle Do Not Disturb on/off |
-| `*72` | Call Forward | Set unconditional call forwarding |
-| `*73` | Cancel Forward | Cancel call forwarding |
-| `*98` | Voicemail | Check your voicemail |
-| `*97` | Voicemail (direct) | Check voicemail for a specific extension |
-| `*56` | Park | Park in the next free slot: hold the call, dial `*56`, hear the slot number, complete the transfer. **Tenant Settings → Call & voicemail defaults** can send a call nobody picks up back to whoever parked it |
-| `*57XX` | Park Slot | Park in specific slot (e.g., `*5701`) |
-| `*58XX` | Park Retrieve | Retrieve call from specific slot |
-| `*67` | Transfer (blind) | Blind transfer current call |
-| `*86` | Intercom | One-way intercom to extension |
-| `*80` | Speed Dial | Dial a speed dial entry |
+| `*97` | Check Own Voicemail | Your own mailbox |
+| `*98` | Check Any Voicemail | Asks which mailbox |
+| `*99101` | Leave Voicemail | A message for 101, without ringing it |
+| `*72` / `*73` | Call Forward | Forward all calls / stop |
+| `*78` / `*79` | Do Not Disturb | On / off |
+| `*21` | Follow Me | On or off |
+| `*67` + number | Hide Caller ID | For this call |
+| `*69` | Call Return | Call back the last caller |
+| `*8` | Group Pickup | Answer a call ringing in your pickup group |
+| `**101` | Directed Pickup | Answer a call ringing at 101 |
+| `*80101` | Intercom | Call 101, which answers on speaker |
+| `*81` | Page Group | Speak to a group of phones |
+| `*56` | Park | Park in the next free slot: hold the call, dial `*56`, hear the slot number, complete the transfer. **Tenant Settings → Call and voicemail defaults** can send a call nobody picks up back to whoever parked it |
+| `*5701` / `*5801` | Park Slot | Park in slot 01 / pick it up |
+| `*1` / `*2` | Transfer | Blind / attended |
 | `*3` | Record This Call | Pressed during a call: starts recording it, and again to stop |
 | `*82` / `*83` | Automatic Recording | Turn automatic recording of your calls on / off |
-| `*51` | Queue Login | Log in to all assigned queues |
-| `*52` | Queue Logout | Log out of all queues |
-| `*99` | Conference | Join conference room |
-| `*88` | Pickup | Directed call pickup |
-| `*85` | Page Group | Page a group of extensions |
+| `*01` | Speed Dial | Slot 1 of a list |
+| `*85` | Conference | Start a conference |
+| `*28` | Call Flow | Switch a call flow |
+| `*90` / `*91`, `*22` | Queue Agents | Log in / out, or whichever applies |
+| `*50101` / `*51` | Hot Desk | Use this phone as 101 / stop |
+| `*33101`, `*34101`, `*35101` | Monitoring | Listen to, whisper on or join 101's call; needs **Monitor calls** |
+| `*411` | Dial by Name | Find someone by name |
+| `*925` | Wake-up Call | Ask for one |
+| `*43`, `*44`, `*45` | Tests | Echo, hold music, tone |
 
-Custom feature codes can be created with actions:
-- **Webhook**: Call an external URL
-- **Lua**: Execute a Lua script
-- **Custom**: Arbitrary FreeSWITCH dialplan application
+Codes of your own can do any of these, send a request to a connector (**Tenant Settings → Integrations**), or run chosen FreeSWITCH applications.
 
 ### Call Flows
 
@@ -602,8 +612,8 @@ Time-based routing that changes destinations based on schedule. Managed at **Adm
 
 ### Holiday Lists
 
-Named lists of dates for holiday-specific routing. Managed at **Admin → Holidays**.
-Can be synced from external sources. Linked to time conditions for automatic holiday overrides.
+Named lists of dates for holiday-specific routing. Managed at **Admin → Time Conditions → Holiday Lists**.
+A list can follow a calendar on the web (iCal). Linked to time conditions for automatic holiday overrides.
 
 ### Speed Dials
 
@@ -627,15 +637,14 @@ People who press 9 after the message go on the **Do not call** list, and broadca
 
 ### Call Recording
 
-Per-extension or per-route call recording. Managed at **Admin → Recordings**.
+Recordings are at **Admin → Call Recordings**.
 
 Features:
 - Record inbound, outbound, or both
 - Playback and download
 - Recording notes
-- Transcription (if configured)
+- Transcripts and summaries, with a provider under **System → AI Providers** or the tenant's own
 - `*3` during a call, or Record in the softphone, records that call only. The other person hears that recording started and stopped, unless **Tell the other person** is off in Tenant Settings
-- Tenant-level recording configuration
 
 ---
 
@@ -708,7 +717,7 @@ People can install the portal from **Settings → App & Notifications**, and tur
 
 ### What's Signed In
 
-**Admin → Devices → Signed In** lists the phones and apps that are signed in now: the extension, which phone or app it is, its software, address and connection, and when it renews. A phone that isn't on the list can't ring. Browser phones come through the website, so theirs can be the address of the server or its proxy.
+**Admin → Signed In** lists the phones and apps that are signed in now: the extension, which phone or app it is, its software, address and connection, and when it renews. A phone that isn't on the list can't ring. Browser phones come through the website, so theirs can be the address of the server or its proxy.
 
 **Sign out** ends one of them. A call it's on goes on. What's still on, with the right password, signs in again by itself within a few minutes. To stop that, choose **Sign out and keep it out**:
 
@@ -743,38 +752,31 @@ Per-extension voicemail boxes. Managed at **Admin → Voicemail**.
 
 ### SMS/MMS Messaging
 
-Two-way SMS/MMS messaging. Managed at **Admin → Messaging**.
+Two-way texting (SMS/MMS). The inbox is at **Admin → Messaging**, and the numbers and who uses each at **Admin → Messaging Numbers**.
 
 - Conversation-based UI (threaded by contact)
-- Supports Telnyx as messaging provider
+- Goes through the connector set up under **System → Messaging** ([kinds of connector](MESSAGING_CONNECTORS_DESIGN.md))
 - Media transcoding for MMS (FFmpeg-based size optimization)
 - Message queue with retry logic
 - Real-time delivery via WebSocket
-- Chatplans for automated reply routing (pattern matching, auto-reply, forwarding)
-- Per-tenant messaging number assignment
+- Shared numbers that several people answer, and personal ones
+- People who text STOP aren't texted again
 
 ### Fax
 
 ![Fax server](screenshots/tenant-fax.png)
 
-Send and receive faxes via T.38. Managed at **Admin → Fax Server**.
+Send and receive faxes, over T.38 or audio. Managed at **Admin → Fax Server**.
 
 - **Fax Boxes**: receive and keep faxes, and send from the box's number. The person on the box's extension sees its faxes in their portal. A box can email received faxes to a list of addresses, and has its own number of days to keep them
-- **Fax Endpoints**: Devices/extensions that can send faxes
+- **Delivery**: pass received faxes on to other systems, in an order you choose
 - **Send Fax**: Upload document, enter destination, send
 - **Job Tracking**: View pending, completed, and failed fax jobs with retry
 - **Download**: Download received/sent fax documents
 
 ### Chat System
 
-Internal chat rooms and queues. Managed at **Admin → Chat**.
-
-- Chat rooms with members
-- Chat queues for agent-based chat routing
-- Message threading
-- File attachments
-- Read receipts
-- Contact webhooks for external integrations
+Chat inside the company, at **Admin → Chat**: threads, rooms and queues.
 
 ---
 
@@ -784,7 +786,7 @@ Internal chat rooms and queues. Managed at **Admin → Chat**.
 
 ![Call detail records](screenshots/tenant-cdr.png)
 
-Call history with searchable/filterable views. Managed at **Admin → CDR**.
+Call history with searchable/filterable views. At **Admin → Call History**.
 
 - Filter by date range, caller, destination, duration, direction
 - Export to CSV
@@ -814,7 +816,7 @@ A caller who goes from one queue to another counts once in each. Someone who ask
 
 ![Operator panel](screenshots/tenant-operator-panel.png)
 
-Real-time view of all extensions and their states (idle, ringing, busy, on hold, DND, offline). Available at **Admin → Live Ops → Operator Panel**.
+Real-time view of all extensions and their states (idle, ringing, busy, on hold, DND, offline). Available at **Admin → Operator Panel**.
 
 Each active call has these buttons:
 
@@ -825,23 +827,20 @@ Each active call has these buttons:
 
 ### Live Operations
 
-Real-time call monitoring and control:
-
-- **Active Calls**: View all in-progress calls with metadata
-- **Live Recording**: Start/stop recording on active calls
-- **Queue Dashboard**: Real-time queue metrics and agent states
-- **Conference Console**: Real-time conference participant management
+- **Operator Panel**: every call in progress, and who is free
+- **Wallboard**: queues, waiting callers and agents
+- **Conferences**, then a room's live view: who is in it, with mute, remove, lock and record
 
 ### Audit Log
 
 ![Audit log](screenshots/tenant-audit-log.png)
 
-Full audit trail of administrative actions. Every create, update, and delete operation is logged with:
+**Admin → Audit Log**, and **System → Audit Log** for the whole server. Changes are logged with:
 - Timestamp
 - User who performed the action
 - Action type
 - Target resource
-- Before/after values
+- The new values, and the old ones where known
 
 ### System Monitoring
 
@@ -863,11 +862,11 @@ End users access the user portal at `/` after logging in with extension credenti
 
 Available features:
 - **Softphone**: WebRTC dialer with call controls (answer, hold, transfer, mute, DTMF)
-- **Messages**: SMS/MMS conversations
+- **Messages**: Texts, for people who have a texting number
 - **Voicemail**: Listen to messages, mark read/unread, delete
-- **Conferences**: View and join personal conference rooms
+- **Conferences**: Join rooms, and make your own
 - **Fax**: Send/receive faxes, view inbox/outbox
 - **Contacts**: Personal contact directory with phone lookup
 - **Recordings**: Listen to and download call recordings
 - **History**: View call history with search/filter
-- **Settings**: Update personal settings, change web password
+- **Settings**: Call handling, voicemail PIN, password, app and notifications

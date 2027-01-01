@@ -2,8 +2,8 @@
 
 A modern, multi-tenant cloud PBX platform built on FreeSWITCH with Vue 3 frontend and Go backend.
 
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Go Version](https://img.shields.io/badge/go-1.21+-00ADD8.svg)](https://golang.org)
+[![License](https://img.shields.io/badge/license-GPL--2.0-blue.svg)](LICENSE.md)
+[![Go Version](https://img.shields.io/badge/go-1.25+-00ADD8.svg)](https://golang.org)
 [![Vue Version](https://img.shields.io/badge/vue-3.5+-4FC08D.svg)](https://vuejs.org)
 
 ## Features
@@ -16,10 +16,12 @@ A modern, multi-tenant cloud PBX platform built on FreeSWITCH with Vue 3 fronten
 **Core Capabilities:**
 - Complete telephony management (extensions, devices, routing)
 - Advanced call features (queues, conferences, IVR, ring groups)
-- Messaging (SMS/MMS via Telnyx)
-- Fax server with retry logic
-- Call recording with transcription
-- Real-time operations via WebSocket
+- Texting (SMS/MMS) through the carrier you choose, with shared inboxes
+- Fax server with retries, email to fax and fax detection
+- Call recording, with transcripts and summaries
+- A browser phone that installs as an app and rings while it's closed
+- Live operator panel, queue wallboard and call reports
+- Several servers: a standby, or tenants spread over servers that share the load
 - Device auto-provisioning
 - A public API with scoped keys and event webhooks, for billing, property management, CRM and other outside systems
 
@@ -55,22 +57,22 @@ On a server: `./configure.sh` asks a few questions, then builds and starts every
 
 ```bash
 # Clone repository
-git clone https://github.com/yourorg/callsign.git
+git clone https://github.com/sagostin/callsign.git
 cd callsign
 
-# Setup environment
+# Settings: .env is for docker compose, api/.env for the API run by hand
 cp .env.example .env
 cp api/.env.example api/.env
-# Edit .env files with your configuration
+# Fill in the passwords and keys in both
 
-# Start services
-docker-compose up -d postgres redis
+# Start the database
+docker compose up -d postgres
 
-# Run API
-cd api && go run main.go
+# Run the API
+cd api && go run .
 
-# Run UI (new terminal)
-cd ui && npm run dev
+# Run the UI (new terminal)
+cd ui && npm install && npm run dev
 ```
 
 Access:
@@ -95,18 +97,18 @@ Access:
 ```
 callsign/
 ├── api/                    # Go backend
-│   ├── handlers/          # HTTP handlers (100+ endpoints)
-│   ├── models/            # GORM models (80+)
+│   ├── handlers/          # HTTP handlers
+│   ├── models/            # GORM models
 │   ├── services/          # Business logic
 │   ├── middleware/        # Auth, logging, audit
 │   └── router/            # Route definitions
 ├── ui/                     # Vue 3 frontend
-│   ├── src/views/         # 100+ view components
+│   ├── src/views/         # Pages
 │   ├── src/components/    # Reusable components
 │   ├── src/services/      # API client, WebSocket
 │   └── src/layouts/       # Portal layouts
 ├── docs/                   # Documentation
-├── install/               # Installation scripts
+├── install/               # FreeSWITCH and fail2ban on the host
 ├── docker/                # Docker configs
 └── .claude/skills/        # AI assistant context
 ```
@@ -118,7 +120,6 @@ callsign/
 | Frontend | Vue 3 + Vite |
 | Backend | Go + Fiber |
 | Database | PostgreSQL 15 |
-| Cache | Redis 7 |
 | Telephony | FreeSWITCH |
 | Logging | Loki + Grafana |
 | Analytics | ClickHouse (optional) |
@@ -127,7 +128,7 @@ callsign/
 
 ### Prerequisites
 
-- Go 1.21+
+- Go 1.25+
 - Node.js 20+
 - Docker & Docker Compose
 - FreeSWITCH (or use provided Docker config)
@@ -142,11 +143,10 @@ go test ./...
 # Frontend
 cd ui
 npm test
-
-# E2E
-cd ui
-npm run test:e2e
+npm run build
 ```
+
+[`ui/screens`](ui/screens/README.md) opens every page of a development server and reports common faults, with pictures.
 
 ### Contributing
 
@@ -160,12 +160,11 @@ See [Contributing Guidelines](CONTRIBUTING.md) for details.
 
 ## License
 
-MIT License - see [LICENSE](LICENSE) file for details.
+GNU General Public License, version 2: see [LICENSE.md](LICENSE.md).
 
 ## Support
 
-- **Issues**: [GitHub Issues](https://github.com/yourorg/callsign/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/yourorg/callsign/discussions)
+- **Issues**: [GitHub Issues](https://github.com/sagostin/callsign/issues)
 - **Documentation**: [docs/](docs/)
 
 ## Acknowledgments

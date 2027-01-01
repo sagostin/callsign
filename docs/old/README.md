@@ -22,7 +22,7 @@
 | Document | Purpose |
 |----------|---------|
 | [API.md](API.md) | Endpoint documentation & examples |
-| [FreeSWITCH Integration](../../api/FREESWITCH_INTEGRATION.md) | ESL + mod_xml_curl architecture |
+| [FreeSWITCH Integration](FREESWITCH_INTEGRATION_API.md) | ESL + mod_xml_curl architecture |
 
 ## UI Documentation
 
