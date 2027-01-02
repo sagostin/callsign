@@ -390,7 +390,8 @@ Real-time transcripts for agent assist, live captions in the operator panel, and
    >     - Audio is made once per text and voice in `TTS_CACHE_PATH`, ahead of the calls when a menu, broadcast or the setting is saved, and removed after 60 days without a listener. Text filled in during a call is made then.
    >     - A caller waits at most 5 seconds, then the built-in voice speaks and the audio is ready for the next call. A provider that fails isn't asked again for a minute.
    >     - The rules for a tenant's calls going outside apply each time.
-   >   - No quota on characters spoken; the old `tts_configs` usage columns are unused.
+   >   - Characters spoken have a monthly limit (`spoken_chars_per_month`). What each provider spoke is counted by tenant and month in `spoken_by_provider`, a tenant's own and the shared recordings too (2027-01-01).
+   >   - Text heard before it's saved is kept, so saving it doesn't ask the provider again (2027-01-01).
    >   - A tenant's own speaking profiles are managed under AI providers, which needs the transcription module.
    > - **Tested live** on the test stack against a stand-in that answers like OpenAI with streaming WAV sizes:
    >   - The greeting voices listed the profile with 11 voices.

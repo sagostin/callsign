@@ -397,16 +397,8 @@
           
           <div v-if="can('voicemail')" class="form-group full-span">
             <span class="group-label">Greeting</span>
-            <div class="greeting-row">
-              <span>{{ greeting.own ? 'Its own greeting' : 'The standard greeting' }}</span>
-              <div class="greeting-actions">
-                <button v-if="greeting.own" type="button" class="btn-secondary small" :disabled="greeting.busy" @click="playGreeting">{{ greeting.playing ? 'Stop' : 'Play' }}</button>
-                <button type="button" class="btn-secondary small" :disabled="greeting.busy" @click="greetingFile.click()">{{ greeting.own ? 'Replace' : 'Upload' }}</button>
-                <button v-if="greeting.own" type="button" class="btn-secondary small text-bad" :disabled="greeting.busy" @click="resetGreeting">Use the standard one</button>
-              </div>
-              <input ref="greetingFile" type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" hidden @change="uploadGreeting">
-            </div>
-            <span class="help-text">What callers hear before the beep. A WAV or MP3 file, up to 10 MB. It can also be recorded from the phone (*97).</span>
+            <MailboxGreeting v-if="extension.ext" :ext="extension.ext" />
+            <span class="help-text">What callers hear before the beep. It can also be recorded from the phone (*97).</span>
           </div>
         </div>
         
@@ -493,7 +485,7 @@
 import { askFirst } from '@/composables/useAsk'
 import { moduleOptionVisible } from '@/services/modules'
 import { loadDestinations, describeDestination } from '@/services/destinations'
-import { ref, computed, onMounted, onBeforeUnmount, inject, nextTick, watch } from 'vue'
+import { ref, computed, onMounted, inject, nextTick, watch } from 'vue'
 import { showProblem, useFormErrors, useUnsavedChanges } from '@/composables/useForm'
 import SaveBar from '@/components/forms/SaveBar.vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -508,6 +500,7 @@ import { profileSummary } from './extensionProfileText'
 import { ringToneError } from '@/utils/ringTone'
 import { addressAllowed, addressList, addressesOK, anyAddress, limitOK, limitValue } from './extensionProfileText'
 import CallHandling from '@/components/calls/CallHandling.vue'
+import MailboxGreeting from '@/components/voicemail/MailboxGreeting.vue'
 import TryCall from '@/components/calls/TryCall.vue'
 import { extensionsAPI, extensionProfilesAPI, classesOfServiceAPI, usersAPI, numbersAPI, locationAPI, signedInAPI, voicemailAPI, tenantSettingsAPI } from '@/services/api'
 import { useLocale } from '@/services/locale'
@@ -732,16 +725,6 @@ const vm = ref({
 })
 
 
-// The mailbox's greeting: its own file, or the standard one
-const greeting = ref({ own: false, playing: false, busy: false })
-const greetingFile = ref(null)
-async function loadGreeting() {
-  if (!can('voicemail')) return
-  try {
-    const res = await voicemailAPI.getBox(extension.value.ext)
-    greeting.value.own = !!res.data?.greeting_path
-  } catch { /* no mailbox yet */ }
-}
 
 // DID (Phone Number) Assignment
 // Phone numbers: one rings this extension when its destination is
@@ -874,7 +857,6 @@ async function fetchExtension() {
     vm.value.enabled = ext.voicemail_enabled !== false
     vmStored = { ...vm.value }
     extSettings.refresh()
-    loadGreeting()
     
     ringTone.value = ext.ring_tone || ''
     pickup.value = { callGroup: ext.call_group || '', pickupGroup: ext.pickup_group || '' }
@@ -1136,62 +1118,6 @@ const confirmDelete = async () => {
   }
 }
 
-let player = null
-let playerUrl = null
-function stopGreeting() {
-  player?.pause()
-  player = null
-  if (playerUrl) URL.revokeObjectURL(playerUrl)
-  playerUrl = null
-  greeting.value.playing = false
-}
-onBeforeUnmount(stopGreeting)
-
-async function playGreeting() {
-  if (greeting.value.playing) return stopGreeting()
-  try {
-    const res = await voicemailAPI.greeting(extension.value.ext)
-    playerUrl = URL.createObjectURL(res.data)
-    player = new Audio(playerUrl)
-    player.onended = stopGreeting
-    greeting.value.playing = true
-    await player.play()
-  } catch {
-    stopGreeting()
-    toast?.error("Couldn't play the greeting")
-  }
-}
-
-async function uploadGreeting(e) {
-  const file = e.target.files?.[0]
-  e.target.value = ''
-  if (!file) return
-  stopGreeting()
-  greeting.value.busy = true
-  try {
-    await voicemailAPI.uploadGreeting(extension.value.ext, file)
-    greeting.value.own = true
-    toast?.success('Greeting saved')
-  } catch (err) {
-    toast?.error(err.response?.data?.error || err.message || "Couldn't save the greeting")
-  } finally {
-    greeting.value.busy = false
-  }
-}
-
-async function resetGreeting() {
-  stopGreeting()
-  greeting.value.busy = true
-  try {
-    await voicemailAPI.resetGreeting(extension.value.ext)
-    greeting.value.own = false
-    toast?.success('Callers hear the standard greeting')
-  } catch (err) {
-    toast?.error(err.response?.data?.error || err.message || "Couldn't change the greeting")
-  } finally {
-    greeting.value.busy = false
-  }
-}
 
 </script>
 
@@ -1429,19 +1355,6 @@ async function resetGreeting() {
 .status-row .value { font-weight: 500; }
 .status-row .value.muted { font-weight: 400; color: var(--text-muted); }
 
-/* Greeting */
-.greeting-row {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  font-size: 13px;
-}
-.greeting-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 .disabled-notice {
   padding: 24px;

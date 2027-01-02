@@ -182,6 +182,10 @@
               <option value="off">No</option>
             </select>
           </div>
+          <div v-if="editingBox" class="form-group" role="group" aria-label="Greeting">
+            <span class="group-title">Greeting</span>
+            <MailboxGreeting :ext="editingBox.ext" />
+          </div>
           <label class="checkbox-row">
             <input type="checkbox" v-model="boxForm.enabled"> Enabled
           </label>
@@ -207,6 +211,7 @@ import {
 } from 'lucide-vue-next'
 import { voicemailAPI, tenantSettingsAPI } from '@/services/api'
 import DefaultsForm from '@/components/settings/DefaultsForm.vue'
+import MailboxGreeting from '@/components/voicemail/MailboxGreeting.vue'
 import OnCallList from '@/components/voicemail/OnCallList.vue'
 import VoicemailEmails from '@/components/voicemail/VoicemailEmails.vue'
 import OnCallAlerts from '@/components/voicemail/OnCallAlerts.vue'
@@ -460,7 +465,7 @@ const closeModal = () => {
 /* Form */
 .form-row { display: flex; gap: 12px; }
 .form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; flex: 1; }
-.form-group label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
+.form-group label, .group-title { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
 .input-field { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; }
 .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
 

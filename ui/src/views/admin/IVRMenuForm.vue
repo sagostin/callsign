@@ -190,7 +190,7 @@ async function loadLists() {
   if (sms.status === 'fulfilled') smsNumbers.value = asList(sms.value.data).map((d) => d.destination_number).filter(Boolean)
   if (vox.status === 'fulfilled') {
     const { data, _meta } = vox.value
-    voices.value = { voices: asList(data), providers: asList(_meta?.providers), default: _meta?.default || '' }
+    voices.value = { voices: asList(data), providers: asList(_meta?.providers), default: _meta?.default || '', spoken: _meta?.spoken }
   }
 }
 

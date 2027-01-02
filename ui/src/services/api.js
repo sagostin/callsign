@@ -546,6 +546,8 @@ export const voicemailAPI = {
         data.append('file', file)
         return api.post(`/voicemail/boxes/${ext}/greeting`, data, { headers: { 'Content-Type': 'multipart/form-data' } })
     },
+    // Text read by a voice: {text, provider, voice_id, speed}
+    speakGreeting: (ext, data) => api.post(`/voicemail/boxes/${ext}/greeting`, data, { timeout: 180000 }),
     resetGreeting: (ext) => api.delete(`/voicemail/boxes/${ext}/greeting`),
 }
 
@@ -785,7 +787,7 @@ const audioCalls = (base) => {
         remove: (id) => api.delete(`${base}/audio-library/${id}`),
         streamPath: (id) => `${base}/audio-library/${id}/stream`,
         voices: () => api.get(`${base}/audio-library/voices`),
-        listen: (voice, text) => api.post(`${base}/audio-library/voices/listen`, { voice, text }, { responseType: 'blob', timeout: 90000 }),
+        listen: (voice, text, speed = 1) => api.post(`${base}/audio-library/voices/listen`, { voice, text, speed }, { responseType: 'blob', timeout: 90000 }),
 
         phrases: () => api.get(`${base}/audio-library/phrases`),
         addPhrase: (data) => api.post(`${base}/audio-library/phrases`, data),
@@ -930,6 +932,7 @@ export const tenantSettingsAPI = {
     // source and lock. value null returns to inheriting.
     listSettingValues: () => api.get('/tenant/settings/values'),
     // The tenant's own AI providers (bring your own key).
+    aiUsage: () => api.get('/tenant/ai-usage'),
     listSpeechProfiles: () => api.get('/tenant/speech-profiles'),
     createSpeechProfile: (data) => api.post('/tenant/speech-profiles', data),
     updateSpeechProfile: (id, data) => api.put(`/tenant/speech-profiles/${id}`, data),
@@ -1084,6 +1087,7 @@ export const systemAPI = {
     reloadSofiaXML: (server) => api.post('/system/sofia/reload-xml', null, { params: { server } }),
 
     // Speech providers (transcription)
+    aiUsage: (month) => api.get('/system/ai-usage', { params: month ? { month } : {} }),
     listSpeechProfiles: () => api.get('/system/speech-profiles'),
     createSpeechProfile: (data) => api.post('/system/speech-profiles', data),
     updateSpeechProfile: (id, data) => api.put(`/system/speech-profiles/${id}`, data),
@@ -1412,17 +1416,12 @@ export const emergencyAPI = {
 }
 
 // =====================
-// Voices for text read aloud
-// =====================
-export const greetingsAPI = {
-    listVoices: () => api.get('/greetings/voices'),
-}
-
-// =====================
 // User Greetings API (User Portal - voicemail)
 // =====================
 export const userGreetingsAPI = {
     list: () => api.get('/user/greetings'),
+    voices: () => api.get('/greetings/voices'),
+    listen: (voice, text, speed = 1) => api.post('/user/greetings/listen', { voice, text, speed }, { responseType: 'blob', timeout: 90000 }),
     create: (data) => api.post('/user/greetings', data, { timeout: 180000 }),
     update: (id, data) => api.put(`/user/greetings/${id}`, data, { timeout: 180000 }),
     delete: (id) => api.delete(`/user/greetings/${id}`),

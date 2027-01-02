@@ -3,7 +3,7 @@
     ? "Recordings every tenant can use in its menus, queues and announcements. Tenants hear them and choose them, and can't change them."
     : 'Greetings and announcements for your menus, queues and call rules. Shared ones come from your provider: you can use them, not change them.' }}</p>
 
-  <RecordingForm v-if="form" :key="form.id || 'new'" :api="api" :recording="form.id ? form : null" @saved="saved" @close="close" />
+  <RecordingForm v-if="form" start="text" :key="form.id || 'new'" :api="api" :recording="form.id ? form : null" @saved="saved" @close="close" />
 
   <div class="panel">
     <div class="bar">

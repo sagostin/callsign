@@ -132,6 +132,19 @@ func quiet(err error) bool {
 // Render is the file of text in a speech provider's voice, made if it
 // isn't there. When ctx ends first, the file is still finished.
 func (s *Service) Render(ctx context.Context, tenantID uint, voice, text string) (string, error) {
+	return s.render(ctx, tenantID, voice, text, 1, false)
+}
+
+// RenderNow is Render for someone who's waiting to hear it: at a speed, and
+// asking a provider that failed a moment ago again, to say why.
+func (s *Service) RenderNow(ctx context.Context, tenantID uint, voice, text string, speed float64) (string, error) {
+	return s.render(ctx, tenantID, voice, text, speed, true)
+}
+
+func (s *Service) render(ctx context.Context, tenantID uint, voice, text string, speed float64, now bool) (string, error) {
+	if speed <= 0 {
+		speed = 1
+	}
 	id, name, ok := models.SplitVoice(voice)
 	if !ok || id == 0 {
 		return "", errors.New("not a speech provider's voice")
@@ -141,14 +154,18 @@ func (s *Service) Render(ctx context.Context, tenantID uint, voice, text string)
 	if err != nil {
 		return "", err
 	}
-	text = oneLine(text)
+	text = lines(text)
 	name = speech.VoiceFor(profile, name)
-	sum := sha256.Sum256([]byte(strings.Join([]string{fmt.Sprint(profile.ID), profile.Format, profile.BaseURL, profile.SpeakModel, name, text}, "\x00")))
+	key := []string{fmt.Sprint(profile.ID), profile.Format, profile.BaseURL, profile.SpeakModel, name, text}
+	if speed != 1 {
+		key = append(key, fmt.Sprint(speed))
+	}
+	sum := sha256.Sum256([]byte(strings.Join(key, "\x00")))
 	path := filepath.Join(s.dir, fmt.Sprintf("v%x.wav", sum))
 	if st, err := os.Stat(path); err == nil {
 		if time.Since(st.ModTime()) > 24*time.Hour { // still used
-			now := time.Now()
-			os.Chtimes(path, now, now)
+			used := time.Now()
+			os.Chtimes(path, used, used)
 		}
 		return path, nil
 	}
@@ -156,13 +173,13 @@ func (s *Service) Render(ctx context.Context, tenantID uint, voice, text string)
 	s.mu.Lock()
 	j := s.making[path]
 	if j == nil {
-		if time.Since(s.failed[id]) < s.Rest {
+		if !now && time.Since(s.failed[id]) < s.Rest {
 			s.mu.Unlock()
 			return "", errResting
 		}
 		j = &job{done: make(chan struct{})}
 		s.making[path] = j
-		go s.make(j, tenantID, profile, name, text, path)
+		go s.make(j, tenantID, profile, name, text, speed, path)
 	}
 	s.mu.Unlock()
 	select {
@@ -176,13 +193,13 @@ func (s *Service) Render(ctx context.Context, tenantID uint, voice, text string)
 	}
 }
 
-func (s *Service) make(j *job, tenantID uint, p *models.SpeechProfile, voice, text, path string) {
+func (s *Service) make(j *job, tenantID uint, p *models.SpeechProfile, voice, text string, speed float64, path string) {
 	s.slots <- struct{}{}
 	defer func() { <-s.slots }()
 	j.err = func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(p.TimeoutSec+30)*time.Second)
 		defer cancel()
-		sound, err := Speak(ctx, s.DB, tenantID, p, text, voice, 1)
+		sound, err := Speak(ctx, s.DB, tenantID, p, text, voice, speed)
 		if err != nil {
 			return err
 		}
@@ -255,6 +272,17 @@ func (s *Service) sweep(now time.Time) {
 			os.Remove(f)
 		}
 	}
+}
+
+// lines is text for a provider: a line end is a pause.
+func lines(text string) string {
+	out := []string{}
+	for _, l := range strings.Split(text, "\n") {
+		if l = oneLine(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // oneLine is text without line ends and control characters.

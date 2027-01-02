@@ -74,5 +74,6 @@ export function usePlayableAudio({ system = false } = {}) {
     audio.loading = false
   }
 
+  audio.reload = loadAudio // after making one in place
   return { audio, loadAudio }
 }
