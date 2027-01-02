@@ -77,7 +77,7 @@
               <span class="party-name" v-if="call.name">{{ call.name }}</span>
               <span class="party-number" :class="{ primary: !call.name }">{{ call.number }}</span>
             </div>
-            <div class="call-time">{{ call.time }}</div>
+            <div class="call-time">{{ call.time }}<template v-if="call.answeredBy"> · Answered by {{ call.answeredBy }}</template></div>
           </div>
 
           <div class="call-duration">
@@ -172,6 +172,7 @@ import {
 import { extensionPortalAPI, recordingsAPI } from '../../services/api'
 import { useClickToCall } from '../../composables/useClickToCall'
 import { useAuth } from '@/services/auth'
+import { callFor } from '@/utils/callHistory'
 
 const toast = inject('toast', null)
 
@@ -204,17 +205,14 @@ const formatCallRecord = (record) => {
   const secs = durationSec % 60
   const durationStr = durationSec > 0 ? `${mins}m ${secs}s` : null
 
-  // Calls between extensions are stored as "local", so which way a call
-  // went is worked out from this extension: did it place the call or get it?
-  const me = useAuth().state.user?.extension
-  const made = record.direction === 'outbound' || (!!me && record.caller_id_number === me)
-  const type = made ? 'outbound' : (!record.answer_time ? 'missed' : 'inbound')
+  const { type, number, name, answeredBy } = callFor(useAuth().state.user?.extension, record)
 
   return {
     id: record.id || record.uuid,
     type,
-    name: made ? null : (record.caller_id_name && record.caller_id_name !== record.caller_id_number ? record.caller_id_name : null),
-    number: (made ? record.destination_number : record.caller_id_number) || '',
+    name,
+    number,
+    answeredBy,
     time: dt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
     duration: durationStr,
     date: dateGroup,
@@ -286,7 +284,7 @@ const groupedCalls = computed(() => {
     if (!groups[call.date]) {
       groups[call.date] = {
         date: call.date,
-        label: call.date === 'today' ? 'Today' : call.date === 'yesterday' ? 'Yesterday' : 'Earlier This Week',
+        label: call.date === 'today' ? 'Today' : call.date === 'yesterday' ? 'Yesterday' : call.date === 'week' ? 'Earlier This Week' : 'Older',
         calls: []
       }
     }
