@@ -324,6 +324,9 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := MigrateLocalExtensionDialplan(db); err != nil {
 		return fmt.Errorf("local extension dialplan: %w", err)
 	}
+	if err := RepairTenantDomains(db); err != nil {
+		return fmt.Errorf("tenants' earlier domains: %w", err)
+	}
 	if err := MigrateDeviceProfileAudio(db); err != nil {
 		return fmt.Errorf("device profile audio: %w", err)
 	}

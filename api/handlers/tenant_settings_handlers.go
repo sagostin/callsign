@@ -203,8 +203,8 @@ func (h *Handler) UpdateTenantSettings(c *fiber.Ctx) error {
 
 	// The row's own columns, then only the settings this save changed (the
 	// page saves its other sections at the same time).
-	if err := h.DB.Omit("settings", "Server").Save(&tenant).Error; err != nil {
-		h.logError("SETTINGS", "UpdateTenantSettings: Failed to save settings", h.reqFields(c, nil))
+	if err := h.saveTenant(&tenant, "settings", "Server"); err != nil {
+		h.logError("SETTINGS", "UpdateTenantSettings: Failed to save settings", h.reqFields(c, map[string]interface{}{"error": err.Error()}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save settings"})
 	}
 	if err := h.saveTenantSettingsChanges(tenant.ID, current, req.TenantSettings); err != nil {
@@ -216,9 +216,6 @@ func (h *Handler) UpdateTenantSettings(c *fiber.Ctx) error {
 	// country is in the tenant's dialplan (number translation).
 	h.flushTenantDirectory(tenant.ID)
 	h.flushXMLCache()
-	if domainChanged {
-		h.refreshDomainAliases()
-	}
 
 	// Never echo stored secrets back (GET doesn't either).
 	req.TenantSettings.SMTPPassword = ""
