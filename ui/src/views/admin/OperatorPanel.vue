@@ -272,6 +272,7 @@ import StatusBadge from '../../components/common/StatusBadge.vue'
 import CallDialog from '../../components/operator/CallDialog.vue'
 import { recordParty, transferParty } from '../../components/operator/calls'
 import { formatTime } from '../../utils/formatters'
+import { socketUrl } from '../../utils/socketUrl'
 import {
   Phone as PhoneIcon,
   PhoneOff as PhoneOffIcon,
@@ -395,17 +396,12 @@ const connectWebSocket = () => {
   const token = localStorage.getItem('token')
   if (!token) return
 
-  const apiUrl = import.meta.env.VITE_API_URL || ''
-  const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const wsHost = apiUrl ? new URL(apiUrl).host : window.location.host
-  const wsUrl = `${wsProtocol}//${wsHost}/api/ws/notifications?token=${token}&tenant=${activeTenantId() || ''}`
-
   try {
-    ws.value = new WebSocket(wsUrl)
+    const socket = new WebSocket(socketUrl('/ws/notifications', { tenant: activeTenantId() || '' }))
+    ws.value = socket
 
-    ws.value.onopen = () => {
-      console.log('[OperatorPanel] WebSocket connected')
-    }
+    // The token goes in the first message, never in the address.
+    socket.onopen = () => socket.send(JSON.stringify({ type: 'auth', token }))
 
     ws.value.onmessage = (event) => {
       try {
