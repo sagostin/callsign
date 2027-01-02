@@ -432,6 +432,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 - **Already here:** locations with emergency details, extension tags, tenant time conditions and permission groups.
 - **To build:** let a location carry default hours, caller ID, hold music and language, between tenant and extension in the settings order. Permission groups limited to a site. Filters by site in reports.
 - **Watch for:** this touches every settings lookup, so design it before anything else here builds on locations.
+- **Design:** [SITES_DESIGN.md](SITES_DESIGN.md). A site is a record of its own, not a location, because one office can have several emergency addresses.
 
 #### Portal sign-in with a work account
 
