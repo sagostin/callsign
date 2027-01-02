@@ -215,6 +215,9 @@ export const extensionsAPI = {
     list: (params) => api.get('/extensions', { params }),
     get: (id) => api.get(`/extensions/${id}`),
     create: (data) => api.post('/extensions', data),
+    // A CSV file. The field's name keeps its PINs out of the audit log
+    checkImport: (text) => api.post('/extensions/import/check', { secret_text: text }),
+    import: (text) => api.post('/extensions/import', { secret_text: text }, { timeout: 180000 }),
     update: (id, data) => api.put(`/extensions/${id}`, data),
     delete: (id) => api.delete(`/extensions/${id}`),
     getStatus: (id) => api.get(`/extensions/${id}/status`),

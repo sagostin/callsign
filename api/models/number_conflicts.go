@@ -305,6 +305,24 @@ func nonEmpty(ss ...string) []string {
 	return out
 }
 
+// ExtensionNumberCheck reads the tenant's numbers once and returns a check
+// that says why a new extension can't have a number, or "": for many at once.
+func ExtensionNumberCheck(db *gorm.DB, tenantID uint) (func(number string) string, error) {
+	owners, err := loadNumberOwners(db, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	return func(number string) string {
+		cand := LiteralCandidate(NumberKindExtension, 0, number)
+		for _, o := range owners {
+			if c, ok := conflictWith(o, cand.Numbers, cand, nil); ok {
+				return c.Reason
+			}
+		}
+		return ""
+	}, nil
+}
+
 // loadNumberOwners reads every enabled dialable record of the tenant.
 func loadNumberOwners(db *gorm.DB, tenantID uint) ([]numberOwner, error) {
 	var owners []numberOwner
