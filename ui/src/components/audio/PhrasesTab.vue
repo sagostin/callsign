@@ -79,7 +79,7 @@ onMounted(async () => {
   loadAudio()
   try {
     const res = await props.api.voices()
-    voices.value = { voices: res.data || [], providers: res._meta?.providers || [], default: props.system ? '' : res._meta?.default || '' }
+    voices.value = { voices: res.data || [], providers: res._meta?.providers || [], default: props.system ? '' : res._meta?.default || '', spoken: res._meta?.spoken }
   } catch { /* the company's voice can still be used */ }
 })
 

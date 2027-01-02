@@ -12,6 +12,7 @@ import (
 	"callsign/models"
 	"callsign/services/speech"
 	"callsign/services/transcription"
+	"callsign/services/tts"
 	"callsign/utils/egress"
 
 	"github.com/gofiber/fiber/v2"
@@ -360,7 +361,7 @@ func (h *Handler) speakSpeechProfile(c *fiber.Ctx, owner *uint) error {
 	c.BodyParser(&in)
 	ctx, cancel := context.WithTimeout(c.Context(), time.Duration(p.TimeoutSec+5)*time.Second)
 	defer cancel()
-	audio, err := speech.Speak(ctx, p, speech.SpeakSampleText, in.Voice, in.Speed)
+	audio, err := tts.Speak(ctx, h.DB, ownerID(owner), p, speech.SpeakSampleText, in.Voice, in.Speed)
 	if !p.Transcribes { // its test; the others' is transcribing
 		h.keepSpeechTest(p, err)
 	}
@@ -369,6 +370,14 @@ func (h *Handler) speakSpeechProfile(c *fiber.Ctx, owner *uint) error {
 	}
 	c.Set("Content-Type", "audio/wav")
 	return c.Send(audio)
+}
+
+// ownerID is who a provider belongs to, 0 for the system.
+func ownerID(owner *uint) uint {
+	if owner == nil {
+		return 0
+	}
+	return *owner
 }
 
 // keepSpeechTest saves how a provider's last test went.
@@ -393,7 +402,7 @@ func (h *Handler) testSpeechProfile(c *fiber.Ctx, owner *uint) error {
 		ctx, cancel := context.WithTimeout(c.Context(), time.Duration(p.TimeoutSec+5)*time.Second)
 		defer cancel()
 		start := time.Now()
-		_, serr := speech.Speak(ctx, p, speech.SpeakSampleText, "", 1)
+		_, serr := tts.Speak(ctx, h.DB, ownerID(owner), p, speech.SpeakSampleText, "", 1)
 		h.keepSpeechTest(p, serr)
 		out := fiber.Map{"ok": serr == nil, "ms": time.Since(start).Milliseconds(), "profile": speechView(p)}
 		if serr != nil {

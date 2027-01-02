@@ -8,7 +8,10 @@
       </optgroup>
       <option v-if="modelValue && !nameOf(modelValue)" :value="modelValue">{{ list.voices.length ? "A voice that isn't available any more" : 'The voice chosen before' }}</option>
     </select>
-    <ListenButton v-if="listen" :voice="modelValue" :text="text" />
+    <div v-if="listen" class="vp-row">
+      <ListenButton :voice="modelValue" :text="text" />
+      <span v-if="note" class="vp-note">{{ note }}</span>
+    </div>
   </div>
 </template>
 
@@ -17,16 +20,20 @@
 // page gives the list (provide 'flowVoices').
 import { computed, inject, ref } from 'vue'
 import ListenButton from './ListenButton.vue'
+import { leftNote } from '@/composables/useVoices'
 
-defineProps({ id: { type: String, required: true }, modelValue: { type: String, default: '' }, text: { type: String, default: '' }, listen: { type: Boolean, default: true } })
+const props = defineProps({ id: { type: String, required: true }, modelValue: { type: String, default: '' }, text: { type: String, default: '' }, listen: { type: Boolean, default: true } })
 const emit = defineEmits(['update:modelValue'])
 
 const list = inject('flowVoices', ref({ voices: [], providers: [], default: '' }))
 const nameOf = (value) => list.value.voices.find((v) => `${v.provider}|${v.voice_id}` === value)?.name || ''
+const note = computed(() => leftNote(list.value, props.modelValue || list.value.default))
 const own = computed(() => nameOf(list.value.default))
 </script>
 
 <style scoped>
+.vp-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.vp-note { font-size: 11px; color: #64748b; }
 /* As the other fields of a step (FlowNode.vue) */
 .field-group { margin-bottom: 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .field-group > label { font-size: 11px; font-weight: 600; text-transform: uppercase; color: #64748b; }

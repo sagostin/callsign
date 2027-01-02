@@ -72,3 +72,28 @@ func TakeSpoken(db *gorm.DB, tenantID uint, n int, now time.Time) (giveBack func
 	}
 	return func() { row().Update("characters", gorm.Expr("characters - ?", n)) }, nil
 }
+
+// SpokenByProvider is how many characters each speech provider, the
+// system's or a tenant's own, spoke for a tenant in a calendar month (UTC),
+// to hold against the provider's bill. Tenant 0 is the system's own shared
+// recordings and tests. The limit goes by SpeechUsage.
+type SpokenByProvider struct {
+	TenantID   uint   `json:"tenant_id" gorm:"primaryKey;autoIncrement:false"`
+	Month      string `json:"month" gorm:"primaryKey;size:7"`
+	ProfileID  uint   `json:"profile_id" gorm:"primaryKey;autoIncrement:false"`
+	Own        bool   `json:"own"` // the tenant's own provider
+	Characters int64  `json:"characters" gorm:"not null;default:0"`
+	Times      int64  `json:"times" gorm:"not null;default:0"`
+}
+
+// TableName keeps the name readable.
+func (SpokenByProvider) TableName() string { return "spoken_by_provider" }
+
+// CountSpoken adds what a provider spoke.
+func CountSpoken(db *gorm.DB, tenantID uint, p *SpeechProfile, n int, now time.Time) error {
+	return db.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "tenant_id"}, {Name: "month"}, {Name: "profile_id"}},
+		DoUpdates: clause.Assignments(map[string]interface{}{
+			"characters": gorm.Expr("spoken_by_provider.characters + ?", n), "times": gorm.Expr("spoken_by_provider.times + 1")}),
+	}).Create(&SpokenByProvider{TenantID: tenantID, Month: speechMonth(now), ProfileID: p.ID, Own: p.TenantID != nil, Characters: int64(n), Times: 1}).Error
+}

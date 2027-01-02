@@ -274,7 +274,13 @@ func Voices(ctx context.Context, p *models.SpeechProfile) []Voice {
 				return voices
 			}
 		}
-		voices = append([]Voice{{ID: own, Name: own}}, voices...)
+		usual := Voice{ID: own, Name: own}
+		for _, v := range f.Voices { // it has a name there
+			if v.ID == own {
+				usual = v
+			}
+		}
+		voices = append([]Voice{usual}, voices...)
 	}
 	return voices
 }

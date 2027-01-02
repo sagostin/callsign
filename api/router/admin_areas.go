@@ -84,10 +84,10 @@ var routeAreas = map[string][]models.AdminArea{
 
 	"/api/audio-library": {models.AreaAudio},
 	// Hears a voice, from the menus and settings that pick one
-	"/api/audio-library/voices/listen":  {models.AreaAudio, models.AreaInbound, models.AreaBroadcasts, models.AreaSettings},
+	"/api/audio-library/voices/listen":  {models.AreaAudio, models.AreaInbound, models.AreaBroadcasts, models.AreaSettings, models.AreaVoicemail},
 	"/api/audio-library/phrases/listen": {models.AreaAudio, models.AreaInbound, models.AreaBroadcasts},
 	"/api/media":                        {models.AreaAudio},
-	"/api/greetings":                    {models.AreaAudio},
+	"/api/greetings":                    {models.AreaAudio, models.AreaVoicemail},
 
 	"/api/usage":                     {models.AreaSettings},
 	"/api/tenant/settings":           {models.AreaSettings},
@@ -96,6 +96,7 @@ var routeAreas = map[string][]models.AdminArea{
 	"/api/tenant/messaging":          {models.AreaSettings},
 	"/api/tenant/modules":            {models.AreaSettings},
 	"/api/tenant/setup-checklist":    {models.AreaSettings},
+	"/api/tenant/ai-usage":           {models.AreaSettings},
 	"/api/tenant/speech-profiles":    {models.AreaSettings},
 	"/api/tenant/llm-profiles":       {models.AreaSettings},
 	"/api/tenant/summary-templates":  {models.AreaSettings},

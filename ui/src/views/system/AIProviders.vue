@@ -5,7 +5,7 @@
         <h2>AI Providers</h2>
         <p class="text-muted text-sm">The services CallSign uses to transcribe calls and voicemail, read text aloud, and write summaries.</p>
       </div>
-      <div v-if="tab !== 'templates'" class="header-actions">
+      <div v-if="tab !== 'templates' && tab !== 'usage'" class="header-actions">
         <button class="btn btn-primary" @click="panel?.openForm()">
           <PlusIcon class="btn-icon" aria-hidden="true" /> {{ { models: 'Add language model', voices: 'Add voice provider' }[tab] || 'Add speech provider' }}
         </button>
@@ -29,12 +29,17 @@
         :class="{ active: tab === 'templates' }" @click="go('templates')">
         <FileTextIcon class="tab-icon" aria-hidden="true" /> Summary templates
       </button>
+      <button id="aip-tab-usage" class="tab" role="tab" :aria-selected="tab === 'usage'" aria-controls="aip-panel"
+        :class="{ active: tab === 'usage' }" @click="go('usage')">
+        <ChartIcon class="tab-icon" aria-hidden="true" /> Usage
+      </button>
     </div>
 
     <section id="aip-panel" role="tabpanel" :aria-labelledby="'aip-tab-' + tab">
       <SpeechProviders v-if="tab === 'speech' || tab === 'voices'" :key="tab" ref="panel"
         :job="tab === 'voices' ? 'speak' : 'transcribe'" @changed="follow" />
       <LanguageModels v-else-if="tab === 'models'" ref="panel" />
+      <AIUsage v-else-if="tab === 'usage'" />
       <div v-else class="aip-templates">
         <p class="text-muted text-sm">
           The defaults for every tenant's AI summaries, added to the built-in templates. A tenant that saves its own
@@ -49,15 +54,16 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Plus as PlusIcon, AudioLines as AudioLinesIcon, Volume2 as Volume2Icon, Sparkles as SparklesIcon, FileText as FileTextIcon } from 'lucide-vue-next'
+import { Plus as PlusIcon, AudioLines as AudioLinesIcon, Volume2 as Volume2Icon, Sparkles as SparklesIcon, FileText as FileTextIcon, ChartColumn as ChartIcon } from 'lucide-vue-next'
 import SummaryTemplates from '@/components/settings/SummaryTemplates.vue'
 import SpeechProviders from './SpeechProviders.vue'
 import LanguageModels from './LanguageModels.vue'
+import AIUsage from '@/components/system/AIUsage.vue'
 
 const route = useRoute()
 const router = useRouter()
 const panel = ref(null)
-const tab = computed(() => (['voices', 'models', 'templates'].includes(route.query.tab) ? route.query.tab : 'speech'))
+const tab = computed(() => (['voices', 'models', 'templates', 'usage'].includes(route.query.tab) ? route.query.tab : 'speech'))
 const go = (t) => router.replace({ query: t === 'speech' ? {} : { tab: t } })
 // A provider whose job changed is on the other tab.
 const follow = (p) => {

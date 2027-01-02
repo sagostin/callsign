@@ -53,13 +53,27 @@ func (h *Handler) ListTTSVoices(c *fiber.Ctx) error {
 	for _, p := range transcription.SpeakingProfiles(h.DB, tenantID) {
 		key := providerKey(p.ID)
 		providers = append(providers, fiber.Map{"id": key, "name": p.Name, "format": p.Format,
-			"destination": speech.Host(&p), "own": p.TenantID != nil, "available": true,
+			"destination": speech.Host(&p), "own": p.TenantID != nil, "available": true, "usual": speech.VoiceFor(&p, ""),
 			"max_chars": speech.SpeakFormats[p.Format].MaxChars})
 		for _, v := range speech.Voices(ctx, &p) {
 			voices = append(voices, fiber.Map{"provider": key, "voice_id": v.ID, "name": v.Name, "gender": v.Gender})
 		}
 	}
-	return c.JSON(fiber.Map{"data": voices, "providers": providers, "default": models.SpokenVoice(h.DB, tenantID)})
+	// "profile:3|" is a provider's usual voice: say which that is.
+	def := models.SpokenVoice(h.DB, tenantID)
+	if id, name, ok := models.SplitVoice(def); ok && id != 0 && name == "" {
+		if p, err := transcription.SpeakingProfile(h.DB, tenantID, id); err == nil {
+			def += speech.VoiceFor(p, "")
+		} else {
+			def = models.BuiltinVoice
+		}
+	}
+	out := fiber.Map{"data": voices, "providers": providers, "default": def}
+	if limit := models.SpokenLimit(h.DB, tenantID); tenantID != 0 && limit > 0 {
+		used, _ := models.SpokenCharacters(h.DB, tenantID, time.Now())
+		out["spoken"] = fiber.Map{"used": used, "limit": limit}
+	}
+	return c.JSON(out)
 }
 
 // greetingVoice checks a greeting's voice provider: "flite" (or empty),
@@ -172,13 +186,14 @@ func (h *Handler) CreateUserGreeting(c *fiber.Ctx) error {
 		VoiceID    string  `json:"voice_id"`
 		Speed      float64 `json:"speed"`
 		Language   string  `json:"language"`
+		Use        bool    `json:"use"` // callers hear it from now on
 	}
 
 	if err := c.BodyParser(&input); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Invalid input"})
 	}
 
-	if input.ScriptText == "" {
+	if strings.TrimSpace(input.ScriptText) == "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Script text is required"})
 	}
 
@@ -230,8 +245,14 @@ func (h *Handler) CreateUserGreeting(c *fiber.Ctx) error {
 	}
 	h.generateGreetingAudio(&script, tenantID)
 	h.DB.Save(&script)
+	used := false
+	if input.Use && script.Status == models.GreetingStatusReady {
+		if box := h.greetingBox(claims); box != nil {
+			used = h.useGreeting(box, script.FilePath) == nil
+		}
+	}
 
-	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": script})
+	return c.Status(http.StatusCreated).JSON(fiber.Map{"data": script, "active": used})
 }
 
 // UpdateUserGreeting updates a user greeting
@@ -351,19 +372,37 @@ func (h *Handler) ActivateUserGreeting(c *fiber.Ctx) error {
 	if box == nil {
 		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "You have no voicemail box"})
 	}
-	old := box.GreetingPath
-	if err := h.DB.Model(box).Updates(map[string]interface{}{"greeting_path": script.FilePath, "greeting_type": "custom"}).Error; err != nil {
+	if err := h.useGreeting(box, script.FilePath); err != nil {
 		h.logError("GREETINGS", "ActivateUserGreeting: "+err.Error(), h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "The greeting couldn't be used"})
-	}
-	if old != script.FilePath {
-		models.DropGreetingFile(h.DB, old)
 	}
 
 	return c.JSON(fiber.Map{
 		"message": "Greeting activated as voicemail greeting",
 		"data":    script,
 	})
+}
+
+// useGreeting makes a file the greeting a mailbox's callers hear.
+func (h *Handler) useGreeting(box *models.VoicemailBox, path string) error {
+	old := box.GreetingPath
+	if err := h.DB.Model(box).Updates(map[string]interface{}{"greeting_path": path, "greeting_type": "custom"}).Error; err != nil {
+		return err
+	}
+	if old != path {
+		models.DropGreetingFile(h.DB, old)
+	}
+	return nil
+}
+
+// ListenToGreeting: POST /api/user/greetings/listen {voice, text}: a
+// greeting as callers will hear it, before it's made.
+func (h *Handler) ListenToGreeting(c *fiber.Ctx) error {
+	claims := middleware.GetClaims(c)
+	if claims == nil || claims.TenantID == nil {
+		return noTenant(c)
+	}
+	return h.listen(c, *claims.TenantID)
 }
 
 // StreamUserGreeting streams a user's generated greeting audio
@@ -494,7 +533,19 @@ func (h *Handler) speakToFile(ctx context.Context, tenantID uint, profileID *uin
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.TimeoutSec+5)*time.Second)
 	defer cancel()
-	sound, err := tts.Speak(ctx, h.DB, tenantID, p, text, voice, speed)
+	var sound []byte
+	if s := h.speaker(); s != nil {
+		// What was listened to first isn't made, or counted, again.
+		if voice == "default" {
+			voice = ""
+		}
+		var made string
+		if made, err = s.RenderNow(ctx, tenantID, providerKey(p.ID)+"|"+voice, text, speed); err == nil {
+			sound, err = os.ReadFile(made)
+		}
+	} else {
+		sound, err = tts.Speak(ctx, h.DB, tenantID, p, text, voice, speed)
+	}
 	if err != nil {
 		return "", err
 	}

@@ -19,13 +19,23 @@ import (
 var told sync.Map
 
 // Speak has a provider say text for a tenant, and counts it against the
-// tenant's characters a month unless the provider is the tenant's own.
+// tenant's characters a month unless the provider is the tenant's own. What
+// each provider spoke is counted either way.
 func Speak(ctx context.Context, db *gorm.DB, tenantID uint, p *models.SpeechProfile, text, voice string, speed float64) ([]byte, error) {
-	if p.TenantID != nil {
-		return speech.Speak(ctx, p, text, voice, speed)
+	now, n := time.Now(), utf8.RuneCountInString(text)
+	count := func() {
+		if err := models.CountSpoken(db, tenantID, p, n, now); err != nil {
+			log.WithField("tenant_id", tenantID).Warn("Spoken characters weren't counted: ", err)
+		}
 	}
-	now := time.Now()
-	giveBack, err := models.TakeSpoken(db, tenantID, utf8.RuneCountInString(text), now)
+	if p.TenantID != nil {
+		sound, err := speech.Speak(ctx, p, text, voice, speed)
+		if err == nil {
+			count()
+		}
+		return sound, err
+	}
+	giveBack, err := models.TakeSpoken(db, tenantID, n, now)
 	if err != nil {
 		if errors.Is(err, models.ErrSpokenLimit) {
 			if _, before := told.LoadOrStore(fmt.Sprint(tenantID, now.UTC().Format(" 2006-01")), true); !before {
@@ -37,6 +47,8 @@ func Speak(ctx context.Context, db *gorm.DB, tenantID uint, p *models.SpeechProf
 	sound, err := speech.Speak(ctx, p, text, voice, speed)
 	if err != nil {
 		giveBack()
+	} else {
+		count()
 	}
 	return sound, err
 }

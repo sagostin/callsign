@@ -146,7 +146,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | Method | Path | Description |
 |---|---|---|
 | CRUD | `/api/voicemail/boxes[/:ext]` | Voicemail box management. `email_notify`, `attach_file`, `delete_after_email` and `transcribe_mode` (`automatic`, `on_demand`, `off`) are the box's own; null inherits |
-| GET / POST / DELETE | `/api/voicemail/boxes/:ext/greeting` | The box's own greeting: play it, upload one (`file`, WAV or MP3, up to 10 MB), or go back to the standard one. `greeting_path` on the box is read-only |
+| GET / POST / DELETE | `/api/voicemail/boxes/:ext/greeting` | The box's own greeting: play it, upload one (`file`, up to 10 MB; WAV and MP3 are kept as they are, other sound is converted), have a voice read one (JSON `{text, provider, voice_id, speed}`), or go back to the standard one. `greeting_path` on the box is read-only |
 | GET | `/api/voicemail/boxes/:ext/messages` | List messages in box |
 | GET | `/api/voicemail/messages/:id` | Get message details |
 | DELETE | `/api/voicemail/messages/:id` | Delete message |
@@ -280,7 +280,7 @@ A tenant's own. The same paths under `/api/system` (system admin) are for what e
 | GET | `/api/audio-library/:id/stream` | Play it |
 | GET | `/api/audio-library/voices` | Voices for `speak` and for menus; `default` is the tenant's voice for spoken text |
 | GET | `/api/greetings/voices` | The same list |
-| POST | `/api/audio-library/voices/listen` | WAV of `{voice, text}` as callers will hear it. `voice` is `flite\|slt` or `profile:3\|alloy`; without it the tenant's, and without `text` a sample |
+| POST | `/api/audio-library/voices/listen` | WAV of `{voice, text, speed}` as callers will hear it. Saving the same text, voice and speed afterwards isn't counted again. `voice` is `flite\|slt` or `profile:3\|alloy`; without it the tenant's, and without `text` a sample |
 | GET/POST/PUT/DELETE | `/api/audio-library/phrases[/:id]` | Phrases: `{name, description, pieces}`. A piece is `{type: "sound", sound}`, `{type: "text", text, voice}`, `{type: "value", value, format}` (`digits`, `number`, `spelled`, `currency`, `date`, `time`, `datetime`) or `{type: "pause", ms}`. Played as `phrase:<id>` where a menu, queue (`join_sound`), broadcast or reminder call takes a sound. One that is played somewhere can't be deleted (409) |
 | POST | `/api/audio-library/phrases/listen` | WAV of `{pieces}`, with samples for what a call fills in |
 | GET/POST | `/api/media/playlists` | Hold music playlists with their tracks, and what callers hear by default |
@@ -405,6 +405,7 @@ These need full access. A limited admin's request outside their group is answere
 | POST | `/api/tenant/integrations/subscriptions/:id/redeliver-dead` | Send its failed events again |
 | GET | `/api/tenant/integrations/deliveries[/:id]` | Events sent, and the answers |
 | POST | `/api/tenant/integrations/deliveries/:id/redeliver` | Send one again |
+| GET | `/api/tenant/ai-usage` | The last 12 months it used something in: characters spoken, minutes transcribed, summaries, and what its own providers did |
 | GET/POST/PUT/DELETE | `/api/tenant/speech-profiles[/:id]` | The tenant's own speech providers: `transcribes`, `speaks` or both. `transcribes` needs the transcription module. The list's `spoken_voice` is the voice in use |
 | GET | `/api/tenant/speech-profiles/:id/voices` | A provider's voices |
 | POST | `/api/tenant/speech-profiles/:id/test`, `/api/tenant/speech-profiles/:id/speak` | Test a provider, or hear it |
@@ -520,6 +521,7 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | PUT | `/api/system/settings/values/:module/:key` | Set one |
 | GET/POST/PUT/DELETE | `/api/system/sso-providers[/:id]` | Single sign-on providers for system admins |
 | GET/PUT/DELETE | `/api/system/email-templates[/:kind]` | The wording of emails for every tenant; `POST /:kind/test` sends yourself one |
+| GET | `/api/system/ai-usage?month=2026-12` | Each tenant's use in a month, and characters by voice provider |
 | GET/POST/PUT/DELETE | `/api/system/speech-profiles[/:id]`, `/api/system/llm-profiles[/:id]` | Speech providers and language models for every tenant, with `/default`, `/test` (and `/voices`, `/speak` for speech) as for a tenant |
 | GET/PUT/DELETE | `/api/system/summary-templates[/:kind]` | What summaries are asked for; `POST /:kind/preview` tries it |
 | GET/POST | `/api/system/backups` | Backups, and start one now |
@@ -558,7 +560,8 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | GET | `/api/user/voicemail` | Voicemail messages |
 | GET/PUT | `/api/user/settings` | User settings |
 | GET/POST | `/api/user/contacts` | Contacts |
-| GET/POST/PUT/DELETE | `/api/user/greetings[/:id]` | Greetings the user made; `GET /:id/stream` plays one |
+| GET/POST/PUT/DELETE | `/api/user/greetings[/:id]` | Greetings the user made; `GET /:id/stream` plays one. `use: true` on a new one puts it to use |
+| POST | `/api/user/greetings/listen` | WAV of `{voice, text, speed}`, before it's made |
 | POST | `/api/user/greetings/:id/activate` | Use it for voicemail |
 
 ### Extension Portal (Extension-scoped)

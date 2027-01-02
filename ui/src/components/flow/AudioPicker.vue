@@ -28,6 +28,7 @@
         :title="playing ? 'Stop' : 'Preview'"
         @click="togglePreview"
       >{{ playing ? '■' : '▶' }}</button>
+      <button v-if="canMake" type="button" class="ap-new" title="Have a voice read text, record it now or upload a file" @click="making = true">New…</button>
     </div>
     <template v-if="isSystem">
       <input
@@ -45,9 +46,7 @@
         Not in the installed sound pack
       </span>
     </template>
-    <span v-if="!audio.library.length && !audio.loading" class="ap-hint">
-      Add greetings under <router-link :to="system ? '/system/audio' : '/admin/audio'">Audio</router-link>.
-    </span>
+    <RecordingDialog v-if="making" :api="system ? sharedAudioAPI : audioAPI" @close="making = false" @saved="use" />
   </div>
 </template>
 
@@ -61,6 +60,8 @@
 import { computed, inject, onBeforeUnmount, reactive, ref } from 'vue'
 import { audioAPI, recordingsAPI, sharedAudioAPI } from '@/services/api'
 import { fetchMediaBlob } from '@/services/media'
+import { can } from '@/services/access'
+import RecordingDialog from '@/components/audio/RecordingDialog.vue'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -157,6 +158,16 @@ function stopPreview() {
   playing.value = false
 }
 
+// A recording made here goes on the Audio page, and is chosen.
+const making = ref(false)
+const canMake = computed(() => !!audio.reload && (props.system || can('audio', 'manage')))
+async function use(id) {
+  making.value = false
+  await audio.reload()
+  const f = audio.library.find((x) => x.id === id)
+  if (f) onSelect(f.path)
+}
+
 onBeforeUnmount(stopPreview)
 </script>
 
@@ -172,7 +183,8 @@ onBeforeUnmount(stopPreview)
   flex: 0 0 auto; width: 34px; height: 34px; border: 1px solid #e2e8f0; border-radius: 6px;
   background: white; cursor: pointer; font-size: 12px;
 }
-.ap-preview:hover { border-color: #6366f1; color: #6366f1; }
+.ap-new { flex: 0 0 auto; height: 34px; padding: 0 10px; border: 1px solid #e2e8f0; border-radius: 6px; background: white; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.ap-preview:hover, .ap-new:hover { border-color: #6366f1; color: #6366f1; }
 .ap-hint, .ap-warn { font-size: 11px; color: #64748b; }
 .ap-warn { color: #b45309; }
 </style>

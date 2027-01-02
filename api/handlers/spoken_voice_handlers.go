@@ -71,9 +71,15 @@ func (h *Handler) ListenToVoice(c *fiber.Ctx) error {
 	if tenantID == 0 && !shared {
 		return noTenant(c)
 	}
+	return h.listen(c, tenantID)
+}
+
+// listen answers with text in a voice, for a tenant (0: the system).
+func (h *Handler) listen(c *fiber.Ctx, tenantID uint) error {
 	var in struct {
-		Voice string `json:"voice"`
-		Text  string `json:"text"`
+		Voice string  `json:"voice"`
+		Text  string  `json:"text"`
+		Speed float64 `json:"speed"`
 	}
 	if err := c.BodyParser(&in); err != nil {
 		return badRequest(c, "Invalid request payload")
@@ -109,7 +115,7 @@ func (h *Handler) ListenToVoice(c *fiber.Ctx) error {
 			defer os.Remove(file)
 		}
 	} else if s := h.speaker(); s != nil {
-		file, err = s.Render(ctx, tenantID, voice, text)
+		file, err = s.RenderNow(ctx, tenantID, voice, text, in.Speed)
 	} else {
 		err = errors.New("voices aren't available: see the server's startup log")
 	}

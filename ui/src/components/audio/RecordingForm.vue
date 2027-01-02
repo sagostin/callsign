@@ -1,14 +1,14 @@
 <template>
   <form class="rec-form" @submit.prevent="save">
-    <h3>{{ recording ? `Edit "${recording.name}"` : 'New recording' }}</h3>
+    <h3 :id="headingId">{{ title ? title : recording ? `Edit "${recording.name}"` : 'New recording' }}</h3>
     <div class="ways" role="group" aria-label="How to make it">
       <label v-for="w in ways" :key="w.id"><input v-model="way" type="radio" name="way" :value="w.id"> {{ w.label }}</label>
     </div>
 
-    <FormField label="Name" for="rec-name" required :error="errors.name">
-      <input id="rec-name" v-model="name" class="input-field" placeholder="Opening hours">
+    <FormField v-if="!send" :full="use" label="Name" for="rec-name" name="name" :required="way !== 'text'" :optional="way === 'text'" :error="errors.name">
+      <input id="rec-name" v-model="name" class="input-field" :placeholder="way === 'text' && words(speech.text) || 'Opening hours'">
     </FormField>
-    <FormField label="Note" for="rec-note" optional>
+    <FormField v-if="!send && !use" label="Note" for="rec-note" optional>
       <input id="rec-note" v-model="note" class="input-field" placeholder="Played in the evening menu">
     </FormField>
 
@@ -18,42 +18,25 @@
     <FormField v-else-if="way === 'mic'" label="Audio" full :error="errors.audio">
       <AudioRecorder @record-complete="(blob) => { spoken = blob }" />
     </FormField>
-    <template v-else-if="way === 'text'">
-      <FormField label="What it says" for="rec-text" full required :error="errors.text" :hint="textHint">
-        <textarea id="rec-text" v-model="text" rows="5" class="input-field" placeholder="Thank you for calling. We're open Monday to Friday, nine to five."></textarea>
-      </FormField>
-      <FormField label="Voice" for="rec-voice">
-        <select id="rec-voice" v-model="voice" class="input-field">
-          <optgroup v-for="p in providers" :key="p.id" :label="p.name">
-            <option v-for="v in voices.filter((x) => x.provider === p.id)" :key="v.voice_id" :value="`${p.id}|${v.voice_id}`">{{ v.name }}</option>
-          </optgroup>
-          <option v-if="!known" :value="voice">A voice that isn't available any more</option>
-        </select>
-      </FormField>
-      <FormField v-if="!builtIn" label="Speed" for="rec-speed">
-        <select id="rec-speed" v-model.number="speed" class="input-field">
-          <option :value="0.8">Slower</option>
-          <option :value="1">Normal</option>
-          <option :value="1.2">Faster</option>
-          <option v-if="![0.8, 1, 1.2].includes(speed)" :value="speed">{{ speed }}×</option>
-        </select>
-      </FormField>
-    </template>
+    <SpokenText v-else-if="way === 'text'" ref="reader" v-model="speech" class="wide" :api="api" :placeholder="placeholder" :error="errors.text" />
     <p v-if="recording && way !== 'keep'" class="text-muted text-sm wide">Everything that plays this recording plays the new audio.</p>
 
+    <p v-if="problem" class="problem wide" role="alert">{{ problem }}</p>
     <div class="buttons wide">
-      <button type="submit" class="btn-primary" :disabled="saving">{{ saving ? 'Saving…' : 'Save' }}</button>
+      <button type="submit" class="btn-primary" :disabled="saving">{{ saving ? (way === 'text' ? 'Making it…' : 'Saving…') : use ? 'Save and use' : 'Save' }}</button>
       <button type="button" class="btn-secondary" @click="cancel">Cancel</button>
     </div>
   </form>
 </template>
 
 <script setup>
-// A recording: uploaded, spoken into the microphone or made from text.
+// A recording: uploaded, spoken into the microphone or made from text. In a
+// dialog (use) it's finished before it's saved, as it is played right away.
 import { computed, inject, onMounted, ref } from 'vue'
 import FormField from '@/components/forms/FormField.vue'
 import AudioRecorder from '@/components/common/AudioRecorder.vue'
 import AudioDrop from './AudioDrop.vue'
+import SpokenText from './SpokenText.vue'
 import { useFormErrors, useUnsavedChanges } from '@/composables/useForm'
 import { tooBig } from '@/composables/useAudioPlayer'
 import { askLeave } from '@/composables/useAsk'
@@ -61,6 +44,13 @@ import { askLeave } from '@/composables/useAsk'
 const props = defineProps({
   api: { type: Object, required: true },
   recording: { type: Object, default: null },
+  start: { type: String, default: 'file' }, // how a new one is made at first
+  use: { type: Boolean, default: false },
+  title: { type: String, default: '' },
+  headingId: { type: String, default: undefined },
+  placeholder: { type: String, default: undefined },
+  // Saves it somewhere else, without a name: gets {file} or {spoken}
+  send: { type: Function, default: null },
 })
 const emit = defineEmits(['saved', 'close'])
 const toast = inject('toast', null)
@@ -68,40 +58,32 @@ const toast = inject('toast', null)
 const old = props.recording
 const ways = [
   ...(old && !old.text ? [{ id: 'keep', label: 'Keep its audio' }] : []),
-  { id: 'file', label: 'Upload a file' },
-  { id: 'mic', label: 'Record it now' },
   { id: 'text', label: old?.text ? 'Text read by a voice' : 'Have a voice read text' },
+  { id: 'mic', label: 'Record it now' },
+  { id: 'file', label: 'Upload a file' },
 ]
-const way = ref(old ? (old.text ? 'text' : 'keep') : 'file')
+const way = ref(old ? (old.text ? 'text' : 'keep') : props.start)
 const name = ref(old?.name || '')
 const note = ref(old?.description || '')
 const file = ref(null)
 const spoken = ref(null)
-const text = ref(old?.text || '')
-const voice = ref(old?.text ? `${old.profile_id ? `profile:${old.profile_id}` : 'flite'}|${old.voice_id && old.voice_id !== 'default' ? old.voice_id : 'slt'}` : 'flite|slt')
-const speed = ref(old?.speed || 1)
+const reader = ref(null)
+const problem = ref('')
+const speech = ref({
+  text: old?.text || '',
+  voice: old?.text ? `${old.profile_id ? `profile:${old.profile_id}` : 'flite'}|${old.voice_id && old.voice_id !== 'default' ? old.voice_id : old.profile_id ? '' : 'slt'}` : '',
+  speed: old?.speed || 1,
+})
 const saving = ref(false)
 
-const voices = ref([{ provider: 'flite', voice_id: 'slt', name: 'Woman, American' }])
-const providers = ref([{ id: 'flite', name: 'Built-in voices' }])
-const known = computed(() => voices.value.some((v) => `${v.provider}|${v.voice_id}` === voice.value))
-onMounted(async () => {
-  try {
-    const res = await props.api.voices()
-    voices.value = res.data || []
-    providers.value = res._meta?.providers || providers.value
-  } catch { /* the built-in one is there */ }
-})
+// Its first words, for one that isn't named
+const words = (text) => text.trim().split(/\s+/).slice(0, 6).join(' ').replace(/[.,;:!?]+$/, '').slice(0, 60)
 
-const builtIn = computed(() => voice.value.startsWith('flite|'))
-const limit = computed(() => (builtIn.value ? 1200 : 5000))
-const textHint = computed(() => `${text.value.length} of ${limit.value} characters.${builtIn.value ? ' The built-in voice takes as long to make it as it takes to hear.' : ''}`)
-
-const { dirty, markClean } = useUnsavedChanges(() => [way.value, name.value, note.value, text.value, voice.value, speed.value, !!file.value, !!spoken.value])
+const { dirty, markClean } = useUnsavedChanges(() => [way.value, name.value, note.value, speech.value.text, speech.value.speed, !!file.value, !!spoken.value])
 const { errors, validate } = useFormErrors(() => ({
-  name: name.value.trim() ? '' : 'Give the recording a name',
+  name: props.send || name.value.trim() || way.value === 'text' ? '' : 'Give the recording a name',
   audio: way.value === 'file' && !file.value ? 'Choose an audio file' : way.value === 'mic' && !spoken.value ? 'Record something first' : '',
-  text: way.value !== 'text' ? '' : !text.value.trim() ? 'Enter what it says' : text.value.length > limit.value ? `This voice reads up to ${limit.value} characters` : '',
+  text: way.value !== 'text' ? '' : reader.value?.problem || '',
 }))
 
 const pick = ([f]) => {
@@ -116,32 +98,49 @@ const cancel = async () => {
   emit('close')
 }
 
+// A recording being made from text, once it's done.
+const made = async (id) => {
+  for (let i = 0; i < 180; i++) {
+    const r = ((await props.api.list()).data || []).find((x) => x.id === id)
+    if (!r) throw new Error('The recording was deleted')
+    if (r.status === 'failed') throw new Error(r.error || "The voice couldn't read it")
+    if (!r.status) return
+    await new Promise((done) => setTimeout(done, 1000))
+  }
+  throw new Error("It's taking too long. It will be on the Audio page when it's done")
+}
+
+let kept = old?.id || 0 // one whose text couldn't be read is tried again
 const save = async () => {
   if (saving.value || !validate()) return
   saving.value = true
-  const words = { name: name.value.trim(), description: note.value.trim() }
+  problem.value = ''
+  const info = { name: name.value.trim() || words(speech.value.text), description: note.value.trim() }
   const audio = way.value === 'file' ? file.value : way.value === 'mic' ? new File([spoken.value], 'recording.webm') : null
   try {
-    if (way.value === 'text') {
-      const [provider, voice_id] = voice.value.split('|')
-      const body = { ...words, text: text.value.trim() }
-      if (known.value || !old) Object.assign(body, { provider, voice_id, speed: speed.value })
-      await (old ? props.api.update(old.id, body) : props.api.speak(body))
-    } else if (old) {
-      if (audio) await props.api.replaceFile(old.id, audio)
-      await props.api.update(old.id, words)
+    if (props.send) {
+      await props.send(way.value === 'text' ? { spoken: reader.value.body() } : { file: audio })
+    } else if (way.value === 'text') {
+      const body = { ...info, ...reader.value.body() }
+      const res = await (kept ? props.api.update(kept, body) : props.api.speak(body))
+      kept = kept || res.data?.id
+      if (props.use) await made(kept)
+    } else if (kept) {
+      if (audio) await props.api.replaceFile(kept, audio)
+      await props.api.update(kept, info)
     } else {
-      await props.api.upload(audio, words)
+      kept = (await props.api.upload(audio, info)).data?.id
     }
     markClean()
-    toast?.success(way.value === 'text' ? 'Saved. The voice is reading it now' : 'Recording saved')
-    emit('saved')
+    if (!props.send) toast?.success(way.value === 'text' && !props.use ? 'Saved. The voice is reading it now' : 'Recording saved')
+    emit('saved', kept)
   } catch (e) {
-    toast?.error(e.message, "The recording couldn't be saved")
+    problem.value = `${props.send ? "The greeting couldn't be saved" : "The recording couldn't be saved"}: ${e.message || 'try again in a moment'}`
   } finally {
     saving.value = false
   }
 }
+defineExpose({ cancel })
 </script>
 
 <style scoped>
@@ -152,5 +151,6 @@ const save = async () => {
 .rec-form :deep(.ff--full), .wide { grid-column: 1 / -1; }
 .wide { margin: 0; }
 .input-field { width: 100%; padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font: inherit; font-size: var(--text-sm); background: white; box-sizing: border-box; }
+.problem { font-size: var(--text-sm); color: var(--status-bad); overflow-wrap: anywhere; }
 .buttons { display: flex; gap: 10px; }
 </style>

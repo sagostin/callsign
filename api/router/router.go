@@ -414,6 +414,7 @@ func (r *Router) Init() {
 	// Setup checklist for the tenant admin's overview
 	tenant.Get("/setup-checklist", r.Handler.GetSetupChecklist)
 	tenant.Get("/settings/values", r.Handler.GetTenantSettingValues)
+	tenant.Get("/ai-usage", r.Handler.GetTenantAIUsage)
 	// The tenant's own AI providers (bring your own key).
 	// Voices don't need the transcription module; transcribing does.
 	ownSpeech := tenant.Group("/speech-profiles")
@@ -1213,6 +1214,7 @@ func (r *Router) Init() {
 	msgProviders.Get("/:id/requests", r.Handler.MessagingProviderRequests)
 
 	// Speech providers (transcription), system-level
+	system.Get("/ai-usage", r.Handler.GetAIUsage)
 	speechProfiles := system.Group("/speech-profiles")
 	speechProfiles.Get("/", r.Handler.ListSpeechProfiles)
 	speechProfiles.Post("/", r.Handler.CreateSpeechProfile)
@@ -1327,6 +1329,7 @@ func (r *Router) Init() {
 	// User AI Greeting (voicemail)
 	user.Get("/greetings", r.Handler.ListUserGreetings)
 	user.Post("/greetings", r.Handler.CreateUserGreeting)
+	user.Post("/greetings/listen", r.Handler.ListenToGreeting)
 	user.Put("/greetings/:id", r.Handler.UpdateUserGreeting)
 	user.Delete("/greetings/:id", r.Handler.DeleteUserGreeting)
 	user.Post("/greetings/:id/activate", r.Handler.ActivateUserGreeting)
