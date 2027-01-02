@@ -4,6 +4,7 @@ export const PAGES = [
   { area: 'Tenant', group: 'Overview', name: 'Dashboard', path: '/t/:t/admin', look: true },
   { area: 'Tenant', group: 'Overview', name: 'Operator Panel', path: '/t/:t/admin/operator-panel', look: true },
   { area: 'Tenant', group: 'Overview', name: 'Call History', path: '/t/:t/admin/cdr', look: true },
+  { area: 'Tenant', group: 'Overview', name: 'Call Results', path: '/t/:t/admin/call-results' },
   { area: 'Tenant', group: 'Overview', name: 'Reports', path: '/t/:t/admin/reports', look: true },
   { area: 'Tenant', group: 'Extensions', name: 'Extensions', path: '/t/:t/admin/extensions' },
   { area: 'Tenant', group: 'Extensions', name: 'Extension Profiles', path: '/t/:t/admin/extension-profiles' },

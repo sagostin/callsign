@@ -304,8 +304,10 @@ A tenant's own. The same paths under `/api/system` (system admin) are for what e
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/cdr` | List call detail records. Filters: `number` (one of the tenant's numbers, called or calling), `extension`, `direction`, `status`, `search`, `start_date`, `end_date`; `sort` and `order`; `page` and `limit`. `total` and `statuses` count every match |
+| GET | `/api/cdr` | List call detail records. Filters: `number` (one of the tenant's numbers, called or calling), `extension`, `direction`, `status`, `result`, `search` (notes too), `start_date`, `end_date`; `sort` and `order`; `page` and `limit`. `total` and `statuses` count every match |
 | GET | `/api/cdr/:id` | Get CDR detail |
+| PUT | `/api/cdr/:id/note` | Write a call's `note` (up to 2000 characters) and `result` (a name on the list, or empty). `version` is the one you read, 0 for a call without a note; 409 with what's there now when someone changed it since |
+| GET, PUT | `/api/cdr/results` | The results to pick from. PUT takes the whole list, `results: [{id, name}]`, in order; one sent with its `id` is renamed, on past calls too |
 | GET | `/api/cdr/:id/journey` | The call's steps: where it went and what happened there |
 | GET | `/api/cdr/export` | Export CDR as file, with the list's filters |
 | GET | `/api/audit-logs` | List audit logs. Filters: `q` (every word, in the user, action, resource or address), `category` (`security`, `user`, `telephony`, `configuration`), `severity`, `since` (RFC 3339), `action`, `user_id`; `page` and `limit`. `total` counts every match, and each entry says its `category` |
@@ -316,8 +318,9 @@ A tenant's own. The same paths under `/api/system` (system admin) are for what e
 | GET | `/api/reports/extension-usage` | Each extension: `made_outside`, `made_inside`, `answered`, `missed`, `talk_sec` |
 | GET | `/api/reports/kpi` | Totals: calls, answered, missed, answer rate, average length |
 | GET | `/api/reports/number-usage` | Calls in to each number: `calls`, `answered` (menus and voicemail too), `spoke` (put through to someone), `talk_sec`, `last_call`; `own` is false for a number the tenant no longer has |
+| GET | `/api/reports/call-results` | Calls and `talk_sec` by `result`; an empty one is the calls without |
 | GET | `/api/reports/call-quality` | Call quality: totals, groups and the worst calls |
-| GET | `/api/reports/export` | CSV: `type` is `call-volume`, `extensions`, `numbers`, `queues` or `call-quality` |
+| GET | `/api/reports/export` | CSV: `type` is `call-volume`, `extensions`, `numbers`, `queues`, `call-quality` or `call-results` |
 
 ### Messaging, Chat, Contacts, Fax
 
@@ -582,7 +585,10 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/extension/portal/devices` | Extension's devices |
-| GET | `/api/extension/portal/call-history` | Calls the extension made, answered or missed, latest first (`limit`, 100 by default, up to 500). `answered_by` is the extension that picked up |
+| GET | `/api/extension/portal/call-history` | Calls the extension made, answered or missed, latest first (`limit`, 100 by default, up to 500). `answered_by` is the extension that picked up, `note` what was written about it |
+| GET | `/api/extension/portal/call-results` | The results to pick from |
+| GET | `/api/extension/portal/call-note` | The note of the softphone's own call (`sip_call_id`), with its `call_id` and a `pass` to write it after leaving the call |
+| PUT | `/api/extension/portal/call-note/:uuid` | Write the note of one of your calls, as `/api/cdr/:id/note`. Needs the `pass` until the call has a record |
 | GET | `/api/extension/portal/voicemail` | Voicemail |
 | GET | `/api/extension/portal/unread` | How many texts and voice messages are unread |
 | GET | `/api/extension/portal/webrtc-config` | What the browser phone needs to connect: address, domain, STUN and TURN servers |

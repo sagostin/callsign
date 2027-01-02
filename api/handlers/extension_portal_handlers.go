@@ -102,22 +102,32 @@ func (h *Handler) GetExtensionCallHistory(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't load your calls"})
 	}
 
+	notes, err := models.CallNotesOf(h.DB, tenantID, cdrs)
+	if err != nil {
+		h.logError("USER_PORTAL", "GetExtensionCallHistory: notes: "+err.Error(), h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't load your calls"})
+	}
 	nameOf, err := models.ContactNames(h.DB, tenantID, ext)
 	if err != nil {
 		h.logError("USER_PORTAL", "GetExtensionCallHistory: contacts: "+err.Error(), h.reqFields(c, nil))
-		return c.JSON(fiber.Map{"data": cdrs})
+		nameOf = func(string) string { return "" }
 	}
 	rows := make([]namedCall, len(cdrs))
 	for i := range cdrs {
-		rows[i] = namedCall{cdrs[i], nameOf(cdrs[i].OutsideNumber())}
+		rows[i] = namedCall{CallRecord: cdrs[i], ContactName: nameOf(cdrs[i].OutsideNumber())}
+		if n, ok := notes[cdrs[i].UUID]; ok {
+			rows[i].Note = &n
+		}
 	}
 	return c.JSON(fiber.Map{"data": rows})
 }
 
-// namedCall is a call with who it was with, if they're a contact.
+// namedCall is a call with who it was with, if they're a contact, and what
+// was written about it.
 type namedCall struct {
 	models.CallRecord
-	ContactName string `json:"contact_name,omitempty"`
+	ContactName string           `json:"contact_name,omitempty"`
+	Note        *models.CallNote `json:"note,omitempty"`
 }
 
 // GetExtensionVoicemail returns the voicemail box and messages for the extension.

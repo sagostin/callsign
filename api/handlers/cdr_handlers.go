@@ -6,6 +6,7 @@ import (
 	"callsign/models"
 	"callsign/services/messaging"
 	"encoding/csv"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -56,7 +58,11 @@ func cdrFilters(query *gorm.DB, c *fiber.Ctx, loc *time.Location) *gorm.DB {
 	}
 	if q := strings.ToLower(strings.TrimSpace(c.Query("search"))); q != "" {
 		like := "%" + likeEscaper.Replace(q) + "%"
-		query = query.Where("(LOWER(caller_id_name) LIKE ? ESCAPE '!' OR caller_id_number LIKE ? ESCAPE '!' OR destination_number LIKE ? ESCAPE '!' OR extension LIKE ? ESCAPE '!')", like, like, like, like)
+		query = query.Where("(LOWER(caller_id_name) LIKE ? ESCAPE '!' OR caller_id_number LIKE ? ESCAPE '!' OR destination_number LIKE ? ESCAPE '!' OR extension LIKE ? ESCAPE '!' OR uuid IN (SELECT call_uuid FROM call_notes WHERE call_notes.tenant_id = call_records.tenant_id AND LOWER(call_notes.note) LIKE ? ESCAPE '!'))",
+			like, like, like, like, like)
+	}
+	if result := c.Query("result"); result != "" {
+		query = query.Where("uuid IN (SELECT call_uuid FROM call_notes WHERE call_notes.tenant_id = call_records.tenant_id AND call_notes.result = ?)", result)
 	}
 	return query
 }
@@ -85,6 +91,8 @@ type cdrRow struct {
 	RecordingID uint `json:"recording_id,omitempty" gorm:"-"`
 	// ContactName is the shared contact outside the company it was with.
 	ContactName string `json:"contact_name,omitempty" gorm:"-"`
+	// Note is what people wrote about it.
+	Note *models.CallNote `json:"note,omitempty" gorm:"-"`
 }
 
 func (h *Handler) ListCDR(c *fiber.Ctx) error {
@@ -132,6 +140,19 @@ func (h *Handler) ListCDR(c *fiber.Ctx) error {
 		return failed(err)
 	}
 	h.addRecordings(tenantID, rows)
+	calls := make([]models.CallRecord, len(rows))
+	for i := range rows {
+		calls[i] = rows[i].CallRecord
+	}
+	notes, err := models.CallNotesOf(h.DB, tenantID, calls)
+	if err != nil {
+		return failed(err)
+	}
+	for i := range rows {
+		if n, ok := notes[rows[i].UUID]; ok {
+			rows[i].Note = &n
+		}
+	}
 	if nameOf, err := models.ContactNames(h.DB, tenantID, nil); err != nil {
 		h.logError("CDR", "ListCDR: contacts: "+err.Error(), h.reqFields(c, nil))
 	} else {
@@ -242,13 +263,23 @@ func (h *Handler) ExportCDR(c *fiber.Ctx) error {
 	var records []models.CallRecord
 	query.Order("start_time DESC").Limit(10000).Find(&records)
 
+	notes := map[uuid.UUID]models.CallNote{}
+	for part := range slices.Chunk(records, 1000) {
+		some, err := models.CallNotesOf(h.DB, tenantID, part)
+		if err != nil {
+			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to read the calls' notes"})
+		}
+		maps.Copy(notes, some)
+	}
+
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
-	_ = w.Write([]string{"Date", "Direction", "Caller ID", "Destination", "Duration (s)", "Billable (s)", "Hangup Cause", "Recording"})
+	_ = w.Write([]string{"Date", "Direction", "Caller ID", "Destination", "Duration (s)", "Billable (s)", "Hangup Cause", "Recording", "Result", "Note"})
 	for _, r := range records {
 		_ = w.Write([]string{
 			r.StartTime.In(loc).Format("2006-01-02 15:04:05"), string(r.Direction), csvNumber(r.CallerIDNumber), csvNumber(r.DestinationNumber),
 			strconv.Itoa(r.Duration), strconv.Itoa(r.BillableSec), r.HangupCause, csvCell(r.RecordingPath),
+			csvCell(notes[r.UUID].Result), csvCell(notes[r.UUID].Note),
 		})
 	}
 	w.Flush()

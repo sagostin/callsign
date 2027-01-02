@@ -9,19 +9,27 @@ import (
 
 	"callsign/models"
 	"callsign/services/events"
+
+	"github.com/google/uuid"
 )
 
 // An outside call through a route: the record gets the route, its class,
 // the account code and hold time, and cdr.created goes to subscribers.
 func TestCDRBillingFieldsAndEvent(t *testing.T) {
 	h := newCDRTestHandler(t)
-	h.DB.AutoMigrate(&models.EventSubscription{}, &models.EventOutbox{})
+	h.DB.AutoMigrate(&models.EventSubscription{}, &models.EventOutbox{}, &models.CallNote{})
 	acme := models.Tenant{Name: "Acme", Domain: "acme.example.com"}
 	h.DB.Create(&acme)
 	all := models.EventSubscription{TenantID: acme.ID, ConnectorID: 1, Events: []string{"cdr.*"}, Enabled: true}
 	outside := models.EventSubscription{TenantID: acme.ID, ConnectorID: 1, Events: []string{"cdr.created"}, ExternalCallsOnly: true, Enabled: true}
 	h.DB.Create(&all)
 	h.DB.Create(&outside)
+
+	// Written while the call was going on.
+	if err := h.DB.Create(&models.CallNote{TenantID: acme.ID, CallUUID: uuid.MustParse("3b1f6a3e-5d0c-4b8e-9d1a-2f2e6c7d8e91"),
+		Result: "Sold", Note: "Two chairs", By: "Ann (1001)", Version: 1}).Error; err != nil {
+		t.Fatal(err)
+	}
 
 	out := strings.NewReplacer(
 		"<destination_number>1002</destination_number>", "<destination_number>%2B12125550199</destination_number>"+
@@ -52,7 +60,8 @@ func TestCDRBillingFieldsAndEvent(t *testing.T) {
 	d := env.Data
 	if d.CallID != r.UUID.String() || d.Direction != "outbound" || d.CallClass != "premium" || d.Billsec != 60 ||
 		d.HoldSeconds != 12 || d.AccountCode != "2104" || d.Outcome != models.CallAnswered || d.To != "+12125550199" ||
-		d.Gateway != "carrier-a" || d.OutboundRoute != "US long distance" || d.AnsweredAt == nil {
+		d.Gateway != "carrier-a" || d.OutboundRoute != "US long distance" || d.AnsweredAt == nil ||
+		d.Result != "Sold" || d.Note != "Two chairs" || d.NoteBy != "Ann (1001)" {
 		t.Fatalf("event %+v", d)
 	}
 

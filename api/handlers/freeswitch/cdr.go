@@ -5,6 +5,7 @@ import (
 	"callsign/services/broadcast"
 	"callsign/services/callrequest"
 	"callsign/services/esl"
+	"callsign/services/events"
 	"callsign/services/queuecallback"
 	"callsign/services/transcription"
 	"cmp"
@@ -224,7 +225,7 @@ func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
 		models.CountCallBlock(h.DB, record.TenantID, ref, record.StartTime)
 	}
 	h.recordCallJourney(record, xmlCDR)
-	publishCDR(h.DB, record)
+	PublishCDR(h.DB, record, events.CDRCreated)
 	// By the number, not the class: a call no route could carry is
 	// recorded as internal, and people need to know of it all the more.
 	if h.OnEmergency != nil && record.TenantID != 0 && record.Direction != models.CallDirectionInbound &&

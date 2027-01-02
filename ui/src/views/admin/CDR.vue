@@ -35,7 +35,7 @@
   <div class="filter-bar">
     <div class="search-box">
       <SearchIcon class="search-icon" />
-      <input aria-label="Search by name, number, extension" type="text" v-model="searchQuery" placeholder="Search by name, number, extension..." class="search-input">
+      <input aria-label="Search calls" type="text" v-model="searchQuery" placeholder="Search calls and notes" class="search-input">
     </div>
     
     <div class="filter-group">
@@ -66,6 +66,11 @@
       <option value="inbound">Inbound</option>
       <option value="outbound">Outbound</option>
       <option value="local">Local</option>
+    </select>
+
+    <select v-if="choices.length" aria-label="Result" v-model="filters.result" class="filter-select">
+      <option value="">All Results</option>
+      <option v-for="name in choices" :key="name" :value="name">{{ name }}</option>
     </select>
 
     <button class="btn-secondary small" @click="resetFilters">Clear</button>
@@ -130,6 +135,7 @@
             <span class="status-badge" :class="record.status.toLowerCase().replace(' ', '-')">
               {{ record.status }}
             </span>
+            <span v-if="record.note?.result" class="called">{{ record.note.result }}</span>
           </td>
         </tr>
         <tr v-if="expandedId === record.id" class="journey-row">
@@ -145,6 +151,11 @@
                 <CallJourney :record-id="record.id" />
               </section>
               <aside class="journey-facts">
+                <CallNoteForm v-if="manage" class="note-form" :draft="draft" :results="results" @saved="record.note = $event" />
+                <template v-else-if="record.note">
+                  <h4>Note by {{ record.note.by }}</h4>
+                  <p class="note-text"><strong v-if="record.note.result">{{ record.note.result }}</strong> {{ record.note.note }}</p>
+                </template>
                 <h4>Summary</h4>
                 <dl>
                   <dt>Started</dt><dd>{{ record.dateTime }}</dd>
@@ -182,13 +193,16 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, inject, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount, inject, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Phone as PhoneIcon, PhoneIncoming as PhoneIncomingIcon, PhoneOutgoing as PhoneOutgoingIcon, Search as SearchIcon, Download as DownloadIcon, Play as PlayIcon, ChevronRight as ChevronRightIcon, ChevronDown as ChevronDownIcon } from 'lucide-vue-next'
 import { cdrAPI, extensionsAPI } from '@/services/api'
 import CallJourney from '@/components/common/CallJourney.vue'
 import { mediaObjectUrl, revokeMediaUrl } from '@/services/media'
 import { formatPhoneNumber } from '@/utils/formatters'
+import CallNoteForm from '@/components/calls/CallNoteForm.vue'
+import { noteDraft, resultChoices } from '@/utils/callNote'
+import { can } from '@/services/access'
 
 const toast = inject('toast')
 const isLoading = ref(false)
@@ -211,15 +225,28 @@ const filters = ref({
   endDate: String(route.query.end || ''),
   extension: String(route.query.extension || ''),
   status: '',
-  direction: ''
+  direction: '',
+  result: String(route.query.result || '')
 })
+
+// Results to filter by and give, and the open call's note.
+const manage = can('history', 'manage')
+const results = ref([])
+const choices = computed(() => resultChoices(results.value, filters.value.result))
+const draft = ref(null)
 
 const extensions = ref([])
 const records = ref([])
 
 onMounted(async () => {
-  await Promise.all([fetchCDR(), loadExtensions()])
+  await Promise.all([fetchCDR(), loadExtensions(), loadResults()])
 })
+
+const loadResults = async () => {
+  try {
+    results.value = (await cdrAPI.results()).data
+  } catch { /* notes still work */ }
+}
 
 const loadExtensions = async () => {
   try {
@@ -236,6 +263,7 @@ const loadExtensions = async () => {
 const queryParams = () => ({
   number: filters.value.number || undefined,
   status: filters.value.status || undefined,
+  result: filters.value.result || undefined,
   search: searchQuery.value.trim() || undefined,
   extension: filters.value.extension || undefined,
   start_date: filters.value.startDate || undefined,
@@ -279,7 +307,8 @@ async function fetchCDR() {
       accountCode: r.account_code || '',
       hold: r.hold_seconds || 0,
       uuid: r.uuid || '',
-      status: r.status || ''
+      status: r.status || '',
+      note: r.note || null
     }))
   } catch (error) {
     if (mine !== asked) return
@@ -329,12 +358,18 @@ const getMOSClass = (mos) => {
 }
 
 const resetFilters = () => {
-  filters.value = { number: '', startDate: '', endDate: '', extension: '', status: '', direction: '' }
+  filters.value = { number: '', startDate: '', endDate: '', extension: '', status: '', direction: '', result: '' }
   searchQuery.value = ''
 }
 
+const open = (record) => {
+  if (expandedId.value === record.id) return
+  draft.value = reactive(noteDraft(record.note, (n) => cdrAPI.setNote(record.id, n).then((r) => r.data)))
+  expandedId.value = record.id
+}
 const toggle = (record) => {
-  expandedId.value = expandedId.value === record.id ? null : record.id
+  if (expandedId.value === record.id) expandedId.value = null
+  else open(record)
 }
 
 // A call class in plain words.
@@ -367,7 +402,7 @@ const stopPlayer = () => {
 }
 const playRecording = async (record) => {
   stopPlayer()
-  expandedId.value = record.id
+  open(record)
   player.value.id = record.recordingId
   const mine = player.value
   try {
@@ -462,10 +497,14 @@ const ariaSort = (by) => (sort.value.by === by ? (sort.value.order === 'asc' ? '
 .data-table tr.journey-row:hover { background: transparent; cursor: default; }
 .journey-row > td { background: #f8fafc; padding: 4px 16px 16px 40px; }
 /* As wide as the visible table, and kept in view when the table scrolls sideways. */
-.journey-panel { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 24px; position: sticky; left: 40px; width: calc(100cqw - 56px); }
+/* The panel is as wide as the table shows, not as the table is */
+.table-container { container-type: inline-size; }
+.journey-panel { text-align: left; display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 24px; position: sticky; left: 40px; width: calc(100cqw - 56px); }
 .journey-panel h4 { margin: 0 0 10px; font-size: 12px; font-weight: 500; color: var(--text-muted); }
 .journey-main { min-width: 0; }
 .journey-facts { border-left: 1px solid var(--border-color); padding-left: 20px; }
+.note-form, .note-text { margin: 0 0 16px; }
+.note-text { font-size: 13px; overflow-wrap: anywhere; white-space: pre-line; }
 .journey-facts dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: 12px; }
 .journey-facts dt { color: var(--text-muted); }
 .journey-facts dd { margin: 0; color: var(--text-primary); min-width: 0; }

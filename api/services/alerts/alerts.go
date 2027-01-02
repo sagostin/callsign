@@ -7,6 +7,7 @@ package alerts
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -222,8 +223,8 @@ func (w *Watcher) Tell() {
 	for _, a := range list {
 		byTenant[a.TenantID] = append(byTenant[a.TenantID], a)
 	}
-	for id, list := range byTenant {
-		w.tell(id, list, now)
+	for _, id := range slices.Sorted(maps.Keys(byTenant)) {
+		w.tell(id, byTenant[id], now)
 	}
 }
 

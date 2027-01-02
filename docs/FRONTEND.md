@@ -72,7 +72,7 @@ The menu is `TENANT_MENU` in `components/layout/menus.js`:
 
 | Group | Pages |
 |---|---|
-| Overview | Dashboard, Operator Panel, Call History, Reports |
+| Overview | Dashboard, Operator Panel, Call History, Call Results, Reports |
 | Extensions | Extensions, Extension Profiles, Classes of Service, Voicemail, Feature Codes, Speed Dials, Paging |
 | Devices | Devices, Signed In, Device Profiles, Device Templates, Provisioning |
 | Numbers | Numbers, Number Lists, Call Block |

@@ -562,6 +562,10 @@ export const cdrAPI = {
     get: (id) => api.get(`/cdr/${id}`),
     journey: (id) => api.get(`/cdr/${id}/journey`),
     export: (params) => api.get('/cdr/export', { params, responseType: 'blob' }),
+    // note: { result, note, version }, over the version that was read
+    setNote: (id, note) => api.put(`/cdr/${id}/note`, note),
+    results: () => api.get('/cdr/results'),
+    saveResults: (results) => api.put('/cdr/results', { results }),
 }
 
 // =====================
@@ -1308,6 +1312,10 @@ export const portalCallHandlingAPI = {
 export const extensionPortalAPI = {
     getDevices: () => api.get('/extension/portal/devices'),
     getCallHistory: (params) => api.get('/extension/portal/call-history', { params }),
+    getCallResults: () => api.get('/extension/portal/call-results'),
+    // The softphone's own call, and a pass to write its note once it's over
+    getCallNote: (sipCallId) => api.get('/extension/portal/call-note', { params: { sip_call_id: sipCallId } }),
+    saveCallNote: (uuid, note) => api.put(`/extension/portal/call-note/${uuid}`, note),
     getVoicemail: () => api.get('/extension/portal/voicemail'),
     // How many texts and voicemails are unread: { messages, voicemail }
     getUnread: () => api.get('/extension/portal/unread'),
@@ -1342,6 +1350,7 @@ export const extensionPortalAPI = {
 // =====================
 export const reportsAPI = {
     callVolume: (params) => api.get('/reports/call-volume', { params }),
+    callResults: (params) => api.get('/reports/call-results', { params }),
     agentPerformance: (params) => api.get('/reports/agent-performance', { params }),
     // callers of the queues: ?by=queue|day|hour, ?queue=<id>, ?within=<seconds>
     queues: (params) => api.get('/reports/queues', { params }),

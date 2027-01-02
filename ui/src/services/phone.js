@@ -6,6 +6,7 @@ import { startRing, stopRing, readyRinger } from './ringer'
 import { app, notify, closeNotifications, startWorker } from './appInstall'
 import { syncClosedCalls } from './push'
 import { followCaptions } from './captions'
+import { followCallNote } from './callNote'
 import { extensionPortalAPI } from './api'
 
 export const sip = getSipService()
@@ -267,6 +268,7 @@ export function startPhone(withRouter, toast) {
     // A recording ends with its call.
     watch(() => ([CallState.ESTABLISHED, CallState.HOLDING].includes(sip.state.callState) ? sip.currentCall.id : null), () => { phone.recording = false })
     followCaptions()
+    followCallNote()
   })
   if ('BroadcastChannel' in window) {
     channel = new BroadcastChannel('callsign-phone')

@@ -429,12 +429,12 @@ func (h *Handler) GetNumberUsageReport(c *fiber.Ctx) error {
 }
 
 // ExportReport is a report as CSV: ?type=call-volume (by day), extensions,
-// numbers, queues or call-quality.
+// numbers, queues, call-quality or call-results.
 func (h *Handler) ExportReport(c *fiber.Ctx) error {
 	kind := c.Query("type", "call-volume")
 	write := map[string]func(*fiber.Ctx) error{
 		"call-volume": h.writeVolumeCSV, "extensions": h.writeExtensionsCSV, "numbers": h.writeNumbersCSV,
-		"queues": h.writeQueueCSV, "call-quality": h.writeQualityCSV,
+		"queues": h.writeQueueCSV, "call-quality": h.writeQualityCSV, "call-results": h.writeResultsCSV,
 	}[kind]
 	if write == nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Unknown report type"})
