@@ -46,7 +46,7 @@ export const NODE_TYPES = {
   say_digits: {
     label: 'Say Value', icon: Hash, color: 'pink', group: 'audio',
     help: 'Reads a value aloud: digit by digit, as a number, or as money.',
-    defaults: () => ({ value: '${caller_input}', format: 'digits' }),
+    defaults: () => ({ value: '${caller_input}', format: 'digits', voice: '' }),
   },
 
   time_condition: {

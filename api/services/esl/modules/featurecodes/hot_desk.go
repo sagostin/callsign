@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	promptEnterPIN = "voicemail/vm-enter_pass.wav"
+	promptEnterPIN = "file_string://voicemail/vm-enter_pass.wav!digits/pound.wav" // it ends "followed by"
 	promptFailAuth = "voicemail/vm-fail_auth.wav"
 	hotDeskTries   = 3
 )

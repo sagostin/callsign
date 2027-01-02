@@ -122,6 +122,47 @@ func (s *Service) Say(tenantID uint, voice, text string) Prompt {
 	return p
 }
 
+// Digits is what plays digits one by one in a voice, "" when it can't: the
+// caller then hears the recorded numbers, not two voices in one number.
+func (s *Service) Digits(tenantID uint, voice, pack, digits string) string {
+	if s == nil || digits == "" {
+		return ""
+	}
+	id, name, ok := models.SplitVoice(voice)
+	if !ok {
+		return ""
+	}
+	words := make([]string, len(digits))
+	for i, d := range digits {
+		if d < '0' || d > '9' {
+			return ""
+		}
+		words[i] = models.SpokenDigit(pack, d)
+	}
+	if id == 0 {
+		return "tts://flite|" + name + "|" + strings.Join(words, " ")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), s.Wait)
+	defer cancel()
+	files, errs := make([]string, len(words)), make([]error, len(words))
+	var wg sync.WaitGroup
+	for i, w := range words {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			files[i], errs[i] = s.Render(ctx, tenantID, voice, w)
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		if !quiet(err) {
+			log.WithFields(log.Fields{"tenant_id": tenantID, "voice": voice}).Warn("The recorded numbers are heard instead of the chosen voice: ", err)
+		}
+		return ""
+	}
+	return "file_string://" + strings.Join(files, "!")
+}
+
 var errResting = errors.New("the voice provider failed a moment ago")
 
 // quiet reports an error that was logged when it began.

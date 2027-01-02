@@ -412,7 +412,7 @@ The editor's list is `ivrNodes.js`; the engine and `models/ivr_flow.go` have to 
 | Start | `ivr_start` | Where the call comes in |
 | Input | `gather` | A menu: plays a prompt and waits for keys. An output for each option, and for no input and wrong input |
 | Input | `speech` | Speech recognition. Not offered for new menus, as FreeSWITCH needs a module for it; saved flows keep it |
-| Audio | `play_audio`, `play_tts`, `say_digits` | Play a recording or phrase, read text, say a value |
+| Audio | `play_audio`, `play_tts`, `say_digits` | Play a recording or phrase, read text, say a value (digits in the recorded numbers, or a voice whose ten digits are made once) |
 | Logic | `time_condition`, `condition` | Branch by schedule, or by a variable |
 | Logic | `set_variable`, `web_request`, `send_sms` | Set a variable, ask another system, send a text |
 | Destinations | `transfer` | Go to any kind of destination |

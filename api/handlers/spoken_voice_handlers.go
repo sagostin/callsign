@@ -142,7 +142,7 @@ func sendSound(c *fiber.Ctx, file string, err error) error {
 // prepareMenu makes a menu's spoken audio ahead of its calls.
 func (h *Handler) prepareMenu(m *models.IVRMenu) {
 	f := models.EffectiveIVRFlow(m)
-	h.speaker().Prepare(m.TenantID, models.IVRSpokenTexts(&f))
+	h.speaker().Prepare(m.TenantID, models.IVRSpokenTexts(&f, models.ExtensionLanguage(h.DB, m.TenantID, "")))
 }
 
 // prepareTenant makes the audio of all a tenant's menus and phrases, after its voice
@@ -154,9 +154,10 @@ func (h *Handler) prepareTenant(tenantID uint) {
 	var menus []models.IVRMenu
 	h.DB.Where("tenant_id = ? AND enabled = ?", tenantID, true).Preload("Options").Find(&menus)
 	var texts []models.SpokenText
+	pack := models.ExtensionLanguage(h.DB, tenantID, "")
 	for i := range menus {
 		f := models.EffectiveIVRFlow(&menus[i])
-		texts = append(texts, models.IVRSpokenTexts(&f)...)
+		texts = append(texts, models.IVRSpokenTexts(&f, pack)...)
 	}
 	var phrases []models.AudioPhrase
 	h.DB.Where("tenant_id = ?", tenantID).Find(&phrases)

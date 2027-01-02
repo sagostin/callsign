@@ -104,7 +104,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	}
 	if room.Locked {
 		logger.Info("Conference: room is locked")
-		conn.Execute("playback", "conference/conf-is-locked.wav", true)
+		conn.Execute("playback", "conference/conf-locked.wav", true)
 		conn.Execute("hangup", "NORMAL_CLEARING", false)
 		return
 	}
@@ -179,7 +179,7 @@ func (s *Service) askPIN(conn *esl.Call, conf *models.Conference) (moderator, ok
 	for attempt := 0; attempt < 3; attempt++ {
 		// Execute returns when the caller has finished entering digits; the
 		// completion event carries them.
-		ev, err := conn.Execute("read", "0 12 conference/conf-pin.wav conference_pin 6000 #", true)
+		ev, err := conn.Execute("read", "0 12 conference/conf-enter_conf_pin.wav conference_pin 6000 #", true)
 		if err != nil || conn.HungUp() {
 			return false, false
 		}

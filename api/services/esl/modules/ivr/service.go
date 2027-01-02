@@ -543,7 +543,19 @@ func (s *Service) nodeSayDigits(ctx *flowContext, config map[string]interface{})
 	case "currency":
 		ctx.conn.Execute("say", fmt.Sprintf("en currency pronounced %s", value), true)
 	default:
-		ctx.conn.Execute("say", fmt.Sprintf("en number iterated %s", value), true)
+		digits := strings.Map(func(r rune) rune {
+			if r < '0' || r > '9' {
+				return -1
+			}
+			return r
+		}, value)
+		if voice := models.IVRDigitsVoice(config); voice != "" {
+			if f := ctx.manager.TTS.Digits(ctx.menu.TenantID, voice, ctx.conn.Language(), digits); f != "" {
+				ctx.conn.Execute("playback", f, true)
+				break
+			}
+		}
+		ctx.conn.Execute("say", "en number iterated "+digits, true)
 	}
 	return "next"
 }

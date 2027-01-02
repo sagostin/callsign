@@ -33,7 +33,7 @@ func handleVoicemail(ctx *ExecutionContext) {
 			vc.Mailbox = ctx.FeatureCode.MailboxFromCapture(ctx.DestNumber)
 		}
 		if vc.Mailbox == "" {
-			ctx.Conn.Execute("playback", "voicemail/vm-not_available.wav", true)
+			ctx.Conn.Execute("playback", "voicemail/vm-that_was_an_invalid_ext.wav", true)
 			return
 		}
 		vc.SkipGreeting = ctx.Params["greeting"] == "skip"

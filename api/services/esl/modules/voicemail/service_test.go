@@ -96,6 +96,10 @@ func TestLeaveAMessage(t *testing.T) {
 	if !esltest.Has(apps, "say en number iterated 1001") || !esltest.Has(apps, "vm-goodbye") {
 		t.Errorf("the caller heard %q", apps)
 	}
+	// The tone the instructions promise, right before recording.
+	if !strings.Contains(strings.Join(apps, "\n"), "vm-record_message.wav\nplayback tone_stream://") {
+		t.Errorf("no tone: %q", apps)
+	}
 	var box models.VoicemailBox
 	b.db.First(&box, b.box.ID)
 	if box.NewMessages != 1 {
@@ -187,6 +191,46 @@ func TestListenSaveDeleteAndForward(t *testing.T) {
 	// Calling back leaves the mailbox for the dialplan.
 	if apps = b.check(own, "2468", "2", "9"); !strings.HasPrefix(apps[len(apps)-1], "transfer 201 XML a.test") {
 		t.Errorf("call back: %q", apps[len(apps)-1])
+	}
+}
+
+// What callers hear makes whole sentences: several stock prompts are only
+// part of one.
+func TestPromptsAreFinished(t *testing.T) {
+	b := newBench(t)
+	b.message("+12505550123")
+	b.message("anonymous")
+	own := esl.VoicemailCall{Mailbox: "1001", AuthExtension: "1001"}
+
+	apps := b.check(esl.VoicemailCall{}, "1001", "2468", "*")
+	for _, want := range []string{promptEnterID, promptEnterPIN} {
+		if !strings.Contains(want, "digits/pound.wav") || !esltest.Has(apps, want) {
+			t.Errorf("%s: %q", want, apps)
+		}
+	}
+	// "+" would silence the number, and nobody is no caller.
+	apps = b.check(own, "2468", "1", "#", "#", "*")
+	from := 0
+	for i, a := range apps {
+		if a == "playback voicemail/vm-from.wav" {
+			if from++; apps[i+1] != "say en number iterated 12505550123" {
+				t.Errorf("message from: %q", apps[i+1])
+			}
+		}
+	}
+	if from != 1 {
+		t.Errorf("%d messages said who they're from", from)
+	}
+
+	// A mailbox that isn't there takes no copy, and the caller is told.
+	apps = b.check(own, "2468", "2", "8", "1999", "8", "1002", "*")
+	if !esltest.Has(apps, "vm-that_was_an_invalid_ext") || len(b.messages("1002")) != 1 {
+		t.Errorf("forwarding: %q", apps)
+	}
+	// Nobody there: the menu stops by itself.
+	apps = b.check(own, "2468", "", "", "", "", "")
+	if apps[len(apps)-1] != "hangup" || !esltest.Has(apps, "vm-goodbye") || esltest.Has(apps, "invalid_entry") {
+		t.Errorf("silent caller: %q", apps)
 	}
 }
 

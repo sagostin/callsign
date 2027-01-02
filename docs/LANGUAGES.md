@@ -46,6 +46,7 @@ Without both, numbers are read digit by digit in the chosen voice, and dates and
 
 - `models/language.go`: finds packs, resolves the setting, picks files.
 - The directory (for phones) and the dialplan (for other calls) set `sound_prefix` and `sound_prefix_enforced`. Without the second, FreeSWITCH says numbers from the English pack.
+- Some stock prompts are only part of a sentence ("please enter your password, followed by", "is not available"). Their words are in FreeSWITCH's `docs/phrase/phrase_en.xml`: check there before using one, and add what it's missing (`digits/pound.wav`).
 - `services/esl/language.go`: `Call.Execute` swaps stock prompts and `say en …` for the call's language, so modules keep naming prompts the usual way (`ivr/ivr-welcome.wav`) and never deal with languages.
 
 ## Limits

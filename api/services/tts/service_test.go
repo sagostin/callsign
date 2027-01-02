@@ -105,6 +105,28 @@ func TestSay(t *testing.T) {
 		t.Errorf("another tenant's: %+v", p)
 	}
 
+	// Each digit is made once, whatever the numbers; outside English the
+	// voice is given the figure.
+	n := asked.Load()
+	list := s.Digits(1, "profile:1|brand", "", "70071")
+	files := strings.Split(strings.TrimPrefix(list, "file_string://"), "!")
+	if len(files) != 5 || files[1] != files[2] || files[0] != files[3] || files[0] == files[1] || asked.Load()-n != 3 {
+		t.Errorf("digits: %q, asked %d", list, asked.Load()-n)
+	}
+	if s.Digits(1, "profile:1|brand", "en/us/callie", "10") == "" || asked.Load()-n != 3 {
+		t.Error("digits made before were asked for again")
+	}
+	if fr := s.Digits(1, "profile:1|brand", "fr/ca/june", "7"); fr == "" || fr == "file_string://"+files[0] {
+		t.Errorf("French: %q", fr)
+	}
+	if got := s.Digits(1, "flite|slt", "", "12"); got != "tts://flite|slt|One. Two." {
+		t.Errorf("built-in digits: %q", got)
+	}
+	// What the chosen voice can't say is left to the recorded numbers.
+	if s.Digits(1, "profile:2|brand", "", "1") != "" || s.Digits(1, "profile:1|brand", "", "1a") != "" || (*Service)(nil).Digits(1, "flite|slt", "", "1") != "" {
+		t.Error("digits it can't say")
+	}
+
 	// A slow provider: the built-in voice now, the chosen one next time.
 	slow.Store(true)
 	s.Wait = 30 * time.Millisecond
@@ -112,7 +134,7 @@ func TestSay(t *testing.T) {
 		t.Errorf("slow: %+v", p)
 	}
 	time.Sleep(time.Second)
-	n := asked.Load()
+	n = asked.Load()
 	if p := s.Say(1, "", "Slow"); p.Path == "" || asked.Load() != n {
 		t.Errorf("after: %+v, asked %d more", p, asked.Load()-n)
 	}
