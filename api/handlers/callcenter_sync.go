@@ -62,14 +62,7 @@ func (h *Handler) syncTenantQueue(tenant models.Tenant, queueID uint, oldName st
 		return out
 	}
 
-	// An agent left in no queue is removed from mod_callcenter too.
-	dropIdleAgent := func(agent string) {
-		var n int64
-		models.Here(h.DB, "tenant_id").Model(&models.QueueAgent{}).Where("agent_name = ?", agent).Count(&n)
-		if n == 0 {
-			api("callcenter_config agent del " + agent)
-		}
-	}
+	dropIdleAgent := func(agent string) { h.dropIdleAgent(agent, api) }
 
 	// Agents' delays follow all their queues, so leaving this one, or it
 	// being turned off, can change them too.
@@ -79,12 +72,7 @@ func (h *Handler) syncTenantQueue(tenant models.Tenant, queueID uint, oldName st
 	found := h.DB.Preload("Agents").Where("id = ? AND tenant_id = ?", queueID, tenantID).First(&q).Error == nil &&
 		models.Elsewhere(h.DB, tenantID) == "" // it moved to another server
 	if models.ValidQueueName(oldName) && (!found || oldName != q.Name) {
-		old, listed := models.SwitchQueueName(oldName, tenant.Domain), oldName+"@"+tenant.Domain
-		api("callcenter_config queue unload " + old)
-		for agent := range parseTierList(api("callcenter_config tier list"), listed) {
-			api(fmt.Sprintf("callcenter_config tier del %s %s", old, agent))
-			dropIdleAgent(agent)
-		}
+		h.dropQueueLive(oldName, tenant.Domain, api)
 	}
 	if !found {
 		return
@@ -133,6 +121,26 @@ func (h *Handler) syncTenantQueue(tenant models.Tenant, queueID uint, oldName st
 			api(fmt.Sprintf("callcenter_config tier del %s %s", full, agent))
 			dropIdleAgent(agent)
 		}
+	}
+}
+
+// dropQueueLive takes a queue that isn't called this any more, and its tiers,
+// off the switch.
+func (h *Handler) dropQueueLive(name, domain string, api func(string) string) {
+	old := models.SwitchQueueName(name, domain)
+	api("callcenter_config queue unload " + old)
+	for agent := range parseTierList(api("callcenter_config tier list"), name+"@"+domain) {
+		api(fmt.Sprintf("callcenter_config tier del %s %s", old, agent))
+		h.dropIdleAgent(agent, api)
+	}
+}
+
+// dropIdleAgent removes an agent left in no queue from mod_callcenter too.
+func (h *Handler) dropIdleAgent(agent string, api func(string) string) {
+	var n int64
+	models.Here(h.DB, "tenant_id").Model(&models.QueueAgent{}).Where("agent_name = ?", agent).Count(&n)
+	if n == 0 {
+		api("callcenter_config agent del " + agent)
 	}
 }
 

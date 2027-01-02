@@ -211,13 +211,13 @@ func (h *Handler) UpdateTenant(c *fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": msg, "field": field})
 	}
 	// Its server only changes by moving it there.
-	if err := h.DB.Omit("Server").Save(&tenant).Error; err != nil {
+	if err := h.saveTenant(&tenant, "Server"); err != nil {
 		h.logError("TENANT", "UpdateTenant: failed to save tenant", h.reqFields(c, map[string]interface{}{"error": err.Error(), "tenant_id": id}))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to update tenant"})
 	}
 
 	h.flushXMLCache() // it holds the line limit
-	if tenant.Domain != oldDomain || tenant.Enabled != oldEnabled {
+	if tenant.Enabled != oldEnabled {
 		h.refreshDomainAliases()
 	}
 	if oldEnabled && !tenant.Enabled {

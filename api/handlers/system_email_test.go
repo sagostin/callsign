@@ -191,7 +191,7 @@ func TestTenantSettingsRefusesBadNameAndZone(t *testing.T) {
 // Changing the domain here follows the setup wizard's rules, and only a
 // system admin may.
 func TestTenantSettingsDomain(t *testing.T) {
-	db := newTestDB(t, &models.TenantProfile{}, &models.Tenant{})
+	db := newTestDB(t, &models.TenantProfile{}, &models.Tenant{}, &models.Extension{}, &models.Dialplan{}, &models.ParkSlot{}, &models.QueueAgent{})
 	db.Create(&models.Tenant{ID: 1, Name: "T", Domain: "t.test"})
 	db.Create(&models.Tenant{ID: 2, Name: "U", Domain: "u.test"})
 	h := &Handler{DB: db}
