@@ -295,6 +295,8 @@ Status here is from a quick code search, so treat "?" as *verify*:
 | Session/user-based licensing | 🔲 | `TenantProfile` limits are the hook; must be enforced first |
 | Headset integration | ❌ | Softphone-side (WebHID) |
 
+Two more products, feature by feature, are in [PRODUCT_COMPARISON.md](PRODUCT_COMPARISON.md) (2027-01-01).
+
 Taken together, the spreadsheet adds four themes the FusionPBX matrix doesn't cover: **mobile/desktop clients**, **AI (transcription and summaries)**, **identity (SSO/2FA)** and **reseller/white-label tiering**. None of them blocks parity, but the reseller tier and enforced plan limits shape the capability design in section 2, so they are worth deciding now.
 
 ## 4. Configuration flow (admin)
