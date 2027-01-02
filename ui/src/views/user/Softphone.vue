@@ -38,7 +38,7 @@
 
     </div>
 
-    <AppPrompt />
+    <AppPrompt v-if="!onCall" />
 
     <div class="dialer-main">
       <!-- Dialer Panel -->
@@ -161,6 +161,9 @@
         </div>
       </div>
 
+      <div class="side">
+      <CallCaptions v-if="onCall && captionsShown" />
+
       <!-- Recent Calls -->
       <div class="recent-calls">
         <div class="recent-header">
@@ -205,6 +208,7 @@
             </button>
           </div>
         </div>
+      </div>
       </div>
     </div>
 
@@ -261,6 +265,8 @@ import { extensionPortalAPI, devicesAPI, liveAPI } from '../../services/api'
 import { SipState, CallState } from '../../services/sipService'
 import { sip, phone, useHere } from '@/services/phone'
 import AppPrompt from '@/components/portal/AppPrompt.vue'
+import CallCaptions from '@/components/portal/CallCaptions.vue'
+import { captionsShown } from '@/services/captions'
 import ColleagueStatus from '@/components/portal/ColleagueStatus.vue'
 import { watchColleagues } from '@/services/myStatus'
 import { useAuth } from '@/services/auth'
@@ -862,6 +868,8 @@ onMounted(async () => {
 }
 .info-icon { width: 14px; height: 14px; }
 
+.side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+
 /* Recent Calls */
 .recent-calls {
   flex: 1;
@@ -979,6 +987,7 @@ onMounted(async () => {
   .device-bar { flex-wrap: wrap; gap: 12px; }
   .dialer-main { flex-direction: column; gap: 16px; }
   .dialer-panel { width: 100%; padding: 16px; }
+  .side { display: contents; }
   .recent-calls { flex: none; padding: 16px; }
   .call-back-btn { width: 40px; height: 40px; opacity: 1; }
 }

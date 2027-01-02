@@ -86,6 +86,11 @@ func (h *Handler) writeSetting(c *fiber.Ctx, scope models.SettingScope, id uint)
 	if err := h.settingVoiceOK(c, scope, id, text); err != nil {
 		return false, settingError(c, err)
 	}
+	if scope == models.SettingScopeTenant && c.Params("key") == models.SetTRLiveMode && text != "" && text != models.TranscribeOff &&
+		models.TranscriptionSettingsFor(h.DB, id).LiveMaxStreams <= 0 {
+		return false, settingError(c, &models.SettingInvalidError{Msg: `Live transcription isn't in this tenant's plan yet. ` +
+			`A system administrator has to raise "Live transcription: calls at once", in the plan or the system settings, from 0 first`})
+	}
 	if err := models.SetSettingValue(h.DB, scope, id, models.ModuleKey(c.Params("module")), c.Params("key"), req); err != nil {
 		return false, settingError(c, err)
 	}

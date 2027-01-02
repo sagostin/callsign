@@ -36,7 +36,7 @@
           <span v-if="tenant && !voices && p.fallback_to_system" class="badge badge-neutral">Falls back to the system's</span>
           <span v-if="p.on_prem" class="badge badge-neutral">On our servers</span>
           <span v-if="p.speaks && p.transcribes" class="badge badge-neutral">{{ voices ? 'Also transcribes' : 'Also reads aloud' }}</span>
-          <span v-if="!voices && p.live_streaming" class="badge badge-neutral">Streams live calls</span>
+          <span v-if="!voices && p.live_streaming" class="badge badge-neutral">Streams live calls{{ p.live_format ? ` (${formatLabel(p.live_format)})` : '' }}</span>
           <span v-if="!p.enabled" class="badge badge-neutral">Off</span>
           <template v-else-if="!testHere(p)" />
           <span v-else-if="!p.last_tested_at" class="badge badge-neutral">Not tested</span>
@@ -53,6 +53,8 @@
           <span v-if="p.transcribes" class="text-sm text-muted">
             The sample says: “{{ results[p.id].expected }}”<template v-if="results[p.id].language"> · language {{ results[p.id].language }}</template>
           </span>
+          <span v-if="results[p.id].live?.ok"><strong>Streamed live in {{ seconds(results[p.id].live.ms) }}</strong> “{{ results[p.id].live.text }}”</span>
+          <span v-else-if="results[p.id].live" class="sp-problem">Live calls couldn't stream, so they're sent an utterance at a time: {{ sentence(results[p.id].live.error) }}</span>
         </template>
         <template v-else>
           <strong>The test failed after {{ seconds(results[p.id].ms) }}</strong>
@@ -163,11 +165,25 @@
                 <span class="form-check-title">Stream live calls</span>
                 <span class="form-check-desc">
                   Captions follow speech within about a second, using the provider's real-time interface
-                  ({{ streamingNote(form.format) }}). Off, each pause in speech is sent as an upload, a few seconds
-                  behind. Self-hosted Whisper servers only take uploads, so leave it off for them.
+                  ({{ streamingNote(form.live_format || form.format) }}). Off, each pause in speech is sent as an upload, a few
+                  seconds behind. Self-hosted Whisper servers only take uploads, so leave it off for them.
                 </span>
               </span>
             </label>
+            <div v-if="form.live_streaming" class="sp-cols">
+              <div class="ff">
+                <label class="ff-label" for="sp-live-format">Streaming format</label>
+                <select id="sp-live-format" v-model="form.live_format" class="input-field" aria-describedby="sp-live-format-hint">
+                  <option value="">Same as uploads</option>
+                  <option v-for="f in formats.filter((f) => f.key !== form.format)" :key="f.key" :value="f.key">{{ f.label }}</option>
+                </select>
+                <p id="sp-live-format-hint" class="ff-hint">Live calls go to <code>{{ streamAddress }}</code></p>
+              </div>
+              <div class="ff">
+                <label class="ff-label" for="sp-live-model">Streaming model <span class="ff-opt">optional</span></label>
+                <input id="sp-live-model" v-model.trim="form.live_model" class="input-field" spellcheck="false" :placeholder="liveModelDefault" />
+              </div>
+            </div>
             <label v-if="tenant" class="form-check">
               <input v-model="form.fallback_to_system" type="checkbox" />
               <span class="form-check-text">
@@ -341,18 +357,34 @@ const openForm = (p) => {
   form.value = p
     ? { id: p.id, name: p.name, format: p.format, base_url: p.base_url, api_key: '', clear_api_key: false, has_api_key: p.has_api_key,
         model: p.model, language: p.language, max_file_mb: p.max_file_mb, timeout_sec: p.timeout_sec, on_prem: p.on_prem, fallback_to_system: p.fallback_to_system,
-        transcribes: p.transcribes, speaks: p.speaks, voice: p.voice, speak_model: p.speak_model, azure: p.auth_header === 'api-key', live_streaming: p.live_streaming }
+        transcribes: p.transcribes, speaks: p.speaks, voice: p.voice, speak_model: p.speak_model, azure: p.auth_header === 'api-key', live_streaming: p.live_streaming,
+        live_format: p.live_format || '', live_model: p.live_model || '' }
     : { id: null, name: '', format: formats.value[0]?.key || 'openai', base_url: '', api_key: '', clear_api_key: false, has_api_key: false,
         model: '', language: '', max_file_mb: 25, timeout_sec: 120, on_prem: false, fallback_to_system: false,
-        transcribes: !voices.value, speaks: voices.value, voice: '', speak_model: '', azure: false, live_streaming: false }
+        transcribes: !voices.value, speaks: voices.value, voice: '', speak_model: '', azure: false, live_streaming: false, live_format: '', live_model: '' }
 }
+
+// Where live calls are streamed: the format's path at the same address, and
+// the model used unless one is given.
+const streamAddress = computed(() => {
+  const f = form.value
+  const format = f.live_format || f.format
+  const base = (f.base_url || formatOf(format)?.default_url || '').replace(/\/+$/, '').replace(/^http/, 'ws')
+  return base + ({ deepgram: '/listen', openai: '/realtime', elevenlabs: '/speech-to-text/realtime' }[format] || '')
+})
+const liveModelDefault = computed(() => {
+  const f = form.value
+  const format = f.live_format || f.format
+  return format === 'deepgram' ? (format === f.format && f.model) || defaultModel(format)
+    : { openai: 'gpt-live-transcribe', elevenlabs: 'scribe_v2_realtime' }[format]
+})
 
 // The model each format's real-time interface uses, for the form's note.
 const streamingNote = (format) => ({
-  deepgram: 'the profile\'s model',
+  deepgram: 'nova-3, unless another model is given',
   openai: 'gpt-live-transcribe, unless the model is a real-time one',
   elevenlabs: 'scribe_v2_realtime, unless the model is a real-time one',
-}[format] || 'the profile\'s model')
+}[format] || 'its default model')
 
 const save = async () => {
   const f = form.value
@@ -361,6 +393,7 @@ const save = async () => {
   const body = { name: f.name, format: f.format, base_url: f.base_url, api_key: f.api_key, clear_api_key: f.clear_api_key,
     model: f.model, language: f.language, max_file_mb: f.max_file_mb, timeout_sec: f.timeout_sec, on_prem: f.on_prem, fallback_to_system: f.fallback_to_system,
     transcribes: f.transcribes, speaks: f.speaks, voice: f.voice, speak_model: f.format === 'deepgram' ? '' : f.speak_model, live_streaming: f.transcribes && f.live_streaming,
+    live_format: f.live_format === f.format ? '' : f.live_format, live_model: f.live_model,
     auth_header: f.format === 'openai' && f.azure ? 'api-key' : '' }
   try {
     if (f.id) await api.value.updateSpeechProfile(f.id, body)

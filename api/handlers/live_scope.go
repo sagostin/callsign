@@ -86,6 +86,18 @@ func (h *Handler) callerExtensionID(c *fiber.Ctx, tenantID uint) uint {
 	return ext.ID
 }
 
+// ExtensionOf is the extension linked to a user account in its own tenant,
+// or 0.
+func (h *Handler) ExtensionOf(claims *middleware.Claims) uint {
+	var u models.User
+	if claims.TenantID == nil || h.DB.Select("extension").First(&u, claims.UserID).Error != nil || u.Extension == "" {
+		return 0
+	}
+	var ext models.Extension
+	h.DB.Select("id").Where("tenant_id = ? AND extension = ?", *claims.TenantID, u.Extension).Limit(1).Find(&ext)
+	return ext.ID
+}
+
 // checkChannel returns an error unless uuid is a well-formed channel UUID on
 // a call the scope may control. FreeSWITCH channel variables decide the
 // tenant: the channel's domain must be the tenant's, and for a plain user

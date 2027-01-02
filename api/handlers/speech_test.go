@@ -95,6 +95,31 @@ func TestSpeechProfiles(t *testing.T) {
 		t.Fatal("key not removed")
 	}
 
+	// Live calls in another format: checked, and part of the test.
+	if st, raw := doJSON(t, app, "PUT", "/sp/"+idText(a.ID), `{"live_format":"telepathy"}`); st != 400 {
+		t.Fatalf("unknown live format: %d %s", st, raw)
+	}
+	doJSON(t, app, "PUT", "/sp/"+idText(a.ID), `{"api_key":"sk-secret","live_streaming":true,"live_format":"deepgram","live_model":"nova-3"}`)
+	_, raw = doJSON(t, app, "POST", "/sp/"+idText(a.ID)+"/test", "")
+	var live struct {
+		OK   bool
+		Live struct {
+			OK    bool
+			Error string
+		}
+		Profile speechProfileView
+	}
+	json.Unmarshal(raw, &live)
+	if !live.OK || live.Live.OK || live.Live.Error == "" || live.Profile.LastTestOK || live.Profile.LiveFormat != "deepgram" {
+		t.Fatalf("a server that doesn't stream: %s", raw)
+	}
+	// Its own format is the same as none chosen.
+	_, raw = doJSON(t, app, "PUT", "/sp/"+idText(a.ID), `{"live_streaming":false,"live_format":"openai"}`)
+	json.Unmarshal(raw, &a)
+	if a.LiveFormat != "" {
+		t.Fatalf("live format %q", a.LiveFormat)
+	}
+
 	// Default moves, and passes on when the default is deleted.
 	doJSON(t, app, "POST", "/sp/"+idText(b.ID)+"/default", "")
 	var p models.SpeechProfile

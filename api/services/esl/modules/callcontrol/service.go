@@ -141,7 +141,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 			Number: ev.Get("Variable_outbound_caller_id_number")},
 		emergencyCID: models.CallerID{Name: ev.Get("Variable_emergency_caller_id_name"),
 			Number: ev.Get("Variable_emergency_caller_id_number")},
-		alertSet:       ev.Get("Variable_sip_h_Alert-Info") != "",
+		alertSet:       ev.Get("Variable_sip_h_alert-info") != "", // names come in lower case
 		defaultForward: ev.Get("Variable_"+defaultForwardVar) == "true",
 	}
 

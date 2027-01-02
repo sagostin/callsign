@@ -34,8 +34,8 @@ func (f *fixture) setting(t *testing.T, scope models.SettingScope, id uint, key 
 }
 
 func bridge(uuid, from, to string) func(string) string {
-	h := map[string]string{"Unique-ID": uuid, "variable_domain_name": "t.test",
-		"Caller-Caller-ID-Number": from, "Caller-Destination-Number": to}
+	h := map[string]string{"Unique-Id": uuid, "Variable_domain_name": "t.test",
+		"Caller-Caller-Id-Number": from, "Caller-Destination-Number": to}
 	return func(k string) string { return h[k] }
 }
 
@@ -66,7 +66,7 @@ func TestBridgedStartsOnlyInAutomaticMode(t *testing.T) {
 	}
 	// Another tenant's domain, or none, starts nothing.
 	other := func(k string) string {
-		return map[string]string{"Unique-ID": callB, "variable_domain_name": "other.test"}[k]
+		return map[string]string{"Unique-Id": callB, "Variable_domain_name": "other.test"}[k]
 	}
 	f.m.Bridged(other)
 	if f.started(callB) {
@@ -101,6 +101,17 @@ func TestBridgedRefusalIsKept(t *testing.T) {
 	f.m.Hangup(callA)
 	if a := f.m.Active(1); len(a) != 0 {
 		t.Fatalf("kept after the call ended: %+v", a)
+	}
+}
+
+// With the plan's limit never set, the call says it's the plan.
+func TestBridgedNamesThePlan(t *testing.T) {
+	f := autoFixture(t, 0)
+	f.m = New(Config{DB: f.db, ESL: f.esl, URL: "ws://127.0.0.1:8080/api/live-media"})
+	f.setting(t, models.SettingScopeTenant, 1, models.SetTRLiveMode, models.TranscribeAutomatic)
+	f.m.Bridged(bridge(callA, "1001", "1002"))
+	if a := f.m.Active(1); len(a) != 1 || a[0].Error != ErrPlan.Error() {
+		t.Fatalf("refusal: %+v", a)
 	}
 }
 

@@ -305,7 +305,7 @@ var settingRegistry = []SettingDef{
 		Help: "How many of a tenant's calls can stream to live transcription at the same time. 0 turns live transcription off.",
 		Type: SettingInt, Default: 0, Min: intp(0), Max: intp(1000), Unit: "calls", Lowest: SettingScopeProfile},
 	{Module: ModuleTranscription, Key: SetTRLiveMode, Group: "Live calls", Label: "Transcribe calls as they happen",
-		Help: "Captions in the operator panel while a call is going on: off, only when someone starts them on a call, or on every call once it connects. The speech provider hears the call as it's spoken. Needs live transcription in the plan.",
+		Help: "Captions in the operator panel, and on the softphone of whoever is on the call: off, only when someone starts them on a call, or on every call once it connects. The speech provider hears the call as it's spoken. Needs live transcription in the plan.",
 		Type: SettingChoice, Default: TranscribeOff, Options: liveModes, Lowest: SettingScopeTenant},
 	{Module: ModuleTranscription, Key: SetTRLiveAuto, Group: "Live calls", Label: "Include in live transcription",
 		Help: "With \"Every connected call\", whose calls are transcribed. Turn it off here and on for chosen extensions to transcribe only theirs.",

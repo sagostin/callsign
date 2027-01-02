@@ -324,3 +324,68 @@ func errorsAs(err error, target **Error) bool {
 	}
 	return ok
 }
+
+// A server that takes uploads in one format and live audio in another, and
+// wants its key as a Bearer token either way.
+func TestStreamInAnotherFormat(t *testing.T) {
+	var auths []string
+	var path, model string
+	heard := 0
+	up := websocket.Upgrader{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auths = append(auths, r.Header.Get("Authorization"))
+		path, model = r.URL.Path, r.URL.Query().Get("model")
+		if r.Header.Get("Authorization") != "Bearer sekret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		c, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		for {
+			kind, msg, err := c.ReadMessage()
+			if err != nil {
+				return
+			}
+			if kind == websocket.BinaryMessage {
+				heard += len(msg)
+				continue
+			}
+			c.WriteJSON(map[string]interface{}{"type": "Results", "is_final": true,
+				"channel": map[string]interface{}{"alternatives": []map[string]string{{"transcript": "Hello."}}}})
+			c.WriteJSON(map[string]interface{}{"type": "Metadata"})
+			return
+		}
+	}))
+	defer srv.Close()
+	p := streamProfile(models.SpeechFormatOpenAI, srv.URL)
+	p.Model, p.AuthHeader, p.LiveFormat = "whisper-large", "api-key", models.SpeechFormatDeepgram
+	text, err := StreamSample(context.Background(), p)
+	if err != nil || text != "Hello." {
+		t.Fatalf("%q, %v", text, err)
+	}
+	if path != "/v1/listen" || model != "nova-3" || strings.Join(auths, ",") != "Token sekret,Bearer sekret" {
+		t.Fatalf("path %s, model %s, auth %v", path, model, auths)
+	}
+	if want := len(samplePCM()) * 2; heard != want || want < 32000*3 {
+		t.Fatalf("heard %d bytes of %d", heard, want)
+	}
+	p.LiveModel = "parakeet"
+	st, _ := NewStreamer(p)
+	for i := 0; i < 2; i++ { // the second utterance doesn't ask twice
+		s, err := st.Open(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+	}
+	if model != "parakeet" || len(auths) != 5 {
+		t.Fatalf("model %s, auth %v", model, auths)
+	}
+	p.APIKeyEncrypted = models.SealSecret("wrong")
+	if _, err := StreamSample(context.Background(), p); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("wrong key: %v", err)
+	}
+}

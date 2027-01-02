@@ -140,7 +140,7 @@ Through the existing settings layers, under the `transcription` module:
 
 - A new hub event type, `transcript`, is sent to the call's tenant. It carries the call uuid, the speaker label ("Caller"/"Agent", or the parties' caller ID names) and the segment. Partials replace the line until it is final.
 - Only clients allowed to see that call get it. Tenant admins and operators see every call. A plain user sees only calls on their own extension, by the same rule as `live_scope.go`. The hub's tenant broadcast gets a per-client filter for this, rather than sending to the whole tenant.
-- The operator panel shows a caption pane on the selected call, with a Start/Stop button when the mode is on demand. The softphone and portal could show the same pane later; that isn't in this design.
+- The operator panel shows a caption pane on the selected call, with a Start/Stop button when the mode is on demand. The softphone shows the same lines for your own call (L7 in section 9).
 - Text from the provider is shown as text only, never as HTML.
 
 ## 7. What is kept
@@ -272,6 +272,15 @@ Through the existing settings layers, under the `transcription` module:
 
 
 **Not covered here:** voice bots and agent assist. Those would send audio back down the socket, which the module supports.
+
+7. **L7. Captions in the softphone, and a streaming format of its own.**
+
+   > Done 2027-01-01:
+   > - **The softphone:** a Captions pane beside the call (above the controls on a phone), and the latest line in the call bar on other pages. With the mode on demand it has Start and Stop. The browser knows its call by its SIP Call-ID, so each caption message carries `sip_calls` (left, right) and the softphone keeps the lines of its own. Who is on the call is read again every 5 seconds, so someone who transferred the call away stops getting its lines.
+   > - **Automatic starts never happened before this:** the event socket client renames headers (`Unique-Id`, `Variable_domain_name`), and `Bridged` asked for FreeSWITCH's own spelling. The tests now use the client's names.
+   > - **Nothing says "on" while it can't work:** turning the mode on is refused while `live_max_streams` is 0, and says who can raise it. Settings of a module that is off say so, with a link to turn it on.
+   > - **Streaming format:** a speech provider can take uploads in one format and live calls in another (`live_format`, `live_model`), for servers that offer OpenAI's uploads at `/v1` and Deepgram's streaming at `/v1/listen`. Empty means the same format for both. On a custom address, a Deepgram stream refused with 401 is tried once more with the key as `Bearer`.
+   > - **Test** on a provider that streams also streams the sample, and reports it apart from the upload.
 
 ## 10. Open questions
 

@@ -5,6 +5,7 @@ import { useRoute } from 'vue-router'
 import { Phone, PhoneOff, Mic, MicOff } from 'lucide-vue-next'
 import { CallState } from '@/services/sipService'
 import { sip, isRinging, caller, answer } from '@/services/phone'
+import { captions } from '@/services/captions'
 
 const route = useRoute()
 const toast = inject('toast')
@@ -16,6 +17,7 @@ const status = computed(() => {
   if (!talking.value) return 'Connecting…'
   return `${sip.currentCall.onHold ? 'On hold' : 'On a call'} · ${sip.formattedDuration.value}`
 })
+const said = computed(() => captions.lines[captions.lines.length - 1])
 </script>
 
 <template>
@@ -34,6 +36,7 @@ const status = computed(() => {
         <component :is="sip.currentCall.muted ? MicOff : Mic" /> {{ sip.currentCall.muted ? 'Unmute' : 'Mute' }}
       </button>
       <button type="button" class="end" @click="sip.hangup()"><PhoneOff /> End</button>
+      <p v-if="said" class="said"><span><strong>{{ said.mine ? 'You' : said.speaker || 'Them' }}</strong> {{ said.text }}</span></p>
     </template>
   </div>
 </template>
@@ -55,6 +58,8 @@ button svg { width: 16px; height: 16px; }
 .end { background: #b91c1c; color: white; }
 .plain { background: white; border-color: var(--border-color); color: var(--text-primary); }
 .open { font-size: 13px; font-weight: 600; color: var(--primary-color); padding: 8px; }
+/* The end of a long line is the newest part */
+.said { flex-basis: 100%; max-height: 2.9em; margin: 0; display: flex; flex-direction: column-reverse; overflow: hidden; font-size: 13px; line-height: 1.45; color: var(--text-muted); overflow-wrap: anywhere; }
 @media (max-width: 768px) {
   .call-bar { padding: 10px 12px; }
 }
