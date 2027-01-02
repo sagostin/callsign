@@ -156,7 +156,6 @@ var portalRoutes = []string{
 	"POST /api/live/captions/start",
 	"POST /api/live/captions/stop",
 	"GET /api/greetings/voices",
-	"POST /api/contacts",
 	"POST /api/devices/:mac/dial",
 	"POST /api/devices/:mac/transfer",
 	"GET /api/fax/jobs",
@@ -803,7 +802,13 @@ func (r *Router) Init() {
 	contacts := tenantScoped.Group("/contacts")
 	contacts.Get("/", r.Handler.ListContacts)
 	contacts.Post("/", r.Handler.CreateContact)
-	contacts.Get("/lookup", r.Handler.GetContactByPhone) // before /:id
+	contacts.Get("/lookup", r.Handler.GetContactByPhone) // these before /:id
+	contacts.Get("/export", r.Handler.ExportContacts)
+	contacts.Get("/phonebook", r.Handler.GetPhonebook)
+	contacts.Put("/phonebook", r.Handler.UpdatePhonebook)
+	contacts.Post("/import/check", r.Handler.CheckContactImport)
+	contacts.Post("/import", r.Handler.ImportContacts)
+	contacts.Post("/delete", r.Handler.DeleteContacts)
 	contacts.Get("/:id", r.Handler.GetContact)
 	contacts.Put("/:id", r.Handler.UpdateContact)
 	contacts.Delete("/:id", r.Handler.DeleteContact)
@@ -1332,8 +1337,6 @@ func (r *Router) Init() {
 	user.Get("/voicemail", r.Handler.RequireModule(models.ModuleVoicemail), r.Handler.GetUserVoicemail)
 	user.Get("/settings", r.Handler.GetUserSettings)
 	user.Put("/settings", r.Handler.UpdateUserSettings)
-	user.Get("/contacts", r.Handler.GetUserContacts)
-	user.Post("/contacts", r.Handler.CreateUserContact)
 
 	// User AI Greeting (voicemail)
 	user.Get("/greetings", r.Handler.ListUserGreetings)
@@ -1369,6 +1372,7 @@ func (r *Router) Init() {
 	extPortal.Delete("/call-rules/:ruleId", edit(r.Handler.DeleteCallHandlingRule))
 	extPortal.Put("/password", r.Handler.ChangeExtensionPassword)
 	extPortal.Get("/contacts", r.Handler.GetExtensionContacts)
+	extPortal.Get("/contacts/lookup", r.Handler.LookupExtensionContact)
 	extPortal.Get("/directory", r.Handler.GetExtensionDirectory)
 	extPortal.Get("/directory/status", r.Handler.GetDirectoryStatus)
 	extPortal.Get("/status", r.Handler.GetPortalStatus)

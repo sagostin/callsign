@@ -665,6 +665,14 @@ export const contactsAPI = {
     update: (id, data) => api.put(`/contacts/${id}`, data),
     delete: (id) => api.delete(`/contacts/${id}`),
     lookup: (phone) => api.get('/contacts/lookup', { params: { phone } }),
+    export: (params) => api.get('/contacts/export', { params, responseType: 'blob' }),
+    checkImport: (text) => api.post('/contacts/import/check', { secret_text: text }),
+    import: (text) => api.post('/contacts/import', { secret_text: text }),
+    // Every contact a search finds. count is how many that was.
+    deleteMatching: ({ search, count }) => api.post('/contacts/delete', { search, count }),
+    // Whether desk phones show them
+    phonebook: () => api.get('/contacts/phonebook'),
+    setPhonebook: (on) => api.put('/contacts/phonebook', { on_phones: on }),
 }
 
 // =====================
@@ -1261,8 +1269,6 @@ export const userPortalAPI = {
     getVoicemail: () => api.get('/user/voicemail'),
     getSettings: () => api.get('/user/settings'),
     updateSettings: (data) => api.put('/user/settings', data),
-    getContacts: () => api.get('/user/contacts'),
-    createContact: (data) => api.post('/user/contacts', data),
 }
 
 // =====================
@@ -1292,7 +1298,9 @@ export const extensionPortalAPI = {
     updateSettings: (data) => api.put('/extension/portal/settings', data),
     changePassword: (current, newPass) => api.put('/extension/portal/password', { current_password: current, new_password: newPass }),
     // The extension's own contacts (editable) and the company's shared ones
-    getContacts: () => api.get('/extension/portal/contacts'),
+    getContacts: (params) => api.get('/extension/portal/contacts', { params }),
+    // Who has a number: { name }, "" for nobody
+    lookupContact: (phone) => api.get('/extension/portal/contacts/lookup', { params: { phone } }),
     // Names and numbers of the company's extensions, queues and ring groups
     getDirectory: () => api.get('/extension/portal/directory'),
     // How they are now, by extension number: { presence, note }

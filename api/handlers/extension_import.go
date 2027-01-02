@@ -101,9 +101,27 @@ type importPlan struct {
 
 func (p *importPlan) ok() bool { return len(p.Problems) == 0 && p.Bad == 0 }
 
-// readImport reads the file's lines by column. The columns can be in any
-// order, and separated by commas, semicolons or tabs.
+// readImport reads the file's lines by column.
 func readImport(text string) (rows []map[string]string, lines []int, unused []string, err error) {
+	return readTable(text, tableShape{columns: importColumns, max: maxImportRows, needs: func(has map[string]bool) string {
+		if !has["number"] {
+			return "The first line has to name the columns, and one of them has to be Extension"
+		}
+		return ""
+	}})
+}
+
+// tableShape is what a kind of file may have in it.
+type tableShape struct {
+	columns   map[string]string // what a column's name means
+	max       int               // lines
+	firstWins bool              // of two columns for the same thing, rather than refusing the file
+	needs     func(has map[string]bool) string
+}
+
+// readTable reads a file's lines by column. The columns can be in any order,
+// and separated by commas, semicolons or tabs.
+func readTable(text string, shape tableShape) (rows []map[string]string, lines []int, unused []string, err error) {
 	text = strings.TrimPrefix(text, "\ufeff")
 	head, _, _ := strings.Cut(strings.TrimLeft(text, "\r\n"), "\n")
 	r := csv.NewReader(bytes.NewBufferString(text))
@@ -135,25 +153,27 @@ func readImport(text string) (rows []map[string]string, lines []int, unused []st
 	}
 	cols, seen := make([]string, len(all[0])), map[string]bool{}
 	for i, h := range all[0] {
-		col := importColumns[importKey(h)]
+		col := shape.columns[importKey(h)]
 		switch {
 		case col == "":
 			if h = strings.TrimSpace(h); h != "" {
 				unused = append(unused, h)
 			}
+		case seen[col] && shape.firstWins:
+			unused, col = append(unused, strings.TrimSpace(h)), ""
 		case seen[col]:
 			return nil, nil, nil, fmt.Errorf("Two columns are for the same thing: %q and one before it", strings.TrimSpace(h))
 		}
 		cols[i], seen[col] = col, true
 	}
-	if !seen["number"] {
-		return nil, nil, nil, errors.New("The first line has to name the columns, and one of them has to be Extension")
+	if msg := shape.needs(seen); msg != "" {
+		return nil, nil, nil, errors.New(msg)
 	}
 	if len(all) == 1 {
 		return nil, nil, nil, errors.New("There are no lines below the column names")
 	}
-	if len(all)-1 > maxImportRows {
-		return nil, nil, nil, fmt.Errorf("A file can have %d lines. Split it into smaller ones", maxImportRows)
+	if len(all)-1 > shape.max {
+		return nil, nil, nil, fmt.Errorf("A file can have %d lines. Split it into smaller ones", shape.max)
 	}
 	for _, rec := range all[1:] {
 		row := map[string]string{}

@@ -45,6 +45,9 @@ type ProvisioningVariables struct {
 	// Phone book entries
 	Contacts []ContactVariables
 
+	// Settings that point the phone at the shared contacts (SetPhonebook).
+	phonebook []ConfigAddition
+
 	// Per-device custom settings (FusionPBX $settings)
 	CustomSettings []SettingVariable
 

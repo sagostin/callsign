@@ -35,6 +35,7 @@ export const PAGES = [
   { area: 'Tenant', group: 'Outbound Calls', name: 'Dial Plan Viewer', path: '/t/:t/admin/routing/viewer', look: true },
   { area: 'Tenant', group: 'Communications', name: 'Messaging', path: '/t/:t/admin/messaging' },
   { area: 'Tenant', group: 'Communications', name: 'Messaging Numbers', path: '/t/:t/admin/messaging-numbers' },
+  { area: 'Tenant', group: 'Communications', name: 'Contacts', path: '/t/:t/admin/contacts' },
   { area: 'Tenant', group: 'Communications', name: 'Chat', path: '/t/:t/admin/chat', look: true },
   { area: 'Tenant', group: 'Communications', name: 'Conferences', path: '/t/:t/admin/conferences' },
   { area: 'Tenant', group: 'Communications', name: 'Fax Server', path: '/t/:t/admin/fax' },

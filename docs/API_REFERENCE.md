@@ -338,7 +338,12 @@ A tenant's own. The same paths under `/api/system` (system admin) are for what e
 | GET/POST | `/api/chat/rooms` | Chat rooms |
 | POST | `/api/chat/rooms/:id/join` | Join one |
 | GET/POST | `/api/chat/queues` | Chat queues |
-| CRUD | `/api/contacts[/:id]` | Contact management |
+| CRUD | `/api/contacts[/:id]` | Shared contacts. The list takes `search`, `page` and `limit`, and gives `total` |
+| GET | `/api/contacts/export` | The contacts as a CSV file the import reads. Takes `search` |
+| POST | `/api/contacts/import/check` | What importing a CSV file would do, line by line, without saving: `secret_text` is the file |
+| POST | `/api/contacts/import` | Add and update contacts from a CSV file (`secret_text`, up to 5,000 lines). Lines that can't be used are left out. 409 if the file as a whole can't be read |
+| POST | `/api/contacts/delete` | Delete every contact a `search` finds (empty: all). `count` is how many you expect; 409 if it's another number |
+| GET/PUT | `/api/contacts/phonebook` | Whether desk phones get the contacts: `on_phones` |
 | GET | `/api/contacts/lookup` | Lookup contact by phone |
 | POST | `/api/contacts/:id/sync` | Send the contact to the tenant's webhook |
 | Various | `/api/fax/*` | Fax boxes, jobs, endpoints, send/receive |
@@ -563,7 +568,6 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | GET | `/api/user/call-history` | Call history |
 | GET | `/api/user/voicemail` | Voicemail messages |
 | GET/PUT | `/api/user/settings` | User settings |
-| GET/POST | `/api/user/contacts` | Contacts |
 | GET/POST/PUT/DELETE | `/api/user/greetings[/:id]` | Greetings the user made; `GET /:id/stream` plays one. `use: true` on a new one puts it to use |
 | POST | `/api/user/greetings/listen` | WAV of `{voice, text, speed}`, before it's made |
 | POST | `/api/user/greetings/:id/activate` | Use it for voicemail |
@@ -591,7 +595,8 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 | PUT/DELETE | `/api/extension/portal/push/:user` | Ring this browser while the app is closed, or stop. `:user` is its own softphone sign-in; the body is the browser's `PushSubscription` (`endpoint`, `keys`). The endpoint has to be a public https address |
 | POST | `/api/push/decline/:id` | Declines a call from its notification. No sign-in: `id` is random, sent only to that device, and works while it rings |
 | PUT | `/api/extension/portal/password` | Change extension password |
-| GET/POST/PUT/DELETE | `/api/extension/portal/contacts[/:id]` | Contacts |
+| GET/POST/PUT/DELETE | `/api/extension/portal/contacts[/:id]` | The extension's own contacts, and the shared ones to read. The list takes `search` and has up to 200 shared ones; `more` is how many it left out |
+| GET | `/api/extension/portal/contacts/lookup` | The `name` of a `phone` number's contact, the extension's own first |
 
 ---
 

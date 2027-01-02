@@ -1,7 +1,6 @@
 package models
 
 import (
-	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -56,54 +55,8 @@ func contactPhone(s string) string {
 // isContact reports whether the caller is one of the contacts. Numbers are
 // compared in international format, however they were typed.
 func isContact(db *gorm.DB, tenantID uint, ext *Extension, whose, caller string) (bool, error) {
-	digits := nonDigits.ReplaceAllString(caller, "")
-	if digits == "" {
-		return false, nil
-	}
-	country := TenantCountry(db, tenantID)
-	forms := callerReadings(caller, country)
-	if !strings.HasPrefix(caller, "+") {
-		forms = append(forms, digits)
-	}
-	same := func(phone string) bool {
-		phone = contactPhone(phone)
-		d := nonDigits.ReplaceAllString(phone, "")
-		return d != "" && (slices.Contains(forms, country.Number(phone)) || slices.Contains(forms, d))
-	}
-	// The database finds numbers with the same end; the rest is looked at here.
-	end := "%" + digits[max(0, len(digits)-7):] + "%"
-	bare := func(col string) string {
-		for _, c := range []string{" ", "-", "(", ")", ".", "/"} {
-			col = "REPLACE(" + col + ", '" + c + "', '')"
-		}
-		return col + " LIKE ?"
-	}
-	if whose != ContactsOwn {
-		var list []Contact
-		if err := db.Select("id", "phone", "phone_alt", "mobile_phone").
-			Where("tenant_id = ? AND COALESCE(status, '') <> 'archived'", tenantID).
-			Where(bare("phone")+" OR "+bare("phone_alt")+" OR "+bare("mobile_phone"), end, end, end).Find(&list).Error; err != nil {
-			return false, err
-		}
-		for _, c := range list {
-			if same(c.Phone) || same(c.PhoneAlt) || same(c.MobilePhone) {
-				return true, nil
-			}
-		}
-	}
-	if whose != ContactsShared && ext != nil {
-		var list []PersonalContact
-		if err := db.Select("id", "phone").Where("tenant_id = ? AND extension_id = ?", tenantID, ext.ID).
-			Where(bare("phone"), end).Find(&list).Error; err != nil {
-			return false, err
-		}
-		for _, c := range list {
-			if same(c.Phone) {
-				return true, nil
-			}
-		}
-	}
-	return false, nil
+	shared, own, err := findContacts(db, tenantID, ext, whose, caller)
+	return len(shared)+len(own) > 0, err
 }
 
 // matchesPerson checks a condition about people. One that can't be told

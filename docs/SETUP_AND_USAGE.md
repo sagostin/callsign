@@ -848,6 +848,28 @@ Send and receive faxes, over T.38 or audio. Managed at **Admin → Fax Server**.
 - **Job Tracking**: View pending, completed, and failed fax jobs with retry
 - **Download**: Download received/sent fax documents
 
+### Contacts
+
+**Communications → Contacts** is one phonebook for the company. Everyone sees it in their portal, and only admins change it. A caller in it shows by name on ringing phones, in the softphone and in call history, whatever name the carrier sends. An extension's own contact for the same number comes first in its portal. When several contacts share a number, calls show their company, if they have the same one.
+
+**Import** reads a CSV file with up to 5,000 lines and shows what each line will do before anything is saved. Files exported from Google Contacts and Outlook work as they are.
+
+- A line with a number you have already updates that contact. Empty cells change nothing, so the same file twice changes nothing.
+- A line with no name or company, or nothing to reach them by, is left out. The rest is imported.
+- **Export** gives a file you can edit and import again.
+
+**Show on desk phones** is off until you turn it on, because anyone who can use one of the phones can then read the contacts. Phones load them when they next fetch their settings, so restart a phone to have them now.
+
+| Phones | Contacts they get |
+|--------|-------------------|
+| Yealink | 5,000 |
+| Grandstream | 2,000 |
+| Snom | 1,000 |
+| Polycom | 500 |
+| Cisco, Fanvil | None. Names still show on calls |
+
+Past that number, the rest are left off the phone, in order of name. A device profile with phonebook settings of its own keeps them. The file's address holds the company's provisioning secret, so no other company can fetch it.
+
 ### Chat System
 
 Chat inside the company, at **Admin → Chat**: threads, rooms and queues.
@@ -940,7 +962,7 @@ Available features:
 - **Voicemail**: Listen to messages, mark read/unread, delete
 - **Conferences**: Join rooms, and make your own
 - **Fax**: Send/receive faxes, view inbox/outbox
-- **Contacts**: Personal contact directory with phone lookup
+- **Contacts**: Your own contacts, and the company's shared ones. Their names show on calls
 - **Recordings**: Listen to and download call recordings
 - **History**: View call history with search/filter
 - **Settings**: Call handling, voicemail PIN, password, app and notifications

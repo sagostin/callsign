@@ -137,6 +137,7 @@ func shouldSkipAudit(path string) bool {
 		"/api/system/bell/seen",
 		"/api/devices/preview", // nor does seeing a settings file
 		"/api/extensions/import/check",
+		"/api/contacts/import/check",
 		"/api/routing/plan",          // nor looking at the dial plan
 		"/api/user/greetings/listen", // nor hearing a voice
 		"/api/audio-library/voices/listen",

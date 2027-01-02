@@ -357,85 +357,6 @@ func (h *Handler) MessageEvents(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"data": events})
 }
 
-func (h *Handler) ListContacts(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	search := c.Query("search")
-
-	query := h.DB.Where("tenant_id = ?", tenantID)
-	if search != "" {
-		query = query.Where("first_name ILIKE ? OR last_name ILIKE ? OR phone ILIKE ? OR email ILIKE ?",
-			"%"+search+"%", "%"+search+"%", "%"+search+"%", "%"+search+"%")
-	}
-
-	var contacts []models.Contact
-	query.Order("last_name, first_name").Limit(100).Find(&contacts)
-	return c.JSON(contacts)
-}
-
-func (h *Handler) CreateContact(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-
-	var contact models.Contact
-	if err := c.BodyParser(&contact); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	contact.TenantID = tenantID
-
-	if err := h.DB.Create(&contact).Error; err != nil {
-		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	return c.Status(http.StatusCreated).JSON(contact)
-}
-
-func (h *Handler) GetContact(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
-
-	var contact models.Contact
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&contact).Error; err != nil {
-		h.logWarn("MESSAGING", "GetContact: Contact not found", h.reqFields(c, nil))
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Contact not found"})
-	}
-
-	return c.JSON(contact)
-}
-
-func (h *Handler) UpdateContact(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
-
-	var contact models.Contact
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&contact).Error; err != nil {
-		h.logWarn("MESSAGING", "UpdateContact: Contact not found", h.reqFields(c, nil))
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Contact not found"})
-	}
-
-	if err := bindRecord(c, &contact); err != nil {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	contact.TenantID = tenantID
-	h.DB.Save(&contact)
-	return c.JSON(contact)
-}
-
-func (h *Handler) DeleteContact(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
-
-	var contact models.Contact
-	if err := h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&contact).Error; err != nil {
-		h.logWarn("MESSAGING", "DeleteContact: Contact not found", h.reqFields(c, nil))
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Contact not found"})
-	}
-
-	h.DB.Delete(&contact)
-	c.Status(http.StatusNoContent)
-	return nil
-}
-
 func (h *Handler) SyncContact(c *fiber.Ctx) error {
 	tenantID := middleware.GetTenantID(c)
 	id, _ := strconv.ParseUint(c.Params("id"), 10, 64)
@@ -685,23 +606,6 @@ func setContactField(contact models.Contact, fieldName string, value interface{}
 	}
 
 	return contact
-}
-
-func (h *Handler) GetContactByPhone(c *fiber.Ctx) error {
-	tenantID := middleware.GetTenantID(c)
-	phone := strings.TrimSpace(c.Query("phone"))
-	if phone == "" {
-		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "phone is required"})
-	}
-
-	var contact models.Contact
-	if err := h.DB.Where("tenant_id = ? AND (phone = ? OR mobile_phone = ? OR phone_alt = ?)",
-		tenantID, phone, phone, phone).First(&contact).Error; err != nil {
-		h.logWarn("MESSAGING", "GetContactByPhone: Contact not found", h.reqFields(c, nil))
-		return c.Status(http.StatusNotFound).JSON(fiber.Map{"error": "Contact not found"})
-	}
-
-	return c.JSON(contact)
 }
 
 // =====================
