@@ -46,7 +46,7 @@ func bellApp(t *testing.T) (*fiber.App, *Handler, uint) {
 		p.Get("/system/bell", h.GetBell)
 		p.Put("/system/bell/seen", h.SeeBell)
 	})
-	if err := h.DB.AutoMigrate(&models.BellSeen{}, &models.EmergencyCall{}, &models.OnCallAlert{}, &models.FaxJob{}, &models.ServerAlert{}, &models.Backup{}, &models.CallLimitHit{}); err != nil {
+	if err := h.DB.AutoMigrate(&models.BellSeen{}, &models.EmergencyCall{}, &models.OnCallAlert{}, &models.FaxJob{}, &models.ServerAlert{}, &models.Alert{}, &models.Backup{}, &models.CallLimitHit{}); err != nil {
 		t.Fatal(err)
 	}
 	var tenant models.Tenant
@@ -122,7 +122,13 @@ func TestBellKeepsToTheAdminsAreas(t *testing.T) {
 	h.DB.Create(&models.EmergencyCall{TenantID: tid, CallID: "a", Number: "911", StartedAt: now})
 	h.DB.Create(&models.OnCallAlert{TenantID: tid, MessageID: 1, Status: models.OnCallMissed, ClosedAt: &now})
 	h.DB.Create(&models.FaxJob{TenantID: tid, Direction: "outbound", Status: models.FaxStatusFailed, CompletedAt: &now})
-	for area, want := range map[models.AdminArea]string{models.AreaSettings: "emergency", models.AreaVoicemail: "voicemail", models.AreaFax: "fax", models.AreaHours: ""} {
+	for _, kind := range []string{models.AlertQueueWait, models.AlertTrunk, models.AlertGuessing} {
+		h.DB.Create(&models.Alert{TenantID: tid, Kind: kind, RaisedAt: &now})
+	}
+	h.DB.Create(&models.Alert{TenantID: tid, Kind: models.AlertTrunk, RaisedAt: &now, OverAt: &now})
+	h.DB.Create(&models.Alert{TenantID: tid, Kind: models.AlertTrunk})  // may be a blip
+	h.DB.Create(&models.Alert{Kind: models.AlertTrunk, RaisedAt: &now}) // the provider's
+	for area, want := range map[models.AdminArea]string{models.AreaLive: "queue", models.AreaOutbound: "trunk", models.AreaExtensions: "attack", models.AreaSettings: "emergency", models.AreaVoicemail: "voicemail", models.AreaFax: "fax", models.AreaHours: ""} {
 		list, err := tenantBell(h.DB, tid, now.Add(-time.Hour), func(a models.AdminArea) bool { return a == area })
 		if err != nil {
 			t.Fatal(err)
@@ -141,6 +147,8 @@ func TestBellOfTheSystem(t *testing.T) {
 	app, h, tid := bellApp(t)
 	now := time.Now()
 	h.DB.Create(&models.EmergencyCall{TenantID: tid, CallID: "a", Number: "911", StartedAt: now})
+	began := now.Add(-2 * time.Hour)
+	h.DB.Create(&models.Alert{Kind: models.AlertTrunk, Title: "Trunk main doesn't work", RaisedAt: &began})
 	h.DB.Create(&models.ServerAlert{Name: "server/b/down", Text: "b isn't running.", Since: now.Add(-time.Hour), Seen: now})
 	h.DB.Create(&models.ServerAlert{Name: "server/c/down", Text: "c isn't running.", Since: now.Add(-time.Minute), Seen: now}) // may be a restart
 	for i, b := range []models.Backup{{Status: "done"}, {Status: models.BackupFailed, Error: "disk full"}, {Status: "done", OffsiteStatus: "failed"}} {
@@ -151,13 +159,13 @@ func TestBellOfTheSystem(t *testing.T) {
 	}
 	admin := signIn(t, app, "/api/auth/admin/login", "admin")
 	got, newest := bellTitles(t, app, "/api/system/bell", admin)
-	eq(t, got, []string{"*A backup failed", "*A backup couldn't be copied off this server", "*Trouble with the servers"})
+	eq(t, got, []string{"*A backup failed", "*A backup couldn't be copied off this server", "*Trouble with the servers", "*Trunk main doesn't work"})
 	// Seen for the system, not for the tenant.
 	if code, _ := call(t, app, "PUT", "/api/system/bell/seen", admin, fmt.Sprintf(`{"at":%q}`, newest)); code != 200 {
 		t.Fatal("seen")
 	}
 	got, _ = bellTitles(t, app, "/api/system/bell", admin)
-	eq(t, got, []string{"A backup failed", "A backup couldn't be copied off this server", "Trouble with the servers"})
+	eq(t, got, []string{"A backup failed", "A backup couldn't be copied off this server", "Trouble with the servers", "Trunk main doesn't work"})
 }
 
 // Other servers refresh after a system admin's change; looking at the

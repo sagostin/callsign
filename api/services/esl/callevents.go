@@ -169,6 +169,7 @@ func newCallTracker(db *gorm.DB) *callTracker {
 // Work is done off the event loop, which other modules share.
 func (m *Manager) startCallEvents() {
 	m.startOutsideLegs()
+	m.startTrunkLegs()
 	t := newCallTracker(m.DB)
 	t.emergency = func(tenantID uint, callID, number, from string, at time.Time) {
 		if m.OnEmergency != nil {

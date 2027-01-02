@@ -99,6 +99,15 @@ type Queue struct {
 	ExitAction      string `json:"exit_action"`      // destination type: hangup, voicemail, extension, queue, ring_group, ivr
 	ExitDestination string `json:"exit_destination"` // number/mailbox/menu for ExitAction
 
+	// AnswerWithin is the time callers should be answered in, in seconds. The
+	// admins, and AlertEmails, are told when less than AlertShare percent of
+	// today's calls were, or when someone waits longer than AlertWait seconds;
+	// 0 turns either off. See services/alerts.
+	AnswerWithin int    `json:"answer_within" gorm:"not null;default:20"`
+	AlertShare   int    `json:"alert_share" gorm:"not null;default:0"`
+	AlertWait    int    `json:"alert_wait" gorm:"not null;default:0"`
+	AlertEmails  string `json:"alert_emails" gorm:"size:1000;not null;default:''"`
+
 	// Status
 	Enabled bool `json:"enabled" gorm:"default:true"`
 

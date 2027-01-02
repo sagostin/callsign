@@ -1728,6 +1728,11 @@ type queueInput struct {
 	CallbackMaxAttempts   *int    `json:"callback_max_attempts"`
 	CallbackRetryDelay    *int    `json:"callback_retry_delay"`
 	CallbackExpireHours   *int    `json:"callback_expire_hours"`
+
+	AnswerWithin *int    `json:"answer_within"`
+	AlertShare   *int    `json:"alert_share"`
+	AlertWait    *int    `json:"alert_wait"`
+	AlertEmails  *string `json:"alert_emails"`
 	// Agents, when present, is the queue's whole list of extension agents
 	// (tiers). Each entry names a tenant extension; entries already on the
 	// queue keep their row (and so their live status), others are added,
@@ -1863,6 +1868,9 @@ func (in *queueInput) apply(q *models.Queue) ([]string, error) {
 		{"callback_max_attempts", in.CallbackMaxAttempts, &q.CallbackMaxAttempts, 1, 10},
 		{"callback_retry_delay", in.CallbackRetryDelay, &q.CallbackRetryDelay, 30, 86400},
 		{"callback_expire_hours", in.CallbackExpireHours, &q.CallbackExpireHours, 1, 72},
+		{"answer_within", in.AnswerWithin, &q.AnswerWithin, 1, maxAnswerWithin},
+		{"alert_share", in.AlertShare, &q.AlertShare, 0, 100},
+		{"alert_wait", in.AlertWait, &q.AlertWait, 0, 86400},
 	}
 	for _, f := range ranges {
 		if f.in == nil {
@@ -1877,6 +1885,16 @@ func (in *queueInput) apply(q *models.Queue) ([]string, error) {
 	if in.CallbackCallerID != nil {
 		q.CallbackCallerID = strings.TrimSpace(*in.CallbackCallerID)
 		cols = append(cols, "callback_caller_id")
+	}
+	if in.AlertEmails != nil {
+		to, bad := models.ReadEmails(*in.AlertEmails)
+		if bad != "" {
+			return nil, inputError(bad + " isn't an email address")
+		}
+		if q.AlertEmails = strings.Join(to, ", "); len(q.AlertEmails) > 1000 {
+			return nil, inputError("that's too many email addresses")
+		}
+		cols = append(cols, "alert_emails")
 	}
 	if in.JoinSound != nil {
 		q.JoinSound = strings.TrimSpace(*in.JoinSound)

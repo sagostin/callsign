@@ -243,8 +243,7 @@ func (g *Guard) tell(tenantID uint, hits []models.CallLimitHit) error {
 			sent = true
 		}
 	}
-	var to []string
-	g.DB.Model(&models.User{}).Distinct("email").Where("tenant_id = ? AND role = ? AND enabled = ? AND email <> ''", tenantID, models.RoleTenantAdmin, true).Pluck("email", &to)
+	to, _ := models.TenantAdminEmails(g.DB, tenantID)
 	subject, body := message(hits, fmt.Sprintf("/t/%d/admin/call-limits", tenantID))
 	for _, addr := range to {
 		if err := g.Email(tenantID, addr, subject, body); err != nil {

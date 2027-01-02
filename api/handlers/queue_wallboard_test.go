@@ -15,7 +15,7 @@ import (
 
 func TestQueueWallboard(t *testing.T) {
 	f := newRGQFixture(t)
-	if err := f.db.AutoMigrate(&models.QueueCallback{}, &models.CallRecord{}); err != nil {
+	if err := f.db.AutoMigrate(&models.QueueCallback{}, &models.QueueVisit{}, &models.CallRecord{}); err != nil {
 		t.Fatal(err)
 	}
 	const a1, a2 = "1001@one.test", "1002@one.test"
@@ -33,8 +33,15 @@ func TestQueueWallboard(t *testing.T) {
 	now := time.Now()
 	long, lately := now.Add(-25*time.Hour), now.Add(-time.Hour)
 	for _, v := range []interface{}{
-		&models.Queue{TenantID: 1, Name: "Sales Main", Extension: "7001", Enabled: true},
+		&models.Queue{TenantID: 1, Name: "Sales Main", Extension: "7001", Enabled: true, AnswerWithin: 30, AlertShare: 80},
 		&models.Queue{TenantID: 2, Name: "Theirs", Extension: "7001", Enabled: true},
+		// Today: two in time, one late, one still waiting. Yesterday's and a callback don't count.
+		&models.QueueVisit{TenantID: 1, QueueID: 1, JoinedAt: now, Outcome: models.VisitAnswered, WaitSec: 30},
+		&models.QueueVisit{TenantID: 1, QueueID: 1, JoinedAt: now, Outcome: models.VisitAnswered, WaitSec: 5},
+		&models.QueueVisit{TenantID: 1, QueueID: 1, JoinedAt: now, Outcome: models.VisitAnswered, WaitSec: 31},
+		&models.QueueVisit{TenantID: 1, QueueID: 1, JoinedAt: now},
+		&models.QueueVisit{TenantID: 1, QueueID: 1, JoinedAt: long, Outcome: models.VisitAnswered},
+		&models.QueueVisit{TenantID: 1, QueueID: 1, JoinedAt: now, Outcome: models.VisitAnswered, Callback: true},
 		&models.QueueAgent{TenantID: 1, QueueID: 1, AgentName: a1, Status: models.AgentStatusAvailable, TierLevel: 1, TierPosition: 1},
 		// Saved as available: FreeSWITCH put them on break for missed calls.
 		&models.QueueAgent{TenantID: 1, QueueID: 1, AgentName: a2, Status: models.AgentStatusAvailable, TierLevel: 1, TierPosition: 2},
@@ -70,6 +77,9 @@ func TestQueueWallboard(t *testing.T) {
 	q := b.Queues[0]
 	if !b.Live || q.Name != "Sales Main" || len(q.Waiting) != 1 || q.Waiting[0].Number != "1" {
 		t.Errorf("%+v", b)
+	}
+	if q.Today.Calls != 3 || q.Today.Within != 2 || q.AnswerWithin != 30 || q.AlertShare != 80 {
+		t.Errorf("today: %+v", q)
 	}
 	if a := q.Agents; a[0].State != queuecallback.AgentReady || a[0].Paused || !a[0].SignedIn || a[0].Extension != "1001" ||
 		a[1].State != queuecallback.AgentOnBreak || !a[1].Paused {

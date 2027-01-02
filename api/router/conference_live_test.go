@@ -16,7 +16,7 @@ import (
 // neighbour, and is for administrators.
 func TestLiveListsReachTheirHandlers(t *testing.T) {
 	db := seedPortal(t)
-	if err := db.AutoMigrate(&models.SettingValue{}, &models.QueueCallback{}, &models.CallRecord{}); err != nil {
+	if err := db.AutoMigrate(&models.SettingValue{}, &models.QueueCallback{}, &models.QueueVisit{}, &models.CallRecord{}); err != nil {
 		t.Fatal(err)
 	}
 	if conn, err := db.DB(); err == nil {

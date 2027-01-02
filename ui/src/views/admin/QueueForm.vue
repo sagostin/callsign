@@ -106,6 +106,21 @@
       </FormField>
     </FormSection>
 
+    <FormSection title="Target and alerts" description="Alerts show in the bell and go to your admins by email, with one more email when it's back to normal.">
+      <FormField label="Answer within (seconds)" for="q-within" name="answer_within" full :error="errors.answer_within" hint="The wallboard shows the share of today's calls that were.">
+        <input id="q-within" type="number" v-model.number="form.answer_within" class="input-field" min="1" max="3600">
+      </FormField>
+      <FormField label="Alert below (% answered in time)" for="q-share" name="alert_share" optional :error="errors.alert_share" hint="Counts today's calls, from the fifth on. Told at most once a day.">
+        <input id="q-share" type="number" v-model.number="form.alert_share" class="input-field" min="0" max="100" placeholder="No alert">
+      </FormField>
+      <FormField label="Alert when a caller waits (seconds)" for="q-alertwait" name="alert_wait" optional :error="errors.alert_wait">
+        <input id="q-alertwait" type="number" v-model.number="form.alert_wait" class="input-field" min="0" max="86400" placeholder="No alert">
+      </FormField>
+      <FormField v-if="form.alert_share || form.alert_wait" label="Also email" for="q-alertmail" name="alert_emails" optional full :error="errors.alert_emails" hint="People who aren't admins, such as the team's supervisor. Separate addresses with commas.">
+        <input id="q-alertmail" type="text" v-model="form.alert_emails" class="input-field" placeholder="name@company.com">
+      </FormField>
+    </FormSection>
+
     <FormSection title="Announcements">
       <FormField label="Message when a caller joins" full hint="Played once, before the hold music. A phrase can say the caller's place in line and the estimated wait (make one under Audio → Phrases). Then turn off the announcements below, or callers hear them twice.">
         <AudioPicker v-model="form.join_sound" label="Message when a caller joins" />
@@ -198,7 +213,7 @@ import { usePlayableAudio } from '../../composables/usePlayableAudio'
 import FormPage from '../../components/forms/FormPage.vue'
 import FormSection from '../../components/forms/FormSection.vue'
 import FormField from '../../components/forms/FormField.vue'
-import { useUnsavedChanges, useFormErrors } from '../../composables/useForm'
+import { useUnsavedChanges, useFormErrors, useRefusals } from '../../composables/useForm'
 
 const toast = inject('toast')
 const router = useRouter()
@@ -236,6 +251,10 @@ const form = ref({
   max_no_answer: 3,
   max_wait_time: 0,
   max_wait_time_no_agent: 90,
+  answer_within: 20,
+  alert_share: '', // empty is no alert
+  alert_wait: '',
+  alert_emails: '',
   moh_sound: '',
   join_sound: '',
   announce_position: true,
@@ -274,6 +293,7 @@ const range = (v, min, max) => (v !== '' && v != null && Number.isInteger(Number
   ? '' : `Must be a whole number from ${min} to ${max}.`)
 // Callback numbers are only checked while their fields are showing.
 const callbackRange = (v, min, max) => (form.value.callback_enabled ? range(v, min, max) : '')
+const { refuse, refusal } = useRefusals(form)
 const { errors, count: errorCount, validate } = useFormErrors(() => ({
   name: form.value.name?.trim() ? '' : 'Enter a name.',
   extension: !form.value.extension?.trim() ? 'Enter an extension number.'
@@ -285,6 +305,10 @@ const { errors, count: errorCount, validate } = useFormErrors(() => ({
   max_no_answer: range(form.value.max_no_answer, 0, 100),
   max_wait_time: nonNegative(form.value.max_wait_time),
   max_wait_time_no_agent: nonNegative(form.value.max_wait_time_no_agent),
+  answer_within: range(form.value.answer_within, 1, 3600),
+  alert_share: range(form.value.alert_share || 0, 0, 100),
+  alert_wait: range(form.value.alert_wait || 0, 0, 86400),
+  alert_emails: refusal('alert_emails'),
   announce_frequency: nonNegative(form.value.announce_frequency),
   callback_threshold: callbackRange(form.value.callback_threshold, 0, 100),
   callback_max_attempts: callbackRange(form.value.callback_max_attempts, 1, 10),
@@ -361,6 +385,10 @@ const saveQueue = async () => {
       max_no_answer: Number(f.max_no_answer),
       max_wait_time: Number(f.max_wait_time) || 0,
       max_wait_time_no_agent: Number(f.max_wait_time_no_agent) || 0,
+      answer_within: Number(f.answer_within),
+      alert_share: Number(f.alert_share) || 0,
+      alert_wait: Number(f.alert_wait) || 0,
+      alert_emails: f.alert_emails,
       moh_sound: f.moh_sound,
       tier_rules_apply: f.tier_rules_apply,
       tier_rule_wait_sec: Number(f.tier_rule_wait_sec) || 0,
@@ -392,7 +420,12 @@ const saveQueue = async () => {
     markClean()
     router.push('/admin/queues')
   } catch (err) {
-    saveError.value = err.message || 'Failed to save queue' 
+    if (/email address/.test(err.message)) {
+      refuse('alert_emails', err.message)
+      validate()
+    } else {
+      saveError.value = err.message || 'Failed to save queue'
+    }
   } finally {
     saving.value = false
   }
@@ -453,6 +486,10 @@ onMounted(async () => {
         max_no_answer: d.max_no_answer ?? 3,
         max_wait_time: d.max_wait_time ?? 0,
         max_wait_time_no_agent: d.max_wait_time_no_agent ?? 90,
+        answer_within: d.answer_within || 20,
+        alert_share: d.alert_share || '',
+        alert_wait: d.alert_wait || '',
+        alert_emails: d.alert_emails || '',
         moh_sound: d.moh_sound === 'default' ? '' : (d.moh_sound || ''),
         join_sound: d.join_sound || '',
         announce_position: d.announce_position ?? true,

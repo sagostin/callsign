@@ -391,10 +391,28 @@ Admins who sign in only through single sign-on get no link. Neither do extension
 
 The bell at the top of the admin pages lists what went wrong lately and may need someone. What comes in while a page is open also pops up, within about 20 seconds.
 
-- **On a tenant's pages**, for 7 days: emergency calls (not address checks), voicemails nobody on call took, faxes that weren't sent after every try, and [call limits](#call-limits) that were reached. Admins who manage only some things see the alerts of those.
-- **On the system's pages**: trouble with the servers for as long as it lasts, and backups that failed, or couldn't be copied off the server, and call limits of the system's that a tenant reached, in the last 7 days. The dashboard's System Alerts counts the same.
+- **On a tenant's pages**, for 7 days: emergency calls (not address checks), voicemails nobody on call took, faxes that weren't sent after every try, and [call limits](#call-limits) that were reached. Also, for as long as they last, the [alerts](#alerts-by-email) about queues, the tenant's own trunks and wrong passwords. Admins who manage only some things see the alerts of those.
+- **On the system's pages**: trouble with the servers or trunks and attacks for as long as they last, and backups that failed, or couldn't be copied off the server, and call limits of the system's that a tenant reached, in the last 7 days. The dashboard's System Alerts counts the same.
 
 The number is how many you haven't seen; opening the bell marks them as seen, for you only. Ordinary calls, voicemails and texts aren't listed.
+
+### Alerts by email
+
+One email goes out when something goes wrong and one more when it's over, however long it lasts. The bell shows it in between.
+
+| Alert | When | Over when | Goes to |
+|-------|------|-----------|---------|
+| Long wait in a queue | A caller waits longer than the time set for the queue | Nobody has for 2 minutes | The tenant's admins, and the addresses on the queue |
+| Too few calls answered in time | Less than the share set for the queue, from the fifth call of the day. Once a day at most | The share is back for 5 minutes. A new day starts over without an email | The same |
+| A trunk doesn't work | For 2 minutes it can't sign in, or the carrier doesn't answer the checks. Or the last 3 calls out failed, to more than one number | It has worked for 2 minutes. If only calls can tell, once one gets through | System admins, or the tenant's for its own trunk |
+| Addresses banned for attacks | The first ban | A day without any | System admins |
+| Wrong passwords for an extension | An address was banned for trying one of a tenant's extensions | A day without any | That tenant's admins and system admins |
+
+- **Queues**: set the time to answer in and both alerts under **Queues → (queue) → Target and alerts**. They're off until you fill them in. The wallboard shows today's share whether or not there is an alert.
+- **Trunks**: turn on **Check every 30 seconds that the carrier answers** on the trunk. New trunks have it on; those from before don't. Leave it off for a carrier that ignores such checks, since the trunk would count as down and get no calls.
+- **Attacks**: a server on the internet is scanned all the time, so this alert may stay open for weeks. The bell shows how many addresses were banned in the last day; **System → Security** lists them.
+
+Without an email server, or with no address on any admin, alerts only show in the bell.
 
 ### Admins who manage only some things
 
@@ -559,7 +577,7 @@ ACD (Automatic Call Distribution) queues route calls to agents. Managed at **Adm
 - States: Logged Out, Available, Available (On Demand), On Break
 - Agents log in and out with `*90` and `*91`, or `*22` for either
 - Admins can pause an agent
-- **Admin → Wallboard** shows who is waiting and what each agent is doing
+- **Admin → Wallboard** shows who is waiting, what each agent is doing, and the share of today's calls answered within the queue's time
 
 ### Conferences
 

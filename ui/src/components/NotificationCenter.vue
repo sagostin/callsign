@@ -28,8 +28,8 @@
         <div v-else class="empty-state">
           <BellOff class="empty-icon" />
           <p v-if="failed">The alerts can't be read at the moment.</p>
-          <p v-else-if="system">Nothing wrong. Trouble with the servers and failed backups show up here.</p>
-          <p v-else>Nothing in the last 7 days. Emergency calls, faxes that weren't sent and voicemails nobody on call took show up here.</p>
+          <p v-else-if="system">Nothing wrong. Trouble with servers and trunks, attacks and failed backups show up here.</p>
+          <p v-else>Nothing in the last 7 days. Emergency calls, faxes that weren't sent, long waits in queues and trunks that stop working show up here.</p>
         </div>
       </div>
     </Transition>
@@ -41,12 +41,12 @@
 <script setup>
 import { ref, computed, inject, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { Bell as BellIcon, BellOff, X as XIcon, PhoneCall, Voicemail, Printer, Server, DatabaseBackup, AlertTriangle } from 'lucide-vue-next'
+import { Bell as BellIcon, BellOff, X as XIcon, PhoneCall, GalleryVerticalEnd, Cable, ShieldAlert, Voicemail, Printer, Server, DatabaseBackup, AlertTriangle } from 'lucide-vue-next'
 import { bellAPI } from '@/services/api'
 import { isSystemPath, activeTenantId } from '@/services/tenantContext'
 import { ago, arrivals } from '@/services/bell'
 
-const ICONS = { emergency: PhoneCall, voicemail: Voicemail, fax: Printer, server: Server, backup: DatabaseBackup }
+const ICONS = { emergency: PhoneCall, voicemail: Voicemail, fax: Printer, server: Server, backup: DatabaseBackup, queue: GalleryVerticalEnd, trunk: Cable, attack: ShieldAlert }
 const EVERY = 20000
 
 const route = useRoute()
@@ -252,7 +252,7 @@ onUnmounted(() => {
 }
 
 .notification-item.emergency .notification-icon { background: #fee2e2; color: #dc2626; }
-.notification-item.fax .notification-icon, .notification-item.server .notification-icon, .notification-item.backup .notification-icon, .notification-item.voicemail .notification-icon { background: #fef3c7; color: #b45309; }
+.notification-item:not(.emergency) .notification-icon { background: #fef3c7; color: #b45309; }
 
 .notification-content {
   flex: 1;

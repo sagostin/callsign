@@ -194,13 +194,13 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 
 | Method | Path | Description |
 |---|---|---|
-| CRUD | `/api/queues[/:id]` | Queue management |
+| CRUD | `/api/queues[/:id]` | Queue management. `answer_within` is the time to answer in, in seconds. `alert_share` (percent of the day's calls) and `alert_wait` (seconds) turn alerts on, 0 is off; `alert_emails` get them besides the admins |
 | GET | `/api/queues/:id/agents` | List queue agents |
 | POST | `/api/queues/:id/agents` | Add agent to queue |
 | DELETE | `/api/queues/:id/agents/:agentId` | Remove agent |
 | POST | `/api/queues/:id/agents/:agentId/pause` | Pause agent |
 | POST | `/api/queues/:id/agents/:agentId/unpause` | Unpause agent |
-| GET | `/api/queues/wallboard` | Admin: each queue's waiting callers and agents' states now, and callbacks. `live` is false when FreeSWITCH couldn't be read |
+| GET | `/api/queues/wallboard` | Admin: each queue's waiting callers and agents' states now, and callbacks. `today` has the `calls` that ended today and those answered `within` the queue's `answer_within` seconds. `live` is false when FreeSWITCH couldn't be read |
 | POST | `/api/queues/:id/callbacks/:callbackId/cancel` | Admin: cancel a callback that hasn't started (409 once it has) |
 
 ### Ring Groups, Speed Dials, Conferences
@@ -370,7 +370,7 @@ A tenant's own. The same paths under `/api/system` (system admin) are for what e
 | POST/DELETE | `/api/live/calls/:uuid/transcription` | Start or stop live transcription; `GET /api/live/transcriptions` lists them |
 | POST | `/api/live/originate` | Place a call |
 | GET | `/api/dashboard` | A tenant's dashboard figures: active calls, extensions online, failed calls in the last hour |
-| GET | `/api/bell` | The alerts of the last 7 days: emergency calls, voicemails nobody on call took, and faxes that weren't sent. An admin of only some areas gets those of theirs. Each has `kind`, `title`, `message`, `at`, `link` and `new` |
+| GET | `/api/bell` | The alerts of the last 7 days: emergency calls, voicemails nobody on call took, faxes that weren't sent and call limits reached; and what is wrong now with queues, the tenant's trunks or sign-ins (`queue`, `trunk`, `attack`). An admin of only some areas gets those of theirs. Each has `kind`, `title`, `message`, `at`, `link` and `new` |
 | PUT | `/api/bell/seen` | Marks those up to `at` as seen by the caller |
 | GET | `/api/operator-panel` | Operator panel data |
 
@@ -484,7 +484,7 @@ All system endpoints require `system_admin` role. Prefix: `/api/system`.
 
 | Method | Path | Description |
 |---|---|---|
-| CRUD | `/api/system/gateways[/:id]` | SIP trunk/gateway management. `sip_headers` works as on `/api/trunks` |
+| CRUD | `/api/system/gateways[/:id]` | SIP trunk/gateway management. `ping` is the seconds between checks that the carrier answers, 5 to 3600, empty for none. `sip_headers` works as on `/api/trunks` |
 | GET | `/api/system/gateways/status` | Live gateway status. With several servers, `server` is the one a trunk is on, when it is on just one |
 | POST | `/api/system/gateways/:id/restart` | Take a trunk down and load it again from its settings |
 | GET/POST/PUT/DELETE | `/api/system/outbound-routes[/:id]` | The system's routes for outside calls |

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/netip"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -246,39 +245,10 @@ func (h *Handler) trunkView(g *models.Gateway, allowed bool, rules []string) ten
 	}
 	if validSofiaName("gateway", g.GatewayName) == nil && fsConnected(h) {
 		if out, err := fsAPIFunc(h, "sofia status gateway "+g.GatewayName); err == nil {
-			v.State = trunkState(out)
+			v.State = trunks.State(out)
 		}
 	}
 	return v
-}
-
-// trunkFields reads the switch's answer about a trunk.
-func trunkFields(out string) map[string]string {
-	field := map[string]string{}
-	for _, line := range strings.Split(out, "\n") {
-		if name, value, ok := strings.Cut(line, "\t"); ok {
-			field[strings.TrimSpace(name)] = strings.TrimSpace(value)
-		}
-	}
-	return field
-}
-
-// trunkState puts the switch's answer about a trunk in one word.
-func trunkState(out string) string {
-	field := trunkFields(out)
-	switch {
-	case field["State"] == "":
-		return "unknown"
-	case slices.Contains([]string{"UNREGED", "TRYING", "REGISTER"}, field["State"]):
-		return "connecting"
-	case !strings.HasPrefix(field["Status"], "UP"):
-		return "down"
-	case field["State"] == "REGED":
-		return "registered"
-	case field["State"] == "NOREG":
-		return "up"
-	}
-	return "down"
 }
 
 // externalAddress is where carriers send calls, "" when it isn't known.
