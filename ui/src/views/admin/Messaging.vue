@@ -146,6 +146,7 @@
 </template>
 
 <script setup>
+import { socketUrl } from '@/utils/socketUrl'
 import { activeTenantId } from '@/services/tenantContext'
 import { ref, computed, onMounted, onBeforeUnmount, inject, nextTick } from 'vue'
 import { MessageSquarePlus, MessageSquare, Search, Paperclip, Send, X, Check } from 'lucide-vue-next'
@@ -434,10 +435,7 @@ const refreshSoon = (threadId) => {
 const connect = () => {
   const token = localStorage.getItem('token')
   if (!token || closed) return
-  const apiUrl = import.meta.env.VITE_API_URL || ''
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const host = apiUrl ? new URL(apiUrl).host : window.location.host
-  ws = new WebSocket(`${proto}//${host}/api/ws/notifications?tenant=${activeTenantId() || ''}`)
+  ws = new WebSocket(socketUrl('/ws/notifications', { tenant: activeTenantId() || '' }))
   ws.onopen = () => { retry = 0; ws.send(JSON.stringify({ type: 'auth', token })) }
   ws.onmessage = (ev) => {
     try {
