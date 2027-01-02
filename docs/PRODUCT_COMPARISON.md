@@ -40,7 +40,7 @@ What each one teaches:
 
 ## 2. Summary
 
-Of 168 items the four products list between them, CallSign has 63 working, 40 partly and 1 as a page only. It lacks 62, and 2 aren't its job.
+Of 168 items the four products list between them, CallSign has 65 working, 39 partly and 1 as a page only. It lacks 61, and 2 aren't its job.
 
 | Area | ✅ | 🟡 | 🔲 | ❌ |
 |---|---|---|---|---|
@@ -50,13 +50,13 @@ Of 168 items the four products list between them, CallSign has 63 working, 40 pa
 | Call center | 6 | 3 |  | 6 |
 | Outbound campaigns | 1 | 1 |  | 5 |
 | Messaging | 4 | 1 | 1 | 10 |
-| Apps, meetings and contacts | 5 | 5 |  | 10 |
+| Apps, meetings and contacts | 7 | 4 |  | 9 |
 | AI | 3 | 3 |  | 7 |
 | Integrations | 1 | 4 |  | 5 |
 | Reports | 1 | 2 |  | 4 |
 | Security | 4 | 4 |  | 1 |
 | Running the system | 5 | 6 |  | 4 |
-| **All** | **63** | **40** | **1** | **62** |
+| **All** | **65** | **39** | **1** | **61** |
 
 - **The core phone system holds up well.** Most gaps in basic calling are small: returning a call to the person who made it, ringing back when a busy colleague is free, moving a call between your own devices.
 - **The biggest gaps are around the calls:** ready-made CRM and Microsoft 365 links, chat between colleagues, WhatsApp and web chat, video, native mobile apps.
@@ -203,9 +203,9 @@ Of 168 items the four products list between them, CallSign has 63 working, 40 pa
 | Desk phone control from the computer | S | | | | 🟡 | Places calls on your own phone. Can't answer or hold on it |
 | Windows dialing driver (TAPI) | S | | | | ❌ | |
 | Personal contacts | S | • | | | ✅ | |
-| Company contacts | S | • | • | | 🟡 | Users see them, but there's no admin page or import. They are added through the API |
+| Company contacts | S | • | • | | ✅ | Admin page, CSV import with a preview, export. Names show on calls and in call history |
 | Several phonebooks with their own access | E | | | | ❌ | |
-| Phonebook on desk phones (LDAP or XML) | S | | | | ❌ | |
+| Phonebook on desk phones (LDAP or XML) | S | | | | ✅ | XML, for Yealink, Grandstream, Polycom and Snom. Not tried on a real phone yet |
 | Contacts from a database (SQL, LDAP) | E | | | | ❌ | |
 | Video calls and meetings, screen sharing | U | N | • | C | ❌ | |
 | Door phone video | • | | • | | 🟡 | Door phones ring extensions. No picture |
@@ -317,7 +317,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 | # | What | Size | Offered by |
 |---|---|---|---|
 | | **First: small gaps people notice** | | |
-| 1 | [Company contacts](#company-contacts), with import, and on desk phones | M | Yeastar, Ringover, UniFi Talk |
+| 1 | [Company contacts](#company-contacts), with import, and on desk phones. **Done** | M | Yeastar, Ringover, UniFi Talk |
 | 2 | [Import extensions](#import-extensions) from a file. **Done** | S | Yeastar, Ringover |
 | 3 | [Toll-fraud guard](#toll-fraud-guard) | M | Yeastar |
 | 4 | [Alerts](#alerts-for-queues-trunks-and-attacks) for queues, trunks and attacks | S | Yeastar, RingCentral |
@@ -349,6 +349,8 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 ### 5.2 Briefs: first
 
 #### Company contacts
+
+**Built 2027-01-01** (Communications → Contacts). Groups that only some extensions see are still to do.
 
 - **People get:** one shared phonebook. Callers show by name in the softphone, call history and on desk phones.
 - **Already here:** the contact record with several numbers, groups and tags; the API to add, change and look up by number; users already see shared contacts in the portal.
@@ -463,7 +465,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 
 ### 5.5 Suggested order
 
-1. **Import extensions and company contacts.** They make a trial customer's move possible.
+1. **Import extensions and company contacts.** Done. They make a trial customer's move possible.
 2. **Toll-fraud guard and alerts.** They should be in place before real customers' calls run through it.
 3. **Notes and results, returning callers, missed-call texts.** These are what people will notice day to day.
 4. **A design for the AI receptionist,** started alongside, since it takes the longest to get right.

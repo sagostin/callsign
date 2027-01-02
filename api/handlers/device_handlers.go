@@ -691,6 +691,19 @@ func (h *Handler) GetDeviceConfigSecure(c *fiber.Ctx) error {
 		return refuse("PROVISION_DENIED", "disabled", "Provisioning disabled for tenant", tenant.Domain)
 	}
 
+	// The shared contacts, for the whole company's phones. A phone's own
+	// directory (…-directory.xml) isn't kept here; with none, it takes the
+	// shared one.
+	if book := models.PhonebookFile(c.Params("mac")); book != nil && tenant.PhonebookOnPhones {
+		list, err := models.Phonebook(h.DB, tenant.ID, book.Max)
+		if err != nil {
+			h.logError("DEVICE", "GetDeviceConfigSecure: contacts: "+err.Error(), nil)
+			return c.Status(fiber.StatusInternalServerError).SendString("Error")
+		}
+		c.Set("Content-Type", "text/xml; charset=utf-8")
+		return c.Send(book.Write(list))
+	}
+
 	// Phones ask for files CallSign doesn't have, besides their own: one
 	// for their model (y000000000108.cfg, cfggxp2130.xml) or a boot file.
 	// That isn't walking MACs, so it isn't counted.
@@ -746,11 +759,12 @@ var macInFileName = regexp.MustCompile(`[0-9a-f]{12}`)
 var yealinkModelFile = regexp.MustCompile(`^y[0-9]{12}\.`)
 
 // sharedPhoneFile reports whether a requested name isn't one phone's
-// settings: it has no MAC, or it's a model's or a boot file.
+// settings: it has no MAC, or it's a model's, a boot file
+// or a directory.
 func sharedPhoneFile(name string) bool {
 	name = strings.ToLower(name)
 	mac := macFromFileName(strings.TrimSuffix(name, filepath.Ext(name)))
-	return !macInFileName.MatchString(mac) || mac == "000000000000" ||
+	return !macInFileName.MatchString(mac) || mac == "000000000000" || strings.HasSuffix(name, "-directory.xml") ||
 		yealinkModelFile.MatchString(name) || strings.HasSuffix(name, ".boot")
 }
 
@@ -802,8 +816,11 @@ func (h *Handler) provisioningVariables(c *fiber.Ctx, device *models.Device, tmp
 		pbx = certs.Host(h.Config.PublicURL)
 	}
 	vars := models.BuildProvisioningVariables(device.ConnectingVia(pbx), tmpl, tenant, time.Now())
-	vars.SetPhoneURLs(device, tmpl, h.phoneBaseURL(c), "/api/provision/"+tenant.UUID.String()+"/"+tenant.ProvisioningSecret+"/",
-		models.ChooseFirmware(h.DB, device, tmpl))
+	base, dir := h.phoneBaseURL(c), "/api/provision/"+tenant.UUID.String()+"/"+tenant.ProvisioningSecret+"/"
+	vars.SetPhoneURLs(device, tmpl, base, dir, models.ChooseFirmware(h.DB, device, tmpl))
+	if err := vars.SetPhonebook(h.DB, device, tmpl, tenant, base, dir); err != nil {
+		h.logError("DEVICE", "provisioningVariables: contacts: "+err.Error(), nil)
+	}
 	return vars
 }
 

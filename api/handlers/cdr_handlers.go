@@ -83,6 +83,8 @@ type cdrRow struct {
 	Status string `json:"status"`
 	// RecordingID is the call's recording, if it's still there.
 	RecordingID uint `json:"recording_id,omitempty" gorm:"-"`
+	// ContactName is the shared contact outside the company it was with.
+	ContactName string `json:"contact_name,omitempty" gorm:"-"`
 }
 
 func (h *Handler) ListCDR(c *fiber.Ctx) error {
@@ -130,6 +132,13 @@ func (h *Handler) ListCDR(c *fiber.Ctx) error {
 		return failed(err)
 	}
 	h.addRecordings(tenantID, rows)
+	if nameOf, err := models.ContactNames(h.DB, tenantID, nil); err != nil {
+		h.logError("CDR", "ListCDR: contacts: "+err.Error(), h.reqFields(c, nil))
+	} else {
+		for i := range rows {
+			rows[i].ContactName = nameOf(rows[i].OutsideNumber())
+		}
+	}
 
 	return c.JSON(fiber.Map{
 		"data":     rows,

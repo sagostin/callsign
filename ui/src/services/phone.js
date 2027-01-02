@@ -6,6 +6,7 @@ import { startRing, stopRing, readyRinger } from './ringer'
 import { app, notify, closeNotifications, startWorker } from './appInstall'
 import { syncClosedCalls } from './push'
 import { followCaptions } from './captions'
+import { extensionPortalAPI } from './api'
 
 export const sip = getSipService()
 
@@ -142,6 +143,17 @@ function tryNow() {
   if (retry && down && navigator.onLine !== false && document.visibilityState === 'visible') connect()
 }
 
+// ---- Who it is ----
+
+// The name they have in your contacts or the company's, for a call either
+// way. A name the phone system put more into (the line they rang) stays.
+async function whoIsIt(id) {
+  const number = sip.currentCall.remoteNumber
+  if (!id || !/\d{7}/.test(number.replace(/\D/g, ''))) return
+  const name = await extensionPortalAPI.lookupContact(number).then((r) => r.data?.name, () => '')
+  if (name && sip.currentCall.id === id && !sip.currentCall.remoteName.includes(name)) sip.currentCall.remoteName = name
+}
+
 // ---- Incoming calls ----
 
 export async function answer(toast) {
@@ -238,6 +250,7 @@ export function startPhone(withRouter, toast) {
   scope.run(() => {
     watch(() => sip.state.connectionState, watchConnection)
     watch(isRinging, ringing)
+    watch(() => sip.currentCall.id, whoIsIt)
     watch(() => app.notifications, () => { if (sip.state.connectionState === SipState.REGISTERED) syncClosedCalls() })
     // A call refused by the far end, or ended because its audio couldn't get
     // through, says why.

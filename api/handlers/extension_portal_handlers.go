@@ -3,6 +3,7 @@ package handlers
 import (
 	"callsign/middleware"
 	"callsign/models"
+	"cmp"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -101,7 +102,22 @@ func (h *Handler) GetExtensionCallHistory(c *fiber.Ctx) error {
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't load your calls"})
 	}
 
-	return c.JSON(fiber.Map{"data": cdrs})
+	nameOf, err := models.ContactNames(h.DB, tenantID, ext)
+	if err != nil {
+		h.logError("USER_PORTAL", "GetExtensionCallHistory: contacts: "+err.Error(), h.reqFields(c, nil))
+		return c.JSON(fiber.Map{"data": cdrs})
+	}
+	rows := make([]namedCall, len(cdrs))
+	for i := range cdrs {
+		rows[i] = namedCall{cdrs[i], nameOf(cdrs[i].OutsideNumber())}
+	}
+	return c.JSON(fiber.Map{"data": rows})
+}
+
+// namedCall is a call with who it was with, if they're a contact.
+type namedCall struct {
+	models.CallRecord
+	ContactName string `json:"contact_name,omitempty"`
 }
 
 // GetExtensionVoicemail returns the voicemail box and messages for the extension.
@@ -358,47 +374,60 @@ type portalContact struct {
 	Shared  bool   `json:"shared"`
 }
 
+// portalContactLimit is how many contacts the portal gets at once. Beyond it
+// the user searches.
+const portalContactLimit = 200
+
 // GetExtensionContacts lists the extension's own contacts, then the
-// tenant's shared ones.
+// tenant's shared ones. ?search= looks through them all.
 func (h *Handler) GetExtensionContacts(c *fiber.Ctx) error {
 	ext, ok := h.resolveExtension(c)
 	if !ok {
 		return nil
 	}
 	out := []portalContact{}
+	search := c.Query("search")
 
 	var mine []models.PersonalContact
-	if err := h.DB.Where("tenant_id = ? AND extension_id = ?", ext.TenantID, ext.ID).Order("name").Find(&mine).Error; err != nil {
+	var shared []models.Contact
+	var total int64
+	err := searchContacts(h.DB.Where("tenant_id = ? AND extension_id = ?", ext.TenantID, ext.ID), search,
+		[]string{"name", "company", "email"}, []string{"phone"}).Order("name").Find(&mine).Error
+	q := contactsMatching(h.DB, ext.TenantID, search).Session(&gorm.Session{})
+	if err == nil {
+		err = q.Count(&total).Error
+	}
+	if err == nil {
+		err = q.Order(contactOrder).Limit(portalContactLimit).Find(&shared).Error
+	}
+	if err != nil {
 		h.logError("EXT_PORTAL", "GetExtensionContacts: "+err.Error(), h.reqFields(c, nil))
 		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't load contacts"})
 	}
 	for _, p := range mine {
 		out = append(out, portalContact{ID: p.ID, Name: p.Name, Phone: p.Phone, Email: p.Email, Company: p.Company, Notes: p.Notes})
 	}
-
-	var shared []models.Contact
-	h.DB.Where("tenant_id = ?", ext.TenantID).Order("display_name, last_name, first_name").Limit(1000).Find(&shared)
-	for _, s := range shared {
-		name := strings.TrimSpace(s.DisplayName)
-		if name == "" {
-			name = strings.TrimSpace(s.FirstName + " " + s.LastName)
-		}
-		if name == "" {
-			name = s.Company
-		}
-		phone := s.Phone
-		if phone == "" {
-			phone = s.MobilePhone
-		}
-		if name == "" {
-			name = phone
-		}
-		if name == "" {
-			name = s.Email
-		}
-		out = append(out, portalContact{ID: s.ID, Name: name, Phone: phone, Email: s.Email, Company: s.Company, Shared: true})
+	for i := range shared {
+		s := &shared[i]
+		phone := cmp.Or(s.Phone, s.MobilePhone, s.PhoneAlt)
+		out = append(out, portalContact{ID: s.ID, Name: cmp.Or(s.Label(), phone, s.Email), Phone: phone, Email: s.Email, Company: s.Company, Shared: true})
 	}
-	return c.JSON(fiber.Map{"data": out})
+	return c.JSON(fiber.Map{"data": out, "more": total - int64(len(shared))})
+}
+
+// LookupExtensionContact: GET /extension/portal/contacts/lookup?phone= says
+// who has a number: one of the extension's own contacts, or a shared one.
+func (h *Handler) LookupExtensionContact(c *fiber.Ctx) error {
+	ext, ok := h.resolveExtension(c)
+	if !ok {
+		return nil
+	}
+	name, err := models.ContactName(h.DB, ext.TenantID, ext, c.Query("phone"))
+	if err != nil {
+		h.logError("EXT_PORTAL", "LookupExtensionContact: "+err.Error(), h.reqFields(c, nil))
+		return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't look up the number"})
+	}
+	return c.JSON(fiber.Map{"data": fiber.Map{"name": name}})
 }
 
 // contactInput is what a person types for a contact.

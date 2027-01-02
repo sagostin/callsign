@@ -459,10 +459,38 @@ const callerMark = "      <!-- callsign: provider's call blocks %d %d -->"
 
 var callerMarkRE = regexp.MustCompile(`      <!-- callsign: provider's call blocks (\d+) (\d+) -->\n`)
 
-// withCaller puts the provider's call block into a number's dialplan, if one
-// stops this caller.
+// contactMark is where the caller's name goes, if they're one of the tenant's
+// shared contacts.
+const contactMark = "          <!-- callsign: contact's name %d -->"
+
+var contactMarkRE = regexp.MustCompile(`          <!-- callsign: contact's name (\d+) -->\n`)
+
+// withContact gives the caller the name they have in the tenant's contacts.
+// It goes in before anything uses the name: prefixes, queues, voicemail, the
+// phones and the call record.
+func (h *FSHandler) withContact(req *XMLCurlRequest, xml string) string {
+	line, looked := "", false
+	return contactMarkRE.ReplaceAllStringFunc(xml, func(mark string) string {
+		if looked || req.AnyCaller {
+			return line
+		}
+		looked = true
+		tenantID, _ := strconv.ParseUint(contactMarkRE.FindStringSubmatch(mark)[1], 10, 64)
+		name, err := models.ContactName(h.DB, uint(tenantID), nil, req.CallerIDNumber)
+		if err != nil {
+			log.Errorf("Contact lookup failed: %v", err)
+		}
+		if r := []rune(models.CallerNameText(name)); len(r) > 0 {
+			line = `          <action application="set_profile_var" data="caller_id_name=` + xmlEscape(string(r[:min(len(r), 80)])) + `"/>` + "\n"
+		}
+		return line
+	})
+}
+
+// withCaller puts what depends on the caller into a number's dialplan: the
+// provider's call block, if one stops them, and their name.
 func (h *FSHandler) withCaller(req *XMLCurlRequest, xml string) string {
-	return callerMarkRE.ReplaceAllStringFunc(xml, func(mark string) string {
+	return callerMarkRE.ReplaceAllStringFunc(h.withContact(req, xml), func(mark string) string {
 		if req.AnyCaller {
 			return ""
 		}
@@ -505,6 +533,7 @@ func (h *FSHandler) inboundRouteXML(name, dialed, caller, rule string, dest *mod
 	w(`          <action application="set" data="tenant_id=%d"/>`, tenant.ID)
 	w(`          <action application="set" data="call_direction=inbound"/>`)
 	w(`          <action application="set" data="inbound_number=%s"/>`, xmlEscape(dest.DestinationNumber))
+	w(contactMark, tenant.ID)
 	w(`          <action application="set" data="limit_ignore_transfer=true"/>`)
 	w(`          <action application="limit" data="%s"/>`, xmlEscape(models.InboundLineLimit(h.DB, tenant.ID, time.Now())))
 	for _, v := range models.LanguageVars(tenant.ID, models.Language(h.DB, tenant.ID, nil)) {

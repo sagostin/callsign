@@ -1,6 +1,7 @@
 package models
 
 import (
+	"cmp"
 	"time"
 
 	"github.com/google/uuid"
@@ -336,16 +337,8 @@ func (c *Contact) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
-// FullName returns the contact's full name
-func (c *Contact) FullName() string {
-	if c.DisplayName != "" {
-		return c.DisplayName
-	}
-	if c.FirstName == "" && c.LastName == "" {
-		return c.Phone
-	}
-	return c.FirstName + " " + c.LastName
-}
+// FullName is what the contact is called, or its number if it has no name.
+func (c *Contact) FullName() string { return cmp.Or(c.Label(), c.Phone) }
 
 // ContactWebhook defines a webhook source for contact data
 type ContactWebhook struct {

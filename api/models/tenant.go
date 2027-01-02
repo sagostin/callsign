@@ -50,6 +50,8 @@ type Tenant struct {
 	// URL pattern: /provision/{tenant_uuid}/{provisioning_secret}/{mac}.cfg
 	ProvisioningSecret  string `json:"provisioning_secret"`                      // Secret token in URL path
 	ProvisioningEnabled bool   `json:"provisioning_enabled" gorm:"default:true"` // Enable/disable provisioning
+	// PhonebookOnPhones puts the shared contacts on the desk phones.
+	PhonebookOnPhones bool `json:"phonebook_on_phones" gorm:"default:false"`
 
 	// PasswordSignIn is "allowed" or "sso_only": with SSO only, the tenant's
 	// admins sign in through its identity provider, apart from emergency

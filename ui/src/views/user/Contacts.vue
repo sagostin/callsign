@@ -13,13 +13,13 @@
     </div>
 
     <div v-if="activeTab === 'added'">
-      <input v-if="contacts.added.length > 6" v-model="search" class="input-field search" type="search" placeholder="Search contacts" aria-label="Search contacts">
+      <input v-if="contacts.added.length > 6 || search" v-model="search" class="input-field search" type="search" placeholder="Search contacts" aria-label="Search contacts">
       <div class="contact-list">
-       <div v-if="contacts.added.length === 0" class="empty-state">
+       <div v-if="contacts.added.length === 0 && !search" class="empty-state">
          No contacts yet. Contacts you add are yours alone; your company's shared contacts show here too.
        </div>
-       <div v-else-if="shownContacts.length === 0" class="empty-state">No contacts match "{{ search }}".</div>
-       <div class="contact-card" v-for="c in shownContacts" :key="(c.shared ? 's' : 'p') + c.id">
+       <div v-else-if="contacts.added.length === 0" class="empty-state">No contacts match "{{ search }}".</div>
+       <div class="contact-card" v-for="c in contacts.added" :key="(c.shared ? 's' : 'p') + c.id">
         <div class="avatar bg-indigo-100 text-indigo-600">{{ c.initials }}</div>
         <div class="info">
            <div class="name">{{ c.name }} <span v-if="c.shared" class="shared-tag" title="Your company's shared contact">Shared</span></div>
@@ -36,6 +36,7 @@
         </div>
       </div>
       </div>
+      <p v-if="more" class="more">{{ more.toLocaleString() }} more. Search to find them.</p>
     </div>
 
     <div v-if="form" class="modal-overlay" @click.self="form = null" @keydown.esc="form = null">
@@ -139,7 +140,7 @@
 
 <script setup>
 import { askFirst } from '@/composables/useAsk'
-import { ref, computed, nextTick, onMounted, inject } from 'vue'
+import { ref, watch, nextTick, onMounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { Phone, PhoneForwarded, MessageSquare, Bot, Zap, Pencil, X } from 'lucide-vue-next'
 import { useClickToCall } from '../../composables/useClickToCall'
@@ -164,6 +165,25 @@ const contacts = ref({
 
 const speedDialGroups = ref([])
 
+// The extension's own contacts, then the company's shared ones: the first
+// few hundred, and a search finds the rest.
+const search = ref('')
+const more = ref(0)
+let asked = 0 // only the latest answer counts
+const findContacts = async () => {
+  const mine = ++asked
+  try {
+    const res = await extensionPortalAPI.getContacts({ search: search.value.trim() })
+    if (mine !== asked) return
+    contacts.value.added = res.data.map(c => ({ ...c, number: c.phone, initials: initialsOf(c.name) }))
+    more.value = res._meta?.more || 0
+  } catch (err) {
+    console.error('Failed to load contacts:', err)
+  }
+}
+let typing = null
+watch(search, () => { clearTimeout(typing); typing = setTimeout(findContacts, 250) })
+
 const fetchContacts = async () => {
   loading.value = true
   try {
@@ -187,18 +207,7 @@ const fetchContacts = async () => {
     console.error('Failed to load directory:', err)
   }
 
-  try {
-    // The extension's own contacts, then the company's shared ones.
-    const contactRes = await extensionPortalAPI.getContacts()
-    const list = contactRes.data?.contacts || contactRes.data || []
-    contacts.value.added = list.map(c => ({
-      ...c,
-      number: c.phone,
-      initials: initialsOf(c.name)
-    }))
-  } catch (err) {
-    console.error('Failed to load personal contacts:', err)
-  }
+  await findContacts()
 
   try {
     // Speed dials
@@ -241,14 +250,6 @@ function dialable(number) {
   return (number || '').replace(/[^0-9+*#]/g, '')
 }
 
-const search = ref('')
-const shownContacts = computed(() => {
-  const q = search.value.trim().toLowerCase()
-  if (!q) return contacts.value.added
-  return contacts.value.added.filter(c =>
-    [c.name, c.company, c.email, c.number].some(v => (v || '').toLowerCase().includes(q)) ||
-    (dialable(q) && dialable(c.number).includes(dialable(q))))
-})
 
 // The add/edit form: null when closed.
 const form = ref(null)
@@ -301,6 +302,8 @@ async function deleteContact() {
 <style scoped>
 .form-group { margin-bottom: 16px; }
 .contact-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; }
+
+.more { margin: 16px 0 0; font-size: 13px; color: var(--text-muted); }
 .search { width: 100%; max-width: 320px; margin-bottom: 16px; }
 .shared-tag { font-size: 12px; font-weight: 500; text-transform: capitalize; color: var(--text-muted); background: var(--bg-app); border-radius: 4px; padding: 1px 6px; margin-left: 4px; vertical-align: middle; }
 .form-error { color: var(--status-bad, #b91c1c); font-size: 13px; margin: 0 0 12px; }

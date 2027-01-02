@@ -111,7 +111,7 @@
           <td class="mono">{{ record.extension }}</td>
           <td>{{ record.callerName }}</td>
           <td class="mono">{{ record.callerNumber }}</td>
-          <td class="mono">{{ record.destination }}</td>
+          <td class="mono">{{ record.destination }}<span v-if="record.calledName" class="called">{{ record.calledName }}</span></td>
           <td>
             <button v-if="record.recordingId" class="btn-icon small" title="Play recording" aria-label="Play recording" @click.stop="playRecording(record)" @keydown.stop>
               <PlayIcon class="icon-xs" />
@@ -256,7 +256,8 @@ async function fetchCDR() {
       id: r.id,
       direction: r.direction || 'inbound',
       extension: r.extension || r.caller_id_number || '',
-      callerName: r.caller_id_name || 'Unknown',
+      callerName: (r.direction === 'inbound' && r.contact_name) || r.caller_id_name || 'Unknown',
+      calledName: r.direction === 'outbound' ? r.contact_name : '',
       callerNumber: r.caller_id_number || '',
       destination: r.destination_number || '',
       recordingId: r.recording_id || 0,
@@ -408,6 +409,7 @@ const ariaSort = (by) => (sort.value.by === by ? (sort.value.order === 'asc' ? '
 </script>
 
 <style scoped>
+.called { display: block; font-family: var(--font-family); font-size: var(--text-xs); color: var(--text-muted); }
 .search-input { width: 100%; }
 .filter-group { display: flex; align-items: center; gap: 8px; }
 .filter-group label { font-size: 11px; font-weight: 600; color: var(--text-muted); }

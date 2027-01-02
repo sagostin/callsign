@@ -80,7 +80,6 @@ var portalCases = map[string]portalCase{
 	"POST /api/live/captions/start":                         {kind: phone, path: "/api/live/captions/start", body: `{"uuid":"11111111-1111-1111-1111-111111111111"}`},
 	"POST /api/live/captions/stop":                          {kind: phone, path: "/api/live/captions/stop", body: `{"uuid":"11111111-1111-1111-1111-111111111111"}`},
 	"GET /api/greetings/voices":                             {kind: open, path: "/api/greetings/voices"},
-	"POST /api/contacts":                                    {kind: open, path: "/api/contacts", body: `{"first_name":"New"}`},
 	"POST /api/devices/:mac/dial":                           {kind: phone, path: "/api/devices/AABBCCDDEEFF/dial", body: `{"number":"1002"}`},
 	"POST /api/devices/:mac/transfer":                       {kind: phone, path: "/api/devices/AABBCCDDEEFF/transfer", body: `{"destination":"1002","type":"blind"}`},
 	"GET /api/fax/jobs":                                     {kind: listed, path: "/api/fax/jobs"},

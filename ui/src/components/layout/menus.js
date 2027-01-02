@@ -7,7 +7,7 @@
 //   pages:  other pages that belong to it
 //   folds:  the group can be folded away; `open` starts it unfolded
 import {
-  Activity, AlarmClock, Archive, AudioLines, BarChart3, BookKey, Building, Cable, ClipboardList, Clock, Container, Download,
+  Activity, AlarmClock, Archive, AudioLines, BarChart3, BookKey, BookUser, Building, Cable, ClipboardList, Clock, Container, Download,
   FileCode, GalleryVerticalEnd, Gauge, GitMerge, Globe, Hash, IdCard, Layers, LayoutDashboard, ListOrdered, MapPin,
   Megaphone, Menu, MessageCircle, MessageSquare, MonitorSmartphone, Network, Phone, PhoneCall, PhoneForwarded,
   PhoneIncoming, PlayCircle, PlugZap, Printer, Search, Server, Settings, Shield, ShieldBan, ShieldCheck, SlidersHorizontal, Smartphone, Split,
@@ -61,6 +61,7 @@ export const TENANT_MENU = [
   { title: 'Communications', folds: true, items: [
     { label: 'Messaging', to: '/admin/messaging', area: 'messages', icon: MessageSquare, module: 'texting', also: 'texts sms' },
     { label: 'Messaging Numbers', to: '/admin/messaging-numbers', area: 'messages', icon: Smartphone, module: 'texting', also: 'texts sms' },
+    { label: 'Contacts', to: '/admin/contacts', area: 'messages', icon: BookUser, also: 'phonebook address book directory customers' },
     { label: 'Chat', to: '/admin/chat', area: 'messages', icon: MessageCircle },
     { label: 'Conferences', to: '/admin/conferences', area: 'conferences', icon: Video, module: 'conference', also: 'meetings' },
     { label: 'Fax Server', to: '/admin/fax', area: 'fax', icon: Printer, module: 'fax' },

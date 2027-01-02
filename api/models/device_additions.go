@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"text/template"
@@ -69,7 +70,7 @@ type PortAdditionData struct {
 type ConfigAddition struct {
 	Name     string `json:"name"`
 	Value    string `json:"value"`
-	From     string `json:"from"` // profile, device, extension, line
+	From     string `json:"from"` // contacts, profile, device, extension, line
 	Port     int    `json:"port,omitempty"`
 	Replaced bool   `json:"replaced"` // the template had it
 }
@@ -231,7 +232,7 @@ func deviceAdditions(d *Device, tmpl *DeviceTemplate, vars ProvisioningVariables
 		return p
 	}
 
-	var out []ConfigAddition
+	out := slices.Clone(vars.phonebook) // anything of the admin's wins over these
 	add := func(text, from string, n int, data interface{}) error {
 		got, err := renderAdditions(text, data)
 		for i := range got {

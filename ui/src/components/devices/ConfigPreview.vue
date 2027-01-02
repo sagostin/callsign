@@ -34,7 +34,7 @@
 import { computed, onMounted, ref } from 'vue'
 const props = defineProps({ preview: { type: Object, required: true }, gateway: Boolean })
 defineEmits(['close'])
-const FROM = { profile: 'Device profile', device: 'This device', extension: 'The extension, for this type', line: 'Its own' }
+const FROM = { contacts: 'The shared contacts', profile: 'Device profile', device: 'This device', extension: 'The extension, for this type', line: 'Its own' }
 const box = ref(null)
 onMounted(() => box.value?.focus())
 // Lines with a setting that was added or changed.
