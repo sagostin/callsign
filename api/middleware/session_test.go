@@ -34,7 +34,8 @@ func newAuth(t *testing.T) (*AuthMiddleware, *gorm.DB, *clock) {
 	if err := db.AutoMigrate(&models.AuthSession{}, &models.User{}, &models.Extension{}, &models.SettingValue{}); err != nil {
 		t.Fatal(err)
 	}
-	clk := &clock{t: time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)}
+	// Near the real time: the models end only sessions that haven't expired
+	clk := &clock{t: time.Now().UTC().Truncate(time.Second)}
 	a := NewAuthMiddleware(&config.Config{JWTSecret: strings.Repeat("s", 32)}, db)
 	a.now = clk.now
 	return a, db, clk
