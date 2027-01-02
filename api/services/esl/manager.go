@@ -30,6 +30,9 @@ type Manager struct {
 	Email     *email.Service
 	// OnEmergency is told when a call goes to an emergency number.
 	OnEmergency func(tenantID uint, callID, number, from string, at time.Time)
+	// OnOutsideLeg is told of each leg to a carrier as it starts, is
+	// answered and ends (see outsidelegs.go). It is called in order.
+	OnOutsideLeg func(OutsideLeg)
 
 	// liveMedia is whether FreeSWITCH has mod_ws_bridge loaded, checked on
 	// each ESL connect (live transcription needs it).

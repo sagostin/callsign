@@ -296,7 +296,7 @@ func (s *Service) forwardTo(ctx *callContext, owner *models.Extension, dest stri
 			return false
 		}
 		s.recordIfNeeded(ctx, nil, dest)
-		return s.routeOutside(ctx, dest, p.TollAllow, p.Tags, ctx.who(owner.Extension)+"'s call permissions", timeout) == outsideRouted
+		return s.routeOutside(ctx, dest, owner.Extension, p.TollAllow, p.Tags, ctx.who(owner.Extension)+"'s call permissions", timeout) == outsideRouted
 	}
 
 	// A ring group, queue, IVR and so on: the dialplan routes it.

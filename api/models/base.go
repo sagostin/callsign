@@ -237,6 +237,10 @@ func AutoMigrate(db *gorm.DB) error {
 		// Used by handlers and services but previously never migrated
 		&CallBlock{},
 		&ProviderBlock{},
+		&CallLimit{},
+		&ProviderCallLimit{},
+		&OutsideCall{},
+		&CallLimitHit{},
 		&WakeupCall{},
 		&CallRequest{},
 		&MissedCallRecord{},

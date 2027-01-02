@@ -11,7 +11,7 @@ import {
   FileCode, GalleryVerticalEnd, Gauge, GitMerge, Globe, Hash, IdCard, Layers, LayoutDashboard, ListOrdered, MapPin,
   Megaphone, Menu, MessageCircle, MessageSquare, MonitorSmartphone, Network, Phone, PhoneCall, PhoneForwarded,
   PhoneIncoming, PlayCircle, PlugZap, Printer, Search, Server, Settings, Shield, ShieldBan, ShieldCheck, SlidersHorizontal, Smartphone, Split,
-  Terminal, UserCog, Users, Video, Voicemail, Volume2, Zap,
+  Terminal, UserCog, Users, Video, Voicemail, Volume2, Zap, OctagonAlert
 } from 'lucide-vue-next'
 
 export const TENANT_MENU = [
@@ -53,6 +53,7 @@ export const TENANT_MENU = [
   ] },
   { title: 'Outbound Calls', folds: true, items: [
     { label: 'Routing Rules', to: '/admin/routing-rules', area: 'outbound', icon: Split, also: 'routes' },
+    { label: 'Call Limits', to: '/admin/call-limits', area: 'outbound', icon: OctagonAlert, also: 'toll fraud international countries' },
     { label: 'Account Codes', to: '/admin/account-codes', area: 'outbound', icon: BookKey },
     { label: 'Own Trunks', to: '/admin/own-trunks', area: 'outbound', icon: Cable, also: 'carriers gateways' },
     { label: 'Dial Plans', to: '/admin/dial-plans', area: 'outbound', icon: FileCode },
@@ -104,6 +105,7 @@ export const SYSTEM_MENU = [
     { label: 'Access Control', to: '/system/acls', icon: Shield },
     { label: 'Trunks', to: '/system/trunks', icon: Cable, also: 'carriers gateways' },
     { label: 'System Routing', to: '/system/routing', icon: GitMerge },
+    { label: 'Call Limits', to: '/system/call-limits', icon: OctagonAlert, also: 'toll fraud' },
     { label: 'Block List', to: '/system/call-blocks', icon: ShieldBan },
     { label: 'Global Dial Plans', to: '/system/global-dial-plans', icon: Globe },
     { label: 'Messaging', to: '/system/messaging', icon: MessageSquare },

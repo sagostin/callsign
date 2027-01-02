@@ -177,6 +177,7 @@ func RunSeeds(db *gorm.DB) error {
 		SeedDefaultAdmin,
 		SeedDefaultTenantProfile,
 		SeedDefaultOutboundRoutes,
+		SeedCallLimits,
 		SeedDefaultSounds,
 		SeedDefaultChatplans,
 		SeedSystemDeviceTemplates,

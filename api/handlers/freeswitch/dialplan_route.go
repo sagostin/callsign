@@ -1,6 +1,7 @@
 package freeswitch
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -90,6 +91,9 @@ func (h *FSHandler) buildOutboundRoute(req *XMLCurlRequest) string {
 	}
 	set := h.outboundRules(req)
 	pick, err := models.PickRule(h.DB, set.TenantID, models.CountryByCode(set.Country), h.rulesFor(set, req.DestinationNumber), req.routeCall())
+	if errors.Is(err, models.ErrCallLimit) || errors.Is(err, models.ErrCountryOff) {
+		models.LogCallStep(h.DB, set.TenantID, req.ChannelUUID, models.StepBlocked, pick.Refusal(err), pick.Number)
+	}
 	return h.outboundRouteXML(req, set, pick, err)
 }
 
@@ -104,7 +108,7 @@ func (req *XMLCurlRequest) routeCall() models.RouteCall {
 	number := req.DestinationNumber
 	return models.RouteCall{
 		Number: number, Dialled: models.DialledNumber(number, req.Dialled, req.DialledAs), TollAllow: req.TollAllow,
-		Tags: models.SplitTags(req.Tags), Inside: models.MaySendInside(req.ChannelName, req.ByPerson, req.SentIn),
+		Extension: cmp.Or(req.LinkedExtension, req.UserName), Tags: models.SplitTags(req.Tags), Inside: models.MaySendInside(req.ChannelName, req.ByPerson, req.SentIn),
 		Location: models.LocationOf(req.Location), At: req.At, Code: models.CodeOfPass(req.CodePass, req.ChannelUUID, number),
 	}
 }
@@ -240,6 +244,7 @@ func (h *FSHandler) outboundRouteXML(req *XMLCurlRequest, set outboundRules, pic
 	if pick.Emergency {
 		lines = set.LinesSOS
 	}
+	lines = pick.CarrierVars(lines, set.TenantID, req.routeCall().Extension)
 	legs := make([]string, len(pick.Gateways))
 	for i := range pick.Gateways {
 		legs[i] = pick.Gateways[i].DialString(pick.Sent)

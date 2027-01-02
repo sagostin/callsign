@@ -345,6 +345,8 @@ func PickRoute(db *gorm.DB, tenantID uint, number string) (models.OutboundPick, 
 		return pick, errors.New("a call block stops calls to this number")
 	case errors.Is(err, models.ErrNeedsCode), errors.Is(err, models.ErrNoCodes):
 		return pick, errors.New("the route for this number needs an account code, which an alert can't enter")
+	case errors.Is(err, models.ErrCallLimit), errors.Is(err, models.ErrCountryOff):
+		return pick, errors.New(strings.ToLower(pick.Refusal(err)[:1]) + pick.Refusal(err)[1:])
 	case errors.Is(err, models.ErrNumberBarred):
 		return pick, errors.New("on-call alerts can't call international or premium numbers")
 	case err != nil:
@@ -395,7 +397,7 @@ func (w *Worker) call(a *models.OnCallAlert, c models.OnCallContact, l models.On
 		o = w.dial(command(a, &tenant, l.CallFrom, gw.Leg(pick.Sent), []string{
 			"callsign_route=" + varValue(pick.Route.Name), "callsign_gateway=" + gw.GatewayName,
 			"callsign_route_dest=" + pick.Sent, "callsign_route_class=" + varValue(models.RouteOwnClass(pick.Route.TollAllow)),
-			models.LineVars(w.DB, a.TenantID, false)}))
+			pick.CarrierVars(models.LineVars(w.DB, a.TenantID, false), a.TenantID, "")}))
 		if o.noLine = o.noLine && models.LinesFull(w.DB, w.api, a.TenantID); o.noLine || !o.fault {
 			break
 		}

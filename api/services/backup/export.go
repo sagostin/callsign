@@ -64,7 +64,7 @@ var exportSkip = map[string]bool{
 	"event_outboxes": true, "event_deliveries": true, "message_queue_items": true,
 	"media_transcode_jobs": true, "fax_prepareds": true, "fax_pair_states": true,
 	"fax_number_healths": true, "conference_sessions": true, "conference_participants": true,
-	"call_requests": true, "ai_jobs": true, "speech_usage": true, "spoken_by_provider": true, "last_callers": true, "live_streams": true,
+	"call_requests": true, "outside_calls": true, "ai_jobs": true, "speech_usage": true, "spoken_by_provider": true, "last_callers": true, "live_streams": true,
 	"routing_grants": true, "emergency_routes": true, // the provider's trunks, on each server
 	"push_subscriptions": true,                         // tied to this server's key and sign-ins
 	"tenant_exports":     true, "tenant_imports": true, // the exports and imports themselves
@@ -73,7 +73,7 @@ var exportSkip = map[string]bool{
 
 // Tables with a tenant_id that are history, exported only when asked.
 var exportHistory = map[string]bool{
-	"audit_logs": true, "call_events": true, "call_records": true, "call_recordings": true,
+	"audit_logs": true, "call_events": true, "call_limit_hits": true, "call_records": true, "call_recordings": true,
 	"chat_messages": true, "chat_attachments": true, "chat_thread_reads": true, "chat_threads": true,
 	"conversations": true, "messages": true, "message_events": true, "message_media": true,
 	"fax_jobs": true, "fax_attempts": true, "fax_deliveries": true, "voicemail_messages": true,

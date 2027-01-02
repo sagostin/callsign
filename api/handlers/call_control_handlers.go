@@ -104,6 +104,7 @@ func (h *Handler) TransferCall(c *fiber.Ctx) error {
 		call := models.RouteCall{Number: to}
 		if ext := esl.TransferrerOf(h.ESLManager, leg); ext != "" {
 			perms := permsOf(ext)
+			call.Extension = ext
 			call.TollAllow, call.Tags, call.Location = perms.TollAllow, perms.Tags, perms.Location
 		}
 		trial, err := models.TryRoute(h.DB, tenantID, call)

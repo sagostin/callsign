@@ -150,6 +150,10 @@ func (pick *OutboundPick) Refusal(err error) string {
 		return "The tenant is turned off, so only emergency calls go out"
 	case errors.Is(err, ErrNumberBlocked):
 		return "Stopped by call block " + pick.Block.Label()
+	case errors.Is(err, ErrCallLimit):
+		return "The call limit of " + pick.Limit.Text() + " is reached"
+	case errors.Is(err, ErrCountryOff):
+		return "Calls to this country aren't allowed (Call Limits)"
 	case errors.Is(err, ErrRuleRefuses):
 		return "This rule refuses it"
 	case errors.Is(err, ErrRuleTags):

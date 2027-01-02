@@ -70,16 +70,19 @@ type XMLCurlRequest struct {
 	Source            string `form:"source"`
 	// Channel variables the routing rules need.
 	TollAllow string `form:"variable_toll_allow"`
-	Dialled   string `form:"variable_callsign_dialled"`
-	DialledAs string `form:"variable_callsign_dialled_as"`
-	Tags      string `form:"variable_callsign_tags"`
-	Location  string `form:"variable_callsign_location"`
-	Inbound   bool   // a call that came in from outside
-	CIDChosen bool   // models.CIDChosenVar
-	CIDHidden bool   // *67
-	ByPerson  string `form:"variable_callsign_by_person"`
-	SentIn    string `form:"variable_callsign_sent_inside"`
-	CodePass  string `form:"variable_callsign_code_pass"`
+	// Who placed the call: the extension an app or device is, or the login.
+	LinkedExtension string `form:"variable_linked_extension"`
+	UserName        string `form:"variable_user_name"`
+	Dialled         string `form:"variable_callsign_dialled"`
+	DialledAs       string `form:"variable_callsign_dialled_as"`
+	Tags            string `form:"variable_callsign_tags"`
+	Location        string `form:"variable_callsign_location"`
+	Inbound         bool   // a call that came in from outside
+	CIDChosen       bool   // models.CIDChosenVar
+	CIDHidden       bool   // *67
+	ByPerson        string `form:"variable_callsign_by_person"`
+	SentIn          string `form:"variable_callsign_sent_inside"`
+	CodePass        string `form:"variable_callsign_code_pass"`
 	// Where a call from outside came from, and the tenant it's in by now.
 	CameIn     bool      // to the switch, rather than placed by it
 	SourceIP   string    `form:"variable_sip_network_ip"`
@@ -162,6 +165,8 @@ func (h *FSHandler) HandleXMLCurl(c *fiber.Ctx) error {
 		RDNIS:             formFirst(c, "rdnis", "Hunt-RDNIS", "Caller-RDNIS"),
 		Source:            formFirst(c, "source", "Hunt-Source", "Caller-Source"),
 		TollAllow:         c.FormValue("variable_toll_allow"),
+		LinkedExtension:   c.FormValue("variable_linked_extension"),
+		UserName:          c.FormValue("variable_user_name"),
 		Dialled:           c.FormValue("variable_" + models.DialledVar),
 		DialledAs:         c.FormValue("variable_" + models.DialledAsVar),
 		Tags:              c.FormValue("variable_" + models.TagsVar),

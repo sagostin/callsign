@@ -73,6 +73,7 @@ var routeAreas = map[string][]models.AdminArea{
 	"/api/trunks":        {models.AreaOutbound},
 	"/api/number-lists":  {models.AreaOutbound},
 	"/api/account-codes": {models.AreaOutbound},
+	"/api/call-limits":   {models.AreaOutbound},
 
 	"/api/messaging":    {models.AreaMessages},
 	"/api/chat":         {models.AreaMessages},

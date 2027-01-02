@@ -962,6 +962,7 @@ func (v *planView) request(call *planwalk.Call, context, number string) *XMLCurl
 	val := func(name string) string { return call.Vars[name] }
 	return &XMLCurlRequest{Section: "dialplan", Context: context, Domain: v.tenant.Domain, DestinationNumber: number,
 		CallerIDNumber: call.Fields["caller_id_number"], ChannelName: call.Fields["chan_name"], At: v.at,
+		LinkedExtension: val("linked_extension"), UserName: val("user_name"),
 		TollAllow: val("toll_allow"), Dialled: val(models.DialledVar), DialledAs: val(models.DialledAsVar), Tags: val(models.TagsVar),
 		Location: val(models.LocationVar), Inbound: val("call_direction") == "inbound", CIDChosen: val(models.CIDChosenVar) == "true",
 		CIDHidden: val("callsign_cid_hidden") == "true", ByPerson: val(models.ByPersonVar), SentIn: val(models.InsideVar), CodePass: val(models.CodePassVar)}

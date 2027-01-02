@@ -46,6 +46,7 @@ import (
 	"callsign/services/security"
 	"callsign/services/servers"
 	"callsign/services/speech"
+	"callsign/services/tollguard"
 	"callsign/services/transcription"
 	"callsign/services/tts"
 	"callsign/services/wakeup"
@@ -643,6 +644,13 @@ func main() {
 		sos.FromRecord(emergency.Call{TenantID: rec.TenantID, CallID: rec.UUID.String(), Number: rec.DestinationNumber, Extension: from, At: rec.StartTime}, ended)
 	}
 
+	// Calls through carriers are counted, and admins told of limits reached.
+	guard := &tollguard.Guard{DB: db, Server: member.Name(), API: eslManager.API, Email: sos.SendEmail, URL: cfg.PublicURL,
+		System: func(subject, body string) error {
+			return servers.TellAdmins(db, systemEmail(emailService), subject, body)
+		}}
+	eslManager.OnOutsideLeg = guard.Leg
+
 	// Email to fax: fax boxes' mailboxes are checked every minute.
 	stopMail := make(chan struct{})
 	go (&emailfax.Poller{DB: db, Mailer: emailService, Render: render.New()}).Run(stopMail)
@@ -657,6 +665,7 @@ func main() {
 	// People's statuses end at the time they chose.
 	go r.Handler.EndStatuses(stopMail)
 	go broadcast.New(db, eslManager).Run(stopMail)
+	go guard.Run(stopMail)
 	// People on call are told about new voice messages.
 	go (&oncall.Worker{DB: db, Dialer: eslManager, SendEmail: sos.SendEmail, Lamp: eslManager.SendMWI,
 		SendText: func(tenantID uint, from, to, body string) error {

@@ -305,6 +305,9 @@ func (w *Worker) call(c *models.BroadcastCampaign, tenant *models.Tenant, r *mod
 	case errors.Is(err, models.ErrNeedsCode), errors.Is(err, models.ErrNoCodes):
 		w.finish(c, r, outcome{status: models.BroadcastFailed, result: "The route for this number needs an account code, which a broadcast can't enter", final: true})
 		return
+	case errors.Is(err, models.ErrCallLimit), errors.Is(err, models.ErrCountryOff):
+		w.finish(c, r, outcome{status: models.BroadcastFailed, result: pick.Refusal(err), final: true})
+		return
 	case errors.Is(err, models.ErrNumberBarred):
 		w.finish(c, r, outcome{status: models.BroadcastFailed, result: "The broadcast isn't allowed to call this number", final: true})
 		return
@@ -335,7 +338,7 @@ func (w *Worker) call(c *models.BroadcastCampaign, tenant *models.Tenant, r *mod
 		o = w.dial(c, command(c, tenant, r, gw.Leg(pick.Sent), []string{
 			"callsign_route=" + varValue(pick.Route.Name), "callsign_gateway=" + gw.GatewayName,
 			"callsign_route_dest=" + pick.Sent, "callsign_route_class=" + varValue(models.RouteOwnClass(pick.Route.TollAllow)),
-			models.LineVars(w.DB, c.TenantID, false)}))
+			pick.CarrierVars(models.LineVars(w.DB, c.TenantID, false), c.TenantID, "")}))
 		if o.noLine = o.congested && models.LinesFull(w.DB, w.api, c.TenantID); o.noLine {
 			break
 		}
