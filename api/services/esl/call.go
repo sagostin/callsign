@@ -168,6 +168,8 @@ func (c *Call) route(ev *eventsocket.Event) {
 	}
 }
 
+const sayEachDigit = "en number iterated "
+
 // Execute runs an application on the call. With wait set it returns when the
 // application has finished, with its CHANNEL_EXECUTE_COMPLETE event, which
 // carries the channel variables at that point (e.g. Variable_read_result,
@@ -182,6 +184,13 @@ func (c *Call) route(ev *eventsocket.Event) {
 func (c *Call) Execute(app, arg string, wait bool) (*eventsocket.Event, error) {
 	var ev *eventsocket.Event
 	var err error
+	if n, ok := strings.CutPrefix(arg, sayEachDigit); ok && app == "say" {
+		// FreeSWITCH says nothing at all for a number with a "+" in it.
+		if n = notDigits.ReplaceAllString(n, ""); n == "" {
+			return &eventsocket.Event{Header: eventsocket.EventHeader{}}, nil
+		}
+		arg = sayEachDigit + n
+	}
 	switch {
 	case app == "say" && c.pack != "" && wait && strings.HasPrefix(arg, "en "):
 		ev, err = c.say(arg)

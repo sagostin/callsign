@@ -24,6 +24,14 @@ const (
 	ServiceName = "voicemail"
 
 	maxPINAttempts = 3
+	// maxQuiet is how often a menu is read to someone who presses nothing.
+	maxQuiet = 3
+
+	// The stock "enter your …, followed by" prompts stop there.
+	promptEnterID  = "file_string://voicemail/vm-enter_id.wav!digits/pound.wav"
+	promptEnterPIN = "file_string://voicemail/vm-enter_pass.wav!digits/pound.wav"
+	promptNoBox    = "voicemail/vm-not_available_no_voicemail.wav"
+	promptBeep     = "tone_stream://%(1000,0,640)"
 )
 
 // Service implements the voicemail ESL module with full IVR.
@@ -125,16 +133,16 @@ func (s *Service) syncBox(manager *esl.Manager, box *models.VoicemailBox, domain
 	manager.SendMWI(box.Extension, domain, n, sv)
 }
 
-// moduleOff answers and plays "not available" when voicemail is turned off
+// moduleOff answers and plays prompt when voicemail is turned off
 // for the call's tenant. Every way in (call control, feature codes, the
 // dialplan) already checks; this is the last line.
-func moduleOff(conn *esl.Call, db *gorm.DB, domain string, logger *log.Entry) bool {
+func moduleOff(conn *esl.Call, db *gorm.DB, domain, prompt string, logger *log.Entry) bool {
 	if models.ModuleEnabledForDomain(db, domain, models.ModuleVoicemail) {
 		return false
 	}
 	logger.Info("Voicemail is disabled for this tenant")
 	conn.Execute("answer", "", true)
-	conn.Execute("playback", "voicemail/vm-not_available.wav", true)
+	conn.Execute("playback", prompt, true)
 	conn.Execute("hangup", "", false)
 	return true
 }
@@ -152,7 +160,7 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 	logger := vmLogger(vc, "deposit")
 	uuid, callerID, callerName, extension, domain := vc.UUID, vc.CallerID, vc.CallerName, vc.Mailbox, vc.Domain
 	logger.Info("Voicemail: deposit")
-	if moduleOff(conn, db, domain, logger) {
+	if moduleOff(conn, db, domain, promptNoBox, logger) {
 		return
 	}
 	conn.Execute("answer", "", true)
@@ -164,7 +172,7 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 		if db.Select("id").Where("domain = ?", domain).First(&t).Error == nil {
 			models.LogCallStep(db, t.ID, uuid, models.StepBlocked, "No voicemail box "+extension, "")
 		}
-		conn.Execute("playback", "voicemail/vm-not_available.wav", true)
+		conn.Execute("playback", promptNoBox, true)
 		conn.Execute("hangup", "", false)
 		return
 	}
@@ -214,6 +222,8 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 		conn.Execute("playback", "voicemail/vm-record_message.wav", true)
 	}
 
+	conn.Execute("playback", promptBeep, true)
+
 	// Record message
 	recordPath := recordingPath(domain, box.Extension, uuid)
 	recordStart := time.Now()
@@ -223,9 +233,9 @@ func (s *Service) Deposit(conn *esl.Call, vc esl.VoicemailCall) {
 
 	// Record with max length, silence detection
 	maxSecs := set.MaxMessageSecs
-	// Execute returns when recording stops (silence, max length, # or the
-	// caller hanging up); FreeSWITCH reports the recorded length.
-	conn.Execute("set", "playback_terminators=#", true)
+	// Execute returns when recording stops (silence, max length, a key, as
+	// the instructions say, or the caller hanging up); FreeSWITCH reports the recorded length.
+	conn.Execute("set", "playback_terminators=any", true)
 	recEv, _ := conn.Execute("record", fmt.Sprintf("%s %d 100 5", recordPath, maxSecs), true)
 
 	recordEnd := time.Now()
@@ -328,14 +338,14 @@ func (s *Service) Check(conn *esl.Call, vc esl.VoicemailCall) {
 	logger := vmLogger(vc, "check")
 	uuid, domain := vc.UUID, vc.Domain
 	logger.Info("Voicemail: check")
-	if moduleOff(conn, db, domain, logger) {
+	if moduleOff(conn, db, domain, "ivr/ivr-call_cannot_be_completed_as_dialed.wav", logger) {
 		return
 	}
 	conn.Execute("answer", "", true)
 
 	mailbox := vc.Mailbox
 	if mailbox == "" {
-		mailbox = s.collectDigits(conn, uuid, "voicemail/vm-enter_id.wav", 1, 10, 5000)
+		mailbox = s.collectDigits(conn, uuid, promptEnterID, 1, 10, 5000)
 	}
 	// The caller owns the mailbox only if their phone or app signed in as
 	// its extension; caller ID number is never enough.
@@ -344,7 +354,7 @@ func (s *Service) Check(conn *esl.Call, vc esl.VoicemailCall) {
 	box, err := findBox(db, domain, mailbox)
 	if err != nil {
 		logger.Warnf("No voicemail box %q", mailbox)
-		conn.Execute("playback", "voicemail/vm-not_available.wav", true)
+		conn.Execute("playback", "voicemail/vm-that_was_an_invalid_ext.wav", true)
 		conn.Execute("hangup", "", false)
 		return
 	}
@@ -364,7 +374,7 @@ func (s *Service) Check(conn *esl.Call, vc esl.VoicemailCall) {
 	if box.Password != "" && !skipPIN {
 		authenticated := false
 		for attempt := 0; attempt < maxPINAttempts && !gone(conn); attempt++ {
-			pin := s.collectDigits(conn, uuid, "voicemail/vm-enter_pass.wav", 1, 10, 5000)
+			pin := s.collectDigits(conn, uuid, promptEnterPIN, 1, 10, 5000)
 			if subtle.ConstantTimeCompare([]byte(pin), []byte(box.Password)) == 1 {
 				authenticated = true
 				break
@@ -388,6 +398,7 @@ func (s *Service) mainMenu(conn *esl.Call, manager *esl.Manager,
 	uuid string, box *models.VoicemailBox, domain string, logger *log.Entry) {
 
 	db := manager.DB
+	var idle quiet
 
 	for !gone(conn) {
 		// Refresh message counts
@@ -426,6 +437,9 @@ func (s *Service) mainMenu(conn *esl.Call, manager *esl.Manager,
 			"voicemail/vm-to_record_greeting", "5",
 			"voicemail/vm-to_exit", "*"))
 
+		if idle.over(digit) {
+			digit = "*"
+		}
 		switch digit {
 		case "1":
 			s.listenMessages(conn, manager, uuid, box, domain, true, logger)
@@ -437,6 +451,7 @@ func (s *Service) mainMenu(conn *esl.Call, manager *esl.Manager,
 			conn.Execute("playback", "voicemail/vm-goodbye.wav", true)
 			conn.Execute("hangup", "", false)
 			return
+		case "": // nothing pressed: the choices again
 		default:
 			conn.Execute("playback", "ivr/ivr-that_was_an_invalid_entry.wav", true)
 		}
@@ -471,7 +486,7 @@ func (s *Service) listenMessages(conn *esl.Call, manager *esl.Manager,
 		conn.Execute("say", fmt.Sprintf("en number pronounced %d", i+1), true)
 
 		// Announce caller and timestamp
-		if msg.CallerIDNumber != "" {
+		if strings.ContainsAny(msg.CallerIDNumber, "0123456789") { // else "message from" nobody
 			conn.Execute("playback", "voicemail/vm-from.wav", true)
 			conn.Execute("say", fmt.Sprintf("en number iterated %s", msg.CallerIDNumber), true)
 		}
@@ -486,6 +501,7 @@ func (s *Service) listenMessages(conn *esl.Call, manager *esl.Manager,
 
 		// Per-message DTMF menu
 		// 1 = replay, 2 = save, 7 = delete, 8 = forward, 9 = return call, # = next
+		var idle quiet
 	msgMenu:
 		for !gone(conn) {
 			digit := s.menuKey(conn, menu(
@@ -495,6 +511,9 @@ func (s *Service) listenMessages(conn *esl.Call, manager *esl.Manager,
 				"voicemail/vm-to_forward", "8",
 				"voicemail/vm-return_call", "9",
 				"voicemail/vm-play_next_message", "#"))
+			if idle.over(digit) {
+				return // to the main menu
+			}
 
 			switch digit {
 			case "1": // Replay
@@ -518,21 +537,25 @@ func (s *Service) listenMessages(conn *esl.Call, manager *esl.Manager,
 				break msgMenu
 
 			case "8": // Forward to another extension
-				conn.Execute("playback", "voicemail/vm-forward_enter_ext.wav", true)
-				fwdExt := s.collectDigits(conn, uuid, "silence_stream://500", 2, 8, 5000)
-				if fwdExt != "" {
-					s.forwardMessage(manager, &msg, fwdExt, box.TenantID, domain)
-					conn.Execute("playback", "voicemail/vm-message_forwarded.wav", true)
+				fwdExt := s.collectDigits(conn, uuid, "voicemail/vm-forward_enter_ext.wav", 2, 8, 5000)
+				if fwdExt == "" {
+					continue msgMenu
 				}
+				if !s.forwardMessage(manager, &msg, fwdExt, box.TenantID, domain) {
+					conn.Execute("playback", "voicemail/vm-that_was_an_invalid_ext.wav", true)
+					continue msgMenu
+				}
+				conn.Execute("playback", "voicemail/vm-message_forwarded.wav", true)
 				break msgMenu
 
 			case "9": // Return call
-				conn.Execute("playback", "voicemail/vm-return_call.wav", true)
-				if msg.CallerIDNumber != "" {
-					conn.HandOff("transfer", fmt.Sprintf("%s XML %s", msg.CallerIDNumber, domain))
-					return
+				if !strings.ContainsAny(msg.CallerIDNumber, "0123456789") {
+					conn.Execute("playback", "ivr/ivr-call_cannot_be_completed_as_dialed.wav", true)
+					continue msgMenu
 				}
-				break msgMenu
+				conn.Execute("playback", "ivr/ivr-hold_connect_call.wav", true)
+				conn.HandOff("transfer", fmt.Sprintf("%s XML %s", msg.CallerIDNumber, domain))
+				return
 
 			case "#": // Next message
 				if msg.IsNew {
@@ -540,6 +563,8 @@ func (s *Service) listenMessages(conn *esl.Call, manager *esl.Manager,
 					s.syncBox(manager, box, domain)
 				}
 				break msgMenu
+
+			case "": // nothing pressed: the choices again
 
 			default:
 				conn.Execute("playback", "ivr/ivr-that_was_an_invalid_entry.wav", true)
@@ -557,6 +582,7 @@ func (s *Service) greetingMenu(conn *esl.Call, manager *esl.Manager,
 	uuid string, box *models.VoicemailBox, domain string, logger *log.Entry) {
 
 	db := manager.DB
+	var idle quiet
 
 	for !gone(conn) {
 		// 1 = record new greeting
@@ -568,6 +594,9 @@ func (s *Service) greetingMenu(conn *esl.Call, manager *esl.Manager,
 			"voicemail/vm-listen_to_greeting", "2",
 			"voicemail/vm-delete_greeting", "3",
 			"voicemail/vm-to_exit", "*"))
+		if idle.over(digit) {
+			return
+		}
 
 		switch digit {
 		case "1": // Record new greeting
@@ -593,6 +622,8 @@ func (s *Service) greetingMenu(conn *esl.Call, manager *esl.Manager,
 		case "*":
 			return
 
+		case "": // nothing pressed: the choices again
+
 		default:
 			conn.Execute("playback", "ivr/ivr-that_was_an_invalid_entry.wav", true)
 		}
@@ -612,8 +643,8 @@ func (s *Service) recordGreeting(conn *esl.Call, db *gorm.DB, uuid string,
 
 	for attempt := 0; attempt < 3 && !gone(conn); attempt++ {
 		conn.Execute("playback", "voicemail/vm-record_greeting.wav", true)
-		conn.Execute("playback", "tone_stream://%(200,0,800)", true)
-		conn.Execute("set", "playback_terminators=#", true)
+		conn.Execute("playback", promptBeep, true)
+		conn.Execute("set", "playback_terminators=any", true)
 		ev, err := conn.Execute("record", fmt.Sprintf("%s 60 100 5", tmp), true)
 		if err != nil {
 			return
@@ -670,14 +701,15 @@ func hasAudio(ev *eventsocket.Event, path string) bool {
 
 // ========== Message Forwarding ==========
 
-// forwardMessage copies a voicemail message to another extension's box
-func (s *Service) forwardMessage(manager *esl.Manager, msg *models.VoicemailMessage, targetExt string, tenantID uint, domain string) {
+// forwardMessage copies a voicemail message to another extension's box, and
+// reports whether it could.
+func (s *Service) forwardMessage(manager *esl.Manager, msg *models.VoicemailMessage, targetExt string, tenantID uint, domain string) bool {
 	gdb := manager.DB
 
 	var targetBox models.VoicemailBox
 	if err := gdb.Where("extension = ? AND tenant_id = ? AND enabled = true",
 		targetExt, tenantID).First(&targetBox).Error; err != nil {
-		return
+		return false
 	}
 
 	// Copy message record pointing to same file
@@ -700,22 +732,25 @@ func (s *Service) forwardMessage(manager *esl.Manager, msg *models.VoicemailMess
 		fwd.TranscriptionLanguage, fwd.TranscriptionSegments = msg.TranscriptionLanguage, msg.TranscriptionSegments
 		fwd.TranscribedAt = msg.TranscribedAt
 	}
-	if gdb.Create(fwd).Error == nil {
-		name := models.ExtensionDisplayName(gdb, tenantID, targetBox.Extension)
-		var from models.VoicemailBox
-		gdb.Select("extension").First(&from, msg.BoxID)
-		publishMessage(gdb, publicURL(manager), &targetBox, name, fwd, from.Extension)
-		if name == "" {
-			name = targetBox.Extension
-		}
-		oncall.Raise(gdb, &targetBox, name, fwd)
+	if err := gdb.Create(fwd).Error; err != nil {
+		log.WithError(err).Error("Voicemail: couldn't forward a message")
+		return false
 	}
+	name := models.ExtensionDisplayName(gdb, tenantID, targetBox.Extension)
+	var from models.VoicemailBox
+	gdb.Select("extension").First(&from, msg.BoxID)
+	publishMessage(gdb, publicURL(manager), &targetBox, name, fwd, from.Extension)
+	if name == "" {
+		name = targetBox.Extension
+	}
+	oncall.Raise(gdb, &targetBox, name, fwd)
 
 	// Recount the target box and light its lamp
 	s.syncBox(manager, &targetBox, domain)
 
 	// Update original message
 	gdb.Model(msg).Update("forwarded_to", targetExt)
+	return true
 }
 
 // ========== DTMF Helpers ==========
@@ -750,6 +785,19 @@ func menu(pairs ...string) string {
 		parts = append(parts, pairs[i]+".wav", "voicemail/vm-press.wav", key+".wav")
 	}
 	return "file_string://" + strings.Join(parts, "!")
+}
+
+// quiet counts the times in a row a menu got no key.
+type quiet int
+
+// over reports that nobody seems to be there any more.
+func (q *quiet) over(key string) bool {
+	if key != "" {
+		*q = 0
+		return false
+	}
+	*q++
+	return *q >= maxQuiet
 }
 
 // menuKey plays a menu and returns the single key pressed (0-9, * or #),

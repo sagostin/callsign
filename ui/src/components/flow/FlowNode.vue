@@ -252,6 +252,7 @@
                 <option value="currency">As money</option>
               </select>
             </div>
+            <VoicePicker v-if="!d.format || d.format === 'digits'" :id="`voice-${data.id}`" v-model="d.voice" standard="The recorded numbers" text="Seven." />
           </template>
 
           <!-- ===== Time condition ===== -->

@@ -92,11 +92,37 @@ func checkStepVoice(db *gorm.DB, tenantID uint, v string) error {
 // tenant's).
 type SpokenText struct{ Voice, Text string }
 
+var digitWords = [...]string{"Zero.", "One.", "Two.", "Three.", "Four.", "Five.", "Six.", "Seven.", "Eight.", "Nine."}
+
+// SpokenDigit is the text a voice reads for a digit: each is made once and
+// kept, whatever the number. Outside English the voice finds the word.
+func SpokenDigit(pack string, d rune) string {
+	if pack == "" || strings.HasPrefix(pack, "en/") {
+		return digitWords[d-'0']
+	}
+	return string(d) + "."
+}
+
+// IVRDigitsVoice is the voice a step reads digits in, "" for the recorded
+// numbers.
+func IVRDigitsVoice(config map[string]interface{}) string {
+	if f := IVRConfigString(config, "format"); f != "" && f != SayDigits {
+		return ""
+	}
+	return StepVoice(IVRConfigString(config, "voice"))
+}
+
 // IVRSpokenTexts are what a menu's steps always say the same way: text
 // that's filled in during the call isn't among them.
-func IVRSpokenTexts(f *IVRFlowData) []SpokenText {
+func IVRSpokenTexts(f *IVRFlowData, pack string) []SpokenText {
 	var out []SpokenText
 	for _, n := range f.Nodes {
+		if v := IVRDigitsVoice(n.Config); v != "" && n.Type == IVRNodeSayDigits {
+			for d := '0'; d <= '9'; d++ {
+				out = append(out, SpokenText{v, SpokenDigit(pack, d)})
+			}
+			continue
+		}
 		text, voice := "", "ttsVoice"
 		switch n.Type {
 		case IVRNodeGather, IVRNodeSpeech:

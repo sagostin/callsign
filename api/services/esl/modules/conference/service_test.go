@@ -361,7 +361,7 @@ func TestEntering(t *testing.T) {
 		{"moderator PIN only, none entered", models.Conference{ModeratorPIN: "9999"}, 0, "", "", joined},
 		{"moderator PIN only, wrong one", models.Conference{ModeratorPIN: "9999"}, 0, "", "1", wrong + denied},
 		{"PIN, none entered", models.Conference{PIN: "1111"}, 0, "", "", wrong + denied},
-		{"locked", models.Conference{}, 1, `"locked":true,`, "", "playback conference/conf-is-locked.wav"},
+		{"locked", models.Conference{}, 1, `"locked":true,`, "", "playback conference/conf-locked.wav"},
 		{"one there", models.Conference{AnnounceCount: true}, 1, "", "", "playback conference/conf-one_other_person_conference.wav, " + joined},
 		{"three there", models.Conference{AnnounceCount: true}, 3, "", "", "say en number pronounced 3, playback conference/conf-other_persons_conference.wav, " + joined},
 		{"first in", models.Conference{AnnounceCount: true}, 0, "", "", joined},

@@ -894,7 +894,7 @@ func (h *FSHandler) buildVoicemailDialplans(req *XMLCurlRequest) string {
 	b.WriteString(`        <condition field="destination_number" expression="` + xmlEscape(expr) + `">` + "\n")
 	if !models.ModuleEnabled(h.DB, tenant.ID, models.ModuleVoicemail) {
 		b.WriteString(`          <action application="answer"/>` + "\n")
-		b.WriteString(`          <action application="playback" data="voicemail/vm-not_available.wav"/>` + "\n")
+		b.WriteString(`          <action application="playback" data="voicemail/vm-not_available_no_voicemail.wav"/>` + "\n")
 		b.WriteString(`          <action application="hangup"/>` + "\n")
 	} else {
 		b.WriteString(`          <action application="set" data="voicemail_action=deposit"/>` + "\n")

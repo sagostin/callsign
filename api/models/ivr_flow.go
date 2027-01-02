@@ -712,6 +712,7 @@ func validateIVRNode(db *gorm.DB, tenantID uint, n *IVRFlowNode) error {
 		if !IVRSayFormats[IVRConfigString(c, "format")] {
 			return fmt.Errorf("unknown format %q", IVRConfigString(c, "format"))
 		}
+		return checkStepVoice(db, tenantID, IVRConfigString(c, "voice"))
 	case IVRNodeWebRequest:
 		switch IVRConfigString(c, "method") {
 		case "", "GET", "POST", "PUT", "PATCH", "DELETE":
