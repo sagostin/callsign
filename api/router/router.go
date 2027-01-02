@@ -477,6 +477,8 @@ func (r *Router) Init() {
 	extensions.Get("/", r.Handler.ListExtensions)
 	extensions.Post("/", r.Handler.CreateExtension)
 	extensions.Get("/status", r.Handler.ListExtensionStatus)
+	extensions.Post("/import/check", r.Handler.CheckExtensionImport)
+	extensions.Post("/import", r.Handler.ImportExtensions)
 	extensions.Get("/:ext", r.Handler.GetExtension)
 	extensions.Put("/:ext", r.Handler.UpdateExtension)
 	extensions.Delete("/:ext", r.Handler.DeleteExtension)

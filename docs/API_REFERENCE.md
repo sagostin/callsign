@@ -58,6 +58,8 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 |---|---|---|
 | GET | `/api/extensions` | List extensions (with pagination) |
 | POST | `/api/extensions` | Create extension |
+| POST | `/api/extensions/import/check` | What importing a CSV file would do, line by line, without saving: `secret_text` is the file. The answer has each line's `action` (`add`, `phone`, `same`) and `problems`, and the totals |
+| POST | `/api/extensions/import` | Add the extensions and phones in a CSV file (`secret_text`). 409 with the same answer as the check, and nothing saved, if any line has a problem. Adding phones needs access to devices |
 | GET | `/api/extensions/status` | Presence, the note its user set, signed-in softphones and phones of every extension, by ID; `?last_call=1` adds the last call |
 | GET | `/api/extensions/:ext` | Get extension details |
 | PUT | `/api/extensions/:ext` | Update extension. `max_calls` and `max_phones` are its limits, here and when creating one: null for its profile's, 0 for none. `allowed_addresses` is a list of IP addresses and ranges, separated by commas, that its phones may sign in and call from: empty for its profile's, `any` for everywhere |

@@ -40,7 +40,7 @@ What each one teaches:
 
 ## 2. Summary
 
-Of 168 items the four products list between them, CallSign has 62 working, 41 partly and 1 as a page only. It lacks 62, and 2 aren't its job.
+Of 168 items the four products list between them, CallSign has 63 working, 40 partly and 1 as a page only. It lacks 62, and 2 aren't its job.
 
 | Area | ✅ | 🟡 | 🔲 | ❌ |
 |---|---|---|---|---|
@@ -55,8 +55,8 @@ Of 168 items the four products list between them, CallSign has 62 working, 41 pa
 | Integrations | 1 | 4 |  | 5 |
 | Reports | 1 | 2 |  | 4 |
 | Security | 4 | 4 |  | 1 |
-| Running the system | 4 | 7 |  | 4 |
-| **All** | **62** | **41** | **1** | **62** |
+| Running the system | 5 | 6 |  | 4 |
+| **All** | **63** | **40** | **1** | **62** |
 
 - **The core phone system holds up well.** Most gaps in basic calling are small: returning a call to the person who made it, ringing back when a busy colleague is free, moving a call between your own devices.
 - **The biggest gaps are around the calls:** ready-made CRM and Microsoft 365 links, chat between colleagues, WhatsApp and web chat, video, native mobile apps.
@@ -280,7 +280,7 @@ Of 168 items the four products list between them, CallSign has 62 working, 41 pa
 | Automatic phone setup | S | | • | | 🟡 | 16 templates from six makers, not tried on real phones. Yeastar says over 500 phones |
 | Certified carriers | S | — | • | — | ❌ | Yeastar says over 210. CallSign needs its first |
 | Phone setup through a proxy on site | S | | | | ❌ | |
-| Import extensions from a file | • | • | | | 🟡 | The setup wizard makes up to 500 at once. No import |
+| Import extensions from a file | • | • | | | ✅ | People and their phones from a CSV file, with a preview |
 | Backup and restore | S | — | • | — | ✅ | Encrypted, with off-site copies and a checked restore |
 | Recordings archived elsewhere | E | | | A | 🟡 | In the off-site backups. No separate archive to browse |
 | Standby server | S | — | | — | 🟡 | An admin makes it take over. Not tried on real machines |
@@ -318,7 +318,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 |---|---|---|---|
 | | **First: small gaps people notice** | | |
 | 1 | [Company contacts](#company-contacts), with import, and on desk phones | M | Yeastar, Ringover, UniFi Talk |
-| 2 | [Import extensions](#import-extensions) from a file | S | Yeastar, Ringover |
+| 2 | [Import extensions](#import-extensions) from a file. **Done** | S | Yeastar, Ringover |
 | 3 | [Toll-fraud guard](#toll-fraud-guard) | M | Yeastar |
 | 4 | [Alerts](#alerts-for-queues-trunks-and-attacks) for queues, trunks and attacks | S | Yeastar, RingCentral |
 | 5 | [Notes, tags and results](#notes-tags-and-results-on-calls) on calls | M | Yeastar, Ringover |
@@ -357,6 +357,8 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 - **Done when:** a tenant admin imports 2,000 contacts, a call from one shows the name on a desk phone, and a second tenant can't fetch the file.
 
 #### Import extensions
+
+**Built 2027-01-01** (Extensions → Import).
 
 - **People get:** a move from another system in minutes.
 - **Already here:** the setup wizard makes up to 500 numbered extensions; account codes, call blocks and number lists already import.

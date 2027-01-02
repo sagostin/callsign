@@ -6,6 +6,10 @@
         <h1 class="view-header-title">Extensions</h1>
       </div>
       <div class="view-header-actions">
+        <button class="btn btn-secondary for-managers" @click="$router.push('/admin/extensions/import')">
+          <UploadIcon class="btn-icon" />
+          <span>Import</span>
+        </button>
         <button class="btn btn-primary" @click="$router.push('/admin/extensions/new')">
           <PlusIcon class="btn-icon" />
           <span>New Extension</span>
@@ -139,6 +143,7 @@ import {
   Search as SearchIcon, 
   X as XIcon, 
   Plus as PlusIcon,
+  Upload as UploadIcon,
   Users as UsersIcon
 } from 'lucide-vue-next'
 import DataTable from '../../components/common/DataTable.vue'

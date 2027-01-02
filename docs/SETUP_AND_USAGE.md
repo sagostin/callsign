@@ -304,6 +304,14 @@ An extension represents a phone line (SIP endpoint). Each extension lives within
 | **Outbound Caller ID** | PSTN-facing display name/number | — |
 | **Emergency Caller ID** | Used for 911 calls | — |
 
+**Importing many at once** (**Extensions → Import**): choose a CSV file with up to 1,000 lines. You see what each line will do before anything is saved.
+
+- The first line names the columns, in any order: Extension, Name (or First name and Last name), Email, Voicemail (yes or no), Voicemail PIN, Profile, Location, Tags, Caller ID, MAC address, Phone model and Make. Only Extension is required. Commas, semicolons and tabs all work.
+- A line with a MAC address also adds that phone, with the extension on its first line. For a second phone, add another line with the same extension.
+- If any line has a problem, nothing is saved.
+- Extensions that exist already stay as they are, so you can send the same file again after adding people to it. A phone that's new is added to them.
+- SIP passwords are generated. Passwords in the file aren't used, and portal passwords are set on each extension.
+
 **Call Settings**:
 
 | Setting | Description | Default |

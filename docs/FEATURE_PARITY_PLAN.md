@@ -384,7 +384,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
 
 **Per-tenant switches are cosmetic.** The TenantForm "Enabled Features" (Recording, Fax, Hospitality, Messaging) aren't read by any page or the nav. There are no switches at all for voicemail, conferencing, queues or IVR. TenantProfiles is a quota form, not a provisioning template.
 
-**No onboarding.** ✔ Wizard and checklist added (step 6 in 6.3). Before that there were none, and creating a tenant just returned to the list. ExtensionDetail hides its Call Handling/Voicemail/Forwarding tabs until the first save. There is no bulk or CSV extension import.
+**No onboarding.** ✔ Wizard and checklist added (step 6 in 6.3). Before that there were none, and creating a tenant just returned to the list. ExtensionDetail hides its Call Handling/Voicemail/Forwarding tabs until the first save. Extensions and their phones are imported from a CSV file since 2027-01-01, with a preview first.
 
 **Nav hygiene:**
 - Orphaned views: FeatureCodeForm, SpeedDialForm, admin `Users` (so tenant admins have no Users page), 8 System* views, ConferenceProfiles and Phrases.
@@ -409,7 +409,7 @@ Routing.vue's inbound routes expose raw FreeSWITCH apps (`transfer`/`bridge`/`vo
     - A call-handling diagram (ring → follow-me → no answer → voicemail).
 11. **Telephony defaults in TenantSettings:** default MOH, language/voice, voicemail defaults, recording policy, outbound caller-ID policy. These live in the settings layer (2.2).
 12. **Split tenant config by role:** system admins edit plan, quotas and switches; tenant admins edit everything else. Remove the duplicated fields.
-13. **Tenant Users page and bulk extension create/import.**
+13. **Tenant Users page and bulk extension create/import.** Import is done: Extensions → Import takes people and their phones from a CSV file, all or nothing.
 14. **Nav cleanup:** remove orphans and the dead menu, rename ambiguous items, and split inbound from outbound routing.
 15. **Field validation and inline help:**
     - Number ranges and uniqueness.

@@ -61,6 +61,7 @@ const routes = [
       { path: '', component: Overview, name: 'Overview' },
       { path: 'account', component: () => import('./views/admin/MyAccount.vue'), name: 'TenantMyAccount' },
       { path: 'extensions', component: () => import('./views/admin/Extensions.vue'), name: 'Extensions' },
+      { path: 'extensions/import', component: () => import('./views/admin/ExtensionImport.vue'), name: 'ExtensionImport' },
       { path: 'extensions/new', component: () => import('./views/admin/ExtensionDetail.vue'), name: 'ExtensionDetailNew' },
       { path: 'extensions/:id', component: () => import('./views/admin/ExtensionDetail.vue'), name: 'ExtensionDetail' },
       { path: 'conferences', component: () => import('./views/admin/Conferences.vue'), name: 'Conferences' },
