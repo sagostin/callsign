@@ -108,6 +108,9 @@ type Destination struct {
 	ReturningCallers      `gorm:"embedded"`
 	ReturnTimeConditionID *uint `json:"return_time_condition_id"`
 
+	// Callers nobody answers get a text (missed_text.go).
+	MissedCallText `gorm:"embedded"`
+
 	// Outbound gateway associations - which trunks can use this number for outbound
 	// Empty = inbound only, numbers must be assigned to gateways for outbound use
 	// Controlled by system admin only

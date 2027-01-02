@@ -31,7 +31,7 @@
         <button v-for="conv in filteredConversations" :key="conv.id" type="button" class="conv-item"
           :class="{ active: selectedConv?.id === conv.id, unread: conv.unread > 0 }" @click="selectConversation(conv)">
           <span class="conv-top">
-            <span class="conv-name mono">{{ conv.remote_number }}</span>
+            <span class="conv-name" :class="{ mono: !conv.contact_name }">{{ conv.contact_name || conv.remote_number }}</span>
             <span class="conv-time">{{ formatTime(conv.last_message_at) }}</span>
           </span>
           <span class="conv-preview">{{ conv.last_message || 'No messages yet' }}</span>
@@ -50,8 +50,9 @@
       <template v-if="selectedConv">
         <header class="msg-header">
           <div class="msg-who">
-            <h3 class="mono">{{ selectedConv.remote_number }}</h3>
+            <h3 :class="{ mono: !selectedConv.contact_name }">{{ selectedConv.contact_name || selectedConv.remote_number }}</h3>
             <span class="msg-sub">
+              <template v-if="selectedConv.contact_name"><span class="mono">{{ selectedConv.remote_number }}</span> · </template>
               {{ selectedConv.shared ? 'Shared inbox' : 'Personal number' }} · <span class="mono">{{ selectedConv.local_number }}</span>
               <template v-if="selectedConv.assigned_name"> · with {{ isMine(selectedConv) ? 'you' : selectedConv.assigned_name }}</template>
             </span>
@@ -105,7 +106,8 @@
         <form class="msg-footer" @submit.prevent="sendMessage">
           <input ref="fileInput" type="file" multiple hidden accept="image/*,video/*,audio/*,.vcf,.pdf" @change="pickFiles" />
           <button class="btn-icon" type="button" aria-label="Attach pictures or files" :disabled="sending" @click="fileInput?.click()"><Paperclip class="icon-sm" /></button>
-          <input v-model="newMessage" type="text" class="msg-input" placeholder="Type a message" aria-label="Message" />
+          <ReplyPicker v-if="replies.length" :replies="replies" :name="orgName" :person="selectedConv.first_name || ''" :disabled="sending" @pick="insertReply" />
+          <textarea ref="messageInput" v-model="newMessage" class="msg-input" rows="1" placeholder="Type a message" aria-label="Message" @keydown.enter.exact="enterSends"></textarea>
           <button class="btn btn-primary send-btn" type="submit" aria-label="Send" :disabled="sending || (!newMessage.trim() && !pending.length)"><Send class="icon-sm" /></button>
         </form>
       </template>
@@ -152,6 +154,7 @@ import { ref, computed, onMounted, onBeforeUnmount, inject, nextTick } from 'vue
 import { MessageSquarePlus, MessageSquare, Search, Paperclip, Send, X, Check } from 'lucide-vue-next'
 import { messagingAPI, messagingNumbersAPI, extensionsAPI } from '../../services/api'
 import { refreshUnread } from '../../services/unread'
+import ReplyPicker from '../../components/messaging/ReplyPicker.vue'
 import { useLocale } from '@/services/locale'
 
 const locale = useLocale()
@@ -175,6 +178,9 @@ const loadError = ref('')
 const selectedConv = ref(null)
 const messages = ref([])
 const newMessage = ref('')
+const messageInput = ref(null)
+const replies = ref([])
+const orgName = ref('')
 const searchQuery = ref('')
 const numberFilter = ref('')
 const numbers = ref([])
@@ -200,7 +206,7 @@ const filteredConversations = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   if (!q) return conversations.value
   const digits = q.replace(/\D/g, '')
-  return conversations.value.filter(c => (c.last_message || '').toLowerCase().includes(q) ||
+  return conversations.value.filter(c => `${c.contact_name || ''}\n${c.last_message || ''}`.toLowerCase().includes(q) ||
     (digits && (c.remote_number || '').replace(/\D/g, '').includes(digits)))
 })
 
@@ -367,6 +373,19 @@ const pickFiles = (e) => {
   pending.value = pending.value.concat(files).slice(0, MAX_FILES)
 }
 
+// A reply goes after what's already written, to change before sending.
+const insertReply = (text) => {
+  const had = newMessage.value.trimEnd()
+  newMessage.value = had ? `${had} ${text}` : text
+  nextTick(() => messageInput.value?.focus())
+}
+// Enter sends; with Shift, or while picking a character, it doesn't.
+const enterSends = (e) => {
+  if (e.isComposing) return
+  e.preventDefault()
+  sendMessage()
+}
+
 const sendMessage = async () => {
   const body = newMessage.value.trim()
   if ((!body && !pending.value.length) || !selectedConv.value || sending.value) return
@@ -457,6 +476,10 @@ onMounted(async () => {
     isAdmin.value = !!res._meta?.admin
     myExt.value = res._meta?.extension_id || null
   } catch { numbers.value = [] }
+  messagingAPI.replies().then((r) => {
+    replies.value = r.data || []
+    orgName.value = r._meta?.name || ''
+  }).catch(() => { /* none to pick from */ })
   await fetchConversations()
   connect()
 })
@@ -552,7 +575,7 @@ onBeforeUnmount(() => {
 .msg-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--bg-app); font-size: 12px; }
 .msg-chip-x { display: inline-flex; border: 0; background: none; padding: 2px; cursor: pointer; color: var(--text-muted); }
 .msg-footer { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border-color); }
-.msg-input { flex: 1; padding: 9px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: var(--text-sm); background: var(--bg-card); color: var(--text-primary); }
+.msg-input { flex: 1; min-width: 0; max-height: 160px; resize: none; field-sizing: content; font-family: inherit; line-height: 1.4; padding: 9px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: var(--text-sm); background: var(--bg-card); color: var(--text-primary); }
 .send-btn { display: inline-flex; align-items: center; justify-content: center; padding: 8px 12px; }
 
 .msg-none { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--text-muted); }
@@ -564,5 +587,7 @@ onBeforeUnmount(() => {
   .inbox { flex-direction: column; height: auto; min-height: calc(100vh - 80px); }
   .inbox-side { width: 100%; border-right: 0; border-bottom: 1px solid var(--border-color); max-height: 45vh; }
   .message { max-width: 85%; }
+  .msg-header { flex-wrap: wrap; }
+  .msg-who { flex: 1 0 100%; }
 }
 </style>

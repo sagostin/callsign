@@ -645,6 +645,9 @@ func main() {
 		sos.FromRecord(emergency.Call{TenantID: rec.TenantID, CallID: rec.UUID.String(), Number: rec.DestinationNumber, Extension: from, At: rec.StartTime}, ended)
 	}
 
+	// Callers nobody answered get a text, where their number says so.
+	r.FSHandler.OnMissed = r.Handler.TextMissedCaller
+
 	// Calls through carriers are counted, and admins told of limits reached.
 	guard := &tollguard.Guard{DB: db, Server: member.Name(), API: eslManager.API, Email: sos.SendEmail, URL: cfg.PublicURL,
 		System: func(subject, body string) error {

@@ -590,6 +590,9 @@ export const messagingAPI = {
     setStatus: (id, data) => api.put(`/messaging/conversations/${id}/status`, data),
     markUnread: (id, data) => api.post(`/messaging/conversations/${id}/unread`, data),
     myNumbers: () => api.get('/messaging/my-numbers'),
+    // Ready-made replies; _meta.name is the organization, for {name}.
+    replies: () => api.get('/messaging/replies'),
+    saveReplies: (replies) => api.put('/messaging/replies', { replies }),
 }
 
 // =====================

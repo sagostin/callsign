@@ -64,6 +64,7 @@ const (
 	StepHotDesk      = "hot_desk"      // logged in or out of a shared phone
 	StepPage         = "page"          // paged a group of phones
 	StepFax          = "fax"           // a fax was received or sent
+	StepText         = "text"          // a text was sent because of the call
 	StepRecording    = "recording"     // recording started or stopped during the call
 	StepRoute        = "route"         // outbound route and gateway
 	StepBlocked      = "blocked"       // barred, no route, not found

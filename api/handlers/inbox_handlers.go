@@ -260,14 +260,33 @@ func (h *Handler) inboxViews(c *fiber.Ctx, tenantID uint, threads []models.ChatT
 	}
 	names := h.extensionNames(tenantID, assignees)
 	unread := h.unreadCounts(c, tenantID, ids)
+	contact := h.contactNames(c, tenantID)
 	out := make([]inboxThread, len(threads))
 	for i, t := range threads {
-		out[i] = inboxThread{ChatThread: t, Shared: !personal[t.LocalNumber], LastMessage: latest[t.ID], Unread: unread[t.ID]}
+		out[i] = inboxThread{ChatThread: t, Shared: !personal[t.LocalNumber], LastMessage: latest[t.ID], Unread: unread[t.ID], ContactName: contact(t.RemoteNumber)}
 		if t.AssignedTo != nil {
 			out[i].AssignedName = names[*t.AssignedTo]
 		}
 	}
 	return out
+}
+
+// contactNames names the numbers in the contacts the viewer has: the shared
+// ones, and their own.
+func (h *Handler) contactNames(c *fiber.Ctx, tenantID uint) func(string) string {
+	var ext *models.Extension
+	if id := h.inboxViewer(c).ExtensionID; id != 0 {
+		var e models.Extension
+		if h.DB.Where("id = ? AND tenant_id = ?", id, tenantID).First(&e).Error == nil {
+			ext = &e
+		}
+	}
+	names, err := models.ContactNames(h.DB, tenantID, ext)
+	if err != nil {
+		h.logError("MESSAGING", "Contact names: "+err.Error(), nil)
+		return func(string) string { return "" }
+	}
+	return names
 }
 
 // extensionNames: "101 · Ann Lee" for each extension.
@@ -343,6 +362,8 @@ func (h *Handler) senderNames(tenantID uint, t *models.ChatThread, msgs []models
 	for i := range msgs {
 		m := &msgs[i]
 		switch m.SenderType {
+		case models.SenderMissedCall:
+			m.SenderName = "Missed-call text"
 		case "extension":
 			m.SenderName = extNames[m.SenderID]
 		case "user":

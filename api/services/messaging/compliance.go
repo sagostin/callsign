@@ -122,8 +122,18 @@ func (m *Manager) handleKeyword(conn *models.MessagingProvider, tenantID uint, n
 // went within the cooldown. Safe with several API replicas: only one
 // update or insert wins.
 func (m *Manager) claimAutoReply(tenantID uint, number, peer, kind string, now time.Time) bool {
+	return m.claimReply(tenantID, number, peer, kind, autoReplyCooldown, now)
+}
+
+// ClaimMissedText records that a caller is sent the missed-call text now,
+// unless they had it lately.
+func (m *Manager) ClaimMissedText(tenantID uint, number, peer string, now time.Time) bool {
+	return m.claimReply(tenantID, number, peer, "missed", models.MissedTextEvery, now)
+}
+
+func (m *Manager) claimReply(tenantID uint, number, peer, kind string, every time.Duration, now time.Time) bool {
 	res := m.DB.Model(&models.MessagingAutoReply{}).
-		Where("tenant_id = ? AND number = ? AND peer = ? AND kind = ? AND last_sent_at < ?", tenantID, number, peer, kind, now.Add(-autoReplyCooldown)).
+		Where("tenant_id = ? AND number = ? AND peer = ? AND kind = ? AND last_sent_at < ?", tenantID, number, peer, kind, now.Add(-every)).
 		Update("last_sent_at", now)
 	if res.RowsAffected == 1 {
 		return true
