@@ -15,7 +15,7 @@ type CallerID struct {
 }
 
 // OutboundCallerIDOf is what an extension presents on outside calls: its
-// own outbound caller ID or its profile's, otherwise the tenant's fallback caller ID; the
+// own outbound caller ID, its profile's or its site's, otherwise the tenant's fallback caller ID; the
 // name falls back to the tenant's name. An empty Number means nothing is
 // set and the extension number would leak.
 func OutboundCallerIDOf(db *gorm.DB, ext *Extension) CallerID {
@@ -40,8 +40,8 @@ func outboundCallerID(db *gorm.DB, ext *Extension) CallerID {
 // EmergencyCallerIDOf is what an extension presents on emergency calls,
 // the callback number: its own emergency caller ID, then its location's
 // E911 number, then the tenant's default location's, then its outbound
-// caller ID. Without a location of its own, its profile's number and
-// location count as its own.
+// caller ID. Without a location of its own, its site's address counts as its
+// own, or else its profile's number and location.
 func EmergencyCallerIDOf(db *gorm.DB, ext *Extension) CallerID {
 	ext = WithProfile(db, ext)
 	id := CallerID{Name: strings.TrimSpace(ext.EmergencyCallerIDName), Number: strings.TrimSpace(ext.EmergencyCallerIDNumber)}

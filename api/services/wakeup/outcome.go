@@ -26,7 +26,7 @@ func retryable(w *models.WakeupCall, outcome string) bool {
 // on an attempt still under way, so the worker and the call can't both
 // finish it, and a cancelled call stays cancelled.
 func Finish(db *gorm.DB, w *models.WakeupCall, outcome, why string, now time.Time) {
-	loc := models.TenantLocation(db, w.TenantID)
+	loc := models.ZoneOfNumber(db, w.TenantID, w.Extension)
 	upd := map[string]interface{}{}
 	var event string
 	data := Payload(w)

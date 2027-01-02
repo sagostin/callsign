@@ -1108,6 +1108,7 @@
           "enabled": { "type": "boolean" },
           "tags": { "type": "array", "items": { "type": "string" } },
           "class_of_service": { "type": ["string", "null"], "description": "Its class of service key" },
+          "site": { "type": ["string", "null"], "description": "The name of its site (office)" },
           "do_not_disturb": { "type": "boolean" },
           "forwarding": { "type": "boolean", "description": "Any forwarding or follow me on" },
           "voicemail": { "type": "boolean" }

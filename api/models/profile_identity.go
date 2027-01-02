@@ -9,12 +9,23 @@ import (
 )
 
 // WithProfile returns ext with the caller ID, emergency number, location,
-// account code, ring tone, pickup groups, limits and allowed addresses its profile sets, where it has none of its own.
+// account code, ring tone, pickup groups, limits and allowed addresses its profile sets, where it has none of its own,
+// and then its site's caller ID and address (Site.fill).
 //
 // An extension with a location of its own is somewhere else than its
 // profile says, so it doesn't take the profile's emergency number either:
 // responders would be given the address registered for that number.
 func WithProfile(db *gorm.DB, ext *Extension) *Extension {
+	site := SiteOf(db, ext)
+	if site == nil {
+		return withProfile(db, ext)
+	}
+	e := *withProfile(db, ext)
+	site.fill(&e, ext)
+	return &e
+}
+
+func withProfile(db *gorm.DB, ext *Extension) *Extension {
 	if ext == nil || ext.ProfileID == nil {
 		return ext
 	}

@@ -146,7 +146,7 @@
         <label class="field">Callback number
           <input v-model="d.emergency_caller_id_number" class="input-field ch-input" inputmode="tel" list="profile-numbers" placeholder="The location's own number">
         </label>
-        <p class="ch-hint">Shown on emergency calls so responders can call back. An extension with a location of its own is somewhere else, so it uses neither of these.</p>
+        <p class="ch-hint">Shown on emergency calls so responders can call back. An extension with its own location, or at a site with an address, is somewhere else, so it uses neither of these.</p>
       </section>
 
       <section class="card">

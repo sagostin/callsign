@@ -83,7 +83,7 @@ type EmergencyDelivery struct {
 }
 
 // ExtensionLocation is where an extension is: its own location, else its
-// profile's, else the tenant's default one, else nil. ext may be nil.
+// site's, else its profile's, else the tenant's default one, else nil. ext may be nil.
 func ExtensionLocation(db *gorm.DB, tenantID uint, ext *Extension) *Location {
 	find := func(q *gorm.DB) *Location {
 		var loc Location

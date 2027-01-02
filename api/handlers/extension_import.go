@@ -36,7 +36,7 @@ var importColumns = map[string]string{
 	"voicemail": "voicemail", "voicemailenabled": "voicemail",
 	"voicemailpin": "pin", "pin": "pin", "vmpin": "pin",
 	"profile": "profile", "extensionprofile": "profile",
-	"location": "location", "tags": "tags", "tag": "tags",
+	"location": "location", "site": "site", "office": "site", "tags": "tags", "tag": "tags",
 	"callerid": "callerid", "outboundcallerid": "callerid", "outboundcalleridnumber": "callerid", "calleridnumber": "callerid",
 	"mac": "mac", "macaddress": "mac", "phonemac": "mac",
 	"model": "model", "phonemodel": "model", "phone": "model",
@@ -69,6 +69,7 @@ type importRow struct {
 	Voicemail bool     `json:"voicemail"`
 	Profile   string   `json:"profile"`
 	Location  string   `json:"location"`
+	Site      string   `json:"site"`
 	Tags      []string `json:"tags"`
 	CallerID  string   `json:"caller_id"`
 	MAC       string   `json:"mac"`
@@ -79,6 +80,7 @@ type importRow struct {
 	first, last, pin      string
 	make, model           string
 	profileID, locationID *uint
+	siteID                *uint
 	extensionID           uint // the one that is there
 	addPhone              bool
 }
@@ -269,6 +271,10 @@ func planImport(db *gorm.DB, tenantID uint, text string) (*importPlan, error) {
 	if err != nil {
 		return nil, err
 	}
+	sites, err := loadNamed(db, &models.Site{}, tenantID)
+	if err != nil {
+		return nil, err
+	}
 	phones, err := phoneModels(db, tenantID)
 	if err != nil {
 		return nil, err
@@ -305,7 +311,7 @@ func planImport(db *gorm.DB, tenantID uint, text string) (*importPlan, error) {
 	byNumber, byMAC, boxes := map[string]*importRow{}, map[string]int{}, 0
 	for i, c := range cells {
 		r := &importRow{Line: lines[i], Extension: c["number"], first: c["first"], last: c["last"], Name: c["name"],
-			Email: c["email"], Profile: c["profile"], Location: c["location"], Tags: []string{}, Problems: []string{}, Notes: []string{}}
+			Email: c["email"], Profile: c["profile"], Location: c["location"], Site: c["site"], Tags: []string{}, Problems: []string{}, Notes: []string{}}
 		p.Rows = append(p.Rows, r)
 		if r.Name == "" {
 			r.Name = strings.TrimSpace(r.first + " " + r.last)
@@ -338,7 +344,7 @@ func planImport(db *gorm.DB, tenantID uint, text string) (*importPlan, error) {
 			}
 		default:
 			r.Action = importAdd
-			if err := r.readPerson(db, tenantID, c, profiles, locations); err != nil {
+			if err := r.readPerson(db, tenantID, c, profiles, locations, sites); err != nil {
 				return nil, err
 			}
 			if models.IsEmergencyNumber(r.Extension) || r.Extension == models.EmergencyTestNumber {
@@ -459,7 +465,7 @@ func (r *importRow) readPhone(c map[string]string, list []phoneModel) {
 }
 
 // readPerson reads what a new extension is made with.
-func (r *importRow) readPerson(db *gorm.DB, tenantID uint, c map[string]string, profiles, locations named) error {
+func (r *importRow) readPerson(db *gorm.DB, tenantID uint, c map[string]string, profiles, locations, sites named) error {
 	if r.Name == "" {
 		r.Name = "Extension " + r.Extension
 		r.first, r.last = "Extension", r.Extension
@@ -498,6 +504,7 @@ func (r *importRow) readPerson(db *gorm.DB, tenantID uint, c map[string]string, 
 	}
 	r.profileID = profiles.find(r, "profile", r.Profile)
 	r.locationID = locations.find(r, "location", r.Location)
+	r.siteID = sites.find(r, "site", r.Site)
 	return nil
 }
 
@@ -513,7 +520,7 @@ func (p *importPlan) apply(tx *gorm.DB, tenant *models.Tenant) ([]models.Extensi
 				EffectiveCallerIDName: r.Name, EffectiveCallerIDNumber: r.Extension, OutboundCallerIDNumber: r.CallerID,
 				DirectoryFirstName: r.first, DirectoryLastName: r.last, DirectoryVisible: true,
 				VoicemailEnabled: r.Voicemail, VoicemailPassword: r.pin, VoicemailMailTo: r.Email,
-				ProfileID: r.profileID, LocationID: r.locationID, Tags: r.Tags,
+				ProfileID: r.profileID, LocationID: r.locationID, SiteID: r.siteID, Tags: r.Tags,
 			}
 			if err := tx.Create(&ext).Error; err != nil {
 				return nil, fmt.Errorf("extension %s: %w", r.Extension, err)

@@ -106,17 +106,25 @@
           <div class="form-grid">
             <div class="form-group">
               <label for="cid-name">Outbound name</label>
-              <input id="cid-name" type="text" v-model="extension.outboundName" class="input-field" :placeholder="fromProfile.name ? `From its profile: ${fromProfile.name}` : 'Company or person'" maxlength="40">
+              <input id="cid-name" type="text" v-model="extension.outboundName" class="input-field" :placeholder="given('name') || 'Company or person'" maxlength="40">
             </div>
             <div class="form-group">
               <label for="cid-number">Outbound number</label>
               <input id="cid-number" type="text" list="cid-numbers" v-model="extension.outboundNumber" class="input-field code" inputmode="tel"
-                :placeholder="fromProfile.number ? `From its profile: ${fromProfile.number}` : fallbackCallerId ? `Tenant fallback: ${fallbackCallerId}` : `e.g. ${locale.example}`">
+                :placeholder="given('number') || (fallbackCallerId ? `Tenant fallback: ${fallbackCallerId}` : `e.g. ${locale.example}`)">
+            </div>
+            <div v-if="sites.length" class="form-group full-span">
+              <label for="ext-site">Site</label>
+              <select id="ext-site" v-model="extension.siteId" class="input-field">
+                <option :value="0">None</option>
+                <option v-for="s in sites" :key="s.id" :value="s.id">{{ s.name }}</option>
+              </select>
+              <span class="help-text">Its office. What's left empty here and in its profile comes from there.</span>
             </div>
             <div v-if="locations.length" class="form-group full-span">
               <label for="ext-location">Location</label>
               <select id="ext-location" v-model="extension.locationId" class="input-field">
-                <option :value="0">{{ fromProfile.location ? `From its profile: ${fromProfile.location}` : `Default${defaultLocation ? ` (${defaultLocation})` : ''}` }}</option>
+                <option :value="0">{{ given('location') || `Default${defaultLocation ? ` (${defaultLocation})` : ''}` }}</option>
                 <option v-for="l in locations" :key="l.id" :value="l.id">{{ l.name }}</option>
               </select>
               <span class="help-text">Where this phone is. People alerted to an emergency call are told this address.</span>
@@ -127,7 +135,7 @@
                 :placeholder="fromProfile.emergency ? `From its profile: ${fromProfile.emergency}` : 'Not set'">
               <span class="help-text">Sent on emergency calls so responders can call back. Without one, it's the location's own number, then the outbound number.</span>
             </div>
-            <p v-if="!extension.outboundNumber.trim() && !fromProfile.number && !fallbackCallerId" class="help-text cid-warning full-span">
+            <p v-if="!extension.outboundNumber.trim() && !given('number') && !fallbackCallerId" class="help-text cid-warning full-span">
               No outbound number here and no tenant fallback caller ID: outside calls show the extension number, and carriers may reject them.
             </p>
           </div>
@@ -502,7 +510,7 @@ import { addressAllowed, addressList, addressesOK, anyAddress, limitOK, limitVal
 import CallHandling from '@/components/calls/CallHandling.vue'
 import MailboxGreeting from '@/components/voicemail/MailboxGreeting.vue'
 import TryCall from '@/components/calls/TryCall.vue'
-import { extensionsAPI, extensionProfilesAPI, classesOfServiceAPI, numbersAPI, locationAPI, signedInAPI, voicemailAPI, tenantSettingsAPI } from '@/services/api'
+import { extensionsAPI, extensionProfilesAPI, classesOfServiceAPI, numbersAPI, locationAPI, sitesAPI, signedInAPI, voicemailAPI, tenantSettingsAPI } from '@/services/api'
 import { useLocale } from '@/services/locale'
 
 const locale = useLocale()
@@ -565,6 +573,7 @@ const extension = ref({
   outboundNumber: '',
   emergencyNumber: '',
   locationId: 0,
+  siteId: 0,
   accountCode: '',
   maxCalls: '',
   maxPhones: '',
@@ -601,15 +610,26 @@ const currentProfile = computed(() => {
   return profiles.value.find(p => p.id === extension.value.profileId)
 })
 
+const placeName = (id) => locations.value.find((l) => l.id === id)?.name
+const site = computed(() => sites.value.find((s) => s.id === extension.value.siteId))
+// What it gets where it has none: the profile's caller ID before the
+// site's, and the site's address before the profile's.
+function given(what) {
+  const s = site.value || {}
+  const fromSite = { name: s.caller_id_name, number: s.caller_id_number, location: placeName(s.location_id) }[what]
+  const profile = fromProfile.value[what]
+  return profile && !(what === 'location' && fromSite) ? `From its profile: ${profile}` : fromSite ? `From ${s.name}: ${fromSite}` : ''
+}
+
 // What its profile gives it where its own is empty. With a location of its
 // own it's somewhere else, so the profile's emergency number isn't for it.
 const fromProfile = computed(() => {
   const p = currentProfile.value
   if (!p) return {}
-  const elsewhere = !!extension.value.locationId
+  const elsewhere = !!extension.value.locationId || !!site.value?.location_id
   return {
     name: p.outbound_caller_id_name, number: p.outbound_caller_id_number, account: p.account_code,
-    location: locations.value.find((l) => l.id === p.location_id)?.name,
+    location: placeName(p.location_id),
     emergency: elsewhere ? '' : p.emergency_caller_id_number,
     ringTone: p.ring_tone, callGroup: p.call_group, pickupGroup: p.pickup_group,
     maxCalls: p.max_calls, maxPhones: p.max_phones, allowedAddresses: p.allowed_addresses,
@@ -678,7 +698,7 @@ function takeOver(prev) {
   const e = extension.value
   const own = { outboundName: prev.outbound_caller_id_name, outboundNumber: prev.outbound_caller_id_number, accountCode: prev.account_code, allowedAddresses: prev.allowed_addresses }
   for (const [k, v] of [['maxCalls', prev.max_calls], ['maxPhones', prev.max_phones]]) if (limitValue(e[k]) === null) own[k] = v
-  if (!e.locationId) Object.assign(own, { emergencyNumber: prev.emergency_caller_id_number, locationId: prev.location_id })
+  if (!e.locationId && !site.value?.location_id) Object.assign(own, { emergencyNumber: prev.emergency_caller_id_number, locationId: prev.location_id })
   leftOwn = Object.fromEntries(Object.entries(own).filter(([k, v]) => v && !e[k]))
   Object.assign(e, leftOwn)
 }
@@ -793,9 +813,11 @@ async function fetchProfiles() {
 const cidNumbers = ref([])
 const fallbackCallerId = ref('')
 const locations = ref([])
+const sites = ref([])
 const defaultLocation = computed(() => locations.value.find((l) => l.is_default)?.name || '')
 const loadCallerIDChoices = async () => {
-  const [nums, settings, locs] = await Promise.allSettled([numbersAPI.list(), tenantSettingsAPI.get(), locationAPI.list()])
+  const [nums, settings, locs, offices] = await Promise.allSettled([numbersAPI.list(), tenantSettingsAPI.get(), locationAPI.list(), sitesAPI.list()])
+  if (offices.status === 'fulfilled') sites.value = offices.value.data || []
   if (locs.status === 'fulfilled') locations.value = Array.isArray(locs.value.data) ? locs.value.data : []
   if (nums.status === 'fulfilled') {
     const all = nums.value.data?.data || nums.value.data || []
@@ -842,6 +864,7 @@ async function fetchExtension() {
       outboundNumber: ext.outbound_caller_id_number || '',
       emergencyNumber: ext.emergency_caller_id_number || '',
       locationId: ext.location_id || 0,
+      siteId: ext.site_id || 0,
       accountCode: ext.account_code || '',
       maxCalls: ext.max_calls ?? '',
       maxPhones: ext.max_phones ?? '',
@@ -930,6 +953,7 @@ async function saveExtension() {
       outbound_caller_id_number: extension.value.outboundNumber.replace(/[\s().-]/g, ''),
       emergency_caller_id_number: extension.value.emergencyNumber.replace(/[\s().-]/g, ''),
       location_id: extension.value.locationId,
+      site_id: extension.value.siteId,
       account_code: extension.value.accountCode,
       max_calls: limitValue(extension.value.maxCalls),
       max_phones: limitValue(extension.value.maxPhones),

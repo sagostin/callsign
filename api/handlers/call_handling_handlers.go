@@ -164,7 +164,7 @@ func (h *Handler) TryCallHandling(c *fiber.Ctx) error {
 		Caller string `json:"caller"`
 		Name   string `json:"name"`
 		Called string `json:"called"`
-		At     string `json:"at"`   // 2026-12-29T14:30 in the tenant's time zone, now if empty
+		At     string `json:"at"`   // 2026-12-29T14:30 in the extension's time zone, now if empty
 		Goes   string `json:"goes"` // answered, on_phone, no_answer, offline or dnd
 	}
 	if err := c.BodyParser(&in); err != nil {
@@ -178,7 +178,7 @@ func (h *Handler) TryCallHandling(c *fiber.Ctx) error {
 	default:
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "Choose how the call goes: answered, on_phone, no_answer, offline or dnd"})
 	}
-	loc := models.TenantLocation(h.DB, ext.TenantID)
+	loc := models.ZoneOf(h.DB, ext.TenantID, ext)
 	call := models.RuleCall{CallerNumber: strings.TrimSpace(in.Caller), CallerName: strings.TrimSpace(in.Name), Called: strings.TrimSpace(in.Called), At: models.SwitchNow().In(loc),
 		Line: h.ESLManager.LineState(h.tenantDomain(ext.TenantID))}
 	if in.At != "" {

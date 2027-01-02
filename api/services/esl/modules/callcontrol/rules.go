@@ -24,7 +24,7 @@ func (s *Service) loadHandling(ctx *callContext, ext *models.Extension) *handlin
 		ext:  ext,
 		list: models.LoadCallHandling(ctx.db, ext),
 		call: models.RuleCall{CallerNumber: ctx.callerID, CallerName: ctx.callerName, Called: ctx.inboundNumber,
-			At: models.SwitchNow().In(models.TenantLocation(ctx.db, ext.TenantID))},
+			At: models.SwitchNow().In(models.ZoneOf(ctx.db, ext.TenantID, ext))},
 	}
 }
 

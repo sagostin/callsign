@@ -122,6 +122,9 @@ type Extension struct {
 	LocationID *uint     `json:"location_id" gorm:"index"`
 	Location   *Location `json:"location,omitempty" gorm:"foreignKey:LocationID"`
 
+	// SiteID is the office it belongs to (site.go), nil for none.
+	SiteID *uint `json:"site_id" gorm:"index"`
+
 	// MWI (Message Waiting Indicator) account
 	MWIAccount string `json:"mwi_account"`
 

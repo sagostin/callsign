@@ -36,6 +36,11 @@
         <option value="">All Tags</option>
         <option v-for="t in allTags" :key="t" :value="t">{{ t }}</option>
       </select>
+      <select v-if="sites.length" v-model="filterSite" class="filter-select" aria-label="Site">
+        <option value="">All Sites</option>
+        <option v-for="s in sites" :key="s.id" :value="s.id">{{ s.name }}</option>
+        <option :value="0">No site</option>
+      </select>
       <select aria-label="Status" v-model="filterStatus" class="filter-select">
         <option value="">All Statuses</option>
         <option v-for="s in ['Available', 'On a call', 'Ringing', 'On hold', 'Busy', 'Away', 'Do not disturb']" :key="s" :value="s">{{ s }}</option>
@@ -72,6 +77,8 @@
         <span v-else class="text-muted">None</span>
       </template>
       
+      <template #site="{ row }">{{ sites.find((s) => s.id === row.siteId)?.name || '—' }}</template>
+
       <template #status="{ row }">
         <StatusBadge v-if="row.presence" :status="row.presence.label" :type="row.presence.type" />
         <span v-if="row.note" class="status-note">{{ row.note }}</span>
@@ -148,7 +155,7 @@ import {
 } from 'lucide-vue-next'
 import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
-import { extensionsAPI, extensionProfilesAPI } from '@/services/api'
+import { extensionsAPI, extensionProfilesAPI, sitesAPI } from '@/services/api'
 import { loadExtensionStatus, presenceOf } from '@/composables/extensionStatus'
 
 const toast = inject('toast')
@@ -159,15 +166,18 @@ const searchQuery = ref('')
 const filterProfile = ref('')
 const filterStatus = ref('')
 const filterTag = ref('')
+const filterSite = ref('')
+const sites = ref([])
 
-const columns = [
+const columns = computed(() => [
   { key: 'extension', label: 'Ext', width: '80px', sortable: true },
   { key: 'name', label: 'Name', sortable: true },
   { key: 'profile', label: 'Profile', width: '140px' },
+  ...(sites.value.length ? [{ key: 'site', label: 'Site', width: '120px' }] : []),
   { key: 'status', label: 'Status', width: '140px', sortable: true },
   { key: 'reach', label: 'Phones & apps', width: '220px' },
   { key: 'lastCall', label: 'Last Call', width: '100px' }
-]
+])
 
 // Data
 const extensions = ref([])
@@ -198,7 +208,8 @@ const filteredExtensions = computed(() => {
     const matchesProfile = !filterProfile.value || e.profileId === parseInt(filterProfile.value)
     const matchesStatus = !filterStatus.value || (filterStatus.value === 'none' ? !e.reach.some(d => d.online) : e.status === filterStatus.value)
     const matchesTag = !filterTag.value || e.tags.includes(filterTag.value)
-    return matchesSearch && matchesProfile && matchesStatus && matchesTag
+    const matchesSite = filterSite.value === '' || e.siteId === filterSite.value
+    return matchesSite && matchesSearch && matchesProfile && matchesStatus && matchesTag
   })
 })
 
@@ -234,6 +245,7 @@ async function fetchExtensions() {
       extension: ext.extension,
       name: ext.effective_caller_id_name || ext.display_name || `Ext ${ext.extension}`,
       profileId: ext.profile_id || null,
+      siteId: ext.site_id || 0,
       tags: ext.tags || []
     }))
   } catch (error) {
@@ -296,6 +308,7 @@ const applyProfile = async () => {
 
 let statusTimer = null
 onMounted(() => {
+  sitesAPI.list().then((r) => { sites.value = r.data || [] }).catch(() => {})
   Promise.all([fetchExtensions(), fetchProfiles(), fetchStatuses(true)])
   statusTimer = setInterval(() => { if (!document.hidden) fetchStatuses() }, 10000)
 })

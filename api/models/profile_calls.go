@@ -149,7 +149,10 @@ func KeepProfileSettings(db *gorm.DB, profile *ExtensionProfile) error {
 		}
 		with := profile.fill(e)
 		own["outbound_caller_id_name"], own["outbound_caller_id_number"] = with.OutboundCallerIDName, with.OutboundCallerIDNumber
-		own["emergency_caller_id_number"], own["location_id"], own["account_code"] = with.EmergencyCallerIDNumber, with.LocationID, with.AccountCode
+		own["account_code"] = with.AccountCode
+		if site := SiteOf(db, e); site == nil || site.LocationID == nil { // otherwise its address is the site's
+			own["emergency_caller_id_number"], own["location_id"] = with.EmergencyCallerIDNumber, with.LocationID
+		}
 		own["ring_tone"], own["call_group"], own["pickup_group"] = with.RingTone, with.CallGroup, with.PickupGroup
 		own["max_calls"], own["max_phones"], own["allowed_addresses"] = with.MaxCalls, with.MaxPhones, with.AllowedAddresses
 		if p.Voicemail != nil {
