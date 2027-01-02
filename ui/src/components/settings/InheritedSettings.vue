@@ -120,7 +120,7 @@ const { isModuleEnabled } = useModules()
 
 const props = defineProps({
   settings: { type: Array, default: () => [] },
-  scope: { type: String, required: true }, // system | profile | tenant | extension_profile | extension
+  scope: { type: String, required: true }, // system | profile | tenant | site | extension_profile | extension
   busy: { type: Boolean, default: false }, // being saved
   hideGroups: { type: Boolean, default: false }, // when the page already titles them
 })
@@ -167,6 +167,7 @@ function from(source, name) {
   if (source === 'default') return 'the built-in default'
   if (source === 'profile') return name ? `the plan “${name}”` : 'the plan'
   if (source === 'extension_profile') return name ? `the extension profile “${name}”` : 'its extension profile'
+  if (source === 'site') return name ? `the site “${name}”` : 'its site'
   return SCOPE_NAMES[source] || source
 }
 
@@ -177,6 +178,7 @@ function sourceText(s) {
   if (props.scope === 'extension_profile') {
     return s.own !== null && s.own !== undefined ? `${s.changed ? 'Set here once saved' : 'Set here'}, unless the extension has its own.` : `Left to the extension. Without its own: ${fmt(s, s.inherited)}, from ${from(s.inherited_source)}.`
   }
+  if (props.scope === 'site' && s.own) return `${s.changed ? 'Set here once saved' : 'Set here'}, unless the extension or its profile has its own.`
   if (s.own !== null && s.own !== undefined) {
     const lock = s.own_locked ? ' Locked for lower levels.' : ''
     return `${s.changed ? 'Set here once saved' : 'Set here'}. Without it: ${fmt(s, s.inherited)}, from ${from(s.inherited_source)}.${lock}`

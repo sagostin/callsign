@@ -1,6 +1,6 @@
 # Sites
 
-**Status, 2027-01-02:** a proposal. Nothing is built.
+**Status, 2027-01-02:** step 1 is built: the Sites page, a site on extensions and in their import, and its caller ID, hold music, language, time zone and emergency address. Steps 2 to 4 are not. The opening hours field comes with step 2.
 
 One tenant for a company with several offices. Each has its own hours, main number, caller ID, time zone, hold music and language, and can have an admin who sees only that office. Everyone keeps one extension list, one directory and free calls between offices.
 
@@ -100,7 +100,7 @@ Each is useful alone and is its own pull request.
 
 | | What | Done when |
 |---|---|---|
-| 1 | **Sites and their people.** The page, a site on extensions (also in the import, and by picking people on the site's page), caller ID, hold music, language, time zone and emergency address | someone in Denver calls out with Denver's number, and an emergency test call from their phone gives Denver's address |
+| 1 (built) | **Sites and their people.** The page, a site on extensions (also in the import, and by picking people on the site's page), caller ID, hold music, language, time zone and emergency address | someone in Denver calls out with Denver's number, and an emergency test call from their phone gives Denver's address |
 | 2 | **Calls coming in.** A site on numbers, queues, ring groups, menus and hours, "the site's hours", site filters in the lists, and sites in routing rules | one shared profile sends Boston's calls to voicemail at 5 pm in Boston and Denver's at 5 pm in Denver |
 | 3 | **History and reports** by site | a report of Denver's answered calls matches the calls made in the test |
 | 4 | **Admins of one site** | a Denver admin manages Denver, and every route refuses them Boston |

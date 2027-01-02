@@ -87,7 +87,7 @@ func (r wakeupCallRequest) apply(h *Handler, w *models.WakeupCall) error {
 	w.OccurrenceAt, w.Attempts, w.Snoozes = nil, 0, 0
 	w.NextRunAt = nil
 	if w.Waiting() {
-		w.NextRunAt = w.NextRun(time.Now(), models.TenantLocation(h.DB, w.TenantID))
+		w.NextRunAt = w.NextRun(time.Now(), models.ZoneOfNumber(h.DB, w.TenantID, w.Extension))
 		if w.NextRunAt == nil {
 			return fiber.NewError(http.StatusBadRequest, "that date and time have already passed")
 		}

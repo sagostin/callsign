@@ -199,6 +199,7 @@ func (h *Handler) GetExtensionInheritedSettings(c *fiber.Ctx) error {
 	if number != "" {
 		if h.DB.Where("tenant_id = ? AND extension = ?", tenantID, number).First(&ext).Error == nil {
 			found = true
+			layers = layers.WithSite(models.SiteOf(h.DB, &ext))
 			for k, v := range models.ExtensionOverrides(&ext) {
 				own[k] = v
 			}

@@ -7,7 +7,7 @@
 //   pages:  other pages that belong to it
 //   folds:  the group can be folded away; `open` starts it unfolded
 import {
-  Activity, AlarmClock, Archive, AudioLines, BarChart3, BookKey, BookUser, Building, Cable, ClipboardList, Clock, Container, Download,
+  Activity, AlarmClock, Archive, AudioLines, BarChart3, BookKey, BookUser, Building, Building2, Cable, ClipboardList, Clock, Container, Download,
   FileCode, GalleryVerticalEnd, Gauge, GitMerge, Globe, Hash, IdCard, Languages, Layers, LayoutDashboard, ListOrdered, MapPin,
   Megaphone, Menu, MessageCircle, MessageSquare, MessageSquareText, MonitorSmartphone, Network, Phone, PhoneCall, PhoneForwarded,
   PhoneIncoming, PlayCircle, PlugZap, Printer, Search, Server, Settings, Shield, ShieldBan, ShieldCheck, SlidersHorizontal, Smartphone, Split,
@@ -78,6 +78,7 @@ export const TENANT_MENU = [
   ] },
   { title: 'Settings', folds: true, items: [
     { label: 'Tenant Settings', to: '/admin/settings', area: 'settings', icon: Settings },
+    { label: 'Sites', to: '/admin/sites', area: 'settings', icon: Building2, also: 'offices branches' },
     { label: 'Locations', to: '/admin/locations', area: 'settings', icon: MapPin, also: 'emergency address e911' },
     { label: 'Admin Users', to: '/admin/users', area: 'full', icon: UserCog, also: 'admins accounts access logins' },
     { label: 'Permission Groups', to: '/admin/permission-groups', area: 'full', icon: ShieldCheck, also: 'roles access rights' },

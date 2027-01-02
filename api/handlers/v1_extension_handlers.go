@@ -81,9 +81,11 @@ type V1Extension struct {
 	Enabled        bool     `json:"enabled"`
 	Tags           []string `json:"tags"`
 	ClassOfService *string  `json:"class_of_service"`
-	DoNotDisturb   bool     `json:"do_not_disturb"`
-	Forwarding     bool     `json:"forwarding"`
-	Voicemail      bool     `json:"voicemail"`
+	// Site is the name of its office, nil without one.
+	Site         *string `json:"site"`
+	DoNotDisturb bool    `json:"do_not_disturb"`
+	Forwarding   bool    `json:"forwarding"`
+	Voicemail    bool    `json:"voicemail"`
 }
 
 func (h *Handler) v1ExtensionOf(e *models.Extension, cos map[uint]string) V1Extension {
@@ -101,6 +103,9 @@ func (h *Handler) v1ExtensionOf(e *models.Extension, cos map[uint]string) V1Exte
 		if k, ok := cos[*e.ClassOfServiceID]; ok {
 			v.ClassOfService = &k
 		}
+	}
+	if s := models.SiteOf(h.DB, e); s != nil {
+		v.Site = &s.Name
 	}
 	return v
 }

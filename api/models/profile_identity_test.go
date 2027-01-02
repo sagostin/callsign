@@ -11,7 +11,7 @@ import (
 func identityDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := profileCallsDB(t)
-	if err := db.AutoMigrate(&Location{}, &SystemNumber{}); err != nil {
+	if err := db.AutoMigrate(&Location{}, &SystemNumber{}, &Site{}); err != nil {
 		t.Fatal(err)
 	}
 	return db

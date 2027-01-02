@@ -17,7 +17,7 @@ import (
 func importFixture(t *testing.T) (*gorm.DB, *fiber.App, *Handler) {
 	t.Helper()
 	db, _ := newIVRFixture(t)
-	if err := db.AutoMigrate(&models.ExtensionProfile{}, &models.Location{}, &models.Device{}, &models.DeviceLine{},
+	if err := db.AutoMigrate(&models.ExtensionProfile{}, &models.Location{}, &models.Site{}, &models.Device{}, &models.DeviceLine{},
 		&models.DeviceTemplate{}, &models.DeviceTemplateSource{}, &models.VoicemailMessage{}); err != nil {
 		t.Fatal(err)
 	}

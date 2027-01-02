@@ -97,7 +97,7 @@ func (n *Notifier) Raise(c Call) {
 	}
 	events.Publish(n.DB, c.TenantID, events.CallEmergency, data, events.Options{OrderKey: "call:" + row.CallID})
 
-	subject, body, text := message(row, models.TenantLocation(n.DB, c.TenantID))
+	subject, body, text := message(row, models.ZoneOfNumber(n.DB, c.TenantID, row.Extension))
 	a := models.EmergencyAlertsOf(n.DB, c.TenantID)
 	n.send(c.TenantID, a, subject, body, text, n.Retry, func(ds []models.EmergencyDelivery) {
 		if err := n.DB.Model(row).Select("Deliveries").Updates(&models.EmergencyCall{Deliveries: ds}).Error; err != nil {

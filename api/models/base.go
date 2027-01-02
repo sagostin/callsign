@@ -233,6 +233,7 @@ func AutoMigrate(db *gorm.DB) error {
 
 		// E911 Locations
 		&Location{},
+		&Site{},
 
 		// Used by handlers and services but previously never migrated
 		&CallBlock{},

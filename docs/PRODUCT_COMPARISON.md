@@ -121,7 +121,7 @@ Of 168 items the four products list between them, CallSign has 76 working, 36 pa
 | Outbound routes and caller ID | S | • | • | C | ✅ | Ordered rules for the provider and each tenant |
 | Block list | • | • | • | | ✅ | In, out or both, per tenant and for everyone |
 | Allow list | • | • | | | ❌ | Callers who always get through |
-| Sites with their own hours, numbers and admins | | X | | A | 🟡 | Locations hold emergency details, and tags steer routing. No site-level hours or admins |
+| Sites with their own hours, numbers and admins | | X | | A | 🟡 | A site gives its people a caller ID, hold music, language, time zone and emergency address. Hours, reports and admins by site come next |
 
 ### Voicemail and fax
 
@@ -326,7 +326,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 | 7 | [Missed-call texts and ready-made replies](#missed-call-texts-and-ready-made-replies). **Done** | S | Yeastar, RingCentral |
 | | **Next: offices and call centers** | | |
 | 8 | [Queues: priority, skills, surveys](#queues-priority-skills-and-surveys). **Done** | M | Yeastar, Ringover |
-| 9 | [Sites](#sites) | M | RingCentral, Ringover |
+| 9 | [Sites](#sites). Step 1 of 4 done | M | RingCentral, Ringover |
 | 10 | [Portal sign-in with a work account](#portal-sign-in-with-a-work-account), and users from a directory | M | Yeastar, Ringover, RingCentral |
 | 11 | [Try UniFi phones](#try-unifi-phones) | S | |
 | 12 | [Team chat](#team-chat) | L | Yeastar, Ringover, RingCentral |
@@ -429,9 +429,8 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 #### Sites
 
 - **People get:** one tenant for a company with five offices, each with its own hours, main number and local admin.
-- **Already here:** locations with emergency details, extension tags, tenant time conditions and permission groups.
-- **To build:** let a location carry default hours, caller ID, hold music and language, between tenant and extension in the settings order. Permission groups limited to a site. Filters by site in reports.
-- **Watch for:** this touches every settings lookup, so design it before anything else here builds on locations.
+- **Built:** sites, with their people, caller ID, hold music, language, time zone and emergency address. They come after the extension and its profile, except the address, which comes before the profile's.
+- **To build:** sites on numbers, queues and menus, with "the site's hours". Call history and reports by site. Admins of one site.
 - **Design:** [SITES_DESIGN.md](SITES_DESIGN.md). A site is a record of its own, not a location, because one office can have several emergency addresses.
 
 #### Portal sign-in with a work account

@@ -272,6 +272,23 @@ At **Settings → Tenant Settings**:
 
 Addresses for emergency calls are at **Settings → Locations**. For hotels, see [HOSPITALITY.md](guides/HOSPITALITY.md).
 
+#### Sites
+
+With more than one office, add each at **Settings → Sites**: its name, main number, address, time zone, hold music and language, and its people. Once there is a site, extensions have a **Site** field and the extension list can be filtered by it.
+
+What a person gets, first match first:
+
+| | Order |
+|---|---|
+| Caller ID | their own, their profile's, **their site's**, the tenant's fallback |
+| Hold music and language | their own, their profile's, **their site's**, the tenant's |
+| Address for emergency calls | their own location, **their site's**, their profile's, the tenant's default |
+| Time zone | **their site's**, the tenant's |
+
+The address comes before the profile's because people with one profile can be at several sites. Give someone who works from home a location of their own. The time zone counts for their call rules, statuses, wake-up calls and the times in their messages; schedules under **Inbound Calls** have their own, and desk phone clocks follow the phone's profile.
+
+Deleting a site keeps its people. They go back to the tenant's settings and default location.
+
 ### Provisioning
 
 ![Provisioning](screenshots/tenant-provisioning.png)
@@ -306,7 +323,7 @@ An extension represents a phone line (SIP endpoint). Each extension lives within
 
 **Importing many at once** (**Extensions → Import**): choose a CSV file with up to 1,000 lines. You see what each line will do before anything is saved.
 
-- The first line names the columns, in any order: Extension, Name (or First name and Last name), Email, Voicemail (yes or no), Voicemail PIN, Profile, Location, Tags, Caller ID, MAC address, Phone model and Make. Only Extension is required. Commas, semicolons and tabs all work.
+- The first line names the columns, in any order: Extension, Name (or First name and Last name), Email, Voicemail (yes or no), Voicemail PIN, Profile, Location, Site, Tags, Caller ID, MAC address, Phone model and Make. Only Extension is required. Commas, semicolons and tabs all work.
 - A line with a MAC address also adds that phone, with the extension on its first line. For a second phone, add another line with the same extension.
 - If any line has a problem, nothing is saved.
 - Extensions that exist already stay as they are, so you can send the same file again after adding people to it. A phone that's new is added to them.
@@ -345,6 +362,7 @@ After upgrading a server from before 2026-12-30, restart FreeSWITCH once. Until 
 - Hold Music (follows the tenant unless the extension picks its own)
 - Call/Pickup Groups (answered elsewhere)
 - E911 Location assignment
+- Site, if the tenant has any
 
 ### Extension Profiles
 

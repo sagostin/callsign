@@ -1447,6 +1447,15 @@ export const locationAPI = {
     delete: (id) => api.delete(`/tenant/locations/${id}`),
 }
 
+// The tenant's offices. get(0) is a new one, with the settings it would get.
+export const sitesAPI = {
+    list: () => api.get('/tenant/sites'),
+    get: (id) => api.get(`/tenant/sites/${id}`),
+    create: (data) => api.post('/tenant/sites', data),
+    update: (id, data) => api.put(`/tenant/sites/${id}`, data),
+    delete: (id) => api.delete(`/tenant/sites/${id}`),
+}
+
 // The bell's alerts: the system's own on system pages, else the tenant's.
 export const bellAPI = {
     list: (system) => api.get(system ? '/system/bell' : '/bell'),

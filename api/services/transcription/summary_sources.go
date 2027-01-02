@@ -38,7 +38,7 @@ func (v *voicemailSource) summaryContext(db *gorm.DB) string {
 		from = "an unknown number"
 	}
 	return fmt.Sprintf("Left in mailbox %s by %s on %s, %s long. The caller ID name may be the phone line's, not the caller's.",
-		mailbox, from, v.m.RecordedAt.In(models.TenantLocation(db, v.m.TenantID)).Format("Mon 2 Jan 2006 15:04"),
+		mailbox, from, v.m.RecordedAt.In(models.ZoneOfNumber(db, v.m.TenantID, box.Extension)).Format("Mon 2 Jan 2006 15:04"),
 		models.FormatDuration(v.m.Duration))
 }
 

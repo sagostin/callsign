@@ -86,13 +86,13 @@ func profileOf(db *gorm.DB, tenantID uint, id *uint) *ExtensionProfile {
 }
 
 // extensionLayers are the settings as they apply to an extension: its own,
-// its profile's, then the tenant's. ext may be nil (the tenant's).
+// its profile's, its site's, then the tenant's. ext may be nil (the tenant's).
 func extensionLayers(db *gorm.DB, tenantID uint, ext *Extension) *SettingLayers {
 	l := tenantLayers(db, tenantID)
 	if ext == nil {
 		return l
 	}
-	return l.WithExtensionProfile(profileOf(db, tenantID, ext.ProfileID)).WithExtension(ExtensionOverrides(ext))
+	return l.WithSite(SiteOf(db, ext)).WithExtensionProfile(profileOf(db, tenantID, ext.ProfileID)).WithExtension(ExtensionOverrides(ext))
 }
 
 // MailboxProfiles are the profiles of a tenant's mailboxes, by mailbox

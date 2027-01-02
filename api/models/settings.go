@@ -525,6 +525,9 @@ type SettingLayers struct {
 	// extProfile are the values of the extension's profile, under its own.
 	extProfile     map[string]interface{}
 	extProfileName string
+	// site are the values of the extension's site, under its profile's.
+	site     map[string]interface{}
+	siteName string
 }
 
 func loadScopeValues(db *gorm.DB, scope SettingScope, id uint) (map[string]SettingValue, error) {
@@ -609,11 +612,16 @@ func (l *SettingLayers) Resolve(d SettingDef, view SettingScope) EffectiveSettin
 				locked = row.Locked && s != SettingScopeTenant
 			}
 		case SettingScopeExtension:
-			if raw, has := l.extProfile[id]; has {
-				b, _ := json.Marshal(raw)
-				if v, fits := d.decode(string(b)); fits {
-					e.Value, e.Source = v, SourceExtensionProfile
-					e.Inherited, e.InheritedSource = v, SourceExtensionProfile
+			for _, under := range []struct {
+				vals   map[string]interface{}
+				source string
+			}{{l.site, SourceSite}, {l.extProfile, SourceExtensionProfile}} {
+				if raw, has := under.vals[id]; has {
+					b, _ := json.Marshal(raw)
+					if v, fits := d.decode(string(b)); fits {
+						e.Value, e.Source = v, under.source
+						e.Inherited, e.InheritedSource = v, under.source
+					}
 				}
 			}
 			if raw, has := l.extension[id]; has {
@@ -646,6 +654,8 @@ func (l *SettingLayers) Resolve(d SettingDef, view SettingScope) EffectiveSettin
 	case string(SettingScopeProfile):
 	case SourceExtensionProfile:
 		e.SourceName = l.extProfileName
+	case SourceSite:
+		e.SourceName = l.siteName
 	default:
 		e.SourceName = ""
 	}

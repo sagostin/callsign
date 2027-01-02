@@ -51,6 +51,7 @@ export const PAGES = [
   { area: 'Tenant', group: 'Media & Recordings', name: 'Audio: Music on hold', path: '/t/:t/admin/audio?tab=music' },
   { area: 'Tenant', group: 'Media & Recordings', name: 'Audio: System prompts', path: '/t/:t/admin/audio?tab=prompts' },
   { area: 'Tenant', group: 'Settings', name: 'Tenant Settings', path: '/t/:t/admin/settings' },
+  { area: 'Tenant', group: 'Settings', name: 'Sites', path: '/t/:t/admin/sites' },
   { area: 'Tenant', group: 'Settings', name: 'Locations', path: '/t/:t/admin/locations' },
   { area: 'Tenant', group: 'Settings', name: 'Admin Users', path: '/t/:t/admin/users' },
   { area: 'Tenant', group: 'Settings', name: 'Permission Groups', path: '/t/:t/admin/permission-groups' },

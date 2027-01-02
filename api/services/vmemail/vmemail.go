@@ -82,7 +82,10 @@ func Send(db *gorm.DB, server *email.Service, box *models.VoicemailBox, m *model
 			note = "The recording couldn't be attached."
 		}
 	}
+	now := time.Now().In(models.ZoneOfNumber(db, box.TenantID, box.Extension))
 	subject, body := models.RenderEmail(db, box.TenantID, models.EmailVoicemail, map[string]string{
+		"date":             now.Format("2006-01-02"),
+		"time":             now.Format("15:04"),
 		"mailbox":          box.Extension,
 		"mailbox_name":     name,
 		"caller_name":      m.CallerIDName,

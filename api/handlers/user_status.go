@@ -46,7 +46,7 @@ func (h *Handler) SetPortalStatus(c *fiber.Ctx) error {
 	until := ext.StatusUntil
 	if in.After != "keep" {
 		var err error
-		if until, err = models.StatusEnds(in.After, time.Now().In(models.TenantLocation(h.DB, ext.TenantID))); err != nil {
+		if until, err = models.StatusEnds(in.After, time.Now().In(models.ZoneOf(h.DB, ext.TenantID, ext))); err != nil {
 			return badRequest(c, sentence(err))
 		}
 	}

@@ -73,6 +73,7 @@ const COLUMNS = [
   ['Voicemail PIN', 'Digits. Without one, the mailbox opens only from the person’s own phone'],
   ['Profile', 'The name of an extension profile you have'],
   ['Location', 'The name of a location you have'],
+  ['Site', 'The name of a site you have'],
   ['Tags', 'Put spaces between them'],
   ['Caller ID', 'The number shown on outside calls'],
   ['MAC address', 'Adds the person’s desk phone'],
@@ -93,7 +94,7 @@ const error = ref('')
 
 const shown = computed(() => all.value ? sortedRows(plan.value) : sortedRows(plan.value).slice(0, SHOW))
 const showMac = (mac) => mac.toUpperCase().replace(/(..)(?=.)/g, '$1:')
-const details = (r) => r.action === 'add' ? [r.profile, r.location, ...r.tags, r.caller_id].filter(Boolean).join(', ') : ''
+const details = (r) => r.action === 'add' ? [r.profile, r.location, r.site, ...r.tags, r.caller_id].filter(Boolean).join(', ') : ''
 
 const readFile = async (e) => {
   const file = e.target.files[0]

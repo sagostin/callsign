@@ -454,6 +454,13 @@ func (r *Router) Init() {
 	tenant.Get("/emergency-calls", r.Handler.ListEmergencyCalls)
 	tenant.Get("/emergency-routing", r.Handler.GetEmergencyRouting)
 
+	// Offices
+	tenant.Get("/sites", r.Handler.ListSites)
+	tenant.Post("/sites", r.Handler.SaveSite)
+	tenant.Get("/sites/:id", r.Handler.GetSite)
+	tenant.Put("/sites/:id", r.Handler.SaveSite)
+	tenant.Delete("/sites/:id", r.Handler.DeleteSite)
+
 	// E911 Locations
 	tenant.Get("/locations", r.Handler.ListLocations)
 	tenant.Post("/locations", r.Handler.CreateLocation)

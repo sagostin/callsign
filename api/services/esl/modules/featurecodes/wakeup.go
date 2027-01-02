@@ -47,7 +47,7 @@ func handleScheduleWakeup(ctx *ExecutionContext) {
 		ctx.Conn.Execute("playback", promptCannotComplete, true)
 		return
 	}
-	loc := models.TenantLocation(ctx.DB, ctx.TenantID)
+	loc := models.ZoneOfNumber(ctx.DB, ctx.TenantID, ctx.AuthExt)
 	now := time.Now().In(loc)
 	var existing []models.WakeupCall
 	ctx.DB.Where("tenant_id = ? AND extension = ? AND purpose = ? AND status IN ?", ctx.TenantID, ctx.AuthExt,
