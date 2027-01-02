@@ -35,6 +35,8 @@ func (h *Handler) voiceOptions(tenantID uint) []models.SettingOption {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	for _, p := range transcription.SpeakingProfiles(h.DB, tenantID) {
+		// The voice set on the provider, whatever that is changed to.
+		out = append(out, models.SettingOption{Value: providerKey(p.ID) + "|", Label: p.Name + ": its usual voice"})
 		for _, v := range speech.Voices(ctx, &p) {
 			out = append(out, models.SettingOption{Value: providerKey(p.ID) + "|" + v.ID, Label: p.Name + ": " + v.Name})
 		}

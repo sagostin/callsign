@@ -255,7 +255,7 @@ func mergeTracks(tracks []track, results []*speech.Result) *speech.Result {
 func (w *Worker) profileFor(job *models.AIJob) (*models.SpeechProfile, error) {
 	if job.ProfileID != nil {
 		var p models.SpeechProfile
-		if w.DB.Where("id = ? AND enabled = ?", *job.ProfileID, true).First(&p).Error == nil &&
+		if w.DB.Where("id = ? AND enabled = ? AND transcribes = ?", *job.ProfileID, true, true).First(&p).Error == nil &&
 			profileStillOK(w.DB, job, p.TenantID, p.OnPrem) {
 			return &p, nil
 		}

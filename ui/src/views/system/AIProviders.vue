@@ -3,11 +3,11 @@
     <div class="view-header">
       <div class="header-content">
         <h2>AI Providers</h2>
-        <p class="text-muted text-sm">The services CallSign uses to transcribe and summarize calls and voicemail.</p>
+        <p class="text-muted text-sm">The services CallSign uses to transcribe calls and voicemail, read text aloud, and write summaries.</p>
       </div>
       <div v-if="tab !== 'templates'" class="header-actions">
         <button class="btn btn-primary" @click="panel?.openForm()">
-          <PlusIcon class="btn-icon" aria-hidden="true" /> {{ tab === 'models' ? 'Add language model' : 'Add speech provider' }}
+          <PlusIcon class="btn-icon" aria-hidden="true" /> {{ { models: 'Add language model', voices: 'Add voice provider' }[tab] || 'Add speech provider' }}
         </button>
       </div>
     </div>
@@ -16,6 +16,10 @@
       <button id="aip-tab-speech" class="tab" role="tab" :aria-selected="tab === 'speech'" aria-controls="aip-panel"
         :class="{ active: tab === 'speech' }" @click="go('speech')">
         <AudioLinesIcon class="tab-icon" aria-hidden="true" /> Transcription
+      </button>
+      <button id="aip-tab-voices" class="tab" role="tab" :aria-selected="tab === 'voices'" aria-controls="aip-panel"
+        :class="{ active: tab === 'voices' }" @click="go('voices')">
+        <Volume2Icon class="tab-icon" aria-hidden="true" /> Voices
       </button>
       <button id="aip-tab-models" class="tab" role="tab" :aria-selected="tab === 'models'" aria-controls="aip-panel"
         :class="{ active: tab === 'models' }" @click="go('models')">
@@ -28,7 +32,8 @@
     </div>
 
     <section id="aip-panel" role="tabpanel" :aria-labelledby="'aip-tab-' + tab">
-      <SpeechProviders v-if="tab === 'speech'" ref="panel" />
+      <SpeechProviders v-if="tab === 'speech' || tab === 'voices'" :key="tab" ref="panel"
+        :job="tab === 'voices' ? 'speak' : 'transcribe'" @changed="follow" />
       <LanguageModels v-else-if="tab === 'models'" ref="panel" />
       <div v-else class="aip-templates">
         <p class="text-muted text-sm">
@@ -44,7 +49,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Plus as PlusIcon, AudioLines as AudioLinesIcon, Sparkles as SparklesIcon, FileText as FileTextIcon } from 'lucide-vue-next'
+import { Plus as PlusIcon, AudioLines as AudioLinesIcon, Volume2 as Volume2Icon, Sparkles as SparklesIcon, FileText as FileTextIcon } from 'lucide-vue-next'
 import SummaryTemplates from '@/components/settings/SummaryTemplates.vue'
 import SpeechProviders from './SpeechProviders.vue'
 import LanguageModels from './LanguageModels.vue'
@@ -52,8 +57,13 @@ import LanguageModels from './LanguageModels.vue'
 const route = useRoute()
 const router = useRouter()
 const panel = ref(null)
-const tab = computed(() => (['models', 'templates'].includes(route.query.tab) ? route.query.tab : 'speech'))
+const tab = computed(() => (['voices', 'models', 'templates'].includes(route.query.tab) ? route.query.tab : 'speech'))
 const go = (t) => router.replace({ query: t === 'speech' ? {} : { tab: t } })
+// A provider whose job changed is on the other tab.
+const follow = (p) => {
+  if (tab.value === 'speech' && !p.transcribes) go('voices')
+  else if (tab.value === 'voices' && !p.speaks) go('speech')
+}
 </script>
 
 <style scoped>

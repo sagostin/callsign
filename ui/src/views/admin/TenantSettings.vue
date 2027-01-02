@@ -25,14 +25,21 @@
     </FormSection>
 
     <div v-else-if="section === 'ai-providers'" class="ts-stack">
-      <FormSection title="Transcription"
+      <FormSection v-if="isModuleEnabled('transcription')" title="Transcription"
         description="Turns this tenant's voicemail and call audio into text. The system's providers do it unless you add your own.">
         <template #actions>
           <button type="button" class="btn btn-secondary btn-sm" :disabled="ownSpeech?.byok && !ownSpeech.byok.allowed" @click="ownSpeech?.openForm()">Add speech provider</button>
         </template>
-        <SpeechProviders ref="ownSpeech" scope="tenant" />
+        <SpeechProviders ref="ownSpeech" scope="tenant" @changed="ownVoices?.load()" />
       </FormSection>
-      <FormSection title="Language models"
+      <FormSection title="Voices"
+        description="Read this tenant's greetings, recordings, menus and other text aloud. Add your own provider to use its voices.">
+        <template #actions>
+          <button type="button" class="btn btn-secondary btn-sm" :disabled="ownVoices?.byok && !ownVoices.byok.allowed" @click="ownVoices?.openForm()">Add voice provider</button>
+        </template>
+        <SpeechProviders ref="ownVoices" scope="tenant" job="speak" @changed="ownSpeech?.load()" />
+      </FormSection>
+      <FormSection v-if="isModuleEnabled('transcription')" title="Language models"
         description="Summarize this tenant's transcripts. The system's models do it unless you add your own.">
         <template #actions>
           <button type="button" class="btn btn-secondary btn-sm" :disabled="ownModels?.byok && !ownModels.byok.allowed" @click="ownModels?.openForm()">Add language model</button>
@@ -87,6 +94,7 @@ import { FULL, can } from '@/services/access'
 const { moduleState, loadModules, setModules, isModuleEnabled } = useModules()
 // The tenant's own provider lists, for their Add buttons.
 const ownSpeech = ref(null)
+const ownVoices = ref(null)
 const ownModels = ref(null)
 
 const groups = computed(() => [
@@ -103,7 +111,7 @@ const groups = computed(() => [
     { id: 'messaging', label: 'Texting', icon: MessageSquare, module: 'texting' },
   ] },
   { title: 'AI', items: [
-    { id: 'ai-providers', label: 'AI providers', icon: Bot, module: 'transcription' },
+    { id: 'ai-providers', label: 'AI providers', icon: Bot },
     { id: 'ai-summaries', label: 'AI summaries', icon: Sparkles, module: 'transcription' },
   ] },
   { title: 'Access and integrations', items: [

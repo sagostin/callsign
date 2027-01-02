@@ -366,7 +366,7 @@ Real-time transcripts for agent assist, live captions in the operator panel, and
 8. The TTS service reads profiles.
    > **Built (step 8, 2026-12-23):**
    > - **Speaking profiles:** a speech profile can also speak ("Also speaks greetings", `speaks`), with its own voice (`voice`) and speaking model (`speak_model`), "" being the format's.
-   >   - Instead of `Capabilities`, every profile transcribes and some also speak.
+   >   - Instead of `Capabilities`, a profile transcribes (`transcribes`), speaks (`speaks`), or both, so one provider can transcribe and another read aloud (2027-01-01). `is_default` is the one that transcribes; the voice in use is the `spoken_voice` setting. Each job has its own list: Transcription and Voices. A tenant without the transcription module can have its own voices.
    >   - The same keys, base URL, Azure header and egress guard apply.
    > - **Adapters** (`services/speech/speak.go`), all answering WAV that FreeSWITCH plays as it is:
    >   - OpenAI-compatible: `/audio/speech`, `gpt-4o-mini-tts`, `wav`, with speed. It works for self-hosted servers that speak the same API.

@@ -415,7 +415,8 @@ func (r *Router) Init() {
 	tenant.Get("/setup-checklist", r.Handler.GetSetupChecklist)
 	tenant.Get("/settings/values", r.Handler.GetTenantSettingValues)
 	// The tenant's own AI providers (bring your own key).
-	ownSpeech := tenant.Group("/speech-profiles", r.Handler.RequireModule(models.ModuleTranscription))
+	// Voices don't need the transcription module; transcribing does.
+	ownSpeech := tenant.Group("/speech-profiles")
 	ownSpeech.Get("/", r.Handler.ListTenantSpeechProfiles)
 	ownSpeech.Post("/", r.Handler.CreateTenantSpeechProfile)
 	ownSpeech.Delete("/default", r.Handler.UseSystemSpeechProfile)

@@ -178,3 +178,30 @@ func TestBYOKEgress(t *testing.T) {
 		t.Error("system profile blocked")
 	}
 }
+
+// A provider that only reads aloud never gets audio to transcribe.
+func TestVoiceOnlyProviders(t *testing.T) {
+	f := newFixture(t)
+	f.moduleOn(t)
+	sys := f.provider()
+	one := uint(1)
+	voice := &models.SpeechProfile{TenantID: &one, Name: "Voice", Format: models.SpeechFormatElevenLabs, IsDefault: true, Enabled: true, Speaks: true}
+	f.db.Create(voice)
+	f.db.Model(voice).Update("transcribes", false)
+
+	if p, _ := SpeechProfileFor(f.db, 1); p == nil || p.ID != sys.ID {
+		t.Errorf("speech: %+v", p)
+	}
+	if v := SpeakingProfiles(f.db, 1); len(v) == 0 || v[0].ID != voice.ID {
+		t.Errorf("voices: %+v", v)
+	}
+	// A job queued before the change moves on too.
+	w := &Worker{DB: f.db, Now: time.Now}
+	if p, _ := w.profileFor(&models.AIJob{TenantID: 1, ProfileID: &voice.ID}); p == nil || p.ID != sys.ID {
+		t.Errorf("queued job: %+v", p)
+	}
+	f.db.Model(sys).Update("transcribes", false)
+	if p, err := SpeechProfileFor(f.db, 1); err == nil {
+		t.Errorf("none transcribes: %+v", p)
+	}
+}
