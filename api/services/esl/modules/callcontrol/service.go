@@ -95,6 +95,35 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		return
 	}
 
+	ctx := newCallContext(conn, manager, ev)
+	ctx.logger.Info("Callcontrol: handling call")
+
+	// myevents and linger are set up by esl.NewCall.
+
+	if id := ev.Get("Variable_" + models.ReturningVar); id != "" {
+		s.handleReturning(ctx, ev, id)
+		return
+	}
+
+	// Broadcast ringing event via WebSocket
+	manager.NotifyCallEvent(ctx.tenantID, "ringing", map[string]interface{}{
+		"uuid":        ctx.uuid,
+		"caller":      ctx.callerID,
+		"destination": ctx.dest,
+		"domain":      ctx.domain,
+	})
+
+	// Route: ring group takes priority, then extension, then outbound
+	if ringGroupUUID := ev.Get("Variable_ring_group_uuid"); ringGroupUUID != "" {
+		s.handleRingGroupCall(ctx, ringGroupUUID)
+		return
+	}
+
+	s.handleExtensionCall(ctx)
+}
+
+// newCallContext reads what the module needs to know of a call.
+func newCallContext(conn *esl.Call, manager *esl.Manager, ev *eventsocket.Event) *callContext {
 	// The dispatcher has already sent "connect"; ev is its reply.
 	uuid := ev.Get("Unique-Id")
 	callerID := ev.Get("Caller-Caller-Id-Number")
@@ -102,7 +131,6 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 	dest := ev.Get("Caller-Destination-Number")
 	domain := ev.Get("Variable_domain_name")
 	tenantIDStr := ev.Get("Variable_tenant_id")
-	ringGroupUUID := ev.Get("Variable_ring_group_uuid")
 
 	logger := log.WithFields(log.Fields{
 		"uuid":        uuid,
@@ -110,11 +138,7 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		"destination": dest,
 		"domain":      domain,
 	})
-	logger.Info("Callcontrol: handling call")
-
-	// myevents and linger are set up by esl.NewCall.
-
-	ctx := &callContext{
+	return &callContext{
 		conn:         conn,
 		manager:      manager,
 		db:           manager.DB,
@@ -144,22 +168,6 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		alertSet:       ev.Get("Variable_sip_h_alert-info") != "", // names come in lower case
 		defaultForward: ev.Get("Variable_"+defaultForwardVar) == "true",
 	}
-
-	// Broadcast ringing event via WebSocket
-	manager.NotifyCallEvent(ctx.tenantID, "ringing", map[string]interface{}{
-		"uuid":        uuid,
-		"caller":      callerID,
-		"destination": dest,
-		"domain":      domain,
-	})
-
-	// Route: ring group takes priority, then extension, then outbound
-	if ringGroupUUID != "" {
-		s.handleRingGroupCall(ctx, ringGroupUUID)
-		return
-	}
-
-	s.handleExtensionCall(ctx)
 }
 
 // ========== Extension Call Routing ==========

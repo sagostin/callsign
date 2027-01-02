@@ -37,6 +37,20 @@
         <CallerRules v-model="form.callerRules" />
       </FormSection>
 
+      <FormSection v-if="form.destinationType !== 'fax_box'" title="Returning callers">
+        <ReturningCallers
+          id="num-return" v-model:hours="form.returnHours" v-model:ring="form.returnRingSec" :saved="number.return_hours || 0"
+          label="First ring whoever called or spoke to them"
+          hint="If that person isn't free or doesn't answer, the call goes on as usual. Callers with a rule above follow the rule."
+        />
+        <FormField v-if="form.returnHours && timeConditions.length" label="Only during" for="num-return-tc" full>
+          <select id="num-return-tc" v-model="form.returnTimeConditionId" class="input-field">
+            <option :value="null">Any time</option>
+            <option v-for="t in timeConditions" :key="t.id" :value="t.id">{{ t.name }}</option>
+          </select>
+        </FormField>
+      </FormSection>
+
       <FormSection v-if="faxAvailable && form.destinationType !== 'fax_box'" title="Fax detection" columns="1">
         <FormField label="When a fax calls" for="num-fax"
           :hint="`The number answers every call and listens for fax tones for ${detectSeconds} seconds. Faxes go to the fax box; everyone else is then put through as usual, after a short silence.`">
@@ -55,16 +69,18 @@ import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, inject } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { can } from '../../services/access'
-import { numbersAPI, faxAPI } from '../../services/api.js'
+import { numbersAPI, faxAPI, timeConditionsAPI } from '../../services/api.js'
 import FormPage from '../../components/forms/FormPage.vue'
 import FormSection from '../../components/forms/FormSection.vue'
 import FormField from '../../components/forms/FormField.vue'
 import DestinationPicker from '../../components/common/DestinationPicker.vue'
 import CallerRules from '../../components/routing/CallerRules.vue'
+import ReturningCallers from '../../components/routing/ReturningCallers.vue'
 import { rulesFromServer, rulesToServer, rulesError } from '../../services/callerRules'
 import { useDestinations } from '../../services/destinations'
 import { formatPhoneNumber } from '../../utils/formatters'
 import { ringToneError } from '../../utils/ringTone'
+import { ringTimeError } from '../../utils/returningCallers'
 
 const router = useRouter()
 const route = useRoute()
@@ -82,6 +98,7 @@ const mayAdd = ref(false)
 const ownTrunks = ref([])
 const faxBoxes = ref([])
 const faxAvailable = ref(false)
+const timeConditions = ref([])
 
 const form = ref({
   destinationType: 'extension',
@@ -93,6 +110,9 @@ const form = ref({
   enabled: true,
   faxDetectBoxId: null,
   callerRules: [],
+  returnHours: 0,
+  returnRingSec: 15,
+  returnTimeConditionId: null,
   ownTrunkId: null,
 })
 
@@ -114,12 +134,21 @@ const load = async () => {
       enabled: n.enabled !== false,
       faxDetectBoxId: n.fax_detect_box_id || null,
       callerRules: rulesFromServer(n.caller_rules),
+      returnHours: n.return_hours || 0,
+      returnRingSec: n.return_ring_sec || 15,
+      returnTimeConditionId: n.return_time_condition_id || null,
       ownTrunkId: n.own_trunk_id,
     }
   } catch (err) {
     error.value = `Couldn't load the number: ${errText(err)}`
   } finally {
     loading.value = false
+  }
+  try {
+    const { data } = await timeConditionsAPI.list()
+    timeConditions.value = (data?.data || data || []).filter(t => t.enabled !== false || t.id === form.value.returnTimeConditionId)
+  } catch {
+    timeConditions.value = []
   }
   // Fax boxes for fax detection; none (or fax turned off) hides it.
   if (!can('fax')) return
@@ -147,7 +176,7 @@ const saveChanges = async () => {
     toast?.error('Choose where calls go')
     return
   }
-  const problem = ringToneError(form.value.alertInfo) || rulesError(form.value.callerRules, (t) => findType(t)?.target !== 'none')
+  const problem = ringToneError(form.value.alertInfo) || ringTimeError(form.value.returnHours, form.value.returnRingSec) || rulesError(form.value.callerRules, (t) => findType(t)?.target !== 'none')
   if (problem) {
     toast?.error(problem)
     return
@@ -165,6 +194,9 @@ const saveChanges = async () => {
       enabled: f.enabled,
       fax_detect_box_id: f.destinationType === 'fax_box' ? null : f.faxDetectBoxId,
       caller_rules: rulesToServer(f.callerRules),
+      return_hours: f.returnHours,
+      return_ring_sec: f.returnHours ? f.returnRingSec : 0,
+      return_time_condition_id: f.returnHours ? f.returnTimeConditionId : null,
       own_trunk_id: f.ownTrunkId,
     })
     toast?.success('Number saved')

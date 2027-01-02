@@ -556,6 +556,11 @@ func (h *FSHandler) inboundRouteXML(name, dialed, caller, rule string, dest *mod
 		w(`          <action application="set" data="accountcode=%s"/>`, xmlEscape(dest.AccountCode))
 	}
 	b.WriteString(h.faxDetectActions(dest, tenant))
+	if caller == "" && dest.ReturnHours > 0 {
+		// Comes back here when they can't be put through to anyone.
+		w(`          <action application="set" data="%s=%d"/>`, models.ReturningVar, dest.ID)
+		b.WriteString(route.SocketActions(route.CallControl, "          "))
+	}
 
 	var action destinationAction
 	if dest.DestinationType == models.DestCustom {

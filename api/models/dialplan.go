@@ -102,6 +102,12 @@ type Destination struct {
 	// CallerRules send certain callers somewhere else, see caller_rule.go.
 	CallerRules []CallerRule `json:"caller_rules" gorm:"serializer:json"`
 
+	// Callers no rule is for are first put through to who they last dealt
+	// with (returning_caller.go), only while the time condition matches if
+	// one is set.
+	ReturningCallers      `gorm:"embedded"`
+	ReturnTimeConditionID *uint `json:"return_time_condition_id"`
+
 	// Outbound gateway associations - which trunks can use this number for outbound
 	// Empty = inbound only, numbers must be assigned to gateways for outbound use
 	// Controlled by system admin only

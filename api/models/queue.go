@@ -95,6 +95,9 @@ type Queue struct {
 	CallbackRetryDelay    int    `json:"callback_retry_delay" gorm:"default:300"` // seconds between tries
 	CallbackExpireHours   int    `json:"callback_expire_hours" gorm:"default:8"`  // given up when no agent was free in time
 
+	// Callers ring the agent they last dealt with before they join.
+	ReturningCallers `gorm:"embedded"`
+
 	// Exit destinations
 	ExitAction      string `json:"exit_action"`      // destination type: hangup, voicemail, extension, queue, ring_group, ivr
 	ExitDestination string `json:"exit_destination"` // number/mailbox/menu for ExitAction

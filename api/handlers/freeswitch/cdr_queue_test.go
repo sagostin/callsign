@@ -44,6 +44,16 @@ func TestCDRQueueWait(t *testing.T) {
 		}
 	}
 
+	// Rung ahead of the queue, the agent they last dealt with answered: the
+	// queue module knew nothing of it.
+	if r := post(`<cc_queue_joined_epoch>1766300000</cc_queue_joined_epoch><callsign_queue_since>1766300000</callsign_queue_since><callsign_last_agent>1001</callsign_last_agent>`); r.QueueWaitSec == nil || *r.QueueWaitSec != 5 {
+		t.Errorf("last agent answered: %+v", r.QueueWaitSec)
+	}
+	// They didn't, and somebody else did: the wait is the whole of it.
+	if r := post(`<cc_queue_joined_epoch>1766300010</cc_queue_joined_epoch><cc_queue_answered_epoch>1766300012</cc_queue_answered_epoch><callsign_queue_since>1766300000</callsign_queue_since>`); r.QueueWaitSec == nil || *r.QueueWaitSec != 12 {
+		t.Errorf("last agent didn't answer: %+v", r.QueueWaitSec)
+	}
+
 	// Someone rung back: out from the tenant's number, no wait, and the
 	// record closes the callback if its worker is gone.
 	var cb models.QueueCallback

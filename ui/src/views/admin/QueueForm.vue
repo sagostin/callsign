@@ -106,6 +106,14 @@
       </FormField>
     </FormSection>
 
+    <FormSection title="Returning callers">
+      <ReturningCallers
+        id="q-return" v-model:hours="form.return_hours" v-model:ring="form.return_ring_sec" :saved="savedReturn" :error="errors.return_ring_sec"
+        label="First ring the agent who called or spoke to them"
+        hint="Only for outside callers, and only when that agent is ready for a call. If they don't answer, the caller waits for anyone and keeps their place."
+      />
+    </FormSection>
+
     <FormSection title="Target and alerts" description="Alerts show in the bell and go to your admins by email, with one more email when it's back to normal.">
       <FormField label="Answer within (seconds)" for="q-within" name="answer_within" full :error="errors.answer_within" hint="The wallboard shows the share of today's calls that were.">
         <input id="q-within" type="number" v-model.number="form.answer_within" class="input-field" min="1" max="3600">
@@ -213,6 +221,7 @@ import { usePlayableAudio } from '../../composables/usePlayableAudio'
 import FormPage from '../../components/forms/FormPage.vue'
 import FormSection from '../../components/forms/FormSection.vue'
 import FormField from '../../components/forms/FormField.vue'
+import ReturningCallers from '../../components/routing/ReturningCallers.vue'
 import { useUnsavedChanges, useFormErrors, useRefusals } from '../../composables/useForm'
 
 const toast = inject('toast')
@@ -251,6 +260,8 @@ const form = ref({
   max_no_answer: 3,
   max_wait_time: 0,
   max_wait_time_no_agent: 90,
+  return_hours: 0,
+  return_ring_sec: 15,
   answer_within: 20,
   alert_share: '', // empty is no alert
   alert_wait: '',
@@ -281,6 +292,7 @@ const selectedAgent = ref('')
 const availableAgents = ref([])
 // The queue's own number as loaded, so it can't fail over to itself.
 const savedExtension = ref('')
+const savedReturn = ref(0)
 
 const unassignedExtensions = computed(() =>
   availableAgents.value.filter(e => !form.value.agents.some(a => a.extension_id === e.id))
@@ -305,6 +317,7 @@ const { errors, count: errorCount, validate } = useFormErrors(() => ({
   max_no_answer: range(form.value.max_no_answer, 0, 100),
   max_wait_time: nonNegative(form.value.max_wait_time),
   max_wait_time_no_agent: nonNegative(form.value.max_wait_time_no_agent),
+  return_ring_sec: form.value.return_hours ? range(form.value.return_ring_sec, 5, 60) : '',
   answer_within: range(form.value.answer_within, 1, 3600),
   alert_share: range(form.value.alert_share || 0, 0, 100),
   alert_wait: range(form.value.alert_wait || 0, 0, 86400),
@@ -385,6 +398,8 @@ const saveQueue = async () => {
       max_no_answer: Number(f.max_no_answer),
       max_wait_time: Number(f.max_wait_time) || 0,
       max_wait_time_no_agent: Number(f.max_wait_time_no_agent) || 0,
+      return_hours: f.return_hours,
+      return_ring_sec: f.return_hours ? Number(f.return_ring_sec) : 15,
       answer_within: Number(f.answer_within),
       alert_share: Number(f.alert_share) || 0,
       alert_wait: Number(f.alert_wait) || 0,
@@ -469,6 +484,7 @@ onMounted(async () => {
       const d = res.data
       const agents = d.agents || []
       savedExtension.value = d.extension || ''
+      savedReturn.value = d.return_hours || 0
       form.value = {
         name: d.name || '',
         extension: d.extension || '',
@@ -486,6 +502,8 @@ onMounted(async () => {
         max_no_answer: d.max_no_answer ?? 3,
         max_wait_time: d.max_wait_time ?? 0,
         max_wait_time_no_agent: d.max_wait_time_no_agent ?? 90,
+        return_hours: d.return_hours || 0,
+        return_ring_sec: d.return_ring_sec || 15,
         answer_within: d.answer_within || 20,
         alert_share: d.alert_share || '',
         alert_wait: d.alert_wait || '',

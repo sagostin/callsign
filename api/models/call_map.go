@@ -437,6 +437,9 @@ func (b *callMapBuilder) number(d *Destination) {
 			b.edge(n, b.faxBox(box).ID, "Fax tones heard", nil)
 		}
 	}
+	if d.ReturnHours > 0 {
+		n.detail("Returning callers ring who they last dealt with first")
+	}
 	usual := ""
 	for _, r := range d.CallerRules {
 		n.detail("%s: %s", r.Name, r.describe())

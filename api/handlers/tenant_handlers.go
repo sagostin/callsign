@@ -1729,6 +1729,9 @@ type queueInput struct {
 	CallbackRetryDelay    *int    `json:"callback_retry_delay"`
 	CallbackExpireHours   *int    `json:"callback_expire_hours"`
 
+	ReturnHours   *int `json:"return_hours"`
+	ReturnRingSec *int `json:"return_ring_sec"`
+
 	AnswerWithin *int    `json:"answer_within"`
 	AlertShare   *int    `json:"alert_share"`
 	AlertWait    *int    `json:"alert_wait"`
@@ -1868,6 +1871,8 @@ func (in *queueInput) apply(q *models.Queue) ([]string, error) {
 		{"callback_max_attempts", in.CallbackMaxAttempts, &q.CallbackMaxAttempts, 1, 10},
 		{"callback_retry_delay", in.CallbackRetryDelay, &q.CallbackRetryDelay, 30, 86400},
 		{"callback_expire_hours", in.CallbackExpireHours, &q.CallbackExpireHours, 1, 72},
+		{"return_hours", in.ReturnHours, &q.ReturnHours, 0, models.MaxReturnHours},
+		{"return_ring_sec", in.ReturnRingSec, &q.ReturnRingSec, models.MinReturnRing, models.MaxReturnRing},
 		{"answer_within", in.AnswerWithin, &q.AnswerWithin, 1, maxAnswerWithin},
 		{"alert_share", in.AlertShare, &q.AlertShare, 0, 100},
 		{"alert_wait", in.AlertWait, &q.AlertWait, 0, 86400},

@@ -114,6 +114,8 @@ type XMLVariables struct {
 	QueueAgent           string `xml:"cc_agent"`
 	QueueCallback        string `xml:"queue_callback"`       // models.CallbackVar
 	CallerRule           string `xml:"callsign_caller_rule"` // models.CallerRuleVar
+	LastAgent            string `xml:"callsign_last_agent"`  // models.LastAgentVar
+	QueueSince           string `xml:"callsign_queue_since"` // models.QueueSinceVar
 	// The call block rule that refused the call (models.CallBlockVar).
 	CallBlock       string `xml:"callsign_call_block"`
 	LinesFull       string `xml:"callsign_lines_full"` // models.LinesFullVar
@@ -176,6 +178,16 @@ func (h *FSHandler) HandleXMLCDR(c *fiber.Ctx) error {
 	if err != nil {
 		log.Warnf("CDR: failed to parse XML: %v", err)
 		return c.SendStatus(http.StatusBadRequest)
+	}
+
+	// The wait began when the agent they last dealt with rang.
+	if v := &xmlCDR.Variables; parseInt(v.QueueSince) > 0 && parseInt(v.QueueJoinedEpoch) > parseInt(v.QueueSince) {
+		v.QueueJoinedEpoch = v.QueueSince
+	}
+	// An agent rung ahead of the queue answers outside mod_callcenter, which
+	// would have set this.
+	if v := &xmlCDR.Variables; v.LastAgent != "" && parseInt(v.QueueAnsweredEpoch) < parseInt(v.QueueJoinedEpoch) && parseInt(v.BridgeEpoch) > 0 {
+		v.QueueAnsweredEpoch = v.BridgeEpoch
 	}
 
 	// Convert to CallRecord
