@@ -56,6 +56,12 @@ type SpeechProfile struct {
 	// formats that have one (speech.CanStream), and not self-hosted servers
 	// that speak only the upload API.
 	LiveStreaming bool `json:"live_streaming"`
+	// LiveFormat is the streaming interface's API format at the same address,
+	// for a server that takes uploads in one format and live audio in another;
+	// "" is Format. LiveModel is the model it uses ("" = Model, or the
+	// format's when LiveFormat is another).
+	LiveFormat string `json:"live_format"`
+	LiveModel  string `json:"live_model"`
 
 	// Speaks: the profile turns text into audio, for greetings and menus.
 	Speaks bool `json:"speaks"`

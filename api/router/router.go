@@ -59,6 +59,7 @@ func NewRouter(db *gorm.DB, cfg *config.Config) *Router {
 		h.NotificationManager = handlers.NewNotificationManager(cfg)
 		h.NotificationManager.SetVerifier(h.Auth.VerifyToken)
 		h.NotificationManager.SetAccess(h.Auth.AccessOf)
+		h.NotificationManager.SetExtension(h.ExtensionOf)
 		go h.NotificationManager.Run()
 	}
 	msgManager.Inbox = h.NotificationManager
@@ -151,6 +152,9 @@ var portalRoutes = []string{
 	"POST /api/live/recording/stop",
 	"POST /api/live/calls/:uuid/transcription",
 	"DELETE /api/live/calls/:uuid/transcription",
+	"GET /api/live/captions",
+	"POST /api/live/captions/start",
+	"POST /api/live/captions/stop",
 	"GET /api/greetings/voices",
 	"POST /api/contacts",
 	"POST /api/devices/:mac/dial",
@@ -956,6 +960,9 @@ func (r *Router) Init() {
 	liveOps.Post("/calls/:uuid/transcription", r.Handler.StartLiveTranscription)
 	liveOps.Delete("/calls/:uuid/transcription", r.Handler.StopLiveTranscription)
 	liveOps.Get("/transcriptions", r.Handler.ListLiveTranscriptions)
+	liveOps.Get("/captions", r.Handler.MyCaptions)
+	liveOps.Post("/captions/start", r.Handler.StartMyCaptions)
+	liveOps.Post("/captions/stop", r.Handler.StopMyCaptions)
 	liveOps.Post("/originate", r.Handler.OriginateCall)
 	liveOps.Get("/queue-stats", r.Handler.GetLiveQueueStats)
 	liveOps.Get("/registrations", r.Handler.GetDeviceRegistrations)

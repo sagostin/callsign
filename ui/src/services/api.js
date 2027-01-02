@@ -1360,6 +1360,9 @@ export const liveAPI = {
     // Your own softphone's call, by its SIP Call-ID.
     startRecording: (sipCallId) => api.post('/live/recording/start', { sip_call_id: sipCallId }),
     stopRecording: (sipCallId) => api.post('/live/recording/stop', { sip_call_id: sipCallId }),
+    getCaptions: (sipCallId) => api.get('/live/captions', { params: { sip_call_id: sipCallId } }),
+    startCaptions: (sipCallId) => api.post('/live/captions/start', { sip_call_id: sipCallId }),
+    stopCaptions: (sipCallId) => api.post('/live/captions/stop', { sip_call_id: sipCallId }),
     getActiveCalls: () => api.get('/live/calls'),
     hangupCall: (uuid) => api.post(`/live/calls/${uuid}/hangup`),
     // The operator panel's: uuid is the leg of the person it's about.

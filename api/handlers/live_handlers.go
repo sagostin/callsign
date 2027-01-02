@@ -20,14 +20,19 @@ import (
 // Live Call Recording Control
 // =====================
 
-// recordingLeg is the leg a start or stop request is about: uuid, or for
-// someone's own softphone its call, by the SIP Call-ID the softphone knows.
-func (h *Handler) recordingLeg(c *fiber.Ctx) (leg, domain string, tenantID uint, status int, err error) {
+// liveLeg is the leg a request is about: uuid, or for someone's own softphone
+// its call, by the SIP Call-ID the softphone knows. A GET has them in its
+// query.
+func (h *Handler) liveLeg(c *fiber.Ctx) (leg, domain string, tenantID uint, status int, err error) {
 	var req struct {
-		UUID      string `json:"uuid"`
-		SIPCallID string `json:"sip_call_id"`
+		UUID      string `json:"uuid" query:"uuid"`
+		SIPCallID string `json:"sip_call_id" query:"sip_call_id"`
 	}
-	if c.BodyParser(&req) != nil || (req.UUID == "" && req.SIPCallID == "") {
+	parse := c.BodyParser
+	if c.Method() == http.MethodGet {
+		parse = c.QueryParser
+	}
+	if parse(&req) != nil || (req.UUID == "" && req.SIPCallID == "") {
 		return "", "", 0, http.StatusBadRequest, errors.New("uuid or sip_call_id is required")
 	}
 	tenantID = middleware.GetTenantID(c)
@@ -73,7 +78,7 @@ func recordingFailed(err error) (status int, code string) {
 
 // StartCallRecording records a call that's going on (esl.StartRecording).
 func (h *Handler) StartCallRecording(c *fiber.Ctx) error {
-	leg, domain, tenantID, status, err := h.recordingLeg(c)
+	leg, domain, tenantID, status, err := h.liveLeg(c)
 	if err != nil {
 		return c.Status(status).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -110,7 +115,7 @@ func (h *Handler) startRecording(tenantID uint, domain, leg string) (rec *models
 // StopCallRecording stops a recording someone started during the call.
 // Automatic recordings carry on.
 func (h *Handler) StopCallRecording(c *fiber.Ctx) error {
-	leg, _, tenantID, status, err := h.recordingLeg(c)
+	leg, _, tenantID, status, err := h.liveLeg(c)
 	if err != nil {
 		return c.Status(status).JSON(fiber.Map{"error": err.Error()})
 	}

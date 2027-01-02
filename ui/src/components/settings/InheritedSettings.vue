@@ -2,6 +2,10 @@
   <div class="inherited-settings">
     <section v-for="group in groups" :key="group.id" class="is-group">
       <h4 v-if="!hideGroups" class="is-group-title">{{ group.title }}</h4>
+      <p v-if="scope === 'tenant' && group.first && !isModuleEnabled(group.items[0].module)" class="is-off">
+        {{ MODULE_TITLES[group.items[0].module] || 'This module' }} is turned off for this tenant, so its settings do nothing.
+        <router-link :to="{ query: { section: 'modules' } }">Turn it on under Modules</router-link>
+      </p>
       <div v-for="s in group.items" :key="s.module + '.' + s.key" class="is-row" :class="{ locked: !!s.locked_by }">
         <div class="is-info">
           <label :for="inputId(s)" class="is-label">{{ s.label }}</label>
@@ -108,9 +112,11 @@
 // The parent keeps each change (@set) until its Save: useInheritedSettings.
 import { computed } from 'vue'
 import { useLocale } from '@/services/locale'
+import { useModules } from '@/services/modules'
 import ListenButton from '@/components/audio/ListenButton.vue'
 
 const locale = useLocale()
+const { isModuleEnabled } = useModules()
 
 const props = defineProps({
   settings: { type: Array, default: () => [] },
@@ -137,7 +143,7 @@ const groups = computed(() => {
     const id = `${s.module}/${s.group}`
     let g = out.find(x => x.id === id)
     if (!g) {
-      g = { id, title: `${MODULE_TITLES[s.module] || s.module} · ${s.group}`, items: [] }
+      g = { id, title: `${MODULE_TITLES[s.module] || s.module} · ${s.group}`, items: [], first: !out.some((o) => o.items[0].module === s.module) }
       out.push(g)
     }
     g.items.push(s)
@@ -214,6 +220,8 @@ const onNumber = (s, el) => emitSet(s, el.value === '' ? null : Number(el.value)
    its own width, not the window's. */
 .inherited-settings { display: flex; flex-direction: column; gap: 20px; container-type: inline-size; }
 .is-group-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); margin: 0 0 8px; }
+.is-off { margin: 0 0 8px; padding: 8px 12px; border-radius: var(--radius-sm, 6px); background: var(--status-warn-bg); color: var(--status-warn); font-size: 13px; }
+.is-off a { color: inherit; font-weight: 600; text-decoration: underline; }
 .is-row { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 8px 24px; align-items: start; padding: 14px 16px; background: var(--bg-app, #f8fafc); border-radius: var(--radius-sm, 6px); margin-bottom: 8px; }
 .is-row.locked { opacity: .85; }
 .is-info { min-width: 0; }

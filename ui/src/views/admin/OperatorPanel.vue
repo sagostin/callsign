@@ -273,6 +273,7 @@ import CallDialog from '../../components/operator/CallDialog.vue'
 import { recordParty, transferParty } from '../../components/operator/calls'
 import { formatTime } from '../../utils/formatters'
 import { socketUrl } from '../../utils/socketUrl'
+import { withLine } from '../../utils/captions'
 import {
   Phone as PhoneIcon,
   PhoneOff as PhoneOffIcon,
@@ -310,7 +311,6 @@ const liveStreams = ref({}) // call uuid -> { state, error }
 const captions = ref({}) // call uuid -> [{ track, speaker, text }]
 const captionCall = ref('')
 const liveBusy = ref(false)
-const MAX_CAPTION_LINES = 200
 
 const statusFilters = [
   { label: 'All', value: 'all' },
@@ -502,16 +502,9 @@ const captionStatus = computed(() => {
 const captionEmpty = computed(() =>
   liveState(captionCall.value) === 'streaming' ? 'Waiting for someone to speak…' : 'No captions yet.')
 
-// A streamed utterance's text comes several times, partial then final;
-// each replaces the line with the same id, in place.
 function addCaption(d) {
   if (!d?.call_uuid || typeof d.text !== 'string') return
-  const line = { id: d.id || '', track: d.track, speaker: String(d.speaker || ''), text: d.text, final: d.final !== false }
-  const lines = (captions.value[d.call_uuid] || []).slice()
-  const at = line.id ? lines.findIndex(l => l.id === line.id) : -1
-  if (at >= 0) lines[at] = line
-  else lines.push(line)
-  captions.value = { ...captions.value, [d.call_uuid]: lines.slice(-MAX_CAPTION_LINES) }
+  captions.value = { ...captions.value, [d.call_uuid]: withLine(captions.value[d.call_uuid] || [], d) }
 }
 
 const toggleCaptions = (uuid) => {

@@ -93,7 +93,7 @@ func (l *Live) Begin(s *livemedia.Stream) livemedia.Tracks {
 		return discard{}
 	}
 	ls.byok = p.TenantID != nil
-	if p.LiveStreaming && speech.CanStream(p.Format) {
+	if p.LiveStreaming && speech.CanStream(speech.LiveFormat(p)) {
 		if st, err := l.newStreamer(p); err == nil {
 			ls.streamer = st
 		} else {

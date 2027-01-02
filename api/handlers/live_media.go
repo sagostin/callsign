@@ -7,6 +7,7 @@ import (
 
 	"callsign/middleware"
 	"callsign/models"
+	"callsign/services/esl"
 	"callsign/services/livemedia"
 
 	"github.com/gofiber/fiber/v2"
@@ -60,7 +61,7 @@ func liveMediaStatus(err error) int {
 	switch {
 	case errors.Is(err, livemedia.ErrUnavailable):
 		return http.StatusServiceUnavailable
-	case errors.Is(err, livemedia.ErrOff):
+	case errors.Is(err, livemedia.ErrOff), errors.Is(err, livemedia.ErrPlan):
 		return http.StatusForbidden
 	case errors.Is(err, livemedia.ErrTenantLimit), errors.Is(err, livemedia.ErrServerLimit):
 		return http.StatusTooManyRequests
@@ -128,13 +129,90 @@ func (h *Handler) ListLiveTranscriptions(c *fiber.Ctx) error {
 		}
 	}
 	available := h.ESLManager != nil && h.ESLManager.LiveMediaAvailable()
-	// What the operator panel offers: Start and Stop only on demand, and
-	// nothing when the plan or the tenant has it off.
-	mode := models.TranscribeOff
-	if tenantID != 0 && models.ModuleEnabled(h.DB, tenantID, models.ModuleTranscription) {
-		if s := models.TranscriptionSettingsFor(h.DB, tenantID); s.LiveMaxStreams > 0 {
-			mode = s.LiveMode
+	return c.JSON(fiber.Map{"data": out, "available": available, "mode": h.liveMode(tenantID)})
+}
+
+// liveMode is when the tenant's calls are transcribed as they happen. Off
+// also when the tenant can't have it, except in automatic mode: each call
+// then says why it isn't (livemedia.Bridged).
+func (h *Handler) liveMode(tenantID uint) string {
+	if tenantID == 0 || !models.ModuleEnabled(h.DB, tenantID, models.ModuleTranscription) {
+		return models.TranscribeOff
+	}
+	s := models.TranscriptionSettingsFor(h.DB, tenantID)
+	if s.LiveMaxStreams <= 0 && s.LiveMode != models.TranscribeAutomatic {
+		return models.TranscribeOff
+	}
+	return s.LiveMode
+}
+
+// myCaptions finds the caller's own call and its stream, on whichever of its
+// two legs that is. status is set when it answered with an error.
+func (h *Handler) myCaptions(c *fiber.Ctx) (tenantID uint, leg string, stream *livemedia.Info, status int, err error) {
+	leg, _, tenantID, status, err = h.liveLeg(c)
+	if err != nil {
+		return 0, "", nil, status, err
+	}
+	if h.LiveMedia == nil {
+		return 0, "", nil, http.StatusServiceUnavailable, errors.New("Live transcription isn't running on this server")
+	}
+	peer := esl.GetLegInfo(h.ESLManager, leg).Peer()
+	for _, i := range h.LiveMedia.Active(tenantID) {
+		if i.CallUUID == leg || i.CallUUID == peer {
+			i := i
+			return tenantID, leg, &i, 0, nil
 		}
 	}
-	return c.JSON(fiber.Map{"data": out, "available": available, "mode": mode})
+	return tenantID, leg, nil, 0, nil
+}
+
+// MyCaptions says how live transcription of the caller's own call is going.
+// GET /api/live/captions?sip_call_id=
+func (h *Handler) MyCaptions(c *fiber.Ctx) error {
+	tenantID, _, stream, status, err := h.myCaptions(c)
+	if err != nil {
+		return c.Status(status).JSON(fiber.Map{"error": err.Error()})
+	}
+	out := fiber.Map{"mode": h.liveMode(tenantID), "state": "", "error": ""}
+	if !h.ESLManager.LiveMediaAvailable() {
+		out["mode"] = models.TranscribeOff
+	}
+	if stream != nil {
+		out["state"], out["error"] = stream.State, stream.Error
+	}
+	return c.JSON(out)
+}
+
+// StartMyCaptions starts live transcription of the caller's own call.
+// POST /api/live/captions/start
+func (h *Handler) StartMyCaptions(c *fiber.Ctx) error {
+	tenantID, leg, stream, status, err := h.myCaptions(c)
+	if err != nil {
+		return c.Status(status).JSON(fiber.Map{"error": err.Error()})
+	}
+	if !models.ModuleEnabled(h.DB, tenantID, models.ModuleTranscription) {
+		return c.Status(http.StatusForbidden).JSON(fiber.Map{"error": "Transcription is turned off for this tenant", "code": "module_disabled"})
+	}
+	if stream != nil && stream.State != models.LiveStreamFailed {
+		return c.Status(http.StatusAccepted).JSON(fiber.Map{"message": "Live transcription is on"})
+	}
+	if err := h.LiveMedia.Start(tenantID, leg, "user"); err != nil {
+		return c.Status(liveMediaStatus(err)).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.Status(http.StatusAccepted).JSON(fiber.Map{"message": "Starting live transcription"})
+}
+
+// StopMyCaptions ends it.
+// POST /api/live/captions/stop
+func (h *Handler) StopMyCaptions(c *fiber.Ctx) error {
+	_, _, stream, status, err := h.myCaptions(c)
+	if err != nil {
+		return c.Status(status).JSON(fiber.Map{"error": err.Error()})
+	}
+	if stream != nil {
+		if err := h.LiveMedia.Stop(stream.CallUUID); err != nil {
+			return c.Status(liveMediaStatus(err)).JSON(fiber.Map{"error": err.Error()})
+		}
+	}
+	return c.JSON(fiber.Map{"message": "Live transcription stopped"})
 }

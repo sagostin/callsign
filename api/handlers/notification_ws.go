@@ -54,6 +54,8 @@ type NotificationManager struct {
 	verify func(string) (*middleware.Claims, error)
 	// access reads what a tenant admin may see.
 	access func(*middleware.Claims) *models.AdminAccess
+	// extension is the extension linked to a user account.
+	extension func(*middleware.Claims) uint
 }
 
 // SetAccess makes the manager keep a tenant admin to their permission group.
@@ -89,6 +91,32 @@ func (m *NotificationManager) accessOf(claims *middleware.Claims) *models.AdminA
 		return nil
 	}
 	return m.access(claims)
+}
+
+// SetExtension makes the manager look up which extension a connection is,
+// for a sign-in whose token doesn't say.
+func (m *NotificationManager) SetExtension(extension func(*middleware.Claims) uint) {
+	m.extension = extension
+}
+
+// signIn makes the connection claims' user's.
+func (c *NotificationClient) signIn(claims *middleware.Claims) {
+	access, ext := c.manager.accessOf(claims), uint(0)
+	if claims.ExtensionID != nil {
+		ext = *claims.ExtensionID
+	} else if c.manager.extension != nil {
+		ext = c.manager.extension(claims)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.authenticated = true
+	c.userID = claims.UserID
+	if claims.TenantID != nil {
+		c.tenantID = *claims.TenantID
+	}
+	c.role = string(claims.Role)
+	c.access, c.extensionID = access, ext
+	c.session = claims.SessionID
 }
 
 // adminOf reports whether the connection is an admin who may see area.
@@ -254,6 +282,7 @@ func (h *Handler) NotificationWebSocket(c *fiber.Ctx) error {
 			h.NotificationManager = NewNotificationManager(h.Config)
 			h.NotificationManager.SetVerifier(h.Auth.VerifyToken)
 			h.NotificationManager.SetAccess(h.Auth.AccessOf)
+			h.NotificationManager.SetExtension(h.ExtensionOf)
 			go h.NotificationManager.Run()
 		}
 
@@ -270,19 +299,7 @@ func (h *Handler) NotificationWebSocket(c *fiber.Ctx) error {
 		if token != "" {
 			claims, err := h.NotificationManager.ValidateToken(token)
 			if err == nil {
-				client.mu.Lock()
-				client.authenticated = true
-				client.userID = claims.UserID
-				if claims.TenantID != nil {
-					client.tenantID = *claims.TenantID
-				}
-				client.role = string(claims.Role)
-				client.access = h.NotificationManager.accessOf(claims)
-				if claims.ExtensionID != nil {
-					client.extensionID = *claims.ExtensionID
-				}
-				client.session = claims.SessionID
-				client.mu.Unlock()
+				client.signIn(claims)
 
 				client.send <- NotificationMessage{
 					Type:      "connected",
@@ -391,19 +408,7 @@ func (c *NotificationClient) notificationReadPump() {
 				return
 			}
 
-			c.mu.Lock()
-			c.authenticated = true
-			c.userID = claims.UserID
-			if claims.TenantID != nil {
-				c.tenantID = *claims.TenantID
-			}
-			c.role = string(claims.Role)
-			c.access = c.manager.accessOf(claims)
-			if claims.ExtensionID != nil {
-				c.extensionID = *claims.ExtensionID
-			}
-			c.session = claims.SessionID
-			c.mu.Unlock()
+			c.signIn(claims)
 
 			c.send <- NotificationMessage{
 				Type:      "connected",

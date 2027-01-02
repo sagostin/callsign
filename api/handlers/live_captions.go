@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"callsign/models"
+	"callsign/services/esl"
 	"callsign/services/transcription"
 )
 
@@ -16,20 +17,43 @@ type LiveCaptions struct {
 	h *Handler
 	// vars reads a channel variable (h.channelVar; tests replace it).
 	vars func(uuid, name string) string
+	// leg reads a leg, nil when it's gone (esl.GetLegInfo; tests replace it).
+	leg func(uuid string) esl.LegInfo
+	now func() time.Time
 
 	mu    sync.Mutex
 	calls map[string]*captionCall
 }
 
-// captionCall is what a call's lines need, read once from FreeSWITCH.
+// captionCall is what a call's lines need, read from FreeSWITCH.
 type captionCall struct {
-	extensions []uint    // the call's extensions, for the audience
-	speakers   [2]string // the left and right tracks' labels
+	speakers [2]string // the left and right tracks' labels, read once
+	captionParties
+	read time.Time // when the parties were
 }
+
+// captionParties are who is on the call. They change when it's transferred.
+type captionParties struct {
+	extensions []uint // for the audience
+	// sipCalls are the SIP Call-IDs of the left and right parties' phones,
+	// by which a softphone knows its own call; "" for someone outside.
+	sipCalls [2]string
+	names    [2]string // of those that are an extension: its own, or its number
+}
+
+// partiesFor is how long who is on a call is taken as still so: someone who
+// transferred it away soon stops getting its lines.
+const partiesFor = 5 * time.Second
 
 // LiveCaptions makes the sink for the live transcriber.
 func (h *Handler) LiveCaptions() *LiveCaptions {
-	return &LiveCaptions{h: h, vars: h.channelVar, calls: map[string]*captionCall{}}
+	leg := func(uuid string) esl.LegInfo {
+		if h.ESLManager == nil {
+			return nil
+		}
+		return esl.GetLegInfo(h.ESLManager, uuid)
+	}
+	return &LiveCaptions{h: h, vars: h.channelVar, leg: leg, now: time.Now, calls: map[string]*captionCall{}}
 }
 
 var _ transcription.LiveSink = (*LiveCaptions)(nil)
@@ -44,6 +68,7 @@ func (lc *LiveCaptions) Segment(tenantID uint, seg transcription.LiveSegment) {
 	lc.send(tenantID, c, "transcript", map[string]interface{}{
 		"call_uuid": seg.CallUUID, "track": seg.Track, "speaker": speaker,
 		"start": seg.Start, "end": seg.End, "text": seg.Text, "id": seg.ID, "final": seg.Final,
+		"sip_calls": c.sipCalls,
 	})
 }
 
@@ -58,45 +83,75 @@ func (lc *LiveCaptions) Ended(tenantID uint, callUUID string, segs []transcripti
 	lc.mu.Lock()
 	delete(lc.calls, callUUID)
 	lc.mu.Unlock()
-	lc.send(tenantID, c, "transcript_end", map[string]interface{}{"call_uuid": callUUID, "lines": len(segs)})
+	lc.send(tenantID, c, "transcript_end", map[string]interface{}{"call_uuid": callUUID, "lines": len(segs), "sip_calls": c.sipCalls})
 }
 
-func (lc *LiveCaptions) send(tenantID uint, c *captionCall, kind string, data map[string]interface{}) {
+func (lc *LiveCaptions) send(tenantID uint, c captionCall, kind string, data map[string]interface{}) {
 	if lc.h.NotificationManager == nil {
 		return
 	}
 	lc.h.NotificationManager.NotifyCall(tenantID, c.extensions, NotificationMessage{Type: kind, Data: data})
 }
 
-// call reads a call's extensions and party names the first time a line
-// of it comes.
-func (lc *LiveCaptions) call(tenantID uint, callUUID string) *captionCall {
+// call is what a call's lines need: the party names as they were at its
+// first line, and who is on it now.
+func (lc *LiveCaptions) call(tenantID uint, callUUID string) captionCall {
 	lc.mu.Lock()
-	c := lc.calls[callUUID]
+	old := lc.calls[callUUID]
 	lc.mu.Unlock()
-	if c != nil {
-		return c
+	if old != nil && lc.now().Sub(old.read) < partiesFor {
+		return *old
 	}
 	get := func(name string) string { return lc.vars(callUUID, name) }
-	c = &captionCall{speakers: speakerLabels(get)}
+	c := &captionCall{read: lc.now()}
+	parties, ok := lc.parties(tenantID, callUUID, get)
+	switch {
+	case old == nil:
+		c.speakers, c.captionParties = speakerLabels(get), parties
+		for i, name := range parties.names {
+			if name != "" { // a browser's caller ID can be its sign-in
+				c.speakers[i] = name
+			}
+		}
+	case ok:
+		c.speakers, c.captionParties = old.speakers, parties
+	default: // the call is over, or FreeSWITCH can't be asked: as it was
+		c.speakers, c.captionParties = old.speakers, old.captionParties
+	}
+	lc.mu.Lock()
+	lc.calls[callUUID] = c
+	lc.mu.Unlock()
+	return *c
+}
+
+// parties reads who is on the call from its two legs; ok is false when its
+// leg can't be read.
+func (lc *LiveCaptions) parties(tenantID uint, callUUID string, get func(string) string) (p captionParties, ok bool) {
 	var nums []string
-	for _, n := range []string{get("user_name"), get("dialed_user"), get("caller_id_number")} {
-		if n != "" {
-			nums = append(nums, n)
+	if own := lc.leg(callUUID); own != nil {
+		ok = true
+		for i, leg := range []esl.LegInfo{own, lc.leg(own.Peer())} {
+			if ext := leg.Extension(); ext != "" {
+				nums = append(nums, ext)
+				p.sipCalls[i] = leg["variable_sip_call_id"]
+				var e models.Extension
+				lc.h.DB.Select("effective_caller_id_name").Where("tenant_id = ? AND extension = ?", tenantID, ext).Limit(1).Find(&e)
+				p.names[i] = firstNonEmpty(e.EffectiveCallerIDName, ext)
+			}
+		}
+	}
+	if len(nums) == 0 { // the rule of checkChannel
+		for _, n := range []string{get("user_name"), get("dialed_user"), get("caller_id_number")} {
+			if n != "" {
+				nums = append(nums, n)
+			}
 		}
 	}
 	if len(nums) > 0 {
 		lc.h.DB.Model(&models.Extension{}).Where("tenant_id = ? AND extension IN ?", tenantID, nums).
-			Pluck("id", &c.extensions)
+			Pluck("id", &p.extensions)
 	}
-	lc.mu.Lock()
-	if old := lc.calls[callUUID]; old != nil {
-		c = old
-	} else {
-		lc.calls[callUUID] = c
-	}
-	lc.mu.Unlock()
-	return c
+	return p, ok
 }
 
 // speakerLabels names the two tracks of a leg's stream. The left track is

@@ -39,9 +39,10 @@ const (
 var (
 	// ErrUnavailable: FreeSWITCH has no mod_ws_bridge, or isn't connected.
 	ErrUnavailable = errors.New("live transcription isn't available: FreeSWITCH has no mod_ws_bridge loaded")
-	// ErrOff: the tenant's plan allows no live streams, or the tenant has
-	// turned live transcription off.
+	// ErrOff: the tenant has turned live transcription off.
 	ErrOff = errors.New("live transcription is off for this tenant")
+	// ErrPlan: the tenant's plan allows no live streams.
+	ErrPlan = errors.New("the plan's number of calls transcribed live at once is 0")
 	// ErrTenantLimit: the tenant already streams as many calls as it may.
 	ErrTenantLimit = errors.New("the tenant is already streaming as many calls as its plan allows")
 	// ErrServerLimit: the server already streams as many calls as it may.
@@ -120,7 +121,8 @@ type Config struct {
 	ServerMax int
 	// Available reports whether FreeSWITCH has mod_ws_bridge.
 	Available func() bool
-	// TenantMax is the tenant's limit on streams; 0 means off.
+	// TenantMax is the tenant's limit on streams: 0 when the tenant has
+	// live transcription off, less when its plan has none.
 	TenantMax func(tenantID uint) int
 	// Consumer takes the audio; nil throws it away.
 	Consumer Consumer
@@ -148,6 +150,9 @@ func New(cfg Config) *Manager {
 			s := models.TranscriptionSettingsFor(cfg.DB, tenantID)
 			if s.LiveMode == models.TranscribeOff {
 				return 0 // the tenant turned it off
+			}
+			if s.LiveMaxStreams <= 0 {
+				return -1
 			}
 			return s.LiveMaxStreams
 		}
@@ -181,7 +186,10 @@ func (m *Manager) Start(tenantID uint, callUUID, by string) error {
 		return ErrUnavailable
 	}
 	limit := m.cfg.TenantMax(tenantID)
-	if limit <= 0 {
+	if limit < 0 {
+		return ErrPlan
+	}
+	if limit == 0 {
 		return ErrOff
 	}
 

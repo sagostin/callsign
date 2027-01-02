@@ -12,16 +12,17 @@ import (
 
 // Bridged starts automatic live transcription on a call that just
 // connected, when its tenant has it on and one of the call's extensions is
-// included. get reads a header of the CHANNEL_BRIDGE event, which is the
-// calling leg's: its stream carries both parties. A refusal (the limits,
+// included. get reads a header of the CHANNEL_BRIDGE event (named as the
+// event socket client gives them: Unique-Id, Variable_user_name), which is
+// the calling leg's: its stream carries both parties. A refusal (the limits,
 // the minutes, the module) is kept on the call for the operator panel and
 // logged once; it isn't retried.
 func (m *Manager) Bridged(get func(string) string) {
-	callUUID := get("Unique-ID")
+	callUUID := get("Unique-Id")
 	if !callUUIDRe.MatchString(callUUID) {
 		return
 	}
-	domain := firstOf(get("variable_domain_name"), get("variable_dialed_domain"))
+	domain := firstOf(get("Variable_domain_name"), get("Variable_dialed_domain"))
 	if domain == "" {
 		return
 	}
@@ -72,7 +73,7 @@ func (m *Manager) refused(tenantID uint, callUUID string, err error) {
 	m.cfg.DB.Create(&models.LiveStream{TenantID: tenantID, CallUUID: callUUID, StartedBy: "automatic",
 		StartedAt: time.Now(), State: models.LiveStreamFailed, Error: truncate(err.Error(), 255)})
 	log.WithFields(log.Fields{"call": callUUID, "tenant": tenantID}).
-		Infof("Automatic live transcription didn't start: %v", err)
+		Warnf("Automatic live transcription didn't start: %v", err)
 }
 
 // partyNumbers are the user and dialed numbers an event names, without
@@ -80,8 +81,8 @@ func (m *Manager) refused(tenantID uint, callUUID string, err error) {
 func partyNumbers(get func(string) string) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, h := range []string{"variable_user_name", "variable_dialed_user", "Caller-Caller-ID-Number",
-		"Caller-Destination-Number", "Other-Leg-Caller-ID-Number", "Other-Leg-Destination-Number"} {
+	for _, h := range []string{"Variable_user_name", "Variable_dialed_user", "Caller-Caller-Id-Number",
+		"Caller-Destination-Number", "Other-Leg-Caller-Id-Number", "Other-Leg-Destination-Number"} {
 		v := strings.TrimSpace(get(h))
 		if v != "" && !seen[v] {
 			seen[v] = true

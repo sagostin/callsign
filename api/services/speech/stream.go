@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"callsign/models"
@@ -62,17 +63,32 @@ func CanStream(format string) bool {
 	return false
 }
 
+// LiveFormat is the API format a profile streams live calls in.
+func LiveFormat(p *models.SpeechProfile) string {
+	if p.LiveFormat != "" {
+		return p.LiveFormat
+	}
+	return p.Format
+}
+
 // NewStreamer makes the streamer for a profile set to stream live calls.
 func NewStreamer(p *models.SpeechProfile) (Streamer, error) {
-	if !CanStream(p.Format) {
-		return nil, fmt.Errorf("the %s format can't stream", p.Format)
+	format := LiveFormat(p)
+	if !CanStream(format) {
+		return nil, fmt.Errorf("the %s format can't stream", format)
 	}
-	base, model := defaults(p.Format)
+	base, model := defaults(format)
 	if p.BaseURL != "" {
 		base = p.BaseURL
 	}
-	if p.Model != "" {
-		model = p.Model
+	if p.LiveModel != "" {
+		model = p.LiveModel
+	} else if p.Model != "" && format == p.Format {
+		model = p.Model // another format's models have other names
+	}
+	authHeader := p.AuthHeader
+	if format != models.SpeechFormatOpenAI {
+		authHeader = ""
 	}
 	u, err := url.Parse(strings.TrimRight(base, "/"))
 	if err != nil || u.Host == "" {
@@ -90,11 +106,11 @@ func NewStreamer(p *models.SpeechProfile) (Streamer, error) {
 	} else {
 		d.Proxy = http.ProxyFromEnvironment
 	}
-	c := streamConfig{base: u, key: models.OpenSecret(p.APIKeyEncrypted), authHeader: p.AuthHeader,
+	c := streamConfig{base: u, key: models.OpenSecret(p.APIKeyEncrypted), authHeader: authHeader,
 		model: model, language: p.Language, dialer: d}
-	switch p.Format {
+	switch format {
 	case models.SpeechFormatDeepgram:
-		return &deepgramStream{c}, nil
+		return &deepgramStream{streamConfig: c, own: p.BaseURL != ""}, nil
 	case models.SpeechFormatOpenAI:
 		return &openAIStream{c}, nil
 	}
@@ -230,7 +246,11 @@ func joinText(parts ...string) string {
 
 // ---- Deepgram: wss {base}/listen, binary linear16 ----
 
-type deepgramStream struct{ streamConfig }
+type deepgramStream struct {
+	streamConfig
+	own    bool        // a server of the operator's, which may want the key as a Bearer token
+	bearer atomic.Bool // it does
+}
 
 type deepgramSession struct{ *session }
 
@@ -240,7 +260,17 @@ func (d *deepgramStream) Open(ctx context.Context) (StreamSession, error) {
 	if d.language != "" {
 		q.Set("language", d.language)
 	}
-	conn, err := d.dial(ctx, "/listen", q, "Authorization", "Token ")
+	scheme := "Token "
+	if d.bearer.Load() {
+		scheme = "Bearer "
+	}
+	conn, err := d.dial(ctx, "/listen", q, "Authorization", scheme)
+	var refused *Error
+	if d.own && scheme == "Token " && errors.As(err, &refused) && refused.Status == http.StatusUnauthorized {
+		if conn, err = d.dial(ctx, "/listen", q, "Authorization", "Bearer "); err == nil {
+			d.bearer.Store(true)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

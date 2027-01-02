@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -50,7 +51,9 @@ type speechProfileIn struct {
 	Voice       *string `json:"voice"`
 	SpeakModel  *string `json:"speak_model"`
 	// LiveStreaming: live calls go to the streaming interface.
-	LiveStreaming *bool `json:"live_streaming"`
+	LiveStreaming *bool   `json:"live_streaming"`
+	LiveFormat    *string `json:"live_format"`
+	LiveModel     *string `json:"live_model"`
 }
 
 func (in *speechProfileIn) apply(p *models.SpeechProfile, owner *uint) string {
@@ -129,7 +132,19 @@ func (in *speechProfileIn) apply(p *models.SpeechProfile, owner *uint) string {
 	if in.LiveStreaming != nil {
 		p.LiveStreaming = *in.LiveStreaming
 	}
-	if p.LiveStreaming && !speech.CanStream(p.Format) {
+	if in.LiveFormat != nil {
+		p.LiveFormat = *in.LiveFormat
+	}
+	if p.LiveFormat == p.Format {
+		p.LiveFormat = ""
+	}
+	if p.LiveFormat != "" && !speech.KnownFormat(p.LiveFormat) {
+		return "Choose the API format live calls are streamed in"
+	}
+	if in.LiveModel != nil {
+		p.LiveModel = strings.TrimSpace(*in.LiveModel)
+	}
+	if p.LiveStreaming && !speech.CanStream(speech.LiveFormat(p)) {
 		return "This API format can't stream live calls; they're sent an utterance at a time"
 	}
 	if in.Voice != nil {
@@ -428,6 +443,16 @@ func (h *Handler) testSpeechProfile(c *fiber.Ctx, owner *uint) error {
 			terr = errors.New("the provider answered, but with no text")
 			out["ok"], out["error"] = false, terr.Error()
 		}
+	}
+	if terr == nil && p.LiveStreaming {
+		start := time.Now()
+		text, lerr := speech.StreamSample(ctx, p)
+		live := fiber.Map{"ok": lerr == nil, "ms": time.Since(start).Milliseconds(), "text": text}
+		if lerr != nil {
+			live["error"] = lerr.Error()
+			terr = fmt.Errorf("uploads work, but live calls couldn't stream: %w", lerr)
+		}
+		out["live"] = live
 	}
 	h.keepSpeechTest(p, terr)
 	out["profile"] = speechView(p)
