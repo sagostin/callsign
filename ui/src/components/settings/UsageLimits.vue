@@ -61,9 +61,8 @@ onMounted(async () => {
 .ul-page { display: flex; flex-direction: column; gap: var(--spacing-5, 20px); }
 .ul-scroll { overflow-x: auto; }
 .ul-months { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-.ul-months th, .ul-months td { padding: 8px 12px 8px 0; text-align: right; border-bottom: 1px solid var(--border-color); font-variant-numeric: tabular-nums; vertical-align: top; }
+.ul-months th, .ul-months td { text-align: right; font-variant-numeric: tabular-nums; vertical-align: top; }
 .ul-months th:first-child { text-align: left; white-space: nowrap; }
-.ul-months th { font-weight: 500; }
 .ul-months thead th { color: var(--text-muted); }
 .ul-months small { display: block; color: var(--text-muted); font-size: 12px; }
 .ul { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--spacing-4) var(--spacing-6); }

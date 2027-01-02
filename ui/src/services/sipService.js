@@ -302,7 +302,7 @@ export function useSipService() {
       case 480: return "Nobody's available on that number right now."
       case 486: case 600: return 'The line is busy.'
       case 487: return null // they hung up themselves
-      case 403: return "You're not allowed to call that number."
+      case 403: return "The call was refused. Your extension may not be allowed to call that number."
       case 488: case 606: return "The call couldn't connect: no audio path could be agreed. Your network may be blocking it."
       case 503: return 'The phone system is busy. Try again in a moment.'
       default: return code >= 400 ? `The call couldn't be connected (${code}).` : null

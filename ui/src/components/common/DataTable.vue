@@ -1,7 +1,7 @@
 <template>
   <div class="data-table-wrapper">
     <div class="data-table-container" :class="{ 'has-actions': actions }">
-      <table class="data-table">
+      <table class="data-table stack">
         <thead>
           <tr>
             <th 
@@ -26,7 +26,7 @@
                 </span>
               </div>
             </th>
-            <th v-if="actions" class="actions-header">Actions</th>
+            <th v-if="actions" class="actions-header"><span class="sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -61,7 +61,7 @@
           <slot v-else name="empty">
             <InboxIcon class="empty-icon" />
             <p class="empty-text">{{ filtered ? 'Nothing matches.' : empty }}</p>
-            <button v-if="add && !filtered" type="button" class="empty-add" @click="emit('add')">{{ add }}</button>
+            <button v-if="add && !filtered" type="button" class="btn-secondary" @click="emit('add')">{{ add }}</button>
           </slot>
         </div>
       </div>
@@ -217,7 +217,6 @@ const totalPages = computed(() => Math.ceil(props.data.length / props.pageSize))
 .data-table-container {
   background: var(--bg-card);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
   border: 1px solid var(--border-color);
   overflow-x: auto;
   overflow-y: hidden;
@@ -232,15 +231,6 @@ const totalPages = computed(() => Math.ceil(props.data.length / props.pageSize))
 
 /* Header Styles */
 th {
-  background: var(--bg-hover);
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-  font-weight: var(--font-semibold);
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-wider);
-  padding: var(--spacing-3) var(--spacing-4);
-  text-align: left;
-  border-bottom: 1px solid var(--border-color);
   white-space: nowrap;
   user-select: none;
 }
@@ -277,17 +267,16 @@ th.sorted {
 
 .sort-placeholder {
   font-size: 10px;
-  opacity: 0.5;
+  opacity: 0;
+}
+th.sortable:hover .sort-placeholder,
+th.sortable:focus-within .sort-placeholder {
+  opacity: 0.6;
 }
 
 /* Cell Styles */
 td {
-  padding: var(--spacing-3) var(--spacing-4);
-  font-size: var(--text-sm);
-  color: var(--text-main);
-  border-bottom: 1px solid var(--border-light);
   vertical-align: middle;
-  background: var(--bg-card);
 }
 
 .cell-content {
@@ -353,9 +342,9 @@ td {
 }
 
 .empty-icon {
-  width: 48px;
-  height: 48px;
-  opacity: 0.5;
+  width: 28px;
+  height: 28px;
+  opacity: 0.6;
 }
 
 .empty-text {
@@ -366,16 +355,6 @@ td {
   color: var(--text-secondary);
 }
 
-.empty-add {
-  padding: 8px 16px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: var(--primary-color);
-  color: #fff;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  cursor: pointer;
-}
 
 /* Pagination */
 .pagination {
@@ -399,7 +378,7 @@ td {
   background: var(--bg-card);
   color: var(--text-secondary);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: var(--transition-colors);
 }
 
 .pagination-btn:hover:not(:disabled) {
@@ -435,101 +414,10 @@ td {
   color: var(--text-muted);
 }
 
-/* Mobile Responsive Styles */
-@media (max-width: 768px) {
-  .data-table-container {
-    border-radius: var(--radius-md);
-    overflow-x: hidden;
-  }
-  
-  th {
-    padding: var(--spacing-2) var(--spacing-3);
-    font-size: var(--text-2xs);
-  }
-  
-  td {
-    padding: var(--spacing-3);
-    font-size: var(--text-sm);
-  }
-  
-  /* Stackable table on mobile */
-  .data-table,
-  .data-table tbody,
-  .data-table tr,
-  .data-table td {
-    display: block;
-    width: 100%;
-  }
-  
-  .data-table thead {
-    display: none;
-  }
-  
-  .data-row {
-    margin-bottom: var(--spacing-3);
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-md);
-    overflow: hidden;
-  }
-  
-  .data-row:last-child {
-    margin-bottom: 0;
-  }
-  
-  .data-row td {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: var(--spacing-2) var(--spacing-3);
-    border-bottom: 1px solid var(--border-light);
-  }
-  
-  .data-row td:last-child {
-    border-bottom: none;
-  }
-  
-  .data-row td::before {
-    content: attr(data-label);
-    font-weight: var(--font-semibold);
-    color: var(--text-secondary);
-    font-size: var(--text-xs);
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-wider);
-  }
-  
-  .data-row td.actions-cell::before {
-    display: none;
-  }
-  
-  .cell-content {
-    white-space: normal;
-    text-align: right;
-  }
-  
-  .actions-cell {
-    justify-content: flex-end;
-    background: var(--bg-hover);
-  }
-  
-  .actions-wrapper {
-    width: 100%;
-    justify-content: flex-end;
-  }
-  
-  /* Pagination mobile */
-  .pagination {
-    padding: var(--spacing-3);
-  }
-}
-
-@media (max-width: 480px) {
-  .empty-state {
-    padding: var(--spacing-8) var(--spacing-4);
-  }
-  
-  .empty-icon {
-    width: 40px;
-    height: 40px;
-  }
+@media (max-width: 640px) {
+  .data-table-container { overflow-x: hidden; }
+  .cell-content { white-space: normal; }
+  .actions-wrapper { justify-content: flex-start; gap: var(--spacing-4); }
+  .empty-state { padding: var(--spacing-8) var(--spacing-4); }
 }
 </style>

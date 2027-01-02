@@ -32,23 +32,23 @@
   </div>
   <p v-if="error" class="load-error" role="alert">{{ error }}</p>
 
-  <div class="kpi-grid">
-    <div class="kpi-card">
-      <div class="kpi-label">Total Calls</div>
-      <div class="kpi-value">{{ kpis.totalCalls }}</div>
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-label">Total calls</div>
+      <div class="stat-value">{{ kpis.totalCalls }}</div>
     </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Avg Handle Time</div>
-      <div class="kpi-value">{{ kpis.avgHandle }}</div>
+    <div class="stat-card">
+      <div class="stat-label">Average handle time</div>
+      <div class="stat-value">{{ kpis.avgHandle }}</div>
     </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Missed Calls</div>
-      <div class="kpi-value">{{ kpis.missed }}</div>
-      <div class="kpi-trend bad" v-if="kpis.missedPct">{{ kpis.missedPct }}</div>
+    <div class="stat-card">
+      <div class="stat-label">Missed calls</div>
+      <div class="stat-value">{{ kpis.missed }}</div>
+      <div class="stat-note" v-if="kpis.missedPct">{{ kpis.missedPct }}</div>
     </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Answer Rate</div>
-      <div class="kpi-value">{{ kpis.answerRate }}</div>
+    <div class="stat-card">
+      <div class="stat-label">Answer rate</div>
+      <div class="stat-value">{{ kpis.answerRate }}</div>
     </div>
   </div>
 
@@ -297,14 +297,6 @@ async function exportCsv() {
 </script>
 
 <style scoped>
-.view-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--spacing-md);
-  margin-bottom: var(--spacing-lg);
-}
-
 .date-filter {
   flex-shrink: 0;
   max-width: 100%;
@@ -322,7 +314,7 @@ async function exportCsv() {
   font-weight: 500;
   color: var(--text-main);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: var(--transition-colors);
 }
 
 .filter-btn:hover {
@@ -334,22 +326,6 @@ async function exportCsv() {
   background: var(--primary-subtle);
   border-color: var(--primary-color);
   color: var(--primary-text);
-}
-
-.btn-primary {
-  background-color: var(--primary-color);
-  color: white;
-  border: none;
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  font-weight: 500;
-  font-size: var(--text-sm);
-  cursor: pointer;
-  transition: background var(--transition-fast);
-}
-
-.btn-primary:hover {
-  background-color: var(--primary-hover);
 }
 
 .custom-range {
@@ -384,41 +360,8 @@ async function exportCsv() {
 }
 
 /* KPIs */
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--spacing-lg);
-  margin-bottom: var(--spacing-xl);
-}
 
-.kpi-card {
-  background: white;
-  padding: var(--spacing-lg);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-color);
-  box-shadow: var(--shadow-sm);
-}
 
-.kpi-label {
-  font-size: 11px;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  font-weight: 700;
-  margin-bottom: 4px;
-}
-.kpi-value {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin-bottom: 4px;
-}
-.kpi-trend {
-  font-size: 11px;
-  font-weight: 600;
-}
-.kpi-trend.bad {
-  color: var(--status-bad);
-}
 
 /* CHARTS */
 .charts-section {
@@ -476,9 +419,8 @@ async function exportCsv() {
   color: var(--text-primary);
 }
 .label {
-  font-size: 10px;
-  color: var(--text-muted);
-  text-transform: uppercase;
+  font-size: 13px;
+  color: var(--text-primary);
 }
 
 .legend .item {
@@ -505,19 +447,8 @@ async function exportCsv() {
   .charts-section {
     grid-template-columns: 1fr;
   }
-  .kpi-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
 }
 
 @media (max-width: 900px) {
-  .kpi-grid {
-    grid-template-columns: 1fr;
-  }
-  .view-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--spacing-md);
-  }
 }
 </style>

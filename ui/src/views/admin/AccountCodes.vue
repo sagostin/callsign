@@ -34,7 +34,7 @@
       <template v-else>
         <input v-if="codes.length > 10" v-model="search" class="input-field search" type="search" placeholder="Search names, accounts and tags" aria-label="Search codes">
         <div class="table-wrap">
-          <table class="rules">
+          <table v-stack class="rules">
             <thead><tr><th>Name</th><th>On the call record</th><th>Tags</th><th>Used</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
             <tbody>
               <tr v-for="c in shown" :key="c.id" :class="{ off: !c.enabled || expired(c) }">
@@ -391,25 +391,13 @@ const runImport = async () => {
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: var(--spacing-lg); }
 .intro { max-width: 72ch; }
-.btn-primary, .btn-secondary { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
-.btn-primary { background: var(--primary-color); color: #fff; border: none; }
-.btn-secondary { background: #fff; color: var(--text-main); border: 1px solid var(--border-color); }
-.btn-primary:disabled, .btn-secondary:disabled { opacity: .5; cursor: not-allowed; }
-.btn-icon { width: 14px; height: 14px; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; }
-.btn-link.danger { color: #dc2626; }
 .actions .btn-link { padding: 4px 0; }
 .actions .btn-link + .btn-link { margin-left: 12px; }
-.btn-close { background: none; border: none; font-size: 14px; cursor: pointer; color: var(--text-muted); }
 .note { padding: 12px 14px; border-radius: 8px; font-size: 13px; background: #fffbeb; color: #92400e; margin: 0 0 12px; }
 .note.plain { background: #f8fafc; color: var(--text-muted); }
-.table-wrap { overflow-x: auto; border: 1px solid var(--border-color); border-radius: 8px; background: #fff; }
 .rules { width: 100%; border-collapse: collapse; }
-.rules th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); padding: 8px 12px; border-bottom: 1px solid var(--border-color); }
-.rules td { padding: 10px 12px; border-bottom: 1px solid var(--border-color); vertical-align: top; font-size: 13px; }
-.rules tr:last-child td { border-bottom: none; }
+.rules td { vertical-align: top; }
 .rules tr.off td:not(.actions) { color: var(--text-muted); }
 .actions { white-space: nowrap; text-align: right; }
 .sub { display: block; font-size: 12px; color: var(--text-muted); }
@@ -418,16 +406,10 @@ const runImport = async () => {
 .status-badge.off { background: #f1f5f9; color: #64748b; }
 .form-error { color: #b91c1c; font-size: 13px; }
 .who { font-size: 11px; font-weight: 500; color: var(--text-muted); }
-.input-field { width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 14px; background: #fff; }
-.input-field.code { font-family: ui-monospace, monospace; }
-.input-field:focus { outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 3px rgba(79, 70, 229, .12); }
+.input-field { width: 100%; }
 .checkbox-row { display: flex; gap: 8px; align-items: center; font-size: 13px; }
-.modal-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); display: flex; align-items: center; justify-content: center; z-index: 2000; padding: 16px; }
-.modal-card { background: #fff; border-radius: 8px; width: 620px; max-width: 100%; max-height: 90vh; overflow-y: auto; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 18px 22px 12px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { margin: 0; }
-.modal-body { padding: 16px 22px; display: flex; flex-direction: column; gap: 12px; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--border-color); }
+.modal-card { width: 620px; max-width: 100%; }
+.modal-body { display: flex; flex-direction: column; gap: 12px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .head-actions { display: flex; gap: 8px; }
 .asks { margin-bottom: 18px; font-size: 13px; }
@@ -444,5 +426,4 @@ const runImport = async () => {
 .help pre { white-space: pre-wrap; margin: 0 0 6px; padding: 8px 10px; overflow-x: auto; background: #f8fafc; border: 1px solid var(--border-color); border-radius: 6px; }
 .note.good { background: #f0fdf4; color: #166534; }
 .with-button { display: flex; gap: 8px; }
-@media (max-width: 640px) { .view-header { flex-direction: column; } }
 </style>

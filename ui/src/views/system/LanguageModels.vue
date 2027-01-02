@@ -7,7 +7,7 @@
     <ByokNote v-else :byok="byok" kind="model" />
 
     <div v-if="loadError" class="lm-error" role="alert">{{ loadError }}</div>
-    <p v-else-if="loaded && !profiles.length" class="lm-empty">
+    <p v-else-if="loaded && !profiles.length" class="empty-state card-empty">
       {{ tenant
         ? 'No language model of your own. Add your account\'s API key to send this tenant\'s transcripts there instead.'
         : 'No language models yet. Add one with an API key, or the address of a self-hosted model server, then test it.' }}
@@ -298,7 +298,6 @@ defineExpose({ openForm, byok })
 .lm-intro { margin: 0; max-width: 72ch; font-size: var(--text-sm); color: var(--text-secondary); }
 .modal-body { display: flex; flex-direction: column; gap: var(--spacing-4); }
 .lm-error { padding: var(--spacing-3) var(--spacing-4); border-radius: var(--radius-md); background: var(--status-bad-bg); color: var(--status-bad); }
-.lm-empty { padding: var(--spacing-8) var(--spacing-4); text-align: center; color: var(--text-secondary); max-width: 60ch; margin: 0 auto; }
 .lm-card {
   border: 1px solid var(--border-light); border-radius: var(--radius-lg); background: var(--bg-card);
   padding: var(--spacing-4) var(--spacing-5); display: flex; flex-direction: column; gap: var(--spacing-3);

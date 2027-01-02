@@ -2,42 +2,10 @@
   <div class="recordings-page">
     <div class="view-header">
       <div class="header-content">
-        <h2>My Recordings</h2>
-        <p class="text-muted text-sm">Listen to and manage your call recordings.</p>
+        <h2>Recordings</h2>
       </div>
     </div>
 
-    <!-- Stats Row -->
-    <div class="stats-row">
-      <div class="stat-card">
-        <div class="stat-icon total"><MicIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ recordings.length }}</span>
-          <span class="stat-label">Total Recordings</span>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon personal"><UserIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ recordings.filter(r => !r.group).length }}</span>
-          <span class="stat-label">Personal</span>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon group"><UsersIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ recordings.filter(r => r.group).length }}</span>
-          <span class="stat-label">Group/Queue</span>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon storage"><HardDriveIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ totalStorage }}</span>
-          <span class="stat-label">Storage Used</span>
-        </div>
-      </div>
-    </div>
 
     <!-- Filters -->
     <div class="filter-bar">
@@ -167,15 +135,7 @@
 <script setup>
 import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onBeforeUnmount, inject } from 'vue'
-import { 
-  Mic as MicIcon, MicOff as MicOffIcon, User as UserIcon, Users as UsersIcon,
-  HardDrive as HardDriveIcon, Search as SearchIcon, 
-  PhoneIncoming as PhoneIncomingIcon, PhoneOutgoing as PhoneOutgoingIcon,
-  ArrowRight as ArrowRightIcon, Calendar as CalendarIcon, Clock as ClockIcon, Timer as TimerIcon,
-  Play as PlayIcon, Pause as PauseIcon, PlayCircle as PlayCircleIcon,
-  SkipBack as SkipBackIcon, SkipForward as SkipForwardIcon,
-  Download as DownloadIcon, FileText as FileTextIcon, Trash2 as TrashIcon, X as XIcon
-} from 'lucide-vue-next'
+import { MicOff as MicOffIcon, Search as SearchIcon, PhoneIncoming as PhoneIncomingIcon, PhoneOutgoing as PhoneOutgoingIcon, ArrowRight as ArrowRightIcon, Calendar as CalendarIcon, Clock as ClockIcon, Timer as TimerIcon, Play as PlayIcon, Pause as PauseIcon, PlayCircle as PlayCircleIcon, SkipBack as SkipBackIcon, SkipForward as SkipForwardIcon, Download as DownloadIcon, FileText as FileTextIcon, Trash2 as TrashIcon, X as XIcon } from 'lucide-vue-next'
 import { callRecordingsAPI } from '../../services/api'
 import RecordingTranscript from '../../components/recordings/RecordingTranscript.vue'
 import { mediaObjectUrl, revokeMediaUrl, downloadMedia } from '../../services/media'
@@ -235,10 +195,6 @@ const fetchRecordings = async () => {
 
 onMounted(fetchRecordings)
 
-const totalStorage = computed(() => {
-  const total = recordings.value.reduce((sum, r) => sum + parseFloat(r.size), 0)
-  return total.toFixed(1) + ' MB'
-})
 
 const filteredRecordings = computed(() => {
   const now = new Date()
@@ -361,28 +317,10 @@ const seekIn = async (rec, sec) => {
 <style scoped>
 .recordings-page { padding: 0; }
 
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-lg); }
-.header-content h2 { margin: 0 0 4px; }
-
 /* Stats */
-.stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: var(--spacing-lg); }
-.stat-card { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; display: flex; align-items: center; gap: 12px; }
-.stat-icon { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
-.stat-icon .icon { width: 20px; height: 20px; }
-.stat-icon.total { background: #dbeafe; color: #2563eb; }
-.stat-icon.personal { background: #dcfce7; color: #16a34a; }
-.stat-icon.group { background: #fef3c7; color: #b45309; }
-.stat-icon.storage { background: #f3e8ff; color: #7c3aed; }
-.stat-info { display: flex; flex-direction: column; }
-.stat-value { font-size: 20px; font-weight: 700; }
-.stat-label { font-size: 12px; color: var(--text-muted); }
 
 /* Filters */
-.filter-bar { display: flex; gap: 12px; margin-bottom: 16px; }
-.search-box { position: relative; flex: 1; max-width: 320px; }
-.search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--text-muted); }
-.search-input { width: 100%; padding: 10px 12px 10px 38px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 13px; }
-.filter-select { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 13px; background: white; }
+.search-input { width: 100%; }
 
 /* Audio Player */
 .audio-player {
@@ -390,7 +328,7 @@ const seekIn = async (rec, sec) => {
   align-items: center;
   gap: 20px;
   padding: 16px 20px;
-  background: linear-gradient(135deg, var(--primary-color), #818cf8);
+  background: var(--primary-color);
   border-radius: var(--radius-md);
   margin-bottom: 16px;
   color: white;
@@ -450,7 +388,7 @@ const seekIn = async (rec, sec) => {
 .meta-icon { width: 12px; height: 12px; }
 
 .recording-context { min-width: 100px; }
-.context-badge { font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 20px; text-transform: uppercase; }
+.context-badge { font-size: 12px; font-weight: 500; padding: 4px 10px; border-radius: 20px; text-transform: capitalize; }
 .context-badge.personal { background: #f1f5f9; color: #64748b; }
 .context-badge.group { background: #dbeafe; color: #2563eb; }
 
@@ -466,7 +404,7 @@ const seekIn = async (rec, sec) => {
   align-items: center;
   justify-content: center;
   color: var(--text-muted);
-  transition: all 0.15s;
+  transition: var(--transition-colors);
 }
 .action-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
 .action-btn.play { background: var(--primary-color); color: white; border-color: var(--primary-color); }
@@ -476,28 +414,17 @@ const seekIn = async (rec, sec) => {
 .empty-icon { width: 48px; height: 48px; opacity: 0.3; margin-bottom: 16px; }
 
 /* Modal */
-.modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); }
-.modal-card { background: white; border-radius: var(--radius-md); width: 100%; max-width: 560px; max-height: 80vh; display: flex; flex-direction: column; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { font-size: 16px; font-weight: 700; margin: 0; }
-.modal-body { padding: 20px; overflow-y: auto; }
+.modal-card { width: 100%; max-width: 560px; display: flex; flex-direction: column; }
 .action-btn.has-transcript { color: var(--primary-color); }
-.modal-actions { display: flex; justify-content: flex-end; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
 
 .transcript-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-muted); margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border-color); }
 
-
 /* Buttons */
-.btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 10px 20px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); padding: 10px 20px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; }
-.btn-icon { background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 4px; }
 
 .icon-sm { width: 16px; height: 16px; }
 .icon { width: 20px; height: 20px; }
 
 @media (max-width: 768px) {
-  .stats-row { grid-template-columns: 1fr 1fr; gap: 12px; }
-  .stat-card { padding: 12px; min-width: 0; }
   .audio-player { flex-wrap: wrap; gap: 12px; padding: 12px; }
   .player-controls { flex-basis: 100%; min-width: 0; }
   .waveform { min-width: 0; overflow: hidden; }

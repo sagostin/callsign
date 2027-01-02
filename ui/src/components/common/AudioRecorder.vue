@@ -32,7 +32,7 @@
 </template>
 
 <script setup>
-import { ref, onUnmounted, watch } from 'vue'
+import { ref, onUnmounted } from 'vue'
 
 const emit = defineEmits(['record-complete'])
 
@@ -209,7 +209,7 @@ onUnmounted(() => {
     color: var(--status-bad);
     cursor: pointer;
     font-weight: 600;
-    transition: all 0.2s;
+    transition: var(--transition-colors);
 }
 
 .record-btn:hover {

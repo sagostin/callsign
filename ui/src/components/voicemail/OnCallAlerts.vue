@@ -1,6 +1,6 @@
 <template>
   <p v-if="loadError" class="form-error" role="alert">{{ loadError }} <button type="button" class="btn-link" @click="load">Try again</button></p>
-  <p v-else-if="alerts && !alerts.length" class="hint empty">No alerts yet. To set one up, open a mailbox's on-call list with the bell button on the Voicemail Boxes tab.</p>
+  <p v-else-if="alerts && !alerts.length" class="hint empty">No alerts yet. To set one up, choose On-call list beside a mailbox on the Voicemail Boxes tab.</p>
   <ul v-else-if="alerts" class="alerts">
     <li v-for="a in alerts" :key="a.id">
       <div class="top">
@@ -65,10 +65,9 @@ onUnmounted(() => clearInterval(timer))
 .state.taken, .state.listened { color: #15803d; }
 .state.missed { color: #b91c1c; }
 .state.waiting, .state.calling, .state.talking { color: #b45309; }
-.hint { margin: 2px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
 .empty { font-size: 13px; }
 .steps { margin-top: 8px; line-height: 1.7; }
 .steps time { display: inline-block; min-width: 68px; color: var(--text-muted); }
-.btn-link { margin-top: 6px; padding: 0; background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 600; cursor: pointer; }
+.btn-link { margin-top: 6px; }
 .form-error { font-size: 13px; color: #b91c1c; }
 </style>

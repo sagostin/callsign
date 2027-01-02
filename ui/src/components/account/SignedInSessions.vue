@@ -19,7 +19,7 @@
         <MonitorIcon class="session-icon" aria-hidden="true" />
         <div class="session-info">
           <span class="session-device">
-            {{ device(s.user_agent) }}
+            {{ browser(s.user_agent) }}
             <span v-if="s.current" class="badge badge-good">This browser</span>
           </span>
           <span class="text-muted text-sm">
@@ -36,6 +36,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { Monitor as MonitorIcon } from 'lucide-vue-next'
 import { authAPI } from '@/services/api'
+import { browser } from '@/utils/browser'
 
 const sessions = ref([])
 const loading = ref(true)
@@ -80,16 +81,6 @@ async function endOthers() {
   }
 }
 
-// A short name for a browser from its user agent.
-function device(ua) {
-  if (!ua) return 'Unknown browser'
-  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome'
-    : /Safari\//.test(ua) ? 'Safari' : ''
-  const os = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'macOS'
-    : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : ''
-  if (browser && os) return `${browser} on ${os}`
-  return browser || os || ua.slice(0, 60)
-}
 
 function when(t) {
   if (!t) return ''
@@ -150,17 +141,5 @@ onMounted(load)
   align-items: center;
   gap: 8px;
   font-weight: 500;
-}
-.btn-link {
-  background: none;
-  border: none;
-  color: var(--primary-color);
-  cursor: pointer;
-  font: inherit;
-  padding: 4px 6px;
-}
-.btn-link:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 </style>

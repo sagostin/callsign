@@ -63,10 +63,8 @@ const retry = async (m) => {
 .state.failed, .error, .form-error { color: #b91c1c; }
 .error { margin-top: 4px; font-size: 12px; overflow-wrap: anywhere; }
 .form-error { font-size: 13px; }
-.hint { margin: 2px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
 .server { margin: 0 0 16px; font-size: 13px; }
 .server.warn { color: #b45309; font-weight: 500; }
 .check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
-.btn-link { margin-top: 6px; padding: 0; background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 600; cursor: pointer; }
-.btn-link:disabled { opacity: 0.5; cursor: default; }
+.btn-link { margin-top: 6px; }
 </style>

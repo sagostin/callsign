@@ -54,7 +54,7 @@ const move = (i, by) => {
 </script>
 
 <style scoped>
-.hint { display: block; margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-muted); max-width: 65ch; }
+.hint { max-width: 65ch; }
 .rules { list-style: none; margin: 16px 0; padding: 0; }
 .rules li { padding: 16px 0; border-bottom: 1px solid var(--border-color); }
 .rules li:first-child { padding-top: 0; }
@@ -67,9 +67,7 @@ const move = (i, by) => {
 .group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .group > label:not(.check) { font-size: 12px; font-weight: 600; color: var(--text-primary); }
 .check { display: flex; align-items: center; gap: 8px; font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
-.input-field { width: 100%; min-width: 0; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font: inherit; font-size: var(--text-sm); color: var(--text-primary); background: white; }
-.input-field:focus { border-color: var(--primary-color); outline: none; }
+.input-field { width: 100%; min-width: 0; }
 textarea.input-field { resize: vertical; }
-.btn-secondary { margin-top: 12px; padding: 8px 16px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: white; font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
-.btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-secondary { margin-top: 12px; }
 </style>

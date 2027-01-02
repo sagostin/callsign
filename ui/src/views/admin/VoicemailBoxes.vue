@@ -18,32 +18,20 @@
     <!-- Stats Row -->
     <div class="stats-row">
       <div class="stat-card">
-        <div class="stat-icon total"><InboxIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ boxes.length }}</span>
-          <span class="stat-label">Total Boxes</span>
-        </div>
+        <span class="stat-value">{{ boxes.length }}</span>
+        <span class="stat-label">Total boxes</span>
       </div>
       <div class="stat-card">
-        <div class="stat-icon messages"><MailIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ totalMessages }}</span>
-          <span class="stat-label">Messages{{ emailInfo.stored_bytes ? `, ${size(emailInfo.stored_bytes)}` : '' }}</span>
-        </div>
+        <span class="stat-value">{{ totalMessages }}</span>
+        <span class="stat-label">Messages{{ emailInfo.stored_bytes ? `, ${size(emailInfo.stored_bytes)}` : '' }}</span>
       </div>
       <div class="stat-card">
-        <div class="stat-icon delivered"><CheckCircleIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ emailInfo.sent_today ?? '–' }}</span>
-          <span class="stat-label">Emailed Today</span>
-        </div>
+        <span class="stat-value">{{ emailInfo.sent_today ?? '–' }}</span>
+        <span class="stat-label">Emailed today</span>
       </div>
       <button type="button" class="stat-card clickable" @click="activeTab = 'emails'">
-        <div class="stat-icon failed"><AlertCircleIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ emailInfo.failed_week ?? '–' }}</span>
-          <span class="stat-label">Emails Failed This Week</span>
-        </div>
+        <span class="stat-value">{{ emailInfo.failed_week ?? '–' }}</span>
+        <span class="stat-label">Emails failed this week</span>
       </button>
     </div>
 
@@ -76,8 +64,8 @@
         </select>
       </div>
 
-      <div class="boxes-table">
-        <table>
+      <div class="boxes-table table-wrap">
+        <table v-stack>
           <thead>
             <tr>
               <th>Extension</th>
@@ -100,13 +88,13 @@
                 <span class="usage-text">{{ box.newCount }} new · {{ box.count }} / {{ box.maxMessages }} msgs</span>
               </td>
               <td>
-                <span class="status-badge" :class="box.status">{{ box.status }}</span>
-                <span v-if="box.onCall" class="status-badge on-call">On call</span>
+                <StatusBadge :status="box.status" />
+                <span v-if="box.onCall" class="badge badge-info on-call">On call</span>
               </td>
               <td class="actions-cell">
-                <button class="action-btn" @click="editBox(box)" title="Edit"><EditIcon class="icon-sm" /></button>
-                <button class="action-btn" @click="onCallBox = box" title="On-call list" :aria-label="`On-call list for mailbox ${box.ext}`"><BellRingIcon class="icon-sm" /></button>
-                <button class="action-btn danger" @click="deleteBox(box)" title="Delete"><TrashIcon class="icon-sm" /></button>
+                <button class="btn-link" :aria-label="`Edit mailbox ${box.ext}`" @click="editBox(box)">Edit</button>
+                <button class="btn-link" :aria-label="`On-call list for mailbox ${box.ext}`" @click="onCallBox = box">On-call list</button>
+                <button class="btn-link text-bad" :aria-label="`Delete mailbox ${box.ext}`" @click="deleteBox(box)">Delete</button>
               </td>
             </tr>
             <tr v-if="!isLoading && filteredBoxes.length === 0">
@@ -200,15 +188,11 @@
 </template>
 
 <script setup>
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import { askFirst, askLeave } from '@/composables/useAsk'
 import { ref, computed, watch, onMounted, inject } from 'vue'
 import { useRoute } from 'vue-router'
-import {
-  Inbox as InboxIcon, Mail as MailIcon, CheckCircle as CheckCircleIcon, 
-  AlertCircle as AlertCircleIcon, Send as SendIcon,
-  Search as SearchIcon, Edit as EditIcon, Trash2 as TrashIcon, X as XIcon,
-  Settings as SettingsIcon, Plus as PlusIcon, BellRing as BellRingIcon
-} from 'lucide-vue-next'
+import { Inbox as InboxIcon, Send as SendIcon, Search as SearchIcon, X as XIcon, Settings as SettingsIcon, Plus as PlusIcon, BellRing as BellRingIcon } from 'lucide-vue-next'
 import { voicemailAPI, tenantSettingsAPI } from '@/services/api'
 import DefaultsForm from '@/components/settings/DefaultsForm.vue'
 import MailboxGreeting from '@/components/voicemail/MailboxGreeting.vue'
@@ -387,53 +371,23 @@ const closeModal = () => {
 </script>
 
 <style scoped>
+.form-group { margin-bottom: 16px; }
 .voicemail-manager { padding: 0; }
 
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-lg); }
-.header-content h2 { margin: 0 0 4px; }
-.header-actions { display: flex; gap: 12px; }
-
 /* Stats */
-.stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: var(--spacing-lg); }
-.stat-card { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; display: flex; align-items: center; gap: 12px; }
-.stat-card.clickable { cursor: pointer; font: inherit; text-align: left; color: inherit; transition: all 0.15s; }
-.stat-card.clickable:hover { border-color: var(--primary-color); }
-.stat-icon { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
-.stat-icon .icon { width: 20px; height: 20px; }
-.stat-icon.total { background: #dbeafe; color: #2563eb; }
-.stat-icon.messages { background: #f3e8ff; color: #7c3aed; }
-.stat-icon.delivered { background: #dcfce7; color: #16a34a; }
-.stat-icon.failed { background: #fee2e2; color: #dc2626; }
-.stat-info { display: flex; flex-direction: column; }
-.stat-value { font-size: 20px; font-weight: 700; }
-.stat-label { font-size: 12px; color: var(--text-muted); }
 
 /* Tabs */
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-color); }
-.tab { display: flex; align-items: center; gap: 6px; padding: 10px 16px; background: transparent; border: 1px solid transparent; border-bottom: none; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--text-muted); border-radius: 4px 4px 0 0; }
-.tab.active { background: white; border-color: var(--border-color); color: var(--primary-color); margin-bottom: -1px; }
-.tab-icon { width: 16px; height: 16px; }
 .tab-badge { background: #ef4444; color: white; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 10px; }
-.tab-content { background: white; border: 1px solid var(--border-color); border-top: none; padding: 20px; border-radius: 0 0 var(--radius-md) var(--radius-md); min-height: 300px; }
 
 /* Filter Bar */
-.filter-bar { display: flex; gap: 12px; margin-bottom: 16px; }
-.search-box { position: relative; flex: 1; max-width: 300px; }
-.search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--text-muted); }
-.search-input { width: 100%; padding: 10px 12px 10px 38px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 13px; }
-.filter-select { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 13px; background: white; }
+.search-input { width: 100%; }
 
 /* Boxes Table */
-.boxes-table { overflow-x: auto; }
-.boxes-table table { width: 100%; border-collapse: collapse; }
-.boxes-table th { text-align: left; padding: 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); border-bottom: 2px solid var(--border-color); }
-.boxes-table td { padding: 12px; border-bottom: 1px solid var(--border-color); font-size: 13px; }
-.boxes-table tr:hover { background: var(--bg-app); }
 .boxes-table tr.high-usage { background: #fef2f2; }
 .boxes-table td.empty-cell { text-align: center; color: var(--text-muted); padding: 24px; }
 .mono { font-family: monospace; font-weight: 600; }
 
-.type-badge { font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 4px; text-transform: uppercase; }
+.type-badge { font-size: 12px; font-weight: 500; padding: 3px 8px; border-radius: 4px; text-transform: capitalize; }
 .type-badge.standard { background: #dbeafe; color: #2563eb; }
 .type-badge.shared { background: #fef3c7; color: #b45309; }
 .type-badge.room { background: #f3e8ff; color: #7c3aed; }
@@ -445,16 +399,11 @@ const closeModal = () => {
 .bar-fill.high { background: var(--status-bad); }
 .usage-text { font-size: 11px; color: var(--text-muted); }
 
-.status-badge { font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 4px; text-transform: uppercase; }
-.status-badge.active { background: #dcfce7; color: #16a34a; }
-.status-badge.full { background: #fee2e2; color: #dc2626; }
-.status-badge.on-call { margin-left: 6px; background: #dbeafe; color: #1d4ed8; }
-.status-badge.disabled { background: var(--bg-app); color: var(--text-muted); }
+.on-call { margin-left: 6px; }
 
 .actions-cell { white-space: nowrap; }
 .actions-cell > * { display: inline-flex !important; vertical-align: middle; }
-.actions-cell > * + * { margin-left: 4px; }
-.action-btn { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border-color); background: white; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--text-muted); transition: all 0.15s; }
+.action-btn { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border-color); background: white; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--text-muted); transition: var(--transition-colors); }
 .action-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
 .action-btn.danger:hover { border-color: #ef4444; color: #ef4444; }
 
@@ -464,36 +413,21 @@ const closeModal = () => {
 
 /* Form */
 .form-row { display: flex; gap: 12px; }
-.form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; flex: 1; }
-.form-group label, .group-title { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
-.input-field { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; }
+.form-group { flex: 1; }
+.group-title { font-size: 12px; font-weight: 500; color: var(--text-muted); }
 .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
 
 /* Modal */
-.modal-overlay { position: fixed; inset: 0; z-index: var(--z-modal, 1050); display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); }
-.modal-card { background: white; border-radius: var(--radius-md); width: 100%; max-width: 480px; max-height: 90vh; display: flex; flex-direction: column; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { font-size: 16px; font-weight: 700; margin: 0; }
-.modal-body { padding: 20px; overflow-y: auto; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
+.modal-card { width: 100%; max-width: 480px; display: flex; flex-direction: column; }
 
 /* Buttons */
-.btn-primary { display: flex; align-items: center; gap: 6px; background-color: var(--primary-color); color: white; border: none; padding: 10px 20px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; }
-.btn-secondary { display: flex; align-items: center; gap: 6px; background: white; border: 1px solid var(--border-color); padding: 10px 16px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; }
-.btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-icon { width: 16px; height: 16px; }
 
 .icon-sm { width: 16px; height: 16px; }
 .icon { width: 20px; height: 20px; }
-
-@media (max-width: 768px) {
-  .stats-row { grid-template-columns: repeat(2, 1fr); }
-}
 .modal-card.modal-wide { max-width: 680px; }
 .settings-intro { font-size: 13px; color: var(--text-muted); margin: 0 0 16px; }
 
 @media (max-width: 768px) {
-  .modal-overlay { padding: 12px; }
   .form-row { flex-direction: column; gap: 0; }
 }
 </style>

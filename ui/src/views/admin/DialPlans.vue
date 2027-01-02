@@ -111,11 +111,6 @@ const remove = async (p) => {
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: var(--spacing-lg); }
-.btn-primary { display: flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; background: var(--primary-color); color: white; }
-.btn-icon { width: 14px; height: 14px; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; }
-.btn-link.danger { color: #dc2626; }
 .name { font-weight: 600; }
 .line { display: block; font-size: 12px; overflow-wrap: anywhere; }
 .sub { display: block; font-size: 12px; color: var(--text-muted); }

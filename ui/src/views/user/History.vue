@@ -3,41 +3,9 @@
     <div class="view-header">
       <div class="header-content">
         <h2>Call History</h2>
-        <p class="text-muted text-sm">View your recent inbound and outbound calls.</p>
       </div>
     </div>
 
-    <!-- Stats Row -->
-    <div class="stats-row">
-      <div class="stat-card">
-        <div class="stat-icon total"><PhoneIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ callHistory.length }}</span>
-          <span class="stat-label">Total Calls</span>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon inbound"><PhoneIncomingIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ callHistory.filter(c => c.type === 'inbound').length }}</span>
-          <span class="stat-label">Inbound</span>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon outbound"><PhoneOutgoingIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ callHistory.filter(c => c.type === 'outbound').length }}</span>
-          <span class="stat-label">Outbound</span>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon missed"><PhoneMissedIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ callHistory.filter(c => c.type === 'missed').length }}</span>
-          <span class="stat-label">Missed</span>
-        </div>
-      </div>
-    </div>
 
     <!-- Filters -->
     <div class="filter-bar">
@@ -312,38 +280,19 @@ const addToContacts = async (call) => {
 <style scoped>
 .history-page { padding: 0; }
 
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-lg); }
-.header-content h2 { margin: 0 0 4px; }
-
 /* Stats */
-.stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: var(--spacing-lg); }
-.stat-card { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; display: flex; align-items: center; gap: 12px; }
-.stat-icon { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
-.stat-icon .icon { width: 20px; height: 20px; }
-.stat-icon.total { background: #f3e8ff; color: #7c3aed; }
-.stat-icon.inbound { background: #dcfce7; color: #16a34a; }
-.stat-icon.outbound { background: #dbeafe; color: #2563eb; }
-.stat-icon.missed { background: #fee2e2; color: #dc2626; }
-.stat-info { display: flex; flex-direction: column; }
-.stat-value { font-size: 20px; font-weight: 700; }
-.stat-label { font-size: 12px; color: var(--text-muted); }
 
 /* Filters */
-.filter-bar { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
-.search-box { position: relative; flex: 1; min-width: 200px; max-width: 320px; }
-.search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--text-muted); }
-.search-input { width: 100%; padding: 10px 12px 10px 38px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 13px; }
+.search-input { width: 100%; }
 
 .filter-group { display: flex; gap: 2px; background: var(--bg-app); padding: 3px; border-radius: 8px; }
 .filter-btn { flex: 1; padding: 8px 10px; white-space: nowrap; border: none; background: transparent; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; color: var(--text-muted); }
 .filter-btn.active { background: white; color: var(--text-primary); box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
 
-.filter-select { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 13px; background: white; }
-
 /* Call List */
 .call-list { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow: hidden; }
 
-.date-header { padding: 10px 20px; background: var(--bg-app); font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border-color); }
+.date-header { padding: 10px 20px; background: var(--bg-app); font-size: 12px; font-weight: 500; color: var(--text-muted); border-bottom: 1px solid var(--border-color); }
 
 .call-item {
   display: flex;
@@ -365,16 +314,17 @@ const addToContacts = async (call) => {
 .call-main { flex: 1; }
 .call-party { display: flex; flex-direction: column; }
 .party-name { font-weight: 600; font-size: 14px; }
-.party-number { font-size: 12px; color: var(--text-muted); font-family: monospace; }
+.party-number { font-size: 12px; color: var(--text-muted); }
 .party-number.primary { font-size: 14px; font-weight: 500; color: var(--text-primary); }
 .call-time { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
 
 .call-duration { font-size: 13px; color: var(--text-muted); min-width: 70px; text-align: right; }
 
 .call-actions { display: flex; gap: 4px; opacity: 0; transition: opacity 0.15s; }
-.call-item:hover .call-actions { opacity: 1; }
+.call-item:hover .call-actions, .call-item:focus-within .call-actions { opacity: 1; }
+@media (hover: none) { .call-actions { opacity: 1; } }
 
-.action-btn { width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--border-color); background: white; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--text-muted); transition: all 0.15s; }
+.action-btn { width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--border-color); background: white; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--text-muted); transition: var(--transition-colors); }
 .action-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
 .action-btn:disabled { opacity: 0.5; cursor: progress; }
 
@@ -385,19 +335,17 @@ const addToContacts = async (call) => {
 .detail-panel { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: flex-end; }
 .detail-card { width: 360px; height: 100%; background: white; padding: 24px; box-shadow: -4px 0 20px rgba(0,0,0,0.1); position: relative; }
 
-.close-btn { position: absolute; top: 16px; right: 16px; background: none; border: none; cursor: pointer; color: var(--text-muted); }
-
 .detail-header { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; padding-bottom: 24px; border-bottom: 1px solid var(--border-color); }
 .detail-avatar { width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; color: white; }
-.detail-avatar.inbound { background: linear-gradient(135deg, #22c55e, #16a34a); }
-.detail-avatar.outbound { background: linear-gradient(135deg, #3b82f6, #2563eb); }
-.detail-avatar.missed { background: linear-gradient(135deg, #ef4444, #dc2626); }
+.detail-avatar.inbound { background: #15803d; }
+.detail-avatar.outbound { background: var(--primary-color); }
+.detail-avatar.missed { background: #b91c1c; }
 .detail-info { display: flex; flex-direction: column; }
 .detail-name { font-size: 18px; font-weight: 700; }
 .detail-number { font-size: 14px; color: var(--text-muted); font-family: monospace; }
 
 .detail-row { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--border-color); }
-.detail-label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; font-weight: 600; }
+.detail-label { font-size: 12px; color: var(--text-muted); font-weight: 500; }
 .type-badge { font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 4px; text-transform: capitalize; }
 .type-badge.inbound { background: #dcfce7; color: #16a34a; }
 .type-badge.outbound { background: #dbeafe; color: #2563eb; }
@@ -406,10 +354,6 @@ const addToContacts = async (call) => {
 .detail-actions { display: flex; gap: 12px; margin-top: 24px; }
 
 /* Buttons */
-.btn-primary { display: flex; align-items: center; gap: 6px; flex: 1; justify-content: center; background-color: var(--primary-color); color: white; border: none; padding: 12px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; }
-.btn-secondary { display: flex; align-items: center; gap: 6px; flex: 1; justify-content: center; background: white; border: 1px solid var(--border-color); padding: 12px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; }
-.btn-link { display: flex; align-items: center; gap: 4px; background: none; border: none; color: var(--primary-color); font-weight: 600; cursor: pointer; font-size: 13px; }
-.btn-icon { width: 16px; height: 16px; }
 
 .icon-sm { width: 16px; height: 16px; }
 .icon-xs { width: 14px; height: 14px; }
@@ -417,9 +361,6 @@ const addToContacts = async (call) => {
 
 /* Responsive */
 @media (max-width: 768px) {
-  .stats-row { grid-template-columns: repeat(2, 1fr); }
-  .filter-bar { flex-direction: column; }
-  .search-box { max-width: none; }
   .detail-card { width: 100%; }
   .call-actions { opacity: 1; }
 }

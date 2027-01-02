@@ -2,7 +2,7 @@
   <FormPage
     :title="isNew ? 'New Dial Plan' : 'Edit Dial Plan'"
     back-to="/admin/dial-plans"
-    back-label="Back to Dial Plans"
+    back-label="Dial Plans"
     :loading="loading"
     :disabled="loadFailed"
     :saving="saving"

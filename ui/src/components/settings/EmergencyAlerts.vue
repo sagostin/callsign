@@ -119,21 +119,14 @@ const test = async () => {
 </script>
 
 <style scoped>
+.form-group { margin-bottom: 16px; }
 .alerts { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--border-color); }
 h3 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
 h4 { margin: 28px 0 8px; font-size: 14px; font-weight: 600; }
-.hint { display: block; margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); max-width: 65ch; }
+.hint { max-width: 65ch; }
 form { max-width: 480px; margin-top: 16px; }
-.form-group { margin-bottom: 16px; }
-.form-group label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 6px; }
-.input-field { width: 100%; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 6px; font: inherit; font-size: 13px; box-sizing: border-box; }
-.input-field:focus { border-color: var(--primary-color); outline: none; }
+.input-field { width: 100%; }
 .actions { display: flex; gap: 10px; }
-.btn-primary, .btn-secondary { padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; }
-.btn-primary { background: var(--primary-color); color: white; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); }
-.btn-primary:disabled, .btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; }
 .form-error, .results .failed { color: #b91c1c; }
 .form-error { font-size: 13px; }
 .results { list-style: none; margin: 8px 0 0; padding: 0; font-size: 12px; color: var(--text-muted); }

@@ -31,7 +31,7 @@
 
     <template v-else-if="loaded">
       <div class="cq-table-wrap">
-        <table v-if="shownBy === 'extension'" class="cq-table">
+        <table v-stack v-if="shownBy === 'extension'" class="cq-table">
           <thead>
             <tr>
               <th>Extension</th>
@@ -56,7 +56,7 @@
             </tr>
           </tbody>
         </table>
-        <table v-else class="cq-table">
+        <table v-stack v-else class="cq-table">
           <thead>
             <tr>
               <th>Number</th>

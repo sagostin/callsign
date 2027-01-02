@@ -333,8 +333,6 @@ defineExpose({ reload: load })
 .edit { grid-column: 1 / -1; padding: 4px 0 6px; }
 .config { padding: 14px; border: 1px solid var(--border-color); border-radius: 8px; }
 .edit .port { max-width: 120px; }
-.btn-link { background: none; border: none; padding: 0; color: var(--primary-color); cursor: pointer; font-size: var(--text-sm); }
-.btn-link.text-bad { color: var(--status-bad); }
 .allow { display: flex; align-items: center; gap: 12px; }
 .endpoints { display: flex; flex-direction: column; gap: 24px; }
 .intro { color: var(--text-muted); font-size: var(--text-sm); margin: 0; }
@@ -359,11 +357,7 @@ a.name:hover { text-decoration: underline; }
 .switch { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); text-transform: none; letter-spacing: 0; font-weight: 500; cursor: pointer; }
 .switch input { width: auto; }
 .switch.disabled { opacity: .5; cursor: not-allowed; }
-.help-text { color: var(--text-muted); font-size: var(--text-sm); margin-bottom: 16px; }
-.btn-secondary.small { padding: 6px 12px; font-size: 12px; }
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 100; }
 .modal { background: var(--bg-card, white); padding: 24px; border-radius: var(--radius-md); width: 440px; box-shadow: var(--shadow-lg); }
 .modal h3 { font-size: 16px; font-weight: 700; margin: 0 0 8px; }
 .modal .form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 </style>

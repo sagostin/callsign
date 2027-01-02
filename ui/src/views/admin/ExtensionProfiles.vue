@@ -35,7 +35,7 @@
 
     <CallDialog v-if="creating" small title="New profile" :error="error" :saving="busy" @close="creating = false" @save="create">
       <label class="name">Name
-        <input v-model="name" class="ch-input" maxlength="80" placeholder="Sales team" @keydown.enter.prevent="create">
+        <input v-model="name" class="input-field ch-input" maxlength="80" placeholder="Sales team" @keydown.enter.prevent="create">
       </label>
       <p class="ch-hint">It starts by allowing forwarding outside and the portal, and leaves the rest to each extension. You choose what it sets on the next page.</p>
     </CallDialog>
@@ -117,8 +117,6 @@ async function remove(p) {
 </script>
 
 <style scoped>
-.view-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
-.view-header h2 { margin: 0 0 4px; }
 .empty { padding: 48px 20px; border: 1px solid var(--border-color); border-radius: var(--radius-md, 8px); background: #fff; text-align: center; }
 .empty h3 { margin: 0 0 8px; font-size: 16px; }
 .empty p { max-width: 46ch; margin: 0 auto 16px; font-size: 14px; color: var(--text-muted); }

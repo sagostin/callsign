@@ -1,14 +1,14 @@
 <template>
   <div class="cond" :class="{ someone }">
-    <select class="ch-input" :value="cond.type" aria-label="What to check" @change="setType($event.target.value)">
+    <select class="input-field ch-input" :value="cond.type" aria-label="What to check" @change="setType($event.target.value)">
       <option v-for="c in CONDITIONS" :key="c.type" :value="c.type">{{ c.label }}</option>
     </select>
     <!-- Who comes before what they are: "Ann is free". -->
-    <select v-if="!someone" v-model="cond.op" class="ch-input" aria-label="How to compare">
+    <select v-if="!someone" v-model="cond.op" class="input-field ch-input" aria-label="How to compare">
       <option v-for="o in conditionType(cond.type)?.ops || []" :key="o.value" :value="o.value">{{ o.label }}</option>
     </select>
 
-    <select v-if="picks" class="ch-input" :value="String(cond.value ?? '')" :aria-label="picks.label" @change="cond.value = $event.target.value">
+    <select v-if="picks" class="input-field ch-input" :value="String(cond.value ?? '')" :aria-label="picks.label" @change="cond.value = $event.target.value">
       <option value="" disabled>{{ picks.items.length ? picks.label : picks.none }}</option>
       <option v-if="cond.value && !picks.items.some((x) => String(x.id) === String(cond.value))" :value="String(cond.value)">(no longer available)</option>
       <option v-for="x in picks.items" :key="x.id" :value="String(x.id)">{{ x.name }}</option>
@@ -21,17 +21,17 @@
       <button v-for="d in DAY_CHOICES" :key="d.value" type="button" :class="{ on: days.includes(d.value) }" :aria-pressed="days.includes(d.value)" @click="toggleDay(d.value)">{{ d.label }}</button>
     </div>
     <div v-else-if="cond.type === 'time_of_day' && range" class="range">
-      <input type="time" class="ch-input" :value="range[0]" aria-label="From" @change="setRange(0, $event.target.value, '-')"> and
-      <input type="time" class="ch-input" :value="range[1]" aria-label="To" @change="setRange(1, $event.target.value, '-')">
+      <input type="time" class="input-field ch-input" :value="range[0]" aria-label="From" @change="setRange(0, $event.target.value, '-')"> and
+      <input type="time" class="input-field ch-input" :value="range[1]" aria-label="To" @change="setRange(1, $event.target.value, '-')">
     </div>
     <div v-else-if="cond.type === 'date_range' && range" class="range">
-      <input type="date" class="ch-input" :value="range[0]" aria-label="First day" @change="setRange(0, $event.target.value, ' to ')"> to
-      <input type="date" class="ch-input" :value="range[1]" aria-label="Last day" @change="setRange(1, $event.target.value, ' to ')">
+      <input type="date" class="input-field ch-input" :value="range[0]" aria-label="First day" @change="setRange(0, $event.target.value, ' to ')"> to
+      <input type="date" class="input-field ch-input" :value="range[1]" aria-label="Last day" @change="setRange(1, $event.target.value, ' to ')">
     </div>
-    <input v-else v-model="cond.value" class="ch-input" aria-label="Value"
+    <input v-else v-model="cond.value" class="input-field ch-input" aria-label="Value"
       :placeholder="cond.type === 'caller_name' ? 'Name' : cond.type === 'caller_id' ? (many ? `1002, ${locale.example}` : `Extension or ${locale.example}`) : ''">
 
-    <select v-if="someone" v-model="cond.op" class="ch-input" aria-label="How they are">
+    <select v-if="someone" v-model="cond.op" class="input-field ch-input" aria-label="How they are">
       <option v-for="o in conditionType(cond.type).ops" :key="o.value" :value="o.value">{{ o.label }}</option>
     </select>
     <button type="button" class="ch-icon" aria-label="Remove this condition" @click="emit('remove')"><X /></button>

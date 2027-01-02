@@ -56,7 +56,7 @@
         <button class="btn btn-secondary" @click="openRule()"><PlusIcon class="btn-icon" /> Add rule</button>
       </header>
       <div class="fp-scroll">
-        <table class="fp-table">
+        <table v-stack class="fp-table">
           <thead>
             <tr><th>Numbers</th><th>Setting</th><th>Calls</th><th>Source</th><th></th></tr>
           </thead>
@@ -97,7 +97,7 @@
         </div>
       </header>
       <div class="fp-scroll">
-        <table class="fp-table">
+        <table v-stack class="fp-table">
           <thead>
             <tr><th>Number</th><th>Failures</th><th>Successes in a row</th><th>Last failure</th><th></th></tr>
           </thead>
@@ -125,7 +125,7 @@
         <button class="btn btn-secondary" :disabled="!pairs.length" @click="clearPairs">Clear</button>
       </header>
       <div class="fp-scroll">
-        <table class="fp-table">
+        <table v-stack class="fp-table">
           <thead>
             <tr><th>From</th><th>To</th><th>Last call</th><th>When</th></tr>
           </thead>
@@ -351,7 +351,8 @@ const clearPairs = async () => {
 <style scoped>
 .fp { display: flex; flex-direction: column; gap: 16px; }
 .fp-card { background: white; border: 1px solid var(--border-color); border-radius: 8px; padding: 16px 20px; min-width: 0; }
-.fp-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 12px; }
+.fp-head > div { flex: 1 1 260px; }
+.fp-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 12px; }
 .fp-head h3 { margin: 0; font-size: 15px; }
 .fp-sub { margin: 4px 0 0; font-size: 12px; color: var(--text-muted); max-width: 70ch; }
 .fp-try { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
@@ -363,13 +364,12 @@ const clearPairs = async () => {
 .fp-result { list-style: none; margin: 16px 0 0; padding: 12px 0 0; border-top: 1px solid var(--border-color); display: grid; gap: 6px; }
 .fp-result li { display: grid; grid-template-columns: 140px 48px 1fr; gap: 12px; align-items: baseline; font-size: 13px; }
 .fp-setting { font-weight: 600; font-family: monospace; }
-.fp-value { font-size: 11px; font-weight: 600; text-transform: uppercase; color: #166534; }
+.fp-value { font-size: 12px; font-weight: 500; text-transform: capitalize; color: #166534; }
 .fp-value.off, .fp-value.bad { color: #991b1b; }
 .fp-source { color: var(--text-muted); }
 .fp-scroll { overflow-x: auto; }
 .fp-table { width: 100%; border-collapse: collapse; }
-.fp-table th { text-align: left; padding: 8px 10px; font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border-color); }
-.fp-table td { padding: 10px; border-bottom: 1px solid var(--border-color); font-size: 13px; vertical-align: top; }
+.fp-table td { vertical-align: top; }
 .fp-table tr.off td { color: var(--text-muted); }
 .fp-table .nowrap { white-space: nowrap; }
 .fp-empty { text-align: center; color: var(--text-muted); padding: 20px; }

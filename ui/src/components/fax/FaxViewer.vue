@@ -223,7 +223,7 @@ async function download(format) {
 .fv-note { margin: auto; padding: 24px; color: var(--text-muted); text-align: center; font-size: 13px; }
 .fv-note.small { margin: 0; padding: 0; text-align: left; font-size: 12px; }
 .fv-side { border-left: 1px solid var(--border-color); padding: 16px; overflow-y: auto; font-size: 13px; }
-.fv-side h4 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin: 18px 0 8px; }
+.fv-side h4 { font-size: 12px; color: var(--text-muted); margin: 18px 0 8px; }
 .fv-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
 .fv-facts dt { color: var(--text-muted); }
 .fv-facts dd { margin: 0; word-break: break-word; }

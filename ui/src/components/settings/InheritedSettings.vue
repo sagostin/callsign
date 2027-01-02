@@ -18,7 +18,7 @@
           <template v-if="s.type === 'bool'">
             <select
               :id="inputId(s)"
-              class="is-input"
+              class="input-field is-input"
               :value="s.own === null || s.own === undefined ? 'inherit' : (s.own ? 'on' : 'off')"
               :disabled="!!s.locked_by || busy"
               @change="onBool(s, $event.target.value)"
@@ -31,7 +31,7 @@
           <template v-else-if="['choice', 'music', 'language', 'voice'].includes(s.type)">
             <select
               :id="inputId(s)"
-              class="is-input"
+              class="input-field is-input"
               :value="s.own === null || s.own === undefined ? '' : s.own"
               :disabled="!!s.locked_by || busy"
               @change="onChoice(s, $event.target.value)"
@@ -44,7 +44,7 @@
           <template v-else-if="s.type === 'phone_number'">
             <select
               :id="inputId(s)"
-              class="is-input"
+              class="input-field is-input"
               :value="phoneMode(s)"
               :disabled="!!s.locked_by || busy"
               @change="onPhoneMode(s, $event.target.value)"
@@ -56,7 +56,7 @@
             <input
               v-if="phoneMode(s) === 'number'"
               type="tel"
-              class="is-input"
+              class="input-field is-input"
               :value="(s.own || '').trimStart()"
               :aria-label="`${s.label}: number`"
               :placeholder="`Extension or ${locale.example}`"
@@ -69,7 +69,7 @@
               <input
                 :id="inputId(s)"
                 type="number"
-                class="is-input"
+                class="input-field is-input"
                 :min="s.min"
                 :max="s.max"
                 step="1"
@@ -219,7 +219,7 @@ const onNumber = (s, el) => emitSet(s, el.value === '' ? null : Number(el.value)
 /* The panel sits in pages and modals of different widths, so it stacks by
    its own width, not the window's. */
 .inherited-settings { display: flex; flex-direction: column; gap: 20px; container-type: inline-size; }
-.is-group-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); margin: 0 0 8px; }
+.is-group-title { font-size: 12px; font-weight: 500; color: var(--text-muted); margin: 0 0 8px; }
 .is-off { margin: 0 0 8px; padding: 8px 12px; border-radius: var(--radius-sm, 6px); background: var(--status-warn-bg); color: var(--status-warn); font-size: 13px; }
 .is-off a { color: inherit; font-weight: 600; text-decoration: underline; }
 .is-row { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 8px 24px; align-items: start; padding: 14px 16px; background: var(--bg-app, #f8fafc); border-radius: var(--radius-sm, 6px); margin-bottom: 8px; }
@@ -233,9 +233,8 @@ const onNumber = (s, el) => emitSet(s, el.value === '' ? null : Number(el.value)
 .is-src-locked { color: #b45309; }
 .is-control { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
 .is-number { display: flex; align-items: center; gap: 6px; }
-.is-input { padding: 8px 10px; border: 1px solid var(--border-color, #e2e8f0); border-radius: var(--radius-sm, 6px); font-size: 14px; width: 100%; min-width: 0; background: white; }
+.is-input { width: 100%; min-width: 0; }
 .is-number .is-input { flex: 1; }
-.is-input:disabled { background: #f1f5f9; cursor: not-allowed; }
 .is-unit, .is-range { font-size: 12px; color: var(--text-muted); }
 .is-unit { width: 52px; flex: 0 0 52px; }
 .is-range { text-align: right; }

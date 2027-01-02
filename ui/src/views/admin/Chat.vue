@@ -4,7 +4,6 @@
     <div class="view-header">
       <div class="header-content">
         <h2>Chat</h2>
-        <p class="text-muted text-sm">Manage chat threads, rooms, and queues.</p>
       </div>
       <div class="header-actions">
         <button class="btn-secondary" @click="showRoomModal = true">
@@ -41,7 +40,7 @@
             </button>
           </div>
           <div class="search-box">
-            <Search class="icon-xs muted" />
+            <Search class="search-icon" />
             <input aria-label="Search threads" type="text" placeholder="Search threads..." v-model="threadSearch" class="search-input">
           </div>
           <div class="thread-list">
@@ -129,8 +128,8 @@
     <!-- Rooms Tab -->
     <div class="tab-content" v-if="activeTab === 'rooms'">
       <div class="rooms-grid">
-        <div v-if="rooms.length === 0" class="empty-state">
-          No rooms found. Create one to get started.
+        <div v-if="rooms.length === 0" class="empty-state card-empty">
+          No rooms yet.
         </div>
         <div v-for="room in rooms" :key="room.id" class="room-card">
           <div class="room-header">
@@ -159,7 +158,7 @@
 
     <!-- Queues Tab -->
     <div class="tab-content" v-if="activeTab === 'queues'">
-      <table class="data-table" v-if="chatQueues.length > 0">
+      <table v-stack class="data-table" v-if="chatQueues.length > 0">
         <thead>
           <tr>
             <th>Name</th>
@@ -184,8 +183,8 @@
           </tr>
         </tbody>
       </table>
-      <div v-else class="empty-state">
-        No chat queues found. Create one to manage customer chats.
+      <div v-else class="empty-state card-empty">
+        No chat queues yet. Make one to share customer chats between people.
       </div>
     </div>
 
@@ -275,17 +274,7 @@
 
 <script setup>
 import { ref, computed, onMounted, inject } from 'vue'
-import {
-  Plus as PlusIcon,
-  MessageSquare as MessageSquareIcon,
-  MessageSquarePlus as MessageSquarePlusIcon,
-  DoorOpen as DoorOpenIcon,
-  Headphones as HeadphonesIcon,
-  Users as UsersIcon,
-  Search,
-  Send as SendIcon,
-  MoreVertical as MoreVerticalIcon
-} from 'lucide-vue-next'
+import { Plus as PlusIcon, MessageSquare as MessageSquareIcon, DoorOpen as DoorOpenIcon, Headphones as HeadphonesIcon, Users as UsersIcon, Search, Send as SendIcon, MoreVertical as MoreVerticalIcon } from 'lucide-vue-next'
 import { chatAPI } from '@/services/api'
 
 const toast = inject('toast')
@@ -535,58 +524,10 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.form-group { margin-bottom: 16px; }
 .chat-page { padding: 0; }
 
-.view-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-}
-.header-content h2 { margin: 0 0 4px; }
-.header-actions { display: flex; gap: 8px; }
-
-.btn-primary, .btn-secondary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  border: none;
-}
-.btn-primary { background: var(--primary-color); color: white; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); }
-.btn-icon { width: 14px; height: 14px; }
-
 /* Tabs */
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-color); margin-bottom: 0; }
-.tab {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 16px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-bottom: none;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-muted);
-  border-radius: 6px 6px 0 0;
-}
-.tab.active { background: white; border-color: var(--border-color); color: var(--primary-color); margin-bottom: -1px; }
-.tab-icon { width: 14px; height: 14px; }
-
-.tab-content {
-  background: white;
-  border: 1px solid var(--border-color);
-  border-top: none;
-  padding: 20px;
-  border-radius: 0 0 8px 8px;
-}
 
 /* Threads Layout */
 .threads-layout {
@@ -598,6 +539,7 @@ onMounted(async () => {
 
 .thread-list-panel {
   width: 320px;
+  background: var(--bg-card);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   display: flex;
@@ -610,27 +552,11 @@ onMounted(async () => {
   justify-content: space-between;
   align-items: center;
   padding: 14px 16px;
-  background: #f8fafc;
   border-bottom: 1px solid var(--border-color);
 }
 .panel-header h3 { margin: 0; font-size: 14px; font-weight: 600; }
-
-.search-box {
-  flex: none;
-  max-width: none;
-  padding: 12px 16px;
-  background: var(--bg-app);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.search-input {
-  border: none;
-  background: transparent;
-  width: 100%;
-  font-size: 13px;
-  outline: none;
-}
+.thread-list-panel > .search-box { flex: none; max-width: none; margin: 12px 16px; }
+.thread-list-panel > .search-box > .search-icon { top: 50%; }
 
 .thread-list {
   flex: 1;
@@ -647,7 +573,7 @@ onMounted(async () => {
   position: relative;
 }
 .thread-item:hover { background: #f8fafc; }
-.thread-item.active { background: #eff6ff; border-left: 3px solid var(--primary-color); }
+.thread-item.active { background: #eff6ff; }
 
 .thread-avatar {
   width: 40px;
@@ -710,7 +636,6 @@ onMounted(async () => {
 }
 .user-details h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
 .status-text { font-size: 11px; color: var(--text-muted); }
-.header-actions { display: flex; gap: 8px; }
 
 .messages-area {
   flex: 1;
@@ -825,48 +750,30 @@ onMounted(async () => {
   justify-content: space-between;
   align-items: flex-start;
   padding: 14px;
-  background: #f8fafc;
   border-bottom: 1px solid var(--border-color);
 }
 .room-info h4 { margin: 0 0 4px; font-size: 14px; }
 .room-topic { font-size: 11px; color: var(--text-muted); }
 
 .room-status {
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
   padding: 3px 8px;
   border-radius: 4px;
-  text-transform: uppercase;
+  text-transform: capitalize;
 }
 .room-status.active { background: #dcfce7; color: #16a34a; }
 .room-status.inactive { background: #f1f5f9; color: #64748b; }
 
 .room-stats { padding: 14px; }
 .room-stat { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted); }
-.stat-icon { width: 14px; height: 14px; }
 
 .room-footer { padding: 10px 14px; background: #f8fafc; border-top: 1px solid var(--border-color); }
-
-.btn-sm { padding: 6px 12px; font-size: 12px; }
 
 /* Data Table */
 .data-table {
   width: 100%;
   border-collapse: collapse;
-}
-.data-table th {
-  text-align: left;
-  padding: 10px 12px;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  border-bottom: 1px solid var(--border-color);
-}
-.data-table td {
-  padding: 12px;
-  border-bottom: 1px solid var(--border-color);
-  font-size: 13px;
 }
 .data-table tr:hover { background: #f8fafc; }
 
@@ -877,62 +784,12 @@ onMounted(async () => {
 .status-dot.inactive { background: #94a3b8; }
 
 /* Modal */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.5);
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.modal-card { background: white; border-radius: 12px; width: 90%; max-width: 480px; }
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border-color);
-}
-.modal-header h3 { margin: 0; font-size: 16px; }
-.close-btn {
-  width: 28px;
-  height: 28px;
-  border: none;
-  background: #f1f5f9;
-  border-radius: 6px;
-  font-size: 18px;
-  cursor: pointer;
-}
-.modal-body { padding: 20px; }
-.modal-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 16px 20px;
-  border-top: 1px solid var(--border-color);
-}
-
-.form-group { margin-bottom: 16px; }
-.form-group label {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  margin-bottom: 6px;
-}
+.modal-card { width: 90%; max-width: 480px; }
 .form-row { display: flex; gap: 12px; }
 .form-row .form-group { flex: 1; }
 .input-field {
   width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  font-size: 13px;
-  box-sizing: border-box;
 }
-.input-field:focus { border-color: var(--primary-color); outline: none; }
 
 /* Icons */
 button.btn-icon {
@@ -944,27 +801,12 @@ button.btn-icon {
   color: var(--text-muted);
 }
 button.btn-icon:hover { background: var(--bg-app); color: var(--text-primary); }
-.btn-icon-sm {
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: white;
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  cursor: pointer;
-  color: var(--text-muted);
-}
-.btn-icon-sm:hover { color: var(--primary-color); border-color: var(--primary-color); }
 .icon-xs { width: 14px; height: 14px; }
 .icon-sm { width: 18px; height: 18px; }
 .muted { color: var(--text-muted); }
 .back-to-threads { display: none; }
 
 @media (max-width: 768px) {
-  .view-header { align-items: flex-start; }
-  .tab-content { padding: 12px; }
   /* The list, or the open thread: there is no room for both. */
   .thread-list-panel { width: 100%; }
   .threads-layout:not(.reading) .thread-detail-panel, .threads-layout.reading .thread-list-panel { display: none; }

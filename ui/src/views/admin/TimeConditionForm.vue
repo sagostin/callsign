@@ -4,7 +4,7 @@
     :title="isNew ? 'New Time Condition' : `Edit ${loadedName || 'Time Condition'}`"
     subtitle="Sends calls one way during the scheduled hours and another way outside them."
     back-to="/admin/time-conditions"
-    back-label="Back to Time Conditions"
+    back-label="Time Conditions"
     :loading="loading"
     :saving="saving"
     :dirty="dirty"
@@ -71,7 +71,7 @@
             <FormField label="Start time" :for="`tc-start-${i}`">
               <input :id="`tc-start-${i}`" type="time" v-model="rule.startTime" class="input-field">
             </FormField>
-            <span class="time-arrow" aria-hidden="true">→</span>
+            <span class="time-arrow">to</span>
             <FormField label="End time" :for="`tc-end-${i}`">
               <input :id="`tc-end-${i}`" type="time" v-model="rule.endTime" class="input-field">
             </FormField>
@@ -124,7 +124,7 @@
         <select id="tc-holiday" v-model="form.holiday_list_id" class="input-field">
           <option value="">None</option>
           <option v-for="list in holidayLists" :key="list.id" :value="list.id">
-            {{ list.name }}{{ list.count ? ` (${list.count} dates)` : '' }}
+            {{ list.name }}{{ list.count ? ` (${list.count === 1 ? '1 date' : `${list.count} dates`})` : '' }}
           </option>
         </select>
       </FormField>
@@ -460,32 +460,29 @@ const saveCondition = async () => {
 .day-btn { position: relative; }
 .day-btn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .day-btn input:focus-visible + span { outline: 2px solid var(--primary-color); outline-offset: 2px; }
-.day-btn span { padding: 8px 12px; background: white; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 12px; font-weight: 500; cursor: pointer; transition: all 0.2s; }
+.day-btn span { padding: 8px 12px; background: white; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 12px; font-weight: 500; cursor: pointer; transition: var(--transition-colors); }
 .day-btn input:checked + span { background: var(--primary-color); color: white; border-color: var(--primary-color); }
 
 .time-range { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 12px; }
 .time-range .ff { width: 140px; }
-.time-arrow { color: var(--text-muted); font-weight: bold; margin-bottom: 10px; }
+.time-arrow { color: var(--text-muted); margin-bottom: 8px; font-size: 13px; }
 
 .rule-preview { background: #e2e8f0; border-radius: 4px; overflow: hidden; }
 .hour-labels { display: flex; justify-content: space-between; padding: 4px 8px; font-size: 9px; color: var(--text-muted); }
 .hour-bar { height: 12px; background: #cbd5e1; position: relative; }
-.hour-fill { position: absolute; top: 2px; bottom: 2px; background: linear-gradient(90deg, #6366f1, #8b5cf6); border-radius: 2px; }
+.hour-fill { position: absolute; top: 2px; bottom: 2px; background: var(--primary-color); border-radius: 2px; }
 
 .quick-templates { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .template-label { font-size: 12px; color: var(--text-muted); font-weight: 500; }
-.template-btn { padding: 4px 10px; background: white; border: 1px solid var(--border-color); border-radius: 99px; font-size: 11px; cursor: pointer; transition: all 0.2s; }
+.template-btn { padding: 4px 10px; background: white; border: 1px solid var(--border-color); border-radius: 99px; font-size: 11px; cursor: pointer; transition: var(--transition-colors); }
 .template-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
 
-
 /* Destinations */
-.dest-config { background: var(--bg-hover); border-radius: var(--radius-sm); padding: 14px 16px; }
-.dest-config.match { border-left: 3px solid var(--status-good); }
-.dest-config.nomatch { border-left: 3px solid var(--status-neutral); }
+.dest-config + .dest-config { padding-top: 16px; border-top: 1px solid var(--border-color); }
 
 /* Preview Card */
 .preview-card, .help-card { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; }
-.preview-card h4, .help-card h4 { font-size: 12px; font-weight: 600; margin: 0 0 12px 0; text-transform: uppercase; color: var(--text-muted); }
+.preview-card h4, .help-card h4 { font-size: 12px; font-weight: 500; margin: 0 0 12px 0; color: var(--text-muted); }
 
 .preview-status { display: flex; align-items: center; gap: 8px; padding: 10px; background: var(--status-neutral-bg); color: var(--text-secondary); border-radius: var(--radius-sm); font-size: 13px; font-weight: 500; margin-bottom: 6px; }
 .preview-status.active { background: var(--status-good-bg); color: var(--status-good); }
@@ -496,12 +493,12 @@ const saveCondition = async () => {
 .preview-day { display: flex; align-items: center; gap: 8px; }
 .preview-day-label { width: 16px; font-size: 10px; font-weight: 600; color: var(--text-muted); text-align: center; }
 .preview-day-bar { flex: 1; height: 12px; background: #e2e8f0; border-radius: 2px; position: relative; }
-.preview-block { position: absolute; top: 2px; bottom: 2px; background: linear-gradient(90deg, #6366f1, #8b5cf6); border-radius: 2px; }
+.preview-block { position: absolute; top: 2px; bottom: 2px; background: var(--primary-color); border-radius: 2px; }
 
 .preview-legend { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-color); }
 .legend-item { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-muted); }
 .legend-color { width: 12px; height: 8px; border-radius: 2px; }
-.legend-color.match { background: linear-gradient(90deg, #6366f1, #8b5cf6); }
+.legend-color.match { background: var(--primary-color); }
 
 .help-card ul { margin: 0; padding-left: 16px; font-size: 12px; color: var(--text-muted); }
 .help-card li { margin-bottom: 6px; }

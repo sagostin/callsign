@@ -2,8 +2,7 @@
   <div class="settings-page">
     <div class="view-header">
       <div class="header-content">
-        <h2>My Settings</h2>
-        <p class="text-muted text-sm">Manage your profile, preferences, and account settings.</p>
+        <h2>Settings</h2>
       </div>
     </div>
 
@@ -297,9 +296,6 @@ const changePassword = async () => {
 .link { padding: 0; border: none; background: none; font: inherit; color: var(--primary-color); text-decoration: underline; cursor: pointer; }
 .settings-page { padding: 0; }
 
-.view-header { margin-bottom: var(--spacing-lg); }
-.header-content h2 { margin: 0 0 4px; }
-
 .settings-layout { display: flex; gap: 24px; }
 
 /* Settings Nav */
@@ -324,7 +320,7 @@ const changePassword = async () => {
   font-weight: 500;
   color: var(--text-muted);
   text-align: left;
-  transition: all 0.15s;
+  transition: var(--transition-colors);
 }
 .nav-btn:hover { background: var(--bg-app); color: var(--text-primary); }
 .nav-btn.active { background: var(--primary-light); color: var(--primary-color); }
@@ -345,17 +341,13 @@ const changePassword = async () => {
 .profile-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; padding-bottom: 24px; border-bottom: 1px solid var(--border-color); }
 
 .avatar-upload { display: flex; align-items: center; gap: 16px; }
-.avatar-preview { width: 80px; height: 80px; border-radius: 50%; background: linear-gradient(135deg, var(--primary-color), #818cf8); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.avatar-preview { width: 80px; height: 80px; border-radius: 50%; background: var(--primary-color); display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .avatar-preview img { width: 100%; height: 100%; object-fit: cover; }
 .avatar-initials { color: white; font-size: 28px; font-weight: 700; }
 
 /* Form Grid */
 .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
-.form-group { display: flex; flex-direction: column; gap: 6px; }
 .form-group.full-width { grid-column: 1 / -1; }
-.form-group label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
-.input-field { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; }
-.input-field:disabled { background: var(--bg-app); color: var(--text-muted); }
 .input-hint { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
 
 .form-row { display: flex; gap: 12px; align-items: center; }
@@ -387,9 +379,6 @@ const changePassword = async () => {
 
 /* Session List */
 /* Buttons */
-.btn-primary { display: flex; align-items: center; gap: 6px; background-color: var(--primary-color); color: white; border: none; padding: 10px 20px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; }
-.btn-secondary { display: flex; align-items: center; gap: 6px; background: white; border: 1px solid var(--border-color); padding: 10px 16px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; font-size: 13px; }
-.btn-icon { width: 16px; height: 16px; }
 
 /* Call Handling */
 /* Preferences Row */
@@ -413,11 +402,6 @@ const changePassword = async () => {
 
 /* Mobile (max-width: 768px) */
 @media (max-width: 768px) {
-  .view-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
-  }
   
   .settings-layout {
     flex-direction: column;
@@ -514,7 +498,6 @@ const changePassword = async () => {
   .btn-primary,
   .btn-secondary {
     width: 100%;
-    justify-content: center;
   }
   
   .greeting-options {
@@ -537,13 +520,6 @@ const changePassword = async () => {
 
 /* Small Mobile (max-width: 480px) */
 @media (max-width: 480px) {
-  .view-header h2 {
-    font-size: 18px;
-  }
-  
-  .header-content p {
-    font-size: 12px;
-  }
   
   .settings-nav {
     padding: 4px;
@@ -582,15 +558,6 @@ const changePassword = async () => {
   
   .avatar-initials {
     font-size: 18px;
-  }
-  
-  .form-group label {
-    font-size: 10px;
-  }
-  
-  .input-field {
-    padding: 8px 10px;
-    font-size: 13px;
   }
   
   .input-hint {

@@ -2,7 +2,7 @@
   <FormPage
     :title="isNew ? 'New Conference' : 'Edit Conference'"
     back-to="/admin/conferences"
-    back-label="Back to Conferences"
+    back-label="Conferences"
     :loading="loading"
     :saving="saving"
     :dirty="dirty"

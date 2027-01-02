@@ -3,7 +3,7 @@
     <div class="view-header">
       <div class="header-content">
         <h2>Ring Groups</h2>
-        <p class="text-muted text-sm">Manage ring groups for call distribution across multiple extensions.</p>
+        <p>One number that rings several extensions. To hold callers in line, use a queue.</p>
       </div>
       <div class="header-actions">
         <button class="btn-primary" @click="$router.push('/admin/ring-groups/new')">
@@ -12,21 +12,6 @@
       </div>
     </div>
 
-    <!-- Stats Row -->
-    <div class="stats-row">
-      <div class="stat-card">
-        <div class="stat-value">{{ ringGroups.length }}</div>
-        <div class="stat-label">Total Groups</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-value">{{ totalMembers }}</div>
-        <div class="stat-label">Total Members</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-value">{{ activeGroups }}</div>
-        <div class="stat-label">Active</div>
-      </div>
-    </div>
 
     <!-- Filter & Search -->
     <div class="toolbar">
@@ -154,8 +139,6 @@ const filteredGroups = computed(() => {
   )
 })
 
-const totalMembers = computed(() => ringGroups.value.reduce((sum, g) => sum + g.members, 0))
-const activeGroups = computed(() => ringGroups.value.filter(g => g.status).length)
 
 function formatStrategy(strategy) {
   const labels = {
@@ -197,46 +180,12 @@ async function deleteGroup() {
 <style scoped>
 .ring-groups-page { padding: 0; }
 
-.view-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-}
-.header-content h2 { margin: 0 0 4px; }
-.header-actions { display: flex; gap: 8px; }
-
-.btn-primary, .btn-secondary, .btn-danger {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  border: none;
-}
-.btn-primary { background: var(--primary-color); color: white; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); }
-.btn-danger { background: #dc2626; color: white; }
-.btn-icon { width: 14px; height: 14px; }
-
-.stats-row { display: flex; gap: 16px; margin-bottom: 20px; }
-.stat-card { flex: 1; background: white; border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; text-align: center; }
-.stat-value { font-size: 28px; font-weight: 700; color: var(--text-primary); }
-.stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
-
 .toolbar { display: flex; gap: 12px; margin-bottom: 16px; }
-.search-box { position: relative; flex: 1; max-width: 300px; }
-.search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--text-muted); }
-.search-input { width: 100%; padding: 8px 10px 8px 36px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px; }
-
-.table-container { background: white; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; }
+.search-input { width: 100%; }
 
 .name-cell { display: flex; align-items: center; gap: 8px; }
 .protected-badge { font-size: 9px; background: #f1f5f9; color: #64748b; padding: 2px 6px; border-radius: 3px; }
-.ext-badge { background: #1e293b; color: #fff; padding: 3px 8px; border-radius: 4px; font-family: monospace; font-size: 12px; font-weight: 600; }
+.ext-badge { font-family: var(--font-mono); font-weight: 600; }
 .strategy-pill { font-size: 11px; background: #f1f5f9; padding: 3px 8px; border-radius: 4px; }
 .member-count { font-size: 12px; color: var(--text-muted); }
 .status-badge { padding: 4px 8px; border-radius: 4px; font-size: 10px; font-weight: 700; }
@@ -244,27 +193,14 @@ async function deleteGroup() {
 .status-badge.disabled { background: #f1f5f9; color: #94a3b8; }
 
 .btn-link {
-  background: none;
-  border: none;
-  color: var(--primary-color);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
   margin-right: 8px;
 }
-.btn-link.danger { color: #dc2626; }
-.btn-link:disabled { color: #cbd5e1; cursor: not-allowed; }
 
 /* Modal */
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 100; display: flex; align-items: center; justify-content: center; }
-.modal-card { background: white; border-radius: 12px; width: 90%; max-width: 480px; }
+.modal-card { width: 90%; max-width: 480px; }
 .modal-card.modal-sm { max-width: 400px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
 .modal-header.danger { background: #fef2f2; border-bottom-color: #fecaca; }
 .modal-header.danger h3 { color: #dc2626; }
-.modal-header h3 { margin: 0; font-size: 16px; }
-.modal-body { padding: 20px; }
-.modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
 .text-muted { color: var(--text-muted); }
 .delete-usage { color: var(--status-bad); font-size: 13px; }
 </style>

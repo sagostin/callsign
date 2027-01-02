@@ -16,7 +16,7 @@
       <div v-if="error" class="fl-error" role="alert">{{ error }}</div>
 
       <div class="fl-scroll">
-        <table class="fl-table">
+        <table v-stack class="fl-table">
           <thead>
             <tr>
               <th>Fax</th>
@@ -148,8 +148,7 @@ const cancel = async (f) => {
 .fl-error { font-size: 13px; color: #991b1b; margin-bottom: 8px; }
 .fl-scroll { overflow-x: auto; }
 .fl-table { width: 100%; border-collapse: collapse; }
-.fl-table th { text-align: left; padding: 8px 10px; font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border-color); }
-.fl-table td { padding: 10px; border-bottom: 1px solid var(--border-color); font-size: 13px; vertical-align: top; }
+.fl-table td { vertical-align: top; }
 .fl-table .nowrap { white-space: nowrap; }
 .fl-empty { text-align: center; color: var(--text-muted); padding: 20px; }
 .fl-dir { font-size: 11px; color: var(--text-muted); }

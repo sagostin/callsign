@@ -1,7 +1,7 @@
 <template>
   <div class="audio-picker">
     <div class="ap-row">
-      <select class="ap-control" :value="selectValue" :aria-label="label" @change="onSelect($event.target.value)">
+      <select class="input-field ap-control" :value="selectValue" :aria-label="label" @change="onSelect($event.target.value)">
         <option value="">{{ emptyLabel }}</option>
         <option v-if="unknown" :value="modelValue">{{ modelValue }} (not found)</option>
         <optgroup v-if="audio.library.length" label="Recordings">
@@ -32,7 +32,7 @@
     </div>
     <template v-if="isSystem">
       <input
-        class="ap-control ap-search"
+        class="input-field ap-control ap-search"
         :list="listId"
         :value="systemValue"
         placeholder="Search sounds, e.g. ivr/ivr-welcome.wav"
@@ -175,10 +175,8 @@ onBeforeUnmount(stopPreview)
 .audio-picker { display: flex; flex-direction: column; gap: 6px; }
 .ap-row { display: flex; gap: 6px; align-items: center; }
 .ap-control {
-  width: 100%; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 6px;
-  font-size: 13px; box-sizing: border-box; background: white;
+  width: 100%;
 }
-.ap-control:focus { outline: none; border-color: #6366f1; }
 .ap-preview {
   flex: 0 0 auto; width: 34px; height: 34px; border: 1px solid #e2e8f0; border-radius: 6px;
   background: white; cursor: pointer; font-size: 12px;

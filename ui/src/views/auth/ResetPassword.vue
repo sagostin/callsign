@@ -3,19 +3,19 @@
     <template v-if="done">
       <p role="status">Your new password is set for <strong>{{ done.username }}</strong>, and you've been signed out everywhere.</p>
       <p v-if="elsewhere">Sign in at the address you normally use, {{ elsewhere }}.</p>
-      <router-link v-else to="/admin/login" class="go">Sign in</router-link>
+      <router-link v-else to="/admin/login" class="btn-primary full-width">Sign in</router-link>
     </template>
     <template v-else-if="!token">
       <p>{{ over || 'This page needs the link from the email. Open it again from there, or ask for a new one.' }}</p>
-      <router-link to="/forgot-password" class="go">Ask for a new link</router-link>
+      <router-link to="/forgot-password" class="btn-primary full-width">Ask for a new link</router-link>
     </template>
     <form v-else @submit.prevent="save">
       <p v-if="error" class="error-banner" role="alert">{{ error }}</p>
       <label for="reset-new">New password</label>
-      <input id="reset-new" v-model="password" type="password" autocomplete="new-password" autofocus required>
+      <input class="input-field" id="reset-new" v-model="password" type="password" autocomplete="new-password" autofocus required>
       <label for="reset-again">New password again</label>
-      <input id="reset-again" v-model="again" type="password" autocomplete="new-password" required>
-      <button class="go" :disabled="busy || !password || !again">{{ busy ? 'Saving…' : 'Save password' }}</button>
+      <input class="input-field" id="reset-again" v-model="again" type="password" autocomplete="new-password" required>
+      <button class="btn-primary full-width" :disabled="busy || !password || !again">{{ busy ? 'Saving…' : 'Save password' }}</button>
     </form>
   </SignInCard>
 </template>

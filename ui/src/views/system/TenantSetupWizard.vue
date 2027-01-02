@@ -2,7 +2,7 @@
   <div class="page-content wizard-page">
     <div class="view-header">
       <div class="view-header-content">
-        <button class="back-link" @click="$router.push('/system/tenants')">← Back to tenants</button>
+        <button class="form-page-back" @click="$router.push('/system/tenants')"><ChevronLeft aria-hidden="true" />Tenants</button>
         <h1 class="view-header-title">New tenant</h1>
         <p class="view-header-subtitle">Set up a working tenant in one go. Nothing is created until you confirm on the last step.</p>
       </div>
@@ -251,7 +251,7 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted, inject } from 'vue'
-import { CheckCircle as CheckCircleIcon } from 'lucide-vue-next'
+import { CheckCircle as CheckCircleIcon, ChevronLeft } from 'lucide-vue-next'
 import { systemAPI } from '@/services/api'
 import { useAuth } from '@/services/auth'
 import { useServers } from '@/composables/useServers'
@@ -439,11 +439,6 @@ onMounted(async () => {
 
 <style scoped>
 .wizard-page { max-width: 880px; }
-.back-link {
-  background: none; border: none; padding: 0; margin-bottom: var(--spacing-2);
-  color: var(--text-muted); font-size: var(--text-sm); cursor: pointer;
-}
-.back-link:hover { color: var(--text-primary); }
 
 .wizard-steps {
   display: flex; gap: var(--spacing-1); list-style: none; padding: 0; margin: 0 0 var(--spacing-4);
@@ -508,7 +503,6 @@ onMounted(async () => {
   margin-bottom: var(--spacing-4); font-size: var(--text-sm);
 }
 .review-errors ul { margin: var(--spacing-2) 0 0; padding-left: var(--spacing-5); }
-.link-btn { background: none; border: none; padding: 0; color: var(--primary-color); text-decoration: underline; cursor: pointer; font: inherit; }
 .review-list { display: grid; grid-template-columns: 140px 1fr; gap: var(--spacing-2) var(--spacing-4); margin: 0; font-size: var(--text-sm); }
 .review-list dt { color: var(--text-muted); }
 .review-list dd { margin: 0; }

@@ -109,16 +109,15 @@ const doFill = () => {
 .fill { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 12px; }
 .fill .ff { width: 110px; }
 .note { margin: 0 0 12px; font-size: var(--text-sm); color: var(--text-secondary); }
-.table-wrap { border: 1px solid var(--border-color); border-radius: var(--radius-sm); max-height: 560px; overflow: auto; }
+.table-wrap { max-height: 560px; }
 table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-th { position: sticky; top: 0; z-index: 1; background: var(--bg-card); text-align: left; font-size: var(--text-xs); color: var(--text-secondary); font-weight: 600; }
-th, td { padding: 6px 10px; border-bottom: 1px solid var(--border-color); vertical-align: top; }
+th { position: sticky; top: 0; z-index: 1; }
+th, td { vertical-align: top; }
 td .input-field { min-width: 96px; padding: 6px 8px; }
 td .input-field.bad { border-color: var(--status-bad); }
 .num, .state, td:last-child { padding-top: 13px; white-space: nowrap; }
 .state { color: var(--text-secondary); min-width: 72px; }
 .who, .problem { display: block; margin-top: 3px; font-size: var(--text-xs); color: var(--text-secondary); }
 .problem { color: var(--status-bad); }
-.more td { background: var(--bg-hover); padding: 12px; white-space: normal; }
-.btn-link { background: none; border: none; padding: 0; color: var(--primary-color); cursor: pointer; font-size: var(--text-sm); }
+.more td { white-space: normal; }
 </style>

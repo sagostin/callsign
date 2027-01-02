@@ -3,21 +3,9 @@
     <div class="view-header">
       <div class="header-content">
         <h2>Provisioning</h2>
-        <p class="text-muted text-sm">Device provisioning settings and template overrides for your organization.</p>
       </div>
     </div>
 
-    <!-- Stats Row -->
-    <div class="stats-row">
-      <div class="stat-card">
-        <div class="stat-value">{{ devices.registered }}</div>
-        <div class="stat-label">Registered Devices</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-value">{{ devices.total }}</div>
-        <div class="stat-label">Total Devices</div>
-      </div>
-    </div>
 
     <!-- Provisioning URL Section -->
     <div class="section-card">
@@ -287,13 +275,6 @@ const saveSyslogSettings = async () => {
 
 <style scoped>
 .provisioning-page { padding: 0; }
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
-.header-content h2 { margin: 0 0 4px; }
-
-.stats-row { display: flex; gap: 16px; margin-bottom: 24px; }
-.stat-card { flex: 1; background: white; border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; text-align: center; }
-.stat-value { font-size: 28px; font-weight: 700; color: var(--text-primary); }
-.stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
 
 .section-card { background: white; border: 1px solid var(--border-color); border-radius: 12px; padding: 20px; margin-bottom: 24px; }
 .section-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
@@ -301,21 +282,13 @@ const saveSyslogSettings = async () => {
 .section-icon { width: 24px; height: 24px; color: var(--primary-color); flex-shrink: 0; margin-top: 2px; }
 .section-title h3 { margin: 0 0 4px; font-size: 16px; }
 
-.btn-primary, .btn-secondary { display: flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; }
-.btn-primary { background: var(--primary-color); color: white; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); color: var(--text-main); }
-.btn-icon { width: 14px; height: 14px; }
-.btn-sm { display: flex; align-items: center; gap: 4px; padding: 6px 10px; background: white; border: 1px solid var(--border-color); border-radius: 4px; font-size: 11px; cursor: pointer; }
-.btn-sm:hover { border-color: var(--primary-color); color: var(--primary-color); }
-
 /* URL Display */
 .url-display { margin-bottom: 20px; }
 .url-box { display: flex; align-items: center; gap: 8px; background: #f8fafc; border: 1px solid var(--border-color); border-radius: 8px; padding: 12px 16px; }
 .url-box code { flex: 1; font-size: 13px; word-break: break-all; color: var(--text-primary); }
 .secret-warning { margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; background: var(--status-warn-subtle, #fef3c7); color: var(--text-primary); font-size: 13px; }
 .secret-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
-.secret-label { font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; }
+.secret-label { font-size: 12px; font-weight: 500; color: var(--text-muted); }
 .secret-value { font-family: monospace; font-size: 13px; word-break: break-all; }
 .copy-btn { background: white; border: 1px solid var(--border-color); border-radius: 4px; padding: 6px; cursor: pointer; }
 .copy-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
@@ -323,7 +296,7 @@ const saveSyslogSettings = async () => {
 .url-hint code { background: #e2e8f0; padding: 2px 6px; border-radius: 3px; font-size: 11px; }
 
 .url-examples { background: #f8fafc; border-radius: 8px; padding: 16px; }
-.url-examples h5 { font-size: 12px; text-transform: uppercase; color: var(--text-muted); margin: 0 0 12px; }
+.url-examples h5 { font-size: 12px; color: var(--text-muted); margin: 0 0 12px; }
 .example-grid { display: flex; flex-direction: column; gap: 8px; }
 .example-item { display: flex; align-items: center; gap: 12px; font-size: 12px; }
 .example-item .brand { min-width: 100px; font-weight: 600; color: var(--text-primary); }
@@ -331,10 +304,6 @@ const saveSyslogSettings = async () => {
 
 /* Form Grid */
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
-.form-group { display: flex; flex-direction: column; gap: 6px; }
-.form-group label { font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); }
-.input-field { padding: 8px 12px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px; }
-.input-field:focus { outline: none; border-color: var(--primary-color); }
 
 /* Template Grid */
 .template-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
@@ -343,10 +312,7 @@ const saveSyslogSettings = async () => {
 .template-header { display: flex; justify-content: space-between; padding: 14px; background: white; border-bottom: 1px solid var(--border-color); }
 .template-info h4 { margin: 4px 0 2px; font-size: 14px; }
 .template-actions { display: flex; gap: 4px; }
-.btn-icon { background: none; border: none; cursor: pointer; padding: 4px; color: var(--text-muted); }
-.btn-icon:hover { color: var(--text-primary); }
-.btn-icon.danger:hover { color: #ef4444; }
-.manufacturer-badge { font-size: 10px; font-weight: 600; text-transform: uppercase; background: var(--primary-light); color: var(--primary-color); padding: 2px 6px; border-radius: 3px; }
+.manufacturer-badge { font-size: 12px; font-weight: 500; text-transform: capitalize; background: var(--primary-light); color: var(--primary-color); padding: 2px 6px; border-radius: 3px; }
 .template-meta { display: flex; gap: 16px; padding: 10px 14px; font-size: 11px; color: var(--text-muted); }
 .template-meta span { display: flex; align-items: center; gap: 4px; }
 
@@ -373,20 +339,14 @@ const saveSyslogSettings = async () => {
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Modal */
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 24px; }
-.modal-card { background: white; border-radius: 12px; width: 100%; max-width: 500px; max-height: 90vh; overflow: hidden; display: flex; flex-direction: column; }
+.modal-card { width: 100%; max-width: 500px; display: flex; flex-direction: column; }
 .modal-card.large { max-width: 900px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { margin: 0; font-size: 16px; }
-.close-btn { width: 28px; height: 28px; border: none; background: #f1f5f9; border-radius: 6px; font-size: 18px; cursor: pointer; }
-.modal-body { padding: 20px; overflow-y: auto; flex: 1; }
-.modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
 
 /* Editor Layout */
 .editor-layout { display: grid; grid-template-columns: 240px 1fr; gap: 20px; min-height: 400px; }
 .editor-sidebar { display: flex; flex-direction: column; gap: 16px; }
 .divider { height: 1px; background: var(--border-color); margin: 8px 0; }
-.variables-hint h5 { font-size: 11px; text-transform: uppercase; color: var(--text-muted); margin: 0 0 8px; }
+.variables-hint h5 { font-size: 12px; color: var(--text-muted); margin: 0 0 8px; }
 .var-list { display: flex; flex-direction: column; gap: 4px; }
 .var-list code { font-size: 11px; background: #f1f5f9; padding: 4px 8px; border-radius: 4px; }
 .editor-main { display: flex; flex-direction: column; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; }

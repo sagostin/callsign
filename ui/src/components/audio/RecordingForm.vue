@@ -32,7 +32,7 @@
 <script setup>
 // A recording: uploaded, spoken into the microphone or made from text. In a
 // dialog (use) it's finished before it's saved, as it is played right away.
-import { computed, inject, onMounted, ref } from 'vue'
+import { inject, ref } from 'vue'
 import FormField from '@/components/forms/FormField.vue'
 import AudioRecorder from '@/components/common/AudioRecorder.vue'
 import AudioDrop from './AudioDrop.vue'
@@ -150,7 +150,7 @@ defineExpose({ cancel })
 .ways label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .rec-form :deep(.ff--full), .wide { grid-column: 1 / -1; }
 .wide { margin: 0; }
-.input-field { width: 100%; padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font: inherit; font-size: var(--text-sm); background: white; box-sizing: border-box; }
+.input-field { width: 100%; }
 .problem { font-size: var(--text-sm); color: var(--status-bad); overflow-wrap: anywhere; }
 .buttons { display: flex; gap: 10px; }
 </style>

@@ -4,7 +4,6 @@
     <div class="view-header">
       <div class="view-header-content">
         <h1 class="view-header-title">Extensions</h1>
-        <p class="view-header-subtitle">Manage subscriber extensions, devices, and call handling</p>
       </div>
       <div class="view-header-actions">
         <button class="btn btn-primary" @click="$router.push('/admin/extensions/new')">
@@ -65,12 +64,8 @@
       </template>
 
       <template #profile="{ row }">
-        <span 
-          class="profile-badge" 
-          :style="{ background: getProfileColor(row.profileId) }"
-        >
-          {{ getProfileName(row.profileId) }}
-        </span>
+        <span v-if="row.profileId" class="profile"><span class="profile-dot" :style="{ background: getProfileColor(row.profileId) }" aria-hidden="true"></span>{{ getProfileName(row.profileId) }}</span>
+        <span v-else class="text-muted">None</span>
       </template>
       
       <template #status="{ row }">
@@ -90,13 +85,13 @@
       <template #actions="{ row }">
         <div class="action-buttons">
           <button 
-            class="btn btn-sm btn-ghost" 
+            class="btn-link"
             @click="$router.push(`/admin/extensions/${row.id}`)"
           >
             Edit
           </button>
           <button 
-            class="btn btn-sm btn-secondary" 
+            class="btn-link"
             @click="quickChangeProfile(row)"
           >
             Profile
@@ -304,52 +299,12 @@ onUnmounted(() => clearInterval(statusTimer))
 
 <style scoped>
 /* Filter Bar */
-.filter-bar {
-  display: flex;
-  gap: var(--spacing-3);
-  margin-bottom: var(--spacing-6);
-  flex-wrap: wrap;
-  align-items: center;
-}
-
-.search-box {
-  position: relative;
-  flex: 1;
-  min-width: 240px;
-  max-width: 360px;
-}
-
-.search-box-icon {
-  position: absolute;
-  left: var(--spacing-3);
-  top: 50%;
-  transform: translateY(-50%);
-  width: 16px;
-  height: 16px;
-  color: var(--text-muted);
-}
 
 .search-box-input {
   width: 100%;
-  padding: var(--spacing-2) var(--spacing-3) var(--spacing-2) var(--spacing-8);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  background: var(--bg-card);
-}
-
-.search-box-input:focus {
-  border-color: var(--border-focus);
-  box-shadow: 0 0 0 3px var(--primary-light);
-  outline: none;
 }
 
 .filter-select {
-  padding: var(--spacing-2) var(--spacing-3);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  background: var(--bg-card);
   min-width: 140px;
 }
 
@@ -366,14 +321,8 @@ onUnmounted(() => clearInterval(statusTimer))
 .ext-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; vertical-align: middle; }
 .ext-tag { font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: var(--radius-full); border: 1px solid var(--border-color); color: var(--text-muted); }
 
-.profile-badge {
-  display: inline-block;
-  padding: var(--spacing-0-5) var(--spacing-2);
-  border-radius: var(--radius-full);
-  font-size: var(--text-xs);
-  font-weight: var(--font-semibold);
-  color: white;
-}
+.profile { display: inline-flex; align-items: center; gap: 6px; }
+.profile-dot { width: 8px; height: 8px; border-radius: 50%; }
 
 .device-text {
   font-family: var(--font-mono);
@@ -384,7 +333,7 @@ onUnmounted(() => clearInterval(statusTimer))
 /* Action Buttons */
 .action-buttons {
   display: flex;
-  gap: var(--spacing-1);
+  gap: 12px;
   justify-content: flex-end;
 }
 
@@ -395,14 +344,6 @@ onUnmounted(() => clearInterval(statusTimer))
 
 /* Mobile Responsive */
 @media (max-width: 768px) {
-  .filter-bar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  
-  .search-box {
-    max-width: none;
-  }
   
   .filter-select {
     width: 100%;

@@ -28,7 +28,7 @@
 
     <p v-if="error" class="te-error" role="alert">{{ error }}</p>
 
-    <table v-if="exports.length" class="te-table">
+    <table v-stack v-if="exports.length" class="te-table">
       <thead>
         <tr><th>Started</th><th>Status</th><th>Contains</th><th></th></tr>
       </thead>
@@ -162,8 +162,7 @@ onUnmounted(() => clearTimeout(timer))
 .te-error { color: var(--color-danger, #b42318); font-size: 13px; margin-top: 12px; }
 .te-row-error { margin-top: 4px; max-width: 36ch; }
 .te-table { width: 100%; border-collapse: collapse; margin-top: 24px; font-size: 14px; }
-.te-table th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); padding: 8px; border-bottom: 1px solid var(--border-color); }
-.te-table td { padding: 10px 8px; border-bottom: 1px solid var(--border-color); vertical-align: top; }
+.te-table td { vertical-align: top; }
 .te-right { text-align: right; }
 .te-actions { white-space: nowrap; }
 .te-actions .btn + .btn { margin-left: 6px; }

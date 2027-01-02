@@ -1,7 +1,7 @@
 <template>
   <div class="dest-picker" :class="{ sm: size === 'sm' }">
     <select
-      class="dp-control dp-type"
+      class="input-field dp-control dp-type"
       :value="type || ''"
       :disabled="disabled"
       :aria-label="typeAriaLabel"
@@ -13,7 +13,7 @@
 
     <select
       v-if="kind === 'entity' || kind === 'mailbox' || kind === 'fax_box'"
-      class="dp-control dp-target"
+      class="input-field dp-control dp-target"
       :value="selectedValue"
       :disabled="disabled"
       :aria-label="targetAriaLabel"
@@ -28,7 +28,7 @@
 
     <input
       v-else-if="kind === 'number'"
-      class="dp-control dp-target"
+      class="input-field dp-control dp-target"
       type="tel"
       inputmode="tel"
       :value="target"
@@ -40,7 +40,7 @@
 
     <input
       v-else-if="kind === 'text'"
-      class="dp-control dp-target"
+      class="input-field dp-control dp-target"
       type="text"
       :value="target"
       :disabled="disabled"
@@ -173,22 +173,12 @@ function onNumber(e) {
 }
 
 .dp-control {
-  padding: 8px 10px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  font-size: 14px;
-  background: white;
-  color: var(--text-primary);
-  outline: none;
   min-width: 0;
 }
-.dp-control:focus { border-color: var(--primary-color); }
-.dp-control:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .dp-type { flex: 0 0 auto; width: 11rem; max-width: 45%; }
 .dp-target { flex: 1 1 auto; width: 100%; }
 
 .dest-picker.sm { gap: 6px; }
-.dest-picker.sm .dp-control { padding: 6px 8px; font-size: 13px; }
 .dest-picker.sm .dp-type { width: 9.5rem; }
 </style>

@@ -3,7 +3,7 @@
     <header class="form-page-head">
       <div class="form-page-heading">
         <button v-if="backTo" type="button" class="form-page-back" @click="router.push(backTo)">
-          ← {{ backLabel }}
+          <ChevronLeft aria-hidden="true" />{{ backLabel }}
         </button>
         <h2 class="form-page-title">{{ title }}</h2>
         <p v-if="subtitle" class="form-page-subtitle">{{ subtitle }}</p>
@@ -53,6 +53,7 @@
 //     <FormSection title="Details">…</FormSection>
 //   </FormPage>
 import { useRouter } from 'vue-router'
+import { ChevronLeft } from 'lucide-vue-next'
 
 const props = defineProps({
   title: { type: String, required: true },

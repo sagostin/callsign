@@ -250,27 +250,16 @@ const save = async () => {
 </script>
 
 <style scoped>
-.btn-primary, .btn-secondary { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
-.btn-primary { background: var(--primary-color); color: #fff; border: none; }
-.btn-secondary { background: #fff; color: var(--text-main); border: 1px solid var(--border-color); }
-.btn-primary:disabled, .btn-secondary:disabled { opacity: .5; cursor: not-allowed; }
 .form-error { color: #b91c1c; font-size: 13px; }
-.input-field { width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 14px; background: #fff; }
-.input-field.code { font-family: ui-monospace, monospace; }
-.input-field:focus { outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 3px rgba(79, 70, 229, .12); }
-.btn-close { background: none; border: none; font-size: 14px; cursor: pointer; color: var(--text-muted); }
+.input-field { width: 100%; }
 .dest { display: flex; flex-direction: column; gap: 6px; }
 .dest-label { font-size: 13px; font-weight: 500; }
 .mode { display: flex; gap: 16px; font-size: 13px; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .row3 { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; }
 .checkbox-row { display: flex; gap: 8px; align-items: center; font-size: 13px; }
-.modal-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); display: flex; align-items: center; justify-content: center; z-index: 2000; padding: 16px; }
-.modal-card { background: #fff; border-radius: 8px; width: 620px; max-width: 100%; max-height: 90vh; overflow-y: auto; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 18px 22px 12px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { margin: 0; }
-.modal-body { padding: 16px 22px; display: flex; flex-direction: column; gap: 12px; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--border-color); }
+.modal-card { width: 620px; max-width: 100%; }
+.modal-body { display: flex; flex-direction: column; gap: 12px; }
 .form-note { margin: 0; padding: 10px 12px; border-radius: 6px; font-size: 13px; line-height: 1.5; background: #eff6ff; color: #1e3a8a; }
 @media (max-width: 640px) { .row2, .row3 { grid-template-columns: 1fr; } }
 </style>

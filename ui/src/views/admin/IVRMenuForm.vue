@@ -3,22 +3,22 @@
     <!-- Header -->
     <div class="editor-header">
       <div class="header-left">
-        <button class="back-link" @click="goBack">← IVR Menus</button>
+        <button class="form-page-back" @click="goBack"><ChevronLeft aria-hidden="true" />IVR Menus</button>
         <div class="menu-info">
           <input v-model="form.name" class="menu-name-input" placeholder="Menu name" aria-label="Menu name">
           <div class="menu-meta">
             <label class="meta-label" for="ivr-ext">Extension</label>
-            <input id="ivr-ext" v-model.trim="form.extension" class="ext-input" placeholder="8000" inputmode="numeric">
+            <input id="ivr-ext" v-model.trim="form.extension" class="input-field ext-input" placeholder="8000" inputmode="numeric">
             <label class="enabled-toggle">
               <input v-model="form.enabled" type="checkbox">
               <span>Enabled</span>
             </label>
-            <span v-if="dirty" class="dirty-dot" title="Unsaved changes">● Unsaved</span>
+            <span v-if="dirty" class="dirty-dot" title="Unsaved changes">Unsaved</span>
           </div>
         </div>
       </div>
       <div class="header-actions">
-        <button v-if="!isNew" class="btn-secondary danger" @click="openDelete">
+        <button v-if="!isNew" class="btn-danger-outline" @click="openDelete">
           <TrashIcon class="btn-icon-left" /> Delete
         </button>
         <button v-if="!isNew" class="btn-secondary" @click="showTest = true">
@@ -27,6 +27,8 @@
         <button class="btn-primary" :disabled="saving" @click="saveMenu">{{ saving ? 'Saving…' : 'Save' }}</button>
       </div>
     </div>
+
+    <p class="small-screen">Steps are added by dragging, which needs a bigger screen. Here you can look around, and change a step you tap twice or the settings below.</p>
 
     <div class="visual-layout">
       <NodePalette />
@@ -55,14 +57,14 @@
 
         <div class="prop-section">
           <label for="ivr-ringback">Ringback while transferring</label>
-          <select id="ivr-ringback" v-model="form.ringback" class="prop-select">
+          <select id="ivr-ringback" v-model="form.ringback" class="input-field prop-select">
             <option v-for="r in RINGBACKS" :key="r.value" :value="r.value">{{ r.label }}</option>
           </select>
         </div>
 
         <div class="prop-section">
           <label for="ivr-cid">Caller ID name prefix</label>
-          <input id="ivr-cid" v-model="form.cidPrefix" class="prop-input" maxlength="32" placeholder="e.g. Sales:">
+          <input id="ivr-cid" v-model="form.cidPrefix" class="input-field prop-input" maxlength="32" placeholder="e.g. Sales:">
           <span class="help-text">Added in front of the caller's name when the menu transfers the call, so whoever answers knows where it came from.</span>
         </div>
 
@@ -117,7 +119,7 @@
 import { askFirst, askLeave } from '@/composables/useAsk'
 import { computed, inject, onMounted, provide, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
-import { Play as PlayIcon, Trash2 as TrashIcon } from 'lucide-vue-next'
+import { Play as PlayIcon, Trash2 as TrashIcon, ChevronLeft } from 'lucide-vue-next'
 import {
   ivrAPI, timeConditionsAPI, messagingNumbersAPI, audioAPI,
 } from '../../services/api.js'
@@ -396,7 +398,6 @@ onMounted(() => {
 }
 
 .header-left { display: flex; align-items: center; gap: 16px; min-width: 0; }
-.back-link { background: none; border: none; color: var(--primary-color); font-size: 13px; cursor: pointer; font-weight: 500; white-space: nowrap; }
 
 .menu-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .menu-name-input { font-size: 16px; font-weight: 600; border: 1px solid transparent; padding: 4px 8px; border-radius: 4px; background: transparent; width: 260px; max-width: 100%; }
@@ -405,13 +406,10 @@ onMounted(() => {
 
 .menu-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; padding-left: 8px; }
 .meta-label { color: var(--text-muted); }
-.ext-input { width: 72px; border: 1px solid var(--border-color); padding: 3px 6px; border-radius: 4px; font-family: monospace; background: #f8fafc; }
-.ext-input:focus { border-color: var(--primary-color); outline: none; background: white; }
+.ext-input { width: 72px; font-family: monospace; }
 .enabled-toggle { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-muted); cursor: pointer; }
 .enabled-toggle input { margin: 0; }
 .dirty-dot { color: #b45309; font-size: 11px; font-weight: 600; }
-
-.header-actions { display: flex; gap: 8px; }
 
 .visual-layout { display: flex; flex: 1; overflow: hidden; min-height: 0; }
 
@@ -435,35 +433,33 @@ onMounted(() => {
 
 .properties-panel { width: 260px; flex: 0 0 auto; background: white; border-left: 1px solid var(--border-color); padding: 14px; overflow-y: auto; }
 .properties-panel h4 { font-size: 12px; font-weight: 700; margin: 0 0 8px; color: var(--text-primary); }
-.panel-note { font-size: 11px; color: var(--text-muted); margin: 0 0 12px; line-height: 1.4; }
+.panel-note { font-size: 12px; color: var(--text-muted); margin: 0 0 12px; line-height: 1.4; }
 .prop-section { margin-bottom: 12px; }
-.prop-section label { display: block; font-size: 10px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); margin-bottom: 4px; }
+.prop-section label { display: block; font-size: 13px; font-weight: 500; color: var(--text-primary); margin-bottom: 4px; }
 .prop-input, .prop-select {
-  width: 100%; padding: 6px 8px; border: 1px solid var(--border-color); border-radius: 4px; font-size: 12px; box-sizing: border-box;
+  width: 100%;
 }
-.prop-input:focus, .prop-select:focus { border-color: var(--primary-color); outline: none; }
 .prop-divider { border-top: 1px solid var(--border-color); margin: 14px 0; }
-.help-text { font-size: 10px; color: var(--text-muted); margin-top: 4px; display: block; line-height: 1.4; }
+.help-text { margin-top: 4px; }
 
 .problems { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.problems li { font-size: 11px; line-height: 1.4; padding: 6px 8px; border-radius: 4px; }
+.problems li { font-size: 13px; line-height: 1.4; padding: 6px 8px; border-radius: 4px; }
 .problems li.error { background: #fef2f2; color: #b91c1c; }
 .problems li.warn { background: #fffbeb; color: #92400e; }
-.all-good { font-size: 11px; color: #15803d; margin: 0; }
-
-.btn-primary { background: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: 6px; font-weight: 500; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; }
-.btn-primary:disabled { opacity: 0.6; cursor: default; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); padding: 8px 14px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 6px; }
-.btn-secondary.danger { color: #dc2626; }
-.btn-secondary.danger:hover { border-color: #fca5a5; background: #fef2f2; }
-.btn-danger { background: #ef4444; color: white; border: none; padding: 8px 16px; border-radius: 6px; font-weight: 500; cursor: pointer; }
-.btn-danger:disabled { opacity: 0.6; cursor: default; }
-.btn-icon-left { width: 14px; height: 14px; }
-
-.modal-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); z-index: 100; display: flex; align-items: center; justify-content: center; }
-.modal-card { background: white; border-radius: 12px; width: 90%; max-width: 440px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.all-good { font-size: 13px; color: #15803d; margin: 0; }
+.small-screen { display: none; }
+@media (max-width: 768px) {
+  .ivr-editor { height: auto; }
+  .small-screen { display: block; margin: 12px 16px 0; color: var(--text-secondary); font-size: 13px; }
+  .editor-header { padding: 12px 16px; }
+  .header-left { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .visual-layout { flex-direction: column; overflow: visible; }
+  .canvas-area { flex: none; height: 62vh; margin-top: 12px; }
+  .toolbar-hint { display: none; }
+  .properties-panel { width: auto; border-left: none; border-top: 1px solid var(--border-color); padding: 16px; }
+}
+.modal-card { width: 90%; max-width: 440px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
 .modal-card h3 { margin: 0; font-size: 16px; }
 .modal-card p { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
 .modal-card p.usage { color: #92400e; background: #fffbeb; padding: 8px 10px; border-radius: 6px; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
 </style>

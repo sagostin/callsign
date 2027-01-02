@@ -5,7 +5,7 @@
 
   <RecordingForm v-if="form" start="text" :key="form.id || 'new'" :api="api" :recording="form.id ? form : null" @saved="saved" @close="close" />
 
-  <div class="panel">
+  <div class="listing">
     <div class="bar">
       <input v-model="search" type="search" class="input-field search" placeholder="Search recordings…" aria-label="Search recordings">
       <button v-if="!form" type="button" class="btn-primary" @click="form = {}">Add recording</button>

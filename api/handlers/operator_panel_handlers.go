@@ -384,6 +384,9 @@ func operatorPanel(extensions []models.Extension, users map[string][]uint, regs 
 			if len(call.Parties) > 1 {
 				call.Destination = call.Parties[1].Number
 			}
+		} else if len(call.Parties) > 0 && call.Parties[0].UUID == group[0].UUID && call.Parties[0].Extension != "" {
+			// An app's leg carries the name it signs in with, not its person's.
+			call.CallerName, call.CallerNumber = call.Parties[0].Name, call.Parties[0].Number
 		}
 		calls = append(calls, call)
 		for _, l := range group {

@@ -88,7 +88,7 @@
 
     <div v-if="open === v.id" class="fw-phones">
       <p v-if="!phones" class="text-muted text-sm">Loading…</p>
-      <table v-else class="fw-table">
+      <table v-stack v-else class="fw-table">
         <thead><tr><th>Phone</th><th>Tenant</th><th>Last reported</th><th>This version</th><th><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>
           <tr v-for="p in phones" :key="p.id">
@@ -299,8 +299,7 @@ onUnmounted(() => { uploadRun++ })
 .fw-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 .fw-phones { margin-top: 14px; border-top: 1px solid var(--border-color); padding-top: 8px; }
 .fw-table { width: 100%; border-collapse: collapse; }
-.fw-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--text-muted); padding: 6px 12px 6px 0; }
-.fw-table td { padding: 8px 12px 8px 0; border-top: 1px solid var(--border-color); vertical-align: top; overflow-wrap: anywhere; }
+.fw-table td { vertical-align: top; overflow-wrap: anywhere; }
 .fw-row-action { text-align: right; }
 .fw-foot { max-width: 80ch; }
 .fw-icon { width: 16px; height: 16px; }
@@ -308,7 +307,7 @@ onUnmounted(() => { uploadRun++ })
 @media (max-width: 720px) {
   .fw-table thead { display: none; }
   .fw-table tr { display: block; padding: 10px 0; border-top: 1px solid var(--border-color); }
-  .fw-table td { display: block; border: 0; padding: 2px 0; }
+  .fw-table td { display: block; }
   .fw-table td[data-label]::before { content: attr(data-label) ': '; color: var(--text-muted); font-size: 12px; }
   .fw-row-action { text-align: left; }
 }

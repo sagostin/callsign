@@ -136,6 +136,7 @@ func shouldSkipAudit(path string) bool {
 		"/api/bell/seen", // looking at the alerts changes nothing
 		"/api/system/bell/seen",
 		"/api/devices/preview",       // nor does seeing a settings file
+		"/api/routing/plan",          // nor looking at the dial plan
 		"/api/user/greetings/listen", // nor hearing a voice
 		"/api/audio-library/voices/listen",
 		"/api/audio-library/phrases/listen",

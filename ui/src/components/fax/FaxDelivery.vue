@@ -369,7 +369,8 @@ async function copySecret() {
 <style scoped>
 .fd { display: flex; flex-direction: column; gap: 16px; }
 .fd-card { background: white; border: 1px solid var(--border-color); border-radius: 8px; padding: 16px 20px; min-width: 0; }
-.fd-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 12px; }
+.fd-head > div { flex: 1 1 260px; }
+.fd-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 12px; }
 .fd-head h3 { margin: 0; font-size: 15px; }
 .fd-sub { margin: 4px 0 0; font-size: 12px; color: var(--text-muted); max-width: 72ch; }
 .fd-choice { display: flex; flex-wrap: wrap; gap: 16px; }

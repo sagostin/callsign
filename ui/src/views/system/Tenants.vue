@@ -4,7 +4,6 @@
     <div class="view-header">
       <div class="view-header-content">
         <h1 class="view-header-title">Tenants</h1>
-        <p class="view-header-subtitle">Manage multi-tenant environments, limits, and resource allocation</p>
       </div>
       <div class="view-header-actions">
         <button class="btn btn-secondary" @click="$router.push('/system/tenants/import')">
@@ -67,14 +66,8 @@
       </template>
       
       <template #actions="{ row }">
-        <div class="action-buttons">
-          <button class="btn-icon" @click="$router.push(`/system/tenants/${row.id}`)" title="Manage tenant">
-            <SettingsIcon class="icon-sm" />
-          </button>
-          <button class="btn-icon" @click="impersonate(row)" title="Manage this tenant" :aria-label="`Manage ${row.name}`">
-            <EyeIcon class="icon-sm" />
-          </button>
-        </div>
+        <button class="btn-link" :aria-label="`Settings of ${row.name}`" @click="$router.push(`/system/tenants/${row.id}`)">Settings</button>
+        <button class="btn-link" :aria-label="`Open ${row.name} as its admin`" @click="impersonate(row)">Open</button>
       </template>
     </DataTable>
   </div>
@@ -88,9 +81,7 @@ import { systemAPI } from '../../services/api'
 import { 
   Plus as PlusIcon, 
   Upload as UploadIcon,
-  Search as SearchIcon,
-  Settings as SettingsIcon,
-  Eye as EyeIcon
+  Search as SearchIcon
 } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
 import { useServers } from '@/composables/useServers'
@@ -163,62 +154,13 @@ onMounted(loadTenants)
 
 <style scoped>
 /* Filter Bar Customization */
-.filter-bar {
-  display: flex;
-  gap: var(--spacing-3);
-  margin-bottom: var(--spacing-6);
-  flex-wrap: wrap;
-}
-
-.search-box {
-  position: relative;
-  flex: 1;
-  min-width: 240px;
-  max-width: 360px;
-}
-
-.search-box-icon {
-  position: absolute;
-  left: var(--spacing-3);
-  top: 50%;
-  transform: translateY(-50%);
-  width: 16px;
-  height: 16px;
-  color: var(--text-muted);
-  pointer-events: none;
-}
 
 .search-box-input {
   width: 100%;
-  padding: var(--spacing-2) var(--spacing-3) var(--spacing-2) var(--spacing-8);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  background: var(--bg-card);
-  transition: all var(--transition-fast);
-}
-
-.search-box-input:focus {
-  border-color: var(--border-focus);
-  box-shadow: 0 0 0 3px var(--primary-light);
-  outline: none;
 }
 
 .filter-select {
-  padding: var(--spacing-2) var(--spacing-3);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  background: var(--bg-card);
   min-width: 140px;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.filter-select:focus {
-  border-color: var(--border-focus);
-  box-shadow: 0 0 0 3px var(--primary-light);
-  outline: none;
 }
 
 /* Usage Cell */
@@ -245,12 +187,6 @@ onMounted(loadTenants)
   font-family: var(--font-mono);
 }
 
-/* Action Buttons */
-.action-buttons {
-  display: flex;
-  gap: var(--spacing-1);
-  justify-content: flex-end;
-}
 
 .icon-sm {
   width: 16px;
@@ -259,13 +195,6 @@ onMounted(loadTenants)
 
 /* Mobile Responsive */
 @media (max-width: 768px) {
-  .filter-bar {
-    flex-direction: column;
-  }
-  
-  .search-box {
-    max-width: none;
-  }
   
   .filter-select {
     width: 100%;
@@ -276,15 +205,4 @@ onMounted(loadTenants)
   }
 }
 
-@media (max-width: 480px) {
-  .action-buttons {
-    flex-direction: column;
-    gap: var(--spacing-1);
-  }
-  
-  .action-buttons .btn-icon {
-    width: 32px;
-    height: 32px;
-  }
-}
 </style>

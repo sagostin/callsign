@@ -7,7 +7,7 @@
     <button v-if="mayAdd || ownTrunks.length" class="btn-primary" @click="$router.push('/admin/numbers/new')">Add number</button>
   </div>
 
-  <div class="panel">
+  <div class="listing">
     <div v-if="numbers.length" class="filter-bar">
       <input v-model="search" type="search" class="search-input" placeholder="Search numbers…" aria-label="Search numbers">
     </div>
@@ -101,14 +101,11 @@ const goesTo = (n) => (n.destination_type === 'custom'
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: var(--spacing-lg); }
 .panel { background: white; border: 1px solid var(--border-color); padding: 20px; border-radius: var(--radius-md); }
-.filter-bar { display: flex; margin-bottom: 16px; }
-.search-input { width: 100%; max-width: 320px; padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: var(--text-sm); }
+.search-input { width: 100%; max-width: 320px; }
 .stack { display: flex; flex-direction: column; }
 .number { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .note { font-size: var(--text-xs); color: var(--text-muted); }
 .load-error { color: var(--status-bad); font-size: var(--text-sm); }
-.btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 500; font-size: var(--text-sm); cursor: pointer; white-space: nowrap; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: var(--text-xs); margin-right: 8px; cursor: pointer; font-weight: 500; }
+.btn-link { margin-right: 8px; }
 </style>

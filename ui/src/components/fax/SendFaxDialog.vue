@@ -15,14 +15,14 @@
 
             <label class="sf-field">
               <span>From</span>
-              <select v-model="boxId" :disabled="!boxes.length">
+              <select class="input-field" v-model="boxId" :disabled="!boxes.length">
                 <option v-for="b in boxes" :key="b.id" :value="b.id">{{ b.name }} · {{ b.did }}</option>
               </select>
             </label>
 
             <label class="sf-field">
               <span>To</span>
-              <textarea v-model="to" rows="2" placeholder="Fax number. Separate several with commas."></textarea>
+              <textarea class="input-field" v-model="to" rows="2" placeholder="Fax number. Separate several with commas."></textarea>
               <small v-if="recipientCount > 1">{{ recipientCount }} numbers: each gets its own fax</small>
             </label>
 
@@ -59,17 +59,17 @@
                 <input type="checkbox" v-model="useCover" /> Add a cover page
               </label>
               <div class="sf-cover" v-if="useCover">
-                <label class="sf-field half"><span>To (name)</span><input v-model="cover.to" maxlength="500" /></label>
-                <label class="sf-field half"><span>From (name)</span><input v-model="cover.from" maxlength="500" :placeholder="selectedBox?.caller_id_name || ''" /></label>
-                <label class="sf-field"><span>Subject</span><input v-model="cover.subject" maxlength="500" /></label>
-                <label class="sf-field"><span>Comments</span><textarea v-model="cover.comments" rows="3" maxlength="500"></textarea></label>
+                <label class="sf-field half"><span>To (name)</span><input class="input-field" v-model="cover.to" maxlength="500" /></label>
+                <label class="sf-field half"><span>From (name)</span><input class="input-field" v-model="cover.from" maxlength="500" :placeholder="selectedBox?.caller_id_name || ''" /></label>
+                <label class="sf-field"><span>Subject</span><input class="input-field" v-model="cover.subject" maxlength="500" /></label>
+                <label class="sf-field"><span>Comments</span><textarea class="input-field" v-model="cover.comments" rows="3" maxlength="500"></textarea></label>
               </div>
 
               <details class="sf-more">
                 <summary>Page options</summary>
                 <label class="sf-field half">
                   <span>Paper</span>
-                  <select v-model="pageSize">
+                  <select class="input-field" v-model="pageSize">
                     <option value="">Automatic</option>
                     <option value="letter">US Letter</option>
                     <option value="a4">A4</option>
@@ -77,7 +77,7 @@
                 </label>
                 <label class="sf-field half" v-if="hasImage">
                   <span>Pictures</span>
-                  <select v-model="fit">
+                  <select class="input-field" v-model="fit">
                     <option value="constrain">Fit the page</option>
                     <option value="fill">Fill the page (crop)</option>
                     <option value="stretch">Stretch to the page</option>
@@ -288,7 +288,6 @@ function close() { emit('close') }
 .sf-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .sf-field > span { font-weight: 600; }
 .sf-field small { color: var(--text-muted); font-size: 12px; }
-.sf-field input, .sf-field select, .sf-field textarea { border: 1px solid var(--border-color); border-radius: var(--radius-sm, 6px); padding: 8px 10px; font: inherit; background: white; }
 .sf-cover, .sf-more { display: flex; flex-wrap: wrap; gap: 10px; }
 .sf-cover .sf-field, .sf-more .sf-field { flex: 1 1 100%; }
 .sf-cover .sf-field.half, .sf-more .sf-field.half { flex: 1 1 calc(50% - 5px); }
@@ -306,7 +305,7 @@ function close() { emit('close') }
 .sf-error { margin: 0; padding: 10px 12px; border-radius: 6px; background: #fee2e2; color: #991b1b; font-size: 13px; }
 .sf-note { margin: 0; font-size: 13px; color: var(--text-muted); }
 .sf-preview { border-left: 1px solid var(--border-color); background: var(--bg-secondary, #f3f4f6); display: flex; flex-direction: column; min-height: 0; }
-.sf-preview-head { display: flex; justify-content: space-between; padding: 10px 14px; font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.sf-preview-head { display: flex; justify-content: space-between; padding: 10px 14px; font-size: 12px; font-weight: 500; color: var(--text-muted); }
 .sf-preview-page { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 14px; overflow: auto; }
 .sf-preview-page img { max-width: 100%; max-height: 100%; background: white; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); image-rendering: auto; }
 .sf-muted { color: var(--text-muted); font-size: 13px; text-align: center; padding: 24px; }

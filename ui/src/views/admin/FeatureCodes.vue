@@ -3,7 +3,7 @@
     <div class="view-header">
       <div class="header-content">
         <h2>Feature Codes</h2>
-        <p class="text-muted text-sm">Configure feature codes for call forwarding, voicemail, parking, and more.</p>
+        <p>Codes people dial, such as *97 for their voicemail.</p>
       </div>
       <div class="header-actions">
         <button class="btn-secondary" @click="showModulesPanel = !showModulesPanel">
@@ -21,7 +21,7 @@
     <!-- Module Management Panel -->
     <div v-if="showModulesPanel" class="modules-panel">
       <h3 class="panel-title">Feature Code Modules</h3>
-      <p class="text-muted text-sm" style="margin-bottom: 16px;">Enable or disable groups of feature codes. Enabling a module provisions its default codes; disabling removes them.</p>
+      <p class="text-muted text-sm">Turning a module on adds its usual codes; turning it off removes them.</p>
       <div class="modules-grid">
         <div v-for="mod in modules" :key="mod.module" class="module-card" :class="{ active: mod.enabled }">
           <div class="module-header">
@@ -39,24 +39,9 @@
       </div>
     </div>
 
-    <!-- Stats Row -->
-    <div class="stats-row">
-      <div class="stat-card">
-        <div class="stat-value">{{ featureCodes.length }}</div>
-        <div class="stat-label">Total Codes</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-value">{{ customCodes.length }}</div>
-        <div class="stat-label">Custom</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-value">{{ enabledCodes.length }}</div>
-        <div class="stat-label">Enabled</div>
-      </div>
-    </div>
 
     <!-- Filter & Search -->
-    <div class="toolbar">
+    <div class="filter-bar">
       <div class="search-box">
         <SearchIcon class="search-icon" />
         <input v-model="searchQuery" placeholder="Search codes..." aria-label="Search codes" class="search-input" />
@@ -70,8 +55,8 @@
     </div>
 
     <!-- Feature Codes Table -->
-    <div class="table-container">
-      <table class="data-table">
+    <div class="table-wrap">
+      <table v-stack class="data-table">
         <thead>
           <tr>
             <th>Code</th>
@@ -86,36 +71,26 @@
             <td>
               <code class="code-badge">{{ code.code }}</code>
               <span v-if="code.code_regex" class="regex-hint" :title="code.code_regex">
-                (regex)
+                pattern
               </span>
             </td>
             <td>{{ code.name }}</td>
             <td>
-              <span class="action-badge" :class="getActionClass(code.action)">
-                <component :is="getActionIcon(code.action)" class="action-icon" />
-                {{ codeLabel(code) }}
-              </span>
+              {{ codeLabel(code) }}
               <span v-if="paramSummary(code)" class="param-summary">{{ paramSummary(code) }}</span>
               <span v-if="codeModuleOff(code)" class="module-off" :title="`${codeModuleOff(code)} is turned off for this tenant, so this code doesn't run`">
                 {{ codeModuleOff(code) }} off
               </span>
             </td>
             <td>
-              <span class="status-badge" :class="code.enabled ? 'enabled' : 'disabled'">
-                {{ code.enabled ? 'Enabled' : 'Disabled' }}
+              <span class="badge" :class="code.enabled ? 'badge-good' : 'badge-neutral'">
+                {{ code.enabled ? 'On' : 'Off' }}
               </span>
             </td>
             <td class="actions-cell">
-              <button class="btn-icon" @click="$router.push(`/admin/feature-codes/${code.id}`)" title="Edit" :aria-label="`Edit ${code.name}`">
-                <EditIcon />
-              </button>
-              <button class="btn-icon" @click="toggleEnabled(code)" :title="code.enabled ? 'Disable' : 'Enable'" :aria-label="`${code.enabled ? 'Turn off' : 'Turn on'} ${code.name}`">
-                <ToggleRightIcon v-if="code.enabled" class="text-good" />
-                <ToggleLeftIcon v-else class="text-muted" />
-              </button>
-              <button class="btn-icon danger" @click="confirmDelete(code)" title="Delete" :aria-label="`Delete ${code.name}`">
-                <TrashIcon />
-              </button>
+              <button class="btn-link" :aria-label="`Edit ${code.name}`" @click="$router.push(`/admin/feature-codes/${code.id}`)">Edit</button>
+              <button class="btn-link" :aria-label="`${code.enabled ? 'Turn off' : 'Turn on'} ${code.name}`" @click="toggleEnabled(code)">{{ code.enabled ? 'Turn off' : 'Turn on' }}</button>
+              <button class="btn-link text-bad" :aria-label="`Delete ${code.name}`" @click="confirmDelete(code)">Delete</button>
             </td>
           </tr>
           <tr v-if="filteredCodes.length === 0">
@@ -155,11 +130,9 @@ import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, inject } from 'vue'
 import {
   Plus as PlusIcon, RefreshCw as RefreshCwIcon, Search as SearchIcon,
-  Edit as EditIcon, Trash as TrashIcon, ToggleLeft as ToggleLeftIcon,
+  ToggleLeft as ToggleLeftIcon,
   ToggleRight as ToggleRightIcon, PhoneOff as PhoneOffIcon,
-  Phone, Voicemail, BellOff, ArrowRightLeft, ParkingCircle, PhoneIncoming,
-  Mic, Users, Webhook, Code, Settings, Package as PackageIcon,
-  LogIn, LogOut, Video, Hash, AudioLines
+  Package as PackageIcon,
 } from 'lucide-vue-next'
 import { featureCodesAPI, tenantSettingsAPI } from '../../services/api'
 import { actionTypes, formatAction, paramVisible } from './featureCodeText'
@@ -211,8 +184,6 @@ const codeModuleOff = (code) => {
   return fn && !isModuleEnabled(fn.module) ? moduleLabel(fn.module) : ''
 }
 
-const customCodes = computed(() => featureCodes.value.filter(c => c.action === 'custom' || c.action === 'webhook'))
-const enabledCodes = computed(() => featureCodes.value.filter(c => c.enabled))
 
 const filteredCodes = computed(() => {
   let codes = featureCodes.value
@@ -288,55 +259,6 @@ const toggleModule = async (mod) => {
 
 const refreshData = () => loadData()
 
-const getActionClass = (action) => {
-  const classes = {
-    voicemail: 'action-voicemail',
-    call_forward: 'action-forward',
-    dnd: 'action-dnd',
-    park: 'action-park',
-    park_slot: 'action-park',
-    park_retrieve: 'action-park',
-    pickup: 'action-pickup',
-    intercom: 'action-intercom',
-    queue_login: 'action-queue',
-    queue_logout: 'action-queue',
-    conference: 'action-conference',
-    speed_dial: 'action-default',
-    record: 'action-record'
-  }
-  return classes[action] || 'action-default'
-}
-
-const getActionIcon = (action) => {
-  const icons = {
-    voicemail: Voicemail,
-    call_forward: ArrowRightLeft,
-    dnd: BellOff,
-    call_flow_toggle: Settings,
-    caller_id_block: Phone,
-    caller_id_show: Phone,
-    call_return: PhoneIncoming,
-    monitor: Mic,
-    park: ParkingCircle,
-    park_slot: ParkingCircle,
-    park_retrieve: ParkingCircle,
-    pickup: PhoneIncoming,
-    intercom: Mic,
-    page_group: Users,
-    transfer: Phone,
-    record: Mic,
-    speed_dial: Hash,
-    queue_login: LogIn,
-    queue_logout: LogOut,
-    conference: Video,
-    audio_test: AudioLines,
-    webhook: Webhook,
-    lua: Code,
-    custom: Settings
-  }
-  return icons[action] || Phone
-}
-
 const toggleEnabled = async (code) => {
   try {
     await featureCodesAPI.update(code.id, { ...code, enabled: !code.enabled })
@@ -375,57 +297,23 @@ onMounted(() => {
 .feature-codes-page { padding: 0; }
 .param-summary { display: block; margin-top: 4px; font-size: 12px; color: var(--text-muted); }
 .module-off { display: inline-block; margin-top: 4px; padding: 1px 6px; border-radius: 4px; font-size: 11px; background: #fef3c7; color: #92400e; }
-.view-header { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin-bottom: 20px; }
-.header-content h2 { margin: 0 0 4px; }
-.header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.btn-primary, .btn-secondary, .btn-danger { display: flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; }
-.btn-primary { background: var(--primary-color); color: white; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); }
-.btn-danger { background: #dc2626; color: white; }
-.btn-icon { width: 14px; height: 14px; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.stats-row { display: flex; gap: 16px; margin-bottom: 20px; }
-.stat-card { flex: 1; background: white; border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; text-align: center; }
-.stat-value { font-size: 28px; font-weight: 700; color: var(--text-primary); }
-.stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
-
-.toolbar { display: flex; gap: 12px; margin-bottom: 16px; }
-.search-box { position: relative; flex: 1; max-width: 300px; }
-.search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--text-muted); }
-.search-input { width: 100%; padding: 8px 10px 8px 36px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px; }
-.filter-select { padding: 8px 12px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 13px; min-width: 150px; }
-
-.table-container { background: white; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; }
-.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.data-table th { text-align: left; padding: 12px 16px; font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border-color); background: #f8fafc; }
-.data-table td { padding: 12px 16px; border-bottom: 1px solid var(--border-color); }
-.data-table tr:hover { background: #f8fafc; }
+.search-input { width: 100%; }
+.filter-select { min-width: 150px; }
 .data-table tr.disabled { opacity: 0.6; }
 
-.code-badge { background: #1e293b; color: #fff; padding: 4px 10px; border-radius: 4px; font-family: monospace; font-size: 13px; font-weight: 600; }
+.code-badge { font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--text-primary); }
 .regex-hint { font-size: 10px; color: var(--text-muted); margin-left: 6px; }
 
-.action-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 4px; font-size: 11px; font-weight: 600; }
-.action-icon { width: 12px; height: 12px; }
-.action-voicemail { background: #dbeafe; color: #1d4ed8; }
-.action-forward { background: #dcfce7; color: #16a34a; }
-.action-dnd { background: #fee2e2; color: #dc2626; }
-.action-park { background: #fef3c7; color: #d97706; }
-.action-pickup { background: #e9d5ff; color: #9333ea; }
-.action-intercom { background: #cffafe; color: #0891b2; }
-.action-queue { background: #fef9c3; color: #a16207; }
-.action-conference { background: #ede9fe; color: #7c3aed; }
-.action-record { background: #fce7f3; color: #db2777; }
-.action-default { background: #f1f5f9; color: #475569; }
 
 /* Modules Panel */
 .modules-panel { background: white; border: 1px solid var(--border-color); border-radius: 10px; padding: 20px; margin-bottom: 20px; }
 .panel-title { margin: 0 0 4px; font-size: 16px; }
 .modules-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
-.module-card { border: 1px solid var(--border-color); border-radius: 8px; padding: 12px 14px; transition: all 0.15s ease; }
-.module-card.active { border-color: var(--primary-color); background: #f0f9ff; }
+.module-card { border: 1px solid var(--border-color); border-radius: 8px; padding: 12px 14px; transition: var(--transition-colors); }
+.module-card.active { border-color: var(--primary-color); }
 .module-header { display: flex; justify-content: space-between; align-items: center; }
 .module-info { display: flex; flex-direction: column; }
 .module-label { font-size: 13px; font-weight: 600; color: var(--text-primary); }
@@ -436,17 +324,7 @@ onMounted(() => {
 .module-toggle.on { color: var(--primary-color); }
 .module-toggle:disabled { opacity: 0.5; cursor: wait; }
 
-.status-badge { padding: 4px 8px; border-radius: 4px; font-size: 10px; font-weight: 700; }
-.status-badge.enabled { background: #dcfce7; color: #16a34a; }
-.status-badge.disabled { background: #f1f5f9; color: #94a3b8; }
 
-.actions-cell { white-space: nowrap; }
-.actions-cell > * { display: inline-flex !important; vertical-align: middle; }
-.actions-cell > * + * { margin-left: 4px; }
-.actions-cell .btn-icon { width: 32px; height: 32px; background: white; border: 1px solid var(--border-color); border-radius: 6px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text-muted); transition: all 0.15s ease; }
-.actions-cell .btn-icon:hover { color: var(--primary-color); border-color: var(--primary-color); background: #f0f9ff; }
-.actions-cell .btn-icon.danger:hover { color: #dc2626; border-color: #dc2626; background: #fef2f2; }
-.actions-cell .btn-icon svg { width: 16px; height: 16px; }
 .text-good { color: #16a34a; }
 .text-muted { color: #94a3b8; }
 
@@ -454,17 +332,8 @@ onMounted(() => {
 .empty-icon { width: 48px; height: 48px; margin-bottom: 12px; opacity: 0.5; }
 
 /* Modal */
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 100; display: flex; align-items: center; justify-content: center; }
-.modal-card { background: white; border-radius: 12px; width: 90%; max-width: 480px; }
+.modal-card { width: 90%; max-width: 480px; }
 .modal-card.modal-sm { max-width: 400px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
 .modal-header.danger { background: #fef2f2; border-bottom-color: #fecaca; }
 .modal-header.danger h3 { color: #dc2626; }
-.modal-header h3 { margin: 0; font-size: 16px; }
-.modal-body { padding: 20px; max-height: 60vh; overflow-y: auto; }
-.modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
-
-@media (max-width: 768px) {
-  .stats-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 </style>

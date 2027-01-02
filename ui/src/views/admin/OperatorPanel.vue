@@ -4,7 +4,6 @@
     <div class="view-header">
       <div class="header-content">
         <h2>Operator Panel</h2>
-        <p class="text-muted text-sm">Real-time view of active extensions, calls, and queues.</p>
       </div>
       <div class="header-actions">
         <div class="last-updated" :class="{ stale: isStale }">
@@ -26,7 +25,7 @@
         <span class="badge-count">{{ parsedActiveCalls.length }}</span>
       </div>
       <div class="calls-table-wrapper">
-        <table class="calls-table">
+        <table v-stack class="calls-table">
           <thead>
             <tr>
               <th>Direction</th>
@@ -167,8 +166,8 @@
         <h3>Extensions</h3>
         <span class="badge-count">{{ filteredExtensions.length }}</span>
       </div>
-      <div class="search-bar">
-        <SearchIcon class="icon-sm search-icon" />
+      <div class="search-box">
+        <SearchIcon class="search-icon" />
         <input aria-label="Search by name, number, or status"
           v-model="searchQuery"
           type="text"
@@ -640,25 +639,12 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.form-group { margin-bottom: 16px; }
 .operator-panel {
   padding: 0;
 }
 
 /* Header */
-.view-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--spacing-lg);
-  flex-wrap: wrap;
-  gap: var(--spacing-sm);
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
-}
 
 .last-updated {
   display: flex;
@@ -775,19 +761,10 @@ onUnmounted(() => {
 }
 
 .calls-table th {
-  text-align: left;
-  padding: 10px 16px;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  border-bottom: 1px solid var(--border-color);
   white-space: nowrap;
 }
 
 .calls-table td {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border-color);
   vertical-align: middle;
 }
 
@@ -799,11 +776,11 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
   padding: 3px 8px;
   border-radius: 4px;
-  text-transform: uppercase;
+  text-transform: capitalize;
 }
 
 .direction-badge.internal {
@@ -862,12 +839,9 @@ onUnmounted(() => {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   padding: var(--spacing-md);
-  transition: all 0.2s;
+  transition: var(--transition-colors);
 }
 
-.queue-stat-card.has-waiting {
-  border-left: 3px solid var(--status-warn);
-}
 
 .queue-stat-header {
   margin-bottom: var(--spacing-md);
@@ -907,9 +881,8 @@ onUnmounted(() => {
 }
 
 .queue-stat-label {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--text-muted);
-  text-transform: uppercase;
 }
 
 /* Extensions Header */
@@ -926,35 +899,7 @@ onUnmounted(() => {
   gap: var(--spacing-sm);
 }
 
-.search-bar {
-  position: relative;
-  flex: 1;
-  min-width: 240px;
-  max-width: 400px;
-}
 
-.search-input {
-  width: 100%;
-  padding: 8px 32px 8px 36px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  font-size: 13px;
-  background: white;
-  box-sizing: border-box;
-}
-
-.search-input:focus {
-  border-color: var(--primary-color);
-  outline: none;
-}
-
-.search-icon {
-  position: absolute;
-  left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--text-muted);
-}
 
 .clear-btn {
   position: absolute;
@@ -986,7 +931,7 @@ onUnmounted(() => {
   font-weight: 500;
   color: var(--text-muted);
   cursor: pointer;
-  transition: all 0.15s;
+  transition: var(--transition-colors);
 }
 
 .filter-pill.active {
@@ -1007,12 +952,11 @@ onUnmounted(() => {
   border-radius: var(--radius-md);
   padding: var(--spacing-md);
   background: white;
-  transition: all 0.2s;
+  transition: var(--transition-colors);
   position: relative;
 }
 
 .ext-card:hover {
-  transform: translateY(-2px);
   box-shadow: var(--shadow-md);
 }
 
@@ -1032,9 +976,7 @@ onUnmounted(() => {
   background: var(--bg-hover);
 }
 
-.ext-card.has-active-call {
-  border-left: 3px solid var(--status-info);
-}
+.ext-card.has-active-call { border-color: var(--status-info); }
 
 .ext-header {
   display: flex;
@@ -1088,25 +1030,6 @@ onUnmounted(() => {
   display: flex;
   gap: 6px;
   justify-content: flex-end;
-}
-
-.btn-icon-sm {
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: white;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  cursor: pointer;
-  color: var(--text-muted);
-  transition: all 0.15s;
-}
-
-.btn-icon-sm:hover {
-  color: var(--primary-color);
-  border-color: var(--primary-color);
 }
 
 .btn-icon-sm.active {
@@ -1179,12 +1102,6 @@ onUnmounted(() => {
   padding: var(--spacing-sm) 0;
 }
 
-.btn-icon-sm.danger:hover {
-  color: var(--status-bad);
-  border-color: var(--status-bad);
-  background: var(--status-bad-subtle);
-}
-
 @keyframes border-pulse {
   from { border-color: var(--status-warn); }
   to { border-color: #f97316; }
@@ -1202,122 +1119,14 @@ onUnmounted(() => {
 }
 
 /* Modal */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.5);
-  z-index: var(--z-modal);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
 
 .modal-card {
-  background: white;
-  border-radius: var(--radius-lg);
   width: 90%;
   max-width: 420px;
-  box-shadow: var(--shadow-xl);
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.modal-header h3 {
-  margin: 0;
-  font-size: 16px;
-}
-
-.close-btn {
-  width: 28px;
-  height: 28px;
-  border: none;
-  background: var(--bg-hover);
-  border-radius: 6px;
-  font-size: 18px;
-  cursor: pointer;
-  color: var(--text-muted);
-}
-
-.modal-body {
-  padding: 20px;
-}
-
-.modal-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 16px 20px;
-  border-top: 1px solid var(--border-color);
-}
-
-.form-group {
-  margin-bottom: 16px;
-}
-
-.form-group label {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  margin-bottom: 6px;
 }
 
 .input-field {
   width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  font-size: 13px;
-  box-sizing: border-box;
-  font-family: var(--font-mono);
-}
-
-.input-field:focus {
-  border-color: var(--primary-color);
-  outline: none;
-}
-
-.input-field[readonly] {
-  background: var(--bg-hover);
-}
-
-.btn-primary, .btn-secondary {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  border: none;
-}
-
-.btn-primary {
-  background: var(--primary-color);
-  color: white;
-}
-
-.btn-primary:hover {
-  background: var(--primary-hover);
-}
-
-.btn-primary:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.btn-secondary {
-  background: white;
-  border: 1px solid var(--border-color);
-  color: var(--text-main);
 }
 
 .mono {
@@ -1326,19 +1135,13 @@ onUnmounted(() => {
 
 /* Responsive */
 @media (max-width: 768px) {
-  .view-header {
-    flex-direction: column;
-    align-items: flex-start;
-  }
 
   .extensions-header {
     flex-direction: column;
     align-items: stretch;
   }
 
-  .search-bar {
-    max-width: 100%;
-  }
+  .extensions-header .search-box { flex: none; max-width: none; }
 
   .panel-grid {
     grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
@@ -1346,11 +1149,6 @@ onUnmounted(() => {
 
   .queues-grid {
     grid-template-columns: 1fr;
-  }
-
-  .calls-table th,
-  .calls-table td {
-    padding: 8px 10px;
   }
 }
 td.actions-col .btn-icon-sm { display: inline-flex; margin-left: 4px; }
@@ -1360,7 +1158,6 @@ td.actions-col .btn-icon-sm { display: inline-flex; margin-left: 4px; }
   .calls-table .actions-col { width: 100px; white-space: normal; }
   td.actions-col .btn-icon-sm { margin: 2px 0 2px 4px; }
 }
-.btn-icon-sm:disabled { opacity: .5; cursor: default; }
 .call-note { display: inline-block; font-size: 12px; color: var(--text-muted); }
 .call-note.recording { margin-left: 8px; color: var(--status-bad); }
 .ext-note { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }

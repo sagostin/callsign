@@ -102,22 +102,18 @@ defineExpose({ add, remove, success, error, warning, info })
 
 .toast-success {
   border-color: #10b981;
-  background-image: linear-gradient(135deg, rgba(16, 185, 129, 0.1), transparent);
 }
 
 .toast-error {
   border-color: #ef4444;
-  background-image: linear-gradient(135deg, rgba(239, 68, 68, 0.1), transparent);
 }
 
 .toast-warning {
   border-color: #f59e0b;
-  background-image: linear-gradient(135deg, rgba(245, 158, 11, 0.1), transparent);
 }
 
 .toast-info {
   border-color: #3b82f6;
-  background-image: linear-gradient(135deg, rgba(59, 130, 246, 0.1), transparent);
 }
 
 .toast-icon {
@@ -171,7 +167,7 @@ defineExpose({ add, remove, success, error, warning, info })
 /* Transitions */
 .toast-enter-active,
 .toast-leave-active {
-  transition: all 0.3s ease;
+  transition: opacity 150ms, transform 150ms;
 }
 
 .toast-enter-from {

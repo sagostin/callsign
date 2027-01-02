@@ -58,31 +58,16 @@
   <!-- Stats Row -->
   <div class="stats-row">
     <div class="stat-card">
-      <div class="stat-icon">
-        <ShieldAlertIcon class="icon-lg text-bad" />
-      </div>
-      <div class="stat-info">
-        <div class="stat-value">{{ bannedCount }}</div>
-        <div class="stat-label">Currently Banned</div>
-      </div>
+      <div class="stat-value">{{ bannedCount }}</div>
+      <div class="stat-label">Currently banned</div>
     </div>
     <div class="stat-card">
-      <div class="stat-icon">
-        <ShieldCheckIcon class="icon-lg text-good" />
-      </div>
-      <div class="stat-info">
-        <div class="stat-value">{{ unbannedCount }}</div>
-        <div class="stat-label">Unbanned Today</div>
-      </div>
+      <div class="stat-value">{{ unbannedCount }}</div>
+      <div class="stat-label">Unbanned today</div>
     </div>
     <div class="stat-card">
-      <div class="stat-icon">
-        <ActivityIcon class="icon-lg text-warning" />
-      </div>
-      <div class="stat-info">
-        <div class="stat-value">{{ totalBans }}</div>
-        <div class="stat-label">Total Bans</div>
-      </div>
+      <div class="stat-value">{{ totalBans }}</div>
+      <div class="stat-label">Total bans</div>
     </div>
   </div>
 
@@ -97,13 +82,13 @@
   </div>
 
   <!-- Banned IPs Table -->
-  <div class="table-container">
+  <div>
     <DataTable :columns="columns" :data="filteredIPs" :loading="loading">
       <template #ip="{ value }">
         <span class="ip-badge font-mono">{{ value }}</span>
       </template>
       <template #source="{ value }">
-        <span class="source-badge">{{ { sentry: 'Automatic', manual: 'By hand' }[value] || value || 'fail2ban' }}</span>
+        <span>{{ { sentry: 'Automatic', manual: 'By hand' }[value] || value || 'fail2ban' }}</span>
       </template>
       <template #extension="{ value, row }">
         <span class="text-muted">{{ [value, row.domain].filter(Boolean).join('@') || '—' }}</span>
@@ -120,10 +105,10 @@
       <template #actions="{ row }">
         <button
           v-if="row.status === 'banned'"
-          class="btn-sm btn-danger"
+          class="btn-link"
           @click="unbanIP(row)"
         >
-          <UnlockIcon class="icon-xs" /> Unban
+          Unban
         </button>
         <span v-else class="text-muted text-sm">—</span>
       </template>
@@ -138,13 +123,7 @@
 <script setup>
 import { askFirst } from '@/composables/useAsk'
 import { ref, reactive, computed, onMounted, inject } from 'vue'
-import {
-  RefreshCw as RefreshCwIcon,
-  ShieldAlert as ShieldAlertIcon,
-  ShieldCheck as ShieldCheckIcon,
-  Activity as ActivityIcon,
-  Unlock as UnlockIcon
-} from 'lucide-vue-next'
+import { RefreshCw as RefreshCwIcon, ShieldCheck as ShieldCheckIcon } from 'lucide-vue-next'
 import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { systemAPI } from '../../services/api'
@@ -279,15 +258,6 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.view-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 24px;
-}
-.header-content h2 { margin: 0 0 4px 0; font-size: 24px; font-weight: 600; }
-.header-content p { margin: 0; }
-
 .sentry-status {
   border: 1px solid var(--border-color);
   border-radius: 8px;
@@ -331,64 +301,10 @@ onMounted(() => {
 @media (max-width: 768px) {
   .ban-form { grid-template-columns: 1fr; }
 }
-
-.stats-row {
-  display: flex;
-  gap: 16px;
-  margin-bottom: 24px;
-}
-.stat-card {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  background: white;
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  padding: 20px;
-}
-.stat-icon {
-  width: 48px;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 12px;
-  background: var(--bg-secondary);
-}
 .icon-lg { width: 24px; height: 24px; }
 .text-bad { color: #ef4444; }
 .text-good { color: #22c55e; }
 .text-warning { color: #f59e0b; }
-.stat-value { font-size: 28px; font-weight: 700; }
-.stat-label { font-size: 12px; color: var(--text-muted); }
-
-.tabs {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 16px;
-  border-bottom: 1px solid var(--border-color);
-  padding-bottom: 12px;
-}
-.tab {
-  padding: 8px 16px;
-  border: none;
-  background: none;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-muted);
-  cursor: pointer;
-  border-radius: 6px;
-}
-.tab:hover { background: var(--bg-secondary); }
-.tab.active { background: var(--primary-color); color: white; }
-
-.table-container {
-  background: white;
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  padding: 16px;
-}
 
 .ip-badge {
   background: #fef2f2;
@@ -403,40 +319,7 @@ onMounted(() => {
   border-radius: 4px;
   font-size: 12px;
 }
-
-.btn-secondary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: white;
-  border: 1px solid var(--border-color);
-  padding: 8px 16px;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.btn-secondary:hover { border-color: var(--primary-color); color: var(--primary-color); }
-.btn-icon { width: 14px; height: 14px; }
-
-.btn-sm {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  font-size: 12px;
-  border-radius: 4px;
-  border: none;
-  cursor: pointer;
-}
-.btn-danger { background: #fef2f2; color: #dc2626; }
-.btn-danger:hover { background: #fee2e2; }
 .icon-xs { width: 12px; height: 12px; }
 
 .empty-icon { width: 48px; height: 48px; color: #22c55e; }
-
-@media (max-width: 768px) {
-  .stats-row { flex-direction: column; }
-  .view-header { flex-direction: column; gap: 12px; }
-}
 </style>

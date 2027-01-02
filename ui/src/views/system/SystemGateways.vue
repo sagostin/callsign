@@ -5,8 +5,7 @@
       <p class="text-muted text-sm">Connections to carriers and other phone systems. Carrier routes choose which one a call goes out on.</p>
     </div>
     <div class="header-actions">
-      <span v-if="eslConnected" class="status-pill connected">ESL Connected</span>
-      <span v-else class="status-pill disconnected">ESL Offline</span>
+      <span v-if="!loading && !eslConnected" class="badge badge-bad">FreeSWITCH not connected</span>
       <button class="btn-secondary" @click="refreshStatus" :disabled="refreshing">
         <RefreshCwIcon class="btn-icon" :class="{ spinning: refreshing }" />
         Refresh
@@ -15,47 +14,46 @@
     </div>
   </div>
 
-  <div class="gw-list">
-    <div class="gw-list-header">
-      <span class="gw-col name-col">Trunk Name</span>
-      <span class="gw-col host-col">Hostname / IP</span>
-      <span class="gw-col profile-col">Profile</span>
-      <span class="gw-col type-col">Added by</span>
-      <span class="gw-col status-col">Status</span>
-      <span class="gw-col actions-col">Actions</span>
-    </div>
-    <div v-for="gw in gateways" :key="gw.id" class="gw-row">
-      <span class="gw-col name-col font-semibold">{{ gw.name }}<span v-if="gw.tenant_id" class="only">Only {{ tenantName(gw.tenant_id) }}</span></span>
-      <span class="gw-col host-col text-muted">{{ gw.hostname }}</span>
-      <span class="gw-col profile-col">
-        <span class="badge profile">{{ gw.profile_name || 'external' }}</span>
-      </span>
-      <span class="gw-col type-col">
-        <span v-if="gw.by_tenant" class="badge" title="Added by a tenant, which looks after it. What it may use is under Tenants → Call Routing">Tenant</span>
-        <span v-else class="text-muted">Provider</span>
-      </span>
-      <span class="gw-col status-col">
-        <StatusBadge :status="statusOf(gw)[0]" :type="statusOf(gw)[1]" :title="statusOf(gw)[2]" />
-        <span v-if="gw.server" class="only">On {{ gw.server }}</span>
-      </span>
-      <span class="gw-col actions-col">
-        <button v-if="!gw.by_tenant" class="btn-link" @click="$router.push(`/system/trunks/${gw.id}`)">Edit</button>
-        <button class="btn-link" @click="restartGateway(gw)">Restart</button>
-        <button class="btn-link text-bad" @click="deleteGateway(gw)">Delete</button>
-      </span>
-    </div>
-    <p v-if="!loading && !gateways.length" class="gw-empty">No trunks yet. Add one to connect a carrier, then send calls to it with a route under <router-link to="/system/routing">System Routing</router-link>.</p>
-  </div>
+  <DataTable :columns="columns" :data="gateways" :loading="loading" actions
+    empty="No trunks yet. Add one to connect a carrier, then send calls to it with a route under System Routing."
+    add="Add Trunk" @add="$router.push('/system/trunks/new')">
+    <template #name="{ row: gw }">
+      <span class="name">{{ gw.name }}</span><span v-if="gw.tenant_id" class="only">Only {{ tenantName(gw.tenant_id) }}</span>
+    </template>
+    <template #profile_name="{ value }">{{ value || 'external' }}</template>
+    <template #by_tenant="{ value }">
+      <span v-if="value" title="A tenant looks after it. What it may use is under Tenants, Call Routing">A tenant</span>
+      <template v-else>You</template>
+    </template>
+    <template #status="{ row: gw }">
+      <StatusBadge :status="statusOf(gw)[0]" :type="statusOf(gw)[1]" :title="statusOf(gw)[2]" />
+      <span v-if="gw.server" class="only">On {{ gw.server }}</span>
+    </template>
+    <template #actions="{ row: gw }">
+      <button v-if="!gw.by_tenant" class="btn-link" @click="$router.push(`/system/trunks/${gw.id}`)">Edit</button>
+      <button class="btn-link" @click="restartGateway(gw)">Restart</button>
+      <button class="btn-link text-bad" @click="deleteGateway(gw)">Delete</button>
+    </template>
+  </DataTable>
 </template>
 
 <script setup>
 import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, onUnmounted, inject } from 'vue'
 import { RefreshCw as RefreshCwIcon } from 'lucide-vue-next'
+import DataTable from '../../components/common/DataTable.vue'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { systemAPI } from '../../services/api'
 
 const toast = inject('toast')
+
+const columns = [
+  { key: 'name', label: 'Trunk' },
+  { key: 'hostname', label: 'Address' },
+  { key: 'profile_name', label: 'SIP profile' },
+  { key: 'by_tenant', label: 'Added by' },
+  { key: 'status', label: 'Status' },
+]
 
 const gateways = ref([])
 const loading = ref(true)
@@ -176,108 +174,8 @@ const restartGateway = async (gw) => {
 </script>
 
 <style scoped>
-.gw-empty { margin: 0; padding: 40px 20px; text-align: center; font-size: 13px; color: var(--text-muted); }
-.only { display: block; font-size: 12px; font-weight: 400; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; }
-.view-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--spacing-lg);
-}
-
-.btn-primary {
-  background-color: var(--primary-color);
-  color: white;
-  border: none;
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  font-weight: 500;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.btn-secondary {
-  background: white;
-  border: 1px solid var(--border-color);
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--text-main);
-  cursor: pointer;
-}
-
-.btn-link {
-  background: none;
-  border: none;
-  color: var(--primary-color);
-  font-size: var(--text-xs);
-  margin-left: 12px;
-  padding: 4px 0;
-  cursor: pointer;
-  font-weight: 500;
-}
-
-.btn-icon {
-  background: none;
-  border: none;
-  cursor: pointer;
-  color: var(--text-muted);
-}
-
-.text-bad { color: var(--status-bad); }
-
-.badge { padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; background: var(--bg-secondary); }
-.badge.profile { background: #ecfdf5; color: #065f46; }
-
-.tenant-badge {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-/* Status and Actions */
-.status-pill { font-size: 11px; padding: 4px 10px; border-radius: 99px; font-weight: 600; }
-.status-pill.connected { background: #dcfce7; color: #16a34a; }
-.status-pill.disconnected { background: #fef2f2; color: #dc2626; }
-
-.btn-icon { width: 14px; height: 14px; }
+.name { color: var(--text-primary); font-weight: var(--font-medium); }
+.only { display: block; color: var(--text-muted); font-size: var(--text-xs); }
 .spinning { animation: spin 1s linear infinite; }
-@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-
-/* Gateway list */
-.gw-list { border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow-x: auto; }
-.gw-list-header {
-  display: grid;
-  grid-template-columns: minmax(110px, 1fr) minmax(130px, 1.2fr) 90px 80px 140px 150px;
-  gap: 8px;
-  padding: 10px 16px;
-  background: var(--bg-app);
-  border-bottom: 1px solid var(--border-color);
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-.gw-row {
-  display: grid;
-  grid-template-columns: minmax(110px, 1fr) minmax(130px, 1.2fr) 90px 80px 140px 150px;
-  gap: 8px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border-color);
-  align-items: center;
-  background: white;
-  cursor: grab;
-  transition: all 0.15s ease;
-}
-.gw-row:last-child { border-bottom: none; }
-.gw-row:hover { background: #f8fafc; }
-.gw-row:active { cursor: grabbing; }
-
-.gw-list-header, .gw-row { min-width: 940px; }
-.gw-col { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-
-.font-semibold { font-weight: 600; }
-.text-muted { color: var(--text-muted); }
+@keyframes spin { to { transform: rotate(360deg); } }
 </style>

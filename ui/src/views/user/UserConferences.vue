@@ -2,30 +2,11 @@
   <div class="conferences-page">
     <div class="view-header">
       <div class="header-content">
-        <h2>My Conferences</h2>
-        <p class="text-muted text-sm">Create, manage, and join your conference rooms and meetings.</p>
+        <h2>Conferences</h2>
       </div>
       <button class="btn-primary" @click="openCreate">+ New Room</button>
     </div>
 
-    <!-- Stats Row -->
-    <div class="stats-row">
-      <div class="stat-card">
-        <div class="stat-icon rooms"><UsersIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ conferences.length }}</span>
-          <span class="stat-label">Rooms</span>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon active"><PhoneCallIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ conferences.filter(c => c.status === 'active').length }}</span>
-          <span class="stat-label">Active Now</span>
-        </div>
-      </div>
-      <!-- Scheduled stat hidden: backend meeting scheduling API does not exist yet. -->
-    </div>
 
     <div class="tabs">
       <button class="tab" :class="{ active: activeTab === 'rooms' }" @click="activeTab = 'rooms'">Rooms</button>
@@ -38,23 +19,16 @@
       <div class="rooms-grid">
         <div class="room-card" v-for="conf in conferences" :key="conf.id" :class="{ active: conf.status === 'active' }">
           <div class="room-header">
-            <div class="room-icon" :class="{ active: conf.status === 'active' }">
-              <UsersIcon class="icon-md" />
-            </div>
             <div class="room-info">
               <h4>{{ conf.name }}</h4>
               <div class="room-meta">
-                <span class="room-ext">Ext: {{ conf.extension }}</span>
-                <span class="meta-dot"></span>
+                <span class="room-ext">Ext. {{ conf.extension }}</span>
                 <span class="room-pin" v-if="conf.pin">PIN: {{ conf.pin }}</span>
                 <span class="room-pin" v-else-if="conf.hasPin">PIN required</span>
                 <span class="room-pin" v-else>No PIN</span>
               </div>
             </div>
-            <div class="room-status" :class="conf.status">
-              <span class="status-dot"></span>
-              {{ conf.status === 'active' ? `${conf.participants} Participants` : 'Idle' }}
-            </div>
+            <span v-if="conf.status === 'active'" class="badge badge-good">{{ conf.participants === 1 ? '1 person' : `${conf.participants} people` }}</span>
           </div>
 
           <div class="room-details" v-if="conf.status === 'active'">
@@ -66,23 +40,19 @@
           </div>
 
           <div class="room-actions">
-            <button class="btn-action join" @click="joinConference(conf)">
+            <button class="btn-secondary" @click="joinConference(conf)">
               <PhoneCallIcon class="icon-sm" /> Join
             </button>
-            <button class="btn-action share" @click="shareConference(conf)">
+            <button class="btn-secondary" @click="shareConference(conf)">
               <ShareIcon class="icon-sm" /> Share
             </button>
-            <button v-if="conf.owned" class="btn-action settings" @click="editConference(conf)" aria-label="Room settings">
+            <button v-if="conf.owned" class="btn-secondary" @click="editConference(conf)" aria-label="Room settings">
               <SettingsIcon class="icon-sm" />
             </button>
           </div>
         </div>
 
-        <!-- Quick Join Card -->
-        <div class="room-card add-card" @click="openCreate">
-          <div class="add-icon"><PlusIcon class="icon-lg" /></div>
-          <span>Create New Room</span>
-        </div>
+        <p v-if="!conferences.length" class="empty-state card-empty">No rooms yet. Make one to have your own number for meetings.</p>
       </div>
     </div>
 
@@ -242,11 +212,7 @@
 import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
-import { 
-  Users as UsersIcon, PhoneCall as PhoneCallIcon, Calendar as CalendarIcon,
-  Plus as PlusIcon, Share2 as ShareIcon, Settings as SettingsIcon,
-  Clock as ClockIcon, X as XIcon, Copy as CopyIcon
-} from 'lucide-vue-next'
+import { PhoneCall as PhoneCallIcon, Share2 as ShareIcon, Settings as SettingsIcon, X as XIcon, Copy as CopyIcon } from 'lucide-vue-next'
 import DataTable from '../../components/common/DataTable.vue'
 import { conferencesAPI } from '../../services/api'
 import { clock } from '@/composables/useLiveConferences'
@@ -457,28 +423,12 @@ const copy = (text) => {
 </script>
 
 <style scoped>
+.form-group { margin-bottom: 16px; }
 .conferences-page { padding: 0; }
 
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-lg); }
-.header-content h2 { margin: 0 0 4px; }
-
 /* Stats */
-.stats-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: var(--spacing-lg); }
-.stat-card { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; display: flex; align-items: center; gap: 12px; }
-.stat-icon { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
-.stat-icon .icon { width: 20px; height: 20px; }
-.stat-icon.rooms { background: #dbeafe; color: #2563eb; }
-.stat-icon.active { background: #dcfce7; color: #16a34a; }
-.stat-icon.scheduled { background: #fef3c7; color: #b45309; }
-.stat-info { display: flex; flex-direction: column; }
-.stat-value { font-size: 20px; font-weight: 700; }
-.stat-label { font-size: 12px; color: var(--text-muted); }
 
 /* Tabs */
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-color); }
-.tab { padding: 8px 16px; background: transparent; border: 1px solid transparent; border-bottom: none; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--text-muted); border-radius: 4px 4px 0 0; }
-.tab.active { background: white; border-color: var(--border-color); color: var(--primary-color); margin-bottom: -1px; }
-.tab-content { background: white; border: 1px solid var(--border-color); border-top: none; padding: 20px; border-radius: 0 0 var(--radius-md) var(--radius-md); }
 
 /* Rooms Grid */
 .rooms-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 16px; }
@@ -486,22 +436,12 @@ const copy = (text) => {
 .room-card { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .room-card.active { border-color: #22c55e; background: #f0fdf4; }
 
-.room-card.add-card { border-style: dashed; align-items: center; justify-content: center; min-height: 180px; cursor: pointer; color: var(--text-muted); }
-.room-card.add-card:hover { border-color: var(--primary-color); color: var(--primary-color); }
-.add-icon { width: 48px; height: 48px; background: var(--bg-app); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-bottom: 8px; }
 
 .room-header { display: flex; align-items: flex-start; gap: 12px; }
-.room-icon { flex-shrink: 0; width: 40px; height: 40px; background: var(--primary-light); border-radius: 10px; display: flex; align-items: center; justify-content: center; color: var(--primary-color); }
-.room-icon.active { background: #dcfce7; color: #16a34a; }
 .room-info { flex: 1; min-width: 0; }
 .room-info h4 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
-.room-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); font-family: monospace; }
-.meta-dot { width: 3px; height: 3px; background: var(--text-muted); border-radius: 50%; }
+.room-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: 13px; color: var(--text-secondary); }
 
-.room-status { font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 4px; background: var(--bg-app); color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
-.room-status.active { background: #dcfce7; color: #16a34a; }
-.status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.room-status.active .status-dot { animation: pulse 1.5s infinite; }
 
 .room-details { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid var(--border-color); }
 .participants-preview { display: flex; align-items: center; }
@@ -511,10 +451,6 @@ const copy = (text) => {
 .call-duration { font-family: monospace; font-size: 12px; color: #16a34a; font-weight: 600; }
 
 .room-actions { display: flex; gap: 8px; }
-.btn-action { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; border: 1px solid var(--border-color); background: white; cursor: pointer; }
-.btn-action.join { background: var(--primary-color); color: white; border-color: var(--primary-color); }
-.btn-action.share { background: var(--bg-app); }
-.btn-action.settings { flex: none; width: 36px; padding: 8px 0; }
 
 /* Scheduled */
 .scheduled-list { display: flex; flex-direction: column; gap: 12px; }
@@ -522,7 +458,7 @@ const copy = (text) => {
 
 .meeting-date { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 50px; padding: 8px; background: var(--primary-light); border-radius: 8px; }
 .date-day { font-size: 20px; font-weight: 700; color: var(--primary-color); }
-.date-month { font-size: 11px; color: var(--text-muted); text-transform: uppercase; }
+.date-month { font-size: 12px; color: var(--text-muted); }
 
 .meeting-info { flex: 1; }
 .meeting-info h4 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
@@ -538,45 +474,30 @@ const copy = (text) => {
 .empty-state { text-align: center; padding: 48px; color: var(--text-muted); }
 .empty-icon { width: 48px; height: 48px; opacity: 0.3; margin-bottom: 16px; }
 
-.btn-fab { position: fixed; bottom: 24px; right: 24px; width: 48px; height: 48px; border-radius: 50%; background: var(--primary-color); color: white; border: none; display: flex; align-items: center; justify-content: center; box-shadow: var(--shadow-lg); cursor: pointer; }
 
 /* Share */
 .share-info { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
 .share-item { display: flex; justify-content: space-between; align-items: center; padding: 12px; background: var(--bg-app); border-radius: 6px; }
-.share-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; font-weight: 600; }
+.share-label { font-size: 12px; color: var(--text-muted); font-weight: 500; }
 .share-value { display: flex; align-items: center; gap: 8px; font-family: monospace; }
 .share-link { display: flex; gap: 8px; }
 .share-link .input-field { flex: 1; font-size: 12px; }
 
 /* Buttons */
-.btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 10px 20px; border-radius: var(--radius-sm); font-weight: 600; cursor: pointer; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); padding: 8px 16px; border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 500; color: var(--text-main); cursor: pointer; }
-.btn-secondary.small { padding: 6px 12px; font-size: 12px; }
-.btn-secondary.danger { color: var(--status-bad, #b91c1c); margin-right: auto; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; }
-.btn-icon { background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 4px; }
+.btn-secondary.danger { margin-right: auto; }
 .text-bad { color: var(--status-bad); }
 
 /* Form */
-.form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .form-section { margin-top: 16px; }
 .form-section h4 { font-size: 13px; font-weight: 600; margin: 0 0 8px; }
-label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
-.input-field { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; }
-.input-field.code { font-family: monospace; }
+label { font-size: 13px; font-weight: 500; color: var(--text-primary); }
 .checkbox-group { display: flex; flex-direction: column; gap: 8px; }
 .checkbox-group .checkbox-row { text-transform: none; letter-spacing: normal; font-weight: 400; color: var(--text-primary); display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
 
 /* Modal */
-.modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); backdrop-filter: blur(4px); }
-.modal-card { background: white; border-radius: var(--radius-md); box-shadow: var(--shadow-lg); width: 100%; max-width: 480px; }
+.modal-card { width: 100%; max-width: 480px; }
 .modal-card.small { max-width: 400px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { font-size: 16px; font-weight: 700; margin: 0; }
-.modal-body { padding: 20px; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
 
 .icon-sm { width: 16px; height: 16px; }
 .icon-md { width: 20px; height: 20px; }
@@ -602,9 +523,6 @@ label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var
 }
 
 @media (max-width: 768px) {
-  .stats-row { grid-template-columns: 1fr 1fr; gap: 12px; }
-  .stat-card { padding: 12px; }
-  .tab-content { padding: 12px; }
   .form-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 </style>

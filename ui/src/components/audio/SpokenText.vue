@@ -1,10 +1,10 @@
 <template>
   <div class="st">
     <FormField class="st-full" label="What it says" :for="`${uid}-text`" name="text" required :error="error" :hint="hint">
-      <textarea :id="`${uid}-text`" v-model="text" rows="5" class="st-input" :placeholder="placeholder"></textarea>
+      <textarea :id="`${uid}-text`" v-model="text" rows="5" class="input-field st-input" :placeholder="placeholder"></textarea>
     </FormField>
     <FormField label="Voice" :for="`${uid}-voice`">
-      <select :id="`${uid}-voice`" v-model="voice" class="st-input">
+      <select :id="`${uid}-voice`" v-model="voice" class="input-field st-input">
         <optgroup v-for="p in list.providers" :key="p.id" :label="p.name">
           <option v-for="v in list.voices.filter((x) => x.provider === p.id)" :key="v.voice_id" :value="`${p.id}|${v.voice_id}`">{{ v.name }}{{ `${p.id}|${v.voice_id}` === list.default ? ' (usual voice)' : '' }}</option>
         </optgroup>
@@ -12,7 +12,7 @@
       </select>
     </FormField>
     <FormField v-if="!builtIn(voice)" label="Speed" :for="`${uid}-speed`">
-      <select :id="`${uid}-speed`" v-model.number="speed" class="st-input">
+      <select :id="`${uid}-speed`" v-model.number="speed" class="input-field st-input">
         <option :value="0.8">Slower</option>
         <option :value="1">Normal</option>
         <option :value="1.2">Faster</option>
@@ -103,8 +103,8 @@ defineExpose({ problem, body })
 <style scoped>
 .st { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 14px 20px; }
 .st-full { grid-column: 1 / -1; }
-.st-input { width: 100%; padding: 8px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font: inherit; font-size: var(--text-sm); background: white; box-sizing: border-box; }
-textarea.st-input { resize: vertical; line-height: 1.5; }
+.st-input { width: 100%; }
+textarea.st-input { resize: vertical; }
 .st-listen { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
 .st-listen :deep(.listen) { font-size: var(--text-sm); }
 .st-note { font-size: var(--text-sm); color: var(--text-muted); }

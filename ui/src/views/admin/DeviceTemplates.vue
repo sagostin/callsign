@@ -1,7 +1,7 @@
 <template>
   <div class="view-header">
     <div class="header-content">
-      <button class="back-link" @click="$router.push('/admin/devices')">← Back to Devices</button>
+      <button class="form-page-back" @click="$router.push('/admin/devices')"><ChevronLeft aria-hidden="true" />Devices</button>
       <h2>Device Templates</h2>
       <p class="text-muted text-sm">Provisioning templates for phone models. System templates come with CallSign; copy one to customise it.</p>
     </div>
@@ -10,7 +10,7 @@
     </div>
   </div>
 
-  <div class="filters">
+  <div class="filter-bar">
     <input v-model="search" type="search" class="input-field search" placeholder="Search name, model…" aria-label="Search templates">
     <select v-model="manufacturerFilter" class="input-field" aria-label="Manufacturer">
       <option value="">All manufacturers</option>
@@ -31,9 +31,7 @@
   <div v-else class="templates-grid">
     <div class="template-card" v-for="template in filtered" :key="template.id">
       <div class="card-header">
-        <div class="icon-box">
-          <FileCode class="icon" />
-        </div>
+        <h3>{{ template.name }}</h3>
         <div class="card-actions">
           <button class="btn-icon" :aria-label="`Actions for ${template.name}`" @click.stop="toggleDropdown(template.id)">
             <MoreVertical class="icon-sm" />
@@ -47,7 +45,6 @@
         </div>
       </div>
       <div class="card-body">
-        <h3>{{ template.name }}</h3>
         <p class="model">{{ [template.manufacturer, template.model].filter(Boolean).join(' ') || 'Any model' }}<template v-if="template.family"> · {{ template.family }}</template></p>
         <div class="tags">
           <span class="tag" :class="template.is_system_scope ? 'system' : 'mine'">{{ template.is_system_scope ? 'System' : 'Yours' }}</span>
@@ -66,8 +63,7 @@
         </div>
       </div>
       <div class="card-footer">
-        <button class="btn-secondary full-width" @click="$router.push(`/admin/devices/templates/${template.id}`)">
-          <SettingsIcon class="btn-icon-left" />
+        <button class="btn-link" :aria-label="`${template.is_system_scope ? 'View' : 'Edit'} ${template.name}`" @click="$router.push(`/admin/devices/templates/${template.id}`)">
           {{ template.is_system_scope ? 'View' : 'Edit' }}
         </button>
       </div>
@@ -117,7 +113,7 @@
 import { askFirst } from '@/composables/useAsk'
 import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
-import { FileCode, MoreVertical, Phone as PhoneIcon, Settings as SettingsIcon, X as XIcon } from 'lucide-vue-next'
+import { MoreVertical, Phone as PhoneIcon, X as XIcon, ChevronLeft } from 'lucide-vue-next'
 import { deviceTemplatesAPI } from '@/services/api'
 
 const toast = inject('toast')
@@ -264,30 +260,6 @@ const exportTemplate = async (t) => {
 </script>
 
 <style scoped>
-.view-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: var(--spacing-lg);
-}
-
-.header-content {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.back-link {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 0;
-  font-size: var(--text-xs);
-  text-align: left;
-  margin-bottom: 4px;
-}
-.back-link:hover { text-decoration: underline; color: var(--primary-color); }
 
 .templates-grid {
   display: grid;
@@ -299,52 +271,19 @@ const exportTemplate = async (t) => {
   background: white;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
-  overflow: hidden;
-  box-shadow: var(--shadow-sm);
-  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
-}
-
-.template-card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-md);
 }
 
 .card-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
-  padding: var(--spacing-md);
-  background: var(--bg-app);
-  border-bottom: 1px solid var(--border-color);
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 0;
 }
 
-.icon-box {
-  width: 40px;
-  height: 40px;
-  background: white;
-  border-radius: var(--radius-sm);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--primary-color);
-  border: 1px solid var(--border-color);
-}
 
 .card-actions {
   position: relative;
-}
-
-.btn-icon {
-  background: none;
-  border: none;
-  cursor: pointer;
-  color: var(--text-muted);
-  padding: 4px;
-  border-radius: 4px;
-}
-.btn-icon:hover { 
-  background: white; 
-  color: var(--text-primary); 
 }
 
 .dropdown-menu {
@@ -376,10 +315,10 @@ const exportTemplate = async (t) => {
 .dropdown-menu button.text-bad { color: var(--status-bad); }
 
 .card-body {
-  padding: var(--spacing-md);
+  padding: 4px 16px 12px;
 }
 
-.card-body h3 {
+.card-header h3 {
   font-size: var(--text-md);
   font-weight: 600;
   margin-bottom: 4px;
@@ -447,132 +386,32 @@ const exportTemplate = async (t) => {
   border-top: 1px solid var(--border-color);
 }
 
-.btn-primary {
-  background-color: var(--primary-color);
-  color: white;
-  border: none;
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  font-weight: 500;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-.btn-primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.btn-secondary {
-  background: white;
-  border: 1px solid var(--border-color);
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--text-main);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-.btn-secondary:hover {
-  border-color: var(--primary-color);
-  color: var(--primary-color);
-}
-
 .full-width { width: 100%; }
-
-.btn-icon-left {
-  width: 14px;
-  height: 14px;
-}
 
 .icon { width: 20px; height: 20px; }
 .icon-sm { width: 16px; height: 16px; }
 
 /* Modal Styles */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.5);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-  padding: 24px;
-}
 
 .modal-card {
-  background: white;
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
   width: 100%;
   max-width: 480px;
 }
 
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.modal-header h3 {
-  font-size: 16px;
-  font-weight: 700;
-  margin: 0;
-}
-
 .modal-body {
-  padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 16px 20px;
-  border-top: 1px solid var(--border-color);
-}
-
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 label {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-
-.input-field {
-  padding: 10px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  font-size: 14px;
-}
-.input-field:focus {
-  outline: none;
-  border-color: var(--primary-color);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
 }
 
 textarea.input-field {
   resize: vertical;
-  min-height: 60px;
-}
-
-.help-text {
-  font-size: 11px;
-  color: var(--text-muted);
 }
 
 .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: var(--spacing-lg); }

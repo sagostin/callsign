@@ -1,7 +1,7 @@
 <template>
   <div class="view-header">
     <div class="header-left">
-      <button class="back-link" @click="$router.push('/admin/devices/templates')">← Back to Templates</button>
+      <button class="form-page-back" @click="$router.push('/admin/devices/templates')"><ChevronLeft aria-hidden="true" />Templates</button>
       <h2>{{ isNew ? 'New Template' : (form.name || 'Template') }}</h2>
       <div v-if="!isNew && loaded" class="badges">
         <span v-if="readOnly" class="badge badge-neutral">System template (read-only)</span>
@@ -118,6 +118,7 @@
 import { askFirst, askLeave } from '@/composables/useAsk'
 import { ref, computed, watch, inject, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { ChevronLeft } from 'lucide-vue-next'
 import { deviceTemplatesAPI } from '@/services/api'
 import TemplateDiff from '@/components/devices/TemplateDiff.vue'
 import TemplateVariables from '@/components/devices/TemplateVariables.vue'
@@ -237,15 +238,8 @@ watch(() => route.params.id, (id) => { if (id) load() }, { immediate: true })
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: var(--spacing-lg); }
 .header-left { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .header-left h2 { margin: 0; }
-.header-actions { display: flex; gap: 8px; flex-shrink: 0; }
-.back-link {
-  background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 0;
-  font-size: var(--text-xs); text-align: left;
-}
-.back-link:hover { text-decoration: underline; color: var(--primary-color); }
 .badges { display: flex; flex-wrap: wrap; gap: 6px; }
 
 .load-error {
@@ -260,23 +254,17 @@ watch(() => route.params.id, (id) => { if (id) load() }, { immediate: true })
   background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md);
   padding: var(--spacing-lg); display: flex; flex-direction: column; gap: 14px; align-self: start;
 }
-.form-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.form-group { min-width: 0; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.form-group label { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
-.input-field {
-  padding: 8px; border: 1px solid var(--border-color); border-radius: var(--radius-sm);
-  font-size: var(--text-sm); background: var(--bg-card); color: var(--text-main); width: 100%; box-sizing: border-box;
+.input-field { width: 100%;
 }
-.input-field:disabled { background: var(--bg-app); color: var(--text-muted); }
 .check-row { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text-main); }
-.hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
 .hint code { font-size: 11px; }
 
 .editor-main {
   background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md);
   display: flex; flex-direction: column; min-width: 0; overflow: hidden;
 }
-.tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--border-color); background: var(--bg-app); }
 .tabs button {
   background: none; border: none; border-bottom: 2px solid transparent; padding: 10px 14px;
   font-size: 13px; font-weight: 500; color: var(--text-muted); cursor: pointer; margin-bottom: -1px;

@@ -16,15 +16,15 @@
     <div class="stats-row">
       <div class="stat-card">
         <div class="stat-value">{{ queues.length }}</div>
-        <div class="stat-label">Call Queues</div>
+        <div class="stat-label">Call queues</div>
       </div>
       <div class="stat-card">
         <div class="stat-value">{{ totalAgents }}</div>
-        <div class="stat-label">Total Agents</div>
+        <div class="stat-label">Total agents</div>
       </div>
       <div class="stat-card" :class="{ 'alert': waitingCalls > 0 }">
         <div class="stat-value">{{ waitingCalls }}</div>
-        <div class="stat-label">Waiting Calls</div>
+        <div class="stat-label">Waiting calls</div>
       </div>
     </div>
 
@@ -143,44 +143,7 @@ const queueStrategyLabel = (s) => ({
 <style scoped>
 .queues-page { padding: 0; }
 
-.view-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-}
-.header-content h2 { margin: 0 0 4px; }
-
-.header-actions { display: flex; gap: 8px; }
-
-.btn-primary, .btn-secondary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  border: none;
-}
-.btn-primary { background: var(--primary-color); color: white; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); }
-.btn-icon { width: 14px; height: 14px; }
-
 /* Stats */
-.stats-row { display: flex; gap: 16px; margin-bottom: 20px; }
-.stat-card {
-  flex: 1;
-  background: white;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding: 16px;
-  text-align: center;
-}
-.stat-card.alert { border-color: #f59e0b; background: #fffbeb; }
-.stat-value { font-size: 28px; font-weight: 700; color: var(--text-primary); }
-.stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
 
 .empty { padding: 40px 16px; margin: 0; text-align: center; color: var(--text-muted); background: white; border: 1px dashed var(--border-color); border-radius: 8px; }
 
@@ -192,10 +155,9 @@ const queueStrategyLabel = (s) => ({
   border: 1px solid var(--border-color);
   border-radius: 8px;
   overflow: hidden;
-  transition: all 0.2s;
+  transition: var(--transition-colors);
 }
 .queue-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
-.queue-card.has-waiting { border-left: 3px solid #f59e0b; }
 
 .queue-header {
   display: flex;
@@ -208,11 +170,11 @@ const queueStrategyLabel = (s) => ({
 .queue-info h4 { margin: 0 0 4px; font-size: 14px; }
 .queue-ext { font-size: 11px; color: var(--text-muted); font-family: monospace; }
 .queue-status {
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
   padding: 3px 8px;
   border-radius: 4px;
-  text-transform: uppercase;
+  text-transform: capitalize;
 }
 .queue-status.active { background: #dcfce7; color: #16a34a; }
 .queue-status.idle { background: #f1f5f9; color: #64748b; }
@@ -224,7 +186,7 @@ const queueStrategyLabel = (s) => ({
 }
 .queue-stat { text-align: center; flex: 1; }
 .stat-num { display: block; font-size: 20px; font-weight: 700; color: var(--text-primary); }
-.stat-lbl { font-size: 10px; color: var(--text-muted); text-transform: uppercase; }
+.stat-lbl { font-size: 12px; color: var(--text-muted); }
 
 .queue-footer {
   display: flex;
@@ -243,24 +205,4 @@ const queueStrategyLabel = (s) => ({
   font-weight: 500;
 }
 .queue-actions { display: flex; gap: 4px; }
-.btn-icon-sm {
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: white;
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-  cursor: pointer;
-  color: var(--text-muted);
-}
-.btn-icon-sm:hover { color: var(--primary-color); border-color: var(--primary-color); }
-.btn-icon-sm svg { width: 14px; height: 14px; }
-
-@media (max-width: 640px) {
-  .view-header { flex-wrap: wrap; gap: 12px; }
-  .stats-row { flex-wrap: wrap; }
-  .stat-card { flex: 1 1 90px; }
-}
 </style>

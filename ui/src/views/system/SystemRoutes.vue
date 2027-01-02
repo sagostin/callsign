@@ -12,21 +12,6 @@
     </div>
   </div>
 
-  <!-- Stats Row -->
-  <div class="stats-row">
-    <div class="stat-card">
-      <div class="stat-value">{{ inboundRoutes.length }}</div>
-      <div class="stat-label">Inbound Routes</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-value">{{ carrierCount ?? '–' }}</div>
-      <div class="stat-label">Carrier Routes</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-value">{{ enabledRoutesCount }}</div>
-      <div class="stat-label">Own entries switched on</div>
-    </div>
-  </div>
 
   <div class="tabs">
     <button class="tab" :class="{ active: activeTab === 'inbound' }" @click="activeTab = 'inbound'">Global Inbound</button>
@@ -105,14 +90,14 @@
 
   <!-- OUTBOUND ROUTES TAB -->
   <div class="tab-content" v-else-if="activeTab === 'outbound'">
-    <CarrierRoutes @count="carrierCount = $event" />
+    <CarrierRoutes />
 
     <details class="raw-outbound" :open="rawOpen" @toggle="rawOpen = $event.target.open">
       <summary>Advanced: raw dialplan entries ({{ outboundRoutes.length }})</summary>
       <div class="route-help">
         <InfoIcon class="help-icon" />
         <span>Hand-written dialplan entries, run in every tenant's dialplan. Prefer carrier routes above: these skip the prefix checks and failover. Calls are still held to each extension's call permissions.</span>
-        <button class="btn-secondary btn-sm" style="margin-left:auto" @click="showOutboundModal = true">+ Raw entry</button>
+        <button class="btn-secondary btn-sm" @click="showOutboundModal = true">+ Raw entry</button>
       </div>
     <div class="routes-list">
       <div class="route-card" v-for="(route, idx) in outboundRoutes" :key="route.id"
@@ -301,9 +286,8 @@
 
 <script setup>
 import { askFirst } from '@/composables/useAsk'
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, onMounted, inject } from 'vue'
 const rawOpen = ref(false)
-const carrierCount = ref(null)
 import { 
   Info as InfoIcon, GripVertical as GripVerticalIcon,
   ArrowRight as ArrowRightIcon, Edit as EditIcon,
@@ -373,11 +357,6 @@ const switchOn = async (item, save) => {
 }
 
 // Computed: Total enabled routes
-const enabledRoutesCount = computed(() => {
-  const inEnabled = inboundRoutes.value.filter(r => r.enabled).length
-  const outEnabled = outboundRoutes.value.filter(r => r.enabled).length
-  return inEnabled + outEnabled
-})
 
 // Auto-recalculate dialplan order based on specificity
 const recalculateOrder = async () => {
@@ -705,22 +684,14 @@ const saveOutboundRoute = async () => {
 onMounted(() => {
   loadRoutes()
   loadGateways()
-  systemAPI.listOutboundRoutes()
-    .then((res) => { const d = res.data?.data ?? res.data; if (Array.isArray(d)) carrierCount.value = d.length })
-    .catch(() => {})
 })
 </script>
 
 <style scoped>
+.form-group { margin-bottom: 16px; }
 .no-routes { margin: 0; padding: 32px 20px; text-align: center; font-size: 13px; color: var(--text-muted); }
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-lg); }
-.header-actions { display: flex; gap: 8px; }
 
 /* Tabs */
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-color); }
-.tab { padding: 8px 16px; background: transparent; border: 1px solid transparent; border-bottom: none; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--text-muted); border-radius: 4px 4px 0 0; }
-.tab.active { background: white; border-color: var(--border-color); color: var(--primary-color); margin-bottom: -1px; }
-.tab-content { background: white; border: 1px solid var(--border-color); border-top: none; padding: 20px; border-radius: 0 0 var(--radius-md) var(--radius-md); }
 
 /* Route Help */
 .route-help { display: flex; align-items: center; gap: 8px; padding: 12px; background: #eff6ff; border-radius: var(--radius-sm); margin-bottom: 16px; color: #1e40af; font-size: 13px; }
@@ -745,7 +716,6 @@ onMounted(() => {
 .route-name-row h4 { font-size: 14px; font-weight: 600; margin: 0; }
 
 .route-badges { display: flex; gap: 6px; }
-.badge { font-size: 10px; padding: 2px 6px; border-radius: 3px; font-weight: 600; display: flex; align-items: center; gap: 4px; }
 .badge.context { background: #f3e8ff; color: #7c3aed; }
 .badge.gateway { background: #dbeafe; color: #1d4ed8; }
 .badge.intl { background: #fee2e2; color: #dc2626; }
@@ -765,7 +735,7 @@ onMounted(() => {
 
 .route-pattern { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .pattern-label { font-size: 11px; color: var(--text-muted); }
-.pattern-regex { background: #1e293b; color: #22d3ee; padding: 4px 8px; border-radius: 4px; font-size: 12px; }
+.pattern-regex { background: var(--bg-muted); color: var(--text-primary); padding: 4px 8px; border-radius: 4px; font-size: 12px; }
 .pattern-desc { font-size: 12px; color: var(--text-muted); }
 
 .route-transforms { display: flex; gap: 12px; }
@@ -776,24 +746,12 @@ onMounted(() => {
 /* Settings Panel */
 
 /* Buttons & Inputs (Shared with Routing.vue) */
-.btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 500; font-size: var(--text-sm); cursor: pointer; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); padding: 8px 16px; border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 500; color: var(--text-main); cursor: pointer; }
-.btn-small { font-size: 11px; padding: 4px 8px; border: 1px solid var(--border-color); background: white; border-radius: 4px; cursor: pointer; }
-.btn-icon { background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 4px; }
-.btn-icon:hover { color: var(--text-primary); }
 .icon-sm { width: 16px; height: 16px; }
 .text-bad { color: var(--status-bad); }
-
-.form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .flex-2 { flex: 2; }
-.form-group > label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
-.input-field { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; }
-.input-field.code { font-family: monospace; background: #f8fafc; }
+.form-group > label { font-size: 13px; font-weight: 500; color: var(--text-primary); }
 .input-field.small { width: 120px; }
-.input-field:focus { outline: none; border-color: var(--primary-color); }
-.help-text { font-size: 11px; color: var(--text-muted); }
 .divider { height: 1px; background: var(--border-color); margin: 16px 0; }
 
 .checkbox-group { display: flex; flex-direction: column; gap: 8px; }
@@ -810,54 +768,6 @@ onMounted(() => {
 .form-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px; }
 
 /* Stats Row */
-.stats-row {
-  display: flex;
-  gap: 16px;
-  margin-bottom: 20px;
-}
-.stat-card {
-  flex: 1;
-  background: white;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding: 16px;
-  text-align: center;
-}
-.stat-value {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-.stat-label {
-  font-size: 11px;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  margin-top: 4px;
-}
-.btn-secondary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: white;
-  border: 1px solid var(--border-color);
-  padding: 8px 16px;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.btn-secondary:hover {
-  border-color: var(--primary-color);
-  color: var(--primary-color);
-}
-.btn-icon { width: 14px; height: 14px; }
-
-@media (max-width: 768px) {
-  .stats-row { flex-wrap: wrap; }
-  .stat-card { min-width: 140px; }
-  .view-header { flex-direction: column; gap: 12px; align-items: flex-start; }
-  .header-actions { width: 100%; flex-wrap: wrap; }
-}
 
 /* Empty state */
 .empty-state { text-align: center; padding: 40px 20px; color: var(--text-muted); }
@@ -867,14 +777,9 @@ onMounted(() => {
 .raw-outbound { margin-top: 8px; }
 .raw-outbound summary { cursor: pointer; font-size: 13px; color: var(--text-muted); padding: 8px 0; }
 .raw-outbound .route-help { display: flex; align-items: center; }
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
-.modal-card { background: white; border-radius: var(--radius-md); width: 600px; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.15); }
+.modal-card { width: 600px; }
 .modal-card.small { width: 420px; }
 .modal-card.large { width: 780px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 20px 24px 16px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { margin: 0; font-size: 16px; }
-.modal-body { padding: 20px 24px; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 24px; border-top: 1px solid var(--border-color); }
 
 .text-sm { font-size: 13px; }
 </style>

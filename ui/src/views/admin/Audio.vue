@@ -39,11 +39,4 @@ const api = props.system ? sharedAudioAPI : audioAPI
 </script>
 
 <style scoped>
-.view-header { margin-bottom: var(--spacing-lg); }
-.header-content p { max-width: 80ch; }
-.tabs { display: flex; gap: 4px; margin-bottom: 20px; border-bottom: 1px solid var(--border-color); overflow-x: auto; }
-.tab { padding: 10px 16px; font-size: var(--text-sm); font-weight: 500; color: var(--text-muted); border-bottom: 2px solid transparent; text-decoration: none; white-space: nowrap; }
-.tab:hover { color: var(--text-primary); }
-.tab.active { color: var(--primary-color); border-bottom-color: var(--primary-color); }
-@media (max-width: 480px) { .tab { padding: 10px; } }
 </style>

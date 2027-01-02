@@ -1,6 +1,6 @@
 <template>
   <div class="view-container">
-    <div class="page-header">
+    <div class="view-header">
       <h2>Contacts</h2>
       <button class="btn-primary" @click="openForm()">+ Add Contact</button>
     </div>
@@ -108,7 +108,7 @@
             </div>
             <div class="info">
                <div class="name">{{ entry.label }}</div>
-               <div class="ext">Dial: {{ group.prefix }}{{ entry.code }} → {{ entry.destination }}</div>
+               <div class="ext">Dial: {{ group.prefix }}{{ entry.code }}, calls {{ entry.destination }}</div>
             </div>
             <div class="actions">
                <button class="btn-icon" @click="dialSpeedDial(group.prefix, entry.code)" title="Call from this browser" aria-label="Call from this browser"><Phone class="icon-sm" /></button>
@@ -299,39 +299,22 @@ async function deleteContact() {
 </script>
 
 <style scoped>
-.page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
-.page-header h2 { font-size: 20px; font-weight: 700; }
-.page-header h2 { font-size: 20px; font-weight: 700; }
-.btn-primary { background: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; }
-
-.tabs { display: flex; gap: 16px; border-bottom: 1px solid var(--border-color); margin-bottom: 24px; }
-.tab { background: none; border: none; padding-bottom: 12px; cursor: pointer; color: var(--text-muted); font-weight: 500; font-size: 14px; border-bottom: 2px solid transparent; }
-.tab.active { color: var(--primary-color); border-bottom-color: var(--primary-color); }
-
+.form-group { margin-bottom: 16px; }
 .contact-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; }
 .search { width: 100%; max-width: 320px; margin-bottom: 16px; }
-.shared-tag { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); background: var(--bg-app); border-radius: 4px; padding: 1px 6px; margin-left: 4px; vertical-align: middle; }
+.shared-tag { font-size: 12px; font-weight: 500; text-transform: capitalize; color: var(--text-muted); background: var(--bg-app); border-radius: 4px; padding: 1px 6px; margin-left: 4px; vertical-align: middle; }
 .form-error { color: var(--status-bad, #b91c1c); font-size: 13px; margin: 0 0 12px; }
-.form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.form-group label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
-.input-field { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 14px; font-family: inherit; }
-.btn-secondary { background: white; border: 1px solid var(--border-color); padding: 8px 16px; border-radius: var(--radius-sm); font-size: 14px; font-weight: 500; color: var(--text-main); cursor: pointer; }
-.btn-secondary.danger { color: var(--status-bad, #b91c1c); margin-right: auto; }
-.modal-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); padding: 16px; }
-.modal-card { background: white; border-radius: var(--radius-md); box-shadow: var(--shadow-lg); width: 100%; max-width: 480px; }
-.modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-color); }
-.modal-header h3 { font-size: 16px; font-weight: 700; margin: 0; }
-.modal-body { padding: 20px; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 12px; padding: 16px 20px; border-top: 1px solid var(--border-color); }
+.btn-secondary.danger { margin-right: auto; }
+.modal-card { width: 100%; max-width: 480px; }
 @media (max-width: 520px) { .form-row { grid-template-columns: 1fr; } }
-.empty-state { grid-column: 1 / -1; padding: 40px; text-align: center; color: var(--text-muted); font-style: italic; background: var(--bg-app); border-radius: 8px; }
+.empty-state { grid-column: 1 / -1; padding: 40px; text-align: center; color: var(--text-muted); background: var(--bg-app); border-radius: 8px; }
 
 .contact-card {
   background: white; border: 1px solid var(--border-color); padding: 16px; border-radius: var(--radius-md);
   display: flex; align-items: center; gap: 12px;
 }
-.avatar { flex-shrink: 0; width: 40px; height: 40px; background: #e2e8f0; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; color: #475569; }
+.avatar { flex-shrink: 0; width: 40px; height: 40px; background: #e2e8f0; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 13px; color: #475569; }
 .avatar.speed-code { background: #fef3c7; color: #b45309; }
 .info { flex: 1; min-width: 0; }
 .info .ext { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -339,21 +322,12 @@ async function deleteContact() {
 .ext { font-size: 12px; color: var(--text-muted); }
 
 .actions { display: flex; gap: 4px; }
-.btn-icon { background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 6px; border-radius: 4px; }
-.btn-icon:hover { background: #f1f5f9; color: var(--primary-color); }
-.btn-icon:disabled { opacity: 0.5; cursor: progress; }
 .icon-sm { width: 16px; height: 16px; }
 
 /* Speed Dials Section */
 .speed-dials-content { display: flex; flex-direction: column; gap: 24px; }
 .group-header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .group-header h3 { font-size: 14px; font-weight: 700; color: var(--text-primary); margin: 0; }
-.prefix-badge { font-size: 11px; font-family: monospace; font-weight: 600; background: #fef3c7; color: #b45309; padding: 3px 8px; border-radius: 4px; }
-.contact-card.speed-dial { border-left: 3px solid #f59e0b; }
-
-@media (max-width: 768px) {
-  .tabs { overflow-x: auto; }
-  .tab { flex-shrink: 0; white-space: nowrap; }
-}
+.prefix-badge { color: var(--text-secondary); font-size: 13px; }
 </style>
 

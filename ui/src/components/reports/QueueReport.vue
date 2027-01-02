@@ -65,7 +65,7 @@
       </p>
 
       <div v-if="rows.length" class="cq-table-wrap">
-        <table class="cq-table">
+        <table v-stack class="cq-table">
           <thead>
             <tr>
               <th>{{ groupLabel }}</th>
@@ -99,7 +99,7 @@
           <button class="btn-secondary" type="button" @click="exportCsv('agent')">Export agents</button>
         </div>
         <div class="cq-table-wrap">
-          <table class="cq-table">
+          <table v-stack class="cq-table">
             <thead>
               <tr>
                 <th>Agent</th>
@@ -125,7 +125,7 @@
       <template v-if="gaveUp.length">
         <h4 class="cq-sub">Last callers who hung up waiting</h4>
         <div class="cq-table-wrap">
-          <table class="cq-table">
+          <table v-stack class="cq-table">
             <thead>
               <tr><th>When</th><th>Caller</th><th>Queue</th><th class="num">Waited</th></tr>
             </thead>

@@ -17,7 +17,7 @@
     </p>
 
     <div v-if="loadError" class="sp-error" role="alert">{{ loadError }}</div>
-    <p v-else-if="loaded && !shown.length" class="sp-empty">
+    <p v-else-if="loaded && !shown.length" class="empty-state card-empty">
       {{ voices
         ? (tenant ? 'No voice provider of your own. Add your account\'s API key to use its voices.' : 'No voice providers yet, so only the built-in voices can speak. Add one with an API key, or the address of a self-hosted server.')
         : tenant
@@ -466,7 +466,6 @@ defineExpose({ openForm, byok, load })
 .sp-job { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--spacing-3); }
 .sp-job > legend { padding: 0; margin-bottom: var(--spacing-2); font-size: var(--text-sm); font-weight: var(--font-semibold); }
 .sp-error { padding: var(--spacing-3) var(--spacing-4); border-radius: var(--radius-md); background: var(--status-bad-bg); color: var(--status-bad); }
-.sp-empty { padding: var(--spacing-8) var(--spacing-4); text-align: center; color: var(--text-secondary); max-width: 60ch; margin: 0 auto; }
 .sp-card {
   border: 1px solid var(--border-light); border-radius: var(--radius-lg); background: var(--bg-card);
   padding: var(--spacing-4) var(--spacing-5); display: flex; flex-direction: column; gap: var(--spacing-3);

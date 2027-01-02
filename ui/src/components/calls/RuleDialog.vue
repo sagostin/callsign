@@ -19,7 +19,7 @@
         <li v-for="(s, i) in form.steps" :key="s.key">
           <div class="step-head">
             <span class="n">{{ i + 1 }}</span>
-            <select class="ch-input" :value="s.do" :aria-label="`Step ${i + 1}`" @change="setDo(s, $event.target.value)">
+            <select class="input-field ch-input" :value="s.do" :aria-label="`Step ${i + 1}`" @change="setDo(s, $event.target.value)">
               <option v-for="d in doChoices(s)" :key="d.value" :value="d.value">{{ d.label }}</option>
             </select>
             <button type="button" class="ch-icon" :disabled="i === 0" :aria-label="`Move step ${i + 1} up`" @click="move(i, -1)"><ArrowUp /></button>
@@ -39,13 +39,13 @@
               <label v-if="s.do === 'numbers' && s.numbers.length > 1" class="ch-check"><input v-model="s.in_turn" type="checkbox"> Ring them one after another</label>
             </template>
             <SendTo v-if="s.do === 'send'" v-model="s.to" :label="`Where step ${i + 1} sends the call`" />
-            <select v-if="s.do === 'voicemail'" v-model="s.to" class="ch-input" :aria-label="`Mailbox for step ${i + 1}`">
+            <select v-if="s.do === 'voicemail'" v-model="s.to" class="input-field ch-input" :aria-label="`Mailbox for step ${i + 1}`">
               <option value="">{{ profile ? "The extension's own mailbox" : mine ? 'Your mailbox' : "This extension's mailbox" }}</option>
               <option v-if="s.to && !boxes.some((b) => String(b.value) === s.to)" :value="s.to">{{ s.to }}</option>
               <option v-for="b in boxes" :key="b.value" :value="String(b.value)">{{ b.label }}</option>
             </select>
             <label v-if="s.do === 'voicemail'" class="line">Callers hear
-              <select v-model="s.greeting" class="ch-input greeting">
+              <select v-model="s.greeting" class="input-field ch-input greeting">
                 <option value="">the mailbox's usual greeting</option>
                 <option value="standard">the standard greeting</option>
                 <option v-if="s.greeting && s.greeting !== 'standard' && !choices.greetings.some((g) => g.value === s.greeting)" :value="s.greeting">{{ loaded ? '(no longer available)' : '…' }}</option>
@@ -55,12 +55,12 @@
               </select>
             </label>
             <label v-if="s.do === 'refuse'" class="line">The caller hears
-              <select v-model="s.reason" class="ch-input narrow">
+              <select v-model="s.reason" class="input-field ch-input narrow">
                 <option value="busy">busy</option><option value="declined">declined</option><option value="unavailable">unavailable</option>
               </select>
             </label>
             <label v-if="['ring', 'send'].includes(s.do)" class="line">Ring for
-              <input v-model.number="s.timeout" type="number" min="5" max="300" class="ch-input secs" :placeholder="s.do === 'ring' ? 'usual' : '30'"> seconds
+              <input v-model.number="s.timeout" type="number" min="5" max="300" class="input-field ch-input secs" :placeholder="s.do === 'ring' ? 'usual' : '30'"> seconds
             </label>
           </div>
         </li>
@@ -70,7 +70,7 @@
 
     <section>
       <label class="name">Name <span class="opt">shown in call records</span>
-        <input v-model="form.name" class="ch-input" maxlength="80" :placeholder="ready ? suggested : ''">
+        <input v-model="form.name" class="input-field ch-input" maxlength="80" :placeholder="ready ? suggested : ''">
       </label>
     </section>
   </CallDialog>
@@ -202,5 +202,5 @@ label.line { gap: 8px; }
 .line .greeting { flex: 0 1 300px; }
 .line .secs { width: 84px; }
 .name { display: block; font-size: 14px; font-weight: 600; }
-.name .ch-input { margin-top: 6px; font-weight: 400; }
+.name .ch-input { margin-top: 6px; }
 </style>

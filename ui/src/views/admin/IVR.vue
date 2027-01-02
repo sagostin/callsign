@@ -13,22 +13,6 @@
     </div>
   </div>
 
-  <div class="stats-row">
-    <div class="stat-card">
-      <div class="stat-icon menus"><MenuIcon class="icon" /></div>
-      <div class="stat-info">
-        <span class="stat-value">{{ menus.length }}</span>
-        <span class="stat-label">IVR menus</span>
-      </div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-icon active"><CheckCircleIcon class="icon" /></div>
-      <div class="stat-info">
-        <span class="stat-value">{{ menus.filter(m => m.enabled).length }}</span>
-        <span class="stat-label">Enabled</span>
-      </div>
-    </div>
-  </div>
 
   <p v-if="!isLoading && menus.length === 0" class="empty-note">
     No menus yet. <router-link to="/admin/ivr/menus/new">Create one</router-link> to answer calls with a greeting and a choice of keys.
@@ -75,12 +59,7 @@
 <script setup>
 import { askFirst } from '@/composables/useAsk'
 import { ref, onMounted, inject } from 'vue'
-import {
-  Menu as MenuIcon,
-  CheckCircle as CheckCircleIcon,
-  Volume2 as VolumeIcon,
-  Mic as MicIcon,
-} from 'lucide-vue-next'
+import { Menu as MenuIcon, Volume2 as VolumeIcon, Mic as MicIcon } from 'lucide-vue-next'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { ivrAPI, recordingsAPI } from '@/services/api'
 import { useDestinations } from '@/services/destinations'
@@ -176,19 +155,6 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-lg); gap: 12px; flex-wrap: wrap; }
-.header-actions { display: flex; gap: 8px; }
-
-.stats-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; margin-bottom: var(--spacing-lg); }
-.stat-card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; display: flex; align-items: center; gap: 12px; }
-.stat-icon { width: 40px; height: 40px; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
-.stat-icon .icon { width: 20px; height: 20px; }
-.stat-icon.menus { background: #dbeafe; color: #2563eb; }
-.stat-icon.active { background: #dcfce7; color: #16a34a; }
-.stat-info { display: flex; flex-direction: column; }
-.stat-value { font-size: 20px; font-weight: 700; color: var(--text-primary); }
-.stat-label { font-size: 12px; color: var(--text-muted); }
-
 .empty-note { color: var(--text-muted); font-size: 14px; }
 
 .ivr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
@@ -213,11 +179,6 @@ onMounted(async () => {
 .ivr-footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-top: 1px solid var(--border-color); background: var(--bg-app); }
 .ivr-meta { font-size: 11px; color: var(--text-muted); }
 .ivr-actions { display: flex; gap: 12px; }
-
-.btn-primary { background-color: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 500; font-size: var(--text-sm); cursor: pointer; text-decoration: none; }
-.btn-secondary { background: var(--bg-card); border: 1px solid var(--border-color); padding: 8px 16px; border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 500; color: var(--text-main); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
-.btn-icon-left { width: 14px; height: 14px; }
-.btn-link { background: none; border: none; color: var(--primary-color); font-size: 12px; font-weight: 500; cursor: pointer; text-decoration: none; padding: 0; }
 .text-bad { color: var(--status-bad); }
 .icon-md { width: 20px; height: 20px; }
 .icon-xs { width: 12px; height: 12px; }

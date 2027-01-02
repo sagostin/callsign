@@ -263,19 +263,6 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.view-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--spacing-lg);
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
 .connection-status {
   display: flex;
   align-items: center;
@@ -288,12 +275,8 @@ onUnmounted(() => {
 .connection-status.online { background: #dcfce7; color: #16a34a; }
 .connection-status.offline { background: #fee2e2; color: #dc2626; }
 .dot { width: 8px; height: 8px; border-radius: 50%; }
-.connection-status.online .dot { background: #16a34a; animation: pulse 2s infinite; }
+.connection-status.online .dot { background: #16a34a; }
 .connection-status.offline .dot { background: #dc2626; }
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
-}
 
 .logs-container {
   position: relative;
@@ -338,11 +321,11 @@ onUnmounted(() => {
 .line { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 2px; }
 .timestamp { color: #6e7681; min-width: 100px; }
 .level-badge { 
-  font-size: 10px; 
-  font-weight: 700; 
+  font-size: 12px; 
+  font-weight: 500; 
   padding: 1px 6px; 
   border-radius: 3px; 
-  text-transform: uppercase;
+  text-transform: capitalize;
   min-width: 50px;
   text-align: center;
 }
@@ -370,7 +353,7 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-.empty-console { color: #6e7681; font-style: italic; text-align: center; padding: 40px; }
+.empty-console { color: #6e7681; text-align: center; padding: 40px; }
 
 .command-bar {
   display: flex;
@@ -408,21 +391,11 @@ onUnmounted(() => {
 .btn-send:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-send:hover:not(:disabled) { background: #2ea043; }
 
-.btn-secondary {
-  background: #21262d;
-  border: 1px solid #30363d;
-  color: #c9d1d9;
-  padding: 6px 12px;
-  border-radius: 6px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.btn-secondary:hover:not(:disabled) { background: #30363d; }
-.btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
 
 @media (max-width: 768px) {
-  .view-header, .filter-bar { flex-direction: column; align-items: stretch; }
-  .header-actions { flex-wrap: wrap; }
+  .filter-bar { flex-wrap: wrap; gap: 8px; }
+  .level-filter { flex: 1 1 calc(50% - 4px); min-width: 0; }
+  .search-input { flex: 1 1 100%; max-width: none; font-size: 16px; }
   .line { flex-wrap: wrap; }
   .message { flex-basis: 100%; }
 }

@@ -2,7 +2,7 @@
   <CallDialog title="A call comes in: ringing" :error="error" :saving="saving" @close="emit('close')" @save="save">
     <p class="ch-hint">For calls that none of the rules above it take.</p>
     <label v-if="!timeLocked" class="time">Ring the phones and apps for
-      <input v-model="time" type="number" min="5" max="300" class="ch-input" :placeholder="String(inherited ?? '')"> seconds
+      <input v-model="time" type="number" min="5" max="300" class="input-field ch-input" :placeholder="String(inherited ?? '')"> seconds
       <span class="ch-hint">Leave empty for the usual time{{ inherited ? ` (${inherited} s)` : '' }}.</span>
     </label>
     <section v-if="!numbersLocked">

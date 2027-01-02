@@ -81,13 +81,4 @@ const signOut = () => leave()
   padding-top: 16px;
   border-top: 1px solid var(--border-color, #e2e8f0);
 }
-.link-btn {
-  background: none;
-  border: none;
-  padding: 4px 0;
-  color: var(--primary-color, #6366f1);
-  font-size: 13px;
-  cursor: pointer;
-}
-.link-btn:hover { text-decoration: underline; }
 </style>

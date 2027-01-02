@@ -2,7 +2,7 @@
   <FormPage
     :title="isNew ? 'New Queue' : 'Edit Queue'"
     back-to="/admin/queues"
-    back-label="Back to Queues"
+    back-label="Queues"
     :loading="loading"
     :saving="saving"
     :dirty="dirty"
@@ -36,7 +36,7 @@
           <select id="q-add-agent" v-model="selectedAgent" class="input-field">
             <option value="" disabled>Select extension...</option>
             <option v-for="ext in unassignedExtensions" :key="ext.id" :value="ext.id">
-              {{ ext.extension }} - {{ ext.name || 'Extension' }}
+              {{ extLabel(ext) }}
             </option>
           </select>
           <button type="button" class="btn btn-secondary" :disabled="!selectedAgent" @click="addAgent">Add</button>
@@ -293,9 +293,14 @@ const { errors, count: errorCount, validate } = useFormErrors(() => ({
   tier_rule_wait_sec: nonNegative(form.value.tier_rule_wait_sec),
 }))
 
+const extLabel = (ext) => {
+  const name = ext.effective_caller_id_name || [ext.first_name, ext.last_name].filter(Boolean).join(' ')
+  return name ? `${ext.extension} - ${name}` : ext.extension
+}
+
 const agentLabel = (agent) => {
   const ext = availableAgents.value.find(e => e.id === agent.extension_id)
-  if (ext) return `${ext.extension} - ${ext.name || 'Extension'}`
+  if (ext) return extLabel(ext)
   return agent.agent_name || `Extension #${agent.extension_id}`
 }
 
@@ -484,7 +489,7 @@ onMounted(async () => {
 .list-header {
   display: flex; align-items: center;
   background: var(--bg-hover); padding: 8px 12px; border-bottom: 1px solid var(--border-color);
-  font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;
+  font-size: 12px; font-weight: 500; color: var(--text-muted);
 }
 .col-agent { flex: 1; }
 .col-tier { width: 64px; text-align: center; margin: 0 8px; }

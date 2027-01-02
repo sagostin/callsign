@@ -9,7 +9,7 @@
       <p v-if="q.text" id="ask-text">{{ q.text }}</p>
       <label v-if="q.label" class="ask-field">
         <span>{{ q.label }}</span>
-        <input v-model="typed" class="ask-input" data-first />
+        <input v-model="typed" class="input-field ask-input" data-first />
       </label>
       <div class="ask-buttons">
         <button type="button" class="btn btn-secondary" :data-first="!q.label && q.danger ? '' : null" @click="answer(null)">{{ q.keep }}</button>
@@ -50,6 +50,6 @@ watch(() => route.fullPath, () => answer(null))
 .ask h2 { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.35; letter-spacing: normal; overflow-wrap: anywhere; }
 .ask p { margin: 8px 0 0; font-size: 14px; line-height: 1.5; color: var(--text-muted); white-space: pre-line; overflow-wrap: anywhere; }
 .ask-field { display: block; margin-top: 14px; font-size: 13px; font-weight: 500; }
-.ask-input { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 9px 11px; border: 1px solid var(--border-color); border-radius: var(--radius-sm, 6px); font: inherit; font-size: 14px; font-weight: 400; }
+.ask-input { width: 100%; margin-top: 6px; }
 .ask-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 </style>

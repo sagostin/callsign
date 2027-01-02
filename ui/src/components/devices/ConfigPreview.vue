@@ -55,7 +55,7 @@ h4 { margin: 16px 0 8px; font-size: var(--text-sm); }
 .note { margin: 8px 0 0; font-size: var(--text-sm); color: var(--text-secondary); }
 .cp-list { max-height: 220px; overflow: auto; border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
 table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); }
-td { padding: 6px 10px; border-bottom: 1px solid var(--border-color); overflow-wrap: anywhere; }
+td { overflow-wrap: anywhere; }
 .cp-file { max-height: 420px; overflow: auto; padding: 10px 0; background: var(--bg-hover); border: 1px solid var(--border-color); border-radius: var(--radius-sm);
   font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-xs); line-height: 1.5; white-space: pre; }
 .cp-file div { padding: 0 12px; width: max-content; min-width: 100%; box-sizing: border-box; }

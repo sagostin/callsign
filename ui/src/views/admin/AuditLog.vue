@@ -3,7 +3,6 @@
     <div class="view-header">
       <div class="header-content">
         <h2>Audit Log</h2>
-        <p class="text-muted text-sm">Track all administrative actions and system changes.</p>
       </div>
       <div class="header-actions">
         <button class="btn-secondary" :disabled="exporting || !total" @click="exportLogs">
@@ -15,32 +14,20 @@
     <!-- Stats Row -->
     <div class="stats-row">
       <div class="stat-card">
-        <div class="stat-icon total"><ActivityIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ counts.all ?? '–' }}</span>
-          <span class="stat-label">Total Events</span>
-        </div>
+        <span class="stat-value">{{ counts.all ?? '–' }}</span>
+        <span class="stat-label">Total events</span>
       </div>
       <div class="stat-card">
-        <div class="stat-icon today"><ClockIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ counts.today ?? '–' }}</span>
-          <span class="stat-label">Today</span>
-        </div>
+        <span class="stat-value">{{ counts.today ?? '–' }}</span>
+        <span class="stat-label">Today</span>
       </div>
       <div class="stat-card">
-        <div class="stat-icon security"><ShieldIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ counts.security ?? '–' }}</span>
-          <span class="stat-label">Security Events</span>
-        </div>
+        <span class="stat-value">{{ counts.security ?? '–' }}</span>
+        <span class="stat-label">Security events</span>
       </div>
       <div class="stat-card">
-        <div class="stat-icon config"><SettingsIcon class="icon" /></div>
-        <div class="stat-info">
-          <span class="stat-value">{{ counts.configuration ?? '–' }}</span>
-          <span class="stat-label">Config Changes</span>
-        </div>
+        <span class="stat-value">{{ counts.configuration ?? '–' }}</span>
+        <span class="stat-label">Config changes</span>
       </div>
     </div>
 
@@ -80,38 +67,30 @@
           :key="log.id"
           :class="log.severity"
         >
-          <div class="log-icon" :class="log.category">
-            <UserIcon v-if="log.category === 'user'" class="icon-sm" />
-            <ShieldIcon v-else-if="log.category === 'security'" class="icon-sm" />
-            <SettingsIcon v-else-if="log.category === 'configuration'" class="icon-sm" />
-            <PhoneIcon v-else-if="log.category === 'telephony'" class="icon-sm" />
-            <ActivityIcon v-else class="icon-sm" />
-          </div>
-          
           <div class="log-content">
             <div class="log-header">
-              <span class="log-action">{{ log.action }}</span>
+              <span class="log-action">{{ log.action }}<span v-if="log.severity !== 'info'" class="badge" :class="log.severity === 'critical' ? 'badge-bad' : 'badge-warn'">{{ log.severity === 'critical' ? 'Critical' : 'Warning' }}</span></span>
               <span class="log-time">{{ log.time }}</span>
             </div>
             <div class="log-details">
-              <span class="log-user"><UserIcon class="detail-icon" /> {{ log.user }}</span>
+              <span class="log-user">{{ log.user }}</span>
               <span class="log-resource" v-if="log.resource">
-                <FolderIcon class="detail-icon" /> {{ log.resource.replace(/gateway/g, 'trunk') }}
+                {{ log.resource.replace(/gateway/g, 'trunk') }}
               </span>
               <span class="log-ip" v-if="log.ip">
-                <GlobeIcon class="detail-icon" /> {{ log.ip }}
+                {{ log.ip }}
               </span>
-              <span class="log-ua" v-if="log.userAgent">
-                <MonitorIcon class="detail-icon" /> {{ log.userAgent }}
+              <span class="log-ua" v-if="log.userAgent" :title="log.userAgent">
+                {{ browser(log.userAgent) }}
               </span>
             </div>
-            <div class="log-description" v-if="log.description">
+            <div class="log-description" v-if="log.description && !log.description.startsWith(`By ${log.user} `)">
               {{ log.description }}
             </div>
             <div class="log-changes" v-if="log.changes">
               <button class="expand-btn" @click="log.expanded = !log.expanded">
                 <ChevronDownIcon class="icon-xs" :class="{ rotated: log.expanded }" />
-                View Changes
+                What changed
               </button>
               <div class="changes-content" v-if="log.expanded">
                 <div class="change-item" v-for="(change, key) in log.changes" :key="key">
@@ -124,9 +103,6 @@
             </div>
           </div>
 
-          <div class="log-severity">
-            <span class="severity-badge" :class="log.severity">{{ log.severity }}</span>
-          </div>
         </div>
       </div>
 
@@ -150,15 +126,9 @@
 
 <script setup>
 import { ref, computed, onMounted, inject, watch, onBeforeUnmount } from 'vue'
-import {
-  Activity as ActivityIcon, Clock as ClockIcon, Shield as ShieldIcon, 
-  Settings as SettingsIcon, Search as SearchIcon, Download as DownloadIcon,
-  User as UserIcon, Phone as PhoneIcon, Folder as FolderIcon, Globe as GlobeIcon,
-  Monitor as MonitorIcon,
-  ChevronDown as ChevronDownIcon, ChevronLeft as ChevronLeftIcon, 
-  ChevronRight as ChevronRightIcon, ArrowRight as ArrowRightIcon
-} from 'lucide-vue-next'
+import { Activity as ActivityIcon, Search as SearchIcon, Download as DownloadIcon, ChevronDown as ChevronDownIcon, ChevronLeft as ChevronLeftIcon, ChevronRight as ChevronRightIcon, ArrowRight as ArrowRightIcon } from 'lucide-vue-next'
 import { auditLogAPI } from '@/services/api'
+import { browser } from '@/utils/browser'
 
 const toast = inject('toast')
 const loading = ref(false)
@@ -297,11 +267,12 @@ function downloadFile(blob, filename) {
 function formatAction(action, resource) {
   const actionLabels = {
     create: 'Created', update: 'Updated', delete: 'Deleted',
-    login: 'Logged In', logout: 'Logged Out',
+    login: 'Signed in', logout: 'Signed out',
     export: 'Exported', import: 'Imported',
     config: 'Configuration Changed', call: 'Call Event'
   }
   const label = actionLabels[action] || action
+  if (action === 'login' || action === 'logout') return label
   // "system/gateways" reads as "System trunks"
   const words = resource ? resource.replace(/gateway/g, 'trunk').replace(/[_/-]/g, ' ') : ''
   const resourceLabel = words.charAt(0).toUpperCase() + words.slice(1)
@@ -343,29 +314,10 @@ function buildChanges(oldVal, newVal) {
 <style scoped>
 .audit-log-page { padding: 0; }
 
-.view-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-lg); }
-.header-content h2 { margin: 0 0 4px; }
-.header-actions { display: flex; gap: 12px; }
-
 /* Stats */
-.stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: var(--spacing-lg); }
-.stat-card { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; display: flex; align-items: center; gap: 12px; }
-.stat-icon { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
-.stat-icon .icon { width: 20px; height: 20px; }
-.stat-icon.total { background: #f3e8ff; color: #7c3aed; }
-.stat-icon.today { background: #dbeafe; color: #2563eb; }
-.stat-icon.security { background: #fee2e2; color: #dc2626; }
-.stat-icon.config { background: #dcfce7; color: #16a34a; }
-.stat-info { display: flex; flex-direction: column; }
-.stat-value { font-size: 20px; font-weight: 700; }
-.stat-label { font-size: 12px; color: var(--text-muted); }
 
 /* Filters */
-.filter-bar { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
-.search-box { position: relative; flex: 1; min-width: 200px; max-width: 320px; }
-.search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--text-muted); }
-.search-input { width: 100%; padding: 10px 12px 10px 38px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 13px; }
-.filter-select { padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 13px; background: white; }
+.search-input { width: 100%; }
 
 /* Logs Container */
 .logs-container { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow: hidden; }
@@ -375,26 +327,17 @@ function buildChanges(oldVal, newVal) {
 .log-entry {
   display: flex;
   gap: 16px;
-  padding: 16px 20px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--border-color);
-  border-left: 3px solid transparent;
   transition: background 0.15s;
 }
 .log-entry:last-child { border-bottom: none; }
 .log-entry:hover { background: var(--bg-app); }
-.log-entry.info { border-left-color: #3b82f6; }
-.log-entry.warning { border-left-color: #f59e0b; }
-.log-entry.critical { border-left-color: #ef4444; }
 
-.log-icon { width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.log-icon.security { background: #fee2e2; color: #dc2626; }
-.log-icon.configuration { background: #dcfce7; color: #16a34a; }
-.log-icon.user { background: #dbeafe; color: #2563eb; }
-.log-icon.telephony { background: #f3e8ff; color: #7c3aed; }
 
 .log-content { flex: 1; min-width: 0; }
 .log-header { display: flex; justify-content: space-between; margin-bottom: 4px; }
-.log-action { font-weight: 600; font-size: 14px; }
+.log-action { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--text-primary); }
 .log-time { font-size: 12px; color: var(--text-muted); }
 
 .log-details { display: flex; gap: 16px; margin-bottom: 6px; flex-wrap: wrap; }
@@ -416,11 +359,6 @@ function buildChanges(oldVal, newVal) {
 .change-arrow { width: 12px; height: 12px; color: var(--text-muted); }
 .change-new { color: #16a34a; font-weight: 500; }
 
-.log-severity { flex-shrink: 0; }
-.severity-badge { font-size: 10px; font-weight: 700; padding: 4px 10px; border-radius: 4px; text-transform: uppercase; }
-.severity-badge.info { background: #dbeafe; color: #2563eb; }
-.severity-badge.warning { background: #fef3c7; color: #b45309; }
-.severity-badge.critical { background: #fee2e2; color: #dc2626; }
 
 .empty-state { text-align: center; padding: 48px; color: var(--text-muted); }
 .empty-icon { width: 48px; height: 48px; opacity: 0.3; margin-bottom: 16px; }
@@ -434,16 +372,8 @@ function buildChanges(oldVal, newVal) {
 .page-number { font-size: 13px; font-weight: 600; padding: 0 8px; }
 
 /* Buttons */
-.btn-secondary { display: flex; align-items: center; gap: 6px; background: white; border: 1px solid var(--border-color); padding: 10px 16px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; }
-.btn-icon { width: 16px; height: 16px; }
 
 .icon-sm { width: 16px; height: 16px; }
 .icon-xs { width: 12px; height: 12px; }
 .icon { width: 20px; height: 20px; }
-
-@media (max-width: 768px) {
-  .stats-row { grid-template-columns: repeat(2, 1fr); }
-  .filter-bar { flex-direction: column; }
-  .search-box { max-width: none; }
-}
 </style>

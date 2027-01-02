@@ -1,12 +1,12 @@
 <template>
   <div class="view-header">
     <div class="header-left">
-      <button class="back-link" @click="$router.push('/admin/extensions')">← Back to Extensions</button>
+      <button class="form-page-back" @click="$router.push('/admin/extensions')"><ChevronLeft aria-hidden="true" />Extensions</button>
       <h2>{{ isNew ? 'New Extension' : `${extension.firstName} ${extension.lastName}` }}</h2>
-      <span v-if="!isNew" class="ext-badge">Ext {{ extension.ext }}</span>
+      <span v-if="!isNew" class="ext-badge">Ext. {{ extension.ext }}</span>
     </div>
     <div class="header-actions" v-if="!isNew">
-      <button class="btn-danger" @click="showDeleteModal = true">Delete extension</button>
+      <button class="btn-danger-outline" @click="showDeleteModal = true">Delete extension</button>
     </div>
   </div>
 
@@ -444,7 +444,7 @@
           <p>No phone number rings this extension directly.</p>
         </div>
 
-        <div class="form-group" style="margin-top: 1rem;">
+        <div class="form-group assign-row" style="margin-top: 1rem;">
           <label for="did-assign">Send a number here</label>
           <select id="did-assign" v-model="selectedDIDId" class="input-field">
             <option value="">Select a number...</option>
@@ -459,7 +459,6 @@
             class="btn-primary"
             :disabled="!selectedDIDId"
             @click="assignDID"
-            style="margin-top: 0.5rem;"
           >
             Send to {{ extension.ext }}
           </button>
@@ -489,6 +488,7 @@ import { ref, computed, onMounted, inject, nextTick, watch } from 'vue'
 import { showProblem, useFormErrors, useUnsavedChanges } from '@/composables/useForm'
 import SaveBar from '@/components/forms/SaveBar.vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ChevronLeft } from 'lucide-vue-next'
 import StatusBadge from '../../components/common/StatusBadge.vue'
 import { loadExtensionStatus, presenceOf } from '@/composables/extensionStatus'
 import InheritedSettings from '@/components/settings/InheritedSettings.vue'
@@ -502,7 +502,7 @@ import { addressAllowed, addressList, addressesOK, anyAddress, limitOK, limitVal
 import CallHandling from '@/components/calls/CallHandling.vue'
 import MailboxGreeting from '@/components/voicemail/MailboxGreeting.vue'
 import TryCall from '@/components/calls/TryCall.vue'
-import { extensionsAPI, extensionProfilesAPI, classesOfServiceAPI, usersAPI, numbersAPI, locationAPI, signedInAPI, voicemailAPI, tenantSettingsAPI } from '@/services/api'
+import { extensionsAPI, extensionProfilesAPI, classesOfServiceAPI, numbersAPI, locationAPI, signedInAPI, voicemailAPI, tenantSettingsAPI } from '@/services/api'
 import { useLocale } from '@/services/locale'
 
 const locale = useLocale()
@@ -1128,61 +1128,9 @@ const confirmDelete = async () => {
   gap: 4px;
 }
 
-.back-link {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 0;
-  font-size: var(--text-xs);
-  text-align: left;
-}
-.back-link:hover { text-decoration: underline; color: var(--primary-color); }
 
-.ext-badge {
-  display: inline-block;
-  background: var(--bg-app);
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  font-family: monospace;
-}
-
-.tabs {
-  display: flex;
-  gap: 2px;
-  margin-top: var(--spacing-lg);
-  border-bottom: 1px solid var(--border-color);
-}
-
-.tab {
-  padding: 8px 16px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-bottom: none;
-  cursor: pointer;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--text-muted);
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-}
-
-.tab.active {
-  background: white;
-  border-color: var(--border-color);
-  color: var(--primary-color);
-  margin-bottom: -1px;
-}
-
-.tab-content {
-  background: white;
-  border: 1px solid var(--border-color);
-  border-top: none;
-  padding: var(--spacing-xl);
-  border-radius: 0 0 var(--radius-md) var(--radius-md);
-}
+.assign-row .btn-primary { align-self: flex-start; margin-top: 8px; }
+.ext-badge { color: var(--text-secondary); font-size: var(--text-sm); }
 
 /* Form Layouts */
 .form-layout {
@@ -1248,12 +1196,6 @@ const confirmDelete = async () => {
   gap: var(--spacing-md);
 }
 
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .form-group.full-span {
   grid-column: span 2;
 }
@@ -1264,17 +1206,7 @@ const confirmDelete = async () => {
   font-weight: 500;
   color: var(--text-primary);
 }
-
-.input-field {
-  padding: 10px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-}
-.input-field.code { font-family: monospace; }
-.input-field[readonly] { background: var(--bg-app); }
 .input-field.small { width: 100px; }
-.input-field:focus { outline: none; border-color: var(--primary-color); }
 
 .input-group {
   display: flex;
@@ -1282,11 +1214,6 @@ const confirmDelete = async () => {
 }
 .input-group .input-field { flex: 1; }
 .two-step-row { align-items: center; min-height: 36px; justify-content: space-between; }
-
-.help-text {
-  font-size: 11px;
-  color: var(--text-muted);
-}
 
 /* Profile Card */
 .profile-card select {
@@ -1338,7 +1265,6 @@ const confirmDelete = async () => {
   color: var(--text-main);
 }
 
-
 /* Status Card */
 .status-card {
   background: var(--bg-app);
@@ -1355,7 +1281,6 @@ const confirmDelete = async () => {
 .status-row .value { font-weight: 500; }
 .status-row .value.muted { font-weight: 400; color: var(--text-muted); }
 
-
 .disabled-notice {
   padding: 24px;
   text-align: center;
@@ -1364,37 +1289,6 @@ const confirmDelete = async () => {
 
 /* Panel Header */
 /* Buttons */
-.btn-primary {
-  background-color: var(--primary-color);
-  color: white;
-  border: none;
-  padding: 10px 24px;
-  border-radius: var(--radius-sm);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.btn-secondary {
-  background: white;
-  border: 1px solid var(--border-color);
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--text-main);
-  cursor: pointer;
-}
-.btn-secondary.small { padding: 6px 12px; font-size: 12px; }
-
-.btn-danger {
-  background: #fef2f2;
-  color: #dc2626;
-  border: 1px solid #fecaca;
-  padding: 8px 16px;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
 
 .text-bad { color: var(--status-bad); }
 .phones-at { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 13px; color: var(--text-muted); }
@@ -1420,15 +1314,6 @@ input:checked + .slider:before { transform: translateX(18px); }
 .slider.round:before { border-radius: 50%; }
 
 /* Modal */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-}
 .modal {
   background: white;
   padding: 24px;
@@ -1437,7 +1322,6 @@ input:checked + .slider:before { transform: translateX(18px); }
   box-shadow: var(--shadow-lg);
 }
 .modal h3 { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 
 /* Call Handling Tab */
 /* DID Section */
@@ -1487,8 +1371,6 @@ p.cid-warning { max-width: none; }
   .form-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
-  .tabs { flex-wrap: wrap; }
-  .tab-content { padding: var(--spacing-md); }
   .card { padding: var(--spacing-md); }
   .form-grid { grid-template-columns: minmax(0, 1fr); }
   .form-group.full-span { grid-column: auto; }

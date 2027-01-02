@@ -4,7 +4,6 @@
     <div class="view-header">
       <div class="view-header-content">
         <h1 class="view-header-title">Dashboard</h1>
-        <p class="view-header-subtitle">Live calls, registrations and alerts for this tenant</p>
       </div>
       <div class="view-header-actions">
         <button class="btn btn-secondary" @click="refreshData">
@@ -15,33 +14,29 @@
     </div>
 
     <!-- Stats Grid -->
-    <div class="stats-grid">
+    <div class="stats-row">
       <StatCard 
         label="Active Calls" 
         :value="stats.activeCalls" 
         :subtext="stats.activeCallsSub"
-        iconName="calls"
         variant="info"
       />
       <StatCard 
         label="Extensions Online"
         :value="stats.registrations" 
         :subtext="stats.registrationsSub"
-        iconName="users"
         variant="success"
       />
       <StatCard 
         label="Failed Calls (1h)" 
         :value="stats.failedCalls" 
         :subtext="stats.failedCallsSub"
-        iconName="alert"
         :variant="failedCallsVariant"
       />
       <StatCard 
         label="Phone System"
         :value="stats.health" 
         :subtext="stats.healthSub"
-        iconName="activity"
         :variant="phoneSystemDown ? 'error' : 'success'"
       />
     </div>
@@ -86,8 +81,7 @@
             <h3 class="panel-title">Recent Alerts</h3>
           </div>
           <button class="btn btn-sm btn-ghost" @click="$router.push('/admin/audit-log')">
-            View All
-            <ArrowRightIcon class="btn-icon-sm" />
+            View all
           </button>
         </div>
         <div class="panel-body">
@@ -345,12 +339,6 @@ onUnmounted(() => {
 
 <style scoped>
 /* Stats Grid */
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: var(--spacing-5);
-  margin-bottom: var(--spacing-6);
-}
 
 /* Dashboard Panels */
 .dashboard-panels {
@@ -432,11 +420,9 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: var(--spacing-1-5);
-  font-size: var(--text-xs);
-  font-weight: var(--font-semibold);
+  font-size: 12px;
+  font-weight: 500;
   color: var(--status-good);
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-wider);
 }
 
 .live-dot {
@@ -469,18 +455,12 @@ onUnmounted(() => {
   transition: transform var(--transition-fast);
 }
 
-.alert-item:hover {
-  transform: translateX(2px);
-}
-
 .alert-item.bad {
   background: var(--status-bad-subtle);
-  border-left: 3px solid var(--status-bad);
 }
 
 .alert-item.warn {
   background: var(--status-warn-subtle);
-  border-left: 3px solid var(--status-warn);
 }
 
 .alert-icon {
@@ -546,7 +526,7 @@ onUnmounted(() => {
   padding: var(--spacing-3);
   background: var(--bg-hover);
   border-radius: var(--radius-md);
-  transition: all var(--transition-fast);
+  transition: var(--transition-colors);
 }
 
 .live-call-item:hover {
@@ -568,10 +548,8 @@ onUnmounted(() => {
 }
 
 .party-label {
-  font-size: var(--text-xs);
+  font-size: 12px;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-wider);
 }
 
 .party-number {
@@ -617,15 +595,6 @@ onUnmounted(() => {
 }
 
 /* Button Icons */
-.btn-icon {
-  width: 16px;
-  height: 16px;
-}
-
-.btn-icon-sm {
-  width: 14px;
-  height: 14px;
-}
 
 /* Mobile Responsive */
 @media (max-width: 1024px) {
@@ -635,10 +604,6 @@ onUnmounted(() => {
 }
 
 @media (max-width: 768px) {
-  .stats-grid {
-    grid-template-columns: repeat(2, 1fr);
-    gap: var(--spacing-4);
-  }
   
   .dashboard-panels {
     grid-template-columns: 1fr;
@@ -654,9 +619,6 @@ onUnmounted(() => {
 }
 
 @media (max-width: 480px) {
-  .stats-grid {
-    grid-template-columns: 1fr;
-  }
   
   .call-parties {
     flex-direction: column;

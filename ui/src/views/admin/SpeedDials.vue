@@ -15,9 +15,9 @@
     <!-- Empty State -->
     <div v-else-if="!loading && groups.length === 0" class="empty-state">
       <ZapIcon class="empty-icon" />
-      <h3>No Speed Dials Yet</h3>
+      <h3>No speed dials yet</h3>
       <p>Make a list to give the numbers people call often a short code, like *01.</p>
-      <button class="btn-primary" @click="$router.push('/admin/speed-dials/new')">Create First List</button>
+      <button class="btn-primary" @click="$router.push('/admin/speed-dials/new')">New list</button>
     </div>
 
     <!-- Groups Grid -->
@@ -27,7 +27,7 @@
           <div class="group-info">
             <h3>{{ group.name }}</h3>
             <div class="group-meta">
-              <span class="prefix-badge">Prefix: {{ group.prefix }}</span>
+              <span class="entry-count">Starts with {{ group.prefix }}</span>
               <span class="entry-count">{{ group.entries?.length || 0 }} {{ group.entries?.length === 1 ? 'number' : 'numbers' }}</span>
               <button class="status-badge" :class="group.enabled ? 'on' : 'off'" role="switch" :aria-checked="group.enabled"
                 :aria-label="group.name" :disabled="busyId === group.id" @click="toggle(group)">{{ group.enabled ? 'On' : 'Off' }}</button>
@@ -115,12 +115,6 @@ async function deleteGroup(group) {
 
 <style scoped>
 .view-container { padding: 0; }
-.view-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; }
-.view-header h2 { margin: 0 0 4px; }
-
-.btn-primary { display: flex; align-items: center; gap: 6px; background: var(--primary-color); color: white; border: none; padding: 8px 16px; border-radius: var(--radius-sm); font-weight: 500; cursor: pointer; }
-.btn-icon { background: none; border: none; cursor: pointer; padding: 6px; color: var(--text-muted); border-radius: 4px; }
-.btn-icon:hover { background: var(--bg-app); color: var(--text-primary); }
 
 .empty-state { text-align: center; padding: 60px 20px; background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); }
 .empty-icon { width: 48px; height: 48px; margin-bottom: 16px; color: var(--text-muted); }
@@ -131,17 +125,17 @@ async function deleteGroup(group) {
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.groups-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 20px; }
+.groups-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 20px; }
 .group-card { background: white; border: 1px solid var(--border-color); border-radius: var(--radius-md); overflow: hidden; }
-.group-header { display: flex; justify-content: space-between; align-items: flex-start; padding: 16px; border-bottom: 1px solid var(--border-color); background: var(--bg-app); }
+.group-header { display: flex; justify-content: space-between; align-items: flex-start; padding: 16px; border-bottom: 1px solid var(--border-color); }
 .group-info h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
 .group-meta { display: flex; gap: 10px; align-items: center; }
-.prefix-badge { font-size: 11px; font-family: monospace; background: #fef3c7; color: #b45309; padding: 2px 8px; border-radius: 4px; font-weight: 600; }
 .entry-count { font-size: 12px; color: var(--text-muted); }
 .group-actions { display: flex; gap: 4px; }
 
-.entries-list { padding: 8px; max-height: 200px; overflow-y: auto; background: #f8fafc; }
-.entry-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: white; border-radius: 6px; margin-bottom: 4px; }
+.entries-list { padding: 4px 16px; max-height: 240px; overflow-y: auto; }
+.entry-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+.entry-row + .entry-row { border-top: 1px solid var(--border-color); }
 .group-card.off .entries-list { opacity: 0.55; }
 .status-badge { border: none; padding: 2px 10px; border-radius: 4px; font-size: 12px; font-weight: 600; cursor: pointer; }
 .status-badge.on { background: #dcfce7; color: #15803d; }

@@ -24,7 +24,7 @@
 .help { font-size: 13px; color: var(--text-main); line-height: 1.6; }
 .help p { margin: 0 0 12px; }
 .vars { border-collapse: collapse; width: 100%; margin-bottom: 12px; }
-.vars td { padding: 6px 8px; border-bottom: 1px solid var(--border-color); vertical-align: top; overflow-wrap: anywhere; }
+.vars td { vertical-align: top; overflow-wrap: anywhere; }
 .vars td:first-child { width: 45%; }
 .help code { font-size: 12px; background: var(--bg-app); padding: 1px 4px; border-radius: 3px; }
 </style>

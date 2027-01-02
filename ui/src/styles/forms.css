@@ -23,10 +23,16 @@
   background: none;
   border: none;
   padding: 0;
-  font-size: var(--text-xs);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: -3px;
+  font-size: 13px;
   color: var(--text-muted);
+  text-decoration: none;
   cursor: pointer;
 }
+.form-page-back svg { width: 15px; height: 15px; }
 .form-page-back:hover { color: var(--primary-color); text-decoration: underline; }
 .form-page-title { margin: 0; font-size: var(--text-xl); font-weight: var(--font-semibold); color: var(--text-primary); }
 .form-page-subtitle { margin: 0; font-size: var(--text-sm); color: var(--text-muted); }
@@ -50,17 +56,16 @@
 
 .form-page-footer {
   position: sticky;
-  bottom: 0;
+  bottom: calc(-1 * var(--spacing-6)); /* into the page padding, so nothing shows below it */
   z-index: 5;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: var(--spacing-3);
-  padding: var(--spacing-3) var(--spacing-4);
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  box-shadow: 0 -4px 12px -6px rgb(15 23 42 / 0.12);
+  padding: var(--spacing-3) 0 var(--spacing-4);
+  margin-bottom: calc(-1 * var(--spacing-6));
+  background: var(--bg-app);
+  border-top: 1px solid var(--border-color);
 }
 .form-page-status { margin-right: auto; font-size: var(--text-sm); min-width: 0; }
 .form-page-error { color: var(--status-bad); font-weight: var(--font-medium); }
@@ -70,7 +75,7 @@
 .fs {
   background: var(--bg-card);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   padding: var(--spacing-5) var(--spacing-6);
 }
 .fs--flush { background: none; border: none; border-radius: 0; padding: 0; }
@@ -93,42 +98,22 @@
 .ff { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ff--full { grid-column: 1 / -1; }
 .ff-label {
-  font-size: 11px;
-  font-weight: var(--font-bold);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: var(--font-medium);
+  line-height: 18px;
+  color: var(--text-primary);
 }
 .ff-req { color: var(--status-bad); }
 .ff-opt {
   margin-left: 6px;
-  font-weight: var(--font-medium);
-  text-transform: none;
-  letter-spacing: 0;
-  color: var(--text-placeholder);
+  font-weight: var(--font-normal);
+  color: var(--text-muted);
 }
 .ff-hint { margin: 0; font-size: var(--text-xs); color: var(--text-muted); line-height: 1.4; }
 .ff-error { margin: 0; font-size: var(--text-xs); color: var(--status-bad); font-weight: var(--font-medium); }
 
 /* Controls */
-.cs-form .input-field {
-  width: 100%;
-  padding: 8px 10px;
-  font-size: var(--text-sm);
-  color: var(--text-primary);
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  outline: none;
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
-}
-.cs-form .input-field:hover:not(:disabled) { border-color: var(--border-hover); }
-.cs-form .input-field:focus { border-color: var(--border-focus); box-shadow: 0 0 0 3px var(--primary-light); }
-.cs-form .input-field:disabled,
-.cs-form input.input-field[readonly] { background: var(--bg-hover); color: var(--text-muted); cursor: not-allowed; }
-.cs-form textarea.input-field { resize: vertical; min-height: 64px; font-family: inherit; }
-.cs-form .input-field.mono,
-.cs-form textarea.input-field.mono { font-family: var(--font-mono); }
+.cs-form .input-field { width: 100%; }
 
 .ff.ff--invalid :is(.input-field, .dp-control) { border-color: var(--status-bad); }
 .ff.ff--invalid :is(.input-field, .dp-control):focus { box-shadow: 0 0 0 3px var(--status-bad-bg); }
@@ -189,6 +174,7 @@
   .fs { padding: var(--spacing-4); }
   .fs-cols-2 { grid-template-columns: minmax(0, 1fr); }
   .form-page-head { flex-direction: column; align-items: stretch; }
-  .form-page-footer { flex-wrap: wrap; }
+  .form-page-footer { flex-wrap: wrap; bottom: calc(-1 * var(--spacing-3)); margin-bottom: calc(-1 * var(--spacing-3)); }
+  .form-page-footer .btn { flex: 1; }
   .form-page-status { flex-basis: 100%; }
 }
