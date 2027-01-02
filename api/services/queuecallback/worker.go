@@ -397,7 +397,7 @@ func (w *Worker) call(q *models.Queue, tenant *models.Tenant, cb *models.QueueCa
 		o = w.dial(command(q, tenant, cb, from, gw.Leg(pick.Sent), []string{
 			"callsign_route=" + varValue(pick.Route.Name), "callsign_gateway=" + gw.GatewayName,
 			"callsign_route_dest=" + pick.Sent, "callsign_route_class=" + varValue(models.RouteOwnClass(pick.Route.TollAllow)),
-			models.LineVars(w.DB, cb.TenantID, false)}))
+			pick.CarrierVars(models.LineVars(w.DB, cb.TenantID, false), cb.TenantID, "")}))
 		if o.noLine = o.congested && models.LinesFull(w.DB, w.Switch.API, cb.TenantID); o.noLine {
 			break
 		}

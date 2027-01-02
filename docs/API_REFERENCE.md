@@ -243,6 +243,9 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 | PUT | `/api/routing-rules/:id/enabled` | Turn one on or off |
 | PUT | `/api/routing-rules/order` | Put them in order: every rule's id, first to last |
 | POST | `/api/routing-rules/test` | What would happen to a call to `number` from `extension`. Places no call |
+| CRUD | `/api/call-limits[/:id]` | The tenant's call limits: `who` (`extension`, `tenant`), `kind` (empty for every outside call, `international`, `premium`…), `period` (`hour`, `day`), `calls`, `minutes`, `action` (`warn`, `stop`), `enabled`. The list also has the provider's limits (`provider`), what was reached in 30 days (`hits`) and `countries` |
+| PUT | `/api/call-limits/countries` | Where abroad the tenant may call (`countries`, such as `["+44", "+1876"]`); empty is everywhere |
+| POST | `/api/call-limits/hits/:id/allow` | Start a limit's count over after it was reached; not for the provider's |
 | CRUD | `/api/account-codes[/:id]` | The tenant's account codes (tenant admins). Send the digits as `pin`; they are never returned. The list also names the rules that ask for a code (`routes`) and how many codes work for each |
 | POST | `/api/account-codes/import` | Add up to 2,000 codes (`codes`); returns the ones it skipped and why |
 | PUT | `/api/account-codes/check` | The connector that decides on codes that aren't on the list (`connector_id`, `path`, `enabled`); `connector_id` 0 stops asking |
@@ -430,6 +433,8 @@ These need full access. A limited admin's request outside their group is answere
 | POST | `/api/tenant/emergency-alerts/test` | Send them a test |
 | GET | `/api/tenant/emergency-calls` | Emergency calls made, with who was told |
 | GET | `/api/tenant/emergency-routing` | Whether emergency numbers can be called from each location |
+| CRUD | `/api/system/call-limits[/:id]` | Limits on tenants' outside calls (system admins), as `/api/call-limits` with `only_tenant` or `only_plan`; neither is for all |
+| POST | `/api/system/call-limits/hits/:id/allow` | Start any tenant's count over |
 | GET/POST/PUT/DELETE | `/api/system/call-blocks[/:id]` | Numbers blocked for every tenant (system admins) |
 | POST | `/api/system/call-blocks/import` | Block a list of numbers for every tenant; returns the ones it skipped and why |
 | GET/POST/PUT/DELETE | `/api/system/countries[/:code]` | Countries tenants can be in. Built-in ones take only `emergency_numbers`, added to their own; an added one can't be deleted while in use (system admins) |

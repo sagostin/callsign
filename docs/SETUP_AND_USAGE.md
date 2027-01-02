@@ -391,8 +391,8 @@ Admins who sign in only through single sign-on get no link. Neither do extension
 
 The bell at the top of the admin pages lists what went wrong lately and may need someone. What comes in while a page is open also pops up, within about 20 seconds.
 
-- **On a tenant's pages**, for 7 days: emergency calls (not address checks), voicemails nobody on call took, and faxes that weren't sent after every try. Admins who manage only some things see the alerts of those.
-- **On the system's pages**: trouble with the servers for as long as it lasts, and backups that failed, or couldn't be copied off the server, in the last 7 days. The dashboard's System Alerts counts the same.
+- **On a tenant's pages**, for 7 days: emergency calls (not address checks), voicemails nobody on call took, faxes that weren't sent after every try, and [call limits](#call-limits) that were reached. Admins who manage only some things see the alerts of those.
+- **On the system's pages**: trouble with the servers for as long as it lasts, and backups that failed, or couldn't be copied off the server, and call limits of the system's that a tenant reached, in the last 7 days. The dashboard's System Alerts counts the same.
 
 The number is how many you haven't seen; opening the bell marks them as seen, for you only. Ordinary calls, voicemails and texts aren't listed.
 
@@ -465,6 +465,24 @@ Refuse calls from numbers you don't want, and stop calls to numbers nobody shoul
 Each rule shows how many calls it has stopped, and a blocked call's journey names the rule.
 
 **For every tenant**: system admins keep a list at **System → Block List**. It works the same way, with numbers written with + and the country code, and applies to all tenants from the next call. Tenants can't turn it off. They see that the provider's list stopped a call, but not its notes. For an hour after someone in a tenant calls an emergency number, neither list stops calls coming in to that tenant.
+
+### Call Limits
+
+A phone password that gets out can cost thousands in a night. Call limits catch that: when an extension or the whole company makes more outside calls than usual, admins get an email and an alert in the bell, and if you choose, more of those calls are refused.
+
+Set them at **Admin → Call Limits**:
+
+- **Counts**: all outside calls, international calls, or a class of call such as premium-rate. From the United States and Canada, international includes the other countries dialled with +1, such as Jamaica, and 900 numbers.
+- **For**: each extension, or the whole company.
+- **Limit**: calls, minutes or both, in the last hour or the last 24 hours. Calls that weren't answered count as calls.
+- **At the limit**: email only, or email and refuse. Refused calls work again as earlier ones pass out of that time, or at once with **Allow again** under what was reached. Calls already going on aren't cut off.
+- **Calls abroad**: every country, or only those you list.
+
+Limits apply to phones, apps, forwards, faxes and the API. Broadcasts, queue callbacks and calls to people on duty count for the company, not for an extension. Emergency and toll-free calls are never counted or refused.
+
+**For every tenant**: system admins set limits at **System → Call Limits**, for all tenants, a plan or one tenant. The closest one counts, so a tenant that calls abroad a lot can have a higher limit, or none (leave calls and minutes empty). A new system starts with two that only send email: 20 international calls or 120 minutes an hour for each extension, and 200 calls or 1,000 minutes a day for each tenant. Tenants see these limits and can add their own, but only a system admin can lift what the system's limit stopped.
+
+Emails about limits go to the tenant's admins. System admins get one too when a limit of theirs is reached. Integrations can subscribe to `call.limit_reached`.
 
 ### Account Codes
 

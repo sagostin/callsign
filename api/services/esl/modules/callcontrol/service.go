@@ -623,7 +623,11 @@ func (s *Service) buildDialString(ctx *callContext, d models.RingGroupDestinatio
 func (s *Service) handleOutboundCall(ctx *callContext) {
 	// Call classes come from the authenticated channel (the directory sets
 	// toll_allow), never from the caller ID number, which a phone can set.
-	switch s.routeOutside(ctx, ctx.dest, ctx.tollAllow, ctx.tags, "the caller's call permissions", 0) {
+	caller := ""
+	if ext := s.callerExtension(ctx); ext != nil {
+		caller = ext.Extension
+	}
+	switch s.routeOutside(ctx, ctx.dest, caller, ctx.tollAllow, ctx.tags, "the caller's call permissions", 0) {
 	case outsideBarred:
 		ctx.conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)
 	case outsideNoRoute:
@@ -641,10 +645,10 @@ const (
 
 // routeOutside sends the call to number through the tenant's outbound
 // routes, if tollAllow (the call classes of whoever is responsible for
-// the call) allows it. whose names them for the journey. timeout, if set,
-// limits how long it rings.
-func (s *Service) routeOutside(ctx *callContext, number, tollAllow string, tags []string, whose string, timeout int) outsideResult {
-	pick, res := s.pickRoute(ctx, number, tollAllow, tags, whose)
+// the call) allows it. extension is theirs, "" for nobody's. whose names
+// them for the journey. timeout, if set, limits how long it rings.
+func (s *Service) routeOutside(ctx *callContext, number, extension, tollAllow string, tags []string, whose string, timeout int) outsideResult {
+	pick, res := s.pickRoute(ctx, number, extension, tollAllow, tags, whose)
 	if res != outsideRouted {
 		return res
 	}
@@ -682,8 +686,8 @@ type failoverGateway struct{ name, dial string }
 // pickRoute translates number to E.164, checks it against tollAllow and
 // finds the first enabled route (and gateway) allowed to carry it. whose
 // names the permissions in the journey when the number is barred.
-func (s *Service) pickRoute(ctx *callContext, number, tollAllow string, tags []string, whose string) (routePick, outsideResult) {
-	p, err := models.PickRoute(ctx.db, ctx.tenantID, models.RouteCall{Number: number, TollAllow: tollAllow, Tags: tags, Location: ctx.location})
+func (s *Service) pickRoute(ctx *callContext, number, extension, tollAllow string, tags []string, whose string) (routePick, outsideResult) {
+	p, err := models.PickRoute(ctx.db, ctx.tenantID, models.RouteCall{Number: number, Extension: extension, TollAllow: tollAllow, Tags: tags, Location: ctx.location})
 	if p.Translated {
 		ctx.logger.Infof("Translated %s to %s (%s)", number, p.Number, p.Country.Code)
 		ctx.step(models.StepRoute, "Number translated to "+p.Number, "from "+number+" ("+p.Country.Name+")")
@@ -709,6 +713,9 @@ func (s *Service) pickRoute(ctx *callContext, number, tollAllow string, tags []s
 	case errors.Is(err, models.ErrNeedsCode), errors.Is(err, models.ErrNoCodes):
 		ctx.step(models.StepBlocked, "Routing rule "+p.Route.Name+" needs an account code", "nobody is on this call to enter one")
 		return routePick{}, outsideBarred
+	case errors.Is(err, models.ErrCallLimit), errors.Is(err, models.ErrCountryOff):
+		ctx.step(models.StepBlocked, p.Refusal(err), p.Number)
+		return routePick{}, outsideBarred
 	case errors.Is(err, models.ErrNumberBarred):
 		ctx.logger.Infof("Call barred: toll_allow=%s may not call %s", tollAllow, p.Number)
 		ctx.step(models.StepBlocked, "Not allowed to call "+p.Number, whose)
@@ -733,7 +740,7 @@ func (s *Service) pickRoute(ctx *callContext, number, tollAllow string, tags []s
 		ctx.conn.Execute("set", v, true)
 	}
 
-	lines := models.LineVars(ctx.db, ctx.tenantID, p.Emergency)
+	lines := p.CarrierVars(models.LineVars(ctx.db, ctx.tenantID, p.Emergency), ctx.tenantID, extension)
 	pick := routePick{dial: models.WithLegVars(lines, gw.DialString(p.Sent)), sent: p.Sent, emergency: p.Emergency, callerID: p.CallerID}
 	for _, next := range p.Gateways[1:] {
 		pick.failover = append(pick.failover, failoverGateway{next.GatewayName, models.WithLegVars(lines, next.DialString(p.Sent))})
@@ -892,7 +899,7 @@ func (s *Service) followMeDial(ctx *callContext, ext *models.Extension, list mod
 			if !ok {
 				continue
 			}
-			pick, res := s.pickRoute(ctx, n, p.TollAllow, p.Tags, ctx.who(ext.Extension)+"'s call permissions")
+			pick, res := s.pickRoute(ctx, n, ext.Extension, p.TollAllow, p.Tags, ctx.who(ext.Extension)+"'s call permissions")
 			if res != outsideRouted {
 				continue
 			}

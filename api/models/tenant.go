@@ -50,6 +50,10 @@ type Tenant struct {
 	// URL pattern: /provision/{tenant_uuid}/{provisioning_secret}/{mac}.cfg
 	ProvisioningSecret  string `json:"provisioning_secret"`                      // Secret token in URL path
 	ProvisioningEnabled bool   `json:"provisioning_enabled" gorm:"default:true"` // Enable/disable provisioning
+	// CallCountries are the places outside its own country that the tenant
+	// may call, as calling codes (+44, +1876). Empty is everywhere.
+	CallCountries []string `json:"call_countries" gorm:"serializer:json;type:text"`
+
 	// PhonebookOnPhones puts the shared contacts on the desk phones.
 	PhonebookOnPhones bool `json:"phonebook_on_phones" gorm:"default:false"`
 

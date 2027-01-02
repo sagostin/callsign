@@ -28,7 +28,7 @@ const (
 
 type bellAlert struct {
 	ID      string    `json:"id"`
-	Kind    string    `json:"kind"` // emergency, fax, voicemail, server, backup
+	Kind    string    `json:"kind"` // emergency, fax, voicemail, limit, server, backup
 	Title   string    `json:"title"`
 	Message string    `json:"message"`
 	At      time.Time `json:"at"`
@@ -80,6 +80,15 @@ func tenantBell(db *gorm.DB, tenantID uint, from time.Time, can func(models.Admi
 				Link: "/admin/voicemail-manager?tab=oncall"})
 		}
 	}
+	if can(models.AreaOutbound) {
+		var hits []models.CallLimitHit
+		if err := db.Where("tenant_id = ? AND at > ? AND cleared_at IS NULL", tenantID, from).Order("at DESC").Limit(bellMax).Find(&hits).Error; err != nil {
+			return nil, err
+		}
+		for i := range hits {
+			out = append(out, limitAlert(db, &hits[i], "", "/admin/call-limits"))
+		}
+	}
 	if can(models.AreaFax) {
 		var jobs []models.FaxJob
 		if err := db.Where("tenant_id = ? AND direction = ? AND status = ? AND completed_at > ?", tenantID, "outbound", models.FaxStatusFailed, from).
@@ -109,6 +118,16 @@ func systemBell(db *gorm.DB, from, now time.Time) (out []bellAlert, err error) {
 		out = append(out, bellAlert{ID: fmt.Sprintf("server-%s-%d", a.Name, a.Since.Unix()), Kind: "server",
 			At: a.Since.Add(servers.AlertAfter), Title: "Trouble with the servers", Message: a.Text, Link: "/system/infrastructure"})
 	}
+	// Limits of the provider's that a tenant reached.
+	var hits []models.CallLimitHit
+	if err := db.Where("provider = ? AND at > ? AND cleared_at IS NULL", true, from).Order("at DESC").Limit(bellMax).Find(&hits).Error; err != nil {
+		return nil, err
+	}
+	for i := range hits {
+		var t models.Tenant
+		db.Select("name").Limit(1).Find(&t, hits[i].TenantID)
+		out = append(out, limitAlert(db, &hits[i], t.Name, "/system/call-limits"))
+	}
 	var backups []models.Backup
 	if err := db.Where("created_at > ? AND (status = ? OR offsite_status = ?)", from, models.BackupFailed, "failed").
 		Order("created_at DESC").Limit(bellMax).Find(&backups).Error; err != nil {
@@ -125,6 +144,16 @@ func systemBell(db *gorm.DB, from, now time.Time) (out []bellAlert, err error) {
 		out = append(out, a)
 	}
 	return out, nil
+}
+
+// limitAlert tells of a call limit that was reached.
+func limitAlert(db *gorm.DB, hit *models.CallLimitHit, tenant, link string) bellAlert {
+	title := "Call limit reached"
+	if hit.Action == models.LimitStop {
+		title = "Calls stopped at a limit"
+	}
+	return bellAlert{ID: fmt.Sprintf("limit-%d", hit.ID), Kind: "limit", At: hit.At, Title: title,
+		Message: joinText(tenant, hit.Text(db)), Link: link}
 }
 
 // bellScope is the tenant a bell request is about, 0 for the system's own.

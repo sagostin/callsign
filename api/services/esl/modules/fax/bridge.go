@@ -16,6 +16,7 @@ package fax
 // so nobody is notified; the job and its bridge leg record what happened.
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -323,7 +324,9 @@ func (s *Service) bridgeOut(conn *esl.Call, ev *eventsocket.Event) {
 		// Fax is off: the call goes out as an ordinary call would.
 		models.LogCallStep(db, tenant.ID, callUUID, models.StepRoute, "Fax is turned off", "sent as a voice call")
 	}
+	caller := cmp.Or(ev.Get("Variable_linked_extension"), ev.Get("Variable_user_name"))
 	p, err := models.PickRoute(db, tenant.ID, models.RouteCall{
+		Extension: caller,
 		Number:    dest,
 		Dialled:   models.DialledNumber(dest, ev.Get("Variable_"+models.DialledVar), ev.Get("Variable_"+models.DialledAsVar)),
 		TollAllow: ev.Get("Variable_toll_allow"),
@@ -338,6 +341,10 @@ func (s *Service) bridgeOut(conn *esl.Call, ev *eventsocket.Event) {
 		return
 	case errors.Is(err, models.ErrTenantOff):
 		models.LogCallStep(db, tenant.ID, callUUID, models.StepBlocked, "The tenant is turned off", "only emergency calls go out")
+		conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)
+		return
+	case errors.Is(err, models.ErrCallLimit), errors.Is(err, models.ErrCountryOff):
+		models.LogCallStep(db, tenant.ID, callUUID, models.StepBlocked, p.Refusal(err), p.Number)
 		conn.Execute("hangup", "OUTGOING_CALL_BARRED", false)
 		return
 	case errors.Is(err, models.ErrNumberBarred):
@@ -402,7 +409,7 @@ func (s *Service) bridgeOut(conn *esl.Call, ev *eventsocket.Event) {
 			ids = append(ids, id)
 			vars := append(append([][2]string{}, plan.carrier...),
 				[2]string{"origination_uuid", id}, [2]string{"leg_timeout", strconv.Itoa(bridgeRingSeconds)})
-			legs = append(legs, models.WithLegVars(models.LineVars(db, tenant.ID, p.Emergency), models.WithLegVars(dialVars("", "", vars), gw.DialString(p.Sent))))
+			legs = append(legs, models.WithLegVars(p.CarrierVars(models.LineVars(db, tenant.ID, p.Emergency), tenant.ID, caller), models.WithLegVars(dialVars("", "", vars), gw.DialString(p.Sent))))
 		}
 		gateway = p.Gateways[0].GatewayName
 		out = runBridge(conn, strings.Join(legs, "|"), ids, callUUID)

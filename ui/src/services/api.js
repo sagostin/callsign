@@ -758,6 +758,24 @@ export const tenantTrunksAPI = {
     delete: (id) => api.delete(`/trunks/${id}`),
 }
 
+export const callLimitsAPI = {
+    list: () => api.get('/call-limits'),
+    create: (data) => api.post('/call-limits', data),
+    update: (id, data) => api.put(`/call-limits/${id}`, data),
+    delete: (id) => api.delete(`/call-limits/${id}`),
+    allow: (hit) => api.post(`/call-limits/hits/${hit}/allow`),
+    setCountries: (countries) => api.put('/call-limits/countries', { countries }),
+}
+
+// The provider's, for its tenants
+export const providerLimitsAPI = {
+    list: () => api.get('/system/call-limits'),
+    create: (data) => api.post('/system/call-limits', data),
+    update: (id, data) => api.put(`/system/call-limits/${id}`, data),
+    delete: (id) => api.delete(`/system/call-limits/${id}`),
+    allow: (hit) => api.post(`/system/call-limits/hits/${hit}/allow`),
+}
+
 export const accountCodesAPI = {
     list: () => api.get('/account-codes'),
     create: (data) => api.post('/account-codes', data),

@@ -105,6 +105,7 @@ Layout: `LayoutShell.vue` — Same shell as admin but with system-level navigati
 | `/system/acls` | `ACLProfiles.vue` | Access control lists |
 | `/system/numbers[/new\|/:id]` | `SystemNumbers.vue`, `SystemNumberForm.vue` | Every number on the server, and which tenant has it |
 | `/system/routing` | `SystemRoutes.vue` | Carrier, emergency and global inbound routes, and number lists |
+| `/system/call-limits` | `admin/CallLimits.vue` | Limits on tenants' outside calls |
 | `/system/call-blocks` | `admin/CallBlock.vue` | Numbers blocked for every tenant |
 | `/system/global-dial-plans` | `admin/GlobalDialPlans.vue` | Dial plans for every tenant |
 | `/system/audio` | `admin/Audio.vue` | Recordings, music on hold and prompts for every tenant. The tenant's Audio page is the same component |

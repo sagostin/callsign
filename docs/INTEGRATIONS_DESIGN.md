@@ -202,6 +202,7 @@ type EventSubscription struct {
 | `call.held` / `call.resumed` | `CHANNEL_HOLD` / `CHANNEL_UNHOLD` (add to subscriptions) | `call_id`, `held_by` |
 | `call.transferred` | the transferring leg's hangup (`transfer_destination`, or `transfer_to` / `refer_uuid` for attended) | `call_id`, `transferred_by`, `transfer_to`, `transfer_type`, `consult_call_id` (attended) |
 | `call.ended` | `CHANNEL_HANGUP_COMPLETE` of the last leg | `call_id`, `hangup_cause`, `duration`, `billsec`, `disposition` |
+| `call.limit_reached` | An extension or the company reached a call limit | `extension` (empty for the company), `limit` (in words), `calls`, `minutes`, `last_number`, `stopped` (more are refused) |
 | `call.emergency` | Any leg going to an emergency number | `call_id`, `number`, `extension`, `caller_name`, `callback`, `location` (`name`, `address`), `test` (true for 933) |
 | `cdr.created` | after the xml_cdr post is stored | The billing record, 4.4 |
 | `voicemail.received` | voicemail module | `mailbox`, `message_id`, `from`, `duration`, `audio_url` (signed, expiring), `transcript` (when built) |

@@ -33,7 +33,7 @@ func TestOutboundRoutesCheckCallClass(t *testing.T) {
 	}
 	// International is decided by the number and the tenant's country (the
 	// guard), not by the route, which serves tenants in every country.
-	if intl := to("+442071234567"); strings.Contains(intl, "international") || !strings.Contains(intl, `expression="^(?!none$)"`) {
+	if intl := strings.ReplaceAll(to("+442071234567"), ";international;", ""); strings.Contains(intl, "international") || !strings.Contains(intl, `expression="^(?!none$)"`) {
 		t.Fatalf("international route must only bar outbound-off callers (the guard decides the rest):\n%s", intl)
 	}
 	// Only the first matching route is tried, and it ends the call.

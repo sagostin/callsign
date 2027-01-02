@@ -249,13 +249,15 @@ func (s *Service) runJob(m *esl.Manager, job models.FaxJob) {
 		var ext models.Extension
 		if db.Where("tenant_id = ? AND extension = ?", job.TenantID, box.Extension).First(&ext).Error == nil {
 			perms := models.EffectivePermissionsOf(db, &ext)
-			call.TollAllow, call.Tags = perms.TollAllow, perms.Tags
+			call.TollAllow, call.Tags, call.Extension = perms.TollAllow, perms.Tags, ext.Extension
 		}
 	}
 	pick, err := models.PickRoute(db, job.TenantID, call)
 	switch {
 	case pick.Emergency:
 		err = errors.New("faxes can't be sent to emergency numbers")
+	case errors.Is(err, models.ErrCallLimit), errors.Is(err, models.ErrCountryOff):
+		err = errors.New(pick.Refusal(err))
 	case err == nil && !dialNumberRE.MatchString(pick.Sent):
 		err = fmt.Errorf("the number %q can't be dialled", pick.Sent)
 	}
@@ -318,7 +320,7 @@ func (s *Service) runJob(m *esl.Manager, job models.FaxJob) {
 	for _, kv := range dec.ChannelVars(true) {
 		vars = append(vars, kv[0]+"="+varValue(kv[1]))
 	}
-	vars = append(vars, models.LineVars(db, job.TenantID, false))
+	vars = append(vars, pick.CarrierVars(models.LineVars(db, job.TenantID, false), job.TenantID, call.Extension))
 	cmd := originateCommand(vars, gw.Leg(pick.Sent), route.Address())
 	logger.WithFields(log.Fields{"gateway": gw.GatewayName, "attempt": leg.Attempt}).Info("Fax: sending")
 	models.LogCallStep(db, job.TenantID, callUUID.String(), models.StepFax,

@@ -40,7 +40,7 @@ What each one teaches:
 
 ## 2. Summary
 
-Of 168 items the four products list between them, CallSign has 65 working, 39 partly and 1 as a page only. It lacks 61, and 2 aren't its job.
+Of 168 items the four products list between them, CallSign has 66 working, 38 partly and 1 as a page only. It lacks 61, and 2 aren't its job.
 
 | Area | ✅ | 🟡 | 🔲 | ❌ |
 |---|---|---|---|---|
@@ -54,9 +54,9 @@ Of 168 items the four products list between them, CallSign has 65 working, 39 pa
 | AI | 3 | 3 |  | 7 |
 | Integrations | 1 | 4 |  | 5 |
 | Reports | 1 | 2 |  | 4 |
-| Security | 4 | 4 |  | 1 |
+| Security | 5 | 3 |  | 1 |
 | Running the system | 5 | 6 |  | 4 |
-| **All** | **65** | **39** | **1** | **61** |
+| **All** | **66** | **38** | **1** | **61** |
 
 - **The core phone system holds up well.** Most gaps in basic calling are small: returning a call to the person who made it, ringing back when a busy colleague is free, moving a call between your own devices.
 - **The biggest gaps are around the calls:** ready-made CRM and Microsoft 365 links, chat between colleagues, WhatsApp and web chat, video, native mobile apps.
@@ -266,8 +266,8 @@ Of 168 items the four products list between them, CallSign has 65 working, 39 pa
 | Encrypted calls (TLS, SRTP) | S | | • | C | 🟡 | The browser phone is always encrypted. Desk phones can use it, but that hasn't been checked |
 | Automatic blocking of attackers | S | | | | ✅ | |
 | Shared list of known attackers | S | | | | ❌ | |
-| Allow or block by country | S | | | | 🟡 | Calls out by class and rule. No blocking of sign-ins by country |
-| Limit on how often an extension calls out | S | | | | 🟡 | Calls at once are limited. Nothing stops a burst of calls or its cost |
+| Allow or block by country | S | | | | 🟡 | Calls out by class, rule or a list of countries. No blocking of sign-ins by country |
+| Limit on how often an extension calls out | S | | | | ✅ | Calls and minutes by the hour or day, by kind of call, from the system, a plan or the tenant. Warns, or refuses |
 | Two-step sign-in | S | | | | ✅ | |
 | Password rules | S | | | | 🟡 | At least 8 characters. Nothing to set |
 | Roles and permissions | S | • | | A | ✅ | 16 areas: none, view or manage |
@@ -319,7 +319,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 | | **First: small gaps people notice** | | |
 | 1 | [Company contacts](#company-contacts), with import, and on desk phones. **Done** | M | Yeastar, Ringover, UniFi Talk |
 | 2 | [Import extensions](#import-extensions) from a file. **Done** | S | Yeastar, Ringover |
-| 3 | [Toll-fraud guard](#toll-fraud-guard) | M | Yeastar |
+| 3 | [Toll-fraud guard](#toll-fraud-guard). **Done** | M | Yeastar |
 | 4 | [Alerts](#alerts-for-queues-trunks-and-attacks) for queues, trunks and attacks | S | Yeastar, RingCentral |
 | 5 | [Notes, tags and results](#notes-tags-and-results-on-calls) on calls | M | Yeastar, Ringover |
 | 6 | [Returning callers reach the right person](#returning-callers-reach-the-right-person) | M | Yeastar, Ringover |
@@ -369,6 +369,8 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 - **Done when:** 50 people and their phones come in from one file, and a file with mistakes saves nothing.
 
 #### Toll-fraud guard
+
+**Built 2027-01-02** (Outbound Calls → Call Limits, and System → Call Limits). Calls already going on when a limit is reached are not cut off.
 
 - **People get:** a stolen password costs a few calls, not thousands.
 - **Already here:** call classes on every route (domestic, international, premium), classes of service, a limit on calls at once, and call records with class and length.
@@ -466,7 +468,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 ### 5.5 Suggested order
 
 1. **Import extensions and company contacts.** Done. They make a trial customer's move possible.
-2. **Toll-fraud guard and alerts.** They should be in place before real customers' calls run through it.
+2. **Toll-fraud guard (done) and alerts.** They should be in place before real customers' calls run through it.
 3. **Notes and results, returning callers, missed-call texts.** These are what people will notice day to day.
 4. **A design for the AI receptionist,** started alongside, since it takes the longest to get right.
 

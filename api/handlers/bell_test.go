@@ -46,7 +46,7 @@ func bellApp(t *testing.T) (*fiber.App, *Handler, uint) {
 		p.Get("/system/bell", h.GetBell)
 		p.Put("/system/bell/seen", h.SeeBell)
 	})
-	if err := h.DB.AutoMigrate(&models.BellSeen{}, &models.EmergencyCall{}, &models.OnCallAlert{}, &models.FaxJob{}, &models.ServerAlert{}, &models.Backup{}); err != nil {
+	if err := h.DB.AutoMigrate(&models.BellSeen{}, &models.EmergencyCall{}, &models.OnCallAlert{}, &models.FaxJob{}, &models.ServerAlert{}, &models.Backup{}, &models.CallLimitHit{}); err != nil {
 		t.Fatal(err)
 	}
 	var tenant models.Tenant

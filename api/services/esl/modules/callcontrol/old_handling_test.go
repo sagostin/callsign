@@ -384,7 +384,7 @@ func (s *Service) oldFollowMeDial(ctx *callContext, ext *models.Extension) (stri
 			if !ok {
 				continue
 			}
-			pick, res := s.pickRoute(ctx, n, p.TollAllow, p.Tags, ctx.who(ext.Extension)+"'s call permissions")
+			pick, res := s.pickRoute(ctx, n, ext.Extension, p.TollAllow, p.Tags, ctx.who(ext.Extension)+"'s call permissions")
 			if res != outsideRouted {
 				continue
 			}

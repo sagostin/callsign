@@ -1009,6 +1009,15 @@ func (r *Router) Init() {
 	numberLists.Get("/:id/numbers", r.Handler.NumbersOnList)
 	numberLists.Post("/:id/refresh", r.Handler.RefreshNumberList)
 
+	// How many outside calls may be made, and where abroad
+	limits := tenantAdmin.Group("/call-limits")
+	limits.Get("/", r.Handler.ListCallLimits)
+	limits.Post("/", r.Handler.SaveCallLimit)
+	limits.Put("/countries", r.Handler.SetCallCountries)
+	limits.Post("/hits/:id/allow", r.Handler.AllowCallsAgain)
+	limits.Put("/:id", r.Handler.SaveCallLimit)
+	limits.Delete("/:id", r.Handler.DeleteCallLimit)
+
 	// Codes callers enter for rules that ask for one
 	codes := tenantAdmin.Group("/account-codes")
 	codes.Get("/", r.Handler.ListAccountCodes)
@@ -1148,6 +1157,14 @@ func (r *Router) Init() {
 	providerBlocks.Post("/import", r.Handler.ImportProviderBlocks)
 	providerBlocks.Put("/:id", r.Handler.SaveProviderBlock)
 	providerBlocks.Delete("/:id", r.Handler.DeleteProviderBlock)
+
+	// Limits on tenants' outside calls
+	providerLimits := system.Group("/call-limits")
+	providerLimits.Get("/", r.Handler.ListProviderLimits)
+	providerLimits.Post("/", r.Handler.SaveProviderLimit)
+	providerLimits.Post("/hits/:id/allow", r.Handler.AllowTenantCallsAgain)
+	providerLimits.Put("/:id", r.Handler.SaveProviderLimit)
+	providerLimits.Delete("/:id", r.Handler.DeleteProviderLimit)
 
 	countries := system.Group("/countries")
 	countries.Get("/", r.Handler.ListCountries)

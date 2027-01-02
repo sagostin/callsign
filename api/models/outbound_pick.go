@@ -51,6 +51,7 @@ type OutboundPick struct {
 	// SkippedRoutes is the route that matched, when the call classes refused it.
 	SkippedRoutes []DefaultOutboundRoute
 	Block         *CallBlock // the rule behind ErrNumberBlocked
+	Limit         *LimitRule // the limit behind ErrCallLimit
 }
 
 // TenantOff reports whether a system admin turned the tenant off. Calls go

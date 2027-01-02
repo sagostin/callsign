@@ -277,6 +277,8 @@ type RouteCall struct {
 	// responsible for it. Nobody is for a broadcast or a callback.
 	TollAllow string
 	Tags      []string
+	// Extension is that extension, which the call counts for (call_limit.go).
+	Extension string
 	// Inside: the call can be sent to something in the tenant instead
 	// (MaySendInside). A fax or a broadcast can't.
 	Inside bool
@@ -391,6 +393,9 @@ func PickRule(db *gorm.DB, tenantID uint, country Country, rules []RoutingRule, 
 	pick, err := pickRule(db, tenantID, country, rules, call)
 	if (err == nil && pick.Inside == nil || errors.Is(err, ErrNumberBarred)) && !pick.Emergency && TenantOff(db, tenantID) {
 		return OutboundPick{Country: country, Number: pick.Number, Translated: pick.Translated, Called: pick.Called}, ErrTenantOff
+	}
+	if err == nil && pick.Inside == nil && !pick.Emergency {
+		err = pick.guard(db, tenantID, call)
 	}
 	return pick, err
 }

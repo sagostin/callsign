@@ -102,6 +102,7 @@ const routes = [
       { path: 'numbers/new', component: () => import('./views/admin/NumberForm.vue'), name: 'NumberForm' },
       { path: 'numbers/:id', component: () => import('./views/admin/NumberDetail.vue'), name: 'NumberDetail' },
 
+      { path: 'call-limits', component: () => import('./views/admin/CallLimits.vue'), name: 'CallLimits' },
       { path: 'account-codes', component: () => import('./views/admin/AccountCodes.vue'), name: 'AccountCodes' },
       { path: 'own-trunks', component: () => import('./views/admin/OwnTrunks.vue'), name: 'OwnTrunks' },
       { path: 'number-lists', component: () => import('./views/admin/NumberLists.vue'), name: 'NumberLists' },
@@ -240,6 +241,7 @@ const routes = [
       { path: 'sip-profiles/:id', component: () => import('./views/system/SipProfileForm.vue'), name: 'SipProfileEdit' },
       { path: 'acls', component: () => import('./views/system/ACLProfiles.vue'), name: 'ACLProfiles' },
       { path: 'routing', component: () => import('./views/system/SystemRoutes.vue'), name: 'SystemRoutes' },
+      { path: 'call-limits', component: () => import('./views/admin/CallLimits.vue'), name: 'SystemCallLimits', props: { provider: true } },
       { path: 'call-blocks', component: () => import('./views/admin/CallBlock.vue'), name: 'SystemCallBlocks', props: { provider: true } },
       { path: 'global-dial-plans', component: () => import('./views/admin/GlobalDialPlans.vue'), name: 'GlobalDialPlans' },
       { path: 'dial-plans', redirect: '/system/routing' }, // legacy redirect
