@@ -137,7 +137,7 @@ func reachable(ips []netip.Addr) bool {
 // settings is what the switch loads of a trunk, to see that it changed.
 func settings(g *models.Gateway) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%q", []any{g.Proxy, g.Transport, g.Register, g.Username, g.Password,
-		g.AuthUsername, g.Realm, g.FromUser, g.FromDomain, g.CallerIDInFrom, g.Ping}))))
+		g.AuthUsername, g.Realm, g.FromUser, g.FromDomain, g.CallerIDInFrom, g.Ping, g.SIPHeaders}))))
 }
 
 // everything is everything about a provider's trunk, to see that it changed.
@@ -145,7 +145,7 @@ func everything(g *models.Gateway) string {
 	is := *g
 	is.CreatedAt, is.UpdatedAt = time.Time{}, time.Time{}
 	b, _ := json.Marshal(&is)
-	return fmt.Sprintf("%x", sha256.Sum256(append(b, g.Password...)))
+	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(b, "%q%q", g.Password, g.SIPHeaders)))
 }
 
 // Sync looks trunks up again and makes the switch match: their addresses let

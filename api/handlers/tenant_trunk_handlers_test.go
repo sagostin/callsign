@@ -108,6 +108,61 @@ func TestTenantTrunks(t *testing.T) {
 	do(1, "PUT", path, body("ours", `,"password":"","host":"other.example"`), 400, "again")
 	do(1, "PUT", path, body("ours", `,"password":"","realm":"other"`), 400, "again")
 
+	// Nor do its SIP headers' values, which nobody is shown.
+	headers := func() (out string) {
+		var g models.Gateway
+		db.First(&g, "gateway_name = ?", "ours")
+		for _, h := range g.SIPHeaders {
+			out += h.Name + "=" + h.Value + ";"
+		}
+		return out
+	}
+	with := func(list, extra string) string { return body("ours", `,"sip_headers":`+list+extra) }
+	for list, want := range map[string]string{
+		`[{"name":"X-Token","value":""}]`:                                 "Enter a value",
+		`[{"name":"","value":"a"}]`:                                       "name",
+		`[{"name":"X Token","value":"a"}]`:                                "isn't a SIP header's name",
+		`[{"name":"from","value":"a"}]`:                                   "can't be set",
+		`[{"name":"X-CallSign-Pass","value":"a"}]`:                        "can't be set",
+		`[{"name":"X-Token","value":"$${default_password}"}]`:             "plain characters",
+		`[{"name":"X-Token","value":"a\r\nFrom: b"}]`:                     "plain characters",
+		`[{"name":"X-Token","value":"a"},{"name":"x-token","value":"b"}]`: "twice",
+	} {
+		do(1, "PUT", path, with(list, ""), 400, want)
+	}
+	do(1, "PUT", path, with(`[{"name":"X-Token","value":"s3cret"},{"name":"P-Charge-Info","value":"<sip:+15551234567@x.example>"}]`, ""), 200, "")
+	if list := do(1, "GET", "/trunks", "", 200, `"name":"X-Token","value":""`); strings.Contains(list, "s3cret") {
+		t.Errorf("a header's value shown: %s", list)
+	}
+	do(1, "PUT", path, body("ours", ""), 200, "") // not mentioned: as they were
+	do(1, "PUT", path, with(`[{"name":"X-Token","value":""}]`, ""), 200, "")
+	if got := headers(); got != "X-Token=s3cret;" {
+		t.Errorf("headers: %s", got)
+	}
+	do(1, "PUT", path, with(`[{"name":"X-Token","value":""}]`, `,"host":"other.example"`), 400, "X-Token again")
+	do(1, "PUT", path, body("ours", `,"host":"other.example"`), 400, "X-Token again")
+	do(1, "PUT", path, with(`[]`, ""), 200, "")
+	if got := headers(); got != "" {
+		t.Errorf("still there: %s", got)
+	}
+
+	// The provider's trunks have them too.
+	made := do(1, "POST", "/gateways", `{"gateway_name":"house","proxy":"x.example","sip_headers":[{"name":"X-Token","value":"s3cret"}]}`, 201, `"sip_headers":[{"name":"X-Token","value":""}]`)
+	var house models.Gateway
+	db.First(&house, "gateway_name = ?", "house")
+	at := fmt.Sprintf("/gateways/%d", house.ID)
+	if strings.Contains(made, "s3cret") || len(house.SIPHeaders) != 1 || house.SIPHeaders[0].Value != "s3cret" {
+		t.Errorf("made %s, saved %+v", made, house.SIPHeaders)
+	}
+	do(1, "PUT", at, `{"gateway_name":"house","description":"x"}`, 200, `"name":"X-Token"`)
+	do(1, "PUT", at, `{"gateway_name":"house","sip_headers":[{"name":"x-token","value":""},{"name":"X-More","value":"1"}]}`, 200, `"X-More"`)
+	do(1, "PUT", at, `{"gateway_name":"house","sip_headers":[{"name":"Via","value":"1"}]}`, 400, "can't be set")
+	house = models.Gateway{}
+	db.First(&house, "gateway_name = ?", "house")
+	if len(house.SIPHeaders) != 2 || house.SIPHeaders[0].Value != "s3cret" {
+		t.Errorf("after: %+v", house.SIPHeaders)
+	}
+
 	// The provider doesn't change it, and emergency calls don't use it.
 	do(1, "PUT", fmt.Sprintf("/gateways/%d", g.ID), `{"gateway_name":"ours","context":"b.test"}`, 409, "looks after it")
 	do(1, "POST", "/emergency", fmt.Sprintf(`{"tenant_id":71,"gateway_ids":[%d]}`, g.ID), 400, "emergency calls can't")

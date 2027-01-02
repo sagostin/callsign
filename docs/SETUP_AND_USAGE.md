@@ -114,6 +114,9 @@ Each trunk has:
 - **Calls in**: The addresses the carrier calls from
 - **Tenants**: every tenant, through carrier routes, or only one tenant, whose routing rules then send calls out on it
 - **Caller ID**: whether the caller's number goes in the From header, for carriers that only read that. New trunks have it on unless they register. From-user and from-domain can be set through the API
+- **SIP headers**: up to 10 names and values sent with every call out, for a carrier that asks for a token or an account number that way. Values are hidden once saved. Headers the system fills in itself, such as the caller's number, can't be set here. Tenants can set them on trunks of their own, at **Admin → Own Trunks**
+
+A carrier may want a username and password for calls out without having you register. Then leave **Register with the carrier** off and choose **Use a username and password for calls out**.
 
 How numbers are written for a carrier, and which trunk is tried first, is set on the routes (**System → System Routing → Outbound**).
 

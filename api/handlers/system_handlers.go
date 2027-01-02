@@ -832,6 +832,9 @@ func (h *Handler) CreateGateway(c *fiber.Ctx) error {
 	if err := validSofiaName("trunk", gateway.GatewayName); err != nil {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
 	}
+	if err := gateway.SetHeaders(gateway.Headers); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 	if gateway.ProfileName != "" {
 		if err := validSofiaName("profile", gateway.ProfileName); err != nil {
 			return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
@@ -961,6 +964,9 @@ func (h *Handler) UpdateGateway(c *fiber.Ctx) error {
 
 	gateway.ID = uint(id)
 	gateway.ByTenant = false
+	if err := gateway.SetHeaders(gateway.Headers); err != nil {
+		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 	if why := h.signInServer(&gateway); why != "" {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": why})
 	}

@@ -41,6 +41,9 @@ type tenantTrunkInput struct {
 	CallerIDInFrom bool   `json:"caller_id_in_from"`
 	Ping           bool   `json:"ping"`
 	InboundFrom    string `json:"inbound_from"`
+	// SIPHeaders go on calls out. Left out keeps those saved, and a header
+	// without a value keeps its own.
+	SIPHeaders []models.SIPHeader `json:"sip_headers"`
 }
 
 type tenantTrunkView struct {
@@ -110,6 +113,19 @@ func (in *tenantTrunkInput) apply(g *models.Gateway) error {
 	}
 	if _, err := models.ParseTrunkAddresses(in.InboundFrom); err != nil {
 		return fmt.Errorf("Addresses that call in: %w", err)
+	}
+	if in.SIPHeaders == nil {
+		in.SIPHeaders = models.SIPHeaderNames(g.SIPHeaders)
+	}
+	if trunks.Host(g.Proxy) != in.Host {
+		for _, h := range in.SIPHeaders {
+			if strings.TrimSpace(h.Value) == "" && g.ID != 0 {
+				return fmt.Errorf("Enter the value of the SIP header %s again: it isn't sent to a new address without it", h.Name)
+			}
+		}
+	}
+	if err := g.SetHeaders(in.SIPHeaders); err != nil {
+		return err
 	}
 	if in.Password != "" {
 		g.Password = in.Password
@@ -204,7 +220,8 @@ func (h *Handler) trunkView(g *models.Gateway, allowed bool, rules []string) ten
 		host, port := splitProxy(g.Proxy)
 		v.tenantTrunkInput = tenantTrunkInput{Name: g.GatewayName, Description: g.Description, Enabled: g.Enabled, Host: host, Port: port,
 			Transport: g.Transport, Register: g.Register, Username: g.Username, AuthUsername: g.AuthUsername, Realm: g.Realm,
-			FromUser: g.FromUser, FromDomain: g.FromDomain, CallerIDInFrom: g.CallerIDInFrom, Ping: g.Ping != "", InboundFrom: g.InboundFrom}
+			FromUser: g.FromUser, FromDomain: g.FromDomain, CallerIDInFrom: g.CallerIDInFrom, Ping: g.Ping != "", InboundFrom: g.InboundFrom,
+			SIPHeaders: models.SIPHeaderNames(g.SIPHeaders)}
 		v.HasPassword = g.Password != ""
 	}
 	switch {

@@ -96,6 +96,11 @@
                 <FormField label="From domain" for="tt-fdomain"><input id="tt-fdomain" v-model="form.from_domain" class="input-field code" spellcheck="false"></FormField>
               </div>
             </details>
+            <details class="help" :open="headersOpen">
+              <summary>SIP headers to send with calls</summary>
+              <p class="headers-note">For a carrier that asks for a token or an account number in one. Values are hidden once saved.</p>
+              <SipHeaders id="tt-sh" v-model="form.sip_headers" />
+            </details>
             <label class="check"><input v-model="form.enabled" type="checkbox"> On</label>
             <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
           </div>
@@ -114,6 +119,8 @@ import { askFirst } from '@/composables/useAsk'
 // The trunks a tenant adds itself, and the provider's that are its own.
 import { ref, computed, inject, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import FormField from '@/components/forms/FormField.vue'
+import SipHeaders from '@/components/forms/SipHeaders.vue'
+import { loadHeaders, sendHeaders } from '@/utils/sipHeaders'
 import { tenantTrunksAPI } from '@/services/api'
 
 const toast = inject('toast', null)
@@ -155,15 +162,17 @@ const form = ref(null)
 const saving = ref(false)
 const formError = ref('')
 const nameInput = ref(null)
+const headersOpen = ref(false)
 const open = async (f) => {
+  headersOpen.value = f.sip_headers.length > 0
   formError.value = ''
   form.value = f
   await nextTick()
   nameInput.value?.focus()
 }
 const openNew = () => open({ name: '', description: '', enabled: true, host: '', port: '', transport: 'udp', register: true, username: '', auth_username: '',
-  password: '', realm: '', from_user: '', from_domain: '', caller_id_in_from: false, ping: true, inbound_from: '' })
-const openEdit = (t) => open({ ...t, port: t.port || '', password: '' })
+  password: '', realm: '', from_user: '', from_domain: '', caller_id_in_from: false, ping: true, inbound_from: '', sip_headers: [] })
+const openEdit = (t) => open({ ...t, port: t.port || '', password: '', sip_headers: loadHeaders(t.sip_headers) })
 let later
 const save = async () => {
   const f = form.value
@@ -172,7 +181,7 @@ const save = async () => {
   saving.value = true
   formError.value = ''
   try {
-    const data = { ...f, port: Number(port) || 0 }
+    const data = { ...f, port: Number(port) || 0, sip_headers: sendHeaders(f.sip_headers) }
     await (f.id ? tenantTrunksAPI.update(f.id, data) : tenantTrunksAPI.create(data))
     form.value = null
     toast?.success('Trunk saved')
@@ -226,6 +235,7 @@ onBeforeUnmount(() => { clearTimeout(later); window.removeEventListener('keydown
 @media (max-width: 640px) { .view-header { flex-direction: column; } }
 .sub.warn { color: #b45309; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.headers-note { margin: 0 0 10px; }
 .help summary { cursor: pointer; margin-bottom: 6px; }
 @media (max-width: 640px) { .row2 { grid-template-columns: 1fr; } }
 .actions .btn-link { padding: 4px 0; }
