@@ -762,7 +762,10 @@ func (r *Router) Init() {
 	cdr := tenantScoped.Group("/cdr")
 	cdr.Get("/", r.Handler.ListCDR)
 	cdr.Get("/export", r.Handler.ExportCDR) // before /:id so it is not taken as an id
+	cdr.Get("/results", r.Handler.GetCallResults)
+	cdr.Put("/results", r.Handler.SaveCallResults)
 	cdr.Get("/:id", r.Handler.GetCDR)
+	cdr.Put("/:id/note", r.Handler.SetCallNote)
 	cdr.Get("/:id/journey", r.Handler.GetCDRJourney)
 
 	// Audit Logs
@@ -925,6 +928,7 @@ func (r *Router) Init() {
 	reports.Get("/kpi", r.Handler.GetKPIReport)
 	reports.Get("/number-usage", r.Handler.GetNumberUsageReport)
 	reports.Get("/call-quality", r.Handler.GetCallQualityReport)
+	reports.Get("/call-results", r.Handler.GetCallResultsReport)
 	reports.Get("/export", r.Handler.ExportReport)
 
 	// Wake-up calls (stored and rung by services/wakeup)
@@ -1371,6 +1375,9 @@ func (r *Router) Init() {
 	extPortal.Use(r.Auth.LimitAdmins(func(*fiber.Ctx) (middleware.AdminRule, bool) { return middleware.AdminRule{Any: true}, true }, nil))
 	extPortal.Get("/devices", r.Handler.GetExtensionDevices)
 	extPortal.Get("/call-history", r.Handler.GetExtensionCallHistory)
+	extPortal.Get("/call-results", r.Handler.GetCallResults)
+	extPortal.Get("/call-note", r.Handler.GetMyCallNote)
+	extPortal.Put("/call-note/:uuid", r.Handler.SetMyCallNote)
 	extPortal.Get("/voicemail", r.Handler.RequireModule(models.ModuleVoicemail), r.Handler.GetExtensionVoicemail)
 	extPortal.Get("/unread", r.Handler.GetUnread)
 	extPortal.Get("/settings", r.Handler.GetExtensionSettings)

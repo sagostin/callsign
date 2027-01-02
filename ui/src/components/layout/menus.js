@@ -11,7 +11,7 @@ import {
   FileCode, GalleryVerticalEnd, Gauge, GitMerge, Globe, Hash, IdCard, Layers, LayoutDashboard, ListOrdered, MapPin,
   Megaphone, Menu, MessageCircle, MessageSquare, MonitorSmartphone, Network, Phone, PhoneCall, PhoneForwarded,
   PhoneIncoming, PlayCircle, PlugZap, Printer, Search, Server, Settings, Shield, ShieldBan, ShieldCheck, SlidersHorizontal, Smartphone, Split,
-  Terminal, UserCog, Users, Video, Voicemail, Volume2, Zap, OctagonAlert
+  Tag, Terminal, UserCog, Users, Video, Voicemail, Volume2, Zap, OctagonAlert
 } from 'lucide-vue-next'
 
 export const TENANT_MENU = [
@@ -19,6 +19,7 @@ export const TENANT_MENU = [
     { label: 'Dashboard', to: '/admin', area: 'live', look: true, icon: LayoutDashboard },
     { label: 'Operator Panel', to: '/admin/operator-panel', area: 'live', icon: Activity },
     { label: 'Call History', to: '/admin/cdr', area: 'history', look: true, icon: PhoneCall, also: 'cdr call records' },
+    { label: 'Call Results', to: '/admin/call-results', area: 'history', icon: Tag, sub: true, also: 'dispositions outcomes tags notes' },
     { label: 'Reports', to: '/admin/reports', area: 'history', look: true, icon: BarChart3 },
   ] },
   { title: 'Extensions', folds: true, open: true, items: [

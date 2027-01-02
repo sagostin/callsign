@@ -90,6 +90,7 @@ const routes = [
       // Its flows are switched on the Call Flows page
       { path: 'toggles', redirect: (to) => ({ path: to.path.replace(/toggles$/, 'call-flows'), query: { view: 'switches' } }) },
 
+      { path: 'call-results', component: () => import('./views/admin/CallResults.vue'), name: 'CallResults' },
       { path: 'cdr', component: () => import('./views/admin/CDR.vue'), name: 'CDR' },
 
       { path: 'routing', component: () => import('./views/admin/Routing.vue'), name: 'Routing' },

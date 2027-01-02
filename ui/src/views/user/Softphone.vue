@@ -162,6 +162,8 @@
       <div class="side">
       <CallCaptions v-if="onCall && captionsShown" />
 
+      <LiveCallNote v-if="callNote.draft" />
+
       <!-- Recent Calls -->
       <div class="recent-calls">
         <div class="recent-header">
@@ -264,6 +266,8 @@ import { sip, phone, useHere } from '@/services/phone'
 import AppPrompt from '@/components/portal/AppPrompt.vue'
 import CallCaptions from '@/components/portal/CallCaptions.vue'
 import { captionsShown } from '@/services/captions'
+import LiveCallNote from '@/components/portal/LiveCallNote.vue'
+import { callNote } from '@/services/callNote'
 import ColleagueStatus from '@/components/portal/ColleagueStatus.vue'
 import { watchColleagues } from '@/services/myStatus'
 import { useAuth } from '@/services/auth'

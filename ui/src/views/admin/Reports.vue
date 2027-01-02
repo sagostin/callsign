@@ -83,6 +83,7 @@
   </div>
 
   <UsageReport :start="range.start" :end="range.end" />
+  <ResultsReport :start="range.start" :end="range.end" />
   <QueueReport :start="range.start" :end="range.end" />
   <CallQuality :start="range.start" :end="range.end" />
 </template>
@@ -102,6 +103,7 @@ import {
 } from 'chart.js'
 import { reportsAPI } from '../../services/api'
 import UsageReport from '@/components/reports/UsageReport.vue'
+import ResultsReport from '@/components/reports/ResultsReport.vue'
 import QueueReport from '@/components/reports/QueueReport.vue'
 import CallQuality from '@/components/reports/CallQuality.vue'
 

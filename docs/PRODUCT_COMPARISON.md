@@ -40,14 +40,14 @@ What each one teaches:
 
 ## 2. Summary
 
-Of 168 items the four products list between them, CallSign has 68 working, 36 partly and 1 as a page only. It lacks 61, and 2 aren't its job.
+Of 168 items the four products list between them, CallSign has 69 working, 37 partly and 1 as a page only. It lacks 59, and 2 aren't its job.
 
 | Area | ✅ | 🟡 | 🔲 | ❌ |
 |---|---|---|---|---|
 | Calls | 19 | 6 |  | 8 |
 | Routing and menus | 8 | 3 |  | 2 |
 | Voicemail and fax | 6 | 2 |  |  |
-| Call center | 7 | 2 |  | 6 |
+| Call center | 8 | 3 |  | 4 |
 | Outbound campaigns | 1 | 1 |  | 5 |
 | Messaging | 4 | 1 | 1 | 10 |
 | Apps, meetings and contacts | 7 | 4 |  | 9 |
@@ -56,7 +56,7 @@ Of 168 items the four products list between them, CallSign has 68 working, 36 pa
 | Reports | 1 | 2 |  | 4 |
 | Security | 5 | 3 |  | 1 |
 | Running the system | 6 | 5 |  | 4 |
-| **All** | **68** | **36** | **1** | **61** |
+| **All** | **69** | **37** | **1** | **59** |
 
 - **The core phone system holds up well.** Most gaps in basic calling are small: returning a call to the person who made it, ringing back when a busy colleague is free, moving a call between your own devices.
 - **The biggest gaps are around the calls:** ready-made CRM and Microsoft 365 links, chat between colleagues, WhatsApp and web chat, video, native mobile apps.
@@ -151,8 +151,8 @@ Of 168 items the four products list between them, CallSign has 68 working, 36 pa
 | Caller survey after the call | E | • | | | ❌ | |
 | Time after a call, missed-call delays | | • | | | ✅ | |
 | Queue and agent reports | E | B | | + | ✅ | Calls an agent let ring aren't counted for each agent |
-| Result of a call (disposition) and tags | • | • | | | ❌ | |
-| Notes on a call | E | • | | | ❌ | |
+| Result of a call (disposition) and tags | • | • | | | 🟡 | One result per call from the company's own list, with a filter and a report. No free tags |
+| Notes on a call | E | • | | | ✅ | During the call in the softphone, or later from history |
 | Call scripts | | • | | | ❌ | |
 | Call history step by step | E | • | | | ✅ | Call journey |
 
@@ -321,7 +321,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 | 2 | [Import extensions](#import-extensions) from a file. **Done** | S | Yeastar, Ringover |
 | 3 | [Toll-fraud guard](#toll-fraud-guard). **Done** | M | Yeastar |
 | 4 | [Alerts](#alerts-for-queues-trunks-and-attacks) for queues, trunks and attacks. **Done** | S | Yeastar, RingCentral |
-| 5 | [Notes, tags and results](#notes-tags-and-results-on-calls) on calls | M | Yeastar, Ringover |
+| 5 | [Notes, tags and results](#notes-tags-and-results-on-calls) on calls. **Done** | M | Yeastar, Ringover |
 | 6 | [Returning callers reach the right person](#returning-callers-reach-the-right-person) | M | Yeastar, Ringover |
 | 7 | [Missed-call texts and ready-made replies](#missed-call-texts-and-ready-made-replies) | S | Yeastar, RingCentral |
 | | **Next: offices and call centers** | | |
@@ -389,6 +389,8 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 - **Done when:** unplugging a test trunk sends one email, and plugging it back sends one more.
 
 #### Notes, tags and results on calls
+
+**Built 2027-01-02,** with one result per call and no separate tags.
 
 - **People get:** "what was this call about?" answered without playing the recording.
 - **Already here:** call records, the call journey, AI summaries and summary templates with typed fields.
@@ -471,7 +473,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 
 1. **Import extensions and company contacts.** Done. They make a trial customer's move possible.
 2. **Toll-fraud guard and alerts (done).** They should be in place before real customers' calls run through it.
-3. **Notes and results, returning callers, missed-call texts.** These are what people will notice day to day.
+3. **Notes and results (done), returning callers, missed-call texts.** These are what people will notice day to day.
 4. **A design for the AI receptionist,** started alongside, since it takes the longest to get right.
 
 ## 6. Sources and limits

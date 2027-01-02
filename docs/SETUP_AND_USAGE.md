@@ -925,6 +925,18 @@ Call history with searchable/filterable views. At **Admin → Call History**.
 - Stored in PostgreSQL (primary) with optional ClickHouse sync for analytics
 - CDRs ingested from FreeSWITCH via `mod_xml_cdr`
 
+### Notes and results on calls
+
+People can write down what a call was about and how it turned out.
+
+- **The results to pick from** are yours: **Admin → Call Results**. A new name also changes past calls. Past calls keep a result you remove. Without any, calls only take a note.
+- **In the softphone**, the result and note are beside the call and stay after it until you press **Done** or the next call starts. What's written when the call ends is saved by itself.
+- **Afterwards**, or for calls on a desk phone, open the call under **History** in the portal, or under **Admin → Call History**.
+- **Who can**: people on the calls they made or got, and admins who manage call history. Everyone on a call sees the same note. If two people change it at once, the second is told and can replace it.
+- **Finding them**: call history filters by result and searches notes. Both are in its CSV export. **Reports → By result** counts them.
+
+Webhooks carry both: `cdr.created` has what was written during the call, and `call.updated` is sent when they change after it.
+
 ### Reports & Analytics
 
 ![Reports](screenshots/tenant-reports.png)
@@ -934,6 +946,7 @@ Pre-built reports at **Admin → Reports**:
 | Section | What it shows |
 |---|---|
 | Totals and call volume | Calls, answer rate, missed calls and handle time, by hour, day or week |
+| By result | Calls and talk time for each [result](#notes-and-results-on-calls), and calls without one. Shown once you have results |
 | By extension and number | Calls each extension made (outside and inside), answered and missed, and its talk time; calls in to each phone number, how many were answered and put through to someone, and the last one. A row opens its call records |
 | Queues | Callers answered, answered within a time you pick, hung up and sent on, with waits, by queue, day or hour of the day; each agent's calls and talk time; the last callers who hung up waiting |
 | Call quality | MOS, packet loss and post-dial delay, by day, extension, carrier or codec, and the worst calls |

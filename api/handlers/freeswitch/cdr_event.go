@@ -6,10 +6,11 @@ import (
 	"callsign/models"
 	"callsign/services/events"
 
+	log "github.com/sirupsen/logrus"
 	"gorm.io/gorm"
 )
 
-// cdrEvent is the data of a cdr.created event: the call record for a
+// cdrEvent is the data of cdr.created and call.updated: the call record for a
 // billing or reporting system. CallSign classifies calls; it doesn't
 // rate them.
 type cdrEvent struct {
@@ -35,6 +36,9 @@ type cdrEvent struct {
 	OutboundRoute string     `json:"outbound_route,omitempty"`
 	Queue         string     `json:"queue,omitempty"`
 	Recorded      bool       `json:"recorded"`
+	Result        string     `json:"result,omitempty"` // what people wrote about it
+	Note          string     `json:"note,omitempty"`
+	NoteBy        string     `json:"note_by,omitempty"`
 }
 
 func cdrEventOf(r *models.CallRecord) cdrEvent {
@@ -59,12 +63,19 @@ func cdrEventOf(r *models.CallRecord) cdrEvent {
 	}
 }
 
-// publishCDR raises cdr.created for a stored call record.
-func publishCDR(db *gorm.DB, r *models.CallRecord) {
+// PublishCDR raises cdr.created or call.updated for a stored call record, with
+// its note.
+func PublishCDR(db *gorm.DB, r *models.CallRecord, typ string) {
 	if r.TenantID == 0 {
 		return
 	}
-	events.Publish(db, r.TenantID, events.CDRCreated, cdrEventOf(r), events.Options{
+	data := cdrEventOf(r)
+	if n, err := models.CallNoteOf(db, r.TenantID, r.UUID); err != nil {
+		log.WithError(err).WithField("uuid", r.UUID).Warn("CDR: couldn't read the call's note")
+	} else {
+		data.Result, data.Note, data.NoteBy = n.Result, n.Note, n.By
+	}
+	events.Publish(db, r.TenantID, typ, data, events.Options{
 		OrderKey: "call:" + r.UUID.String(),
 		Internal: r.Direction == models.CallDirectionLocal,
 	})

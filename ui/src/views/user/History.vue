@@ -11,7 +11,7 @@
     <div class="filter-bar">
       <div class="search-box">
         <SearchIcon class="search-icon" />
-        <input aria-label="Search calls" v-model="searchQuery" class="search-input" placeholder="Search by name or number...">
+        <input aria-label="Search calls" v-model="searchQuery" class="search-input" placeholder="Search names, numbers and notes">
       </div>
       <div class="filter-group">
         <button class="filter-btn" :class="{ active: activeFilter === 'all' }" @click="activeFilter = 'all'">All</button>
@@ -46,6 +46,7 @@
               <span class="party-number" :class="{ primary: !call.name }">{{ call.number }}</span>
             </div>
             <div class="call-time">{{ call.time }}<template v-if="call.answeredBy"> · Answered by {{ call.answeredBy }}</template></div>
+            <div v-if="call.note?.result || call.note?.note" class="call-note-line"><strong v-if="call.note.result">{{ call.note.result }}</strong> {{ call.note.note }}</div>
           </div>
 
           <div class="call-duration">
@@ -113,6 +114,8 @@
           <audio controls autoplay :src="recordingUrl" style="width: 100%;" @ended="playingRecording = null"></audio>
         </div>
 
+        <CallNoteForm v-if="draft" :key="selectedCall.id" class="detail-note" :draft="draft" :results="results" @saved="selectedCall.note = $event" />
+
         <div class="detail-actions">
           <button class="btn-primary" @click="makeCall(selectedCall.number)">
             <PhoneIcon class="btn-icon" /> Call Back
@@ -128,7 +131,7 @@
 
 <script setup>
 import { askText } from '@/composables/useAsk'
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, reactive, computed, onMounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { 
   Phone as PhoneIcon, PhoneIncoming as PhoneIncomingIcon, 
@@ -141,6 +144,8 @@ import { extensionPortalAPI, recordingsAPI } from '../../services/api'
 import { useClickToCall } from '../../composables/useClickToCall'
 import { useAuth } from '@/services/auth'
 import { callFor } from '@/utils/callHistory'
+import { noteDraft } from '@/utils/callNote'
+import CallNoteForm from '@/components/calls/CallNoteForm.vue'
 
 const toast = inject('toast', null)
 
@@ -187,6 +192,8 @@ const formatCallRecord = (record) => {
     fullDate: dt.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) + ' ' + dt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
     recording: !!record.recording_id || !!record.has_recording,
     recording_id: record.recording_id || null,
+    uuid: record.uuid,
+    note: record.note || null,
   }
 }
 
@@ -204,6 +211,15 @@ const fetchHistory = async () => {
 }
 
 onMounted(fetchHistory)
+
+// The note of the call that's open.
+const draft = ref(null)
+const results = ref([])
+onMounted(async () => {
+  try {
+    results.value = (await extensionPortalAPI.getCallResults()).data
+  } catch { /* notes still work */ }
+})
 
 const playingRecording = ref(null)
 const recordingUrl = ref('')
@@ -224,7 +240,8 @@ const filteredCalls = computed(() => {
   return callHistory.value.filter(call => {
     const matchesSearch = !searchQuery.value || 
       call.number.toLowerCase().includes(searchQuery.value.toLowerCase()) ||
-      (call.name && call.name.toLowerCase().includes(searchQuery.value.toLowerCase()))
+      (call.name && call.name.toLowerCase().includes(searchQuery.value.toLowerCase())) ||
+      `${call.note?.result || ''} ${call.note?.note || ''}`.toLowerCase().includes(searchQuery.value.toLowerCase())
     
     const matchesFilter = activeFilter.value === 'all' || call.type === activeFilter.value
     
@@ -261,7 +278,10 @@ const groupedCalls = computed(() => {
   return Object.values(groups)
 })
 
-const selectCall = (call) => { selectedCall.value = call }
+const selectCall = (call) => {
+  selectedCall.value = call
+  draft.value = reactive(noteDraft(call.note, (n) => extensionPortalAPI.saveCallNote(call.uuid, n).then((r) => r.data)))
+}
 const makeCall = (number) => router.push({ path: '/dialer', query: { dial: number } })
 const sendMessage = (number) => router.push({ path: '/messages', query: { to: number } })
 const addToContacts = async (call) => {
@@ -318,6 +338,9 @@ const addToContacts = async (call) => {
 .party-number.primary { font-size: 14px; font-weight: 500; color: var(--text-primary); }
 .call-time { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
 
+.call-note-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 2px; font-size: 12px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.call-note-line strong { font-weight: 600; color: var(--text-primary); }
+
 .call-duration { font-size: 13px; color: var(--text-muted); min-width: 70px; text-align: right; }
 
 .call-actions { display: flex; gap: 4px; opacity: 0; transition: opacity 0.15s; }
@@ -333,7 +356,7 @@ const addToContacts = async (call) => {
 
 /* Detail Panel */
 .detail-panel { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: flex-end; }
-.detail-card { width: 360px; height: 100%; background: white; padding: 24px; box-shadow: -4px 0 20px rgba(0,0,0,0.1); position: relative; }
+.detail-card { width: 360px; height: 100%; overflow-y: auto; background: white; padding: 24px; box-shadow: -4px 0 20px rgba(0,0,0,0.1); position: relative; }
 
 .detail-header { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; padding-bottom: 24px; border-bottom: 1px solid var(--border-color); }
 .detail-avatar { width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; color: white; }
@@ -351,6 +374,7 @@ const addToContacts = async (call) => {
 .type-badge.outbound { background: #dbeafe; color: #2563eb; }
 .type-badge.missed { background: #fee2e2; color: #dc2626; }
 
+.detail-note { padding-top: 16px; }
 .detail-actions { display: flex; gap: 12px; margin-top: 24px; }
 
 /* Buttons */

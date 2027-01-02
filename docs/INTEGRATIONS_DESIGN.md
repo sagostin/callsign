@@ -204,7 +204,8 @@ type EventSubscription struct {
 | `call.ended` | `CHANNEL_HANGUP_COMPLETE` of the last leg | `call_id`, `hangup_cause`, `duration`, `billsec`, `disposition` |
 | `call.limit_reached` | An extension or the company reached a call limit | `extension` (empty for the company), `limit` (in words), `calls`, `minutes`, `last_number`, `stopped` (more are refused) |
 | `call.emergency` | Any leg going to an emergency number | `call_id`, `number`, `extension`, `caller_name`, `callback`, `location` (`name`, `address`), `test` (true for 933) |
-| `cdr.created` | after the xml_cdr post is stored | The billing record, 4.4 |
+| `cdr.created` | after the xml_cdr post is stored | The billing record, 4.4. With `result`, `note` and `note_by` when written during the call |
+| `call.updated` | the note or result of a call that ended changed | The same record |
 | `voicemail.received` | voicemail module | `mailbox`, `message_id`, `from`, `duration`, `audio_url` (signed, expiring), `transcript` (when built) |
 | `voicemail.transcribed` | transcription module (built 2026-12-23) | `message_id`, `mailbox`, `from`, `text`, `language`, `segments`, `trigger` (automatic or on_demand), `provider`, `audio_url` |
 | `recording.transcribed` | transcription module (built 2026-12-23) | `recording_id`, `call_id`, `direction`, `from`, `to`, `extension`, `duration`, `text` (one line per turn), `segments` (with `speaker`), `trigger`, `provider`; matched on the call's numbers |

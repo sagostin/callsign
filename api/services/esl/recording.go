@@ -73,6 +73,18 @@ func (i LegInfo) Peer() string {
 	return i.v("signal_bond")
 }
 
+// CallUUID is the call this leg is part of: the one its call record is for. A
+// queue rings its agent as a call of its own, which goes with the caller's.
+func (i LegInfo) CallUUID() string {
+	if member := i.v("cc_member_session_uuid"); member != "" && i.v("cc_side") == "agent" {
+		return member
+	}
+	if call := i["Channel-Call-UUID"]; call != "" {
+		return call
+	}
+	return i["Unique-ID"]
+}
+
 // Extension is the tenant's extension this leg is, "" when it's someone
 // outside.
 func (i LegInfo) Extension() string {
@@ -95,17 +107,9 @@ func (i LegInfo) Extension() string {
 // recordingOf describes the recording of leg: whose call, between whom, and
 // whether leg is the side that was called.
 func recordingOf(db *gorm.DB, tenantID uint, leg string, info, peer LegInfo) (rec *models.CallRecording, called bool) {
-	rec = &models.CallRecording{TenantID: tenantID, LegUUID: leg, CallUUID: info["Channel-Call-UUID"], Trigger: models.RecordingOnDemand, InProgress: true}
+	rec = &models.CallRecording{TenantID: tenantID, LegUUID: leg, CallUUID: info.CallUUID(), Trigger: models.RecordingOnDemand, InProgress: true}
 	ext := info.Extension()
 	agent := info.v("cc_side") == "agent"
-	if member := info.v("cc_member_session_uuid"); agent && member != "" {
-		// A queue rings its agent as a call of its own; the recording goes
-		// with the caller's.
-		rec.CallUUID = member
-	}
-	if rec.CallUUID == "" {
-		rec.CallUUID = leg
-	}
 	called = agent || rec.CallUUID != leg
 	from, fromName := info["Caller-Caller-ID-Number"], info["Caller-Caller-ID-Name"]
 	if called {

@@ -73,7 +73,7 @@ var exportSkip = map[string]bool{
 
 // Tables with a tenant_id that are history, exported only when asked.
 var exportHistory = map[string]bool{
-	"alerts": true, "audit_logs": true, "call_events": true, "call_limit_hits": true, "call_records": true, "call_recordings": true,
+	"alerts": true, "audit_logs": true, "call_events": true, "call_limit_hits": true, "call_notes": true, "call_records": true, "call_recordings": true,
 	"chat_messages": true, "chat_attachments": true, "chat_thread_reads": true, "chat_threads": true,
 	"conversations": true, "messages": true, "message_events": true, "message_media": true,
 	"fax_jobs": true, "fax_attempts": true, "fax_deliveries": true, "voicemail_messages": true,
