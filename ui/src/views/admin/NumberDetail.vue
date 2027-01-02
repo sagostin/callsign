@@ -29,12 +29,14 @@
         <FormField label="Ring tone name" for="num-tone" optional hint="Phones that have a ring set up for this name use it. A ring group's own ring tone comes first.">
           <input id="num-tone" v-model="form.alertInfo" type="text" class="input-field" maxlength="40" placeholder="sales">
         </FormField>
+        <QueueWants v-if="form.destinationType !== 'fax_box'" id="num-queue" v-model:priority="form.queuePriority" v-model:skill="form.queueSkillId" :skills="skills"
+          hint="In any queue the call reaches, more urgent callers are answered first." />
         <label class="check"><input v-model="form.recordEnabled" type="checkbox"> Record calls to this number</label>
         <label class="check"><input v-model="form.enabled" type="checkbox"> Enabled</label>
       </FormSection>
 
       <FormSection title="Caller rules" columns="1">
-        <CallerRules v-model="form.callerRules" />
+        <CallerRules v-model="form.callerRules" :skills="skills" />
       </FormSection>
 
       <FormSection v-if="form.destinationType !== 'fax_box'" title="Returning callers">
@@ -79,6 +81,7 @@ import FormSection from '../../components/forms/FormSection.vue'
 import FormField from '../../components/forms/FormField.vue'
 import DestinationPicker from '../../components/common/DestinationPicker.vue'
 import CallerRules from '../../components/routing/CallerRules.vue'
+import QueueWants from '../../components/routing/QueueWants.vue'
 import ReturningCallers from '../../components/routing/ReturningCallers.vue'
 import MissedCallText from '../../components/routing/MissedCallText.vue'
 import { rulesFromServer, rulesToServer, rulesError } from '../../services/callerRules'
@@ -101,6 +104,7 @@ const error = ref(null)
 const number = ref(null)
 const mayAdd = ref(false)
 const ownTrunks = ref([])
+const skills = ref([])
 const faxBoxes = ref([])
 const faxAvailable = ref(false)
 const timeConditions = ref([])
@@ -114,6 +118,8 @@ const form = ref({
   callerIdNamePrefix: '',
   alertInfo: '',
   recordEnabled: false,
+  queuePriority: '',
+  queueSkillId: null,
   enabled: true,
   faxDetectBoxId: null,
   callerRules: [],
@@ -132,6 +138,7 @@ const load = async () => {
     number.value = n
     mayAdd.value = !!_meta?.may_add
     ownTrunks.value = _meta?.own_trunks || []
+    skills.value = _meta?.queue_skills || []
     missedDefaults.value = _meta?.missed_text_defaults || ['', '']
     form.value = {
       destinationType: n.destination_type || 'extension',
@@ -140,6 +147,8 @@ const load = async () => {
       callerIdNamePrefix: n.caller_id_name_prefix || '',
       alertInfo: n.alert_info || '',
       recordEnabled: !!n.record_enabled,
+      queuePriority: n.queue_priority || '',
+      queueSkillId: n.queue_skill_id || null,
       enabled: n.enabled !== false,
       faxDetectBoxId: n.fax_detect_box_id || null,
       callerRules: rulesFromServer(n.caller_rules),
@@ -213,6 +222,8 @@ const saveChanges = async () => {
       caller_id_name_prefix: f.callerIdNamePrefix,
       alert_info: f.alertInfo.trim(),
       record_enabled: f.recordEnabled,
+      queue_priority: f.queuePriority,
+      queue_skill_id: f.queueSkillId,
       enabled: f.enabled,
       fax_detect_box_id: f.destinationType === 'fax_box' ? null : f.faxDetectBoxId,
       caller_rules: rulesToServer(f.callerRules),

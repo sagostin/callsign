@@ -28,7 +28,7 @@ func benchFor(t *testing.T) *bench {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&models.Tenant{}, &models.User{}, &models.Extension{}, &models.Queue{}, &models.QueueVisit{}, &models.Gateway{}, &models.RoutingGrant{}, &models.BannedIP{}, &models.Alert{}); err != nil {
+	if err := db.AutoMigrate(&models.Tenant{}, &models.User{}, &models.Extension{}, &models.Queue{}, &models.QueueAgent{}, &models.QueueSkill{}, &models.QueueSkillAgent{}, &models.QueueVisit{}, &models.Gateway{}, &models.RoutingGrant{}, &models.BannedIP{}, &models.Alert{}); err != nil {
 		t.Fatal(err)
 	}
 	db.Create(&models.Tenant{Name: "Harbour", Domain: "h.test", Enabled: true})

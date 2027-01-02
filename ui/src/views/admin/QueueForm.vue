@@ -104,6 +104,10 @@
           <option v-if="form.moh_sound && !mohOptions.some(m => m.value === form.moh_sound)" :value="form.moh_sound">{{ form.moh_sound }}</option>
         </select>
       </FormField>
+      <FormField v-if="skills.length" label="Wait for an agent with the skill (seconds)" for="q-skill" name="skill_wait" full :error="errors.skill_wait"
+        hint="For callers who need a skill. After that, the queue's other agents are rung too. 0 never rings anyone without it.">
+        <input id="q-skill" v-model.number="form.skill_wait" type="number" class="input-field" min="0" max="3600">
+      </FormField>
     </FormSection>
 
     <FormSection title="Returning callers">
@@ -186,6 +190,10 @@
       </template>
     </FormSection>
 
+    <FormSection title="Survey" columns="1">
+      <QueueSurvey v-model="form.survey" :error="errors.survey_days" />
+    </FormSection>
+
     <FormSection title="Escalation & failover">
       <label class="form-check">
         <input type="checkbox" v-model="form.tier_rules_apply" />
@@ -221,6 +229,8 @@ import { usePlayableAudio } from '../../composables/usePlayableAudio'
 import FormPage from '../../components/forms/FormPage.vue'
 import FormSection from '../../components/forms/FormSection.vue'
 import FormField from '../../components/forms/FormField.vue'
+import QueueSurvey from '../../components/routing/QueueSurvey.vue'
+import { surveyFromServer, surveyToServer, surveyError } from '../../services/queueSurvey'
 import ReturningCallers from '../../components/routing/ReturningCallers.vue'
 import { useUnsavedChanges, useFormErrors, useRefusals } from '../../composables/useForm'
 
@@ -260,6 +270,8 @@ const form = ref({
   max_no_answer: 3,
   max_wait_time: 0,
   max_wait_time_no_agent: 90,
+  skill_wait: 60,
+  survey: surveyFromServer(),
   return_hours: 0,
   return_ring_sec: 15,
   answer_within: 20,
@@ -317,6 +329,8 @@ const { errors, count: errorCount, validate } = useFormErrors(() => ({
   max_no_answer: range(form.value.max_no_answer, 0, 100),
   max_wait_time: nonNegative(form.value.max_wait_time),
   max_wait_time_no_agent: nonNegative(form.value.max_wait_time_no_agent),
+  skill_wait: range(form.value.skill_wait, 0, 3600),
+  survey_days: form.value.survey.on ? range(form.value.survey.days, 1, 365) : '',
   return_ring_sec: form.value.return_hours ? range(form.value.return_ring_sec, 5, 60) : '',
   answer_within: range(form.value.answer_within, 1, 3600),
   alert_share: range(form.value.alert_share || 0, 0, 100),
@@ -381,6 +395,8 @@ const loadAgents = async () => {
 const saveQueue = async () => {
   saveError.value = ''
   if (!validate()) return
+  saveError.value = surveyError(form.value.survey)
+  if (saveError.value) return
   saving.value = true
   try {
     const f = form.value
@@ -398,6 +414,8 @@ const saveQueue = async () => {
       max_no_answer: Number(f.max_no_answer),
       max_wait_time: Number(f.max_wait_time) || 0,
       max_wait_time_no_agent: Number(f.max_wait_time_no_agent) || 0,
+      skill_wait: Number(f.skill_wait),
+      ...surveyToServer(f.survey),
       return_hours: f.return_hours,
       return_ring_sec: f.return_hours ? Number(f.return_ring_sec) : 15,
       answer_within: Number(f.answer_within),
@@ -457,6 +475,13 @@ const loadMOH = async () => {
   } catch { /* the default stays available */ }
 }
 
+const skills = ref([])
+const loadSkills = async () => {
+  try {
+    skills.value = (await queuesAPI.skills()).data || []
+  } catch { /* the wait keeps what it was */ }
+}
+
 // The tenant's numbers, for the caller ID of callbacks.
 const numbers = ref([])
 const callerIDs = computed(() => {
@@ -476,6 +501,7 @@ onMounted(async () => {
   loadAgents()
   loadNumbers()
   loadMOH()
+  loadSkills()
   loadAudio()
   if (!isNew.value && route.params.id) {
     loading.value = true
@@ -502,6 +528,8 @@ onMounted(async () => {
         max_no_answer: d.max_no_answer ?? 3,
         max_wait_time: d.max_wait_time ?? 0,
         max_wait_time_no_agent: d.max_wait_time_no_agent ?? 90,
+        skill_wait: d.skill_wait ?? 60,
+        survey: surveyFromServer(d),
         return_hours: d.return_hours || 0,
         return_ring_sec: d.return_ring_sec || 15,
         answer_within: d.answer_within || 20,

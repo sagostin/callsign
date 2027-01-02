@@ -528,7 +528,7 @@ func (h *FSHandler) xmlToCallRecord(xmlCDR *XMLCDRData) *models.CallRecord {
 		Recorded:          recorded,
 		RecordingPath:     urlDecode(vars.RecordPath),
 		Queue:             queue,
-		QueueName:         urlDecode(vars.CallcenterQueue),
+		QueueName:         models.QueueOfSwitch(urlDecode(vars.CallcenterQueue)),
 		QueueWaitSec:      queueWaited(vars),
 		Extension:         recordExtension(vars),
 	}

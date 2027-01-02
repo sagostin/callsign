@@ -18,7 +18,7 @@ import (
 )
 
 func TestCallNotes(t *testing.T) {
-	db := newTestDB(t, &models.CallRecord{}, &models.CallRecording{}, &models.CallEvent{}, &models.CallNote{}, &models.CallResult{},
+	db := newTestDB(t, &models.CallSurvey{}, &models.CallRecord{}, &models.CallRecording{}, &models.CallEvent{}, &models.CallNote{}, &models.CallResult{},
 		&models.Extension{}, &models.Contact{}, &models.Tenant{}, &models.EventSubscription{}, &models.EventOutbox{})
 	h := &Handler{DB: db}
 	db.Create(&models.EventSubscription{TenantID: 7, ConnectorID: 1, Events: []string{"call.updated"}, Enabled: true})
@@ -129,7 +129,12 @@ func TestCallNotes(t *testing.T) {
 			t.Errorf("%q: %d calls, want %d", q, got.Total, want)
 		}
 	}
-	if b := call("GET", "/cdr/export?result=Call+back", "", 200); !strings.Contains(b, "Call back,'=Two chairs") || strings.Contains(b, "later") {
+	var calls []models.CallRecord
+	h.DB.Where("tenant_id = 7").Find(&calls)
+	for _, r := range calls {
+		h.DB.Create(&models.CallSurvey{TenantID: 7, CallUUID: r.UUID.String(), Answers: []models.SurveyAnswer{{Question: "Help", Score: 5}, {Question: "Speed", Score: 3}}})
+	}
+	if b := call("GET", "/cdr/export?result=Call+back", "", 200); !strings.Contains(b, "Call back,'=Two chairs") || !strings.Contains(b, `,"Help: 5, Speed: 3"`) || strings.Contains(b, "later") {
 		t.Errorf("export %s", b)
 	}
 	third := add(7, "1001")

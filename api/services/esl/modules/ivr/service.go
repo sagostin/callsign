@@ -298,6 +298,7 @@ func (s *Service) executeNode(ctx *flowContext, node *models.IVRFlowNode) string
 		if destType == models.DestVoicemail && target == "" {
 			target = ctx.dest // older nodes: the called number's mailbox
 		}
+		ctx.queueWants(models.IVRQueueWants(config))
 		s.sendTo(ctx, destType, target)
 		return "__hangup__"
 
@@ -402,6 +403,13 @@ func (s *Service) nodeGather(ctx *flowContext, config map[string]interface{}) st
 	return "timeout"
 }
 
+// queueWants notes what a step or a key says of the caller for a queue.
+func (ctx *flowContext) queueWants(w models.QueueWants) {
+	for _, v := range w.Vars() {
+		ctx.conn.Execute("set", v[0]+"="+v[1], true)
+	}
+}
+
 // routeGatherInput decides what an entry does. handled is false for an
 // invalid entry; port "__hangup__" means the call was sent elsewhere.
 func (s *Service) routeGatherInput(ctx *flowContext, options []models.IVRGatherOption, directDial bool, validPattern, digits string) (port string, handled bool) {
@@ -409,6 +417,7 @@ func (s *Service) routeGatherInput(ctx *flowContext, options []models.IVRGatherO
 		if o.Digits != digits {
 			continue
 		}
+		ctx.queueWants(o.Wants())
 		if o.DestType == "" {
 			return models.IVROptionPortPrefix + digits, true
 		}
@@ -450,17 +459,7 @@ func (s *Service) gatherPrompt(ctx *flowContext, config map[string]interface{}, 
 
 // collectDigits plays file and reads digits. An empty result is a timeout.
 func (s *Service) collectDigits(ctx *flowContext, file string, minDigits, maxDigits, timeout, interDigit int, terminator string) (string, error) {
-	// play_and_get_digits splits its arguments on spaces, so a prompt that
-	// can't be passed as one argument is played first.
-	if strings.HasPrefix(file, "file_string://") && strings.Contains(file, " ") {
-		file = "'" + file + "'" // a phrase, which has no quotes in it
-	}
-	if file == "" || strings.ContainsAny(file, " \t") && !strings.HasPrefix(file, "'file_string:") && !strings.HasPrefix(file, "'tts:") {
-		if file != "" {
-			ctx.conn.Execute("playback", file, true)
-		}
-		file = "silence_stream://250"
-	}
+	file = ctx.conn.PromptArg(file)
 	cmd := fmt.Sprintf("%d %d 1 %d %s %s silence_stream://250 ivr_digits [0-9*#]+ %d",
 		minDigits, maxDigits, timeout*1000, terminator, file, interDigit)
 	ev, err := ctx.conn.Execute("play_and_get_digits", cmd, true)

@@ -97,6 +97,16 @@ func renumberSounds(t string, r map[string]interface{}, ids map[string]map[uint6
 		})
 	}
 
+	if t == "queues" {
+		editJSON(r, "survey_questions", func(v interface{}) bool {
+			changed := false
+			for _, q := range objects(v) {
+				changed = one(q, "sound", "survey_questions") || changed
+			}
+			return changed
+		})
+	}
+
 	for _, c := range soundColumns[t] {
 		one(r, c, c)
 	}

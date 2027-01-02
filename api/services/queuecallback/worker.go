@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -132,6 +134,7 @@ func (w *Worker) tenant(tenantID uint, rows []models.QueueCallback, now time.Tim
 			due = append(due, cb)
 		}
 	}
+	InOrder(due)
 	if len(due) == 0 || w.Switch == nil || !w.Switch.IsConnected() || !models.ModuleEnabled(w.DB, tenantID, models.ModuleCallCenter) {
 		return
 	}
@@ -144,7 +147,20 @@ func (w *Worker) tenant(tenantID uint, rows []models.QueueCallback, now time.Tim
 	// can be in several queues, so one taken is gone from all of them.
 	taken := map[string]bool{}
 	free := map[uint][]string{}
-	take := func(queueID uint) bool {
+	on := map[uint][]models.SwitchQueue{} // what each queue is on the switch
+	look := func(q *models.Queue) []models.SwitchQueue {
+		if on[q.ID] == nil {
+			list, err := models.LoadSwitchQueues(w.DB, q, tenant.Domain)
+			if err != nil {
+				log.WithError(err).WithField("queue_id", q.ID).Warn("Queue callback: couldn't read the queue's skills")
+				list = []models.SwitchQueue{{Name: q.Name}}
+			}
+			on[q.ID] = list
+		}
+		return on[q.ID]
+	}
+	// take finds a free agent of the queue, one of only if that isn't nil.
+	take := func(queueID uint, only map[string]bool) bool {
 		if _, asked := free[queueID]; !asked {
 			free[queueID] = nil
 			if q := queues[queueID]; q != nil {
@@ -152,7 +168,7 @@ func (w *Worker) tenant(tenantID uint, rows []models.QueueCallback, now time.Tim
 			}
 		}
 		for _, a := range free[queueID] {
-			if !taken[a] {
+			if !taken[a] && (only == nil || only[a]) {
 				taken[a] = true
 				return true
 			}
@@ -160,21 +176,29 @@ func (w *Worker) tenant(tenantID uint, rows []models.QueueCallback, now time.Tim
 		return false
 	}
 	for _, cb := range live {
-		take(cb.QueueID)
+		take(cb.QueueID, nil)
 	}
 	counted := map[uint]bool{}
 	for _, cb := range due {
 		q := queues[cb.QueueID]
 		if !counted[q.ID] {
 			counted[q.ID] = true
-			waiting, ok := CountWaiting(w.Switch, models.SwitchQueueName(q.Name, tenant.Domain))
+			var names []string
+			for _, sq := range look(q) {
+				names = append(names, models.SwitchQueueName(sq.Name, tenant.Domain))
+			}
+			waiting, ok := CountWaiting(w.Switch, names...)
 			if !ok {
 				free[q.ID] = nil // unknown: ring nobody
 			}
-			for ; waiting > 0 && take(q.ID); waiting-- {
+			for ; waiting > 0 && take(q.ID, nil); waiting-- {
 			}
 		}
-		if !take(q.ID) || !w.claim(&cb, len(live), now) {
+		var only map[string]bool
+		if skill := SkillNow(q, &cb, now); skill != 0 {
+			only = WithSkill(look(q), skill)
+		}
+		if !take(q.ID, only) || !w.claim(&cb, len(live), now) {
 			continue
 		}
 		live = append(live, cb)
@@ -274,18 +298,66 @@ func phonesInUse(channels string) (map[string]bool, bool) {
 	return in, true
 }
 
-// CountWaiting is how many callers wait in a queue (name from
-// models.SwitchQueueName) for an agent. Those who hung up or are talking to
-// one stay listed for a while.
-func CountWaiting(s interface{ API(string) (string, error) }, queue string) (int, bool) {
-	out, err := s.API("callcenter_config queue list members " + queue)
-	if err != nil || strings.HasPrefix(strings.TrimSpace(out), "-") {
-		return 0, false
+// InOrder puts callbacks in the order they are made: the more urgent first,
+// then who asked first.
+func InOrder(list []models.QueueCallback) {
+	sort.SliceStable(list, func(i, j int) bool {
+		if a, b := models.PriorityLevel(list[i].Priority), models.PriorityLevel(list[j].Priority); a != b {
+			return a > b
+		}
+		return list[i].RequestedAt.Before(list[j].RequestedAt)
+	})
+}
+
+// SkillNow is the skill a callback still needs, 0 once they have waited so long
+// that anyone will do.
+func SkillNow(q *models.Queue, cb *models.QueueCallback, now time.Time) uint {
+	if cb.SkillID == nil || q.SkillWait > 0 && now.Sub(cb.RequestedAt) >= time.Duration(q.SkillWait)*time.Second {
+		return 0
 	}
-	n := 0
-	for _, m := range table(out) {
-		if stillWaiting(m) {
-			n++
+	return *cb.SkillID
+}
+
+// WithSkill are the agents with a skill, nil when the queue has none.
+func WithSkill(queues []models.SwitchQueue, skill uint) map[string]bool {
+	for _, q := range queues {
+		if q.Skill == nil || q.Skill.ID != skill {
+			continue
+		}
+		who := map[string]bool{}
+		for _, t := range q.Tiers {
+			if !q.SkipEmpty || t.Level == 0 {
+				who[t.Agent] = true
+			}
+		}
+		return who
+	}
+	return nil
+}
+
+// CountWaiting is how many callers wait in a queue for an agent. names are
+// what it is called on the switch (models.SwitchQueueName), its own first.
+// Those who hung up or are talking to one stay listed for a while.
+func CountWaiting(s interface{ API(string) (string, error) }, names ...string) (int, bool) {
+	return CountAhead(s, math.MinInt64, names...)
+}
+
+// CountAhead is CountWaiting of those with at least a score, which are
+// answered before a caller who joins with it.
+func CountAhead(s interface{ API(string) (string, error) }, score int64, names ...string) (int, bool) {
+	n, now := 0, models.SwitchNow().Unix()
+	for i, queue := range names {
+		out, err := s.API("callcenter_config queue list members " + queue)
+		if err != nil || strings.HasPrefix(strings.TrimSpace(out), "-") {
+			if i == 0 {
+				return 0, false
+			}
+			continue // a skill's, not on the switch yet
+		}
+		for _, m := range table(out) {
+			if stillWaiting(m) && epoch(m, "base_score")+max(now-epoch(m, "joined_epoch"), 0) >= score {
+				n++
+			}
 		}
 	}
 	return n, true

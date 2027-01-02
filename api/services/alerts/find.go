@@ -51,11 +51,17 @@ func (w *Watcher) waits(time.Time) (out []finding, err error) {
 		f := finding{Alert: aboutQueue(q, models.AlertQueueWait, "Long wait in "+q.Name), clear: 2 * time.Minute}
 		f.Over = fmt.Sprintf("Nobody waits longer than %s in %s any more.", length(q.AlertWait), q.Name)
 		if models.ValidQueueName(q.Name) {
-			if callers, _, err := queuecallback.Look(commander(w.API), models.SwitchQueueName(q.Name, domains[q.TenantID]), nil, models.SwitchNow()); err == nil {
+			domain := domains[q.TenantID]
+			queues, err := models.LoadSwitchQueues(w.DB, q, domain)
+			if err != nil {
+				return nil, err
+			}
+			if callers, _, err := queuecallback.Look(commander(w.API), queues, domain, nil, models.SwitchNow()); err == nil {
+				longest := queuecallback.LongestWait(callers)
 				f.state = fine
-				if len(callers) > 0 && callers[0].Waited >= int64(q.AlertWait) {
+				if len(callers) > 0 && longest >= int64(q.AlertWait) {
 					f.state = bad
-					f.Text = fmt.Sprintf("A caller has waited %s in %s, longer than the %s set for it. ", length(int(callers[0].Waited)), q.Name, length(q.AlertWait))
+					f.Text = fmt.Sprintf("A caller has waited %s in %s, longer than the %s set for it. ", length(int(longest)), q.Name, length(q.AlertWait))
 					if n := len(callers); n == 1 {
 						f.Text += "Nobody else is waiting."
 					} else {

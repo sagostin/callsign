@@ -33,7 +33,7 @@ func newRGQFixture(t *testing.T) *rgqFixture {
 		t.Fatal(err)
 	}
 	if err := db.AutoMigrate(&models.Tenant{}, &models.Extension{}, &models.RingGroup{},
-		&models.RingGroupDestination{}, &models.Queue{}, &models.QueueAgent{}, &models.VoicemailBox{}); err != nil {
+		&models.RingGroupDestination{}, &models.Queue{}, &models.QueueAgent{}, &models.QueueSkill{}, &models.QueueSkillAgent{}, &models.VoicemailBox{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.AutoMigrate(models.NumberModels()...); err != nil {

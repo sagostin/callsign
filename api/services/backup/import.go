@@ -639,6 +639,7 @@ func (s *Service) applyImport(tx *gorm.DB, d *importData, p *ImportPreview) (uin
 				renumberConditions(r, ids)
 				renumberGreetings(r, ids)
 			}
+			renumberSkills(t, r, ids)
 			renumberSounds(t, r, ids, func(col string) { silenced[t+"."+col]++ })
 			for c := range deferred[t] {
 				if v, ok := toID(r[c]); ok && v > 0 {

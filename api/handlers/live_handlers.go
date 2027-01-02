@@ -180,7 +180,7 @@ func (h *Handler) GetLiveQueueStats(c *fiber.Ctx) error {
 			AvgWaitTime: int(models.EstimatedQueueWait(h.DB, tenantID, q.Name, tenant.Domain, time.Now()).Seconds())}
 		if live && models.ValidQueueName(q.Name) {
 			name := models.SwitchQueueName(q.Name, tenant.Domain)
-			qs.WaitingCalls, _ = queuecallback.CountWaiting(h.ESLManager, name)
+			qs.WaitingCalls, _ = queuecallback.CountWaiting(h.ESLManager, h.switchNames(&q, tenant.Domain)...)
 			qs.TotalAgents = count("agents " + name)
 			qs.AvailableAgents = count("agents "+name+" '"+string(models.AgentStatusAvailable)+"'") +
 				count("agents "+name+" '"+string(models.AgentStatusAvailableOnDemand)+"'")

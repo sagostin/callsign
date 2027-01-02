@@ -196,8 +196,10 @@ func (h *Handler) syncTenantQueues(tenantID uint) {
 			log.Warnf("callcenter: queue %d has an unusable name %q: rename it", q.ID, q.Name)
 			continue
 		}
-		if _, err := h.ESLManager.API(fmt.Sprintf("callcenter_config queue %s %s", verb, models.SwitchQueueName(q.Name, tenant.Domain))); err != nil {
-			log.Warnf("callcenter queue %s %s@%s: %v", verb, q.Name, tenant.Domain, err)
+		for _, name := range h.switchNames(&q, tenant.Domain) {
+			if _, err := h.ESLManager.API(fmt.Sprintf("callcenter_config queue %s %s", verb, name)); err != nil {
+				log.Warnf("callcenter queue %s %s: %v", verb, name, err)
+			}
 		}
 	}
 }

@@ -243,6 +243,49 @@ func renumberConditions(r map[string]interface{}, ids map[string]map[uint64]uint
 	})
 }
 
+// renumberSkills moves the skill that caller rules, flow steps and menu keys
+// ask for to the new ids.
+func renumberSkills(t string, r map[string]interface{}, ids map[string]map[uint64]uint64) {
+	one := func(m map[string]interface{}, key string) bool {
+		old, err := strconv.ParseUint(strings.TrimSpace(fmt.Sprint(m[key])), 10, 64)
+		if err != nil || old == 0 {
+			return false
+		}
+		if id := ids["queue_skills"][old]; id != 0 {
+			m[key] = json.Number(strconv.FormatUint(id, 10))
+		} else {
+			m[key] = nil
+		}
+		return true
+	}
+	switch t {
+	case "destinations":
+		editJSON(r, "caller_rules", func(v interface{}) bool {
+			changed := false
+			for _, m := range objects(v) {
+				changed = one(m, "queue_skill_id") || changed
+			}
+			return changed
+		})
+	case "ivr_menus":
+		editJSON(r, "flow_data", func(v interface{}) bool {
+			flow, _ := v.(map[string]interface{})
+			changed := false
+			for _, n := range objects(flow["nodes"]) {
+				config, _ := n["config"].(map[string]interface{})
+				if config == nil {
+					continue
+				}
+				changed = one(config, "queueSkillId") || changed
+				for _, o := range objects(config["options"]) {
+					changed = one(o, "queueSkillId") || changed
+				}
+			}
+			return changed
+		})
+	}
+}
+
 // renumberGreetings moves the greetings a rule's voicemail steps play to the
 // new ids. One that didn't come along (a shared recording is this server's
 // own) goes, and the mailbox's own greeting plays.

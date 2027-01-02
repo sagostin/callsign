@@ -44,6 +44,21 @@ func (m *Manager) PreviewPhrase(tenantID uint, pack string, pieces []models.Phra
 	return c.localPrompts(m.phrase(c, tenantID, pieces, value))
 }
 
+// PromptArg is a sound as an argument of play_and_get_digits, which splits its
+// arguments on spaces. One that can't be a single argument is played first.
+func (c *Call) PromptArg(file string) string {
+	if strings.HasPrefix(file, "file_string://") && strings.Contains(file, " ") {
+		file = "'" + file + "'" // a phrase, which has no quotes in it
+	}
+	if file == "" || strings.ContainsAny(file, " \t") && !strings.HasPrefix(file, "'file_string:") && !strings.HasPrefix(file, "'tts:") {
+		if file != "" {
+			c.Execute("playback", file, true)
+		}
+		return "silence_stream://250"
+	}
+	return file
+}
+
 func (m *Manager) phrase(c *Call, tenantID uint, pieces []models.PhrasePiece, value func(name string) string) string {
 	parts := make([][]string, len(pieces))
 	loc := models.TenantLocation(m.DB, tenantID)

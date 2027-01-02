@@ -39,6 +39,8 @@ type cdrEvent struct {
 	Result        string     `json:"result,omitempty"` // what people wrote about it
 	Note          string     `json:"note,omitempty"`
 	NoteBy        string     `json:"note_by,omitempty"`
+
+	Survey []models.SurveyAnswer `json:"survey,omitempty"` // what the caller answered after a queue's call
 }
 
 func cdrEventOf(r *models.CallRecord) cdrEvent {
@@ -74,6 +76,11 @@ func PublishCDR(db *gorm.DB, r *models.CallRecord, typ string) {
 		log.WithError(err).WithField("uuid", r.UUID).Warn("CDR: couldn't read the call's note")
 	} else {
 		data.Result, data.Note, data.NoteBy = n.Result, n.Note, n.By
+	}
+	if s, err := models.SurveysOf(db, r.TenantID, []string{r.UUID.String()}); err != nil {
+		log.WithError(err).WithField("uuid", r.UUID).Warn("CDR: couldn't read the call's survey")
+	} else {
+		data.Survey = s[r.UUID.String()]
 	}
 	events.Publish(db, r.TenantID, typ, data, events.Options{
 		OrderKey: "call:" + r.UUID.String(),

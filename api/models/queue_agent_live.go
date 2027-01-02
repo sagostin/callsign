@@ -13,7 +13,7 @@ var agentExtRe = regexp.MustCompile(`^[0-9A-Za-z_.+*#\-]{1,64}$`)
 // name another tenant's queue, and quotes or control characters could
 // change how the command is read.
 func ValidQueueName(name string) bool {
-	return name != "" && !strings.ContainsAny(name, "@'\"\\|") &&
+	return name != "" && !strings.ContainsAny(name, "@'\"\\|") && !skillSuffix.MatchString(name) &&
 		strings.IndexFunc(name, func(r rune) bool { return r < ' ' || r == 0x7f }) < 0
 }
 

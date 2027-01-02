@@ -44,6 +44,7 @@ func (s *Service) Init(manager *esl.Manager) error {
 type callContext struct {
 	conn       *esl.Call
 	lastBridge string // result of the last bridge (see bridge)
+	keepCaller bool   // the caller stays when who answered hangs up
 	manager    *esl.Manager
 	db         *gorm.DB
 	uuid       string

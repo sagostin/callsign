@@ -423,6 +423,12 @@ func (h *FSHandler) buildDestinationXML(dest *models.Destination, tenant *models
 		if r.AlertInfo != "" {
 			d.AlertInfo = r.AlertInfo
 		}
+		if r.QueuePriority != "" {
+			d.QueuePriority = r.QueuePriority
+		}
+		if r.QueueSkillID != nil {
+			d.QueueSkillID = r.QueueSkillID
+		}
 		b.WriteString(h.inboundRouteXML(fmt.Sprintf("caller_rule_%d_%s", i+1, dest.DestinationNumber), dialed, expr, r.Name, &d, tenant))
 	}
 	b.WriteString(h.inboundRouteXML("inbound_"+dest.DestinationNumber, dialed, "", "", dest, tenant))
@@ -548,6 +554,9 @@ func (h *FSHandler) inboundRouteXML(name, dialed, caller, rule string, dest *mod
 	if a := models.AlertInfoHeader(dest.AlertInfo); a != "" {
 		w(`          <action application="set" data="%s=%s"/>`, models.NumberAlertInfoVar, xmlEscape(a))
 		w(`          <action application="set" data="sip_h_Alert-Info=%s"/>`, xmlEscape(a))
+	}
+	for _, v := range dest.QueueWants.Vars() {
+		w(`          <action application="set" data="%s=%s"/>`, v[0], xmlEscape(v[1]))
 	}
 	if dest.RecordEnabled {
 		w(`          <action application="set" data="record_session=true"/>`)
@@ -1452,6 +1461,14 @@ func (h *FSHandler) buildQueueDialplans(req *XMLCurlRequest) string {
 	var b strings.Builder
 	b.WriteString(`      <!-- Call Center Queues -->`)
 	b.WriteString("\n")
+	if moduleOn {
+		fmt.Fprintf(&b, `      <extension name="queue_survey" continue="false">
+        <condition field="destination_number" expression="^%s$">
+          <action application="set" data="domain_name=%s"/>
+%s        </condition>
+      </extension>
+`, route.QueueSurvey, xmlEscape(tenant.Domain), route.SocketActions(route.Queue, "          "))
+	}
 
 	for _, q := range queues {
 		b.WriteString(fmt.Sprintf(`      <extension name="queue_%s" continue="false">`, xmlEscape(q.Name)))

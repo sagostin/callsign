@@ -338,6 +338,20 @@ func TestRenumberGreetings(t *testing.T) {
 	}
 }
 
+func TestRenumberSkills(t *testing.T) {
+	ids := map[string]map[uint64]uint64{"queue_skills": {7: 70}}
+	r := map[string]interface{}{"caller_rules": `[{"name":"a","queue_skill_id":7},{"name":"b","queue_skill_id":9},{"name":"c","queue_skill_id":null}]`}
+	renumberSkills("destinations", r, ids)
+	if want := `[{"name":"a","queue_skill_id":70},{"name":"b","queue_skill_id":null},{"name":"c","queue_skill_id":null}]`; r["caller_rules"] != want {
+		t.Errorf("%v", r["caller_rules"])
+	}
+	r = map[string]interface{}{"flow_data": `{"nodes":[{"config":{"queueSkillId":"7"}},{"config":{"options":[{"digit":"1","queueSkillId":7}]}}]}`}
+	renumberSkills("ivr_menus", r, ids)
+	if want := `{"nodes":[{"config":{"queueSkillId":70}},{"config":{"options":[{"digit":"1","queueSkillId":70}]}}]}`; r["flow_data"] != want {
+		t.Errorf("%v", r["flow_data"])
+	}
+}
+
 func TestRenumberConditions(t *testing.T) {
 	r := map[string]interface{}{"conditions": `[{"type":"time_condition","op":"in","value":"7"},{"type":"number_list","op":"in","value":9},` +
 		`{"type":"holiday_list","op":"in","value":"Office"},{"type":"caller_id","op":"equals","value":"7"}]`}

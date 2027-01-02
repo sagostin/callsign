@@ -20,11 +20,13 @@ func TestCallInAMenu(t *testing.T) {
 	key := func(digits, typ, target string) map[string]interface{} {
 		return cfg("digits", digits, "destType", typ, "destTarget", target)
 	}
+	urgent := key("1", "extension", "1001")
+	urgent["queuePriority"], urgent["queueSkillId"] = "urgent", 3
 	flow := models.IVRFlowData{
 		Nodes: []models.IVRFlowNode{
 			{ID: "s", Type: "ivr_start"},
 			{ID: "menu", Type: "gather", Config: cfg("ttsText", "Hello ${caller_name}", "maxRetries", 2, "maxTimeouts", 2, "maxDigits", 4, "directDial", true,
-				"options", []interface{}{key("1", "extension", "1001"), key("2", "", ""), key("3", "ring_group", "6999")})},
+				"options", []interface{}{urgent, key("2", "", ""), key("3", "ring_group", "6999")})},
 			{ID: "set", Type: "set_variable", Config: cfg("name", "team", "value", "support")},
 			{ID: "if", Type: "condition", Config: cfg("variable", "team", "operator", "==", "value", "support")},
 			{ID: "two", Type: "extension", Config: cfg("extension", "1002")},
@@ -71,6 +73,12 @@ func TestCallInAMenu(t *testing.T) {
 		if apps := call("7000", nil, c.keys...); last(apps) != c.ends {
 			t.Errorf("%s: %q", c.name, apps)
 		}
+	}
+	if apps := call("7000", nil, "1"); !esltest.Has(apps, "set callsign_queue_priority=urgent") || !esltest.Has(apps, "set callsign_queue_skill=3") {
+		t.Errorf("what a key says of its callers: %q", apps)
+	}
+	if apps := call("7000", nil, "2"); esltest.Has(apps, "callsign_queue") {
+		t.Errorf("a key that says nothing: %q", apps)
 	}
 	if apps := call("7000", nil, "1"); !esltest.Has(apps, "Hello Ann") {
 		t.Errorf("the greeting: %q", apps)

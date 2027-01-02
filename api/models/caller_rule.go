@@ -20,6 +20,8 @@ type CallerRule struct {
 	DestinationTarget string   `json:"destination_target"`
 	// AlertInfo is a ring tone name that replaces the number's.
 	AlertInfo string `json:"alert_info"`
+	// What it says for a queue replaces what the number says.
+	QueueWants
 }
 
 // CallerHidden in a rule stands for callers who hide their number.
@@ -128,6 +130,9 @@ func CleanCallerRules(db *gorm.DB, tenantID uint, rules []CallerRule) error {
 		}
 		r.AlertInfo = strings.TrimSpace(r.AlertInfo)
 		if err := CheckRingTone(r.AlertInfo); err != nil {
+			return fail(err)
+		}
+		if err := r.QueueWants.Check(db, tenantID); err != nil {
 			return fail(err)
 		}
 	}

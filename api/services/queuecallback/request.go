@@ -33,6 +33,8 @@ type Caller struct {
 	Number, Name string
 	Extension    string // the tenant's extension calling, "" for an outside caller
 	Inbound      string // the tenant's number they rang, if any
+	Priority     string // models.PriorityHigh, …
+	Skill        *uint  // the one they need
 }
 
 // Target is the number to ring c back on: their extension, or their number
@@ -112,7 +114,7 @@ func Request(db *gorm.DB, q *models.Queue, c Caller, now time.Time) error {
 			return err
 		}
 		return tx.Create(&models.QueueCallback{QueueID: q.ID, TenantID: q.TenantID, CallerNumber: c.Number, CallerName: c.Name,
-			CallbackNumber: number, InboundNumber: c.Inbound, Status: models.CallbackPending, RequestedAt: now,
+			CallbackNumber: number, InboundNumber: c.Inbound, Priority: c.Priority, SkillID: c.Skill, Status: models.CallbackPending, RequestedAt: now,
 			MaxAttempts: max(q.CallbackMaxAttempts, 1)}).Error
 	})
 }

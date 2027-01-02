@@ -386,7 +386,7 @@ func TestCallerRules(t *testing.T) {
 	h, tenant := newDialplanTestHandler(t)
 	h.DB.Create(&models.Destination{TenantID: tenant.ID, DestinationNumber: "+15551234567", Enabled: true, AlertInfo: "main",
 		DestinationType: models.DestRingGroup, DestinationTarget: "1", CallerRules: []models.CallerRule{
-			{Name: "Big ${system x}", Callers: []string{"+15125550188", "+1303*"}, DestinationType: models.DestExtension, DestinationTarget: "1001", AlertInfo: "vip"},
+			{Name: "Big ${system x}", Callers: []string{"+15125550188", "+1303*"}, DestinationType: models.DestExtension, DestinationTarget: "1001", AlertInfo: "vip", QueueWants: models.QueueWants{QueuePriority: models.PriorityUrgent}},
 			{Name: "Hidden", Callers: []string{models.CallerHidden}, DestinationType: models.DestHangup},
 			{Name: "Empty", DestinationType: models.DestHangup}, // never "everyone"
 		}})
@@ -404,7 +404,7 @@ func TestCallerRules(t *testing.T) {
 		t.Error("wrong order")
 	}
 	first := xml[at("caller_rule_1_"):at("caller_rule_2_")]
-	for _, want := range []string{`field="caller_id_number"`, "15125550188$", `data="1001 XML a.test"`, "info=vip", `data="tenant_id=1"`, models.CallerRuleVar} {
+	for _, want := range []string{`field="caller_id_number"`, "15125550188$", `data="1001 XML a.test"`, "info=vip", "callsign_queue_priority=urgent", `data="tenant_id=1"`, models.CallerRuleVar} {
 		if !strings.Contains(first, want) {
 			t.Errorf("rule 1 lacks %s:\n%s", want, first)
 		}

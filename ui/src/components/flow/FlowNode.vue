@@ -100,6 +100,9 @@
                   @update:target="(v) => { o.destTarget = v }"
                 />
                 <button type="button" class="row-remove" title="Remove key" @click="d.options.splice(i, 1)">×</button>
+                <div v-if="o.destType === 'queue' || o.queuePriority || o.queueSkillId" class="opt-queue">
+                  <QueueWants :id="`${uid}-key-${i}`" v-model:priority="o.queuePriority" v-model:skill="o.queueSkillId" :skills="queueSkills" unset="No change" />
+                </div>
               </div>
               <button type="button" class="btn-link" @click="addOption">+ Add key</button>
               <p class="help-note">
@@ -380,6 +383,9 @@
               <label>Send the call to</label>
               <DestinationPicker v-model:type="d.destType" v-model:target="d.destTarget" :exclude="selfExclude" />
             </div>
+            <div v-if="d.destType !== 'hangup'" class="field-row">
+              <QueueWants :id="`${uid}-go`" v-model:priority="d.queuePriority" v-model:skill="d.queueSkillId" :skills="queueSkills" unset="No change" />
+            </div>
           </template>
 
           <!-- ===== Fixed-type destinations ===== -->
@@ -409,6 +415,9 @@
                 @update:target="(v) => { d[meta.key] = v }"
               />
             </div>
+            <div v-if="data.type === 'queue'" class="field-row">
+              <QueueWants :id="`${uid}-queue`" v-model:priority="d.queuePriority" v-model:skill="d.queueSkillId" :skills="queueSkills" unset="No change" />
+            </div>
             <p v-if="destDisabled" class="help-note warn">{{ destDisabled }}</p>
           </template>
 
@@ -435,6 +444,7 @@ import { computed, inject, reactive, ref, useId } from 'vue'
 import { isModuleEnabled } from '@/services/modules'
 import { useDestinations } from '@/services/destinations'
 import DestinationPicker from '../common/DestinationPicker.vue'
+import QueueWants from '../routing/QueueWants.vue'
 import AudioPicker from './AudioPicker.vue'
 import VoicePicker from '@/components/audio/VoicePicker.vue'
 import { NODE_TYPES, nodeOutputs, nodeProblems, flowVariables } from './ivrNodes'
@@ -470,6 +480,7 @@ const { describeDestination, findOption, findType } = useDestinations()
 const audio = inject('flowAudio', reactive({ recordings: [], customSounds: [], systemSounds: [] }))
 const timeConditionsRef = inject('flowTimeConditions', ref([]))
 const smsNumbersRef = inject('flowSmsNumbers', ref([]))
+const queueSkills = inject('flowQueueSkills', ref([]))
 const selfMenu = inject('flowSelfMenu', ref(null))
 
 const timeConditions = computed(() => timeConditionsRef.value || [])
@@ -739,6 +750,7 @@ const previewText = computed(() => {
 .option-row input { padding: 6px 8px; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 13px; min-width: 0; box-sizing: border-box; }
 .opt-digits { text-align: center; font-family: monospace; font-weight: 700; }
 .opt-dest { min-width: 0; }
+.opt-queue { grid-column: 2 / 4; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .row-remove { border: none; background: none; color: #94a3b8; font-size: 16px; cursor: pointer; }
 .row-remove:hover { color: #ef4444; }
 .btn-link { align-self: flex-start; }

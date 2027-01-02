@@ -94,6 +94,10 @@ func (h *Handler) GetQueueWallboard(c *fiber.Ctx) error {
 	if err != nil {
 		return fail(err)
 	}
+	skills, err := models.QueueSkills(h.DB, tenantID)
+	if err != nil {
+		return fail(err)
+	}
 	board := make([]wallboardQueue, len(queues))
 	states := make([]map[string]queuecallback.LiveAgent, len(queues))
 	for i, q := range queues {
@@ -104,7 +108,13 @@ func (h *Handler) GetQueueWallboard(c *fiber.Ctx) error {
 		if !live || !models.ValidQueueName(q.Name) {
 			continue
 		}
-		callers, agents, err := queuecallback.Look(h.ESLManager, models.SwitchQueueName(q.Name, tenant.Domain), inUse, models.SwitchNow())
+		q.Agents = nil
+		for _, r := range rows {
+			if r.QueueID == q.ID {
+				q.Agents = append(q.Agents, r)
+			}
+		}
+		callers, agents, err := queuecallback.Look(h.ESLManager, q.SwitchQueues(skills, tenant.Domain), tenant.Domain, inUse, models.SwitchNow())
 		if err != nil {
 			h.logWarn("API", "GetQueueWallboard: "+err.Error(), h.reqFields(c, nil))
 			live = false
@@ -154,6 +164,7 @@ func (h *Handler) wallboardCallbacks(tenantID uint, now time.Time) ([]wallboardC
 		Order("completed_at DESC, id DESC").Limit(wallboardEndedMax).Find(&ended).Error; err != nil {
 		return nil, err
 	}
+	queuecallback.InOrder(open)
 	var queues []models.Queue
 	if err := h.DB.Unscoped().Select("id", "name").Where("tenant_id = ?", tenantID).Find(&queues).Error; err != nil {
 		return nil, err

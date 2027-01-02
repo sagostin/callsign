@@ -108,6 +108,9 @@ type Destination struct {
 	ReturningCallers      `gorm:"embedded"`
 	ReturnTimeConditionID *uint `json:"return_time_condition_id"`
 
+	// What its callers have in a queue (queue_skill.go).
+	QueueWants `gorm:"embedded"`
+
 	// Callers nobody answers get a text (missed_text.go).
 	MissedCallText `gorm:"embedded"`
 

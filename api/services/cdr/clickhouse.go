@@ -337,6 +337,9 @@ func (s *SyncJob) CleanupOldRecords(retentionDays int) error {
 	if err := s.db.Where("created_at < ?", cutoff).Delete(&models.CallNote{}).Error; err != nil {
 		return err
 	}
+	if err := models.ForgetSurveyCallers(s.db, cutoff); err != nil {
+		return err
+	}
 	return models.ForgetQueueCallers(s.db, cutoff)
 }
 

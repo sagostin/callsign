@@ -18,7 +18,7 @@ type soundUse struct {
 
 var soundUses = []soundUse{
 	{"ivr_menus", "IVR menu", "name", []string{"greet_long", "greet_short", "invalid_sound", "exit_sound", "transfer_sound", "ringback"}, []string{"flow_data"}},
-	{"queues", "Queue", "name", []string{"moh_sound", "announce_sound", "join_sound"}, nil},
+	{"queues", "Queue", "name", []string{"moh_sound", "announce_sound", "join_sound"}, []string{"survey_questions"}},
 	{"ring_groups", "Ring group", "name", []string{"greeting_path", "music_on_hold", "ringback_tone"}, nil},
 	{"conferences", "Conference", "name", []string{"music_on_hold", "enter_sound", "exit_sound"}, nil},
 	{"page_groups", "Page group", "name", []string{"ringback_tone"}, nil},

@@ -1736,6 +1736,11 @@ type queueInput struct {
 	AlertShare   *int    `json:"alert_share"`
 	AlertWait    *int    `json:"alert_wait"`
 	AlertEmails  *string `json:"alert_emails"`
+
+	SkillWait       *int                     `json:"skill_wait"`
+	SurveyOn        *bool                    `json:"survey_on"`
+	SurveyQuestions *[]models.SurveyQuestion `json:"survey_questions"`
+	SurveyDays      *int                     `json:"survey_days"`
 	// Agents, when present, is the queue's whole list of extension agents
 	// (tiers). Each entry names a tenant extension; entries already on the
 	// queue keep their row (and so their live status), others are added,
@@ -1849,6 +1854,7 @@ func (in *queueInput) apply(q *models.Queue) ([]string, error) {
 		{"announce_wait_time", in.AnnounceWaitTime, &q.AnnounceWaitTime},
 		{"callback_enabled", in.CallbackEnabled, &q.CallbackEnabled},
 		{"callback_international", in.CallbackInternational, &q.CallbackInternational},
+		{"survey_on", in.SurveyOn, &q.SurveyOn},
 		{"enabled", in.Enabled, &q.Enabled},
 	}
 	for _, f := range bools {
@@ -1876,6 +1882,8 @@ func (in *queueInput) apply(q *models.Queue) ([]string, error) {
 		{"answer_within", in.AnswerWithin, &q.AnswerWithin, 1, maxAnswerWithin},
 		{"alert_share", in.AlertShare, &q.AlertShare, 0, 100},
 		{"alert_wait", in.AlertWait, &q.AlertWait, 0, 86400},
+		{"skill_wait", in.SkillWait, &q.SkillWait, 0, models.MaxSkillWait},
+		{"survey_days", in.SurveyDays, &q.SurveyDays, 1, models.MaxSurveyDays},
 	}
 	for _, f := range ranges {
 		if f.in == nil {
@@ -1886,6 +1894,10 @@ func (in *queueInput) apply(q *models.Queue) ([]string, error) {
 		}
 		*f.dst = *f.in
 		cols = append(cols, f.name)
+	}
+	if in.SurveyQuestions != nil {
+		q.SurveyQuestions = *in.SurveyQuestions
+		cols = append(cols, "survey_questions")
 	}
 	if in.CallbackCallerID != nil {
 		q.CallbackCallerID = strings.TrimSpace(*in.CallbackCallerID)
@@ -2089,7 +2101,7 @@ func (h *Handler) CreateQueue(c *fiber.Ctx) error {
 
 	queue := models.Queue{TenantID: tenantID}
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
-		wasMusic, wasAnnounce, wasJoin := queue.MohSound, queue.AnnounceSound, queue.JoinSound
+		wasMusic, wasAnnounce, wasJoin, wasSurvey := queue.MohSound, queue.AnnounceSound, queue.JoinSound, queue.QueueSurvey
 		cols, err := input.apply(&queue)
 		if err != nil {
 			return err
@@ -2103,6 +2115,14 @@ func (h *Handler) CreateQueue(c *fiber.Ctx) error {
 		if queue.JoinSound != "" && queue.JoinSound != wasJoin {
 			if err := models.ValidateIVRAudio(tx, tenantID, queue.JoinSound); err != nil {
 				return inputError("Message when a caller joins: " + err.Error())
+			}
+		}
+		if input.SurveyOn != nil || input.SurveyQuestions != nil {
+			if queue.SurveyDays == 0 { // a new queue, before the column's default
+				queue.SurveyDays = 30
+			}
+			if err := queue.CheckSurvey(tx, tenantID, wasSurvey); err != nil {
+				return inputError(sentence(err))
 			}
 		}
 		if err := checkDestinations(tx, tenantID, [2]string{queue.ExitAction, queue.ExitDestination}); err != nil {
@@ -2185,7 +2205,7 @@ func (h *Handler) UpdateQueue(c *fiber.Ctx) error {
 
 	savedCallerID := queue.CallbackCallerID
 	err := h.DB.Transaction(func(tx *gorm.DB) error {
-		wasMusic, wasAnnounce, wasJoin := queue.MohSound, queue.AnnounceSound, queue.JoinSound
+		wasMusic, wasAnnounce, wasJoin, wasSurvey := queue.MohSound, queue.AnnounceSound, queue.JoinSound, queue.QueueSurvey
 		cols, err := input.apply(&queue)
 		if err != nil {
 			return err
@@ -2199,6 +2219,14 @@ func (h *Handler) UpdateQueue(c *fiber.Ctx) error {
 		if queue.JoinSound != "" && queue.JoinSound != wasJoin {
 			if err := models.ValidateIVRAudio(tx, tenantID, queue.JoinSound); err != nil {
 				return inputError("Message when a caller joins: " + err.Error())
+			}
+		}
+		if input.SurveyOn != nil || input.SurveyQuestions != nil {
+			if queue.SurveyDays == 0 { // a new queue, before the column's default
+				queue.SurveyDays = 30
+			}
+			if err := queue.CheckSurvey(tx, tenantID, wasSurvey); err != nil {
+				return inputError(sentence(err))
 			}
 		}
 		if err := checkDestinations(tx, tenantID, [2]string{queue.ExitAction, queue.ExitDestination}); err != nil {
