@@ -122,6 +122,7 @@ const routes = [
       { path: 'device-profiles/:id', component: () => import('./views/admin/DeviceProfileForm.vue'), name: 'DeviceProfileEdit' },
       { path: 'provisioning', component: () => import('./views/admin/TenantProvisioning.vue'), name: 'TenantProvisioning' },
       { path: 'queues', component: () => import('./views/admin/Queues.vue'), name: 'Queues' },
+      { path: 'queues/skills', component: () => import('./views/admin/QueueSkills.vue'), name: 'QueueSkills' },
       { path: 'queues/new', component: () => import('./views/admin/QueueForm.vue'), name: 'QueueFormNew' },
       { path: 'queues/:id', component: () => import('./views/admin/QueueForm.vue'), name: 'QueueFormEdit' },
 

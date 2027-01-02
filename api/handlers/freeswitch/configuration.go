@@ -525,14 +525,34 @@ func (h *FSHandler) buildCallcenterConfig() string {
 		tenantDomains[t.ID] = t.Domain
 	}
 
-	for _, q := range queues {
-		// Queue name format: queue_name@domain (matches FusionPBX convention)
-		queueName := q.Name
-		if domain, ok := tenantDomains[q.TenantID]; ok && domain != "" {
-			queueName = fmt.Sprintf("%s@%s", q.Name, domain)
+	// What each queue is on the switch: itself, and one for each skill its
+	// agents have.
+	skills := map[uint][]models.QueueSkill{}
+	type switchQueue struct {
+		models.SwitchQueue
+		q *models.Queue
+	}
+	var switchQueues []switchQueue
+	for i := range queues {
+		q := &queues[i]
+		if _, ok := skills[q.TenantID]; !ok {
+			list, err := models.QueueSkills(h.DB, q.TenantID)
+			if err != nil {
+				log.WithError(err).WithField("tenant_id", q.TenantID).Warn("callcenter.conf: couldn't read the skills")
+			}
+			skills[q.TenantID] = list
 		}
+		for _, sq := range q.SwitchQueues(skills[q.TenantID], tenantDomains[q.TenantID]) {
+			if domain := tenantDomains[q.TenantID]; domain != "" {
+				sq.Name += "@" + domain // matches FusionPBX convention
+			}
+			switchQueues = append(switchQueues, switchQueue{sq, q})
+		}
+	}
 
-		b.WriteString(fmt.Sprintf(`        <queue name="%s">`, xmlEscape(queueName)))
+	for _, sq := range switchQueues {
+		q := sq.q
+		b.WriteString(fmt.Sprintf(`        <queue name="%s">`, xmlEscape(sq.Name)))
 		b.WriteString("\n")
 		b.WriteString(fmt.Sprintf(`          <param name="strategy" value="%s"/>`, xmlEscape(string(q.Strategy))))
 		b.WriteString("\n")
@@ -556,17 +576,17 @@ func (h *FSHandler) buildCallcenterConfig() string {
 		b.WriteString("\n")
 
 		// Tier settings
-		if q.TierRulesApply {
+		if sq.TierRules {
 			b.WriteString(`          <param name="tier-rules-apply" value="true"/>`)
 		} else {
 			b.WriteString(`          <param name="tier-rules-apply" value="false"/>`)
 		}
 		b.WriteString("\n")
-		b.WriteString(fmt.Sprintf(`          <param name="tier-rule-wait-second" value="%d"/>`, q.TierRuleWaitSec))
+		b.WriteString(fmt.Sprintf(`          <param name="tier-rule-wait-second" value="%d"/>`, sq.TierWait))
 		b.WriteString("\n")
 		b.WriteString(`          <param name="tier-rule-wait-multiply-level" value="true"/>`)
 		b.WriteString("\n")
-		b.WriteString(`          <param name="tier-rule-no-agent-no-wait" value="false"/>`)
+		b.WriteString(fmt.Sprintf(`          <param name="tier-rule-no-agent-no-wait" value="%t"/>`, sq.SkipEmpty))
 		b.WriteString("\n")
 
 		// Timeouts
@@ -644,21 +664,10 @@ func (h *FSHandler) buildCallcenterConfig() string {
 	b.WriteString(`      <tiers>`)
 	b.WriteString("\n")
 
-	for _, q := range queues {
-		queueName := q.Name
-		if domain, ok := tenantDomains[q.TenantID]; ok && domain != "" {
-			queueName = fmt.Sprintf("%s@%s", q.Name, domain)
-		}
-
-		for _, agent := range q.Agents {
-			if _, ok := agent.LiveContact(tenantDomains[q.TenantID]); !ok {
-				continue
-			}
+	for _, sq := range switchQueues {
+		for _, t := range sq.Tiers {
 			b.WriteString(fmt.Sprintf(`        <tier agent="%s" queue="%s" level="%d" position="%d"/>`,
-				xmlEscape(agent.AgentName),
-				xmlEscape(queueName),
-				agent.SwitchLevel(),
-				agent.TierPosition))
+				xmlEscape(t.Agent), xmlEscape(sq.Name), t.Level, t.Position))
 			b.WriteString("\n")
 		}
 	}

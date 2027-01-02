@@ -88,6 +88,14 @@ type IVRGatherOption struct {
 	Label      string `json:"label"`
 	DestType   string `json:"destType"`
 	DestTarget string `json:"destTarget"`
+	// What the key says of the caller for a queue, whichever way it leads.
+	QueuePriority string      `json:"queuePriority"`
+	QueueSkillID  interface{} `json:"queueSkillId"` // a number, or text from an older editor
+}
+
+// Wants is that as the queue takes it.
+func (o IVRGatherOption) Wants() QueueWants {
+	return IVRQueueWants(map[string]interface{}{"queuePriority": o.QueuePriority, "queueSkillId": o.QueueSkillID})
 }
 
 // IVRGatherOptions reads a gather node's options.
@@ -677,6 +685,9 @@ func validateIVRNode(db *gorm.DB, tenantID uint, n *IVRFlowNode) error {
 					return fmt.Errorf("key %s: %w", o.Digits, err)
 				}
 			}
+			if w := o.Wants(); w.Check(db, tenantID) != nil {
+				return fmt.Errorf("key %s: %w", o.Digits, w.Check(db, tenantID))
+			}
 		}
 	case IVRNodeSpeech:
 		if IVRConfigString(c, "promptType") == "audio" {
@@ -771,6 +782,9 @@ func validateIVRNode(db *gorm.DB, tenantID uint, n *IVRFlowNode) error {
 			return errors.New("choose a time condition")
 		}
 	case IVRNodeTransfer, IVRNodeExtension, IVRNodeQueue, IVRNodeRingGroup, IVRNodeIVRMenu, IVRNodeExternal, IVRNodeVoicemail:
+		if w := IVRQueueWants(c); w.Check(db, tenantID) != nil {
+			return w.Check(db, tenantID)
+		}
 		t, target, _ := IVRNodeDestination(n)
 		return validateIVRDest(db, tenantID, t, target)
 	}

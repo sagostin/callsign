@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"callsign/models"
+	"callsign/services/esl/route"
 )
 
 // recordCallJourney adds to a call's journey (models.CallEvent) what
@@ -106,7 +107,7 @@ func cdrJourneySteps(rec *models.CallRecord, x *XMLCDRData, name func(string) st
 			continue
 		}
 		dest := p.DestinationNumber
-		if dest == "" || dest == prev {
+		if dest == "" || dest == prev || dest == route.QueueSurvey {
 			continue
 		}
 		switch {

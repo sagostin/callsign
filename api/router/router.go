@@ -622,6 +622,8 @@ func (r *Router) Init() {
 	queues.Get("/", r.Handler.ListQueues)
 	queues.Post("/", r.Handler.CreateQueue)
 	queues.Get("/wallboard", r.Handler.GetQueueWallboard) // before /:id
+	queues.Get("/skills", r.Handler.GetQueueSkills)
+	queues.Put("/skills", r.Handler.SaveQueueSkills)
 	queues.Get("/:id", r.Handler.GetQueue)
 	queues.Put("/:id", r.Handler.UpdateQueue)
 	queues.Delete("/:id", r.Handler.DeleteQueue)

@@ -121,8 +121,9 @@ import { computed, inject, onMounted, provide, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { Play as PlayIcon, Trash2 as TrashIcon, ChevronLeft } from 'lucide-vue-next'
 import {
-  ivrAPI, timeConditionsAPI, messagingNumbersAPI, audioAPI,
+  ivrAPI, timeConditionsAPI, messagingNumbersAPI, audioAPI, queuesAPI,
 } from '../../services/api.js'
+import { isModuleEnabled } from '@/services/modules'
 import { useDestinations } from '@/services/destinations'
 import { usePlayableAudio } from '@/composables/usePlayableAudio'
 import NodePalette from '../../components/flow/NodePalette.vue'
@@ -171,23 +172,27 @@ const flowData = ref(starterFlow())
 const { audio, loadAudio } = usePlayableAudio()
 const timeConditions = ref([])
 const smsNumbers = ref([])
+const queueSkills = ref([])
 const voices = ref({ voices: [], providers: [], default: '' })
 const selfMenu = computed(() => (isNew.value ? null : { id: route.params.id, extension: form.value.extension }))
 
 provide('flowTimeConditions', timeConditions)
 provide('flowSmsNumbers', smsNumbers)
+provide('flowQueueSkills', queueSkills)
 provide('flowVoices', voices)
 provide('flowSelfMenu', selfMenu)
 
 const asList = (v) => (Array.isArray(v) ? v : [])
 
 async function loadLists() {
-  const [, tcs, sms, vox] = await Promise.allSettled([
+  const [, tcs, sms, vox, skills] = await Promise.allSettled([
     loadAudio(),
     timeConditionsAPI.list(),
     messagingNumbersAPI.list(),
     audioAPI.voices(),
+    isModuleEnabled('call_center') ? queuesAPI.skills() : { data: [] },
   ])
+  if (skills.status === 'fulfilled') queueSkills.value = asList(skills.value.data)
   if (tcs.status === 'fulfilled') timeConditions.value = asList(tcs.value.data)
   if (sms.status === 'fulfilled') smsNumbers.value = asList(sms.value.data).map((d) => d.destination_number).filter(Boolean)
   if (vox.status === 'fulfilled') {

@@ -156,6 +156,12 @@
                   <h4>Note by {{ record.note.by }}</h4>
                   <p class="note-text"><strong v-if="record.note.result">{{ record.note.result }}</strong> {{ record.note.note }}</p>
                 </template>
+                <template v-if="record.survey.length">
+                  <h4>Survey</h4>
+                  <dl>
+                    <template v-for="(a, i) in record.survey" :key="i"><dt>{{ a.question }}</dt><dd>{{ a.score }} of 5</dd></template>
+                  </dl>
+                </template>
                 <h4>Summary</h4>
                 <dl>
                   <dt>Started</dt><dd>{{ record.dateTime }}</dd>
@@ -308,7 +314,8 @@ async function fetchCDR() {
       hold: r.hold_seconds || 0,
       uuid: r.uuid || '',
       status: r.status || '',
-      note: r.note || null
+      note: r.note || null,
+      survey: r.survey || []
     }))
   } catch (error) {
     if (mine !== asked) return
@@ -506,6 +513,7 @@ const ariaSort = (by) => (sort.value.by === by ? (sort.value.order === 'asc' ? '
 .note-form, .note-text { margin: 0 0 16px; }
 .note-text { font-size: 13px; overflow-wrap: anywhere; white-space: pre-line; }
 .journey-facts dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: 12px; }
+.journey-facts dl:has(+ h4) { margin-bottom: 16px; }
 .journey-facts dt { color: var(--text-muted); }
 .journey-facts dd { margin: 0; color: var(--text-primary); min-width: 0; }
 .call-id { font-size: 10px; word-break: break-all; }

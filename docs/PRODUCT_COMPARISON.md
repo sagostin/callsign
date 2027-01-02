@@ -40,14 +40,14 @@ What each one teaches:
 
 ## 2. Summary
 
-Of 168 items the four products list between them, CallSign has 73 working, 37 partly and 1 as a page only. It lacks 55, and 2 aren't its job.
+Of 168 items the four products list between them, CallSign has 76 working, 36 partly and 1 as a page only. It lacks 53, and 2 aren't its job.
 
 | Area | ✅ | 🟡 | 🔲 | ❌ |
 |---|---|---|---|---|
 | Calls | 20 | 6 |  | 7 |
 | Routing and menus | 8 | 3 |  | 2 |
 | Voicemail and fax | 6 | 2 |  |  |
-| Call center | 9 | 3 |  | 3 |
+| Call center | 12 | 2 |  | 1 |
 | Outbound campaigns | 1 | 1 |  | 5 |
 | Messaging | 6 | 1 | 1 | 8 |
 | Apps, meetings and contacts | 7 | 4 |  | 9 |
@@ -56,11 +56,11 @@ Of 168 items the four products list between them, CallSign has 73 working, 37 pa
 | Reports | 1 | 2 |  | 4 |
 | Security | 5 | 3 |  | 1 |
 | Running the system | 6 | 5 |  | 4 |
-| **All** | **73** | **37** | **1** | **55** |
+| **All** | **76** | **36** | **1** | **53** |
 
 - **The core phone system holds up well.** Most gaps in basic calling are small: ringing back when a busy colleague is free, moving a call between your own devices.
 - **The biggest gaps are around the calls:** ready-made CRM and Microsoft 365 links, chat between colleagues, WhatsApp and web chat, video, native mobile apps.
-- **Call centers hold up well.** Missing are skills and caller surveys.
+- **Call centers hold up well**, with skills, priorities and caller surveys.
 - **AI is ahead in some places and behind in others.** Transcripts, summaries and live captions work with a choice of providers. There is no AI that answers calls, and no way to ask questions across calls. Three of the four now sell an AI receptionist.
 - **Much of CallSign hasn't met real phones or carriers yet.** The others have years of use. The [trial checklist](TRIAL_CHECKLIST.md) matters more than any feature below.
 
@@ -142,13 +142,13 @@ Of 168 items the four products list between them, CallSign has 73 working, 37 pa
 |---|---|---|---|---|---|---|
 | Queues, strategies, announcements | S | B | • | C | ✅ | Nine strategies, position and estimated wait |
 | Queue callback | E | • | | + | ✅ | |
-| Skill-based routing | E | | | | 🟡 | Agent tiers only, no named skills |
-| Priority callers jump the queue | | • | | | ❌ | |
+| Skill-based routing | E | | | | ✅ | Named skills, and a wait before other agents are rung |
+| Priority callers jump the queue | | • | | | ✅ | By number, caller or menu key |
 | Queue panel for agents | E | | • | | 🟡 | The operator panel and wallboard are for admins. Agents sign in and out from the portal or a code |
 | Live wallboard | E | • | | + | ✅ | Callers, agents, longest wait, callbacks |
 | Public link for a wall screen | U | | | | ❌ | |
 | Service level (SLA) and alerts | E | | | | ✅ | Each queue has a time to answer in. Today's share is on the wallboard, with alerts for a low share and long waits |
-| Caller survey after the call | E | • | | | ❌ | |
+| Caller survey after the call | E | • | | | ✅ | Up to three questions, answered with a key |
 | Time after a call, missed-call delays | | • | | | ✅ | |
 | Queue and agent reports | E | B | | + | ✅ | Calls an agent let ring aren't counted for each agent |
 | Result of a call (disposition) and tags | • | • | | | 🟡 | One result per call from the company's own list, with a filter and a report. No free tags |
@@ -325,7 +325,7 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 | 6 | [Returning callers reach the right person](#returning-callers-reach-the-right-person). **Done** | M | Yeastar, Ringover |
 | 7 | [Missed-call texts and ready-made replies](#missed-call-texts-and-ready-made-replies). **Done** | S | Yeastar, RingCentral |
 | | **Next: offices and call centers** | | |
-| 8 | [Queues: priority, skills, surveys](#queues-priority-skills-and-surveys) | M | Yeastar, Ringover |
+| 8 | [Queues: priority, skills, surveys](#queues-priority-skills-and-surveys). **Done** | M | Yeastar, Ringover |
 | 9 | [Sites](#sites) | M | RingCentral, Ringover |
 | 10 | [Portal sign-in with a work account](#portal-sign-in-with-a-work-account), and users from a directory | M | Yeastar, Ringover, RingCentral |
 | 11 | [Try UniFi phones](#try-unifi-phones) | S | |
@@ -423,6 +423,8 @@ Ordered by what it gives a provider's customers for the work. **Size** is relati
 - **Already here:** agent tiers, a caller's starting score (used for callbacks), caller rules, and a menu engine that can ask questions.
 - **To build:** a priority on a caller rule or menu option. Skills on agents and the skill a call needs, widening after a wait. A short survey after the agent hangs up, with the answers on the call and in reports.
 - **Watch for:** skills may be simpler as several queues with one name on screen. Decide after asking a real call center. Nobody is surveyed twice in a short while.
+- **Done when:** an urgent caller is answered before one who waited longer, a caller who needs Spanish reaches someone who speaks it, and their answers after the call show in the report.
+- **Built:** a number, a caller rule, a menu key and a menu step can each set a priority (high or urgent) and a skill. Skills have a page of their own and count in every queue the person is an agent of. A caller who needs one rings its agents first and, after the queue's wait, everyone else without losing their place. No real call center has tried it yet. A queue's survey has up to three questions, read by a voice or recorded, answered from 1 to 5. Nobody is asked again within the days you set, in any queue, and callers put through to someone else aren't asked. Answers show on the call, in call history exports, in the queue report and in `cdr.created`.
 
 #### Sites
 

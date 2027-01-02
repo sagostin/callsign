@@ -30,6 +30,10 @@ type WaitingCaller struct {
 	Number string `json:"number"`
 	Name   string `json:"name"`
 	Waited int64  `json:"waited"` // seconds
+	// Priority is "high" or "urgent", "" for everyone else, and Skill the name
+	// of the one they need.
+	Priority string `json:"priority,omitempty"`
+	Skill    string `json:"skill,omitempty"`
 }
 
 // LiveAgent is an agent as FreeSWITCH sees them.
@@ -80,34 +84,62 @@ func PhonesInUse(s commander) (map[string]bool, error) {
 	return in, nil
 }
 
-// Look is who waits in a queue (name from models.SwitchQueueName), longest
-// first, and what its agents are doing.
-func Look(s commander, queue string, inUse map[string]bool, now time.Time) ([]WaitingCaller, []LiveAgent, error) {
-	members, err := list(s, "queue list members "+queue)
+// Look is who waits in a queue, in the order they are answered, and what its
+// agents are doing. queues are what it is on the switch (Queue.SwitchQueues),
+// itself first.
+func Look(s commander, queues []models.SwitchQueue, domain string, inUse map[string]bool, now time.Time) ([]WaitingCaller, []LiveAgent, error) {
+	main := models.SwitchQueueName(queues[0].Name, domain)
+	rows, err := list(s, "queue list agents "+main)
 	if err != nil {
 		return nil, nil, err
 	}
-	rows, err := list(s, "queue list agents "+queue)
-	if err != nil {
-		return nil, nil, err
+	type place struct {
+		WaitingCaller
+		score int64
 	}
-	callers := []WaitingCaller{}
-	for _, m := range members {
-		if !stillWaiting(m) {
-			continue
+	var line []place
+	for i, q := range queues {
+		members, err := list(s, "queue list members "+models.SwitchQueueName(q.Name, domain))
+		if err != nil {
+			if i == 0 {
+				return nil, nil, err
+			}
+			continue // just added, and not on the switch yet
 		}
-		c := WaitingCaller{Number: m["cid_number"], Name: m["cid_name"]}
-		if at := epoch(m, "joined_epoch"); at > 0 {
-			c.Waited = max(now.Unix()-at, 0)
+		for _, m := range members {
+			if !stillWaiting(m) {
+				continue
+			}
+			base := epoch(m, "base_score")
+			p := place{WaitingCaller{Number: m["cid_number"], Name: m["cid_name"], Priority: models.PriorityOfScore(base)}, base}
+			if q.Skill != nil {
+				p.Skill = q.Skill.Name
+			}
+			if at := epoch(m, "joined_epoch"); at > 0 {
+				p.Waited = max(now.Unix()-at, 0)
+			}
+			p.score += p.Waited
+			line = append(line, p)
 		}
-		callers = append(callers, c)
 	}
-	sort.SliceStable(callers, func(i, j int) bool { return callers[i].Waited > callers[j].Waited })
+	sort.SliceStable(line, func(i, j int) bool { return line[i].score > line[j].score })
+	callers := make([]WaitingCaller, len(line))
+	for i, p := range line {
+		callers[i] = p.WaitingCaller
+	}
 	agents := make([]LiveAgent, 0, len(rows))
 	for _, a := range rows {
 		agents = append(agents, liveAgent(a, inUse, now.Unix()))
 	}
 	return callers, agents, nil
+}
+
+// LongestWait is the longest anyone has waited, in seconds.
+func LongestWait(callers []WaitingCaller) (longest int64) {
+	for _, c := range callers {
+		longest = max(longest, c.Waited)
+	}
+	return longest
 }
 
 func stillWaiting(member map[string]string) bool {

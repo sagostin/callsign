@@ -68,6 +68,8 @@
                 <span class="who">
                   <strong>{{ w.name && w.name !== w.number ? w.name : phone(w.number) }}</strong>
                   <span v-if="w.name && w.name !== w.number" class="sub">{{ phone(w.number) }}</span>
+                  <span v-if="w.skill" class="sub">{{ w.skill }}</span>
+                  <strong v-if="w.priority" class="sub warn">{{ w.priority === 'urgent' ? 'Urgent' : 'High priority' }}</strong>
                 </span>
                 <span class="time">{{ clock(w.waited + age) }}</span>
               </li>

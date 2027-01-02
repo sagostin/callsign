@@ -24,6 +24,9 @@ type Returning struct {
 	// Record starts a recording of the call where the settings ask for it.
 	// Without it the extension's own settings decide.
 	Record func()
+	// Keep leaves the caller on the line when who answered hangs up, for the
+	// module to go on with.
+	Keep bool
 }
 
 // Returned is how that went.
@@ -83,6 +86,7 @@ func (s *Service) ringLast(ctx *callContext, ev *eventsocket.Event, r Returning)
 	}
 	// What someone already answered hears (a menu or a queue answers first).
 	ctx.conn.Execute("set", "transfer_ringback="+models.TenantCountry(ctx.db, ctx.tenantID).Ring, true)
+	ctx.keepCaller = r.Keep
 	s.ringExtension(ctx, ext, &models.HandlingStep{Do: models.StepDoRing, Devices: devices, Timeout: r.ReturnRingSec})
 	res := Returned{Ext: ext.Extension, Answered: s.getBridgeResult(ctx) == "SUCCESS"}
 	if res.Over = res.Answered || s.getBridgeResult(ctx) == "PICKED_OFF" || ctx.conn.HungUp(); res.Over {

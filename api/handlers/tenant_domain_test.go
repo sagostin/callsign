@@ -39,7 +39,7 @@ func domainApp(h *Handler) *fiber.App {
 func domainFixture(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := newTestDB(t, &models.TenantProfile{}, &models.Tenant{}, &models.Extension{}, &models.Dialplan{}, &models.DialplanDetail{},
-		&models.ParkSlot{}, &models.FeatureCode{}, &models.ClassOfService{}, &models.Queue{}, &models.QueueAgent{}, &models.CallRecord{},
+		&models.ParkSlot{}, &models.FeatureCode{}, &models.ClassOfService{}, &models.Queue{}, &models.QueueAgent{}, &models.QueueSkill{}, &models.QueueSkillAgent{}, &models.CallRecord{},
 		&models.Device{}, &models.ClientRegistration{}, &models.SettingValue{}, &models.ModuleState{}, &models.AppMigration{})
 	make := func(v interface{}) {
 		t.Helper()

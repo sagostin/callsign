@@ -76,6 +76,7 @@
               <th class="num" title="Waited too long, no agents were signed in, or pressed a key to leave">Sent on</th>
               <th class="num">Avg wait</th>
               <th class="num">Longest</th>
+              <th v-if="by === 'queue' && surveys.answered" class="num">Survey</th>
             </tr>
           </thead>
           <tbody>
@@ -88,6 +89,7 @@
               <td class="num">{{ r.sent_on }}</td>
               <td class="num">{{ r.answered ? time(r.avg_wait_sec) : '—' }}</td>
               <td class="num">{{ time(r.max_wait_sec) }}</td>
+              <td v-if="by === 'queue' && surveys.answered" class="num">{{ score(r) }}</td>
             </tr>
           </tbody>
         </table>
@@ -107,6 +109,7 @@
                 <th class="num">Of those, callbacks</th>
                 <th class="num">Avg talk</th>
                 <th class="num">Total talk</th>
+                <th v-if="surveys.answered" class="num">Survey</th>
               </tr>
             </thead>
             <tbody>
@@ -116,6 +119,22 @@
                 <td class="num">{{ a.callbacks }}</td>
                 <td class="num">{{ time(a.avg_talk_sec) }}</td>
                 <td class="num">{{ time(a.total_talk_sec) }}</td>
+                <td v-if="surveys.answered" class="num">{{ score(a) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </template>
+
+      <template v-if="surveys.asked">
+        <h4 class="cq-sub">Survey</h4>
+        <p class="cq-desc qr-note">{{ surveys.answered }} of {{ count(surveys.asked, 'caller') }} asked gave an answer. Scores are out of 5.</p>
+        <div v-if="surveys.questions.length" class="cq-table-wrap">
+          <table v-stack class="cq-table">
+            <thead><tr><th>Question</th><th class="num">Answers</th><th class="num">Average</th></tr></thead>
+            <tbody>
+              <tr v-for="q in surveys.questions" :key="q.name">
+                <td>{{ q.name }}</td><td class="num">{{ q.answers }}</td><td class="num">{{ q.average.toFixed(1) }}</td>
               </tr>
             </tbody>
           </table>
@@ -160,6 +179,7 @@ const rows = ref([])
 const agents = ref([])
 const queues = ref([])
 const callbacks = ref({ asked: 0, spoken: 0 })
+const surveys = ref({ asked: 0, answered: 0, questions: [] })
 const gaveUp = ref([])
 
 const groupLabel = computed(() => ({ queue: 'Queue', day: 'Date', hour: 'Hour' })[by.value])
@@ -179,6 +199,7 @@ async function load() {
     rows.value = data.rows
     agents.value = data.agents
     callbacks.value = data.callbacks
+    surveys.value = data.surveys
     gaveUp.value = data.abandoned
     queues.value = data.queues
     // A deleted queue drops out of the list outside the days it had calls.
@@ -197,6 +218,7 @@ function time(sec) {
   const m = Math.round(s / 60)
   return `${Math.floor(m / 60)} h ${m % 60} min`
 }
+const score = (r) => (r.survey_answers ? r.survey.toFixed(1) : '—')
 const hour = (h) => `${h}:00–${h}:59`
 const when = (at) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: zone.value })
 const caller = (v) => (v.caller_name && v.caller_name !== v.caller_number ? `${v.caller_name} (${v.caller_number})` : v.caller_number) || 'Unknown'

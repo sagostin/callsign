@@ -110,6 +110,12 @@ func (f *fakeCallcenter) answer(cmd string) string {
 			}
 		}
 		return fmt.Sprintln(n)
+	case verb == "queue list" && len(a) == 0:
+		out := "name|strategy\n"
+		for q := range f.queues {
+			out += q + "|longest-idle-agent\n"
+		}
+		return out + "+OK\n"
 	case verb == "queue list" && a[0] == "agents":
 		out := "name|status|state\n"
 		for k := range f.tiers {
@@ -218,6 +224,27 @@ func TestQueueNameWithSpaceReachesSwitch(t *testing.T) {
 			t.Errorf("live stats lack %s: %s", want, body)
 		}
 	}
+
+	// A skill of an agent's is one more queue, until they don't have it.
+	var ext models.Extension
+	f.db.Where("tenant_id = 1 AND extension = ?", "1001").First(&ext)
+	f.db.Model(&models.QueueAgent{}).Where("queue_id = ?", q.ID).Update("extension_id", ext.ID)
+	skills := func(has ...uint) {
+		t.Helper()
+		if err := models.SaveQueueSkills(f.db, 1, []models.QueueSkill{{ID: 1, Name: "Spanish", ExtensionIDs: has}}); err != nil {
+			t.Fatal(err)
+		}
+		h.syncTenantSkills(1)
+	}
+	spanish := "Sales Main~s1@" + tenant.Domain
+	skills(ext.ID)
+	if !sw.queues[spanish] || sw.tiers[spanish+"|"+agent] != "0|1" {
+		t.Errorf("with the skill: queues %v, tiers %v", sw.queues, sw.tiers)
+	}
+	if skills(); sw.queues[spanish] || sw.tiers[spanish+"|"+agent] != "" || !sw.queues[full] || len(sw.agents) != 1 {
+		t.Errorf("without it: queues %v, tiers %v, agents %v", sw.queues, sw.tiers, sw.agents)
+	}
+	skills(ext.ID)
 
 	f.db.Model(&q).Update("name", "Sales Desk")
 	h.syncQueueLive(1, q.ID, "Sales Main")

@@ -14,7 +14,7 @@ import (
 )
 
 func TestQueueReport(t *testing.T) {
-	db := newTestDB(t, &models.Tenant{}, &models.Queue{}, &models.QueueVisit{}, &models.QueueCallback{}, &models.Extension{})
+	db := newTestDB(t, &models.Tenant{}, &models.Queue{}, &models.QueueVisit{}, &models.QueueCallback{}, &models.Extension{}, &models.CallSurvey{})
 	h := &Handler{DB: db}
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error { c.Locals("tenant_id", uint(1)); return c.Next() })
@@ -55,7 +55,11 @@ func TestQueueReport(t *testing.T) {
 	db.Create(&models.QueueCallback{TenantID: 1, QueueID: sales.ID, CallerNumber: "x", CallbackNumber: "y", RequestedAt: at, Status: models.CallbackCompleted})
 	db.Create(&models.QueueCallback{TenantID: 1, QueueID: sales.ID, CallerNumber: "x", CallbackNumber: "y", RequestedAt: at, Status: models.CallbackPending})
 
+	db.Create(&models.CallSurvey{TenantID: 1, QueueID: sales.ID, Agent: "1001", AskedAt: at, Answers: []models.SurveyAnswer{{Question: "Help", Score: 4}, {Question: "Speed", Score: 5}}})
+	db.Create(&models.CallSurvey{TenantID: 2, QueueID: theirs.ID, Agent: "1001", AskedAt: at, Answers: []models.SurveyAnswer{{Question: "Help", Score: 1}}})
+
 	type report struct {
+		Surveys   models.SurveyReport
 		Summary   QueueReportRow
 		Rows      []QueueReportRow
 		Agents    []QueueAgentRow
@@ -78,6 +82,9 @@ func TestQueueReport(t *testing.T) {
 	if s := d.Summary; s.Calls != 5 || s.Answered != 3 || s.Abandoned != 1 || s.SentOn != 1 || s.Within != 2 ||
 		s.WithinPct != 40 || s.AvgWait != 18.3 || s.MaxWait != 90 || s.AvgGaveUp != 25 {
 		t.Errorf("summary: %+v", s)
+	}
+	if s := d.Surveys; s.Asked != 1 || len(s.Questions) != 2 || d.Rows[0].Survey != 4.5 || d.Agents[0].SurveyAnswers != 2 {
+		t.Errorf("surveys: %+v", s)
 	}
 	if len(d.Rows) != 2 || d.Rows[0].Name != "Sales" || d.Rows[0].Calls != 4 || d.Rows[1].Name != "Old (deleted)" {
 		t.Errorf("by queue: %+v", d.Rows)
@@ -104,7 +111,7 @@ func TestQueueReport(t *testing.T) {
 	if res, _ := app.Test(httptest.NewRequest("GET", "/reports/queues?by=caller", nil), -1); res.StatusCode != 400 {
 		t.Errorf("grouped by caller: %d", res.StatusCode)
 	}
-	for by, want := range map[string]string{"queue": "Sales,4,2,1,1,1,25.0", "agent": "Ann (1001),4,1,55.0,220"} {
+	for by, want := range map[string]string{"queue": "Sales,4,2,1,1,1,25.0", "agent": "Ann (1001),4,1,55.0,220,4.5,2"} {
 		res, _ := app.Test(httptest.NewRequest("GET", "/reports/export?type=queues&by="+by, nil), -1)
 		if b, _ := io.ReadAll(res.Body); !strings.Contains(string(b), want) {
 			t.Errorf("CSV by %s: %s", by, b)

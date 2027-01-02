@@ -40,6 +40,10 @@ type QueueReportRow struct {
 	AnsweredPct  float64 `json:"answered_pct"`
 	AbandonedPct float64 `json:"abandoned_pct"`
 	WithinPct    float64 `json:"within_pct"` // of all calls
+
+	// Survey is the average of what callers answered, when grouped by queue.
+	Survey        float64 `json:"survey" gorm:"-"`
+	SurveyAnswers int     `json:"survey_answers" gorm:"-"`
 }
 
 func (r *QueueReportRow) finish() {
@@ -61,6 +65,38 @@ type QueueAgentRow struct {
 	Callbacks int64   `json:"callbacks"` // of those, callers rung back
 	AvgTalk   float64 `json:"avg_talk_sec"`
 	TotalTalk int64   `json:"total_talk_sec"`
+
+	Survey        float64 `json:"survey" gorm:"-"`
+	SurveyAnswers int     `json:"survey_answers" gorm:"-"`
+}
+
+func (r queueReport) surveys() (models.SurveyReport, error) {
+	return models.Surveys(r.h.DB, r.tenant, r.queue, r.from, r.to)
+}
+
+func scoreAgents(rows []QueueAgentRow, s models.SurveyReport) {
+	for i := range rows {
+		if a := s.Agents[rows[i].Agent]; a != nil {
+			rows[i].Survey, rows[i].SurveyAnswers = a.Average, a.Answers
+		}
+	}
+}
+
+func scoreQueues(rows []QueueReportRow, s models.SurveyReport) {
+	for i := range rows {
+		id, _ := strconv.ParseUint(rows[i].Key, 10, 32)
+		if q := s.Queues[uint(id)]; q != nil {
+			rows[i].Survey, rows[i].SurveyAnswers = q.Average, q.Answers
+		}
+	}
+}
+
+// surveyCells are a row's survey columns in a CSV.
+func surveyCells(average float64, answers int) []string {
+	if answers == 0 {
+		return []string{"", "0"}
+	}
+	return []string{fmt.Sprintf("%.1f", average), fmt.Sprint(answers)}
 }
 
 // queueReport is one request's range and filters.
@@ -182,7 +218,8 @@ func (h *Handler) GetQueueReport(c *fiber.Ctx) error {
 	totals, err := r.rows("")
 	rows, err2 := r.rows(by)
 	agents, err3 := r.agents()
-	for _, e := range []error{err, err2, err3} {
+	surveys, err4 := r.surveys()
+	for _, e := range []error{err, err2, err3, err4} {
 		if e != nil {
 			h.logError("REPORTS", "Queue report: "+e.Error(), h.reqFields(c, nil))
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Couldn't build the report"})
@@ -194,7 +231,9 @@ func (h *Handler) GetQueueReport(c *fiber.Ctx) error {
 	}
 	if by == "queue" {
 		rows = r.named(rows, queues)
+		scoreQueues(rows, surveys)
 	}
+	scoreAgents(agents, surveys)
 
 	// Callers who asked to be rung back never joined the queue.
 	var callbacks struct {
@@ -216,7 +255,7 @@ func (h *Handler) GetQueueReport(c *fiber.Ctx) error {
 	}
 	return c.JSON(fiber.Map{"data": fiber.Map{
 		"summary": total, "by": by, "rows": rows, "agents": agents, "queues": queues,
-		"callbacks": callbacks, "abandoned": gaveUp, "within": r.within, "time_zone": r.loc.String(),
+		"callbacks": callbacks, "surveys": surveys, "abandoned": gaveUp, "within": r.within, "time_zone": r.loc.String(),
 	}, "start": r.start, "end": r.end})
 }
 
@@ -228,15 +267,20 @@ func (h *Handler) writeQueueCSV(c *fiber.Ctx) error {
 	}
 	r := h.queueReport(c)
 	w := csv.NewWriter(c)
+	surveys, err := r.surveys()
+	if err != nil {
+		return err
+	}
 	if by == "agent" {
 		rows, err := r.agents()
 		if err != nil {
 			return err
 		}
-		w.Write([]string{"Agent", "Calls answered", "Of those, callbacks", "Average talk (s)", "Total talk (s)"})
+		scoreAgents(rows, surveys)
+		w.Write([]string{"Agent", "Calls answered", "Of those, callbacks", "Average talk (s)", "Total talk (s)", "Survey average", "Survey answers"})
 		for _, a := range rows {
-			w.Write([]string{csvCell(a.Name), fmt.Sprint(a.Calls), fmt.Sprint(a.Callbacks),
-				fmt.Sprintf("%.1f", a.AvgTalk), fmt.Sprint(a.TotalTalk)})
+			w.Write(append([]string{csvCell(a.Name), fmt.Sprint(a.Calls), fmt.Sprint(a.Callbacks),
+				fmt.Sprintf("%.1f", a.AvgTalk), fmt.Sprint(a.TotalTalk)}, surveyCells(a.Survey, a.SurveyAnswers)...))
 		}
 		w.Flush()
 		return w.Error()
@@ -247,12 +291,21 @@ func (h *Handler) writeQueueCSV(c *fiber.Ctx) error {
 	}
 	if by == "queue" {
 		rows = r.named(rows, r.queues())
+		scoreQueues(rows, surveys)
 	}
-	w.Write([]string{queueGroups[by], "Calls", "Answered", "Hung up waiting", "Sent on", fmt.Sprintf("Answered within %d s", r.within),
-		fmt.Sprintf("Within %d s %%", r.within), "Average wait (s)", "Longest wait (s)", "Average wait before hanging up (s)"})
+	head := []string{queueGroups[by], "Calls", "Answered", "Hung up waiting", "Sent on", fmt.Sprintf("Answered within %d s", r.within),
+		fmt.Sprintf("Within %d s %%", r.within), "Average wait (s)", "Longest wait (s)", "Average wait before hanging up (s)"}
+	if by == "queue" {
+		head = append(head, "Survey average", "Survey answers")
+	}
+	w.Write(head)
 	for _, q := range rows {
-		w.Write([]string{csvCell(q.Name), fmt.Sprint(q.Calls), fmt.Sprint(q.Answered), fmt.Sprint(q.Abandoned), fmt.Sprint(q.SentOn),
-			fmt.Sprint(q.Within), fmt.Sprintf("%.1f", q.WithinPct), fmt.Sprintf("%.1f", q.AvgWait), fmt.Sprint(q.MaxWait), fmt.Sprintf("%.1f", q.AvgGaveUp)})
+		cells := []string{csvCell(q.Name), fmt.Sprint(q.Calls), fmt.Sprint(q.Answered), fmt.Sprint(q.Abandoned), fmt.Sprint(q.SentOn),
+			fmt.Sprint(q.Within), fmt.Sprintf("%.1f", q.WithinPct), fmt.Sprintf("%.1f", q.AvgWait), fmt.Sprint(q.MaxWait), fmt.Sprintf("%.1f", q.AvgGaveUp)}
+		if by == "queue" {
+			cells = append(cells, surveyCells(q.Survey, q.SurveyAnswers)...)
+		}
+		w.Write(cells)
 	}
 	w.Flush()
 	return w.Error()

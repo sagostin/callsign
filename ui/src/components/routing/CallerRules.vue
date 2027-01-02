@@ -25,6 +25,9 @@
           <label :for="`cr-tone-${r.key}`">Ring tone name</label>
           <input :id="`cr-tone-${r.key}`" v-model="r.alertInfo" class="input-field" maxlength="40" placeholder="Same as the number's">
         </div>
+        <div class="wants">
+          <QueueWants :id="`cr-${r.key}`" v-model:priority="r.priority" v-model:skill="r.skill" :skills="skills" unset="Same as the number's" />
+        </div>
       </li>
     </ol>
     <button type="button" class="btn-secondary" :disabled="rules.length >= 20" @click="add">Add a caller rule</button>
@@ -37,6 +40,7 @@
 import { computed } from 'vue'
 import { ArrowUp, ArrowDown, Trash2 } from 'lucide-vue-next'
 import DestinationPicker from '../common/DestinationPicker.vue'
+import QueueWants from './QueueWants.vue'
 import { newRule } from '../../services/callerRules'
 import { useLocale } from '@/services/locale'
 
@@ -44,6 +48,7 @@ const locale = useLocale()
 // The country code and the digits after it: an area in most countries.
 const start = computed(() => locale.example.slice(0, locale.calling_code.length + 4))
 
+defineProps({ skills: { type: Array, default: () => [] } })
 const rules = defineModel({ type: Array, required: true })
 
 const add = () => rules.value.push(newRule())
@@ -66,6 +71,7 @@ const move = (i, by) => {
 .icon-btn svg { width: 16px; height: 16px; }
 .group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .group > label:not(.check) { font-size: 12px; font-weight: 600; color: var(--text-primary); }
+.wants { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .check { display: flex; align-items: center; gap: 8px; font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
 .input-field { width: 100%; min-width: 0; }
 textarea.input-field { resize: vertical; }

@@ -40,12 +40,97 @@ func TestLookListsWaitingCallersLongestFirst(t *testing.T) {
 		"Sales|+15125550191|Pat | Co|900|Trying\n" + // a "|" in a caller's name
 		"Sales|+15125550193|Kim|800|Answered\n" +
 		"Sales|+15125550194|Jo|700|Abandoned\n+OK\n")
-	got, _, err := Look(s, "Sales", nil, time.Unix(1000, 0))
-	if err != nil || len(got) != 2 || got[0] != (WaitingCaller{"+15125550191", "Pat | Co", 100}) || got[1] != (WaitingCaller{"+15125550192", "Lee", 10}) {
+	only := []models.SwitchQueue{{Name: "Sales"}}
+	got, _, err := Look(s, only, "one.test", nil, time.Unix(1000, 0))
+	if err != nil || len(got) != 2 || got[0] != (WaitingCaller{Number: "+15125550191", Name: "Pat | Co", Waited: 100}) || got[1] != (WaitingCaller{Number: "+15125550192", Name: "Lee", Waited: 10}) {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if _, _, err := Look(listSwitch("-ERR no reply"), "Sales", nil, time.Unix(1000, 0)); err == nil {
+	if _, _, err := Look(listSwitch("-ERR no reply"), only, "one.test", nil, time.Unix(1000, 0)); err == nil {
 		t.Error("a queue that can't be read looks empty")
+	}
+}
+
+// Callers of a queue and of its skills are one line: by priority, then by wait.
+func TestLookPutsPriorityFirst(t *testing.T) {
+	s := &fakeSwitch{}
+	const cols = "queue|cid_number|cid_name|joined_epoch|base_score|state\n"
+	sw := bySwitchQueue{s, map[string]string{
+		"'Sales@one.test'":    cols + "q|1|a|900|0|Waiting\nq|2|b|990|1000000|Waiting\n+OK\n",
+		"'Sales~s3@one.test'": cols + "q|3|c|800|0|Waiting\nq|4|d|999|2000000|Trying\nq|5|e|700|0|Answered\n+OK\n"}}
+	if models.SwitchQueueName("Sales", "one.test") == "Sales@one.test" { // quoted only when it must be
+		sw.out = map[string]string{"Sales@one.test": sw.out["'Sales@one.test'"], "Sales~s3@one.test": sw.out["'Sales~s3@one.test'"]}
+	}
+	queues := []models.SwitchQueue{{Name: "Sales"}, {Name: "Sales~s3", Skill: &models.QueueSkill{ID: 3, Name: "Spanish"}}, {Name: "Sales~s4", Skill: &models.QueueSkill{ID: 4}}}
+	got, _, err := Look(sw, queues, "one.test", nil, time.Unix(1000, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := ""
+	for _, c := range got {
+		line += c.Number + c.Priority + c.Skill + " "
+	}
+	if line != "4urgentSpanish 2high 3Spanish 1 " || LongestWait(got) != 200 {
+		t.Errorf("%q, longest %d", line, LongestWait(got))
+	}
+}
+
+type bySwitchQueue struct {
+	*fakeSwitch
+	out map[string]string
+}
+
+func (s bySwitchQueue) API(cmd string) (string, error) {
+	if q, ok := strings.CutPrefix(cmd, "callcenter_config queue list members "); ok {
+		if out, ok := s.out[q]; ok {
+			return out, nil
+		}
+		return "-ERR Queue not found!", nil
+	}
+	return "+OK\n", nil
+}
+
+// Callbacks go by priority, and one that needs a skill waits for someone with
+// it until the queue widens.
+func TestCallbackPriorityAndSkill(t *testing.T) {
+	f := setup(t)
+	if err := f.db.AutoMigrate(&models.QueueAgent{}, &models.QueueSkill{}, &models.QueueSkillAgent{}); err != nil {
+		t.Fatal(err)
+	}
+	var ann models.Extension
+	f.db.First(&ann)
+	skill := uint(1)
+	for _, v := range []interface{}{
+		&models.QueueAgent{TenantID: 1, QueueID: f.q.ID, ExtensionID: ann.ID, AgentName: "1005@one.test"},
+		&models.QueueSkill{TenantID: 1, Name: "Spanish"}, &models.QueueSkillAgent{TenantID: 1, SkillID: 1, ExtensionID: ann.ID},
+	} {
+		if err := f.db.Create(v).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.db.Model(f.q).Update("skill_wait", 60)
+	ask := func(n, priority string, skill *uint, ago time.Duration) {
+		if err := Request(f.db, f.q, Caller{Number: n, Inbound: "+15125550142", Priority: priority, Skill: skill}, f.now.Add(-ago)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Only 1001 is free, who doesn't speak Spanish.
+	ask("+15125550191", models.PriorityUrgent, &skill, 0)
+	f.tick()
+	f.calls(0)
+	ask("+15125550192", "", nil, 50*time.Second)
+	ask("+15125550193", models.PriorityHigh, nil, 0)
+	f.tick()
+	f.calls(1)
+	if !strings.Contains(f.s.calls[0], "+15125550193") {
+		t.Errorf("not the more urgent: %s", f.s.calls[0])
+	}
+	Finish(f.db, f.get(3).CallUUID, true, "")
+	f.db.Delete(&models.QueueCallback{}, 2)
+	f.now = f.now.Add(61 * time.Second)
+	f.tick()
+	f.calls(2)
+	if !strings.Contains(f.s.calls[1], "+15125550191") {
+		t.Errorf("not widened: %s", f.s.calls[1])
 	}
 }
 

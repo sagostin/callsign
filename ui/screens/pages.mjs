@@ -28,6 +28,7 @@ export const PAGES = [
   { area: 'Tenant', group: 'Inbound Calls', name: 'Ring Groups', path: '/t/:t/admin/ring-groups' },
   { area: 'Tenant', group: 'Inbound Calls', name: 'Queues', path: '/t/:t/admin/queues' },
   { area: 'Tenant', group: 'Inbound Calls', name: 'Wallboard', path: '/t/:t/admin/queues/wallboard', look: true },
+  { area: 'Tenant', group: 'Inbound Calls', name: 'Skills', path: '/t/:t/admin/queues/skills' },
   { area: 'Tenant', group: 'Inbound Calls', name: 'Bridges', path: '/t/:t/admin/bridges' },
   { area: 'Tenant', group: 'Outbound Calls', name: 'Routing Rules', path: '/t/:t/admin/routing-rules' },
   { area: 'Tenant', group: 'Outbound Calls', name: 'Call Limits', path: '/t/:t/admin/call-limits' },

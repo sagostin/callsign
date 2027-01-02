@@ -98,6 +98,14 @@ type Queue struct {
 	// Callers ring the agent they last dealt with before they join.
 	ReturningCallers `gorm:"embedded"`
 
+	// SkillWait is how long a caller who needs a skill waits for someone with
+	// it, in seconds, before the other agents are offered them too. 0 never
+	// offers them to anyone else. See queue_skill.go.
+	SkillWait int `json:"skill_wait" gorm:"not null;default:60"`
+
+	// What callers are asked once their agent has hung up.
+	QueueSurvey `gorm:"embedded"`
+
 	// Exit destinations
 	ExitAction      string `json:"exit_action"`      // destination type: hangup, voicemail, extension, queue, ring_group, ivr
 	ExitDestination string `json:"exit_destination"` // number/mailbox/menu for ExitAction
@@ -189,6 +197,10 @@ type QueueCallback struct {
 	CallerName     string `json:"caller_name"`
 	CallbackNumber string `json:"callback_number" gorm:"not null"` // E.164 (+…), or one of the tenant's extensions
 	InboundNumber  string `json:"inbound_number"`                  // the tenant's number they rang, if any
+
+	// Priority and SkillID are what the caller came to the queue with.
+	Priority string `json:"priority" gorm:"size:16;not null;default:''"`
+	SkillID  *uint  `json:"skill_id"`
 
 	Status string `json:"status" gorm:"default:'pending';index"`
 	Result string `json:"result" gorm:"size:255"` // how it ended, or how the last try went

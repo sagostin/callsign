@@ -26,7 +26,7 @@ func TestListAndExportCDRUseStartTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&models.CallNote{}, &models.CallRecord{}); err != nil {
+	if err := db.AutoMigrate(&models.CallSurvey{}, &models.CallNote{}, &models.CallRecord{}); err != nil {
 		t.Fatal(err)
 	}
 	day := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC) // days are the tenant's, UTC with none set
@@ -187,7 +187,7 @@ func TestListAuditLogsFilters(t *testing.T) {
 
 // The list's filters, totals and order cover every call, not one page.
 func TestListCDRFiltersTotalsAndOrder(t *testing.T) {
-	db := newTestDB(t, &models.CallRecord{}, &models.CallNote{}, &models.CallRecording{})
+	db := newTestDB(t, &models.CallSurvey{}, &models.CallRecord{}, &models.CallNote{}, &models.CallRecording{})
 	app := tenantApp(7)
 	h := &Handler{DB: db}
 	app.Get("/cdr", h.ListCDR)
@@ -273,7 +273,7 @@ func TestListCDRFiltersTotalsAndOrder(t *testing.T) {
 
 // A call's journey opens for its own tenant only.
 func TestGetCDRJourney(t *testing.T) {
-	db := newTestDB(t, &models.CallRecord{}, &models.CallNote{}, &models.CallEvent{}, &models.CallRecording{}, &models.Transcription{}, &models.TranscriptionSegment{})
+	db := newTestDB(t, &models.CallSurvey{}, &models.CallRecord{}, &models.CallNote{}, &models.CallEvent{}, &models.CallRecording{}, &models.Transcription{}, &models.TranscriptionSegment{})
 	h := &Handler{DB: db}
 	r := &models.CallRecord{TenantID: 7, UUID: uuid.New(), AlegUUID: "leg-a", StartTime: time.Now()}
 	if err := db.Create(r).Error; err != nil {

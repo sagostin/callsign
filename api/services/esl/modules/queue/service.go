@@ -144,6 +144,10 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		conn.Execute("hangup", "UNALLOCATED_NUMBER", false)
 		return
 	}
+	if dest == route.QueueSurvey {
+		s.surveyCall(conn, call, tenant.ID, domain, logger)
+		return
+	}
 	if number := ev.Get("Variable_" + models.CallbackVar); number != "" {
 		cb, queue, ok := queuecallback.Answered(db, tenant.ID, uuid)
 		if !ok {
@@ -176,10 +180,17 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 
 	visit := models.QueueVisit{CallUUID: uuid, CallerNumber: callerID, CallerName: callerName}
 	who := caller(db, tenant.ID, domain, call)
+	line := s.inLine(&queue, who.Priority, who.Skill, domain, logger)
+	// A caller sent here by another queue keeps the wait it gave them.
+	had, _ := strconv.Atoi(call.Get("Variable_cc_base_score"))
+	score := models.PriorityScore(who.Priority) + max(had, 0)%models.PriorityScore(models.PriorityHigh)
+	if score > 0 || had > 0 {
+		conn.Execute("set", fmt.Sprintf("cc_base_score=%d", score), true)
+	}
 
 	// ---------- Position Announcement ----------
 	// Get queue stats to announce position before joining
-	positionCount := s.getWaitingCount(queue.Name, domain)
+	positionCount := s.ahead(line, domain, score)
 	if positionCount >= 0 {
 		pos := positionCount + 1 // This caller will be next after existing
 		logger.Infof("Caller position in queue: %d", pos)
@@ -226,7 +237,10 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		}
 	})
 
-	if s.ringLastAgent(conn, call, &queue, &visit, tenant.ID, domain, joinMessage, who, logger) {
+	if over, agent := s.ringLastAgent(conn, call, &queue, &visit, tenant.ID, domain, joinMessage, who, line, logger); over {
+		if agent != "" {
+			s.survey(conn, &queue, uuid, queuecallback.Target(db, tenant.ID, who), agent, logger)
+		}
 		return
 	}
 	joinMessage()
@@ -259,9 +273,51 @@ func (s *Service) Handle(conn *esl.Call, ev *eventsocket.Event) {
 		// Caller declined or timed out — continue to queue
 	}
 
-	if s.join(conn, call, &queue, tenant.ID, visit, domain, logger) != "" {
+	if agent := s.join(conn, call, &queue, tenant.ID, visit, domain, line, logger); agent != "" {
 		queuecallback.Served(db, &queue, who)
 	}
+}
+
+// place is where a caller waits: what the queue is on the switch, which of
+// those is theirs, and why, for the call's journey.
+type place struct {
+	queues []models.SwitchQueue // the queue itself first
+	mine   models.SwitchQueue
+	why    string
+}
+
+// inLine finds where a caller with a priority and a skill they need waits.
+func (s *Service) inLine(queue *models.Queue, priority string, skill *uint, domain string, logger *log.Entry) place {
+	db := s.Manager().DB
+	queues, err := models.LoadSwitchQueues(db, queue, domain)
+	if err != nil {
+		logger.WithError(err).Error("Queue: couldn't read the queue's skills")
+		queues = []models.SwitchQueue{{Name: queue.Name}}
+	}
+	p := place{queues: queues, mine: queues[0]}
+	var why []string
+	if models.PriorityLevel(priority) > 0 {
+		why = append(why, priority+" priority")
+	}
+	if skill != nil {
+		name := ""
+		for _, q := range queues {
+			if q.Skill != nil && q.Skill.ID == *skill {
+				p.mine, name = q, "needs "+q.Skill.Name
+			}
+		}
+		if name == "" {
+			var wanted models.QueueSkill
+			if db.Where("id = ? AND tenant_id = ?", *skill, queue.TenantID).Limit(1).Find(&wanted); wanted.ID != 0 {
+				name = "needs " + wanted.Name + ", which no agent here has"
+			}
+		}
+		if name != "" {
+			why = append(why, name)
+		}
+	}
+	p.why = strings.Join(why, ", ")
+	return p
 }
 
 // plain makes text from a caller safe in an application's arguments, where
@@ -277,11 +333,16 @@ func (s *Service) handleCallback(conn *esl.Call, call *eventsocket.Event, queue 
 	// call was made from.
 	conn.Execute("set", "caller_id_number="+plain.Replace(cb.CallerNumber), true)
 	conn.Execute("set", "caller_id_name="+plain.Replace(cb.CallerName), true)
-	conn.Execute("set", fmt.Sprintf("cc_base_score=%d", max(int(time.Since(cb.RequestedAt).Seconds()), 0)), true)
+	conn.Execute("set", fmt.Sprintf("cc_base_score=%d", models.PriorityScore(cb.Priority)+max(int(time.Since(cb.RequestedAt).Seconds()), 0)), true)
+	var skill *uint
+	if id := queuecallback.SkillNow(queue, cb, time.Now()); id != 0 {
+		skill = &id
+	}
+	line := s.inLine(queue, cb.Priority, skill, domain, logger)
 	conn.Execute("sleep", "500", true) // time to say hello
 	conn.Execute("playback", "ivr/ivr-hold_connect_call.wav", true)
 	visit := models.QueueVisit{CallUUID: cb.CallUUID, CallerNumber: cb.CallerNumber, CallerName: cb.CallerName, Callback: true}
-	if agent := s.join(conn, call, queue, tenantID, visit, domain, logger); agent != "" {
+	if agent := s.join(conn, call, queue, tenantID, visit, domain, line, logger); agent != "" {
 		queuecallback.Finish(db, cb.CallUUID, true, "Spoke to agent "+agent)
 		return
 	}
@@ -291,17 +352,17 @@ func (s *Service) handleCallback(conn *esl.Call, call *eventsocket.Event, queue 
 // join puts the caller in the queue until they leave it: answered by an
 // agent, sent to the queue's exit destination, or gone. It returns the agent
 // who answered, or "".
-func (s *Service) join(conn *esl.Call, call *eventsocket.Event, queue *models.Queue, tenantID uint, visit models.QueueVisit, domain string, logger *log.Entry) (answeredBy string) {
+func (s *Service) join(conn *esl.Call, call *eventsocket.Event, queue *models.Queue, tenantID uint, visit models.QueueVisit, domain string, line place, logger *log.Entry) (answeredBy string) {
 	manager := s.Manager()
 	db := manager.DB
 	uuid := visit.CallUUID
-	ccQueue := models.SwitchQueueName(queue.Name, domain)
+	ccQueue := models.SwitchQueueName(line.mine.Name, domain)
 
 	rangFirst := visit.ID != 0
 	logger.Infof("Joining caller to queue: %s", ccQueue)
 	qstep := func(kind, label, detail string) { models.LogCallStep(db, tenantID, uuid, kind, label, detail) }
 	if !rangFirst {
-		qstep(models.StepQueue, models.DestinationLabel(db, tenantID, models.DestQueue, queue.Extension), "")
+		qstep(models.StepQueue, models.DestinationLabel(db, tenantID, models.DestQueue, queue.Extension), line.why)
 	}
 
 	// ---------- Periodic Position Announcements ----------
@@ -318,7 +379,21 @@ func (s *Service) join(conn *esl.Call, call *eventsocket.Event, queue *models.Qu
 	if visit.ID == 0 {
 		s.startVisit(conn, call, &visit, tenantID, queue.ID)
 	}
+	if line.mine.Skill != nil {
+		conn.Execute("unset", "cc_cause", true)
+	}
+	if queue.SurveyOn {
+		// callcenter below is done as soon as an agent answers, and the call is
+		// over when they hang up. This has it come back (surveyCall).
+		conn.Execute("set", fmt.Sprintf("%s=%d", surveyVar, queue.ID), true)
+		conn.Execute("set", "transfer_after_bridge="+route.QueueSurvey+":XML:"+domain, true)
+	}
 	ev, err := conn.Execute("callcenter", ccQueue, true)
+	if line.mine.Skill != nil && err == nil && ev.Get("Variable_cc_cause") == "" && !conn.HungUp() {
+		// The switch doesn't have the skill's queue yet.
+		logger.Warnf("Queue: %s isn't on the switch, joining the queue itself", ccQueue)
+		ev, err = conn.Execute("callcenter", models.SwitchQueueName(queue.Name, domain), true)
+	}
 	result := ""
 	if ev != nil {
 		// cc_cause: Answered, Cancel or Timeout; cc_cancel_reason says why.
@@ -359,6 +434,10 @@ func (s *Service) join(conn *esl.Call, call *eventsocket.Event, queue *models.Qu
 				qstep(models.StepKey, "Caller left the queue", "")
 			}
 		}
+	}
+
+	if queue.SurveyOn && answeredBy == "" {
+		conn.Execute("unset", "transfer_after_bridge", true)
 	}
 
 	end := visitEnd(ev, answeredBy)
@@ -415,33 +494,37 @@ func (s *Service) startVisit(conn *esl.Call, call *eventsocket.Event, visit *mod
 // are ready for a call, before the caller joins the queue. It returns true
 // when the call is over. visit is started if anyone rang.
 func (s *Service) ringLastAgent(conn *esl.Call, call *eventsocket.Event, queue *models.Queue, visit *models.QueueVisit, tenantID uint, domain string,
-	joinMessage func(), who queuecallback.Caller, logger *log.Entry) (over bool) {
+	joinMessage func(), who queuecallback.Caller, line place, logger *log.Entry) (over bool, answeredBy string) {
 	if queue.ReturnHours <= 0 || who.Inbound == "" {
-		return false
+		return false, ""
 	}
 	manager := s.Manager()
 	ccQueue := models.SwitchQueueName(queue.Name, domain)
 	inUse, err := queuecallback.PhonesInUse(manager)
 	if err != nil {
 		logger.WithError(err).Warn("Queue: couldn't see which agents are free")
-		return false
+		return false, ""
 	}
-	_, agents, err := queuecallback.Look(manager, ccQueue, inUse, time.Now())
+	_, agents, err := queuecallback.Look(manager, line.queues[:1], domain, inUse, time.Now())
 	if err != nil {
 		logger.WithError(err).Warn("Queue: couldn't see which agents are free")
-		return false
+		return false, ""
+	}
+	var able map[string]bool // nil is everyone
+	if line.mine.Skill != nil {
+		able = queuecallback.WithSkill(line.queues, line.mine.Skill.ID)
 	}
 	ready := []string{}
 	for _, a := range agents {
-		if a.State == queuecallback.AgentReady {
+		if a.State == queuecallback.AgentReady && (able == nil || able[a.Name]) {
 			ready = append(ready, switchAgent(a.Name))
 		}
 	}
 	set := func(name, value string) { conn.Execute("set", name+"="+value, true) }
-	res := callcontrol.RingLast(conn, manager, call, callcontrol.Returning{ReturningCallers: queue.ReturningCallers, Among: ready,
+	res := callcontrol.RingLast(conn, manager, call, callcontrol.Returning{ReturningCallers: queue.ReturningCallers, Among: ready, Keep: queue.SurveyOn,
 		Before: func(ext string) {
 			s.startVisit(conn, call, visit, tenantID, queue.ID)
-			models.LogCallStep(s.Manager().DB, tenantID, visit.CallUUID, models.StepQueue, models.DestinationLabel(s.Manager().DB, tenantID, models.DestQueue, queue.Extension), "")
+			models.LogCallStep(s.Manager().DB, tenantID, visit.CallUUID, models.StepQueue, models.DestinationLabel(s.Manager().DB, tenantID, models.DestQueue, queue.Extension), line.why)
 			// What mod_callcenter would set, for the call record.
 			for _, v := range []string{"cc_queue_answered_epoch", "cc_queue_terminated_epoch", "cc_queue_canceled_epoch", "cc_cancel_reason"} {
 				conn.Execute("unset", v, true)
@@ -456,19 +539,24 @@ func (s *Service) ringLastAgent(conn *esl.Call, call *eventsocket.Event, queue *
 		Record: func() { callcontrol.RecordQueueCall(conn, manager, tenantID, domain, queue.Extension, call) },
 	})
 	if res.Ext == "" {
-		return false
+		return false, ""
 	}
 	if res.Answered {
+		answeredBy = res.Ext
 		queuecallback.Served(manager.DB, queue, who)
+		if queue.SurveyOn && !conn.HungUp() {
+			// The talk ends here, not when the survey does.
+			set("cc_queue_terminated_epoch", strconv.FormatInt(time.Now().Unix(), 10))
+		}
 	}
 	if res.Over {
-		return true // the call record closes the visit
+		return true, answeredBy // the call record closes the visit
 	}
 	conn.Execute("unset", models.LastAgentVar, true)
 	conn.Execute("unset", "cc_agent", true)
 	// Their place in line counts from when they came.
-	set("cc_base_score", strconv.Itoa(int(time.Since(visit.JoinedAt).Seconds())))
-	return false
+	set("cc_base_score", strconv.Itoa(models.PriorityScore(who.Priority)+int(time.Since(visit.JoinedAt).Seconds())))
+	return false, ""
 }
 
 // switchAgent is the extension in FreeSWITCH's name for an agent, "1001@domain".
@@ -559,20 +647,29 @@ func (s *Service) offerCallback(conn *esl.Call, queue *models.Queue, caller queu
 // their phone signed in as, or an outside caller's number.
 func caller(db *gorm.DB, tenantID uint, domain string, ev *eventsocket.Event) queuecallback.Caller {
 	c := queuecallback.Caller{Number: ev.Get("Caller-Caller-Id-Number"), Name: ev.Get("Caller-Caller-Id-Name"),
-		Inbound: ev.Get("Variable_inbound_number")}
+		Inbound: ev.Get("Variable_inbound_number"), Priority: ev.Get("Variable_" + models.PriorityVar)}
+	if id, err := strconv.ParseUint(ev.Get("Variable_"+models.SkillVar), 10, 32); err == nil && id > 0 {
+		skill := uint(id)
+		c.Skill = &skill
+	}
 	if realm := ev.Get("Variable_sip_auth_realm"); realm == "" || strings.EqualFold(realm, domain) {
 		c.Extension = models.AuthenticatedExtension(db, tenantID, ev.Get("Variable_sip_auth_username"))
 	}
 	return c
 }
 
-// getWaitingCount returns number of callers waiting in queue, -1 if unknown
-func (s *Service) getWaitingCount(queueName, domain string) int {
+// ahead is how many callers are answered before one who joins with a score,
+// -1 if unknown.
+func (s *Service) ahead(line place, domain string, score int) int {
 	manager := s.Manager()
 	if manager == nil || manager.Client == nil {
 		return -1
 	}
-	if n, ok := queuecallback.CountWaiting(manager, models.SwitchQueueName(queueName, domain)); ok {
+	names := make([]string, len(line.queues))
+	for i, q := range line.queues {
+		names[i] = models.SwitchQueueName(q.Name, domain)
+	}
+	if n, ok := queuecallback.CountAhead(manager, int64(score), names...); ok {
 		return n
 	}
 	return -1

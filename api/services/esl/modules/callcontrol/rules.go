@@ -226,7 +226,7 @@ func (s *Service) ringExtension(ctx *callContext, ext *models.Extension, st *mod
 		}
 	}
 	ctx.conn.Execute("set", fmt.Sprintf("call_timeout=%d", ringTime), true)
-	ctx.conn.Execute("set", "hangup_after_bridge=true", true)
+	ctx.conn.Execute("set", fmt.Sprintf("hangup_after_bridge=%t", !ctx.keepCaller), true)
 	ctx.conn.Execute("set", "continue_on_fail=true", true)
 	ctx.conn.Execute("set", "ringback="+models.TenantCountry(ctx.db, ctx.tenantID).Ring, true)
 

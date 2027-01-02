@@ -154,6 +154,10 @@ func RewriteLegacy(xml string) (string, bool) {
 	return out, out != xml
 }
 
+// QueueSurvey is the internal extension a queue's caller goes to when their
+// agent hangs up, if the queue has a survey.
+const QueueSurvey = "queuesurvey"
+
 // VoicemailDepositPrefix starts the internal extension that leaves a message
 // in a mailbox: "vmdeposit-<mailbox>". Inbound routes, IVRs, time conditions
 // and the IVR flow engine transfer there. It is not a feature code, so a

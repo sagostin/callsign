@@ -194,13 +194,14 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 
 | Method | Path | Description |
 |---|---|---|
-| CRUD | `/api/queues[/:id]` | Queue management. `answer_within` is the time to answer in, in seconds. `alert_share` (percent of the day's calls) and `alert_wait` (seconds) turn alerts on, 0 is off; `alert_emails` get them besides the admins. `return_hours` (0 is off, up to 2160) rings the agent an outside caller last dealt with first, for `return_ring_sec` (5 to 60) seconds |
+| CRUD | `/api/queues[/:id]` | Queue management. `answer_within` is the time to answer in, in seconds. `alert_share` (percent of the day's calls) and `alert_wait` (seconds) turn alerts on, 0 is off; `alert_emails` get them besides the admins. `return_hours` (0 is off, up to 2160) rings the agent an outside caller last dealt with first, for `return_ring_sec` (5 to 60) seconds. `skill_wait` is how many seconds a caller waits for an agent with the skill they need before the others are rung, 0 is for ever. `survey_on`, `survey_questions` (up to 3 of `{name, text, sound}`) and `survey_days` are its survey |
+| GET, PUT | `/api/queues/skills` | The tenant's skills: `[{id, name, extension_ids}]`. PUT takes the whole list as `skills`; one sent with its `id` keeps it. 400 when one that is left out is still asked for |
 | GET | `/api/queues/:id/agents` | List queue agents |
 | POST | `/api/queues/:id/agents` | Add agent to queue |
 | DELETE | `/api/queues/:id/agents/:agentId` | Remove agent |
 | POST | `/api/queues/:id/agents/:agentId/pause` | Pause agent |
 | POST | `/api/queues/:id/agents/:agentId/unpause` | Unpause agent |
-| GET | `/api/queues/wallboard` | Admin: each queue's waiting callers and agents' states now, and callbacks. `today` has the `calls` that ended today and those answered `within` the queue's `answer_within` seconds. `live` is false when FreeSWITCH couldn't be read |
+| GET | `/api/queues/wallboard` | Admin: each queue's waiting callers and agents' states now, and callbacks. `today` has the `calls` that ended today and those answered `within` the queue's `answer_within` seconds. `live` is false when FreeSWITCH couldn't be read. A waiting caller's `priority` and `skill` are there when they have one |
 | POST | `/api/queues/:id/callbacks/:callbackId/cancel` | Admin: cancel a callback that hasn't started (409 once it has) |
 
 ### Ring Groups, Speed Dials, Conferences
@@ -219,7 +220,7 @@ All tenant-scoped endpoints require a valid JWT token. Tenant context is determi
 
 | Method | Path | Description |
 |---|---|---|
-| CRUD | `/api/numbers[/:id]` | The tenant's numbers and where they ring. A tenant admin adds and removes those on its own trunks (`own_trunk_id`), and others only with `add_numbers` (below). A GET also says what may be added: `may_add`, `own_trunks`. `return_hours` (0 is off, up to 2160) first rings whoever last called or spoke to the caller within that time, for `return_ring_sec` (5 to 60) seconds, only during `return_time_condition_id` if set. `missed_text_on` texts callers nobody answers: `missed_text_from_id` (one of the texting numbers, null for this one), `missed_text_open` and `missed_text_closed` (up to 320 characters, empty for the wording in `missed_text_defaults`), `missed_text_hours_id` (the time condition that says when it's open) |
+| CRUD | `/api/numbers[/:id]` | The tenant's numbers and where they ring. A tenant admin adds and removes those on its own trunks (`own_trunk_id`), and others only with `add_numbers` (below). A GET also says what may be added: `may_add`, `own_trunks`. `return_hours` (0 is off, up to 2160) first rings whoever last called or spoke to the caller within that time, for `return_ring_sec` (5 to 60) seconds, only during `return_time_condition_id` if set. `missed_text_on` texts callers nobody answers: `missed_text_from_id` (one of the texting numbers, null for this one), `missed_text_open` and `missed_text_closed` (up to 320 characters, empty for the wording in `missed_text_defaults`), `missed_text_hours_id` (the time condition that says when it's open) `queue_priority` (`high`, `urgent`, or empty) and `queue_skill_id` say where its callers stand in a queue; each of `caller_rules` can have its own |
 | POST | `/api/numbers/:id/location` | Assign number to E911 location |
 | DELETE | `/api/numbers/:id/location` | Unassign from location |
 
@@ -314,7 +315,7 @@ A tenant's own. The same paths under `/api/system` (system admin) are for what e
 | GET | `/api/audit-logs/export` | The same entries as a CSV file, with the list's filters |
 | GET | `/api/reports/call-volume` | Calls by `interval` (`hour`, `day`, `week`). `period` is on the tenant's clock: `2026-12-30`, or `2026-12-30T14:00` by the hour. Reports take `start` and `end` (`YYYY-MM-DD`, days in the tenant's time zone, `end` included) or `last` (days up to today); without them, the last 30 days |
 | GET | `/api/reports/agent-performance` | Agent performance report |
-| GET | `/api/reports/queues` | What became of queue callers: `start`, `end`, `by` (`queue`, `day`, `hour`), `queue` (an id), `within` (seconds). Also as CSV: `/api/reports/export?type=queues`, where `by` can be `agent` |
+| GET | `/api/reports/queues` | What became of queue callers: `start`, `end`, `by` (`queue`, `day`, `hour`), `queue` (an id), `within` (seconds). Also as CSV: `/api/reports/export?type=queues`, where `by` can be `agent`. `surveys` has how many callers were asked and answered, and the average of each question |
 | GET | `/api/reports/extension-usage` | Each extension: `made_outside`, `made_inside`, `answered`, `missed`, `talk_sec` |
 | GET | `/api/reports/kpi` | Totals: calls, answered, missed, answer rate, average length |
 | GET | `/api/reports/number-usage` | Calls in to each number: `calls`, `answered` (menus and voicemail too), `spoke` (put through to someone), `talk_sec`, `last_call`; `own` is false for a number the tenant no longer has |

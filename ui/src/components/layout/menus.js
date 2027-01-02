@@ -8,7 +8,7 @@
 //   folds:  the group can be folded away; `open` starts it unfolded
 import {
   Activity, AlarmClock, Archive, AudioLines, BarChart3, BookKey, BookUser, Building, Cable, ClipboardList, Clock, Container, Download,
-  FileCode, GalleryVerticalEnd, Gauge, GitMerge, Globe, Hash, IdCard, Layers, LayoutDashboard, ListOrdered, MapPin,
+  FileCode, GalleryVerticalEnd, Gauge, GitMerge, Globe, Hash, IdCard, Languages, Layers, LayoutDashboard, ListOrdered, MapPin,
   Megaphone, Menu, MessageCircle, MessageSquare, MessageSquareText, MonitorSmartphone, Network, Phone, PhoneCall, PhoneForwarded,
   PhoneIncoming, PlayCircle, PlugZap, Printer, Search, Server, Settings, Shield, ShieldBan, ShieldCheck, SlidersHorizontal, Smartphone, Split,
   Tag, Terminal, UserCog, Users, Video, Voicemail, Volume2, Zap, OctagonAlert
@@ -50,6 +50,7 @@ export const TENANT_MENU = [
     { label: 'Ring Groups', to: '/admin/ring-groups', area: 'inbound', icon: PhoneForwarded },
     { label: 'Queues', to: '/admin/queues', area: 'inbound', icon: GalleryVerticalEnd, module: 'call_center', also: 'call center agents' },
     { label: 'Wallboard', to: '/admin/queues/wallboard', area: ['live', 'inbound'], icon: Gauge, module: 'call_center', sub: true },
+    { label: 'Skills', to: '/admin/queues/skills', area: 'inbound', icon: Languages, module: 'call_center', sub: true, also: 'skill based routing language agents' },
     { label: 'Bridges', to: '/admin/bridges', area: 'inbound', icon: Network },
   ] },
   { title: 'Outbound Calls', folds: true, items: [

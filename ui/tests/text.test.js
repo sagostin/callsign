@@ -86,6 +86,9 @@ test('caller rules go there and back', async () => {
   assert.equal(r.callers, '+14155550100')
   assert.ok(r.hidden)
   assert.deepEqual(c.rulesToServer([r])[0].callers, ['+14155550100', 'anonymous'])
+  assert.deepEqual([r.priority, r.skill], ['', null])
+  const [w] = c.rulesToServer(c.rulesFromServer([{ name: 'a', callers: [], queue_priority: 'urgent', queue_skill_id: 3 }]))
+  assert.deepEqual([w.queue_priority, w.queue_skill_id], ['urgent', 3])
   assert.equal(c.rulesError([r], () => true), '')
   assert.match(c.rulesError([{ ...c.newRule(), name: 'X' }], () => true), /Add the callers/)
   assert.match(c.rulesError([{ ...r, destinationTarget: '' }], () => true), /Choose where/)
@@ -105,4 +108,19 @@ test('call flow form', async () => {
   assert.deepEqual(callFlowErrors({ name: 'Day', extension: '702', destinations: [{ dest_type: 'hangup' }] }, find), {})
   const e = callFlowErrors({ name: ' ', extension: '702', feature_code: '702', destinations: [{ dest_type: 'extension' }] }, find)
   assert.deepEqual(Object.keys(e).sort(), ['feature_code', 'name', 'state0'])
+})
+
+test('queue survey goes there and back', async () => {
+  const q = await load('services/queueSurvey.js')
+  const d = { survey_on: true, survey_days: 7, survey_questions: [{ name: 'Help', text: 'How well?', sound: '' }, { name: 'Speed', text: '', sound: 'recording:4' }] }
+  const s = q.surveyFromServer(d)
+  assert.deepEqual(q.surveyToServer(s), d)
+  assert.equal(q.surveyError(s), '')
+  s.questions[1].name = 'help'
+  assert.match(q.surveyError(s), /Two survey/)
+  s.questions[1].recorded = false
+  assert.match(q.surveyError(s), /question 2 needs the words/)
+  s.on = false
+  assert.equal(q.surveyError(s), '')
+  assert.equal(q.surveyToServer(s).survey_questions.length, 1)
 })

@@ -6,6 +6,7 @@ import (
 	"callsign/models"
 	"callsign/services/messaging"
 	"encoding/csv"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -93,6 +94,8 @@ type cdrRow struct {
 	ContactName string `json:"contact_name,omitempty" gorm:"-"`
 	// Note is what people wrote about it.
 	Note *models.CallNote `json:"note,omitempty" gorm:"-"`
+	// Survey is what the caller answered after a queue's call.
+	Survey []models.SurveyAnswer `json:"survey,omitempty" gorm:"-"`
 }
 
 func (h *Handler) ListCDR(c *fiber.Ctx) error {
@@ -152,6 +155,17 @@ func (h *Handler) ListCDR(c *fiber.Ctx) error {
 		if n, ok := notes[rows[i].UUID]; ok {
 			rows[i].Note = &n
 		}
+	}
+	ids := make([]string, len(rows))
+	for i := range rows {
+		ids[i] = rows[i].UUID.String()
+	}
+	surveys, err := models.SurveysOf(h.DB, tenantID, ids)
+	if err != nil {
+		return failed(err)
+	}
+	for i := range rows {
+		rows[i].Survey = surveys[ids[i]]
 	}
 	if nameOf, err := models.ContactNames(h.DB, tenantID, nil); err != nil {
 		h.logError("CDR", "ListCDR: contacts: "+err.Error(), h.reqFields(c, nil))
@@ -263,23 +277,36 @@ func (h *Handler) ExportCDR(c *fiber.Ctx) error {
 	var records []models.CallRecord
 	query.Order("start_time DESC").Limit(10000).Find(&records)
 
-	notes := map[uuid.UUID]models.CallNote{}
+	notes, surveys := map[uuid.UUID]models.CallNote{}, map[string][]models.SurveyAnswer{}
 	for part := range slices.Chunk(records, 1000) {
 		some, err := models.CallNotesOf(h.DB, tenantID, part)
 		if err != nil {
 			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to read the calls' notes"})
 		}
 		maps.Copy(notes, some)
+		ids := make([]string, len(part))
+		for i := range part {
+			ids[i] = part[i].UUID.String()
+		}
+		answers, err := models.SurveysOf(h.DB, tenantID, ids)
+		if err != nil {
+			return c.Status(http.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to read the calls' surveys"})
+		}
+		maps.Copy(surveys, answers)
 	}
 
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
-	_ = w.Write([]string{"Date", "Direction", "Caller ID", "Destination", "Duration (s)", "Billable (s)", "Hangup Cause", "Recording", "Result", "Note"})
+	_ = w.Write([]string{"Date", "Direction", "Caller ID", "Destination", "Duration (s)", "Billable (s)", "Hangup Cause", "Recording", "Result", "Note", "Survey"})
 	for _, r := range records {
+		var survey []string
+		for _, a := range surveys[r.UUID.String()] {
+			survey = append(survey, fmt.Sprintf("%s: %d", a.Question, a.Score))
+		}
 		_ = w.Write([]string{
 			r.StartTime.In(loc).Format("2006-01-02 15:04:05"), string(r.Direction), csvNumber(r.CallerIDNumber), csvNumber(r.DestinationNumber),
 			strconv.Itoa(r.Duration), strconv.Itoa(r.BillableSec), r.HangupCause, csvCell(r.RecordingPath),
-			csvCell(notes[r.UUID].Result), csvCell(notes[r.UUID].Note),
+			csvCell(notes[r.UUID].Result), csvCell(notes[r.UUID].Note), csvCell(strings.Join(survey, ", ")),
 		})
 	}
 	w.Flush()

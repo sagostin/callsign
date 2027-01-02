@@ -438,6 +438,7 @@ They see only the pages of those areas, and on a page they may only view, a note
 **Admin → Numbers** lists the tenant's phone numbers. Open one to choose where it rings:
 
 - **Calls to this number**: an extension, ring group, queue, IVR menu, voicemail, time condition, call flow, outside number and so on.
+- **Queue priority** and **Skill they need**: where its callers stand in a queue (see [Queues](#queues-call-center)).
 - **Caller rules**: send some callers elsewhere, by their number.
 - **Returning callers**: first ring whoever last called this person or spoke to them, if that was within the time you pick. When they aren't free or don't answer, the call goes on as usual. You can limit it to a time condition. Call blocks and caller rules come first, and callers who hide their number are treated like everyone else. The call's history shows who was tried, or why they weren't.
 - **Missed calls**: text callers nobody answers. Shown once the tenant has a texting number.
@@ -578,7 +579,20 @@ ACD (Automatic Call Distribution) queues route calls to agents. Managed at **Adm
 - **Announcements**: Position in queue, estimated wait time, periodic announcements
 - **Callbacks**: Callers can request a callback instead of waiting
 - **Returning callers**: first ring the agent who last called or spoke to an outside caller, if that agent is ready for a call. When they don't answer, the caller waits for anyone and keeps their place. That ring time counts as waiting
+- **Survey**: ask callers up to three questions once the agent hangs up (see below)
 - **Exit Action**: Where callers go when nobody takes the call in time
+
+**Urgent callers.** Set **Queue priority** to High or Urgent on a number, on one of its caller rules, or on a menu key or step. In any queue the call reaches, urgent callers are answered first, then high, then everyone else, each by how long they've waited. The last one set counts: a caller rule over the number, a menu key over both. Callbacks keep it too.
+
+**Skills.** List what some agents can do, such as a language, under **Admin → Queues → Skills**, and pick who can. Then choose the **Skill they need** on a number, caller rule, or menu key or step. Each queue rings its agents with that skill first. After the queue's **Wait for an agent with the skill** (60 seconds unless you change it), its other agents are rung too, and the caller keeps their place. If nobody with the skill is signed in, the others are rung at once. Set the wait to 0 to ring only people with the skill, however long it takes. A queue where no agent has the skill treats the caller like any other.
+
+**Surveys.** Turn one on in the queue's **Survey** section. Each question is read by the tenant's voice or played from a recording, and the caller presses a key from 1 to 5.
+
+- It starts when the agent hangs up first. Callers who hang up, or were put through to someone else, aren't asked.
+- Nobody is asked again within the days you set, by any of the tenant's queues. Callers who hide their number are never asked.
+- A question with no answer is asked twice, then the call ends.
+- The recording stops before the first question.
+- Answers show on the call in **Call History** and its export. **Reports → Queues** has the average of each question, queue and agent.
 
 **Agent Management**:
 - Agents are extensions assigned to a queue with a tier level and position
@@ -958,7 +972,7 @@ Pre-built reports at **Admin → Reports**:
 | Totals and call volume | Calls, answer rate, missed calls and handle time, by hour, day or week |
 | By result | Calls and talk time for each [result](#notes-and-results-on-calls), and calls without one. Shown once you have results |
 | By extension and number | Calls each extension made (outside and inside), answered and missed, and its talk time; calls in to each phone number, how many were answered and put through to someone, and the last one. A row opens its call records |
-| Queues | Callers answered, answered within a time you pick, hung up and sent on, with waits, by queue, day or hour of the day; each agent's calls and talk time; the last callers who hung up waiting |
+| Queues | Callers answered, answered within a time you pick, hung up and sent on, with waits, by queue, day or hour of the day; each agent's calls and talk time; what callers answered in surveys; the last callers who hung up waiting |
 | Call quality | MOS, packet loss and post-dial delay, by day, extension, carrier or codec, and the worst calls |
 
 Every section follows the dates at the top and has a CSV export. Days and hours are in the tenant's time zone (**Settings**), also in the date filter of the call records.

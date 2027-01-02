@@ -1103,7 +1103,11 @@ func (h *Handler) withNumberChoices(c *fiber.Ctx, tenantID uint, data interface{
 	for i, t := range trunks {
 		own[i] = fiber.Map{"id": t.ID, "name": t.GatewayName}
 	}
-	return fiber.Map{"data": data, "may_add": h.mayAddNumbers(c, tenantID), "own_trunks": own,
+	skills, err := models.QueueSkills(h.DB, tenantID)
+	if err != nil {
+		h.logError("ROUTING", "Skills: "+err.Error(), h.reqFields(c, nil))
+	}
+	return fiber.Map{"data": data, "may_add": h.mayAddNumbers(c, tenantID), "own_trunks": own, "queue_skills": skills,
 		"missed_text_defaults": []string{models.DefaultMissedText, models.DefaultMissedTextClosed}}
 }
 
@@ -1564,6 +1568,9 @@ func (h *Handler) checkNumberDestination(c *fiber.Ctx, number *models.Destinatio
 		return err
 	}
 	if err := models.CleanCallerRules(h.DB, tenantID, number.CallerRules); err != nil {
+		return err
+	}
+	if err := number.QueueWants.Check(h.DB, tenantID); err != nil {
 		return err
 	}
 	if number.DestinationType == models.DestFaxBox {

@@ -6,7 +6,7 @@ const HIDDEN = 'anonymous' // models.CallerHidden
 let key = 0
 
 export const newRule = () => ({
-  key: ++key, name: '', callers: '', hidden: false, destinationType: 'extension', destinationTarget: '', alertInfo: '',
+  key: ++key, name: '', callers: '', hidden: false, destinationType: 'extension', destinationTarget: '', alertInfo: '', priority: '', skill: null,
 })
 
 export const rulesFromServer = (rules) => (rules || []).map((r) => ({
@@ -17,6 +17,8 @@ export const rulesFromServer = (rules) => (rules || []).map((r) => ({
   destinationType: r.destination_type,
   destinationTarget: String(r.destination_target || ''),
   alertInfo: r.alert_info || '',
+  priority: r.queue_priority || '',
+  skill: r.queue_skill_id || null,
 }))
 
 const callersOf = (r) => [
@@ -30,6 +32,8 @@ export const rulesToServer = (rules) => rules.map((r) => ({
   destination_type: r.destinationType,
   destination_target: r.destinationTarget,
   alert_info: r.alertInfo.trim(),
+  queue_priority: r.priority,
+  queue_skill_id: r.skill,
 }))
 
 // What is missing from the rules, or ''. The server checks the numbers.
